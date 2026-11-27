@@ -46,7 +46,7 @@ export class DirectorCharacterCandidateService {
 
   private async assertContent(tx: Prisma.TransactionClient, novelId: string, chapterId: string, hash: string) {
     const chapter = await tx.chapter.findFirst({where: {id: chapterId, novelId}, select: {order: true, content: true}});
-    if (!chapter || buildChapterArtifactContentHash(chapter.content || "") !== hash) throw new AppError("本章正文已修改，请先同步当前正文的人物候选。", 409);
+    if (!chapter || buildChapterArtifactContentHash(chapter.content || "") !== hash) throw new AppError("本章正文已修改，人物候选已按新正文更新，请刷新后确认最新的人物处理结果。", 409);
     const locked = await tx.chapter.updateMany({where: {id: chapterId, novelId, content: chapter.content}, data: {content: chapter.content}});
     if (locked.count !== 1) throw new AppError("本章正文已修改，请重新核对人物。", 409);
     return chapter;
@@ -139,7 +139,14 @@ export class DirectorCharacterCandidateService {
       if (row.artifactType !== artifactType(runId) && (review.driver !== "auto" || !review.items.some(i => i.status === "pending"))) continue;
       if (review.items.length) reviews.push(review);
     }
-    return {reviews, characters, editable: !!control && ["paused", "waiting_gate", "completed"].includes(control.status) && !busy};
+    // A review prepared for replaced chapter text can never be resolved (its content
+    // hash no longer matches); manual sync prepares a fresh review for the current
+    // text. Keep only reviews that still match the saved chapter content so the
+    // stale one does not stay actionable next to its replacement.
+    const chapters = await this.db.chapter.findMany({where: {id: {in: [...new Set(reviews.map(r => r.chapterId))]}}, select: {id: true, content: true}});
+    const currentHashByChapter = new Map(chapters.map(c => [c.id, buildChapterArtifactContentHash(c.content || "")]));
+    const currentReviews = reviews.filter(review => currentHashByChapter.get(review.chapterId) === review.contentHash);
+    return {reviews: currentReviews, characters, editable: !!control && ["paused", "waiting_gate", "completed"].includes(control.status) && !busy};
   }
 
   async resolve(runId: string, input: ResolveDirectorCharacterCandidates): Promise<void> {
@@ -188,7 +195,19 @@ export class DirectorCharacterCandidateService {
   async assertResolved(runId: string, reviewId: string, tx: Prisma.TransactionClient) {
     const row = await tx.chapterArtifactSyncCheckpoint.findFirst({where: {id: reviewId, artifactType: artifactType(runId)}});
     if (!row) throw new AppError("缺少本章人物确认记录。", 409);
-    const review = readReview(row.metadataJson);
+    let review = readReview(row.metadataJson);
+    const chapter = await tx.chapter.findFirst({where: {id: row.chapterId, novelId: row.novelId}, select: {content: true}});
+    const currentHash = chapter ? buildChapterArtifactContentHash(chapter.content || "") : null;
+    if (currentHash !== review.contentHash) {
+      // The author edited the chapter while this gate was pending. Manual sync
+      // prepares a replacement review for the current text; the resume gate
+      // follows that replacement instead of dead-ending on the stale review.
+      const replacement = currentHash && await tx.chapterArtifactSyncCheckpoint.findFirst({where: {
+        novelId: row.novelId, chapterId: row.chapterId, contentHash: currentHash, artifactType: artifactType(runId), syncMode: "identity",
+      }});
+      if (!replacement) throw new AppError("本章正文已修改，请在章节页面保存正文并完成同步后，再确认人物并继续。", 409);
+      review = readReview(replacement.metadataJson);
+    }
     await this.assertContent(tx, row.novelId, row.chapterId, review.contentHash);
     if (review.blocking || review.items.some(i => i.status === "pending")) throw new AppError("请先确认本章人物，再从保存进度继续。", 409);
   }
