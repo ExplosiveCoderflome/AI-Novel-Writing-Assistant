@@ -125,6 +125,16 @@ flowchart TD
     Large-parameter local models generate slowly, and planning steps with long outputs are the most likely to time out. Route planning steps to a cloud model, use the local model only for body text, or switch to a smaller local model, and make sure the local service stays running.
   </Accordion>
 
+  <Accordion title="Error: cannot connect to Ollama (无法连接 Ollama)">
+    If this appears when you test the connection or refresh the model list, the app cannot reach the Ollama service. Check:
+
+    1. Ollama is running.
+    2. The API address is correct. The local default is `http://127.0.0.1:11434/v1`.
+    3. The computer running the app can reach that address. If Ollama is on another computer, make sure the network or firewall is not blocking it.
+
+    When you use the default local Ollama, you can leave the API Key empty.
+  </Accordion>
+
   <Accordion title="Error Invalid max_tokens value, the valid range of max_tokens is [1, 393216]">
     The full error looks like this:
 
@@ -203,6 +213,12 @@ flowchart TD
     For long tasks, check **Run History** (运行记录 / 任务中心) first. It shows queued, running, completed, failed, and waiting-for-recovery statuses. Recommended records: task name, associated novel, most recent status, error message, and whether there is a retry or resume button.
 
     If a task is still running, do not repeatedly click multiple entries to launch similar tasks; first confirm whether it is being processed in the background. For detailed usage, see [Run History](/en/features/task-center).
+  </Accordion>
+
+  <Accordion title="Export asks you to confirm the final review first (请在导演台确认完稿检查，再导出全书)">
+    For a long novel written by the director, you need to confirm the final review in the director console before exporting the full book as TXT or chapters as ZIP. Click **Open final review** (打开完稿检查) in the message, finish and confirm the review in the director console, then export again.
+
+    If you change the prose, title, or synopsis after confirming, you need to confirm again.
   </Accordion>
 
   <Accordion title="Director Follow-up display is inconsistent">
