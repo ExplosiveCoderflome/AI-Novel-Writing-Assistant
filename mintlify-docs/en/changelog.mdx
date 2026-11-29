@@ -12,6 +12,14 @@ keywords:
 
 Below is a summary of recent desktop release updates. For the full history, visit the source repository's [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) or the GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) page.
 
+<Update label="2026-11-27" description="v0.8.13">
+  - Test the embedding model and vector database connections separately in the knowledge base retrieval settings, with the result and response time. Enter a matching key when you change the service address; services that need no key can be tested directly.
+  - When a manuscript must be confirmed before exporting the full book as TXT or chapters as ZIP, the app explains why and offers an **Open final review** shortcut.
+  - If an Ollama connection test or model list refresh cannot reach the service, the app asks you to check that Ollama is running and the API address is correct, and notes that the default local service needs no key.
+  - Revision previews and actual revisions now use the same scope, keeping the existing whole-chapter revision budget.
+  - Outline saves and renames show the specific reason for version conflicts or broken references. When a suggested change is malformed and cannot be repaired automatically, the app shows where validation failed. The outline list also shows the volume and chapter count of each outline.
+</Update>
+
 <Update label="2026-11-22" description="v0.8.12">
 
 - Start a novel from one inspiration star or combine several. Review conflicting ideas, compare two story directions, discuss each one, and keep earlier rounds when requesting alternatives.

@@ -87,6 +87,17 @@ flowchart TD
     Planning steps require the model to return strict structured results. Reasoning models tend to consume the output quota in their thinking process. Switch to a non-reasoning model, or disable thinking mode if the vendor supports it. Newer versions include a built-in compatibility layer; upgrade to the latest version and try again.
   </Accordion>
 
+  <Accordion title="Error reasoning_budget_exhausted: the model returned only its thinking">
+    The model spent the entire output budget on thinking before producing a result. This is not a network or key problem, and existing content is not affected.
+
+    Try these in order:
+
+    1. **Turn off deep thinking** for the provider in **System Settings → Models & Providers** (see [Thinking](/en/model-configuration#thinking)), then retry.
+    2. **Run a compatibility probe** if the error says the system does not know how to turn off thinking for this model. This usually means a custom provider has never been probed. In the provider card's **Model Compatibility** area, click **Re-probe** (see [Compatibility Probing](/en/model-configuration#compatibility-probing)). Probing sends a few paid requests.
+    3. **Raise the output limit** for the failing step in **System Settings → Model Routing Management** (see [Route Fields](/en/model-configuration#route-fields)), without exceeding what the model supports.
+    4. If it still happens, route that step to a non-thinking model.
+  </Accordion>
+
   <Accordion title="Connection test passes, but generation still fails">
     The connection test only verifies that the address, key, and model are reachable. Generation failures are usually caused by: insufficient quota, a step routing to an unavailable model, or the output limit (maxTokens) set too small causing truncation. Check the pause reason on this book's director console, then adjust the corresponding step in [Model Configuration](/en/model-configuration).
   </Accordion>

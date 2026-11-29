@@ -12,6 +12,14 @@ keywords:
 
 以下汇总近期桌面版本的用户可见更新。如需查看完整历史，可前往源仓库的 [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) 或 GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) 页面。
 
+<Update label="2026-11-27" description="v0.8.13">
+  - 知识库检索设置可分别测试向量模型和向量数据库连接，查看结果与耗时。更换服务地址时需要填写对应的 Key，不需要 Key 的服务可以直接测试，见 [配置资料检索与向量库](/features/knowledge-base#配置资料检索与向量库)。
+  - 导出全书 TXT 或分章 ZIP 前需要确认稿件时，会显示具体原因，并提供「打开完稿检查」入口。
+  - Ollama 连接测试或刷新模型列表连不上时，会提示检查服务是否已启动和 API 地址，并说明本机默认服务可以不填 Key。
+  - 修文预检与实际执行使用一致的修改范围，保留原有的整章修文额度。
+  - 大纲保存、改名遇到版本冲突或内容引用问题时，直接显示具体原因；模型返回的修改建议格式有误且自动修复无效时，显示校验失败的位置。大纲列表同时显示每份大纲的卷数和章数。
+</Update>
+
 <Update label="2026-11-22" description="v0.8.12">
 
 - 故事星图与开书方向。每颗星都是一条灵感，可以从一颗星开书，也可以组合多颗。AI 会指出设定中的冲突，再给出两条不同的故事路线。可以分别讨论、逐项采纳，也可以保留前几轮再换一批。
