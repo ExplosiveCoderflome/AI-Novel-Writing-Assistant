@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SSEFrame } from "@ai-novel/shared/types/api";
+import { formatModelError } from "@ai-novel/shared/errors";
 import type { ChapterRuntimePackage } from "@ai-novel/shared/types/chapterRuntime";
 import { API_BASE_URL } from "@/lib/constants";
 
@@ -82,7 +83,7 @@ export function useSSE(options?: UseSSEOptions) {
       if (frame.type === "error") {
         setIsStreaming(false);
         setIsDone(false);
-        setError(frame.error);
+        setError(formatModelError(frame.error) ?? frame.error);
       }
     },
     [options],
@@ -117,7 +118,9 @@ export function useSSE(options?: UseSSEOptions) {
         });
 
         if (!response.ok || !response.body) {
-          throw new Error(`请求失败，状态码 ${response.status}`);
+          const failure = await response.json().catch(() => null) as {error?: string; message?: string} | null;
+          const message = failure?.error || failure?.message || `请求失败，状态码 ${response.status}`;
+          throw new Error(formatModelError(message) ?? message);
         }
 
         const reader = response.body.getReader();
@@ -151,7 +154,7 @@ export function useSSE(options?: UseSSEOptions) {
         }
       } catch (streamError) {
         if ((streamError as Error).name !== "AbortError") {
-          setError(streamError instanceof Error ? streamError.message : "流式请求失败。");
+          setError(formatModelError(streamError) ?? (streamError instanceof Error ? streamError.message : "流式请求失败。"));
           setIsStreaming(false);
         }
       } finally {

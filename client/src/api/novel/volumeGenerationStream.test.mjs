@@ -30,3 +30,19 @@ test("generation errors and interrupted streams do not report completion", async
   await assert.rejects(consumeVolumeGenerationStream(responseFor([{ type: "error", error: "模型生成失败" }]), () => {}), /模型生成失败/);
   await assert.rejects(consumeVolumeGenerationStream(responseFor([{ type: "ping" }]), () => {}), /连接中断/);
 });
+
+test("streamed balance failures explain the cause and the next action", async () => {
+  await assert.rejects(consumeVolumeGenerationStream(responseFor([
+    { type: "error", error: "402 Insufficient Balance" },
+  ]), () => {}), /账户余额不足.*充值/);
+});
+
+test("HTTP failures before streaming preserve source-page instructions and explain provider errors", async () => {
+  for (const [error, expected] of [
+    ["请返回导演台确认本批结果。", /请返回导演台确认本批结果/],
+    ["402 Insufficient Balance", /账户余额不足.*充值/],
+  ]) {
+    const response = new Response(JSON.stringify({error}), {status: 409});
+    await assert.rejects(consumeVolumeGenerationStream(response, () => {}), expected);
+  }
+});

@@ -1,5 +1,6 @@
 import axios, { AxiosError } from "axios";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
+import { formatModelError } from "@ai-novel/shared/errors";
 import { API_BASE_URL, API_TIMEOUT_MS } from "@/lib/constants";
 import { toast } from "@/components/ui/toast";
 import {shouldToastApiError} from "@/lib/apiErrors";
@@ -50,11 +51,19 @@ apiClient.interceptors.response.use(
     let description = backendMessage && backendMessage !== backendError ? backendMessage : undefined;
 
     if (!status) {
-      title = "网络连接失败，请检查网络后重试。";
+      title = ["ECONNABORTED", "ETIMEDOUT"].includes(error.code ?? "")
+        ? "请求等待超时，请检查网络或稍后重试。"
+        : "网络连接失败，请检查网络后重试。";
       description = undefined;
     } else if (status >= 500) {
       title = backendError ?? "服务器错误，请稍后重试。";
       description = backendMessage && backendMessage !== title ? backendMessage : undefined;
+    }
+
+    const modelError = formatModelError({message: title, cause: description});
+    if (modelError) {
+      title = modelError;
+      description = undefined;
     }
 
     if (shouldToastApiError(error.config ?? {}, status)) {

@@ -158,6 +158,20 @@ test('issue #308 has no reproduction evidence: import preview maps document vali
   );
 });
 
+test('outline import and proposal failures explain account balance instead of reporting a network problem', async (t) => {
+  t.mock.method(promptRunner, 'runStructuredPrompt', async () => {
+    throw structuredFailure('model_unavailable', '402 Insufficient Balance');
+  });
+  await assert.rejects(
+    new OutlineImportPreviewService({}).preview('user-1', '导入测试', '一段大纲', 'text'),
+    error => error instanceof AppError && error.statusCode === 502 && /第 1 片.*账户余额不足.*充值/.test(error.message),
+  );
+  const repository = {getCurrent: async () => ({project: {currentVersion: 1},
+    revision: {documentJson: JSON.stringify(createEmptyOutlineDocument('空白大纲'))}})};
+  await assert.rejects(new OutlineProposalService(repository).generate('project-1', {kind: 'edit', requestText: '改一下'}),
+    error => error instanceof AppError && /账户余额不足.*充值/.test(error.message));
+});
+
 test('issue #308 has no reproduction evidence: unclassified import preview failures keep an explicit import error', async (t) => {
   t.mock.method(promptRunner, 'runStructuredPrompt', async () => {
     throw new Error('private provider diagnostic');

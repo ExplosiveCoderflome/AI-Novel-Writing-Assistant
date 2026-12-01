@@ -60,6 +60,7 @@
 
 #### 修复
 
+- 模型调用失败时，常见的余额不足、额度耗尽、密钥或权限异常、请求限流、模型或地址错误、内容超长、超时及连接失败会显示中文原因和处理指引，便于检查账户或调整配置后继续创作。
 - 大纲导入预览失败时会说明是模型响应超时、连接失败、结构化结果异常还是大纲校验未通过，便于判断下一步如何处理。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)

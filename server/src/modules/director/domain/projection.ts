@@ -1,5 +1,6 @@
 import { isArtifactSatisfied, latestArtifact } from "./plan";
 import { canRecoverFailedGeneration } from "./control";
+import { formatModelError } from "@ai-novel/shared/errors";
 import type {VolumeChapterListProgress} from "@ai-novel/shared/types/volumePlanning";
 import type {DirectorChapterBudgetView} from "@ai-novel/shared/types/director/chapterBudget";
 import type {DirectorUnknownClaimsView} from "@ai-novel/shared/types/director/unknownClaims";
@@ -305,7 +306,7 @@ export function project(input: ProjectionInput): DashboardView {
     mode: control.status,
     driver: contract.driver,
     headline,
-    detail,
+    detail: formatModelError(detail) ?? detail,
     nextActionGuidance,
     chapterProgress,
     ...(input.chapterListProgress ? {chapterListProgress: input.chapterListProgress} : {}),

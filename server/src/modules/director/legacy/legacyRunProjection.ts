@@ -1,3 +1,5 @@
+import { formatModelError } from "@ai-novel/shared/errors";
+
 export interface LegacyRunRow {id: string; novelId: string | null; title: string; status: string; progress: number; lastError: string | null}
 export interface LegacyRunReader {list(input: {novelId?: string; limit: number}): Promise<readonly LegacyRunRow[]>}
 
@@ -6,7 +8,7 @@ export class LegacyRunProjection {
   constructor(private readonly reader: LegacyRunReader) {}
   async list(input: {novelId?: string; limit: number}) {
     return (await this.reader.list(input)).map(row => ({runId: row.id, novelId: row.novelId,
-      mode: "history" as const, statusLabel: "历史记录", headline: row.title, detail: row.lastError,
+      mode: "history" as const, statusLabel: "历史记录", headline: row.title, detail: formatModelError(row.lastError) ?? row.lastError,
       progressLabel: `历史进度 ${Math.round(row.progress*100)}%`,
       sourceRoute: row.novelId ? `/lab/director/${encodeURIComponent(row.novelId)}` : "/novels",
       directorRoute: row.novelId ? `/lab/director/${encodeURIComponent(row.novelId)}` : "/novels",

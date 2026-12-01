@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { explainModelError } from "@ai-novel/shared/errors";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
 import { AppError } from "../../../../middleware/errorHandler";
 import { extractStructuredOutputErrorCategory, StructuredOutputError } from "../../../../llm/structuredOutput";
@@ -28,6 +29,9 @@ function mapImportPromptFailure(error: unknown, chunkIndex: number, chunkCount: 
   // Issue #308 has an empty body and no reproduction evidence; these mappings
   // improve preview failure observability without claiming the reporter's case was reproduced.
   const part = `第 ${chunkIndex} 片（共 ${chunkCount} 片）`;
+  const modelError = explainModelError(error);
+  if (modelError) return new AppError(`大纲导入解析${part}失败。${modelError.title}。${modelError.description}`,
+    modelError.code === "model_request_timeout" ? 504 : 502);
   const chain = errorChain(error);
   const evidence = error instanceof StructuredOutputError ? error.diagnostics.response : undefined;
   const category = error instanceof StructuredOutputError

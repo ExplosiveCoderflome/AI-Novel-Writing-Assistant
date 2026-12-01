@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { ZodError, type ZodIssue } from "zod";
 import {randomUUID} from "node:crypto";
+import { explainModelError } from "@ai-novel/shared/errors";
 
 export class AppError extends Error {
   readonly statusCode: number;
@@ -149,71 +150,6 @@ function logServerError(req: Request, error: unknown): void {
   console.error(`[error] requestId=${req.res?.locals.requestId ?? "unavailable"} ${req.method} ${req.originalUrl}`, error);
 }
 
-function collectErrorMessages(error: unknown, depth = 0): string[] {
-  if (!error || depth > 4) {
-    return [];
-  }
-  if (error instanceof Error) {
-    return [
-      error.message,
-      ...collectErrorMessages((error as Error & { cause?: unknown }).cause, depth + 1),
-    ].filter(Boolean);
-  }
-  if (typeof error === "object") {
-    const record = error as {
-      message?: unknown;
-      cause?: unknown;
-    };
-    return [
-      typeof record.message === "string" ? record.message : "",
-      ...collectErrorMessages(record.cause, depth + 1),
-    ].filter(Boolean);
-  }
-  return [];
-}
-
-function findConnectionCause(error: unknown, depth = 0): {
-  code?: string;
-  host?: string;
-  port?: number | string;
-} | null {
-  if (!error || depth > 6 || typeof error !== "object") {
-    return null;
-  }
-  const record = error as {
-    code?: unknown;
-    host?: unknown;
-    port?: unknown;
-    cause?: unknown;
-  };
-  if (
-    (typeof record.code === "string" && record.code.trim())
-    || (typeof record.host === "string" && record.host.trim())
-  ) {
-    return {
-      code: typeof record.code === "string" ? record.code : undefined,
-      host: typeof record.host === "string" ? record.host : undefined,
-      port: typeof record.port === "number" || typeof record.port === "string" ? record.port : undefined,
-    };
-  }
-  return findConnectionCause(record.cause, depth + 1);
-}
-
-function formatUpstreamConnectionError(error: unknown): string | null {
-  const joinedMessage = collectErrorMessages(error).join(" | ").trim();
-  const isNetworkLike = /connection error|fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|tls/i
-    .test(joinedMessage);
-  if (!isNetworkLike) {
-    return null;
-  }
-  const cause = findConnectionCause(error);
-  const target = cause?.host
-    ? `${cause.host}${cause.port ? `:${cause.port}` : ""}`
-    : "上游模型服务";
-  const code = cause?.code ? `（${cause.code}）` : "";
-  return `上游模型服务连接失败：当前服务器无法连接到 ${target}${code}。请检查该提供商的网络连通性，或切换到其它可用模型提供商。`;
-}
-
 export function errorHandler(
   error: unknown,
   req: Request,
@@ -266,13 +202,18 @@ export function errorHandler(
   }
 
   const message = "服务器错误，请稍后重试。";
-  const upstreamConnectionMessage = formatUpstreamConnectionError(error);
-  if (upstreamConnectionMessage) {
-    setRequestErrorMessage(res, upstreamConnectionMessage);
+  const modelError = explainModelError(error);
+  if (modelError) {
+    const publicMessage = `${modelError.title}。${modelError.description}`;
+    setRequestErrorMessage(res, publicMessage);
     logServerError(req, error);
-    res.status(502).json({
+    const status = modelError.code === "model_request_timeout" ? 504
+      : modelError.httpStatus === 402 || modelError.httpStatus === 429 ? modelError.httpStatus : 502;
+    res.status(status).json({
       success: false,
-      error: upstreamConnectionMessage,
+      error: publicMessage,
+      code: modelError.code,
+      requestId,
     });
     return;
   }

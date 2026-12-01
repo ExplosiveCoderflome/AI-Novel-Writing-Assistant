@@ -1,4 +1,5 @@
 import type { ApiResponse } from "@ai-novel/shared/types/api";
+import { formatModelError } from "@ai-novel/shared/errors";
 import type { VolumeChapterListProgress } from "@ai-novel/shared/types/volumePlanning";
 import type { VolumeGenerationResponse } from "./volumes";
 
@@ -13,7 +14,9 @@ export async function consumeVolumeGenerationStream(
   onProgress: (progress: VolumeChapterListProgress) => void,
 ): Promise<ApiResponse<VolumeGenerationResponse>> {
   if (!response.ok || !response.body) {
-    throw new Error(`请求失败，状态码 ${response.status}`);
+    const failure = await response.json().catch(() => null) as {error?: string; message?: string} | null;
+    const message = failure?.error || failure?.message || `请求失败，状态码 ${response.status}`;
+    throw new Error(formatModelError(message) ?? message);
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -29,7 +32,7 @@ export async function consumeVolumeGenerationStream(
         const data = rawFrame.split("\n").find(line => line.startsWith("data:"));
         if (!data) continue;
         const frame = JSON.parse(data.slice(5)) as VolumeGenerationFrame;
-        if (frame.type === "error") throw new Error(frame.error);
+        if (frame.type === "error") throw new Error(formatModelError(frame.error) ?? frame.error);
         if (frame.type === "progress" && frame.event.chapterProgress) onProgress(frame.event.chapterProgress);
         if (frame.type === "done") return frame.response;
       }
