@@ -1,3 +1,4 @@
+import { assertNoCharacterRename } from "../../novel/characters/renaming";
 import type { Prisma, PrismaClient } from "@prisma/client";
 export type RunOpenBoundary = (novelId: string, tx: Prisma.TransactionClient) => Promise<number>;
 import { prisma } from "../../../db/prisma";
@@ -60,6 +61,8 @@ export class PrismaRunRepository implements RunRepository {
     const control = initialControl();
     await this.db.$transaction(async (tx) => {
       const directorEpoch = this.beforeOpen ? await this.beforeOpen(contract.novelId, tx) : 0;
+      await tx.novel.updateMany({where: {id: contract.novelId}, data: {directorEpoch: {increment: 0}}});
+      await assertNoCharacterRename(tx, contract.novelId);
       await tx.directorNextRun.create({
         data: {
           id: contract.runId,
@@ -128,6 +131,10 @@ export class PrismaRunRepository implements RunRepository {
       }
       const current = controlFromRow(row);
       const next = applyEvent(current, event, expectedVersion);
+      if (["queued", "running"].includes(next.status)) {
+        await tx.novel.updateMany({where: {id: row.novelId}, data: {directorEpoch: {increment: 0}}});
+        await assertNoCharacterRename(tx, row.novelId);
+      }
       const result = await tx.directorNextRunControl.updateMany({
         where: { runId, version: expectedVersion },
         data: controlUpdate(next),

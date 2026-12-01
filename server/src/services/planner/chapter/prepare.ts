@@ -114,7 +114,7 @@ export async function prepareChapterPlan(novelId: string, chapterId: string, opt
   const adjustedFields = new Map(resolvedStateDrivenContext.snapshot.characters?.flatMap(item => (
     item.forwardAdjustment ? [[item.characterId, item.forwardAdjustment] as const] : []
   )));
-  const characters = rawCharacters.map(item => ({ ...item, ...adjustedFields.get(item.id) }));
+  const characters = rawCharacters.map(item => ({ ...item, ...adjustedFields.get(item.id), name: adjustedFields.get(item.id)?.name ?? item.name }));
   const chapterSummaries = adjustedFields.size ? await deps.db.chapterSummary.findMany({
     where: { novelId, chapter: { order: { lt: chapter.order } } },
     orderBy: { chapter: { order: "desc" } }, take: 4,

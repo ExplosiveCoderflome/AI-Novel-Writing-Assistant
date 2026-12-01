@@ -1,3 +1,5 @@
+import {lockNovelForCharacterEdit} from "./characters/characterEditBoundary";
+import {AppError} from "../../middleware/errorHandler";
 import { prisma } from "../../db/prisma";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import {
@@ -41,45 +43,58 @@ export class NovelCoreCharacterService {
     }
 
     const { prohibitions, ...data } = payload;
-    const created = await prisma.character.create({
-      data: {
-        novelId,
-        ...data,
-        ...(prohibitions ? { prohibitionsJson: serializeCharacterProhibitions(prohibitions) } : {}),
-      },
+    const created = await prisma.$transaction(async tx => {
+      await lockNovelForCharacterEdit(tx, novelId);
+      return tx.character.create({
+        data: {
+          novelId,
+          ...data,
+          ...(prohibitions ? { prohibitionsJson: serializeCharacterProhibitions(prohibitions) } : {}),
+        },
+      });
     });
     queueRagUpsert("character", created.id);
     return created;
   }
 
   async updateCharacter(novelId: string, characterId: string, input: Partial<CharacterInput>) {
-    const exists = await prisma.character.findFirst({
-      where: { id: characterId, novelId },
-      select: { id: true, currentState: true, currentGoal: true },
-    });
-    if (!exists) {
-      throw new Error("角色不存在");
-    }
+    const updated = await prisma.$transaction(async tx => {
+      await lockNovelForCharacterEdit(tx, novelId);
+      const exists = await tx.character.findFirst({
+        where: { id: characterId, novelId },
+        select: { id: true, name: true, currentState: true, currentGoal: true },
+      });
+      if (!exists) {
+        throw new Error("角色不存在");
+      }
 
-    const hasStateChanged = typeof input.currentState === "string" && input.currentState !== exists.currentState;
-    const hasGoalChanged = typeof input.currentGoal === "string" && input.currentGoal !== exists.currentGoal;
-    const { prohibitions, ...data } = input;
-    const updated = await prisma.character.update({
-      where: { id: characterId },
-      data: {
-        ...data,
-        ...(prohibitions ? { prohibitionsJson: serializeCharacterProhibitions(prohibitions) } : {}),
-        ...(hasStateChanged || hasGoalChanged ? { lastEvolvedAt: new Date() } : {}),
-      },
-    });
+      if (input.name !== undefined && input.name !== exists.name) {
+        const book = await tx.novel.findUnique({where: {id: novelId}, select: {directorVersion: true}});
+        if (book?.directorVersion === "v2") throw new AppError("请在角色资料中通过「修改姓名」核对影响范围。", 409);
+      }
+      const hasStateChanged = typeof input.currentState === "string" && input.currentState !== exists.currentState;
+      const hasGoalChanged = typeof input.currentGoal === "string" && input.currentGoal !== exists.currentGoal;
+      const { prohibitions, ...data } = input;
+      return tx.character.update({
+        where: { id: characterId },
+        data: {
+          ...data,
+          ...(prohibitions ? { prohibitionsJson: serializeCharacterProhibitions(prohibitions) } : {}),
+          ...(hasStateChanged || hasGoalChanged ? { lastEvolvedAt: new Date() } : {}),
+        },
+      });
 
+    });
     queueRagUpsert("character", updated.id);
     return updated;
   }
 
   async deleteCharacter(novelId: string, characterId: string) {
+    const deleted = await prisma.$transaction(async tx => {
+      await lockNovelForCharacterEdit(tx, novelId);
+      return tx.character.deleteMany({where: {id: characterId, novelId}});
+    });
     queueRagDelete("character", characterId);
-    const deleted = await prisma.character.deleteMany({ where: { id: characterId, novelId } });
     if (deleted.count === 0) {
       throw new Error("角色不存在");
     }

@@ -241,6 +241,8 @@ export function createApp() {
     app.use("/api/director-next", castConversationRouter());
     const { directorCharacterProfileRouter } = require("./app/director/revisions/characterProfile") as typeof import("./app/director/revisions/characterProfile");
     app.use("/api/director-next", directorCharacterProfileRouter());
+    const { characterRenameRouter } = require("./modules/novel/characters/renaming") as typeof import("./modules/novel/characters/renaming");
+    app.use("/api/director-next", characterRenameRouter());
     const { volumeConversationRouter } = require("./app/director/revisions/volumeDiscussion") as typeof import("./app/director/revisions/volumeDiscussion");
     app.use("/api/director-next", volumeConversationRouter());
     const { chapterConversationRouter } = require("./app/director/revisions/chapterReview") as typeof import("./app/director/revisions/chapterReview");

@@ -1,3 +1,4 @@
+import {CharacterRenameDialog} from "./renaming";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { characterForwardFieldLabels, characterForwardFieldNames, type CharacterForwardPreview } from "@ai-novel/shared/types/characterForwardAdjustment";
@@ -17,6 +18,7 @@ export function CharacterForwardAdjustDialog({ novelId, character, initialPrevie
   const queryClient = useQueryClient();
   const [base, setBase] = useState(initialPreview);
   const [fields, setFields] = useState(initialPreview.fields);
+  const [renaming, setRenaming] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const changed = characterForwardFieldNames.filter(field => (fields[field]?.trim() || null) !== (base.fields[field]?.trim() || null));
   const refresh = useMutation({
@@ -49,7 +51,7 @@ export function CharacterForwardAdjustDialog({ novelId, character, initialPrevie
   const conflict = (save.error as ApiHttpError | null)?.status === 409;
   const pending = save.isPending || refresh.isPending;
   function requestClose() {
-    if (pending) return;
+    if (pending || renaming) return;
     if (changed.length) setDiscarding(true);
     else onClose();
   }
@@ -67,6 +69,17 @@ export function CharacterForwardAdjustDialog({ novelId, character, initialPrevie
         </Button>
       </>}>
       <div className="space-y-5">
+        {renaming && <CharacterRenameDialog novelId={novelId} character={character} initialMode="story" onClose={() => setRenaming(false)}
+          onUpdated={async () => {
+            const next = await getCharacterForwardPreview(novelId, character.id);
+            setFields(previous => ({...next.fields, ...Object.fromEntries(characterForwardFieldNames.filter(field => previous[field] !== base.fields[field]).map(field => [field, previous[field]]))}));
+            setBase(next);
+            await queryClient.invalidateQueries({queryKey: ["directorBookWorkspace", novelId]});
+          }}/>}
+        <div className="flex items-center justify-between gap-3 text-sm">
+          <p className="text-muted-foreground">姓名可按剧情从后续章节起变更。</p>
+          <Button variant="outline" disabled={pending || discarding || !!base.blockedReason} onClick={() => setRenaming(true)}>修改姓名</Button>
+        </div>
         <section className="space-y-2 rounded-md bg-muted/40 p-4 text-sm">
           {base.blockedReason ? <p role="status">{base.blockedReason}</p> : <>
             <h3 className="font-medium">从第 {base.effectiveFromChapterOrder} 章起生效</h3>

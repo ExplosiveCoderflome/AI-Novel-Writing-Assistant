@@ -338,7 +338,7 @@ export class ChapterArtifactDeltaService {
     }
     const adjustments = input.artifactSyncPolicy === "director_v2"
       ? await readChapterCharacterAdjustments(prisma, input.novelId, chapter.order) : null;
-    const characters = rawCharacters.map(character => ({ ...character, ...adjustments?.get(character.id) }));
+    const characters = rawCharacters.map(character => ({ ...character, ...adjustments?.get(character.id), name: adjustments?.get(character.id)?.name ?? character.name }));
 
     const activeCharacterDialogueInfluences = await this.listActiveCharacterDialogueInfluences({
       novelId: input.novelId,

@@ -382,8 +382,8 @@ export class GenerationContextAssembler {
       const adjustment = canonicalCharacter?.forwardAdjustment;
       return {
         id: item.id,
-        name: item.name,
-        aliases: characterAliases(item),
+        name: canonicalCharacter?.name ?? item.name,
+        aliases: [...new Set([item.name, ...characterAliases(item)])].filter(name => name !== (canonicalCharacter?.name ?? item.name)),
         role: item.role,
         personality: item.personality ?? null,
         background: item.background ?? null,
@@ -539,6 +539,7 @@ export class GenerationContextAssembler {
           const adjustment = canonicalCharacterMap.get(item.characterId)?.forwardAdjustment;
           return {
             ...item,
+            name: canonicalCharacterMap.get(item.characterId)?.name ?? item.name,
             currentState: adjustment?.currentState !== undefined ? adjustment.currentState : item.currentState,
             currentGoal: adjustment?.currentGoal !== undefined ? adjustment.currentGoal : item.currentGoal,
           };

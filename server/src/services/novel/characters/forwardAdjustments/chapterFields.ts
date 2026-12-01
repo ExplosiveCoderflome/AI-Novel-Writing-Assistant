@@ -3,7 +3,7 @@ import { z } from "zod";
 import { characterForwardFieldNames } from "@ai-novel/shared/types/characterForwardAdjustment";
 import { resolveForwardCharacterFields, type ChapterCharacterAdjustment, type ChapterCharacterSnapshot, type ForwardFieldPatch } from "./fieldPolicy";
 
-const storedFields = z.partialRecord(z.enum(characterForwardFieldNames), z.string().nullable());
+const storedFields = z.partialRecord(z.enum([...characterForwardFieldNames, "name"]), z.string().nullable());
 
 export async function readChapterCharacterAdjustments(
   db: Prisma.TransactionClient,

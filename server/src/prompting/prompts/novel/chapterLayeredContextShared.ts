@@ -363,6 +363,7 @@ export function buildParticipantText(writeContext: ChapterWriteContext): string 
         character.presenceImpression ? `登场印象：${compactText(character.presenceImpression)}` : "",
       ], 3).join(" | ");
       const parts = takeUnique([
+        character.aliases?.length ? `本章使用姓名「${character.name}」，其他记录中的姓名「${character.aliases.join("、")}」仅供核对身份，叙述按本章姓名书写，角色称呼遵循已确认剧情。` : "",
         character.role,
         visibleProfile,
         guide?.volumeRoleLabel ? `卷内定位：${guide.volumeRoleLabel}` : "",

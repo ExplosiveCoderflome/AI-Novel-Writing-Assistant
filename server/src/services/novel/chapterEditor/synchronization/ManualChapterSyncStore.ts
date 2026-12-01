@@ -11,14 +11,15 @@ export interface ManualChapterSyncPayload {
   chapterId: string;
   contentHash: string;
   revision: string;
+  renameOperationId?: string;
 }
 
 /** The body and the obligation to refresh its derived assets commit together. */
 export async function queueManualChapterSync(tx: Prisma.TransactionClient, chapter: {
   id: string; novelId: string; content: string | null;
-}): Promise<ManualChapterSyncPayload> {
+}, renameOperationId?: string): Promise<ManualChapterSyncPayload> {
   const payload = { novelId: chapter.novelId, chapterId: chapter.id,
-    contentHash: buildChapterArtifactContentHash(chapter.content ?? ""), revision: randomUUID() };
+    contentHash: buildChapterArtifactContentHash(chapter.content ?? ""), revision: randomUUID(), ...(renameOperationId ? {renameOperationId} : {}) };
   const identity = { novelId: payload.novelId, chapterId: payload.chapterId,
     contentHash: payload.contentHash, artifactType: MANUAL_CHAPTER_SYNC_TYPE, syncMode: "manual" };
   await tx.chapterArtifactSyncCheckpoint.upsert({

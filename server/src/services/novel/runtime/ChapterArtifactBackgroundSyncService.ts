@@ -1,3 +1,4 @@
+import { assertNoCharacterRename } from "../../../modules/novel/characters/renaming";
 import { prisma } from "../../../db/prisma";
 import { payoffLedgerSyncService } from "../../payoff/PayoffLedgerSyncService";
 import {
@@ -83,6 +84,7 @@ export class ChapterArtifactBackgroundSyncService {
     content: string,
     options: ChapterArtifactBackgroundSyncOptions = {},
   ): Promise<ChapterArtifactSyncResult> {
+    await assertNoCharacterRename(prisma, novelId);
     const artifactSyncMode = options.artifactSyncMode ?? DEFAULT_ARTIFACT_SYNC_MODE;
     const contentHash = buildContentHash(content);
     const chapterKey = `${novelId}:${chapterId}:${artifactSyncMode}:${options.artifactSyncPolicy ?? "legacy"}:${options.directorRunId ?? ""}:${options.checkpointScope ?? ""}`;
