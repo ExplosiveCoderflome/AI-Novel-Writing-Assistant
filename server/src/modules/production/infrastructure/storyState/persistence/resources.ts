@@ -75,7 +75,7 @@ export function createResourceWriter(deps?: ResourcePersistenceDependencies): Co
   return async input => {
     const { tx, context, output } = input; const { novelId, chapterId, order } = context.run.progress.unit;
     if (output.syncPlan.characterResources === "skip") return { characterResourceProposalCount: 0, committedCount: 0, pendingCount: 0, rejectedCount: 0, staleCount: 0 };
-    const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true } });
+    const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true, aliasesJson: true } });
     const committed: string[] = []; let pendingCount = 0; let rejectedCount = 0;
     for (const update of output.characterResourceDeltas) {
       const resolve = (name: string | null | undefined) => name ? exactCharacter(characters, { name }) : null;

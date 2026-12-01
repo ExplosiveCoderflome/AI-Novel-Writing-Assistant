@@ -1,3 +1,4 @@
+import { createCharacterNameIndex, type CharacterIdentity } from "@ai-novel/shared/characters";
 import type { Prisma } from "@prisma/client";
 import { hashProductionContent, InvalidProductionRequestError } from "../../../application";
 import { ProductionVersionConflictError } from "../../../common";
@@ -33,9 +34,8 @@ export async function assertArtifactOwnership(tx: Prisma.TransactionClient, iden
 }
 
 /** Exact structured ID/name validation; ambiguity is never resolved by prose matching or fuzzy names. */
-export function exactCharacter(characters: readonly { id: string; name: string }[], input: { id?: string | null; name?: string | null }): string | null {
-  const id = input.id?.trim(); const name = input.name?.trim();
-  const matches = characters.filter(character => id ? character.id === id && (!name || character.name === name) : name && character.name === name);
-  if (matches.length > 1) throw new InvalidProductionRequestError("Ambiguous structured character identity");
-  return matches[0]?.id ?? null;
+export function exactCharacter(characters: readonly CharacterIdentity[], input: { id?: string | null; name?: string | null }): string | null {
+  const result = createCharacterNameIndex(characters).resolve(input);
+  if (result.ambiguous) throw new InvalidProductionRequestError("Ambiguous structured character identity");
+  return result.character?.id ?? null;
 }

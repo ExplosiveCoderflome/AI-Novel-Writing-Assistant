@@ -27,7 +27,7 @@ export class CharacterLocationService {
       if (!chapter) throw new ChapterArtifactContentVersionError();
       if (chapter.novel.directorVersion !== "v2") throw new Error("角色位置回填仅适用于导演 V2。");
       const characters = await tx.character.findMany({
-        where: { novelId: input.novelId }, select: { id: true, name: true },
+        where: { novelId: input.novelId }, select: { id: true, name: true, aliasesJson: true },
       });
       const projection = characterLocationProjectionSchema.parse({
         schemaVersion: 1, novelId: input.novelId, chapterId: input.chapterId,

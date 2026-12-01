@@ -868,6 +868,7 @@ model ChapterArtifactSyncCheckpoint {
 model Character {
   id              String   @id @default(cuid())
   name            String
+  aliasesJson     String   @default("[]")
   role            String
   gender          CharacterGender @default(unknown)
   castRole        String?

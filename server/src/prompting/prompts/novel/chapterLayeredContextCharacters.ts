@@ -1,3 +1,4 @@
+import { createCharacterNameIndex } from "@ai-novel/shared/characters";
 import type {
   ChapterWriteContext,
   GenerationContextPackage,
@@ -218,6 +219,11 @@ export function buildParticipants(
 ): GenerationContextPackage["characterRoster"] {
   const rosterById = new Map(contextPackage.characterRoster.map((character) => [character.id, character]));
   const participantNames = new Set(contextPackage.plan?.participants ?? []);
+  const nameIndex = createCharacterNameIndex(contextPackage.characterRoster);
+  const participantIds = new Set([...participantNames].flatMap(name => {
+    const character = nameIndex.get(name);
+    return character ? [character.id] : [];
+  }));
   const conflictCharacterIds = new Set(
     contextPackage.openConflicts.flatMap((conflict) => conflict.affectedCharacterIds ?? []),
   );
@@ -227,7 +233,7 @@ export function buildParticipants(
         guide.shouldPreferAppearance
         || guide.isCoreInVolume
         || guide.relationStageLabels.length > 0
-        || participantNames.has(guide.name)
+        || participantIds.has(guide.characterId)
         || conflictCharacterIds.has(guide.characterId)
       ))
       .map((guide) => rosterById.get(guide.characterId))
@@ -238,7 +244,7 @@ export function buildParticipants(
   }
 
   const selected = contextPackage.characterRoster.filter((character) => (
-    participantNames.has(character.name) || conflictCharacterIds.has(character.id)
+    participantIds.has(character.id) || conflictCharacterIds.has(character.id)
   ));
   if (selected.length > 0) {
     return selected.slice(0, 6);

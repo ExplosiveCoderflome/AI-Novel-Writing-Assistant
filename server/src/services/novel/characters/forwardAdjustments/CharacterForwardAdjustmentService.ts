@@ -26,7 +26,7 @@ async function readInputs(db: Prisma.TransactionClient, novelId: string, charact
     db.novel.findUniqueOrThrow({ where: { id: novelId }, select: { estimatedChapterCount: true } }),
     db.character.findFirst({
       where: { id: characterId, novelId },
-      select: { id: true, name: true, currentState: true, currentGoal: true, development: true, updatedAt: true },
+      select: { id: true, name: true, aliasesJson: true, currentState: true, currentGoal: true, development: true, updatedAt: true },
     }),
     db.characterForwardAdjustment.findFirst({
       where: { novelId, characterId }, orderBy: { revision: "desc" }, select: { revision: true },

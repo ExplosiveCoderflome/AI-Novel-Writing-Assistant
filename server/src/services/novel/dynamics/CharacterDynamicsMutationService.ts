@@ -1,3 +1,4 @@
+import { createCharacterNameIndex } from "@ai-novel/shared/characters";
 import type {
   CharacterRelationStage,
   DynamicCharacterOverview,
@@ -181,7 +182,7 @@ export class CharacterDynamicsMutationService {
       }),
       prisma.character.findFirst({
         where: { id: input.characterId, novelId },
-        select: { id: true, name: true },
+        select: { id: true, name: true, aliasesJson: true },
       }),
     ]);
     if (!candidate) {
@@ -232,7 +233,7 @@ export class CharacterDynamicsMutationService {
   async updateCharacterDynamicState(novelId: string, characterId: string, input: UpdateCharacterDynamicStateInput): Promise<DynamicCharacterOverview> {
     const character = await prisma.character.findFirst({
       where: { id: characterId, novelId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, aliasesJson: true },
     });
     if (!character) {
       throw new Error("角色不存在。");
@@ -443,6 +444,7 @@ export class CharacterDynamicsMutationService {
           select: {
             id: true,
             name: true,
+            aliasesJson: true,
             role: true,
             castRole: true,
             relationToProtagonist: true,
@@ -498,7 +500,7 @@ export class CharacterDynamicsMutationService {
       volumePlans: projectionVolumePlans,
     });
     const sourceType = options.sourceType ?? "rebuild_projection";
-    const characterIdByName = new Map(context.characters.map((character) => [normalizeName(character.name), character.id]));
+    const characterIdByName = createCharacterNameIndex(context.characters);
     const volumeBySortOrder = new Map(context.volumePlans.map((volume) => [volume.sortOrder, volume]));
     const mergedAssignments = mergeProjectionAssignments(projection.assignments);
     const validAssignments = mergedAssignments.filter((assignment) => (
@@ -550,7 +552,7 @@ export class CharacterDynamicsMutationService {
       });
 
       for (const assignment of validAssignments) {
-        const characterId = characterIdByName.get(normalizeName(assignment.characterName));
+        const characterId = characterIdByName.get(assignment.characterName)?.id;
         const volume = volumeBySortOrder.get(assignment.volumeSortOrder);
         if (!characterId || !volume) {
           continue;
@@ -594,7 +596,7 @@ export class CharacterDynamicsMutationService {
       }
 
       for (const track of projection.factionTracks) {
-        const characterId = characterIdByName.get(normalizeName(track.characterName));
+        const characterId = characterIdByName.get(track.characterName)?.id;
         const volume = volumeBySortOrder.get(track.volumeSortOrder) ?? null;
         if (!characterId || !volume) {
           continue;
@@ -616,8 +618,8 @@ export class CharacterDynamicsMutationService {
       }
 
       for (const stage of projection.relationStages) {
-        const sourceCharacterId = characterIdByName.get(normalizeName(stage.sourceCharacterName));
-        const targetCharacterId = characterIdByName.get(normalizeName(stage.targetCharacterName));
+        const sourceCharacterId = characterIdByName.get(stage.sourceCharacterName)?.id;
+        const targetCharacterId = characterIdByName.get(stage.targetCharacterName)?.id;
         const volume = volumeBySortOrder.get(stage.volumeSortOrder) ?? null;
         if (!sourceCharacterId || !targetCharacterId || sourceCharacterId === targetCharacterId || !volume) {
           continue;
@@ -669,6 +671,7 @@ export class CharacterDynamicsMutationService {
             select: {
               id: true,
               name: true,
+              aliasesJson: true,
               role: true,
               currentGoal: true,
               currentState: true,
@@ -731,7 +734,7 @@ export class CharacterDynamicsMutationService {
       chapterContent: chapter.content,
     });
 
-    const characterByName = new Map(novel.characters.map((item) => [normalizeName(item.name), item]));
+    const characterByName = createCharacterNameIndex(novel.characters);
     const relationByPair = new Map(novel.characterRelations.map((item) => [
       `${item.sourceCharacterId}:${item.targetCharacterId}`,
       item,

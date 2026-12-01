@@ -1,4 +1,5 @@
 import {authorizeManualRevision, type ManualRevisionProof} from "../../runtime/artifactSync/contracts";
+import { createCharacterNameIndex, normalizeCharacterName } from "@ai-novel/shared/characters";
 import {CharacterCandidateReviewRequiredError} from "../../runtime/artifactSync/ChapterArtifactSyncResult";
 export {CharacterCandidateReviewRequiredError} from "../../runtime/artifactSync/ChapterArtifactSyncResult";
 import type {Prisma} from "@prisma/client";
@@ -69,14 +70,18 @@ export class DirectorCharacterCandidateService {
         artifactType: artifactType(run.id), syncMode: "identity"};
       const existing = await tx.chapterArtifactSyncCheckpoint.findUnique({where: {novelId_chapterId_contentHash_artifactType_syncMode: identity}});
       if (existing) return readReview(existing.metadataJson);
-      const characters = await tx.character.findMany({where: {novelId: input.novelId}, select: {id: true, name: true}});
+      const characters = await tx.character.findMany({where: {novelId: input.novelId}, select: {id: true, name: true, aliasesJson: true}});
+      const nameIndex = createCharacterNameIndex(characters);
       const items: DirectorCharacterCandidateItem[] = [];
       for (const candidate of output.characterCandidates) {
+        const known = nameIndex.get(candidate.proposedName);
+        const knownAlias = known && normalizeCharacterName(known.name) !== normalizeCharacterName(candidate.proposedName);
+        if (knownAlias && (!candidate.matchedCharacterId || candidate.matchedCharacterId === known.id)) continue;
         const target = characters.find(c => c.id === candidate.matchedCharacterId);
         const hasEvidence = candidate.evidence.some(e => input.content.replace(/\s+/g, " ").includes(e.replace(/\s+/g, " ")));
-        const duplicateName = characters.some(c => c.name === candidate.proposedName)
+        const duplicateName = nameIndex.has(candidate.proposedName)
           || output.characterCandidates.filter(c => c.proposedName === candidate.proposedName).length > 1;
-        const valid = hasEvidence && !!candidate.decisionReason?.trim()
+        const valid = hasEvidence && !!candidate.decisionReason?.trim() && !(known && target && known.id !== target.id)
           && (candidate.identityDecision !== "merge" || !!target)
           && (candidate.identityDecision !== "create" || !duplicateName);
         const row = await tx.characterCandidate.create({data: {novelId: input.novelId, sourceChapterId: input.chapterId,
@@ -98,7 +103,7 @@ export class DirectorCharacterCandidateService {
       return saved;
     }), {label: "director_v2.character_candidates"});
     if (review.blocking) throw new CharacterCandidateReviewRequiredError(review.id);
-    const characters = await this.db.character.findMany({where: {novelId: input.novelId}, select: {id: true, name: true}});
+    const characters = await this.db.character.findMany({where: {novelId: input.novelId}, select: {id: true, name: true, aliasesJson: true}});
     return canonicalizeCandidateReferences(output, review.items, characters);
   }
 
@@ -129,7 +134,7 @@ export class DirectorCharacterCandidateService {
       this.db.chapterArtifactSyncCheckpoint.findMany({where: {novelId: run.novelId, OR: [
         {artifactType: artifactType(runId)}, {sourceType, sourceStage: String(epoch)},
       ]}, orderBy: {createdAt: "asc"}}),
-      this.db.character.findMany({where: {novelId: run.novelId}, select: {id: true, name: true}, orderBy: {createdAt: "asc"}}),
+      this.db.character.findMany({where: {novelId: run.novelId}, select: {id: true, name: true, aliasesJson: true}, orderBy: {createdAt: "asc"}}),
       this.db.directorNextRunControl.findUnique({where: {runId}, select: {status: true}}),
       this.db.generationJob.findFirst({where: {novelId: run.novelId, executionLeaseExpiresAt: {gt: new Date()}}}),
     ]);
@@ -182,7 +187,7 @@ export class DirectorCharacterCandidateService {
       if (extraction?.metadataJson) {
         const output = chapterArtifactDeltaOutputSchema.parse(JSON.parse(extraction.metadataJson).output);
         if (output.characterAppearances !== undefined) {
-          const characters = await tx.character.findMany({where: {novelId: run.novelId}, select: {id: true, name: true}});
+          const characters = await tx.character.findMany({where: {novelId: run.novelId}, select: {id: true, name: true, aliasesJson: true}});
           const mapped = canonicalizeCandidateReferences(output, review.items, characters);
           const chapter = await tx.chapter.findUniqueOrThrow({where: {id: review.chapterId}, select: {content: true}});
           await writeCharacterAppearances(tx, {novelId: run.novelId, chapterId: review.chapterId, content: chapter.content ?? "",

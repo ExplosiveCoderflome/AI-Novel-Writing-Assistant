@@ -1,3 +1,4 @@
+import { createCharacterNameIndex } from "@ai-novel/shared/characters";
 import type { Prisma } from "@prisma/client";
 import type { CharacterForwardPlanNotice } from "@ai-novel/shared/types/characterForwardAdjustment";
 import { isCurrentV2ChapterProductionCompleted } from "../../production/completion";
@@ -28,7 +29,7 @@ interface ForwardPlan extends CharacterForwardPlanNotice {
 
 async function readForwardPlans(
   db: Prisma.TransactionClient, novelId: string, boundary: Awaited<ReturnType<typeof readForwardChapterBoundary>>,
-  from: number, characters: Array<{ id: string; name: string }>,
+  from: number, characters: Array<{ id: string; name: string; aliasesJson?: string }>,
 ): Promise<ForwardPlan[]> {
   const [plans, { participants, initialPlans }] = await Promise.all([
     db.volumeChapterPlan.findMany({
@@ -39,12 +40,17 @@ async function readForwardPlans(
     readChapterAppearancePlans(novelId, db),
   ]);
   const chaptersByOrder = new Map(boundary.chapters.map(chapter => [chapter.order, chapter.id]));
+  const nameIndex = createCharacterNameIndex(characters);
   return plans.filter(plan => !boundary.completed.has(plan.chapterOrder)).flatMap(plan => {
     const chapterId = plan.chapterId ?? chaptersByOrder.get(plan.chapterOrder);
     const detailed = chapterId ? participants.get(chapterId) : null;
     const names = new Set(detailed?.names ?? []);
     const scheduled = new Set(initialPlans.get(plan.chapterOrder) ?? []);
-    const characterIds = characters.filter(character => detailed ? names.has(character.name) : scheduled.has(character.id)).map(character => character.id);
+    const namedIds = new Set([...names].flatMap(name => {
+      const character = nameIndex.get(name);
+      return character ? [character.id] : [];
+    }));
+    const characterIds = characters.filter(character => detailed ? namedIds.has(character.id) : scheduled.has(character.id)).map(character => character.id);
     if (!characterIds.length) return [];
     const updatedAt = detailed && detailed.updatedAt > plan.updatedAt ? detailed.updatedAt : plan.updatedAt;
     return [{ planId: plan.id, chapterOrder: plan.chapterOrder, title: plan.title, characterIds, updatedAt }];
@@ -65,7 +71,7 @@ export async function previewForwardPlans(
 export async function readCharacterForwardPlanNotices(db: Prisma.TransactionClient, novelId: string): Promise<CharacterForwardPlanNotice[]> {
   const changes = await db.characterForwardAdjustment.findMany({
     where: { novelId },
-    select: { characterId: true, effectiveFromChapterOrder: true, createdAt: true, character: { select: { id: true, name: true } } },
+    select: { characterId: true, effectiveFromChapterOrder: true, createdAt: true, character: { select: { id: true, name: true, aliasesJson: true } } },
   });
   if (!changes.length) return [];
   const characters = [...new Map(changes.map(change => [change.characterId, change.character])).values()];

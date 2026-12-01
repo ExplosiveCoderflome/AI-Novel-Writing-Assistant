@@ -110,6 +110,7 @@ export const runtimePlanSchema = z.object({
 export const runtimeCharacterSchema = z.object({
   id: z.string(),
   name: z.string(),
+  aliases: z.array(z.string()).optional(),
   role: z.string(),
   personality: z.string().nullable().optional(),
   background: z.string().nullable().optional(),

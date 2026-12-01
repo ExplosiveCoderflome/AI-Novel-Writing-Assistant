@@ -5,7 +5,7 @@ import { nullable, wire, type ConsumerWriter } from "./types";
 export const writeSnapshot: ConsumerWriter = async ({ tx, context, output }) => {
   if (output.syncPlan.stateSnapshot === "skip") return { stateSnapshotId: null };
   const { novelId, chapterId, order } = context.run.progress.unit;
-  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true } });
+  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true, aliasesJson: true } });
   const chapters = await tx.chapter.findMany({ where: { novelId }, select: { id: true, order: true } });
   const reference = (value: string | null | undefined, fallback: string | null) => value
     ? chapters.find(chapter => chapter.id === value || String(chapter.order) === value)?.id ?? null : fallback;

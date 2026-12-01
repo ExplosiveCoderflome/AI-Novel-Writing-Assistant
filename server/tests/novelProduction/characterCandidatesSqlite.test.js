@@ -52,6 +52,15 @@ async function book(id, driver) {
   let page = await service.read(auto.contract.runId);
   assert.equal(page.reviews[0].blocking, false);
   assert.deepEqual(page.reviews[0].items.map(i => i.status), ['created', 'merged', 'pending']);
+
+  const aliasBook = await book('alias', 'assisted');
+  await prisma.character.create({data: {id: 'renamed', novelId: 'alias', name: '林一', aliasesJson: '["青禾"]', role: '主角'}});
+  const oldNameOutput = output([{proposedName: '青禾', identityDecision: 'create', decisionReason: '正文出现', evidence: ['青禾推门而入']}]);
+  oldNameOutput.factionUpdates = [{characterName: '青禾', factionLabel: '药铺', confidence: .9}];
+  const aliasMapped = await service.prepare(aliasBook.input, oldNameOutput);
+  assert.equal(aliasMapped.factionUpdates[0].characterName, '林一');
+  assert.equal(await prisma.characterCandidate.count({where: {novelId: 'alias'}}), 0);
+  assert.equal(await prisma.character.count({where: {novelId: 'alias'}}), 1);
   assert.equal(await prisma.characterCandidate.count({where: {novelId: 'auto', status: 'pending'}}), 0, 'V1 pending queue cannot consume V2 candidates');
   const {CharacterDynamicsMutationService} = load('services/novel/dynamics/CharacterDynamicsMutationService');
   await assert.rejects(new CharacterDynamicsMutationService({}).confirmCandidate('auto', page.reviews[0].items[2].id, {}), /V2/);

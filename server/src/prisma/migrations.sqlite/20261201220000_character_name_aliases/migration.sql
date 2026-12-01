@@ -1,0 +1,1 @@
+ALTER TABLE "Character" ADD COLUMN "aliasesJson" TEXT NOT NULL DEFAULT '[]';

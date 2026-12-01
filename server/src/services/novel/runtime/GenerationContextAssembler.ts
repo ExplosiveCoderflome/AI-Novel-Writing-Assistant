@@ -1,3 +1,4 @@
+import { characterAliases } from "@ai-novel/shared/characters";
 import type { GenerationContextPackage } from "@ai-novel/shared/types/chapterRuntime";
 import { buildDirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
 import { buildCompressionLog } from "../../../prompting/core/contextBudget";
@@ -382,6 +383,7 @@ export class GenerationContextAssembler {
       return {
         id: item.id,
         name: item.name,
+        aliases: characterAliases(item),
         role: item.role,
         personality: item.personality ?? null,
         background: item.background ?? null,
