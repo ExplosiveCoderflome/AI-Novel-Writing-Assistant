@@ -5,9 +5,17 @@ import type { ChapterExecutionContractServiceDeps, ContractTransactionFence } fr
 import type { PreparedChapterExecutionContract } from "./prepare";
 import type { EvaluatedChapterExecutionContract } from "./evaluate";
 import { readWorkspaceFingerprint } from "./sourceVersion";
+import { completePageContractSync, readConfirmedPageChapter, pageContractHash, assertPageContractSynchronized } from "../pageContract";
 export async function commitExecutionContract(tx: Prisma.TransactionClient, prepared: PreparedChapterExecutionContract,
   outcome: EvaluatedChapterExecutionContract, deps: ChapterExecutionContractServiceDeps, assertTransaction?: ContractTransactionFence) {
   const { novelId, chapterId, chapter } = prepared;
+  if (prepared.confirmedPageContract && prepared.currentRequirement) {
+    const currentPage = await readConfirmedPageChapter(tx, novelId, chapterId);
+    if (!currentPage || pageContractHash(currentPage) !== pageContractHash(prepared.currentRequirement)) {
+      throw new Error("本章要求在准备期间发生变化，请按最新章节规划重新准备并同步。");
+    }
+    if (outcome.kind === "reuse") await assertPageContractSynchronized(tx, novelId, chapterId, currentPage, chapter);
+  }
   if (assertTransaction) {
     await assertTransaction(tx, "before");
     if (!prepared.workspaceFingerprint) throw new Error("Missing prepared workspace version");
@@ -63,6 +71,8 @@ export async function commitExecutionContract(tx: Prisma.TransactionClient, prep
           sceneCards: sceneCards,
         },
       });
+      await completePageContractSync(tx, novelId, {...targetChapter, chapterId, taskSheet, sceneCards},
+        {preparedFromCurrentContract: true});
       return {
         ...updatedChapter,
         styleContract,

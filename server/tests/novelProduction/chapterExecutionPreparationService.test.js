@@ -51,6 +51,7 @@ test("a verified director batch keeps its approved task and scenes through write
   const chapters = [{id: "c1", order: 1, taskSheet: "翻开原件", sceneCards: "取出纸片"}, second];
   const contentHash = artifactContentHash(chapters.map(savedExecutionContract));
   const db = {
+    chapterArtifactSyncCheckpoint: {findFirst:async()=>null},
     directorNextRun: {findFirst: async () => ({contractJson: JSON.stringify({novelId: "n", scope: "chapters:1-2", chapterRange: {from: 1, to: 2}})})},
     directorNextArtifact: {findFirst: async () => ({status: "confirmed", contentHash})},
     chapter: {findMany: async () => chapters},

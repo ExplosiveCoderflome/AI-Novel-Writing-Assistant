@@ -16,6 +16,7 @@ import {
   type ExistingChapterRecord,
 } from "./volumePlanUtils";
 import type { VolumeSyncInput } from "./volumeModels";
+import { completePageContractSync } from "./pageContract";
 import {
   mergeVolumeWorkspaceInput,
   serializeVolumeWorkspaceDocument,
@@ -201,6 +202,12 @@ export class VolumeChapterSyncService {
         },
       });
       await persistActiveVolumeWorkspace(tx, novelId, linkedDocument, versionId);
+      for (const volume of linkedDocument.volumes) for (const chapter of volume.chapters) {
+        const range = input.executionContractChapterRange;
+        if (!range || (chapter.chapterOrder >= range.startOrder && chapter.chapterOrder <= range.endOrder)) {
+          await completePageContractSync(tx, novelId, chapter);
+        }
+      }
     });
 
     if (options.emitEvent !== false) {

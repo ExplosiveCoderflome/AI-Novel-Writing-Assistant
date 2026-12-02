@@ -1,8 +1,9 @@
 import type { PrismaClient } from "@prisma/client";
 import { savedExecutionContract, type RunContract } from "../../domain";
 import { artifactContentHash } from "../artifactContentHash";
+import { assertPageContractSynchronized } from "../../../../services/novel/volume/pageContract";
 
-type Database = Pick<PrismaClient, "directorNextRun" | "directorNextArtifact" | "chapter" | "$transaction">;
+type Database = Pick<PrismaClient, "directorNextRun" | "directorNextArtifact" | "chapter" | "$transaction" | "chapterArtifactSyncCheckpoint">;
 
 type ContractText = Pick<ReturnType<typeof savedExecutionContract>, "taskSheet" | "sceneCards">;
 
@@ -29,6 +30,7 @@ export async function verifyConfirmedExecutionContract(
   runId: string,
   chapterId: string,
 ) {
+  await assertPageContractSynchronized(db, novelId, chapterId);
   const run = await db.directorNextRun.findFirst({
     where: {id: runId, novelId, driver: "assisted"}, select: {contractJson: true},
   });
@@ -61,6 +63,7 @@ export async function verifyConfirmedExecutionContract(
   // Older planner versions wrote their derived task/scene text into Chapter. Restore only a proven
   // projection from the author-approved source. Any unrelated edit aborts the entire transaction.
   await db.$transaction(async tx => {
+    await assertPageContractSynchronized(tx, novelId, chapterId);
     const active = await tx.directorNextArtifact.findFirst(selectApproval);
     if (active?.version !== approval.version || active?.status !== approval.status || active?.contentHash !== approval.contentHash) throw mismatch();
     const current = await readExecutionContracts(tx, contract);
@@ -75,6 +78,7 @@ export async function verifyConfirmedExecutionContract(
     if (source.length !== current.length || artifactContentHash(approved) !== approval.contentHash) throw mismatch();
     for (const [i, row] of current.entries()) {
       const target = approved[i];
+      await assertPageContractSynchronized(tx, novelId, row.chapterId, undefined, target);
       if (row.taskSheet === target.taskSheet && row.sceneCards === target.sceneCards) continue;
       const planner = await tx.storyPlan.findFirst({where: {novelId, chapterId: row.chapterId, level: "chapter"},
         orderBy: {updatedAt: "desc"}, select: {rawPlanJson: true}});

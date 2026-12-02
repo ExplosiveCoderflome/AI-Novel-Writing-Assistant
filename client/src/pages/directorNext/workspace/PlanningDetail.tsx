@@ -3,6 +3,7 @@ import type { Selection, WorkspaceBook } from "./model";
 import { buildStoryDirectory, beatSelection, chapterSelection } from "./planning";
 import { Button } from "@/components/ui/button";
 import { AssetSection, SavedFields } from "./assets/sections";
+import { ChapterContractPreview } from "./assets/ChapterContractPreview";
 
 export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
   book:WorkspaceBook;selected:Selection;onSelect:(item:Selection)=>void;onOpenChapterReview?:()=>void;
@@ -47,5 +48,7 @@ export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
       </> : <><p className="mb-3 text-sm text-muted-foreground">章节规划 · 待写正文</p>{goal}{targets?.taskSheet ? <AssetSection title="任务说明"><p className="max-w-[46em] whitespace-pre-wrap break-words text-sm leading-7">{targets.taskSheet}</p></AssetSection> : null}</>}
       {selected.kind !== "plan" ? <section className="mt-5"><h3 className="text-sm font-medium">所属章节</h3>{chapters.map(row=><button key={row.plan?.id} onClick={()=>onSelect(chapterSelection(row))} className="flex w-full items-center justify-between gap-3 border-b border-border/30 py-3 text-left text-sm hover:text-primary"><span>第{row.plan?.chapterOrder}章 · {row.chapter?.title ?? row.plan?.title}</span><span className="shrink-0 text-xs text-muted-foreground">{row.chapter?.content?.trim() ? "可阅读" : "待写正文"}</span></button>)}{!chapters.length ? <p className="py-3 text-sm text-muted-foreground">暂无章节规划</p> : null}</section> : null}
     </>}
+    {entry?.chapter ? <ChapterContractPreview novelId={book.novel.id} chapterId={entry.chapter.id}
+      revision={JSON.stringify([targets,entry.chapter.updatedAt])}/> : null}
   </div>;
 }
