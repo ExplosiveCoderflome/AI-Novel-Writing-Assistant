@@ -67,11 +67,11 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
     window.addEventListener("ai-novel:access-required", requireAccess);
     return () => { controller.abort(); window.removeEventListener("ai-novel:access-required", requireAccess); };
   }, []);
-  if (state === "ready") return demoSession ? <DemoRuntime session={demoSession}>{children}</DemoRuntime> : children;
+  if (state === "ready") return demoSession ? <DemoRuntime key={demoSession.visitorId} session={demoSession}>{children}</DemoRuntime> : children;
   if (demo) return <main className="flex min-h-dvh items-center justify-center bg-background px-6 py-12">
     <div className="w-full max-w-md space-y-6">
       <h1 className="text-3xl font-semibold tracking-tight">写下你的第一部小说</h1>
-      <p className="text-base leading-7 text-muted-foreground">创建个人体验空间，让 AI 帮你规划故事、写出章节，再编辑和导出作品。</p>
+      <p className="text-base leading-7 text-muted-foreground">创建个人体验空间，连接自己的模型 API Key，让 AI 帮你规划故事、写出章节，再编辑和导出作品。</p>
       <p className="text-sm leading-6 text-muted-foreground">无需注册。作品临时保存在当前浏览器对应的空间，请在保留期限内导出。清除浏览器 Cookie 后可能无法找回。</p>
       {message ? <p role="alert" className="text-sm leading-6 text-destructive">{message}</p> : null}
       <Button disabled={busy} onClick={() => void enterDemo(true)}>{busy ? "正在准备体验空间…" : "开始或继续体验"}</Button>
