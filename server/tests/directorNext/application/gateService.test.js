@@ -3,22 +3,18 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
+const {initializeTemporarySqliteDatabase} = require('../../testInfrastructure/tempSqliteDatabase.cjs');
 
 test('gate commands commit edited versions, invalidate only scoped planning, and roll back conflicts', () => {
   const repoRoot = path.resolve(__dirname, '../../../..');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'director-gates-'));
+  const databaseUrl = initializeTemporarySqliteDatabase(dir, 'gate.db');
   const script = path.join(dir, 'verify.cjs');
   fs.writeFileSync(script, String.raw`
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const root = process.env.DIRECTOR_NEXT_REPO_ROOT;
 const server = path.join(root, 'server');
-const Database = require(require.resolve('better-sqlite3', {paths:[server]}));
-const raw = new Database(process.env.DATABASE_URL.slice(5));
-const migrations = path.join(server, 'src/prisma/migrations.sqlite');
-for(const name of fs.readdirSync(migrations).filter(n=>n.startsWith('20261001')).sort()) raw.exec(fs.readFileSync(path.join(migrations,name,'migration.sql'),'utf8'));
-raw.close();
 const {prisma} = require(path.join(server,'dist/db/prisma'));
 const infra = require(path.join(server,'dist/modules/director/infrastructure'));
 const {FactsLoader, GateService, CommandService} = require(path.join(server,'dist/modules/director/application'));
@@ -97,5 +93,5 @@ const {contract} = require(path.join(server,'tests/directorNext/fixtures'));
  await prisma.$disconnect();
 })().catch(async e=>{console.error(e);await prisma.$disconnect();process.exitCode=1;});
 `);
-  execFileSync(process.execPath,[script],{cwd:repoRoot,env:{...process.env,NODE_ENV:'test',DIRECTOR_NEXT_REPO_ROOT:repoRoot,DATABASE_URL:'file:'+path.join(dir,'gate.db').replace(/\\/g,'/')},stdio:'pipe'});
+  execFileSync(process.execPath,[script],{cwd:repoRoot,env:{...process.env,NODE_ENV:'test',DIRECTOR_NEXT_REPO_ROOT:repoRoot,DATABASE_URL:databaseUrl},stdio:'pipe'});
 });

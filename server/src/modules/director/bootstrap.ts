@@ -70,8 +70,10 @@ export interface DirectorNextServices {
 }
 
 export interface DirectorNextServiceOptions {
+  formatError?: ProjectionServiceDeps["formatError"];
   executionBoundary?: {
     beforeOpen: RunOpenBoundary;
+    assertWritable?: (novelId: string, tx: Parameters<RunOpenBoundary>[1]) => Promise<void>;
     assertRun: (runId: string) => Promise<void>;
     canRun: (runId: string) => Promise<boolean>;
     beforeRetry?: (contract: RunContract, tx: Parameters<RunOpenBoundary>[1]) => Promise<void>;
@@ -92,7 +94,7 @@ export interface DirectorNextServiceOptions {
 }
 
 export function createDirectorNextServices(options: DirectorNextServiceOptions = {}): DirectorNextServices {
-  const runRepository = new PrismaRunRepository(undefined, options.executionBoundary?.beforeOpen);
+  const runRepository = new PrismaRunRepository(undefined, options.executionBoundary?.beforeOpen, options.executionBoundary?.assertWritable);
   const artifactLedger = new PrismaArtifactLedger();
   const qualityDebtRepository = new PrismaQualityDebtRepository();
   const eventLog = new PrismaEventLog();
@@ -103,6 +105,7 @@ export function createDirectorNextServices(options: DirectorNextServiceOptions =
   const configuredPlans: PlanRegistry = {get: version => options.plan?.version === version ? options.plan
     : options.additionalPlans?.find(plan => plan.version === version) ?? planRegistry.get(version)};
   const projectionService = new ProjectionService({ factsLoader, planRegistry: configuredPlans, artifactTypes: options.artifactTypes,
+    formatError: options.formatError,
     resolveArtifactTypes: options.resolveArtifactTypes, readProductionProjection: options.readProductionProjection, sourceRoute: options.sourceRoute,
     readScheduling: id => runRepository.getSchedulingState(id), readWorkerHealth: () => worker.getHealth(), now: runtime.now });
   const gateService = new GateService({factsLoader, planRegistry: configuredPlans});

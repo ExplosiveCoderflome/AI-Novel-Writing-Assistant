@@ -1,4 +1,5 @@
 import {invocationPayloadStore, decodeUsageCursor, InvocationUsageQueryService, NovelInvocationUsageQueryService} from "../../platform/llm/usage";
+import {formatModelError} from "@ai-novel/shared/errors";
 import {prisma} from "../../db/prisma";
 import {characterAppearanceService,initialCharacterScheduleService} from "../../services/novel/characters/appearances";
 import {createDirectorNextServices, type DirectorNextServices} from "../../modules/director";
@@ -58,7 +59,7 @@ export function getDirectorProductionServices(): DirectorNextServices {
       where: {lane: "auto_director", ...(input.novelId ? {novelId: input.novelId} : {})},
       orderBy: {updatedAt: "desc"}, take: input.limit,
       select: {id: true, novelId: true, title: true, status: true, progress: true, lastError: true},
-    })});
+    })}, formatModelError);
   }
   return services;
 }

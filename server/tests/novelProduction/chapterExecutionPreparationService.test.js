@@ -84,6 +84,19 @@ test("a verified director batch keeps its approved task and scenes through write
   await assert.rejects(() => service.prepare("n", "c2", request, "run"), /与确认稿不符/);
   assert.deepEqual(calls, ["timeline", "planner", "timeline"]);
   assert.equal(second.sceneCards, "不同转折");
+
+  // The injected receipt fence must run again on the transaction client before restoring text.
+  second.sceneCards = source[1].sceneCards;
+  second.taskSheet = "章节目标：追问来历";
+  const staleReceipt = {status: "stale", metadataJson: "{}"};
+  db.$transaction = callback => callback({...db,
+    chapterArtifactSyncCheckpoint: {findFirst: async () => staleReceipt},
+    volumeChapterPlan: {findMany: async () => source},
+  });
+  await assert.rejects(hasConfirmedExecutionContract(db, "n", "run", "c2"), error => error.statusCode === 409);
+  assert.equal(second.taskSheet, "章节目标：追问来历", "a transaction-local stale receipt must prevent restoration");
+  db.chapterArtifactSyncCheckpoint.findFirst = async () => staleReceipt;
+  await assert.rejects(hasConfirmedExecutionContract(db, "n", "run", "c2"), error => error.statusCode === 409);
 });
 
 test("manual chapter preparation does not create an autopilot route window", async () => {

@@ -1,4 +1,5 @@
-import {authorizeManualRevision, type ManualRevisionProof} from "../../runtime/artifactSync/contracts";
+import type {ManualRevisionProof} from "../../runtime/artifactSync/contracts";
+import {authorizeManualRevision} from "../../runtime/artifactSync/authorization";
 import { createCharacterNameIndex, normalizeCharacterName } from "@ai-novel/shared/characters";
 import {CharacterCandidateReviewRequiredError} from "../../runtime/artifactSync/ChapterArtifactSyncResult";
 export {CharacterCandidateReviewRequiredError} from "../../runtime/artifactSync/ChapterArtifactSyncResult";

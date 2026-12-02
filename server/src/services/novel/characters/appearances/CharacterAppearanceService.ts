@@ -5,7 +5,8 @@ import {characterAppearanceSchema, type CharacterAppearance, type DirectorCharac
 import {prisma} from "../../../../db/prisma";
 import {withSqliteRetry} from "../../../../db/sqliteRetry";
 import {AppError} from "../../../../middleware/errorHandler";
-import {authorizeManualRevision, buildChapterArtifactContentHash, ChapterArtifactContentVersionError, type ManualRevisionProof} from "../../runtime/artifactSync/contracts";
+import {buildChapterArtifactContentHash, ChapterArtifactContentVersionError, type ManualRevisionProof} from "../../runtime/artifactSync/contracts";
+import {authorizeManualRevision} from "../../runtime/artifactSync/authorization";
 import {assertNovelDirectorVersion, readRunExecutionEpoch} from "../../../../modules/novel/director-routing";
 import {readChapterAppearancePlans} from "./planning/chapterParticipation";
 
