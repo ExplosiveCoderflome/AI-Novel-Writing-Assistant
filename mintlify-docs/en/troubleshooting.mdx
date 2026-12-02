@@ -102,6 +102,36 @@ flowchart TD
     The connection test only verifies that the address, key, and model are reachable. Generation failures are usually caused by: insufficient quota, a step routing to an unavailable model, or the output limit (maxTokens) set too small causing truncation. Check the pause reason on this book's director console, then adjust the corresponding step in [Model Configuration](/en/model-configuration).
   </Accordion>
 
+  <Accordion title="Candidate generation fails when starting a book, with a message that the output quota is exhausted">
+    When generating candidate directions for starting a book, the system fixedly disables deep thinking, and the output limit is automatically raised according to the number of candidates; if you set a higher limit in the **Outline Planning** (大纲策划) route, your setting takes precedence.
+
+    When the model still exhausts the output quota, the system automatically doubles the limit and retries once, up to 32,768 Tokens. Failures caused by other reasons will not trigger an automatic retry.
+
+    If it still fails after retry, a "Candidate generation failed" (候选方案生成失败) card appears with two buttons:
+
+    - **Turn off deep thinking and retry** (关闭深度思考并重试): Disables [thinking](/en/model-configuration#thinking) for the provider used in this task, then regenerates in place.
+    - **Raise the output limit and retry** (提高输出上限并重试): Sets the **Outline Planning** (大纲策划) route's [max output length](/en/model-configuration#route-fields) to 32,768, keeping the same provider and model, then regenerates in place. This button is not shown if the limit is already 32,768.
+
+    These buttons only change settings and do not modify your existing content. If both still fail, switch to a different model and regenerate.
+  </Accordion>
+
+  <Accordion title="Short story planning fails, with a message that the plan was truncated">
+    Short story first planning and full replanning automatically allocate the output quota according to the work scale and disable deep thinking. When the model exhausts the automatic quota but the model limit still has headroom, the system will automatically raise the quota and retry once.
+
+    If it still fails, the short story page shows the output limit for this request and tells you where to adjust:
+
+    - If the message says the model setting limit was reached, or the model service reported fewer output tokens than the requested limit: go to **Settings → Models & Providers** (设置 → 模型与厂商) and check [Model Compatibility](/en/model-configuration#model-compatibility) for the current model and interface's actual output limit, or switch to a different model.
+    - For other cases: go to **Settings → Model Routing Management → Outline Planning** (设置 → 模型路由管理 → 大纲策划) and raise the [max output length](/en/model-configuration#route-fields) to what the model supports, or switch to a different model for outline planning.
+
+    Replanning only saves the preview after obtaining a complete, validated plan.
+  </Accordion>
+
+  <Accordion title="Outline suggestion generation fails, with a message that it exceeds the single output limit">
+    When requesting too much content to be generated or modified at once in the outline workbench, the model output may be truncated. When the **Outline Planning** (大纲策划) route's max output length is left blank, the system disables deep thinking and automatically doubles the quota and retries once, up to 32,768 Tokens; when you manually filled in a limit, it will not automatically retry.
+
+    If it still fails, it will prompt "The content to be generated this time is large and exceeds the single output limit" (这次要生成的内容较多，超出了单次输出上限). You can propose modifications in batches (for example, modify the first few volumes first), or generate partial content first (for example, set volumes and first few chapters first); you can also raise the **Outline Planning** (大纲策划) route's [max output length](/en/model-configuration#route-fields) and regenerate the proposal.
+  </Accordion>
+
   <Accordion title="Error [STRUCTURED_OUTPUT:transport_error]: network error while connecting to the model service">
     The full error looks like this (the app shows it in Chinese):
 
@@ -119,6 +149,23 @@ flowchart TD
     2. Check that your network, proxy, and VPN are stable. If you use a proxy, make sure the desktop app's requests go through it too.
     3. In **Settings → Model Routing Management** (设置 → 模型路由管理), open [Structured Call Fault Tolerance](/en/model-configuration#structured-call-fault-tolerance), set **Retries on Server Errors** to 2 or 3, turn on **Enable Fallback Model** with a model from a different provider, and click **Save Fault Tolerance Settings**.
     4. If it keeps failing at the same step, route that step to a more stable model in [Model Routing Management](/en/model-configuration#model-routing-management).
+  </Accordion>
+
+  <Accordion title="World generation for this book fails, with messages about output quota exhausted, timeout, or rate limit">
+    When generating the world for this book, the system fixedly disables deep thinking, and the output quota starts at 12,000 Tokens by default; more quota is allocated when generating the full book's world setting. If you set a [max output length](/en/model-configuration#route-fields) of at least 12,000 in the **Outline Planning** (大纲策划) route, the quota will not exceed this value.
+
+    In the following two cases, the system automatically retries once:
+
+    - **Output quota exhausted**: Doubles the quota and retries, up to 49,152 Tokens, while not exceeding the model-supported limit.
+    - **Wait timeout**: Retries with the original quota.
+
+    If you configured a fallback model in [Structured Call Fault Tolerance](/en/model-configuration#structured-call-fault-tolerance), the fallback model takes over after failure, and the original model is not retried.
+
+    If it still fails, the prompt will display the model used and the actual output limit requested this time, and give a handling direction:
+
+    - **Quota exhausted**: Follow the prompt to check the max output length in "Settings → Model Routing Management → Outline Planning" (设置 → 模型路由管理 → 大纲策划), or check [model output limit](/en/model-configuration#model-compatibility) in "Settings → Models & Providers → Model Compatibility" (设置 → 模型与厂商 → 模型兼容性). The **Open Model Settings** (打开模型设置) button on the prompt directly opens the corresponding page. You can also switch to a different model and regenerate.
+    - **Timeout**: Go to the **Models & Providers** (模型与厂商) page and raise [max single generation wait](/en/model-configuration#other-model-related-settings) (单次生成最长等待), or switch to a different model and regenerate.
+    - **Rate limit (429)**: The system does not automatically retry. Wait a while before regenerating, or switch to a model with sufficient quota to support this request.
   </Accordion>
 
   <Accordion title="Local model always times out">
@@ -201,8 +248,42 @@ flowchart TD
     - 「第 N 章缺少已保存的章节任务和场景安排，请在导演台处理当前阶段。」 means the task sheet for chapter N was not saved completely. Click **Regenerate This Stage** (重新生成本阶段) in the director console, then confirm and continue.
   </Accordion>
 
+  <Accordion title="Prompt says this batch of chapter tasks or scenes does not match the confirmed draft">
+    Full prompt: "This batch of chapter tasks or scenes does not match the confirmed draft, please return to the director console to re-verify." (本批章节任务或场景与确认稿不符，请返回导演台重新核对。) It usually appears in phase-by-phase confirmation director tasks, before starting to write this batch's body text.
+
+    **What it means**: Before writing body text, the system compares the currently saved chapter tasks, scenes, target word count, conflict and revelation settings, and content to avoid, with the "Body Execution Plan" (正文执行计划) you confirmed in the director console item by item; if they don't match, it stops to avoid writing body text according to content you haven't confirmed. The most common reason is that after confirmation, you changed this batch's chapter tasks, scenes, or target word count on another page (for example, chapter planning). Content is not lost.
+
+    To fix it:
+
+    1. Return to this book's director console and open the "Body Execution Plan" (正文执行计划) step.
+    2. Verify the changes. If the changes are what you want, click **Confirm saved modifications** (确认已保存的修改); if you want to reorganize the plan according to the latest saved chapter tasks, click **Resync execution plan** (重新同步执行计划).
+    3. After confirmation, click **Confirm result and continue** (确认结果并继续) to start writing this batch's body text.
+
+    Related prompts:
+
+    - "Please save the complete chapter tasks and scenes for every chapter in this batch." (请保存本批每一章完整的章节任务与场景。): Some chapter in this batch has incomplete tasks or scenes. Complete them in the director console, or click **Regenerate this stage** (重新生成本阶段).
+    - "Please verify and submit this modification on the chapter confirmation page." (请在章节确认页核对并提交本次修改。): There are modifications not yet submitted; submit them on the chapter confirmation page before continuing.
+    - "Missing authorized chapter range." (缺少已授权的章节范围。): No chapter range was selected for this writing session; return to the director console to reselect and continue.
+  </Accordion>
+
+  <Accordion title="Error Director launch contract is immutable after task creation (directorInput)">
+    **What it means**: This book already has an auto director task; after task creation, the settings submitted when starting the book are fixed. This request submitted a different set of starting settings to the same task, and the system refused to overwrite to avoid changing the plan being executed. Commonly happens when resubmitting the book start from an expired page or old version, or retrying the book start after the novel was already created. Existing content is not affected.
+
+    To fix it:
+
+    1. Refresh the page; you can first check the task status in **Run History** (运行记录), then return to this book's director console to continue the existing task, and do not resubmit the book start.
+    2. If you want to change direction, use Takeover or Replan in [Director Follow-up](/en/features/director-follow-up); when completely different settings are needed, create a new auto director task.
+    3. Upgrade to the latest version and try again. If it still appears, report it as described in [Reporting Issues](#reporting-issues).
+  </Accordion>
+
   <Accordion title="Prompt says single-chapter usage limit reached">
-    V2's default per-chapter limit is 100,000 Tokens, covering generation, checking, revision, and knowledge collation calls for that chapter. You can continue this chapter from this book's director console with the suggested or a custom quota. To change the global default, go to **Settings → Auto Director** (设置 → 自动导演). See [AI Token Usage](/en/features/token-usage) for details.
+    V2 new tasks have a default per-chapter limit of 200,000 Tokens, covering generation, checking, revision, and knowledge collation calls for that chapter. When using the system default quota, an insufficient quota is automatically topped up once first; only pauses when still insufficient. You can continue this chapter from this book's director console with the suggested or a custom quota. To change the global default, go to **Settings → Auto Director** (设置 → 自动导演). See [AI Token Usage](/en/features/token-usage) for details.
+  </Accordion>
+
+  <Accordion title="Chapter body text is truncated or generation is interrupted">
+    Chapter first drafts and continuations are generated according to the **Main Writer** (主笔写作) route's output quota. When the body text reaches the output limit and is truncated, the model returns empty body text, or streaming generation disconnects midway, this chapter returns to a regenerable state, and an incomplete draft is not saved.
+
+    When the prompt says "Chapter body text was truncated after reaching the model output limit" (章节正文达到模型输出上限后被截断), first raise the **Main Writer** route's [max output length](/en/model-configuration#route-fields), or check [how the output limit takes effect](/en/model-configuration#how-the-output-limit-takes-effect), then regenerate this chapter from this book's director console.
   </Accordion>
 </AccordionGroup>
 
@@ -243,6 +324,28 @@ flowchart TD
 <AccordionGroup>
   <Accordion title="Knowledge base retrieval returns nothing">
     Qdrant is not a prerequisite for starting a book; only troubleshoot it when you are using knowledge base retrieval. Check in order: whether documents were uploaded successfully, whether indexing completed, whether Qdrant is connectable, and whether retrieval settings are too narrow. The desktop app does not bundle Qdrant: enter the connection under **Knowledge Base → Retrieval Settings** (知识库 → 检索设置) and check it under **Index & Tasks → View connection details** (索引与任务 → 查看连接详情). See [Configure retrieval and the vector database](/en/features/knowledge-base#configure-retrieval-and-the-vector-database). For very long documents, include setting names, character names, and location names in titles or key paragraphs to improve recall.
+  </Accordion>
+
+  <Accordion title="Knowledge base shows fetch failed, or database connection failed">
+    `fetch failed` is the underlying error when a request fails to connect to a service, not a problem with the data itself. The knowledge base connects to two services, and the error may come from either:
+
+    - **Vector database (Qdrant)**: "Index & Tasks → View connection details" (索引与任务 → 查看连接详情) shows "Database connection" (资料库连接) as "Connection failed" (连接失败).
+    - **Embedding service**: The error contains "Embedding network request failed" (Embedding network request failed), or the "Vector model" (向量模型) shows as unavailable.
+
+    Check in order:
+
+    1. **Address format**: The "Vector database URL" (向量库 URL) must include the protocol. For local Docker, use `http://127.0.0.1:6333`; for Qdrant Cloud, use the full cluster address starting with `https://`, REST port is 6333. Do not reverse `http` and `https`, and do not fill in the gRPC port 6334.
+    2. **Service is running**: For local Docker, use `docker ps` to confirm the Qdrant container is running; for Qdrant Cloud, confirm the cluster status is normal in the console.
+    3. **Network**: Proxy, VPN, firewall, or corporate network may intercept requests. You can test with curl on the same computer; see [Using Qdrant Cloud](/en/features/knowledge-base#qdrant-cloud).
+    4. **Embedding address**: The "Vector service API address" (向量服务 API 地址) being wrong or the network being unreachable can also cause `fetch failed`. When unsure, leave it blank to use the provider's default address.
+    5. After changing, click **Save retrieval settings** (保存检索设置), confirm both are normal in "View connection details" (查看连接详情), then click **Rebuild index** (重建索引) for the failed documents.
+
+    Other related errors:
+
+    - "Qdrant request timed out" (Qdrant 请求超时): Can connect but response is too slow. Raise "Vector database timeout (ms)" (向量库超时（毫秒）) in "Advanced configuration" (高级配置), or check the network.
+    - "Qdrant request failed(401)" or `403`: Vector database API Key is wrong. Re-copy the Key and fill it into "Vector database API Key" (向量库 API Key).
+    - "Qdrant collection dimension mismatch" (Qdrant 集合维度不匹配): You changed the Embedding model, and the existing collection's vector dimension does not match the new model. Set "Collection naming mode" (集合命名方式) to "Auto-generate" (自动生成) in "Advanced configuration" (高级配置) (this will distinguish collections by provider and model), or manually change to a new collection name, then rebuild index after saving.
+    - "Knowledge base index not ready" (知识库索引尚未就绪): Documents haven't completed indexing. Check the failure reason in the knowledge base's "Index & Tasks" (索引与任务) and rebuild.
   </Accordion>
 
   <Accordion title="Where is data stored, and how to back up">

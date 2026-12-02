@@ -54,7 +54,7 @@ The same page also contains two independent settings:
 
 ### Maximum Single Generation Wait Time
 
-Controls the maximum wait time for model response during world generation. Can be increased when local models are slower; keep at 2 minutes for cloud models. The page displays the currently configurable range. After saving, the next world generation will wait according to this time; if it fails, the system may automatically retry once.
+Controls the maximum wait time for model response during world generation. Can be increased when local models are slower; keep at 2 minutes for cloud models. The page displays the currently configurable range. After saving, the next world generation waits according to this time; if it fails, the system may automatically retry once.
 
 ### AI Prompt and Response History
 
@@ -82,44 +82,6 @@ Set issue handling, auto-confirmation, and creation reminders. After each book s
 Set the cumulative AI usage limit per chapter for new tasks. Default is 200,000 Tokens, configurable range is 16,001 to 10,000,000. Calculated by uncached input and output cumulative total; different from the model's single maximum output.
 
 After a task starts, it retains its own quota setting. When the limit is reached or the remaining quota is insufficient for the next step, the AI will save progress and ask whether to add more budget. When no per-chapter quota was entered for the new task and no global quota has been saved here, the task uses the system default quota; in that case, each chapter auto top-ups once when the quota is insufficient. After saving this setting, every top-up requires your confirmation. See [AI Usage and Token Cache](/en/features/token-usage) for details.
-
-### Auto Director Pause Notifications
-
-When Auto Director is waiting for confirmation, needs to resume, or is blocked by verification, it reminds you through browser notifications. Only affects the current browser on this computer; requires authorizing notification permissions in the browser. If blocked, please allow this website to send notifications in the address bar permission settings.
-
-### Issue Handling Rules
-
-Choose a preset plan, or adjust handling methods item by item according to issues.
-
-**Two preset plans**:
-
-- **Prioritize completing the whole book**: After handling local issues once, retain body text and continue, leaving unified optimization for later
-- **Quality first**: After handling local issues once and they are still not resolved, pause and wait for your confirmation before continuing
-
-**Optional actions for individual issues**:
-
-- Auto retry
-- Record reminder and continue
-- Pause and wait for handling
-- End current task
-
-Issues are divided into four categories by phase: planning, generation, quality, and runtime. Chapter runtime auto-retry can be set (do not auto-retry, or up to 1 time). When safety protection triggers, the system will still prioritize protecting the work (pause or end task). After saving, it affects subsequent tasks.
-
-### Approval Authorization Preferences
-
-When Auto Director executes by scope, it will first bring in the default authorization from here. Unapproved approval points will still stop and wait for your confirmation.
-
-### Advanced Controls
-
-Collapsed by default; expands to contain two settings.
-
-**Auto-approve pending confirmation status**: After enabling, only process pending confirmation proposals that were generated after the effective baseline time, exceed 14 days, and have no unresolved conflicts with character relationships and information cognition, submitting them as canonical facts. The system will not auto-revoke; if rollback is needed, it requires manual verification based on audit trails. Existing proposals are not included in the auto-approval scope. Enabling requires checking the risk disclaimer and entering confirmation text.
-
-<Warning>
-  Auto-approval will directly submit eligible pending proposals as canonical facts; it is recommended to only enable after understanding the risks.
-</Warning>
-
-**Director Follow-up channel configuration**: Receive creation reminders through DingTalk, WeChat Work, or Feishu / Lark, and continue or retry tasks. Feishu long connection is suitable for the desktop version and does not require a public network callback address. You can fill in the internal access address for jump links in messages, and select the event types to subscribe to.
 
 ### Auto Director Pause Notifications
 

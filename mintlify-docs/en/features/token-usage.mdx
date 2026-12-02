@@ -46,12 +46,6 @@ In the call log, expand a single call to see duration and retry chain, plus:
 
 When output is truncated, first check the output budget source, then adjust the corresponding cap in [Model Configuration](/en/model-configuration#how-output-limits-take-effect).
 
-### Understanding Total Tokens
-
-**Total Tokens = Input Tokens + Output Tokens.** Cache hits and misses both belong to input; do not add them again.
-
-Planning, body text, review, and revision can all generate consumption; costs cannot be judged solely by the final body text length.
-
 ## Token Caching and Call Optimization
 
 Long-form creation repeatedly uses the book's conventions, writing style, and world rules. The workbench places reusable rules and book-level and volume-level materials at the front of the input, followed by the chapter task, current status, and body text, providing conditions for model vendors to reuse the same prefix.
