@@ -50,18 +50,18 @@ export default function GenreTreeBrowser({
   const deleteDisabled = boundNovelCount > 0;
 
   return (
-    <div className="grid overflow-hidden rounded-lg border border-border/80 bg-background lg:grid-cols-[320px_minmax(0,1fr)]">
+    <div className="grid min-h-0 flex-1 overflow-hidden rounded-lg border border-border/80 bg-background lg:h-full lg:grid-cols-[320px_minmax(0,1fr)]">
       <AssetTreeNavigator
+        fill
         nodes={nodes}
         selectedId={selectedId}
         onSelect={setSelectedId}
         title="题材目录"
         hint="点击节点查看详情"
         ariaLabel="题材基底树"
-        viewportClassName="max-h-[380px]"
       />
 
-      <section className="flex min-w-0 flex-col" aria-labelledby="selected-genre-title">
+      <section className="flex min-h-0 min-w-0 flex-col" aria-labelledby="selected-genre-title">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-3">
           <div className="truncate text-xs text-muted-foreground">{selectedPath.join(" / ")}</div>
           <div className="flex items-center gap-1">
@@ -88,7 +88,7 @@ export default function GenreTreeBrowser({
           </div>
         </div>
 
-        <div className="px-5 py-5 sm:px-7 sm:py-6">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-7 sm:py-6">
           <div className="max-w-3xl">
             <div className="text-xs font-medium tracking-[0.16em] text-muted-foreground">题材基底</div>
             <h2 id="selected-genre-title" className="mt-2 text-2xl font-semibold tracking-tight text-foreground">

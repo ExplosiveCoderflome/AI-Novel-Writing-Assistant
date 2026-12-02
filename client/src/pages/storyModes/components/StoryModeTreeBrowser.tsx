@@ -64,8 +64,9 @@ export default function StoryModeTreeBrowser({
   const canCreateChild = !selectedNode.parentId;
 
   return (
-    <div className="grid min-h-[560px] overflow-hidden rounded-lg border border-border/80 bg-background lg:grid-cols-[320px_minmax(0,1fr)]">
+    <div className="grid min-h-0 flex-1 overflow-hidden rounded-lg border border-border/80 bg-background lg:h-full lg:grid-cols-[320px_minmax(0,1fr)]">
       <AssetTreeNavigator
+        fill
         nodes={nodes}
         selectedId={selectedId}
         onSelect={setSelectedId}
@@ -74,7 +75,7 @@ export default function StoryModeTreeBrowser({
         ariaLabel="推进模式树"
       />
 
-      <section className="flex min-w-0 flex-col" aria-labelledby="selected-story-mode-title">
+      <section className="flex min-h-0 min-w-0 flex-col" aria-labelledby="selected-story-mode-title">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-3">
           <div className="truncate text-xs text-muted-foreground">{selectedPath.join(" / ")}</div>
           <div className="flex items-center gap-1">
@@ -103,7 +104,7 @@ export default function StoryModeTreeBrowser({
           </div>
         </div>
 
-        <div className="flex-1 px-5 py-6 sm:px-7 sm:py-8">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-7 sm:py-8">
           <StoryModeProfileDetails node={selectedNode} titleId="selected-story-mode-title" />
         </div>
       </section>

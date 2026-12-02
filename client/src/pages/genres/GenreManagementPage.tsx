@@ -204,7 +204,7 @@ export default function GenreManagementPage() {
   );
 
   return (
-    <div className="space-y-5">
+    <div className="flex h-full min-h-0 flex-1 flex-col gap-5">
       <GenreCreateDialog
         open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}
@@ -242,6 +242,7 @@ export default function GenreManagementPage() {
       {recommendation}
 
       <AssetLibrarySection
+        fill
         title="题材结构"
         description="从左侧目录展开细分方向，在右侧查看定位和维护节点。正在被小说使用的分类，需要先调整关联作品后才能删除。"
       >
