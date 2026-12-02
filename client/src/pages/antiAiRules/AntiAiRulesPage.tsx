@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AntiAiRule } from "@ai-novel/shared/types/styleEngine";
@@ -33,6 +34,7 @@ import AntiAiRuleList from "./components/AntiAiRuleList";
 import AntiAiRuleStats from "./components/AntiAiRuleStats";
 
 export default function AntiAiRulesPage() {
+  useUiTranslation("antiAiRules");
   const queryClient = useQueryClient();
   const llm = useLLMStore();
   const [filter, setFilter] = useState<RuleFilter>("all");
@@ -270,18 +272,15 @@ export default function AntiAiRulesPage() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-2">
             <h1 className="flex items-center gap-2.5 text-2xl font-semibold tracking-tight">
-              <ShieldCheck aria-hidden="true" className="h-6 w-6 text-primary" />反 AI 规则
-            </h1>
-            <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-              减少模板感，保留人物口吻。选择生成规则，再用一段正文试试效果。
-            </p>
+              <ShieldCheck aria-hidden="true" className="h-6 w-6 text-primary" />{uiI18n.t("antiAiRulesTitle", {ns: "antiAiRules"})}</h1>
+            <p className="max-w-2xl text-sm leading-6 text-muted-foreground">{uiI18n.t("antiAiRulesSubtitle", {ns: "antiAiRules"})}</p>
           </div>
           <div className="flex items-center gap-2">
-            <Button asChild variant="ghost"><a href="#anti-ai-test-panel"><FlaskConical aria-hidden="true" className="h-4 w-4" />效果测试</a></Button>
-            <Button type="button" onClick={openCreateDialog}><Plus aria-hidden="true" className="h-4 w-4" />新建规则</Button>
+            <Button asChild variant="ghost"><a href="#anti-ai-test-panel"><FlaskConical aria-hidden="true" className="h-4 w-4" />{uiI18n.t("effectTest", {ns: "antiAiRules"})}</a></Button>
+            <Button type="button" onClick={openCreateDialog}><Plus aria-hidden="true" className="h-4 w-4" />{uiI18n.t("newRule", {ns: "antiAiRules"})}</Button>
           </div>
         </div>
-        {rulesQuery.isPending ? <p role="status" className="text-sm text-muted-foreground">正在读取规则…</p> : !rulesQuery.isError ? <AntiAiRuleStats {...stats} /> : null}
+        {rulesQuery.isPending ? <p role="status" className="text-sm text-muted-foreground">{uiI18n.t("loadingRules", {ns: "antiAiRules"})}</p> : !rulesQuery.isError ? <AntiAiRuleStats {...stats} /> : null}
       </header>
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -299,7 +298,7 @@ export default function AntiAiRulesPage() {
           onToggleTestingRule={toggleTestingRule}
         />
 
-        <aside id="anti-ai-test-panel" aria-label="规则生效范围与效果测试" className="min-w-0 scroll-mt-6 divide-y divide-border/60 rounded-xl bg-card text-card-foreground">
+        <aside id="anti-ai-test-panel" aria-label={uiI18n.t("ruleScopeAndEffectTest", {ns: "antiAiRules"})} className="min-w-0 scroll-mt-6 divide-y divide-border/60 rounded-xl bg-card text-card-foreground">
           <AntiAiEffectivePreviewCard
             profiles={profiles}
             styleProfileId={previewStyleProfileId}

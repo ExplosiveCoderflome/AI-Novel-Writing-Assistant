@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
@@ -127,6 +129,7 @@ function toDialogState(node?: StoryModeTreeNode | null): StoryModeDialogState {
 }
 
 export default function StoryModeManagementPage() {
+  useUiTranslation("storyModes");
   const [searchParams] = useSearchParams();
   const llm = useLLMStore();
   const queryClient = useQueryClient();
@@ -430,7 +433,7 @@ export default function StoryModeManagementPage() {
       return "作为根推进模式创建";
     }
     return parentOptions.find((item) => item.id === defaultParentId)?.path ?? "作为根推进模式创建";
-  }, [defaultParentId, parentOptions]);
+  }, [defaultParentId, parentOptions, uiI18n.resolvedLanguage]);
 
   const editParentOptions = useMemo(
     () => parentOptions.filter((item) => !blockedParentIds.has(item.id)),
@@ -495,23 +498,19 @@ export default function StoryModeManagementPage() {
       <Dialog open={Boolean(editingStoryMode)} onOpenChange={(open) => { if (!open) setEditingStoryModeId(""); }}>
         <DialogContent className="max-h-[90vh] max-w-4xl overflow-auto">
           <DialogHeader>
-            <DialogTitle>编辑推进模式</DialogTitle>
-            <DialogDescription>
-              可以修改名称、描述、模板和 profile。两级树限制仍会保留。
-            </DialogDescription>
+            <DialogTitle>{uiI18n.t("editProgressionMode", {ns: "storyModes"})}</DialogTitle>
+            <DialogDescription>{uiI18n.t("editProgressionModeHint", {ns: "storyModes"})}</DialogDescription>
           </DialogHeader>
 
           {editingStoryMode ? (
             <div className="space-y-4">
-              <div className="rounded-lg border bg-muted/20 p-3 text-sm text-muted-foreground">
-                当前父级：{editingStoryMode.parentId ? (editParentOptions.find((item) => item.id === editingStoryMode.parentId)?.path ?? "未找到") : "根节点"}
-              </div>
+              <div className="rounded-lg border bg-muted/20 p-3 text-sm text-muted-foreground"><UiText namespace="storyModes" messageKey="currentParentSummary" values={{value1: (editingStoryMode.parentId ? (editParentOptions.find((item) => item.id === editingStoryMode.parentId)?.path ?? uiI18n.t("notFound", {ns: "storyModes"})) : uiI18n.t("rootNode", {ns: "storyModes"}))}} /></div>
               <label className="space-y-2 text-sm">
-                <span className="font-medium text-foreground">名称</span>
+                <span className="font-medium text-foreground">{uiI18n.t("name", {ns: "storyModes"})}</span>
                 <Input value={editState.name} onChange={(event) => setEditState((prev) => ({ ...prev, name: event.target.value }))} />
               </label>
               <label className="space-y-2 text-sm">
-                <span className="font-medium text-foreground">描述</span>
+                <span className="font-medium text-foreground">{uiI18n.t("descriptionLabel", {ns: "storyModes"})}</span>
                 <textarea
                   rows={3}
                   className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none transition focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -520,7 +519,7 @@ export default function StoryModeManagementPage() {
                 />
               </label>
               <label className="space-y-2 text-sm">
-                <span className="font-medium text-foreground">人工模板补充</span>
+                <span className="font-medium text-foreground">{uiI18n.t("manualTemplateSupplement", {ns: "storyModes"})}</span>
                 <textarea
                   rows={3}
                   className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none transition focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -536,11 +535,9 @@ export default function StoryModeManagementPage() {
           ) : null}
 
           <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={() => setEditingStoryModeId("")}>
-              取消
-            </Button>
+            <Button type="button" variant="outline" onClick={() => setEditingStoryModeId("")}>{uiI18n.t("cancel", {ns: "storyModes"})}</Button>
             <Button type="button" onClick={() => updateMutation.mutate()} disabled={updateMutation.isPending || !editState.name.trim()}>
-              {updateMutation.isPending ? "保存中..." : "保存修改"}
+              {updateMutation.isPending ? uiI18n.t("saving", {ns: "storyModes"}) : uiI18n.t("saveChanges", {ns: "storyModes"})}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -549,13 +546,11 @@ export default function StoryModeManagementPage() {
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-4">
           <div className="space-y-1">
-            <CardTitle>推进模式库</CardTitle>
-            <CardDescription>
-              这里维护作品的推进模式，例如系统流、无敌流、种田流、治愈日常。它回答的是“这本书靠什么持续推进和兑现”，会作为后续规划和生成的硬约束输入。
-            </CardDescription>
+            <CardTitle>{uiI18n.t("storyModeLibraryTitle", {ns: "storyModes"})}</CardTitle>
+            <CardDescription>{uiI18n.t("storyModeLibraryDescription", {ns: "storyModes"})}</CardDescription>
           </div>
           <div className="flex flex-col items-end gap-2">
-            <div className="text-sm text-muted-foreground">当前推进模式数：{totalStoryModes}</div>
+            <div className="text-sm text-muted-foreground"><UiText namespace="storyModes" messageKey="currentStoryModeCount" values={{totalStoryModes: (totalStoryModes)}} /></div>
             <div className="flex gap-2">
               {storyModeTree.length > 0 ? (
                 <Button type="button" variant="outline" onClick={() => {
@@ -563,29 +558,23 @@ export default function StoryModeManagementPage() {
                   setExpansionCandidates([]);
                   setSelectedExpansionIndexes([]);
                   setExpansionDialogOpen(true);
-                }}>
-                  扩展推进模式
-                </Button>
+                }}>{uiI18n.t("expandAdvanceMode", {ns: "storyModes"})}</Button>
               ) : null}
-              <Button type="button" onClick={handleCreateRoot}>新建推进模式树</Button>
+              <Button type="button" onClick={handleCreateRoot}>{uiI18n.t("createStoryModeTree", {ns: "storyModes"})}</Button>
             </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
           {storyModeTreeQuery.isLoading ? (
-            <div className="text-sm text-muted-foreground">正在加载推进模式树...</div>
+            <div className="text-sm text-muted-foreground">{uiI18n.t("loadingStoryModeTree", {ns: "storyModes"})}</div>
           ) : null}
 
           {!storyModeTreeQuery.isLoading && storyModeTree.length === 0 ? (
             <div className="rounded-xl border border-dashed p-6 text-center">
-              <div className="text-sm font-medium text-foreground">还没有任何推进模式</div>
-              <div className="mt-1 text-sm text-muted-foreground">
-                可以先手动建一个根推进模式，也可以直接让 AI 生成一份结构化草稿。
-              </div>
+              <div className="text-sm font-medium text-foreground">{uiI18n.t("noStoryModesYet", {ns: "storyModes"})}</div>
+              <div className="mt-1 text-sm text-muted-foreground">{uiI18n.t("createRootOrGenerateDraft", {ns: "storyModes"})}</div>
               <div className="mt-4">
-                <Button type="button" onClick={handleCreateRoot}>
-                  开始创建
-                </Button>
+                <Button type="button" onClick={handleCreateRoot}>{uiI18n.t("startCreating", {ns: "storyModes"})}</Button>
               </div>
             </div>
           ) : null}

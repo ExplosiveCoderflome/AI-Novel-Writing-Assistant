@@ -1,0 +1,15 @@
+export default {
+  "directorVersionLabel": "导演 {{value1}}",
+  "directorVersionFallback": "导演版本",
+  "bookDirectorVersionTitle": "本书导演版本",
+  "bookDirectorVersionDescription": "选择负责本书创作的流程。切换后，在目标工作台选择创作范围；已保存正文和历史记录会保留。",
+  "directorV2NewDirector": "导演 V2 · 新导演",
+  "directorV1OriginalDirector": "导演 V1 · 原导演",
+  "directorV2Disabled": "导演 V2 · 未启用",
+  "versionIndependentTaskFlows": "各版本使用独立的任务与恢复流程。切换后，请在对应工作台选择创作范围；历史任务保留供查看。",
+  "savingEllipsis": "正在保存…",
+  "saveAndOpenWorkspace": "保存并打开对应工作台",
+  "loadingDirectorSettings": "正在读取本书导演设置…",
+  "directorSettingsLoadFailed": "本书导演设置读取失败。",
+  "reloadButton": "重新读取",
+} as const;

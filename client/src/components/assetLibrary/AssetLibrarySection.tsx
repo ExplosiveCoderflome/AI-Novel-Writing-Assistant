@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -18,10 +19,11 @@ export function AssetLibraryRecommendation(props: {
   action?: ReactNode;
   tone?: AssetLibraryTone;
 }) {
+  useUiTranslation("assetLibrary");
   const Icon = props.icon;
   return (
     <section
-      aria-label="推荐下一步"
+      aria-label={uiI18n.t("recommendedNextStep", {ns: "assetLibrary"})}
       className={cn(
         "flex flex-col gap-4 rounded-md border px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
         recommendationToneClass[props.tone ?? "info"],
@@ -46,6 +48,7 @@ export function AssetLibrarySection(props: {
   children: ReactNode;
   className?: string;
 }) {
+  useUiTranslation("assetLibrary");
   return (
     <section className={cn("rounded-md border border-border/80 bg-card", props.className)}>
       <div className="flex flex-col gap-3 border-b border-border/70 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
@@ -68,6 +71,7 @@ export function AssetLibraryEmptyState(props: {
   description: string;
   action?: ReactNode;
 }) {
+  useUiTranslation("assetLibrary");
   const Icon = props.icon;
   return (
     <div className="rounded-md border border-dashed border-border px-5 py-8 text-center">

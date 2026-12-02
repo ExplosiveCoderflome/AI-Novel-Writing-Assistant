@@ -31,6 +31,19 @@ before(async () => {
       import List from "./src/pages/outlines/OutlineListPage";
       export { apiClient } from "./src/api/client";
       export { act } from "react";
+      export { setLocale } from "./src/i18n";
+      export * as presentation from "./src/pages/outlines/presentation/index";
+      import { OutlineNodeEditor } from "./src/pages/outlines/workspace/OutlineNodeEditor";
+      import { OutlineProposalPanel } from "./src/pages/outlines/OutlineProposalPanel";
+      import { OutlineRevisionPanel } from "./src/pages/outlines/OutlineRevisionPanel";
+      export function mountPanel(kind, props) {
+        const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity }, mutations: { retry: false, gcTime: Infinity } } });
+        const app = createRoot(document.querySelector("main"));
+        const Component = { node: OutlineNodeEditor, proposal: OutlineProposalPanel, revision: OutlineRevisionPanel }[kind];
+        const render = next => app.render(<QueryClientProvider client={cache}><Component {...next} /></QueryClientProvider>);
+        render(props);
+        return { app, cache, render };
+      }
       export function mount(path) {
         const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false, gcTime: Infinity } } });
         const app = createRoot(document.querySelector("main"));
@@ -66,11 +79,14 @@ function fixture() {
 
 async function open(t, path, respond = () => undefined) {
   const writes = [];
+  const reads = [];
+  await runtime.act(async () => runtime.setLocale("zh-CN"));
   let saved = fixture(), version = 1;
   runtime.apiClient.defaults.adapter = async config => {
     const { url, method } = config;
     const body = config.data && JSON.parse(config.data);
     if (method !== "get") writes.push({ url, body });
+    else reads.push(url);
     const record = () => ({ id: "p", title: saved.story.title, currentVersion: version, document: saved });
     const reply = data => ({ config, data: { success: true, data }, headers: {}, status: 200, statusText: "OK" });
     const custom = respond(url, method, body);
@@ -97,7 +113,7 @@ async function open(t, path, respond = () => undefined) {
     await runtime.act(async () => page.app.unmount()); page.cache.clear();
   };
   t.after(close);
-  return { writes, page, close, conflict: () => { version++; } };
+  return { writes, reads, page, close, conflict: () => { version++; } };
 }
 
 const button = (label, scope = document) => [...scope.querySelectorAll("button")].find(item => item.textContent.trim() === label);
@@ -795,4 +811,245 @@ test("选卷添加章节后统一保存，修订同时保留章节归属和卷�
   assert.equal(chapter.volumeNodeId, "回航");
   assert.equal(chapter.order, 1);
   assert.deepEqual(result.volumes[0].chapterNodeIds, ["风暴", chapter.nodeId]);
+});
+
+const locale = value => runtime.act(async () => runtime.setLocale(value));
+
+test("切换界面语言保留目录、局部讨论焦点、整书输入和未保存人物字段", async t => {
+  window.localStorage.clear();
+  const { writes, reads, page } = await open(t, "/outlines/p?nodeId=person");
+  t.after(() => locale("zh-CN"));
+  const directory = await until(() => document.querySelector(".outline-directory"));
+  await click(button("修改阿黎"));
+  const local = document.querySelector("#outline-local-form textarea");
+  const whole = document.querySelector(".outline-inspector textarea");
+  await change(local, "  用户中文局部要求\n保留父亲的日志  ");
+  await change(whole, "整书中文未发送内容");
+  local.focus();
+  const count = reads.length;
+  const keys = page.cache.getQueryCache().getAll().map(query => JSON.stringify(query.queryKey));
+  const storage = JSON.stringify(window.localStorage);
+  await locale("en");
+  assert.equal(document.querySelector(".outline-directory"), directory);
+  assert.equal(document.querySelector("#outline-local-form textarea"), local);
+  assert.equal(document.activeElement, local);
+  assert.equal(local.value, "  用户中文局部要求\n保留父亲的日志  ");
+  assert.equal(document.querySelector(".outline-inspector textarea"), whole);
+  assert.equal(whole.value, "整书中文未发送内容");
+  assert.equal(document.querySelector(".outline-reading h2").textContent, "阿黎");
+  assert.ok(button("Collapse changes"));
+  assert.equal(reads.length, count);
+  assert.deepEqual(page.cache.getQueryCache().getAll().map(query => JSON.stringify(query.queryKey)), keys);
+  // Locale persistence is the only storage mutation caused by the switch.
+  const afterStorage = JSON.parse(JSON.stringify(window.localStorage));
+  const beforeStorage = JSON.parse(storage);
+  for (const [key, value] of Object.entries(beforeStorage)) if (key !== "ai-novel.ui.locale") assert.equal(afterStorage[key], value);
+  await click(button("Edit manually"));
+  const motivation = [...document.querySelectorAll(".outline-editor label")].find(el => el.firstElementChild?.textContent === "Motivation").querySelector("textarea");
+  await change(motivation, "用户中文动机草稿");
+  await locale("zh-CN");
+  assert.equal([...document.querySelectorAll(".outline-editor label")].find(el => el.firstElementChild?.textContent === "动机").querySelector("textarea"), motivation);
+  assert.equal(motivation.value, "用户中文动机草稿");
+  assert.equal(button("发送给大纲助手").disabled, true);
+  assert.deepEqual(writes, []);
+});
+
+test("大纲书库日期跟随界面语言，链接及其原始书名和时间戳保持不变", async t => {
+  const projects = ["one", "two"].map(id => ({ id, title: "用户中文书名", currentVersion: 4, updatedAt: "2026-11-22T12:15:00Z" }));
+  const { writes, reads } = await open(t, "/outlines", url => url === "/outlines" ? projects : undefined);
+  t.after(() => locale("zh-CN"));
+  const library = await until(() => document.querySelector(".outline-library"));
+  const links = [...library.querySelectorAll(".outline-catalog-link")];
+  const day = library.querySelector(".outline-day");
+  const chineseDay = day.textContent;
+  const count = reads.length;
+  await locale("en");
+  assert.deepEqual([...library.querySelectorAll(".outline-catalog-link")], links);
+  assert.equal(library.querySelector(".outline-day"), day);
+  assert.notEqual(day.textContent, chineseDay);
+  assert.ok(day.textContent.includes("November"));
+  assert.deepEqual(links.map(link => link.getAttribute("href")), ["/outlines/one", "/outlines/two"]);
+  assert.ok(links.every(link => link.textContent.includes("用户中文书名")));
+  assert.deepEqual([...library.querySelectorAll("time")].map(time => time.dateTime), projects.map(item => item.updatedAt));
+  assert.equal(reads.length, count);
+  assert.deepEqual(writes, []);
+});
+
+async function panel(t, kind, props) {
+  await locale("zh-CN");
+  let mounted;
+  await runtime.act(async () => { mounted = runtime.mountPanel(kind, props); });
+  t.after(async () => {
+    await runtime.act(async () => mounted.app.unmount());
+    mounted.cache.clear();
+    await locale("zh-CN");
+  });
+  return mounted;
+}
+
+test("设定编辑使用原始字段和布尔值，显示适配保留版本引用、自定义文本及未知枚举", async t => {
+  const doc = fixture();
+  const node = { nodeId: "fixed-fact", title: "用户中文设定", content: "海水不能饮用", category: "world", immutable: false, scope: { type: "story" }, relatedNodeIds: [] };
+  doc.facts.push(node);
+  const edits = [];
+  await panel(t, "node", { node, document: doc, disabled: false, onChange: (...args) => edits.push(args), onSelect() {} });
+  const immutable = document.querySelector('input[type="checkbox"]');
+  const content = document.querySelector("textarea");
+  const more = document.querySelector("summary");
+  assert.equal(more.textContent, "更多选项");
+  await locale("en");
+  assert.equal(document.querySelector("summary"), more);
+  assert.equal(more.textContent, "More options");
+  assert.equal(document.querySelector('input[type="checkbox"]'), immutable);
+  assert.equal(content.value, "海水不能饮用");
+  await click(immutable);
+  await change(content, "用户中文设定手改");
+  assert.deepEqual(edits, [["immutable", true], ["content", "用户中文设定手改"]]);
+  const before = JSON.stringify(doc);
+  const display = runtime.presentation;
+  assert.equal(display.outlineFieldLabels.motivation, "Motivation");
+  assert.equal(display.formatOutlineValue(true, "immutable"), "Yes");
+  assert.equal(display.formatOutlineValue("rough", "planningDepth"), "Rough Outline");
+  assert.equal(display.formatOutlineValue("用户自定义枚举", "planningDepth"), "用户自定义枚举");
+  assert.equal(display.formatOutlineValue(["person", "missing"], "characterNodeIds", doc), "阿黎, (Deleted item)");
+  const older = structuredClone(doc);
+  older.characters[0].name = "旧版阿黎";
+  assert.equal(display.formatOutlineValue(["person"], "characterNodeIds", older), "旧版阿黎");
+  assert.equal(display.formatOutlineValue(1234, "version"), "1234");
+  assert.equal(display.formatVolumeBeatDisplayLabel({ key: "climax", label: "卷高潮", title: "用户自定义高潮" }), "Volume climax · 用户自定义高潮");
+  assert.equal(JSON.stringify(doc), before);
+  await locale("zh-CN");
+  assert.equal(display.outlineFieldLabels.motivation, "动机");
+  assert.equal(display.formatOutlineValue(["person", "missing"], "characterNodeIds", doc), "阿黎、（已删除的节点）");
+});
+
+test("建议勾选跨语言保留依赖约束和原始操作 ID", async t => {
+  const doc = fixture(), requests = [], accepted = [];
+  runtime.apiClient.defaults.adapter = async config => {
+    requests.push(config.url);
+    const data = config.url.endsWith("/revisions") ? [{ id: "base-stable", version: 1 }] : { id: "base-stable", version: 1, document: doc };
+    return { config, data: { success: true, data }, headers: {}, status: 200, statusText: "OK" };
+  };
+  const op = (operationId, dependsOn) => ({ operationId, dependsOn, kind: "update_fields", nodeId: "person", fields: { motivation: "模型中文建议" }, reason: "模型中文理由", affectedNodeIds: ["person"], risks: [] });
+  const props = { proposal: { id: "proposal-stable", projectId: "p", kind: "edit", baseVersion: 1, status: "pending", proposalJson: JSON.stringify({ operations: [op("base-op", []), op("dependent-op", ["base-op"])] }) }, document: doc, currentVersion: 1, isApplying: false, applyDisabled: false, onApply: ids => accepted.push(ids), onLater() {} };
+  const mounted = await panel(t, "proposal", props);
+  const first = await until(() => document.querySelector('input[type="checkbox"]'));
+  const boxes = [...document.querySelectorAll('input[type="checkbox"]')];
+  await click(first);
+  const count = requests.length;
+  await locale("en");
+  assert.deepEqual([...document.querySelectorAll('input[type="checkbox"]')], boxes);
+  assert.deepEqual(boxes.map(box => box.checked), [false, true]);
+  const accept = [...document.querySelectorAll("button")].find(el => el.textContent.includes("Apply Selected"));
+  assert.ok(accept?.disabled);
+  assert.ok(document.querySelector('[role="alert"]'));
+  assert.ok(document.body.textContent.includes("模型中文理由"));
+  assert.equal(requests.length, count);
+  await click(first);
+  assert.equal(accept.disabled, false);
+  await click(accept);
+  assert.deepEqual(accepted, [["dependent-op", "base-op"]]);
+  await runtime.act(async () => mounted.render({ ...props, readOnly: true, appliedIds: ["base-op"] }));
+  assert.equal(document.querySelectorAll('input[type="checkbox"]').length, 0);
+  assert.ok(document.body.textContent.includes("Not accepted"));
+  assert.equal([...document.querySelectorAll("button")].some(el => el.textContent.includes("Apply Selected")), false);
+});
+
+test("整书会话只翻译起步按钮，失败后跨语言重试保留原始请求及请求 ID", async t => {
+  window.localStorage.clear();
+  const turns = [];
+  let attempts = 0;
+  const { writes } = await open(t, "/outlines/p", (url, method, body) => {
+    if (url === "/outlines/p/conversation") return structuredClone(turns);
+    if (url === "/outlines/p/conversation/turns") {
+      if (++attempts === 1) return Promise.reject(Object.assign(new Error("模型原始中文错误"), { response: { status: 400, data: { success: false, error: "模型原始中文错误" } }, config: { errorPresentation: "inline" } }));
+      turns.push({ id: body.requestId, requestText: body.requestText, contextVersion: "1", status: "completed", replyText: "模型原始中文回复", result: null });
+      return { turnId: body.requestId };
+    }
+  });
+  t.after(() => locale("zh-CN"));
+  const starter = await until(() => button("看看开篇能否抓住读者"));
+  await locale("en");
+  assert.equal(button("Check whether the opening engages readers"), starter);
+  await click(starter);
+  const input = document.querySelector('[aria-label="Message the outline assistant"]');
+  const originalRequest = "请读一遍开篇，告诉我哪里最吸引人，哪里还可以改。先聊思路。";
+  assert.equal(input.value, originalRequest);
+  assert.deepEqual(writes, []);
+  await click(button("Send to the outline assistant"));
+  await until(() => document.body.textContent.includes("模型原始中文错误"));
+  assert.equal(input.value, originalRequest);
+  await locale("zh-CN");
+  assert.equal(document.querySelector('[aria-label="给大纲助手发消息"]'), input);
+  await click(button("发送给大纲助手"));
+  await until(() => document.body.textContent.includes("模型原始中文回复"));
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes[0], writes[1]);
+  assert.equal(writes[1].body.requestText, originalRequest);
+  assert.equal(writes[1].body.baseVersion, 1);
+  assert.match(writes[1].body.requestId, /^[a-f0-9]{32}$/);
+});
+
+test("局部讨论的引用建议和焦点跨语言保留，提交沿用人物目标与上一份建议 ID", async t => {
+  window.localStorage.clear();
+  const history = [{ id: "old-turn", requestText: "用户中文先前要求", contextVersion: "1", status: "completed", replyText: "模型中文先前回复", result: { id: "prior-stable", baseVersion: 1, status: "pending" } }];
+  const { writes } = await open(t, "/outlines/p?nodeId=person", (url, method, body) => {
+    if (url.endsWith("/character-impact/conversation")) return history;
+    if (url.endsWith("/character-impact/conversation/turns")) return { turnId: body.requestId };
+  });
+  t.after(() => locale("zh-CN"));
+  await click(await until(() => button("沿用这份建议")));
+  const input = document.querySelector("#outline-local-form textarea");
+  await change(input, "  用户中文追问\n保留原始名字  ");
+  input.focus();
+  await locale("en");
+  assert.equal(document.querySelector("#outline-local-form textarea"), input);
+  assert.equal(document.activeElement, input);
+  assert.ok(document.querySelector(".outline-local-note").textContent.includes("用户中文先前要求"));
+  assert.deepEqual(writes, []);
+  await click(button("Suggest changes"));
+  await until(() => writes.length);
+  assert.equal(writes[0].url, "/outlines/p/character-impact/conversation/turns");
+  assert.equal(writes[0].body.characterId, "person");
+  assert.equal(writes[0].body.priorProposalId, "prior-stable");
+  assert.equal(writes[0].body.requestText, "用户中文追问\n保留原始名字");
+  assert.equal(writes[0].body.baseVersion, 1);
+});
+
+test("修订对照跨语言保持所选版本，恢复操作仍携带当前版本保护", async t => {
+  const doc = fixture(), calls = [];
+  const revisions = [1, 2, 3].map(version => ({ id: "revision-" + version, version, sourceType: "manual", createdAt: "2026-11-22T12:15:00Z" }));
+  runtime.apiClient.defaults.adapter = async config => {
+    calls.push({ url: config.url, method: config.method, params: config.params, body: config.data && JSON.parse(config.data) });
+    const data = config.url.endsWith("/revisions") ? revisions : config.url.endsWith("/diff") ? [] : { document: doc };
+    return { config, data: { success: true, data }, headers: {}, status: 200, statusText: "OK" };
+  };
+  let restored = 0;
+  const props = { outlineId: "p", currentVersion: 3, document: doc, restoreDisabled: false, onRestored: async () => { restored++; } };
+  const mounted = await panel(t, "revision", props);
+  const from = await until(() => document.querySelector("select"));
+  const to = document.querySelectorAll("select")[1];
+  await change(from, "1");
+  await change(to, "2");
+  await until(() => calls.some(call => call.params?.from === 1 && call.params?.to === 2));
+  const count = calls.length;
+  await locale("en");
+  assert.equal(document.querySelectorAll("select")[0], from);
+  assert.equal(document.querySelectorAll("select")[1], to);
+  assert.deepEqual([from.value, to.value], ["1", "2"]);
+  assert.equal(calls.length, count);
+  assert.ok(document.querySelector("time").textContent.includes("November"));
+  assert.equal(document.querySelector("time").dateTime, revisions[0].createdAt);
+  const restore = button("Restore v1 as a New Revision");
+  assert.ok(restore && !restore.disabled);
+  await runtime.act(async () => mounted.render({ ...props, restoreDisabled: true }));
+  await locale("zh-CN");
+  assert.equal(restore.disabled, true);
+  assert.equal(calls.some(call => call.method === "post"), false);
+  await runtime.act(async () => mounted.render(props));
+  await click(restore);
+  await until(() => restored === 1);
+  const request = calls.find(call => call.method === "post");
+  assert.equal(request.url, "/outlines/p/revisions/revision-1/restore");
+  assert.deepEqual(request.body, { expectedVersion: 3 });
 });

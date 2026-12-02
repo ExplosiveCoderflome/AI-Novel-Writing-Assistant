@@ -1,0 +1,17 @@
+export default {
+  "adjustOtherSteps": "调整其他步骤",
+  "adjustDirectorSteps": "调整导演步骤",
+  "chooseAStepAndTellAiWhatToImprove": "选择你不满意的步骤，告诉 AI 需要补足的方向。生成后会回到当前审核节点，确认结果后才会继续后续流程。",
+  "stepToAdjust": "要调整哪一步",
+  "reload": "重新读取",
+  "loadingCompletedDirectorSteps": "正在读取已完成的导演步骤…",
+  "couldNotLoadTheStepListValue1": "暂时无法读取步骤清单。{{value1}}",
+  "pleaseTryAgainLater": "请稍后重试。",
+  "noStepsAreAvailableToAdjustLetTheDirector": "当前没有可调整的步骤，请先让导演完成一次步骤检查。",
+  "aiCanReviseThisResultToFollowYourInstructions": "可以根据你的要求重新整理这一段产出。",
+  "howShouldAiAdjustThisOptional": "希望 AI 怎么调整（可选）",
+  "forExampleKeepTheCharacterMotivationsAndReviseOnly": "例如：保留当前人物动机，只重做第三卷的冲突升级；不要改变已经确认的世界观限制。",
+  "inspectThisStep": "检查这一步",
+  "improveThisStep": "完善这一步",
+  "regenerateThisStep": "重新生成这一步",
+} as const;

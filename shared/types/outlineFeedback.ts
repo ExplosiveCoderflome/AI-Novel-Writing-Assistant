@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { LLMProvider } from "./llm";
+import type { LLMProvider } from "./llm.js";
 
 export const outlineFeedbackSettingsSchema = z.object({
   mode: z.enum(["chapter", "every_n", "volume", "off"]).default("chapter"),

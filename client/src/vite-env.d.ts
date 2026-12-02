@@ -22,10 +22,12 @@ interface Window {
     appVersion?: string;
     isPortable?: boolean;
     updateChannel?: string;
+    uiLocale?: "zh-CN" | "en";
   };
   __AI_NOVEL_DESKTOP__?: {
     getDismissedOnboardingTips?: () => Promise<string[]>;
     dismissOnboardingTip?: (storageKey: string) => Promise<string[]>;
+    setUiLocale?: (locale: "zh-CN" | "en") => Promise<boolean>;
     getBootstrapSnapshot?: () => Promise<{
       state: "launching" | "starting-server" | "loading-ui" | "ready" | "error";
       stage: string;

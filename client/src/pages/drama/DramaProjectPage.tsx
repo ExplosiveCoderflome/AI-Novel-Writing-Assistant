@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -156,6 +158,7 @@ function formatBatchCost(cost: DramaBatchCostBreakdown, amount: number): string 
 }
 
 function ProjectProgress(props: { project: DramaProjectDetail }) {
+  useUiTranslation("drama");
   const hasBundle = Boolean(props.project.sourceBundle);
   const hasStrategy = Boolean(props.project.strategy);
   const episodeCount = props.project.episodes?.length ?? 0;
@@ -184,10 +187,11 @@ function ProjectProgress(props: { project: DramaProjectDetail }) {
 }
 
 function StrategyPanel({ project }: { project: DramaProjectDetail }) {
+  useUiTranslation("drama");
   const strategy = safeJson<Record<string, unknown>>(project.strategy, {});
   const entries = Object.entries(strategy);
   if (!project.strategy) {
-    return <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">还没有生成短剧策略。</div>;
+    return <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">{uiI18n.t("noDramaStrategyGenerated", {ns: "drama"})}</div>;
   }
   return (
     <div className="grid gap-3 lg:grid-cols-2">
@@ -216,6 +220,7 @@ function EpisodeCard(props: {
   selected: boolean;
   onSelect: () => void;
 }) {
+  useUiTranslation("drama");
   return (
     <button
       type="button"
@@ -223,17 +228,18 @@ function EpisodeCard(props: {
       onClick={props.onSelect}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">第 {props.episode.order} 集</span>
-        <Badge variant={props.episode.isPaywall ? "default" : "secondary"}>{props.episode.isPaywall ? "付费卡点" : "普通集"}</Badge>
+        <span className="font-medium"><UiText namespace="drama" messageKey="episodeNumber" values={{order: (props.episode.order)}} /></span>
+        <Badge variant={props.episode.isPaywall ? "default" : "secondary"}>{props.episode.isPaywall ? uiI18n.t("paywallEpisode", {ns: "drama"}) : uiI18n.t("regularEpisode", {ns: "drama"})}</Badge>
         <Badge variant="outline">{statusLabel(props.episode.status)}</Badge>
       </div>
       <div className="mt-2 font-medium">{props.episode.title}</div>
-      <div className="mt-1 line-clamp-2 text-muted-foreground">{props.episode.hookOpening || props.episode.cliffhanger || "暂无钩子信息"}</div>
+      <div className="mt-1 line-clamp-2 text-muted-foreground">{props.episode.hookOpening || props.episode.cliffhanger || uiI18n.t("noHookInfo", {ns: "drama"})}</div>
     </button>
   );
 }
 
 function QualityFlags({ episode }: { episode: DramaEpisode }) {
+  useUiTranslation("drama");
   const quality = safeJson<{
     status?: string;
     score?: Record<string, number>;
@@ -241,13 +247,13 @@ function QualityFlags({ episode }: { episode: DramaEpisode }) {
     repairPlan?: { mode?: string; instruction?: string };
   }>(episode.qualityFlags, {});
   if (!episode.qualityFlags) {
-    return <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">还没有质量检查结果。</div>;
+    return <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">{uiI18n.t("noQualityCheckResults", {ns: "drama"})}</div>;
   }
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={quality.status === "approved" ? "default" : "secondary"}>{quality.status || "已检查"}</Badge>
-        {quality.score?.overall != null ? <span className="text-sm text-muted-foreground">综合 {quality.score.overall}</span> : null}
+        <Badge variant={quality.status === "approved" ? "default" : "secondary"}>{quality.status || uiI18n.t("checked", {ns: "drama"})}</Badge>
+        {quality.score?.overall != null ? <span className="text-sm text-muted-foreground"><UiText namespace="drama" messageKey="overallScore" values={{overall: (quality.score.overall)}} /></span> : null}
       </div>
       {quality.score ? (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -265,7 +271,7 @@ function QualityFlags({ episode }: { episode: DramaEpisode }) {
             <div key={`${flag.code ?? "flag"}-${index}`} className="rounded-md border p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">{flag.severity || "notice"}</Badge>
-                <span className="font-medium">{flag.code || "质量提示"}</span>
+                <span className="font-medium">{flag.code || uiI18n.t("qualityHint", {ns: "drama"})}</span>
               </div>
               <p className="mt-2 text-muted-foreground">{flag.evidence}</p>
               <p className="mt-1">{flag.suggestion}</p>
@@ -275,7 +281,7 @@ function QualityFlags({ episode }: { episode: DramaEpisode }) {
       ) : null}
       {quality.repairPlan?.instruction ? (
         <div className="rounded-md border border-dashed p-3 text-sm">
-          <div className="font-medium">建议修复</div>
+          <div className="font-medium">{uiI18n.t("needsRepair", {ns: "drama"})}</div>
           <p className="mt-1 text-muted-foreground">{quality.repairPlan.instruction}</p>
         </div>
       ) : null}
@@ -308,6 +314,7 @@ function EpisodesPanel(props: {
   onSave: (order: number, input: EpisodeFields) => void;
   busy: boolean;
 }) {
+  useUiTranslation("drama");
   const episodes = props.project.episodes ?? [];
   const selectedEpisode = episodes.find((episode) => episode.order === props.selectedOrder) ?? episodes[0];
   const unsaved = selectedEpisode && props.drafts[selectedEpisode.id];
@@ -317,7 +324,7 @@ function EpisodesPanel(props: {
   };
 
   if (episodes.length === 0) {
-    return <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">还没有分集大纲。先生成前 12 集分集。</div>;
+    return <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">{uiI18n.t("noEpisodeOutline_97f176", {ns: "drama"})}</div>;
   }
 
   return (
@@ -336,67 +343,63 @@ function EpisodesPanel(props: {
         <Card className="rounded-lg">
           <CardHeader className="gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div className="space-y-2">
-              <CardTitle className="text-lg">第 {selectedEpisode.order} 集：{selectedEpisode.title}</CardTitle>
+              <CardTitle className="text-lg"><UiText namespace="drama" messageKey="episodeOrderTitle" values={{order: (selectedEpisode.order), title: (selectedEpisode.title)}} /></CardTitle>
               {unsaved ? <p role="status" className="text-sm text-warning">本集有未保存的修改。切换分集或标签后可以回来继续编辑。</p> : null}
-              <CardDescription>{selectedEpisode.hookOpening || "本集尚未写入开场钩子。"}</CardDescription>
+              <CardDescription>{selectedEpisode.hookOpening || uiI18n.t("noOpeningHook", {ns: "drama"})}</CardDescription>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" type="button" disabled={props.busy} onClick={() => props.onGenerateScript(selectedEpisode.order)}>
                 <Wand2 className="h-4 w-4" />
-                生成台本
-              </Button>
+                {uiI18n.t("generateScript", {ns: "drama"})}</Button>
               <Button size="sm" type="button" variant="outline" disabled={props.busy || !selectedEpisode.content?.trim()} onClick={() => props.onReview(selectedEpisode.order)}>
                 <CheckCircle2 className="h-4 w-4" />
-                质量检查
-              </Button>
+                {uiI18n.t("qualityCheck", {ns: "drama"})}</Button>
               <Button size="sm" type="button" variant="outline" disabled={props.busy || !selectedEpisode.content?.trim()} onClick={() => props.onRepair(selectedEpisode.order)}>
                 <RefreshCw className="h-4 w-4" />
-                修复
-              </Button>
+                {uiI18n.t("repair", {ns: "drama"})}</Button>
               <Button size="sm" type="button" variant="outline" disabled={props.busy} onClick={() => props.onSave(selectedEpisode.order, draft)}>
                 <Save className="h-4 w-4" />
-                保存编辑
-              </Button>
+                {uiI18n.t("saveEdits", {ns: "drama"})}</Button>
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-3 md:grid-cols-3">
-              <div className="rounded-md border p-3 text-sm">时长：{selectedEpisode.durationSec ?? "待生成"} 秒</div>
-              <div className="rounded-md border p-3 text-sm">情绪净值：{selectedEpisode.emotionNet ?? "待生成"}</div>
-              <div className="rounded-md border p-3 text-sm">状态：{statusLabel(selectedEpisode.status)}</div>
+              <div className="rounded-md border p-3 text-sm"><UiText namespace="drama" messageKey="episodeDurationSummary" values={{value1: (selectedEpisode.durationSec ?? uiI18n.t("pendingGeneration", {ns: "drama"}))}} /></div>
+              <div className="rounded-md border p-3 text-sm"><UiText namespace="drama" messageKey="episodeEmotionSummary" values={{value1: (selectedEpisode.emotionNet ?? uiI18n.t("pendingGeneration", {ns: "drama"}))}} /></div>
+              <div className="rounded-md border p-3 text-sm"><UiText namespace="drama" messageKey="statusWithValue" values={{value1: (statusLabel(selectedEpisode.status))}} /></div>
             </div>
             <section className="space-y-2">
-              <h3 className="text-sm font-medium">本集信息</h3>
+              <h3 className="text-sm font-medium">{uiI18n.t("episodeInfoHeading", {ns: "drama"})}</h3>
               <div className="grid gap-3 lg:grid-cols-2">
                 <label className="block space-y-1.5 text-sm">
-                  <span className="font-medium">标题</span>
+                  <span className="font-medium">{uiI18n.t("titleLabel", {ns: "drama"})}</span>
                   <input className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={draft.title} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} />
                 </label>
                 <label className="block space-y-1.5 text-sm">
-                  <span className="font-medium">预计时长（秒）</span>
+                  <span className="font-medium">{uiI18n.t("estimatedDurationSeconds", {ns: "drama"})}</span>
                   <input className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={draft.durationSec} onChange={(event) => setDraft((current) => ({ ...current, durationSec: event.target.value }))} />
                 </label>
                 <label className="block space-y-1.5 text-sm lg:col-span-2">
-                  <span className="font-medium">开场钩子</span>
+                  <span className="font-medium">{uiI18n.t("openingHookLabel", {ns: "drama"})}</span>
                   <textarea className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm" value={draft.hookOpening} onChange={(event) => setDraft((current) => ({ ...current, hookOpening: event.target.value }))} />
                 </label>
                 <label className="block space-y-1.5 text-sm lg:col-span-2">
-                  <span className="font-medium">结尾卡点</span>
+                  <span className="font-medium">{uiI18n.t("closingCliffhangerLabel", {ns: "drama"})}</span>
                   <textarea className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm" value={draft.cliffhanger} onChange={(event) => setDraft((current) => ({ ...current, cliffhanger: event.target.value }))} />
                 </label>
               </div>
             </section>
             <section className="space-y-2">
-              <h3 className="text-sm font-medium">台本</h3>
+              <h3 className="text-sm font-medium">{uiI18n.t("scriptHeading", {ns: "drama"})}</h3>
               <textarea
                 className="min-h-[420px] w-full rounded-md border bg-background px-3 py-2 text-sm leading-6"
                 value={draft.content}
-                placeholder="还没有生成台本。可以先生成，也可以手动写入。"
+                placeholder={uiI18n.t("scriptEmptyPlaceholder", {ns: "drama"})}
                 onChange={(event) => setDraft((current) => ({ ...current, content: event.target.value }))}
               />
             </section>
             <section className="space-y-2">
-              <h3 className="text-sm font-medium">质量结果</h3>
+              <h3 className="text-sm font-medium">{uiI18n.t("qualityResultsHeading", {ns: "drama"})}</h3>
               <QualityFlags episode={selectedEpisode} />
             </section>
             <DramaEpisodeAudioPanel
@@ -415,11 +418,13 @@ function EpisodesPanel(props: {
 }
 
 export default function DramaProjectPage() {
+  useUiTranslation("drama");
   const { id } = useParams();
   return <DramaProjectWorkspace key={id} id={id} />;
 }
 
 function DramaProjectWorkspace({ id }: { id?: string }) {
+  useUiTranslation("drama");
   const [drafts, setDrafts] = useState<Record<string, EpisodeFields>>({});
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<DramaTab>("source");
@@ -545,16 +550,16 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
   };
 
   if (projectQuery.isLoading) {
-    return <div className="rounded-md border p-4 text-sm text-muted-foreground">正在加载短剧项目...</div>;
+    return <div className="rounded-md border p-4 text-sm text-muted-foreground">{uiI18n.t("loadingDramaProject", {ns: "drama"})}</div>;
   }
 
   if (!project) {
     return (
       <div className="space-y-4">
         <Button asChild variant="outline" size="sm">
-          <Link to="/drama"><ArrowLeft className="h-4 w-4" />返回短剧工作台</Link>
+          <Link to="/drama"><ArrowLeft className="h-4 w-4" />{uiI18n.t("backToDramaWorkspace", {ns: "drama"})}</Link>
         </Button>
-        <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">没有找到这个短剧项目。</div>
+        <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">{uiI18n.t("dramaProjectNotFound", {ns: "drama"})}</div>
       </div>
     );
   }
@@ -564,27 +569,22 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-2">
           <Button asChild variant="ghost" size="sm" className="px-0">
-            <Link to="/drama"><ArrowLeft className="h-4 w-4" />短剧工作台</Link>
+            <Link to="/drama"><ArrowLeft className="h-4 w-4" />{uiI18n.t("dramaWorkspaceTitle", {ns: "drama"})}</Link>
           </Button>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-semibold tracking-normal">{project.title}</h1>
             <Badge variant="secondary">{statusLabel(project.status)}</Badge>
             <Badge variant="outline">{dramaTrackLabel(project.track)}</Badge>
-            <Badge variant="outline">{project.targetEpisodes} 集</Badge>
+            <Badge variant="outline"><UiText namespace="drama" messageKey="episodeCountBadge" values={{targetEpisodes: (project.targetEpisodes)}} /></Badge>
             {batchCostSummary ? (
-              <Badge variant="outline">
-                生产费用：已用 {formatBatchCost(batchCostSummary, batchCostSummary.actual)} / 预计 {formatBatchCost(batchCostSummary, batchCostSummary.estimated)}
-              </Badge>
+              <Badge variant="outline"><UiText namespace="drama" messageKey="productionCostUsedEstimated" values={{value1: (formatBatchCost(batchCostSummary, batchCostSummary.actual)), value2: (formatBatchCost(batchCostSummary, batchCostSummary.estimated))}} /></Badge>
             ) : null}
           </div>
-          <p className="text-sm text-muted-foreground">
-            按“素材 → 策略 → 分集 → 台本 → 质量 → 分镜视频”的顺序推进这部短剧。
-          </p>
+          <p className="text-sm text-muted-foreground">{uiI18n.t("dramaPipelineDescription", {ns: "drama"})}</p>
         </div>
         <Button type="button" variant="outline" disabled={projectQuery.isFetching} onClick={() => void projectQuery.refetch()}>
           <RefreshCw className="h-4 w-4" />
-          刷新
-        </Button>
+          {uiI18n.t("refreshAction", {ns: "drama"})}</Button>
       </div>
 
       <ProjectProgress project={project} />
@@ -717,28 +717,24 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
       {activeTab === "export" ? (
         <Card className="rounded-lg">
           <CardHeader>
-            <CardTitle className="text-lg">导出短剧资料</CardTitle>
-            <CardDescription>导出当前项目的角色、分集和已生成台本。</CardDescription>
+            <CardTitle className="text-lg">{uiI18n.t("exportDramaMaterials", {ns: "drama"})}</CardTitle>
+            <CardDescription>{uiI18n.t("exportDramaMaterialsDescription", {ns: "drama"})}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => void handleExport("markdown")}>
               <Download className="h-4 w-4" />
-              导出 Markdown
-            </Button>
+              {uiI18n.t("exportMarkdownAction", {ns: "drama"})}</Button>
             <Button type="button" variant="outline" onClick={() => void handleExport("json")}>
               <Download className="h-4 w-4" />
-              导出 JSON
-            </Button>
+              {uiI18n.t("exportJsonAction", {ns: "drama"})}</Button>
             {selectedOrderValue ? (
               <>
                 <Button type="button" variant="outline" onClick={() => void handleEpisodeExport(selectedOrderValue, "srt")}>
                   <Download className="h-4 w-4" />
-                  导出本集 SRT
-                </Button>
+                  {uiI18n.t("exportEpisodeSrt", {ns: "drama"})}</Button>
                 <Button type="button" variant="outline" onClick={() => void handleEpisodeExport(selectedOrderValue, "timeline-json")}>
                   <Download className="h-4 w-4" />
-                  导出剪辑草稿
-                </Button>
+                  {uiI18n.t("exportEditDraft", {ns: "drama"})}</Button>
               </>
             ) : null}
           </CardContent>

@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber, formatDateTime } from "@/i18n";
 import { Link } from "react-router-dom";
 import type { ChapterRuntimePackage } from "@ai-novel/shared/types/chapterRuntime";
 import type { Chapter, StoryPlan } from "@ai-novel/shared/types/novel";
@@ -35,6 +37,7 @@ function getQualityBadgeVariant(quality: number): "default" | "outline" | "secon
 }
 
 function OverviewStat(props: { label: string; value: string; hint?: string }) {
+  useUiTranslation("novelChapterInsights");
   return (
     <div className="rounded-xl border border-border/70 bg-muted/10 p-3">
       <div className="flex items-start justify-between gap-3">
@@ -47,6 +50,7 @@ function OverviewStat(props: { label: string; value: string; hint?: string }) {
 }
 
 export default function ChapterExecutionOverviewPanel(props: ChapterExecutionOverviewPanelProps) {
+  useUiTranslation("novelChapterInsights");
   const {
     selectedChapter,
     chapterPlan,
@@ -58,15 +62,13 @@ export default function ChapterExecutionOverviewPanel(props: ChapterExecutionOve
 
   if (!selectedChapter) {
     return (
-      <section className="rounded-2xl border border-dashed border-border/70 bg-background p-4 text-sm leading-6 text-muted-foreground">
-        选中章节后，这里显示本章状态、目标、字数、质量和待处理问题。
-      </section>
+      <section className="rounded-2xl border border-dashed border-border/70 bg-background p-4 text-sm leading-6 text-muted-foreground">{uiI18n.t("selectAChapterToSeeItsStatusGoalCharacter", {ns: "novelChapterInsights"})}</section>
     );
   }
 
-  const chapterLabel = `第${selectedChapter.order}章`;
-  const chapterTitle = selectedChapter.title || "未命名章节";
-  const chapterObjective = chapterPlan?.objective ?? selectedChapter.expectation ?? "这一章还没有明确目标，建议先补章节计划。";
+  const chapterLabel = uiI18n.t("presentation.chapterNumber",{ns:"novelChapterInsights",order:selectedChapter.order});
+  const chapterTitle = selectedChapter.title || uiI18n.t("presentation.untitledChapter", {ns: "novelChapterInsights"});
+  const chapterObjective = chapterPlan?.objective ?? selectedChapter.expectation ?? uiI18n.t("presentation.addAChapterPlanToDefineThisChapterS", {ns: "novelChapterInsights"});
   const runtimePackage = chapterRuntimePackage?.chapterId === selectedChapter.id ? chapterRuntimePackage : null;
   const lengthControl = runtimePackage?.lengthControl ?? null;
   const qualityOverall = chapterQualityReport?.overall ?? selectedChapter.qualityScore ?? null;
@@ -76,7 +78,7 @@ export default function ChapterExecutionOverviewPanel(props: ChapterExecutionOve
   const currentWordCount = runtimePackage?.draft.wordCount ?? selectedChapter.content?.trim().length ?? 0;
   const targetWordCount = selectedChapter.targetWordCount ?? null;
   const issueCount = openAuditIssues.length || reviewResult?.issues?.length || 0;
-  const updatedAt = selectedChapter.updatedAt ? new Date(selectedChapter.updatedAt).toLocaleString("zh-CN") : "暂无";
+  const updatedAt = selectedChapter.updatedAt ? formatDateTime(selectedChapter.updatedAt) : uiI18n.t("presentation.none", {ns: "novelChapterInsights"});
 
   return (
     <section className="space-y-3 rounded-2xl border border-border/70 bg-background/95 p-4">
@@ -89,12 +91,12 @@ export default function ChapterExecutionOverviewPanel(props: ChapterExecutionOve
             </Badge>
             {generationLabel ? <Badge variant="outline">{generationLabel}</Badge> : null}
             {typeof qualityOverall === "number" ? (
-              <Badge variant={getQualityBadgeVariant(qualityOverall)}>质量 {qualityOverall}</Badge>
+              <Badge variant={getQualityBadgeVariant(qualityOverall)}><UiText namespace="novelChapterInsights" messageKey="quality2" values={{qualityOverall: (qualityOverall)}} /></Badge>
             ) : null}
           </div>
 
           <div className="space-y-2">
-            <div className="text-xs font-medium text-muted-foreground">章节概览</div>
+            <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("chapterOverview2", {ns: "novelChapterInsights"})}</div>
             <div className="text-base font-semibold text-foreground">{chapterTitle}</div>
             <p className="line-clamp-6 text-sm leading-6 text-muted-foreground">
               {chapterObjective}
@@ -103,28 +105,28 @@ export default function ChapterExecutionOverviewPanel(props: ChapterExecutionOve
         </div>
 
         <Button asChild size="sm" variant="outline" className="w-full justify-center">
-          <Link to={`/novels/${selectedChapter.novelId}/chapters/${selectedChapter.id}`}>打开章节编辑器</Link>
+          <Link to={`/novels/${selectedChapter.novelId}/chapters/${selectedChapter.id}`}>{uiI18n.t("openChapterEditor", {ns: "novelChapterInsights"})}</Link>
         </Button>
       </div>
 
       <div className="space-y-2">
-        <OverviewStat label="当前字数" value={String(currentWordCount)} hint="主面板正在显示的正文长度。" />
-        <OverviewStat label="章节目标" value={targetWordCount ? `${targetWordCount} 字` : "未设定"} hint="用于判断当前篇幅是否足够。" />
-        <OverviewStat label="待处理问题" value={String(issueCount)} hint="问题越少，越适合继续推进。" />
-        <OverviewStat label="最近更新" value={updatedAt} hint="用于判断这一章是否需要重新检查。" />
+        <OverviewStat label={uiI18n.t("characterCount", {ns: "novelChapterInsights"})} value={formatNumber(currentWordCount)} hint={uiI18n.t("presentation.theLengthOfTheTextShownInTheMain", {ns: "novelChapterInsights"})} />
+        <OverviewStat label={uiI18n.t("chapterGoal", {ns: "novelChapterInsights"})} value={targetWordCount ? uiI18n.t("presentation.characterCount",{ns:"novelChapterInsights",count:targetWordCount}) : uiI18n.t("presentation.notSet", {ns: "novelChapterInsights"})} hint={uiI18n.t("presentation.compareTheCurrentLengthWithThisChapterSTarget", {ns: "novelChapterInsights"})} />
+        <OverviewStat label={uiI18n.t("openIssues", {ns: "novelChapterInsights"})} value={formatNumber(issueCount)} hint={uiI18n.t("presentation.reviewTheseIssuesBeforeDecidingTheNextStep", {ns: "novelChapterInsights"})} />
+        <OverviewStat label={uiI18n.t("lastUpdated", {ns: "novelChapterInsights"})} value={updatedAt} hint={uiI18n.t("presentation.checkWhetherTheChapterNeedsAnotherReview", {ns: "novelChapterInsights"})} />
       </div>
 
       {lengthControl ? (
         <div className="space-y-2">
           <OverviewStat
-            label="预算区间"
-            value={`${lengthControl.softMinWordCount}-${lengthControl.softMaxWordCount}`}
-            hint={`硬上限 ${lengthControl.hardMaxWordCount} 字`}
+            label={uiI18n.t("lengthBudget", {ns: "novelChapterInsights"})}
+            value={uiI18n.t("presentation.lengthRange",{ns:"novelChapterInsights",minimum:lengthControl.softMinWordCount,maximum:lengthControl.softMaxWordCount})}
+            hint={uiI18n.t("presentation.hardLimit",{ns:"novelChapterInsights",limit:lengthControl.hardMaxWordCount})}
           />
           <OverviewStat
-            label="控字模式"
-            value={lengthControl.wordControlMode === "prompt_only" ? "自然优先" : lengthControl.wordControlMode === "balanced" ? "标准控字" : "混合控字"}
-            hint={`偏差 ${Math.round(lengthControl.variance * 100)}%`}
+            label={uiI18n.t("lengthControlMode", {ns: "novelChapterInsights"})}
+            value={lengthControl.wordControlMode === "prompt_only" ? uiI18n.t("presentation.naturalWritingFirst", {ns: "novelChapterInsights"}) : lengthControl.wordControlMode === "balanced" ? uiI18n.t("presentation.standardLengthControl", {ns: "novelChapterInsights"}) : uiI18n.t("presentation.hybridLengthControl", {ns: "novelChapterInsights"})}
+            hint={uiI18n.t("presentation.variance",{ns:"novelChapterInsights",value:formatNumber(Math.round(lengthControl.variance*100)/100,{style:"percent",maximumFractionDigits:0})})}
           />
         </div>
       ) : null}

@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import type { Chapter, ChapterStatus } from "@ai-novel/shared/types/novel";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -19,18 +21,18 @@ function countWords(content: string | null | undefined): number {
 }
 
 function formatCount(value: number): string {
-  return new Intl.NumberFormat("zh-CN").format(value);
+  return formatNumber(value);
 }
 
 function formatChapterStatus(status?: ChapterStatus | null): string {
   switch (status) {
-    case "completed": return "正文完成";
-    case "pending_review": return "待审校";
-    case "needs_repair": return "待修复";
-    case "generating": return "生成中";
-    case "pending_generation": return "待生成";
-    case "unplanned": return "未规划";
-    default: return "未标记";
+    case "completed": return uiI18n.t("statusCompleted", {ns: "novelReader"});
+    case "pending_review": return uiI18n.t("statusPendingReview", {ns: "novelReader"});
+    case "needs_repair": return uiI18n.t("statusNeedsRepair", {ns: "novelReader"});
+    case "generating": return uiI18n.t("statusGenerating", {ns: "novelReader"});
+    case "pending_generation": return uiI18n.t("statusPendingGeneration", {ns: "novelReader"});
+    case "unplanned": return uiI18n.t("statusUnplanned", {ns: "novelReader"});
+    default: return uiI18n.t("statusUnmarked", {ns: "novelReader"});
   }
 }
 
@@ -69,6 +71,7 @@ function safeFileNamePart(value: string): string {
 }
 
 export default function NovelPreview() {
+  useUiTranslation("novelReader");
   const { id = "" } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const [showChapters, setShowChapters] = useState(true);
@@ -104,9 +107,9 @@ export default function NovelPreview() {
     mutationFn: () => downloadNovelExport(id, "txt", "full", novel?.title),
     onSuccess: ({ blob, fileName }) => {
       downloadBlob(blob, fileName);
-      toast.success("整本正文下载已开始。");
+      toast.success(uiI18n.t("bookDownloadStarted", {ns: "novelReader"}));
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "整本正文下载失败。"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("bookDownloadFailed", {ns: "novelReader"})),
   });
 
   useEffect(() => {
@@ -130,43 +133,43 @@ export default function NovelPreview() {
   };
 
   const handleCopy = async () => {
-    if (!activeContent) return toast.error("当前章节还没有正文。");
+    if (!activeContent) return toast.error(uiI18n.t("copyNoText", {ns: "novelReader"}));
     try {
       await copyText(activeContent);
       setCopied(true);
-      toast.success("正文已复制。");
+      toast.success(uiI18n.t("copySucceeded", {ns: "novelReader"}));
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      toast.error("复制失败，请手动选择正文复制。");
+      toast.error(uiI18n.t("copyFailed", {ns: "novelReader"}));
     }
   };
 
   const handleDownloadChapter = () => {
-    if (!activeChapter || !activeContent) return toast.error("当前章节还没有正文。");
+    if (!activeChapter || !activeContent) return toast.error(uiI18n.t("copyNoText", {ns: "novelReader"}));
     const title = safeFileNamePart(novel?.title ?? "小说");
     const chapterTitle = activeChapter.title?.trim() ? safeFileNamePart(activeChapter.title) : "";
     downloadBlob(
       new Blob(["\uFEFF", `第 ${activeChapter.order} 章${chapterTitle ? ` ${chapterTitle}` : ""}\n\n${activeContent}`], { type: "text/plain;charset=utf-8" }),
       `${title}-第${activeChapter.order}章${chapterTitle ? `-${chapterTitle}` : ""}.txt`,
     );
-    toast.success("本章正文下载已开始。");
+    toast.success(uiI18n.t("chapterDownloadStarted", {ns: "novelReader"}));
   };
 
   if (!id) {
-    return <div className="flex min-h-full items-center justify-center"><Button asChild><Link to="/novels">返回小说列表</Link></Button></div>;
+    return <div className="flex min-h-full items-center justify-center"><Button asChild><Link to="/novels">{uiI18n.t("backToNovels", {ns: "novelReader"})}</Link></Button></div>;
   }
 
   const isLoading = novelQuery.isPending || chaptersQuery.isPending;
   const isError = novelQuery.isError || chaptersQuery.isError;
 
   if (isLoading) {
-    return <div className="flex min-h-full items-center justify-center text-sm text-muted-foreground">正在打开作品...</div>;
+    return <div className="flex min-h-full items-center justify-center text-sm text-muted-foreground">{uiI18n.t("openingBook", {ns: "novelReader"})}</div>;
   }
   if (isError) {
     return (
       <div className="flex min-h-full flex-col items-center justify-center gap-4 text-center">
-        <p className="text-sm text-muted-foreground">当前无法打开这本作品。</p>
-        <Button onClick={() => { void novelQuery.refetch(); void chaptersQuery.refetch(); }}>重新加载</Button>
+        <p className="text-sm text-muted-foreground">{uiI18n.t("bookUnavailable", {ns: "novelReader"})}</p>
+        <Button onClick={() => { void novelQuery.refetch(); void chaptersQuery.refetch(); }}>{uiI18n.t("reloadBook", {ns: "novelReader"})}</Button>
       </div>
     );
   }
@@ -174,8 +177,8 @@ export default function NovelPreview() {
     return (
       <div className="flex min-h-full flex-col items-center justify-center gap-4 text-center">
         <BookOpen className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
-        <p className="text-sm text-muted-foreground">这本作品还没有可阅读的章节。</p>
-        <Button asChild><Link to={workspaceHref}>{directorHref ? "打开导演台" : "进入工作区"}</Link></Button>
+        <p className="text-sm text-muted-foreground">{uiI18n.t("noReadableChapters", {ns: "novelReader"})}</p>
+        <Button asChild><Link to={workspaceHref}>{directorHref ? uiI18n.t("openDirector", {ns: "novelReader"}) : uiI18n.t("enterWorkspace", {ns: "novelReader"})}</Link></Button>
       </div>
     );
   }
@@ -186,26 +189,26 @@ export default function NovelPreview() {
         <div className={cn("mx-auto flex h-16 max-w-5xl items-center justify-between gap-4 px-5 transition-[padding]", showChapters && "lg:pl-[22.5rem]")}>
           <div className="flex items-center gap-1">
             {!showChapters ? (
-              <Button type="button" variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground" onClick={() => setShowChapters(true)} title="打开目录" aria-label="打开目录">
+              <Button type="button" variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground" onClick={() => setShowChapters(true)} title={uiI18n.t("openContents", {ns: "novelReader"})} aria-label={uiI18n.t("openContents", {ns: "novelReader"})}>
                 <List className="h-4 w-4" />
               </Button>
             ) : null}
             <Button asChild variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground">
-              <Link to="/novels" aria-label="返回书架"><ArrowLeft className="h-4 w-4" /></Link>
+              <Link to="/novels" aria-label={uiI18n.t("backToShelf", {ns: "novelReader"})}><ArrowLeft className="h-4 w-4" /></Link>
             </Button>
           </div>
           <div className="min-w-0 flex-1 text-center">
-            <div className="truncate text-sm font-medium">{novel?.title ?? "小说预览"}</div>
-            <div className="mt-0.5 text-xs text-muted-foreground">{activeChapter ? `第 ${activeChapter.order} 章` : "阅读"}</div>
+            <div className="truncate text-sm font-medium">{novel?.title ?? uiI18n.t("previewTitle", {ns: "novelReader"})}</div>
+            <div className="mt-0.5 text-xs text-muted-foreground">{activeChapter ? uiI18n.t("chapterNumber", {ns: "novelReader", order: uiTextValue((activeChapter.order), "template")}) : uiI18n.t("reading", {ns: "novelReader"})}</div>
           </div>
           <div className="flex items-center gap-1">
-            <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={handleDownloadChapter} disabled={!activeContent} title="下载本章" aria-label="下载本章">
-              <Download className="h-4 w-4" /><span className="ml-1.5 hidden xl:inline">本章</span>
+            <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={handleDownloadChapter} disabled={!activeContent} title={uiI18n.t("downloadChapter", {ns: "novelReader"})} aria-label={uiI18n.t("downloadChapter", {ns: "novelReader"})}>
+              <Download className="h-4 w-4" /><span className="ml-1.5 hidden xl:inline">{uiI18n.t("thisChapter", {ns: "novelReader"})}</span>
             </Button>
-            <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={() => downloadFullMutation.mutate()} disabled={downloadFullMutation.isPending || generatedChapters.length === 0} title="下载整本" aria-label="下载整本">
-              <BookOpen className="h-4 w-4" /><span className="ml-1.5 hidden xl:inline">整本</span>
+            <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={() => downloadFullMutation.mutate()} disabled={downloadFullMutation.isPending || generatedChapters.length === 0} title={uiI18n.t("downloadBook", {ns: "novelReader"})} aria-label={uiI18n.t("downloadBook", {ns: "novelReader"})}>
+              <BookOpen className="h-4 w-4" /><span className="ml-1.5 hidden xl:inline">{uiI18n.t("fullBook", {ns: "novelReader"})}</span>
             </Button>
-            <Button asChild variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" title="打开工作区" aria-label="打开工作区">
+            <Button asChild variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" title={uiI18n.t("openWorkspace", {ns: "novelReader"})} aria-label={uiI18n.t("openWorkspace", {ns: "novelReader"})}>
               <Link to={`/novels/${id}/edit`}><Settings2 className="h-4 w-4" /></Link>
             </Button>
           </div>
@@ -215,23 +218,23 @@ export default function NovelPreview() {
       <main className={cn("px-6 pb-24 pt-16 transition-[padding] sm:px-10 sm:pt-20", showChapters && "lg:pl-[22.5rem]")}>
         <div className="mx-auto max-w-3xl">
           <div className="mb-12 text-center">
-          <div className="text-xs tracking-[0.22em] text-muted-foreground">{novel?.status === "published" ? "PUBLISHED" : "DRAFT"}</div>
-          <h1 className="mt-4 text-3xl font-semibold tracking-normal text-foreground sm:text-4xl">{novel?.title ?? "小说预览"}</h1>
-          <p className="mt-3 text-sm text-muted-foreground">{formatCount(totalWordCount)} 字 · {generatedChapters.length}/{chapters.length} 章已生成</p>
+          <div className="text-xs tracking-[0.22em] text-muted-foreground">{novel?.status === "published" ? uiI18n.t("publishedBadge", {ns: "novelReader"}) : uiI18n.t("draftBadge", {ns: "novelReader"})}</div>
+          <h1 className="mt-4 text-3xl font-semibold tracking-normal text-foreground sm:text-4xl">{novel?.title ?? uiI18n.t("previewTitle", {ns: "novelReader"})}</h1>
+          <p className="mt-3 text-sm text-muted-foreground"><UiText namespace="novelReader" messageKey="bookStatistics" values={{value1: (formatCount(totalWordCount)), length: (generatedChapters.length), length3: (chapters.length)}} /></p>
           </div>
 
           <article className="whitespace-pre-wrap text-[17px] leading-[2.15] text-foreground sm:text-[18px]">
-            {activeContent || "本章还没有正文。"}
+            {activeContent || uiI18n.t("noChapterText", {ns: "novelReader"})}
           </article>
 
           <footer className="mt-20 flex items-center justify-center gap-2 border-t border-border/70 pt-6">
             <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => void handleCopy()} disabled={!activeContent}>
               {copied ? <Check className="mr-1.5 h-4 w-4" /> : <Copy className="mr-1.5 h-4 w-4" />}
-              {copied ? "已复制" : "复制本章"}
+              {copied ? uiI18n.t("copied", {ns: "novelReader"}) : uiI18n.t("copyChapter", {ns: "novelReader"})}
             </Button>
             {activeChapter ? (
                 <Button asChild variant="ghost" size="sm" className="text-muted-foreground">
-                <Link to={`/novels/${id}/chapters/${activeChapter.id}`}><Edit3 className="mr-1.5 h-4 w-4" />编辑本章</Link>
+                <Link to={`/novels/${id}/chapters/${activeChapter.id}`}><Edit3 className="mr-1.5 h-4 w-4" />{uiI18n.t("editChapter", {ns: "novelReader"})}</Link>
               </Button>
             ) : null}
           </footer>
@@ -240,20 +243,20 @@ export default function NovelPreview() {
 
       {showChapters ? (
         <>
-          <button type="button" aria-label="关闭目录" className="fixed inset-0 z-30 bg-foreground/20 lg:hidden" onClick={() => setShowChapters(false)} />
+          <button type="button" aria-label={uiI18n.t("closeContents", {ns: "novelReader"})} className="fixed inset-0 z-30 bg-foreground/20 lg:hidden" onClick={() => setShowChapters(false)} />
           <aside className="fixed inset-y-0 left-0 z-40 flex w-[min(360px,88vw)] flex-col border-r border-border bg-background shadow-xl lg:shadow-none">
             <div className="flex items-center justify-between border-b border-border/70 px-5 py-4">
-              <div><div className="font-medium">目录</div><div className="mt-1 text-xs text-muted-foreground">{generatedChapters.length}/{chapters.length} 章 · {formatCount(totalWordCount)} 字</div></div>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setShowChapters(false)} title="关闭目录" aria-label="关闭目录"><X className="h-4 w-4" /></Button>
+              <div><div className="font-medium">{uiI18n.t("contents", {ns: "novelReader"})}</div><div className="mt-1 text-xs text-muted-foreground"><UiText namespace="novelReader" messageKey="contentsStatistics" values={{length: (generatedChapters.length), length2: (chapters.length), value3: (formatCount(totalWordCount))}} /></div></div>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setShowChapters(false)} title={uiI18n.t("closeContents", {ns: "novelReader"})} aria-label={uiI18n.t("closeContents", {ns: "novelReader"})}><X className="h-4 w-4" /></Button>
             </div>
             <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
               {chapters.map((chapter) => {
                 const hasContent = Boolean(chapterText(chapter.content));
                 return (
                   <button key={chapter.id} type="button" className={cn("w-full rounded-md px-3 py-3 text-left transition hover:bg-muted/70", activeChapter?.id === chapter.id && "bg-muted")} onClick={() => selectChapter(chapter)}>
-                    <div className="flex items-center justify-between gap-3"><span className="text-sm font-medium">第 {chapter.order} 章</span><span className="text-xs text-muted-foreground">{formatCount(countWords(chapter.content))} 字</span></div>
-                    <div className="mt-1 truncate text-sm text-muted-foreground">{chapter.title || "未命名章节"}</div>
-                    <div className="mt-1 text-xs text-muted-foreground">{hasContent ? formatChapterStatus(chapter.chapterStatus) : "暂无正文"}</div>
+                    <div className="flex items-center justify-between gap-3"><span className="text-sm font-medium"><UiText namespace="novelReader" messageKey="chapterNumber" values={{order: (chapter.order)}} /></span><span className="text-xs text-muted-foreground"><UiText namespace="novelReader" messageKey="wordCount" values={{value1: (formatCount(countWords(chapter.content)))}} /></span></div>
+                    <div className="mt-1 truncate text-sm text-muted-foreground">{chapter.title || uiI18n.t("untitledChapter", {ns: "novelReader"})}</div>
+                    <div className="mt-1 text-xs text-muted-foreground">{hasContent ? formatChapterStatus(chapter.chapterStatus) : uiI18n.t("noManuscript", {ns: "novelReader"})}</div>
                   </button>
                 );
               })}

@@ -1,28 +1,30 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { OutlineDocument } from "@ai-novel/shared/types/outline";
 import type { OutlineConversationResult, OutlineConversationTurn } from "@ai-novel/shared/types/agentConversation/outline";
 import { apiClient } from "@/api/client";
 import { AgentConversation, type AgentConversationAdapter } from "@/components/agentConversation/AgentConversation";
 
 const inline = { errorPresentation: "inline" } as const;
-const labels: Record<string, string> = { pending: "待确认", superseded: "已有后续提案", applied: "已采纳", partially_applied: "部分采纳", rejected: "已放弃", stale: "大纲有新修订" };
+const labels: Record<string, string> = { get pending() { return uiI18n.t("currentAwaitingConfirmation", {ns: "outlines"}); }, get superseded() { return uiI18n.t("currentFollowUpProposalAvailable", {ns: "outlines"}); }, get applied() { return uiI18n.t("currentAccepted", {ns: "outlines"}); }, get partially_applied() { return uiI18n.t("currentPartiallyAccepted", {ns: "outlines"}); }, get rejected() { return uiI18n.t("currentDiscarded", {ns: "outlines"}); }, get stale() { return uiI18n.t("currentANewerOutlineRevisionIsAvailable", {ns: "outlines"}); } };
 function proposalStatus(result: OutlineConversationResult, version: number) {
-  if (result.status === "pending" && result.baseVersion !== version) return "大纲有新修订";
-  const label = labels[result.status] ?? "已结束";
+  if (result.status === "pending" && result.baseVersion !== version) return uiI18n.t("currentANewerOutlineRevisionIsAvailable", {ns: "outlines"});
+  const label = labels[result.status] ?? uiI18n.t("currentFinished", {ns: "outlines"});
   return result.adoptedVersion && ["applied", "partially_applied"].includes(result.status)
-    ? `${label}为 v${result.adoptedVersion}` : label;
+    ? uiI18n.t("currentStatusAdopted", {ns:"outlines",label,version:result.adoptedVersion}) : label;
 }
-const welcomeIdea = { title: "故事从哪个念头开始？", body: "一个人、一场意外，甚至一个画面都可以。我们可以先聊出方向，再一起列出第一版大纲。",
-  starters: [{ label: "我只有一个画面", text: "我有一个画面，想从它开始构思故事。你可以先问我一个问题吗？" },
-    { label: "陪我找一个故事方向", text: "我还没想好写什么。请给我两个不同的故事方向，让我选一个继续聊。" }] };
-const welcomeEdit = { title: "想怎样调整整本书？", body: "可以一起梳理主线、人物关系和卷章安排。哪些情节希望保留，也可以告诉我。",
-  starters: [{ label: "看看开篇能否抓住读者", text: "请读一遍开篇，告诉我哪里最吸引人，哪里还可以改。先聊思路。" },
-    { label: "梳理伏笔的铺设与回收", text: "帮我梳理大纲里还没有回收的伏笔，提出可以落到具体卷章的调整。" }] };
+const welcomeIdea = { get title() { return uiI18n.t("currentWhatIdeaStartsYourStory", {ns: "outlines"}); }, get body() { return uiI18n.t("currentStartWithAPersonAnUnexpectedEventOr", {ns: "outlines"}); },
+  starters: [{ get label() { return uiI18n.t("currentIOnlyHaveASceneInMind", {ns: "outlines"}); }, text: "我有一个画面，想从它开始构思故事。你可以先问我一个问题吗？" },
+    { get label() { return uiI18n.t("currentHelpMeFindAStoryDirection", {ns: "outlines"}); }, text: "我还没想好写什么。请给我两个不同的故事方向，让我选一个继续聊。" }] };
+const welcomeEdit = { get title() { return uiI18n.t("currentHowWouldYouLikeToAdjustTheWhole", {ns: "outlines"}); }, get body() { return uiI18n.t("currentDiscussTheStorylineCharacterRelationshipsAndChapterArrangement", {ns: "outlines"}); },
+  starters: [{ get label() { return uiI18n.t("currentCheckWhetherTheOpeningEngagesReaders", {ns: "outlines"}); }, text: "请读一遍开篇，告诉我哪里最吸引人，哪里还可以改。先聊思路。" },
+    { get label() { return uiI18n.t("currentReviewSetupsAndPayoffs", {ns: "outlines"}); }, text: "帮我梳理大纲里还没有回收的伏笔，提出可以落到具体卷章的调整。" }] };
 
 interface Props {
   projectId: string; version: number; document: OutlineDocument; starting: boolean; dirty: boolean;
   value: string; onChange: (value: string) => void; onSent: (turnId: string) => void; onOpenResult: (id: string) => void;
 }
 export function OutlineConversation({ projectId, version, document, starting, dirty, value, onChange, onSent, onOpenResult }: Props) {
+  useUiTranslation("outlines");
   const queryKey = ["agent-conversation", "outline-workbench", projectId];
   const url = `/outlines/${projectId}/conversation`;
   const adapter: AgentConversationAdapter<OutlineConversationResult> = {
@@ -33,18 +35,18 @@ export function OutlineConversation({ projectId, version, document, starting, di
   };
   const idea = starting || !(document.story.premise || document.story.synopsis || document.chapters.length || document.volumes.length || document.characters.length || document.payoffs.length || document.facts.length);
   return <div className="outline-conversation-host">
-    <AgentConversation adapter={adapter} confirmationHint="由你确认后写入大纲" title="大纲助手" context={`整份大纲 · 修订 v${version}`} welcome={idea ? welcomeIdea : welcomeEdit}
-      inputLabel="给大纲助手发消息" placeholder={idea ? "写下脑海里的人、画面或一句台词…" : "想怎样调整整份大纲？哪些情节希望保留？"}
-      followUpPlaceholder="这份提案里，哪些安排想保留或调整？"
-      initialAction="发送给大纲助手" followUpAction={(result, n) => result.draftSummary ? `继续讨论《${result.draftSummary.title}》` : `继续讨论第 ${n} 轮提案`} versionLabel={v => `大纲 v${v}`}
+    <AgentConversation adapter={adapter} confirmationHint={uiI18n.t("currentChangesEnterTheOutlineAfterYourConfirmation", {ns: "outlines"})} title={uiI18n.t("currentOutlineAssistant", {ns: "outlines"})} context={uiI18n.t("currentFullOutlineContext", {ns:"outlines",version})} welcome={idea ? welcomeIdea : welcomeEdit}
+      inputLabel={uiI18n.t("currentMessageTheOutlineAssistant", {ns: "outlines"})} placeholder={idea ? uiI18n.t("currentDescribeAPersonSceneOrLineOfDialogue", {ns: "outlines"}) : uiI18n.t("currentHowWouldYouLikeToAdjustTheOutline", {ns: "outlines"})}
+      followUpPlaceholder={uiI18n.t("currentWhichPartsOfThisProposalWouldYouLike", {ns: "outlines"})}
+      initialAction={uiI18n.t("currentSendToTheOutlineAssistant", {ns: "outlines"})} followUpAction={(result, n) => result.draftSummary ? uiI18n.t("currentFollowUpDraftTitle", {ns:"outlines",title:result.draftSummary.title}) : uiI18n.t("currentFollowUpProposalRound", {ns:"outlines",number:n})} versionLabel={v => uiI18n.t("currentOutlineVersionLabel", {ns:"outlines",version:v})}
       maxLength={6000} disabled={dirty} value={value} onChange={onChange}
       canContinue={result => ["pending", "applied", "partially_applied"].includes(result.status)}
       describeResult={result => proposalStatus(result, version)}
       draftPreview={({ draftSummary: d }) => d && ({
-        title: d.title, counts: `${d.volumeCount} 卷 · ${d.chapterCount} 章 · ${d.characterCount} 位人物`,
+        title: d.title, counts: uiI18n.t("currentDraftSummaryCounts", {ns:"outlines",volumeCount:d.volumeCount,chapterCount:d.chapterCount,characterCount:d.characterCount}),
       })}
-      followUpTopic={(result, number) => result.draftSummary ? `正在讨论《${result.draftSummary.title}》`
-        : result.kind === "edit" ? `正在讨论《${document.story.title}》的修改建议` : `正在讨论第 ${number} 轮初稿`}
+      followUpTopic={(result, number) => result.draftSummary ? uiI18n.t("currentTopicDraft", {ns:"outlines",title:result.draftSummary.title})
+        : result.kind === "edit" ? uiI18n.t("currentTopicEdit", {ns:"outlines",title:document.story.title}) : uiI18n.t("currentTopicInitial", {ns:"outlines",number})}
       onOpenResult={onOpenResult} />
   </div>;
 }

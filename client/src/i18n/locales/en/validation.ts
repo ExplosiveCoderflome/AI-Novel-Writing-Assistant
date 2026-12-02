@@ -1,0 +1,21 @@
+export default {
+  required: "This field is required.",
+  text: "Enter text.",
+  number: "Enter a number.",
+  boolean: "Choose true or false.",
+  minItems: "Provide at least {{minimum}} items.",
+  minString: "Enter at least {{minimum}} characters.",
+  minNumber: "The value must be at least {{minimum}}.",
+  maxItems: "Provide no more than {{maximum}} items.",
+  maxString: "Enter no more than {{maximum}} characters.",
+  maxNumber: "The value must be no greater than {{maximum}}.",
+  fieldMessage: "{{path}}: {{message}}",
+  itemIndex: "Item {{index}}",
+  fields: {
+    id: "Project ID", field: "Field", provider: "Model provider", model: "Model", temperature: "Temperature",
+    storyInput: "Story idea", expansion: "Story engine", decomposition: "Progression and payoff summary", constraints: "Narrative rules", lockedFields: "Locked fields", state: "Story state",
+    expanded_premise: "Expanded premise", protagonist_core: "Protagonist core", conflict_engine: "Conflict engine", conflict_layers: "Conflict layers", external: "External pressure", internal: "Internal conflict", relational: "Relationship pressure",
+    mystery_box: "Central mystery", emotional_line: "Emotional arc", setpiece_seeds: "High-tension scene seeds", tone_reference: "Tone reference", selling_point: "Selling point", core_conflict: "Core conflict", main_hook: "Main hook",
+    progression_loop: "Progression loop", growth_path: "Growth path", major_payoffs: "Major payoffs", ending_flavor: "Ending tone", currentPhase: "Current stage", progress: "Progress", protagonistState: "Protagonist's current situation",
+  },
+} as const;

@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type {
   AutoDirectorFollowUpAvailableFilters,
   AutoDirectorFollowUpItem,
@@ -107,22 +109,23 @@ function formatItemType(item: AutoDirectorFollowUpItem): string {
 }
 
 export function AutoDirectorFollowUpListPanel(props: AutoDirectorFollowUpListPanelProps) {
+  useUiTranslation("autoDirectorFollowUps");
   const totalPages = props.pagination ? Math.max(1, Math.ceil(props.pagination.total / props.pagination.pageSize)) : 1;
 
   return (
     <TaskQueueSection
       title={formatActiveSection(props.activeSection)}
-      description="按结构化原因和状态筛选；质量提醒与阻塞任务使用不同等级。"
+      description={uiI18n.t("followUpListDescription", {ns: "autoDirectorFollowUps"})}
       className="min-w-0 overflow-hidden"
     >
       <div className="space-y-4">
         <div className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpFilterGrid}>
           <Select value={props.activeReason || "__all__"} onValueChange={(value) => props.onFilterChange("reason", value === "__all__" ? "" : value)}>
-            <SelectTrigger aria-label="按跟进原因筛选" className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpFilterTrigger}>
-              <SelectValue placeholder="全部原因" />
+            <SelectTrigger aria-label={uiI18n.t("filterByFollowUpReason", {ns: "autoDirectorFollowUps"})} className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpFilterTrigger}>
+              <SelectValue placeholder={uiI18n.t("allReasons", {ns: "autoDirectorFollowUps"})} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__all__">全部原因</SelectItem>
+              <SelectItem value="__all__">{uiI18n.t("allReasons", {ns: "autoDirectorFollowUps"})}</SelectItem>
               {(props.filters?.reasons ?? []).map((reason) => (
                 <SelectItem key={reason} value={reason}>{formatReason(reason)}</SelectItem>
               ))}
@@ -130,11 +133,11 @@ export function AutoDirectorFollowUpListPanel(props: AutoDirectorFollowUpListPan
           </Select>
 
           <Select value={props.activeStatus || "__all__"} onValueChange={(value) => props.onFilterChange("status", value === "__all__" ? "" : value)}>
-            <SelectTrigger aria-label="按任务状态筛选" className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpFilterTrigger}>
-              <SelectValue placeholder="全部状态" />
+            <SelectTrigger aria-label={uiI18n.t("filterByTaskStatus", {ns: "autoDirectorFollowUps"})} className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpFilterTrigger}>
+              <SelectValue placeholder={uiI18n.t("allStatuses", {ns: "autoDirectorFollowUps"})} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__all__">全部状态</SelectItem>
+              <SelectItem value="__all__">{uiI18n.t("allStatuses", {ns: "autoDirectorFollowUps"})}</SelectItem>
               {(props.filters?.statuses ?? []).map((status) => (
                 <SelectItem key={status} value={status}>{formatStatus(status)}</SelectItem>
               ))}
@@ -142,13 +145,13 @@ export function AutoDirectorFollowUpListPanel(props: AutoDirectorFollowUpListPan
           </Select>
 
           <Select value={props.activeSupportsBatch || "__all__"} onValueChange={(value) => props.onFilterChange("supportsBatch", value === "__all__" ? "" : value)}>
-            <SelectTrigger aria-label="按批量操作能力筛选" className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpFilterTrigger}>
-              <SelectValue placeholder="批量能力" />
+            <SelectTrigger aria-label={uiI18n.t("filterByBatchCapability", {ns: "autoDirectorFollowUps"})} className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpFilterTrigger}>
+              <SelectValue placeholder={uiI18n.t("batchCapability", {ns: "autoDirectorFollowUps"})} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="__all__">全部</SelectItem>
-              <SelectItem value="true">仅可批量</SelectItem>
-              <SelectItem value="false">仅不可批量</SelectItem>
+              <SelectItem value="__all__">{uiI18n.t("allOption", {ns: "autoDirectorFollowUps"})}</SelectItem>
+              <SelectItem value="true">{uiI18n.t("batchableOnly", {ns: "autoDirectorFollowUps"})}</SelectItem>
+              <SelectItem value="false">{uiI18n.t("nonBatchableOnly", {ns: "autoDirectorFollowUps"})}</SelectItem>
             </SelectContent>
           </Select>
 
@@ -156,27 +159,27 @@ export function AutoDirectorFollowUpListPanel(props: AutoDirectorFollowUpListPan
 
         <div className="space-y-3">
           {props.loading ? (
-            <WorkspaceStateNotice compact loading title="正在读取跟进项" description="正在同步导演任务和最近自动通过记录。" />
+            <WorkspaceStateNotice compact loading title={uiI18n.t("loadingFollowUps", {ns: "autoDirectorFollowUps"})} description={uiI18n.t("syncingDirectorTasks", {ns: "autoDirectorFollowUps"})} />
           ) : null}
 
           {props.errorMessage ? (
             <WorkspaceStateNotice
               compact
               tone="danger"
-              title="跟进列表读取失败"
+              title={uiI18n.t("followUpListLoadFailed", {ns: "autoDirectorFollowUps"})}
               description={props.errorMessage}
-              action={<Button size="sm" variant="outline" onClick={props.onRetry}>重新读取</Button>}
+              action={<Button size="sm" variant="outline" onClick={props.onRetry}>{uiI18n.t("reload", {ns: "autoDirectorFollowUps"})}</Button>}
             />
           ) : null}
 
           {!props.loading && !props.errorMessage && props.items.length === 0 ? (
             <TaskQueueEmptyState
-              title="当前没有符合条件的跟进项"
+              title={uiI18n.t("noMatchingFollowUps", {ns: "autoDirectorFollowUps"})}
               description={props.activeSection === "auto_progress"
-                ? "当前没有正在推进的任务或最近自动通过记录。"
+                ? uiI18n.t("noActiveTasksOrRecords", {ns: "autoDirectorFollowUps"})
                 : props.activeSection === "replaced"
-                  ? "当前没有被新任务替代的旧任务。"
-                  : "可以切换分区或清除筛选条件查看其他导演任务。"}
+                  ? uiI18n.t("noReplacedTasks", {ns: "autoDirectorFollowUps"})
+                  : uiI18n.t("switchSectionOrClearFilters", {ns: "autoDirectorFollowUps"})}
             />
           ) : null}
 
@@ -209,20 +212,18 @@ export function AutoDirectorFollowUpListPanel(props: AutoDirectorFollowUpListPan
                   <TaskQueueStatusBadge label={item.reasonLabel} tone="neutral" />
                   <TaskQueueStatusBadge label={getFollowUpPriorityLabel(item.priority, item.reason)} tone={tone} />
                   {item.executionScope ? <TaskQueueStatusBadge label={item.executionScope} tone="neutral" className={`max-w-full whitespace-normal text-left ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`} /> : null}
-                  {item.supportsBatch ? <TaskQueueStatusBadge label="可批量" tone="info" /> : null}
+                  {item.supportsBatch ? <TaskQueueStatusBadge label={uiI18n.t("batchable", {ns: "autoDirectorFollowUps"})} tone="info" /> : null}
                   {buildChannelBadges(item).map((label) => (
                     <TaskQueueStatusBadge key={`${item.directorTaskId}:${label}`} label={label} tone="info" />
                   ))}
                 </div>
 
-                <div className={`mt-2 text-xs text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
-                  当前阶段：{item.currentStage ?? "暂无"} · 当前模型：{item.currentModel ?? "暂无"} · 更新时间：{new Date(item.updatedAt).toLocaleString()}
-                </div>
+                <div className={`mt-2 text-xs text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}><UiText namespace="autoDirectorFollowUps" messageKey="followUpStageModelTime" values={{value1: (item.currentStage ?? uiI18n.t("none", {ns: "autoDirectorFollowUps"})), value2: (item.currentModel ?? uiI18n.t("none", {ns: "autoDirectorFollowUps"})), value3: (new Date(item.updatedAt).toLocaleString())}} /></div>
                 </TaskQueueItem>
                 <TaskRecordActions kind="novel_workflow" id={item.directorTaskId} status={item.status} title={item.novelTitle} allowStop />
                 {item.supportsBatch ? (
                   <label className="absolute right-4 top-4 flex h-6 w-6 items-center justify-center">
-                    <span className="sr-only">选择 {item.novelTitle} 进行批量操作</span>
+                    <span className="sr-only"><UiText namespace="autoDirectorFollowUps" messageKey="selectNovelForBatch" values={{novelTitle: (item.novelTitle)}} /></span>
                     <input
                       type="checkbox"
                       checked={checked}
@@ -237,9 +238,7 @@ export function AutoDirectorFollowUpListPanel(props: AutoDirectorFollowUpListPan
         </div>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="text-xs text-muted-foreground">
-            第 {props.pagination?.page ?? 1} / {totalPages} 页，共 {props.pagination?.total ?? 0} 条
-          </div>
+          <div className="text-xs text-muted-foreground"><UiText namespace="autoDirectorFollowUps" messageKey="pageOfTotal" values={{value1: (props.pagination?.page ?? 1), totalPages: (totalPages), value3: (props.pagination?.total ?? 0)}} /></div>
           <div className="grid grid-cols-2 gap-2 sm:flex">
             <Button
               variant="outline"
@@ -247,18 +246,14 @@ export function AutoDirectorFollowUpListPanel(props: AutoDirectorFollowUpListPan
               className={AUTO_DIRECTOR_MOBILE_CLASSES.fullWidthAction}
               disabled={(props.pagination?.page ?? 1) <= 1}
               onClick={() => props.onPageChange((props.pagination?.page ?? 1) - 1)}
-            >
-              上一页
-            </Button>
+            >{uiI18n.t("previousPage", {ns: "autoDirectorFollowUps"})}</Button>
             <Button
               variant="outline"
               size="sm"
               className={AUTO_DIRECTOR_MOBILE_CLASSES.fullWidthAction}
               disabled={(props.pagination?.page ?? 1) >= totalPages}
               onClick={() => props.onPageChange((props.pagination?.page ?? 1) + 1)}
-            >
-              下一页
-            </Button>
+            >{uiI18n.t("nextPage", {ns: "autoDirectorFollowUps"})}</Button>
           </div>
         </div>
       </div>

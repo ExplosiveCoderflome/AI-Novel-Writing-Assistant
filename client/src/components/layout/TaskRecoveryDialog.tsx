@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { RecoverableTaskSummary } from "@ai-novel/shared/types/task";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -25,17 +27,16 @@ function formatTaskKind(kind: RecoverableTaskSummary["kind"]): string {
 }
 
 export default function TaskRecoveryDialog() {
+  useUiTranslation("layout");
   const { items, isOpen, closeDialog } = useTaskRecovery();
 
   return (
     <Dialog open={isOpen} onOpenChange={(nextOpen) => { if (!nextOpen) closeDialog(); }}>
       <AppDialogContent
-        title="需要处理的任务"
-        description="打开对应创作页面，查看已保存结果和中断位置，再选择下一步。"
+        title={uiI18n.t("tasksNeedingAttention", {ns: "layout"})}
+        description={uiI18n.t("taskRecoveryDescription", {ns: "layout"})}
         footer={(
-          <Button variant="outline" onClick={closeDialog}>
-            稍后处理
-          </Button>
+          <Button variant="outline" onClick={closeDialog}>{uiI18n.t("handleLater", {ns: "layout"})}</Button>
         )}
       >
         <div className="divide-y divide-border">
@@ -46,23 +47,23 @@ export default function TaskRecoveryDialog() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">{formatTaskKind(item.kind)}</Badge>
                     <Badge variant={item.status === "running" ? "default" : "secondary"}>
-                      {item.status === "running" ? "运行中断" : "排队中断"}
+                      {item.status === "running" ? uiI18n.t("runInterrupted", {ns: "layout"}) : uiI18n.t("queueInterrupted", {ns: "layout"})}
                     </Badge>
                   </div>
                   <div className="text-base font-semibold">{item.title}</div>
-                  <div className="text-sm text-muted-foreground">所属对象：{item.ownerLabel}</div>
+                  <div className="text-sm text-muted-foreground"><UiText namespace="layout" messageKey="ownerLabel" values={{ownerLabel: (item.ownerLabel)}} /></div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button asChild size="sm" variant="outline">
-                    <Link to={item.sourceRoute} onClick={closeDialog}>打开任务位置</Link>
+                    <Link to={item.sourceRoute} onClick={closeDialog}>{uiI18n.t("openTaskLocation", {ns: "layout"})}</Link>
                   </Button>
                 </div>
               </div>
 
               <div className="grid gap-2 text-sm text-muted-foreground">
-                {item.currentStage ? <div>当前阶段：{item.currentStage}</div> : null}
-                {item.currentItemLabel ? <div>中断位置：{item.currentItemLabel}</div> : null}
-                {item.recoveryHint ? <div>恢复建议：{item.recoveryHint}</div> : null}
+                {item.currentStage ? <div><UiText namespace="layout" messageKey="currentStageLabel" values={{currentStage: (item.currentStage)}} /></div> : null}
+                {item.currentItemLabel ? <div><UiText namespace="layout" messageKey="interruptedAtLabel" values={{currentItemLabel: (item.currentItemLabel)}} /></div> : null}
+                {item.recoveryHint ? <div><UiText namespace="layout" messageKey="recoverySuggestionLabel" values={{recoveryHint: (item.recoveryHint)}} /></div> : null}
               </div>
             </section>
           ))}

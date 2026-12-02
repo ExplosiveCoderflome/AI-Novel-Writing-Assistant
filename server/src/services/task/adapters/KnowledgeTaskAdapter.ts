@@ -3,7 +3,7 @@ import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { ragServices } from "../../rag";
 import type { RagJobType } from "../../rag/types";
-import {
+import { getTaskRecordUiMessages,
   buildTaskRecoveryHint,
   isArchivableTaskStatus,
   normalizeFailureSummary,
@@ -170,6 +170,7 @@ export class KnowledgeTaskAdapter {
               ? "知识库索引已取消。"
               : row.lastError,
           recoveryHint: buildTaskRecoveryHint("knowledge_document", statusValue),
+          uiMessages:getTaskRecordUiMessages("knowledge_document",statusValue,progress?.stage ?? (statusValue === "queued" ? "queued" : statusValue === "running" ? "loading_source" : null)),
           sourceResource: {
             type: "knowledge_document",
             id: row.ownerId,
@@ -240,6 +241,7 @@ export class KnowledgeTaskAdapter {
           ? "知识库索引已取消。"
           : row.lastError,
       recoveryHint: buildTaskRecoveryHint("knowledge_document", statusValue),
+          uiMessages:getTaskRecordUiMessages("knowledge_document",statusValue,progress?.stage ?? (statusValue === "queued" ? "queued" : statusValue === "running" ? "loading_source" : null)),
       sourceResource: {
         type: "knowledge_document",
         id: row.ownerId,

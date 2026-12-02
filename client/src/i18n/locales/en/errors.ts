@@ -1,0 +1,15 @@
+export default {
+  networkUnavailable: "Unable to connect. Check your network and try again.",
+  accessFailed: "Unable to connect. Enter your access token again.",
+  serviceUnavailable: "Unable to reach the writing service. Check the address and try again.",
+  tokenRequired: "Enter a valid access token.",
+  bodyTooLarge: "The request is too large. Shorten the text or upload it in sections.",
+  serverError: "Server error. Try again later.",
+  validationFailed: "Check the request fields.",
+  requestFailed: "The request failed.",
+  requestStatus: "The request failed with status {{status}}",
+  streamFailed: "The streaming request failed.",
+  openSourcePage: "Open writing page",
+  upstreamConnection: "Unable to connect to {{target}} ({{code}}). Check the provider connection or choose another model provider.",
+  upstreamConnectionUnknown: "Unable to connect to the model service. Check the provider connection or choose another model provider.",
+} as const;

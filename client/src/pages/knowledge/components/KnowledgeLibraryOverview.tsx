@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { LucideIcon } from "lucide-react";
 import {
   BookOpenCheck,
@@ -118,6 +120,7 @@ function getRecommendation(props: KnowledgeLibraryOverviewProps): Recommendation
 }
 
 export default function KnowledgeLibraryOverview(props: KnowledgeLibraryOverviewProps) {
+  useUiTranslation("knowledge");
   const recommendation = getRecommendation(props);
   const documentStatusUnavailable = props.isLoading || props.isError;
 
@@ -127,40 +130,30 @@ export default function KnowledgeLibraryOverview(props: KnowledgeLibraryOverview
         return (
           <Button type="button" size="sm" onClick={props.onUpload}>
             <Upload className="h-4 w-4" />
-            上传资料
-          </Button>
+            {uiI18n.t("uploadDocument", {ns: "knowledge"})}</Button>
         );
       case "retry":
         return (
           <Button type="button" size="sm" variant="outline" onClick={props.onRetry}>
             <RefreshCw className="h-4 w-4" />
-            重新加载
-          </Button>
+            {uiI18n.t("reloadAction", {ns: "knowledge"})}</Button>
         );
       case "clear_filters":
         return (
-          <Button type="button" size="sm" variant="outline" onClick={props.onClearFilters}>
-            清除筛选
-          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={props.onClearFilters}>{uiI18n.t("clearFilters", {ns: "knowledge"})}</Button>
         );
       case "open_ops":
         return (
-          <Button type="button" size="sm" variant="outline" onClick={props.onOpenOps}>
-            查看索引状态
-          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={props.onOpenOps}>{uiI18n.t("viewIndexStatus", {ns: "knowledge"})}</Button>
         );
       default:
         if (props.isLoading) {
           return (
-            <Button type="button" size="sm" variant="outline" disabled>
-              正在加载
-            </Button>
+            <Button type="button" size="sm" variant="outline" disabled>{uiI18n.t("loading", {ns: "knowledge"})}</Button>
           );
         }
         return (
-          <Button type="button" size="sm" variant="outline" onClick={props.onOpenDocuments}>
-            查看资料
-          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={props.onOpenDocuments}>{uiI18n.t("viewMaterials", {ns: "knowledge"})}</Button>
         );
     }
   })();
@@ -170,23 +163,22 @@ export default function KnowledgeLibraryOverview(props: KnowledgeLibraryOverview
       <AssetLibraryHeader
         icon={Database}
         context="创作资产 · 知识与检索"
-        title="知识资料库"
-        description="集中管理可复用的创作资料，确认索引状态，再把可靠内容带入拆书、规划和正文创作。"
+        title={uiI18n.t("knowledgeLibrary", {ns: "knowledge"})}
+        description={uiI18n.t("knowledgeLibraryDescription", {ns: "knowledge"})}
         actions={(
           <>
             <Button type="button" onClick={props.onUpload}>
               <Upload className="h-4 w-4" />
-              上传资料
-            </Button>
+              {uiI18n.t("uploadDocument", {ns: "knowledge"})}</Button>
             <OpenInCreativeHubButton
               bindings={{ knowledgeDocumentIds: props.selectedDocumentId ? [props.selectedDocumentId] : [] }}
-              label="发送到创作中枢"
+              label={uiI18n.t("sendToCreationHub", {ns: "knowledge"})}
             />
           </>
         )}
       />
 
-      <section aria-label="知识资料状态" className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl bg-muted/25 px-5 py-3">
+      <section aria-label={uiI18n.t("knowledgeMaterialStatus", {ns: "knowledge"})} className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl bg-muted/25 px-5 py-3">
         {[
           { label: props.hasFilters ? "筛选结果" : "全部资料", value: documentStatusUnavailable ? "—" : props.visibleDocumentCount, dot: "bg-muted-foreground/45" },
           { label: "已启用", value: documentStatusUnavailable ? "—" : props.enabledCount, dot: "bg-success" },
@@ -200,7 +192,7 @@ export default function KnowledgeLibraryOverview(props: KnowledgeLibraryOverview
           </div>
         ))}
         {props.failedJobCount > 0 ? (
-          <span className="text-xs text-destructive">{props.failedJobCount} 个索引任务需要处理</span>
+          <span className="text-xs text-destructive"><UiText namespace="knowledge" messageKey="failedIndexJobs" values={{failedJobCount: (props.failedJobCount)}} /></span>
         ) : null}
       </section>
 

@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -44,6 +46,7 @@ const DEFAULT_THREAD_TITLE = "\u65b0\u5bf9\u8bdd";
 const pendingAutoCreateThreadKeys = new Set<string>();
 
 export default function CreativeHubPage() {
+  useUiTranslation("creativeHub");
   const llm = useLLMStore();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -330,7 +333,7 @@ export default function CreativeHubPage() {
       stateQuery.data?.data?.diagnostics,
       stateQuery.error,
       threadsQuery.error,
-    ],
+    , uiI18n.resolvedLanguage],
   );
 
   const archiveThread = async (threadId: string, archived: boolean) => {
@@ -558,16 +561,16 @@ export default function CreativeHubPage() {
       <WorkspaceHeader
         icon={MessagesSquare}
         context="当前小说与创作线程"
-        title="创作中枢"
-        description="绑定一本小说后，可查询创作状态、诊断阻塞，并获得可操作的下一步建议。"
+        title={uiI18n.t("creativeHubTitle", {ns: "creativeHub"})}
+        description={uiI18n.t("creativeHubDescription", {ns: "creativeHub"})}
         meta={(
           <>
-            <span>小说：{workspacePresentation.objectTitle}</span>
-            <span>阶段：{workspacePresentation.stageLabel}</span>
-            <span>线程：{currentThread?.title ?? "正在准备"}</span>
-            <span>状态：{workspacePresentation.threadStatusLabel}</span>
+            <span><UiText namespace="creativeHub" messageKey="novelLabel" values={{objectTitle: (workspacePresentation.objectTitle)}} /></span>
+            <span><UiText namespace="creativeHub" messageKey="stageLabel" values={{stageLabel: (workspacePresentation.stageLabel)}} /></span>
+            <span><UiText namespace="creativeHub" messageKey="threadTitleSummary" values={{value1: (currentThread?.title ?? uiI18n.t("preparing", {ns: "creativeHub"}))}} /></span>
+            <span><UiText namespace="creativeHub" messageKey="statusLabel" values={{threadStatusLabel: (workspacePresentation.threadStatusLabel)}} /></span>
             {currentBindings.knowledgeDocumentIds?.length ? (
-              <span>已绑定知识资料：{currentBindings.knowledgeDocumentIds.length} 份</span>
+              <span><UiText namespace="creativeHub" messageKey="boundKnowledgeDocuments" values={{length: (currentBindings.knowledgeDocumentIds.length)}} /></span>
             ) : null}
           </>
         )}
@@ -578,24 +581,21 @@ export default function CreativeHubPage() {
             disabled={threadNavigationDisabled}
             onClick={() => void requestThreadCreation({ title: DEFAULT_THREAD_TITLE, resourceBindings: {} })}
           >
-            {createThreadMutation.isPending ? "正在创建..." : "新建创作线程"}
+            {createThreadMutation.isPending ? uiI18n.t("creating", {ns: "creativeHub"}) : uiI18n.t("createThread", {ns: "creativeHub"})}
           </Button>
         )}
       />
 
-      <section className="rounded-lg bg-info/5 p-4" aria-label="创作中枢后续开发说明">
+      <section className="rounded-lg bg-info/5 p-4" aria-label={uiI18n.t("creativeHubRoadmapNote", {ns: "creativeHub"})}>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-foreground">关于创作中枢的后续开发</h2>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-              创作中枢用于查询小说状态、诊断问题和查看下一步建议，后续可能不会继续深入开发。更完整的 Agent 创作能力，会在专门的 Agent 应用中继续推进。
-            </p>
-            <p className="mt-2 text-xs text-muted-foreground">可以通过右侧入口了解独立应用；两个应用各自保存小说资料和运行记录。</p>
+            <h2 className="text-sm font-semibold text-foreground">{uiI18n.t("aboutCreativeHubRoadmap", {ns: "creativeHub"})}</h2>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">{uiI18n.t("creativeHubRoadmapDescription", {ns: "creativeHub"})}</p>
+            <p className="mt-2 text-xs text-muted-foreground">{uiI18n.t("separateAppsDataNote", {ns: "creativeHub"})}</p>
           </div>
           <Button asChild size="sm" variant="outline" className="shrink-0">
             <a href="https://github.com/ExplosiveCoderflome/ani-book-agent" target="_blank" rel="noreferrer">
-              了解 Agent 应用
-              <ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              {uiI18n.t("learnAboutAgentApp", {ns: "creativeHub"})}<ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
             </a>
           </Button>
         </div>
@@ -607,8 +607,8 @@ export default function CreativeHubPage() {
         <WorkspaceStateNotice
           loading
           tone="info"
-          title="正在准备当前创作现场"
-          description="系统正在读取线程和小说状态，完成后会给出唯一推荐下一步。"
+          title={uiI18n.t("preparingWorkspace", {ns: "creativeHub"})}
+          description={uiI18n.t("preparingWorkspaceDescription", {ns: "creativeHub"})}
         />
       ) : (
         <WorkspaceNextAction
@@ -627,7 +627,7 @@ export default function CreativeHubPage() {
               {workspacePresentation.recommendation.action.startsWith("retry_") ? (
                 <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
               ) : null}
-              {recommendationPending ? "正在重试..." : workspacePresentation.recommendation.actionLabel}
+              {recommendationPending ? uiI18n.t("retrying", {ns: "creativeHub"}) : workspacePresentation.recommendation.actionLabel}
             </Button>
           )}
         />

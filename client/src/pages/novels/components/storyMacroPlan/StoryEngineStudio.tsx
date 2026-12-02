@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { AlertTriangle, ArrowRight, CheckCircle2, Compass, FileText, Flame, GitBranch, Lock, Sparkles, Target } from "lucide-react";
 import AiButton from "@/components/common/AiButton";
 import { Button } from "@/components/ui/button";
@@ -10,7 +12,7 @@ import {
   SUMMARY_FIELDS,
   listToText,
   textareaClassName,
-} from "../StoryMacroPlanTab.shared";
+} from "./fields";
 import StoryMacroEditableField from "./StoryMacroEditableField";
 
 interface StoryEngineStudioProps {
@@ -18,11 +20,11 @@ interface StoryEngineStudioProps {
 }
 
 const readinessItems = [
-  { key: "storyInput", label: "故事意图", icon: <FileText className="h-3.5 w-3.5" /> },
-  { key: "sellingPoint", label: "卖点", icon: <Sparkles className="h-3.5 w-3.5" /> },
-  { key: "conflict", label: "长期对立", icon: <Flame className="h-3.5 w-3.5" /> },
-  { key: "hook", label: "主线钩子", icon: <Target className="h-3.5 w-3.5" /> },
-  { key: "loop", label: "推进回路", icon: <GitBranch className="h-3.5 w-3.5" /> },
+  { key: "storyInput", get label(){return uiI18n.t("presentation.storyIntent", {ns: "novelStoryMacroPlan"});}, icon: <FileText className="h-3.5 w-3.5" /> },
+  { key: "sellingPoint", get label(){return uiI18n.t("presentation.coreAppeal", {ns: "novelStoryMacroPlan"});}, icon: <Sparkles className="h-3.5 w-3.5" /> },
+  { key: "conflict", get label(){return uiI18n.t("presentation.sustainedConflict", {ns: "novelStoryMacroPlan"});}, icon: <Flame className="h-3.5 w-3.5" /> },
+  { key: "hook", get label(){return uiI18n.t("presentation.mainHook", {ns: "novelStoryMacroPlan"});}, icon: <Target className="h-3.5 w-3.5" /> },
+  { key: "loop", get label(){return uiI18n.t("presentation.progressionLoop", {ns: "novelStoryMacroPlan"});}, icon: <GitBranch className="h-3.5 w-3.5" /> },
 ] as const;
 
 function hasText(value: unknown): boolean {
@@ -44,33 +46,34 @@ function resolveNextAction(tab: StoryMacroTabProps): {
 } {
   if (!tab.storyInput.trim()) {
     return {
-      title: "先写下故事想法",
-      description: "不用写专业大纲，先说明主角处境、长期压力、想要的读者感受和想避免的方向。",
+      title: uiI18n.t("presentation.startWithAStoryIdea", {ns: "novelStoryMacroPlan"}),
+      description: uiI18n.t("presentation.describeTheProtagonistSSituationSustainedPressureDesiredReading", {ns: "novelStoryMacroPlan"}),
       tone: "warning",
     };
   }
   if (!tab.hasPlan) {
     return {
-      title: "生成故事引擎",
-      description: "让 AI 把想法拆成卖点、长期对立、主线钩子、推进回路和关键兑现点。",
+      title: uiI18n.t("presentation.generateStoryEngine", {ns: "novelStoryMacroPlan"}),
+      description: uiI18n.t("presentation.askAiToDevelopTheAppealConflictHookProgression", {ns: "novelStoryMacroPlan"}),
       tone: "info",
     };
   }
   if (!tab.constraintEngine) {
     return {
-      title: "构建约束引擎",
-      description: "把已确认的故事骨架整理成后续角色、卷规划和章节生成都能遵守的硬边界。",
+      title: uiI18n.t("presentation.buildStoryConstraints", {ns: "novelStoryMacroPlan"}),
+      description: uiI18n.t("presentation.turnTheStoryFrameworkIntoRulesForCharactersVolumes", {ns: "novelStoryMacroPlan"}),
       tone: "info",
     };
   }
   return {
-    title: "进入下游规划前先保存",
-    description: "当前故事骨架已经具备可消费的约束，保存后可以继续推进角色、卷战略和拆章。",
+    title: uiI18n.t("presentation.saveBeforeContinuing", {ns: "novelStoryMacroPlan"}),
+    description: uiI18n.t("presentation.saveTheStoryFrameworkThenContinueWithCharactersVolumes", {ns: "novelStoryMacroPlan"}),
     tone: "success",
   };
 }
 
 function StoryReadinessPanel({ tab }: { tab: StoryMacroTabProps }) {
+  useUiTranslation("novelStoryMacroPlan");
   const readiness = {
     storyInput: hasText(tab.storyInput),
     sellingPoint: hasText(tab.decomposition.selling_point),
@@ -87,8 +90,8 @@ function StoryReadinessPanel({ tab }: { tab: StoryMacroTabProps }) {
     <aside className="space-y-4 rounded-lg border border-border/70 bg-muted/10 p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-sm font-semibold text-foreground">宏观规划就绪度</div>
-          <div className="mt-1 text-xs text-muted-foreground">{readyCount} / {readinessItems.length} 个核心条件已具备</div>
+          <div className="text-sm font-semibold text-foreground">{uiI18n.t("planningReadiness", {ns: "novelStoryMacroPlan"})}</div>
+          <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="novelStoryMacroPlan" messageKey="readycountNumberLengthNumberCoreRequirementsReady" values={{readyCount: (readyCount), length: (readinessItems.length)}} /></div>
         </div>
         <div className="text-2xl font-semibold text-foreground">{percent}%</div>
       </div>
@@ -110,7 +113,7 @@ function StoryReadinessPanel({ tab }: { tab: StoryMacroTabProps }) {
             {readiness[item.key] ? (
               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
             ) : (
-              <span className="text-xs text-muted-foreground">待补</span>
+              <span className="text-xs text-muted-foreground">{uiI18n.t("missing", {ns: "novelStoryMacroPlan"})}</span>
             )}
           </div>
         ))}
@@ -133,11 +136,11 @@ function StoryReadinessPanel({ tab }: { tab: StoryMacroTabProps }) {
       <div className="grid gap-2 text-xs text-muted-foreground">
         <div className="flex items-start gap-2 rounded-md bg-background/70 p-2">
           <Lock className="mt-0.5 h-3.5 w-3.5 text-primary" />
-          <span>{lockedCount > 0 ? `${lockedCount} 个字段已锁定，重生成时会被保护。` : "确认满意的字段后可以锁定，再让 AI 只重生成其他部分。"}</span>
+          <span>{lockedCount > 0 ? uiI18n.t("lockedcountNumberFieldsAreLockedAndProtectedDuringRegeneration", {ns: "novelStoryMacroPlan", lockedCount: uiTextValue((lockedCount), "template")}) : uiI18n.t("lockFieldsYouWantToKeepThenAskAi", {ns: "novelStoryMacroPlan"})}</span>
         </div>
         <div className="flex items-start gap-2 rounded-md bg-background/70 p-2">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 text-amber-600" />
-          <span>{tab.issues.length > 0 ? `${tab.issues.length} 条冲突或缺口需要处理。` : "当前没有显式冲突提醒。"}</span>
+          <span>{tab.issues.length > 0 ? uiI18n.t("lengthNumberConflictsOrGapsNeedAttention", {ns: "novelStoryMacroPlan", length: uiTextValue((tab.issues.length), "template")}) : uiI18n.t("noConflictsHaveBeenReported", {ns: "novelStoryMacroPlan"})}</span>
         </div>
       </div>
     </aside>
@@ -145,6 +148,7 @@ function StoryReadinessPanel({ tab }: { tab: StoryMacroTabProps }) {
 }
 
 function SummaryFieldCard({ tab, field }: { tab: StoryMacroTabProps; field: StoryMacroField }) {
+  useUiTranslation("novelStoryMacroPlan");
   const item = SUMMARY_FIELDS.find((candidate) => candidate.field === field);
   if (!item) {
     return null;
@@ -173,6 +177,7 @@ function SummaryFieldCard({ tab, field }: { tab: StoryMacroTabProps; field: Stor
 }
 
 export default function StoryEngineStudio({ tab }: StoryEngineStudioProps) {
+  useUiTranslation("novelStoryMacroPlan");
   const payoffs = tab.decomposition.major_payoffs.filter((item) => item.trim());
 
   return (
@@ -182,39 +187,35 @@ export default function StoryEngineStudio({ tab }: StoryEngineStudioProps) {
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline" className="border-primary/25 bg-primary/5 text-primary">
-                  故事引擎
-                </Badge>
-                <span className="text-xs font-medium text-muted-foreground">把书级承诺拆成后续规划可以执行的骨架</span>
+                <Badge variant="outline" className="border-primary/25 bg-primary/5 text-primary">{uiI18n.t("storyEngine", {ns: "novelStoryMacroPlan"})}</Badge>
+                <span className="text-xs font-medium text-muted-foreground">{uiI18n.t("turnTheBookSPromiseIntoAFoundationFor", {ns: "novelStoryMacroPlan"})}</span>
               </div>
-              <h2 className="mt-3 text-lg font-semibold leading-7 text-foreground">控制主线如何持续推进</h2>
-              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-                这里不急着写章节，而是先定义读者为什么追、长期对立如何升级、主角怎样变化，以及前中后期必须兑现哪些节点。
-              </p>
+              <h2 className="mt-3 text-lg font-semibold leading-7 text-foreground">{uiI18n.t("shapeHowTheMainStoryKeepsMoving", {ns: "novelStoryMacroPlan"})}</h2>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">{uiI18n.t("defineWhyReadersKeepReadingHowConflictGrowsHow", {ns: "novelStoryMacroPlan"})}</p>
             </div>
             <div className="flex shrink-0 flex-wrap gap-2">
               <AiButton onClick={tab.onDecompose} disabled={tab.isDecomposing || !tab.storyInput.trim()}>
-                {tab.isDecomposing ? "生成中..." : tab.hasPlan ? "重新生成故事引擎" : "生成故事引擎"}
+                {tab.isDecomposing ? uiI18n.t("generatingStatus_51d362", {ns: "novelStoryMacroPlan"}) : tab.hasPlan ? uiI18n.t("regenerateStoryEngine", {ns: "novelStoryMacroPlan"}) : uiI18n.t("generateStoryEngine", {ns: "novelStoryMacroPlan"})}
               </AiButton>
               <AiButton
                 variant="secondary"
                 onClick={tab.onBuildConstraintEngine}
                 disabled={tab.isBuilding || !tab.decomposition.selling_point.trim()}
               >
-                {tab.isBuilding ? "构建中..." : "构建约束引擎"}
+                {tab.isBuilding ? uiI18n.t("building", {ns: "novelStoryMacroPlan"}) : uiI18n.t("buildStoryConstraints", {ns: "novelStoryMacroPlan"})}
               </AiButton>
               <Button variant="outline" onClick={tab.onSaveEdits} disabled={tab.isSaving}>
-                {tab.isSaving ? "保存中..." : "保存修改"}
+                {tab.isSaving ? uiI18n.t("savingEllipsis", {ns: "novelStoryMacroPlan"}) : uiI18n.t("saveChanges", {ns: "novelStoryMacroPlan"})}
               </Button>
             </div>
           </div>
 
           <div className="space-y-2 rounded-lg border border-border/60 bg-muted/10 p-3">
-            <div className="text-sm font-medium text-foreground">故事想法输入</div>
+            <div className="text-sm font-medium text-foreground">{uiI18n.t("storyIdea", {ns: "novelStoryMacroPlan"})}</div>
             <textarea
               value={tab.storyInput}
               onChange={(event) => tab.onStoryInputChange(event.target.value)}
-              placeholder="用自然语言描述故事想法、想要的压迫感、想避免的风格和结局倾向。"
+              placeholder={uiI18n.t("describeTheStoryIdeaPressureStylesToAvoidAnd", {ns: "novelStoryMacroPlan"})}
               className={textareaClassName("min-h-36")}
             />
             {tab.message ? (
@@ -226,21 +227,21 @@ export default function StoryEngineStudio({ tab }: StoryEngineStudioProps) {
 
           <div className="grid gap-3 lg:grid-cols-3">
             <div className="rounded-lg border border-border/60 bg-muted/10 p-3">
-              <div className="text-xs font-medium text-muted-foreground">读者追更理由</div>
+              <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("whyReadersKeepReading", {ns: "novelStoryMacroPlan"})}</div>
               <div className="mt-2 text-sm font-semibold leading-6 text-foreground">
-                {previewText(tab.decomposition.selling_point, "等待生成一句话卖点")}
+                {previewText(tab.decomposition.selling_point, uiI18n.t("presentation.waitingForTheCoreAppeal", {ns: "novelStoryMacroPlan"}))}
               </div>
             </div>
             <div className="rounded-lg border border-border/60 bg-muted/10 p-3">
-              <div className="text-xs font-medium text-muted-foreground">长期压力源</div>
+              <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("sustainedPressure", {ns: "novelStoryMacroPlan"})}</div>
               <div className="mt-2 text-sm font-semibold leading-6 text-foreground">
-                {previewText(tab.decomposition.core_conflict, "等待生成长期对立")}
+                {previewText(tab.decomposition.core_conflict, uiI18n.t("presentation.waitingForSustainedConflict", {ns: "novelStoryMacroPlan"}))}
               </div>
             </div>
             <div className="rounded-lg border border-border/60 bg-muted/10 p-3">
-              <div className="text-xs font-medium text-muted-foreground">关键兑现点</div>
+              <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("keyPayoffs", {ns: "novelStoryMacroPlan"})}</div>
               <div className="mt-2 text-sm font-semibold leading-6 text-foreground">
-                {payoffs.length > 0 ? `${payoffs.length} 个节点` : "等待拆出兑现节点"}
+                {payoffs.length > 0 ? uiI18n.t("lengthNumberMilestones", {ns: "novelStoryMacroPlan", length: uiTextValue((payoffs.length), "template")}) : uiI18n.t("waitingForPayoffMilestones", {ns: "novelStoryMacroPlan"})}
               </div>
             </div>
           </div>
@@ -254,15 +255,13 @@ export default function StoryEngineStudio({ tab }: StoryEngineStudioProps) {
       <div className="border-t border-border/70 bg-muted/5 p-4 lg:p-5">
         <div className="mb-4 flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <h3 className="text-base font-semibold text-foreground">主线骨架</h3>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              这些内容会指导角色、卷规划和章节写作。点击正文或铅笔图标可编辑，修改后点击“保存”。
-            </p>
+            <h3 className="text-base font-semibold text-foreground">{uiI18n.t("mainStoryFramework", {ns: "novelStoryMacroPlan"})}</h3>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">{uiI18n.t("theseDetailsGuideCharactersVolumesAndChaptersClickThe", {ns: "novelStoryMacroPlan"})}</p>
           </div>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span>满意的字段先锁定</span>
+            <span>{uiI18n.t("lockFieldsToKeep", {ns: "novelStoryMacroPlan"})}</span>
             <ArrowRight className="h-3.5 w-3.5" />
-            <span>再局部重生成</span>
+            <span>{uiI18n.t("thenRegenerateOtherFields", {ns: "novelStoryMacroPlan"})}</span>
           </div>
         </div>
 
@@ -274,13 +273,13 @@ export default function StoryEngineStudio({ tab }: StoryEngineStudioProps) {
           <SummaryFieldCard tab={tab} field="progression_loop" />
           <SummaryFieldCard tab={tab} field="growth_path" />
           <StoryMacroEditableField
-            label="关键兑现点"
+            label={uiI18n.t("keyPayoffs", {ns: "novelStoryMacroPlan"})}
             value={listToText(tab.decomposition.major_payoffs)}
             onChange={(value) => tab.onFieldChange(
               "major_payoffs",
               value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
             )}
-            placeholder="每行一个关键兑现点。"
+            placeholder={uiI18n.t("oneKeyPayoffPerLine", {ns: "novelStoryMacroPlan"})}
             list
             className="bg-background p-3 xl:col-span-2"
             actions={

@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { ZodError, type ZodIssue } from "zod";
 import {randomUUID} from "node:crypto";
+import { validationUiMessage } from "./errors/validationUiMessage";
 
 export class AppError extends Error {
   readonly statusCode: number;
@@ -21,7 +22,7 @@ function joinErrorParts(parts: Array<string | undefined>): string {
 
 const RESERVED_ERROR_KEYS = new Set(["success", "error", "message", "code", "requestId"]);
 /** Only workflow-recovery fields already consumed by the client may join the public envelope. */
-const PUBLIC_ERROR_DETAIL_KEYS = new Set(["runId", "pauseKind", "pause", "unknownClaims", "sourceRoute", "sourceActionLabel"]);
+const PUBLIC_ERROR_DETAIL_KEYS = new Set(["runId", "pauseKind", "pause", "unknownClaims", "sourceRoute", "sourceActionLabel", "uiMessage", "uiDetails", "sourceActionUiMessage"]);
 
 /** Only explicit structured details from an AppError may join the public envelope. */
 function structuredErrorDetails(details: unknown): Record<string, unknown> {
@@ -233,6 +234,9 @@ export function errorHandler(
     res.status(413).json({
       success: false,
       error: "请求体过大，请缩短文本或分段上传。",
+      code: "REQUEST_BODY_TOO_LARGE",
+      uiMessage: {key: "errors:bodyTooLarge"},
+      requestId,
     });
     return;
   }
@@ -244,6 +248,10 @@ export function errorHandler(
       success: false,
       error: "请求参数校验失败。",
       message: detail,
+      code: "VALIDATION_ERROR",
+      uiMessage: {key: "errors:validationFailed"},
+      uiDetails: error.issues.map(issue => validationUiMessage(issue, formatValidationIssue(issue))),
+      requestId,
     });
     return;
   }
@@ -268,11 +276,18 @@ export function errorHandler(
   const message = "服务器错误，请稍后重试。";
   const upstreamConnectionMessage = formatUpstreamConnectionError(error);
   if (upstreamConnectionMessage) {
+    const cause = findConnectionCause(error);
+    const target = cause?.host ? `${cause.host}${cause.port ? `:${cause.port}` : ""}` : undefined;
     setRequestErrorMessage(res, upstreamConnectionMessage);
     logServerError(req, error);
     res.status(502).json({
       success: false,
       error: upstreamConnectionMessage,
+      code: "UPSTREAM_CONNECTION_ERROR",
+      uiMessage: target
+        ? {key: "errors:upstreamConnection", params: {target, code: cause?.code ?? "unknown"}}
+        : {key: "errors:upstreamConnectionUnknown"},
+      requestId,
     });
     return;
   }
@@ -282,6 +297,8 @@ export function errorHandler(
   res.status(500).json({
     success: false,
     error: message,
+    code: "INTERNAL_SERVER_ERROR",
+    uiMessage: {key: "errors:serverError"},
     requestId,
   });
 }

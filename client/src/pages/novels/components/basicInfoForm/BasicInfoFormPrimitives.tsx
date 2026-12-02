@@ -1,9 +1,11 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { ReactNode } from "react";
 import { CircleHelp } from "lucide-react";
 import type { BasicInfoOption } from "../../novelBasicInfo.shared";
 import { cn } from "@/lib/utils";
 
 export function HelpHint({ text }: { text: string }) {
+  useUiTranslation("novelBasicInfoForm");
   return (
     <button
       type="button"
@@ -25,6 +27,7 @@ export function FieldLabel({
   children: ReactNode;
   hint?: string;
 }) {
+  useUiTranslation("novelBasicInfoForm");
   return (
     <div className="flex items-center gap-2">
       <label htmlFor={htmlFor} className="text-sm font-medium text-foreground">
@@ -48,6 +51,7 @@ export function SectionBlock({
   surface?: "muted" | "none";
   className?: string;
 }) {
+  useUiTranslation("novelBasicInfoForm");
   return (
     <section className={cn(
       "space-y-4",
@@ -72,6 +76,7 @@ export function SelectionCard<T extends string>({
   selected: boolean;
   onSelect: (value: T) => void;
 }) {
+  useUiTranslation("novelBasicInfoForm");
   return (
     <button
       type="button"
@@ -85,9 +90,7 @@ export function SelectionCard<T extends string>({
       <div className="flex items-center justify-between gap-2">
         <div className="text-sm font-medium text-foreground">{option.label}</div>
         {option.recommended ? (
-          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
-            推荐
-          </span>
+          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700">{uiI18n.t("recommended", {ns: "novelBasicInfoForm"})}</span>
         ) : null}
       </div>
       <div className="mt-1 text-xs leading-5 text-muted-foreground">{option.summary}</div>

@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { FormEvent } from "react";
 import type { AntiAiRule } from "@ai-novel/shared/types/styleEngine";
 import { Sparkles } from "lucide-react";
@@ -23,17 +24,18 @@ interface AntiAiRuleDialogProps {
 }
 
 export default function AntiAiRuleDialog(props: AntiAiRuleDialogProps) {
+  useUiTranslation("antiAiRules");
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <AppDialogContent
         className="max-w-4xl"
-        title={props.editingRule ? "编辑反 AI 规则" : "新建反 AI 规则"}
-        description="规则可以进入全局默认，也可以只作为写法资产的可选约束。"
+        title={props.editingRule ? uiI18n.t("editAntiAiRule", {ns: "antiAiRules"}) : uiI18n.t("newAntiAiRule", {ns: "antiAiRules"})}
+        description={uiI18n.t("ruleDialogDescription", {ns: "antiAiRules"})}
         footer={(
           <>
-            <Button type="button" variant="outline" onClick={() => props.onOpenChange(false)}>取消</Button>
+            <Button type="button" variant="outline" onClick={() => props.onOpenChange(false)}>{uiI18n.t("cancel", {ns: "antiAiRules"})}</Button>
             <Button type="submit" form="anti-ai-rule-form" disabled={props.isSaving}>
-              {props.isSaving ? "保存中..." : "保存规则"}
+              {props.isSaving ? uiI18n.t("saving", {ns: "antiAiRules"}) : uiI18n.t("saveRule", {ns: "antiAiRules"})}
             </Button>
           </>
         )}
@@ -44,12 +46,11 @@ export default function AntiAiRuleDialog(props: AntiAiRuleDialogProps) {
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                   <Sparkles className="h-4 w-4" />
-                  AI 辅助
-                </div>
+                  {uiI18n.t("aiAssist", {ns: "antiAiRules"})}</div>
                 <div className="text-sm leading-6 text-muted-foreground">
                   {props.editingRule
-                    ? "描述要调整的方向，AI 会基于表单内容优化规则。"
-                    : "描述想压制或鼓励的表达，AI 会生成一条可编辑规则草稿。"}
+                    ? uiI18n.t("aiAssistEditDescription", {ns: "antiAiRules"})
+                    : uiI18n.t("aiAssistCreateDescription", {ns: "antiAiRules"})}
                 </div>
               </div>
               <Button
@@ -59,97 +60,97 @@ export default function AntiAiRuleDialog(props: AntiAiRuleDialogProps) {
                 onClick={props.onGenerateDraft}
               >
                 <Sparkles className="h-4 w-4" />
-                {props.isAiDrafting ? "生成中..." : props.editingRule ? "AI 优化草稿" : "AI 生成草稿"}
+                {props.isAiDrafting ? uiI18n.t("generating", {ns: "antiAiRules"}) : props.editingRule ? uiI18n.t("aiOptimizeDraft", {ns: "antiAiRules"}) : uiI18n.t("aiGenerateDraft", {ns: "antiAiRules"})}
               </Button>
             </div>
             <textarea
               className="mt-3 min-h-[84px] w-full rounded-md border bg-background p-3 text-sm"
               value={props.aiInstruction}
-              aria-label="描述规则需求"
+              aria-label={uiI18n.t("describeRuleRequirement", {ns: "antiAiRules"})}
               placeholder={props.editingRule
-                ? "例如：把这条规则改得更适合压制总结腔，但不要误伤正常心理描写。"
-                : "例如：减少正文里空泛总结、解释人物心理、像模型在复盘剧情的表达。"}
+                ? uiI18n.t("editRuleExample", {ns: "antiAiRules"})
+                : uiI18n.t("createRuleExample", {ns: "antiAiRules"})}
               onChange={(event) => props.onAiInstructionChange(event.target.value)}
             />
           </div>
 
           <div className="grid gap-3 md:grid-cols-2">
             <label className="space-y-1.5 text-sm">
-              <span className="font-medium">规则标识</span>
+              <span className="font-medium">{uiI18n.t("ruleKey", {ns: "antiAiRules"})}</span>
               <Input
                 value={props.form.key}
-                placeholder="例如 direct_psychology_explain"
+                placeholder={uiI18n.t("ruleKeyPlaceholder", {ns: "antiAiRules"})}
                 onChange={(event) => props.onFormChange({ key: event.target.value })}
               />
             </label>
             <label className="space-y-1.5 text-sm">
-              <span className="font-medium">规则名称</span>
+              <span className="font-medium">{uiI18n.t("ruleName", {ns: "antiAiRules"})}</span>
               <Input
                 value={props.form.name}
-                placeholder="例如 避免直白心理解释"
+                placeholder={uiI18n.t("ruleNamePlaceholder", {ns: "antiAiRules"})}
                 onChange={(event) => props.onFormChange({ name: event.target.value })}
               />
             </label>
             <label className="space-y-1.5 text-sm">
-              <span className="font-medium">规则类型</span>
+              <span className="font-medium">{uiI18n.t("ruleType", {ns: "antiAiRules"})}</span>
               <Select value={props.form.type} onValueChange={(value) => props.onFormChange({ type: value as AntiAiRule["type"] })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="forbidden">禁用</SelectItem>
-                  <SelectItem value="risk">风险</SelectItem>
-                  <SelectItem value="encourage">鼓励</SelectItem>
+                  <SelectItem value="forbidden">{uiI18n.t("typeForbidden", {ns: "antiAiRules"})}</SelectItem>
+                  <SelectItem value="risk">{uiI18n.t("typeRisk", {ns: "antiAiRules"})}</SelectItem>
+                  <SelectItem value="encourage">{uiI18n.t("typeEncourage", {ns: "antiAiRules"})}</SelectItem>
                 </SelectContent>
               </Select>
             </label>
             <label className="space-y-1.5 text-sm">
-              <span className="font-medium">严重度</span>
+              <span className="font-medium">{uiI18n.t("severity", {ns: "antiAiRules"})}</span>
               <Select value={props.form.severity} onValueChange={(value) => props.onFormChange({ severity: value as AntiAiRule["severity"] })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="low">低</SelectItem>
-                  <SelectItem value="medium">中</SelectItem>
-                  <SelectItem value="high">高</SelectItem>
+                  <SelectItem value="low">{uiI18n.t("severityLow", {ns: "antiAiRules"})}</SelectItem>
+                  <SelectItem value="medium">{uiI18n.t("severityMedium", {ns: "antiAiRules"})}</SelectItem>
+                  <SelectItem value="high">{uiI18n.t("severityHigh", {ns: "antiAiRules"})}</SelectItem>
                 </SelectContent>
               </Select>
             </label>
           </div>
 
           <label className="space-y-1.5 text-sm">
-            <span className="font-medium">说明</span>
+            <span className="font-medium">{uiI18n.t("description", {ns: "antiAiRules"})}</span>
             <textarea
               className="min-h-[76px] w-full rounded-md border bg-background p-3 text-sm"
               value={props.form.description}
-              placeholder="说明这条规则要压制或鼓励哪类表达。"
+              placeholder={uiI18n.t("descriptionPlaceholder", {ns: "antiAiRules"})}
               onChange={(event) => props.onFormChange({ description: event.target.value })}
             />
           </label>
 
           <label className="space-y-1.5 text-sm">
-            <span className="font-medium">检测关键词</span>
+            <span className="font-medium">{uiI18n.t("detectionKeywords", {ns: "antiAiRules"})}</span>
             <textarea
               className="min-h-[80px] w-full rounded-md border bg-background p-3 text-sm"
               value={props.form.detectPatternsText}
-              placeholder="每行一个关键词，也可以用逗号分隔。"
+              placeholder={uiI18n.t("keywordsPlaceholder", {ns: "antiAiRules"})}
               onChange={(event) => props.onFormChange({ detectPatternsText: event.target.value })}
             />
           </label>
 
           <div className="grid gap-3 md:grid-cols-2">
             <label className="space-y-1.5 text-sm">
-              <span className="font-medium">生成指令</span>
+              <span className="font-medium">{uiI18n.t("generationInstruction", {ns: "antiAiRules"})}</span>
               <textarea
                 className="min-h-[120px] w-full rounded-md border bg-background p-3 text-sm"
                 value={props.form.promptInstruction}
-                placeholder="写进正文生成约束的具体表达要求。"
+                placeholder={uiI18n.t("generationInstructionPlaceholder", {ns: "antiAiRules"})}
                 onChange={(event) => props.onFormChange({ promptInstruction: event.target.value })}
               />
             </label>
             <label className="space-y-1.5 text-sm">
-              <span className="font-medium">修正建议</span>
+              <span className="font-medium">{uiI18n.t("revisionSuggestion", {ns: "antiAiRules"})}</span>
               <textarea
                 className="min-h-[120px] w-full rounded-md border bg-background p-3 text-sm"
                 value={props.form.rewriteSuggestion}
-                placeholder="检测命中后给用户或改写链路的调整建议。"
+                placeholder={uiI18n.t("revisionSuggestionPlaceholder", {ns: "antiAiRules"})}
                 onChange={(event) => props.onFormChange({ rewriteSuggestion: event.target.value })}
               />
             </label>
@@ -157,17 +158,17 @@ export default function AntiAiRuleDialog(props: AntiAiRuleDialogProps) {
 
           <div className="grid gap-x-6 gap-y-3 rounded-lg bg-muted/30 p-4 md:grid-cols-3">
             <AntiAiToggleLine
-              label="启用规则"
+              label={uiI18n.t("enableRule", {ns: "antiAiRules"})}
               checked={props.form.enabled}
               onCheckedChange={(checked) => props.onFormChange({ enabled: checked })}
             />
             <AntiAiToggleLine
-              label="进入全局默认"
+              label={uiI18n.t("addToGlobalDefaults", {ns: "antiAiRules"})}
               checked={props.form.globalBaselineEnabled}
               onCheckedChange={(checked) => props.onFormChange({ globalBaselineEnabled: checked })}
             />
             <AntiAiToggleLine
-              label="允许自动改写"
+              label={uiI18n.t("allowAutoRewrite", {ns: "antiAiRules"})}
               checked={props.form.autoRewrite}
               onCheckedChange={(checked) => props.onFormChange({ autoRewrite: checked })}
             />

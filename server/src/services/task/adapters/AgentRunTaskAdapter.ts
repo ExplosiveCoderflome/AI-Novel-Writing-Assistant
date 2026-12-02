@@ -3,7 +3,7 @@ import type { TaskStatus, UnifiedTaskDetail, UnifiedTaskStep, UnifiedTaskSummary
 import { prisma } from "../../../db/prisma";
 import { agentRuntime } from "../../../agents";
 import { AppError } from "../../../middleware/errorHandler";
-import {
+import { getTaskRecordUiMessages,
   buildTaskRecoveryHint,
   isArchivableTaskStatus,
   normalizeFailureSummary,
@@ -60,6 +60,7 @@ export class AgentRunTaskAdapter {
           ? "当前运行在等待审批。"
           : item.error,
       recoveryHint: buildTaskRecoveryHint("agent_run", item.status as TaskStatus),
+          uiMessages:getTaskRecordUiMessages("agent_run",item.status as TaskStatus,item.currentStep),
       sourceResource: item.novelId
         ? {
           type: "novel",

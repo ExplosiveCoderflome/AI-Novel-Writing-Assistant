@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import type { FailureDiagnostic } from "@ai-novel/shared/types/agent";
 import type {
@@ -178,6 +180,7 @@ function buildBlockerCardData(input: {
 }
 
 function DebugRow({ label, value }: { label: string; value: string }) {
+  useUiTranslation("creativeHub");
   return (
     <div className="flex items-start justify-between gap-3 text-xs text-muted-foreground">
       <span>{label}</span>
@@ -207,6 +210,7 @@ export default function CreativeHubSidebar({
   onNovelChange,
   onQuickAction,
 }: CreativeHubSidebarProps) {
+  useUiTranslation("creativeHub");
   const [isBindingNovel, setIsBindingNovel] = useState(false);
   const selectedNovel = novels.find((item) => item.id === bindings.novelId);
   const currentNovelTitle = selectedNovel?.title
@@ -220,7 +224,7 @@ export default function CreativeHubSidebar({
       productionStatus,
       latestTurnSummary,
     }),
-    [diagnostics, interrupt, latestTurnSummary, productionStatus],
+    [diagnostics, interrupt, latestTurnSummary, productionStatus, uiI18n.resolvedLanguage],
   );
   const completedAssets = productionStatus?.assetStages.filter((item) => item.status === "completed").length ?? 0;
   const latestRunId = latestTurnSummary?.runId ?? thread?.latestRunId ?? null;
@@ -233,14 +237,14 @@ export default function CreativeHubSidebar({
       aria-busy={isBindingNovel || novelsRetrying}
     >
       <CardHeader className="pb-4">
-        <CardTitle className="text-base">当前小说与状态</CardTitle>
+        <CardTitle className="text-base">{uiI18n.t("currentNovelAndStatus", {ns: "creativeHub"})}</CardTitle>
       </CardHeader>
       <CardContent className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 text-sm">
         <div className="rounded-md border border-border bg-muted/20 p-3">
-          <div className="mb-2 text-xs font-medium text-muted-foreground">当前小说与资源</div>
+          <div className="mb-2 text-xs font-medium text-muted-foreground">{uiI18n.t("currentNovelAndResources", {ns: "creativeHub"})}</div>
           <div className="space-y-3 text-xs text-muted-foreground">
             <div className="space-y-1">
-              <label htmlFor="creative-hub-novel" className="text-xs font-medium text-muted-foreground">当前小说</label>
+              <label htmlFor="creative-hub-novel" className="text-xs font-medium text-muted-foreground">{uiI18n.t("currentNovel", {ns: "creativeHub"})}</label>
               <SelectControl
                 id="creative-hub-novel"
                 className="w-full rounded-md border border-input bg-background p-2 text-base text-foreground disabled:cursor-not-allowed disabled:opacity-60 md:text-sm"
@@ -256,9 +260,9 @@ export default function CreativeHubSidebar({
                     .finally(() => setIsBindingNovel(false));
                 }}
               >
-                <option value="">未绑定小说</option>
+                <option value="">{uiI18n.t("noNovelBound", {ns: "creativeHub"})}</option>
                 {bindings.novelId && !selectedNovel ? (
-                  <option value={bindings.novelId}>{currentNovelTitle ?? "当前已绑定小说"}</option>
+                  <option value={bindings.novelId}>{currentNovelTitle ?? uiI18n.t("currentlyBoundNovel", {ns: "creativeHub"})}</option>
                 ) : null}
                 {novels.map((novel) => (
                   <option key={novel.id} value={novel.id}>
@@ -267,12 +271,10 @@ export default function CreativeHubSidebar({
                 ))}
               </SelectControl>
               {novelsLoading ? (
-                <div className="text-xs leading-5 text-muted-foreground" role="status">
-                  正在读取可用小说，完成前不能切换工作区。
-                </div>
+                <div className="text-xs leading-5 text-muted-foreground" role="status">{uiI18n.t("loadingAvailableNovels", {ns: "creativeHub"})}</div>
               ) : novelsErrorMessage ? (
                 <div className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs leading-5 text-foreground">
-                  <div>小说列表读取失败，现有线程不会受影响。</div>
+                  <div>{uiI18n.t("novelListLoadFailed", {ns: "creativeHub"})}</div>
                   {onRetryNovels ? (
                     <Button
                       type="button"
@@ -282,40 +284,40 @@ export default function CreativeHubSidebar({
                       disabled={novelsRetrying}
                       onClick={onRetryNovels}
                     >
-                      {novelsRetrying ? "正在重新读取..." : "重新读取小说"}
+                      {novelsRetrying ? uiI18n.t("reloadingNovels", {ns: "creativeHub"}) : uiI18n.t("reloadNovels", {ns: "creativeHub"})}
                     </Button>
                   ) : null}
                 </div>
               ) : null}
               <div className="mt-2 flex flex-wrap gap-2">
-                <Button asChild size="sm" variant="outline"><Link to="/novels/create">创建小说</Link></Button>
-                {bindings.novelId ? <Button asChild size="sm" variant="outline"><Link to={`/novels/${bindings.novelId}/edit`}>打开小说工作台</Link></Button> : null}
+                <Button asChild size="sm" variant="outline"><Link to="/novels/create">{uiI18n.t("createNovel", {ns: "creativeHub"})}</Link></Button>
+                {bindings.novelId ? <Button asChild size="sm" variant="outline"><Link to={`/novels/${bindings.novelId}/edit`}>{uiI18n.t("openNovelWorkspace", {ns: "creativeHub"})}</Link></Button> : null}
               </div>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
-              <div>章节: {bindingStatusLabel(bindings.chapterId)}</div>
-              <div>世界观: {bindingStatusLabel(bindings.worldId)}</div>
-              <div>任务: {bindingStatusLabel(bindings.taskId)}</div>
-              <div>拆书分析: {bindingStatusLabel(bindings.bookAnalysisId)}</div>
-              <div>写作公式: {bindingStatusLabel(bindings.formulaId)}</div>
-              <div>基础角色: {bindingStatusLabel(bindings.baseCharacterId)}</div>
+              <div><UiText namespace="creativeHub" messageKey="chapterBinding" values={{value1: (bindingStatusLabel(bindings.chapterId))}} /></div>
+              <div><UiText namespace="creativeHub" messageKey="storyWorldBinding" values={{value1: (bindingStatusLabel(bindings.worldId))}} /></div>
+              <div><UiText namespace="creativeHub" messageKey="taskBinding" values={{value1: (bindingStatusLabel(bindings.taskId))}} /></div>
+              <div><UiText namespace="creativeHub" messageKey="bookAnalysisBinding" values={{value1: (bindingStatusLabel(bindings.bookAnalysisId))}} /></div>
+              <div><UiText namespace="creativeHub" messageKey="writingFormulaBinding" values={{value1: (bindingStatusLabel(bindings.formulaId))}} /></div>
+              <div><UiText namespace="creativeHub" messageKey="baseCharacterBinding" values={{value1: (bindingStatusLabel(bindings.baseCharacterId))}} /></div>
             </div>
-            <div>知识文档: {bindings.knowledgeDocumentIds?.length ?? 0} 份</div>
+            <div><UiText namespace="creativeHub" messageKey="knowledgeDocumentCount" values={{value1: (bindings.knowledgeDocumentIds?.length ?? 0)}} /></div>
           </div>
         </div>
 
         <div className="rounded-md border border-info/30 bg-info/5 p-3">
-          <div className="text-xs font-medium text-info">正式创作入口</div>
-          <div className="mt-2 text-sm leading-6 text-foreground">完整的小说创建、Agent 生产和自动导演流程，请从正式工作台继续。</div>
+          <div className="text-xs font-medium text-info">{uiI18n.t("formalCreationEntry", {ns: "creativeHub"})}</div>
+          <div className="mt-2 text-sm leading-6 text-foreground">{uiI18n.t("formalWorkspaceContinuation", {ns: "creativeHub"})}</div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button asChild size="sm"><Link to="/novels/auto-director">打开 AI 自动导演</Link></Button>
+            <Button asChild size="sm"><Link to="/novels/auto-director">{uiI18n.t("openAiDirector", {ns: "creativeHub"})}</Link></Button>
           </div>
         </div>
 
         <div className={cn("rounded-md border p-3", blocker.tone)}>
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="text-xs font-medium">{blocker.title}</div>
-            {interrupt ? <Badge variant="secondary">需要确认</Badge> : null}
+            {interrupt ? <Badge variant="secondary">{uiI18n.t("needsConfirmation", {ns: "creativeHub"})}</Badge> : null}
           </div>
           <div className="text-sm leading-6">{blocker.summary}</div>
           {blocker.details.length > 0 ? (
@@ -342,28 +344,28 @@ export default function CreativeHubSidebar({
         </div>
 
         <div className="rounded-md border border-border bg-background p-3">
-          <div className="mb-3 text-xs font-medium text-muted-foreground">创作阶段</div>
+          <div className="mb-3 text-xs font-medium text-muted-foreground">{uiI18n.t("creationStage", {ns: "creativeHub"})}</div>
           {productionStatus ? (
             <div className="space-y-3">
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="rounded-md border border-border bg-muted/20 p-3">
-                  <div className="text-xs text-muted-foreground">当前阶段</div>
+                  <div className="text-xs text-muted-foreground">{uiI18n.t("currentStage", {ns: "creativeHub"})}</div>
                   <div className="mt-2 text-sm font-medium text-foreground">{productionStatus.currentStage}</div>
                 </div>
                 <div className="rounded-md border border-border bg-muted/20 p-3">
-                  <div className="text-xs text-muted-foreground">章节进度</div>
+                  <div className="text-xs text-muted-foreground">{uiI18n.t("chapterProgress", {ns: "creativeHub"})}</div>
                   <div className="mt-2 text-sm font-medium text-foreground">
                     {productionStatus.chapterCount}/{productionStatus.targetChapterCount}
                   </div>
                 </div>
                 <div className="rounded-md border border-border bg-muted/20 p-3">
-                  <div className="text-xs text-muted-foreground">资产完成</div>
+                  <div className="text-xs text-muted-foreground">{uiI18n.t("assetCompletion", {ns: "creativeHub"})}</div>
                   <div className="mt-2 text-sm font-medium text-foreground">
                     {completedAssets}/{productionStatus.assetStages.length}
                   </div>
                 </div>
                 <div className="rounded-md border border-border bg-muted/20 p-3">
-                  <div className="text-xs text-muted-foreground">生产流水线</div>
+                  <div className="text-xs text-muted-foreground">{uiI18n.t("productionPipeline", {ns: "creativeHub"})}</div>
                   <div className="mt-2 text-sm font-medium text-foreground">
                     {pipelineStatusLabel(productionStatus.pipelineStatus)}
                   </div>
@@ -381,57 +383,45 @@ export default function CreativeHubSidebar({
               </div>
             </div>
           ) : (
-            <div className="rounded-md border border-dashed border-border bg-muted/20 p-3 text-xs text-muted-foreground">
-              选择小说并发起整本创作后，这里会显示阶段与进度。
-            </div>
+            <div className="rounded-md border border-dashed border-border bg-muted/20 p-3 text-xs text-muted-foreground">{uiI18n.t("stageProgressPlaceholder", {ns: "creativeHub"})}</div>
           )}
         </div>
 
         <details className="rounded-md border border-border bg-background p-3">
-          <summary className="cursor-pointer list-none text-xs font-medium text-muted-foreground">
-            运行与调试信息
-          </summary>
+          <summary className="cursor-pointer list-none text-xs font-medium text-muted-foreground">{uiI18n.t("runtimeDebugInfo", {ns: "creativeHub"})}</summary>
           <div className="mt-3 space-y-3">
             <div className="rounded-md border border-border bg-muted/20 p-3">
-              <div className="mb-2 text-xs font-medium text-muted-foreground">
-                运行细节显示
-              </div>
+              <div className="mb-2 text-xs font-medium text-muted-foreground">{uiI18n.t("runtimeDetailsDisplay", {ns: "creativeHub"})}</div>
               <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                <span>
-                  当前默认
-                  {defaultRuntimeDetailsCollapsed ? "折叠" : "展开"}
-                  消息内的运行细节
-                </span>
-                <Button type="button" size="sm" variant="outline" onClick={onToggleRuntimeDetailsDefault}>
-                  切换为{defaultRuntimeDetailsCollapsed ? "默认展开" : "默认折叠"}
-                </Button>
+                <span><UiText namespace="creativeHub" messageKey="runtimeDetailsDefaultSummary" values={{value1: (defaultRuntimeDetailsCollapsed ? uiI18n.t("collapse", {ns: "creativeHub"}) : uiI18n.t("expand", {ns: "creativeHub"}))}} /></span>
+                <Button type="button" size="sm" variant="outline" onClick={onToggleRuntimeDetailsDefault}><UiText namespace="creativeHub" messageKey="runtimeDetailsToggleLabel" values={{value1: (defaultRuntimeDetailsCollapsed ? uiI18n.t("defaultExpanded", {ns: "creativeHub"}) : uiI18n.t("defaultCollapsed", {ns: "creativeHub"}))}} /></Button>
               </div>
             </div>
 
             <div className="space-y-2 rounded-md border border-border bg-muted/20 p-3">
-              <div className="text-xs font-medium text-muted-foreground">线程状态</div>
-              <DebugRow label="线程 ID" value={thread?.id ?? "-"} />
-              <DebugRow label="线程状态" value={threadStatusLabel(thread?.status)} />
-              <DebugRow label="最新 Run" value={latestRunId ?? "-"} />
-              <DebugRow label="当前 Checkpoint" value={currentCheckpointId ?? "-"} />
+              <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("threadStatus", {ns: "creativeHub"})}</div>
+              <DebugRow label={uiI18n.t("threadId", {ns: "creativeHub"})} value={thread?.id ?? "-"} />
+              <DebugRow label={uiI18n.t("threadStatus", {ns: "creativeHub"})} value={threadStatusLabel(thread?.status)} />
+              <DebugRow label={uiI18n.t("latestRun", {ns: "creativeHub"})} value={latestRunId ?? "-"} />
+              <DebugRow label={uiI18n.t("currentCheckpoint", {ns: "creativeHub"})} value={currentCheckpointId ?? "-"} />
             </div>
 
             <div className="space-y-2 rounded-md border border-border bg-muted/20 p-3">
-              <div className="text-xs font-medium text-muted-foreground">资源绑定 ID</div>
-              <DebugRow label="小说" value={bindings.novelId ?? "-"} />
-              <DebugRow label="章节" value={bindings.chapterId ?? "-"} />
-              <DebugRow label="世界观" value={bindings.worldId ?? "-"} />
-              <DebugRow label="任务" value={bindings.taskId ?? "-"} />
-              <DebugRow label="拆书分析" value={bindings.bookAnalysisId ?? "-"} />
-              <DebugRow label="写作公式" value={bindings.formulaId ?? "-"} />
-              <DebugRow label="写法档案" value={bindings.styleProfileId ?? "-"} />
-              <DebugRow label="基础角色" value={bindings.baseCharacterId ?? "-"} />
-              <DebugRow label="知识文档" value={bindings.knowledgeDocumentIds?.join(", ") || "-"} />
-              {interrupt ? <DebugRow label="待确认目标" value={interrupt.targetId ?? "-"} /> : null}
+              <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("resourceBindingIds", {ns: "creativeHub"})}</div>
+              <DebugRow label={uiI18n.t("novel", {ns: "creativeHub"})} value={bindings.novelId ?? "-"} />
+              <DebugRow label={uiI18n.t("chapter", {ns: "creativeHub"})} value={bindings.chapterId ?? "-"} />
+              <DebugRow label={uiI18n.t("storyWorld", {ns: "creativeHub"})} value={bindings.worldId ?? "-"} />
+              <DebugRow label={uiI18n.t("task", {ns: "creativeHub"})} value={bindings.taskId ?? "-"} />
+              <DebugRow label={uiI18n.t("bookAnalysis", {ns: "creativeHub"})} value={bindings.bookAnalysisId ?? "-"} />
+              <DebugRow label={uiI18n.t("writingFormula", {ns: "creativeHub"})} value={bindings.formulaId ?? "-"} />
+              <DebugRow label={uiI18n.t("writingStyleProfile", {ns: "creativeHub"})} value={bindings.styleProfileId ?? "-"} />
+              <DebugRow label={uiI18n.t("baseCharacter", {ns: "creativeHub"})} value={bindings.baseCharacterId ?? "-"} />
+              <DebugRow label={uiI18n.t("knowledgeDocument", {ns: "creativeHub"})} value={bindings.knowledgeDocumentIds?.join(", ") || "-"} />
+              {interrupt ? <DebugRow label={uiI18n.t("pendingTarget", {ns: "creativeHub"})} value={interrupt.targetId ?? "-"} /> : null}
             </div>
 
             <div className="space-y-2 rounded-md border border-border bg-muted/20 p-3">
-              <div className="text-xs font-medium text-muted-foreground">模型路由</div>
+              <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("modelRouting", {ns: "creativeHub"})}</div>
               <DebugRow label="Provider" value={modelSummary.provider} />
               <DebugRow label="Model" value={modelSummary.model} />
               <DebugRow label="Temperature" value={String(modelSummary.temperature)} />
@@ -440,10 +430,10 @@ export default function CreativeHubSidebar({
 
             {latestTurnSummary ? (
               <div className="space-y-2 rounded-md border border-border bg-muted/20 p-3">
-                <div className="text-xs font-medium text-muted-foreground">最近回合</div>
-                <DebugRow label="回合状态" value={turnStatusLabel(latestTurnSummary.status)} />
-                <DebugRow label="回合阶段" value={latestTurnSummary.currentStage} />
-                <DebugRow label="摘要 Checkpoint" value={latestTurnSummary.checkpointId ?? "-"} />
+                <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("recentTurn", {ns: "creativeHub"})}</div>
+                <DebugRow label={uiI18n.t("turnStatus", {ns: "creativeHub"})} value={turnStatusLabel(latestTurnSummary.status)} />
+                <DebugRow label={uiI18n.t("turnStage", {ns: "creativeHub"})} value={latestTurnSummary.currentStage} />
+                <DebugRow label={uiI18n.t("summaryCheckpoint", {ns: "creativeHub"})} value={latestTurnSummary.checkpointId ?? "-"} />
               </div>
             ) : null}
           </div>

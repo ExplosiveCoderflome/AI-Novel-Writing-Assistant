@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { AutoDirectorFollowUpListResponse, AutoDirectorFollowUpOverview } from "@ai-novel/shared/types/autoDirectorFollowUp";
 import type { AutoDirectorFollowUpSection } from "@ai-novel/shared/types/autoDirectorValidation";
 import { TaskQueueSection } from "@/components/taskQueue";
@@ -26,6 +27,7 @@ export function AutoDirectorFollowUpOverviewCards({
   activeSection,
   onSectionChange,
 }: AutoDirectorFollowUpOverviewCardsProps) {
+  useUiTranslation("autoDirectorFollowUps");
   const counters = list?.countersBySection ?? overview?.countersBySection;
   const reasonCounters = overview?.countersByReason ?? list?.countersByReason;
   const blockingExceptionCount = (reasonCounters?.manual_recovery_required ?? 0)
@@ -79,8 +81,8 @@ export function AutoDirectorFollowUpOverviewCards({
   return (
     <div className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpOverviewGrid}>
       <TaskQueueSection
-        title="跟进分区"
-        description={`今日恢复 ${list?.summaryCounters.recoveredToday ?? 0} 项，今日完成 ${list?.summaryCounters.completedToday ?? 0} 项；阻塞、待操作与自动推进分开处理。`}
+        title={uiI18n.t("followUpSections", {ns: "autoDirectorFollowUps"})}
+        description={uiI18n.t("todayRecoveredCompleted", {ns: "autoDirectorFollowUps", value1: uiTextValue((list?.summaryCounters.recoveredToday ?? 0), "template"), value2: uiTextValue((list?.summaryCounters.completedToday ?? 0), "template")})}
         className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpOverviewCard}
       >
           <div className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpOverviewSectionGrid}>

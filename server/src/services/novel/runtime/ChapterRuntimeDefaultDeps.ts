@@ -5,11 +5,11 @@ export interface ChapterRuntimeAgentPort {
 
 export const defaultChapterRuntimeAgent: ChapterRuntimeAgentPort = {
   async createChapterGenRun(novelId, chapterId, chapterOrder) {
-    const { agentRuntime } = await import("../../../agents");
+    const { agentRuntime } = await import("../../../agents/index.js");
     return agentRuntime.createChapterGenRun(novelId, chapterId, chapterOrder);
   },
   async finishChapterGenRun(runId, summary, durationMs) {
-    const { agentRuntime } = await import("../../../agents");
+    const { agentRuntime } = await import("../../../agents/index.js");
     await agentRuntime.finishChapterGenRun(runId, summary, durationMs);
   },
 };

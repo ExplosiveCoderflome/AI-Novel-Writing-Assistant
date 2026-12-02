@@ -1,7 +1,7 @@
-import type { ShortStoryReferenceSelection, ShortStoryReferenceView } from "./shortStoryReference";
-import type { StructuredDiagnosticSummary } from "./structuredDiagnostics";
-import type { WritingPlatform, WritingPlatformPreference } from "./writingPlatform";
-import type { NovelCreateResourceRecommendation } from "./novelResourceRecommendation";
+import type { ShortStoryReferenceSelection, ShortStoryReferenceView } from "./shortStoryReference.js";
+import type { StructuredDiagnosticSummary } from "./structuredDiagnostics.js";
+import type { WritingPlatform, WritingPlatformPreference } from "./writingPlatform.js";
+import type { NovelCreateResourceRecommendation } from "./novelResourceRecommendation.js";
 
 export type NarrativeForm = "short_story" | "long_novel";
 

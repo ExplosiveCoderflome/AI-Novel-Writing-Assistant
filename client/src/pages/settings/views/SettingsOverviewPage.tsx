@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, BookOpenCheck, Bot, Database, MonitorCog, Route } from "lucide-react";
@@ -25,6 +26,7 @@ const entries = [
 ];
 
 export default function SettingsOverviewPage() {
+  useUiTranslation("settingsPages");
   const providersQuery = useQuery({ queryKey: queryKeys.settings.apiKeys, queryFn: getAPIKeySettings });
   const routesQuery = useQuery({ queryKey: queryKeys.settings.modelRoutes, queryFn: getModelRoutes });
   const connectivityQuery = useQuery({
@@ -44,13 +46,13 @@ export default function SettingsOverviewPage() {
     isModelRoutesChecking: routesQuery.isLoading || connectivityQuery.isLoading,
     routeReadFailed: routesQuery.isError || connectivityQuery.isError,
     isStyleSettingsLoaded: styleQuery.isSuccess,
-  }), [connectivityQuery.data?.data, connectivityQuery.isLoading, connectivityQuery.isError, routesQuery.isError, routesQuery.isLoading, providersQuery.data?.data, ragQuery.data?.data, routesQuery.data?.data, styleQuery.data?.data, styleQuery.isSuccess]);
+  }), [connectivityQuery.data?.data, connectivityQuery.isLoading, connectivityQuery.isError, routesQuery.isError, routesQuery.isLoading, providersQuery.data?.data, ragQuery.data?.data, routesQuery.data?.data, styleQuery.data?.data, styleQuery.isSuccess, uiI18n.resolvedLanguage]);
   const configuredProvider = providersQuery.data?.data?.find((item) => item.isConfigured && item.isActive);
   const routeCount = routesQuery.data?.data?.routes.filter((route) => route.provider && route.model).length ?? 0;
   const rag = ragQuery.data?.data;
 
   return (
-    <SettingsShell title="系统设置" description="查看创作环境状态，并进入需要调整的设置。">
+    <SettingsShell title={uiI18n.t("systemSettings", {ns: "settingsPages"})} description={uiI18n.t("checkYourWritingEnvironmentAndOpenTheSettingsYou", {ns: "settingsPages"})}>
       <SettingsReadinessCard items={items} />
       <div className="grid gap-4 md:grid-cols-2">
         {entries.map(({ to, title, description, icon: Icon }) => {
@@ -71,7 +73,7 @@ export default function SettingsOverviewPage() {
               </CardHeader>
               <CardContent className="flex items-end justify-between gap-3">
                 <p className="text-sm text-muted-foreground">{summary}</p>
-                <Button asChild variant="outline" size="sm" className="shrink-0"><Link to={to}>打开<ArrowRight className="h-4 w-4" /></Link></Button>
+                <Button asChild variant="outline" size="sm" className="shrink-0"><Link to={to}>{uiI18n.t("open", {ns: "settingsPages"})}<ArrowRight className="h-4 w-4" /></Link></Button>
               </CardContent>
             </Card>
           );

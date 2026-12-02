@@ -1,0 +1,20 @@
+export default {
+  "scopeBook": "全书",
+  "letAiPlanAndWriteTheFullBook": "适合直接让 AI 从规划到正文执行覆盖整本书。",
+  "firstNChapters": "第 1-N 章",
+  "startWithOpeningChaptersDefaultsToChaptersAndCan": "适合先跑出开局样章，默认第 1-10 章，可按整书章节数调整。",
+  "firstVolume": "前 1 卷",
+  "letAiPlanWriteReviewAndRepairTheFirst": "适合先让 AI 完成第一卷的拆章、写作、审校和修复。",
+  "recheckTheBookPlanAndContinueAcrossTheFull": "适合让 AI 重新校验全本规划，并按整本书范围继续执行。",
+  "chapterRange": "章节范围",
+  "letAiTakeOverAChapterRangeSuchAs": "适合只让 AI 接手某一段，比如第 11-20 章。",
+  "volumeRange": "卷范围",
+  "letAiTakeOverASelectedVolumeAndIts": "适合让 AI 接管指定卷及卷下章节。",
+  "reviewAndRepairAutomaticallyAfterWriting": "正文后自动审核 + 自动修复",
+  "reviewAutomaticallyAfterWritingWithoutAutomaticRepair": "正文后自动审核，不自动修复",
+  "noAutomaticReviewOrRepairAfterWriting": "正文后不做自动审核与修复",
+  "book": "全书",
+  "chapter": "第 {{chapter, number}} 章",
+  "range": "第 {{start, number}}-{{end, number}} 章",
+  "volume": "第 {{volume, number}} 卷"
+} as const;

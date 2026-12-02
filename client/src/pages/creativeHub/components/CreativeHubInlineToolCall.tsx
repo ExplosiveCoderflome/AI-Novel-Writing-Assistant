@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useId, useState } from "react";
 import type { ToolCallMessagePartProps } from "@assistant-ui/react";
 import CreativeHubToolResultCard from "./CreativeHubToolResultCard";
@@ -90,6 +92,7 @@ function readArtifact(
 }
 
 export default function CreativeHubInlineToolCall(props: ToolCallMessagePartProps) {
+  useUiTranslation("creativeHub");
   const [showArgs, setShowArgs] = useState(false);
   const argsPanelId = useId();
   const approvalNoteId = useId();
@@ -116,24 +119,22 @@ export default function CreativeHubInlineToolCall(props: ToolCallMessagePartProp
       >
         <div className="flex items-center justify-between gap-2">
           <div className="text-sm font-medium text-foreground">{title}</div>
-          <Badge variant="secondary">等待确认</Badge>
+          <Badge variant="secondary">{uiI18n.t("awaitingConfirmation", {ns: "creativeHub"})}</Badge>
         </div>
         <div className="mt-3 text-sm leading-6 text-foreground">{summary}</div>
         <details className="mt-3 rounded-md border border-border/70 bg-background/70 px-3 py-2 text-xs text-muted-foreground">
-          <summary className="cursor-pointer">审批目标信息</summary>
-          <div className="mt-2 break-all">类型：{targetType}</div>
-          <div className="mt-1 break-all">资源 ID：{targetId}</div>
+          <summary className="cursor-pointer">{uiI18n.t("approvalTargetInfo", {ns: "creativeHub"})}</summary>
+          <div className="mt-2 break-all"><UiText namespace="creativeHub" messageKey="typeLabel" values={{targetType: (targetType)}} /></div>
+          <div className="mt-1 break-all"><UiText namespace="creativeHub" messageKey="resourceIdLabel" values={{targetId: (targetId)}} /></div>
         </details>
-        <label htmlFor={approvalNoteId} className="mt-3 block text-xs font-medium text-muted-foreground">
-          审批备注（可选）
-        </label>
+        <label htmlFor={approvalNoteId} className="mt-3 block text-xs font-medium text-muted-foreground">{uiI18n.t("approvalNoteOptional", {ns: "creativeHub"})}</label>
         <textarea
           id={approvalNoteId}
           className="mt-2 min-h-[88px] w-full rounded-md border border-input bg-background p-3 text-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 md:text-sm"
           value={inlineControls.approvalNote}
           disabled={approvalDisabled}
           onChange={(event) => inlineControls.onApprovalNoteChange?.(event.target.value)}
-          placeholder="审批备注（可选）"
+          placeholder={uiI18n.t("approvalNoteOptional", {ns: "creativeHub"})}
         />
         <div className="mt-3 flex gap-2">
           <Button
@@ -142,7 +143,7 @@ export default function CreativeHubInlineToolCall(props: ToolCallMessagePartProp
             disabled={approvalDisabled}
             onClick={() => inlineControls.onResolveInterrupt?.("approve")}
           >
-            {inlineControls.approvalPending ? "正在处理..." : "同意并继续"}
+            {inlineControls.approvalPending ? uiI18n.t("processing", {ns: "creativeHub"}) : uiI18n.t("approveAndContinue", {ns: "creativeHub"})}
           </Button>
           <Button
             type="button"
@@ -150,9 +151,7 @@ export default function CreativeHubInlineToolCall(props: ToolCallMessagePartProp
             variant="destructive"
             disabled={approvalDisabled}
             onClick={() => inlineControls.onResolveInterrupt?.("reject")}
-          >
-            拒绝
-          </Button>
+          >{uiI18n.t("reject", {ns: "creativeHub"})}</Button>
         </div>
       </div>
     );
@@ -197,10 +196,10 @@ export default function CreativeHubInlineToolCall(props: ToolCallMessagePartProp
               aria-expanded={showArgs}
               aria-controls={argsPanelId}
             >
-              {showArgs ? "收起参数" : "查看参数"}
+              {showArgs ? uiI18n.t("collapseParameters", {ns: "creativeHub"}) : uiI18n.t("viewParameters", {ns: "creativeHub"})}
             </Button>
           ) : null}
-          <Badge variant="outline">工具执行</Badge>
+          <Badge variant="outline">{uiI18n.t("toolExecution", {ns: "creativeHub"})}</Badge>
         </div>
       </div>
       {argsText && showArgs ? (
@@ -208,7 +207,7 @@ export default function CreativeHubInlineToolCall(props: ToolCallMessagePartProp
           {argsText}
         </pre>
       ) : argsText ? (
-        <div className="mt-2 text-xs text-muted-foreground">请求参数默认收起，可按需查看。</div>
+        <div className="mt-2 text-xs text-muted-foreground">{uiI18n.t("requestParamsCollapsedHint", {ns: "creativeHub"})}</div>
       ) : null}
       {(resultText || artifact.summary) ? (
         <div className="mt-3">

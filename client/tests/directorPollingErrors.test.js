@@ -3,25 +3,25 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript-legacy';
+import fs from 'node:fs';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import axios from 'axios';
 
-function interceptorHarness(){
- const notices=[];
- function load(path){
-  const file=new URL(`../src/${path}.ts`,import.meta.url);
-  const source=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,esModuleInterop:true}}).outputText;
-  const exports={};
-  const imports={axios,'@/lib/constants':{API_BASE_URL:'https://unused.invalid/api',API_TIMEOUT_MS:1000},
-   '@/components/ui/toast':{toast:{error:(...args)=>notices.push(args)}}};
-  vm.runInThisContext(`(function(require,exports){${source}\n})`,{filename:file.pathname})(name=>{
-   if(name==='@/lib/apiErrors')return load('lib/apiErrors');
-   if(name in imports)return imports[name];throw Error(`Unexpected dependency ${name}`);
-  },exports);return exports;
- }
- return {client:load('api/client').apiClient,notices};
+async function interceptorHarness(){
+ const root=fileURLToPath(new URL('..',import.meta.url));
+ const output=path.join(root,'tests',`.director-polling-${process.pid}-${Date.now()}.mjs`);
+ const {build}=createRequire(import.meta.resolve('vite'))('esbuild');
+ try{
+  await build({stdin:{resolveDir:root,loader:'ts',contents:`export {apiClient as client} from './src/api/client';export {notices} from '@/components/ui/toast';export {setLocale} from './src/i18n';`},bundle:true,platform:'node',format:'esm',packages:'external',alias:{'@':path.join(root,'src')},define:{'import.meta.env':'{}'},outfile:output,logLevel:'silent',plugins:[{name:'capture-notifications',setup(build){build.onResolve({filter:/components\/ui\/toast$/},()=>({path:'toast',namespace:'test-toast'}));build.onLoad({filter:/.*/,namespace:'test-toast'},()=>({contents:'export const notices=[];export const toast={error:(...args)=>notices.push(args)};',loader:'js'}));}}]});
+  const harness=await import(pathToFileURL(output).href);
+  await harness.setLocale('zh-CN');
+  return harness;
+ }finally{if(fs.existsSync(output))fs.unlinkSync(output);}
 }
 test('three failed polling requests stay inline and rejected; one failed user command raises one toast',async()=>{
- const {client,notices}=interceptorHarness();let calls=0;
+ const {client,notices}=await interceptorHarness();let calls=0;
  const adapter=async config=>{calls++;throw new axios.AxiosError('request failed','ERR_BAD_RESPONSE',config,null,
   {status:503,statusText:'Unavailable',headers:{},config,data:{success:false,error:'正文运行服务未就绪。',code:'director_projection_unavailable',requestId:'correlation'}});};
  for(let i=0;i<3;i++)await assert.rejects(client.get('/director-next/records',{adapter,errorPresentation:'inline'}),
@@ -32,7 +32,7 @@ test('three failed polling requests stay inline and rejected; one failed user co
  assert.equal(result.data.success,true);assert.equal(notices.length,1);
 });
 test('network failures in polling remain observable without a global toast',async()=>{
- const {client,notices}=interceptorHarness();
+ const {client,notices}=await interceptorHarness();
  await assert.rejects(client.get('/director-next/records',{errorPresentation:'inline',adapter:async config=>{throw new axios.AxiosError('lost network','ERR_NETWORK',config);}}),/网络连接失败/);
  assert.equal(notices.length,0);
 });

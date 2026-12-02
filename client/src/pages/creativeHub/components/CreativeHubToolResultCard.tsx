@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -86,10 +88,7 @@ function renderNovelList(output: Record<string, unknown>, onQuickAction?: (promp
   const items = asRecordArray(output.items).slice(0, 8);
   return (
     <div className="space-y-2">
-      <div className="text-xs text-muted-foreground">
-        已发现 {total ?? items.length} 本小说
-        {total != null && total > items.length ? `，当前展示前 ${items.length} 本` : ""}
-      </div>
+      <div className="text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="novelsFound" values={{value1: (total ?? items.length), value2: (total != null && total > items.length ? uiI18n.t("showingTheFirst", {ns: "creativeHub", length: uiTextValue((items.length), "template")}) : "")}} /></div>
       <div className="space-y-2">
         {items.map((item) => {
           const title = itemLabel(item);
@@ -99,7 +98,7 @@ function renderNovelList(output: Record<string, unknown>, onQuickAction?: (promp
             <div key={`${item.id ?? title}`} className="rounded-md border border-border bg-muted/20 px-3 py-2">
               <div className="text-sm font-medium text-foreground">《{title}》</div>
               <div className="mt-1 text-xs text-muted-foreground">
-                {chapterCount != null ? `${chapterCount} 章` : "章节未知"}
+                {chapterCount != null ? uiI18n.t("chapters", {ns: "creativeHub", chapterCount: uiTextValue((chapterCount), "template")}) : uiI18n.t("chapterCountUnknown", {ns: "creativeHub"})}
                 {projectStatus ? ` · ${projectStatus}` : ""}
               </div>
               {onQuickAction ? (
@@ -109,9 +108,7 @@ function renderNovelList(output: Record<string, unknown>, onQuickAction?: (promp
                     size="sm"
                     variant="outline"
                     onClick={() => onQuickAction(`把《${title}》设为当前工作区`)}
-                  >
-                    设为当前工作区
-                  </Button>
+                  >{uiI18n.t("useAsCurrentWorkspace", {ns: "creativeHub"})}</Button>
                 </div>
               ) : null}
             </div>
@@ -143,9 +140,9 @@ function renderWorkspaceCard(
       <div className="rounded-md border border-success/30 bg-success/5 px-3 py-3">
         <div className="text-sm font-medium text-foreground">《{title}》</div>
         <div className="mt-1 text-xs text-muted-foreground">
-          {variant === "created" ? "新小说已创建并绑定到当前线程。" : "当前线程已切换到该小说工作区。"}
+          {variant === "created" ? uiI18n.t("theNewNovelWasCreatedAndLinkedToThis", {ns: "creativeHub"}) : uiI18n.t("thisChatIsLinkedToTheSelectedNovelWorkspace", {ns: "creativeHub"})}
         </div>
-        <div className="mt-2 text-xs text-muted-foreground">当前章节数：{chapterCount}</div>
+        <div className="mt-2 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="currentChapterCount" values={{chapterCount: (chapterCount)}} /></div>
       </div>
       {renderActionButtons(actions, onQuickAction)}
     </div>
@@ -163,7 +160,7 @@ function renderWorldBindingCard(output: Record<string, unknown>, onQuickAction?:
     <div className="space-y-2">
       <div className="rounded-md border border-info/30 bg-info/5 px-3 py-3">
         <div className="text-sm font-medium text-foreground">《{novelTitle}》</div>
-        <div className="mt-1 text-xs text-muted-foreground">已绑定世界观《{worldName}》。</div>
+        <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="linkedWorld" values={{worldName: (worldName)}} /></div>
       </div>
       {renderActionButtons([
         { label: "查看世界观约束", prompt: "查看当前小说的世界观规则" },
@@ -203,13 +200,11 @@ function renderProductionStatusCard(output: Record<string, unknown>, onQuickActi
     <div className="space-y-2">
       <div className="rounded-md border border-info/30 bg-info/5 px-3 py-3">
         <div className="text-sm font-medium text-foreground">《{title}》</div>
-        <div className="mt-1 text-xs text-muted-foreground">当前阶段：{currentStage}</div>
-        <div className="mt-1 text-xs text-muted-foreground">
-          章节目录：{targetChapterCount != null ? `${chapterCount}/${targetChapterCount}` : chapterCount} 章
-        </div>
-        <div className="mt-1 text-xs text-muted-foreground">整本写作：{pipelineStatus}</div>
+        <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="currentStageLabel" values={{currentStage: (currentStage)}} /></div>
+        <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="chaptersInDirectory" values={{value1: (targetChapterCount != null ? `${chapterCount}/${targetChapterCount}` : chapterCount)}} /></div>
+        <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="fullBookWriting" values={{pipelineStatus: (pipelineStatus)}} /></div>
         {typeof output.failureSummary === "string" && output.failureSummary.trim() ? (
-          <div className="mt-2 text-xs leading-5 text-muted-foreground">失败摘要：{output.failureSummary.trim()}</div>
+          <div className="mt-2 text-xs leading-5 text-muted-foreground"><UiText namespace="creativeHub" messageKey="failureSummary" values={{value1: (output.failureSummary.trim())}} /></div>
         ) : null}
       </div>
       {assetStages.length > 0 ? (
@@ -217,7 +212,7 @@ function renderProductionStatusCard(output: Record<string, unknown>, onQuickActi
           {assetStages.slice(0, 8).map((stage) => (
             <div key={`${stage.key ?? stage.label}`} className="rounded-md border border-border bg-muted/20 px-3 py-2">
               <div className="text-sm font-medium text-foreground">{String(stage.label ?? stage.key ?? "阶段")}</div>
-              <div className="mt-1 text-xs text-muted-foreground">状态：{String(stage.status ?? "unknown")}</div>
+              <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="status" values={{value1: (String(stage.status ?? "unknown"))}} /></div>
               {typeof stage.detail === "string" && stage.detail.trim() ? (
                 <div className="mt-1 text-xs text-muted-foreground">{stage.detail.trim()}</div>
               ) : null}
@@ -268,8 +263,8 @@ function renderDiagnosticCard(output: Record<string, unknown>, onQuickAction?: (
   return (
     <div className="space-y-2">
       {failureSummary ? <div className="text-sm font-medium text-foreground">{failureSummary}</div> : null}
-      {failureDetails ? <div className="text-xs leading-5 text-muted-foreground">详情：{failureDetails}</div> : null}
-      {recoveryHint ? <div className="text-xs leading-5 text-muted-foreground">建议：{recoveryHint}</div> : null}
+      {failureDetails ? <div className="text-xs leading-5 text-muted-foreground"><UiText namespace="creativeHub" messageKey="details" values={{failureDetails: (failureDetails)}} /></div> : null}
+      {recoveryHint ? <div className="text-xs leading-5 text-muted-foreground"><UiText namespace="creativeHub" messageKey="suggestion" values={{recoveryHint: (recoveryHint)}} /></div> : null}
       {renderActionButtons([
         { label: "继续诊断", prompt: "继续解释失败原因和恢复建议" },
         { label: "查看任务状态", prompt: "列出当前系统任务状态" },
@@ -294,7 +289,7 @@ function renderListCard(
           <div key={`${item.id ?? itemLabel(item)}`} className="rounded-md border border-border bg-muted/20 px-3 py-2">
             <div className="text-sm font-medium text-foreground">{itemLabel(item)}</div>
             {"status" in item && typeof item.status === "string" ? (
-              <div className="mt-1 text-xs text-muted-foreground">状态：{item.status}</div>
+              <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="status2" values={{status: (item.status)}} /></div>
             ) : null}
           </div>
         ))}
@@ -315,11 +310,11 @@ function renderChapterCard(output: Record<string, unknown>, onQuickAction?: (pro
   return (
     <div className="space-y-2">
       <div className="text-sm font-medium text-foreground">
-        {order != null ? `第${order}章` : "章节内容"}
+        {order != null ? uiI18n.t("chapter2", {ns: "creativeHub", order: uiTextValue((order), "template")}) : uiI18n.t("chapterContent", {ns: "creativeHub"})}
         {title ? `《${title}》` : ""}
       </div>
       <div className="rounded-md border border-border bg-muted/20 px-3 py-3 text-sm leading-6 text-muted-foreground">
-        {content || "当前没有可显示的章节内容。"}
+        {content || uiI18n.t("noChapterContentIsAvailable", {ns: "creativeHub"})}
       </div>
       {renderActionButtons([
         { label: "继续总结", prompt: "总结这一段内容的关键剧情" },
@@ -337,6 +332,7 @@ export default function CreativeHubToolResultCard({
   errorCode,
   onQuickAction,
 }: CreativeHubToolResultCardProps) {
+  useUiTranslation("creativeHub");
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   const payload = asRecord(output);
@@ -469,7 +465,7 @@ export default function CreativeHubToolResultCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <div className="text-sm font-medium text-foreground">{summaryText}</div>
-          <Badge variant={success ? "secondary" : "destructive"}>{success ? "已解析结果" : "执行失败"}</Badge>
+          <Badge variant={success ? "secondary" : "destructive"}>{success ? uiI18n.t("parsedResult", {ns: "creativeHub"}) : uiI18n.t("executionFailed", {ns: "creativeHub"})}</Badge>
         </div>
         <Button
           type="button"
@@ -479,20 +475,18 @@ export default function CreativeHubToolResultCard({
           aria-expanded={expanded}
           aria-controls={detailsId}
         >
-          {expanded ? "收起详情" : "展开详情"}
+          {expanded ? uiI18n.t("collapseDetails_0ae731", {ns: "creativeHub"}) : uiI18n.t("expandDetails_4bf0fb", {ns: "creativeHub"})}
         </Button>
       </div>
       {expanded ? (
         <div id={detailsId} className="mt-3 space-y-3">
           {!success && errorCode ? (
-            <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-muted-foreground">
-              错误代码：{errorCode}
-            </div>
+            <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="errorCodeLabel" values={{errorCode: (errorCode)}} /></div>
           ) : null}
           {cardContent}
         </div>
       ) : (
-        <div className="mt-2 text-xs text-muted-foreground">详细执行结果默认收起，可按需查看。</div>
+        <div className="mt-2 text-xs text-muted-foreground">{uiI18n.t("detailsCollapsedHint", {ns: "creativeHub"})}</div>
       )}
     </div>
   );

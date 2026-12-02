@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { APIKeyStatus } from "@/api/settings";
@@ -12,6 +14,7 @@ interface CapabilityResult {
   autoProbe: boolean;
 }
 export default function ModelCompatibilitySection({ provider }: { provider: APIKeyStatus }) {
+  useUiTranslation("settingsPages");
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
   const [mode, setMode] = useState("");
@@ -41,32 +44,31 @@ export default function ModelCompatibilitySection({ provider }: { provider: APIK
     onError: () => setError("输出上限保存失败，请重试。") });
   const labels: Record<string, string> = { json_schema: "严格 JSON", json_object: "JSON", tool_calling: "工具调用", prompt_only: "提示约束 JSON" };
   return <section className="space-y-2 border-t pt-3 text-sm">
-    <div className="font-medium">模型兼容性</div>
+    <div className="font-medium">{uiI18n.t("modelCompatibility", {ns: "settingsPages"})}</div>
     {data ? <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); saveOutputLimit.mutate(); }}>
-      <label className="flex flex-wrap items-center gap-2">当前模型输出上限（Token）
-        <Input type="number" min={1} max={1048576} step={1} className="w-40" placeholder="使用任务预算"
+      <label className="flex flex-wrap items-center gap-2">{uiI18n.t("currentModelOutputLimitTokens", {ns: "settingsPages"})}<Input type="number" min={1} max={1048576} step={1} className="w-40" placeholder={uiI18n.t("useTaskBudget", {ns: "settingsPages"})}
           value={outputLimit ?? data.profile.maxOutputTokens ?? ""} onChange={(event) => setOutputLimit(event.target.value)} />
       </label>
-      <p className="text-xs text-muted-foreground">为 {provider.currentModel} 设置单次输出额度，适用于正文与结构化生成；留空使用任务预算。切换模型可分别设置。</p>
-      <Button size="sm" variant="outline" type="submit" disabled={saveOutputLimit.isPending}>保存输出上限</Button>
+      <p className="text-xs text-muted-foreground"><UiText namespace="settingsPages" messageKey="setTheOutputLimitPerCallForIncludingManuscript" values={{currentModel: (provider.currentModel)}} /></p>
+      <Button size="sm" variant="outline" type="submit" disabled={saveOutputLimit.isPending}>{uiI18n.t("saveOutputLimit", {ns: "settingsPages"})}</Button>
     </form> : null}
-    <p className="text-xs text-muted-foreground">探测会发送少量付费请求，帮助选择可用的输出方式和思考开关。</p>
-    <label className="flex items-center gap-2"><Switch checked={data?.autoProbe ?? false} disabled={!data || consent.isPending} onCheckedChange={(value) => consent.mutate(value)} />保存或切换模型时自动探测</label>
-    <Button size="sm" variant="outline" disabled={!provider.isConfigured || probe.isPending || data?.status.state === "running"} onClick={() => probe.mutate()}>{data?.status.state === "running" ? "探测中…" : "重新探测"}</Button>
+    <p className="text-xs text-muted-foreground">{uiI18n.t("probingSendsAFewPaidRequestsToIdentifySupported", {ns: "settingsPages"})}</p>
+    <label className="flex items-center gap-2"><Switch checked={data?.autoProbe ?? false} disabled={!data || consent.isPending} onCheckedChange={(value) => consent.mutate(value)} />{uiI18n.t("probeAutomaticallyWhenSavingOrSwitchingModels", {ns: "settingsPages"})}</label>
+    <Button size="sm" variant="outline" disabled={!provider.isConfigured || probe.isPending || data?.status.state === "running"} onClick={() => probe.mutate()}>{data?.status.state === "running" ? uiI18n.t("probing", {ns: "settingsPages"}) : uiI18n.t("probeAgain", {ns: "settingsPages"})}</Button>
     {data ? <div className="space-y-1 text-xs text-muted-foreground" role="status">
-      <div>{data.status.message ?? "可手动探测模型兼容性。"} {data.status.checkedAt ? new Date(data.status.checkedAt).toLocaleString() : ""}</div>
-      <div>输出方式：{data.profile.structuredModes.filter((mode) => !data.profile.failedModes.includes(mode)).map((mode) => labels[mode]).join(" → ")}</div>
-      <div>关闭思考：{data.profile.thinkingToggle.supported ? "支持" : "未确认支持"}{data.profile.probedAt ? ` · 上次结果 ${new Date(data.profile.probedAt).toLocaleString()}` : " · 使用默认能力"}</div>
+      <div>{data.status.message ?? uiI18n.t("youCanProbeModelCompatibilityManually", {ns: "settingsPages"})} {data.status.checkedAt ? new Date(data.status.checkedAt).toLocaleString() : ""}</div>
+      <div><UiText namespace="settingsPages" messageKey="outputMode" values={{value1: (data.profile.structuredModes.filter((mode) => !data.profile.failedModes.includes(mode)).map((mode) => labels[mode]).join(" → "))}} /></div>
+      <div><UiText namespace="settingsPages" messageKey="disableReasoning" values={{value1: (data.profile.thinkingToggle.supported ? uiI18n.t("supported", {ns: "settingsPages"}) : uiI18n.t("supportNotConfirmed", {ns: "settingsPages"})), value2: (data.profile.probedAt ? (" " + uiI18n.t("lastResult", {ns: "settingsPages", value1: uiTextValue((new Date(data.profile.probedAt).toLocaleString()), "template")})) : (" " + uiI18n.t("usingDefaultCapabilities", {ns: "settingsPages"})))}} /></div>
     </div> : null}
     {provider.kind === "custom" && data ? <details className="text-xs">
-      <summary className="cursor-pointer">指定自定义服务能力</summary>
+      <summary className="cursor-pointer">{uiI18n.t("overrideCustomServiceCapabilities", {ns: "settingsPages"})}</summary>
       <div className="mt-2 space-y-2">
-        <label className="flex items-center gap-2">优先输出方式<select className="rounded border bg-background p-1" value={mode || data.profile.structuredModes[0]} onChange={(event) => setMode(event.target.value)}>{Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label className="flex items-center gap-2">思考控制参数<select className="rounded border bg-background p-1" value={control || data.profile.thinkingToggle.control} onChange={(event) => setControl(event.target.value)}>{["none", "thinking", "thinking_boolean", "enable_thinking", "reasoning_effort"].map((value) => <option key={value} value={value}>{value === "none" ? "不指定" : value}</option>)}</select></label>
-        <Button size="sm" variant="outline" disabled={override.isPending} onClick={() => override.mutate()}>保存指定能力</Button>
-        <p className="text-muted-foreground">指定能力优先于探测结果，适用于服务商提供了明确参数说明的连接。</p>
+        <label className="flex items-center gap-2">{uiI18n.t("preferredOutputMode", {ns: "settingsPages"})}<select className="rounded border bg-background p-1" value={mode || data.profile.structuredModes[0]} onChange={(event) => setMode(event.target.value)}>{Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="flex items-center gap-2">{uiI18n.t("reasoningControlParameter", {ns: "settingsPages"})}<select className="rounded border bg-background p-1" value={control || data.profile.thinkingToggle.control} onChange={(event) => setControl(event.target.value)}>{["none", "thinking", "thinking_boolean", "enable_thinking", "reasoning_effort"].map((value) => <option key={value} value={value}>{value === "none" ? uiI18n.t("unspecified", {ns: "settingsPages"}) : value}</option>)}</select></label>
+        <Button size="sm" variant="outline" disabled={override.isPending} onClick={() => override.mutate()}>{uiI18n.t("saveCapabilityOverrides", {ns: "settingsPages"})}</Button>
+        <p className="text-muted-foreground">{uiI18n.t("capabilityOverridesTakePrecedenceOverProbeResultsUseThem", {ns: "settingsPages"})}</p>
       </div>
     </details> : null}
-    {query.isError || error ? <p role="alert" className="text-xs text-destructive">{error || "兼容性信息读取失败。"}</p> : null}
+    {query.isError || error ? <p role="alert" className="text-xs text-destructive">{error || uiI18n.t("unableToLoadCompatibilityInformation", {ns: "settingsPages"})}</p> : null}
   </section>;
 }

@@ -51,7 +51,7 @@ export async function recoverSavedChapterQuality(
   if ((!parsed.success || row?.contentHash !== contentHash || parsed.data.contentHash !== contentHash) && options.manualRevision) {
     const marker = await readManualChapterSync(novelId, chapter.id, chapter.content!);
     if (marker?.status === "succeeded") {
-      const {recheckEditedChapterQuality} = await import("./recheckEditedChapterQuality");
+      const {recheckEditedChapterQuality} = await import("./recheckEditedChapterQuality.js");
       return recheckEditedChapterQuality(novelId, chapter.id, chapter.content!, options);
     }
   }

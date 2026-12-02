@@ -1,3 +1,5 @@
+import type {UiMessage} from "@ai-novel/shared/types/api";
+import type {PromptSlotPresentation} from "@ai-novel/shared/promptUi";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type { WritingPlatform, WritingPlatformProfileDefinition, WritingPlatformProfileVersionView } from "@ai-novel/shared/types/writingPlatform";
 import { apiClient } from "@/api/client";
@@ -15,7 +17,7 @@ export interface PromptContextRequirement {
 
 export type PromptSlotKind = "replace" | "append" | "choice" | "toggle" | "token";
 
-export interface PromptSlotDefBase {
+export interface PromptSlotDefBase extends PromptSlotPresentation {
   key: string;
   label: string;
   description?: string;
@@ -38,6 +40,7 @@ export interface PromptSlotDefAppend extends PromptSlotDefBase {
 }
 
 export interface PromptSlotChoiceOption {
+  labelUiMessage?: UiMessage;
   value: string;
   label: string;
   copy: string;
@@ -80,6 +83,8 @@ export interface PromptCatalogItem {
   language: string;
   family: string;
   shortDescription: string;
+  shortDescriptionUiMessage?:UiMessage;
+  descriptionUiMessage?:UiMessage;
   description: string;
   outputType: "structured" | "text";
   contextPolicy: {
@@ -268,6 +273,8 @@ export interface PromptTemplateOverrideView {
 }
 
 export interface PromptTemplateReferenceItem {
+  labelUiMessage?: UiMessage;
+  descriptionUiMessage?: UiMessage;
   token: string;
   key: string;
   label: string;
@@ -329,6 +336,8 @@ export interface PromptSlotOverrideDeletePayload {
 export type PromptSlotReconcileState = "unchanged" | "drifted" | "new" | "orphaned";
 
 export interface PromptSlotReconcileItem {
+  labelUiMessage?:UiMessage;
+  changelogUiMessage?:UiMessage;
   key: string;
   label: string;
   kind: PromptSlotKind;
@@ -369,12 +378,16 @@ export interface PromptSlotAdoptKeepPayload {
 }
 
 export interface OfficialPromptSlotProfile {
+  labelUiMessage?:UiMessage;
+  descriptionUiMessage?:UiMessage;
   id: "current";
   label: string;
   description: string;
 }
 
 export interface OfficialPromptSlotItem {
+  labelUiMessage?:UiMessage;
+  changelogUiMessage?:UiMessage;
   key: string;
   label: string;
   kind: PromptSlotKind;

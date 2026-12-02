@@ -28,7 +28,7 @@ test('history is read only and new routes do not enter navigation', () => {
 
 test('panel has all four sections and closed diagnostics', () => {
   const source = read('components/directorNext/DirectorPanel.tsx');
-  for (const label of ['正在做什么', '需要你做什么', '质量提醒', '时间线']) assert.ok(source.includes(label));
+  for (const section of ['director-current-work','director-next-action','director-quality-debt','director-timeline']) assert.ok(source.includes(`id="${section}"`));
   assert.doesNotMatch(source, /<details[^>]*\bopen/);
   assert.match(read('components/directorNext/DirectorBadge.tsx'), /find\(\(action\) => action.primary\)/);
 });

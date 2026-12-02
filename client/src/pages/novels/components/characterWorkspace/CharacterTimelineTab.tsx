@@ -1,3 +1,5 @@
+import {formatDateTime} from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { CharacterTimeline } from "@ai-novel/shared/types/novel";
 import AiButton from "@/components/common/AiButton";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +13,7 @@ interface CharacterTimelineTabProps {
 }
 
 export default function CharacterTimelineTab(props: CharacterTimelineTabProps) {
+  useUiTranslation("novelCharacterWorkspace");
   const { timelineEvents, onSyncTimeline, isSyncingTimeline, onSyncAllTimeline, isSyncingAllTimeline } = props;
 
   return (
@@ -18,17 +21,15 @@ export default function CharacterTimelineTab(props: CharacterTimelineTabProps) {
       <section className="rounded-xl border border-border/70 bg-muted/10 p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="text-sm font-medium">角色事件流</div>
-            <div className="mt-1 text-xs leading-5 text-muted-foreground">
-              用最近章节事件观察角色处境变化，必要时同步时间线后再继续写作。
-            </div>
+            <div className="text-sm font-medium">{uiI18n.t("characterEvents", {ns: "novelCharacterWorkspace"})}</div>
+            <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("followChangesInThisCharacterSSituationThroughRecent", {ns: "novelCharacterWorkspace"})}</div>
           </div>
           <div className="flex flex-wrap gap-2">
             <AiButton size="sm" variant="outline" onClick={onSyncTimeline} disabled={isSyncingTimeline}>
-              {isSyncingTimeline ? "同步中..." : "同步角色时间线"}
+              {isSyncingTimeline ? uiI18n.t("syncing", {ns: "novelCharacterWorkspace"}) : uiI18n.t("syncCharacterTimeline", {ns: "novelCharacterWorkspace"})}
             </AiButton>
             <AiButton size="sm" variant="outline" onClick={onSyncAllTimeline} disabled={isSyncingAllTimeline}>
-              {isSyncingAllTimeline ? "同步中..." : "同步全部角色时间线"}
+              {isSyncingAllTimeline ? uiI18n.t("syncing", {ns: "novelCharacterWorkspace"}) : uiI18n.t("syncAllCharacterTimelines", {ns: "novelCharacterWorkspace"})}
             </AiButton>
           </div>
         </div>
@@ -43,17 +44,15 @@ export default function CharacterTimelineTab(props: CharacterTimelineTabProps) {
                 <Badge variant="outline">{event.source}</Badge>
               </div>
               <div className="text-xs text-muted-foreground">
-                {event.chapterOrder ? `章节 ${event.chapterOrder}` : "无章节归属"} ·{" "}
-                {new Date(event.createdAt).toLocaleString()}
+                {event.chapterOrder ? uiI18n.t("chapterChapterorderNumber", {ns: "novelCharacterWorkspace", chapterOrder: uiTextValue((event.chapterOrder), "template")}) : uiI18n.t("noAssociatedChapter", {ns: "novelCharacterWorkspace"})} ·{" "}
+                {formatDateTime(event.createdAt)}
               </div>
               <div className="mt-1 text-xs text-muted-foreground">{event.content}</div>
             </div>
           ))}
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-          暂无事件，先点击“同步角色时间线”。
-        </div>
+        <div className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">{uiI18n.t("noEventsYetSyncTheCharacterTimelineToGet", {ns: "novelCharacterWorkspace"})}</div>
       )}
     </div>
   );

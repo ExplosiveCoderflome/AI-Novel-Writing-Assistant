@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { SSEFrame } from "@ai-novel/shared/types/api";
+import type { SSEFrame, UiMessage } from "@ai-novel/shared/types/api";
 import type { ChapterRuntimePackage } from "@ai-novel/shared/types/chapterRuntime";
 import { API_BASE_URL } from "@/lib/constants";
+import { i18n, localizeStreamFrame, useTranslation } from "@/i18n";
 
 interface UseSSEOptions {
   headers?: Record<string, string>;
   onReasoning?: (content: string) => void;
   onDone?: (fullContent: string) => void | Promise<void>;
-  onRunStatus?: (payload: { runId: string; status: string; phase?: "streaming" | "finalizing" | "completed"; message?: string }) => void;
+  onRunStatus?: (payload: { runId: string; status: string; phase?: "streaming" | "finalizing" | "completed"; message?: string; uiMessage?: UiMessage }) => void;
 }
 
 export function useSSE(options?: UseSSEOptions) {
+  useTranslation("errors");
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const headersJson = JSON.stringify(options?.headers ?? {});
   const [content, setContent] = useState("");
   const [reasoning, setReasoning] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [isDone, setIsDone] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Extract<SSEFrame, {type: "error"}> | null>(null);
   const [events, setEvents] = useState<Array<Extract<SSEFrame, {
     type: "tool_call" | "tool_result" | "approval_required" | "approval_resolved";
   }>>>([]);
@@ -43,14 +48,14 @@ export function useSSE(options?: UseSSEOptions) {
 
       if (frame.type === "reasoning") {
         setReasoning((prev) => prev + frame.content);
-        options?.onReasoning?.(frame.content);
+        optionsRef.current?.onReasoning?.(frame.content);
         return;
       }
 
       if (frame.type === "done") {
         setIsStreaming(false);
         setIsDone(true);
-        void options?.onDone?.(frame.fullContent);
+        void optionsRef.current?.onDone?.(frame.fullContent);
         return;
       }
 
@@ -70,7 +75,7 @@ export function useSSE(options?: UseSSEOptions) {
 
       if (frame.type === "run_status") {
         setLatestRun(frame);
-        options?.onRunStatus?.(frame);
+        optionsRef.current?.onRunStatus?.(frame);
         return;
       }
 
@@ -82,10 +87,10 @@ export function useSSE(options?: UseSSEOptions) {
       if (frame.type === "error") {
         setIsStreaming(false);
         setIsDone(false);
-        setError(frame.error);
+        setError(frame);
       }
     },
-    [options],
+    [],
   );
 
   const start = useCallback(
@@ -110,14 +115,19 @@ export function useSSE(options?: UseSSEOptions) {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            ...(options?.headers ?? {}),
+            ...JSON.parse(headersJson),
           },
           body: JSON.stringify(body ?? {}),
           signal: controller.signal,
         });
 
         if (!response.ok || !response.body) {
-          throw new Error(`请求失败，状态码 ${response.status}`);
+          let body: {error?: string; uiMessage?: UiMessage} | undefined;
+          try {body = await response.json();} catch { /* Non-JSON failures still expose their HTTP status. */ }
+          setError({type: "error", error: body?.error ?? i18n.t("requestStatus", {ns: "errors", status: response.status}),
+            uiMessage: body?.uiMessage ?? (body?.error ? undefined : {key: "errors:requestStatus", params: {status: response.status}})});
+          setIsStreaming(false);
+          return;
         }
 
         const reader = response.body.getReader();
@@ -151,14 +161,15 @@ export function useSSE(options?: UseSSEOptions) {
         }
       } catch (streamError) {
         if ((streamError as Error).name !== "AbortError") {
-          setError(streamError instanceof Error ? streamError.message : "流式请求失败。");
+          setError(streamError instanceof Error ? {type: "error", error: streamError.message}
+            : {type: "error", error: i18n.t("streamFailed", {ns: "errors"}), uiMessage: {key: "errors:streamFailed"}});
           setIsStreaming(false);
         }
       } finally {
         controllerRef.current = null;
       }
     },
-    [abort, handleFrame, options?.headers],
+    [abort, handleFrame, headersJson],
   );
 
   useEffect(() => abort, [abort]);
@@ -170,10 +181,10 @@ export function useSSE(options?: UseSSEOptions) {
     reasoning,
     isStreaming,
     isDone,
-    error,
+    error: error ? localizeStreamFrame(error).error : null,
     events,
     pendingApprovals,
-    latestRun,
+    latestRun: latestRun ? localizeStreamFrame(latestRun) : null,
     runtimePackage,
   };
 }

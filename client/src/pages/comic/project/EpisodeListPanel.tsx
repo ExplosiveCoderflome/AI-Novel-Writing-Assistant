@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, BookOpen, Check, FileText, Layers, Loader2, Pencil, Sparkles, X } from "lucide-react";
@@ -79,6 +81,7 @@ function EpisodeCard({
   isBusy: boolean;
   onGenerateScript: (ep: ComicEpisode) => void;
 }) {
+  useUiTranslation("comic");
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(ep.title ?? "");
@@ -115,16 +118,14 @@ function EpisodeCard({
     <Card className="rounded-md">
       <CardHeader className="pb-2">
         <div className="flex items-start justify-between gap-2">
-          <CardTitle className="text-sm leading-snug">
-            第 {ep.order} 话 {ep.title ? `《${ep.title}》` : ""}
-          </CardTitle>
+          <CardTitle className="text-sm leading-snug"><UiText namespace="comic" messageKey="episodeTitleLabel" values={{order: (ep.order), value2: (ep.title ? `《${ep.title}》` : "")}} /></CardTitle>
           <div className="flex shrink-0 gap-1">
-            {ep.isPaywalled && <Badge variant="destructive" className="h-5 text-[10px]">卡点</Badge>}
-            <Badge variant="outline" className="h-5 text-[10px]">{ep._count?.panels ?? 0} 格</Badge>
+            {ep.isPaywalled && <Badge variant="destructive" className="h-5 text-[10px]">{uiI18n.t("paywallBadge", {ns: "comic"})}</Badge>}
+            <Badge variant="outline" className="h-5 text-[10px]"><UiText namespace="comic" messageKey="panelCountBadge" values={{value1: (ep._count?.panels ?? 0)}} /></Badge>
             {!editing && (
               <button
                 type="button"
-                title="编辑大纲"
+                title={uiI18n.t("editOutlineTooltip", {ns: "comic"})}
                 onClick={startEdit}
                 className="ml-1 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
               >
@@ -137,34 +138,34 @@ function EpisodeCard({
         {editing ? (
           <div className="mt-2 space-y-2">
             <div>
-              <label className="mb-0.5 block text-[11px] text-muted-foreground">标题</label>
+              <label className="mb-0.5 block text-[11px] text-muted-foreground">{uiI18n.t("titleLabel", {ns: "comic"})}</label>
               <input
                 value={draftTitle}
                 maxLength={30}
                 onChange={(e) => setDraftTitle(e.target.value)}
                 className="w-full rounded border bg-background px-2 py-1 text-xs"
-                placeholder="本话标题"
+                placeholder={uiI18n.t("episodeTitlePlaceholder", {ns: "comic"})}
               />
             </div>
             <div>
-              <label className="mb-0.5 block text-[11px] text-muted-foreground">大纲梗概</label>
+              <label className="mb-0.5 block text-[11px] text-muted-foreground">{uiI18n.t("outlineSummaryLabel", {ns: "comic"})}</label>
               <textarea
                 value={draftOutline}
                 maxLength={1000}
                 rows={4}
                 onChange={(e) => setDraftOutline(e.target.value)}
                 className="w-full resize-y rounded border bg-background px-2 py-1 text-xs leading-relaxed"
-                placeholder="本话情节概述"
+                placeholder={uiI18n.t("episodePlotPlaceholder", {ns: "comic"})}
               />
             </div>
             <div>
-              <label className="mb-0.5 block text-[11px] text-muted-foreground">结尾悬念</label>
+              <label className="mb-0.5 block text-[11px] text-muted-foreground">{uiI18n.t("cliffhangerLabel", {ns: "comic"})}</label>
               <input
                 value={draftCliffhanger}
                 maxLength={100}
                 onChange={(e) => setDraftCliffhanger(e.target.value)}
                 className="w-full rounded border bg-background px-2 py-1 text-xs"
-                placeholder="本话结尾的悬念或钩子"
+                placeholder={uiI18n.t("cliffhangerPlaceholder", {ns: "comic"})}
               />
             </div>
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -173,8 +174,7 @@ function EpisodeCard({
                 checked={draftPaywalled}
                 onChange={(e) => setDraftPaywalled(e.target.checked)}
               />
-              付费卡点集
-            </label>
+              {uiI18n.t("paywallEpisodeLabel", {ns: "comic"})}</label>
             <div className="flex gap-2">
               <Button
                 type="button"
@@ -184,8 +184,7 @@ function EpisodeCard({
                 className="h-7 px-3 text-xs"
               >
                 {saveMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
-                保存
-              </Button>
+                {uiI18n.t("saveButton", {ns: "comic"})}</Button>
               <Button
                 type="button"
                 size="sm"
@@ -195,8 +194,7 @@ function EpisodeCard({
                 className="h-7 px-3 text-xs"
               >
                 <X className="h-3 w-3" />
-                取消
-              </Button>
+                {uiI18n.t("cancelAction", {ns: "comic"})}</Button>
             </div>
           </div>
         ) : (
@@ -209,9 +207,9 @@ function EpisodeCard({
             )}
             {scriptConfig.densityMode && (
               <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
-                <span className="rounded border bg-muted/40 px-2 py-0.5">{DENSITY_LABELS[scriptConfig.densityMode]}密度</span>
+                <span className="rounded border bg-muted/40 px-2 py-0.5"><UiText namespace="comic" messageKey="densityLabel" values={{value1: (DENSITY_LABELS[scriptConfig.densityMode])}} /></span>
                 {scriptConfig.targetPanelCount ? (
-                  <span className="rounded border bg-muted/40 px-2 py-0.5">约 {scriptConfig.targetPanelCount} 格</span>
+                  <span className="rounded border bg-muted/40 px-2 py-0.5"><UiText namespace="comic" messageKey="approxPanelCount" values={{targetPanelCount: (scriptConfig.targetPanelCount)}} /></span>
                 ) : null}
               </div>
             )}
@@ -232,13 +230,11 @@ function EpisodeCard({
             {isBusy ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                生成脚本...
-              </>
+                {uiI18n.t("generatingScript", {ns: "comic"})}</>
             ) : (
               <>
                 <BookOpen className="h-3.5 w-3.5" />
-                生成分格脚本
-              </>
+                {uiI18n.t("generatePanelScript", {ns: "comic"})}</>
             )}
           </Button>
         </CardContent>
@@ -250,6 +246,7 @@ function EpisodeCard({
 // ─── Character readiness warning ─────────────────────────────────────────────
 
 function CharacterReadinessWarning({ characters }: { characters: ComicCharacter[] }) {
+  useUiTranslation("comic");
   const withoutSheet = characters.filter((c) => {
     try {
       const sd = c.sheetData ? JSON.parse(c.sheetData) : {};
@@ -263,11 +260,8 @@ function CharacterReadinessWarning({ characters }: { characters: ComicCharacter[
     <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
       <div>
-        <span className="font-semibold">建议先完善角色设计稿</span>
-        <span className="ml-1">
-          {withoutSheet.map((c) => c.name).join("、")} 尚未生成三视图。
-          生成分格脚本时会注入角色视觉锚点，有设计稿才能保证各格角色外貌一致。
-        </span>
+        <span className="font-semibold">{uiI18n.t("improveCharacterSheetsHint", {ns: "comic"})}</span>
+        <span className="ml-1"><UiText namespace="comic" messageKey="missingCharacterSheetsWarning" values={{value1: (withoutSheet.map((c) => c.name).join("、"))}} /></span>
       </div>
     </div>
   );
@@ -282,6 +276,7 @@ export function EpisodeListPanel({
   projectId: string;
   project: ComicProject & { characters: ComicCharacter[] };
 }) {
+  useUiTranslation("comic");
   const queryClient = useQueryClient();
   const [busyEpId, setBusyEpId] = useState("");
   const [densityMode, setDensityMode] = useState<DensityMode>("balanced");
@@ -358,7 +353,7 @@ export function EpisodeListPanel({
                 onClick={() => bundleMut.mutate()}
               >
                 <Layers className="h-4 w-4" />
-                {bundleMut.isPending ? "导入中..." : "导入内容源"}
+                {bundleMut.isPending ? uiI18n.t("importingStatus", {ns: "comic"}) : uiI18n.t("importContentSource", {ns: "comic"})}
               </Button>
             )}
             <Button
@@ -368,7 +363,7 @@ export function EpisodeListPanel({
               onClick={() => outlineMut.mutate({ startOrder: (episodes.length || 0) + 1, count: 12 })}
             >
               <Sparkles className="h-4 w-4" />
-              {outlineMut.isPending ? "生成中..." : `生成第 ${(episodes.length || 0) + 1}-${(episodes.length || 0) + 12} 话大纲`}
+              {outlineMut.isPending ? uiI18n.t("generatingStatus_51d362", {ns: "comic"}) : uiI18n.t("generateEpisodeOutlines", {ns: "comic", value1: uiTextValue(((episodes.length || 0) + 1), "template"), value2: uiTextValue(((episodes.length || 0) + 12), "template")})}
             </Button>
             <Button
               type="button"
@@ -377,12 +372,11 @@ export function EpisodeListPanel({
               onClick={() => setShowPromptSettings((v) => !v)}
             >
               <FileText className="h-4 w-4" />
-              分格生成要求
-            </Button>
+              {uiI18n.t("panelGenerationSettings", {ns: "comic"})}</Button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-muted-foreground">信息密度</span>
+            <span className="text-xs text-muted-foreground">{uiI18n.t("informationDensity", {ns: "comic"})}</span>
             <div className="flex rounded-md border bg-background p-0.5">
               {DENSITY_OPTIONS.map((option) => (
                 <button
@@ -399,7 +393,7 @@ export function EpisodeListPanel({
                 </button>
               ))}
             </div>
-            <span className="text-xs text-muted-foreground">约 {targetPanelCount} 格</span>
+            <span className="text-xs text-muted-foreground"><UiText namespace="comic" messageKey="approxPanelCount" values={{targetPanelCount: (targetPanelCount)}} /></span>
           </div>
         </div>
 
@@ -409,23 +403,21 @@ export function EpisodeListPanel({
               value={scriptPromptInstruction}
               maxLength={1000}
               onChange={(event) => setScriptPromptInstruction(event.target.value)}
-              placeholder="可补充本次分格重点，例如：多给主角冷静反应特写，避免每格都塞满背景，结尾强化悬念。"
+              placeholder={uiI18n.t("panelFocusPlaceholder", {ns: "comic"})}
               className="min-h-20 w-full resize-y rounded-md border bg-background px-3 py-2 text-xs leading-relaxed"
             />
             <div className="flex justify-between text-[11px] text-muted-foreground">
-              <span>这些要求只影响本次分格生成，不会覆盖角色锚点、画风和结构化输出规则。</span>
+              <span>{uiI18n.t("panelInstructionScopeNote", {ns: "comic"})}</span>
               <span>{scriptPromptInstruction.length}/1000</span>
             </div>
           </div>
         )}
       </div>
 
-      {isLoading && <div className="py-8 text-center text-sm text-muted-foreground">加载中...</div>}
+      {isLoading && <div className="py-8 text-center text-sm text-muted-foreground">{uiI18n.t("loadingStatus_9dc082", {ns: "comic"})}</div>}
 
       {!isLoading && episodes.length === 0 && (
-        <div className="py-8 text-center text-sm text-muted-foreground">
-          尚无分话大纲，点击「生成大纲」开始。
-        </div>
+        <div className="py-8 text-center text-sm text-muted-foreground">{uiI18n.t("noEpisodeOutlinesHint", {ns: "comic"})}</div>
       )}
 
       <div className="grid gap-3 sm:grid-cols-2">

@@ -14,6 +14,7 @@ export interface DesktopRuntimeConfig {
   appVersion: string;
   isPortable: boolean;
   updateChannel: string;
+  uiLocale?: "zh-CN" | "en";
 }
 
 function resolvePortableDesktopAppDataDir(): string | null {

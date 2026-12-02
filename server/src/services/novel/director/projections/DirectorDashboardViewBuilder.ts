@@ -1,3 +1,6 @@
+import type {DirectorUiMessages} from "@ai-novel/shared/types/directorRuntime";
+import {findDirectorUiMessage} from "@ai-novel/shared/directorUi";
+import {attachDirectorMessage,directorCopy} from "./display";
 import type {
   DirectorChapterExecutionProgressSummary,
   DirectorDashboardAction,
@@ -145,60 +148,60 @@ function buildMode(input: {
   return "idle";
 }
 
-function statusLabel(mode: DirectorDashboardMode): string {
+function statusLabel(mode: DirectorDashboardMode, uiMessages?:DirectorUiMessages): string {
   switch (mode) {
     case "queued":
-      return "等待执行";
+      return directorCopy("等待执行", "dashboard.status.queued", "statusLabel", uiMessages);
     case "running":
-      return "AI 接管中";
+      return directorCopy("AI 接管中", "dashboard.status.running", "statusLabel", uiMessages);
     case "waiting_user":
-      return "等待确认";
+      return directorCopy("等待确认", "dashboard.status.waiting_user", "statusLabel", uiMessages);
     case "recovering":
-      return "等待恢复";
+      return directorCopy("等待恢复", "dashboard.status.recovering", "statusLabel", uiMessages);
     case "failed":
-      return "执行异常";
+      return directorCopy("执行异常", "dashboard.status.failed", "statusLabel", uiMessages);
     case "completed":
-      return "已完成";
+      return directorCopy("已完成", "dashboard.status.completed", "statusLabel", uiMessages);
     default:
-      return "暂未启动";
+      return directorCopy("暂未启动", "dashboard.status.idle", "statusLabel", uiMessages);
   }
 }
 
-function headlineForMode(mode: DirectorDashboardMode, displayState: DirectorDisplayState): string {
+function headlineForMode(mode: DirectorDashboardMode, displayState: DirectorDisplayState, uiMessages?:DirectorUiMessages): string {
   switch (mode) {
     case "queued":
-      return "等待自动导演";
+      return directorCopy("等待自动导演", "dashboard.headline.queued", "headline", uiMessages);
     case "running":
-      return "正在自动导演";
+      return directorCopy("正在自动导演", "dashboard.headline.running", "headline", uiMessages);
     case "waiting_user":
-      return "等待确认";
+      return directorCopy("等待确认", "dashboard.headline.waiting_user", "headline", uiMessages);
     case "recovering":
-      return "等待恢复";
+      return directorCopy("等待恢复", "dashboard.headline.recovering", "headline", uiMessages);
     case "failed":
-      return "执行受阻";
+      return directorCopy("执行受阻", "dashboard.headline.failed", "headline", uiMessages);
     case "completed":
-      return "导演已完成";
+      return directorCopy("导演已完成", "dashboard.headline.completed", "headline", uiMessages);
     default:
-      return displayState.headline;
+      return attachDirectorMessage(displayState.headline, "headline", displayState.uiMessages?.headline, uiMessages);
   }
 }
 
-function descriptionForMode(mode: DirectorDashboardMode, displayState: DirectorDisplayState): string {
+function descriptionForMode(mode: DirectorDashboardMode, displayState: DirectorDisplayState, uiMessages?:DirectorUiMessages): string {
   switch (mode) {
     case "queued":
-      return "任务已进入后台队列，执行器领取后会继续推进。";
+      return directorCopy("任务已进入后台队列，执行器领取后会继续推进。", "dashboard.description.queued", "description", uiMessages);
     case "running":
-      return "AI 正在后台接管这本书的开书流程。你可以继续手动操作当前项目；如果与自动导演同时改同一块内容，以最新写入结果为准。";
+      return directorCopy("AI 正在后台接管这本书的开书流程。你可以继续手动操作当前项目；如果与自动导演同时改同一块内容，以最新写入结果为准。", "dashboard.description.running", "description", uiMessages);
     case "waiting_user":
-      return "当前导演流程停在需要确认的位置。你可以先查看结果，再决定是否继续。";
+      return directorCopy("当前导演流程停在需要确认的位置。你可以先查看结果，再决定是否继续。", "dashboard.description.waiting_user", "description", uiMessages);
     case "recovering":
-      return "后台执行器连接中断后正在恢复，系统会优先从最近进度继续。";
+      return directorCopy("后台执行器连接中断后正在恢复，系统会优先从最近进度继续。", "dashboard.description.recovering", "description", uiMessages);
     case "failed":
-      return "当前导演流程停在最近一步。可以先查看执行详情，再决定是否重试或继续。";
+      return directorCopy("当前导演流程停在最近一步。可以先查看执行详情，再决定是否重试或继续。", "dashboard.description.failed", "description", uiMessages);
     case "completed":
-      return "本轮导演流程已收尾，你可以继续推进章节、查看结果，或发起下一轮自动导演。";
+      return directorCopy("本轮导演流程已收尾，你可以继续推进章节、查看结果，或发起下一轮自动导演。", "dashboard.description.completed", "description", uiMessages);
     default:
-      return displayState.description;
+      return attachDirectorMessage(displayState.description, "description", displayState.uiMessages?.description, uiMessages);
   }
 }
 
@@ -248,7 +251,7 @@ function buildCurrentAction(input: {
   task: DashboardTaskLike;
   projection: DirectorRuntimeProjection | null;
   displayState: DirectorDisplayState;
-}): string | null {
+}, uiMessages?:DirectorUiMessages): string | null {
   const staleActionProjection = Boolean(
     input.mode === "running"
     && (
@@ -262,30 +265,30 @@ function buildCurrentAction(input: {
     return input.task.lastError?.trim()
       || input.projection?.blockingReason?.trim()
       || input.projection?.lastEventSummary?.trim()
-      || "系统会从最近进度继续恢复。";
+      || directorCopy("系统会从最近进度继续恢复。", "currentAction.recovering", "currentAction", uiMessages);
   }
   if (input.mode === "running") {
     return (staleActionProjection ? null : input.projection?.currentLabel?.trim())
       || input.task.currentItemLabel?.trim()
       || input.projection?.currentAction?.trim()
-      || input.displayState.currentAction
+      || attachDirectorMessage(input.displayState.currentAction, "currentAction", input.displayState.uiMessages?.currentAction, uiMessages)
       || null;
   }
   if (input.mode === "completed") {
     return input.task.currentItemLabel?.trim()
       || input.task.checkpointSummary?.trim()
-      || input.displayState.currentAction
+      || attachDirectorMessage(input.displayState.currentAction, "currentAction", input.displayState.uiMessages?.currentAction, uiMessages)
       || input.projection?.currentLabel?.trim()
       || null;
   }
-  return input.displayState.currentAction
+  return attachDirectorMessage(input.displayState.currentAction, "currentAction", input.displayState.uiMessages?.currentAction, uiMessages)
     || input.projection?.currentLabel?.trim()
     || input.task.currentItemLabel?.trim()
     || null;
 }
 
 function action(type: DirectorDashboardAction["type"], label: string, emphasis: DirectorDashboardAction["emphasis"]): DirectorDashboardAction {
-  return { type, label, emphasis };
+  return { type, label, emphasis, labelUiMessage: findDirectorUiMessage("action."+type) };
 }
 
 function buildActions(mode: DirectorDashboardMode): {
@@ -335,6 +338,7 @@ function buildDiagnostics(input: {
     diagnostics.push({
       code: "stale_recovery_flag_ignored",
       label: "恢复标记已被实时进度覆盖",
+      labelUiMessage: findDirectorUiMessage("diagnostic.stale_recovery_flag_ignored"),
       detail: input.task.lastError ?? null,
       level: "info",
       source: "task",
@@ -352,6 +356,7 @@ function buildDiagnostics(input: {
     diagnostics.push({
       code: "stale_action_projection_ignored",
       label: "历史等待信号已被实时进度覆盖",
+      labelUiMessage: findDirectorUiMessage("diagnostic.stale_action_projection_ignored"),
       detail: input.projection?.blockedReason ?? input.projection?.detail ?? null,
       level: "info",
       source: "projection",
@@ -370,6 +375,7 @@ function buildDiagnostics(input: {
     diagnostics.push({
       code: "scope_summary",
       label: "工作区摘要",
+      labelUiMessage: findDirectorUiMessage("diagnostic.scope_summary"),
       detail: input.projection.scopeSummary,
       level: "info",
       source: "projection",
@@ -388,6 +394,8 @@ export function buildDirectorDashboardView(input: {
   latestCommand?: DashboardCommandLike;
   workerHealth?: DirectorWorkerHealthSummary | null;
 }): DirectorDashboardView {
+  const uiMessages: DirectorUiMessages = {};
+  if(input.displayState.uiMessages?.stageLabel)uiMessages.stageLabel=input.displayState.uiMessages.stageLabel;
   const mode = buildMode(input);
   const progress = buildProgress({
     mode,
@@ -401,15 +409,15 @@ export function buildDirectorDashboardView(input: {
   const requiresUserAction = mode === "waiting_user";
   return {
     mode,
-    statusLabel: statusLabel(mode),
-    headline: headlineForMode(mode, input.displayState),
-    description: descriptionForMode(mode, input.displayState),
+    statusLabel: statusLabel(mode, uiMessages),
+    headline: headlineForMode(mode, input.displayState, uiMessages),
+    description: descriptionForMode(mode, input.displayState, uiMessages),
     currentAction: buildCurrentAction({
       mode,
       task: input.task,
       projection: input.projection,
       displayState: input.displayState,
-    }),
+    }, uiMessages),
     progressPercent: progress.percent,
     progressSource: progress.source,
     requiresUserAction,
@@ -432,6 +440,7 @@ export function buildDirectorDashboardView(input: {
       mode,
       liveRunning,
     }),
+    uiMessages,
     sourceTrace: {
       taskStatus: input.task.status,
       projectionStatus: input.projection?.status ?? null,

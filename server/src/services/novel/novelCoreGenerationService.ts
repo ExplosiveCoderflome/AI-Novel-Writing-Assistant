@@ -52,7 +52,7 @@ export interface ChapterStreamProductionPort {
 
 const sharedChapterStreamProductionPort: ChapterStreamProductionPort = {
   async createChapterStream(novelId, chapterId, options = {}) {
-    const { getSharedNovelServices } = await import("./application/sharedNovelServices");
+    const { getSharedNovelServices } = await import("./application/sharedNovelServices.js");
     return getSharedNovelServices().createChapterStream(novelId, chapterId, options);
   },
 };

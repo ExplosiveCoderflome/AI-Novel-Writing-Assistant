@@ -1,4 +1,4 @@
-import type { ChapterEditorDiffChunk } from "../novel";
+import type { ChapterEditorDiffChunk } from "../novel.js";
 
 /** Editor coordinates are UTF-16 offsets in this exact text, never a trimmed copy. */
 export function normalizeChapterText(text: string | null | undefined): string {

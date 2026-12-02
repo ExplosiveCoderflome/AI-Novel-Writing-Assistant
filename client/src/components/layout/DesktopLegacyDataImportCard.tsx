@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +36,7 @@ export default function DesktopLegacyDataImportCard({
   forceVisible = false,
   compact = false,
 }: DesktopLegacyDataImportCardProps) {
+  useUiTranslation("layout");
   const isSupportedDesktop = APP_RUNTIME === "desktop" && APP_RUNTIME_IS_PACKAGED;
   const [snapshot, setSnapshot] = useState<DesktopDataImportSnapshot | null>(null);
   const [isLoadingSnapshot, setIsLoadingSnapshot] = useState(false);
@@ -102,30 +105,23 @@ export default function DesktopLegacyDataImportCard({
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle>{title}</CardTitle>
           <Badge variant="outline">Desktop</Badge>
-          {snapshot?.currentDatabaseLikelyFresh ? <Badge variant="outline">当前桌面库看起来是空的</Badge> : null}
+          {snapshot?.currentDatabaseLikelyFresh ? <Badge variant="outline">{uiI18n.t("currentDatabaseLooksEmpty", {ns: "layout"})}</Badge> : null}
         </div>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {snapshot?.suggestedSourcePath ? (
-          <div className="rounded-md border border-dashed bg-background/70 p-3 text-sm text-muted-foreground">
-            已检测到旧库：{snapshot.suggestedSourcePath}
-            {snapshot.suggestedSourceLabel ? ` (${snapshot.suggestedSourceLabel})` : ""}
-          </div>
+          <div className="rounded-md border border-dashed bg-background/70 p-3 text-sm text-muted-foreground"><UiText namespace="layout" messageKey="legacyDatabaseDetected" values={{suggestedSourcePath: (snapshot.suggestedSourcePath), value2: (snapshot.suggestedSourceLabel ? ` (${snapshot.suggestedSourceLabel})` : "")}} /></div>
         ) : null}
 
-        <div className="rounded-md border border-dashed bg-background/70 p-3 text-sm text-muted-foreground">
-          导入前会自动备份当前桌面数据库到：{snapshot?.backupDirectory ?? "-"}
-        </div>
+        <div className="rounded-md border border-dashed bg-background/70 p-3 text-sm text-muted-foreground"><UiText namespace="layout" messageKey="autoBackupBeforeImport" values={{value1: (snapshot?.backupDirectory ?? "-")}} /></div>
 
-        <div className="text-xs text-muted-foreground">
-          导入前请先关闭旧的 web/开发版进程，避免同一份 SQLite 文件还在被写入。
-        </div>
+        <div className="text-xs text-muted-foreground">{uiI18n.t("closeOldProcessesBeforeImport", {ns: "layout"})}</div>
 
         <div className="flex flex-wrap gap-3">
           {hasSuggestedSource ? (
             <Button onClick={() => void importData(true)} disabled={isImporting || isLoadingSnapshot}>
-              {isImporting ? "Preparing..." : "导入检测到的旧数据"}
+              {isImporting ? "Preparing..." : uiI18n.t("importDetectedLegacyData", {ns: "layout"})}
             </Button>
           ) : null}
           <Button
@@ -133,7 +129,7 @@ export default function DesktopLegacyDataImportCard({
             onClick={() => void importData(false)}
             disabled={isImporting || isLoadingSnapshot}
           >
-            {isImporting ? "Preparing..." : hasSuggestedSource ? "选择其他 dev.db" : "选择旧 dev.db 导入"}
+            {isImporting ? "Preparing..." : hasSuggestedSource ? uiI18n.t("chooseOtherDevDb", {ns: "layout"}) : uiI18n.t("chooseLegacyDevDbImport", {ns: "layout"})}
           </Button>
         </div>
       </CardContent>

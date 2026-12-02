@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -235,6 +237,7 @@ function ProjectCard({
   busyId: string;
   onImport: (p: ComicProject) => void;
 }) {
+  useUiTranslation("comic");
   const busy = busyId === project.id;
   return (
     <Card className="rounded-lg">
@@ -245,17 +248,13 @@ function ProjectCard({
             <Badge variant="secondary">{SOURCE_LABELS[project.sourceType]}</Badge>
             <Badge variant={statusBadgeVariant(project.status)}>{statusLabel(project.status)}</Badge>
           </div>
-          <CardDescription>
-            {project._count?.episodes ?? 0} 话 · {project._count?.characters ?? 0} 角色
-            {project.sourceBundle ? " · 已导入内容源" : ""}
-          </CardDescription>
+          <CardDescription><UiText namespace="comic" messageKey="projectAssetSummary" values={{value1: (project._count?.episodes ?? 0), value2: (project._count?.characters ?? 0), value3: (project.sourceBundle ? (" " + uiI18n.t("contentSourceImportedSuffix", {ns: "comic"})) : "")}} /></CardDescription>
         </div>
       </CardHeader>
       <CardContent className="flex flex-wrap gap-2">
         <Button asChild type="button" size="sm">
           <Link to={`/comic/projects/${project.id}`}>
-            打开工作台
-            <ArrowRight className="h-4 w-4" />
+            {uiI18n.t("openWorkspace", {ns: "comic"})}<ArrowRight className="h-4 w-4" />
           </Link>
         </Button>
         {!project.sourceBundle && project.sourceType === "novel_import" && (
@@ -267,8 +266,7 @@ function ProjectCard({
             onClick={() => onImport(project)}
           >
             <Layers3 className="h-4 w-4" />
-            导入内容源
-          </Button>
+            {uiI18n.t("importContentSource", {ns: "comic"})}</Button>
         )}
       </CardContent>
     </Card>
@@ -278,6 +276,7 @@ function ProjectCard({
 // ─── Wizard ───────────────────────────────────────────────────────────────────
 
 function CreateWizard({ onCreated }: { onCreated: (id: string) => void }) {
+  useUiTranslation("comic");
   const [step, setStep] = useState(0);
   const [form, setForm] = useState({
     title: "",
@@ -330,7 +329,7 @@ function CreateWizard({ onCreated }: { onCreated: (id: string) => void }) {
   return (
     <Card className="max-w-xl">
       <CardHeader>
-        <CardTitle className="text-base">新建漫画项目</CardTitle>
+        <CardTitle className="text-base">{uiI18n.t("newComicProject", {ns: "comic"})}</CardTitle>
         <div className="flex gap-2 pt-1">
           {WIZARD_STEPS.map((s, i) => (
             <span
@@ -346,15 +345,15 @@ function CreateWizard({ onCreated }: { onCreated: (id: string) => void }) {
         {step === 0 && (
           <>
             <div className="space-y-1">
-              <label className="text-sm font-medium">项目标题</label>
+              <label className="text-sm font-medium">{uiI18n.t("projectTitleLabel", {ns: "comic"})}</label>
               <Input
-                placeholder="漫画标题"
+                placeholder={uiI18n.t("comicTitlePlaceholder", {ns: "comic"})}
                 value={form.title}
                 onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
               />
             </div>
             <div className="space-y-1">
-              <label className="text-sm font-medium">内容来源</label>
+              <label className="text-sm font-medium">{uiI18n.t("contentSourceLabel", {ns: "comic"})}</label>
               <div className="flex flex-wrap gap-2">
                 {(Object.keys(SOURCE_LABELS) as ComicSourceType[]).filter(t => t !== "comic_import").map((t) => (
                   <button
@@ -375,25 +374,25 @@ function CreateWizard({ onCreated }: { onCreated: (id: string) => void }) {
           <>
             {form.sourceType === "novel_import" && (
               <div className="space-y-1">
-                <label className="text-sm font-medium">选择小说</label>
+                <label className="text-sm font-medium">{uiI18n.t("selectNovelLabel", {ns: "comic"})}</label>
                 <SelectControl
                   className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                   value={form.sourceRef}
                   onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setForm((f) => ({ ...f, sourceRef: e.target.value }))}
                 >
-                  <option value="">—— 选择小说 ——</option>
+                  <option value="">{uiI18n.t("selectNovelPlaceholder", {ns: "comic"})}</option>
                   {novels?.data?.items?.map((n) => (
-                    <option key={n.id} value={n.id}>{n.title ?? "未命名"}</option>
+                    <option key={n.id} value={n.id}>{n.title ?? uiI18n.t("untitledLabel", {ns: "comic"})}</option>
                   ))}
                 </SelectControl>
               </div>
             )}
             {form.sourceType === "original" && (
               <div className="space-y-1">
-                <label className="text-sm font-medium">故事灵感</label>
+                <label className="text-sm font-medium">{uiI18n.t("storyInspirationLabel", {ns: "comic"})}</label>
                 <textarea
                   className="w-full rounded-md border bg-background px-3 py-2 text-sm resize-y min-h-[120px]"
-                  placeholder="简短描述故事的核心设定、主角和大方向（200-800 字）…"
+                  placeholder={uiI18n.t("storyInspirationPlaceholder", {ns: "comic"})}
                   rows={6}
                   value={form.inspiration}
                   onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setForm((f) => ({ ...f, inspiration: e.target.value }))}
@@ -402,10 +401,10 @@ function CreateWizard({ onCreated }: { onCreated: (id: string) => void }) {
             )}
             {form.sourceType === "text_import" && (
               <div className="space-y-1">
-                <label className="text-sm font-medium">粘贴原文</label>
+                <label className="text-sm font-medium">{uiI18n.t("pasteOriginalTextLabel", {ns: "comic"})}</label>
                 <textarea
                   className="w-full rounded-md border bg-background px-3 py-2 text-sm resize-y min-h-[160px]"
-                  placeholder="粘贴完整小说原文（最多 20 万字）…"
+                  placeholder={uiI18n.t("pasteNovelTextPlaceholder", {ns: "comic"})}
                   rows={8}
                   value={form.rawText}
                   onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setForm((f) => ({ ...f, rawText: e.target.value }))}
@@ -418,8 +417,8 @@ function CreateWizard({ onCreated }: { onCreated: (id: string) => void }) {
         {step === 2 && (
           <div className="space-y-3">
             <div>
-              <label className="text-sm font-medium">漫画形态</label>
-              <p className="text-xs text-muted-foreground mt-0.5">选择漫画的版式风格，影响构图和阅读方式</p>
+              <label className="text-sm font-medium">{uiI18n.t("comicFormatLabel", {ns: "comic"})}</label>
+              <p className="text-xs text-muted-foreground mt-0.5">{uiI18n.t("comicFormatDescription", {ns: "comic"})}</p>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {COMIC_FORMATS.map((fmt) => {
@@ -450,7 +449,7 @@ function CreateWizard({ onCreated }: { onCreated: (id: string) => void }) {
 
         {step === 3 && (
           <div className="space-y-2">
-            <label className="text-sm font-medium">画风预设</label>
+            <label className="text-sm font-medium">{uiI18n.t("artStylePresetsLabel", {ns: "comic"})}</label>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {STYLE_PRESETS.map((p) => (
                 <button
@@ -473,18 +472,14 @@ function CreateWizard({ onCreated }: { onCreated: (id: string) => void }) {
             size="sm"
             disabled={step === 0}
             onClick={() => setStep((s) => s - 1)}
-          >
-            上一步
-          </Button>
+          >{uiI18n.t("previousStep", {ns: "comic"})}</Button>
           {step < WIZARD_STEPS.length - 1 ? (
             <Button
               type="button"
               size="sm"
               disabled={!canNext()}
               onClick={() => setStep((s) => s + 1)}
-            >
-              下一步
-            </Button>
+            >{uiI18n.t("nextStep", {ns: "comic"})}</Button>
           ) : (
             <Button
               type="button"
@@ -492,7 +487,7 @@ function CreateWizard({ onCreated }: { onCreated: (id: string) => void }) {
               disabled={createMut.isPending || !canNext()}
               onClick={handleSubmit}
             >
-              {createMut.isPending ? "创建中…" : "创建项目"}
+              {createMut.isPending ? uiI18n.t("creatingStatus", {ns: "comic"}) : uiI18n.t("createProject", {ns: "comic"})}
             </Button>
           )}
         </div>
@@ -504,6 +499,7 @@ function CreateWizard({ onCreated }: { onCreated: (id: string) => void }) {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function ComicWorkspacePage() {
+  useUiTranslation("comic");
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [showWizard, setShowWizard] = useState(false);
@@ -530,16 +526,12 @@ export default function ComicWorkspacePage() {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
             <SquareStack className="h-6 w-6 text-primary" />
-            漫画改编工作台
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            将小说或原创故事一键生成条漫分格脚本与图像
-          </p>
+            {uiI18n.t("comicAdaptationWorkspace", {ns: "comic"})}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{uiI18n.t("comicAdaptationSubtitle", {ns: "comic"})}</p>
         </div>
         <Button type="button" onClick={() => setShowWizard((v) => !v)}>
           <Plus className="h-4 w-4" />
-          新建项目
-        </Button>
+          {uiI18n.t("newProject", {ns: "comic"})}</Button>
       </div>
 
       <ComicImageGenerationNotice />
@@ -555,18 +547,17 @@ export default function ComicWorkspacePage() {
       )}
 
       {isLoading && (
-        <div className="py-12 text-center text-muted-foreground text-sm">加载中…</div>
+        <div className="py-12 text-center text-muted-foreground text-sm">{uiI18n.t("loadingStatus", {ns: "comic"})}</div>
       )}
 
       {!isLoading && projects.length === 0 && !showWizard && (
         <Card className="py-16 text-center">
           <CardContent className="flex flex-col items-center gap-4">
             <FilePen className="h-10 w-10 text-muted-foreground/40" />
-            <p className="text-muted-foreground">还没有漫画项目，点击「新建项目」开始</p>
+            <p className="text-muted-foreground">{uiI18n.t("noComicProjectsHint", {ns: "comic"})}</p>
             <Button type="button" onClick={() => setShowWizard(true)}>
               <Plus className="h-4 w-4" />
-              新建项目
-            </Button>
+              {uiI18n.t("newProject", {ns: "comic"})}</Button>
           </CardContent>
         </Card>
       )}

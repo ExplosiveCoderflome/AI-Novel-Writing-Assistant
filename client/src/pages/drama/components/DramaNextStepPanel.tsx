@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
   CheckCircle2,
   Download,
@@ -198,6 +200,7 @@ function buildNextStep(project: DramaProjectDetail): NextStep {
 }
 
 function StepIcon({ icon }: { icon: NextStep["icon"] }) {
+  useUiTranslation("drama");
   const className = "h-4 w-4";
   if (icon === "source") return <Layers3 className={className} />;
   if (icon === "strategy") return <Sparkles className={className} />;
@@ -225,6 +228,7 @@ export function DramaNextStepPanel(props: {
   onCreateProviderTask: (prompt: DramaVideoPrompt) => void;
   onExportMarkdown: () => void;
 }) {
+  useUiTranslation("drama");
   const step = buildNextStep(props.project);
   const runStep = () => {
     props.onSetTab(step.tab);
@@ -249,20 +253,20 @@ export function DramaNextStepPanel(props: {
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle className="text-lg">{step.title}</CardTitle>
-            <Badge variant="outline">{props.project.targetEpisodes} 集项目</Badge>
+            <Badge variant="outline"><UiText namespace="drama" messageKey="episodeProject" values={{targetEpisodes: (props.project.targetEpisodes)}} /></Badge>
           </div>
           <CardDescription>{step.description}</CardDescription>
         </div>
         <Button type="button" disabled={props.busy} onClick={runStep}>
           <StepIcon icon={step.icon} />
-          {props.busy ? "处理中..." : step.button}
+          {props.busy ? uiI18n.t("processing", {ns: "drama"}) : step.button}
         </Button>
       </CardHeader>
       <CardContent className="flex flex-wrap gap-2 text-sm text-muted-foreground">
-        <span>已整理素材：{props.project.sourceBundle ? "是" : "否"}</span>
-        <span>策略：{props.project.strategy ? "已生成" : "未生成"}</span>
-        <span>分集：{props.project.episodes?.length ?? 0} 集</span>
-        <span>当前视频提示词：{(props.project.videoPrompts ?? []).filter(isActiveVideoPrompt).length} 条</span>
+        <span><UiText namespace="drama" messageKey="sourceBundleReadySummary" values={{value1: (props.project.sourceBundle ? uiI18n.t("yes", {ns: "drama"}) : uiI18n.t("no", {ns: "drama"}))}} /></span>
+        <span><UiText namespace="drama" messageKey="strategyReadySummary" values={{value1: (props.project.strategy ? uiI18n.t("generated", {ns: "drama"}) : uiI18n.t("notGenerated", {ns: "drama"}))}} /></span>
+        <span><UiText namespace="drama" messageKey="episodeCount" values={{value1: (props.project.episodes?.length ?? 0)}} /></span>
+        <span><UiText namespace="drama" messageKey="currentVideoPromptCount" values={{length: ((props.project.videoPrompts ?? []).filter(isActiveVideoPrompt).length)}} /></span>
       </CardContent>
     </Card>
   );

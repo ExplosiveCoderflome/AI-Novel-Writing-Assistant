@@ -10,6 +10,8 @@ import DesktopBrandMark from "@/components/layout/DesktopBrandMark";
 import LiveExecutionDialog from "@/components/liveExecution/LiveExecutionDialog";
 import ProjectHomepageLink from "@/components/layout/ProjectHomepageLink";
 import ThemeToggle from "@/components/theme/ThemeToggle";
+import LanguageSelect from "@/components/i18n/LanguageSelect";
+import { useTranslation } from "@/i18n";
 import DesktopReleaseNotesDialog from "@/components/layout/DesktopReleaseNotesDialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +26,7 @@ interface NavbarProps {
 }
 
 export default function Navbar(props: NavbarProps) {
+  const { t } = useTranslation("navigation");
   const { workspaceNavMode, onWorkspaceNavModeChange } = props;
   const { openModelSettings } = useCreationSetup();
   const location = useLocation();
@@ -45,12 +48,12 @@ export default function Navbar(props: NavbarProps) {
     <>
     <header className="flex h-16 min-w-0 items-center justify-between gap-3 border-b bg-background px-4 sm:px-6">
       <div className="flex min-w-0 items-center gap-2">
-        <button type="button" aria-label="工作台标识" onClick={handleBrandClick} className="shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <button type="button" aria-label={t("brandLabel")} onClick={handleBrandClick} className="shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <DesktopBrandMark className="h-8 w-8 shrink-0 drop-shadow-none" />
         </button>
         <div className="flex min-w-0 flex-col leading-tight">
           <div className="flex min-w-0 items-center gap-1.5">
-            <span className="min-w-0 truncate text-sm font-semibold">AI 小说创作工作台</span>
+            <span className="min-w-0 truncate text-sm font-semibold">{t("brand")}</span>
             <AppVersionBadge />
             <DesktopReleaseNotesDialog />
             <ProjectHomepageLink />
@@ -68,11 +71,12 @@ export default function Navbar(props: NavbarProps) {
             className={useMobileAutoDirectorShell ? AUTO_DIRECTOR_MOBILE_CLASSES.navbarWorkspaceToggle : undefined}
             onClick={() => onWorkspaceNavModeChange?.(workspaceNavMode === "workspace" ? "project" : "workspace")}
           >
-            {workspaceNavMode === "workspace" ? "项目导航" : "创作导航"}
+            {workspaceNavMode === "workspace" ? t("projectNavigation") : t("writingNavigation")}
           </Button>
         ) : null}
         <LiveExecutionDialog />
         <ThemeToggle />
+        <LanguageSelect compact />
         <Button
           type="button"
           size="sm"
@@ -81,7 +85,7 @@ export default function Navbar(props: NavbarProps) {
           onClick={openModelSettings}
         >
           <SlidersHorizontal className="h-4 w-4" />
-          <span className="hidden lg:inline">模型设置</span>
+          <span className="hidden lg:inline">{t("modelSettings")}</span>
         </Button>
         <div className={useMobileAutoDirectorShell ? AUTO_DIRECTOR_MOBILE_CLASSES.navbarModelSelector : undefined}>
           <LLMSelector

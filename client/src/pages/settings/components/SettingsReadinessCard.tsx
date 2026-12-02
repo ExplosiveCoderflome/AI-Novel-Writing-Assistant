@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Link } from "react-router-dom";
 import { ArrowRight, CheckCircle2, CircleAlert, CircleDashed, Loader2 } from "lucide-react";
 import type {
@@ -119,6 +120,7 @@ export function buildSettingsReadinessItems(input: {
 export default function SettingsReadinessCard(props: {
   items: SettingsReadinessItem[];
 }) {
+  useUiTranslation("settingsPages");
   const { items } = props;
   const modelItem = items.find((item) => item.key === "model");
   const routesItem = items.find((item) => item.key === "routes");
@@ -136,10 +138,8 @@ export default function SettingsReadinessCard(props: {
     <Card className="min-w-0 overflow-hidden border-primary/20 bg-primary/5">
       <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 space-y-1">
-          <CardTitle>创作可用性检查</CardTitle>
-          <CardDescription className={AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}>
-            先确认开始写小说必需的模型和路由是否可用；知识库属于增强项，可以稍后再补。
-          </CardDescription>
+          <CardTitle>{uiI18n.t("writingReadinessCheck", {ns: "settingsPages"})}</CardTitle>
+          <CardDescription className={AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}>{uiI18n.t("checkTheModelsAndRoutesRequiredToStartA", {ns: "settingsPages"})}</CardDescription>
         </div>
         <Button asChild className={AUTO_DIRECTOR_MOBILE_CLASSES.fullWidthAction}>
           <Link to={primaryAction.to}>
@@ -170,7 +170,7 @@ export default function SettingsReadinessCard(props: {
         <div className={`text-sm ${canStart ? "text-emerald-700" : "text-muted-foreground"} ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
           {canStart
             ? "可以开始创作，也可以先到模型路由页检测连接。"
-            : "先处理标记为“需要处理”的项目，完成后再进入自动导演或章节生产会更稳。"}
+            : uiI18n.t("addressItemsMarkedNeedsAttentionBeforeStartingTheAi", {ns: "settingsPages"})}
         </div>
       </CardContent>
     </Card>

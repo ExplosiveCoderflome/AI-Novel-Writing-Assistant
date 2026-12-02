@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import { ChevronDown, ChevronRight, FolderTree } from "lucide-react";
 
@@ -30,6 +31,7 @@ function AssetTreeRow<Node extends AssetTreeNode>({
   selectedId,
   onSelect,
 }: AssetTreeRowProps<Node>) {
+  useUiTranslation("assetLibrary");
   const [expanded, setExpanded] = useState(depth === 0);
   const hasChildren = node.children.length > 0;
   const selected = selectedId === node.id;
@@ -51,7 +53,7 @@ function AssetTreeRow<Node extends AssetTreeNode>({
             if (hasChildren) setExpanded((value) => !value);
             else onSelect(node.id);
           }}
-          aria-label={hasChildren ? `${expanded ? "折叠" : "展开"}「${node.name}」` : `选择「${node.name}」`}
+          aria-label={hasChildren ? `${expanded ? uiI18n.t("collapseTree", {ns: "assetLibrary"}) : uiI18n.t("expandTree", {ns: "assetLibrary"})}「${node.name}」` : uiI18n.t("selectName", {ns: "assetLibrary", name: uiTextValue((node.name), "template")})}
         >
           {hasChildren ? (
             expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />
@@ -104,6 +106,7 @@ export default function AssetTreeNavigator<Node extends AssetTreeNode>({
   ariaLabel,
   viewportClassName,
 }: AssetTreeNavigatorProps<Node>) {
+  useUiTranslation("assetLibrary");
   return (
     <div className="border-b border-border/70 bg-muted/15 lg:border-b-0 lg:border-r">
       <div className="flex h-12 items-center justify-between border-b border-border/70 px-4">

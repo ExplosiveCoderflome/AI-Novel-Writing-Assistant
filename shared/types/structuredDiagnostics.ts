@@ -1,4 +1,4 @@
-import type { LlmOutputBudgetTrace } from "./llmUsage";
+import type { LlmOutputBudgetTrace } from "./llmUsage.js";
 
 export type StructuredFailureReason =
   | "empty_response" | "reasoning_budget_exhausted" | "output_budget_exhausted"

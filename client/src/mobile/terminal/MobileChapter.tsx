@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Chapter } from "@ai-novel/shared/types/novel";
@@ -6,6 +8,7 @@ import { useChapterDraft } from "@/pages/novels/components/chapterEditor/documen
 import { Button } from "@/components/ui/button";
 
 export function MobileChapter({ novelId, chapter }: { novelId: string; chapter: Chapter }) {
+  useUiTranslation("mobile");
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -24,15 +27,15 @@ export function MobileChapter({ novelId, chapter }: { novelId: string; chapter: 
     finally { setSaving(false); }
   }
   return <article className="space-y-4 border-t pt-5">
-    <h2 className="text-lg font-semibold">第 {chapter.order} 章 · {chapter.title}</h2>
-    <p className="text-xs text-muted-foreground">{chapter.content?.trim() ? `${chapter.content.length} 字` : "正文待生成"}</p>
-    {draft.restored || draft.isDirty ? <p role="status" className="text-sm text-muted-foreground">本机有未保存的正文修改，可点“小改正文”继续编辑。</p> : null}
-    {draft.storageError ? <p role="alert" className="text-sm text-destructive">本机草稿保存失败，请保持页面打开并保存正文。</p> : null}
-    {draft.hasExternalChange ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>已保存正文发生变化，请核对修改后载入新正文。</p><Button variant="outline" onClick={() => { if (window.confirm("载入新正文会替换本机未保存的修改，是否继续？")) draft.loadSavedVersion(); }}>载入已保存正文</Button></div> : null}
+    <h2 className="text-lg font-semibold"><UiText namespace="mobile" messageKey="chapterOrderWithTitle" values={{order: (chapter.order), title: (chapter.title)}} /></h2>
+    <p className="text-xs text-muted-foreground">{chapter.content?.trim() ? uiI18n.t("characterCount", {ns: "mobile", length: uiTextValue((chapter.content.length), "template")}) : uiI18n.t("manuscriptPendingGeneration", {ns: "mobile"})}</p>
+    {draft.restored || draft.isDirty ? <p role="status" className="text-sm text-muted-foreground">{uiI18n.t("unsavedLocalDraftNotice", {ns: "mobile"})}</p> : null}
+    {draft.storageError ? <p role="alert" className="text-sm text-destructive">{uiI18n.t("localDraftSaveFailed", {ns: "mobile"})}</p> : null}
+    {draft.hasExternalChange ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{uiI18n.t("savedManuscriptChanged", {ns: "mobile"})}</p><Button variant="outline" onClick={() => { if (window.confirm("载入新正文会替换本机未保存的修改，是否继续？")) draft.loadSavedVersion(); }}>{uiI18n.t("loadSavedManuscript", {ns: "mobile"})}</Button></div> : null}
     {editing ? <>
-      <textarea aria-label="章节正文" className="min-h-[60dvh] w-full rounded-md border bg-background p-3 text-base leading-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={draft.contentDraft} disabled={saving} onChange={event => draft.setContentDraft(event.target.value)} />
+      <textarea aria-label={uiI18n.t("chapterManuscript", {ns: "mobile"})} className="min-h-[60dvh] w-full rounded-md border bg-background p-3 text-base leading-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={draft.contentDraft} disabled={saving} onChange={event => draft.setContentDraft(event.target.value)} />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <div className="sticky bottom-20 flex gap-3 bg-background py-3"><Button onClick={() => void save()} disabled={saving || !draft.isDirty || draft.hasExternalChange}>{saving ? "保存中…" : "保存正文"}</Button><Button variant="ghost" disabled={saving} onClick={() => setEditing(false)}>返回阅读</Button></div>
-    </> : <><div className="whitespace-pre-wrap break-words text-base leading-8">{chapter.content || "AI 保存正文后可在这里阅读。"}</div><Button variant="outline" onClick={() => setEditing(true)}>小改正文</Button></>}
+      <div className="sticky bottom-20 flex gap-3 bg-background py-3"><Button onClick={() => void save()} disabled={saving || !draft.isDirty || draft.hasExternalChange}>{saving ? uiI18n.t("savingEllipsis", {ns: "mobile"}) : uiI18n.t("saveManuscript", {ns: "mobile"})}</Button><Button variant="ghost" disabled={saving} onClick={() => setEditing(false)}>{uiI18n.t("backToReading", {ns: "mobile"})}</Button></div>
+    </> : <><div className="whitespace-pre-wrap break-words text-base leading-8">{chapter.content || uiI18n.t("readAfterAiSaves", {ns: "mobile"})}</div><Button variant="outline" onClick={() => setEditing(true)}>{uiI18n.t("quickEdit", {ns: "mobile"})}</Button></>}
   </article>;
 }

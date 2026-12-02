@@ -1,0 +1,21 @@
+export default {
+  required: "不能为空。",
+  text: "必须是文本。",
+  number: "必须是数字。",
+  boolean: "必须是布尔值。",
+  minItems: "至少需要 {{minimum}} 项。",
+  minString: "至少 {{minimum}} 个字符。",
+  minNumber: "不能小于 {{minimum}}。",
+  maxItems: "最多只能填写 {{maximum}} 项。",
+  maxString: "不能超过 {{maximum}} 个字符。",
+  maxNumber: "不能大于 {{maximum}}。",
+  fieldMessage: "{{path}}：{{message}}",
+  itemIndex: "第 {{index}} 项",
+  fields: {
+    id: "项目 ID", field: "字段", provider: "模型提供商", model: "模型", temperature: "温度",
+    storyInput: "故事想法输入", expansion: "故事引擎原型", decomposition: "推进与兑现摘要", constraints: "叙事规则", lockedFields: "锁定字段", state: "故事状态",
+    expanded_premise: "扩展前提", protagonist_core: "主角核心", conflict_engine: "冲突引擎", conflict_layers: "冲突层", external: "外部压迫", internal: "内部崩塌", relational: "关系压力",
+    mystery_box: "核心未知", emotional_line: "情绪线", setpiece_seeds: "高张力场面种子", tone_reference: "氛围参考", selling_point: "卖点", core_conflict: "核心冲突", main_hook: "主钩子",
+    progression_loop: "推进循环", growth_path: "成长路径", major_payoffs: "关键兑现点", ending_flavor: "结局风味", currentPhase: "当前阶段", progress: "进度", protagonistState: "主角当前处境",
+  },
+} as const;

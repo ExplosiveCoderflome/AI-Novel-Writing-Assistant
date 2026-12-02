@@ -19,11 +19,11 @@ export interface RagConnectionTestDependencies {
 
 const defaults: RagConnectionTestDependencies = {
   async getProvider(provider) {
-    const { prisma } = await import("../../../db/prisma");
+    const { prisma } = await import("../../../db/prisma.js");
     return prisma.aPIKey.findUnique({ where: { provider }, select: { key: true, baseURL: true, isActive: true } });
   },
   async getQdrantConnection() {
-    const { prisma } = await import("../../../db/prisma");
+    const { prisma } = await import("../../../db/prisma.js");
     const settings = await prisma.appSetting.findMany({
       where: { key: { in: ["rag.qdrantUrl", "rag.qdrantApiKey"] } },
       select: { key: true, value: true },

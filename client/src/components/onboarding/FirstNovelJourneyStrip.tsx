@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, Compass } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -5,6 +7,7 @@ import { getFirstNovelOnboarding } from "@/api/onboarding";
 import { queryKeys } from "@/api/queryKeys";
 
 export default function FirstNovelJourneyStrip() {
+  useUiTranslation("onboarding");
   const query = useQuery({
     queryKey: queryKeys.onboarding.firstNovel,
     queryFn: getFirstNovelOnboarding,
@@ -26,14 +29,14 @@ export default function FirstNovelJourneyStrip() {
         </span>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold">第一本书向导</span>
-            <span className="text-xs text-muted-foreground">{journey.completedCount}/{journey.totalCount} 步完成</span>
+            <span className="text-sm font-semibold">{uiI18n.t("firstNovelGuide", {ns: "onboarding"})}</span>
+            <span className="text-xs text-muted-foreground"><UiText namespace="onboarding" messageKey="stepsCompletedCount" values={{completedCount: (journey.completedCount), totalCount: (journey.totalCount)}} /></span>
           </div>
           <p className="mt-1 truncate text-xs text-muted-foreground">{journey.headline}</p>
         </div>
       </div>
       <div className="flex items-center gap-3">
-        <div className="flex gap-1" aria-label={`已完成 ${journey.completedCount} 个步骤`}>
+        <div className="flex gap-1" aria-label={uiI18n.t("stepsCompleted", {ns: "onboarding", completedCount: uiTextValue((journey.completedCount), "template")})}>
           {journey.milestones.map((milestone) => (
             <span
               key={milestone.key}

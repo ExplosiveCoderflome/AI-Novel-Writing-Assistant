@@ -1,0 +1,15 @@
+export default {
+  "taskStatusSummary": "任务状态摘要",
+  "afterExecutionConsequence": "执行后：{{consequence}}",
+  "stopping": "正在停止…",
+  "stop": "停止",
+  "delete": "删除",
+  "stopTaskBeforeDeleting": "请先到来源页面停止任务，再删除记录",
+  "deleteThisRecord": "删除此记录",
+  "stopTaskBeforeDeleteHint": "请先停止任务再删除",
+  "deleteRecordConfirmTitle": "删除这条记录？",
+  "deleteRecordConfirmDescription": "“{{title}}”将从列表移除。已保存的小说、章节、分析内容和来源资料会保留。",
+  "keepRecord": "保留记录",
+  "deleting": "正在删除…",
+  "confirmDelete": "确认删除",
+} as const;

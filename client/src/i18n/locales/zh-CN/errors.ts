@@ -1,0 +1,15 @@
+export default {
+  networkUnavailable: "网络连接失败，请检查网络后重试。",
+  accessFailed: "连接失败，请重新输入访问令牌。",
+  serviceUnavailable: "无法连接创作服务，请检查地址后重试。",
+  tokenRequired: "请输入有效的访问令牌。",
+  bodyTooLarge: "请求体过大，请缩短文本或分段上传。",
+  serverError: "服务器错误，请稍后重试。",
+  validationFailed: "请求参数校验失败。",
+  requestFailed: "请求失败。",
+  requestStatus: "请求失败，状态码 {{status}}",
+  streamFailed: "流式请求失败。",
+  openSourcePage: "打开创作页面",
+  upstreamConnection: "无法连接到 {{target}}（{{code}}）。请检查该提供商的网络连通性，或切换到其它可用模型提供商。",
+  upstreamConnectionUnknown: "无法连接上游模型服务。请检查该提供商的网络连通性，或切换到其它可用模型提供商。",
+} as const;

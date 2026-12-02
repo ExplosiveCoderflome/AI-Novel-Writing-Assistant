@@ -1,3 +1,5 @@
+import {flowStageText,flowStepText} from "../presentation";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useCallback, useEffect, useReducer, useRef, type RefObject } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from "lucide-react";
 import { ManuscriptFigure } from "../ManuscriptFigure";
@@ -35,32 +37,33 @@ export function useBookTour(surface: RefObject<HTMLElement | null>) {
 
 type Tour = ReturnType<typeof useBookTour>;
 export function TourDesk({ tour, read }: { tour: Tour; read: (id: string) => void }) {
+  useUiTranslation("promptWorkbench");
   const playButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { playButton.current?.focus({ preventScroll: true }); }, []);
   if (!tour.current || tour.index === null) return null;
   const { stage, step } = tour.current;
   const index = tour.index;
-  const playLabel = tour.playing ? "暂停导览" : index === lastStop ? "重新播放主线" : "继续导览";
-  return <section className="book-tour-desk" data-stage={stage.id} aria-label="主线导览">
+  const playLabel = tour.playing ? uiI18n.t("flowPauseTour",{ns:"promptWorkbench"}) : index === lastStop ? uiI18n.t("flowReplayTheWorkflowTour",{ns:"promptWorkbench"}) : uiI18n.t("flowContinueTour",{ns:"promptWorkbench"});
+  return <section className="book-tour-desk" data-stage={stage.id} aria-label={uiI18n.t("flowMainWorkflowTour", {ns: "promptWorkbench"})}>
     <div className="tour-figure"><ManuscriptFigure id={step.id} /></div>
     <div className="tour-copy" aria-live={tour.playing ? "off" : "polite"}>
-      <div className="tour-location">{stage.title}<span>{index + 1} / {tourStops.length}</span></div>
-      <strong>{step.title}</strong><p>{step.output}</p>
+      <div className="tour-location">{flowStageText(stage)}<span>{index + 1} / {tourStops.length}</span></div>
+      <strong>{flowStepText(step)}</strong><p>{flowStepText(step,"output")}</p>
     </div>
     <div className="tour-controls">
-      <button type="button" onClick={() => tour.seek(index - 1)} disabled={index === 0} aria-label="上一步" title="上一步"><ChevronLeft /></button>
+      <button type="button" onClick={() => tour.seek(index - 1)} disabled={index === 0} aria-label={uiI18n.t("flowPreviousStep", {ns: "promptWorkbench"})} title={uiI18n.t("flowPreviousStep", {ns: "promptWorkbench"})}><ChevronLeft /></button>
       <button type="button" ref={playButton} className="tour-play" onClick={tour.toggle} aria-label={playLabel} title={playLabel}>
         {tour.playing ? <Pause /> : index === lastStop ? <RotateCcw /> : <Play />}</button>
-      <button type="button" onClick={() => tour.seek(index + 1)} disabled={index === lastStop} aria-label="下一步" title="下一步"><ChevronRight /></button>
-      <button type="button" className="tour-read" onClick={() => read(step.id)}>{step.kind === "ai" ? "读提示词" : "看步骤"}<ArrowUpRight /></button>
+      <button type="button" onClick={() => tour.seek(index + 1)} disabled={index === lastStop} aria-label={uiI18n.t("flowNextStep", {ns: "promptWorkbench"})} title={uiI18n.t("flowNextStep", {ns: "promptWorkbench"})}><ChevronRight /></button>
+      <button type="button" className="tour-read" onClick={() => read(step.id)}>{step.kind === "ai" ? uiI18n.t("flowReadPrompt", {ns: "promptWorkbench"}) : uiI18n.t("flowViewStep", {ns: "promptWorkbench"})}<ArrowUpRight /></button>
     </div>
     <div className="tour-timeline">
-      <nav className="tour-stage-index" aria-label="导览阶段">
+      <nav className="tour-stage-index" aria-label={uiI18n.t("flowTourStages", {ns: "promptWorkbench"})}>
         {chapters.map(({ stage: chapter, first }, i) => <button key={chapter.id} data-stage={chapter.id}
           type="button" aria-current={chapter === stage ? "step" : undefined} onClick={() => tour.seek(first)}
-          style={{ flexGrow: chapter.main.length - (i === chapters.length - 1 ? 1 : 0) }}>{chapter.title}</button>)}
+          style={{ flexGrow: chapter.main.length - (i === chapters.length - 1 ? 1 : 0) }}>{flowStageText(chapter)}</button>)}
       </nav>
-      <input className="tour-seek" aria-label="定位主线步骤" aria-valuetext={`第 ${index + 1} 步，${stage.title}，${step.title}`}
+      <input className="tour-seek" aria-label={uiI18n.t("flowSeekAWorkflowStep", {ns: "promptWorkbench"})} aria-valuetext={uiI18n.t("flowStep",{ns:"promptWorkbench",step:index+1,stage:flowStageText(stage),title:flowStepText(step)})}
         type="range" min={0} max={lastStop} value={index} onChange={event => tour.seek(Number(event.target.value))} />
     </div>
   </section>;

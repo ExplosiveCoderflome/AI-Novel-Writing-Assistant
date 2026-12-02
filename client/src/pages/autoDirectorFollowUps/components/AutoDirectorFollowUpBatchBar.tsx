@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { AutoDirectorFollowUpItem, AutoDirectorMutationActionCode } from "@ai-novel/shared/types/autoDirectorFollowUp";
 import type { AutoDirectorFollowUpSection } from "@ai-novel/shared/types/autoDirectorValidation";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,7 @@ export function AutoDirectorFollowUpBatchBar({
   onClear,
   onExecute,
 }: AutoDirectorFollowUpBatchBarProps) {
+  useUiTranslation("autoDirectorFollowUps");
   if (selectedItems.length === 0) {
     return null;
   }
@@ -47,17 +49,13 @@ export function AutoDirectorFollowUpBatchBar({
   return (
     <div className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpBatchBar}>
       <TaskQueueActionRow
-        title={`已选择 ${selectedItems.length} 项 · ${selectedSection === "pending" || selectedSection === "exception" ? formatBatchActionLabel(batchActionCode) : "该分区不提供批量动作"}`}
+        title={uiI18n.t("selectedItemsSummary", {ns: "autoDirectorFollowUps", length: uiTextValue((selectedItems.length), "template"), value2: uiTextValue((selectedSection === "pending" || selectedSection === "exception" ? formatBatchActionLabel(batchActionCode) : uiI18n.t("batchUnavailableForSection", {ns: "autoDirectorFollowUps"})), "template")})}
         consequence={consequence}
         tone={selectedSection === "exception" ? "danger" : "info"}
         action={(
           <div className="grid grid-cols-2 gap-2 md:flex">
-          <Button variant="outline" size="sm" className="w-full md:w-auto" onClick={onClear} disabled={loading}>
-            清空
-          </Button>
-          <Button size="sm" className="w-full md:w-auto" onClick={() => void onExecute()} disabled={!batchActionCode || loading}>
-            执行批量动作
-          </Button>
+          <Button variant="outline" size="sm" className="w-full md:w-auto" onClick={onClear} disabled={loading}>{uiI18n.t("clear", {ns: "autoDirectorFollowUps"})}</Button>
+          <Button size="sm" className="w-full md:w-auto" onClick={() => void onExecute()} disabled={!batchActionCode || loading}>{uiI18n.t("executeBatchAction", {ns: "autoDirectorFollowUps"})}</Button>
           </div>
         )}
       />

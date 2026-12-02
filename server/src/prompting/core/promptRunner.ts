@@ -1,3 +1,4 @@
+import { LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import { finishStructuredDiagnostic, recordStructuredBusinessFailure } from "../../platform/llm/diagnostics/StructuredDiagnosticStore";
 import {registerPromptCacheBoundary} from "./cache";
 import { claimModelRequest, currentModelRequestBudget } from "../../platform/llm/retries";
@@ -925,7 +926,7 @@ export async function runTextPrompt<I>(input: {
       taskType: input.asset.taskType,
       promptMeta: prepared.invocation,
     });
-    liveSession.phase("streaming", "模型正在返回内容");
+    liveSession.phase("streaming", "模型正在返回内容", LLM_LIVE_SYSTEM_MESSAGES.receivingContent);
     await claimModelRequest({configuration:getResolvedLLMClientOptionsFromInstance(llm),input:messages,options:buildPromptCallOptions(input.options)});
     const stream = await liveSession.observe(() => llm.stream(messages, buildPromptCallOptions(input.options)));
     let rawOutput = "";
@@ -939,7 +940,7 @@ export async function runTextPrompt<I>(input: {
       tokenUsage = mergeStreamTokenUsage(tokenUsage, extractLlmTokenUsage(chunk));
     }
     liveSession.reasoning(reasoningCollector.flush());
-    liveSession.phase("validating", "正在整理生成结果");
+    liveSession.phase("validating", "正在整理生成结果", LLM_LIVE_SYSTEM_MESSAGES.organizing);
     const output = applyPromptPostValidate({
       asset: input.asset,
       promptInput: input.promptInput,
@@ -1036,7 +1037,7 @@ export async function streamTextPrompt<I>(input: {
       taskType: input.asset.taskType,
       promptMeta: prepared.invocation,
     });
-    liveSession.phase("streaming", "模型正在返回内容");
+    liveSession.phase("streaming", "模型正在返回内容", LLM_LIVE_SYSTEM_MESSAGES.receivingContent);
     await claimModelRequest({configuration:getResolvedLLMClientOptionsFromInstance(llm),input:messages,options:buildPromptCallOptions(input.options)});
     const rawStream = await liveSession.observe(() => llm.stream(messages, buildPromptCallOptions(input.options)));
     captured = captureStreamOutput(
@@ -1062,7 +1063,7 @@ export async function streamTextPrompt<I>(input: {
   return {
     stream: captured.stream,
     complete: captured.completedText.then(async (content) => {
-      liveSession.phase("validating", "正在整理生成结果");
+      liveSession.phase("validating", "正在整理生成结果", LLM_LIVE_SYSTEM_MESSAGES.organizing);
       const output = applyPromptPostValidate({
         asset: input.asset,
         promptInput: input.promptInput,
@@ -1182,7 +1183,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
     if (input.options?.signal) {
       invokeOptions.signal = input.options.signal;
     }
-    liveSession.phase("streaming", "模型正在返回结构化结果");
+    liveSession.phase("streaming", "模型正在返回结构化结果", LLM_LIVE_SYSTEM_MESSAGES.receivingStructured);
     const rawStream = await liveSession.observe(() => parseScope.run(() => llm.stream(prepared.messages, invokeOptions)));
     captured = captureStreamOutput(
       rawStream as AsyncIterable<BaseMessageChunk>,
@@ -1207,7 +1208,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
   return {
     stream: captured.stream,
     complete: captured.completedText.then((rawContent) => liveSession.observe(() => parseScope.run(async () => {
-      liveSession.phase("validating", "正在检查生成结果");
+      liveSession.phase("validating", "正在检查生成结果", LLM_LIVE_SYSTEM_MESSAGES.checking);
       let repairStarted = false;
       const hasContent = Boolean(rawContent.trim());
       if (!hasContent) await parseScope.save(null, "模型没有返回结构化正文。");
@@ -1229,7 +1230,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
           onRepairOutputDelta: (content) => {
             if (!repairStarted) {
               repairStarted = true;
-              liveSession.phase("repairing", "正在修复生成结果");
+              liveSession.phase("repairing", "正在修复生成结果", LLM_LIVE_SYSTEM_MESSAGES.repairing);
             }
             liveSession.delta(content);
           },

@@ -1,4 +1,4 @@
-import type { AgentConversationTurn } from "./turn";
+import type { AgentConversationTurn } from "./turn.js";
 
 export interface OutlineConversationResult {
   id: string;

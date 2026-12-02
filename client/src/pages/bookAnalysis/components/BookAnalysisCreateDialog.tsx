@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
   BOOK_ANALYSIS_PRESETS,
   BOOK_ANALYSIS_SECTIONS,
@@ -75,6 +77,7 @@ function getPresetSectionTitles(sectionKeys: readonly string[]): string {
 }
 
 export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialogProps) {
+  useUiTranslation("bookAnalysis");
   const {
     open,
     onOpenChange,
@@ -147,14 +150,12 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <AppDialogContent
-        title="新建拆书分析"
-        description="选择文档与拆书范围，提交后会在右侧分析列表中出现新任务。"
+        title={uiI18n.t("newBookAnalysis_e23fec", {ns: "bookAnalysis"})}
+        description={uiI18n.t("createAnalysisDescription", {ns: "bookAnalysis"})}
         className="max-w-4xl"
         footer={
           <div className="flex w-full items-center justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
-              取消
-            </Button>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>{uiI18n.t("cancel", {ns: "bookAnalysis"})}</Button>
             <Button
               type="button"
               disabled={!canSubmit}
@@ -173,49 +174,43 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
                 size="sm"
                 variant={analysisMode === "reference" ? "default" : "ghost"}
                 onClick={() => onModeChange("reference")}
-              >
-                参考作品
-              </Button>
+              >{uiI18n.t("referenceWork", {ns: "bookAnalysis"})}</Button>
               <Button
                 type="button"
                 size="sm"
                 variant={isDiagnosisMode ? "default" : "ghost"}
                 onClick={() => onModeChange("diagnosis")}
-              >
-                诊断稿子
-              </Button>
+              >{uiI18n.t("diagnoseManuscript", {ns: "bookAnalysis"})}</Button>
             </div>
 
             {isDiagnosisMode ? (
               <div className="space-y-2">
-                <div className="text-sm font-medium">要诊断的小说</div>
+                <div className="text-sm font-medium">{uiI18n.t("novelToDiagnose", {ns: "bookAnalysis"})}</div>
                 <SelectControl
                   className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                   value={selectedDiagnosisNovelId}
                   onChange={(event) => onSelectDiagnosisNovel(event.target.value)}
                 >
-                  <option value="">选择小说</option>
+                  <option value="">{uiI18n.t("selectNovel", {ns: "bookAnalysis"})}</option>
                   {novelOptions.map((novel) => (
                     <option key={novel.id} value={novel.id}>
                       {novel.title}
                     </option>
                   ))}
                 </SelectControl>
-                <div className="rounded-md border bg-muted/20 p-3 text-xs leading-5 text-muted-foreground">
-                  系统会导出这本小说的当前章节正文，作为新的知识文档创建诊断拆书。
-                </div>
+                <div className="rounded-md border bg-muted/20 p-3 text-xs leading-5 text-muted-foreground">{uiI18n.t("diagnosisExportNote", {ns: "bookAnalysis"})}</div>
               </div>
             ) : (
               <>
                 <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">知识文档</div>
+                  <div className="text-sm font-medium">{uiI18n.t("knowledgeDocument", {ns: "bookAnalysis"})}</div>
                   <SelectControl
                     className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                     value={selectedDocumentId}
                     onChange={(event) => onSelectDocument(event.target.value)}
                   >
-                    <option value="">选择文档</option>
+                    <option value="">{uiI18n.t("selectDocument", {ns: "bookAnalysis"})}</option>
                     {documentOptions.map((document) => (
                       <option key={document.id} value={document.id}>
                         {document.title}
@@ -224,17 +219,17 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
                   </SelectControl>
                 </div>
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">文档版本</div>
+                  <div className="text-sm font-medium">{uiI18n.t("documentVersion", {ns: "bookAnalysis"})}</div>
                   <SelectControl
                     className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                     value={selectedVersionId}
                     onChange={(event) => onSelectVersion(event.target.value)}
                     disabled={!selectedDocumentId}
                   >
-                    <option value="">使用当前激活版本</option>
+                    <option value="">{uiI18n.t("useActiveVersion", {ns: "bookAnalysis"})}</option>
                     {versionOptions.map((version) => (
                       <option key={version.id} value={version.id}>
-                        v{version.versionNumber} {version.isActive ? "（当前）" : ""}
+                        v{version.versionNumber} {version.isActive ? uiI18n.t("currentSuffix", {ns: "bookAnalysis"}) : ""}
                       </option>
                     ))}
                   </SelectControl>
@@ -255,7 +250,7 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
             )}
 
             <div className="space-y-2">
-              <div className="text-sm font-medium">模型</div>
+              <div className="text-sm font-medium">{uiI18n.t("model", {ns: "bookAnalysis"})}</div>
               <LLMSelector
                 value={llmConfig}
                 onChange={(next) =>
@@ -270,10 +265,8 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
               />
               <div className="grid gap-2 rounded-md border bg-muted/20 p-3 sm:grid-cols-[minmax(0,1fr)_180px] sm:items-center">
                 <div>
-                  <div className="text-sm font-medium">预算上限</div>
-                  <div className="mt-1 text-xs leading-5 text-muted-foreground">
-                    留空使用服务端默认值。累计用量达到上限后停止任务，已完成的小节会保留。
-                  </div>
+                  <div className="text-sm font-medium">{uiI18n.t("budgetLimit", {ns: "bookAnalysis"})}</div>
+                  <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("budgetLimitHint", {ns: "bookAnalysis"})}</div>
                 </div>
                 <div className="flex items-center gap-2">
                   <Input
@@ -299,7 +292,7 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
             </div>
 
             <div className="space-y-2">
-              <div className="text-sm font-medium">分析维度</div>
+              <div className="text-sm font-medium">{uiI18n.t("analysisDimensions", {ns: "bookAnalysis"})}</div>
               <div className="grid gap-2 sm:grid-cols-3">
                 {BOOK_ANALYSIS_PRESETS.map((preset) => {
                   const selected = preset.key === analysisPreset;
@@ -314,12 +307,10 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="text-sm font-medium">{preset.title}</div>
-                        <div className="text-xs text-muted-foreground">{preset.sectionKeys.length} 项</div>
+                        <div className="text-xs text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="itemCount" values={{length: (preset.sectionKeys.length)}} /></div>
                       </div>
                       <div className="mt-1 text-xs leading-5 text-muted-foreground">{preset.summary}</div>
-                      <div className="mt-2 text-xs leading-5 text-muted-foreground">
-                        包含：{getPresetSectionTitles(preset.sectionKeys)}
-                      </div>
+                      <div className="mt-2 text-xs leading-5 text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="includesValue" values={{value1: (getPresetSectionTitles(preset.sectionKeys))}} /></div>
                     </button>
                   );
                 })}
@@ -327,14 +318,14 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
             </div>
 
             <div className="space-y-2">
-              <div className="text-sm font-medium">本次拆书重点</div>
+              <div className="text-sm font-medium">{uiI18n.t("analysisFocus", {ns: "bookAnalysis"})}</div>
               <textarea
                 className="min-h-[92px] w-full rounded-md border bg-background p-3 text-sm"
                 value={userFocusInstruction}
                 onChange={(event) => onUserFocusInstructionChange(event.target.value)}
                 placeholder={isDiagnosisMode
-                  ? "例如：重点检查前三章留存、主角动机清晰度或伏笔回收风险。"
-                  : "例如：重点观察群像戏轮转、主角语言风格或付费爽点设计。"}
+                  ? uiI18n.t("diagnosisFocusPlaceholder", {ns: "bookAnalysis"})
+                  : uiI18n.t("referenceFocusPlaceholder", {ns: "bookAnalysis"})}
               />
             </div>
           </div>
@@ -342,26 +333,21 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
           <aside className="space-y-3">
             <div className="rounded-md border border-warning/30 bg-warning/5 p-3 text-xs leading-5 text-foreground">
               {isDiagnosisMode
-                ? "诊断会根据小说正文长度消耗模型 token。章节越多，分析时间和 token 用量通常越高；建议先选择适合本次检查的拆书范围。"
-                : "拆书会根据书籍内容长度消耗模型 token。书籍越长，分析时间和 token 用量通常越高；建议先确认文档范围，再开始分析。"}
+                ? uiI18n.t("diagnosisTokenNote", {ns: "bookAnalysis"})
+                : uiI18n.t("bookAnalysisTokenUsageWarning", {ns: "bookAnalysis"})}
             </div>
 
             {!isDiagnosisMode && selectedSourceVersion ? (
               <div className="rounded-md border bg-muted/20 p-3 text-xs leading-5 text-muted-foreground">
-                <div className="font-medium text-foreground">本次拆书体量：{scale.label}</div>
-                <div className="mt-1">
-                  约 {formatCount(effectiveSourceCharCount)} 字，预计拆成 {estimatedSegmentCount} 个原文片段，
-                  约 {estimatedLlmCalls} 次模型调用。
-                </div>
+                <div className="font-medium text-foreground"><UiText namespace="bookAnalysis" messageKey="analysisScaleLabel" values={{label: (scale.label)}} /></div>
+                <div className="mt-1"><UiText namespace="bookAnalysis" messageKey="analysisScaleEstimate" values={{value1: (formatCount(effectiveSourceCharCount)), estimatedSegmentCount: (estimatedSegmentCount), estimatedLlmCalls: (estimatedLlmCalls)}} /></div>
                 <div className="mt-1">{scale.tone}</div>
-                <div className="mt-1">单次最多分析 12 个原文片段。范围过长时，请缩小章节范围或分批导入。</div>
+                <div className="mt-1">{uiI18n.t("maxSegmentsPerAnalysisWarning", {ns: "bookAnalysis"})}</div>
               </div>
             ) : null}
 
             {!isDiagnosisMode && sourceDocument ? (
-              <div className="rounded-md border bg-muted/20 p-3 text-xs text-muted-foreground">
-                版本数：{sourceDocument.versions.length} | 已有拆书：{sourceDocument.bookAnalysisCount}
-              </div>
+              <div className="rounded-md border bg-muted/20 p-3 text-xs text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="versionAndAnalysisCount" values={{length: (sourceDocument.versions.length), bookAnalysisCount: (sourceDocument.bookAnalysisCount)}} /></div>
             ) : null}
           </aside>
         </div>

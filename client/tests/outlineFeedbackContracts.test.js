@@ -29,8 +29,8 @@ test("A3 产品反馈面板使用既有合同，默认关闭，并在未绑定�
   assert.match(panel, /adoptOutlineFeedback/);
   assert.match(panel, /rejectOutlineFeedback/);
   assert.match(panel, /getOutlineFeedbackStatus/);
-  assert.match(panel, /采纳/);
-  assert.match(panel, /拒绝/);
+  assert.match(panel, /uiI18n\.t\("accept"/);
+  assert.match(panel, /uiI18n\.t\("reject"/);
   assert.match(panel, /pending.*completed.*failed|RUN_STATUS_LABEL/);
 assert.doesNotMatch(panel, /useEffect\([\s\S]{0,200}analyze\.mutate/);
   assert.doesNotMatch(panel, /useEffect\([\s\S]{0,200}adoptOutlineFeedback/);

@@ -47,31 +47,23 @@
 
 ## 最新更新
 
-### 2026-11-27 · v0.8.13
+### 2026-12-02（开发中，未发布）
 
 #### 新增
 
-- 知识库检索设置可分别测试向量模型和向量数据库连接，查看结果与耗时；更换服务来源时须填写对应密钥，免密服务可直接测试。
+- 导演阅读器的故事、世界、卷章资料、人物出场、阶段审阅及伏笔与背包阅读支持中英切换，创作内容和证据保留原文。
+- 故事星图、候选方向讨论和下一轮调整支持中英切换，保留已选灵感、未发送意见与建议勾选。
+- 提示词创作流程、主线导览、主题分图和提示词入口名称支持中英切换，完整提示词可继续按原文阅读和复制。
+- 模型路由、连接诊断、结构化恢复和开书准备说明支持中英切换。
 
-#### 修复
+#### 优化
 
-- 导出全书 TXT 或分章 ZIP 前需要确认稿件时，会显示具体原因，并提供“打开完稿检查”入口。
-- Ollama 连接测试或刷新模型列表遇到网络连接失败时，会提示检查服务启动状态和 API 地址，并说明本机默认服务可不填写密钥。
-- 修文预检与实际执行采用一致的修改范围，保留原有整章修文额度。
+- 切换语言可保留流程图视角、导览位置、搜索输入和阅读版本，阅读面板不抢走当前输入焦点。
+- 保存回执和已知诊断说明随当前语言更新，服务商或模型返回的原始诊断保留原文。
 
-#### 致谢
+当前为阶段性接入，剩余范围与验证情况见 [开发进度](./docs/reports/i18n-development-progress-2026-12-02.md)。
 
-- 感谢 [@cyssayyes-source](https://github.com/cyssayyes-source) 通过 [PR #280](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/pull/280) 实现知识库连接测试，也感谢 [@HuiJiOnGit](https://github.com/HuiJiOnGit) 在 [#59](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/59) 中提出独立测试嵌入模型连接的建议。
-- 感谢 [@L-H56](https://github.com/L-H56) 在 [#301](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/301) 中反馈完本作品下载问题。
-- 感谢 [@hkjhskah](https://github.com/hkjhskah) 在 [#257](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/257) 中提供开书阶段的异常反馈和截图。
-
-修文范围一致性改进对应维护者 [@ExplosiveCoderflome](https://github.com/ExplosiveCoderflome) 的内部排查记录 [#302](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/302)。
-
-[查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
-
-正式桌面版以 GitHub Release 的 **v0.8.13** 五平台安装包为准。新包发布前，可从 [GitHub Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest) 下载当前正式版。`v0.8.12`、`v0.8.11`、`v0.8.10`、`v0.8.9`、`v0.8.8`、`v0.8.7` 和 `v0.8.6` 均提供完整五平台安装包，`v0.8.5` 亦为完整五平台，`v0.8.4` 缺 Windows 包，`v0.8.3` 标签曾推送但打包失败、无安装包，`v0.8.2` 附注标签也不对应可下载版本。功能与致谢见[完整更新历史](docs/releases/release-notes.md)。开发版功能需要在源码环境中验证。
-
-
+完整历史见 [版本更新说明](./docs/releases/release-notes.md)。
 
 ## 赞助与支持
 

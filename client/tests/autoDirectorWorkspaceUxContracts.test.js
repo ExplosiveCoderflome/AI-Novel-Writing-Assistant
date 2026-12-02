@@ -4,15 +4,18 @@ import fs from "node:fs";
 import { getNovelWorkspaceHref } from "../src/lib/novelRoutes.ts";
 
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), "utf8");
-const progressPanel = read("../src/pages/novels/components/NovelAutoDirectorProgressPanel.tsx");
+const progressPanel = read("../src/pages/novels/components/directorWorkspace/progress/ProgressPanel.tsx");
 const shelfPage = read("../src/pages/novels/simpleCreation/SimpleNovelShelfPage.tsx");
-const journey = read("../src/pages/novels/components/NovelDirectorPreparationJourney.tsx");
+const journey = read("../src/pages/novels/components/directorWorkspace/preparation/NovelDirectorPreparationJourney.tsx");
+const journeyMessages = read("../src/i18n/locales/zh-CN/features/novelDirectorPreparationJourney/messages.ts");
 const createPage = read("../src/pages/novels/autoDirector/AutoDirectorCreatePage.tsx");
 const candidateStage = read("../src/pages/novels/autoDirector/StageCandidates.tsx");
 const basicSetupStage = read("../src/pages/novels/autoDirector/StageBasicSetup.tsx");
 const basicInfo = read("../src/pages/novels/novelBasicInfo.shared.ts");
+const basicInfoForm = read("../src/pages/novels/basicInfo/domain/form.ts");
+const basicInfoCatalog = read("../src/pages/novels/basicInfo/presentation/catalog.ts");
 const directorRequest = read("../src/pages/novels/components/NovelAutoDirectorDialog.shared.ts");
-const experienceHandoff = read("../src/pages/novels/components/NovelProductionExperienceHandoff.tsx");
+const experienceHandoff = read("../src/pages/novels/components/directorWorkspace/handoff/NovelProductionExperienceHandoff.tsx");
 
 test("workspace routing follows the persisted novel experience without a redirect bounce", () => {
   assert.equal(getNovelWorkspaceHref({
@@ -34,15 +37,17 @@ test("director pages use the global live view and omit passive task-center actio
 });
 
 test("preparation journey only reports viewable resources instead of decorative mode choices", () => {
-  assert.match(journey, /已完成的成果可以直接查看/);
-  assert.match(journey, /正文已生成 \$\{chapterProgress\.completed\}\/\$\{chapterProgress\.total\} 章/);
+  assert.match(journeyMessages, /已完成的成果可以直接查看/);
+  assert.match(journey, /completed: uiTextValue\(\(chapterProgress\.completed\)/);
+  assert.match(journey, /total: uiTextValue\(\(chapterProgress\.total\)/);
+  assert.match(journeyMessages, /正文已生成/);
   assert.match(progressPanel, /director-preparation-\$\{onboardingNovelId\}/);
   assert.doesNotMatch(journey, /正文尚未开始生成|简易创作 · AI 写完整本书|专业创作 · 进入完整工作台/);
 });
 
 test("created projects offer both switchable creation modes", () => {
-  assert.match(createPage, /简易模式/);
-  assert.match(createPage, /专业模式/);
+  assert.match(createPage, /"simpleMode"/);
+  assert.match(createPage, /"professionalMode"/);
   assert.match(createPage, /setNovelCreationExperience\(createdNovelId, "simple"\)/);
   assert.match(createPage, /setNovelCreationExperience\(createdNovelId, "professional"\)/);
   assert.doesNotMatch(createPage, /selectNovelProductionExperience/);
@@ -56,10 +61,10 @@ test("a failed director task cannot be shown as a running dashboard", () => {
 });
 
 test("candidate generation failures expose a quick retry on the current page", () => {
-  assert.match(candidateStage, /quickRetryLabel="快速重试"/);
+  assert.match(candidateStage, /quickRetryLabel=\{uiI18n\.t\("presentation\.quickRetry"/);
   assert.match(candidateStage, /controller\.continueMutation\.mutate\(\)/);
   assert.match(progressPanel, /visualMode === "execution_failed" \|\| task\?\.pendingManualRecovery/);
-  assert.match(progressPanel, /isConfirmingAndContinuing \? "重试中\.\.\."/);
+  assert.match(progressPanel, /isConfirmingAndContinuing \? uiI18n\.t\("presentation\.retrying"/);
 });
 
 test("candidate recovery and task changes keep the experience choice on the page until selection succeeds", () => {
@@ -72,12 +77,13 @@ test("candidate recovery and task changes keep the experience choice on the page
 });
 
 test("director basic setup offers an AI-recommended optional power system", () => {
-  assert.match(basicSetupStage, />战力体系<\/FieldLabel>/);
+  assert.match(basicSetupStage, /"powerSystem"/);
   assert.match(basicSetupStage, /POWER_SYSTEM_OPTIONS/);
-  assert.match(basicInfo, /powerSystemPreference: "ai_recommend"/);
-  assert.match(basicInfo, /value: "none"/);
-  assert.match(basicInfo, /value: "soft"/);
-  assert.match(basicInfo, /value: "ranked"/);
-  assert.match(basicInfo, /不需要时不会生成等级，也不会强行安排升级剧情/);
+  assert.match(basicInfo, /export \* from "\.\/basicInfo\/index\.ts"/);
+  assert.match(basicInfoForm, /powerSystemPreference: "ai_recommend"/);
+  assert.match(basicInfoCatalog, /value: "none"/);
+  assert.match(basicInfoCatalog, /value: "soft"/);
+  assert.match(basicInfoCatalog, /value: "ranked"/);
+  assert.match(basicInfoCatalog, /"presentation\.letAiDecideWhetherAPowerSystemIsNeeded"/);
   assert.match(directorRequest, /powerSystemPreference: basicForm\.powerSystemPreference/);
 });

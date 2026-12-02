@@ -48,3 +48,52 @@ test("LLM 实况会话按任务发布片段并保留最新快照", () => {
   });
   assert.equal(snapshot.phase, "completed");
 });
+
+test("live system descriptors accompany raw messages without changing creative deltas or phase order", () => {
+  const broker = new LlmLiveBroker();
+  const events = [];
+  broker.subscribe({}, event => events.push(event));
+  const session = broker.begin({label:"用户中文调用名",mode:"structured",promptText:"用户中文提示词"});
+  assert.equal(broker.getSnapshots({})[0].phaseUiMessage?.key,"liveExecution:presentation.systemConnecting");
+  assert.equal(events[0].uiMessage?.key,"liveExecution:presentation.systemConnecting");
+  session.reasoning("模型原始中文推理");
+  assert.equal(broker.getSnapshots({})[0].phaseUiMessage?.key,"liveExecution:presentation.systemThinking");
+  session.delta("模型原始中文正文");
+  const descriptor = Object.freeze({key:"liveExecution:presentation.systemChecking"});
+  session.phase("validating","正在检查生成结果",descriptor);
+  const checking = broker.getSnapshots({})[0];
+  assert.equal(checking.phaseMessage,"正在检查生成结果");
+  assert.deepEqual(checking.phaseUiMessage,descriptor);
+  assert.deepEqual(events.at(-1).uiMessage,descriptor);
+  session.phase("applying","项目自定义原始说明");
+  assert.equal(broker.getSnapshots({})[0].phaseUiMessage,undefined);
+  assert.equal(broker.getSnapshots({})[0].phaseMessage,"项目自定义原始说明");
+  session.complete();
+  const complete = broker.getSnapshots({})[0];
+  assert.equal(complete.phaseUiMessage?.key,"liveExecution:presentation.systemReady");
+  assert.equal(complete.preview,"模型原始中文正文");
+  assert.equal(complete.reasoning,"模型原始中文推理");
+  assert.equal(complete.context.promptText,"用户中文提示词");
+  const delta = events.find(event=>event.type==="output_delta");
+  assert.equal(delta.content,"模型原始中文正文");
+  assert.deepEqual(Object.keys(delta).sort(),["type","seq","at","interactionId","content","totalChars"].sort());
+  assert.equal(events.find(event=>event.type==="reasoning_delta").content,"模型原始中文推理");
+});
+
+test("live failures preserve original diagnostics and explicitly clear unrelated descriptors", () => {
+  const broker = new LlmLiveBroker();
+  const events = [];
+  broker.subscribe({},event=>events.push(event));
+  const session = broker.begin({label:"原始调用",mode:"text"});
+  session.fail(new Error("上游原始中文诊断"));
+  assert.equal(broker.getSnapshots({})[0].phaseMessage,"上游原始中文诊断");
+  assert.equal(broker.getSnapshots({})[0].phaseUiMessage,undefined);
+  const known = broker.begin({label:"另一调用",mode:"text"});
+  const descriptor = {key:"liveExecution:presentation.systemFailed"};
+  known.fail(new Error("保留兼容说明"),descriptor);
+  assert.deepEqual(events.at(-1).uiMessage,descriptor);
+  const fallback = broker.begin({label:"最后调用",mode:"text"});
+  fallback.fail(null);
+  assert.equal(events.at(-1).message,"模型调用失败");
+  assert.equal(events.at(-1).uiMessage?.key,"liveExecution:presentation.systemFailed");
+});

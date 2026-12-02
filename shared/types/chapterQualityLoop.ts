@@ -18,12 +18,20 @@ export type ChapterQualityLoopAction = "continue" | "patch_repair" | "replan" | 
 export type ChapterQualityLoopRiskClassification = "none" | "blocking" | "non_blocking_quality_debt";
 export type ChapterQualityDebtSource = "manual_review" | "pipeline_review" | "repair_recheck";
 
+/** Display metadata stays optional; raw reasons and quality decisions remain authoritative. */
+export const CHAPTER_QUALITY_DEBT_UI_MESSAGES = {
+  reviewUnavailable: {key:"chapterQuality:reviewUnavailable"},
+  styleReviewUnavailable: {key:"chapterQuality:styleReviewUnavailable"},
+  localQualityItems: {key:"chapterQuality:localQualityItems"},
+} as const;
+
 export interface ChapterQualityDebtDetails {
   source: ChapterQualityDebtSource | null;
   evaluatedAt: string | null;
   repairAttemptsUsed: number | null;
   repairAttemptsAllowed: 0 | 1;
   reason: string;
+  reasonUiMessage?: import("./api.js").UiMessage;
   issueCodes: string[];
 }
 
@@ -175,6 +183,13 @@ export function readChapterQualityDebtDetails(
       : issueCodes.includes("style_review_unavailable")
         ? "剧情检查结果已保留，写法检查未完成，需重新检查写法。"
         : signalReason || pauseReason || "本章保留了需要进一步优化的局部质量项。",
+    ...(issueCodes.includes("acceptance_gate_unavailable")
+      ? {reasonUiMessage:CHAPTER_QUALITY_DEBT_UI_MESSAGES.reviewUnavailable}
+      : issueCodes.includes("style_review_unavailable")
+        ? {reasonUiMessage:CHAPTER_QUALITY_DEBT_UI_MESSAGES.styleReviewUnavailable}
+        : !signalReason && !pauseReason
+          ? {reasonUiMessage:CHAPTER_QUALITY_DEBT_UI_MESSAGES.localQualityItems}
+          : {}),
     issueCodes,
   };
 }

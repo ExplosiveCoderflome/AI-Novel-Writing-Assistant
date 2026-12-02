@@ -190,7 +190,7 @@ export class NovelDirectorCandidateStageService {
 
   async generateCandidates(input: DirectorCandidatesRequest): Promise<DirectorCandidatesResponse> {
     const marketBriefPrompt = await marketRadarService.getBriefPromptBlock(input.marketBriefId);
-    const { novelReferenceService } = await import("../../NovelReferenceService");
+    const { novelReferenceService } = await import("../../NovelReferenceService.js");
     const referenceAnalysisPrompt = await novelReferenceService.buildReferenceFromAnalysisId(
       input.writingMode === "continuation" ? input.continuationBookAnalysisId : input.referenceBookAnalysisId,
       "outline",

@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import type { UiMessage } from "@ai-novel/shared/types/api";
+import { LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import type {
   LlmLiveContext,
   LlmLiveEvent,
@@ -41,6 +43,7 @@ export class LlmLiveBroker {
       seq: this.nextSequence(),
       phase: "requesting",
       phaseMessage: "正在连接模型",
+      phaseUiMessage: LLM_LIVE_SYSTEM_MESSAGES.connecting,
       preview: "",
       totalChars: 0,
       reasoning: "",
@@ -60,6 +63,7 @@ export class LlmLiveBroker {
       seq: snapshot.seq,
       at: now.toISOString(),
       context,
+      uiMessage: LLM_LIVE_SYSTEM_MESSAGES.connecting,
     });
     return new LlmLiveSession(this, interactionId);
   }
@@ -89,7 +93,7 @@ export class LlmLiveBroker {
       .sort((left, right) => left.updatedAt.localeCompare(right.updatedAt));
   }
 
-  updatePhase(interactionId: string, phase: LlmLivePhase, message: string): void {
+  updatePhase(interactionId: string, phase: LlmLivePhase, message: string, uiMessage?: UiMessage): void {
     const record = this.sessions.get(interactionId);
     if (!record) {
       return;
@@ -101,6 +105,7 @@ export class LlmLiveBroker {
       seq,
       phase,
       phaseMessage: message,
+      phaseUiMessage: uiMessage,
       updatedAt: now,
       completedAt: phase === "completed" || phase === "failed" || phase === "cancelled" ? now : null,
     };
@@ -111,6 +116,7 @@ export class LlmLiveBroker {
       interactionId,
       phase,
       message,
+      uiMessage,
     });
   }
 
@@ -130,6 +136,7 @@ export class LlmLiveBroker {
       seq,
       phase: record.snapshot.phase === "requesting" ? "streaming" : record.snapshot.phase,
       phaseMessage: record.snapshot.phase === "requesting" ? "模型正在返回内容" : record.snapshot.phaseMessage,
+      phaseUiMessage: record.snapshot.phase === "requesting" ? LLM_LIVE_SYSTEM_MESSAGES.receivingContent : record.snapshot.phaseUiMessage,
       preview: preview.length > MAX_PREVIEW_CHARS ? preview.slice(-MAX_PREVIEW_CHARS) : preview,
       totalChars: record.snapshot.totalChars + content.length,
       firstResponseAt: record.snapshot.firstResponseAt ?? now,
@@ -160,6 +167,7 @@ export class LlmLiveBroker {
       seq,
       phase: record.snapshot.phase === "requesting" ? "streaming" : record.snapshot.phase,
       phaseMessage: record.snapshot.phase === "requesting" ? "模型正在思考" : record.snapshot.phaseMessage,
+      phaseUiMessage: record.snapshot.phase === "requesting" ? LLM_LIVE_SYSTEM_MESSAGES.thinking : record.snapshot.phaseUiMessage,
       reasoning: record.snapshot.reasoning + content,
       totalReasoningChars: record.snapshot.totalReasoningChars + content.length,
       firstResponseAt: record.snapshot.firstResponseAt ?? now,
@@ -212,7 +220,7 @@ export class LlmLiveBroker {
     if (!record) {
       return;
     }
-    this.updatePhase(interactionId, "completed", "模型结果已准备完成");
+    this.updatePhase(interactionId, "completed", "模型结果已准备完成", LLM_LIVE_SYSTEM_MESSAGES.ready);
     const snapshot = this.sessions.get(interactionId)?.snapshot;
     if (!snapshot) {
       return;
@@ -238,12 +246,12 @@ export class LlmLiveBroker {
     });
   }
 
-  fail(interactionId: string, message: string): void {
+  fail(interactionId: string, message: string, uiMessage?: UiMessage): void {
     const record = this.sessions.get(interactionId);
     if (!record) {
       return;
     }
-    this.updatePhase(interactionId, "failed", message);
+    this.updatePhase(interactionId, "failed", message, uiMessage);
     const snapshot = this.sessions.get(interactionId)?.snapshot;
     if (!snapshot) {
       return;
@@ -265,6 +273,7 @@ export class LlmLiveBroker {
       at: failedAt,
       interactionId,
       message,
+      uiMessage,
     });
   }
 
@@ -329,17 +338,17 @@ export class LlmLiveSession {
     this.broker.updateUsage(this.interactionId, tokenUsage);
   }
 
-  phase(phase: LlmLivePhase, message: string): void {
-    this.broker.updatePhase(this.interactionId, phase, message);
+  phase(phase: LlmLivePhase, message: string, uiMessage?: UiMessage): void {
+    this.broker.updatePhase(this.interactionId, phase, message, uiMessage);
   }
 
   complete(): void {
     this.broker.complete(this.interactionId);
   }
 
-  fail(error: unknown): void {
+  fail(error: unknown, uiMessage?: UiMessage): void {
     const message = error instanceof Error ? error.message : "模型调用失败";
-    this.broker.fail(this.interactionId, message);
+    this.broker.fail(this.interactionId, message, uiMessage ?? (error instanceof Error ? undefined : LLM_LIVE_SYSTEM_MESSAGES.failed));
   }
 }
 

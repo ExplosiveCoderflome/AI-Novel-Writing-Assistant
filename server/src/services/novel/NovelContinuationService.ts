@@ -644,7 +644,7 @@ ${summaryBlock || "暂无"}`;
 
     try {
       // Prompt context providers can consume continuation services during startup.
-      const { runTextPrompt } = await import("../../prompting/core/promptRunner");
+      const { runTextPrompt } = await import("../../prompting/core/promptRunner.js");
       const rewritten = await runTextPrompt({
         asset: novelContinuationRewritePrompt,
         promptInput: {

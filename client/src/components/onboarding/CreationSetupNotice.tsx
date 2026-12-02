@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, KeyRound } from "lucide-react";
 import { getQuickSetupStatus } from "@/api/onboarding";
@@ -6,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useCreationSetup } from "./CreationSetupContext";
 
 export default function CreationSetupNotice() {
+  useUiTranslation("onboarding");
   const { openQuickSetup } = useCreationSetup();
   const statusQuery = useQuery({
     queryKey: queryKeys.settings.quickSetup,
@@ -23,14 +25,14 @@ export default function CreationSetupNotice() {
           <KeyRound className="h-5 w-5" />
         </div>
         <div className="min-w-0">
-          <div className="font-semibold text-amber-950">完成快捷配置后就可以启动 AI 创作</div>
+          <div className="font-semibold text-amber-950">{uiI18n.t("quickSetupReadyToStart", {ns: "onboarding"})}</div>
           <p className="mt-1 text-sm leading-6 text-amber-900/80">
-            {status?.blockingReasons[0] ?? "选择一个文本模型，系统会自动准备规划、正文、审校和修复所需的任务路由。"}
+            {status?.blockingReasons[0] ?? uiI18n.t("selectTextModelAutoRoutes", {ns: "onboarding"})}
           </p>
         </div>
       </div>
       <Button className="shrink-0" onClick={openQuickSetup}>
-        快捷配置 <ArrowRight className="h-4 w-4" />
+        {(uiI18n.t("quickSetup", {ns: "onboarding"}) + " ")}<ArrowRight className="h-4 w-4" />
       </Button>
     </section>
   );

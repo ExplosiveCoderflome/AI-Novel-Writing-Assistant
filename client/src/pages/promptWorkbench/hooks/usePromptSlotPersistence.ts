@@ -9,6 +9,8 @@ import {
   type PromptSlotOverrideScope,
 } from "@/api/promptWorkbench";
 import { queryKeys } from "@/api/queryKeys";
+import { promptUiError } from "../presentation/feedback.ts";
+
 
 interface UsePromptSlotPersistenceInput {
   prompt: PromptCatalogItem | null;
@@ -59,7 +61,7 @@ export function usePromptSlotPersistence(input: UsePromptSlotPersistenceInput) {
   const saveMutation = useMutation({
     mutationFn: (updates: Record<string, unknown>) => {
       if (!prompt) {
-        throw new Error("请选择提示词后再保存。");
+        throw promptUiError("selectPromptToSave");
       }
       return saveSlotOverride({
         scope,
@@ -78,7 +80,7 @@ export function usePromptSlotPersistence(input: UsePromptSlotPersistenceInput) {
   const resetMutation = useMutation({
     mutationFn: (slotKeys: string[]) => {
       if (!prompt) {
-        throw new Error("请选择提示词后再重置。");
+        throw promptUiError("selectPromptToReset");
       }
       return deleteSlotOverride({
         scope,
@@ -97,7 +99,7 @@ export function usePromptSlotPersistence(input: UsePromptSlotPersistenceInput) {
   const adoptMutation = useMutation({
     mutationFn: (slotKeys: string[]) => {
       if (!prompt) {
-        throw new Error("请选择提示词后再处理更新。");
+        throw promptUiError("selectPromptToUpdate");
       }
       return applyOfficialSlots({
         promptId: prompt.id,
@@ -115,7 +117,7 @@ export function usePromptSlotPersistence(input: UsePromptSlotPersistenceInput) {
   const keepMutation = useMutation({
     mutationFn: (slotKeys: string[]) => {
       if (!prompt) {
-        throw new Error("请选择提示词后再处理更新。");
+        throw promptUiError("selectPromptToUpdate");
       }
       return keepMySlots({
         promptId: prompt.id,

@@ -1,10 +1,11 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
   DIRECTOR_CREATE_LINK,
   MANUAL_CREATE_LINK,
-  PRIMARY_CREATE_LABEL,
-  REFERENCE_CREATE_LABEL,
+  getPrimaryCreateLabel,
+  getReferenceCreateLabel,
   REFERENCE_CREATE_LINK,
   SHORT_STORY_CREATE_LINK,
 } from "./novelListViewModel";
@@ -12,30 +13,31 @@ import {
 export function NovelListEmptyState(props: {
   hasAnyNovel: boolean;
 }) {
+  useUiTranslation("novelList");
   return (
     <section className="py-12 text-center">
       <h2 className="text-xl font-semibold tracking-normal">
-        {props.hasAnyNovel ? "没有符合筛选条件的小说" : "还没有小说项目"}
+        {props.hasAnyNovel ? uiI18n.t("noNovelsMatchTheseFilters", {ns: "novelList"}) : uiI18n.t("noNovelProjectsYet", {ns: "novelList"})}
       </h2>
       <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
         {props.hasAnyNovel
-          ? "可以切换上方筛选条件，或者创建一个新的小说项目。"
-          : "第一次使用时，推荐让 AI 自动导演先整理方向、角色、世界观和章节准备。"}
+          ? uiI18n.t("changeTheFiltersAboveOrCreateANewNovel", {ns: "novelList"})
+          : uiI18n.t("forYourFirstProjectLetAiAutoDirectorPrepare", {ns: "novelList"})}
       </p>
       <div className="mt-5 flex flex-wrap justify-center gap-2">
         <Button asChild>
-          <Link to={DIRECTOR_CREATE_LINK}>{PRIMARY_CREATE_LABEL}</Link>
+          <Link to={DIRECTOR_CREATE_LINK}>{getPrimaryCreateLabel()}</Link>
         </Button>
         <Button asChild variant="secondary">
-          <Link to={REFERENCE_CREATE_LINK}>{REFERENCE_CREATE_LABEL}</Link>
+          <Link to={REFERENCE_CREATE_LINK}>{getReferenceCreateLabel()}</Link>
         </Button>
         {SHORT_STORY_CREATE_LINK ? (
           <Button asChild variant="outline">
-            <Link to={SHORT_STORY_CREATE_LINK}>创作短篇</Link>
+            <Link to={SHORT_STORY_CREATE_LINK}>{uiI18n.t("createAShortStory", {ns: "novelList"})}</Link>
           </Button>
         ) : null}
         <Button asChild variant="outline">
-          <Link to={MANUAL_CREATE_LINK}>手动创建小说</Link>
+          <Link to={MANUAL_CREATE_LINK}>{uiI18n.t("createANovelManually", {ns: "novelList"})}</Link>
         </Button>
       </div>
     </section>

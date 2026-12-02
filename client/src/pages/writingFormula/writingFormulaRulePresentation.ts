@@ -1,3 +1,4 @@
+import { i18n as uiI18n } from "../../i18n/index.ts";
 import type {
   CharacterRules,
   LanguageRules,
@@ -54,111 +55,111 @@ const FIELD_ORDER: Record<RuleSection, string[]> = {
 
 const FIELD_LABELS: Record<RuleSection, Record<string, string>> = {
   narrativeRules: {
-    summary: "整体推进感",
-    progressionMode: "推进方式",
-    sceneUnitPattern: "场景单位",
-    multiPov: "多视角",
-    looping: "循环回钩",
-    endingStyle: "收尾方式",
-    povSwitchStyle: "视角切换",
+    get summary(){return uiI18n.t("presentation.overallProgression", {ns: "writingFormula"});},
+    get progressionMode(){return uiI18n.t("presentation.progressionMode", {ns: "writingFormula"});},
+    get sceneUnitPattern(){return uiI18n.t("presentation.sceneUnit", {ns: "writingFormula"});},
+    get multiPov(){return uiI18n.t("presentation.multipleViewpoints", {ns: "writingFormula"});},
+    get looping(){return uiI18n.t("presentation.recurringHooks", {ns: "writingFormula"});},
+    get endingStyle(){return uiI18n.t("presentation.endingStyle", {ns: "writingFormula"});},
+    get povSwitchStyle(){return uiI18n.t("presentation.viewpointSwitching", {ns: "writingFormula"});},
   },
   characterRules: {
-    summary: "人物表达总述",
-    dialogueStyle: "对白风格",
-    emotionExpression: "情绪外显",
-    defenseMechanisms: "防御机制",
-    allowSelfReflection: "自省表达",
-    facePriority: "体面优先",
+    get summary(){return uiI18n.t("presentation.characterExpressionOverview", {ns: "writingFormula"});},
+    get dialogueStyle(){return uiI18n.t("presentation.dialogueStyle", {ns: "writingFormula"});},
+    get emotionExpression(){return uiI18n.t("presentation.emotionalExpression", {ns: "writingFormula"});},
+    get defenseMechanisms(){return uiI18n.t("presentation.defenseMechanisms", {ns: "writingFormula"});},
+    get allowSelfReflection(){return uiI18n.t("presentation.selfReflection", {ns: "writingFormula"});},
+    get facePriority(){return uiI18n.t("presentation.savingFace", {ns: "writingFormula"});},
   },
   languageRules: {
-    summary: "语言质感总述",
-    register: "语言基调",
-    roughness: "粗粝度",
-    sentenceVariation: "句式变化",
-    allowIncompleteSentences: "不完整句",
-    allowSwearing: "粗口口语",
-    allowUselessDetails: "生活杂音",
-    voiceExemplars: "语感示范样本",
-    contrastPairs: "去 AI 腔对比",
+    get summary(){return uiI18n.t("presentation.languageTextureOverview", {ns: "writingFormula"});},
+    get register(){return uiI18n.t("presentation.register", {ns: "writingFormula"});},
+    get roughness(){return uiI18n.t("presentation.roughness", {ns: "writingFormula"});},
+    get sentenceVariation(){return uiI18n.t("presentation.sentenceVariation", {ns: "writingFormula"});},
+    get allowIncompleteSentences(){return uiI18n.t("presentation.sentenceFragments", {ns: "writingFormula"});},
+    get allowSwearing(){return uiI18n.t("presentation.colloquialProfanity", {ns: "writingFormula"});},
+    get allowUselessDetails(){return uiI18n.t("presentation.everydayBackgroundDetail", {ns: "writingFormula"});},
+    get voiceExemplars(){return uiI18n.t("presentation.voiceExamples", {ns: "writingFormula"});},
+    get contrastPairs(){return uiI18n.t("presentation.aiPhrasingContrasts", {ns: "writingFormula"});},
   },
   rhythmRules: {
-    summary: "节奏控制总述",
-    pace: "推进速度",
-    paragraphDensity: "段落密度",
-    allowFragmentedFlow: "碎片化推进",
-    actionOverExplanation: "动作优先",
+    get summary(){return uiI18n.t("presentation.pacingOverview", {ns: "writingFormula"});},
+    get pace(){return uiI18n.t("presentation.pace", {ns: "writingFormula"});},
+    get paragraphDensity(){return uiI18n.t("presentation.paragraphDensity", {ns: "writingFormula"});},
+    get allowFragmentedFlow(){return uiI18n.t("presentation.fragmentedProgression", {ns: "writingFormula"});},
+    get actionOverExplanation(){return uiI18n.t("presentation.actionFirst", {ns: "writingFormula"});},
   },
 };
 
 const FIELD_VALUE_MAPS: Record<string, Record<string, string>> = {
   progressionMode: {
-    time_sequence: "按时间顺推",
-    goal_driven: "目标驱动推进",
-    mystery_escalation: "悬疑逐层加压",
-    relationship_push_pull: "关系拉扯推进",
-    multi_thread: "多线交织推进",
-    scene_immersion: "场景沉浸推进",
-    fact_driven: "事实驱动推进",
-    contrast_driven: "反差驱动推进",
+    get time_sequence(){return uiI18n.t("presentation.chronologicalProgression", {ns: "writingFormula"});},
+    get goal_driven(){return uiI18n.t("presentation.goalDrivenProgression", {ns: "writingFormula"});},
+    get mystery_escalation(){return uiI18n.t("presentation.escalatingMystery", {ns: "writingFormula"});},
+    get relationship_push_pull(){return uiI18n.t("presentation.relationshipTension", {ns: "writingFormula"});},
+    get multi_thread(){return uiI18n.t("presentation.interwovenStorylines", {ns: "writingFormula"});},
+    get scene_immersion(){return uiI18n.t("presentation.sceneImmersion", {ns: "writingFormula"});},
+    get fact_driven(){return uiI18n.t("presentation.factDrivenProgression", {ns: "writingFormula"});},
+    get contrast_driven(){return uiI18n.t("presentation.contrastDrivenProgression", {ns: "writingFormula"});},
   },
   endingStyle: {
-    unresolved: "不收束核心困境",
-    hook: "结尾抛钩子",
-    suspense: "悬念式收尾",
-    emotional_hook: "情绪钩子收尾",
-    cross_hook: "交叉线钩子收尾",
-    soft_open: "柔开放收尾",
-    pressure_continue: "压力延续式收尾",
-    bitter_aftertaste: "苦涩余味收尾",
+    get unresolved(){return uiI18n.t("presentation.leaveTheCentralDilemmaUnresolved", {ns: "writingFormula"});},
+    get hook(){return uiI18n.t("presentation.endWithAHook", {ns: "writingFormula"});},
+    get suspense(){return uiI18n.t("presentation.endWithSuspense", {ns: "writingFormula"});},
+    get emotional_hook(){return uiI18n.t("presentation.endWithAnEmotionalHook", {ns: "writingFormula"});},
+    get cross_hook(){return uiI18n.t("presentation.endWithACrossStorylineHook", {ns: "writingFormula"});},
+    get soft_open(){return uiI18n.t("presentation.softOpenEnding", {ns: "writingFormula"});},
+    get pressure_continue(){return uiI18n.t("presentation.sustainThePressure", {ns: "writingFormula"});},
+    get bitter_aftertaste(){return uiI18n.t("presentation.leaveABitterAftertaste", {ns: "writingFormula"});},
   },
   povSwitchStyle: {
-    controlled: "受控切换",
+    get controlled(){return uiI18n.t("presentation.controlledSwitching", {ns: "writingFormula"});},
   },
   emotionExpression: {
-    behavior_only: "只通过动作外露",
-    dialogue_and_action: "对白和动作共同外露",
-    reaction_only: "主要通过反应外露",
-    subtext: "通过言外之意外露",
-    mixed: "对白、动作和反应混合外露",
-    light_behavior: "以轻动作轻反应外露",
-    suppressed: "压住不直说",
-    deadpan: "冷反应式外露",
+    get behavior_only(){return uiI18n.t("presentation.throughActionsOnly", {ns: "writingFormula"});},
+    get dialogue_and_action(){return uiI18n.t("presentation.throughDialogueAndActions", {ns: "writingFormula"});},
+    get reaction_only(){return uiI18n.t("presentation.mainlyThroughReactions", {ns: "writingFormula"});},
+    get subtext(){return uiI18n.t("presentation.throughSubtext", {ns: "writingFormula"});},
+    get mixed(){return uiI18n.t("presentation.throughDialogueActionsAndReactions", {ns: "writingFormula"});},
+    get light_behavior(){return uiI18n.t("presentation.throughSubtleActionsAndReactions", {ns: "writingFormula"});},
+    get suppressed(){return uiI18n.t("presentation.suppressedRatherThanStated", {ns: "writingFormula"});},
+    get deadpan(){return uiI18n.t("presentation.throughDeadpanReactions", {ns: "writingFormula"});},
   },
   dialogueStyle: {
-    short_colloquial: "短句口语式",
-    direct: "直接硬朗",
-    restrained: "克制收着说",
-    subtext_heavy: "言外之意重",
-    distinct_by_role: "按角色明显拉开口吻差异",
-    daily_natural: "日常自然口吻",
-    informational: "信息型克制对白",
-    deadpan_colloquial: "冷面口语式",
+    get short_colloquial(){return uiI18n.t("presentation.shortConversationalSentences", {ns: "writingFormula"});},
+    get direct(){return uiI18n.t("presentation.directAndFirm", {ns: "writingFormula"});},
+    get restrained(){return uiI18n.t("presentation.restrainedDialogue", {ns: "writingFormula"});},
+    get subtext_heavy(){return uiI18n.t("presentation.richInSubtext", {ns: "writingFormula"});},
+    get distinct_by_role(){return uiI18n.t("presentation.distinctVoicesForEachCharacter", {ns: "writingFormula"});},
+    get daily_natural(){return uiI18n.t("presentation.naturalEverydayDialogue", {ns: "writingFormula"});},
+    get informational(){return uiI18n.t("presentation.restrainedInformativeDialogue", {ns: "writingFormula"});},
+    get deadpan_colloquial(){return uiI18n.t("presentation.deadpanColloquialDialogue", {ns: "writingFormula"});},
   },
   register: {
-    colloquial: "口语化",
-    direct: "直接明快",
-    restrained: "克制收束",
-    natural: "自然日常",
-    flexible: "随角色灵活变化",
-    professional: "专业克制",
+    get colloquial(){return uiI18n.t("presentation.conversational", {ns: "writingFormula"});},
+    get direct(){return uiI18n.t("presentation.directAndBrisk", {ns: "writingFormula"});},
+    get restrained(){return uiI18n.t("presentation.restrained", {ns: "writingFormula"});},
+    get natural(){return uiI18n.t("presentation.naturalAndEveryday", {ns: "writingFormula"});},
+    get flexible(){return uiI18n.t("presentation.adaptToEachCharacter", {ns: "writingFormula"});},
+    get professional(){return uiI18n.t("presentation.professionalAndRestrained", {ns: "writingFormula"});},
   },
   sentenceVariation: {
-    high: "变化大",
-    medium: "变化适中",
-    medium_high: "变化偏大",
+    get high(){return uiI18n.t("presentation.highVariation", {ns: "writingFormula"});},
+    get medium(){return uiI18n.t("presentation.moderateVariation", {ns: "writingFormula"});},
+    get medium_high(){return uiI18n.t("presentation.moderatelyHighVariation", {ns: "writingFormula"});},
   },
   pace: {
-    medium_fast: "中快",
-    fast: "快",
-    medium: "中速",
-    medium_slow: "中慢",
-    balanced: "均衡",
-    slow: "慢",
+    get medium_fast(){return uiI18n.t("presentation.moderatelyFast", {ns: "writingFormula"});},
+    get fast(){return uiI18n.t("presentation.fast", {ns: "writingFormula"});},
+    get medium(){return uiI18n.t("presentation.moderate", {ns: "writingFormula"});},
+    get medium_slow(){return uiI18n.t("presentation.moderatelySlow", {ns: "writingFormula"});},
+    get balanced(){return uiI18n.t("presentation.balanced", {ns: "writingFormula"});},
+    get slow(){return uiI18n.t("presentation.slow", {ns: "writingFormula"});},
   },
   paragraphDensity: {
-    high: "高密度",
-    medium: "中密度",
-    medium_high: "中高密度",
+    get high(){return uiI18n.t("presentation.highDensity", {ns: "writingFormula"});},
+    get medium(){return uiI18n.t("presentation.mediumDensity", {ns: "writingFormula"});},
+    get medium_high(){return uiI18n.t("presentation.mediumHighDensity", {ns: "writingFormula"});},
   },
 };
 
@@ -176,33 +177,33 @@ function humanizeUnknownToken(value: string): string {
 
 function formatBooleanValue(key: string, value: boolean): string {
   if (key === "multiPov") {
-    return value ? "允许多视角切换" : "尽量保持单视角";
+    return value ? uiI18n.t("presentation.allowMultipleViewpoints", {ns: "writingFormula"}) : uiI18n.t("presentation.preferASingleViewpoint", {ns: "writingFormula"});
   }
   if (key === "looping") {
-    return value ? "允许循环回钩" : "尽量直线推进";
+    return value ? uiI18n.t("presentation.allowRecurringHooks", {ns: "writingFormula"}) : uiI18n.t("presentation.preferLinearProgression", {ns: "writingFormula"});
   }
   if (key === "allowSelfReflection") {
-    return value ? "允许明确自省" : "尽量少做直白自省";
+    return value ? uiI18n.t("presentation.allowExplicitSelfReflection", {ns: "writingFormula"}) : uiI18n.t("presentation.limitExplicitSelfReflection", {ns: "writingFormula"});
   }
   if (key === "facePriority") {
-    return value ? "优先保住体面" : "不强求体面";
+    return value ? uiI18n.t("presentation.prioritizeSavingFace", {ns: "writingFormula"}) : uiI18n.t("presentation.doNotPrioritizeSavingFace", {ns: "writingFormula"});
   }
   if (key === "allowIncompleteSentences") {
-    return value ? "允许不完整句" : "句子尽量完整";
+    return value ? uiI18n.t("presentation.allowSentenceFragments", {ns: "writingFormula"}) : uiI18n.t("presentation.preferCompleteSentences", {ns: "writingFormula"});
   }
   if (key === "allowSwearing") {
-    return value ? "允许带一点粗口或脏字" : "尽量避免粗口";
+    return value ? uiI18n.t("presentation.allowSomeProfanity", {ns: "writingFormula"}) : uiI18n.t("presentation.avoidProfanity", {ns: "writingFormula"});
   }
   if (key === "allowUselessDetails") {
-    return value ? "允许保留生活杂音" : "尽量减少无关杂音";
+    return value ? uiI18n.t("presentation.allowEverydayBackgroundDetail", {ns: "writingFormula"}) : uiI18n.t("presentation.minimizeUnrelatedDetail", {ns: "writingFormula"});
   }
   if (key === "allowFragmentedFlow") {
-    return value ? "允许碎片化推进" : "尽量保持完整推进";
+    return value ? uiI18n.t("presentation.allowFragmentedProgression", {ns: "writingFormula"}) : uiI18n.t("presentation.preferContinuousProgression", {ns: "writingFormula"});
   }
   if (key === "actionOverExplanation") {
-    return value ? "动作先于解释" : "解释比动作更重要";
+    return value ? uiI18n.t("presentation.actionBeforeExplanation", {ns: "writingFormula"}) : uiI18n.t("presentation.explanationBeforeAction", {ns: "writingFormula"});
   }
-  return value ? "是" : "否";
+  return value ? uiI18n.t("presentation.yes", {ns: "writingFormula"}) : uiI18n.t("presentation.no", {ns: "writingFormula"});
 }
 
 function formatArrayValue(value: unknown[]): string {

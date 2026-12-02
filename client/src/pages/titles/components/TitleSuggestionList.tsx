@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { TitleFactorySuggestion } from "@ai-novel/shared/types/title";
 import { BookmarkPlus, Check, Copy, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,6 +9,7 @@ interface TitleSuggestionListProps {
   suggestions: TitleFactorySuggestion[];
   selectedTitle?: string;
   primaryActionLabel?: string;
+  primaryActionKind?: "copy" | "custom";
   onPrimaryAction?: (suggestion: TitleFactorySuggestion) => void;
   onCopy?: (suggestion: TitleFactorySuggestion) => void;
   onSave?: (suggestion: TitleFactorySuggestion) => void;
@@ -18,14 +21,16 @@ interface TitleSuggestionListProps {
 export default function TitleSuggestionList({
   suggestions,
   selectedTitle = "",
-  primaryActionLabel = "复制标题",
+  primaryActionLabel = uiI18n.t("presentation.copyTitle", {ns: "titles"}),
+  primaryActionKind = "copy",
   onPrimaryAction,
   onCopy,
   onSave,
   savingTitle = "",
-  emptyMessage = "还没有生成任何标题。",
+  emptyMessage = uiI18n.t("presentation.noTitlesGeneratedYet", {ns: "titles"}),
   layout = "list",
 }: TitleSuggestionListProps) {
+  useUiTranslation("titles");
   if (suggestions.length === 0) {
     if (layout === "grid") {
       return (
@@ -33,7 +38,7 @@ export default function TitleSuggestionList({
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-primary/[0.08] text-primary">
             <Sparkles className="h-5 w-5" aria-hidden="true" />
           </div>
-          <div className="mt-4 text-sm font-medium text-foreground">等待第一批标题灵感</div>
+          <div className="mt-4 text-sm font-medium text-foreground">{uiI18n.t("yourFirstTitleIdeasWillAppearHere", {ns: "titles"})}</div>
           <div className="mx-auto mt-1 max-w-md text-sm leading-6 text-muted-foreground">{emptyMessage}</div>
         </div>
       );
@@ -49,25 +54,24 @@ export default function TitleSuggestionList({
     <div className={layout === "grid" ? "grid gap-3 md:grid-cols-2" : "divide-y divide-border/55"}>
       {suggestions.map((suggestion) => {
         const isSelected = selectedTitle === suggestion.title;
-        const showSecondaryCopy = Boolean(onCopy && primaryActionLabel !== "复制标题");
+        const showSecondaryCopy = Boolean(onCopy && primaryActionKind !== "copy");
         const metadata = [
           getTitleStyleLabel(suggestion.style),
           suggestion.angle,
-          isSelected ? "当前选中" : null,
+          isSelected ? uiI18n.t("presentation.selected", {ns: "titles"}) : null,
         ].filter((item): item is string => Boolean(item));
         const actions = (
           <div className="flex flex-wrap items-center gap-2">
             {onPrimaryAction ? (
               <Button type="button" size="sm" className="gap-1.5 rounded-full" onClick={() => onPrimaryAction(suggestion)}>
-                {primaryActionLabel === "复制标题" ? <Copy className="h-3.5 w-3.5" /> : null}
+                {primaryActionKind === "copy" ? <Copy className="h-3.5 w-3.5" /> : null}
                 {primaryActionLabel}
               </Button>
             ) : null}
             {showSecondaryCopy ? (
               <Button type="button" variant="ghost" size="sm" className="gap-1.5 rounded-full" onClick={() => onCopy?.(suggestion)}>
                 <Copy className="h-3.5 w-3.5" />
-                复制
-              </Button>
+                {uiI18n.t("copy", {ns: "titles"})}</Button>
             ) : null}
             {onSave ? (
               <Button
@@ -81,13 +85,11 @@ export default function TitleSuggestionList({
                 {savingTitle === suggestion.title ? (
                   <>
                     <Check className="h-3.5 w-3.5" />
-                    保存中
-                  </>
+                    {uiI18n.t("saving", {ns: "titles"})}</>
                 ) : (
                   <>
                     <BookmarkPlus className="h-3.5 w-3.5" />
-                    入库
-                  </>
+                    {uiI18n.t("saveToLibrary", {ns: "titles"})}</>
                 )}
               </Button>
             ) : null}
@@ -108,9 +110,7 @@ export default function TitleSuggestionList({
                 <div className="flex flex-wrap gap-x-2 gap-y-1">
                   {metadata.map((item) => <span key={`${suggestion.title}-${item}`}>{item}</span>)}
                 </div>
-                <span className="shrink-0 rounded-full bg-muted/60 px-2.5 py-1 font-medium tabular-nums text-foreground">
-                  潜力 {suggestion.clickRate}
-                </span>
+                <span className="shrink-0 rounded-full bg-muted/60 px-2.5 py-1 font-medium tabular-nums text-foreground"><UiText namespace="titles" messageKey="potential2" values={{clickRate: (suggestion.clickRate)}} /></span>
               </div>
               <h4 className="mt-4 text-xl font-semibold leading-8 tracking-normal text-foreground">{suggestion.title}</h4>
               {suggestion.reason ? (
@@ -130,7 +130,7 @@ export default function TitleSuggestionList({
           >
             <div className="grid gap-3 lg:grid-cols-[64px_minmax(0,1fr)_auto] lg:items-start">
               <div className="text-xs leading-5 text-muted-foreground">
-                <div className="font-medium text-foreground">预估</div>
+                <div className="font-medium text-foreground">{uiI18n.t("estimate", {ns: "titles"})}</div>
                 <div className="text-lg font-semibold tabular-nums text-foreground">{suggestion.clickRate}</div>
               </div>
 
