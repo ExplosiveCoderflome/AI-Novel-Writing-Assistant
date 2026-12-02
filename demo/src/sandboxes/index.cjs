@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const { randomBytes } = require("node:crypto");
 const { verifyDatabase, verifyTemplate } = require("../build/template.cjs");
-const { ownedPaths, checkStorage, createVisitorFiles, unavailable } = require("./files.cjs");
+const { ownedPaths, directoryBytes, checkStorage, createVisitorFiles, unavailable } = require("./files.cjs");
 const { launch, response, isIdle } = require("./runtime.cjs");
 
 function sameModelProfile(left, right) {
@@ -36,11 +36,60 @@ class SandboxManager {
     this.timer.unref();
   }
 
+  reservedGrowth() {
+    let total = this.reservedBytes;
+    for (const entry of this.entries.values()) {
+      total += Math.max(0, entry.directoryBudget - directoryBytes(entry.directory));
+    }
+    return total;
+  }
+
+  assertRegistrationStorage() {
+    const stat = fs.statfsSync(this.config.dataDir);
+    const required = this.reservedGrowth() + 64 * 1024;
+    if (directoryBytes(this.config.dataDir) + required > this.config.maxStorageBytes
+        || stat.bavail * stat.bsize < this.config.minFreeBytes + required) {
+      throw unavailable("体验存储空间已满，请稍后再试。", 507);
+    }
+  }
+
+  runtimeBudget(visitor) {
+    const current = directoryBytes(visitor.directory);
+    const reserved = this.reservedGrowth();
+    const stat = fs.statfsSync(this.config.dataDir);
+    const headroom = Math.max(0, Math.min(
+      this.config.maxStorageBytes - directoryBytes(this.config.dataDir) - reserved,
+      stat.bavail * stat.bsize - this.config.minFreeBytes - reserved
+    ));
+    return Math.min(this.config.maxSandboxBytes, current + headroom);
+  }
+
   assertStorage(visitor, additionalBytes = 0) {
-    checkStorage(this.config, visitor, additionalBytes, this.reservedBytes);
+    const own = this.entries.get(visitor.id);
+    const reservedForOthers = this.reservedGrowth() - (own ? Math.max(0, own.directoryBudget - directoryBytes(own.directory)) : 0);
+    checkStorage(this.config, visitor, additionalBytes, reservedForOthers);
+  }
+
+  async updatePolicy(patch) {
+    if (this.policyChanging) throw unavailable("容量设置正在保存，请稍后再试。", 409);
+    const storageChanged = ["maxStorageBytes", "maxSandboxBytes", "minFreeBytes"]
+      .some(key => patch[key] !== undefined && this.config[key] !== patch[key]);
+    if (!storageChanged) return this.registry.setPolicy(patch);
+    this.policyChanging = true;
+    try {
+      const entries = [...this.entries.values()];
+      const busy = () => unavailable("请在创作请求结束后保存存储限额。", 409);
+      if (this.provisions.size || entries.some(e => e.refs || !e.ready || this.config.isModelBusy?.(e.id))) throw busy();
+      const idle = await Promise.all(entries.map(e => isIdle(e.child, 5000)));
+      if (idle.includes(false) || entries.some(e => e.refs || this.config.isModelBusy?.(e.id))) throw busy();
+      // New connections must receive the new ceiling. Stop only confirmed idle workers.
+      await Promise.all(entries.map(e => this.stop(e)));
+      return this.registry.setPolicy(patch);
+    } finally { this.policyChanging = false; }
   }
 
   async provision(visitor) {
+    if (this.policyChanging) throw unavailable("正在保存容量设置，请稍后再试。");
     if (this.closed) return Promise.reject(unavailable("体验服务正在关闭。"));
     const saved = this.registry.getVisitor(visitor.id);
     if (!saved || saved.expiresAt <= Date.now() || !["provisioning", "ready"].includes(saved.status)) {
@@ -89,7 +138,27 @@ class SandboxManager {
     } finally { this.changingModel.delete(id); }
   }
 
+  async releaseIdleSeat(network, networkFull) {
+    const candidates = [...this.entries.values()]
+      .filter(e => (!networkFull || e.network === network) && e.ready && !e.refs && !e.stopping && !e.checking)
+      .sort((a,b) => a.lastUsed - b.lastUsed);
+    for (const entry of candidates) {
+      if (this.config.isModelBusy?.(entry.id)) continue;
+      const generation = entry.generation;
+      entry.checking = true;
+      try {
+        if (await isIdle(entry.child, Math.min(5000, this.config.shutdownTimeoutMs))
+            && !entry.refs && entry.generation === generation && !this.config.isModelBusy?.(entry.id)) {
+          await this.stop(entry);
+          return true;
+        }
+      } finally { entry.checking = false; }
+    }
+    return false;
+  }
+
   async acquire(visitor) {
+    if (this.policyChanging) throw unavailable("正在保存容量设置，请稍后再试。");
     if (this.closed) throw unavailable("体验服务正在关闭。");
     const saved = this.readyVisitor(visitor.id);
     if (this.changingModel.has(saved.id)) throw modelChangeBusy();
@@ -104,9 +173,19 @@ class SandboxManager {
       return this.acquire(visitor);
     }
     if (!entry) {
-      if (this.entries.size >= this.config.maxActiveRuntimes) throw unavailable("活跃体验已满，请稍后再试。");
+      const network = saved.creationIpHash;
+      const networkFull = [...this.entries.values()].filter(e => e.network === network).length >= this.config.maxRuntimesPerNetwork;
+      if (networkFull || this.entries.size >= this.config.maxActiveRuntimes) {
+        if (await this.releaseIdleSeat(network, networkFull)) return this.acquire(visitor);
+        throw unavailable("活跃体验已满，请稍后再试。");
+      }
       verifyDatabase(saved.databasePath, this.manifest.schemaHash);
-      entry = { id: saved.id, profile, proxyToken: model.key, refs: 0, generation: 0,
+      const directoryBudget = this.runtimeBudget(saved);
+      const databaseSize = fs.statSync(saved.databasePath).size;
+      // Leave room for SQLite rollback journals, the process lease and existing non-database files.
+      const ancillary = directoryBytes(saved.directory) - databaseSize;
+      const databaseBudget = Math.max(1, Math.floor((directoryBudget - ancillary - 64 * 1024) / 3));
+      entry = { id: saved.id, network, directory: saved.directory, directoryBudget, databaseBudget, profile, proxyToken: model.key, refs: 0, generation: 0,
         lastUsed: Date.now(), accessToken: randomBytes(32).toString("base64url") };
       this.entries.set(saved.id, entry);
       entry.opening = this.open(entry, saved, model);
@@ -134,7 +213,7 @@ class SandboxManager {
   async open(entry, visitor, model) {
     try {
       if (this.closed) throw unavailable("体验服务正在关闭。");
-      const child = launch(this.config, visitor, model, entry.accessToken);
+      const child = launch(this.config, visitor, model, entry.accessToken, entry.databaseBudget);
       entry.child = child;
       entry.exited = new Promise(resolve => {
         const onExit = () => {

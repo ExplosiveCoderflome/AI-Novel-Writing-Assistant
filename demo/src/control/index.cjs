@@ -6,6 +6,9 @@ const { Registry, GatewayError } = require("./registry.cjs");
 const { proxyRequest } = require("./proxy.cjs");
 const { serveStatic } = require("./static.cjs");
 
+const {RequestLimits, readBusinessBody} = require("./requestLimits.cjs");
+const {validatePatch} = require("./policy.cjs");
+const {visitorNetwork} = require("./network.cjs");
 const authCookie = "ai_novel_demo";
 const bootCookie = "ai_novel_demo_boot";
 const bootSeconds = 600;
@@ -63,6 +66,8 @@ async function readPolicy(req) {
 }
 
 function createGateway({ config, registry, manager, modelHandler, modelBrowserHandler }) {
+  const limits = new RequestLimits(config);
+  const modelLimits = new RequestLimits(config);
   const pending = new Map();
   const bootKey = randomBytes(32);
   const sign = (purpose, value) => createHmac("sha256", bootKey).update(purpose + ":" + value).digest("base64url");
@@ -77,49 +82,46 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
     res.setHeader("set-cookie", cookie(config, bootCookie, seed + "." + sign("boot", seed), bootSeconds));
     return sign("visitor", seed);
   }
+  const liveSession = visitor => ready(visitor) || (visitor?.status === "provisioning" && visitor.expiresAt > Date.now() && pending.has(visitor.id));
   function status(visitor) {
     const limits = { sessionTtlMs: config.sessionTtlMs, maxSandboxBytes: config.maxSandboxBytes,
       maxVisitorRequests: config.maxVisitorRequests, maxVisitorTokens: config.maxVisitorTokens };
-    return { demo: true, hasSession: Boolean(ready(visitor)), limits,
-      ...(ready(visitor) ? { visitorId: visitor.id, expiresAt: new Date(visitor.expiresAt).toISOString() } : {}) };
+    return { demo: true, hasSession: Boolean(liveSession(visitor)), limits,
+      ...(liveSession(visitor) ? { visitorId: visitor.id, expiresAt: new Date(visitor.expiresAt).toISOString() } : {}) };
   }
   async function sessions(req, res, visitor) {
-    if (ready(visitor)) { writeJson(req, res, 200, status(visitor)); return; }
+    if (liveSession(visitor)) { writeJson(req, res, 200, status(visitor)); return; }
     const token = bootstrap(req, res);
-    const hashedVisitor = registry.lookup(token);
-    if (!hashedVisitor && pending.size >= config.maxConcurrentProvisions) {
-      throw new GatewayError(503, "DEMO_PROVISIONING_BUSY", "体验工作区正在准备中，请稍后再试。", 2);
-    }
     let reservation;
-    try { reservation = registry.reserve(token, req.socket.remoteAddress ?? "unknown"); }
+    try {
+      reservation = registry.reserve(token, visitorNetwork(req, config), () => manager.assertRegistrationStorage?.());
+    }
     catch (error) {
       if (error.code === "DEMO_BOOTSTRAP_EXPIRED") res.setHeader("set-cookie", cookie(config, bootCookie, "", 0));
       throw error;
     }
-    const { visitor: reserved, created } = reservation;
-    let work = pending.get(reserved.id);
-    if (created) {
-      work = Promise.resolve().then(() => manager.provision(reserved))
-        .then(() => registry.finishProvisioning(reserved.id, true), error => {
-          registry.finishProvisioning(reserved.id, false);
-          throw error;
-        })
-        .finally(() => pending.delete(reserved.id));
-      pending.set(reserved.id, work);
-    }
-    let result;
-    try { result = work ? await work : reserved; }
-    catch (error) {
-      res.setHeader("set-cookie", cookie(config, bootCookie, "", 0));
-      throw error;
-    }
-    if (!ready(result)) {
-      res.setHeader("set-cookie", cookie(config, bootCookie, "", 0));
-      throw new GatewayError(503, "DEMO_SANDBOX_NOT_READY", "体验工作区尚不可用，请稍后再试。", 10);
-    }
+    const {visitor: result, created} = reservation;
+    if (!ready(result)) throw new GatewayError(503, "DEMO_SANDBOX_NOT_READY", "体验空间暂不可用，请稍后重试。", 5);
     res.setHeader("set-cookie", [cookie(config, authCookie, token, Math.ceil((result.expiresAt - Date.now()) / 1000)),
       cookie(config, bootCookie, "", 0)]);
     writeJson(req, res, created ? 201 : 200, status(result));
+  }
+  function prepareWorkspace(visitor) {
+    const running = pending.get(visitor.id);
+    if (running) return running;
+    if (!registry.needsWorkspace(visitor.id)) return;
+    if (pending.size >= config.maxConcurrentProvisions) {
+      throw new GatewayError(503, "DEMO_PROVISIONING_BUSY", "体验工作区正在准备中，请稍后再试。", 2);
+    }
+    registry.claimWorkspace(visitor.id);
+    const work = Promise.resolve().then(() => manager.provision(visitor))
+      .then(() => registry.finishProvisioning(visitor.id, true), error => {
+        if ([503, 507].includes(error.statusCode)) registry.deferProvisioning(visitor.id);
+        else registry.finishProvisioning(visitor.id, false);
+        throw error;
+      }).finally(() => pending.delete(visitor.id));
+    pending.set(visitor.id, work);
+    return work;
   }
   async function handle(req, res) {
     const pathname = pathOf(req);
@@ -137,16 +139,29 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
       if (!config.adminToken || !equalSecrets(config.adminToken, presented))
         throw new GatewayError(403, "DEMO_ADMIN_REQUIRED", "需要有效的管理凭据。");
       if (!read && req.method !== "PUT") throw new GatewayError(405, "METHOD_NOT_ALLOWED", "此操作不支持。");
-      writeJson(req, res, 200, { policy: read ? registry.getPolicy() : registry.setPolicy(await readPolicy(req)) });
+      let policy = registry.getPolicy();
+      if (!read) {
+        const patch = await readPolicy(req);
+        if (!validatePatch(patch)) throw new GatewayError(400, "DEMO_INVALID_POLICY", "请检查限额名称及数值范围。");
+        policy = manager.updatePolicy ? await manager.updatePolicy(patch) : registry.setPolicy(patch);
+      }
+      writeJson(req, res, 200, {policy});
       return;
     }
-    const visitor = registry.lookup(readCookie(req, authCookie));
+    let visitor = registry.lookup(readCookie(req, authCookie));
     if (resource === "/api/demo/status" && read) {
-      if (!ready(visitor)) bootstrap(req, res);
+      if (!liveSession(visitor)) bootstrap(req, res);
       writeJson(req, res, 200, status(visitor));
       return;
     }
     if (resource === "/api/demo/sessions" && req.method === "POST") { await sessions(req, res, visitor); return; }
+    if (!liveSession(visitor)) throw new GatewayError(401, "DEMO_SESSION_REQUIRED", "请先开始体验。");
+    const modelRequest = resource === "/api/demo/model" || resource.startsWith("/api/demo/model/");
+    (modelRequest ? modelLimits : limits).enter(visitor.id, res);
+    if (pending.has(visitor.id)) {
+      await pending.get(visitor.id);
+      visitor = registry.getVisitor(visitor.id);
+    }
     if (!ready(visitor)) throw new GatewayError(401, "DEMO_SESSION_REQUIRED", "请先开始体验。");
     const expected = req.headers["x-demo-visitor"];
     const upstreamUrl = new URL(req.url, "http://gateway.invalid");
@@ -155,7 +170,7 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
       throw new GatewayError(409, "DEMO_SESSION_CHANGED", "体验空间已切换，请刷新后再继续。");
     }
     if (queryVisitors.length) upstreamUrl.searchParams.delete("demoVisitorId");
-    if (resource === "/api/demo/model" || resource.startsWith("/api/demo/model/")) {
+    if (modelRequest) {
       if (modelBrowserHandler && await modelBrowserHandler(req, res, visitor)) return;
       throw new GatewayError(404, "NOT_FOUND", "接口不存在。");
     }
@@ -167,18 +182,29 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
     if (resource === "/api/demo" || resource.startsWith("/api/demo/") ||
         resource === "/api/access" || resource.startsWith("/api/access/"))
       throw new GatewayError(404, "NOT_FOUND", "接口不存在。");
-    if (!read) await manager.assertStorage?.(visitor);
+    const body = await readBusinessBody(req, read, config.maxBusinessBytes);
+    if (res.destroyed || !ready(visitor)) throw new GatewayError(401, "DEMO_SESSION_EXPIRED", "本次体验已到期。");
+    if (pending.has(visitor.id)) await pending.get(visitor.id);
+    if (registry.needsWorkspace(visitor.id)) {
+      config.modelAccess?.(visitor); // Enforce the deployment model policy before allocating disk.
+      await prepareWorkspace(visitor);
+    }
+    if (!read) await manager.assertStorage?.(visitor, Math.max(4096, body.length));
     const lease = await manager.acquire(visitor);
     if (!ready(visitor)) {
       lease.release();
       throw new GatewayError(401, "DEMO_SESSION_EXPIRED", "本次体验已到期。");
     }
-    proxyRequest(req, res, lease, visitor.expiresAt, queryVisitors.length ? upstreamUrl.pathname + upstreamUrl.search : req.url);
+    proxyRequest(req, res, lease, visitor.expiresAt, queryVisitors.length ? upstreamUrl.pathname + upstreamUrl.search : req.url, body);
   }
   const server = http.createServer((req, res) => {
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    if (config.cookieSecure) res.setHeader("Strict-Transport-Security", "max-age=31536000");
     handle(req, res).catch(error => {
       if (res.destroyed) return;
       if (res.headersSent) { res.destroy(); return; }
+      if (!req.complete) res.setHeader("connection", "close");
       if (error.retryAfter) res.setHeader("retry-after", error.retryAfter);
       const statusCode = Number(error.statusCode ?? error.status);
       const known = [400, 401, 403, 404, 405, 409, 412, 413, 422, 429, 502, 503, 507].includes(statusCode);

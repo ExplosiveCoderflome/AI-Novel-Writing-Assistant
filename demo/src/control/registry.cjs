@@ -6,7 +6,7 @@ const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const { configuredPolicy, validatePatch } = require("./policy.cjs");
 
-const visitorColumns = "id, directory, databasePath, createdAt, expiresAt, status";
+const visitorColumns = "id, directory, databasePath, createdAt, expiresAt, status, creationIpHash";
 const digest = value => createHash("sha256").update(value).digest("hex");
 
 class GatewayError extends Error {
@@ -34,6 +34,8 @@ class Registry {
         creationIpHash TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS visitors_ip_time ON visitors(creationIpHash, createdAt);
+      CREATE TABLE IF NOT EXISTS unopened_spaces (visitorId TEXT PRIMARY KEY);
+      CREATE INDEX IF NOT EXISTS visitors_expiry ON visitors(expiresAt);
       CREATE TABLE IF NOT EXISTS policy (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL);
     `);
     this.db.prepare("INSERT OR IGNORE INTO policy(id,settings) VALUES(1,?)").run(JSON.stringify(configuredPolicy(config)));
@@ -73,7 +75,7 @@ class Registry {
       .get(digest(token), Date.now()) ?? null;
   }
 
-  reserve(token, ip) {
+  reserve(token, ip, checkStorage) {
     const config = this.config;
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -86,11 +88,13 @@ class Registry {
         this.db.exec("COMMIT");
         return { visitor: existing, created: false };
       }
-      // Expired and failed sandboxes still occupy disk until explicitly retired.
-      if (this.db.prepare("SELECT count(*) AS n FROM visitors").get().n >= config.maxSandboxes) {
-        throw new GatewayError(503, "DEMO_CAPACITY_FULL", "体验名额已满，请稍后再试。", 60);
-      }
+      // Disk accounting includes retained files. An expired identity no longer reserves a live seat.
       const now = Date.now();
+      const live = "expiresAt > ? AND status IN ('ready','provisioning')";
+      // Bound the lightweight identities too, independently of provisioned databases.
+      if (this.db.prepare("SELECT count(*) AS n FROM visitors WHERE " + live).get(now).n >= Math.max(100, config.maxSandboxes * 4)) {
+        throw new GatewayError(503, "DEMO_SESSION_LIMIT", "体验人数较多，请稍后再试。", 60);
+      }
       const ipHash = digest(ip);
       const recent = this.db.prepare("SELECT count(*) AS n, min(createdAt) AS oldest FROM visitors WHERE creationIpHash = ? AND createdAt > ?")
         .get(ipHash, now - config.creationWindowMs);
@@ -98,14 +102,52 @@ class Registry {
         const seconds = Math.max(1, Math.ceil((recent.oldest + config.creationWindowMs - now) / 1000));
         throw new GatewayError(429, "DEMO_CREATION_RATE", "已达到此网络的体验创建上限，请稍后再试。", seconds);
       }
+      const own = this.db.prepare("SELECT count(*) AS n FROM visitors WHERE creationIpHash = ? AND " + live).get(ipHash, now).n;
+      if (own >= config.maxSpacesPerNetwork) {
+        throw new GatewayError(429, "DEMO_NETWORK_CAPACITY", "此网络的体验空间已满，请使用已有空间或在会话到期后重试。");
+      }
+      checkStorage?.();
       const id = randomUUID();
       const directory = path.join(config.dataDir, "sandboxes", id);
       const visitor = { id, directory, databasePath: path.join(directory, "workspace.db"), createdAt: now,
-        expiresAt: now + config.sessionTtlMs, status: "provisioning" };
+        expiresAt: now + config.sessionTtlMs, status: "ready" };
       this.db.prepare(`INSERT INTO visitors(id,tokenHash,directory,databasePath,createdAt,expiresAt,status,creationIpHash)
         VALUES(?,?,?,?,?,?,?,?)`).run(id, tokenHash, directory, visitor.databasePath, now, visitor.expiresAt, visitor.status, ipHash);
+      this.db.prepare("INSERT INTO unopened_spaces VALUES (?)").run(id);
       this.db.exec("COMMIT");
       return { visitor, created: true };
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  needsWorkspace(id) {
+    return Boolean(this.db.prepare("SELECT 1 FROM unopened_spaces WHERE visitorId=?").get(id));
+  }
+
+  claimWorkspace(id) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const active = this.db.prepare(`SELECT count(*) AS n FROM visitors v
+        WHERE expiresAt > ? AND status IN ('ready','provisioning')
+        AND NOT EXISTS (SELECT 1 FROM unopened_spaces u WHERE u.visitorId=v.id)`).get(Date.now()).n;
+      if (active >= this.config.maxSandboxes) throw new GatewayError(503, "DEMO_CAPACITY_FULL", "体验名额已满，请稍后再试。", 60);
+      this.db.prepare("DELETE FROM unopened_spaces WHERE visitorId=?").run(id);
+      this.db.prepare("UPDATE visitors SET status='provisioning' WHERE id=?").run(id);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  deferProvisioning(id) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.prepare("INSERT OR IGNORE INTO unopened_spaces VALUES (?)").run(id);
+      this.db.prepare("UPDATE visitors SET status='ready' WHERE id=? AND status='provisioning'").run(id);
+      this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;

@@ -68,6 +68,10 @@
 
 - 角色助手的改名建议可直接打开姓名修改流程。曾用名会继续对应同一角色，帮助章节规划、状态和人物资料识别漏改的旧称呼。
 
+#### 修复
+
+- Demo 对保存和后台写入执行存储限额，超限时保留已有作品供阅读与导出；按网络限制匿名空间与运行实例，过期和失败空间释放有效名额，并加强请求限流与公网访问防护。
+
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
 正式桌面版以 GitHub Release 的 **v0.8.12** 发布页为准。开发版功能需要在源码环境中验证。

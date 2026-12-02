@@ -173,6 +173,11 @@ export function errorHandler(
     return;
   }
 
+  if (process.env.AI_NOVEL_DEPLOYMENT === "demo-sandbox" && error instanceof Error
+      && (("code" in error && error.code === "SQLITE_FULL") || error.message.includes("database or disk is full"))) {
+    res.status(507).json({success: false, code: "DEMO_STORAGE_LIMIT", error: "本次写入超出体验空间容量，请导出已保存的作品。"});
+    return;
+  }
   if (error instanceof ZodError) {
     const detail = error.issues.map((issue) => formatValidationIssue(issue)).join(" ");
     setRequestErrorMessage(res, "请求参数校验失败。", detail);

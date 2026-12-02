@@ -111,7 +111,14 @@ class BrowserBroker {
       if (profile) {
         this.cancelPending(id);
         if (old) this.runtimeTokens.delete(old.token);
-        const record = { visitorId:id, profile, version:randomUUID(), token:randomBytes(32).toString("hex") };
+        for (const saved of this.profiles.values()) {
+          if (saved.expiresAt <= Date.now()) {
+            this.cancelPending(saved.visitorId);
+            this.runtimeTokens.delete(saved.token);
+            this.profiles.delete(saved.visitorId);
+          }
+        }
+        const record = { visitorId:id, expiresAt:visitor.expiresAt, profile, version:randomUUID(), token:randomBytes(32).toString("hex") };
         this.profiles.set(id, record);
         this.runtimeTokens.set(record.token, record);
       }

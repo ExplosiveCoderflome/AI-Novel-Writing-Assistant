@@ -221,3 +221,21 @@ test("child receives only the local proxy token and its visitor's public profile
     assert.equal(Object.hasOwn(env, name), false);
   }
 });
+
+test("runtime capacity preserves busy visitors and reuses an idle seat on the same network", async t => {
+  const {manager, ready} = fixture(t, {maxRuntimesPerNetwork: 1, maxActiveRuntimes: 2});
+  const [first, second] = await Promise.all([ready(), ready()]);
+  const other = await ready();
+  first.creationIpHash = second.creationIpHash = "network-a";
+  other.creationIpHash = "network-b";
+  const active = await manager.acquire(first);
+  await assert.rejects(manager.acquire(second), {statusCode: 503});
+  const independent = await manager.acquire(other);
+  active.release();
+  const replacement = await manager.acquire(second);
+  assert.equal(manager.entries.has(first.id), false);
+  assert.ok(fs.existsSync(first.databasePath));
+  assert.equal(manager.entries.has(other.id), true);
+  independent.release();
+  replacement.release();
+});

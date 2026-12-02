@@ -191,6 +191,7 @@ test("browser keys authorize each visitor's physical call and private manuscript
   for (const [i, visitor] of visitors.entries()) {
     const fixture = fixtures[i];
     fixture.version = await configure(runtime, visitor, fixture.profile);
+    assert.deepEqual(await novelTitles(runtime, visitor), []);
     withDatabase(visitor.row.databasePath, db => {
       db.prepare("INSERT INTO Novel(id,title,updatedAt) VALUES ('same-novel',?,0)").run(fixture.title);
       assert.equal(db.prepare("SELECT schemaHash FROM _DemoTemplate WHERE id=1").get().schemaHash, template.schemaHash);
@@ -237,4 +238,42 @@ test("browser keys authorize each visitor's physical call and private manuscript
     assert.deepEqual(await novelTitles(runtime, visitor), [fixtures[i].title]);
   }
   assert.deepEqual(upstream.calls, fixtures.map(item => item.profile.model));
+});
+
+test("SQLite growth limit rolls back oversized saves and leaves the manuscript editable and exportable", {timeout: 90000}, async t => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ai-novel-demo-budget-"));
+  const defaults = loadConfig({});
+  const maxSandboxBytes = fs.statSync(defaults.templatePath).size * 3 + 1024 ** 2;
+  const runtime = await startDemo({...defaults, dataDir, port: 0, maxSandboxBytes, adminToken: randomBytes(32).toString("hex")}, {
+    modelNetwork: {resolveHost: async () => [{address: "8.8.8.8", family: 4}], transport: () => assert.fail("unexpected model call")},
+  });
+  t.after(() => runtime.close());
+  const visitor = await session(runtime);
+  assert.equal(fs.existsSync(visitor.row.databasePath), false);
+  await configure(runtime, visitor, {baseURL: "https://writer.example/v1", model: "writer", contextWindow: 8192});
+  assert.deepEqual(await novelTitles(runtime, visitor), []);
+  withDatabase(visitor.row.databasePath, db => {
+    db.prepare("INSERT INTO Novel(id,title,updatedAt) VALUES ('book',?,0)").run("保留的手稿");
+    db.prepare('INSERT INTO Chapter(id,novelId,"order",title,content,updatedAt) VALUES (?,?,?,?,?,0)')
+      .run("chapter", "book", 1, "第一章", "雨点打在窗上。");
+  }, false);
+  const save = (name, description) => request(runtime, "/api/worlds", visitor.cookie, {
+    method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({name, description}),
+  });
+  const full = await Promise.all(["设定甲", "设定乙"].map(name => save(name, "a".repeat(768 * 1024))));
+  for (const result of full) {
+    const payload = await result.json();
+    assert.equal(result.status, 507, JSON.stringify(payload));
+    assert.equal(payload.code, "DEMO_STORAGE_LIMIT");
+  }
+  const small = await save("保留下来的设定", "雨停了。");
+  await jsonOk(small);
+  const exported = await request(runtime, "/api/novels/book/export?format=txt", visitor.cookie);
+  assert.equal(exported.status, 200);
+  assert.match(await exported.text(), /雨点打在窗上/);
+  withDatabase(visitor.row.databasePath, db => {
+    assert.equal(db.prepare("PRAGMA quick_check").get().quick_check, "ok");
+    assert.equal(db.prepare("SELECT count(*) n FROM World").get().n, 1);
+  });
+  assert.ok(require("../src/sandboxes/files.cjs").directoryBytes(visitor.row.directory) <= maxSandboxBytes);
 });

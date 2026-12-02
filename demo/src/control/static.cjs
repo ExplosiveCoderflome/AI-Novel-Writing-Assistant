@@ -1,7 +1,9 @@
 "use strict";
 
 const { createReadStream } = require("node:fs");
-const { realpath, stat } = require("node:fs/promises");
+const {createHash} = require("node:crypto");
+const htmlPolicies = new Map();
+const { readFile, realpath, stat } = require("node:fs/promises");
 const path = require("node:path");
 const { GatewayError } = require("./registry.cjs");
 
@@ -15,6 +17,23 @@ async function sendFile(req, res, filename) {
   const info = await stat(filename);
   if (!info.isFile()) throw new GatewayError(404, "NOT_FOUND", "文件不存在。");
   res.setHeader("Content-Type", types[path.extname(filename).toLowerCase()] ?? "application/octet-stream");
+  if (path.extname(filename) === ".html") {
+    let policy = htmlPolicies.get(filename);
+    if (!policy || policy.mtime !== info.mtimeMs) {
+      const html = await readFile(filename, "utf8");
+      const hashes = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
+        .filter(match => match[1].trim())
+        .map(match => "'sha256-" + createHash("sha256").update(match[1].replace(/\r\n?/g, "\n")).digest("base64") + "'");
+      policy = {mtime: info.mtimeMs, header: [
+        "default-src 'self'", "frame-ancestors 'none'", "base-uri 'self'", "object-src 'none'",
+        "script-src 'self' " + hashes.join(" "), "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob: https:", "font-src 'self' data:", "worker-src 'self' blob:",
+        "form-action 'self'"
+      ].join("; ")};
+      htmlPolicies.set(filename, policy);
+    }
+    res.setHeader("Content-Security-Policy", policy.header);
+  }
   res.setHeader("Content-Length", info.size);
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "private, no-store");

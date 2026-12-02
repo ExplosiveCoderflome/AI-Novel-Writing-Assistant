@@ -25,9 +25,9 @@ function childEnvironment(visitor, model, token) {
   });
 }
 
-function launch(config, visitor, model, accessToken) {
+function launch(config, visitor, model, accessToken, databaseBudget) {
   return fork(path.join(__dirname, "child.cjs"), [config.serverEntry], {
-    cwd: visitor.directory, env: childEnvironment(visitor, model, accessToken),
+    cwd: visitor.directory, env: {...childEnvironment(visitor, model, accessToken), AI_NOVEL_DEMO_DATABASE_BYTES: String(databaseBudget)},
     execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
 }

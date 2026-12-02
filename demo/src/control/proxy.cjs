@@ -13,7 +13,7 @@ function forwardedHeaders(headers, removed) {
     !omit.has(name) && !name.startsWith("x-forwarded-")));
 }
 
-function proxyRequest(req, res, lease, expiresAt, upstreamPath) {
+function proxyRequest(req, res, lease, expiresAt, upstreamPath, body) {
   let upstream;
   let upstreamResponse;
   let finished = false;
@@ -45,6 +45,7 @@ function proxyRequest(req, res, lease, expiresAt, upstreamPath) {
   try {
     const headers = forwardedHeaders(req.headers,
       ["host", "cookie", "authorization", "forwarded", "x-real-ip", "x-demo-visitor", "origin", "referer", "expect"]);
+    if (body.length || req.headers["content-length"] || req.headers["transfer-encoding"]) headers["content-length"] = String(body.length);
     headers.authorization = "Bearer " + lease.accessToken;
     upstream = http.request({ hostname: "127.0.0.1", port: lease.port, method: req.method,
       path: upstreamPath, headers, agent: false }, response => {
@@ -66,7 +67,7 @@ function proxyRequest(req, res, lease, expiresAt, upstreamPath) {
       } else if (!res.writableFinished) res.destroy();
       finish();
     });
-    req.pipe(upstream);
+    upstream.end(body);
   } catch (error) {
     finish();
     throw new GatewayError(502, "DEMO_INSTANCE_UNAVAILABLE", "体验工作区暂时无法连接。");
