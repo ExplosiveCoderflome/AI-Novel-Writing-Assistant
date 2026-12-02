@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setDemoVisitorNamespace } from "../../../../lib/demoSession.ts";
 
 import {
   buildAutoDirectorCreateDraftScope,
@@ -22,6 +23,18 @@ const basicForm = {
   description: "",
   worldId: "",
 };
+
+test("同一创建来源的创意草稿不跨访客读取", () => {
+  const storage = createMemoryStorage();
+  const scope = buildAutoDirectorCreateDraftScope({});
+  setDemoVisitorNamespace("visitor-a");
+  saveAutoDirectorCreateDraft(storage, scope, {idea:"A 的创意",basicForm,activeStage:"idea",completedStages:[],runMode:"auto_to_ready",worldSetupMode:"auto_generate",selectedStyleProfileId:""});
+  setDemoVisitorNamespace("visitor-b");
+  assert.equal(loadAutoDirectorCreateDraft(storage, scope), null);
+  setDemoVisitorNamespace("visitor-a");
+  assert.equal(loadAutoDirectorCreateDraft(storage, scope)?.idea, "A 的创意");
+  setDemoVisitorNamespace("");
+});
 
 test("creation draft restores the pre-task idea and last safe stage", () => {
   const storage = createMemoryStorage();

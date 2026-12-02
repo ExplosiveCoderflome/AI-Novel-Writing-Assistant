@@ -1,6 +1,7 @@
 import type { RagIndexJob } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { ragConfig } from "../../config/rag";
+import {isDemoSandbox} from "../../platform/deployment/demo/config";
 import { getRagEmbeddingSettings } from "../settings/RagSettingsService";
 import { EmbeddingService } from "./EmbeddingService";
 import { VectorStoreService } from "./VectorStoreService";
@@ -944,6 +945,7 @@ export class RagIndexService {
       maxAttempts?: number;
     },
   ) {
+    if (isDemoSandbox()) throw new Error("体验空间未启用知识库索引。");
     const tenantId = options?.tenantId ?? ragConfig.defaultTenantId;
     const existing = await prisma.ragIndexJob.findFirst({
       where: {
@@ -996,10 +998,12 @@ export class RagIndexService {
   }
 
   async enqueueUpsert(ownerType: RagOwnerType, ownerId: string, tenantId?: string) {
+    if (isDemoSandbox()) return null;
     return this.enqueueOwnerJob("upsert", ownerType, ownerId, { tenantId });
   }
 
   async enqueueDelete(ownerType: RagOwnerType, ownerId: string, tenantId?: string) {
+    if (isDemoSandbox()) return null;
     return this.enqueueOwnerJob("delete", ownerType, ownerId, { tenantId });
   }
 
@@ -1071,6 +1075,7 @@ export class RagIndexService {
   }
 
   async enqueueReindex(scope: ReindexScope, id?: string, tenantId?: string) {
+    if (isDemoSandbox()) throw new Error("体验空间未启用知识库索引。");
     const owners = await this.collectOwners(scope, id);
     const jobs = await Promise.all(
       owners.map((owner) =>

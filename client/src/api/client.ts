@@ -4,6 +4,7 @@ import { formatModelError } from "@ai-novel/shared/errors";
 import { API_BASE_URL, API_TIMEOUT_MS } from "@/lib/constants";
 import { toast } from "@/components/ui/toast";
 import {shouldToastApiError} from "@/lib/apiErrors";
+import { demoVisitorId } from "@/lib/demoSession";
 
 export interface ApiHttpError extends Error {
   status?: number;
@@ -24,6 +25,10 @@ export const apiClient = axios.create({
   timeout: API_TIMEOUT_MS,
   withCredentials: true,
 });
+apiClient.interceptors.request.use(config => {
+  if (demoVisitorId()) config.headers.set("X-Demo-Visitor", demoVisitorId());
+  return config;
+});
 
 const AUTO_DISMISS_SERVER_ERROR_TOAST = {
   duration: 4000,
@@ -34,6 +39,7 @@ apiClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError<ApiResponse<unknown>>) => {
     const status = error.response?.status;
+    if (status === 409 && error.response?.data?.code === "DEMO_SESSION_CHANGED" && typeof window !== "undefined") window.location.reload();
     if (status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event("ai-novel:access-required"));
     let source = error.response?.data as (ApiResponse<unknown> & {sourceRoute?: unknown; sourceActionLabel?: unknown}) | undefined;
     if (typeof Blob !== "undefined" && source instanceof Blob) {
