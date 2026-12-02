@@ -93,9 +93,30 @@ test('#314 reconcileOrphanDirectorNextGenerationJobs cleans V2 orphans while lea
       payload: JSON.stringify({directorNext: {runId: 'run-paused'}}),
       cancelRequestedAt: null,
       error: null,
+      pendingManualRecovery: true,
       executionOwner: 'old-owner',
       executionLeaseExpiresAt: new Date('2026-12-01T00:05:00Z'),
       heartbeatAt: new Date('2026-12-01T00:00:00Z'),
+    },
+    {
+      id: 'v2-run-completed',
+      status: 'running',
+      payload: JSON.stringify({directorNext: {runId: 'run-completed'}}),
+      cancelRequestedAt: null,
+      error: null,
+      executionOwner: 'old-owner',
+      executionLeaseExpiresAt: new Date('2026-12-01T00:05:00Z'),
+      heartbeatAt: new Date('2026-12-01T00:00:00Z'),
+    },
+    {
+      id: 'v2-live-during-startup',
+      status: 'running',
+      payload: JSON.stringify({directorNext: {runId: 'run-active'}}),
+      cancelRequestedAt: null,
+      error: null,
+      executionOwner: 'fresh-owner',
+      executionLeaseExpiresAt: new Date('2026-12-02T00:05:00Z'),
+      heartbeatAt: new Date('2026-12-02T00:00:00Z'),
     },
     {
       id: 'v2-run-active-startup',
@@ -132,6 +153,7 @@ test('#314 reconcileOrphanDirectorNextGenerationJobs cleans V2 orphans while lea
         {runId: 'run-active', status: 'running'},
         {runId: 'run-cancelled', status: 'cancelled'},
         {runId: 'run-paused', status: 'paused'},
+        {runId: 'run-completed', status: 'completed'},
       ],
     },
   };
@@ -140,16 +162,21 @@ test('#314 reconcileOrphanDirectorNextGenerationJobs cleans V2 orphans while lea
     isStartup: true,
     now: new Date('2026-12-02T00:00:00Z'),
     db,
-    isJobActive: () => false,
+    isJobActive: jobId => jobId === 'v2-live-during-startup',
   });
 
-  assert.deepEqual(result, {cancelled: 2, failed: 1, leaseCleared: 1});
+  assert.deepEqual(result, {cancelled: 2, failed: 1, leaseCleared: 2});
   assert.equal(updates.get('v2-cancel-requested').status, 'cancelled');
   assert.equal(updates.get('v2-cancel-requested').executionOwner, null);
   assert.equal(updates.get('v2-run-cancelled').status, 'cancelled');
-  assert.equal(updates.get('v2-run-paused').status, 'failed');
+  assert.equal(updates.get('v2-run-completed').status, 'failed');
+  const pausedUpdate = updates.get('v2-run-paused');
+  assert.equal(pausedUpdate.executionOwner, null);
+  assert.equal(Object.hasOwn(pausedUpdate, 'status'), false);
+  assert.equal(Object.hasOwn(pausedUpdate, 'pendingManualRecovery'), false);
   assert.equal(updates.get('v2-run-active-startup').executionOwner, null);
   assert.equal(updates.get('v2-run-active-startup').status, undefined);
+  assert.equal(updates.has('v2-live-during-startup'), false, 'a job resumed during startup must keep its fresh lease');
   assert.equal(updates.has('v1-job'), false, 'V1 jobs must never be mutated by V2 orphan reconciler');
 });
 
