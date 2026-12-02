@@ -55,6 +55,7 @@ function buildSlimVolumeGenerationResponse(
   derivedStructuredOutline: "";
   source: VolumePlanDocument["source"];
   activeVersionId: VolumePlanDocument["activeVersionId"];
+  warnings?: string[];
   slimmed: true;
 } {
   return {
@@ -70,6 +71,7 @@ function buildSlimVolumeGenerationResponse(
     derivedStructuredOutline: "",
     source: document.source,
     activeVersionId: document.activeVersionId,
+    ...(document.warnings?.length ? {warnings: document.warnings} : {}),
     slimmed: true,
   };
 }

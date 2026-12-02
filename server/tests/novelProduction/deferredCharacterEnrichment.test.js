@@ -213,6 +213,7 @@ function mindFixture() {
   }};
   db.$transaction = async callback => callback(db);
   const {CharacterMindService} = loadSource('services/novel/characterMind/CharacterMindService.ts', {
+    '@ai-novel/shared/characters': {createCharacterNameIndex: () => {throw new Error('existing minds must not need name resolution');}},
     '../../../db/prisma': {prisma: db},
     '../runtime/artifactSync/contracts': {ChapterArtifactContentVersionError: class extends Error {}},
     '../../../prompting/core/promptRunner': {runStructuredPrompt: async () => {throw new Error('completed minds must not trigger a model call');}},

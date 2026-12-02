@@ -33,6 +33,7 @@ test("chapter sync keeps summary and purpose in their own fields", async () => {
   persistence.runVolumeWorkspaceTransaction = async (callback) => callback({
     chapter: { updateMany: async (args) => writes.push(args), create: async () => { throw new Error("unexpected create"); }, deleteMany: async () => {} },
     storyPlan: { updateMany: async () => {} }, volumePlanVersion: { update: async () => {} },
+    chapterArtifactSyncCheckpoint: {findFirst:async()=>null},
   });
   persistence.persistActiveVolumeWorkspace = async () => {};
   try {

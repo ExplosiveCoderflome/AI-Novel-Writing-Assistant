@@ -7,6 +7,7 @@ import { readOutlinePlanningState } from "./OutlinePlanningContext";
 import { persistActiveVolumeWorkspace } from "../../../../../services/novel/volume/volumeWorkspacePersistence";
 import { buildVolumeWorkspaceDocument } from "../../../../../services/novel/volume/volumeWorkspaceDocument";
 import { withSqliteRetry } from "../../../../../db/sqliteRetry";
+import { invalidateChangedPageContracts } from "../../../../../services/novel/volume/pageContract";
 export class OutlinePolicyService {
   constructor(private readonly db: PrismaClient) {}
   async update(projectId: string, raw: unknown) {
@@ -68,6 +69,7 @@ export class OutlinePolicyService {
           }
         }
         workspace = buildVolumeWorkspaceDocument(workspace);
+        if (state.baseline) await invalidateChangedPageContracts(tx, b.novelId, state.baseline, workspace);
         await persistActiveVolumeWorkspace(tx, b.novelId, workspace, workspace.activeVersionId);
         if (workspace.activeVersionId) await tx.volumePlanVersion.update({where: {id: workspace.activeVersionId}, data: {contentJson: JSON.stringify(workspace)}});
       }

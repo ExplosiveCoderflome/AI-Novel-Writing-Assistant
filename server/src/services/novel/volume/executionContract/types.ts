@@ -31,7 +31,7 @@ export type EnsureChapterExecutionContractOptions = Pick<
 
 
 export interface ChapterContractPreparationPorts {
-  db: Pick<Prisma.TransactionClient, "chapter" | "volumePlan" | "volumePlanVersion">;
+  db: Pick<Prisma.TransactionClient, "chapter" | "volumePlan" | "volumePlanVersion" | "chapterArtifactSyncCheckpoint" | "outlineBookBinding" | "directorNextArtifact">;
   readWorkspace: (novelId: string) => Promise<VolumePlanDocument>;
   generateDocument: typeof generateVolumePlanDocument;
   reviewContinuity: typeof reviewChapterExecutionContinuity;

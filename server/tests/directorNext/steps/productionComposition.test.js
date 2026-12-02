@@ -20,6 +20,16 @@ test('real production composition registers all adapters and freezes complete po
  assert.throws(()=>options.contractFactory({runId:'bad',novelId:'novel',driver:'auto',stepIdsInScope:['chapter_batch'],launchInput:{...launchInput,executionRange:undefined}}),/授权范围/);
 });
 
+test('production write permission checks the rename lock through the supplied transaction',async()=>{
+ let reads=0;
+ const tx={characterRenameOperation:{findUnique:async input=>{
+  reads++;assert.deepEqual(input.where,{activeNovelId:'novel'});
+  return {id:'active-rename',oldName:'旧名',newName:'新名'};
+ }}};
+ await assert.rejects(options.executionBoundary.assertWritable('novel',tx),error=>error.statusCode===409&&/旧名.*新名/.test(error.message));
+ assert.equal(reads,1);
+});
+
 test('planning-only chapter splitting records batch progress for the active run version',async()=>{
  const {NovelVolumeService}=require('../../../dist/services/novel/volume/NovelVolumeService');
  const {PrismaEventLog}=require('../../../dist/modules/director');

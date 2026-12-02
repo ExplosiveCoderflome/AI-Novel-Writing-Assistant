@@ -1,6 +1,5 @@
 import { isArtifactSatisfied, latestArtifact } from "./plan";
 import { canRecoverFailedGeneration } from "./control";
-import { formatModelError } from "@ai-novel/shared/errors";
 import type {VolumeChapterListProgress} from "@ai-novel/shared/types/volumePlanning";
 import type {DirectorChapterBudgetView} from "@ai-novel/shared/types/director/chapterBudget";
 import type {DirectorUnknownClaimsView} from "@ai-novel/shared/types/director/unknownClaims";
@@ -101,6 +100,8 @@ export interface ProductionProjection {
 }
 
 export interface ProjectionInput {
+  /** Presentation adapter only; never changes control or recovery decisions. */
+  formatError?: (error: unknown) => string | null;
   chapterListProgress?: VolumeChapterListProgress;
   executionFailure?: string;
   actionRejection?: ActionRejection;
@@ -306,7 +307,7 @@ export function project(input: ProjectionInput): DashboardView {
     mode: control.status,
     driver: contract.driver,
     headline,
-    detail: formatModelError(detail) ?? detail,
+    detail: input.formatError?.(detail) ?? detail,
     nextActionGuidance,
     chapterProgress,
     ...(input.chapterListProgress ? {chapterListProgress: input.chapterListProgress} : {}),
@@ -326,4 +327,3 @@ export function project(input: ProjectionInput): DashboardView {
     },
   };
 }
-

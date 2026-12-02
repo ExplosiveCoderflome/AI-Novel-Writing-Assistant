@@ -15,7 +15,7 @@ test('legacy files have no writes and core layers cannot import legacy',()=>{
 
 test('saved provider errors receive an explanation while source rows and navigation remain intact',async()=>{
  const row={id:'failed',novelId:'novel',title:'旧创作',status:'failed',progress:0.4,lastError:'402 Insufficient Balance'};
- const [result]=await new LegacyRunProjection({list:async()=>[row]}).list({limit:50});
+ const [result]=await new LegacyRunProjection({list:async()=>[row]},require('@ai-novel/shared/errors').formatModelError).list({limit:50});
  assert.match(result.detail,/账户余额不足.*充值/);
  assert.equal(row.lastError,'402 Insufficient Balance');
  assert.equal(result.mode,'history');
