@@ -63,7 +63,8 @@ export async function reconcileOrphanDirectorNextGenerationJobs(
   for (const job of jobs) {
     const runId = readDirectorNextRunId(job.payload);
     if (!runId) continue;
-    if (!isStartup && isJobActive(job.id)) continue;
+    // A request can resume a job while HTTP is already listening and this sweep is still running.
+    if (isJobActive(job.id)) continue;
     v2Jobs.push({job, runId});
   }
 
@@ -102,12 +103,12 @@ export async function reconcileOrphanDirectorNextGenerationJobs(
       continue;
     }
 
-    if (controlStatus === "failed" || controlStatus === "completed" || controlStatus === "paused") {
+    if (controlStatus === "failed" || controlStatus === "completed") {
       await db.generationJob.updateMany({
         where: {id: job.id, status: {in: ["queued", "running"]}},
         data: {
           status: "failed",
-          error: job.error ?? "所属导演运行已结束或暂停，已自动清理中断的正文作业。",
+          error: job.error ?? "所属导演运行已结束，已自动清理中断的正文作业。",
           finishedAt: now,
           heartbeatAt: null,
           executionOwner: null,
@@ -119,6 +120,7 @@ export async function reconcileOrphanDirectorNextGenerationJobs(
       continue;
     }
 
+    // queued, running, and paused stay resumable. Clear only the dead process lease.
     if (isStartup && (job.executionOwner || job.executionLeaseExpiresAt || job.heartbeatAt)) {
       await db.generationJob.updateMany({
         where: {id: job.id, status: {in: ["queued", "running"]}},
