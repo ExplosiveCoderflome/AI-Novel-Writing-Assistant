@@ -23,6 +23,9 @@ export function normalizeDemoProfile(input: DemoModelProfile): DemoModelProfile 
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
     throw new Error("请输入公开的 HTTPS 接口地址，密钥请填在 API Key 栏。");
   }
+  if (url.port) {
+    throw new Error("仅支持标准 443 端口的公开 HTTPS 接口地址。");
+  }
   const model = input.model.trim();
   if (!model || model.length > 256 || /[\x00-\x1f\x7f]/.test(model)) throw new Error("请填写服务商提供的完整模型 ID。");
   if (!Number.isSafeInteger(input.contextWindow) || input.contextWindow < 1) {

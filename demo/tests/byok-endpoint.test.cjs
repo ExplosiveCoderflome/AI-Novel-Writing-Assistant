@@ -11,9 +11,10 @@ const profile=baseURL=>normalizeProfile({baseURL,model:"test-model",contextWindo
 
 test("公网 HTTPS 接受普通 IPv4/IPv6，拒绝本机、保留地址和混合 DNS 结果",async()=>{
   assert.equal(profile("https://models.example.com/v1/").baseURL,"https://models.example.com/v1");
+  assert.equal(profile("https://models.example.com:443/v1").baseURL,"https://models.example.com/v1");
   for (const input of ["http://models.example.com/v1","https://localhost/v1","https://127.0.0.1",
     "https://[::1]","https://[::ffff:127.0.0.1]","https://169.254.169.254",
-    "https://key@models.example.com","https://models.example.com?key=fixture"]) {
+    "https://models.example.com:8443/v1","https://key@models.example.com","https://models.example.com?key=fixture"]) {
     assert.throws(()=>profile(input),{code:"DEMO_INVALID_ENDPOINT"});
   }
   for (const ip of ["10.1.2.3","172.17.0.1","192.168.0.1","100.64.0.1","fc00::1","fe80::1",

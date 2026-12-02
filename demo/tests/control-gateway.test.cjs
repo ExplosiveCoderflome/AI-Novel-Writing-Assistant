@@ -230,3 +230,12 @@ test("public origin enforces Secure cookies, HSTS and a frame policy on HTML", a
   assert.equal(page.headers.get("x-frame-options"),"DENY");
   assert.ok(page.headers.get("strict-transport-security"));
 });
+
+test("admin policy endpoint rate limits repeated invalid credentials per network", async t => {
+  const f = await fixture(t);
+  const bad = () => f.request("/api/demo/admin/policy", { headers: { authorization: "Bearer wrong-token" } });
+  for (let i = 0; i < 5; i++) assert.equal((await bad()).status, 403);
+  const limited = await bad();
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers.get("retry-after")) >= 1);
+});

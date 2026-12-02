@@ -39,7 +39,7 @@ function normalizeProfile(input) {
       /[\s\\#?]/.test(input.baseURL) || !/^https:\/\//i.test(input.baseURL)) throw invalidEndpoint();
   let url;
   try { url = new URL(input.baseURL); } catch { throw invalidEndpoint(); }
-  if (url.protocol !== "https:" || url.username || url.password || !url.hostname ||
+  if (url.protocol !== "https:" || url.port || url.username || url.password || !url.hostname ||
       !/^\/[A-Za-z0-9._~/-]*$/.test(url.pathname)) throw invalidEndpoint();
   const host = url.hostname.replace(/^\[|\]$/g, "");
   if (isIP(host) ? !publicAddress(host) : (!host.includes(".") || host.endsWith(".") ||

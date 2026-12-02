@@ -14,7 +14,7 @@ export function NovelListEmptyState(props: {
       <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
         {props.filtered
           ? "可以换一个搜索词，或清除筛选查看全部作品。"
-          : "打开「新建作品」选择长篇或短篇。开始写作后，就能在这里接着写、阅读和导出正文。"}
+          : "从上方选择长篇、短篇或手动创建。开始写作后，就能在这里接着写、阅读和导出正文。"}
       </p>
       {props.filtered && <Button variant="outline" className="mt-4" onClick={props.onClearFilters}>清除筛选</Button>}
     </section>

@@ -18,6 +18,18 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
+  async function detectDemo(signal?: AbortSignal) {
+    try {
+      const response = await fetch(`${API_BASE_URL}/health`, {
+        method: "GET", credentials: "include", cache: "no-store", signal,
+      });
+      if (!response.ok) return false;
+      const body = await response.json();
+      return body?.demo === true;
+    } catch {
+      return false;
+    }
+  }
   async function enterDemo(create = false, signal?: AbortSignal) {
     setBusy(true);
     try {
@@ -62,7 +74,12 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
   }
   useEffect(() => {
     const controller = new AbortController();
-    void enterDemo(false, controller.signal).then(isDemo => { if (!isDemo && !controller.signal.aborted) void connect(undefined, controller.signal); });
+    void detectDemo(controller.signal).then(async isDemo => {
+      if (controller.signal.aborted) return;
+      if (!isDemo || !(await enterDemo(false, controller.signal))) {
+        if (!controller.signal.aborted) void connect(undefined, controller.signal);
+      }
+    });
     const requireAccess = () => { queryClient.clear(); setState("required"); setMessage(demoRef.current ? "体验会话已到期，请保存已下载的作品。" : "请输入有效的访问令牌。"); };
     window.addEventListener("ai-novel:access-required", requireAccess);
     return () => { controller.abort(); window.removeEventListener("ai-novel:access-required", requireAccess); };

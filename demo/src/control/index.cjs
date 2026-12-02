@@ -68,6 +68,25 @@ async function readPolicy(req) {
 function createGateway({ config, registry, manager, modelHandler, modelBrowserHandler }) {
   const limits = new RequestLimits(config);
   const modelLimits = new RequestLimits(config);
+  const adminFailures = new Map();
+  let nextAdminSweep = 0;
+  function checkAdminRate(network) {
+    const now = Date.now();
+    if (now >= nextAdminSweep) {
+      for (const [key, state] of adminFailures) if (now >= state.reset) adminFailures.delete(key);
+      nextAdminSweep = now + 60000;
+    }
+    const state = adminFailures.get(network);
+    if (state && now < state.reset && state.count >= 5) {
+      throw new GatewayError(429, "DEMO_ADMIN_RATE_LIMIT", "管理凭据尝试过多，请稍后再试。", Math.max(1, Math.ceil((state.reset - now) / 1000)));
+    }
+  }
+  function recordAdminFailure(network) {
+    const now = Date.now();
+    const state = adminFailures.get(network);
+    if (!state || now >= state.reset) adminFailures.set(network, { count: 1, reset: now + 60000 });
+    else state.count++;
+  }
   const pending = new Map();
   const bootKey = randomBytes(32);
   const sign = (purpose, value) => createHmac("sha256", bootKey).update(purpose + ":" + value).digest("base64url");
@@ -135,9 +154,14 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
     }
     if (resource === "/api/health" && read) { writeJson(req, res, 200, { success: true, demo: true }); return; }
     if (resource === "/api/demo/admin/policy") {
+      const network = visitorNetwork(req, config);
+      checkAdminRate(network);
       const presented = /^Bearer (.+)$/i.exec(req.headers.authorization ?? "")?.[1];
-      if (!config.adminToken || !equalSecrets(config.adminToken, presented))
+      if (!config.adminToken || !equalSecrets(config.adminToken, presented)) {
+        recordAdminFailure(network);
         throw new GatewayError(403, "DEMO_ADMIN_REQUIRED", "需要有效的管理凭据。");
+      }
+      adminFailures.delete(network);
       if (!read && req.method !== "PUT") throw new GatewayError(405, "METHOD_NOT_ALLOWED", "此操作不支持。");
       let policy = registry.getPolicy();
       if (!read) {
