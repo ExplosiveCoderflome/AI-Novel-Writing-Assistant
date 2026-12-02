@@ -61,4 +61,4 @@ async function createVisitorFiles(config, visitor, manifest) {
   }
 }
 
-module.exports = { unavailable, ownedPaths, checkStorage, createVisitorFiles };
+module.exports = { directoryBytes, unavailable, ownedPaths, checkStorage, createVisitorFiles };

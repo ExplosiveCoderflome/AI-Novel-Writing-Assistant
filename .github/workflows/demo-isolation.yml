@@ -53,7 +53,7 @@ jobs:
       - name: Verify public gateway, quota and sandbox lifecycle
         run: pnpm test:demo
       - name: Verify core server's Demo policy against the SQLite build
-        run: node --test server/tests/demoSandbox.test.js
+        run: node --test server/tests/demoSandbox.test.js server/tests/demoSqliteBudget.test.js
       - name: Build and smoke-test the release candidate image
         if: github.event_name == 'push'
         run: |
@@ -63,7 +63,7 @@ jobs:
           const {startDemo} = require('./demo/src/start.cjs');
           const {loadConfig} = require('./demo/src/config.cjs');
           async function verify() {
-            const config = {...loadConfig(), host:'127.0.0.1', port:0,
+            const config = {...loadConfig({...process.env, DEMO_HOST:'127.0.0.1'}), port:0,
               adminToken:'x'.repeat(32)};
             const demo = await startDemo(config);
             try {

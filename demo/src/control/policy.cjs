@@ -2,6 +2,8 @@
 
 // Deployment paths, bind addresses and secrets never belong to the mutable policy.
 const maxima = Object.freeze({
+  maxSpacesPerNetwork: 100000, maxRuntimesPerNetwork: 1000,
+  maxBusinessBytes: 20 * 1024 * 1024, requestsPerMinute: 100000, concurrentRequests: 128,
   maxSandboxes: 100000, maxActiveRuntimes: 1000, maxConcurrentProvisions: 1000,
   idleMs: 365 * 86400000, sessionTtlMs: 365 * 86400000, maxCreatesPerIp: 100000,
   maxStorageBytes: Number.MAX_SAFE_INTEGER, maxSandboxBytes: Number.MAX_SAFE_INTEGER,
