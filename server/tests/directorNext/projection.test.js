@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const {formatModelError} = require("@ai-novel/shared/errors");
 const {
   domain,
   plan,
@@ -13,6 +14,7 @@ const {
 
 function view(overrides = {}) {
   return domain.project({
+    formatError: formatModelError,
     contract: contract(),
     control: runningControl(),
     plan,

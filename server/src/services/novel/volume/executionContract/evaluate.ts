@@ -38,6 +38,7 @@ export async function evaluateExecutionContract(prepared: PreparedChapterExecuti
       workspace,
       options: {
         ...options,
+        ...(prepared.needsPageContractSync ? {forceRegenerate: true} : {}),
         ...(continuityGuidance ? { forceRegenerate: true,
           guidance: [options.guidance, "上一章实际正文与本章规划需要协调，保留本章目标并按以下核对结果修订入口、场景和收尾：", continuityGuidance].filter(Boolean).join("\n") } : {}),
         scope: "chapter_detail",
@@ -52,6 +53,11 @@ export async function evaluateExecutionContract(prepared: PreparedChapterExecuti
 
     const targetVolume = generatedDocument.volumes.find((volume) => volume.id === matched.volumeId);
     const targetChapter = targetVolume?.chapters.find((item) => item.id === matched.volumeChapterId);
+    if (targetChapter && prepared.confirmedPageContract && currentRequirement) {
+      // Refresh derived execution text, not the author's four-field contract.
+      const {purpose, summary, exclusiveEvent, endingState} = currentRequirement;
+      Object.assign(targetChapter, {purpose, summary, exclusiveEvent, endingState});
+    }
     if (!targetChapter?.taskSheet?.trim() || !targetChapter.sceneCards?.trim()) {
       throw new Error("AI 未返回完整的章节执行合同。");
     }

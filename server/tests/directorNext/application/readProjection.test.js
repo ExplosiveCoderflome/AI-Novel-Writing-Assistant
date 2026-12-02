@@ -91,6 +91,19 @@ test("projection rejects an unavailable saved plan instead of using a new plan",
   await assert.rejects(() => service.get("run-1"), (error) => error.name === "UnknownPlanVersionError");
 });
 
+test("production error presentation is injected without changing saved pause or recovery actions", async () => {
+  const {createDirectorProductionOptions} = require("../../../dist/app/director/productionComposition");
+  const control = runningControl({status: "paused", pause: {kind: "manual_recovery", reason: "402 Insufficient Balance"}});
+  const before = structuredClone(control);
+  const service = new ProjectionService({factsLoader: loader({control}), planRegistry: {get: () => plan},
+    formatError: createDirectorProductionOptions().formatError});
+  const view = await service.get("run-1");
+  assert.match(view.detail, /账户余额不足.*充值/);
+  assert.deepEqual(control, before);
+  assert.equal(view.mode, "paused");
+  assert.deepEqual(view.availableActions.map(action => action.command), ["resume", "cancel"]);
+});
+
 test('chapter split progress is projected only for the current running step attempt',async()=>{
   const progress={volumeId:'v1',completedChapters:3,totalChapters:6,label:'已生成开卷章节'};
   const control=runningControl({cursorStepId:'volume_chapter_list',version:8});

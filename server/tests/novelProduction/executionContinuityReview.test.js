@@ -13,7 +13,9 @@ const { normalizeChapterScenePlan, serializeChapterScenePlan } = require('../../
 function fixture(t) {
   const originals = [factory.resolveLLMClientOptions, templates.resolveAdvancedPromptMessages,
     ChapterTaskSheetQualityGateService.prototype.evaluate, prisma.chapterArtifactSyncCheckpoint.findUnique,
-    prisma.chapterArtifactSyncCheckpoint.upsert, prisma.chapter.findFirst, generation.generateVolumePlanDocument];
+    prisma.chapterArtifactSyncCheckpoint.findFirst,
+    prisma.chapterArtifactSyncCheckpoint.upsert, prisma.chapter.findFirst, generation.generateVolumePlanDocument,
+    prisma.outlineBookBinding.findUnique, prisma.directorNextArtifact.findMany];
   const rows = new Map(), calls = [], generated = [];
   const sceneCards = serializeChapterScenePlan(normalizeChapterScenePlan({ scenes: [1, 2, 3].map(n => ({
     key: 's' + n, title: '场景' + n, purpose: '核对工牌和信件', entryState: '两人在邮局', exitState: '确认新线索',
@@ -39,7 +41,10 @@ function fixture(t) {
   };
   const key = input => JSON.stringify(input.where);
   prisma.chapterArtifactSyncCheckpoint.findUnique = async input => rows.get(key(input)) ?? null;
+  prisma.chapterArtifactSyncCheckpoint.findFirst = async input => rows.get(key(input)) ?? null;
   prisma.chapterArtifactSyncCheckpoint.upsert = async input => { rows.set(key(input), input.create); return input.create; };
+  prisma.outlineBookBinding.findUnique = async () => null;
+  prisma.directorNextArtifact.findMany = async () => [];
   prisma.chapter.findFirst = async ({ where }) => where.id ? chapter : previous;
   const stop = new Error('offline generator boundary');
   generation.generateVolumePlanDocument = async input => { generated.push(input); throw stop; };
@@ -48,7 +53,9 @@ function fixture(t) {
     styleBindingService: { resolveForGeneration: async () => null } });
   t.after(() => { [factory.resolveLLMClientOptions, templates.resolveAdvancedPromptMessages,
     ChapterTaskSheetQualityGateService.prototype.evaluate, prisma.chapterArtifactSyncCheckpoint.findUnique,
-    prisma.chapterArtifactSyncCheckpoint.upsert, prisma.chapter.findFirst, generation.generateVolumePlanDocument] = originals; });
+    prisma.chapterArtifactSyncCheckpoint.findFirst,
+    prisma.chapterArtifactSyncCheckpoint.upsert, prisma.chapter.findFirst, generation.generateVolumePlanDocument,
+    prisma.outlineBookBinding.findUnique, prisma.directorNextArtifact.findMany] = originals; });
   const options = { provider: 'deepseek', model: 'offline-model', chapterTaskSheetQualityMode: 'full_book_autopilot' };
   return { candidate, chapter, previous, state, calls, generated, rows, stop, service, options,
     direct: patch => reviewChapterExecutionContinuity({ ...candidate, novelId: 'n', previousChapterResult: {

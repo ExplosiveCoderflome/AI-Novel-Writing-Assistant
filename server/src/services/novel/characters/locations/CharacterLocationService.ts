@@ -4,7 +4,8 @@ import {
   type CharacterLocationState,
 } from "@ai-novel/shared/types/characterLocation";
 import { prisma } from "../../../../db/prisma";
-import { authorizeManualRevision, buildChapterArtifactContentHash, ChapterArtifactContentVersionError, type ManualRevisionProof } from "../../runtime/artifactSync/contracts";
+import { buildChapterArtifactContentHash, ChapterArtifactContentVersionError, type ManualRevisionProof } from "../../runtime/artifactSync/contracts";
+import { authorizeManualRevision } from "../../runtime/artifactSync/authorization";
 import { projectLocationDeltas } from "./locationProjection";
 
 export const CHARACTER_LOCATION_ARTIFACT_TYPE = "character_location_projection:v1";

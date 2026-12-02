@@ -51,6 +51,7 @@ test("a verified director batch keeps its approved task and scenes through write
   const chapters = [{id: "c1", order: 1, taskSheet: "翻开原件", sceneCards: "取出纸片"}, second];
   const contentHash = artifactContentHash(chapters.map(savedExecutionContract));
   const db = {
+    chapterArtifactSyncCheckpoint: {findFirst:async()=>null},
     directorNextRun: {findFirst: async () => ({contractJson: JSON.stringify({novelId: "n", scope: "chapters:1-2", chapterRange: {from: 1, to: 2}})})},
     directorNextArtifact: {findFirst: async () => ({status: "confirmed", contentHash})},
     chapter: {findMany: async () => chapters},
@@ -83,6 +84,19 @@ test("a verified director batch keeps its approved task and scenes through write
   await assert.rejects(() => service.prepare("n", "c2", request, "run"), /与确认稿不符/);
   assert.deepEqual(calls, ["timeline", "planner", "timeline"]);
   assert.equal(second.sceneCards, "不同转折");
+
+  // The injected receipt fence must run again on the transaction client before restoring text.
+  second.sceneCards = source[1].sceneCards;
+  second.taskSheet = "章节目标：追问来历";
+  const staleReceipt = {status: "stale", metadataJson: "{}"};
+  db.$transaction = callback => callback({...db,
+    chapterArtifactSyncCheckpoint: {findFirst: async () => staleReceipt},
+    volumeChapterPlan: {findMany: async () => source},
+  });
+  await assert.rejects(hasConfirmedExecutionContract(db, "n", "run", "c2"), error => error.statusCode === 409);
+  assert.equal(second.taskSheet, "章节目标：追问来历", "a transaction-local stale receipt must prevent restoration");
+  db.chapterArtifactSyncCheckpoint.findFirst = async () => staleReceipt;
+  await assert.rejects(hasConfirmedExecutionContract(db, "n", "run", "c2"), error => error.statusCode === 409);
 });
 
 test("manual chapter preparation does not create an autopilot route window", async () => {

@@ -1,4 +1,6 @@
 import { outlineOpeningPlan, prepareOutlineHandoff, withOutlineOpeningSteps } from "./outlineOpening";
+import {formatModelError} from "@ai-novel/shared/errors";
+import {assertNoCharacterRename} from "../../modules/novel/characters/renaming";
 import { matchesApprovedChapterPlans } from "./revisions/chapterReview";
 import { prepareEditedChapterGate } from "./recovery/editedChapterGate";
 import {withStepUsage} from "./usage";
@@ -139,8 +141,9 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
   }, volumes)));
   const manualPlan = {version: MANUAL_CHAPTER_PLAN_VERSION, externalArtifacts: ["novel_seed"],
     steps: [{...directorProductionPlan.steps.find(step => step.id === "chapter_batch")!, requires: ["novel_seed"], overwrites: [], gateable: false}]};
-  return {prepareGate: prepareEditedChapterGate, plan: directorProductionPlan, additionalPlans: [manualPlan, outlineOpeningPlan], stepRegistry, readEditedArtifact, resumeBusiness, cancelBusiness,
+  return {formatError: formatModelError, prepareGate: prepareEditedChapterGate, plan: directorProductionPlan, additionalPlans: [manualPlan, outlineOpeningPlan], stepRegistry, readEditedArtifact, resumeBusiness, cancelBusiness,
     executionBoundary: {
+      assertWritable: (novelId, tx) => assertNoCharacterRename(tx, novelId),
       beforeOpen: async (novelId, tx) => {
         await tx.novel.update({where: {id: novelId}, data: {directorEpoch: {increment: 0}}});
         return (await assertNovelDirectorVersion(novelId, "v2", undefined, tx)).epoch;

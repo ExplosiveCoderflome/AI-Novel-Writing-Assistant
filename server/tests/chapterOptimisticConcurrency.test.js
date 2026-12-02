@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { NovelCoreCrudService } from "../dist/services/novel/novelCoreCrudService.js";
-import { prisma } from "../dist/db/prisma.js";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { initializeTemporarySqliteDatabase } from "./testInfrastructure/tempSqliteDatabase.cjs";
 
 test("chapter save rejects a stale editor version before writing", async () => {
+  process.env.DATABASE_URL = initializeTemporarySqliteDatabase(mkdtempSync(path.join(tmpdir(), "chapter-stale-editor-")), "fixture.db");
+  const { NovelCoreCrudService } = await import("../dist/services/novel/novelCoreCrudService.js");
+  const { prisma } = await import("../dist/db/prisma.js");
   const originalFindFirst = prisma.chapter.findFirst;
   const originalUpdate = prisma.chapter.update;
   const originalManuscriptProjectFindUnique = prisma.manuscriptProject.findUnique;
@@ -31,5 +36,6 @@ test("chapter save rejects a stale editor version before writing", async () => {
     prisma.chapter.findFirst = originalFindFirst;
     prisma.chapter.update = originalUpdate;
     prisma.manuscriptProject.findUnique = originalManuscriptProjectFindUnique;
+    await prisma.$disconnect();
   }
 });

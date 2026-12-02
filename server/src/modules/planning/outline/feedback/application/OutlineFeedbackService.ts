@@ -10,6 +10,7 @@ import { applyOutlinePolicy } from "../../openBook/domain/policy";
 import { outlineHash } from "../../openBook/domain/mapping";
 import { AppError } from "../../../../../middleware/errorHandler";
 import { outlineFeedbackPrompt, type OutlineFeedbackPromptInput } from "../../../../../prompting/prompts/outline/feedback.prompts";
+import { invalidateChangedPageContracts } from "../../../../../services/novel/volume/pageContract";
 import { runStructuredPrompt } from "../../../../../prompting/core/promptRunner";
 import { withoutRequiredPromptContext } from "../../../../../prompting/core/requiredContext";
 import { feedbackDue, feedbackNodes } from "../domain/feedbackPolicy";
@@ -161,6 +162,7 @@ export class OutlineFeedbackService {
         const workspace = await tx.volumePlanVersion.findFirst({where: {novelId: b.novelId, status: "active"}, orderBy: {version: "desc"}});
         if (!workspace || workspace.id !== snapshot.workspaceId || outlineHash(JSON.parse(workspace.contentJson)) !== snapshot.workspaceHash) throw conflict("章节规划已变化，请重新分析。");
         const working: VolumePlanDocument = JSON.parse(workspace.contentJson);
+        const previousWorkspace = structuredClone(working);
         let version = snapshot.baseVersion;
         for (const item of selected) {
           const node = allowed.find(n => n.nodeId === item.nodeId);
@@ -195,6 +197,7 @@ export class OutlineFeedbackService {
         }
         const changed = await tx.outlineBookBinding.updateMany({where: {id: b.id, policyVersion: snapshot.policyVersion}, data: {policyJson: JSON.stringify(policy), policyVersion: {increment: 1}}});
         if (!changed.count) throw conflict("大纲策略已变化。");
+        await invalidateChangedPageContracts(tx, b.novelId, previousWorkspace, working);
         const savedWorkspace = await tx.volumePlanVersion.updateMany({where: {id: workspace.id, contentJson: workspace.contentJson}, data: {contentJson: JSON.stringify(working)}});
         if (!savedWorkspace.count) throw conflict("章节规划已变化，请重新分析。");
         snapshot.baseVersion = version; snapshot.policyVersion++;
