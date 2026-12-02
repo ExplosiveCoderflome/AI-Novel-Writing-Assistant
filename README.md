@@ -75,17 +75,14 @@
 
 ## 赞助与支持
 
-本项目的基础设施由以下赞助商提供支持，感谢他们让开源项目能稳定运行：
-
-- **测试**：This project is tested with [BrowserStack](https://www.browserstack.com/).
-- **文档托管**：Documentation powered by [Mintlify](https://mintlify.com).
-- **CI 构建**：[Blacksmith](https://www.blacksmith.sh/) 提供构建分钟。
-- **服务器**：[DartNode](https://dartnode.com) 提供免费 VPS。
+感谢以下赞助商对本项目的支持：
 
 <p align="center">
   <a href="https://www.blacksmith.sh/"><img src="./assets/sponsors/blacksmith-powered.png" alt="CI powered by Blacksmith" height="48" /></a>
   <a href="https://dartnode.com"><img src="./assets/sponsors/dartnode-powered.png" alt="Powered by DartNode" height="48" /></a>
 </p>
+
+<p align="center"><sub>This project is tested with <a href="https://www.browserstack.com/">BrowserStack</a>. Documentation powered by <a href="https://mintlify.com">Mintlify</a>.</sub></p>
 
 <!-- Verified on DartNode: DNOS-0F4D2E99 -->
 
