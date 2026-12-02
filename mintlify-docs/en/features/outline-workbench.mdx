@@ -39,6 +39,13 @@ flowchart LR
 - You want to keep multiple outline revision versions and compare or revert to any version at any time.
 - You do not want to trigger novel production and chapter generation before the idea is mature.
 
+<Frame caption="Outline list: shows existing outline projects and supports blank creation, creating from an idea, or importing text">
+  <img
+    src="/images/03-outlines-086ffe.png"
+    alt="Outline list page"
+  />
+</Frame>
+
 ## Creating an Outline Project
 
 After entering the Outline Workbench, you can create a new outline in three ways:
@@ -46,21 +53,28 @@ After entering the Outline Workbench, you can create a new outline in three ways
 | Creation method | Suitable situation | Description |
 | --- | --- | --- |
 | **Blank outline** | Want to build the structure completely from scratch | Start from an empty table and gradually add the general outline, volumes/chapters, and beats |
-| **Create from idea** | Only have a one-sentence inspiration | AI generates an initial outline based on the genre, selling points, and character direction you provide |
+| **Create from idea** | Only have a one-sentence inspiration | Start a conversation with the "Outline Partner" (大纲搭档) to work out a direction first, then AI proposes a first-draft outline |
 | **Import Markdown/TXT** | Already have a text outline | After parsing, enter preview, verify original text fragments and coverage gaps, then confirm creation |
 
 After creation is complete, you can enter the corresponding workbench to continue editing.
 
 The outline list highlights the most recently edited outline so you can pick up where you left off; other outlines are grouped by update date. When the list is empty, the page offers the three entries directly: draft from an idea, create blank, and import.
 
-## Editing and AI Modification Suggestions
-
-The Outline Workbench supports both manual editing and AI-assisted modification. Neither method directly overwrites current content, creates a novel, or triggers chapter generation:
-
 <Frame caption="Outline Workbench editing area: the left catalog tree shows volumes, chapters, and characters; the middle edits story content; the right AI collaboration panel provides modification suggestions">
   <img
     src="/images/33b-outline-feedback-08f596.png"
     alt="Outline Workbench editing area"
+  />
+</Frame>
+
+## Editing and AI Modification Suggestions
+
+The Outline Workbench supports both manual editing and AI-assisted modification. Neither method directly overwrites current content, creates a novel, or triggers chapter generation:
+
+<Frame caption="Outline Workbench character node: select a character to edit their name and identity/story role">
+  <img
+    src="/images/50-outline-character-node-2156be.png"
+    alt="Outline Workbench character node"
   />
 </Frame>
 
@@ -146,6 +160,13 @@ If you already have an outline text, you can import it directly. Import follows 
 </Steps>
 
 The system calculates coverage by interval union, avoiding overlapping fragments being counted twice. Fragments that cannot be matched enter an explicit unmatched list and are not counted as covered content. After confirmation, the volume/chapter list is re-derived based on chapter volume assignments.
+
+<Frame caption="Handing an outline off as a book: confirm the outline revision to use and open the creation studio to keep writing">
+  <img
+    src="/images/34-outline-open-book-1a6d83.png"
+    alt="Outline hand-off to book page"
+  />
+</Frame>
 
 ## Starting a Book from an Outline
 
