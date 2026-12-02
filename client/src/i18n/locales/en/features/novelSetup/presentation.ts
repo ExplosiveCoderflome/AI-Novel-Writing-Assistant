@@ -1,4 +1,8 @@
 export default {
+  writingLanguage: "Writing language",
+  writingChinese: "Simplified Chinese",
+  writingEnglish: "English",
+  writingLanguageHint: "AI uses this language for future writing. Previously saved text stays as written.",
   "createProject": "Create a novel project",
   "projectIntro": "Start with a single idea and let the AI Director plan your story, world, characters, and chapters. You can also fill in the form below yourself.",
   "startWithDirector": "Start with the AI Director",

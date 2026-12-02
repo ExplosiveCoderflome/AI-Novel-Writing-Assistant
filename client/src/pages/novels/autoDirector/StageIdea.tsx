@@ -1,3 +1,5 @@
+import { WritingLanguageField } from "@/components/creation/WritingLanguageField";
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
@@ -20,6 +22,8 @@ import type { FoundationConstellationOption } from "./ideaConstellation/ideaCons
 
 interface StageIdeaProps {
   referenceContext?: ReactNode;
+  writingLanguage: WritingLanguage;
+  onWritingLanguageChange: (value: WritingLanguage) => void;
   idea: string;
   onIdeaChange: (value: string) => void;
   ideaInspirations: DirectorIdeaInspiration[];
@@ -82,6 +86,8 @@ function buildFoundationCloudOptions(
 
 export default function StageIdea({
   referenceContext,
+  writingLanguage,
+  onWritingLanguageChange,
   idea,
   onIdeaChange,
   ideaInspirations,
@@ -218,6 +224,7 @@ export default function StageIdea({
         />
       </div>
 
+      <div className="mt-6 w-full"><WritingLanguageField value={writingLanguage} onChange={onWritingLanguageChange} /></div>
       {referenceContext ? <div className="mt-6 w-full text-left">{referenceContext}</div> : null}
 
       <motion.div

@@ -49,6 +49,15 @@ export type {
   LengthBudgetContract,
 } from "./chapterLengthControl.js";
 export type NovelStatus = "draft" | "published";
+export const WRITING_LANGUAGES = ["zh-CN", "en"] as const;
+export type WritingLanguage = typeof WRITING_LANGUAGES[number];
+export const DEFAULT_WRITING_LANGUAGE: WritingLanguage = "zh-CN";
+
+/** Historical books and task snapshots predate the language field. */
+export function normalizeWritingLanguage(value: unknown): WritingLanguage {
+  return value === "en" ? "en" : DEFAULT_WRITING_LANGUAGE;
+}
+
 export type NovelWritingMode = "original" | "continuation";
 export type ProjectMode = "ai_led" | "co_pilot" | "draft_mode" | "auto_pipeline";
 export type CreationExperience = "simple" | "professional";
@@ -243,6 +252,7 @@ export interface Novel {
   first30ChapterPromise?: string | null;
   commercialTags: string[];
   status: NovelStatus;
+  writingLanguage: WritingLanguage;
   writingMode: NovelWritingMode;
   projectMode?: ProjectMode | null;
   creationExperience: CreationExperience;

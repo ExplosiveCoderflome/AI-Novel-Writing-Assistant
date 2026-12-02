@@ -1,6 +1,6 @@
 export default {
   language: "Interface language",
-  languageDescription: "Choose the language of the interface. This preference is saved on this device and does not change your novels or the language used by AI to write them.",
+  languageDescription: "New works start with the interface language. Changing it does not change your novels or their writing language. This preference is saved on this device.",
   overview: "Overview",
   models: "Models and providers",
   modelRoutes: "Model routing",

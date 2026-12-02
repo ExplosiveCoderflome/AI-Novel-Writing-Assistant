@@ -1,3 +1,4 @@
+import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
 import { Router } from "express";
 import { z } from "zod";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
@@ -12,6 +13,7 @@ import {
 const router = Router();
 
 const generateBodySchema = z.object({
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   mode: creativeCarryoverModeSchema,
   bookAnalysisId: z.string().trim().min(1),
   provider: llmProviderSchema.optional(),

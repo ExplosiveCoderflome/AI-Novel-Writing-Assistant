@@ -1,5 +1,6 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
+import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
   Component,
   useCallback,
@@ -156,7 +157,7 @@ function AutoDirectorCreatePage() {
       : null;
   }, [draftScopeKey, normalizedTaskId]);
   const [basicForm, setBasicForm] = useState(() => patchNovelBasicForm(
-    createDefaultNovelBasicFormState(),
+    createDefaultNovelBasicFormState(initialDraft || normalizedTaskId ? undefined : getLocale()),
     initialDraft?.basicForm ?? {},
   ));
   const [referenceStartOpen, setReferenceStartOpen] = useState(searchParams.get("start") === "reference");
@@ -343,10 +344,11 @@ function AutoDirectorCreatePage() {
         navigate(novelHref, { replace: true });
         return;
       }
-      const seedPayload = (task.meta.seedPayload ?? null) as { basicForm?: Partial<NovelBasicFormState> } | null;
-      if (seedPayload?.basicForm) {
-        setBasicForm((prev) => patchNovelBasicForm(prev, seedPayload.basicForm ?? {}));
-      }
+      const seedPayload = (task.meta.seedPayload ?? null) as { basicForm?: Partial<NovelBasicFormState>; writingLanguage?: unknown } | null;
+      setBasicForm((prev) => patchNovelBasicForm(prev, {
+        ...seedPayload?.basicForm,
+        writingLanguage: normalizeWritingLanguage(seedPayload?.basicForm?.writingLanguage ?? seedPayload?.writingLanguage),
+      }));
       if (task.id && task.id !== normalizedTaskId) {
         replaceTaskId(task.id);
       }
@@ -537,6 +539,7 @@ function AutoDirectorCreatePage() {
     ));
     try {
       const response = await generateCreativeCarryoverContract({
+        writingLanguage: basicForm.writingLanguage,
         mode: selection.mode,
         bookAnalysisId: selection.bookAnalysisId,
         provider: llm.provider || undefined,
@@ -574,14 +577,14 @@ function AutoDirectorCreatePage() {
     } finally {
       if (isCurrentRequest()) setCarryoverGeneratingKey(null);
     }
-  }, [activeCarryoverContract, llm.model, llm.provider, llm.temperature]);
+  }, [activeCarryoverContract, basicForm.writingLanguage, llm.model, llm.provider, llm.temperature]);
 
   useEffect(() => {
     if (!showCarryoverPanel || !resolvedCarryoverMode || !resolvedCarryoverAnalysisId) {
       carryoverSelectionRef.current = null;
       return;
     }
-    const requestKey = `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}`;
+    const requestKey = `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`;
     carryoverSelectionRef.current = requestKey;
     if (carryoverRequestedRef.current === requestKey) {
       return;
@@ -594,11 +597,11 @@ function AutoDirectorCreatePage() {
     carryoverRequestedRef.current = requestKey;
     setCarryoverPanelState({ kind: "loading" });
     void generateCarryoverContract({ mode: resolvedCarryoverMode, bookAnalysisId: resolvedCarryoverAnalysisId, key: requestKey });
-  }, [activeCarryoverContract, generateCarryoverContract, resolvedCarryoverAnalysisId, resolvedCarryoverMode, showCarryoverPanel]);
+  }, [activeCarryoverContract, basicForm.writingLanguage, generateCarryoverContract, resolvedCarryoverAnalysisId, resolvedCarryoverMode, showCarryoverPanel]);
 
   const adoptCarryoverContract = async () => {
     if (!activeCarryoverContract
-      || carryoverGeneratingKey === `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}`
+      || carryoverGeneratingKey === `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`
       || isCarryoverAdopting) {
       return;
     }
@@ -644,7 +647,7 @@ function AutoDirectorCreatePage() {
     setActiveStage("candidates");
     controller.generateMutation.mutate();
   };
-  const currentCarryoverKey = `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}`;
+  const currentCarryoverKey = `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`;
   const panelBelongsToCurrentSource = !carryoverRequestedRef.current
     || carryoverRequestedRef.current === currentCarryoverKey;
   const readyPanelHasCurrentContract = carryoverPanelState.kind !== "ready"
@@ -698,6 +701,11 @@ function AutoDirectorCreatePage() {
       return (
         <StageIdea
           referenceContext={carryoverEntry}
+          writingLanguage={basicForm.writingLanguage}
+          onWritingLanguageChange={writingLanguage => {
+            setBasicForm(prev => patchNovelBasicForm(prev, { writingLanguage }));
+            setCarryoverContract(current => current?.adopted ? current : null);
+          }}
           idea={controller.idea}
           onIdeaChange={controller.setIdea}
           ideaInspirations={controller.ideaInspirations}

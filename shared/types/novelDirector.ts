@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "./novel.js";
 import type {
   AIFreedom,
   EmotionIntensity,
@@ -466,6 +467,7 @@ export interface DirectorTaskNotice {
 }
 
 export interface DirectorTaskSeedPayloadSnapshot {
+  writingLanguage?: WritingLanguage;
   idea?: string;
   batches?: DirectorCandidateBatch[];
   productionFoundation?: NovelCreateResourceRecommendation;
@@ -637,6 +639,7 @@ export interface DirectorProjectContextInput {
   productionFoundationPrompt?: string;
   worldId?: string;
   worldSetupMode?: "auto_generate" | "skip";
+  writingLanguage?: WritingLanguage;
   writingMode?: "original" | "continuation";
   projectMode?: ProjectMode;
   readerChannelPreference?: "ai_judge" | "male_oriented" | "female_oriented" | "general";

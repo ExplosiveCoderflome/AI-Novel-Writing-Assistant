@@ -1,4 +1,8 @@
 export default {
+  writingLanguage: "作品创作语言",
+  writingChinese: "简体中文",
+  writingEnglish: "英语",
+  writingLanguageHint: "用于后续 AI 创作，已保存的正文保留原文。",
   "createProject": "创建小说项目",
   "projectIntro": "推荐先让 AI 自动导演从一句灵感整理方向、世界、角色和章节准备。需要完全手动填写时，也可以继续使用下方表单。",
   "startWithDirector": "AI 自动导演开书",

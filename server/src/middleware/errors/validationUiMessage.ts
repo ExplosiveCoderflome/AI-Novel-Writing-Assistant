@@ -2,6 +2,7 @@ import type { ZodIssue } from "zod";
 import { validationIssueUiMessage } from "@ai-novel/shared/types/validation/index";
 
 const VALIDATION_FIELD_LABELS: Record<string, string> = {
+  writingLanguage: "创作语言",
   id: "项目 ID",
   field: "字段",
   provider: "模型提供商",

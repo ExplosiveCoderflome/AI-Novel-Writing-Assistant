@@ -1,4 +1,5 @@
 export default {
+  writingLanguageTaskActive: "请等当前创作任务结束，再更改作品创作语言。",
   networkUnavailable: "网络连接失败，请检查网络后重试。",
   accessFailed: "连接失败，请重新输入访问令牌。",
   serviceUnavailable: "无法连接创作服务，请检查地址后重试。",

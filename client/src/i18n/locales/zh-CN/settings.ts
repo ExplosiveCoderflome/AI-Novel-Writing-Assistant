@@ -1,6 +1,6 @@
 export default {
   language: "界面语言",
-  languageDescription: "选择界面显示语言。此设置只保存在当前设备，不会改变小说内容或 AI 创作语言。",
+  languageDescription: "此设置保存在当前设备。新作品默认使用界面语言创作，已有作品保留各自的创作语言。",
   overview: "设置总览",
   models: "模型与厂商",
   modelRoutes: "模型路由管理",

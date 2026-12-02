@@ -1820,7 +1820,7 @@ test("prompt runner injects enabled custom slot blocks for supported prompts", a
         chapterTitle: "第一章",
       },
       contextBlocks: [],
-      options: { novelId: "novel-1" },
+      options: { novelId: "novel-1", writingLanguage: "zh-CN" },
     });
 
     assert.equal(result.output, "正文");
@@ -1883,7 +1883,7 @@ test("prompt runner skips custom slot overlays for prompts without editable slot
         issuesBlock: "问题",
       },
       contextBlocks: [],
-      options: { novelId: "novel-1" },
+      options: { novelId: "novel-1", writingLanguage: "zh-CN" },
     });
 
     for await (const _chunk of handle.stream) {
@@ -2126,7 +2126,7 @@ test("runTextPrompt uses active book-scoped advanced template for chapter writer
         chapterTitle: "高级模板章节",
       },
       contextBlocks: buildWriterRequiredContextBlocks(),
-      options: { novelId: "novel-advanced" },
+      options: { novelId: "novel-advanced", writingLanguage: "zh-CN" },
     });
 
     assert.equal(result.output, "正文");

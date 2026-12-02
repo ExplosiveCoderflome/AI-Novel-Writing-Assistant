@@ -1,4 +1,11 @@
 export default {
+  workspace: {
+    taskStatus: { running: "进行中", queued: "排队中", waiting_approval: "待审核", failed: "异常", succeeded: "已完成", idle: "空闲" },
+    stepStatus: { current: "当前步骤", inProgress: "流程中", viewing: "查看中", completed: "已完成", pending: "待推进" },
+    nextStep: "下一步：{{action}}", needsAttention: "需要处理：{{reason}}", inspectCheckpoint: "请先查看停留点",
+    interrupted: "后台任务中断，可打开执行详情查看原因。", waiting: "等待处理：{{step}}",
+    advancing: "AI 正在推进 {{step}}", noBackgroundTask: "没有后台导演任务，可以直接继续手动创作。",
+  },
   updaterStates: {disabled:"暂不可用",idle:"等待检查",checking:"正在检查","update-available":"发现新版本",downloading:"正在下载",downloaded:"等待重启安装","not-available":"版本较新",error:"检查失败"},
   updaterHints: {
     portable:"便携版需要下载新版安装包后手动替换，现有创作数据不会受到影响。",

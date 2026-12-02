@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "./novel.js";
 import type {ChapterEditorCandidate,ChapterEditorDiagnosticCard} from "./novel.js";
 import type {OutlineDocument} from "./outline.js";
 import type {LLMProvider} from "./llm.js";
@@ -65,6 +66,7 @@ export interface ManuscriptPartitionRequest {
 }
 
 export interface ManuscriptConfirmRequest {
+  writingLanguage?: WritingLanguage;
   expectedSessionVersion: number;
   sourceHash: string;
   coverageHash: string;

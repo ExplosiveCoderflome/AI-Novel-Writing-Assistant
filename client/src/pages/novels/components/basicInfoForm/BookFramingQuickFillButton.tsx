@@ -73,6 +73,7 @@ export function BookFramingQuickFillButton(props: BookFramingQuickFillButtonProp
 
   const suggestionMutation = useMutation({
     mutationFn: () => suggestBookFraming({
+      writingLanguage: basicForm.writingLanguage,
       title: basicForm.title.trim() || undefined,
       description: effectiveDescription || undefined,
       genreLabel: selectedGenreLabel || undefined,

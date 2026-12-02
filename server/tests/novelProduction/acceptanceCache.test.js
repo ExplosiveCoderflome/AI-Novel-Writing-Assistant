@@ -111,13 +111,14 @@ test("cache identity renders effective context, overrides and model without vola
     "./styleReview": require("../../dist/services/novel/runtime/acceptance/styleReview"),
     "node:crypto": crypto,
     "../../../../llm/factory": { resolveLLMClientOptions: async () => ({ provider: "p", model: state.model, apiKey: "secret", baseURL: "local" }) },
-    "../../../../prompting/core/promptRunner": { preparePromptExecution: ({ promptInput, contextBlocks }) => ({ context: {}, messages: [{ getType: () => "human", content: JSON.stringify({ promptInput, contextBlocks }) }] }) },
+    "../../../../prompting/execution": { prepareEffectivePromptExecution: async ({ promptInput, contextBlocks }) => ({ messages: [
+      { getType: () => "human", content: JSON.stringify({ promptInput, contextBlocks, slot: state.slot }) },
+      { getType: () => "system", content: state.template },
+    ] }) },
     "../../../../prompting/context/promptContextResolution": { resolvePromptContextBlocksForAsset: async () => ({ blocks: [state.context] }) },
     "../../../../prompting/prompts/novel/chapterLayeredContext": { buildChapterReviewContextBlocks: () => [] },
     "../../../../prompting/prompts/novel/chapterAcceptance.prompts": { chapterAcceptanceAssessmentPrompt: asset,
       resolveChapterAcceptanceOutputTokens: require('../../dist/prompting/prompts/novel/chapterAcceptance.prompts').resolveChapterAcceptanceOutputTokens },
-    "../../../../prompting/slots/PromptSlotOverrideService": { promptSlotOverrideService: { resolveForRuntime: async () => ({ appendBlocks: [state.slot] }) } },
-    "../../../../prompting/templates/templateRuntime": { resolveAdvancedPromptMessages: async ({ officialMessages }) => [...officialMessages, { getType: () => "system", content: state.template }] },
   });
   const input = { novelId: "n", chapterId: "c", novelTitle: "N", chapterTitle: "C", chapterOrder: 1, content: "draft", contextPackage: { generatedAt: "old" } };
   const original = await buildAcceptanceCacheIdentity(input);

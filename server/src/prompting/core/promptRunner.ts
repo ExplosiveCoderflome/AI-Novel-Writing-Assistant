@@ -1,6 +1,5 @@
 import { LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import { finishStructuredDiagnostic, recordStructuredBusinessFailure } from "../../platform/llm/diagnostics/StructuredDiagnosticStore";
-import {registerPromptCacheBoundary} from "./cache";
 import { claimModelRequest, currentModelRequestBudget } from "../../platform/llm/retries";
 import { HumanMessage, type BaseMessage, type BaseMessageChunk } from "@langchain/core/messages";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
@@ -26,18 +25,17 @@ import { logMemoryUsage } from "../../runtime/memoryTelemetry";
 import { toText } from "../../services/novel/novelP0Utils";
 import { beginLlmLiveSession } from "../../platform/llm/live/llmLiveSession";
 import { ReasoningStreamCollector } from "../../llm/reasoning";
-import { hasRegisteredPromptAsset } from "../registry";
-import { CUSTOM_SLOT_CONTEXT_GROUP } from "../slots/slotResolution";
-import { promptSlotOverrideService } from "../slots/PromptSlotOverrideService";
-import { resolveAdvancedPromptMessages } from "../templates/templateRuntime";
-import { selectContextBlocks } from "./contextSelection";
+import { resolveStructuredRepairGuidance } from "./writingLanguageRepair";
+import { prepareEffectivePromptExecution } from "../execution/describePrompt";
+import { buildPromptInvocationMeta } from "../execution/preparePrompt";
+export { preparePromptExecution, resolvePromptOverlaysForAsset } from "../execution/preparePrompt";
 import {
   recordPromptQualityEvent,
   type PromptQualityFailureKind,
 } from "./promptQualityTelemetry";
-import { appendStructuredOutputHintMessages } from "./structuredOutputHint";
 import type {
   PromptAsset,
+  PromptContextBlock,
   PromptExecutionOptions,
   PromptInvocationMeta,
   PromptRenderContext,
@@ -51,100 +49,12 @@ type PromptRunnerStructuredInvoker = typeof invokeStructuredLlmDetailed;
 let promptRunnerLLMFactory: PromptRunnerLLMFactory = getLLM;
 let promptRunnerStructuredInvoker: PromptRunnerStructuredInvoker = invokeStructuredLlmDetailed;
 
-function buildRenderContext(
-  asset: PromptAsset<unknown, unknown, unknown>,
-  rawBlocks: Parameters<typeof selectContextBlocks>[0],
-  resolvedSlots?: import("../slots/slotTypes").ResolvedSlots,
-): PromptRenderContext {
-  const selection = selectContextBlocks(rawBlocks, asset.contextPolicy);
-  return {
-    blocks: selection.selectedBlocks,
-    selectedBlockIds: selection.selectedBlocks.map((block) => block.id),
-    droppedBlockIds: selection.droppedBlockIds,
-    summarizedBlockIds: selection.summarizedBlockIds,
-    estimatedInputTokens: selection.estimatedTokens,
-    slots: resolvedSlots,
-  };
-}
-
-function assertRegistered(asset: PromptAsset<unknown, unknown, unknown>): void {
-  if (!hasRegisteredPromptAsset(asset.id, asset.version)) {
-    throw new Error(`Prompt asset is not registered: ${asset.id}@${asset.version}`);
-  }
-}
-
-function buildPromptInvocationMeta(
-  asset: PromptAsset<unknown, unknown, unknown>,
-  context: PromptRenderContext,
-  repairUsed: boolean,
-  repairAttempts: number,
-  semanticRetryUsed: boolean,
-  semanticRetryAttempts: number,
-  options?: PromptExecutionOptions,
-): PromptInvocationMeta {
-  return {
-    promptId: asset.id,
-    promptVersion: asset.version,
-    taskType: asset.taskType,
-    novelId: options?.novelId,
-    chapterId: options?.chapterId,
-    volumeId: options?.volumeId,
-    taskId: options?.taskId,
-    stage: options?.stage,
-    itemKey: options?.itemKey,
-    scope: options?.scope,
-    entrypoint: options?.entrypoint,
-    sceneIndex: options?.sceneIndex,
-    roundIndex: options?.roundIndex,
-    triggerReason: options?.triggerReason,
-    contextBlockIds: context.selectedBlockIds,
-    droppedContextBlockIds: context.droppedBlockIds,
-    summarizedContextBlockIds: context.summarizedBlockIds,
-    customAddendumBlockIds: context.selectedBlockIds.filter((id) => id.startsWith(`${CUSTOM_SLOT_CONTEXT_GROUP}:`)),
-    estimatedInputTokens: context.estimatedInputTokens,
-    repairUsed,
-    repairAttempts,
-    semanticRetryUsed,
-    semanticRetryAttempts,
-  };
-}
-
-export async function resolvePromptOverlaysForAsset(input: {
-  asset: PromptAsset<unknown, unknown, unknown>;
-  contextBlocks?: Parameters<typeof selectContextBlocks>[0];
-  options?: PromptExecutionOptions;
-}): Promise<{
-  blocks: Parameters<typeof selectContextBlocks>[0];
-  resolvedSlots?: import("../slots/slotTypes").ResolvedSlots;
-}> {
-  const baseBlocks = input.contextBlocks ?? [];
-  const slotDefs = input.asset.slots;
-  if (!slotDefs || slotDefs.length === 0) {
-    return { blocks: baseBlocks };
-  }
-
-  const overlays = await promptSlotOverrideService.resolveForRuntime({
-    promptId: input.asset.id,
-    novelId: input.options?.novelId,
-  });
-
-  const allBlocks = overlays.appendBlocks.length > 0
-    ? [...baseBlocks, ...overlays.appendBlocks]
-    : baseBlocks;
-
-  return { blocks: allBlocks, resolvedSlots: overlays.inlineSlots };
-}
-
 function resolveStructuredRepairAttempts(asset: PromptAsset<unknown, unknown, unknown>): number {
   return Math.max(0, asset.repairPolicy?.maxAttempts ?? 1);
 }
 
 function resolveStructuredFallbackRepairAttempts(asset: PromptAsset<unknown, unknown, unknown>): number {
   return Math.max(0, asset.fallbackRepairPolicy?.maxAttempts ?? resolveStructuredRepairAttempts(asset));
-}
-
-function resolveStructuredRepairGuidance(asset: PromptAsset<unknown, unknown, unknown>): string | undefined {
-  return asset.repairPolicy?.guidance?.trim() || undefined;
 }
 
 function resolveStructuredSemanticRetryAttempts(asset: PromptAsset<unknown, unknown, unknown>): number {
@@ -274,41 +184,6 @@ function buildSemanticRetryMessages<I, O, R>(input: {
     parsedOutput: input.parsedOutput,
     validationError: input.validationError,
   }) ?? buildDefaultSemanticRetryMessages(input);
-}
-
-export function preparePromptExecution<I, O, R = O>(input: {
-  asset: PromptAsset<I, O, R>;
-  promptInput: I;
-  contextBlocks?: Parameters<typeof selectContextBlocks>[0];
-  options?: PromptExecutionOptions;
-  resolvedSlots?: import("../slots/slotTypes").ResolvedSlots;
-}): {
-  messages: ReturnType<PromptAsset<I, O, R>["render"]>;
-  context: PromptRenderContext;
-  invocation: PromptInvocationMeta;
-} {
-  assertRegistered(input.asset as PromptAsset<unknown, unknown, unknown>);
-  const context = buildRenderContext(
-    input.asset as PromptAsset<unknown, unknown, unknown>,
-    input.contextBlocks ?? [],
-    input.resolvedSlots,
-  );
-  const renderedMessages = input.asset.render(input.promptInput, context);
-  const messages = appendStructuredOutputHintMessages({asset:input.asset,promptInput:input.promptInput,context,messages:renderedMessages});
-  registerPromptCacheBoundary(input.asset as PromptAsset<unknown,unknown>,renderedMessages,messages);
-  return {
-    messages,
-    context,
-    invocation: buildPromptInvocationMeta(
-      input.asset as PromptAsset<unknown, unknown, unknown>,
-      context,
-      false,
-      0,
-      false,
-      0,
-      input.options,
-    ),
-  };
 }
 
 function logPromptCompletion(input: {
@@ -699,7 +574,7 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
           ? Infinity : Math.max(0, sharedCorrectionBudget - totalRepairAttempts - semanticRetryAttempts)),
         fallbackMaxRepairAttempts: Math.min(resolveStructuredFallbackRepairAttempts(asset), sharedCorrectionBudget === undefined
           ? Infinity : Math.max(0, sharedCorrectionBudget - totalRepairAttempts - semanticRetryAttempts)),
-        repairGuidance: resolveStructuredRepairGuidance(asset),
+        repairGuidance: resolveStructuredRepairGuidance(asset, input.context.writingLanguage),
         promptMeta: buildPromptInvocationMeta(
           asset,
           input.context,
@@ -743,7 +618,7 @@ async function resolveStructuredOutput<I, O, R = O>(input: {
 export async function runStructuredPrompt<I, O, R = O>(input: {
   asset: PromptAsset<I, O, R>;
   promptInput: I;
-  contextBlocks?: Parameters<typeof selectContextBlocks>[0];
+  contextBlocks?: PromptContextBlock[];
   options?: PromptExecutionOptions;
 }): Promise<PromptRunResult<O>> {
   if (input.asset.mode !== "structured" || !input.asset.outputSchema) {
@@ -751,32 +626,8 @@ export async function runStructuredPrompt<I, O, R = O>(input: {
   }
 
   const outputSchema = input.asset.outputSchema;
-  const overlays = await resolvePromptOverlaysForAsset({
-    asset: input.asset as PromptAsset<unknown, unknown, unknown>,
-    contextBlocks: input.contextBlocks,
-    options: input.options,
-  });
-  const prepared = preparePromptExecution({
-    ...input,
-    contextBlocks: overlays.blocks,
-    resolvedSlots: overlays.resolvedSlots,
-  });
-  const resolvedTemplateMessages = await resolveAdvancedPromptMessages({
-    asset: input.asset,
-    promptInput: input.promptInput,
-    context: prepared.context,
-    officialMessages: prepared.messages,
-    novelId: input.options?.novelId,
-  });
-  const messages = resolvedTemplateMessages === prepared.messages
-    ? prepared.messages
-    : appendStructuredOutputHintMessages({
-    asset: input.asset,
-    promptInput: input.promptInput,
-    context: prepared.context,
-    messages: resolvedTemplateMessages,
-    preserveMessageLayout: true,
-  });
+  const prepared = await prepareEffectivePromptExecution(input);
+  const { messages } = prepared;
   logPromptEvent({
     event: "started",
     asset: input.asset as PromptAsset<unknown, unknown, unknown>,
@@ -804,7 +655,7 @@ export async function runStructuredPrompt<I, O, R = O>(input: {
       schema: outputSchema,
       maxRepairAttempts: resolveStructuredRepairAttempts(input.asset as PromptAsset<unknown, unknown, unknown>),
       fallbackMaxRepairAttempts: resolveStructuredFallbackRepairAttempts(input.asset as PromptAsset<unknown, unknown, unknown>),
-      repairGuidance: resolveStructuredRepairGuidance(input.asset as PromptAsset<unknown, unknown, unknown>),
+      repairGuidance: resolveStructuredRepairGuidance(input.asset, prepared.context.writingLanguage),
       promptMeta: prepared.invocation,
     });
     logMemoryUsage({
@@ -880,31 +731,16 @@ export async function runStructuredPrompt<I, O, R = O>(input: {
 export async function runTextPrompt<I>(input: {
   asset: PromptAsset<I, string, string>;
   promptInput: I;
-  contextBlocks?: Parameters<typeof selectContextBlocks>[0];
+  contextBlocks?: PromptContextBlock[];
   options?: PromptExecutionOptions;
 }): Promise<PromptRunResult<string>> {
   if (input.asset.mode !== "text") {
     throw new Error(`Prompt asset ${input.asset.id}@${input.asset.version} is not a text prompt.`);
   }
 
-  const overlays = await resolvePromptOverlaysForAsset({
-    asset: input.asset as PromptAsset<unknown, unknown, unknown>,
-    contextBlocks: input.contextBlocks,
-    options: input.options,
-  });
-  const prepared = preparePromptExecution({
-    ...input,
-    contextBlocks: overlays.blocks,
-    resolvedSlots: overlays.resolvedSlots,
-  });
+  const prepared = await prepareEffectivePromptExecution(input);
   const startedAt = Date.now();
-  const messages = await resolveAdvancedPromptMessages({
-    asset: input.asset,
-    promptInput: input.promptInput,
-    context: prepared.context,
-    officialMessages: prepared.messages,
-    novelId: input.options?.novelId,
-  });
+  const { messages } = prepared;
   const renderedPromptChars = estimateRenderedPromptChars(messages);
   const liveSession = beginLlmLiveSession({
     label: input.asset.id + "@" + input.asset.version,
@@ -990,31 +826,16 @@ export async function runTextPrompt<I>(input: {
 export async function streamTextPrompt<I>(input: {
   asset: PromptAsset<I, string, string>;
   promptInput: I;
-  contextBlocks?: Parameters<typeof selectContextBlocks>[0];
+  contextBlocks?: PromptContextBlock[];
   options?: PromptExecutionOptions;
 }): Promise<PromptStreamRunResult<string>> {
   if (input.asset.mode !== "text") {
     throw new Error(`Prompt asset ${input.asset.id}@${input.asset.version} is not a text prompt.`);
   }
 
-  const overlays = await resolvePromptOverlaysForAsset({
-    asset: input.asset as PromptAsset<unknown, unknown, unknown>,
-    contextBlocks: input.contextBlocks,
-    options: input.options,
-  });
-  const prepared = preparePromptExecution({
-    ...input,
-    contextBlocks: overlays.blocks,
-    resolvedSlots: overlays.resolvedSlots,
-  });
+  const prepared = await prepareEffectivePromptExecution(input);
   const startedAt = Date.now();
-  const messages = await resolveAdvancedPromptMessages({
-    asset: input.asset,
-    promptInput: input.promptInput,
-    context: prepared.context,
-    officialMessages: prepared.messages,
-    novelId: input.options?.novelId,
-  });
+  const { messages } = prepared;
   const renderedPromptChars = estimateRenderedPromptChars(messages);
   const liveSession = beginLlmLiveSession({
     label: input.asset.id + "@" + input.asset.version,
@@ -1118,7 +939,7 @@ export async function streamTextPrompt<I>(input: {
 export async function streamStructuredPrompt<I, O, R = O>(input: {
   asset: PromptAsset<I, O, R>;
   promptInput: I;
-  contextBlocks?: Parameters<typeof selectContextBlocks>[0];
+  contextBlocks?: PromptContextBlock[];
   options?: PromptExecutionOptions;
 }): Promise<PromptStreamRunResult<O>> {
   if (input.asset.mode !== "structured" || !input.asset.outputSchema) {
@@ -1126,16 +947,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
   }
 
   const outputSchema = input.asset.outputSchema;
-  const overlays = await resolvePromptOverlaysForAsset({
-    asset: input.asset as PromptAsset<unknown, unknown, unknown>,
-    contextBlocks: input.contextBlocks,
-    options: input.options,
-  });
-  const prepared = preparePromptExecution({
-    ...input,
-    contextBlocks: overlays.blocks,
-    resolvedSlots: overlays.resolvedSlots,
-  });
+  const prepared = await prepareEffectivePromptExecution(input);
   const startedAt = Date.now();
   const renderedPromptChars = estimateRenderedPromptChars(prepared.messages);
   const liveSession = beginLlmLiveSession({
@@ -1225,7 +1037,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
           taskType: input.asset.taskType,
           label: `${input.asset.id}@${input.asset.version}`,
           maxRepairAttempts: resolveStructuredRepairAttempts(input.asset as PromptAsset<unknown, unknown, unknown>),
-          repairGuidance: resolveStructuredRepairGuidance(input.asset as PromptAsset<unknown, unknown, unknown>),
+          repairGuidance: resolveStructuredRepairGuidance(input.asset, prepared.context.writingLanguage),
           promptMeta: prepared.invocation,
           onRepairOutputDelta: (content) => {
             if (!repairStarted) {
@@ -1252,7 +1064,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
           schema: outputSchema,
           structuredStrategy: "prompt_json",
           maxRepairAttempts: resolveStructuredRepairAttempts(input.asset as PromptAsset<unknown, unknown, unknown>),
-          repairGuidance: resolveStructuredRepairGuidance(input.asset as PromptAsset<unknown, unknown, unknown>),
+          repairGuidance: resolveStructuredRepairGuidance(input.asset, prepared.context.writingLanguage),
           fallbackMaxRepairAttempts: resolveStructuredFallbackRepairAttempts(input.asset as PromptAsset<unknown, unknown, unknown>),
           promptMeta: prepared.invocation,
         });

@@ -3,6 +3,10 @@ import type { UiMessage } from "../api.js";
 import { customIssueUiMessage } from "./customIssue.js";
 
 function issueMessage(issue: ZodIssue): UiMessage {
+  if (issue.code === "invalid_value" && issue.path.at(-1) === "writingLanguage"
+    && issue.values.length === 2 && issue.values.includes("zh-CN") && issue.values.includes("en")) {
+    return {key: "validation:writingLanguage", fallback: "请选择简体中文或英文。"};
+  }
   if (issue.code === "custom") return customIssueUiMessage(issue);
   if (issue.code === "invalid_type") {
     // Zod normally omits the rejected input, including when a value was supplied.

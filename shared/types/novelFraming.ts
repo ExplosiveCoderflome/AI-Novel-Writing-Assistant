@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "./novel.js";
 import type { LLMProvider } from "./llm.js";
 import type { BookAnalysisSectionKey } from "./bookAnalysis.js";
 
@@ -15,6 +16,7 @@ export interface BookFramingSuggestion {
 }
 
 export interface BookFramingSuggestionInput {
+  writingLanguage?: WritingLanguage;
   title?: string;
   description?: string;
   genreLabel?: string;

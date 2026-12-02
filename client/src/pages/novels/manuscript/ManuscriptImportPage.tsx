@@ -1,5 +1,7 @@
+import { WritingLanguageField } from "@/components/creation/WritingLanguageField";
+import { DEFAULT_WRITING_LANGUAGE } from "@ai-novel/shared/types/novel";
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber } from "@/i18n";
+import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -24,6 +26,7 @@ function DesktopManuscriptImport() {
   const [params,setParams]=useSearchParams();
   const sessionId=params.get("sessionId")??"";
   const [title,setTitle]=useState("");
+  const [writingLanguage,setWritingLanguage]=useState(() => sessionId ? DEFAULT_WRITING_LANGUAGE : getLocale());
   const [narrativeForm,setNarrativeForm]=useState<"long_novel"|"short_story">("long_novel");
   const [mode,setMode]=useState<"upload"|"paste">("upload");
   const [file,setFile]=useState<File|null>(null),[pastedText,setPastedText]=useState("");
@@ -36,7 +39,7 @@ function DesktopManuscriptImport() {
   const sessionQuery=useQuery({queryKey:["manuscript-import",sessionId],queryFn:()=>getManuscriptSession(sessionId),enabled:!!sessionId});
   const session=sessionQuery.data;
   useEffect(()=>{if(session){setDraft(session.units);setSelectedId(current=>session.units.some(unit=>unit.draftId===current)?current:session.units[0]?.draftId??"");setConfirmed(false);}},[session]);
-  useEffect(()=>{confirmKey.current=crypto.randomUUID();setConfirmed(false);},[title,draft]);
+  useEffect(()=>{confirmKey.current=crypto.randomUUID();setConfirmed(false);},[title,draft,writingLanguage]);
   const selected=draft.find(unit=>unit.draftId===selectedId);
   useEffect(()=>{setBoundary(selected?.range.start??0);setSplitPoint(selected?Math.floor((selected.range.start+selected.range.end)/2):0);setPosition(selected?.range.start??0);},[selectedId]);
   const from=selected?Math.max(selected.range.start,Math.min(position,Math.max(selected.range.start,selected.range.end-1))):0;
@@ -51,7 +54,7 @@ function DesktopManuscriptImport() {
   },onSuccess:value=>cache.setQueryData(["manuscript-import",value.id],value)});
   const resplit=useMutation({mutationFn:()=>splitManuscript(session!),onSuccess:value=>cache.setQueryData(["manuscript-import",sessionId],value)});
   const save=useMutation({mutationFn:()=>saveManuscriptPartition(sessionId,{expectedSessionVersion:session!.version,sourceHash:session!.source.sourceHash,units:draft}),onSuccess:value=>cache.setQueryData(["manuscript-import",sessionId],value)});
-   const create=useMutation({mutationFn:()=>confirmManuscriptImport(sessionId,{expectedSessionVersion:session!.version,sourceHash:session!.source.sourceHash,coverageHash:session!.coverage!.coverageHash,title:title.trim(),requestKey:confirmKey.current}),onSuccess:result=>navigate(`/novels/${result.novelId}/revision`)});
+   const create=useMutation({mutationFn:()=>confirmManuscriptImport(sessionId,{writingLanguage,expectedSessionVersion:session!.version,sourceHash:session!.source.sourceHash,coverageHash:session!.coverage!.coverageHash,title:title.trim(),requestKey:confirmKey.current}),onSuccess:result=>navigate(`/novels/${result.novelId}/revision`)});
   const error=(localError instanceof Error?localError.message:localError)||upload.error?.message||save.error?.message||create.error?.message||resplit.error?.message;
   const busy=upload.isPending||save.isPending||create.isPending||resplit.isPending;
   const updateSelected=(patch:Partial<ManuscriptPartitionUnit>)=>setDraft(items=>items.map(item=>item.draftId===selectedId?{...item,...patch}:item));
@@ -72,6 +75,7 @@ function DesktopManuscriptImport() {
         <p className="text-xs leading-6 text-muted-foreground">{uiI18n.t("filesCanContainUpTo20MibAnd", {ns: "manuscript"})}</p>
       </div><aside className="space-y-4 rounded-lg bg-muted/30 p-5"><h2 className="text-lg font-semibold">{uiI18n.t("whatThisStepDoes", {ns: "manuscript"})}</h2><p className="text-sm leading-7">{uiI18n.t("savesTheFullManuscriptAndSuggestsChapterBoundaries", {ns: "manuscript"})}</p><p className="text-sm leading-7 text-muted-foreground">{uiI18n.t("theManuscriptIsUsedToDivideAndRevise", {ns: "manuscript"})}</p></aside>
     </div>:sessionQuery.isPending?<ManuscriptNotice>{uiI18n.t("restoringTheManuscriptAndChapterBoundarySession", {ns: "manuscript"})}</ManuscriptNotice>:sessionQuery.isError?<ManuscriptNotice error>{sessionQuery.error.message}<Button variant="ghost" onClick={()=>void sessionQuery.refetch()}>{uiI18n.t("retryLoading", {ns: "manuscript"})}</Button></ManuscriptNotice>:session?<>
+      <WritingLanguageField value={writingLanguage} onChange={setWritingLanguage} />
       <label className="flex shrink-0 items-center gap-3 text-sm"><span className="shrink-0">{uiI18n.t("revisionCopyTitle", {ns: "manuscript"})}</span><input className="manuscript-field max-w-md" value={title} onChange={e=>setTitle(e.target.value)} placeholder={uiI18n.t("enterATitleForThisRevisionCopy", {ns: "manuscript"})} maxLength={200}/></label>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-sm"><p><UiText namespace="manuscript" messageKey="importSourceSummary" values={{fileName: session.source.originalFileName||uiI18n.t("pasteFullText", {ns: "manuscript"}), encoding: session.source.encoding.toUpperCase(), characterCount: <strong className="tabular-nums">{formatNumber(session.source.charCount)}</strong>}} /></p><Button variant="ghost" size="sm" onClick={reset}>{uiI18n.t("chooseAnotherManuscript", {ns: "manuscript"})}</Button></div>
       {!draft.length?<Button variant="outline" disabled={busy} onClick={()=>resplit.mutate()}>{uiI18n.t("retryBoundarySuggestionsForTheFullManuscript", {ns: "manuscript"})}</Button>:null}

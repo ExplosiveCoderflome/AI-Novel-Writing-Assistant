@@ -16,6 +16,9 @@ import {
   type PromptRunTrace,
 } from "./core/promptTypes";
 import { preparePromptExecution } from "./core/promptRunner";
+import { resolveStructuredRepairGuidance } from "./core/writingLanguageRepair";
+import { applyNovelWritingLanguage } from "./execution/writingLanguage";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { serializeMessages } from "./workbench/serializeMessages";
 import { ContextBroker } from "./context/ContextBroker";
 import { formatContextGroupLabel } from "./context/contextGroupLabels";
@@ -539,12 +542,17 @@ export class PromptWorkbenchService {
     let previewMessages: BaseMessage[];
     let templateDiagnosticPayload: PromptPreviewResult["diagnostics"]["template"] | undefined;
     try {
+      const novelId = previewContext.executionContext.novelId;
+      const writingLanguage = novelId ? normalizeWritingLanguage(
+        (await this.db.novel.findUnique({ where: { id: novelId }, select: { writingLanguage: true } }))?.writingLanguage,
+      ) : undefined;
       prepared = preparePromptExecution({
         asset,
         promptInput: input.promptInput,
         contextBlocks: allBlocks,
           resolvedSlots,
         options: {
+          writingLanguage,
           entrypoint: previewContext.executionContext.entrypoint,
           novelId: previewContext.executionContext.novelId,
           chapterId: previewContext.executionContext.chapterId,
@@ -587,6 +595,7 @@ export class PromptWorkbenchService {
           diagnostics: compiled.diagnostics,
         };
       }
+      previewMessages = applyNovelWritingLanguage(previewMessages, writingLanguage);
     } catch (error) {
       throw formatPreviewRenderError(error, asset);
     }
@@ -666,6 +675,7 @@ export class PromptWorkbenchService {
         messages: rendered.previewMessages,
         schema: rendered.asset.outputSchema,
         maxRepairAttempts: Math.max(0, rendered.asset.repairPolicy?.maxAttempts ?? 1),
+        repairGuidance: resolveStructuredRepairGuidance(rendered.asset, rendered.prepared.context.writingLanguage),
       });
       const outputText = JSON.stringify(result.data, null, 2);
       return {

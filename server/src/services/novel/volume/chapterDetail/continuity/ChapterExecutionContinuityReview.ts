@@ -4,8 +4,7 @@ import { aiChapterTaskSheetQualityAssessmentSchema, mapSemanticAssessmentToQuali
 import { prisma } from "../../../../../db/prisma";
 import { resolveLLMClientOptions } from "../../../../../llm/factory";
 import { chapterTaskSheetQualityPrompt } from "../../../../../prompting/prompts/novel/volume/chapterTaskSheetQuality.prompts";
-import { preparePromptExecution } from "../../../../../prompting/core/promptRunner";
-import { resolveAdvancedPromptMessages } from "../../../../../prompting/templates/templateRuntime";
+import { prepareEffectivePromptExecution } from "../../../../../prompting/execution";
 import { ChapterTaskSheetQualityGateService, type ChapterTaskSheetQualityGateOptions, type ChapterTaskSheetSemanticAssessor } from "../../ChapterTaskSheetQualityGateService";
 
 /** Shape-compatible plans still need one semantic check against the actual preceding prose. */
@@ -36,9 +35,9 @@ export async function reviewChapterExecutionContinuity(
   const resolved = canCache ? await resolveLLMClientOptions(options.provider, { model: options.model,
     temperature: 0.1, taskType: "review", executionMode: "structured" }) : null;
   const promptInput = { candidate, mode };
-  const prepared = preparePromptExecution({ asset: chapterTaskSheetQualityPrompt, promptInput });
-  const messages = await resolveAdvancedPromptMessages({ asset: chapterTaskSheetQualityPrompt, promptInput,
-    context: prepared.context, officialMessages: prepared.messages, novelId: candidate.novelId });
+  const { messages } = await prepareEffectivePromptExecution({
+    asset: chapterTaskSheetQualityPrompt, promptInput, options: { novelId: candidate.novelId },
+  });
   const identity = createHash("sha256").update(JSON.stringify({ mode,
     messages: messages.map(message => ({ role: message.getType(), content: message.content })),
     promptVersion: chapterTaskSheetQualityPrompt.version,

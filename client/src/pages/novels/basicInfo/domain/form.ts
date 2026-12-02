@@ -1,8 +1,10 @@
 import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
 import type { WritingPlatformPreference } from "@ai-novel/shared/types/writingPlatform";
 import type { PowerSystemPreference } from "@ai-novel/shared/types/novelResourceRecommendation";
+import { DEFAULT_WRITING_LANGUAGE, normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 
 export interface NovelBasicFormState {
+  writingLanguage: WritingLanguage;
   title: string;
   penName: string;
   description: string;
@@ -46,8 +48,9 @@ export interface NovelBasicFormState {
 
 export const DEFAULT_ESTIMATED_CHAPTER_COUNT = 80;
 
-export function createDefaultNovelBasicFormState(): NovelBasicFormState {
+export function createDefaultNovelBasicFormState(writingLanguage: WritingLanguage = DEFAULT_WRITING_LANGUAGE): NovelBasicFormState {
   return {
+    writingLanguage,
     title: "",
     penName: "",
     description: "",
@@ -100,6 +103,7 @@ export function patchNovelBasicForm(
   const next: NovelBasicFormState = {
     ...previous,
     ...patch,
+    writingLanguage: normalizeWritingLanguage(patch.writingLanguage ?? previous.writingLanguage),
     estimatedChapterCount: patch.estimatedChapterCount ?? previous.estimatedChapterCount,
   };
   // Persisted AI-recommended counts are null, not an explicit author choice.

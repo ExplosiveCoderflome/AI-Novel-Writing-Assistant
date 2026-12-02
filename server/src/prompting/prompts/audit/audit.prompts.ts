@@ -133,7 +133,7 @@ export const auditChapterLightPrompt: PromptAsset<AuditChapterPromptInput, z.inf
       ?? "问题必须具体且可执行，默认优先让章节继续推进。";
     return [
     new SystemMessage([
-      "你是中文长篇小说章节轻审校助手。",
+      "你是长篇小说章节轻审校助手。",
       "你的任务是快速判断当前章节是否可以继续推进，还是必须升级到完整审校。",
       "",
       "只输出一个合法 JSON 对象，不要输出 Markdown、解释、注释或额外文本。",
@@ -239,7 +239,7 @@ export const auditChapterPrompt: PromptAsset<AuditChapterPromptInput, z.infer<ty
     return [
     new SystemMessage([
       "repetition scoring: 0 means heavily repetitive, 100 means repetition is well controlled; higher is better.",
-      "你是中文长篇小说章节审校助手。",
+      "你是长篇小说章节审校助手。",
       "你的任务是基于章节正文、分层上下文、故事模式约束和检索补充，输出可被系统直接消费的严格 JSON 审校结果。",
       "",
       "只输出一个合法 JSON 对象，不要输出 Markdown、解释、注释或额外文本。",

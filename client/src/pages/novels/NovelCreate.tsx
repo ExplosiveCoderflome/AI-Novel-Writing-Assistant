@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
 import { flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
 import { bootstrapNovelWorkflow } from "@/api/novelWorkflow";
@@ -10,7 +11,7 @@ import { queryKeys } from "@/api/queryKeys";
 import { flattenStoryModeTreeOptions, getStoryModeTree } from "@/api/storyMode";
 import { getWorldList } from "@/api/world";
 import { Button } from "@/components/ui/button";
-import { createUiMessageError, useTranslation } from "@/i18n";
+import { createUiMessageError, getLocale, useTranslation } from "@/i18n";
 import { buildCandidateTaskHref } from "@/lib/novelRoutes";
 import NovelBasicInfoForm from "./components/NovelBasicInfoForm";
 import NovelCreateResourceRecommendationCard from "./components/NovelCreateResourceRecommendationCard";
@@ -28,7 +29,7 @@ export default function NovelCreate() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [basicForm, setBasicForm] = useState(() => createDefaultNovelBasicFormState());
+  const [basicForm, setBasicForm] = useState(() => createDefaultNovelBasicFormState(searchParams.get("workflowTaskId") ? undefined : getLocale()));
 
   const workflowTaskIdFromQuery = searchParams.get("workflowTaskId") ?? "";
   const workflowMode = searchParams.get("mode");
@@ -109,10 +110,11 @@ export default function NovelCreate() {
         if (novel) navigate(getNovelWorkspaceHref(novel), {replace: true});
         return;
       }
-      const seedPayload = (task.meta.seedPayload ?? null) as { basicForm?: Partial<typeof basicForm> } | null;
-      if (seedPayload?.basicForm) {
-        setBasicForm((prev) => patchNovelBasicForm(prev, seedPayload.basicForm ?? {}));
-      }
+      const seedPayload = (task.meta.seedPayload ?? null) as { basicForm?: Partial<typeof basicForm>; writingLanguage?: unknown } | null;
+      setBasicForm((prev) => patchNovelBasicForm(prev, {
+        ...seedPayload?.basicForm,
+        writingLanguage: normalizeWritingLanguage(seedPayload?.basicForm?.writingLanguage ?? seedPayload?.writingLanguage),
+      }));
       if (task.id !== workflowTaskIdFromQuery) {
         setSearchParams((prev) => {
           const next = new URLSearchParams(prev);

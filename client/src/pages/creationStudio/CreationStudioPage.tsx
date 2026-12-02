@@ -1,5 +1,7 @@
+import { WritingLanguageField } from "@/components/creation/WritingLanguageField";
+import { DEFAULT_WRITING_LANGUAGE, normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { getBookAnalysis } from "@/api/bookAnalysis";
 import { ShortStoryReferenceSummary } from "@/components/creation/ShortStoryReferenceSummary";
 import { isReadableBookAnalysisSection } from "@/pages/bookAnalysis/bookAnalysisWorkspaceViewModel";
@@ -42,6 +44,7 @@ export default function CreationStudioPage() {
   const [referenceGoal, setReferenceGoal] = useState("借鉴结构、节奏与写法，创作新的完整短篇");
   const [referenceSections, setReferenceSections] = useState<BookAnalysisSectionKey[]>([]);
   const [idea, setIdea] = useState("");
+  const [writingLanguage, setWritingLanguage] = useState(() => taskId ? DEFAULT_WRITING_LANGUAGE : getLocale());
   const [selectedDirectionId, setSelectedDirectionId] = useState("");
   const [narrativeForm, setNarrativeForm] = useState<NarrativeForm>("short_story");
   const [targetWordCount, setTargetWordCount] = useState(8000);
@@ -69,6 +72,10 @@ export default function CreationStudioPage() {
     return () => window.clearTimeout(timer);
   }, [retryWaiting, retryClock]);
   const interpretation = task?.interpretation ?? null;
+  const savedLanguage = task ? normalizeWritingLanguage(task.writingLanguage) : undefined;
+  useEffect(() => {
+    if (savedLanguage) setWritingLanguage(savedLanguage);
+  }, [task?.taskId, savedLanguage]);
   const referenceAnalysisId = searchParams.get("bookAnalysisId") ?? task?.referenceSelection?.analysisId ?? "";
   const referenceDocumentId = searchParams.get("sourceDocumentId") ?? task?.referenceSelection?.documentId ?? "";
   const referenceRequested = Boolean(referenceAnalysisId || referenceDocumentId || task?.reference);
@@ -99,10 +106,10 @@ export default function CreationStudioPage() {
     setTargetWordCount(interpretation.recommendedTargetWordCount);
     setSelectedDirectionId((current) => current || interpretation.directions[0].id);
     setWritingPlatform(interpretation.recommendedWritingPlatform);
-    setConfirmedBaseline(`${interpretation.recommendedNarrativeForm}:${interpretation.recommendedTargetWordCount}:${interpretation.recommendedWritingPlatform}`);
-  }, [task?.taskId, interpretation]);
+    setConfirmedBaseline(`${interpretation.recommendedNarrativeForm}:${interpretation.recommendedTargetWordCount}:${interpretation.recommendedWritingPlatform}:${savedLanguage}`);
+  }, [task?.taskId, interpretation, savedLanguage]);
 
-  const currentScaleKey = `${narrativeForm}:${targetWordCount}:${writingPlatform}`;
+  const currentScaleKey = `${narrativeForm}:${targetWordCount}:${writingPlatform}:${writingLanguage}`;
   const scaleNeedsRefresh = Boolean(interpretation && confirmedBaseline && currentScaleKey !== confirmedBaseline);
   const selectedDirection = useMemo(
     () => interpretation?.directions.find((direction) => direction.id === selectedDirectionId) ?? null,
@@ -113,10 +120,11 @@ export default function CreationStudioPage() {
     mutationFn: () => taskId && task?.status === "failed" ? regenerateCreationDirections(taskId, {
       ...(referenceRequested ? {reference:{analysisId:referenceAnalysisId,documentId:referenceDocumentId,sectionKeys:referenceSections,goal:referenceGoal.trim()}} : {}),
       narrativeForm: referenceRequested || shortStoryEntry ? "short_story" : narrativeForm,
-      targetWordCount, writingPlatformPreference: initialPlatformPreference,
+      writingLanguage, targetWordCount, writingPlatformPreference: initialPlatformPreference,
     }) : interpretCreationIdea({
       ...(referenceRequested ? {reference:{analysisId:referenceAnalysisId,documentId:referenceDocumentId,sectionKeys:referenceSections,goal:referenceGoal.trim()}} : {}),
       idea: idea.trim(),
+      writingLanguage,
       preferredNarrativeForm: shortStoryEntry ? "short_story" : undefined,
       ...(longNovelEntry ? {preferredNarrativeForm: "long_novel" as const} : {}),
       writingPlatformPreference: initialPlatformPreference,
@@ -139,11 +147,12 @@ export default function CreationStudioPage() {
     mutationFn: () => regenerateCreationDirections(taskId, {
       narrativeForm,
       targetWordCount: normalizeTarget(narrativeForm, targetWordCount),
+      writingLanguage,
       writingPlatformPreference: writingPlatform,
-      feedback: "请按我调整后的作品规模与目标平台重新适配两个方向。",
+      feedback: "请按我选择的创作语言、作品规模与目标平台重新适配两个方向。",
     }),
     onSuccess: async (response) => {
-      setConfirmedBaseline(`${narrativeForm}:${normalizeTarget(narrativeForm, targetWordCount)}:${writingPlatform}`);
+      setConfirmedBaseline(`${narrativeForm}:${normalizeTarget(narrativeForm, targetWordCount)}:${writingPlatform}:${writingLanguage}`);
       setSelectedDirectionId(response.data?.interpretation?.directions[0].id ?? "");
       await queryClient.invalidateQueries({ queryKey: ["creation-studio", taskId] });
       toast.success("方向已按新的作品规模更新。");
@@ -155,6 +164,7 @@ export default function CreationStudioPage() {
     mutationFn: () => {
       if (!selectedDirection) throw new Error("请先选择一个方向。");
       return confirmCreationDirection(taskId, {
+        writingLanguage,
         directionId: selectedDirection.id,
         narrativeForm,
         targetWordCount: normalizeTarget(narrativeForm, targetWordCount),
@@ -216,6 +226,7 @@ export default function CreationStudioPage() {
           {BOOK_ANALYSIS_SECTIONS.find((item) => item.key === section.sectionKey)?.title ?? section.title}
         </label>)}</div>
       </section> : null}
+      <div className="mx-auto w-full max-w-4xl"><WritingLanguageField value={writingLanguage} onChange={setWritingLanguage} /></div>
       {!interpretation ? (
         <section
           aria-labelledby="creation-idea-heading"

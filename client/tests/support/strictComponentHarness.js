@@ -3,10 +3,10 @@ import { fileURLToPath } from "node:url";
 import { compileFunction } from "node:vm";
 import { nodeStyles } from "./nodeStyles.js";
 
-export async function mountEnvironment(t, url, entryPoints) {
+export async function mountEnvironment(t, url, entryPoints, { visual = false } = {}) {
   const require = createRequire(import.meta.url);
   const { JSDOM } = createRequire(new URL("../../../site/package.json", import.meta.url))("jsdom");
-  const dom = new JSDOM('<div id="root"></div>', { url });
+  const dom = new JSDOM('<div id="root"></div>', { url, pretendToBeVisual: visual });
   const { document } = dom.window;
   const globals = {
     window: dom.window, document, navigator: dom.window.navigator,
@@ -14,6 +14,13 @@ export async function mountEnvironment(t, url, entryPoints) {
   };
   for (const name of ["HTMLElement", "HTMLFormElement", "HTMLSelectElement", "Node", "Element", "DocumentFragment", "Event", "MutationObserver"]) {
     globals[name] = dom.window[name];
+  }
+  if (visual) {
+    for (const name of ["NodeFilter", "HTMLInputElement", "HTMLTextAreaElement", "CustomEvent", "SVGElement", "MouseEvent", "HTMLButtonElement"]) {
+      globals[name] = dom.window[name];
+    }
+    globals.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window);
+    globals.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window);
   }
   const restore = [];
   for (const [name, value] of Object.entries(globals)) {

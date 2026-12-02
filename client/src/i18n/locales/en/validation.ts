@@ -1,4 +1,5 @@
 export default {
+  writingLanguage: "Choose Simplified Chinese or English.",
   required: "This field is required.",
   text: "Enter text.",
   number: "Enter a number.",
@@ -38,6 +39,7 @@ export default {
     sceneTotal: "Add up the revised scene counts and make sure the total matches the chapter target.",
   },
   fields: {
+    writingLanguage: "Writing language",
     chapterPlanEdit: "Chapter plan", chapters: "Chapters", edit: "Edit", sceneCards: "Scenes",
     taskSheet: "Chapter task", targetWordCount: "Target character count", mustAvoid: "What to avoid",
     changes: "Changes", after: "New value",

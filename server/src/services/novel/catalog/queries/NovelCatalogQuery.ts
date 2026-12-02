@@ -40,6 +40,7 @@ export async function listNovels({ page, limit, search, status, narrativeForm, w
         first30ChapterPromise: true,
         commercialTagsJson: true,
         status: true,
+        writingLanguage: true,
         writingMode: true,
         projectMode: true,
         creationExperience: true,

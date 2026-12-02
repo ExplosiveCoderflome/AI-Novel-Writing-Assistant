@@ -241,7 +241,7 @@ export default function NovelList() {
   );
   const coverBasicForm = useMemo<NovelBasicFormState | null>(() => {
     if (!coverNovel) return null;
-    const base = createDefaultNovelBasicFormState();
+    const base = createDefaultNovelBasicFormState(coverNovel.writingLanguage);
     return {
       ...base,
       title: coverNovel.title,

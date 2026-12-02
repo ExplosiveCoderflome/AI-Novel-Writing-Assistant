@@ -1,4 +1,5 @@
 export default {
+  writingLanguageTaskActive: "Wait for the current writing task to finish before changing the work’s writing language.",
   networkUnavailable: "Unable to connect. Check your network and try again.",
   accessFailed: "Unable to connect. Enter your access token again.",
   serviceUnavailable: "Unable to reach the writing service. Check the address and try again.",

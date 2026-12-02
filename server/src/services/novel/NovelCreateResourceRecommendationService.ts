@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type {
   AIFreedom,
   EmotionIntensity,
@@ -20,6 +21,7 @@ import { buildStoryModePromptBlock } from "../storyMode/storyModeProfile";
 import { buildBookFramingSummary } from "./bookFraming";
 
 interface RecommendNovelCreateResourcesInput {
+  writingLanguage?: WritingLanguage;
   marketBriefPrompt?: string;
   title?: string;
   description?: string;
@@ -236,6 +238,7 @@ export class NovelCreateResourceRecommendationService {
         })),
       },
       options: {
+        writingLanguage: input.writingLanguage,
         provider: input.provider,
         model: input.model,
         temperature: Math.min(input.temperature ?? 0.3, 0.5),

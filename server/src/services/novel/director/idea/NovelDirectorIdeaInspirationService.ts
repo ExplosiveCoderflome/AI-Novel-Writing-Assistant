@@ -25,6 +25,7 @@ async function runIdeaInspirationPrompt(input: DirectorIdeaInspirationRequest, t
       contextSummary: buildDirectorIdeaContextSummary(input, marketBriefPrompt),
     },
     options: {
+      writingLanguage: input.writingLanguage,
       provider: input.provider,
       model: input.model,
       temperature,

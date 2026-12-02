@@ -48,9 +48,10 @@ export class NovelProductionService {
       };
     }
 
-    const worldName = `${novel.title}世界观`;
+    const worldName = novel.writingLanguage === "en" ? `${novel.title} — World Guide` : `${novel.title}世界观`;
     const generatedAt = new Date();
     const { stream, onDone } = await this.worldService.createWorldGenerateStream({
+      novelId: input.novelId,
       name: worldName,
       description: input.description?.trim() || novel.description?.trim() || `为小说《${novel.title}》生成世界观设定`,
       worldType: input.worldType?.trim() || "custom",
@@ -152,6 +153,7 @@ export class NovelProductionService {
           : "暂无已绑定世界观",
       },
       options: {
+        novelId: input.novelId,
         provider: input.provider ?? "deepseek",
         model: input.model,
         temperature: input.temperature ?? 0.6,

@@ -137,6 +137,7 @@ export class PlannerReplanService {
       updatedAt: report.updatedAt.toISOString(),
     }));
     const replanDecision = await replanWindowDecisionService.decide({
+      novelId,
       requestedWindowSize: input.windowSize ?? 3,
       availableChapterOrders: allChapters.map((item) => item.order),
       targetChapterOrder: targetChapter.order,

@@ -1,4 +1,11 @@
 export default {
+  workspace: {
+    taskStatus: { running: "In progress", queued: "Queued", waiting_approval: "Awaiting review", failed: "Interrupted", succeeded: "Completed", idle: "Idle" },
+    stepStatus: { current: "Current step", inProgress: "In progress", viewing: "Viewing", completed: "Completed", pending: "Not started" },
+    nextStep: "Next: {{action}}", needsAttention: "Needs attention: {{reason}}", inspectCheckpoint: "Review the current checkpoint",
+    interrupted: "The background task stopped. Open execution details to see why.", waiting: "Awaiting your input: {{step}}",
+    advancing: "AI is working on {{step}}", noBackgroundTask: "No director task is running. You can continue writing manually.",
+  },
   updaterStates: {disabled:"Unavailable",idle:"Not checked",checking:"Checking","update-available":"Update available",downloading:"Downloading",downloaded:"Ready to restart and install","not-available":"Up to date",error:"Check failed"},
   updaterHints: {
     portable:"Download the latest portable package and replace it manually. Your writing data is retained.",

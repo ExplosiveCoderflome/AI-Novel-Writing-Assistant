@@ -1,3 +1,4 @@
+import { WritingLanguageField } from "@/components/creation/WritingLanguageField";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { ReactNode } from "react";
@@ -123,6 +124,7 @@ export default function NovelBasicInfoForm(props: NovelBasicInfoFormProps) {
   return (
     <div className="space-y-4">
       <section className="space-y-5">
+        <WritingLanguageField value={basicForm.writingLanguage} onChange={writingLanguage => onFormChange({ writingLanguage })} />
         <BookPositioningStudio
           basicForm={basicForm}
           onFormChange={onFormChange}

@@ -341,6 +341,7 @@ model Novel {
   first30ChapterPromise String?
   commercialTagsJson String?
   status            String      @default("draft")
+  writingLanguage   String      @default("zh-CN")
   writingMode       String      @default("original")
   projectMode       ProjectMode?
   creationExperience CreationExperience @default(professional)

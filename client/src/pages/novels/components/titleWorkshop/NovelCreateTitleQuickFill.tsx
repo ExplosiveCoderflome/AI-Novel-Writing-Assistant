@@ -112,6 +112,7 @@ export default function NovelCreateTitleQuickFill({
         throw createUiMessageError({key:"novelTitleWorkshop:presentation.briefRequired"});
       }
       const response = await generateTitleIdeas({
+        writingLanguage: basicForm.writingLanguage,
         mode: generationMode,
         brief: resolvedBrief || undefined,
         referenceTitle: referenceTitle.trim() || undefined,

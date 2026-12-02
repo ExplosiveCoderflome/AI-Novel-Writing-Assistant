@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "./novel.js";
 import type { ShortStoryReferenceSelection, ShortStoryReferenceView } from "./shortStoryReference.js";
 import type { StructuredDiagnosticSummary } from "./structuredDiagnostics.js";
 import type { WritingPlatform, WritingPlatformPreference } from "./writingPlatform.js";
@@ -34,6 +35,7 @@ export interface CreationIntentInterpretation {
 }
 
 export interface CreationStudioInterpretRequest {
+  writingLanguage?: WritingLanguage;
   reference?: ShortStoryReferenceSelection;
   idea?: string;
   preferredNarrativeForm?: NarrativeForm;
@@ -42,6 +44,7 @@ export interface CreationStudioInterpretRequest {
 }
 
 export interface CreationStudioRegenerateRequest {
+  writingLanguage?: WritingLanguage;
   reference?: ShortStoryReferenceSelection;
   narrativeForm: NarrativeForm;
   targetWordCount: number;
@@ -50,6 +53,7 @@ export interface CreationStudioRegenerateRequest {
 }
 
 export interface CreationStudioConfirmRequest {
+  writingLanguage?: WritingLanguage;
   directionId: string;
   narrativeForm: NarrativeForm;
   targetWordCount: number;
@@ -58,6 +62,7 @@ export interface CreationStudioConfirmRequest {
 }
 
 export interface CreationStudioTaskProjection {
+  writingLanguage: WritingLanguage;
   referenceSelection?: ShortStoryReferenceSelection;
   reference?: ShortStoryReferenceView | null;
   taskId: string;
@@ -142,6 +147,7 @@ export interface ShortStoryProjection {
   novel: {
     id: string;
     title: string;
+    writingLanguage: WritingLanguage;
     narrativeForm: NarrativeForm;
     targetWordCount: number;
     derivedFromNovelId: string | null;
