@@ -26,9 +26,20 @@ export function demoDatabaseUrl(): string {
 }
 
 export function demoModel() {
-  const model = process.env.AI_NOVEL_DEMO_MODEL?.trim() || process.env.OPENAI_MODEL?.trim();
+  const model = process.env.AI_NOVEL_DEMO_MODEL?.trim();
   if (!model) throw new Error("Demo model is missing.");
   return {provider: "openai" as const, model};
+}
+
+/** The public profile describes the browser's chosen supplier. Physical requests always use the private proxy. */
+export function demoPublicModelProfile() {
+  const baseURL = new URL(process.env.AI_NOVEL_DEMO_PROFILE_BASE_URL ?? "");
+  const contextWindow = Number(process.env.AI_NOVEL_DEMO_CONTEXT_WINDOW);
+  if (baseURL.protocol !== "https:" || baseURL.username || baseURL.password || baseURL.search || baseURL.hash
+    || !Number.isSafeInteger(contextWindow) || contextWindow < 1) {
+    throw new Error("Demo requires a valid visitor model profile.");
+  }
+  return {...demoModel(), baseURL: baseURL.href.replace(/\/$/, ""), contextWindow};
 }
 
 export function demoModelConnection() {
@@ -46,6 +57,7 @@ export function validateDemoEnvironment(): void {
   if (!isDemoSandbox()) return;
   if (!process.env.AI_NOVEL_ACCESS_TOKEN?.trim()) throw new Error("Demo requires an internal access token.");
   demoDatabaseUrl();
+  demoPublicModelProfile();
   demoModelConnection();
 }
 

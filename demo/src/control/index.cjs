@@ -62,7 +62,7 @@ async function readPolicy(req) {
   catch { throw new GatewayError(400, "DEMO_INVALID_POLICY", "设置内容格式无效。"); }
 }
 
-function createGateway({ config, registry, manager, modelHandler }) {
+function createGateway({ config, registry, manager, modelHandler, modelBrowserHandler }) {
   const pending = new Map();
   const bootKey = randomBytes(32);
   const sign = (purpose, value) => createHmac("sha256", bootKey).update(purpose + ":" + value).digest("base64url");
@@ -147,9 +147,6 @@ function createGateway({ config, registry, manager, modelHandler }) {
       return;
     }
     if (resource === "/api/demo/sessions" && req.method === "POST") { await sessions(req, res, visitor); return; }
-    if (resource === "/api/demo" || resource.startsWith("/api/demo/") ||
-        resource === "/api/access" || resource.startsWith("/api/access/"))
-      throw new GatewayError(404, "NOT_FOUND", "接口不存在。");
     if (!ready(visitor)) throw new GatewayError(401, "DEMO_SESSION_REQUIRED", "请先开始体验。");
     const expected = req.headers["x-demo-visitor"];
     const upstreamUrl = new URL(req.url, "http://gateway.invalid");
@@ -158,6 +155,18 @@ function createGateway({ config, registry, manager, modelHandler }) {
       throw new GatewayError(409, "DEMO_SESSION_CHANGED", "体验空间已切换，请刷新后再继续。");
     }
     if (queryVisitors.length) upstreamUrl.searchParams.delete("demoVisitorId");
+    if (resource === "/api/demo/model" || resource.startsWith("/api/demo/model/")) {
+      if (modelBrowserHandler && await modelBrowserHandler(req, res, visitor)) return;
+      throw new GatewayError(404, "NOT_FOUND", "接口不存在。");
+    }
+    if (resource === "/api/runtime/capabilities" && read) {
+      writeJson(req,res,200,{success:true,data:{demo:true,features:{rag:false,images:false,
+        externalChannels:false,providerSettings:false,visitorModelSettings:true,marketRadar:false,
+        manuscript:false,drama:false,comic:false}}});return;
+    }
+    if (resource === "/api/demo" || resource.startsWith("/api/demo/") ||
+        resource === "/api/access" || resource.startsWith("/api/access/"))
+      throw new GatewayError(404, "NOT_FOUND", "接口不存在。");
     if (!read) await manager.assertStorage?.(visitor);
     const lease = await manager.acquire(visitor);
     if (!ready(visitor)) {
@@ -172,10 +181,10 @@ function createGateway({ config, registry, manager, modelHandler }) {
       if (res.headersSent) { res.destroy(); return; }
       if (error.retryAfter) res.setHeader("retry-after", error.retryAfter);
       const statusCode = Number(error.statusCode ?? error.status);
-      const known = [400, 401, 403, 404, 405, 409, 413, 429, 502, 503, 507].includes(statusCode);
+      const known = [400, 401, 403, 404, 405, 409, 412, 413, 422, 429, 502, 503, 507].includes(statusCode);
       const responseCode = known ? statusCode : 503;
       if (responseCode === 503 && !res.hasHeader("retry-after")) res.setHeader("retry-after", 5);
-      const explanation = statusCode === 507 ? "体验存储空间已达上限，请稍后再试。" : "体验工作区暂时不可用，请稍后再试。";
+      const explanation = statusCode === 507 ? "体验存储空间已达上限，请稍后再试。" : statusCode === 412 ? "请在当前浏览器标签页配置自己的模型 API Key。" : "体验工作区暂时不可用，请稍后再试。";
       writeJson(req, res, responseCode, { success: false,
         code: known && typeof error.code === "string" ? error.code : "DEMO_UNAVAILABLE",
         error: error instanceof GatewayError ? error.message : explanation });
@@ -187,9 +196,9 @@ function createGateway({ config, registry, manager, modelHandler }) {
   return server;
 }
 
-async function startGateway(config, { registry: supplied, manager, modelHandler } = {}) {
+async function startGateway(config, { registry: supplied, manager, modelHandler, modelBrowserHandler } = {}) {
   const registry = supplied ?? new Registry(config);
-  const server = createGateway({ config, registry, manager, modelHandler });
+  const server = createGateway({ config, registry, manager, modelHandler, modelBrowserHandler });
   try {
     await new Promise((resolve, reject) => {
       server.once("error", reject);

@@ -1,23 +1,22 @@
 const fs = require('node:fs');
 const {loadConfig} = require('./config.cjs');
 
-async function startDemo(config = loadConfig()) {
+async function startDemo(config = loadConfig(), {modelNetwork} = {}) {
   if (!fs.existsSync(config.serverEntry) || !fs.existsSync(config.templatePath)) {
     throw new Error('Demo build is missing. Run pnpm build:demo first.');
   }
-  if (!config.modelApiKey) throw new Error('Configure DEMO_MODEL_API_KEY before starting the public demo.');
-  if (!Number.isSafeInteger(config.modelContextWindow) || config.modelContextWindow < 1) throw new Error('Set DEMO_MODEL_CONTEXT_WINDOW to the configured model\'s verified context window.');
   if (!config.adminToken || config.adminToken.length < 32) throw new Error('Set DEMO_ADMIN_TOKEN to a random secret of at least 32 characters.');
   const {Registry,createGateway} = require('./control/index.cjs');
   const {SandboxManager} = require('./sandboxes/index.cjs');
   const {createModelGateway} = require('./models/gateway.cjs');
   const registry = new Registry(config);
-  const models = createModelGateway(config,registry);
+  const models = createModelGateway(config,registry,modelNetwork);
   config.modelAccess=models.modelAccess;
   config.isModelBusy=models.isBusy;
   const manager=new SandboxManager({config,registry});
   config.assertModelStorage=visitor=>manager.assertStorage(visitor);
-  const server=createGateway({config,registry,manager,modelHandler:models.handler});
+  config.beforeModelChange=(...args)=>manager.beforeModelChange(...args);
+  const server=createGateway({config,registry,manager,modelHandler:models.handler,modelBrowserHandler:models.browserHandler});
   try {
     await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.port,config.host,resolve);});
   } catch(error) {await manager.close();await models.close();registry.close();throw error;}

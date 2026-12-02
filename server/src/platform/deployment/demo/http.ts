@@ -1,5 +1,5 @@
 import type {RequestHandler} from "express";
-import {demoModel} from "./config";
+import {demoModel, demoPublicModelProfile} from "./config";
 import {MODEL_ROUTE_TASK_TYPES} from "../../../llm/modelRouter";
 
 const creativeAreas = new Set(["novels", "novel-workflows", "director-next", "creation-studio",
@@ -32,9 +32,9 @@ function invalidTransport(input: unknown): boolean {
 }
 
 function modelChoice() {
-  const {provider, model} = demoModel();
-  return {provider, kind: "builtin", name: "体验模型", currentModel: model, defaultModel: model,
-    currentImageModel: null, defaultImageModel: null, currentBaseURL: "", defaultBaseURL: "",
+  const {provider, model, baseURL, contextWindow} = demoPublicModelProfile();
+  return {provider, kind: "builtin", name: "我的模型", currentModel: model, defaultModel: model, contextWindow,
+    currentImageModel: null, defaultImageModel: null, currentBaseURL: baseURL, defaultBaseURL: baseURL,
     currentAuthMode: "bearer", models: [model], imageModels: [], requiresApiKey: false, isConfigured: true,
     isActive: true, reasoningEnabled: false, reasoningEffort: null, supportsReasoningEffort: false,
     hiddenModels: [], concurrencyLimit: 0, requestIntervalMs: 0, supportsImageGeneration: false};

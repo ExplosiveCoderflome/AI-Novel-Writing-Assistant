@@ -45,10 +45,11 @@ function fixture(t, extra = {}) {
   const dataDir = fs.mkdtempSync(path.join(scratch, "registry-"));
   const visitors = new Map();
   const config = {
-    ...paths, dataDir, serverEntry, modelContextWindow: 65536, maxActiveRuntimes: 2, maxConcurrentProvisions: 2,
+    ...paths, dataDir, serverEntry, maxActiveRuntimes: 2, maxConcurrentProvisions: 2,
     minFreeBytes: 0, maxSandboxBytes: 64 * 1024 ** 2, maxStorageBytes: 1024 ** 3, idleMs: 600000,
     shutdownTimeoutMs: 3000,
-    modelAccess: () => ({ key: "internal-test-key", model: "stub", baseURL: "http://127.0.0.1:1/internal/model/v1" }),
+    modelAccess: () => ({ key: "internal-test-key", model: "stub", profileBaseURL: "https://fixture.example/v1",
+      contextWindow: 65536, baseURL: "http://127.0.0.1:1/internal/model/v1" }),
     ...extra,
   };
   const registry = { getVisitor: id => visitors.get(id) };
@@ -147,6 +148,52 @@ test("idle eviction preserves a durable or in-flight task and restart reopens th
   } finally { again.release(); }
 });
 
+test("changing a visitor profile keeps active work, recycles idle children and requires a configured profile on reuse", async t => {
+  const older = { baseURL: "https://first.example/v1", model: "first", contextWindow: 4096 };
+  const newer = { baseURL: "https://second.example/v1", model: "second", contextWindow: 32768 };
+  let profile = older;
+  let proxyToken = "private-proxy";
+  const modelAccess = () => {
+    if (!profile) throw Object.assign(new Error("Configure the browser model"), { statusCode: 412, code: "DEMO_KEY_REQUIRED" });
+    return { key: proxyToken, baseURL: "http://127.0.0.1:2/internal/model/v1", model: profile.model,
+      profileBaseURL: profile.baseURL, contextWindow: profile.contextWindow };
+  };
+  const { manager, ready, config } = fixture(t, { modelAccess });
+  const visitor = await ready();
+  const lease = await manager.acquire(visitor);
+  await manager.beforeModelChange(visitor, { ...older }, older);
+  assert.equal(manager.entries.size, 1);
+  await assert.rejects(manager.beforeModelChange(visitor, newer, older), { code: "DEMO_MODEL_BUSY", statusCode: 409 });
+  profile = null;
+  await assert.rejects(manager.acquire(visitor), { code: "DEMO_KEY_REQUIRED" });
+  profile = older;
+  lease.release();
+  config.isModelBusy = () => true;
+  await assert.rejects(manager.beforeModelChange(visitor, null, older), { statusCode: 409 });
+  config.isModelBusy = () => false;
+  const inflight = path.join(visitor.directory, "in-flight");
+  fs.writeFileSync(inflight, "");
+  await assert.rejects(manager.beforeModelChange(visitor, newer, older), { statusCode: 409 });
+  fs.unlinkSync(inflight);
+  const change = manager.beforeModelChange(visitor, newer, older);
+  await assert.rejects(manager.acquire(visitor), { statusCode: 409 });
+  await change;
+  assert.equal(manager.entries.size, 0);
+  profile = newer;
+  const replacement = await manager.acquire(visitor);
+  assert.notEqual(lease.accessToken, replacement.accessToken);
+  proxyToken = "renewed-private-proxy";
+  await assert.rejects(manager.acquire(visitor), { statusCode: 409 });
+  replacement.release();
+  const renewed = await manager.acquire(visitor);
+  assert.notEqual(renewed.accessToken, replacement.accessToken);
+  renewed.release();
+  await manager.beforeModelChange(visitor, null, newer);
+  profile = null;
+  await assert.rejects(manager.acquire(visitor), { statusCode: 412 });
+  assert.equal(manager.entries.size, 0);
+});
+
 test("untrusted paths, obsolete databases, expired visitors and missing artifact fail before startup", async t => {
   const { manager, ready, visitor } = fixture(t);
   const valid = await ready();
@@ -160,9 +207,12 @@ test("untrusted paths, obsolete databases, expired visitors and missing artifact
   assert.throws(() => verifyTemplate({ ...paths, templatePath: path.join(scratch, "missing") }), /缺少/);
 });
 
-test("child receives a platform proxy credential and a private temp path with no inherited provider secrets", () => {
+test("child receives only the local proxy token and its visitor's public profile", () => {
   const visitor = { directory: scratch, databasePath: path.join(scratch, "workspace.db") };
-  const env = childEnvironment(visitor, { key: "test-proxy", model: "demo", baseURL: "loopback" }, "access", 65536);
+  const env = childEnvironment(visitor, { key: "test-proxy", model: "demo", baseURL: "loopback",
+    profileBaseURL: "https://fixture.example/v1", contextWindow: 65536 }, "access");
+  assert.equal(env.AI_NOVEL_DEMO_PROFILE_BASE_URL, "https://fixture.example/v1");
+  assert.equal(env.AI_NOVEL_DEMO_CONTEXT_WINDOW, "65536");
   assert.deepEqual(JSON.parse(env.PRODUCTION_KERNEL_MODEL_WINDOWS), [{ provider: "openai", model: "demo", contextWindow: 65536 }]);
   assert.equal(env.OPENAI_API_KEY, "test-proxy");
   assert.equal(env.DOTENV_CONFIG_PATH, os.devNull);

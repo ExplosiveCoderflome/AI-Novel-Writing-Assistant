@@ -16,11 +16,6 @@ function loadConfig(env = process.env) {
   if (env === process.env && fs.existsSync(envFile)) process.loadEnvFile(envFile);
   const port = Number(env.DEMO_PORT || 3100);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('DEMO_PORT must be a valid port.');
-  const modelBaseURL = env.DEMO_MODEL_BASE_URL || 'https://api.openai.com/v1';
-  const upstream = new URL(modelBaseURL);
-  if (!['http:', 'https:'].includes(upstream.protocol) || upstream.username || upstream.password || upstream.search || upstream.hash) {
-    throw new Error('DEMO_MODEL_BASE_URL must be an HTTP(S) base URL without credentials or query parameters.');
-  }
   return {
     ...DEFAULT_POLICY,
     rootDir, dataDir: path.resolve(env.DEMO_DATA_DIR || path.join(rootDir, 'demo/.state')),
@@ -31,9 +26,7 @@ function loadConfig(env = process.env) {
     host: env.DEMO_HOST || '127.0.0.1', port,
     cookieSecure: env.DEMO_COOKIE_SECURE === 'true', adminToken: env.DEMO_ADMIN_TOKEN || '',
     devClientUrl: env.DEMO_DEV_CLIENT_URL || undefined,
-    modelBaseURL: modelBaseURL.replace(/\/+$/, ''), modelApiKey: env.DEMO_MODEL_API_KEY || '',
-    modelContextWindow: Number(env.DEMO_MODEL_CONTEXT_WINDOW) || null,
-    model: env.DEMO_MODEL || 'gpt-5-mini', shutdownTimeoutMs: 15000,
+    shutdownTimeoutMs: 15000, keyWaitMs: 30000, modelPollMs: 20000,
     modelTimeoutMs: 180000, maxRequestBytes: MiB, maxResponseBytes: 32 * MiB,
   };
 }

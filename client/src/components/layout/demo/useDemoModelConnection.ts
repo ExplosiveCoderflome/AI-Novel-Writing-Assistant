@@ -1,0 +1,140 @@
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/api/queryKeys";
+import { scopedBrowserKey } from "@/lib/demoSession";
+import {
+  authorizePendingCalls, clearModelProfile, defaultDemoModel, DemoModelError, getRegisteredModel,
+  normalizeDemoProfile, profileChanged, putModelProfile, readTabModel, resolveTabKey, restoreModelProfile,
+  storeTabModel, type DemoModelProfile,
+} from "@/lib/demo";
+import { useLLMStore } from "@/store/llmStore";
+
+const modelQueries = [queryKeys.settings.apiKeys, queryKeys.settings.llmSelection, queryKeys.settings.modelRoutes, queryKeys.settings.quickSetup];
+function waitForNetwork(signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    if (signal.aborted) { resolve(); return; }
+    const finish = () => { clearTimeout(timer); signal.removeEventListener("abort", finish); resolve(); };
+    const timer = setTimeout(finish, 2500);
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+
+export function useDemoModelConnection(visitorId: string) {
+  const queryClient = useQueryClient();
+  const [phase, setPhase] = useState<"loading" | "setup" | "ready" | "error">("loading");
+  const [profile, setProfile] = useState<DemoModelProfile>(defaultDemoModel);
+  const [notice, setNotice] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [canReuseKey, setCanReuseKey] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  const mutation = useRef<AbortController | null>(null);
+  const channel = useRef<BroadcastChannel | null>(null);
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    let changes: BroadcastChannel;
+    try { changes = new BroadcastChannel(scopedBrowserKey("model-settings")); }
+    catch { return; }
+    channel.current = changes;
+    changes.onmessage = event => {
+      if (event.data !== "cleared" && event.data !== "saved") return;
+      active.current?.abort();
+      if (event.data === "cleared") storeTabModel(visitorId, null);
+      setAttempt(n => n + 1);
+    };
+    return () => { changes.close(); channel.current = null; };
+  }, [visitorId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    active.current = controller;
+    async function connect() {
+      const tab = readTabModel(visitorId);
+      const setup = await restoreModelProfile(visitorId, tab, signal);
+      if (signal.aborted) return;
+      let registration = setup.remote;
+      setProfile(registration?.profile ?? tab?.profile ?? defaultDemoModel);
+      setNotice(setup.message);
+      setCanReuseKey(false);
+      if (!setup.ready || !tab || !registration) { setPhase("setup"); return; }
+      useLLMStore.getState().setSelection({ provider: "openai", model: registration.profile.model });
+      setCanReuseKey(true);
+      setPhase("ready");
+      for (const key of modelQueries) void queryClient.invalidateQueries({ queryKey: key });
+      while (!signal.aborted) {
+        try {
+          const status = await authorizePendingCalls(visitorId, tab, registration, signal);
+          if (signal.aborted) return;
+          if (status === "changed") {
+            setCanReuseKey(false);
+            setNotice(profileChanged);
+            setPhase("setup");
+            const remote = await getRegisteredModel(visitorId, signal).catch(() => null);
+            if (remote && !signal.aborted) setProfile(remote.profile);
+            return;
+          }
+          if (status === "missing") registration = await putModelProfile(visitorId, tab.profile, signal);
+          if (!signal.aborted) setNotice("");
+        } catch (error) {
+          if (signal.aborted) return;
+          if (error instanceof DemoModelError && error.status === 401) {
+            window.dispatchEvent(new Event("ai-novel:access-required"));
+            return;
+          }
+          setNotice("正在重新连接模型授权。请保持此标签页打开。");
+          await waitForNetwork(signal);
+        }
+      }
+    }
+    void connect().catch(error => {
+      if (signal.aborted) return;
+      if (error instanceof DemoModelError && error.status === 401) {
+        window.dispatchEvent(new Event("ai-novel:access-required"));
+        return;
+      }
+      setPhase("error");
+      setNotice(error instanceof DemoModelError ? error.message : "无法读取模型设置，请检查连接后重试。");
+    });
+    return () => controller.abort();
+  }, [attempt, queryClient, visitorId]);
+
+  useEffect(() => () => mutation.current?.abort(), [visitorId]);
+
+  async function update(profileInput: DemoModelProfile | null, enteredKey = "") {
+    if (mutation.current) throw new Error("正在保存模型设置，请稍候。");
+    const profile = profileInput && normalizeDemoProfile(profileInput);
+    const apiKey = profile ? resolveTabKey(profile, enteredKey, canReuseKey ? readTabModel(visitorId) : null) : "";
+    active.current?.abort();
+    const controller = new AbortController();
+    mutation.current = controller;
+    setSaving(true);
+    try {
+      if (profile && apiKey) {
+        const remote = await putModelProfile(visitorId, profile, controller.signal);
+        controller.signal.throwIfAborted();
+        storeTabModel(visitorId, { profile: remote.profile, apiKey });
+        channel.current?.postMessage("saved");
+      } else {
+        await clearModelProfile(visitorId, controller.signal);
+        controller.signal.throwIfAborted();
+        storeTabModel(visitorId, null);
+        setCanReuseKey(false);
+        setPhase("setup");
+        channel.current?.postMessage("cleared");
+      }
+    } finally {
+      mutation.current = null;
+      if (!controller.signal.aborted) {
+        setSaving(false);
+        setAttempt(n => n + 1);
+      }
+    }
+  }
+
+  return { phase, profile, notice, canReuseKey, saving, update, retry: () => setAttempt(n => n + 1) };
+}
+
+export const DemoModelContext = createContext<ReturnType<typeof useDemoModelConnection> | null>(null);
+export const useDemoModel = () => useContext(DemoModelContext);

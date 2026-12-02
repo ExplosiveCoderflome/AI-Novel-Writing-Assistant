@@ -6,7 +6,7 @@ const { fork } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { unavailable } = require("./files.cjs");
 
-function childEnvironment(visitor, model, token, contextWindow) {
+function childEnvironment(visitor, model, token) {
   const env = {};
   for (const key of ["SystemRoot", "WINDIR", "LANG", "LC_ALL", "TZ"]) {
     if (process.env[key]) env[key] = process.env[key];
@@ -17,8 +17,9 @@ function childEnvironment(visitor, model, token, contextWindow) {
     AI_NOVEL_DEPLOYMENT: "demo-sandbox", AI_NOVEL_DEMO_SANDBOX_DIR: visitor.directory,
     AI_NOVEL_DATABASE_MODE: "sqlite", AI_NOVEL_RUNTIME: "web", DATABASE_URL: "file:" + visitor.databasePath,
     AI_NOVEL_ACCESS_TOKEN: token, AI_NOVEL_DEMO_PROVIDER: "openai", AI_NOVEL_DEMO_MODEL: model.model,
+    AI_NOVEL_DEMO_PROFILE_BASE_URL: model.profileBaseURL, AI_NOVEL_DEMO_CONTEXT_WINDOW: String(model.contextWindow),
     OPENAI_MODEL: model.model, OPENAI_API_KEY: model.key, OPENAI_BASE_URL: model.baseURL,
-    PRODUCTION_KERNEL_MODEL_WINDOWS: JSON.stringify([{ provider: "openai", model: model.model, contextWindow }]),
+    PRODUCTION_KERNEL_MODEL_WINDOWS: JSON.stringify([{ provider: "openai", model: model.model, contextWindow: model.contextWindow }]),
     RAG_ENABLED: "false", LLM_DEBUG_FILE_LOG: "false", DOTENV_CONFIG_PATH: os.devNull,
     TEMP: tmp, TMP: tmp, TMPDIR: tmp,
   });
@@ -26,7 +27,7 @@ function childEnvironment(visitor, model, token, contextWindow) {
 
 function launch(config, visitor, model, accessToken) {
   return fork(path.join(__dirname, "child.cjs"), [config.serverEntry], {
-    cwd: visitor.directory, env: childEnvironment(visitor, model, accessToken, config.modelContextWindow),
+    cwd: visitor.directory, env: childEnvironment(visitor, model, accessToken),
     execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
 }

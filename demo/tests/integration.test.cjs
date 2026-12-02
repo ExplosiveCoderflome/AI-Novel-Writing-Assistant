@@ -47,21 +47,26 @@ async function novelTitles(runtime, visitor) {
   return data.items.map(book => book.title);
 }
 
-async function mockSupplier(key, model) {
+async function mockSupplier(expected) {
   const calls = [];
+  const rejected = [];
   const titles = [
     ["钟楼寄来的空白信", "literary"], ["我替失踪的邮差上夜班", "conflict"], ["当第七封信到达", "suspense"],
     ["在旧城听见明天", "high_concept"], ["无名站台：最后一次投递", "suspense"], ["一张车票，两个人生", "literary"],
   ].map(([title, style]) => ({ title, style, clickRate: 85, angle: "来信的主人", reason: "寻找旧信背后的失踪者" }));
   const result = JSON.stringify({ titles });
   const server = http.createServer(async (req, res) => {
-    if (req.headers.authorization !== "Bearer " + key || req.url !== "/v1/chat/completions") {
-      res.writeHead(400); res.end(); return;
-    }
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    calls.push({ model: input.model });
+    const { model } = input;
+    const expectedCall = expected.get(model);
+    if (!expectedCall || req.headers.authorization !== "Bearer " + expectedCall.key ||
+        req.headers["x-fixture-origin"] !== new URL(expectedCall.profile.baseURL).origin || req.url !== "/v1/chat/completions") {
+      rejected.push(model);
+      res.writeHead(400); res.end(); return;
+    }
+    calls.push(model);
     const base = { id: "test-completion", model, created: 1700000000 };
     const usage = { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 };
     if (input.stream) {
@@ -78,33 +83,123 @@ async function mockSupplier(key, model) {
     }
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return { url: "http://127.0.0.1:" + server.address().port + "/v1", calls,
-    close() { return new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }); } };
+  const localOrigin = "http://127.0.0.1:" + server.address().port;
+  return { localOrigin, calls, rejected, modelNetwork: {
+    resolveHost: async () => [{ address: "8.8.8.8", family: 4 }],
+    transport: (url, options) => {
+      const upstream = new URL(url);
+      const headers = new Headers(options.headers);
+      headers.set("x-fixture-origin", upstream.origin);
+      return fetch(localOrigin + upstream.pathname, { ...options, headers });
+    },
+  }, close() { return new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }); } };
 }
 
-test("built demo isolates identical novel IDs, authenticates private runtimes and restores both DBs", { timeout: 180000 }, async t => {
+function modelAPI(runtime, visitor, suffix = "", method = "GET", value) {
+  return request(runtime, "/api/demo/model" + suffix, visitor.cookie, {
+    method, headers: { "x-demo-visitor": visitor.id, ...(value ? { "content-type": "application/json" } : {}) },
+    body: value ? JSON.stringify(value) : undefined,
+  });
+}
+
+async function configure(runtime, visitor, profile) {
+  const response = await modelAPI(runtime, visitor, "", "PUT", profile);
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.deepEqual(body.profile, profile);
+  assert.equal(body.configured, true);
+  return body.profileVersion;
+}
+
+function generateTitles(runtime, visitor, model) {
+  return request(runtime, "/api/title-library/generate", visitor.cookie, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ mode: "brief", brief: "邮差在一封无名信里找到旧车票。", count: 3, provider: "openai", model }),
+  });
+}
+
+async function generateWithBrowser(runtime, visitor, other, fixture, version) {
+  const generating = generateTitles(runtime, visitor, fixture.profile.model);
+  const finished = generating.then(async response => ({ response }));
+  const deadline = Date.now() + 30000;
+  let pending;
+  while (!pending && Date.now() < deadline) {
+    const update = await Promise.race([finished, modelAPI(runtime, visitor, "/requests").then(response => response.json())]);
+    if (update.response) assert.fail("生成接口在浏览器授权前返回 " + update.response.status + " " + await update.response.text());
+    assert.ok(Array.isArray(update.requests));
+    pending = update.requests[0];
+  }
+  assert.ok(pending, "生成请求应为当前浏览器创建一次授权");
+  assert.equal(pending.model, fixture.profile.model);
+  assert.equal(pending.baseURL, fixture.profile.baseURL);
+  assert.equal(pending.profileVersion, version);
+  assert.ok(pending.deadline > Date.now());
+  const suffix = "/requests/" + pending.id + "/authorize";
+  assert.equal((await modelAPI(runtime, other, suffix, "POST", { apiKey: "cross-visitor-test" })).status, 404);
+  const approval = await modelAPI(runtime, visitor, suffix, "POST", { apiKey: fixture.key });
+  assert.deepEqual(await approval.json(), { authorized: true });
+  const result = await jsonOk(await generating);
+  assert.ok(result.titles.some(item => item.title === "钟楼寄来的空白信"));
+  assert.equal((await modelAPI(runtime, visitor, suffix, "POST", { apiKey: "replay-test" })).status, 404);
+}
+
+function assertNoStoredKeys(directory, keys) {
+  for (const file of fs.readdirSync(directory, { withFileTypes: true })) {
+    const filename = path.join(directory, file.name);
+    if (file.isDirectory()) assertNoStoredKeys(filename, keys);
+    else if (file.isFile()) {
+      const bytes = fs.readFileSync(filename);
+      assert.ok(keys.every(key => !bytes.includes(key)), "凭据不应写入 " + filename);
+    }
+  }
+}
+
+async function assertUnconfigured(runtime, visitor) {
+  assert.equal((await (await modelAPI(runtime, visitor)).json()).configured, false);
+  const blocked = await request(runtime, "/api/novels", visitor.cookie);
+  assert.equal(blocked.status, 412);
+  assert.equal((await blocked.json()).code, "DEMO_KEY_REQUIRED");
+}
+
+test("browser keys authorize each visitor's physical call and private manuscripts survive a gateway restart", { timeout: 180000 }, async t => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ai-novel-demo-integration-"));
   t.diagnostic("保留的集成测试数据：" + dataDir);
-  const modelApiKey = randomBytes(32).toString("hex");
-  const model = "fixture-text-model";
-  const upstream = await mockSupplier(modelApiKey, model);
+  const fixtures = ["a", "b"].map((label, index) => ({
+    profile: { baseURL: "https://" + label + ".example.com/v1", model: "fixture-text-" + label, contextWindow: 32768 << index },
+    key: randomBytes(32).toString("hex"), title: ["访客甲的手稿", "访客乙的手稿"][index],
+  }));
+  const upstream = await mockSupplier(new Map(fixtures.map(item => [item.profile.model, item])));
   t.after(() => upstream.close());
-  const config = { ...loadConfig({}), dataDir, port: 0, host: "127.0.0.1", model, modelApiKey,
-    adminToken: randomBytes(32).toString("hex"), modelContextWindow: 65536, modelBaseURL: upstream.url, idleMs: 600000 };
+  const trap = randomBytes(32).toString("hex");
+  const config = { ...loadConfig({}), dataDir, port: 0, host: "127.0.0.1", adminToken: randomBytes(32).toString("hex"),
+    keyWaitMs: 1500, modelPollMs: 250, idleMs: 600000,
+    model: "unused-platform-model", modelApiKey: trap, modelContextWindow: 1024, modelBaseURL: upstream.localOrigin + "/platform-trap" };
   const template = verifyTemplate(config);
-  let runtime = await startDemo(config);
+  const start = () => startDemo(config, { modelNetwork: upstream.modelNetwork });
+  let runtime = await start();
   t.after(() => runtime.close());
-  const [a, b] = await Promise.all([session(runtime), session(runtime)]);
-  assert.notEqual(a.id, b.id);
-  for (const [visitor, title] of [[a, "访客甲的手稿"], [b, "访客乙的手稿"]]) {
+  const visitors = await Promise.all([session(runtime), session(runtime)]);
+  assert.notEqual(visitors[0].id, visitors[1].id);
+  for (const visitor of visitors) {
     const capabilities = await jsonOk(await request(runtime, "/api/runtime/capabilities", visitor.cookie));
     assert.equal(capabilities.demo, true);
     assert.equal(capabilities.features.rag, false);
-    // A repeated primary key also exercises isolation when the initial contents came from one template.
+    assert.equal(capabilities.features.visitorModelSettings, true);
+    await assertUnconfigured(runtime, visitor);
+  }
+  assert.equal(runtime.manager.entries.size, 0);
+  for (const [i, visitor] of visitors.entries()) {
+    const fixture = fixtures[i];
+    fixture.version = await configure(runtime, visitor, fixture.profile);
     withDatabase(visitor.row.databasePath, db => {
-      db.prepare("INSERT INTO Novel(id,title,updatedAt) VALUES ('same-novel',?,0)").run(title);
+      db.prepare("INSERT INTO Novel(id,title,updatedAt) VALUES ('same-novel',?,0)").run(fixture.title);
       assert.equal(db.prepare("SELECT schemaHash FROM _DemoTemplate WHERE id=1").get().schemaHash, template.schemaHash);
     }, false);
+    assert.deepEqual(await novelTitles(runtime, visitor), [fixture.title]);
+    const settings = await jsonOk(await request(runtime, "/api/settings/api-keys", visitor.cookie));
+    assert.equal(settings[0].currentModel, fixture.profile.model);
+    assert.equal(settings[0].currentBaseURL, fixture.profile.baseURL);
+    assert.equal(settings[0].contextWindow, fixture.profile.contextWindow);
     const lease = await runtime.manager.acquire(visitor.row);
     try {
       const denied = await fetch("http://127.0.0.1:" + lease.port + "/api/novels");
@@ -115,28 +210,31 @@ test("built demo isolates identical novel IDs, authenticates private runtimes an
     });
     assert.equal(denied.status, 403);
   }
-  assert.deepEqual(await novelTitles(runtime, a), ["访客甲的手稿"]);
-  assert.deepEqual(await novelTitles(runtime, b), ["访客乙的手稿"]);
-  const generated = await jsonOk(await request(runtime, "/api/title-library/generate", a.cookie, {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ mode: "brief", brief: "邮差在一封无名信里找到旧车票。", count: 3, provider: "openai", model }),
-  }));
-  assert.ok(generated.titles.some(item => item.title === "钟楼寄来的空白信"));
-  assert.ok(upstream.calls.length > 0);
-  assert.ok(upstream.calls.every(call => call.model === model));
-  for (const visitor of [a, b]) {
+  for (const [i, visitor] of visitors.entries()) {
+    await generateWithBrowser(runtime, visitor, visitors[1-i], fixtures[i], fixtures[i].version);
     withDatabase(visitor.row.databasePath, db => {
       assert.equal(db.prepare('SELECT count(*) AS n FROM "APIKey" WHERE key IS NOT NULL').get().n, 0);
-      assert.equal(db.prepare("SELECT count(*) AS n FROM AppSetting WHERE instr(value,?)>0").get(modelApiKey).n, 0);
     });
   }
+  const countSettled = () => withDatabase(path.join(dataDir, "usage.sqlite"), db => visitors.map(visitor =>
+    db.prepare("SELECT count(*) AS n FROM ModelReservation WHERE visitorId=? AND settled=20").get(visitor.id).n));
+  assert.deepEqual(countSettled(), [1, 1]);
+  const unattended = await generateTitles(runtime, visitors[0], fixtures[0].profile.model);
+  assert.equal(unattended.ok, false);
+  assert.deepEqual(upstream.rejected, []);
+  assert.deepEqual(upstream.calls, fixtures.map(item => item.profile.model));
+  assert.deepEqual(countSettled(), [1, 1]);
   withDatabase(path.join(dataDir, "usage.sqlite"), db => {
-    assert.ok(db.prepare("SELECT count(*) AS n FROM ModelReservation WHERE visitorId=? AND settled=20").get(a.id).n > 0);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM ModelReservation WHERE visitorId=?").get(b.id).n, 0);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM ModelReservation").get().n, 2);
   });
   await runtime.close();
-  runtime = await startDemo(config);
+  assertNoStoredKeys(dataDir, [...fixtures.map(item => item.key), trap]);
+  runtime = await start();
+  for (const visitor of visitors) await assertUnconfigured(runtime, visitor);
   assert.equal(runtime.manager.entries.size, 0);
-  assert.deepEqual(await novelTitles(runtime, b), ["访客乙的手稿"]);
-  assert.deepEqual(await novelTitles(runtime, a), ["访客甲的手稿"]);
+  for (const [i, visitor] of visitors.entries()) {
+    await configure(runtime, visitor, fixtures[i].profile);
+    assert.deepEqual(await novelTitles(runtime, visitor), [fixtures[i].title]);
+  }
+  assert.deepEqual(upstream.calls, fixtures.map(item => item.profile.model));
 });

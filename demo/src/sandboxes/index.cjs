@@ -6,6 +6,15 @@ const { verifyDatabase, verifyTemplate } = require("../build/template.cjs");
 const { ownedPaths, checkStorage, createVisitorFiles, unavailable } = require("./files.cjs");
 const { launch, response, isIdle } = require("./runtime.cjs");
 
+function sameModelProfile(left, right) {
+  return left?.baseURL === right?.baseURL && left?.model === right?.model && left?.contextWindow === right?.contextWindow;
+}
+
+function modelChangeBusy() {
+  return Object.assign(new Error("当前作品仍在处理请求，请等待任务结束后更改模型配置。"),
+    { statusCode: 409, code: "DEMO_MODEL_BUSY" });
+}
+
 class SandboxManager {
   constructor({ config, registry }) {
     this.config = config;
@@ -13,6 +22,7 @@ class SandboxManager {
     this.manifest = verifyTemplate(config);
     this.entries = new Map();
     this.provisions = new Map();
+    this.changingModel = new Set();
     this.reservedBytes = 0;
     this.closed = false;
     this.scheduleSweep();
@@ -60,17 +70,46 @@ class SandboxManager {
     return visitor;
   }
 
+  async beforeModelChange(visitor, next, old) {
+    if (sameModelProfile(next, old)) return;
+    return this.retireForModelChange(this.readyVisitor(visitor.id).id);
+  }
+
+  async retireForModelChange(id) {
+    if (this.changingModel.has(id) || this.config.isModelBusy?.(id)) throw modelChangeBusy();
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    if (entry.refs || !entry.ready) throw modelChangeBusy();
+    this.changingModel.add(id);
+    try {
+      if (entry.stopping) { await entry.stopping; return; }
+      const idle = await isIdle(entry.child, Math.min(5000, this.config.shutdownTimeoutMs));
+      if (!idle || entry.refs || this.config.isModelBusy?.(id)) throw modelChangeBusy();
+      await this.stop(entry);
+    } finally { this.changingModel.delete(id); }
+  }
+
   async acquire(visitor) {
     if (this.closed) throw unavailable("体验服务正在关闭。");
     const saved = this.readyVisitor(visitor.id);
+    if (this.changingModel.has(saved.id)) throw modelChangeBusy();
+    // The gateway resolves this visitor's current profile synchronously and blocks access while changing it.
+    // Check on both cold start and reuse so a cleared profile can never use a surviving worker.
+    const model = this.config.modelAccess(saved);
+    const profile = { baseURL: model.profileBaseURL, model: model.model, contextWindow: model.contextWindow };
     let entry = this.entries.get(saved.id);
     if (entry?.stopping) { await entry.stopping; return this.acquire(visitor); }
+    if (entry && (!sameModelProfile(entry.profile, profile) || entry.proxyToken !== model.key)) {
+      await this.retireForModelChange(saved.id);
+      return this.acquire(visitor);
+    }
     if (!entry) {
       if (this.entries.size >= this.config.maxActiveRuntimes) throw unavailable("活跃体验已满，请稍后再试。");
       verifyDatabase(saved.databasePath, this.manifest.schemaHash);
-      entry = { id: saved.id, refs: 0, generation: 0, lastUsed: Date.now(), accessToken: randomBytes(32).toString("base64url") };
+      entry = { id: saved.id, profile, proxyToken: model.key, refs: 0, generation: 0,
+        lastUsed: Date.now(), accessToken: randomBytes(32).toString("base64url") };
       this.entries.set(saved.id, entry);
-      entry.opening = this.open(entry, saved);
+      entry.opening = this.open(entry, saved, model);
     }
     entry.refs++;
     entry.generation++;
@@ -92,9 +131,8 @@ class SandboxManager {
     }
   }
 
-  async open(entry, visitor) {
+  async open(entry, visitor, model) {
     try {
-      const model = await this.config.modelAccess(visitor);
       if (this.closed) throw unavailable("体验服务正在关闭。");
       const child = launch(this.config, visitor, model, entry.accessToken);
       entry.child = child;

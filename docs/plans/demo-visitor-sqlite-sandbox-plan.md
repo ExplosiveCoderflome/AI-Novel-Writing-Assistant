@@ -6,6 +6,8 @@
 
 首版已确认的产品约束：**公开匿名访客，无需注册或邀请；Qdrant 不部署、不连接；以数据库、活跃实例、生成任务、磁盘和费用上限控制容量。** 公开访问不等于无限建库，也不等于同时运行无限个实例。
 
+供模方式采用访客自备 Key：配置只影响自己的体验空间，Key 仅保存在当前浏览器标签页，每次物理调用临时提交，不写入服务端存储，也不使用部署者的 Key 兜底。具体运行规则见 [访客模型密钥边界](../wiki/workflows/demo-sandbox-runtime.md#访客自备模型密钥)。
+
 **访客独立 SQLite 可行，更适合小规模、短期保留、无团队协作的首个 Demo。** 以数据库为单位隔离，可以避免为现有 191 个业务模型全面补 tenantId 及查询谓词，保留单用户数据模型。正式 SaaS 也可以继续采用独立数据库，不要求未来必须迁到共享库；长期保留、备份、统一升级、跨节点调度和成本需要另行设计。
 
 需要修正三个预期：
@@ -86,7 +88,7 @@ token 是高熵随机 bearer secret，建议使用 32 字节安全随机值；vi
 
 如果坚持 localStorage 存 bearer token，技术上可实现，但需接受脚本可读取它的边界，并补齐 Axios、Fetch 流、SSE、图片和下载的认证传递。原生 EventSource 不能像 Fetch 那样任意附加 Authorization Header，不应把 token 拼入查询字符串；可用 Fetch 流读取或由 bearer 换取可撤销 HttpOnly 会话。sessionStorage 同样可被页面脚本读取，只是保留时间不同。[OWASP 的浏览器存储建议](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html)明确区分这些边界。
 
-这里的访客 token 与模型供应商 API Key 是两回事。平台模型 Key 留在服务端受控配置，模板不含真实密钥；即使不同访客库物理隔离，仍不能允许其将平台 Key 配合任意 baseURL 发往外部地址。若以后提供用户自己的 Key，需单独设计凭据管理，不因数据库独立而把平台秘密下发前端。
+这里的访客 token 与模型供应商 API Key 是两回事。访客 token 证明原体验空间的访问权；模型 Key 只保存在按访客隔离的浏览器标签页 sessionStorage，不进入 Cookie、模型元数据登记、服务端数据库、日志或子进程环境。网关每次调用单独向浏览器索取 Key，仅转发该条请求，不建立跨请求的 Key 缓存，也不读取部署者或主项目的 Key。模型服务地址允许访客填写公开 HTTPS 的 OpenAI 兼容端点，但必须经过服务端防 SSRF 校验与固定 DNS 连接。
 
 更换访客会话时，中止旧请求和 SSE、清除查询/实况内存，按访客分区 IndexedDB 与草稿，防止旧请求迟到后写回新界面。现有普通聊天和 `llm-live:global` 等浏览器缓存不会随后端切库自动隔离。
 
@@ -98,7 +100,7 @@ token 是高熵随机 bearer secret，建议使用 32 字节安全随机值；vi
 | [InvocationPayloadStore.ts](../../server/src/platform/llm/usage/infrastructure/InvocationPayloadStore.ts) 第 84 行及 [director/services.ts](../../server/src/app/director/services.ts) 第 14、29 行提前持有 delegate | 不能只 Proxy 顶层 get；稳定 delegate/method facade 在操作调用时选库，避免捕获第一位访客的真实 delegate | 每进程只有一个访客，保留现有 delegate 绑定 |
 | [ledgers.ts](../../server/src/app/director/workspace/ledgers.ts) 第 21 行数组事务，多个 repository 用交互事务 | 保留原生 PrismaPromise、method receiver 和同 client 的事务；跨库 Promise 拒绝混入 | 延用原生单 client 事务，仍测试运行路径 |
 | [app.ts](../../server/src/app.ts) 第 352、424、447 行启动、加载配置并起全套后台服务 | 启动流程与每库初始化分开；注册库逐库调度，不能给进程默认绑一个访客 | 每访客进程初始化自己的库、缓存和 worker；网关控制进程数量 |
-| [factory.ts](../../server/src/llm/factory.ts) 第 96 行按 provider 缓存密钥；[RagRuntimeSettingsService.ts](../../server/src/services/settings/RagRuntimeSettingsService.ts) 第 109 行修改全局 ragConfig；InvocationPayloadStore 第 15 行缓存历史设置 | 平台设置固定只读；个性化项按访客取值/缓存，不能轮换修改进程全局配置 | 内存自然按进程分开；仍关闭平台设置变更、任意 endpoint 和秘密读取 |
+| [factory.ts](../../server/src/llm/factory.ts) 第 96 行按 provider 缓存密钥；[RagRuntimeSettingsService.ts](../../server/src/services/settings/RagRuntimeSettingsService.ts) 第 109 行修改全局 ragConfig；InvocationPayloadStore 第 15 行缓存历史设置 | 平台设置固定只读；个性化项按访客取值/缓存，不能轮换修改进程全局配置 | 内存按进程分开，子进程只取内部代理凭据；供应商 Key 由浏览器单次投递，配置变更需安全切换实例，通用平台设置仍不可改 |
 | [LlmLiveBroker.ts](../../server/src/platform/llm/live/LlmLiveBroker.ts) 全局 sessions/listeners；[ChapterGenerationFeed.ts](../../server/src/services/novel/production/observation/ChapterGenerationFeed.ts) 按 novelId 分发；[ManuscriptTasks.ts](../../server/src/modules/novel/manuscript/application/ManuscriptTasks.ts) 按 taskId 管取消 | 分区键包含 visitorId，初始快照、增量、取消和清理均分区；客户端不能只凭 ID 跨访客订阅 | 全部 API/流固定代理到该访客进程；禁止网关层跨进程聚合未授权实况 |
 | [appPaths.ts](../../server/src/runtime/appPaths.ts) 第 61 行 Web 图片根默认是 serverRoot 下共享目录 | 增加受信范围内的文件路径解析，所有导入/图片/导出适配此规则 | 独立工作目录本身不足以改变绝对 serverRoot；需沙盒挂载/文件路径适配，或关闭该类入口 |
 | RAG 使用外部 Qdrant，默认 tenantId=default | 本 Demo 锁定关闭相关链路，禁请求、探测与索引入队；保留普通 DB 上下文 | 相同关闭策略，模板及实例启动不能重新启用；未来开放向量服务再设计访客隔离 |

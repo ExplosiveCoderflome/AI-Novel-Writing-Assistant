@@ -18,7 +18,8 @@ const root = path.join(os.tmpdir(), "ai-novel-demo-fixture");
 const env = {AI_NOVEL_DEPLOYMENT: "demo-sandbox", AI_NOVEL_DEMO_SANDBOX_DIR: root,
   DATABASE_URL: "file:" + path.join(root, "visitor.db"), AI_NOVEL_ACCESS_TOKEN: "fixture-only",
   OPENAI_API_KEY: "local-proxy-only", OPENAI_BASE_URL: "http://127.0.0.1:4321/internal/model/v1",
-  AI_NOVEL_DEMO_MODEL: "fixture-model"};
+  AI_NOVEL_DEMO_MODEL: "fixture-model", AI_NOVEL_DEMO_CONTEXT_WINDOW: "65536",
+  AI_NOVEL_DEMO_PROFILE_BASE_URL: "https://fixture.example/v1"};
 
 function applyEnv(t) {
   const before = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
@@ -42,6 +43,8 @@ test("demo bootstrap confines SQLite, generated files, logs and the model endpoi
   assert.equal(config.runtimeCapabilities().features.rag, false);
   process.env.DATABASE_URL = "file:" + path.join(root, "..", "unrelated.db");
   assert.throws(config.demoDatabaseUrl);
+  process.env.AI_NOVEL_DEMO_PROFILE_BASE_URL = "https://example.invalid/v1?token=not-allowed";
+  assert.throws(config.demoPublicModelProfile);
   process.env.OPENAI_BASE_URL = "https://other.invalid/v1";
   assert.throws(config.demoModelConnection);
   process.env.AI_NOVEL_DEPLOYMENT = "normal";
@@ -54,7 +57,10 @@ test("demo exposes the writing flow and sanitized model selection", async t => {
     assert.equal(request(method, path, {text:"https://example.invalid is part of my story"}).forwarded, true);
   }
   const item = request("GET", "/settings/api-keys").data.data[0];
-  assert.equal(item.currentBaseURL, "");
+  assert.equal(item.currentBaseURL, env.AI_NOVEL_DEMO_PROFILE_BASE_URL);
+  assert.equal(item.contextWindow, 65536);
+  assert.equal(config.demoModelConnection().baseURL, env.OPENAI_BASE_URL);
+  assert.equal(JSON.stringify(item).includes(env.OPENAI_BASE_URL), false);
   assert.deepEqual(item.models, ["fixture-model"]);
   assert.equal(JSON.stringify(item).includes(env.OPENAI_API_KEY), false);
   const route = await resolveModel("writer", {provider: "deepseek", model: "another-model"});
