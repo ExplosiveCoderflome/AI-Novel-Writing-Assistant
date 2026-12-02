@@ -1,1 +1,1 @@
-export {withExecutionSignal, executionSignal, assertExecutionActive} from "./ExecutionScope";
+export {withExecutionSignal, withoutExecutionSignal, executionSignal, assertExecutionActive} from "./ExecutionScope";

@@ -2,7 +2,7 @@ import type { RunExecutor } from "./runExecutor";
 import type { DirectorWorkerRuntime, EventLog, RunRepository } from "./ports";
 import { FactIntegrityError, type RunContract, type RunControl } from "../domain";
 import { executionRecoveryFailures } from "./runtime";
-import {RunLeaseSession} from "./execution";
+import {RunLeaseLostError, RunLeaseSession} from "./execution";
 
 export interface DirectorWorkerHealth {
   state: "stopped" | "idle" | "working" | "retrying";
@@ -106,9 +106,15 @@ export class DirectorWorker {
             session.signal.throwIfAborted();
           });
         } catch (error) {
-          if (!session.signal.aborted) {
+          if (!session.signal.aborted && !(error instanceof RunLeaseLostError)) {
             if (!this.deps.eventLog || !this.deps.recoveryPolicy) throw error;
-            await this.inScope(session.signal, () => this.handleExecutionFailure(runId, error));
+            try {
+              await this.inScope(session.signal, () => this.handleExecutionFailure(runId, error));
+            } catch (failureError) {
+              if (!session.signal.aborted && !(failureError instanceof RunLeaseLostError)) {
+                throw failureError;
+              }
+            }
           }
         } finally {
           await session.close();
