@@ -1,5 +1,7 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
+import { modelMessage } from "../models/providerPresentation";
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation, localizeMessage, toUiText as uiTextValue } from "@/i18n";
 import ModelCompatibilitySection from "./ModelCompatibilitySection";
 import { useState } from "react";
 import { Bot, ChevronDown, Image, RefreshCw, RotateCcw, Trash2, WalletCards, X } from "lucide-react";
@@ -29,17 +31,18 @@ function getBalanceSummary(input: {
   balance?: ProviderBalanceStatus;
   isBalanceLoading: boolean;
 }) {
+  const t = uiI18n.getFixedT(null, "settingsPages");
   const { provider, balance, isBalanceLoading } = input;
   if (provider.kind === "custom") {
-    return "自定义厂商暂不接入余额查询。";
+    return t("balanceQueriesAreUnavailableForCustomOpenaiCompatibleProviders");
   }
   if (isBalanceLoading) {
-    return "正在查询余额...";
+    return t("modelManagement.balanceLoading");
   }
   if (balance?.status === "available") {
-    return `余额 ${formatBalanceAmount(balance.availableBalance, balance.currency)}`;
+    return t("modelManagement.balanceAmount", { amount: formatBalanceAmount(balance.availableBalance, balance.currency) });
   }
-  return balance?.error ?? balance?.message ?? (provider.isConfigured ? "当前暂未获取余额信息。" : "请先配置 API Key。");
+  return balance?.error ?? (balance ? localizeMessage(balance.uiMessage, balance.message) : t(provider.isConfigured ? "balanceInformationIsUnavailable" : "configureAnApiKeyFirst"));
 }
 
 export default function ProviderStatusCard(props: {
@@ -49,12 +52,12 @@ export default function ProviderStatusCard(props: {
   onRefreshModels: (provider: LLMProvider) => void;
   onRefreshBalance: (provider: LLMProvider) => void;
   onSetReasoning: (provider: LLMProvider, reasoningEnabled: boolean, reasoningEffort?: ReasoningEffort) => void;
-  onSetHiddenModels: (provider: LLMProvider, hiddenModels: string[], message: string) => void;
+  onSetHiddenModels: (provider: LLMProvider, hiddenModels: string[], message: UiMessage) => void;
   onRemove: () => void;
   isRemoving: boolean;
   isRefreshingModels: boolean;
 }) {
-  useUiTranslation("settingsPages");
+  const { t } = useUiTranslation("settingsPages");
   const {
     item,
     onOpenConfig,
@@ -71,12 +74,12 @@ export default function ProviderStatusCard(props: {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(false);
   const imageModelLabel = provider.supportsImageGeneration
-    ? provider.currentImageModel || provider.defaultImageModel || "未设置"
-    : "不支持图像生成";
+    ? provider.currentImageModel || provider.defaultImageModel || t("modelManagement.imageNotSet")
+    : t("modelManagement.imageUnsupported");
   const visibleModels = modelsOpen ? provider.models : provider.models.slice(0, 8);
   const canUseProvider = provider.isConfigured && provider.isActive && Boolean(provider.currentModel);
-  const testDisabledReason = provider.isConfigured ? "" : "配置 API Key 后可以测试连接。";
-  const refreshDisabledReason = provider.isConfigured ? "" : "配置 API Key 后可以刷新模型列表。";
+  const testDisabledReason = provider.isConfigured ? "" : t("modelManagement.testNeedsKey");
+  const refreshDisabledReason = provider.isConfigured ? "" : t("modelManagement.modelListNeedsKey");
 
   return (
     <div
@@ -224,7 +227,7 @@ export default function ProviderStatusCard(props: {
                   onSetReasoning(provider.provider, true, value as ReasoningEffort);
                 }}
               >
-                <option value="off">{uiI18n.t("closeDialog", {ns: "settingsPages"})}</option>
+                <option value="off">{t("modelManagement.off")}</option>
                 <option value="low">{uiI18n.t("low", {ns: "settingsPages"})}</option>
                 <option value="high">{uiI18n.t("high", {ns: "settingsPages"})}</option>
                 <option value="max">{uiI18n.t("maximum", {ns: "settingsPages"})}</option>
@@ -260,7 +263,7 @@ export default function ProviderStatusCard(props: {
               </div>
             ) : (
               <div className={`text-sm text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
-                {balance?.error ?? balance?.message ?? (provider.isConfigured ? uiI18n.t("balanceInformationIsUnavailable", {ns: "settingsPages"}) : uiI18n.t("configureAnApiKeyFirst", {ns: "settingsPages"}))}
+                {getBalanceSummary({ provider, balance, isBalanceLoading: item.isBalanceLoading })}
               </div>
             )}
           </div>
@@ -285,7 +288,7 @@ export default function ProviderStatusCard(props: {
                     onClick={() => onSetHiddenModels(
                       provider.provider,
                       [...provider.hiddenModels, model],
-                      `已隐藏模型 ${model}。`,
+                      modelMessage("modelHidden", { model }),
                     )}
                   >
                     <X className="h-3 w-3" />
@@ -311,7 +314,7 @@ export default function ProviderStatusCard(props: {
                   size="sm"
                   variant="ghost"
                   disabled={item.isReasoningUpdating}
-                  onClick={() => onSetHiddenModels(provider.provider, [], "全部隐藏模型已恢复。")}
+                  onClick={() => onSetHiddenModels(provider.provider, [], modelMessage("allModelsRestored"))}
                 >
                   <RotateCcw className="h-3.5 w-3.5" /> {(" " + uiI18n.t("restoreAll", {ns: "settingsPages"}))}</Button>
               </div>
@@ -325,7 +328,7 @@ export default function ProviderStatusCard(props: {
                     onClick={() => onSetHiddenModels(
                       provider.provider,
                       provider.hiddenModels.filter((itemModel) => itemModel !== model),
-                      `已恢复模型 ${model}。`,
+                      modelMessage("modelRestored", { model }),
                     )}
                   >
                     <RotateCcw className="h-3 w-3 shrink-0" />

@@ -1,3 +1,4 @@
+import { dramaProjectLabel } from "../dramaDisplay";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
@@ -44,17 +45,6 @@ function parseAudioData(raw: string | null | undefined): DramaDialogueAudioData 
 
 function isActiveBatch(job: DramaBatchJob | undefined): boolean {
   return job?.status === "pending" || job?.status === "running";
-}
-
-function batchStatusLabel(status: DramaBatchJob["status"]): string {
-  const labels: Record<DramaBatchJob["status"], string> = {
-    pending: "等待中",
-    running: "执行中",
-    paused: "已暂停",
-    done: "已完成",
-    failed: "有失败项",
-  };
-  return labels[status] ?? status;
 }
 
 export function DramaEpisodeAudioPanel(props: {
@@ -142,7 +132,7 @@ export function DramaEpisodeAudioPanel(props: {
         <div className="rounded-md border p-3 text-sm">
           <div className="flex items-center justify-between gap-3">
             <div className="font-medium">{uiI18n.t("episodeVoiceoverTask", {ns: "drama"})}</div>
-            <Badge variant={latestTtsBatch.status === "failed" ? "destructive" : "outline"}>{batchStatusLabel(latestTtsBatch.status)}</Badge>
+            <Badge variant={latestTtsBatch.status === "failed" ? "destructive" : "outline"}>{dramaProjectLabel("batchStatus", latestTtsBatch.status)}</Badge>
           </div>
           <div className="mt-3 h-2 overflow-hidden rounded bg-muted">
             <div className="h-full bg-primary" style={{ width: `${percent}%` }} />

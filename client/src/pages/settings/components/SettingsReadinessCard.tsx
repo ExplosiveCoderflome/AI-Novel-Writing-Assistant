@@ -1,4 +1,4 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { formatDateTime, formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { Link } from "react-router-dom";
 import { ArrowRight, CheckCircle2, CircleAlert, CircleDashed, Loader2 } from "lucide-react";
 import type {
@@ -33,21 +33,6 @@ function getReadinessIcon(state: SettingsReadinessItem["state"]) {
   return <CircleAlert className="h-4 w-4 text-amber-600" />;
 }
 
-function getReadinessBadge(state: SettingsReadinessItem["state"]) {
-  switch (state) {
-    case "ready":
-      return "可用";
-    case "untested":
-      return "尚未检测";
-    case "checking":
-      return "检查中";
-    case "optional":
-      return "可选增强";
-    case "warning":
-      return "需要处理";
-  }
-}
-
 export function buildSettingsReadinessItems(input: {
   providers: APIKeyStatus[];
   ragSettings?: RagSettingsStatus | null;
@@ -58,6 +43,7 @@ export function buildSettingsReadinessItems(input: {
   routeReadFailed: boolean;
   isStyleSettingsLoaded: boolean;
 }): SettingsReadinessItem[] {
+  const t = uiI18n.getFixedT(null, "settingsPages");
   const {
     providers,
     ragSettings,
@@ -83,36 +69,37 @@ export function buildSettingsReadinessItems(input: {
   return [
     {
       key: "model",
-      title: "正文模型",
+      title: t("completion.writingModel"),
       state: runnableProviders.length > 0 ? "ready" : "warning",
       description: runnableProviders.length > 0
-        ? `已可使用 ${runnableProviders[0].name} 进行正文与规划生成。`
-        : "先配置一个可用模型，就可以开始开书和生成章节。",
+        ? t("completion.modelReady", { provider: runnableProviders[0].name })
+        : t("completion.modelNeeded"),
     },
     {
       key: "routes",
-      title: "模型路由",
+      title: t("modelRouting"),
       state: input.routeReadFailed ? "warning" : isModelRoutesChecking ? "checking" : !routeStatuses.length ? "untested" : failedRouteCount ? "warning" : "ready",
-      description: input.routeReadFailed ? "读取模型路由或上次检测结果失败，请到模型路由页查看。"
-        : isModelRoutesChecking ? "正在读取模型设置和上次检测结果。"
-        : !modelRouteConnectivity ? `${hasRoutes ? "已配置任务模型。" : "创作任务使用默认路由。"}可到模型路由页检测连接。`
-        : `上次检测于 ${new Date(modelRouteConnectivity.testedAt).toLocaleString()}，${failedRouteCount ? `${failedRouteCount} 条路由异常` : "路由连接正常"}。`,
+      description: input.routeReadFailed ? t("completion.routeReadFailed")
+        : isModelRoutesChecking ? t("completion.routeChecking")
+        : !modelRouteConnectivity ? t(hasRoutes ? "completion.routeConfigured" : "completion.routeDefault")
+        : failedRouteCount ? t("completion.routeFailures", { date: formatDateTime(modelRouteConnectivity.testedAt), count: failedRouteCount, quantity: formatNumber(failedRouteCount) })
+        : t("completion.routeChecked", { date: formatDateTime(modelRouteConnectivity.testedAt) }),
     },
     {
       key: "rag",
-      title: "知识库增强",
+      title: t("completion.ragTitle"),
       state: ragSettings?.enabled && currentRagProvider?.isConfigured && currentRagProvider?.isActive ? "ready" : "optional",
       description: ragSettings?.enabled && currentRagProvider?.isConfigured && currentRagProvider?.isActive
-        ? "知识库检索已启用，可帮助长篇写作保持资料和设定连续。"
-        : "不配置也可以开始创作；启用后会增强设定、资料和上下文召回。",
+        ? t("completion.ragReady")
+        : t("completion.ragOptional"),
     },
     {
       key: "style",
-      title: "写法引擎",
+      title: t("completion.styleTitle"),
       state: !isStyleSettingsLoaded ? "checking" : styleReady ? "ready" : "warning",
       description: styleReady
-        ? "写法提取等待时间在可用范围内，可用于学习样本文风。"
-        : "请确认写法提取等待时间在可用范围内。",
+        ? t("completion.styleReady")
+        : t("completion.styleNeeded"),
     },
   ];
 }
@@ -120,7 +107,7 @@ export function buildSettingsReadinessItems(input: {
 export default function SettingsReadinessCard(props: {
   items: SettingsReadinessItem[];
 }) {
-  useUiTranslation("settingsPages");
+  const { t } = useUiTranslation("settingsPages");
   const { items } = props;
   const modelItem = items.find((item) => item.key === "model");
   const routesItem = items.find((item) => item.key === "routes");
@@ -129,10 +116,10 @@ export default function SettingsReadinessCard(props: {
   const blockingCount = items.filter((item) => item.key !== "rag" && item.state === "warning").length;
   const canStart = hasModel && hasHealthyRoutes && blockingCount === 0;
   const primaryAction = !hasModel
-    ? { label: "配置正文模型", to: "/settings/models" }
+    ? { label: t("completion.configureModel"), to: "/settings/models" }
     : !hasHealthyRoutes
-      ? { label: "检查模型路由", to: "/settings/model-routes" }
-      : { label: "开始创建小说", to: "/novels/create" };
+      ? { label: t("completion.checkRoutes"), to: "/settings/model-routes" }
+      : { label: t("completion.createNovel"), to: "/novels/create" };
 
   return (
     <Card className="min-w-0 overflow-hidden border-primary/20 bg-primary/5">
@@ -158,7 +145,7 @@ export default function SettingsReadinessCard(props: {
                   <div className="min-w-0 font-medium">{item.title}</div>
                 </div>
                 <Badge variant={item.state === "ready" ? "default" : "outline"}>
-                  {getReadinessBadge(item.state)}
+                  {t(item.state === "ready" ? "available" : `completion.${item.state}`)}
                 </Badge>
               </div>
               <div className={`text-xs leading-5 text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
@@ -169,7 +156,7 @@ export default function SettingsReadinessCard(props: {
         </div>
         <div className={`text-sm ${canStart ? "text-emerald-700" : "text-muted-foreground"} ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
           {canStart
-            ? "可以开始创作，也可以先到模型路由页检测连接。"
+            ? t("completion.canStart")
             : uiI18n.t("addressItemsMarkedNeedsAttentionBeforeStartingTheAi", {ns: "settingsPages"})}
         </div>
       </CardContent>

@@ -97,5 +97,5 @@ test("自定义厂商配置可选择鉴权方式", async () => {
   const source = await read("src/pages/settings/components/ProviderConfigDialog.tsx");
   assert.match(source, /Authorization: Bearer/);
   assert.match(source, /x-api-key/);
-  assert.match(source, /无需鉴权/);
+  assert.match(source, /value: "none", label: t\("completion\.noAuthentication"\)/);
 });

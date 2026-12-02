@@ -39,7 +39,7 @@ interface SupplementalCharacterDialogProps extends SupplementalCharacterDialogAc
 }
 
 export default function SupplementalCharacterDialog(props: SupplementalCharacterDialogProps) {
-  useUiTranslation("novelCharacterPanel");
+  const { t } = useUiTranslation("novelCharacterPanel");
   const {
     open,
     onOpenChange,
@@ -189,11 +189,11 @@ export default function SupplementalCharacterDialog(props: SupplementalCharacter
                 </SelectControl>
               </div>
               <div className="space-y-2">
-                <label className="font-medium" htmlFor="supplemental-character-count">候选人数</label>
-                <Input id="supplemental-character-count" type="number" min={1} step={1} placeholder="留空由 AI 根据故事推荐" value={supplementalCount}
+                <label className="font-medium" htmlFor="supplemental-character-count">{t("presentation.candidateCountLabel")}</label>
+                <Input id="supplemental-character-count" type="number" min={1} step={1} placeholder={t("presentation.candidateCountPlaceholder")} value={supplementalCount}
                   aria-invalid={invalidCount} aria-describedby={invalidCount ? "supplemental-count-error" : undefined}
                   onChange={event => setSupplementalCount(event.target.value)}/>
-                {invalidCount ? <p id="supplemental-count-error" className="text-xs text-destructive">请输入正整数，或留空由 AI 推荐。</p> : null}
+                {invalidCount ? <p id="supplemental-count-error" className="text-xs text-destructive">{t("presentation.candidateCountInvalid")}</p> : null}
               </div>
             </div>
 

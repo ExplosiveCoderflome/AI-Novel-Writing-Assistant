@@ -121,7 +121,7 @@ export default function TaskCenterListPanel({
       </div>
       {hasMore ? (
         <Button type="button" variant="outline" size="sm" disabled={loadingMore} onClick={onLoadMore}>
-          {loadingMore ? "正在读取更多记录…" : "加载更多记录"}
+          {uiI18n.t(loadingMore ? "completion.loadingMore" : "completion.loadMore", { ns: "tasks" })}
         </Button>
       ) : null}
     </TaskQueueSection>

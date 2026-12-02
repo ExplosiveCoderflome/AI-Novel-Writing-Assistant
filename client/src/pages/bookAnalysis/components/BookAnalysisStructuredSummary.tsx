@@ -37,6 +37,12 @@ function normalizeStructuredValue(value: unknown): string[] {
   return [];
 }
 
+function fieldLabel(key: string): string {
+  return Object.hasOwn(BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS, key)
+    ? uiI18n.t(`display.fields.${key}`, { ns: "bookAnalysis", defaultValue: BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS[key] })
+    : key;
+}
+
 function buildSummaryRows(section: BookAnalysisSection, evidenceItems?: BookAnalysisEvidenceItem[]): SummaryRow[] {
   const structuredData = section.structuredData;
   if (!structuredData || typeof structuredData !== "object") {
@@ -51,7 +57,7 @@ function buildSummaryRows(section: BookAnalysisSection, evidenceItems?: BookAnal
       const isTimelineNodeArray = fieldSpecs.get(key) === "timelineNodeArray";
       return {
         key,
-        label: BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS[key] ?? key,
+        label: fieldLabel(key),
         values: isTimelineNodeArray ? [] : normalizeStructuredValue(value),
         timelineNodes: isTimelineNodeArray ? normalizeBookAnalysisTimelineNodes(value, 6) : [],
         evidence: evidenceSource.filter((item) => item.fieldKey === key),
@@ -73,25 +79,25 @@ function formatEvidenceTooltip(evidence: BookAnalysisEvidenceItem[]): string {
 
 function getWarningLabels(section: BookAnalysisSection): string[] {
   return Array.from(new Set((section.normalizationWarnings ?? [])
-    .map((fieldKey) => BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS[fieldKey] ?? fieldKey)
+    .map(fieldLabel)
     .filter(Boolean)));
 }
 
 function TimelineNodeList({ nodes }: { nodes: BookAnalysisTimelineNode[] }) {
   useUiTranslation("bookAnalysis");
-  const groups = groupBookAnalysisTimelineNodesByPhase(nodes);
+  const groups = groupBookAnalysisTimelineNodesByPhase(nodes, "");
   return (
     <div className="mt-2 space-y-2">
       {groups.map((group) => (
         <div key={group.phase} className="space-y-1.5">
-          <div className="text-[11px] font-medium text-muted-foreground">{group.phase}</div>
+          <div className="text-[11px] font-medium text-muted-foreground">{group.phase || uiI18n.t("display.noPhase", {ns: "bookAnalysis"})}</div>
           {group.nodes.map((node, index) => (
             <div key={`${group.phase}-${node.label}-${index}`} className="rounded-lg bg-background/75 px-2.5 py-2 text-xs">
               <div className="leading-5 text-foreground">{node.label}</div>
               {node.timeHint || node.sourceRefs?.length ? (
                 <div className="mt-1 flex flex-wrap gap-1 text-[11px] text-muted-foreground">
                   {node.timeHint ? <span><UiText namespace="bookAnalysis" messageKey="timeLabel" values={{timeHint: (node.timeHint)}} /></span> : null}
-                  {node.sourceRefs?.length ? <span><UiText namespace="bookAnalysis" messageKey="sourceLabel" values={{value1: (node.sourceRefs.join("、"))}} /></span> : null}
+                  {node.sourceRefs?.length ? <span><UiText namespace="bookAnalysis" messageKey="sourceLabel" values={{value1: (node.sourceRefs.join(uiI18n.t("display.listSeparator", {ns: "bookAnalysis"})))}} /></span> : null}
                 </div>
               ) : null}
             </div>
@@ -129,7 +135,7 @@ export default function BookAnalysisStructuredSummary({
         </div>
       </div>
       {warningLabels.length > 0 ? (
-        <div className="rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-foreground"><UiText namespace="bookAnalysis" messageKey="fieldsTruncatedWarning" values={{value1: (warningLabels.join("、"))}} /></div>
+        <div className="rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-foreground"><UiText namespace="bookAnalysis" messageKey="fieldsTruncatedWarning" values={{value1: (warningLabels.join(uiI18n.t("display.listSeparator", {ns: "bookAnalysis"})))}} /></div>
       ) : null}
       <div className="grid gap-x-8 gap-y-1 md:grid-cols-2">
         {rows.map((row) => (

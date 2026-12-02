@@ -1,5 +1,12 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import {
+  createUiMessageError,
+  i18n as uiI18n,
+  presentUiFeedback,
+  toUiText as uiTextValue,
+  useTranslation as useUiTranslation,
+  type UiFeedback,
+} from "@/i18n";
 /**
  * 生图前统一确认弹窗
  *
@@ -20,21 +27,12 @@ import { toast } from "@/components/ui/toast";
 import SelectControl from "@/components/common/SelectControl";
 
 const SIZE_OPTIONS = [
-  { value: "1024x1024", label: "1024×1024（方形 1:1）" },
-  { value: "1024x1536", label: "1024×1536（竖版 2:3，漫画/角色）" },
-  { value: "1536x1024", label: "1536×1024（横版 3:2，三视图/表情稿）" },
-];
+  { value: "1024x1024", labelKey: "presentation.size.square" },
+  { value: "1024x1536", labelKey: "presentation.size.portrait" },
+  { value: "1536x1024", labelKey: "presentation.size.landscape" },
+] as const;
 
-const REF_KIND_LABEL: Record<string, string> = {
-  character_sheet: "三视图",
-  character_expression: "表情稿",
-  character_face: "面部裁剪",
-  book_analysis_character_base: "基础形象",
-  asset: "资产",
-  scene: "场景",
-};
-
-const REF_KIND_COLOR: Record<string, string> = {
+const REF_KIND_COLOR = {
   character_sheet: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-700 dark:bg-sky-900/20 dark:text-sky-300",
   character_expression: "border-pink-200 bg-pink-50 text-pink-700 dark:border-pink-700 dark:bg-pink-900/20 dark:text-pink-300",
   character_face: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-700 dark:bg-sky-900/20 dark:text-sky-300",
@@ -42,6 +40,11 @@ const REF_KIND_COLOR: Record<string, string> = {
   asset: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-300",
   scene: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300",
 };
+
+export function referenceImageKindLabel(kind: string) {
+  if (!Object.hasOwn(REF_KIND_COLOR, kind)) return kind;
+  return uiI18n.t(`presentation.reference.${kind as keyof typeof REF_KIND_COLOR}`, { ns: "image" });
+}
 
 type PromptAssistAction = "explain" | "optimize";
 
@@ -62,7 +65,7 @@ export function ImageGenerationConfirmDialog({
   onCancel,
   onConfirm,
 }: Props) {
-  useUiTranslation("image");
+  const { t } = useUiTranslation("image");
   const [prompt, setPrompt] = useState("");
   const [negativePrompt, setNegativePrompt] = useState("");
   const [optimizationInstruction, setOptimizationInstruction] = useState("");
@@ -72,7 +75,7 @@ export function ImageGenerationConfirmDialog({
   const [promptAssistAction, setPromptAssistAction] = useState<PromptAssistAction | null>(null);
   const [promptAssistLoading, setPromptAssistLoading] = useState<PromptAssistAction | null>(null);
   const [promptAssistResult, setPromptAssistResult] = useState<ImagePromptAssistResult | null>(null);
-  const [promptAssistError, setPromptAssistError] = useState("");
+  const [promptAssistError, setPromptAssistError] = useState<UiFeedback | null>(null);
 
   // 弹窗重新打开或 preview 变更时，重置编辑态为预览默认值
   useEffect(() => {
@@ -86,7 +89,7 @@ export function ImageGenerationConfirmDialog({
       setPromptAssistAction(null);
       setPromptAssistLoading(null);
       setPromptAssistResult(null);
-      setPromptAssistError("");
+      setPromptAssistError(null);
     }
   }, [preview]);
 
@@ -105,14 +108,14 @@ export function ImageGenerationConfirmDialog({
     if (!provider) return providerOptions;
     if (providerOptions.some((p) => p.value === provider)) return providerOptions;
     return [...providerOptions, { value: provider, label: provider }];
-  }, [provider, providerOptions, uiI18n.resolvedLanguage]);
+  }, [provider, providerOptions]);
 
   // size 也保证当前值在列表里
   const sizeChoices = useMemo(() => {
-    if (!size) return SIZE_OPTIONS;
-    if (SIZE_OPTIONS.some((s) => s.value === size)) return SIZE_OPTIONS;
-    return [...SIZE_OPTIONS, { value: size, label: size }];
-  }, [size, uiI18n.resolvedLanguage]);
+    const options = SIZE_OPTIONS.map(({ value, labelKey }) => ({ value, label: t(labelKey) }));
+    if (!size || options.some((option) => option.value === size)) return options;
+    return [...options, { value: size, label: size }];
+  }, [size, t]);
 
   const promptDirty = preview ? prompt.trim() !== preview.prompt.trim() : false;
   const negativePromptDirty = preview ? negativePrompt.trim() !== (preview.negativePrompt ?? "").trim() : false;
@@ -145,14 +148,14 @@ export function ImageGenerationConfirmDialog({
   const clearPromptAssistResult = () => {
     setPromptAssistAction(null);
     setPromptAssistResult(null);
-    setPromptAssistError("");
+    setPromptAssistError(null);
   };
 
   const handlePromptAssist = async (action: PromptAssistAction) => {
     if (!preview || !prompt.trim()) return;
     setPromptAssistAction(action);
     setPromptAssistLoading(action);
-    setPromptAssistError("");
+    setPromptAssistError(null);
     try {
       const response = await assistImageGenerationPrompt({
         action,
@@ -169,16 +172,16 @@ export function ImageGenerationConfirmDialog({
         })),
       });
       if (!response.data) {
-        throw new Error("没有收到 Prompt 处理结果。");
+        throw createUiMessageError({ key: "image:presentation.noAssistResult" });
       }
       if (action === "optimize" && response.data.optimizedPrompt?.trim()) {
         setPrompt(response.data.optimizedPrompt.trim());
       }
       setPromptAssistResult(response.data);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Prompt 处理失败。";
+      const message = error instanceof Error ? error : { key: "image:presentation.assistFailed" };
       setPromptAssistError(message);
-      toast.error("Prompt 处理失败", { description: message });
+      toast.error(uiI18n.t("presentation.assistFailed", { ns: "image" }), { description: presentUiFeedback(message) });
     } finally {
       setPromptAssistLoading(null);
     }
@@ -239,8 +242,8 @@ export function ImageGenerationConfirmDialog({
               ) : (
                 <div className="flex flex-wrap items-end gap-2 rounded-md border bg-muted/10 p-2">
                   {referenceImages.map((ref, i) => {
-                    const kindStyle = REF_KIND_COLOR[ref.kind] ?? REF_KIND_COLOR.asset;
-                    const kindLabel = REF_KIND_LABEL[ref.kind] ?? ref.kind;
+                    const kindStyle = REF_KIND_COLOR[ref.kind as keyof typeof REF_KIND_COLOR] ?? REF_KIND_COLOR.asset;
+                    const kindLabel = referenceImageKindLabel(ref.kind);
                     return (
                       <div
                         key={`${ref.url}-${i}`}
@@ -370,7 +373,7 @@ export function ImageGenerationConfirmDialog({
               {(promptAssistResult || promptAssistError) && (
                 <div className="mt-2 rounded-md border bg-muted/20 p-2.5 text-xs">
                   {promptAssistError ? (
-                    <p className="text-destructive">{promptAssistError}</p>
+                    <p className="text-destructive">{presentUiFeedback(promptAssistError)}</p>
                   ) : promptAssistResult ? (
                     <div className="space-y-2">
                       <div className="flex items-start gap-1.5">

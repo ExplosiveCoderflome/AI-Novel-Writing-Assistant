@@ -1,4 +1,5 @@
 export default {
+  dismissToast: "关闭提示",
   retry: "重试",
   recheck: "重新检查",
   unavailable: "未提供",

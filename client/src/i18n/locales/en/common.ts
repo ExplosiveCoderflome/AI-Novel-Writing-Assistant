@@ -1,4 +1,5 @@
 export default {
+  dismissToast: "Dismiss notification",
   retry: "Try again",
   recheck: "Check again",
   unavailable: "Not available",

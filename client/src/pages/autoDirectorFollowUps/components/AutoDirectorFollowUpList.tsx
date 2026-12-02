@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { formatDateTime, localizeMessage, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import type {
   AutoDirectorFollowUpAvailableFilters,
   AutoDirectorFollowUpItem,
@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/select";
 import { AUTO_DIRECTOR_MOBILE_CLASSES } from "@/mobile/autoDirector";
 import {
+  followUpText,
   getFollowUpLevelLabel,
   getFollowUpPriorityLabel,
   getFollowUpSeverity,
@@ -53,59 +54,46 @@ interface AutoDirectorFollowUpListPanelProps {
 }
 
 function formatStatus(status: TaskStatus): string {
-  if (status === "waiting_approval") return "等待审批";
-  if (status === "failed") return "失败";
-  if (status === "cancelled") return "已取消";
-  if (status === "running") return "运行中";
-  if (status === "queued") return "排队中";
-  return "已完成";
+  if (status === "waiting_approval") return followUpText("waitApproval");
+  if (status === "failed") return followUpText("failed");
+  if (status === "cancelled") return followUpText("cancelled");
+  if (status === "running") return followUpText("run");
+  if (status === "queued") return followUpText("queued");
+  return followUpText("completed");
 }
 
 function formatReason(reason: AutoDirectorFollowUpItem["reason"]): string {
-  const labels: Record<AutoDirectorFollowUpItem["reason"], string> = {
-    manual_recovery_required: "人工恢复待处理",
-    runtime_failed: "失败待重试",
-    candidate_selection_required: "待确认书级方向",
-    replan_required: "待处理重规划",
-    runtime_cancelled: "已取消待恢复",
-    chapter_batch_execution_pending: "自动执行待继续",
-    quality_repair_pending: "质量修复待继续",
-    auto_progress_running: "自动推进中",
-    auto_approval_completed: "最近自动通过",
-    runtime_replaced: "任务已替代",
-    validation_required: "需要重新校验",
-  };
-  return labels[reason];
+  return followUpText(`reason.${reason}`);
 }
 
 function formatSection(section: AutoDirectorFollowUpSection): string {
-  if (section === "needs_validation") return "需校验";
-  if (section === "exception") return "异常";
-  if (section === "pending") return "待处理";
-  if (section === "auto_progress") return "自动推进";
-  return "已替代";
+  if (section === "needs_validation") return followUpText("validation");
+  if (section === "exception") return followUpText("exceptions");
+  if (section === "pending") return followUpText("pending");
+  if (section === "auto_progress") return followUpText("automatic");
+  return followUpText("replaced");
 }
 
 function formatActiveSection(section: AutoDirectorFollowUpSection | ""): string {
-  return section ? formatSection(section) : "全部分区";
+  return section ? formatSection(section) : followUpText("allSections");
 }
 
 function buildChannelBadges(item: AutoDirectorFollowUpItem): string[] {
   const labels: string[] = [];
   if (item.channelCapabilities.dingtalk) {
-    labels.push("钉钉可直达");
+    labels.push(followUpText("dingAccess"));
   }
   if (item.channelCapabilities.wecom) {
-    labels.push("企微可直达");
+    labels.push(followUpText("wecomAccess"));
   }
   if (item.channelCapabilities.feishu) {
-    labels.push("飞书可直达");
+    labels.push(followUpText("feishuAccess"));
   }
   return labels;
 }
 
 function formatItemType(item: AutoDirectorFollowUpItem): string {
-  return item.itemType === "auto_approval_record" ? "最近自动通过" : "正在推进";
+  return item.itemType === "auto_approval_record" ? followUpText("recentApproval") : followUpText("advancing");
 }
 
 export function AutoDirectorFollowUpListPanel(props: AutoDirectorFollowUpListPanelProps) {
@@ -209,7 +197,7 @@ export function AutoDirectorFollowUpListPanel(props: AutoDirectorFollowUpListPan
                 <div className="mt-3 flex min-w-0 flex-wrap gap-2 text-xs text-muted-foreground">
                   {item.section === "auto_progress" ? <TaskQueueStatusBadge label={formatItemType(item)} tone={tone} /> : null}
                   <TaskQueueStatusBadge label={formatStatus(item.status)} tone="neutral" />
-                  <TaskQueueStatusBadge label={item.reasonLabel} tone="neutral" />
+                  <TaskQueueStatusBadge label={localizeMessage(item.reasonLabelUiMessage, item.reasonLabel)} tone="neutral" />
                   <TaskQueueStatusBadge label={getFollowUpPriorityLabel(item.priority, item.reason)} tone={tone} />
                   {item.executionScope ? <TaskQueueStatusBadge label={item.executionScope} tone="neutral" className={`max-w-full whitespace-normal text-left ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`} /> : null}
                   {item.supportsBatch ? <TaskQueueStatusBadge label={uiI18n.t("batchable", {ns: "autoDirectorFollowUps"})} tone="info" /> : null}
@@ -218,7 +206,7 @@ export function AutoDirectorFollowUpListPanel(props: AutoDirectorFollowUpListPan
                   ))}
                 </div>
 
-                <div className={`mt-2 text-xs text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}><UiText namespace="autoDirectorFollowUps" messageKey="followUpStageModelTime" values={{value1: (item.currentStage ?? uiI18n.t("none", {ns: "autoDirectorFollowUps"})), value2: (item.currentModel ?? uiI18n.t("none", {ns: "autoDirectorFollowUps"})), value3: (new Date(item.updatedAt).toLocaleString())}} /></div>
+                <div className={`mt-2 text-xs text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}><UiText namespace="autoDirectorFollowUps" messageKey="followUpStageModelTime" values={{value1: (item.currentStage ?? uiI18n.t("none", {ns: "autoDirectorFollowUps"})), value2: (item.currentModel ?? uiI18n.t("none", {ns: "autoDirectorFollowUps"})), value3: (formatDateTime(item.updatedAt))}} /></div>
                 </TaskQueueItem>
                 <TaskRecordActions kind="novel_workflow" id={item.directorTaskId} status={item.status} title={item.novelTitle} allowStop />
                 {item.supportsBatch ? (
@@ -238,7 +226,7 @@ export function AutoDirectorFollowUpListPanel(props: AutoDirectorFollowUpListPan
         </div>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="text-xs text-muted-foreground"><UiText namespace="autoDirectorFollowUps" messageKey="pageOfTotal" values={{value1: (props.pagination?.page ?? 1), totalPages: (totalPages), value3: (props.pagination?.total ?? 0)}} /></div>
+          <div className="text-xs text-muted-foreground">{followUpText("pagination", { page: props.pagination?.page ?? 1, pages: totalPages, count: props.pagination?.total ?? 0 })}</div>
           <div className="grid grid-cols-2 gap-2 sm:flex">
             <Button
               variant="outline"

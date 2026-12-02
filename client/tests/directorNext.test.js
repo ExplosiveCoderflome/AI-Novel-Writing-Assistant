@@ -28,8 +28,14 @@ test('history is read only and new routes do not enter navigation', () => {
 
 test('panel has all four sections and closed diagnostics', () => {
   const source = read('components/directorNext/DirectorPanel.tsx');
-  for (const section of ['director-current-work','director-next-action','director-quality-debt','director-timeline']) assert.ok(source.includes(`id="${section}"`));
-  assert.doesNotMatch(source, /<details[^>]*\bopen/);
+  for (const section of ['director-current-work', 'director-next-action']) assert.ok(source.includes(`id="${section}"`));
+  assert.match(source, /<section[^>]+aria-label=\{uiI18n\.t\("qualityAlerts"/);
+  for (const title of ['navigationWritingTimeline', 'viewRunDiagnostics']) {
+    assert.match(source, new RegExp(`<PanelDisclosure[^>]+title=\\{uiI18n\\.t\\("${title}"`));
+  }
+  const disclosure = read('components/directorNext/panel/PanelDisclosure.tsx');
+  assert.match(disclosure, /<details\b/);
+  assert.doesNotMatch(disclosure, /<details[^>]*\sopen(?:\s|=|>)/);
   assert.match(read('components/directorNext/DirectorBadge.tsx'), /find\(\(action\) => action.primary\)/);
 });
 

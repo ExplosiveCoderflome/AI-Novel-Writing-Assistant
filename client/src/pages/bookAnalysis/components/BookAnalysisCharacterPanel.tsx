@@ -177,12 +177,12 @@ export default function BookAnalysisCharacterPanel(props: BookAnalysisCharacterP
   const freshCandidateCount = candidateCharacters.filter((character) => character.status === "candidate").length;
   const batchButtonTitle = (() => {
     if (failedCandidateCount > 0 && freshCandidateCount > 0) {
-      return `为 ${freshCandidateCount} 个新候选生成档案，并重试 ${failedCandidateCount} 个失败角色`;
+      return uiI18n.t("display.batchNewAndFailed", {ns: "bookAnalysis", fresh: freshCandidateCount, failed: failedCandidateCount});
     }
     if (failedCandidateCount > 0) {
-      return `重试 ${failedCandidateCount} 个失败的角色`;
+      return uiI18n.t("display.batchFailed", {ns: "bookAnalysis", failed: failedCandidateCount});
     }
-    return `为 ${freshCandidateCount} 个候选生成深度档案`;
+    return uiI18n.t("display.batchFresh", {ns: "bookAnalysis", fresh: freshCandidateCount});
   })();
   const operationPending = pending.generate || pending.identify || pending.generateProfile || pending.generateAll;
   const identifyDisabled = disabled || pending.identify;

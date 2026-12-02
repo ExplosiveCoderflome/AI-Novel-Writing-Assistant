@@ -1,4 +1,7 @@
 export default {
+  "candidateCountLabel": "Number of candidates",
+  "candidateCountPlaceholder": "Leave blank for AI to choose",
+  "candidateCountInvalid": "Enter a whole number greater than zero, or leave it blank for AI to choose.",
   "characterCast": "Character cast",
   "createdCharacters": "Created characters",
   "castTakingShape": "The cast is taking shape.",

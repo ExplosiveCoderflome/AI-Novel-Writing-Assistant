@@ -1,4 +1,6 @@
-import {i18n} from "@/i18n";
+import {i18n, localizeMessage} from "@/i18n";
+import type {ZodIssue} from "zod";
+import {validationIssueUiMessage} from "@ai-novel/shared/types/validation/index";
 import {sceneFields,sceneFieldKey,type chapterReviewForm,type SceneField} from "@ai-novel/shared/types/director/chapterReview/discussion";
 const chapterKeys={
   "taskSheet": "chapterTaskLabel",
@@ -38,10 +40,11 @@ export function chapterReviewLabels(form:ReturnType<typeof chapterReviewForm>):R
  return labels;
 }
 
-export function chapterDraftError(order: number, detail?: string): Error {
+export function chapterDraftError(order: number, issue?: ZodIssue): Error {
+ const detail = issue && validationIssueUiMessage(issue);
  const error = new Error();
  Object.defineProperty(error, "message", {configurable: true, get: () => i18n.t("proseChapter", {
-  ns: "directorNext", order, detail: detail ?? i18n.t("proseCheckTheTaskScenesAndCharacterCounts", {ns: "directorNext"}),
+  ns: "directorNext", order, detail: detail ? localizeMessage(detail) : i18n.t("proseCheckTheTaskScenesAndCharacterCounts", {ns: "directorNext"}),
  })});
  return error;
 }

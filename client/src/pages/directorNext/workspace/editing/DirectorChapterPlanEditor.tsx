@@ -75,7 +75,7 @@ export function DirectorChapterPlanEditor({
         const parsed = chapterEditFromDraft(form, drafts[plan.id]);
         if (!parsed.success) {
           setSelectedId(plan.id);
-          throw chapterDraftError(plan.chapterOrder, parsed.error.issues[0]?.message);
+          throw chapterDraftError(plan.chapterOrder, parsed.error.issues[0]);
         }
         chapters.push({ chapterId: plan.id, edit: parsed.data });
       }

@@ -1,4 +1,13 @@
 export default {
+  "createProject": "Create a novel project",
+  "projectIntro": "Start with a single idea and let the AI Director plan your story, world, characters, and chapters. You can also fill in the form below yourself.",
+  "startWithDirector": "Start with the AI Director",
+  "manualIntro": "Use the form if you know your genre, what makes your story stand out, and what readers can expect in the opening chapters. You can edit these details in the workspace later.",
+  "createAndOpen": "Create and open project",
+  "taskSaveFailed": "Could not save the book setup task. Try again.",
+  "openingWork": "Opening your work…",
+  "compareWithReview": "Compare the directions, then let AI prepare the novel or discuss and approve the characters, volume outlines, and chapters one stage at a time.",
+  "compareDirections": "Compare the story directions. Once you choose one, AI will prepare the characters, world, volumes, and chapters.",
   "couldNotPrepareTheReferenceWritingStyle": "Could not prepare the reference writing style.",
   "couldNotRecoverTheAutoDirectorTask": "Could not recover the auto-director task.",
   "couldNotOpenSimpleModeTryAgain": "Could not open simple mode. Try again.",

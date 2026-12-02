@@ -8,26 +8,21 @@ import { Button } from "@/components/ui/button";
 import { formatUsageDuration, usageStatusLabel } from "../presentation";
 import type { LlmOutputBudgetTrace } from "@ai-novel/shared/types/llmUsage";
 
-const budgetSources: Record<LlmOutputBudgetTrace["source"], string> = {
-  automatic: "自动预算", task: "本次任务", route: "模型路由", endpoint: "模型输出上限",
-  frozen: "已保存的任务预算", structured: "结构化输出限制", provider: "由端点决定",
-};
-
 function OutputBudget({ trace }: { trace: LlmOutputBudgetTrace }) {
-  useUiTranslation("novelUsage");
+  const { t } = useUiTranslation("novelUsage");
   const fields = [
-    ["任务请求", trace.requestedMaxTokens], ["模型路由", trace.routeMaxTokens],
-    ["自动预算", trace.automaticMaxTokens], ["模型输出上限", trace.endpointMaxTokens],
-    ["已保存的任务预算", trace.frozenMaxTokens], ["结构化输出限制", trace.structuredMaxTokens],
-    ["思考预留", trace.reasoningReserveTokens],
+    ["requested", trace.requestedMaxTokens], ["sources.route", trace.routeMaxTokens],
+    ["sources.automatic", trace.automaticMaxTokens], ["sources.endpoint", trace.endpointMaxTokens],
+    ["sources.frozen", trace.frozenMaxTokens], ["sources.structured", trace.structuredMaxTokens],
+    ["reasoningReserve", trace.reasoningReserveTokens],
   ] as const;
   return <details className="space-y-2">
     <summary className="cursor-pointer">
-      输出预算 {trace.finalMaxTokens == null ? "由端点决定" : `${trace.finalMaxTokens.toLocaleString("zh-CN")} Tokens · ${budgetSources[trace.source]}`}
+      {t("completion.budget")} {trace.finalMaxTokens == null ? t("completion.endpointDecides") : t("completion.budgetSummary", { count: trace.finalMaxTokens, tokens: formatNumber(trace.finalMaxTokens), source: t(`completion.sources.${trace.source}`) })}
     </summary>
     <dl className="grid grid-cols-2 gap-1 text-muted-foreground">
-      {fields.map(([label, amount]) => amount == null ? null : <div key={label} className="contents">
-        <dt>{label}</dt><dd>{amount.toLocaleString("zh-CN")} Tokens</dd>
+      {fields.map(([field, amount]) => amount == null ? null : <div key={field} className="contents">
+        <dt>{t(`completion.${field}`)}</dt><dd>{t("completion.budgetTokens", { count: amount, quantity: formatNumber(amount) })}</dd>
       </div>)}
     </dl>
   </details>;
@@ -44,8 +39,8 @@ export function InvocationDetail({ novelId, invocationId, onJump }: { novelId: s
     <p className="break-all text-muted-foreground"><UiText namespace="novelUsage" messageKey="callId" values={{invocationId: (invocationId)}} /></p>
     <p><UiText namespace="novelUsage" messageKey="durationFirstResponseAttempt" values={{value1: (formatUsageDuration(data.item.durationMs)), value2: (formatUsageDuration(data.item.firstTokenMs)), attemptNumber: formatNumber(data.item.attemptNumber), value4: (data.item.structuredMode ?? uiI18n.t("textOutput", {ns: "novelUsage"}))}} /></p>
     {data.item.budgetTrace ? <OutputBudget trace={data.item.budgetTrace} /> : null}
-    {data.item.finishReason ? <p>模型结束原因 · {data.item.finishReason}</p> : null}
-    {data.item.structureStatus ? <p>结构校验 · {data.item.structureStatus === "valid" ? "通过" : "未通过"}</p> : null}
+    {data.item.finishReason ? <p>{uiI18n.t("completion.finishReason", { ns: "novelUsage", reason: data.item.finishReason })}</p> : null}
+    {data.item.structureStatus ? <p>{uiI18n.t("completion.structureResult", { ns: "novelUsage", result: uiI18n.t(data.item.structureStatus === "valid" ? "completion.valid" : "completion.invalid", { ns: "novelUsage" }) })}</p> : null}
     <div className="space-y-1"><p className="font-medium"><UiText namespace="novelUsage" messageKey="presentation.attemptChain" count={data.chain.length} values={{quantity:formatNumber(data.chain.length)}} /></p>{data.chain.map(attempt => <button key={attempt.invocationId} type="button" className="block text-left text-primary underline-offset-4 hover:underline" onClick={() => onJump(attempt.invocationId)}><UiText namespace="novelUsage" messageKey="attempt" values={{attemptNumber: formatNumber(attempt.attemptNumber), value2: (attempt.model ?? uiI18n.t("modelNotRecorded2", {ns: "novelUsage"})), value3: (attempt.structuredMode ?? uiI18n.t("textOutput", {ns: "novelUsage"})), value4: (usageStatusLabel(attempt.status)), value5: (formatUsageDuration(attempt.durationMs))}} /></button>)}</div>
     {data.payload ? <>
       <div className="space-y-2"><p className="font-medium">{uiI18n.t("promptMessages", {ns: "novelUsage"})}</p>{data.payload.messages.map((message, index) => <PayloadText key={index} label={`${formatNumber(index + 1)}. ${message.role}`} text={typeof message.content === "string" ? message.content : JSON.stringify(message.content, null, 2)} />)}</div>

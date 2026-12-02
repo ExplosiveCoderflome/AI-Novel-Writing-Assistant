@@ -1,4 +1,13 @@
 export default {
+  "createProject": "创建小说项目",
+  "projectIntro": "推荐先让 AI 自动导演从一句灵感整理方向、世界、角色和章节准备。需要完全手动填写时，也可以继续使用下方表单。",
+  "startWithDirector": "AI 自动导演开书",
+  "manualIntro": "手动路径适合你已经清楚题材、卖点和前期承诺的项目；创建后仍可在工作台继续调整。",
+  "createAndOpen": "创建并进入项目",
+  "taskSaveFailed": "开书任务未保存，请重试。",
+  "openingWork": "正在打开作品…",
+  "compareWithReview": "比较方向后，可以让 AI 自动准备开书，也可以逐阶段讨论并确认角色、卷纲和章节。",
+  "compareDirections": "可以逐套比较故事。选定方向后，AI 会继续准备角色、世界和卷章。",
   "couldNotPrepareTheReferenceWritingStyle": "参考写法准备失败。",
   "couldNotRecoverTheAutoDirectorTask": "恢复自动导演任务失败。",
   "couldNotOpenSimpleModeTryAgain": "进入简易模式失败，请重试。",

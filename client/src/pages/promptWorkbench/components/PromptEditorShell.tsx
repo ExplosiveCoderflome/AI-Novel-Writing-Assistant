@@ -1,7 +1,7 @@
 import {promptCatalogTitle,promptCatalogDescription} from "../presentation/metadata";
 import { formatNumber } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import type { ReactNode } from "react";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { Maximize2, Minimize2 } from "lucide-react";
@@ -35,7 +35,7 @@ interface PromptEditorShellProps {
 }
 
 export function PromptEditorShell(props: PromptEditorShellProps) {
-  useUiTranslation("promptWorkbench");
+  const { t } = useUiTranslation("promptWorkbench");
   const { prompt, immersive = false, simplified = false, scope, advanced = false } = props;
   const globalOnly = prompt.management?.slotScope === "global";
   return (
@@ -71,7 +71,7 @@ export function PromptEditorShell(props: PromptEditorShellProps) {
               {props.novels.map((novel) => <option key={novel.id} value={novel.id}>{novel.title || novel.id}</option>)}
             </SelectControl>
           ) : null}
-          <span className="text-xs text-muted-foreground">{globalOnly ? "应用范围：所有小说" : advanced
+          <span className="text-xs text-muted-foreground">{globalOnly ? t("completion.allNovelsScope") : advanced
             ? (scope === "novel" && props.selectedNovelId ? uiI18n.t("appliesOnlyToThisNovelAfterSaving", {ns: "promptWorkbench"}) : uiI18n.t("editFreelyAndChooseANovelWhenSaving", {ns: "promptWorkbench"}))
             : scope === "global" ? uiI18n.t("defaultRequirementsForAllNovelsIndividualNovelSettingsTake", {ns: "promptWorkbench"}) : uiI18n.t("onlyAffectsTheSelectedNovel", {ns: "promptWorkbench"})}</span>
         </div>
@@ -98,7 +98,7 @@ export function PromptEditorShell(props: PromptEditorShellProps) {
       <div className={cn("min-h-0 flex-1", immersive && "px-4 py-4")}>
         {props.contextPanel ? (
           <WorkspaceColumns layoutId="prompt-context" className="h-full min-h-0 workspace-split" gap={0} minCenter={220}
-            right={{ label: "调整资料引用宽度", initial: "30%", min: 160 }}>
+            right={{ label: t("completion.resizeReferences"), initial: "30%", min: 160 }}>
             <div className={cn("h-full min-h-0 overflow-y-auto px-5 py-5 pb-12", immersive && "bg-card px-8 py-7 pb-32")}>
               {props.bodyPanel}
             </div>

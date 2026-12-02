@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -155,7 +155,7 @@ export default function CreativeHubPage() {
       }
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "创作线程创建失败，请重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("display.createThreadError", {ns: "creativeHub"}));
     },
   });
 
@@ -317,7 +317,7 @@ export default function CreativeHubPage() {
       threadLoadError: runtimeState.threadLoadError,
       novelsError: novelsQuery.error,
       createThreadError: activeThreadId ? null : createThreadMutation.error,
-    }),
+    }, (key, params) => localizeMessage({ key: `creativeHub:display.${key}`, params }) || undefined),
     [
       currentNovelTitle,
       currentThread,
@@ -333,7 +333,8 @@ export default function CreativeHubPage() {
       stateQuery.data?.data?.diagnostics,
       stateQuery.error,
       threadsQuery.error,
-    , uiI18n.resolvedLanguage],
+      uiI18n.resolvedLanguage,
+    ],
   );
 
   const archiveThread = async (threadId: string, archived: boolean) => {
@@ -346,7 +347,7 @@ export default function CreativeHubPage() {
       await updateCreativeHubThread(threadId, { archived });
       await queryClient.invalidateQueries({ queryKey: queryKeys.creativeHub.threads });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "线程归档操作失败，请重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("display.archiveError", {ns: "creativeHub"}));
     } finally {
       threadActionInFlightRef.current = false;
       setThreadActionPendingId("");
@@ -378,7 +379,7 @@ export default function CreativeHubPage() {
         }, { replace: true });
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "小说工作区切换失败，请重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("display.bindError", {ns: "creativeHub"}));
     } finally {
       bindingInFlightRef.current = false;
       setBindingPending(false);
@@ -418,7 +419,7 @@ export default function CreativeHubPage() {
       }
       await queryClient.invalidateQueries({ queryKey: queryKeys.creativeHub.threads });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "创作线程删除失败，请重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("display.deleteError", {ns: "creativeHub"}));
     } finally {
       threadActionInFlightRef.current = false;
       setThreadActionPendingId("");
@@ -447,7 +448,7 @@ export default function CreativeHubPage() {
         runtimeState.setInterrupt(undefined);
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "待确认操作提交失败，请重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("display.approvalError", {ns: "creativeHub"}));
     } finally {
       approvalInFlightRef.current = false;
       setApprovalPending(false);
@@ -551,7 +552,7 @@ export default function CreativeHubPage() {
       await queryClient.invalidateQueries({ queryKey: queryKeys.creativeHub.history(activeThreadId) });
     }).catch((error: unknown) => {
       if (activeThreadIdRef.current === activeThreadId) {
-        toast.error(error instanceof Error ? error.message : "世界观绑定同步失败，请重新加载当前线程后重试。");
+        toast.error(error instanceof Error ? error.message : uiI18n.t("display.worldError", {ns: "creativeHub"}));
       }
     });
   }, [activeThreadId, productionStatus?.worldId, queryClient, rawThreadBindings]);
@@ -560,7 +561,7 @@ export default function CreativeHubPage() {
     <div className="space-y-4">
       <WorkspaceHeader
         icon={MessagesSquare}
-        context="当前小说与创作线程"
+        context={uiI18n.t("display.contextTitle", {ns: "creativeHub"})}
         title={uiI18n.t("creativeHubTitle", {ns: "creativeHub"})}
         description={uiI18n.t("creativeHubDescription", {ns: "creativeHub"})}
         meta={(
@@ -634,8 +635,8 @@ export default function CreativeHubPage() {
       )}
 
       <WorkspaceColumns layoutId="creative-hub" className="grid min-h-[72vh] gap-4 lg:grid-cols-[minmax(0,1fr)_320px] xl:h-[calc(100vh-13rem)] xl:workspace-split"
-        left={{ label: "调整创作线程列表宽度", initial: "240px", min: 160 }}
-        right={{ label: "调整创作上下文宽度", initial: "320px", min: 220 }}>
+        left={{ label: uiI18n.t("display.resizeThreadList", {ns: "creativeHub"}), initial: "240px", min: 160 }}
+        right={{ label: uiI18n.t("display.resizeContext", {ns: "creativeHub"}), initial: "320px", min: 220 }}>
         <div id="creative-hub-activity" className="min-h-0 scroll-mt-4 lg:col-start-1 lg:row-start-1 xl:col-start-2">
           <CreativeHubConversation
             runtime={runtimeState.runtime}
@@ -673,7 +674,7 @@ export default function CreativeHubPage() {
             defaultRuntimeDetailsCollapsed={defaultRuntimeDetailsCollapsed}
             actionDisabled={workspaceActionDisabled}
             novelsLoading={novelsQuery.isLoading}
-            novelsErrorMessage={novelsQuery.error instanceof Error ? novelsQuery.error.message : novelsQuery.error ? "小说列表加载失败。" : ""}
+            novelsErrorMessage={novelsQuery.error instanceof Error ? novelsQuery.error.message : novelsQuery.error ? uiI18n.t("display.novelsFailed", {ns: "creativeHub"}) : ""}
             novelsRetrying={novelsQuery.isFetching}
             onToggleRuntimeDetailsDefault={() => {
               setDefaultRuntimeDetailsCollapsed((value) => !value);
@@ -689,7 +690,7 @@ export default function CreativeHubPage() {
             threads={threads}
             activeThreadId={activeThreadId}
             loading={threadsQuery.isLoading}
-            errorMessage={threadsQuery.error instanceof Error ? threadsQuery.error.message : threadsQuery.error ? "创作线程加载失败。" : ""}
+            errorMessage={threadsQuery.error instanceof Error ? threadsQuery.error.message : threadsQuery.error ? uiI18n.t("display.threadsFailed", {ns: "creativeHub"}) : ""}
             retryPending={threadsQuery.isFetching}
             actionPending={createThreadMutation.isPending}
             actionDisabled={threadNavigationDisabled}

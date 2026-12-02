@@ -1,3 +1,4 @@
+import type { UiMessage } from "./api.js";
 import type { NovelWorkflowCheckpoint } from "./novelWorkflow.js";
 import type { TaskStatus, UnifiedTaskDetail } from "./task.js";
 import type {
@@ -44,6 +45,7 @@ export type AutoDirectorNavigationActionCode =
 export type AutoDirectorActionCode = AutoDirectorMutationActionCode | AutoDirectorNavigationActionCode;
 
 export interface AutoDirectorAction {
+  labelUiMessage?: UiMessage;
   code: AutoDirectorActionCode;
   kind: "mutation" | "navigation";
   label: string;
@@ -72,6 +74,7 @@ export interface AutoDirectorFollowUpResolverInput {
 export interface AutoDirectorResolvedFollowUpReason {
   reason: AutoDirectorFollowUpReason;
   reasonLabel: string;
+  reasonLabelUiMessage?: UiMessage;
   priority: AutoDirectorFollowUpPriority;
   availableActions: AutoDirectorAction[];
   batchActionCodes: AutoDirectorMutationActionCode[];
@@ -111,6 +114,7 @@ export interface AutoDirectorFollowUpItem {
   reason: AutoDirectorFollowUpReason;
   section: AutoDirectorFollowUpSection;
   reasonLabel: string;
+  reasonLabelUiMessage?: UiMessage;
   priority: AutoDirectorFollowUpPriority;
   followUpSummary: string;
   blockingReason: string | null;

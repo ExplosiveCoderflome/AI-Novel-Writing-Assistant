@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   getExternalStoreMessages,
@@ -138,7 +139,7 @@ async function requireCheckpointIdForBranch(
   if (checkpointId || parentMessages.length === 0) {
     return checkpointId;
   }
-  const message = "未能匹配到对应的历史检查点，当前消息无法生成新分支。";
+  const message = uiI18n.t("display.missingCheckpoint", {ns: "creativeHub"});
   toast.error(message);
   throw new Error(message);
 }
@@ -155,6 +156,7 @@ export function useCreativeHubRuntime({
   diagnostics,
   defaultRuntimeDetailsCollapsed,
 }: UseCreativeHubRuntimeOptions) {
+  useTranslation("creativeHub");
   const checkpointRef = useRef<string | null>(null);
   const streamSessionRef = useRef(0);
   const latestThreadIdRef = useRef(threadId);
@@ -166,13 +168,13 @@ export function useCreativeHubRuntime({
   const [loadedThreadId, setLoadedThreadId] = useState("");
   const [threadLoadFailure, setThreadLoadFailure] = useState<{
     threadId: string;
-    message: string;
+    message: string | null;
   } | null>(null);
   const [threadLoadRevision, setThreadLoadRevision] = useState(0);
   const isThreadReady = threadId.trim().length > 0;
   const isCurrentThreadLoaded = isThreadReady && loadedThreadId === threadId;
   const threadLoadError = threadLoadFailure?.threadId === threadId
-    ? threadLoadFailure.message
+    ? threadLoadFailure.message ?? uiI18n.t("display.contentFailed", {ns: "creativeHub"})
     : null;
 
   useEffect(() => {
@@ -198,7 +200,7 @@ export function useCreativeHubRuntime({
     () =>
       async function* streamCallback(messages, config) {
         if (!isThreadReady) {
-          throw new Error("创作中枢线程尚未初始化。");
+          throw new Error(uiI18n.t("display.threadNotReady", {ns: "creativeHub"}));
         }
         const streamSessionId = streamSessionRef.current;
         const streamThreadId = threadId;
@@ -288,7 +290,7 @@ export function useCreativeHubRuntime({
         const message = error && typeof error === "object" && "message" in error
           && typeof error.message === "string" && error.message.trim()
           ? error.message.trim()
-          : "创作中枢运行失败，请检查模型连接后重试。";
+          : uiI18n.t("display.streamFailure", {ns: "creativeHub"});
         toast.error(message);
       },
     },
@@ -310,7 +312,7 @@ export function useCreativeHubRuntime({
   );
   const runArtifactMessages = useMemo(
     () => buildRunArtifactMessages(currentRunArtifacts, defaultRuntimeDetailsCollapsed),
-    [currentRunArtifacts, defaultRuntimeDetailsCollapsed],
+    [currentRunArtifacts, defaultRuntimeDetailsCollapsed, uiI18n.resolvedLanguage],
   );
 
   const displayMessages = useMemo(
@@ -497,7 +499,7 @@ export function useCreativeHubRuntime({
           threadId,
           message: error instanceof Error && error.message.trim()
             ? error.message.trim()
-            : "当前线程内容加载失败。",
+            : null,
         });
       });
     return () => {

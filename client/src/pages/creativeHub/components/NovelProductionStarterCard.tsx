@@ -262,7 +262,7 @@ export default function NovelProductionStarterCard({
   const detailErrorMessage = novelDetailQuery.error instanceof Error
     ? novelDetailQuery.error.message
     : isContinueMode && novelDetailQuery.isSuccess && !novelDetailQuery.data?.data
-      ? "没有读取到当前小说的生产设置。"
+      ? uiI18n.t("display.noSettings", {ns: "creativeHub"})
       : "";
   const submitMutation = useMutation({
     mutationFn: async () => {
@@ -297,7 +297,7 @@ export default function NovelProductionStarterCard({
       }));
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "整本生产启动失败。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("display.startError", {ns: "creativeHub"}));
     },
   });
   const formDisabled = actionDisabled
@@ -362,7 +362,7 @@ export default function NovelProductionStarterCard({
           <ProductionField
             htmlFor="creative-hub-production-title"
             label={uiI18n.t("novelTitle", {ns: "creativeHub"})}
-            hint="创建新小说时必填。"
+            hint={uiI18n.t("display.titleHint", {ns: "creativeHub"})}
           >
             <input
               id="creative-hub-production-title"

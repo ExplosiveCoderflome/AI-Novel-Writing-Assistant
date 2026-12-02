@@ -1,4 +1,5 @@
-import type {DirectorDisplayState,DirectorDashboardView} from "./director/presentation.js";
+import type { UiMessage } from "./api.js";
+import type {DirectorPresentation,DirectorDisplayState,DirectorDashboardView} from "./director/presentation.js";
 export type {
   DirectorDisplayStageKey,
   DirectorDisplayMode,
@@ -285,21 +286,22 @@ function looksLikeDirectorInternalKey(value: string): boolean {
   return /^[a-z][a-z0-9]*(?:[._:][a-z0-9]+)+$/.test(value);
 }
 
+export function getDirectorNodeDisplayKey(input: { label?: string | null; nodeKey?: string | null }): string | null {
+  const label = input.label?.trim();
+  const nodeKey = input.nodeKey?.trim();
+  if (label && Object.hasOwn(DIRECTOR_NODE_DISPLAY_LABELS, label)) return label;
+  if (nodeKey && Object.hasOwn(DIRECTOR_NODE_DISPLAY_LABELS, nodeKey)) return nodeKey;
+  return null;
+}
+
 export function getDirectorNodeDisplayLabel(input: {
   label?: string | null;
   nodeKey?: string | null;
   fallback?: string;
 }): string {
+  const key = getDirectorNodeDisplayKey(input);
+  if (key) return DIRECTOR_NODE_DISPLAY_LABELS[key];
   const label = input.label?.trim() ?? "";
-  const nodeKey = input.nodeKey?.trim() ?? "";
-  const mappedLabel = label ? DIRECTOR_NODE_DISPLAY_LABELS[label] : null;
-  if (mappedLabel) {
-    return mappedLabel;
-  }
-  const mappedNode = nodeKey ? DIRECTOR_NODE_DISPLAY_LABELS[nodeKey] : null;
-  if (mappedNode) {
-    return mappedNode;
-  }
   if (label && !looksLikeDirectorInternalKey(label)) {
     return label;
   }
@@ -426,6 +428,7 @@ export interface DirectorRuntimeProgressBreakdown {
   totalChapters: number;
   pendingRepairChapters: number;
   explanation: string;
+  explanationUiMessage?: UiMessage;
 }
 
 export interface DirectorRuntimeVisibleRiskBadge {
@@ -560,7 +563,7 @@ export interface DirectorChapterExecutionProgressSummary {
   chapters?: DirectorChapterExecutionProgressItem[];
 }
 
-export interface DirectorRuntimeProjection {
+export interface DirectorRuntimeProjection extends DirectorPresentation {
   runId: string;
   novelId?: string | null;
   startupPreparation?: DirectorStartupPreparation | null;
@@ -601,6 +604,7 @@ export interface DirectorRuntimeProjection {
   isAutopilotRecoverable?: boolean;
   scopeSummary?: string | null;
   progressSummary?: string | null;
+  progressSummaryParts?: UiMessage[];
   progressBreakdown?: DirectorRuntimeProgressBreakdown;
   chapterExecutionProgress?: DirectorChapterExecutionProgressSummary | null;
   visibleRiskBadges?: DirectorRuntimeVisibleRiskBadge[];
@@ -675,6 +679,7 @@ export interface DirectorBookAutomationActionTarget {
 }
 
 export interface DirectorBookAutomationAction {
+  labelUiMessage?: UiMessage;
   type: DirectorBookAutomationActionType;
   label: string;
   target: DirectorBookAutomationActionTarget;
@@ -686,6 +691,7 @@ export interface DirectorBookAutomationAction {
 }
 
 export interface DirectorBookAutomationFocusNovel {
+  titleUiMessage?: UiMessage;
   id: string;
   title: string;
   href: string;
@@ -700,6 +706,8 @@ export type DirectorBookAutomationTimelineItemType =
   | "usage";
 
 export interface DirectorBookAutomationTimelineItem {
+  titleUiMessage?: UiMessage;
+  usageStep?: { label?: string | null; nodeKey?: string | null };
   id: string;
   type: DirectorBookAutomationTimelineItemType;
   title: string;
@@ -792,6 +800,7 @@ export type DirectorWorkerNextAction =
   | "requires_user_action";
 
 export interface DirectorWorkerHealthSummary {
+  messageUiMessage?: UiMessage;
   derivedState: DirectorWorkerDerivedState;
   message?: string | null;
   queuedCommandCount: number;
@@ -813,7 +822,7 @@ export interface DirectorWorkerHealthSummary {
   lastCommandAt?: string | null;
 }
 
-export interface DirectorBookAutomationProjection {
+export interface DirectorBookAutomationProjection extends DirectorPresentation {
   novelId: string;
   focusNovel: DirectorBookAutomationFocusNovel;
   latestTask?: DirectorBookAutomationTaskSummary | null;
@@ -835,6 +844,7 @@ export interface DirectorBookAutomationProjection {
   secondaryActions?: DirectorBookAutomationAction[];
   automationSummary?: string | null;
   progressSummary?: string | null;
+  progressSummaryParts?: UiMessage[];
   artifactSummary: DirectorBookAutomationArtifactSummary;
   usageSummary?: DirectorLlmUsageSummary | null;
   recentUsage?: DirectorLlmUsageRecordSummary[];

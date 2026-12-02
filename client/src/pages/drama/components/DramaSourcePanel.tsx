@@ -1,4 +1,6 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import UiText from "@/components/i18n/LocalizedText";
+import { dramaProjectLabel } from "../dramaDisplay";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -38,29 +40,29 @@ function SourceQualityChecklist(props: {
   characterCount: number;
   factCount: number;
 }) {
-  useUiTranslation("drama");
+  const { t } = useUiTranslation("drama");
   const checks = [
     {
-      label: "故事梗概",
+      key: "synopsis",
       ready: props.synopsisReady,
-      detail: props.synopsisReady ? "已整理为短剧素材" : "缺少故事梗概",
+      detail: props.synopsisReady ? t("completion.sourceQuality.synopsisReady") : t("completion.sourceQuality.missingSynopsis"),
     },
     {
-      label: "来源节拍",
+      key: "beats",
       ready: props.beatCount >= 8,
-      detail: props.beatCount >= 8 ? `${props.beatCount} 个节拍` : `${props.beatCount} 个节拍，可能不足以支撑长集数`,
+      detail: props.beatCount >= 8 ? t("completion.sourceQuality.beatCount", { count: props.beatCount }) : t("completion.sourceQuality.fewBeats", { count: props.beatCount }),
     },
     {
-      label: "角色资源",
+      key: "characters",
       ready: props.characterCount >= 2,
-      detail: props.characterCount >= 2 ? `${props.characterCount} 个角色` : "主要角色不足",
+      detail: props.characterCount >= 2 ? t("completion.sourceQuality.characterCount", { count: props.characterCount }) : t("completion.sourceQuality.fewCharacters"),
     },
     {
-      label: "硬事实",
+      key: "facts",
       ready: props.factCount > 0,
-      detail: props.factCount > 0 ? `${props.factCount} 条硬事实` : "缺少可约束后续台本的事实",
+      detail: props.factCount > 0 ? t("completion.sourceQuality.factCount", { count: props.factCount }) : t("completion.sourceQuality.missingFacts"),
     },
-  ];
+  ] as const;
 
   return (
     <Card className="rounded-lg">
@@ -70,9 +72,9 @@ function SourceQualityChecklist(props: {
       </CardHeader>
       <CardContent className="grid gap-2 sm:grid-cols-2">
         {checks.map((check) => (
-          <div key={check.label} className="rounded-md border p-3 text-sm">
+          <div key={check.key} className="rounded-md border p-3 text-sm">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-medium">{check.label}</span>
+              <span className="font-medium">{t(`completion.sourceQuality.${check.key}`)}</span>
               <Badge variant={check.ready ? "default" : "secondary"}>{check.ready ? uiI18n.t("available", {ns: "drama"}) : uiI18n.t("needsSupplement", {ns: "drama"})}</Badge>
             </div>
             <div className="mt-1 text-muted-foreground">{check.detail}</div>
@@ -81,24 +83,6 @@ function SourceQualityChecklist(props: {
       </CardContent>
     </Card>
   );
-}
-
-function readinessLabel(readiness: DramaSourceSupplementGuidance["readiness"]): string {
-  const labels: Record<DramaSourceSupplementGuidance["readiness"], string> = {
-    ready: "可继续",
-    needs_supplement: "建议补充",
-    needs_rebuild: "建议重整素材",
-  };
-  return labels[readiness];
-}
-
-function nextActionLabel(nextAction: DramaSourceSupplementGuidance["nextAction"]): string {
-  const labels: Record<DramaSourceSupplementGuidance["nextAction"], string> = {
-    continue: "继续生成策略",
-    supplement_notes: "先补充说明",
-    rebuild_source_bundle: "补充后重整素材",
-  };
-  return labels[nextAction];
 }
 
 function SourceSupplementPanel({ project }: { project: DramaProjectDetail }) {
@@ -112,7 +96,7 @@ function SourceSupplementPanel({ project }: { project: DramaProjectDetail }) {
     onSuccess: (response) => {
       if (response.data) {
         setGuidance(response.data);
-        toast.success("素材补充建议已生成。");
+        toast.success(<UiText namespace="drama" messageKey="completion.notice.sourceSuggestions" />);
       }
     },
   });
@@ -142,9 +126,9 @@ function SourceSupplementPanel({ project }: { project: DramaProjectDetail }) {
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={guidance.readiness === "ready" ? "default" : "secondary"}>
-                {readinessLabel(guidance.readiness)}
+                {dramaProjectLabel("readiness", guidance.readiness)}
               </Badge>
-              <Badge variant="outline">{nextActionLabel(guidance.nextAction)}</Badge>
+              <Badge variant="outline">{dramaProjectLabel("sourceAction", guidance.nextAction)}</Badge>
             </div>
             <p className="text-sm leading-6 text-muted-foreground">{guidance.summary}</p>
             {guidance.missingItems.length > 0 ? (
@@ -161,7 +145,7 @@ function SourceSupplementPanel({ project }: { project: DramaProjectDetail }) {
               {guidance.questions.map((question, index) => (
                 <div key={`${question.priority}-${index}`} className="rounded-md border p-3 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline">{question.priority}</Badge>
+                    <Badge variant="outline">{dramaProjectLabel("priority", question.priority)}</Badge>
                     <span className="font-medium">{question.question}</span>
                   </div>
                   <div className="mt-1 text-muted-foreground">{question.guidance}</div>
@@ -222,7 +206,7 @@ export function DramaSourcePanel({ project }: { project: DramaProjectDetail }) {
             <CardContent className="max-h-[360px] space-y-2 overflow-auto">
               {beats.length > 0 ? beats.slice(0, 24).map((beat, index) => (
                 <div key={index} className="rounded-md border p-3 text-sm">
-                  <div className="font-medium">{compactText(beat.title || beat.summary || `节拍 ${index + 1}`)}</div>
+                  <div className="font-medium">{compactText(beat.title || beat.summary || uiI18n.t("completion.sourceQuality.numberedBeat", { ns: "drama", order: index + 1 }))}</div>
                   <div className="mt-1 text-muted-foreground">{compactText(beat.summary || beat.description || beat)}</div>
                 </div>
               )) : <div className="text-sm text-muted-foreground">{uiI18n.t("noSourceBeats", {ns: "drama"})}</div>}

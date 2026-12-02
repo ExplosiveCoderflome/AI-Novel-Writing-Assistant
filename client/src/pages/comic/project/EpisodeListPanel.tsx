@@ -21,19 +21,11 @@ import { toast } from "@/components/ui/toast";
 
 type DensityMode = NonNullable<GenerateScriptPayload["densityMode"]>;
 
-const DENSITY_OPTIONS: Array<{ value: DensityMode; label: string; desc: string }> = [
-  { value: "relaxed", label: "舒展", desc: "情绪和反应更清楚" },
-  { value: "balanced", label: "均衡", desc: "默认漫画节奏" },
-  { value: "compact", label: "紧凑", desc: "剧情推进更密集" },
-];
+const DENSITY_OPTIONS = ["relaxed", "balanced", "compact"] as const satisfies readonly DensityMode[];
 
-const DENSITY_LABELS: Record<DensityMode, string> = { relaxed: "舒展", balanced: "均衡", compact: "紧凑" };
-
-const FACT_CATEGORY_ZH: Record<string, string> = {
-  completed: "已发生",
-  revealed: "首次出现",
-  state_changed: "状态变化",
-};
+function densityLabel(mode: DensityMode) {
+  return DENSITY_OPTIONS.includes(mode) ? uiI18n.t(`presentation.density.${mode}.label`, { ns: "comic" }) : mode;
+}
 
 function parsePresetFormat(raw: string | null | undefined): string {
   if (!raw) return "webtoon";
@@ -101,7 +93,7 @@ function EpisodeCard({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["comic", "episodes", ep.projectId] });
       setEditing(false);
-      toast.success("大纲已保存");
+      toast.success(uiI18n.t("presentation.outlineSaved", { ns: "comic" }));
     },
     onError: (e) => toast.error(String(e)),
   });
@@ -207,7 +199,7 @@ function EpisodeCard({
             )}
             {scriptConfig.densityMode && (
               <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
-                <span className="rounded border bg-muted/40 px-2 py-0.5"><UiText namespace="comic" messageKey="densityLabel" values={{value1: (DENSITY_LABELS[scriptConfig.densityMode])}} /></span>
+                <span className="rounded border bg-muted/40 px-2 py-0.5"><UiText namespace="comic" messageKey="densityLabel" values={{value1: densityLabel(scriptConfig.densityMode)}} /></span>
                 {scriptConfig.targetPanelCount ? (
                   <span className="rounded border bg-muted/40 px-2 py-0.5"><UiText namespace="comic" messageKey="approxPanelCount" values={{targetPanelCount: (scriptConfig.targetPanelCount)}} /></span>
                 ) : null}
@@ -295,7 +287,7 @@ export function EpisodeListPanel({
     mutationFn: () => importComicSourceBundle(projectId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["comic", "project", projectId] });
-      toast.success("内容源已导入");
+      toast.success(uiI18n.t("contentSourceImported", { ns: "comic" }));
     },
   });
 
@@ -304,7 +296,7 @@ export function EpisodeListPanel({
       generateComicOutline(projectId, { startOrder, count }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["comic", "episodes", projectId] });
-      toast.success("大纲生成完成");
+      toast.success(uiI18n.t("presentation.outlineGenerated", { ns: "comic" }));
     },
     onError: (e) => toast.error(String(e)),
   });
@@ -316,7 +308,7 @@ export function EpisodeListPanel({
     onSuccess: (ep) => {
       queryClient.invalidateQueries({ queryKey: ["comic", "episodes", projectId] });
       queryClient.invalidateQueries({ queryKey: ["comic", "panels", ep?.id] });
-      toast.success(`第 ${ep?.order ?? "?"} 话脚本生成完成`);
+      toast.success(uiI18n.t("presentation.episodeScriptGenerated", { ns: "comic", order: ep?.order ?? "?" }));
     },
     onError: (e) => toast.error(String(e)),
     onSettled: () => setBusyEpId(""),
@@ -324,7 +316,7 @@ export function EpisodeListPanel({
 
   const generateScript = (episode: ComicEpisode) => {
     if ((episode._count?.panels ?? 0) > 0) {
-      const ok = window.confirm("重新生成会替换本话已有格子脚本，并影响后续批量生图。继续生成吗？");
+      const ok = window.confirm(uiI18n.t("presentation.confirmReplaceScript", { ns: "comic" }));
       if (!ok) return;
     }
     scriptMut.mutate({
@@ -380,16 +372,16 @@ export function EpisodeListPanel({
             <div className="flex rounded-md border bg-background p-0.5">
               {DENSITY_OPTIONS.map((option) => (
                 <button
-                  key={option.value}
+                  key={option}
                   type="button"
                   className={[
                     "rounded px-2.5 py-1 text-xs font-medium transition-colors",
-                    densityMode === option.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+                    densityMode === option ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
                   ].join(" ")}
-                  onClick={() => setDensityMode(option.value)}
-                  title={option.desc}
+                  onClick={() => setDensityMode(option)}
+                  title={uiI18n.t(`presentation.density.${option}.desc`, { ns: "comic" })}
                 >
-                  {option.label}
+                  {densityLabel(option)}
                 </button>
               ))}
             </div>

@@ -52,9 +52,9 @@ const root=createRoot(document.getElementById('root'));const flush=fn=>act(async
 
   h=await mount('supplemental');
   const selects=[...doc.querySelectorAll('select')],prompt=doc.querySelector('textarea'),checks=[...doc.querySelectorAll('input[type="checkbox"]')];
-  await select(selects[0],'基于现有角色衍生关系角色');await select(selects[1],'同盟');await select(selects[2],'2 个');
+  await select(selects[0],'基于现有角色衍生关系角色');await select(selects[1],'同盟');const count=doc.querySelector('#supplemental-character-count');assert.ok(count);await h.flush(()=>change(count,'2'));
   await h.flush(()=>{change(prompt,'  用户中文补位要求  ');checks[0].click();checks.at(-1).click();});
-  await h.locale('en');assert.ok(doc.querySelector('textarea')===prompt,'Supplemental guidance retains its DOM node.');assert.equal(prompt.value,'  用户中文补位要求  ');assert.deepEqual(selects.map(node=>node.value),['linked','ally','2']);assert.ok(selects[0].selectedOptions[0].textContent.includes('existing'));assert.ok(selects[1].selectedOptions[0].textContent.includes('Ally'));
+  await h.locale('en');assert.ok(doc.querySelector('textarea')===prompt,'Supplemental guidance retains its DOM node.');assert.equal(prompt.value,'  用户中文补位要求  ');assert.deepEqual(selects.map(node=>node.value),['linked','ally']);assert.equal(doc.querySelector('#supplemental-character-count'),count);assert.equal(count.value,'2');assert.ok(selects[0].selectedOptions[0].textContent.includes('existing'));assert.ok(selects[1].selectedOptions[0].textContent.includes('Ally'));
   await h.flush(()=>button('Generate supporting character candidates').click());
   assert.deepEqual(h.generated,[{mode:'linked',anchorCharacterIds:['character-stable'],targetCastRole:'ally',count:2,userPrompt:'用户中文补位要求',useWorldContext:false,worldFocusHints:undefined}]);assert.ok(doc.body.textContent.includes('Supporting character candidates generated.'));assert.ok(doc.body.textContent.includes('Female'));assert.ok(doc.body.textContent.includes('模型中文简介'));
   await h.locale('zh-CN');assert.ok(doc.body.textContent.includes('补充角色候选已生成。'));assert.equal(prompt.value,'  用户中文补位要求  ');

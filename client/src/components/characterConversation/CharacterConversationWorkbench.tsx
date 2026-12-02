@@ -101,7 +101,7 @@ export default function CharacterConversationWorkbench(props: CharacterConversat
       actions={<>{props.headerActions}{props.chapterAnchorOptions?.length && typeof props.chapterAnchor === "number" && props.onChapterAnchorChange ? <ChapterAnchorSelect chapterAnchor={props.chapterAnchor} options={props.chapterAnchorOptions} disabled={Boolean(session)} onChange={props.onChapterAnchorChange} /> : null}{props.onClose ? <Button size="sm" variant="ghost" onClick={props.onClose}>{uiI18n.t("collapseConversation", {ns: "characterConversation"})}</Button> : null}</>}
       className="rounded-xl border-border/50 shadow-none"
       headerClassName="bg-background px-5 py-4 xl:px-6"
-      columns={{ layoutId: "character-conversation", gap: 0, right: { label: "调整人物场景分析宽度", initial: isFullscreen ? "380px" : "340px", min: 188 } }}
+      columns={{ layoutId: "character-conversation", gap: 0, right: { label: uiI18n.t("completion.characterSceneWidth", { ns: "layout" }), initial: isFullscreen ? "380px" : "340px", min: 188 } }}
       bodyClassName={cn(
         "grid min-w-0 xl:workspace-split",
         useCompactReadOnlyLayout

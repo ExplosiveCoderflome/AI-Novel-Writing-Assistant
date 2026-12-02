@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation, formatNumber } from "@/i18n";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Value } from "platejs";
 import { ParagraphPlugin, Plate, PlateContent, usePlateEditor } from "platejs/react";
@@ -910,8 +910,8 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                 <div className="text-xs text-muted-foreground"><UiText namespace="chapterEditor" messageKey="currentPx" values={{fontSize: (typography.fontSize)}} /></div>
               </div>
               <div className="flex shrink-0 gap-1">
-                <Button size="sm" variant="outline" disabled={typography.fontSize <= FONT_SIZE_STEPS[0]} onClick={() => cycleTypography("fontSize", -1)}>A-</Button>
-                <Button size="sm" variant="outline" disabled={typography.fontSize >= FONT_SIZE_STEPS[FONT_SIZE_STEPS.length - 1]} onClick={() => cycleTypography("fontSize", 1)}>A+</Button>
+                <Button size="sm" variant="outline" aria-label={uiI18n.t("decreaseFontSize", { ns: "chapterEditor" })} disabled={typography.fontSize <= FONT_SIZE_STEPS[0]} onClick={() => cycleTypography("fontSize", -1)}>A-</Button>
+                <Button size="sm" variant="outline" aria-label={uiI18n.t("increaseFontSize", { ns: "chapterEditor" })} disabled={typography.fontSize >= FONT_SIZE_STEPS[FONT_SIZE_STEPS.length - 1]} onClick={() => cycleTypography("fontSize", 1)}>A+</Button>
               </div>
             </div>
             <div className="flex items-center justify-between gap-3">
@@ -922,7 +922,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
               <div className="flex shrink-0 gap-1">
                 {([[uiI18n.t("presentation.compact", {ns: "chapterEditor"}), 1.9], [uiI18n.t("presentation.moderate", {ns: "chapterEditor"}), 2.13], [uiI18n.t("presentation.spacious", {ns: "chapterEditor"}), 2.4]] as const).map(([label, value]) => (
                   <Button
-                    key={label}
+                    key={value}
                     size="sm"
                     variant={typography.lineHeight === value ? "default" : "outline"}
                     onClick={() => setTypography((current) => ({ ...current, lineHeight: value }))}
@@ -981,7 +981,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
             className="h-8 w-36 rounded-lg border border-input bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-ring/30"
           />
           <span className="text-xs text-muted-foreground">
-            {findQuery ? (findMatches.length === 0 ? uiI18n.t("noResults", {ns: "chapterEditor"}) : `${Math.min(matchIndex + 1, findMatches.length)}/${findMatches.length}`) : ""}
+            {findQuery ? (findMatches.length === 0 ? uiI18n.t("noResults", {ns: "chapterEditor"}) : `${formatNumber(Math.min(matchIndex + 1, findMatches.length))}/${formatNumber(findMatches.length)}`) : ""}
           </span>
           <Button size="sm" variant="ghost" disabled={findMatches.length === 0} onClick={() => navigateToMatch(matchIndex - 1)}>{uiI18n.t("previous", {ns: "chapterEditor"})}</Button>
           <Button size="sm" variant="ghost" disabled={findMatches.length === 0} onClick={() => navigateToMatch(matchIndex + 1)}>{uiI18n.t("next", {ns: "chapterEditor"})}</Button>
@@ -1021,6 +1021,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
             <Plate editor={editor} onSelectionChange={updateSelection} onValueChange={handleValueChange}>
               <div ref={surfaceRef} className="min-h-full">
                 <PlateContent
+                  aria-label={uiI18n.t("manuscript", { ns: "chapterEditor" })}
                   className={`${EDITOR_BODY_CLASS_NAME} ${SURFACE_INNER_PADDING_CLASS_NAME} min-h-full rounded-2xl bg-muted/10 p-4 outline-none [&_p]:text-foreground`}
                   onFocus={() => {
                     isUserEditingRef.current = true;
@@ -1111,9 +1112,10 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                     variant={quickPromptOpen ? "default" : "ghost"}
                     className="rounded-full"
                     disabled={recordingHumanFeedback}
+                    aria-expanded={quickPromptOpen}
                     onClick={() => setQuickPromptOpen((current) => !current)}
                   >
-                    AI 标识/改…
+                    {uiI18n.t("markOrRevise", { ns: "chapterEditor" })}
                   </Button>
                 ) : null}
               </div>

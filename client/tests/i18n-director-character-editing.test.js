@@ -52,6 +52,14 @@ const root=createRoot(document.getElementById("root")),cache=new QueryClient({de
 
     h = await runtime.mount("profile");
     const role = field("角色身份"), name = field("姓名"), original = JSON.stringify(h.profile);
+    await h.flush(() => change(role, " "));
+    await click(button("检查受影响资料"));
+    assert.ok(doc.body.textContent.includes("请填写角色身份。"));
+    await h.locale("en");
+    assert.ok(doc.body.textContent.includes("Enter the character’s role."));
+    assert.equal(field("Character Identity").value, " ");
+    assert.equal(h.calls.some(call => call.method !== "get"), false);
+    await h.locale("zh-CN");
     await h.flush(() => change(role, " 用户中文新身份 "));
     const message = doc.querySelector(".agent-conversation textarea");
     assert.ok(message);

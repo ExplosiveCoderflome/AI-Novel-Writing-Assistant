@@ -81,7 +81,7 @@ export function AutoDirectorChannelSettingsCard(props: {
     onSave,
     isSaving,
   } = props;
-  const toggleLabel = isOpen ? "收起导演跟进通道配置" : "展开导演跟进通道配置";
+  const toggleLabel = uiI18n.t(isOpen ? "modelManagement.collapseChannels" : "modelManagement.expandChannels", { ns: "settingsPages" });
 
   return (
     <Card className="min-w-0 overflow-hidden">
@@ -169,7 +169,7 @@ export function AutoDirectorChannelSettingsCard(props: {
                 onChange={(event) => onPatchChannelDraft("feishu", {enabled: event.target.checked})} />{uiI18n.t("enableLarkNotificationsAndCardActions", {ns: "settingsPages"})}</label>
             <p className="text-xs text-muted-foreground">{uiI18n.t("createAnInternalEnterpriseAppAndEnableBotAnd", {ns: "settingsPages"})}</p>
             <div className="grid min-w-0 gap-3 md:grid-cols-2">
-              {([['appId', 'App ID'], ['appSecret', 'App Secret'], ['receiveId', '接收群或用户 ID'], ['operatorMapJson', '用户映射 JSON']] as const).map(([field, label]) => (
+              {([['appId', 'App ID'], ['appSecret', 'App Secret'], ["receiveId", uiI18n.t("modelManagement.receiverId", { ns: "settingsPages" })], ["operatorMapJson", uiI18n.t("userMappingJson", { ns: "settingsPages" })]] as const).map(([field, label]) => (
                 <label key={field} className="space-y-1 text-xs text-muted-foreground">
                   <span>{label}</span>
                   <Input type={field === "appSecret" ? "password" : "text"} value={channelDraft.feishu[field]}

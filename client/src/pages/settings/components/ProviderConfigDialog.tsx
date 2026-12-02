@@ -67,18 +67,18 @@ export default function ProviderConfigDialog({
   deleteDisabled,
   deleteLabel,
 }: ProviderConfigDialogProps) {
-  useUiTranslation("settingsPages");
-  const primaryModelLabel = isCreatingCustomProvider ? "默认模型（可选）" : isCustomDialog ? "默认模型" : "模型名称";
+  const { t } = useUiTranslation("settingsPages");
+  const primaryModelLabel = t(isCreatingCustomProvider ? "completion.defaultModelOptional" : isCustomDialog ? "completion.defaultModel" : "completion.modelName");
   const canSelectListedModels = selectableModels.length > 0;
   const imageModelOptions = editingConfig?.imageModels ?? [];
   const canSelectImageModels = imageModelOptions.length > 0;
   const modelGuidance = editingConfig?.provider === "deepseek"
-    ? "推荐使用 DeepSeek Flash，兼顾中文长篇质量与响应速度；也可以选择其他可用模型。"
+    ? t("completion.deepseekTip")
     : isCreatingCustomProvider
-      ? "获取模型列表后会自动填入第一个可用模型；接口不返回列表时，可以手动填写。"
+      ? t("completion.customModelTip")
       : editingConfig?.kind === "custom" && !canSelectListedModels
-        ? "可点击厂商卡片的“刷新模型”获取列表，也可以手动填写默认模型。"
-        : "如果列表里没有目标模型，可以手动输入。";
+        ? t("completion.refreshModelTip")
+        : t("completion.manualModelTip");
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -155,7 +155,7 @@ export default function ProviderConfigDialog({
                 options={[
                   { value: "bearer", label: "Authorization: Bearer" },
                   { value: "x-api-key", label: "x-api-key" },
-                  { value: "none", label: "无需鉴权" },
+                  { value: "none", label: t("completion.noAuthentication") },
                 ]}
                 placeholder={uiI18n.t("selectAuthenticationMethod", {ns: "settingsPages"})}
               />
@@ -213,7 +213,7 @@ export default function ProviderConfigDialog({
                 onValueChange={(value) => setForm((prev) => ({ ...prev, model: value }))}
                 options={selectableModels.map((model) => ({ value: model }))}
                 placeholder={uiI18n.t("selectModel", {ns: "settingsPages"})}
-                searchPlaceholder="搜索模型"
+                searchPlaceholder={t("routesSearchModels")}
                 emptyText={uiI18n.t("noModelsAvailableEmpty", {ns: "settingsPages"})}
               />
             </div>
@@ -241,7 +241,7 @@ export default function ProviderConfigDialog({
                   onValueChange={(value) => setForm((prev) => ({ ...prev, imageModel: value }))}
                   options={imageModelOptions.map((model) => ({ value: model }))}
                   placeholder={uiI18n.t("selectImageModel", {ns: "settingsPages"})}
-                  searchPlaceholder="搜索图像模型"
+                  searchPlaceholder={t("completion.searchImageModels")}
                   emptyText={uiI18n.t("noImageModelsAvailable", {ns: "settingsPages"})}
                 />
               </div>

@@ -1,8 +1,8 @@
+import { syntheticTakeoverInput as input } from './support/syntheticTakeoverFixture.js';
 import test from'node:test';import assert from'node:assert/strict';import fs from'node:fs';import path from'node:path';import{createRequire}from'node:module';import{fileURLToPath,pathToFileURL}from'node:url';
 
 test('locale changes preserve execution range drafts, review switches and uncommitted takeover targets',async()=>{
  const root=fileURLToPath(new URL('..',import.meta.url)),output=path.join(root,'tests',`.director-range-drafts-${process.pid}.mjs`),{JSDOM}=createRequire(new URL('../../site/package.json',import.meta.url))('jsdom');
- const input=JSON.parse(fs.readFileSync(path.join(root,'../.codex-local/i18n-director-flow-before/cases.json'),'utf8')).takeoverCases[0].input;
  const dom=new JSDOM('<div id="root"></div>',{url:'http://localhost/'}),restore=[];let h;
  const globals={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,IS_REACT_ACT_ENVIRONMENT:true,getComputedStyle:dom.window.getComputedStyle.bind(dom.window)};
  for(const name of ['HTMLElement','HTMLFormElement','HTMLInputElement','HTMLTextAreaElement','HTMLSelectElement','HTMLButtonElement','Node','Element','DocumentFragment','Event','CustomEvent','MutationObserver'])globals[name]=dom.window[name];

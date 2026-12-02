@@ -1,4 +1,4 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, BookOpenCheck, Bot, Database, MonitorCog, Route } from "lucide-react";
@@ -17,16 +17,8 @@ import SettingsReadinessCard, { buildSettingsReadinessItems } from "../component
 import { SettingsShell } from "../components/SettingsShell";
 import { APP_RUNTIME } from "@/lib/constants";
 
-const entries = [
-  { to: "/settings/models", title: "模型与厂商", description: "添加模型厂商、选择模型并管理连接。", icon: Bot },
-  { to: "/settings/model-routes", title: "模型路由管理", description: "为不同创作任务选择模型并检查连接状态。", icon: Route },
-  { to: "/settings/director", title: "自动导演", description: "安排问题处理、确认偏好与提醒方式。", icon: BookOpenCheck },
-  { to: "/settings/knowledge", title: "知识库与写法", description: "让资料和写法偏好参与后续创作。", icon: Database },
-  { to: "/settings/maintenance", title: "桌面与维护", description: "查看适用于当前设备的更新和数据维护。", icon: MonitorCog },
-];
-
 export default function SettingsOverviewPage() {
-  useUiTranslation("settingsPages");
+  const { t } = useUiTranslation("settingsPages");
   const providersQuery = useQuery({ queryKey: queryKeys.settings.apiKeys, queryFn: getAPIKeySettings });
   const routesQuery = useQuery({ queryKey: queryKeys.settings.modelRoutes, queryFn: getModelRoutes });
   const connectivityQuery = useQuery({
@@ -50,21 +42,34 @@ export default function SettingsOverviewPage() {
   const configuredProvider = providersQuery.data?.data?.find((item) => item.isConfigured && item.isActive);
   const routeCount = routesQuery.data?.data?.routes.filter((route) => route.provider && route.model).length ?? 0;
   const rag = ragQuery.data?.data;
+  const entries = [
+    {
+      to: "/settings/models", icon: Bot, title: t("modelsAndProviders"), description: t("completion.modelsDescription"),
+      summary: configuredProvider ? `${configuredProvider.name} · ${configuredProvider.currentModel || t("completion.modelNotSelected")}` : t("completion.providerMissing"),
+    },
+    {
+      to: "/settings/model-routes", icon: Route, title: t("modelRouting2"), description: t("completion.routesDescription"),
+      summary: t("completion.taskRoutes", { count: routeCount, quantity: formatNumber(routeCount) }),
+    },
+    {
+      to: "/settings/director", icon: BookOpenCheck, title: t("aiDirector"), description: t("completion.directorDescription"),
+      summary: t("completion.directorSummary"),
+    },
+    {
+      to: "/settings/knowledge", icon: Database, title: t("knowledgeAndStyles"), description: t("completion.knowledgeDescription"),
+      summary: rag?.enabled ? t("completion.retrievalOn", { model: rag.embeddingModel || t("completion.noEmbeddingModel") }) : t("completion.retrievalOptional"),
+    },
+    {
+      to: "/settings/maintenance", icon: MonitorCog, title: t("desktopAndMaintenance"), description: t("completion.maintenanceDescription"),
+      summary: t(APP_RUNTIME === "desktop" ? "completion.desktopMaintenance" : "completion.webMaintenance"),
+    },
+  ];
 
   return (
     <SettingsShell title={uiI18n.t("systemSettings", {ns: "settingsPages"})} description={uiI18n.t("checkYourWritingEnvironmentAndOpenTheSettingsYou", {ns: "settingsPages"})}>
       <SettingsReadinessCard items={items} />
       <div className="grid gap-4 md:grid-cols-2">
-        {entries.map(({ to, title, description, icon: Icon }) => {
-          const summary = title === "模型与厂商"
-            ? configuredProvider ? `${configuredProvider.name} · ${configuredProvider.currentModel || "未选择模型"}` : "尚未配置可用的文本模型"
-            : title === "模型路由管理"
-              ? `${routeCount} 条任务路由已设置`
-            : title === "知识库与写法"
-              ? rag?.enabled ? `资料检索已开启 · ${rag.embeddingModel || "未选择向量模型"}` : "可选增强，暂不影响开始创作"
-              : title === "桌面与维护"
-                ? APP_RUNTIME === "desktop" ? "可检查桌面更新和本机旧数据" : "网页端无需桌面维护"
-                : "设置确认偏好、问题处理和通知方式";
+        {entries.map(({ to, title, description, summary, icon: Icon }) => {
           return (
             <Card key={to} className="min-w-0">
               <CardHeader>

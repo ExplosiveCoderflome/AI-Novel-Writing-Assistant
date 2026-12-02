@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatDateTime } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation, formatNumber, formatDateTime } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NovelChapterSnapshotListItem } from "@ai-novel/shared/types/novel";
@@ -117,7 +117,7 @@ export default function ChapterVersionDrawer(props: ChapterVersionDrawerProps) {
                     >
                       <div className="truncate text-sm font-medium">{getTriggerLabel(snapshot)}</div>
                       <div className="mt-1 text-xs">{formatSnapshotDate(snapshot.createdAt)}</div>
-                      <div className="mt-1 text-xs"><UiText namespace="chapterEditor" messageKey="characters3" values={{value1: (snapshot.contentLength.toLocaleString())}} /></div>
+                      <div className="mt-1 text-xs"><UiText namespace="chapterEditor" messageKey="characters3" values={{value1: (formatNumber(snapshot.contentLength))}} /></div>
                     </button>
                   );
                 })}
@@ -135,9 +135,9 @@ export default function ChapterVersionDrawer(props: ChapterVersionDrawerProps) {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="text-sm font-medium text-foreground">{selectedListItem ? getTriggerLabel(selectedListItem) : uiI18n.t("versionManuscript", {ns: "chapterEditor"})}</div>
-                    <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="chapterEditor" messageKey="characters4" values={{value1: (formatSnapshotDate(selectedSnapshot.createdAt)), value2: (selectedSnapshot.contentLength.toLocaleString())}} /></div>
+                    <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="chapterEditor" messageKey="characters4" values={{value1: (formatSnapshotDate(selectedSnapshot.createdAt)), value2: (formatNumber(selectedSnapshot.contentLength))}} /></div>
                   </div>
-                  <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground"><UiText namespace="chapterEditor" messageKey="charactersInEditor" values={{value1: (currentLength.toLocaleString())}} /></span>
+                  <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground"><UiText namespace="chapterEditor" messageKey="charactersInEditor" values={{value1: (formatNumber(currentLength))}} /></span>
                 </div>
                 <div className="rounded-xl bg-muted/20 p-4">
                   <pre className="max-h-[calc(100dvh-260px)] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-7 text-foreground">

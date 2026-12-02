@@ -1,3 +1,4 @@
+import { localizeMessage } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
@@ -168,7 +169,7 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
                       <SelectContent>
                         {tensionCurveReferenceTemplates.map((template) => (
                           <SelectItem key={template.key} value={template.key}>
-                            {template.label}
+                            {localizeMessage(template.labelUiMessage, template.label)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -202,8 +203,8 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
               <div className="grid gap-2 md:grid-cols-3">
                 {shapeHints.map((hint) => (
                   <div key={hint.key} className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                    <div className="font-medium">{hint.label}</div>
-                    <div className="mt-1 leading-5">{hint.detail}</div>
+                    <div className="font-medium">{localizeMessage(hint.labelUiMessage, hint.label)}</div>
+                    <div className="mt-1 leading-5">{localizeMessage(hint.detailUiMessage, hint.detail)}</div>
                   </div>
                 ))}
               </div>

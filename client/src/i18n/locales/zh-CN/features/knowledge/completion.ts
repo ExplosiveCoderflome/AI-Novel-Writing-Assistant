@@ -1,0 +1,33 @@
+export default {
+  "testConnection": "测试连接",
+  "testing": "测试中…",
+  "duration": "耗时 {{duration}} 毫秒",
+  "noResult": "未收到连接测试结果，请重试。",
+  "testFailed": "连接测试失败，请重试。",
+  "searchModels": "搜索 Embedding 模型",
+  "embeddingTest": "测试向量模型连接",
+  "embeddingHint": "生成一个测试向量，可能产生少量用量；仅同源地址复用已存 Key，更换来源请填写新 Key。测试不保存设置。",
+  "qdrantTest": "测试向量数据库连接",
+  "qdrantHint": "检查就绪和集合读取权限，不写入资料、不保存设置；仅同源地址复用已存 Key，勾选清除 Key 时按无密钥测试。",
+  "keyConfigured": "Key 已配置",
+  "autoName": "自动生成",
+  "manualName": "手动指定",
+  "on": "开启",
+  "off": "关闭",
+  "enabled": "启用",
+  "paused": "暂停",
+  "probe": {
+    "timeout": "连接测试超时，请检查网络和服务地址后重试（单次测试最多等待 30 秒）。",
+    "failed": "连接测试失败，请检查服务地址、网络及返回的数据格式。",
+    "missingAddress": "请填写向量服务 API 地址。",
+    "missingKey": "请为当前测试地址填写向量服务 API Key；已保存的密钥仅可在同源地址复用。",
+    "invalidVector": "服务未返回有效向量，请检查所选模型是否支持 Embedding 接口。",
+    "embeddingReady": "向量模型连接成功，已生成 {{dimensions}} 维测试向量。",
+    "invalidCollections": "服务未返回 Qdrant 集合列表，请检查向量数据库地址。",
+    "qdrantReady": "向量数据库连接成功，可读取集合列表；未测试写入权限。",
+    "accessDenied": "服务拒绝访问（HTTP {{status}}），请检查 API Key 和访问权限。",
+    "notFound": "接口不存在（HTTP 404），请检查服务地址、模型名称和接口兼容性。",
+    "rateLimited": "请求受限（HTTP 429），请检查服务额度或稍后重试。",
+    "httpFailure": "服务返回 HTTP {{status}}，请检查服务状态和接口配置。"
+  }
+} as const;

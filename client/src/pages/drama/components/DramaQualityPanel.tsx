@@ -1,5 +1,6 @@
+import { dramaProjectLabel } from "../dramaDisplay";
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { AlertTriangle, CheckCircle2, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import type { DramaEpisode, DramaProjectDetail } from "@/api/drama";
 import { Badge } from "@/components/ui/badge";
@@ -50,40 +51,11 @@ function safeJson<T>(input: string | null | undefined, fallback: T): T {
   }
 }
 
-function statusLabel(status?: QualityStatus): string {
-  const labels: Record<QualityStatus, string> = {
-    approved: "已通过",
-    repairable: "建议修复",
-    continue_with_warning: "可继续",
-    blocked: "需处理",
-  };
-  return status ? labels[status] : "未检查";
-}
-
-function severityLabel(severity?: QualityFlag["severity"]): string {
-  const labels: Record<NonNullable<QualityFlag["severity"]>, string> = {
-    low: "轻微",
-    medium: "中等",
-    high: "重要",
-    critical: "严重",
-  };
-  return severity ? labels[severity] : "提示";
-}
-
 function qualityVariant(status?: QualityStatus): "default" | "secondary" | "destructive" | "outline" {
   if (status === "approved") return "default";
   if (status === "blocked") return "destructive";
   if (status === "repairable") return "secondary";
   return "outline";
-}
-
-function complianceLabel(level?: ComplianceLevel): string {
-  const labels: Record<ComplianceLevel, string> = {
-    pass: "合规通过",
-    warn: "合规提醒",
-    block: "合规需修复",
-  };
-  return level ? labels[level] : "未预检";
 }
 
 function complianceVariant(level?: ComplianceLevel): "default" | "secondary" | "destructive" | "outline" {
@@ -203,10 +175,10 @@ export function DramaQualityPanel(props: {
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <CardTitle className="text-base"><UiText namespace="drama" messageKey="episodeOrderTitle" values={{order: (item.episode.order), title: (item.episode.title)}} /></CardTitle>
-                    <Badge variant={qualityVariant(item.quality?.status)}>{statusLabel(item.quality?.status)}</Badge>
+                    <Badge variant={qualityVariant(item.quality?.status)}>{item.quality?.status ? dramaProjectLabel("status", item.quality.status) : uiI18n.t("completion.notReviewed", { ns: "drama" })}</Badge>
                     {item.quality?.compliance ? (
                       <Badge variant={complianceVariant(item.quality.compliance.level)}>
-                        {complianceLabel(item.quality.compliance.level)}
+                        {item.quality.compliance.level ? dramaProjectLabel("compliance", item.quality.compliance.level) : uiI18n.t("completion.notScreened", { ns: "drama" })}
                       </Badge>
                     ) : null}
                     {item.quality?.score?.overall != null ? (
@@ -243,7 +215,7 @@ export function DramaQualityPanel(props: {
                   <div key={`${item.episode.id}-${flag.code ?? index}`} className="rounded-md border p-3 text-sm">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant={flag.severity === "critical" ? "destructive" : "outline"}>
-                        {severityLabel(flag.severity)}
+                        {dramaProjectLabel("severity", flag.severity || "notice")}
                       </Badge>
                       <span className="font-medium">{flag.code || uiI18n.t("qualityHint", {ns: "drama"})}</span>
                     </div>

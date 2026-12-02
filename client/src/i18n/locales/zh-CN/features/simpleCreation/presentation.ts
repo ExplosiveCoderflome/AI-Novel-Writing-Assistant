@@ -1,4 +1,6 @@
 export default {
+  "collapseCharacterList": "收起角色名单",
+  "showAllCharacters": "查看全部 {{quantity}} 位角色",
   "aiIsPreparingTheNovelDirection": "AI 正在沉淀整书方向。",
   "awaitingPlanning": "等待规划",
   "awaitingDrafting": "等待写作",

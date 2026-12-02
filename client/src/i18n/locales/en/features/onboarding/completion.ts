@@ -1,0 +1,18 @@
+export default {
+  "deepseekTip": "DeepSeek Flash balances speed and quality for long-form Chinese writing.",
+  "ollamaTip": "Run a local model without an API key.",
+  "openaiTip": "Suitable for planning, drafting, and structured tasks.",
+  "configuredTip": "Test the saved configuration and set it as your default.",
+  "unconfiguredTip": "Set up this provider to use it throughout novel creation.",
+  "modelsFound": "Found {{count, number}} available models.",
+  "modelsFound_one": "Found {{count, number}} available model.",
+  "modelsFound_other": "Found {{count, number}} available models.",
+  "noModelsReturned": "The endpoint returned no model list. Enter a model name manually.",
+  "fetchFailed": "Could not fetch the model list. Enter a model name manually.",
+  "chooseProvider": "Choose a provider",
+  "connectModel": "Connect a model",
+  "testConnection": "Test connection",
+  "shareIdea": "Share an idea",
+  "chooseDirection": "Choose a direction",
+  "readFirstChapter": "Read the first chapter",
+} as const;

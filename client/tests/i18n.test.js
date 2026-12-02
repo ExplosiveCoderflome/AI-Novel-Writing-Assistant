@@ -98,17 +98,46 @@ test('the configured runtime falls back to a Chinese message missing from Englis
   assert.equal(i18n.t('migrationFixture', {ns: 'errors'}), '保留可读提示');
 });
 
-test('bundled languages have matching leaf messages and interpolation parameters', async () => {
+test('bundled languages cover the same messages and their own plural categories', async () => {
   const {resources} = await import('../src/i18n/resources.ts');
   const flatten = (value, prefix = '') => Object.entries(value).flatMap(([key, text]) =>
     typeof text === 'string' ? [[`${prefix}${key}`, text]] : flatten(text, `${prefix}${key}.`));
-  const chinese = new Map(flatten(resources['zh-CN']));
-  const english = new Map(flatten(resources.en));
-  assert.deepEqual([...english.keys()].sort(), [...chinese.keys()].sort());
-  for (const [key, text] of chinese) {
-    assert.ok(english.get(key).trim(), `${key} must have a readable English value`);
-    const params = value => [...value.matchAll(/{{\s*([^},]+)[^}]*}}/g)].map(m => m[1].trim()).sort();
-    assert.deepEqual(params(english.get(key)), params(text), `${key} interpolation parameters`);
+  const catalogs = Object.fromEntries(Object.entries(resources).map(([locale, resource]) => [locale, new Map(flatten(resource))]));
+  const pluralSuffix = /_(zero|one|two|few|many|other)$/;
+  const pluralBases = new Set(Object.values(catalogs).flatMap(catalog => [...catalog.keys()].filter(key => key.endsWith('_other')).map(key => key.slice(0, -6))));
+  const semanticKey = key => {
+    const base = key.replace(pluralSuffix, '');
+    return pluralBases.has(base) ? base : key;
+  };
+  const grouped = catalog => {
+    const groups = new Map();
+    for (const [key, text] of catalog) {
+      const identity = semanticKey(key);
+      const entries = groups.get(identity) ?? [];
+      entries.push([key, text]);
+      groups.set(identity, entries);
+    }
+    return groups;
+  };
+  const chinese = grouped(catalogs['zh-CN']);
+  const params = value => [...value.matchAll(/{{\s*([^},]+)[^}]*}}/g)].map(m => m[1].trim()).sort();
+  for (const [locale, catalog] of Object.entries(catalogs)) {
+    const groups = grouped(catalog);
+    assert.deepEqual([...groups.keys()].sort(), [...chinese.keys()].sort(), `${locale} message identities`);
+    for (const [key, entries] of groups) {
+      const reference = chinese.get(key)[0][1];
+      for (const [variant, text] of entries) {
+        assert.ok(text.trim(), `${locale}:${variant} must have a readable value`);
+        assert.deepEqual(params(text), params(reference), `${locale}:${variant} interpolation parameters`);
+      }
+      // A nonplural Chinese sentence can use one base key. Explicit plural groups
+      // must cover the categories used by their own language, not another locale.
+      if (pluralBases.has(key) && entries.some(([variant]) => variant !== key)) {
+        for (const category of new Intl.PluralRules(locale).resolvedOptions().pluralCategories) {
+          assert.ok(catalog.has(`${key}_${category}`), `${locale}:${key} needs the ${category} plural form`);
+        }
+      }
+    }
   }
 });
 

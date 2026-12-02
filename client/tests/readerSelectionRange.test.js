@@ -5,6 +5,8 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { nodeStyles } from "./support/nodeStyles.js";
+import zhEditor from "../src/i18n/locales/zh-CN/features/chapterEditor/messages.ts";
+import enEditor from "../src/i18n/locales/en/features/chapterEditor/messages.ts";
 import {
   buildHumanFeedbackInstruction,
   buildHumanFeedbackRepairBrief,
@@ -110,7 +112,9 @@ test("ChapterReader auto-clears deselected prose and anchors feedback inside pro
   assert.match(readerSource, /computeSelectionAnchor/);
   assert.match(editorSource, /focusSource === "selection" && focusRequestKey === 0/);
   assert.match(editorSource, /chapter-editor-selection/);
-  assert.match(editorSource, /AI 标识\/改…/);
+  assert.match(editorSource, /onClick=\{\(\) => setQuickPromptOpen\(\(current\) => !current\)\}[\s>]*\{uiI18n\.t\("markOrRevise", \{ ns: "chapterEditor" \}\)/);
+  assert.equal(zhEditor.markOrRevise, "标记或改写…");
+  assert.equal(enEditor.markOrRevise, "Flag or revise…");
   assert.doesNotMatch(editorSource, /标为反例\.\.\./);
 
   const shellSource = fs.readFileSync(

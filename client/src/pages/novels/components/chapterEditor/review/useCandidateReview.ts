@@ -1,9 +1,11 @@
+import { createUiMessageError, presentErrorMessage, useTranslation } from "@/i18n";
 import { useMemo, useState } from "react";
 import type { ChapterEditorCandidate } from "@ai-novel/shared/types/novel";
 import { applySelectedChapterEditorDiff, groupChapterEditorDiffChanges } from "@ai-novel/shared/types/chapterEditor/document";
 import { readCandidateSelection, updateCandidateSelection, type CandidateSelectionState } from "./selectionState";
 
 export function useCandidateReview(sessionId: string, original: string, candidate: ChapterEditorCandidate | null) {
+  useTranslation("chapterEditor");
   const [choices, setChoices] = useState<CandidateSelectionState>({ sessionId: "", byCandidate: {} });
   const changes = useMemo(() => groupChapterEditorDiffChanges(candidate?.diffChunks ?? []), [candidate]);
   const selectedChangeIds = useMemo(
@@ -15,12 +17,12 @@ export function useCandidateReview(sessionId: string, original: string, candidat
     try {
       return { text: applySelectedChapterEditorDiff(original, candidate.content, candidate.diffChunks, selectedChangeIds), error: null };
     } catch (error) {
-      return { text: original, error: error instanceof Error ? error.message : "候选对比无法读取，请重新生成。" };
+      return { text: original, error: error instanceof Error ? error : createUiMessageError({ key: "chapterEditor:comparisonFailed" }) };
     }
   }, [candidate, original, selectedChangeIds]);
 
   return {
-    changes, selectedChangeIds, resultText: result.text, error: result.error,
+    changes, selectedChangeIds, resultText: result.text, error: result.error && presentErrorMessage(result.error),
     toggleChange: (id: string) => {
       if (!candidate || !changes.some((change) => change.id === id)) return;
       setChoices((current) => {

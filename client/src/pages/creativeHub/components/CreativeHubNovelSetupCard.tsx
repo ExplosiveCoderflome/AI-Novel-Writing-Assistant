@@ -14,11 +14,11 @@ interface CreativeHubNovelSetupCardProps {
 function stageLabel(stage: CreativeHubNovelSetupStatus["stage"]): string {
   switch (stage) {
     case "ready_for_production":
-      return "可进入生产";
+      return uiI18n.t("display.setupProduction", {ns: "creativeHub"});
     case "ready_for_planning":
-      return "可进入规划";
+      return uiI18n.t("display.setupPlanning", {ns: "creativeHub"});
     default:
-      return "初始化中";
+      return uiI18n.t("display.setupInitializing", {ns: "creativeHub"});
   }
 }
 
@@ -66,7 +66,7 @@ export default function CreativeHubNovelSetupCard({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={setup.completionRatio}
-          aria-valuetext={`开书信息完成 ${setup.completionRatio}%`}
+          aria-valuetext={uiI18n.t("display.setupProgress", {ns: "creativeHub", percent: setup.completionRatio})}
         >
           <div
             className="h-full rounded-full bg-primary transition-all"

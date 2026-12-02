@@ -24,10 +24,10 @@ interface CreativeHubThreadListProps {
 }
 
 function toStatusLabel(status: CreativeHubThread["status"]): string {
-  if (status === "busy") return "执行中";
-  if (status === "interrupted") return "待确认";
-  if (status === "error") return "异常";
-  return "空闲";
+  if (status === "busy") return uiI18n.t("display.busy", {ns: "creativeHub"});
+  if (status === "interrupted") return uiI18n.t("display.pendingStatusLabel", {ns: "creativeHub"});
+  if (status === "error") return uiI18n.t("display.errorStatus", {ns: "creativeHub"});
+  return uiI18n.t("display.idleStatus", {ns: "creativeHub"});
 }
 
 function toStatusVariant(

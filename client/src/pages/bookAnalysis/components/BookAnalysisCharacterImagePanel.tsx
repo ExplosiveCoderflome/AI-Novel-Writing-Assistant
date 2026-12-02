@@ -22,13 +22,6 @@ import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { TaskRecordActions } from "@/components/taskQueue/TaskRecordActions";
 
-const IMAGE_STATUS_TEXT: Record<string, string> = {
-  queued: "排队中",
-  running: "生成中",
-  succeeded: "生成成功",
-  failed: "生成失败",
-  cancelled: "已取消",
-};
 
 interface BookAnalysisCharacterImagePanelProps {
   analysisId: string;
@@ -96,7 +89,7 @@ export default function BookAnalysisCharacterImagePanel({
     onSuccess: async (response) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.baseCharacters.all });
       setPromoteOpen(false);
-      toast.success(response.data?.baseCharacter.name ? `已加入角色库：${response.data.baseCharacter.name}` : "已加入角色库。");
+      toast.success(response.data?.baseCharacter.name ? uiI18n.t("display.addedCharacter", {ns: "bookAnalysis", name: response.data.baseCharacter.name}) : uiI18n.t("display.addedToLibrary", {ns: "bookAnalysis"}));
     },
   });
 
@@ -136,7 +129,7 @@ export default function BookAnalysisCharacterImagePanel({
 
       {activeTask ? (
         <div className="rounded-xl bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-          {uiI18n.t("currentTaskLabel", {ns: "bookAnalysis"})}{IMAGE_STATUS_TEXT[activeTask.status] ?? activeTask.status}
+          {uiI18n.t("currentTaskLabel", {ns: "bookAnalysis"})}{uiI18n.t(`display.imageStatus.${activeTask.status}`, { ns: "bookAnalysis", defaultValue: activeTask.status })}
           <TaskRecordActions kind="image_generation" id={activeTask.id} status={activeTask.status} title={uiI18n.t("characterImageGeneration", {ns: "bookAnalysis"})} allowStop allowDelete={false} />
           {activeTask.error ? <span className="ml-2 text-destructive">{activeTask.error}</span> : null}
         </div>
@@ -171,7 +164,7 @@ export default function BookAnalysisCharacterImagePanel({
                     variant="ghost"
                     className="rounded-full text-muted-foreground hover:text-destructive"
                     onClick={() => {
-                      if (window.confirm("确认删除这张形象图？")) {
+                      if (window.confirm(uiI18n.t("display.deleteImage", {ns: "bookAnalysis"}))) {
                         deleteMutation.mutate(asset);
                       }
                     }}

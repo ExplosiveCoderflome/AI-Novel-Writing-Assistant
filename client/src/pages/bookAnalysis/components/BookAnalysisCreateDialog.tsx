@@ -1,8 +1,8 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
   BOOK_ANALYSIS_PRESETS,
-  BOOK_ANALYSIS_SECTIONS,
+  type BookAnalysisSectionKey,
   DEFAULT_BOOK_ANALYSIS_BUDGET_TOKENS,
   type BookAnalysisPreset,
 } from "@ai-novel/shared/types/bookAnalysis";
@@ -56,24 +56,22 @@ const ESTIMATED_SEGMENT_CHARS = 10_000;
 const MAX_ESTIMATED_SEGMENTS = 12;
 
 function formatCount(value: number): string {
-  return new Intl.NumberFormat("zh-CN").format(value);
+  return formatNumber(value);
 }
 
 function getBookAnalysisScaleLabel(charCount: number): { label: string; tone: string } {
   if (charCount >= 300_000) {
-    return { label: "大型书籍", tone: "建议使用成本更可控的模型，或先拆分文档范围。" };
+    return { label: uiI18n.t("display.largeBook", {ns: "bookAnalysis"}), tone: uiI18n.t("display.largeBookHint", {ns: "bookAnalysis"}) };
   }
   if (charCount >= 100_000) {
-    return { label: "中等体量", tone: "适合标准拆书，生成时间和 token 用量会随章节规模增加。" };
+    return { label: uiI18n.t("display.mediumBook", {ns: "bookAnalysis"}), tone: uiI18n.t("display.mediumBookHint", {ns: "bookAnalysis"}) };
   }
-  return { label: "轻量体量", tone: "适合快速检查结构、人物和写法特征。" };
+  return { label: uiI18n.t("display.shortBook", {ns: "bookAnalysis"}), tone: uiI18n.t("display.shortBookHint", {ns: "bookAnalysis"}) };
 }
 
-function getPresetSectionTitles(sectionKeys: readonly string[]): string {
-  return sectionKeys
-    .map((key) => BOOK_ANALYSIS_SECTIONS.find((section) => section.key === key)?.title)
-    .filter((title): title is string => Boolean(title))
-    .join("、");
+function getPresetSectionTitles(sectionKeys: readonly BookAnalysisSectionKey[]): string {
+  return sectionKeys.map((key) => uiI18n.t(`display.sections.${key}`, { ns: "bookAnalysis" }))
+    .join(uiI18n.t("display.listSeparator", { ns: "bookAnalysis" }));
 }
 
 export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialogProps) {
@@ -144,8 +142,8 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
     : Boolean(selectedDocumentId) && sourceRangeValid && !createPending;
   const submitting = isDiagnosisMode ? createDiagnosisPending : createPending;
   const submitLabel = isDiagnosisMode
-    ? (createDiagnosisPending ? "正在创建诊断..." : "创建诊断拆书")
-    : (createPending ? "正在创建..." : "创建拆书");
+    ? (createDiagnosisPending ? uiI18n.t("display.creatingDiagnosis", {ns: "bookAnalysis"}) : uiI18n.t("display.createDiagnosis", {ns: "bookAnalysis"}))
+    : (createPending ? uiI18n.t("display.creatingBook", {ns: "bookAnalysis"}) : uiI18n.t("display.createBook", {ns: "bookAnalysis"}));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -274,7 +272,7 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
                     min={1000}
                     max={10000000}
                     step={1000}
-                    placeholder={DEFAULT_BOOK_ANALYSIS_BUDGET_TOKENS.toLocaleString("zh-CN")}
+                    placeholder={formatNumber(DEFAULT_BOOK_ANALYSIS_BUDGET_TOKENS)}
                     value={budgetTokens ?? ""}
                     onChange={(event) => {
                       if (!event.target.value) {
@@ -306,10 +304,10 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
                       onClick={() => onAnalysisPresetChange(preset.key)}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="text-sm font-medium">{preset.title}</div>
+                        <div className="text-sm font-medium">{uiI18n.t(`display.presetTitles.${preset.key}`, {ns: "bookAnalysis"})}</div>
                         <div className="text-xs text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="itemCount" values={{length: (preset.sectionKeys.length)}} /></div>
                       </div>
-                      <div className="mt-1 text-xs leading-5 text-muted-foreground">{preset.summary}</div>
+                      <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t(`display.presetNotes.${preset.key}`, {ns: "bookAnalysis"})}</div>
                       <div className="mt-2 text-xs leading-5 text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="includesValue" values={{value1: (getPresetSectionTitles(preset.sectionKeys))}} /></div>
                     </button>
                   );

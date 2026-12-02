@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, presentUiFeedback } from "@/i18n";
 import { useState } from "react";
 import type { ChapterEditorCandidate, ChapterEditorWorkspaceResponse } from "@ai-novel/shared/types/novel";
 import type { ChapterEditorDiffChange } from "@ai-novel/shared/types/chapterEditor/document";
@@ -36,7 +36,7 @@ interface ChapterEditorDirectorPanelProps extends ChapterEditorActionsProps {
 }
 
 export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorPanelProps) {
-  useUiTranslation("chapterEditor");
+  const { t } = useUiTranslation(["chapterEditor", "directorNext"]);
   const { session, activeCandidate, diffChanges, selectedDiffChangeIds, reviewError, hasSelectedChanges, isApplying,
     humanFeedbackSummary, removingFeedbackPattern = null, saveContrastOnAccept = false, onSaveContrastOnAcceptChange, onRemoveFeedbackPair,
     onSelectCandidate, onToggleDiffChange, onSelectAllChanges, onChangeViewMode, onAccept, onReject, onRegenerate } = props;
@@ -72,7 +72,7 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
                 onClick={() => setShowBookFeedback((open) => !open)}
               >
                 <BookMarked aria-hidden="true" className="mr-1.5 size-3.5" />
-                本书避坑偏好（{humanFeedbackSummary.contrastPairs.length}）
+                {t("proseWritingPreferences386777", { ns: "directorNext", count: humanFeedbackSummary.contrastPairs.length })}
               </Button>
               {showBookFeedback && onRemoveFeedbackPair ? (
                 <BookFeedbackRulesDrawer
@@ -90,7 +90,7 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
 
         {session.status === "error" ? (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
-            {session.errorMessage || uiI18n.t("candidateGenerationFailed", {ns: "chapterEditor"})}
+            {session.errorMessage ? presentUiFeedback(session.errorMessage) : uiI18n.t("candidateGenerationFailed", {ns: "chapterEditor"})}
           </div>
         ) : null}
 
@@ -139,7 +139,7 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
                 <div className="text-sm leading-6 text-foreground/80"><UiText namespace="chapterEditor" messageKey="changeRationale" values={{rationale: (activeCandidate.rationale)}} /></div>
               ) : null}
               {activeCandidate.riskNotes && activeCandidate.riskNotes.length > 0 ? (
-                <div className="rounded-2xl border border-amber-200 bg-amber-50/90 p-3 text-sm leading-6 text-amber-900"><UiText namespace="chapterEditor" messageKey="riskNotes" values={{value1: (activeCandidate.riskNotes.join("；"))}} /></div>
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/90 p-3 text-sm leading-6 text-amber-900"><UiText namespace="chapterEditor" messageKey="riskNotes" values={{value1: (activeCandidate.riskNotes.join(t("riskNoteSeparator")))}} /></div>
               ) : null}
             </div>
             {reviewError ? (
@@ -209,7 +209,7 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
               onChange={(event) => onSaveContrastOnAcceptChange(event.target.checked)}
               className="h-3.5 w-3.5 accent-primary"
             />
-            <span>接受时同步把这段改写记入本书反例库</span>
+            <span>{t("saveRevisionExample")}</span>
           </label>
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-2">

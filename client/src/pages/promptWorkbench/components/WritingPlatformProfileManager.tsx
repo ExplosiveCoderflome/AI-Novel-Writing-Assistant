@@ -80,8 +80,8 @@ export function WritingPlatformProfileManager(props: { open: boolean; onOpenChan
           <DialogDescription>{uiI18n.t("theseProfilesGuidePositioningPlanningWritingReviewAndRepair", {ns: "promptWorkbench"})}</DialogDescription>
         </DialogHeader>
         <WorkspaceColumns layoutId="writing-platform" className="grid min-h-0 flex-1 md:workspace-split" gap={0}
-          left={{ label: "调整平台列表宽度", initial: "220px", min: 128 }}
-          right={{ label: "调整写法版本宽度", initial: "260px", min: 160 }}>
+          left={{ label: uiI18n.t("completion.platformListWidth", { ns: "layout" }), initial: "220px", min: 128 }}
+          right={{ label: uiI18n.t("completion.styleVersionsWidth", { ns: "layout" }), initial: "260px", min: 160 }}>
           <nav className="space-y-1 border-r bg-muted/20 p-3">
             {PLATFORMS.map((item) => (
               <button key={item.key} type="button" onClick={() => setPlatform(item.key)} className={cn("w-full rounded-lg px-3 py-2.5 text-left text-sm", item.key === platform ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:bg-background/70")}>{item.label}</button>

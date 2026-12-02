@@ -1,4 +1,4 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { GitBranch, LibraryBig } from "lucide-react";
 import CreationFlow from "./creationFlow/CreationFlow";
@@ -33,7 +33,7 @@ import { presentPromptFeedback } from "./presentation/feedback.ts";
 type PromptEditMode = "slots" | "advanced";
 
 export default function PromptWorkbenchPage() {
-  useUiTranslation("promptWorkbench");
+  const { t } = useUiTranslation("promptWorkbench");
   const [params] = useSearchParams();
   const [view, setView] = useState<"flow" | "catalog">("flow");
   const [visitedCatalog, setVisitedCatalog] = useState(false);
@@ -46,10 +46,10 @@ export default function PromptWorkbenchPage() {
   }
   return <div className="prompt-management">
     <header className="prompt-management-bar">
-      <h1>提示词管理</h1>
-      <nav className="prompt-view-switch" aria-label="提示词管理视图">
-        <button type="button" aria-pressed={view === "flow"} onClick={() => setView("flow")}><GitBranch size={15} />创作流程</button>
-        <button type="button" aria-pressed={view === "catalog"} onClick={() => openCatalog()}><LibraryBig size={15} />全部提示词</button>
+      <h1>{t("completion.managementTitle")}</h1>
+      <nav className="prompt-view-switch" aria-label={t("completion.managementViews")}>
+        <button type="button" aria-pressed={view === "flow"} onClick={() => setView("flow")}><GitBranch size={15} />{t("completion.flowView")}</button>
+        <button type="button" aria-pressed={view === "catalog"} onClick={() => openCatalog()}><LibraryBig size={15} />{t("completion.catalogView")}</button>
       </nav>
     </header>
     <div className="management-view" hidden={view !== "flow"}><CreationFlow onOpenCatalog={openCatalog} /></div>
@@ -60,7 +60,7 @@ export default function PromptWorkbenchPage() {
 }
 
 function PromptCatalogWorkspace({ requestedPrompt }: { requestedPrompt?: { id: string; version: string } }) {
-  useUiTranslation("promptWorkbench");
+  const { t } = useUiTranslation("promptWorkbench");
   const [searchParams] = useSearchParams();
   const writingLab = searchParams.get("experience") === "writing";
   const requestedNovelId = searchParams.get("novelId")?.trim() ?? "";
@@ -270,7 +270,7 @@ function PromptCatalogWorkspace({ requestedPrompt }: { requestedPrompt?: { id: s
 
   return (
     <WorkspaceColumns layoutId="prompt-workbench" gap={0} minCenter={440}
-      left={!immersiveMode && !writingLab ? { label: "调整提示词目录宽度", initial: "260px", min: 160 } : undefined}
+      left={!immersiveMode && !writingLab ? { label: t("completion.resizeCatalog"), initial: "260px", min: 160 } : undefined}
       className={cn(
         "prompt-workbench-theme flex h-full min-h-0 overflow-hidden bg-background text-foreground lg:workspace-split",
         immersiveMode && "fixed inset-0 z-50 h-screen bg-background",

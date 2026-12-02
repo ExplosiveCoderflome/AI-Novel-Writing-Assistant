@@ -1,87 +1,73 @@
-# i18n 阶段开发进度（2026-12-02）
+# i18n 完善与验证（2026-12-02）
 
-## 当前状态
+## 当前交付
 
-本分支保存尚未完成的 i18n 开发成果，供后续继续开发和审阅。功能开发按用户要求暂停，本次提交与推送不代表完整接入、合并主线或发布。
+本轮在独立工作树 `C:/code/AI-Novel-Writing-Assistant2-i18n-completion`、功能分支 `codex/i18n-completion` 完成开发，基线为 `codex/i18n-foundation` 的 `5bfbe597`。原工作树的两处未提交迁移脚本不属于本轮，未带入此工作树。
 
-开发分支为 codex/i18n-foundation，本报告随阶段提交保存。
+用户授权使用 `gpt-6.2-astra` 极高推理，本轮共启用 10 位子代理，按环境并发上限分批实现、验证和独立审查。开发范围为简体中文与英文界面；小说正文、AI 创作语言、用户资料、提示词执行内容和保存的业务身份沿用原规则。
 
-范围为简体中文与英文界面。小说正文、AI 创作内容、用户资料、提示词执行内容和保存的业务身份沿用原规则。构建保留 TypeScript 7.1.0-beta；TypeScript 5.9.3 兼容别名只用于迁移工具的源码解析。
+本轮代码开发与代码级验证已收尾。浏览器、手机和桌面实际界面验收由用户执行，功能分支尚未进入 beta/main 的集成与发布流程。
 
-## 已完成的主要范围
+## 完善范围
 
-- 中英文资源、语言选择与设备偏好、数字与日期显示，以及网页、手机和桌面启动入口的语言衔接。
-- 首页、导航、小说基础信息和开书向导，以及角色、世界、写法、大纲、创作中枢等主要工作区的大范围界面迁移。
-- 导演状态、恢复入口、预算与质量提示、运行记录和任务显示元数据；原执行与确认身份、恢复约束和质量债务规则保留。
-- 导演阅读器中的故事、世界、卷章资料、人物出场、阶段审阅、伏笔和背包阅读，以及正文和章节编辑的主要界面。
-- 故事星图、候选方向讨论与下一轮调整，保留原灵感、意见草稿、字段勾选和实际发送的创作请求。
-- 提示词工作台的编辑、预览、目录元数据、版本与引用显示，以及五阶段创作流程、主线导览、31 个主题和 193 个提示词入口的显示。
-- 模型路由用途、连接诊断、结构化恢复、保存回执及开书准备说明的双语显示。
+- 关闭前一份报告中 24 个文件、73 处直接界面文案候选；补齐章节编辑、短篇审校、开书、人物补充、关系图、提示词管理、世界手册和短剧制作的固定界面文案。
+- 继续核验非 JSX 的显示来源，补齐手机完整导航、运行记录详情、调用预算、设置就绪检查、模型管理、连接诊断、通知事件、角色资产、图像确认、漫画制作和张力曲线提示。
+- 补齐拆书与创作中枢的下一步建议、状态、范围、快捷入口和调试轨迹。快捷按钮的标签可以翻译，真正发给 AI 的内容仍使用原定义。
+- 补齐自动导演驾驶舱、运行视图、跟进中心及相关抽屉的状态与动作。可选显示描述符由真实生产者提供，避免同一动作类型的不同用途被覆盖。实际事件投影也提供进度摘要与分解说明的显示身份。
+- 共享校验投影覆盖已知角色资料、章节计划和编辑坐标错误；类型错误和包含/排除端点的数值边界与实际校验一致，不发送被拒输入或任意 issue 属性。
+- 运行记录和设置导航使用原始状态或功能身份；分栏宽度、图谱位置、选中项、草稿和运行中请求不因界面语言变化重置。
 
-以上列出已接入范围，不表示这些功能的所有历史诊断或整个应用的全部界面已完成本地化。
+直接 JSX 扫描仅剩语言选择中的“简体中文”自称，此项按语言识别需要保留。新增直接文案回归可防止同类遗漏重新进入界面；该扫描不代表整个源码的中文计数或全站完成百分比。
 
-## 当前仍需处理
+## 最终验证
 
-当前源码扫描仍定位到 **73 处直接界面文案，分布于 24 个文件**。这个计数只覆盖扫描器能识别的 JSX 文案，不能用作整体完成百分比。
+| 检查 | 结果与适用范围 |
+| --- | --- |
+| Shared 构建 | `pnpm --filter @ai-novel/shared build` 通过，包含最新投影与校验合同。 |
+| Server 构建 | `pnpm --filter @ai-novel/server build` 通过；此前报告的 Prisma 生成类型缺口在独立工作树中完成生成后消除。 |
+| Web 生产构建 | `pnpm --filter @ai-novel/client build` 通过，包含 TypeScript 7 检查与 Vite 生产构建。 |
+| 客户端整组回归 | 最后一轮执行 664 项，663 项通过；余下 1 项是创作中枢仍断言旧英文源码字面量的测试。该断言已修复，并在末尾补验中通过。 |
+| 客户端末尾补验 | 拆书、创作中枢及基础 i18n 共 56/56 通过，覆盖最后变更、旧断言和新增行为检查。补验覆盖末尾修改及唯一失败项；整组中未受末尾修改影响的成功检查复用该轮证据，未为取得重复的完整日志重跑整组。 |
+| 后端定向回归 | 98/98 通过，覆盖错误合同、知识库探测、余额、跟进解析、事件投影、书级投影及不带历史任务 ID 的路由。 |
+| 桌面检查 | 桌面类型检查、构建通过；原生语言偏好、启动及弹窗测试 4/4 通过。未运行安装包打包。 |
+| 差异检查 | `git diff --check` 通过。已检查新增文案、修改范围与源文件长度，触及源文件均未超过 1300 行。 |
 
-| 文件 | 当前候选数 |
-| --- | ---: |
-| `client/src/pages/shortStory/ShortStoryStudioPage.tsx` | 9 |
-| `client/src/pages/novels/components/chapterEditor/ChapterEditorShell.tsx` | 7 |
-| `client/src/pages/novels/components/chapterEditor/ChapterEditorSidebar.tsx` | 6 |
-| `client/src/pages/novelUsage/components/InvocationDetail.tsx` | 6 |
-| `client/src/pages/novels/components/characterWorkspace/CharacterRelationshipGraphPanel.tsx` | 5 |
-| `client/src/pages/novels/NovelCreate.tsx` | 5 |
-| `client/src/mobile/terminal/MobileRecords.tsx` | 4 |
-| `client/src/pages/promptWorkbench/PromptWorkbenchPage.tsx` | 4 |
-| `client/src/pages/knowledge/components/ConnectionTestControl.tsx` | 3 |
-| `client/src/pages/knowledge/components/KnowledgeEmbeddingSettingsCard.tsx` | 3 |
-| `client/src/pages/novels/components/characterPanel/SupplementalCharacterDialog.tsx` | 3 |
-| `client/src/components/layout/navigation/GlobalNavigationMenu.tsx` | 2 |
-| `client/src/pages/novels/autoDirector/StageCandidates.tsx` | 2 |
-| `client/src/pages/novels/components/chapterEditor/ChapterEditorDirectorPanel.tsx` | 2 |
-| `client/src/pages/novels/simpleCreation/SimpleCreationMaterialsPanel.tsx` | 2 |
-| `client/src/pages/tasks/components/TaskCenterListPanel.tsx` | 2 |
-| `client/src/components/layout/resizableWorkspace/WorkspaceColumns.tsx` | 1 |
-| `client/src/pages/drama/DramaProjectPage.tsx` | 1 |
-| `client/src/pages/novels/components/chapterEditor/ChapterTextEditor.tsx` | 1 |
-| `client/src/pages/novels/NarrativeFormNovelEditRoute.tsx` | 1 |
-| `client/src/pages/novels/NovelChapterEdit.tsx` | 1 |
-| `client/src/pages/promptWorkbench/components/PromptEditorShell.tsx` | 1 |
-| `client/src/pages/settings/components/SettingsReadinessCard.tsx` | 1 |
-| `client/src/pages/worlds/components/workspace/WorldHandbookEditor.tsx` | 1 |
+客户端整组回归曾暴露旧测试依赖未提交本地夹具、异步调用漏 await、模块拆分后的旧源码路径与翻译前标签。对应 9 个测试文件已更新为自包含合成夹具、正确异步调用和实际模块入口；38 项检查通过，没有跳过断言。角色草稿测试另覆盖候选数量输入框及保存请求。
 
-其他未闭环事项：
+本轮补充了实际挂载的 Node/JSDOM 行为回归，检查语言变化后继续使用同一输入、按钮、线程和候选身份，不新增请求；保存仍发送原正文、ID、版本、范围、模型和参考资料。测试未调用真实模型。
 
-- 非 JSX 的固定标签、系统错误与业务提示生产者需要继续盘点和核验，尚无可靠的剩余总数。
-- 共享 schema 中的自定义校验与业务诊断需要检查是否具备明确的界面消息描述符。未知模型或外部诊断应保留原文。
-- 卷纲、流水线等草稿交互与全局回归仍需完成最终核对。
-- 需要完成整体 Web/Desktop 验证和实际 UI 验收。当前没有完成视觉验收或桌面安装包发布。
-- 服务端完整 TypeScript 7 检查仍未通过：当前环境缺少 Prisma 生成模型/枚举类型，另有下游 any/unknown 等诊断；尚不能将所有错误归因于单一原因。
+服务端回归使用新建测试目录 `C:/Users/李皮/AppData/Local/Temp/i18n-completion-verification-XfOnrY/fixture.db`，由仓库 `initializeTemporarySqliteDatabase` 拒绝既有路径后初始化。原工作树同版本、同 Node ABI 的 better-sqlite3 原生依赖只用于测试环境准备，没有读取或重置用户数据库。
 
-源码中其余含中文字符串也包含刻意保留的创作内容、原始诊断和兼容回退，不能直接将它们视为遗漏或批量翻译。
+Impeccable 机械检查未报告设计规则条目；执行期间两份并行测试临时文件已经移除，工具为无法访问的文件返回了非零状态，不能把该检查作为视觉验收证据。
 
-## 验证证据及限制
+## 复核命令
 
-- 最近一次前端 pnpm --filter @ai-novel/client build 已通过，包含 TypeScript 7 类型检查；随后仅整理文档、提交记录及已确认不改变语法树的空白，没有扩展功能。
-- Prompt 创作流程这一批的 44 项定向检查通过，覆盖语言资源、工作台元数据与草稿、图谱节点和相机合同、导览、搜索、版本、焦点、原文与复制结果。
-- 模型路由及开书准备这一批的 26 项检查通过，另复用相同代码下已通过的 2 项开书恢复检查。覆盖草稿、协议与格式、批量任务范围、空输出上限、重试上限、保存请求和生成条件。不同批次包含重复的基础检查，数量不能相加作为独立测试总数。
-- 同步主线阶段的 shared 构建、桌面类型检查/构建与语言测试已有通过证据，作为历史阶段验证保留。本次提交准备未重复桌面打包，不据此宣称整体跨端验收通过。
-- 这些是定向验证，不能替代全部客户端/服务端测试、端到端验收或发布验证。测试使用本地适配器及必要的图形/控件叶节点替身，没有发起真实模型调用。
+仓库根目录：
 
-可复核的最近定向命令：
-
-~~~powershell
+```powershell
+pnpm --filter @ai-novel/shared build
+pnpm --filter @ai-novel/server build
 pnpm --filter @ai-novel/client build
-cd client
-node --experimental-strip-types --test tests/i18n-prompt-creation-flow.test.js
-node --experimental-strip-types --test tests/i18n-model-route-readiness.test.js tests/i18n.test.js tests/i18n-messages.test.js
-node --experimental-strip-types --test tests/autoDirectorCreateRecovery.test.js
-~~~
+pnpm --filter @ai-novel/desktop build
+node --test desktop/tests/i18n.test.cjs
+```
 
-## 后续接续顺序
+客户端目录：
 
-1. 处理表中的直接界面候选，并继续核对同模块的非 JSX 显示。
-2. 完成系统消息和共享校验的描述符核验，保留 AI 内容与未知外部诊断边界。
-3. 处理服务端完整类型检查缺口，执行最终跨端回归和 UI 验收。
-4. 达成完整接入并通过验证后，再按功能分支、beta 和 main 的既有流程集成。
+```powershell
+node --experimental-strip-types --test --test-concurrency=4 tests/*.test.js src/**/*.test.mjs
+node --experimental-strip-types --test --test-concurrency=4 tests/bookAnalysisWorkspaceViewModel.test.mjs tests/bookAnalysisWorkspaceContracts.test.mjs tests/creativeHubWorkspaceViewModel.test.mjs src/pages/creativeHub/creativeHubDesignContracts.test.mjs src/pages/creativeHub/workbenchLocaleContracts.test.mjs tests/i18n.test.js
+```
+
+服务端测试须使用新建临时 SQLite 数据库，不将回归指向作者数据目录。初始化方式见 `server/tests/testInfrastructure/tempSqliteDatabase.cjs`。
+
+## 验收边界
+
+- 已保存的中文正文、模型建议、资料、外部诊断和无显示来源的历史记录保留原文，界面语言不决定生成语言，也不猜测其翻译身份。
+- 语言选择、英文长文案、手机导航、运行中切换、离线桌面和真实键盘操作仍需用户界面验收。本轮没有执行浏览器、截图或 Playwright 检查。
+- Web 构建保留既有 Vite 配置兼容性、大体积 bundle 及上游编译指令警告；构建成功，不以这些警告扩展本轮开发范围。
+- 未执行完整服务端测试、桌面安装包发布或 beta/main 推广验证，不能把本次开发提交当作公开发布。
+
+## 长期规则
+
+持久规则维护在 [界面语言与创作内容边界](../wiki/architecture/i18n-boundaries.md)，共享校验的模块职责维护在 `shared/types/validation/README.md`。发布说明只记录用户可见能力，测试夹具和验证入口修正不单独列入用户更新条目。

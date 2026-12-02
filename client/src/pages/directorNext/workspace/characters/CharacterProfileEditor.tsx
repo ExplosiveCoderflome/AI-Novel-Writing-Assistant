@@ -16,6 +16,7 @@ import {
   characterProfileFields, characterProfileSaveSchema, type CharacterProfileWorkspace,
 } from "@ai-novel/shared/types/director/characterProfile";
 import { type CharacterProfileImpactApplyResult, type CharacterProfileImpactPreview, type CharacterProfileImpactSuggestion } from "@ai-novel/shared/types/director/characterProfileImpact";
+import { customIssueUiMessage } from "@ai-novel/shared/types/validation/index";
 import { ReviewDiscussion } from "../editing/discussion/ReviewDiscussion";
 import { applyReviewSuggestions } from "../editing/discussion/draft";
 
@@ -70,7 +71,7 @@ function ProfileDraft({novelId, character, onSaved, ref, workspace}: Props & {wo
     const parsed = characterProfileSaveSchema.safeParse({
       changes: edits.map(field => ({field, before: base[field], after: draft[field]})),
     });
-    if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+    if (!parsed.success) throw createUiMessageError(customIssueUiMessage(parsed.error.issues[0]));
     return parsed.data;
   };
   const impact = useMutation({

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import zhPolicy from "../src/i18n/locales/zh-CN/features/novelDirectorIssuePolicyCard/messages.ts";
+import enPolicy from "../src/i18n/locales/en/features/novelDirectorIssuePolicyCard/messages.ts";
 
 const shelfSource = fs.readFileSync(
   new URL("../src/pages/novels/simpleCreation/SimpleNovelShelfPage.tsx", import.meta.url),
@@ -19,7 +21,7 @@ const issuePolicySource = fs.readFileSync(
   "utf8",
 );
 const novelPolicySource = fs.readFileSync(
-  new URL("../src/pages/novels/components/NovelDirectorIssuePolicyCard.tsx", import.meta.url),
+  new URL("../src/pages/novels/components/directorWorkspace/policy/NovelDirectorIssuePolicyCard.tsx", import.meta.url),
   "utf8",
 );
 
@@ -55,8 +57,9 @@ test("all issue actions remain editable and changed rules show a safety warning"
     assert.match(source, /role="status"/);
   }
   assert.match(globalPolicySource, /"issueHandlingRulesHaveUnsavedChangesSavingAppliesThem"/);
-  assert.match(novelPolicySource, /你修改了/);
-  assert.match(novelPolicySource, /安全保护/);
+  assert.match(novelPolicySource, /role="status">\{uiI18n\.t\("youHaveUnsavedChangesToThisNovelSIssue"/);
+  assert.match(zhPolicy.youHaveUnsavedChangesToThisNovelSIssue, /你修改了.*安全保护/);
+  assert.match(enPolicy.youHaveUnsavedChangesToThisNovelSIssue, /unsaved changes.*Safety protections/);
 });
 
 test("issue management exposes the two production presets with a single retry ceiling", () => {
@@ -65,9 +68,13 @@ test("issue management exposes the two production presets with a single retry ce
     assert.match(source, /maxAutomaticRetries/);
   }
   assert.match(globalPolicySource, /"atMostOnce"/);
-  assert.match(novelPolicySource, /最多 1 次/);
+  assert.match(novelPolicySource, /<option value=\{1\}>\{uiI18n\.t\("atMostOnce"/);
+  assert.equal(zhPolicy.atMostOnce, "最多 1 次");
+  assert.equal(enPolicy.atMostOnce, "At most once");
   assert.match(issuePolicySource, /优先完成整本书/);
   assert.match(issuePolicySource, /质量优先/);
   assert.match(novelPolicySource, /hasCompleteActionMap/);
-  assert.match(novelPolicySource, /!hasCompleteActionMap \? <option value="">继承全局<\/option> : null/);
+  assert.match(novelPolicySource, /!hasCompleteActionMap \? <option value="">\{uiI18n\.t\("useGlobalPolicy", \{ns: "novelDirectorIssuePolicyCard"\}\)\}<\/option> : null/);
+  assert.equal(zhPolicy.useGlobalPolicy, "继承全局");
+  assert.equal(enPolicy.useGlobalPolicy, "Use global policy");
 });

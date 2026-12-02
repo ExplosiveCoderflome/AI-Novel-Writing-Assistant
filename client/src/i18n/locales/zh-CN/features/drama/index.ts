@@ -1,2 +1,3 @@
 import messages from "./messages.ts";
-export default {...messages} as const;
+import completion from "./completion.ts";
+export default {...messages, completion} as const;

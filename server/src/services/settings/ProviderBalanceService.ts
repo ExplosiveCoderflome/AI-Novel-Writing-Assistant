@@ -1,3 +1,4 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { PROVIDERS } from "../../llm/providers";
 
@@ -19,6 +20,7 @@ export interface ProviderBalanceStatus {
   grantedBalance: number | null;
   fetchedAt: string;
   message: string;
+  uiMessage?: UiMessage;
   error: string | null;
 }
 
@@ -71,6 +73,7 @@ function buildUnsupportedStatus(provider: LLMProvider, message: string): Provide
     toppedUpBalance: null,
     grantedBalance: null,
     message,
+    uiMessage: { key: provider === "qwen" ? "settingsPages:modelManagement.aliyunBalanceUnsupported" : "settingsPages:modelManagement.balanceUnsupported" },
     error: null,
   });
 }
@@ -91,6 +94,7 @@ function buildMissingApiKeyStatus(provider: LLMProvider): ProviderBalanceStatus 
     toppedUpBalance: null,
     grantedBalance: null,
     message: "请先配置 API Key，再查询余额。",
+    uiMessage: { key: "settingsPages:modelManagement.balanceNeedsKey" },
     error: null,
   });
 }
@@ -272,6 +276,7 @@ async function getProviderBalance(input: ProviderBalanceInput): Promise<Provider
       toppedUpBalance: null,
       grantedBalance: null,
       message: "余额查询失败，请稍后重试。",
+      uiMessage: { key: "settingsPages:modelManagement.balanceQueryFailed" },
       error: message,
     });
   }

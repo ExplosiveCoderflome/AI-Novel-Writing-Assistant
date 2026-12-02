@@ -1,4 +1,4 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ListChecks, Plus, RefreshCw } from "lucide-react";
@@ -108,7 +108,7 @@ export default function BookAnalysisPage() {
     () => resolveBookAnalysisNextAction({
       analysis: workspace.selectedAnalysis,
       analysesCount: workspace.analyses.length,
-    }),
+    }, (key, params) => localizeMessage({ key: `bookAnalysis:display.${key}`, params }) || undefined),
     [workspace.analyses.length, workspace.selectedAnalysis, uiI18n.resolvedLanguage],
   );
 
@@ -252,7 +252,7 @@ export default function BookAnalysisPage() {
         />
       ) : null}
       <WorkspaceColumns layoutId="book-analysis" className="grid gap-6 xl:workspace-split" gap={24} minCenter={560}
-        left={{ label: "调整拆书列表宽度", initial: "252px", min: 160 }}>
+        left={{ label: uiI18n.t("display.resizeList", {ns: "bookAnalysis"}), initial: "252px", min: 160 }}>
         <div className="order-2 min-w-0 xl:order-1 xl:sticky xl:top-4 xl:self-start">
           <BookAnalysisSidebar
             analysisMode={workspace.analysisMode}

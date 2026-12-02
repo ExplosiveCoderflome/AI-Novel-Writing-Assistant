@@ -129,7 +129,7 @@ export default function MobileSiteShell({ children }: MobileSiteShellProps) {
             </div>
             <div className="space-y-4">
               {moreNavGroups.map((group) => (
-                <section key={group.title} className="space-y-2">
+                <section key={group.key} className="space-y-2">
                   <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     {group.title}
                   </div>

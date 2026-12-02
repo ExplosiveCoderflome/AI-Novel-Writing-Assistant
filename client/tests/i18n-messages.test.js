@@ -98,3 +98,44 @@ test('cached API error descriptors are presented in the current language while u
  await setLocale('en');assert.equal(presentErrorMessage(error),'Server error. Try again later.');assert.equal(presentErrorMessage(raw),raw.message);
  await setLocale('zh-CN');assert.equal(presentErrorMessage(error),'服务器错误，请稍后重试。');assert.equal(error.message,'original transport message');
 });
+
+test('chapter edit guards keep their original errors and present each recovery action in the active language', async t => {
+  const {replaceChapterSelection, insertChapterContinuation, applySelectedChapterEditorDiff} =
+    await import('../../shared/types/chapterEditor/document.ts');
+  const {setLocale, presentErrorMessage} = await import('../src/i18n/index.ts');
+  t.after(() => setLocale('zh-CN'));
+  const cases = [
+    [() => replaceChapterSelection('甲乙', {from: 1, to: 2, text: '丙'}, '丁'), 'selectionChanged', 'Select it again'],
+    [() => insertChapterContinuation('甲乙', 3, '丁'), 'cursorChanged', 'Place your cursor'],
+    [() => applySelectedChapterEditorDiff('甲', '乙', [], new Set()), 'incompleteDiff', 'comparison is incomplete'],
+    [() => applySelectedChapterEditorDiff('甲', '甲', [{id: 'a', type: 'equal', text: '甲'}], new Set(['stale'])), 'changesUnavailable', 'Select the edits'],
+  ];
+  for (const [action, key, recovery] of cases) {
+    let error;
+    assert.throws(action, thrown => {error = thrown; return thrown instanceof Error;});
+    assert.deepEqual(error.uiMessage, {key: 'validation:chapterEditor.' + key});
+    const original = error.message;
+    await setLocale('en');
+    assert.ok(presentErrorMessage(error).includes(recovery));
+    assert.equal(presentErrorMessage(new Error(original)), original);
+    await setLocale('zh-CN');
+    assert.equal(presentErrorMessage(error), original);
+  }
+});
+
+test('both locales distinguish exclusive and inclusive numeric limits', async t => {
+  const {localizeMessage, setLocale} = await import('../src/i18n/index.ts');
+  t.after(() => setLocale('zh-CN'));
+  const bounds = [
+    ['greaterThan', {minimum: 0}, 'The value must be greater than 0.', '必须大于 0。'],
+    ['minNumber', {minimum: 0}, 'The value must be at least 0.', '不能小于 0。'],
+    ['lessThan', {maximum: 2.5}, 'The value must be less than 2.5.', '必须小于 2.5。'],
+    ['maxNumber', {maximum: 2.5}, 'The value must be no greater than 2.5.', '不能大于 2.5。'],
+  ];
+  for (const locale of ['en', 'zh-CN']) {
+    await setLocale(locale);
+    for (const [key, params, english, chinese] of bounds) {
+      assert.equal(localizeMessage({key: 'validation:' + key, params}), locale === 'en' ? english : chinese);
+    }
+  }
+});

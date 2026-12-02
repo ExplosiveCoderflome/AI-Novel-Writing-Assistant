@@ -1,6 +1,7 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation, presentUiFeedback } from "@/i18n";
 import type { ChapterEditorCandidate } from "@ai-novel/shared/types/novel";
 import { Button } from "@/components/ui/button";
+import { CHAPTER_EDITOR_CURSOR_OPERATION_LABELS, CHAPTER_EDITOR_OPERATION_LABELS } from "./document";
 import type { ChapterEditorSessionState } from "./chapterEditorTypes";
 
 interface AIDiffPanelProps {
@@ -12,6 +13,19 @@ interface AIDiffPanelProps {
   onAccept: () => void;
   onReject: () => void;
   onRegenerate: () => void;
+}
+
+function requestLabel(session: ChapterEditorSessionState) {
+  if (session.mode === "continuation" && session.continuationOperation) {
+    return uiI18n.t("presentation.generatingOperation", { ns: "chapterEditor", operation: CHAPTER_EDITOR_CURSOR_OPERATION_LABELS[session.continuationOperation] });
+  }
+  if (session.requestSource === "freeform") {
+    return uiI18n.t(session.scope === "chapter" ? "presentation.generatingARevisionForTheFullChapter" : "presentation.revisingThePassageWithYourInstructions", { ns: "chapterEditor" });
+  }
+  if (session.presetOperation) {
+    return uiI18n.t("presentation.generatingOperation", { ns: "chapterEditor", operation: CHAPTER_EDITOR_OPERATION_LABELS[session.presetOperation] });
+  }
+  return uiI18n.t(session.requestSource ? "presentation.generatingARevision" : "presentation.reviewPendingRevision", { ns: "chapterEditor" });
 }
 
 export default function AIDiffPanel(props: AIDiffPanelProps) {
@@ -27,14 +41,15 @@ export default function AIDiffPanel(props: AIDiffPanelProps) {
     onRegenerate,
   } = props;
 
+  const errorText = session.errorMessage && presentUiFeedback(session.errorMessage);
   const isIdle = session.status === "idle";
   const statusText = isIdle
     ? uiI18n.t("presentation.selectManuscriptTextToStartALocalAiRevision", {ns: "chapterEditor"})
     : session.status === "loading"
       ? uiI18n.t("presentation.generatingCandidates", {ns: "chapterEditor"})
       : session.status === "error"
-        ? session.errorMessage || uiI18n.t("presentation.generationFailed", {ns: "chapterEditor"})
-        : session.requestLabel || uiI18n.t("presentation.reviewPendingRevision", {ns: "chapterEditor"});
+        ? errorText || uiI18n.t("presentation.generationFailed", {ns: "chapterEditor"})
+        : requestLabel(session);
 
   return (
     <div className="flex h-full min-h-[420px] flex-col overflow-hidden rounded-3xl border border-border/70 bg-background shadow-sm xl:min-h-0">
@@ -93,7 +108,7 @@ export default function AIDiffPanel(props: AIDiffPanelProps) {
 
         {session.status === "error" ? (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
-            {session.errorMessage || uiI18n.t("candidateGenerationFailed", {ns: "chapterEditor"})}
+            {errorText || uiI18n.t("candidateGenerationFailed", {ns: "chapterEditor"})}
           </div>
         ) : null}
 

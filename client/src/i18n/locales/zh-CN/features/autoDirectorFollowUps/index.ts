@@ -1,2 +1,4 @@
 import messages from "./messages.ts";
-export default {...messages} as const;
+import overview from "./overview.ts";
+import presentation from "./presentation.ts";
+export default { ...messages, overview, presentation } as const;

@@ -1,6 +1,5 @@
-import { formatNumber, getLocale } from "@/i18n";
+import { createUiMessageError, formatDateTime, formatNumber, i18n as uiI18n, presentErrorMessage, useTranslation as useUiTranslation } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { ShortStoryReferenceSummary } from "@/components/creation/ShortStoryReferenceSummary";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,7 +30,6 @@ import { downloadNovelExport } from "@/api/novel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
-import { cn } from "@/lib/utils";
 
 function createDownload(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
@@ -95,7 +93,7 @@ export default function ShortStoryStudioPage() {
       setRevisionImpact(null);
       toast.success(uiI18n.t("presentation.manuscriptSavedASnapshotOfThePreviousTextIs", {ns: "shortStory"}));
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.saveFailedRefreshAndTryAgain", {ns: "shortStory"})),
+    onError: (error) => toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.saveFailedRefreshAndTryAgain", {ns: "shortStory"})),
   });
 
   const revisionPreviewMutation = useMutation({
@@ -103,18 +101,24 @@ export default function ShortStoryStudioPage() {
     onSuccess: (response) => {
       setRevisionImpact(response.data ?? null);
     },
-    onError: async (error) => { await queryClient.invalidateQueries({queryKey:["short-story",novelId]}); toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotInterpretThisRevisionRequest", {ns: "shortStory"})); },
+    onError: async (error) => {
+      await queryClient.invalidateQueries({ queryKey: ["short-story", novelId] });
+      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.couldNotInterpretThisRevisionRequest", {ns: "shortStory"}));
+    },
   });
 
   const replanPreviewMutation = useMutation({
     mutationFn: () => previewShortStoryReplan(novelId),
     onSuccess: (response) => setRevisionImpact(response.data ?? null),
-    onError: async (error) => { await queryClient.invalidateQueries({queryKey:["short-story",novelId]}); toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotGenerateAnAdjustmentPlan", {ns: "shortStory"})); },
+    onError: async (error) => {
+      await queryClient.invalidateQueries({ queryKey: ["short-story", novelId] });
+      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.couldNotGenerateAnAdjustmentPlan", {ns: "shortStory"}));
+    },
   });
 
   const revisionApplyMutation = useMutation({
     mutationFn: () => {
-      if (!revisionImpact) throw new Error(uiI18n.t("presentation.thisRevisionPreviewHasExpired", {ns: "shortStory"}));
+      if (!revisionImpact) throw createUiMessageError({ key: "shortStory:presentation.thisRevisionPreviewHasExpired" });
       return applyShortStoryRevision(novelId, revisionImpact.intentVersionId);
     },
     onSuccess: async () => {
@@ -126,7 +130,7 @@ export default function ShortStoryStudioPage() {
     onError: async (error) => {
       setRevisionImpact(null);
       await queryClient.invalidateQueries({ queryKey: ["short-story", novelId] });
-      toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotApplyTheRevision", {ns: "shortStory"}));
+      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.couldNotApplyTheRevision", {ns: "shortStory"}));
     },
   });
 
@@ -136,7 +140,7 @@ export default function ShortStoryStudioPage() {
       createDownload(blob, fileName);
       toast.success(uiI18n.t("presentation.exportStarted", {ns: "shortStory"}));
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.exportFailed", {ns: "shortStory"})),
+    onError: (error) => toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.exportFailed", {ns: "shortStory"})),
   });
 
   const deriveMutation = useMutation({
@@ -144,7 +148,7 @@ export default function ShortStoryStudioPage() {
     onSuccess: (response) => {
       if (response.data?.resumeRoute) navigate(response.data.resumeRoute);
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotDevelopThisStoryIntoANovel", {ns: "shortStory"})),
+    onError: (error) => toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.couldNotDevelopThisStoryIntoANovel", {ns: "shortStory"})),
   });
 
   const retryMutation = useMutation({
@@ -155,7 +159,7 @@ export default function ShortStoryStudioPage() {
     },
     onError: async (error) => {
       await queryClient.invalidateQueries({ queryKey: ["short-story", novelId] });
-      toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotContinueGeneration", {ns: "shortStory"}));
+      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.couldNotContinueGeneration", {ns: "shortStory"}));
     },
   });
 
@@ -222,7 +226,7 @@ export default function ShortStoryStudioPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-4 text-sm">
                       <span className="truncate font-medium">{story.production.currentAction ?? uiI18n.t("aiIsWritingTheFullStory", {ns: "shortStory"})}</span>
-                      <span className="shrink-0 tabular-nums text-muted-foreground">{Math.round(story.production.progress * 100)}%</span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">{formatNumber(Math.round(story.production.progress * 100) / 100, { style: "percent" })}</span>
                     </div>
                     <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
                       <div
@@ -268,7 +272,7 @@ export default function ShortStoryStudioPage() {
                   <p><UiText namespace="shortStory" messageKey="diagnosticIdAttempts" values={{id: (story.production.diagnostic.id), attempts: formatNumber(story.production.diagnostic.attempts)}} /></p>
                   <p><UiText namespace="shortStory" messageKey="model" values={{value1: (story.production.diagnostic.provider ?? uiI18n.t("unknown", {ns: "shortStory"})), value2: (story.production.diagnostic.model ?? uiI18n.t("unknown", {ns: "shortStory"}))}} /></p>
                   <p><UiText namespace="shortStory" messageKey="finishReasonHttp" values={{value1: (story.production.diagnostic.response.finishReason ?? uiI18n.t("unknown", {ns: "shortStory"})), value2: (story.production.diagnostic.response.httpStatus ?? uiI18n.t("unknown", {ns: "shortStory"}))}} /></p>
-                  {story.production.diagnostic.retryAt ? <p><UiText namespace="shortStory" messageKey="retryAvailable" values={{value1: (new Date(story.production.diagnostic.retryAt).toLocaleString(getLocale()))}} /></p> : null}
+                  {story.production.diagnostic.retryAt ? <p><UiText namespace="shortStory" messageKey="retryAvailable" values={{value1: formatDateTime(story.production.diagnostic.retryAt)}} /></p> : null}
                 </details>
               ) : null}
               {revisionImpact?.mode === "replan" ? (
@@ -327,7 +331,7 @@ export default function ShortStoryStudioPage() {
                   {story.segments.map((segment) => (
                     <textarea
                       key={segment.id}
-                      aria-label={uiI18n.t("storyManuscript", {ns: "shortStory"})}
+                      aria-label={uiI18n.t("presentation.manuscriptSection", { ns: "shortStory", order: segment.order })}
                       value={drafts[segment.id] ?? segment.content}
                       onChange={(event) => setDrafts((current) => ({ ...current, [segment.id]: event.target.value }))}
                       className="block w-full resize-none border-0 bg-transparent px-5 py-3 text-[16px] leading-8 outline-none first:pt-6 last:pb-6"
@@ -348,12 +352,13 @@ export default function ShortStoryStudioPage() {
           <Card className="border-primary/15 shadow-sm">
             <CardContent className="space-y-4 p-4 sm:p-5">
               <div>
-                <div className="flex items-center gap-2 text-base font-semibold">
+                <label htmlFor="short-story-revision-instruction" className="flex items-center gap-2 text-base font-semibold">
                   <WandSparkles className="h-4 w-4 text-primary" />
-                  {uiI18n.t("reviseTheStoryInOneSentence", {ns: "shortStory"})}</div>
+                  {uiI18n.t("reviseTheStoryInOneSentence", {ns: "shortStory"})}</label>
                 <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{uiI18n.t("previewTheAffectedScopeFirstAiWillReviseThe", {ns: "shortStory"})}</p>
               </div>
               <textarea
+                id="short-story-revision-instruction"
                 value={revisionInstruction}
                 onChange={(event) => {
                   setRevisionInstruction(event.target.value);
@@ -412,6 +417,7 @@ export default function ShortStoryStudioPage() {
 }
 
 function ShortStoryStyleReviewPanel(props: { story: ShortStoryProjection; isProducing: boolean }) {
+  const { t } = useUiTranslation("shortStory", { keyPrefix: "presentation.styleReview" });
   const styleIssues = props.story.segments.flatMap((segment) => (
     (segment.qualityResult?.issues ?? [])
       .filter((issue) => issue.category === "style_expression")
@@ -425,18 +431,18 @@ function ShortStoryStyleReviewPanel(props: { story: ShortStoryProjection; isProd
   const visibleIssues = expressionReviewCompleted || auditStyleIssues.length > 0 ? auditStyleIssues : styleIssues;
   const hasCompleteDraft = props.story.plan?.status === "completed"
     || (props.story.segments.length > 0 && props.story.segments.every(segment => segment.status === "completed"));
-  const status = props.isProducing ? "生成完成后检查"
-    : visibleIssues.length > 0 ? `${visibleIssues.length} 条提醒`
-    : expressionReviewCompleted ? "已完成"
-    : hasCompleteDraft ? "暂无检查结果" : "等待成稿";
+  const status = props.isProducing ? t("afterGeneration")
+    : visibleIssues.length > 0 ? t("noteCount", { count: visibleIssues.length })
+    : expressionReviewCompleted ? t("complete")
+    : hasCompleteDraft ? t("noResult") : t("awaitingDraft");
 
   return (
     <section className="rounded-xl bg-muted/25 p-4" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="text-sm font-semibold text-foreground">表达检查</div>
+          <div className="text-sm font-semibold text-foreground">{t("title")}</div>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            关注模板感、总结式叙述和机械重复，修订前会保留原稿。
+            {t("description")}
           </p>
         </div>
         <span className="rounded-full bg-background px-2.5 py-1 text-xs text-muted-foreground">
@@ -444,22 +450,24 @@ function ShortStoryStyleReviewPanel(props: { story: ShortStoryProjection; isProd
         </span>
       </div>
       {props.isProducing ? (
-        <div className="mt-3 text-sm leading-6 text-muted-foreground">完整正文生成后，系统会结合本书写法做一次表达审校。</div>
+        <div className="mt-3 text-sm leading-6 text-muted-foreground">{t("reviewingAfterDraft")}</div>
       ) : visibleIssues.length > 0 ? (
         <div className="mt-3 space-y-2">
           {visibleIssues.slice(0, 6).map(({ segmentOrder, issue }, index) => (
             <div key={`${issue.code}-${segmentOrder}-${index}`} className="rounded-lg bg-background/70 p-3 text-xs leading-5">
-              <div className="font-medium text-foreground">{segmentOrder ? `第 ${segmentOrder} 段 · ` : ""}{issue.description}</div>
-              {issue.repairInstruction ? <div className="mt-1 text-muted-foreground">建议：{issue.repairInstruction}</div> : null}
+              <div className="font-medium text-foreground">
+                {segmentOrder ? <UiText namespace="shortStory" messageKey="presentation.styleReview.sectionIssue" values={{ order: segmentOrder, description: issue.description }} /> : issue.description}
+              </div>
+              {issue.repairInstruction ? <div className="mt-1 text-muted-foreground">
+                <UiText namespace="shortStory" messageKey="presentation.styleReview.suggestion" values={{ instruction: issue.repairInstruction }} />
+              </div> : null}
             </div>
           ))}
-          {visibleIssues.length > 6 ? <div className="text-xs text-muted-foreground">还有 {visibleIssues.length - 6} 条提醒，可在正文中继续调整。</div> : null}
+          {visibleIssues.length > 6 ? <div className="text-xs text-muted-foreground">{t("additionalNotes", { count: visibleIssues.length - 6 })}</div> : null}
         </div>
       ) : (
         <div className="mt-3 text-sm leading-6 text-muted-foreground">
-          {expressionReviewCompleted ? "本次检查未发现表达问题，可以继续编辑或导出作品。"
-            : hasCompleteDraft ? "这篇作品可以继续编辑或导出。"
-            : "正文生成后，这里会显示表达检查结果。"}
+          {expressionReviewCompleted ? t("noIssues") : hasCompleteDraft ? t("editableDraft") : t("resultsAfterDraft")}
         </div>
       )}
     </section>

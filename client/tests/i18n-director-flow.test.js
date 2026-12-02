@@ -1,8 +1,8 @@
+import { syntheticTakeoverInput as input } from './support/syntheticTakeoverFixture.js';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import{createRequire}from'node:module';import{fileURLToPath,pathToFileURL}from'node:url';
 
 test('director progress, execution ranges and takeover render in the selected language without rewriting their inputs',async()=>{
  const root=fileURLToPath(new URL('..',import.meta.url)),output=path.join(root,'tests',`.director-flow-${process.pid}.mjs`);
- const input=JSON.parse(fs.readFileSync(path.join(root,'../.codex-local/i18n-director-flow-before/cases.json'),'utf8')).takeoverCases[0].input;
  try{
  const{build}=createRequire(import.meta.resolve('vite'))('esbuild');
  await build({stdin:{resolveDir:root,loader:'tsx',contents:`

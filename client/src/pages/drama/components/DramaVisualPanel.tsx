@@ -1,5 +1,6 @@
+import { dramaProjectLabel } from "../dramaDisplay";
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { formatNumber, getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Film, ImageIcon, RefreshCw, Sparkles, Video } from "lucide-react";
@@ -364,7 +365,7 @@ export function DramaVisualPanel(props: {
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <Badge variant="secondary">{prompt.provider}</Badge>
                       <Badge variant="outline">v{prompt.version ?? 1}</Badge>
-                      <Badge variant={prompt.status === "failed" ? "destructive" : "outline"}>{prompt.status}</Badge>
+                      <Badge variant={prompt.status === "failed" ? "destructive" : "outline"}>{dramaProjectLabel("videoStatus", prompt.status)}</Badge>
                       {!isActiveVideoPrompt(prompt) ? <Badge variant="secondary">{uiI18n.t("historyVersions", {ns: "drama"})}</Badge> : null}
                       {prompt.providerTaskId ? <span className="text-muted-foreground"><UiText namespace="drama" messageKey="taskId" values={{providerTaskId: (prompt.providerTaskId)}} /></span> : null}
                     </div>
@@ -436,17 +437,6 @@ function isActiveBatch(job: DramaBatchJob | undefined): boolean {
   return job?.status === "pending" || job?.status === "running";
 }
 
-function batchStatusLabel(status: DramaBatchJob["status"]): string {
-  const labels: Record<DramaBatchJob["status"], string> = {
-    pending: "等待中",
-    running: "执行中",
-    paused: "已暂停",
-    done: "已完成",
-    failed: "有失败项",
-  };
-  return labels[status] ?? status;
-}
-
 function BatchJobStatus(props: {
   job: DramaBatchJob;
   title: string;
@@ -463,7 +453,7 @@ function BatchJobStatus(props: {
     <div className="rounded-md border p-3 text-sm">
       <div className="flex items-center justify-between gap-3">
         <div className="font-medium">{props.title}</div>
-        <Badge variant={props.job.status === "failed" ? "destructive" : "outline"}>{batchStatusLabel(props.job.status)}</Badge>
+        <Badge variant={props.job.status === "failed" ? "destructive" : "outline"}>{dramaProjectLabel("batchStatus", props.job.status)}</Badge>
       </div>
       <div className="mt-3 h-2 overflow-hidden rounded bg-muted">
         <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
@@ -536,7 +526,7 @@ function formatLocalTime(value: string | undefined): string {
     return "";
   }
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(getLocale());
 }
 
 function KeyframeHistory({ history }: { history: NonNullable<DramaShotKeyframeData["history"]> }) {
@@ -574,18 +564,18 @@ function KeyframeHistory({ history }: { history: NonNullable<DramaShotKeyframeDa
 }
 
 function formatCost(cost: DramaBatchCostBreakdown, amount: number): string {
-  return `${cost.currency} ${amount.toFixed(2)}`;
+  return `${cost.currency} ${formatNumber(amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function costUnitLabel(cost: DramaBatchCostBreakdown): string {
   const parts = [];
   if (cost.unit.costPerImage) {
-    parts.push(`图片 ${formatCost(cost, cost.unit.costPerImage)}/张`);
+    parts.push(uiI18n.t("completion.price.perImage", { ns: "drama", price: formatCost(cost, cost.unit.costPerImage) }));
   }
   if (cost.unit.costPerSecond) {
-    parts.push(`时长 ${formatCost(cost, cost.unit.costPerSecond)}/秒`);
+    parts.push(uiI18n.t("completion.price.perSecond", { ns: "drama", price: formatCost(cost, cost.unit.costPerSecond) }));
   }
-  return parts.length ? parts.join("，") : "未配置单价";
+  return parts.length ? parts.join(uiI18n.t("completion.price.separator", { ns: "drama" })) : uiI18n.t("completion.price.unavailable", { ns: "drama" });
 }
 
 function CostEstimate(props: { title: string; cost?: DramaBatchCostBreakdown; loading: boolean }) {
@@ -624,7 +614,7 @@ function VideoPromptDetails({ prompt, compact = false }: { prompt: DramaVideoPro
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Badge variant="secondary">{prompt.provider}</Badge>
             <Badge variant="outline">v{prompt.version ?? 1}</Badge>
-            <Badge variant={prompt.status === "failed" ? "destructive" : "outline"}>{prompt.status}</Badge>
+            <Badge variant={prompt.status === "failed" ? "destructive" : "outline"}>{dramaProjectLabel("videoStatus", prompt.status)}</Badge>
             {!isActiveVideoPrompt(prompt) ? <Badge variant="secondary">{uiI18n.t("historyVersions", {ns: "drama"})}</Badge> : null}
             {prompt.providerTaskId ? <span className="text-muted-foreground"><UiText namespace="drama" messageKey="taskId" values={{providerTaskId: (prompt.providerTaskId)}} /></span> : null}
           </div>
@@ -641,7 +631,7 @@ function VideoPromptDetails({ prompt, compact = false }: { prompt: DramaVideoPro
         <span><UiText namespace="drama" messageKey="versionLabel" values={{value1: (prompt.version ?? 1)}} /></span>
         <span><UiText namespace="drama" messageKey="aspectRatioLabel" values={{aspectRatio: (prompt.aspectRatio)}} /></span>
         {prompt.durationSec ? <span><UiText namespace="drama" messageKey="durationSeconds" values={{durationSec: (prompt.durationSec)}} /></span> : null}
-        {providerResult.status ? <span><UiText namespace="drama" messageKey="videoChannelStatus" values={{status: (providerResult.status)}} /></span> : null}
+        {providerResult.status ? <span><UiText namespace="drama" messageKey="videoChannelStatus" values={{status: dramaProjectLabel("videoStatus", providerResult.status)}} /></span> : null}
       </div>
       {resultUrl ? (
         <a

@@ -60,7 +60,7 @@ test("mobile primary nav keeps core beginner actions visible", () => {
       ["home", "/", "首页"],
       ["novels", "/novels", "小说"],
       ["creation", "/creative-hub", "创作"],
-      ["tasks", "/tasks", "任务"],
+      ["tasks", "/tasks", "运行记录"],
       ["more", "", "更多"],
     ],
   );
@@ -92,4 +92,22 @@ test("mobile more menu contains all non-primary registered pages", () => {
       "/settings",
     ],
   );
+});
+
+
+test("mobile navigation translates by stable route and group identities", async t => {
+  const { setLocale } = await import("../src/i18n/index.ts");
+  t.after(() => setLocale("zh-CN"));
+  await setLocale("zh-CN");
+  const primary = getMobilePrimaryNavItems();
+  const groups = getMobileMoreNavGroups();
+  await setLocale("en");
+  assert.equal(getMobilePageTitle("/tasks"), "Run history");
+  assert.equal(getMobilePageTitle("/unknown"), "More tools");
+  assert.equal(getMobilePageTitle("/novels/book-1/edit"), "Novel workspace");
+  assert.deepEqual(getMobilePrimaryNavItems().map(({key,to,group}) => ({key,to,group})), primary.map(({key,to,group}) => ({key,to,group})));
+  assert.deepEqual(getMobileMoreNavGroups().map(group => [group.key,group.items.map(item => [item.key,item.to,item.group])]), groups.map(group => [group.key,group.items.map(item => [item.key,item.to,item.group])]));
+  assert.equal(getMobileMoreNavGroups()[0].title, "Writing tools");
+  for (const item of getMobileMoreNavGroups().flatMap(group => group.items)) assert.doesNotMatch(item.label, /[\u4e00-\u9fff]/);
+  assert.equal(primary.find(item => item.key === "tasks").label, "运行记录");
 });

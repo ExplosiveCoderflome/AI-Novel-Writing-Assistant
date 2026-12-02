@@ -1,4 +1,7 @@
 export default {
+  "candidateCountLabel": "候选人数",
+  "candidateCountPlaceholder": "留空由 AI 根据故事推荐",
+  "candidateCountInvalid": "请输入正整数，或留空由 AI 推荐。",
   "characterCast": "角色阵容",
   "createdCharacters": "已建角色",
   "castTakingShape": "阵容已开始成形。",

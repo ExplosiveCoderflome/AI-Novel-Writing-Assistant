@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { formatDateTime, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -34,7 +34,7 @@ import {
   type ComicPanel,
 } from "@/api/comic";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
-import { ImageGenerationConfirmDialog } from "@/components/image/ImageGenerationConfirmDialog";
+import { ImageGenerationConfirmDialog, referenceImageKindLabel } from "@/components/image/ImageGenerationConfirmDialog";
 import { useImageGenerationFlow } from "@/components/image/useImageGenerationFlow";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
@@ -57,14 +57,6 @@ function parseImageData(
   }
 }
 
-const REF_KIND_LABEL: Record<string, string> = {
-  character_sheet: "三视图",
-  character_expression: "表情稿",
-  character_face: "面部裁剪",
-  asset: "资产",
-  scene: "场景",
-};
-
 const REF_KIND_COLOR: Record<string, string> = {
   character_sheet: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-700 dark:bg-sky-900/20 dark:text-sky-300",
   character_expression: "border-pink-200 bg-pink-50 text-pink-700 dark:border-pink-700 dark:bg-pink-900/20 dark:text-pink-300",
@@ -73,14 +65,23 @@ const REF_KIND_COLOR: Record<string, string> = {
   scene: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300",
 };
 
-const DENSITY_BADGE: Record<string, { label: string; className: string }> = {
-  low: { label: "低密度", className: "border-emerald-200 bg-emerald-50 text-emerald-700" },
-  medium: { label: "中密度", className: "border-sky-200 bg-sky-50 text-sky-700" },
-  high: { label: "高密度", className: "border-amber-200 bg-amber-50 text-amber-700" },
+const DENSITY_CLASSES = {
+  low: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  medium: "border-sky-200 bg-sky-50 text-sky-700",
+  high: "border-amber-200 bg-amber-50 text-amber-700",
 };
 
-function densityBadge(value: string | null | undefined): { label: string; className: string } {
-  return DENSITY_BADGE[value ?? ""] ?? { label: "未标注", className: "border-border bg-muted text-muted-foreground" };
+function densityBadge(value: ComicPanel["densityLevel"]) {
+  if (value && Object.hasOwn(DENSITY_CLASSES, value)) {
+    return { label: uiI18n.t(`presentation.panelDensity.${value}`, { ns: "comic" }), className: DENSITY_CLASSES[value] };
+  }
+  return { label: uiI18n.t("presentation.panelDensity.unmarked", { ns: "comic" }), className: "border-border bg-muted text-muted-foreground" };
+}
+
+const PANEL_TYPES = ["establishing", "close_up", "action", "reaction", "transition"] as const;
+
+function panelTypeLabel(type: ComicPanel["panelType"]) {
+  return PANEL_TYPES.includes(type) ? uiI18n.t(`presentation.panelType.${type}`, { ns: "comic" }) : type;
 }
 
 function parseLayoutData(raw: string | null | undefined): {
@@ -311,7 +312,7 @@ function StripView({
 
             <div className="flex items-center gap-2 bg-muted/20 px-3 py-1.5 text-xs text-muted-foreground">
               <span className="font-medium text-foreground"><UiText namespace="comic" messageKey="panelOrderLabel" values={{order: (panel.order)}} /></span>
-              <span className="opacity-60">{panel.panelType}</span>
+              <span className="opacity-60">{panelTypeLabel(panel.panelType)}</span>
               {panel.focus && <span className="flex-1 truncate">{panel.focus}</span>}
               <div className="ml-auto flex shrink-0 items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
                 {imageData.status !== "done" ? (
@@ -385,7 +386,7 @@ function PanelDetailDialog({
     onSuccess: (updatedPanel) => {
       onSaved(updatedPanel);
       setIsEditing(false);
-      toast.success("画面脚本已保存");
+      toast.success(uiI18n.t("presentation.panelScriptSaved", { ns: "comic" }));
     },
     onError: (e) => toast.error(String(e)),
   });
@@ -405,7 +406,7 @@ function PanelDetailDialog({
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <AppDialogContent
-        title={uiI18n.t("panelOrderTypeLabel", {ns: "comic", order: uiTextValue((panel.order), "template"), panelType: uiTextValue((panel.panelType), "template")})}
+        title={uiI18n.t("panelOrderTypeLabel", {ns: "comic", order: uiTextValue((panel.order), "template"), panelType: panelTypeLabel(panel.panelType)})}
         description={uiI18n.t("editPanelDescriptionHint", {ns: "comic"})}
         className="max-w-4xl"
         bodyClassName="p-0"
@@ -554,7 +555,7 @@ function PanelDetailDialog({
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {imageData.referenceImages.map((ref, i) => {
                     const kindStyle = REF_KIND_COLOR[ref.kind] ?? REF_KIND_COLOR.asset;
-                    const kindLabel = REF_KIND_LABEL[ref.kind] ?? ref.kind;
+                    const kindLabel = referenceImageKindLabel(ref.kind);
                     return (
                       <a
                         key={`${ref.url}-${i}`}
@@ -600,7 +601,7 @@ function PanelDetailDialog({
                     className="w-full resize-y rounded border bg-muted/60 px-2 py-1.5 text-xs leading-relaxed focus:outline-none"
                   />
                   {imageData.provider && (
-                    <div className="mt-1 text-[11px] text-muted-foreground"><UiText namespace="comic" messageKey="generatedImageProvider" values={{provider: (imageData.provider), value2: (imageData.generatedAt ? (" " + uiI18n.t("generatedAtSuffix", {ns: "comic", value1: uiTextValue((new Date(imageData.generatedAt).toLocaleString("zh-CN")), "template")})) : "")}} /></div>
+                    <div className="mt-1 text-[11px] text-muted-foreground"><UiText namespace="comic" messageKey="generatedImageProvider" values={{provider: (imageData.provider), value2: (imageData.generatedAt ? (" " + uiI18n.t("generatedAtSuffix", {ns: "comic", value1: uiTextValue((formatDateTime(imageData.generatedAt)), "template")})) : "")}} /></div>
                   )}
                 </>
               ) : (
@@ -781,7 +782,7 @@ export function PanelsGridPanel({ projectId, provider }: { projectId: string; pr
                     <span className={`rounded border px-1.5 py-0.5 text-[10px] ${density.className}`}>{density.label}</span>
                   </div>
                   <div className="mt-1 truncate">
-                    <span className="opacity-60">{panel.panelType}</span>
+                    <span className="opacity-60">{panelTypeLabel(panel.panelType)}</span>
                     {panel.focus ? <span className="ml-1">{panel.focus}</span> : null}
                   </div>
                 </div>

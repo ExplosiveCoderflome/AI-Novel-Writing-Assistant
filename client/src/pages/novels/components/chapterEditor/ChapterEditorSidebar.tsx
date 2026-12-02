@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation, formatNumber } from "@/i18n";
 import type { ReactNode } from "react";
 import type { Chapter, ChapterEditorDiagnosticCard, ChapterEditorWorkspaceResponse } from "@ai-novel/shared/types/novel";
 import { Lock, LockOpen, PanelLeftClose } from "lucide-react";
@@ -45,7 +45,7 @@ function MetaChip({ label, highlight = false }: { label: string; highlight?: boo
 }
 
 export default function ChapterEditorSidebar(props: ChapterEditorSidebarProps) {
-  useUiTranslation("chapterEditor");
+  const { t } = useUiTranslation(["chapterEditor", "directorNext"]);
   const { chapter, workspace } = props;
   const macro = workspace?.macroContext;
   const loading = props.workspaceStatus === "loading";
@@ -62,18 +62,18 @@ export default function ChapterEditorSidebar(props: ChapterEditorSidebarProps) {
         </div>
         <h2 className="text-lg font-semibold leading-7"><UiText namespace="chapterEditor" messageKey="chapter" values={{order: (chapter.order), value2: (chapter.title?.trim() || uiI18n.t("untitledChapter", {ns: "chapterEditor"}))}} /></h2>
         <div className="flex flex-wrap gap-2">
-          <MetaChip label={props.wordCount + (" " + uiI18n.t("characters2", {ns: "chapterEditor"}))} />
+          <MetaChip label={t("characters3", { value1: formatNumber(props.wordCount) })} />
           <MetaChip label={props.saveStatusLabel} />
           {props.provenanceLabel ? <MetaChip label={props.provenanceLabel} highlight={props.isLocked} /> : null}
-          <MetaChip label={loading ? uiI18n.t("aiIsAnalyzing", {ns: "chapterEditor"}) : (uiI18n.t("pending", {ns: "chapterEditor"}) + " ") + (workspace?.diagnosticCards.length ?? 0) + (" " + uiI18n.t("itemCountUnit", {ns: "chapterEditor"}))} />
+          <MetaChip label={loading ? uiI18n.t("aiIsAnalyzing", {ns: "chapterEditor"}) : t("pendingIssueCount", { count: workspace?.diagnosticCards.length ?? 0 })} />
         </div>
         {props.isLocked ? (
           <p role="status" className="text-xs leading-5 text-muted-foreground">
-            本章已锁定定稿，防止自动创作或误保存改写；解除锁定后可修改正文。
+            {t("proseThisChapterIsFinalizedAndLockedAutomaticWritinga49830", { ns: "directorNext" })}
           </p>
         ) : null}
         <div className="grid gap-2">
-          <Button size="sm" onClick={props.onSave} disabled={props.isLocked || !props.isDirty || props.isSaving} title={props.isLocked ? "本章已锁定定稿，请先解除锁定" : uiI18n.t("saveManuscriptCtrlCmdS", {ns: "chapterEditor"})} aria-keyshortcuts="Control+S Meta+S">
+          <Button size="sm" onClick={props.onSave} disabled={props.isLocked || !props.isDirty || props.isSaving} title={props.isLocked ? t("proseUnlockThisFinalizedChapterBeforeEditing", { ns: "directorNext" }) : uiI18n.t("saveManuscriptCtrlCmdS", {ns: "chapterEditor"})} aria-keyshortcuts="Control+S Meta+S">
             {props.isSaving ? uiI18n.t("savingEllipsis", {ns: "chapterEditor"}) : uiI18n.t("saveCtrlCmdS", {ns: "chapterEditor"})}
           </Button>
           {props.onToggleLock ? (
@@ -81,11 +81,11 @@ export default function ChapterEditorSidebar(props: ChapterEditorSidebarProps) {
               size="sm"
               variant={props.isLocked ? "outline" : "ghost"}
               disabled={props.isTogglingLock || props.isDirty || props.diagnosticsDisabled}
-              title={props.isDirty ? "请先保存或放弃当前草稿后再切换锁定状态" : undefined}
+              title={props.isDirty ? t("resolveDraftBeforeLockChange") : undefined}
               onClick={props.onToggleLock}
             >
               {props.isLocked ? <LockOpen aria-hidden="true" className="mr-1.5 size-3.5" /> : <Lock aria-hidden="true" className="mr-1.5 size-3.5" />}
-              {props.isTogglingLock ? "处理中..." : props.isLocked ? "解除锁定" : "锁定定稿"}
+              {props.isTogglingLock ? t("updatingLock") : props.isLocked ? t("proseUnlock", { ns: "directorNext" }) : t("proseFinalizeAndLock", { ns: "directorNext" })}
             </Button>
           ) : null}
           {props.onOpenChapterVersions ? <Button size="sm" variant="outline" onClick={props.onOpenChapterVersions}>{uiI18n.t("viewChapterVersions", {ns: "chapterEditor"})}</Button>

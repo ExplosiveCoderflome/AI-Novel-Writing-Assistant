@@ -303,13 +303,6 @@ export default function NovelTaskDrawer({
   )));
   const tokenUsage = task?.tokenUsage ?? null;
   const primaryAction = projection?.primaryAction ?? null;
-  const primaryActionLabel = (
-    (primaryAction?.type === "continue" || primaryAction?.type === "auto_execute_range")
-    && projection?.displayState === "needs_confirmation"
-    && projection.latestTask?.checkpointType !== "replan_required"
-  )
-    ? uiI18n.t("presentation.confirmAndContinue", {ns: "novelTaskDrawer"})
-    : primaryAction?.label;
   const runProjectedAction = (action: DirectorBookAutomationAction) => {
     actions.find((item) => item.id === action.type)?.onClick();
   };
@@ -621,7 +614,7 @@ export default function NovelTaskDrawer({
         <div className="space-y-2 border-t border-border/70 px-5 py-4">
           {primaryAction ? (
             <Button type="button" className="w-full" onClick={() => handleProjectionAction(primaryAction)}>
-              {primaryActionLabel || uiI18n.t("continue", {ns: "novelTaskDrawer"})}
+              {presentDirectorLabel(primaryAction) || uiI18n.t("continue", {ns: "novelTaskDrawer"})}
             </Button>
           ) : null}
           {task?.sourceRoute ? (

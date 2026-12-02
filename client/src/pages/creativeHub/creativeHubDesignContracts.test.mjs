@@ -75,7 +75,7 @@ test("Creative Hub interactive state exposes accessibility and disabled contract
   }
 
   assert.match(page, /workspaceActionDisabled/);
-  assert.match(page, /小说工作区切换失败，请重试/);
+  assert.match(page, /display\.bindError/);
   assert.match(page, /<CreativeHubConversation[\s\S]*?actionDisabled=\{workspaceActionDisabled\}/);
   assert.match(page, /<CreativeHubThreadList[\s\S]*?actionDisabled=\{threadNavigationDisabled\}/);
   const navigationPolicy = page.slice(
@@ -128,7 +128,7 @@ test("collapsed runtime cards keep technical identifiers inside expanded content
   const toolResult = read("components/CreativeHubToolResultCard.tsx");
   assert.match(source, /"underlyingExecutionRecordsCount"/);
   assert.doesNotMatch(source, /runId\.slice/);
-  assert.ok(source.indexOf("Run ID") > source.indexOf("{expanded ? ("));
+  assert.ok(source.indexOf("display.runIdLabel") > source.indexOf("{expanded ? ("));
   assert.doesNotMatch(toolCall, /工具调用 · \{props\.toolName\}/);
   assert.doesNotMatch(toolResult, /errorCode \?\? "失败"/);
   assert.ok(toolResult.indexOf('messageKey="errorCodeLabel"') > toolResult.indexOf("{expanded ? ("));

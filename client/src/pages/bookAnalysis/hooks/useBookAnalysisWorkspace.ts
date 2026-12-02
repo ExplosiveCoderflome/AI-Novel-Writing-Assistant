@@ -1,3 +1,4 @@
+import { i18n as uiI18n } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -161,7 +162,7 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
   const sourceChaptersError = sourceChaptersQuery.error instanceof Error
     ? sourceChaptersQuery.error.message
     : sourceChaptersQuery.error
-      ? "章节范围加载失败。"
+      ? uiI18n.t("display.rangeLoadError", {ns: "bookAnalysis"})
       : "";
   const versionOptions = sourceDocumentQuery.data?.data?.versions ?? [];
   const selectedPreset = useMemo(
@@ -270,7 +271,7 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
       const documentResponse = await exportNovelAsKnowledgeDocument(selectedDiagnosisNovelId);
       const document = documentResponse.data;
       if (!document) {
-        throw new Error("小说正文导出失败。");
+        throw new Error(uiI18n.t("display.exportError", {ns: "bookAnalysis"}));
       }
       const analysisResponse = await createBookAnalysis({
         documentId: document.id,
@@ -301,7 +302,7 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
       await queryClient.invalidateQueries({ queryKey: queryKeys.knowledge.documents("book-analysis-source") });
       await queryClient.invalidateQueries({ queryKey: queryKeys.knowledge.detail(result.document.id) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.bookAnalysis.list(listKey) });
-      toast.success("已导出小说正文并创建诊断拆书。");
+      toast.success(uiI18n.t("display.diagnosisCreated", {ns: "bookAnalysis"}));
     },
   });
 
@@ -581,13 +582,13 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
     },
     queryState: {
       analysesLoading: analysesQuery.isLoading,
-      analysesError: getQueryErrorMessage(analysesQuery.error, "拆书列表加载失败。"),
+      analysesError: getQueryErrorMessage(analysesQuery.error, uiI18n.t("display.listLoadError", {ns: "bookAnalysis"})),
       detailLoading: detailQuery.isLoading,
-      detailError: getQueryErrorMessage(detailQuery.error, "拆书详情加载失败。"),
+      detailError: getQueryErrorMessage(detailQuery.error, uiI18n.t("display.detailLoadError", {ns: "bookAnalysis"})),
       sourceLoading: sourceDocumentQuery.isLoading,
-      sourceError: getQueryErrorMessage(sourceDocumentQuery.error, "来源文档加载失败。"),
+      sourceError: getQueryErrorMessage(sourceDocumentQuery.error, uiI18n.t("display.sourceLoadError", {ns: "bookAnalysis"})),
       chaptersLoading: documentChaptersQuery.isLoading,
-      chaptersError: getQueryErrorMessage(documentChaptersQuery.error, "原文章节加载失败。"),
+      chaptersError: getQueryErrorMessage(documentChaptersQuery.error, uiI18n.t("display.chapterLoadError", {ns: "bookAnalysis"})),
     },
     setKeyword,
     setStatus,

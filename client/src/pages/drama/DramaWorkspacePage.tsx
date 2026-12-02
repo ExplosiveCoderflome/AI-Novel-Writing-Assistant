@@ -1,6 +1,6 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useMemo, useState } from "react";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { useMemo, useState, type ReactElement } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, BookOpenText, FileText, Layers3, Lightbulb, ListVideo, Plus, RefreshCw, Sparkles } from "lucide-react";
@@ -22,25 +22,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { getNovelList } from "@/api/novel/core";
-import { DRAMA_SOURCE_LABELS, DRAMA_TRACK_OPTIONS, dramaTrackLabel } from "./dramaDisplay";
+import { DRAMA_SOURCE_LABELS, DRAMA_TRACK_OPTIONS, dramaProjectLabel, dramaTrackLabel } from "./dramaDisplay";
 import SelectControl from "@/components/common/SelectControl";
 
-const WIZARD_STEPS = [
-  { key: "source", label: "来源" },
-  { key: "content", label: "内容" },
-  { key: "settings", label: "规格" },
-] as const;
-
-function statusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    draft: "素材准备",
-    strategized: "策略已生成",
-    outlined: "分集已生成",
-    scripting: "台本生成中",
-    completed: "已完成",
-  };
-  return labels[status] ?? status;
-}
+const WIZARD_STEPS = ["source", "content", "settings"] as const;
 
 function buildRecommendationDigest(form: {
   source: DramaSourceType;
@@ -114,7 +99,7 @@ function ProjectCard(props: {
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle className="text-lg leading-6">{props.project.title}</CardTitle>
             <Badge variant="secondary">{DRAMA_SOURCE_LABELS[props.project.source]}</Badge>
-            <Badge variant="outline">{statusLabel(props.project.status)}</Badge>
+            <Badge variant="outline">{dramaProjectLabel("status", props.project.status)}</Badge>
           </div>
           <CardDescription><UiText namespace="drama" messageKey="sourceAndEpisodeCount" values={{value1: (dramaTrackLabel(props.project.track)), targetEpisodes: (props.project.targetEpisodes)}} /></CardDescription>
         </div>
@@ -195,7 +180,7 @@ export default function DramaWorkspacePage() {
     mutationFn: (payload: CreateDramaProjectPayload) => createDramaProject(payload),
     onSuccess: async (response) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.drama.projects });
-      toast.success("短剧项目已创建。");
+      toast.success(<UiText namespace="drama" messageKey="completion.notice.projectCreated" />);
       if (response.data?.id) {
         navigate(`/drama/projects/${response.data.id}`);
         return;
@@ -224,7 +209,7 @@ export default function DramaWorkspacePage() {
       if (recommendation) {
         setTrackRecommendation(recommendation);
         setForm((current) => ({ ...current, track: recommendation.recommendedTrack }));
-        toast.success("已推荐适合的短剧赛道。");
+        toast.success(<UiText namespace="drama" messageKey="completion.notice.trackReady" />);
       }
     },
   });
@@ -232,7 +217,7 @@ export default function DramaWorkspacePage() {
   const runProjectAction = async (
     project: DramaProject,
     action: (projectId: string) => Promise<unknown>,
-    successMessage: string,
+    successMessage: ReactElement,
   ) => {
     setBusyProjectId(project.id);
     try {
@@ -251,15 +236,15 @@ export default function DramaWorkspacePage() {
     }
     if (stepIndex === 1) {
       if (form.source === "novel_import" && !form.sourceRef.trim()) {
-        toast.error("请选择要改编的小说。");
+        toast.error(<UiText namespace="drama" messageKey="completion.notice.novelRequired" />);
         return false;
       }
       if (form.source === "original" && !form.inspiration.trim()) {
-        toast.error("请填写原创灵感。");
+        toast.error(<UiText namespace="drama" messageKey="completion.notice.ideaRequired" />);
         return false;
       }
       if (form.source === "text_import" && !form.rawText.trim()) {
-        toast.error("请粘贴要整理的文本。");
+        toast.error(<UiText namespace="drama" messageKey="completion.notice.textRequired" />);
         return false;
       }
     }
@@ -278,19 +263,19 @@ export default function DramaWorkspacePage() {
       return;
     }
     if (!form.title.trim()) {
-      toast.error("请先填写短剧项目名。");
+      toast.error(<UiText namespace="drama" messageKey="completion.notice.projectTitleRequired" />);
       return;
     }
     if (form.source === "novel_import" && !form.sourceRef.trim()) {
-      toast.error("请选择要改编的小说。");
+      toast.error(<UiText namespace="drama" messageKey="completion.notice.novelRequired" />);
       return;
     }
     if (form.source === "original" && !form.inspiration.trim()) {
-      toast.error("请填写原创灵感。");
+      toast.error(<UiText namespace="drama" messageKey="completion.notice.ideaRequired" />);
       return;
     }
     if (form.source === "text_import" && !form.rawText.trim()) {
-      toast.error("请粘贴要整理的文本。");
+      toast.error(<UiText namespace="drama" messageKey="completion.notice.textRequired" />);
       return;
     }
     createMutation.mutate(buildCreatePayload(form));
@@ -324,12 +309,12 @@ export default function DramaWorkspacePage() {
             <div className="grid grid-cols-3 gap-2">
               {WIZARD_STEPS.map((step, index) => (
                 <button
-                  key={step.key}
+                  key={step}
                   type="button"
                   className={`rounded-md border px-3 py-2 text-sm ${stepIndex === index ? "border-primary bg-primary/5 font-medium" : "text-muted-foreground"}`}
                   onClick={() => setStepIndex(index)}
                 >
-                  {index + 1}. {step.label}
+                  {index + 1}. {uiI18n.t(`completion.wizard.${step}`, { ns: "drama" })}
                 </button>
               ))}
             </div>
@@ -542,12 +527,12 @@ export default function DramaWorkspacePage() {
                 key={project.id}
                 project={project}
                 busyProjectId={busyProjectId}
-                onAssemble={(item) => void runProjectAction(item, assembleDramaSourceBundle, "短剧素材已整理。")}
-                onStrategy={(item) => void runProjectAction(item, generateDramaStrategy, "短剧策略已生成。")}
+                onAssemble={(item) => void runProjectAction(item, assembleDramaSourceBundle, <UiText namespace="drama" messageKey="completion.notice.sourceReady" />)}
+                onStrategy={(item) => void runProjectAction(item, generateDramaStrategy, <UiText namespace="drama" messageKey="completion.notice.strategyReady" />)}
                 onOutline={(item) => void runProjectAction(
                   item,
                   (projectId) => generateDramaOutline(projectId, { startOrder: 1, count: 12 }),
-                  "前 12 集分集已生成。",
+                  <UiText namespace="drama" messageKey="completion.notice.outlineReady" />,
                 )}
               />
             ))}

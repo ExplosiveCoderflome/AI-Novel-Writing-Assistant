@@ -59,7 +59,7 @@ export default function WorldHandbookEditor(props: {
   onOpenOverview: () => void;
   onOpenAdvanced: () => void;
 }) {
-  useUiTranslation("worlds");
+  const { t } = useUiTranslation("worlds");
   const {
     initialPayload, draft, setDraft,
     savePending,
@@ -83,14 +83,14 @@ export default function WorldHandbookEditor(props: {
       return structure ? { structure, bindingSupport: base.bindingSupport } : current;
     });
   };
-  const [actionError, setActionError] = useState("");
+  const [actionError, setActionError] = useState<"backfillFailed" | "saveFailed" | "generationFailed" | null>(null);
   const [activeAiSection, setActiveAiSection] = useState<WorldStructureSectionKey>("profile");
   const [editingSection, setEditingSection] = useState<EditableHandbookSection | null>(null);
 
   if (!draftStructure || !draftBindingSupport) {
     return (
       <section className="flex min-h-56 flex-col items-center justify-center rounded-3xl bg-muted/20 px-6 text-center">
-          {actionError ? <p role="alert" className="text-sm text-destructive">{actionError}</p> : null}
+          {actionError ? <p role="alert" className="text-sm text-destructive">{t(`completion.handbook.${actionError}`)}</p> : null}
           <BookOpen className="h-6 w-6 text-muted-foreground/60" aria-hidden="true" />
           <div className="mt-3 font-medium">{uiI18n.t("loadingWorldHandbook", {ns: "worlds"})}</div>
           <div className="mt-1 text-sm leading-6 text-muted-foreground">{uiI18n.t("askAiToOrganizeYourExistingSettingsIntoA", {ns: "worlds"})}</div>
@@ -98,12 +98,12 @@ export default function WorldHandbookEditor(props: {
             className="mt-4 rounded-full"
             variant="outline"
             onClick={async () => {
-              setActionError("");
+              setActionError(null);
               try {
                 const result = await onBackfill();
                 if (result) setDraft(result);
               } catch {
-                setActionError("整理失败，请重试。");
+                setActionError("backfillFailed");
               }
             }}
             disabled={backfillPending}
@@ -115,28 +115,28 @@ export default function WorldHandbookEditor(props: {
   }
 
   const saveDraft = async () => {
-    setActionError("");
+    setActionError(null);
     try {
       await onSave(draftStructure, draftBindingSupport);
     } catch {
-      setActionError("手册保存失败，修改已保留，可以重新保存。");
+      setActionError("saveFailed");
     }
   };
 
   const generateSection = async () => {
-    setActionError("");
+    setActionError(null);
     try {
       const result = await onGenerate(activeAiSection, draftStructure, draftBindingSupport);
       if (result) setDraft(result);
     } catch {
-      setActionError("生成失败，手册内容已保留，请重试。");
+      setActionError("generationFailed");
     }
   };
 
   return (
     <fieldset disabled={savePending || generatePending} className="min-w-0 space-y-6">
-        {actionError ? <p role="alert" className="text-sm text-destructive">{actionError}</p> : null}
-        {draft ? <p role="status" className="text-sm text-muted-foreground">手册有未保存的修改。切换标签后可以回来继续编辑。</p> : null}
+        {actionError ? <p role="alert" className="text-sm text-destructive">{t(`completion.handbook.${actionError}`)}</p> : null}
+        {draft ? <p role="status" className="text-sm text-muted-foreground">{t("completion.handbook.unsaved")}</p> : null}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="text-xl font-semibold tracking-tight">{uiI18n.t("organizeWorldHandbook", {ns: "worlds"})}</h2>

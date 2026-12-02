@@ -35,23 +35,23 @@ function formatToolLabel(toolName: string): string {
     case "list_book_analyses":
     case "list_writing_formulas":
     case "list_base_characters":
-      return "读取创作资料";
+      return uiI18n.t("display.readMaterials", {ns: "creativeHub"});
     case "create_novel":
     case "select_novel_workspace":
     case "bind_world_to_novel":
-      return "更新小说工作区";
+      return uiI18n.t("display.updateWorkspace", {ns: "creativeHub"});
     case "generate_world_for_novel":
     case "generate_novel_characters":
     case "generate_story_bible":
     case "generate_novel_outline":
     case "generate_structured_outline":
     case "sync_chapters_from_structured_outline":
-      return "生成小说资产";
+      return uiI18n.t("display.generateAssets", {ns: "creativeHub"});
     case "start_full_novel_pipeline":
     case "get_novel_production_status":
     case "preview_pipeline_run":
     case "queue_pipeline_run":
-      return "推进整本写作";
+      return uiI18n.t("display.advanceWriting", {ns: "creativeHub"});
     case "get_task_failure_reason":
     case "get_run_failure_reason":
     case "get_index_failure_reason":
@@ -59,13 +59,13 @@ function formatToolLabel(toolName: string): string {
     case "explain_generation_blocker":
     case "explain_world_conflict":
     case "failure_diagnostic":
-      return "诊断创作问题";
+      return uiI18n.t("display.diagnoseProblem", {ns: "creativeHub"});
     case "get_chapter_content":
     case "get_chapter_content_by_order":
     case "summarize_chapter_range":
-      return "读取章节内容";
+      return uiI18n.t("display.readChapter", {ns: "creativeHub"});
     default:
-      return "执行创作辅助操作";
+      return uiI18n.t("display.assistWriting", {ns: "creativeHub"});
   }
 }
 
@@ -108,9 +108,9 @@ export default function CreativeHubInlineToolCall(props: ToolCallMessagePartProp
 
   if (props.toolName === "approval_gate") {
     const approvalDisabled = inlineControls.approvalPending || inlineControls.actionDisabled;
-    const title = typeof args.title === "string" ? args.title : "等待审批";
-    const summary = typeof args.summary === "string" ? args.summary : "当前高影响操作等待确认。";
-    const targetType = typeof args.targetType === "string" ? args.targetType : inlineControls.interrupt?.targetType ?? "未知目标";
+    const title = typeof args.title === "string" ? args.title : uiI18n.t("display.approvalWait", {ns: "creativeHub"});
+    const summary = typeof args.summary === "string" ? args.summary : uiI18n.t("display.approvalHint", {ns: "creativeHub"});
+    const targetType = typeof args.targetType === "string" ? args.targetType : inlineControls.interrupt?.targetType ?? uiI18n.t("display.unknownTarget", {ns: "creativeHub"});
     const targetId = typeof args.targetId === "string" ? args.targetId : inlineControls.interrupt?.targetId ?? "-";
     return (
       <div
@@ -213,7 +213,7 @@ export default function CreativeHubInlineToolCall(props: ToolCallMessagePartProp
         <div className="mt-3">
           <CreativeHubToolResultCard
             toolName={props.toolName}
-            summary={artifact.summary ?? resultText ?? "工具已返回结果。"}
+            summary={artifact.summary ?? resultText ?? uiI18n.t("display.toolReturned", {ns: "creativeHub"})}
             success={success}
             output={artifact.output}
             errorCode={artifact.errorCode}

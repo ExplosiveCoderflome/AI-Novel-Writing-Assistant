@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { presentErrorMessage, getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download, ImageIcon, Loader2, Mic2, Save, UserRound, Video } from "lucide-react";
@@ -71,18 +71,8 @@ function buildDraft(character: DramaCharacter): DramaCharacterAssetInput {
 }
 
 function assetCompleteness(draft: DramaCharacterAssetInput) {
-  const items = [
-    { key: "screenRole", label: "出镜功能", done: Boolean(draft.screenRole.trim()) },
-    { key: "audienceRead", label: "观众识别", done: Boolean(draft.audienceRead.trim()) },
-    { key: "visualAnchor", label: "造型锚点", done: Boolean(draft.visualAnchor.trim()) },
-    { key: "voiceAnchor", label: "表演锚点", done: Boolean(draft.voiceAnchor.trim()) },
-    { key: "lineRule", label: "台词规则", done: Boolean(draft.lineRule.trim()) },
-  ];
-  return {
-    items,
-    done: items.filter((item) => item.done).length,
-    total: items.length,
-  };
+  const fields = ["screenRole", "audienceRead", "visualAnchor", "voiceAnchor", "lineRule"] as const;
+  return { done: fields.filter(key => draft[key].trim()).length, total: fields.length };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -101,7 +91,7 @@ function CharacterImagesBlock(props: {
   onRefresh: () => void;
 }) {
   useUiTranslation("drama");
-  const [sheet, setSheet] = useState<DramaCharacterPortraitData>(() =>
+  const [sheet, setSheet] = useState<DramaCharacterPortraitData & { missingResult?: true; requestError?: Error }>(() =>
     parsePortrait(props.character.portraitData),
   );
   const [busy, setBusy] = useState(false);
@@ -153,10 +143,10 @@ function CharacterImagesBlock(props: {
             selectedProvider || undefined,
             overrides,
           );
-          setSheet(result.data ?? { status: "error", error: "无结果" });
+          setSheet(result.data ?? { status: "error", missingResult: true });
           return result;
         } catch (error) {
-          setSheet({ status: "error", error: error instanceof Error ? error.message : "生成失败" });
+          setSheet({ status: "error", requestError: error instanceof Error ? error : undefined });
           throw error;
         } finally {
           setBusy(false);
@@ -218,7 +208,7 @@ function CharacterImagesBlock(props: {
           ) : sheet.status === "error" ? (
             <div className="flex flex-col items-center gap-1 px-4 text-center">
               <ImageIcon className="h-5 w-5 text-destructive" />
-              <span className="text-xs text-destructive">{sheet.error ?? uiI18n.t("generationFailed", {ns: "drama"})}</span>
+              <span className="text-xs text-destructive">{sheet.requestError ? presentErrorMessage(sheet.requestError) : sheet.error ?? uiI18n.t(sheet.missingResult ? "completion.portraitMissing" : "generationFailed", { ns: "drama" })}</span>
             </div>
           ) : (
             <div className="flex flex-col items-center gap-1">
@@ -263,7 +253,7 @@ function formatLocalTime(value: string | undefined): string {
     return "";
   }
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(getLocale());
 }
 
 function CharacterImageHistory({ history }: { history: NonNullable<DramaCharacterPortraitData["history"]> }) {

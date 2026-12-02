@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -31,21 +31,12 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import SelectControl from "@/components/common/SelectControl";
 
-const SCENE_TYPE_LABELS: Record<SceneType, string> = {
-  interior: "室内",
-  exterior: "室外",
-  landscape: "风景",
-  abstract: "抽象",
-  other: "其他",
-};
+const SCENE_TYPES = ["interior", "exterior", "landscape", "abstract", "other"] as const satisfies readonly SceneType[];
+const BIBLE_FIELDS = ["palette", "keyElements", "materials", "ambiance", "layout"] as const satisfies readonly (keyof SceneBible)[];
 
-const BIBLE_FIELDS: Array<{ key: keyof SceneBible; label: string; placeholder: string }> = [
-  { key: "palette", label: "主色板", placeholder: "如：暗金与朱红" },
-  { key: "keyElements", label: "标志元素", placeholder: "如：盘龙石柱、悬空匾额、青铜香炉" },
-  { key: "materials", label: "材质", placeholder: "如：石材、木雕、金属" },
-  { key: "ambiance", label: "氛围光照", placeholder: "如：幽暗烛光" },
-  { key: "layout", label: "空间结构", placeholder: "如：纵深对称，高台居中" },
-];
+function sceneTypeLabel(type: SceneType) {
+  return SCENE_TYPES.includes(type) ? uiI18n.t(`presentation.sceneType.${type}`, { ns: "comic" }) : type;
+}
 
 function parseBible(raw: string | null): SceneBible {
   if (!raw) return {};
@@ -105,7 +96,7 @@ function SceneList({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{scene.name}</p>
                     <p className="mt-0.5 text-[10px] text-muted-foreground">
-                      {SCENE_TYPE_LABELS[scene.sceneType]}
+                      {sceneTypeLabel(scene.sceneType)}
                       {hasSheet && <span className="ml-1.5 text-primary">{uiI18n.t("hasReferenceSheet", {ns: "comic"})}</span>}
                     </p>
                   </div>
@@ -143,7 +134,7 @@ function SceneDetail({
 
   const saveMut = useMutation({
     mutationFn: () => updateComicScene(scene.id, { name: name.trim(), sceneType, bible }),
-    onSuccess: () => { onChanged(); toast.success("场景已保存"); },
+    onSuccess: () => { onChanged(); toast.success(uiI18n.t("presentation.sceneSaved", { ns: "comic" })); },
     onError: (e) => toast.error(String(e)),
   });
 
@@ -186,8 +177,8 @@ function SceneDetail({
             value={sceneType}
             onChange={(e) => setSceneType(e.target.value as SceneType)}
           >
-            {Object.entries(SCENE_TYPE_LABELS).map(([v, l]) => (
-              <option key={v} value={v}>{l}</option>
+            {SCENE_TYPES.map((type) => (
+              <option key={type} value={type}>{sceneTypeLabel(type)}</option>
             ))}
           </SelectControl>
         </div>
@@ -208,13 +199,13 @@ function SceneDetail({
           <p className="text-sm font-medium">{uiI18n.t("sceneBible", {ns: "comic"})}</p>
           <p className="text-xs text-muted-foreground">{uiI18n.t("sceneBibleDescription", {ns: "comic"})}</p>
           {BIBLE_FIELDS.map((field) => (
-            <div key={field.key} className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">{field.label}</label>
+            <div key={field} className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground">{uiI18n.t(`presentation.sceneFields.${field}.label`, { ns: "comic" })}</label>
               <input
                 className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs"
-                placeholder={field.placeholder}
-                value={bible[field.key] ?? ""}
-                onChange={(e) => setBible((b) => ({ ...b, [field.key]: e.target.value }))}
+                placeholder={uiI18n.t(`presentation.sceneFields.${field}.placeholder`, { ns: "comic" })}
+                value={bible[field] ?? ""}
+                onChange={(e) => setBible((b) => ({ ...b, [field]: e.target.value }))}
               />
             </div>
           ))}

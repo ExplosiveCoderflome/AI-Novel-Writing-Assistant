@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { BookAnalysisDetail } from "@ai-novel/shared/types/bookAnalysis";
 import { Columns2, Pencil, WandSparkles } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -15,7 +15,7 @@ function formatTokenCount(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return "0";
   }
-  return new Intl.NumberFormat("zh-CN").format(Math.max(0, Math.round(value)));
+  return formatNumber(Math.max(0, Math.round(value)));
 }
 
 interface ToolbarPendingState {

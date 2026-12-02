@@ -1,5 +1,6 @@
+import { presentDirectorLabel } from "@/lib/directorPresentation";
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { localizeMessage, presentUiFeedback, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -36,7 +37,7 @@ import { AutoDirectorFollowUpDetailPanel } from "./components/AutoDirectorFollow
 import { AutoDirectorFollowUpListPanel } from "./components/AutoDirectorFollowUpList";
 import { AutoDirectorFollowUpOverviewCards } from "./components/AutoDirectorFollowUpOverview";
 import { reconcileSelectedTaskIds, resolveFollowUpSelectedTaskId, type FollowUpTaskOverride } from "./selectionState";
-import { resolveFollowUpOverviewPresentation } from "./followUpPresentation";
+import { followUpText, resolveFollowUpOverviewPresentation } from "./followUpPresentation";
 import { toast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import {
@@ -104,12 +105,7 @@ function shouldConfirmAction(action: AutoDirectorAction): boolean {
   if (!action.requiresConfirm) {
     return false;
   }
-  return window.confirm(`确认执行“${action.label}”？`);
-}
-
-function formatActionFeedbackMessage(message: string, fallback: string): string {
-  const trimmed = message.trim();
-  return trimmed || fallback;
+  return window.confirm(followUpText("confirmAction", { label: presentDirectorLabel(action) }));
 }
 
 function parseEnumParam<T extends string>(value: string | null, candidates: readonly T[]): T | "" {
@@ -265,7 +261,7 @@ export default function AutoDirectorFollowUpCenterPage() {
     }),
     onSuccess: async (response) => {
       await invalidateFollowUps();
-      toast.success(formatActionFeedbackMessage(response.message ?? "", "操作已提交"));
+      toast.success(localizeMessage(response.uiMessage, response.message?.trim() || followUpText("submitted")));
     },
   });
 
@@ -280,7 +276,7 @@ export default function AutoDirectorFollowUpCenterPage() {
     }),
     onSuccess: async (response) => {
       await invalidateFollowUps();
-      toast.success(formatActionFeedbackMessage(response.message ?? "", "批量操作已提交"));
+      toast.success(localizeMessage(response.uiMessage, response.message?.trim() || followUpText("batchSubmitted")));
       setSelectedDirectorTaskIds([]);
     },
   });
@@ -292,7 +288,7 @@ export default function AutoDirectorFollowUpCenterPage() {
         queryKeys.autoDirectorFollowUps.detail(directorTaskId),
         response,
       );
-      toast.success("校验结果已刷新。");
+      toast.success(followUpText("validated"));
     },
   });
 
@@ -405,20 +401,20 @@ export default function AutoDirectorFollowUpCenterPage() {
     recommendedSection,
   } = resolveFollowUpOverviewPresentation(overview);
   const overviewErrorMessage = overviewQuery.error instanceof Error
-    ? overviewQuery.error.message
-    : overviewQuery.isError ? "导演跟进摘要读取失败，请重试。" : null;
+    ? presentUiFeedback(overviewQuery.error)
+    : overviewQuery.isError ? followUpText("overviewError") : null;
   const listErrorMessage = listQuery.error instanceof Error
-    ? listQuery.error.message
-    : listQuery.isError ? "导演跟进列表读取失败，请重试。" : null;
+    ? presentUiFeedback(listQuery.error)
+    : listQuery.isError ? followUpText("listError") : null;
   const detailErrorMessage = detailQuery.error instanceof Error
-    ? detailQuery.error.message
-    : detailQuery.isError ? "导演跟进详情读取失败，请重试。" : null;
+    ? presentUiFeedback(detailQuery.error)
+    : detailQuery.isError ? followUpText("detailError") : null;
 
   return (
     <div className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpPageRoot}>
       <WorkspaceHeader
         icon={ShieldAlert}
-        context="自动导演"
+        context={followUpText("director")}
         title={uiI18n.t("directorFollowUpCenter", {ns: "autoDirectorFollowUps"})}
         description={uiI18n.t("followUpCenterDescription", {ns: "autoDirectorFollowUps"})}
         meta={(
@@ -453,7 +449,7 @@ export default function AutoDirectorFollowUpCenterPage() {
           tone="danger"
           title={uiI18n.t("reloadDirectorFollowUps", {ns: "autoDirectorFollowUps"})}
           description={overviewErrorMessage}
-          consequence="只重新读取跟进摘要，不会执行恢复、重试或重规划。"
+          consequence={followUpText("reloadHint")}
           action={<Button size="sm" variant="outline" onClick={() => void overviewQuery.refetch()}>{uiI18n.t("reload", {ns: "autoDirectorFollowUps"})}</Button>}
         />
       ) : (
@@ -470,7 +466,7 @@ export default function AutoDirectorFollowUpCenterPage() {
               : progressCount > 0
                 ? uiI18n.t("autoProgressHint", {ns: "autoDirectorFollowUps"})
                 : uiI18n.t("futureFollowUpHint", {ns: "autoDirectorFollowUps"})}
-          consequence={recommendedSection ? "只切换跟进分区，不会自动执行导演动作。" : undefined}
+          consequence={recommendedSection ? followUpText("switchHint") : undefined}
           action={recommendedSection ? (
             <Button size="sm" variant={criticalCount > 0 ? "destructive" : "outline"} onClick={() => handleSectionChange(recommendedSection)}>{uiI18n.t("viewRecommendedSection", {ns: "autoDirectorFollowUps"})}</Button>
           ) : undefined}

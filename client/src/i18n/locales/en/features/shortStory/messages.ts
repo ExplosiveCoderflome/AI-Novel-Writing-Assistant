@@ -52,7 +52,7 @@ export default {
   "affectedScope": "Affected scope",
   "ending": "Ending",
   "coreIntent": "Core intent",
-  "endingPlan": "Ending plan:",
+  "endingPlan": "Ending plan: ",
   "storyFactsToPreserve": "Story facts to preserve",
   "confirmToGenerateTheRevisionTheManuscriptUpdatesWhen": "Confirm to generate the revision. The manuscript updates when all changes are ready. Close this preview to keep the current text.",
   "keepTheCurrentText": "Keep the current text",

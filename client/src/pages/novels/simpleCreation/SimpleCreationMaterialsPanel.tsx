@@ -34,7 +34,7 @@ function ResourceCard(props: {
 export default function SimpleCreationMaterialsPanel({
   materials,
 }: SimpleCreationMaterialsPanelProps) {
-  useUiTranslation("simpleCreation");
+  const { t } = useUiTranslation("simpleCreation");
   const sellingPoint = materials.story.coreSellingPoint
     || materials.description
     || uiI18n.t("presentation.aiIsPreparingTheNovelDirection", {ns: "simpleCreation"});
@@ -103,7 +103,9 @@ export default function SimpleCreationMaterialsPanel({
               ))}
               {materials.characters.length > 6 ? (
                 <button type="button" aria-expanded={showAllCharacters} className="text-sm font-medium text-primary hover:underline" onClick={() => setShowAllCharacters(value => !value)}>
-                  {showAllCharacters ? "收起角色名单" : `查看全部 ${materials.characters.length} 位角色`}
+                  {showAllCharacters
+                    ? t("presentation.collapseCharacterList")
+                    : t("presentation.showAllCharacters", { quantity: formatNumber(materials.characters.length) })}
                 </button>
               ) : null}
             </div>

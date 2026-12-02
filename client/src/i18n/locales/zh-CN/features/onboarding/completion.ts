@@ -1,0 +1,18 @@
+export default {
+  "deepseekTip": "推荐 DeepSeek Flash，兼顾中文长篇质量与响应速度",
+  "ollamaTip": "使用本机模型，不要求 API Key",
+  "openaiTip": "适合通用规划、正文与结构化任务",
+  "configuredTip": "已有配置，可以直接检测并设为全局默认",
+  "unconfiguredTip": "配置后可用于整条小说生产链",
+  "modelsFound": "找到 {{count, number}} 个可用模型。",
+  "modelsFound_one": "找到 {{count, number}} 个可用模型。",
+  "modelsFound_other": "找到 {{count, number}} 个可用模型。",
+  "noModelsReturned": "接口没有返回模型列表，可以手动填写。",
+  "fetchFailed": "获取模型列表失败，可以手动填写模型名称。",
+  "chooseProvider": "选择厂商",
+  "connectModel": "连接模型",
+  "testConnection": "检测完成",
+  "shareIdea": "说想法",
+  "chooseDirection": "选择方向",
+  "readFirstChapter": "阅读首章",
+} as const;

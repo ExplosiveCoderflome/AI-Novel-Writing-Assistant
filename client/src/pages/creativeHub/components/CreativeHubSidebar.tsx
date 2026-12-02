@@ -46,30 +46,30 @@ interface CreativeHubSidebarProps {
 }
 
 function bindingStatusLabel(value: string | null | undefined): string {
-  return value?.trim() ? "已绑定" : "未绑定";
+  return value?.trim() ? uiI18n.t("display.linked", {ns: "creativeHub"}) : uiI18n.t("display.unlinked", {ns: "creativeHub"});
 }
 
 function pipelineStatusLabel(status: string | null | undefined): string {
-  if (status === "queued") return "等待执行";
-  if (status === "running") return "执行中";
-  if (status === "succeeded") return "已完成";
-  if (status === "failed") return "执行失败";
-  if (status === "cancelled") return "已取消";
-  return "未启动";
+  if (status === "queued") return uiI18n.t("display.queuedStatus", {ns: "creativeHub"});
+  if (status === "running") return uiI18n.t("display.busy", {ns: "creativeHub"});
+  if (status === "succeeded") return uiI18n.t("display.completed", {ns: "creativeHub"});
+  if (status === "failed") return uiI18n.t("display.failedRun", {ns: "creativeHub"});
+  if (status === "cancelled") return uiI18n.t("display.cancelled", {ns: "creativeHub"});
+  return uiI18n.t("display.notStarted", {ns: "creativeHub"});
 }
 
 function turnStatusLabel(status: CreativeHubTurnSummary["status"]): string {
   switch (status) {
     case "succeeded":
-      return "已完成";
+      return uiI18n.t("display.completed", {ns: "creativeHub"});
     case "interrupted":
-      return "待确认";
+      return uiI18n.t("display.pendingStatusLabel", {ns: "creativeHub"});
     case "failed":
-      return "失败";
+      return uiI18n.t("display.failed", {ns: "creativeHub"});
     case "cancelled":
-      return "已取消";
+      return uiI18n.t("display.cancelled", {ns: "creativeHub"});
     case "running":
-      return "进行中";
+      return uiI18n.t("display.inProgress", {ns: "creativeHub"});
     default:
       return status;
   }
@@ -78,15 +78,15 @@ function turnStatusLabel(status: CreativeHubTurnSummary["status"]): string {
 function threadStatusLabel(status: CreativeHubThread["status"] | undefined): string {
   switch (status) {
     case "busy":
-      return "执行中";
+      return uiI18n.t("display.busy", {ns: "creativeHub"});
     case "interrupted":
-      return "待处理";
+      return uiI18n.t("display.attention", {ns: "creativeHub"});
     case "error":
-      return "异常";
+      return uiI18n.t("display.errorStatus", {ns: "creativeHub"});
     case "idle":
-      return "空闲";
+      return uiI18n.t("display.idleStatus", {ns: "creativeHub"});
     default:
-      return "未初始化";
+      return uiI18n.t("display.uninitialized", {ns: "creativeHub"});
   }
 }
 
@@ -111,68 +111,68 @@ function buildBlockerCardData(input: {
 }) {
   if (input.interrupt) {
     return {
-      title: "当前阻塞",
+      title: uiI18n.t("display.blocker", {ns: "creativeHub"}),
       summary: input.interrupt.summary,
       details: [
-        `等待确认: ${input.interrupt.title}`,
-        input.interrupt.targetType ? `目标类型: ${input.interrupt.targetType}` : "",
+        uiI18n.t("display.pendingItem", {ns: "creativeHub", title: input.interrupt.title}),
+        input.interrupt.targetType ? uiI18n.t("display.targetType", {ns: "creativeHub", type: input.interrupt.targetType}) : "",
       ].filter(Boolean),
       tone: "border-warning/30 bg-warning/5 text-foreground",
-      actionLabel: "查看待确认项",
+      actionLabel: uiI18n.t("display.viewPending", {ns: "creativeHub"}),
       actionPrompt: "总结当前待确认的创作决策，并说明推荐处理方式",
     };
   }
 
   if (input.diagnostics?.failureSummary) {
     return {
-      title: "当前风险",
+      title: uiI18n.t("display.risk", {ns: "creativeHub"}),
       summary: input.diagnostics.failureSummary,
       details: [
-        input.diagnostics.failureCode ? `错误码: ${input.diagnostics.failureCode}` : "",
-        input.diagnostics.recoveryHint ? `恢复建议: ${input.diagnostics.recoveryHint}` : "",
+        input.diagnostics.failureCode ? uiI18n.t("display.errorCode", {ns: "creativeHub", code: input.diagnostics.failureCode}) : "",
+        input.diagnostics.recoveryHint ? uiI18n.t("display.recoveryHint", {ns: "creativeHub", hint: input.diagnostics.recoveryHint}) : "",
       ].filter(Boolean),
       tone: "border-destructive/30 bg-destructive/5 text-foreground",
-      actionLabel: "生成恢复方案",
+      actionLabel: uiI18n.t("display.recoveryPlan", {ns: "creativeHub"}),
       actionPrompt: input.diagnostics.recoveryHint || "分析当前失败原因并给出恢复步骤",
     };
   }
 
   if (input.productionStatus?.failureSummary) {
     return {
-      title: "当前阻塞",
+      title: uiI18n.t("display.blocker", {ns: "creativeHub"}),
       summary: input.productionStatus.failureSummary,
       details: [
         input.productionStatus.recoveryHint ? `恢复建议: ${input.productionStatus.recoveryHint}` : "",
-        `当前阶段: ${input.productionStatus.currentStage}`,
+        uiI18n.t("display.stage", {ns: "creativeHub", stage: input.productionStatus.currentStage}),
       ].filter(Boolean),
       tone: "border-destructive/30 bg-destructive/5 text-foreground",
-      actionLabel: "查看当前阻塞",
+      actionLabel: uiI18n.t("display.viewBlocker", {ns: "creativeHub"}),
       actionPrompt: input.productionStatus.recoveryHint || "分析当前生产阻塞和正式处理入口",
     };
   }
 
   if (input.latestTurnSummary?.status === "interrupted") {
     return {
-      title: "当前关注点",
+      title: uiI18n.t("display.focus", {ns: "creativeHub"}),
       summary: input.latestTurnSummary.nextSuggestion,
       details: [
-        `阶段: ${input.latestTurnSummary.currentStage}`,
-        `状态: ${turnStatusLabel(input.latestTurnSummary.status)}`,
+        uiI18n.t("display.turnStage", {ns: "creativeHub", stage: input.latestTurnSummary.currentStage}),
+        uiI18n.t("display.turnStatus", {ns: "creativeHub", status: turnStatusLabel(input.latestTurnSummary.status)}),
       ],
       tone: "border-info/30 bg-info/5 text-foreground",
-      actionLabel: "查看建议",
+      actionLabel: uiI18n.t("display.viewAdvice", {ns: "creativeHub"}),
       actionPrompt: `解释当前建议和正式入口：${input.latestTurnSummary.nextSuggestion}`,
     };
   }
 
   return {
-    title: "当前状态",
-    summary: "当前没有需要处理的状态问题，可以查看小说进度或执行记录。",
+    title: uiI18n.t("display.statusTitle", {ns: "creativeHub"}),
+    summary: uiI18n.t("display.statusHint", {ns: "creativeHub"}),
     details: input.latestTurnSummary?.nextSuggestion
-      ? [`建议下一步: ${input.latestTurnSummary.nextSuggestion}`]
+      ? [uiI18n.t("display.nextSuggestion", {ns: "creativeHub", suggestion: input.latestTurnSummary.nextSuggestion})]
       : [],
     tone: "border-border bg-muted/20 text-foreground",
-    actionLabel: input.latestTurnSummary?.nextSuggestion ? "查看建议" : undefined,
+    actionLabel: input.latestTurnSummary?.nextSuggestion ? uiI18n.t("display.viewAdvice", {ns: "creativeHub"}) : undefined,
     actionPrompt: input.latestTurnSummary?.nextSuggestion
       ? `解释当前建议和正式入口：${input.latestTurnSummary.nextSuggestion}`
       : undefined,
@@ -255,7 +255,7 @@ export default function CreativeHubSidebar({
                   setIsBindingNovel(true);
                   void Promise.resolve(onNovelChange(novelId))
                     .catch((error: unknown) => {
-                      toast.error(error instanceof Error ? error.message : "小说工作区切换失败，请重试。");
+                      toast.error(error instanceof Error ? error.message : uiI18n.t("display.bindError", {ns: "creativeHub"}));
                     })
                     .finally(() => setIsBindingNovel(false));
                 }}
@@ -422,10 +422,10 @@ export default function CreativeHubSidebar({
 
             <div className="space-y-2 rounded-md border border-border bg-muted/20 p-3">
               <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("modelRouting", {ns: "creativeHub"})}</div>
-              <DebugRow label="Provider" value={modelSummary.provider} />
-              <DebugRow label="Model" value={modelSummary.model} />
-              <DebugRow label="Temperature" value={String(modelSummary.temperature)} />
-              <DebugRow label="Max tokens" value={modelSummary.maxTokens != null ? String(modelSummary.maxTokens) : "默认"} />
+              <DebugRow label={uiI18n.t("display.providerLabel", {ns: "creativeHub"})} value={modelSummary.provider} />
+              <DebugRow label={uiI18n.t("display.modelLabel", {ns: "creativeHub"})} value={modelSummary.model} />
+              <DebugRow label={uiI18n.t("display.temperatureLabel", {ns: "creativeHub"})} value={String(modelSummary.temperature)} />
+              <DebugRow label={uiI18n.t("display.tokensLabel", {ns: "creativeHub"})} value={modelSummary.maxTokens != null ? String(modelSummary.maxTokens) : uiI18n.t("display.defaultValue", {ns: "creativeHub"})} />
             </div>
 
             {latestTurnSummary ? (

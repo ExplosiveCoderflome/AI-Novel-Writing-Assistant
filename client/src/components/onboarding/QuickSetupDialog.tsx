@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, presentErrorMessage, presentUiFeedback, useTranslation as useUiTranslation, type UiFeedback } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -64,20 +64,21 @@ const EMPTY_FORM: SetupForm = {
 };
 
 function providerDescription(provider: QuickSetupProviderOption): string {
-  if (provider.id === "deepseek") return "推荐 DeepSeek Flash，兼顾中文长篇质量与响应速度";
-  if (provider.id === "ollama") return "使用本机模型，不要求 API Key";
-  if (provider.id === "openai") return "适合通用规划、正文与结构化任务";
-  return provider.configured ? "已有配置，可以直接检测并设为全局默认" : "配置后可用于整条小说生产链";
+  const t = uiI18n.getFixedT(null, "onboarding");
+  if (provider.id === "deepseek") return t("completion.deepseekTip");
+  if (provider.id === "ollama") return t("completion.ollamaTip");
+  if (provider.id === "openai") return t("completion.openaiTip");
+  return t(provider.configured ? "completion.configuredTip" : "completion.unconfiguredTip");
 }
 
 export default function QuickSetupDialog(props: QuickSetupDialogProps) {
-  useUiTranslation("onboarding");
+  const { t } = useUiTranslation("onboarding");
   const queryClient = useQueryClient();
   const llmStore = useLLMStore();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [form, setForm] = useState<SetupForm>(EMPTY_FORM);
   const [customModels, setCustomModels] = useState<string[]>([]);
-  const [customModelsMessage, setCustomModelsMessage] = useState("");
+  const [customModelsMessage, setCustomModelsMessage] = useState<UiFeedback>("");
   const [showAllProviderChoices, setShowAllProviderChoices] = useState(false);
 
   useEffect(() => {
@@ -158,12 +159,14 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
     onSuccess: (response) => {
       const models = response.data?.models ?? [];
       setCustomModels(models);
-      setCustomModelsMessage(models.length > 0 ? `找到 ${models.length} 个可用模型。` : "接口没有返回模型列表，可以手动填写。");
+      setCustomModelsMessage(models.length > 0
+        ? { key: "onboarding:completion.modelsFound", params: { count: models.length } }
+        : { key: "onboarding:completion.noModelsReturned" });
       setForm((current) => ({ ...current, model: current.model.trim() || models[0] || "" }));
     },
     onError: (error) => {
       setCustomModels([]);
-      setCustomModelsMessage(error instanceof Error ? error.message : "获取模型列表失败，可以手动填写模型名称。");
+      setCustomModelsMessage(error instanceof Error ? error : { key: "onboarding:completion.fetchFailed" });
     },
   });
 
@@ -271,9 +274,9 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
       >
         <div className="mb-6 grid grid-cols-3 gap-2">
           {[
-            { index: 1, label: "选择厂商" },
-            { index: 2, label: "连接模型" },
-            { index: 3, label: "检测完成" },
+            { index: 1, label: t("completion.chooseProvider") },
+            { index: 2, label: t("completion.connectModel") },
+            { index: 3, label: t("completion.testConnection") },
           ].map((item) => (
             <div key={item.index} className={cn(
               "rounded-lg border px-3 py-2 text-xs",
@@ -373,7 +376,7 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
         ) : step === 2 ? (
           <div className="space-y-5">
             <div>
-              <h3 className="font-semibold">{form.providerKind === "custom" ? uiI18n.t("addThirdPartyProvider", {ns: "onboarding"}) : uiI18n.t("connectProvider", {ns: "onboarding", value1: uiTextValue((selectedProvider?.name ?? uiI18n.t("modelProviderLabel", {ns: "onboarding"})), "template")})}</h3>
+              <h3 className="font-semibold">{form.providerKind === "custom" ? t("addThirdPartyProvider") : t("connectProvider", { value1: selectedProvider?.name ?? t("modelProviderLabel") })}</h3>
               <p className="mt-1 text-sm text-muted-foreground">{uiI18n.t("apiKeyStorageNote", {ns: "onboarding"})}</p>
               {form.providerKind === "custom" ? (
                 <p className="mt-1 text-xs text-muted-foreground">{uiI18n.t("customProviderSavedSeparately", {ns: "onboarding"})}</p>
@@ -404,7 +407,7 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
                 <Button type="button" variant="outline" size="sm" onClick={() => previewMutation.mutate()} disabled={!form.baseURL.trim() || previewMutation.isPending}>
                   {previewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ServerCog className="h-4 w-4" />}
                   {uiI18n.t("fetchModelList", {ns: "onboarding"})}</Button>
-                {customModelsMessage ? <span className="text-xs text-muted-foreground">{customModelsMessage}</span> : null}
+                {customModelsMessage ? <span className="text-xs text-muted-foreground">{presentUiFeedback(customModelsMessage)}</span> : null}
               </div>
             ) : null}
             {modelOptions.length > 0 ? (
@@ -457,9 +460,9 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
                     <h3 className="mt-2 text-xl font-semibold tracking-tight">{uiI18n.t("startFromStoryIdea", {ns: "onboarding"})}</h3>
                     <p className="mt-2 text-sm leading-6 text-muted-foreground">{uiI18n.t("aiSuggestsDirections", {ns: "onboarding"})}</p>
                     <div className="mt-4 grid gap-2 sm:grid-cols-3">
-                      {["说想法", "选择方向", "阅读首章"].map((label, index) => (
-                        <div key={label} className="rounded-xl border bg-background/80 px-3 py-2.5 text-sm font-medium">
-                          <span className="mr-2 text-primary">{index + 1}</span>{label}
+                      {(["completion.shareIdea", "completion.chooseDirection", "completion.readFirstChapter"] as const).map((key, index) => (
+                        <div key={key} className="rounded-xl border bg-background/80 px-3 py-2.5 text-sm font-medium">
+                          <span className="mr-2 text-primary">{index + 1}</span>{t(key)}
                         </div>
                       ))}
                     </div>
@@ -474,7 +477,7 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
                 <div>
                   <div className="text-lg font-semibold">{uiI18n.t("modelCheckFailed", {ns: "onboarding"})}</div>
                   <div className="mt-2 max-w-lg text-sm leading-6 text-destructive">
-                    {completeMutation.error instanceof Error ? completeMutation.error.message : uiI18n.t("checkApiSettingsRetry", {ns: "onboarding"})}
+                    {completeMutation.error instanceof Error ? presentErrorMessage(completeMutation.error) : uiI18n.t("checkApiSettingsRetry", {ns: "onboarding"})}
                   </div>
                 </div>
               </>

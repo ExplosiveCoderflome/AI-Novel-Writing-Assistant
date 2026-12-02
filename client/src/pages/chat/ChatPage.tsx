@@ -470,8 +470,8 @@ export default function ChatPage() {
 
   return (
     <WorkspaceColumns layoutId="chat" className="grid min-h-[70vh] gap-4 lg:workspace-split"
-      left={{ label: "调整会话列表宽度", initial: "240px", min: 144 }}
-      right={{ label: "调整运行详情宽度", initial: "360px", min: 212 }}>
+      left={{ label: uiI18n.t("completion.chatListWidth", { ns: "layout" }), initial: "240px", min: 144 }}
+      right={{ label: uiI18n.t("completion.runDetailsWidth", { ns: "layout" }), initial: "360px", min: 212 }}>
       <Card>
         <CardHeader>
           <CardTitle className="text-base">{uiI18n.t("sessionList", {ns: "chat"})}</CardTitle>

@@ -34,17 +34,10 @@ interface BookAnalysisCharacterAppearancePanelProps {
 
 const COVERAGE_MARKS = [25, 50, 75, 100];
 const SNAPSHOT_PAGE_SIZE = 12;
-const IMAGE_STATUS_TEXT: Record<string, string> = {
-  queued: "排队中",
-  running: "生成中",
-  succeeded: "生成成功",
-  failed: "生成失败",
-  cancelled: "已取消",
-};
 
 function formatJsonSummary(value: Record<string, unknown> | null | undefined): string {
   if (!value || Object.keys(value).length === 0) {
-    return "暂无稳定特征";
+    return uiI18n.t("display.noTraits", {ns: "bookAnalysis"});
   }
   return Object.entries(value)
     .slice(0, 6)
@@ -366,7 +359,7 @@ export default function BookAnalysisCharacterAppearancePanel({
       ) : null}
       {activeTask ? (
         <div className="rounded-xl bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-          {uiI18n.t("currentImageTaskLabel", {ns: "bookAnalysis"})}{IMAGE_STATUS_TEXT[activeTask.status] ?? activeTask.status}
+          {uiI18n.t("currentImageTaskLabel", {ns: "bookAnalysis"})}{uiI18n.t(`display.imageStatus.${activeTask.status}`, { ns: "bookAnalysis", defaultValue: activeTask.status })}
           <TaskRecordActions kind="image_generation" id={activeTask.id} status={activeTask.status} title={uiI18n.t("characterAppearanceImageGeneration", {ns: "bookAnalysis"})} allowStop allowDelete={false} />
           {activeTask.error ? <span className="ml-2 text-destructive">{activeTask.error}</span> : null}
         </div>

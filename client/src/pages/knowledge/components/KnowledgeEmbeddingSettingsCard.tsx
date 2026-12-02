@@ -187,7 +187,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                   onValueChange={(value) => setForm((prev) => ({ ...prev, embeddingModel: value }))}
                   options={modelOptions.map((model) => ({ value: model }))}
                   placeholder={uiI18n.t("selectEmbeddingModel", {ns: "knowledge"})}
-                  searchPlaceholder="搜索 Embedding 模型"
+                  searchPlaceholder={uiI18n.t("completion.searchModels", { ns: "knowledge" })}
                   emptyText={uiI18n.t("noMatchingEmbeddingModels", {ns: "knowledge"})}
                 />
               ) : null}
@@ -229,8 +229,8 @@ export default function KnowledgeEmbeddingSettingsCard({
           <div className="text-xs leading-5 text-muted-foreground">{uiI18n.t("embeddingConnectionScopeNote", {ns: "knowledge"})}</div>
           <ConnectionTestControl
             input={embeddingTestInput}
-            label="测试向量模型连接"
-            hint="生成一个测试向量，可能产生少量用量；仅同源地址复用已存 Key，更换来源请填写新 Key。测试不保存设置。"
+            label={uiI18n.t("completion.embeddingTest", { ns: "knowledge" })}
+            hint={uiI18n.t("completion.embeddingHint", { ns: "knowledge" })}
             disabled={isSaving || !form.embeddingProvider.trim() || !form.embeddingModel.trim()}
             runTest={testEmbeddingConnection}
           />
@@ -262,7 +262,7 @@ export default function KnowledgeEmbeddingSettingsCard({
               <div className="flex items-center justify-between gap-2">
                 <div className="text-sm font-medium">{uiI18n.t("vectorStoreApiKey", {ns: "knowledge"})}</div>
                 <Badge variant="secondary" className={`border-0 font-normal ${form.qdrantApiKeyConfigured ? "bg-success/10 text-success" : "bg-muted/60"}`}>
-                  {form.qdrantApiKeyConfigured ? "Key 已配置" : uiI18n.t("notSet", {ns: "knowledge"})}
+                  {form.qdrantApiKeyConfigured ? uiI18n.t("completion.keyConfigured", { ns: "knowledge" }) : uiI18n.t("notSet", {ns: "knowledge"})}
                 </Badge>
               </div>
               <Input
@@ -293,8 +293,8 @@ export default function KnowledgeEmbeddingSettingsCard({
           </div>
           <ConnectionTestControl
             input={qdrantTestInput}
-            label="测试向量数据库连接"
-            hint="检查就绪和集合读取权限，不写入资料、不保存设置；仅同源地址复用已存 Key，勾选清除 Key 时按无密钥测试。"
+            label={uiI18n.t("completion.qdrantTest", { ns: "knowledge" })}
+            hint={uiI18n.t("completion.qdrantHint", { ns: "knowledge" })}
             disabled={isSaving || !form.qdrantUrl.trim()}
             runTest={testQdrantConnection}
           />
@@ -330,8 +330,8 @@ export default function KnowledgeEmbeddingSettingsCard({
                       collectionMode: value as "auto" | "manual",
                     }))}
                   options={[
-                    { value: "auto", label: "自动生成" },
-                    { value: "manual", label: "手动指定" },
+                    { value: "auto", label: uiI18n.t("completion.autoName", { ns: "knowledge" }) },
+                    { value: "manual", label: uiI18n.t("completion.manualName", { ns: "knowledge" }) },
                   ]}
                 />
 
@@ -373,8 +373,8 @@ export default function KnowledgeEmbeddingSettingsCard({
                       autoReindexOnChange: value === "true",
                     }))}
                   options={[
-                    { value: "true", label: "开启" },
-                    { value: "false", label: "关闭" },
+                    { value: "true", label: uiI18n.t("completion.on", { ns: "knowledge" }) },
+                    { value: "false", label: uiI18n.t("completion.off", { ns: "knowledge" }) },
                   ]}
                 />
 
@@ -401,8 +401,8 @@ export default function KnowledgeEmbeddingSettingsCard({
                       enabled: value === "true",
                     }))}
                   options={[
-                    { value: "true", label: "启用" },
-                    { value: "false", label: "暂停" },
+                    { value: "true", label: uiI18n.t("completion.enabled", { ns: "knowledge" }) },
+                    { value: "false", label: uiI18n.t("completion.paused", { ns: "knowledge" }) },
                   ]}
                 />
 

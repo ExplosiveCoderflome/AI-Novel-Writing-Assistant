@@ -25,7 +25,7 @@ import { CharacterImageDialog } from "./components/CharacterImageDialog";
 type EditableBaseCharacter = Omit<BaseCharacter, "id" | "createdAt" | "updatedAt">;
 
 export default function CharacterLibrary() {
-  useUiTranslation("characters");
+  const { t } = useUiTranslation("characters");
   const queryClient = useQueryClient();
   const [imageDialogOpen, setImageDialogOpen] = useState(false);
   const [selectedImageCharacter, setSelectedImageCharacter] = useState<BaseCharacter | null>(null);
@@ -155,7 +155,7 @@ export default function CharacterLibrary() {
   };
 
   const handleDeleteCharacter = (character: BaseCharacter) => {
-    const confirmed = window.confirm(`确认删除角色「${character.name}」？此操作不可恢复。`);
+    const confirmed = window.confirm(t("presentation.confirmDelete", { name: character.name }));
     if (!confirmed) {
       return;
     }
@@ -166,7 +166,7 @@ export default function CharacterLibrary() {
     <div className="space-y-5">
       <AssetLibraryHeader
         icon={UsersRound}
-        context="跨小说复用资产"
+        context={t("presentation.context")}
         title={uiI18n.t("basicCharacterLibrary", {ns: "characters"})}
         description={uiI18n.t("characterLibraryDescription", {ns: "characters"})}
         actions={(
@@ -181,15 +181,15 @@ export default function CharacterLibrary() {
         items={[
           {
             key: "characters",
-            label: "可复用角色",
+            label: t("presentation.reusable"),
             value: characterListQuery.isPending || characterListQuery.isError ? "—" : characters.length,
             detail: characterListQuery.isPending
-              ? "正在读取角色资产"
+              ? t("presentation.loading")
               : characterListQuery.isError
-                ? "重新加载后查看"
+                ? t("presentation.reload")
                 : characters.length > 0
-                  ? "可在小说筹备和角色补充时继续使用"
-                  : "创建后即可用于新小说",
+                  ? t("presentation.reuseHint")
+                  : t("presentation.emptyHint"),
             icon: LibraryBig,
             tone: characterListQuery.isPending || characterListQuery.isError
               ? "neutral"
@@ -197,16 +197,16 @@ export default function CharacterLibrary() {
           },
           {
             key: "categories",
-            label: "角色类型",
+            label: t("presentation.categories"),
             value: characterListQuery.isPending || characterListQuery.isError ? "—" : categoryCount,
-            detail: "按主角、配角等角色定位整理",
+            detail: t("presentation.categoryHint"),
             icon: UsersRound,
           },
           {
             key: "images",
-            label: "已有形象资料",
+            label: t("presentation.portraits"),
             value: characterListQuery.isPending || characterListQuery.isError ? "—" : characterWithImageCount,
-            detail: "至少保存一张角色形象图",
+            detail: t("presentation.portraitHint"),
             icon: ImageIcon,
             tone: characterListQuery.isPending || characterListQuery.isError
               ? "neutral"
@@ -214,9 +214,9 @@ export default function CharacterLibrary() {
           },
           {
             key: "incomplete",
-            label: "待补核心资料",
+            label: t("presentation.incomplete"),
             value: characterListQuery.isPending || characterListQuery.isError ? "—" : incompleteCharacterCount,
-            detail: "缺少性格、背景或成长轨迹",
+            detail: t("presentation.incompleteHint"),
             icon: CircleAlert,
             tone: characterListQuery.isPending || characterListQuery.isError
               ? "neutral"

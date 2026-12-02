@@ -1,3 +1,4 @@
+import { bookAnalysisSectionTitle } from "../presentation/sectionTitle";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
@@ -114,7 +115,7 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
       <CardHeader className="px-1 pb-4 pt-2 sm:px-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <CardTitle>{section.title}</CardTitle>
+            <CardTitle>{bookAnalysisSectionTitle(section)}</CardTitle>
             <Badge variant="secondary" className="border-0 bg-muted/65 font-normal">
               <span className={`mr-1.5 h-1.5 w-1.5 rounded-full ${section.status === "succeeded" ? "bg-success" : "bg-muted-foreground/50"}`} />
               {unselectedSection ? uiI18n.t("notSelectedThisRun", {ns: "bookAnalysis"}) : hasResultAnomaly ? uiI18n.t("abnormalResultStatus", {ns: "bookAnalysis"}) : formatStatus(section.status)}

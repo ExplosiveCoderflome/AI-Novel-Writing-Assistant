@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { feedbackFromResponse, i18n as uiI18n, presentUiFeedback, useTranslation as useUiTranslation, type UiFeedback } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
@@ -29,10 +29,10 @@ function clampMinutes(value: number, min: number, max: number): number {
 }
 
 export default function StyleEngineRuntimeSettingsCard() {
-  useUiTranslation("settingsPages");
+  const { t } = useUiTranslation("settingsPages");
   const queryClient = useQueryClient();
   const [timeoutMinutes, setTimeoutMinutes] = useState("10");
-  const [feedback, setFeedback] = useState("");
+  const [feedback, setFeedback] = useState<UiFeedback>("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const settingsQuery = useQuery({
@@ -60,11 +60,11 @@ export default function StyleEngineRuntimeSettingsCard() {
         styleExtractionTimeoutMs: minutes * MS_PER_MINUTE,
       }),
     onSuccess: async (response) => {
-      setFeedback(response.message ?? "写法引擎运行设置保存成功。");
+      setFeedback(feedbackFromResponse(response, { key: "settingsPages:completion.styleSaved" }));
       await queryClient.invalidateQueries({ queryKey: queryKeys.settings.styleEngineRuntime });
     },
     onError: (error) => {
-      setFeedback(error instanceof Error ? error.message : "写法引擎运行设置保存失败。");
+      setFeedback(error instanceof Error ? error : { key: "settingsPages:completion.styleSaveFailed" });
     },
   });
 
@@ -74,19 +74,22 @@ export default function StyleEngineRuntimeSettingsCard() {
     && parsedMinutes <= limits.maxMinutes;
   const modeOptions = [
     {
-      label: "快速检测",
+      id: "quick",
+      label: t("completion.styleQuick"),
       value: limits.minMinutes,
-      description: "适合短文本或快速确认样本文风是否可提取。",
+      description: t("completion.styleQuickHint"),
     },
     {
-      label: "稳定推荐",
+      id: "recommended",
+      label: t("completion.styleRecommended"),
       value: clampMinutes(limits.defaultMinutes, limits.minMinutes, limits.maxMinutes),
-      description: "适合大多数写法提取任务，等待时间和异常发现更均衡。",
+      description: t("completion.styleRecommendedHint"),
     },
     {
-      label: "长文提取",
+      id: "long",
+      label: t("completion.styleLong"),
       value: limits.maxMinutes,
-      description: "适合长篇原文或较慢模型，给提取过程更充足时间。",
+      description: t("completion.styleLongHint"),
     },
   ];
 
@@ -105,7 +108,7 @@ export default function StyleEngineRuntimeSettingsCard() {
             const active = parsedMinutes === mode.value;
             return (
               <button
-                key={mode.label}
+                key={mode.id}
                 type="button"
                 className={cn(
                   "min-w-0 rounded-md border p-3 text-left transition-colors",
@@ -169,7 +172,7 @@ export default function StyleEngineRuntimeSettingsCard() {
           </div>
         ) : null}
 
-        {feedback ? <div className={`text-sm text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>{feedback}</div> : null}
+        {feedback ? <div className={`text-sm text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>{presentUiFeedback(feedback)}</div> : null}
       </CardContent>
     </Card>
   );

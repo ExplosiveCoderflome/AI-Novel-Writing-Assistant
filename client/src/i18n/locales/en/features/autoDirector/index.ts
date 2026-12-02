@@ -1,2 +1,3 @@
 import messages from "./messages.ts";
-export default {...messages} as const;
+import cockpit from "./cockpit.ts";
+export default { ...messages, cockpit } as const;

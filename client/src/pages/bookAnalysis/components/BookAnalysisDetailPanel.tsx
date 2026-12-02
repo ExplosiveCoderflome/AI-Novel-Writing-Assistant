@@ -1,5 +1,6 @@
+import { bookAnalysisSectionTitle } from "../presentation/sectionTitle";
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type {
@@ -43,7 +44,7 @@ function formatTokenCount(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return "0";
   }
-  return new Intl.NumberFormat("zh-CN").format(Math.max(0, Math.round(value)));
+  return formatNumber(Math.max(0, Math.round(value)));
 }
 
 function hasMeaningfulStructuredValue(value: unknown): boolean {
@@ -295,7 +296,7 @@ export default function BookAnalysisDetailPanel(props: BookAnalysisDetailPanelPr
       {invalidSucceededSections.length > 0 ? (
         <div className="rounded-md border border-warning/30 bg-warning/5 p-3 text-sm text-warning" role="alert">
           <div className="font-medium">{uiI18n.t("resultGenerationError", {ns: "bookAnalysis"})}</div>
-          <div className="mt-1"><UiText namespace="bookAnalysis" messageKey="sectionNoReadableContent" values={{value1: (invalidSucceededSections.map((section) => section.title).join("、"))}} /></div>
+          <div className="mt-1"><UiText namespace="bookAnalysis" messageKey="sectionNoReadableContent" values={{value1: (invalidSucceededSections.map(bookAnalysisSectionTitle).join(uiI18n.t("display.listSeparator", {ns: "bookAnalysis"})))}} /></div>
         </div>
       ) : null}
 
@@ -436,7 +437,7 @@ export default function BookAnalysisDetailPanel(props: BookAnalysisDetailPanelPr
                 <TabsList className="flex h-auto w-full flex-wrap justify-start gap-x-5 gap-y-1 rounded-none border-b border-border/40 bg-transparent p-0">
                   {selectedAnalysis.sections.map((section) => (
                     <TabsTrigger key={section.sectionKey} value={section.sectionKey} className="gap-2 rounded-none border-b-2 border-transparent bg-transparent px-0 pb-3 pt-2 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
-                      <span>{section.title}</span>
+                      <span>{bookAnalysisSectionTitle(section)}</span>
                       <span className="text-xs text-muted-foreground">
                         {section.frozen
                           ? isUnselectedBookAnalysisSection(section) ? uiI18n.t("notSelectedThisRun", {ns: "bookAnalysis"}) : uiI18n.t("frozenStatus", {ns: "bookAnalysis"})

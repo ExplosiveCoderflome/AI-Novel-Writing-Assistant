@@ -1,3 +1,4 @@
+import { nodeStyles } from "./support/nodeStyles.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -14,6 +15,9 @@ test("prompt controls translate while saved instructions, tokens, context and mo
       stdin: { resolveDir: root, loader: "tsx", contents: `
 import React from 'react';import {renderToStaticMarkup} from 'react-dom/server';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {setLocale} from './src/i18n';
+import {MemoryRouter} from 'react-router-dom';
+import PromptWorkbenchPage from './src/pages/promptWorkbench/PromptWorkbenchPage';
+import {PromptEditorShell} from './src/pages/promptWorkbench/components/PromptEditorShell';
 import {PromptBodyEditor} from './src/pages/promptWorkbench/components/PromptBodyEditor';
 import {PromptCatalogSidebar} from './src/pages/promptWorkbench/components/PromptCatalogSidebar';
 import {ContextInjectionPanel} from './src/pages/promptWorkbench/components/ContextInjectionPanel';
@@ -30,6 +34,8 @@ const result={prompt,outputType:'text',outputText:'模型原始中文产出',out
 const cachedGuard=promptUiError('selectNovelToApply');
 const cachedApiError=Object.assign(new Error('旧中文系统提示'),{response:{status:400,data:{error:'旧中文系统提示',uiMessage:{key:'promptWorkbench:presentation.feedback.selectPromptToSave'}}}});
 export async function render(locale,count=1){await setLocale(locale);const before=JSON.stringify({prompt,preview,result});const values=cachedSections.map(section=>[section.slotKey,section.value,section.persistedValue,section.source]);const noop=()=>{};const client=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:Infinity}}});const wrap=node=>renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);return {
+ management:wrap(<MemoryRouter><PromptWorkbenchPage/></MemoryRouter>),
+ shell:wrap(<PromptEditorShell prompt={{...prompt,management:{slotScope:"global"}}} scope="global" entrypoint="manual_test" selectedNovelId="" novels={[]} selectedChapterId="" chapters={[]} bodyPanel={<p>{instruction}</p>} contextPanel={<p>用户中文上下文</p>} runBar={null}/>),
  body:wrap(<PromptBodyEditor prompt={prompt} sections={cachedSections} preview={preview} reconcile={null} reconcileMap={{}} showReconcile={false} onSlotChange={noop} onSlotReset={noop} onApplyOfficialSlots={noop} onKeepSlots={noop} onContextSelect={noop}/>),
  catalog:wrap(<PromptCatalogSidebar keyword="" onKeywordChange={noop} prompts={[prompt]} selectedKey={prompt.key} isLoading={false} isFetching={false} onSelect={noop} onRefresh={noop} onManagePlatforms={noop}/>),
  context:wrap(<ContextInjectionPanel preview={{...preview,context:{...preview.context,blocks:Array.from({length:count},(_,index)=>({...preview.context.blocks[0],id:index?'block-'+index:'block-original'}))}}} selectedBlockId="block-original" onSelectBlock={noop}/>),
@@ -37,12 +43,18 @@ export async function render(locale,count=1){await setLocale(locale);const befor
  result:wrap(<PromptTestRunResultPanel result={result}/>),guardMessage:cachedGuard.message,apiMessage:presentPromptFeedback(cachedApiError),rawMessage:presentPromptFeedback(new Error('模型原始中文错误')),sourceLabel:cachedSections[0].sourceLabel,values,roundTrip:serializeEditorValueToTemplate(parseTemplateToEditorValue(instruction)),unchanged:JSON.stringify({prompt,preview,result})===before};}
 ` },
       bundle: true, platform: "node", format: "esm", packages: "external", jsx: "automatic",
-      alias: { "@": path.join(root, "src") }, define: { "import.meta.env": "{}" }, outfile: output, logLevel: "silent",
+      alias: { "@": path.join(root, "src") }, define: { "import.meta.env": "{}" }, plugins: [nodeStyles], outfile: output, logLevel: "silent",
     });
     const { render } = await import(pathToFileURL(output).href);
     const en = await render("en");
     assert.match(en.catalog, /Prompt workbench/);
     assert.match(en.catalog, /保存的中文提示词名/);
+    assert.match(en.management, /aria-label="Prompt management views"/);
+    assert.match(en.management, /Writing workflow/);
+    assert.match(en.management, /All prompts/);
+    assert.match(en.shell, /Applies to all novels/);
+    assert.match(en.shell, /aria-label="Resize the references panel"/);
+    assert.match(en.shell, /用户中文写作要求/);
     assert.match(en.body, /Main adjustments/);
     assert.match(en.body, /用户中文写作要求，保留 {{context.book_contract}} 和 {{input.chapterTitle}}/);
     assert.match(en.context, /Book contract/);
@@ -61,6 +73,8 @@ export async function render(locale,count=1){await setLocale(locale);const befor
     assert.equal(en.rawMessage, "模型原始中文错误");
     assert.ok(en.unchanged);
     const zh = await render("zh-CN");
+    assert.match(zh.management, /aria-label="提示词管理视图"/);
+    assert.match(zh.shell, /应用范围：所有小说/);
     assert.match(zh.catalog, /提示词工作台/);
     assert.match(zh.body, /主要调整/);
     assert.match(zh.context, /全书合约/);

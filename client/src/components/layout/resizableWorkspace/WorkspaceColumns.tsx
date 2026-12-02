@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, type CSSProperties, type HTMLAttributes } from "react";
 import "./workspaceColumns.css";
+import { i18n, useTranslation, formatNumber } from "@/i18n";
 
 type Side = "left" | "right";
 type Column = { label: string; initial: string; min: number; collapsed?: boolean };
@@ -36,6 +37,7 @@ export function WorkspaceColumns({ layoutId, left, right, minCenter = 280, gap =
 }
 
 function ColumnDivider({ side, column, layoutId, minCenter }: { side: Side; column: Column; layoutId: string; minCenter: number }) {
+  const { t } = useTranslation("layout");
   const ref = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const drag = useRef<{ id: number; x: number; width: number; original: string } | null>(null);
@@ -76,7 +78,7 @@ function ColumnDivider({ side, column, layoutId, minCenter }: { side: Side; colu
       const { width, max } = bounds(handle);
       handle.setAttribute("aria-valuenow", String(Math.round(width)));
       handle.setAttribute("aria-valuemax", String(Math.round(max)));
-      handle.setAttribute("aria-valuetext", `${Math.round(width)} 像素`);
+      handle.setAttribute("aria-valuetext", i18n.t("completion.pixels", { ns: "layout", quantity: formatNumber(Math.round(width)) }));
       const visible = panels.filter(node => node.offsetWidth).sort((a, b) => a.offsetLeft - b.offsetLeft);
       const panel = side === "left" ? visible[0] : visible.at(-1);
       if (panel) {
@@ -88,11 +90,12 @@ function ColumnDivider({ side, column, layoutId, minCenter }: { side: Side; colu
     observer?.observe(grid);
     panels.forEach(node => observer?.observe(node));
     updateAria();
-    return () => { observer?.disconnect(); grid.style.removeProperty(variable); };
+    i18n.on("languageChanged", updateAria);
+    return () => { i18n.off("languageChanged", updateAria); observer?.disconnect(); grid.style.removeProperty(variable); };
   }, [key, side, variable, column.min, minCenter, panelId]);
 
   return <div ref={ref} data-column-divider={side} role="separator" tabIndex={0} aria-orientation="vertical"
-    aria-label={column.label} aria-valuemin={column.min} title={`${column.label}，双击恢复默认宽度，方向键微调`}
+    aria-label={column.label} aria-valuemin={column.min} title={t("completion.resizeHint", { label: column.label })}
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0) return;
       const handle = event.currentTarget;

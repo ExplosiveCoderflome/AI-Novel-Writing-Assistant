@@ -86,8 +86,11 @@ export function presentApiError(status: number | undefined, body: Partial<ApiRes
 }
 
 export function presentErrorMessage(error: Error): string {
-  const response = (error as Error & { response?: { status?: number; data?: Partial<ApiResponse<unknown>> } }).response;
+  const {response, uiMessage} = error as Error & {
+    response?: { status?: number; data?: Partial<ApiResponse<unknown>> };
+    uiMessage?: UiMessage;
+  };
   return response && typeof response === "object"
     ? presentApiError(response.status, response.data, error.message).title
-    : error.message;
+    : localizeMessage(uiMessage, error.message);
 }

@@ -13,7 +13,7 @@ import {
 } from "@ai-novel/shared/types/director/characterProfileImpact";
 import {
   characterProfileDraftSchema,
-  characterProfileValueIssue,
+  characterProfileValueUiMessage,
   type CharacterProfileDraft,
   type CharacterProfileSave,
 } from "@ai-novel/shared/types/director/characterProfile";
@@ -297,8 +297,8 @@ export async function applyCharacterProfileImpact(novelId: string, characterId: 
       }
     }
     for (const change of parsed.changes) {
-      const issue = characterProfileValueIssue(change.field, change.after);
-      if (issue) throw new AppError(issue, 400);
+      const issue = characterProfileValueUiMessage(change.field, change.after);
+      if (issue) throw new AppError(issue.fallback, 400, {uiMessage: issue});
     }
     const nextName = parsed.changes.find(change => change.field === "name")?.after;
     if (nextName !== undefined) {

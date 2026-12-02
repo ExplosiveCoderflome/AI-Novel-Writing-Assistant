@@ -1,4 +1,6 @@
 export default {
+  "collapseCharacterList": "Show fewer characters",
+  "showAllCharacters": "Show all {{quantity}} characters",
   "aiIsPreparingTheNovelDirection": "AI is preparing the novel direction.",
   "awaitingPlanning": "Awaiting planning",
   "awaitingDrafting": "Awaiting drafting",

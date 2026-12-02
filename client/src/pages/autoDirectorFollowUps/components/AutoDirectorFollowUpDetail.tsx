@@ -1,5 +1,6 @@
+import { presentDirectorLabel } from "@/lib/directorPresentation";
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { formatDateTime, localizeMessage, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import type {
   AutoDirectorAction,
   AutoDirectorFollowUpDetail,
@@ -19,6 +20,7 @@ import {
   getFollowUpActionConsequence,
   getFollowUpActionRiskDescription,
   getFollowUpActionTone,
+  followUpText,
   getFollowUpLevelLabel,
   getFollowUpPriorityLabel,
   getFollowUpSeverity,
@@ -50,17 +52,17 @@ export function AutoDirectorFollowUpDetailPanel({
 }: AutoDirectorFollowUpDetailPanelProps) {
   useUiTranslation("autoDirectorFollowUps");
   const deliveryStatusLabels = {
-    delivered: "已送达",
-    pending: "投递中",
-    failed: "投递失败",
+    delivered: followUpText("delivered"),
+    pending: followUpText("delivering"),
+    failed: followUpText("deliveryFailed"),
   } as const;
   const eventTypeLabels = {
-    "auto_director.approval_required": "需要处理",
-    "auto_director.auto_approved": "AI 已自动通过",
-    "auto_director.exception": "任务异常",
-    "auto_director.recovered": "已恢复",
-    "auto_director.completed": "已完成",
-    "auto_director.progress_changed": "进度变化",
+    "auto_director.approval_required": followUpText("needsAction"),
+    "auto_director.auto_approved": followUpText("aiApproved"),
+    "auto_director.exception": followUpText("taskIssue"),
+    "auto_director.recovered": followUpText("recovered"),
+    "auto_director.completed": followUpText("completed"),
+    "auto_director.progress_changed": followUpText("progressChanged"),
   } as const;
   const tone = selectedItem ? getFollowUpTone(selectedItem) : "neutral";
 
@@ -92,7 +94,7 @@ export function AutoDirectorFollowUpDetailPanel({
           <>
             <div className="space-y-1">
               <div className={`${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText} font-medium`}>{selectedItem.novelTitle}</div>
-              <div className={`${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText} text-sm text-muted-foreground`}>{selectedItem.reasonLabel}</div>
+              <div className={`${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText} text-sm text-muted-foreground`}>{localizeMessage(selectedItem.reasonLabelUiMessage, selectedItem.reasonLabel)}</div>
               <div className="flex flex-wrap gap-2 pt-2">
                 <TaskQueueStatusBadge label={getFollowUpLevelLabel(selectedItem)} tone={tone} />
                 <TaskQueueStatusBadge label={getFollowUpPriorityLabel(selectedItem.priority, selectedItem.reason)} tone={tone} />
@@ -172,8 +174,8 @@ export function AutoDirectorFollowUpDetailPanel({
               {detail.availableActions.map((action) => (
                 <TaskQueueActionRow
                   key={action.code}
-                  title={action.label}
-                  consequence={`${getFollowUpActionConsequence(action)} 风险：${getFollowUpActionRiskDescription(action)}`}
+                  title={presentDirectorLabel(action)}
+                  consequence={followUpText("riskAndEffect", { consequence: getFollowUpActionConsequence(action), risk: getFollowUpActionRiskDescription(action) })}
                   tone={getFollowUpActionTone(action)}
                   action={(
                     <Button
@@ -183,7 +185,7 @@ export function AutoDirectorFollowUpDetailPanel({
                       disabled={actionLoading}
                       onClick={() => void onExecuteAction(selectedItem, action)}
                     >
-                      {action.label}
+                      {presentDirectorLabel(action)}
                     </Button>
                   )}
                 />
@@ -198,7 +200,7 @@ export function AutoDirectorFollowUpDetailPanel({
                 ) : detail.milestones.map((milestone) => (
                   <div key={`${milestone.at}:${milestone.label}`} className={`rounded-md border p-3 text-sm ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
                     <div className="font-medium">{milestone.label}</div>
-                    <div className="text-xs text-muted-foreground">{new Date(milestone.at).toLocaleString()}</div>
+                    <div className="text-xs text-muted-foreground">{formatDateTime(milestone.at)}</div>
                     {milestone.summary ? (
                       <div className="mt-1 text-xs text-muted-foreground">{milestone.summary}</div>
                     ) : null}
@@ -222,7 +224,7 @@ export function AutoDirectorFollowUpDetailPanel({
                       />
                       <span className="text-xs text-muted-foreground">{eventTypeLabels[delivery.eventType]}</span>
                     </div>
-                    <div className="mt-2 text-xs text-muted-foreground"><UiText namespace="autoDirectorFollowUps" messageKey="deliveryResultSummary" values={{value1: (delivery.target ?? uiI18n.t("notRecorded", {ns: "autoDirectorFollowUps"})), value2: (delivery.responseStatus ?? uiI18n.t("notRecorded", {ns: "autoDirectorFollowUps"})), value3: (delivery.deliveredAt ? new Date(delivery.deliveredAt).toLocaleString() : uiI18n.t("notDelivered", {ns: "autoDirectorFollowUps"}))}} /></div>
+                    <div className="mt-2 text-xs text-muted-foreground"><UiText namespace="autoDirectorFollowUps" messageKey="deliveryResultSummary" values={{value1: (delivery.target ?? uiI18n.t("notRecorded", {ns: "autoDirectorFollowUps"})), value2: (delivery.responseStatus ?? uiI18n.t("notRecorded", {ns: "autoDirectorFollowUps"})), value3: (delivery.deliveredAt ? formatDateTime(delivery.deliveredAt) : uiI18n.t("notDelivered", {ns: "autoDirectorFollowUps"}))}} /></div>
                   </div>
                 ))}
               </div>

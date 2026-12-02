@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ApiResponse } from "@ai-novel/shared/types/api";
+import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import type { LLMProvider, ProviderAuthMode, ReasoningEffort } from "@ai-novel/shared/types/llm";
 import {
   type APIKeyStatus,
@@ -14,30 +14,16 @@ import {
   saveAPIKeySetting,
   testLLMConnection,
 } from "@/api/settings";
+import { feedbackFromResponse, presentUiFeedback, useTranslation, type UiFeedback } from "@/i18n";
+import { modelError, modelMessage, presentProviderTest, type ProviderTestResult } from "./models/providerPresentation";
 import { queryKeys } from "@/api/queryKeys";
 import ProviderConfigDialog, { type ProviderFormState } from "./components/ProviderConfigDialog";
 import ProviderSettingsSection from "./components/ProviderSettingsSection";
 import SettingsActionResult from "./SettingsActionResult";
 import { AUTO_DIRECTOR_MOBILE_CLASSES } from "@/mobile/autoDirector";
 
-function formatConnectionTestResult(response: Awaited<ReturnType<typeof testLLMConnection>>): string {
-  const latency = response.data?.latency ?? 0;
-  const plain = response.data?.plain;
-  const structured = response.data?.structured;
-  const plainText = plain
-    ? plain.ok
-      ? `普通连通正常${plain.latency != null ? ` (${plain.latency}ms)` : ""}`
-      : `普通连通失败${plain.error ? `：${plain.error}` : ""}`
-    : "普通连通未检测";
-  const structuredText = structured
-    ? structured.ok
-      ? `结构化正常${structured.strategy ? `，策略 ${structured.strategy}` : ""}${structured.reasoningForcedOff ? "，已强制关闭 thinking" : ""}`
-      : `结构化失败${structured.errorCategory ? `，分类 ${structured.errorCategory}` : ""}${structured.error ? `：${structured.error}` : ""}`
-    : "结构化未检测";
-  return `连接成功，总耗时 ${latency}ms · ${plainText} · ${structuredText}`;
-}
-
 export default function SettingsPage({ embedded = false }: { embedded?: boolean }) {
+  const { t } = useTranslation("settingsPages");
   const queryClient = useQueryClient();
   const [editingProvider, setEditingProvider] = useState("");
   const [isCreatingCustomProvider, setIsCreatingCustomProvider] = useState(false);
@@ -51,11 +37,11 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     concurrencyLimit: "0",
     requestIntervalMs: "0",
   });
-  const [dialogTestResult, setDialogTestResult] = useState("");
-  const [providerTestResults, setProviderTestResults] = useState<Record<string, string>>({});
-  const [actionResult, setActionResult] = useState("");
+  const [dialogTestResult, setDialogTestResult] = useState<ProviderTestResult>(null);
+  const [providerTestResults, setProviderTestResults] = useState<Record<string, ProviderTestResult>>({});
+  const [actionResult, setActionResult] = useState<UiFeedback>("");
   const [previewModels, setPreviewModels] = useState<string[]>([]);
-  const [previewModelsResult, setPreviewModelsResult] = useState("");
+  const [previewModelsResult, setPreviewModelsResult] = useState<UiFeedback>("");
 
   const apiKeySettingsQuery = useQuery({
     queryKey: queryKeys.settings.apiKeys,
@@ -89,7 +75,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       concurrencyLimit: "0",
       requestIntervalMs: "0",
     });
-    setDialogTestResult("");
+    setDialogTestResult(null);
     setPreviewModels([]);
     setPreviewModelsResult("");
   };
@@ -153,11 +139,11 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       }),
     onSuccess: async (response) => {
       resetDialogState();
-      setActionResult(response.message ?? "保存成功。");
+      setActionResult(feedbackFromResponse(response, modelMessage("saved")));
       await invalidateProviderQueries();
     },
     onError: (error) => {
-      setActionResult(error instanceof Error ? error.message : "保存失败。");
+      setActionResult(modelError(error, "saveFailed"));
     },
   });
 
@@ -174,11 +160,11 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     }) => createCustomProvider(payload),
     onSuccess: async (response) => {
       resetDialogState();
-      setActionResult(response.message ?? "自定义厂商创建成功。");
+      setActionResult(feedbackFromResponse(response, modelMessage("created")));
       await invalidateProviderQueries();
     },
     onError: (error) => {
-      setActionResult(error instanceof Error ? error.message : "创建自定义厂商失败。");
+      setActionResult(modelError(error, "createFailed"));
     },
   });
 
@@ -187,7 +173,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     onSuccess: (response) => {
       const models = response.data?.models ?? [];
       setPreviewModels(models);
-      setPreviewModelsResult(response.message ?? `已获取 ${models.length} 个模型。`);
+      setPreviewModelsResult(feedbackFromResponse(response, modelMessage("previewModels", { count: models.length })));
       setForm((prev) => ({
         ...prev,
         model: prev.model.trim() || models[0] || "",
@@ -195,7 +181,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     },
     onError: (error) => {
       setPreviewModels([]);
-      setPreviewModelsResult(error instanceof Error ? error.message : "获取模型列表失败。");
+      setPreviewModelsResult(modelError(error, "previewFailed"));
     },
   });
 
@@ -203,11 +189,11 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     mutationFn: (provider: LLMProvider) => deleteCustomProvider(provider),
     onSuccess: async (response) => {
       resetDialogState();
-      setActionResult(response.message ?? "自定义厂商已删除。");
+      setActionResult(feedbackFromResponse(response, modelMessage("deleted")));
       await invalidateProviderQueries();
     },
     onError: (error) => {
-      setActionResult(error instanceof Error ? error.message : "删除自定义厂商失败。");
+      setActionResult(modelError(error, "deleteFailed"));
     },
   });
 
@@ -219,11 +205,11 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       return saveAPIKeySetting(provider.provider, { isActive: false });
     },
     onSuccess: async (response, provider) => {
-      setActionResult(response.message ?? (provider.kind === "builtin" ? "厂商已从列表移除。" : "自定义厂商已删除。"));
+      setActionResult(feedbackFromResponse(response, modelMessage(provider.kind === "builtin" ? "removed" : "deleted")));
       await invalidateProviderQueries();
     },
     onError: (error) => {
-      setActionResult(error instanceof Error ? error.message : "移除厂商失败。");
+      setActionResult(modelError(error, "removeFailed"));
     },
   });
 
@@ -239,11 +225,11 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       if (response.data) {
         updateProviderModelsInCache(response.data.provider, response.data.models, response.data.currentModel);
       }
-      setActionResult(`${providerName} 模型列表已刷新（${count} 个）。`);
+      setActionResult(modelMessage("modelsRefreshed", { provider: providerName, count }));
       await invalidateProviderAuxiliaryQueries();
     },
     onError: (error) => {
-      setActionResult(error instanceof Error ? error.message : "刷新模型列表失败。");
+      setActionResult(modelError(error, "refreshModelsFailed"));
     },
   });
 
@@ -253,7 +239,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       reasoningEnabled?: boolean;
       reasoningEffort?: ReasoningEffort;
       hiddenModels?: string[];
-      message: string;
+      message: UiMessage;
     }) => saveAPIKeySetting(payload.provider, {
       reasoningEnabled: payload.reasoningEnabled,
       reasoningEffort: payload.reasoningEffort,
@@ -261,11 +247,11 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     }),
     onSuccess: async (_response, variables) => {
       const providerName = providerConfigs.find((item) => item.provider === variables.provider)?.name ?? variables.provider;
-      setActionResult(`${providerName}：${variables.message}`);
+      setActionResult({ ...variables.message, params: { ...variables.message.params, provider: providerName } });
       await invalidateProviderQueries();
     },
     onError: (error) => {
-      setActionResult(error instanceof Error ? error.message : "更新模型设置失败。");
+      setActionResult(modelError(error, "updateFailed"));
     },
   });
 
@@ -273,11 +259,11 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     mutationFn: (provider: LLMProvider) => refreshProviderBalance(provider),
     onSuccess: async (response, provider) => {
       const providerName = providerConfigs.find((item) => item.provider === provider)?.name ?? provider;
-      setActionResult(response.message ?? `${providerName} 余额已刷新。`);
+      setActionResult(feedbackFromResponse(response, modelMessage("providerBalanceRefreshed", { provider: providerName })));
       await queryClient.invalidateQueries({ queryKey: queryKeys.settings.apiKeyBalances });
     },
     onError: (error) => {
-      setActionResult(error instanceof Error ? error.message : "刷新余额失败。");
+      setActionResult(modelError(error, "refreshBalanceFailed"));
     },
   });
 
@@ -298,7 +284,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       concurrencyLimit: String(config.concurrencyLimit ?? 0),
       requestIntervalMs: String(config.requestIntervalMs ?? 0),
     });
-    setDialogTestResult("");
+    setDialogTestResult(null);
     setActionResult("");
     setPreviewModels([]);
     setPreviewModelsResult("");
@@ -317,7 +303,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       concurrencyLimit: "0",
       requestIntervalMs: "0",
     });
-    setDialogTestResult("");
+    setDialogTestResult(null);
     setActionResult("");
     setPreviewModels([]);
     setPreviewModelsResult("");
@@ -370,7 +356,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
   const handleProviderCardTest = (provider: APIKeyStatus) => {
     setProviderTestResults((prev) => ({
       ...prev,
-      [provider.provider]: "",
+      [provider.provider]: null,
     }));
     testMutation.mutate(
       {
@@ -382,13 +368,13 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         onSuccess: (response) => {
           setProviderTestResults((prev) => ({
             ...prev,
-            [provider.provider]: formatConnectionTestResult(response),
+            [provider.provider]: { response },
           }));
         },
         onError: (error) => {
           setProviderTestResults((prev) => ({
             ...prev,
-            [provider.provider]: error instanceof Error ? error.message : "连接测试失败。",
+            [provider.provider]: { error },
           }));
         },
       },
@@ -407,10 +393,10 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       },
       {
         onSuccess: (response) => {
-          setDialogTestResult(formatConnectionTestResult(response));
+          setDialogTestResult({ response });
         },
         onError: (error) => {
-          setDialogTestResult(error instanceof Error ? error.message : "连接测试失败。");
+          setDialogTestResult({ error });
         },
       },
     );
@@ -420,15 +406,15 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     if (!editingProvider || !editingConfig) {
       return;
     }
-    if (!window.confirm(`确认删除自定义厂商 ${editingConfig.name} 吗？`)) {
+    if (!window.confirm(t("modelManagement.confirmDelete", { provider: editingConfig.name }))) {
       return;
     }
     deleteCustomProviderMutation.mutate(editingProvider);
   };
 
   const handleRemoveProvider = (provider: APIKeyStatus) => {
-    const label = provider.kind === "builtin" ? "从列表移除" : "删除";
-    if (!window.confirm(`确认${label} ${provider.name} 吗？`)) {
+    const prompt = provider.kind === "builtin" ? "modelManagement.confirmRemove" : "modelManagement.confirmDelete";
+    if (!window.confirm(t(prompt, { provider: provider.name }))) {
       return;
     }
     removeProviderMutation.mutate(provider);
@@ -441,7 +427,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     || (isCustomDialog && !form.displayName.trim())
     || (isCreatingCustomProvider && !form.baseURL.trim())
     || (!isCustomDialog && editingConfig?.requiresApiKey !== false && !form.key.trim() && !editingConfig?.isConfigured);
-  const providerSubmitLabel = isSavingProvider ? "保存中..." : isCreatingCustomProvider ? "创建厂商" : "保存";
+  const providerSubmitLabel = isSavingProvider ? t("savingEllipsis") : isCreatingCustomProvider ? t("modelManagement.createProvider") : t("saveButton");
 
   return (
     <div className={AUTO_DIRECTOR_MOBILE_CLASSES.settingsPageRoot}>
@@ -452,7 +438,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
           balances={providerBalancesQuery.data?.data ?? []}
           isBalanceLoading={providerBalancesQuery.isLoading}
           testingProvider={testMutation.isPending ? testMutation.variables?.provider : undefined}
-          providerTestResults={providerTestResults}
+          providerTestResults={Object.fromEntries(Object.entries(providerTestResults).map(([provider, result]) => [provider, presentProviderTest(result)]))}
           refreshingModelProvider={refreshModelsMutation.isPending ? refreshModelsMutation.variables : undefined}
           refreshingBalanceProvider={refreshBalanceMutation.isPending ? refreshBalanceMutation.variables : undefined}
           reasoningProvider={modelControlsMutation.isPending ? modelControlsMutation.variables?.provider : undefined}
@@ -470,12 +456,12 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
           }}
           onSetReasoning={(provider, reasoningEnabled, reasoningEffort) => {
             setActionResult("");
-            const effortLabel = reasoningEffort === "low" ? "低" : reasoningEffort === "max" ? "最大" : "高";
+            const effortMessages = { low: "reasoningLow", high: "reasoningHigh", max: "reasoningMax" } as const;
             modelControlsMutation.mutate({
               provider,
               reasoningEnabled,
               reasoningEffort,
-              message: reasoningEnabled ? `思考深度设为${effortLabel}。` : "思考功能已关闭。",
+              message: modelMessage(reasoningEnabled ? (reasoningEffort ? effortMessages[reasoningEffort] : "reasoningOn") : "reasoningOff"),
             });
           }}
           onSetHiddenModels={(provider, hiddenModels, message) => {
@@ -486,7 +472,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         />
       </div>
 
-      <SettingsActionResult message={actionResult} />
+      <SettingsActionResult message={presentUiFeedback(actionResult)} />
 
       <ProviderConfigDialog
         open={isDialogOpen}
@@ -501,7 +487,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         form={form}
         setForm={setForm}
         selectableModels={selectableModels}
-        previewModelsResult={previewModelsResult}
+        previewModelsResult={presentUiFeedback(previewModelsResult)}
         isPreviewingModels={previewCustomProviderModelsMutation.isPending}
         onClearPreviewModels={clearPreviewModels}
         onPreviewModels={handlePreviewCustomModels}
@@ -510,10 +496,10 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         submitLabel={providerSubmitLabel}
         onTest={handleTestProviderDialog}
         testDisabled={testMutation.isPending || !form.model.trim() || !form.baseURL.trim()}
-        testResult={dialogTestResult}
+        testResult={presentProviderTest(dialogTestResult)}
         onDeleteCustomProvider={handleDeleteCustomProvider}
         deleteDisabled={deleteCustomProviderMutation.isPending}
-        deleteLabel={deleteCustomProviderMutation.isPending ? "删除中..." : "删除"}
+        deleteLabel={deleteCustomProviderMutation.isPending ? t("modelManagement.deleting") : t("delete")}
       />
     </div>
   );

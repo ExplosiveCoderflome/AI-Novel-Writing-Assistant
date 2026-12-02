@@ -1,7 +1,8 @@
 import type {UiMessage} from "../api.js";
 import type {DirectorRuntimeProjectionStatus} from "../directorRuntime.js";
 
-export type DirectorDisplayTextField="stageLabel"|"headline"|"description"|"currentAction"|"checkpointLabel"|"nextActionLabel"|"currentFactStepLabel"|"currentFactDescription"|"statusLabel"|"userActionReason";
+export type DirectorDisplayTextField="stageLabel"|"headline"|"description"|"currentAction"|"checkpointLabel"|"nextActionLabel"|"currentFactStepLabel"|"currentFactDescription"|"statusLabel"|"userActionReason"
+  | "userHeadline" | "detail" | "userReason" | "blockedReason" | "progressSummary" | "automationSummary";
 export type DirectorUiMessages=Partial<Record<DirectorDisplayTextField,UiMessage>>;
 export interface DirectorPresentation {uiMessages?:DirectorUiMessages;}
 

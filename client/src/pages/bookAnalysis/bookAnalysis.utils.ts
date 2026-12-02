@@ -40,11 +40,7 @@ export function formatStage(stage?: string | null): string {
   }
 }
 
-export const BOOK_ANALYSIS_BUDGET_EXCEEDED_CODE = "budget_exceeded";
-
-export function isBookAnalysisBudgetExceeded(lastError?: string | null): boolean {
-  return lastError?.includes(BOOK_ANALYSIS_BUDGET_EXCEEDED_CODE) ?? false;
-}
+export { BOOK_ANALYSIS_BUDGET_EXCEEDED_CODE, isBookAnalysisBudgetExceeded } from "./domain/analysisBudget.ts";
 
 export function formatDate(value?: string | null): string {
   if (!value) {

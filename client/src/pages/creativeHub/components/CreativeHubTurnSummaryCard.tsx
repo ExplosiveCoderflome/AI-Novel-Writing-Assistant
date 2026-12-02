@@ -12,15 +12,15 @@ interface CreativeHubTurnSummaryCardProps {
 function toStatusLabel(status: CreativeHubTurnSummary["status"]): string {
   switch (status) {
     case "succeeded":
-      return "已完成";
+      return uiI18n.t("display.completed", {ns: "creativeHub"});
     case "interrupted":
-      return "待确认";
+      return uiI18n.t("display.pendingStatusLabel", {ns: "creativeHub"});
     case "failed":
-      return "失败";
+      return uiI18n.t("display.failed", {ns: "creativeHub"});
     case "cancelled":
-      return "已取消";
+      return uiI18n.t("display.cancelled", {ns: "creativeHub"});
     case "running":
-      return "进行中";
+      return uiI18n.t("display.inProgress", {ns: "creativeHub"});
     default:
       return status;
   }

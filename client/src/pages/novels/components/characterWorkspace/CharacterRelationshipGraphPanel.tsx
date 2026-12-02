@@ -102,7 +102,7 @@ const MODE_OPTIONS: Array<{
 ];
 
 export default function CharacterRelationshipGraphPanel(props: CharacterRelationshipGraphPanelProps) {
-  useUiTranslation("novelCharacterWorkspace");
+  const { t } = useUiTranslation("novelCharacterWorkspace");
   const { novelId, model, mode, onModeChange, selectedCharacterId, onSelectedCharacterChange, isLoading = false } = props;
   const [selection, setSelection] = useState<Selection | null>(null);
   const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
@@ -148,7 +148,7 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
   }, [novelId, scope]);
 
   const activeEdgeId = hoveredEdge ?? (selection?.type === "edge" ? selection.id : null);
-  const flowEdges = useMemo<RelationshipFlowEdge[]>(() => {
+  const routedEdges = useMemo(() => {
     return model.edges.map(item => {
       const route = relationshipRoute(restingPositions.get(item.source)!, restingPositions.get(item.target)!, mode === "current" && Boolean(selectedCharacterId));
       const highlighted = item.id === activeEdgeId;
@@ -159,7 +159,6 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
         target: item.target,
         sourceHandle: `source-${route.source}`,
         targetHandle: `target-${route.target}`,
-        ariaLabel: `${item.sourceName} → ${item.targetName}：${item.label}`,
         data: { graphEdge: item, route, highlighted },
         animated: item.isDynamic,
         markerEnd: {
@@ -171,9 +170,20 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
         selectable: true,
         focusable: true,
         zIndex: highlighted ? 2 : 1,
-      };
+      } satisfies RelationshipFlowEdge;
     });
   }, [model.edges, restingPositions, activeEdgeId, mode, selectedCharacterId]);
+  const flowEdges = useMemo(() => routedEdges.map(edge => {
+    const item = edge.data.graphEdge;
+    return {
+      ...edge,
+      ariaLabel: t("presentation.graphConnection", {
+        source: localizeMessage(item.uiMessages?.sourceName, item.sourceName),
+        target: localizeMessage(item.uiMessages?.targetName, item.targetName),
+        label: localizeMessage(item.uiMessages?.label, item.label),
+      }),
+    };
+  }), [routedEdges, t]);
 
   const selectedNode = selection?.type === "node"
     ? model.nodes.find((node) => node.id === selection.id) ?? null
@@ -205,8 +215,8 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
     <FullscreenView
       title={uiI18n.t("characterRelationshipGraph", {ns: "novelCharacterWorkspace"})}
       description={positions.size
-        ? "点击连线查看关系详情。点「恢复自动排列」可重排当前视图。"
-        : mode === "current" && selectedCharacterId ? "查看当前角色与其他人的直接关系。" : "按角色定位分排，同组按姓名排序。点击连线查看关系详情。"}
+        ? t("presentation.graphMovedHint")
+        : t(mode === "current" && selectedCharacterId ? "presentation.graphCurrentHint" : "presentation.graphOrderedHint")}
       meta={(
         <>
           <Badge variant="outline"><UiText namespace="novelCharacterWorkspace" messageKey="charactersLengthNumber" values={{length: (model.nodes.length)}} /></Badge>
@@ -233,7 +243,7 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
       toggleLabel={uiI18n.t("presentation.viewFullScreen", {ns: "novelCharacterWorkspace"})}
       exitLabel={uiI18n.t("presentation.exitFullScreen", {ns: "novelCharacterWorkspace"})}
       className="border-0 shadow-none"
-      columns={{ layoutId: "character-graph", gap: 0, right: { label: "调整人物关系详情宽度", initial: "var(--graph-details-width, 340px)", min: 188 } }}
+      columns={{ layoutId: "character-graph", gap: 0, right: { label: t("presentation.resizeGraphDetails"), initial: "var(--graph-details-width, 340px)", min: 188 } }}
       bodyClassName="grid min-h-[560px] gap-0 xl:workspace-split"
       fullscreenBodyClassName="h-full min-h-0 workspace-split [--graph-details-width:360px]"
     >
@@ -280,6 +290,15 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
               zoomOnPinch
               zoomOnDoubleClick={false}
               proOptions={{ hideAttribution: true }}
+              ariaLabelConfig={{
+                "node.a11yDescription.keyboardDisabled": t("presentation.selectGraphNode"),
+                "edge.a11yDescription.default": t("presentation.selectGraphEdge"),
+                "node.a11yDescription.ariaLiveMessage": ({ x, y }) => t("presentation.graphNodeMoved", { x: formatNumber(x), y: formatNumber(y) }),
+                "controls.ariaLabel": t("presentation.graphControls"),
+                "controls.zoomIn.ariaLabel": t("presentation.zoomIn"),
+                "controls.zoomOut.ariaLabel": t("presentation.zoomOut"),
+                "controls.fitView.ariaLabel": t("presentation.fitGraph"),
+              }}
             >
               <CanvasNodeSync projected={flowNodes} />
               <Background color="hsl(var(--border))" gap={28} size={1} />
@@ -294,7 +313,7 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
                 <Panel position="bottom-left" className="rounded-xl border border-border/70 bg-background/90 px-3 py-2 text-xs text-muted-foreground shadow-sm">{uiI18n.t("theSelectedCharacterAppearsOnTheLeftWithDirect", {ns: "novelCharacterWorkspace"})}</Panel>
               ) : null}
               <Controls showInteractive={false} position="bottom-right">
-                <ControlButton title="恢复自动排列" aria-label="恢复自动排列" disabled={!positions.size}
+                <ControlButton title={t("presentation.resetGraphLayout")} aria-label={t("presentation.resetGraphLayout")} disabled={!positions.size}
                   onClick={() => {
                     reset();
                     requestAnimationFrame(() => { void canvas.current?.fitView(fitViewOptions); });

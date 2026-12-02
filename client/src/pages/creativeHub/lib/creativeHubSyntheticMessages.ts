@@ -1,3 +1,5 @@
+import type { CreativeHubDisplayKey } from "../presentation/creativeHubWorkspaceViewModel";
+import { i18n, localizeMessage } from "@/i18n";
 import type { FailureDiagnostic } from "@ai-novel/shared/types/agent";
 import type { CreativeHubInterrupt, CreativeHubTurnSummary } from "@ai-novel/shared/types/creativeHub";
 import type { CreativeHubStreamFrame } from "@ai-novel/shared/types/api";
@@ -11,22 +13,48 @@ function compactArgs(record: Record<string, string | boolean | null | undefined>
   );
 }
 
-function toStatusLabel(status: string): string {
+// Trace entries live only in component state. Resolve their UI text when displaying
+// the synthetic message, so a language change cannot alter the original stream.
+type TraceText = string | (() => string);
+type TraceEntry = Omit<CreativeHubDebugTraceEntry, "kind" | "title" | "summary" | "meta"> & {
+  kind: TraceText;
+  title: TraceText;
+  summary: TraceText;
+  meta: TraceText[];
+};
+
+function resolveText(value: TraceText): string {
+  return typeof value === "function" ? value() : value;
+}
+
+function traceText(key: CreativeHubDisplayKey, params: Record<string, TraceText> = {}): () => string {
+  return () => localizeMessage({
+    key: `creativeHub:display.${key}`,
+    params: Object.fromEntries(Object.entries(params).map(([name, value]) => [name, resolveText(value)])),
+  }, i18n.t("runDetails", { ns: "creativeHub" }));
+}
+
+function presentTrace(entry: TraceEntry): CreativeHubDebugTraceEntry {
+  return { ...entry, kind: resolveText(entry.kind), title: resolveText(entry.title),
+    summary: resolveText(entry.summary), meta: entry.meta.map(resolveText) };
+}
+
+function toStatusLabel(status: string): TraceText {
   switch (status) {
     case "running":
-      return "运行中";
+      return traceText("runActive");
     case "queued":
-      return "排队中";
+      return traceText("runQueued");
     case "waiting_approval":
-      return "等待审批";
+      return traceText("approvalWait");
     case "succeeded":
-      return "已完成";
+      return traceText("completed");
     case "failed":
-      return "失败";
+      return traceText("failed");
     case "cancelled":
-      return "已取消";
+      return traceText("cancelled");
     case "interrupted":
-      return "待确认";
+      return traceText("pendingStatusLabel");
     default:
       return status;
   }
@@ -87,10 +115,10 @@ function createDebugTraceMessage(
 export interface CreativeHubRunArtifacts {
   runId: string;
   turnSummary?: CreativeHubTurnSummary;
-  debugEntries: CreativeHubDebugTraceEntry[];
+  debugEntries: TraceEntry[];
 }
 
-function hasMeaningfulDebugEntries(entries: CreativeHubDebugTraceEntry[]): boolean {
+function hasMeaningfulDebugEntries(entries: TraceEntry[]): boolean {
   return entries.some((entry) => (
     entry.id.startsWith("tool_call_")
     || entry.id.startsWith("tool_result_")
@@ -111,7 +139,7 @@ export function buildRunArtifactMessages(
         messages.push(createTurnSummaryMessage(artifact.turnSummary));
       }
       if (hasMeaningfulDebugEntries(artifact.debugEntries)) {
-        messages.push(createDebugTraceMessage(artifact.runId, artifact.debugEntries, defaultCollapsed));
+        messages.push(createDebugTraceMessage(artifact.runId, artifact.debugEntries.map(presentTrace), defaultCollapsed));
       }
       return messages;
     });
@@ -159,7 +187,7 @@ function buildDebugTraceEntry(
   frame: CreativeHubStreamFrame,
   fallbackRunId: string | null,
   sequence: number,
-): { runId: string; entry: CreativeHubDebugTraceEntry } | null {
+): { runId: string; entry: TraceEntry } | null {
   if (frame.event === "creative_hub/turn_summary" || frame.event === "creative_hub/interrupt") {
     return null;
   }
@@ -173,10 +201,10 @@ function buildDebugTraceEntry(
       runId,
       entry: {
         id: `run_status_${sequence}`,
-        kind: "运行状态",
-        title: "运行状态",
-        summary: frame.data.message || `当前状态：${toStatusLabel(frame.data.status)}`,
-        meta: [toStatusLabel(frame.data.status), `Run ${runId.slice(0, 8)}`],
+        kind: traceText("traceStatus"),
+        title: traceText("traceStatus"),
+        summary: frame.data.message || traceText("traceStatusValue", { status: toStatusLabel(frame.data.status) }),
+        meta: [toStatusLabel(frame.data.status), traceText("traceRun", { id: runId.slice(0, 8) })],
         tone: frame.data.status === "failed" || frame.data.status === "cancelled"
           ? "destructive"
           : frame.data.status === "waiting_approval"
@@ -195,12 +223,12 @@ function buildDebugTraceEntry(
       runId,
       entry: {
         id: `tool_call_${sequence}`,
-        kind: "工具调用",
+        kind: traceText("traceCall"),
         title: frame.data.toolName,
-        summary: frame.data.inputSummary || "正在准备工具输入。",
+        summary: frame.data.inputSummary || traceText("tracePreparing"),
         meta: [
-          `Run ${runId.slice(0, 8)}`,
-          frame.data.stepId ? `Step ${frame.data.stepId.slice(0, 8)}` : "",
+          traceText("traceRun", { id: runId.slice(0, 8) }),
+          frame.data.stepId ? traceText("traceStep", { id: frame.data.stepId.slice(0, 8) }) : "",
         ].filter(Boolean),
       },
     };
@@ -215,12 +243,12 @@ function buildDebugTraceEntry(
       runId,
       entry: {
         id: `tool_result_${sequence}`,
-        kind: frame.data.success ? "工具完成" : "工具失败",
+        kind: frame.data.success ? traceText("traceToolDone") : traceText("traceToolFailed"),
         title: frame.data.toolName,
-        summary: frame.data.outputSummary || "工具返回了空结果。",
+        summary: frame.data.outputSummary || traceText("traceEmpty"),
         meta: [
-          frame.data.success ? "成功" : "失败",
-          `Run ${runId.slice(0, 8)}`,
+          frame.data.success ? traceText("traceSuccess") : traceText("failed"),
+          traceText("traceRun", { id: runId.slice(0, 8) }),
         ],
         tone: frame.data.success ? "default" : "destructive",
       },
@@ -236,11 +264,11 @@ function buildDebugTraceEntry(
       runId,
       entry: {
         id: `approval_${sequence}`,
-        kind: "审批结果",
-        title: frame.data.action === "approved" ? "审批通过" : "审批拒绝",
-        summary: frame.data.note?.trim() || "当前审批动作已记录。",
+        kind: traceText("traceDecision"),
+        title: frame.data.action === "approved" ? traceText("traceApproved") : traceText("traceRejected"),
+        summary: frame.data.note?.trim() || traceText("traceRecorded"),
         meta: [
-          `Approval ${frame.data.approvalId.slice(0, 8)}`,
+          traceText("traceApproval", { id: frame.data.approvalId.slice(0, 8) }),
         ],
         tone: frame.data.action === "approved" ? "secondary" : "destructive",
       },
@@ -256,10 +284,10 @@ function buildDebugTraceEntry(
       runId,
       entry: {
         id: `error_${sequence}`,
-        kind: "运行异常",
-        title: "运行异常",
+        kind: traceText("error"),
+        title: traceText("error"),
         summary: frame.data.message,
-        meta: [`Run ${runId.slice(0, 8)}`],
+        meta: [traceText("traceRun", { id: runId.slice(0, 8) })],
         tone: "destructive",
       },
     };
@@ -274,10 +302,10 @@ function buildDebugTraceEntry(
       runId,
       entry: {
         id: `reasoning_${sequence}`,
-        kind: "推理更新",
-        title: "推理更新",
+        kind: traceText("traceReasoning"),
+        title: traceText("traceReasoning"),
         summary: frame.data.reasoning,
-        meta: [`Run ${runId.slice(0, 8)}`],
+        meta: [traceText("traceRun", { id: runId.slice(0, 8) })],
       },
     };
   }
@@ -292,12 +320,12 @@ function buildDebugTraceEntry(
       runId,
       entry: {
         id: `planner_${sequence}`,
-        kind: "意图识别",
-        title: "意图识别",
-        summary: `来源：${getPlannerSourceDisplayLabel(planner.source)}；意图：${getIntentDisplayLabel(planner.intent)}`,
+        kind: traceText("traceIntent"),
+        title: traceText("traceIntent"),
+        summary: traceText("tracePlanner", { source: getPlannerSourceDisplayLabel(planner.source), intent: getIntentDisplayLabel(planner.intent) }),
         meta: [
-          "confidence" in planner ? `置信度 ${String(planner.confidence ?? "-")}` : "",
-          `Run ${runId.slice(0, 8)}`,
+          "confidence" in planner ? traceText("traceConfidence", { value: String(planner.confidence ?? "-") }) : "",
+          traceText("traceRun", { id: runId.slice(0, 8) }),
         ].filter(Boolean),
       },
     };
@@ -314,10 +342,10 @@ function buildDebugTraceEntry(
       runId,
       entry: {
         id: `checkpoint_${sequence}`,
-        kind: "Checkpoint",
-        title: "检查点已写回",
-        summary: `Checkpoint ${frame.data.checkpointId.slice(0, 8)} 已写回线程历史。`,
-        meta: [`Run ${runId.slice(0, 8)}`],
+        kind: traceText("traceCheckpoint"),
+        title: traceText("traceSaved"),
+        summary: traceText("traceCheckpointSaved", { id: frame.data.checkpointId.slice(0, 8) }),
+        meta: [traceText("traceRun", { id: runId.slice(0, 8) })],
       },
     };
   }

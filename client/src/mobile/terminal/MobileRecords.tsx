@@ -1,4 +1,4 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation, formatNumber } from "@/i18n";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
@@ -8,11 +8,11 @@ import { queryKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
 import type { TaskKind, UnifiedTaskSummary } from "@ai-novel/shared/types/task";
 import { getNovelEditHref } from "@/lib/novelRoutes";
-import { formatStatus, getTaskQueueLevelLabel } from "@/pages/tasks/taskCenterUtils";
+import { formatStatus, getTaskQueueLevelLabel, getTaskQueueTone, presentTaskField } from "@/pages/tasks/taskCenterUtils";
 
 function formatMobileTaskStatus(task: UnifiedTaskSummary): string {
   const queueLabel = getTaskQueueLevelLabel(task);
-  return queueLabel === "普通任务" ? formatStatus(task.status) : queueLabel;
+  return getTaskQueueTone(task) === "neutral" ? formatStatus(task.status) : queueLabel;
 }
 
 function MobileRecord({ task }: { task: UnifiedTaskSummary }) {
@@ -20,9 +20,9 @@ function MobileRecord({ task }: { task: UnifiedTaskSummary }) {
   const percent = Math.round(task.progress <= 1 ? task.progress * 100 : task.progress);
   return (
     <article className="space-y-2 py-4">
-      <h2 className="font-medium">{task.title}</h2>
-      <p className="text-sm">{formatMobileTaskStatus(task)} · {percent}%</p>
-      <p className="text-sm text-muted-foreground">{task.currentItemLabel ?? task.currentStage}</p>
+      <h2 className="font-medium">{presentTaskField(task, "title")}</h2>
+      <p className="text-sm">{formatMobileTaskStatus(task)} · {formatNumber(percent)}%</p>
+      <p className="text-sm text-muted-foreground">{presentTaskField(task, "currentItemLabel") ?? presentTaskField(task, "currentStage")}</p>
       {task.lastError ? <p className="text-sm text-destructive">{task.lastError}</p> : null}
       <Button asChild variant="outline" size="sm"><Link to={task.sourceRoute}>{uiI18n.t("openSourcePage", {ns: "mobile"})}</Link></Button>
     </article>
@@ -42,12 +42,12 @@ function LinkedRecord({ kind, id }: { kind: TaskKind; id: string }) {
   });
   return (
     <section className="space-y-4">
-      <h1 className="text-xl font-semibold">运行记录详情</h1>
-      {detail.isLoading ? <p role="status">正在读取这条记录…</p> : null}
+      <h1 className="text-xl font-semibold">{uiI18n.t("completion.recordDetails", { ns: "mobile" })}</h1>
+      {detail.isLoading ? <p role="status">{uiI18n.t("completion.readingRecord", { ns: "mobile" })}</p> : null}
       {detail.isError ? <p role="alert">{uiI18n.t("recordsLoadFailed", {ns: "mobile"})}<Button variant="ghost" onClick={() => void detail.refetch()}>{uiI18n.t("reload", {ns: "mobile"})}</Button></p> : null}
-      {detail.isSuccess && !detail.data.data ? <p role="status">找不到这条运行记录，请检查链接或查看其他记录。</p> : null}
+      {detail.isSuccess && !detail.data.data ? <p role="status">{uiI18n.t("completion.recordNotFound", { ns: "mobile" })}</p> : null}
       {detail.data?.data ? <MobileRecord task={detail.data.data} /> : null}
-      <Button asChild variant="outline"><Link to="/tasks">查看全部运行记录</Link></Button>
+      <Button asChild variant="outline"><Link to="/tasks">{uiI18n.t("completion.allRecords", { ns: "mobile" })}</Link></Button>
     </section>
   );
 }

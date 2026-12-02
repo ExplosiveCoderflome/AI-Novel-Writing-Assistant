@@ -1,3 +1,4 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
@@ -29,7 +30,7 @@ export default function ProviderSettingsSection(props: {
   onRefreshModels: (provider: LLMProvider) => void;
   onRefreshBalance: (provider: LLMProvider) => void;
   onSetReasoning: (provider: LLMProvider, reasoningEnabled: boolean, reasoningEffort?: ReasoningEffort) => void;
-  onSetHiddenModels: (provider: LLMProvider, hiddenModels: string[], message: string) => void;
+  onSetHiddenModels: (provider: LLMProvider, hiddenModels: string[], message: UiMessage) => void;
   removingProvider?: string;
 }) {
   useUiTranslation("settingsPages");

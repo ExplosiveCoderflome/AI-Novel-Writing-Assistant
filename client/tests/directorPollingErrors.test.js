@@ -38,7 +38,7 @@ test('network failures in polling remain observable without a global toast',asyn
 });
 
 for(const format of ['txt','zip'])test(`${format} download conflicts preserve the final-review message and recovery action`,async()=>{
- const {client,notices}=interceptorHarness();
+ const {client,notices}=await interceptorHarness();
  const payload={success:false,error:'请在导演台确认完稿检查，再导出全书。',
   sourceRoute:'/lab/director/finished?delivery=review',sourceActionLabel:'打开完稿检查',requestId:'export-conflict'};
  const adapter=async config=>{throw new axios.AxiosError('Request failed with status code 409','ERR_BAD_RESPONSE',config,null,
@@ -56,7 +56,7 @@ for(const format of ['txt','zip'])test(`${format} download conflicts preserve th
 });
 
 test('inline download failures retain decoded errors without a global toast',async()=>{
- const {client,notices}=interceptorHarness();
+ const {client,notices}=await interceptorHarness();
  const adapter=async config=>{throw new axios.AxiosError('request failed','ERR_BAD_RESPONSE',config,null,
   {status:503,statusText:'Unavailable',headers:{},config,data:new Blob([JSON.stringify({success:false,error:'导出服务暂不可用。',code:'export_unavailable'})])});};
  await assert.rejects(client.get('/export',{responseType:'blob',adapter,errorPresentation:'inline'}),error=>error.message==='导出服务暂不可用。'&&error.code==='export_unavailable'&&error.status===503);
@@ -64,7 +64,7 @@ test('inline download failures retain decoded errors without a global toast',asy
 });
 
 test('non-JSON download failures retain their original HTTP status and fallback message',async()=>{
- const {client,notices}=interceptorHarness();
+ const {client,notices}=await interceptorHarness();
  const adapter=async config=>{throw new axios.AxiosError('Request failed with status code 409','ERR_BAD_RESPONSE',config,null,
   {status:409,statusText:'Conflict',headers:{},config,data:new Blob(['<html>Unavailable</html>'],{type:'text/html'})});};
  await assert.rejects(client.get('/export',{responseType:'blob',adapter}),error=>error.status===409&&error.message==='Request failed with status code 409');
@@ -72,7 +72,7 @@ test('non-JSON download failures retain their original HTTP status and fallback 
 });
 
 test('decoded download errors cannot offer an external recovery destination',async()=>{
- const {client,notices}=interceptorHarness();
+ const {client,notices}=await interceptorHarness();
  const adapter=async config=>{throw new axios.AxiosError('request failed','ERR_BAD_RESPONSE',config,null,
   {status:409,statusText:'Conflict',headers:{},config,data:new Blob([JSON.stringify({success:false,error:'稿件待确认。',sourceRoute:'//outside.invalid/review'})])});};
  await assert.rejects(client.get('/export',{responseType:'blob',adapter}),/稿件待确认/);
@@ -80,7 +80,7 @@ test('decoded download errors cannot offer an external recovery destination',asy
 });
 
 test('successful binary downloads keep their Blob and do not raise error notices',async()=>{
- const {client,notices}=interceptorHarness(),blob=new Blob([new Uint8Array([0x50,0x4b,0x03,0x04])],{type:'application/zip'});
+ const {client,notices}=await interceptorHarness(),blob=new Blob([new Uint8Array([0x50,0x4b,0x03,0x04])],{type:'application/zip'});
  const result=await client.get('/export',{responseType:'blob',adapter:async config=>({status:200,statusText:'OK',headers:{},config,data:blob})});
  assert.equal(result.data,blob);assert.equal(notices.length,0);
 });
