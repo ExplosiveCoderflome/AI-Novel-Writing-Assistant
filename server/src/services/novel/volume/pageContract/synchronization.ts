@@ -22,6 +22,22 @@ export async function readPageContractSync(db: SyncDb, novelId: string, chapterI
   });
 }
 
+function needsFreshExecutionText(receipt: {status: string; metadataJson: string | null}, plan: ExecutionText,
+  options: {preparedFromCurrentContract?: boolean} = {}) {
+  if (receipt.status !== "stale") return false;
+  const old = JSON.parse(receipt.metadataJson || "{}");
+  return !plan.taskSheet?.trim() || !plan.sceneCards?.trim()
+    || (!options.preparedFromCurrentContract
+      && (old.taskSheetHash === hash(plan.taskSheet) || old.sceneCardsHash === hash(plan.sceneCards)));
+}
+
+/** Keep execution text unchanged when a stale contract is still paired with its old (or missing) artifacts. */
+export async function shouldSkipStalePageContractSync(db: SyncDb, novelId: string, plan: VolumeChapterPlan) {
+  if (!plan.chapterId) return false;
+  const receipt = await readPageContractSync(db, novelId, plan.chapterId);
+  return receipt ? needsFreshExecutionText(receipt, plan) : false;
+}
+
 /** Retain saved tasks/scenes; only invalidate their authority, never silently regenerate. */
 export async function invalidateChangedPageContracts(db: PageContractDb & SyncDb,
   novelId: string, before: VolumePlanDocument, after: VolumePlanDocument) {
@@ -61,13 +77,8 @@ export async function completePageContractSync(db: SyncDb, novelId: string, plan
   if (!plan.chapterId) return;
   const receipt = await readPageContractSync(db, novelId, plan.chapterId);
   if (!receipt) return;
-  if (receipt.status === "stale") {
-    const old = JSON.parse(receipt.metadataJson || "{}");
-    if (!plan.taskSheet?.trim() || !plan.sceneCards?.trim()
-      || (!options.preparedFromCurrentContract
-        && (old.taskSheetHash === hash(plan.taskSheet) || old.sceneCardsHash === hash(plan.sceneCards)))) {
-      throw new AppError("本章合同有修改，任务单与场景卡需重新同步。请先依据本章要求重新准备任务单和场景卡，不能沿用旧稿。", 409);
-    }
+  if (needsFreshExecutionText(receipt, plan, options)) {
+    throw new AppError("本章合同有修改，任务单与场景卡需重新同步。请先依据本章要求重新准备任务单和场景卡，不能沿用旧稿。", 409);
   }
   const key = {novelId, chapterId: plan.chapterId, contentHash: pageContractHash(plan),
     artifactType: PAGE_CONTRACT_SYNC_TYPE, syncMode: "planning"};

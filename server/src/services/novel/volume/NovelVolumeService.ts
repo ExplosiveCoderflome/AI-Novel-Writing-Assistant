@@ -470,7 +470,7 @@ export class NovelVolumeService {
     });
     if (options.syncToChapterExecution) {
       try {
-        await this.syncVolumeChaptersWithOptions(novelId, {
+        const syncPreview = await this.syncVolumeChaptersWithOptions(novelId, {
           volumes: persistedDocument.volumes,
           preserveContent: true,
           applyDeletes: false,
@@ -478,7 +478,8 @@ export class NovelVolumeService {
           emitEvent: false,
           syncPayoffLedger: false,
         });
-        return this.ensureVolumeWorkspace(novelId);
+        const syncedWorkspace = await this.ensureVolumeWorkspace(novelId);
+        return syncPreview.warnings?.length ? {...syncedWorkspace, warnings: syncPreview.warnings} : syncedWorkspace;
       } catch (error) {
         const message = error instanceof Error ? error.message : "未知错误";
         throw new Error(`当前卷工作区已保存，但章节执行连接失败：${message}`);

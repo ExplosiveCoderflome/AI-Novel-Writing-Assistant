@@ -1057,6 +1057,7 @@ export interface VolumePlanDocument {
   derivedStructuredOutline: string;
   source: "volume" | "legacy" | "empty";
   activeVersionId: string | null;
+  warnings?: string[];
 }
 
 export interface VolumePlanDiffVolume {
@@ -1135,6 +1136,7 @@ export interface VolumeSyncPreview {
   clearContentCount: number;
   affectedVolumeCount: number;
   items: VolumeSyncPreviewItem[];
+  warnings?: string[];
 }
 
 export interface ReplanRecommendation {
