@@ -49,6 +49,9 @@ apiClient.interceptors.response.use(
         // Non-JSON download failures retain the original status and fallback message.
       }
     }
+    if (status === 412 && source?.code === "DEMO_MODEL_REQUIRED" && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("ai-novel:demo-model-required"));
+    }
     const backendError = source?.error;
     const backendMessage = source?.message;
     const sourceRoute = typeof source?.sourceRoute === "string" && /^\/(?!\/)/.test(source.sourceRoute) ? source.sourceRoute : null;

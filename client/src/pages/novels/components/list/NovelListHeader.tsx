@@ -2,6 +2,7 @@ import { featureFlags } from "@/config/featureFlags";
 import { Link } from "react-router-dom";
 import { BookCopy, BookOpenText, LayoutDashboard, Library, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { isDemoRouteAvailable, useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import {
   DIRECTOR_CREATE_LINK,
   MANUAL_CREATE_LINK,
@@ -23,6 +24,9 @@ export function NovelListHeader(props: {
   view: "shelf" | "workbench";
   onViewChange: (view: "shelf" | "workbench") => void;
 }) {
+  const demo = useDemoSession();
+  const supportsReference = !demo || isDemoRouteAvailable("/book-analysis");
+  const supportsImport = featureFlags.manuscriptRevisionEnabled && (!demo || isDemoRouteAvailable("/novels/import-manuscript"));
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -45,32 +49,28 @@ export function NovelListHeader(props: {
           </div>
         </div>
 
-        <div className="flex max-w-2xl flex-wrap justify-end gap-2">
-          {featureFlags.manuscriptRevisionEnabled ? <Button asChild variant="outline"><Link to="/novels/import-manuscript">导入原稿修订</Link></Button> : null}
-          <Button asChild>
-            <Link to={DIRECTOR_CREATE_LINK}>
-              <Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
-              {PRIMARY_CREATE_LABEL}
-            </Link>
-          </Button>
-          <Button asChild variant="secondary">
-            <Link to={REFERENCE_CREATE_LINK}>
-              <BookCopy className="mr-2 h-4 w-4" aria-hidden="true" />
-              {REFERENCE_CREATE_LABEL}
-            </Link>
-          </Button>
-          {SHORT_STORY_CREATE_LINK ? (
-            <Button asChild variant="outline">
-              <Link to={SHORT_STORY_CREATE_LINK}>
-                <BookOpenText className="mr-2 h-4 w-4" aria-hidden="true" />
-                创作短篇
-              </Link>
+        <details className="max-w-2xl sm:text-right">
+          <summary className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-secondary px-4 py-2 text-sm font-medium text-secondary-foreground hover:bg-secondary/80 focus-visible:outline-primary">
+            <Sparkles className="h-4 w-4" aria-hidden="true" /> 新建作品
+          </summary>
+          <div className="mt-2 flex flex-wrap gap-2 sm:justify-end">
+            <Button asChild variant="secondary">
+              <Link to={DIRECTOR_CREATE_LINK} title={PRIMARY_CREATE_LABEL}>创作长篇</Link>
             </Button>
-          ) : null}
-          <Button asChild variant="outline">
-            <Link to={MANUAL_CREATE_LINK}>手动创建小说</Link>
-          </Button>
-        </div>
+            {SHORT_STORY_CREATE_LINK && (
+              <Button asChild variant="outline">
+                <Link to={SHORT_STORY_CREATE_LINK}><BookOpenText className="h-4 w-4" aria-hidden="true" /> 创作短篇</Link>
+              </Button>
+            )}
+            {supportsReference && (
+              <Button asChild variant="ghost">
+                <Link to={REFERENCE_CREATE_LINK}><BookCopy className="h-4 w-4" aria-hidden="true" /> {REFERENCE_CREATE_LABEL}</Link>
+              </Button>
+            )}
+            {supportsImport && <Button asChild variant="ghost"><Link to="/novels/import-manuscript">导入原稿修订</Link></Button>}
+            <Button asChild variant="ghost"><Link to={MANUAL_CREATE_LINK}>手动创建小说</Link></Button>
+          </div>
+        </details>
       </div>
 
       {props.view === "workbench" ? (

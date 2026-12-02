@@ -91,6 +91,8 @@ export default function ModelRoutesPage() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRoutes }),
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRouteConnectivity }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.settings.quickSetup }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.firstNovel }),
       ]);
     },
   });
@@ -105,6 +107,8 @@ export default function ModelRoutesPage() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRoutes }),
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRouteConnectivity }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.settings.quickSetup }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.firstNovel }),
       ]);
     },
   });

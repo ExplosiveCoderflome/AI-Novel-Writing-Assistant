@@ -234,6 +234,16 @@ export async function exportNovelAsKnowledgeDocument(id: string) {
   return data;
 }
 
+export async function downloadNovelSavedDraft(id: string, novelTitle?: string) {
+  const response = await apiClient.get<Blob>(`/novels/${encodeURIComponent(id)}/export-saved-draft`, {
+    responseType: "blob",
+  });
+  return {
+    blob: response.data,
+    fileName: extractFileName(response.headers["content-disposition"], `${novelTitle || id}-已保存正文备份.txt`),
+  };
+}
+
 export async function recommendNovelWritingPlatform(id: string) {
   const { data } = await apiClient.post<ApiResponse<WritingPlatformRecommendation>>(`/novels/${id}/writing-platform/recommend`);
   return data;

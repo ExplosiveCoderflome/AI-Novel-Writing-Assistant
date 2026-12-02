@@ -12,17 +12,17 @@ function json(res, status, message, code) {
   res.writeHead(status, {'content-type':'application/json; charset=utf-8','cache-control':'no-store'});
   res.end(JSON.stringify({error:{message, type:'demo_limit',code}}));
 }
-function upstreamError(res, status) {
+function upstreamError(status) {
   if (status === 401 || status === 403) {
-    return json(res, 502, 'API Key 未被模型服务接受，请检查 Key 及权限。', 'DEMO_UPSTREAM_AUTH');
+    return {status:502, message:'API Key 未被模型服务接受，请检查 Key 及权限。', code:'DEMO_UPSTREAM_AUTH'};
   }
   if (status === 400 || status === 404) {
-    return json(res, 502, '模型服务未接受请求，请核对服务地址、模型名称和请求参数。', 'DEMO_UPSTREAM_REQUEST');
+    return {status:502, message:'模型服务未接受请求，请核对服务地址、模型名称和请求参数。', code:'DEMO_UPSTREAM_REQUEST'};
   }
   if (status === 429) {
-    return json(res, 429, '模型服务已限流，请稍后重试或检查供应商额度。', 'DEMO_UPSTREAM_ERROR');
+    return {status:429, message:'模型服务已限流，请稍后重试或检查供应商额度。', code:'DEMO_UPSTREAM_ERROR'};
   }
-  return json(res, 502, '模型服务暂时无法完成请求，请从作品页检查结果后重试。', 'DEMO_UPSTREAM_ERROR');
+  return {status:502, message:'模型服务暂时无法完成请求，请从作品页检查结果后重试。', code:'DEMO_UPSTREAM_ERROR'};
 }
 function usageTokens(value) {
   const usage = value?.usage;
@@ -96,14 +96,20 @@ function createModelGateway(config, registry, {transport=sendPinned,resolveHost}
         const reservationId=randomUUID();
         ledger.reserve(reservationId,visitorId,Buffer.byteLength(encoded)+output);
         chargedId=reservationId;
+        const feedback=record.feedback;
         timer=setTimeout(()=>{abort();res.destroy();},config.modelTimeoutMs);
         const upstreamPromise=transport(url,{method:'POST',headers:{'content-type':'application/json',
           'accept-encoding':'identity',authorization:'Bearer '+apiKey},body:encoded,signal:controller.signal,redirect:'error'},addresses);
         apiKey=undefined;
-        const upstream=await upstreamPromise;
+        const upstream=await upstreamPromise.catch(error=>{
+          if(!controller.signal.aborted) broker.recordOutcome(record,feedback,upstreamError(502));
+          throw error;
+        });
         if(!upstream.ok) {
           await upstream.body?.cancel().catch(()=>{});
-          upstreamError(res, upstream.status);
+          const failure=upstreamError(upstream.status);
+          broker.recordOutcome(record, feedback, failure);
+          json(res, failure.status, failure.message, failure.code);
           return;
         }
         const isStream=(upstream.headers.get('content-type')||'').includes('text/event-stream');
@@ -130,6 +136,7 @@ function createModelGateway(config, registry, {transport=sendPinned,resolveHost}
         }
         const tail=guard.tail();
         if (!isStream) {try {observed=usageTokens(JSON.parse(pending+tail.toString('utf8')));} catch {}}
+        broker.recordOutcome(record, feedback, null);
         res.end(Buffer.from(tail));
       } finally {
         apiKey=undefined;clearTimeout(timer);

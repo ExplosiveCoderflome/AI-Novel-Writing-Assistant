@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -69,6 +69,7 @@ function providerDescription(provider: QuickSetupProviderOption): string {
 }
 
 export default function QuickSetupDialog(props: QuickSetupDialogProps) {
+  const { pathname } = useLocation();
   const queryClient = useQueryClient();
   const llmStore = useLLMStore();
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -207,6 +208,7 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
     configurationSucceeded: completeMutation.isSuccess,
     forceConfiguration: props.forceConfiguration === true,
   });
+  const continueHere = pathname === "/create" || pathname.startsWith("/novels/");
 
   const submit = () => {
     setStep(3);
@@ -220,7 +222,9 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
     });
   };
 
-  const footer = props.loading || props.error || (props.status?.readyForCreation && !props.forceConfiguration)
+  const close = () => props.onOpenChange(false);
+  const showSavedStatus = props.status?.readyForCreation && !props.forceConfiguration && step !== 3;
+  const footer = step !== 3 && (props.loading || props.error || showSavedStatus)
     ? null
     : step === 1
       ? (
@@ -240,14 +244,15 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
               showFirstNovelHandoff
                 ? (
                     <>
-                      <Button variant="outline" asChild><Link to="/help">查看创作向导</Link></Button>
-                      <Button asChild><Link to="/novels/auto-director">用一句话开始第一本小说 <ArrowRight className="h-4 w-4" /></Link></Button>
+                      <Button variant="outline" asChild><Link to="/help" onClick={close}>查看创作向导</Link></Button>
+                      {continueHere ? <Button onClick={close}>继续当前创作 <ArrowRight className="h-4 w-4" /></Button>
+                        : <Button asChild><Link to="/novels/auto-director" onClick={close}>用一句话开始第一本小说 <ArrowRight className="h-4 w-4" /></Link></Button>}
                     </>
                   )
                 : (
                     <>
-                      <Button variant="outline" asChild><Link to="/settings">查看高级设置</Link></Button>
-                      <Button onClick={() => props.onOpenChange(false)}>开始创作 <Sparkles className="h-4 w-4" /></Button>
+                      <Button variant="outline" asChild><Link to="/settings" onClick={close}>查看高级设置</Link></Button>
+                      <Button onClick={close}>继续创作 <Sparkles className="h-4 w-4" /></Button>
                     </>
                   )
             )
@@ -261,8 +266,8 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <AppDialogContent
         className="max-w-3xl"
-        title="让 AI 创作环境先跑起来"
-        description="只配置一个文本模型，系统会自动准备规划、正文、审校和修复所需的任务路由。"
+        title="连接写作模型"
+        description="选择一个模型，AI 就能帮你规划故事、写正文和检查章节。"
         footer={footer}
         footerClassName="gap-2"
       >
@@ -286,11 +291,11 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
           ))}
         </div>
 
-        {props.loading ? (
+        {step !== 3 && props.loading ? (
           <div className="flex min-h-56 items-center justify-center text-sm text-muted-foreground">
             <Loader2 className="mr-2 h-5 w-5 animate-spin" /> 正在检查创作环境
           </div>
-        ) : props.error ? (
+        ) : step !== 3 && props.error ? (
           <div className="flex min-h-56 flex-col items-center justify-center gap-4 text-center">
             <CircleAlert className="h-9 w-9 text-amber-600" />
             <div>
@@ -299,13 +304,13 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
             </div>
             <Button variant="outline" onClick={props.onRetry}>重新加载</Button>
           </div>
-        ) : props.status?.readyForCreation && !props.forceConfiguration && !completeMutation.isSuccess ? (
+        ) : props.status && showSavedStatus ? (
           <div className="flex min-h-56 flex-col items-center justify-center gap-4 text-center">
             <CheckCircle2 className="h-10 w-10 text-emerald-600" />
             <div>
-              <div className="text-lg font-semibold">创作环境可以使用</div>
+              <div className="text-lg font-semibold">创作模型已配置</div>
               <div className="mt-2 text-sm text-muted-foreground">
-                {props.status.selectedProvider} · {props.status.selectedModel}，{props.status.routeCoverage.total} 类核心任务均已就绪。
+                {props.status.selectedProvider} · {props.status.selectedModel}
               </div>
             </div>
             <Button onClick={() => props.onOpenChange(false)}>继续创作</Button>
@@ -428,7 +433,7 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
               <Input value={form.model} placeholder="选择上方模型，或直接填写模型名称" onChange={(event) => setForm((current) => ({ ...current, model: event.target.value }))} />
             </label>
             <div className="rounded-lg border bg-muted/20 p-3 text-xs leading-5 text-muted-foreground">
-              完成后，这个模型会作为规划、正文、审核、修复、重规划和摘要等核心任务的初始默认值。
+              检测会向模型发送少量文本和结构化输出请求，费用按模型服务商的标准收取。
             </div>
           </div>
         ) : (
@@ -450,13 +455,13 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
                 </div>
                 <div>
                   <div className="text-lg font-semibold">创作环境配置完成</div>
-                  <div className="mt-2 text-sm text-muted-foreground">{completeMutation.data.data?.model} 已可用于整条小说生产链。</div>
+                  <div className="mt-2 text-sm text-muted-foreground">{completeMutation.data.data?.model} 通过了本次文本和结构化输出检测。</div>
                 </div>
-                {showFirstNovelHandoff ? (
-                  <div className="w-full max-w-xl rounded-2xl border border-primary/15 bg-primary/[0.035] p-5 text-left shadow-sm">
+                {showFirstNovelHandoff && !continueHere ? (
+                  <div className="w-full max-w-xl rounded-2xl bg-muted/40 p-5 text-left">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="text-sm font-semibold text-primary">开始第一本小说</div>
-                      <Link to="/settings" className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">配置更多模型</Link>
+                      <Link to="/settings" onClick={close} className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">配置更多模型</Link>
                     </div>
                     <h3 className="mt-2 text-xl font-semibold tracking-tight">从一句想写的故事开始</h3>
                     <p className="mt-2 text-sm leading-6 text-muted-foreground">告诉 AI 你想写什么，它会先给出可选方向；选定后继续准备故事、世界、角色和首章。</p>

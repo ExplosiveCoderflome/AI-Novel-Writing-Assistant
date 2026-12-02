@@ -7,6 +7,10 @@ const keyRequired = () => problem(412, "DEMO_KEY_REQUIRED", "请打开体验页�
 const changing = () => problem(409, "DEMO_MODEL_CHANGING", "模型配置正在切换，请稍后重试。");
 const missing = () => problem(404, "DEMO_REQUEST_GONE", "这次模型授权已结束。");
 
+function emptyFeedback(profileVersion) {
+  return { profileVersion, lastSuccessAt: null, lastFailure: null };
+}
+
 function json(res, status, payload) {
   if (res.destroyed || res.writableEnded) return;
   res.writeHead(status, { "content-type":"application/json; charset=utf-8", "cache-control":"private, no-store",
@@ -54,7 +58,7 @@ class BrowserBroker {
 
   describe(id) {
     const record = this.profiles.get(id);
-    return { configured:Boolean(record), ...(record ? { profile:record.profile, profileVersion:record.version } : {}),
+    return { configured:Boolean(record), ...(record ? { profile:record.profile, profileVersion:record.version, feedback:record.feedback } : {}),
       pendingCount:this.requests(id).length };
   }
 
@@ -66,8 +70,9 @@ class BrowserBroker {
     this.current(visitor.id);
     if (this.changes.has(visitor.id)) throw changing();
     const record = this.profiles.get(visitor.id);
-    if (!record) throw keyRequired();
-    if (!internalURL || this.stopping) throw problem(503, "DEMO_CLOSING", "体验模型服务暂不可用。");
+    if (this.stopping) throw problem(503, "DEMO_CLOSING", "体验模型服务暂不可用。");
+    if (!record) return null;
+    if (!internalURL) throw problem(503, "DEMO_CLOSING", "体验模型服务暂不可用。");
     return { key:record.token, baseURL:internalURL, provider:"openai", model:record.profile.model,
       profileBaseURL:record.profile.baseURL, contextWindow:record.profile.contextWindow };
   }
@@ -75,6 +80,14 @@ class BrowserBroker {
   active(record) {
     this.current(record.visitorId);
     if (this.profiles.get(record.visitorId) !== record) throw keyRequired();
+  }
+
+  recordOutcome(record, feedback, failure) {
+    if (this.profiles.get(record.visitorId) !== record || record.feedback !== feedback) return;
+    const at = Date.now();
+    if (failure) feedback.lastFailure = { code:failure.code, message:failure.message, at };
+    else { feedback.lastSuccessAt = at; feedback.lastFailure = null; }
+    this.notify(record.visitorId);
   }
 
   notify(id) {
@@ -92,7 +105,12 @@ class BrowserBroker {
     const old = this.profiles.get(id);
     const profile = value === null ? null : normalizeProfile(value);
     if (!old && !profile) return;
-    if (old && profile && Object.keys(profile).every(key => old.profile[key] === profile[key])) return;
+    if (old && profile && Object.keys(profile).every(key => old.profile[key] === profile[key])) {
+      // Re-entering a key can keep the same endpoint and model. Ignore results from earlier dispatches.
+      old.feedback = emptyFeedback(old.version);
+      this.notify(id);
+      return;
+    }
     this.changes.add(id);
     try {
       if (profile) await resolveEndpoint(profile.baseURL, this.resolveHost);
@@ -111,7 +129,8 @@ class BrowserBroker {
       if (profile) {
         this.cancelPending(id);
         if (old) this.runtimeTokens.delete(old.token);
-        const record = { visitorId:id, profile, version:randomUUID(), token:randomBytes(32).toString("hex") };
+        const version = randomUUID();
+        const record = { visitorId:id, profile, version, token:randomBytes(32).toString("hex"), feedback:emptyFeedback(version) };
         this.profiles.set(id, record);
         this.runtimeTokens.set(record.token, record);
       }
@@ -179,7 +198,7 @@ class BrowserBroker {
         await this.poll(visitor, res);
         this.current(visitor.id);
         const record=this.profiles.get(visitor.id);
-        json(res, 200, { configured:Boolean(record), ...(record?{profileVersion:record.version}:{}), requests:this.requests(visitor.id) });
+        json(res, 200, { configured:Boolean(record), ...(record?{profileVersion:record.version, feedback:record.feedback}:{}), requests:this.requests(visitor.id) });
       } else {
         const match = /^\/api\/demo\/model\/requests\/([a-f0-9-]{36})\/authorize$/.exec(pathname);
         if (!match || req.method !== "POST") throw missing();

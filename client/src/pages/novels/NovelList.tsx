@@ -9,9 +9,11 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getDirectorBookAutomationProjection } from "@/api/novelDirector";
 import { continueNovelWorkflow } from "@/api/novelWorkflow";
-import { deleteNovel, downloadNovelExport, getNovelList } from "@/api/novel";
+import { deleteNovel, downloadNovelExport, downloadNovelSavedDraft, getNovelList } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
 import AICockpit from "@/components/autoDirector/AICockpit";
+import FirstNovelJourneyStrip from "@/components/onboarding/FirstNovelJourneyStrip";
+import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import { Button } from "@/components/ui/button";
 import {
   AppDialogContent,
@@ -56,6 +58,7 @@ function createDownload(blob: Blob, fileName: string): void {
 
 export default function NovelList() {
   const navigate = useNavigate();
+  const demo = useDemoSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const [exportNovel, setExportNovel] = useState<{ novelId: string; novelTitle: string } | null>(null);
@@ -149,6 +152,15 @@ export default function NovelList() {
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : "导出小说失败。");
     },
+  });
+
+  const downloadDraftMutation = useMutation({
+    mutationFn: (input: { novelId: string; novelTitle: string }) => downloadNovelSavedDraft(input.novelId, input.novelTitle),
+    onSuccess: ({ blob, fileName }) => {
+      createDownload(blob, fileName);
+      toast.success("已开始下载正文备份。");
+    },
+    onError: (error) => toast.error(error.message || "下载正文备份失败，请重试。"),
   });
 
   const continueWorkflowMutation = useMutation({
@@ -297,6 +309,7 @@ export default function NovelList() {
         onViewChange={handleViewChange}
       />
 
+      <FirstNovelJourneyStrip />
       <NovelListFilterBar
         status={status}
         writingMode={writingMode}
@@ -324,7 +337,16 @@ export default function NovelList() {
           </CardContent>
         </Card>
       ) : novels.length === 0 ? (
-        <NovelListEmptyState hasAnyNovel={allNovels.length > 0} />
+        <NovelListEmptyState
+          filtered={Boolean(effectiveSearch) || status !== "all" || writingMode !== "all" || effectiveNarrativeForm !== "all"}
+          onClearFilters={() => {
+            setSearchInput("");
+            setSearch("");
+            setStatus("all");
+            setWritingMode("all");
+            setNarrativeForm("all");
+          }}
+        />
       ) : (
         <>
           {view === "shelf" ? (
@@ -334,7 +356,7 @@ export default function NovelList() {
                   <h2 className="text-lg font-semibold">继续创作</h2>
                   <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-4">
                     {continueNovels.map((novel) => (
-                      <NovelContinueCard key={`continue-${novel.id}`} novel={novel} onManageCover={setCoverNovelId} onDelete={handleDelete} />
+                      <NovelContinueCard key={`continue-${novel.id}`} novel={novel} onManageCover={demo ? undefined : setCoverNovelId} onDownload={setExportNovel} onDelete={handleDelete} />
                     ))}
                   </div>
                 </section>
@@ -343,7 +365,7 @@ export default function NovelList() {
                 <h2 className="text-lg font-semibold">我的作品</h2>
                 <div className="grid w-full grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-4">
                   {novels.filter((novel) => !continueNovels.some((item) => item.id === novel.id)).map((novel) => (
-                    <NovelShelfCard key={novel.id} novel={novel} onManageCover={setCoverNovelId} onDownload={setExportNovel} onDelete={handleDelete} />
+                    <NovelShelfCard key={novel.id} novel={novel} onManageCover={demo ? undefined : setCoverNovelId} onDownload={setExportNovel} onDelete={handleDelete} />
                   ))}
                 </div>
               </section>
@@ -381,6 +403,12 @@ export default function NovelList() {
 
       <Dialog open={Boolean(exportNovel)} onOpenChange={(open) => { if (!open) setExportNovel(null); }}>
         <AppDialogContent title="导出作品" description={`选择《${exportNovel?.novelTitle ?? ""}》的下载格式。`} className="max-w-md">
+          <div className="mb-4 space-y-2 border-b pb-4">
+            <Button disabled={downloadDraftMutation.isPending} onClick={() => { if (exportNovel) downloadDraftMutation.mutate(exportNovel); }}>
+              {downloadDraftMutation.isPending ? "正在准备备份…" : "下载已保存正文"}
+            </Button>
+            <p className="text-sm leading-6 text-muted-foreground">可随时将已保存的正文备份为 TXT，无需调用 AI。</p>
+          </div>
           <div className="flex flex-wrap gap-2">
             {([ ["txt", "TXT 正文"], ["zip", "分章 ZIP"], ["markdown", "Markdown"], ["json", "JSON"] ] as const).map(([format, label]) => (
               <Button key={format} variant="outline" disabled={downloadNovelMutation.isPending}

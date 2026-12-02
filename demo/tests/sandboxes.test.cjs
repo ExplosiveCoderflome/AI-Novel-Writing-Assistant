@@ -148,13 +148,13 @@ test("idle eviction preserves a durable or in-flight task and restart reopens th
   } finally { again.release(); }
 });
 
-test("changing a visitor profile keeps active work, recycles idle children and requires a configured profile on reuse", async t => {
+test("changing a visitor profile preserves active work and recycles children when switching to or from read-only access", async t => {
   const older = { baseURL: "https://first.example/v1", model: "first", contextWindow: 4096 };
   const newer = { baseURL: "https://second.example/v1", model: "second", contextWindow: 32768 };
   let profile = older;
   let proxyToken = "private-proxy";
   const modelAccess = () => {
-    if (!profile) throw Object.assign(new Error("Configure the browser model"), { statusCode: 412, code: "DEMO_KEY_REQUIRED" });
+    if (!profile) return null;
     return { key: proxyToken, baseURL: "http://127.0.0.1:2/internal/model/v1", model: profile.model,
       profileBaseURL: profile.baseURL, contextWindow: profile.contextWindow };
   };
@@ -165,7 +165,7 @@ test("changing a visitor profile keeps active work, recycles idle children and r
   assert.equal(manager.entries.size, 1);
   await assert.rejects(manager.beforeModelChange(visitor, newer, older), { code: "DEMO_MODEL_BUSY", statusCode: 409 });
   profile = null;
-  await assert.rejects(manager.acquire(visitor), { code: "DEMO_KEY_REQUIRED" });
+  await assert.rejects(manager.acquire(visitor), { code: "DEMO_MODEL_BUSY" });
   profile = older;
   lease.release();
   config.isModelBusy = () => true;
@@ -190,7 +190,13 @@ test("changing a visitor profile keeps active work, recycles idle children and r
   renewed.release();
   await manager.beforeModelChange(visitor, null, newer);
   profile = null;
-  await assert.rejects(manager.acquire(visitor), { statusCode: 412 });
+  const reader = await manager.acquire(visitor);
+  assert.equal(manager.entries.get(visitor.id).profile, null);
+  assert.notEqual(reader.accessToken, renewed.accessToken);
+  reader.release();
+  // Saved work from an interrupted gateway belongs to the writable instance, not its reader.
+  accessDatabase(visitor.databasePath, db => db.exec("INSERT INTO MarketScanRun(id,status,requestedPlatformsJson,updatedAt) VALUES ('prior','queued','[]',0)"));
+  await manager.beforeModelChange(visitor, older, null);
   assert.equal(manager.entries.size, 0);
 });
 
@@ -219,5 +225,11 @@ test("child receives only the local proxy token and its visitor's public profile
   assert.equal(env.TMPDIR, path.join(scratch, "tmp"));
   for (const name of ["ANTHROPIC_API_KEY", "DEMO_MODEL_API_KEY", "NODE_OPTIONS", "HTTP_PROXY", "HTTPS_PROXY", "CODEX_HOME"]) {
     assert.equal(Object.hasOwn(env, name), false);
+  }
+  const reader = childEnvironment(visitor, null, "access");
+  assert.equal(reader.AI_NOVEL_DEMO_READ_ONLY, "true");
+  for (const name of ["OPENAI_MODEL", "OPENAI_API_KEY", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY",
+    "AI_NOVEL_DEMO_MODEL", "AI_NOVEL_DEMO_PROFILE_BASE_URL", "PRODUCTION_KERNEL_MODEL_WINDOWS"]) {
+    assert.equal(Object.hasOwn(reader, name), false);
   }
 });

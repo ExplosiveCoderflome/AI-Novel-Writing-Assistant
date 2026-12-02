@@ -66,6 +66,8 @@
 
 #### 优化
 
+- 普通版与 Demo 的首页、书架和创作向导按长篇、短篇实际进度推荐下一步，模型配置后可直接接续创作；读取失败可原地重试，首章入口准确定位正文。
+- Demo 可在不填写模型 Key 时回访阅读并下载已保存正文备份；连接错误可修改设置后回原任务继续，密钥仍只保留在自己的浏览器标签页。
 - 角色助手的改名建议可直接打开姓名修改流程。曾用名会继续对应同一角色，帮助章节规划、状态和人物资料识别漏改的旧称呼。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)

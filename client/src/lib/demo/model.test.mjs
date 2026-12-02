@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { setDemoVisitorNamespace } from "../demoSession.ts";
 import { authorizePendingCalls, clearModelProfile, defaultDemoModel, normalizeDemoProfile, putModelProfile,
   readTabModel, resolveTabKey, restoreModelProfile, storeTabModel } from "./index.ts";
+import { readModelFeedback, requiresModelCorrection } from "./index.ts";
 
 const profile = { ...defaultDemoModel };
 const model = { profile, apiKey: "fixture-tab-secret" };
@@ -140,4 +141,40 @@ test("忙碌和失效响应不显示原始上游错误，删除配置无须上�
   await clearModelProfile("v", signal());
   assert.equal(calls.mock.calls[1].arguments[1].body, undefined);
   assert.throws(() => normalizeDemoProfile({ ...profile, baseURL: "https://host.example/v1?key=secret" }), /HTTPS/);
+});
+
+test("回访缺少标签页密钥只读取公开配置，不补传或重新登记密钥", async t => {
+  setDemoVisitorNamespace("v");
+  const fetch = t.mock.method(globalThis, "fetch", async () => json({ configured: false }));
+  assert.deepEqual(await restoreModelProfile("v", null, signal()), { ready: false, remote: null, message: "" });
+  assert.equal(fetch.mock.calls.length, 1);
+  assert.equal(fetch.mock.calls[0].arguments[1].method, "GET");
+  assert.equal(fetch.mock.calls[0].arguments[1].body, undefined);
+});
+
+test("密钥或模型被拒绝后停止授权，不向等待中的重试请求再次发送旧密钥", async t => {
+  setDemoVisitorNamespace("v");
+  const at = Date.now();
+  const feedback = { profileVersion: "v1", lastSuccessAt: null,
+    lastFailure: { code: "DEMO_UPSTREAM_AUTH", message: model.apiKey, at } };
+  const fetch = t.mock.method(globalThis, "fetch", async () => json({ configured: true,
+    profileVersion: "v1", feedback, requests: [call] }));
+  let observed;
+  assert.equal(await authorizePendingCalls("v", model, remote, signal(), value => { observed = value; }), "rejected");
+  assert.equal(observed.lastFailure.code, "DEMO_UPSTREAM_AUTH");
+  assert.equal(JSON.stringify(observed).includes(model.apiKey), false);
+  assert.equal(requiresModelCorrection(observed), true);
+  assert.equal(fetch.mock.calls.length, 1);
+  assert.equal(fetch.mock.calls[0].arguments[1].body, undefined);
+});
+
+test("连接结果只采用匹配版本的已知类型，忽略服务器附加消息和秘密字段", () => {
+  const feedback = { profileVersion: "v1", lastSuccessAt: 123,
+    apiKey: model.apiKey, lastFailure: { code: "DEMO_UPSTREAM_REQUEST", message: model.apiKey, at: 124 } };
+  assert.equal(readModelFeedback(feedback, "v2"), null);
+  const parsed = readModelFeedback(feedback, "v1");
+  assert.equal(parsed.lastSuccessAt, 123);
+  assert.equal(requiresModelCorrection(parsed), true);
+  assert.equal(JSON.stringify(parsed).includes(model.apiKey), false);
+  assert.equal(readModelFeedback({ ...feedback, lastFailure: { code: "__proto__", at: 1 } }, "v1").lastFailure, null);
 });

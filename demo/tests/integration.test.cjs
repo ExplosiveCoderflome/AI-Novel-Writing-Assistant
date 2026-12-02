@@ -156,9 +156,39 @@ function assertNoStoredKeys(directory, keys) {
 
 async function assertUnconfigured(runtime, visitor) {
   assert.equal((await (await modelAPI(runtime, visitor)).json()).configured, false);
-  const blocked = await request(runtime, "/api/novels", visitor.cookie);
+  const status = await jsonOk(await request(runtime, "/api/settings/quick-setup/status", visitor.cookie));
+  assert.equal(status.readyForCreation, false);
+  const blocked = await generateTitles(runtime, visitor, "unregistered-model");
   assert.equal(blocked.status, 412);
-  assert.equal((await blocked.json()).code, "DEMO_KEY_REQUIRED");
+  assert.equal((await blocked.json()).code, "DEMO_MODEL_REQUIRED");
+  assert.deepEqual((await (await modelAPI(runtime, visitor, "/requests")).json()).requests, []);
+}
+
+async function assertReadable(runtime, visitor, fixture, other) {
+  assert.deepEqual(await novelTitles(runtime, visitor), [fixture.title]);
+  const novel = await jsonOk(await request(runtime, "/api/novels/same-novel", visitor.cookie));
+  assert.equal(novel.title, fixture.title);
+  const shelf = await jsonOk(await request(runtime, "/api/novels/same-novel/simple-shelf", visitor.cookie));
+  assert.ok(JSON.stringify(shelf).includes(fixture.content));
+  const exported = await request(runtime, "/api/novels/same-novel/export?format=txt", visitor.cookie);
+  if (fixture.needsFinalReview) {
+    assert.equal(exported.status, 409); // The official final export still requires its saved confirmation.
+    await exported.text();
+  } else {
+    assert.equal(exported.status, 200);
+    assert.ok((await exported.text()).includes(fixture.content));
+  }
+  const backup = await request(runtime, "/api/novels/same-novel/export-saved-draft", visitor.cookie);
+  assert.equal(backup.status, 200);
+  assert.match(backup.headers.get("content-disposition"), /attachment/);
+  const text = await backup.text();
+  assert.ok(text.includes(fixture.title) && text.includes(fixture.content));
+  assert.ok(!text.includes(other.content));
+  const wrongVisitor = await request(runtime, "/api/novels/same-novel/export", visitor.cookie, {
+    headers: {"x-demo-visitor": other.id},
+  });
+  assert.equal(wrongVisitor.status, 409);
+  await jsonOk(await request(runtime, "/api/onboarding/first-novel", visitor.cookie));
 }
 
 test("browser keys authorize each visitor's physical call and private manuscripts survive a gateway restart", { timeout: 180000 }, async t => {
@@ -167,6 +197,7 @@ test("browser keys authorize each visitor's physical call and private manuscript
   const fixtures = ["a", "b"].map((label, index) => ({
     profile: { baseURL: "https://" + label + ".example.com/v1", model: "fixture-text-" + label, contextWindow: 32768 << index },
     key: randomBytes(32).toString("hex"), title: ["访客甲的手稿", "访客乙的手稿"][index],
+    content: ["钟楼下的邮差打开了第一封信。", "云层上的列车响起第二声汽笛。"][index], needsFinalReview: index === 1,
   }));
   const upstream = await mockSupplier(new Map(fixtures.map(item => [item.profile.model, item])));
   t.after(() => upstream.close());
@@ -180,22 +211,27 @@ test("browser keys authorize each visitor's physical call and private manuscript
   t.after(() => runtime.close());
   const visitors = await Promise.all([session(runtime), session(runtime)]);
   assert.notEqual(visitors[0].id, visitors[1].id);
-  for (const visitor of visitors) {
+  for (const [i, visitor] of visitors.entries()) {
+    fixtures[i].id = visitor.id;
     const capabilities = await jsonOk(await request(runtime, "/api/runtime/capabilities", visitor.cookie));
     assert.equal(capabilities.demo, true);
     assert.equal(capabilities.features.rag, false);
     assert.equal(capabilities.features.visitorModelSettings, true);
     await assertUnconfigured(runtime, visitor);
+    assert.deepEqual(await novelTitles(runtime, visitor), []);
   }
-  assert.equal(runtime.manager.entries.size, 0);
+  assert.equal(runtime.manager.entries.size, 2);
   for (const [i, visitor] of visitors.entries()) {
     const fixture = fixtures[i];
-    fixture.version = await configure(runtime, visitor, fixture.profile);
     withDatabase(visitor.row.databasePath, db => {
       db.prepare("INSERT INTO Novel(id,title,updatedAt) VALUES ('same-novel',?,0)").run(fixture.title);
+      if (fixture.needsFinalReview) db.exec("UPDATE Novel SET directorVersion='v2', estimatedChapterCount=1 WHERE id='same-novel'");
+      db.prepare('INSERT INTO Chapter(id,title,"order",content,novelId,chapterStatus,updatedAt) VALUES (?,?,?,?,?,?,0)')
+        .run("chapter", "开场", 1, fixture.content, "same-novel", "completed");
       assert.equal(db.prepare("SELECT schemaHash FROM _DemoTemplate WHERE id=1").get().schemaHash, template.schemaHash);
     }, false);
-    assert.deepEqual(await novelTitles(runtime, visitor), [fixture.title]);
+    await assertReadable(runtime, visitor, fixture, fixtures[1-i]);
+    fixture.version = await configure(runtime, visitor, fixture.profile);
     const settings = await jsonOk(await request(runtime, "/api/settings/api-keys", visitor.cookie));
     assert.equal(settings[0].currentModel, fixture.profile.model);
     assert.equal(settings[0].currentBaseURL, fixture.profile.baseURL);
@@ -229,12 +265,34 @@ test("browser keys authorize each visitor's physical call and private manuscript
   });
   await runtime.close();
   assertNoStoredKeys(dataDir, [...fixtures.map(item => item.key), trap]);
+  for (const visitor of visitors) withDatabase(visitor.row.databasePath, db => {
+    db.exec("INSERT INTO NovelWorkflowTask(id,novelId,lane,title,status,pendingManualRecovery,updatedAt) " +
+      "VALUES ('paused','same-novel','auto_director','上次保存的任务','running',1,0)");
+    db.exec("INSERT INTO ChapterArtifactSyncCheckpoint(id,novelId,chapterId,contentHash,artifactType,syncMode,status,updatedAt) " +
+      "VALUES ('checkpoint','same-novel','chapter','hash','timeline_finalization','final','running',0)");
+  }, false);
   runtime = await start();
-  for (const visitor of visitors) await assertUnconfigured(runtime, visitor);
-  assert.equal(runtime.manager.entries.size, 0);
+  // The gateway's profile map and browser keys are gone. The same cookie must still reach its manuscripts.
   for (const [i, visitor] of visitors.entries()) {
-    await configure(runtime, visitor, fixtures[i].profile);
-    assert.deepEqual(await novelTitles(runtime, visitor), [fixtures[i].title]);
+    await assertUnconfigured(runtime, visitor);
+    await assertReadable(runtime, visitor, fixtures[i], fixtures[1-i]);
+    const task = await jsonOk(await request(runtime, "/api/tasks/novel_workflow/paused", visitor.cookie));
+    assert.equal(task.id, "paused");
   }
+  config.idleMs = 0;
+  await runtime.manager.sweepIdle();
+  assert.equal(runtime.manager.entries.size, 0);
+  config.idleMs = 600000;
+  for (const [i, visitor] of visitors.entries()) {
+    await assertReadable(runtime, visitor, fixtures[i], fixtures[1-i]);
+    withDatabase(visitor.row.databasePath, db => {
+      const task = db.prepare("SELECT status, pendingManualRecovery, updatedAt FROM NovelWorkflowTask WHERE id = 'paused'").get();
+      assert.deepEqual({...task}, {status:"running", pendingManualRecovery:1, updatedAt:0});
+      assert.equal(db.prepare("SELECT status FROM ChapterArtifactSyncCheckpoint WHERE id='checkpoint'").get().status, "running");
+    });
+  }
+  assert.deepEqual(countSettled(), [1, 1]);
   assert.deepEqual(upstream.calls, fixtures.map(item => item.profile.model));
+  await runtime.close();
+  assertNoStoredKeys(dataDir, [...fixtures.map(item => item.key), trap]);
 });

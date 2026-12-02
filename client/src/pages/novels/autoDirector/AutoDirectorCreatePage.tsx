@@ -23,6 +23,8 @@ import { getMarketCreativeBrief } from "@/api/marketRadar";
 import { createStyleProfileFromBookAnalysis, getStyleProfiles } from "@/api/styleEngine";
 import { generateCreativeCarryoverContract } from "@/api/creativeCarryoverContract";
 import { Button } from "@/components/ui/button";
+import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
+import { isDemoRouteAvailable, useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import { AppDialogContent, Dialog, DialogClose, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { stripLegacyTaskUrlParams } from "@/lib/legacyTaskUrlParams";
@@ -117,6 +119,9 @@ function getDraftStorage(): Storage | null {
 
 function AutoDirectorCreatePage() {
   const navigate = useNavigate();
+  const { requireCreationSetup, openModelSettings } = useCreationSetup();
+  const demo = useDemoSession();
+  const supportsReference = !demo || isDemoRouteAvailable("/book-analysis");
   const [searchParams] = useSearchParams();
   const reducedMotion = useReducedMotion();
   const queryClient = useQueryClient();
@@ -634,7 +639,7 @@ function AutoDirectorCreatePage() {
       setCarryoverDialogOpen(true);
       return;
     }
-    if (!controller.canGenerate) {
+    if (!controller.canGenerate || !requireCreationSetup()) {
       return;
     }
     setCompletedStages(completedThrough("model_run"));
@@ -710,6 +715,8 @@ function AutoDirectorCreatePage() {
             setActiveStage("basic");
           }}
           onQuickGenerate={startGenerate}
+          generationDisabledReasons={controller.generationDisabledReasons}
+          onRetryVersions={controller.directorVersionsError ? controller.retryDirectorVersions : undefined}
           canContinue={controller.idea.trim().length > 0}
           isGenerating={controller.generateMutation.isPending}
           genreTree={genreTree}
@@ -815,7 +822,7 @@ function AutoDirectorCreatePage() {
 
   const creationContent = (
     <div className={`mx-auto space-y-4 px-3 py-4 sm:px-4 ${showCandidateWorkspace ? "w-full lg:pl-0" : "max-w-6xl lg:px-0"}`}>
-      <ReferenceNovelStartDialog open={referenceStartOpen} onOpenChange={setReferenceStartOpen} />
+      {supportsReference && <ReferenceNovelStartDialog open={referenceStartOpen} onOpenChange={setReferenceStartOpen} />}
       {showCarryoverPanel ? (
         <AppDialogContent
           title="创作承接方案"
@@ -1007,7 +1014,7 @@ function AutoDirectorCreatePage() {
             </div>
           ) : null}
         </section>
-      ) : activeStage === "idea" && !showCarryoverPanel ? (
+      ) : supportsReference && activeStage === "idea" && !showCarryoverPanel ? (
         <div className="flex flex-col gap-3 rounded-xl bg-muted/35 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <span className="text-muted-foreground">也可以从一部参考小说或近期热门方向开始。</span>
           <div className="flex flex-wrap gap-2">
@@ -1025,6 +1032,12 @@ function AutoDirectorCreatePage() {
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
           transition={{ duration: reducedMotion ? 0 : 0.18 }}
         >
+          {activeStage === "candidates" && controller.dialogMode === "execution_failed" && (
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" onClick={openModelSettings}>检查模型设置</Button>
+              {!controller.workflowTaskId && <Button type="button" onClick={startGenerate} disabled={!controller.canGenerate}>重新生成方向</Button>}
+            </div>
+          )}
           {renderStage()}
         </motion.div>
       </AnimatePresence>

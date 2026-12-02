@@ -5,11 +5,12 @@ import { scopedBrowserKey } from "@/lib/demoSession";
 import {
   authorizePendingCalls, clearModelProfile, defaultDemoModel, DemoModelError, getRegisteredModel,
   normalizeDemoProfile, profileChanged, putModelProfile, readTabModel, resolveTabKey, restoreModelProfile,
-  storeTabModel, type DemoModelProfile,
+  requiresModelCorrection, storeTabModel, type DemoModelFeedback, type DemoModelProfile,
 } from "@/lib/demo";
 import { useLLMStore } from "@/store/llmStore";
 
-const modelQueries = [queryKeys.settings.apiKeys, queryKeys.settings.llmSelection, queryKeys.settings.modelRoutes, queryKeys.settings.quickSetup];
+const modelQueries = [queryKeys.settings.apiKeys, queryKeys.settings.llmSelection, queryKeys.settings.modelRoutes,
+  queryKeys.settings.quickSetup, queryKeys.onboarding.firstNovel];
 function waitForNetwork(signal: AbortSignal) {
   return new Promise<void>(resolve => {
     if (signal.aborted) { resolve(); return; }
@@ -27,6 +28,7 @@ export function useDemoModelConnection(visitorId: string) {
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [canReuseKey, setCanReuseKey] = useState(false);
+  const [feedback, setFeedback] = useState<DemoModelFeedback | null>(null);
   const active = useRef<AbortController | null>(null);
   const mutation = useRef<AbortController | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
@@ -58,19 +60,34 @@ export function useDemoModelConnection(visitorId: string) {
       setProfile(registration?.profile ?? tab?.profile ?? defaultDemoModel);
       setNotice(setup.message);
       setCanReuseKey(false);
-      if (!setup.ready || !tab || !registration) { setPhase("setup"); return; }
+      setFeedback(registration?.feedback ?? null);
+      if (!setup.ready || !tab || !registration || requiresModelCorrection(registration.feedback ?? null)) {
+        useLLMStore.getState().setSelection({ provider: "", model: "" });
+        setPhase("setup");
+        return;
+      }
       useLLMStore.getState().setSelection({ provider: "openai", model: registration.profile.model });
       setCanReuseKey(true);
       setPhase("ready");
       for (const key of modelQueries) void queryClient.invalidateQueries({ queryKey: key });
       while (!signal.aborted) {
         try {
-          const status = await authorizePendingCalls(visitorId, tab, registration, signal);
+          const status = await authorizePendingCalls(visitorId, tab, registration, signal, value => {
+            if (!signal.aborted) setFeedback(value);
+          });
           if (signal.aborted) return;
+          if (status === "rejected") {
+            setCanReuseKey(false);
+            setPhase("setup");
+            useLLMStore.getState().setSelection({ provider: "", model: "" });
+            for (const key of modelQueries) void queryClient.invalidateQueries({ queryKey: key });
+            return;
+          }
           if (status === "changed") {
             setCanReuseKey(false);
             setNotice(profileChanged);
             setPhase("setup");
+            useLLMStore.getState().setSelection({ provider: "", model: "" });
             const remote = await getRegisteredModel(visitorId, signal).catch(() => null);
             if (remote && !signal.aborted) setProfile(remote.profile);
             return;
@@ -94,6 +111,7 @@ export function useDemoModelConnection(visitorId: string) {
         window.dispatchEvent(new Event("ai-novel:access-required"));
         return;
       }
+      setCanReuseKey(false);
       setPhase("error");
       setNotice(error instanceof DemoModelError ? error.message : "无法读取模型设置，请检查连接后重试。");
     });
@@ -133,8 +151,9 @@ export function useDemoModelConnection(visitorId: string) {
     }
   }
 
-  return { phase, profile, notice, canReuseKey, saving, update, retry: () => setAttempt(n => n + 1) };
+  return { phase, profile, notice, canReuseKey, feedback, saving, update, retry: () => setAttempt(n => n + 1) };
 }
 
-export const DemoModelContext = createContext<ReturnType<typeof useDemoModelConnection> | null>(null);
+export type DemoModelConnection = ReturnType<typeof useDemoModelConnection> & { openSettings: () => void };
+export const DemoModelContext = createContext<DemoModelConnection | null>(null);
 export const useDemoModel = () => useContext(DemoModelContext);

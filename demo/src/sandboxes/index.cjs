@@ -93,20 +93,19 @@ class SandboxManager {
     if (this.closed) throw unavailable("体验服务正在关闭。");
     const saved = this.readyVisitor(visitor.id);
     if (this.changingModel.has(saved.id)) throw modelChangeBusy();
-    // The gateway resolves this visitor's current profile synchronously and blocks access while changing it.
-    // Check on both cold start and reuse so a cleared profile can never use a surviving worker.
+    // A visitor without a registered profile gets the same database with no model access or workers.
     const model = this.config.modelAccess(saved);
-    const profile = { baseURL: model.profileBaseURL, model: model.model, contextWindow: model.contextWindow };
+    const profile = model ? { baseURL: model.profileBaseURL, model: model.model, contextWindow: model.contextWindow } : null;
     let entry = this.entries.get(saved.id);
     if (entry?.stopping) { await entry.stopping; return this.acquire(visitor); }
-    if (entry && (!sameModelProfile(entry.profile, profile) || entry.proxyToken !== model.key)) {
+    if (entry && (!sameModelProfile(entry.profile, profile) || entry.proxyToken !== model?.key)) {
       await this.retireForModelChange(saved.id);
       return this.acquire(visitor);
     }
     if (!entry) {
       if (this.entries.size >= this.config.maxActiveRuntimes) throw unavailable("活跃体验已满，请稍后再试。");
       verifyDatabase(saved.databasePath, this.manifest.schemaHash);
-      entry = { id: saved.id, profile, proxyToken: model.key, refs: 0, generation: 0,
+      entry = { id: saved.id, profile, proxyToken: model?.key, refs: 0, generation: 0,
         lastUsed: Date.now(), accessToken: randomBytes(32).toString("base64url") };
       this.entries.set(saved.id, entry);
       entry.opening = this.open(entry, saved, model);

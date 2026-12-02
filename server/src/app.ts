@@ -2,7 +2,7 @@
 // Copyright (C) 2026 ExplosiveCoderflome and contributors
 // Additional terms under AGPL-3.0 section 7 apply. See NOTICE.
 import "./platform/deployment/demo/environment";
-import {isDemoSandbox, runtimeCapabilities, validateDemoEnvironment} from "./platform/deployment/demo/config";
+import {isDemoReadOnly, isDemoSandbox, runtimeCapabilities, validateDemoEnvironment} from "./platform/deployment/demo/config";
 import {demoRequestPolicy} from "./platform/deployment/demo/http";
 import {startManuscriptWorker} from "./modules/novel/manuscript/application/ManuscriptTasks";
 import { feishuChannel } from "./services/task/autoDirectorFollowUps/channels/feishu";
@@ -434,9 +434,10 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
 export async function startServer(options?: ServerStartOptions): Promise<StartedServer> {
   validateDemoEnvironment();
   if (isDemoSandbox()) options = {...options, host: "127.0.0.1", allowLan: false};
-  scheduleLogRetentionCleanup();
+  const readOnly = isDemoReadOnly();
+  if (!readOnly) scheduleLogRetentionCleanup();
   await ensureRuntimeDatabaseReady();
-  await new TimelineFinalizationStore().markPreexistingRunningAsStale();
+  if (!readOnly) await new TimelineFinalizationStore().markPreexistingRunningAsStale();
 
   const ragCompatibilityReport = isDemoSandbox() ? null : await initializeRagSettingsCompatibility();
   if (
@@ -456,7 +457,7 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
     const listeningServer = app.listen(port, host, () => resolve(listeningServer));
     listeningServer.once("error", reject);
   });
-  const backgroundServices = initializeBackgroundServices();
+  const backgroundServices = readOnly ? null : initializeBackgroundServices();
 
   const address = server.address();
   const listeningPort = typeof address === "object" && address ? address.port : port;
@@ -470,7 +471,7 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
     allowLan,
     url: createServerUrl(host, listeningPort),
     close: async () => {
-      await backgroundServices.stop();
+      await backgroundServices?.stop();
       await new Promise<void>((resolve, reject) => {
         server.close((error) => {
           if (error) {

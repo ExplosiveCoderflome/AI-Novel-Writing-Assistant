@@ -54,8 +54,9 @@ process.on("message", async message => {
   if (message?.type !== "idle" || !runtime || closing) return;
   let idle = false;
   try {
-    idle = requests === 0 && await platformBusy() === false
-      && !hasDurableWork(process.env.DATABASE_URL.slice(5)) && requests === 0;
+    // Read-only children never run saved work. A historical job must not pin a reader or block later configuration.
+    idle = requests === 0 && (process.env.AI_NOVEL_DEMO_READ_ONLY === "true"
+      || (await platformBusy() === false && !hasDurableWork(process.env.DATABASE_URL.slice(5)))) && requests === 0;
   } catch { /* Unrecognized or locked workload state keeps the process resident. */ }
   send({ type: "idle", requestId: message.requestId, idle });
 });

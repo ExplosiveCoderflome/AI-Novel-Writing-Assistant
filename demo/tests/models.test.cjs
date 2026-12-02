@@ -195,7 +195,50 @@ test("模型服务拒绝 Key、拒绝参数或限流时给出对应提示，供�
     const {error} = JSON.parse(body);
     assert.equal(error.code, code);
     assert.match(error.message, hint);
+    const status = await (await f.browser("A")).json();
+    assert.equal(status.feedback.profileVersion, status.profileVersion);
+    assert.deepEqual(status.feedback.lastFailure, { code, message:error.message, at:status.feedback.lastFailure.at });
+    assert.ok(Number.isFinite(status.feedback.lastFailure.at));
+    const other = await (await f.browser("B")).json();
+    assert.equal(other.feedback.lastFailure, null);
   }
+});
+
+test("连接反馈在授权轮询可见，仅属于本次配置，并忽略同地址重填 Key 前发出的结果", async t => {
+  const f = await fixture(t);
+  const initial = await (await f.browser("A")).json();
+  assert.deepEqual(initial.feedback, {profileVersion:initial.profileVersion, lastSuccessAt:null, lastFailure:null});
+  assert.equal((await f.call(f.keys.A.key)).status, 200);
+  const success = (await (await f.browser("A", "/requests")).json()).feedback;
+  assert.ok(success.lastSuccessAt > 0);
+  assert.equal(success.lastFailure, null);
+  let started, finish;
+  const dispatched = new Promise(resolve => { started = resolve; });
+  f.reply((_req, res) => {
+    finish = () => { res.writeHead(401); res.end("private supplier diagnostics"); };
+    started();
+  });
+  const stale = f.call(f.keys.A.key);
+  await dispatched;
+  try {
+    const reset = await (await f.browser("A", "", "PUT", f.profiles.A)).json();
+    assert.deepEqual(reset.feedback, initial.feedback);
+  } finally { finish(); }
+  assert.equal((await stale).status, 502);
+  assert.deepEqual((await (await f.browser("A")).json()).feedback, initial.feedback);
+
+  f.reply((_req, res) => { res.writeHead(403); res.end(); });
+  assert.equal((await f.call(f.keys.A.key)).status, 502);
+  assert.equal((await (await f.browser("A", "/requests")).json()).feedback.lastFailure.code, "DEMO_UPSTREAM_AUTH");
+  f.reply((_req, res) => { res.end('{"usage":{"total_tokens":3}}'); });
+  assert.equal((await f.call(f.keys.A.key)).status, 200);
+  const recovered = (await (await f.browser("A")).json()).feedback;
+  assert.equal(recovered.lastFailure, null);
+  assert.ok(recovered.lastSuccessAt > 0);
+  const changed = await (await f.browser("A", "", "PUT", {...f.profiles.A, model:"replacement"})).json();
+  assert.notEqual(changed.profileVersion, initial.profileVersion);
+  assert.deepEqual(changed.feedback, {profileVersion:changed.profileVersion, lastFailure:null, lastSuccessAt:null});
+  assert.equal((await (await f.browser("A", "", "DELETE")).json()).feedback, undefined);
 });
 
 test("保留正文结构化输出与应用内函数契约，禁用远程工具及跨调用历史", async t => {
@@ -282,7 +325,7 @@ test("无浏览器的调用到期后免预留且不沿用前次 Key；重启要�
   const restarted=createModelGateway(f.config,{getVisitor:id=>f.visitors.get(id)});
   try{
     restarted.setAddress("http://127.0.0.1:3000");
-    assert.throws(()=>restarted.modelAccess(f.visitors.get("A")),{code:"DEMO_KEY_REQUIRED",status:412});
+    assert.equal(restarted.modelAccess(f.visitors.get("A")),null);
   }finally{await restarted.close();}
 });
 

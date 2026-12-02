@@ -1,4 +1,5 @@
 import type { LLMProvider } from "./llm";
+import type { NarrativeForm } from "./creationStudio";
 import type { ModelRouteTaskType } from "./novel";
 import type { NovelWorkflowCheckpoint } from "./novelWorkflow";
 import type { TaskStatus } from "./task";
@@ -67,6 +68,7 @@ export interface FirstNovelMilestone {
 
 export interface FirstNovelOnboardingProjection {
   graduated: boolean;
+  refreshWhileRunning: boolean;
   currentMilestone: FirstNovelMilestoneKey;
   completedCount: number;
   totalCount: number;
@@ -81,6 +83,7 @@ export interface FirstNovelOnboardingProjection {
   novel: {
     id: string;
     title: string;
+    narrativeForm: NarrativeForm;
     creationExperience: "simple" | "professional";
   } | null;
   directorTask: {

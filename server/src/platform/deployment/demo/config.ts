@@ -4,6 +4,10 @@ export function isDemoSandbox(): boolean {
   return process.env.AI_NOVEL_DEPLOYMENT === "demo-sandbox";
 }
 
+export function isDemoReadOnly(): boolean {
+  return isDemoSandbox() && process.env.AI_NOVEL_DEMO_READ_ONLY === "true";
+}
+
 export function demoSandboxRoot(): string {
   const root = process.env.AI_NOVEL_DEMO_SANDBOX_DIR?.trim();
   if (!root || !path.isAbsolute(root) || path.resolve(root) === path.parse(path.resolve(root)).root) {
@@ -26,6 +30,7 @@ export function demoDatabaseUrl(): string {
 }
 
 export function demoModel() {
+  if (isDemoReadOnly()) throw new Error("使用 AI 创作前，请在当前标签页配置模型 API Key。");
   const model = process.env.AI_NOVEL_DEMO_MODEL?.trim();
   if (!model) throw new Error("Demo model is missing.");
   return {provider: "openai" as const, model};
@@ -43,6 +48,7 @@ export function demoPublicModelProfile() {
 }
 
 export function demoModelConnection() {
+  const selection = demoModel();
   const key = process.env.OPENAI_API_KEY?.trim();
   const baseURL = new URL(process.env.OPENAI_BASE_URL ?? "");
   if (!key || baseURL.protocol !== "http:" || baseURL.hostname !== "127.0.0.1" ||
@@ -50,13 +56,14 @@ export function demoModelConnection() {
     baseURL.pathname.replace(/\/$/, "") !== "/internal/model/v1") {
     throw new Error("Demo requires the private local model gateway.");
   }
-  return {...demoModel(), apiKey: key, baseURL: baseURL.href.replace(/\/$/, ""), authMode: "bearer" as const, requestProtocol: "openai_compatible" as const};
+  return {...selection, apiKey: key, baseURL: baseURL.href.replace(/\/$/, ""), authMode: "bearer" as const, requestProtocol: "openai_compatible" as const};
 }
 
 export function validateDemoEnvironment(): void {
   if (!isDemoSandbox()) return;
   if (!process.env.AI_NOVEL_ACCESS_TOKEN?.trim()) throw new Error("Demo requires an internal access token.");
   demoDatabaseUrl();
+  if (isDemoReadOnly()) return;
   demoPublicModelProfile();
   demoModelConnection();
 }

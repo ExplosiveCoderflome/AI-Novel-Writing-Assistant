@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { defaultDemoModel } from "@/lib/demo";
@@ -15,6 +15,7 @@ function ModelFields({ connection, onSaved }: {
   onSaved?: () => void;
 }) {
   const { profile, canReuseKey, saving } = connection;
+  const helpId = useId();
   const [baseURL, setBaseURL] = useState(profile.baseURL);
   const [model, setModel] = useState(profile.model);
   const [contextSize, setContextSize] = useState(String(profile.contextWindow));
@@ -47,17 +48,19 @@ function ModelFields({ connection, onSaved }: {
       <label className="block space-y-2 text-sm font-medium">
         <span>你的 API Key</span>
         <Input type="password" autoComplete="off" autoCapitalize="none" spellCheck={false}
+          aria-describedby={helpId}
           required={!reuse} value={apiKey} onChange={event => setApiKey(event.target.value)}
           placeholder={reuse ? "留空可沿用此标签页的密钥" : "粘贴模型服务商提供的密钥"} />
       </label>
-      <p className="text-sm leading-6 text-muted-foreground">密钥仅保存在此标签页。每次调用时，服务器临时转发密钥，用完即弃，费用由你的模型账户承担。后台写作期间请保持页面打开，关闭后需重新填写。</p>
+      <p id={helpId} className="text-sm leading-6 text-muted-foreground">从你使用的模型服务商获取 API Key。密钥仅保存在此标签页，每次调用由服务器临时转发，用完即弃，费用由你的模型账户承担。后台写作期间请保持页面打开。</p>
+      <p className="text-sm leading-6 text-muted-foreground">关闭标签页后需重新填写密钥才能使用 AI；保留期内仍可阅读、导出已保存的作品。</p>
     </div>
     <details className="group" open={profile.baseURL !== defaultDemoModel.baseURL || undefined}>
       <summary className="cursor-pointer rounded-sm text-sm font-medium leading-7 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
         接口与模型 <span className="ml-1 break-all font-normal text-muted-foreground">{profile.model}</span>
       </summary>
       <div className="mt-3 space-y-4">
-        <p className="text-sm leading-6 text-muted-foreground">可使用支持 OpenAI 兼容接口的文本模型。请从服务商文档复制接口地址、模型 ID 和上下文长度。</p>
+        <p className="text-sm leading-6 text-muted-foreground">默认使用 DeepSeek 接口。使用其他支持 OpenAI 兼容接口的文本模型时，请填写服务商提供的接口地址、模型 ID 和上下文长度。</p>
         <label className="block space-y-2 text-sm font-medium">接口地址
           <Input type="url" required value={baseURL} autoCapitalize="none" spellCheck={false} onChange={event => setBaseURL(event.target.value)} />
         </label>
@@ -69,9 +72,13 @@ function ModelFields({ connection, onSaved }: {
         </label>
       </div>
     </details>
+    {connection.feedback?.lastFailure ? <p role="alert" className="text-sm leading-6 text-destructive">{connection.feedback.lastFailure.message}</p>
+      : <p role="status" className="text-sm leading-6 text-muted-foreground">{connection.feedback?.lastSuccessAt
+        ? "此配置已收到模型响应。可返回作品页继续创作。"
+        : "首次创作时会验证模型连接。连接失败会保留你的想法和任务，修改设置后可从原页面重试。"}</p>}
     {error ? <p role="alert" className="text-sm leading-6 text-destructive">{error}</p> : null}
     <div className="flex flex-wrap items-center gap-3">
-      <Button type="submit" disabled={saving}>{saving ? "正在更新…" : onSaved ? "保存设置" : "使用此模型开始写作"}</Button>
+      <Button type="submit" disabled={saving}>{saving ? "正在更新…" : onSaved ? "保存并返回创作" : "使用此模型开始写作"}</Button>
       {canReuseKey && onSaved ? <Button type="button" variant="ghost" disabled={saving} onClick={() => void disconnect()}>断开模型并清除密钥</Button> : null}
     </div>
   </form>;

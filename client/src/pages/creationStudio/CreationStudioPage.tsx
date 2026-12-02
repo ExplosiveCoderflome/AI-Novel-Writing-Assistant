@@ -23,6 +23,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
+import { WorkspaceReadError } from "@/components/onboarding/WorkspaceReadError";
 
 function normalizeTarget(form: NarrativeForm, value: number): number {
   if (form === "short_story") return Math.max(3000, Math.min(30000, Math.round(value)));
@@ -30,7 +32,13 @@ function normalizeTarget(form: NarrativeForm, value: number): number {
 }
 
 export default function CreationStudioPage() {
+  const [params] = useSearchParams();
+  return <CreationStudioWorkspace key={params.get("taskId")?.trim() || "new"} />;
+}
+
+function CreationStudioWorkspace() {
   const navigate = useNavigate();
+  const { requireCreationSetup, openModelSettings } = useCreationSetup();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const taskId = searchParams.get("taskId")?.trim() ?? "";
@@ -40,8 +48,8 @@ export default function CreationStudioPage() {
   const [referenceSections, setReferenceSections] = useState<BookAnalysisSectionKey[]>([]);
   const [idea, setIdea] = useState("");
   const [selectedDirectionId, setSelectedDirectionId] = useState("");
-  const [narrativeForm, setNarrativeForm] = useState<NarrativeForm>("short_story");
-  const [targetWordCount, setTargetWordCount] = useState(8000);
+  const [narrativeForm, setNarrativeForm] = useState<NarrativeForm>(longNovelEntry ? "long_novel" : "short_story");
+  const [targetWordCount, setTargetWordCount] = useState(longNovelEntry ? 200000 : 8000);
   const [confirmedBaseline, setConfirmedBaseline] = useState("");
   const [initialPlatformPreference, setInitialPlatformPreference] = useState<WritingPlatformPreference>("ai_recommend");
   const [writingPlatform, setWritingPlatform] = useState<WritingPlatform>("fanqie_free");
@@ -107,7 +115,7 @@ export default function CreationStudioPage() {
   );
 
   const interpretMutation = useMutation({
-    mutationFn: () => taskId && task?.status === "failed" ? regenerateCreationDirections(taskId, {
+    mutationFn: () => taskId ? regenerateCreationDirections(taskId, {
       ...(referenceRequested ? {reference:{analysisId:referenceAnalysisId,documentId:referenceDocumentId,sectionKeys:referenceSections,goal:referenceGoal.trim()}} : {}),
       narrativeForm: referenceRequested || shortStoryEntry ? "short_story" : narrativeForm,
       targetWordCount, writingPlatformPreference: initialPlatformPreference,
@@ -122,7 +130,7 @@ export default function CreationStudioPage() {
       const created = response.data;
       if (!created) return;
       queryClient.setQueryData(["creation-studio", created.taskId], response);
-      setSearchParams({ taskId: created.taskId, ...(referenceRequested ? {form:"short_story"} : {}) }, { replace: true });
+      setSearchParams({ taskId: created.taskId, ...(referenceRequested || shortStoryEntry ? {form:"short_story"} : longNovelEntry ? {form:"long_novel"} : {}) }, { replace: true });
       if (created.status === "failed") { toast.error(created.diagnostic?.message ?? created.error ?? "创作方向未完成，请查看失败信息后继续。"); return; }
       toast.success("AI 已整理好两个可选方向。");
     },
@@ -165,8 +173,27 @@ export default function CreationStudioPage() {
     onError: (error) => toast.error(error instanceof Error ? error.message : "开始创作失败。"),
   });
 
-  if (taskId && taskQuery.isLoading) {
+  if (taskId && taskQuery.isPending) {
     return <CenteredStatus label="正在恢复你的创作想法…" />;
+  }
+  if (taskId && !task) {
+    return <WorkspaceReadError resource="创作任务" error={taskQuery.error} retrying={taskQuery.isFetching}
+      onRetry={() => void taskQuery.refetch()} />;
+  }
+
+  const generateDirections = () => { if (requireCreationSetup()) interpretMutation.mutate(); };
+  const updateDirections = () => { if (requireCreationSetup()) regenerateMutation.mutate(); };
+  const confirmDirection = () => { if (requireCreationSetup()) confirmMutation.mutate(); };
+  const generationError = interpretMutation.error ?? regenerateMutation.error ?? confirmMutation.error;
+  const generatingTask = task?.status === "queued" || task?.status === "running";
+  if (task?.novelId) {
+    return (
+      <section className="mx-auto max-w-lg space-y-4 py-16 text-center">
+        <h1 className="text-xl font-semibold">继续这部作品</h1>
+        <p className="text-sm text-muted-foreground">故事方向已确认，可以前往作品查看写作进度与正文。</p>
+        <Button asChild><Link to={task.resumeRoute}>打开作品</Link></Button>
+      </section>
+    );
   }
 
   return (
@@ -197,14 +224,17 @@ export default function CreationStudioPage() {
         </p>
       </section>
 
-      {task?.status === "failed" ? <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm" role="status">
-        <p>{task.diagnostic?.message ?? task.error ?? "方向生成未完成，可以从本页继续。"}</p>
-        {task.diagnostic ? <p className="mt-2 text-xs text-muted-foreground">诊断标识：{task.diagnostic.id} · 本次尝试 {task.diagnostic.attempts} 次 · {task.diagnostic.model ?? "模型未知"}</p> : null}
+      {task?.status === "failed" || generationError ? <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm" role="status">
+        <p>{task?.diagnostic?.message ?? task?.error ?? generationError?.message ?? "方向生成未完成，可以从本页继续。"}</p>
+        {task?.diagnostic ? <p className="mt-2 text-xs text-muted-foreground">诊断标识：{task.diagnostic.id} · 本次尝试 {task.diagnostic.attempts} 次 · {task.diagnostic.model ?? "模型未知"}</p> : null}
         {retryWaiting && retryAt ? <p className="mt-2 text-xs text-muted-foreground">可在 {new Date(retryAt).toLocaleTimeString()} 后继续。</p> : null}
-        {interpretation ? <Button className="mt-3" variant="outline" onClick={() => regenerateMutation.mutate()} disabled={regenerateMutation.isPending || retryWaiting}>重新整理方向</Button> : null}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {interpretation && task?.status === "failed" ? <Button variant="outline" onClick={updateDirections} disabled={regenerateMutation.isPending || retryWaiting}>重新整理方向</Button> : null}
+          <Button variant="ghost" onClick={openModelSettings}>检查模型设置</Button>
+        </div>
       </div> : null}
       {task?.reference ? <div className="space-y-3"><ShortStoryReferenceSummary reference={task.reference} confirmed={Boolean(task.novelId)} />
-        {task.reference.sourceState !== "available" && !task.novelId ? <Button variant="outline" onClick={() => regenerateMutation.mutate()} disabled={regenerateMutation.isPending || retryWaiting}>重新读取参考并生成方向</Button> : null}
+        {task.reference.sourceState !== "available" && !task.novelId ? <Button variant="outline" onClick={updateDirections} disabled={regenerateMutation.isPending || retryWaiting}>重新读取参考并生成方向</Button> : null}
       </div> : referenceRequested ? <section className="space-y-3 rounded-xl bg-muted/30 p-4" aria-label="参考创作设置">
         <p className="text-sm font-medium">参考小说：{sourceAnalysis?.documentTitle ?? "正在读取参考来源…"}</p>
         {referenceUnavailable && !referenceQuery.isLoading ? <p className="text-sm text-destructive">参考来源不可用或尚未完成分析，请返回参考小说入口重新选择。</p> : null}
@@ -268,11 +298,11 @@ export default function CreationStudioPage() {
               <Button
                 size="lg"
                 className="h-11 rounded-full px-6 shadow-none"
-                onClick={() => interpretMutation.mutate()}
-                disabled={(!idea.trim() && !canGenerateWithoutIdea) || interpretMutation.isPending || retryWaiting || !referenceSelectionReady}
+                onClick={generateDirections}
+                disabled={(!idea.trim() && !canGenerateWithoutIdea) || interpretMutation.isPending || generatingTask || retryWaiting || !referenceSelectionReady}
               >
                 {interpretMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                生成创作方向
+                {generatingTask ? "正在生成创作方向…" : taskId || interpretMutation.isError ? "重新生成创作方向" : "生成创作方向"}
               </Button>
             </div>
           </div>
@@ -324,7 +354,7 @@ export default function CreationStudioPage() {
               <p className="text-sm text-muted-foreground">作品规模或目标平台变了，先让 AI 重新适配方向。</p>
               <Button
                 variant="outline"
-                onClick={() => regenerateMutation.mutate()}
+                onClick={updateDirections}
                 disabled={regenerateMutation.isPending}
               >
                 <RefreshCw className={cn("mr-2 h-4 w-4", regenerateMutation.isPending && "animate-spin")} />
@@ -353,7 +383,7 @@ export default function CreationStudioPage() {
             </div>
             <Button
               size="lg"
-              onClick={() => confirmMutation.mutate()}
+              onClick={confirmDirection}
               disabled={!selectedDirection || scaleNeedsRefresh || confirmMutation.isPending || task?.status === "failed" || Boolean(task?.reference && task.reference.sourceState !== "available")}
             >
               {confirmMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}

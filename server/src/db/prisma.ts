@@ -6,6 +6,7 @@ import { PrismaClient } from "@prisma/client";
 import { getDatabaseUrl } from "../config/database";
 import { resolveDatabaseFilePath } from "../runtime/appPaths";
 import { configureSqliteRuntimePragmas } from "./sqlitePragmas";
+import {isDemoReadOnly} from "../platform/deployment/demo/config";
 import {assertExecutionActive} from "../platform/runtime/execution";
 
 declare global {
@@ -31,13 +32,14 @@ const adapter = databaseUrl.startsWith("file:")
   ? (() => {
       const timeout = resolveSqliteBusyTimeout(process.env.SQLITE_BUSY_TIMEOUT_MS);
       const sqlitePath = resolveSqliteDatabasePath(databaseUrl);
-      fs.mkdirSync(path.dirname(sqlitePath), { recursive: true });
-      configureSqliteRuntimePragmas(sqlitePath, {
-        busyTimeoutMs: timeout,
-      });
+      const readonly = isDemoReadOnly();
+      if (!readonly) {
+        fs.mkdirSync(path.dirname(sqlitePath), { recursive: true });
+        configureSqliteRuntimePragmas(sqlitePath, {busyTimeoutMs: timeout});
+      }
       return new PrismaBetterSqlite3({
         url: `file:${sqlitePath}`,
-        timeout,
+        timeout, readonly,
       });
     })()
   : new PrismaPg({

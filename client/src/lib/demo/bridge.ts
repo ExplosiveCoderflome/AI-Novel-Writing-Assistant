@@ -1,16 +1,19 @@
 import { demoVisitorId } from "../demoSession.ts";
 import { normalizeDemoProfile, sameModelProfile, type DemoModelProfile, type TabModel } from "./model.ts";
+import { readModelFeedback, requiresModelCorrection, type DemoModelFeedback } from "./feedback.ts";
 
 type ProfileVersion = string | number;
 export interface RegisteredModel {
   profile: DemoModelProfile;
   profileVersion: ProfileVersion;
+  feedback?: DemoModelFeedback;
 }
 
 interface ProfileResponse {
   configured: boolean;
   profile?: DemoModelProfile;
   profileVersion?: ProfileVersion;
+  feedback?: unknown;
 }
 
 interface RequestedCall {
@@ -65,7 +68,8 @@ function registration(value: ProfileResponse): RegisteredModel | null {
   if (!value.profile || !(typeof value.profileVersion === "string" || typeof value.profileVersion === "number")) {
     throw new DemoModelError(502, "无法读取模型设置，请稍后重试。");
   }
-  return { profile: normalizeDemoProfile(value.profile), profileVersion: value.profileVersion };
+  const feedback = readModelFeedback(value.feedback, value.profileVersion);
+  return { profile: normalizeDemoProfile(value.profile), profileVersion: value.profileVersion, ...(feedback ? { feedback } : {}) };
 }
 
 export async function getRegisteredModel(visitor: string, signal: AbortSignal) {
@@ -92,11 +96,17 @@ export async function restoreModelProfile(visitor: string, tab: TabModel | null,
 
 export async function authorizePendingCalls(
   visitor: string, tab: TabModel, registered: RegisteredModel, signal: AbortSignal,
-): Promise<"ok" | "missing" | "changed"> {
+  onFeedback?: (feedback: DemoModelFeedback) => void,
+): Promise<"ok" | "missing" | "changed" | "rejected"> {
   if (!tab.apiKey || !sameModelProfile(tab.profile, registered.profile)) return "changed";
-  const batch = await request<{ configured?: boolean; profileVersion?: ProfileVersion; requests: RequestedCall[] }>(visitor, signal, "/requests");
+  const batch = await request<{ configured?: boolean; profileVersion?: ProfileVersion; requests: RequestedCall[]; feedback?: unknown }>(visitor, signal, "/requests");
   if (batch.configured === false) return "missing";
   if (batch.profileVersion !== undefined && batch.profileVersion !== registered.profileVersion) return "changed";
+  const feedback = readModelFeedback(batch.feedback, registered.profileVersion);
+  if (feedback) {
+    onFeedback?.(feedback);
+    if (requiresModelCorrection(feedback)) return "rejected";
+  }
   if (!Array.isArray(batch.requests)) throw new DemoModelError(502, "无法读取模型请求，请稍后重试。");
   if (batch.configured === undefined && !batch.requests.length) {
     const current = await getRegisteredModel(visitor, signal);
