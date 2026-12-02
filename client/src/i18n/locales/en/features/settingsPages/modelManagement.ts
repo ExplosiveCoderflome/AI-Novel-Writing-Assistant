@@ -1,4 +1,6 @@
 export default {
+  "balanceDataMissing": "{{provider}} did not return usable balance data.",
+  "balanceHttpError": "Request failed (HTTP {{status}}).",
   "saved": "Provider settings saved.",
   "savedWithoutModels": "Provider settings saved. The model list could not be refreshed. You can refresh it from the provider card.",
   "saveFailed": "Could not save the provider settings.",

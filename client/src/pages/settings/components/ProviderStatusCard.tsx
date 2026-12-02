@@ -42,7 +42,10 @@ function getBalanceSummary(input: {
   if (balance?.status === "available") {
     return t("modelManagement.balanceAmount", { amount: formatBalanceAmount(balance.availableBalance, balance.currency) });
   }
-  return balance?.error ?? (balance ? localizeMessage(balance.uiMessage, balance.message) : t(provider.isConfigured ? "balanceInformationIsUnavailable" : "configureAnApiKeyFirst"));
+  return balance?.error
+    ? localizeMessage(balance.errorUiMessage, balance.error)
+    : balance ? localizeMessage(balance.uiMessage, balance.message)
+      : t(provider.isConfigured ? "balanceInformationIsUnavailable" : "configureAnApiKeyFirst");
 }
 
 export default function ProviderStatusCard(props: {

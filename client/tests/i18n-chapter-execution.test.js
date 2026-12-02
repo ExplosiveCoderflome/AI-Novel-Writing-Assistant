@@ -23,7 +23,7 @@ action:wrap(<Action novelId='novel-stable' selectedChapter={chapter} hasCharacte
 auditAction:wrap(<Action novelId='novel-stable' selectedChapter={{...chapter,chapterStatus:'pending_review',generationState:'drafted'}} hasCharacters strategy={{runMode:'fast',wordSize:'medium',conflictLevel:5,pace:'balanced',aiFreedom:'medium'}} chapterAuditReports={[]} onRunFullAudit={noop}/>),
 runningAuditAction:wrap(<Action novelId='novel-stable' selectedChapter={{...chapter,chapterStatus:'pending_review',generationState:'drafted'}} hasCharacters strategy={{runMode:'fast',wordSize:'medium',conflictLevel:5,pace:'balanced',aiFreedom:'medium'}} chapterAuditReports={[]} onRunFullAudit={noop} isRunningFullAudit/>),
 length:wrap(<Length runtimePackage={null}/>),decisions,risks:parseRiskFlags(riskFlags),unknown:parseRiskFlags('用户中文原始风险'),suggested:chapterSuggestedActionLabel(chapter),status:chapterStatusLabel('pending_review'),flowLabels:flow.stages.map(stage=>stage.label),note:flow.currentStage.note,unchanged:before===JSON.stringify(chapter)};}
-`},bundle:true,platform:"node",format:"esm",packages:"external",jsx:"automatic",alias:{"@":path.join(root,"src")},define:{"import.meta.env":"{}"},loader:{".webp":"dataurl"},outfile:output,logLevel:"silent"});
+`},bundle:true,platform:"node",format:"esm",packages:"external",jsx:"automatic",alias:{"@":path.join(root,"src")},define:{"import.meta.env":"{}"},loader:{".webp":"dataurl",".css":"empty"},outfile:output,logLevel:"silent"});
     const {render}=await import(pathToFileURL(output).href);
     const en=await render("en");
     assert.match(en.queue,/Chapter queue/);

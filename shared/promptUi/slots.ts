@@ -10,6 +10,42 @@ export interface SlotDisplayEntry {
 }
 
 export const slotDisplay: Readonly<Record<string, SlotDisplayEntry>> = {
+  "novel.director.direction_pair|directions.fork": {
+    label: ["从哪里拉开差异", "Where the story directions diverge"],
+    description: ["决定两条路线优先在哪些地方走向不同，例如主角想得到什么、愿意付出什么代价。", "Choose how the two directions differ, such as what the protagonist wants and what they are willing to sacrifice."],
+  },
+  "novel.director.direction_pair|directions.choice": {
+    label: ["怎样一句话说清方向", "Describe each direction in one sentence"],
+    description: ["决定作者并排看两条方向时，第一眼会读到什么。", "Choose what the author sees first when comparing the two directions side by side."],
+  },
+  "novel.director.direction_pair|directions.contrastCheck": {
+    label: ["怎样判断两条路线足够不同", "How to tell the directions apart"],
+    description: ["写下两条路线太像时，AI 应该重新比较什么。", "Specify what the AI should compare again if the two directions feel too similar."],
+  },
+  "novel.director.candidates|candidates.conflict": {
+    label: ["主角选择与核心冲突", "Protagonist choices and central conflict"],
+    description: ["决定同一个主角在两套完整方案里遇到什么阻力、做出怎样的选择。", "Choose the obstacles the same protagonist faces and the decisions they make in each proposal."],
+  },
+  "novel.director.candidates|candidates.progression": {
+    label: ["开篇与后续推进", "Opening and story progression"],
+    description: ["决定两套方案如何从第一场选择开始，持续带给读者不同的期待。", "Set how each proposal builds different reader expectations, starting with the first choice."],
+  },
+  "novel.director.candidates|candidates.contrastCheck": {
+    label: ["完整方案的对照标准", "How to compare the full proposals"],
+    description: ["决定读者比较两套全文时，哪些细节最能看出差别。", "Choose which details best show the difference when readers compare the two full proposals."],
+  },
+  "novel.director.candidate_titles|titles.namingApproach": {
+    label: ["取名方法", "Naming approach"],
+    description: ["告诉 AI 从哪些人物、动作或场面里找书名。", "Tell the AI which characters, actions or scenes to draw on for a title."],
+  },
+  "novel.director.candidate_titles|titles.styleExamples": {
+    label: ["书名风格示例", "Examples of title styles"],
+    description: ["写下你喜欢的书名和理由，让 AI 掌握你想要的语感。", "List titles you like and explain why so the AI can match the tone you want."],
+  },
+  "novel.director.candidate_titles|titles.coverCriteria": {
+    label: ["首选书名标准", "Criteria for choosing a title"],
+    description: ["告诉 AI 几个名字中优先选哪一种，以及哪些写法容易落选。", "Describe which titles to favor and which approaches to rule out."],
+  },
  "novel.short_story.segment.write|shortWriter.tone":{label:["语气与读感","Tone and reading experience"],description:["控制短篇正文的语言质感和阅读速度。","Sets the prose texture and reading pace of the short story."]},
  "novel.short_story.segment.write|shortWriter.openingPressure":{label:["开篇压力","Opening pressure"],description:["控制故事在多快的范围内进入异常、冲突或决定点。","Sets how quickly the story reaches an unusual event, conflict or decision."]},
  "novel.short_story.segment.write|shortWriter.paragraphing":{label:["段落方式","Paragraphing"],description:["控制移动端段落长度和对话分段。","Sets paragraph length and dialogue breaks for mobile reading."]},

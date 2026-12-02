@@ -18,5 +18,8 @@ export default {
   badge:{restart:"Restart and install",available:"Update now",downloading:"Updating {{percent}}%",checking:"Check for updates"},
   release:{title:"About this update",fallback:"View the full release notes."},
   "openProjectHomepage": "Open project homepage",
+  "projectHomepage": "Project homepage",
+  "expandDetails": "Show details",
+  "collapseDetails": "Hide details",
 
 } as const;

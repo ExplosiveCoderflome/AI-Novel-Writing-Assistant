@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const clientDir = fileURLToPath(new URL("..", import.meta.url));
 const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
-const buildOptions = { bundle: true, platform: "node", format: "esm", packages: "external", jsx: "automatic", alias: { "@": path.join(clientDir, "src") }, define: { "import.meta.env": "{}" }, logLevel: "silent" };
+const buildOptions = { bundle: true, platform: "node", format: "esm", packages: "external", jsx: "automatic", alias: { "@": path.join(clientDir, "src") }, define: { "import.meta.env": "{}" }, loader: { ".css": "empty" }, logLevel: "silent" };
 
 test("expression states and final review links translate without changing reports or warning severity", async () => {
   const output = path.join(clientDir, "tests", `.current-director-ssr-${process.pid}.mjs`);

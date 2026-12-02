@@ -5,6 +5,7 @@ import type {
   QuickSetupStatus,
 } from "@ai-novel/shared/types/onboarding";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { ModelRouteTaskType } from "@ai-novel/shared/types/novel";
 import { setProviderSecretCache } from "../../../../llm/factory";
 import { llmConnectivityService } from "../../../../llm/connectivity";
@@ -141,12 +142,15 @@ export async function getQuickSetupStatus(): Promise<QuickSetupStatus> {
     && selectedProviderOption?.configured,
   );
   const readyForCreation = hasUsableSelection && missingTaskTypes.length === 0;
-  const blockingReasons: string[] = [];
+  const blockingReasonUiMessages: Array<UiMessage & {fallback: string}> = [];
   if (!hasUsableSelection) {
-    blockingReasons.push("还没有可用于创作的默认文本模型。");
+    blockingReasonUiMessages.push({key: "onboarding:completion.missingDefaultModel", fallback: "还没有可用于创作的默认文本模型。"});
   }
   if (missingTaskTypes.length > 0) {
-    blockingReasons.push(`还有 ${missingTaskTypes.length} 类创作任务没有可用模型路由。`);
+    blockingReasonUiMessages.push({
+      key: "onboarding:completion.unroutedTasks", params: {count: missingTaskTypes.length},
+      fallback: `还有 ${missingTaskTypes.length} 类创作任务没有可用模型路由。`,
+    });
   }
   return {
     readyForCreation,
@@ -158,7 +162,8 @@ export async function getQuickSetupStatus(): Promise<QuickSetupStatus> {
       total: MODEL_ROUTE_TASK_TYPES.length,
       missingTaskTypes,
     },
-    blockingReasons,
+    blockingReasons: blockingReasonUiMessages.map(message => message.fallback),
+    blockingReasonUiMessages,
     recommendedAction: !hasUsableSelection
       ? "configure_provider"
       : missingTaskTypes.length > 0

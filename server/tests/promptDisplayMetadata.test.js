@@ -22,9 +22,11 @@ test("all registered catalog and slot labels have bilingual DTO metadata without
     assert.equal(read("zh-CN",item.descriptionUiMessage),item.description);
     assert.doesNotMatch(read("en",item.shortDescriptionUiMessage),/\p{Script=Han}/u);
     for(const slot of item.slots){
+      assert.ok(slot.labelUiMessage, `Missing slot label for ${item.id}/${slot.key}`);
       assert.equal(read("zh-CN",slot.labelUiMessage),slot.label);
       assert.equal(read("zh-CN",slot.descriptionUiMessage),slot.description);
       assert.doesNotMatch(read("en",slot.labelUiMessage),/\p{Script=Han}/u);
+      assert.doesNotMatch(read("en",slot.descriptionUiMessage),/\p{Script=Han}/u);
       const original=assets.find(asset=>asset.id===item.id&&asset.version===item.version).slots.find(def=>def.key===slot.key);
       assert.equal(getSlotDefaultHash(slot),getSlotDefaultHash(original));
       assert.deepEqual(slot.default,original.default);
@@ -38,6 +40,7 @@ test("catalog keyword search includes English display descriptions without a loc
   const items=new PromptWorkbenchService({}).listCatalog({keyword:"Chapter writing"});
   assert.ok(items.some(item=>item.id==="novel.chapter.writer"));
   assert.ok(new PromptWorkbenchService({}).listCatalog({keyword:"Natural prose rules"}).some(item=>item.id==="novel.chapter.writer"));
+  assert.ok(new PromptWorkbenchService({}).listCatalog({keyword:"How to tell the directions apart"}).some(item=>item.id==="novel.director.direction_pair"));
 });
 
 test("official slot DTOs retain hashes and execution defaults while exposing display labels",()=>{

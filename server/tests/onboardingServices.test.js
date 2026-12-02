@@ -167,8 +167,24 @@ test("first novel onboarding graduates only when a readable completed chapter ex
   try {
     const projection = await firstNovel.getFirstNovelOnboardingProjection();
     assert.equal(projection.graduated, true);
+    assert.equal(projection.headlineUiMessage.key, "onboarding:completion.headlineReadChapter");
+    assert.equal(projection.descriptionUiMessage.key, "onboarding:journey.readableDescription");
+    assert.deepEqual(projection.descriptionUiMessage.params, { title: "第一章 来电" });
+    assert.equal(projection.descriptionUiMessage.fallback, projection.description);
+    assert.equal(projection.reasonUiMessage.key, "onboarding:journey.readableReason");
     assert.equal(projection.completedCount, 5);
     assert.equal(projection.primaryAction.label, "阅读第一章");
+    assert.equal(projection.primaryAction.labelUiMessage.key, "onboarding:journey.readChapter");
+    for (const item of [...projection.milestones, ...projection.optionalEnhancements]) {
+      assert.equal(item.titleUiMessage.fallback, item.title);
+      assert.equal(item.descriptionUiMessage.fallback, item.description);
+    }
+    const summaries = Object.fromEntries(projection.milestones.map(item => [item.key, item]));
+    assert.deepEqual(summaries.idea_direction.resultSummaryUiMessage.params, { title: projection.novel.title });
+    assert.deepEqual(summaries.first_chapter.resultSummaryUiMessage.params, { title: "第一章 来电" });
+    assert.equal(summaries.environment.resultSummary, "deepseek · deepseek-chat");
+    assert.equal(summaries.preparation.resultSummary, "生成第二章");
+    assert.equal(summaries.preparation.resultSummaryUiMessage, undefined);
     assert.ok(projection.milestones.every((milestone) => milestone.status === "completed"));
   } finally {
     prisma.chapter.findFirst = chapterOriginal;
@@ -214,12 +230,22 @@ test("first novel onboarding exposes production handoff as the single next actio
     const projection = await firstNovel.getFirstNovelOnboardingProjection();
     assert.equal(projection.graduated, false);
     assert.equal(projection.currentMilestone, "production_choice");
+    assert.equal(projection.headlineUiMessage.key, "onboarding:completion.headlineChooseProduction");
     assert.equal(projection.primaryAction.label, "选择生产方式");
     assert.equal(projection.primaryAction.route, "/novels/novel-handoff/edit");
     assert.equal(
       projection.milestones.find((milestone) => milestone.key === "production_choice").status,
       "current",
     );
+    const initialTask = await prisma.novelWorkflowTask.findFirst();
+    prisma.novelWorkflowTask.findFirst = async () => ({
+      ...initialTask, status: "failed", checkpointType: null, lastError: "上游返回的原始错误",
+    });
+    const failed = await firstNovel.getFirstNovelOnboardingProjection();
+    assert.equal(failed.description, "上游返回的原始错误");
+    assert.equal(failed.descriptionUiMessage, undefined);
+    assert.equal(failed.primaryAction.labelUiMessage.key, "onboarding:journey.viewAndResume");
+    assert.equal(failed.primaryAction.kind, "resume");
   } finally {
     prisma.chapter.findFirst = chapterOriginal;
     prisma.novelWorkflowTask.findFirst = taskOriginal;

@@ -1,4 +1,6 @@
 export default {
+  "balanceDataMissing": "{{provider}} 未返回可用余额信息。",
+  "balanceHttpError": "请求失败（{{status}}）",
   "saved": "厂商配置已保存。",
   "savedWithoutModels": "厂商配置已保存，但模型列表刷新失败。可以稍后在厂商卡片中刷新。",
   "saveFailed": "保存厂商配置失败。",

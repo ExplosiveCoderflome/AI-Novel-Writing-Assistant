@@ -25,6 +25,14 @@ function descriptorForText(text: string | undefined): UiMessage | undefined {
   return key ? {key} : undefined;
 }
 
+// Extra business facts may accompany a descriptor. Translation controls are never
+// part of that contract, unless the template explicitly uses their name as text.
+const TRANSLATOR_OPTIONS = new Set([
+  "lng", "lngs", "fallbackLng", "ns", "defaultValue", "keySeparator", "nsSeparator",
+  "context", "ordinal", "returnDetails", "returnObjects", "joinArrays", "postProcess",
+  "replace", "interpolation", "skipInterpolation", "keyPrefix",
+]);
+
 export function localizeMessage(descriptor: UiMessage | undefined, original = ""): string {
   const fallback = typeof original === "string" && original ? original : typeof descriptor?.fallback === "string" ? descriptor.fallback : "";
   if (!descriptor || typeof descriptor.key !== "string") return fallback;
@@ -32,16 +40,29 @@ export function localizeMessage(descriptor: UiMessage | undefined, original = ""
   if (parts.length !== 2 || !parts[0] || !parts[1]) return fallback;
   const [namespace, key] = parts;
   if (!isBundledNamespace(namespace)) return fallback;
-  const template: unknown = i18n.getResource(getLocale(), namespace, key) ?? i18n.getResource("zh-CN", namespace, key);
-  if (typeof template !== "string") return fallback;
   const params = descriptor.params ?? {};
   if (typeof params !== "object" || Array.isArray(params) || Object.values(params).some(value =>
     !(typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))))) return fallback;
-  for (const match of template.matchAll(/{{-?\s*([\w.]+)[^}]*}}/g)) {
-    if (!Object.hasOwn(params, match[1])) return fallback;
-  }
-  const message = i18n.t(descriptor.key, {...params, ns: namespace, lng: getLocale(), defaultValue: fallback});
-  if (typeof message !== "string") return fallback;
+
+  const options = { ns: namespace, lng: getLocale(), count: typeof params.count === "number" ? params.count : undefined };
+  // Resolve the same plural variant and fallback language that the user will see.
+  if (!i18n.exists(key, { ...options, returnObjects: false })) return fallback;
+  const template: unknown = i18n.t(key, { ...options, skipInterpolation: true, defaultValue: "" });
+  if (typeof template !== "string") return fallback;
+  const variables = new Set<string>();
+  let valid = true;
+  // i18next merges interpolation data into Intl options, even with its replace option.
+  // Pass only the selected primitive, so business fields cannot change the locale or format.
+  const message = template.replace(/{{-?\s*([\w.]+)\s*(?:,\s*([^}]+?))?\s*}}/g, (_, name: string, formatter?: string) => {
+    variables.add(name);
+    const value = params[name];
+    if (!Object.hasOwn(params, name) || (formatter === "number" && typeof value !== "number")) {
+      valid = false;
+      return "";
+    }
+    return formatter ? i18n.format(value, formatter, options.lng) : String(value);
+  });
+  if (!valid || Object.keys(params).some(name => TRANSLATOR_OPTIONS.has(name) && !variables.has(name))) return fallback;
   if (!Array.isArray(descriptor.fieldPath) || descriptor.fieldPath.length === 0) return message;
   const path = descriptor.fieldPath.filter(segment => typeof segment === "string" || typeof segment === "number")
     .map(segment => typeof segment === "number"
@@ -63,7 +84,10 @@ export function localizeSystemText(text: string): string {
 
 export function localizeStreamFrame<T extends SSEFrame>(frame: T): T {
   if (frame.type === "error") return {...frame, error: localizeMessage(frame.uiMessage ?? descriptorForText(frame.error), frame.error)};
-  if (frame.type === "run_status" && frame.message) return {...frame, message: localizeMessage(frame.uiMessage ?? descriptorForText(frame.message), frame.message)};
+  if (frame.type === "run_status" && (frame.message || frame.uiMessage)) {
+    const message = localizeMessage(frame.uiMessage ?? descriptorForText(frame.message), frame.message);
+    return message ? { ...frame, message } : frame;
+  }
   return frame;
 }
 
@@ -71,16 +95,16 @@ export function presentApiError(status: number | undefined, body: Partial<ApiRes
   title: string; description?: string; isGenericServerError: boolean;
 } {
   if (!status) return {title: i18n.t("networkUnavailable", {ns: "errors"}), isGenericServerError: false};
-  const rawTitle = typeof body?.error === "string" ? body.error : undefined;
+  const rawTitle = typeof body?.error === "string" && body.error ? body.error : undefined;
   const rawDetail = typeof body?.message === "string" ? body.message : undefined;
   const codeKey = body?.code && Object.hasOwn(ERROR_CODES, body.code) ? ERROR_CODES[body.code] : undefined;
-  const descriptor = body?.uiMessage ?? (codeKey ? {key: codeKey} : descriptorForText(rawTitle));
+  const descriptor = body?.uiMessage ?? descriptorForText(rawTitle) ?? (!rawTitle && codeKey ? {key: codeKey} : undefined);
   const defaultTitle = status >= 500 ? i18n.t("serverError", {ns: "errors"}) : transportMessage || i18n.t("requestFailed", {ns: "errors"});
-  const title = localizeMessage(descriptor, rawTitle ?? defaultTitle);
+  const title = localizeMessage(descriptor, rawTitle) || defaultTitle;
   let description = rawDetail && rawDetail !== rawTitle ? rawDetail : undefined;
   if (Array.isArray(body?.uiDetails) && body.uiDetails.length > 0) {
-    const details = body.uiDetails.map(detail => localizeMessage(detail, detail?.fallback)).filter(Boolean);
-    if (details.length > 0) description = details.join(" ");
+    const details = body.uiDetails.map(detail => localizeMessage(detail, detail?.fallback));
+    if (!rawDetail || details.every(Boolean)) description = details.filter(Boolean).join(" ") || description;
   }
   return {title, description, isGenericServerError: descriptor?.key === "errors:serverError" || (status >= 500 && !rawTitle && !descriptor)};
 }
@@ -90,7 +114,7 @@ export function presentErrorMessage(error: Error): string {
     response?: { status?: number; data?: Partial<ApiResponse<unknown>> };
     uiMessage?: UiMessage;
   };
-  return response && typeof response === "object"
-    ? presentApiError(response.status, response.data, error.message).title
-    : localizeMessage(uiMessage, error.message);
+  if (!response || typeof response !== "object") return localizeMessage(uiMessage, error.message);
+  const { title, description } = presentApiError(response.status, response.data, error.message);
+  return description ? `${title} ${description}` : title;
 }

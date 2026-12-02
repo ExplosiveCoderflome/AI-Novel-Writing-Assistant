@@ -18,5 +18,8 @@ export default {
   badge:{restart:"重启安装",available:"立即更新",downloading:"更新 {{percent}}%",checking:"检查更新"},
   release:{title:"本次更新介绍",fallback:"查看完整更新说明。"},
   "openProjectHomepage": "打开项目首页",
+  "projectHomepage": "项目首页",
+  "expandDetails": "展开查看",
+  "collapseDetails": "收起内容",
 
 } as const;

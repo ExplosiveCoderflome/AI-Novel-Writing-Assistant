@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, Compass } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -32,7 +32,7 @@ export default function FirstNovelJourneyStrip() {
             <span className="text-sm font-semibold">{uiI18n.t("firstNovelGuide", {ns: "onboarding"})}</span>
             <span className="text-xs text-muted-foreground"><UiText namespace="onboarding" messageKey="stepsCompletedCount" values={{completedCount: (journey.completedCount), totalCount: (journey.totalCount)}} /></span>
           </div>
-          <p className="mt-1 truncate text-xs text-muted-foreground">{journey.headline}</p>
+          <p className="mt-1 truncate text-xs text-muted-foreground">{localizeMessage(journey.headlineUiMessage, journey.headline)}</p>
         </div>
       </div>
       <div className="flex items-center gap-3">

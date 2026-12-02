@@ -1,4 +1,4 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { localizeMessage, useTranslation } from "@/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, KeyRound } from "lucide-react";
 import { getQuickSetupStatus } from "@/api/onboarding";
@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useCreationSetup } from "./CreationSetupContext";
 
 export default function CreationSetupNotice() {
-  useUiTranslation("onboarding");
+  const { t } = useTranslation("onboarding");
   const { openQuickSetup } = useCreationSetup();
   const statusQuery = useQuery({
     queryKey: queryKeys.settings.quickSetup,
@@ -25,14 +25,14 @@ export default function CreationSetupNotice() {
           <KeyRound className="h-5 w-5" />
         </div>
         <div className="min-w-0">
-          <div className="font-semibold text-amber-950">{uiI18n.t("quickSetupReadyToStart", {ns: "onboarding"})}</div>
+          <div className="font-semibold text-amber-950">{t("quickSetupReadyToStart")}</div>
           <p className="mt-1 text-sm leading-6 text-amber-900/80">
-            {status?.blockingReasons[0] ?? uiI18n.t("selectTextModelAutoRoutes", {ns: "onboarding"})}
+            {localizeMessage(status?.blockingReasonUiMessages?.[0], status?.blockingReasons[0] ?? t("selectTextModelAutoRoutes"))}
           </p>
         </div>
       </div>
       <Button className="shrink-0" onClick={openQuickSetup}>
-        {(uiI18n.t("quickSetup", {ns: "onboarding"}) + " ")}<ArrowRight className="h-4 w-4" />
+        {t("quickSetup")} <ArrowRight className="h-4 w-4" />
       </Button>
     </section>
   );

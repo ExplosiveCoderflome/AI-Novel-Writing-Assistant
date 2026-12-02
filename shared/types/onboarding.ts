@@ -2,6 +2,7 @@ import type { LLMProvider } from "./llm.js";
 import type { ModelRouteTaskType } from "./novel.js";
 import type { NovelWorkflowCheckpoint } from "./novelWorkflow.js";
 import type { TaskStatus } from "./task.js";
+import type { UiMessage } from "./api.js";
 
 export interface QuickSetupProviderOption {
   id: LLMProvider;
@@ -30,6 +31,7 @@ export interface QuickSetupStatus {
   selectedModel: string | null;
   routeCoverage: QuickSetupRouteCoverage;
   blockingReasons: string[];
+  blockingReasonUiMessages?: UiMessage[];
   recommendedAction: "configure_provider" | "repair_routes" | "start_creating";
 }
 
@@ -60,9 +62,12 @@ export type FirstNovelMilestoneKey =
 export interface FirstNovelMilestone {
   key: FirstNovelMilestoneKey;
   title: string;
+  titleUiMessage?: UiMessage;
   description: string;
+  descriptionUiMessage?: UiMessage;
   status: "pending" | "current" | "completed" | "attention";
   resultSummary?: string | null;
+  resultSummaryUiMessage?: UiMessage;
 }
 
 export interface FirstNovelOnboardingProjection {
@@ -71,10 +76,14 @@ export interface FirstNovelOnboardingProjection {
   completedCount: number;
   totalCount: number;
   headline: string;
+  headlineUiMessage?: UiMessage;
   description: string;
+  descriptionUiMessage?: UiMessage;
   reason: string;
+  reasonUiMessage?: UiMessage;
   primaryAction: {
     label: string;
+    labelUiMessage?: UiMessage;
     route: string;
     kind: "navigate" | "open_quick_setup" | "resume";
   };
@@ -101,7 +110,9 @@ export interface FirstNovelOnboardingProjection {
   optionalEnhancements: Array<{
     key: "knowledge" | "style" | "image";
     title: string;
+    titleUiMessage?: UiMessage;
     description: string;
+    descriptionUiMessage?: UiMessage;
     route: string;
   }>;
 }

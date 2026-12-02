@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
@@ -79,13 +79,13 @@ export default function HelpPage() {
   const primaryButton = journey.primaryAction.kind === "open_quick_setup"
     ? (
         <Button size="lg" className="w-full sm:w-auto" onClick={openQuickSetup}>
-          {journey.primaryAction.label} <ArrowRight className="h-4 w-4" />
+          {localizeMessage(journey.primaryAction.labelUiMessage, journey.primaryAction.label)} <ArrowRight className="h-4 w-4" />
         </Button>
       )
     : (
         <Button size="lg" className="w-full sm:w-auto" asChild>
           <Link to={journey.primaryAction.route}>
-            {journey.primaryAction.label} <ArrowRight className="h-4 w-4" />
+            {localizeMessage(journey.primaryAction.labelUiMessage, journey.primaryAction.label)} <ArrowRight className="h-4 w-4" />
           </Link>
         </Button>
       );
@@ -102,11 +102,11 @@ export default function HelpPage() {
                 {journey.graduated ? uiI18n.t("firstChapterCompleted", {ns: "help"}) : uiI18n.t("stepProgress", {ns: "help", value1: uiTextValue((Math.min(journey.completedCount + 1, journey.totalCount)), "template"), totalCount: uiTextValue((journey.totalCount), "template")})}
               </Badge>
             </div>
-            <h1 className="mt-5 max-w-3xl text-3xl font-semibold leading-tight tracking-normal sm:text-4xl">{journey.headline}</h1>
-            <p className="mt-4 max-w-3xl text-sm leading-7 text-slate-300">{journey.description}</p>
+            <h1 className="mt-5 max-w-3xl text-3xl font-semibold leading-tight tracking-normal sm:text-4xl">{localizeMessage(journey.headlineUiMessage, journey.headline)}</h1>
+            <p className="mt-4 max-w-3xl text-sm leading-7 text-slate-300">{localizeMessage(journey.descriptionUiMessage, journey.description)}</p>
             <div className="mt-6 border-l border-sky-300/70 pl-4">
               <div className="text-xs font-medium uppercase tracking-[0.12em] text-sky-200">{uiI18n.t("whyRecommendStep", {ns: "help"})}</div>
-              <p className="mt-2 text-sm leading-6 text-slate-300">{journey.reason}</p>
+              <p className="mt-2 text-sm leading-6 text-slate-300">{localizeMessage(journey.reasonUiMessage, journey.reason)}</p>
             </div>
           </div>
           <div className="space-y-3">
@@ -153,12 +153,12 @@ export default function HelpPage() {
                   <MilestoneIcon milestone={milestone} index={index} />
                 </span>
                 <div className="min-w-0">
-                  <div className="font-semibold">{milestone.title}</div>
-                  <p className="mt-1 text-sm leading-6 text-muted-foreground">{milestone.description}</p>
+                  <div className="font-semibold">{localizeMessage(milestone.titleUiMessage, milestone.title)}</div>
+                  <p className="mt-1 text-sm leading-6 text-muted-foreground">{localizeMessage(milestone.descriptionUiMessage, milestone.description)}</p>
                 </div>
                 <div className="pl-12 text-xs sm:pl-0 sm:text-right">
                   {milestone.resultSummary ? (
-                    <span className="inline-flex max-w-56 rounded-full bg-muted px-3 py-1.5 text-muted-foreground">{milestone.resultSummary}</span>
+                    <span className="inline-flex max-w-56 rounded-full bg-muted px-3 py-1.5 text-muted-foreground">{localizeMessage(milestone.resultSummaryUiMessage, milestone.resultSummary)}</span>
                   ) : milestone.status === "current" ? (
                     <Badge>{uiI18n.t("currentStep", {ns: "help"})}</Badge>
                   ) : milestone.status === "attention" ? (
@@ -184,8 +184,8 @@ export default function HelpPage() {
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-muted-foreground group-hover:bg-primary/10 group-hover:text-primary">
                   <Icon className="h-5 w-5" />
                 </div>
-                <div className="mt-4 font-semibold">{item.title}</div>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">{item.description}</p>
+                <div className="mt-4 font-semibold">{localizeMessage(item.titleUiMessage, item.title)}</div>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">{localizeMessage(item.descriptionUiMessage, item.description)}</p>
               </Link>
             );
           })}

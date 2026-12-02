@@ -70,6 +70,7 @@ export interface ProviderBalanceStatus {
   message: string;
   uiMessage?: UiMessage;
   error: string | null;
+  errorUiMessage?: UiMessage;
 }
 
 export interface RagProviderStatus {
