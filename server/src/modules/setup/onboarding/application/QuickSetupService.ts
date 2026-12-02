@@ -6,6 +6,7 @@ import type {
 } from "@ai-novel/shared/types/onboarding";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ModelRouteTaskType } from "@ai-novel/shared/types/novel";
+import {demoModel, isDemoSandbox} from "../../../../platform/deployment/demo/config";
 import { setProviderSecretCache } from "../../../../llm/factory";
 import { llmConnectivityService } from "../../../../llm/connectivity";
 import {
@@ -110,6 +111,14 @@ async function listProviderOptions(): Promise<QuickSetupProviderOption[]> {
 }
 
 export async function getQuickSetupStatus(): Promise<QuickSetupStatus> {
+  if (isDemoSandbox()) {
+    const {provider, model} = demoModel();
+    return {readyForCreation: true, selectedProvider: provider, selectedModel: model, recommendedAction: "start_creating",
+      providers: [{id: provider, kind: "builtin", name: "体验模型", configured: true, active: true, requiresApiKey: false,
+        currentModel: model, defaultModel: model, models: [model], currentBaseURL: "", defaultBaseURL: ""}],
+      routeCoverage: {configured: MODEL_ROUTE_TASK_TYPES.length, total: MODEL_ROUTE_TASK_TYPES.length, missingTaskTypes: []},
+      blockingReasons: []};
+  }
   const [providers, selection, resolvedRoutes] = await Promise.all([
     listProviderOptions(),
     getLLMSelectionSettings(),

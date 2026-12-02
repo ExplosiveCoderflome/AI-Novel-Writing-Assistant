@@ -1,3 +1,4 @@
+import {isDemoSandbox} from "../../platform/deployment/demo/config";
 import { ragConfig } from "../../config/rag";
 import { prisma } from "../../db/prisma";
 import { isMissingTableError, normalizeOptionalText } from "./ragLegacyCompatibility";
@@ -106,7 +107,7 @@ function applyRagRuntimeSettings(
   settings: Omit<RagRuntimeSettings, "qdrantApiKeyConfigured">,
   qdrantApiKey: string,
 ): RagRuntimeSettings {
-  ragConfig.enabled = settings.enabled;
+  ragConfig.enabled = !isDemoSandbox() && settings.enabled;
   ragConfig.qdrantUrl = settings.qdrantUrl;
   ragConfig.qdrantApiKey = qdrantApiKey;
   ragConfig.qdrantTimeoutMs = settings.qdrantTimeoutMs;

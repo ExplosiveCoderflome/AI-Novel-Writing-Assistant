@@ -1,3 +1,4 @@
+import {isDemoSandbox} from "../../platform/deployment/demo/config";
 import { ragConfig } from "../../config/rag";
 import type { RetrievedChunk } from "./types";
 import {ragConfigurationKey, scopedRagFetch, type RagTargetDescription} from "./execution";
@@ -98,7 +99,7 @@ export class RagRerankerService {
         timeoutMs: ragConfig.rerankerTimeoutMs, model: ragConfig.rerankerModel})};
   }
   async rerank(input: RagRerankerInput): Promise<RagRerankerOutput> {
-    if (!ragConfig.rerankerEnabled || !ragConfig.rerankerEndpoint || input.documents.length === 0) {
+    if (isDemoSandbox() || !ragConfig.rerankerEnabled || !ragConfig.rerankerEndpoint || input.documents.length === 0) {
       return { used: false, results: [] };
     }
 

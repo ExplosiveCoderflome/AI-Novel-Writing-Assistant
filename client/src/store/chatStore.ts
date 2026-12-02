@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { del, get, set } from "idb-keyval";
+import { scopedBrowserKey } from "@/lib/demoSession";
 
 const CHAT_SESSIONS_KEY = "chat-sessions";
 const CHAT_CURRENT_SESSION_KEY = "chat-current-session-id";
@@ -41,8 +42,8 @@ function generateId(prefix: string): string {
 
 async function persistState(sessions: ChatSession[], currentSessionId: string) {
   await Promise.all([
-    set(CHAT_SESSIONS_KEY, sessions),
-    set(CHAT_CURRENT_SESSION_KEY, currentSessionId),
+    set(scopedBrowserKey(CHAT_SESSIONS_KEY), sessions),
+    set(scopedBrowserKey(CHAT_CURRENT_SESSION_KEY), currentSessionId),
   ]);
 }
 
@@ -52,8 +53,8 @@ export const useChatStore = create<ChatStoreState>((setState, getState) => ({
   hydrated: false,
   hydrate: async () => {
     const [sessions, currentSessionId] = await Promise.all([
-      get<ChatSession[]>(CHAT_SESSIONS_KEY),
-      get<string>(CHAT_CURRENT_SESSION_KEY),
+      get<ChatSession[]>(scopedBrowserKey(CHAT_SESSIONS_KEY)),
+      get<string>(scopedBrowserKey(CHAT_CURRENT_SESSION_KEY)),
     ]);
     const normalizedSessions = (sessions ?? []).map((session) => ({
       ...session,
@@ -87,7 +88,7 @@ export const useChatStore = create<ChatStoreState>((setState, getState) => ({
   },
   setCurrentSession: async (sessionId) => {
     setState({ currentSessionId: sessionId });
-    await set(CHAT_CURRENT_SESSION_KEY, sessionId);
+    await set(scopedBrowserKey(CHAT_CURRENT_SESSION_KEY), sessionId);
   },
   appendMessage: async (sessionId, message) => {
     const sessions = getState().sessions.map((session) =>
@@ -160,7 +161,7 @@ export const useChatStore = create<ChatStoreState>((setState, getState) => ({
       currentSessionId: nextCurrent,
     });
     if (sessions.length === 0) {
-      await Promise.all([del(CHAT_SESSIONS_KEY), del(CHAT_CURRENT_SESSION_KEY)]);
+      await Promise.all([del(scopedBrowserKey(CHAT_SESSIONS_KEY)), del(scopedBrowserKey(CHAT_CURRENT_SESSION_KEY))]);
       return;
     }
     await persistState(sessions, nextCurrent);
