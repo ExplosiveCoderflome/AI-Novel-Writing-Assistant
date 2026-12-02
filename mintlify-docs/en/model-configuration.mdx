@@ -366,7 +366,7 @@ When you do not want to set each task one by one, use the **Quick Apply Model** 
 | Provider | Any added provider, including custom providers |
 | Model | Select from the list, or type it manually |
 | Temperature | 0 to 2, default 0.7. Higher is more divergent; 0.3 to 0.7 is recommended for structural planning |
-| Max Output Length | The token limit for a single output of this task, default 8192 |
+| Max Output Length | The token limit for a single output of this task. When left blank, it is auto-assigned, usually starting from 16,384; book-level plans and volume breakdowns adjust based on task scale; when filled, your setting takes precedence |
 | Request Protocol | Auto / OpenAI-compatible / Anthropic. With Anthropic, the structured format is fixed to prompt-constrained JSON |
 | Structured Format | Auto / `json_schema` / `json_object` / Tool Calling / `prompt_json`. Usually keep Auto; set it manually only when a model is consistently incompatible with a method |
 

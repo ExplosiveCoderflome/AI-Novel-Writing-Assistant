@@ -8,6 +8,13 @@ keywords:
   - "first novel"
 ---
 
+<Frame caption="Workbench homepage, showing novels being created and creation entry points">
+  <img
+    src="/images/01-home-91ebb2.png"
+    alt="Home workbench interface"
+  />
+</Frame>
+
 ## Choose Your Creation Entry
 
 | What you want to write | Where to enter |
@@ -51,12 +58,20 @@ flowchart TD
   SA --> END
 ```
 
-**Advancement mode**: Full auto will continuously plan, write body text, check, and save within the current authorized scope; stage-by-stage confirmation (semi-auto) will stop at stages requiring confirmation for you to verify. Full auto also stops when the authorized scope is complete, for example, if you submit chapters 1 to 3, it will not write chapter 4 without authorization.
+**Advancement mode**: Full auto will continuously plan, write body text, check, and save within the current authorized scope. Stage-by-stage confirmation (semi-auto) will stop at stages requiring confirmation for you to verify. Full auto also stops when the authorized scope is complete. For example, if you submit chapters 1 to 3, it will not write chapter 4 without authorization.
 
 ## Write Your First Paragraph with V2
 
 1. **Configure model.** First launch will pop up Quick Setup; fill in provider, API Key, API address, and text model, and pass the test; first-time use should ensure one model is available (see [Onboarding](/en/onboarding) and [Model Configuration](/en/model-configuration)).
 2. **Enter inspiration.** From the novel book-starting entry, select V2 and enter your story idea. When you have no idea, check trending genres first; when you have a reference work, enter from completed book breakdown.
+
+<Frame caption="Creation studio, generating candidate directions from a single-sentence idea">
+  <img
+    src="/images/04-create-2a2e92.png"
+    alt="Creation studio interface"
+  />
+</Frame>
+
 3. **Select direction.** View candidate plans and titles, select what you want this book to become, then enter this book's director console.
 4. **Select advancement mode and scope.** Choose full auto if you want AI to advance continuously, or stage-by-stage confirmation if you want to verify stage results; submit a small segment of chapters first to observe body text effects and usage.
 5. **View and continue.** Check "Follow generation" to watch body text stream output. After scope ends, check saved chapters and select the next segment; when pauses occur, read the reason and handle from this book's director console.
@@ -100,7 +115,7 @@ flowchart LR
 
 In V2, open "AI Usage" at the top of this book or in the bookshelf; you can filter calls by chapter, step, provider, model, or status. Planning, body text, review, and rewriting may all consume usage; you cannot judge solely by final body text length. Total Tokens = input + output; Tokens are call counts, actual cost is subject to provider billing.
 
-V2's default usage protection cap per chapter is 100,000 Tokens (accumulated for this chapter's generation, checking, rewriting, and material organization calls). When the cap is reached, you can view the reason in this book's director console, and continue this chapter at the recommended or custom limit; body text, accumulated usage, and recovery position are all retained.
+V2 new tasks' default per-chapter usage protection cap is 200,000 Tokens (accumulated for this chapter's generation, checking, rewriting, and material organization calls). Tasks started earlier retain the original 100,000 Tokens. When using the system default quota, the quota is auto topped up once if insufficient. If still insufficient, you can view the reason in this book's director console and continue this chapter at the recommended or custom limit; body text, accumulated usage, and recovery position are all retained.
 
 ## Encountering Pauses or Errors
 
