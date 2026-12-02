@@ -372,9 +372,16 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
     console.error("[director.worker] recovery initialization failed; worker was not started", error);
   });
   if (directorNextWorker) {
-    void directorNextWorker.start().catch((error) => {
-      console.error("[director-next.worker] unexpected stop", error);
-    });
+    const {reconcileOrphanDirectorNextGenerationJobs} = require("./app/director/orphanJobs") as typeof import("./app/director/orphanJobs");
+    void reconcileOrphanDirectorNextGenerationJobs({isStartup: true})
+      .catch((error) => {
+        console.warn("[director-next.worker] failed to reconcile orphan generation jobs on startup.", error);
+      })
+      .finally(() => {
+        void directorNextWorker.start().catch((error) => {
+          console.error("[director-next.worker] unexpected stop", error);
+        });
+      });
   }
   void shortStoryProductionService.recoverPending().catch((error) => {
     console.warn("[short-story] failed to resume pending production.", error);

@@ -148,8 +148,8 @@ export class NovelVolumeService {
           conflictLevelSource,
           revealLevel: row.revealLevel ?? null,
           mustAvoid: row.mustAvoid ?? null,
-          taskSheet: pageOwned.has(chapter.id) ? chapter.taskSheet : row.taskSheet ?? null,
-          sceneCards: pageOwned.has(chapter.id) ? chapter.sceneCards : row.sceneCards ?? null,
+          taskSheet: pageOwned.has(chapter.id) ? chapter.taskSheet : row.taskSheet ?? chapter.taskSheet ?? null,
+          sceneCards: pageOwned.has(chapter.id) ? chapter.sceneCards : row.sceneCards ?? chapter.sceneCards ?? null,
         };
         if (JSON.stringify(nextChapter) !== JSON.stringify(chapter)) {
           changed = true;
@@ -204,8 +204,8 @@ export class NovelVolumeService {
           conflictLevelSource,
           revealLevel: chapter.revealLevel ?? null,
           mustAvoid: chapter.mustAvoid ?? null,
-          taskSheet: pageOwned.has(item.id) ? item.taskSheet : chapter.taskSheet ?? null,
-          sceneCards: pageOwned.has(item.id) ? item.sceneCards : chapter.sceneCards ?? null,
+          taskSheet: pageOwned.has(item.id) ? item.taskSheet : chapter.taskSheet ?? item.taskSheet ?? null,
+          sceneCards: pageOwned.has(item.id) ? item.sceneCards : chapter.sceneCards ?? item.sceneCards ?? null,
         };
       });
       return changed ? { ...volume, chapters } : volume;
