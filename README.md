@@ -60,6 +60,8 @@
 
 完整历史见 [版本更新说明](docs/releases/release-notes.md)。
 
+本分支已完成范围、验证证据与待整合功能见 [开发进度](docs/reports/i18n-branch-progress-2026-12-03.md)。
+
 ## 赞助与支持
 
 本项目的基础设施由以下赞助商提供支持，感谢他们让开源项目能稳定运行：
