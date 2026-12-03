@@ -8,12 +8,14 @@ import { deleteImageAsset, listImageAssets, setPrimaryImageAsset } from "@/api/i
 import { queryKeys } from "@/api/queryKeys";
 import OpenInCreativeHubButton from "@/components/creativeHub/OpenInCreativeHubButton";
 import CharacterConversationWorkbench from "@/components/characterConversation/CharacterConversationWorkbench";
+import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import {
   AssetLibraryEmptyState,
   AssetLibraryHeader,
   AssetLibraryRecommendation,
   AssetLibrarySection,
   AssetLibraryStatusGrid,
+  type AssetLibraryStatusItem,
 } from "@/components/assetLibrary";
 import { Button } from "@/components/ui/button";
 import { CharacterCard } from "./components/CharacterCard";
@@ -25,6 +27,7 @@ type EditableBaseCharacter = Omit<BaseCharacter, "id" | "createdAt" | "updatedAt
 
 export default function CharacterLibrary() {
   const queryClient = useQueryClient();
+  const demo = Boolean(useDemoSession());
   const [imageDialogOpen, setImageDialogOpen] = useState(false);
   const [selectedImageCharacter, setSelectedImageCharacter] = useState<BaseCharacter | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -38,8 +41,9 @@ export default function CharacterLibrary() {
 
   const characters = characterListQuery.data?.data ?? [];
 
+  // Image generation is disabled in the demo sandbox, so do not request image assets there.
   const imageAssetQueries = useQueries({
-    queries: characters.map((character) => ({
+    queries: demo ? [] : characters.map((character) => ({
       queryKey: queryKeys.images.assets("character", character.id),
       queryFn: () => listImageAssets({ sceneType: "character", sceneId: character.id }),
       staleTime: 30_000,
@@ -69,6 +73,53 @@ export default function CharacterLibrary() {
     )).length,
     [characters],
   );
+  const statusItems: AssetLibraryStatusItem[] = [
+    {
+      key: "characters",
+      label: "可复用角色",
+      value: characterListQuery.isPending || characterListQuery.isError ? "—" : characters.length,
+      detail: characterListQuery.isPending
+        ? "正在读取角色资产"
+        : characterListQuery.isError
+          ? "重新加载后查看"
+          : characters.length > 0
+            ? "可在小说筹备和角色补充时继续使用"
+            : "创建后即可用于新小说",
+      icon: LibraryBig,
+      tone: characterListQuery.isPending || characterListQuery.isError
+        ? "neutral"
+        : characters.length > 0 ? "success" : "neutral",
+    },
+    {
+      key: "categories",
+      label: "角色类型",
+      value: characterListQuery.isPending || characterListQuery.isError ? "—" : categoryCount,
+      detail: "按主角、配角等角色定位整理",
+      icon: UsersRound,
+    },
+    ...(demo ? [] : [{
+      key: "images",
+      label: "已有形象资料",
+      value: characterListQuery.isPending || characterListQuery.isError ? "—" : characterWithImageCount,
+      detail: "至少保存一张角色形象图",
+      icon: ImageIcon,
+      tone: (characterListQuery.isPending || characterListQuery.isError
+        ? "neutral"
+        : characterWithImageCount > 0 ? "info" : "neutral") as AssetLibraryStatusItem["tone"],
+    }]),
+    {
+      key: "incomplete",
+      label: "待补核心资料",
+      value: characterListQuery.isPending || characterListQuery.isError ? "—" : incompleteCharacterCount,
+      detail: "缺少性格、背景或成长轨迹",
+      icon: CircleAlert,
+      tone: characterListQuery.isPending || characterListQuery.isError
+        ? "neutral"
+        : characters.length === 0
+          ? "neutral"
+          : incompleteCharacterCount > 0 ? "warning" : "success",
+    },
+  ];
 
   const setPrimaryMutation = useMutation({
     mutationFn: (assetId: string) => setPrimaryImageAsset(assetId),
@@ -175,55 +226,7 @@ export default function CharacterLibrary() {
         )}
       />
 
-      <AssetLibraryStatusGrid
-        items={[
-          {
-            key: "characters",
-            label: "可复用角色",
-            value: characterListQuery.isPending || characterListQuery.isError ? "—" : characters.length,
-            detail: characterListQuery.isPending
-              ? "正在读取角色资产"
-              : characterListQuery.isError
-                ? "重新加载后查看"
-                : characters.length > 0
-                  ? "可在小说筹备和角色补充时继续使用"
-                  : "创建后即可用于新小说",
-            icon: LibraryBig,
-            tone: characterListQuery.isPending || characterListQuery.isError
-              ? "neutral"
-              : characters.length > 0 ? "success" : "neutral",
-          },
-          {
-            key: "categories",
-            label: "角色类型",
-            value: characterListQuery.isPending || characterListQuery.isError ? "—" : categoryCount,
-            detail: "按主角、配角等角色定位整理",
-            icon: UsersRound,
-          },
-          {
-            key: "images",
-            label: "已有形象资料",
-            value: characterListQuery.isPending || characterListQuery.isError ? "—" : characterWithImageCount,
-            detail: "至少保存一张角色形象图",
-            icon: ImageIcon,
-            tone: characterListQuery.isPending || characterListQuery.isError
-              ? "neutral"
-              : characterWithImageCount > 0 ? "info" : "neutral",
-          },
-          {
-            key: "incomplete",
-            label: "待补核心资料",
-            value: characterListQuery.isPending || characterListQuery.isError ? "—" : incompleteCharacterCount,
-            detail: "缺少性格、背景或成长轨迹",
-            icon: CircleAlert,
-            tone: characterListQuery.isPending || characterListQuery.isError
-              ? "neutral"
-              : characters.length === 0
-                ? "neutral"
-                : incompleteCharacterCount > 0 ? "warning" : "success",
-          },
-        ]}
-      />
+      <AssetLibraryStatusGrid items={statusItems} />
 
       <AssetLibraryRecommendation
         icon={Sparkles}
@@ -336,6 +339,7 @@ export default function CharacterLibrary() {
                   character={character}
                   assets={assetsByCharacter.get(character.id) ?? []}
                   assetsLoading={imageAssetQueries[index]?.isLoading}
+                  imagesEnabled={!demo}
                   onGenerateImage={() => openImageDialog(character)}
                   onSetPrimary={(assetId) => setPrimaryMutation.mutate(assetId)}
                   onDeleteAsset={(asset) => deleteAssetMutation.mutateAsync(asset.id).then(() => undefined)}

@@ -9,7 +9,7 @@ const { randomUUID } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const { buildTemplate, verifyTemplate } = require("../src/build/template.cjs");
 const { SandboxManager } = require("../src/sandboxes/index.cjs");
-const { childEnvironment } = require("../src/sandboxes/runtime.cjs");
+const { childEnvironment, createChildStderrForwarder, redactChildLog } = require("../src/sandboxes/runtime.cjs");
 const { hasDurableWork } = require("../src/sandboxes/activity.cjs");
 
 const rootDir = path.resolve(__dirname, "../..");
@@ -83,6 +83,9 @@ test("template is created from clean schema, verified on reuse and contains no u
   accessDatabase(paths.templatePath, db => {
     for (const name of ["APIKey", "AppSetting", "NovelWorkflowTask", "LlmInvocationUsageRecord", "Novel"]) {
       assert.equal(db.prepare('SELECT count(*) AS rows FROM "' + name + '"').get().rows, 0);
+    }
+    for (const name of ["AntiAiRule", "StyleTemplate", "StyleProfile"]) {
+      assert.ok(db.prepare('SELECT count(*) AS rows FROM "' + name + '"').get().rows > 0, name + " should be pre-seeded");
     }
   }, true);
   const staleManifest = path.join(scratch, "stale.json");
@@ -232,6 +235,25 @@ test("child receives only the local proxy token and its visitor's public profile
     "AI_NOVEL_DEMO_MODEL", "AI_NOVEL_DEMO_PROFILE_BASE_URL", "PRODUCTION_KERNEL_MODEL_WINDOWS"]) {
     assert.equal(Object.hasOwn(reader, name), false);
   }
+});
+
+test("child stderr is forwarded with secrets, headers and full upstream URLs redacted and bounded", () => {
+  const sanitized = redactChildLog('POST https://provider.example/v1/chat/completions?token=live Authorization: Bearer secret-value apiKey=plain-secret sk-proj-super-secret x-demo-visitor: visitor-secret');
+  assert.doesNotMatch(sanitized, /secret-value|plain-secret|live|sk-proj-super-secret|visitor-secret/);
+  assert.match(sanitized, /https:\/\/provider\.example\/…/);
+  assert.match(sanitized, /\[redacted\]/);
+  const lines = [];
+  const forward = createChildStderrForwarder({ id: "visitor" }, line => lines.push(line));
+  forward.push(Buffer.from("startup failed: fetch https://internal.example/path?key=secret failed\n"));
+  forward.close();
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /sandbox visitor stderr: startup failed: fetch https:\/\/internal\.example\/… failed/);
+  assert.doesNotMatch(lines[0], /secret/);
+  const bounded = [];
+  const boundedForward = createChildStderrForwarder({ id: "bounded" }, line => bounded.push(line));
+  boundedForward.push(Buffer.from("x".repeat(2000) + "\n"));
+  boundedForward.close();
+  assert.equal(Buffer.byteLength(bounded[0].split("stderr: ")[1]), 1000);
 });
 
 test("runtime capacity preserves busy visitors and reuses an idle seat on the same network", async t => {

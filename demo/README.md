@@ -17,6 +17,8 @@ pnpm install --frozen-lockfile
 pnpm build:demo
 ```
 
+在没有充足内存的机器上，原生构建如果只给 3072 MiB，服务端 TypeScript 编译可能耗尽内存。构建脚本默认使用 `--max-old-space-size=4096`；需要更高时可在命令前设置 `NODE_OPTIONS`。
+
 把 [demo/.env.example](./.env.example) 复制到 `demo/.env`，填写下表中的部署参数。也可由部署平台注入同名环境变量；进程环境优先。部署不需要供应商模型密钥，模型连接由各访客在自己的浏览器配置。
 
 | 参数 | 设置 |
@@ -45,9 +47,11 @@ Demo 与普通 PostgreSQL 部署应使用独立构建目录或镜像。Prisma Cl
 在干净的 Git 检出中，从仓库根目录构建。提交号用于模板清单；镜像构建不需要凭据、开发数据库或 `.git`。以下命令同时适用于 PowerShell 和 POSIX shell。
 
 ```sh
-docker build -f Dockerfile.demo --build-arg "APP_COMMIT=$(git rev-parse HEAD)" -t novel-demo:local .
+docker build --network=host -f Dockerfile.demo --build-arg "APP_COMMIT=$(git rev-parse HEAD)" -t novel-demo:local .
 docker run --name novel-demo -p 127.0.0.1:3100:3100 --env-file demo/.env --env DEMO_HOST=0.0.0.0 --env DEMO_PORT=3100 --env DEMO_DATA_DIR=/app/demo/.state --mount source=novel-demo-state,target=/app/demo/.state novel-demo:local
 ```
+
+如果构建机的 BuildKit 默认网络无法解析软件源，使用 `--network=host` 让构建阶段复用宿主网络；在受限网络环境中也可以据此配置镜像代理。
 
 容器以 `node` 用户运行。使用本机持久卷或已授予该用户读写权限的目录。公网入口由同源 HTTPS 反代提供，保留浏览器请求的 Host，关闭 SSE 缓冲，限制上传大小，并在边缘按真实客户端地址限速。默认按直接对端地址限制创建频率和在线空间数。使用反代时设置 `DEMO_TRUSTED_PROXY_IP`，并由该反代覆盖 `X-Real-IP` 为真实客户端地址，禁止直接绕过反代访问网关。IPv6 按 /64 归组，IPv4 映射地址会归一化。只开放网关入口，子进程使用 loopback 端口。首版运行单个网关，不需要 Qdrant、Redis 或共享业务数据库。
 
@@ -63,7 +67,8 @@ docker run --name novel-demo -p 127.0.0.1:3100:3100 --env-file demo/.env --env D
 - 存储同时检查写入前余量、所有已运行实例的增长预留和 SQLite 写连接的页数上限。每个工作区额度预留回滚日志及运行文件空间，数据库净容量约为工作区额度的三分之一。后台任务使用同一页数上限，超限写入回滚并返回 507，已保存内容可读取和导出。超过新限额的旧库保留原有页数。存储策略需等创作请求结束后保存，空闲实例随后按新限额重启。
 - 保留数据持续计入磁盘用量，容量满时创建和增长会被拒绝。公共部署还需为持久卷设置物理容量，并由边缘入口限制流量；跨多个网络的分布式请求仍需边缘防护。
 - 升级前停止接收新工作，待任务保存并停写后，备份整个 `DEMO_DATA_DIR` 和匹配的模板、清单及镜像标识，在单独目录验证还原。控制库 `control.sqlite`、费用账本 `usage.sqlite`、各访客的 `workspace.db` 及关联文件需一起保留；活跃 WAL 库不可只复制主文件。
-- 模板来自源码 schema 的空库建表语句。构建检测到旧模板 schema 不同时，会输出新的版本路径。启动时通过 `DEMO_TEMPLATE_PATH` 和 `DEMO_TEMPLATE_MANIFEST` 选择匹配文件。旧沙盒结构指纹不匹配时拒绝打开。发布时保留原版本供留存期内的旧沙盒使用，或在单独副本上验证迁移。回滚选择配套产物及兼容的数据，保留已经新增的作品。
+- 模板来自源码 schema 的空库建表语句，并预先写入系统写法模板、反 AI 规则与起步写法档案。无 Key 回访时沙盒以只读方式打开，读取这些已存在的数据，不会在请求中补写默认资源。构建检测到旧模板 schema 不同时，会输出新的版本路径。启动时通过 `DEMO_TEMPLATE_PATH` 和 `DEMO_TEMPLATE_MANIFEST` 选择匹配文件。旧沙盒结构指纹不匹配时拒绝打开。发布时保留原版本供留存期内的旧沙盒使用，或在单独副本上验证迁移。回滚选择配套产物及兼容的数据，保留已经新增的作品。
+- 体验子进程的 stderr 会转发到网关日志，并先移除凭据、请求头和完整上游 URL，再限制单行与单实例输出总量，便于定位启动失败和请求异常。
 
 ## 验证
 

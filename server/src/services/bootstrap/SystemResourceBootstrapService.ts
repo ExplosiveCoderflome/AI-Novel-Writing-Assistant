@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
+import { isDemoReadOnly } from "../../platform/deployment/demo/config";
 import { BUILT_IN_STORY_MODE_SEEDS, type StoryModeSeedNode } from "../../db/storyModeSeeds";
 import {
   DEFAULT_ANTI_AI_RULES,
@@ -523,6 +524,8 @@ async function seedStarterStyleProfiles(
 export async function seedStyleEngineStarterData(
   mode: SystemResourceSeedMode = "missing_only",
 ): Promise<StyleEngineSeedReport> {
+  // Read-only demo sandboxes only read the pre-seeded template. Never attempt default writes.
+  if (isDemoReadOnly()) return { ...EMPTY_STYLE_ENGINE_REPORT };
   return prisma.$transaction(async (tx) => {
     let report = { ...EMPTY_STYLE_ENGINE_REPORT };
 
@@ -588,6 +591,8 @@ export async function ensureSystemResourceStarterData(
   } = {},
 ): Promise<SystemResourceBootstrapReport> {
   const mode = options.mode ?? "missing_only";
+  // Read-only demo sandboxes only read the pre-seeded template. Never attempt default writes.
+  if (isDemoReadOnly()) return { ...EMPTY_BOOTSTRAP_REPORT };
   let report = { ...EMPTY_BOOTSTRAP_REPORT };
 
   const genreReport = await prisma.$transaction(async (tx) => {

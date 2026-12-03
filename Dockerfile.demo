@@ -11,6 +11,7 @@ COPY desktop/package.json ./desktop/package.json
 COPY site/package.json ./site/package.json
 RUN printf 'inject-workspace-packages=true\n' > .npmrc \
     && pnpm install --frozen-lockfile
+COPY docs/releases/release-notes.md ./docs/releases/release-notes.md
 COPY shared ./shared
 COPY server ./server
 COPY client ./client

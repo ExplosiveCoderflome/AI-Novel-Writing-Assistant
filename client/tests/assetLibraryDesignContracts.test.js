@@ -40,6 +40,7 @@ const storyModeTreeBrowser = readClientFile("src/pages/storyModes/components/Sto
 const storyModeProfileDetails = readClientFile("src/components/storyModes/StoryModeProfileDetails.tsx");
 const assetTreeNavigator = readClientFile("src/components/assetLibrary/AssetTreeNavigator.tsx");
 const characterPage = readClientFile("src/pages/characters/CharacterLibrary.tsx");
+const characterCard = readClientFile("src/pages/characters/components/CharacterCard.tsx");
 const writingFormulaLanding = readClientFile("src/pages/writingFormula/components/WritingFormulaLanding.tsx");
 const writingFormulaWorkbench = readClientFile("src/pages/writingFormula/components/WritingFormulaWorkbenchPanel.tsx");
 const writingFormulaCreateDialog = readClientFile("src/pages/writingFormula/components/WritingFormulaCreateDialog.tsx");
@@ -79,6 +80,9 @@ test("phase one asset pages expose purpose status recommendation and recovery st
   assert.match(genrePage, /genreTreeQuery\.isError/);
   assert.match(characterPage, /characterListQuery\.isLoading/);
   assert.match(characterPage, /characterListQuery\.isError/);
+  assert.match(characterPage, /useDemoSession/);
+  assert.match(characterPage, /imagesEnabled={!demo}/);
+  assert.match(characterCard, /imagesEnabled/);
 });
 
 test("knowledge library presents a document shelf before maintenance controls", () => {

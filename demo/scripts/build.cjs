@@ -6,7 +6,7 @@ const {loadConfig} = require('../src/config.cjs');
 async function buildDemo() {
   const config=loadConfig();
   const pnpm=process.platform==='win32'?'pnpm.cmd':'pnpm';
-  const env={...process.env,AI_NOVEL_DATABASE_MODE:'sqlite',DATABASE_URL:'file:./demo-build-unused.db',VITE_API_BASE_URL:'/api',AI_NOVEL_CLIENT_BASE:'absolute'};
+  const env={...process.env,NODE_OPTIONS:process.env.NODE_OPTIONS||'--max-old-space-size=4096',AI_NOVEL_DATABASE_MODE:'sqlite',DATABASE_URL:'file:./demo-build-unused.db',VITE_API_BASE_URL:'/api',AI_NOVEL_CLIENT_BASE:'absolute'};
   for(const args of [
     ['--filter','@ai-novel/shared','build'],
     ['--filter','@ai-novel/server','prisma:generate'],

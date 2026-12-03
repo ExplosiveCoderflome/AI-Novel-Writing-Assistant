@@ -11,6 +11,7 @@ interface CharacterCardProps {
   character: BaseCharacter;
   assets: ImageAsset[];
   assetsLoading?: boolean;
+  imagesEnabled?: boolean;
   onGenerateImage: () => void;
   onSetPrimary: (assetId: string) => void;
   onDeleteAsset: (asset: ImageAsset) => Promise<void>;
@@ -27,6 +28,7 @@ export function CharacterCard({
   character,
   assets,
   assetsLoading,
+  imagesEnabled = true,
   onGenerateImage,
   onSetPrimary,
   onDeleteAsset,
@@ -73,9 +75,11 @@ export function CharacterCard({
           <Button size="sm" variant="outline" onClick={onConversation}>
             <MessageCircle className="mr-1.5 h-3.5 w-3.5" />与角色交谈
           </Button>
-          <Button size="sm" variant="outline" onClick={onGenerateImage}>
-            生成形象图
-          </Button>
+          {imagesEnabled ? (
+            <Button size="sm" variant="outline" onClick={onGenerateImage}>
+              生成形象图
+            </Button>
+          ) : null}
           <Button size="sm" variant="outline" onClick={onEdit}>
             编辑
           </Button>
@@ -100,7 +104,7 @@ export function CharacterCard({
         <CharacterFact label="关键经历" value={character.keyEvents} />
       </div>
 
-      <div className="space-y-3 px-4 py-4">
+      {imagesEnabled ? <div className="space-y-3 px-4 py-4">
         <div>
           <div className="text-sm font-semibold text-foreground">角色形象</div>
           <div className="mt-1 text-xs text-muted-foreground">保存主形象后，可在后续视觉生成中保持角色识别度。</div>
@@ -156,7 +160,7 @@ export function CharacterCard({
             ))}
           </div>
         ) : null}
-      </div>
+      </div> : null}
 
       <Dialog
         open={Boolean(previewAsset)}
