@@ -13,6 +13,7 @@ interface CharacterCardProps {
   character: BaseCharacter;
   assets: ImageAsset[];
   assetsLoading?: boolean;
+  imagesEnabled?: boolean;
   onGenerateImage: () => void;
   onSetPrimary: (assetId: string) => void;
   onDeleteAsset: (asset: ImageAsset) => Promise<void>;
@@ -29,6 +30,7 @@ export function CharacterCard({
   character,
   assets,
   assetsLoading,
+  imagesEnabled = true,
   onGenerateImage,
   onSetPrimary,
   onDeleteAsset,
@@ -75,7 +77,7 @@ export function CharacterCard({
           {extraActions}
           <Button size="sm" variant="outline" onClick={onConversation}>
             <MessageCircle className="mr-1.5 h-3.5 w-3.5" />{uiI18n.t("talkToCharacter", {ns: "characters"})}</Button>
-          <Button size="sm" variant="outline" onClick={onGenerateImage}>{uiI18n.t("generatePortrait", {ns: "characters"})}</Button>
+          {imagesEnabled ? <Button size="sm" variant="outline" onClick={onGenerateImage}>{uiI18n.t("generatePortrait", {ns: "characters"})}</Button> : null}
           <Button size="sm" variant="outline" onClick={onEdit}>{uiI18n.t("edit", {ns: "characters"})}</Button>
           <Button
             size="sm"
@@ -98,7 +100,7 @@ export function CharacterCard({
         <CharacterFact label={uiI18n.t("keyExperiences", {ns: "characters"})} value={character.keyEvents} />
       </div>
 
-      <div className="space-y-3 px-4 py-4">
+      {imagesEnabled ? <div className="space-y-3 px-4 py-4">
         <div>
           <div className="text-sm font-semibold text-foreground">{uiI18n.t("characterPortrait", {ns: "characters"})}</div>
           <div className="mt-1 text-xs text-muted-foreground">{uiI18n.t("savePrimaryForConsistency", {ns: "characters"})}</div>
@@ -152,7 +154,7 @@ export function CharacterCard({
             ))}
           </div>
         ) : null}
-      </div>
+      </div> : null}
 
       <Dialog
         open={Boolean(previewAsset)}

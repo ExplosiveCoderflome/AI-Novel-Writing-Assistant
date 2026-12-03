@@ -61,7 +61,9 @@ process.on("message", async message => {
   send({ type: "idle", requestId: message.requestId, idle });
 });
 process.once("disconnect", () => { void close(); });
-initialize().catch(() => {
+initialize().catch(error => {
+  // The gateway forwards and redacts stderr; keep the startup reason diagnosable.
+  console.error("[demo-child] startup failed:", error);
   send({ type: "startup-error" });
   process.exitCode = 1;
   if (process.connected) process.disconnect();

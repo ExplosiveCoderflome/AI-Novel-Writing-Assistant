@@ -61,6 +61,23 @@ function readCommit(rootDir) {
   return result.stdout.trim();
 }
 
+// Read-only sandboxes cannot create their starter style assets on first read.
+// Bake the compiled bootstrap service into the template so every visitor reads existing rows.
+function seedTemplate(rootDir, databasePath) {
+  const entry = path.join(rootDir, "server", "dist", "db", "seed.js");
+  if (!fs.existsSync(entry)) throw new Error("缺少已编译的 Demo 种子脚本。请先运行 pnpm build:demo。");
+  const env = {};
+  for (const key of ["PATH", "HOME", "SystemRoot", "WINDIR", "LANG", "LC_ALL", "TZ", "NODE_OPTIONS"]) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
+  Object.assign(env, { NODE_ENV: "production", AI_NOVEL_DATABASE_MODE: "sqlite", DATABASE_URL: "file:" + databasePath });
+  const result = spawnSync(process.execPath, [entry], {
+    cwd: rootDir, encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error("Demo 模板系统资源写入失败。" + (result.stderr.trim() ? " " + result.stderr.trim() : ""));
+}
+
 // Publish with an exclusive link on the same volume. Concurrent builders cannot replace either artifact.
 function buildTemplate(config) {
   let { templatePath, templateManifestPath } = config;
@@ -91,11 +108,19 @@ function buildTemplate(config) {
     try {
       db.exec("PRAGMA journal_mode = DELETE;");
       db.exec(sql);
-      db.exec('CREATE TABLE "_DemoTemplate" (id INTEGER PRIMARY KEY CHECK (id = 1), schemaHash TEXT NOT NULL, appCommit TEXT NOT NULL)');
-      db.prepare('INSERT INTO "_DemoTemplate" VALUES (1, ?, ?)').run(schemaHash, appCommit);
       db.exec("PRAGMA journal_mode = DELETE;");
     } finally {
       db.close();
+    }
+    seedTemplate(config.rootDir, temporaryDb);
+    const stamped = new DatabaseSync(temporaryDb);
+    try {
+      stamped.exec("PRAGMA journal_mode = DELETE;");
+      stamped.exec('CREATE TABLE "_DemoTemplate" (id INTEGER PRIMARY KEY CHECK (id = 1), schemaHash TEXT NOT NULL, appCommit TEXT NOT NULL)');
+      stamped.prepare('INSERT INTO "_DemoTemplate" VALUES (1, ?, ?)').run(schemaHash, appCommit);
+      stamped.exec("PRAGMA journal_mode = DELETE;");
+    } finally {
+      stamped.close();
     }
     verifyDatabase(temporaryDb, schemaHash, true);
     const manifest = { format: 1, schemaHash, appCommit, databaseHash: digest(fs.readFileSync(temporaryDb)) };

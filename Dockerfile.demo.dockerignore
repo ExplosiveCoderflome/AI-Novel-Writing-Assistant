@@ -3,6 +3,9 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !tsconfig.base.json
+!docs/
+!docs/releases/
+!docs/releases/release-notes.md
 !site/
 !site/package.json
 !desktop/

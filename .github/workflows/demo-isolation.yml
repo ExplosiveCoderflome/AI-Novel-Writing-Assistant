@@ -55,7 +55,6 @@ jobs:
       - name: Verify core server's Demo policy against the SQLite build
         run: node --test server/tests/demoSandbox.test.js server/tests/demoSqliteBudget.test.js
       - name: Build and smoke-test the release candidate image
-        if: github.event_name == 'push'
         run: |
           docker build -f Dockerfile.demo --build-arg APP_COMMIT="$GITHUB_SHA" -t novel-demo:verify .
           docker run --rm -i --network none --entrypoint node novel-demo:verify - <<'JS'

@@ -9,12 +9,14 @@ import { deleteImageAsset, listImageAssets, setPrimaryImageAsset } from "@/api/i
 import { queryKeys } from "@/api/queryKeys";
 import OpenInCreativeHubButton from "@/components/creativeHub/OpenInCreativeHubButton";
 import CharacterConversationWorkbench from "@/components/characterConversation/CharacterConversationWorkbench";
+import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import {
   AssetLibraryEmptyState,
   AssetLibraryHeader,
   AssetLibraryRecommendation,
   AssetLibrarySection,
   AssetLibraryStatusGrid,
+  type AssetLibraryStatusItem,
 } from "@/components/assetLibrary";
 import { Button } from "@/components/ui/button";
 import { CharacterCard } from "./components/CharacterCard";
@@ -27,6 +29,7 @@ type EditableBaseCharacter = Omit<BaseCharacter, "id" | "createdAt" | "updatedAt
 export default function CharacterLibrary() {
   const { t } = useUiTranslation("characters");
   const queryClient = useQueryClient();
+  const demo = Boolean(useDemoSession());
   const [imageDialogOpen, setImageDialogOpen] = useState(false);
   const [selectedImageCharacter, setSelectedImageCharacter] = useState<BaseCharacter | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -41,7 +44,7 @@ export default function CharacterLibrary() {
   const characters = characterListQuery.data?.data ?? [];
 
   const imageAssetQueries = useQueries({
-    queries: characters.map((character) => ({
+    queries: demo ? [] : characters.map((character) => ({
       queryKey: queryKeys.images.assets("character", character.id),
       queryFn: () => listImageAssets({ sceneType: "character", sceneId: character.id }),
       staleTime: 30_000,
@@ -178,7 +181,7 @@ export default function CharacterLibrary() {
       />
 
       <AssetLibraryStatusGrid
-        items={[
+        items={([
           {
             key: "characters",
             label: t("presentation.reusable"),
@@ -224,7 +227,7 @@ export default function CharacterLibrary() {
                 ? "neutral"
                 : incompleteCharacterCount > 0 ? "warning" : "success",
           },
-        ]}
+        ] satisfies AssetLibraryStatusItem[]).filter((item) => !demo || item.key !== "images")}
       />
 
       <AssetLibraryRecommendation
@@ -334,6 +337,7 @@ export default function CharacterLibrary() {
                   character={character}
                   assets={assetsByCharacter.get(character.id) ?? []}
                   assetsLoading={imageAssetQueries[index]?.isLoading}
+                  imagesEnabled={!demo}
                   onGenerateImage={() => openImageDialog(character)}
                   onSetPrimary={(assetId) => setPrimaryMutation.mutate(assetId)}
                   onDeleteAsset={(asset) => deleteAssetMutation.mutateAsync(asset.id).then(() => undefined)}

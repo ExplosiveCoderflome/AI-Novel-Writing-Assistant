@@ -4,8 +4,9 @@ import {MODEL_ROUTE_TASK_TYPES} from "../../../llm/modelRouter";
 
 const creativeAreas = new Set(["novels", "novel-workflows", "director-next", "creation-studio",
   "base-characters", "character-conversations", "outlines", "genres", "story-modes", "worlds",
-  "writing-formula", "title-library", "style-bindings", "style-profiles", "style-templates",
-  "style-recommendations", "anti-ai-rules"]);
+  "writing-formula", "title-library", "style-engine", "style-extractions", "style-extraction-tasks",
+  "style-detection", "style-bindings", "style-profiles", "style-templates", "style-recommendations",
+  "anti-ai-rules"]);
 const readonlySettings = new Set(["/settings/llm-selection", "/settings/world-generation-timeout",
   "/settings/style-engine-runtime", "/settings/auto-director/issue-policy",
   "/settings/auto-director/chapter-budget", "/settings/auto-director/approval-preferences",

@@ -11,6 +11,7 @@ COPY desktop/package.json ./desktop/package.json
 COPY site/package.json ./site/package.json
 RUN printf 'inject-workspace-packages=true\n' > .npmrc \
     && pnpm install --frozen-lockfile
+COPY docs/releases/release-notes.md ./docs/releases/release-notes.md
 COPY shared ./shared
 COPY server ./server
 COPY client ./client
@@ -27,8 +28,19 @@ const generated = path.dirname(require.resolve(".prisma/client/default", {
   paths: [path.dirname(require.resolve("@prisma/client/package.json", { paths: ["/app/server"] }))]
 }));
 const installed = path.dirname(require.resolve("@prisma/client/package.json", { paths: [dest] }));
-fs.cpSync(generated, path.resolve(installed, "../../.prisma/client"), { recursive: true });
-fs.cpSync("/app/shared/dist", path.join(dest, "node_modules/@ai-novel/shared/dist"), { recursive: true });
+// pnpm deploy can hard-link build outputs. Node 24 rejects copying a file onto its own inode,
+// even with force:true; identical entries already contain the required output.
+const copyOptions = {
+  recursive: true,
+  filter(source, target) {
+    const existing = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (!existing) return true;
+    const original = fs.lstatSync(source);
+    return !original.ino || original.dev !== existing.dev || original.ino !== existing.ino;
+  },
+};
+fs.cpSync(generated, path.resolve(installed, "../../.prisma/client"), copyOptions);
+fs.cpSync("/app/shared/dist", path.join(dest, "node_modules/@ai-novel/shared/dist"), copyOptions);
 JS
 
 FROM node:24-bookworm-slim AS runtime
