@@ -46,7 +46,7 @@ const root=createRoot(document.getElementById("root")),cache=new QueryClient({de
     });
     const runtime = await import(pathToFileURL(output).href), doc = dom.window.document;
     const button = text => {const node = [...doc.querySelectorAll("button")].find(el => el.textContent.trim() === text);assert.ok(node, "Missing button: " + text);return node;};
-    const field = text => {const label = [...doc.querySelectorAll("label")].find(el => el.firstElementChild?.textContent === text);assert.ok(label, "Missing field: " + text);return label.querySelector("input,textarea");};
+    const field = text => {const label = [...doc.querySelectorAll("label")].find(el => el.firstElementChild?.textContent === text || el.htmlFor && el.textContent === text);assert.ok(label, "Missing field: " + text);return label.htmlFor ? doc.getElementById(label.htmlFor) : label.querySelector("input,textarea");};
     const change = (node, value) => {assert.ok(node);Object.getOwnPropertyDescriptor(node.tagName === "INPUT" ? dom.window.HTMLInputElement.prototype : dom.window.HTMLTextAreaElement.prototype, "value").set.call(node, value);node.dispatchEvent(new dom.window.Event("input", {bubbles: true}));};
     const click = node => h.flush(() => node.click());
 
@@ -98,7 +98,7 @@ const root=createRoot(document.getElementById("root")),cache=new QueryClient({de
     await h.requestExit();
     await h.locale("en");
     assert.equal(field("Name").readOnly, true);
-    assert.ok(doc.body.textContent.includes("原始中文改名限制"));
+    assert.ok(doc.body.textContent.includes("Choose Change name to select a rename method"));
     assert.equal(h.exited(), 0);
     await click(button("Continue editing"));
     assert.equal(field("Character Identity").value, "用户中文待丢弃草稿");

@@ -76,3 +76,13 @@ test('injected continuity assessment uses full preceding prose without legacy mo
     assert.equal(result.result.canEnterExecution, true);
   } finally {factory.resolveLLMClientOptions = original;}
 });
+
+
+test('review guidance remains available in quality reports without contaminating the author task summary', async()=>{
+ const reports=[];const output=candidate();
+ const warning={...safe,verdict:'repairable',safeToSync:false,recommendedHandling:'repair_contract',repairGuidance:['adjust entryState without changing established facts']};
+ const result=await generateChapterTaskSheetDetail(generationInput({chapterTaskSheetQualityMode:'full_book_autopilot',onChapterTaskSheetQuality:event=>reports.push(event),chapterContractPorts:{invokePrompt:async()=>({output:{...output,sceneCards:JSON.parse(output.sceneCards).scenes}}),semanticAssessor:async()=>warning}}));
+ assert.equal(result.taskSheet,output.taskSheet);
+ assert.doesNotMatch(result.taskSheet,/entryState/);
+ assert.ok(reports.some(event=>event.result.repairGuidance.some(line=>line.includes('entryState'))));
+});

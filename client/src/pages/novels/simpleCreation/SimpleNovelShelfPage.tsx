@@ -1,6 +1,6 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber, formatDateTime, localizeMessage } from "@/i18n";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import DirectorVersionControl from "@/components/directorVersion/DirectorVersionControl";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -33,6 +33,7 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "@/components/ui/toast";
 import SimpleCreationMaterialsPanel from "./SimpleCreationMaterialsPanel";
 import OnboardingTip from "@/components/onboarding/OnboardingTip";
+import { WorkspaceReadError } from "@/components/onboarding/WorkspaceReadError";
 import SimpleCreationIssueGovernancePanel from "./SimpleCreationIssueGovernancePanel";
 import NovelBookDeliveryActions from "../components/NovelBookDeliveryActions";
 
@@ -93,7 +94,7 @@ export default function SimpleNovelShelfPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
-  const [selectedChapterId, setSelectedChapterId] = useState("");
+  const selectedChapterId = searchParams.get("chapterId");
 
   useEffect(() => {
     const cleaned = stripLegacyTaskUrlParams(searchParams);
@@ -106,7 +107,9 @@ export default function SimpleNovelShelfPage() {
     queryKey: queryKeys.novels.simpleShelf(id),
     queryFn: () => getSimpleCreationShelf(id),
     enabled: Boolean(id),
+    retry: false,
     refetchInterval: (query) => {
+      if (!query.state.data?.data) return false;
       const status = query.state.data?.data?.progress.status;
       return status === "running" || status === "queued" ? 3000 : 10000;
     },
@@ -117,17 +120,23 @@ export default function SimpleNovelShelfPage() {
     [shelf?.chapters],
   );
   const selectedChapter = useMemo(
-    () => readableChapters.find((chapter) => chapter.id === selectedChapterId)
-      ?? readableChapters.at(-1)
-      ?? null,
+    () => selectedChapterId
+      ? readableChapters.find((chapter) => chapter.id === selectedChapterId)
+      : readableChapters.at(-1),
     [readableChapters, selectedChapterId],
   );
+  const selectChapter = useCallback((chapterId: string) => setSearchParams((current) => {
+    const next = stripLegacyTaskUrlParams(current);
+    next.set("chapterId", chapterId);
+    return next;
+  }, { replace: true }), [setSearchParams]);
 
   useEffect(() => {
-    if (selectedChapter && selectedChapter.id !== selectedChapterId) {
-      setSelectedChapterId(selectedChapter.id);
+    // Keep the initial reading position while background writing adds chapters.
+    if (!selectedChapterId && selectedChapter && shelf?.novel.creationExperience === "simple") {
+      selectChapter(selectedChapter.id);
     }
-  }, [selectedChapter, selectedChapterId]);
+  }, [selectedChapterId, selectedChapter, shelf?.novel.creationExperience, selectChapter]);
 
   useEffect(() => {
     if (shelf?.novel.creationExperience === "professional") {
@@ -163,8 +172,12 @@ export default function SimpleNovelShelfPage() {
     onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotSwitchModesTryAgain", {ns: "simpleCreation"})),
   });
 
-  if (shelfQuery.isPending || !shelf) {
+  if (id && shelfQuery.isPending) {
     return <div className="flex min-h-[60vh] items-center justify-center text-muted-foreground"><Loader2 className="mr-2 h-5 w-5 animate-spin" /> {(" " + uiI18n.t("openingTheChapterShelf", {ns: "simpleCreation"}))}</div>;
+  }
+  if (!shelf) {
+    return <WorkspaceReadError resource="章节书架" error={shelfQuery.error} retrying={shelfQuery.isFetching}
+      onRetry={() => void shelfQuery.refetch()} />;
   }
 
   const savedDraftCount = readableChapters.length;
@@ -297,7 +310,7 @@ export default function SimpleNovelShelfPage() {
                       key={chapter.id}
                       type="button"
                       disabled={!readable}
-                      onClick={() => setSelectedChapterId(chapter.id)}
+                      onClick={() => selectChapter(chapter.id)}
                       className={`group w-full rounded-2xl border p-3 text-left transition ${active ? "border-primary bg-primary/10 shadow-sm" : "border-border/70 bg-background hover:border-primary/40 hover:bg-primary/[0.03]"} ${readable ? "" : "cursor-default opacity-60"}`}
                     >
                       <div className="flex items-start gap-3">
@@ -373,8 +386,8 @@ export default function SimpleNovelShelfPage() {
                 <div className="flex min-h-full items-center justify-center px-6 py-20 text-center">
                   <div className="max-w-md">
                     <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-background text-muted-foreground shadow-sm"><BookOpen className="h-7 w-7" /></span>
-                    <div className="mt-5 text-lg font-semibold text-foreground">{uiI18n.t("chooseAChapterWithProse", {ns: "simpleCreation"})}</div>
-                    <p className="mt-2 text-sm leading-6 text-muted-foreground">{uiI18n.t("writtenChaptersAppearInTheListOnTheLeft", {ns: "simpleCreation"})}</p>
+                    <div className="mt-5 text-lg font-semibold text-foreground">{selectedChapterId ? uiI18n.t("chapterNotReadable", {ns: "simpleCreation"}) : uiI18n.t("chooseAChapterWithProse", {ns: "simpleCreation"})}</div>
+                    <p className="mt-2 text-sm leading-6 text-muted-foreground">{uiI18n.t("savedChaptersReadable", {ns: "simpleCreation"})}</p>
                   </div>
                 </div>
               )}

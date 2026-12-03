@@ -3,7 +3,7 @@ import { compact, nullable, type ConsumerWriter } from "./types";
 
 export const writeKnowledge: ConsumerWriter = async ({ tx, context, output }) => {
   const novelId = context.run.progress.unit.novelId;
-  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true, currentState: true } });
+  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true, aliasesJson: true, currentState: true } });
   let count = 0; let unresolvedIdentityCount = 0;
   for (const update of output.characterKnowledgeStates) {
     const id = exactCharacter(characters, { name: update.characterName });
@@ -21,7 +21,7 @@ export const writeKnowledge: ConsumerWriter = async ({ tx, context, output }) =>
 
 export const writeMind: ConsumerWriter = async ({ tx, context, output }) => {
   const { novelId, chapterId } = context.run.progress.unit;
-  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true } });
+  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true, aliasesJson: true } });
   let count = 0; let unresolvedIdentityCount = 0;
   for (const update of output.characterMindDeltas) {
     const characterId = exactCharacter(characters, { name: update.characterName });

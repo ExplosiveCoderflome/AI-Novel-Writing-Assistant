@@ -1,3 +1,4 @@
+import { presentationFallback } from "@/i18n/presentation/labels";
 import {getLocale} from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
@@ -377,7 +378,7 @@ export default function NovelTaskDrawer({
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="rounded-xl border bg-background/80 p-3">
                     <div className="text-xs text-muted-foreground">{uiI18n.t("currentStage", {ns: "novelTaskDrawer"})}</div>
-                    <div className="mt-1 text-sm font-medium text-foreground">{presentDirectorField(dashboardView,"stageLabel") ?? presentDirectorField(displayState,"stageLabel") ?? task.currentStage ?? uiI18n.t("none", {ns: "novelTaskDrawer"})}</div>
+                    <div className="mt-1 text-sm font-medium text-foreground">{presentDirectorField(dashboardView,"stageLabel") ?? presentDirectorField(displayState,"stageLabel") ?? presentationFallback("stage") ?? uiI18n.t("none", {ns: "novelTaskDrawer"})}</div>
                   </div>
                   <div className="rounded-xl border bg-background/80 p-3">
                     <div className="text-xs text-muted-foreground">{uiI18n.t("currentAction", {ns: "novelTaskDrawer"})}</div>

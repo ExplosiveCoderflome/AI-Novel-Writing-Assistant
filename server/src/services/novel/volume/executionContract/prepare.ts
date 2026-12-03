@@ -2,6 +2,7 @@ import { prisma } from "../../../../db/prisma";
 import { inspectChapterExecutionContractReadiness } from "../chapterDetail/chapterExecutionContractReadiness";
 import type { ChapterExecutionContractServiceDeps, ChapterContractPreparationPorts, EnsureChapterExecutionContractOptions } from "./types";
 import { readWorkspaceFingerprint } from "./sourceVersion";
+import { readPageContractSync, readPageChapterConfirmation } from "../pageContract";
 export async function prepareExecutionContract(novelId: string, chapterId: string,
   options: EnsureChapterExecutionContractOptions, deps: ChapterExecutionContractServiceDeps,
   ports?: ChapterContractPreparationPorts) {
@@ -49,7 +50,10 @@ export async function prepareExecutionContract(novelId: string, chapterId: strin
     const currentRequirement = workspace.volumes
       .find((volume) => volume.id === matched.volumeId)
       ?.chapters.find((item) => item.id === matched.volumeChapterId);
-    const readiness = currentRequirement
+     const sync = await readPageContractSync(db, novelId, chapterId);
+     const confirmedPageContract = Boolean(currentRequirement && (await readPageChapterConfirmation(db, novelId))(currentRequirement));
+     const needsPageContractSync = sync?.status === "stale";
+     const readiness = currentRequirement && !needsPageContractSync
       ? inspectChapterExecutionContractReadiness({
         novelId,
         volumeId: matched.volumeId,
@@ -63,6 +67,6 @@ export async function prepareExecutionContract(novelId: string, chapterId: strin
   const preparedStyleContract = ports ? await ports.resolveStyleContract(novelId, chapterId, options.taskStyleProfileId) : null;
   if (ports && workspaceFingerprint !== await readWorkspaceFingerprint(db, novelId)) throw new Error("卷规划在准备期间发生变化，请重新准备本章。");
   return { novelId, chapterId, chapter, workspace, matched, currentRequirement: currentRequirement ?? null,
-    readiness, previous, workspaceFingerprint, preparedStyleContract };
+    readiness, previous, workspaceFingerprint, preparedStyleContract, needsPageContractSync, confirmedPageContract };
 }
 export type PreparedChapterExecutionContract = Awaited<ReturnType<typeof prepareExecutionContract>>;

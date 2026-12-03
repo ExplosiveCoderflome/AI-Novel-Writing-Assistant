@@ -1,4 +1,5 @@
 export default {
+  "taskDescriptionOriginal": "查看已保存原文",
   "taskDescription": "任务说明",
   "chapterOrderLabel": "第 {{order, number}} 章",
   "chapterPausedProgressSaved": "第 {{chapterOrder}} 章保持暂停，进度已保存。需要继续时可以调整预算。",
@@ -1126,6 +1127,12 @@ export default {
   "assetsChapterIsMissingItsSavedScenePlanHandle": "第 {{chapterOrder}} 章缺少已保存的场景安排，请在导演台处理当前阶段。",
   "assetsChapterIsMissingItsSavedTaskAndScene": "第 {{chapterOrder}} 章缺少已保存的章节任务和场景安排，请在导演台处理当前阶段。",
   "assetsLabeledValue": "{{label}}：{{value}}",
+  "chapterContractReadOnly": "写作合同预览（只读）",
+  "chapterContractHelp": "查看 AI 写作将使用的目标与边界；修改本章要求请使用章节规划。",
+  "chapterContractStale": "任务单与场景卡需重新同步。请在章节规划重新准备并同步后再写作；以下内容暂不能用于写作。",
+  "chapterContractLoading": "正在读取写作合同…",
+  "chapterContractReadFailed": "无法读取写作合同，请重新打开本章查看。",
+
 
 
 

@@ -3,6 +3,7 @@ import type { ModelRouteTaskType } from "./novel.js";
 import type { NovelWorkflowCheckpoint } from "./novelWorkflow.js";
 import type { TaskStatus } from "./task.js";
 import type { UiMessage } from "./api.js";
+import type { NarrativeForm } from "./creationStudio.js";
 
 export interface QuickSetupProviderOption {
   id: LLMProvider;
@@ -72,6 +73,7 @@ export interface FirstNovelMilestone {
 
 export interface FirstNovelOnboardingProjection {
   graduated: boolean;
+  refreshWhileRunning: boolean;
   currentMilestone: FirstNovelMilestoneKey;
   completedCount: number;
   totalCount: number;
@@ -90,6 +92,7 @@ export interface FirstNovelOnboardingProjection {
   novel: {
     id: string;
     title: string;
+    narrativeForm: NarrativeForm;
     creationExperience: "simple" | "professional";
   } | null;
   directorTask: {

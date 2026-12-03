@@ -1,3 +1,5 @@
+import {demoDatabaseUrl, isDemoSandbox} from "../platform/deployment/demo/config";
+
 export type DatabaseProvider = "postgresql" | "sqlite";
 
 const DEFAULT_POSTGRES_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/ai_novel";
@@ -58,6 +60,7 @@ function getDefaultDatabaseUrl(options?: { preferSqlite?: boolean }): string {
 }
 
 export function getDatabaseUrl(options?: { allowDefault?: boolean; preferSqlite?: boolean }): string {
+  if (isDemoSandbox()) return demoDatabaseUrl();
   const normalized = process.env.DATABASE_URL?.trim();
   if (normalized) {
     return normalizeDatabaseUrl(normalized);

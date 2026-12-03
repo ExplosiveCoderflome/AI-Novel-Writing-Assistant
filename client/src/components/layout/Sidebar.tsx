@@ -37,6 +37,7 @@ import { VisualAssetLibraryDialog } from "@/components/visualAssets";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/i18n";
 import type { ParseKeys } from "i18next";
+import { isDemoRouteAvailable, useDemoSession } from "./demo/DemoRuntime";
 
 interface NavItem {
   to: string;
@@ -104,6 +105,7 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
 }) {
   const { t } = useTranslation(["navigation", "common"]);
   const [badgeQueriesEnabled, setBadgeQueriesEnabled] = useState(false);
+  const demoSession = useDemoSession();
 
   useEffect(() => {
     const timer = window.setTimeout(() => setBadgeQueriesEnabled(true), 500);
@@ -124,14 +126,14 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
   const knowledgeQuery = useQuery({
     queryKey: queryKeys.knowledge.documents("sidebar"),
     queryFn: () => listKnowledgeDocuments(),
-    enabled: badgeQueriesEnabled,
+    enabled: badgeQueriesEnabled && !demoSession,
     staleTime: 30_000,
   });
 
   const autoDirectorFollowUpQuery = useQuery({
     queryKey: queryKeys.autoDirectorFollowUps.overview,
     queryFn: getAutoDirectorFollowUpOverview,
-    enabled: badgeQueriesEnabled,
+    enabled: badgeQueriesEnabled && !demoSession,
     refetchInterval: (query) => {
       const totalCount = query.state.data?.data?.totalCount ?? 0;
       return totalCount > 0 ? 4000 : false;
@@ -219,6 +221,7 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
             )}
 
             {group.items.map((item) => {
+              if (demoSession && (item.to === "/" || !isDemoRouteAvailable(item.to) || item.action === "visual_asset_library")) return null;
               const Icon = item.icon;
               const isNovelEntry = item.to === "/novels";
 

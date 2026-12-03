@@ -1,3 +1,4 @@
+import { createCharacterNameIndex } from "@ai-novel/shared/characters";
 import { parseJsonStringArray } from "../../novelP0Utils";
 
 function normalizeRuntimeName(value: string | null | undefined): string {
@@ -6,7 +7,7 @@ function normalizeRuntimeName(value: string | null | undefined): string {
 
 export function resolveChapterResourceCharacterIds(input: {
   plan: { participantsJson?: string | null } | null | undefined;
-  characters: Array<{ id: string; name: string }>;
+  characters: Array<{ id: string; name: string; aliasesJson?: string }>;
 }): string[] {
   const participantNames = new Set(
     parseJsonStringArray(input.plan?.participantsJson ?? null).map(normalizeRuntimeName).filter(Boolean),
@@ -14,8 +15,9 @@ export function resolveChapterResourceCharacterIds(input: {
   if (participantNames.size === 0) {
     return [];
   }
-  return input.characters
-    .filter((character) => participantNames.has(normalizeRuntimeName(character.name)))
-    .map((character) => character.id)
-    .filter(Boolean);
+  const index = createCharacterNameIndex(input.characters);
+  return [...new Set([...participantNames].flatMap(name => {
+    const character = index.get(name);
+    return character ? [character.id] : [];
+  }))];
 }

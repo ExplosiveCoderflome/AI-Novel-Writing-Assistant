@@ -22,4 +22,9 @@ export default {
   "viewAllNovels": "查看全部小说",
   "noNeedToLearnAll": "你不需要先学会所有功能",
   "followRecommendedAction": "沿着上面的唯一推荐动作推进即可。世界、角色、卷章规划和普通质量问题会由 AI 在主链中持续处理。",
+  "workReadable": "作品可阅读",
+  "shortStoryCreation": "短篇创作",
+  "journeyNextStep": "从连接模型到阅读正文，随时回来查看下一步。",
+  "enhancementEntry": "需要准备更多素材或调整写法时，可以从这里开始。",
+
 } as const;

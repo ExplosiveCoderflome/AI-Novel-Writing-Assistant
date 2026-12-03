@@ -283,6 +283,10 @@ export default {
   "routesWithStageByStageConfirmationAcceptChangesOr": "With stage-by-stage confirmation, accept changes or keep the original before the next stage starts.",
   "routes3ChooseChaptersToWrite": "3. Choose chapters to write",
   "routesReviewTheChapterRangeInTheDirectorWorkspace": "Review the chapter range in the director workspace before writing prose.",
+  "retryDirectorVersion": "Reload director version",
+  "checkModelConnection": "Check model settings",
+  "regenerateStoryDirections": "Generate directions again",
+
 
 
 } as const;

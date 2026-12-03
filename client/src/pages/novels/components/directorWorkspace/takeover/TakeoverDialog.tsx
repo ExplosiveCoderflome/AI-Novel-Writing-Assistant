@@ -1,3 +1,4 @@
+import { presentStatus } from "@/i18n/presentation/labels";
 import {presentDirectorAutoExecutionPlanLabel} from "../executionPlan/presentation.ts";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
@@ -555,7 +556,7 @@ function LegacyProjectTakeoverDialog({
                                   <div className="break-words text-sm font-medium text-foreground [overflow-wrap:anywhere]">{entry.label}</div>
                                   <div className="flex shrink-0 flex-wrap items-center gap-2">
                                     {entry.recommended ? <Badge>{uiI18n.t("recommended", {ns: "novelExistingProjectTakeoverDialog"})}</Badge> : null}
-                                    <Badge variant="outline">{entry.status}</Badge>
+                                    <Badge variant="outline">{presentStatus(entry.status)}</Badge>
                                   </div>
                                 </div>
                                 <div className={`mt-2 text-xs leading-5 text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>{entry.description}</div>

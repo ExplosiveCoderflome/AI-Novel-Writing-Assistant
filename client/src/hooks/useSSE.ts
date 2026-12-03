@@ -122,10 +122,11 @@ export function useSSE(options?: UseSSEOptions) {
         });
 
         if (!response.ok || !response.body) {
-          let body: {error?: string; uiMessage?: UiMessage} | undefined;
+          let body: {error?: string; message?: string; uiMessage?: UiMessage} | undefined;
           try {body = await response.json();} catch { /* Non-JSON failures still expose their HTTP status. */ }
-          setError({type: "error", error: body?.error ?? i18n.t("requestStatus", {ns: "errors", status: response.status}),
-            uiMessage: body?.uiMessage ?? (body?.error ? undefined : {key: "errors:requestStatus", params: {status: response.status}})});
+          const message = body?.error || body?.message;
+          setError({type: "error", error: message ?? i18n.t("requestStatus", {ns: "errors", status: response.status}),
+            uiMessage: body?.uiMessage ?? (message ? undefined : {key: "errors:requestStatus", params: {status: response.status}})});
           setIsStreaming(false);
           return;
         }

@@ -29,7 +29,7 @@ router.get("/settings/quick-setup/status", async (_req, res, next) => {
     res.status(200).json({
       success: true,
       data,
-      message: data.readyForCreation ? "创作环境可用。" : "还需要完成创作环境配置。",
+      message: data.readyForCreation ? "创作模型和任务配置齐全。" : "还需要完成创作环境配置。",
     } satisfies ApiResponse<typeof data>);
   } catch (error) {
     next(error);

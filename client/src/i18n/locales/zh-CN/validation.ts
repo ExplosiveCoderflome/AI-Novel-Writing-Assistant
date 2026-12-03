@@ -1,4 +1,5 @@
 export default {
+  characterRename: {singleLine: "姓名须为单行文字。"},
   writingLanguage: "请选择简体中文或英文。",
   required: "不能为空。",
   text: "必须是文本。",

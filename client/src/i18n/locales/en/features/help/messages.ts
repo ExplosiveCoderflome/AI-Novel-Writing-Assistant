@@ -22,4 +22,9 @@ export default {
   "viewAllNovels": "View all novels",
   "noNeedToLearnAll": "You don't need to learn every feature first",
   "followRecommendedAction": "Just follow the single recommended action above. The story world, characters, volume and chapter planning, and general quality issues are continuously handled by AI in the main flow.",
+  "workReadable": "Your work is ready to read",
+  "shortStoryCreation": "Short story",
+  "journeyNextStep": "From connecting a model to reading your prose, return here to see your next step.",
+  "enhancementEntry": "Start here when you want more reference material or a different writing style.",
+
 } as const;

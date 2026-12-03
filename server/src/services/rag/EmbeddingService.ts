@@ -9,6 +9,7 @@ import {
   resolveProviderBaseUrl,
 } from "../../llm/providers";
 import { normalizeRagText } from "./utils";
+import {isDemoSandbox} from "../../platform/deployment/demo/config";
 import { getRagEmbeddingSettings } from "../settings/RagSettingsService";
 import {ragConfigurationKey, scopedRagFetch, type RagTargetDescription} from "./execution";
 
@@ -240,6 +241,7 @@ export class EmbeddingService {
   }
 
   async embedTexts(inputTexts: string[]): Promise<EmbeddingResult> {
+    if (isDemoSandbox()) throw new Error("体验空间未启用向量检索。");
     const texts = inputTexts
       .map((item) => normalizeRagText(item))
       .filter(Boolean);

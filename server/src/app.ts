@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 ExplosiveCoderflome and contributors
 // Additional terms under AGPL-3.0 section 7 apply. See NOTICE.
+import "./platform/deployment/demo/environment";
+import {isDemoReadOnly, isDemoSandbox, runtimeCapabilities, validateDemoEnvironment} from "./platform/deployment/demo/config";
+import {demoRequestPolicy} from "./platform/deployment/demo/http";
 import {startManuscriptWorker} from "./modules/novel/manuscript/application/ManuscriptTasks";
 import { feishuChannel } from "./services/task/autoDirectorFollowUps/channels/feishu";
-import "dotenv/config";
 import { startInvocationPayloadRetention } from "./platform/llm/usage";
 import { prisma } from "./db/prisma";
 import {configureDirectorAgentEntry} from "./app/director/entry/agentTools";
@@ -143,6 +145,11 @@ export function createApp() {
   app.use(express.json({ limit: jsonBodyLimit }));
 
   app.use("/api", authMiddleware);
+  if (isDemoSandbox()) app.use("/api", demoRequestPolicy);
+  app.get("/api/runtime/capabilities", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({success: true, data: runtimeCapabilities()});
+  });
   app.get("/api/access/session", (_req, res) => { res.setHeader("Cache-Control", "no-store"); res.json({ success: true }); });
   app.post("/api/access/session", establishAccessSession);
 
@@ -241,6 +248,8 @@ export function createApp() {
     app.use("/api/director-next", castConversationRouter());
     const { directorCharacterProfileRouter } = require("./app/director/revisions/characterProfile") as typeof import("./app/director/revisions/characterProfile");
     app.use("/api/director-next", directorCharacterProfileRouter());
+    const { characterRenameRouter } = require("./modules/novel/characters/renaming") as typeof import("./modules/novel/characters/renaming");
+    app.use("/api/director-next", characterRenameRouter());
     const { volumeConversationRouter } = require("./app/director/revisions/volumeDiscussion") as typeof import("./app/director/revisions/volumeDiscussion");
     app.use("/api/director-next", volumeConversationRouter());
     const { chapterConversationRouter } = require("./app/director/revisions/chapterReview") as typeof import("./app/director/revisions/chapterReview");
@@ -348,14 +357,17 @@ function scheduleLogRetentionCleanup(): void {
 }
 
 function initializeBackgroundServices(): BackgroundServicesHandle {
-  void feishuChannel.start().catch(() => console.warn("[feishu] channel settings could not be loaded."));
+  const demo = isDemoSandbox();
+  if (!demo) void feishuChannel.start().catch(() => console.warn("[feishu] channel settings could not be loaded."));
   const stopPayloadRetention = startInvocationPayloadRetention();
-  const stopManuscriptWorker=startManuscriptWorker();
-  void marketRadarService.recoverInterruptedRuns().catch((error) => {
+  const stopManuscriptWorker = demo ? undefined : startManuscriptWorker();
+  if (!demo) void marketRadarService.recoverInterruptedRuns().catch((error) => {
     console.warn("[market-radar] failed to mark interrupted scans.", error);
   });
-  ragServices.ragWorker.start();
-  ragServices.ragRetrievalTraceRetention.start();
+  if (!demo) {
+    ragServices.ragWorker.start();
+    ragServices.ragRetrievalTraceRetention.start();
+  }
   novelSideEffectWorker.start();
   const recoveryInitialization = recoveryTaskService.initializePendingRecoveries();
   const directorWorker = new DirectorWorker();
@@ -370,15 +382,27 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
     console.error("[director.worker] recovery initialization failed; worker was not started", error);
   });
   if (directorNextWorker) {
-    void directorNextWorker.start().catch((error) => {
-      console.error("[director-next.worker] unexpected stop", error);
-    });
+    const {reconcileOrphanDirectorNextGenerationJobs} = require("./app/director/orphanJobs") as typeof import("./app/director/orphanJobs");
+    void reconcileOrphanDirectorNextGenerationJobs({isStartup: true})
+      .then((result) => {
+        if (result.cancelled > 0 || result.failed > 0 || result.leaseCleared > 0) {
+          console.info("[director-next.worker] reconciled orphan generation jobs on startup.", result);
+        }
+      })
+      .catch((error) => {
+        console.warn("[director-next.worker] failed to reconcile orphan generation jobs on startup.", error);
+      })
+      .finally(() => {
+        void directorNextWorker.start().catch((error) => {
+          console.error("[director-next.worker] unexpected stop", error);
+        });
+      });
   }
   void shortStoryProductionService.recoverPending().catch((error) => {
     console.warn("[short-story] failed to resume pending production.", error);
   });
 
-  void loadProviderApiKeys().catch((error) => {
+  if (!demo) void loadProviderApiKeys().catch((error) => {
     console.warn("数据库中的模型密钥加载失败，已回退到环境变量。", error);
   });
 
@@ -394,12 +418,12 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
 
   void recoveryInitialization
     .then(() => {
-      bookAnalysisService.startWatchdog();
+      if (!demo) bookAnalysisService.startWatchdog();
       novelPipelineRuntimeService.startWatchdog();
     })
     .catch((error) => {
       console.warn("Failed to prepare pending recovery candidates.", error);
-      bookAnalysisService.startWatchdog();
+      if (!demo) bookAnalysisService.startWatchdog();
       novelPipelineRuntimeService.startWatchdog();
     });
 
@@ -407,7 +431,7 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
     stop: async () => {
       feishuChannel.stop();
       stopPayloadRetention();
-      stopManuscriptWorker();
+      stopManuscriptWorker?.();
       directorWorker.stop();
       directorNextWorker?.stop();
       novelSideEffectWorker.stop();
@@ -420,14 +444,17 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
 }
 
 export async function startServer(options?: ServerStartOptions): Promise<StartedServer> {
-  scheduleLogRetentionCleanup();
+  validateDemoEnvironment();
+  if (isDemoSandbox()) options = {...options, host: "127.0.0.1", allowLan: false};
+  const readOnly = isDemoReadOnly();
+  if (!readOnly) scheduleLogRetentionCleanup();
   await ensureRuntimeDatabaseReady();
-  await new TimelineFinalizationStore().markPreexistingRunningAsStale();
+  if (!readOnly) await new TimelineFinalizationStore().markPreexistingRunningAsStale();
 
-  const ragCompatibilityReport = await initializeRagSettingsCompatibility();
+  const ragCompatibilityReport = isDemoSandbox() ? null : await initializeRagSettingsCompatibility();
   if (
-    ragCompatibilityReport.importedSettingKeys.length > 0
-    || ragCompatibilityReport.importedProviderRecords.length > 0
+    ragCompatibilityReport && (ragCompatibilityReport.importedSettingKeys.length > 0
+    || ragCompatibilityReport.importedProviderRecords.length > 0)
   ) {
     console.log("[server] imported legacy RAG env settings.", ragCompatibilityReport);
   }
@@ -442,19 +469,21 @@ export async function startServer(options?: ServerStartOptions): Promise<Started
     const listeningServer = app.listen(port, host, () => resolve(listeningServer));
     listeningServer.once("error", reject);
   });
-  const backgroundServices = initializeBackgroundServices();
+  const backgroundServices = readOnly ? null : initializeBackgroundServices();
 
-  logServerReady(host, port);
+  const address = server.address();
+  const listeningPort = typeof address === "object" && address ? address.port : port;
+  logServerReady(host, listeningPort);
 
   return {
     app,
     server,
     host,
-    port,
+    port: listeningPort,
     allowLan,
-    url: createServerUrl(host, port),
+    url: createServerUrl(host, listeningPort),
     close: async () => {
-      await backgroundServices.stop();
+      await backgroundServices?.stop();
       await new Promise<void>((resolve, reject) => {
         server.close((error) => {
           if (error) {

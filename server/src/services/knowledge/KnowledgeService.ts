@@ -5,6 +5,7 @@ import type {
   KnowledgeRecallTestResult,
 } from "@ai-novel/shared/types/knowledge";
 import { prisma } from "../../db/prisma";
+import {isDemoSandbox} from "../../platform/deployment/demo/config";
 import { ragConfig } from "../../config/rag";
 import { ragServices } from "../rag";
 import { RAG_ENABLED_KEY } from "../settings/ragSettingKeys";
@@ -16,6 +17,7 @@ import {
 
 export class KnowledgeService {
   private async enableRagForManualReindex(): Promise<void> {
+    if (isDemoSandbox()) throw new Error("体验空间未启用知识库索引。");
     if (ragConfig.enabled) {
       return;
     }

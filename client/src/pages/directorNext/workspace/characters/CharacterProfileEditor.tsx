@@ -17,6 +17,7 @@ import {
 } from "@ai-novel/shared/types/director/characterProfile";
 import { type CharacterProfileImpactApplyResult, type CharacterProfileImpactPreview, type CharacterProfileImpactSuggestion } from "@ai-novel/shared/types/director/characterProfileImpact";
 import { customIssueUiMessage } from "@ai-novel/shared/types/validation/index";
+import { CharacterRenameDialog } from "./renaming";
 import { ReviewDiscussion } from "../editing/discussion/ReviewDiscussion";
 import { applyReviewSuggestions } from "../editing/discussion/draft";
 
@@ -32,6 +33,7 @@ export interface CharacterProfileEditorHandle {
 }
 
 export function CharacterProfileEditor(props: Props) {
+  useUiTranslation("characterRename");
   useUiTranslation("directorNext");
   const {novelId, character} = props;
   const query = useQuery({
@@ -48,9 +50,11 @@ export function CharacterProfileEditor(props: Props) {
 }
 
 function ProfileDraft({novelId, character, onSaved, ref, workspace}: Props & {workspace: CharacterProfileWorkspace}) {
+  useUiTranslation("characterRename");
   useUiTranslation("directorNext");
   const queries = useQueryClient();
-  const [base] = useState(workspace.fields);
+  const [base, setBase] = useState(workspace.fields);
+  const [rename, setRename] = useState<{name: string} | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>(base);
   const [message, setMessage] = useState("");
   const [impactPreview, setImpactPreview] = useState<CharacterProfileImpactPreview | null>(null);
@@ -59,8 +63,20 @@ function ProfileDraft({novelId, character, onSaved, ref, workspace}: Props & {wo
   const [narrowPane, setNarrowPane] = useState<"assistant" | "fields">("assistant");
   const edits = characterProfileFields.filter(field => draft[field].trim() !== base[field].trim());
   const hasUnsaved = edits.length > 0 || !!message.trim();
-  const lockedNameEdit = !!workspace.renameBlockedReason && edits.includes("name");
-  const pendingName = !workspace.renameBlockedReason && edits.includes("name") ? draft.name.trim() : "";
+  const lockedNameEdit = edits.includes("name");
+  async function refreshAfterRename() {
+    const next = await getDirectorCharacterProfile(novelId, character.id);
+    setDraft(previous => ({...next.fields, ...Object.fromEntries(characterProfileFields.filter(field => field !== "name" && previous[field] !== base[field]).map(field => [field, previous[field]]))}));
+    setBase(next.fields);
+    setImpactPreview(null);
+    setSelectedSuggestionIds(new Set());
+    queries.setQueryData(directorCharacterProfileKey(novelId, character.id), next);
+    await Promise.all([["directorBookWorkspace", novelId], characterForwardPreviewKey(novelId, character.id),
+      queryKeys.novels.characters(novelId), queryKeys.novels.characterDynamicsOverview(novelId),
+      queryKeys.novels.characterRelations(novelId), queryKeys.novels.characterResources(novelId),
+      ["director-workspace", "character-history", novelId, character.id], ["director-character-appearances", novelId],
+    ].map(queryKey => queries.invalidateQueries({queryKey})));
+  }
   useEffect(() => {
     if (!hasUnsaved) return;
     const warn = (event: BeforeUnloadEvent) => {event.preventDefault(); event.returnValue = "";};
@@ -103,11 +119,11 @@ function ProfileDraft({novelId, character, onSaved, ref, workspace}: Props & {wo
   });
   useImperativeHandle(ref, () => ({
     requestExit(exit) {
-      if (save.isPending || impact.isPending) return;
+      if (save.isPending || impact.isPending || rename) return;
       if (hasUnsaved) setDiscardAction(() => exit);
       else exit();
     },
-  }), [hasUnsaved, impact.isPending, save.isPending]);
+  }), [hasUnsaved, impact.isPending, save.isPending, rename]);
   const disabled = save.isPending || impact.isPending || !!discardAction || !!workspace.editBlockedReason;
   const impactCandidateSummary = impactPreview ? Object.entries(impactPreview.candidates.reduce<Record<string, number>>((counts, candidate) => {
     counts[candidate.resourceType] = (counts[candidate.resourceType] ?? 0) + 1;
@@ -128,6 +144,8 @@ function ProfileDraft({novelId, character, onSaved, ref, workspace}: Props & {wo
     });
   };
   return <div className="flex min-h-0 flex-1 flex-col">
+    {rename && <CharacterRenameDialog novelId={novelId} character={{id: character.id, name: base.name}} initialName={rename.name}
+      onUpdated={refreshAfterRename} onClose={() => setRename(null)}/>}
     <div className="flex shrink-0 gap-1 border-b border-border/60 px-4 py-2 md:hidden" role="group" aria-label={uiI18n.t("profileCharacterEditingView", {ns: "directorNext"})}>
       <Button size="sm" variant={narrowPane === "assistant" ? "secondary" : "ghost"} aria-pressed={narrowPane === "assistant"} onClick={() => setNarrowPane("assistant")}>{uiI18n.t("profileAiSuggestions", {ns: "directorNext"})}</Button>
       <Button size="sm" variant={narrowPane === "fields" ? "secondary" : "ghost"} aria-pressed={narrowPane === "fields"} onClick={() => setNarrowPane("fields")}>
@@ -137,15 +155,14 @@ function ProfileDraft({novelId, character, onSaved, ref, workspace}: Props & {wo
     {workspace.editBlockedReason && <p role="status" className="shrink-0 bg-muted/50 px-5 py-3 text-sm">{workspace.editBlockedReason}</p>}
     <div className="flex min-h-0 min-w-0 flex-1 md:grid md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <div className={cn("min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 md:block", narrowPane !== "fields" && "hidden")}>
-        <label className="block space-y-1.5 text-sm font-medium">
-          <span>{uiI18n.t("profileName", {ns: "directorNext"})}</span>
-          <Input value={draft.name} onChange={event => setField("name", event.target.value)}
-            disabled={disabled} readOnly={!!workspace.renameBlockedReason} maxLength={80}
-            aria-describedby="character-profile-name-help"/>
-        </label>
-        <p id="character-profile-name-help" className="text-xs leading-5 text-muted-foreground">
-          {workspace.renameBlockedReason ?? uiI18n.t("profileAfterChangingTheNameReviewItsImpactBefore", {ns: "directorNext"})}
-        </p>
+        <div className="block space-y-1.5 text-sm font-medium">
+          <label htmlFor="character-current-name">{uiI18n.t("name", {ns: "characterRename"})}</label>
+          <span className="flex items-center gap-2">
+            <Input id="character-current-name" value={base.name} readOnly aria-describedby="character-profile-name-help"/>
+            <Button type="button" variant="outline" disabled={save.isPending || impact.isPending || !!discardAction} onClick={() => setRename({name: ""})}>{uiI18n.t("changeName", {ns: "characterRename"})}</Button>
+          </span>
+        </div>
+        <p id="character-profile-name-help" className="text-xs leading-5 text-muted-foreground">{uiI18n.t("profileHelp", {ns: "characterRename"})}</p>
         {lockedNameEdit && <Button variant="outline" size="sm" disabled={disabled} onClick={() => setField("name", base.name)}>{uiI18n.t("profileRevertName", {ns: "directorNext"})}</Button>}
         {characterProfileFields.slice(1).map(field => <label key={field} className="block space-y-1.5 text-sm font-medium">
           <span>{characterProfileLabels[field]}</span>
@@ -157,15 +174,12 @@ function ProfileDraft({novelId, character, onSaved, ref, workspace}: Props & {wo
       <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain px-5 py-4 md:flex md:border-l md:border-border/60 [&>div]:flex-1", narrowPane !== "assistant" && "hidden")}>
         <ReviewDiscussion scope={{type: "character_profile"}} novelId={novelId} subject={{id: character.id, title: draft.name.trim() || base.name}}
           base={base} draft={draft} disabled={disabled} fieldLabels={characterProfileLabels}
-          lockedField={workspace.renameBlockedReason ? "name" : undefined} message={message} onMessage={setMessage}
+          lockedField="name" onRenameSuggested={name => setRename({name})} message={message} onMessage={setMessage}
           onAccept={items => setDraft(previous => applyReviewSuggestions(previous, base, items))}/>
       </div>
     </div>
     {(impact.isError || save.isError) && <p role="alert" className="shrink-0 border-t border-border/60 px-5 py-2 text-sm text-destructive">{(impact.error ?? save.error)?.message}</p>}
-    {pendingName && !discardAction && <aside className="shrink-0 space-y-1 border-t border-border/60 bg-muted/40 px-5 py-3 text-sm">
-      <p className="break-words font-medium"><UiText namespace="directorNext" messageKey="profileRenameTo" values={{name: (base.name), pendingName: (pendingName)}} /></p>
-      <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("profileTheProfileDirectoryAndRelationshipGraphWillUse", {ns: "directorNext"})}</p>
-    </aside>}
+
     {impactPreview && !discardAction && <section className="max-h-72 shrink-0 space-y-3 overflow-y-auto border-t border-border/60 bg-muted/20 px-5 py-3">
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="text-sm font-semibold">{uiI18n.t("profileAffectedMaterial", {ns: "directorNext"})}</h3>

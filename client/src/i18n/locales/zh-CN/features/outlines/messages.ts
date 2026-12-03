@@ -644,6 +644,8 @@ export default {
   "currentCompleteThePreviousChapterFirstAndCheckThat": "请先完成前一章，并确认当前章还没有正文。",
   "currentConfirmThatThisRequestWritesOnlyTheCurrent": "请确认本次只生成当前章正文。",
   "currentReviewThisPreviewAndConfirmTheChapterCount": "请先核对本次预览并确认章数与保留内容。",
+  "importChunkFailed": "大纲导入解析第 {{index}} 片（共 {{total}} 片）失败。",
+
 
 
 } as const;

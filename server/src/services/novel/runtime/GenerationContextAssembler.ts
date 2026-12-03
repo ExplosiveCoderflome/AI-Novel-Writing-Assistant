@@ -1,3 +1,4 @@
+import { characterAliases } from "@ai-novel/shared/characters";
 import type { GenerationContextPackage } from "@ai-novel/shared/types/chapterRuntime";
 import { buildDirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
 import { buildCompressionLog } from "../../../prompting/core/contextBudget";
@@ -62,46 +63,14 @@ import { resolveChapterResourceCharacterIds } from "./context/chapterParticipant
 import { evaluateChapterContextProviderContracts } from "./context/chapterContextProviderContracts";
 import { characterLocationService } from "../characters/locations";
 import { readActiveManuscriptChapters } from "../../../modules/novel/manuscript/application/ManuscriptIsolation";
+import { readConfirmedPageChapter, assertPageContractSynchronized } from "../volume/pageContract";
+import { mapRuntimePlan as mapPlan } from "./chapterContract";
 
 export { buildBlockingPendingReviewProposalWhere } from "./context/pendingReviewContext";
 export { resolveChapterResourceCharacterIds } from "./context/chapterParticipantSelection";
 
 const OPENING_COMPARE_LIMIT = 3;
 const OPENING_SLICE_LENGTH = 220;
-
-function mapPlan(plan: Awaited<ReturnType<typeof plannerService.getChapterPlan>>): GenerationContextPackage["plan"] {
-  if (!plan) {
-    return null;
-  }
-  return {
-    id: plan.id,
-    chapterId: plan.chapterId ?? null,
-    planRole: plan.planRole ?? null,
-    phaseLabel: plan.phaseLabel ?? null,
-    title: plan.title,
-    objective: plan.objective,
-    participants: parseJsonStringArray(plan.participantsJson),
-    reveals: parseJsonStringArray(plan.revealsJson),
-    riskNotes: parseJsonStringArray(plan.riskNotesJson),
-    mustAdvance: parseJsonStringArray(plan.mustAdvanceJson),
-    mustPreserve: parseJsonStringArray(plan.mustPreserveJson),
-    sourceIssueIds: parseJsonStringArray(plan.sourceIssueIdsJson),
-    replannedFromPlanId: plan.replannedFromPlanId ?? null,
-    hookTarget: plan.hookTarget ?? null,
-    rawPlanJson: plan.rawPlanJson ?? null,
-    scenes: plan.scenes.map((scene: (typeof plan.scenes)[number]) => ({
-      id: scene.id,
-      sortOrder: scene.sortOrder,
-      title: scene.title,
-      objective: scene.objective ?? null,
-      conflict: scene.conflict ?? null,
-      reveal: scene.reveal ?? null,
-      emotionBeat: scene.emotionBeat ?? null,
-    })),
-    createdAt: plan.createdAt.toISOString(),
-    updatedAt: plan.updatedAt.toISOString(),
-  };
-}
 
 export class GenerationContextAssembler {
   private readonly continuationService = new NovelContinuationService();
@@ -146,6 +115,8 @@ export class GenerationContextAssembler {
     const manuscriptChapter = activeManuscriptChapters?.find(item => item.id === chapterId);
     if (activeManuscriptChapters && !manuscriptChapter) throw new AppError("本章已停用，请从原稿修订工作区恢复后再操作。", 409);
     const effectiveOrder = manuscriptChapter?.order ?? chapter.order;
+    const confirmedChapterContract = await readConfirmedPageChapter(prisma, novelId, chapterId);
+    await assertPageContractSynchronized(prisma, novelId, chapterId, confirmedChapterContract, chapter);
 
     // Context assembly is a read boundary. Planning and contract writes must
     // finish in ChapterExecutionPreparationService before this method runs.
@@ -381,7 +352,8 @@ export class GenerationContextAssembler {
       const adjustment = canonicalCharacter?.forwardAdjustment;
       return {
         id: item.id,
-        name: item.name,
+        name: canonicalCharacter?.name ?? item.name,
+        aliases: [...new Set([item.name, ...characterAliases(item)])].filter(name => name !== (canonicalCharacter?.name ?? item.name)),
         role: item.role,
         personality: item.personality ?? null,
         background: item.background ?? null,
@@ -503,6 +475,7 @@ export class GenerationContextAssembler {
     // Phase 2 缺陷6：合并 baseContextPackage 与 contextPackage 为单一构建。
     // 先用占位值构建 chapterWriteContext，再后置填充派生字段，消除字段手抄两遍。
     const sharedFields = {
+      confirmedChapterContract,
       chapter: {
         id: chapter.id,
         title: chapter.title,
@@ -537,6 +510,7 @@ export class GenerationContextAssembler {
           const adjustment = canonicalCharacterMap.get(item.characterId)?.forwardAdjustment;
           return {
             ...item,
+            name: canonicalCharacterMap.get(item.characterId)?.name ?? item.name,
             currentState: adjustment?.currentState !== undefined ? adjustment.currentState : item.currentState,
             currentGoal: adjustment?.currentGoal !== undefined ? adjustment.currentGoal : item.currentGoal,
           };

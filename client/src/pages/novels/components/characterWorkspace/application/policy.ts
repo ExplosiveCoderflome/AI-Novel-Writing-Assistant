@@ -1,3 +1,4 @@
+import { presentLabel, presentationFallback } from "@/i18n/presentation/labels";
 import type {UiMessage} from "@ai-novel/shared/types/api";
 import type { Character } from "@ai-novel/shared/types/novel";
 import type { CharacterResourceLedgerItem } from "@ai-novel/shared/types/characterResource";
@@ -83,7 +84,7 @@ export function getResourceStatusLabel(status: CharacterResourceLedgerItem["stat
     destroyed: "毁坏",
     stale: "淡出",
   };
-  return labels[status] ?? status;
+  return presentLabel(labels, status, presentationFallback("status"));
 }
 
 export function getResourceFunctionLabel(value: CharacterResourceLedgerItem["narrativeFunction"]): string {
@@ -98,7 +99,7 @@ export function getResourceFunctionLabel(value: CharacterResourceLedgerItem["nar
     hidden_card: "底牌",
     constraint: "限制",
   };
-  return labels[value] ?? value;
+  return presentLabel(labels, value, presentationFallback("purpose"));
 }
 
 export interface CharacterPolicyMessages {secretStatus?:UiMessage;emotionSignal?:UiMessage;}

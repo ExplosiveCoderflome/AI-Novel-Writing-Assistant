@@ -1,3 +1,4 @@
+import { presentStatus, presentationFallback } from "@/i18n/presentation/labels";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber } from "@/i18n";
 import type { ChapterRuntimePackage, RuntimeStyleReview } from "@ai-novel/shared/types/chapterRuntime";
@@ -114,7 +115,7 @@ function buildTriggerLabel(triggerType: string): string {
     case "before_pipeline":
       return uiI18n.t("presentation.beforeBatchExecution", {ns: "novelChapterExecution"});
     default:
-      return triggerType.replace(/_/g, " ");
+      return presentationFallback("stage");
   }
 }
 
@@ -127,7 +128,7 @@ function buildWordControlModeLabel(mode: "prompt_only" | "balanced" | "hybrid" |
     case "hybrid":
       return uiI18n.t("presentation.hybridLengthControl", {ns: "novelChapterExecution"});
     default:
-      return mode;
+      return presentationFallback("status");
   }
 }
 
@@ -139,7 +140,7 @@ function formatVariance(value: number): string {
 function SeverityBadge({ severity }: { severity: string }) {
   useUiTranslation("novelChapterExecution");
   const variant = severity === "critical" || severity === "high" ? "default" : "secondary";
-  return <Badge variant={variant}>{Object.hasOwn(EXECUTION_SEVERITY_KEYS,severity)?uiI18n.t(EXECUTION_SEVERITY_KEYS[severity],{ns:"novelChapterExecution"}):severity}</Badge>;
+  return <Badge variant={variant}>{Object.hasOwn(EXECUTION_SEVERITY_KEYS,severity)?uiI18n.t(EXECUTION_SEVERITY_KEYS[severity],{ns:"novelChapterExecution"}):presentationFallback("status")}</Badge>;
 }
 
 const EXECUTION_SEVERITY_KEYS:Record<string,"presentation.critical"|"presentation.high"|"presentation.medium"|"presentation.low">={critical:"presentation.critical",high:"presentation.high",medium:"presentation.medium",low:"presentation.low"};
@@ -205,7 +206,7 @@ export function ChapterRuntimeLengthCard(props: {
                       <Badge variant="outline">{uiI18n.t("presentation.sceneNumber",{ns:"novelChapterExecution",index:scene.sceneIndex})}</Badge>
                       <Badge variant="secondary"><UiText namespace="novelChapterExecution" messageKey="characters4" values={{actualWordCount: (scene.actualWordCount)}} /></Badge>
                       <Badge variant="outline">{buildWordControlModeLabel(scene.wordControlMode)}</Badge>
-                      <Badge variant={scene.sceneStatus === "compressed" ? "default" : "outline"}>{scene.sceneStatus === "compressed"?uiI18n.t("presentation.compressed",{ns:"novelChapterExecution"}):scene.sceneStatus}</Badge>
+                      <Badge variant={scene.sceneStatus === "compressed" ? "default" : "outline"}>{scene.sceneStatus === "compressed"?uiI18n.t("presentation.compressed",{ns:"novelChapterExecution"}):presentStatus(scene.sceneStatus)}</Badge>
                     </div>
                     <div className="mt-2 text-muted-foreground"><UiText namespace="novelChapterExecution" messageKey="roundsHardStops" values={{roundCount: (scene.roundCount), hardStopCount: (scene.hardStopCount), value3: (scene.closingPhaseTriggered ? uiI18n.t("closingPhaseControlIncluded", {ns: "novelChapterExecution"}) : "")}} /></div>
                     {scene.roundResults.length > 0 ? (
@@ -297,7 +298,7 @@ export function ChapterRuntimeContextCard(props: {
                 <div className="rounded-md border p-2 text-xs">
                   {stateSnapshot.characterStates.slice(0, 4).map((item) => (
                     <div key={item.characterId} className="text-muted-foreground">
-                      {item.summary || item.emotion || item.currentGoal || item.characterId}
+                      {item.summary || item.emotion || item.currentGoal || presentationFallback("item")}
                     </div>
                   ))}
                 </div>
@@ -409,7 +410,7 @@ export function ChapterRuntimeAuditCard(props: {
               <div key={issue.id} className="rounded-md border p-2 text-xs">
                 <div className="mb-1 flex items-center gap-2">
                   <SeverityBadge severity={issue.severity} />
-                  <span className="font-medium">{issue.code}</span>
+                  <span className="font-medium">{presentationFallback("field")}</span>
                 </div>
                 <div>{issue.description}</div>
                 <div className="mt-1 text-muted-foreground"><UiText namespace="novelChapterExecution" messageKey="evidence" values={{evidence: (issue.evidence)}} /></div>

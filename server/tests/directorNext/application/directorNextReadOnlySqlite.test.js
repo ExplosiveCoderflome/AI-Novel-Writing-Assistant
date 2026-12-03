@@ -3,26 +3,20 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
+const { initializeTemporarySqliteDatabase } = require("../../testInfrastructure/tempSqliteDatabase.cjs");
 
 const repoRoot = path.resolve(__dirname, "../../../..");
 
 test("repeated fact and dashboard reads preserve every director fact column", () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "director-next-read-only-"));
-  const databasePath = path.join(tempDir, "facts.db");
+  const databaseUrl = initializeTemporarySqliteDatabase(tempDir, "facts.db");
   const scriptPath = path.join(tempDir, "read.cjs");
   fs.writeFileSync(scriptPath, String.raw`
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 const serverRoot = path.join(process.env.DIRECTOR_NEXT_REPO_ROOT, "server");
 const Database = require(require.resolve("better-sqlite3", { paths: [serverRoot] }));
 const databasePath = process.env.DATABASE_URL.slice("file:".length);
-const database = new Database(databasePath);
-const migrations = path.join(serverRoot, "src/prisma/migrations.sqlite");
-for (const name of fs.readdirSync(migrations).filter((name) => name.includes("_director_next_")).sort()) {
-  database.exec(fs.readFileSync(path.join(migrations, name, "migration.sql"), "utf8"));
-}
-database.close();
 const { prisma } = require(path.join(serverRoot, "dist/db/prisma"));
 const { PrismaRunRepository, PrismaArtifactLedger, PrismaQualityDebtRepository, PrismaEventLog } = require(path.join(serverRoot, "dist/modules/director/infrastructure"));
 const { FactsLoader, ProjectionService } = require(path.join(serverRoot, "dist/modules/director/application"));
@@ -76,7 +70,7 @@ function snapshot() {
       ...process.env,
       NODE_ENV: "test",
       DIRECTOR_NEXT_REPO_ROOT: repoRoot,
-      DATABASE_URL: `file:${databasePath.replace(/\\/g, "/")}`,
+      DATABASE_URL: databaseUrl,
     },
     stdio: "pipe",
   });

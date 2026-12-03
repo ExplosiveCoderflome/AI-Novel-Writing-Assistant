@@ -1,3 +1,4 @@
+import { assertNoCharacterRename } from "../../../../modules/novel/characters/renaming";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import type { StepContext } from "../../../../modules/director";
 import { canonicalProductionJson } from "../../../../modules/production/common";
@@ -31,6 +32,7 @@ export function createKernelOwnership(context: StepContext) {
     const book = await tx.novel.updateMany({where:{id:novelId,directorEpoch:epoch,narrativeForm:{not:"short_story"},
       OR:[{directorVersion:"v2"},{directorVersion:null}]},data:{directorEpoch:{increment:0}}});
     if (book.count !== 1) throw new Error("Production book ownership or epoch changed");
+    await assertNoCharacterRename(tx, novelId);
     const control = await tx.directorNextRunControl.updateMany({where:{runId,novelId,version,status:"running",
       cursorStepId:"chapter_batch",leaseOwner,leaseExpiresAt:{gt:new Date()}},data:{version:{increment:0}}});
     if (control.count !== 1) throw new Error("Production lease ownership changed or expired");

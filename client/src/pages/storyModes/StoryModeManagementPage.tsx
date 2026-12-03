@@ -441,7 +441,7 @@ export default function StoryModeManagementPage() {
   );
 
   return (
-    <div className="space-y-4">
+    <div className="flex h-full min-h-0 flex-1 flex-col">
       <StoryModeCreateDialog
         open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}
@@ -543,8 +543,8 @@ export default function StoryModeManagementPage() {
         </DialogContent>
       </Dialog>
 
-      <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-4">
+      <Card className="flex min-h-0 flex-1 flex-col">
+        <CardHeader className="flex shrink-0 flex-row items-start justify-between gap-4">
           <div className="space-y-1">
             <CardTitle>{uiI18n.t("storyModeLibraryTitle", {ns: "storyModes"})}</CardTitle>
             <CardDescription>{uiI18n.t("storyModeLibraryDescription", {ns: "storyModes"})}</CardDescription>
@@ -564,7 +564,7 @@ export default function StoryModeManagementPage() {
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="flex min-h-0 flex-1 flex-col space-y-4">
           {storyModeTreeQuery.isLoading ? (
             <div className="text-sm text-muted-foreground">{uiI18n.t("loadingStoryModeTree", {ns: "storyModes"})}</div>
           ) : null}

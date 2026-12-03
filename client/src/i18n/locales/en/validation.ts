@@ -1,4 +1,5 @@
 export default {
+  characterRename: {singleLine: "The name must be a single line."},
   writingLanguage: "Choose Simplified Chinese or English.",
   required: "This field is required.",
   text: "Enter text.",

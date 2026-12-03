@@ -54,7 +54,7 @@ test("home links, disclosure defaults and cached onboarding guidance change lang
       h(SetupNotice), h(FirstNovel), h(Help)))));
     const homepage = document.querySelector('a[href="https://biznovelstudio.com"]');
     const details = document.querySelector("details");
-    const guide = document.querySelector('a[href="/help"]');
+    const guide = document.querySelector('section[aria-label="第一本书向导"] p');
     const helpHeading = document.querySelector("h1");
     const select = document.querySelector('select[aria-label="界面语言"]');
     const changeLanguage = async locale => act(async () => {

@@ -644,6 +644,8 @@ export default {
   "currentCompleteThePreviousChapterFirstAndCheckThat": "Complete the previous chapter first and check that the current chapter has no manuscript.",
   "currentConfirmThatThisRequestWritesOnlyTheCurrent": "Confirm that this request writes only the current chapter.",
   "currentReviewThisPreviewAndConfirmTheChapterCount": "Review this preview and confirm the chapter count and preserved content first.",
+  "importChunkFailed": "Outline import failed while parsing part {{index}} of {{total}}.",
+
 
 
 } as const;

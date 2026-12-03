@@ -100,6 +100,8 @@ export interface ProductionProjection {
 }
 
 export interface ProjectionInput {
+  /** Presentation adapter only; never changes control or recovery decisions. */
+  formatError?: (error: unknown) => string | null;
   chapterListProgress?: VolumeChapterListProgress;
   executionFailure?: string;
   actionRejection?: ActionRejection;
@@ -305,7 +307,7 @@ export function project(input: ProjectionInput): DashboardView {
     mode: control.status,
     driver: contract.driver,
     headline,
-    detail,
+    detail: input.formatError?.(detail) ?? detail,
     nextActionGuidance,
     chapterProgress,
     ...(input.chapterListProgress ? {chapterListProgress: input.chapterListProgress} : {}),
@@ -325,4 +327,3 @@ export function project(input: ProjectionInput): DashboardView {
     },
   };
 }
-

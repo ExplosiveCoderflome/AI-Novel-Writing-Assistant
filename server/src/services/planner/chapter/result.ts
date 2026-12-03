@@ -60,10 +60,8 @@ export function projectChapterPlan(prepared: PreparedChapterPlan, output:Planner
     scenes: output.scenes ?? [],
     planRole: metadata.planRole,
     phaseLabel: metadata.phaseLabel,
-    mustAdvance: takeUnique([
-      ...(chapterStateGoal?.targetConflicts ?? []),
-      ...metadata.mustAdvance,
-    ], 8),
+    // Only the structured planner may decide which issues belong in this chapter.
+    mustAdvance: metadata.mustAdvance,
     mustPreserve: takeUnique([
       ...(chapterStateGoal?.targetRelationships ?? []),
       ...metadata.mustPreserve,

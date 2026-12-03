@@ -78,4 +78,15 @@ export default {
   "loadingAiStatusForThisNovel": "Loading AI status for this novel…",
   "couldNotLoadAiStatusForThisNovelPlease": "Could not load AI status for this novel. Please try again later.",
   "reload2": "Reload",
+  "preparingSavedDraft": "Preparing backup…",
+  "downloadSavedDraft": "Download saved prose",
+  "savedDraftNoAi": "Back up saved prose as a TXT file at any time. No AI request is needed.",
+  "emptyShelfTitle": "Your works will appear here",
+  "emptyFilterHelp": "Try another search term or clear the filters to see all works.",
+  "emptyShelfHelp": "Choose a novel, short story, or manual creation above. Return here to continue writing, read, and export your prose.",
+  "clearShelfFilters": "Clear filters",
+  "draftDownloadStarted": "Your prose backup download has started.",
+  "draftDownloadFailed": "Unable to download your prose backup. Try again.",
+
+
 } as const;

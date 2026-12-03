@@ -25,13 +25,16 @@ interface Props {
   message: string; onMessage: (value: string) => void;
   fieldLabels?: Record<string,string>;
   lockedField?: string;
+  onRenameSuggested?: (name: string) => void;
   onAccept: (changes: ReviewChange<string>[]) => void;
 }
 
-function Suggestions({ proposal, draft, disabled, onAccept, fieldLabels, lockedField }: {
+function Suggestions({ proposal, draft, disabled, onAccept, fieldLabels, lockedField, onRenameSuggested }: {
   fieldLabels: Record<string,string>; proposal: Proposal; draft: Record<string, string>; disabled: boolean; onAccept: Props["onAccept"];
   lockedField?: string;
+  onRenameSuggested?: (name: string) => void;
 }) {
+  useUiTranslation("characterRename");
   useUiTranslation("directorNext");
   const [picked, setPicked] = useState(() => new Set(proposal.changes.map(item => item.field)));
   const selectable = proposal.changes.filter(item => item.field !== lockedField && draft[item.field] === item.before);
@@ -54,7 +57,7 @@ function Suggestions({ proposal, draft, disabled, onAccept, fieldLabels, lockedF
         <p className="whitespace-pre-wrap text-muted-foreground"><UiText namespace="directorNext" messageKey="discussionOriginal" values={{value1: (item.before || uiI18n.t("discussionNotFilled", {ns: "directorNext"}))}} /></p>
         <p className="whitespace-pre-wrap"><UiText namespace="directorNext" messageKey="discussionSuggested" values={{value: (item.value)}} /></p>
         <p className="text-sm text-muted-foreground">{item.reason}</p>
-        {locked ? <p className="text-xs">{uiI18n.t("discussionLocked", {ns: "directorNext"})}</p>
+        {locked ? item.field === "name" && onRenameSuggested ? <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => onRenameSuggested(item.value)}>{uiI18n.t("openRename", {ns: "characterRename"})}</Button> : <p className="text-xs">{uiI18n.t("discussionLocked", {ns: "directorNext"})}</p>
           : !available && <p className="text-xs">{accepted ? uiI18n.t("discussionAccepted", {ns: "directorNext"}) : uiI18n.t("discussionDraftChanged", {ns: "directorNext"})}</p>}
       </div>;
     })}
@@ -100,7 +103,8 @@ function presentation(scope: Scope, version: number | undefined, title: string) 
   };
 }
 
-export function ReviewDiscussion({ novelId, runId, version, subject, scope, base, draft, fieldLabels = labels, lockedField, disabled, message, onMessage, onAccept }: Props) {
+export function ReviewDiscussion({ novelId, runId, version, subject, scope, base, draft, fieldLabels = labels, lockedField, onRenameSuggested, disabled, message, onMessage, onAccept }: Props) {
+  useUiTranslation("characterRename");
   useUiTranslation("directorNext");
   const config = presentation(scope, version, subject.title);
   const displayLabels = Object.fromEntries(Object.entries(fieldLabels).map(([field, label]) => [field,
@@ -126,6 +130,6 @@ export function ReviewDiscussion({ novelId, runId, version, subject, scope, base
       versionLabel={() => subject.title} disabled={disabled} maxLength={4000}
       value={message} onChange={onMessage} canContinue={() => true} describeResult={result => uiI18n.t("discussionSuggestionCount", {ns: "directorNext", length: result.changes.length})}
       renderResult={(proposal, busy) => <Suggestions fieldLabels={displayLabels} key={proposal.id} proposal={proposal} draft={draft}
-        disabled={busy || disabled} lockedField={lockedField} onAccept={onAccept}/>}/>
+        disabled={busy || disabled} lockedField={lockedField} onRenameSuggested={onRenameSuggested} onAccept={onAccept}/>}/>
   </div>;
 }

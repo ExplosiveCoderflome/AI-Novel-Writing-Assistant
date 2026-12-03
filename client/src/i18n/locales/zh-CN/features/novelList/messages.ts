@@ -78,4 +78,15 @@ export default {
   "loadingAiStatusForThisNovel": "读取这本书的 AI 状态...",
   "couldNotLoadAiStatusForThisNovelPlease": "无法读取这本书的 AI 状态，请稍后重试。",
   "reload2": "重新读取",
+  "preparingSavedDraft": "正在准备备份…",
+  "downloadSavedDraft": "下载已保存正文",
+  "savedDraftNoAi": "可随时将已保存的正文备份为 TXT，无需调用 AI。",
+  "emptyShelfTitle": "你的作品会出现在这里",
+  "emptyFilterHelp": "可以换一个搜索词，或清除筛选查看全部作品。",
+  "emptyShelfHelp": "从上方选择长篇、短篇或手动创建。开始写作后，就能在这里接着写、阅读和导出正文。",
+  "clearShelfFilters": "清除筛选",
+  "draftDownloadStarted": "已开始下载正文备份。",
+  "draftDownloadFailed": "下载正文备份失败，请重试。",
+
+
 } as const;

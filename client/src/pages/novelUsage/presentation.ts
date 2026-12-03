@@ -1,3 +1,4 @@
+import { presentLabel, presentationFallback } from "@/i18n/presentation/labels";
 import { i18n as uiI18n, formatNumber, getLocale } from "../../i18n/index.ts";
 import type { NovelUsageQuery, NovelUsageSummary } from "@ai-novel/shared/types/llmUsage";
 
@@ -39,7 +40,7 @@ const stages: Record<string, string> = {
   get chapter_detail_bundle(){return uiI18n.t("presentation.chapterTasksAndScenes", {ns: "novelUsage"});}, get structured_outline(){return uiI18n.t("presentation.chapterPlanning", {ns: "novelUsage"});},
   get replan(){return uiI18n.t("presentation.forwardReplanning", {ns: "novelUsage"});}, get chapter_local_replan(){return uiI18n.t("presentation.remainingChapterReplanning", {ns: "novelUsage"});},
 };
-export function usageStageLabel(stage: string | null): string { return stage ? stages[stage] ?? stage : uiI18n.t("presentation.creativeStepNotRecorded", {ns: "novelUsage"}); }
+export function usageStageLabel(stage: string | null): string { return stage ? presentLabel(stages, stage, presentationFallback("stage")) : uiI18n.t("presentation.creativeStepNotRecorded", {ns: "novelUsage"}); }
 export function usageStatusLabel(status: string): string {
   return status === "completed" ? uiI18n.t("presentation.callCompleted", {ns: "novelUsage"}) : status === "partial" ? uiI18n.t("presentation.partialResponse", {ns: "novelUsage"}) : status === "failed" ? uiI18n.t("presentation.callFailed", {ns: "novelUsage"}) : uiI18n.t("presentation.statusNotRecorded", {ns: "novelUsage"});
 }

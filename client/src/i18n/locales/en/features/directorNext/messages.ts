@@ -1,4 +1,5 @@
 export default {
+  "taskDescriptionOriginal": "View saved original",
   "taskDescription": "Chapter task",
   "chapterOrderLabel": "Chapter {{order, number}}",
   "chapterPausedProgressSaved": "Chapter {{chapterOrder}} remains paused; progress has been saved. You can adjust the budget when you're ready to continue.",
@@ -1126,6 +1127,12 @@ export default {
   "assetsChapterIsMissingItsSavedScenePlanHandle": "Chapter {{chapterOrder}} is missing its saved scene plan. Handle the current stage in the director.",
   "assetsChapterIsMissingItsSavedTaskAndScene": "Chapter {{chapterOrder}} is missing its saved task and scene plan. Handle the current stage in the director.",
   "assetsLabeledValue": "{{label}}: {{value}}",
+  "chapterContractReadOnly": "Writing contract preview (read only)",
+  "chapterContractHelp": "Review the goals and boundaries AI will use when writing. Edit chapter requirements in chapter planning.",
+  "chapterContractStale": "The task sheet and scene cards need syncing. Prepare and sync them in chapter planning before writing. The content below is not ready for writing.",
+  "chapterContractLoading": "Loading writing contract…",
+  "chapterContractReadFailed": "Unable to load the writing contract. Reopen this chapter to retry.",
+
 
 
 

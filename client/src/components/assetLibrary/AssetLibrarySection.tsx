@@ -47,11 +47,12 @@ export function AssetLibrarySection(props: {
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
+  fill?: boolean;
 }) {
   useUiTranslation("assetLibrary");
   return (
-    <section className={cn("rounded-md border border-border/80 bg-card", props.className)}>
-      <div className="flex flex-col gap-3 border-b border-border/70 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
+    <section className={cn("rounded-md border border-border/80 bg-card", props.fill && "flex min-h-0 flex-1 flex-col", props.className)}>
+      <div className="flex shrink-0 flex-col gap-3 border-b border-border/70 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
         <div>
           <h2 className="text-base font-semibold tracking-normal text-foreground">{props.title}</h2>
           {props.description ? (
@@ -60,7 +61,7 @@ export function AssetLibrarySection(props: {
         </div>
         {props.actions ? <div className="mobile-full-actions shrink-0">{props.actions}</div> : null}
       </div>
-      <div className="p-4 sm:p-5">{props.children}</div>
+      <div className={cn("p-4 sm:p-5", props.fill && "flex min-h-0 flex-1 flex-col")}>{props.children}</div>
     </section>
   );
 }

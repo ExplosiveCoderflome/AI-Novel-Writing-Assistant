@@ -92,7 +92,7 @@ test("isolated HTTP producers preserve author data, recovery state and public di
     assert.deepEqual(blocked.blockingReasonUiMessages.map(reason => reason.fallback), blocked.blockingReasons);
     assert.equal(blocked.blockingReasonUiMessages[1].params.count, blocked.routeCoverage.missingTaskTypes.length);
     const setup = await journey();
-    assert.equal(setup.headlineUiMessage.key, "onboarding:completion.headlineSetup");
+    assert.equal(setup.headlineUiMessage.key, "onboarding:guideConnectModel");
     assert.equal(setup.headline, setup.headlineUiMessage.fallback);
     assert.equal(setup.primaryAction.kind, "open_quick_setup");
 
@@ -106,7 +106,7 @@ test("isolated HTTP producers preserve author data, recovery state and public di
     assert.deepEqual(ready.blockingReasons, []);
     assert.deepEqual(ready.blockingReasonUiMessages, []);
     const idea = await journey();
-    assert.equal(idea.headlineUiMessage.key, "onboarding:completion.headlineIdea");
+    assert.equal(idea.headlineUiMessage.key, "onboarding:guideStartIdea");
     assert.equal(idea.headline, idea.headlineUiMessage.fallback);
     assert.equal(idea.primaryAction.route, "/novels/auto-director");
     assert.equal(upstream.calls, 0);

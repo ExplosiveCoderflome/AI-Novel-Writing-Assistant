@@ -16,6 +16,7 @@ interface AssetTreeNavigatorProps<Node extends AssetTreeNode> {
   hint: string;
   ariaLabel: string;
   viewportClassName?: string;
+  fill?: boolean;
 }
 
 interface AssetTreeRowProps<Node extends AssetTreeNode> {
@@ -105,11 +106,12 @@ export default function AssetTreeNavigator<Node extends AssetTreeNode>({
   hint,
   ariaLabel,
   viewportClassName,
+  fill = false,
 }: AssetTreeNavigatorProps<Node>) {
   useUiTranslation("assetLibrary");
   return (
-    <div className="border-b border-border/70 bg-muted/15 lg:border-b-0 lg:border-r">
-      <div className="flex h-12 items-center justify-between border-b border-border/70 px-4">
+    <div className={`border-b border-border/70 bg-muted/15 lg:border-b-0 lg:border-r ${fill ? "flex h-full min-h-0 flex-col" : ""}`}>
+      <div className="flex h-12 shrink-0 items-center justify-between border-b border-border/70 px-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <FolderTree className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           {title}
@@ -117,7 +119,7 @@ export default function AssetTreeNavigator<Node extends AssetTreeNode>({
         <span className="text-xs text-muted-foreground">{hint}</span>
       </div>
       <nav
-        className={`overflow-y-auto p-2 ${viewportClassName ?? "max-h-[58vh] lg:max-h-[640px]"}`}
+        className={`overflow-y-auto p-2 ${fill ? "min-h-0 flex-1 max-lg:max-h-96" : viewportClassName ?? "max-h-[58vh] lg:max-h-[640px]"}`}
         aria-label={ariaLabel}
       >
         <div role="tree" className="space-y-0.5">

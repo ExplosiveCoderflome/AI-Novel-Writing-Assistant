@@ -1,4 +1,8 @@
+import modelService from "./modelServiceErrors.ts";
 export default {
+  requestTimeout: "The request timed out. Check your network or try again later.",
+  volumeStreamInterrupted: "The chapter-planning stream was interrupted. Check the volume workspace before retrying.",
+  modelService,
   writingLanguageTaskActive: "Wait for the current writing task to finish before changing the work’s writing language.",
   networkUnavailable: "Unable to connect. Check your network and try again.",
   accessFailed: "Unable to connect. Enter your access token again.",

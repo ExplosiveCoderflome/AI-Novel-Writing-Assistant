@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const {formatModelError} = require("@ai-novel/shared/errors");
 const {
   domain,
   plan,
@@ -13,6 +14,7 @@ const {
 
 function view(overrides = {}) {
   return domain.project({
+    formatError: formatModelError,
     contract: contract(),
     control: runningControl(),
     plan,
@@ -22,6 +24,19 @@ function view(overrides = {}) {
     ...overrides,
   });
 }
+
+test('saved provider failures receive readable explanations while keeping the recovery boundary', () => {
+  const control = runningControl({status: 'paused', pause: {kind: 'manual_recovery', reason: '402 Insufficient Balance'}});
+  const before = structuredClone(control);
+  const result = view({control});
+  assert.match(result.detail, /账户余额不足.*充值/);
+  assert.equal(result.mode, 'paused');
+  assert.ok(result.availableActions.some(action => action.command === 'resume'));
+  assert.deepEqual(control, before);
+  const failed = view({control: runningControl({status: 'failed', failureReason: '429 Too Many Requests'})});
+  assert.match(failed.detail, /请求过于频繁或并发已满/);
+  assert.equal(failed.mode, 'failed');
+});
 
 test('known empty-generation failures expose same-run resume, safety failures keep their boundary', () => {
   const signal = {kind: 'no_usable_content', source: 'runtime', action: 'fail_task', reason: 'empty draft'};

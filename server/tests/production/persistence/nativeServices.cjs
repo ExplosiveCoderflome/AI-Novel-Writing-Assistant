@@ -27,6 +27,7 @@ function resources() {
     '../../../db/prisma': { prisma: {} }, '../runtime/artifactSync/contracts': {}, './characterResourceShared': shared,
   });
   const canonical = native('services/novel/state/CanonicalStateService.ts', {
+    '@ai-novel/shared/characters': fromServer('@ai-novel/shared/characters'),
     '../../../db/prisma': { prisma: {} }, '../characterResource/CharacterResourceLedgerService': ledger,
     '../characters/forwardAdjustments/chapterFields': fromServer('./dist/services/novel/characters/forwardAdjustments/chapterFields'),
   });

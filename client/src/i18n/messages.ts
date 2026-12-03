@@ -1,6 +1,7 @@
 import type { ApiResponse, SSEFrame, UiMessage } from "@ai-novel/shared/types/api";
 import { getLocale, i18n } from "./runtime.ts";
 import { resources } from "./resources.ts";
+import { explainModelError } from "@ai-novel/shared/errors";
 
 function isBundledNamespace(value: string): value is keyof (typeof resources)["zh-CN"] {
   return Object.hasOwn(resources["zh-CN"], value);
@@ -74,6 +75,7 @@ export function localizeMessage(descriptor: UiMessage | undefined, original = ""
 
 export function createUiMessageError(descriptor: UiMessage): Error {
   const error = new Error();
+  Object.defineProperty(error, "uiMessage", {value: descriptor});
   Object.defineProperty(error, "message", { configurable: true, get: () => localizeMessage(descriptor) });
   return error;
 }
@@ -83,7 +85,7 @@ export function localizeSystemText(text: string): string {
 }
 
 export function localizeStreamFrame<T extends SSEFrame>(frame: T): T {
-  if (frame.type === "error") return {...frame, error: localizeMessage(frame.uiMessage ?? descriptorForText(frame.error), frame.error)};
+  if (frame.type === "error") return {...frame, error: localizeMessage(frame.uiMessage ?? descriptorForText(frame.error) ?? explainModelError(frame.error)?.uiMessage, frame.error)};
   if (frame.type === "run_status" && (frame.message || frame.uiMessage)) {
     const message = localizeMessage(frame.uiMessage ?? descriptorForText(frame.message), frame.message);
     return message ? { ...frame, message } : frame;
@@ -91,17 +93,18 @@ export function localizeStreamFrame<T extends SSEFrame>(frame: T): T {
   return frame;
 }
 
-export function presentApiError(status: number | undefined, body: Partial<ApiResponse<unknown>> | undefined, transportMessage?: string): {
+export function presentApiError(status: number | undefined, body: Partial<ApiResponse<unknown>> | undefined, transportMessage?: string, transportCode?: string): {
   title: string; description?: string; isGenericServerError: boolean;
 } {
-  if (!status) return {title: i18n.t("networkUnavailable", {ns: "errors"}), isGenericServerError: false};
+  if (!status) return {title: i18n.t(["ECONNABORTED", "ETIMEDOUT"].includes(transportCode ?? "") ? "requestTimeout" : "networkUnavailable", {ns: "errors"}), isGenericServerError: false};
   const rawTitle = typeof body?.error === "string" && body.error ? body.error : undefined;
   const rawDetail = typeof body?.message === "string" ? body.message : undefined;
   const codeKey = body?.code && Object.hasOwn(ERROR_CODES, body.code) ? ERROR_CODES[body.code] : undefined;
-  const descriptor = body?.uiMessage ?? descriptorForText(rawTitle) ?? (!rawTitle && codeKey ? {key: codeKey} : undefined);
+  const providerMessage = explainModelError({message: rawTitle, cause: rawDetail, code: body?.code})?.uiMessage;
+  const descriptor = body?.uiMessage ?? providerMessage ?? descriptorForText(rawTitle) ?? (!rawTitle && codeKey ? {key: codeKey} : undefined);
   const defaultTitle = status >= 500 ? i18n.t("serverError", {ns: "errors"}) : transportMessage || i18n.t("requestFailed", {ns: "errors"});
   const title = localizeMessage(descriptor, rawTitle) || defaultTitle;
-  let description = rawDetail && rawDetail !== rawTitle ? rawDetail : undefined;
+  let description = !providerMessage && rawDetail && rawDetail !== rawTitle ? rawDetail : undefined;
   if (Array.isArray(body?.uiDetails) && body.uiDetails.length > 0) {
     const details = body.uiDetails.map(detail => localizeMessage(detail, detail?.fallback));
     if (!rawDetail || details.every(Boolean)) description = details.filter(Boolean).join(" ") || description;
@@ -114,7 +117,9 @@ export function presentErrorMessage(error: Error): string {
     response?: { status?: number; data?: Partial<ApiResponse<unknown>> };
     uiMessage?: UiMessage;
   };
-  if (!response || typeof response !== "object") return localizeMessage(uiMessage, error.message);
+  if (!response || typeof response !== "object") return localizeMessage(uiMessage ?? explainModelError({
+    message: error.message, cause: error.cause, code: (error as Error & {code?: string}).code,
+  })?.uiMessage, error.message);
   const { title, description } = presentApiError(response.status, response.data, error.message);
   return description ? `${title} ${description}` : title;
 }

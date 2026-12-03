@@ -2,6 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { llmLiveCacheKey, loadLlmLiveCache, selectRecentLlmLiveSessions } from "./llmLiveCache.ts";
+import { setDemoVisitorNamespace } from "../demoSession.ts";
+
+test("同一任务 ID 的访客缓存按体验空间隔离，普通模式保留原键", () => {
+  setDemoVisitorNamespace("visitor-a");
+  const a = llmLiveCacheKey("same-task");
+  setDemoVisitorNamespace("visitor-b");
+  assert.notEqual(llmLiveCacheKey("same-task"), a);
+  setDemoVisitorNamespace("");
+  assert.equal(llmLiveCacheKey("same-task"), "llm-live:same-task");
+});
 
 test("AI 实况本地缓存按作用域隔离并只保留最近 30 次调用", () => {
   const sessions = Array.from({ length: 32 }, (_, index) => ({

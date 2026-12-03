@@ -1,0 +1,39 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { useQuery } from "@tanstack/react-query";
+import { getChapterContractPreview } from "@/api/directorNext";
+import type { ChapterContractPreview as Preview } from "@ai-novel/shared/types/director/chapterContract/preview";
+import { AssetSection, SavedFields } from "./sections";
+
+export function ChapterContractPreviewContent({preview}: {preview:Preview}) {
+  useUiTranslation("directorNext");
+  const {chapterMission:mission,chapterBoundary:boundary} = preview;
+  return <AssetSection title={uiI18n.t("chapterContractReadOnly", {ns: "directorNext"})}>
+    <p className="mb-3 text-xs text-muted-foreground">{uiI18n.t("chapterContractHelp", {ns: "directorNext"})}</p>
+    {preview.needsSync ? <p role="status" className="mb-3 rounded-md bg-amber-500/10 p-3 text-sm">{uiI18n.t("chapterContractStale", {ns: "directorNext"})}</p> : null}
+    <SavedFields fields={[["写作目标",mission.objective],["章节概要",mission.summary],["核心事件",boundary?.exclusiveEvent],
+      ["入场状态",boundary?.entryState],["结尾状态",boundary?.endingState],["后续入口",boundary?.nextChapterEntryState],
+      ["不可越界",boundary?.doNotCross.join("\n")],["受保护信息",boundary?.protectedReveals.join("\n")]]}/>
+  </AssetSection>;
+}
+
+export function ChapterContractPreview({novelId,chapterId,revision}: {novelId:string;chapterId:string;revision:string}) {
+  useUiTranslation("directorNext");
+  const query = useQuery({queryKey:["chapter-contract-preview",novelId,chapterId,revision],
+    queryFn:async()=>{const result=await getChapterContractPreview(novelId,chapterId);if(!result.data) throw new Error(result.error || "写作合同预览不可用。");return result.data;},
+    staleTime:0});
+  if (query.isPending) return <p className="py-3 text-xs text-muted-foreground">{uiI18n.t("chapterContractLoading", {ns: "directorNext"})}</p>;
+  if (query.error) return <p role="status" className="py-3 text-sm text-muted-foreground">{uiI18n.t("chapterContractReadFailed", {ns: "directorNext"})}</p>;
+  return <ChapterContractPreviewContent preview={query.data}/>;
+}
+
+export function ChapterTaskDescription({novelId,chapterId,revision,text}: {novelId:string;chapterId:string;revision:string;text:string}) {
+  useUiTranslation("directorNext");
+  const query = useQuery({queryKey:["chapter-contract-preview",novelId,chapterId,revision],
+    queryFn:async()=>{const result=await getChapterContractPreview(novelId,chapterId);if(!result.data) throw new Error(result.error || "写作合同预览不可用。");return result.data;},staleTime:0});
+  const view=query.data?.taskSheetPresentation;
+  const display=view?.originalText===text ? view.text : text;
+  return <AssetSection title={uiI18n.t("taskDescription",{ns:"directorNext"})}>
+    <p className="max-w-[46em] whitespace-pre-wrap break-words text-sm leading-7">{display}</p>
+    {display!==text ? <details className="mt-3 text-xs text-muted-foreground"><summary>{uiI18n.t("taskDescriptionOriginal",{ns:"directorNext"})}</summary><p className="whitespace-pre-wrap pt-2">{text}</p></details> : null}
+  </AssetSection>;
+}

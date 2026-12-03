@@ -183,7 +183,9 @@ test("genre library uses a compact tree browser with a separate detail surface",
   assert.match(genreTreeBrowser, /"genreCatalog"/);
   assert.match(genreTreeBrowser, /selected-genre-title/);
   assert.match(genreTreeBrowser, /lg:grid-cols-\[320px_minmax\(0,1fr\)\]/);
-  assert.match(genreTreeBrowser, /viewportClassName="max-h-\[380px\]"/);
+  assert.match(genrePage, /h-full min-h-0 flex-1/);
+  assert.match(genreTreeBrowser, /fill/);
+  assert.doesNotMatch(genreTreeBrowser, /max-h-\[380px\]/);
   assert.doesNotMatch(genreTreeBrowser, /min-h-\[520px\]/);
   assert.doesNotMatch(genreTreeBrowser, /shadow-(?:sm|md|lg|xl|2xl)/);
 });

@@ -55,4 +55,19 @@ export default {
   "longForm": "Long-form",
   "targetCharacterCount": "Target character count",
   "platformAdaptationHint": "AI will adjust the opening, pacing, payoff, and language feel according to the platform.",
+  "continueWork": "Continue this work",
+  "confirmedWorkDescription": "Your story direction is confirmed. Open your work to see writing progress and prose.",
+  "openConfirmedWork": "Open work",
+  "checkModelSettings": "Check model settings",
+  "generatingDirections": "Generating story directions…",
+  "regenerateDirectionsAction": "Generate directions again",
+  "directionIncompleteNotice": "Story directions are incomplete. Check the error details before continuing.",
+  "twoDirectionsReady": "AI has prepared two story directions.",
+  "ideaReadFailed": "Unable to interpret this idea. Try again.",
+  "directionsUpdated": "Story directions have been updated for the selected work size.",
+  "directionsUpdateFailed": "Unable to update story directions.",
+  "selectDirectionFirst": "Choose a story direction first.",
+  "creationStartFailed": "Unable to start writing.",
+
+
 } as const;

@@ -1,8 +1,10 @@
+import { createCharacterNameIndex } from "@ai-novel/shared/characters";
 import type { RuntimeDynamicCharacterOverview } from "@ai-novel/shared/types/chapterRuntime";
 
 type PlannerCharacterSeed = {
   id: string;
   name: string;
+  aliasesJson?: string;
   role: string;
   currentGoal: string | null;
   currentState: string | null;
@@ -107,9 +109,7 @@ export function resolveChapterPlanParticipants(
 ): string[] {
   const limit = Math.max(1, input.limit ?? 6);
   const minimumDynamicSetSize = Math.min(limit, 4);
-  const rosterByName = new Map(
-    input.characters.map((character) => [normalizeName(character.name), compactText(character.name)]),
-  );
+  const rosterByName = createCharacterNameIndex(input.characters);
   const pendingCandidateNames = new Set(
     (input.characterDynamicsOverview?.candidates ?? []).map((candidate) => normalizeName(candidate.proposedName)),
   );
@@ -121,7 +121,7 @@ export function resolveChapterPlanParticipants(
     if (!normalized || selectedNames.has(normalized) || pendingCandidateNames.has(normalized)) {
       return;
     }
-    const matchedName = rosterByName.get(normalized);
+    const matchedName = rosterByName.get(normalized)?.name;
     if (!matchedName) {
       return;
     }

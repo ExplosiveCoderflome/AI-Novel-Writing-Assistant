@@ -6,6 +6,7 @@ import type { Selection, WorkspaceBook } from "./model";
 import { buildStoryDirectory, beatSelection, chapterSelection } from "./planning";
 import { Button } from "@/components/ui/button";
 import { AssetSection, SavedFields } from "./assets/sections";
+import { ChapterContractPreview, ChapterTaskDescription } from "./assets/ChapterContractPreview";
 
 export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
   book:WorkspaceBook;selected:Selection;onSelect:(item:Selection)=>void;onOpenChapterReview?:()=>void;
@@ -48,8 +49,10 @@ export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
       </> : selected.kind === "beat" ? <>
         <SavedFields labelFor={assetFieldLabel} lead fields={[["assetsPlotDirection",beat?.summary],["assetsSuggestedChapterRange",beat?.chapterSpanHint]]}/>
         {beat?.mustDeliver.length ? <section className="py-3"><h3 className="mb-2 text-sm font-medium">{uiI18n.t("mustDeliver_e445de", {ns: "directorNext"})}</h3><ul className="list-disc space-y-2 pl-5">{beat.mustDeliver.map((item,index)=><li key={index} className="leading-7">{item}</li>)}</ul></section> : null}
-      </> : <><p className="mb-3 text-sm text-muted-foreground">{uiI18n.t("chapterPlanPendingManuscript", {ns: "directorNext"})}</p>{goal}{targets?.taskSheet ? <AssetSection title={uiI18n.t("taskDescription", {ns: "directorNext"})}><p className="max-w-[46em] whitespace-pre-wrap break-words text-sm leading-7">{targets.taskSheet}</p></AssetSection> : null}</>}
+      </> : <><p className="mb-3 text-sm text-muted-foreground">{uiI18n.t("chapterPlanPendingManuscript", {ns: "directorNext"})}</p>{goal}{targets?.taskSheet ? entry?.chapter ? <ChapterTaskDescription novelId={book.novel.id} chapterId={entry.chapter.id} revision={JSON.stringify([targets,entry.chapter.updatedAt])} text={targets.taskSheet}/> : <AssetSection title={uiI18n.t("taskDescription", {ns: "directorNext"})}><p className="whitespace-pre-wrap text-sm leading-7">{targets.taskSheet}</p></AssetSection> : null}</>}
       {selected.kind !== "plan" ? <section className="mt-5"><h3 className="text-sm font-medium">{uiI18n.t("belongingChapter", {ns: "directorNext"})}</h3>{chapters.map(row=><button key={row.plan?.id} onClick={()=>onSelect(chapterSelection(row))} className="flex w-full items-center justify-between gap-3 border-b border-border/30 py-3 text-left text-sm hover:text-primary"><span><UiText namespace="directorNext" messageKey="chapterOrderWithValue" values={{chapterOrder: (row.plan?.chapterOrder), value2: (row.chapter?.title ?? row.plan?.title)}} /></span><span className="shrink-0 text-xs text-muted-foreground">{row.chapter?.content?.trim() ? uiI18n.t("readable", {ns: "directorNext"}) : uiI18n.t("manuscriptPending", {ns: "directorNext"})}</span></button>)}{!chapters.length ? <p className="py-3 text-sm text-muted-foreground">{uiI18n.t("noChapterPlans", {ns: "directorNext"})}</p> : null}</section> : null}
     </>}
+    {entry?.chapter ? <ChapterContractPreview novelId={book.novel.id} chapterId={entry.chapter.id}
+      revision={JSON.stringify([targets,entry.chapter.updatedAt])}/> : null}
   </div>;
 }

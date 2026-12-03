@@ -4,6 +4,7 @@ import { featureFlags } from "@/config/featureFlags";
 import { Link } from "react-router-dom";
 import { BookCopy, BookOpenText, LayoutDashboard, Library, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { isDemoRouteAvailable, useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import {
   DIRECTOR_CREATE_LINK,
   MANUAL_CREATE_LINK,
@@ -26,6 +27,9 @@ export function NovelListHeader(props: {
   onViewChange: (view: "shelf" | "workbench") => void;
 }) {
   useUiTranslation("novelList");
+  const demo = useDemoSession();
+  const supportsReference = !demo || isDemoRouteAvailable("/book-analysis");
+  const supportsImport = featureFlags.manuscriptRevisionEnabled && (!demo || isDemoRouteAvailable("/novels/import-manuscript"));
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -47,19 +51,21 @@ export function NovelListHeader(props: {
         </div>
 
         <div className="flex max-w-2xl flex-wrap justify-end gap-2">
-          {featureFlags.manuscriptRevisionEnabled ? <Button asChild variant="outline"><Link to="/novels/import-manuscript">{uiI18n.t("importAManuscriptForRevision", {ns: "novelList"})}</Link></Button> : null}
+          {supportsImport ? <Button asChild variant="outline"><Link to="/novels/import-manuscript">{uiI18n.t("importAManuscriptForRevision", {ns: "novelList"})}</Link></Button> : null}
           <Button asChild>
             <Link to={DIRECTOR_CREATE_LINK}>
               <Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
               {getPrimaryCreateLabel()}
             </Link>
           </Button>
+          {supportsReference ? <>
           <Button asChild variant="secondary">
             <Link to={REFERENCE_CREATE_LINK}>
               <BookCopy className="mr-2 h-4 w-4" aria-hidden="true" />
               {getReferenceCreateLabel()}
             </Link>
           </Button>
+          </> : null}
           {SHORT_STORY_CREATE_LINK ? (
             <Button asChild variant="outline">
               <Link to={SHORT_STORY_CREATE_LINK}>

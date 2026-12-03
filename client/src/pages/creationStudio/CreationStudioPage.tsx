@@ -1,3 +1,4 @@
+import { createUiMessageError } from "@/i18n";
 import { WritingLanguageField } from "@/components/creation/WritingLanguageField";
 import { DEFAULT_WRITING_LANGUAGE, normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import UiText from "@/components/i18n/LocalizedText";
@@ -27,6 +28,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
+import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
+import { WorkspaceReadError } from "@/components/onboarding/WorkspaceReadError";
 
 function normalizeTarget(form: NarrativeForm, value: number): number {
   if (form === "short_story") return Math.max(3000, Math.min(30000, Math.round(value)));
@@ -35,7 +38,14 @@ function normalizeTarget(form: NarrativeForm, value: number): number {
 
 export default function CreationStudioPage() {
   useUiTranslation("creationStudio");
+  const [params] = useSearchParams();
+  return <CreationStudioWorkspace key={params.get("taskId")?.trim() || "new"} />;
+}
+
+function CreationStudioWorkspace() {
+  useUiTranslation("creationStudio");
   const navigate = useNavigate();
+  const { requireCreationSetup, openModelSettings } = useCreationSetup();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const taskId = searchParams.get("taskId")?.trim() ?? "";
@@ -46,8 +56,8 @@ export default function CreationStudioPage() {
   const [idea, setIdea] = useState("");
   const [writingLanguage, setWritingLanguage] = useState(() => taskId ? DEFAULT_WRITING_LANGUAGE : getLocale());
   const [selectedDirectionId, setSelectedDirectionId] = useState("");
-  const [narrativeForm, setNarrativeForm] = useState<NarrativeForm>("short_story");
-  const [targetWordCount, setTargetWordCount] = useState(8000);
+  const [narrativeForm, setNarrativeForm] = useState<NarrativeForm>(longNovelEntry ? "long_novel" : "short_story");
+  const [targetWordCount, setTargetWordCount] = useState(longNovelEntry ? 200000 : 8000);
   const [confirmedBaseline, setConfirmedBaseline] = useState("");
   const [initialPlatformPreference, setInitialPlatformPreference] = useState<WritingPlatformPreference>("ai_recommend");
   const [writingPlatform, setWritingPlatform] = useState<WritingPlatform>("fanqie_free");
@@ -117,7 +127,7 @@ export default function CreationStudioPage() {
   );
 
   const interpretMutation = useMutation({
-    mutationFn: () => taskId && task?.status === "failed" ? regenerateCreationDirections(taskId, {
+    mutationFn: () => taskId ? regenerateCreationDirections(taskId, {
       ...(referenceRequested ? {reference:{analysisId:referenceAnalysisId,documentId:referenceDocumentId,sectionKeys:referenceSections,goal:referenceGoal.trim()}} : {}),
       narrativeForm: referenceRequested || shortStoryEntry ? "short_story" : narrativeForm,
       writingLanguage, targetWordCount, writingPlatformPreference: initialPlatformPreference,
@@ -133,13 +143,13 @@ export default function CreationStudioPage() {
       const created = response.data;
       if (!created) return;
       queryClient.setQueryData(["creation-studio", created.taskId], response);
-      setSearchParams({ taskId: created.taskId, ...(referenceRequested ? {form:"short_story"} : {}) }, { replace: true });
-      if (created.status === "failed") { toast.error(created.diagnostic?.message ?? created.error ?? "创作方向未完成，请查看失败信息后继续。"); return; }
-      toast.success("AI 已整理好两个可选方向。");
+      setSearchParams({ taskId: created.taskId, ...(referenceRequested || shortStoryEntry ? {form:"short_story"} : longNovelEntry ? {form:"long_novel"} : {}) }, { replace: true });
+      if (created.status === "failed") { toast.error(created.diagnostic?.message ?? created.error ?? uiI18n.t("directionIncompleteNotice", {ns: "creationStudio"})); return; }
+      toast.success(uiI18n.t("twoDirectionsReady", {ns: "creationStudio"}));
     },
     onError: async (error) => {
       if (taskId) await queryClient.invalidateQueries({ queryKey: ["creation-studio", taskId] });
-      toast.error(error instanceof Error ? error.message : "暂时无法理解这个想法，请重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("ideaReadFailed", {ns: "creationStudio"}));
     },
   });
 
@@ -155,14 +165,14 @@ export default function CreationStudioPage() {
       setConfirmedBaseline(`${narrativeForm}:${normalizeTarget(narrativeForm, targetWordCount)}:${writingPlatform}:${writingLanguage}`);
       setSelectedDirectionId(response.data?.interpretation?.directions[0].id ?? "");
       await queryClient.invalidateQueries({ queryKey: ["creation-studio", taskId] });
-      toast.success("方向已按新的作品规模更新。");
+      toast.success(uiI18n.t("directionsUpdated", {ns: "creationStudio"}));
     },
-    onError: async (error) => { await queryClient.invalidateQueries({queryKey:["creation-studio",taskId]}); toast.error(error instanceof Error ? error.message : "更新方向失败。"); },
+    onError: async (error) => { await queryClient.invalidateQueries({queryKey:["creation-studio",taskId]}); toast.error(error instanceof Error ? error.message : uiI18n.t("directionsUpdateFailed", {ns: "creationStudio"})); },
   });
 
   const confirmMutation = useMutation({
     mutationFn: () => {
-      if (!selectedDirection) throw new Error("请先选择一个方向。");
+      if (!selectedDirection) throw createUiMessageError({key: "creationStudio:selectDirectionFirst", fallback: "请先选择一个方向。"});
       return confirmCreationDirection(taskId, {
         writingLanguage,
         directionId: selectedDirection.id,
@@ -175,11 +185,30 @@ export default function CreationStudioPage() {
     onSuccess: (response) => {
       if (response.data?.resumeRoute) navigate(response.data.resumeRoute);
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "开始创作失败。"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("creationStartFailed", {ns: "creationStudio"})),
   });
 
-  if (taskId && taskQuery.isLoading) {
+  if (taskId && taskQuery.isPending) {
     return <CenteredStatus label={uiI18n.t("restoringCreationIdea", {ns: "creationStudio"})} />;
+  }
+  if (taskId && !task) {
+    return <WorkspaceReadError resource="创作任务" error={taskQuery.error} retrying={taskQuery.isFetching}
+      onRetry={() => void taskQuery.refetch()} />;
+  }
+
+  const generateDirections = () => { if (requireCreationSetup()) interpretMutation.mutate(); };
+  const updateDirections = () => { if (requireCreationSetup()) regenerateMutation.mutate(); };
+  const confirmDirection = () => { if (requireCreationSetup()) confirmMutation.mutate(); };
+  const generationError = interpretMutation.error ?? regenerateMutation.error ?? confirmMutation.error;
+  const generatingTask = task?.status === "queued" || task?.status === "running";
+  if (task?.novelId) {
+    return (
+      <section className="mx-auto max-w-lg space-y-4 py-16 text-center">
+        <h1 className="text-xl font-semibold">{uiI18n.t("continueWork", {ns: "creationStudio"})}</h1>
+        <p className="text-sm text-muted-foreground">{uiI18n.t("confirmedWorkDescription", {ns: "creationStudio"})}</p>
+        <Button asChild><Link to={task.resumeRoute}>{uiI18n.t("openConfirmedWork", {ns: "creationStudio"})}</Link></Button>
+      </section>
+    );
   }
 
   return (
@@ -209,14 +238,15 @@ export default function CreationStudioPage() {
         </p>
       </section>
 
-      {task?.status === "failed" ? <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm" role="status">
-        <p>{task.diagnostic?.message ?? task.error ?? uiI18n.t("directionGenerationIncomplete", {ns: "creationStudio"})}</p>
-        {task.diagnostic ? <p className="mt-2 text-xs text-muted-foreground"><UiText namespace="creationStudio" messageKey="diagnosticAttemptSummary" values={{id: (task.diagnostic.id), attempts: (task.diagnostic.attempts), value3: (task.diagnostic.model ?? uiI18n.t("modelUnknown", {ns: "creationStudio"}))}} /></p> : null}
+      {task?.status === "failed" || generationError ? <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm" role="status">
+        <p>{task?.diagnostic?.message ?? task?.error ?? generationError?.message ?? uiI18n.t("directionGenerationIncomplete", {ns: "creationStudio"})}</p>
+        {task?.diagnostic ? <p className="mt-2 text-xs text-muted-foreground"><UiText namespace="creationStudio" messageKey="diagnosticAttemptSummary" values={{id: (task.diagnostic.id), attempts: (task.diagnostic.attempts), value3: (task.diagnostic.model ?? uiI18n.t("modelUnknown", {ns: "creationStudio"}))}} /></p> : null}
         {retryWaiting && retryAt ? <p className="mt-2 text-xs text-muted-foreground"><UiText namespace="creationStudio" messageKey="continueAfterTime" values={{value1: (new Date(retryAt).toLocaleTimeString())}} /></p> : null}
-        {interpretation ? <Button className="mt-3" variant="outline" onClick={() => regenerateMutation.mutate()} disabled={regenerateMutation.isPending || retryWaiting}>{uiI18n.t("regenerateDirections", {ns: "creationStudio"})}</Button> : null}
+        {interpretation && task?.status === "failed" ? <Button className="mt-3" variant="outline" onClick={updateDirections} disabled={regenerateMutation.isPending || retryWaiting}>{uiI18n.t("regenerateDirections", {ns: "creationStudio"})}</Button> : null}
+        <Button className="mt-3" variant="ghost" onClick={openModelSettings}>{uiI18n.t("checkModelSettings", {ns: "creationStudio"})}</Button>
       </div> : null}
       {task?.reference ? <div className="space-y-3"><ShortStoryReferenceSummary reference={task.reference} confirmed={Boolean(task.novelId)} />
-        {task.reference.sourceState !== "available" && !task.novelId ? <Button variant="outline" onClick={() => regenerateMutation.mutate()} disabled={regenerateMutation.isPending || retryWaiting}>{uiI18n.t("rereadReferenceAndGenerate", {ns: "creationStudio"})}</Button> : null}
+        {task.reference.sourceState !== "available" && !task.novelId ? <Button variant="outline" onClick={updateDirections} disabled={regenerateMutation.isPending || retryWaiting}>{uiI18n.t("rereadReferenceAndGenerate", {ns: "creationStudio"})}</Button> : null}
       </div> : referenceRequested ? <section className="space-y-3 rounded-xl bg-muted/30 p-4" aria-label={uiI18n.t("referenceCreationSettings", {ns: "creationStudio"})}>
         <p className="text-sm font-medium"><UiText namespace="creationStudio" messageKey="referenceNovelTitleSummary" values={{value1: (sourceAnalysis?.documentTitle ?? uiI18n.t("readingReferenceSource", {ns: "creationStudio"}))}} /></p>
         {referenceUnavailable && !referenceQuery.isLoading ? <p className="text-sm text-destructive">{uiI18n.t("referenceUnavailableMessage", {ns: "creationStudio"})}</p> : null}
@@ -279,11 +309,12 @@ export default function CreationStudioPage() {
               <Button
                 size="lg"
                 className="h-11 rounded-full px-6 shadow-none"
-                onClick={() => interpretMutation.mutate()}
-                disabled={(!idea.trim() && !canGenerateWithoutIdea) || interpretMutation.isPending || retryWaiting || !referenceSelectionReady}
+                onClick={generateDirections}
+                disabled={(!idea.trim() && !canGenerateWithoutIdea) || interpretMutation.isPending || generatingTask || retryWaiting || !referenceSelectionReady}
               >
                 {interpretMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                {uiI18n.t("generateCreationDirections", {ns: "creationStudio"})}</Button>
+                {generatingTask ? uiI18n.t("generatingDirections", {ns: "creationStudio"}) : taskId || interpretMutation.isError ? uiI18n.t("regenerateDirectionsAction", {ns: "creationStudio"}) : uiI18n.t("generateCreationDirections", {ns: "creationStudio"})}
+              </Button>
             </div>
           </div>
         </section>
@@ -334,7 +365,7 @@ export default function CreationStudioPage() {
               <p className="text-sm text-muted-foreground">{uiI18n.t("scaleOrPlatformChanged", {ns: "creationStudio"})}</p>
               <Button
                 variant="outline"
-                onClick={() => regenerateMutation.mutate()}
+                onClick={updateDirections}
                 disabled={regenerateMutation.isPending}
               >
                 <RefreshCw className={cn("mr-2 h-4 w-4", regenerateMutation.isPending && "animate-spin")} />
@@ -362,7 +393,7 @@ export default function CreationStudioPage() {
             </div>
             <Button
               size="lg"
-              onClick={() => confirmMutation.mutate()}
+              onClick={confirmDirection}
               disabled={!selectedDirection || scaleNeedsRefresh || confirmMutation.isPending || task?.status === "failed" || Boolean(task?.reference && task.reference.sourceState !== "available")}
             >
               {confirmMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}

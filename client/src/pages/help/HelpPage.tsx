@@ -1,8 +1,7 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useQuery } from "@tanstack/react-query";
+
 import {
-  ArrowRight,
   BookOpenText,
   Check,
   CheckCircle2,
@@ -18,12 +17,12 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { FirstNovelMilestone } from "@ai-novel/shared/types/onboarding";
-import { getFirstNovelOnboarding } from "@/api/onboarding";
-import { queryKeys } from "@/api/queryKeys";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
+import { isDemoRouteAvailable, useDemoSession } from "@/components/layout/demo/DemoRuntime";
+import { FirstNovelAction } from "@/components/onboarding/FirstNovelAction";
+import { useFirstNovelJourney } from "@/components/onboarding/useFirstNovelJourney";
 import { cn } from "@/lib/utils";
 
 const OPTIONAL_ICONS = {
@@ -48,14 +47,8 @@ function MilestoneIcon({ milestone, index }: { milestone: FirstNovelMilestone; i
 
 export default function HelpPage() {
   useUiTranslation("help");
-  const { openQuickSetup } = useCreationSetup();
-  const journeyQuery = useQuery({
-    queryKey: queryKeys.onboarding.firstNovel,
-    queryFn: getFirstNovelOnboarding,
-    staleTime: 15_000,
-    refetchInterval: (query) => query.state.data?.data?.directorTask?.status === "running" ? 5000 : false,
-  });
-  const journey = journeyQuery.data?.data;
+  const { query: journeyQuery, journey } = useFirstNovelJourney();
+  const demo = useDemoSession();
 
   if (journeyQuery.isPending) {
     return (
@@ -63,7 +56,7 @@ export default function HelpPage() {
         <Loader2 className="mr-2 h-5 w-5 animate-spin" /> {(" " + uiI18n.t("organizingCreativeRoute", {ns: "help"}))}</div>
     );
   }
-  if (journeyQuery.isError || !journey) {
+  if (!journey) {
     return (
       <div className="mx-auto flex min-h-[60vh] max-w-xl flex-col items-center justify-center gap-4 text-center">
         <CircleAlert className="h-10 w-10 text-amber-600" />
@@ -76,19 +69,8 @@ export default function HelpPage() {
     );
   }
 
-  const primaryButton = journey.primaryAction.kind === "open_quick_setup"
-    ? (
-        <Button size="lg" className="w-full sm:w-auto" onClick={openQuickSetup}>
-          {localizeMessage(journey.primaryAction.labelUiMessage, journey.primaryAction.label)} <ArrowRight className="h-4 w-4" />
-        </Button>
-      )
-    : (
-        <Button size="lg" className="w-full sm:w-auto" asChild>
-          <Link to={journey.primaryAction.route}>
-            {localizeMessage(journey.primaryAction.labelUiMessage, journey.primaryAction.label)} <ArrowRight className="h-4 w-4" />
-          </Link>
-        </Button>
-      );
+  const enhancements = journey.optionalEnhancements.filter((item) => !demo || isDemoRouteAvailable(item.route));
+  const currentStep = journey.milestones.findIndex((step) => step.key === journey.currentMilestone) + 1;
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-5">
@@ -99,7 +81,7 @@ export default function HelpPage() {
             <div className="flex flex-wrap items-center gap-2">
               <Badge className="border-white/15 bg-white/10 text-sky-100 hover:bg-white/10">{uiI18n.t("creationGuideBadge", {ns: "help"})}</Badge>
               <Badge className="border-white/15 bg-white/10 text-slate-200 hover:bg-white/10">
-                {journey.graduated ? uiI18n.t("firstChapterCompleted", {ns: "help"}) : uiI18n.t("stepProgress", {ns: "help", value1: uiTextValue((Math.min(journey.completedCount + 1, journey.totalCount)), "template"), totalCount: uiTextValue((journey.totalCount), "template")})}
+                {journey.graduated ? uiI18n.t("workReadable", {ns: "help"}) : uiI18n.t("stepProgress", {ns: "help", value1: uiTextValue((currentStep), "template"), totalCount: uiTextValue((journey.totalCount), "template")})}
               </Badge>
             </div>
             <h1 className="mt-5 max-w-3xl text-3xl font-semibold leading-tight tracking-normal sm:text-4xl">{localizeMessage(journey.headlineUiMessage, journey.headline)}</h1>
@@ -110,12 +92,12 @@ export default function HelpPage() {
             </div>
           </div>
           <div className="space-y-3">
-            {primaryButton}
+            <FirstNovelAction action={journey.primaryAction} />
             {journey.novel ? (
               <div className="rounded-xl border border-white/10 bg-white/5 p-4">
                 <div className="text-xs text-slate-400">{uiI18n.t("currentWork", {ns: "help"})}</div>
                 <div className="mt-1 truncate font-semibold">{journey.novel.title}</div>
-                <div className="mt-1 text-xs text-slate-300">{journey.novel.creationExperience === "simple" ? uiI18n.t("simpleCreation", {ns: "help"}) : uiI18n.t("advancedWorkspace", {ns: "help"})}</div>
+                <div className="mt-1 text-xs text-slate-300">{journey.novel.narrativeForm === "short_story" ? uiI18n.t("shortStoryCreation", {ns: "help"}) : journey.novel.creationExperience === "simple" ? uiI18n.t("simpleCreation", {ns: "help"}) : uiI18n.t("advancedWorkspace", {ns: "help"})}</div>
               </div>
             ) : null}
           </div>
@@ -127,7 +109,7 @@ export default function HelpPage() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <CardTitle className="flex items-center gap-2"><Compass className="h-5 w-5 text-primary" /> {(" " + uiI18n.t("firstBookRoute", {ns: "help"}))}</CardTitle>
-              <p className="mt-2 text-sm text-muted-foreground">{uiI18n.t("progressFromRealData", {ns: "help"})}</p>
+              <p className="mt-2 text-sm text-muted-foreground">{uiI18n.t("journeyNextStep", {ns: "help"})}</p>
             </div>
             <div className="text-sm font-medium text-muted-foreground"><UiText namespace="help" messageKey="completedProgress" values={{completedCount: (journey.completedCount), totalCount: (journey.totalCount)}} /></div>
           </div>
@@ -171,13 +153,13 @@ export default function HelpPage() {
         </CardContent>
       </Card>
 
-      <section>
+      {enhancements.length > 0 && <section>
         <div className="mb-3">
           <h2 className="text-lg font-semibold">{uiI18n.t("optionalEnhancements", {ns: "help"})}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{uiI18n.t("optionalEnhancementsDescription", {ns: "help"})}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{uiI18n.t("enhancementEntry", {ns: "help"})}</p>
         </div>
         <div className="grid gap-3 md:grid-cols-3">
-          {journey.optionalEnhancements.map((item) => {
+          {enhancements.map((item) => {
             const Icon = OPTIONAL_ICONS[item.key];
             return (
               <Link key={item.key} to={item.route} className="group rounded-2xl border bg-background p-5 transition hover:border-primary/35 hover:bg-primary/[0.025]">
@@ -190,7 +172,7 @@ export default function HelpPage() {
             );
           })}
         </div>
-      </section>
+      </section>}
 
       {journey.graduated ? (
         <section className="flex flex-col gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5 sm:flex-row sm:items-center sm:justify-between">

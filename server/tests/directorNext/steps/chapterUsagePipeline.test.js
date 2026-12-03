@@ -73,7 +73,9 @@ async function exercise({ initialTokens = 0, checkpoints, chapterTokens = 100_00
   replace(prisma.qualityReport, 'create', async () => ({}));
   const { directorAutomationLedgerEventService } = require('../../../dist/services/novel/director/runtime/DirectorAutomationLedgerEventService');
   replace(directorAutomationLedgerEventService, 'recordQualityLoopAssessment', async () => {});
-  replace(prisma.chapterArtifactSyncCheckpoint, 'findFirst', async () => {
+  replace(prisma.chapterArtifactSyncCheckpoint, 'findFirst', async ({where}) => {
+    // This unbound budget fixture has no page-contract invalidation receipt.
+    if (where.artifactType === 'chapter_page_contract') return null;
     const contentHash = require('node:crypto').createHash('sha1').update(staleAcceptance ? '过期正文' : chapters[0].content).digest('hex');
     return { contentHash, metadataJson: JSON.stringify({ schemaVersion: acceptanceVersion, gate: 'acceptance', contentHash, result: {
       assessment: { status: 'repairable', score, summary: '局部问题', assetSyncRecommendation: { reason: '同步已完成' }, continuePolicy: acceptancePause ? 'pause' : 'repair_once' }, score, issues,

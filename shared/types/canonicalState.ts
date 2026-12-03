@@ -52,6 +52,7 @@ export const canonicalCharacterRuntimeStateSchema = z.object({
   currentGoal: z.string().nullable().optional(),
   currentState: z.string().nullable().optional(),
   forwardAdjustment: z.object({
+    name: z.string().nullable().optional(),
     currentGoal: z.string().nullable().optional(),
     currentState: z.string().nullable().optional(),
     development: z.string().nullable().optional(),

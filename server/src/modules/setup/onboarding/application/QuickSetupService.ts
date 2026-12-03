@@ -7,6 +7,8 @@ import type {
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { ModelRouteTaskType } from "@ai-novel/shared/types/novel";
+import { isDemoReadOnly, isDemoSandbox } from "../../../../platform/deployment/demo";
+import { demoModel } from "../../../../platform/deployment/demo/config";
 import { setProviderSecretCache } from "../../../../llm/factory";
 import { llmConnectivityService } from "../../../../llm/connectivity";
 import {
@@ -66,20 +68,25 @@ async function listProviderOptions(): Promise<QuickSetupProviderOption[]> {
   const builtins: QuickSetupProviderOption[] = SUPPORTED_PROVIDERS.map((provider) => {
     const config = PROVIDERS[provider];
     const record = recordByProvider.get(provider);
+    const environmentModel = getProviderEnvModel(provider);
+    const environmentBaseURL = getProviderEnvBaseUrl(provider);
+    const requiresApiKey = providerRequiresApiKey(provider);
     const currentModel = normalizeOptionalText(record?.model)
-      ?? getProviderEnvModel(provider)
+      ?? environmentModel
       ?? config.defaultModel;
     const currentBaseURL = normalizeOptionalText(record?.baseURL)
-      ?? getProviderEnvBaseUrl(provider)
+      ?? environmentBaseURL
       ?? config.baseURL;
-    const hasRequiredKey = !providerRequiresApiKey(provider)
+    const hasRequiredKey = !requiresApiKey
       || Boolean(normalizeOptionalText(record?.key) ?? getProviderEnvApiKey(provider));
+    // A bundled local model name does not mean its service is installed or configured.
+    const hasConnection = requiresApiKey || Boolean(record || environmentModel || environmentBaseURL);
     return {
       id: provider,
       kind: "builtin",
       name: config.name,
-      requiresApiKey: providerRequiresApiKey(provider),
-      configured: (record?.isActive ?? true) && hasRequiredKey && Boolean(currentModel),
+      requiresApiKey,
+      configured: (record?.isActive ?? true) && hasConnection && hasRequiredKey && Boolean(currentModel),
       active: record?.isActive ?? true,
       currentModel,
       defaultModel: config.defaultModel,
@@ -111,6 +118,25 @@ async function listProviderOptions(): Promise<QuickSetupProviderOption[]> {
 }
 
 export async function getQuickSetupStatus(): Promise<QuickSetupStatus> {
+  if (isDemoReadOnly()) {
+    return {
+      readyForCreation: false,
+      providers: [],
+      selectedProvider: null,
+      selectedModel: null,
+      routeCoverage: { configured: 0, total: MODEL_ROUTE_TASK_TYPES.length, missingTaskTypes: [...MODEL_ROUTE_TASK_TYPES] },
+      blockingReasons: ["生成新内容前，请在当前标签页连接你的模型。"],
+      recommendedAction: "configure_provider",
+    };
+  }
+  if (isDemoSandbox()) {
+    const {provider, model} = demoModel();
+    return {readyForCreation: true, selectedProvider: provider, selectedModel: model, recommendedAction: "start_creating",
+      providers: [{id: provider, kind: "builtin", name: "体验模型", configured: true, active: true, requiresApiKey: false,
+        currentModel: model, defaultModel: model, models: [model], currentBaseURL: "", defaultBaseURL: ""}],
+      routeCoverage: {configured: MODEL_ROUTE_TASK_TYPES.length, total: MODEL_ROUTE_TASK_TYPES.length, missingTaskTypes: []},
+      blockingReasons: []};
+  }
   const [providers, selection, resolvedRoutes] = await Promise.all([
     listProviderOptions(),
     getLLMSelectionSettings(),

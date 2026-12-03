@@ -1,8 +1,9 @@
+import { toUiText as uiTextValue } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, presentErrorMessage, presentUiFeedback, useTranslation as useUiTranslation, type UiFeedback } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -72,7 +73,9 @@ function providerDescription(provider: QuickSetupProviderOption): string {
 }
 
 export default function QuickSetupDialog(props: QuickSetupDialogProps) {
+  useUiTranslation("onboarding");
   const { t } = useUiTranslation("onboarding");
+  const { pathname } = useLocation();
   const queryClient = useQueryClient();
   const llmStore = useLLMStore();
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -213,6 +216,7 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
     configurationSucceeded: completeMutation.isSuccess,
     forceConfiguration: props.forceConfiguration === true,
   });
+  const continueHere = pathname === "/create" || pathname.startsWith("/novels/");
 
   const submit = () => {
     setStep(3);
@@ -226,7 +230,9 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
     });
   };
 
-  const footer = props.loading || props.error || (props.status?.readyForCreation && !props.forceConfiguration)
+  const close = () => props.onOpenChange(false);
+  const showSavedStatus = props.status?.readyForCreation && !props.forceConfiguration && step !== 3;
+  const footer = step !== 3 && (props.loading || props.error || showSavedStatus)
     ? null
     : step === 1
       ? (
@@ -246,14 +252,15 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
               showFirstNovelHandoff
                 ? (
                     <>
-                      <Button variant="outline" asChild><Link to="/help">{uiI18n.t("viewCreationGuide", {ns: "onboarding"})}</Link></Button>
-                      <Button asChild><Link to="/novels/auto-director">{(uiI18n.t("startFirstNovelOneLine", {ns: "onboarding"}) + " ")}<ArrowRight className="h-4 w-4" /></Link></Button>
+                      <Button variant="outline" asChild><Link to="/help" onClick={close}>{uiI18n.t("viewCreationGuide", {ns: "onboarding"})}</Link></Button>
+                      {continueHere ? <Button onClick={close}>{(uiI18n.t("continueCurrentWork", {ns: "onboarding"}) + " ")}<ArrowRight className="h-4 w-4" /></Button>
+                        : <Button asChild><Link to="/novels/auto-director" onClick={close}>{(uiI18n.t("startFirstNovelOneLine", {ns: "onboarding"}) + " ")}<ArrowRight className="h-4 w-4" /></Link></Button>}
                     </>
                   )
                 : (
                     <>
-                      <Button variant="outline" asChild><Link to="/settings">{uiI18n.t("viewAdvancedSettings", {ns: "onboarding"})}</Link></Button>
-                      <Button onClick={() => props.onOpenChange(false)}>{(uiI18n.t("startCreating", {ns: "onboarding"}) + " ")}<Sparkles className="h-4 w-4" /></Button>
+                      <Button variant="outline" asChild><Link to="/settings" onClick={close}>{uiI18n.t("viewAdvancedSettings", {ns: "onboarding"})}</Link></Button>
+                      <Button onClick={close}>{(uiI18n.t("continueCreating", {ns: "onboarding"}) + " ")}<Sparkles className="h-4 w-4" /></Button>
                     </>
                   )
             )
@@ -267,8 +274,8 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <AppDialogContent
         className="max-w-3xl"
-        title={uiI18n.t("getAiEnvironmentRunning", {ns: "onboarding"})}
-        description={uiI18n.t("oneModelAutoRoutes", {ns: "onboarding"})}
+        title={uiI18n.t("connectWritingModel", {ns: "onboarding"})}
+        description={uiI18n.t("writingModelPurpose", {ns: "onboarding"})}
         footer={footer}
         footerClassName="gap-2"
       >
@@ -292,10 +299,10 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
           ))}
         </div>
 
-        {props.loading ? (
+        {step !== 3 && props.loading ? (
           <div className="flex min-h-56 items-center justify-center text-sm text-muted-foreground">
             <Loader2 className="mr-2 h-5 w-5 animate-spin" /> {(" " + uiI18n.t("checkingCreationEnvironment", {ns: "onboarding"}))}</div>
-        ) : props.error ? (
+        ) : step !== 3 && props.error ? (
           <div className="flex min-h-56 flex-col items-center justify-center gap-4 text-center">
             <CircleAlert className="h-9 w-9 text-amber-600" />
             <div>
@@ -304,12 +311,14 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
             </div>
             <Button variant="outline" onClick={props.onRetry}>{uiI18n.t("reload", {ns: "onboarding"})}</Button>
           </div>
-        ) : props.status?.readyForCreation && !props.forceConfiguration && !completeMutation.isSuccess ? (
+        ) : props.status && showSavedStatus ? (
           <div className="flex min-h-56 flex-col items-center justify-center gap-4 text-center">
             <CheckCircle2 className="h-10 w-10 text-emerald-600" />
             <div>
-              <div className="text-lg font-semibold">{uiI18n.t("creationEnvironmentReady", {ns: "onboarding"})}</div>
-              <div className="mt-2 text-sm text-muted-foreground"><UiText namespace="onboarding" messageKey="providerModelTasksReady" values={{selectedProvider: (props.status.selectedProvider), selectedModel: (props.status.selectedModel), total: (props.status.routeCoverage.total)}} /></div>
+              <div className="text-lg font-semibold">{uiI18n.t("modelConfigured", {ns: "onboarding"})}</div>
+              <div className="mt-2 text-sm text-muted-foreground">
+                {props.status.selectedProvider} · {props.status.selectedModel}
+              </div>
             </div>
             <Button onClick={() => props.onOpenChange(false)}>{uiI18n.t("continueCreating", {ns: "onboarding"})}</Button>
           </div>
@@ -428,7 +437,7 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
               <span className="text-sm font-medium">{uiI18n.t("textModel", {ns: "onboarding"})}</span>
               <Input value={form.model} placeholder={uiI18n.t("modelNamePlaceholder", {ns: "onboarding"})} onChange={(event) => setForm((current) => ({ ...current, model: event.target.value }))} />
             </label>
-            <div className="rounded-lg border bg-muted/20 p-3 text-xs leading-5 text-muted-foreground">{uiI18n.t("modelDefaultForCoreTasks", {ns: "onboarding"})}</div>
+            <div className="rounded-lg border bg-muted/20 p-3 text-xs leading-5 text-muted-foreground">{uiI18n.t("connectionCheckCost", {ns: "onboarding"})}</div>
           </div>
         ) : (
           <div className="flex min-h-64 flex-col items-center justify-center gap-4 text-center">
@@ -449,13 +458,13 @@ export default function QuickSetupDialog(props: QuickSetupDialogProps) {
                 </div>
                 <div>
                   <div className="text-lg font-semibold">{uiI18n.t("creationEnvironmentSetupComplete", {ns: "onboarding"})}</div>
-                  <div className="mt-2 text-sm text-muted-foreground"><UiText namespace="onboarding" messageKey="modelReadyForPipeline" values={{model: (completeMutation.data.data?.model)}} /></div>
+                  <div className="mt-2 text-sm text-muted-foreground"><UiText namespace="onboarding" messageKey="modelChecksPassed" values={{model: (completeMutation.data.data?.model)}} /></div>
                 </div>
-                {showFirstNovelHandoff ? (
-                  <div className="w-full max-w-xl rounded-2xl border border-primary/15 bg-primary/[0.035] p-5 text-left shadow-sm">
+                {showFirstNovelHandoff && !continueHere ? (
+                  <div className="w-full max-w-xl rounded-2xl bg-muted/40 p-5 text-left">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="text-sm font-semibold text-primary">{uiI18n.t("startFirstNovel", {ns: "onboarding"})}</div>
-                      <Link to="/settings" className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">{uiI18n.t("configureMoreModels", {ns: "onboarding"})}</Link>
+                      <Link to="/settings" onClick={close} className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">{uiI18n.t("configureMoreModels", {ns: "onboarding"})}</Link>
                     </div>
                     <h3 className="mt-2 text-xl font-semibold tracking-tight">{uiI18n.t("startFromStoryIdea", {ns: "onboarding"})}</h3>
                     <p className="mt-2 text-sm leading-6 text-muted-foreground">{uiI18n.t("aiSuggestsDirections", {ns: "onboarding"})}</p>

@@ -56,7 +56,7 @@ const novelShortStorySegmentWriteExamplePlan = {
 };
 
 export const novelExamples: Record<string, unknown> = {
-  "novel.director.character_profile_dialogue@v1": {
+  "novel.director.character_profile_dialogue@v2": {
     storyInput: "海商在边城建立第一家船行。",
     character: {
       name: "林晚", role: "船行掌柜", storyFunction: "带队开辟航线", personality: "谨慎",

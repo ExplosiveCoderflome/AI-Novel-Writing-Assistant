@@ -1,3 +1,5 @@
+import characterRename from "./characterRename/index.ts";
+import demo from "./demo/index.ts";
 import agentConversation from "./agentConversation/index.ts";
 import novelReader from "./novelReader/index.ts";
 import manuscript from "./manuscript/index.ts";
@@ -107,6 +109,8 @@ import messages102 from "./worlds/index.ts";
 import messages103 from "./writingFormula/index.ts";
 
 export default {
+  characterRename,
+  demo,
   agentConversation,
   novelReader,
   manuscript,

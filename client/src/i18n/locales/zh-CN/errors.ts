@@ -1,4 +1,8 @@
+import modelService from "./modelServiceErrors.ts";
 export default {
+  requestTimeout: "请求等待超时，请检查网络或稍后重试。",
+  volumeStreamInterrupted: "拆章连接中断，请检查卷工作区后重试。",
+  modelService,
   writingLanguageTaskActive: "请等当前创作任务结束，再更改作品创作语言。",
   networkUnavailable: "网络连接失败，请检查网络后重试。",
   accessFailed: "连接失败，请重新输入访问令牌。",

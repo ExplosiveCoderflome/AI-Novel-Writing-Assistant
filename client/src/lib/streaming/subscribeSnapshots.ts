@@ -1,3 +1,4 @@
+import { demoScopedUrl } from "../demoSession.ts";
 type Source = Pick<EventSource, "onmessage" | "onopen" | "onerror" | "close">;
 export type SnapshotSourceFactory = (url: string) => Source;
 
@@ -6,7 +7,7 @@ export function subscribeSnapshots(url: string, onValue: (value: unknown) => voi
   onConnection?: (connected: boolean) => void,
   createSource: SnapshotSourceFactory = address => new EventSource(address, {withCredentials: true})) {
   let active = true;
-  const source = createSource(url);
+  const source = createSource(demoScopedUrl(url));
   source.onopen = () => { if (active) onConnection?.(true); };
   source.onerror = () => { if (active) onConnection?.(false); };
   source.onmessage = event => {

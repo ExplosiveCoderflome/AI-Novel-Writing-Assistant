@@ -171,15 +171,16 @@ test("recovery task source routes keep book location but omit task identifiers",
 });
 
 test("first novel onboarding routes do not bind a book link to a historical task", async (t) => {
+  const finishedWork = require("../dist/modules/setup/onboarding/infrastructure/finishedWork.js");
+  t.mock.method(finishedWork, "readFinishedWork", async () => null);
   const originals = {
-    chapterFindFirst: prisma.chapter.findFirst,
     taskFindFirst: prisma.novelWorkflowTask.findFirst,
     novelFindFirst: prisma.novel.findFirst,
     quickSetupStatus: quickSetup.getQuickSetupStatus,
   };
-  const novel = { id: "novel-1", title: "示例小说", creationExperience: "professional" };
+  const novel = { id: "novel-1", title: "示例小说", creationExperience: "professional", narrativeForm: "long_novel",
+    directorVersion: "v1", directorEpoch: 0, updatedAt: new Date(1) };
   let latestTask = null;
-  prisma.chapter.findFirst = async () => null;
   prisma.novelWorkflowTask.findFirst = async () => latestTask;
   prisma.novel.findFirst = async () => novel;
   quickSetup.getQuickSetupStatus = async () => ({
@@ -192,7 +193,6 @@ test("first novel onboarding routes do not bind a book link to a historical task
     recommendedAction: "start_creating",
   });
   t.after(() => {
-    prisma.chapter.findFirst = originals.chapterFindFirst;
     prisma.novelWorkflowTask.findFirst = originals.taskFindFirst;
     prisma.novel.findFirst = originals.novelFindFirst;
     quickSetup.getQuickSetupStatus = originals.quickSetupStatus;
@@ -207,6 +207,8 @@ test("first novel onboarding routes do not bind a book link to a historical task
     latestTask = {
       id: "old-task-id",
       novelId: novel.id,
+      lane: "auto_director",
+      updatedAt: new Date(2),
       status: "running",
       checkpointType: state.checkpointType,
       currentStage: state.currentStage,

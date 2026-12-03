@@ -283,6 +283,10 @@ export default {
   "routesWithStageByStageConfirmationAcceptChangesOr": "选择逐阶段确认，可以在下一步开始前采纳改法或保留原稿。",
   "routes3ChooseChaptersToWrite": "3. 选择要写的章节",
   "routesReviewTheChapterRangeInTheDirectorWorkspace": "在导演台核对章节范围，再开始写正文。",
+  "retryDirectorVersion": "重试读取导演版本",
+  "checkModelConnection": "检查模型设置",
+  "regenerateStoryDirections": "重新生成方向",
+
 
 
 } as const;

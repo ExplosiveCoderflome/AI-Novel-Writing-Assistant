@@ -2,6 +2,7 @@ import type { ZodIssue } from "zod";
 import type { UiMessage } from "../api.js";
 
 const messages = {
+  "validation:characterRename.singleLine": "姓名须为单行文字。",
   "validation:characterProfile.name": "姓名须为 1–80 字的单行文字。",
   "validation:characterProfile.role": "请填写角色身份。",
   "validation:characterProfile.fieldLength": "每项角色资料最多 12000 字。",

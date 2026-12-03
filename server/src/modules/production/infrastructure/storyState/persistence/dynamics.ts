@@ -4,7 +4,7 @@ import { nullable, type ConsumerWriter } from "./types";
 export const writeDynamics: ConsumerWriter = async ({ tx, context, output }) => {
   if (output.syncPlan.characterDynamics === "skip") return { characterDynamicsCount: 0, unresolvedIdentityCount: 0 };
   const { novelId, chapterId, order } = context.run.progress.unit;
-  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true } });
+  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true, aliasesJson: true } });
   const volume = await tx.volumePlan.findFirst({ where: { novelId, chapters: { some: { chapterOrder: order } } }, select: { id: true } });
   const sourceType = "chapter_artifact_delta";
   const where = { novelId, chapterId, sourceType };

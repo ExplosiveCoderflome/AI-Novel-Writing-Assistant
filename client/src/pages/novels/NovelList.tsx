@@ -10,9 +10,11 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getDirectorBookAutomationProjection } from "@/api/novelDirector";
 import { continueNovelWorkflow } from "@/api/novelWorkflow";
-import { deleteNovel, downloadNovelExport, getNovelList } from "@/api/novel";
+import { deleteNovel, downloadNovelExport, downloadNovelSavedDraft, getNovelList } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
 import AICockpit from "@/components/autoDirector/AICockpit";
+import FirstNovelJourneyStrip from "@/components/onboarding/FirstNovelJourneyStrip";
+import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import { Button } from "@/components/ui/button";
 import {
   AppDialogContent,
@@ -58,6 +60,7 @@ function createDownload(blob: Blob, fileName: string): void {
 export default function NovelList() {
   useUiTranslation("novelList");
   const navigate = useNavigate();
+  const demo = useDemoSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const [exportNovel, setExportNovel] = useState<{ novelId: string; novelTitle: string } | null>(null);
@@ -151,6 +154,15 @@ export default function NovelList() {
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotExportTheNovel", {ns: "novelList"}));
     },
+  });
+
+  const downloadDraftMutation = useMutation({
+    mutationFn: (input: { novelId: string; novelTitle: string }) => downloadNovelSavedDraft(input.novelId, input.novelTitle),
+    onSuccess: ({ blob, fileName }) => {
+      createDownload(blob, fileName);
+      toast.success(uiI18n.t("draftDownloadStarted", {ns: "novelList"}));
+    },
+    onError: (error) => toast.error(error.message || uiI18n.t("draftDownloadFailed", {ns: "novelList"})),
   });
 
   const continueWorkflowMutation = useMutation({
@@ -299,6 +311,7 @@ export default function NovelList() {
         onViewChange={handleViewChange}
       />
 
+      <FirstNovelJourneyStrip />
       <NovelListFilterBar
         status={status}
         writingMode={writingMode}
@@ -326,7 +339,16 @@ export default function NovelList() {
           </CardContent>
         </Card>
       ) : novels.length === 0 ? (
-        <NovelListEmptyState hasAnyNovel={allNovels.length > 0} />
+        <NovelListEmptyState
+          filtered={Boolean(effectiveSearch) || status !== "all" || writingMode !== "all" || effectiveNarrativeForm !== "all"}
+          onClearFilters={() => {
+            setSearchInput("");
+            setSearch("");
+            setStatus("all");
+            setWritingMode("all");
+            setNarrativeForm("all");
+          }}
+        />
       ) : (
         <>
           {view === "shelf" ? (
@@ -336,7 +358,7 @@ export default function NovelList() {
                   <h2 className="text-lg font-semibold">{uiI18n.t("continueWriting", {ns: "novelList"})}</h2>
                   <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-4">
                     {continueNovels.map((novel) => (
-                      <NovelContinueCard key={`continue-${novel.id}`} novel={novel} onManageCover={setCoverNovelId} onDelete={handleDelete} />
+                      <NovelContinueCard key={`continue-${novel.id}`} novel={novel} onManageCover={demo ? undefined : setCoverNovelId} onDownload={setExportNovel} onDelete={handleDelete} />
                     ))}
                   </div>
                 </section>
@@ -345,7 +367,7 @@ export default function NovelList() {
                 <h2 className="text-lg font-semibold">{uiI18n.t("myWorks", {ns: "novelList"})}</h2>
                 <div className="grid w-full grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-4">
                   {novels.filter((novel) => !continueNovels.some((item) => item.id === novel.id)).map((novel) => (
-                    <NovelShelfCard key={novel.id} novel={novel} onManageCover={setCoverNovelId} onDownload={setExportNovel} onDelete={handleDelete} />
+                    <NovelShelfCard key={novel.id} novel={novel} onManageCover={demo ? undefined : setCoverNovelId} onDownload={setExportNovel} onDelete={handleDelete} />
                   ))}
                 </div>
               </section>
@@ -383,6 +405,12 @@ export default function NovelList() {
 
       <Dialog open={Boolean(exportNovel)} onOpenChange={(open) => { if (!open) setExportNovel(null); }}>
         <AppDialogContent title={uiI18n.t("exportWork", {ns: "novelList"})} description={uiI18n.t("chooseADownloadFormatFor", {ns: "novelList", value1: uiTextValue((exportNovel?.novelTitle ?? ""), "template")})} className="max-w-md">
+          <div className="mb-4 space-y-2 border-b pb-4">
+            <Button disabled={downloadDraftMutation.isPending} onClick={() => { if (exportNovel) downloadDraftMutation.mutate(exportNovel); }}>
+              {downloadDraftMutation.isPending ? uiI18n.t("preparingSavedDraft", {ns: "novelList"}) : uiI18n.t("downloadSavedDraft", {ns: "novelList"})}
+            </Button>
+            <p className="text-sm leading-6 text-muted-foreground">{uiI18n.t("savedDraftNoAi", {ns: "novelList"})}</p>
+          </div>
           <div className="flex flex-wrap gap-2">
             {([ ["txt", uiI18n.t("presentation.txtManuscript", {ns: "novelList"})], ["zip", uiI18n.t("presentation.zipByChapter", {ns: "novelList"})], ["markdown", "Markdown"], ["json", "JSON"] ] as const).map(([format, label]) => (
               <Button key={format} variant="outline" disabled={downloadNovelMutation.isPending}

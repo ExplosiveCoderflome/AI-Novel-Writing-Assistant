@@ -1,3 +1,4 @@
+import {characterAliases} from "@ai-novel/shared/characters";
 import { Router } from "express";
 import { z } from "zod";
 import {
@@ -45,11 +46,11 @@ export function directorCharacterProfileRouter() {
     draft: characterProfileDraftSchema, changes: characterProfileSuggestions, reply: characterProfileReply,
     async generate({novelId, characterId, renameBlockedReason}, character, context, options) {
       const otherNames = await prisma.character.findMany({
-        where: {novelId, id: {not: characterId}}, select: {name: true},
+        where: {novelId, id: {not: characterId}}, select: {name: true, aliasesJson: true},
       });
       return (await runStructuredPrompt({
         asset: characterProfileDialoguePrompt,
-        promptInput: {...context, character, renameBlockedReason, otherNames: otherNames.map(person => person.name)},
+        promptInput: {...context, character, renameBlockedReason, otherNames: otherNames.flatMap(person => [person.name, ...characterAliases(person)])},
         options,
       })).output;
     },

@@ -13,6 +13,7 @@ import { ArrowRight, Layers3, Route, Sparkles, X } from "lucide-react";
 import { flattenGenreTreeOptions, type GenreTreeNode } from "@/api/genre";
 import { flattenStoryModeTreeOptions, type StoryModeTreeNode } from "@/api/storyMode";
 import { Button } from "@/components/ui/button";
+import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
 import NovelAutoDirectorIdeaInspirationPanel from "../components/NovelAutoDirectorIdeaInspirationPanel";
 import OnboardingTip from "@/components/onboarding/OnboardingTip";
 import StoryModeProfileDetails from "@/components/storyModes/StoryModeProfileDetails";
@@ -36,6 +37,8 @@ interface StageIdeaProps {
   onComposeIdeaConstellation: (selected: DirectorIdeaConstellationSelection[]) => Promise<string>;
   onContinue: () => void;
   onQuickGenerate: () => void;
+  generationDisabledReasons: string[];
+  onRetryVersions?: () => void;
   canContinue: boolean;
   isGenerating: boolean;
   genreTree: GenreTreeNode[];
@@ -100,6 +103,8 @@ export default function StageIdea({
   onComposeIdeaConstellation,
   onContinue,
   onQuickGenerate,
+  generationDisabledReasons,
+  onRetryVersions,
   canContinue,
   isGenerating,
   genreTree,
@@ -121,6 +126,7 @@ export default function StageIdea({
 }: StageIdeaProps) {
   useUiTranslation("novelSetup");
   const reducedMotion = useReducedMotion();
+  const { requireCreationSetup } = useCreationSetup();
   const [showInspirations, setShowInspirations] = useState(false);
   const [constellationDialogOpen, setConstellationDialogOpen] = useState(false);
   const [genreDialogOpen, setGenreDialogOpen] = useState(false);
@@ -190,17 +196,19 @@ export default function StageIdea({
   };
 
   const handleOpenConstellation = () => {
-    setConstellationDialogOpen(true);
     if (ideaConstellationOptions.length === 0 && !isGeneratingIdeaConstellationOptions) {
+      if (!requireCreationSetup()) return;
       onGenerateIdeaConstellationOptions();
     }
+    setConstellationDialogOpen(true);
   };
 
   const handleShowInspirations = () => {
-    setShowInspirations(true);
     if (ideaInspirations.length === 0 && !isGeneratingIdeaInspirations) {
+      if (!requireCreationSetup()) return;
       onGenerateIdeaInspirations();
     }
+    setShowInspirations(true);
   };
 
   return (
@@ -329,7 +337,8 @@ export default function StageIdea({
               type="button"
               className="text-sm text-muted-foreground transition hover:text-foreground disabled:opacity-50"
               onClick={onQuickGenerate}
-              disabled={!canContinue || isGenerating}
+              disabled={generationDisabledReasons.length > 0}
+              aria-describedby={generationDisabledReasons.length ? "quick-generation-guidance" : undefined}
             >
               {isGenerating ? uiI18n.t("generatingStatus_51d362", {ns: "novelSetup"}) : uiI18n.t("generateDirectionsWithDefaultSettings", {ns: "novelSetup"})}
             </button>
@@ -338,6 +347,12 @@ export default function StageIdea({
             </Button>
           </div>
         </div>
+        {generationDisabledReasons.length > 0 && (
+          <div id="quick-generation-guidance" role="status" className="mt-3 space-y-1 text-sm leading-6 text-muted-foreground">
+            {generationDisabledReasons.map((reason) => <p key={reason}>{reason}</p>)}
+            {onRetryVersions && <Button type="button" variant="outline" size="sm" onClick={onRetryVersions}>{uiI18n.t("retryDirectorVersion", {ns: "novelSetup"})}</Button>}
+          </div>
+        )}
       </motion.div>
 
       {showInspirations && (ideaInspirations.length > 0 || isGeneratingIdeaInspirations) ? (

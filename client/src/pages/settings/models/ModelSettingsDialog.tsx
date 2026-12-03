@@ -1,6 +1,8 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { lazy, Suspense } from "react";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
+import { DemoModelForm } from "@/components/layout/demo/DemoModelForm";
+import { useDemoModel } from "@/components/layout/demo/useDemoModelConnection";
 
 const ModelProviderSettings = lazy(() => import("../SettingsPage"));
 
@@ -11,7 +13,14 @@ export function ModelSettingsDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  useUiTranslation("demo");
   useUiTranslation("settingsPages");
+  const demoModel = useDemoModel();
+  if (demoModel) return <Dialog open={open} onOpenChange={onOpenChange}>
+    <AppDialogContent title={uiI18n.t("dialogTitle", {ns: "demo"})} description={uiI18n.t("dialogDescription", {ns: "demo"})} className="max-w-lg">
+      {open ? <DemoModelForm onSaved={() => onOpenChange(false)} /> : null}
+    </AppDialogContent>
+  </Dialog>;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <AppDialogContent

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { QueryClient } from "@tanstack/react-query";
+import { i18n as uiI18n } from "../src/i18n/index.ts";
 import { BOOK_ANALYSIS_PRESETS, BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
 import { isReadableBookAnalysisSection } from "../src/pages/bookAnalysis/bookAnalysisWorkspaceViewModel.ts";
 
@@ -84,7 +85,7 @@ function interpretCallback(name, context) {
   const callback = createSource.slice(start, end)
     .replace(new RegExp(`^\\s*${name}: `), "")
     .replace(/,\s*$/, "");
-  return vm.runInNewContext(`(${callback})`, context);
+  return vm.runInNewContext(`(${callback})`, {uiI18n, ...context});
 }
 
 test("quick, standard and complete analyses default to exactly their readable generated sections", () => {

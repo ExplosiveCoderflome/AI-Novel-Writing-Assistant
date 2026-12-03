@@ -1,4 +1,5 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { formatModelError } from "@ai-novel/shared/errors";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
 import type { LLMProvider, ProviderAuthMode } from "@ai-novel/shared/types/llm";
@@ -62,6 +63,8 @@ export interface ModelRouteConnectivityStatus extends LLMConnectivityStatus {
 }
 
 function toErrorMessage(error: unknown): string {
+  const explanation = formatModelError(error);
+  if (explanation) return explanation;
   if (error instanceof Error && error.message.trim()) {
     return error.message.trim();
   }

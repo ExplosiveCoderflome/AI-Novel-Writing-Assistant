@@ -1,3 +1,4 @@
+import { presentLabel, presentationFallback } from "@/i18n/presentation/labels";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {useState} from "react";
@@ -21,7 +22,7 @@ export function ForeshadowLedger({book,items,onSelect}:{book:WorkspaceBook;items
     </div>
     {!filtered.length ? <p className="py-10 text-sm leading-7 text-muted-foreground">{saved.length ? uiI18n.t("noForeshadowInStatus", {ns: "directorNext"}) : uiI18n.t("noSavedForeshadowRecords", {ns: "directorNext"})}</p> : null}
     <div className="divide-y divide-border/40">{filtered.map(item=><section key={item.id} className="space-y-3 py-5">
-      <div className="flex flex-wrap items-start justify-between gap-2"><h3 className="text-base font-semibold">{item.title}</h3><span className="text-xs text-muted-foreground">{payoffStatusLabels[item.currentStatus] ?? item.currentStatus ?? uiI18n.t("unrecognizedStatus", {ns: "directorNext"})}</span></div>
+      <div className="flex flex-wrap items-start justify-between gap-2"><h3 className="text-base font-semibold">{item.title}</h3><span className="text-xs text-muted-foreground">{presentLabel(payoffStatusLabels, item.currentStatus, presentationFallback("status"))}</span></div>
       <p className="whitespace-pre-wrap text-sm leading-7">{item.summary}</p>
       <p className="text-xs text-muted-foreground"><UiText namespace="directorNext" messageKey="payoffWindowLabel" values={{value1: (chapterWindow(item.targetStartChapterOrder,item.targetEndChapterOrder))}} /></p>
       {item.statusReason ? <p className="whitespace-pre-wrap text-sm leading-7 text-foreground/80">{item.statusReason}</p> : null}

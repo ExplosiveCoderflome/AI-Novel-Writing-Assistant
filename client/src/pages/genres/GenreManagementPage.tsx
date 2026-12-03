@@ -200,7 +200,7 @@ export default function GenreManagementPage() {
   );
 
   return (
-    <div className="space-y-5">
+    <div className="flex h-full min-h-0 flex-1 flex-col gap-5">
       <GenreCreateDialog
         open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}
@@ -237,6 +237,7 @@ export default function GenreManagementPage() {
       {recommendation}
 
       <AssetLibrarySection
+        fill
         title={uiI18n.t("genreStructure", {ns: "genres"})}
         description={uiI18n.t("genreStructureDescription", {ns: "genres"})}
       >

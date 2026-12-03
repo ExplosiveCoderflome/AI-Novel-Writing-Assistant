@@ -244,6 +244,20 @@ export class NovelExportService {
     };
   }
 
+  /** A read-only copy of saved prose, independent of AI credentials and final approval. */
+  async buildSavedDraftExport(novelId: string): Promise<NovelExportResult> {
+    const novel = await this.getTxtNovelRecord(novelId);
+    const result = buildNovelTxtExport({
+      ...novel,
+      chapters: novel.chapters.filter((chapter) => Boolean(chapter.content?.trim())),
+    });
+    return {
+      ...result,
+      fileName: `${safeFileNamePart(novel.title)}-已保存正文备份-${buildExportTimestamp()}.txt`,
+      content: "【已保存正文备份】\n本文件包含导出时已保存的正文，尚未作为全书确认稿交付。\n\n" + result.content,
+    };
+  }
+
   async buildExportContent(
     novelId: string,
     format: NovelExportFormat,

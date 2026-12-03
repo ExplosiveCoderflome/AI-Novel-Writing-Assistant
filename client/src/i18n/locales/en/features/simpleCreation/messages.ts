@@ -68,4 +68,7 @@ export default {
   "thisIsTheSavedVersionItMayUpdateAfter": "This is the saved version. It may update after AI review or repair.",
   "chooseAChapterWithProse": "Choose a chapter with prose",
   "writtenChaptersAppearInTheListOnTheLeft": "Written chapters appear in the list on the left. You can read their saved versions while review continues.",
+  "chapterNotReadable": "This chapter has no readable prose yet",
+  "savedChaptersReadable": "Choose a chapter with saved prose from the contents on the left. Chapters under review can also be read in their saved version.",
+
 } as const;

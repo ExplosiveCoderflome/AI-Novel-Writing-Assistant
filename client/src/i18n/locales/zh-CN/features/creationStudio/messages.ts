@@ -55,4 +55,19 @@ export default {
   "longForm": "长篇",
   "targetCharacterCount": "目标字数",
   "platformAdaptationHint": "AI 会按平台调整开篇、推进、回报和语言读感。",
+  "continueWork": "继续这部作品",
+  "confirmedWorkDescription": "故事方向已确认，可以前往作品查看写作进度与正文。",
+  "openConfirmedWork": "打开作品",
+  "checkModelSettings": "检查模型设置",
+  "generatingDirections": "正在生成创作方向…",
+  "regenerateDirectionsAction": "重新生成创作方向",
+  "directionIncompleteNotice": "创作方向未完成，请查看失败信息后继续。",
+  "twoDirectionsReady": "AI 已整理好两个可选方向。",
+  "ideaReadFailed": "暂时无法理解这个想法，请重试。",
+  "directionsUpdated": "方向已按新的作品规模更新。",
+  "directionsUpdateFailed": "更新方向失败。",
+  "selectDirectionFirst": "请先选择一个方向。",
+  "creationStartFailed": "开始创作失败。",
+
+
 } as const;

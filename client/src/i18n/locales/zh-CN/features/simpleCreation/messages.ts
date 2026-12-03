@@ -68,4 +68,7 @@ export default {
   "thisIsTheSavedVersionItMayUpdateAfter": "当前显示的是已保存版本，AI 完成审校或修复后可能会更新。",
   "chooseAChapterWithProse": "选择一个有正文的章节",
   "writtenChaptersAppearInTheListOnTheLeft": "章节完成写作后会出现在左侧目录。审校中的章节也可以提前阅读当前保存版本。",
+  "chapterNotReadable": "这个章节暂时没有可读正文",
+  "savedChaptersReadable": "可从左侧目录选择已有正文的章节。审校中的章节也可以阅读当前保存版本。",
+
 } as const;

@@ -1,45 +1,25 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { Link } from "react-router-dom";
+import { toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { Button } from "@/components/ui/button";
-import {
-  DIRECTOR_CREATE_LINK,
-  MANUAL_CREATE_LINK,
-  getPrimaryCreateLabel,
-  getReferenceCreateLabel,
-  REFERENCE_CREATE_LINK,
-  SHORT_STORY_CREATE_LINK,
-} from "./novelListViewModel";
+import { Library } from "lucide-react";
 
 export function NovelListEmptyState(props: {
-  hasAnyNovel: boolean;
+  filtered: boolean;
+  onClearFilters: () => void;
 }) {
   useUiTranslation("novelList");
   return (
     <section className="py-12 text-center">
+      <Library className="mx-auto mb-3 h-6 w-6 text-muted-foreground" aria-hidden="true" />
       <h2 className="text-xl font-semibold tracking-normal">
-        {props.hasAnyNovel ? uiI18n.t("noNovelsMatchTheseFilters", {ns: "novelList"}) : uiI18n.t("noNovelProjectsYet", {ns: "novelList"})}
+        {props.filtered ? uiI18n.t("noNovelsMatchTheseFilters", {ns: "novelList"}) : uiI18n.t("emptyShelfTitle", {ns: "novelList"})}
       </h2>
       <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
-        {props.hasAnyNovel
-          ? uiI18n.t("changeTheFiltersAboveOrCreateANewNovel", {ns: "novelList"})
-          : uiI18n.t("forYourFirstProjectLetAiAutoDirectorPrepare", {ns: "novelList"})}
+        {props.filtered
+          ? uiI18n.t("emptyFilterHelp", {ns: "novelList"})
+          : uiI18n.t("emptyShelfHelp", {ns: "novelList"})}
       </p>
-      <div className="mt-5 flex flex-wrap justify-center gap-2">
-        <Button asChild>
-          <Link to={DIRECTOR_CREATE_LINK}>{getPrimaryCreateLabel()}</Link>
-        </Button>
-        <Button asChild variant="secondary">
-          <Link to={REFERENCE_CREATE_LINK}>{getReferenceCreateLabel()}</Link>
-        </Button>
-        {SHORT_STORY_CREATE_LINK ? (
-          <Button asChild variant="outline">
-            <Link to={SHORT_STORY_CREATE_LINK}>{uiI18n.t("createAShortStory", {ns: "novelList"})}</Link>
-          </Button>
-        ) : null}
-        <Button asChild variant="outline">
-          <Link to={MANUAL_CREATE_LINK}>{uiI18n.t("createANovelManually", {ns: "novelList"})}</Link>
-        </Button>
-      </div>
+      {props.filtered && <Button variant="outline" className="mt-4" onClick={props.onClearFilters}>{uiI18n.t("clearShelfFilters", {ns: "novelList"})}</Button>}
     </section>
   );
 }

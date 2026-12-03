@@ -101,6 +101,8 @@ function buildPlannerPlanAsset(input: {
         "3. 输出必须服务于后续创作执行，而不是写分析说明。",
         "4. 各字段之间必须自洽，不得互相冲突。",
         "5. mustAdvance 和 mustPreserve 必须简短、具体、可直接用于后续写作。",
+        "6. 审校代码、问题 ID、JSON 字段名只用于关联定位，不能作为创作要求原样输出。结合问题描述、证据和修复建议，用作品创作语言写清具体动作及结果。",
+        "7. 待处理问题是规划参考；由你判断哪些应在本章落实，哪些留给后续。不得把所有审校问题都列为本章必须完成，也不得为修复提前兑现后续剧情。",
         "",
         "字段要求：",
         "1. title：写当前层级规划条目的标题，简洁明确，不要占位词。",
@@ -231,7 +233,7 @@ export const plannerArcPlanPrompt = buildPlannerPlanAsset({
 
 export const plannerChapterPlanPrompt = buildPlannerPlanAsset({
   id: "planner.chapter.plan",
-  version: "v3",
+  version: "v4",
   planLevel: "chapter",
   includeScenes: true,
   maxTokensBudget: 2400,

@@ -1,3 +1,4 @@
+import { presentLabel, presentationFallback } from "@/i18n/presentation/labels";
 import { bookAnalysisSectionTitle } from "../presentation/sectionTitle";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
@@ -49,7 +50,7 @@ function formatEvidenceBinding(item: SectionEvidenceItem): string {
   if (!item.fieldKey) {
     return item.label;
   }
-  const label = BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS[item.fieldKey] ?? item.fieldKey;
+  const label = presentLabel(BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS, item.fieldKey, item.label || presentationFallback("field"));
   return item.fieldIndex === undefined ? label : `${label} #${item.fieldIndex + 1}`;
 }
 

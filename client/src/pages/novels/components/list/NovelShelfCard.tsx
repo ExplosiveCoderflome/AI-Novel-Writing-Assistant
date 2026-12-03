@@ -66,7 +66,7 @@ function coverStatusLabel(status?: ImageTaskStatus | null): string {
 
 export function NovelShelfCard(props: {
   novel: NovelListItem;
-  onManageCover: (novelId: string) => void;
+  onManageCover?: (novelId: string) => void;
   onDownload: (input: { novelId: string; novelTitle: string }) => void;
   onDelete: (novelId: string, title: string) => void;
 }) {
@@ -138,17 +138,17 @@ export function NovelShelfCard(props: {
             <Button asChild size="sm" variant="secondary" className="h-8 flex-1 px-2 text-xs">
               <Link to={action.href}><BookOpen className="mr-1.5 h-4 w-4" aria-hidden="true" />{action.label}</Link>
             </Button>
-            <Button
+            {props.onManageCover && <Button
               type="button"
               size="sm"
               variant="ghost"
               className="h-8 w-8 p-0 text-muted-foreground"
               title={coverStatusLabel(coverStatus)}
               aria-label={coverStatusLabel(coverStatus)}
-              onClick={() => props.onManageCover(novel.id)}
+              onClick={() => props.onManageCover?.(novel.id)}
             >
               <ImagePlus className="h-4 w-4" aria-hidden="true" />
-            </Button>
+            </Button>}
             <Button
               type="button"
               size="sm"
@@ -180,7 +180,8 @@ export function NovelShelfCard(props: {
 
 export function NovelContinueCard(props: {
   novel: NovelListItem;
-  onManageCover: (novelId: string) => void;
+  onManageCover?: (novelId: string) => void;
+  onDownload: (input: { novelId: string; novelTitle: string }) => void;
   onDelete: (novelId: string, title: string) => void;
 }) {
   useUiTranslation("novelList");
@@ -214,8 +215,12 @@ export function NovelContinueCard(props: {
             <Button asChild size="sm" variant="secondary" className="h-8 flex-1 px-2 text-xs">
               <Link to={action.href}><BookOpen className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />{action.label}</Link>
             </Button>
-            <Button type="button" size="sm" variant="ghost" className="h-8 w-8 p-0 text-muted-foreground" title={uiI18n.t("manageCover", {ns: "novelList"})} aria-label={uiI18n.t("manageCover", {ns: "novelList"})} onClick={() => props.onManageCover(novel.id)}>
+            {props.onManageCover && <Button type="button" size="sm" variant="ghost" className="h-8 w-8 p-0 text-muted-foreground" title={uiI18n.t("manageCover", {ns: "novelList"})} aria-label={uiI18n.t("manageCover", {ns: "novelList"})} onClick={() => props.onManageCover?.(novel.id)}>
               <ImagePlus className="h-4 w-4" aria-hidden="true" />
+            </Button>}
+            <Button type="button" size="sm" variant="ghost" className="h-8 w-8 p-0 text-muted-foreground" title={uiI18n.t("exportWork", {ns: "novelList"})} aria-label={uiI18n.t("exportWork", {ns: "novelList"})}
+              onClick={() => props.onDownload({ novelId: novel.id, novelTitle: novel.title })}>
+              <Download className="h-4 w-4" aria-hidden="true" />
             </Button>
             <Button type="button" size="sm" variant="ghost" className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive" title={uiI18n.t("deleteWork", {ns: "novelList"})} aria-label={uiI18n.t("deleteWork", {ns: "novelList"})} onClick={() => props.onDelete(novel.id, novel.title)}>
               <Trash2 className="h-4 w-4" aria-hidden="true" />

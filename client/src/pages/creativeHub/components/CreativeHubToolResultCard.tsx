@@ -1,3 +1,4 @@
+import { presentStatus, presentationFallback } from "@/i18n/presentation/labels";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useId, useState } from "react";
@@ -30,9 +31,6 @@ function itemLabel(item: Record<string, unknown>): string {
     if (typeof value === "string" && value.trim()) {
       return value.trim();
     }
-  }
-  if (typeof item.id === "string" && item.id.trim()) {
-    return item.id.trim();
   }
   return "";
 }
@@ -212,8 +210,8 @@ function renderProductionStatusCard(output: Record<string, unknown>, onQuickActi
         <div className="grid gap-2">
           {assetStages.slice(0, 8).map((stage) => (
             <div key={`${stage.key ?? stage.label}`} className="rounded-md border border-border bg-muted/20 px-3 py-2">
-              <div className="text-sm font-medium text-foreground">{String(stage.label ?? stage.key ?? uiI18n.t("display.stageFallback", {ns: "creativeHub"}))}</div>
-              <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="status" values={{value1: (String(stage.status ?? "unknown"))}} /></div>
+              <div className="text-sm font-medium text-foreground">{String(stage.label ?? presentationFallback("stage"))}</div>
+              <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="status" values={{value1: (presentStatus(stage.status))}} /></div>
               {typeof stage.detail === "string" && stage.detail.trim() ? (
                 <div className="mt-1 text-xs text-muted-foreground">{stage.detail.trim()}</div>
               ) : null}

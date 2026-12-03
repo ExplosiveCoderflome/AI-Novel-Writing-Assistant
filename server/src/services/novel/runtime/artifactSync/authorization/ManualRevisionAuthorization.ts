@@ -1,3 +1,4 @@
+import {assertNoCharacterRename} from "../../../../../modules/novel/characters/renaming";
 import type {Prisma} from "@prisma/client";
 import {assertNovelDirectorVersion} from "../../../../../modules/novel/director-routing";
 import {ChapterArtifactContentVersionError} from "../ChapterArtifactSyncResult";
@@ -24,6 +25,7 @@ export async function authorizeManualRevision(tx: Prisma.TransactionClient,
   const book = await tx.novel.updateMany({where: {id: input.novelId, directorVersion: "v2", directorEpoch: epoch},
     data: {directorEpoch: {increment: 0}}});
   if (book.count !== 1) throw stale();
+  await assertNoCharacterRename(tx, input.novelId);
   await assertNovelDirectorVersion(input.novelId, "v2", epoch, tx);
   const marker = await tx.chapterArtifactSyncCheckpoint.updateMany({where: {
     id: guard.id, metadataJson: guard.metadataJson, novelId: input.novelId, chapterId: input.chapterId,
