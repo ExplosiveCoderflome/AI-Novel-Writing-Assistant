@@ -239,7 +239,8 @@
           {
             "group": "相关项目",
             "pages": [
-              "ani-book-skill"
+              "ani-book-skill",
+              "about"
             ]
           }
         ]
