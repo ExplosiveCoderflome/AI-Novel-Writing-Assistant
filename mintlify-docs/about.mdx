@@ -165,18 +165,12 @@ export const BizHero = () => {
         .bzh-role span{background:linear-gradient(90deg,#4ade80,#a7f3d0,#22c55e);-webkit-background-clip:text;background-clip:text;color:transparent}
         .bzh-caret{display:inline-block;width:3px;height:1em;background:#4ade80;margin-left:4px;vertical-align:-3px;animation:bzhBlink 1s steps(1) infinite}
         .bzh-hint{position:relative;text-align:center;font-size:13px;color:rgba(231,245,236,.5);margin-top:10px;transition:opacity .6s}
-        .bzh-av{position:relative;width:104px;height:104px;margin:-8px auto 10px;display:grid;place-items:center}
-        .bzh-ring{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,#16a34a,#a7f3d0,#22c55e,transparent 70%,#16a34a);animation:bzhSpin 4s linear infinite;filter:drop-shadow(0 0 14px rgba(34,197,94,.6))}
-        .bzh-av img{position:relative;width:96px;height:96px;border-radius:50%;border:3px solid #05080a;object-fit:cover;background:#0b1410;transition:transform .4s}
-        .bzh-av:hover img{transform:scale(1.06) rotate(-4deg)}
-        @keyframes bzhSpin{to{transform:rotate(360deg)}}
         @keyframes bzhBlink{50%{opacity:0}}
         @keyframes bzhPulse{50%{opacity:.35}}
       `}</style>
       <div className="bzh-grid" />
       <div className="bzh-tag"><span className="bzh-dot" />AUTHOR · BIZ NOVEL STUDIO</div>
       <canvas ref={canvasRef} aria-label="由光点组成的 biz 字样" role="img" onPointerEnter={() => setHint(false)} />
-      <div className="bzh-av"><div className="bzh-ring" /><img src="https://github.com/ExplosiveCoderflome.png?size=240" alt="biz 的 GitHub 头像" width="96" height="96" /></div>
       <div className="bzh-role" aria-live="polite"><span>{text}</span><i className="bzh-caret" /></div>
       <div className="bzh-hint" style={{ opacity: hint ? 1 : 0 }}>把鼠标移到字上，搅乱它</div>
     </div>
