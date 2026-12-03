@@ -82,6 +82,10 @@ export default {
   "outlineChanged": "The outline has new edits. Review it again.",
   "outlineVersionChanged": "The outline version changed.",
   "volumeChanged": "The volume plan has new edits. Review it again.",
+  "selectionCorrupt": "The saved replacement choices for this rename are damaged. Revert this rename, then scan again.",
+  "aliasSnapshotCorrupt": "The saved alias snapshot for this rename is damaged. Contact maintenance or restore from a backup before reverting.",
+  "volumeContentCorrupt": "The volume plan content is damaged. Scan again before renaming.",
+  "volumeFieldCorrupt": "A volume plan field is damaged. Scan again before renaming.",
 
 
   "chapterResourceTitle": "Chapter {{order}} · {{title}}",

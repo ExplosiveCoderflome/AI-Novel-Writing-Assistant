@@ -3,25 +3,25 @@ import type { Prisma, CharacterRenameItem } from "@prisma/client";
 import { AppError } from "../../../../../middleware/errorHandler";
 import { readRenamedOutline } from "./catalog";
 
-function parseVolumeJson<T>(value: string, fallback: string): T {
+function parseVolumeJson<T>(value: string, key: "volumeContentCorrupt" | "volumeFieldCorrupt", fallback: string): T {
   try {
     return JSON.parse(value) as T;
   } catch {
-    throw new AppError(fallback, 409, {uiMessage: {key: "characterRename:volumeJsonCorrupt", fallback}});
+    throw new AppError(fallback, 409, {uiMessage: {key: `characterRename:${key}`, fallback}});
   }
 }
 
 /** Copies the selected row results into their version projection, so chapter/category exclusions cannot diverge. */
 export async function projectVolumeRename(tx: Prisma.TransactionClient, novelId: string, content: string): Promise<string> {
   const document = parseVolumeJson<{volumes?: Array<Record<string, unknown> & {id: string; chapters?: Array<Record<string, unknown> & {id: string}>}>}>(
-    content, "卷规划内容已损坏，请重新扫描后再改名。");
+    content, "volumeContentCorrupt", "卷规划内容已损坏，请重新扫描后再改名。");
   const volumes = await tx.volumePlan.findMany({where: {novelId}, include: {chapters: true}});
   function merge(snapshot: Record<string, unknown>, row: Record<string, unknown>) {
     for (const key of Object.keys(snapshot)) {
       if (["id", "novelId", "volumeId", "chapterId", "createdAt", "updatedAt", "sourceVersionId", "chapters"].includes(key)) continue;
       if (row[key] !== undefined) snapshot[key] = row[key];
       else if (typeof row[`${key}Json`] === "string") {
-        snapshot[key] = parseVolumeJson(row[`${key}Json`] as string, "卷规划字段已损坏，请重新扫描后再改名。");
+        snapshot[key] = parseVolumeJson(row[`${key}Json`] as string, "volumeFieldCorrupt", "卷规划字段已损坏，请重新扫描后再改名。");
       }
     }
   }
@@ -85,7 +85,7 @@ export async function writeRenameVersion(tx: Prisma.TransactionClient, novelId: 
   const latest = await tx.volumePlanVersion.findFirst({where: {novelId}, orderBy: {version: "desc"}});
   const id = randomUUID();
   const document = parseVolumeJson<Record<string, unknown> & {volumes?: Array<Record<string, unknown> & {id: string}>}>(
-    content, "卷规划内容已损坏，请重新扫描后再改名。");
+    content, "volumeContentCorrupt", "卷规划内容已损坏，请重新扫描后再改名。");
   document.activeVersionId = id;
   for (const volume of document.volumes ?? []) volume.sourceVersionId = id;
   const nextContent = JSON.stringify(document);

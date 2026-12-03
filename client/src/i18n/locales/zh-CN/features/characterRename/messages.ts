@@ -82,6 +82,10 @@ export default {
   "outlineChanged": "大纲已有新的修改，请重新核对。",
   "outlineVersionChanged": "大纲版本已有变化。",
   "volumeChanged": "卷规划已有新的修改，请重新核对。",
+  "selectionCorrupt": "本次改名的确认选择已损坏，请回退后重新扫描。",
+  "aliasSnapshotCorrupt": "本次改名保存的曾用名快照已损坏，请联系维护或从备份恢复后再回退。",
+  "volumeContentCorrupt": "卷规划内容已损坏，请重新扫描后再改名。",
+  "volumeFieldCorrupt": "卷规划字段已损坏，请重新扫描后再改名。",
 
 
   "chapterResourceTitle": "第 {{order}} 章 · {{title}}",

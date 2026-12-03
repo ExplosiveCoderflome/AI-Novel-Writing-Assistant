@@ -240,7 +240,7 @@ test("character rename preserves identity, author selections, source versions an
       const afterApply = await prisma.characterRenameOperation.findUniqueOrThrow({where: {id}});
       assert.equal(afterApply.status, "partial");
       assert.equal(afterApply.activeNovelId, f.novelId, "corrupt selection keeps occupancy so the author can revert");
-      assert.equal(afterApply.errorUiMessageJson && JSON.parse(afterApply.errorUiMessageJson).key, "characterRename:corruptState");
+      assert.equal(afterApply.errorUiMessageJson && JSON.parse(afterApply.errorUiMessageJson).key, "characterRename:selectionCorrupt");
       await assert.rejects(assertNoCharacterRename(prisma, f.novelId), conflict);
       await revert(f, id);
       assert.equal((await prisma.characterRenameOperation.findUniqueOrThrow({where: {id}})).status, "reverted");
@@ -256,6 +256,7 @@ test("character rename preserves identity, author selections, source versions an
       await assert.rejects(revert(f, blocked), error => conflict(error) && /曾用名快照已损坏/.test(error.message));
       const afterCorruptAliases = await prisma.characterRenameOperation.findUniqueOrThrow({where: {id: blocked}});
       assert.equal(afterCorruptAliases.status, "rolling_back");
+      assert.equal(afterCorruptAliases.errorUiMessageJson && JSON.parse(afterCorruptAliases.errorUiMessageJson).key, "characterRename:aliasSnapshotCorrupt");
       assert.equal(afterCorruptAliases.activeNovelId, null, "corrupt aliases that block revert release the book lock");
       await assertNoCharacterRename(prisma, f.novelId);
     });

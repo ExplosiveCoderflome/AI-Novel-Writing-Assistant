@@ -30,17 +30,17 @@ class RenameLeaseChanged extends AppError {
 /** Persisted rename JSON that cannot be resumed. Set releaseNovelLock when revert is also impossible. */
 class CorruptRenameState extends AppError {
   readonly releaseNovelLock: boolean;
-  constructor(fallback: string, releaseNovelLock = false) {
-    super(fallback, 409, {uiMessage: {key: "characterRename:corruptState", fallback}});
+  constructor(key: "selectionCorrupt" | "aliasSnapshotCorrupt", fallback: string, releaseNovelLock = false) {
+    super(fallback, 409, {uiMessage: {key: `characterRename:${key}`, fallback}});
     this.releaseNovelLock = releaseNovelLock;
   }
 }
 
-function parseOperationJson<T>(value: string, fallback: string, releaseNovelLock = false): T {
+function parseOperationJson<T>(value: string, key: "selectionCorrupt" | "aliasSnapshotCorrupt", fallback: string, releaseNovelLock = false): T {
   try {
     return JSON.parse(value) as T;
   } catch {
-    throw new CorruptRenameState(fallback, releaseNovelLock);
+    throw new CorruptRenameState(key, fallback, releaseNovelLock);
   }
 }
 
@@ -114,7 +114,7 @@ async function writeGroup(tx: Prisma.TransactionClient, operation: CharacterRena
   // selectionJson cannot wedge both apply and revert behind the novel lock.
   const selection = reverting
     ? null
-    : parseOperationJson<CharacterRenameSelection>(operation.selectionJson, "本次改名的确认选择已损坏，请回退后重新扫描。");
+    : parseOperationJson<CharacterRenameSelection>(operation.selectionJson, "selectionCorrupt", "本次改名的确认选择已损坏，请回退后重新扫描。");
   const changes: {item: CharacterRenameItem; next: string; before: string | null}[] = [];
   for (const item of items) {
     const matches = selection ? selectedOccurrences(item, selection) : [];
@@ -222,7 +222,7 @@ export async function executeRename(db: PrismaClient, novelId: string, character
       if (reverting) {
         const current = await tx.character.findUniqueOrThrow({where: {id: characterId}});
         if (current.name !== operation.oldName && current.name !== operation.newName) throw new AppError("角色有新的改名记录，无法覆盖。", 409, {uiMessage: {key: "characterRename:newerRecord", fallback: "角色有新的改名记录，无法覆盖。"}});
-        const baseline = parseOperationJson<string[]>(operation.oldAliasesJson,
+        const baseline = parseOperationJson<string[]>(operation.oldAliasesJson, "aliasSnapshotCorrupt",
           "本次改名保存的曾用名快照已损坏，请联系维护或从备份恢复后再回退。", true);
         const extras = characterAliases(current).filter(name => name !== operation.oldName && name !== operation.newName);
         const aliases = [...new Set([...baseline, ...extras, ...(conflicts ? [operation.newName] : [])])].filter(name => name !== operation.oldName);
