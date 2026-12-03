@@ -222,9 +222,42 @@ test("character rename preserves identity, author selections, source versions an
         const f = await fixture("indexes");
         await prisma.chapter.create({data: {id: "indexed-chapter", novelId: f.novelId, title: "账目", order: 1, content: "林默记账。"}});
         await apply(f, await scan(f));
-        assert.ok(await prisma.ragIndexJob.findFirst({where: {ownerType: "chapter", ownerId: "indexed-chapter", jobType: "upsert"}}));
-        assert.ok(await prisma.ragIndexJob.findFirst({where: {ownerType: "character", ownerId: f.characterId, jobType: "upsert"}}));
+        assert.equal(await prisma.ragIndexJob.count({where: {ownerType: "chapter", ownerId: "indexed-chapter", jobType: "upsert"}}), 1);
+        assert.equal(await prisma.ragIndexJob.count({where: {ownerType: "character", ownerId: f.characterId, jobType: "upsert"}}), 1);
+        assert.equal(await prisma.ragIndexJob.count({where: {ownerType: "novel", ownerId: f.novelId, jobType: "upsert"}}), 1);
+        await revert(f, (await prisma.characterRenameOperation.findFirstOrThrow({where: {novelId: f.novelId}})).id);
+        assert.equal(await prisma.ragIndexJob.count({where: {ownerType: "character", ownerId: f.characterId, jobType: "upsert"}}), 2,
+          "revert queues a second rebuild once, without duplicating the apply batch");
       } finally {ragConfig.enabled = enabled;}
+    });
+    await t.test("corrupt selection can still be reverted; corrupt aliases release the novel lock", async () => {
+      const f = await fixture("corrupt-json");
+      await prisma.chapter.create({data: {id: "corrupt-chapter", novelId: f.novelId, title: "夜班", order: 1, content: "林默记账。"}});
+      const id = await scan(f);
+      // Leave preview so claim cannot rewrite selectionJson from the apply request payload.
+      await prisma.characterRenameOperation.update({where: {id}, data: {status: "partial", selectionJson: "{not-json"}});
+      await assert.rejects(apply(f, id), error => conflict(error) && /确认选择已损坏/.test(error.message));
+      const afterApply = await prisma.characterRenameOperation.findUniqueOrThrow({where: {id}});
+      assert.equal(afterApply.status, "partial");
+      assert.equal(afterApply.activeNovelId, f.novelId, "corrupt selection keeps occupancy so the author can revert");
+      assert.equal(afterApply.errorUiMessageJson && JSON.parse(afterApply.errorUiMessageJson).key, "characterRename:corruptState");
+      await assert.rejects(assertNoCharacterRename(prisma, f.novelId), conflict);
+      await revert(f, id);
+      assert.equal((await prisma.characterRenameOperation.findUniqueOrThrow({where: {id}})).status, "reverted");
+      assert.equal((await character(f)).name, "林默");
+      await assertNoCharacterRename(prisma, f.novelId);
+
+      const blocked = await scan(f);
+      await apply(f, blocked);
+      await prisma.characterRenameOperation.update({where: {id: blocked}, data: {
+        oldAliasesJson: "{bad-aliases", activeNovelId: f.novelId,
+        status: "rolling_back", leaseOwner: null, leaseExpiresAt: null,
+      }});
+      await assert.rejects(revert(f, blocked), error => conflict(error) && /曾用名快照已损坏/.test(error.message));
+      const afterCorruptAliases = await prisma.characterRenameOperation.findUniqueOrThrow({where: {id: blocked}});
+      assert.equal(afterCorruptAliases.status, "rolling_back");
+      assert.equal(afterCorruptAliases.activeNovelId, null, "corrupt aliases that block revert release the book lock");
+      await assertNoCharacterRename(prisma, f.novelId);
     });
     await t.test("chapter exclusions are shared by live planning rows and the new version", async () => {
       const f = await fixture("exclusions");

@@ -27,6 +27,22 @@ const versioned = new Set(["volumePlanVersion", "outlineProject", "outlineBindin
 class RenameLeaseChanged extends AppError {
   constructor() { super("本次改名执行权已有变化，请刷新记录。", 409, {uiMessage: {key: "characterRename:leaseChanged", fallback: "本次改名执行权已有变化，请刷新记录。"}}); }
 }
+/** Persisted rename JSON that cannot be resumed. Set releaseNovelLock when revert is also impossible. */
+class CorruptRenameState extends AppError {
+  readonly releaseNovelLock: boolean;
+  constructor(fallback: string, releaseNovelLock = false) {
+    super(fallback, 409, {uiMessage: {key: "characterRename:corruptState", fallback}});
+    this.releaseNovelLock = releaseNovelLock;
+  }
+}
+
+function parseOperationJson<T>(value: string, fallback: string, releaseNovelLock = false): T {
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    throw new CorruptRenameState(fallback, releaseNovelLock);
+  }
+}
 
 async function queueIndexes(tx: Prisma.TransactionClient, operation: CharacterRenameOperation) {
   if (!ragConfig.enabled) return;
@@ -94,10 +110,14 @@ async function claim(db: PrismaClient, novelId: string, characterId: string, id:
 async function writeGroup(tx: Prisma.TransactionClient, operation: CharacterRenameOperation,
   items: CharacterRenameItem[], reverting: boolean) {
   const first = items[0];
-  const selection = JSON.parse(operation.selectionJson) as CharacterRenameSelection;
+  // Revert restores beforeText and does not need the author selection; keep apply-only so corrupt
+  // selectionJson cannot wedge both apply and revert behind the novel lock.
+  const selection = reverting
+    ? null
+    : parseOperationJson<CharacterRenameSelection>(operation.selectionJson, "本次改名的确认选择已损坏，请回退后重新扫描。");
   const changes: {item: CharacterRenameItem; next: string; before: string | null}[] = [];
   for (const item of items) {
-    const matches = selectedOccurrences(item, selection);
+    const matches = selection ? selectedOccurrences(item, selection) : [];
     let next = reverting ? item.beforeText : replaceOccurrences(item.beforeText, operation.newName, matches);
     const before = reverting ? item.afterText : item.beforeText;
     if (item.model === "volumePlanVersion") {
@@ -171,7 +191,7 @@ async function applyMetadata(db: PrismaClient, operation: CharacterRenameOperati
     }
     const previous = await tx.characterRenameOperation.findFirst({where: {characterId: character.id, metadataAppliedAt: {not: null}}, orderBy: {metadataAppliedAt: "desc"}});
     await tx.characterRenameOperation.update({where: {id: operation.id}, data: {metadataAppliedAt: new Date(Math.max(Date.now(), (previous?.metadataAppliedAt?.getTime() ?? 0) + 1))}});
-    await queueIndexes(tx, operation);
+    // RAG rebuild is queued once in the final success transaction (apply or revert).
   }, transactionOptions);
 }
 
@@ -202,7 +222,8 @@ export async function executeRename(db: PrismaClient, novelId: string, character
       if (reverting) {
         const current = await tx.character.findUniqueOrThrow({where: {id: characterId}});
         if (current.name !== operation.oldName && current.name !== operation.newName) throw new AppError("角色有新的改名记录，无法覆盖。", 409, {uiMessage: {key: "characterRename:newerRecord", fallback: "角色有新的改名记录，无法覆盖。"}});
-        const baseline = JSON.parse(operation.oldAliasesJson) as string[];
+        const baseline = parseOperationJson<string[]>(operation.oldAliasesJson,
+          "本次改名保存的曾用名快照已损坏，请联系维护或从备份恢复后再回退。", true);
         const extras = characterAliases(current).filter(name => name !== operation.oldName && name !== operation.newName);
         const aliases = [...new Set([...baseline, ...extras, ...(conflicts ? [operation.newName] : [])])].filter(name => name !== operation.oldName);
         await tx.character.update({where: {id: characterId}, data: {name: operation.oldName, aliasesJson: JSON.stringify(aliases)}});
@@ -219,8 +240,11 @@ export async function executeRename(db: PrismaClient, novelId: string, character
         activeNovelId: null, leaseOwner: null, leaseExpiresAt: null, error: null, errorUiMessageJson: null}});
     }, transactionOptions);
   } catch (error) {
+    // Ordinary interruptions keep activeNovelId so the author must resume/revert from the character page.
+    // Only corrupt state that also blocks revert releases the novel lock; selectionJson corruption stays occupied for revert.
     await db.characterRenameOperation.updateMany({where: {id, leaseOwner: owner}, data: {
       status: reverting ? "rolling_back" : "partial", leaseOwner: null, leaseExpiresAt: null,
+      ...(error instanceof CorruptRenameState && error.releaseNovelLock ? {activeNovelId: null} : {}),
       ...(error instanceof AppError ? savedFailure(error) : {error: "本次姓名修改中断，可从角色资料继续或回退。",
         errorUiMessageJson: saveRenameUiMessage({key: "characterRename:interrupted"})}),
     }});

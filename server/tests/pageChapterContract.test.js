@@ -72,6 +72,20 @@ test('blank confirmed fields fall through in order; an absent contract leaves ev
   }
 });
 
+test('stateGoal.targetConflicts stay planner reference and never harden into chapterMission.mustAdvance',()=>{
+  const conflict='continuity/CONT_INJURY_CAUSE';
+  const pkg=context();
+  pkg.plan.mustAdvance=['交代押送与交接过程'];
+  pkg.chapterStateGoal={summary:'旧状态目标',targetConflicts:[conflict],targetRelationships:[],targetPayoffs:[],protectedSecrets:[]};
+  const preview=buildChapterPromptContract(pkg);
+  const write=buildChapterWriteContext({bookContract:buildBookContractContext({title:'测试'}),macroConstraints:null,volumeWindow:null,contextPackage:pkg});
+  assert.deepEqual(preview.chapterMission.mustAdvance,['交代押送与交接过程']);
+  assert.deepEqual(write.chapterMission.mustAdvance,['交代押送与交接过程']);
+  assert.ok(!preview.chapterMission.mustAdvance.includes(conflict));
+  assert.ok(!write.chapterMission.mustAdvance.includes(conflict));
+  assert.deepEqual(write.chapterStateGoal.targetConflicts,[conflict]);
+});
+
 test('only an adopted chapter or latest assisted approval can authorize active page fields',async()=>{
   assert.equal((await readConfirmedPageChapter(database(),'n','c')).purpose,'页面目标');
   assert.equal(await readConfirmedPageChapter(database({bound:false}),'n','c'),null,'unbound full autopilot retains the old chain');
