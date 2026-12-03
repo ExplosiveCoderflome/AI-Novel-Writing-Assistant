@@ -248,6 +248,7 @@ export function buildChapterMissionContext(
     planRole: contextPackage.plan?.planRole ?? null,
     hookTarget: compactText(contextPackage.plan?.hookTarget, "Leave a fresh tension point at the ending."),
     mustAdvance: sanitizeCreativeMustAdvanceItems(takeUnique([
+      ...(stateGoal?.targetConflicts ?? []),
       ...(contextPackage.plan?.mustAdvance ?? []),
     ], 5)),
     mustPreserve: takeUnique([

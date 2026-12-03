@@ -69,7 +69,7 @@ export async function assertPageContractSynchronized(db: SyncDb, novelId: string
   if (receipt && (receipt.status !== "succeeded" || (plan && receipt.contentHash !== pageContractHash(plan)
       && receipt.contentHash !== hash([plan.purpose ?? null, plan.summary, plan.exclusiveEvent ?? null, plan.endingState ?? null]))
     || (execution && JSON.parse(receipt.metadataJson || "{}").executionHash !== executionHash(execution)))) {
-    throw new AppError("本章规划要求有修改，任务单与场景卡需重新同步。请返回章节规划重新准备并同步后再写作。", 409);
+    throw new AppError("本章剧情目标、概要、核心事件、结尾状态或下章入口有修改，任务单与场景卡需重新同步。请返回章节规划重新准备并同步后再写作。", 409);
   }
 }
 
