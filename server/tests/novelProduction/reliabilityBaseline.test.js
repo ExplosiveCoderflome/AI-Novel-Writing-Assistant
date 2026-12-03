@@ -37,6 +37,7 @@ function gateHarness() {
 
 function backgroundHarness() {
   const { ChapterArtifactBackgroundSyncService } = loadRuntimeSource("ChapterArtifactBackgroundSyncService.ts", {
+    "../../../modules/novel/characters/renaming": { assertNoCharacterRename: async () => {} },
     "../../../db/prisma": { prisma: {
       chapter: { findFirst: async () => ({ id: "c", order: 1, title: "Chapter", content: "draft" }) },
       chapterArtifactSyncCheckpoint: { findUnique: async () => null, upsert: async () => ({}) },

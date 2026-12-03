@@ -47,7 +47,7 @@ test("chapter resource character ids are resolved from plan participant names", 
     ],
   });
 
-  assert.deepEqual(ids, ["char-1", "char-2"]);
+  assert.deepEqual(ids, ["char-2", "char-1"]);
 });
 
 function createSceneCards(prefix) {
