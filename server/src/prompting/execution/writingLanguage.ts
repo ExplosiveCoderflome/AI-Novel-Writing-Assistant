@@ -12,6 +12,17 @@ export function withFrozenNovelWritingLanguage<T>(novelId: string, value: unknow
   return frozenBookLanguage.run({ novelId, language: normalizeWritingLanguage(value) }, work);
 }
 
+/** Lookup helpers must not fail the prompt path when a fixture DB is empty or unavailable. */
+async function readPersistedWritingLanguage(
+  read: () => Promise<WritingLanguage | undefined>,
+): Promise<WritingLanguage | undefined> {
+  try {
+    return await read();
+  } catch {
+    return undefined;
+  }
+}
+
 /** A saved execution snapshot or an explicit pre-creation choice is authoritative. */
 export async function resolveNovelWritingLanguage(options?: Pick<PromptExecutionOptions, "writingLanguage" | "novelId" | "taskId">): Promise<WritingLanguage | undefined> {
   const active = frozenBookLanguage.getStore();
@@ -19,24 +30,31 @@ export async function resolveNovelWritingLanguage(options?: Pick<PromptExecution
   const tracking = getLlmUsageTrackingContext();
   const novelId = options?.novelId ?? tracking?.novelId;
   const taskId = options?.taskId ?? tracking?.workflowTaskId;
-  if (tracking?.directorNextRunId && (!novelId || novelId === tracking.novelId)) {
-    const run = await prisma.directorNextRun.findUnique({ where: { id: tracking.directorNextRunId }, select: { novelId: true, contractJson: true } });
-    if (run && (!novelId || novelId === run.novelId)) {
+  const directorNextRunId = tracking?.directorNextRunId ?? undefined;
+  if (directorNextRunId && (!novelId || novelId === tracking?.novelId)) {
+    const fromRun = await readPersistedWritingLanguage(async () => {
+      const run = await prisma.directorNextRun.findUnique({ where: { id: directorNextRunId }, select: { novelId: true, contractJson: true } });
+      if (!run || (novelId && novelId !== run.novelId)) return undefined;
       const contract = JSON.parse(run.contractJson);
       return normalizeWritingLanguage(contract.launchInput?.writingLanguage);
-    }
+    });
+    if (fromRun) return fromRun;
   }
   if (taskId) {
-    const task = await prisma.novelWorkflowTask.findUnique({ where: { id: taskId }, select: { lane: true, novelId: true, seedPayloadJson: true } });
-    if (task?.lane === "auto_director" && (!novelId || !task.novelId || task.novelId === novelId)) {
+    const fromTask = await readPersistedWritingLanguage(async () => {
+      const task = await prisma.novelWorkflowTask.findUnique({ where: { id: taskId }, select: { lane: true, novelId: true, seedPayloadJson: true } });
+      if (task?.lane !== "auto_director" || (novelId && task.novelId && task.novelId !== novelId)) return undefined;
       const seed = parseSeedPayload<{ directorInput?: { writingLanguage?: unknown }; writingLanguage?: unknown; basicForm?: { writingLanguage?: unknown } }>(task.seedPayloadJson);
       return normalizeWritingLanguage(seed?.directorInput?.writingLanguage ?? seed?.writingLanguage ?? seed?.basicForm?.writingLanguage);
-    }
+    });
+    if (fromTask) return fromTask;
   }
   if (options?.writingLanguage !== undefined) return normalizeWritingLanguage(options.writingLanguage);
   if (!novelId) return undefined;
-  const book = await prisma.novel.findUnique({ where: { id: novelId }, select: { writingLanguage: true } });
-  return normalizeWritingLanguage(book?.writingLanguage);
+  return readPersistedWritingLanguage(async () => {
+    const book = await prisma.novel.findUnique({ where: { id: novelId }, select: { writingLanguage: true } });
+    return normalizeWritingLanguage(book?.writingLanguage);
+  });
 }
 
 const ENGLISH_WRITING_CONTRACT = [

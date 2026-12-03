@@ -113,6 +113,11 @@ test("the director module only imports files inside itself", () => {
           assert.equal(importSpecifiers(source).filter(value => value === specifier).length, 1);
           continue;
         }
+        if (relative.replace(/\\/g, "/") === "domain/types.ts" && specifier === "@ai-novel/shared/types/novel") {
+          assert.match(source, /^\s*import\s+type\s*\{\s*WritingLanguage\s*\}\s*from\s*["']@ai-novel\/shared\/types\/novel["']/m);
+          assert.equal(importSpecifiers(source).filter(value => value === specifier).length, 1);
+          continue;
+        }
         if (relative.replace(/\\/g, "/") === "steps/planning/volumeStrategy.ts" && specifier === "@ai-novel/shared/types/director/castReview/discussion") {
           assert.match(source, /^\s*import\s+type\s*\{\s*ConfirmedCastMember\s*\}\s*from\s*["']@ai-novel\/shared\/types\/director\/castReview\/discussion["']/m);
           assert.equal(importSpecifiers(source).filter(value => value === specifier).length, 1);

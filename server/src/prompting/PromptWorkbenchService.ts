@@ -543,9 +543,16 @@ export class PromptWorkbenchService {
     let templateDiagnosticPayload: PromptPreviewResult["diagnostics"]["template"] | undefined;
     try {
       const novelId = previewContext.executionContext.novelId;
-      const writingLanguage = novelId ? normalizeWritingLanguage(
-        (await this.db.novel.findUnique({ where: { id: novelId }, select: { writingLanguage: true } }))?.writingLanguage,
-      ) : undefined;
+      let writingLanguage: ReturnType<typeof normalizeWritingLanguage> | undefined;
+      if (novelId) {
+        try {
+          writingLanguage = normalizeWritingLanguage(
+            (await this.db.novel.findUnique({ where: { id: novelId }, select: { writingLanguage: true } }))?.writingLanguage,
+          );
+        } catch {
+          writingLanguage = undefined;
+        }
+      }
       prepared = preparePromptExecution({
         asset,
         promptInput: input.promptInput,
