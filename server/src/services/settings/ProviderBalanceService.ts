@@ -1,5 +1,6 @@
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { PROVIDERS } from "../../llm/providers";
+import { modelFetch } from "./modelProxy";
 
 export type ProviderBalanceStatusKind = "available" | "missing_api_key" | "unsupported" | "error";
 
@@ -99,7 +100,7 @@ async function fetchJson(url: string, init: RequestInit): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
   try {
-    const response = await fetch(url, {
+    const response = await modelFetch(url, {
       ...init,
       signal: controller.signal,
     });

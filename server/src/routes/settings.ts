@@ -72,6 +72,7 @@ import {
 } from "../services/settings/worldGeneration/timeoutSettings";
 import { registerCustomProviderRoutes } from "./settings/customProviderRoutes";
 import { registerLLMSelectionRoutes } from "./settings/llmSelectionRoutes";
+import { registerModelProxyRoutes } from "./settings/modelProxyRoutes";
 import {registerChapterBudgetSettingsRoutes} from "./settings/chapterBudgetRoutes";
 
 const router = Router();
@@ -358,6 +359,7 @@ registerCustomProviderRoutes(router);
 registerModelCompatibilityRoutes(router);
 registerInvocationHistoryRoutes(router);
 registerLLMSelectionRoutes(router);
+registerModelProxyRoutes(router);
 registerChapterBudgetSettingsRoutes(router);
 
 router.get("/style-engine-runtime", async (_req, res, next) => {

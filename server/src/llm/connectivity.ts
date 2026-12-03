@@ -313,7 +313,8 @@ async function testConnection(input: {
   let structured: LLMConnectivityStatus | null = null;
   if (probeMode === "plain" || probeMode === "both") {
     for (const requestProtocol of getProtocolCandidates(input.requestProtocol)) {
-      plain = await testPlainConnection({ ...input, requestProtocol });
+      const result = await testPlainConnection({ ...input, requestProtocol });
+      if (!plain || result.ok) plain = result;
       if (plain.ok) {
         break;
       }
@@ -328,7 +329,8 @@ async function testConnection(input: {
         requestProtocol,
         preferred: input.structuredResponseFormat,
       })) {
-        structured = await testStructuredConnection({ ...input, requestProtocol, structuredResponseFormat });
+        const result = await testStructuredConnection({ ...input, requestProtocol, structuredResponseFormat });
+        if (!structured || result.ok) structured = result;
         if (structured.ok) {
           break;
         }
