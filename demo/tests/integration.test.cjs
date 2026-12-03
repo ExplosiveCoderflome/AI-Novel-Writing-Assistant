@@ -166,6 +166,10 @@ async function assertUnconfigured(runtime, visitor) {
 
 async function assertReadable(runtime, visitor, fixture, other) {
   assert.deepEqual(await novelTitles(runtime, visitor), [fixture.title]);
+  for (const route of ["/api/style-profiles", "/api/style-templates", "/api/style-bindings",
+    "/api/anti-ai-rules", "/api/anti-ai-rules/effective"]) {
+    await jsonOk(await request(runtime, route, visitor.cookie));
+  }
   const novel = await jsonOk(await request(runtime, "/api/novels/same-novel", visitor.cookie));
   assert.equal(novel.title, fixture.title);
   const shelf = await jsonOk(await request(runtime, "/api/novels/same-novel/simple-shelf", visitor.cookie));

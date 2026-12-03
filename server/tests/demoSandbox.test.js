@@ -53,7 +53,10 @@ test("demo bootstrap confines SQLite, generated files, logs and the model endpoi
 test("demo exposes the writing flow and sanitized model selection", async t => {
   applyEnv(t);
   for (const [method, path] of [["POST","/novels"], ["POST","/creation-studio/confirm"], ["PUT","/novels/book/chapters/c"],
-    ["POST","/director-next/commands"], ["GET","/tasks"], ["POST","/novels/book/export"]]) {
+    ["POST","/director-next/commands"], ["GET","/tasks"], ["POST","/novels/book/export"],
+    ["GET","/style-profiles"], ["GET","/style-templates"], ["GET","/anti-ai-rules"], ["GET","/anti-ai-rules/effective"],
+    ["POST","/style-extractions/from-text"], ["POST","/style-extraction-tasks/from-text"],
+    ["POST","/style-detection/check"], ["POST","/style-detection/rewrite"]]) {
     assert.equal(request(method, path, {text:"https://example.invalid is part of my story"}).forwarded, true);
   }
   const item = request("GET", "/settings/api-keys").data.data[0];
@@ -77,6 +80,26 @@ test("demo rejects private administration, external services and request-supplie
   assert.equal(request("POST", "/novels", {metadata:[{baseURL:"https://example.invalid"}]}).code,403);
   assert.equal(request("POST", "/novels", {}, {apiKey:"arbitrary"}).code,403);
 });
+test("read-only demo reads style assets without attempting seed writes", async t => {
+  applyEnv(t);
+  process.env.AI_NOVEL_DEMO_READ_ONLY = "true";
+  t.after(() => { delete process.env.AI_NOVEL_DEMO_READ_ONLY; });
+  for (const path of ["/style-profiles", "/style-templates", "/anti-ai-rules", "/anti-ai-rules/effective", "/style-bindings"]) {
+    assert.equal(request("GET", path).forwarded, true);
+  }
+  for (const path of ["/style-extractions/from-text", "/style-extraction-tasks/from-text",
+    "/style-detection/check", "/style-detection/rewrite"]) {
+    assert.equal(request("POST", path).code, 412);
+  }
+  const {ensureSystemResourceStarterData, seedStyleEngineStarterData} = require("../dist/services/bootstrap/SystemResourceBootstrapService");
+  const expected = {styleTemplatesCreated: 0, styleTemplatesUpdated: 0, antiAiRulesCreated: 0,
+    antiAiRulesUpdated: 0, styleProfilesCreated: 0, styleProfilesUpdated: 0};
+  assert.deepEqual(await seedStyleEngineStarterData(), expected);
+  assert.deepEqual(await ensureSystemResourceStarterData(), {
+    genresCreated: 0, genresUpdated: 0, storyModesCreated: 0, storyModesUpdated: 0, ...expected,
+  });
+});
+
 test("paused work can go idle and an in-flight model request holds the sandbox", async t => {
   applyEnv(t);
   const end = trackDemoModelRequest();
