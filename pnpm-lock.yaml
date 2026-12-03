@@ -7895,6 +7895,7 @@ snapshots:
       langchain: 1.6.7(@langchain/core@1.5.0(openai@7.62.0(@aws-sdk/credential-provider-node@3.972.98)(@smithy/signature-v4@5.7.5)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(openai@7.62.0(@aws-sdk/credential-provider-node@3.972.98)(@smithy/signature-v4@5.7.5)(ws@8.23.0)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(ws@8.23.0)
       morgan: 1.12.1
       sharp: 0.35.5(@types/node@25.9.9)
+      undici: 7.30.3
       zod: 4.6.7
     transitivePeerDependencies:
       - '@arcjet/redact'
