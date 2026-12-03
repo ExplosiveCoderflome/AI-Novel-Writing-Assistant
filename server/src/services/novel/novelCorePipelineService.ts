@@ -24,6 +24,7 @@ import {
 } from "./production/executionLease";
 import { directorIssuePolicyService, loadDirectorIssueTaskContext } from "./director/issues";
 import { rejectLegacyManuscriptWrite } from "../../modules/novel/manuscript/application/ManuscriptIsolation";
+import { withoutExecutionSignal } from "../../platform/runtime/execution";
 
 export { buildPipelineCurrentItemLabel, buildPipelineStageProgress } from "./pipelineJobState";
 
@@ -35,6 +36,9 @@ export class NovelCorePipelineService {
   constructor(private readonly assertOwner = assertDirectorPipelineOwner) {}
   private static readonly activeJobIds = new Set<string>();
   private static readonly startLocks = new Set<string>();
+  static isJobActiveInProcess(jobId: string): boolean {
+    return NovelCorePipelineService.activeJobIds.has(jobId);
+  }
   private readonly chapterRuntimeCoordinator = new ChapterRuntimeCoordinator();
   private readonly pipelineExecutor = new NovelPipelineExecutor(this.chapterRuntimeCoordinator);
   private readonly pipelineExecutionLeases = new PipelineExecutionLeaseService();
@@ -654,7 +658,7 @@ export class NovelCorePipelineService {
       return;
     }
     NovelCorePipelineService.activeJobIds.add(jobId);
-    void this.executePipeline(jobId, novelId, options)
+    void withoutExecutionSignal(() => this.executePipeline(jobId, novelId, options))
       .catch(() => {
         // 防止后台任务未处理拒绝导致进程不稳定
       })
