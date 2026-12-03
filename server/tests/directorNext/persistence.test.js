@@ -25,7 +25,7 @@ const databaseUrl = process.env.DIRECTOR_NEXT_DATABASE_URL;
 const databasePath = databaseUrl.slice("file:".length);
 const raw = new Database(databasePath);
 const migrationRoot = path.join(serverRoot, "src/prisma/migrations.sqlite");
-for (const name of fs.readdirSync(migrationRoot).filter((entry) => entry.startsWith("20261001")).sort()) {
+for (const name of fs.readdirSync(migrationRoot).filter((entry) => fs.existsSync(path.join(migrationRoot, entry, "migration.sql"))).sort()) {
   raw.exec(fs.readFileSync(path.join(migrationRoot, name, "migration.sql"), "utf8"));
 }
 raw.close();
