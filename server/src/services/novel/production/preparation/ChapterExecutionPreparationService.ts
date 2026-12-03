@@ -8,6 +8,7 @@ import { ChapterRouteWindowService } from "../../planning/ChapterRouteWindowServ
 import type { ChapterRuntimeRequestInput } from "../../runtime/chapterRuntimeSchema";
 import { NovelVolumeService } from "../../volume/NovelVolumeService";
 import { chapterTimelineFinalizationService } from "../../runtime/ChapterTimelineFinalizationService";
+import { assertPageContractSynchronized } from "../../volume/pageContract";
 
 export interface ChapterExecutionPreparationResult {
   status: "ready";
@@ -83,7 +84,10 @@ export function createChapterExecutionPreparationService(input: {
   });
   return new ChapterExecutionPreparationService({
     hasConfirmedExecutionContract: (novelId, runId, chapterId) => hasConfirmedExecutionContract(prisma, novelId, runId, chapterId),
-    assertChapterWriteAllowed: (novelId) => rejectLegacyManuscriptWrite(prisma, novelId),
+    assertChapterWriteAllowed: async (novelId, chapterId) => {
+      await rejectLegacyManuscriptWrite(prisma, novelId);
+      await assertPageContractSynchronized(prisma, novelId, chapterId);
+    },
     ensureTimelineReady: (novelId, chapterId, request) => chapterTimelineFinalizationService.ensureBeforeGeneration({ novelId, chapterId, request }),
     chapterPlanJITService,
     planner: plannerService,

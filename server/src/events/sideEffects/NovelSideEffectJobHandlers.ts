@@ -1,3 +1,4 @@
+import {characterRenameBoundary} from "../../modules/novel/characters/renaming";
 import { manualChapterSyncService, type ManualChapterSyncPayload } from "../../services/novel/chapterEditor/synchronization";
 import type { NovelSideEffectJob } from "@prisma/client";
 import { getSharedNovelServices } from "../../services/novel/application/sharedNovelServices";
@@ -46,6 +47,7 @@ export class NovelSideEffectJobHandlers {
   ) {}
 
   async execute(job: NovelSideEffectJob): Promise<void | {deferUntil: Date}> {
+    if (job.novelId && await characterRenameBoundary(prisma, job.novelId)) return {deferUntil: new Date(Date.now() + 5_000)};
     switch (job.jobType) {
       case "novel.deletedFiles": {
         await finishNovelDeletion(parsePayload(job));

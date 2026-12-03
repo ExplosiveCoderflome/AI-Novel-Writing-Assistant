@@ -1,11 +1,59 @@
 import { randomUUID } from "node:crypto";
+import { explainModelError } from "@ai-novel/shared/errors";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
 import { AppError } from "../../../../middleware/errorHandler";
+import { extractStructuredOutputErrorCategory, StructuredOutputError } from "../../../../llm/structuredOutput";
 import { outlineImportParsePrompt } from "../../../../prompting/prompts/outline/outline.prompts";
 import { validateOutlineDocument, createEmptyOutlineDocument } from "../domain/outlineDocument";
 import { applyOutlineImportEdits } from "../domain/outlineImportEdits";
 import { OutlineRepository } from "../infrastructure/OutlineRepository";
 import { importOutlineJson } from "./OutlineTransferService";
+
+function errorChain(error: unknown, depth = 0): { messages: string[]; codes: string[]; names: string[] } {
+  if (!error || depth > 4 || typeof error !== "object") return { messages: [], codes: [], names: [] };
+  const value = error as { message?: unknown; code?: unknown; name?: unknown; cause?: unknown };
+  const nested = errorChain(value.cause, depth + 1);
+  return {
+    messages: [...(typeof value.message === "string" ? [value.message] : []), ...nested.messages],
+    codes: [...(typeof value.code === "string" ? [value.code] : []), ...nested.codes],
+    names: [...(typeof value.name === "string" ? [value.name] : []), ...nested.names],
+  };
+}
+
+function isRequestBodyTooLarge(error: unknown): boolean {
+  return !!error && typeof error === "object" && "type" in error
+    && (error as { type?: unknown }).type === "entity.too.large";
+}
+
+function mapImportPromptFailure(error: unknown, chunkIndex: number, chunkCount: number): AppError {
+  // Issue #308 has an empty body and no reproduction evidence; these mappings
+  // improve preview failure observability without claiming the reporter's case was reproduced.
+  const part = `第 ${chunkIndex} 片（共 ${chunkCount} 片）`;
+  const modelError = explainModelError(error);
+  if (modelError) return new AppError(`大纲导入解析${part}失败。${modelError.title}。${modelError.description}`,
+    modelError.code === "model_request_timeout" ? 504 : 502);
+  const chain = errorChain(error);
+  const evidence = error instanceof StructuredOutputError ? error.diagnostics.response : undefined;
+  const category = error instanceof StructuredOutputError
+    ? error.category
+    : extractStructuredOutputErrorCategory(chain.messages.join(" "));
+  const signals = `${chain.messages.join(" ")} ${chain.codes.join(" ")} ${chain.names.join(" ")}`;
+
+  if (evidence?.failureReason === "timeout" || /timed?\s*out|timeout|ETIMEDOUT|ESOCKETTIMEDOUT/i.test(signals)) {
+    return new AppError(`大纲导入解析${part}等待模型响应超时，请重试或缩短文本后再试。`, 504);
+  }
+  if (category === "transport_error" || evidence?.failureReason === "network"
+    || /connection|fetch failed|ECONNRESET|ENOTFOUND|EAI_AGAIN|socket hang up|tls|transport/i.test(signals)) {
+    return new AppError(`大纲导入解析${part}连接模型服务失败，请检查网络或稍后重试。`, 502);
+  }
+  if (category === "model_unavailable") {
+    return new AppError(`大纲导入解析${part}所用模型暂不可用或额度不足，请检查模型设置后重试。`, 502);
+  }
+  if (category || /schema|json|parse|structured output|结构化输出|格式校验/i.test(signals)) {
+    return new AppError(`大纲导入解析${part}未能生成有效的结构化结果，请检查文本内容或更换模型后重试。`, 400);
+  }
+  return new AppError(`大纲导入解析${part}失败，请稍后重试。`, 500);
+}
 
 interface ImportNode {
   clientRef: string;
@@ -66,6 +114,15 @@ function countCoveredLength(coverage: SourceCoverage[]) {
 export class OutlineImportPreviewService {
   constructor(private readonly repository: OutlineRepository, private readonly ttlMs = 15 * 60_000) {}
   async preview(userId: string, title: string, text: string, format: "markdown" | "text") {
+    try {
+      return await this.previewInternal(userId, title, text, format);
+    } catch (error) {
+      if (error instanceof AppError || isRequestBodyTooLarge(error)) throw error;
+      throw new AppError("大纲导入预览失败，请检查文本格式或稍后重试。", 500);
+    }
+  }
+
+  private async previewInternal(userId: string, title: string, text: string, format: "markdown" | "text") {
     // A leading book heading belongs to the story, not the volume tree. Keep
     // character offsets intact so source coverage remains verifiable.
     const heading = format === "markdown" ? /^(?:\uFEFF)?\s*# ([^\r\n]+?)[ \t]*#*[ \t]*(?=\r?\n|$)/.exec(text) : null;
@@ -77,8 +134,13 @@ export class OutlineImportPreviewService {
     const fragments = parseText.match(/[\s\S]{1,12000}/g) ?? [];
     const outputs: Array<{ nodes: ImportNode[]; unclassifiedFragments: string[] }> = [];
     for (let index = 0; index < fragments.length; index++) {
-      const { output } = await runStructuredPrompt({ asset: outlineImportParsePrompt, promptInput: { text: fragments[index], format, chunkIndex: index + 1, chunkCount: fragments.length } });
-      outputs.push(output);
+      try {
+        const { output } = await runStructuredPrompt({ asset: outlineImportParsePrompt, promptInput: { text: fragments[index], format, chunkIndex: index + 1, chunkCount: fragments.length } });
+        outputs.push(output);
+      } catch (error) {
+        if (error instanceof AppError || isRequestBodyTooLarge(error)) throw error;
+        throw mapImportPromptFailure(error, index + 1, fragments.length);
+      }
     }
 
     const nodes = outputs.flatMap((output, chunkIndex) => output.nodes.map(node => ({ node, chunkIndex })));
@@ -143,7 +205,11 @@ export class OutlineImportPreviewService {
       if (node.nodeType === "payoff") document.payoffs.push({ nodeId, title: node.title, kind: "other", setupDescription: node.summary, payoffDescription: "", setupChapterNodeIds: [], payoffChapterNodeIds: [], relatedNodeIds: [] });
       if (node.nodeType === "fact") document.facts.push({ nodeId, title: node.title, content: node.summary, scope: { type: "story" }, relatedNodeIds: [], immutable: false });
     }
-    validateOutlineDocument(document);
+    try {
+      validateOutlineDocument(document);
+    } catch {
+      throw new AppError("导入解析结果未能组成有效的大纲文档，请调整原文的卷章层级后重试。", 400);
+    }
 
     const token = randomUUID();
     const unclassified = outputs.flatMap(output => output.unclassifiedFragments);

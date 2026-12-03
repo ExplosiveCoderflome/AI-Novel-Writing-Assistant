@@ -19,10 +19,7 @@ const serverRoot = path.join(repoRoot, "server");
 const Database = require(require.resolve("better-sqlite3", { paths: [serverRoot] }));
 const databasePath = process.env.DATABASE_URL.slice("file:".length);
 const raw = new Database(databasePath);
-const migrationRoot = path.join(serverRoot, "src/prisma/migrations.sqlite");
-for (const name of fs.readdirSync(migrationRoot).filter((name) => name.startsWith("20261001")).sort()) {
-  raw.exec(fs.readFileSync(path.join(migrationRoot, name, "migration.sql"), "utf8"));
-}
+raw.exec(require(path.join(serverRoot, "tests/production/persistence/sqliteFixture.cjs")).fullSchemaSql());
 raw.close();
 const { prisma } = require(path.join(serverRoot, "dist/db/prisma"));
 const { PrismaRunRepository, PrismaCommandRepository } = require(path.join(serverRoot, "dist/modules/director/infrastructure"));
@@ -30,6 +27,7 @@ const { CommandService } = require(path.join(serverRoot, "dist/modules/director/
 const { contract } = require(path.join(serverRoot, "tests/directorNext/fixtures"));
 
 (async () => {
+  await prisma.novel.create({data: {id: "novel-1", title: "测试小说"}});
   let sequence = 0;
   const runRepository = new PrismaRunRepository(prisma);
   const commandRepository = new PrismaCommandRepository(prisma);

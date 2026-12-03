@@ -13,6 +13,7 @@ export class UnknownPlanVersionError extends Error {
 }
 
 export interface ProjectionServiceDeps {
+  formatError?: (error: unknown) => string | null;
   factsLoader: Pick<FactsLoader, "load">;
   planRegistry: PlanRegistry;
   artifactTypes?: Readonly<Record<ArtifactType, ArtifactTypeInfo>>;
@@ -38,6 +39,7 @@ export class ProjectionService {
     const artifactTypes = this.deps.resolveArtifactTypes
       ? await this.deps.resolveArtifactTypes({contract, control}) : this.deps.artifactTypes ?? {};
     const view = project({
+      formatError: this.deps.formatError,
       contract,
       control,
       plan,

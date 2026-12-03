@@ -52,6 +52,15 @@ async function book(id, driver) {
   let page = await service.read(auto.contract.runId);
   assert.equal(page.reviews[0].blocking, false);
   assert.deepEqual(page.reviews[0].items.map(i => i.status), ['created', 'merged', 'pending']);
+
+  const aliasBook = await book('alias', 'assisted');
+  await prisma.character.create({data: {id: 'renamed', novelId: 'alias', name: '林一', aliasesJson: '["青禾"]', role: '主角'}});
+  const oldNameOutput = output([{proposedName: '青禾', identityDecision: 'create', decisionReason: '正文出现', evidence: ['青禾推门而入']}]);
+  oldNameOutput.factionUpdates = [{characterName: '青禾', factionLabel: '药铺', confidence: .9}];
+  const aliasMapped = await service.prepare(aliasBook.input, oldNameOutput);
+  assert.equal(aliasMapped.factionUpdates[0].characterName, '林一');
+  assert.equal(await prisma.characterCandidate.count({where: {novelId: 'alias'}}), 0);
+  assert.equal(await prisma.character.count({where: {novelId: 'alias'}}), 1);
   assert.equal(await prisma.characterCandidate.count({where: {novelId: 'auto', status: 'pending'}}), 0, 'V1 pending queue cannot consume V2 candidates');
   const {CharacterDynamicsMutationService} = load('services/novel/dynamics/CharacterDynamicsMutationService');
   await assert.rejects(new CharacterDynamicsMutationService({}).confirmCandidate('auto', page.reviews[0].items[2].id, {}), /V2/);
@@ -112,6 +121,33 @@ async function book(id, driver) {
   await service.resolve('uncertain-later', {reviewId: olderReview.id, revision: 0, contentHash: olderReview.contentHash,
     decisions: [{candidateId: olderReview.items[0].id, action: 'ignore'}]});
   assert.equal((await service.read('uncertain-later')).reviews.length, 0);
+  // #303: editing chapter text while paused at the character gate must not dead-end resume.
+  const edited = await book('edited', 'assisted');
+  let staleReviewId;
+  await assert.rejects(service.prepare(edited.input, output([create])), error => {
+    assert.ok(error instanceof CharacterCandidateReviewRequiredError); staleReviewId = error.reviewId; return true;
+  });
+  await prisma.generationJob.create({data: {id: 'edited-job', novelId: 'edited', startOrder: 1, endOrder: 2, status: 'queued', pendingManualRecovery: true,
+    payload: JSON.stringify({directorNext: {runId: edited.contract.runId, decisions: [], pendingCharacterReviewId: staleReviewId}})}});
+  await prisma.directorNextEvent.create({data: {id: 'edited-binding', runId: edited.contract.runId, seq: 1, type: 'chapter_batch_job', payloadJson: JSON.stringify({jobId: 'edited-job'})}});
+  // Author edits the chapter text; manual sync re-prepares candidates for the new content.
+  const editedContent = content + '作者补了一句。';
+  await prisma.chapter.update({where: {id: edited.input.chapterId}, data: {content: editedContent}});
+  let freshReviewId;
+  await assert.rejects(service.prepare({...edited.input, content: editedContent}, output([create])), error => {
+    assert.ok(error instanceof CharacterCandidateReviewRequiredError); freshReviewId = error.reviewId; return true;
+  });
+  assert.notEqual(freshReviewId, staleReviewId);
+  await prisma.directorNextRunControl.update({where: {runId: edited.contract.runId}, data: {status: 'paused'}});
+  const editedPage = await service.read(edited.contract.runId);
+  assert.equal(editedPage.reviews.length, 1, 'stale review for replaced text must not stay actionable');
+  assert.equal(editedPage.reviews[0].id, freshReviewId);
+  const fresh = editedPage.reviews[0];
+  await service.resolve(edited.contract.runId, {reviewId: freshReviewId, revision: fresh.revision, contentHash: fresh.contentHash,
+    decisions: [{candidateId: fresh.items[0].id, action: 'create'}]});
+  // Resume still references the stale review id, but the current text review is resolved.
+  await prisma.$transaction(tx => resumeBusiness(edited.contract, tx));
+  assert.equal((await prisma.generationJob.findUnique({where: {id: 'edited-job'}})).pendingManualRecovery, false);
   console.log('candidate checks passed');
 } finally {await prisma.$disconnect();}})().catch(error => {console.error(error); process.exitCode = 1;});
 `);

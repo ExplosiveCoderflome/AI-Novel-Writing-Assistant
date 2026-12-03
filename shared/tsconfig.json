@@ -12,5 +12,5 @@
     "incremental": true,
     "tsBuildInfoFile": "dist/.tsbuildinfo"
   },
-  "include": ["*.ts", "types/**/*.ts", "utils/**/*.ts"]
+  "include": ["*.ts", "types/**/*.ts", "utils/**/*.ts", "errors/**/*.ts", "characters/**/*.ts"]
 }

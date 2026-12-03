@@ -3,10 +3,11 @@ export interface LegacyRunReader {list(input: {novelId?: string; limit: number})
 
 /** History only. No old seed, control state adoption, recovery or persistence dependency. */
 export class LegacyRunProjection {
-  constructor(private readonly reader: LegacyRunReader) {}
+  constructor(private readonly reader: LegacyRunReader,
+    private readonly formatError?: (error: unknown) => string | null) {}
   async list(input: {novelId?: string; limit: number}) {
     return (await this.reader.list(input)).map(row => ({runId: row.id, novelId: row.novelId,
-      mode: "history" as const, statusLabel: "历史记录", headline: row.title, detail: row.lastError,
+      mode: "history" as const, statusLabel: "历史记录", headline: row.title, detail: this.formatError?.(row.lastError) ?? row.lastError,
       progressLabel: `历史进度 ${Math.round(row.progress*100)}%`,
       sourceRoute: row.novelId ? `/lab/director/${encodeURIComponent(row.novelId)}` : "/novels",
       directorRoute: row.novelId ? `/lab/director/${encodeURIComponent(row.novelId)}` : "/novels",

@@ -322,6 +322,7 @@ enum CharacterGender {
 }
 
 model Novel {
+  characterRenames CharacterRenameOperation[]
   finalReviewApproval DirectorFinalApproval?
   manuscriptProject ManuscriptProject?
   outlineBookBinding OutlineBookBinding?
@@ -868,6 +869,7 @@ model ChapterArtifactSyncCheckpoint {
 model Character {
   id              String   @id @default(cuid())
   name            String
+  aliasesJson     String   @default("[]")
   role            String
   gender          CharacterGender @default(unknown)
   castRole        String?
@@ -936,6 +938,60 @@ model Character {
 
   @@index([novelId])
   @@index([baseCharacterId])
+}
+
+model CharacterRenameOperation {
+  novel                     Novel @relation(fields: [novelId], references: [id], onDelete: Cascade)
+  id                        String   @id
+  novelId                   String
+  characterId               String
+  activeNovelId             String?  @unique
+  requestId                 String
+  requestHash               String
+  sourceFingerprint         String?
+  mode                      String
+  oldName                   String
+  newName                   String
+  oldAliasesJson            String
+  oldCharacterUpdatedAt     DateTime
+  metadataAppliedAt         DateTime?
+  effectiveFromChapterOrder Int?
+  status                    String   @default("preview")
+  selectionJson             String   @default("{}")
+  warningsJson              String   @default("[]")
+  leaseOwner                String?
+  leaseExpiresAt            DateTime?
+  error                     String?
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+  items                     CharacterRenameItem[]
+
+  @@unique([novelId, requestId])
+  @@index([novelId, characterId, createdAt])
+}
+
+model CharacterRenameItem {
+  id                String   @id
+  operationId       String
+  operation         CharacterRenameOperation @relation(fields: [operationId], references: [id], onDelete: Cascade)
+  model             String
+  entityId          String
+  field             String
+  category          String
+  title             String
+  chapterId         String?
+  chapterOrder      Int?
+  beforeText        String
+  afterText         String?
+  appliedEntityId   String?
+  expectedUpdatedAt DateTime?
+  occurrencesJson   String
+  status            String   @default("pending")
+  error             String?
+  updatedAt         DateTime @updatedAt
+
+  @@unique([operationId, model, entityId, field])
+  @@index([operationId, status, id])
 }
 
 model CharacterMindSnapshot {

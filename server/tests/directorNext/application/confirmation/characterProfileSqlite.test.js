@@ -63,7 +63,7 @@ test("role profile discussion proposes edits to one character, and saving stays 
     assert.equal((await fetch(root + "another/characters/lead/profile")).status, 404);
     assert.ok((await read(root + "another/characters/merchant/profile")).renameBlockedReason);
     const initialProfile = await read(profile);
-    assert.equal(initialProfile.renameBlockedReason, null);
+    assert.match(initialProfile.renameBlockedReason, /修改姓名/);
     const base = initialProfile.fields;
     const request = {requestId: "turn-1", requestText: "把她改名林晓，再补一点经商经历。", base, draft: base};
     assert.equal((await send(conversation + "/turns", "POST", request)).status, 202);
@@ -78,10 +78,10 @@ test("role profile discussion proposes edits to one character, and saving stays 
     assert.equal(receivedInput.asset.id, "novel.director.character_profile_dialogue");
     assert.deepEqual((await read(profile)).fields, base);
     assert.equal((await send(profile, "PATCH", {changes: [rename("林晚", "沈砚舟")]})).status, 409);
-    const changes = suggestions.map(({field, before, value}) => ({field, before, after: value}));
+    const changes = suggestions.filter(item => item.field !== "name").map(({field, before, value}) => ({field, before, after: value}));
     assert.equal((await send(profile, "PATCH", {changes})).status, 200);
     const saved = (await read(profile)).fields;
-    assert.equal(saved.name, "林晓");
+    assert.equal(saved.name, "林晚", "name proposals must use the dedicated rename flow");
     assert.equal(saved.background, "曾替前东家追讨船款。");
     assert.equal(await prisma.characterRelation.count({where: {sourceCharacterId: "lead", targetCharacterId: "ally"}}), 1);
     const gate = await prisma.directorNextRunControl.findUnique({where: {runId: "run"}});

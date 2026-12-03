@@ -36,6 +36,12 @@ export async function getDirectorWorkspace(novelId:string): Promise<ApiResponse<
   }
 }
 
+export async function getChapterContractPreview(novelId:string,chapterId:string) {
+  return (await apiClient.get<ApiResponse<import("@ai-novel/shared/types/director/chapterContract/preview").ChapterContractPreview>>(
+    `/director-next/novels/${encodeURIComponent(novelId)}/chapters/${encodeURIComponent(chapterId)}/contract-preview`,
+    {errorPresentation:"inline"})).data;
+}
+
 export async function getDirectorLedgers(novelId:string):Promise<ApiResponse<DirectorWorkspaceLedgers>> {
   return (await apiClient.get<ApiResponse<DirectorWorkspaceLedgers>>(`/director-next/novels/${encodeURIComponent(novelId)}/ledgers`)).data;
 }

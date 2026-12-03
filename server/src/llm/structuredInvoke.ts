@@ -1,5 +1,6 @@
 import { implicatesStructuredMode, recordFailedMode, runWithInvocationChain, observeInvocationParse } from "./compatibility";
 import { ProductionBudgetExceededError } from "../modules/production/common";
+import { formatModelError } from "@ai-novel/shared/errors";
 import { declarePromptCacheBoundary, getPromptCacheBoundary } from "../platform/llm/cache";
 import { toJSONSchema } from "zod";
 import { randomUUID } from "node:crypto";
@@ -715,7 +716,7 @@ export function summarizeStructuredOutputFailure(input: {
   return {
     category,
     failureCode: `STRUCTURED_OUTPUT_${category.toUpperCase()}`,
-    summary: summaryMap[category],
+    summary: formatModelError(input.error) ?? summaryMap[category],
   };
 }
 

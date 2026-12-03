@@ -14,6 +14,14 @@
       "types": "./dist/imagePrompt.d.ts",
       "default": "./dist/imagePrompt.js"
     },
+    "./errors": {
+      "types": "./dist/errors/index.d.ts",
+      "default": "./dist/errors/index.js"
+    },
+    "./characters": {
+      "types": "./dist/characters/index.d.ts",
+      "default": "./dist/characters/index.js"
+    },
     "./utils/*": {
       "types": "./dist/utils/*.d.ts",
       "default": "./dist/utils/*.js"

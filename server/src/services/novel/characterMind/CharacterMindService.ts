@@ -1,3 +1,4 @@
+import { createCharacterNameIndex } from "@ai-novel/shared/characters";
 import type { CharacterMindSnapshot, CharacterMindSnapshotSource } from "@ai-novel/shared/types/characterMind";
 import { prisma } from "../../../db/prisma";
 import { ChapterArtifactContentVersionError } from "../runtime/artifactSync/contracts";
@@ -20,6 +21,7 @@ type MindGenerationOptions = {
 type CharacterRow = {
   id: string;
   name: string;
+  aliasesJson?: string;
   role: string;
   storyFunction: string | null;
   personality: string | null;
@@ -146,9 +148,9 @@ export class CharacterMindService {
     }
     const characters = await prisma.character.findMany({
       where: { novelId: input.novelId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, aliasesJson: true },
     });
-    const byName = new Map(characters.map((character) => [compact(character.name).replace(/\s+/g, "").toLowerCase(), character]));
+    const byName = createCharacterNameIndex(characters);
     const normalized = input.deltas.flatMap((delta) => {
       const character = byName.get(compact(delta.characterName).replace(/\s+/g, "").toLowerCase());
       return character ? [{ characterId: character.id, snapshot: delta }] : [];
@@ -195,7 +197,7 @@ export class CharacterMindService {
         entrypoint: sourceType,
       },
     });
-    const byName = new Map(context.characters.map((character) => [compact(character.name).replace(/\s+/g, "").toLowerCase(), character]));
+    const byName = createCharacterNameIndex(context.characters);
     const accepted = result.output.snapshots.flatMap((snapshot) => {
       const character = byName.get(compact(snapshot.characterName).replace(/\s+/g, "").toLowerCase());
       return character ? [{ characterId: character.id, snapshot }] : [];
@@ -300,7 +302,7 @@ export class CharacterMindService {
         characters: {
           where: { id: { in: characterIds } },
           select: {
-            id: true, name: true, role: true, storyFunction: true, personality: true, background: true, development: true,
+            id: true, name: true, aliasesJson: true, role: true, storyFunction: true, personality: true, background: true, development: true,
             currentState: true, currentGoal: true, identityLabel: true, factionLabel: true, stanceLabel: true, availability: true,
             outerGoal: true, innerNeed: true, fear: true, wound: true, misbelief: true, secret: true, moralLine: true,
           },

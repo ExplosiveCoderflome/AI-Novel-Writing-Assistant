@@ -19,12 +19,14 @@ interface Props {
   message: string; onMessage: (value: string) => void;
   fieldLabels?: Record<string,string>;
   lockedField?: string;
+  onRenameSuggested?: (name: string) => void;
   onAccept: (changes: ReviewChange<string>[]) => void;
 }
 
-function Suggestions({ proposal, draft, disabled, onAccept, fieldLabels, lockedField }: {
+function Suggestions({ proposal, draft, disabled, onAccept, fieldLabels, lockedField, onRenameSuggested }: {
   fieldLabels: Record<string,string>; proposal: Proposal; draft: Record<string, string>; disabled: boolean; onAccept: Props["onAccept"];
   lockedField?: string;
+  onRenameSuggested?: (name: string) => void;
 }) {
   const [picked, setPicked] = useState(() => new Set(proposal.changes.map(item => item.field)));
   const selectable = proposal.changes.filter(item => item.field !== lockedField && draft[item.field] === item.before);
@@ -47,7 +49,7 @@ function Suggestions({ proposal, draft, disabled, onAccept, fieldLabels, lockedF
         <p className="whitespace-pre-wrap text-muted-foreground">原文　{item.before || "尚未填写"}</p>
         <p className="whitespace-pre-wrap">建议　{item.value}</p>
         <p className="text-sm text-muted-foreground">{item.reason}</p>
-        {locked ? <p className="text-xs">这项资料当前不可修改。</p>
+        {locked ? item.field === "name" && onRenameSuggested ? <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => onRenameSuggested(item.value)}>打开修改姓名</Button> : <p className="text-xs">这项资料当前不可修改。</p>
           : !available && <p className="text-xs">{accepted ? "已加入编辑稿" : "这项编辑稿有变化，可以按新稿继续讨论。"}</p>}
       </div>;
     })}
@@ -95,7 +97,7 @@ function presentation(scope: Scope, version: number | undefined, title: string) 
   };
 }
 
-export function ReviewDiscussion({ novelId, runId, version, subject, scope, base, draft, fieldLabels = labels, lockedField, disabled, message, onMessage, onAccept }: Props) {
+export function ReviewDiscussion({ novelId, runId, version, subject, scope, base, draft, fieldLabels = labels, lockedField, onRenameSuggested, disabled, message, onMessage, onAccept }: Props) {
   const config = presentation(scope, version, subject.title);
   const root = `/director-next/novels/${encodeURIComponent(novelId)}`;
   const url = scope.type === "character_profile" ? directorCharacterProfilePath(novelId, subject.id) + "/conversation"
@@ -115,6 +117,6 @@ export function ReviewDiscussion({ novelId, runId, version, subject, scope, base
       versionLabel={() => subject.title} disabled={disabled} maxLength={4000}
       value={message} onChange={onMessage} canContinue={() => true} describeResult={result => `${result.changes.length} 项建议`}
       renderResult={(proposal, busy) => <Suggestions fieldLabels={fieldLabels} key={proposal.id} proposal={proposal} draft={draft}
-        disabled={busy || disabled} lockedField={lockedField} onAccept={onAccept}/>}/>
+        disabled={busy || disabled} lockedField={lockedField} onRenameSuggested={onRenameSuggested} onAccept={onAccept}/>}/>
   </div>;
 }

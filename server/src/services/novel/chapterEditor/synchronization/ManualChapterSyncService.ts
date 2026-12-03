@@ -1,3 +1,4 @@
+import {characterRenameBoundary} from "../../../../modules/novel/characters/renaming";
 import { randomUUID } from "node:crypto";
 import { claimManualChapterSyncLease } from "./ManualChapterSyncLease";
 import { syncChapterArtifacts } from "../application/ChapterArtifactProjectionService";
@@ -42,6 +43,8 @@ export class ManualChapterSyncService {
 
   private async execute(payload: ManualChapterSyncPayload): Promise<ChapterArtifactSyncResult> {
     const empty = { contentHash: payload.contentHash, completedArtifacts: [] };
+    const renameReason = await characterRenameBoundary(prisma, payload.novelId);
+    if (renameReason) return {...empty, status: "pending", reason: renameReason};
     const release = await claimManualChapterSyncLease(payload.novelId, payload.chapterId);
     if (!release) return {...empty, status: "pending", reason: "章节资料正在同步。"};
     try {

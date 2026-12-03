@@ -6,7 +6,7 @@ import { buildChapterArtifactContentHash } from "../../../../../services/novel/r
 
 export const writeLocations: ConsumerWriter = async ({ tx, context, output }) => {
   const { novelId, chapterId, order } = context.run.progress.unit;
-  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true } });
+  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true, aliasesJson: true } });
   const contentProvenance = context.run.progress.debts?.length ? "debt" : "confirmed";
   const contentHash = buildChapterArtifactContentHash(context.content);
   const projection = characterLocationProjectionSchema.parse({ schemaVersion: 1, novelId, chapterId,
@@ -21,7 +21,7 @@ export const writeLocations: ConsumerWriter = async ({ tx, context, output }) =>
 
 export const writeAppearances: ConsumerWriter = async ({ tx, context, output }) => {
   const { novelId, chapterId } = context.run.progress.unit;
-  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true } });
+  const characters = await tx.character.findMany({ where: { novelId }, select: { id: true, name: true, aliasesJson: true } });
   const records: NonNullable<typeof output.characterAppearances> = [];
   let complete = output.characterAppearances !== undefined && !await tx.characterCandidate.count({ where: { novelId, sourceChapterId: chapterId, status: "v2_pending" } });
   for (const item of output.characterAppearances ?? []) {

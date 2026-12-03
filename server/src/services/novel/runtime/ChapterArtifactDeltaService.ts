@@ -1,3 +1,4 @@
+import { createCharacterNameIndex } from "@ai-novel/shared/characters";
 import type {
   ContentProvenance,
   StateChangeProposal,
@@ -47,6 +48,7 @@ const ARTIFACT_DELTA_SOURCE_STAGE = "chapter_execution";
 type CharacterLookupItem = {
   id: string;
   name: string;
+  aliasesJson?: string;
   role: string;
   castRole: string | null;
   currentGoal: string | null;
@@ -169,22 +171,10 @@ function clampConfidence(value: number | null | undefined): number | null {
 }
 
 function resolveCharacter(
-  characters: Array<{ id: string; name: string }>,
+  characters: Array<{ id: string; name: string; aliasesJson?: string }>,
   name: string | null | undefined,
-): { id: string; name: string } | null {
-  const normalized = normalizeName(name);
-  if (!normalized) {
-    return null;
-  }
-  const exact = characters.find((item) => normalizeName(item.name) === normalized);
-  if (exact) {
-    return exact;
-  }
-  const fuzzy = characters.find((item) => {
-    const itemName = normalizeName(item.name);
-    return itemName && (normalized.includes(itemName) || itemName.includes(normalized));
-  });
-  return fuzzy ?? null;
+): { id: string; name: string; aliasesJson?: string } | null {
+  return createCharacterNameIndex(characters).get(name) ?? null;
 }
 
 function uniqueTextItems(items: string[] | null | undefined, maxItems: number): string[] {
@@ -315,6 +305,7 @@ export class ChapterArtifactDeltaService {
         select: {
           id: true,
           name: true,
+          aliasesJson: true,
           role: true,
           castRole: true,
           currentGoal: true,
@@ -347,7 +338,7 @@ export class ChapterArtifactDeltaService {
     }
     const adjustments = input.artifactSyncPolicy === "director_v2"
       ? await readChapterCharacterAdjustments(prisma, input.novelId, chapter.order) : null;
-    const characters = rawCharacters.map(character => ({ ...character, ...adjustments?.get(character.id) }));
+    const characters = rawCharacters.map(character => ({ ...character, ...adjustments?.get(character.id), name: adjustments?.get(character.id)?.name ?? character.name }));
 
     const activeCharacterDialogueInfluences = await this.listActiveCharacterDialogueInfluences({
       novelId: input.novelId,
@@ -609,6 +600,7 @@ export class ChapterArtifactDeltaService {
       select: {
         id: true,
         name: true,
+        aliasesJson: true,
         role: true,
         castRole: true,
         currentGoal: true,
@@ -1035,7 +1027,7 @@ export class ChapterArtifactDeltaService {
     output: ChapterArtifactDeltaOutput;
     expectedChapterContent: string;
   }): Promise<number> {
-    const characterByName = new Map(input.characters.map((item) => [normalizeName(item.name), item]));
+    const characterByName = createCharacterNameIndex(input.characters);
     const [currentVolume, relations] = await Promise.all([
       prisma.volumePlan.findFirst({
         where: {
@@ -1178,7 +1170,7 @@ export class ChapterArtifactDeltaService {
     characters: CharacterLookupItem[];
     output: ChapterArtifactDeltaOutput;
   }): Promise<number> {
-    const characterByName = new Map(input.characters.map((item) => [normalizeName(item.name), item]));
+    const characterByName = createCharacterNameIndex(input.characters);
     const updates = input.output.characterKnowledgeStates
       .map((state) => {
         const character = characterByName.get(normalizeName(state.characterName));

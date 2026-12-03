@@ -1,4 +1,6 @@
-import {authorizeManualRevision, type ManualRevisionProof} from "../../runtime/artifactSync/contracts";
+import type {ManualRevisionProof} from "../../runtime/artifactSync/contracts";
+import {authorizeManualRevision} from "../../runtime/artifactSync/authorization";
+import { createCharacterNameIndex, normalizeCharacterName } from "@ai-novel/shared/characters";
 import {CharacterCandidateReviewRequiredError} from "../../runtime/artifactSync/ChapterArtifactSyncResult";
 export {CharacterCandidateReviewRequiredError} from "../../runtime/artifactSync/ChapterArtifactSyncResult";
 import type {Prisma} from "@prisma/client";
@@ -46,7 +48,7 @@ export class DirectorCharacterCandidateService {
 
   private async assertContent(tx: Prisma.TransactionClient, novelId: string, chapterId: string, hash: string) {
     const chapter = await tx.chapter.findFirst({where: {id: chapterId, novelId}, select: {order: true, content: true}});
-    if (!chapter || buildChapterArtifactContentHash(chapter.content || "") !== hash) throw new AppError("本章正文已修改，请先同步当前正文的人物候选。", 409);
+    if (!chapter || buildChapterArtifactContentHash(chapter.content || "") !== hash) throw new AppError("本章正文已修改，人物候选已按新正文更新，请刷新后确认最新的人物处理结果。", 409);
     const locked = await tx.chapter.updateMany({where: {id: chapterId, novelId, content: chapter.content}, data: {content: chapter.content}});
     if (locked.count !== 1) throw new AppError("本章正文已修改，请重新核对人物。", 409);
     return chapter;
@@ -69,14 +71,18 @@ export class DirectorCharacterCandidateService {
         artifactType: artifactType(run.id), syncMode: "identity"};
       const existing = await tx.chapterArtifactSyncCheckpoint.findUnique({where: {novelId_chapterId_contentHash_artifactType_syncMode: identity}});
       if (existing) return readReview(existing.metadataJson);
-      const characters = await tx.character.findMany({where: {novelId: input.novelId}, select: {id: true, name: true}});
+      const characters = await tx.character.findMany({where: {novelId: input.novelId}, select: {id: true, name: true, aliasesJson: true}});
+      const nameIndex = createCharacterNameIndex(characters);
       const items: DirectorCharacterCandidateItem[] = [];
       for (const candidate of output.characterCandidates) {
+        const known = nameIndex.get(candidate.proposedName);
+        const knownAlias = known && normalizeCharacterName(known.name) !== normalizeCharacterName(candidate.proposedName);
+        if (knownAlias && (!candidate.matchedCharacterId || candidate.matchedCharacterId === known.id)) continue;
         const target = characters.find(c => c.id === candidate.matchedCharacterId);
         const hasEvidence = candidate.evidence.some(e => input.content.replace(/\s+/g, " ").includes(e.replace(/\s+/g, " ")));
-        const duplicateName = characters.some(c => c.name === candidate.proposedName)
+        const duplicateName = nameIndex.has(candidate.proposedName)
           || output.characterCandidates.filter(c => c.proposedName === candidate.proposedName).length > 1;
-        const valid = hasEvidence && !!candidate.decisionReason?.trim()
+        const valid = hasEvidence && !!candidate.decisionReason?.trim() && !(known && target && known.id !== target.id)
           && (candidate.identityDecision !== "merge" || !!target)
           && (candidate.identityDecision !== "create" || !duplicateName);
         const row = await tx.characterCandidate.create({data: {novelId: input.novelId, sourceChapterId: input.chapterId,
@@ -98,7 +104,7 @@ export class DirectorCharacterCandidateService {
       return saved;
     }), {label: "director_v2.character_candidates"});
     if (review.blocking) throw new CharacterCandidateReviewRequiredError(review.id);
-    const characters = await this.db.character.findMany({where: {novelId: input.novelId}, select: {id: true, name: true}});
+    const characters = await this.db.character.findMany({where: {novelId: input.novelId}, select: {id: true, name: true, aliasesJson: true}});
     return canonicalizeCandidateReferences(output, review.items, characters);
   }
 
@@ -129,7 +135,7 @@ export class DirectorCharacterCandidateService {
       this.db.chapterArtifactSyncCheckpoint.findMany({where: {novelId: run.novelId, OR: [
         {artifactType: artifactType(runId)}, {sourceType, sourceStage: String(epoch)},
       ]}, orderBy: {createdAt: "asc"}}),
-      this.db.character.findMany({where: {novelId: run.novelId}, select: {id: true, name: true}, orderBy: {createdAt: "asc"}}),
+      this.db.character.findMany({where: {novelId: run.novelId}, select: {id: true, name: true, aliasesJson: true}, orderBy: {createdAt: "asc"}}),
       this.db.directorNextRunControl.findUnique({where: {runId}, select: {status: true}}),
       this.db.generationJob.findFirst({where: {novelId: run.novelId, executionLeaseExpiresAt: {gt: new Date()}}}),
     ]);
@@ -139,7 +145,14 @@ export class DirectorCharacterCandidateService {
       if (row.artifactType !== artifactType(runId) && (review.driver !== "auto" || !review.items.some(i => i.status === "pending"))) continue;
       if (review.items.length) reviews.push(review);
     }
-    return {reviews, characters, editable: !!control && ["paused", "waiting_gate", "completed"].includes(control.status) && !busy};
+    // A review prepared for replaced chapter text can never be resolved (its content
+    // hash no longer matches); manual sync prepares a fresh review for the current
+    // text. Keep only reviews that still match the saved chapter content so the
+    // stale one does not stay actionable next to its replacement.
+    const chapters = await this.db.chapter.findMany({where: {id: {in: [...new Set(reviews.map(r => r.chapterId))]}}, select: {id: true, content: true}});
+    const currentHashByChapter = new Map(chapters.map(c => [c.id, buildChapterArtifactContentHash(c.content || "")]));
+    const currentReviews = reviews.filter(review => currentHashByChapter.get(review.chapterId) === review.contentHash);
+    return {reviews: currentReviews, characters, editable: !!control && ["paused", "waiting_gate", "completed"].includes(control.status) && !busy};
   }
 
   async resolve(runId: string, input: ResolveDirectorCharacterCandidates): Promise<void> {
@@ -175,7 +188,7 @@ export class DirectorCharacterCandidateService {
       if (extraction?.metadataJson) {
         const output = chapterArtifactDeltaOutputSchema.parse(JSON.parse(extraction.metadataJson).output);
         if (output.characterAppearances !== undefined) {
-          const characters = await tx.character.findMany({where: {novelId: run.novelId}, select: {id: true, name: true}});
+          const characters = await tx.character.findMany({where: {novelId: run.novelId}, select: {id: true, name: true, aliasesJson: true}});
           const mapped = canonicalizeCandidateReferences(output, review.items, characters);
           const chapter = await tx.chapter.findUniqueOrThrow({where: {id: review.chapterId}, select: {content: true}});
           await writeCharacterAppearances(tx, {novelId: run.novelId, chapterId: review.chapterId, content: chapter.content ?? "",
@@ -188,7 +201,19 @@ export class DirectorCharacterCandidateService {
   async assertResolved(runId: string, reviewId: string, tx: Prisma.TransactionClient) {
     const row = await tx.chapterArtifactSyncCheckpoint.findFirst({where: {id: reviewId, artifactType: artifactType(runId)}});
     if (!row) throw new AppError("缺少本章人物确认记录。", 409);
-    const review = readReview(row.metadataJson);
+    let review = readReview(row.metadataJson);
+    const chapter = await tx.chapter.findFirst({where: {id: row.chapterId, novelId: row.novelId}, select: {content: true}});
+    const currentHash = chapter ? buildChapterArtifactContentHash(chapter.content || "") : null;
+    if (currentHash !== review.contentHash) {
+      // The author edited the chapter while this gate was pending. Manual sync
+      // prepares a replacement review for the current text; the resume gate
+      // follows that replacement instead of dead-ending on the stale review.
+      const replacement = currentHash && await tx.chapterArtifactSyncCheckpoint.findFirst({where: {
+        novelId: row.novelId, chapterId: row.chapterId, contentHash: currentHash, artifactType: artifactType(runId), syncMode: "identity",
+      }});
+      if (!replacement) throw new AppError("本章正文已修改，请在章节页面保存正文并完成同步后，再确认人物并继续。", 409);
+      review = readReview(replacement.metadataJson);
+    }
     await this.assertContent(tx, row.novelId, row.chapterId, review.contentHash);
     if (review.blocking || review.items.some(i => i.status === "pending")) throw new AppError("请先确认本章人物，再从保存进度继续。", 409);
   }

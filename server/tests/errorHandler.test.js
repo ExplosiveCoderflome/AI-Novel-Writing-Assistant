@@ -22,3 +22,26 @@ test('explicit structured details pass through but cannot overwrite the error en
  assert.equal(result.body.success,false);assert.notEqual(result.body.requestId,'forged');
  assert.match(result.body.requestId,/^[0-9a-f-]{36}$/);
 });
+
+test('upstream balance failures include an explanation and correlation id without exposing credentials',()=>{
+ const error=Object.assign(Error('402 Insufficient Balance key=sk-private'),{status:402});
+ const result=handle(error);
+ assert.equal(result.status,402);assert.equal(result.body.code,'model_balance_insufficient');
+ assert.match(result.body.error,/账户余额不足.*充值/);
+ assert.ok(!result.body.error.includes('sk-private'));assert.equal(result.body.requestId,result.header);
+});
+
+test('provider authentication errors keep application access verification separate',()=>{
+ const result=handle(Object.assign(Error('Incorrect API key'),{status:401}));
+ assert.equal(result.status,502);assert.match(result.body.error,/密钥验证失败/);
+ const publicError=new AppError('请输入访问密码。',401);
+ assert.equal(handle(publicError).body.error,publicError.message);
+ assert.equal(handle(publicError).status,401);
+});
+
+test('upstream errors wrapped by generic errors retain their specific cause',()=>{
+ const result=handle(new Error('generation failed',{cause:{response:{status:429,data:{error:{code:'insufficient_quota'}}}}}));
+ assert.equal(result.status,429);assert.match(result.body.error,/可用额度已耗尽/);
+ const timeout=handle(new Error('fetch failed',{cause:{code:'ETIMEDOUT'}}));
+ assert.equal(timeout.status,504);assert.match(timeout.body.error,/响应超时/);
+});

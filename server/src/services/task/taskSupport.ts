@@ -1,11 +1,12 @@
 import type { TaskKind, TaskStatus } from "@ai-novel/shared/types/task";
+import { formatModelError } from "@ai-novel/shared/errors";
 import {
   extractStructuredOutputErrorCategory,
 } from "../../llm/structuredOutput";
 import { summarizeStructuredOutputFailure } from "../../llm/structuredInvoke";
 
 export function normalizeFailureSummary(summary?: string | null, fallback = "当前没有明确失败记录。"): string {
-  return summary?.trim() || fallback;
+  return formatModelError(summary) ?? (summary?.trim() || fallback);
 }
 
 export function resolveStructuredFailureSummary(summary?: string | null): {

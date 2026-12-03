@@ -1,10 +1,12 @@
+import { createCharacterNameIndex } from "@ai-novel/shared/characters";
 import {z} from "zod";
 import type {Prisma} from "@prisma/client";
 import {characterAppearanceSchema, type CharacterAppearance, type DirectorCharacterAppearances, type DirectorNovelCharacterAppearances} from "@ai-novel/shared/types/director/characterAppearances";
 import {prisma} from "../../../../db/prisma";
 import {withSqliteRetry} from "../../../../db/sqliteRetry";
 import {AppError} from "../../../../middleware/errorHandler";
-import {authorizeManualRevision, buildChapterArtifactContentHash, ChapterArtifactContentVersionError, type ManualRevisionProof} from "../../runtime/artifactSync/contracts";
+import {buildChapterArtifactContentHash, ChapterArtifactContentVersionError, type ManualRevisionProof} from "../../runtime/artifactSync/contracts";
+import {authorizeManualRevision} from "../../runtime/artifactSync/authorization";
 import {assertNovelDirectorVersion, readRunExecutionEpoch} from "../../../../modules/novel/director-routing";
 import {readChapterAppearancePlans} from "./planning/chapterParticipation";
 
@@ -21,19 +23,19 @@ export async function writeCharacterAppearances(tx: Prisma.TransactionClient, in
   if (!chapter) throw new ChapterArtifactContentVersionError();
   const locked = await tx.chapter.updateMany({where: {id: input.chapterId, novelId: input.novelId, content: input.content}, data: {content: input.content}});
   if (!locked.count) throw new ChapterArtifactContentVersionError();
-  const characters = await tx.character.findMany({where: {novelId: input.novelId}, select: {id: true, name: true}});
+  const characters = await tx.character.findMany({where: {novelId: input.novelId}, select: {id: true, name: true, aliasesJson: true}});
   const records: CharacterAppearance[] = [];
+  const names = createCharacterNameIndex(characters);
   let complete = input.appearances !== undefined && !await tx.characterCandidate.count({where: {
     novelId: input.novelId, sourceChapterId: input.chapterId, status: "v2_pending",
   }});
   for (const item of input.appearances ?? []) {
-    // Exact structured identities only. No name search in prose, alias guessing, or cross-book IDs.
-    const matches = characters.filter(c => item.characterId ? c.id === item.characterId && c.name === item.characterName : c.name === item.characterName);
-    if (matches.length !== 1 || !input.content.replace(/\s+/g, " ").includes(item.evidence.replace(/\s+/g, " ").trim())) {
+    const character = names.resolve({id: item.characterId, name: item.characterName}).character;
+    if (!character || !input.content.replace(/\s+/g, " ").includes(item.evidence.replace(/\s+/g, " ").trim())) {
       complete = false;
       continue;
     }
-    if (!records.some(r => r.characterId === matches[0].id && r.kind === item.kind)) records.push({...item, characterId: matches[0].id});
+    if (!records.some(r => r.characterId === character.id && r.kind === item.kind)) records.push({...item, characterId: character.id});
   }
   const identity = {novelId: input.novelId, chapterId: input.chapterId, contentHash: input.contentHash,
     artifactType: CHARACTER_APPEARANCE_ARTIFACT, syncMode: "director_v2"};
@@ -68,7 +70,7 @@ export class CharacterAppearanceService {
 
   async read(novelId: string, characterId: string): Promise<DirectorCharacterAppearances> {
     await assertNovelDirectorVersion(novelId, "v2");
-    const character = await prisma.character.findFirst({where: {id: characterId, novelId}, select: {id: true, name: true}});
+    const character = await prisma.character.findFirst({where: {id: characterId, novelId}, select: {id: true, name: true, aliasesJson: true}});
     if (!character) throw new AppError("本书没有这个角色。", 404);
     const chapters = await this.readChapters(novelId, [character]);
     return {novelId, characterId, chapters: chapters.map(({plannedCharacterIds, ...chapter}) => ({
@@ -78,11 +80,11 @@ export class CharacterAppearanceService {
 
   async readNovel(novelId: string): Promise<DirectorNovelCharacterAppearances> {
     await assertNovelDirectorVersion(novelId, "v2");
-    const characters = await prisma.character.findMany({where: {novelId}, select: {id: true, name: true}});
+    const characters = await prisma.character.findMany({where: {novelId}, select: {id: true, name: true, aliasesJson: true}});
     return {novelId, chapters: await this.readChapters(novelId, characters)};
   }
 
-  private async readChapters(novelId: string, characters: Array<{id: string; name: string}>): Promise<DirectorNovelCharacterAppearances["chapters"]> {
+  private async readChapters(novelId: string, characters: Array<{id: string; name: string; aliasesJson?: string}>): Promise<DirectorNovelCharacterAppearances["chapters"]> {
     const [chapters, rows, {participants, initialPlans}] = await Promise.all([
       prisma.chapter.findMany({where: {novelId}, orderBy: {order: "asc"}, select: {id: true, title: true, order: true, content: true}}),
       prisma.chapterArtifactSyncCheckpoint.findMany({where: {novelId, artifactType: CHARACTER_APPEARANCE_ARTIFACT, syncMode: "director_v2", status: "succeeded"},
@@ -91,13 +93,17 @@ export class CharacterAppearanceService {
     ]);
     const projections = new Map(rows.map(row => [`${row.chapterId}:${row.contentHash}`, row]));
     const characterIds = new Set(characters.map(character => character.id));
+    const nameIndex = createCharacterNameIndex(characters);
     return chapters.map(chapter => {
       const row = projections.get(`${chapter.id}:${buildChapterArtifactContentHash(chapter.content ?? "")}`);
       let projection: z.infer<typeof projectionSchema> | null = null;
       if (row) {try {projection = projectionSchema.parse(JSON.parse(row.metadataJson ?? "null"));} catch {/* Historical invalid records remain untracked. */}}
       return {chapterId: chapter.id, chapterOrder: chapter.order, chapterTitle: chapter.title,
         plannedCharacterIds: participants.has(chapter.id)
-          ? characters.filter(character => participants.get(chapter.id)?.names.includes(character.name)).map(character => character.id)
+          ? [...new Set((participants.get(chapter.id)?.names ?? []).flatMap(name => {
+            const character = nameIndex.get(name);
+            return character ? [character.id] : [];
+          }))]
           : (initialPlans.get(chapter.order) ?? []).filter(id=>characterIds.has(id)),
         ...(participants.has(chapter.id) ? {planSource:"task" as const} : initialPlans.has(chapter.order) ? {planSource:"initial" as const} : {}),
         coverage: chapter.content?.trim() ? projection?.coverage ?? "untracked" : "unwritten",

@@ -1,3 +1,4 @@
+import {characterAliases} from "@ai-novel/shared/characters";
 import type { Prisma } from "@prisma/client";
 import type {
   CanonicalStateSnapshot,
@@ -116,7 +117,7 @@ export class CanonicalStateService {
             orderBy: { createdAt: "asc" },
             select: {
               id: true,
-              name: true,
+              name: true, aliasesJson: true,
               role: true,
               currentGoal: true,
               currentState: true,
@@ -245,7 +246,7 @@ export class CanonicalStateService {
       ));
       return {
         characterId: character.id,
-        name: character.name,
+        name: adjustment?.name ?? character.name,
         role: character.role,
         currentGoal: adjustment?.currentGoal !== undefined
           ? adjustment.currentGoal : compactText(state?.currentGoal) || compactText(character.currentGoal) || null,
@@ -337,7 +338,7 @@ export class CanonicalStateService {
         summary: compactText(chapter.chapterSummary?.summary, compactText(chapter.expectation, "无摘要")),
         participants: takeUnique(
           novel.characters
-            .filter((character) => (chapter.chapterSummary?.characterStates ?? "").includes(character.name))
+            .filter((character) => [character.name, ...characterAliases(character)].some(name => (chapter.chapterSummary?.characterStates ?? "").includes(name)))
             .map((character) => character.name),
           5,
         ),

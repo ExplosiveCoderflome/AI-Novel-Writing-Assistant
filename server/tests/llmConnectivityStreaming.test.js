@@ -72,9 +72,13 @@ test("Ollama connection probes explain when the service cannot be reached", asyn
   assert.match(unreachable.error, /Ollama.*服务是否已启动.*API 地址.*密钥可留空/);
 
   const otherProvider = await llmConnectivityService.testConnection({ ...input, provider: "openai" });
-  assert.equal(otherProvider.error, "fetch failed");
+  assert.match(otherProvider.error, /无法连接模型服务.*网络.*API 地址/);
 
   failure = Object.assign(new Error("401 Unauthorized"), { status: 401 });
   const unauthorized = await llmConnectivityService.testConnection(input);
-  assert.equal(unauthorized.error, "401 Unauthorized");
+  assert.match(unauthorized.error, /密钥验证失败.*API Key/);
+
+  failure = Object.assign(new Error("402 Insufficient Balance"), {status: 402});
+  const balance = await llmConnectivityService.testConnection({...input, provider: "deepseek"});
+  assert.match(balance.error, /账户余额不足.*充值/);
 });

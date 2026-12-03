@@ -1,4 +1,5 @@
 import {invocationPayloadStore, decodeUsageCursor, InvocationUsageQueryService, NovelInvocationUsageQueryService} from "../../platform/llm/usage";
+import {formatModelError} from "@ai-novel/shared/errors";
 import {prisma} from "../../db/prisma";
 import {characterAppearanceService,initialCharacterScheduleService} from "../../services/novel/characters/appearances";
 import {createDirectorNextServices, type DirectorNextServices} from "../../modules/director";
@@ -6,6 +7,7 @@ import {LegacyRunProjection} from "../../modules/director/http";
 import {createDirectorProductionOptions} from "./productionComposition";
 import {readDirectorWorkspace,readDirectorLedgers} from "./workspace";
 import {annotateVolumeSummaries} from "./workspace/volumeEmphasis";
+import {readChapterContractPreview} from "./workspace/chapterContractPreview";
 import {chapterGenerationFeed} from "../../services/novel/production/observation";
 import {assertNovelDirectorVersion, assertV2RunExecution, readRunExecutionEpoch} from "../../modules/novel/director-routing";
 import type {DirectorCommand} from "../../modules/director/application";
@@ -39,6 +41,7 @@ export function getDirectorProductionServices(): DirectorNextServices {
     services.http.readNovelUsage = (novelId, query) => novelUsage.getNovelUsage(novelId, query);
     services.http.readNovelInvocation = (novelId, invocationId) => novelUsage.getInvocation(novelId, invocationId);
     services.http.readWorkspace = readDirectorWorkspace;
+    services.http.readChapterContractPreview = readChapterContractPreview;
     services.http.annotateVolumeSummaries = annotateVolumeSummaries;
     services.http.readCharacterAppearances = (novelId, characterId) => characterAppearanceService.read(novelId, characterId);
     services.http.readNovelCharacterAppearances = novelId => characterAppearanceService.readNovel(novelId);
@@ -56,7 +59,7 @@ export function getDirectorProductionServices(): DirectorNextServices {
       where: {lane: "auto_director", ...(input.novelId ? {novelId: input.novelId} : {})},
       orderBy: {updatedAt: "desc"}, take: input.limit,
       select: {id: true, novelId: true, title: true, status: true, progress: true, lastError: true},
-    })});
+    })}, formatModelError);
   }
   return services;
 }

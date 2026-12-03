@@ -1,3 +1,4 @@
+import { createCharacterNameIndex } from "@ai-novel/shared/characters";
 import { prisma } from "../../db/prisma";
 import { ChapterArtifactContentVersionError } from "../novel/runtime/artifactSync/contracts";
 import { stringifyStringArray } from "../novel/novelP0Utils";
@@ -186,7 +187,7 @@ export class StateService {
       }),
       prisma.character.findMany({
         where: { novelId },
-        select: { id: true, name: true, currentGoal: true, currentState: true, role: true },
+        select: { id: true, name: true, aliasesJson: true, currentGoal: true, currentState: true, role: true },
       }),
       prisma.chapterSummary.findUnique({
         where: { chapterId },
@@ -246,7 +247,7 @@ export class StateService {
       }),
       prisma.character.findMany({
         where: { novelId: input.novelId },
-        select: { id: true, name: true },
+        select: { id: true, name: true, aliasesJson: true },
       }),
     ]);
     if (!chapter) {
@@ -289,17 +290,14 @@ export class StateService {
     chapterId: string;
     chapterOrder: number;
     chapters: StateChapterReference[];
-    characters: Array<{ id: string; name: string }>;
+    characters: Array<{ id: string; name: string; aliasesJson?: string }>;
     previousSnapshot: Awaited<ReturnType<StateService["getLatestSnapshotBeforeChapter"]>>;
     extracted: SnapshotExtractionOutput;
     skipPayoffLedgerSync?: boolean;
     expectedChapterContent?: string;
   }) {
-    const characterMap = new Map<string, string>();
-    for (const character of input.characters) {
-      characterMap.set(character.id, character.id);
-      characterMap.set(character.name, character.id);
-    }
+    const identities = createCharacterNameIndex(input.characters);
+    const characterMap = {get: (value: string) => identities.resolve({id: value}).character?.id ?? identities.get(value)?.id};
 
     const normalizedCharacterStates = (input.extracted.characterStates ?? [])
       .map((item) => {

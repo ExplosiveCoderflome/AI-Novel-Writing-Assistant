@@ -1,17 +1,21 @@
 import type { Prisma } from "@prisma/client";
 import { AppError } from "../../../middleware/errorHandler";
+import { assertNoCharacterRename, characterRenameBoundary } from "../../../modules/novel/characters/renaming";
 
-export async function lockNovelForCharacterEdit(db: Prisma.TransactionClient, novelId: string) {
+export async function lockNovelForCharacterEdit(db: Prisma.TransactionClient, novelId: string, renameOperationId?: string) {
   // Director opening, retry and recovery acquire the same novel row.
   const acquired = await db.novel.updateMany({ where: { id: novelId }, data: { directorEpoch: { increment: 0 } } });
   if (acquired.count !== 1) throw new AppError("找不到这本小说。", 404);
+  await assertNoCharacterRename(db, novelId, renameOperationId);
 }
 
 const busy = "请在当前创作步骤保存并暂停后再调整角色。";
 const recovery = "请先处理当前正文批次，再调整角色。";
 const activeStatuses = ["queued", "running", "waiting_gate", "paused"];
 
-export async function readCharacterEditBoundary(db: Prisma.TransactionClient, novelId: string, lock: boolean) {
+export async function readCharacterEditBoundary(db: Prisma.TransactionClient, novelId: string, lock: boolean, renameOperationId?: string) {
+  const renameReason = await characterRenameBoundary(db, novelId, renameOperationId);
+  if (renameReason) return {run: null, reason: renameReason};
   const run = await db.directorNextRunControl.findFirst({
     where: { novelId, status: { in: activeStatuses } },
     select: { runId: true, status: true, version: true, cursorStepId: true, leaseOwner: true, leaseExpiresAt: true },
@@ -45,5 +49,9 @@ export async function readCharacterEditBoundary(db: Prisma.TransactionClient, no
       if (job?.status !== "succeeded" || job.pendingManualRecovery) return { run, reason: recovery };
     }
   }
+  const sideEffects = await db.novelSideEffectJob.findMany({where: {novelId, status: {in: ["pending", "running"]}, jobType: {in: ["chapter.manualSync", "chapter.timelineFinalization", "character.volumeRebuild", "character.postDraftEnrichment", "character.v2DeferredEnrichment", "payoff.bookContractSync"]}}, select: {payloadJson: true}});
+  if (sideEffects.some(job => {
+    try {return !renameOperationId || JSON.parse(job.payloadJson).renameOperationId !== renameOperationId;} catch {return true;}
+  })) return {run, reason: "请等待本书资料同步完成，再修改角色。"};
   return { run, reason: null };
 }

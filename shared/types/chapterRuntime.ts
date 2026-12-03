@@ -110,6 +110,7 @@ export const runtimePlanSchema = z.object({
 export const runtimeCharacterSchema = z.object({
   id: z.string(),
   name: z.string(),
+  aliases: z.array(z.string()).optional(),
   role: z.string(),
   personality: z.string().nullable().optional(),
   background: z.string().nullable().optional(),
@@ -337,6 +338,7 @@ export const chapterMissionContextSchema = z.object({
   title: z.string(),
   objective: z.string(),
   expectation: z.string(),
+  summary: z.string().nullable().optional(),
   taskSheet: z.string().nullable().optional(),
   targetWordCount: z.number().int().nullable().optional(),
   planRole: storyPlanRoleSchema.nullable().optional(),
@@ -545,6 +547,12 @@ export const chapterRepairContextSchema = z.object({
 
 export const generationContextPackageSchema = z.object({
   chapter: runtimeChapterSchema,
+  confirmedChapterContract: z.object({
+    purpose: z.string().nullable().optional(),
+    summary: z.string(),
+    exclusiveEvent: z.string().nullable().optional(),
+    endingState: z.string().nullable().optional(),
+  }).nullable().optional(),
   plan: runtimePlanSchema.nullable(),
   canonicalState: canonicalStateSnapshotSchema.nullable().optional(),
   nextAction: generationNextActionSchema.default("write_chapter"),

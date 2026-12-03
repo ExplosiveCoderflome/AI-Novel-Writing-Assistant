@@ -27,6 +27,7 @@ Wiki 不记录单次提交改了什么，也不替代 release notes。它只记�
 ### Workflows
 
 - [自动导演 Runtime 与恢复边界](./workflows/auto-director-runtime.md)
+- [角色姓名、曾用名与按章身份](./workflows/character-name-identity.md)
 - [自动导演外部通知与动作边界](./workflows/auto-director-channels.md)
 - [简易创作模式](./product/simple-creation-mode.md)
 - [章节生产链路](./workflows/chapter-production-chain.md)
@@ -35,6 +36,7 @@ Wiki 不记录单次提交改了什么，也不替代 release notes。它只记�
 - [小说 AI 用量与调用日志边界](./workflows/novel-ai-usage.md)
 - [读者体验合同](./workflows/reader-experience-contract.md)
 - [Payoff Ledger 来源与同步合同](./workflows/payoff-ledger-contract.md)
+- [页面卷章细纲与写作合同同步](./workflows/page-chapter-writing-contract.md)
 - [角色资源账本工作流](./workflows/character-resource-ledger.md)
 - [导演 V2 角色延后补全](./workflows/director-v2-character-enrichment.md)
 - [导演 V2 正文人物候选与运行模式](./workflows/director-v2-character-candidates.md)
@@ -60,6 +62,7 @@ Wiki 不记录单次提交改了什么，也不替代 release notes。它只记�
 - [数据库 Schema 与迁移漂移](./debugging/database-migration-drift.md)
 - [服务端测试的进程与数据库隔离](./debugging/server-test-isolation.md)
 - [模型流并发与超时生命周期](./debugging/llm-stream-lifecycle.md)
+- [模型服务错误说明](./debugging/model-service-error-messages.md)
 - [服务端质量门禁与验证范围](./debugging/server-quality-gate.md)
 - [本地数据与版本控制边界](./debugging/local-data-and-version-control.md)
 

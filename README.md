@@ -47,25 +47,13 @@
 
 ## 最新更新
 
-### 2026-11-27 · v0.8.13
-
-#### 新增
-
-- 知识库检索设置可分别测试向量模型和向量数据库连接，查看结果与耗时；更换服务来源时须填写对应密钥，免密服务可直接测试。
+### 2026-12-03（开发版）
 
 #### 修复
 
-- 导出全书 TXT 或分章 ZIP 前需要确认稿件时，会显示具体原因，并提供“打开完稿检查”入口。
-- Ollama 连接测试或刷新模型列表遇到网络连接失败时，会提示检查服务启动状态和 API 地址，并说明本机默认服务可不填写密钥。
-- 修文预检与实际执行采用一致的修改范围，保留原有整章修文额度。
-
-#### 致谢
-
-- 感谢 [@cyssayyes-source](https://github.com/cyssayyes-source) 通过 [PR #280](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/pull/280) 实现知识库连接测试，也感谢 [@HuiJiOnGit](https://github.com/HuiJiOnGit) 在 [#59](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/59) 中提出独立测试嵌入模型连接的建议。
-- 感谢 [@L-H56](https://github.com/L-H56) 在 [#301](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/301) 中反馈完本作品下载问题。
-- 感谢 [@hkjhskah](https://github.com/hkjhskah) 在 [#257](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/257) 中提供开书阶段的异常反馈和截图。
-
-修文范围一致性改进对应维护者 [@ExplosiveCoderflome](https://github.com/ExplosiveCoderflome) 的内部排查记录 [#302](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/302)。
+- 取消正在运行的自动导演任务时，后端服务不再因执行租约失效而异常退出。
+- 服务异常中断并重启后，会自动清理已取消或已结束的新导演残留正文作业，并释放未完成作业的旧占用，避免整本书一直卡在“运行中”而无法继续写作或修改角色资料。
+- 章节任务单与场景卡在生成后等待确认期间，不再因读取卷规划而被空白章节记录覆盖，避免确认时出现版本冲突报错或任务单丢失。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

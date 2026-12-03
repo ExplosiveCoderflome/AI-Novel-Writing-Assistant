@@ -19,6 +19,7 @@ export interface DirectorNextHttpDeps {
   readNovelInvocation?: (novelId: string, invocationId: string) => Promise<unknown>;
   readNovelUsage?: (novelId: string, query: {limit?: number; cursor?: string; chapterId?: string; stage?: string; provider?: string; model?: string; status?: "completed" | "partial" | "failed"}) => Promise<unknown>;
   readWorkspace?: (novelId: string) => Promise<unknown>;
+  readChapterContractPreview?: (novelId: string, chapterId: string) => Promise<unknown>;
   annotateVolumeSummaries?: (novelId: string, ids: string[]) => Promise<unknown>;
   readLedgers?: (novelId: string) => Promise<unknown>;
   readCharacterAppearances?: (novelId: string, characterId: string) => Promise<unknown>;
@@ -189,6 +190,12 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     if (!id.success) {sendValidationError(res,id.error);return;}
     if (!deps.readWorkspace) {res.status(404).json({success:false,error:"小说内容入口未配置。"});return;}
     res.json({success:true,data:await deps.readWorkspace(id.data)});
+  }));
+  router.get("/novels/:novelId/chapters/:chapterId/contract-preview",asyncRoute(async(req,res)=>{
+    const ids = z.object({novelId:nonEmpty,chapterId:nonEmpty}).safeParse(req.params);
+    if (!ids.success) {sendValidationError(res,ids.error);return;}
+    if (!deps.readChapterContractPreview) {res.status(404).json({success:false,error:"写作合同预览不可用。"});return;}
+    res.json({success:true,data:await deps.readChapterContractPreview(ids.data.novelId,ids.data.chapterId)});
   }));
   router.post("/novels/:novelId/volume-summary-emphasis",asyncRoute(async(req,res)=>{
     const id = nonEmpty.safeParse(req.params.novelId);

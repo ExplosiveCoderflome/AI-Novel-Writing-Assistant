@@ -1,3 +1,4 @@
+import { createCharacterNameIndex } from "@ai-novel/shared/characters";
 import type { StateChangeProposal } from "@ai-novel/shared/types/canonicalState";
 import { createHash } from "crypto";
 import { prisma } from "../../../db/prisma";
@@ -28,19 +29,10 @@ function buildRosterText(characters: Array<{ id: string; name: string; role: str
 }
 
 function resolveCharacterId(
-  characters: Array<{ id: string; name: string }>,
+  characters: Array<{ id: string; name: string; aliasesJson?: string }>,
   name: string | null | undefined,
 ): string | null {
-  const normalized = compactText(name);
-  if (!normalized) {
-    return null;
-  }
-  const exact = characters.find((item) => item.name === normalized);
-  if (exact) {
-    return exact.id;
-  }
-  const fuzzy = characters.find((item) => normalized.includes(item.name) || item.name.includes(normalized));
-  return fuzzy?.id ?? null;
+  return createCharacterNameIndex(characters).get(name)?.id ?? null;
 }
 
 export class CharacterResourceExtractionService {
@@ -131,7 +123,7 @@ export class CharacterResourceExtractionService {
       prisma.character.findMany({
         where: { novelId: input.novelId },
         orderBy: { createdAt: "asc" },
-        select: { id: true, name: true, role: true, castRole: true },
+        select: { id: true, name: true, aliasesJson: true, role: true, castRole: true },
       }),
       characterResourceLedgerService.listResources(input.novelId).catch(() => []),
     ]);

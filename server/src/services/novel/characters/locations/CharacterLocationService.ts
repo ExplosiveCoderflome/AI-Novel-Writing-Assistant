@@ -4,7 +4,8 @@ import {
   type CharacterLocationState,
 } from "@ai-novel/shared/types/characterLocation";
 import { prisma } from "../../../../db/prisma";
-import { authorizeManualRevision, buildChapterArtifactContentHash, ChapterArtifactContentVersionError, type ManualRevisionProof } from "../../runtime/artifactSync/contracts";
+import { buildChapterArtifactContentHash, ChapterArtifactContentVersionError, type ManualRevisionProof } from "../../runtime/artifactSync/contracts";
+import { authorizeManualRevision } from "../../runtime/artifactSync/authorization";
 import { projectLocationDeltas } from "./locationProjection";
 
 export const CHARACTER_LOCATION_ARTIFACT_TYPE = "character_location_projection:v1";
@@ -27,7 +28,7 @@ export class CharacterLocationService {
       if (!chapter) throw new ChapterArtifactContentVersionError();
       if (chapter.novel.directorVersion !== "v2") throw new Error("角色位置回填仅适用于导演 V2。");
       const characters = await tx.character.findMany({
-        where: { novelId: input.novelId }, select: { id: true, name: true },
+        where: { novelId: input.novelId }, select: { id: true, name: true, aliasesJson: true },
       });
       const projection = characterLocationProjectionSchema.parse({
         schemaVersion: 1, novelId: input.novelId, chapterId: input.chapterId,

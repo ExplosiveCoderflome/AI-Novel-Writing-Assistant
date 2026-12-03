@@ -5,6 +5,7 @@ const { AppError } = require('../dist/middleware/errorHandler');
 const { StructuredOutputError } = require('../dist/llm/structuredOutput');
 const { OutlineProjectService } = require('../dist/modules/planning/outline/application/OutlineProjectService');
 const { OutlineProposalService } = require('../dist/modules/planning/outline/application/OutlineProposalService');
+const { OutlineImportPreviewService } = require('../dist/modules/planning/outline/application/OutlineImportPreviewService');
 const { createEmptyOutlineDocument } = require('../dist/modules/planning/outline/domain/outlineDocument');
 const { outlineFeedbackAnalyzeSchema } = require('../../shared/dist/types/outlineFeedback.js');
 
@@ -101,6 +102,86 @@ test('proposal generation maps a transport failure to a readable 502', async (t)
   await assert.rejects(
     new OutlineProposalService(repository).generate('project-1', { kind: 'edit', requestText: '改一下' }),
     (error) => error instanceof AppError && error.statusCode === 502 && error.message.includes('网络错误'),
+  );
+});
+
+test('issue #308 has no reproduction evidence: import preview maps timeout to a readable 504', async (t) => {
+  t.mock.method(promptRunner, 'runStructuredPrompt', async () => {
+    throw structuredFailure('transport_error', 'Request timed out while contacting the model service');
+  });
+  await assert.rejects(
+    new OutlineImportPreviewService({}).preview('user-1', '导入测试', '一段大纲', 'text'),
+    error => error instanceof AppError
+      && error.statusCode === 504
+      && error.message.includes('第 1 片（共 1 片）')
+      && error.message.includes('超时'),
+  );
+});
+
+test('issue #308 has no reproduction evidence: import preview maps transport failure to a readable 502', async (t) => {
+  t.mock.method(promptRunner, 'runStructuredPrompt', async () => {
+    throw structuredFailure('transport_error', '上游连接失败');
+  });
+  await assert.rejects(
+    new OutlineImportPreviewService({}).preview('user-1', '导入测试', '一段大纲', 'text'),
+    error => error instanceof AppError
+      && error.statusCode === 502
+      && error.message.includes('大纲导入解析')
+      && error.message.includes('连接模型服务失败'),
+  );
+});
+
+test('issue #308 has no reproduction evidence: import preview maps structured output failure to a readable 400', async (t) => {
+  t.mock.method(promptRunner, 'runStructuredPrompt', async () => {
+    throw structuredFailure('schema_mismatch', '模型输出未满足目标结构');
+  });
+  await assert.rejects(
+    new OutlineImportPreviewService({}).preview('user-1', '导入测试', '一段大纲', 'text'),
+    error => error instanceof AppError
+      && error.statusCode === 400
+      && error.message.includes('未能生成有效的结构化结果'),
+  );
+});
+
+test('issue #308 has no reproduction evidence: import preview maps document validation failure to a readable 400', async (t) => {
+  t.mock.method(promptRunner, 'runStructuredPrompt', async () => ({
+    output: {
+      nodes: [{ clientRef: 'volume-1', nodeType: 'volume', title: null, summary: '启程', planningDepth: 'rough', sourceFragment: '一段大纲' }],
+      unclassifiedFragments: [],
+    },
+  }));
+  await assert.rejects(
+    new OutlineImportPreviewService({}).preview('user-1', '导入测试', '一段大纲', 'text'),
+    error => error instanceof AppError
+      && error.statusCode === 400
+      && error.message.includes('有效的大纲文档'),
+  );
+});
+
+test('outline import and proposal failures explain account balance instead of reporting a network problem', async (t) => {
+  t.mock.method(promptRunner, 'runStructuredPrompt', async () => {
+    throw structuredFailure('model_unavailable', '402 Insufficient Balance');
+  });
+  await assert.rejects(
+    new OutlineImportPreviewService({}).preview('user-1', '导入测试', '一段大纲', 'text'),
+    error => error instanceof AppError && error.statusCode === 502 && /第 1 片.*账户余额不足.*充值/.test(error.message),
+  );
+  const repository = {getCurrent: async () => ({project: {currentVersion: 1},
+    revision: {documentJson: JSON.stringify(createEmptyOutlineDocument('空白大纲'))}})};
+  await assert.rejects(new OutlineProposalService(repository).generate('project-1', {kind: 'edit', requestText: '改一下'}),
+    error => error instanceof AppError && /账户余额不足.*充值/.test(error.message));
+});
+
+test('issue #308 has no reproduction evidence: unclassified import preview failures keep an explicit import error', async (t) => {
+  t.mock.method(promptRunner, 'runStructuredPrompt', async () => {
+    throw new Error('private provider diagnostic');
+  });
+  await assert.rejects(
+    new OutlineImportPreviewService({}).preview('user-1', '导入测试', '一段大纲', 'text'),
+    error => error instanceof AppError
+      && error.statusCode === 500
+      && error.message.includes('大纲导入解析第 1 片')
+      && !error.message.includes('private provider diagnostic'),
   );
 });
 

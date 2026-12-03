@@ -241,6 +241,8 @@ export function createApp() {
     app.use("/api/director-next", castConversationRouter());
     const { directorCharacterProfileRouter } = require("./app/director/revisions/characterProfile") as typeof import("./app/director/revisions/characterProfile");
     app.use("/api/director-next", directorCharacterProfileRouter());
+    const { characterRenameRouter } = require("./modules/novel/characters/renaming") as typeof import("./modules/novel/characters/renaming");
+    app.use("/api/director-next", characterRenameRouter());
     const { volumeConversationRouter } = require("./app/director/revisions/volumeDiscussion") as typeof import("./app/director/revisions/volumeDiscussion");
     app.use("/api/director-next", volumeConversationRouter());
     const { chapterConversationRouter } = require("./app/director/revisions/chapterReview") as typeof import("./app/director/revisions/chapterReview");
@@ -370,9 +372,21 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
     console.error("[director.worker] recovery initialization failed; worker was not started", error);
   });
   if (directorNextWorker) {
-    void directorNextWorker.start().catch((error) => {
-      console.error("[director-next.worker] unexpected stop", error);
-    });
+    const {reconcileOrphanDirectorNextGenerationJobs} = require("./app/director/orphanJobs") as typeof import("./app/director/orphanJobs");
+    void reconcileOrphanDirectorNextGenerationJobs({isStartup: true})
+      .then((result) => {
+        if (result.cancelled > 0 || result.failed > 0 || result.leaseCleared > 0) {
+          console.info("[director-next.worker] reconciled orphan generation jobs on startup.", result);
+        }
+      })
+      .catch((error) => {
+        console.warn("[director-next.worker] failed to reconcile orphan generation jobs on startup.", error);
+      })
+      .finally(() => {
+        void directorNextWorker.start().catch((error) => {
+          console.error("[director-next.worker] unexpected stop", error);
+        });
+      });
   }
   void shortStoryProductionService.recoverPending().catch((error) => {
     console.warn("[short-story] failed to resume pending production.", error);

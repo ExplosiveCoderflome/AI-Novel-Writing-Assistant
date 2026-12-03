@@ -1,3 +1,4 @@
+import { readRenamedOutline } from "../../../../novel/characters/renaming";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Prisma } from "@prisma/client";
 import type { OutlineDocument } from "@ai-novel/shared/types/outline";
@@ -8,7 +9,7 @@ import { outlineHash } from "../domain/mapping";
 import { OutlineOpenBookError } from "../domain/errors";
 import { withRequiredPromptContext } from "../../../../../prompting/core/requiredContext";
 
-type BindingDb = Pick<Prisma.TransactionClient, "outlineBookBinding" | "outlineRevision" | "volumePlanVersion" | "chapter">;
+type BindingDb = Pick<Prisma.TransactionClient, "outlineBookBinding" | "outlineRevision" | "volumePlanVersion" | "chapter" | "characterRenameItem">;
 export interface OutlinePlanningState {
   previousActualResult?: {chapterId: string; order: number; content: string; updatedAt: string};
   novelId: string; ref: OutlineBindingRef; document: OutlineDocument; mapping: OutlineBookMapping; policy: OutlineBookPolicy;
@@ -21,8 +22,9 @@ export async function readOutlinePlanningState(db: BindingDb, novelId: string, r
   if (!b) return null;
   const r = await db.outlineRevision.findFirst({where: {id: b.revisionId, projectId: b.projectId}});
   if (!r) throw new OutlineOpenBookError("OUTLINE_BINDING_INTEGRITY", "找不到采用的大纲修订。");
-  const document: OutlineDocument = JSON.parse(r.documentJson);
-  if (outlineHash(document) !== b.sourceDocumentHash) throw new OutlineOpenBookError("OUTLINE_BINDING_INTEGRITY", "采用的大纲来源校验不一致。");
+  const sourceDocument: OutlineDocument = JSON.parse(r.documentJson);
+  if (outlineHash(sourceDocument) !== b.sourceDocumentHash) throw new OutlineOpenBookError("OUTLINE_BINDING_INTEGRITY", "采用的大纲来源校验不一致。");
+  const document: OutlineDocument = JSON.parse(await readRenamedOutline(db, b.id, r.documentJson));
   const previous = range.from > 1 ? await db.chapter.findFirst({where: {novelId, order: range.from-1}, select: {id: true, order: true, content: true, updatedAt: true}}) : null;
   const version = await db.volumePlanVersion.findFirst({where: {novelId, status: "active"}, orderBy: {version: "desc"}});
   return {...(previous?.content?.trim() ? {previousActualResult: {chapterId: previous.id, order: previous.order, content: previous.content, updatedAt: previous.updatedAt.toISOString()}} : {}), novelId, ref: {bindingId: b.id, revisionId: b.revisionId, sourceDocumentHash: b.sourceDocumentHash, policyVersion: b.policyVersion},

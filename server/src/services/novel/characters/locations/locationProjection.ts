@@ -1,3 +1,4 @@
+import { createCharacterNameIndex } from "@ai-novel/shared/characters";
 import type { CharacterLocationDelta, CharacterLocationProjection } from "@ai-novel/shared/types/characterLocation";
 
 const compact = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -5,14 +6,14 @@ const compact = (text: string) => text.replace(/\s+/g, " ").trim();
 /** Semantic judgments come from AI. This layer checks IDs, duplicate output and verbatim evidence. */
 export function projectLocationDeltas(input: {
   content: string;
-  characters: Array<{ id: string; name: string }>;
+  characters: Array<{ id: string; name: string; aliasesJson?: string }>;
   deltas: CharacterLocationDelta[];
   contentProvenance?: "confirmed" | "debt";
 }): CharacterLocationProjection["records"] {
-  const characters = new Map(input.characters.map(character => [character.id, character.name]));
+  const characters = createCharacterNameIndex(input.characters);
   const groups = new Map<string, CharacterLocationDelta[]>();
   for (const delta of input.deltas) {
-    if (characters.get(delta.characterId) !== delta.characterName || delta.timeContext !== "present") continue;
+    if (!characters.resolve({id: delta.characterId, name: delta.characterName}).character || delta.timeContext !== "present") continue;
     const group = groups.get(delta.characterId) ?? [];
     group.push(delta);
     groups.set(delta.characterId, group);
