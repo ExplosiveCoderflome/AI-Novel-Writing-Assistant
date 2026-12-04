@@ -51,8 +51,14 @@ export function getDirectorProductionServices(): DirectorNextServices {
     services.http.readLedgers = readDirectorLedgers;
     services.http.readCurrentRunId = async novelId => {
       const identity = await assertNovelDirectorVersion(novelId, "v2");
-      const runs = await prisma.directorNextRun.findMany({where: {novelId}, orderBy: {createdAt: "desc"}, select: {id: true, contractJson: true}});
-      return runs.find(run => readRunExecutionEpoch(run.contractJson) === identity.epoch)?.id ?? null;
+      const runs = await prisma.directorNextRun.findMany({
+        where: {novelId},
+        orderBy: [{createdAt: "desc"}, {id: "desc"}],
+        select: {id: true, contractJson: true, control: {select: {status: true}}},
+      });
+      const currentEpochRuns = runs.filter(run => readRunExecutionEpoch(run.contractJson) === identity.epoch);
+      const activeRun = currentEpochRuns.find(run => run.control && ["queued", "running", "waiting_gate", "paused"].includes(run.control.status));
+      return activeRun?.id ?? currentEpochRuns[0]?.id ?? null;
     };
     services.http.observeGeneration = (novelId, listener) => chapterGenerationFeed.subscribe(novelId, listener);
     services.http.legacyProjection = new LegacyRunProjection({list: input => prisma.novelWorkflowTask.findMany({

@@ -1132,6 +1132,10 @@ export default {
   "chapterContractStale": "任务单与场景卡需重新同步。请在章节规划重新准备并同步后再写作；以下内容暂不能用于写作。",
   "chapterContractLoading": "正在读取写作合同…",
   "chapterContractReadFailed": "无法读取写作合同，请重新打开本章查看。",
+  "activeRunViewAction": "查看当前创作",
+  "activeRunCancelAction": "取消该创作",
+  "activeRunCancellingAction": "正在取消…",
+  "activeRunCancelFailed": "无法读取当前创作状态，请刷新页面后重试。",
 
 
 

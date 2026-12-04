@@ -382,8 +382,17 @@ function initializeBackgroundServices(): BackgroundServicesHandle {
     console.error("[director.worker] recovery initialization failed; worker was not started", error);
   });
   if (directorNextWorker) {
-    const {reconcileOrphanDirectorNextGenerationJobs} = require("./app/director/orphanJobs") as typeof import("./app/director/orphanJobs");
-    void reconcileOrphanDirectorNextGenerationJobs({isStartup: true})
+    const {
+      reconcileOrphanDirectorNextGenerationJobs,
+      reconcileStaleEpochDirectorNextRuns,
+    } = require("./app/director/orphanJobs") as typeof import("./app/director/orphanJobs");
+    void reconcileStaleEpochDirectorNextRuns()
+      .then((staleResult) => {
+        if (staleResult.retired > 0) {
+          console.info("[director-next.worker] retired stale-epoch director runs on startup.", staleResult);
+        }
+        return reconcileOrphanDirectorNextGenerationJobs({isStartup: true});
+      })
       .then((result) => {
         if (result.cancelled > 0 || result.failed > 0 || result.leaseCleared > 0) {
           console.info("[director-next.worker] reconciled orphan generation jobs on startup.", result);
