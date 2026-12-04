@@ -13,7 +13,7 @@ import type { NovelListItem } from "./novelListViewModel";
 function formatDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return uiI18n.t("presentation.recentlyEdited", {ns: "novelList"});
-  return new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric" }).format(date);
+  return new Intl.DateTimeFormat(getLocale(), { month: "numeric", day: "numeric" }).format(date);
 }
 
 function getFormLabel(novel: NovelListItem): string {
@@ -104,6 +104,11 @@ export function NovelShelfCard(props: {
             {coverStatus ? (
               <span className="absolute left-2 top-2 rounded bg-black/65 px-2 py-1 text-[11px] text-white">
                 {coverStatusLabel(coverStatus)}
+              </span>
+            ) : null}
+            {novel.id.startsWith("demo-sample-novel-") ? (
+              <span className="absolute right-2 top-2 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground shadow-sm backdrop-blur">
+                {uiI18n.t("sampleNovelBadge", {ns: "novelList"})}
               </span>
             ) : null}
           </div>

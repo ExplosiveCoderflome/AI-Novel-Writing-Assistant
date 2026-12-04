@@ -32,7 +32,50 @@ function usageTokens(value) {
 function createModelGateway(config, registry, {transport=sendPinned,resolveHost}={}) {
   const ledger = new ModelLedger(config);
   const admission = new ModelAdmission(config);
-  const broker = new BrowserBroker(config,registry,resolveHost);
+  async function testConnection(_visitor, profile, apiKey) {
+    const startedAt = Date.now();
+    const controller = new AbortController();
+    const timeoutMs = Math.min(config.modelTimeoutMs ?? 15000, 12000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let key = apiKey;
+    try {
+      const url = profile.baseURL + "/chat/completions";
+      const addresses = await resolveEndpoint(url, resolveHost, controller.signal);
+      const body = JSON.stringify({
+        model: profile.model,
+        messages: [{ role: "user", content: "ping" }],
+        max_tokens: 1,
+        stream: false,
+      });
+      const upstreamPromise = transport(url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "accept-encoding": "identity",
+          authorization: "Bearer " + key,
+        },
+        body,
+        signal: controller.signal,
+        redirect: "error",
+      }, addresses);
+      key = undefined;
+      const upstream = await upstreamPromise;
+      await upstream.body?.cancel().catch(() => {});
+      if (!upstream.ok) {
+        const failure = upstreamError(upstream.status);
+        return { ok: false, status: upstream.status, code: failure.code, error: failure.message };
+      }
+      return { ok: true, latencyMs: Math.max(1, Date.now() - startedAt) };
+    } catch (error) {
+      if (error && (error.statusCode === 400 || error.status === 400)) throw error;
+      const failure = upstreamError(502);
+      return { ok: false, status: 502, code: failure.code, error: failure.message };
+    } finally {
+      key = undefined;
+      clearTimeout(timer);
+    }
+  }
+  const broker = new BrowserBroker(config,registry,resolveHost,{testConnection});
   const controllers = new Set();
   const idleWaiters = new Set();
   let totalActive = 0;

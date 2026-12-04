@@ -81,9 +81,17 @@ test("template is created from clean schema, verified on reuse and contains no u
   t.diagnostic("保留的沙盒测试数据：" + scratch);
   assert.deepEqual(buildTemplate(paths).manifest, template.manifest);
   accessDatabase(paths.templatePath, db => {
-    for (const name of ["APIKey", "AppSetting", "NovelWorkflowTask", "LlmInvocationUsageRecord", "Novel"]) {
+    for (const name of ["APIKey", "AppSetting", "NovelWorkflowTask", "LlmInvocationUsageRecord"]) {
       assert.equal(db.prepare('SELECT count(*) AS rows FROM "' + name + '"').get().rows, 0);
     }
+    assert.equal(
+      db.prepare("SELECT count(*) AS rows FROM \"Novel\" WHERE id NOT LIKE 'demo-sample-novel-%'").get().rows,
+      0,
+    );
+    assert.equal(
+      db.prepare("SELECT count(*) AS rows FROM \"Novel\" WHERE id LIKE 'demo-sample-novel-%'").get().rows,
+      2,
+    );
     for (const name of ["AntiAiRule", "StyleTemplate", "StyleProfile"]) {
       assert.ok(db.prepare('SELECT count(*) AS rows FROM "' + name + '"').get().rows > 0, name + " should be pre-seeded");
     }

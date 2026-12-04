@@ -18,6 +18,60 @@ export const defaultDemoModel: DemoModelProfile = {
   contextWindow: 1_000_000,
 };
 
+export interface DemoModelPreset {
+  id: "deepseek" | "openai" | "openrouter" | "siliconflow" | "custom";
+  label: string;
+  profile: DemoModelProfile;
+}
+
+export const DEMO_MODEL_PRESETS: readonly DemoModelPreset[] = [
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    profile: { ...defaultDemoModel },
+  },
+  {
+    id: "openai",
+    label: "OpenAI",
+    profile: {
+      baseURL: "https://api.openai.com/v1",
+      model: "gpt-4.1-mini",
+      contextWindow: 1_000_000,
+    },
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    profile: {
+      baseURL: "https://openrouter.ai/api/v1",
+      model: "deepseek/deepseek-chat-v3-0324",
+      contextWindow: 128_000,
+    },
+  },
+  {
+    id: "siliconflow",
+    label: "SiliconFlow",
+    profile: {
+      baseURL: "https://api.siliconflow.cn/v1",
+      model: "deepseek-ai/DeepSeek-V3",
+      contextWindow: 128_000,
+    },
+  },
+  {
+    id: "custom",
+    label: "Custom",
+    profile: { ...defaultDemoModel },
+  },
+] as const;
+
+export function matchDemoModelPreset(baseURL: string): DemoModelPreset["id"] {
+  const normalized = baseURL.trim().replace(/\/+$/, "").toLowerCase();
+  const matched = DEMO_MODEL_PRESETS.find((preset) =>
+    preset.id !== "custom" && preset.profile.baseURL.toLowerCase() === normalized,
+  );
+  return matched?.id ?? "custom";
+}
+
 export function normalizeDemoProfile(input: DemoModelProfile): DemoModelProfile {
   let url: URL;
   try { url = new URL(input.baseURL); } catch { throw demoModelError("请输入完整的 HTTPS 接口地址。", "httpsRequired"); }

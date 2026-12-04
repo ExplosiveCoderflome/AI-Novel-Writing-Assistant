@@ -207,7 +207,16 @@ export default function NovelList() {
   const selectedCockpitNovel = allNovels.find((item) => item.id === cockpitNovelId) ?? null;
   const cockpitProjection = cockpitProjectionQuery.data?.data?.projection ?? null;
 
-  const novels = allNovels;
+  const currentLocale = uiI18n.resolvedLanguage === "en" ? "en" : "zh-CN";
+  const novels = useMemo(() => {
+    if (!demo) return allNovels;
+    const preferredSampleId = currentLocale === "en" ? "demo-sample-novel-en" : "demo-sample-novel-zh";
+    const rank = (id: string) => {
+      if (!id.startsWith("demo-sample-novel-")) return 0;
+      return id === preferredSampleId ? 1 : 2;
+    };
+    return allNovels.slice().sort((left, right) => rank(left.id) - rank(right.id));
+  }, [allNovels, currentLocale, demo]);
   const summary = useMemo(() => buildNovelListSummary(allNovels), [allNovels]);
 
   useEffect(() => {

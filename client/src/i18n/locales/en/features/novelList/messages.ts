@@ -87,6 +87,5 @@ export default {
   "clearShelfFilters": "Clear filters",
   "draftDownloadStarted": "Your prose backup download has started.",
   "draftDownloadFailed": "Unable to download your prose backup. Try again.",
-
-
+  "sampleNovelBadge": "Sample",
 } as const;

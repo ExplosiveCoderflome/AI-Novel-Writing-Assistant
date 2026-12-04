@@ -70,7 +70,12 @@ function seedTemplate(rootDir, databasePath) {
   for (const key of ["PATH", "HOME", "SystemRoot", "WINDIR", "LANG", "LC_ALL", "TZ", "NODE_OPTIONS"]) {
     if (process.env[key]) env[key] = process.env[key];
   }
-  Object.assign(env, { NODE_ENV: "production", AI_NOVEL_DATABASE_MODE: "sqlite", DATABASE_URL: "file:" + databasePath });
+  Object.assign(env, {
+    NODE_ENV: "production",
+    AI_NOVEL_DATABASE_MODE: "sqlite",
+    AI_NOVEL_DEMO_SEED_SAMPLES: "1",
+    DATABASE_URL: "file:" + databasePath,
+  });
   const result = spawnSync(process.execPath, [entry], {
     cwd: rootDir, encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024,
   });

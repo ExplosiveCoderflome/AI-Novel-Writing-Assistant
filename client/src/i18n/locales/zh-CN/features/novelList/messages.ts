@@ -87,6 +87,5 @@ export default {
   "clearShelfFilters": "清除筛选",
   "draftDownloadStarted": "已开始下载正文备份。",
   "draftDownloadFailed": "下载正文备份失败，请重试。",
-
-
+  "sampleNovelBadge": "示例",
 } as const;

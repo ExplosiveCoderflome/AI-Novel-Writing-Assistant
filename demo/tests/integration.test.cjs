@@ -165,7 +165,9 @@ async function assertUnconfigured(runtime, visitor) {
 }
 
 async function assertReadable(runtime, visitor, fixture, other) {
-  assert.deepEqual(await novelTitles(runtime, visitor), [fixture.title]);
+  const titles = await novelTitles(runtime, visitor);
+  assert.ok(titles.includes(fixture.title), "expected visitor novel in shelf: " + JSON.stringify(titles));
+  assert.ok(!titles.includes(other.title), "unexpected other visitor novel in shelf: " + JSON.stringify(titles));
   for (const route of ["/api/style-profiles", "/api/style-templates", "/api/style-bindings",
     "/api/anti-ai-rules", "/api/anti-ai-rules/effective"]) {
     await jsonOk(await request(runtime, route, visitor.cookie));
@@ -222,7 +224,10 @@ test("browser keys authorize each visitor's physical call and private manuscript
     assert.equal(capabilities.features.rag, false);
     assert.equal(capabilities.features.visitorModelSettings, true);
     await assertUnconfigured(runtime, visitor);
-    assert.deepEqual(await novelTitles(runtime, visitor), []);
+    const initialTitles = await novelTitles(runtime, visitor);
+    assert.ok(initialTitles.includes("雾港守灯人（示例）"), "expected Chinese sample novel: " + JSON.stringify(initialTitles));
+    assert.ok(initialTitles.includes("The Glass Harbor (Sample)"), "expected English sample novel: " + JSON.stringify(initialTitles));
+    assert.equal(initialTitles.length, 2);
   }
   assert.equal(runtime.manager.entries.size, 2);
   for (const [i, visitor] of visitors.entries()) {
