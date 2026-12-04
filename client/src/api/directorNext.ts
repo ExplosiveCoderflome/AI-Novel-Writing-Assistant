@@ -208,6 +208,20 @@ export async function fillDirectorInitialCharacterSchedule(novelId:string,input:
     `/director-next/novels/${encodeURIComponent(novelId)}/character-appearances/initial-schedule`,input,{timeout:180000})).data;
 }
 
+export interface WorldMapLayoutEnrichmentResult {
+  updatedLocations: number;
+  addedConnections: number;
+  addedForceRelations: number;
+}
+
+export async function enrichDirectorWorldMapLayout(novelId: string, input: { provider: string; model: string }) {
+  return (await apiClient.post<ApiResponse<WorldMapLayoutEnrichmentResult>>(
+    `/director-next/novels/${encodeURIComponent(novelId)}/world-map/enrich-layout`,
+    input,
+    { timeout: 180000 },
+  )).data;
+}
+
 export async function getDirectorNovelCharacterAppearances(novelId: string) {
   const {data} = await apiClient.get<ApiResponse<import('@ai-novel/shared/types/director/characterAppearances').DirectorNovelCharacterAppearances>>(
     `/director-next/novels/${encodeURIComponent(novelId)}/character-appearances`);

@@ -25,6 +25,7 @@ export interface DirectorNextHttpDeps {
   readCharacterAppearances?: (novelId: string, characterId: string) => Promise<unknown>;
   readNovelCharacterAppearances?: (novelId: string) => Promise<unknown>;
   fillInitialCharacterSchedule?: (novelId:string,input:{provider:string;model:string}) => Promise<unknown>;
+  enrichWorldMapLayout?: (novelId:string,input:{provider:string;model:string}) => Promise<unknown>;
   readCurrentRunId?: (novelId: string) => Promise<string | null>;
   observeGeneration?: (novelId: string, listener: (snapshot: unknown) => void) => () => void;
   readCharacterCandidates?: (runId: string) => Promise<unknown>;
@@ -141,6 +142,14 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     if(!body.success) {sendValidationError(res,body.error);return;}
     if(!deps.fillInitialCharacterSchedule) {res.status(404).json({success:false});return;}
     res.json({success:true,data:await deps.fillInitialCharacterSchedule(id.data,body.data)});
+  }));
+  router.post("/novels/:novelId/world-map/enrich-layout", asyncRoute(async (req,res)=>{
+    const id=nonEmpty.safeParse(req.params.novelId);
+    const body=z.object({provider:nonEmpty,model:nonEmpty}).strict().safeParse(req.body);
+    if(!id.success) {sendValidationError(res,id.error);return;}
+    if(!body.success) {sendValidationError(res,body.error);return;}
+    if(!deps.enrichWorldMapLayout) {res.status(404).json({success:false});return;}
+    res.json({success:true,data:await deps.enrichWorldMapLayout(id.data,body.data)});
   }));
   router.get("/novels/:novelId/character-appearances", asyncRoute(async (req, res) => {
     const id = nonEmpty.safeParse(req.params.novelId);

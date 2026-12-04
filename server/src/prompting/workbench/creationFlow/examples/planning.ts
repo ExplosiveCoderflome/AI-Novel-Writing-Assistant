@@ -327,6 +327,14 @@ export const planningExamples: Record<string, unknown> = {
   "world.layer.localize@v1": { layerKey: "conflict", layerFields: ["〈分层字段〉"], sourcePayloadJson: "〈来源材料〉" },
   "world.import.extract@v1": { content: "〈内容〉" },
   "world.visualization.generate@v1": { worldPromptSource: "〈世界设定来源〉" },
+  "world.map.layout@v1": {
+    worldName: "〈世界名〉",
+    worldSummary: "〈世界概况〉",
+    locations: [{ id: "loc-1", name: "〈地点名〉", terrain: "〈地形〉", controllingForces: [] }],
+    existingConnections: [],
+    forces: [],
+    hasExistingForceRelations: false,
+  },
   "world.structure.backfill@v1": { promptSource: "〈提示词来源〉" },
   "world.structure.generate@v1": { section: "profile", promptSource: "〈提示词来源〉", currentStructure: {}, currentBindingSupport: {} },
   "world.axioms.suggest@v1": {

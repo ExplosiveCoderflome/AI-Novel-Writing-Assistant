@@ -715,6 +715,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/world/world.prompts").worldVisualizationPrompt as UnknownPromptAsset,
   },
   {
+    key: "world.map.layout@v1",
+    load: () => require("../prompts/world/worldMapLayout.prompts").worldMapLayoutPrompt as UnknownPromptAsset,
+  },
+  {
     key: "world.structure.backfill@v1",
     load: () => require("../prompts/world/world.prompts").worldStructureBackfillPrompt as UnknownPromptAsset,
   },

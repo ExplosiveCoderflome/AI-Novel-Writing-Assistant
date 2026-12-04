@@ -1173,4 +1173,10 @@ export default {
   "ledgerFilterStatusAria": "Filter by status",
   "ledgerAllWithCount": "All ({{count}})",
   "ledgerStatusWithCount": "{{label}} ({{count}})",
+  "worldMapEnrichAction": "Fill coordinates & routes with AI",
+  "worldMapEnrichRefreshAction": "Refine map layout with AI",
+  "worldMapEnriching": "Planning map coordinates & routes…",
+  "worldMapEnrichMissingHint": "Some locations do not yet have saved coordinates or connecting routes. Let AI arrange relative positions and key routes from your saved world settings.",
+  "worldMapEnrichDone": "Updated coordinates for {{locations}} locations and added {{connections}} routes.",
+  "worldMapEnrichDoneWithForces": "Updated coordinates for {{locations}} locations, added {{connections}} routes and {{relations}} organization relations.",
 } as const;

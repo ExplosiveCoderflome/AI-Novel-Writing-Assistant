@@ -1173,4 +1173,10 @@ export default {
   "ledgerFilterStatusAria": "按状态筛选",
   "ledgerAllWithCount": "全部 ({{count}})",
   "ledgerStatusWithCount": "{{label}} ({{count}})",
+  "worldMapEnrichAction": "AI 补齐地图方位与路线",
+  "worldMapEnrichRefreshAction": "AI 优化地图布局",
+  "worldMapEnriching": "正在规划地图方位与路线…",
+  "worldMapEnrichMissingHint": "部分地点尚未保存空间方位或路线连接，可由 AI 根据已保存设定补齐相对坐标与关键通道。",
+  "worldMapEnrichDone": "已更新 {{locations}} 个地点的地图方位，新增 {{connections}} 条路线。",
+  "worldMapEnrichDoneWithForces": "已更新 {{locations}} 个地点的地图方位，新增 {{connections}} 条路线与 {{relations}} 条势力关系。",
 } as const;

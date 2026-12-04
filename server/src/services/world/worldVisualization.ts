@@ -829,28 +829,61 @@ function buildStructuredWorldVisualizationPayload(world: VisualizationSource): W
     return null;
   }
 
-  const forceNodes = structure.forces.map((item) => ({
-    id: item.id,
-    label: item.name,
-    type: normalizeNodeType(item.type, item.name),
-  }));
+  const locationIds = new Set(structure.locations.map((item) => item.id));
+  const forceNodes = structure.forces.map((item) => {
+    const controlled = Array.from(new Set([
+      ...(item.controlledLocationIds ?? []).filter((id) => locationIds.has(id)),
+      ...structure.locations.filter((loc) => loc.controllingForceIds?.includes(item.id)).map((loc) => loc.id),
+      ...structure.relations.locationControls.filter((ctrl) => ctrl.forceId === item.id && locationIds.has(ctrl.locationId)).map((ctrl) => ctrl.locationId),
+    ]));
+    return {
+      id: item.id,
+      label: item.name,
+      type: normalizeNodeType(item.type, item.name),
+      ...(item.summary ? { summary: item.summary } : {}),
+      ...(item.currentObjective ? { objective: item.currentObjective } : {}),
+      ...(item.pressure ? { pressure: item.pressure } : {}),
+      ...(item.leader ? { leader: item.leader } : {}),
+      ...(item.baseOfPower ? { baseOfPower: item.baseOfPower } : {}),
+      ...(item.narrativeRole ? { narrativeRole: item.narrativeRole } : {}),
+      ...(item.factionId ? { factionId: item.factionId } : {}),
+      ...(controlled.length ? { controlledLocationIds: controlled } : {}),
+    };
+  });
   const factionNodes = structure.factions
     .filter((item) => !forceNodes.some((force) => force.label === item.name))
     .map((item) => ({
       id: item.id,
       label: item.name,
       type: "faction",
+      ...(item.doctrine || item.position ? { summary: item.doctrine || item.position } : {}),
+      ...(item.position ? { position: item.position } : {}),
+      ...(item.doctrine ? { doctrine: item.doctrine } : {}),
+      ...(item.goals?.[0] ? { objective: item.goals[0] } : {}),
     }));
   const factionNodesMerged = [...forceNodes, ...factionNodes].slice(0, MAX_FACTION_NODES);
   const factionNodeIds = new Set(factionNodesMerged.map((item) => item.id));
-  const factionEdges = structure.relations.forceRelations
+  const explicitFactionEdges = structure.relations.forceRelations
     .filter((item) => factionNodeIds.has(item.sourceForceId) && factionNodeIds.has(item.targetForceId))
     .map((item) => ({
       source: item.sourceForceId,
       target: item.targetForceId,
       relation: item.relation || "关联",
-    }))
-    .slice(0, MAX_FACTION_EDGES);
+      ...(item.tension ? { tension: item.tension } : {}),
+      ...(item.detail ? { detail: item.detail } : {}),
+    }));
+  const existingFactionPairs = new Set(explicitFactionEdges.map((edge) => `${edge.source}::${edge.target}`));
+  const affiliationEdges = structure.forces
+    .filter((item) => item.factionId && factionNodeIds.has(item.factionId) && factionNodeIds.has(item.id)
+      && !existingFactionPairs.has(`${item.factionId}::${item.id}`)
+      && !existingFactionPairs.has(`${item.id}::${item.factionId}`))
+    .map((item) => ({
+      source: item.factionId!,
+      target: item.id,
+      relation: "统属",
+      relationKind: "affiliation" as const,
+    }));
+  const factionEdges = [...explicitFactionEdges, ...affiliationEdges].slice(0, MAX_FACTION_EDGES);
 
   const geographyNodes = structure.locations
     .map((item, index) => {
@@ -865,11 +898,16 @@ function buildStructuredWorldVisualizationPayload(world: VisualizationSource): W
         x: item.x ?? point.x,
         y: item.y ?? point.y,
         directionHint: item.directionHint ?? directionHint,
+        ...(item.region ? { region: item.region } : {}),
+        ...(item.type ? { landmarkKind: item.type } : {}),
         regionType: inferRegionType([item.name, item.type, item.terrain].filter(Boolean).join(" ")),
         terrain: item.terrain || undefined,
         summary: item.summary || undefined,
         controllingForceIds: item.controllingForceIds,
         risk: item.risk || (item.riskLevel ? `风险等级 ${item.riskLevel}` : undefined),
+        ...(item.riskLevel !== undefined ? { riskLevel: item.riskLevel } : {}),
+        ...(item.entryConstraint ? { entryConstraint: item.entryConstraint } : {}),
+        ...(item.exitCost ? { exitCost: item.exitCost } : {}),
         storyRelevance: item.storyRelevance || item.narrativeFunction || undefined,
       };
     })
