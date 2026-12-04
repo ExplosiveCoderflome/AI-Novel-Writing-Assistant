@@ -1,4 +1,5 @@
 import type { ApiResponse } from "@ai-novel/shared/types/api";
+import { createUiMessageError } from "@/i18n";
 import { apiClient, type ApiHttpError } from "./client";
 import type {SimpleCreationShelfProjection,VolumePlanDocument} from "@ai-novel/shared/types/novel";
 import {getSimpleCreationShelf,getNovelVolumeWorkspace} from "./novel";
@@ -234,6 +235,23 @@ export async function submitDirectorCommand(command: DirectorCommand): Promise<A
     command,
   );
   return data;
+}
+
+export async function cancelDirectorRunById(runId: string): Promise<ApiResponse<{ runId: string; controlVersion: number }>> {
+  const detail = await getDirectorRunDetail(runId);
+  const expectedVersion = detail.data?.view.sourceTrace.controlVersion;
+  if (typeof expectedVersion !== "number") {
+    throw createUiMessageError({
+      key: "directorNext:activeRunCancelFailed",
+      fallback: "无法读取当前创作状态，请刷新页面后重试。",
+    });
+  }
+  return submitDirectorCommand({
+    type: "cancel",
+    runId,
+    expectedVersion,
+    idempotencyKey: createDirectorCommandKey(),
+  });
 }
 
 export async function getDirectorUsage(runId:string,params:{cursor?:string;limit?:number}={}) {

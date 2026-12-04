@@ -8,7 +8,8 @@ import LLMSelector from "@/components/common/LLMSelector";
 import {useLLMStore} from "@/store/llmStore";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
-import {createDirectorCommandKey, getDirectorRunDetail, submitDirectorCommand, type DirectorDriver} from "@/api/directorNext";
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
+import {cancelDirectorRunById, createDirectorCommandKey, submitDirectorCommand, type DirectorDriver} from "@/api/directorNext";
 import type {ApiHttpError} from "@/api/client";
 import {queryKeys} from "@/api/queryKeys";
 import PanelDisclosure from "./panel/PanelDisclosure";
@@ -53,11 +54,14 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
       launchInput:{storyInput:story.trim(),estimatedChapterCount:count,...(volumeCount ? {userPreferredVolumeCount:Number(volumeCount)} : {}),worldMode:world,targetMode:"opening",provider:model.provider,model:model.model,temperature:model.temperature,
         issuePolicyMode: issuePolicyMode === "inherit" ? undefined : issuePolicyMode,...(chapterBudget.trim() ? {chapterTokenLimit:Number(chapterBudget)} : {}),...(production ? {executionRange:{from,to}} : {})}});
   },onSuccess: async()=>{await Promise.all([queries.invalidateQueries({queryKey:queryKeys.directorNext.summary(novelId)}),queries.invalidateQueries({queryKey:queryKeys.directorNext.detail(novelId)})]);}});
+  const [cancellingConflict, setCancellingConflict] = useState(false);
+  const [cancelConflictError, setCancelConflictError] = useState<string | null>(null);
   const conflictDetails = mutation.isError ? (mutation.error as ApiHttpError).details as { activeRunId?: unknown } | undefined : undefined;
   const conflictRunId = mutation.isError && (mutation.error as ApiHttpError).status === 409 && typeof conflictDetails?.activeRunId === "string" && conflictDetails.activeRunId.trim()
     ? conflictDetails.activeRunId.trim()
     : null;
   const refreshActiveRun = async () => {
+    setCancelConflictError(null);
     mutation.reset();
     await Promise.all([
       queries.invalidateQueries({queryKey: queryKeys.directorNext.summary(novelId)}),
@@ -65,24 +69,18 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
       queries.invalidateQueries({queryKey: ["directorBookWorkspace", novelId]}),
     ]);
   };
-  const cancelConflictMutation = useMutation({
-    mutationFn: async (runId: string) => {
-      const detail = await getDirectorRunDetail(runId);
-      const expectedVersion = detail.data?.view.sourceTrace.controlVersion;
-      if (typeof expectedVersion !== "number") {
-        throw createUiMessageError({key: "directorNext:activeRunCancelFailed", fallback: "无法读取当前创作状态，请刷新页面后重试。"});
-      }
-      return submitDirectorCommand({
-        type: "cancel",
-        runId,
-        expectedVersion,
-        idempotencyKey: createDirectorCommandKey(),
-      });
-    },
-    onSuccess: async () => {
+  const cancelConflictRun = async (runId: string) => {
+    setCancellingConflict(true);
+    setCancelConflictError(null);
+    try {
+      await cancelDirectorRunById(runId);
       await refreshActiveRun();
-    },
-  });
+    } catch (error) {
+      setCancelConflictError(error instanceof Error ? error.message : uiI18n.t("activeRunCancelFailed", {ns: "directorNext"}));
+    } finally {
+      setCancellingConflict(false);
+    }
+  };
   return <section id="director-start" className="grid min-w-0 gap-5">
     <div className="grid min-w-0 gap-3">
       <h2 className="text-lg font-semibold leading-snug">{uiI18n.t("navigationNextWritingStep", {ns: "directorNext"})}</h2>
@@ -132,11 +130,16 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
               </div>
             </div>
             <StartField label={uiI18n.t("storyWorldSetting", {ns: "directorNext"})}>
-              <select className="director-start-control" value={world} onChange={e=>setWorld(e.target.value as typeof world)}>
-                <option value="skip">{uiI18n.t("noSeparateStoryWorld", {ns: "directorNext"})}</option>
-                {worldId ? <option value="reuse">{uiI18n.t("useLinkedStoryWorld", {ns: "directorNext"})}</option> : null}
-                <option value="generate">{uiI18n.t("aiPrepareStoryWorld", {ns: "directorNext"})}</option>
-              </select>
+              <Select value={world} onValueChange={value => setWorld(value as typeof world)}>
+                <SelectTrigger className="director-start-control" aria-label={uiI18n.t("storyWorldSetting", {ns: "directorNext"})}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="skip">{uiI18n.t("noSeparateStoryWorld", {ns: "directorNext"})}</SelectItem>
+                  {worldId ? <SelectItem value="reuse">{uiI18n.t("useLinkedStoryWorld", {ns: "directorNext"})}</SelectItem> : null}
+                  <SelectItem value="generate">{uiI18n.t("aiPrepareStoryWorld", {ns: "directorNext"})}</SelectItem>
+                </SelectContent>
+              </Select>
             </StartField>
           </section>
           <section className="grid min-w-0 gap-4 border-t border-border pt-5">
@@ -156,11 +159,16 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
               </p>
             </div>
             <StartField label={uiI18n.t("navigationQualityHandlingForThisRun", {ns: "directorNext"})}>
-              <select className="director-start-control" value={issuePolicyMode} onChange={event => setIssuePolicyMode(event.target.value as typeof issuePolicyMode)}>
-                <option value="inherit">{uiI18n.t("navigationUseThisBookSIssuePolicy", {ns: "directorNext"})}</option>
-                <option value="quality_first">{uiI18n.t("navigationAskMeToReviewQualityIssues", {ns: "directorNext"})}</option>
-                <option value="completion_first">{uiI18n.t("navigationRecordRemindersAndContinue", {ns: "directorNext"})}</option>
-              </select>
+              <Select value={issuePolicyMode} onValueChange={value => setIssuePolicyMode(value as typeof issuePolicyMode)}>
+                <SelectTrigger className="director-start-control" aria-label={uiI18n.t("navigationQualityHandlingForThisRun", {ns: "directorNext"})}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="inherit">{uiI18n.t("navigationUseThisBookSIssuePolicy", {ns: "directorNext"})}</SelectItem>
+                  <SelectItem value="quality_first">{uiI18n.t("navigationAskMeToReviewQualityIssues", {ns: "directorNext"})}</SelectItem>
+                  <SelectItem value="completion_first">{uiI18n.t("navigationRecordRemindersAndContinue", {ns: "directorNext"})}</SelectItem>
+                </SelectContent>
+              </Select>
             </StartField>
           </section>
         </div>
@@ -179,7 +187,7 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
               type="button"
               size="sm"
               variant="outline"
-              disabled={cancelConflictMutation.isPending}
+              disabled={cancellingConflict}
               onClick={() => void refreshActiveRun()}
             >
               {uiI18n.t("activeRunViewAction", {ns: "directorNext"})}
@@ -188,17 +196,17 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
               type="button"
               size="sm"
               variant="destructive"
-              disabled={cancelConflictMutation.isPending}
-              onClick={() => cancelConflictMutation.mutate(conflictRunId)}
+              disabled={cancellingConflict}
+              onClick={() => void cancelConflictRun(conflictRunId)}
             >
-              {cancelConflictMutation.isPending
+              {cancellingConflict
                 ? uiI18n.t("activeRunCancellingAction", {ns: "directorNext"})
                 : uiI18n.t("activeRunCancelAction", {ns: "directorNext"})}
             </Button>
           </div>
         ) : null}
-        {cancelConflictMutation.isError ? (
-          <p className="text-xs text-destructive">{cancelConflictMutation.error.message}</p>
+        {cancelConflictError ? (
+          <p className="text-xs text-destructive">{cancelConflictError}</p>
         ) : null}
       </div>
     )}

@@ -1157,12 +1157,20 @@ export default {
   "contractFieldNextEntryState": "后续入口",
   "contractFieldDoNotCross": "不可越界",
   "contractFieldProtectedReveals": "受保护信息",
-
-
-
-
-
-
-
-
+  "worldAllSectionsTab": "全部设定",
+  "worldOpenMapAction": "查看世界地图",
+  "worldMetricRules": "核心规则",
+  "worldMetricCamps": "阵营",
+  "worldMetricForces": "势力",
+  "worldMetricLocations": "地点",
+  "worldSectionFilterAria": "按分类查看世界设定",
+  "storyMilestoneStripHeading": "前 30 章阶段兑现",
+  "storyMilestoneCh3": "第 3 章",
+  "storyMilestoneCh10": "第 10 章",
+  "storyMilestoneCh30": "第 30 章",
+  "castQuickLinksAria": "角色相关视图",
+  "characterArcHeading": "四阶段成长弧线",
+  "ledgerFilterStatusAria": "按状态筛选",
+  "ledgerAllWithCount": "全部 ({{count}})",
+  "ledgerStatusWithCount": "{{label}} ({{count}})",
 } as const;
