@@ -1,5 +1,6 @@
 import fs from "fs/promises";
 import path from "path";
+import { modelFetch } from "../settings/modelProxy";
 
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { prisma } from "../../db/prisma";
@@ -244,7 +245,7 @@ async function generateWithFileRef(
   // 将文件以 image 字段上传，OpenAI /images/edits 兼容格式
   form.append("image", blob, path.basename(refImagePath));
 
-  const response = await fetch(`${baseURL}/images/edits`, {
+  const response = await modelFetch(`${baseURL}/images/edits`, {
     method: "POST",
     headers: {
       // FormData 自动设置 Content-Type: multipart/form-data; boundary=...
@@ -299,7 +300,7 @@ export async function generateImagesByProvider(input: ImageProviderGenerateInput
 
     const requestBody = buildImageGenerationRequestBody(input);
 
-    const response = await fetch(`${baseURL}/images/generations`, {
+    const response = await modelFetch(`${baseURL}/images/generations`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

@@ -1,5 +1,6 @@
 import {isDemoSandbox} from "../../platform/deployment/demo/config";
 import { ragConfig } from "../../config/rag";
+import { modelFetch } from "../settings/modelProxy";
 import type { RetrievedChunk } from "./types";
 import {ragConfigurationKey, scopedRagFetch, type RagTargetDescription} from "./execution";
 
@@ -109,7 +110,7 @@ export class RagRerankerService {
       const inputBody = {query: input.query, documents: input.documents.map((document, index) => ({
         id: document.id, index, text: document.text, title: document.title, ownerType: document.ownerType, ownerId: document.ownerId,
       })), topK: input.topK, model: input.model ?? ragConfig.rerankerModel};
-      const response = await scopedRagFetch({...this.describeTarget(), model: inputBody.model, input: inputBody, attempt: 0}, () => fetch(ragConfig.rerankerEndpoint, {
+      const response = await scopedRagFetch({...this.describeTarget(), model: inputBody.model, input: inputBody, attempt: 0}, () => modelFetch(ragConfig.rerankerEndpoint, {
         method: "POST",
         headers: buildHeaders(),
         signal: controller.signal,

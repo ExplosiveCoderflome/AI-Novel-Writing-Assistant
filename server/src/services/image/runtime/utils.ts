@@ -5,6 +5,7 @@
  */
 import fs from "fs/promises";
 import path from "path";
+import { modelFetch } from "../../settings/modelProxy";
 
 /** 安全 JSON 解析（解析失败返回 fallback） */
 export function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
@@ -17,13 +18,17 @@ export function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T
 }
 
 /** 把图片 URL（data: 或 http(s):）保存到本地磁盘 */
-export async function saveImageToDisk(imageUrl: string, destPath: string): Promise<void> {
+export async function saveImageToDisk(
+  imageUrl: string,
+  destPath: string,
+  fetchImpl: typeof fetch = modelFetch,
+): Promise<void> {
   await fs.mkdir(path.dirname(destPath), { recursive: true });
   if (imageUrl.startsWith("data:")) {
     const [, b64 = ""] = imageUrl.split(",", 2);
     await fs.writeFile(destPath, Buffer.from(b64, "base64"));
   } else {
-    const resp = await fetch(imageUrl);
+    const resp = await fetchImpl(imageUrl);
     if (!resp.ok) throw new Error(`图片下载失败 (${resp.status}): ${imageUrl}`);
     await fs.writeFile(destPath, Buffer.from(await resp.arrayBuffer()));
   }

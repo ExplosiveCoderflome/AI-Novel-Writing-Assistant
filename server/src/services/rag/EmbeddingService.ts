@@ -1,4 +1,5 @@
 import { prisma } from "../../db/prisma";
+import { modelFetch } from "../settings/modelProxy";
 import { ragConfig } from "../../config/rag";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import {
@@ -72,7 +73,7 @@ export class EmbeddingService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ragConfig.embeddingTimeoutMs);
     try {
-      return await fetch(url, {
+      return await modelFetch(url, {
         ...init,
         signal: controller.signal,
       });

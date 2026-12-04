@@ -6,6 +6,7 @@ import { DEFAULT_MODEL_OUTPUT_TOKENS, type LLMProvider, type ProviderAuthMode, t
 import type { LlmOutputBudgetTrace } from "@ai-novel/shared/types/llmUsage";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import { ChatOpenAI } from "@langchain/openai";
+import { modelFetch } from "../services/settings/modelProxy";
 import type { PromptInvocationMeta } from "../prompting/core/promptTypes";
 import { secretStore } from "../services/settings/secretStore";
 import { resolveModelTemperature } from "./capabilities";
@@ -437,6 +438,7 @@ export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions)
       __includeRawResponse: resolved.includeRawResponse,
       configuration: {
         baseURL: resolved.baseURL,
+        fetch: modelFetch,
         defaultHeaders: buildOpenAICompatibleDefaultHeaders(resolved.authMode, resolved.apiKey),
       },
     });

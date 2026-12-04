@@ -14,6 +14,14 @@ import type {
 } from "@ai-novel/shared/types/novel";
 import { apiClient } from "./client";
 
+export async function getModelProxySettings() {
+  return (await apiClient.get<ApiResponse<{ proxyUrl: string }>>("/settings/model-proxy")).data;
+}
+
+export async function saveModelProxySettings(proxyUrl: string) {
+  return (await apiClient.put<ApiResponse<{ proxyUrl: string }>>("/settings/model-proxy", { proxyUrl })).data;
+}
+
 export async function getDirectorChapterBudgetSettings() {
   return (await apiClient.get<ApiResponse<DirectorChapterBudgetSettings>>("/settings/auto-director/chapter-budget")).data;
 }

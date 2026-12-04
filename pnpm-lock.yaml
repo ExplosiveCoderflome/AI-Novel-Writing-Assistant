@@ -296,6 +296,9 @@ importers:
       sharp:
         specifier: ^0.35.1
         version: 0.35.1
+      undici:
+        specifier: 7.30.3
+        version: 7.30.3
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -7390,6 +7393,10 @@ packages:
   undici-types@7.24.6:
     resolution: {integrity: sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==}
 
+  undici@7.30.3:
+    resolution: {integrity: sha512-Zlb+QdzEW3+j3Yt5GyAycC7nFHhrGQaZhK0C65WWslTvEh11sN3G5EkBkboFt+dcNZEGSFuK3XoDSq6YqmXo5Q==}
+    engines: {node: '>=20.18.1'}
+
   unified@11.0.5:
     resolution: {integrity: sha512-xKvGhPWw3k84Qjh8bI3ZeJjqnyadK+GEFtazSfZv/rKeTkTjOJho6mFqh2SM96iIcZokxiOpg78GazTSg8+KHA==}
 
@@ -7882,6 +7889,7 @@ snapshots:
       langchain: 1.6.7(@langchain/core@1.5.0(openai@7.62.0(@aws-sdk/credential-provider-node@3.972.98)(@smithy/signature-v4@5.7.5)(ws@8.23.0)(zod@4.6.7))(ws@8.23.0))(openai@7.62.0(@aws-sdk/credential-provider-node@3.972.98)(@smithy/signature-v4@5.7.5)(ws@8.23.0)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(ws@8.23.0)
       morgan: 1.12.1
       sharp: 0.35.5(@types/node@25.9.9)
+      undici: 7.30.3
       zod: 4.6.7
     transitivePeerDependencies:
       - '@arcjet/redact'
@@ -15699,6 +15707,8 @@ snapshots:
   undici-types@6.21.0: {}
 
   undici-types@7.24.6: {}
+
+  undici@7.30.3: {}
 
   unified@11.0.5:
     dependencies:

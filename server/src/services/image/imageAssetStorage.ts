@@ -5,6 +5,7 @@ import type { S3Client } from "@aws-sdk/client-s3";
 import { imageStorageConfig, isS3ImageStorageEnabled } from "../../config/imageStorage";
 import { AppError } from "../../middleware/errorHandler";
 import { resolveGeneratedImagesRoot } from "../../runtime/appPaths";
+import { modelFetch } from "../settings/modelProxy";
 import {
   deleteImageObject,
   normalizeStorageKey,
@@ -105,7 +106,7 @@ async function readImageBuffer(input: {
     };
   }
 
-  const fetchImpl = input.fetchImpl ?? fetch;
+  const fetchImpl = input.fetchImpl ?? modelFetch;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30_000);
 

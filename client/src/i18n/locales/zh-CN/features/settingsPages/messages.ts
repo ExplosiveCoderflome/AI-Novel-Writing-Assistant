@@ -372,5 +372,13 @@ export default {
   "routesOrganizeSettingsTimelinesAndKeyFactsToReduce": "整理设定、时间线和关键事实，减少前后矛盾。",
   "routesWritingCompanion": "灵感陪写",
   "routesHandleEverydayConversationsAndPresentResultsThatAre": "处理日常对话，并把结果整理成创作时能直接理解的内容。",
+  "modelNetworkProxy": "模型网络代理",
+  "routeRemoteModelRequestsThroughALocalProxyEmptyUsesThe": "可让远程模型请求经过本机代理。留空使用默认网络，本机与局域网内的地址直接连接。",
+  "proxyAddress": "代理地址",
+  "supportsHttpHttpsAndSocks5AddressesKeepProviderApi": "支持 HTTP、HTTPS 和 SOCKS5 地址，例如 socks5://127.0.0.1:1080。厂商里的 API 地址照常填写。",
+  "saveProxySettings": "保存代理设置",
+  "unableToLoadProxySettings": "无法读取代理设置。",
+  "retry": "重试",
+  "proxySettingsSavedTestFromTheProviderCard": "代理设置已保存。可在模型厂商卡片上测试连接。",
 
 } as const;

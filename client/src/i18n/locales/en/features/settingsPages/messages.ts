@@ -372,5 +372,13 @@ export default {
   "routesOrganizeSettingsTimelinesAndKeyFactsToReduce": "Organize settings, timelines, and key facts to reduce contradictions.",
   "routesWritingCompanion": "Writing companion",
   "routesHandleEverydayConversationsAndPresentResultsThatAre": "Handle everyday conversations and present results that are useful for writing.",
+  "modelNetworkProxy": "Model network proxy",
+  "routeRemoteModelRequestsThroughALocalProxyEmptyUsesThe": "Route remote model requests through a local proxy. Leave empty to use the default network; local and LAN addresses connect directly.",
+  "proxyAddress": "Proxy address",
+  "supportsHttpHttpsAndSocks5AddressesKeepProviderApi": "Supports HTTP, HTTPS, and SOCKS5 addresses, such as socks5://127.0.0.1:1080. Keep provider API addresses as they are.",
+  "saveProxySettings": "Save proxy settings",
+  "unableToLoadProxySettings": "Unable to load proxy settings.",
+  "retry": "Retry",
+  "proxySettingsSavedTestFromTheProviderCard": "Proxy settings saved. Test the connection from the provider card.",
 
 } as const;

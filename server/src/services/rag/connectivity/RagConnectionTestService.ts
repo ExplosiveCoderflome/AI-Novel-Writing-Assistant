@@ -1,3 +1,4 @@
+import { modelFetch } from "../../settings/modelProxy";
 import type {
   EmbeddingConnectionTestInput,
   QdrantConnectionTestInput,
@@ -15,6 +16,7 @@ export interface RagConnectionTestDependencies {
   getProvider: (provider: string) => Promise<ProviderConnection | null>;
   getQdrantConnection: () => Promise<{ url?: string; apiKey?: string }>;
   fetch: typeof fetch;
+  fetchEmbedding?: typeof fetch;
 }
 
 const defaults: RagConnectionTestDependencies = {
@@ -32,6 +34,7 @@ const defaults: RagConnectionTestDependencies = {
     return { url: values.get("rag.qdrantUrl"), apiKey: values.get("rag.qdrantApiKey") };
   },
   fetch: (...args) => fetch(...args),
+  fetchEmbedding: modelFetch,
 };
 
 function endpoint(value: string): string {
@@ -95,7 +98,8 @@ export class RagConnectionTestService {
       if (!apiKey && providerRequiresApiKey(input.embeddingProvider)) {
         return { ok: false, ...probeMessage("missingKey", "请为当前测试地址填写向量服务 API Key；已保存的密钥仅可在同源地址复用。") };
       }
-      const response = await this.deps.fetch(`${endpoint(base)}/embeddings`, {
+      const fetchEmbedding = this.deps.fetchEmbedding ?? this.deps.fetch;
+      const response = await fetchEmbedding(`${endpoint(base)}/embeddings`, {
         method: "POST", signal, redirect: "error",
         headers: { "Content-Type": "application/json", ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
         body: JSON.stringify({ model: input.embeddingModel, input: ["connection test"] }),
