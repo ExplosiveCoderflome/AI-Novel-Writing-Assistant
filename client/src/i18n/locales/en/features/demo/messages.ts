@@ -62,4 +62,12 @@ export default {
   "upstreamAuth": "The model service rejected your API Key. Check the key and permissions, enter it again, then continue from your work.",
   "upstreamRequest": "The model service rejected the request. Check the endpoint and model ID, update the settings, then retry from your work.",
   "upstreamError": "The model service could not complete the request. Open your work to see saved results and retry guidance.",
+  "providerPreset": "Provider preset",
+  "customProvider": "Custom",
+  "testConnection": "Test connection",
+  "testingConnection": "Testing…",
+  "testSuccess": "Connection succeeded ({{latencyMs}} ms).",
+  "testFailed": "Connection test failed. Check your API Key, endpoint, and model ID.",
+  "downloadDesktop": "Download Desktop App",
+  "desktopUnlockHint": "Demo focuses on core novel planning, drafting, and export. Download the free Desktop App to unlock local Ollama models, Knowledge Base, Book Analysis, Comic studio, and permanent local storage.",
 } as const;

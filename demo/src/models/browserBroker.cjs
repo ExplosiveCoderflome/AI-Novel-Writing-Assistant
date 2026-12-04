@@ -37,10 +37,11 @@ async function smallJson(req) {
 }
 
 class BrowserBroker {
-  constructor(config, registry, resolveHost) {
+  constructor(config, registry, resolveHost, { testConnection } = {}) {
     this.config = config;
     this.registry = registry;
     this.resolveHost = resolveHost;
+    this.testConnection = testConnection;
     this.profiles = new Map();
     this.runtimeTokens = new Map();
     this.changes = new Set();
@@ -201,6 +202,24 @@ class BrowserBroker {
         } else if (req.method === "DELETE") await this.change(visitor, null);
         else if (req.method !== "GET") throw missing();
         json(res, 200, this.describe(visitor.id));
+      } else if (pathname === root + "/test" && req.method === "POST") {
+        if (typeof this.testConnection !== "function") throw missing();
+        const body = await smallJson(req);
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+          throw problem(400, "DEMO_INVALID_PROFILE", "请填写完整的模型配置。");
+        }
+        const profile = normalizeProfile({
+          baseURL: body.baseURL,
+          model: body.model,
+          contextWindow: body.contextWindow,
+        });
+        const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+        delete body.apiKey;
+        if (!/^[\x21-\x7e]{1,4096}$/.test(apiKey)) {
+          throw problem(400, "DEMO_INVALID_KEY", "请输入有效的模型密钥。");
+        }
+        const result = await this.testConnection(visitor, profile, apiKey);
+        json(res, 200, result);
       } else if (pathname === root + "/requests" && req.method === "GET") {
         await this.poll(visitor, res);
         this.current(visitor.id);

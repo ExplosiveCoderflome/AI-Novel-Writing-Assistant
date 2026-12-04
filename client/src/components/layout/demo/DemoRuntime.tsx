@@ -41,23 +41,41 @@ export function DemoRuntime({ session, children }: { session: DemoSession; child
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
   }, [session.visitorId]);
+const DESKTOP_RELEASES_URL = "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest";
+
   return <DemoContext.Provider value={session}><DemoModelContext.Provider value={{ ...model, openSettings: () => setSettingsOpen(true) }}>
-    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 bg-muted/60 px-4 py-2 text-sm text-muted-foreground">
-      <span><UiText namespace="demo" messageKey="spaceRetention" values={{value1: (formatDateTime(session.expiresAt))}} /></span>
-      <Link className="underline underline-offset-4 hover:text-foreground" to="/novels">{uiI18n.t("readAndExport", {ns: "demo"})}</Link>
-      <Button variant="ghost" size="sm" disabled={model.phase === "loading"} onClick={() => setSettingsOpen(true)}>
-        {model.phase === "loading" ? uiI18n.t("loadingModel", {ns: "demo"}) : model.phase === "ready" ? uiI18n.t("modelSettings", {ns: "demo"}) : uiI18n.t("connectModel", {ns: "demo"})}
-      </Button>
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-background">
+      <div className="shrink-0 border-b border-border/60 bg-muted/60 px-4 py-1.5 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+          <span><UiText namespace="demo" messageKey="spaceRetention" values={{value1: (formatDateTime(session.expiresAt))}} /></span>
+          <Link className="underline underline-offset-4 hover:text-foreground" to="/novels">{uiI18n.t("readAndExport", {ns: "demo"})}</Link>
+          <Button variant={model.phase === "ready" ? "ghost" : "secondary"} size="sm" className="h-7 px-2.5 text-xs" disabled={model.phase === "loading"} onClick={() => setSettingsOpen(true)}>
+            {model.phase === "loading" ? uiI18n.t("loadingModel", {ns: "demo"}) : model.phase === "ready" ? uiI18n.t("modelSettings", {ns: "demo"}) : uiI18n.t("connectModel", {ns: "demo"})}
+          </Button>
+          {model.notice || failure ? (
+            <span role={failure ? "alert" : "status"} className={failure ? "text-destructive" : "text-foreground/80"}>
+              {failure ? localizeMessage(failure.uiMessage, failure.message) : presentUiFeedback(model.notice)}
+              {model.phase === "error" ? (
+                <Button variant="ghost" size="sm" className="ml-1 h-6 px-2 text-xs" onClick={model.retry}>{uiI18n.t("retryConnection", {ns: "demo"})}</Button>
+              ) : null}
+            </span>
+          ) : null}
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-hidden">
+        {pathname === "/" ? <Navigate to="/novels" replace /> : isDemoRouteAvailable(pathname) ? children : <main className="mx-auto max-w-lg space-y-5 px-6 py-20">
+          <h1 className="text-2xl font-semibold">{uiI18n.t("startWithNovel", {ns: "demo"})}</h1>
+          <p className="leading-7 text-muted-foreground">{uiI18n.t("spaceCapabilities", {ns: "demo"})}</p>
+          <p className="text-sm leading-6 text-muted-foreground">{uiI18n.t("desktopUnlockHint", {ns: "demo"})}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button asChild><Link to="/novels">{uiI18n.t("openNovels", {ns: "demo"})}</Link></Button>
+            <Button asChild variant="outline">
+              <a href={DESKTOP_RELEASES_URL} target="_blank" rel="noreferrer">{uiI18n.t("downloadDesktop", {ns: "demo"})}</a>
+            </Button>
+          </div>
+        </main>}
+      </div>
     </div>
-    {model.notice || failure ? <div role={failure ? "alert" : "status"} className="flex flex-wrap items-center justify-center gap-2 px-4 py-2 text-sm text-muted-foreground">
-      <span>{failure ? localizeMessage(failure.uiMessage, failure.message) : presentUiFeedback(model.notice)}</span>
-      {model.phase === "error" ? <Button variant="ghost" size="sm" onClick={model.retry}>{uiI18n.t("retryConnection", {ns: "demo"})}</Button> : null}
-    </div> : model.phase === "setup" ? <p className="px-4 py-2 text-center text-sm text-muted-foreground">{uiI18n.t("readWithoutModel", {ns: "demo"})}</p> : null}
-    {pathname === "/" ? <Navigate to="/novels" replace /> : isDemoRouteAvailable(pathname) ? children : <main className="mx-auto max-w-lg space-y-5 px-6 py-20">
-      <h1 className="text-2xl font-semibold">{uiI18n.t("startWithNovel", {ns: "demo"})}</h1>
-      <p className="leading-7 text-muted-foreground">{uiI18n.t("spaceCapabilities", {ns: "demo"})}</p>
-      <Button asChild><Link to="/novels">{uiI18n.t("openNovels", {ns: "demo"})}</Link></Button>
-    </main>}
     <ModelSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
   </DemoModelContext.Provider></DemoContext.Provider>;
 }

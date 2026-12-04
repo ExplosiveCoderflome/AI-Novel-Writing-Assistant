@@ -62,4 +62,12 @@ export default {
   "upstreamAuth": "API Key 未被模型服务接受。请检查密钥和权限，重新填写后从作品页继续。",
   "upstreamRequest": "模型服务未接受请求。请核对接口地址和模型 ID，修改后从作品页重试。",
   "upstreamError": "模型服务暂时无法完成请求。请从作品页查看已保存结果和重试指引。",
+  "providerPreset": "常用服务商预设",
+  "customProvider": "自定义",
+  "testConnection": "测试连接",
+  "testingConnection": "正在测试…",
+  "testSuccess": "连接成功（耗时 {{latencyMs}} ms）。",
+  "testFailed": "连接测试未通过，请核对 API Key、接口地址和模型 ID。",
+  "downloadDesktop": "下载桌面版",
+  "desktopUnlockHint": "体验空间聚焦核心小说策划、正文生成与导出流程。下载免费桌面版可解锁本地 Ollama、知识库、拆书、漫画与本地永久保存。",
 } as const;

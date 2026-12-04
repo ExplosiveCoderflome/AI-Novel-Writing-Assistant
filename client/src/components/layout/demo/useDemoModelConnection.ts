@@ -7,7 +7,7 @@ import { scopedBrowserKey } from "@/lib/demoSession";
 import {
   authorizePendingCalls, clearModelProfile, defaultDemoModel, DemoModelError, getRegisteredModel,
   normalizeDemoProfile, profileChanged, putModelProfile, readTabModel, resolveTabKey, restoreModelProfile,
-  requiresModelCorrection, storeTabModel, type DemoModelFeedback, type DemoModelProfile,
+  requiresModelCorrection, storeTabModel, testDemoModelProfile, type DemoModelFeedback, type DemoModelProfile,
 } from "@/lib/demo";
 import { useLLMStore } from "@/store/llmStore";
 
@@ -153,7 +153,17 @@ export function useDemoModelConnection(visitorId: string) {
     }
   }
 
-  return { phase, profile, notice, canReuseKey, feedback, saving, update, retry: () => setAttempt(n => n + 1) };
+  async function testConnection(profileInput: DemoModelProfile, enteredKey = "") {
+    const nextProfile = normalizeDemoProfile(profileInput);
+    const apiKey = resolveTabKey(nextProfile, enteredKey, canReuseKey ? readTabModel(visitorId) : null);
+    const controller = new AbortController();
+    return testDemoModelProfile(visitorId, nextProfile, apiKey, controller.signal);
+  }
+
+  return {
+    phase, profile, notice, canReuseKey, feedback, saving, update, testConnection,
+    retry: () => setAttempt(n => n + 1),
+  };
 }
 
 export type DemoModelConnection = ReturnType<typeof useDemoModelConnection> & { openSettings: () => void };

@@ -13,6 +13,7 @@ import ThemeToggle from "@/components/theme/ThemeToggle";
 import LanguageSelect from "@/components/i18n/LanguageSelect";
 import { useTranslation } from "@/i18n";
 import DesktopReleaseNotesDialog from "@/components/layout/DesktopReleaseNotesDialog";
+import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import { Button } from "@/components/ui/button";
 import {
   AUTO_DIRECTOR_MOBILE_CLASSES,
@@ -29,6 +30,7 @@ export default function Navbar(props: NavbarProps) {
   const { t } = useTranslation("navigation");
   const { workspaceNavMode, onWorkspaceNavModeChange } = props;
   const { openModelSettings } = useCreationSetup();
+  const demoSession = useDemoSession();
   const location = useLocation();
   const isHome = location.pathname === "/";
   const showWorkspaceToggle = Boolean(workspaceNavMode && onWorkspaceNavModeChange);
@@ -77,26 +79,30 @@ export default function Navbar(props: NavbarProps) {
         <LiveExecutionDialog />
         <ThemeToggle />
         <LanguageSelect compact />
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          title={t("modelSettings")}
-          aria-label={t("modelSettings")}
-          className="gap-1.5 whitespace-nowrap"
-          onClick={openModelSettings}
-        >
-          <SlidersHorizontal className="h-4 w-4" />
-          <span className="hidden xl:inline">{t("modelSettings")}</span>
-        </Button>
-        <div className={useMobileAutoDirectorShell ? AUTO_DIRECTOR_MOBILE_CLASSES.navbarModelSelector : undefined}>
-          <LLMSelector
-            compact
-            showBadge={false}
-            showHelperText={false}
-            showCompactTemperature
-          />
-        </div>
+        {!demoSession ? (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              title={t("modelSettings")}
+              aria-label={t("modelSettings")}
+              className="gap-1.5 whitespace-nowrap"
+              onClick={openModelSettings}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              <span className="hidden xl:inline">{t("modelSettings")}</span>
+            </Button>
+            <div className={useMobileAutoDirectorShell ? AUTO_DIRECTOR_MOBILE_CLASSES.navbarModelSelector : undefined}>
+              <LLMSelector
+                compact
+                showBadge={false}
+                showHelperText={false}
+                showCompactTemperature
+              />
+            </div>
+          </>
+        ) : null}
       </div>
     </header>
     <BlgCelebration open={celebrationOpen} onClose={() => setCelebrationOpen(false)} />

@@ -393,3 +393,38 @@ test("关闭网关同时释放排队、浏览器待授权和长轮询，未发�
   assert.equal(f.rows().length,0);
   assert.equal(f.calls.length,0);
 });
+
+test("连接测试验证有效与无效密钥，不写入账本也不保存凭据", async t => {
+  const f = await fixture(t);
+  const okRes = await f.browser("A", "/test", "POST", {
+    ...f.profiles.A,
+    apiKey: f.secrets.A,
+  });
+  assert.equal(okRes.status, 200);
+  const okBody = await okRes.json();
+  assert.equal(okBody.ok, true);
+  assert.ok(Number.isFinite(okBody.latencyMs) && okBody.latencyMs >= 1);
+  assert.equal(f.calls[0].auth, "Bearer " + f.secrets.A);
+  assert.equal(f.rows().length, 0);
+
+  f.reply((_req, res) => {
+    res.writeHead(401, { "content-type": "application/json" });
+    res.end('{"error":"bad key"}');
+  });
+  const authFail = await f.browser("A", "/test", "POST", {
+    ...f.profiles.A,
+    apiKey: "wrong-key",
+  });
+  assert.equal(authFail.status, 200);
+  const failBody = await authFail.json();
+  assert.equal(failBody.ok, false);
+  assert.equal(failBody.code, "DEMO_UPSTREAM_AUTH");
+
+  const badEndpoint = await f.browser("A", "/test", "POST", {
+    baseURL: "http://127.0.0.1/v1",
+    model: f.config.model,
+    contextWindow: 8192,
+    apiKey: f.secrets.A,
+  });
+  assert.equal(badEndpoint.status, 400);
+});

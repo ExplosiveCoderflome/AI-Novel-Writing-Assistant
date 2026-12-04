@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { prisma } from "./prisma";
+import { seedDemoSampleNovels } from "./demoSampleNovels";
 import {
   ensureSystemResourceStarterData,
   hasSystemResourceBootstrapChanges,
@@ -10,10 +11,14 @@ async function main(): Promise<void> {
 
   if (hasSystemResourceBootstrapChanges(report)) {
     console.log("系统内置创作资源同步完成。", report);
-    return;
+  } else {
+    console.log("系统内置创作资源已是最新，无需同步。");
   }
 
-  console.log("系统内置创作资源已是最新，无需同步。");
+  if (process.env.AI_NOVEL_DEMO_SEED_SAMPLES === "1") {
+    const sampleReport = await seedDemoSampleNovels();
+    console.log("Demo 中英文示例作品预置完成。", sampleReport);
+  }
 }
 
 main()

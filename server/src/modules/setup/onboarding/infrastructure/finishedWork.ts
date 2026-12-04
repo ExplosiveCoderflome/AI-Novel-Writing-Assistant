@@ -27,10 +27,11 @@ export async function readFinishedWork(db: Pick<typeof prisma, "$queryRaw"> = pr
             WHERE m."novelId" = n.id AND u."chapterId" = c.id AND u.status = 'active' AND u."displayOrder" = 1))
       LEFT JOIN "ShortStoryPlan" p ON n."narrativeForm" = 'short_story'
         AND p."novelId" = n.id AND p.status = 'completed'
-     WHERE c.id IS NOT NULL OR (p.id IS NOT NULL
-       AND EXISTS (SELECT 1 FROM "ShortStorySegment" s WHERE s."planId" = p.id)
-       AND NOT EXISTS (SELECT 1 FROM "ShortStorySegment" s WHERE s."planId" = p.id
-         AND (s.status <> 'completed' OR NOT (${hasText(Prisma.sql`s.content`)}))))
+     WHERE n.id NOT LIKE 'demo-sample-novel-%'
+       AND (c.id IS NOT NULL OR (p.id IS NOT NULL
+         AND EXISTS (SELECT 1 FROM "ShortStorySegment" s WHERE s."planId" = p.id)
+         AND NOT EXISTS (SELECT 1 FROM "ShortStorySegment" s WHERE s."planId" = p.id
+           AND (s.status <> 'completed' OR NOT (${hasText(Prisma.sql`s.content`)})))))
      ORDER BY n."updatedAt" DESC, n.id DESC, c."updatedAt" DESC, c.id DESC
      LIMIT 1`);
   if (!row) return null;

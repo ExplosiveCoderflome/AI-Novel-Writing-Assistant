@@ -62,7 +62,11 @@ export async function readCurrentWork() {
         creationStudioConfirmation: { select: { status: true, productionTaskId: true, updatedAt: true, novel: { select: novelSelect } } },
       },
     }),
-    prisma.novel.findFirst({ orderBy: [{ updatedAt: "desc" }, { id: "desc" }], select: novelSelect }),
+    prisma.novel.findFirst({
+      where: { NOT: { id: { startsWith: "demo-sample-novel-" } } },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      select: novelSelect,
+    }),
   ]);
   const confirmation = opening?.creationStudioConfirmation;
   const incompleteHandoff = confirmation && !opening?.novelId && !confirmation.productionTaskId;

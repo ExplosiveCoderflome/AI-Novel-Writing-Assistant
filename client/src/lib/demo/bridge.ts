@@ -90,6 +90,29 @@ export async function clearModelProfile(visitor: string, signal: AbortSignal) {
   await request<ProfileResponse>(visitor, signal, "", "DELETE");
 }
 
+export interface DemoModelTestResult {
+  ok: boolean;
+  latencyMs?: number;
+  status?: number;
+  code?: string;
+  error?: string;
+}
+
+export async function testDemoModelProfile(
+  visitor: string,
+  input: DemoModelProfile,
+  apiKey: string,
+  signal: AbortSignal,
+): Promise<DemoModelTestResult> {
+  const profile = normalizeDemoProfile(input);
+  return request<DemoModelTestResult>(visitor, signal, "/test", "POST", {
+    baseURL: profile.baseURL,
+    model: profile.model,
+    contextWindow: profile.contextWindow,
+    apiKey,
+  });
+}
+
 export async function restoreModelProfile(visitor: string, tab: TabModel | null, signal: AbortSignal): Promise<{
   ready: boolean; remote: RegisteredModel | null; message: string; messageUiMessage?: UiMessage;
 }> {
