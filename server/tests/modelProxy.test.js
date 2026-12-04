@@ -141,3 +141,30 @@ test("tunnels model requests through HTTP and SOCKS5, then bypasses the proxy fo
     { url: "/v1/models", authorization: undefined },
   ]);
 });
+
+test("falls back to direct connection when reading AppSetting fails", async (t) => {
+  const previousRuntime = process.env.AI_NOVEL_RUNTIME;
+  const previousPrisma = global.prisma;
+  let attempts = 0;
+  process.env.AI_NOVEL_RUNTIME = "desktop";
+  global.prisma = {
+    appSetting: {
+      async findUnique() {
+        attempts += 1;
+        if (attempts === 1) throw new Error("The table `main.AppSetting` does not exist in the current database.");
+        return { value: "http://127.0.0.1:7897" };
+      },
+    },
+  };
+  t.after(() => {
+    if (previousRuntime === undefined) delete process.env.AI_NOVEL_RUNTIME;
+    else process.env.AI_NOVEL_RUNTIME = previousRuntime;
+    if (previousPrisma === undefined) delete global.prisma;
+    else global.prisma = previousPrisma;
+  });
+
+  const { getModelProxyUrl } = require("../dist/services/settings/modelProxy");
+  assert.equal(await getModelProxyUrl(), "");
+  assert.equal(await getModelProxyUrl(), "http://127.0.0.1:7897");
+  assert.equal(attempts, 2);
+});

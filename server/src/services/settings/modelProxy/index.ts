@@ -12,9 +12,9 @@ export function getModelProxyUrl(): Promise<string> {
   if (!isModelProxySupported()) return Promise.resolve("");
   currentUrl ??= prisma.appSetting.findUnique({ where: { key: settingKey }, select: { value: true } })
     .then((row) => row?.value ?? "")
-    .catch((error: unknown) => {
+    .catch(() => {
       currentUrl = undefined;
-      throw error;
+      return "";
     });
   return currentUrl;
 }
