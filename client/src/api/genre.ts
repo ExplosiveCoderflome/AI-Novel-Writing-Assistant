@@ -1,6 +1,7 @@
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
-import type { NovelGenre } from "@ai-novel/shared/types/novel";
+import { normalizeWritingLanguage, type NovelGenre, type WritingLanguage } from "@ai-novel/shared/types/novel";
+import { matchesAssetLanguage, resolveBuiltInAssetLanguage } from "@ai-novel/shared/types/writingLanguageDefaults";
 import { apiClient } from "./client";
 
 export interface GenreTreeNode extends NovelGenre {
@@ -66,6 +67,27 @@ export async function generateGenreTree(payload: {
 }) {
   const { data } = await apiClient.post<ApiResponse<GenreTreeDraft>>("/genres/generate", payload);
   return data;
+}
+
+export function filterGenreTreeForLanguage(
+  nodes: GenreTreeNode[],
+  language: WritingLanguage,
+  selectedIds: Iterable<string> = [],
+): GenreTreeNode[] {
+  const targetLanguage = normalizeWritingLanguage(language);
+  const keepIds = new Set(Array.from(selectedIds).filter(Boolean));
+  const filterNodes = (items: GenreTreeNode[]): GenreTreeNode[] => {
+    const result: GenreTreeNode[] = [];
+    for (const node of items) {
+      const children = filterNodes(node.children);
+      const assetLanguage = resolveBuiltInAssetLanguage("genre", node.id);
+      if (matchesAssetLanguage(assetLanguage, targetLanguage) || keepIds.has(node.id) || children.length > 0) {
+        result.push({ ...node, children });
+      }
+    }
+    return result;
+  };
+  return filterNodes(nodes);
 }
 
 export function flattenGenreTreeOptions(

@@ -72,4 +72,12 @@ export default {
   "noGenreBaseForBooks": "还没有可供开书选择的题材基底",
   "createFirstGenreHint": "先创建一个主要题材。你可以手动填写，也可以描述创作方向，让 AI 生成包含子类的题材树草稿。",
   "createFirstGenreTree": "创建第一棵题材树",
+  "headerContext": "创作资产 / 小说定位",
+  "statusGenresDetail": "可供小说选择的分类节点",
+  "statusRootCategories": "根分类",
+  "statusRootCategoriesDetail": "用于划分主要创作方向",
+  "statusLinkedNovels": "关联小说",
+  "statusLinkedNovelsDetail": "正在使用这些题材的作品",
+  "statusDescriptions": "说明完整",
+  "statusDescriptionsDetail": "有明确定位说明的题材",
 } as const;

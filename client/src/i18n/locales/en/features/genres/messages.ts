@@ -72,4 +72,12 @@ export default {
   "noGenreBaseForBooks": "No genre base available for starting a book yet",
   "createFirstGenreHint": "Create a main genre first. You can fill it in manually, or describe a creative direction and let the AI generate a genre tree draft with subcategories.",
   "createFirstGenreTree": "Create First Genre Tree",
+  "headerContext": "Creative Assets / Positioning",
+  "statusGenresDetail": "Category nodes available when starting a novel",
+  "statusRootCategories": "Root Categories",
+  "statusRootCategoriesDetail": "Top-level creative directions",
+  "statusLinkedNovels": "Linked Novels",
+  "statusLinkedNovelsDetail": "Works currently using these genres",
+  "statusDescriptions": "Descriptions",
+  "statusDescriptionsDetail": "Genres with clear reader positioning",
 } as const;

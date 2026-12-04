@@ -1,4 +1,4 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
@@ -12,7 +12,13 @@ import {
   Sparkles,
   Tags,
 } from "lucide-react";
-import { deleteGenre, flattenGenreTreeOptions, getGenreTree, type GenreTreeNode } from "@/api/genre";
+import {
+  deleteGenre,
+  filterGenreTreeForLanguage,
+  flattenGenreTreeOptions,
+  getGenreTree,
+  type GenreTreeNode,
+} from "@/api/genre";
 import { queryKeys } from "@/api/queryKeys";
 import {
   AssetLibraryEmptyState,
@@ -41,13 +47,19 @@ export default function GenreManagementPage() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [defaultParentId, setDefaultParentId] = useState("");
   const [editingGenreId, setEditingGenreId] = useState("");
+  const [showAllLanguages, setShowAllLanguages] = useState(false);
 
   const genreTreeQuery = useQuery({
     queryKey: queryKeys.genres.all,
     queryFn: getGenreTree,
   });
 
-  const genreTree = genreTreeQuery.data?.data ?? [];
+  const currentLocale = getLocale();
+  const fullGenreTree = genreTreeQuery.data?.data ?? [];
+  const genreTree = useMemo(
+    () => (showAllLanguages ? fullGenreTree : filterGenreTreeForLanguage(fullGenreTree, currentLocale)),
+    [currentLocale, fullGenreTree, showAllLanguages],
+  );
   const parentOptions = useMemo(() => flattenGenreTreeOptions(genreTree), [genreTree]);
   const totalGenres = useMemo(() => countGenres(genreTree), [genreTree]);
   const linkedNovelCount = useMemo(
@@ -63,8 +75,8 @@ export default function GenreManagementPage() {
     [parentOptions],
   );
   const editingGenre = useMemo(
-    () => (editingGenreId ? findGenreNode(genreTree, editingGenreId) : null),
-    [editingGenreId, genreTree],
+    () => (editingGenreId ? findGenreNode(fullGenreTree, editingGenreId) : null),
+    [editingGenreId, fullGenreTree],
   );
   const blockedParentIds = useMemo(
     () => editingGenre ? new Set([editingGenre.id, ...collectDescendantIds(editingGenre)]) : new Set<string>(),
@@ -74,38 +86,39 @@ export default function GenreManagementPage() {
   const statusItems = useMemo<AssetLibraryStatusItem[]>(() => [
     {
       key: "genres",
-      label: "题材基底",
+      label: uiI18n.t("genreBase", {ns: "genres"}),
       value: statusUnavailable ? "—" : totalGenres,
-      detail: "可供小说选择的分类节点",
+      detail: uiI18n.t("statusGenresDetail", {ns: "genres"}),
       icon: Tags,
       tone: statusUnavailable ? "neutral" : "info",
     },
     {
       key: "roots",
-      label: "根分类",
+      label: uiI18n.t("statusRootCategories", {ns: "genres"}),
       value: statusUnavailable ? "—" : genreTree.length,
-      detail: "用于划分主要创作方向",
+      detail: uiI18n.t("statusRootCategoriesDetail", {ns: "genres"}),
       icon: Layers3,
     },
     {
       key: "novels",
-      label: "关联小说",
+      label: uiI18n.t("statusLinkedNovels", {ns: "genres"}),
       value: statusUnavailable ? "—" : linkedNovelCount,
-      detail: "正在使用这些题材的作品",
+      detail: uiI18n.t("statusLinkedNovelsDetail", {ns: "genres"}),
       icon: BookOpen,
       tone: statusUnavailable ? "neutral" : linkedNovelCount > 0 ? "success" : "neutral",
     },
     {
       key: "descriptions",
-      label: "说明完整",
+      label: uiI18n.t("statusDescriptions", {ns: "genres"}),
       value: statusUnavailable ? "—" : `${describedGenreCount}/${totalGenres}`,
-      detail: "有明确定位说明的题材",
+      detail: uiI18n.t("statusDescriptionsDetail", {ns: "genres"}),
       icon: FileText,
       tone: statusUnavailable
         ? "neutral"
         : totalGenres > describedGenreCount ? "warning" : "success",
     },
   ], [
+    currentLocale,
     describedGenreCount,
     genreTree.length,
     linkedNovelCount,
@@ -222,13 +235,20 @@ export default function GenreManagementPage() {
 
       <AssetLibraryHeader
         icon={Tags}
-        context="创作资产 / 小说定位"
+        context={uiI18n.t("headerContext", {ns: "genres"})}
         title={uiI18n.t("genreBaseLibrary", {ns: "genres"})}
         description={uiI18n.t("genreBaseLibraryDescription", {ns: "genres"})}
         actions={(
-          <Button type="button" onClick={handleCreateRoot}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {uiI18n.t("createGenreBaseTreeTitle", {ns: "genres"})}</Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" onClick={() => setShowAllLanguages((prev) => !prev)}>
+              {showAllLanguages
+                ? uiI18n.t("currentLanguageOnly", {ns: "common"})
+                : uiI18n.t("showAllLanguages", {ns: "common"})}
+            </Button>
+            <Button type="button" onClick={handleCreateRoot}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {uiI18n.t("createGenreBaseTreeTitle", {ns: "genres"})}</Button>
+          </div>
         )}
       />
 

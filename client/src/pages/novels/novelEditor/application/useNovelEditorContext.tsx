@@ -7,13 +7,13 @@ import type { NovelExportFormat, NovelExportScope } from "@ai-novel/shared/types
 import type { PipelineRepairMode, PipelineRunMode, VolumeBeatSheet, VolumeCritiqueReport, VolumePlan, VolumeRebalanceDecision, VolumeStrategyPlan } from "@ai-novel/shared/types/novel";
 import type { LLMSelectorValue } from "@/components/common/LLMSelector";
 import { getBaseCharacterList } from "@/api/character";
-import { flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
+import { filterGenreTreeForLanguage, flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
 import { getDirectorBookAutomationProjection, getDirectorTaskSnapshot } from "@/api/novelDirector";
 import { getActiveAutoDirectorTask } from "@/api/novelWorkflow";
 import { getTaskDetail } from "@/api/tasks";
 import { getAutoDirectorFollowUpDetail } from "@/api/autoDirectorFollowUps";
 import { getChapterTimeline, getChapterResourceContext, getChapterAuditReports, getChapterPlan, getChapterStateSnapshot, getLatestStateSnapshot, getNovelCharacterResources, getNovelPayoffLedger, getNovelDetail, setNovelCreationExperience, downloadNovelExport, getNovelPipelineJob, getNovelVolumeWorkspace, getNovelQualityReport } from "@/api/novel";
-import { flattenStoryModeTreeOptions, getStoryModeTree } from "@/api/storyMode";
+import { filterStoryModeTreeForLanguage, flattenStoryModeTreeOptions, getStoryModeTree } from "@/api/storyMode";
 import { getWorldList } from "@/api/world";
 import { queryKeys } from "@/api/queryKeys";
 import { toast } from "@/components/ui/toast";
@@ -245,10 +245,21 @@ export function useNovelEditorContext() {
     queryKey: queryKeys.storyModes.all,
     queryFn: getStoryModeTree,
   });
-  const genreOptions = useMemo(() => flattenGenreTreeOptions(genreTreeQuery.data?.data ?? []), [genreTreeQuery.data?.data]);
+  const genreOptions = useMemo(
+    () => flattenGenreTreeOptions(
+      filterGenreTreeForLanguage(genreTreeQuery.data?.data ?? [], basicForm.writingLanguage, [basicForm.genreId]),
+    ),
+    [basicForm.genreId, basicForm.writingLanguage, genreTreeQuery.data?.data],
+  );
   const storyModeOptions = useMemo(
-    () => flattenStoryModeTreeOptions(storyModeTreeQuery.data?.data ?? []),
-    [storyModeTreeQuery.data?.data],
+    () => flattenStoryModeTreeOptions(
+      filterStoryModeTreeForLanguage(
+        storyModeTreeQuery.data?.data ?? [],
+        basicForm.writingLanguage,
+        [basicForm.primaryStoryModeId, basicForm.secondaryStoryModeId],
+      ),
+    ),
+    [basicForm.primaryStoryModeId, basicForm.secondaryStoryModeId, basicForm.writingLanguage, storyModeTreeQuery.data?.data],
   );
 
   const {

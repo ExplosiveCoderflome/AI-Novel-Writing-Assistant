@@ -1,4 +1,4 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -6,8 +6,10 @@ import type {
   StyleProfile,
   StyleProfileFeature,
 } from "@ai-novel/shared/types/styleEngine";
+import { matchesAssetLanguage, resolveBuiltInAssetLanguage } from "@ai-novel/shared/types/writingLanguageDefaults";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import OpenInCreativeHubButton from "@/components/creativeHub/OpenInCreativeHubButton";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getNovelDetail, getNovelList } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
@@ -96,6 +98,9 @@ export default function WritingFormulaPage() {
   const [testWriteOutput, setTestWriteOutput] = useState("");
   const [detectInput, setDetectInput] = useState("");
   const [rewritePreview, setRewritePreview] = useState("");
+  const [showAllLanguages, setShowAllLanguages] = useState(false);
+
+  const currentLocale = getLocale();
 
   const activeMode = normalizeWritingFormulaMode(searchParams.get("mode"));
   const incomingProfileId = searchParams.get("profileId") ?? "";
@@ -131,9 +136,34 @@ export default function WritingFormulaPage() {
     queryFn: () => getStyleBindings(),
   });
 
-  const profiles = profilesQuery.data?.data ?? [];
-  const templates = templatesQuery.data?.data ?? [];
-  const antiAiRules = antiAiRulesQuery.data?.data ?? [];
+  const allProfiles = profilesQuery.data?.data ?? [];
+  const allTemplates = templatesQuery.data?.data ?? [];
+  const allAntiAiRules = antiAiRulesQuery.data?.data ?? [];
+  const profiles = useMemo(
+    () => (showAllLanguages
+      ? allProfiles
+      : allProfiles.filter((profile) =>
+        profile.id === selectedProfileId
+        || matchesAssetLanguage(resolveBuiltInAssetLanguage("styleProfile", profile.sourceRefId), currentLocale),
+      )),
+    [allProfiles, currentLocale, selectedProfileId, showAllLanguages],
+  );
+  const templates = useMemo(
+    () => (showAllLanguages
+      ? allTemplates
+      : allTemplates.filter((template) =>
+        matchesAssetLanguage(resolveBuiltInAssetLanguage("styleTemplate", template.key), currentLocale),
+      )),
+    [allTemplates, currentLocale, showAllLanguages],
+  );
+  const antiAiRules = useMemo(
+    () => (showAllLanguages
+      ? allAntiAiRules
+      : allAntiAiRules.filter((rule) =>
+        matchesAssetLanguage(resolveBuiltInAssetLanguage("antiAiRule", rule.key), currentLocale),
+      )),
+    [allAntiAiRules, currentLocale, showAllLanguages],
+  );
   const bindings = bindingsQuery.data?.data ?? [];
   const allBindings = allBindingsQuery.data?.data ?? [];
   const novelOptions = (novelListQuery.data?.data?.items ?? []).map((novel) => ({
@@ -503,7 +533,14 @@ export default function WritingFormulaPage() {
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">{uiI18n.t("writingStyles2", {ns: "writingFormula"})}</h1>
           <p className="text-sm leading-6 text-muted-foreground">{uiI18n.t("saveNarrativeStylesToKeepLanguagePacingAndCharacter", {ns: "writingFormula"})}</p>
         </div>
-        <OpenInCreativeHubButton bindings={{ styleProfileId: selectedProfileId || null }} label={uiI18n.t("useInCreativeHub", {ns: "writingFormula"})} variant="ghost" />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={() => setShowAllLanguages((prev) => !prev)}>
+            {showAllLanguages
+              ? uiI18n.t("currentLanguageOnly", {ns: "common"})
+              : uiI18n.t("showAllLanguages", {ns: "common"})}
+          </Button>
+          <OpenInCreativeHubButton bindings={{ styleProfileId: selectedProfileId || null }} label={uiI18n.t("useInCreativeHub", {ns: "writingFormula"})} variant="ghost" />
+        </div>
       </div>
 
       {message ? <div role="status" className="rounded-lg bg-muted/30 px-4 py-3 text-sm">{presentWritingFeedback(message)}</div> : null}

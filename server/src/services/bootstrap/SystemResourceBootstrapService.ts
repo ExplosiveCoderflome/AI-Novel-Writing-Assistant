@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { isDemoReadOnly } from "../../platform/deployment/demo/config";
 import { BUILT_IN_STORY_MODE_SEEDS, type StoryModeSeedNode } from "../../db/storyModeSeeds";
+import { BUILT_IN_ENGLISH_GENRE_SEEDS } from "./englishGenreSeeds";
 import {
   DEFAULT_ANTI_AI_RULES,
   DEFAULT_STARTER_STYLE_PROFILES,
@@ -253,6 +254,7 @@ const BUILT_IN_GENRE_SEEDS: GenreSeedNode[] = [
       },
     ],
   },
+  ...BUILT_IN_ENGLISH_GENRE_SEEDS,
 ];
 
 function mergeBootstrapReport(
@@ -450,12 +452,22 @@ async function seedStarterStyleProfiles(
   mode: SystemResourceSeedMode,
 ): Promise<StyleEngineSeedReport> {
   let report = { ...EMPTY_STYLE_ENGINE_REPORT };
-  const totalProfiles = await tx.styleProfile.count();
-  if (mode === "missing_only" && totalProfiles > 0) {
-    return report;
-  }
+  const existingProfiles = mode === "missing_only"
+    ? await tx.styleProfile.findMany({ select: { sourceRefId: true } })
+    : [];
+  const hasAnyNonEnglishProfile = existingProfiles.some((row) =>
+    !row.sourceRefId?.startsWith(`${STARTER_STYLE_PROFILE_SOURCE_PREFIX}en-`),
+  );
+  const hasAnyEnglishStarterProfile = existingProfiles.some((row) =>
+    row.sourceRefId?.startsWith(`${STARTER_STYLE_PROFILE_SOURCE_PREFIX}en-`),
+  );
 
   for (const definition of DEFAULT_STARTER_STYLE_PROFILES) {
+    const isEnglishStarter = definition.key.startsWith("en-");
+    if (mode === "missing_only") {
+      if (isEnglishStarter && hasAnyEnglishStarterProfile) continue;
+      if (!isEnglishStarter && hasAnyNonEnglishProfile) continue;
+    }
     const template = DEFAULT_STYLE_TEMPLATES.find((item) => item.key === definition.templateKey);
     if (!template) {
       continue;

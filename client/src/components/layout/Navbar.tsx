@@ -81,11 +81,13 @@ export default function Navbar(props: NavbarProps) {
           type="button"
           size="sm"
           variant="outline"
-          className="gap-1.5"
+          title={t("modelSettings")}
+          aria-label={t("modelSettings")}
+          className="gap-1.5 whitespace-nowrap"
           onClick={openModelSettings}
         >
           <SlidersHorizontal className="h-4 w-4" />
-          <span className="hidden lg:inline">{t("modelSettings")}</span>
+          <span className="hidden xl:inline">{t("modelSettings")}</span>
         </Button>
         <div className={useMobileAutoDirectorShell ? AUTO_DIRECTOR_MOBILE_CLASSES.navbarModelSelector : undefined}>
           <LLMSelector

@@ -2,6 +2,7 @@ import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis
 import type { WritingPlatformPreference } from "@ai-novel/shared/types/writingPlatform";
 import type { PowerSystemPreference } from "@ai-novel/shared/types/novelResourceRecommendation";
 import { DEFAULT_WRITING_LANGUAGE, normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
+import { getWritingLanguageScaleDefaults } from "@ai-novel/shared/types/writingLanguageDefaults";
 
 export interface NovelBasicFormState {
   writingLanguage: WritingLanguage;
@@ -49,8 +50,10 @@ export interface NovelBasicFormState {
 export const DEFAULT_ESTIMATED_CHAPTER_COUNT = 80;
 
 export function createDefaultNovelBasicFormState(writingLanguage: WritingLanguage = DEFAULT_WRITING_LANGUAGE): NovelBasicFormState {
+  const normalizedLanguage = normalizeWritingLanguage(writingLanguage);
+  const scaleDefaults = getWritingLanguageScaleDefaults(normalizedLanguage);
   return {
-    writingLanguage,
+    writingLanguage: normalizedLanguage,
     title: "",
     penName: "",
     description: "",
@@ -75,8 +78,8 @@ export function createDefaultNovelBasicFormState(writingLanguage: WritingLanguag
     emotionIntensity: "medium",
     aiFreedom: "medium",
     postGenerationStyleReviewEnabled: true,
-    defaultChapterLength: 2800,
-    estimatedChapterCount: DEFAULT_ESTIMATED_CHAPTER_COUNT,
+    defaultChapterLength: scaleDefaults.defaultChapterLength,
+    estimatedChapterCount: scaleDefaults.defaultEstimatedChapterCount,
     estimatedChapterCountSource: "default",
     projectStatus: "not_started",
     storylineStatus: "not_started",
@@ -100,15 +103,29 @@ export function patchNovelBasicForm(
   previous: NovelBasicFormState,
   patch: Partial<Omit<NovelBasicFormState, "estimatedChapterCount">> & { estimatedChapterCount?: number | null },
 ): NovelBasicFormState {
+  const nextLanguage = normalizeWritingLanguage(patch.writingLanguage ?? previous.writingLanguage);
+  const previousDefaults = getWritingLanguageScaleDefaults(previous.writingLanguage);
+  const nextDefaults = getWritingLanguageScaleDefaults(nextLanguage);
+  const languageChanged = patch.writingLanguage !== undefined && nextLanguage !== previous.writingLanguage;
+
   const next: NovelBasicFormState = {
     ...previous,
     ...patch,
-    writingLanguage: normalizeWritingLanguage(patch.writingLanguage ?? previous.writingLanguage),
-    estimatedChapterCount: patch.estimatedChapterCount ?? previous.estimatedChapterCount,
+    writingLanguage: nextLanguage,
+    defaultChapterLength: patch.defaultChapterLength !== undefined
+      ? patch.defaultChapterLength
+      : languageChanged && previous.defaultChapterLength === previousDefaults.defaultChapterLength
+        ? nextDefaults.defaultChapterLength
+        : previous.defaultChapterLength,
+    estimatedChapterCount: patch.estimatedChapterCount !== undefined && patch.estimatedChapterCount !== null
+      ? patch.estimatedChapterCount
+      : languageChanged && previous.estimatedChapterCountSource === "default"
+        ? nextDefaults.defaultEstimatedChapterCount
+        : previous.estimatedChapterCount,
   };
   // Persisted AI-recommended counts are null, not an explicit author choice.
   if (Object.hasOwn(patch, "estimatedChapterCount") && patch.estimatedChapterCount == null) {
-    next.estimatedChapterCount = DEFAULT_ESTIMATED_CHAPTER_COUNT;
+    next.estimatedChapterCount = nextDefaults.defaultEstimatedChapterCount;
     next.estimatedChapterCountSource = "default";
   } else if (patch.estimatedChapterCount !== undefined && patch.estimatedChapterCountSource === undefined) {
     next.estimatedChapterCountSource = "user";

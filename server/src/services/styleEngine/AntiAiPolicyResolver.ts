@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import type {
   AntiAiEffectiveRuleItem,
   AntiAiEffectiveRulesResult,
@@ -5,6 +6,10 @@ import type {
   StyleBinding,
   StyleProfile,
 } from "@ai-novel/shared/types/styleEngine";
+import {
+  matchesAssetLanguage,
+  resolveBuiltInAssetLanguage,
+} from "@ai-novel/shared/types/writingLanguageDefaults";
 import { prisma } from "../../db/prisma";
 import { ensureStyleEngineSeedData } from "./StyleEngineSeedService";
 import { mapAntiAiRuleRow, mapStyleProfileRow } from "./helpers";
@@ -43,7 +48,7 @@ function selectEnabledRules(rules: AntiAiRule[]): AntiAiRule[] {
 }
 
 export class AntiAiPolicyResolver {
-  async listGlobalBaselineRules(): Promise<AntiAiRule[]> {
+  async listGlobalBaselineRules(writingLanguage?: WritingLanguage): Promise<AntiAiRule[]> {
     await ensureStyleEngineSeedData();
     const rows = await prisma.antiAiRule.findMany({
       where: {
@@ -52,18 +57,30 @@ export class AntiAiPolicyResolver {
       },
       orderBy: [{ type: "asc" }, { severity: "desc" }, { name: "asc" }],
     });
-    return rows.map((row) => mapAntiAiRuleRow(row));
+    const mapped = rows.map((row) => mapAntiAiRuleRow(row));
+    const targetLanguage = normalizeWritingLanguage(writingLanguage);
+    return mapped.filter((rule) =>
+      matchesAssetLanguage(resolveBuiltInAssetLanguage("antiAiRule", rule.key), targetLanguage),
+    );
   }
 
   async resolveFromBindings(input: {
     matchedBindings: StyleBinding[];
     effectiveStyleProfileId?: string | null;
+    writingLanguage?: WritingLanguage;
   }): Promise<AntiAiEffectiveRulesResult> {
-    const baselineRules = await this.listGlobalBaselineRules();
+    const inferredProfileLanguage = input.writingLanguage
+      ?? resolveBuiltInAssetLanguage(
+        "styleProfile",
+        input.matchedBindings[0]?.styleProfile?.sourceRefId,
+      )
+      ?? undefined;
+    const baselineRules = await this.listGlobalBaselineRules(inferredProfileLanguage);
+    const sourceLabel = inferredProfileLanguage === "en" ? "Global default" : "全局默认";
     const globalBaselineRules = baselineRules.map((rule): AntiAiEffectiveRuleItem => ({
       rule,
       source: "global_baseline",
-      sourceLabel: "全局默认",
+      sourceLabel,
       styleProfileId: null,
       styleProfileName: null,
       bindingTargetType: null,
@@ -118,14 +135,18 @@ export class AntiAiPolicyResolver {
     chapterId?: string;
     styleProfileId?: string;
     taskStyleProfileId?: string;
+    writingLanguage?: WritingLanguage;
   }): Promise<AntiAiEffectiveRulesResult> {
     await ensureStyleEngineSeedData();
+    const resolvedNovelLanguage = input.writingLanguage
+      ?? (input.novelId?.trim() ? await this.readNovelWritingLanguage(input.novelId.trim()) : undefined);
 
     if (input.styleProfileId?.trim()) {
       const profile = await this.getStyleProfile(input.styleProfileId.trim());
       return this.resolveFromBindings({
         matchedBindings: profile ? [this.buildTaskBinding(profile, input.styleProfileId.trim())] : [],
         effectiveStyleProfileId: profile?.id ?? null,
+        writingLanguage: resolvedNovelLanguage,
       });
     }
 
@@ -147,7 +168,16 @@ export class AntiAiPolicyResolver {
     return this.resolveFromBindings({
       matchedBindings,
       effectiveStyleProfileId: effectiveBinding?.styleProfileId ?? null,
+      writingLanguage: resolvedNovelLanguage,
     });
+  }
+
+  private async readNovelWritingLanguage(novelId: string): Promise<WritingLanguage | undefined> {
+    const row = await prisma.novel.findUnique({
+      where: { id: novelId },
+      select: { writingLanguage: true },
+    });
+    return row ? normalizeWritingLanguage(row.writingLanguage) : undefined;
   }
 
   private async listContextBindings(input: { novelId: string; chapterId?: string }): Promise<StyleBinding[]> {

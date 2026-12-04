@@ -1,4 +1,6 @@
 import type { AntiAiRule, ResolvedStyleContext, StyleBinding, StyleProfile } from "@ai-novel/shared/types/styleEngine";
+import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
+import { prisma } from "../../db/prisma";
 import { AntiAiPolicyResolver } from "./AntiAiPolicyResolver";
 import { StyleBindingService } from "./StyleBindingService";
 import { StyleCompiler } from "./StyleCompiler";
@@ -104,6 +106,11 @@ export class StyleRuntimeResolver {
       };
     }
 
+    const novelRow = await prisma.novel.findUnique({
+      where: { id: input.novelId },
+      select: { writingLanguage: true },
+    });
+    const writingLanguage: WritingLanguage = normalizeWritingLanguage(novelRow?.writingLanguage);
     const context = await this.bindingService.resolveForGeneration({
       novelId: input.novelId,
       chapterId: input.chapterId,
@@ -113,6 +120,7 @@ export class StyleRuntimeResolver {
     const antiAiPolicy = await this.antiAiPolicyResolver.resolveFromBindings({
       matchedBindings: context.matchedBindings,
       effectiveStyleProfileId: context.effectiveStyleProfileId,
+      writingLanguage,
     });
 
     return {
