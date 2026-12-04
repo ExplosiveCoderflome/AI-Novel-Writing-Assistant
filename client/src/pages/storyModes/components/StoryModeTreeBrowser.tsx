@@ -66,19 +66,19 @@ export default function StoryModeTreeBrowser({
   const canCreateChild = !selectedNode.parentId;
 
   return (
-    <div className="grid min-h-0 flex-1 overflow-hidden rounded-lg border border-border/80 bg-background lg:h-full lg:grid-cols-[320px_minmax(0,1fr)]">
+    <div className="grid min-h-[26rem] flex-1 rounded-lg border border-border/70 bg-background max-lg:grid-cols-1 lg:h-full lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
       <AssetTreeNavigator
         fill
         nodes={nodes}
         selectedId={selectedId}
         onSelect={setSelectedId}
         title={uiI18n.t("progressionModeCatalog", {ns: "storyModes"})}
-        hint="选择模式查看合同"
-        ariaLabel="推进模式树"
+        hint={uiI18n.t("selectModeForContract", {ns: "storyModes"})}
+        ariaLabel={uiI18n.t("storyModeTreeAriaLabel", {ns: "storyModes"})}
       />
 
       <section className="flex min-h-0 min-w-0 flex-col" aria-labelledby="selected-story-mode-title">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-5 py-3">
           <div className="truncate text-xs text-muted-foreground">{selectedPath.join(" / ")}</div>
           <div className="flex items-center gap-1">
             {canCreateChild ? (

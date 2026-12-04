@@ -448,7 +448,7 @@ export default function StoryModeManagementPage() {
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
+    <div className="flex min-h-full flex-1 flex-col">
       <StoryModeCreateDialog
         open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}
@@ -550,7 +550,7 @@ export default function StoryModeManagementPage() {
         </DialogContent>
       </Dialog>
 
-      <Card className="flex min-h-0 flex-1 flex-col">
+      <Card className="flex min-h-[32rem] flex-1 flex-col">
         <CardHeader className="flex shrink-0 flex-row items-start justify-between gap-4">
           <div className="space-y-1">
             <CardTitle>{uiI18n.t("storyModeLibraryTitle", {ns: "storyModes"})}</CardTitle>

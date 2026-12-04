@@ -48,9 +48,9 @@ export default function Navbar(props: NavbarProps) {
 
   return (
     <>
-    <header className="flex h-16 min-w-0 items-center justify-between gap-3 border-b bg-background px-4 sm:px-6">
-      <div className="flex min-w-0 items-center gap-2">
-        <button type="button" aria-label={t("brandLabel")} onClick={handleBrandClick} className="shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <header className="flex h-16 min-w-0 items-center justify-between gap-3 border-b border-border/60 bg-background/90 px-4 backdrop-blur-md transition-colors sm:px-6">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <button type="button" aria-label={t("brandLabel")} onClick={handleBrandClick} className="shrink-0 rounded-lg outline-none transition-transform duration-150 hover:scale-[1.04] active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring">
           <DesktopBrandMark className="h-8 w-8 shrink-0 drop-shadow-none" />
         </button>
         <div className="flex min-w-0 flex-col leading-tight">

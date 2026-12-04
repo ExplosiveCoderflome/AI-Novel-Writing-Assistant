@@ -80,4 +80,6 @@ export default {
   "statusLinkedNovelsDetail": "正在使用这些题材的作品",
   "statusDescriptions": "说明完整",
   "statusDescriptionsDetail": "有明确定位说明的题材",
+  "clickNodeForDetails": "点击节点查看详情",
+  "genreTreeAriaLabel": "题材基底树",
 } as const;

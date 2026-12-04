@@ -87,7 +87,7 @@ export function NovelProjectCard(props: {
     <Card
       role="link"
       tabIndex={0}
-      className="group h-full cursor-pointer overflow-hidden rounded-xl border-border/60 bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+      className="group h-full cursor-pointer overflow-hidden rounded-xl border-transparent bg-muted/25 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-border/70 hover:bg-card focus:outline-none focus:ring-2 focus:ring-ring"
       onClick={() => props.onOpenNovel(props.novel.id)}
       onKeyDown={handleKeyDown}
     >

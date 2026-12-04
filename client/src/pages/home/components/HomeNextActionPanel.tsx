@@ -43,15 +43,15 @@ export function HomeNextActionPanel(props: {
   useTranslation("home");
   if (props.loading) {
     return (
-      <Card className="home-next-action-panel overflow-hidden rounded-3xl border-border/70 bg-[linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)/0.45))] shadow-[0_24px_70px_-48px_rgba(15,23,42,0.35)]">
+      <Card className="home-next-action-panel overflow-hidden rounded-3xl bg-[linear-gradient(135deg,hsl(var(--muted)/0.45),hsl(var(--muted)/0.25))]">
         <CardContent className="p-7 sm:p-9">
           <div className="flex items-center gap-3 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             {i18n.t("loading", {ns: "home"})}</div>
           <div className="mt-7 space-y-3">
-            <div className="h-9 w-2/3 animate-pulse rounded-lg bg-muted" />
-            <div className="h-5 w-full animate-pulse rounded bg-muted/80" />
-            <div className="h-5 w-3/4 animate-pulse rounded bg-muted/80" />
+            <div className="app-shimmer h-9 w-2/3 rounded-lg" />
+            <div className="app-shimmer h-5 w-full rounded" />
+            <div className="app-shimmer h-5 w-3/4 rounded" />
           </div>
         </CardContent>
       </Card>
@@ -60,7 +60,7 @@ export function HomeNextActionPanel(props: {
 
   if (props.error) {
     return (
-      <Card className="home-next-action-panel rounded-3xl border-destructive/25 bg-destructive/[0.035] shadow-sm">
+      <Card className="home-next-action-panel rounded-3xl border-destructive/25 bg-destructive/[0.04]">
         <CardContent className="space-y-4 p-7 sm:p-9">
           <Badge variant="destructive">{i18n.t("loadFailed", {ns: "home"})}</Badge>
           <div>
@@ -88,7 +88,7 @@ export function HomeNextActionPanel(props: {
     : defaultNovelCoverUrl;
 
   return (
-    <Card className="home-next-action-panel relative overflow-hidden rounded-3xl border-border/70 bg-[linear-gradient(135deg,hsl(var(--card))_0%,hsl(var(--muted)/0.32)_62%,hsl(var(--info)/0.08)_100%)] shadow-[0_28px_80px_-52px_rgba(15,23,42,0.48)]">
+    <Card className="home-next-action-panel relative overflow-hidden rounded-3xl bg-[linear-gradient(135deg,hsl(var(--muted)/0.42)_0%,hsl(var(--muted)/0.22)_62%,hsl(var(--info)/0.08)_100%)]">
       <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-info/10 blur-3xl" aria-hidden="true" />
       <div className="pointer-events-none absolute -bottom-28 left-1/3 h-56 w-56 rounded-full bg-primary/[0.055] blur-3xl" aria-hidden="true" />
 
@@ -105,7 +105,7 @@ export function HomeNextActionPanel(props: {
             <div className="mt-5 max-w-4xl">
               <p className="text-sm text-muted-foreground">{i18n.t("writing", {ns: "home"})}</p>
               <h1 className="mt-1 break-words text-3xl font-semibold leading-tight tracking-[-0.025em] text-foreground sm:text-4xl">《{novel.title}》</h1>
-              <div className="mt-5 flex items-start gap-3 rounded-2xl bg-background/75 px-4 py-3.5 ring-1 ring-border/60 backdrop-blur-sm">
+              <div className="mt-5 flex items-start gap-3 rounded-2xl bg-background/80 px-4 py-3.5 backdrop-blur-sm transition-colors duration-150">
                 <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </span>
@@ -130,16 +130,16 @@ export function HomeNextActionPanel(props: {
                 </div>
               </div>
               <div className="h-1.5 overflow-hidden rounded-full bg-border/70">
-                <div className="h-full rounded-full bg-[linear-gradient(90deg,hsl(var(--info)),hsl(var(--primary)))] transition-[width]" style={{ width: `${journey.progressPercent}%` }} />
+                <div className="h-full rounded-full bg-[linear-gradient(90deg,hsl(var(--info)),hsl(var(--primary)))] transition-[width] duration-500 ease-out" style={{ width: `${journey.progressPercent}%` }} />
               </div>
               <ol className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
                 {journey.stages.map((stage) => (
                   <li key={stage.id} className={cn(
-                    "flex items-center gap-2 text-xs",
+                    "flex items-center gap-2 text-xs transition-colors",
                     stage.status === "current" ? "font-semibold text-foreground" : "text-muted-foreground",
                   )}>
                     <span className={cn(
-                      "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
+                      "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-all duration-200",
                       stage.status === "completed" && "border-primary bg-primary text-primary-foreground",
                       stage.status === "current" && "border-info bg-info/10 text-info ring-4 ring-info/10",
                       stage.status === "upcoming" && "border-border bg-background text-muted-foreground",
@@ -153,10 +153,10 @@ export function HomeNextActionPanel(props: {
             </div>}
           </div>
 
-          <aside className="flex h-full flex-col rounded-2xl border border-border/65 bg-background/80 p-4 shadow-[0_18px_45px_-38px_rgba(15,23,42,0.5)] backdrop-blur-sm">
+          <aside className="flex h-full flex-col rounded-2xl bg-background/85 p-4 backdrop-blur-sm">
             <div className="flex gap-4">
-              <div className="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-xl bg-[linear-gradient(155deg,hsl(var(--primary)),hsl(var(--info)))] shadow-md xl:w-28">
-                <img src={coverUrl} alt={hasGeneratedCover ? i18n.t("cover", {ns: "home", title: novel.title}) : ""} className="h-full w-full object-cover" />
+              <div className="group/cover relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-xl bg-[linear-gradient(155deg,hsl(var(--primary)),hsl(var(--info)))] xl:w-28">
+                <img src={coverUrl} alt={hasGeneratedCover ? i18n.t("cover", {ns: "home", title: novel.title}) : ""} className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover/cover:scale-[1.04]" />
                 {!hasGeneratedCover ? (
                   <div className="absolute inset-0 flex flex-col justify-between bg-black/45 p-4 text-white">
                     <BookOpenText className="h-5 w-5 opacity-80" aria-hidden="true" />
@@ -197,7 +197,7 @@ export function HomeNextActionPanel(props: {
 function StarterPanel(props: { action: HomeNextAction }) {
   useTranslation("home");
   return (
-    <Card className="home-next-action-panel relative overflow-hidden rounded-3xl border-border/70 bg-[linear-gradient(135deg,hsl(var(--card)),hsl(var(--info)/0.08))] shadow-[0_28px_80px_-52px_rgba(15,23,42,0.48)]">
+    <Card className="home-next-action-panel relative overflow-hidden rounded-3xl bg-[linear-gradient(135deg,hsl(var(--muted)/0.42),hsl(var(--info)/0.08))]">
       <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-info/10 blur-3xl" aria-hidden="true" />
       <CardContent className="relative grid gap-8 p-7 sm:p-9 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-end">
         <div className="min-w-0">
@@ -209,7 +209,7 @@ function StarterPanel(props: { action: HomeNextAction }) {
             <h1 className="max-w-3xl text-3xl font-semibold leading-tight tracking-[-0.025em] sm:text-4xl">{i18n.t("starterTitle", {ns: "home"})}</h1>
             <p className="mt-4 max-w-2xl text-sm leading-7 text-muted-foreground">{props.action.description}</p>
           </div>
-          <div className="mt-6 inline-flex items-start gap-3 rounded-2xl bg-background/80 px-4 py-3 text-sm leading-6 text-muted-foreground ring-1 ring-border/60">
+          <div className="mt-6 inline-flex items-start gap-3 rounded-2xl bg-background/85 px-4 py-3 text-sm leading-6 text-muted-foreground">
             <Sparkles className="mt-1 h-4 w-4 shrink-0 text-info" aria-hidden="true" />
             {props.action.reason}
           </div>

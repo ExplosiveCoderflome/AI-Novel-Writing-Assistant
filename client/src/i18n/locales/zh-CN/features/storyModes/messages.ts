@@ -131,4 +131,6 @@ export default {
   "noStoryModesYet": "还没有任何推进模式",
   "createRootOrGenerateDraft": "可以先手动建一个根推进模式，也可以直接让 AI 生成一份结构化草稿。",
   "startCreating": "开始创建",
+  "selectModeForContract": "选择模式查看约束",
+  "storyModeTreeAriaLabel": "推进模式树",
 } as const;

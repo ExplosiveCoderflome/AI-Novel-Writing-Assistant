@@ -141,9 +141,16 @@ export default function AppLayout() {
             )}
           </div> : null}
           <main className={(isDirectorNovel || isManuscriptWorkspace) ? DIRECTOR_APP_MAIN_CLASS_NAME : useMobileFullWidthContent ? AUTO_DIRECTOR_MOBILE_CLASSES.appMain : DEFAULT_APP_MAIN_CLASS_NAME}>
-            <Suspense fallback={<AppRouteFallback />}>
-              <Outlet />
-            </Suspense>
+            <div
+              key={location.pathname}
+              className={(isDirectorNovel || isManuscriptWorkspace)
+                ? "app-page-enter h-full min-h-0 min-w-0 flex-1"
+                : "app-page-enter flex min-h-full min-w-0 flex-1 flex-col"}
+            >
+              <Suspense fallback={<AppRouteFallback />}>
+                <Outlet />
+              </Suspense>
+            </div>
           </main>
         </div>
         <TaskRecoveryDialog />

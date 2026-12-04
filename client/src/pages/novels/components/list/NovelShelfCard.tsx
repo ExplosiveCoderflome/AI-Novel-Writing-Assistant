@@ -84,14 +84,14 @@ export function NovelShelfCard(props: {
     : defaultNovelCoverUrl;
 
   return (
-    <Card className="group overflow-hidden rounded-2xl border-border/60 bg-card/70 shadow-none transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-lg hover:shadow-black/10">
+    <Card className="group overflow-hidden rounded-2xl border-transparent bg-muted/25 shadow-none transition-all duration-200 ease-out hover:-translate-y-1 hover:border-border/70 hover:bg-card hover:shadow-md hover:shadow-black/5">
       <CardContent className="flex h-full flex-col p-2.5">
         <Link to={getPreviewHref(novel)} className="block" aria-label={`${directorHref ? uiI18n.t("open", {ns: "novelList"}) : uiI18n.t("preview", {ns: "novelList"})}《${novel.title}》`}>
-          <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-muted/50 ring-1 ring-border/60">
+          <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-muted/50">
             <img
               src={coverUrl}
               alt={hasGeneratedCover ? uiI18n.t("coverOf", {ns: "novelList", title: uiTextValue((novel.title), "template")}) : ""}
-              className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.025]"
+              className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.035]"
               loading="lazy"
             />
             {!hasGeneratedCover ? (
@@ -135,7 +135,7 @@ export function NovelShelfCard(props: {
               <span className="inline-flex items-center gap-1"><Clock3 className="h-3.5 w-3.5" aria-hidden="true" />{formatDate(novel.updatedAt)}</span>
             </div>
             {!directorHref ? <div className="h-1 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress}%` }} />
+              <div className="h-full rounded-full bg-primary transition-[width] duration-500 ease-out" style={{ width: `${progress}%` }} />
             </div> : null}
           </div>
 
@@ -200,10 +200,10 @@ export function NovelContinueCard(props: {
     : defaultNovelCoverUrl;
 
   return (
-    <Card className="group rounded-2xl border-border/60 bg-card/70 shadow-none transition-all duration-200 hover:border-primary/30 hover:shadow-md hover:shadow-black/10">
+    <Card className="group rounded-2xl border-transparent bg-muted/25 shadow-none transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-border/70 hover:bg-card hover:shadow-md hover:shadow-black/5">
       <CardContent className="flex min-h-[140px] items-center gap-4 p-3">
-        <Link to={getPreviewHref(novel)} className="relative h-[116px] w-[78px] shrink-0 overflow-hidden rounded-lg bg-muted ring-1 ring-border/60" aria-label={`${directorHref ? uiI18n.t("open", {ns: "novelList"}) : uiI18n.t("preview", {ns: "novelList"})}《${novel.title}》`}>
-          <img src={coverUrl} alt={hasGeneratedCover ? uiI18n.t("coverOf", {ns: "novelList", title: uiTextValue((novel.title), "template")}) : ""} className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.025]" loading="lazy" />
+        <Link to={getPreviewHref(novel)} className="relative h-[116px] w-[78px] shrink-0 overflow-hidden rounded-lg bg-muted" aria-label={`${directorHref ? uiI18n.t("open", {ns: "novelList"}) : uiI18n.t("preview", {ns: "novelList"})}《${novel.title}》`}>
+          <img src={coverUrl} alt={hasGeneratedCover ? uiI18n.t("coverOf", {ns: "novelList", title: uiTextValue((novel.title), "template")}) : ""} className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.035]" loading="lazy" />
           {!hasGeneratedCover ? (
             <div className="absolute inset-0 flex items-center justify-center bg-black/45 px-2 text-center text-[11px] font-medium leading-4 text-white">
               <span className="line-clamp-4 drop-shadow">{novel.title}</span>
