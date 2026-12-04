@@ -10,6 +10,7 @@ export interface ChapterReferencePanelProps {
   preview?: Preview | null;
   loading?: boolean;
   error?: boolean;
+  closeOnEscape?: boolean;
   onClose: () => void;
 }
 
@@ -50,11 +51,15 @@ export function ChapterReferencePanel({
   preview,
   loading = false,
   error = false,
+  closeOnEscape = true,
   onClose,
 }: ChapterReferencePanelProps) {
   useUiTranslation("directorNext");
 
   useEffect(() => {
+    if (!closeOnEscape) {
+      return undefined;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         onClose();
@@ -62,7 +67,7 @@ export function ChapterReferencePanel({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [closeOnEscape, onClose]);
 
   const objective = preview?.chapterMission.objective?.trim() || plan?.purpose?.trim() || null;
   const summary = preview?.chapterMission.summary?.trim() || plan?.summary?.trim() || null;

@@ -28,6 +28,7 @@ import type { CharacterForwardPreview } from "@ai-novel/shared/types/characterFo
 import type { CharacterProfileImpactSuggestion } from "@ai-novel/shared/types/director/characterProfileImpact";
 const WorldMapView = lazy(()=>import("./visualizations").then(module=>({default:module.WorldMapView})));
 const CharacterGraphView = lazy(()=>import("./visualizations").then(module=>({default:module.CharacterGraphView})));
+const CHAPTER_REFERENCE_DOCK_MIN_WIDTH = 896;
 
 export function NovelWorkspace({ book, preview = false, review, onLeaveReview, onOpenChapterReview, followGeneration = false, generation = null, activity, onEditChapter, editedChapter, onInlineChapterSaved, onInlineEditingChange, onAdjustingCharacter, onOpenProseReview }: { book: WorkspaceBook; preview?: boolean; review?:URLSearchParams; onLeaveReview?:()=>void; onOpenChapterReview?:()=>void; followGeneration?:boolean; generation?:DirectorGenerationSnapshot|null; activity?:DirectorWorkspaceActivity; onEditChapter?:(chapterId:string)=>void; editedChapter?:{id:string;revision:number}|null; onInlineChapterSaved?:(chapterId:string)=>Promise<void>|void; onInlineEditingChange?:(active:boolean)=>void; onAdjustingCharacter?:(active:boolean)=>void; onOpenProseReview?:(suggestions:CharacterProfileImpactSuggestion[])=>void }) {
   useUiTranslation("directorNext");
@@ -71,7 +72,25 @@ export function NovelWorkspace({ book, preview = false, review, onLeaveReview, o
   }, [followKey, followGeneration, characterId]);
   const [readingOrder, setReadingOrder] = useState<number | null>(() => chapter?.order ?? null);
   const [directoryOpen, setDirectoryOpen] = useState(true);
-  const [chapterReferenceOpen, setChapterReferenceOpen] = useState(false);
+  const [chapterReferencePreference, setChapterReferencePreference] = useState<boolean | null>(null);
+  const [canDockChapterReference, setCanDockChapterReference] = useState(false);
+  const [chapterPaneNode, setChapterPaneNode] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!chapterPaneNode) {
+      return undefined;
+    }
+    const syncDockable = () => {
+      setCanDockChapterReference(chapterPaneNode.clientWidth >= CHAPTER_REFERENCE_DOCK_MIN_WIDTH);
+    };
+    syncDockable();
+    if (typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+    const observer = new ResizeObserver(syncDockable);
+    observer.observe(chapterPaneNode);
+    return () => observer.disconnect();
+  }, [chapterPaneNode]);
+  const chapterReferenceOpen = chapterReferencePreference ?? canDockChapterReference;
   const character = book.materials.characters.find(row => row.id === characterId);
   const chapterContext = useMemo(
     () => (chapter ? resolveChapterPlanningContext(displayBook, chapter.id) : null),
@@ -123,7 +142,10 @@ export function NovelWorkspace({ book, preview = false, review, onLeaveReview, o
     </aside>;
   const content = savedReview ? <section key={review?.toString()} className="h-full max-h-[75dvh] min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain pb-6 md:max-h-none"><ReviewDetail book={book} review={savedReview} readingDisplay={readingDisplay} onReadingDisplayChange={onReadingDisplayChange} onOpenChapter={onLeaveReview ? id=>select({kind:"chapter",id}) : undefined} onEditChapter={editChapter}/></section>
     : chapter ? (
-      <div className="relative flex h-full max-h-[75dvh] min-h-0 min-w-0 flex-1 overflow-hidden [container-type:inline-size] md:max-h-none">
+      <div
+        ref={setChapterPaneNode}
+        className="relative flex h-full max-h-[75dvh] min-h-0 min-w-0 flex-1 overflow-hidden [container-type:inline-size] md:max-h-none"
+      >
         <section
           ref={contentViewport}
           data-chapter-scroll-viewport
@@ -139,7 +161,7 @@ export function NovelWorkspace({ book, preview = false, review, onLeaveReview, o
             chapterContext={chapterContext}
             contractPreview={chapterContractQuery.data ?? null}
             referenceOpen={chapterReferenceOpen}
-            onToggleReference={() => setChapterReferenceOpen((open) => !open)}
+            onToggleReference={() => setChapterReferencePreference(!chapterReferenceOpen)}
             onSelect={select}
             onOpenChapterReview={onOpenChapterReview}
             onCharacter={openCharacter}
@@ -155,13 +177,14 @@ export function NovelWorkspace({ book, preview = false, review, onLeaveReview, o
           />
         </section>
         {chapterReferenceOpen ? (
-          <div className="absolute inset-y-0 right-0 z-30 w-[min(24rem,100%)] shadow-xl [@container_(min-width:56rem)]:static [@container_(min-width:56rem)]:z-auto [@container_(min-width:56rem)]:w-[22rem] [@container_(min-width:56rem)]:shrink-0 [@container_(min-width:56rem)]:shadow-none">
+          <div className="absolute inset-y-0 right-0 z-30 w-[min(24rem,100%)] shadow-xl [@container_(min-width:56rem)]:static [@container_(min-width:56rem)]:z-auto [@container_(min-width:56rem)]:w-[21rem] [@container_(min-width:56rem)]:shrink-0 [@container_(min-width:56rem)]:shadow-none [@container_(min-width:68rem)]:w-[23rem]">
             <ChapterReferencePanel
               plan={chapterContext?.plan}
               preview={chapterContractQuery.data ?? null}
               loading={chapterContractQuery.isPending && !preview && Boolean(canEditChapter)}
               error={chapterContractQuery.isError}
-              onClose={() => setChapterReferenceOpen(false)}
+              closeOnEscape={!canDockChapterReference}
+              onClose={() => setChapterReferencePreference(false)}
             />
           </div>
         ) : null}
