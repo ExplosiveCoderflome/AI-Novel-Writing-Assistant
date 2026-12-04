@@ -3,12 +3,12 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
-import { flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
+import { filterGenreTreeForLanguage, flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
 import { bootstrapNovelWorkflow } from "@/api/novelWorkflow";
 import { createNovel, getNovelDetail } from "@/api/novel";
 import {getDirectorWorkspaceHref, getNovelWorkspaceHref} from "@/lib/novelRoutes";
 import { queryKeys } from "@/api/queryKeys";
-import { flattenStoryModeTreeOptions, getStoryModeTree } from "@/api/storyMode";
+import { filterStoryModeTreeForLanguage, flattenStoryModeTreeOptions, getStoryModeTree } from "@/api/storyMode";
 import { getWorldList } from "@/api/world";
 import { Button } from "@/components/ui/button";
 import { createUiMessageError, getLocale, useTranslation } from "@/i18n";
@@ -44,12 +44,20 @@ export default function NovelCreate() {
     queryKey: queryKeys.genres.all,
     queryFn: getGenreTree,
   });
-  const genreOptions = flattenGenreTreeOptions(genreTreeQuery.data?.data ?? []);
+  const genreOptions = flattenGenreTreeOptions(
+    filterGenreTreeForLanguage(genreTreeQuery.data?.data ?? [], basicForm.writingLanguage, [basicForm.genreId]),
+  );
   const storyModeTreeQuery = useQuery({
     queryKey: queryKeys.storyModes.all,
     queryFn: getStoryModeTree,
   });
-  const storyModeOptions = flattenStoryModeTreeOptions(storyModeTreeQuery.data?.data ?? []);
+  const storyModeOptions = flattenStoryModeTreeOptions(
+    filterStoryModeTreeForLanguage(
+      storyModeTreeQuery.data?.data ?? [],
+      basicForm.writingLanguage,
+      [basicForm.primaryStoryModeId, basicForm.secondaryStoryModeId],
+    ),
+  );
 
   const {
     sourceBookAnalysesQuery,

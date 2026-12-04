@@ -1,5 +1,5 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
@@ -8,6 +8,7 @@ import {
   createStoryModeChildren,
   createStoryModeTree,
   deleteStoryMode,
+  filterStoryModeTreeForLanguage,
   flattenStoryModeTreeOptions,
   generateStoryModeChild,
   generateStoryModeExpansion,
@@ -149,18 +150,24 @@ export default function StoryModeManagementPage() {
   const [expansionCount, setExpansionCount] = useState(3);
   const [expansionCandidates, setExpansionCandidates] = useState<StoryModeTreeDraft[]>([]);
   const [selectedExpansionIndexes, setSelectedExpansionIndexes] = useState<number[]>([]);
+  const [showAllLanguages, setShowAllLanguages] = useState(false);
 
   const storyModeTreeQuery = useQuery({
     queryKey: queryKeys.storyModes.all,
     queryFn: getStoryModeTree,
   });
 
-  const storyModeTree = storyModeTreeQuery.data?.data ?? [];
+  const currentLocale = getLocale();
+  const fullStoryModeTree = storyModeTreeQuery.data?.data ?? [];
+  const storyModeTree = useMemo(
+    () => (showAllLanguages ? fullStoryModeTree : filterStoryModeTreeForLanguage(fullStoryModeTree, currentLocale)),
+    [currentLocale, fullStoryModeTree, showAllLanguages],
+  );
   const isCreatingChild = Boolean(defaultParentId);
   const totalStoryModes = useMemo(() => countStoryModes(storyModeTree), [storyModeTree]);
   const editingStoryMode = useMemo(
-    () => (editingStoryModeId ? findStoryModeNode(storyModeTree, editingStoryModeId) : null),
-    [editingStoryModeId, storyModeTree],
+    () => (editingStoryModeId ? findStoryModeNode(fullStoryModeTree, editingStoryModeId) : null),
+    [editingStoryModeId, fullStoryModeTree],
   );
   const parentOptions = useMemo(
     () => flattenStoryModeTreeOptions(storyModeTree).filter((item) => item.level === 0),
@@ -551,7 +558,12 @@ export default function StoryModeManagementPage() {
           </div>
           <div className="flex flex-col items-end gap-2">
             <div className="text-sm text-muted-foreground"><UiText namespace="storyModes" messageKey="currentStoryModeCount" values={{totalStoryModes: (totalStoryModes)}} /></div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={() => setShowAllLanguages((prev) => !prev)}>
+                {showAllLanguages
+                  ? uiI18n.t("currentLanguageOnly", {ns: "common"})
+                  : uiI18n.t("showAllLanguages", {ns: "common"})}
+              </Button>
               {storyModeTree.length > 0 ? (
                 <Button type="button" variant="outline" onClick={() => {
                   setExpansionParentId(rootOptions[0]?.id ?? "");

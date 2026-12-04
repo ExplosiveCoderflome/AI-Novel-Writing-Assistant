@@ -1,7 +1,8 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AntiAiRule } from "@ai-novel/shared/types/styleEngine";
+import { matchesAssetLanguage, resolveBuiltInAssetLanguage } from "@ai-novel/shared/types/writingLanguageDefaults";
 import { FlaskConical, Plus, ShieldCheck } from "lucide-react";
 import {
   createAntiAiRule,
@@ -46,7 +47,9 @@ export default function AntiAiRulesPage() {
   const [testingRuleIds, setTestingRuleIds] = useState<string[]>([]);
   const [testInput, setTestInput] = useState("");
   const [rewritePreview, setRewritePreview] = useState("");
+  const [showAllLanguages, setShowAllLanguages] = useState(false);
 
+  const currentLocale = getLocale();
   const rulesQuery = useQuery({
     queryKey: queryKeys.styleEngine.antiAiRules,
     queryFn: getAntiAiRules,
@@ -55,14 +58,33 @@ export default function AntiAiRulesPage() {
     queryKey: queryKeys.styleEngine.profiles,
     queryFn: getStyleProfiles,
   });
-  const effectiveKey = buildEffectiveParamsKey(previewStyleProfileId);
+  const effectiveKey = `${buildEffectiveParamsKey(previewStyleProfileId)}:${currentLocale}`;
   const effectiveQuery = useQuery({
     queryKey: queryKeys.styleEngine.effectiveAntiAiRules(effectiveKey),
-    queryFn: () => getEffectiveAntiAiRules(previewStyleProfileId ? { styleProfileId: previewStyleProfileId } : undefined),
+    queryFn: () => getEffectiveAntiAiRules(
+      previewStyleProfileId
+        ? { styleProfileId: previewStyleProfileId, writingLanguage: currentLocale }
+        : { writingLanguage: currentLocale },
+    ),
   });
 
-  const rules = rulesQuery.data?.data ?? [];
-  const profiles = profilesQuery.data?.data ?? [];
+  const allRules = rulesQuery.data?.data ?? [];
+  const allProfiles = profilesQuery.data?.data ?? [];
+  const rules = useMemo(
+    () => (showAllLanguages
+      ? allRules
+      : allRules.filter((rule) => matchesAssetLanguage(resolveBuiltInAssetLanguage("antiAiRule", rule.key), currentLocale))),
+    [allRules, currentLocale, showAllLanguages],
+  );
+  const profiles = useMemo(
+    () => (showAllLanguages
+      ? allProfiles
+      : allProfiles.filter((profile) =>
+        profile.id === previewStyleProfileId
+        || matchesAssetLanguage(resolveBuiltInAssetLanguage("styleProfile", profile.sourceRefId), currentLocale),
+      )),
+    [allProfiles, currentLocale, previewStyleProfileId, showAllLanguages],
+  );
   const effective = effectiveQuery.data?.data;
 
   const stats = useMemo(() => ({
@@ -275,7 +297,12 @@ export default function AntiAiRulesPage() {
               <ShieldCheck aria-hidden="true" className="h-6 w-6 text-primary" />{uiI18n.t("antiAiRulesTitle", {ns: "antiAiRules"})}</h1>
             <p className="max-w-2xl text-sm leading-6 text-muted-foreground">{uiI18n.t("antiAiRulesSubtitle", {ns: "antiAiRules"})}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" onClick={() => setShowAllLanguages((prev) => !prev)}>
+              {showAllLanguages
+                ? uiI18n.t("currentLanguageOnly", {ns: "common"})
+                : uiI18n.t("showAllLanguages", {ns: "common"})}
+            </Button>
             <Button asChild variant="ghost"><a href="#anti-ai-test-panel"><FlaskConical aria-hidden="true" className="h-4 w-4" />{uiI18n.t("effectTest", {ns: "antiAiRules"})}</a></Button>
             <Button type="button" onClick={openCreateDialog}><Plus aria-hidden="true" className="h-4 w-4" />{uiI18n.t("newRule", {ns: "antiAiRules"})}</Button>
           </div>

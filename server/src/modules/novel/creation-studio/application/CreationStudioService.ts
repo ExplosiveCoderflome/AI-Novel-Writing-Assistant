@@ -1,4 +1,5 @@
 import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
+import { getWritingLanguageScaleDefaults } from "@ai-novel/shared/types/writingLanguageDefaults";
 import type { ShortStoryReferenceSelection, ShortStoryReferenceSnapshot } from "@ai-novel/shared/types/shortStoryReference";
 import { shortStoryReferenceService, referenceContract } from "../reference";
 import { latestStructuredDiagnostic, canRetryStructuredTask } from "../../../../platform/llm/diagnostics/StructuredDiagnosticStore";
@@ -53,11 +54,21 @@ function parseInterpretation(value: string): CreationIntentInterpretation {
   return JSON.parse(value) as CreationIntentInterpretation;
 }
 
-function targetChapterCount(targetWordCount: number): number {
-  return Math.max(30, Math.min(2000, Math.ceil(targetWordCount / 2500)));
+function targetChapterCount(targetWordCount: number, writingLanguage?: WritingLanguage): number {
+  const defaults = getWritingLanguageScaleDefaults(writingLanguage);
+  return Math.max(
+    defaults.minEstimatedLongChapters,
+    Math.min(2000, Math.ceil(targetWordCount / defaults.chapterDivisor)),
+  );
 }
 
-function toDirectorCandidate(direction: CreationDirection, targetWordCount: number, writingPlatform: WritingPlatform): DirectorCandidate {
+function toDirectorCandidate(
+  direction: CreationDirection,
+  targetWordCount: number,
+  writingPlatform: WritingPlatform,
+  writingLanguage?: WritingLanguage,
+): DirectorCandidate {
+  const isEnglish = normalizeWritingLanguage(writingLanguage) === "en";
   return {
     id: direction.id,
     workingTitle: direction.title,
@@ -67,13 +78,21 @@ function toDirectorCandidate(direction: CreationDirection, targetWordCount: numb
     coreConflict: direction.centralConflict,
     protagonistPath: direction.protagonist,
     endingDirection: direction.endingPromise,
-    hookStrategy: `围绕“${direction.centralConflict}”尽快建立第一轮追读问题。`,
-    progressionLoop: "通过冲突升级、人物选择与阶段回报持续推进。",
-    whyItFits: "该方向来自用户在创作工作室确认的意图。",
+    hookStrategy: isEnglish
+      ? `Establish the core hook around "${direction.centralConflict}" right away.`
+      : `围绕“${direction.centralConflict}”尽快建立第一轮追读问题。`,
+    progressionLoop: isEnglish
+      ? "Escalate stakes through character choices, mounting pressure, and clear payoffs."
+      : "通过冲突升级、人物选择与阶段回报持续推进。",
+    whyItFits: isEnglish
+      ? "Selected from the direction confirmed in Creation Studio."
+      : "该方向来自用户在创作工作室确认的意图。",
     recommendedWritingPlatform: writingPlatform === "zhihu_story" ? "fanqie_free" : writingPlatform,
-    writingPlatformReason: "平台已在创作工作室由用户确认，自动导演沿用该选择。",
+    writingPlatformReason: isEnglish
+      ? "Retained from the pacing preset confirmed in Creation Studio."
+      : "平台已在创作工作室由用户确认，自动导演沿用该选择。",
     toneKeywords: direction.styleKeywords,
-    targetChapterCount: targetChapterCount(targetWordCount),
+    targetChapterCount: targetChapterCount(targetWordCount, writingLanguage),
   };
 }
 
@@ -244,7 +263,8 @@ export class CreationStudioService {
       if (input.narrativeForm !== "short_story") throw new AppError("参考短篇请保持短篇规模；长篇参考请从参考小说入口开始。", 400);
       await shortStoryReferenceService.validate(seed.referenceSnapshot);
     }
-    this.assertTarget(input.narrativeForm, input.targetWordCount);
+    const resolvedWritingLanguage = normalizeWritingLanguage(input.writingLanguage ?? seed.writingLanguage);
+    this.assertTarget(input.narrativeForm, input.targetWordCount, resolvedWritingLanguage);
     if (!supportsWritingPlatformForm(input.writingPlatform, input.narrativeForm)) {
       throw new AppError("所选平台不支持当前作品规模，请重新选择。", 400);
     }
@@ -284,9 +304,10 @@ export class CreationStudioService {
     referenceSelection?: ShortStoryReferenceSelection;
   }): Promise<CreationStudioTaskProjection> {
     if (input.targetWordCount !== undefined) {
+      const defaults = getWritingLanguageScaleDefaults(input.writingLanguage);
       const inferredForm = input.preferredNarrativeForm
-        ?? (input.targetWordCount > 30000 ? "long_novel" : "short_story");
-      this.assertTarget(inferredForm, input.targetWordCount);
+        ?? (input.targetWordCount > defaults.shortStoryMaxWords ? "long_novel" : "short_story");
+      this.assertTarget(inferredForm, input.targetWordCount, input.writingLanguage);
     }
     await this.workflowService.markTaskRunning(taskId, {
       stage: "creation_intent",
@@ -489,15 +510,16 @@ export class CreationStudioService {
           writingLanguage: input.writingLanguage,
           projectMode: "auto_pipeline",
         });
+      const scaleDefaults = getWritingLanguageScaleDefaults(input.writingLanguage);
       const confirmInput: DirectorConfirmRequest = {
         idea: seed.idea,
-        candidate: toDirectorCandidate(direction, input.targetWordCount, input.writingPlatform),
+        candidate: toDirectorCandidate(direction, input.targetWordCount, input.writingPlatform, input.writingLanguage),
         title: direction.title,
         description: direction.premise,
         bookSellingPoint: direction.coreExperience,
-        styleTone: direction.styleKeywords.join("、"),
-        estimatedChapterCount: targetChapterCount(input.targetWordCount),
-        defaultChapterLength: 2500,
+        styleTone: direction.styleKeywords.join(input.writingLanguage === "en" ? ", " : "、"),
+        estimatedChapterCount: targetChapterCount(input.targetWordCount, input.writingLanguage),
+        defaultChapterLength: input.writingLanguage === "en" ? scaleDefaults.defaultChapterLength : 2500,
         projectMode: "auto_pipeline",
         writingMode: "original",
         writingLanguage: input.writingLanguage,
@@ -582,15 +604,19 @@ export class CreationStudioService {
     return task;
   }
 
-  private assertTarget(form: NarrativeForm, targetWordCount: number): void {
+  private assertTarget(form: NarrativeForm, targetWordCount: number, writingLanguage?: WritingLanguage): void {
     if (!Number.isInteger(targetWordCount)) {
       throw new AppError("目标字数必须是整数。", 400);
     }
-    if (form === "short_story" && (targetWordCount < 3000 || targetWordCount > 30000)) {
-      throw new AppError("短篇目标字数需在 3000～30000 字之间。", 400);
+    const defaults = getWritingLanguageScaleDefaults(writingLanguage);
+    if (form === "short_story" && (targetWordCount < defaults.shortStoryMinWords || targetWordCount > defaults.shortStoryMaxWords)) {
+      throw new AppError(
+        `短篇目标字数需在 ${defaults.shortStoryMinWords}～${defaults.shortStoryMaxWords} 字之间。`,
+        400,
+      );
     }
-    if (form === "long_novel" && (targetWordCount <= 30000 || targetWordCount > 3_000_000)) {
-      throw new AppError("长篇目标字数需高于 30000 字。", 400);
+    if (form === "long_novel" && (targetWordCount < defaults.longNovelMinWords || targetWordCount > defaults.longNovelMaxWords)) {
+      throw new AppError(`长篇目标字数需高于 ${defaults.longNovelMinWords - 1} 字。`, 400);
     }
   }
 

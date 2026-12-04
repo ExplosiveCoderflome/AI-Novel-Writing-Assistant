@@ -21,6 +21,7 @@ test("writing language survives real HTTP, model transport and isolated SQLite p
   fs.writeFileSync(envFile, "");
   const requests = [];
   let recommendation;
+  let englishRecommendation;
   let textReply;
   const scriptedReplies = [];
   const upstreamUrl = await listen(t, http.createServer(async (req, res) => {
@@ -30,9 +31,12 @@ test("writing language survives real HTTP, model transport and isolated SQLite p
     assert.equal(req.headers.authorization, "Bearer synthetic-model-key");
     const payload = JSON.parse(body);
     requests.push(payload);
+    const defaultRecommendation = JSON.stringify(payload.messages).includes("genre_en_")
+      ? englishRecommendation
+      : recommendation;
     const reply = {
       id: `synthetic-${requests.length}`, object: "chat.completion", created: 1, model: "synthetic-language-model",
-      choices: [{ index: 0, message: { role: "assistant", content: scriptedReplies.shift() ?? textReply ?? JSON.stringify(recommendation) }, finish_reason: "stop" }],
+      choices: [{ index: 0, message: { role: "assistant", content: scriptedReplies.shift() ?? textReply ?? JSON.stringify(defaultRecommendation) }, finish_reason: "stop" }],
       usage: { prompt_tokens: 100, completion_tokens: 60, total_tokens: 160 },
     };
     if (payload.stream) {
@@ -66,13 +70,23 @@ test("writing language survives real HTTP, model transport and isolated SQLite p
   t.after(() => prisma.$disconnect());
   const { ensureSystemResourceStarterData } = require("../dist/services/bootstrap/SystemResourceBootstrapService");
   await ensureSystemResourceStarterData();
-  const genre = await prisma.novelGenre.findFirstOrThrow();
-  const mode = await prisma.novelStoryMode.findFirstOrThrow();
+  const allGenres = await prisma.novelGenre.findMany();
+  const allModes = await prisma.novelStoryMode.findMany();
+  const genre = allGenres.find((item) => !item.id.startsWith("genre_en_"));
+  const mode = allModes.find((item) => !item.id.startsWith("story_mode_en_"));
+  const enGenre = allGenres.find((item) => item.id.startsWith("genre_en_"));
+  const enMode = allModes.find((item) => item.id.startsWith("story_mode_en_"));
+  assert.ok(genre && mode && enGenre && enMode);
   recommendation = {
     summary: "A synthetic recommendation for a transport test.", genreId: genre.id, genreReason: "Synthetic genre choice.",
     primaryStoryModeId: mode.id, primaryStoryModeReason: "Synthetic story choice.",
     secondaryStoryModeId: null, secondaryStoryModeReason: null, powerSystemMode: "none",
     powerSystemReason: "The synthetic story needs no power system.", caution: null,
+  };
+  englishRecommendation = {
+    ...recommendation,
+    genreId: enGenre.id,
+    primaryStoryModeId: enMode.id,
   };
   await prisma.modelRouteConfig.upsert({
     where: { taskType: "planner" }, create: { taskType: "planner", provider: "deepseek", model: "synthetic-language-model" },

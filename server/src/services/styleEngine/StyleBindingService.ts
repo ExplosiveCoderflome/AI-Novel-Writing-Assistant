@@ -217,9 +217,15 @@ export class StyleBindingService {
     const effectiveBinding = sortMatchedBindings(matchedBindings)[0] ?? null;
     const sourceTargets = Array.from(new Set(ordered.map((binding) => binding.targetType)));
     const sourceLabels = sourceTargets.map((targetType) => targetType.toUpperCase());
+    const novelLanguageRow = await prisma.novel.findUnique({
+      where: { id: input.novelId },
+      select: { writingLanguage: true },
+    });
+    const writingLanguage = novelLanguageRow?.writingLanguage === "en" ? "en" : "zh-CN";
     const antiAiPolicy = await this.antiAiPolicyResolver.resolveFromBindings({
       matchedBindings,
       effectiveStyleProfileId: effectiveBinding?.styleProfileId ?? null,
+      writingLanguage,
     });
     const baselineRules = antiAiPolicy.globalBaselineRules.map((item) => item.rule);
 

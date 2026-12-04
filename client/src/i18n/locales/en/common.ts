@@ -6,4 +6,6 @@ export default {
   unknownTime: "Unknown time",
   comingSoon: "Coming soon",
   selectPlaceholder: "Choose an option",
+  showAllLanguages: "Show all languages",
+  currentLanguageOnly: "English & custom",
 } as const;

@@ -15,8 +15,8 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import type { UnifiedTaskDetail } from "@ai-novel/shared/types/task";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
-import { flattenStoryModeTreeOptions, getStoryModeTree } from "@/api/storyMode";
+import { filterGenreTreeForLanguage, flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
+import { filterStoryModeTreeForLanguage, flattenStoryModeTreeOptions, getStoryModeTree } from "@/api/storyMode";
 import { bootstrapNovelWorkflow } from "@/api/novelWorkflow";
 import { getTaskDetail } from "@/api/tasks";
 import { setNovelCreationExperience } from "@/api/novel";
@@ -267,8 +267,16 @@ function AutoDirectorCreatePage() {
   const resolvedInitialStyleProfileId = initialStyleProfileId || referenceStyleProfileQuery.data?.id || "";
   const genreTree = genreTreeQuery.data?.data ?? [];
   const storyModeTree = storyModeTreeQuery.data?.data ?? [];
-  const genreOptions = flattenGenreTreeOptions(genreTree);
-  const storyModeOptions = flattenStoryModeTreeOptions(storyModeTree);
+  const genreOptions = flattenGenreTreeOptions(
+    filterGenreTreeForLanguage(genreTree, basicForm.writingLanguage, [basicForm.genreId]),
+  );
+  const storyModeOptions = flattenStoryModeTreeOptions(
+    filterStoryModeTreeForLanguage(
+      storyModeTree,
+      basicForm.writingLanguage,
+      [basicForm.primaryStoryModeId, basicForm.secondaryStoryModeId],
+    ),
+  );
   const worldOptions = worldListQuery.data?.data ?? [];
 
   useEffect(() => {

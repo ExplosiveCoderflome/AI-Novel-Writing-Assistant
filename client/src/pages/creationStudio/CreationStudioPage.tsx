@@ -1,6 +1,7 @@
 import { createUiMessageError } from "@/i18n";
 import { WritingLanguageField } from "@/components/creation/WritingLanguageField";
-import { DEFAULT_WRITING_LANGUAGE, normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
+import { DEFAULT_WRITING_LANGUAGE, normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
+import { getWritingLanguageScaleDefaults } from "@ai-novel/shared/types/writingLanguageDefaults";
 import UiText from "@/components/i18n/LocalizedText";
 import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { getBookAnalysis } from "@/api/bookAnalysis";
@@ -31,9 +32,17 @@ import { cn } from "@/lib/utils";
 import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
 import { WorkspaceReadError } from "@/components/onboarding/WorkspaceReadError";
 
-function normalizeTarget(form: NarrativeForm, value: number): number {
-  if (form === "short_story") return Math.max(3000, Math.min(30000, Math.round(value)));
-  return Math.max(50000, Math.min(3_000_000, Math.round(value)));
+function normalizeTarget(form: NarrativeForm, value: number, writingLanguage: WritingLanguage): number {
+  const defaults = getWritingLanguageScaleDefaults(writingLanguage);
+  if (form === "short_story") {
+    return Math.max(defaults.shortStoryMinWords, Math.min(defaults.shortStoryMaxWords, Math.round(value)));
+  }
+  return Math.max(defaults.longNovelMinWords, Math.min(defaults.longNovelMaxWords, Math.round(value)));
+}
+
+function defaultTargetFor(form: NarrativeForm, writingLanguage: WritingLanguage): number {
+  const defaults = getWritingLanguageScaleDefaults(writingLanguage);
+  return form === "short_story" ? defaults.shortStoryDefaultWords : defaults.longNovelDefaultWords;
 }
 
 export default function CreationStudioPage() {
@@ -51,13 +60,15 @@ function CreationStudioWorkspace() {
   const taskId = searchParams.get("taskId")?.trim() ?? "";
   const shortStoryEntry = searchParams.get("form") === "short_story";
   const longNovelEntry = searchParams.get("form") === "long_novel";
-  const [referenceGoal, setReferenceGoal] = useState("借鉴结构、节奏与写法，创作新的完整短篇");
+  const [referenceGoal, setReferenceGoal] = useState<string>(() => uiI18n.t("defaultReferenceGoal", {ns: "creationStudio"}));
   const [referenceSections, setReferenceSections] = useState<BookAnalysisSectionKey[]>([]);
   const [idea, setIdea] = useState("");
-  const [writingLanguage, setWritingLanguage] = useState(() => taskId ? DEFAULT_WRITING_LANGUAGE : getLocale());
+  const [writingLanguage, setWritingLanguage] = useState<WritingLanguage>(() => taskId ? DEFAULT_WRITING_LANGUAGE : getLocale());
   const [selectedDirectionId, setSelectedDirectionId] = useState("");
   const [narrativeForm, setNarrativeForm] = useState<NarrativeForm>(longNovelEntry ? "long_novel" : "short_story");
-  const [targetWordCount, setTargetWordCount] = useState(longNovelEntry ? 200000 : 8000);
+  const [targetWordCount, setTargetWordCount] = useState(() =>
+    defaultTargetFor(longNovelEntry ? "long_novel" : "short_story", taskId ? DEFAULT_WRITING_LANGUAGE : getLocale()),
+  );
   const [confirmedBaseline, setConfirmedBaseline] = useState("");
   const [initialPlatformPreference, setInitialPlatformPreference] = useState<WritingPlatformPreference>("ai_recommend");
   const [writingPlatform, setWritingPlatform] = useState<WritingPlatform>("fanqie_free");
@@ -156,13 +167,15 @@ function CreationStudioWorkspace() {
   const regenerateMutation = useMutation({
     mutationFn: () => regenerateCreationDirections(taskId, {
       narrativeForm,
-      targetWordCount: normalizeTarget(narrativeForm, targetWordCount),
+      targetWordCount: normalizeTarget(narrativeForm, targetWordCount, writingLanguage),
       writingLanguage,
       writingPlatformPreference: writingPlatform,
-      feedback: "请按我选择的创作语言、作品规模与目标平台重新适配两个方向。",
+      feedback: writingLanguage === "en"
+        ? "Adapt both story directions to the selected writing language, word count target, and pacing style."
+        : "请按我选择的创作语言、作品规模与目标平台重新适配两个方向。",
     }),
     onSuccess: async (response) => {
-      setConfirmedBaseline(`${narrativeForm}:${normalizeTarget(narrativeForm, targetWordCount)}:${writingPlatform}:${writingLanguage}`);
+      setConfirmedBaseline(`${narrativeForm}:${normalizeTarget(narrativeForm, targetWordCount, writingLanguage)}:${writingPlatform}:${writingLanguage}`);
       setSelectedDirectionId(response.data?.interpretation?.directions[0].id ?? "");
       await queryClient.invalidateQueries({ queryKey: ["creation-studio", taskId] });
       toast.success(uiI18n.t("directionsUpdated", {ns: "creationStudio"}));
@@ -177,7 +190,7 @@ function CreationStudioWorkspace() {
         writingLanguage,
         directionId: selectedDirection.id,
         narrativeForm,
-        targetWordCount: normalizeTarget(narrativeForm, targetWordCount),
+        targetWordCount: normalizeTarget(narrativeForm, targetWordCount, writingLanguage),
         idempotencyKey: `creation:${taskId}:${selectedDirection.id}`,
         writingPlatform,
       });
@@ -256,7 +269,21 @@ function CreationStudioWorkspace() {
           {BOOK_ANALYSIS_SECTIONS.find((item) => item.key === section.sectionKey)?.title ?? section.title}
         </label>)}</div>
       </section> : null}
-      <div className="mx-auto w-full max-w-4xl"><WritingLanguageField value={writingLanguage} onChange={setWritingLanguage} /></div>
+      <div className="mx-auto w-full max-w-4xl">
+        <WritingLanguageField
+          value={writingLanguage}
+          onChange={(nextLanguage) => {
+            const prevDefault = defaultTargetFor(narrativeForm, writingLanguage);
+            const nextDefaults = getWritingLanguageScaleDefaults(nextLanguage);
+            const min = narrativeForm === "short_story" ? nextDefaults.shortStoryMinWords : nextDefaults.longNovelMinWords;
+            const max = narrativeForm === "short_story" ? nextDefaults.shortStoryMaxWords : nextDefaults.longNovelMaxWords;
+            setWritingLanguage(nextLanguage);
+            if (targetWordCount === prevDefault || targetWordCount < min || targetWordCount > max) {
+              setTargetWordCount(defaultTargetFor(narrativeForm, nextLanguage));
+            }
+          }}
+        />
+      </div>
       {!interpretation ? (
         <section
           aria-labelledby="creation-idea-heading"
@@ -346,11 +373,12 @@ function CreationStudioWorkspace() {
               </div>
               <ScaleControls
                 shortOnly={referenceRequested}
+                writingLanguage={writingLanguage}
                 narrativeForm={narrativeForm}
                 targetWordCount={targetWordCount}
                 onFormChange={(form) => {
                   setNarrativeForm(form);
-                  setTargetWordCount(form === "short_story" ? 8000 : 200000);
+                  setTargetWordCount(defaultTargetFor(form, writingLanguage));
                   setWritingPlatform("fanqie_free");
                 }}
                 onTargetChange={setTargetWordCount}
@@ -458,6 +486,7 @@ function DirectionFact(props: { label: string; value: string }) {
 
 function ScaleControls(props: {
   shortOnly?: boolean;
+  writingLanguage: WritingLanguage;
   narrativeForm: NarrativeForm;
   targetWordCount: number;
   onFormChange: (value: NarrativeForm) => void;
@@ -466,6 +495,7 @@ function ScaleControls(props: {
   onPlatformChange: (value: WritingPlatform) => void;
 }) {
   useUiTranslation("creationStudio");
+  const scaleDefaults = getWritingLanguageScaleDefaults(props.writingLanguage);
   return (
     <div className="space-y-3 rounded-xl border bg-background p-4">
       <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("workScale", {ns: "creationStudio"})}</div>
@@ -485,13 +515,17 @@ function ScaleControls(props: {
         >{uiI18n.t("longForm", {ns: "creationStudio"})}</Button>
       </div>
       <label className="block">
-        <span className="text-xs text-muted-foreground">{uiI18n.t("targetCharacterCount", {ns: "creationStudio"})}</span>
+        <span className="text-xs text-muted-foreground">
+          {props.writingLanguage === "en"
+            ? uiI18n.t("targetWordCountEn", {ns: "creationStudio"})
+            : uiI18n.t("targetCharacterCount", {ns: "creationStudio"})}
+        </span>
         <Input
           className="mt-1"
           type="number"
-          min={props.narrativeForm === "short_story" ? 3000 : 30001}
-          max={props.narrativeForm === "short_story" ? 30000 : 3000000}
-          step={1000}
+          min={props.narrativeForm === "short_story" ? scaleDefaults.shortStoryMinWords : scaleDefaults.longNovelMinWords}
+          max={props.narrativeForm === "short_story" ? scaleDefaults.shortStoryMaxWords : scaleDefaults.longNovelMaxWords}
+          step={props.writingLanguage === "en" && props.narrativeForm === "short_story" ? 500 : 1000}
           value={props.targetWordCount}
           onChange={(event) => props.onTargetChange(Number(event.target.value))}
         />

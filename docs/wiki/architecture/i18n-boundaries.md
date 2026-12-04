@@ -236,6 +236,8 @@ LLM 实况的系统阶段通过共享合同 `LLM_LIVE_SYSTEM_MESSAGES` 提供显
 
 模型路由的原连接结果通过纯格式化器和可选显示上下文分层，UI 门面只翻译诊断框架。服务商、模型、协议、策略、错误类别与外部诊断保留来源值，成功/异常判断不能由译文决定。保存回执保留消息描述符；语言不能改变草稿、重试范围、结构化协议约束、批量保存任务集或连接检测时机。开书准备的策略显示复用导演策略门面，原策略与生成条件不变。边界见 `settings/models/routes/README.md`。
 
+内置起步创作资产（题材基底、推进模式、写法模板、起步写法档案与反 AI 规则）按稳定 ID/key 前缀区分语言归属（英文内置项使用 `genre_en_*`、`story_mode_en_*`、`en-*` 与 `starter-style-profile:en-*`），所有用户自定义资产归属为空并在两种语言下始终可见。共享入口 `shared/types/writingLanguageDefaults.ts` 持有语言归属判断、树筛选与中英文默认篇幅口径（中文短篇默认 8,000 字 / 长篇 200,000 字 / 单章 2,800 字；英文短篇默认 4,500 words / 长篇 80,000 words / 单章 2,000 words）。服务端 `AntiAiPolicyResolver`、`StyleBindingService`、`StyleRuntimeResolver` 与 `NovelCreateResourceRecommendationService` 按作品 `writingLanguage` 隔离全局默认反 AI 基线与 AI 候选目录，避免英文作品被注入中文网文基线规则或中式题材。
+
 - 客户端挂载：`client/src/main.tsx`、`client/index.html`。
 - 导航与手机入口：`client/src/components/layout/`、`client/src/mobile/terminal/`。
 - API 消息：`client/src/api/client.ts`、`shared/types/api.ts`、`server/src/middleware/errorHandler.ts`。

@@ -6,6 +6,11 @@ import type {
   NarrativeRules,
   RhythmRules,
 } from "@ai-novel/shared/types/styleEngine";
+import {
+  DEFAULT_ENGLISH_ANTI_AI_RULES,
+  DEFAULT_ENGLISH_STARTER_STYLE_PROFILES,
+  DEFAULT_ENGLISH_STYLE_TEMPLATES,
+} from "./defaults.en";
 
 export interface DefaultTemplateDefinition {
   key: string;
@@ -522,6 +527,7 @@ export const DEFAULT_STYLE_TEMPLATES: DefaultTemplateDefinition[] = [
       "encourage-hard-mouth-compensation",
     ],
   },
+  ...DEFAULT_ENGLISH_STYLE_TEMPLATES,
 ];
 
 export const DEFAULT_STARTER_STYLE_PROFILES: DefaultStarterStyleProfileDefinition[] = [
@@ -549,6 +555,7 @@ export const DEFAULT_STARTER_STYLE_PROFILES: DefaultStarterStyleProfileDefinitio
     name: "我的默认日常浸没写法",
     description: "适合治愈、陪伴、生活经营和轻缓成长类故事，优先保证生活感和沉浸感。",
   },
+  ...DEFAULT_ENGLISH_STARTER_STYLE_PROFILES,
 ];
 
 export const DEFAULT_ANTI_AI_RULES: DefaultAntiAiRuleDefinition[] = [
@@ -708,4 +715,5 @@ export const DEFAULT_ANTI_AI_RULES: DefaultAntiAiRuleDefinition[] = [
     enabled: true,
     globalBaselineEnabled: false,
   },
+  ...DEFAULT_ENGLISH_ANTI_AI_RULES,
 ];

@@ -54,6 +54,8 @@ export default {
   "shortStory": "短篇",
   "longForm": "长篇",
   "targetCharacterCount": "目标字数",
+  "targetWordCountEn": "目标词数（words）",
+  "defaultReferenceGoal": "借鉴结构、节奏与写法，创作新的完整短篇",
   "platformAdaptationHint": "AI 会按平台调整开篇、推进、回报和语言读感。",
   "continueWork": "继续这部作品",
   "confirmedWorkDescription": "故事方向已确认，可以前往作品查看写作进度与正文。",
