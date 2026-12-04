@@ -56,11 +56,21 @@ test("home links, disclosure defaults and cached onboarding guidance change lang
     const details = document.querySelector("details");
     const guide = document.querySelector('section[aria-label="第一本书向导"] p');
     const helpHeading = document.querySelector("h1");
-    const select = document.querySelector('select[aria-label="界面语言"]');
-    const changeLanguage = async locale => act(async () => {
-      select.value = locale;
-      select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-    });
+    const select = document.querySelector('button[role="combobox"][aria-label="界面语言"]');
+    assert.ok(select);
+    const changeLanguage = async locale => {
+      const targetLabel = locale === "en" ? "English" : "简体中文";
+      await act(async () => {
+        select.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      const option = [...document.querySelectorAll('[role="option"]')].find(node => node.textContent.trim() === targetLabel);
+      assert.ok(option, `missing option ${targetLabel}`);
+      await act(async () => {
+        option.dispatchEvent(new dom.window.MouseEvent("pointermove", { bubbles: true }));
+        option.dispatchEvent(new dom.window.MouseEvent("pointerup", { bubbles: true }));
+        option.click();
+      });
+    };
     assert.equal(homepage.textContent, "项目首页");
     assert.match(details.textContent, /展开查看.*收起内容/);
     assert.match(document.body.textContent, /还有 11 类创作任务没有可用模型路由/);

@@ -309,7 +309,7 @@ export default function LLMSelector({
 
         {showCompactTemperature ? (
           <label
-            className="flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-input bg-background px-2 text-xs text-muted-foreground shadow-sm"
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors duration-150 hover:border-foreground/25"
             title={uiI18n.t("temperatureTooltip", {ns: "commonControls"})}
           >
             <span>{uiI18n.t("temperature", {ns: "commonControls"})}</span>

@@ -12,9 +12,22 @@ export async function mountEnvironment(t, url, entryPoints, { visual = false } =
     window: dom.window, document, navigator: dom.window.navigator,
     getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true,
   };
-  for (const name of ["HTMLElement", "HTMLFormElement", "HTMLSelectElement", "Node", "Element", "DocumentFragment", "Event", "MutationObserver"]) {
+  for (const name of ["HTMLElement", "HTMLFormElement", "HTMLSelectElement", "HTMLButtonElement", "SVGElement", "Node", "Element", "DocumentFragment", "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "MutationObserver"]) {
     globals[name] = dom.window[name];
   }
+  if (!dom.window.HTMLElement.prototype.scrollIntoView) {
+    dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+  }
+  if (!dom.window.HTMLElement.prototype.hasPointerCapture) {
+    dom.window.HTMLElement.prototype.hasPointerCapture = () => false;
+  }
+  if (!dom.window.HTMLElement.prototype.releasePointerCapture) {
+    dom.window.HTMLElement.prototype.releasePointerCapture = () => {};
+  }
+  if (!dom.window.ResizeObserver) {
+    dom.window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  }
+  globals.ResizeObserver = dom.window.ResizeObserver;
   if (visual) {
     for (const name of ["NodeFilter", "HTMLInputElement", "HTMLTextAreaElement", "CustomEvent", "SVGElement", "MouseEvent", "HTMLButtonElement"]) {
       globals[name] = dom.window[name];

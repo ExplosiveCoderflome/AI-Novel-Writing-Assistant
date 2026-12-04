@@ -34,10 +34,17 @@ test("the interface language selector preserves the follow-up filter, URL and HT
   };
   const root = createRoot(document.getElementById("root"));
   const filter = label => [...document.querySelectorAll("button[aria-pressed]")].find(button => button.firstElementChild.textContent === label);
-  const applyLanguage = async (select, value) => {
+  const applyLanguage = async (trigger, value) => {
+    const targetLabel = value === "en" ? "English" : "简体中文";
     await act(async () => {
-      select.value = value;
-      select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+      trigger.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    const option = [...document.querySelectorAll('[role="option"]')].find(node => node.textContent.trim() === targetLabel);
+    assert.ok(option, `missing option ${targetLabel}`);
+    await act(async () => {
+      option.dispatchEvent(new dom.window.MouseEvent("pointermove", { bubbles: true }));
+      option.dispatchEvent(new dom.window.MouseEvent("pointerup", { bubbles: true }));
+      option.click();
     });
     assert.equal(document.documentElement.lang, value);
     assert.equal(dom.window.localStorage.getItem("ai-novel.ui.locale"), value);
@@ -45,8 +52,9 @@ test("the interface language selector preserves the follow-up filter, URL and HT
   try {
     await act(async () => root.render(h(QueryClientProvider, { client: queries },
       h(BrowserRouter, {}, h(LanguageSelect), h(FollowUps)))));
-    const select = document.querySelector('select[aria-label="界面语言"]');
-    assert.equal(select.value, "zh-CN");
+    const select = document.querySelector('button[role="combobox"][aria-label="界面语言"]');
+    assert.ok(select);
+    assert.match(select.textContent, /简体中文/);
     const pending = filter("待处理");
     assert.equal(pending.getAttribute("aria-pressed"), "true");
     const initialUrl = dom.window.location.href;
@@ -57,7 +65,7 @@ test("the interface language selector preserves the follow-up filter, URL and HT
     assert.deepEqual(initialRequests.find(request => request.url === listPath),
       { method: "get", url: listPath, section: "pending", page: 2 });
     await applyLanguage(select, "en");
-    assert.equal(document.querySelector('select[aria-label="Interface language"]'), select);
+    assert.equal(document.querySelector('button[role="combobox"][aria-label="Interface language"]'), select);
     assert.equal(filter("Pending"), pending);
     assert.equal(pending.getAttribute("aria-pressed"), "true");
     assert.equal(dom.window.location.href, initialUrl);

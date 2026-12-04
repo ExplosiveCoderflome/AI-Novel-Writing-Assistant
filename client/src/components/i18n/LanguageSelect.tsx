@@ -1,44 +1,45 @@
-import { ChevronDown, Languages } from "lucide-react";
+import { Languages } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getLocale, setLocale, useTranslation, type UiLocale } from "@/i18n";
+
+const LANGUAGE_LABELS: Record<UiLocale, string> = {
+  "zh-CN": "简体中文",
+  en: "English",
+};
 
 export default function LanguageSelect({compact = false}: {compact?: boolean}) {
   const {t} = useTranslation("settings");
+  const currentLocale = getLocale();
   const selectControl = (
-    <span
-      className={
-        compact
-          ? "relative inline-flex h-9 shrink-0 items-center rounded-md border border-input bg-background/90 transition-colors duration-150 hover:border-foreground/25 hover:bg-accent/40 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40"
-          : "relative flex h-10 w-full items-center rounded-md border border-input bg-background transition-colors duration-150 hover:border-foreground/25 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40"
-      }
-    >
-      <Languages
-        className={compact ? "pointer-events-none ml-2.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" : "pointer-events-none ml-3 h-4 w-4 shrink-0 text-muted-foreground"}
-        aria-hidden="true"
-      />
-      <select
+    <Select value={currentLocale} onValueChange={value => void setLocale(value as UiLocale)}>
+      <SelectTrigger
         aria-label={t("language")}
-        value={getLocale()}
-        onChange={event => void setLocale(event.target.value as UiLocale)}
         className={
           compact
-            ? "h-full w-full cursor-pointer appearance-none bg-transparent py-0 pl-1.5 pr-7 text-sm font-medium leading-normal text-foreground focus:outline-none"
-            : "h-full w-full cursor-pointer appearance-none bg-transparent py-0 pl-2.5 pr-9 text-sm font-normal leading-normal text-foreground focus:outline-none"
+            ? "h-9 w-[124px] shrink-0 px-2.5 py-0 text-sm font-medium"
+            : "h-10 w-full px-3 py-0 text-sm font-normal"
         }
       >
-        <option value="zh-CN" lang="zh-CN" className="bg-popover text-popover-foreground">简体中文</option>
-        <option value="en" lang="en" className="bg-popover text-popover-foreground">English</option>
-      </select>
-      <ChevronDown
-        className={compact ? "pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" : "pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"}
-        aria-hidden="true"
-      />
-    </span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Languages className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <SelectValue>{LANGUAGE_LABELS[currentLocale]}</SelectValue>
+        </span>
+      </SelectTrigger>
+      <SelectContent align="end" className="min-w-[136px]">
+        <SelectItem value="zh-CN" lang="zh-CN">简体中文</SelectItem>
+        <SelectItem value="en" lang="en">English</SelectItem>
+      </SelectContent>
+    </Select>
   );
 
+  if (compact) {
+    return <div className="inline-flex shrink-0 items-center">{selectControl}</div>;
+  }
+
   return (
-    <label className={compact ? "inline-flex shrink-0 items-center" : "block space-y-2 text-sm font-medium"}>
-      <span className={compact ? "sr-only" : "block"}>{t("language")}</span>
+    <div className="block space-y-2 text-sm font-medium">
+      <span className="block">{t("language")}</span>
       {selectControl}
-    </label>
+    </div>
   );
 }

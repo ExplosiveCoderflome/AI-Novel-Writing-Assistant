@@ -397,7 +397,7 @@ body {
 }
 
 .app-page-enter {
-  animation: app-page-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: app-page-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .app-dialog-overlay[data-state="open"] {
@@ -417,11 +417,11 @@ body {
 }
 
 .app-popover-content[data-state="open"] {
-  animation: app-popover-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: app-popover-in 150ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .app-tab-content[data-state="active"] {
-  animation: app-tab-in 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: app-tab-in 170ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .app-shimmer {
