@@ -162,4 +162,12 @@ export default {
   "saveAllSuggestedUpdates": "Save all suggested updates",
   "updatesToSaveLengthNumber": "Updates to save: {{length, number}}",
   "noUpdatesToSave": "No updates to save",
+  "graphSearchPlaceholder": "Find character…",
+  "graphDirectRelations": "Direct relationships ({{count}})",
+  "graphNoDirectRelations": "No direct relationships saved for this character yet.",
+  "graphStageTimeline": "Relationship evolution ({{count}})",
+  "graphCurrentStageBadge": "Current",
+  "graphChapterTag": "Ch. {{order}}",
+  "graphViewFullProfile": "View full profile",
+  "graphClickHint": "Click any character or link to inspect details; drag cards to arrange",
 } as const;

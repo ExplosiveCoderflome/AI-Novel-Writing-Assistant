@@ -162,4 +162,12 @@ export default {
   "saveAllSuggestedUpdates": "写入批量结果",
   "updatesToSaveLengthNumber": "可写入 {{length}} 项",
   "noUpdatesToSave": "没有可写入项",
+  "graphSearchPlaceholder": "查找角色姓名…",
+  "graphDirectRelations": "直接关系 ({{count}})",
+  "graphNoDirectRelations": "暂未建立与其他角色的直接关系。",
+  "graphStageTimeline": "关系演变阶段 ({{count}})",
+  "graphCurrentStageBadge": "当前",
+  "graphChapterTag": "第 {{order}} 章",
+  "graphViewFullProfile": "查看完整档案",
+  "graphClickHint": "点击角色或连线查看关系细节，支持拖动画布与角色排布",
 } as const;
