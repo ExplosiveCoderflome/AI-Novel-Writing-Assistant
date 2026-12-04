@@ -33,18 +33,25 @@ export function CharacterGraphView({book, preview=false, onOpenCharacter}: {book
     dynamicRelations:preview ? [] : dynamics.data?.data?.relations ?? [],
     selectedCharacterId:selected,mode}),[book.materials.characters, relations.data, dynamics.data, preview, selected, mode]);
   const error = relations.error ?? dynamics.error;
-  return <div className="min-w-0 space-y-4 px-2 sm:px-6">
+  return <div className="min-w-0 space-y-3 px-2 pb-4 sm:px-6">
     <div>
-      <h2 className="text-2xl font-semibold">{uiI18n.t("characterGraph", {ns: "directorNext"})}</h2>
-      <p className="mt-2 text-sm leading-6 text-muted-foreground">{uiI18n.t("characterGraphDescription", {ns: "directorNext"})}</p>
+      <h2 className="text-xl font-semibold sm:text-2xl">{uiI18n.t("characterGraph", {ns: "directorNext"})}</h2>
+      <p className="mt-1 text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6">{uiI18n.t("characterGraphDescription", {ns: "directorNext"})}</p>
     </div>
-    {error ? <div role="alert" className="space-y-2 text-sm text-destructive">
+    {error ? <div role="alert" className="space-y-2 rounded-xl bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
       <p><UiText namespace="directorNext" messageKey="relationshipLoadFailed" values={{value1: (error instanceof Error ? error.message : "")}} /></p>
-      <button type="button" className="text-primary hover:underline" onClick={()=>{void relations.refetch(); void dynamics.refetch();}}>{uiI18n.t("reloadRelationships", {ns: "directorNext"})}</button>
+      <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={()=>{void relations.refetch(); void dynamics.refetch();}}>{uiI18n.t("reloadRelationships", {ns: "directorNext"})}</button>
     </div> : null}
-    {selected ? <button type="button" className="text-sm text-primary hover:underline focus-visible:underline" onClick={()=>onOpenCharacter(selected)}>{uiI18n.t("viewCharacterProfile", {ns: "directorNext"})}</button> : null}
-    <CharacterRelationshipGraphPanel novelId={preview ? null : novelId} model={model} mode={mode} onModeChange={setMode}
-      selectedCharacterId={selected} onSelectedCharacterChange={setSelectedId}
-      isLoading={!preview && (relations.isLoading || dynamics.isLoading)}/>
+    <CharacterRelationshipGraphPanel
+      novelId={preview ? null : novelId}
+      model={model}
+      mode={mode}
+      onModeChange={setMode}
+      selectedCharacterId={selected}
+      onSelectedCharacterChange={setSelectedId}
+      onOpenCharacter={onOpenCharacter}
+      compactHeader
+      isLoading={!preview && (relations.isLoading || dynamics.isLoading)}
+    />
   </div>;
 }
