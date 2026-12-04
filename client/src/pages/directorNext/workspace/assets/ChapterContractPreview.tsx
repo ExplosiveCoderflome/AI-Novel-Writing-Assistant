@@ -9,10 +9,17 @@ export function ChapterContractPreviewContent({preview}: {preview:Preview}) {
   const {chapterMission:mission,chapterBoundary:boundary} = preview;
   return <AssetSection title={uiI18n.t("chapterContractReadOnly", {ns: "directorNext"})}>
     <p className="mb-3 text-xs text-muted-foreground">{uiI18n.t("chapterContractHelp", {ns: "directorNext"})}</p>
-    {preview.needsSync ? <p role="status" className="mb-3 rounded-md bg-amber-500/10 p-3 text-sm">{uiI18n.t("chapterContractStale", {ns: "directorNext"})}</p> : null}
-    <SavedFields fields={[["写作目标",mission.objective],["章节概要",mission.summary],["核心事件",boundary?.exclusiveEvent],
-      ["入场状态",boundary?.entryState],["结尾状态",boundary?.endingState],["后续入口",boundary?.nextChapterEntryState],
-      ["不可越界",boundary?.doNotCross.join("\n")],["受保护信息",boundary?.protectedReveals.join("\n")]]}/>
+    {preview.needsSync ? <p role="status" className="mb-3 rounded-md bg-warning/10 p-3 text-sm text-foreground">{uiI18n.t("chapterContractStale", {ns: "directorNext"})}</p> : null}
+    <SavedFields fields={[
+      [uiI18n.t("contractFieldObjective", {ns: "directorNext"}), mission.objective],
+      [uiI18n.t("contractFieldSummary", {ns: "directorNext"}), mission.summary],
+      [uiI18n.t("contractFieldExclusiveEvent", {ns: "directorNext"}), boundary?.exclusiveEvent],
+      [uiI18n.t("contractFieldEntryState", {ns: "directorNext"}), boundary?.entryState],
+      [uiI18n.t("contractFieldEndingState", {ns: "directorNext"}), boundary?.endingState],
+      [uiI18n.t("contractFieldNextEntryState", {ns: "directorNext"}), boundary?.nextChapterEntryState],
+      [uiI18n.t("contractFieldDoNotCross", {ns: "directorNext"}), boundary?.doNotCross.join("\n")],
+      [uiI18n.t("contractFieldProtectedReveals", {ns: "directorNext"}), boundary?.protectedReveals.join("\n")],
+    ]}/>
   </AssetSection>;
 }
 
