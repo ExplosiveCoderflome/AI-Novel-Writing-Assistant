@@ -1,4 +1,5 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import type { CSSProperties } from "react";
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -64,12 +65,22 @@ function handleName(position: Position) {
   return String(position).toLowerCase();
 }
 
-function NodeHandles() {
+const MAP_HANDLE_STYLE: Record<Position, CSSProperties> = {
+  [Position.Top]: { top: 4, left: "50%", transform: "translate(-50%, -50%)" },
+  [Position.Bottom]: { top: 48, left: "50%", transform: "translate(-50%, -50%)" },
+  [Position.Left]: { top: 26, left: "calc(50% - 22px)", transform: "translate(-50%, -50%)" },
+  [Position.Right]: { top: 26, left: "calc(50% + 22px)", transform: "translate(-50%, -50%)" },
+};
+
+function NodeHandles({ mapCentered = false }: { mapCentered?: boolean }) {
   return <>
-    {HANDLE_POSITIONS.flatMap((position) => [
-      <Handle key={`target-${position}`} id={`target-${handleName(position)}`} type="target" position={position} isConnectable={false} className="!h-2 !w-2 !border-0 !bg-transparent" />,
-      <Handle key={`source-${position}`} id={`source-${handleName(position)}`} type="source" position={position} isConnectable={false} className="!h-2 !w-2 !border-0 !bg-transparent" />,
-    ])}
+    {HANDLE_POSITIONS.flatMap((position) => {
+      const style = mapCentered ? MAP_HANDLE_STYLE[position] : undefined;
+      return [
+        <Handle key={`target-${position}`} id={`target-${handleName(position)}`} type="target" position={position} style={style} isConnectable={false} className="!h-2 !w-2 !border-0 !bg-transparent" />,
+        <Handle key={`source-${position}`} id={`source-${handleName(position)}`} type="source" position={position} style={style} isConnectable={false} className="!h-2 !w-2 !border-0 !bg-transparent" />,
+      ];
+    })}
   </>;
 }
 
@@ -108,14 +119,14 @@ export function WorldGraphNode(props: NodeProps<WorldFlowNode>) {
     return (
       <div
         className={cn(
-          "group relative flex h-full w-full cursor-pointer flex-col items-center justify-center transition-[opacity,transform] duration-150 focus-visible:outline-none",
+          "group relative flex h-full w-full cursor-pointer flex-col items-center justify-start pt-1 transition-[opacity,transform] duration-150 focus-visible:outline-none",
           active && "scale-[1.03]",
           dimmed && "opacity-30",
         )}
         tabIndex={0}
         aria-label={`${graphNode.label}，${metaText}`}
       >
-        <NodeHandles />
+        <NodeHandles mapCentered />
         <div className="relative flex items-center justify-center">
           <div className={cn("flex h-11 w-11 items-center justify-center rounded-full border-2 bg-background shadow-sm transition-shadow duration-150", (active || selected) && "ring-4 ring-primary/20 shadow-md")} style={{ borderColor: ringColor }}>
             <div className="flex h-8 w-8 items-center justify-center rounded-full text-white" style={{ backgroundColor: tone }}>

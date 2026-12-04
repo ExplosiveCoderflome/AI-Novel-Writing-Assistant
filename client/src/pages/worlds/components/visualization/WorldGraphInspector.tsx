@@ -59,7 +59,7 @@ export function WorldGraphInspector({
     const stroke = isMap ? routeStyle.stroke : relationStyle.stroke;
 
     return (
-      <aside className="flex w-full shrink-0 flex-col border-t border-border/40 bg-background/95 lg:w-80 lg:border-l lg:border-t-0">
+      <aside className="flex max-h-[42dvh] w-full shrink-0 flex-col border-t border-border/40 bg-background/95 lg:max-h-none lg:w-80 lg:border-l lg:border-t-0">
         <div className="flex items-center justify-between gap-2 border-b border-border/35 px-4 py-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
             {isMap ? <Route className="h-4 w-4 text-primary" /> : <Network className="h-4 w-4 text-primary" />}
@@ -114,7 +114,7 @@ export function WorldGraphInspector({
   const connectedEdges = allEdges.filter((edge) => edge.source === selectedNode.id || edge.target === selectedNode.id);
 
   return (
-    <aside className="flex w-full shrink-0 flex-col border-t border-border/40 bg-background/95 lg:w-80 lg:border-l lg:border-t-0">
+    <aside className="flex max-h-[42dvh] w-full shrink-0 flex-col border-t border-border/40 bg-background/95 lg:max-h-none lg:w-80 lg:border-l lg:border-t-0">
       <div className="flex items-center justify-between gap-2 border-b border-border/35 px-4 py-3">
         <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-foreground">
           {isMap ? <MapPin className="h-4 w-4 shrink-0 text-primary" /> : <Network className="h-4 w-4 shrink-0 text-primary" />}

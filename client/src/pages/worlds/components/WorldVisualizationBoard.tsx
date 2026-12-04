@@ -115,7 +115,7 @@ export default function WorldVisualizationBoard({ payload, initialMode = "factio
   const factionColor = useCallback((type?: string) => FACTION_TYPE_COLORS[type ?? "other"] ?? FACTION_TYPE_COLORS.other, []);
 
   return (
-    <section className="space-y-4 border-t border-border/30 pt-5" aria-label={uiI18n.t("worldGraphs", {ns: "worlds"})}>
+    <section className="space-y-3 border-t border-border/30 pt-3.5" aria-label={uiI18n.t("worldGraphs", {ns: "worlds"})}>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex gap-1 overflow-x-auto rounded-full bg-muted/35 p-1">
           {[
