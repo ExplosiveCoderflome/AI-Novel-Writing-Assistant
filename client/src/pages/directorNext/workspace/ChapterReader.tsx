@@ -3,8 +3,9 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber, createUiMessageError, createUiFeedback, presentUiFeedback, type UiFeedback } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookMarked, Lock, LockOpen, Pencil, Sparkles } from "lucide-react";
+import { AlertTriangle, BookMarked, BookOpenCheck, CircleHelp, Lock, LockOpen, Pencil, Sparkles, Users } from "lucide-react";
 import type { ChapterEditorCandidate } from "@ai-novel/shared/types/novel";
+import type { ChapterContractPreview } from "@ai-novel/shared/types/director/chapterContract/preview";
 import type { HumanStyleIssueTag } from "@ai-novel/shared/types/styleEngine";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +16,9 @@ import {
   setNovelChapterProvenance,
   updateNovelChapter,
 } from "@/api/novel/chapters";
-import type { WorkspaceBook, WorkspaceChapter } from "./model";
+import type { Selection, WorkspaceBook, WorkspaceChapter } from "./model";
+import type { ChapterPlanningContext } from "./PlanningDetail";
+import { beatSelection } from "./planning";
 import type { DirectorGenerationSnapshot } from "@ai-novel/shared/types/director/generation";
 import { ReadingDisplaySettings, readingTextStyle, type ReadingDisplayPreferences } from "./reading";
 import { InlineChapterBodyEditor } from "./editing/InlineChapterBodyEditor";
@@ -35,6 +38,12 @@ export function ChapterReader({
   novelId,
   chapter,
   characters,
+  chapterContext = null,
+  contractPreview = null,
+  referenceOpen = false,
+  onToggleReference,
+  onSelect,
+  onOpenChapterReview,
   onCharacter,
   onChapter,
   chapters,
@@ -50,6 +59,12 @@ export function ChapterReader({
   novelId: string;
   chapter: WorkspaceChapter;
   characters: WorkspaceBook["materials"]["characters"];
+  chapterContext?: ChapterPlanningContext | null;
+  contractPreview?: ChapterContractPreview | null;
+  referenceOpen?: boolean;
+  onToggleReference?: () => void;
+  onSelect?: (item: Selection) => void;
+  onOpenChapterReview?: () => void;
   onCharacter: (id: string) => void;
   onChapter: (id: string) => void;
   chapters: WorkspaceChapter[];
@@ -82,6 +97,9 @@ export function ChapterReader({
   const [selectionError, setSelectionError] = useState<UiFeedback | null>(null);
   const [selectionAnchor, setSelectionAnchor] = useState<{ top: number; placement: "below" | "above" } | null>(null);
   const [showRulesDrawer, setShowRulesDrawer] = useState(false);
+  const [showCharactersTray, setShowCharactersTray] = useState(false);
+  const [showReviewDebt, setShowReviewDebt] = useState(false);
+  const [showSelectionHint, setShowSelectionHint] = useState(false);
   const proseContainerRef = useRef<HTMLDivElement>(null);
   const proseRef = useRef<HTMLDivElement>(null);
   const feedbackPanelRef = useRef<HTMLDivElement>(null);
@@ -456,99 +474,241 @@ export function ChapterReader({
       : edition.wordCount;
   const index = chapters.findIndex(row => row.id === chapter.id);
   const readingStyle = readingTextStyle(readingDisplay);
+  const contrastPairCount = !isPreview ? (feedbackQuery.data?.data?.contrastPairs.length ?? 0) : 0;
+  const emptyChapterObjective = contractPreview?.chapterMission.objective?.trim() || chapterContext?.plan?.purpose?.trim() || null;
+  const emptyChapterSummary = contractPreview?.chapterMission.summary?.trim() || chapterContext?.plan?.summary?.trim() || null;
 
-  return <article className="mx-auto max-w-[42rem] px-2 pb-10 sm:px-6" aria-label={uiI18n.t("chapterManuscript", {ns: "directorNext"})}>
-    <div className="mb-9 space-y-3 border-b border-border/50 pb-6">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tracking-widest text-muted-foreground">
-        <span><UiText namespace="directorNext" messageKey="chapterOrderCharacterCount" values={{order: (edition.order), value2: (formatNumber(displayWordCount))}} /></span>
-        {provenanceText ? (
-          <>
-            <span aria-hidden="true">·</span>
-            <span
-              title={provenanceHint(provenance) ?? undefined}
-              className={isLocked ? "inline-flex items-center gap-1 font-medium text-primary" : "text-foreground/75"}
+  return <article className="mx-auto max-w-[42rem] px-2 pb-10 pt-1 sm:px-6" aria-label={uiI18n.t("chapterManuscript", {ns: "directorNext"})}>
+    <header className="mb-7 space-y-3 border-b border-border/50 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          {chapterContext?.volume && onSelect ? (
+            <nav aria-label={uiI18n.t("storyAttribution", {ns: "directorNext"})} className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <button type="button" className="transition-colors hover:text-primary focus-visible:underline" onClick={() => onSelect({kind: "volume", id: chapterContext.volume!.id})}>
+                {chapterContext.volume.title}
+              </button>
+              {chapterContext.beat ? (
+                <>
+                  <span aria-hidden="true">/</span>
+                  <button type="button" className="transition-colors hover:text-primary focus-visible:underline" onClick={() => onSelect(beatSelection(chapterContext.volume!.id, chapterContext.beat!))}>
+                    {chapterContext.beat.title || chapterContext.beat.label}
+                  </button>
+                </>
+              ) : chapterContext.plan ? (
+                <>
+                  <span aria-hidden="true">/</span>
+                  <span>{uiI18n.t("beatPendingLink", {ns: "directorNext"})}</span>
+                </>
+              ) : null}
+              <span aria-hidden="true">/</span>
+              <span className="text-foreground/75"><UiText namespace="directorNext" messageKey="chapterOrderSuffix" values={{chapterOrder: edition.order}} /></span>
+            </nav>
+          ) : chapterContext?.unlinkedToVolume ? (
+            <p className="text-xs text-muted-foreground">{uiI18n.t("chapterNotLinkedToVolume", {ns: "directorNext"})}</p>
+          ) : null}
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {!isEditing && !isWriting && !isPreview && content?.trim() ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="h-8 w-8 text-muted-foreground hover:text-foreground"
+              aria-label={uiI18n.t("chapterSelectionHintLabel", {ns: "directorNext"})}
+              aria-expanded={showSelectionHint}
+              title={uiI18n.t("proseSelectASentenceOrParagraphToRequestA", {ns: "directorNext"})}
+              onClick={() => setShowSelectionHint((open) => !open)}
             >
-              {isLocked ? <Lock aria-hidden="true" className="size-3" /> : null}
-              {provenanceText}
-            </span>
-          </>
-        ) : null}
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {!isEditing ? <h2 className="min-w-0 text-2xl font-semibold tracking-wide">{edition.title}</h2> : <span className="text-xs font-medium text-muted-foreground">{uiI18n.t("proseEditingThisChapter", {ns: "directorNext"})}</span>}
-        <div className="flex flex-wrap items-center gap-2">
-          {isEditing ? (
-            <>
-              <Button size="sm" disabled={!dirty || saveMutation.isPending} onClick={handleSaveInline}>
-                {saveMutation.isPending ? uiI18n.t("saving", {ns: "directorNext"}) : uiI18n.t("proseSaveChanges", {ns: "directorNext"})}
-              </Button>
-              <Button size="sm" variant="ghost" disabled={saveMutation.isPending} onClick={handleRequestCancel}>{uiI18n.t("cancelButton", {ns: "directorNext"})}</Button>
-            </>
-          ) : (
-            <>
-              {canInlineEdit ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={isWriting || isLocked || lockMutation.isPending}
-                  title={isLocked ? uiI18n.t("proseUnlockThisFinalizedChapterBeforeEditing", {ns: "directorNext"}) : uiI18n.t("proseEditTheTitleAndManuscriptInTheReader", {ns: "directorNext"})}
-                  onClick={startInlineEdit}
-                >
-                  <Pencil aria-hidden="true" className="mr-1.5 size-3.5" />
-                  {uiI18n.t("proseEditDirectly", {ns: "directorNext"})}</Button>
-              ) : null}
-              {canInlineEdit && (content?.trim() || isLocked) ? (
-                <Button
-                  size="sm"
-                  variant={isLocked ? "outline" : "ghost"}
-                  disabled={isWriting || lockMutation.isPending}
-                  title={isLocked ? uiI18n.t("proseUnlockToEditThisChapterYourselfOrWith", {ns: "directorNext"}) : uiI18n.t("proseFinalizeAndLockThisChapterToProtectIt", {ns: "directorNext"})}
-                  onClick={() => lockMutation.mutate(!isLocked)}
-                >
-                  {isLocked ? <LockOpen aria-hidden="true" className="mr-1.5 size-3.5" /> : <Lock aria-hidden="true" className="mr-1.5 size-3.5" />}
-                  {lockMutation.isPending ? uiI18n.t("processing", {ns: "directorNext"}) : isLocked ? uiI18n.t("proseUnlock", {ns: "directorNext"}) : uiI18n.t("proseFinalizeAndLock", {ns: "directorNext"})}
-                </Button>
-              ) : null}
-              {onEdit ? (
-                <Button size="sm" variant="ghost" disabled={isWriting} title={uiI18n.t("proseOpenAiRevisionComparisonAndQualityChecks", {ns: "directorNext"})} onClick={() => onEdit(chapter.id)}>
-                  <Sparkles aria-hidden="true" className="mr-1.5 size-3.5" />
-                  {uiI18n.t("editManuscript", {ns: "directorNext"})}</Button>
-              ) : null}
-            </>
-          )}
+              <CircleHelp className="size-4" aria-hidden="true" />
+            </Button>
+          ) : null}
           <ReadingDisplaySettings preferences={readingDisplay} onChange={onReadingDisplayChange} previewText={isEditing ? draftContent : content}/>
         </div>
       </div>
-      {live ? <p role="status" className="text-xs text-muted-foreground">{live.state === "writing" ? uiI18n.t("generatingManuscriptLivePreview", {ns: "directorNext"}) : live.state === "checking" ? uiI18n.t("manuscriptGeneratedCheckingSaving", {ns: "directorNext"}) : live.state === "saved" ? uiI18n.t("manuscriptSaved", {ns: "directorNext"}) : uiI18n.t("generationInterruptedCheckDirector", {ns: "directorNext"})}</p> : null}
-      {savedNotice && !isEditing ? <p role="status" className="text-xs text-muted-foreground">{presentUiFeedback(savedNotice)}</p> : null}
-      {lockError ? <p role="alert" className="bg-destructive/5 px-3 py-2 text-xs text-destructive">{presentUiFeedback(lockError)}</p> : null}
-      {changed ? (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status">
-          {isEditing ? uiI18n.t("proseANewerVersionWasSavedInTheBackground", {ns: "directorNext"}) : uiI18n.t("newSavedContentInChapter", {ns: "directorNext"})}
-          {!isEditing ? <Button size="sm" variant="outline" onClick={() => { setEdition(chapter); setSavedNotice(null); }}>{uiI18n.t("viewNewContent", {ns: "directorNext"})}</Button> : null}
+
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tracking-wider text-muted-foreground">
+          <span><UiText namespace="directorNext" messageKey="chapterOrderCharacterCount" values={{order: (edition.order), value2: (formatNumber(displayWordCount))}} /></span>
+          {provenanceText ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span
+                title={provenanceHint(provenance) ?? undefined}
+                className={isLocked ? "inline-flex items-center gap-1 font-medium text-primary" : "text-foreground/75"}
+              >
+                {isLocked ? <Lock aria-hidden="true" className="size-3" /> : null}
+                {provenanceText}
+              </span>
+            </>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {!isEditing ? (
+            <h2 className="min-w-0 text-2xl font-semibold tracking-tight text-foreground">{edition.title}</h2>
+          ) : (
+            <span className="text-xs font-medium text-muted-foreground">{uiI18n.t("proseEditingThisChapter", {ns: "directorNext"})}</span>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isEditing ? (
+              <>
+                <Button size="sm" disabled={!dirty || saveMutation.isPending} onClick={handleSaveInline}>
+                  {saveMutation.isPending ? uiI18n.t("saving", {ns: "directorNext"}) : uiI18n.t("proseSaveChanges", {ns: "directorNext"})}
+                </Button>
+                <Button size="sm" variant="ghost" disabled={saveMutation.isPending} onClick={handleRequestCancel}>{uiI18n.t("cancelButton", {ns: "directorNext"})}</Button>
+              </>
+            ) : (
+              <>
+                {canInlineEdit ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={isWriting || isLocked || lockMutation.isPending}
+                    title={isLocked ? uiI18n.t("proseUnlockThisFinalizedChapterBeforeEditing", {ns: "directorNext"}) : uiI18n.t("proseEditTheTitleAndManuscriptInTheReader", {ns: "directorNext"})}
+                    onClick={startInlineEdit}
+                  >
+                    <Pencil aria-hidden="true" className="size-3.5" />
+                    {uiI18n.t("proseEditDirectly", {ns: "directorNext"})}</Button>
+                ) : null}
+                {onEdit ? (
+                  <Button size="sm" variant="ghost" disabled={isWriting} title={uiI18n.t("proseOpenAiRevisionComparisonAndQualityChecks", {ns: "directorNext"})} onClick={() => onEdit(chapter.id)}>
+                    <Sparkles aria-hidden="true" className="size-3.5" />
+                    {uiI18n.t("chapterAiReviewAction", {ns: "directorNext"})}</Button>
+                ) : null}
+                {canInlineEdit && (content?.trim() || isLocked) ? (
+                  <Button
+                    size="sm"
+                    variant={isLocked ? "outline" : "ghost"}
+                    disabled={isWriting || lockMutation.isPending}
+                    title={isLocked ? uiI18n.t("proseUnlockToEditThisChapterYourselfOrWith", {ns: "directorNext"}) : uiI18n.t("proseFinalizeAndLockThisChapterToProtectIt", {ns: "directorNext"})}
+                    onClick={() => lockMutation.mutate(!isLocked)}
+                  >
+                    {isLocked ? <LockOpen aria-hidden="true" className="size-3.5" /> : <Lock aria-hidden="true" className="size-3.5" />}
+                    {lockMutation.isPending ? uiI18n.t("processing", {ns: "directorNext"}) : isLocked ? uiI18n.t("proseUnlock", {ns: "directorNext"}) : uiI18n.t("proseFinalizeAndLock", {ns: "directorNext"})}
+                  </Button>
+                ) : null}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {(onToggleReference || chapter.qualityDebt || characters.length > 0 || contrastPairCount > 0) ? (
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          {onToggleReference ? (
+            <button
+              type="button"
+              aria-expanded={referenceOpen}
+              onClick={onToggleReference}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                referenceOpen
+                  ? "bg-foreground text-background"
+                  : "bg-muted/45 text-foreground/85 hover:bg-muted"
+              }`}
+            >
+              <BookOpenCheck className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{uiI18n.t("chapterReferenceTrigger", {ns: "directorNext"})}</span>
+              {contractPreview?.needsSync ? (
+                <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />
+              ) : null}
+            </button>
+          ) : null}
+
+          {chapter.qualityDebt ? (
+            <button
+              type="button"
+              aria-expanded={showReviewDebt}
+              onClick={() => setShowReviewDebt((open) => !open)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                showReviewDebt
+                  ? "bg-warning/20 text-foreground"
+                  : "bg-warning/10 text-warning hover:bg-warning/15"
+              }`}
+            >
+              <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
+              <span>{uiI18n.t("chapterPendingReviewChip", {ns: "directorNext"})}</span>
+            </button>
+          ) : null}
+
+          {characters.length > 0 ? (
+            <button
+              type="button"
+              aria-expanded={showCharactersTray}
+              onClick={() => setShowCharactersTray((open) => !open)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                showCharactersTray
+                  ? "bg-accent text-accent-foreground"
+                  : "bg-muted/45 text-foreground/85 hover:bg-muted"
+              }`}
+            >
+              <Users className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{uiI18n.t("chapterCharactersChip", {ns: "directorNext", count: characters.length})}</span>
+            </button>
+          ) : null}
+
+          {contrastPairCount > 0 ? (
+            <button
+              type="button"
+              aria-expanded={showRulesDrawer}
+              onClick={() => setShowRulesDrawer((open) => !open)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                showRulesDrawer
+                  ? "bg-accent text-accent-foreground"
+                  : "bg-muted/45 text-muted-foreground hover:bg-muted hover:text-foreground"
+              }`}
+            >
+              <BookMarked className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{uiI18n.t("proseWritingPreferences386777", {ns: "directorNext", count: contrastPairCount})}</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
-      {chapter.qualityDebt ? <div className="space-y-1 bg-muted/40 px-3 py-2 text-sm" role="status">
-        <p className="font-medium">{uiI18n.t("manuscriptSavedPendingReview", {ns: "directorNext"})}</p>
-        <p className="text-muted-foreground">{chapter.qualityDebt.reason}</p>
-        <p className="text-xs text-muted-foreground">{uiI18n.t("proseUseEditManuscriptToReviewIssuesAndRevise", {ns: "directorNext"})}</p>
-      </div> : null}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-2 text-xs text-muted-foreground">{uiI18n.t("quickViewCharacters", {ns: "directorNext"})}</span>
-        {characters.map(character => <Button key={character.id} size="sm" variant="ghost" onClick={() => onCharacter(character.id)}>{character.name}</Button>)}
-        {characters.length === 0 ? <span className="text-xs text-muted-foreground">{uiI18n.t("noCharacterData", {ns: "directorNext"})}</span> : null}
-        {!isPreview && (feedbackQuery.data?.data?.contrastPairs.length ?? 0) > 0 ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="ml-auto text-xs text-muted-foreground"
-            onClick={() => setShowRulesDrawer((open) => !open)}
-          >
-            <BookMarked aria-hidden="true" className="mr-1.5 size-3.5" />
-            {uiI18n.t("proseWritingPreferences386777", {ns:"directorNext", count:feedbackQuery.data!.data!.contrastPairs.length})}
-          </Button>
-        ) : null}
-      </div>
+
+      {chapterContext?.characterNotice ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs text-foreground">
+          <p className="min-w-0 leading-5">{uiI18n.t("assetsReviewNeededThisChapterPlanInvolvesAdjustedCharacters", {ns: "directorNext"})}</p>
+          {chapterContext.reviewReady && onOpenChapterReview ? (
+            <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={onOpenChapterReview}>
+              {uiI18n.t("assetsOpenChapterConfirmation", {ns: "directorNext"})}
+            </Button>
+          ) : (
+            <span className="text-muted-foreground">{uiI18n.t("assetsReviewThisChapterSPlanAndEditIt", {ns: "directorNext"})}</span>
+          )}
+        </div>
+      ) : null}
+
+      {showReviewDebt && chapter.qualityDebt ? (
+        <div className="app-page-enter space-y-2 rounded-lg bg-warning/[0.08] px-3.5 py-3 text-sm" role="status">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-medium text-foreground">{uiI18n.t("manuscriptSavedPendingReview", {ns: "directorNext"})}</p>
+            {onEdit ? (
+              <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" disabled={isWriting} onClick={() => onEdit(chapter.id)}>
+                <Sparkles aria-hidden="true" className="size-3.5" />
+                {uiI18n.t("chapterAiReviewAction", {ns: "directorNext"})}
+              </Button>
+            ) : null}
+          </div>
+          <p className="text-sm leading-6 text-muted-foreground">{chapter.qualityDebt.reason}</p>
+          <p className="text-xs text-muted-foreground">{uiI18n.t("proseUseEditManuscriptToReviewIssuesAndRevise", {ns: "directorNext"})}</p>
+        </div>
+      ) : null}
+
+      {showCharactersTray && characters.length > 0 ? (
+        <div className="app-page-enter flex flex-wrap items-center gap-1 rounded-lg bg-muted/30 px-3 py-2">
+          <span className="mr-1.5 text-xs text-muted-foreground">{uiI18n.t("quickViewCharacters", {ns: "directorNext"})}</span>
+          {characters.map(character => (
+            <Button key={character.id} size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => onCharacter(character.id)}>
+              {character.name}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+
+      {showSelectionHint && !isEditing && !isWriting && !isPreview && content?.trim() && !selectedRange ? (
+        <p className="app-page-enter rounded-md bg-muted/35 px-3 py-2 text-xs leading-5 text-muted-foreground">
+          {uiI18n.t("proseSelectASentenceOrParagraphToRequestA", {ns: "directorNext"})}
+        </p>
+      ) : null}
+
       {!isPreview && showRulesDrawer && feedbackQuery.data?.data ? (
         <BookFeedbackRulesDrawer
           summary={feedbackQuery.data.data}
@@ -556,10 +716,17 @@ export function ChapterReader({
           onRemove={(aiPattern) => removeFeedbackMutation.mutate(aiPattern)}
         />
       ) : null}
-      {!isEditing && !isWriting && !isPreview && content?.trim() && !selectedRange ? (
-        <p className="text-xs text-muted-foreground">{uiI18n.t("proseSelectASentenceOrParagraphToRequestA", {ns: "directorNext"})}</p>
+
+      {live ? <p role="status" className="text-xs text-muted-foreground">{live.state === "writing" ? uiI18n.t("generatingManuscriptLivePreview", {ns: "directorNext"}) : live.state === "checking" ? uiI18n.t("manuscriptGeneratedCheckingSaving", {ns: "directorNext"}) : live.state === "saved" ? uiI18n.t("manuscriptSaved", {ns: "directorNext"}) : uiI18n.t("generationInterruptedCheckDirector", {ns: "directorNext"})}</p> : null}
+      {savedNotice && !isEditing ? <p role="status" className="text-xs text-muted-foreground">{presentUiFeedback(savedNotice)}</p> : null}
+      {lockError ? <p role="alert" className="rounded-md bg-destructive/5 px-3 py-2 text-xs text-destructive">{presentUiFeedback(lockError)}</p> : null}
+      {changed ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status">
+          {isEditing ? uiI18n.t("proseANewerVersionWasSavedInTheBackground", {ns: "directorNext"}) : uiI18n.t("newSavedContentInChapter", {ns: "directorNext"})}
+          {!isEditing ? <Button size="sm" variant="outline" onClick={() => { setEdition(chapter); setSavedNotice(null); }}>{uiI18n.t("viewNewContent", {ns: "directorNext"})}</Button> : null}
+        </div>
       ) : null}
-    </div>
+    </header>
     {isEditing ? (
       <InlineChapterBodyEditor
         title={draftTitle}
@@ -642,12 +809,35 @@ export function ChapterReader({
     ) : isWriting ? (
       <p className="py-16 text-center text-sm text-muted-foreground">{uiI18n.t("preparingManuscriptOutput", {ns: "directorNext"})}</p>
     ) : (
-      <div className="py-16 text-center space-y-3">
-        <p className="text-lg font-medium">{uiI18n.t("chapterAwaitingWriting", {ns: "directorNext"})}</p>
-        <p className="text-sm text-muted-foreground">{uiI18n.t("proseReadTheManuscriptHereAfterSavingItExplore", {ns: "directorNext"})}</p>
-        {canInlineEdit && !isLocked ? (
-          <Button size="sm" variant="outline" onClick={startInlineEdit}>{uiI18n.t("proseStartWritingDirectly", {ns: "directorNext"})}</Button>
+      <div className="space-y-5 py-10">
+        {(emptyChapterObjective || emptyChapterSummary) ? (
+          <section className="space-y-2.5 rounded-xl bg-muted/35 p-5 text-left">
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              {uiI18n.t("chapterReferenceSectionCore", {ns: "directorNext"})}
+            </div>
+            {emptyChapterObjective ? (
+              <p className="text-base font-medium leading-7 text-foreground">{emptyChapterObjective}</p>
+            ) : null}
+            {emptyChapterSummary ? (
+              <p className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{emptyChapterSummary}</p>
+            ) : null}
+          </section>
         ) : null}
+        <div className="space-y-3 py-4 text-center">
+          <p className="text-lg font-medium">{uiI18n.t("chapterAwaitingWriting", {ns: "directorNext"})}</p>
+          <p className="text-sm text-muted-foreground">{uiI18n.t("proseReadTheManuscriptHereAfterSavingItExplore", {ns: "directorNext"})}</p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {canInlineEdit && !isLocked ? (
+              <Button size="sm" variant="outline" onClick={startInlineEdit}>{uiI18n.t("proseStartWritingDirectly", {ns: "directorNext"})}</Button>
+            ) : null}
+            {onToggleReference && !referenceOpen ? (
+              <Button size="sm" variant="ghost" onClick={onToggleReference}>
+                <BookOpenCheck className="size-3.5" aria-hidden="true" />
+                {uiI18n.t("chapterReferenceViewFull", {ns: "directorNext"})}
+              </Button>
+            ) : null}
+          </div>
+        </div>
       </div>
     )}
     <div ref={tail}/>

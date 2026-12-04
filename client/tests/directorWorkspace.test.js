@@ -133,7 +133,7 @@ export const planned = renderToStaticMarkup(<><ResourceDirectory book={book} sel
     }
     assert.match(planned, /未归卷章节/);
     assert.doesNotMatch(planned, /待归类章节/);
-    for (const label of ['故事规划', '世界设定', '世界地图', '角色关系图', '角色时间线', '角色', '卷纲', '章节', '林渡醒来时', '快速查看角色', '钟声之后']) assert.ok(markup.includes(label), label);
+    for (const label of ['故事规划', '世界设定', '世界地图', '角色关系图', '角色时间线', '角色', '卷纲', '章节', '林渡醒来时', '目标与写作边界', '钟声之后']) assert.ok(markup.includes(label), label);
     assert.ok(markup.includes('待写作'));
     assert.doesNotMatch(markup, /border rounded|shadow-lg/);
   } finally { fs.rmSync(output, {force:true}); }
