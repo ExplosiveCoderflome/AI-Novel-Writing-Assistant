@@ -486,11 +486,15 @@ function normalizeLocationConnection(raw: unknown, index: number): WorldLocation
   if (!sourceLocationId || !targetLocationId || sourceLocationId === targetLocationId) {
     return null;
   }
+  const routeTypeCandidate = normalizeText(record.routeType).toLowerCase();
+  const validRouteTypes = ["road", "river", "sea", "portal", "trade", "military", "border", "other"] as const;
+  const routeType = validRouteTypes.find((item) => item === routeTypeCandidate);
   return {
     id: normalizeText(record.id) || makeId("location-connection", index, `${sourceLocationId}-${targetLocationId}`),
     sourceLocationId,
     targetLocationId,
     connectionType: normalizeText(record.connectionType ?? record.type ?? record.relation, "道路"),
+    ...(routeType ? { routeType } : {}),
     distanceHint: normalizeText(record.distanceHint ?? record.distance),
     narrativeUse: normalizeText(record.narrativeUse ?? record.detail ?? record.summary ?? record.description),
   };
