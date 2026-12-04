@@ -13,8 +13,13 @@ test("saved director assets keep their identities, evidence and review guards ac
   const dom = new JSDOM('<div id="root"></div>', {url:"http://localhost/"});
   const restore = [];
   const globals = {window:dom.window, document:dom.window.document, navigator:dom.window.navigator,
-    localStorage:dom.window.localStorage, IS_REACT_ACT_ENVIRONMENT:true};
-  for (const key of ["HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "HTMLSelectElement", "Node", "Element", "Event", "CustomEvent", "MutationObserver"]) globals[key] = dom.window[key];
+    localStorage:dom.window.localStorage, getComputedStyle:dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT:true};
+  for (const key of ["HTMLElement", "HTMLFormElement", "HTMLButtonElement", "HTMLInputElement", "HTMLTextAreaElement", "HTMLSelectElement", "SVGElement", "DocumentFragment", "Node", "Element", "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "MutationObserver"]) globals[key] = dom.window[key];
+  if (!dom.window.HTMLElement.prototype.scrollIntoView) dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+  if (!dom.window.HTMLElement.prototype.hasPointerCapture) dom.window.HTMLElement.prototype.hasPointerCapture = () => false;
+  if (!dom.window.HTMLElement.prototype.releasePointerCapture) dom.window.HTMLElement.prototype.releasePointerCapture = () => {};
+  if (!dom.window.ResizeObserver) dom.window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globals.ResizeObserver = dom.window.ResizeObserver;
   for (const [key, value] of Object.entries(globals)) {
     const old = Object.getOwnPropertyDescriptor(globalThis, key);
     restore.push(() => old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]);
@@ -103,7 +108,13 @@ export async function mount(kind) {
     const text = () => document.getElementById("root").textContent;
     const button = label => {const found = [...document.querySelectorAll("button")].find(node => node.textContent === label);assert.ok(found, label);return found;};
     const click = node => h.flush(() => node.click());
-    const select = (node,value) => h.flush(() => {node.value=value;node.dispatchEvent(new Event("change",{bubbles:true}));});
+    const statusPill = value => {const found = document.querySelector(`button[data-status-filter="${value}"]`);assert.ok(found, value);return found;};
+    const selectOption = async (trigger, label) => {
+      await h.flush(() => { trigger.focus(); trigger.dispatchEvent(new dom.window.KeyboardEvent("keydown", {key:"Enter",bubbles:true})); });
+      const option = [...document.querySelectorAll('[role="option"]')].find(el => el.textContent.trim() === label);
+      assert.ok(option, label);
+      await click(option);
+    };
     const input = (node,value) => h.flush(() => {Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(node,value);node.dispatchEvent(new Event("input",{bubbles:true}));});
     const close = async () => {assert.ok(h.unchanged(), "readers cannot mutate saved creative content");await h.cleanup();h=null;};
     const run = (name,body) => t.test(name,async () => {
@@ -164,30 +175,31 @@ export async function mount(kind) {
       assert.equal(h.calls.length,0);await close();
     });
     await run("inventory preserves filter values, expanded evidence and unknown codes", async () => {
-      h=await mount("resource");const [character,status]=document.querySelectorAll("select");
-      assert.equal(character.value,"hero-stable");assert.ok(!text().includes("外书资源"));
+      h=await mount("resource");const character=document.querySelector('[role="combobox"]');
+      assert.ok(character.textContent.includes("用户中文主角"));assert.ok(!text().includes("外书资源"));
       for(const raw of ["future_status","future_function","future_event","模型中文候选证据"])assert.ok(text().includes(raw),raw);
-      await select(status,"consumed");const evidence=document.querySelector("section details");evidence.open=true;
-      await h.locale("en");assert.equal(document.querySelectorAll("select")[1],status);assert.equal(status.value,"consumed");
-      assert.equal(document.querySelectorAll("select")[0],character);assert.equal(character.value,"hero-stable");
+      const consumedPill=statusPill("consumed");await click(consumedPill);const evidence=document.querySelector("section details");evidence.open=true;
+      await h.locale("en");assert.equal(statusPill("consumed"),consumedPill);assert.equal(consumedPill.getAttribute("aria-pressed"),"true");
+      assert.equal(document.querySelector('[role="combobox"]'),character);assert.ok(character.textContent.includes("用户中文主角"));
       assert.equal(document.querySelector("section details"),evidence);assert.equal(evidence.open,true);
       assert.ok(text().includes("Consumed"));assert.ok(text().includes("Key item"));assert.ok(text().includes("模型中文证据"));
       assert.ok(!text().includes("模型中文未知资源"));assert.ok(text().includes("模型中文待核对"));
       await click([...document.querySelectorAll("button")].find(node=>node.textContent.includes("用户中文来源章")));
       assert.deepEqual(h.selected,[{kind:"chapter",id:"chapter-stable"}]);
-      await select(character,"ally-stable");assert.deepEqual(h.selected.at(-1),{kind:"character_resources",id:"ally-stable"});
-      await select(status,"all");for(const raw of ["future_status","future_function","future_event"])assert.ok(text().includes(raw),raw);
+      await selectOption(character,"用户中文同伴");assert.deepEqual(h.selected.at(-1),{kind:"character_resources",id:"ally-stable"});
+      await click(statusPill("all"));for(const raw of ["future_status","future_function","future_event"])assert.ok(text().includes(raw),raw);
       assert.deepEqual(h.ranges(),["No chapter range specified","From chapter 5","Through chapter 8","Chapter 5","Chapters 5–8"]);
       assert.deepEqual(h.rawRanges(),["未指定章节范围","第 5 章起","截至第 8 章","第 5 章","第 5—8 章"]);
       assert.equal(h.calls.length,0);await close();
     });
     await run("foreshadow plans stay separate from saved ledger rows during filtering", async () => {
-      h=await mount("payoff");const status=document.querySelector("select");await select(status,"pending_payoff");
+      h=await mount("payoff");const pendingPill=statusPill("pending_payoff");await click(pendingPill);
       const evidence=document.querySelector("details");evidence.open=true;await h.locale("en");
-      assert.equal(status.value,"pending_payoff");assert.equal(document.querySelector("details"),evidence);assert.equal(evidence.open,true);
+      assert.equal(statusPill("pending_payoff"),pendingPill);assert.equal(pendingPill.getAttribute("aria-pressed"),"true");
+      assert.equal(document.querySelector("details"),evidence);assert.equal(evidence.open,true);
       for(const raw of ["模型中文计划伏笔","模型中文刀的来历","模型中文刀纹证据"])assert.ok(text().includes(raw),raw);
       assert.ok(!text().includes("外书伏笔"));assert.ok(text().includes("Payoff pending"));
-      await select(status,"paid_off");assert.ok(text().includes("模型中文计划伏笔"));assert.ok(!text().includes("模型中文刀的来历"));await close();
+      await click(statusPill("paid_off"));assert.ok(text().includes("模型中文计划伏笔"));assert.ok(!text().includes("模型中文刀的来历"));await close();
     });
     await run("unavailable source IDs and duplicate chapter orders never create guessed links", async () => {
       h=await mount("sources");assert.equal(document.querySelectorAll("button").length,1);

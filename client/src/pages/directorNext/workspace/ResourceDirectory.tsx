@@ -17,7 +17,7 @@ const chapterLabels = {
   get quality_debt() { return uiI18n.t("navigationNeedsImprovement", {ns:"directorNext"}); }, get replan_required() { return uiI18n.t("navigationNeedsAdjustment", {ns:"directorNext"}); }, get completed() { return uiI18n.t("readable", {ns:"directorNext"}); }, get error() { return uiI18n.t("navigationNeedsAttention", {ns:"directorNext"}); },
 };
 
-const entryStyle = "w-full min-w-0 rounded-md px-2 py-2 text-left hover:bg-muted/65 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=true]:bg-primary/10 aria-[current=true]:font-semibold aria-[current=true]:text-primary";
+const entryStyle = "group relative w-full min-w-0 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-muted/65 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=true]:bg-primary/10 aria-[current=true]:font-semibold aria-[current=true]:text-primary aria-[current=true]:before:absolute aria-[current=true]:before:bottom-1.5 aria-[current=true]:before:left-0 aria-[current=true]:before:top-1.5 aria-[current=true]:before:w-[3px] aria-[current=true]:before:rounded-full aria-[current=true]:before:bg-primary";
 const childrenStyle = "mb-2 ml-3 border-l border-border/70 pl-2";
 
 export function ResourceDirectory({ book, selected, onSelect }: { book: WorkspaceBook; selected: Selection; onSelect: (item: Selection) => void }) {
@@ -34,7 +34,7 @@ export function ResourceDirectory({ book, selected, onSelect }: { book: Workspac
     const active = sameSelection(selected, item) || (item.kind === "resources" && selected.kind === "character_resources");
     return <button type="button" key={"id" in item ? item.id : item.kind} aria-current={active || undefined}
       className={`${entryStyle} flex items-center gap-2.5 text-sm`} onClick={() => onSelect(item)}>
-      <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-colors group-aria-[current=true]:text-primary" />
       <span className="min-w-0 break-words">{label}</span>
     </button>;
   }

@@ -1157,12 +1157,20 @@ export default {
   "contractFieldNextEntryState": "Next chapter entry",
   "contractFieldDoNotCross": "Do not cross",
   "contractFieldProtectedReveals": "Protected reveals",
-
-
-
-
-
-
-
-
+  "worldAllSectionsTab": "All settings",
+  "worldOpenMapAction": "Open world map",
+  "worldMetricRules": "Core rules",
+  "worldMetricCamps": "Factions",
+  "worldMetricForces": "Forces",
+  "worldMetricLocations": "Locations",
+  "worldSectionFilterAria": "Filter world settings by section",
+  "storyMilestoneStripHeading": "First 30 chapters milestones",
+  "storyMilestoneCh3": "Ch. 3",
+  "storyMilestoneCh10": "Ch. 10",
+  "storyMilestoneCh30": "Ch. 30",
+  "castQuickLinksAria": "Related character views",
+  "characterArcHeading": "Four-stage growth arc",
+  "ledgerFilterStatusAria": "Filter by status",
+  "ledgerAllWithCount": "All ({{count}})",
+  "ledgerStatusWithCount": "{{label}} ({{count}})",
 } as const;
