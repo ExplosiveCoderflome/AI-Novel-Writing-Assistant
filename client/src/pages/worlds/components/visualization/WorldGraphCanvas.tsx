@@ -59,10 +59,12 @@ interface WorldGraphCanvasProps {
 
 const nodeTypes: NodeTypes = { worldNode: WorldGraphNode };
 const edgeTypes: EdgeTypes = { worldEdge: WorldGraphEdge };
+const MAP_TEXTURE_URL = `${import.meta.env.BASE_URL || "/"}world-map-parchment.png`;
 
 function centerPositions(nodes: WorldFlowNode[], layout: GraphLayout): Map<string, Point> {
   const size = GRAPH_NODE_SIZE[layout];
-  return new Map(nodes.map((node) => [node.id, { x: node.position.x + size.width / 2, y: node.position.y + size.height / 2 }]));
+  const anchorYOffset = layout === "map" ? 26 : size.height / 2;
+  return new Map(nodes.map((node) => [node.id, { x: node.position.x + size.width / 2, y: node.position.y + anchorYOffset }]));
 }
 
 export default function WorldGraphCanvas({
@@ -366,7 +368,7 @@ export default function WorldGraphCanvas({
       toggleLabel={uiI18n.t("presentation.viewGraphFullscreen", {ns: "worlds"})}
       exitLabel={uiI18n.t("presentation.exitGraphFullscreen", {ns: "worlds"})}
       className="overflow-hidden rounded-3xl border-border/35 shadow-none"
-      headerClassName="bg-none px-5 py-4"
+      headerClassName="bg-none px-4 py-3 sm:px-5"
       bodyClassName="flex min-h-0 flex-col"
       fullscreenBodyClassName="h-full"
       actions={(
@@ -389,11 +391,20 @@ export default function WorldGraphCanvas({
       <div className={isFullscreen ? "flex min-h-0 flex-1 flex-col lg:flex-row" : "flex flex-col lg:flex-row"}>
         <div
           className={isFullscreen
-            ? "relative min-h-[380px] flex-1 bg-[radial-gradient(ellipse_at_48%_44%,hsl(var(--background))_0%,hsl(var(--muted)/0.48)_100%)]"
+            ? layout === "map"
+              ? "relative min-h-[360px] flex-1 overflow-hidden bg-[#f5efe3] dark:bg-slate-950"
+              : "relative min-h-[360px] flex-1 overflow-hidden bg-[radial-gradient(circle_at_50%_50%,hsl(var(--background))_0%,hsl(var(--muted)/0.3)_100%)]"
             : layout === "map"
-              ? "relative h-[540px] flex-1 bg-[radial-gradient(ellipse_at_48%_44%,hsl(var(--background))_0%,hsl(var(--muted)/0.48)_100%)]"
-              : "relative h-[490px] flex-1 bg-[radial-gradient(circle_at_50%_50%,hsl(var(--background))_0%,hsl(var(--muted)/0.3)_100%)]"}
+              ? "relative h-[clamp(380px,calc(100dvh-18.5rem),820px)] flex-1 overflow-hidden bg-[#f5efe3] dark:bg-slate-950"
+              : "relative h-[clamp(380px,calc(100dvh-20rem),780px)] flex-1 overflow-hidden bg-[radial-gradient(circle_at_50%_50%,hsl(var(--background))_0%,hsl(var(--muted)/0.3)_100%)]"}
         >
+          {layout === "map" ? (
+            <div
+              className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-95 dark:opacity-[0.16] dark:invert dark:hue-rotate-180 dark:contrast-125"
+              style={{ backgroundImage: `url("${MAP_TEXTURE_URL}")` }}
+              aria-hidden="true"
+            />
+          ) : null}
           <ReactFlow<WorldFlowNode, WorldFlowEdge>
             nodes={displayNodes}
             edges={displayEdges}
@@ -434,12 +445,9 @@ export default function WorldGraphCanvas({
             fitView
             fitViewOptions={{ padding: 0.18 }}
           >
-            <Background
-              variant={BackgroundVariant.Dots}
-              gap={layout === "map" ? 36 : 26}
-              size={layout === "map" ? 1 : 1.1}
-              color="hsl(var(--border))"
-            />
+            {layout === "graph" ? (
+              <Background variant={BackgroundVariant.Dots} gap={26} size={1.1} color="hsl(var(--border))" />
+            ) : null}
             {layout === "map" ? (
               <WorldMapBackdrop
                 width={canvasWidth}

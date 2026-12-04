@@ -63,12 +63,12 @@ export function WorldMapView({ book, onOpenWorld, preview = false }: {
     }
   };
 
-  return <div className="min-w-0 space-y-4 px-2 pb-8 sm:px-6">
-    <div className="flex flex-wrap items-start justify-between gap-3">
+  return <div className="min-w-0 space-y-3 px-2 pb-4 sm:px-6">
+    <div className="flex flex-wrap items-start justify-between gap-2.5">
       <div className="min-w-0">
-        <p className="mb-1 text-xs text-muted-foreground">{world?.name ?? uiI18n.t("thisBookWorld", {ns: "directorNext"})}</p>
-        <h2 className="text-2xl font-semibold">{uiI18n.t("worldMap", {ns: "directorNext"})}</h2>
-        <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{uiI18n.t("worldMapDescription", {ns: "directorNext"})}</p>
+        <p className="mb-0.5 text-xs text-muted-foreground">{world?.name ?? uiI18n.t("thisBookWorld", {ns: "directorNext"})}</p>
+        <h2 className="text-xl font-semibold sm:text-2xl">{uiI18n.t("worldMap", {ns: "directorNext"})}</h2>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6">{uiI18n.t("worldMapDescription", {ns: "directorNext"})}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {canEnrich ? (
