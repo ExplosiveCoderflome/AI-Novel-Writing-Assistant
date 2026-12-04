@@ -7,6 +7,10 @@ import { hashContent } from "../../runtime/chapterRuntimePackageBuilders";
 import { hasCurrentChapterArtifactSyncBoundary } from "../../runtime/artifactSync";
 import type { ChapterProductionCompletionCandidate } from "../completion/ChapterProductionCompletionPolicy";
 import type { PipelineRuntimeResult } from "../../runtime/chapterRuntimePipeline";
+import { SavedChapterQualityRecoveryError } from "./SavedChapterQualityRecoveryError";
+import * as editedChapterRecheck from "./recheckEditedChapterQuality";
+
+export { SavedChapterQualityRecoveryError } from "./SavedChapterQualityRecoveryError";
 
 const savedAcceptanceSchema = z.object({
   schemaVersion: z.union([z.literal(2), z.literal(3)]), gate: z.literal("acceptance"), contentHash: z.string(),
@@ -20,12 +24,6 @@ const savedAcceptanceSchema = z.object({
     })),
   }),
 });
-
-export class SavedChapterQualityRecoveryError extends Error {
-  constructor(message: string, readonly issueCode: "runtime.data_integrity" | "quality.replan_required" = "runtime.data_integrity") {
-    super(message);
-  }
-}
 
 /** Old budget pauses can precede quality bookkeeping. Recover exact saved facts; explicit author revisions may be reassessed without rewriting. */
 export async function recoverSavedChapterQuality(
@@ -51,8 +49,8 @@ export async function recoverSavedChapterQuality(
   if ((!parsed.success || row?.contentHash !== contentHash || parsed.data.contentHash !== contentHash) && options.manualRevision) {
     const marker = await readManualChapterSync(novelId, chapter.id, chapter.content!);
     if (marker?.status === "succeeded") {
-      const {recheckEditedChapterQuality} = await import("./recheckEditedChapterQuality");
-      return recheckEditedChapterQuality(novelId, chapter.id, chapter.content!, options);
+      // Property access stays live so test doubles on the module exports remain visible.
+      return editedChapterRecheck.recheckEditedChapterQuality(novelId, chapter.id, chapter.content!, options);
     }
   }
   if (!parsed.success || row?.contentHash !== contentHash || parsed.data.contentHash !== contentHash) {

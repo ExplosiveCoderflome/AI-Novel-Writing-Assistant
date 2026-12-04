@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -33,6 +35,7 @@ interface CharacterConversationWorkbenchProps {
 }
 
 export default function CharacterConversationWorkbench(props: CharacterConversationWorkbenchProps) {
+  useUiTranslation("characterConversation");
   const queryClient = useQueryClient();
   const [message, setMessage] = useState("");
   const [isFullscreen, setIsFullscreen] = useState(props.defaultFullscreen ?? false);
@@ -92,13 +95,13 @@ export default function CharacterConversationWorkbench(props: CharacterConversat
     <FullscreenView
       fullscreen={isFullscreen}
       onFullscreenChange={handleFullscreenChange}
-      title={<span className="inline-flex items-center gap-2"><MessageCircle className="h-4 w-4 text-primary" />{displayName} 的对话空间</span>}
+      title={<span className="inline-flex items-center gap-2"><MessageCircle className="h-4 w-4 text-primary" />{displayName} {(" " + uiI18n.t("characterConversationSpace", {ns: "characterConversation"}))}</span>}
       description={projection?.sourceDescription ?? sourceDescriptionForPolicy(policy)}
       meta={<span className="text-xs font-medium text-muted-foreground">{projection?.sourceLabel ?? sourceLabelForPolicy(policy)} · {policyLabel(policy)}</span>}
-      actions={<>{props.headerActions}{props.chapterAnchorOptions?.length && typeof props.chapterAnchor === "number" && props.onChapterAnchorChange ? <ChapterAnchorSelect chapterAnchor={props.chapterAnchor} options={props.chapterAnchorOptions} disabled={Boolean(session)} onChange={props.onChapterAnchorChange} /> : null}{props.onClose ? <Button size="sm" variant="ghost" onClick={props.onClose}>收起谈话</Button> : null}</>}
+      actions={<>{props.headerActions}{props.chapterAnchorOptions?.length && typeof props.chapterAnchor === "number" && props.onChapterAnchorChange ? <ChapterAnchorSelect chapterAnchor={props.chapterAnchor} options={props.chapterAnchorOptions} disabled={Boolean(session)} onChange={props.onChapterAnchorChange} /> : null}{props.onClose ? <Button size="sm" variant="ghost" onClick={props.onClose}>{uiI18n.t("collapseConversation", {ns: "characterConversation"})}</Button> : null}</>}
       className="rounded-xl border-border/50 shadow-none"
       headerClassName="bg-background px-5 py-4 xl:px-6"
-      columns={{ layoutId: "character-conversation", gap: 0, right: { label: "调整人物场景分析宽度", initial: isFullscreen ? "380px" : "340px", min: 188 } }}
+      columns={{ layoutId: "character-conversation", gap: 0, right: { label: uiI18n.t("completion.characterSceneWidth", { ns: "layout" }), initial: isFullscreen ? "380px" : "340px", min: 188 } }}
       bodyClassName={cn(
         "grid min-w-0 xl:workspace-split",
         useCompactReadOnlyLayout
@@ -142,29 +145,31 @@ export default function CharacterConversationWorkbench(props: CharacterConversat
 }
 
 function ChapterAnchorSelect(props: { chapterAnchor: number; options: number[]; disabled: boolean; onChange: (chapterAnchor: number) => void }) {
-  return <label className="flex h-8 items-center gap-1.5 border-b border-border/70 px-1 text-xs text-muted-foreground"><span>截至</span><select className="bg-transparent text-sm font-medium text-foreground outline-none" value={props.chapterAnchor} onChange={(event) => props.onChange(Number(event.target.value))} disabled={props.disabled}>{props.options.map((chapterOrder) => <option key={chapterOrder} value={chapterOrder}>第 {chapterOrder} 章</option>)}</select></label>;
+  useUiTranslation("characterConversation");
+  return <label className="flex h-8 items-center gap-1.5 border-b border-border/70 px-1 text-xs text-muted-foreground"><span>{uiI18n.t("upToLabel", {ns: "characterConversation"})}</span><select className="bg-transparent text-sm font-medium text-foreground outline-none" value={props.chapterAnchor} onChange={(event) => props.onChange(Number(event.target.value))} disabled={props.disabled}>{props.options.map((chapterOrder) => <option key={chapterOrder} value={chapterOrder}><UiText namespace="characterConversation" messageKey="chapterNumberLabel" values={{chapterOrder: (chapterOrder)}} /></option>)}</select></label>;
 }
 
 function ConversationContextPanel(props: { projection: CharacterSubjectProjection | undefined }) {
+  useUiTranslation("characterConversation");
   if (!props.projection) {
-    return <aside className="flex min-h-40 items-center border-l-2 border-primary/30 pl-4 text-sm leading-6 text-muted-foreground">正在整理角色的谈话依据...</aside>;
+    return <aside className="flex min-h-40 items-center border-l-2 border-primary/30 pl-4 text-sm leading-6 text-muted-foreground">{uiI18n.t("preparingConversationBasis", {ns: "characterConversation"})}</aside>;
   }
   const { projection } = props;
   return (
     <aside className="min-w-0 pb-6">
-      <div className="flex items-center gap-2 text-sm font-semibold tracking-tight"><ShieldCheck className="h-4 w-4 text-primary" />场景分析</div>
+      <div className="flex items-center gap-2 text-sm font-semibold tracking-tight"><ShieldCheck className="h-4 w-4 text-primary" />{uiI18n.t("sceneAnalysis", {ns: "characterConversation"})}</div>
       <p className="mt-1.5 text-xs leading-5 text-muted-foreground">{projection.sourceDescription}</p>
       {projection.chapterAnchorLabel ? <div className="mt-4 text-xs font-medium text-primary">{projection.chapterAnchorLabel}</div> : null}
       <section className="mt-5 border-l-2 border-primary/45 pl-4">
-        <div className="text-[11px] font-semibold tracking-[0.12em] text-primary">角色基础</div>
+        <div className="text-[11px] font-semibold tracking-[0.12em] text-primary">{uiI18n.t("characterBasics", {ns: "characterConversation"})}</div>
         <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-foreground/90">{projection.identity}</p>
       </section>
       <section className="mt-6 border-t border-border/60 pt-5">
-        <div className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground">此刻处境</div>
+        <div className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground">{uiI18n.t("currentSituation", {ns: "characterConversation"})}</div>
         <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-foreground/90">{projection.currentSituation}</p>
       </section>
-      {projection.evidence.length > 0 ? <section className="mt-6 border-t border-border/60 pt-5"><div className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground"><BookOpenText className="h-3.5 w-3.5" />回应依据</div><div className="mt-3 space-y-3">{projection.evidence.map((evidence, index) => <article key={`${evidence.sourceRef ?? evidence.label}-${index}`} className="border-l border-border/80 pl-3"><div className="text-xs font-medium text-foreground/90">{evidence.chapterOrder ? `第 ${evidence.chapterOrder} 章 · ` : ""}{evidence.label}</div><p className="mt-1 text-xs leading-5 text-muted-foreground">{evidence.detail}</p></article>)}</div></section> : null}
-      <section className="mt-6 border-t border-border/60 pt-5"><div className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground">交流边界</div><ul className="mt-2.5 space-y-2 text-xs leading-5 text-muted-foreground">{projection.hardBoundaries.map((boundary) => <li key={boundary}>{boundary}</li>)}</ul></section>
+      {projection.evidence.length > 0 ? <section className="mt-6 border-t border-border/60 pt-5"><div className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground"><BookOpenText className="h-3.5 w-3.5" />{uiI18n.t("responseBasis", {ns: "characterConversation"})}</div><div className="mt-3 space-y-3">{projection.evidence.map((evidence, index) => <article key={`${evidence.sourceRef ?? evidence.label}-${index}`} className="border-l border-border/80 pl-3"><div className="text-xs font-medium text-foreground/90">{evidence.chapterOrder ? (uiI18n.t("chapterOrderPrefix", {ns: "characterConversation", chapterOrder: uiTextValue((evidence.chapterOrder), "template")}) + " ") : ""}{evidence.label}</div><p className="mt-1 text-xs leading-5 text-muted-foreground">{evidence.detail}</p></article>)}</div></section> : null}
+      <section className="mt-6 border-t border-border/60 pt-5"><div className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground">{uiI18n.t("conversationBoundaries", {ns: "characterConversation"})}</div><ul className="mt-2.5 space-y-2 text-xs leading-5 text-muted-foreground">{projection.hardBoundaries.map((boundary) => <li key={boundary}>{boundary}</li>)}</ul></section>
     </aside>
   );
 }

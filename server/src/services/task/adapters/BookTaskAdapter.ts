@@ -11,7 +11,7 @@ import {
   reconcileBookAnalysisResultStatus,
   resolveLiveBookAnalysisStatus,
 } from "../../bookAnalysis/shared/bookAnalysis.status";
-import {
+import { getTaskRecordUiMessages,
   buildTaskRecoveryHint,
   isArchivableTaskStatus,
   normalizeFailureSummary,
@@ -127,6 +127,7 @@ export class BookTaskAdapter {
             ? (structuredFailure.failureSummary ?? normalizeFailureSummary(lastError, "拆书任务失败，但没有记录明确错误。"))
             : lastError,
           recoveryHint: buildTaskRecoveryHint("book_analysis", mappedStatus),
+          uiMessages:getTaskRecordUiMessages("book_analysis",mappedStatus,row.currentStage),
           sourceResource: {
             type: "knowledge_document",
             id: row.documentId,
@@ -221,6 +222,7 @@ export class BookTaskAdapter {
         ? (structuredFailure.failureSummary ?? normalizeFailureSummary(lastError, "拆书任务失败，但没有记录明确错误。"))
         : lastError,
       recoveryHint: buildTaskRecoveryHint("book_analysis", status),
+          uiMessages:getTaskRecordUiMessages("book_analysis",status,row.currentStage),
       sourceResource: {
         type: "knowledge_document",
         id: row.documentId,

@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo } from "react";
 import type { AntiAiRule } from "@ai-novel/shared/types/styleEngine";
 import { ShieldCheck } from "lucide-react";
@@ -11,6 +13,7 @@ interface WritingFormulaRulesPanelProps {
 }
 
 export default function WritingFormulaRulesPanel(props: WritingFormulaRulesPanelProps) {
+  useUiTranslation("writingFormula");
   const { antiAiRules } = props;
 
   const enabledCount = useMemo(
@@ -23,18 +26,13 @@ export default function WritingFormulaRulesPanel(props: WritingFormulaRulesPanel
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <ShieldCheck className="h-5 w-5" />
-          反 AI 规则
-        </CardTitle>
+          {uiI18n.t("antiAiRulesTitle", {ns: "writingFormula"})}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="rounded-md border bg-muted/20 p-3 text-sm">
-          启用 {enabledCount} / {antiAiRules.length} 条规则
-        </div>
-        <div className="text-sm leading-6 text-muted-foreground">
-          在规则中心查看、创建和调整反 AI 规则；写法编辑区继续负责选择哪些规则绑定到当前写法。
-        </div>
+        <div className="rounded-md border bg-muted/20 p-3 text-sm"><UiText namespace="writingFormula" messageKey="enabledRules" values={{enabledCount: (enabledCount), length: (antiAiRules.length)}} /></div>
+        <div className="text-sm leading-6 text-muted-foreground">{uiI18n.t("viewCreateAndAdjustAntiAiRulesInThe", {ns: "writingFormula"})}</div>
         <Button className="w-full" variant="secondary" asChild>
-          <Link to="/anti-ai-rules">进入规则中心</Link>
+          <Link to="/anti-ai-rules">{uiI18n.t("openRuleCenter", {ns: "writingFormula"})}</Link>
         </Button>
       </CardContent>
     </Card>

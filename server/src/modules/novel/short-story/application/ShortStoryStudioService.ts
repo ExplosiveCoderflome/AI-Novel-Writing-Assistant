@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { shortStoryReferenceService, parseShortStoryReference } from "../../creation-studio/reference";
 import { latestStructuredDiagnostic, canRetryStructuredTask } from "../../../../platform/llm/diagnostics/StructuredDiagnosticStore";
 import type {
@@ -71,6 +72,7 @@ export class ShortStoryStudioService {
         narrativeForm: novel.narrativeForm,
         targetWordCount: novel.targetWordCount ?? plan?.targetWordCount ?? 0,
         derivedFromNovelId: novel.derivedFromNovelId,
+        writingLanguage: normalizeWritingLanguage(novel.writingLanguage),
         writingPlatform: novel.writingPlatform as ShortStoryProjection["novel"]["writingPlatform"],
         writingPlatformProfileVersion: novel.writingPlatformProfileVersion,
       },

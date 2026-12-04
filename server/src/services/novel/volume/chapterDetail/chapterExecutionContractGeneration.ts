@@ -209,10 +209,8 @@ export async function generateChapterTaskSheetDetail(params: {
         targetWordCount: generated.output.targetWordCount,
         mustAvoid: generated.output.mustAvoid.trim(),
         payoffRefs,
-        taskSheet: [generated.output.taskSheet.trim(), ...(guidance.length ? [
-          "本章规划核对指导（写作、审校与修文共同遵守；优先保持前文事实，不得为修复而提前越章）：",
-          ...[...new Set(guidance)].map(item => `- ${item}`),
-        ] : [])].join("\n"),
+        // Detailed review guidance remains in the published quality report.
+        taskSheet: generated.output.taskSheet.trim(),
         sceneCards: serializeChapterScenePlan(scenePlan),
       };
       usable = {value, report: {chapterId: promptInput.targetChapter.id, chapterOrder: promptInput.targetChapter.chapterOrder,

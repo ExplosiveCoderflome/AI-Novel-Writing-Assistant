@@ -1,3 +1,6 @@
+import { WritingLanguageField } from "@/components/creation/WritingLanguageField";
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   DirectorIdeaConstellationOption,
@@ -10,6 +13,7 @@ import { ArrowRight, Layers3, Route, Sparkles, X } from "lucide-react";
 import { flattenGenreTreeOptions, type GenreTreeNode } from "@/api/genre";
 import { flattenStoryModeTreeOptions, type StoryModeTreeNode } from "@/api/storyMode";
 import { Button } from "@/components/ui/button";
+import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
 import NovelAutoDirectorIdeaInspirationPanel from "../components/NovelAutoDirectorIdeaInspirationPanel";
 import OnboardingTip from "@/components/onboarding/OnboardingTip";
 import StoryModeProfileDetails from "@/components/storyModes/StoryModeProfileDetails";
@@ -19,6 +23,8 @@ import type { FoundationConstellationOption } from "./ideaConstellation/ideaCons
 
 interface StageIdeaProps {
   referenceContext?: ReactNode;
+  writingLanguage: WritingLanguage;
+  onWritingLanguageChange: (value: WritingLanguage) => void;
   idea: string;
   onIdeaChange: (value: string) => void;
   ideaInspirations: DirectorIdeaInspiration[];
@@ -31,6 +37,8 @@ interface StageIdeaProps {
   onComposeIdeaConstellation: (selected: DirectorIdeaConstellationSelection[]) => Promise<string>;
   onContinue: () => void;
   onQuickGenerate: () => void;
+  generationDisabledReasons: string[];
+  onRetryVersions?: () => void;
   canContinue: boolean;
   isGenerating: boolean;
   genreTree: GenreTreeNode[];
@@ -55,9 +63,9 @@ interface StageIdeaProps {
 }
 
 function sourceLabel(source: NovelResourceRecommendationSource | undefined): string | null {
-  if (source === "user_selected") return "你的选择";
-  if (source === "ai_recommended") return "AI 匹配";
-  if (source === "market_recommended") return "雷达推荐";
+  if (source === "user_selected") return uiI18n.t("presentation.yourChoice", {ns: "novelSetup"});
+  if (source === "ai_recommended") return uiI18n.t("presentation.aiMatch", {ns: "novelSetup"});
+  if (source === "market_recommended") return uiI18n.t("presentation.radarRecommendation", {ns: "novelSetup"});
   return null;
 }
 
@@ -81,6 +89,8 @@ function buildFoundationCloudOptions(
 
 export default function StageIdea({
   referenceContext,
+  writingLanguage,
+  onWritingLanguageChange,
   idea,
   onIdeaChange,
   ideaInspirations,
@@ -93,6 +103,8 @@ export default function StageIdea({
   onComposeIdeaConstellation,
   onContinue,
   onQuickGenerate,
+  generationDisabledReasons,
+  onRetryVersions,
   canContinue,
   isGenerating,
   genreTree,
@@ -112,7 +124,9 @@ export default function StageIdea({
   onRetryStoryModes,
   onFoundationChange,
 }: StageIdeaProps) {
+  useUiTranslation("novelSetup");
   const reducedMotion = useReducedMotion();
+  const { requireCreationSetup } = useCreationSetup();
   const [showInspirations, setShowInspirations] = useState(false);
   const [constellationDialogOpen, setConstellationDialogOpen] = useState(false);
   const [genreDialogOpen, setGenreDialogOpen] = useState(false);
@@ -123,17 +137,17 @@ export default function StageIdea({
     () => buildFoundationCloudOptions(
       flattenGenreTreeOptions(genreTree),
       selectedGenreId,
-      "这个故事类型会约束世界、人物和主要冲突。",
+      uiI18n.t("presentation.thisGenreGuidesTheWorldCharactersAndMainConflicts", {ns: "novelSetup"}),
     ),
-    [genreTree, selectedGenreId],
+    [genreTree, selectedGenreId, uiI18n.resolvedLanguage],
   );
   const constellationStoryModeOptions = useMemo(
     () => buildFoundationCloudOptions(
       flattenStoryModeTreeOptions(storyModeTree),
       selectedStoryModeId,
-      "这种推进方式会决定故事持续制造期待的方法。",
+      uiI18n.t("presentation.thisProgressionModeShapesHowTheStoryKeepsReaders", {ns: "novelSetup"}),
     ),
-    [selectedStoryModeId, storyModeTree],
+    [selectedStoryModeId, storyModeTree, uiI18n.resolvedLanguage],
   );
 
   useEffect(() => () => {
@@ -170,7 +184,7 @@ export default function StageIdea({
 
   const useIdeaInspiration = (text: string) => {
     if (idea.trim()) {
-      const confirmed = window.confirm("上方起始想法已有内容。确认使用这条灵感并覆盖原内容吗？");
+      const confirmed = window.confirm(uiI18n.t("presentation.replaceTheExistingStartingIdeaWithThisInspiration", {ns: "novelSetup"}));
       if (!confirmed) return;
     }
     fillIdea(text);
@@ -182,17 +196,19 @@ export default function StageIdea({
   };
 
   const handleOpenConstellation = () => {
-    setConstellationDialogOpen(true);
     if (ideaConstellationOptions.length === 0 && !isGeneratingIdeaConstellationOptions) {
+      if (!requireCreationSetup()) return;
       onGenerateIdeaConstellationOptions();
     }
+    setConstellationDialogOpen(true);
   };
 
   const handleShowInspirations = () => {
-    setShowInspirations(true);
     if (ideaInspirations.length === 0 && !isGeneratingIdeaInspirations) {
+      if (!requireCreationSetup()) return;
       onGenerateIdeaInspirations();
     }
+    setShowInspirations(true);
   };
 
   return (
@@ -203,23 +219,20 @@ export default function StageIdea({
         transition={{ duration: reducedMotion ? 0 : 0.2 }}
         className="w-full text-center"
       >
-        <h1 className="text-3xl font-semibold tracking-normal text-foreground sm:text-[32px]">
-          用一句话，开始你的整本书
-        </h1>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground sm:text-base">
-          写下你想看的故事，AI 会先帮你整理成可选择的整本书方向。
-        </p>
+        <h1 className="text-3xl font-semibold tracking-normal text-foreground sm:text-[32px]">{uiI18n.t("startYourNovelWithOneSentence", {ns: "novelSetup"})}</h1>
+        <p className="mt-3 text-sm leading-6 text-muted-foreground sm:text-base">{uiI18n.t("describeTheStoryYouWantToReadAiWill", {ns: "novelSetup"})}</p>
       </motion.div>
 
       <div className="mt-6 w-full">
         <OnboardingTip
           storageKey="auto-director-idea"
-          title="一句话不需要写成完整大纲"
-          description="写清主角、处境或最想看的冲突即可。故事类型和推进方式可以交给 AI，也可以在下方先指定。"
-          next="AI 生成两套差异明确的整书方向。"
+          title={uiI18n.t("yourIdeaCanBeASingleSentence", {ns: "novelSetup"})}
+          description={uiI18n.t("describeAProtagonistSituationOrConflictLetAiChoose", {ns: "novelSetup"})}
+          next={uiI18n.t("presentation.aiGeneratesTwoDistinctNovelDirections", {ns: "novelSetup"})}
         />
       </div>
 
+      <div className="mt-6 w-full"><WritingLanguageField value={writingLanguage} onChange={onWritingLanguageChange} /></div>
       {referenceContext ? <div className="mt-6 w-full text-left">{referenceContext}</div> : null}
 
       <motion.div
@@ -233,13 +246,11 @@ export default function StageIdea({
           className="min-h-[180px] w-full resize-none bg-transparent px-1 py-1 text-base leading-7 text-foreground outline-none placeholder:text-muted-foreground/60 sm:text-lg sm:leading-8"
           value={idea}
           onChange={(event) => onIdeaChange(event.target.value)}
-          placeholder="例如：普通女大学生误入异能组织，一边上学打工，一边调查父亲失踪真相。"
+          placeholder={uiI18n.t("eGAnOrdinaryCollegeStudentStumblesIntoA", {ns: "novelSetup"})}
         />
-        <div className="px-1 pb-3 text-left text-xs text-muted-foreground">
-          填写内容会保存在本机，刷新或重新打开后可以继续。
-        </div>
+        <div className="px-1 pb-3 text-left text-xs text-muted-foreground">{uiI18n.t("yourDraftIsSavedOnThisDeviceSoYou", {ns: "novelSetup"})}</div>
         <div className="border-t border-border/60 pt-3">
-          <div className="mb-2 text-xs font-medium text-muted-foreground">创作偏好（可选）</div>
+          <div className="mb-2 text-xs font-medium text-muted-foreground">{uiI18n.t("creativePreferencesOptional", {ns: "novelSetup"})}</div>
           <div className="flex flex-col gap-2 sm:flex-row">
             <div className="flex min-w-0 flex-1 items-center rounded-md bg-background/65 ring-1 ring-border/70">
               <button
@@ -250,7 +261,7 @@ export default function StageIdea({
               >
                 <Layers3 className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">
-                  {selectedGenreLabel || "故事类型：AI 自动匹配"}
+                  {selectedGenreLabel || uiI18n.t("genreChosenByAi", {ns: "novelSetup"})}
                 </span>
                 {sourceLabel(selectedGenreSource) ? (
                   <span className="shrink-0 text-[11px] text-muted-foreground">{sourceLabel(selectedGenreSource)}</span>
@@ -260,7 +271,7 @@ export default function StageIdea({
                 <button
                   type="button"
                   className="mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                  aria-label="清除故事类型"
+                  aria-label={uiI18n.t("clearGenre", {ns: "novelSetup"})}
                   disabled={isGenerating || isUpdatingFoundation}
                   onClick={() => void onFoundationChange({ genreId: "" })}
                 >
@@ -278,7 +289,7 @@ export default function StageIdea({
               >
                 <Route className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate">
-                  {selectedStoryModeLabel || "推进方式：AI 自动搭配"}
+                  {selectedStoryModeLabel || uiI18n.t("progressionModeChosenByAi", {ns: "novelSetup"})}
                 </span>
                 {sourceLabel(selectedStoryModeSource) ? (
                   <span className="shrink-0 text-[11px] text-muted-foreground">{sourceLabel(selectedStoryModeSource)}</span>
@@ -288,7 +299,7 @@ export default function StageIdea({
                 <button
                   type="button"
                   className="mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                  aria-label="清除推进方式"
+                  aria-label={uiI18n.t("clearProgressionMode", {ns: "novelSetup"})}
                   disabled={isGenerating || isUpdatingFoundation}
                   onClick={() => void onFoundationChange({ primaryStoryModeId: "" })}
                 >
@@ -298,9 +309,7 @@ export default function StageIdea({
             </div>
           </div>
           {(genreError || storyModeError) ? (
-            <div className="mt-2 text-xs text-muted-foreground">
-              部分可选方向暂时未加载，你仍可交给 AI 自动搭配后继续。
-            </div>
+            <div className="mt-2 text-xs text-muted-foreground">{uiI18n.t("someOptionsCouldNotBeLoadedLetAiChoose", {ns: "novelSetup"})}</div>
           ) : null}
         </div>
         <div className="flex flex-col gap-3 pt-3 sm:flex-row sm:items-center sm:justify-between">
@@ -313,15 +322,14 @@ export default function StageIdea({
               disabled={isGenerating || isComposingIdeaConstellation}
             >
               <Sparkles className="h-4 w-4" />
-              打开故事星图
-            </Button>
+              {uiI18n.t("openStoryConstellation", {ns: "novelSetup"})}</Button>
             <button
               type="button"
               className="text-sm text-muted-foreground transition hover:text-foreground disabled:opacity-50"
               onClick={handleShowInspirations}
               disabled={isGeneratingIdeaInspirations}
             >
-              {isGeneratingIdeaInspirations ? "正在准备几个想法..." : "直接给我几个想法"}
+              {isGeneratingIdeaInspirations ? uiI18n.t("preparingIdeas", {ns: "novelSetup"}) : uiI18n.t("suggestAFewIdeas", {ns: "novelSetup"})}
             </button>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -329,16 +337,22 @@ export default function StageIdea({
               type="button"
               className="text-sm text-muted-foreground transition hover:text-foreground disabled:opacity-50"
               onClick={onQuickGenerate}
-              disabled={!canContinue || isGenerating}
+              disabled={generationDisabledReasons.length > 0}
+              aria-describedby={generationDisabledReasons.length ? "quick-generation-guidance" : undefined}
             >
-              {isGenerating ? "生成中..." : "用默认设置直接生成方向"}
+              {isGenerating ? uiI18n.t("generatingStatus_51d362", {ns: "novelSetup"}) : uiI18n.t("generateDirectionsWithDefaultSettings", {ns: "novelSetup"})}
             </button>
             <Button type="button" onClick={onContinue} disabled={!canContinue}>
-              继续完善设定
-              <ArrowRight className="h-4 w-4" />
+              {uiI18n.t("refineTheSetup", {ns: "novelSetup"})}<ArrowRight className="h-4 w-4" />
             </Button>
           </div>
         </div>
+        {generationDisabledReasons.length > 0 && (
+          <div id="quick-generation-guidance" role="status" className="mt-3 space-y-1 text-sm leading-6 text-muted-foreground">
+            {generationDisabledReasons.map((reason) => <p key={reason}>{reason}</p>)}
+            {onRetryVersions && <Button type="button" variant="outline" size="sm" onClick={onRetryVersions}>{uiI18n.t("retryDirectorVersion", {ns: "novelSetup"})}</Button>}
+          </div>
+        )}
       </motion.div>
 
       {showInspirations && (ideaInspirations.length > 0 || isGeneratingIdeaInspirations) ? (
@@ -378,13 +392,13 @@ export default function StageIdea({
       <CreationFoundationPickerDialog
         open={genreDialogOpen}
         onOpenChange={setGenreDialogOpen}
-        title="选择故事类型"
-        description="这个选择会约束后续方向、世界、人物与剧情规划；不确定时交给 AI 即可。"
-        treeTitle="题材目录"
+        title={uiI18n.t("chooseAGenre", {ns: "novelSetup"})}
+        description={uiI18n.t("thisGuidesTheCreativeDirectionWorldCharactersAndPlot", {ns: "novelSetup"})}
+        treeTitle={uiI18n.t("presentation.genreCatalog", {ns: "novelSetup"})}
         nodes={genreTree}
         selectedId={selectedGenreId}
-        autoLabel="交给 AI 匹配故事类型"
-        emptyLabel="题材基底库暂时为空，可以先交给 AI 自动处理。"
+        autoLabel={uiI18n.t("presentation.letAiChooseAGenre", {ns: "novelSetup"})}
+        emptyLabel={uiI18n.t("presentation.theGenreLibraryIsEmptyLetAiChooseTo", {ns: "novelSetup"})}
         loading={genreLoading}
         error={genreError}
         applying={isUpdatingFoundation}
@@ -395,19 +409,19 @@ export default function StageIdea({
       <CreationFoundationPickerDialog
         open={storyModeDialogOpen}
         onOpenChange={setStoryModeDialogOpen}
-        title="选择主要推进方式"
-        description="它决定故事主要靠什么持续变精彩；辅助推进方式仍由 AI 自动补充。"
-        treeTitle="推进模式目录"
+        title={uiI18n.t("chooseTheMainProgressionMode", {ns: "novelSetup"})}
+        description={uiI18n.t("chooseWhatKeepsTheStoryMovingAndEngagingAi", {ns: "novelSetup"})}
+        treeTitle={uiI18n.t("presentation.progressionModeCatalog", {ns: "novelSetup"})}
         nodes={storyModeTree}
         selectedId={selectedStoryModeId}
-        autoLabel="交给 AI 搭配推进方式"
-        emptyLabel="推进模式库暂时为空，可以先交给 AI 自动处理。"
+        autoLabel={uiI18n.t("presentation.letAiChooseAProgressionMode", {ns: "novelSetup"})}
+        emptyLabel={uiI18n.t("presentation.theProgressionModeLibraryIsEmptyLetAiChoose", {ns: "novelSetup"})}
         loading={storyModeLoading}
         error={storyModeError}
         applying={isUpdatingFoundation}
         onRetry={onRetryStoryModes}
         onApply={(primaryStoryModeId) => onFoundationChange({ primaryStoryModeId })}
-        renderDetails={(node) => <StoryModeProfileDetails node={node} eyebrow="当前选择" />}
+        renderDetails={(node) => <StoryModeProfileDetails node={node} eyebrow={uiI18n.t("presentation.currentSelection", {ns: "novelSetup"})} />}
       />
     </section>
   );

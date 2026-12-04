@@ -1,3 +1,6 @@
+import {provenanceLabel} from "@/lib/prosePresentation";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, localizeMessage, createUiMessageError, presentErrorMessage } from "@/i18n";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -23,7 +26,7 @@ import {
 import { AlertTriangle, Loader2, PanelLeftOpen, PanelRightOpen } from "lucide-react";
 import { createNovelSnapshot, previewChapterAiRevision, previewChapterCursorContinuation, resolveChapterAuditIssue, reviewNovelChapter, updateNovelChapter } from "@/api/novel";
 import { getNovelHumanStyleFeedback, recordNovelHumanStyleFeedback, removeNovelHumanStyleFeedback, setNovelChapterProvenance } from "@/api/novel/chapters";
-import { provenanceLabel } from "@/pages/directorNext/workspace/chapterProvenance";
+
 import { buildHumanFeedbackInstruction, buildHumanFeedbackRepairBrief } from "@/pages/directorNext/workspace/selectionRange";
 import { queryKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
@@ -39,8 +42,6 @@ import type {
   ChapterEditorShellProps,
 } from "./chapterEditorTypes";
 import {
-  CHAPTER_EDITOR_CURSOR_OPERATION_LABELS,
-  CHAPTER_EDITOR_OPERATION_LABELS,
   buildAiRevisionRequest,
   countEditorWords,
   getSaveStatusLabel,
@@ -67,20 +68,20 @@ const EMPTY_SESSION: ChapterEditorSessionState = {
 };
 
 function formatQualityDebtSource(source: string | null): string {
-  if (source === "repair_recheck") return "自动修复后的复审";
-  if (source === "pipeline_review") return "AI 自动审校";
-  if (source === "manual_review") return "手动审校";
-  return "历史质量记录";
+  if (source === "repair_recheck") return uiI18n.t("presentation.reviewAfterAutomaticRepair", {ns: "chapterEditor"});
+  if (source === "pipeline_review") return uiI18n.t("presentation.automaticAiReview", {ns: "chapterEditor"});
+  if (source === "manual_review") return uiI18n.t("presentation.manualReview", {ns: "chapterEditor"});
+  return uiI18n.t("presentation.historicalQualityRecord", {ns: "chapterEditor"});
 }
 
 function formatQualityDebtAttempts(details: ChapterQualityDebtDetails): string {
   if (details.repairAttemptsUsed === null) {
-    return "历史记录未保存自动修复次数";
+    return uiI18n.t("presentation.automaticRepairAttemptsWereNotRecordedInThisHistory", {ns: "chapterEditor"});
   }
   if (details.repairAttemptsAllowed === 0) {
-    return `${details.repairAttemptsUsed} 次，本次未启用自动修复`;
+    return uiI18n.t("presentation.repairAttemptsDisabled",{ns:"chapterEditor",used:details.repairAttemptsUsed});
   }
-  return `${details.repairAttemptsUsed}/${details.repairAttemptsAllowed} 次`;
+  return uiI18n.t("presentation.repairAttempts",{ns:"chapterEditor",used:details.repairAttemptsUsed,allowed:details.repairAttemptsAllowed ?? uiI18n.t("unavailable")});
 }
 
 function toSelectionFromRange(
@@ -105,6 +106,7 @@ function toSelectionFromRange(
 }
 
 export default function ChapterEditorShell(props: ChapterEditorShellProps) {
+  const { t } = useUiTranslation(["chapterEditor", "directorNext", "common"]);
   const {
     novelId,
     chapter,
@@ -224,10 +226,10 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
 
   const leaveEditor = (action?: () => void) => {
     if (isBusy) {
-      toast.error("请等待当前操作完成后再离开正文编辑。");
+      toast.error(uiI18n.t("presentation.waitForTheCurrentOperationToFinishBeforeLeaving", {ns: "chapterEditor"}));
       return;
     }
-    if ((isDirty || session.status === "ready") && !window.confirm("未保存的修改可从草稿恢复，未采纳的 AI 候选将被关闭。要离开正文编辑吗？")) {
+    if ((isDirty || session.status === "ready") && !window.confirm(uiI18n.t("presentation.unsavedChangesCanBeRestoredFromYourDraftUnaccepted", {ns: "chapterEditor"}))) {
       return;
     }
     action?.();
@@ -236,7 +238,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   const saveMutation = useMutation({
     mutationFn: async (nextContent: string) => {
       if (!chapter) {
-        throw new Error("当前未选中章节。");
+        throw createUiMessageError({ key: "chapterEditor:presentation.noChapterIsSelected" });
       }
       if (loadedSnapshotId) {
         await createNovelSnapshot(novelId, {
@@ -255,21 +257,21 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       setSaveStatus("saved");
       await invalidateChapterQueries();
       await props.onChapterSaved?.();
-      toast.success("章节正文已保存。");
+      toast.success(uiI18n.t("presentation.chapterManuscriptSaved", {ns: "chapterEditor"}));
     },
     onError: (error) => {
       setSaveStatus("error");
-      toast.error(error instanceof Error ? error.message : "章节保存失败。");
+      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.unableToSaveTheChapter", {ns: "chapterEditor"}));
     },
   });
 
   const reviewMutation = useMutation({
     mutationFn: async () => {
       if (!chapter) {
-        throw new Error("当前未选中章节。");
+        throw createUiMessageError({ key: "chapterEditor:presentation.noChapterIsSelected" });
       }
       if (isDirty || saveMutation.isPending) {
-        throw new Error("请先保存正文，再重新审校。");
+        throw createUiMessageError({ key: "chapterEditor:presentation.saveTheManuscriptBeforeRequestingAnotherReview" });
       }
       return reviewNovelChapter(novelId, chapter.id, {
         provider: llm.provider,
@@ -282,11 +284,11 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       await invalidateChapterQueries();
       const assessment = response.data?.qualityAssessment;
       toast.success(assessment?.recommendedAction === "continue"
-        ? "重新审校通过，本章待优化项已关闭。"
-        : "重新审校完成，AI 仍发现需要处理的内容。");
+        ? uiI18n.t("presentation.reviewPassedThisChapterSOutstandingQualityNoticesAre", {ns: "chapterEditor"})
+        : uiI18n.t("presentation.reviewCompletedAiFoundIssuesThatStillNeedAttention", {ns: "chapterEditor"}));
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "重新审校失败，请稍后重试。");
+      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.reviewFailedTryAgainLater", {ns: "chapterEditor"}));
     },
   });
 
@@ -305,33 +307,29 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       setSelectedDiagnosticId(null);
       await invalidateChapterQueries();
       onRefreshWorkspace?.();
-      toast.success("问题已标记为处理完成，重新分析后会确认正文状态。");
+      toast.success(uiI18n.t("presentation.theIssueIsMarkedAsAddressedAnalyzeAgainTo", {ns: "chapterEditor"}));
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "问题状态更新失败，请稍后重试。");
+      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.unableToUpdateTheIssueStatusTryAgainLater", {ns: "chapterEditor"}));
     },
   });
 
   const previewMutation = useMutation({
     mutationFn: async (request: ReturnType<typeof buildAiRevisionRequest>) => {
       if (!chapter) {
-        throw new Error("当前未选中章节。");
+        throw createUiMessageError({ key: "chapterEditor:presentation.noChapterIsSelected" });
       }
       return previewChapterAiRevision(novelId, chapter.id, request);
     },
     onMutate: (request) => {
       lastPreviewRequestRef.current = request;
-      const label = request.source === "freeform"
-        ? (request.scope === "chapter" ? "正在生成整章自然语言修正方案" : "正在按你的意见改写片段")
-        : request.presetOperation
-          ? `正在生成${CHAPTER_EDITOR_OPERATION_LABELS[request.presetOperation]}方案`
-          : "正在生成修正方案";
       setSession((current) => ({
         ...current,
         mode: "revision",
         diagnosticCard: lastPreviewDiagnosticRef.current,
         status: "loading",
-        requestLabel: label,
+        requestSource: request.source,
+        presetOperation: request.presetOperation,
         customInstruction: request.instruction,
         scope: request.scope,
         targetRange: request.selection ?? {
@@ -350,7 +348,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         setSession((current) => ({
           ...current,
           status: "error",
-          errorMessage: "AI 未返回改写结果，请重试。",
+          errorMessage: { key: "chapterEditor:presentation.aiReturnedNoRevisionTryAgain" },
         }));
         return;
       }
@@ -360,7 +358,8 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         status: "ready",
         viewMode: "block",
         activeCandidateId: data.activeCandidateId ?? data.candidates[0]?.id ?? null,
-        requestLabel: current.requestLabel,
+        requestSource: current.requestSource,
+        presetOperation: current.presetOperation,
         diagnosticCard: current.diagnosticCard,
         errorMessage: undefined,
       }));
@@ -370,7 +369,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       setSession((current) => ({
         ...current,
         status: "error",
-        errorMessage: error instanceof Error ? error.message : "AI 修正失败，请重试。",
+        errorMessage: error instanceof Error ? error : { key: "chapterEditor:presentation.aiRevisionFailedTryAgain" },
       }));
     },
   });
@@ -378,7 +377,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   const continuationMutation = useMutation({
     mutationFn: async (request: ChapterEditorCursorContinuationRequest) => {
       if (!chapter) {
-        throw new Error("当前未选中章节。");
+        throw createUiMessageError({ key: "chapterEditor:presentation.noChapterIsSelected" });
       }
       return previewChapterCursorContinuation(novelId, chapter.id, request);
     },
@@ -389,7 +388,6 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         mode: "continuation",
         diagnosticCard: undefined,
         status: "loading",
-        requestLabel: `正在生成${CHAPTER_EDITOR_CURSOR_OPERATION_LABELS[request.operation]}方案`,
         continuationOperation: request.operation,
         scope: "selection",
         targetRange: {
@@ -405,7 +403,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     onSuccess: (response) => {
       const data = response.data;
       if (!data) {
-        setSession((current) => ({ ...current, status: "error", errorMessage: "AI 未返回续写结果，请重试。" }));
+        setSession((current) => ({ ...current, status: "error", errorMessage: { key: "chapterEditor:presentation.aiReturnedNoContinuationTryAgain" } }));
         return;
       }
       setSession((current) => ({
@@ -425,7 +423,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       setSession((current) => ({
         ...current,
         status: "error",
-        errorMessage: error instanceof Error ? error.message : "AI 续写失败，请重试。",
+        errorMessage: error instanceof Error ? error : { key: "chapterEditor:presentation.aiContinuationFailedTryAgain" },
       }));
     },
   });
@@ -440,7 +438,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   const recordFeedbackMutation = useMutation({
     mutationFn: async (input: { excerpt: string; preferredText?: string; issueTags: HumanStyleIssueTag[]; feedbackNote?: string }) => {
       if (!chapter) {
-        throw new Error("当前未选中章节。");
+        throw createUiMessageError({ key: "chapterEditor:presentation.noChapterIsSelected" });
       }
       return recordNovelHumanStyleFeedback(novelId, chapter.id, input);
     },
@@ -448,10 +446,10 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       const count = response.data?.contrastPairs.length ?? 0;
       setSelectedIssueTags([]);
       await queryClient.invalidateQueries({ queryKey: ["directorBookHumanFeedback", novelId] });
-      toast.success(`已记入本书反例库（当前共 ${count} 条），后续写作与修文会自动避开。`);
+      toast.success(uiI18n.t("proseExampleSavedInTotalFutureWritingAndRevisions", { ns: "directorNext", count }));
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "记录本书反例失败，请稍后重试。");
+      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("proseTheExampleCouldNotBeSavedTryAgain", { ns: "directorNext" }));
     },
   });
 
@@ -459,10 +457,10 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     mutationFn: (aiPattern: string) => removeNovelHumanStyleFeedback(novelId, aiPattern),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["directorBookHumanFeedback", novelId] });
-      toast.success("已从本书反例库移除该条记录。");
+      toast.success(uiI18n.t("removeExampleSuccess", { ns: "chapterEditor" }));
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "移除反例记录失败，请稍后重试。");
+      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("removeExampleFailed", { ns: "chapterEditor" }));
     },
   });
 
@@ -476,7 +474,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   const lockMutation = useMutation({
     mutationFn: async (locked: boolean) => {
       if (!chapter) {
-        throw new Error("当前未选中章节。");
+        throw createUiMessageError({ key: "chapterEditor:presentation.noChapterIsSelected" });
       }
       return setNovelChapterProvenance(novelId, chapter.id, {
         locked,
@@ -493,10 +491,10 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       await invalidateChapterQueries();
       await queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
       await props.onChapterSaved?.();
-      toast.success(locked ? "已锁定定稿，防止自动创作与误改写。" : "已解除锁定，可继续修改本章正文。");
+      toast.success(uiI18n.t(locked ? "proseThisChapterIsFinalizedAndLockedAutomaticWriting" : "proseChapterUnlockedYouCanContinueEditingTheManuscript", { ns: "directorNext" }));
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "调整锁定状态失败，请刷新后重试。");
+      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("proseTheLockStatusCouldNotBeChangedRefresh", { ns: "directorNext" }));
     },
   });
 
@@ -529,10 +527,10 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       if (completedCard?.sourceIssueId) {
         try {
           const response = await resolveChapterAuditIssue(novelId, completedCard.sourceIssueId);
-          if (!response.success) throw new Error(response.error || "问题状态更新失败。");
+          if (!response.success) throw new Error(response.error || uiI18n.t("presentation.unableToUpdateTheIssueStatus", {ns: "chapterEditor"}));
         } catch {
           completedCard = undefined;
-          toast.error("正文已保存，但问题状态更新失败。请在问题卡中确认已处理。");
+          toast.error(uiI18n.t("presentation.theManuscriptWasSavedButTheIssueStatusCould", {ns: "chapterEditor"}));
         }
       }
       if (chapter && session.targetRange) {
@@ -607,9 +605,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
 
   if (!chapter) {
     return (
-      <div className="rounded-3xl border border-dashed border-border/70 bg-muted/10 p-10 text-center text-sm text-muted-foreground">
-        请选择一个章节后开始编辑正文。
-      </div>
+      <div className="rounded-3xl border border-dashed border-border/70 bg-muted/10 p-10 text-center text-sm text-muted-foreground">{uiI18n.t("selectAChapterToStartEditingItsManuscript", {ns: "chapterEditor"})}</div>
     );
   }
 
@@ -637,7 +633,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     },
   ) => {
     if (isBusy || session.status !== "idle") {
-      toast.error("请先完成或拒绝当前候选，再处理其他问题。");
+      toast.error(uiI18n.t("presentation.acceptOrRejectTheCurrentCandidateBeforeAddressingAnother", {ns: "chapterEditor"}));
       return;
     }
     const resolvedSelection = scope === "selection"
@@ -645,7 +641,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
       : null;
 
     if (scope === "selection" && !resolvedSelection) {
-      toast.error("请先选中正文片段，或先从问题卡定位到对应片段。");
+      toast.error(uiI18n.t("presentation.selectAManuscriptPassageOrLocateOneFromAn", {ns: "chapterEditor"}));
       return;
     }
 
@@ -691,7 +687,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     initialImpactKeyRef.current = impact.key;
     if (target.text !== impact.before) {
       setSelection(target);
-      toast.error("这段正文已有变化，请重新检查角色资料影响后再修订。", {duration: 6000});
+      toast.error(uiI18n.t("recheckCharacterImpact", { ns: "chapterEditor" }), {duration: 6000});
       return;
     }
     setSelection(target);
@@ -719,11 +715,11 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
 
   const handleRunCursorOperation = (operation: ChapterEditorCursorOperation, instruction?: string) => {
     if (isBusy || session.status !== "idle") {
-      toast.error("请先完成当前操作，再生成续写候选。");
+      toast.error(uiI18n.t("presentation.finishTheCurrentOperationBeforeGeneratingContinuationCandidates", {ns: "chapterEditor"}));
       return;
     }
     if (cursorOffset === null) {
-      toast.error("请先把光标放在正文中，再选择续写方向。");
+      toast.error(uiI18n.t("presentation.placeTheCursorInTheManuscriptBeforeChoosingA", {ns: "chapterEditor"}));
       return;
     }
     const normalizedContent = normalizeChapterContent(contentDraft);
@@ -814,12 +810,12 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   const handleRunDiagnostic = (card: ChapterEditorDiagnosticCard) => {
     if (isBusy || session.status !== "idle") return;
     if (contentDraft !== savedContent || workspace?.chapterMeta.updatedAt !== draft.savedUpdatedAt) {
-      toast.error("正文已变化，请先保存并重新分析本章，确认问题位置。");
+      toast.error(uiI18n.t("presentation.theManuscriptHasChangedSaveAndAnalyzeThisChapter", {ns: "chapterEditor"}));
       return;
     }
     const target = toSelectionFromRange(contentDraft, card.anchorRange ?? null);
     if (card.recommendedScope === "selection" && !target) {
-      toast.error("问题卡的正文位置需要重新确认，请重新分析本章后再处理。");
+      toast.error(uiI18n.t("presentation.analyzeTheChapterAgainToConfirmTheIssueCard", {ns: "chapterEditor"}));
       return;
     }
     flushSync(() => {
@@ -867,7 +863,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   }) => {
     const target = getSelectionTarget();
     if (!target) {
-      toast.error("请先选中正文片段再标记。");
+      toast.error(uiI18n.t("proseSelectAManuscriptPassageBeforeAddingFeedback", { ns: "directorNext" }));
       return;
     }
     if (input.mode === "record") {
@@ -890,11 +886,11 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   const handleRecordSelectionFeedback = () => {
     const target = getSelectionTarget();
     if (!target) {
-      toast.error("请先选中正文片段再标记。");
+      toast.error(uiI18n.t("proseSelectAManuscriptPassageBeforeAddingFeedback", { ns: "directorNext" }));
       return;
     }
     if (selectedIssueTags.length === 0 && !revisionInstruction.trim()) {
-      toast.error("请先点选问题标签或填写一句意见。");
+      toast.error(uiI18n.t("proseChooseAnIssueTagOrWriteSomeFeedback", { ns: "directorNext" }));
       return;
     }
     recordFeedbackMutation.mutate({
@@ -909,7 +905,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   const cursorParagraph = cursorOffset !== null
     ? getParagraphIndicesForRange(contentDraft, { from: cursorOffset, to: cursorOffset })
     : null;
-  const cursorTargetLabel = cursorParagraph ? `第 ${cursorParagraph.startIndex + 1} 段的光标处` : "正文光标处";
+  const cursorTargetLabel = cursorParagraph ? uiI18n.t("presentation.paragraphCursor",{ns:"chapterEditor",paragraph:cursorParagraph.startIndex+1}) : uiI18n.t("presentation.atTheManuscriptCursor", {ns: "chapterEditor"});
   const [layoutMode, setLayoutMode] = useState<"standard" | "wide" | "immersive">(() => {
     try {
       const saved = globalThis.localStorage?.getItem("ai-novel:chapter-editor:layout:v1");
@@ -957,20 +953,19 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     setPanelsCollapsed((current) => ({ ...current, left: false }));
   };
   const qualityNotice = qualityDebtDetails ? (
-    <section aria-label="本章质量提醒" className="space-y-3 rounded-xl bg-amber-50 px-3 py-3 text-sm text-amber-950">
+    <section aria-label={uiI18n.t("chapterQualityNotices", {ns: "chapterEditor"})} className="space-y-3 rounded-xl bg-amber-50 px-3 py-3 text-sm text-amber-950">
       <div className="flex items-center gap-2 font-medium">
         <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
-        正文可继续使用
-      </div>
+        {uiI18n.t("theManuscriptRemainsUsable", {ns: "chapterEditor"})}</div>
       <details className="text-xs leading-5 text-amber-900/80">
-        <summary className="cursor-pointer font-medium">质量待优化 · 查看详情</summary>
+        <summary className="cursor-pointer font-medium">{uiI18n.t("qualityNeedsAttentionViewDetails", {ns: "chapterEditor"})}</summary>
         <div className="mt-2 space-y-1">
-          <p>{qualityDebtDetails.reason || "AI 审校发现了局部问题。"}</p>
-          <p>来源：{formatQualityDebtSource(qualityDebtDetails.source)}</p>
-          <p>自动修复：{formatQualityDebtAttempts(qualityDebtDetails)}</p>
+          <p>{localizeMessage(qualityDebtDetails.reasonUiMessage,qualityDebtDetails.reason) || uiI18n.t("aiReviewFoundLocalIssues", {ns: "chapterEditor"})}</p>
+          <p><UiText namespace="chapterEditor" messageKey="sourceLabel" values={{value1: (formatQualityDebtSource(qualityDebtDetails.source))}} /></p>
+          <p><UiText namespace="chapterEditor" messageKey="automaticRepair" values={{value1: (formatQualityDebtAttempts(qualityDebtDetails))}} /></p>
         </div>
       </details>
-      {isDirty ? <p className="text-xs font-medium">请先保存正文，再让 AI 重新审校确认。</p> : null}
+      {isDirty ? <p className="text-xs font-medium">{uiI18n.t("saveTheManuscriptBeforeAskingAiToReviewIt", {ns: "chapterEditor"})}</p> : null}
       <Button
         type="button"
         size="sm"
@@ -980,8 +975,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         onClick={() => reviewMutation.mutate()}
       >
         {reviewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-        重新审校确认
-      </Button>
+        {uiI18n.t("reviewAgainToConfirm", {ns: "chapterEditor"})}</Button>
     </section>
   ) : null;
 
@@ -989,53 +983,50 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       {props.initialImpact ? (
         <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-primary/5 px-4 py-3 text-sm">
-          <span className="font-medium">正在核对角色资料影响</span>
-          <span className="text-muted-foreground">第 {props.initialImpact.paragraph} 段 · 确认候选后写入正文</span>
+          <span className="font-medium">{t("reviewCharacterImpact")}</span>
+          <span className="text-muted-foreground">{t("impactParagraph", { paragraph: props.initialImpact.paragraph })}</span>
         </div>
       ) : null}
       {(restored || hasExternalChange || storageError) ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          <span>{storageError ? "浏览器暂时无法保存本地草稿，请尽快保存到作品。" : hasExternalChange ? "本章已有新的保存版本，你的草稿仍保留。" : "已恢复未保存的正文草稿。"}</span>
-          {hasExternalChange ? <Button size="sm" variant="outline" onClick={draft.loadSavedVersion}>加载新保存版本</Button> : null}
+          <span>{storageError ? uiI18n.t("yourBrowserCannotSaveTheLocalDraftSaveIt", {ns: "chapterEditor"}) : hasExternalChange ? uiI18n.t("aNewerSavedVersionIsAvailableYourDraftHas", {ns: "chapterEditor"}) : uiI18n.t("yourUnsavedManuscriptDraftHasBeenRestored", {ns: "chapterEditor"})}</span>
+          {hasExternalChange ? <Button size="sm" variant="outline" onClick={draft.loadSavedVersion}>{uiI18n.t("loadTheNewerSavedVersion", {ns: "chapterEditor"})}</Button> : null}
         </div>
       ) : null}
       {effectiveLayout !== "standard" ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2 text-sm">
           {props.headerExtra}
-          {onBack ? <Button size="sm" variant="outline" onClick={() => leaveEditor(onBack)}>{props.backLabel ?? "返回章节执行页"}</Button> : null}
-          <span className="truncate font-medium">第 {chapter.order} 章 · {chapter.title?.trim() || "未命名章节"}</span>
+          {onBack ? <Button size="sm" variant="outline" onClick={() => leaveEditor(onBack)}>{props.backLabel ?? uiI18n.t("backToChapterProduction", {ns: "chapterEditor"})}</Button> : null}
+          <span className="truncate font-medium"><UiText namespace="chapterEditor" messageKey="chapter" values={{order: (chapter.order), value2: (chapter.title?.trim() || uiI18n.t("untitledChapter", {ns: "chapterEditor"}))}} /></span>
           <span className="shrink-0 rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] text-foreground">{chapterProvenanceText}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">{wordCount} 字 · {headerSaveLabel}</span>
-          <Button size="sm" variant="outline" onClick={() => lockMutation.mutate(!isChapterLocked)} disabled={isDirty || lockMutation.isPending || saveMutation.isPending} title={isDirty ? "请先保存正文后再调整锁定状态" : undefined}>
-            {lockMutation.isPending ? "处理中..." : isChapterLocked ? "解除锁定" : "锁定定稿"}
+          <span className="shrink-0 text-xs text-muted-foreground"><UiText namespace="chapterEditor" messageKey="characters" values={{wordCount: (wordCount), headerSaveLabel: (headerSaveLabel)}} /></span>
+          <Button size="sm" variant="outline" onClick={() => lockMutation.mutate(!isChapterLocked)} disabled={isDirty || lockMutation.isPending || saveMutation.isPending} title={isDirty ? t("saveBeforeLockChange") : undefined}>
+            {lockMutation.isPending ? t("updatingLock") : isChapterLocked ? t("proseUnlock", { ns: "directorNext" }) : t("proseFinalizeAndLock", { ns: "directorNext" })}
           </Button>
           <Button size="sm" onClick={() => saveMutation.mutate(contentDraft)} disabled={isChapterLocked || !isDirty || saveMutation.isPending}>
-            {isChapterLocked ? "已锁定" : saveMutation.isPending ? "保存中..." : "保存"}
+            {isChapterLocked ? t("locked") : saveMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "chapterEditor"}) : uiI18n.t("saveButton", {ns: "chapterEditor"})}
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setIsVersionDrawerOpen(true)}>查看本章版本</Button>
+          <Button size="sm" variant="outline" onClick={() => setIsVersionDrawerOpen(true)}>{uiI18n.t("viewChapterVersions", {ns: "chapterEditor"})}</Button>
           {qualityDebtDetails ? (
             <Button size="sm" variant="ghost" className="text-amber-700 hover:text-amber-800" onClick={openQualityNotice}>
-              <AlertTriangle className="mr-1 h-4 w-4" />质量待优化
-            </Button>
+              <AlertTriangle className="mr-1 h-4 w-4" />{uiI18n.t("qualityNeedsAttention", {ns: "chapterEditor"})}</Button>
           ) : null}
           {(workspace?.diagnosticCards.length ?? 0) > 0 ? (
-            <Button size="sm" variant="ghost" onClick={() => setLayoutMode("standard")}>
-              待处理问题 {workspace?.diagnosticCards.length} 项 · 回标准布局处理
-            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setLayoutMode("standard")}><UiText namespace="chapterEditor" messageKey="issuesToAddressUseTheStandardLayoutToReview" values={{length: (workspace?.diagnosticCards.length)}} /></Button>
           ) : null}
         </div>
       ) : null}
       <WorkspaceColumns layoutId="chapter-editor" className="grid min-h-0 flex-1 gap-4 overflow-y-auto xl:overflow-hidden xl:workspace-split"
-        left={effectiveLayout === "standard" ? { label: "调整本章信息宽度", initial: leftCollapsed ? "44px" : "320px", min: leftCollapsed ? 44 : 176, collapsed: leftCollapsed } : undefined}
-        right={effectiveLayout !== "immersive" ? { label: "调整 AI 改写宽度", initial: rightCollapsed ? "44px" : effectiveLayout === "wide" ? "384px" : "400px", min: rightCollapsed ? 44 : 224, collapsed: rightCollapsed } : undefined}>
+        left={effectiveLayout === "standard" ? { label: t("resizeChapterInformation"), initial: leftCollapsed ? "44px" : "320px", min: leftCollapsed ? 44 : 176, collapsed: leftCollapsed } : undefined}
+        right={effectiveLayout !== "immersive" ? { label: t("resizeRevisionPanel"), initial: rightCollapsed ? "44px" : effectiveLayout === "wide" ? "384px" : "400px", min: rightCollapsed ? 44 : 224, collapsed: rightCollapsed } : undefined}>
         {effectiveLayout === "standard" && panelsCollapsed.left ? (
         <div className="order-1 flex min-h-0 flex-col items-center gap-2 py-2 xl:order-none">
-          <Button size="icon" variant="ghost" className="h-8 w-8" title="展开左栏" onClick={() => setPanelsCollapsed((current) => ({ ...current, left: false }))}>
+          <Button size="icon" variant="ghost" className="h-8 w-8" title={uiI18n.t("expandLeftSidebar", {ns: "chapterEditor"})} onClick={() => setPanelsCollapsed((current) => ({ ...current, left: false }))}>
             <PanelLeftOpen className="h-4 w-4" />
           </Button>
-          <span className="text-xs text-muted-foreground" style={{ writingMode: "vertical-rl" }}>本章信息</span>
+          <span className="text-xs text-muted-foreground" style={{ writingMode: "vertical-rl" }}>{uiI18n.t("chapterInformation", {ns: "chapterEditor"})}</span>
           {qualityDebtDetails ? (
-            <Button size="icon" variant="ghost" className="h-8 w-8 text-amber-600 hover:text-amber-700" title="查看本章质量提醒" aria-label="查看本章质量提醒" onClick={openQualityNotice}>
+            <Button size="icon" variant="ghost" className="h-8 w-8 text-amber-600 hover:text-amber-700" title={uiI18n.t("viewChapterQualityNotices", {ns: "chapterEditor"})} aria-label={uiI18n.t("viewChapterQualityNotices", {ns: "chapterEditor"})} onClick={openQualityNotice}>
               <AlertTriangle className="h-4 w-4" />
             </Button>
           ) : null}
@@ -1129,10 +1120,10 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
 
         {effectiveLayout === "standard" && rightPanelCollapsed ? (
         <div className="order-2 flex min-h-0 flex-col items-center gap-2 py-2 xl:order-none">
-          <Button size="icon" variant="ghost" className="h-8 w-8" title="展开右栏" onClick={() => setPanelsCollapsed((current) => ({ ...current, right: false }))}>
+          <Button size="icon" variant="ghost" className="h-8 w-8" title={uiI18n.t("expandRightSidebar", {ns: "chapterEditor"})} onClick={() => setPanelsCollapsed((current) => ({ ...current, right: false }))}>
             <PanelRightOpen className="h-4 w-4" />
           </Button>
-          <span className="text-xs text-muted-foreground" style={{ writingMode: "vertical-rl" }}>AI 改写</span>
+          <span className="text-xs text-muted-foreground" style={{ writingMode: "vertical-rl" }}>{uiI18n.t("aiRevision", {ns: "chapterEditor"})}</span>
         </div>
         ) : effectiveLayout !== "immersive" ? (
         <div className="order-2 min-h-0 overflow-hidden xl:order-none">
@@ -1142,7 +1133,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
               selectedDiagnosticCard={assistantDiagnosticCard}
               actionContext={actionContext}
               cursorTargetDescription={cursorTargetLabel}
-              selectionTargetDescription={selection ? `已选中 ${countEditorWords(selection.text)} 字` : ""}
+              selectionTargetDescription={selection ? uiI18n.t("presentation.selectedCharacters",{ns:"chapterEditor",characters:countEditorWords(selection.text)}) : ""}
               selectionPreview={selection?.text}
               selectedIssueTags={selectedIssueTags}
               recordingHumanFeedback={recordFeedbackMutation.isPending}

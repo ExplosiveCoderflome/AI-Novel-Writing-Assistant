@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { CreationRevisionStrategy } from "@ai-novel/shared/types/creationStudio";
 
 export function parseJson<T>(value: string | null | undefined, fallback: T): T {
@@ -6,6 +7,7 @@ export function parseJson<T>(value: string | null | undefined, fallback: T): T {
 }
 
 export interface RevisionBaseline {
+  writingLanguage?: WritingLanguage;
   intentId: string;
   planId: string;
   planUpdatedAt: string;

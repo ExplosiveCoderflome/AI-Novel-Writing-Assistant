@@ -62,7 +62,7 @@ export interface PayoffLedgerSummary {
 }
 
 export interface PayoffLedgerResponse {
-  plans?: import("./outlineOpenBook").OutlinePayoffPlan[];
+  plans?: import("./outlineOpenBook.js").OutlinePayoffPlan[];
   summary: PayoffLedgerSummary;
   items: PayoffLedgerItem[];
   updatedAt?: string | null;

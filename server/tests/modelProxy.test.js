@@ -3,7 +3,11 @@ const http = require("node:http");
 const net = require("node:net");
 const test = require("node:test");
 const { once } = require("node:events");
-const { createModelFetch, normalizeModelProxyUrl } = require("../dist/platform/llm/transport/modelProxy");
+const {
+  createModelFetch,
+  normalizeModelProxyUrl,
+  shouldBypassModelProxy,
+} = require("../dist/platform/llm/transport/modelProxy");
 
 async function listen(server, t) {
   const connections = new Set();
@@ -36,6 +40,44 @@ test("accepts supported proxy URLs without exposing credentials", () => {
   assert.equal(normalizeModelProxyUrl("socks5h://127.0.0.1:1080"), "socks5://127.0.0.1:1080");
   for (const invalid of ["file:///tmp/proxy", "http://user:pass@localhost:7897", "http://localhost/v1"]) {
     assert.throws(() => normalizeModelProxyUrl(invalid));
+  }
+});
+
+test("bypasses the proxy for loopback, LAN, link-local and container hosts", () => {
+  const bypassed = [
+    "http://localhost:11434/v1",
+    "http://ollama:11434/v1",
+    "http://host.docker.internal:11434/v1",
+    "http://gateway.docker.internal:11434/v1",
+    "http://nanopi.local:11434/v1",
+    "http://model.internal/v1",
+    "http://127.0.0.1:11434/v1",
+    "http://127.10.20.30:11434/v1",
+    "http://10.1.2.3:11434/v1",
+    "http://172.16.5.4:11434/v1",
+    "http://172.31.255.254:11434/v1",
+    "http://192.168.1.20:11434/v1",
+    "http://169.254.1.1:11434/v1",
+    "http://100.100.1.5:11434/v1",
+    "http://[::1]:11434/v1",
+    "http://[fd00::12]:11434/v1",
+    "http://[fe80::1]:11434/v1",
+    "http://[::ffff:192.168.1.20]:11434/v1",
+  ];
+  for (const url of bypassed) {
+    assert.equal(shouldBypassModelProxy(url), true, url);
+  }
+
+  const proxied = [
+    "https://api.openai.com/v1",
+    "https://models.example.test/v1",
+    "http://8.8.8.8/v1",
+    "http://172.32.0.1/v1",
+    "http://192.169.1.1/v1",
+    "http://[2001:db8::1]/v1",
+  ];
+  for (const url of proxied) {
+    assert.equal(shouldBypassModelProxy(url), false, url);
   }
 });
 

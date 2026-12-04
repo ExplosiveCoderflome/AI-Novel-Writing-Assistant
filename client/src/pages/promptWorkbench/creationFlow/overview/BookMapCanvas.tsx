@@ -1,3 +1,5 @@
+import {flowStageText,flowStepText,flowStepTextById,flowBranchLabel,flowRouteLabel,atlasPromptTitleById} from "../presentation";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState, type CSSProperties } from "react";
 import { Background, BackgroundVariant, BaseEdge, Handle, MarkerType, Position, ReactFlow, useStore, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react";
 import { ArrowUpRight, BookCheck, CornerDownLeft, Feather, Hand, Layers2, LibraryBig } from "lucide-react";
@@ -20,20 +22,22 @@ type RouteEdge = Edge<{ link: BookMapLink; stage: string; trace: string | null }
 type ReferenceEdge = Edge<ReturnType<typeof layoutBookMap>["promptLinks"][number], "reference">;
 
 function Cover({ data: { cover: { stage, order }, enter, locateScope, lit } }: NodeProps<CoverNode>) {
+  useUiTranslation("promptWorkbench");
   return <div className="atlas-cover-stack" data-stage={stage.id}>
     <button type="button" data-stage={stage.id} className={`book-map-cover nodrag nopan ${lit ? "lit" : ""}`} onClick={() => enter(stage)}
-      aria-label={`单独查看${stage.title}阶段`}>
+      aria-label={uiI18n.t("flowViewTheStage", {ns: "promptWorkbench", title: uiTextValue((flowStageText(stage)), "template")})}>
       <StageImprint stage={stage.id} />
       <span className="book-cover-number">{String(order + 1).padStart(2, "0")}</span>
-      <span className="book-cover-title"><strong>{stage.title}</strong><ArrowUpRight size={14} /></span>
+      <span className="book-cover-title"><strong>{flowStageText(stage)}</strong><ArrowUpRight size={14} /></span>
     </button>
     <button type="button" className="atlas-cover-related nodrag nopan" onClick={() => locateScope(stage.id)}
-      aria-label={`查看${stage.title}的阶段提示词`}><LibraryBig size={13} />阶段提示词<ArrowUpRight size={13} /></button>
+      aria-label={uiI18n.t("flowViewPromptsFor", {ns: "promptWorkbench", title: uiTextValue((flowStageText(stage)), "template")})}><LibraryBig size={13} />{uiI18n.t("flowStagePrompts", {ns: "promptWorkbench"})}<ArrowUpRight size={13} /></button>
   </div>;
 }
 
 const marks = { author: Hand, ai: Feather, system: Layers2, destination: CornerDownLeft };
 function Station({ data: { station: { stage, step, side, condition }, active, traced, neighbor, related, ports, read, preview } }: NodeProps<StepNode>) {
+  useUiTranslation("promptWorkbench");
   const finish = step.id === "finish";
   const Mark = finish ? BookCheck : marks[step.kind];
   const compact = useStore(s => s.transform[2] < 0.76);
@@ -49,7 +53,7 @@ function Station({ data: { station: { stage, step, side, condition }, active, tr
       onPointerEnter={e => { if (e.pointerType === "mouse") preview(step.id); }} onPointerLeave={() => preview(null)}
       onFocus={e => { if (e.currentTarget.matches(":focus-visible")) preview(step.id); }} onBlur={() => preview(null)}>
       <span className="station-mark"><Mark size={14} strokeWidth={1.7} /></span>
-      <span className="station-name"><strong>{step.title}</strong><small>{condition ?? step.artifact}</small></span>
+      <span className="station-name"><strong>{flowStepText(step)}</strong><small>{condition == null ? flowStepText(step,"artifact") : flowBranchLabel(step.id,condition)}</small></span>
       <span className="station-leaders" aria-hidden="true" />
     </button>
   </div>;
@@ -70,11 +74,12 @@ function roundedRoute(points: Point[]) {
 }
 
 function Route({ id, sourceX, sourceY, targetX, targetY, markerEnd, data }: EdgeProps<RouteEdge>) {
+  useUiTranslation("promptWorkbench");
   if (!data) return null;
   const { link, stage, trace } = data;
   const path = roundedRoute([{ x: sourceX, y: sourceY }, ...link.bends, { x: targetX, y: targetY }]);
   return <g data-stage={stage}>
-    <BaseEdge id={id} path={path} markerEnd={markerEnd} label={link.label} labelX={link.labelAt?.x} labelY={link.labelAt?.y}
+    <BaseEdge id={id} path={path} markerEnd={markerEnd} label={flowRouteLabel(link)} labelX={link.labelAt?.x} labelY={link.labelAt?.y}
       labelStyle={{ fill: "var(--atlas-proof)", fontSize: 12 }} labelBgStyle={{ fill: "var(--atlas-stock)" }}
       labelBgPadding={[7, 3]} interactionWidth={0} />
     {trace && <path key={trace} className={`book-ink-trace ${link.source === trace ? "outgoing" : ""}`} pathLength={1} d={path} fill="none" aria-hidden="true" />}
@@ -82,6 +87,7 @@ function Route({ id, sourceX, sourceY, targetX, targetY, markerEnd, data }: Edge
 }
 
 function ReferenceLine({ id, data, sourceX, sourceY, targetX, targetY }: EdgeProps<ReferenceEdge>) {
+  useUiTranslation("promptWorkbench");
   if (!data) return null;
   const { sourceLane, targetLane, crossY } = data;
   return <g data-stage={data.scope}><BaseEdge id={id} interactionWidth={0} path={roundedRoute([
@@ -98,6 +104,7 @@ export function BookMapCanvas({ layout, selected, touring, enter, jump, locateSc
   jump: { scope: string } | null; locateScope: (scope: string) => void; openScope: (scope: string) => void;
   readReference: (id: string) => void; read: (id: string) => void; pause: () => void;
 }) {
+  useUiTranslation("promptWorkbench");
   const byId = useMemo(() => new Map(layout.stations.map(station => [station.step.id, station])), [layout]);
   const ports = useMemo(() => {
     const handles = new Map(layout.stations.map(s => [s.step.id, new Set<string>()]));
@@ -147,7 +154,6 @@ export function BookMapCanvas({ layout, selected, touring, enter, jump, locateSc
     return {
       id: `${link.source}-${link.target}`, source: link.source, target: link.target,
       sourceHandle: link.sourceHandle, targetHandle: link.targetHandle, data: { link, stage: source.stage.id, trace: active ? trace : null }, type: "route",
-      ariaLabel: `${source.step.title} → ${byId.get(link.target)!.step.title}`,
       className: `book-link book-link-${link.kind}${active ? " is-current" : ""}`,
       markerEnd: { type: MarkerType.ArrowClosed, width: 9, height: 9, color: "context-stroke" },
     };
@@ -155,12 +161,20 @@ export function BookMapCanvas({ layout, selected, touring, enter, jump, locateSc
     const active = focus === link.stepId || focus === link.promptId;
     return { id: `use-${link.stepId}-${link.promptId}`, source: link.stepId, target: "references-" + link.scope,
       type: "reference", sourceHandle: link.sourceHandle, targetHandle: link.promptId, data: link,
-      selectable: false, zIndex: active ? 1 : 0, className: `book-reference-link ${link.kind}${active ? " is-current" : ""}`,
-      ariaLabel: `${link.stepTitle} · ${link.kind === "uses" ? "本步使用" : "配套工具"} · ${link.promptTitle}` };
+      selectable: false, zIndex: active ? 1 : 0, className: `book-reference-link ${link.kind}${active ? " is-current" : ""}` };
   })], [layout, byId, trace, focus]);
+  const displayEdges=useMemo(()=>edges.map(edge=>{
+    const data=edge.data;
+    if(!data)return edge;
+    if("link" in data){
+      const source=byId.get(edge.source)!,target=byId.get(edge.target)!;
+      return {...edge,ariaLabel:flowStepText(source.step)+" → "+flowStepText(target.step)};
+    }
+    return {...edge,ariaLabel:uiI18n.t("flowPromptRelationAccessibleName",{ns:"promptWorkbench",step:flowStepTextById(data.stepId,"title",data.stepTitle),kind:data.kind==="uses"?uiI18n.t("flowUsedByThisStep",{ns:"promptWorkbench"}):uiI18n.t("flowCompanionTools",{ns:"promptWorkbench"}),prompt:atlasPromptTitleById(data.promptId,data.promptTitle)})};
+  }),[edges,byId,uiI18n.resolvedLanguage]);
   return <div className={`flow-canvas book-map-canvas ${trace || highlighted.size ? "is-tracing" : ""}`} style={{ "--spine-x": `${spineX}px` } as CSSProperties}
-    role="region" aria-label="从开书到整本正文的连续流程图">
-    <ReactFlow<BookNode, RouteEdge | ReferenceEdge> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+    role="region" aria-label={uiI18n.t("flowTheCompleteWorkflowFromNovelSetupToManuscript", {ns: "promptWorkbench"})}>
+    <ReactFlow<BookNode, RouteEdge | ReferenceEdge> nodes={nodes} edges={displayEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       minZoom={0.08} maxZoom={2.5} nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} edgesFocusable={false}
       onMoveStart={event => { if (event) { pause(); preview(null); } }} zoomOnDoubleClick={false} zoomOnScroll={false} panOnScroll preventScrolling proOptions={{ hideAttribution: true }}>
       <Background variant={BackgroundVariant.Cross} gap={28} size={3} lineWidth={0.65} color="var(--map-registration)" />

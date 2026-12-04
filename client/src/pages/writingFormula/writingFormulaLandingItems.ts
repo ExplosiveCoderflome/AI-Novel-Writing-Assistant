@@ -1,3 +1,4 @@
+import { i18n as uiI18n, formatDateTime } from "../../i18n/index.ts";
 import {
   buildStyleIntentSummary,
   type StyleBinding,
@@ -62,17 +63,17 @@ function firstNonEmptyText(...values: unknown[]): string {
 function formatSourceTypeLabel(sourceType: StyleProfile["sourceType"]): string {
   switch (sourceType) {
     case "manual":
-      return "手动整理";
+      return uiI18n.t("presentation.organizedManually", {ns: "writingFormula"});
     case "from_text":
-      return "从文本提取";
+      return uiI18n.t("presentation.extractedFromSourceText", {ns: "writingFormula"});
     case "from_book_analysis":
-      return "拆书生成";
+      return uiI18n.t("presentation.generatedFromBookAnalysis", {ns: "writingFormula"});
     case "from_knowledge_document":
-      return "知识库原文";
+      return uiI18n.t("presentation.knowledgeBaseSource", {ns: "writingFormula"});
     case "from_current_work":
-      return "当前工作提炼";
+      return uiI18n.t("presentation.extractedFromCurrentWork", {ns: "writingFormula"});
     default:
-      return "其他来源";
+      return uiI18n.t("presentation.otherSource", {ns: "writingFormula"});
   }
 }
 
@@ -82,29 +83,29 @@ function formatUpdatedAtLabel(value: string): string {
     return value.slice(0, 10);
   }
 
-  return new Intl.DateTimeFormat("zh-CN", {
+  return formatDateTime(date, {
     month: "numeric",
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-  }).format(date);
+  });
 }
 
 function buildNarrativeSummary(profile: StyleProfile): string {
-  return buildReadableRuleSummary("narrativeRules", profile.narrativeRules, "还没有明确剧情推进摘要。");
+  return buildReadableRuleSummary("narrativeRules", profile.narrativeRules, uiI18n.t("presentation.noPlotProgressionSummaryYet", {ns: "writingFormula"}));
 }
 
 function buildCharacterSummary(profile: StyleProfile): string {
-  return buildReadableRuleSummary("characterRules", profile.characterRules, "还没有明确人物表达摘要。");
+  return buildReadableRuleSummary("characterRules", profile.characterRules, uiI18n.t("presentation.noCharacterExpressionSummaryYet", {ns: "writingFormula"}));
 }
 
 function buildLanguageSummary(profile: StyleProfile): string {
-  return buildReadableRuleSummary("languageRules", profile.languageRules, "还没有明确语言质感摘要。");
+  return buildReadableRuleSummary("languageRules", profile.languageRules, uiI18n.t("presentation.noLanguageTextureSummaryYet", {ns: "writingFormula"}));
 }
 
 function buildRhythmSummary(profile: StyleProfile): string {
-  return buildReadableRuleSummary("rhythmRules", profile.rhythmRules, "还没有明确节奏控制摘要。");
+  return buildReadableRuleSummary("rhythmRules", profile.rhythmRules, uiI18n.t("presentation.noPacingSummaryYet", {ns: "writingFormula"}));
 }
 
 function buildSourceContentPreview(sourceContent?: string | null): string | null {
@@ -149,7 +150,7 @@ export function buildLandingProfileItems(params: BuildLandingProfileItemsParams)
       const description = firstNonEmptyText(
         profile.description,
         profileSummary?.readingFeel,
-        "未填写读感定位，可在编辑设定中补充。",
+        uiI18n.t("presentation.addTheIntendedReadingExperienceInTheStyleSettings", {ns: "writingFormula"}),
       );
       const recentNovelBinding = recentNovelBindingsByProfileId.get(profile.id);
       const selectedPresetLabel = profile.selectedExtractionPresetKey

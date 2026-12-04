@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useRef } from "react";
 import { Panel, getViewportForBounds, useNodesInitialized, useReactFlow, useStore, useStoreApi, type Viewport } from "@xyflow/react";
 import { Maximize, Minus, Plus } from "lucide-react";
@@ -12,6 +13,7 @@ function travel(duration: number) {
 export function BookMapCamera({ layout, selected, touring, jump, pause }: {
   layout: Layout; selected: string | null; touring: string | null; jump: { scope: string } | null; pause: () => void;
 }) {
+  useUiTranslation("promptWorkbench");
   const width = useStore(s => s.width);
   const height = useStore(s => s.height);
   const percent = useStore(s => Math.round(s.transform[2] * 100));
@@ -112,9 +114,9 @@ export function BookMapCamera({ layout, selected, touring, jump, pause }: {
   }, [layout, selected, touring, jump, width, height, ready, viewportInitialized, getViewport, setViewport, setCenter]);
 
   return <Panel position="bottom-right" className="book-zoom">
-    <button type="button" aria-label="缩小全书流程图" title="缩小" onClick={() => { pause(); void zoomOut(travel(150)); }}><Minus size={15} /></button>
+    <button type="button" aria-label={uiI18n.t("flowZoomOutTheNovelWorkflow", {ns: "promptWorkbench"})} title={uiI18n.t("flowZoomOut", {ns: "promptWorkbench"})} onClick={() => { pause(); void zoomOut(travel(150)); }}><Minus size={15} /></button>
     <span className="book-zoom-value">{percent}%</span>
-    <button type="button" aria-label="放大全书流程图" title="放大" onClick={() => { pause(); void zoomIn(travel(150)); }}><Plus size={15} /></button>
-    <button type="button" onClick={() => { pause(); void fitBounds(layout.bounds, { padding: 0.08, ...travel(360) }); }}><Maximize size={14} />全图</button>
+    <button type="button" aria-label={uiI18n.t("flowZoomInTheNovelWorkflow", {ns: "promptWorkbench"})} title={uiI18n.t("flowZoomIn", {ns: "promptWorkbench"})} onClick={() => { pause(); void zoomIn(travel(150)); }}><Plus size={15} /></button>
+    <button type="button" onClick={() => { pause(); void fitBounds(layout.bounds, { padding: 0.08, ...travel(360) }); }}><Maximize size={14} />{uiI18n.t("flowFullMap", {ns: "promptWorkbench"})}</button>
   </Panel>;
 }

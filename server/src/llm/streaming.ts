@@ -1,7 +1,7 @@
 import type { Response } from "express";
 import type { BaseMessageChunk } from "@langchain/core/messages";
 import type { SSEFrame } from "@ai-novel/shared/types/api";
-import { formatModelError } from "@ai-novel/shared/errors";
+import { explainModelError, formatModelError } from "@ai-novel/shared/errors";
 
 export type WritableSSEFrame = Extract<
   SSEFrame,
@@ -34,7 +34,9 @@ export function writeSSEFrame(res: Response, payload: WritableSSEFrame): void {
   if (res.writableEnded) {
     return;
   }
-  const frame = payload.type === "error" ? {...payload, error: formatModelError(payload.error) ?? payload.error} : payload;
+  const modelError = payload.type === "error" ? explainModelError(payload.error) : null;
+  const frame = payload.type === "error" ? {...payload, error: formatModelError(payload.error) ?? payload.error,
+    uiMessage: payload.uiMessage ?? modelError?.uiMessage} : payload;
   res.write(`data: ${JSON.stringify(frame)}\n\n`);
 }
 
@@ -113,6 +115,7 @@ export async function streamToSSE(
     writeSSEFrame(res, {
       type: "error",
       error: formatModelError(error) ?? (error instanceof Error ? error.message : "流式输出失败。"),
+      uiMessage: explainModelError(error)?.uiMessage,
     });
   } finally {
     disposeHeartbeat();

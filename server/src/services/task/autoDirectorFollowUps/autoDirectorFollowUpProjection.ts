@@ -43,16 +43,19 @@ import type { AutoDirectorAutoApprovalRecordRow } from "./autoDirectorAutoApprov
 function resolveAutoApprovalRecordReason(checkpointType: string | null | undefined): {
   reason: AutoDirectorFollowUpReason;
   reasonLabel: string;
+  reasonLabelUiMessage: NonNullable<AutoDirectorFollowUpItem["reasonLabelUiMessage"]>;
 } {
   if (checkpointType === "replan_required") {
     return {
       reason: "auto_progress_running",
       reasonLabel: "重规划提醒已记录",
+      reasonLabelUiMessage: { key: "autoDirectorFollowUps:presentation.replanRecorded" },
     };
   }
   return {
     reason: "auto_approval_completed",
     reasonLabel: "最近自动通过",
+    reasonLabelUiMessage: { key: "autoDirectorFollowUps:presentation.reason.auto_approval_completed" },
   };
 }
 
@@ -330,6 +333,7 @@ export function projectFollowUpItem(
     reason: resolved.reason,
     section,
     reasonLabel: resolved.reasonLabel,
+    reasonLabelUiMessage: resolved.reasonLabelUiMessage,
     priority: resolved.priority,
     followUpSummary: buildFollowUpSummary(row, resolved),
     blockingReason: buildBlockingReason(row),
@@ -371,6 +375,7 @@ export function projectAutoApprovalRecordItem(
     reason: resolvedReason.reason,
     section: "auto_progress",
     reasonLabel: resolvedReason.reasonLabel,
+    reasonLabelUiMessage: resolvedReason.reasonLabelUiMessage,
     priority: "P2",
     followUpSummary: row.summary,
     blockingReason: null,
@@ -381,6 +386,7 @@ export function projectAutoApprovalRecordItem(
       code: "open_detail",
       kind: "navigation",
       label: "查看任务详情",
+      labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.taskDetails" },
       riskLevel: "low",
       requiresConfirm: false,
       targetUrl: `/tasks?kind=novel_workflow&id=${row.taskId}`,

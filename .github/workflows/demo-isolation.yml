@@ -1,0 +1,81 @@
+name: Demo isolation
+
+on:
+  pull_request:
+    branches: [beta, main]
+    paths:
+      - 'demo/**'
+      - 'server/**'
+      - 'client/**'
+      - 'shared/**'
+      - 'desktop/package.json'
+      - 'site/package.json'
+      - 'package.json'
+      - 'pnpm-*'
+      - '.npmrc'
+      - 'tsconfig.base.json'
+      - 'Dockerfile.demo*'
+      - '.github/workflows/demo-isolation.yml'
+  push:
+    branches: [beta]
+    paths:
+      - 'demo/**'
+      - 'server/**'
+      - 'client/**'
+      - 'shared/**'
+      - 'desktop/package.json'
+      - 'site/package.json'
+      - 'package.json'
+      - 'pnpm-*'
+      - '.npmrc'
+      - 'tsconfig.base.json'
+      - 'Dockerfile.demo*'
+      - '.github/workflows/demo-isolation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.6.0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Compile shared, SQLite API and Web client, then create a clean template
+        run: pnpm build:demo
+      - name: Verify public gateway, quota and sandbox lifecycle
+        run: pnpm test:demo
+      - name: Verify core server's Demo policy against the SQLite build
+        run: node --test server/tests/demoSandbox.test.js server/tests/demoSqliteBudget.test.js
+      - name: Build and smoke-test the release candidate image
+        run: |
+          docker build -f Dockerfile.demo --build-arg APP_COMMIT="$GITHUB_SHA" -t novel-demo:verify .
+          docker run --rm -i --network none --entrypoint node novel-demo:verify - <<'JS'
+          const assert = require('node:assert/strict');
+          const {startDemo} = require('./demo/src/start.cjs');
+          const {loadConfig} = require('./demo/src/config.cjs');
+          async function verify() {
+            const config = {...loadConfig({...process.env, DEMO_HOST:'127.0.0.1'}), port:0,
+              adminToken:'x'.repeat(32)};
+            const demo = await startDemo(config);
+            try {
+              const session = await fetch(demo.url + '/api/demo/sessions', {method:'POST', headers:{origin:demo.url}});
+              assert.equal(session.status, 201);
+              const cookie = session.headers.getSetCookie().find(c => c.startsWith('ai_novel_demo=')).split(';')[0];
+              const capabilities = await fetch(demo.url + '/api/runtime/capabilities', {headers:{cookie}});
+              assert.equal(capabilities.status, 200);
+              assert.equal((await capabilities.json()).data.features.visitorModelSettings, true);
+              const model = await fetch(demo.url + '/api/demo/model', {headers:{cookie}});
+              assert.equal(model.status, 200);
+              assert.equal((await model.json()).configured, false);
+            } finally { await demo.close(); }
+          }
+          verify().catch(error => { console.error(error); process.exitCode = 1; });
+          JS

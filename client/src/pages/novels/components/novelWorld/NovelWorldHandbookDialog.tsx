@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Link } from "react-router-dom";
 import { BookOpen, GitCompareArrows, GitFork, Library, Map, Network, Workflow } from "lucide-react";
 import type {
@@ -63,43 +64,43 @@ const ASSET_ICON_BY_TYPE: Record<NovelWorldAssetSummary["assetType"], typeof Boo
 function labelSourceType(sourceType: string | null | undefined): string {
   switch (sourceType) {
     case "imported":
-      return "来自世界库";
+      return uiI18n.t("presentation.fromTheWorldLibrary", {ns: "novelNovelWorld"});
     case "generated":
-      return "根据本书生成";
+      return uiI18n.t("presentation.generatedFromThisNovel", {ns: "novelNovelWorld"});
     case "manual":
-      return "自定义世界";
+      return uiI18n.t("presentation.customWorld", {ns: "novelNovelWorld"});
     default:
-      return "未设置";
+      return uiI18n.t("presentation.notSet", {ns: "novelNovelWorld"});
   }
 }
 
 function labelSyncDirection(direction: string | null | undefined): string {
   switch (direction) {
     case "push":
-      return "只推送到世界库";
+      return uiI18n.t("presentation.pushToTheLibraryOnly", {ns: "novelNovelWorld"});
     case "pull":
-      return "只从世界库拉取";
+      return uiI18n.t("presentation.pullFromTheLibraryOnly", {ns: "novelNovelWorld"});
     case "bidirectional":
-      return "可双向同步";
+      return uiI18n.t("presentation.twoWaySyncAvailable", {ns: "novelNovelWorld"});
     default:
-      return "不同步";
+      return uiI18n.t("presentation.noSync", {ns: "novelNovelWorld"});
   }
 }
 
 function sectionLabel(section: string): string {
   switch (section) {
     case "profile":
-      return "世界概要";
+      return uiI18n.t("presentation.worldOverview", {ns: "novelNovelWorld"});
     case "rules":
-      return "核心规则";
+      return uiI18n.t("presentation.coreRules", {ns: "novelNovelWorld"});
     case "factions":
-      return "阵营";
+      return uiI18n.t("presentation.factions", {ns: "novelNovelWorld"});
     case "forces":
-      return "势力";
+      return uiI18n.t("presentation.organizations", {ns: "novelNovelWorld"});
     case "locations":
-      return "地点";
+      return uiI18n.t("presentation.locations", {ns: "novelNovelWorld"});
     case "relations":
-      return "关系网络";
+      return uiI18n.t("presentation.relationships", {ns: "novelNovelWorld"});
     default:
       return section;
   }
@@ -107,32 +108,32 @@ function sectionLabel(section: string): string {
 
 function labelAssetStatus(status: string, hasRenderData: boolean): string {
   if (hasRenderData || status === "ready") {
-    return "可查看";
+    return uiI18n.t("presentation.availableToView", {ns: "novelNovelWorld"});
   }
   switch (status) {
     case "draft":
-      return "整理中";
+      return uiI18n.t("presentation.preparing", {ns: "novelNovelWorld"});
     case "archived":
-      return "已归档";
+      return uiI18n.t("presentation.archived", {ns: "novelNovelWorld"});
     default:
-      return "待生成";
+      return uiI18n.t("presentation.awaitingGeneration", {ns: "novelNovelWorld"});
   }
 }
 
 function assetReadinessHint(assetType: NovelWorldAssetSummary["assetType"]): string {
   switch (assetType) {
     case "map":
-      return "补足故事舞台和地点风险后，地图能呈现区域与冲突落点。";
+      return uiI18n.t("presentation.addStoryLocationsAndRisksToShowRegionsAnd", {ns: "novelNovelWorld"});
     case "faction_diagram":
-      return "补足主要势力、目标和压力后，图谱能呈现阵营关系。";
+      return uiI18n.t("presentation.addOrganizationsGoalsAndPressuresToShowFactionRelationships", {ns: "novelNovelWorld"});
     case "timeline":
-      return "补足核心冲突和共同后果后，时间线能呈现局势变化。";
+      return uiI18n.t("presentation.addCoreConflictsAndSharedConsequencesToShowChanges", {ns: "novelNovelWorld"});
     case "character_network":
-      return "补足势力归属和阵营压力后，角色关系会更贴合世界。";
+      return uiI18n.t("presentation.addOrganizationalTiesAndFactionPressuresToGroundCharacter", {ns: "novelNovelWorld"});
     case "power_system_tree":
-      return "补足核心规则、代价和边界后，体系树能避免变成等级表。";
+      return uiI18n.t("presentation.addCoreRulesCostsAndBoundariesSoTheSystem", {ns: "novelNovelWorld"});
     default:
-      return "先补世界手册，再整理可视化资产。";
+      return uiI18n.t("presentation.completeTheWorldHandbookBeforePreparingVisualAssets", {ns: "novelNovelWorld"});
   }
 }
 
@@ -153,6 +154,7 @@ function formatSyncTime(value: string | null | undefined): string | null {
 }
 
 function InlineMeta(props: { items: Array<string | null | undefined> }) {
+  useUiTranslation("novelNovelWorld");
   const items = props.items.filter((item): item is string => Boolean(item));
   if (!items.length) {
     return null;
@@ -161,6 +163,7 @@ function InlineMeta(props: { items: Array<string | null | undefined> }) {
 }
 
 function SectionTitle(props: { title: string; description?: string }) {
+  useUiTranslation("novelNovelWorld");
   return (
     <div>
       <div className="text-base font-semibold text-foreground">{props.title}</div>
@@ -170,6 +173,7 @@ function SectionTitle(props: { title: string; description?: string }) {
 }
 
 function EmptyLine(props: { children: string }) {
+  useUiTranslation("novelNovelWorld");
   return <div className="rounded-md border border-dashed border-border/70 px-3 py-2 text-sm text-muted-foreground">{props.children}</div>;
 }
 
@@ -178,23 +182,24 @@ function WorldOverviewTab(props: {
   handbook: NovelWorldHandbook | null;
   activeWorldName: string;
 }) {
+  useUiTranslation("novelNovelWorld");
   const { novelWorld, handbook } = props;
 
   return (
     <div className="space-y-8">
       <section>
-        <SectionTitle title="世界总览" description="这里展示本书世界的门面信息，帮助你判断它是否支撑当前故事。" />
+        <SectionTitle title={uiI18n.t("worldOverview", {ns: "novelNovelWorld"})} description={uiI18n.t("reviewTheWorldSMainFeaturesAndWhetherThey", {ns: "novelNovelWorld"})} />
         <div className="mt-4 rounded-2xl bg-muted/15 p-5">
           <div className="text-xs text-muted-foreground">
-            {novelWorld ? labelSourceType(novelWorld.sourceType) : "未设置来源"} · {novelWorld?.hasStorySlice ? "写作范围已整理" : "等待整理写作范围"}
+            {novelWorld ? labelSourceType(novelWorld.sourceType) : uiI18n.t("noSourceSelected", {ns: "novelNovelWorld"})} · {novelWorld?.hasStorySlice ? uiI18n.t("writingScopePrepared", {ns: "novelNovelWorld"}) : uiI18n.t("waitingToPrepareTheWritingScope", {ns: "novelNovelWorld"})}
           </div>
           <div className="mt-2 text-2xl font-semibold text-foreground">{props.activeWorldName}</div>
           <div className="mt-3 max-w-4xl text-base leading-8 text-muted-foreground">
-            {handbook?.summary ?? novelWorld?.coverSummary ?? "这本书的世界正在准备中。"}
+            {handbook?.summary ?? novelWorld?.coverSummary ?? uiI18n.t("thisNovelSWorldIsBeingPrepared", {ns: "novelNovelWorld"})}
           </div>
           <InlineMeta items={[
-            handbook?.identity ? `身份：${handbook.identity}` : null,
-            handbook?.tone ? `气质：${handbook.tone}` : null,
+            handbook?.identity ? uiI18n.t("presentation.identity", {ns: "novelNovelWorld", value: handbook.identity}) : null,
+            handbook?.tone ? uiI18n.t("presentation.tone", {ns: "novelNovelWorld", value: handbook.tone}) : null,
             ...(handbook?.themes.slice(0, 4) ?? []),
           ]} />
         </div>
@@ -202,7 +207,7 @@ function WorldOverviewTab(props: {
 
       <section className="grid gap-5 lg:grid-cols-2">
         <div>
-          <SectionTitle title="主要势力" />
+          <SectionTitle title={uiI18n.t("majorOrganizations", {ns: "novelNovelWorld"})} />
           <div className="mt-3 space-y-3">
             {(handbook?.forces.length ? handbook.forces : handbook?.factions ?? []).slice(0, 8).map((item) => (
               <div key={item.name} className="border-t border-border/50 pt-3 text-sm">
@@ -215,22 +220,22 @@ function WorldOverviewTab(props: {
                 </div>
               </div>
             ))}
-            {(!handbook || (handbook.forces.length === 0 && handbook.factions.length === 0)) ? <EmptyLine>还没有明确的势力。</EmptyLine> : null}
+            {(!handbook || (handbook.forces.length === 0 && handbook.factions.length === 0)) ? <EmptyLine>{uiI18n.t("noOrganizationsDefinedYet", {ns: "novelNovelWorld"})}</EmptyLine> : null}
           </div>
         </div>
         <div>
-          <SectionTitle title="故事舞台" />
+          <SectionTitle title={uiI18n.t("storyLocations", {ns: "novelNovelWorld"})} />
           <div className="mt-3 space-y-3">
             {handbook?.locations.slice(0, 8).map((location) => (
               <div key={location.name} className="border-t border-border/50 pt-3 text-sm">
                 <div className="font-medium text-foreground">{location.name}</div>
                 <div className="mt-1 leading-6 text-muted-foreground">
-                  {location.narrativeFunction || location.summary || "暂无说明"}
-                  {location.risk ? ` · 风险：${location.risk}` : null}
+                  {location.narrativeFunction || location.summary || uiI18n.t("noDescriptionYet", {ns: "novelNovelWorld"})}
+                  {location.risk ? (" " + uiI18n.t("risk", {ns: "novelNovelWorld", risk: uiTextValue((location.risk), "template")})) : null}
                 </div>
               </div>
             ))}
-            {!handbook?.locations.length ? <EmptyLine>还没有明确的故事舞台。</EmptyLine> : null}
+            {!handbook?.locations.length ? <EmptyLine>{uiI18n.t("noStoryLocationsDefinedYet", {ns: "novelNovelWorld"})}</EmptyLine> : null}
           </div>
         </div>
       </section>
@@ -239,32 +244,33 @@ function WorldOverviewTab(props: {
 }
 
 function RulesTab(props: { handbook: NovelWorldHandbook | null }) {
+  useUiTranslation("novelNovelWorld");
   const handbook = props.handbook;
 
   return (
     <div className="space-y-8">
       <section>
-        <SectionTitle title="规则与代价" description="章节生成会优先遵守这些硬规则，避免临时发明不一致的设定。" />
+        <SectionTitle title={uiI18n.t("rulesAndCosts", {ns: "novelNovelWorld"})} description={uiI18n.t("chapterGenerationFollowsTheseCoreRulesToKeepThe", {ns: "novelNovelWorld"})} />
         <div className="mt-4 space-y-4">
           {handbook?.coreRules.length ? handbook.coreRules.map((rule) => (
             <div key={`${rule.name}-${rule.summary}`} className="border-t border-border/60 pt-4">
               <div className="text-sm font-medium text-foreground">{rule.name}</div>
-              <div className="mt-1 text-sm leading-6 text-muted-foreground">{rule.summary || "暂无说明"}</div>
+              <div className="mt-1 text-sm leading-6 text-muted-foreground">{rule.summary || uiI18n.t("noDescriptionYet", {ns: "novelNovelWorld"})}</div>
               <InlineMeta items={[
-                rule.cost ? `代价：${rule.cost}` : null,
-                rule.boundary ? `边界：${rule.boundary}` : null,
+                    rule.cost ? uiI18n.t("presentation.cost", {ns: "novelNovelWorld", value: rule.cost}) : null,
+                    rule.boundary ? uiI18n.t("presentation.boundary", {ns: "novelNovelWorld", value: rule.boundary}) : null,
               ]} />
             </div>
-          )) : <EmptyLine>还没有明确的核心规则。</EmptyLine>}
+          )) : <EmptyLine>{uiI18n.t("noCoreRulesDefinedYet", {ns: "novelNovelWorld"})}</EmptyLine>}
         </div>
       </section>
 
       <section>
-        <SectionTitle title="关键张力" description="这些长期矛盾会帮助大纲和章节保持世界压力。" />
+        <SectionTitle title={uiI18n.t("coreTensions", {ns: "novelNovelWorld"})} description={uiI18n.t("theseOngoingConflictsSustainPressureAcrossTheOutlineAnd", {ns: "novelNovelWorld"})} />
         <div className="mt-3 space-y-2 text-sm leading-6 text-muted-foreground">
           {handbook?.tensions.length ? handbook.tensions.map((tension) => (
             <div key={tension} className="border-t border-border/50 pt-2">{tension}</div>
-          )) : <EmptyLine>还没有明确的长期矛盾。</EmptyLine>}
+          )) : <EmptyLine>{uiI18n.t("noOngoingConflictsDefinedYet", {ns: "novelNovelWorld"})}</EmptyLine>}
         </div>
       </section>
     </div>
@@ -272,17 +278,18 @@ function RulesTab(props: { handbook: NovelWorldHandbook | null }) {
 }
 
 function GuidanceTab(props: { handbook: NovelWorldHandbook | null }) {
+  useUiTranslation("novelNovelWorld");
   const guidance = props.handbook?.generationGuidance ?? null;
   const groups = [
-    { title: "角色身份边界", items: guidance?.characterUses ?? [] },
-    { title: "故事范围线索", items: guidance?.outlineUses ?? [] },
-    { title: "场景规则约束", items: guidance?.chapterUses ?? [] },
-    { title: "需要避开的越界", items: guidance?.avoidUses ?? [] },
+    { title: uiI18n.t("presentation.characterIdentityBoundaries", {ns: "novelNovelWorld"}), items: guidance?.characterUses ?? [] },
+    { title: uiI18n.t("presentation.storyScopeClues", {ns: "novelNovelWorld"}), items: guidance?.outlineUses ?? [] },
+    { title: uiI18n.t("presentation.sceneRulesAndConstraints", {ns: "novelNovelWorld"}), items: guidance?.chapterUses ?? [] },
+    { title: uiI18n.t("presentation.boundariesToAvoidCrossing", {ns: "novelNovelWorld"}), items: guidance?.avoidUses ?? [] },
   ];
 
   return (
     <div className="space-y-6">
-      <SectionTitle title="生成约束" description="这些内容解释本书世界会怎样进入角色、大纲和章节生成。" />
+      <SectionTitle title={uiI18n.t("generationConstraints", {ns: "novelNovelWorld"})} description={uiI18n.t("seeHowThisWorldGuidesCharacterOutlineAndChapter", {ns: "novelNovelWorld"})} />
       <div className="grid gap-4 md:grid-cols-2">
         {groups.map((group) => (
           <section key={group.title} className="rounded-xl bg-muted/15 p-4">
@@ -291,7 +298,7 @@ function GuidanceTab(props: { handbook: NovelWorldHandbook | null }) {
               {group.items.length > 0 ? group.items.slice(0, 6).map((item) => (
                 <div key={item} className="text-sm leading-6 text-muted-foreground">{item}</div>
               )) : (
-                <div className="text-sm leading-6 text-muted-foreground">暂无明确提示。</div>
+                <div className="text-sm leading-6 text-muted-foreground">{uiI18n.t("noGuidanceYet", {ns: "novelNovelWorld"})}</div>
               )}
             </div>
           </section>
@@ -302,9 +309,10 @@ function GuidanceTab(props: { handbook: NovelWorldHandbook | null }) {
 }
 
 function AssetsPanel(props: { worldAssets: NovelWorldAssetSummary[] }) {
+  useUiTranslation("novelNovelWorld");
   return (
     <section>
-      <SectionTitle title="世界资产" description="地图、势力图谱、时间线和体系树用于帮助你看见世界，不是章节生成的唯一来源。" />
+      <SectionTitle title={uiI18n.t("worldAssets", {ns: "novelNovelWorld"})} description={uiI18n.t("mapsOrganizationGraphsTimelinesAndSystemTreesHelpYou", {ns: "novelNovelWorld"})} />
       {props.worldAssets.length > 0 ? (
         <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           {props.worldAssets.map((asset) => {
@@ -324,7 +332,7 @@ function AssetsPanel(props: { worldAssets: NovelWorldAssetSummary[] }) {
         </div>
       ) : (
         <div className="mt-3">
-          <EmptyLine>世界资产入口会随本书世界手册一起整理。</EmptyLine>
+          <EmptyLine>{uiI18n.t("worldAssetLinksWillBePreparedWithThisNovel", {ns: "novelNovelWorld"})}</EmptyLine>
         </div>
       )}
     </section>
@@ -335,6 +343,7 @@ function SyncPanel(props: Pick<NovelWorldHandbookDialogProps,
   "novelWorld" | "syncDiff" | "syncHistory" | "isLoadingSyncDiff" | "isSyncing" |
   "selectedSyncSections" | "onSelectedSyncSectionsChange" | "onSync"
 >) {
+  useUiTranslation("novelNovelWorld");
   const { novelWorld, syncDiff } = props;
   const hasSyncDiff = Boolean(syncDiff?.differences.length);
   const effectiveSyncSections = props.selectedSyncSections && props.selectedSyncSections.length > 0
@@ -349,28 +358,28 @@ function SyncPanel(props: Pick<NovelWorldHandbookDialogProps,
   return (
     <section id="novel-world-sync">
       <SectionTitle
-        title="同步管理"
-        description="先看本书世界和世界库样本差在哪里，再选择要同步的分区。系统不会自动覆盖两边内容。"
+        title={uiI18n.t("syncManagement", {ns: "novelNovelWorld"})}
+        description={uiI18n.t("reviewDifferencesBetweenThisNovelSWorldAndThe", {ns: "novelNovelWorld"})}
       />
       <div className="mt-4 grid gap-3 md:grid-cols-3">
         <div className="rounded-xl bg-muted/15 p-3">
-          <div className="text-xs text-muted-foreground">差异检查</div>
+          <div className="text-xs text-muted-foreground">{uiI18n.t("differenceCheck", {ns: "novelNovelWorld"})}</div>
           <div className="mt-1 text-sm font-medium text-foreground">
-            {props.isLoadingSyncDiff ? "检查中" : syncDiff ? "检查完成" : "等待检查"}
+            {props.isLoadingSyncDiff ? uiI18n.t("checking", {ns: "novelNovelWorld"}) : syncDiff ? uiI18n.t("checkComplete", {ns: "novelNovelWorld"}) : uiI18n.t("waitingForACheck", {ns: "novelNovelWorld"})}
           </div>
           <div className="mt-1 text-xs leading-5 text-muted-foreground">
-            {syncDiff?.differenceCount ? `${syncDiff.differenceCount} 个分区存在差异。` : syncDiff ? "没有发现需要处理的分区差异。" : "打开本书世界时会读取差异摘要。"}
+            {syncDiff?.differenceCount ? uiI18n.t("sectionsWithDifferences", {ns: "novelNovelWorld", differenceCount: uiTextValue((syncDiff.differenceCount), "template")}) : syncDiff ? uiI18n.t("noSectionDifferencesNeedAttention", {ns: "novelNovelWorld"}) : uiI18n.t("aDifferenceSummaryLoadsWhenYouOpenThisNovel", {ns: "novelNovelWorld"})}
           </div>
         </div>
         <div className="rounded-xl bg-muted/15 p-3">
-          <div className="text-xs text-muted-foreground">选择分区</div>
-          <div className="mt-1 text-sm font-medium text-foreground">{hasSyncDiff ? `${selectedSectionCount} 个分区` : "无需选择"}</div>
-          <div className="mt-1 text-xs leading-5 text-muted-foreground">只同步你确认过的概要、规则、势力、地点或关系网络。</div>
+          <div className="text-xs text-muted-foreground">{uiI18n.t("chooseSections", {ns: "novelNovelWorld"})}</div>
+          <div className="mt-1 text-sm font-medium text-foreground">{hasSyncDiff ? uiI18n.t("selectedSections", {ns: "novelNovelWorld", selectedSectionCount: uiTextValue((selectedSectionCount), "template")}) : uiI18n.t("noSelectionNeeded", {ns: "novelNovelWorld"})}</div>
+          <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("syncOnlyTheOverviewRulesOrganizationsLocationsOrRelationships", {ns: "novelNovelWorld"})}</div>
         </div>
         <div className="rounded-xl bg-muted/15 p-3">
-          <div className="text-xs text-muted-foreground">手动同步</div>
-          <div className="mt-1 text-sm font-medium text-foreground">{novelWorld.syncEnabled ? labelSyncDirection(novelWorld.syncDirection) : "独立副本"}</div>
-          <div className="mt-1 text-xs leading-5 text-muted-foreground">推送会改世界库样本；拉取会改本书世界副本。</div>
+          <div className="text-xs text-muted-foreground">{uiI18n.t("manualSync", {ns: "novelNovelWorld"})}</div>
+          <div className="mt-1 text-sm font-medium text-foreground">{novelWorld.syncEnabled ? labelSyncDirection(novelWorld.syncDirection) : uiI18n.t("independentCopy", {ns: "novelNovelWorld"})}</div>
+          <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("pushingUpdatesTheLibrarySamplePullingUpdatesThisNovel", {ns: "novelNovelWorld"})}</div>
         </div>
       </div>
 
@@ -381,14 +390,12 @@ function SyncPanel(props: Pick<NovelWorldHandbookDialogProps,
       ) : null}
 
       {!novelWorld.syncEnabled ? (
-        <div className="mt-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-          本书世界会作为独立副本使用。需要同步时，可以手动推送本书世界或拉取世界库内容。
-        </div>
+        <div className="mt-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground">{uiI18n.t("thisNovelUsesAnIndependentWorldCopyPushIts", {ns: "novelNovelWorld"})}</div>
       ) : null}
 
       {syncDiff?.canSync === false ? (
         <div className="mt-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-          {syncDiff.reason ?? "暂无法同步。"}
+          {syncDiff.reason ?? uiI18n.t("syncIsUnavailable", {ns: "novelNovelWorld"})}
         </div>
       ) : syncDiff?.differences.length ? (
         <div className="mt-4 space-y-3">
@@ -420,37 +427,33 @@ function SyncPanel(props: Pick<NovelWorldHandbookDialogProps,
           </div>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" disabled={props.isSyncing || !effectiveSyncSections?.length} onClick={() => props.onSync({ direction: "pull", sections: effectiveSyncSections })}>
-              {props.isSyncing ? "同步中..." : "拉取世界库更新"}
+              {props.isSyncing ? uiI18n.t("syncing", {ns: "novelNovelWorld"}) : uiI18n.t("pullLibraryUpdates", {ns: "novelNovelWorld"})}
             </Button>
             <Button type="button" variant="secondary" disabled={props.isSyncing || !effectiveSyncSections?.length} onClick={() => props.onSync({ direction: "push", sections: effectiveSyncSections })}>
-              {props.isSyncing ? "同步中..." : "推送本书修改"}
+              {props.isSyncing ? uiI18n.t("syncing", {ns: "novelNovelWorld"}) : uiI18n.t("pushThisNovelSChanges", {ns: "novelNovelWorld"})}
             </Button>
-            <Button type="button" variant="outline" disabled={props.isSyncing} onClick={() => props.onSync({ direction: "none" })}>
-              关闭同步
-            </Button>
+            <Button type="button" variant="outline" disabled={props.isSyncing} onClick={() => props.onSync({ direction: "none" })}>{uiI18n.t("disableSync", {ns: "novelNovelWorld"})}</Button>
           </div>
         </div>
       ) : !novelWorld.syncEnabled ? (
         <div className="mt-3 flex flex-wrap gap-2">
           <Button type="button" variant="outline" disabled={props.isSyncing} onClick={() => props.onSync({ direction: "pull" })}>
-            {props.isSyncing ? "同步中..." : "拉取世界库内容"}
+            {props.isSyncing ? uiI18n.t("syncing", {ns: "novelNovelWorld"}) : uiI18n.t("pullLibraryContent", {ns: "novelNovelWorld"})}
           </Button>
           <Button type="button" variant="secondary" disabled={props.isSyncing} onClick={() => props.onSync({ direction: "push" })}>
-            {props.isSyncing ? "同步中..." : "推送本书世界"}
+            {props.isSyncing ? uiI18n.t("syncing", {ns: "novelNovelWorld"}) : uiI18n.t("pushThisNovelSWorld", {ns: "novelNovelWorld"})}
           </Button>
         </div>
       ) : (
-        <div className="mt-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-          本书世界和世界库样本保持一致。
-        </div>
+        <div className="mt-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground">{uiI18n.t("thisNovelSWorldMatchesTheLibrarySample", {ns: "novelNovelWorld"})}</div>
       )}
 
       {props.syncHistory.length > 0 ? (
-        <DetailDisclosure title="最近同步" description="查看最近几次主动同步记录。" className="mt-4">
+        <DetailDisclosure title={uiI18n.t("recentSyncs", {ns: "novelNovelWorld"})} description={uiI18n.t("reviewRecentManualSyncRecords", {ns: "novelNovelWorld"})} className="mt-4">
           <div className="space-y-2">
             {props.syncHistory.map((record) => (
               <div key={record.id} className="text-xs leading-5 text-muted-foreground">
-                <span className="font-medium text-foreground">{record.direction === "pull" ? "拉取" : "推送"}</span>
+                <span className="font-medium text-foreground">{record.direction === "pull" ? uiI18n.t("pull", {ns: "novelNovelWorld"}) : uiI18n.t("push", {ns: "novelNovelWorld"})}</span>
                 <span> · {formatSyncTime(record.createdAt) ?? record.createdAt}</span>
                 {record.syncedSections.length > 0 ? <span> · {record.syncedSections.map(sectionLabel).join("、")}</span> : null}
                 {record.diffSummary ? <span className="block">{record.diffSummary}</span> : null}
@@ -467,28 +470,27 @@ function SourceAndLibraryPanel(props: Pick<NovelWorldHandbookDialogProps,
   "novelWorld" | "worldOptions" | "selectedWorldId" | "isImporting" | "isGenerating" |
   "isCreatingManual" | "isSavingToLibrary" | "onImport" | "onCreateManual" | "onGenerate" | "onSaveToLibrary"
 >) {
+  useUiTranslation("novelNovelWorld");
   return (
     <section>
-      <SectionTitle title="来源与世界库" description="从世界库导入、根据本书生成，或保存本书世界作为可复用样本。" />
+      <SectionTitle title={uiI18n.t("sourceAndWorldLibrary", {ns: "novelNovelWorld"})} description={uiI18n.t("importFromTheWorldLibraryGenerateFromThisNovel", {ns: "novelNovelWorld"})} />
       {props.novelWorld && !props.novelWorld.sourceWorldId ? (
         <div className="mt-4 flex flex-col gap-3 rounded-xl bg-muted/15 p-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <div className="text-sm font-medium text-foreground">保存到世界库</div>
-            <div className="mt-1 text-sm leading-6 text-muted-foreground">
-              把本书世界保存为可复用样本，后续可以推送本书修改或拉取世界库内容。
-            </div>
+            <div className="text-sm font-medium text-foreground">{uiI18n.t("saveToWorldLibrary", {ns: "novelNovelWorld"})}</div>
+            <div className="mt-1 text-sm leading-6 text-muted-foreground">{uiI18n.t("saveThisWorldAsAReusableSampleYouCan", {ns: "novelNovelWorld"})}</div>
           </div>
           <Button type="button" variant="secondary" disabled={props.isSavingToLibrary} onClick={() => props.onSaveToLibrary()}>
             <Library className="size-4" />
-            {props.isSavingToLibrary ? "保存中..." : "保存到世界库"}
+            {props.isSavingToLibrary ? uiI18n.t("savingEllipsis", {ns: "novelNovelWorld"}) : uiI18n.t("saveToWorldLibrary", {ns: "novelNovelWorld"})}
           </Button>
         </div>
       ) : null}
 
       <DetailDisclosure
-        title="选择或更换本书世界来源"
-        description="从世界库导入、根据本书生成，或先创建一个自定义世界骨架。"
-        meta={props.novelWorld ? "按需更换" : "待选择"}
+        title={uiI18n.t("chooseOrChangeThisNovelSWorldSource", {ns: "novelNovelWorld"})}
+        description={uiI18n.t("importFromTheLibraryGenerateFromThisNovelOr", {ns: "novelNovelWorld"})}
+        meta={props.novelWorld ? uiI18n.t("presentation.changeWhenNeeded", {ns: "novelNovelWorld"}) : uiI18n.t("presentation.awaitingSelection", {ns: "novelNovelWorld"})}
         defaultOpen={!props.novelWorld}
         className="mt-4"
       >
@@ -510,11 +512,12 @@ function SourceAndLibraryPanel(props: Pick<NovelWorldHandbookDialogProps,
 }
 
 export function NovelWorldHandbookDialog(props: NovelWorldHandbookDialogProps) {
+  useUiTranslation("novelNovelWorld");
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <AppDialogContent
         title={props.activeWorldName}
-        description="查看本书世界手册、生成约束和使用范围。这里的内容会服务角色、大纲和章节生成。"
+        description={uiI18n.t("reviewThisNovelSWorldHandbookConstraintsAndScope", {ns: "novelNovelWorld"})}
         className="h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] xl:max-w-7xl"
         bodyClassName="overflow-hidden p-0"
       >
@@ -524,11 +527,11 @@ export function NovelWorldHandbookDialog(props: NovelWorldHandbookDialogProps) {
             "lg:flex lg:flex-col lg:items-stretch lg:overflow-visible lg:border-b-0 lg:border-r",
           )}>
             {[
-              ["overview", "世界总览"],
-              ["rules", "规则与张力"],
-              ["guidance", "生成约束"],
-              ["usage", "使用范围"],
-              ["sync", "同步与资产"],
+              ["overview", uiI18n.t("presentation.worldOverviewTab", {ns: "novelNovelWorld"})],
+              ["rules", uiI18n.t("presentation.rulesAndTensions", {ns: "novelNovelWorld"})],
+              ["guidance", uiI18n.t("presentation.generationConstraints", {ns: "novelNovelWorld"})],
+              ["usage", uiI18n.t("presentation.usageScope", {ns: "novelNovelWorld"})],
+              ["sync", uiI18n.t("presentation.syncAndAssets", {ns: "novelNovelWorld"})],
             ].map(([value, label]) => (
               <TabsTrigger key={value} value={value} className="justify-start data-[state=active]:bg-muted">
                 {label}
@@ -551,7 +554,7 @@ export function NovelWorldHandbookDialog(props: NovelWorldHandbookDialogProps) {
             <TabsContent value="sync" className="mt-0 space-y-8">
               {props.novelWorld?.sourceWorldId ? (
                 <Button asChild size="sm" variant="outline">
-                  <Link to={`/worlds/${props.novelWorld.sourceWorldId}/workspace`}>打开来源世界手册</Link>
+                  <Link to={`/worlds/${props.novelWorld.sourceWorldId}/workspace`}>{uiI18n.t("openTheSourceWorldHandbook", {ns: "novelNovelWorld"})}</Link>
                 </Button>
               ) : null}
               <AssetsPanel worldAssets={props.worldAssets} />

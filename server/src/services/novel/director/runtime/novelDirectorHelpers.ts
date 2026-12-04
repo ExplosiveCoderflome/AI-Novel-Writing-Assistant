@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { randomUUID } from "node:crypto";
 import type { CreativeCarryoverContract } from "@ai-novel/shared/types/creativeCarryoverContract";
 import type {
@@ -281,6 +282,7 @@ export async function enhanceCandidateTitles(
       selectionMode: "primary",
       brief: buildCandidateTitleBrief(candidate, context, options),
       genreId: context.request.genreId ?? null,
+      writingLanguage: context.request.writingLanguage,
       count: 4,
       provider: context.options.provider,
       model: context.options.model,
@@ -506,6 +508,7 @@ export function buildWorkflowSeedPayload(
     secondaryStoryModeId: input.secondaryStoryModeId ?? "",
     worldId: input.worldId ?? "",
     worldSetupMode: input.worldId ? "auto_generate" : input.worldSetupMode ?? "auto_generate",
+    writingLanguage: normalizeWritingLanguage(input.writingLanguage),
     writingMode: input.writingMode ?? "original",
     projectMode: input.projectMode ?? "co_pilot",
     readerChannelPreference: input.readerChannelPreference ?? "ai_judge",
@@ -550,6 +553,7 @@ export function buildWorkflowSeedPayload(
     secondaryStoryModeId: basicForm.secondaryStoryModeId || null,
     worldId: basicForm.worldId || null,
     worldSetupMode: basicForm.worldId ? undefined : basicForm.worldSetupMode,
+    writingLanguage: basicForm.writingLanguage,
     writingMode: basicForm.writingMode,
     projectMode: basicForm.projectMode,
     readerChannelPreference: basicForm.readerChannelPreference,
@@ -615,7 +619,7 @@ export function buildDirectorWorkflowSeedPayload(
       id: input.batchId,
       round: input.round,
     },
-    directorInput: input,
+    directorInput: {...input, writingLanguage: normalizeWritingLanguage(input.writingLanguage)},
     ...extra,
     candidateStage: nextCandidateStage,
   });

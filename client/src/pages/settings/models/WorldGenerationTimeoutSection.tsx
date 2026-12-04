@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -18,6 +20,7 @@ function toMinutes(value: number | undefined, fallback: number): number {
 }
 
 export function WorldGenerationTimeoutSection() {
+  useUiTranslation("settingsPages");
   const queryClient = useQueryClient();
   const [minutes, setMinutes] = useState("2");
   const [feedback, setFeedback] = useState("");
@@ -55,14 +58,12 @@ export function WorldGenerationTimeoutSection() {
   return (
     <section className="space-y-3" aria-labelledby="world-generation-timeout-title">
       <div className="space-y-1">
-        <h2 id="world-generation-timeout-title" className="text-base font-medium">单次生成最长等待</h2>
-        <p className="text-sm text-muted-foreground">
-          本地模型较慢时，可以调高世界观生成的单次等待。云端模型保持 2 分钟即可。保存后，下一次世界观生成按这个时间等待。失败后系统可能再自动试一次。
-        </p>
+        <h2 id="world-generation-timeout-title" className="text-base font-medium">{uiI18n.t("maximumWaitPerGeneration", {ns: "settingsPages"})}</h2>
+        <p className="text-sm text-muted-foreground">{uiI18n.t("increaseTheWaitForWorldGenerationWhenUsingA", {ns: "settingsPages"})}</p>
       </div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <label className="space-y-1 text-sm">
-          <span>等待时间（分钟）</span>
+          <span>{uiI18n.t("waitTimeMinutes", {ns: "settingsPages"})}</span>
           <Input
             type="number"
             min={minMinutes}
@@ -81,13 +82,13 @@ export function WorldGenerationTimeoutSection() {
           onClick={() => saveMutation.mutate(parsedMinutes)}
           disabled={settingsQuery.isLoading || saveMutation.isPending || !isValidTimeout}
         >
-          {saveMutation.isPending ? "保存中..." : "保存"}
+          {saveMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "settingsPages"}) : uiI18n.t("saveButton", {ns: "settingsPages"})}
         </Button>
       </div>
       {!isValidTimeout ? (
-        <p className="text-sm text-amber-700">请输入 {minMinutes} 到 {maxMinutes} 分钟之间的整数。</p>
+        <p className="text-sm text-amber-700"><UiText namespace="settingsPages" messageKey="enterAWholeNumberOfMinutesFromTo" values={{minMinutes: (minMinutes), maxMinutes: (maxMinutes)}} /></p>
       ) : (
-        <p className="text-sm text-muted-foreground">可设置 {minMinutes} 到 {maxMinutes} 分钟。</p>
+        <p className="text-sm text-muted-foreground"><UiText namespace="settingsPages" messageKey="allowedMinutesTo" values={{minMinutes: (minMinutes), maxMinutes: (maxMinutes)}} /></p>
       )}
       {feedback ? <p className="text-sm text-muted-foreground">{feedback}</p> : null}
     </section>

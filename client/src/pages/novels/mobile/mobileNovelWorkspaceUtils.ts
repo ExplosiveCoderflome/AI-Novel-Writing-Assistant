@@ -1,3 +1,4 @@
+import {i18n as uiI18n} from "@/i18n";
 import type { NovelWorkspaceTab } from "../novelWorkspaceNavigation";
 import type { NovelEditViewProps } from "../components/NovelEditView.types";
 
@@ -14,10 +15,10 @@ export function getMobileNovelWorkspaceStatusText(input: {
   workflowLabel: string;
 }): string {
   if (input.activeLabel === input.workflowLabel) {
-    return `当前步骤：${input.activeLabel}`;
+    return uiI18n.t("currentWorkspaceStep", {ns: "mobile", label: input.activeLabel});
   }
 
-  return `当前步骤：${input.activeLabel} · 流程推荐：${input.workflowLabel}`;
+  return uiI18n.t("currentAndRecommendedSteps", {ns: "mobile", activeLabel: input.activeLabel, workflowLabel: input.workflowLabel});
 }
 
 export function getMobileNovelSaveState(
@@ -28,16 +29,16 @@ export function getMobileNovelSaveState(
     case "basic":
       return {
         visible: true,
-        label: "保存基本信息",
-        savingLabel: "保存中...",
+        label: uiI18n.t("saveBasicInfo", {ns: "mobile"}),
+        savingLabel: uiI18n.t("savingWorkspace", {ns: "mobile"}),
         isSaving: props.basicTab.isSaving,
         onSave: props.basicTab.onSave,
       };
     case "story_macro":
       return {
         visible: true,
-        label: "保存故事规划",
-        savingLabel: "保存中...",
+        label: uiI18n.t("saveStoryPlan", {ns: "mobile"}),
+        savingLabel: uiI18n.t("savingWorkspace", {ns: "mobile"}),
         isSaving: props.storyMacroTab.isSaving,
         onSave: props.storyMacroTab.onSaveEdits,
       };
@@ -52,24 +53,24 @@ export function getMobileNovelSaveState(
     case "character":
       return {
         visible: true,
-        label: "保存角色",
-        savingLabel: "保存中...",
+        label: uiI18n.t("saveCharacters", {ns: "mobile"}),
+        savingLabel: uiI18n.t("savingWorkspace", {ns: "mobile"}),
         isSaving: props.characterTab.isSavingCharacter,
         onSave: props.characterTab.onSaveCharacter,
       };
     case "outline":
       return {
         visible: true,
-        label: "保存卷工作区",
-        savingLabel: "保存中...",
+        label: uiI18n.t("saveVolumeWorkspace", {ns: "mobile"}),
+        savingLabel: uiI18n.t("savingWorkspace", {ns: "mobile"}),
         isSaving: props.outlineTab.isSaving,
         onSave: props.outlineTab.onSave,
       };
     case "structured":
       return {
         visible: true,
-        label: "保存拆章",
-        savingLabel: "保存中...",
+        label: uiI18n.t("saveChapterPlan", {ns: "mobile"}),
+        savingLabel: uiI18n.t("savingWorkspace", {ns: "mobile"}),
         isSaving: props.structuredTab.isSaving,
         onSave: props.structuredTab.onSave,
       };

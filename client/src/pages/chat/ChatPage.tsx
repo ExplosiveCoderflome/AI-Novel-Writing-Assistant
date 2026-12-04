@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -93,6 +95,7 @@ function stepTitle(step: AgentStep): string {
 }
 
 export default function ChatPage() {
+  useUiTranslation("chat");
   const [searchParams, setSearchParams] = useSearchParams();
   const runIdFromUrl = searchParams.get("runId")?.trim() ?? "";
   const novelIdFromUrl = searchParams.get("novelId")?.trim() ?? "";
@@ -467,16 +470,14 @@ export default function ChatPage() {
 
   return (
     <WorkspaceColumns layoutId="chat" className="grid min-h-[70vh] gap-4 lg:workspace-split"
-      left={{ label: "调整会话列表宽度", initial: "240px", min: 144 }}
-      right={{ label: "调整运行详情宽度", initial: "360px", min: 212 }}>
+      left={{ label: uiI18n.t("completion.chatListWidth", { ns: "layout" }), initial: "240px", min: 144 }}
+      right={{ label: uiI18n.t("completion.runDetailsWidth", { ns: "layout" }), initial: "360px", min: 212 }}>
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">会话列表</CardTitle>
+          <CardTitle className="text-base">{uiI18n.t("sessionList", {ns: "chat"})}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
-          <Button className="w-full" onClick={() => void chatStore.createSession("新对话")}>
-            新建对话
-          </Button>
+          <Button className="w-full" onClick={() => void chatStore.createSession("新对话")}>{uiI18n.t("newConversation", {ns: "chat"})}</Button>
           <div className="space-y-1">
             {chatStore.sessions.map((session) => (
               <button
@@ -489,9 +490,7 @@ export default function ChatPage() {
               >
                 <div>{session.title}</div>
                 {session.latestRunId ? (
-                  <div className="text-[11px] text-muted-foreground">
-                    运行: {session.latestRunId.slice(0, 8)} · {session.runIds?.length ?? 1}条
-                  </div>
+                  <div className="text-[11px] text-muted-foreground"><UiText namespace="chat" messageKey="runSummary" values={{value1: (session.latestRunId.slice(0, 8)), value2: (session.runIds?.length ?? 1)}} /></div>
                 ) : null}
               </button>
             ))}
@@ -502,7 +501,7 @@ export default function ChatPage() {
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
           <div className="space-y-1">
-            <CardTitle className="text-base">对话消息</CardTitle>
+            <CardTitle className="text-base">{uiI18n.t("conversationMessages", {ns: "chat"})}</CardTitle>
             {headerRunMessage ? (
               <div className="text-xs text-slate-500">{headerRunMessage}</div>
             ) : null}

@@ -11,10 +11,10 @@ test("大纲开书入口使用独立预览路由并在移动端隐藏", async ()
     read("../src/pages/outlines/openBook/OutlineOpenBookPage.tsx"),
   ]);
   assert.match(workspace, /useIsMobileViewport/);
-  assert.match(workspace, /按这份大纲开书/);
+  assert.match(workspace, /"startBookFromOutline"/);
   assert.match(workspace, /bindingQuery\.isSuccess/);
   assert.match(router, /outlines\/:id\/open-book/);
-  assert.match(page, /请在电脑端确认大纲并开书/);
+  assert.match(page, /"confirmOutlineOnDesktop"/);
 });
 
 test("开书请求遵循共享合同并冻结保存修订", async () => {
@@ -27,10 +27,10 @@ test("开书请求遵循共享合同并冻结保存修订", async () => {
   assert.match(page, /volumeQuotas:quotas/);
   assert.match(page, /requestHash:hash/);
   assert.match(page, /preview\.variables/);
-  assert.match(page, /待采纳的 AI 建议不会进入这次开书/);
+  assert.match(page, /"unsavedAndSuggestionsExcluded"/);
   assert.match(page, /unsaved/);
   assert.match(page, /getOutlineRevision\(id, revisionId\)/);
-  assert.match(page, /不会自动调用模型或生成正文/);
+  assert.match(page, /"noAutoModelCall"/);
 });
 
 test("绑定查询直接保留 200/null，项目404不冒充未绑定", async () => {

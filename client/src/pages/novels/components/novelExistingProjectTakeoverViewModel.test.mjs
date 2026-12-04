@@ -1,14 +1,28 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import {
+const clientRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+const output = path.join(clientRoot, "tests", `.takeover-view-model-${process.pid}.mjs`);
+after(() => { if (fs.existsSync(output)) fs.unlinkSync(output); });
+const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
+await build({
+  entryPoints: [fileURLToPath(new URL("./novelExistingProjectTakeoverViewModel.ts", import.meta.url))],
+  bundle: true, platform: "node", format: "esm", packages: "external",
+  alias: { "@": path.join(clientRoot, "src") },
+  define: { "import.meta.env": "{}" }, outfile: output, logLevel: "silent",
+});
+const {
   buildTakeoverChapterTarget,
   buildTakeoverContinuousTarget,
   buildTakeoverGuidance,
   buildTakeoverProgressInspection,
   formatTakeoverStartError,
   resolveRecommendedTakeoverEntryStep,
-} from "./novelExistingProjectTakeoverViewModel.ts";
+} = await import(pathToFileURL(output).href);
 
 function buildReadiness(overrides = {}) {
   return {

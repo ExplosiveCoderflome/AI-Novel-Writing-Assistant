@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +15,7 @@ export function SectionHeader({
   description: string;
   count?: number;
 }) {
+  useUiTranslation("worlds");
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
@@ -22,7 +25,7 @@ export function SectionHeader({
         </div>
         <div className="mt-1 text-sm leading-6 text-muted-foreground">{description}</div>
       </div>
-      {typeof count === "number" ? <Badge variant="secondary" className="border-0 bg-muted/60 font-normal">{count} 条</Badge> : null}
+      {typeof count === "number" ? <Badge variant="secondary" className="border-0 bg-muted/60 font-normal"><UiText namespace="worlds" messageKey="items" values={{valueCount: (count)}} /></Badge> : null}
     </div>
   );
 }
@@ -33,6 +36,7 @@ export function HandbookTextarea(props: {
   placeholder: string;
   minRows?: number;
 }) {
+  useUiTranslation("worlds");
   return (
     <textarea
       className="min-h-[96px] w-full rounded-2xl border border-border/45 bg-background/80 p-3 text-sm leading-6"
@@ -53,6 +57,7 @@ export function HandbookField({
   hint?: string;
   children: ReactNode;
 }) {
+  useUiTranslation("worlds");
   return (
     <label className="block rounded-2xl bg-muted/20 p-4">
       <span className="block text-sm font-medium text-foreground">{title}</span>
@@ -75,6 +80,7 @@ export function HandbookPreviewCard({
   action?: ReactNode;
   children: ReactNode;
 }) {
+  useUiTranslation("worlds");
   return (
     <section className="rounded-2xl border border-border/35 bg-card/70 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -101,6 +107,7 @@ export function HandbookPreviewLine({
   value?: string | null;
   fallback: string;
 }) {
+  useUiTranslation("worlds");
   const text = value?.trim() || fallback;
 
   return (

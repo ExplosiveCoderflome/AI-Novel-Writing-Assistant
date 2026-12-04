@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TaskRecordActions } from "@/components/taskQueue/TaskRecordActions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,17 +34,10 @@ interface BookAnalysisCharacterAppearancePanelProps {
 
 const COVERAGE_MARKS = [25, 50, 75, 100];
 const SNAPSHOT_PAGE_SIZE = 12;
-const IMAGE_STATUS_TEXT: Record<string, string> = {
-  queued: "排队中",
-  running: "生成中",
-  succeeded: "生成成功",
-  failed: "生成失败",
-  cancelled: "已取消",
-};
 
 function formatJsonSummary(value: Record<string, unknown> | null | undefined): string {
   if (!value || Object.keys(value).length === 0) {
-    return "暂无稳定特征";
+    return uiI18n.t("display.noTraits", {ns: "bookAnalysis"});
   }
   return Object.entries(value)
     .slice(0, 6)
@@ -55,6 +50,7 @@ export default function BookAnalysisCharacterAppearancePanel({
   character,
   disabled,
 }: BookAnalysisCharacterAppearancePanelProps) {
+  useUiTranslation("bookAnalysis");
   const queryClient = useQueryClient();
   const flow = useImageGenerationFlow();
   const [targetPercent, setTargetPercent] = useState(25);
@@ -245,25 +241,25 @@ export default function BookAnalysisCharacterAppearancePanel({
       <ImageGenerationConfirmDialog {...flow.dialogProps} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">形象演变</span>
+          <span className="font-medium">{uiI18n.t("appearanceEvolution", {ns: "bookAnalysis"})}</span>
           <Badge variant="secondary" className="border-0 bg-muted/70 font-normal">{appearance?.coveragePercent ?? 0}%</Badge>
-          <span className="text-xs text-muted-foreground">{appearance?.snapshots.length ?? 0} 个章节快照</span>
+          <span className="text-xs text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="chapterSnapshots" values={{value1: (appearance?.snapshots.length ?? 0)}} /></span>
         </div>
       </div>
 
       <div className="rounded-xl bg-muted/30 px-4 py-3 text-sm">
-        <div className="text-[11px] font-medium tracking-wide text-muted-foreground">当前形象</div>
-        <div className="mt-1.5 whitespace-pre-wrap leading-6 text-foreground/90">{currentAppearance || "暂无外貌描述"}</div>
+        <div className="text-[11px] font-medium tracking-wide text-muted-foreground">{uiI18n.t("currentAppearance", {ns: "bookAnalysis"})}</div>
+        <div className="mt-1.5 whitespace-pre-wrap leading-6 text-foreground/90">{currentAppearance || uiI18n.t("noAppearanceDescription", {ns: "bookAnalysis"})}</div>
       </div>
 
       {characterImages.length > 0 ? (
         <section className="rounded-xl bg-muted/20 p-4 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="font-medium">基础形象参考</div>
-              <div className="mt-1 text-xs leading-5 text-muted-foreground">勾选生成章节形象图时需要保持的人物特征。</div>
+              <div className="font-medium">{uiI18n.t("baseAppearanceReference", {ns: "bookAnalysis"})}</div>
+              <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("baseAppearanceHint", {ns: "bookAnalysis"})}</div>
             </div>
-            <span className="text-xs text-muted-foreground">已选 {selectedReferenceAssetIds.length} 张</span>
+            <span className="text-xs text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="selectedCount" values={{length: (selectedReferenceAssetIds.length)}} /></span>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
             {characterImages.map((image) => (
@@ -284,7 +280,7 @@ export default function BookAnalysisCharacterAppearancePanel({
                 />
                 <img
                   src={resolveImageAssetUrl(image.url)}
-                  alt={`${character.name}基础形象参考`}
+                  alt={uiI18n.t("characterBaseAppearanceReference", {ns: "bookAnalysis", name: uiTextValue((character.name), "template")})}
                   className="aspect-[4/3] w-full object-cover"
                   loading="lazy"
                 />
@@ -294,7 +290,7 @@ export default function BookAnalysisCharacterAppearancePanel({
                   </span>
                 ) : null}
                 <span className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs">
-                  <span className="truncate font-medium">{image.isPrimary ? "主图" : `参考 ${image.sortOrder + 1}`}</span>
+                  <span className="truncate font-medium">{image.isPrimary ? uiI18n.t("primaryImage", {ns: "bookAnalysis"}) : uiI18n.t("referenceNumber", {ns: "bookAnalysis", value1: uiTextValue((image.sortOrder + 1), "template")})}</span>
                   <span className="truncate text-[10px] text-muted-foreground">{image.provider}</span>
                 </span>
               </label>
@@ -302,12 +298,12 @@ export default function BookAnalysisCharacterAppearancePanel({
           </div>
         </section>
       ) : characterImagesQuery.isLoading ? (
-        <div className="text-xs text-muted-foreground">正在读取基础形象图。</div>
+        <div className="text-xs text-muted-foreground">{uiI18n.t("loadingBaseAppearanceImages", {ns: "bookAnalysis"})}</div>
       ) : null}
 
       <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border/35 pt-4">
         <div>
-          <div className="mb-2 text-xs font-medium text-muted-foreground">扫描到作品进度</div>
+          <div className="mb-2 text-xs font-medium text-muted-foreground">{uiI18n.t("scanProgress", {ns: "bookAnalysis"})}</div>
           <div className="flex flex-wrap gap-1 rounded-full bg-muted/45 p-1">
             {COVERAGE_MARKS.map((value) => (
               <Button
@@ -335,36 +331,36 @@ export default function BookAnalysisCharacterAppearancePanel({
           disabled={disabled || scanActive}
         >
           <ScanLine className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-          {scanActive ? "扫描中..." : `扫描至 ${targetPercent}%`}
+          {scanActive ? uiI18n.t("scanning", {ns: "bookAnalysis"}) : uiI18n.t("scanToPercent", {ns: "bookAnalysis", targetPercent: uiTextValue((targetPercent), "template")})}
         </Button>
       </div>
 
-      {appearanceQuery.isLoading ? <div className="text-xs text-muted-foreground">正在读取形象演变。</div> : null}
+      {appearanceQuery.isLoading ? <div className="text-xs text-muted-foreground">{uiI18n.t("loadingAppearanceEvolution", {ns: "bookAnalysis"})}</div> : null}
       {scanMutation.error ? (
         <div className="text-xs text-destructive">
-          {scanMutation.error instanceof Error ? scanMutation.error.message : "形象扫描失败。"}
+          {scanMutation.error instanceof Error ? scanMutation.error.message : uiI18n.t("appearanceScanFailed", {ns: "bookAnalysis"})}
         </div>
       ) : null}
       {scanJob || lastScanJob ? (
         <div className="rounded-xl bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-          形象扫描：{(scanJob ?? lastScanJob)?.status === "queued" ? "排队中" : (scanJob ?? lastScanJob)?.status === "running" ? "扫描中" : (scanJob ?? lastScanJob)?.status === "succeeded" ? "已完成" : "扫描失败"}
+          {uiI18n.t("appearanceScanLabel", {ns: "bookAnalysis"})}{(scanJob ?? lastScanJob)?.status === "queued" ? uiI18n.t("scanStatusQueued", {ns: "bookAnalysis"}) : (scanJob ?? lastScanJob)?.status === "running" ? uiI18n.t("scanStatusRunning", {ns: "bookAnalysis"}) : (scanJob ?? lastScanJob)?.status === "succeeded" ? uiI18n.t("scanStatusCompleted", {ns: "bookAnalysis"}) : uiI18n.t("scanStatusFailed", {ns: "bookAnalysis"})}
           {(scanJob ?? lastScanJob)?.error ? <span className="ml-2 text-destructive">{(scanJob ?? lastScanJob)?.error}</span> : null}
         </div>
       ) : null}
       {scanJobQuery.error ? (
         <div className="text-xs text-destructive">
-          {scanJobQuery.error instanceof Error ? scanJobQuery.error.message : "读取扫描进度失败。"}
+          {scanJobQuery.error instanceof Error ? scanJobQuery.error.message : uiI18n.t("loadScanProgressFailed", {ns: "bookAnalysis"})}
         </div>
       ) : null}
       {mergeTermsMutation.error ? (
         <div className="text-xs text-destructive">
-          {mergeTermsMutation.error instanceof Error ? mergeTermsMutation.error.message : "融合外貌失败。"}
+          {mergeTermsMutation.error instanceof Error ? mergeTermsMutation.error.message : uiI18n.t("mergeAppearanceFailed", {ns: "bookAnalysis"})}
         </div>
       ) : null}
       {activeTask ? (
         <div className="rounded-xl bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-          当前图片任务：{IMAGE_STATUS_TEXT[activeTask.status] ?? activeTask.status}
-          <TaskRecordActions kind="image_generation" id={activeTask.id} status={activeTask.status} title="角色外观图片生成" allowStop allowDelete={false} />
+          {uiI18n.t("currentImageTaskLabel", {ns: "bookAnalysis"})}{uiI18n.t(`display.imageStatus.${activeTask.status}`, { ns: "bookAnalysis", defaultValue: activeTask.status })}
+          <TaskRecordActions kind="image_generation" id={activeTask.id} status={activeTask.status} title={uiI18n.t("characterAppearanceImageGeneration", {ns: "bookAnalysis"})} allowStop allowDelete={false} />
           {activeTask.error ? <span className="ml-2 text-destructive">{activeTask.error}</span> : null}
         </div>
       ) : null}
@@ -375,8 +371,8 @@ export default function BookAnalysisCharacterAppearancePanel({
             <section className="rounded-xl bg-muted/20 p-4 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="font-medium">待确认外貌词条</div>
-                  <div className="mt-1 text-xs text-muted-foreground">勾选可信词条后添加到角色外貌。</div>
+                  <div className="font-medium">{uiI18n.t("pendingAppearanceTerms", {ns: "bookAnalysis"})}</div>
+                  <div className="mt-1 text-xs text-muted-foreground">{uiI18n.t("selectTrustedTermsHint", {ns: "bookAnalysis"})}</div>
                 </div>
                 <Button
                   type="button"
@@ -385,10 +381,10 @@ export default function BookAnalysisCharacterAppearancePanel({
                   onClick={() => mergeTermsMutation.mutate()}
                   disabled={disabled || selectedTermIds.length === 0 || mergeTermsMutation.isPending}
                 >
-                  {mergeTermsMutation.isPending ? "融合中..." : "融合外貌"}
+                  {mergeTermsMutation.isPending ? uiI18n.t("mergingEllipsis", {ns: "bookAnalysis"}) : uiI18n.t("mergeAppearance", {ns: "bookAnalysis"})}
                 </Button>
               </div>
-              {termsQuery.isLoading ? <div className="mt-3 text-xs text-muted-foreground">正在读取词条。</div> : null}
+              {termsQuery.isLoading ? <div className="mt-3 text-xs text-muted-foreground">{uiI18n.t("loadingTerms", {ns: "bookAnalysis"})}</div> : null}
               {pendingTerms.length > 0 ? (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {pendingTerms.map((term) => (
@@ -406,8 +402,8 @@ export default function BookAnalysisCharacterAppearancePanel({
                         className="size-3 accent-primary"
                       />
                       <span className="font-medium">{term.text}</span>
-                      <span className="text-muted-foreground">第 {term.chapterIndex + 1} 章</span>
-                      {term.evidence.length > 0 ? <span className="text-muted-foreground">{term.evidence.length} 证据</span> : null}
+                      <span className="text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="chapterNumber" values={{value1: (term.chapterIndex + 1)}} /></span>
+                      {term.evidence.length > 0 ? <span className="text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="evidenceCount" values={{length: (term.evidence.length)}} /></span> : null}
                       <Button
                         type="button"
                         size="sm"
@@ -418,9 +414,7 @@ export default function BookAnalysisCharacterAppearancePanel({
                           rejectTermMutation.mutate(term.id);
                         }}
                         disabled={disabled || rejectTermMutation.isPending}
-                      >
-                        忽略
-                      </Button>
+                      >{uiI18n.t("ignore", {ns: "bookAnalysis"})}</Button>
                     </label>
                   ))}
                 </div>
@@ -428,7 +422,7 @@ export default function BookAnalysisCharacterAppearancePanel({
             </section>
           ) : null}
           <div className="border-t border-border/35 pt-4 text-sm">
-            <div className="font-medium">稳定形象特征</div>
+            <div className="font-medium">{uiI18n.t("stableAppearanceFeatures", {ns: "bookAnalysis"})}</div>
             <div className="mt-2 whitespace-pre-wrap leading-6 text-foreground/85">{formatJsonSummary(appearance.consolidatedAppearance)}</div>
           </div>
           {appearance.variantPolicy && Object.keys(appearance.variantPolicy).length > 0 ? (
@@ -440,11 +434,11 @@ export default function BookAnalysisCharacterAppearancePanel({
             <section className="space-y-4 border-t border-border/35 pt-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="text-sm font-medium">章节形象记录</div>
+                  <div className="text-sm font-medium">{uiI18n.t("chapterAppearanceRecords", {ns: "bookAnalysis"})}</div>
                   <div className="mt-0.5 text-xs text-muted-foreground">
                     {showAllSnapshots
-                      ? `显示全部 ${appearance.snapshots.length} 个章节快照`
-                      : `优先显示 ${meaningfulSnapshots.length} 个有形象信息的关键章节`}
+                      ? uiI18n.t("showAllChapterSnapshots", {ns: "bookAnalysis", length: uiTextValue((appearance.snapshots.length), "template")})
+                      : uiI18n.t("showKeyChaptersWithAppearance", {ns: "bookAnalysis", length: uiTextValue((meaningfulSnapshots.length), "template")})}
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -454,7 +448,7 @@ export default function BookAnalysisCharacterAppearancePanel({
                     variant={showAllSnapshots ? "outline" : "secondary"}
                     onClick={() => setShowAllSnapshots((current) => !current)}
                   >
-                    {showAllSnapshots ? "只看关键章节" : "查看全部章节"}
+                    {showAllSnapshots ? uiI18n.t("showKeyChaptersOnly", {ns: "bookAnalysis"}) : uiI18n.t("viewAllChapters", {ns: "bookAnalysis"})}
                   </Button>
                   {snapshotPageCount > 1 ? (
                     <div className="flex items-center gap-1">
@@ -464,9 +458,7 @@ export default function BookAnalysisCharacterAppearancePanel({
                         variant="ghost"
                         onClick={() => setSnapshotPage((current) => Math.max(0, current - 1))}
                         disabled={currentSnapshotPage === 0}
-                      >
-                        上一页
-                      </Button>
+                      >{uiI18n.t("previousPage", {ns: "bookAnalysis"})}</Button>
                       <span className="min-w-16 text-center text-xs text-muted-foreground">
                         {currentSnapshotPage + 1} / {snapshotPageCount}
                       </span>
@@ -476,9 +468,7 @@ export default function BookAnalysisCharacterAppearancePanel({
                         variant="ghost"
                         onClick={() => setSnapshotPage((current) => Math.min(snapshotPageCount - 1, current + 1))}
                         disabled={currentSnapshotPage >= snapshotPageCount - 1}
-                      >
-                        下一页
-                      </Button>
+                      >{uiI18n.t("nextPage", {ns: "bookAnalysis"})}</Button>
                     </div>
                   ) : null}
                 </div>
@@ -489,11 +479,11 @@ export default function BookAnalysisCharacterAppearancePanel({
                     <span className="absolute -left-[5px] top-2 h-2.5 w-2.5 rounded-full border-2 border-background bg-primary/60" aria-hidden="true" />
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <div className="font-medium">第 {snapshot.chapterIndex + 1} 章</div>
-                        {snapshot.manuallyEdited ? <Badge variant="secondary" className="border-0 font-normal">手动保留</Badge> : null}
+                        <div className="font-medium"><UiText namespace="bookAnalysis" messageKey="chapterNumber" values={{value1: (snapshot.chapterIndex + 1)}} /></div>
+                        {snapshot.manuallyEdited ? <Badge variant="secondary" className="border-0 font-normal">{uiI18n.t("manuallyKept", {ns: "bookAnalysis"})}</Badge> : null}
                         {(() => {
                           const readyCount = snapshot.images.filter((image) => image.imageAsset).length;
-                          return readyCount > 0 ? <span className="text-xs text-muted-foreground">{readyCount} 张图</span> : null;
+                          return readyCount > 0 ? <span className="text-xs text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="imageCount" values={{readyCount: (readyCount)}} /></span> : null;
                         })()}
                       </div>
                       <Button
@@ -503,9 +493,7 @@ export default function BookAnalysisCharacterAppearancePanel({
                         className="rounded-full"
                         onClick={() => startGenerateSnapshotImage(snapshot.id)}
                         disabled={disabled || Boolean(activeTaskId)}
-                      >
-                        生成图
-                      </Button>
+                      >{uiI18n.t("generatedImage", {ns: "bookAnalysis"})}</Button>
                     </div>
                     {snapshot.chapterTitle ? (
                       <div className="mt-1 text-xs text-muted-foreground">{snapshot.chapterTitle}</div>
@@ -514,7 +502,7 @@ export default function BookAnalysisCharacterAppearancePanel({
                       <div className="mt-2 text-sm">{snapshot.summaryCaption}</div>
                     ) : null}
                     <div className="mt-2 text-xs text-muted-foreground">
-                      {snapshot.evidence.length > 0 ? `${snapshot.evidence.length} 条证据` : "暂无证据"}
+                      {snapshot.evidence.length > 0 ? uiI18n.t("evidenceItemsCount", {ns: "bookAnalysis", length: uiTextValue((snapshot.evidence.length), "template")}) : uiI18n.t("noEvidence", {ns: "bookAnalysis"})}
                     </div>
                     {snapshot.images.some((image) => image.imageAsset) ? (
                       <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -524,7 +512,7 @@ export default function BookAnalysisCharacterAppearancePanel({
                             <img
                               key={image.id}
                               src={resolveImageAssetUrl(image.imageAsset!.url)}
-                              alt={`${character.name}-第${snapshot.chapterIndex + 1}章形象图`}
+                              alt={uiI18n.t("characterChapterAppearanceImage", {ns: "bookAnalysis", name: uiTextValue((character.name), "template"), value2: uiTextValue((snapshot.chapterIndex + 1), "template")})}
                               className="aspect-square w-full rounded-xl object-cover"
                               loading="lazy"
                             />
@@ -535,15 +523,13 @@ export default function BookAnalysisCharacterAppearancePanel({
                 ))}
               </div>
               {visibleSnapshots.length === 0 ? (
-                <div className="rounded-xl bg-muted/25 p-4 text-sm text-muted-foreground">
-                  暂无带形象信息的章节。可以查看全部章节，或继续增量扫描。
-                </div>
+                <div className="rounded-xl bg-muted/25 p-4 text-sm text-muted-foreground">{uiI18n.t("noChaptersWithAppearance", {ns: "bookAnalysis"})}</div>
               ) : null}
             </section>
           ) : null}
         </>
       ) : (
-        <div className="text-xs text-muted-foreground">选择覆盖率后增量扫描，系统会按章节抽取这个角色的形象变化。</div>
+        <div className="text-xs text-muted-foreground">{uiI18n.t("incrementalScanHint", {ns: "bookAnalysis"})}</div>
       )}
     </div>
   );

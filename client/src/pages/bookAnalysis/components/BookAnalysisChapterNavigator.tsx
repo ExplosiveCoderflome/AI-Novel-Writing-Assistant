@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { DocumentChapter } from "@ai-novel/shared/types/knowledge";
 import { Button } from "@/components/ui/button";
 
@@ -12,6 +14,7 @@ export default function BookAnalysisChapterNavigator({
   currentChapterIndex,
   onSelectChapter,
 }: BookAnalysisChapterNavigatorProps) {
+  useUiTranslation("bookAnalysis");
   const currentPosition = chapters.findIndex((chapter) => chapter.chapterIndex === currentChapterIndex);
   const canGoPrev = currentPosition > 0;
   const canGoNext = currentPosition >= 0 && currentPosition < chapters.length - 1;
@@ -26,18 +29,14 @@ export default function BookAnalysisChapterNavigator({
             variant="outline"
             disabled={!canGoPrev}
             onClick={() => onSelectChapter(chapters[currentPosition - 1].chapterIndex)}
-          >
-            上一章
-          </Button>
+          >{uiI18n.t("previousChapter", {ns: "bookAnalysis"})}</Button>
           <Button
             type="button"
             size="sm"
             variant="outline"
             disabled={!canGoNext}
             onClick={() => onSelectChapter(chapters[currentPosition + 1].chapterIndex)}
-          >
-            下一章
-          </Button>
+          >{uiI18n.t("nextChapter", {ns: "bookAnalysis"})}</Button>
         </div>
       </div>
 
@@ -58,7 +57,7 @@ export default function BookAnalysisChapterNavigator({
                 title={chapter.title}
               >
                 <div className="font-medium">{chapter.chapterIndex + 1}. {chapter.title}</div>
-                <div className="mt-0.5 text-[11px] text-muted-foreground">{chapter.charCount} 字</div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="characterCountLabel" values={{charCount: (chapter.charCount)}} /></div>
               </button>
             );
           })}

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { DirectorCandidate } from "../novelDirector";
+import type { DirectorCandidate } from "../novelDirector.js";
 
 export const candidateStoryFields = [
   "logline", "positioning", "sellingPoint", "protagonistPath", "coreConflict",

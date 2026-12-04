@@ -1,13 +1,15 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default function AstrologyPage() {
+  useUiTranslation("astrology");
   return (
     <Card>
       <CardHeader>
-        <CardTitle>占星灵感</CardTitle>
-        <CardDescription>占星模块占位页。</CardDescription>
+        <CardTitle>{uiI18n.t("astrologyInspiration", {ns: "astrology"})}</CardTitle>
+        <CardDescription>{uiI18n.t("astrologyPlaceholderPage", {ns: "astrology"})}</CardDescription>
       </CardHeader>
-      <CardContent>后续将在此接入题材化灵感生成与设定扩展能力。</CardContent>
+      <CardContent>{uiI18n.t("futureInspirationFeatures", {ns: "astrology"})}</CardContent>
     </Card>
   );
 }

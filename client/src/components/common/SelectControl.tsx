@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useTranslation } from "@/i18n";
 import {
   Select,
   SelectContent,
@@ -96,7 +97,7 @@ export default function SelectControl({
   className,
   triggerClassName,
   contentClassName,
-  placeholder = "请选择",
+  placeholder: customPlaceholder,
   disabled,
   id,
   name,
@@ -104,6 +105,8 @@ export default function SelectControl({
   "aria-label": ariaLabel,
   ...props
 }: SelectControlProps) {
+  const { t } = useTranslation("common");
+  const placeholder = customPlaceholder ?? t("selectPlaceholder");
   const options = React.useMemo(
     () => deduplicateSelectControlOptions(collectOptions(children)),
     [children],

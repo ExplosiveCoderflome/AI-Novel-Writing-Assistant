@@ -1,12 +1,12 @@
-import type { BookAnalysisSectionKey } from "./bookAnalysis";
-import type { BookContract } from "./novelWorkflow";
-import type { NovelWorkflowCheckpoint } from "./novelWorkflow";
-import type { NovelStoryMode } from "./storyMode";
-import type { TaskStatus, TaskTokenUsageSummary } from "./task";
-import type { NarrativeForm } from "./creationStudio";
-import type { WritingPlatform } from "./writingPlatform";
-import type { DirectorRiskHistoryItem } from "./directorRisk";
-import type { ChapterQualityDebtDetails } from "./chapterQualityLoop";
+import type { BookAnalysisSectionKey } from "./bookAnalysis.js";
+import type { BookContract } from "./novelWorkflow.js";
+import type { NovelWorkflowCheckpoint } from "./novelWorkflow.js";
+import type { NovelStoryMode } from "./storyMode.js";
+import type { TaskStatus, TaskTokenUsageSummary, TaskPresentation } from "./task.js";
+import type { NarrativeForm } from "./creationStudio.js";
+import type { WritingPlatform } from "./writingPlatform.js";
+import type { DirectorRiskHistoryItem } from "./directorRisk.js";
+import type { ChapterQualityDebtDetails } from "./chapterQualityLoop.js";
 export type {
   BaseCharacter,
   Character,
@@ -37,18 +37,27 @@ export type {
   SupplementalCharacterGenerationResult,
   SupplementalCharacterRelation,
   SupplementalCharacterTargetCastRole,
-} from "./novelCharacter";
+} from "./novelCharacter.js";
 export type {
   NovelStoryMode,
   StoryModeConflictCeiling,
   StoryModeProfile,
-} from "./storyMode";
+} from "./storyMode.js";
 export type {
   ChapterSceneCard,
   ChapterScenePlan,
   LengthBudgetContract,
-} from "./chapterLengthControl";
+} from "./chapterLengthControl.js";
 export type NovelStatus = "draft" | "published";
+export const WRITING_LANGUAGES = ["zh-CN", "en"] as const;
+export type WritingLanguage = typeof WRITING_LANGUAGES[number];
+export const DEFAULT_WRITING_LANGUAGE: WritingLanguage = "zh-CN";
+
+/** Historical books and task snapshots predate the language field. */
+export function normalizeWritingLanguage(value: unknown): WritingLanguage {
+  return value === "en" ? "en" : DEFAULT_WRITING_LANGUAGE;
+}
+
 export type NovelWritingMode = "original" | "continuation";
 export type ProjectMode = "ai_led" | "co_pilot" | "draft_mode" | "auto_pipeline";
 export type CreationExperience = "simple" | "professional";
@@ -87,7 +96,7 @@ export type {
   CharacterResourceStatus,
   CharacterResourceType,
   CharacterResourceUpdatePayload,
-} from "./characterResource";
+} from "./characterResource.js";
 
 export type {
   PayoffLedgerItem,
@@ -96,7 +105,7 @@ export type {
   PayoffLedgerSourceRef,
   PayoffLedgerStatus,
   PayoffLedgerSummary,
-} from "./payoffLedger";
+} from "./payoffLedger.js";
 
 export type ChapterStatus =
   | "unplanned"
@@ -117,7 +126,7 @@ export type SimpleCreationShelfChapterStatus =
   | "error";
 
 export interface SimpleCreationShelfProjection {
-  bookCompletion?: import("./director/bookProgress").NovelBookCompletion | null;
+  bookCompletion?: import("./director/bookProgress.js").NovelBookCompletion | null;
   novel: {
     id: string;
     title: string;
@@ -197,7 +206,7 @@ export type PipelineRepairMode =
   | "character_only"
   | "ending_only";
 
-export interface NovelAutoDirectorTaskSummary {
+export interface NovelAutoDirectorTaskSummary extends TaskPresentation {
   id: string;
   status: TaskStatus;
   /** The production lane selected for this task; used to restore the correct workspace entry. */
@@ -243,6 +252,7 @@ export interface Novel {
   first30ChapterPromise?: string | null;
   commercialTags: string[];
   status: NovelStatus;
+  writingLanguage: WritingLanguage;
   writingMode: NovelWritingMode;
   projectMode?: ProjectMode | null;
   creationExperience: CreationExperience;
@@ -459,7 +469,7 @@ export interface ChapterEditorAiRevisionRequest {
   selection?: ChapterEditorTargetRange;
   context?: ChapterEditorContextWindow;
   constraints: ChapterEditorRewriteConstraints;
-  provider?: import("./llm").LLMProvider;
+  provider?: import("./llm.js").LLMProvider;
   model?: string;
   temperature?: number;
 }
@@ -482,7 +492,7 @@ export interface ChapterEditorRewritePreviewRequest {
   context: ChapterEditorContextWindow;
   chapterContext: ChapterEditorContextSummary;
   constraints: ChapterEditorRewriteConstraints;
-  provider?: import("./llm").LLMProvider;
+  provider?: import("./llm.js").LLMProvider;
   model?: string;
   temperature?: number;
 }
@@ -501,7 +511,7 @@ export interface ChapterEditorCursorContinuationRequest {
   cursorOffset: number;
   context: ChapterEditorContextWindow;
   instruction?: string;
-  provider?: import("./llm").LLMProvider;
+  provider?: import("./llm.js").LLMProvider;
   model?: string;
   temperature?: number;
 }
@@ -1212,7 +1222,7 @@ export type {
   ChapterRuntimePackage,
   ChapterRuntimeRequest,
   GenerationContextPackage,
-} from "./chapterRuntime";
+} from "./chapterRuntime.js";
 export type {
   StoryWorldSlice,
   StoryWorldSliceBuilderMode,
@@ -1224,4 +1234,4 @@ export type {
   StoryWorldSliceOverrides,
   StoryWorldSliceRule,
   StoryWorldSliceView,
-} from "./storyWorldSlice";
+} from "./storyWorldSlice.js";

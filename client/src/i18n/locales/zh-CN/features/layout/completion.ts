@@ -1,0 +1,53 @@
+export default {
+  "globalMenu": "全局菜单",
+  "resizeHint": "{{label}}，双击恢复默认宽度，方向键微调",
+  "pixels": "{{quantity}} 像素",
+  "mobile": {
+    "routes": {
+      "home": "首页",
+      "help": "创作向导",
+      "novels": "小说",
+      "novel-create": "创建小说",
+      "novel-preview": "小说预览",
+      "novel-edit": "小说工作区",
+      "chapter-edit": "章节正文",
+      "drama": "短剧",
+      "creative-hub": "创作中枢",
+      "chat-legacy": "旧版聊天",
+      "book-analysis": "拆书",
+      "market-radar": "热门题材雷达",
+      "tasks": "运行记录",
+      "auto-director-follow-ups": "导演跟进",
+      "knowledge": "知识库",
+      "genres": "题材基底",
+      "story-modes": "推进模式",
+      "titles": "标题工坊",
+      "prompt-workbench": "提示词管理",
+      "settings-models": "模型与厂商",
+      "model-routes": "模型路由管理",
+      "settings-director": "自动导演设置",
+      "settings-knowledge": "知识库与写法",
+      "settings-maintenance": "桌面与维护",
+      "settings": "系统设置",
+      "worlds": "世界样本库",
+      "world-generator": "创建世界样本",
+      "world-workspace": "世界手册",
+      "style-engine": "写法引擎",
+      "anti-ai-rules": "反 AI 规则",
+      "base-characters": "基础角色",
+      "creation": "创作",
+      "more": "更多"
+    },
+    "groups": {
+      "creative": "创作辅助",
+      "assets": "资产库",
+      "system": "世界与系统"
+    },
+    "moreTitle": "更多功能"
+  },
+  "characterSceneWidth": "调整人物场景分析宽度",
+  "chatListWidth": "调整会话列表宽度",
+  "runDetailsWidth": "调整运行详情宽度",
+  "platformListWidth": "调整平台列表宽度",
+  "styleVersionsWidth": "调整写法版本宽度"
+} as const;

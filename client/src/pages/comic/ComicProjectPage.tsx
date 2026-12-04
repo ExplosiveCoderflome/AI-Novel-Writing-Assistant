@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,10 +23,9 @@ import {
   listComicEpisodes,
   updateComicPreset,
   type ComicEpisode,
-  type ComicProject,
 } from "@/api/comic";
 import { ComicImageGenerationNotice } from "@/pages/comic/ComicImageGenerationNotice";
-import { COMIC_FORMATS } from "@/pages/comic/ComicWorkspacePage";
+import { COMIC_FORMATS, COMIC_STYLES, comicSourceLabel, comicStatusLabel } from "./presentation/projectOptions";
 import { CharactersPanel } from "@/pages/comic/project/CharactersPanel";
 import { ScenesPanel } from "@/pages/comic/project/ScenesPanel";
 import { EpisodeListPanel } from "@/pages/comic/project/EpisodeListPanel";
@@ -44,6 +45,7 @@ function safeJsonParseProject(raw: string | null | undefined): { style?: string;
 }
 
 function ExportPanel({ projectId, episodes }: { projectId: string; episodes: ComicEpisode[] }) {
+  useUiTranslation("comic");
   const [selectedEpId, setSelectedEpId] = useState(episodes[0]?.id ?? "");
   const exportMut = useMutation({
     mutationFn: (episodeId: string) => exportComicEpisode(episodeId, { format: "long_image" }),
@@ -52,7 +54,7 @@ function ExportPanel({ projectId, episodes }: { projectId: string; episodes: Com
       if (artifact?.url) {
         window.open(artifact.url, "_blank");
       }
-      toast.success("导出完成");
+      toast.success(uiI18n.t("presentation.exported", { ns: "comic" }));
     },
     onError: (e) => toast.error(String(e)),
   });
@@ -61,16 +63,14 @@ function ExportPanel({ projectId, episodes }: { projectId: string; episodes: Com
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2 items-end">
         <div className="space-y-1">
-          <label className="text-sm font-medium">选择话数</label>
+          <label className="text-sm font-medium">{uiI18n.t("selectEpisode", {ns: "comic"})}</label>
           <SelectControl
             className="rounded-md border bg-background px-3 py-2 text-sm"
             value={selectedEpId}
             onChange={(e) => setSelectedEpId(e.target.value)}
           >
             {episodes.map((ep) => (
-              <option key={ep.id} value={ep.id}>
-                第 {ep.order} 话 {ep.title ? `《${ep.title}》` : ""}（{ep._count?.panels ?? 0} 格）
-              </option>
+              <option key={ep.id} value={ep.id}><UiText namespace="comic" messageKey="episodeOptionLabel" values={{order: (ep.order), value2: (ep.title ? `《${ep.title}》` : ""), value3: (ep._count?.panels ?? 0)}} /></option>
             ))}
           </SelectControl>
         </div>
@@ -80,30 +80,18 @@ function ExportPanel({ projectId, episodes }: { projectId: string; episodes: Com
           onClick={() => exportMut.mutate(selectedEpId)}
         >
           <Download className="h-4 w-4" />
-          {exportMut.isPending ? "导出中…" : "导出长图"}
+          {exportMut.isPending ? uiI18n.t("exportingStatus", {ns: "comic"}) : uiI18n.t("exportLongImage", {ns: "comic"})}
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">
-        导出前请确保所有格子已生成图像。图像内文字由模型直接渲染。
-      </p>
+      <p className="text-xs text-muted-foreground">{uiI18n.t("exportPrerequisiteHint", {ns: "comic"})}</p>
     </div>
   );
 }
 
-// ─── Style options ─────────────────────────────────────────────────────────────
-
-const STYLE_OPTIONS = [
-  { value: "webtoon_color", label: "彩色韩漫", desc: "鲜艳配色，干净线条" },
-  { value: "bl_manga", label: "彩色少女漫", desc: "柔和色调，精致五官" },
-  { value: "shounen_bw", label: "黑白少年漫", desc: "粗犷线条，动感构图" },
-  { value: "ink_traditional", label: "水墨国风", desc: "毛笔笔触，淡彩晕染" },
-  { value: "chibi", label: "Q版萌漫", desc: "圆润可爱，夸张表情" },
-  { value: "realistic", label: "写实风格", desc: "细腻光影，真实感" },
-];
-
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function ComicProjectPage() {
+  useUiTranslation("comic");
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const [showFormatPicker, setShowFormatPicker] = useState(false);
@@ -149,7 +137,7 @@ export default function ComicProjectPage() {
       queryClient.invalidateQueries({ queryKey: ["comic", "project", id] });
       setShowFormatPicker(false);
       setShowStylePicker(false);
-      toast.success("设置已更新，新图片将使用新设置生成");
+      toast.success(uiI18n.t("presentation.settingsSaved", { ns: "comic" }));
     },
     onError: (e) => toast.error(String(e)),
   });
@@ -162,18 +150,12 @@ export default function ComicProjectPage() {
     );
   }
   if (!project) {
-    return <div className="p-8 text-center text-muted-foreground">漫画项目不存在。</div>;
+    return <div className="p-8 text-center text-muted-foreground">{uiI18n.t("comicProjectNotFound", {ns: "comic"})}</div>;
   }
 
   const preset = safeJsonParseProject(project.stylePreset);
   const formatDef = COMIC_FORMATS.find((f) => f.value === preset.format) ?? COMIC_FORMATS[0];
-  const styleDef = STYLE_OPTIONS.find((s) => s.value === preset.style);
-  const statusLabel: Record<string, string> = {
-    draft: "草稿", outlined: "大纲已生成", scripted: "脚本已生成", completed: "已完成",
-  };
-  const sourceLabel: Record<string, string> = {
-    novel_import: "小说改编", original: "原创", text_import: "文本导入", comic_import: "漫画改编",
-  };
+  const selectedStyle = COMIC_STYLES.find(style => style === preset.style);
 
   return (
     <div className="w-full space-y-5 px-4 py-6 lg:px-6">
@@ -182,8 +164,7 @@ export default function ComicProjectPage() {
         <Button asChild type="button" variant="ghost" size="sm" className="-ml-2">
           <a href="/comic">
             <ChevronLeft className="h-4 w-4" />
-            工作台
-          </a>
+            {uiI18n.t("workspaceBreadcrumb", {ns: "comic"})}</a>
         </Button>
       </div>
 
@@ -197,10 +178,10 @@ export default function ComicProjectPage() {
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-2xl font-bold tracking-tight">{project.title}</h1>
               <Badge variant={project.status === "outlined" || project.status === "scripted" ? "default" : "secondary"}>
-                {statusLabel[project.status] ?? project.status}
+                {comicStatusLabel(project.status)}
               </Badge>
             </div>
-            <p className="text-sm text-muted-foreground">{sourceLabel[project.sourceType] ?? project.sourceType}</p>
+            <p className="text-sm text-muted-foreground">{comicSourceLabel(project.sourceType, true)}</p>
           </div>
 
           {/* 形态卡片 — 点击展开选择器 */}
@@ -214,7 +195,7 @@ export default function ComicProjectPage() {
                 {formatDef.layoutSvg}
               </div>
               <div className="text-left">
-                <p className="text-xs text-muted-foreground">漫画形态</p>
+                <p className="text-xs text-muted-foreground">{uiI18n.t("comicFormatLabel", {ns: "comic"})}</p>
                 <p className="text-sm font-semibold">{formatDef.label}</p>
                 <p className="text-[10px] text-muted-foreground leading-tight max-w-[100px]">{formatDef.desc}</p>
               </div>
@@ -223,7 +204,7 @@ export default function ComicProjectPage() {
 
             {showFormatPicker && (
               <div className="absolute right-0 top-full mt-2 z-50 w-[480px] rounded-xl border bg-popover shadow-xl p-4">
-                <p className="text-xs font-medium text-muted-foreground mb-3">选择漫画形态（影响图片比例与风格关键词）</p>
+                <p className="text-xs font-medium text-muted-foreground mb-3">{uiI18n.t("selectComicFormatHint", {ns: "comic"})}</p>
                 <div className="grid grid-cols-4 gap-2">
                   {COMIC_FORMATS.map((fmt) => (
                     <button
@@ -248,9 +229,7 @@ export default function ComicProjectPage() {
                   type="button"
                   onClick={() => setShowFormatPicker(false)}
                   className="mt-3 w-full rounded-md py-1.5 text-xs text-muted-foreground hover:bg-muted transition-colors"
-                >
-                  取消
-                </button>
+                >{uiI18n.t("cancelAction", {ns: "comic"})}</button>
               </div>
             )}
           </div>
@@ -261,14 +240,14 @@ export default function ComicProjectPage() {
           <div className="flex items-center gap-2.5 rounded-lg border bg-background px-3 py-2.5">
             <Hash className="h-4 w-4 text-muted-foreground flex-shrink-0" />
             <div>
-              <p className="text-[11px] text-muted-foreground">话数</p>
+              <p className="text-[11px] text-muted-foreground">{uiI18n.t("episodeCountLabel", {ns: "comic"})}</p>
               <p className="text-lg font-bold leading-tight">{episodes.length}</p>
             </div>
           </div>
           <div className="flex items-center gap-2.5 rounded-lg border bg-background px-3 py-2.5">
             <Film className="h-4 w-4 text-muted-foreground flex-shrink-0" />
             <div>
-              <p className="text-[11px] text-muted-foreground">总格数</p>
+              <p className="text-[11px] text-muted-foreground">{uiI18n.t("totalPanelCountLabel", {ns: "comic"})}</p>
               <p className="text-lg font-bold leading-tight">
                 {episodes.reduce((s, e) => s + (e._count?.panels ?? 0), 0)}
               </p>
@@ -277,7 +256,7 @@ export default function ComicProjectPage() {
           <div className="flex items-center gap-2.5 rounded-lg border bg-background px-3 py-2.5">
             <Users className="h-4 w-4 text-muted-foreground flex-shrink-0" />
             <div>
-              <p className="text-[11px] text-muted-foreground">角色</p>
+              <p className="text-[11px] text-muted-foreground">{uiI18n.t("characterCountLabel", {ns: "comic"})}</p>
               <p className="text-lg font-bold leading-tight">{project._count?.characters ?? project.characters.length}</p>
             </div>
           </div>
@@ -291,9 +270,9 @@ export default function ComicProjectPage() {
             >
               <Palette className="h-4 w-4 text-muted-foreground flex-shrink-0" />
               <div className="flex-1 text-left min-w-0">
-                <p className="text-[11px] text-muted-foreground">画风</p>
+                <p className="text-[11px] text-muted-foreground">{uiI18n.t("artStyleLabel", {ns: "comic"})}</p>
                 <p className="text-sm font-semibold leading-tight truncate">
-                  {styleDef?.label ?? preset.style ?? "默认"}
+                  {selectedStyle ? uiI18n.t(`presentation.styles.${selectedStyle}.label`, { ns: "comic" }) : preset.style ?? uiI18n.t("defaultLabel", {ns: "comic"})}
                 </p>
               </div>
               <ChevronDown className="h-3.5 w-3.5 text-muted-foreground/60 flex-shrink-0" />
@@ -301,21 +280,21 @@ export default function ComicProjectPage() {
 
             {showStylePicker && (
               <div className="absolute right-0 top-full mt-2 z-50 w-64 rounded-xl border bg-popover shadow-xl p-3">
-                <p className="text-xs font-medium text-muted-foreground mb-2">选择画风</p>
+                <p className="text-xs font-medium text-muted-foreground mb-2">{uiI18n.t("selectArtStyle", {ns: "comic"})}</p>
                 <div className="space-y-1">
-                  {STYLE_OPTIONS.map((opt) => (
+                  {COMIC_STYLES.map((style) => (
                     <button
-                      key={opt.value}
+                      key={style}
                       type="button"
                       disabled={presetMut.isPending}
-                      onClick={() => presetMut.mutate({ style: opt.value })}
-                      className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm hover:bg-accent transition-colors ${opt.value === preset.style ? "bg-primary/5 text-primary font-medium" : ""}`}
+                      onClick={() => presetMut.mutate({ style })}
+                      className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm hover:bg-accent transition-colors ${style === preset.style ? "bg-primary/5 text-primary font-medium" : ""}`}
                     >
                       <div>
-                        <span className="font-medium">{opt.label}</span>
-                        <span className="ml-2 text-xs text-muted-foreground">{opt.desc}</span>
+                        <span className="font-medium">{uiI18n.t(`presentation.styles.${style}.label`, { ns: "comic" })}</span>
+                        <span className="ml-2 text-xs text-muted-foreground">{uiI18n.t(`presentation.styles.${style}.desc`, { ns: "comic" })}</span>
                       </div>
-                      {opt.value === preset.style && <Check className="h-3.5 w-3.5 flex-shrink-0" />}
+                      {style === preset.style && <Check className="h-3.5 w-3.5 flex-shrink-0" />}
                     </button>
                   ))}
                 </div>
@@ -323,9 +302,7 @@ export default function ComicProjectPage() {
                   type="button"
                   onClick={() => setShowStylePicker(false)}
                   className="mt-2 w-full rounded-md py-1.5 text-xs text-muted-foreground hover:bg-muted transition-colors"
-                >
-                  取消
-                </button>
+                >{uiI18n.t("cancelAction", {ns: "comic"})}</button>
               </div>
             )}
           </div>
@@ -340,8 +317,7 @@ export default function ComicProjectPage() {
           {project.sourceBundle && (
             <span className="inline-flex items-center gap-1 rounded-full border bg-green-500/10 px-2.5 py-0.5 text-xs text-green-600 dark:text-green-400">
               <BookText className="h-3 w-3" />
-              内容源已导入
-            </span>
+              {uiI18n.t("contentSourceImported", {ns: "comic"})}</span>
           )}
           {preset.format && (
             <span className="inline-flex items-center gap-1 rounded-full border bg-muted/50 px-2.5 py-0.5 text-xs text-muted-foreground">
@@ -350,9 +326,9 @@ export default function ComicProjectPage() {
           )}
           {/* 图片模型全局选择器 */}
           <div className="ml-auto flex items-center gap-2">
-            <span className="text-xs text-muted-foreground whitespace-nowrap">图片模型</span>
+            <span className="text-xs text-muted-foreground whitespace-nowrap">{uiI18n.t("imageModelLabel", {ns: "comic"})}</span>
             {providerOptions.length === 0 ? (
-              <span className="text-xs text-destructive">暂无可用图片服务</span>
+              <span className="text-xs text-destructive">{uiI18n.t("noImageServiceAvailable", {ns: "comic"})}</span>
             ) : (
               <SelectControl
                 className="rounded-md border bg-background px-2.5 py-1 text-xs"
@@ -370,18 +346,17 @@ export default function ComicProjectPage() {
 
       <Tabs defaultValue="outline">
         <TabsList className="w-full justify-start gap-1">
-          <TabsTrigger value="outline">分话大纲</TabsTrigger>
+          <TabsTrigger value="outline">{uiI18n.t("episodeOutlineTab", {ns: "comic"})}</TabsTrigger>
           <TabsTrigger value="characters">
-            角色
-            {project.characters.length > 0 && (
+            {uiI18n.t("characterCountLabel", {ns: "comic"})}{project.characters.length > 0 && (
               <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium">
                 {project.characters.length}
               </span>
             )}
           </TabsTrigger>
-          <TabsTrigger value="scenes">场景</TabsTrigger>
-          <TabsTrigger value="panels">格子图</TabsTrigger>
-          <TabsTrigger value="export">导出</TabsTrigger>
+          <TabsTrigger value="scenes">{uiI18n.t("scenesTab", {ns: "comic"})}</TabsTrigger>
+          <TabsTrigger value="panels">{uiI18n.t("panelsTab", {ns: "comic"})}</TabsTrigger>
+          <TabsTrigger value="export">{uiI18n.t("exportTab", {ns: "comic"})}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="outline" className="mt-4">
@@ -404,9 +379,7 @@ export default function ComicProjectPage() {
           {episodes.length > 0 ? (
             <ExportPanel projectId={id!} episodes={episodes} />
           ) : (
-            <div className="py-12 text-center text-sm text-muted-foreground">
-              请先生成分话大纲。
-            </div>
+            <div className="py-12 text-center text-sm text-muted-foreground">{uiI18n.t("generateOutlineFirst", {ns: "comic"})}</div>
           )}
         </TabsContent>
       </Tabs>

@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +12,7 @@ import WorkflowProgressBar, {
 export type AITakeoverMode = "loading" | "running" | "waiting" | "action_required" | "failed";
 
 export interface AITakeoverAction {
+  id?: string;
   label: string;
   onClick: () => void;
   variant?: "default" | "outline" | "secondary" | "destructive";
@@ -127,6 +130,7 @@ export default function AITakeoverContainer({
   actions = [],
   children,
 }: AITakeoverContainerProps) {
+  useUiTranslation("workflow");
   const resolvedProgress = typeof progress === "number" ? normalizeProgressPercent(progress) : null;
 
   return (
@@ -145,9 +149,9 @@ export default function AITakeoverContainer({
         </div>
         {actions.length > 0 ? (
           <div className="flex flex-wrap gap-2">
-            {actions.map((action) => (
+            {actions.map((action, index) => (
               <Button
-                key={action.label}
+                key={action.id ?? index}
                 type="button"
                 variant={action.variant ?? (mode === "running" ? "outline" : "default")}
                 disabled={action.disabled}
@@ -170,7 +174,7 @@ export default function AITakeoverContainer({
                   <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-primary" />
                 </span>
               ) : null}
-              <span className="font-medium text-foreground">流程进度</span>
+              <span className="font-medium text-foreground">{uiI18n.t("workflowProgress", {ns: "workflow"})}</span>
               {progressStatusLabel(mode) ? (
                 <span className="rounded-full bg-background/80 px-2 py-0.5 text-[11px] text-muted-foreground">
                   {progressStatusLabel(mode)}
@@ -195,10 +199,10 @@ export default function AITakeoverContainer({
             </div>
           ) : null}
           {checkpointLabel ? (
-            <div className="mt-2 text-xs text-muted-foreground">最近检查点：{checkpointLabel}</div>
+            <div className="mt-2 text-xs text-muted-foreground"><UiText namespace="workflow" messageKey="latestCheckpoint" values={{checkpointLabel: (checkpointLabel)}} /></div>
           ) : null}
           {taskId ? (
-            <div className="mt-2 text-[11px] text-muted-foreground/70">运行编号 {taskId.slice(0, 8)}</div>
+            <div className="mt-2 text-[11px] text-muted-foreground/70"><UiText namespace="workflow" messageKey="runId" values={{value1: (taskId.slice(0, 8))}} /></div>
           ) : null}
         </div>
       ) : null}

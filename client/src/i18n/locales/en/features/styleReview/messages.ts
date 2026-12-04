@@ -1,0 +1,15 @@
+export default {
+  "styleCheckResults": "Style Check Results",
+  "expressionRiskScore": "Expression risk reference score: {{riskScore}}",
+  "styleReminder": "Style Reminder",
+  "locallyEditable": "Locally editable",
+  "suggestionsOnly": "Suggestions only",
+  "suggestionLabel": "Suggestion: {{suggestion}}",
+  "aiDraftRevisionPlan": "Have the AI draft a revision plan first, then adjust the plot after confirming.",
+  "noExpressionIssues": "No expression issues requiring revision were found; you can keep the original draft.",
+  "keepOriginal": "Keep original",
+  "localRevisionPreview": "Local revision preview",
+  "noSafeReplacements": "No expressions need safe replacement; the original text stays unchanged.",
+  "compareToneActionsInfo": "Compare character tone, actions, and information, then apply the changes you need.",
+  "verifyPreviewWithSettings": "Verify the preview against this book's characters and settings.",
+} as const;

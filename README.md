@@ -15,21 +15,13 @@
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest"><img src="https://img.shields.io/github/v/release/ExplosiveCoderflome/AI-Novel-Writing-Assistant?style=flat-square&amp;label=Windows%20%E6%A1%8C%E9%9D%A2%E7%89%88&amp;color=17556b" alt="最新桌面版本" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-17556b?style=flat-square" alt="AGPL-3.0 许可证" /></a>
   <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-%E7%A4%BE%E5%8C%BA-FDD835?style=flat-square&amp;labelColor=222" alt="LINUX DO 社区" /></a>
-  <a href="./package.json"><img src="https://img.shields.io/badge/Monorepo-pnpm%20workspace-3C873A?style=flat-square" alt="Monorepo · pnpm workspace" /></a>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Frontend-React%20%2B%20Vite-61DAFB?style=flat-square" alt="前端 · React + Vite" />
-  <img src="https://img.shields.io/badge/Backend-Express%20%2B%20Prisma-111827?style=flat-square" alt="后端 · Express + Prisma" />
   <img src="https://img.shields.io/badge/AI-LangChain-0EA5E9?style=flat-square" alt="AI · LangChain" />
   <img src="https://img.shields.io/badge/Agent-LangGraph-7C3AED?style=flat-square" alt="Agent · LangGraph" />
-</p>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/Editor-Plate-7C3AED?style=flat-square" alt="编辑器 · Plate" />
-  <img src="https://img.shields.io/badge/Database-SQLite%20%2B%20PostgreSQL-111827?style=flat-square" alt="数据库 · SQLite + PostgreSQL" />
   <img src="https://img.shields.io/badge/RAG-Qdrant-E63946?style=flat-square" alt="向量检索 · Qdrant" />
-  <img src="https://img.shields.io/badge/Desktop-Electron-47848F?style=flat-square" alt="桌面端 · Electron" />
 </p>
 
 <p align="center">
@@ -44,7 +36,6 @@
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues">问题反馈</a>
 </p>
 
-<p align="center"><sub>This project is tested with BrowserStack.</sub></p>
 
 ---
 
@@ -56,23 +47,65 @@
 
 ## 最新更新
 
-### 2026-12-03（开发版）
+### 2026-12-03（开发中，未发布）
 
 #### 新增
 
-- 桌面版可在「模型与厂商」单独设置 HTTP、HTTPS 或 SOCKS5 代理，关闭 TUN 时也能通过本机代理连接远程模型。本机 Ollama 仍可直接使用。
+- 作品可单独选择简体中文或英文创作。新作品按界面语言预选，可在开书时调整；AI 规划、角色、正文与修文沿用所选语言，已有资料保留原文。
+- 提供公开访客 Demo 运行方式：无需注册即可创建个人体验空间，独立保存小说与草稿，并支持继续创作和导出；部署者可设置体验名额、运行容量及模型调用额度。启动和部署见 [Demo 使用说明](demo/README.md)。
+- Demo 访客可在「模型设置」填写自己的 API Key 和模型连接，仅用于自己的体验空间；Key 只保留在当前浏览器标签页，每次调用临时转发，不与其他访客共用部署者的密钥。
+- 自动导演小说的角色资料提供「修改姓名」：可核对全书旧名及歧义位置，按类别或章节选择替换，并查看改名记录、中断后继续或回退；剧情内改名可从后续章节起生效，保留已有正文。
+- 导演工作台的章节详情可只读查看 AI 写作将采用的章节目标与边界；已确认的章节规划是这些要求的依据。
+- 桌面版可在「模型与厂商」单独设置 HTTP、HTTPS 或 SOCKS5 代理，关闭 TUN 时也能通过本机代理连接远程模型。本机与局域网内的 Ollama 等模型地址直接连接。
+
+#### 优化
+
+- 普通版与 Demo 的首页、书架和创作向导按长篇、短篇实际进度推荐下一步，模型配置后可直接接续创作；读取失败可原地重试，首章入口准确定位正文。
+- Demo 可在不填写模型 Key 时回访阅读并下载已保存正文备份；连接错误可修改设置后回原任务继续，密钥仍只保留在自己的浏览器标签页。
+- 角色助手的改名建议可直接打开姓名修改流程。曾用名会继续对应同一角色，帮助章节规划、状态和人物资料识别漏改的旧称呼。
+- 修改已确认章节的剧情目标、概要、核心事件或结尾状态后，任务单与场景卡会标记为需重新同步；重新准备并同步后才能继续写作。
 
 #### 修复
 
+- 章节写作沿用已确认的下一章入口；调整后会提示重新准备任务与场景，避免继续使用旧安排。
+- 任务说明按作品语言描述具体剧情要求，旧说明可查看易读展示及保存原文；资源、伏笔、创作中枢等页面缺少标签时提供可读提示。
+- 章节写作不再把未解决的状态冲突自动当成必须推进项，只按已确认规划推进当前章。
+- 角色改名成功或回退后只登记一次检索重建；改名记录损坏时给出可恢复提示，并在无法回退时释放书级占用，避免整本书卡住。
+- 角色改名记录损坏时，英文界面显示对应的英文提示，不再出现中文说明。
+
+- 工作台侧栏的流程名称、步骤状态和空闲提示支持中英切换。
+- 角色改名记录中的提醒、章节标题前缀、冲突与中断提示支持中英切换，作者标题、姓名和正文保持原文。
+- 导演后续批次、失败重试、原稿分析与短篇修订沿用各自确认的创作语言，避免恢复后混用语言。
 - 取消正在运行的自动导演任务时，后端服务不再因执行租约失效而异常退出。
 - 服务异常中断并重启后，会自动清理已取消或已结束的新导演残留正文作业，并释放未完成作业的旧占用，避免整本书一直卡在“运行中”而无法继续写作或修改角色资料。
 - 章节任务单与场景卡在生成后等待确认期间，不再因读取卷规划而被空白章节记录覆盖，避免确认时出现版本冲突报错或任务单丢失。
 - 模型连接测试尝试多种协议都失败时，显示首选协议的错误，方便判断连接、密钥或模型问题。
+- Demo 发布镜像可以正常构建，拉取代码时也会提前校验镜像构建，减少上线前才发现构建失败的情况。
+- 无模型 Key 回访时，写法引擎、反 AI 规则和写法绑定页面可直接读取内置写法资料，不再出现服务器错误。
+- Demo 中的写法提取、提取任务与 AI 味检测/修正入口和接口可用性保持一致，不会再误报功能未开放。
+- 基础角色库在 Demo 中不再请求已关闭的形象图接口，页面可以正常打开。
+- Demo 运行时的错误会记录到网关日志，并隐藏密钥、请求头和完整上游地址，便于排查启动或生成异常。
+- Demo 对保存和后台写入执行存储限额，超限时保留已有作品供阅读与导出。按网络限制匿名空间与运行实例，过期和失败空间释放有效名额，并加强请求限流与公网访问防护。
 
-[查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
+完整历史见 [版本更新说明](docs/releases/release-notes.md)。
 
-正式桌面版以 GitHub Release 的 **v0.8.12** 发布页为准。开发版功能需要在源码环境中验证。
+本分支的验证和剩余验收范围见 [开发进度](docs/reports/i18n-branch-progress-2026-12-03.md)。
 
+## 赞助与支持
+
+本项目的基础设施由以下赞助商提供支持，感谢他们让开源项目能稳定运行：
+
+- **测试**：This project is tested with [BrowserStack](https://www.browserstack.com/).
+- **文档托管**：Documentation powered by [Mintlify](https://mintlify.com).
+- **CI 构建**：[Blacksmith](https://www.blacksmith.sh/) 提供构建分钟。
+- **服务器**：[DartNode](https://dartnode.com) 提供免费 VPS。
+
+<p align="center">
+  <a href="https://www.blacksmith.sh/"><img src="./assets/sponsors/blacksmith-powered.png" alt="CI powered by Blacksmith" height="48" /></a>
+  <a href="https://dartnode.com"><img src="./assets/sponsors/dartnode-powered.png" alt="Powered by DartNode" height="48" /></a>
+</p>
+
+<!-- Verified on DartNode: DNOS-0F4D2E99 -->
 
 
 ## 现在已经能做什么

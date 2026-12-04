@@ -1,10 +1,29 @@
-import type { LLMProvider } from "./llm";
-import type { NovelWorkflowStage } from "./novelWorkflow";
+import type { UiMessage } from "./api.js";
+import type {DirectorPresentation,DirectorDisplayState,DirectorDashboardView} from "./director/presentation.js";
+export type {
+  DirectorDisplayStageKey,
+  DirectorDisplayMode,
+  DirectorDisplayStepStatus,
+  DirectorDisplayStep,
+  DirectorDisplayState,
+  DirectorDashboardMode,
+  DirectorDashboardProgressSource,
+  DirectorDashboardActionType,
+  DirectorDashboardAction,
+  DirectorDashboardDiagnostic,
+  DirectorDashboardSourceTrace,
+  DirectorDashboardView,
+  DirectorDisplayTextField,
+  DirectorUiMessages,
+  DirectorPresentation,
+} from "./director/presentation.js";
+import type { LLMProvider } from "./llm.js";
+import type { NovelWorkflowStage } from "./novelWorkflow.js";
 import type {
   DirectorCircuitBreakerState,
   DirectorQualityLoopBudgetNextAction,
   DirectorStartupPreparation,
-} from "./novelDirector";
+} from "./novelDirector.js";
 
 export const DIRECTOR_POLICY_MODES = [
   "suggest_only",
@@ -267,21 +286,22 @@ function looksLikeDirectorInternalKey(value: string): boolean {
   return /^[a-z][a-z0-9]*(?:[._:][a-z0-9]+)+$/.test(value);
 }
 
+export function getDirectorNodeDisplayKey(input: { label?: string | null; nodeKey?: string | null }): string | null {
+  const label = input.label?.trim();
+  const nodeKey = input.nodeKey?.trim();
+  if (label && Object.hasOwn(DIRECTOR_NODE_DISPLAY_LABELS, label)) return label;
+  if (nodeKey && Object.hasOwn(DIRECTOR_NODE_DISPLAY_LABELS, nodeKey)) return nodeKey;
+  return null;
+}
+
 export function getDirectorNodeDisplayLabel(input: {
   label?: string | null;
   nodeKey?: string | null;
   fallback?: string;
 }): string {
+  const key = getDirectorNodeDisplayKey(input);
+  if (key) return DIRECTOR_NODE_DISPLAY_LABELS[key];
   const label = input.label?.trim() ?? "";
-  const nodeKey = input.nodeKey?.trim() ?? "";
-  const mappedLabel = label ? DIRECTOR_NODE_DISPLAY_LABELS[label] : null;
-  if (mappedLabel) {
-    return mappedLabel;
-  }
-  const mappedNode = nodeKey ? DIRECTOR_NODE_DISPLAY_LABELS[nodeKey] : null;
-  if (mappedNode) {
-    return mappedNode;
-  }
   if (label && !looksLikeDirectorInternalKey(label)) {
     return label;
   }
@@ -379,8 +399,8 @@ export interface DirectorRuntimeProjectionEvent {
   severity?: DirectorEvent["severity"];
   occurredAt: string;
   usage?: DirectorLlmUsageSummary | null;
-  issue?: import("./directorIssue").DirectorIssueOccurrence | null;
-  issueDecision?: import("./directorIssue").DirectorIssueDecision | null;
+  issue?: import("./directorIssue.js").DirectorIssueOccurrence | null;
+  issueDecision?: import("./directorIssue.js").DirectorIssueDecision | null;
 }
 
 export type DirectorAutopilotRecoveryDecision =
@@ -408,6 +428,7 @@ export interface DirectorRuntimeProgressBreakdown {
   totalChapters: number;
   pendingRepairChapters: number;
   explanation: string;
+  explanationUiMessage?: UiMessage;
 }
 
 export interface DirectorRuntimeVisibleRiskBadge {
@@ -542,7 +563,7 @@ export interface DirectorChapterExecutionProgressSummary {
   chapters?: DirectorChapterExecutionProgressItem[];
 }
 
-export interface DirectorRuntimeProjection {
+export interface DirectorRuntimeProjection extends DirectorPresentation {
   runId: string;
   novelId?: string | null;
   startupPreparation?: DirectorStartupPreparation | null;
@@ -583,12 +604,13 @@ export interface DirectorRuntimeProjection {
   isAutopilotRecoverable?: boolean;
   scopeSummary?: string | null;
   progressSummary?: string | null;
+  progressSummaryParts?: UiMessage[];
   progressBreakdown?: DirectorRuntimeProgressBreakdown;
   chapterExecutionProgress?: DirectorChapterExecutionProgressSummary | null;
   visibleRiskBadges?: DirectorRuntimeVisibleRiskBadge[];
-  latestRiskAssessment?: import("./directorRisk").DirectorRiskAssessment | null;
+  latestRiskAssessment?: import("./directorRisk.js").DirectorRiskAssessment | null;
   /** Scored issues recorded for this task, newest first. */
-  riskHistory?: import("./directorRisk").DirectorRiskHistoryItem[];
+  riskHistory?: import("./directorRisk.js").DirectorRiskHistoryItem[];
   riskHistoryTotal?: number;
   rootCauseCode?: "none" | "draft_generation_failed" | "draft_obligation_unmet" | "draft_repair_exhausted" | "replan_required" | null;
   blockingObligations?: Array<{
@@ -607,8 +629,8 @@ export interface DirectorRuntimeProjection {
   promptUsage?: DirectorPromptUsageSummary[];
   circuitBreaker?: DirectorCircuitBreakerState | null;
   recentIssues?: Array<{
-    occurrence: import("./directorIssue").DirectorIssueOccurrence;
-    decision?: import("./directorIssue").DirectorIssueDecision | null;
+    occurrence: import("./directorIssue.js").DirectorIssueOccurrence;
+    decision?: import("./directorIssue.js").DirectorIssueDecision | null;
   }>;
 }
 
@@ -657,6 +679,7 @@ export interface DirectorBookAutomationActionTarget {
 }
 
 export interface DirectorBookAutomationAction {
+  labelUiMessage?: UiMessage;
   type: DirectorBookAutomationActionType;
   label: string;
   target: DirectorBookAutomationActionTarget;
@@ -668,6 +691,7 @@ export interface DirectorBookAutomationAction {
 }
 
 export interface DirectorBookAutomationFocusNovel {
+  titleUiMessage?: UiMessage;
   id: string;
   title: string;
   href: string;
@@ -682,6 +706,8 @@ export type DirectorBookAutomationTimelineItemType =
   | "usage";
 
 export interface DirectorBookAutomationTimelineItem {
+  titleUiMessage?: UiMessage;
+  usageStep?: { label?: string | null; nodeKey?: string | null };
   id: string;
   type: DirectorBookAutomationTimelineItemType;
   title: string;
@@ -774,6 +800,7 @@ export type DirectorWorkerNextAction =
   | "requires_user_action";
 
 export interface DirectorWorkerHealthSummary {
+  messageUiMessage?: UiMessage;
   derivedState: DirectorWorkerDerivedState;
   message?: string | null;
   queuedCommandCount: number;
@@ -795,7 +822,7 @@ export interface DirectorWorkerHealthSummary {
   lastCommandAt?: string | null;
 }
 
-export interface DirectorBookAutomationProjection {
+export interface DirectorBookAutomationProjection extends DirectorPresentation {
   novelId: string;
   focusNovel: DirectorBookAutomationFocusNovel;
   latestTask?: DirectorBookAutomationTaskSummary | null;
@@ -817,6 +844,7 @@ export interface DirectorBookAutomationProjection {
   secondaryActions?: DirectorBookAutomationAction[];
   automationSummary?: string | null;
   progressSummary?: string | null;
+  progressSummaryParts?: UiMessage[];
   artifactSummary: DirectorBookAutomationArtifactSummary;
   usageSummary?: DirectorLlmUsageSummary | null;
   recentUsage?: DirectorLlmUsageRecordSummary[];
@@ -858,126 +886,7 @@ export interface DirectorTaskShell {
   cancelRequestedAt?: string | null;
 }
 
-export type DirectorDisplayStageKey =
-  | "project_setup"
-  | "story_planning"
-  | "world_setup"
-  | "character_setup"
-  | "volume_strategy"
-  | "structured_outline"
-  | "chapter_execution"
-  | "quality_repair";
 
-export type DirectorDisplayMode =
-  | "idle"
-  | "running"
-  | "waiting"
-  | "needs_recovery"
-  | "failed"
-  | "completed";
-
-export type DirectorDisplayStepStatus =
-  | "pending"
-  | "running"
-  | "completed"
-  | "attention";
-
-export interface DirectorDisplayStep {
-  key: DirectorDisplayStageKey;
-  label: string;
-  status: DirectorDisplayStepStatus;
-  isCurrent: boolean;
-}
-
-export interface DirectorDisplayState {
-  stageKey: DirectorDisplayStageKey;
-  stageLabel: string;
-  stepIndex: number;
-  totalSteps: number;
-  mode: DirectorDisplayMode;
-  headline: string;
-  description: string;
-  currentAction: string;
-  checkpointLabel: string;
-  progressPercent: number;
-  nextActionLabel?: string | null;
-  currentFactStepId?: string | null;
-  currentFactStepLabel?: string | null;
-  currentFactDescription?: string | null;
-  requiresUserAction: boolean;
-  isLiveRunning: boolean;
-  needsRecovery: boolean;
-  steps: DirectorDisplayStep[];
-}
-
-export type DirectorDashboardMode =
-  | "idle"
-  | "queued"
-  | "running"
-  | "waiting_user"
-  | "recovering"
-  | "failed"
-  | "completed";
-
-export type DirectorDashboardProgressSource =
-  | "task_live"
-  | "task_final"
-  | "worker_live"
-  | "chapter_facts"
-  | "checkpoint"
-  | "runtime_projection"
-  | "fallback";
-
-export type DirectorDashboardActionType =
-  | "confirm_and_continue"
-  | "background_continue"
-  | "open_task_center"
-  | "resume_from_checkpoint"
-  | "retry";
-
-export interface DirectorDashboardAction {
-  type: DirectorDashboardActionType;
-  label: string;
-  emphasis: "primary" | "secondary" | "destructive";
-}
-
-export interface DirectorDashboardDiagnostic {
-  code: string;
-  label: string;
-  detail?: string | null;
-  level: "info" | "warning" | "danger";
-  source: "task" | "projection" | "facts" | "worker" | "artifact";
-}
-
-export interface DirectorDashboardSourceTrace {
-  taskStatus?: string | null;
-  projectionStatus?: DirectorRuntimeProjectionStatus | null;
-  commandStatus?: string | null;
-  activeStepStatus?: string | null;
-  checkpointType?: string | null;
-  progressSource: DirectorDashboardProgressSource;
-}
-
-export interface DirectorDashboardView {
-  mode: DirectorDashboardMode;
-  statusLabel: string;
-  headline: string;
-  description: string;
-  currentAction: string | null;
-  progressPercent: number;
-  progressSource: DirectorDashboardProgressSource;
-  requiresUserAction: boolean;
-  userActionReason?: string | null;
-  primaryAction?: DirectorDashboardAction | null;
-  secondaryActions: DirectorDashboardAction[];
-  stageKey: DirectorDisplayStageKey;
-  stageLabel: string;
-  stepIndex: number;
-  totalSteps: number;
-  steps: DirectorDisplayStep[];
-  diagnostics: DirectorDashboardDiagnostic[];
-  sourceTrace: DirectorDashboardSourceTrace;
-}
 
 export interface DirectorTaskSnapshot {
   task: DirectorTaskShell;

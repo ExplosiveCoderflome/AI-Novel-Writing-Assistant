@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatDateTime, formatNumber } from "@/i18n";
 import { useMemo, useState } from "react";
 import { ArrowRight, BookOpen, Map, Network, Workflow } from "lucide-react";
 import type {
@@ -47,43 +49,43 @@ interface NovelWorldManagerCardProps {
 function labelSourceType(sourceType: string | null | undefined): string {
   switch (sourceType) {
     case "imported":
-      return "来自世界库";
+      return uiI18n.t("presentation.fromTheWorldLibrary", {ns: "novelWorldManagerCard"});
     case "generated":
-      return "根据本书生成";
+      return uiI18n.t("presentation.generatedForThisBook", {ns: "novelWorldManagerCard"});
     case "manual":
-      return "自定义世界";
+      return uiI18n.t("presentation.customWorld", {ns: "novelWorldManagerCard"});
     default:
-      return "未设置";
+      return uiI18n.t("presentation.notSet", {ns: "novelWorldManagerCard"});
   }
 }
 
 function labelSyncDirection(direction: string | null | undefined): string {
   switch (direction) {
     case "push":
-      return "只推送到世界库";
+      return uiI18n.t("presentation.pushToTheWorldLibraryOnly", {ns: "novelWorldManagerCard"});
     case "pull":
-      return "只从世界库拉取";
+      return uiI18n.t("presentation.pullFromTheWorldLibraryOnly", {ns: "novelWorldManagerCard"});
     case "bidirectional":
-      return "可双向同步";
+      return uiI18n.t("presentation.twoWaySync", {ns: "novelWorldManagerCard"});
     default:
-      return "不同步";
+      return uiI18n.t("presentation.syncDisabled", {ns: "novelWorldManagerCard"});
   }
 }
 
 function sectionLabel(section: string): string {
   switch (section) {
     case "profile":
-      return "世界概要";
+      return uiI18n.t("presentation.worldOverview", {ns: "novelWorldManagerCard"});
     case "rules":
-      return "核心规则";
+      return uiI18n.t("presentation.coreRules", {ns: "novelWorldManagerCard"});
     case "factions":
-      return "阵营";
+      return uiI18n.t("presentation.factions", {ns: "novelWorldManagerCard"});
     case "forces":
-      return "势力";
+      return uiI18n.t("presentation.organizations", {ns: "novelWorldManagerCard"});
     case "locations":
-      return "地点";
+      return uiI18n.t("presentation.locations", {ns: "novelWorldManagerCard"});
     case "relations":
-      return "关系网络";
+      return uiI18n.t("presentation.relationships", {ns: "novelWorldManagerCard"});
     default:
       return section;
   }
@@ -97,7 +99,7 @@ function formatSyncTime(value: string | null | undefined): string | null {
   if (Number.isNaN(date.getTime())) {
     return null;
   }
-  return date.toLocaleString("zh-CN", {
+  return formatDateTime(date, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -120,6 +122,7 @@ function WorldSignal(props: {
   count: number;
   sample: string;
 }) {
+  useUiTranslation("novelWorldManagerCard");
   const Icon = props.icon;
 
   return (
@@ -128,16 +131,17 @@ function WorldSignal(props: {
         <Icon className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
         {props.label}
       </div>
-      <div className="mt-2 text-xl font-semibold text-foreground">{props.count}</div>
+      <div className="mt-2 text-xl font-semibold text-foreground">{formatNumber(props.count)}</div>
       <div className="mt-1 line-clamp-1 text-xs text-muted-foreground">{props.sample}</div>
     </div>
   );
 }
 
 function GenerationChain() {
+  useUiTranslation("novelWorldManagerCard");
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-      {["本书世界", "角色", "大纲", "章节"].map((item, index, array) => (
+      {[uiI18n.t("presentation.bookWorld", {ns: "novelWorldManagerCard"}), uiI18n.t("presentation.characters", {ns: "novelWorldManagerCard"}), uiI18n.t("presentation.outline", {ns: "novelWorldManagerCard"}), uiI18n.t("presentation.chapters", {ns: "novelWorldManagerCard"})].map((item, index, array) => (
         <span key={item} className="flex items-center gap-2">
           <span className="rounded-full bg-background/80 px-2 py-1 shadow-sm ring-1 ring-border/25">{item}</span>
           {index < array.length - 1 ? <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /> : null}
@@ -148,6 +152,7 @@ function GenerationChain() {
 }
 
 export default function NovelWorldManagerCard(props: NovelWorldManagerCardProps) {
+  const {i18n:worldUiI18n} = useUiTranslation("novelWorldManagerCard");
   const [selectedSyncSections, setSelectedSyncSections] = useState<NovelWorldSyncInput["sections"]>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogTab, setDialogTab] = useState<NovelWorldDialogTab>("overview");
@@ -175,18 +180,18 @@ export default function NovelWorldManagerCard(props: NovelWorldManagerCardProps)
 
   const activeWorldName = useMemo(() => {
     const id = novelWorld?.sourceWorldId ?? props.selectedWorldId;
-    return props.worldOptions.find((item) => item.id === id)?.name ?? novelWorld?.title ?? "未选择世界";
-  }, [novelWorld?.sourceWorldId, novelWorld?.title, props.selectedWorldId, props.worldOptions]);
+    return props.worldOptions.find((item) => item.id === id)?.name ?? novelWorld?.title ?? uiI18n.t("presentation.noWorldSelected", {ns: "novelWorldManagerCard"});
+  }, [novelWorld?.sourceWorldId, novelWorld?.title, props.selectedWorldId, props.worldOptions, worldUiI18n.resolvedLanguage]);
   const writingStatus = novelWorld
     ? novelWorld.hasStorySlice
-      ? "写作范围已整理"
-      : "需要整理本书可用范围"
-    : "还未建立本书世界";
+      ? uiI18n.t("presentation.writingScopeReady", {ns: "novelWorldManagerCard"})
+      : uiI18n.t("presentation.organizeThisBookSWorldScope", {ns: "novelWorldManagerCard"})
+    : uiI18n.t("presentation.createABookWorld", {ns: "novelWorldManagerCard"});
   const syncStatus = novelWorld?.syncEnabled
     ? labelSyncDirection(novelWorld.syncDirection)
     : novelWorld?.sourceWorldId
-      ? "保留为本书副本"
-      : "本书内部使用";
+      ? uiI18n.t("presentation.keepAsThisBookSCopy", {ns: "novelWorldManagerCard"})
+      : uiI18n.t("presentation.usedWithinThisBook", {ns: "novelWorldManagerCard"});
   const lastSyncedAtText = formatSyncTime(novelWorld?.lastSyncedAt);
   const pendingSections = syncDiff?.differences.length
     ? syncDiff.differences.map((item) => item.section)
@@ -196,10 +201,10 @@ export default function NovelWorldManagerCard(props: NovelWorldManagerCardProps)
   const forces = handbook?.forces.length ? handbook.forces : handbook?.factions ?? [];
   const summaryText = handbook?.summary
     ?? novelWorld?.coverSummary
-    ?? (novelWorld ? "这本书的世界正在整理中。" : "先创建一份属于这本书的世界副本，后续角色、大纲和章节都会读取这里的设定边界。");
+    ?? (novelWorld ? uiI18n.t("presentation.thisBookSWorldIsBeingOrganized", {ns: "novelWorldManagerCard"}) : uiI18n.t("presentation.createAWorldForThisBookCharactersOutlinesAnd", {ns: "novelWorldManagerCard"}));
   const themeLine = inlineText([
-    handbook?.identity ? `身份：${handbook.identity}` : null,
-    handbook?.tone ? `气质：${handbook.tone}` : null,
+    handbook?.identity ? uiI18n.t("presentation.identity",{ns:"novelWorldManagerCard",identity:handbook.identity}) : null,
+    handbook?.tone ? uiI18n.t("presentation.tone",{ns:"novelWorldManagerCard",tone:handbook.tone}) : null,
     ...(handbook?.themes.slice(0, 4) ?? []),
   ]);
 
@@ -214,37 +219,31 @@ export default function NovelWorldManagerCard(props: NovelWorldManagerCardProps)
         <div className="grid gap-5 p-5 xl:grid-cols-[minmax(0,1.25fr)_420px]">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              {props.isLoading ? <span>读取中</span> : null}
-              <span>{novelWorld ? labelSourceType(novelWorld.sourceType) : "未设置来源"}</span>
+              {props.isLoading ? <span>{uiI18n.t("loading", {ns: "novelWorldManagerCard"})}</span> : null}
+              <span>{novelWorld ? labelSourceType(novelWorld.sourceType) : uiI18n.t("noSourceSelected", {ns: "novelWorldManagerCard"})}</span>
               <span>{writingStatus}</span>
               <span>{syncStatus}</span>
-              {lastSyncedAtText ? <span>同步 {lastSyncedAtText}</span> : null}
-              {pendingSectionText ? <span>待处理 {pendingSectionText}</span> : null}
+              {lastSyncedAtText ? <span><UiText namespace="novelWorldManagerCard" messageKey="synced" values={{lastSyncedAtText: (lastSyncedAtText)}} /></span> : null}
+              {pendingSectionText ? <span><UiText namespace="novelWorldManagerCard" messageKey="pending" values={{pendingSectionText: (pendingSectionText)}} /></span> : null}
             </div>
             <div className="mt-3 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
               <div className="min-w-0">
-                <div className="text-sm text-muted-foreground">本书世界</div>
+                <div className="text-sm text-muted-foreground">{uiI18n.t("thisBookWorld", {ns: "novelWorldManagerCard"})}</div>
                 <h2 className="mt-1 truncate text-3xl font-semibold tracking-normal text-foreground">{activeWorldName}</h2>
               </div>
               <div className="flex shrink-0 flex-wrap gap-2">
                 {novelWorld ? (
                   <>
-                    <Button type="button" onClick={() => openDialog("overview")}>
-                      打开完整世界手册
-                    </Button>
-                    <Button type="button" variant="outline" onClick={() => openDialog("usage")}>
-                      整理使用范围
-                    </Button>
+                    <Button type="button" onClick={() => openDialog("overview")}>{uiI18n.t("openTheWorldHandbook", {ns: "novelWorldManagerCard"})}</Button>
+                    <Button type="button" variant="outline" onClick={() => openDialog("usage")}>{uiI18n.t("organizeTheScope", {ns: "novelWorldManagerCard"})}</Button>
                   </>
                 ) : (
                   <Button asChild>
-                    <a href="#novel-world-source">选择或生成本书世界</a>
+                    <a href="#novel-world-source">{uiI18n.t("chooseOrGenerateABookWorld", {ns: "novelWorldManagerCard"})}</a>
                   </Button>
                 )}
                 {hasSyncDiff ? (
-                  <Button type="button" variant="outline" onClick={() => openDialog("sync")}>
-                    处理同步差异
-                  </Button>
+                  <Button type="button" variant="outline" onClick={() => openDialog("sync")}>{uiI18n.t("reviewSyncDifferences", {ns: "novelWorldManagerCard"})}</Button>
                 ) : null}
               </div>
             </div>
@@ -257,37 +256,37 @@ export default function NovelWorldManagerCard(props: NovelWorldManagerCardProps)
             <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <WorldSignal
                 icon={BookOpen}
-                label="核心规则"
+                label={uiI18n.t("coreRules", {ns: "novelWorldManagerCard"})}
                 count={handbook?.coreRules.length ?? 0}
-                sample={handbook?.coreRules[0]?.name ?? "等待补齐规则"}
+                sample={handbook?.coreRules[0]?.name ?? uiI18n.t("presentation.addWorldRules", {ns: "novelWorldManagerCard"})}
               />
               <WorldSignal
                 icon={Network}
-                label="主要势力"
+                label={uiI18n.t("majorOrganizations", {ns: "novelWorldManagerCard"})}
                 count={forces.length}
-                sample={forces[0]?.name ?? "等待补齐势力"}
+                sample={forces[0]?.name ?? uiI18n.t("presentation.addOrganizations", {ns: "novelWorldManagerCard"})}
               />
               <WorldSignal
                 icon={Map}
-                label="故事舞台"
+                label={uiI18n.t("storyLocations", {ns: "novelWorldManagerCard"})}
                 count={handbook?.locations.length ?? 0}
-                sample={handbook?.locations[0]?.name ?? "等待补齐地点"}
+                sample={handbook?.locations[0]?.name ?? uiI18n.t("presentation.addLocations", {ns: "novelWorldManagerCard"})}
               />
               <WorldSignal
                 icon={Workflow}
-                label="关键张力"
+                label={uiI18n.t("coreTensions", {ns: "novelWorldManagerCard"})}
                 count={handbook?.tensions.length ?? 0}
-                sample={handbook?.tensions[0] ?? "等待补齐张力"}
+                sample={handbook?.tensions[0] ?? uiI18n.t("presentation.addStoryTensions", {ns: "novelWorldManagerCard"})}
               />
             </div>
 
             <div className="mt-6 flex flex-col gap-3 rounded-xl bg-background/70 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
               <div>
-                <div className="text-sm font-medium text-foreground">生成链会读取这份世界</div>
+                <div className="text-sm font-medium text-foreground">{uiI18n.t("writingUsesThisWorld", {ns: "novelWorldManagerCard"})}</div>
                 <div className="mt-1 text-xs leading-5 text-muted-foreground">
                   {novelWorld?.hasStorySlice
-                    ? "角色、大纲和章节会优先继承本书使用范围里的规则、势力和地点。"
-                    : "整理本书使用范围后，生成链会读取更精准的世界约束。"}
+                    ? uiI18n.t("charactersOutlinesAndChaptersPrioritizeTheRulesOrganizationsAnd", {ns: "novelWorldManagerCard"})
+                    : uiI18n.t("organizeThisBookSScopeToGiveGenerationMore", {ns: "novelWorldManagerCard"})}
                 </div>
               </div>
               <GenerationChain />
@@ -296,21 +295,21 @@ export default function NovelWorldManagerCard(props: NovelWorldManagerCardProps)
 
           <aside className="space-y-4 rounded-2xl bg-background/65 p-4 shadow-sm ring-1 ring-border/30">
             <div>
-              <div className="text-sm font-medium text-foreground">世界约束条</div>
+              <div className="text-sm font-medium text-foreground">{uiI18n.t("worldConstraints", {ns: "novelWorldManagerCard"})}</div>
               <div className="mt-1 text-sm leading-6 text-muted-foreground">
                 {firstText([
                   props.usageView?.slice?.coreWorldFrame,
                   handbook?.generationGuidance?.chapterUses[0],
-                  novelWorld?.hasStorySlice ? "章节生成会读取本书使用范围。" : null,
-                ], "创建本书世界后，会在这里显示章节生成将读取的约束。")}
+                  novelWorld?.hasStorySlice ? uiI18n.t("presentation.chapterGenerationUsesThisBookSWorldScope", {ns: "novelWorldManagerCard"}) : null,
+                ], uiI18n.t("presentation.createABookWorldToSeeTheConstraintsChapter", {ns: "novelWorldManagerCard"}))}
               </div>
             </div>
             <div className="grid gap-3 text-sm">
               {[
-                { label: "规则", value: props.usageView?.slice?.appliedRules.length ?? handbook?.coreRules.length ?? 0 },
-                { label: "势力", value: props.usageView?.slice?.activeForces.length ?? forces.length },
-                { label: "地点", value: props.usageView?.slice?.activeLocations.length ?? handbook?.locations.length ?? 0 },
-                { label: "压力", value: props.usageView?.slice?.pressureSources.length ?? handbook?.tensions.length ?? 0 },
+                { label: uiI18n.t("presentation.rules", {ns: "novelWorldManagerCard"}), value: props.usageView?.slice?.appliedRules.length ?? handbook?.coreRules.length ?? 0 },
+                { label: uiI18n.t("presentation.organizations", {ns: "novelWorldManagerCard"}), value: props.usageView?.slice?.activeForces.length ?? forces.length },
+                { label: uiI18n.t("presentation.locations", {ns: "novelWorldManagerCard"}), value: props.usageView?.slice?.activeLocations.length ?? handbook?.locations.length ?? 0 },
+                { label: uiI18n.t("presentation.pressure", {ns: "novelWorldManagerCard"}), value: props.usageView?.slice?.pressureSources.length ?? handbook?.tensions.length ?? 0 },
               ].map((item) => (
                 <div key={item.label} className="flex items-center justify-between border-t border-border/45 pt-2">
                   <span className="text-muted-foreground">{item.label}</span>
@@ -330,9 +329,9 @@ export default function NovelWorldManagerCard(props: NovelWorldManagerCardProps)
         />
       ) : (
         <DetailDisclosure
-          title="选择或生成本书世界"
-          description="从世界库导入、根据本书生成，或先创建一个自定义世界骨架。"
-          meta="待选择"
+          title={uiI18n.t("chooseOrGenerateABookWorld", {ns: "novelWorldManagerCard"})}
+          description={uiI18n.t("importFromTheWorldLibraryGenerateFromThisBook", {ns: "novelWorldManagerCard"})}
+          meta={uiI18n.t("presentation.chooseAWorld", {ns: "novelWorldManagerCard"})}
           defaultOpen
         >
           <div id="novel-world-source">

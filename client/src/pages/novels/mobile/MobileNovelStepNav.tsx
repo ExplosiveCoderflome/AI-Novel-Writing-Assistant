@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -6,6 +7,7 @@ import {
   NOVEL_WORKSPACE_TOOL_TABS,
   type NovelWorkspaceTab,
 } from "../novelWorkspaceNavigation";
+import {presentNovelWorkspaceTabLabel} from "../novelEditor/navigationLabels";
 
 interface MobileNovelStepNavProps {
   activeTab: NovelWorkspaceTab;
@@ -18,10 +20,11 @@ export default function MobileNovelStepNav({
   workflowCurrentTab,
   onSelectTab,
 }: MobileNovelStepNavProps) {
+  useUiTranslation("mobile");
   const steps = [...NOVEL_WORKSPACE_FLOW_STEPS, ...NOVEL_WORKSPACE_TOOL_TABS];
 
   return (
-    <nav className="mobile-novel-step-nav -mx-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label="小说创作步骤">
+    <nav className="mobile-novel-step-nav -mx-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label={uiI18n.t("novelWritingSteps", {ns: "mobile"})}>
       {steps.map((step, index) => {
         const isActive = activeTab === step.key;
         const isRecommended = workflowCurrentTab === step.key && workflowCurrentTab !== activeTab;
@@ -41,13 +44,11 @@ export default function MobileNovelStepNav({
           >
             <span className="flex min-w-0 items-center gap-2">
               {index < NOVEL_WORKSPACE_FLOW_STEPS.length ? (
-                <span className="text-[11px] opacity-75">{index + 1}</span>
+                <span className="text-[11px] opacity-75">{formatNumber(index + 1)}</span>
               ) : null}
-              <span className="max-w-32 truncate">{step.label}</span>
+              <span className="max-w-32 truncate">{presentNovelWorkspaceTabLabel(step.key)}</span>
               {isRecommended ? (
-                <Badge variant="secondary" className="rounded-full px-1.5 py-0 text-[10px]">
-                  流程推荐
-                </Badge>
+                <Badge variant="secondary" className="rounded-full px-1.5 py-0 text-[10px]">{uiI18n.t("recommendedStep", {ns: "mobile"})}</Badge>
               ) : null}
             </span>
           </Button>

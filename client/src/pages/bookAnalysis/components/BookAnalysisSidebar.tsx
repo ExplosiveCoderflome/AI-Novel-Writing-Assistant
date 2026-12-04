@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type {
   BookAnalysis,
   BookAnalysisStatus,
@@ -28,6 +30,7 @@ interface BookAnalysisSidebarProps {
 }
 
 export default function BookAnalysisSidebar(props: BookAnalysisSidebarProps) {
+  useUiTranslation("bookAnalysis");
   const {
     analysisMode,
     keyword,
@@ -47,45 +50,42 @@ export default function BookAnalysisSidebar(props: BookAnalysisSidebarProps) {
     <Card className="overflow-hidden rounded-2xl border-border/50 bg-card/80 shadow-[0_14px_40px_rgba(15,23,42,0.04)] backdrop-blur-sm">
       <CardHeader className="space-y-4 border-b border-border/40 px-4 pb-4 pt-5">
         <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-lg tracking-tight">分析列表</CardTitle>
+          <CardTitle className="text-lg tracking-tight">{uiI18n.t("analysisList", {ns: "bookAnalysis"})}</CardTitle>
           <Badge variant="secondary" className="border-0 bg-muted/70 font-normal">{analyses.length}</Badge>
         </div>
         <Button type="button" size="sm" className="h-10 w-full rounded-xl shadow-none" onClick={onOpenCreateDialog}>
           <Plus className="mr-1.5 h-4 w-4" />
-          新建拆书
-        </Button>
+          {uiI18n.t("newBookAnalysis", {ns: "bookAnalysis"})}</Button>
       </CardHeader>
       <CardContent className="space-y-3 px-3 pb-4 pt-4">
-        <Input className="h-10 rounded-xl border-border/50 bg-muted/20 shadow-none" value={keyword} onChange={(event) => onKeywordChange(event.target.value)} placeholder="搜索标题或关键词" />
+        <Input className="h-10 rounded-xl border-border/50 bg-muted/20 shadow-none" value={keyword} onChange={(event) => onKeywordChange(event.target.value)} placeholder={uiI18n.t("searchTitleOrKeyword", {ns: "bookAnalysis"})} />
         <SelectControl
           className="h-10 w-full rounded-xl border border-border/50 bg-muted/20 px-3 text-sm shadow-none"
           value={status}
           onChange={(event) => onStatusChange(event.target.value as BookAnalysisStatus | "")}
         >
-          <option value="">全部状态</option>
-          <option value="draft">草稿</option>
-          <option value="queued">排队中</option>
-          <option value="running">运行中</option>
-          <option value="succeeded">成功</option>
-          <option value="failed">失败</option>
-          <option value="cancelled">已取消</option>
-          <option value="archived">已归档</option>
+          <option value="">{uiI18n.t("allStatuses", {ns: "bookAnalysis"})}</option>
+          <option value="draft">{uiI18n.t("statusDraft", {ns: "bookAnalysis"})}</option>
+          <option value="queued">{uiI18n.t("scanStatusQueued", {ns: "bookAnalysis"})}</option>
+          <option value="running">{uiI18n.t("statusRunning", {ns: "bookAnalysis"})}</option>
+          <option value="succeeded">{uiI18n.t("statusSucceeded", {ns: "bookAnalysis"})}</option>
+          <option value="failed">{uiI18n.t("statusFailed", {ns: "bookAnalysis"})}</option>
+          <option value="cancelled">{uiI18n.t("statusCancelled", {ns: "bookAnalysis"})}</option>
+          <option value="archived">{uiI18n.t("statusArchived", {ns: "bookAnalysis"})}</option>
         </SelectControl>
 
         <div className="space-y-1 pt-1">
           {loading ? (
             <div className="flex items-center gap-2 rounded-md border border-dashed px-3 py-4 text-xs text-muted-foreground" aria-live="polite">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              正在加载拆书分析...
-            </div>
+              {uiI18n.t("loadingBookAnalysis", {ns: "bookAnalysis"})}</div>
           ) : null}
           {!loading && errorMessage ? (
             <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive" role="alert">
               <div>{errorMessage}</div>
               <Button type="button" size="sm" variant="outline" className="mt-3" onClick={onRetry}>
                 <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                重新加载
-              </Button>
+                {uiI18n.t("reload", {ns: "bookAnalysis"})}</Button>
             </div>
           ) : null}
           {!loading && !errorMessage ? analyses.map((item) => {
@@ -114,12 +114,12 @@ export default function BookAnalysisSidebar(props: BookAnalysisSidebarProps) {
                       {item.documentTitle} | v{item.documentVersionNumber}
                     </div>
                     {item.sourceRange ? (
-                      <div className="mt-1 truncate text-[11px] text-muted-foreground">范围：{item.sourceRange.label ?? "选定章节"}</div>
+                      <div className="mt-1 truncate text-[11px] text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="sidebarSourceRangeSummary" values={{value1: (item.sourceRange.label ?? uiI18n.t("selectedChapters", {ns: "bookAnalysis"}))}} /></div>
                     ) : null}
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     {item.publishedDocumentId && (
-                      <Badge variant="secondary" className="border-0 bg-muted px-1.5 text-[10px] font-normal">已发布</Badge>
+                      <Badge variant="secondary" className="border-0 bg-muted px-1.5 text-[10px] font-normal">{uiI18n.t("published", {ns: "bookAnalysis"})}</Badge>
                     )}
                     <Badge variant="secondary" className="border-0 bg-transparent px-1 text-[10px] font-normal text-muted-foreground">
                       <span className={`mr-1 inline-block h-1.5 w-1.5 rounded-full ${item.status === "succeeded" ? "bg-success" : item.status === "failed" ? "bg-destructive" : "bg-muted-foreground/50"}`} />
@@ -142,8 +142,8 @@ export default function BookAnalysisSidebar(props: BookAnalysisSidebarProps) {
           {!loading && !errorMessage && analyses.length === 0 ? (
             <div className="rounded-md border border-dashed p-4 text-xs text-muted-foreground">
               {keyword.trim() || status
-                ? "没有符合当前筛选的拆书分析，可以调整筛选条件。"
-                : "暂无拆书分析，点击上方「新建拆书」开始。"}
+                ? uiI18n.t("noMatchingAnalysis", {ns: "bookAnalysis"})
+                : uiI18n.t("noAnalysisYet", {ns: "bookAnalysis"})}
             </div>
           ) : null}
         </div>

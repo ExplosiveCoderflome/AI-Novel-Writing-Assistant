@@ -1,0 +1,15 @@
+export default {
+  "issueHandlingForThisNovel": "Issue handling for this novel",
+  "chooseAPolicyForThisNovelOrAdjustIndividual": "Choose a policy for this novel or adjust individual issues. Saved preferences apply to later tasks; safety protections still protect your work.",
+  "automaticChapterRetries": "Automatic chapter retries",
+  "noAutomaticRetries": "No automatic retries",
+  "atMostOnce": "At most once",
+  "globalPolicyValue1": "Global policy: {{value1}}",
+  "safetyNotice": "Safety notice: {{lockedReason}}{{value2}}",
+  "ifTriggeredTheCurrentActionRemains": "If triggered, the current action remains: {{value1}}.",
+  "useGlobalPolicy": "Use global policy",
+  "youHaveUnsavedChangesToThisNovelSIssue": "You have unsaved changes to this novel’s issue handling. Saving applies them to later tasks. Safety protections may still pause or end a task and retain your choice for review.",
+  "savingEllipsis": "Saving…",
+  "saveNovelPreferences": "Save novel preferences",
+  "restoreGlobalPolicy": "Restore global policy",
+} as const;

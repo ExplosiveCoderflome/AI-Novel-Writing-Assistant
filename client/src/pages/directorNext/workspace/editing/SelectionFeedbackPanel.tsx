@@ -1,3 +1,6 @@
+import {humanStyleIssueLabel, humanStyleIssueHint} from "@/lib/prosePresentation";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import { BookmarkPlus, Check, Sparkles, X } from "lucide-react";
 import type { ChapterEditorCandidate } from "@ai-novel/shared/types/novel";
@@ -51,6 +54,7 @@ export function SelectionFeedbackPanel({
   onApplyCandidate: (candidate: ChapterEditorCandidate, saveContrastPair: boolean) => void;
   onDismissCandidates: () => void;
 }) {
+  useUiTranslation("directorNext");
   const [saveContrastOnApply, setSaveContrastOnApply] = useState(true);
   const hasFeedbackSignal = issueTags.length > 0 || feedbackNote.trim().length > 0;
   const activeCandidate = candidates.find((item) => item.id === activeCandidateId) ?? candidates[0] ?? null;
@@ -59,15 +63,15 @@ export function SelectionFeedbackPanel({
 
   return (
     <section
-      aria-label="选段标注与 AI 改写"
+      aria-label={uiI18n.t("prosePassageFeedbackAndAiRewriting", {ns: "directorNext"})}
       className="space-y-3 rounded-lg border border-border/80 bg-popover/95 px-4 py-3 text-sm shadow-lg backdrop-blur-sm"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <p className="text-xs font-medium text-foreground">已选中 {selectedRange.text.trim().length} 字片段</p>
+          <p className="text-xs font-medium text-foreground"><UiText namespace="directorNext" messageKey="proseSelectedPassageCharacters" values={{length: (selectedRange.text.trim().length)}} /></p>
           <p className="line-clamp-2 text-xs leading-5 text-muted-foreground">“{previewQuote}”</p>
         </div>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={onClearSelection} aria-label="清除选区">
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onClearSelection} aria-label={uiI18n.t("proseClearSelection", {ns: "directorNext"})}>
           <X className="size-3.5" />
         </Button>
       </div>
@@ -75,7 +79,7 @@ export function SelectionFeedbackPanel({
       {candidates.length === 0 ? (
         <>
           <div className="space-y-1.5">
-            <p className="text-xs text-muted-foreground">哪里不对劲？（可多选，也可直接写意见）</p>
+            <p className="text-xs text-muted-foreground">{uiI18n.t("proseWhatNeedsWorkChooseTagsOrWriteYour", {ns: "directorNext"})}</p>
             <div className="flex flex-wrap gap-1.5">
               {HUMAN_STYLE_ISSUE_TAGS.map((tag) => {
                 const selected = issueTags.includes(tag.key);
@@ -84,7 +88,7 @@ export function SelectionFeedbackPanel({
                     key={tag.key}
                     type="button"
                     disabled={busy}
-                    title={tag.hint}
+                    title={humanStyleIssueHint(tag)}
                     aria-pressed={selected}
                     onClick={() => onToggleTag(tag.key)}
                     className={
@@ -93,7 +97,7 @@ export function SelectionFeedbackPanel({
                         : "rounded-md bg-background/70 px-2.5 py-1 text-xs text-muted-foreground hover:bg-background hover:text-foreground"
                     }
                   >
-                    {tag.label}
+                    {humanStyleIssueLabel(tag)}
                   </button>
                 );
               })}
@@ -101,14 +105,14 @@ export function SelectionFeedbackPanel({
           </div>
 
           <div className="space-y-1">
-            <label htmlFor="reader-selection-feedback-note" className="sr-only">给 AI 的修改意见</label>
+            <label htmlFor="reader-selection-feedback-note" className="sr-only">{uiI18n.t("proseRevisionFeedbackForAi", {ns: "directorNext"})}</label>
             <input
               id="reader-selection-feedback-note"
               type="text"
               value={feedbackNote}
               disabled={busy}
               onChange={(event) => onFeedbackNoteChange(event.target.value)}
-              placeholder="补充意见（可选）：例如别直接写心情，改成他手上的动作和对话"
+              placeholder={uiI18n.t("proseOptionalFeedbackForExampleShowTheEmotionThrough", {ns: "directorNext"})}
               className="w-full rounded-md border border-border/60 bg-background/80 px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
             />
           </div>
@@ -121,31 +125,29 @@ export function SelectionFeedbackPanel({
               disabled={busy || !hasFeedbackSignal || !canApplyRewrite || isLocked}
               title={
                 isLocked
-                  ? "本章已锁定定稿，解除锁定后可直接改写；也可先点右侧“记为本书反例”"
+                  ? uiI18n.t("proseUnlockThisFinalizedChapterToRewriteItOr", {ns: "directorNext"})
                   : !hasFeedbackSignal
-                    ? "请先点选问题标签或填写一句意见"
-                    : "根据你的标记生成局部改写候选"
+                    ? uiI18n.t("proseChooseAnIssueTagOrWriteSomeFeedback", {ns: "directorNext"})
+                    : uiI18n.t("proseGeneratePassageRewritesBasedOnYourFeedback", {ns: "directorNext"})
               }
               onClick={onRequestRewrite}
             >
               <Sparkles aria-hidden="true" className="mr-1.5 size-3.5" />
-              {rewriting ? "正在按意见改写…" : "AI 按意见改写这段"}
+              {rewriting ? uiI18n.t("proseRewritingWithYourFeedback", {ns: "directorNext"}) : uiI18n.t("proseRewriteThisPassageWithAi", {ns: "directorNext"})}
             </Button>
             <Button
               size="sm"
               variant="outline"
               disabled={busy || !hasFeedbackSignal}
-              title="把这段标为反例记入本书写法偏好，不改动当前章节内容"
+              title={uiI18n.t("proseSaveThisPassageAsAnExampleToAvoid", {ns: "directorNext"})}
               onClick={onRecordOnly}
             >
               <BookmarkPlus aria-hidden="true" className="mr-1.5 size-3.5" />
-              {recordingFeedback ? "正在记住偏好…" : "记为本书反例（以后避开）"}
+              {recordingFeedback ? uiI18n.t("proseSavingPreference", {ns: "directorNext"}) : uiI18n.t("proseRecordAsAnExampleToAvoid", {ns: "directorNext"})}
             </Button>
           </div>
           {isLocked ? (
-            <p className="text-xs text-muted-foreground">
-              当前章节已锁定定稿，仍可先“记为本书反例”供后续章节避开；如需原地替换片段，请先解除锁定。
-            </p>
+            <p className="text-xs text-muted-foreground">{uiI18n.t("proseThisChapterIsFinalizedAndLockedYouCan", {ns: "directorNext"})}</p>
           ) : null}
         </>
       ) : (
@@ -171,9 +173,7 @@ export function SelectionFeedbackPanel({
                 );
               })}
             </div>
-            <Button size="sm" variant="ghost" disabled={applyingCandidate} onClick={onDismissCandidates}>
-              保留原文
-            </Button>
+            <Button size="sm" variant="ghost" disabled={applyingCandidate} onClick={onDismissCandidates}>{uiI18n.t("proseKeepTheOriginal", {ns: "directorNext"})}</Button>
           </div>
 
           {activeCandidate ? (
@@ -182,14 +182,14 @@ export function SelectionFeedbackPanel({
                 <p className="text-xs text-muted-foreground">{activeCandidate.rationale}</p>
               ) : null}
               {macroAlignmentNote ? (
-                <p className="text-xs text-muted-foreground">衔接提示：{macroAlignmentNote}</p>
+                <p className="text-xs text-muted-foreground"><UiText namespace="directorNext" messageKey="proseContinuityNote" values={{macroAlignmentNote: (macroAlignmentNote)}} /></p>
               ) : null}
               <div className="space-y-2 bg-background/70 px-3 py-2.5 text-sm leading-7">
                 <p className="text-xs line-through text-muted-foreground/80">{selectedRange.text}</p>
                 <p className="whitespace-pre-wrap break-words text-foreground">{activeCandidate.content}</p>
               </div>
               {activeCandidate.riskNotes && activeCandidate.riskNotes.length > 0 ? (
-                <p className="text-xs text-muted-foreground">注意：{activeCandidate.riskNotes.join("；")}</p>
+                <p className="text-xs text-muted-foreground"><UiText namespace="directorNext" messageKey="proseNotes" values={{value1: (activeCandidate.riskNotes.join(uiI18n.t("proseSentenceSeparator", {ns:"directorNext"})))}} /></p>
               ) : null}
               <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
                 <input
@@ -199,7 +199,7 @@ export function SelectionFeedbackPanel({
                   onChange={(event) => setSaveContrastOnApply(event.target.checked)}
                   className="h-3.5 w-3.5 accent-primary"
                 />
-                <span>采用时同步记入本书反例库（让后续章节与修文自动照着改）</span>
+                <span>{uiI18n.t("proseSaveThisComparisonWithAcceptanceSoLaterWriting", {ns: "directorNext"})}</span>
               </label>
               {error ? <p role="alert" className="bg-destructive/5 px-3 py-2 text-xs text-destructive">{error}</p> : null}
               <div className="flex flex-wrap items-center gap-2">
@@ -209,7 +209,7 @@ export function SelectionFeedbackPanel({
                   onClick={() => onApplyCandidate(activeCandidate, saveContrastOnApply)}
                 >
                   <Check aria-hidden="true" className="mr-1.5 size-3.5" />
-                  {applyingCandidate ? "正在应用修改…" : "采用这个版本"}
+                  {applyingCandidate ? uiI18n.t("proseApplyingChanges", {ns: "directorNext"}) : uiI18n.t("proseUseThisVersion", {ns: "directorNext"})}
                 </Button>
               </div>
             </div>

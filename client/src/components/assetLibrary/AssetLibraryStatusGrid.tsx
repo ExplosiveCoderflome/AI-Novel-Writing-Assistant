@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -21,8 +22,9 @@ const toneClass: Record<AssetLibraryTone, string> = {
 };
 
 export default function AssetLibraryStatusGrid(props: { items: AssetLibraryStatusItem[] }) {
+  useUiTranslation("assetLibrary");
   return (
-    <section aria-label="资产状态" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section aria-label={uiI18n.t("assetStatus", {ns: "assetLibrary"})} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {props.items.map((item) => {
         const Icon = item.icon;
         return (

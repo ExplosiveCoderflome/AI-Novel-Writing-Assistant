@@ -86,29 +86,37 @@ export function findOutlineNodeTitle(document: OutlineDocument, nodeId: string):
 }
 
 /** Resolve references against the version being displayed, never the current draft. */
-export function formatOutlineValue(value: unknown, field = "", document?: OutlineDocument, titles: Record<string, string> = {}): string {
-  if (value === undefined || value === null || value === "") return "无";
+export interface OutlineValuePresentation {
+  none?: string; deleted?: string; yes?: string; no?: string;
+  listSeparator?: string; fieldSeparator?: string; objectSeparator?: string;
+  fieldLabels?: Record<string, string>; valueLabels?: Record<string, string>;
+  typeLabel?: string; nodeLabel?: string;
+  nodeTitle?: (document: OutlineDocument, id: string) => string;
+  beatRole?: (value: string) => string;
+}
+export function formatOutlineValue(value: unknown, field = "", document?: OutlineDocument, titles: Record<string, string> = {}, display: OutlineValuePresentation = {}): string {
+  if (value === undefined || value === null || value === "") return display.none ?? "无";
   if (Array.isArray(value)) {
-    if (!value.length) return "无";
-    return value.map(item => formatOutlineValue(item, field, document, titles)).join("、");
+    if (!value.length) return display.none ?? "无";
+    return value.map(item => formatOutlineValue(item, field, document, titles, display)).join(display.listSeparator ?? "、");
   }
   if (typeof value === "string") {
-    if (field === "beatKey" || field === "key") return getVolumeBeatRoleLabel(value, value);
-    if (/NodeIds?$/.test(field)) return titles[value] ?? (document ? findOutlineNodeTitle(document, value) : "（已删除的节点）");
+    if (field === "beatKey" || field === "key") return display.beatRole ? display.beatRole(value) : getVolumeBeatRoleLabel(value, value);
+    if (/NodeIds?$/.test(field)) return titles[value] ?? (document ? display.nodeTitle ? display.nodeTitle(document, value) : findOutlineNodeTitle(document, value) : display.deleted ?? "（已删除的节点）");
     const labels: Record<string, string> = { rough: "粗纲", detailed: "细纲", story: "全书", volume: "卷", chapter: "章节", character: "人物", payoff: "伏笔", fact: "固定设定", other: "其他", hook: "钩子", foreshadowing: "伏笔", promise: "承诺", mystery: "悬念" };
-    return ["planningDepth", "kind", "category", "type"].includes(field) ? labels[value] ?? value : value;
+    return ["planningDepth", "kind", "category", "type"].includes(field) ? (display.valueLabels ?? labels)[value] ?? value : value;
   }
-  if (typeof value === "boolean") return value ? "是" : "否";
-  if (typeof value === "object") return Object.entries(value as Record<string, unknown>).map(([key, item]) => `${outlineFieldLabels[key] ?? (key === "type" ? "类型" : key === "nodeId" ? "节点" : key)}：${formatOutlineValue(item, key === "nodeId" ? "relatedNodeIds" : key, document, titles)}`).join("；");
+  if (typeof value === "boolean") return value ? display.yes ?? "是" : display.no ?? "否";
+  if (typeof value === "object") return Object.entries(value as Record<string, unknown>).map(([key, item]) => `${(display.fieldLabels ?? outlineFieldLabels)[key] ?? (key === "type" ? display.typeLabel ?? "类型" : key === "nodeId" ? display.nodeLabel ?? "节点" : key)}${display.fieldSeparator ?? "："}${formatOutlineValue(item, key === "nodeId" ? "relatedNodeIds" : key, document, titles, display)}`).join(display.objectSeparator ?? "；");
   return String(value);
 }
 
 /** Only known schema terms / proposal IDs are translated; prose stays untouched. */
-export function localizeOutlineText(text: string, operationTitles: Record<string, string> = {}): string {
-  let result = text.replace(/\bimmutable\s*=\s*(true|false)\b/g, (_, value: string) => value === "true" ? "不可违背的设定" : "可调整的设定");
+export function localizeOutlineText(text: string, operationTitles: Record<string, string> = {}, display: {fieldLabels?: Record<string,string>; immutableTrue?: string; immutableFalse?: string; operation?: string} = {}): string {
+  let result = text.replace(/\bimmutable\s*=\s*(true|false)\b/g, (_, value: string) => value === "true" ? display.immutableTrue ?? "不可违背的设定" : display.immutableFalse ?? "可调整的设定");
   for (const [id, title] of Object.entries(operationTitles).sort((a, b) => b[0].length - a[0].length)) {
     result = result.replaceAll(id, title);
   }
-  return result.replace(/\b[A-Za-z][A-Za-z0-9]*\b/g, word => outlineFieldLabels[word] ?? word)
-    .replace(/\bop-[A-Za-z0-9_-]+\b/g, "相关修改");
+  return result.replace(/\b[A-Za-z][A-Za-z0-9]*\b/g, word => (display.fieldLabels ?? outlineFieldLabels)[word] ?? word)
+    .replace(/\bop-[A-Za-z0-9_-]+\b/g, display.operation ?? "相关修改");
 }

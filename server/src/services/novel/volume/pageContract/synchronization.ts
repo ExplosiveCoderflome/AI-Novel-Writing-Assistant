@@ -10,6 +10,7 @@ type ExecutionText = {taskSheet?: string | null; sceneCards?: string | null};
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export const pageContractHash = (plan: VolumeChapterPlan) => hash([
   plan.purpose ?? null, plan.summary, plan.exclusiveEvent ?? null, plan.endingState ?? null,
+  plan.nextChapterEntryState ?? null,
 ]);
 const executionHash = (plan: ExecutionText) => hash([plan.taskSheet ?? null, plan.sceneCards ?? null]);
 // Multiple saves/syncs can share a millisecond. Keep the latest receipt unambiguous, including version rollback.
@@ -65,9 +66,10 @@ export async function invalidateChangedPageContracts(db: PageContractDb & SyncDb
 export async function assertPageContractSynchronized(db: SyncDb, novelId: string, chapterId: string, plan?: VolumeChapterPlan | null,
   execution?: ExecutionText) {
   const receipt = await readPageContractSync(db, novelId, chapterId);
-  if (receipt && (receipt.status !== "succeeded" || (plan && receipt.contentHash !== pageContractHash(plan))
+  if (receipt && (receipt.status !== "succeeded" || (plan && receipt.contentHash !== pageContractHash(plan)
+      && receipt.contentHash !== hash([plan.purpose ?? null, plan.summary, plan.exclusiveEvent ?? null, plan.endingState ?? null]))
     || (execution && JSON.parse(receipt.metadataJson || "{}").executionHash !== executionHash(execution)))) {
-    throw new AppError("本章剧情目标、概要、核心事件或结尾状态有修改，任务单与场景卡需重新同步。请返回章节规划重新准备并同步后再写作。", 409);
+    throw new AppError("本章剧情目标、概要、核心事件、结尾状态或下章入口有修改，任务单与场景卡需重新同步。请返回章节规划重新准备并同步后再写作。", 409);
   }
 }
 

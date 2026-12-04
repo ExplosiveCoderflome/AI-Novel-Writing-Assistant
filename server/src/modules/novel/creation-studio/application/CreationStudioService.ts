@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { ShortStoryReferenceSelection, ShortStoryReferenceSnapshot } from "@ai-novel/shared/types/shortStoryReference";
 import { shortStoryReferenceService, referenceContract } from "../reference";
 import { latestStructuredDiagnostic, canRetryStructuredTask } from "../../../../platform/llm/diagnostics/StructuredDiagnosticStore";
@@ -26,6 +27,7 @@ import { shortStoryProductionService } from "../../short-story/application/Short
 import { supportsWritingPlatformForm, writingPlatformProfileService } from "../../writing-platform";
 
 interface CreationStudioSeed {
+  writingLanguage?: WritingLanguage;
   referenceSelection?: ShortStoryReferenceSelection;
   referenceSnapshot?: ShortStoryReferenceSnapshot;
   creativeCarryoverContract?: CreativeCarryoverContract | null;
@@ -92,10 +94,11 @@ export class CreationStudioService {
       lane: "creation_studio",
       title: "把想法写成作品",
       forceNew: true,
-      seedPayload: { idea, referenceSelection: input.reference },
+      seedPayload: { idea, writingLanguage: normalizeWritingLanguage(input.writingLanguage), referenceSelection: input.reference },
     });
     try { return await this.runInterpretation(task.id, {
       idea,
+      writingLanguage: normalizeWritingLanguage(input.writingLanguage),
       referenceSelection: input.reference,
       preferredNarrativeForm: input.preferredNarrativeForm,
       targetWordCount: input.targetWordCount,
@@ -133,10 +136,11 @@ export class CreationStudioService {
       lane: "creation_studio",
       title: `发展《${source.title}》成长篇`,
       forceNew: true,
-      seedPayload: { idea, derivedFromNovelId: source.id },
+      seedPayload: { idea, writingLanguage: normalizeWritingLanguage(source.writingLanguage), derivedFromNovelId: source.id },
     });
     return this.runInterpretation(task.id, {
       idea,
+      writingLanguage: normalizeWritingLanguage(source.writingLanguage),
       preferredNarrativeForm: "long_novel",
       targetWordCount: 200000,
       source: "derived",
@@ -155,6 +159,7 @@ export class CreationStudioService {
     }
     return this.runInterpretation(task.id, {
       idea: seed.idea,
+      writingLanguage: normalizeWritingLanguage(input.writingLanguage ?? seed.writingLanguage),
       referenceSelection: input.reference ?? seed.referenceSelection,
       preferredNarrativeForm: input.narrativeForm,
       targetWordCount: input.targetWordCount,
@@ -185,6 +190,7 @@ export class CreationStudioService {
       : resumeTargetToRoute(resumeTarget);
     return {
       taskId: task.id,
+      writingLanguage: normalizeWritingLanguage(seed.writingLanguage),
       referenceSelection: seed.referenceSelection,
       reference: await shortStoryReferenceService.view(seed.referenceSnapshot ?? null),
       status: task.status,
@@ -260,13 +266,15 @@ export class CreationStudioService {
       }
     }
 
+    const confirmedInput = { ...input, writingLanguage: normalizeWritingLanguage(input.writingLanguage ?? seed.writingLanguage) };
     if (input.narrativeForm === "short_story") {
-      return this.confirmShortStory(task.id, seed, intent.id, direction, input);
+      return this.confirmShortStory(task.id, seed, intent.id, direction, confirmedInput);
     }
-    return this.confirmLongNovel(task.id, seed, intent.id, direction, input);
+    return this.confirmLongNovel(task.id, seed, intent.id, direction, confirmedInput);
   }
 
   private async runInterpretation(taskId: string, input: {
+    writingLanguage: WritingLanguage;
     idea: string;
     preferredNarrativeForm?: NarrativeForm;
     targetWordCount?: number;
@@ -285,17 +293,18 @@ export class CreationStudioService {
       itemKey: "interpret",
       itemLabel: "正在理解你的想法",
       progress: 0.04,
-      seedPayload: { idea: input.idea, referenceSelection: input.referenceSelection },
+      seedPayload: { idea: input.idea, writingLanguage: input.writingLanguage, referenceSelection: input.referenceSelection },
     });
     try {
       const referenceSnapshot = input.referenceSelection
-        ? await shortStoryReferenceService.create(input.referenceSelection, input.idea, taskId) : undefined;
+        ? await shortStoryReferenceService.create(input.referenceSelection, input.idea, taskId, input.writingLanguage) : undefined;
       const generated = await runStructuredPrompt({
         asset: creationIntentInterpretPrompt,
         promptInput: { ...input, reference: referenceContract(referenceSnapshot ?? null) },
         options: {
           taskId,
           stage: "creation_intent",
+          writingLanguage: input.writingLanguage,
           itemKey: "interpret",
           entrypoint: "creation_studio",
           temperature: 0.7,
@@ -313,6 +322,7 @@ export class CreationStudioService {
         styleTone: generated.output.directions[0].styleKeywords.join("、"),
         projectMode: "auto_pipeline",
         writingMode: "original",
+        writingLanguage: input.writingLanguage,
       });
       const interpretedOutput: CreationIntentInterpretation = {
         ...generated.output,
@@ -349,6 +359,7 @@ export class CreationStudioService {
         itemLabel: "方向已准备好，请选择一个继续",
         progress: 0.12,
         seedPayload: {
+          writingLanguage: input.writingLanguage,
           idea: input.idea,
           referenceSelection: input.referenceSelection,
           referenceSnapshot,
@@ -390,6 +401,7 @@ export class CreationStudioService {
         bookSellingPoint: direction.coreExperience,
         styleTone: direction.styleKeywords.join("、"),
         writingMode: "original",
+        writingLanguage: input.writingLanguage,
         projectMode: "ai_led",
       });
     const novel = await prisma.$transaction(async (tx) => {
@@ -404,6 +416,7 @@ export class CreationStudioService {
           targetWordCount: input.targetWordCount,
           creationExperience: "professional",
           writingMode: "original",
+          writingLanguage: input.writingLanguage,
           projectMode: "ai_led",
           genreId: foundation.genreId,
           primaryStoryModeId: foundation.primaryStoryModeId,
@@ -443,6 +456,7 @@ export class CreationStudioService {
         productionTaskId: taskId,
         confirmedNarrativeForm: "short_story",
         confirmedWritingPlatform: input.writingPlatform,
+        writingLanguage: input.writingLanguage,
       },
     });
     shortStoryProductionService.schedule(taskId);
@@ -472,6 +486,7 @@ export class CreationStudioService {
           bookSellingPoint: direction.coreExperience,
           styleTone: direction.styleKeywords.join("、"),
           writingMode: "original",
+          writingLanguage: input.writingLanguage,
           projectMode: "auto_pipeline",
         });
       const confirmInput: DirectorConfirmRequest = {
@@ -485,6 +500,7 @@ export class CreationStudioService {
         defaultChapterLength: 2500,
         projectMode: "auto_pipeline",
         writingMode: "original",
+        writingLanguage: input.writingLanguage,
         writingPlatformPreference: input.writingPlatform,
         genreId: foundation.genreId,
         primaryStoryModeId: foundation.primaryStoryModeId,
@@ -540,6 +556,7 @@ export class CreationStudioService {
           productionTaskId,
           confirmedNarrativeForm: "long_novel",
           confirmedWritingPlatform: input.writingPlatform,
+          writingLanguage: input.writingLanguage,
         },
       });
       return this.buildConfirmationResult(

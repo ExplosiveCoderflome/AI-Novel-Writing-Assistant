@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ImageAsset } from "@ai-novel/shared/types/image";
@@ -8,12 +9,14 @@ import { deleteImageAsset, listImageAssets, setPrimaryImageAsset } from "@/api/i
 import { queryKeys } from "@/api/queryKeys";
 import OpenInCreativeHubButton from "@/components/creativeHub/OpenInCreativeHubButton";
 import CharacterConversationWorkbench from "@/components/characterConversation/CharacterConversationWorkbench";
+import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import {
   AssetLibraryEmptyState,
   AssetLibraryHeader,
   AssetLibraryRecommendation,
   AssetLibrarySection,
   AssetLibraryStatusGrid,
+  type AssetLibraryStatusItem,
 } from "@/components/assetLibrary";
 import { Button } from "@/components/ui/button";
 import { CharacterCard } from "./components/CharacterCard";
@@ -24,7 +27,9 @@ import { CharacterImageDialog } from "./components/CharacterImageDialog";
 type EditableBaseCharacter = Omit<BaseCharacter, "id" | "createdAt" | "updatedAt">;
 
 export default function CharacterLibrary() {
+  const { t } = useUiTranslation("characters");
   const queryClient = useQueryClient();
+  const demo = Boolean(useDemoSession());
   const [imageDialogOpen, setImageDialogOpen] = useState(false);
   const [selectedImageCharacter, setSelectedImageCharacter] = useState<BaseCharacter | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -39,7 +44,7 @@ export default function CharacterLibrary() {
   const characters = characterListQuery.data?.data ?? [];
 
   const imageAssetQueries = useQueries({
-    queries: characters.map((character) => ({
+    queries: demo ? [] : characters.map((character) => ({
       queryKey: queryKeys.images.assets("character", character.id),
       queryFn: () => listImageAssets({ sceneType: "character", sceneId: character.id }),
       staleTime: 30_000,
@@ -153,7 +158,7 @@ export default function CharacterLibrary() {
   };
 
   const handleDeleteCharacter = (character: BaseCharacter) => {
-    const confirmed = window.confirm(`确认删除角色「${character.name}」？此操作不可恢复。`);
+    const confirmed = window.confirm(t("presentation.confirmDelete", { name: character.name }));
     if (!confirmed) {
       return;
     }
@@ -164,30 +169,30 @@ export default function CharacterLibrary() {
     <div className="space-y-5">
       <AssetLibraryHeader
         icon={UsersRound}
-        context="跨小说复用资产"
-        title="基础角色库"
-        description="把常用角色原型、核心动机和形象资料沉淀为可复用资产。创建小说或完善人物时，可以让 AI 直接读取这些角色基础。"
+        context={t("presentation.context")}
+        title={uiI18n.t("basicCharacterLibrary", {ns: "characters"})}
+        description={uiI18n.t("characterLibraryDescription", {ns: "characters"})}
         actions={(
           <>
-            <OpenInCreativeHubButton bindings={{}} label="带着角色库继续创作" />
+            <OpenInCreativeHubButton bindings={{}} label={uiI18n.t("continueWithCharacterLibrary", {ns: "characters"})} />
             <CharacterCreateDialog />
           </>
         )}
       />
 
       <AssetLibraryStatusGrid
-        items={[
+        items={([
           {
             key: "characters",
-            label: "可复用角色",
+            label: t("presentation.reusable"),
             value: characterListQuery.isPending || characterListQuery.isError ? "—" : characters.length,
             detail: characterListQuery.isPending
-              ? "正在读取角色资产"
+              ? t("presentation.loading")
               : characterListQuery.isError
-                ? "重新加载后查看"
+                ? t("presentation.reload")
                 : characters.length > 0
-                  ? "可在小说筹备和角色补充时继续使用"
-                  : "创建后即可用于新小说",
+                  ? t("presentation.reuseHint")
+                  : t("presentation.emptyHint"),
             icon: LibraryBig,
             tone: characterListQuery.isPending || characterListQuery.isError
               ? "neutral"
@@ -195,16 +200,16 @@ export default function CharacterLibrary() {
           },
           {
             key: "categories",
-            label: "角色类型",
+            label: t("presentation.categories"),
             value: characterListQuery.isPending || characterListQuery.isError ? "—" : categoryCount,
-            detail: "按主角、配角等角色定位整理",
+            detail: t("presentation.categoryHint"),
             icon: UsersRound,
           },
           {
             key: "images",
-            label: "已有形象资料",
+            label: t("presentation.portraits"),
             value: characterListQuery.isPending || characterListQuery.isError ? "—" : characterWithImageCount,
-            detail: "至少保存一张角色形象图",
+            detail: t("presentation.portraitHint"),
             icon: ImageIcon,
             tone: characterListQuery.isPending || characterListQuery.isError
               ? "neutral"
@@ -212,9 +217,9 @@ export default function CharacterLibrary() {
           },
           {
             key: "incomplete",
-            label: "待补核心资料",
+            label: t("presentation.incomplete"),
             value: characterListQuery.isPending || characterListQuery.isError ? "—" : incompleteCharacterCount,
-            detail: "缺少性格、背景或成长轨迹",
+            detail: t("presentation.incompleteHint"),
             icon: CircleAlert,
             tone: characterListQuery.isPending || characterListQuery.isError
               ? "neutral"
@@ -222,29 +227,29 @@ export default function CharacterLibrary() {
                 ? "neutral"
                 : incompleteCharacterCount > 0 ? "warning" : "success",
           },
-        ]}
+        ] satisfies AssetLibraryStatusItem[]).filter((item) => !demo || item.key !== "images")}
       />
 
       <AssetLibraryRecommendation
         icon={Sparkles}
         title={characterListQuery.isPending
-          ? "正在整理角色资产"
+          ? uiI18n.t("organizingCharacterAssets", {ns: "characters"})
           : characterListQuery.isError
-            ? "先重新加载角色库"
+            ? uiI18n.t("reloadCharacterLibrary", {ns: "characters"})
             : characters.length === 0
-              ? "先建立第一个可复用角色"
+              ? uiI18n.t("createFirstReusableCharacter", {ns: "characters"})
               : incompleteCharacterCount > 0
-                ? "优先补齐角色为什么行动、会付出什么代价"
-                : "角色基础可用于小说筹备"}
+                ? uiI18n.t("fillMotivationAndCost", {ns: "characters"})
+                : uiI18n.t("characterBasisForPrep", {ns: "characters"})}
         description={characterListQuery.isPending
-          ? "读取完成后会根据角色完整度推荐下一步。"
+          ? uiI18n.t("nextStepAfterLoading", {ns: "characters"})
           : characterListQuery.isError
-            ? "现有角色不会受到影响，重新加载后即可继续管理。"
+            ? uiI18n.t("existingCharactersUnaffected", {ns: "characters"})
             : characters.length === 0
-              ? "从一个主角开始即可。先写清目标、弱点和成长方向，AI 会更容易生成有推动力的人物。"
+              ? uiI18n.t("startWithProtagonist", {ns: "characters"})
               : incompleteCharacterCount > 0
-                ? `有 ${incompleteCharacterCount} 个角色缺少核心资料。补齐后，章节规划和人物对话会获得更稳定的依据。`
-                : "你可以带着整个角色库进入创作中枢，或为单个角色继续完善形象和对话。"}
+                ? uiI18n.t("charactersMissingCoreInfo", {ns: "characters", incompleteCharacterCount: uiTextValue((incompleteCharacterCount), "template")})
+                : uiI18n.t("enterCreationHubOrRefine", {ns: "characters"})}
         tone={characterListQuery.isError
           ? "danger"
           : characterListQuery.isPending || characters.length === 0
@@ -253,9 +258,7 @@ export default function CharacterLibrary() {
               ? "warning"
               : "success"}
         action={characterListQuery.isError ? (
-          <Button type="button" size="sm" variant="outline" onClick={() => void characterListQuery.refetch()}>
-            重新加载
-          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void characterListQuery.refetch()}>{uiI18n.t("reload", {ns: "characters"})}</Button>
         ) : undefined}
       />
 
@@ -303,27 +306,25 @@ export default function CharacterLibrary() {
       ) : null}
 
       <AssetLibrarySection
-        title="角色资产"
-        description="先维护能影响剧情选择的核心信息；形象图和扩展资料可以在需要时继续补充。"
+        title={uiI18n.t("characterAssets", {ns: "characters"})}
+        description={uiI18n.t("maintainCoreInfoFirst", {ns: "characters"})}
       >
         <div className="space-y-3">
           {characterListQuery.isLoading ? (
             <AssetLibraryEmptyState
               icon={UsersRound}
-              title="正在整理角色资产"
-              description="角色列表与形象资料加载完成后会显示在这里。"
+              title={uiI18n.t("organizingCharacterAssets", {ns: "characters"})}
+              description={uiI18n.t("listLoadsHere", {ns: "characters"})}
             />
           ) : null}
 
           {characterListQuery.isError ? (
             <AssetLibraryEmptyState
               icon={CircleAlert}
-              title="角色库暂时无法加载"
-              description="现有角色不会受到影响。可以重新加载列表后继续。"
+              title={uiI18n.t("characterLibraryLoadFailed", {ns: "characters"})}
+              description={uiI18n.t("existingCharactersSafeReload", {ns: "characters"})}
               action={(
-                <Button type="button" variant="outline" onClick={() => void characterListQuery.refetch()}>
-                  重新加载
-                </Button>
+                <Button type="button" variant="outline" onClick={() => void characterListQuery.refetch()}>{uiI18n.t("reload", {ns: "characters"})}</Button>
               )}
             />
           ) : null}
@@ -336,6 +337,7 @@ export default function CharacterLibrary() {
                   character={character}
                   assets={assetsByCharacter.get(character.id) ?? []}
                   assetsLoading={imageAssetQueries[index]?.isLoading}
+                  imagesEnabled={!demo}
                   onGenerateImage={() => openImageDialog(character)}
                   onSetPrimary={(assetId) => setPrimaryMutation.mutate(assetId)}
                   onDeleteAsset={(asset) => deleteAssetMutation.mutateAsync(asset.id).then(() => undefined)}
@@ -348,7 +350,7 @@ export default function CharacterLibrary() {
                   extraActions={(
                     <OpenInCreativeHubButton
                       bindings={{ baseCharacterId: character.id }}
-                      label="带着角色继续"
+                      label={uiI18n.t("continueWithCharacters", {ns: "characters"})}
                     />
                   )}
                 />
@@ -356,8 +358,8 @@ export default function CharacterLibrary() {
               {characters.length === 0 ? (
                 <AssetLibraryEmptyState
                   icon={UsersRound}
-                  title="还没有基础角色"
-                  description="使用页面右上角的“创建角色”，先建立一个目标明确、弱点清晰的主角。"
+                  title={uiI18n.t("noBasicCharactersYet", {ns: "characters"})}
+                  description={uiI18n.t("createProtagonistHint", {ns: "characters"})}
                 />
               ) : null}
             </>

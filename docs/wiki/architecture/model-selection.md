@@ -76,7 +76,7 @@ Ollama 的 OpenAI 兼容接口 `/v1/chat/completions` 在关闭思考时发送 `
 
 桌面后端的模型请求由 Node 发出，不能依赖 Windows 系统代理。代理地址单独保存在 `AppSetting.llm.modelProxyUrl`，厂商 API 地址和鉴权信息仍由厂商配置管理。启用代理后，远程模型目录、连接测试、生成、余额和向量模型请求共用同一传输配置。保存后的新请求使用新地址，正在传输的响应由旧连接继续完成。
 
-桌面版留空时使用原有网络路径，本机回环地址直接连接。模型代理不会替换进程的全局网络设置，也不用于 Qdrant、应用更新或 Web 部署。代理地址接受 HTTP、HTTPS 和 SOCKS5，地址中不保存代理账号或密码。
+桌面版留空时使用原有网络路径。回环、局域网、链路本地、CGNAT 地址，以及 `localhost`、`.local`、`.internal`、`.home.arpa` 和无点号主机名直接连接，覆盖本机与局域网内的 Ollama、`host.docker.internal`、Compose 服务名等情况；其余地址走代理。厂商返回的图片 URL 下载也使用同一传输配置。模型代理不会替换进程的全局网络设置，也不用于 Qdrant、应用更新或 Web 部署。代理地址接受 HTTP、HTTPS 和 SOCKS5，地址中不保存代理账号或密码。
 
 ## 相关模块
 

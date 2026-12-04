@@ -1,0 +1,15 @@
+export default {
+  "chooseYourWritingInterface": "选择你想使用的创作界面",
+  "bothInterfacesSupportTheSameWritingReviewAndRecovery": "两种界面共享同一套创作、审校和恢复能力；阅读书架更专注于正文，完整工作台会展示更多创作资料。",
+  "readyToStartWriting": "开写前准备完成",
+  "chooseAWritingInterfaceForValue1": "选择《{{value1}}》的创作界面",
+  "thisNovel": "这本小说",
+  "theStoryDirectionCharactersVolumesAndChaptersArePrepared": "故事方向、角色和卷章安排准备完毕。选择界面后，AI 会持续推进整本书；你可以随时切换界面，创作进度和操作权限保持一致。",
+  "recommendedForBeginners": "推荐新手",
+  "readingBookshelf": "阅读书架",
+  "focusOnChapterProgressSavedTextAndItemsThat": "优先展示章节进度、已保存正文和需要关注的事项。",
+  "useReadingBookshelf": "使用阅读书架",
+  "fullWorkspace": "完整工作台",
+  "viewTheFullSetOfPlansCharactersChaptersAnd": "展示规划、角色、章节和任务等完整创作资料。",
+  "useFullWorkspace": "使用完整工作台",
+} as const;

@@ -1,9 +1,11 @@
 import { z } from "zod";
+import type { UiMessage } from "../api.js";
+import { customValidationRefinement } from "../validation/index.js";
 
 export const characterRenameMode = z.enum(["setting", "story"]);
 export const characterRenamePreviewInput = z.object({
   requestId: z.string().min(1).max(160),
-  newName: z.string().trim().min(1).max(80).refine(value => !/[\r\n]/.test(value), "姓名须为单行文字。"),
+  newName: z.string().trim().min(1).max(80).refine(value => !/[\r\n]/.test(value), customValidationRefinement("validation:characterRename.singleLine")),
   mode: characterRenameMode,
   effectiveFromChapterOrder: z.number().int().positive().optional(),
   ambiguousName: z.boolean().default(false),
@@ -31,17 +33,20 @@ export interface CharacterRenameOccurrence {
   context: string;
   ambiguous: boolean;
   reason?: string;
+  reasonUiMessage?: UiMessage;
 }
 export interface CharacterRenameItem {
   id: string;
   category: string;
   title: string;
+  titleUiMessage?: UiMessage;
   field: string;
   chapterId: string | null;
   chapterOrder: number | null;
   status: string;
   occurrences: CharacterRenameOccurrence[];
   error: string | null;
+  errorUiMessage?: UiMessage;
 }
 export interface CharacterRenameOperation {
   id: string;
@@ -53,9 +58,11 @@ export interface CharacterRenameOperation {
   effectiveFromChapterOrder: number | null;
   status: CharacterRenameStatus;
   warnings: string[];
+  warningUiMessages?: Array<UiMessage | undefined>;
   selection: CharacterRenameSelection;
   counts: {total: number; occurrences: number; ambiguous: number; applied: number; conflicts: number; excluded: number; replaced: number; remaining: number};
   error: string | null;
+  errorUiMessage?: UiMessage;
   createdAt: string;
 }
 export interface CharacterRenamePage {

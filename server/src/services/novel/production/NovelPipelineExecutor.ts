@@ -1,3 +1,4 @@
+import { withFrozenNovelWritingLanguage } from "../../../prompting/execution/writingLanguage";
 import { manualChapterSyncService, MANUAL_CHAPTER_SYNC_TYPE } from "../chapterEditor/synchronization";
 import { buildChapterArtifactContentHash } from "../runtime/artifactSync/ChapterArtifactContentVersion";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -237,6 +238,7 @@ export class NovelPipelineExecutor {
     });
     const persistedPayload = this.parsePipelinePayload(existingJob?.payload);
     const runtimePayload: PipelinePayload = {
+      writingLanguage: persistedPayload.writingLanguage,
       provider: persistedPayload.provider ?? options.provider ?? "deepseek",
       model: persistedPayload.model ?? options.model ?? "",
       temperature: persistedPayload.temperature ?? options.temperature ?? 0.8,
@@ -367,7 +369,10 @@ export class NovelPipelineExecutor {
     };
 
     try {
-      await runWithLlmUsageTracking({
+      const executeBatch = (work: () => Promise<void>) => runtimePayload.directorNext
+        ? work()
+        : withFrozenNovelWritingLanguage(novelId, runtimePayload.writingLanguage, work);
+      await executeBatch(() => runWithLlmUsageTracking({
         generationJobId: jobId,
         workflowTaskId: runtimePayload.workflowTaskId,
         directorTelemetry: shouldRecordDirectorTelemetry,
@@ -989,7 +994,7 @@ export class NovelPipelineExecutor {
           type: "pipeline:completed",
           payload: { novelId, jobId, status: finalStatus },
         }).catch(() => {});
-      });
+      }));
     } catch (error) {
       if (error instanceof PipelineExecutionLeaseLostError) {
         logPipelineWarn("任务执行租约已转移，旧执行者停止写入", { jobId, novelId });

@@ -1,3 +1,6 @@
+import {atlasTopicTitleById,atlasPromptTitle,atlasTopicText} from "../presentation";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Background, BackgroundVariant, BaseEdge, Controls, Handle, Position, ReactFlow, getViewportForBounds,
   useNodesInitialized, useReactFlow, useStore, type Node, type Edge, type NodeProps, type EdgeProps } from "@xyflow/react";
@@ -6,25 +9,28 @@ import { StageImprint } from "../overview/StageImprint";
 import type { AtlasPrompt } from "./atlasIndex";
 import type { AtlasTopic } from "./atlasTopics";
 
-type TitleNode = Node<{ stage: string; title: string; total: number }, "topic">;
+type TitleNode = Node<{ stage: string; title: string; topicId:string; total: number }, "topic">;
 type PromptNode = Node<{ prompt: AtlasPrompt; from: Position; selected: boolean; select: (prompt: AtlasPrompt) => void }, "prompt">;
 type AtlasNode = TitleNode | PromptNode;
 
 function TopicHeading({ data }: NodeProps<TitleNode>) {
-  return <div className="atlas-topic-node"><StageImprint stage={data.stage} /><div><strong>{data.title}</strong><small>{data.total} 个提示词</small></div>
+  useUiTranslation("promptWorkbench");
+  return <div className="atlas-topic-node"><StageImprint stage={data.stage} /><div><strong>{atlasTopicTitleById(data.topicId,data.title)}</strong><small><UiText namespace="promptWorkbench" messageKey="flowPrompts" values={{total: (data.total)}} /></small></div>
     <Handle type="source" position={Position.Bottom} /></div>;
 }
 function PromptLeaf({ data }: NodeProps<PromptNode>) {
+  useUiTranslation("promptWorkbench");
   const { prompt } = data;
   return <div className="atlas-leaf">
     <Handle type="target" position={data.from} />
     <button className="nodrag nopan" data-prompt-id={prompt.id} type="button" aria-pressed={data.selected} onClick={() => data.select(prompt)}>
-      <FileText size={17} /><span><strong>{prompt.title}</strong><small>
-        {prompt.versions[0].outputType === "text" ? "文本输出" : "结构化输出"} · {prompt.versions.length > 1 ? `${prompt.versions.length} 个版本` : prompt.versions[0].version}
+      <FileText size={17} /><span><strong>{atlasPromptTitle(prompt)}</strong><small>
+        {prompt.versions[0].outputType === "text" ? uiI18n.t("flowTextOutput", {ns: "promptWorkbench"}) : uiI18n.t("flowStructuredOutput", {ns: "promptWorkbench"})} · {prompt.versions.length > 1 ? uiI18n.t("flowVersions", {ns: "promptWorkbench", length: uiTextValue((prompt.versions.length), "template")}) : prompt.versions[0].version}
       </small></span><ArrowUpRight size={14} /></button>
   </div>;
 }
 function IndexLine({ id, sourceX, sourceY, targetX, targetY }: EdgeProps) {
+  useUiTranslation("promptWorkbench");
   const dir = Math.sign(targetX - sourceX);
   const r = Math.min(7, Math.abs(targetX - sourceX) / 2, Math.abs(targetY - sourceY) / 2);
   return <BaseEdge id={id} path={`M ${sourceX} ${sourceY} V ${targetY - r} Q ${sourceX} ${targetY} ${sourceX + dir * r} ${targetY} H ${targetX}`} interactionWidth={0} />;
@@ -68,6 +74,7 @@ function PlaceIndex({ nodes, topic, selected }: { nodes: AtlasNode[]; topic: str
 export function AtlasCanvas({ stage, topic, prompts, selected, select }: {
   stage: string; topic: AtlasTopic; prompts: AtlasPrompt[]; selected: string | null; select: (prompt: AtlasPrompt) => void;
 }) {
+  useUiTranslation("promptWorkbench");
   const ref = useRef<HTMLDivElement>(null);
   const [spread, setSpread] = useState(true);
   useEffect(() => {
@@ -78,7 +85,7 @@ export function AtlasCanvas({ stage, topic, prompts, selected, select }: {
   }, []);
   const { nodes, edges } = useMemo(() => {
     const nodes: AtlasNode[] = [{ id: "topic", type: "topic", width: leafWidth, height: 69, focusable: false,
-      position: { x: spread ? leafWidth / 2 + 30 : 0, y: 0 }, data: { stage, title: topic.title, total: prompts.length } }];
+      position: { x: spread ? leafWidth / 2 + 30 : 0, y: 0 }, data: { stage, title: topic.title, topicId:topic.id, total: prompts.length } }];
     const edges: Edge[] = [];
     prompts.forEach((prompt, i) => {
       const right = !spread || i % 2 === 1;
@@ -86,15 +93,19 @@ export function AtlasCanvas({ stage, topic, prompts, selected, select }: {
         position: { x: spread ? (right ? leafWidth + 60 : 0) : 46, y: 104 + (spread ? Math.floor(i / 2) : i) * 74 },
         data: { prompt, from: right ? Position.Left : Position.Right, selected: selected === prompt.id, select } });
       edges.push({ id: "ref-" + prompt.id, source: "topic", target: prompt.id, type: "index", selectable: false, zIndex: selected === prompt.id ? 1 : 0,
-        ariaLabel: `${topic.title}收录的提示词：${prompt.title}`, className: selected === prompt.id ? "atlas-index-line chosen" : "atlas-index-line" });
+        className: selected === prompt.id ? "atlas-index-line chosen" : "atlas-index-line" });
     });
     return { nodes, edges };
   }, [stage, topic, prompts, selected, select, spread]);
-  return <div ref={ref} className={`flow-canvas atlas-index-canvas ${spread ? "" : "one-column"}`} role="region" aria-label={topic.title + "提示词分图"}>
-    <ReactFlow<AtlasNode> id="prompt-atlas-index" key={topic.id + "-" + spread} nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+  const displayEdges=useMemo(()=>edges.map(edge=>{
+    const prompt=prompts.find(item=>item.id===edge.target);
+    return {...edge,ariaLabel:uiI18n.t("flowPromptIn",{ns:"promptWorkbench",topic:atlasTopicText(topic),title:prompt?atlasPromptTitle(prompt):edge.target})};
+  }),[edges,prompts,topic,uiI18n.resolvedLanguage]);
+  return <div ref={ref} className={`flow-canvas atlas-index-canvas ${spread ? "" : "one-column"}`} role="region" aria-label={uiI18n.t("flowPromptAtlas96d26c",{ns:"promptWorkbench",title:atlasTopicText(topic)})}>
+    <ReactFlow<AtlasNode> id="prompt-atlas-index" key={topic.id + "-" + spread} nodes={nodes} edges={displayEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       minZoom={0.16} maxZoom={2.4} nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} edgesFocusable={false}
       panOnScroll zoomOnScroll={false} zoomOnDoubleClick={false} proOptions={{ hideAttribution: true }}
-      ariaLabelConfig={{ "controls.zoomIn.ariaLabel": "放大分图", "controls.zoomOut.ariaLabel": "缩小分图", "controls.fitView.ariaLabel": "显示整个分图" }}>
+      ariaLabelConfig={{ "controls.zoomIn.ariaLabel": uiI18n.t("flowZoomInTheMap",{ns:"promptWorkbench"}), "controls.zoomOut.ariaLabel": uiI18n.t("flowZoomOutTheMap",{ns:"promptWorkbench"}), "controls.fitView.ariaLabel": uiI18n.t("flowShowTheWholeMap",{ns:"promptWorkbench"}) }}>
       <Background variant={BackgroundVariant.Cross} gap={28} size={3} color="var(--atlas-hair)" />
       <PlaceIndex nodes={nodes} topic={topic.id} selected={selected} />
       <Controls showInteractive={false} position="bottom-right" fitViewOptions={fitOptions} />

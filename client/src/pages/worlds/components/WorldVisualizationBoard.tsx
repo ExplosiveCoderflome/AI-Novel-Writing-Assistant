@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import type { WorldVisualizationPayload } from "@ai-novel/shared/types/world";
 import { Button } from "@/components/ui/button";
@@ -12,12 +14,12 @@ interface WorldVisualizationBoardProps {
 }
 
 const FACTION_TYPE_LABELS: Record<string, string> = {
-  all: "全部类型",
-  state: "政权",
-  faction: "阵营",
-  race: "种族",
-  organization: "组织",
-  other: "其他",
+  get all(){return uiI18n.t("presentation.allTypes", {ns: "worlds"});},
+  get state(){return uiI18n.t("presentation.regime", {ns: "worlds"});},
+  get faction(){return uiI18n.t("presentation.faction", {ns: "worlds"});},
+  get race(){return uiI18n.t("presentation.species", {ns: "worlds"});},
+  get organization(){return uiI18n.t("presentation.organization", {ns: "worlds"});},
+  get other(){return uiI18n.t("presentation.other", {ns: "worlds"});},
 };
 
 const FACTION_TYPE_COLORS: Record<string, string> = {
@@ -29,6 +31,7 @@ const FACTION_TYPE_COLORS: Record<string, string> = {
 };
 
 export default function WorldVisualizationBoard({ payload, initialMode = "faction" }: WorldVisualizationBoardProps) {
+  useUiTranslation("worlds");
   const [mode, setMode] = useState(initialMode);
   const [keyword, setKeyword] = useState("");
   const [factionType, setFactionType] = useState("all");
@@ -39,7 +42,7 @@ export default function WorldVisualizationBoard({ payload, initialMode = "factio
       new Set((payload?.factionGraph.nodes ?? []).map((node) => node.type?.trim()).filter(Boolean)),
     );
     return ["all", ...types];
-  }, [payload?.factionGraph.nodes]);
+  }, [payload?.factionGraph.nodes, uiI18n.resolvedLanguage]);
 
   const factionNodes = useMemo(() => {
     const source = payload?.factionGraph.nodes ?? [];
@@ -81,7 +84,7 @@ export default function WorldVisualizationBoard({ payload, initialMode = "factio
     }
     const lower = keyword.trim().toLowerCase();
     return source.filter((item) => item.level.toLowerCase().includes(lower) || item.description.toLowerCase().includes(lower));
-  }, [keyword, payload?.powerTree]);
+  }, [keyword, payload?.powerTree, uiI18n.resolvedLanguage]);
 
   const filteredTimeline = useMemo(() => {
     const source = payload?.timeline ?? [];
@@ -92,14 +95,14 @@ export default function WorldVisualizationBoard({ payload, initialMode = "factio
   }, [keyword, payload?.timeline, timelineLimit]);
 
   return (
-    <section className="space-y-4 border-t border-border/30 pt-6" aria-label="世界图谱">
+    <section className="space-y-4 border-t border-border/30 pt-6" aria-label={uiI18n.t("worldGraphs", {ns: "worlds"})}>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex gap-1 overflow-x-auto rounded-full bg-muted/30 p-1">
           {[
-            { value: "faction", label: "势力图谱" },
-            { value: "geography", label: "地理地图" },
-            { value: "power", label: "力量体系" },
-            { value: "timeline", label: "世界时间线" },
+            { value: "faction", label: uiI18n.t("presentation.organizationGraph", {ns: "worlds"}) },
+            { value: "geography", label: uiI18n.t("presentation.geographicMap", {ns: "worlds"}) },
+            { value: "power", label: uiI18n.t("presentation.powerSystem", {ns: "worlds"}) },
+            { value: "timeline", label: uiI18n.t("presentation.worldTimeline", {ns: "worlds"}) },
           ].map((item) => (
             <Button
               key={item.value}
@@ -119,7 +122,7 @@ export default function WorldVisualizationBoard({ payload, initialMode = "factio
             className="w-full rounded-full sm:w-72"
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
-            placeholder="筛选名称或关键词"
+            placeholder={uiI18n.t("filterByNameOrKeyword", {ns: "worlds"})}
           />
           {mode === "faction" ? (
             <SelectControl
@@ -134,7 +137,7 @@ export default function WorldVisualizationBoard({ payload, initialMode = "factio
           ) : null}
           {mode === "timeline" ? (
             <label className="flex items-center gap-2 rounded-full bg-muted/30 px-4 text-xs text-muted-foreground">
-              <span>显示</span>
+              <span>{uiI18n.t("show", {ns: "worlds"})}</span>
               <input type="range" min={3} max={20} step={1} value={timelineLimit} onChange={(event) => setTimelineLimit(Number(event.target.value))} />
               <span className="tabular-nums">{timelineLimit}</span>
             </label>
@@ -153,7 +156,7 @@ export default function WorldVisualizationBoard({ payload, initialMode = "factio
             ))}
           </div>
           <WorldGraphCanvas
-            title={`势力图谱 · ${factionNodes.length} 个节点 · ${factionEdges.length} 条关系`}
+            title={uiI18n.t("organizationGraphNodesRelationships", {ns: "worlds", length: uiTextValue((factionNodes.length), "template"), length2: uiTextValue((factionEdges.length), "template")})}
             nodes={factionNodes}
             edges={factionEdges}
             colorByType={(type) => FACTION_TYPE_COLORS[type ?? "other"] ?? FACTION_TYPE_COLORS.other}
@@ -163,7 +166,7 @@ export default function WorldVisualizationBoard({ payload, initialMode = "factio
 
       {mode === "geography" ? (
         <WorldGraphCanvas
-          title={`世界地图 · ${geographyNodes.length} 个地点 · ${geographyEdges.length} 条路线`}
+          title={uiI18n.t("worldMapLocationsRoutes", {ns: "worlds", length: uiTextValue((geographyNodes.length), "template"), length2: uiTextValue((geographyEdges.length), "template")})}
           nodes={geographyNodes}
           edges={geographyEdges}
           layout="map"
@@ -172,15 +175,15 @@ export default function WorldVisualizationBoard({ payload, initialMode = "factio
 
       {mode === "power" ? (
         <div className="rounded-3xl bg-muted/20 p-5">
-          <div className="mb-3 font-medium">力量体系 · {filteredPower.length} 项</div>
+          <div className="mb-3 font-medium"><UiText namespace="worlds" messageKey="powerSystemItems" values={{length: (filteredPower.length)}} /></div>
           <div className="grid gap-3 md:grid-cols-2">
             {filteredPower.map((item) => (
-              <div key={`${item.level}-${item.description}`} className="rounded-2xl bg-muted/20 p-4">
+              <div key={payload?.powerTree.indexOf(item) ?? item.level} className="rounded-2xl bg-muted/20 p-4">
                 <div className="text-xs font-semibold text-primary">{item.level}</div>
                 <div className="mt-1 text-sm leading-6">{item.description}</div>
               </div>
             ))}
-            {filteredPower.length === 0 ? <div className="text-sm text-muted-foreground">暂无匹配内容</div> : null}
+            {filteredPower.length === 0 ? <div className="text-sm text-muted-foreground">{uiI18n.t("noMatchingContent", {ns: "worlds"})}</div> : null}
           </div>
         </div>
       ) : null}

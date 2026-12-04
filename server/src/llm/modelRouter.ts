@@ -4,6 +4,7 @@ import type {
   ModelRouteStructuredResponseFormat,
   ModelRouteTaskType,
 } from "@ai-novel/shared/types/novel";
+import {demoModel, isDemoSandbox} from "../platform/deployment/demo/config";
 import { prisma } from "../db/prisma";
 import { PROVIDERS } from "./providers";
 import type { StructuredOutputStrategy } from "./structuredOutput";
@@ -265,6 +266,8 @@ export async function resolveModel(
 ): Promise<ResolvedModel> {
   const normalizedTaskType = normalizeTaskType(taskType);
   const base = DEFAULT_ROUTES[normalizedTaskType] ?? DEFAULT_ROUTES.default;
+  if (isDemoSandbox()) return applyOverrides({...base, ...demoModel(), requestProtocol: "openai_compatible",
+    routeKey: normalizedTaskType, routeDegraded: false}, {temperature: userOverride?.temperature, maxTokens: userOverride?.maxTokens});
 
   try {
     const row = await prisma.modelRouteConfig.findUnique({

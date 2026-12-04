@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber, formatDateTime, localizeMessage } from "@/i18n";
 import type {
   AuditReport,
   Chapter,
@@ -65,6 +67,7 @@ interface ChapterExecutionReferencePanelProps {
 }
 
 function PanelHintCard(props: { title: string; content: string }) {
+  useUiTranslation("novelChapterInsights");
   return (
     <div className="rounded-xl border border-border/70 bg-background/90 p-3">
       <div className="text-xs text-muted-foreground">{props.title}</div>
@@ -74,6 +77,7 @@ function PanelHintCard(props: { title: string; content: string }) {
 }
 
 function ReferenceNotice(props: { title: string; description: string }) {
+  useUiTranslation("novelChapterInsights");
   return (
     <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-3 text-sm text-amber-900">
       <div className="font-medium">{props.title}</div>
@@ -83,30 +87,31 @@ function ReferenceNotice(props: { title: string; description: string }) {
 }
 
 const QUALITY_DEBT_SOURCE_LABELS: Record<ChapterQualityDebtSource, string> = {
-  manual_review: "手动审校",
-  pipeline_review: "AI 正文审校",
-  repair_recheck: "AI 修复后复查",
+  get manual_review(){return uiI18n.t("presentation.manualReview", {ns: "novelChapterInsights"});},
+  get pipeline_review(){return uiI18n.t("presentation.aiTextReview", {ns: "novelChapterInsights"});},
+  get repair_recheck(){return uiI18n.t("presentation.reviewAfterAiRevision", {ns: "novelChapterInsights"});},
 };
 
 function formatQualityDebtAttempts(details: ChapterQualityDebtDetails): string {
   if (details.repairAttemptsUsed === null) {
-    return `次数未记录 · 当前最多 ${details.repairAttemptsAllowed} 次`;
+    return uiI18n.t("presentation.attemptsUnknown",{ns:"novelChapterInsights",allowed:details.repairAttemptsAllowed});
   }
   if (details.repairAttemptsAllowed === 0) {
-    return `${details.repairAttemptsUsed} 次 · 本次未启用自动修复`;
+    return uiI18n.t("presentation.attemptsDisabled",{ns:"novelChapterInsights",used:details.repairAttemptsUsed});
   }
-  return `${details.repairAttemptsUsed}/${details.repairAttemptsAllowed} 次`;
+  return uiI18n.t("presentation.attemptsRatio",{ns:"novelChapterInsights",used:details.repairAttemptsUsed,allowed:details.repairAttemptsAllowed});
 }
 
 function formatQualityDebtTime(value: string | null): string {
-  if (!value) return "时间未记录";
+  if (!value) return uiI18n.t("presentation.timeNotRecorded", {ns: "novelChapterInsights"});
   const date = new Date(value);
   return Number.isNaN(date.getTime())
-    ? "时间未记录"
-    : date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    ? uiI18n.t("presentation.timeNotRecorded", {ns: "novelChapterInsights"})
+    : formatDateTime(date,{ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 export default function ChapterExecutionReferencePanel(props: ChapterExecutionReferencePanelProps) {
+  useUiTranslation("novelChapterInsights");
   const {
     selectedChapter,
     assetTab,
@@ -132,14 +137,12 @@ export default function ChapterExecutionReferencePanel(props: ChapterExecutionRe
 
   if (!selectedChapter) {
     return (
-      <div className="rounded-2xl border border-dashed border-border/70 bg-background p-4 text-sm leading-6 text-muted-foreground">
-        选中章节后，这里会显示任务单、场景拆解、质量反馈、修复记录和诊断信息。
-      </div>
+      <div className="rounded-2xl border border-dashed border-border/70 bg-background p-4 text-sm leading-6 text-muted-foreground">{uiI18n.t("selectAChapterToViewItsTaskSheetScene", {ns: "novelChapterInsights"})}</div>
     );
   }
 
   const runtimePackage = chapterRuntimePackage?.chapterId === selectedChapter.id ? chapterRuntimePackage : null;
-  const chapterObjective = chapterPlan?.objective ?? selectedChapter.expectation ?? "这一章还没有明确目标，建议先补章节计划。";
+  const chapterObjective = chapterPlan?.objective ?? selectedChapter.expectation ?? uiI18n.t("presentation.addAChapterPlanToDefineThisChapterS", {ns: "novelChapterInsights"});
   const scenePlan = parseChapterScenePlanForDisplay(selectedChapter);
   const isSelectedChapterRepairStreaming = isRepairStreaming && repairStreamingChapterId === selectedChapter.id;
   const isSelectedChapterRepairFinalizing = isSelectedChapterRepairStreaming && repairRunStatus?.phase === "finalizing";
@@ -154,56 +157,52 @@ export default function ChapterExecutionReferencePanel(props: ChapterExecutionRe
       <div className="rounded-2xl border border-border/70 bg-background p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="text-base font-semibold text-foreground">资料诊断</div>
-            <div className="mt-1 text-sm leading-6 text-muted-foreground">
-              查看本章任务、质量和修复依据，不占用正文阅读区。
-            </div>
+            <div className="text-base font-semibold text-foreground">{uiI18n.t("contextDiagnostics", {ns: "novelChapterInsights"})}</div>
+            <div className="mt-1 text-sm leading-6 text-muted-foreground">{uiI18n.t("viewTheChapterSTasksQualityFeedbackAndRevision", {ns: "novelChapterInsights"})}</div>
           </div>
-          <Badge variant="outline" className="shrink-0">第{selectedChapter.order}章</Badge>
+          <Badge variant="outline" className="shrink-0"><UiText namespace="novelChapterInsights" messageKey="chapter2" values={{order: (selectedChapter.order)}} /></Badge>
         </div>
       </div>
 
       {qualityDebt ? (
         <div className="rounded-2xl bg-amber-50/80 p-4 text-sm text-amber-950">
-          <div className="font-semibold">本章有待回收的质量项</div>
-          <div className="mt-2 leading-6 text-amber-900/85">{qualityDebt.reason}</div>
+          <div className="font-semibold">{uiI18n.t("thisChapterHasQualityIssuesToRefine", {ns: "novelChapterInsights"})}</div>
+          <div className="mt-2 leading-6 text-amber-900/85">{localizeMessage(qualityDebt.reasonUiMessage,qualityDebt.reason)}</div>
           <div className="mt-3 grid gap-2 text-xs text-amber-900/75 sm:grid-cols-2">
-            <span>来源：{qualityDebt.source ? QUALITY_DEBT_SOURCE_LABELS[qualityDebt.source] : "历史质量记录"}</span>
-            <span>自动修复：{formatQualityDebtAttempts(qualityDebt)}</span>
-            <span>记录时间：{formatQualityDebtTime(qualityDebt.evaluatedAt)}</span>
+            <span><UiText namespace="novelChapterInsights" messageKey="sourceLabel" values={{value1: (qualityDebt.source ? QUALITY_DEBT_SOURCE_LABELS[qualityDebt.source] : uiI18n.t("earlierQualityRecord", {ns: "novelChapterInsights"}))}} /></span>
+            <span><UiText namespace="novelChapterInsights" messageKey="automaticRepair" values={{value1: (formatQualityDebtAttempts(qualityDebt))}} /></span>
+            <span><UiText namespace="novelChapterInsights" messageKey="recorded" values={{value1: (formatQualityDebtTime(qualityDebt.evaluatedAt))}} /></span>
           </div>
           {qualityDebt.issueCodes.length > 0 ? (
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-xs text-amber-900/70">问题标记</span>
+              <span className="mr-1 text-xs text-amber-900/70">{uiI18n.t("issueCodes", {ns: "novelChapterInsights"})}</span>
               {qualityDebt.issueCodes.map((code) => <Badge key={code} variant="secondary">{code}</Badge>)}
             </div>
           ) : null}
           <Button asChild size="sm" variant="outline" className="mt-3 bg-background text-foreground">
-            <Link to={`/novels/${selectedChapter.novelId}/edit?stage=pipeline&chapterId=${encodeURIComponent(selectedChapter.id)}`}>
-              进入质量修复
-            </Link>
+            <Link to={`/novels/${selectedChapter.novelId}/edit?stage=pipeline&chapterId=${encodeURIComponent(selectedChapter.id)}`}>{uiI18n.t("openQualityRevision", {ns: "novelChapterInsights"})}</Link>
           </Button>
         </div>
       ) : null}
 
       <Tabs value={detailTab} onValueChange={(value) => onAssetTabChange(value as AssetTabKey)}>
         <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-2xl bg-muted/50 p-1.5">
-          <TabsTrigger value="taskSheet" className="rounded-xl text-xs">任务单</TabsTrigger>
-          <TabsTrigger value="sceneCards" className="rounded-xl text-xs">场景</TabsTrigger>
-          <TabsTrigger value="quality" className="rounded-xl text-xs">质量</TabsTrigger>
-          <TabsTrigger value="repair" className="rounded-xl text-xs">修复</TabsTrigger>
-          <TabsTrigger value="content" className="col-span-2 rounded-xl text-xs">上下文诊断</TabsTrigger>
+          <TabsTrigger value="taskSheet" className="rounded-xl text-xs">{uiI18n.t("taskSheet", {ns: "novelChapterInsights"})}</TabsTrigger>
+          <TabsTrigger value="sceneCards" className="rounded-xl text-xs">{uiI18n.t("scenesTab", {ns: "novelChapterInsights"})}</TabsTrigger>
+          <TabsTrigger value="quality" className="rounded-xl text-xs">{uiI18n.t("quality", {ns: "novelChapterInsights"})}</TabsTrigger>
+          <TabsTrigger value="repair" className="rounded-xl text-xs">{uiI18n.t("repair", {ns: "novelChapterInsights"})}</TabsTrigger>
+          <TabsTrigger value="content" className="col-span-2 rounded-xl text-xs">{uiI18n.t("contextDiagnostics2", {ns: "novelChapterInsights"})}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="taskSheet" className="space-y-3">
           <div className="rounded-2xl border bg-muted/20 p-4">
-            <div className="text-xs text-muted-foreground">本章任务单</div>
+            <div className="text-xs text-muted-foreground">{uiI18n.t("chapterTaskSheet", {ns: "novelChapterInsights"})}</div>
             <div className="mt-3 whitespace-pre-wrap text-sm leading-7">
-              {selectedChapter.taskSheet?.trim() || "暂无任务单。你可以先让 AI 生成任务单，再回来继续写这章。"}
+              {selectedChapter.taskSheet?.trim() || uiI18n.t("generateATaskSheetWithAiBeforeContinuingThis", {ns: "novelChapterInsights"})}
             </div>
           </div>
-          <PanelHintCard title="章节目标" content={chapterObjective} />
-          <PanelHintCard title="最新状态" content={latestStateSnapshot?.summary || "暂无状态摘要。"} />
+          <PanelHintCard title={uiI18n.t("chapterGoal", {ns: "novelChapterInsights"})} content={chapterObjective} />
+          <PanelHintCard title={uiI18n.t("latestState", {ns: "novelChapterInsights"})} content={latestStateSnapshot?.summary || uiI18n.t("presentation.noStateSummaryIsAvailable", {ns: "novelChapterInsights"})} />
           <ChapterRuntimeContextCard
             runtimePackage={runtimePackage}
             chapterPlan={chapterPlan}
@@ -216,41 +215,39 @@ export default function ChapterExecutionReferencePanel(props: ChapterExecutionRe
           {scenePlan ? (
             <div className="space-y-3">
               <div className="rounded-2xl border bg-muted/20 p-4">
-                <div className="text-xs text-muted-foreground">场景预算合同</div>
+                <div className="text-xs text-muted-foreground">{uiI18n.t("sceneLengthPlan", {ns: "novelChapterInsights"})}</div>
                 <div className="mt-3 grid grid-cols-2 gap-3">
-                  <MetricBadge label="章节目标" value={`${scenePlan.targetWordCount} 字`} />
-                  <MetricBadge label="场景数" value={String(scenePlan.scenes.length)} />
+                  <MetricBadge label={uiI18n.t("chapterGoal", {ns: "novelChapterInsights"})} value={uiI18n.t("presentation.characterCount",{ns:"novelChapterInsights",count:scenePlan.targetWordCount})} />
+                  <MetricBadge label={uiI18n.t("sceneCount", {ns: "novelChapterInsights"})} value={formatNumber(scenePlan.scenes.length)} />
                 </div>
               </div>
               {scenePlan.scenes.map((scene, index) => (
                 <div key={scene.key} className="rounded-2xl border bg-background p-4">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline">场景 {index + 1}</Badge>
-                    <Badge variant="secondary">{scene.targetWordCount} 字</Badge>
+                    <Badge variant="outline"><UiText namespace="novelChapterInsights" messageKey="sceneNumberLabel" values={{value1: (index + 1)}} /></Badge>
+                    <Badge variant="secondary"><UiText namespace="novelChapterInsights" messageKey="characters" values={{targetWordCount: (scene.targetWordCount)}} /></Badge>
                   </div>
                   <div className="mt-3 text-sm font-semibold text-foreground">{scene.title}</div>
                   <div className="mt-2 text-sm leading-6 text-muted-foreground">{scene.purpose}</div>
                   <div className="mt-3 space-y-2">
-                    <PanelHintCard title="必须推进" content={scene.mustAdvance.join("；") || "无"} />
-                    <PanelHintCard title="必须保留" content={scene.mustPreserve.join("；") || "无"} />
-                    <PanelHintCard title="起始状态" content={scene.entryState} />
-                    <PanelHintCard title="结束状态" content={scene.exitState} />
+                    <PanelHintCard title={uiI18n.t("mustAdvance", {ns: "novelChapterInsights"})} content={scene.mustAdvance.join("；") || uiI18n.t("presentation.none2", {ns: "novelChapterInsights"})} />
+                    <PanelHintCard title={uiI18n.t("mustPreserve", {ns: "novelChapterInsights"})} content={scene.mustPreserve.join("；") || uiI18n.t("presentation.none2", {ns: "novelChapterInsights"})} />
+                    <PanelHintCard title={uiI18n.t("entryState", {ns: "novelChapterInsights"})} content={scene.entryState} />
+                    <PanelHintCard title={uiI18n.t("endingState", {ns: "novelChapterInsights"})} content={scene.exitState} />
                   </div>
                   {scene.forbiddenExpansion.length > 0 ? (
-                    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-sm leading-6 text-amber-900">
-                      禁止展开：{scene.forbiddenExpansion.join("；")}
-                    </div>
+                    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-sm leading-6 text-amber-900"><UiText namespace="novelChapterInsights" messageKey="doNotExpand" values={{value1: (scene.forbiddenExpansion.join("；"))}} /></div>
                   ) : null}
                 </div>
               ))}
             </div>
           ) : (
             <div className="rounded-2xl border bg-muted/20 p-4">
-              <div className="text-xs text-muted-foreground">场景拆解</div>
+              <div className="text-xs text-muted-foreground">{uiI18n.t("scenePlan", {ns: "novelChapterInsights"})}</div>
               <div className="mt-3 whitespace-pre-wrap text-sm leading-7">
                 {selectedChapter.sceneCards?.trim()
-                  ? "当前是旧版场景拆解文本，建议重新生成章节执行合同。"
-                  : "暂无场景拆解。"}
+                  ? uiI18n.t("regenerateTheOlderScenePlanToPrepareTheChapter", {ns: "novelChapterInsights"})
+                  : uiI18n.t("noScenePlanIsAvailable", {ns: "novelChapterInsights"})}
               </div>
             </div>
           )}
@@ -258,16 +255,16 @@ export default function ChapterExecutionReferencePanel(props: ChapterExecutionRe
 
         <TabsContent value="quality" className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
-            <MetricBadge label="总体" value={String(chapterQualityReport?.overall ?? selectedChapter.qualityScore ?? "-")} />
-            <MetricBadge label="连贯性" value={String(chapterQualityReport?.coherence ?? "-")} />
-            <MetricBadge label="重复度" value={String(chapterQualityReport?.repetition ?? "-")} />
-            <MetricBadge label="节奏" value={String(chapterQualityReport?.pacing ?? selectedChapter.pacingScore ?? "-")} />
-            <MetricBadge label="文风" value={String(chapterQualityReport?.voice ?? "-")} />
-            <MetricBadge label="吸引力" value={String(chapterQualityReport?.engagement ?? "-")} />
+            <MetricBadge label={uiI18n.t("overall", {ns: "novelChapterInsights"})} value={String(chapterQualityReport?.overall ?? selectedChapter.qualityScore ?? "-")} />
+            <MetricBadge label={uiI18n.t("coherence", {ns: "novelChapterInsights"})} value={String(chapterQualityReport?.coherence ?? "-")} />
+            <MetricBadge label={uiI18n.t("repetition", {ns: "novelChapterInsights"})} value={String(chapterQualityReport?.repetition ?? "-")} />
+            <MetricBadge label={uiI18n.t("pacingLabel", {ns: "novelChapterInsights"})} value={String(chapterQualityReport?.pacing ?? selectedChapter.pacingScore ?? "-")} />
+            <MetricBadge label={uiI18n.t("writingStyle", {ns: "novelChapterInsights"})} value={String(chapterQualityReport?.voice ?? "-")} />
+            <MetricBadge label={uiI18n.t("engagement", {ns: "novelChapterInsights"})} value={String(chapterQualityReport?.engagement ?? "-")} />
           </div>
 
           <div className="rounded-2xl border p-4 text-sm">
-            <div className="font-semibold text-foreground">最近审校问题</div>
+            <div className="font-semibold text-foreground">{uiI18n.t("recentReviewIssues", {ns: "novelChapterInsights"})}</div>
             {reviewResult?.issues?.length ? (
               <div className="mt-3 space-y-2 text-xs text-muted-foreground">
                 {reviewResult.issues.slice(0, 5).map((item, index) => (
@@ -278,12 +275,12 @@ export default function ChapterExecutionReferencePanel(props: ChapterExecutionRe
                 ))}
               </div>
             ) : (
-              <div className="mt-3 text-xs leading-6 text-muted-foreground">当前没有最近审校问题。</div>
+              <div className="mt-3 text-xs leading-6 text-muted-foreground">{uiI18n.t("noRecentReviewIssues", {ns: "novelChapterInsights"})}</div>
             )}
           </div>
 
           <div className="rounded-2xl border p-4 text-sm">
-            <div className="font-semibold text-foreground">结构化审计问题</div>
+            <div className="font-semibold text-foreground">{uiI18n.t("detailedReviewIssues", {ns: "novelChapterInsights"})}</div>
             {openAuditIssues.length > 0 ? (
               <div className="mt-3 space-y-2 text-xs text-muted-foreground">
                 {openAuditIssues.slice(0, 6).map((item) => (
@@ -294,7 +291,7 @@ export default function ChapterExecutionReferencePanel(props: ChapterExecutionRe
                 ))}
               </div>
             ) : (
-              <div className="mt-3 text-xs leading-6 text-muted-foreground">当前没有结构化审计问题。</div>
+              <div className="mt-3 text-xs leading-6 text-muted-foreground">{uiI18n.t("noDetailedReviewIssues", {ns: "novelChapterInsights"})}</div>
             )}
           </div>
 
@@ -312,17 +309,17 @@ export default function ChapterExecutionReferencePanel(props: ChapterExecutionRe
         <TabsContent value="repair" className="space-y-3">
           {repairingOtherChapter ? (
             <ReferenceNotice
-              title="还有其他章节正在后台修复"
-              description={`${repairStreamingChapterLabel ?? "另一章"} 仍在修复中。当前章节不会显示那一章的修复流，返回对应章节即可继续查看。`}
+              title={uiI18n.t("anotherChapterIsBeingRevised", {ns: "novelChapterInsights"})}
+              description={uiI18n.t("isBeingRevisedOpenThatChapterToViewIts", {ns: "novelChapterInsights", value1: uiTextValue((repairStreamingChapterLabel ?? uiI18n.t("anotherChapter", {ns: "novelChapterInsights"})), "template")})}
             />
           ) : null}
 
           {(isSelectedChapterRepairStreaming || hasVisibleRepairOutput) ? (
             <StreamOutput
-              title="问题修复输出"
+              title={uiI18n.t("revisionOutput", {ns: "novelChapterInsights"})}
               emptyText={isSelectedChapterRepairFinalizing
-                ? (repairRunStatus?.message ?? "修复文本已经输出完成，系统正在保存并复审。")
-                : "等待修复输出..."}
+                ? (repairRunStatus?.message ?? uiI18n.t("revisionOutputIsCompleteTheTextIsBeingSaved", {ns: "novelChapterInsights"}))
+                : uiI18n.t("waitingForRevisionOutput", {ns: "novelChapterInsights"})}
               content={visibleRepairStreamContent}
               isStreaming={isSelectedChapterRepairStreaming}
               onAbort={isSelectedChapterRepairFinalizing ? undefined : onAbortRepair}
@@ -330,9 +327,9 @@ export default function ChapterExecutionReferencePanel(props: ChapterExecutionRe
           ) : null}
 
           <div className="rounded-2xl border bg-muted/20 p-4">
-            <div className="text-xs text-muted-foreground">修复记录</div>
+            <div className="text-xs text-muted-foreground">{uiI18n.t("revisionHistory", {ns: "novelChapterInsights"})}</div>
             <div className="mt-3 max-h-[420px] overflow-y-auto whitespace-pre-wrap text-sm leading-7">
-              {selectedChapter.repairHistory?.trim() || "暂无修复记录。"}
+              {selectedChapter.repairHistory?.trim() || uiI18n.t("noRevisionHistoryIsAvailable", {ns: "novelChapterInsights"})}
             </div>
           </div>
         </TabsContent>

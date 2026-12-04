@@ -10,6 +10,7 @@ import {
   type StateServiceOptions,
 } from "./stateSnapshotExtraction";
 import { detectStateDiffConflicts } from "./stateConflictDetection";
+import { resolveNovelWritingLanguage } from "../../prompting/execution/writingLanguage";
 
 function clampStateScore(value: unknown): number | null {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -480,7 +481,9 @@ export class StateService {
     });
 
     if (persistedSnapshot) {
+      const writingLanguage = await resolveNovelWritingLanguage({novelId: input.novelId});
       const detected = detectStateDiffConflicts({
+        writingLanguage,
         characters: input.characters,
         previousSnapshot: input.previousSnapshot,
         currentSnapshot: persistedSnapshot,

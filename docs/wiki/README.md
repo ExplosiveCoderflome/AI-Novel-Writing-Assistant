@@ -21,11 +21,13 @@ Wiki 不记录单次提交改了什么，也不替代 release notes。它只记�
 - [正文生产内核运行进度、提交与恢复](./architecture/production-kernel-persistence.md)
 - [当前模型选择与厂商默认模型边界](./architecture/model-selection.md)
 - [配置项归属与可见性规范](./architecture/configuration-conventions.md)
+- [界面语言与创作内容边界](./architecture/i18n-boundaries.md)
 - [API 访问令牌边界](./architecture/access-token-boundary.md)
 - [独立大纲工作台边界](./architecture/outline-workbench.md)
 
 ### Workflows
 
+- [匿名 Demo 的访客沙盒与发布边界](./workflows/demo-sandbox-runtime.md)
 - [自动导演 Runtime 与恢复边界](./workflows/auto-director-runtime.md)
 - [角色姓名、曾用名与按章身份](./workflows/character-name-identity.md)
 - [自动导演外部通知与动作边界](./workflows/auto-director-channels.md)

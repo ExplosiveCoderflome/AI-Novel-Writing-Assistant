@@ -1,3 +1,7 @@
+import { formatNumber, presentErrorMessage } from "@/i18n";
+import { usageChapterLabel } from "./presentation";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { getNovelInvocation } from "@/api/novel/usage";
 import { UsageTiming } from "./components/UsageTiming";
 import { useEffect, useState } from "react";
@@ -10,6 +14,7 @@ import { UsageLogTable } from "./components/UsageLogTable";
 import { formatUsageTokens, usageFiltersFromParams, usageStageLabel, usageStatusLabel } from "./presentation";
 
 export default function NovelUsagePage() {
+  useUiTranslation("novelUsage");
   const { id: novelId = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -37,36 +42,37 @@ export default function NovelUsagePage() {
   };
   return <div className="mx-auto max-w-7xl space-y-6 pb-10">
     <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border/60 pb-5">
-      <div><h1 className="text-2xl font-semibold">AI 用量与调用日志</h1><p className="mt-2 text-sm text-muted-foreground">{data?.novel.title ?? "本书"} · 查看各次创作的输入、输出与缓存用量。</p></div>
-      <div className="flex flex-wrap gap-2"><Button asChild variant="ghost"><Link to={`/lab/director/${encodeURIComponent(novelId)}`}>返回小说导演台</Link></Button><Button asChild variant="ghost"><Link to="/novels">返回书架</Link></Button></div>
+      <div><h1 className="text-2xl font-semibold">{uiI18n.t("aiUsageAndCallHistory", {ns: "novelUsage"})}</h1><p className="mt-2 text-sm text-muted-foreground"><UiText namespace="novelUsage" messageKey="viewInputOutputAndCacheUsageForEachCreative" values={{value1: (data?.novel.title ?? uiI18n.t("thisBook", {ns: "novelUsage"}))}} /></p></div>
+      <div className="flex flex-wrap gap-2"><Button asChild variant="ghost"><Link to={`/lab/director/${encodeURIComponent(novelId)}`}>{uiI18n.t("backToNovelDirector", {ns: "novelUsage"})}</Link></Button><Button asChild variant="ghost"><Link to="/novels">{uiI18n.t("backToBookshelf", {ns: "novelUsage"})}</Link></Button></div>
     </header>
-    {query.isError ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm"><p>{query.error instanceof Error ? query.error.message : "本书 AI 用量读取失败。"}</p><Button size="sm" variant="outline" onClick={() => void query.refetch()}>重新读取</Button>{Object.keys(filters).length ? <Button size="sm" variant="ghost" onClick={() => setParams({}, {replace: true})}>清除筛选</Button> : null}</div> : null}
-    {query.isPending ? <p className="py-10 text-sm text-muted-foreground">正在读取本书 AI 用量…</p> : data ? <>
+    {query.isError ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm"><p>{query.error instanceof Error ? presentErrorMessage(query.error) : uiI18n.t("unableToLoadThisBookSAiUsage", {ns: "novelUsage"})}</p><Button size="sm" variant="outline" onClick={() => void query.refetch()}>{uiI18n.t("reload", {ns: "novelUsage"})}</Button>{Object.keys(filters).length ? <Button size="sm" variant="ghost" onClick={() => setParams({}, {replace: true})}>{uiI18n.t("clearFilters", {ns: "novelUsage"})}</Button> : null}</div> : null}
+    {query.isPending ? <p className="py-10 text-sm text-muted-foreground">{uiI18n.t("loadingThisBookSAiUsage", {ns: "novelUsage"})}</p> : data ? <>
       <UsageOverview data={data} />
       <UsageTiming data={data} onJump={jump} />
-      {focused.isError ? <p role="alert" className="text-sm text-destructive">所选调用读取失败，请重新选择。</p> : null}
-      {focusedItem ? <p className="text-xs text-muted-foreground">所选调用显示在日志中，可能位于筛选或分页范围之外。<button className="ml-2 text-primary" onClick={() => { const next = new URLSearchParams(params); next.delete("invocation"); setParams(next, { replace: true }); }}>取消定位</button></p> : null}
-      <section aria-label="调用日志" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">调用日志</h2><div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={autoRefresh} onChange={event => setAutoRefresh(event.target.checked)} />自动刷新</label>
-          <Button size="sm" variant="ghost" disabled={query.isFetching} onClick={() => void queryClient.resetQueries({queryKey, exact: true})}>刷新日志</Button>
+      {focused.isError ? <p role="alert" className="text-sm text-destructive">{uiI18n.t("unableToLoadTheSelectedCallSelectItAgain", {ns: "novelUsage"})}</p> : null}
+      {focusedItem ? <p className="text-xs text-muted-foreground">{uiI18n.t("theSelectedCallIsShownInTheLogAnd", {ns: "novelUsage"})}<button className="ml-2 text-primary" onClick={() => { const next = new URLSearchParams(params); next.delete("invocation"); setParams(next, { replace: true }); }}>{uiI18n.t("clearLocation", {ns: "novelUsage"})}</button></p> : null}
+      <section aria-label={uiI18n.t("callHistory", {ns: "novelUsage"})} className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">{uiI18n.t("callHistory", {ns: "novelUsage"})}</h2><div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={autoRefresh} onChange={event => setAutoRefresh(event.target.checked)} />{uiI18n.t("autoRefresh", {ns: "novelUsage"})}</label>
+          <Button size="sm" variant="ghost" disabled={query.isFetching} onClick={() => void queryClient.resetQueries({queryKey, exact: true})}>{uiI18n.t("refreshHistory", {ns: "novelUsage"})}</Button>
         </div></div>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <Filter label="章节" value={filters.chapterId} onChange={value => setFilter("chapterId", value)} options={data.facets.chapters.map(ch => ({value: ch.id, label: `第 ${ch.order} 章 · ${ch.title}`}))} />
-          <Filter label="创作步骤" value={filters.stage} onChange={value => setFilter("stage", value)} options={data.facets.stages.map(stage => ({value: stage, label: usageStageLabel(stage)}))} />
-          <Filter label="厂商" value={filters.provider} onChange={value => setFilter("provider", value)} options={data.facets.providers.map(provider => ({value: provider, label: provider}))} />
-          <Filter label="模型" value={filters.model} onChange={value => setFilter("model", value)} options={data.facets.models.map(model => ({value: model, label: model}))} />
-          <Filter label="调用状态" value={filters.status} onChange={value => setFilter("status", value)} options={["completed", "partial", "failed"].map(status => ({value: status, label: usageStatusLabel(status)}))} />
+          <Filter allLabel={uiI18n.t("presentation.allChapters", {ns:"novelUsage"})} label={uiI18n.t("chapter", {ns: "novelUsage"})} value={filters.chapterId} onChange={value => setFilter("chapterId", value)} options={data.facets.chapters.map(ch => ({value: ch.id, label: usageChapterLabel(ch)}))} />
+          <Filter allLabel={uiI18n.t("presentation.allSteps", {ns:"novelUsage"})} label={uiI18n.t("creativeStep", {ns: "novelUsage"})} value={filters.stage} onChange={value => setFilter("stage", value)} options={data.facets.stages.map(stage => ({value: stage, label: usageStageLabel(stage)}))} />
+          <Filter allLabel={uiI18n.t("presentation.allProviders", {ns:"novelUsage"})} label={uiI18n.t("providerLabel", {ns: "novelUsage"})} value={filters.provider} onChange={value => setFilter("provider", value)} options={data.facets.providers.map(provider => ({value: provider, label: provider}))} />
+          <Filter allLabel={uiI18n.t("presentation.allModels", {ns:"novelUsage"})} label={uiI18n.t("modelBadge", {ns: "novelUsage"})} value={filters.model} onChange={value => setFilter("model", value)} options={data.facets.models.map(model => ({value: model, label: model}))} />
+          <Filter allLabel={uiI18n.t("presentation.allStatuses", {ns:"novelUsage"})} label={uiI18n.t("callStatus", {ns: "novelUsage"})} value={filters.status} onChange={value => setFilter("status", value)} options={["completed", "partial", "failed"].map(status => ({value: status, label: usageStatusLabel(status)}))} />
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground"><p>当前筛选 {data.filteredSummary.recordedCallCount.toLocaleString()} 次调用 · 已报告 {formatUsageTokens(data.filteredSummary.totalTokens)} Tokens</p>{Object.keys(filters).length ? <Button size="sm" variant="ghost" onClick={() => setParams({}, {replace: true})}>清除筛选</Button> : null}</div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground"><p><UiText namespace="novelUsage" messageKey="presentation.filteredCalls" count={data.filteredSummary.recordedCallCount} values={{quantity:formatNumber(data.filteredSummary.recordedCallCount),tokens:formatUsageTokens(data.filteredSummary.totalTokens)}} /></p>{Object.keys(filters).length ? <Button size="sm" variant="ghost" onClick={() => setParams({}, {replace: true})}>{uiI18n.t("clearFilters", {ns: "novelUsage"})}</Button> : null}</div>
         <UsageLogTable items={items} novelId={novelId} focusedId={focusedId} onJump={jump} />
-        {query.hasNextPage ? <Button variant="outline" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? "正在读取…" : "查看更多调用"}</Button> : null}
-        {autoRefresh ? <p className="text-xs text-muted-foreground">最新记录每 15 秒刷新；展开历史分页后，点击“刷新日志”返回最新记录。</p> : null}
+        {query.hasNextPage ? <Button variant="outline" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? uiI18n.t("loading", {ns: "novelUsage"}) : uiI18n.t("loadMoreInvocations", {ns: "novelUsage"})}</Button> : null}
+        {autoRefresh ? <p className="text-xs text-muted-foreground">{uiI18n.t("theLatestRecordsRefreshEverySecondsAfterViewingOlder", {ns: "novelUsage"})}</p> : null}
       </section>
     </> : null}
   </div>;
 }
 
-function Filter({label, value, options, onChange}: {label: string; value?: string; options: {value: string; label: string}[]; onChange: (value: string) => void}) {
-  return <label className="min-w-0 space-y-1 text-xs text-muted-foreground"><span>{label}</span><select className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground" value={value ?? ""} onChange={event => onChange(event.target.value)}><option value="">全部{label}</option>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
+function Filter({label, allLabel, value, options, onChange}: {label: string; allLabel: string; value?: string; options: {value: string; label: string}[]; onChange: (value: string) => void}) {
+  useUiTranslation("novelUsage");
+  return <label className="min-w-0 space-y-1 text-xs text-muted-foreground"><span>{label}</span><select className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground" value={value ?? ""} onChange={event => onChange(event.target.value)}><option value=""><>{allLabel}</></option>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
 }

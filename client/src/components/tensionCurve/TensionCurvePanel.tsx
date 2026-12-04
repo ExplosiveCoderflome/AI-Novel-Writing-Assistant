@@ -1,3 +1,6 @@
+import { localizeMessage } from "@/i18n";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import { LockKeyhole, PencilRuler, SlidersHorizontal } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +41,7 @@ interface TensionCurvePanelProps {
 }
 
 export default function TensionCurvePanel(props: TensionCurvePanelProps) {
+  useUiTranslation("tensionCurve");
   const {
     title,
     subtitle,
@@ -70,8 +74,8 @@ export default function TensionCurvePanel(props: TensionCurvePanelProps) {
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <CardTitle className={cn("leading-none", compact ? "text-sm" : "text-base")}>{title}</CardTitle>
-              <Badge variant="outline">只读</Badge>
-              {userAnchorCount > 0 ? <Badge variant="secondary">{userAnchorCount} 个手动固定点</Badge> : null}
+              <Badge variant="outline">{uiI18n.t("readOnly", {ns: "tensionCurve"})}</Badge>
+              {userAnchorCount > 0 ? <Badge variant="secondary"><UiText namespace="tensionCurve" messageKey="manualAnchorCount" values={{userAnchorCount: (userAnchorCount)}} /></Badge> : null}
             </div>
             {subtitle ? <div className="text-xs leading-5 text-muted-foreground">{subtitle}</div> : null}
           </div>
@@ -92,16 +96,15 @@ export default function TensionCurvePanel(props: TensionCurvePanelProps) {
             {onRequestEdit ? (
               <Button type="button" size="sm" className="h-8 px-2 text-xs" onClick={onRequestEdit}>
                 <PencilRuler className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                编辑紧张度曲线
-              </Button>
+                {uiI18n.t("editTensionCurve", {ns: "tensionCurve"})}</Button>
             ) : null}
             {primaryPointCount > 1 ? (
               <div className="flex items-center gap-2 rounded-md border border-border/70 px-2 py-1">
-                <span className="text-xs text-muted-foreground">参考线</span>
+                <span className="text-xs text-muted-foreground">{uiI18n.t("referenceLine", {ns: "tensionCurve"})}</span>
                 <Switch
                   checked={showReferenceCurve}
                   onCheckedChange={setShowReferenceCurve}
-                  aria-label="显示紧张度参考线"
+                  aria-label={uiI18n.t("showTensionReferenceLine", {ns: "tensionCurve"})}
                   className="h-5 w-9"
                 />
                 {showReferenceCurve ? (
@@ -112,7 +115,7 @@ export default function TensionCurvePanel(props: TensionCurvePanelProps) {
                     <SelectContent>
                       {tensionCurveReferenceTemplates.map((template) => (
                         <SelectItem key={template.key} value={template.key}>
-                          {template.label}
+                          {localizeMessage(template.labelUiMessage, template.label)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -134,7 +137,7 @@ export default function TensionCurvePanel(props: TensionCurvePanelProps) {
         />
 
         {!compact && canvasWidth > 900 ? (
-          <div className="text-xs text-muted-foreground">拖动画布或滚轮可横向浏览更多章节；双指/Ctrl+滚轮缩放查看细节。</div>
+          <div className="text-xs text-muted-foreground">{uiI18n.t("canvasPanZoomHintDetailed", {ns: "tensionCurve"})}</div>
         ) : null}
 
         {!compact ? <CompactLegend /> : null}
@@ -143,8 +146,8 @@ export default function TensionCurvePanel(props: TensionCurvePanelProps) {
           <div className="grid gap-2 md:grid-cols-3">
             {shapeHints.map((hint) => (
               <div key={hint.key} className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                <div className="font-medium">{hint.label}</div>
-                <div className="mt-1 leading-5">{hint.detail}</div>
+                <div className="font-medium">{localizeMessage(hint.labelUiMessage, hint.label)}</div>
+                <div className="mt-1 leading-5">{localizeMessage(hint.detailUiMessage, hint.detail)}</div>
               </div>
             ))}
           </div>
@@ -153,13 +156,11 @@ export default function TensionCurvePanel(props: TensionCurvePanelProps) {
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <LockKeyhole className="h-3.5 w-3.5" aria-hidden="true" />
-            当前视图只用于查看，不会改动草稿
-          </span>
+            {uiI18n.t("readOnlyViewHint", {ns: "tensionCurve"})}</span>
           {showReferenceCurve && referenceTemplate ? (
             <span className="inline-flex items-center gap-1.5">
               <span className="h-px w-5 border-t border-dashed border-slate-500" />
-              {referenceTemplate.label}参考
-            </span>
+              {referenceTemplate.label}{uiI18n.t("referenceLabel", {ns: "tensionCurve"})}</span>
           ) : null}
         </div>
       </CardContent>

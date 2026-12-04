@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const {mkdtempSync} = require('node:fs');
 const {join} = require('node:path');
+const {tmpdir} = require('node:os');
 const Sqlite = require('better-sqlite3');
 const {PrismaClient} = require('@prisma/client');
 const {PrismaBetterSqlite3} = require('@prisma/adapter-better-sqlite3');
@@ -24,7 +25,7 @@ const scenes = label => serializeChapterScenePlan(normalizeChapterScenePlan({sce
 }))}, 3000));
 
 async function fixture(t) {
-  const file = join(mkdtempSync('/tmp/opencode/page-contract-sync-'), 'isolated.sqlite');
+  const file = join(mkdtempSync(join(tmpdir(), 'page-contract-sync-')), 'isolated.sqlite');
   const sqlite = new Sqlite(file);
   sqlite.exec(fullSchemaSql());
   sqlite.close();

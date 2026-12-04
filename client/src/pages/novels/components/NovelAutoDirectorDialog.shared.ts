@@ -72,6 +72,7 @@ export function buildAutoDirectorRequestPayload(
     secondaryStoryModeId: basicForm.secondaryStoryModeId || undefined,
     worldId: basicForm.worldId || undefined,
     worldSetupMode: basicForm.worldId ? undefined : options?.worldSetupMode ?? "auto_generate",
+    writingLanguage: basicForm.writingLanguage,
     writingMode: basicForm.writingMode,
     projectMode: basicForm.projectMode,
     readerChannelPreference: basicForm.readerChannelPreference,

@@ -199,7 +199,7 @@ export const novelExamples: Record<string, unknown> = {
   "novel.character.dialogue.turn@v1": {},
   "novel.volume.chapter_purpose@v3": { detailMode: "purpose" },
   "novel.volume.chapter_boundary@v1": { detailMode: "purpose" },
-  "novel.volume.chapter_task_sheet@v3": { detailMode: "purpose" },
+  "novel.volume.chapter_task_sheet@v4": { detailMode: "purpose" },
   "novel.volume.rebalance.adjacent@v1": {},
   "novel.characterDynamics.chapterExtract@v1": {
     novelTitle: "〈书名〉",

@@ -1,0 +1,95 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import {createRequire} from "node:module";
+import {fileURLToPath,pathToFileURL} from "node:url";
+import {nodeStyles} from "./support/nodeStyles.js";
+import {formatConnectivityStatus,formatStructuredStatus,buildRouteSavePayload,isSameRouteDraft,parseStructuredRetryCount,resolveConnectivityState} from "../src/pages/settings/modelRoutes.utils.ts";
+
+test("native route formatting and payload rules retain diagnostics, zero latency, retry bounds and protocol values",()=>{
+  assert.equal(formatConnectivityStatus(),"尚未检测生效路由。");assert.equal(formatStructuredStatus(null),"结构化诊断：未执行");
+  assert.equal(formatConnectivityStatus({provider:"服务商",model:"model",plain:{ok:true,latency:0},structured:null}),"服务商 / model · 普通连通正常 · 0ms · 结构化诊断：未执行");
+  assert.equal(formatStructuredStatus({ok:true,requestProtocol:null,strategy:null,reasoningForcedOff:true}),"结构化正常 · auto · prompt_json · 会关闭 thinking");
+  assert.equal(formatStructuredStatus({ok:false,errorCategory:"future_category",error:"外部中文诊断"}),"结构化异常 · future_category · 外部中文诊断");
+  assert.equal(formatStructuredStatus({ok:false,errorCategory:null,error:""}),"结构化异常 · unknown · ");
+  assert.equal(resolveConnectivityState({plain:{ok:true},structured:{ok:false}},false),"failed");assert.equal(resolveConnectivityState(undefined,true),"checking");
+  assert.deepEqual([-2,0,2.9,9,NaN].map(value=>parseStructuredRetryCount(String(value))),[0,0,2,3,1]);
+  const draft={provider:"deepseek",model:" 用户模型 ",temperature:"0.3",maxTokens:"9000.8",requestProtocol:"anthropic",structuredResponseFormat:"prompt_json"};
+  assert.deepEqual(buildRouteSavePayload("planner",draft),{taskType:"planner",provider:"deepseek",model:" 用户模型 ",temperature:0.3,maxTokens:9000,requestProtocol:"anthropic",structuredResponseFormat:"prompt_json"});
+  assert.equal(isSameRouteDraft(draft,{...buildRouteSavePayload("planner",draft),model:"用户模型"}),true);
+});
+
+test("route settings and opening readiness preserve drafts and requests across UI languages",async t=>{
+  const client=fileURLToPath(new URL("..",import.meta.url)),output=path.join(client,"tests",`.route-readiness-${process.pid}.mjs`);
+  const{JSDOM}=createRequire(new URL("../../site/package.json",import.meta.url))("jsdom"),dom=new JSDOM('<main></main>',{url:"http://localhost/"}),restore=[];
+  const globals={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,localStorage:dom.window.localStorage,IS_REACT_ACT_ENVIRONMENT:true};
+  for(const key of ["HTMLElement","HTMLInputElement","HTMLSelectElement","Node","Element","Event","CustomEvent","MutationObserver"])globals[key]=dom.window[key];
+  for(const[key,value]of Object.entries(globals)){const old=Object.getOwnPropertyDescriptor(globalThis,key);restore.push(()=>old?Object.defineProperty(globalThis,key,old):delete globalThis[key]);Object.defineProperty(globalThis,key,{configurable:true,value});}
+  let h;
+  try{const{build}=createRequire(import.meta.resolve("vite"))("esbuild");await build({stdin:{resolveDir:client,loader:"tsx",contents:`
+import React,{act,useState}from"react";import{createRoot}from"react-dom/client";import{MemoryRouter}from"react-router-dom";import{QueryClient,QueryClientProvider}from"@tanstack/react-query";
+import{i18n,setLocale}from"./src/i18n";import{apiClient}from"./src/api/client";import{queryKeys}from"./src/api/queryKeys";
+import Routes from"./src/pages/settings/ModelRoutesPage";import Stage from"./src/pages/novels/autoDirector/StageModelRun";
+import{MODEL_ROUTE_LABELS}from"./src/pages/settings/modelRouteLabels";import{formatConnectivityStatus}from"./src/pages/settings/models/routes/presentation";
+import{createDefaultNovelBasicFormState}from"./src/pages/novels/novelBasicInfo.shared";import{DIRECTOR_ISSUE_POLICY_PRESETS}from"@ai-novel/shared/types/directorIssue";
+export async function mount(kind){await setLocale("zh-CN");const calls=[],selected=[];
+const providers=[{provider:"deepseek",displayName:"用户中文服务商",isConfigured:true,isActive:true,currentModel:"model-stable",models:["model-stable","model-other"]}];
+const routes={taskTypes:["planner","writer"],routes:["planner","writer"].map(taskType=>({taskType,provider:"deepseek",model:"model-stable",temperature:0.7,maxTokens:null,requestProtocol:"auto",structuredResponseFormat:"auto"}))};
+const statuses={testedAt:"2026-12-01T12:34:56Z",statuses:["planner","writer"].map(taskType=>({taskType,provider:"deepseek",model:"model-stable",testedProtocol:"auto",testedFormat:"auto",requestProtocol:"auto",recommendation:{requestProtocol:"openai_compatible",structuredResponseFormat:"json_schema"},plain:{ok:taskType==="planner",latency:0,error:taskType==="writer"?"外部中文连接诊断":null},structured:{ok:true,requestProtocol:"auto",strategy:"prompt_json",reasoningForcedOff:true,fallbackAvailable:false}}))};
+const fallback={enabled:false,provider:"deepseek",model:"model-stable",temperature:0.2,maxTokens:null,retryCount:1};
+const policy=DIRECTOR_ISSUE_POLICY_PRESETS[0].policy,baseline=JSON.stringify({providers,routes,statuses,fallback,policy});let serverRoutes=routes,serverFallback=fallback;
+apiClient.defaults.adapter=async config=>{const body=config.data&&JSON.parse(config.data);calls.push({url:config.url,method:config.method,body});let data;if(config.url==="/llm/model-routes"){if(config.method==="put"){serverRoutes={...serverRoutes,routes:serverRoutes.routes.map(row=>row.taskType===body.taskType?body:row)};data=null;}else data=serverRoutes;}else if(config.url==="/llm/structured-fallback"){if(config.method==="put")serverFallback=body;data=serverFallback;}else if(config.url==="/llm/model-routes/connectivity")data=statuses;else if(config.url==="/settings/api-keys")data=providers;else throw new Error("Unexpected request: "+config.url);return{config,status:200,statusText:"OK",headers:{},data:{success:true,data}};};
+const cache=new QueryClient({defaultOptions:{queries:{retry:false,gcTime:Infinity,staleTime:Infinity},mutations:{retry:false,gcTime:0}}});for(const[key,data]of [[queryKeys.settings.apiKeys,providers],[queryKeys.settings.modelRoutes,routes],[queryKeys.settings.modelRouteConnectivity,statuses],[queryKeys.settings.structuredFallback,fallback]])cache.setQueryData(key,{success:true,data});
+const root=createRoot(document.querySelector("main"));let allow=false;
+function View(){const[version,setVersion]=useState("v2"),[form,setForm]=useState(()=>({...createDefaultNovelBasicFormState(),postGenerationStyleReviewEnabled:false}));return kind==="routes"?<Routes/>:<Stage directorVersion={version} availableDirectorVersions={["v1","v2"]} onDirectorVersionChange={value=>{selected.push({version:value});setVersion(value);}} basicForm={form} onBasicFormChange={patch=>{selected.push(patch);setForm(current=>({...current,...patch}));}} canGenerate={allow} generationDisabledReasons={["外部中文禁用原因"]} directorVersionsError={false} onRetryDirectorVersions={()=>selected.push({retry:true})} isGenerating={false} onBack={()=>selected.push({back:true})} onGenerate={()=>selected.push({generate:true})} issuePolicy={policy} issuePolicyLoading={false} onIssuePolicyChange={value=>selected.push({policy:value})}/>;}
+const render=()=>root.render(<MemoryRouter><QueryClientProvider client={cache}><View/></QueryClientProvider></MemoryRouter>),flush=fn=>act(async()=>{await fn?.();await new Promise(resolve=>setTimeout(resolve,20));});await flush(render);await flush();
+return{calls,selected,policy,flush,locale:value=>flush(()=>setLocale(value)),allow:value=>flush(()=>{allow=value;render();}),copy:(key,params={})=>i18n.t(key,{ns:kind==="routes"?"settingsPages":"novelSetup",...params}),label:taskType=>MODEL_ROUTE_LABELS[taskType].title,status:()=>formatConnectivityStatus(statuses.statuses[1]),keys:()=>cache.getQueryCache().getAll().map(query=>JSON.stringify(query.queryKey)),unchanged:()=>baseline===JSON.stringify({providers,routes,statuses,fallback,policy}),cleanup:async()=>{await flush(()=>root.unmount());cache.clear();await setLocale("zh-CN");}};
+}
+`},bundle:true,platform:"node",format:"esm",packages:"external",jsx:"automatic",alias:{"@":path.join(client,"src")},define:{"import.meta.env":"{}"},outfile:output,logLevel:"silent",plugins:[nodeStyles,{name:"settings-test-leaves",setup(builder){
+      builder.onResolve({filter:/^react(?:\/jsx-runtime)?$/},args=>({path:args.path,external:true}));
+      builder.onResolve({filter:/^@\/components\/ui\/select$/},()=>({path:"select",namespace:"fixture"}));
+      builder.onResolve({filter:/^@\/components\/common\/SearchableSelect$/},()=>({path:"search",namespace:"fixture"}));
+      builder.onResolve({filter:/^@\/components\/common\/LLMSelector$/},()=>({path:"model",namespace:"fixture"}));
+      builder.onResolve({filter:/^@\/components\/ui\/dialog$/},()=>({path:"dialog",namespace:"fixture"}));
+      builder.onLoad({filter:/.*/,namespace:"fixture"},({path:fixture})=>({loader:"jsx",contents:fixture==="select"?
+       'import React from"react";export function Select({value,onValueChange,children}){return <select value={value} onChange={event=>onValueChange(event.target.value)}>{children}</select>;}export const SelectTrigger=()=>null,SelectValue=()=>null;export function SelectContent({children}){return <>{children}</>;}export function SelectItem({value,children}){return <option value={value}>{children}</option>;}':fixture==="search"?
+       'import React from"react";export default function Search({value,onValueChange,options,placeholder}){return <select value={value??""} onChange={event=>onValueChange(event.target.value)}><option value="">{placeholder}</option>{options.map(row=><option key={row.value} value={row.value}>{row.label??row.value}</option>)}</select>;}':fixture==="model"?
+       'import React from"react";export default function Model(){return <p>用户中文模型参数</p>;}':
+       'import React from"react";export function Dialog({open,children}){return open?<div>{children}</div>:null;}const Box=({children})=><div>{children}</div>;export const DialogContent=Box,DialogDescription=Box,DialogHeader=Box,DialogTitle=Box;'}));
+    }}]});
+    const{mount}=await import(pathToFileURL(output).href),text=()=>document.querySelector("main").textContent;
+    const button=(label,scope=document)=>{const node=[...scope.querySelectorAll("button")].find(row=>row.textContent===label);assert.ok(node,label);return node;};
+    const card=label=>{const node=[...document.querySelectorAll("h3")].find(row=>row.textContent.startsWith(label));assert.ok(node,label);return node.closest(".bg-card");};
+    const click=node=>h.flush(()=>node.click()),type=(node,value)=>h.flush(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(node,value);node.dispatchEvent(new Event("input",{bubbles:true}));});
+    const select=(node,value)=>h.flush(()=>{node.value=value;node.dispatchEvent(new Event("change",{bubbles:true}));});
+    const run=(name,body)=>t.test(name,async()=>{try{await body();assert.ok(h.unchanged());}finally{if(h){await h.cleanup();h=null;}}});
+    await run("manual route drafts and protocol adjustments survive locale changes and save unchanged payloads",async()=>{
+      h=await mount("routes");const planner=card(h.label("planner")),input=planner.querySelector("input"),inputs=planner.querySelectorAll("input"),protocol=planner.querySelectorAll("select")[2];
+      await type(input," 用户中文模型 ");await type(inputs[2],"9999");await select(protocol,"anthropic");assert.equal(planner.querySelectorAll("select")[3].value,"prompt_json");
+      const keys=h.keys();await h.locale("en");assert.equal(card(h.label("planner")),planner);assert.equal(planner.querySelector("input"),input);assert.equal(input.value," 用户中文模型 ");assert.equal(protocol.value,"anthropic");assert.equal(inputs[2].value,"9999");
+      assert.equal(h.calls.length,0);assert.deepEqual(h.keys(),keys);assert.ok(text().includes("用户中文服务商"));assert.ok(h.status().includes("外部中文连接诊断"));assert.ok(h.status().includes("Chat connection failed"));
+      assert.equal([...planner.querySelectorAll("button")].some(node=>node.textContent===h.copy("routesUseRecommendation")),false,"changed drafts cannot apply a result from another configuration");
+      await click(button(h.copy("saveRoute"),planner));const saved=h.calls.find(call=>call.method==="put");
+      assert.deepEqual(saved.body,{taskType:"planner",provider:"deepseek",model:" 用户中文模型 ",temperature:0.7,maxTokens:9999,requestProtocol:"anthropic",structuredResponseFormat:"prompt_json"});
+      assert.ok(text().includes("Saved. This task will use the new route."));const count=h.calls.length;await h.locale("zh-CN");assert.equal(h.calls.length,count);assert.ok(text().includes("保存完成，这个任务会使用新路由。"));
+    });
+    await run("bulk and fallback settings retain their scopes, null limits and retry clamps",async()=>{
+      h=await mount("routes");const planner=card(h.label("planner"));await click(button(h.copy("routesUseRecommendation"),planner));
+      assert.equal(planner.querySelectorAll("select")[2].value,"openai_compatible");assert.equal(planner.querySelectorAll("select")[3].value,"json_schema");
+      const bulk=card(h.copy("applyAModelToMultipleTasks"));await type(bulk.querySelector("input"),"用户中文批量模型");await click(button(h.copy("applyToAllTasks"),bulk));
+      await h.locale("en");assert.equal(h.calls.length,0);assert.ok(text().includes("Model settings filled in for 2 tasks. Save to apply them."));
+      await click(button(h.copy("saveAllChanges",{value1:" (2)"}),bulk));assert.deepEqual(h.calls.filter(call=>call.method==="put").map(call=>[call.body.taskType,call.body.model,call.body.maxTokens]),[["planner","用户中文批量模型",null],["writer","用户中文批量模型",null]]);
+      const fallback=card(h.copy("structuredRequestRecovery")),retry=fallback.querySelector('input[type="number"]');await type(retry,"9");await type(fallback.querySelectorAll("input")[1],"fallback-model");await click(fallback.querySelector('[role="switch"]'));
+      const control=fallback.querySelector('[role="switch"]');await h.locale("zh-CN");assert.equal(fallback.querySelector('[role="switch"]'),control);assert.equal(control.getAttribute("aria-checked"),"true");assert.equal(retry.value,"9");
+      await click(button(h.copy("saveRecoverySettings"),fallback));assert.deepEqual(h.calls.filter(call=>call.method==="put").at(-1).body,{enabled:true,provider:"deepseek",model:"fallback-model",temperature:0.2,maxTokens:null,retryCount:3});
+    });
+    await run("opening readiness preserves its version, policy and generation gate",async()=>{
+      h=await mount("stage");const version=document.querySelector("#opening-director-version"),toggle=document.querySelector('[role="switch"]'),details=document.querySelector("details");
+      await select(version,"v1");await click(toggle);details.open=true;const generate=button(h.copy("generateDirections"));assert.equal(generate.disabled,true);
+      await h.locale("en");assert.equal(document.querySelector("#opening-director-version"),version);assert.equal(version.value,"v1");assert.equal(document.querySelector('[role="switch"]'),toggle);assert.equal(toggle.getAttribute("aria-checked"),"true");assert.equal(details.open,true);
+      assert.equal(generate.disabled,true);assert.ok(text().includes("外部中文禁用原因"));assert.ok(!text().includes("优先完成整本书"));assert.equal(h.calls.length,0);
+      await h.allow(true);assert.equal(generate.disabled,false);await click(generate);assert.deepEqual(h.selected,[{version:"v1"},{postGenerationStyleReviewEnabled:true},{generate:true}]);
+    });
+  }finally{if(h)await h.cleanup();restore.reverse().forEach(reset=>reset());dom.window.close();if(fs.existsSync(output))fs.unlinkSync(output);}
+});

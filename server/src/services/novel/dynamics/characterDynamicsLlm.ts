@@ -145,6 +145,7 @@ export async function generateVolumeProjection(context: {
   for (const batch of batches) {
     const result = await runStructuredPrompt({
       asset: volumeDynamicsProjectionPrompt,
+      options: { novelId: context.id },
       promptInput: {
         ...sharedPromptInput,
         volumePlansText: buildVolumePlansText(batch),
@@ -174,6 +175,7 @@ export async function extractChapterDynamics(input: {
 }) {
   const result = await runStructuredPrompt({
     asset: chapterDynamicsExtractionPrompt,
+    options: { novelId: input.novelId, chapterId: input.chapterId },
     promptInput: {
       novelTitle: input.novelTitle,
       targetAudience: input.targetAudience ?? "unknown",

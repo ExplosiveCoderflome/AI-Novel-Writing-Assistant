@@ -1,0 +1,15 @@
+export default {
+  "directorVersionLabel": "Director {{value1}}",
+  "directorVersionFallback": "Director version",
+  "bookDirectorVersionTitle": "Director version for this book",
+  "bookDirectorVersionDescription": "Choose the workflow responsible for this book's creation. After switching, select the creation scope in the target workspace; saved manuscripts and history will be preserved.",
+  "directorV2NewDirector": "Director V2 · New Director",
+  "directorV1OriginalDirector": "Director V1 · Original Director",
+  "directorV2Disabled": "Director V2 · Disabled",
+  "versionIndependentTaskFlows": "Each version uses its own task and recovery flow. After switching, select the creation scope in the corresponding workspace; historical tasks remain available for viewing.",
+  "savingEllipsis": "Saving…",
+  "saveAndOpenWorkspace": "Save and open the corresponding workspace",
+  "loadingDirectorSettings": "Loading this book's director settings…",
+  "directorSettingsLoadFailed": "Failed to load this book's director settings.",
+  "reloadButton": "Reload",
+} as const;

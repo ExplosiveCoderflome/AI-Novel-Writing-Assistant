@@ -2,7 +2,7 @@ import { prisma } from "../../db/prisma";
 import { createContextBlock } from "../core/contextBudget";
 import type { PromptContextBlock } from "../core/promptTypes";
 import { listRegisteredPromptAssets } from "../registry";
-export { getPromptCatalogShortDescription } from "../promptCatalog";
+export { getPromptCatalogShortDescription, getPromptCatalogDescription } from "../promptCatalog";
 
 export type PromptAddendumScope = "global" | "novel";
 
@@ -45,24 +45,7 @@ export const SUPPORTED_PROMPT_ADDENDUM_IDS = [
 
 const SUPPORTED_PROMPT_ADDENDUM_ID_SET = new Set<string>(SUPPORTED_PROMPT_ADDENDUM_IDS);
 
-const PROMPT_ADDENDUM_DESCRIPTIONS: Record<string, string> = {
-  "novel.director.direction_pair": "从同一个开书想法拟定两条故事路线，调整它们在哪些地方拉开差异，以及怎样一句话说清选择。",
-  "novel.director.candidates": "把两条已定方向分别展开成完整方案，调整主角选择、核心冲突、开篇和后续推进的差别。",
-  "novel.director.candidate_titles": "调整自动导演为开书候选取名的方法、书名风格示例和首选标准，用于首次起名和重做标题组。",
-  "novel.chapter.writer": "根据章节任务、角色状态、世界规则和风格约束生成章节正文。",
-  "audit.chapter.full": "完整检查章节质量，输出结构化问题、评分和修复建议。",
-  "audit.chapter.light": "快速检查章节是否适合继续推进，识别明显风险。",
-  "novel.review.repair": "根据审校问题和上下文，对整章进行最小必要修复。",
-  "novel.review.patch": "根据审校问题生成局部补丁计划，优先减少整章重写。",
-  "novel.review.chapter": "对章节正文进行结构化审校，供后续修文使用。",
-  "novel.chapter.summary": "把章节正文压缩成可追踪、可回顾的章节摘要。",
-  "novel.chapter_editor.rewrite_candidates": "为章节编辑器生成候选改写方案。",
-  "novel.chapter_editor.user_intent": "理解用户在章节编辑器里的改稿意图。",
-  "novel.chapter_editor.workspace_diagnosis": "诊断章节编辑器当前段落和上下文状态。",
-  "novel.director.workspace_analysis": "分析自动导演工作区，判断下一步推进重点。",
-  "novel.director.manual_edit_impact": "评估手动改动对导演任务和后续流程的影响。",
-  "planner.intent.parse": "理解用户自然语言意图，输出可执行的规划意图。",
-};
+
 
 const MAX_TITLE_LENGTH = 80;
 const MAX_CONTENT_LENGTH = 4000;
@@ -87,27 +70,7 @@ export function getPromptAddendumScopeLabels(promptId: string): string[] {
   return isPromptAddendumSupported(promptId) ? ["全局", "单本小说"] : [];
 }
 
-export function getPromptCatalogDescription(promptId: string, taskType?: string): string {
-  const explicit = PROMPT_ADDENDUM_DESCRIPTIONS[promptId];
-  if (explicit) {
-    return explicit;
-  }
 
-  switch (taskType) {
-    case "writer":
-      return "生成或改写面向读者的正文内容。";
-    case "critical_review":
-      return "检查内容质量并输出可执行的审校结果。";
-    case "repair":
-      return "根据问题和约束修复已有内容。";
-    case "planner":
-      return "理解目标并生成结构化规划结果。";
-    case "summary":
-      return "压缩内容，生成便于追踪的摘要。";
-    default:
-      return "注册在提示词目录中的内部提示词。";
-  }
-}
 
 function toView(record: PromptAddendumRecord): PromptAddendumView {
   return {

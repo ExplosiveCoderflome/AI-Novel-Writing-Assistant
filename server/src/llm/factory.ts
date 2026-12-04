@@ -1,3 +1,4 @@
+import {demoModelConnection, isDemoSandbox} from "../platform/deployment/demo/config";
 import { loadCapability } from "./compatibility";
 import {attachLLMCacheRequestPolicy,resolveCacheCapability} from "../platform/llm/cache";
 import {attachExecutionSignal,assertLlmExecutionConfiguration,attachLlmExecutionPolicy,resolveScopedTaskOutputTokens,useLegacyStructuredThinking} from "../platform/llm/execution";
@@ -224,7 +225,9 @@ export async function resolveLLMClientOptions(
   provider?: LLMProvider,
   rawOptions: LLMOptions = {},
 ): Promise<ResolvedLLMClientOptions> {
-  const options: LLMOptions = { ...rawOptions };
+  const demo = isDemoSandbox() ? demoModelConnection() : null;
+  const options: LLMOptions = { ...rawOptions, ...demo };
+  if (demo) provider = demo.provider;
   let resolvedProvider = provider ?? options.fallbackProvider ?? "deepseek";
   let resolvedModel = normalizeOptionalText(options.model);
   let resolvedTemperature: number | undefined = options.temperature;
@@ -269,7 +272,7 @@ export async function resolveLLMClientOptions(
     resolvedRouteDegraded = route.routeDegraded;
   }
 
-  const dbSecret = await resolveProviderSecret(resolvedProvider);
+  const dbSecret = demo ? undefined : await resolveProviderSecret(resolvedProvider);
   const providerName = isBuiltInProvider(resolvedProvider)
     ? PROVIDERS[resolvedProvider].name
     : dbSecret?.displayName ?? resolvedProvider;
@@ -412,6 +415,7 @@ export function buildOpenAICompatibleDefaultHeaders(
 }
 
 export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions): ChatOpenAI {
+  if (isDemoSandbox()) resolved = {...resolved, ...demoModelConnection()};
   assertLlmExecutionConfiguration(resolved);
   const llm = resolved.requestProtocol === "anthropic"
     ? createAnthropicLLM({

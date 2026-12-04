@@ -5,12 +5,14 @@ import {readRunExecutionEpoch} from "../../../../modules/novel/director-routing"
 
 type Book = {id: string; directorVersion?: string | null; directorEpoch?: number; narrativeForm?: string | null; estimatedChapterCount?: number | null};
 
-export async function readNovelBookDirector(book: Book): Promise<NovelBookProgress["director"]> {
+type BookDirector = NonNullable<NovelBookProgress["director"]> & {cursorStepId: string | null};
+
+export async function readNovelBookDirector(book: Book): Promise<BookDirector | null> {
   if (book.narrativeForm === "short_story" || book.directorVersion === "v1") return null;
   const run = await prisma.directorNextRun.findFirst({where: {novelId: book.id}, orderBy: [{createdAt: "desc"}, {id: "desc"}],
-    select: {id: true, contractJson: true, control: {select: {status: true}}}});
+    select: {id: true, contractJson: true, control: {select: {status: true, cursorStepId: true}}}});
   return run?.control && readRunExecutionEpoch(run.contractJson) === (book.directorEpoch ?? 0)
-    ? {runId: run.id, status: run.control.status as NonNullable<NovelBookProgress["director"]>["status"]} : null;
+    ? {runId: run.id, status: run.control.status as BookDirector["status"], cursorStepId: run.control.cursorStepId} : null;
 }
 
 /** Indexed catalog reads only; never execute a workflow or infer completion from task success. */
@@ -29,6 +31,6 @@ export async function readNovelBookProgress(books: Book[]): Promise<Map<string, 
     const director = await readNovelBookDirector(book);
     return [book.id, {writtenChapters: written.get(book.id) ?? 0,
       targetChapters: book.estimatedChapterCount && book.estimatedChapterCount > 0 ? book.estimatedChapterCount : null,
-      director}] as const;
+      director: director ? {runId: director.runId, status: director.status} : null}] as const;
   })));
 }

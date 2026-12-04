@@ -3,6 +3,7 @@ const {createDirectorProductionOptions}=require('../../../dist/app/director/prod
 const {targetVolume,executionWindow}=require('../../../dist/app/director/productionInputs');
 const {readBatchOutcome}=require('../../../dist/app/director/batchOutcome');
 const {prisma}=require('../../../dist/db/prisma');
+const {stubDatabaseMethod}=require('../../legacyDirector/databasePorts');
 const {buildChapterArtifactContentHash}=require('../../../dist/services/novel/runtime/artifactSync');
 const options=createDirectorProductionOptions();
 const launchInput={storyInput:'故事',estimatedChapterCount:10,worldMode:'skip',targetMode:'opening',provider:'openai',model:'snapshot-model',executionRange:{from:1,to:10}};
@@ -141,7 +142,8 @@ test('registered production routes reuse the window service and never request a 
  finally {NovelVolumeService.prototype.getVolumes=originals.read;NovelVolumeService.prototype.generateVolumes=originals.generate;ChapterRouteWindowService.prototype.ensureRouteWindow=originals.window;}
 });
 
-test('opening production and planning both retain the AI multi-volume skeleton request',async()=>{
+test('opening production and planning both retain the AI multi-volume skeleton request',async t=>{
+ stubDatabaseMethod(t,prisma.directorNextCommand,'findMany',async()=>[]);
  const {NovelVolumeService}=require('../../../dist/services/novel/volume/NovelVolumeService');
  const originals={generate:NovelVolumeService.prototype.generateVolumes,save:NovelVolumeService.prototype.updateVolumes,recover:NovelVolumeService.prototype.recoverVolumeStrategy};
  NovelVolumeService.prototype.recoverVolumeStrategy=async()=>null;
@@ -186,7 +188,8 @@ test('a resumed beat-sheet step repairs its missing strategy before preparing th
 });
 
 
-test('fixed volume count is frozen and actual multi-volume skeletons share the chapter budget',async()=>{
+test('fixed volume count is frozen and actual multi-volume skeletons share the chapter budget',async t=>{
+ stubDatabaseMethod(t,prisma.directorNextCommand,'findMany',async()=>[]);
  const {NovelVolumeService}=require('../../../dist/services/novel/volume/NovelVolumeService');
  const runner=require('../../../dist/prompting/core/promptRunner');
  const {generateBeatSheet}=require('../../../dist/services/novel/volume/volumeBeatSheetGeneration');

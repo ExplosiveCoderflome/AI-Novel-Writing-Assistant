@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -47,11 +48,11 @@ export type WorldFlowEdge = Edge<WorldGraphEdgeData, "worldEdge">;
 
 const HANDLE_POSITIONS = [Position.Top, Position.Right, Position.Bottom, Position.Left];
 const NODE_TYPE_LABELS: Record<string, string> = {
-  state: "政权",
-  faction: "阵营",
-  race: "种族",
-  organization: "组织",
-  other: "其他势力",
+  get state(){return uiI18n.t("presentation.regime", {ns: "worlds"});},
+  get faction(){return uiI18n.t("presentation.faction", {ns: "worlds"});},
+  get race(){return uiI18n.t("presentation.species", {ns: "worlds"});},
+  get organization(){return uiI18n.t("presentation.organization", {ns: "worlds"});},
+  get other(){return uiI18n.t("presentation.otherOrganization", {ns: "worlds"});},
 };
 
 function handleName(position: Position) {
@@ -59,16 +60,17 @@ function handleName(position: Position) {
 }
 
 export function WorldGraphNode(props: NodeProps<WorldFlowNode>) {
+  useUiTranslation("worlds");
   const { graphNode, layout, tone, active, dimmed } = props.data;
   const isMap = layout === "map";
   const metaText = isMap
-    ? graphNode.terrain || graphNode.regionType || "关键地点"
-    : NODE_TYPE_LABELS[graphNode.type ?? "other"] ?? graphNode.type ?? "世界势力";
+    ? graphNode.terrain || graphNode.regionType || uiI18n.t("presentation.keyLocations", {ns: "worlds"})
+    : NODE_TYPE_LABELS[graphNode.type ?? "other"] ?? graphNode.type ?? uiI18n.t("presentation.worldOrganization", {ns: "worlds"});
   const detailItems = [
-    `类型：${metaText}`,
+    uiI18n.t("presentation.typeValue",{ns:"worlds",value:metaText}),
     graphNode.summary,
-    graphNode.storyRelevance ? `故事作用：${graphNode.storyRelevance}` : "",
-    graphNode.risk ? `风险：${graphNode.risk}` : "",
+    graphNode.storyRelevance ? uiI18n.t("presentation.storyRoleValue",{ns:"worlds",value:graphNode.storyRelevance}) : "",
+    graphNode.risk ? uiI18n.t("presentation.riskValue",{ns:"worlds",value:graphNode.risk}) : "",
   ].filter(Boolean);
 
   return (
@@ -142,6 +144,7 @@ export function WorldGraphNode(props: NodeProps<WorldFlowNode>) {
 }
 
 export function WorldGraphEdge(props: EdgeProps<WorldFlowEdge>) {
+  useUiTranslation("worlds");
   const data = props.data;
   const [edgePath, labelX, labelY] = getStraightPath(props);
   if (!data) return null;
@@ -185,7 +188,7 @@ export function WorldGraphEdge(props: EdgeProps<WorldFlowEdge>) {
                 event.stopPropagation();
                 data.onSelect(props.id);
               }}
-              aria-label={`${data.sourceLabel}与${data.targetLabel}：${data.graphEdge.relation}`}
+              aria-label={uiI18n.t("and", {ns: "worlds", sourceLabel: uiTextValue((data.sourceLabel), "template"), targetLabel: uiTextValue((data.targetLabel), "template"), relation: uiTextValue((data.graphEdge.relation), "template")})}
             >
               {data.shortLabel}
             </button>
@@ -202,7 +205,7 @@ export function WorldGraphEdge(props: EdgeProps<WorldFlowEdge>) {
                 <span className="text-muted-foreground">→</span>
                 <span className="truncate">{data.targetLabel}</span>
               </div>
-              <div className="mt-2 leading-5 text-muted-foreground">{data.graphEdge.relation || "存在关联"}</div>
+              <div className="mt-2 leading-5 text-muted-foreground">{data.graphEdge.relation || uiI18n.t("related", {ns: "worlds"})}</div>
               {data.layout === "map" ? (
                 <div className="mt-2 space-y-1 border-t border-border/45 pt-2 text-muted-foreground">
                   <div className="flex items-center gap-1.5">
@@ -217,7 +220,7 @@ export function WorldGraphEdge(props: EdgeProps<WorldFlowEdge>) {
                   ) : null}
                 </div>
               ) : null}
-              {data.detailPinned ? <div className="mt-2 text-[10px] text-muted-foreground">点击画布空白处收起</div> : null}
+              {data.detailPinned ? <div className="mt-2 text-[10px] text-muted-foreground">{uiI18n.t("clickAnEmptyAreaOfTheCanvasToClose", {ns: "worlds"})}</div> : null}
             </div>
           ) : null}
         </div>

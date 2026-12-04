@@ -1,0 +1,53 @@
+export default {
+  "globalMenu": "Global menu",
+  "resizeHint": "{{label}}. Double-click to reset the width; use arrow keys to adjust.",
+  "pixels": "{{quantity}} px",
+  "mobile": {
+    "routes": {
+      "home": "Home",
+      "help": "Writing guide",
+      "novels": "Novels",
+      "novel-create": "Create novel",
+      "novel-preview": "Novel preview",
+      "novel-edit": "Novel workspace",
+      "chapter-edit": "Chapter text",
+      "drama": "Drama",
+      "creative-hub": "Creative Hub",
+      "chat-legacy": "Legacy chat",
+      "book-analysis": "Book Analysis",
+      "market-radar": "Genre trends",
+      "tasks": "Run history",
+      "auto-director-follow-ups": "Director follow-up",
+      "knowledge": "Knowledge base",
+      "genres": "Genres",
+      "story-modes": "Story progression",
+      "titles": "Title workshop",
+      "prompt-workbench": "Prompt management",
+      "settings-models": "Models and providers",
+      "model-routes": "Model routing",
+      "settings-director": "AI Director settings",
+      "settings-knowledge": "Knowledge and style",
+      "settings-maintenance": "Desktop and maintenance",
+      "settings": "Settings",
+      "worlds": "World library",
+      "world-generator": "Create world sample",
+      "world-workspace": "World handbook",
+      "style-engine": "Style engine",
+      "anti-ai-rules": "Writing safeguards",
+      "base-characters": "Base characters",
+      "creation": "Create",
+      "more": "More"
+    },
+    "groups": {
+      "creative": "Writing tools",
+      "assets": "Asset libraries",
+      "system": "Worlds and settings"
+    },
+    "moreTitle": "More tools"
+  },
+  "characterSceneWidth": "Adjust character scene analysis width",
+  "chatListWidth": "Adjust conversation list width",
+  "runDetailsWidth": "Adjust run details width",
+  "platformListWidth": "Adjust platform list width",
+  "styleVersionsWidth": "Adjust style versions width"
+} as const;

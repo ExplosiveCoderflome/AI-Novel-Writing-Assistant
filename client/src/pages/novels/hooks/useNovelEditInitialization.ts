@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import type { BaseCharacter, Character, VolumePlan } from "@ai-novel/shared/types/novel";
 import type { NovelDetailResponse } from "@/api/novel";
 import {
@@ -117,6 +118,7 @@ export function useNovelEditInitialization({
       secondaryStoryModeId: detail.secondaryStoryModeId ?? "",
       worldId: detail.worldId ?? "",
       status: detail.status,
+      writingLanguage: normalizeWritingLanguage(detail.writingLanguage),
       writingMode: detail.writingMode ?? "original",
       projectMode: detail.projectMode ?? "co_pilot",
       readerChannelPreference: "ai_judge",

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { AgentConversationTurn } from "./agentConversation/turn";
-import type { OutlineDocument } from "./outline";
+import type { AgentConversationTurn } from "./agentConversation/turn.js";
+import type { OutlineDocument } from "./outline.js";
 
 export const impactRoles = ["character", "plot", "payoff"] as const;
 export const impactRoleLabels = {character: "人物", plot: "卷章", payoff: "伏笔"} as const;

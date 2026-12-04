@@ -1,4 +1,4 @@
-import type { ApiResponse } from "@ai-novel/shared/types/api";
+import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import type {
   DirectorAutoApprovalPreferenceSettings,
 } from "@ai-novel/shared/types/autoDirectorApproval";
@@ -76,7 +76,9 @@ export interface ProviderBalanceStatus {
   grantedBalance: number | null;
   fetchedAt: string;
   message: string;
+  uiMessage?: UiMessage;
   error: string | null;
+  errorUiMessage?: UiMessage;
 }
 
 export interface RagProviderStatus {

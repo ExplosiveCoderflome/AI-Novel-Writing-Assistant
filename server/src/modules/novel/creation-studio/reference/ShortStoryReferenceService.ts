@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import { createHash } from "node:crypto";
 import type {
   ShortStoryReferenceSelection, ShortStoryReferenceSnapshot, ShortStoryReferenceContract, ShortStoryReferenceView,
@@ -68,7 +69,7 @@ export class ShortStoryReferenceService {
     return { analysis, conclusions, revision };
   }
 
-  async create(selection: ShortStoryReferenceSelection, idea: string, taskId: string): Promise<ShortStoryReferenceSnapshot> {
+  async create(selection: ShortStoryReferenceSelection, idea: string, taskId: string, writingLanguage?: WritingLanguage): Promise<ShortStoryReferenceSnapshot> {
     const goal = selection.goal.trim();
     if (!goal || goal.length > 4000) throw new AppError("请说明你希望借鉴的内容，最多 4000 字。", 400);
     const source = await this.source(selection);
@@ -78,7 +79,7 @@ export class ShortStoryReferenceService {
     const result = await runStructuredPrompt({
       asset: shortStoryReferenceExtractPrompt,
       promptInput: { idea, goal, conclusions: source.conclusions },
-      options: { taskId, stage: "creation_intent", itemKey: "reference_extract", entrypoint: "creation_studio",
+      options: { taskId, writingLanguage, stage: "creation_intent", itemKey: "reference_extract", entrypoint: "creation_studio",
         temperature: 0.3, maxTokens: 5000 },
     });
     const current = await this.source(selection);

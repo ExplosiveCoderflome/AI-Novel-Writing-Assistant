@@ -1,3 +1,5 @@
+import type {UiMessage} from "@ai-novel/shared/types/api";
+import {getPromptSlotPresentation} from "@ai-novel/shared/promptUi";
 import { prisma } from "../../db/prisma";
 import { findRegisteredPromptAssetById } from "../registry";
 import {
@@ -17,6 +19,8 @@ export type SlotReconcileState = "unchanged" | "drifted" | "new" | "orphaned";
 const KEPT_ORPHANED_SLOT_HASH = "orphaned:kept";
 
 export interface SlotReconcileItem {
+  labelUiMessage?:UiMessage;
+  changelogUiMessage?:UiMessage;
   key: string;
   label: string;
   kind: PromptSlotDef["kind"];
@@ -83,6 +87,8 @@ export async function reconcileSlots(input: {
     items.push({
       key: def.key,
       label: def.label,
+      labelUiMessage:getPromptSlotPresentation(promptId,def.key).labelUiMessage,
+      changelogUiMessage:getPromptSlotPresentation(promptId,def.key).changelogUiMessage,
       kind: def.kind,
       state,
       defaultCurrent: currentDefault,

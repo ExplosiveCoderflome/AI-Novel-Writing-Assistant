@@ -1,15 +1,17 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Download, RefreshCw, RotateCw } from "lucide-react";
 import { APP_RUNTIME, APP_VERSION } from "@/lib/constants";
 import { useDesktopUpdater } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 import DesktopUpdateDialog from "./DesktopUpdateDialog";
-import { formatDesktopVersion } from "./desktopUpdaterPresentation";
+import { formatDesktopVersion, getDesktopUpdateBadgeLabel } from "./desktopUpdaterPresentation";
 
 interface AppVersionBadgeProps {
   className?: string;
 }
 
 export default function AppVersionBadge({ className }: AppVersionBadgeProps) {
+  useUiTranslation("layout");
   const updater = useDesktopUpdater();
   const versionLabel = formatDesktopVersion(APP_VERSION);
   const isDesktop = APP_RUNTIME === "desktop";
@@ -20,15 +22,7 @@ export default function AppVersionBadge({ className }: AppVersionBadgeProps) {
     const isDownloaded = updater.status === "downloaded";
     const isDownloading = updater.status === "downloading";
     const isChecking = updater.status === "checking";
-    const label = isDownloaded
-      ? "重启安装"
-      : isAvailable
-        ? "立即更新"
-        : isDownloading
-          ? `更新 ${Math.round(updater.progressPercent ?? 0)}%`
-          : isChecking
-            ? "检查更新"
-            : currentDesktopVersion;
+    const label = getDesktopUpdateBadgeLabel(updater, currentDesktopVersion);
     const Icon = isDownloaded ? RotateCw : isAvailable || isDownloading ? Download : isChecking ? RefreshCw : null;
 
     return (
@@ -43,8 +37,8 @@ export default function AppVersionBadge({ className }: AppVersionBadgeProps) {
                 : "border-border/70 bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
               className,
             )}
-            title="打开版本与更新"
-            aria-label={`打开版本与更新，${label}`}
+            title={uiI18n.t("openVersionAndUpdates", {ns: "layout"})}
+            aria-label={uiI18n.t("openVersionAndUpdatesLabel", {ns: "layout", label: uiTextValue((label), "template")})}
           >
             {Icon ? <Icon className={cn("h-3 w-3", isChecking && "animate-spin")} aria-hidden="true" /> : null}
             {label}
@@ -61,8 +55,8 @@ export default function AppVersionBadge({ className }: AppVersionBadgeProps) {
         "shrink-0 rounded-md border border-border/70 bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground",
         className,
       )}
-      title={`当前版本 ${versionLabel}`}
-      aria-label={`当前版本 ${versionLabel}`}
+      title={uiI18n.t("currentVersionLabel", {ns: "layout", versionLabel: uiTextValue((versionLabel), "template")})}
+      aria-label={uiI18n.t("currentVersionLabel", {ns: "layout", versionLabel: uiTextValue((versionLabel), "template")})}
     >
       {versionLabel}
     </span>

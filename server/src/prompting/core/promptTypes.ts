@@ -1,4 +1,5 @@
 import type { BaseMessage, BaseMessageChunk } from "@langchain/core/messages";
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ZodType } from "zod";
 import type { TaskType } from "../../llm/modelRouter";
@@ -65,6 +66,7 @@ export interface PromptOverrideDraft {
 }
 
 export interface PromptRenderContext {
+  writingLanguage?: WritingLanguage;
   blocks: PromptContextBlock[];
   selectedBlockIds: string[];
   droppedBlockIds: string[];
@@ -124,6 +126,7 @@ export interface PromptRunTrace {
 }
 
 export interface PromptExecutionOptions {
+  writingLanguage?: WritingLanguage;
   provider?: LLMProvider;
   model?: string;
   temperature?: number;

@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { ChevronDown, Database, Search } from "lucide-react";
@@ -93,6 +95,7 @@ export default function KnowledgeEmbeddingSettingsCard({
   isSaving,
   onSave,
 }: KnowledgeEmbeddingSettingsCardProps) {
+  useUiTranslation("knowledge");
   const suggestedCollectionName = useMemo(() => buildSuggestedCollectionName(form), [form]);
   const embeddingTestInput = useMemo(() => ({
     embeddingProvider: form.embeddingProvider,
@@ -120,10 +123,8 @@ export default function KnowledgeEmbeddingSettingsCard({
             <Search className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-xl font-semibold tracking-tight">让资料参与创作</h2>
-            <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-              选择向量模型并连接资料库，已建立索引的资料就能用于拆书、规划和正文创作。
-            </p>
+            <h2 className="text-xl font-semibold tracking-tight">{uiI18n.t("letDocumentsJoinWriting", {ns: "knowledge"})}</h2>
+            <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">{uiI18n.t("embeddingSettingsDescription", {ns: "knowledge"})}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
@@ -131,7 +132,7 @@ export default function KnowledgeEmbeddingSettingsCard({
             <Badge variant="secondary" className="border-0 bg-muted/60 font-normal">{currentProvider.name}</Badge>
           ) : null}
           <Badge variant="secondary" className={`border-0 font-normal ${form.enabled ? "bg-success/10 text-success" : "bg-muted/60"}`}>
-            {form.enabled ? "资料检索已开启" : "资料检索已暂停"}
+            {form.enabled ? uiI18n.t("documentRetrievalEnabled", {ns: "knowledge"}) : uiI18n.t("documentRetrievalPaused", {ns: "knowledge"})}
           </Badge>
         </div>
       </header>
@@ -143,17 +144,15 @@ export default function KnowledgeEmbeddingSettingsCard({
               <Search className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
-              <div className="font-medium">选择资料理解方式</div>
-              <div className="mt-1 text-xs leading-5 text-muted-foreground">
-                推荐使用已配置且可用的服务商；模型用于理解资料含义，不会改动原文。
-              </div>
+              <div className="font-medium">{uiI18n.t("chooseDocumentUnderstanding", {ns: "knowledge"})}</div>
+              <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("embeddingProviderHint", {ns: "knowledge"})}</div>
             </div>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <SelectField
-                label="Embedding 服务商"
+                label={uiI18n.t("embeddingProvider", {ns: "knowledge"})}
                 value={form.embeddingProvider}
                 onValueChange={(value) =>
                   setForm((prev) => ({
@@ -169,42 +168,40 @@ export default function KnowledgeEmbeddingSettingsCard({
               {currentProvider ? (
                 <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
                   <Badge variant="secondary" className={`border-0 font-normal ${currentProvider.isConfigured ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}>
-                    {currentProvider.isConfigured ? "连接已配置" : "待配置连接"}
+                    {currentProvider.isConfigured ? uiI18n.t("connectionConfigured", {ns: "knowledge"}) : uiI18n.t("connectionNotConfigured", {ns: "knowledge"})}
                   </Badge>
                   <Badge variant="secondary" className={`border-0 font-normal ${currentProvider.isActive ? "bg-success/10 text-success" : "bg-muted/60"}`}>
-                    {currentProvider.isActive ? "可用" : "未启用"}
+                    {currentProvider.isActive ? uiI18n.t("available", {ns: "knowledge"}) : uiI18n.t("notEnabled", {ns: "knowledge"})}
                   </Badge>
                 </div>
               ) : null}
             </div>
 
             <div className="space-y-2">
-              <div className="text-sm font-medium">Embedding 模型</div>
+              <div className="text-sm font-medium">{uiI18n.t("embeddingModel", {ns: "knowledge"})}</div>
               {modelQuery.isLoading ? (
-                <div className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-                  正在加载可用的 Embedding 模型...
-                </div>
+                <div className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">{uiI18n.t("loadingEmbeddingModels", {ns: "knowledge"})}</div>
               ) : modelOptions.length > 0 ? (
                 <SearchableSelect
                   value={form.embeddingModel}
                   onValueChange={(value) => setForm((prev) => ({ ...prev, embeddingModel: value }))}
                   options={modelOptions.map((model) => ({ value: model }))}
-                  placeholder="选择 Embedding 模型"
-                  searchPlaceholder="搜索 Embedding 模型"
-                  emptyText="没有匹配的 Embedding 模型"
+                  placeholder={uiI18n.t("selectEmbeddingModel", {ns: "knowledge"})}
+                  searchPlaceholder={uiI18n.t("completion.searchModels", { ns: "knowledge" })}
+                  emptyText={uiI18n.t("noMatchingEmbeddingModels", {ns: "knowledge"})}
                 />
               ) : null}
               <Input
                 className={modelQuery.isLoading || modelOptions.length > 0 ? "hidden" : undefined}
                 value={form.embeddingModel}
                 onChange={(event) => setForm((prev) => ({ ...prev, embeddingModel: event.target.value }))}
-                placeholder="例如：text-embedding-3-small"
+                placeholder={uiI18n.t("embeddingModelExample", {ns: "knowledge"})}
               />
               {modelQuery.data ? (
                 <div className="text-xs text-muted-foreground">
                   {modelQuery.data.source === "remote"
-                    ? `服务商可用模型：${modelQuery.data.models.length} 个。`
-                    : "可先使用推荐模型；连接配置可用时，列表会展示服务商模型。"}
+                    ? uiI18n.t("providerAvailableModelsCount", {ns: "knowledge", length: uiTextValue((modelQuery.data.models.length), "template")})
+                    : uiI18n.t("recommendedModelHint", {ns: "knowledge"})}
                 </div>
               ) : null}
             </div>
@@ -212,30 +209,28 @@ export default function KnowledgeEmbeddingSettingsCard({
 
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <div className="text-sm font-medium">向量服务 API Key</div>
+              <div className="text-sm font-medium">{uiI18n.t("embeddingApiKey", {ns: "knowledge"})}</div>
               <Input
                 type="password"
                 value={form.embeddingApiKey}
                 onChange={(event) => setForm((prev) => ({ ...prev, embeddingApiKey: event.target.value }))}
-                placeholder={currentProvider?.isConfigured ? "留空则保留已保存的 Key" : "请输入向量服务 API Key"}
+                placeholder={currentProvider?.isConfigured ? uiI18n.t("keepSavedKeyHint", {ns: "knowledge"}) : uiI18n.t("enterEmbeddingApiKey", {ns: "knowledge"})}
               />
             </div>
             <div className="space-y-2">
-              <div className="text-sm font-medium">向量服务 API 地址</div>
+              <div className="text-sm font-medium">{uiI18n.t("embeddingApiBaseUrl", {ns: "knowledge"})}</div>
               <Input
                 value={form.embeddingBaseURL}
                 onChange={(event) => setForm((prev) => ({ ...prev, embeddingBaseURL: event.target.value }))}
-                placeholder="留空则使用该服务商的默认地址"
+                placeholder={uiI18n.t("defaultProviderUrlHint", {ns: "knowledge"})}
               />
             </div>
           </div>
-          <div className="text-xs leading-5 text-muted-foreground">
-            这里的连接只用于资料理解，不会改动创作模型、默认模型或任务路由。
-          </div>
+          <div className="text-xs leading-5 text-muted-foreground">{uiI18n.t("embeddingConnectionScopeNote", {ns: "knowledge"})}</div>
           <ConnectionTestControl
             input={embeddingTestInput}
-            label="测试向量模型连接"
-            hint="生成一个测试向量，可能产生少量用量；仅同源地址复用已存 Key，更换来源请填写新 Key。测试不保存设置。"
+            label={uiI18n.t("completion.embeddingTest", { ns: "knowledge" })}
+            hint={uiI18n.t("completion.embeddingHint", { ns: "knowledge" })}
             disabled={isSaving || !form.embeddingProvider.trim() || !form.embeddingModel.trim()}
             runTest={testEmbeddingConnection}
           />
@@ -247,31 +242,27 @@ export default function KnowledgeEmbeddingSettingsCard({
               <Database className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
-              <div className="font-medium">连接资料库</div>
-              <div className="mt-1 text-xs leading-5 text-muted-foreground">
-                支持 Qdrant Cloud、自托管 Qdrant 或本机资料库。
-              </div>
+              <div className="font-medium">{uiI18n.t("connectDocumentLibrary", {ns: "knowledge"})}</div>
+              <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("qdrantSupportHint", {ns: "knowledge"})}</div>
             </div>
           </div>
 
           <div className="space-y-2">
-            <div className="text-sm font-medium">向量库 URL</div>
+            <div className="text-sm font-medium">{uiI18n.t("vectorStoreUrl", {ns: "knowledge"})}</div>
             <Input
               value={form.qdrantUrl}
               onChange={(event) => setForm((prev) => ({ ...prev, qdrantUrl: event.target.value }))}
               placeholder="http://127.0.0.1:6333"
             />
-            <div className="text-xs text-muted-foreground">
-              本机默认地址通常是 http://127.0.0.1:6333；云端地址可以直接填写完整 URL。
-            </div>
+            <div className="text-xs text-muted-foreground">{uiI18n.t("vectorStoreUrlHint", {ns: "knowledge"})}</div>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <div className="text-sm font-medium">向量库 API Key</div>
+                <div className="text-sm font-medium">{uiI18n.t("vectorStoreApiKey", {ns: "knowledge"})}</div>
                 <Badge variant="secondary" className={`border-0 font-normal ${form.qdrantApiKeyConfigured ? "bg-success/10 text-success" : "bg-muted/60"}`}>
-                  {form.qdrantApiKeyConfigured ? "Key 已配置" : "未设置"}
+                  {form.qdrantApiKeyConfigured ? uiI18n.t("completion.keyConfigured", { ns: "knowledge" }) : uiI18n.t("notSet", {ns: "knowledge"})}
                 </Badge>
               </div>
               <Input
@@ -283,7 +274,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                     qdrantApiKey: event.target.value,
                     clearQdrantApiKey: false,
                   }))}
-                placeholder={form.qdrantApiKeyConfigured ? "留空则保留保存的 Key" : "请输入向量库 API Key"}
+                placeholder={form.qdrantApiKeyConfigured ? uiI18n.t("keepSavedVectorKeyHint", {ns: "knowledge"}) : uiI18n.t("enterVectorStoreApiKey", {ns: "knowledge"})}
               />
             </div>
 
@@ -298,13 +289,12 @@ export default function KnowledgeEmbeddingSettingsCard({
                     qdrantApiKey: event.target.checked ? "" : prev.qdrantApiKey,
                   }))}
               />
-              保存时清除已保存的向量库 API Key
-            </label>
+              {uiI18n.t("clearSavedVectorApiKey", {ns: "knowledge"})}</label>
           </div>
           <ConnectionTestControl
             input={qdrantTestInput}
-            label="测试向量数据库连接"
-            hint="检查就绪和集合读取权限，不写入资料、不保存设置；仅同源地址复用已存 Key，勾选清除 Key 时按无密钥测试。"
+            label={uiI18n.t("completion.qdrantTest", { ns: "knowledge" })}
+            hint={uiI18n.t("completion.qdrantHint", { ns: "knowledge" })}
             disabled={isSaving || !form.qdrantUrl.trim()}
             runTest={testQdrantConnection}
           />
@@ -313,14 +303,12 @@ export default function KnowledgeEmbeddingSettingsCard({
         <details className="group rounded-3xl bg-muted/20 p-5 sm:p-6">
           <summary className="flex cursor-pointer list-none flex-col gap-2 md:flex-row md:items-center md:justify-between">
             <div className="space-y-1">
-              <div className="font-medium">高级配置</div>
-              <div className="text-xs text-muted-foreground">
-                集合版本 v{form.collectionVersion} · 集合命名、索引重建、检索质量和后台任务参数
-              </div>
+              <div className="font-medium">{uiI18n.t("advancedSettings", {ns: "knowledge"})}</div>
+              <div className="text-xs text-muted-foreground"><UiText namespace="knowledge" messageKey="collectionVersionSummary" values={{collectionVersion: (form.collectionVersion)}} /></div>
             </div>
             <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-              <span className="group-open:hidden">展开</span>
-              <span className="hidden group-open:inline">收起</span>
+              <span className="group-open:hidden">{uiI18n.t("expand", {ns: "knowledge"})}</span>
+              <span className="hidden group-open:inline">{uiI18n.t("collapse", {ns: "knowledge"})}</span>
               <ChevronDown className="h-4 w-4 transition-transform duration-200 group-open:rotate-180" />
             </div>
           </summary>
@@ -328,15 +316,13 @@ export default function KnowledgeEmbeddingSettingsCard({
           <div className="mt-5 space-y-6">
             <section className="space-y-4">
               <div className="space-y-1">
-                <div className="text-sm font-medium">集合与索引</div>
-                <div className="text-xs text-muted-foreground">
-                  自动命名会按服务商、模型、标签和版本区分集合，降低向量维度冲突风险。
-                </div>
+                <div className="text-sm font-medium">{uiI18n.t("collectionsAndIndexes", {ns: "knowledge"})}</div>
+                <div className="text-xs text-muted-foreground">{uiI18n.t("autoNamingHint", {ns: "knowledge"})}</div>
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
                 <SelectField
-                  label="集合命名方式"
+                  label={uiI18n.t("collectionNamingMode", {ns: "knowledge"})}
                   value={form.collectionMode}
                   onValueChange={(value) =>
                     setForm((prev) => ({
@@ -344,27 +330,25 @@ export default function KnowledgeEmbeddingSettingsCard({
                       collectionMode: value as "auto" | "manual",
                     }))}
                   options={[
-                    { value: "auto", label: "自动生成" },
-                    { value: "manual", label: "手动指定" },
+                    { value: "auto", label: uiI18n.t("completion.autoName", { ns: "knowledge" }) },
+                    { value: "manual", label: uiI18n.t("completion.manualName", { ns: "knowledge" }) },
                   ]}
                 />
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">集合标签</div>
+                  <div className="text-sm font-medium">{uiI18n.t("collectionTag", {ns: "knowledge"})}</div>
                   <Input
                     value={form.collectionTag}
                     onChange={(event) => setForm((prev) => ({ ...prev, collectionTag: event.target.value }))}
-                    placeholder="例如：kb / prod / novel"
+                    placeholder={uiI18n.t("collectionTagPlaceholder", {ns: "knowledge"})}
                   />
-                  <div className="text-xs text-muted-foreground">
-                    用一个简短标签区分环境或不同数据分组。
-                  </div>
+                  <div className="text-xs text-muted-foreground">{uiI18n.t("collectionTagHint", {ns: "knowledge"})}</div>
                 </div>
               </div>
 
               <div className="space-y-2">
                 <div className="text-sm font-medium">
-                  {form.collectionMode === "auto" ? "自动生成集合名" : "向量库集合名"}
+                  {form.collectionMode === "auto" ? uiI18n.t("autoGenerateCollectionName", {ns: "knowledge"}) : uiI18n.t("vectorCollectionName", {ns: "knowledge"})}
                 </div>
                 {form.collectionMode === "auto" ? (
                   <div className="rounded-md border border-dashed bg-muted/20 p-3 font-mono text-xs break-all">
@@ -374,14 +358,14 @@ export default function KnowledgeEmbeddingSettingsCard({
                   <Input
                     value={form.collectionName}
                     onChange={(event) => setForm((prev) => ({ ...prev, collectionName: event.target.value }))}
-                    placeholder="例如：ai_novel_rag_openai_text_embedding_3_small_kb_v1"
+                    placeholder={uiI18n.t("collectionNamePlaceholder", {ns: "knowledge"})}
                   />
                 )}
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
                 <SelectField
-                  label="Embedding 变更后自动重建索引"
+                  label={uiI18n.t("autoRebuildOnEmbeddingChange", {ns: "knowledge"})}
                   value={form.autoReindexOnChange ? "true" : "false"}
                   onValueChange={(value) =>
                     setForm((prev) => ({
@@ -389,13 +373,13 @@ export default function KnowledgeEmbeddingSettingsCard({
                       autoReindexOnChange: value === "true",
                     }))}
                   options={[
-                    { value: "true", label: "开启" },
-                    { value: "false", label: "关闭" },
+                    { value: "true", label: uiI18n.t("completion.on", { ns: "knowledge" }) },
+                    { value: "false", label: uiI18n.t("completion.off", { ns: "knowledge" }) },
                   ]}
                 />
 
                 <div className="rounded-md border bg-background p-3">
-                  <div className="text-sm font-medium">目标集合</div>
+                  <div className="text-sm font-medium">{uiI18n.t("targetCollection", {ns: "knowledge"})}</div>
                   <div className="mt-2 font-mono text-xs break-all">{collectionNameToDisplay}</div>
                 </div>
               </div>
@@ -403,15 +387,13 @@ export default function KnowledgeEmbeddingSettingsCard({
 
             <section className="space-y-4">
               <div className="space-y-1">
-                <div className="text-sm font-medium">连接与写入参数</div>
-                <div className="text-xs text-muted-foreground">
-                  默认值适合大多数知识库；只有连接慢、批量写入失败或需要暂停检索时再调整。
-                </div>
+                <div className="text-sm font-medium">{uiI18n.t("connectionWriteParameters", {ns: "knowledge"})}</div>
+                <div className="text-xs text-muted-foreground">{uiI18n.t("connectionWriteParametersHint", {ns: "knowledge"})}</div>
               </div>
 
               <div className="grid gap-4 md:grid-cols-3">
                 <SelectField
-                  label="RAG 状态"
+                  label={uiI18n.t("ragStatus", {ns: "knowledge"})}
                   value={form.enabled ? "true" : "false"}
                   onValueChange={(value) =>
                     setForm((prev) => ({
@@ -419,13 +401,13 @@ export default function KnowledgeEmbeddingSettingsCard({
                       enabled: value === "true",
                     }))}
                   options={[
-                    { value: "true", label: "启用" },
-                    { value: "false", label: "暂停" },
+                    { value: "true", label: uiI18n.t("completion.enabled", { ns: "knowledge" }) },
+                    { value: "false", label: uiI18n.t("completion.paused", { ns: "knowledge" }) },
                   ]}
                 />
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">向量库超时（毫秒）</div>
+                  <div className="text-sm font-medium">{uiI18n.t("vectorStoreTimeoutMs", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={1000}
@@ -440,7 +422,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">单次写入最大字节数</div>
+                  <div className="text-sm font-medium">{uiI18n.t("maxWriteBytesPerRequest", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={1024 * 1024}
@@ -455,7 +437,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">向量库写入并发数</div>
+                  <div className="text-sm font-medium">{uiI18n.t("vectorWriteConcurrency", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={1}
@@ -467,24 +449,20 @@ export default function KnowledgeEmbeddingSettingsCard({
                         qdrantUpsertConcurrency: parseNumberInput(event.target.value, prev.qdrantUpsertConcurrency),
                       }))}
                   />
-                  <div className="text-xs text-muted-foreground">
-                    向 Qdrant 并发提交分块批次的最大并发数。默认 3，大文档可调至 4-6 提速。
-                  </div>
+                  <div className="text-xs text-muted-foreground">{uiI18n.t("vectorWriteConcurrencyHint", {ns: "knowledge"})}</div>
                 </div>
               </div>
             </section>
 
             <section className="space-y-4">
               <div className="space-y-1">
-                <div className="text-sm font-medium">检索调优</div>
-                <div className="text-xs text-muted-foreground">
-                  当召回内容不够准，或检索延迟需要控制时，可以调整切块和候选数量。
-                </div>
+                <div className="text-sm font-medium">{uiI18n.t("retrievalTuning", {ns: "knowledge"})}</div>
+                <div className="text-xs text-muted-foreground">{uiI18n.t("retrievalTuningHint", {ns: "knowledge"})}</div>
               </div>
 
               <div className="grid gap-4 md:grid-cols-3">
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">切块大小</div>
+                  <div className="text-sm font-medium">{uiI18n.t("chunkSize", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={200}
@@ -499,7 +477,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">切块重叠</div>
+                  <div className="text-sm font-medium">{uiI18n.t("chunkOverlap", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={0}
@@ -514,7 +492,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">最终 Top K</div>
+                  <div className="text-sm font-medium">{uiI18n.t("finalTopK", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={1}
@@ -529,7 +507,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">向量候选数</div>
+                  <div className="text-sm font-medium">{uiI18n.t("vectorCandidateCount", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={1}
@@ -544,7 +522,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">关键词候选数</div>
+                  <div className="text-sm font-medium">{uiI18n.t("keywordCandidateCount", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={1}
@@ -562,15 +540,13 @@ export default function KnowledgeEmbeddingSettingsCard({
 
             <section className="space-y-4">
               <div className="space-y-1">
-                <div className="text-sm font-medium">Embedding 请求行为</div>
-                <div className="text-xs text-muted-foreground">
-                  大批量导入或服务响应较慢时，可以调节批大小、超时、重试和轮询参数。
-                </div>
+                <div className="text-sm font-medium">{uiI18n.t("embeddingRequestBehavior", {ns: "knowledge"})}</div>
+                <div className="text-xs text-muted-foreground">{uiI18n.t("embeddingRequestBehaviorHint", {ns: "knowledge"})}</div>
               </div>
 
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">Embedding 批大小</div>
+                  <div className="text-sm font-medium">{uiI18n.t("embeddingBatchSize", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={1}
@@ -585,7 +561,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">Embedding 并发数</div>
+                  <div className="text-sm font-medium">{uiI18n.t("embeddingConcurrency", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={1}
@@ -597,13 +573,11 @@ export default function KnowledgeEmbeddingSettingsCard({
                         embeddingConcurrency: parseNumberInput(event.target.value, prev.embeddingConcurrency),
                       }))}
                   />
-                  <div className="text-xs text-muted-foreground">
-                    同时发起的 embedding API 请求数。默认 4；调高可大幅缩短大文档索引时间，但要看服务商配额。
-                  </div>
+                  <div className="text-xs text-muted-foreground">{uiI18n.t("embeddingConcurrencyHint", {ns: "knowledge"})}</div>
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">Embedding 超时（毫秒）</div>
+                  <div className="text-sm font-medium">{uiI18n.t("embeddingTimeoutMs", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={5000}
@@ -618,7 +592,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">Embedding 最大重试次数</div>
+                  <div className="text-sm font-medium">{uiI18n.t("embeddingMaxRetries", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={0}
@@ -633,7 +607,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">Embedding 重试基础间隔（毫秒）</div>
+                  <div className="text-sm font-medium">{uiI18n.t("embeddingRetryBaseIntervalMs", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={100}
@@ -648,7 +622,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">Worker 轮询间隔（毫秒）</div>
+                  <div className="text-sm font-medium">{uiI18n.t("workerPollIntervalMs", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={200}
@@ -663,7 +637,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">Worker 最大尝试次数</div>
+                  <div className="text-sm font-medium">{uiI18n.t("workerMaxAttempts", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={1}
@@ -678,7 +652,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">Worker 重试基础间隔（毫秒）</div>
+                  <div className="text-sm font-medium">{uiI18n.t("workerRetryBaseIntervalMs", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={1000}
@@ -693,7 +667,7 @@ export default function KnowledgeEmbeddingSettingsCard({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">RAG HTTP 超时（毫秒）</div>
+                  <div className="text-sm font-medium">{uiI18n.t("ragHttpTimeoutMs", {ns: "knowledge"})}</div>
                   <Input
                     type="number"
                     min={1000}
@@ -712,7 +686,7 @@ export default function KnowledgeEmbeddingSettingsCard({
         </details>
 
         <div className="flex flex-col gap-3 border-t border-border/30 pt-5 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs leading-5 text-muted-foreground">保存后，新建或重建索引的资料会使用这套检索设置。</p>
+          <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("retrievalSettingsSaveHint", {ns: "knowledge"})}</p>
           <Button
             className="w-full rounded-full sm:w-auto"
             onClick={onSave}
@@ -724,7 +698,7 @@ export default function KnowledgeEmbeddingSettingsCard({
               || !form.qdrantUrl.trim()
             }
           >
-            {isSaving ? "保存中..." : "保存检索设置"}
+            {isSaving ? uiI18n.t("savingEllipsis", {ns: "knowledge"}) : uiI18n.t("saveRetrievalSettings", {ns: "knowledge"})}
           </Button>
         </div>
       </div>

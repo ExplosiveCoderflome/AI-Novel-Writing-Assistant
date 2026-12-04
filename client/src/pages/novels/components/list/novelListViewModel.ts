@@ -1,3 +1,5 @@
+import {presentTaskField} from "@/lib/taskPresentation";
+import { i18n as uiI18n, formatNumber, getLocale } from "../../../../i18n/index.ts";
 import type {
   NovelAutoDirectorTaskSummary,
   ProjectProgressStatus,
@@ -24,8 +26,8 @@ export const REFERENCE_CREATE_LINK = "/novels/auto-director?start=reference";
 export const SHORT_STORY_CREATE_LINK = featureFlags.creationStudioEnabled
   ? "/create?form=short_story"
   : null;
-export const PRIMARY_CREATE_LABEL = "AI 自动导演开书";
-export const REFERENCE_CREATE_LABEL = "照着一本书写";
+export function getPrimaryCreateLabel(): string { return uiI18n.t("presentation.startWithAiAutoDirector", {ns: "novelList"}); }
+export function getReferenceCreateLabel(): string { return uiI18n.t("presentation.writeFromAReferenceBook", {ns: "novelList"}); }
 export const MANUAL_CREATE_LINK = "/novels/create";
 export const NOVEL_LIST_PAGE_SIZE = 24;
 
@@ -72,25 +74,25 @@ export function filterNovelList(input: {
 
 export function formatProgressStatus(status?: ProjectProgressStatus | null): string {
   if (status === "completed") {
-    return "已完成";
+    return uiI18n.t("presentation.completed", {ns: "novelList"});
   }
   if (status === "in_progress") {
-    return "进行中";
+    return uiI18n.t("presentation.inProgress", {ns: "novelList"});
   }
   if (status === "rework") {
-    return "待返工";
+    return uiI18n.t("presentation.needsRework", {ns: "novelList"});
   }
   if (status === "blocked") {
-    return "受阻";
+    return uiI18n.t("presentation.blocked", {ns: "novelList"});
   }
-  return "未开始";
+  return uiI18n.t("presentation.notStarted", {ns: "novelList"});
 }
 
 export function formatTokenCount(value?: number | null): string {
   const normalized = typeof value === "number" && Number.isFinite(value)
     ? Math.max(0, Math.round(value))
     : 0;
-  return new Intl.NumberFormat("zh-CN").format(normalized);
+  return new Intl.NumberFormat(getLocale()).format(normalized);
 }
 
 export function buildNovelListSummary(novels: NovelListItem[]): NovelListSummaryItem[] {
@@ -110,10 +112,10 @@ export function buildNovelListSummary(novels: NovelListItem[]): NovelListSummary
   }).length;
 
   return [
-    { id: "running", label: "推进中", value: running, tone: running > 0 ? "info" : "neutral" },
-    { id: "waiting", label: "待确认", value: waiting, tone: waiting > 0 ? "warning" : "neutral" },
-    { id: "ready", label: "可继续", value: ready, tone: ready > 0 ? "success" : "neutral" },
-    { id: "issue", label: "暂停/失败", value: issue, tone: issue > 0 ? "danger" : "neutral" },
+    { id: "running", get label(){return uiI18n.t("presentation.inProgress2", {ns: "novelList"});}, value: running, tone: running > 0 ? "info" : "neutral" },
+    { id: "waiting", get label(){return uiI18n.t("presentation.awaitingConfirmation", {ns: "novelList"});}, value: waiting, tone: waiting > 0 ? "warning" : "neutral" },
+    { id: "ready", get label(){return uiI18n.t("presentation.readyToContinue", {ns: "novelList"});}, value: ready, tone: ready > 0 ? "success" : "neutral" },
+    { id: "issue", get label(){return uiI18n.t("presentation.pausedFailed", {ns: "novelList"});}, value: issue, tone: issue > 0 ? "danger" : "neutral" },
   ];
 }
 
@@ -141,13 +143,13 @@ export function buildWorkflowDisplay(novel: NovelListItem): WorkflowDisplay {
   if (novel.narrativeForm === "short_story") {
     return {
       tone: task?.status === "failed" ? "danger" : task?.status === "succeeded" ? "success" : "info",
-      label: task?.status === "succeeded" ? "完整短篇" : "短篇创作中",
+      label: task?.status === "succeeded" ? uiI18n.t("presentation.completeShortStory", {ns: "novelList"}) : uiI18n.t("presentation.shortStoryInProgress", {ns: "novelList"}),
       description: task?.checkpointSummary?.trim()
         || task?.currentItemLabel?.trim()
         || novel.description?.trim()
-        || "AI 正在把已确认的方向写成一篇连续作品。",
+        || uiI18n.t("presentation.aiIsTurningTheConfirmedDirectionIntoAContinuous", {ns: "novelList"}),
       progress: Math.round((task?.progress ?? 0) * 100),
-      currentStage: "连续作品",
+      currentStage: uiI18n.t("presentation.continuousStory", {ns: "novelList"}),
       currentAction: task?.currentItemLabel?.trim() || "",
       lastHealthyStage: "",
       running: task?.status === "queued" || task?.status === "running",
@@ -157,10 +159,10 @@ export function buildWorkflowDisplay(novel: NovelListItem): WorkflowDisplay {
   if (!task) {
     return {
       tone: "neutral",
-      label: "资料项目",
-      description: novel.description?.trim() || "没有自动导演任务，可以进入项目继续完善资料或章节。",
+      label: uiI18n.t("presentation.projectResources", {ns: "novelList"}),
+      description: novel.description?.trim() || uiI18n.t("presentation.thereIsNoAutoDirectorTaskOpenTheProject", {ns: "novelList"}),
       progress: 0,
-      currentStage: "未进入自动导演",
+      currentStage: uiI18n.t("presentation.autoDirectorNotStarted", {ns: "novelList"}),
       currentAction: "",
       lastHealthyStage: "",
       running: false,
@@ -169,38 +171,38 @@ export function buildWorkflowDisplay(novel: NovelListItem): WorkflowDisplay {
   const currentAction = task.currentItemLabel?.trim() || "";
   return {
     tone: getWorkflowTone(task),
-    label: task.displayStatus?.trim() || task.resumeAction?.trim() || task.nextActionLabel?.trim() || "自动导演",
-    description: description || "系统保留推进状态，可以继续查看或恢复。",
+    label: presentTaskField(task,"displayStatus")?.trim() || presentTaskField(task,"resumeAction")?.trim() || presentTaskField(task,"nextActionLabel")?.trim() || uiI18n.t("presentation.autoDirector", {ns: "novelList"}),
+    description: description || uiI18n.t("presentation.progressIsSavedYouCanInspectTheTaskOr", {ns: "novelList"}),
     progress: Math.round(task.progress * 100),
-    currentStage: task.currentStage ?? "自动导演",
+    currentStage: presentTaskField(task,"currentStage") ?? uiI18n.t("presentation.autoDirector", {ns: "novelList"}),
     currentAction,
-    lastHealthyStage: task.lastHealthyStage ?? "",
+    lastHealthyStage: presentTaskField(task,"lastHealthyStage") ?? "",
     running: isWorkflowRunningInBackground(task),
   };
 }
 
 export function getPrimaryActionLabel(novel: NovelListItem): string {
   if (novel.narrativeForm === "short_story") {
-    return "打开作品";
+    return uiI18n.t("presentation.openWork", {ns: "novelList"});
   }
-  if (getDirectorWorkspaceHref(novel)) return "打开导演台";
+  if (getDirectorWorkspaceHref(novel)) return uiI18n.t("presentation.openDirectorWorkspace", {ns: "novelList"});
   const task = getNovelWorkflowTask(novel);
   if (canContinueChapterBatchAutoExecution(task)) {
-    return task?.resumeAction ?? `继续自动执行${task?.executionScopeLabel ?? "当前章节范围"}`;
+    return (task?presentTaskField(task,"resumeAction"):undefined) ?? uiI18n.t("presentation.continueRange", {ns:"novelList",scope:task?.executionScopeLabel ?? uiI18n.t("presentation.theCurrentChapterRange", {ns: "novelList"})});
   }
   if (canContinueDirector(task)) {
-    return task?.resumeAction ?? "继续导演";
+    return (task?presentTaskField(task,"resumeAction"):undefined) ?? uiI18n.t("presentation.continueAutoDirector", {ns: "novelList"});
   }
   if (requiresCandidateSelection(task)) {
-    return task?.resumeAction ?? "继续确认方向";
+    return (task?presentTaskField(task,"resumeAction"):undefined) ?? uiI18n.t("presentation.continueDirectionSelection", {ns: "novelList"});
   }
   if (canEnterChapterExecution(task)) {
-    return "进入章节执行";
+    return uiI18n.t("presentation.openChapterExecution", {ns: "novelList"});
   }
   if (task) {
-    return "查看推进状态";
+    return uiI18n.t("presentation.viewProgress", {ns: "novelList"});
   }
-  return "编辑小说";
+  return uiI18n.t("presentation.editNovel", {ns: "novelList"});
 }
 
 export function getProjectAssetRows(novel: NovelListItem): Array<{
@@ -210,22 +212,22 @@ export function getProjectAssetRows(novel: NovelListItem): Array<{
 }> {
   if (novel.narrativeForm === "short_story") {
     return [
-      { label: "形式", value: "短篇" },
-      { label: "目标", value: `${(novel.targetWordCount ?? 0).toLocaleString()} 字` },
-      { label: "正文", value: getNovelWorkflowTask(novel)?.status === "succeeded" ? "已完成" : "生成中", tone: "info" },
-      { label: "来源", value: novel.derivedFromNovelId ? "派生作品" : "原创" },
+      { label: uiI18n.t("presentation.form", {ns: "novelList"}), value: uiI18n.t("presentation.shortStory", {ns: "novelList"}) },
+      { label: uiI18n.t("presentation.target", {ns: "novelList"}), value: uiI18n.t("presentation.characterCount", {ns:"novelList",count:novel.targetWordCount??0,quantity:formatNumber(novel.targetWordCount??0)}) },
+      { label: uiI18n.t("presentation.manuscript", {ns: "novelList"}), value: getNovelWorkflowTask(novel)?.status === "succeeded" ? uiI18n.t("presentation.completed", {ns: "novelList"}) : uiI18n.t("presentation.generating", {ns: "novelList"}), tone: "info" },
+      { label: uiI18n.t("presentation.source", {ns: "novelList"}), value: novel.derivedFromNovelId ? uiI18n.t("presentation.derivedWork", {ns: "novelList"}) : uiI18n.t("presentation.original", {ns: "novelList"}) },
     ];
   }
   return [
-    { label: "章节", value: String(novel._count.chapters) },
-    { label: "角色", value: String(novel._count.characters) },
+    { label: uiI18n.t("presentation.chapters", {ns: "novelList"}), value: formatNumber(novel._count.chapters) },
+    { label: uiI18n.t("presentation.characters", {ns: "novelList"}), value: formatNumber(novel._count.characters) },
     {
-      label: "世界观",
-      value: novel.world?.name ?? "未绑定",
+      label: uiI18n.t("presentation.world", {ns: "novelList"}),
+      value: novel.world?.name ?? uiI18n.t("presentation.notLinked", {ns: "novelList"}),
       tone: novel.world?.name ? "neutral" : "warning",
     },
     {
-      label: "资源",
+      label: uiI18n.t("presentation.resources", {ns: "novelList"}),
       value: `${novel.resourceReadyScore ?? 0}/100`,
       tone: (novel.resourceReadyScore ?? 0) >= 60 ? "success" : "warning",
     },

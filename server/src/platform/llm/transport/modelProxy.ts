@@ -13,12 +13,53 @@ export function normalizeModelProxyUrl(value: string): string {
   return url.href.replace(/\/$/, "");
 }
 
-function bypassProxy(url: URL): boolean {
-  const host = url.hostname.replace(/\.$/, "");
-  return !["http:", "https:"].includes(url.protocol)
-    || host === "localhost" || host.endsWith(".localhost")
-    || /^127(?:\.\d{1,3}){3}$/.test(host) || host === "[::1]"
-    || /^\[::ffff:7f[0-9a-f]{2}:/.test(host);
+const PRIVATE_HOST_SUFFIXES = [".localhost", ".local", ".internal", ".home.arpa"];
+
+function isPrivateIpv4(host: string): boolean {
+  const octets = host.split(".").map(Number);
+  if (octets.length !== 4 || octets.some((value) => !Number.isInteger(value) || value < 0 || value > 255)) {
+    return false;
+  }
+  const [first, second] = octets;
+  return first === 0 || first === 10 || first === 127
+    || (first === 100 && second >= 64 && second <= 127)
+    || (first === 169 && second === 254)
+    || (first === 172 && second >= 16 && second <= 31)
+    || (first === 192 && second === 168);
+}
+
+function isPrivateIpv6(host: string): boolean {
+  const match = /^\[([0-9a-f:.]+)\]$/i.exec(host);
+  if (!match) return false;
+  const address = match[1].toLowerCase();
+  if (address === "::" || address === "::1") return true;
+
+  const mappedIpv4 = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(address);
+  if (mappedIpv4) return isPrivateIpv4(mappedIpv4[1]);
+
+  const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(address);
+  if (mappedHex) {
+    const high = Number.parseInt(mappedHex[1], 16);
+    const low = Number.parseInt(mappedHex[2], 16);
+    return isPrivateIpv4(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`);
+  }
+
+  const firstGroup = Number.parseInt(address.split(":")[0] || "0", 16);
+  if (Number.isNaN(firstGroup)) return false;
+  return (firstGroup & 0xfe00) === 0xfc00 || (firstGroup & 0xffc0) === 0xfe80;
+}
+
+function isPrivateHostname(host: string): boolean {
+  if (PRIVATE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) return true;
+  return !host.includes(".") && !host.includes(":");
+}
+
+/** 本机、局域网与容器网络内的模型地址不经过代理，避免本机或自建 Ollama 被代理拦截。 */
+export function shouldBypassModelProxy(input: string | URL): boolean {
+  const url = typeof input === "string" ? new URL(input) : input;
+  if (!["http:", "https:"].includes(url.protocol)) return true;
+  const host = url.hostname.replace(/\.$/, "").toLowerCase();
+  return isPrivateHostname(host) || isPrivateIpv4(host) || isPrivateIpv6(host);
 }
 
 export function createModelFetch(readProxyUrl: () => Promise<string>): typeof fetch {
@@ -26,7 +67,7 @@ export function createModelFetch(readProxyUrl: () => Promise<string>): typeof fe
 
   return async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
-    if (bypassProxy(url)) return fetch(input, init);
+    if (shouldBypassModelProxy(url)) return fetch(input, init);
 
     const proxyUrl = await readProxyUrl();
     if (current?.url !== proxyUrl) {

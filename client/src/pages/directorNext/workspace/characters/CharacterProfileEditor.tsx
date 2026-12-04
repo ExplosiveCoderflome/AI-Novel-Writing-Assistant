@@ -1,3 +1,6 @@
+import {characterProfileLabels, characterProfileResourceLabel} from "./presentation";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, createUiMessageError } from "@/i18n";
 import { useState, useEffect, useImperativeHandle, type Ref } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -10,9 +13,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import {
-  characterProfileFields, characterProfileLabels, characterProfileSaveSchema, type CharacterProfileWorkspace,
+  characterProfileFields, characterProfileSaveSchema, type CharacterProfileWorkspace,
 } from "@ai-novel/shared/types/director/characterProfile";
-import { characterProfileImpactResourceLabels, type CharacterProfileImpactApplyResult, type CharacterProfileImpactPreview, type CharacterProfileImpactSuggestion } from "@ai-novel/shared/types/director/characterProfileImpact";
+import { type CharacterProfileImpactApplyResult, type CharacterProfileImpactPreview, type CharacterProfileImpactSuggestion } from "@ai-novel/shared/types/director/characterProfileImpact";
+import { customIssueUiMessage } from "@ai-novel/shared/types/validation/index";
 import { CharacterRenameDialog } from "./renaming";
 import { ReviewDiscussion } from "../editing/discussion/ReviewDiscussion";
 import { applyReviewSuggestions } from "../editing/discussion/draft";
@@ -29,6 +33,8 @@ export interface CharacterProfileEditorHandle {
 }
 
 export function CharacterProfileEditor(props: Props) {
+  useUiTranslation("characterRename");
+  useUiTranslation("directorNext");
   const {novelId, character} = props;
   const query = useQuery({
     queryKey: directorCharacterProfileKey(novelId, character.id),
@@ -38,12 +44,14 @@ export function CharacterProfileEditor(props: Props) {
   return <div className="min-w-0 flex-1 space-y-3 px-5 py-4">
     {query.isError ? <>
       <p role="alert" className="text-sm text-destructive">{query.error.message}</p>
-      <Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}>重新读取</Button>
-    </> : <p role="status" className="text-sm text-muted-foreground">正在读取角色资料…</p>}
+      <Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}>{uiI18n.t("finalReviewReload", {ns: "directorNext"})}</Button>
+    </> : <p role="status" className="text-sm text-muted-foreground">{uiI18n.t("profileLoadingCharacterProfile", {ns: "directorNext"})}</p>}
   </div>;
 }
 
 function ProfileDraft({novelId, character, onSaved, ref, workspace}: Props & {workspace: CharacterProfileWorkspace}) {
+  useUiTranslation("characterRename");
+  useUiTranslation("directorNext");
   const queries = useQueryClient();
   const [base, setBase] = useState(workspace.fields);
   const [rename, setRename] = useState<{name: string} | null>(null);
@@ -79,7 +87,7 @@ function ProfileDraft({novelId, character, onSaved, ref, workspace}: Props & {wo
     const parsed = characterProfileSaveSchema.safeParse({
       changes: edits.map(field => ({field, before: base[field], after: draft[field]})),
     });
-    if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+    if (!parsed.success) throw createUiMessageError(customIssueUiMessage(parsed.error.issues[0]));
     return parsed.data;
   };
   const impact = useMutation({
@@ -93,7 +101,7 @@ function ProfileDraft({novelId, character, onSaved, ref, workspace}: Props & {wo
   });
   const save = useMutation({
     mutationFn: () => {
-      if (!impactPreview) throw new Error("请先检查角色资料的影响范围。");
+      if (!impactPreview) throw createUiMessageError({key:"directorNext:profileCheckTheImpactOfTheProfileChangesFirst",fallback:"请先检查角色资料的影响范围。"});
       return applyDirectorCharacterProfileImpact(novelId, character.id, {
         ...buildSaveInput(),
         expectedCharacterUpdatedAt: impactPreview.character.updatedAt,
@@ -120,7 +128,7 @@ function ProfileDraft({novelId, character, onSaved, ref, workspace}: Props & {wo
   const impactCandidateSummary = impactPreview ? Object.entries(impactPreview.candidates.reduce<Record<string, number>>((counts, candidate) => {
     counts[candidate.resourceType] = (counts[candidate.resourceType] ?? 0) + 1;
     return counts;
-  }, {})).map(([resourceType, count]) => `${characterProfileImpactResourceLabels[resourceType as keyof typeof characterProfileImpactResourceLabels]} ${count} 处`).join("、") : "";
+  }, {})).map(([resourceType, count]) => uiI18n.t("profileMatches", {ns:"directorNext", type:characterProfileResourceLabel(resourceType),count})).join(uiI18n.t("profileListSeparator", {ns:"directorNext"})) : "";
   const setField = (field: string, value: string) => {
     setImpactPreview(null);
     setSelectedSuggestionIds(new Set());
@@ -138,26 +146,24 @@ function ProfileDraft({novelId, character, onSaved, ref, workspace}: Props & {wo
   return <div className="flex min-h-0 flex-1 flex-col">
     {rename && <CharacterRenameDialog novelId={novelId} character={{id: character.id, name: base.name}} initialName={rename.name}
       onUpdated={refreshAfterRename} onClose={() => setRename(null)}/>}
-    <div className="flex shrink-0 gap-1 border-b border-border/60 px-4 py-2 md:hidden" role="group" aria-label="角色编辑视图">
-      <Button size="sm" variant={narrowPane === "assistant" ? "secondary" : "ghost"} aria-pressed={narrowPane === "assistant"} onClick={() => setNarrowPane("assistant")}>AI 建议</Button>
+    <div className="flex shrink-0 gap-1 border-b border-border/60 px-4 py-2 md:hidden" role="group" aria-label={uiI18n.t("profileCharacterEditingView", {ns: "directorNext"})}>
+      <Button size="sm" variant={narrowPane === "assistant" ? "secondary" : "ghost"} aria-pressed={narrowPane === "assistant"} onClick={() => setNarrowPane("assistant")}>{uiI18n.t("profileAiSuggestions", {ns: "directorNext"})}</Button>
       <Button size="sm" variant={narrowPane === "fields" ? "secondary" : "ghost"} aria-pressed={narrowPane === "fields"} onClick={() => setNarrowPane("fields")}>
-        {edits.length ? `角色资料（${edits.length} 项待保存）` : "角色资料"}
+        {edits.length ? uiI18n.t("profileCharacterDetailsUnsavedFields", {ns: "directorNext", length: uiTextValue((edits.length), "template")}) : uiI18n.t("profileCharacterDetails", {ns: "directorNext"})}
       </Button>
     </div>
     {workspace.editBlockedReason && <p role="status" className="shrink-0 bg-muted/50 px-5 py-3 text-sm">{workspace.editBlockedReason}</p>}
     <div className="flex min-h-0 min-w-0 flex-1 md:grid md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <div className={cn("min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 md:block", narrowPane !== "fields" && "hidden")}>
         <div className="block space-y-1.5 text-sm font-medium">
-          <label htmlFor="character-current-name">姓名</label>
+          <label htmlFor="character-current-name">{uiI18n.t("name", {ns: "characterRename"})}</label>
           <span className="flex items-center gap-2">
             <Input id="character-current-name" value={base.name} readOnly aria-describedby="character-profile-name-help"/>
-            <Button type="button" variant="outline" disabled={save.isPending || impact.isPending || !!discardAction} onClick={() => setRename({name: ""})}>修改姓名</Button>
+            <Button type="button" variant="outline" disabled={save.isPending || impact.isPending || !!discardAction} onClick={() => setRename({name: ""})}>{uiI18n.t("changeName", {ns: "characterRename"})}</Button>
           </span>
         </div>
-        <p id="character-profile-name-help" className="text-xs leading-5 text-muted-foreground">
-          通过「修改姓名」选择改名方式，并核对正文和资料的影响范围。
-        </p>
-        {lockedNameEdit && <Button variant="outline" size="sm" disabled={disabled} onClick={() => setField("name", base.name)}>还原姓名</Button>}
+        <p id="character-profile-name-help" className="text-xs leading-5 text-muted-foreground">{uiI18n.t("profileHelp", {ns: "characterRename"})}</p>
+        {lockedNameEdit && <Button variant="outline" size="sm" disabled={disabled} onClick={() => setField("name", base.name)}>{uiI18n.t("profileRevertName", {ns: "directorNext"})}</Button>}
         {characterProfileFields.slice(1).map(field => <label key={field} className="block space-y-1.5 text-sm font-medium">
           <span>{characterProfileLabels[field]}</span>
           <textarea className="block w-full rounded-md border border-input bg-background px-3 py-2 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
@@ -173,39 +179,40 @@ function ProfileDraft({novelId, character, onSaved, ref, workspace}: Props & {wo
       </div>
     </div>
     {(impact.isError || save.isError) && <p role="alert" className="shrink-0 border-t border-border/60 px-5 py-2 text-sm text-destructive">{(impact.error ?? save.error)?.message}</p>}
+
     {impactPreview && !discardAction && <section className="max-h-72 shrink-0 space-y-3 overflow-y-auto border-t border-border/60 bg-muted/20 px-5 py-3">
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-sm font-semibold">受影响资料</h3>
-        <span className="text-xs text-muted-foreground">已识别 {impactPreview.candidates.length} 处 · 建议 {impactPreview.suggestions.length} 条</span>
+        <h3 className="text-sm font-semibold">{uiI18n.t("profileAffectedMaterial", {ns: "directorNext"})}</h3>
+        <span className="text-xs text-muted-foreground"><UiText namespace="directorNext" messageKey="profileMatchesSuggestions" values={{length: (impactPreview.candidates.length), length2: (impactPreview.suggestions.length)}} /></span>
       </div>
-      {impactCandidateSummary && <p className="text-xs leading-5 text-muted-foreground">识别范围：{impactCandidateSummary}</p>}
-      {impactPreview.suggestions.length === 0 ? <p className="text-sm leading-6 text-muted-foreground">暂未发现需要同步的资料。确认后只保存角色资料。</p> : <div className="space-y-2">
+      {impactCandidateSummary && <p className="text-xs leading-5 text-muted-foreground"><UiText namespace="directorNext" messageKey="profileMatchedMaterial" values={{impactCandidateSummary: (impactCandidateSummary)}} /></p>}
+      {impactPreview.suggestions.length === 0 ? <p className="text-sm leading-6 text-muted-foreground">{uiI18n.t("profileNoRelatedMaterialNeedsUpdatingConfirmToSave", {ns: "directorNext"})}</p> : <div className="space-y-2">
         {impactPreview.suggestions.map(suggestion => <label key={suggestion.candidateId} className="flex gap-2 rounded-md bg-background px-3 py-2 text-sm">
           <input className="mt-1 accent-primary" type="checkbox" checked={selectedSuggestionIds.has(suggestion.candidateId)} disabled={(suggestion.applyMode === "review" && suggestion.resourceType !== "prose") || disabled} onChange={() => toggleSuggestion(suggestion)}/>
           <span className="min-w-0 space-y-1">
-            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium"><span>{characterProfileImpactResourceLabels[suggestion.resourceType]}</span><span className="text-muted-foreground">{suggestion.title}</span>{suggestion.resourceType === "prose" && suggestion.paragraphs?.length ? <span className="text-xs font-normal text-muted-foreground">定位 {suggestion.paragraphs.length} 段</span> : null}{suggestion.applyMode === "review" ? <span className="text-xs font-normal text-muted-foreground">需打开正文核对</span> : null}</span>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium"><span>{characterProfileResourceLabel(suggestion.resourceType)}</span><span className="text-muted-foreground">{suggestion.title}</span>{suggestion.resourceType === "prose" && suggestion.paragraphs?.length ? <span className="text-xs font-normal text-muted-foreground"><UiText namespace="directorNext" messageKey="profileLocatedParagraphs" values={{length: (suggestion.paragraphs.length)}} /></span> : null}{suggestion.applyMode === "review" ? <span className="text-xs font-normal text-muted-foreground">{uiI18n.t("profileOpenTheManuscriptToReview", {ns: "directorNext"})}</span> : null}</span>
             <span className="block text-xs leading-5 text-muted-foreground">{suggestion.reason}</span>
             {suggestion.applyMode === "replace" ? <>
-              <span className="block whitespace-pre-wrap text-xs leading-5 text-muted-foreground"><span className="font-medium">原文：</span>{suggestion.before}</span>
-              {suggestion.after ? <span className="block whitespace-pre-wrap text-xs leading-5"><span className="text-muted-foreground">建议改为：</span>{suggestion.after}</span> : null}
+              <span className="block whitespace-pre-wrap text-xs leading-5 text-muted-foreground"><span className="font-medium">{uiI18n.t("profileOriginal", {ns: "directorNext"})}</span>{suggestion.before}</span>
+              {suggestion.after ? <span className="block whitespace-pre-wrap text-xs leading-5"><span className="text-muted-foreground">{uiI18n.t("profileSuggested", {ns: "directorNext"})}</span>{suggestion.after}</span> : null}
             </> : null}
           </span>
         </label>)}
       </div>}
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs leading-5 text-muted-foreground">只会应用你勾选的资料建议。正文建议会在确认角色资料后打开对应章节，逐段核对并应用。</p>
-        <Button size="sm" variant="ghost" onClick={() => {setImpactPreview(null); setSelectedSuggestionIds(new Set());}} disabled={disabled}>重新检查</Button>
+        <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("profileOnlySelectedMaterialSuggestionsWillBeAppliedAfter", {ns: "directorNext"})}</p>
+        <Button size="sm" variant="ghost" onClick={() => {setImpactPreview(null); setSelectedSuggestionIds(new Set());}} disabled={disabled}>{uiI18n.t("profileCheckAgain", {ns: "directorNext"})}</Button>
       </div>
     </section>}
     <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-5 py-3">
       {discardAction ? <>
-        <p role="alert" className="mr-auto text-sm text-muted-foreground">离开会放弃未保存的修改。</p>
-        <Button variant="ghost" onClick={() => setDiscardAction(null)}>继续编辑</Button>
-        <Button variant="outline" onClick={discardAction}>放弃修改</Button>
+        <p role="alert" className="mr-auto text-sm text-muted-foreground">{uiI18n.t("profileLeavingDiscardsUnsavedChanges", {ns: "directorNext"})}</p>
+        <Button variant="ghost" onClick={() => setDiscardAction(null)}>{uiI18n.t("continueEditingButton", {ns: "directorNext"})}</Button>
+        <Button variant="outline" onClick={discardAction}>{uiI18n.t("profileDiscardChanges", {ns: "directorNext"})}</Button>
       </> : <>
-        {edits.length > 0 && <p role="status" className="mr-auto text-xs text-muted-foreground">待保存 {edits.length} 项修改</p>}
+        {edits.length > 0 && <p role="status" className="mr-auto text-xs text-muted-foreground"><UiText namespace="directorNext" messageKey="profileUnsavedChanges" values={{length: (edits.length)}} /></p>}
         <Button onClick={() => (impactPreview ? save.mutate() : impact.mutate())} disabled={disabled || edits.length === 0 || lockedNameEdit}>
-          {impact.isPending ? "正在检查影响…" : save.isPending ? "正在保存…" : impactPreview ? "确认保存并应用所选建议" : "检查受影响资料"}
+          {impact.isPending ? uiI18n.t("profileCheckingImpact", {ns: "directorNext"}) : save.isPending ? uiI18n.t("saving", {ns: "directorNext"}) : impactPreview ? uiI18n.t("profileConfirmSaveAndApplySelectedSuggestions", {ns: "directorNext"}) : uiI18n.t("profileCheckAffectedMaterial", {ns: "directorNext"})}
         </Button>
       </>}
     </div>

@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -16,8 +18,9 @@ export interface TaskQueueMetricItem {
 }
 
 export function TaskQueueMetricGrid(props: { items: TaskQueueMetricItem[]; className?: string }) {
+  useUiTranslation("taskQueue");
   return (
-    <section aria-label="任务状态摘要" className={cn("grid gap-3 sm:grid-cols-2 xl:grid-cols-4", props.className)}>
+    <section aria-label={uiI18n.t("taskStatusSummary", {ns: "taskQueue"})} className={cn("grid gap-3 sm:grid-cols-2 xl:grid-cols-4", props.className)}>
       {props.items.map((item) => {
         const tone = item.tone ?? "neutral";
         return (
@@ -33,6 +36,7 @@ export function TaskQueueMetricGrid(props: { items: TaskQueueMetricItem[]; class
 }
 
 export function TaskQueueStatusBadge(props: { label: string; tone?: WorkspaceTone; className?: string }) {
+  useUiTranslation("taskQueue");
   const tone = props.tone ?? "neutral";
   return (
     <Badge
@@ -55,6 +59,7 @@ export function TaskQueueItem(props: {
   children: ReactNode;
   className?: string;
 }) {
+  useUiTranslation("taskQueue");
   const tone = props.tone ?? "neutral";
   return (
     <button
@@ -79,6 +84,7 @@ export function TaskQueueSection(props: {
   children: ReactNode;
   className?: string;
 }) {
+  useUiTranslation("taskQueue");
   return (
     <section className={cn("rounded-md border border-border/80 bg-card", props.className)}>
       <div className="flex flex-col gap-3 border-b border-border/70 px-4 py-4 sm:flex-row sm:items-start sm:justify-between">
@@ -99,12 +105,13 @@ export function TaskQueueActionRow(props: {
   action: ReactNode;
   tone?: WorkspaceTone;
 }) {
+  useUiTranslation("taskQueue");
   const tone = props.tone ?? "neutral";
   return (
     <div className={cn("flex flex-col gap-3 rounded-md border px-3 py-3 sm:flex-row sm:items-center sm:justify-between", workspaceToneSurfaceClass[tone])}>
       <div className="min-w-0">
         <div className="text-sm font-medium text-foreground">{props.title}</div>
-        <div className="mt-1 text-xs leading-5 text-muted-foreground">执行后：{props.consequence}</div>
+        <div className="mt-1 text-xs leading-5 text-muted-foreground"><UiText namespace="taskQueue" messageKey="afterExecutionConsequence" values={{consequence: (props.consequence)}} /></div>
       </div>
       <div className="mobile-full-actions shrink-0">{props.action}</div>
     </div>

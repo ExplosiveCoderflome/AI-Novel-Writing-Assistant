@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { parseChapterScenePlan, type ChapterSceneCard } from "../../chapterLengthControl.js";
 import { reviewedChapterEditSchema, chapterPlanRevisionKey } from "../revision.js";
+import { customValidationRefinement } from "../../validation/index.js";
 import type { VolumeChapterPlan } from "../../novel.js";
 
 export const chapterFieldLabels = {
@@ -64,7 +65,7 @@ export function chapterEditFromDraft(form: ReturnType<typeof chapterReviewForm>,
   const sceneTotal = changedSceneBudget(form, fields);
   const schema = reviewedChapterEditSchema.refine(
     (edit) => sceneTotal === null || edit.targetWordCount === sceneTotal,
-    "场景字数有修改，请核对各场景字数之和与章节目标字数。",
+    customValidationRefinement("validation:chapterPlan.sceneTotal"),
   );
   return schema.safeParse({
     baseRevision: form.baseRevision,

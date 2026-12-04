@@ -120,7 +120,7 @@ function buildLengthInstruction(targetWordCount?: number | null): {
   }
   return {
     ...range,
-    instruction: `Write about ${range.targetWordCount} Chinese characters. Acceptable range: ${range.minWordCount}-${range.maxWordCount}. Do not end clearly below the minimum.`,
+    instruction: `Write about ${range.targetWordCount} non-whitespace characters. Acceptable range: ${range.minWordCount}-${range.maxWordCount}. Do not end clearly below the minimum.`,
   };
 }
 
@@ -128,8 +128,8 @@ function buildDraftContinuationBlock(content: string, budget: ContinuationBudget
   const trimmed = content.trim();
   const excerpt = trimmed.length > 1400 ? trimmed.slice(-1400) : trimmed;
   return [
-    `Current saved draft length: ${countChapterCharacters(trimmed)} Chinese characters.`,
-    `Append only ${budget.minAdditionalCharacters}-${budget.maxAdditionalCharacters} Chinese characters; aim for ${budget.targetAdditionalCharacters}. These are additional characters, not a new whole chapter.`,
+    `Current saved draft length: ${countChapterCharacters(trimmed)} non-whitespace characters.`,
+    `Append only ${budget.minAdditionalCharacters}-${budget.maxAdditionalCharacters} non-whitespace characters; aim for ${budget.targetAdditionalCharacters}. These are additional characters, not a new whole chapter.`,
     "Continue from the existing ending. Do not restart the chapter. Do not repeat already written events.",
     "Current draft tail (continue after this):",
     excerpt || "none",
@@ -161,6 +161,7 @@ export class ChapterWritingGraph {
     }
 
     const continuationGuard = await continuationService.rewriteIfTooSimilar({
+      novelId,
       chapterTitle: chapter.title,
       content: openingGuard.content,
       continuationPack,

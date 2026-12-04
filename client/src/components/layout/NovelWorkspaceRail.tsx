@@ -1,3 +1,7 @@
+import {presentDirectorField} from "@/lib/directorPresentation";
+import { presentNovelWorkspaceTabLabel } from "@/pages/novels/novelEditor/navigation/presentation";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -38,7 +42,6 @@ import {
   shouldShowBookAutomationProjectionWithoutActiveTask,
 } from "./novelWorkspaceRailState";
 import {
-  getNovelWorkspaceTabLabel,
   NOVEL_WORKSPACE_FLOW_STEPS,
   normalizeNovelWorkspaceTab,
   tabFromDirectorProgress,
@@ -83,15 +86,12 @@ function hasChapterPlanContent(chapter: VolumePlan["chapters"][number]): boolean
 }
 
 function formatTaskStatus(status: string | null | undefined): string {
-  if (status === "running") return "进行中";
-  if (status === "queued") return "排队中";
-  if (status === "waiting_approval") return "待审核";
-  if (status === "failed") return "异常";
-  if (status === "succeeded") return "已完成";
-  return "空闲";
+  const key = status === "running" || status === "queued" || status === "waiting_approval" || status === "failed" || status === "succeeded" ? status : "idle";
+  return uiI18n.t(`presentation.workspace.taskStatus.${key}`, { ns: "layout" });
 }
 
 export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
+  useUiTranslation(["layout", "novelEditView"]);
   const { novelId, chapterId = "", collapsed, onToggle, onSwitchToProjectNav } = props;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -141,7 +141,7 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
     enabled: Boolean(novelId),
     retry: false,
     refetchInterval: (query) => {
-      const status = query.state.data?.data?.projection.status;
+      const status = query.state.data?.data?.projection?.status;
       return status === "queued" || status === "running" || status === "waiting_approval" ? 4000 : false;
     },
   });
@@ -272,34 +272,35 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
           : stepReadiness[step.key]
       );
       const statusLabel = isWorkflowCurrent
-        ? isSelected ? "当前步骤" : "流程中"
+        ? isSelected ? "current" : "inProgress"
         : isSelected
-          ? "查看中"
+          ? "viewing"
           : isDone
-            ? "已完成"
-            : "待推进";
+            ? "completed"
+            : "pending";
 
       return {
         ...step,
+        label: presentNovelWorkspaceTabLabel(step.key),
         isSelected,
         isWorkflowCurrent,
         isDone,
-        statusLabel,
+        statusLabel: uiI18n.t(`presentation.workspace.stepStatus.${statusLabel}`, { ns: "layout" }),
       };
     })
-  ), [activeTab, effectiveResetSteps, stepReadiness, workflowCurrentTab, workflowIndex]);
+  ), [activeTab, effectiveResetSteps, stepReadiness, workflowCurrentTab, workflowIndex, uiI18n.resolvedLanguage]);
 
   const completedStepCount = stepStates.filter((item) => item.isDone).length;
   const workflowProgressCount = workflowIndex >= 0 ? workflowIndex + 1 : completedStepCount;
-  const novelTitle = novelDetail?.title?.trim() || "小说创作工作台";
+  const novelTitle = novelDetail?.title?.trim() || uiI18n.t("aiNovelWritingWorkbench", { ns: "layout" });
   const runtimeActionSummary = runtimeProjection?.nextActionLabel
-    ? `下一步：${runtimeProjection.nextActionLabel}`
+    ? uiI18n.t("presentation.workspace.nextStep", { ns: "layout", action: runtimeProjection.nextActionLabel })
     : null;
-  const runtimeSummary = dashboardView?.currentAction?.trim()
+  const runtimeSummary = presentDirectorField(dashboardView,"currentAction")?.trim()
     || (dashboardView?.requiresUserAction
-      ? `需要处理：${dashboardView.userActionReason ?? "请先查看当前停留点"}`
+      ? uiI18n.t("presentation.workspace.needsAttention", { ns: "layout", reason: presentDirectorField(dashboardView,"userActionReason") ?? uiI18n.t("presentation.workspace.inspectCheckpoint", { ns: "layout" }) })
       : null)
-    || runtimeSnapshot?.displayState.currentAction?.trim()
+    || presentDirectorField(runtimeSnapshot?.displayState,"currentAction")?.trim()
       || runtimeProjection?.headline
       || runtimeActionSummary
       || runtimeProjection?.currentLabel
@@ -309,11 +310,11 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
   const cockpitSummary = activeTask
     ? runtimeSummary
       || (activeTask.status === "failed"
-      ? activeTask.lastError || "后台任务已中断，可打开执行详情查看原因。"
+      ? activeTask.lastError || uiI18n.t("presentation.workspace.interrupted", { ns: "layout" })
       : activeTask.status === "waiting_approval"
-        ? `等待处理：${getNovelWorkspaceTabLabel(workflowCurrentTab ?? activeTab)}`
-      : activeTask.currentItemLabel || `AI 正在推进 ${getNovelWorkspaceTabLabel(workflowCurrentTab ?? activeTab)}`)
-    : "当前没有后台导演任务，可以直接继续手动创作。";
+        ? uiI18n.t("presentation.workspace.waiting", { ns: "layout", step: presentNovelWorkspaceTabLabel(workflowCurrentTab ?? activeTab) })
+      : activeTask.currentItemLabel || uiI18n.t("presentation.workspace.advancing", { ns: "layout", step: presentNovelWorkspaceTabLabel(workflowCurrentTab ?? activeTab) }))
+    : uiI18n.t("presentation.workspace.noBackgroundTask", { ns: "layout" });
   const cockpitProjection = useMemo(() => {
     if (!visibleBookAutomationProjection || !runtimeSummary?.trim()) {
       return visibleBookAutomationProjection;
@@ -326,7 +327,7 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
       detail: summary,
       automationSummary: summary,
     };
-  }, [runtimeSummary, visibleBookAutomationProjection]);
+  }, [runtimeSummary, visibleBookAutomationProjection, uiI18n.resolvedLanguage]);
 
   const goToTab = (tab: NovelWorkspaceTab) => {
     const next = stripLegacyTaskUrlParams(searchParams);
@@ -408,9 +409,7 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
                   <BookOpenText className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-                    创作工作台
-                  </div>
+                  <div className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">{uiI18n.t("creationWorkbench", {ns: "layout"})}</div>
                   <div className="truncate text-sm font-semibold text-foreground">{novelTitle}</div>
                 </div>
               </div>
@@ -421,8 +420,8 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
               size="icon"
               className="h-8 w-8 shrink-0 text-muted-foreground"
               onClick={onToggle}
-              aria-label={collapsed ? "展开创作导航" : "收起创作导航"}
-              title={collapsed ? "展开创作导航" : "收起创作导航"}
+              aria-label={collapsed ? uiI18n.t("expandCreationNav", {ns: "layout"}) : uiI18n.t("collapseCreationNav", {ns: "layout"})}
+              title={collapsed ? uiI18n.t("expandCreationNav", {ns: "layout"}) : uiI18n.t("collapseCreationNav", {ns: "layout"})}
             >
               {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
             </Button>
@@ -434,9 +433,7 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
             variant="outline"
             className="justify-start bg-background"
             onClick={() => navigate("/novels")}
-          >
-            返回小说列表
-          </Button>
+          >{uiI18n.t("backToNovelList", {ns: "layout"})}</Button>
         ) : (
           <Button
             type="button"
@@ -444,8 +441,8 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
             size="icon"
             className="mx-auto h-9 w-9"
             onClick={() => navigate("/novels")}
-            title="返回小说列表"
-            aria-label="返回小说列表"
+            title={uiI18n.t("backToNovelList", {ns: "layout"})}
+            aria-label={uiI18n.t("backToNovelList", {ns: "layout"})}
           >
             <BookOpenText className="h-4 w-4" />
           </Button>
@@ -454,7 +451,7 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
         {!collapsed ? (
           <div className="rounded-2xl bg-background/75 px-3 py-2 text-xs text-muted-foreground">
             <div className="flex items-center justify-between gap-2">
-              <span>流程：{getNovelWorkspaceTabLabel(workflowCurrentTab ?? activeTab)}</span>
+              <span><UiText namespace="layout" messageKey="flowLabel" values={{value1: presentNovelWorkspaceTabLabel(workflowCurrentTab ?? activeTab)}} /></span>
               <span>{workflowProgressCount}/{NOVEL_WORKSPACE_FLOW_STEPS.length}</span>
             </div>
           </div>
@@ -526,7 +523,7 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
           <button
             type="button"
             onClick={() => goToTab("history")}
-            title="版本历史"
+            title={uiI18n.t("versionHistory", {ns: "layout"})}
             className={cn(
               "flex w-full items-center rounded-xl transition-colors hover:bg-background/75",
               collapsed ? "justify-center px-2 py-3" : "gap-3 px-3 py-3 text-left",
@@ -534,7 +531,7 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
             )}
           >
             <History className="h-4 w-4 shrink-0" />
-            {!collapsed ? <span className="text-sm font-medium">版本历史</span> : null}
+            {!collapsed ? <span className="text-sm font-medium">{uiI18n.t("versionHistory", {ns: "layout"})}</span> : null}
           </button>
 
           {!collapsed ? (
@@ -555,8 +552,8 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
                 variant="outline"
                 className="h-9 w-9"
                 onClick={openProgressDialog}
-                title={`查看导演进度：${formatTaskStatus(activeTask?.status)}`}
-                aria-label="查看导演进度"
+                title={uiI18n.t("viewDirectorProgressStatus", {ns: "layout", value1: uiTextValue((formatTaskStatus(activeTask?.status)), "template")})}
+                aria-label={uiI18n.t("viewDirectorProgress", {ns: "layout"})}
               >
                 <ListTodo className="h-4 w-4" />
               </Button>
@@ -567,8 +564,8 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
                   variant="outline"
                   className="h-9 w-9"
                   onClick={onSwitchToProjectNav}
-                  title="切换到项目导航"
-                  aria-label="切换到项目导航"
+                  title={uiI18n.t("switchToProjectNav", {ns: "layout"})}
+                  aria-label={uiI18n.t("switchToProjectNav", {ns: "layout"})}
                 >
                   <LayoutDashboard className="h-4 w-4" />
                 </Button>
@@ -582,10 +579,8 @@ export default function NovelWorkspaceRail(props: NovelWorkspaceRailProps) {
       <Dialog open={progressDialogOpen} onOpenChange={setProgressDialogOpen}>
         <DialogContent className="max-h-[88vh] overflow-hidden p-0 sm:max-w-5xl">
           <DialogHeader className="border-b px-5 py-4 text-left">
-            <DialogTitle>AI 自动导演进度</DialogTitle>
-            <DialogDescription>
-              查看这本书的推进步骤、最近进展和 AI 用量。
-            </DialogDescription>
+            <DialogTitle>{uiI18n.t("aiDirectorProgress", {ns: "layout"})}</DialogTitle>
+            <DialogDescription>{uiI18n.t("aiDirectorProgressDescription", {ns: "layout"})}</DialogDescription>
           </DialogHeader>
           <div className="max-h-[calc(88vh-6.5rem)] overflow-y-auto p-4 sm:p-6">
             <NovelAutoDirectorProgressPanel

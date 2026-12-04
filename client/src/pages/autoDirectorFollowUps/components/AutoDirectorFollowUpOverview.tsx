@@ -1,3 +1,4 @@
+import { formatNumber, useTranslation } from "@/i18n";
 import type { AutoDirectorFollowUpListResponse, AutoDirectorFollowUpOverview } from "@ai-novel/shared/types/autoDirectorFollowUp";
 import type { AutoDirectorFollowUpSection } from "@ai-novel/shared/types/autoDirectorValidation";
 import { TaskQueueSection } from "@/components/taskQueue";
@@ -26,6 +27,7 @@ export function AutoDirectorFollowUpOverviewCards({
   activeSection,
   onSectionChange,
 }: AutoDirectorFollowUpOverviewCardsProps) {
+  const { t } = useTranslation("autoDirectorFollowUps");
   const counters = list?.countersBySection ?? overview?.countersBySection;
   const reasonCounters = overview?.countersByReason ?? list?.countersByReason;
   const blockingExceptionCount = (reasonCounters?.manual_recovery_required ?? 0)
@@ -34,43 +36,43 @@ export function AutoDirectorFollowUpOverviewCards({
   const cards: OverviewCardConfig[] = [
     {
       section: "",
-      label: "全部",
-      description: "查看所有需要跟进的导演任务",
+      label: t("overview.all"),
+      description: t("overview.allHint"),
       count: overview?.totalCount ?? list?.pagination.total ?? 0,
       tone: "neutral",
     },
     {
       section: "needs_validation",
-      label: "需校验",
-      description: "先确认任务和资产是否一致",
+      label: t("overview.validation"),
+      description: t("overview.validationHint"),
       count: counters?.needs_validation ?? 0,
       tone: "danger",
     },
     {
       section: "exception",
-      label: "异常与恢复",
-      description: blockingExceptionCount > 0 ? "失败或人工恢复需要先处理" : "取消记录可按需恢复",
+      label: t("overview.exceptions"),
+      description: blockingExceptionCount > 0 ? t("overview.blockingHint") : t("overview.cancelledHint"),
       count: counters?.exception ?? 0,
       tone: blockingExceptionCount > 0 ? "danger" : "neutral",
     },
     {
       section: "pending",
-      label: "待处理",
-      description: pendingIncludesReplan ? "包含必须先处理的重规划" : "需要确认或继续的节点",
+      label: t("overview.pending"),
+      description: pendingIncludesReplan ? t("overview.replanHint") : t("overview.pendingHint"),
       count: counters?.pending ?? 0,
       tone: pendingIncludesReplan ? "danger" : "info",
     },
     {
       section: "auto_progress",
-      label: "自动推进",
-      description: "正在推进的任务和最近自动通过记录",
+      label: t("overview.progress"),
+      description: t("overview.progressHint"),
       count: counters?.auto_progress ?? 0,
       tone: "info",
     },
     {
       section: "replaced",
-      label: "已替代",
-      description: "被新任务接管的旧任务",
+      label: t("overview.replaced"),
+      description: t("overview.replacedHint"),
       count: counters?.replaced ?? 0,
       tone: "neutral",
     },
@@ -79,8 +81,8 @@ export function AutoDirectorFollowUpOverviewCards({
   return (
     <div className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpOverviewGrid}>
       <TaskQueueSection
-        title="跟进分区"
-        description={`今日恢复 ${list?.summaryCounters.recoveredToday ?? 0} 项，今日完成 ${list?.summaryCounters.completedToday ?? 0} 项；阻塞、待操作与自动推进分开处理。`}
+        title={t("followUpSections")}
+        description={t("todayRecoveredCompleted", { value1: formatNumber(list?.summaryCounters.recoveredToday ?? 0), value2: formatNumber(list?.summaryCounters.completedToday ?? 0) })}
         className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpOverviewCard}
       >
           <div className={AUTO_DIRECTOR_MOBILE_CLASSES.followUpOverviewSectionGrid}>
@@ -97,7 +99,7 @@ export function AutoDirectorFollowUpOverviewCards({
                 )}
               >
                 <div className="text-sm font-medium">{card.label}</div>
-                <div className="mt-1 text-xl font-semibold leading-none">{card.count}</div>
+                <div className="mt-1 text-xl font-semibold leading-none">{formatNumber(card.count)}</div>
                 <div className={`mt-1 text-xs text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
                   {card.description}
                 </div>

@@ -1,3 +1,5 @@
+import type {UiMessage} from "@ai-novel/shared/types/api";
+import {getPromptCatalogPresentation,getPromptSlotPresentation,getPromptSlotOptionUiMessage,getPromptCatalogSearchText,getPromptSlotSearchText,getPromptInputReferencePresentation,getPromptContextReferencePresentation} from "@ai-novel/shared/promptUi";
 import type { BaseMessage, BaseMessageChunk } from "@langchain/core/messages";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { prisma } from "../db/prisma";
@@ -14,6 +16,9 @@ import {
   type PromptRunTrace,
 } from "./core/promptTypes";
 import { preparePromptExecution } from "./core/promptRunner";
+import { resolveStructuredRepairGuidance } from "./core/writingLanguageRepair";
+import { applyNovelWritingLanguage } from "./execution/writingLanguage";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { serializeMessages } from "./workbench/serializeMessages";
 import { ContextBroker } from "./context/ContextBroker";
 import { formatContextGroupLabel } from "./context/contextGroupLabels";
@@ -54,6 +59,8 @@ export interface PromptCatalogItem {
   language: string;
   family: string;
   shortDescription: string;
+  shortDescriptionUiMessage?: UiMessage;
+  descriptionUiMessage?: UiMessage;
   description: string;
   outputType: "structured" | "text";
   contextPolicy: UnknownPromptAsset["contextPolicy"];
@@ -173,7 +180,7 @@ const LOCKED_PROMPT_FIELDS = [
 
 function toCatalogItem(asset: UnknownPromptAsset): PromptCatalogItem {
   const contextRequirements = derivePromptContextRequirements(asset);
-  const slots: PromptSlotDef[] = asset.slots ?? [];
+  const slots: PromptSlotDef[] = (asset.slots ?? []).map(slot => ({...slot,...getPromptSlotPresentation(asset.id,slot.key),...(slot.kind === "choice" ? {options:slot.options.map(option=>({...option,labelUiMessage:getPromptSlotOptionUiMessage(asset.id,slot.key,option.value)}))} : {})}));
   const slotSupported = slots.length > 0;
   const prosePrompt = Boolean(asset.management?.proseGeneration);
   const managementStatus: PromptCatalogItem["managementStatus"] = contextRequirements.length === 0
@@ -192,6 +199,7 @@ function toCatalogItem(asset: UnknownPromptAsset): PromptCatalogItem {
     language: asset.language,
     family: asset.id.split(".")[0] ?? asset.id,
     shortDescription: getPromptCatalogShortDescription(asset.id, asset.taskType),
+    ...getPromptCatalogPresentation(asset.id,asset.taskType),
     description: getPromptCatalogDescription(asset.id, asset.taskType),
     outputType: asset.mode === "structured" ? "structured" : "text",
     contextPolicy: asset.contextPolicy,
@@ -276,12 +284,13 @@ function matchesCatalogFilter(item: PromptCatalogItem, filter?: PromptCatalogFil
     item.id,
     item.shortDescription,
     item.description,
+    getPromptCatalogSearchText(item.id,item.taskType),
     item.version,
     item.taskType,
     item.mode,
     item.language,
     item.contextRequirements.map((requirement) => requirement.group).join(" "),
-    item.slots.map((slot) => `${slot.key} ${slot.label}`).join(" "),
+    item.slots.map((slot) => `${slot.key} ${slot.label} ${getPromptSlotSearchText(item.id,slot.key)}`).join(" "),
   ].some((value) => value.toLowerCase().includes(keyword));
 }
 
@@ -340,14 +349,13 @@ function formatPreviewRenderError(error: unknown, asset: UnknownPromptAsset): Er
 }
 
 function buildPromptInputReferenceItems(promptId?: string): PromptTemplateReferenceItem[] {
-  if (promptId === "novel.short_story.segment.write") {
-    return [
+  const items: PromptTemplateReferenceItem[] = promptId === "novel.short_story.segment.write"
+    ? [
       { key: "segment", label: "当前内部片段任务", token: "{{input.segment}}", group: "input" },
       { key: "previousContinuity", label: "前文连续性摘要", token: "{{input.previousContinuity}}", group: "input" },
       { key: "previousContentTail", label: "前文正文尾部", token: "{{input.previousContentTail}}", group: "input" },
-    ];
-  }
-  return [
+    ]
+    : [
     { key: "novelTitle", label: "小说标题", token: "{{input.novelTitle}}", group: "input" },
     { key: "chapterOrder", label: "章节序号", token: "{{input.chapterOrder}}", group: "input" },
     { key: "chapterTitle", label: "章节标题", token: "{{input.chapterTitle}}", group: "input" },
@@ -357,22 +365,33 @@ function buildPromptInputReferenceItems(promptId?: string): PromptTemplateRefere
     { key: "maxWordCount", label: "最大字数", token: "{{input.maxWordCount}}", group: "input" },
     { key: "missingWordGap", label: "补写缺口", token: "{{input.missingWordGap}}", group: "input" },
   ];
+  return items.map(item => ({...item,...getPromptInputReferencePresentation(item.key)}));
 }
 
-function buildSlotReferenceItems(slotDefs: PromptSlotDef[]): PromptTemplateReferenceItem[] {
+function buildSlotReferenceItems(slotDefs: PromptSlotDef[], promptId: string): PromptTemplateReferenceItem[] {
   return slotDefs.map((slot) => ({
     key: slot.key,
     label: slot.label,
     description: slot.description,
     token: `{{slot.${slot.key}}}`,
     group: "slot",
+    ...getPromptSlotReferencePresentation(promptId,slot.key),
   }));
+}
+
+function getPromptSlotReferencePresentation(promptId: string, key: string) {
+  const {labelUiMessage,descriptionUiMessage} = getPromptSlotPresentation(promptId,key);
+  return {
+    ...(labelUiMessage?{labelUiMessage}:{}),
+    ...(descriptionUiMessage?{descriptionUiMessage}:{}),
+  };
 }
 
 function buildContextReferenceItems(input: {
   requirements: PromptContextRequirement[];
   blocks: Array<{ group: string }>;
   promptId: string;
+  usesPolicyDefaults?: boolean;
 }): PromptTemplateReferenceItem[] {
   const previewGroups = new Set(input.blocks.map((block) => block.group));
   const requiredGroups = new Set([
@@ -384,6 +403,7 @@ function buildContextReferenceItems(input: {
       key: requirement.group,
       label: formatContextGroupLabel(requirement.group),
       description: requirement.sourceHint,
+      ...getPromptContextReferencePresentation({promptId:input.promptId,group:requirement.group,required:requirement.required,usesPolicyDefaults:input.usesPolicyDefaults}),
       token: `{{context.${requirement.group}}}`,
       required: requiredGroups.has(requirement.group),
       hasPreviewBlock: previewGroups.has(requirement.group),
@@ -498,7 +518,7 @@ export class PromptWorkbenchService {
         for (const [key, value] of Object.entries(input.slotOverrides)) {
           const def = slotDefs.find((d) => d.key === key);
           if (!def) continue;
-          const hash = (await import("./slots/slotResolution")).hashSlotDefault(
+          const hash = (await import("./slots/slotResolution.js")).hashSlotDefault(
             def.kind === "toggle" ? def.default : def.default,
           );
           draftNovelOverrides[key] = { value: value as string | boolean, baseHash: hash };
@@ -522,12 +542,24 @@ export class PromptWorkbenchService {
     let previewMessages: BaseMessage[];
     let templateDiagnosticPayload: PromptPreviewResult["diagnostics"]["template"] | undefined;
     try {
+      const novelId = previewContext.executionContext.novelId;
+      let writingLanguage: ReturnType<typeof normalizeWritingLanguage> | undefined;
+      if (novelId) {
+        try {
+          writingLanguage = normalizeWritingLanguage(
+            (await this.db.novel.findUnique({ where: { id: novelId }, select: { writingLanguage: true } }))?.writingLanguage,
+          );
+        } catch {
+          writingLanguage = undefined;
+        }
+      }
       prepared = preparePromptExecution({
         asset,
         promptInput: input.promptInput,
         contextBlocks: allBlocks,
           resolvedSlots,
         options: {
+          writingLanguage,
           entrypoint: previewContext.executionContext.entrypoint,
           novelId: previewContext.executionContext.novelId,
           chapterId: previewContext.executionContext.chapterId,
@@ -570,6 +602,7 @@ export class PromptWorkbenchService {
           diagnostics: compiled.diagnostics,
         };
       }
+      previewMessages = applyNovelWritingLanguage(previewMessages, writingLanguage);
     } catch (error) {
       throw formatPreviewRenderError(error, asset);
     }
@@ -649,6 +682,7 @@ export class PromptWorkbenchService {
         messages: rendered.previewMessages,
         schema: rendered.asset.outputSchema,
         maxRepairAttempts: Math.max(0, rendered.asset.repairPolicy?.maxAttempts ?? 1),
+        repairGuidance: resolveStructuredRepairGuidance(rendered.asset, rendered.prepared.context.writingLanguage),
       });
       const outputText = JSON.stringify(result.data, null, 2);
       return {
@@ -769,9 +803,10 @@ export class PromptWorkbenchService {
           requirements: prompt.contextRequirements,
           blocks: brokerResolution.blocks,
           promptId: asset.id,
+          usesPolicyDefaults: !asset.contextRequirements?.length,
         }),
         ...buildPromptInputReferenceItems(asset.id),
-        ...buildSlotReferenceItems(asset.slots ?? []),
+        ...buildSlotReferenceItems(asset.slots ?? [],asset.id),
       ],
       missingRequiredGroups: brokerResolution.missingRequiredGroups,
     };

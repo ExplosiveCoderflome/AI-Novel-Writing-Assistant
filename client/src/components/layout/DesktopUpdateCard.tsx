@@ -1,9 +1,11 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { APP_RUNTIME } from "@/lib/constants";
 import { useDesktopUpdater } from "@/lib/desktop";
 import DesktopUpdatePanel from "./DesktopUpdatePanel";
 
 export default function DesktopUpdateCard() {
+  useUiTranslation("layout");
   const updater = useDesktopUpdater();
 
   if (APP_RUNTIME !== "desktop") {
@@ -13,8 +15,8 @@ export default function DesktopUpdateCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>桌面版更新</CardTitle>
-        <CardDescription>查看详细版本状态，也可以直接点击工作区顶部的版本号快速打开更新面板。</CardDescription>
+        <CardTitle>{uiI18n.t("desktopUpdate", {ns: "layout"})}</CardTitle>
+        <CardDescription>{uiI18n.t("desktopUpdateDescription", {ns: "layout"})}</CardDescription>
       </CardHeader>
       <CardContent>
         <DesktopUpdatePanel updater={updater} />

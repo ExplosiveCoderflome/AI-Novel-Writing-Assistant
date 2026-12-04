@@ -307,6 +307,7 @@ export class CharacterPreparationSupplementalService {
       promptInput: {count: options.count},
       contextBlocks,
       options: {
+        novelId,
         provider: options.provider,
         model: options.model,
         temperature: options.temperature ?? 0.55,

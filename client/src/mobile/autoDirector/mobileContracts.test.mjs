@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import enOverview from "../../i18n/locales/en/features/autoDirectorFollowUps/overview.ts";
+import zhOverview from "../../i18n/locales/zh-CN/features/autoDirectorFollowUps/overview.ts";
 
 const mobileRoot = dirname(fileURLToPath(import.meta.url));
 const clientSrcRoot = resolve(mobileRoot, "../..");
@@ -121,16 +123,11 @@ test("auto-director follow-up center uses mobile contracts for single-column non
     "AUTO_DIRECTOR_MOBILE_CLASSES.followUpOverviewCard",
     "follow-up status summary and section filters should share one compact mobile card",
   );
-  assertContains(
-    overview,
-    "section: \"\"",
-    "follow-up section filters should include an all-items entry in the same compact card",
-  );
-  assertContains(
-    overview,
-    "label: \"全部\"",
-    "follow-up section filters should expose the all-items entry to users",
-  );
+  assert.match(overview, /section: "",\s*label: t\("overview\.all"\)/);
+  assert.match(overview, /onSectionChange\(card\.section\)/);
+  assert.match(overview, /\{card\.label\}/);
+  assert.equal(zhOverview.all, "全部");
+  assert.equal(enOverview.all, "All");
   assertContains(
     page,
     "AutoDirectorFollowUpSection | \"\"",
@@ -171,8 +168,8 @@ test("auto-director creation page exposes mobile-safe stages and reachable actio
   const basicStage = readSource("pages/novels/autoDirector/StageBasicSetup.tsx");
   const worldStage = readSource("pages/novels/autoDirector/StageWorldStyle.tsx");
   const modelStage = readSource("pages/novels/autoDirector/StageModelRun.tsx");
-  const candidateBatches = readSource("pages/novels/components/NovelAutoDirectorCandidateBatches.tsx");
-  const takeoverDialog = readSource("pages/novels/components/NovelExistingProjectTakeoverDialog.tsx");
+  const candidateBatches = readSource("pages/novels/components/directorWorkspace/candidates/CandidateBatches.tsx");
+  const takeoverDialog = readSource("pages/novels/components/directorWorkspace/takeover/TakeoverDialog.tsx");
 
   assertContains(
     createPage,
