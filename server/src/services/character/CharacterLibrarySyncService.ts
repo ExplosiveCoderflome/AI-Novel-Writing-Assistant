@@ -317,6 +317,7 @@ export class CharacterLibrarySyncService {
         userIntent: input.userIntent ?? "判断当前小说角色中哪些设定适合沉淀到角色库。",
       },
       options: {
+        novelId: input.novelId,
         provider: input.provider,
         model: input.model,
         temperature: input.temperature ?? 0.2,

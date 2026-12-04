@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { OutlineBindingRef } from "@ai-novel/shared/types/outlineOpenBook";
 import type { DirectorIssuePolicy } from "@ai-novel/shared/types/directorIssue";
 export type ArtifactType = string;
@@ -85,6 +86,8 @@ export interface RunContract {
 }
 
 export interface RunLaunchInput {
+  /** Frozen at run creation. Historical runs use the original Chinese output contract. */
+  writingLanguage?: WritingLanguage;
   outlineBinding?: OutlineBindingRef;
   storyInput: string;
   estimatedChapterCount: number;

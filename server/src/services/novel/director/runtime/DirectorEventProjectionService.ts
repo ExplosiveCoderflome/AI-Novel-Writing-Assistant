@@ -1,3 +1,4 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import type {
   DirectorArtifactType,
   DirectorAutopilotRecoveryDecision,
@@ -180,9 +181,9 @@ function buildProgressSummary(
   snapshot: DirectorRuntimeSnapshot,
   inventory: DirectorWorkspaceInventory | null | undefined,
   factSummary?: DirectorTaskFactSummary | null,
-): string {
+): Pick<DirectorRuntimeProjection, "progressSummary" | "progressSummaryParts"> {
   const completedSteps = factSummary?.completedStepCount ?? snapshot.steps.filter((step) => step.status === "succeeded").length;
-  const totalSteps = factSummary?.totalStepCount ?? snapshot.steps.length;
+  const totalSteps = snapshot.steps.length;
   const waitingSteps = snapshot.steps.filter((step) => step.status === "waiting_approval" || step.status === "blocked_scope").length;
   const failedSteps = snapshot.steps.filter((step) => step.status === "failed").length;
   const protectedCount = inventory?.protectedUserContentArtifacts.length
@@ -191,26 +192,37 @@ function buildProgressSummary(
     ?? snapshot.artifacts.filter((artifact) => artifact.status === "stale").length;
   const repairCount = inventory?.needsRepairArtifacts.length
     ?? snapshot.artifacts.filter((artifact) => artifact.artifactType === "repair_ticket" && artifact.status !== "rejected").length;
-  const parts = [
-    `${completedSteps}/${snapshot.steps.length} 个步骤完成`,
-    `${snapshot.artifacts.length} 个产物记录`,
+  const parts: UiMessage[] = [
+    {
+      key: "autoDirector:cockpit.progress.steps",
+      params: { completed: completedSteps, total: totalSteps },
+      fallback: `${completedSteps}/${totalSteps} 个步骤完成`,
+    },
+    {
+      key: "autoDirector:cockpit.progress.artifacts",
+      params: { count: snapshot.artifacts.length },
+      fallback: `${snapshot.artifacts.length} 个产物记录`,
+    },
   ];
   if (waitingSteps > 0) {
-    parts.push(`${waitingSteps} 个步骤待确认`);
+    parts.push({ key: "autoDirector:cockpit.progress.waiting", params: { count: waitingSteps }, fallback: `${waitingSteps} 个步骤待确认` });
   }
   if (failedSteps > 0) {
-    parts.push(`${failedSteps} 个步骤失败`);
+    parts.push({ key: "autoDirector:cockpit.progress.failed", params: { count: failedSteps }, fallback: `${failedSteps} 个步骤失败` });
   }
   if (protectedCount > 0) {
-    parts.push(`${protectedCount} 个用户内容受保护`);
+    parts.push({ key: "autoDirector:cockpit.progress.protected", params: { count: protectedCount }, fallback: `${protectedCount} 个用户内容受保护` });
   }
   if (staleCount > 0) {
-    parts.push(`${staleCount} 个产物需确认`);
+    parts.push({ key: "autoDirector:cockpit.progress.stale", params: { count: staleCount }, fallback: `${staleCount} 个产物需确认` });
   }
   if (repairCount > 0) {
-    parts.push(`${repairCount} 个修复任务`);
+    parts.push({ key: "autoDirector:cockpit.progress.repairs", params: { count: repairCount }, fallback: `${repairCount} 个修复任务` });
   }
-  return `进展：${parts.join("，")}。`;
+  return {
+    progressSummary: `进展：${parts.map(part => part.fallback).join("，")}。`,
+    progressSummaryParts: parts,
+  };
 }
 
 const PLANNING_ARTIFACT_TYPES: DirectorArtifactType[] = [
@@ -405,6 +417,17 @@ function buildProgressBreakdown(
     : 0;
   const totalChapters = inventory?.chapterCount ?? 0;
   const pendingRepairChapters = inventory?.pendingRepairChapterCount ?? 0;
+  const explanation: UiMessage & { fallback: string } = totalChapters > 0
+    ? {
+      key: "autoDirector:cockpit.progress.chapterBreakdown",
+      params: { continuableChapters, totalChapters, planningPercent, qualityRepairPercent, totalPercent },
+      fallback: `章节进度 ${continuableChapters}/${totalChapters}，规划 ${planningPercent}%，质量修复 ${qualityRepairPercent}%，综合进度 ${totalPercent}%。`,
+    }
+    : {
+      key: "autoDirector:cockpit.progress.phaseBreakdown",
+      params: { planningPercent, chapterExecutionPercent, qualityRepairPercent, totalPercent },
+      fallback: `规划 ${planningPercent}%，章节执行 ${chapterExecutionPercent}%，质量修复 ${qualityRepairPercent}%，综合进度 ${totalPercent}%。`,
+    };
   return {
     planningProgress: planningPercent,
     chapterProgress: chapterExecutionPercent,
@@ -420,9 +443,8 @@ function buildProgressBreakdown(
     continuableChapters,
     totalChapters,
     pendingRepairChapters,
-    explanation: totalChapters > 0
-      ? `章节进度 ${continuableChapters}/${totalChapters}，规划 ${planningPercent}%，质量修复 ${qualityRepairPercent}%，综合进度 ${totalPercent}%。`
-      : `规划 ${planningPercent}%，章节执行 ${chapterExecutionPercent}%，质量修复 ${qualityRepairPercent}%，综合进度 ${totalPercent}%。`,
+    explanation: explanation.fallback,
+    explanationUiMessage: explanation,
   };
 }
 
@@ -773,7 +795,7 @@ export class DirectorEventProjectionService {
       recoveryDecision,
       isAutopilotRecoverable,
       scopeSummary: buildScopeSummary(inventory),
-      progressSummary: buildProgressSummary(snapshot, inventory, options?.factSummary ?? null),
+      ...buildProgressSummary(snapshot, inventory, options?.factSummary ?? null),
       progressBreakdown,
       chapterExecutionProgress: options?.chapterProgress ?? null,
       visibleRiskBadges,

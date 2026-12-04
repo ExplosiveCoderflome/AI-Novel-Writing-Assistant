@@ -1,3 +1,4 @@
+import { sanitizeLooseWorldObject, normalizeWorldStructureSectionPayload } from "./domain/structuredPayload";
 import type { WorldReferenceMode } from "@ai-novel/shared/types/worldWizard";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
@@ -45,57 +46,6 @@ function buildReferenceModeLabel(mode: WorldReferenceMode | null | undefined): s
     default:
       return "基于原作做架空改造";
   }
-}
-
-function sanitizeLooseWorldObject(value: unknown, allowedKeys: string[], label: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`${label} 必须返回 JSON 对象。`);
-  }
-
-  const record = value as Record<string, unknown>;
-  const normalizedAllowedKeys = new Set(allowedKeys.map((key) => key.trim()).filter(Boolean));
-  if (normalizedAllowedKeys.size === 0) {
-    throw new Error(`${label} 缺少允许字段配置。`);
-  }
-
-  const filteredEntries = Object.entries(record).filter(([key, fieldValue]) => {
-    if (!normalizedAllowedKeys.has(key)) {
-      return false;
-    }
-    return fieldValue != null;
-  });
-
-  if (filteredEntries.length === 0) {
-    throw new Error(`${label} 没有返回任何允许字段。`);
-  }
-
-  return Object.fromEntries(filteredEntries);
-}
-
-function normalizeWorldStructureSectionPayload(
-  value: z.infer<typeof worldStructureSectionOutputSchema>,
-  input: WorldStructureSectionPromptInput,
-): z.infer<typeof worldStructureSectionOutputSchema> {
-  const arraySections = new Set(["locations"]);
-  const shouldReturnArray = arraySections.has(input.section);
-
-  if (shouldReturnArray) {
-    if (!Array.isArray(value)) {
-      throw new Error(`world.structure.generate 在 section=${input.section} 时必须返回数组。`);
-    }
-    return value;
-  }
-
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`world.structure.generate 在 section=${input.section} 时必须返回对象。`);
-  }
-  if (input.section === "factions") {
-    const record = value as Record<string, unknown>;
-    if (!Array.isArray(record.factions) && !Array.isArray(record.forces)) {
-      throw new Error("world.structure.generate 在 section=factions 时必须返回包含 factions 或 forces 数组的对象。");
-    }
-  }
-  return value;
 }
 
 export const worldReferenceInspirationPrompt: PromptAsset<
@@ -1136,11 +1086,11 @@ export const novelThemeWorldGenerationPrompt: PromptAsset<
       "",
       "输出容量硬约束：",
       "1. 这里只生成可开书的世界种子，不是完整百科；后续在世界手册中按需要扩写。",
-      "2. 名称、id、类型等短字段不超过 16 个汉字；说明字段不超过 24 个汉字；数组每项不超过 12 个汉字且最多 2 项。",
-      "3. 不重复解释同一规则、势力或地点；除 JSON 键名和 id 外，全部文本控制在约 1,800 个汉字以内。",
+      "2. 名称、id、类型等短字段不超过 16 个字符；说明字段不超过 24 个字符；数组每项不超过 12 个字符且最多 2 项。",
+      "3. 不重复解释同一规则、势力或地点；除 JSON 键名和 id 外，全部文本控制在约 1,800 个字符以内。",
       "",
       "全局硬规则：",
-      "1. 所有文本必须使用简体中文。",
+      "1. 所有文本必须使用作品所选创作语言（默认简体中文）。",
       "2. 世界必须紧扣本书主题，不得生成一套与小说卖点无关的通用百科。",
       "3. 世界设定必须能约束后续生成：若本书采用能力体系，力量必须有代价；秩序有执行者，冲突有来源，地点有叙事功能。",
       "4. 不要写主角个人剧情，不要替小说生成完整大纲，不要把单次事件当成世界规则。",

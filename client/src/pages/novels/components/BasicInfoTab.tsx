@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { BasicTabProps } from "./NovelEditView.types";
 import NovelBasicInfoForm from "./NovelBasicInfoForm";
 import NovelStyleRecommendationCard from "./NovelStyleRecommendationCard";
@@ -9,17 +10,18 @@ import { DetailDisclosure, SectionBlock } from "./workspaceShell";
 import DirectorVersionControl from "@/components/directorVersion/DirectorVersionControl";
 
 export default function BasicInfoTab(props: BasicTabProps) {
+  useUiTranslation("novelBasicInfoTab");
   return (
     <div className="space-y-5">
-      <SectionBlock title="导演版本" description="选择负责本书创作的流程；各版本独立运行和恢复。"><DirectorVersionControl novelId={props.novelId}/></SectionBlock>
+      <SectionBlock title={uiI18n.t("directorVersionFallback", {ns: "novelBasicInfoTab"})} description={uiI18n.t("chooseTheCreativeWorkflowForThisNovelEachVersion", {ns: "novelBasicInfoTab"})}><DirectorVersionControl novelId={props.novelId}/></SectionBlock>
       <DirectorTakeoverEntryPanel
-        title="让 AI 从当前项目继续接管"
-        description="如果基础信息较完整，可以直接从选定步骤开始自动接管，并选择继续已有进度或重跑当前步。"
+        title={uiI18n.t("letAiTakeOverThisProject", {ns: "novelBasicInfoTab"})}
+        description={uiI18n.t("whenTheBasicInformationIsReadyLetAiTake", {ns: "novelBasicInfoTab"})}
         entry={props.directorTakeoverEntry}
       />
       <SectionBlock
-        title="书级定位"
-        description="先确认这本书面向谁、靠什么吸引读者、前期必须兑现什么，再让后续世界、角色和章节围绕同一组承诺展开。"
+        title={uiI18n.t("novelPositioning", {ns: "novelBasicInfoTab"})}
+        description={uiI18n.t("defineTheAudienceAppealAndEarlyPayoffsSoThe", {ns: "novelBasicInfoTab"})}
       >
         <NovelBasicInfoForm
           basicForm={props.basicForm}
@@ -34,7 +36,7 @@ export default function BasicInfoTab(props: BasicTabProps) {
           onFormChange={props.onFormChange}
           onSubmit={props.onSave}
           isSubmitting={props.isSaving}
-          submitLabel="保存基本信息"
+          submitLabel={uiI18n.t("presentation.saveBasicInformation", {ns: "novelBasicInfoTab"})}
           titleQuickFill={(
             <NovelCreateTitleQuickFill
               basicForm={props.basicForm}
@@ -63,9 +65,9 @@ export default function BasicInfoTab(props: BasicTabProps) {
       </SectionBlock>
 
       <DetailDisclosure
-        title="写法建议"
-        description="确认本书的叙述口味、表达密度和风格参考，帮助后续章节保持统一。"
-        meta="写法参考"
+        title={uiI18n.t("writingStyleSuggestions", {ns: "novelBasicInfoTab"})}
+        description={uiI18n.t("chooseTheNarrativeVoiceDensityAndStyleReferencesTo", {ns: "novelBasicInfoTab"})}
+        meta={uiI18n.t("presentation.writingStyleReference", {ns: "novelBasicInfoTab"})}
       >
         <NovelStyleRecommendationCard novelId={props.novelId} />
       </DetailDisclosure>

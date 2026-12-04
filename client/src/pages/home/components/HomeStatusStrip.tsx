@@ -1,3 +1,4 @@
+import { i18n, useTranslation } from "@/i18n";
 import { Activity, BookOpenCheck, CheckCircle2, Clock3 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { HomeMetric, HomeTone } from "../homeViewModel";
@@ -11,8 +12,9 @@ const metricIcons: Record<string, typeof Activity> = {
 };
 
 export function HomeStatusStrip(props: { metrics: HomeMetric[]; pending?: boolean }) {
+  useTranslation("home");
   return (
-    <section className="home-status-summary-grid grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="创作状态摘要">
+    <section className="home-status-summary-grid grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label={i18n.t("statusSummary", {ns: "home"})}>
       {props.metrics.map((metric) => {
         const Icon = metricIcons[metric.id] ?? Activity;
         return (

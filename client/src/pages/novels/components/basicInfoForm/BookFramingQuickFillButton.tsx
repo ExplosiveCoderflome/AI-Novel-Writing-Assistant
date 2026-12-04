@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
@@ -58,6 +59,7 @@ function resolveReferenceBinding(basicForm: NovelBasicFormState): {
 }
 
 export function BookFramingQuickFillButton(props: BookFramingQuickFillButtonProps) {
+  useUiTranslation("novelBasicInfoForm");
   const { basicForm, genreOptions, onApplySuggestion, descriptionOverride } = props;
   const llm = useLLMStore();
   const effectiveDescription = basicForm.description.trim() || descriptionOverride?.trim() || "";
@@ -71,6 +73,7 @@ export function BookFramingQuickFillButton(props: BookFramingQuickFillButtonProp
 
   const suggestionMutation = useMutation({
     mutationFn: () => suggestBookFraming({
+      writingLanguage: basicForm.writingLanguage,
       title: basicForm.title.trim() || undefined,
       description: effectiveDescription || undefined,
       genreLabel: selectedGenreLabel || undefined,
@@ -85,7 +88,7 @@ export function BookFramingQuickFillButton(props: BookFramingQuickFillButtonProp
     onSuccess: (response) => {
       const suggestion = response.data;
       if (!suggestion) {
-        toast.error("AI 没有返回可用的读者与卖点建议。");
+        toast.error(uiI18n.t("presentation.aiReturnedNoUsableAudienceOrSellingPointSuggestions", {ns: "novelBasicInfoForm"}));
         return;
       }
       onApplySuggestion({
@@ -97,22 +100,22 @@ export function BookFramingQuickFillButton(props: BookFramingQuickFillButtonProp
       });
       toast.success(
         referenceBinding.bookAnalysisId
-          ? "已根据拆书结论填入读者与卖点建议。"
-          : "已根据当前书名和概述填入读者与卖点建议。",
+          ? uiI18n.t("presentation.audienceAndSellingPointSuggestionsFilledFromTheBook", {ns: "novelBasicInfoForm"})
+          : uiI18n.t("presentation.audienceAndSellingPointSuggestionsFilledFromTheTitle", {ns: "novelBasicInfoForm"}),
       );
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "读者与卖点自动填写失败，请稍后再试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotFillInTheAudienceAndSellingPoint", {ns: "novelBasicInfoForm"}));
     },
   });
 
   const handleGenerate = () => {
     if (!basicForm.title.trim() && !effectiveDescription && !referenceBinding.bookAnalysisId) {
-      toast.error("请先填写书名或一句话概述，再让 AI 帮你填写。");
+      toast.error(uiI18n.t("presentation.enterATitleOrOneLinePremiseBeforeAsking", {ns: "novelBasicInfoForm"}));
       return;
     }
     if (hasExistingFramingContent(basicForm)) {
-      const confirmed = window.confirm("将用 AI 建议覆盖当前读者与卖点填写，是否继续？");
+      const confirmed = window.confirm(uiI18n.t("presentation.replaceTheExistingAudienceAndSellingPointDetailsWith", {ns: "novelBasicInfoForm"}));
       if (!confirmed) {
         return;
       }
@@ -128,7 +131,7 @@ export function BookFramingQuickFillButton(props: BookFramingQuickFillButtonProp
       onClick={handleGenerate}
       disabled={suggestionMutation.isPending}
     >
-      {suggestionMutation.isPending ? "填写中..." : "帮我填写"}
+      {suggestionMutation.isPending ? uiI18n.t("fillingIn", {ns: "novelBasicInfoForm"}) : uiI18n.t("helpMeFillThisIn", {ns: "novelBasicInfoForm"})}
     </AiButton>
   );
 }

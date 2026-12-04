@@ -1,3 +1,6 @@
+import { findOutlineNodeTitle, outlineFieldLabels } from "./presentation/index";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OutlineFeedbackRunView, OutlineFeedbackSettings } from "@ai-novel/shared/types/outlineFeedback";
@@ -12,20 +15,20 @@ import {
 import { Button } from "@/components/ui/button";
 import { featureFlags } from "@/config/featureFlags";
 import { useIsMobileViewport } from "@/components/layout/mobile/useIsMobileViewport";
-import { createOutlineId, findOutlineNodeTitle, outlineFieldLabels } from "./outlineNodes";
+import { createOutlineId } from "./outlineNodes";
 import type { OutlineDocument } from "@ai-novel/shared/types/outline";
 
 const RUN_STATUS_LABEL: Record<OutlineFeedbackRunView["status"], string> = {
-  pending: "等待中",
-  running: "分析中",
-  completed: "已完成",
-  failed: "失败",
+  get pending() { return uiI18n.t("currentWaiting", {ns: "outlines"}); },
+  get running() { return uiI18n.t("currentAnalyzing", {ns: "outlines"}); },
+  get completed() { return uiI18n.t("currentCompleted", {ns: "outlines"}); },
+  get failed() { return uiI18n.t("currentFailed", {ns: "outlines"}); },
 };
 
 const ITEM_STATUS_LABEL = {
-  pending: "待处理",
-  adopted: "已采纳",
-  rejected: "已拒绝",
+  get pending() { return uiI18n.t("currentPending", {ns: "outlines"}); },
+  get adopted() { return uiI18n.t("currentAccepted", {ns: "outlines"}); },
+  get rejected() { return uiI18n.t("currentRejected", {ns: "outlines"}); },
 } as const;
 
 function defaultSettings(settings?: OutlineFeedbackSettings | null): OutlineFeedbackSettings {
@@ -48,6 +51,7 @@ interface FeedbackProps {
 }
 
 export function OutlineFeedbackPanel({ bound, ...props }: FeedbackProps & { bound: boolean }) {
+  useUiTranslation("outlines");
   const isMobile = useIsMobileViewport();
   if (!shouldShowOutlineFeedbackPanel({ flagEnabled: featureFlags.outlineFeedbackEnabled, bound, isMobile })) {
     return null;
@@ -56,6 +60,7 @@ export function OutlineFeedbackPanel({ bound, ...props }: FeedbackProps & { boun
 }
 
 function OutlineFeedbackPanelBody({ outlineId, document, applyDisabled }: FeedbackProps) {
+  useUiTranslation("outlines");
   const queryClient = useQueryClient();
   const [settingsDraft, setSettingsDraft] = useState<OutlineFeedbackSettings>(defaultSettings());
   const [chapterId, setChapterId] = useState("");
@@ -116,18 +121,16 @@ function OutlineFeedbackPanelBody({ outlineId, document, applyDisabled }: Feedba
   const hasActive = useMemo(() => runs.some((run) => run.status === "pending" || run.status === "running"), [runs]);
 
   return (
-    <section id="outline-feedback-panel" aria-label="章节摘要反馈" className="space-y-4">
+    <section id="outline-feedback-panel" aria-label={uiI18n.t("chapterSummaryFeedback", {ns: "outlines"})} className="space-y-4">
       <header className="space-y-1">
-        <h2 className="text-base font-semibold">章节摘要反馈</h2>
-        <p className="text-xs text-muted-foreground">
-          根据已保存的章节摘要检查大纲。你可以逐项查看理由，采纳适合的修改。
-        </p>
+        <h2 className="text-base font-semibold">{uiI18n.t("chapterSummaryFeedback", {ns: "outlines"})}</h2>
+        <p className="text-xs text-muted-foreground">{uiI18n.t("currentReviewTheOutlineUsingSavedChapterSummariesRead", {ns: "outlines"})}</p>
       </header>
 
-      {statusQuery.isLoading ? <p className="text-sm text-muted-foreground">正在读取反馈…</p> : null}
+      {statusQuery.isLoading ? <p className="text-sm text-muted-foreground">{uiI18n.t("loadingFeedback", {ns: "outlines"})}</p> : null}
       {statusQuery.isError ? (
         <p role="alert" className="text-sm text-destructive">
-          {statusQuery.error instanceof Error ? statusQuery.error.message : "反馈状态读取失败，请稍后重试。"}
+          {statusQuery.error instanceof Error ? statusQuery.error.message : uiI18n.t("feedbackStatusLoadFailed", {ns: "outlines"})}
         </p>
       ) : null}
 
@@ -140,19 +143,19 @@ function OutlineFeedbackPanelBody({ outlineId, document, applyDisabled }: Feedba
               saveSettings.mutate();
             }}
           >
-            <h3 className="text-sm font-medium">触发设置</h3>
+            <h3 className="text-sm font-medium">{uiI18n.t("triggerSettings", {ns: "outlines"})}</h3>
             <div className="flex flex-wrap items-end gap-3">
               <label className="space-y-1 text-xs">
-                <span className="text-muted-foreground">频率</span>
+                <span className="text-muted-foreground">{uiI18n.t("frequency", {ns: "outlines"})}</span>
                 <select
                   className="block rounded-md border border-input bg-background px-2 py-1.5 text-sm"
                   value={settingsDraft.mode}
                   onChange={(event) => setSettingsDraft((current) => ({ ...current, mode: event.target.value as OutlineFeedbackSettings["mode"] }))}
                 >
-                  <option value="chapter">逐章</option>
-                  <option value="every_n">每 N 章</option>
-                  <option value="volume">卷末章</option>
-                  <option value="off">关闭自动分析</option>
+                  <option value="chapter">{uiI18n.t("perChapter", {ns: "outlines"})}</option>
+                  <option value="every_n">{uiI18n.t("everyNChapters", {ns: "outlines"})}</option>
+                  <option value="volume">{uiI18n.t("volumeEndChapter", {ns: "outlines"})}</option>
+                  <option value="off">{uiI18n.t("disableAutoAnalysis", {ns: "outlines"})}</option>
                 </select>
               </label>
               {settingsDraft.mode === "every_n" ? (
@@ -169,12 +172,12 @@ function OutlineFeedbackPanelBody({ outlineId, document, applyDisabled }: Feedba
                 </label>
               ) : null}
               <Button type="submit" size="sm" variant="outline" disabled={saveSettings.isPending}>
-                {saveSettings.isPending ? "正在保存…" : "保存设置"}
+                {saveSettings.isPending ? uiI18n.t("saving", {ns: "outlines"}) : uiI18n.t("saveSettings", {ns: "outlines"})}
               </Button>
             </div>
             {saveSettings.isError ? (
               <p role="alert" className="text-sm text-destructive">
-                {saveSettings.error instanceof Error ? saveSettings.error.message : "设置保存失败，请重试。"}
+                {saveSettings.error instanceof Error ? saveSettings.error.message : uiI18n.t("settingsSaveFailed", {ns: "outlines"})}
               </p>
             ) : null}
           </form>
@@ -186,45 +189,40 @@ function OutlineFeedbackPanelBody({ outlineId, document, applyDisabled }: Feedba
               analyze.mutate();
             }}
           >
-            <h3 className="text-sm font-medium">手动分析</h3>
+            <h3 className="text-sm font-medium">{uiI18n.t("manualAnalysis", {ns: "outlines"})}</h3>
             <div className="flex flex-wrap items-end gap-3">
               <label className="space-y-1 text-xs">
-                <span className="text-muted-foreground">要分析的章节</span>
+                <span className="text-muted-foreground">{uiI18n.t("currentChapterToAnalyze", {ns: "outlines"})}</span>
                 <select className="outline-field" value={chapterId} disabled={analyze.isPending}
                   onChange={event => { setChapterId(event.target.value); setRequestKey(createOutlineId()); analyze.reset(); }}>
-                  <option value="">{statusQuery.data.chapters?.length ? "选择已有摘要的章节" : "保存章节摘要后可分析"}</option>
-                  {statusQuery.data.chapters?.map(chapter => <option value={chapter.id} key={chapter.id}>
-                    第 {chapter.order} 章 · {chapter.title}
-                  </option>)}
+                  <option value="">{statusQuery.data.chapters?.length ? uiI18n.t("currentChooseAChapterWithASavedSummary", {ns: "outlines"}) : uiI18n.t("currentSaveAChapterSummaryToEnableAnalysis", {ns: "outlines"})}</option>
+                  {statusQuery.data.chapters?.map(chapter => <option value={chapter.id} key={chapter.id}><UiText namespace="outlines" messageKey="currentChapterdd2e9c" values={{order: (chapter.order), title: (chapter.title)}} /></option>)}
                 </select>
               </label>
               <Button type="submit" size="sm" disabled={!statusQuery.data.chapters?.some(chapter => chapter.id === chapterId) || analyze.isPending}>
-                {analyze.isPending ? "正在提交…" : "开始分析"}
+                {analyze.isPending ? uiI18n.t("submitting", {ns: "outlines"}) : uiI18n.t("startAnalysis", {ns: "outlines"})}
               </Button>
             </div>
             {analyze.isError ? (
               <p role="alert" className="text-sm text-destructive">
-                {analyze.error instanceof Error ? analyze.error.message : "分析请求失败，请重试。"}
+                {analyze.error instanceof Error ? analyze.error.message : uiI18n.t("analyzeRequestFailed", {ns: "outlines"})}
               </p>
             ) : null}
           </form>
 
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-medium">运行与建议</h3>
-              {hasActive ? <p className="text-xs text-muted-foreground">有进行中的分析，列表会自动刷新。</p> : null}
+              <h3 className="text-sm font-medium">{uiI18n.t("runsAndSuggestions", {ns: "outlines"})}</h3>
+              {hasActive ? <p className="text-xs text-muted-foreground">{uiI18n.t("activeAnalysisAutoRefresh", {ns: "outlines"})}</p> : null}
             </div>
             {runs.length === 0 ? (
-              <p className="text-sm text-muted-foreground">暂无反馈运行。摘要保存后会按设置异步分析，也可手动发起。</p>
+              <p className="text-sm text-muted-foreground">{uiI18n.t("noFeedbackRuns", {ns: "outlines"})}</p>
             ) : (
               <ul className="space-y-4">
                 {runs.map((run) => (
                   <li key={run.id} className="space-y-2 border-t border-border/50 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm">
-                        第 {run.chapterOrder} 章 · {RUN_STATUS_LABEL[run.status]}
-                        {run.attempt > 1 ? ` · 第 ${run.attempt} 次` : ""}
-                      </p>
+                      <p className="text-sm"><UiText namespace="outlines" messageKey="feedbackRunAttemptSummary" values={{chapterOrder: (run.chapterOrder), value2: (RUN_STATUS_LABEL[run.status]), value3: (run.attempt > 1 ? (" " + uiI18n.t("attemptNumber", {ns: "outlines", attempt: uiTextValue((run.attempt), "template")})) : "")}} /></p>
                       {run.status === "failed" || (run.status === "running" && run.attempt >= 1) ? (
                         <Button
                           type="button"
@@ -232,9 +230,7 @@ function OutlineFeedbackPanelBody({ outlineId, document, applyDisabled }: Feedba
                           variant="outline"
                           disabled={retry.isPending}
                           onClick={() => retry.mutate(run.id)}
-                        >
-                          重试
-                        </Button>
+                        >{uiI18n.t("retry", {ns: "outlines"})}</Button>
                       ) : null}
                     </div>
                     {run.error ? <p role="alert" className="text-xs text-destructive">{run.error}</p> : null}
@@ -254,18 +250,14 @@ function OutlineFeedbackPanelBody({ outlineId, document, applyDisabled }: Feedba
                                     size="sm"
                                     disabled={applyDisabled || decide.isPending}
                                     onClick={() => decide.mutate({ runId: run.id, action: "adopt", operationIds: [item.operationId] })}
-                                  >
-                                    采纳
-                                  </Button>
+                                  >{uiI18n.t("accept", {ns: "outlines"})}</Button>
                                   <Button
                                     type="button"
                                     size="sm"
                                     variant="outline"
                                     disabled={decide.isPending}
                                     onClick={() => decide.mutate({ runId: run.id, action: "reject", operationIds: [item.operationId] })}
-                                  >
-                                    拒绝
-                                  </Button>
+                                  >{uiI18n.t("reject", {ns: "outlines"})}</Button>
                                 </div>
                               ) : null}
                             </div>
@@ -282,7 +274,7 @@ function OutlineFeedbackPanelBody({ outlineId, document, applyDisabled }: Feedba
                         ))}
                       </ul>
                     ) : run.status === "completed" ? (
-                      <p className="text-xs text-muted-foreground">这次运行没有可采纳的字段建议。</p>
+                      <p className="text-xs text-muted-foreground">{uiI18n.t("noAcceptableSuggestions", {ns: "outlines"})}</p>
                     ) : null}
                   </li>
                 ))}
@@ -290,12 +282,12 @@ function OutlineFeedbackPanelBody({ outlineId, document, applyDisabled }: Feedba
             )}
             {decide.isError ? (
               <p role="alert" className="text-sm text-destructive">
-                {decide.error instanceof Error ? decide.error.message : "处理建议失败。若大纲已被其他修订改动，请重新分析。"}
+                {decide.error instanceof Error ? decide.error.message : uiI18n.t("handleSuggestionFailed", {ns: "outlines"})}
               </p>
             ) : null}
             {retry.isError ? (
               <p role="alert" className="text-sm text-destructive">
-                {retry.error instanceof Error ? retry.error.message : "重试失败，请稍后再次尝试。"}
+                {retry.error instanceof Error ? retry.error.message : uiI18n.t("retryFailed", {ns: "outlines"})}
               </p>
             ) : null}
           </div>

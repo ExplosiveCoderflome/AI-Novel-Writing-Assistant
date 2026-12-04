@@ -100,6 +100,7 @@ export async function extractSnapshotWithAI(input: StateSnapshotExtractionInput)
         content: input.content,
       },
       options: {
+        novelId: input.novelId,
         provider: input.options.provider,
         model: input.options.model,
         temperature: input.options.temperature ?? 0.2,

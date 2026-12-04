@@ -12,6 +12,31 @@ keywords:
 
 Below is a summary of recent desktop release updates. For the full history, visit the source repository's [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) or the GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) page.
 
+<Update label="2026-11-27" description="v0.8.13">
+  - Test the embedding model and vector database connections separately in the knowledge base retrieval settings, with the result and response time. Enter a matching key when you change the service address; services that need no key can be tested directly.
+  - When a manuscript must be confirmed before exporting the full book as TXT or chapters as ZIP, the app explains why and offers an **Open final review** shortcut.
+  - If an Ollama connection test or model list refresh cannot reach the service, the app asks you to check that Ollama is running and the API address is correct, and notes that the default local service needs no key.
+  - Revision previews and actual revisions now use the same scope, keeping the existing whole-chapter revision budget.
+  - Outline saves and renames show the specific reason for version conflicts or broken references. When a suggested change is malformed and cannot be repaired automatically, the app shows where validation failed. The outline list also shows the volume and chapter count of each outline.
+</Update>
+
+<Update label="2026-11-22" description="v0.8.12">
+
+- Start a novel from one inspiration star or combine several. Review conflicting ideas, compare two story directions, discuss each one, and keep earlier rounds when requesting alternatives.
+- In Director V2, review characters, volumes, chapter plans, scenes, and prose in stages. Compare suggestions with the original and carry accepted edits into the next batch.
+- Review the finished manuscript chapter by chapter, discuss passages and transitions with the AI, accept individual edits, and export the confirmed book as TXT.
+- Organize chapters into beats within each volume and carry their confirmed order into a new book. Browse and copy prompts by stage, including volume highlights and similar chapter titles, and customize how opening directions and book titles are generated.
+- Compare opening options by title, central conflict, opening hook, and what sustains a serial. Title suggestions reflect each story and its intended readers.
+- Resume your latest outline from the list or start with an idea, a blank outline, or an import. Discuss characters, chapters, and volumes in the reading pane and compare earlier suggestions before accepting edits.
+- The director workspace groups the contents by volume, beat, chapter, and reference type, highlights turning points in the outline, and brings progress and next actions together. Wide layouts give notes and inventory more room.
+- Character graphs group people by role and keep hand-placed positions after refresh, with a reset to automatic layout. The timeline distinguishes planned and actual appearances and connects consecutive chapters.
+- Resize workbench panes and keep their widths between visits. Load older runs and jump to the matching record from a history link.
+- Long direction descriptions, slow model responses, and brief disconnects are handled during opening generation. Retrying uses the saved settings and avoids duplicate books.
+- Staged drafting preserves approved chapter tasks and scenes. Resolve character references during review, locate findings by their quoted text, and retain paragraph formatting on export.
+- Unsaved edits survive switches between world handbook tabs or drama episodes. Outline conflicts preserve local edits, and delayed save responses no longer replace newer revisions.
+
+</Update>
+
 <Update label="2026-11-21" description="v0.8.11">
 
 - Discuss a character continuously in the outline workbench, keep the conversation and prior proposals, and save only the edits you accept.
@@ -36,13 +61,6 @@ Below is a summary of recent desktop release updates. For the full history, visi
 - Chapter drafts and continuations honor the model route’s output allowance and can recover from saved progress after an interruption. Short-story planning and outline suggestions can retry with a higher allowance when needed.
 - Confirm chapter plans for projects started from an outline and view the chapters under each volume in Director V2. The desktop app remembers dismissed onboarding tips after a restart.
 
-</Update>
-
-<Update label="2026-11-19" description="v0.8.9">
-  - After finishing a long novel, you can read the whole book from the simple bookshelf or the director desk and export it as TXT. Pending items on the home screen link straight to the matching work.
-  - Book breakdown recovery now only reruns the missing source notes and sections. You can compare hand-edited text with the AI-generated version and save your choice for reference book starting, continuation, and publishing.
-  - First drafts and continuations follow the output limit set on the model route, and an interrupted generation can resume from saved progress. Short story planning and outline suggestions automatically raise the limit and retry when they hit the output cap.
-  - After starting a book from an outline, chapter plans can be confirmed normally, and the V2 director desk shows the chapters under each volume. The desktop app remembers a dismissed book-starting tip after restart.
 </Update>
 
 <Update label="2026-11-17" description="v0.8.8">

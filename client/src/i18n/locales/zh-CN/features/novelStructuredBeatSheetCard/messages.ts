@@ -1,0 +1,15 @@
+export default {
+  "currentVolumeBeats": "当前卷节奏",
+  "reviewTheFocusedBeatThenUseChapterNavigationTo": "先看当前聚焦区间，再在下方按节奏分组的章节导航里切换节奏并选章细化。",
+  "focusedBeat": "当前聚焦区间",
+  "lengthNumberChapters": "{{length}}章",
+  "visiblerefinedchaptercountNumberValue2NumberRefined": "{{visibleRefinedChapterCount}}/{{value2}} 已细化",
+  "whatThisBeatAdvances": "这段负责推进什么",
+  "mustDeliverThisBeat": "本段必须交付",
+  "addSpecificPayoffGoalsToThisBeatBeforeContinuing": "这段还没有明确交付项，建议回到节奏生成结果里补充更具体的兑现目标。",
+  "volumeOverview": "当前卷总览",
+  "lengthNumberBeats": "{{length}}个节奏段",
+  "refinedchaptercountNumberValue2NumberRefined": "{{refinedChapterCount}}/{{value2}} 已细化",
+  "thisVolumeSCorePromise": "本卷核心承诺",
+  "generateABeatSheetForThisVolumeFirst": "先为当前卷生成节奏板。",
+} as const;

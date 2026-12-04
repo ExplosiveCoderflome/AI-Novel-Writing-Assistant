@@ -12,6 +12,7 @@ import { useLocation } from "react-router-dom";
 import { getQuickSetupStatus } from "@/api/onboarding";
 import { queryKeys } from "@/api/queryKeys";
 import { ModelSettingsDialog } from "@/pages/settings/models";
+import { useDemoModel } from "@/components/layout/demo/useDemoModelConnection";
 import QuickSetupDialog from "./QuickSetupDialog";
 import {
   shouldOpenAutomaticSetupPrompt,
@@ -43,6 +44,25 @@ export function useCreationSetup(): CreationSetupContextValue {
 }
 
 export function CreationSetupProvider({ children }: { children: ReactNode }) {
+  const demoModel = useDemoModel();
+  if (!demoModel) return <RegularCreationSetupProvider>{children}</RegularCreationSetupProvider>;
+  const readyForCreation = demoModel.phase === "ready";
+  return (
+    <CreationSetupContext.Provider value={{
+      readyForCreation,
+      loading: demoModel.phase === "loading",
+      statusError: demoModel.phase === "error",
+      openModelSettings: demoModel.openSettings,
+      openQuickSetup: demoModel.openSettings,
+      requireCreationSetup: () => {
+        if (!readyForCreation) demoModel.openSettings();
+        return readyForCreation;
+      },
+    }}>{children}</CreationSetupContext.Provider>
+  );
+}
+
+function RegularCreationSetupProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
@@ -64,9 +84,9 @@ export function CreationSetupProvider({ children }: { children: ReactNode }) {
 
   const openQuickSetup = useCallback(() => {
     setModelSettingsOpen(false);
-    setForceConfiguration(true);
+    setForceConfiguration(readyForCreation);
     setDialogOpen(true);
-  }, []);
+  }, [readyForCreation]);
 
   const requireCreationSetup = useCallback(() => {
     if (readyForCreation) {
@@ -140,7 +160,7 @@ export function CreationSetupProvider({ children }: { children: ReactNode }) {
     <CreationSetupContext.Provider value={value}>
       {children}
       <ModelSettingsDialog open={modelSettingsOpen} onOpenChange={setModelSettingsOpen} />
-      <QuickSetupDialog
+      {dialogOpen && <QuickSetupDialog
         open={dialogOpen}
         onOpenChange={handleOpenChange}
         status={statusQuery.data?.data ?? null}
@@ -148,7 +168,7 @@ export function CreationSetupProvider({ children }: { children: ReactNode }) {
         error={statusQuery.isError}
         onRetry={() => void statusQuery.refetch()}
         forceConfiguration={forceConfiguration}
-      />
+      />}
     </CreationSetupContext.Provider>
   );
 }

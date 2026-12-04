@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { outlineReviewThread, type LocalTarget } from "./outlineReviewThread";
 import { createOutlineId } from "../outlineNodes";
+import { scopedBrowserKey } from "@/lib/demoSession";
 
 type TrackedTurn = { turnId: string; target?: LocalTarget };
 type Request = { requestText: string; baseVersion: number; target?: LocalTarget; priorId?: string; action?: "generate_initial" };
 
 export function useOutlineReviewTurn(projectId: string, onFinish: (proposalId: string | undefined, target?: LocalTarget) => void) {
   const cache = useQueryClient();
-  const key = "outline-active-turn:" + projectId;
+  const key = scopedBrowserKey("outline-active-turn:" + projectId);
   const [tracked, setTracked] = useState<TrackedTurn | null>(() => {
     try {
       const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");

@@ -152,7 +152,7 @@ test("prompt registry exposes versioned planning assets", () => {
     "agent.runtime.fallback_answer@v1",
     "agent.runtime.setup_guidance@v1",
     "agent.runtime.setup_ideation@v1",
-    "planner.chapter.plan@v3",
+    "planner.chapter.plan@v4",
     "novel.director.candidates@v2",
     "novel.director.candidate_patch@v1",
     "novel.director.blueprint@v1",
@@ -217,7 +217,7 @@ test("prompt registry exposes versioned planning assets", () => {
     assert.ok(getRegisteredPromptAsset(id, version), `missing prompt asset ${key}`);
   }
 
-  const chapterAsset = getRegisteredPromptAsset("planner.chapter.plan", "v3");
+  const chapterAsset = getRegisteredPromptAsset("planner.chapter.plan", "v4");
   assert.ok(chapterAsset);
   assert.equal(chapterAsset.taskType, "planner");
 });
@@ -729,7 +729,7 @@ test("novel main-chain prompt assets declare explicit non-zero context budgets",
     ["novel.volume.chapter_list@v9", NOVEL_PROMPT_BUDGETS.volumeChapterList],
     ["novel.volume.chapter_purpose@v3", NOVEL_PROMPT_BUDGETS.volumeChapterDetail],
     ["novel.volume.chapter_boundary@v1", NOVEL_PROMPT_BUDGETS.volumeChapterDetail],
-    ["novel.volume.chapter_task_sheet@v3", NOVEL_PROMPT_BUDGETS.volumeChapterDetail],
+    ["novel.volume.chapter_task_sheet@v4", NOVEL_PROMPT_BUDGETS.volumeChapterDetail],
     ["novel.volume.rebalance.adjacent@v1", NOVEL_PROMPT_BUDGETS.volumeRebalance],
     [promptKey(chapterWriterPrompt), NOVEL_PROMPT_BUDGETS.chapterWriter],
     ["novel.review.chapter@v3", NOVEL_PROMPT_BUDGETS.chapterReview],
@@ -1820,7 +1820,7 @@ test("prompt runner injects enabled custom slot blocks for supported prompts", a
         chapterTitle: "第一章",
       },
       contextBlocks: [],
-      options: { novelId: "novel-1" },
+      options: { novelId: "novel-1", writingLanguage: "zh-CN" },
     });
 
     assert.equal(result.output, "正文");
@@ -1883,7 +1883,7 @@ test("prompt runner skips custom slot overlays for prompts without editable slot
         issuesBlock: "问题",
       },
       contextBlocks: [],
-      options: { novelId: "novel-1" },
+      options: { novelId: "novel-1", writingLanguage: "zh-CN" },
     });
 
     for await (const _chunk of handle.stream) {
@@ -2126,7 +2126,7 @@ test("runTextPrompt uses active book-scoped advanced template for chapter writer
         chapterTitle: "高级模板章节",
       },
       contextBlocks: buildWriterRequiredContextBlocks(),
-      options: { novelId: "novel-advanced" },
+      options: { novelId: "novel-advanced", writingLanguage: "zh-CN" },
     });
 
     assert.equal(result.output, "正文");

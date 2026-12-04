@@ -1,3 +1,4 @@
+import { i18n, useTranslation } from "@/i18n";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -24,6 +25,7 @@ import CreationSetupNotice from "@/components/onboarding/CreationSetupNotice";
 import FirstNovelJourneyStrip from "@/components/onboarding/FirstNovelJourneyStrip";
 
 export default function Home() {
+  useTranslation("home");
   const taskQuery = useQuery({
     queryKey: queryKeys.tasks.overview,
     queryFn: getTaskOverview,
@@ -46,14 +48,14 @@ export default function Home() {
   const hasNovels = allNovels.length > 0;
   const taskOverview = taskQuery.data?.data ?? null;
   const primaryNovel = useMemo(() => selectPrimaryNovel(allNovels), [allNovels]);
-  const nextAction = useMemo(() => buildHomeNextAction(primaryNovel), [primaryNovel]);
+  const nextAction = useMemo(() => buildHomeNextAction(primaryNovel), [primaryNovel, i18n.resolvedLanguage]);
   const metrics = useMemo(
     () => buildHomeMetrics({ novels: allNovels, taskOverview }),
-    [allNovels, taskOverview],
+    [allNovels, taskOverview, i18n.resolvedLanguage],
   );
   const assetHealthItems = useMemo(
     () => buildHomeAssetHealthItems(allNovels),
-    [allNovels],
+    [allNovels, i18n.resolvedLanguage],
   );
 
   const attentionItems = buildHomeAttentionItems(allNovels, primaryNovel?.id);
@@ -65,12 +67,12 @@ export default function Home() {
     const href = getHomeNovelActionHref(novel);
     const size = options?.size ?? "sm";
     if (!href) {
-      return <Button size={size} onClick={() => void novelQuery.refetch()}>重新读取创作入口</Button>;
+      return <Button size={size} onClick={() => void novelQuery.refetch()}>{i18n.t("reloadEntry", {ns: "home"})}</Button>;
     }
     return (
       <Button asChild size={size}>
         <Link to={href} onClick={options?.stopPropagation ? (event) => event.stopPropagation() : undefined}>
-          {isHomeV2Novel(novel) ? "打开导演台" : "打开作品"}
+          {isHomeV2Novel(novel) ? i18n.t("openDirector", {ns: "home"}) : i18n.t("openWork", {ns: "home"})}
         </Link>
       </Button>
     );

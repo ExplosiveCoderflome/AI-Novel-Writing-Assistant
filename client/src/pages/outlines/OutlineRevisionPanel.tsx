@@ -1,3 +1,6 @@
+import { findOutlineNodeTitle, formatOutlineValue, outlineFieldLabels } from "./presentation/index";
+import UiText from "@/components/i18n/LocalizedText";
+import { formatDateTime, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { OutlineDocument } from "@ai-novel/shared/types/outline";
@@ -9,21 +12,21 @@ import {
   type OutlineChange,
 } from "@/api/outlines";
 import { Button } from "@/components/ui/button";
-import { findOutlineNodeTitle, formatOutlineValue, outlineFieldLabels } from "./outlineNodes";
+
 
 const sourceTypeLabels: Record<string, string> = {
-  manual: "手动编辑",
-  proposal: "AI 提案采纳",
-  import: "导入",
-  restore: "历史恢复",
-  initial_generation: "初始大纲采纳",
+  get manual() { return uiI18n.t("currentEditManually", {ns: "outlines"}); },
+  get proposal() { return uiI18n.t("currentAiProposalAccepted", {ns: "outlines"}); },
+  get import() { return uiI18n.t("currentImported", {ns: "outlines"}); },
+  get restore() { return uiI18n.t("currentRestoredFromHistory", {ns: "outlines"}); },
+  get initial_generation() { return uiI18n.t("currentInitialOutlineAccepted", {ns: "outlines"}); },
 };
 
 const changeKindLabels = {
-  added: "新增节点",
-  removed: "移除节点",
-  updated: "修改字段",
-  moved: "移动节点",
+  get added() { return uiI18n.t("currentItemAdded", {ns: "outlines"}); },
+  get removed() { return uiI18n.t("currentItemRemoved", {ns: "outlines"}); },
+  get updated() { return uiI18n.t("currentFieldsUpdated", {ns: "outlines"}); },
+  get moved() { return uiI18n.t("currentItemMoved", {ns: "outlines"}); },
 } as const;
 
 interface OutlineRevisionPanelProps {
@@ -54,6 +57,7 @@ function VersionSelector({ label, value, versions, onChange }: {
   versions: Array<{ id: string; version: number }>;
   onChange: (version: number) => void;
 }) {
+  useUiTranslation("outlines");
   return (
     <label className="block space-y-1.5 text-xs text-muted-foreground">
       <span>{label}</span>
@@ -62,30 +66,32 @@ function VersionSelector({ label, value, versions, onChange }: {
         value={value}
         onChange={event => onChange(Number(event.target.value))}
       >
-        {versions.map(revision => <option key={revision.id} value={revision.version}>修订 v{revision.version}</option>)}
+        {versions.map(revision => <option key={revision.id} value={revision.version}><UiText namespace="outlines" messageKey="revisionVersion" values={{version: (revision.version)}} /></option>)}
       </select>
     </label>
   );
 }
 
 function FieldDiff({ field, before, after, beforeDocument, afterDocument }: { field: string; before: unknown; after: unknown; beforeDocument?: OutlineDocument; afterDocument?: OutlineDocument }) {
+  useUiTranslation("outlines");
   return (
     <div>
       <p className="text-xs font-medium text-muted-foreground">{outlineFieldLabels[field] ?? field}</p>
       <dl className="outline-comparison mt-1">
-        <div className="bg-muted/40 p-2"><dt className="text-xs text-muted-foreground">起始版本</dt><dd className="mt-1 whitespace-pre-wrap break-words text-xs">{formatOutlineValue(before, field, beforeDocument)}</dd></div>
-        <div className="bg-muted/40 p-2"><dt className="text-xs text-muted-foreground">目标版本</dt><dd className="mt-1 whitespace-pre-wrap break-words text-xs">{formatOutlineValue(after, field, afterDocument)}</dd></div>
+        <div className="bg-muted/40 p-2"><dt className="text-xs text-muted-foreground">{uiI18n.t("startVersion", {ns: "outlines"})}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-xs">{formatOutlineValue(before, field, beforeDocument)}</dd></div>
+        <div className="bg-muted/40 p-2"><dt className="text-xs text-muted-foreground">{uiI18n.t("targetVersion", {ns: "outlines"})}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-xs">{formatOutlineValue(after, field, afterDocument)}</dd></div>
       </dl>
     </div>
   );
 }
 
 function ChangeDetails({ change, beforeDocument, afterDocument }: { change: OutlineChange; beforeDocument: OutlineDocument; afterDocument: OutlineDocument }) {
+  useUiTranslation("outlines");
   if (change.kind === "moved") {
     const before = asRecord(change.before);
     const after = asRecord(change.after);
-    const beforeParent = typeof before.parent === "string" && before.parent !== "story" ? findOutlineNodeTitle(beforeDocument, before.parent) : "总纲";
-    const afterParent = typeof after.parent === "string" && after.parent !== "story" ? findOutlineNodeTitle(afterDocument, after.parent) : "总纲";
+    const beforeParent = typeof before.parent === "string" && before.parent !== "story" ? findOutlineNodeTitle(beforeDocument, before.parent) : uiI18n.t("currentStoryOutlineb223ee", {ns: "outlines"});
+    const afterParent = typeof after.parent === "string" && after.parent !== "story" ? findOutlineNodeTitle(afterDocument, after.parent) : uiI18n.t("currentStoryOutlineb223ee", {ns: "outlines"});
     return (
       <div className="mt-2 space-y-2">
         {before.parent !== after.parent ? <FieldDiff field="parent" before={beforeParent} after={afterParent} /> : null}
@@ -107,6 +113,7 @@ function ChangeDetails({ change, beforeDocument, afterDocument }: { change: Outl
 }
 
 export function OutlineRevisionPanel({ outlineId, currentVersion, document, restoreDisabled, onRestored }: OutlineRevisionPanelProps) {
+  useUiTranslation("outlines");
   const queryClient = useQueryClient();
   const revisions = useQuery({
     queryKey: ["outline-revisions", outlineId],
@@ -145,12 +152,12 @@ export function OutlineRevisionPanel({ outlineId, currentVersion, document, rest
   return (
     <section className="space-y-4">
       <div>
-        <h3 className="font-medium">修订历史</h3>
-        <p className="mt-1 text-xs text-muted-foreground">选择任意两版查看差异，或把旧版内容恢复为一个新修订。</p>
+        <h3 className="font-medium">{uiI18n.t("revisionHistory", {ns: "outlines"})}</h3>
+        <p className="mt-1 text-xs text-muted-foreground">{uiI18n.t("revisionHistoryHint", {ns: "outlines"})}</p>
       </div>
 
-      {revisions.isLoading ? <p className="text-sm text-muted-foreground">正在读取修订历史…</p> : null}
-      {revisions.isError ? <p role="alert" className="text-sm text-destructive">修订历史读取失败，请稍后重试。</p> : null}
+      {revisions.isLoading ? <p className="text-sm text-muted-foreground">{uiI18n.t("loadingRevisionHistory", {ns: "outlines"})}</p> : null}
+      {revisions.isError ? <p role="alert" className="text-sm text-destructive">{uiI18n.t("revisionHistoryLoadFailed", {ns: "outlines"})}</p> : null}
 
       {ordered.length ? (
         <>
@@ -158,21 +165,21 @@ export function OutlineRevisionPanel({ outlineId, currentVersion, document, rest
             {ordered.map(revision => (
               <li key={revision.id} className="flex items-baseline justify-between gap-3">
                 <span>v{revision.version} · {sourceTypeLabels[revision.sourceType] ?? revision.sourceType}</span>
-                <time className="shrink-0 text-xs text-muted-foreground" dateTime={revision.createdAt}>{new Date(revision.createdAt).toLocaleDateString()}</time>
+                <time className="shrink-0 text-xs text-muted-foreground" dateTime={revision.createdAt}>{formatDateTime(revision.createdAt, {year: "numeric", month: "long", day: "numeric"})}</time>
               </li>
             ))}
           </ol>
 
           <div className="grid grid-cols-2 gap-2 border-t border-border/50 pt-4">
-            <VersionSelector label="起始版本" value={fromVersion} versions={ordered} onChange={setFromSelection} />
-            <VersionSelector label="目标版本" value={toVersion} versions={ordered} onChange={setToSelection} />
+            <VersionSelector label={uiI18n.t("startVersion", {ns: "outlines"})} value={fromVersion} versions={ordered} onChange={setFromSelection} />
+            <VersionSelector label={uiI18n.t("targetVersion", {ns: "outlines"})} value={toVersion} versions={ordered} onChange={setToSelection} />
           </div>
 
-          {fromVersion === toVersion ? <p className="text-xs text-muted-foreground">请选择两个不同版本进行比较。</p> : null}
-          {ordered.length < 2 ? <p className="text-xs text-muted-foreground">保存另一个修订后，就可以比较两版内容。</p> : null}
-          {diff.isLoading || before.isLoading || after.isLoading ? <p className="text-sm text-muted-foreground">正在比较所选修订…</p> : null}
-          {diff.isError || before.isError || after.isError ? <p role="alert" className="text-sm text-destructive">差异读取失败，请重新选择版本。</p> : null}
-          {diff.data && !diff.data.length ? <p className="text-sm text-muted-foreground">两版之间没有内容差异。</p> : null}
+          {fromVersion === toVersion ? <p className="text-xs text-muted-foreground">{uiI18n.t("selectTwoDifferentVersions", {ns: "outlines"})}</p> : null}
+          {ordered.length < 2 ? <p className="text-xs text-muted-foreground">{uiI18n.t("saveAnotherRevisionHint", {ns: "outlines"})}</p> : null}
+          {diff.isLoading || before.isLoading || after.isLoading ? <p className="text-sm text-muted-foreground">{uiI18n.t("comparingRevisions", {ns: "outlines"})}</p> : null}
+          {diff.isError || before.isError || after.isError ? <p role="alert" className="text-sm text-destructive">{uiI18n.t("diffLoadFailed", {ns: "outlines"})}</p> : null}
+          {diff.data && !diff.data.length ? <p className="text-sm text-muted-foreground">{uiI18n.t("noContentDifferences", {ns: "outlines"})}</p> : null}
           {diff.data?.length && before.data && after.data ? (
             <ul className="space-y-4">
               {diff.data.map(change => (
@@ -190,12 +197,10 @@ export function OutlineRevisionPanel({ outlineId, currentVersion, document, rest
               variant="secondary"
               disabled={restoreDisabled || !fromRevision || fromVersion === currentVersion || restore.isPending}
               onClick={() => fromRevision && restore.mutate(fromRevision.id)}
-            >
-              将 v{fromVersion} 恢复为新修订
-            </Button>
-            <p className="text-xs text-muted-foreground">恢复会保留当前内容和全部历史，不会删除中间修订。</p>
-            {restore.isError ? <p role="alert" className="text-xs text-destructive">{restore.error instanceof Error ? restore.error.message : "恢复失败，请刷新后重试。"}</p> : null}
-            {restore.isSuccess ? <p className="text-xs text-green-700 dark:text-green-400">旧版内容已恢复为新的当前修订。</p> : null}
+            ><UiText namespace="outlines" messageKey="restoreAsNewRevision" values={{fromVersion: (fromVersion)}} /></Button>
+            <p className="text-xs text-muted-foreground">{uiI18n.t("restoreKeepsHistoryHint", {ns: "outlines"})}</p>
+            {restore.isError ? <p role="alert" className="text-xs text-destructive">{restore.error instanceof Error ? restore.error.message : uiI18n.t("restoreFailed", {ns: "outlines"})}</p> : null}
+            {restore.isSuccess ? <p className="text-xs text-green-700 dark:text-green-400">{uiI18n.t("restoreSuccess", {ns: "outlines"})}</p> : null}
           </div>
         </>
       ) : null}

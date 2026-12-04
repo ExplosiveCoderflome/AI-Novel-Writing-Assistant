@@ -1,4 +1,5 @@
-import "dotenv/config";
+import "../platform/deployment/demo/environment";
+import {isDemoSandbox} from "../platform/deployment/demo/config";
 import { ensureRuntimeDatabaseReady } from "../db/runtimeMigrations";
 import { TimelineFinalizationStore } from "../modules/timeline";
 import { loadProviderApiKeys } from "../llm/factory";
@@ -130,6 +131,7 @@ export class DirectorWorker {
 }
 
 async function bootstrap(): Promise<void> {
+  if (isDemoSandbox()) throw new Error("体验空间使用访客进程内的导演服务。");
   await ensureRuntimeDatabaseReady();
   await new TimelineFinalizationStore().markPreexistingRunningAsStale();
   await initializeRagSettingsCompatibility().catch((error) => {

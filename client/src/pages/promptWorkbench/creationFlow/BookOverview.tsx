@@ -1,3 +1,5 @@
+import {flowStageText,atlasPromptTitleById,atlasTopicText} from "./presentation";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, GitBranch, LibraryBig, Play, Square } from "lucide-react";
 import { relatedAtlasLocation, type AtlasLocation } from "./atlas/atlasTopics";
@@ -16,6 +18,7 @@ export function BookOverview({ enter, onOpenCatalog, openAtlas }: {
   onOpenCatalog: (prompt: { id: string; version: string }) => void;
   openAtlas: (location: AtlasLocation) => void;
 }) {
+  useUiTranslation("promptWorkbench");
   const [expanded, setExpanded] = useState(true);
   const layout = useMemo(() => layoutBookMap(stages, expanded), [expanded]);
   const [jump, setJump] = useState<{ scope: string } | null>(null);
@@ -91,39 +94,39 @@ export function BookOverview({ enter, onOpenCatalog, openAtlas }: {
 
   return <section ref={root} className="book-atlas" aria-labelledby="atlas-title">
     <header className="atlas-masthead">
-      <div><h2 id="atlas-title">从开书到<span>成稿</span></h2>
-        <p>{expanded ? "沿五个阶段读主线。左侧是独立创作工具，各阶段下方可点读相关提示词。" : "沿五个阶段读主线，展开分支可查看辅助步骤与相关提示词。"}</p></div>
+      <div><h2 id="atlas-title">{uiI18n.t("flowFromAnIdeaTo", {ns: "promptWorkbench"})}<span>{uiI18n.t("flowAFinishedManuscript", {ns: "promptWorkbench"})}</span></h2>
+        <p>{expanded ? uiI18n.t("flowFollowTheMainWorkflowThroughFiveStagesStandalone", {ns: "promptWorkbench"}) : uiI18n.t("flowFollowTheMainWorkflowThroughFiveStagesExpand", {ns: "promptWorkbench"})}</p></div>
       <div className="atlas-actions">
         <button type="button" ref={tourTrigger} className="atlas-play" onClick={tour.current ? (reading ? closeReader : closeTour) : startTour}>
           {tour.current ? <Square size={12} /> : <Play size={14} fill="currentColor" />}
-          {tour.current ? (reading ? "返回导览" : "退出导览") : "播放主线"}</button>
+          {tour.current ? (reading ? uiI18n.t("flowBackToTheTour", {ns: "promptWorkbench"}) : uiI18n.t("flowEndTour", {ns: "promptWorkbench"})) : uiI18n.t("flowPlayTheWorkflowTour", {ns: "promptWorkbench"})}</button>
         <button type="button" className="atlas-branches" aria-pressed={expanded} onClick={toggleBranches}>
-          <GitBranch size={15} />{expanded ? "收起分支" : "展开分支"}</button>
-        <button type="button" className="atlas-shortcut" onClick={() => read("draft")}>查看正文写作提示词<ArrowRight size={14} /></button>
-        <button type="button" className="atlas-shortcut" onClick={() => locateScope("tools")}><LibraryBig size={15} />独立创作工具</button>
+          <GitBranch size={15} />{expanded ? uiI18n.t("flowCollapseBranches", {ns: "promptWorkbench"}) : uiI18n.t("flowExpandBranches", {ns: "promptWorkbench"})}</button>
+        <button type="button" className="atlas-shortcut" onClick={() => read("draft")}>{uiI18n.t("flowReadTheManuscriptWritingPrompt", {ns: "promptWorkbench"})}<ArrowRight size={14} /></button>
+        <button type="button" className="atlas-shortcut" onClick={() => locateScope("tools")}><LibraryBig size={15} />{uiI18n.t("flowStandaloneWritingTools", {ns: "promptWorkbench"})}</button>
       </div>
     </header>
     <div className={`book-atlas-spread ${reading ? "reading" : ""} ${focused ? "focused" : ""} ${inspecting ? "inspecting" : ""}`}>
       <div className="book-map-pane">
         <BookMapCanvas layout={layout} selected={selected} touring={reading ? null : tour.current?.step.id ?? null} enter={enter} jump={jump}
           locateScope={locateScope} openScope={openScope} readReference={readReference} read={read} pause={tour.pause} />
-        {tour.current && !reading ? <TourDesk tour={tour} read={read} /> : <footer className="book-map-key" aria-label="连线图例">
-          <span><i />主流程</span>
-          {expanded && <span><i className="key-branch" />可选分支</span>}
-          {expanded && <span><i className="key-reference" />步骤与提示词</span>}
-          <span><i className="key-return" />逐章、逐卷循环</span>
-          <small>拖动平移 · 点选步骤或提示词追踪连线</small>
+        {tour.current && !reading ? <TourDesk tour={tour} read={read} /> : <footer className="book-map-key" aria-label={uiI18n.t("flowConnectionLegend", {ns: "promptWorkbench"})}>
+          <span><i />{uiI18n.t("flowMainWorkflow", {ns: "promptWorkbench"})}</span>
+          {expanded && <span><i className="key-branch" />{uiI18n.t("flowOptionalBranches", {ns: "promptWorkbench"})}</span>}
+          {expanded && <span><i className="key-reference" />{uiI18n.t("flowStepsAndPrompts", {ns: "promptWorkbench"})}</span>}
+          <span><i className="key-return" />{uiI18n.t("flowChapterAndVolumeLoops", {ns: "promptWorkbench"})}</span>
+          <small>{uiI18n.t("flowDragToPanSelectAStepOrPrompt", {ns: "promptWorkbench"})}</small>
         </footer>}
       </div>
       {entry && <div data-stage={entry.stage.id} className="book-map-reader">
-        <PromptReader key={entry.step.id} step={entry.step} stageTitle={entry.stage.title} next={entry.next}
+        <PromptReader key={entry.step.id} step={entry.step} stageTitle={flowStageText(entry.stage)} next={entry.next}
           openRelated={() => openPrompts(relatedAtlasLocation(entry.stage.id, entry.step.id))}
           go={read} onOpenCatalog={onOpenCatalog} focused={focused} toggleFocus={() => setFocused(value => !value)} backToMap={closeReader}>
           <PromptConnections id={entry.step.id} open={readReference} />
         </PromptReader>
       </div>}
       {reference && <div data-stage={reference.scope} className="book-map-reader">
-        <RegisteredAssetReader key={reference.id} id={reference.id} title={reference.title} topicTitle={reference.topic.title}
+        <RegisteredAssetReader key={reference.id} id={reference.id} title={atlasPromptTitleById(reference.id,reference.title)} topicTitle={atlasTopicText(reference.topic)}
           focused={focused} toggleFocus={() => setFocused(value => !value)} backToMap={closeReader} onOpenCatalog={onOpenCatalog}>
           <PromptConnections id={reference.id} open={read} />
         </RegisteredAssetReader>

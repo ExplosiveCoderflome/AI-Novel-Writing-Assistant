@@ -1,3 +1,4 @@
+import { i18n as uiI18n } from "../../i18n/index.ts";
 import type {
   StyleDetectionReport,
   StyleExtractionDraft,
@@ -80,22 +81,22 @@ export function getStyleProfileOriginLabel(
   profile: Pick<StyleProfile, "sourceRefId" | "sourceType">,
 ): string {
   if (isStarterStyleProfile(profile)) {
-    return "预置";
+    return uiI18n.t("presentation.preset", {ns: "writingFormula"});
   }
   if (profile.sourceRefId?.startsWith(AI_STYLE_BRIEF_SOURCE_PREFIX)) {
-    return "AI生成";
+    return uiI18n.t("presentation.aiGenerated", {ns: "writingFormula"});
   }
   if (profile.sourceType === "from_text") {
-    return "文本提取";
+    return uiI18n.t("presentation.extractedFromText", {ns: "writingFormula"});
   }
   if (profile.sourceType === "from_book_analysis") {
-    return "拆书生成";
+    return uiI18n.t("presentation.generatedFromBookAnalysis", {ns: "writingFormula"});
   }
   if (profile.sourceType === "from_knowledge_document") {
-    return "知识库原文";
+    return uiI18n.t("presentation.knowledgeBaseSource", {ns: "writingFormula"});
   }
   if (profile.sourceType === "from_current_work") {
-    return "当前作品";
+    return uiI18n.t("presentation.currentNovel", {ns: "writingFormula"});
   }
-  return "手动创建";
+  return uiI18n.t("presentation.createdManually", {ns: "writingFormula"});
 }

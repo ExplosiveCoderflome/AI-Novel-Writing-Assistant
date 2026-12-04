@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
@@ -71,6 +72,7 @@ export async function markTitleLibraryUsed(id: string) {
 }
 
 export async function generateTitleIdeas(payload: {
+  writingLanguage?: WritingLanguage;
   mode: TitleFactoryMode;
   brief?: string;
   referenceTitle?: string;

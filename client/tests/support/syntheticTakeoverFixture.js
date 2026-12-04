@@ -1,0 +1,42 @@
+// Synthetic API response for a ten-chapter plan with no prose or active run.
+export const syntheticTakeoverInput = {
+  selected: 10,
+  snapshot: null,
+  readiness: {
+    novelId: "synthetic-takeover",
+    novelTitle: "测试作品",
+    hasActiveTask: false,
+    snapshot: {
+      hasStoryMacroPlan: true,
+      hasBookContract: true,
+      hasWorldSetupPrepared: true,
+      characterCount: 1,
+      volumeCount: 1,
+      chapterCount: 10,
+      firstVolumeChapterCount: 10,
+      volumeChapterRanges: [{ volumeOrder: 1, startOrder: 1, endOrder: 10 }],
+      generatedChapterCount: 0,
+      approvedChapterCount: 0,
+    },
+    stages: [],
+    entrySteps: [{
+      step: "chapter",
+      label: "章节执行",
+      description: "测试章节执行入口",
+      available: true,
+      recommended: true,
+      status: "ready",
+      reason: "测试章节计划已就绪",
+      previews: [{
+        strategy: "continue_existing",
+        summary: "接口中文接管说明",
+        effectSummary: "继续测试章节计划",
+        effectiveStep: "chapter",
+        effectiveStage: "chapter_execution",
+        skipSteps: [],
+        impactNotes: [],
+      }],
+    }],
+    executableRange: { startOrder: 1, endOrder: 10, totalChapterCount: 10, nextChapterOrder: 1 },
+  },
+};

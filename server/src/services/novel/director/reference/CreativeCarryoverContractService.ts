@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import {
   BOOK_ANALYSIS_SECTIONS,
   type BookAnalysisSectionKey,
@@ -191,6 +192,7 @@ export class CreativeCarryoverContractService {
   }
 
   async generate(input: {
+    writingLanguage?: WritingLanguage;
     mode: CreativeCarryoverMode;
     bookAnalysisId: string;
     provider?: LLMProvider | string;
@@ -229,6 +231,7 @@ export class CreativeCarryoverContractService {
         sectionSummaries,
       },
       options: {
+        writingLanguage: input.writingLanguage,
         provider: input.provider,
         model: input.model,
         temperature: input.temperature ?? 0.45,

@@ -1,3 +1,6 @@
+import {formatConnectivityStatus} from "./models/routes/presentation";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatDateTime, presentUiFeedback, type UiFeedback } from "@/i18n";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,7 +24,6 @@ import ModelRouteFields from "./ModelRouteFields";
 import { MODEL_ROUTE_LABELS } from "./modelRouteLabels";
 import {
   buildRouteSavePayload,
-  formatConnectivityStatus,
   getPreferredModel,
   getProviderDisplayName,
   isSameRouteDraft,
@@ -35,6 +37,7 @@ import {
 import type { ModelRouteTaskType } from "@ai-novel/shared/types/novel";
 
 function RouteStatusDot({ state }: { state: ConnectivityState }) {
+  useUiTranslation("settingsPages");
   const colorClass = state === "healthy"
     ? "bg-emerald-500"
     : state === "failed"
@@ -47,8 +50,9 @@ function RouteStatusDot({ state }: { state: ConnectivityState }) {
 }
 
 export default function ModelRoutesPage() {
+  useUiTranslation("settingsPages");
   const queryClient = useQueryClient();
-  const [actionResult, setActionResult] = useState("");
+  const [actionResult, setActionResult] = useState<UiFeedback>("");
   const [routeDrafts, setRouteDrafts] = useState<Record<string, RouteDraft>>({});
   const [bulkDraft, setBulkDraft] = useState<RouteDraft | null>(null);
   const [structuredFallbackDraft, setStructuredFallbackDraft] = useState<StructuredFallbackDraft | null>(null);
@@ -87,10 +91,12 @@ export default function ModelRoutesPage() {
   const saveModelRouteMutation = useMutation({
     mutationFn: (payload: RouteSavePayload) => saveModelRoute(payload),
     onSuccess: async () => {
-      setActionResult("保存完成，这个任务会使用新路由。");
+      setActionResult({key:"settingsPages:routesSavedThisTaskWillUseTheNewRoute",fallback:"保存完成，这个任务会使用新路由。"});
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRoutes }),
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRouteConnectivity }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.settings.quickSetup }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.firstNovel }),
       ]);
     },
   });
@@ -101,10 +107,12 @@ export default function ModelRoutesPage() {
       return payloads.length;
     },
     onSuccess: async (count) => {
-      setActionResult(`保存完成，${count} 个任务会使用新路由。`);
+      setActionResult({key:"settingsPages:routesSavedTasksWillUseTheNewRoutes",params:{count},fallback:`保存完成，${count} 个任务会使用新路由。`});
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRoutes }),
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRouteConnectivity }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.settings.quickSetup }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.firstNovel }),
       ]);
     },
   });
@@ -112,7 +120,7 @@ export default function ModelRoutesPage() {
   const saveStructuredFallbackMutation = useMutation({
     mutationFn: (payload: Partial<StructuredFallbackSettings>) => saveStructuredFallbackConfig(payload),
     onSuccess: async () => {
-      setActionResult("结构化调用容错设置已保存。");
+      setActionResult({key:"settingsPages:routesStructuredRequestRecoverySettingsSaved",fallback:"结构化调用容错设置已保存。"});
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.structuredFallback }),
         queryClient.invalidateQueries({ queryKey: queryKeys.settings.modelRouteConnectivity }),
@@ -220,7 +228,7 @@ export default function ModelRoutesPage() {
 
   function applyBulkDraftToRoutes(targetTaskTypes: ModelRouteTaskType[]) {
     if (targetTaskTypes.length === 0) {
-      setActionResult("没有需要套用的任务。");
+      setActionResult({key:"settingsPages:routesNoTasksNeedTheseSettings",fallback:"没有需要套用的任务。"});
       return;
     }
     const draft = getBulkDraft();
@@ -231,7 +239,7 @@ export default function ModelRoutesPage() {
       });
       return next;
     });
-    setActionResult(`模型设置填入 ${targetTaskTypes.length} 个任务，保存后生效。`);
+    setActionResult({key:"settingsPages:routesModelSettingsFilledInForTasksSaveTo",params:{length:targetTaskTypes.length},fallback:`模型设置填入 ${targetTaskTypes.length} 个任务，保存后生效。`});
   }
 
   function getStructuredFallbackDraft(): StructuredFallbackDraft {
@@ -265,8 +273,8 @@ export default function ModelRoutesPage() {
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>连接检测</CardTitle>
-          <CardDescription>检测会向已保存的模型发送对话和结构化请求，可能消耗模型额度。</CardDescription>
+          <CardTitle>{uiI18n.t("routesConnectionCheck", {ns: "settingsPages"})}</CardTitle>
+          <CardDescription>{uiI18n.t("routesCheckingSendsChatAndStructuredRequestsToSaved", {ns: "settingsPages"})}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-2 text-sm text-muted-foreground">
@@ -282,17 +290,17 @@ export default function ModelRoutesPage() {
                         : "idle"}
                 />
                 {checkConnectivity.isPending
-                  ? "正在检测生效路由..."
+                  ? uiI18n.t("checkingActiveRoutes", {ns: "settingsPages"})
                   : connectivitySummary.total > 0
-                    ? `上次检测：${connectivitySummary.total} 条路由，健康 ${connectivitySummary.healthy}，异常 ${connectivitySummary.failed}`
-                    : modelRouteConnectivityQuery.isLoading || modelRoutesQuery.isLoading ? "正在读取上次检测结果…"
-                      : modelRouteConnectivityQuery.isError || modelRoutesQuery.isError ? "暂无可展示的检测结果" : "尚未执行模型兼容性检测"}
+                    ? uiI18n.t("routesLastCheckRoutesHealthyWithIssues", {ns: "settingsPages", total: uiTextValue((connectivitySummary.total), "template"), healthy: uiTextValue((connectivitySummary.healthy), "template"), failed: uiTextValue((connectivitySummary.failed), "template")})
+                    : modelRouteConnectivityQuery.isLoading || modelRoutesQuery.isLoading ? uiI18n.t("routesLoadingTheLastCheckResults", {ns: "settingsPages"})
+                      : modelRouteConnectivityQuery.isError || modelRoutesQuery.isError ? uiI18n.t("routesNoCheckResultsToDisplay", {ns: "settingsPages"}) : uiI18n.t("modelCompatibilityHasNotBeenChecked", {ns: "settingsPages"})}
               </span>
               {checkConnectivity.isError || modelRouteConnectivityQuery.isError ? <span role="alert" className="text-destructive">
-                {checkConnectivity.isError ? "本次检测未完成，请重新检测。" : "上次检测结果读取失败。"}
+                {checkConnectivity.isError ? uiI18n.t("routesThisCheckDidNotFinishRunItAgain", {ns: "settingsPages"}) : uiI18n.t("routesTheLastCheckResultsCouldNotBeLoaded", {ns: "settingsPages"})}
               </span> : null}
               {connectivitySummary.testedAt ? (
-                <span>检测时间：{new Date(connectivitySummary.testedAt).toLocaleString()}</span>
+                <span><UiText namespace="settingsPages" messageKey="checked" values={{value1: (formatDateTime(connectivitySummary.testedAt))}} /></span>
               ) : null}
             </div>
           </div>
@@ -303,13 +311,12 @@ export default function ModelRoutesPage() {
               disabled={checkConnectivity.isPending || !modelRoutesQuery.isSuccess}
             >
               <RefreshCw className={`h-4 w-4 ${checkConnectivity.isPending ? "animate-spin" : ""}`} />
-              {checkConnectivity.isPending ? "检测中…" : "检测连接"}
+              {checkConnectivity.isPending ? uiI18n.t("routesChecking", {ns: "settingsPages"}) : uiI18n.t("routesCheckConnections", {ns: "settingsPages"})}
             </Button>
             <Button asChild variant="outline">
               <Link to="/settings">
                 <ArrowLeft className="h-4 w-4" />
-                返回系统设置
-              </Link>
+                {uiI18n.t("backToSystemSettings", {ns: "settingsPages"})}</Link>
             </Button>
           </div>
         </CardContent>
@@ -319,11 +326,8 @@ export default function ModelRoutesPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <CopyCheck className="h-5 w-5" />
-            快速套用模型
-          </CardTitle>
-          <CardDescription>
-            先选一套模型，再填入多个任务；统一保存后，后续创作会按新路由执行。
-          </CardDescription>
+            {uiI18n.t("applyAModelToMultipleTasks", {ns: "settingsPages"})}</CardTitle>
+          <CardDescription>{uiI18n.t("chooseAModelConfigurationAndApplyItToMultiple", {ns: "settingsPages"})}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <ModelRouteFields
@@ -332,16 +336,14 @@ export default function ModelRoutesPage() {
             providerOptions={providerOptions}
             onPatch={patchBulkDraft}
             temperaturePlaceholder="0.7"
-            maxTokensPlaceholder="留空则使用系统默认"
-            modelEmptyText="这个服务商没有可选模型"
-            manualModelPlaceholder="也可以手动输入模型名"
+            maxTokensPlaceholder={uiI18n.t("routesLeaveBlankForTheSystemDefault",{ns:"settingsPages"})}
+            modelEmptyText={uiI18n.t("routesNoModelsAvailableForThisProvider",{ns:"settingsPages"})}
+            manualModelPlaceholder={uiI18n.t("routesYouCanAlsoEnterAModelName",{ns:"settingsPages"})}
             showProtocolFields={false}
           />
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-muted-foreground">
-              待保存任务 {dirtyTaskTypes.length} 个；检测异常任务 {failedTaskTypes.length} 个；空白路由 {emptyRouteTaskTypes.length} 个。
-            </div>
+            <div className="text-xs text-muted-foreground"><UiText namespace="settingsPages" messageKey="tasksWithUnsavedChangesTasksWithIssuesEmptyRoutes" values={{length: (dirtyTaskTypes.length), length2: (failedTaskTypes.length), length3: (emptyRouteTaskTypes.length)}} /></div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
@@ -351,8 +353,7 @@ export default function ModelRoutesPage() {
                 disabled={!routeBulkDraft.provider.trim() || !routeBulkDraft.model.trim() || taskTypes.length === 0}
               >
                 <CopyCheck className="h-4 w-4" />
-                套用到全部任务
-              </Button>
+                {uiI18n.t("applyToAllTasks", {ns: "settingsPages"})}</Button>
               <Button
                 type="button"
                 size="sm"
@@ -361,8 +362,7 @@ export default function ModelRoutesPage() {
                 disabled={!routeBulkDraft.provider.trim() || !routeBulkDraft.model.trim() || failedTaskTypes.length === 0}
               >
                 <CopyCheck className="h-4 w-4" />
-                套用到异常任务
-              </Button>
+                {uiI18n.t("applyToTasksWithIssues", {ns: "settingsPages"})}</Button>
               <Button
                 type="button"
                 size="sm"
@@ -371,8 +371,7 @@ export default function ModelRoutesPage() {
                 disabled={!routeBulkDraft.provider.trim() || !routeBulkDraft.model.trim() || emptyRouteTaskTypes.length === 0}
               >
                 <CopyCheck className="h-4 w-4" />
-                补齐空白任务
-              </Button>
+                {uiI18n.t("fillEmptyTaskRoutes", {ns: "settingsPages"})}</Button>
               <Button
                 type="button"
                 size="sm"
@@ -382,7 +381,7 @@ export default function ModelRoutesPage() {
                 disabled={isSavingRoutes || dirtyTaskTypes.length === 0}
               >
                 <Save className="h-4 w-4" />
-                {saveAllModelRoutesMutation.isPending ? "保存中..." : `保存全部修改${dirtyTaskTypes.length > 0 ? ` (${dirtyTaskTypes.length})` : ""}`}
+                {saveAllModelRoutesMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "settingsPages"}) : uiI18n.t("saveAllChanges", {ns: "settingsPages", value1: uiTextValue((dirtyTaskTypes.length > 0 ? ` (${dirtyTaskTypes.length})` : ""), "template")})}
               </Button>
             </div>
           </div>
@@ -391,18 +390,14 @@ export default function ModelRoutesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>结构化调用容错</CardTitle>
-          <CardDescription>
-            服务端繁忙、超时或连接中断时，会先按设置重试；仍未成功时可切换备用模型。
-          </CardDescription>
+          <CardTitle>{uiI18n.t("structuredRequestRecovery", {ns: "settingsPages"})}</CardTitle>
+          <CardDescription>{uiI18n.t("whenTheServerIsBusyARequestTimesOut", {ns: "settingsPages"})}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <label className="flex flex-wrap items-center justify-between gap-3">
             <span className="space-y-1">
-              <span className="block font-medium">服务端错误重试次数</span>
-              <span className="block text-sm text-muted-foreground">
-                0 表示不重试；每次重试都会重新发起一次模型调用，默认 1 次。
-              </span>
+              <span className="block font-medium">{uiI18n.t("retriesForServerErrors", {ns: "settingsPages"})}</span>
+              <span className="block text-sm text-muted-foreground">{uiI18n.t("useForNoRetriesEachRetryMakesAnotherModel", {ns: "settingsPages"})}</span>
             </span>
             <span className="flex items-center gap-2">
               <input
@@ -413,18 +408,16 @@ export default function ModelRoutesPage() {
                 value={fallbackDraft.retryCount}
                 onChange={(event) => patchStructuredFallbackDraft({ retryCount: event.target.value })}
                 className="h-9 w-20 rounded-md border border-input bg-background px-2 text-sm"
-                aria-label="服务端错误重试次数"
+                aria-label={uiI18n.t("retriesForServerErrors", {ns: "settingsPages"})}
               />
-              <span className="text-sm text-muted-foreground">次</span>
+              <span className="text-sm text-muted-foreground">{uiI18n.t("times", {ns: "settingsPages"})}</span>
             </span>
           </label>
 
           <div className="flex items-center justify-between gap-3">
             <div className="space-y-1">
-              <div className="font-medium">启用备用模型</div>
-              <div className="text-sm text-muted-foreground">
-                当前模型达到重试次数仍失败后，才会切到这套备用模型。
-              </div>
+              <div className="font-medium">{uiI18n.t("enableFallbackModel", {ns: "settingsPages"})}</div>
+              <div className="text-sm text-muted-foreground">{uiI18n.t("theFallbackModelIsUsedOnlyAfterTheCurrent", {ns: "settingsPages"})}</div>
             </div>
             <Switch
               checked={fallbackDraft.enabled}
@@ -438,9 +431,9 @@ export default function ModelRoutesPage() {
             providerOptions={providerOptions}
             onPatch={patchStructuredFallbackDraft}
             temperaturePlaceholder="0.2"
-            maxTokensPlaceholder="留空则使用系统默认"
-            modelEmptyText="这个服务商没有可选模型"
-            manualModelPlaceholder="也可以手动输入模型名"
+            maxTokensPlaceholder={uiI18n.t("routesLeaveBlankForTheSystemDefault",{ns:"settingsPages"})}
+            modelEmptyText={uiI18n.t("routesNoModelsAvailableForThisProvider",{ns:"settingsPages"})}
+            manualModelPlaceholder={uiI18n.t("routesYouCanAlsoEnterAModelName",{ns:"settingsPages"})}
           />
 
           <div className="flex items-center justify-end gap-2">
@@ -456,7 +449,7 @@ export default function ModelRoutesPage() {
               })}
               disabled={saveStructuredFallbackMutation.isPending || !fallbackDraft.provider.trim() || !fallbackDraft.model.trim()}
             >
-              {saveStructuredFallbackMutation.isPending ? "保存中..." : "保存容错设置"}
+              {saveStructuredFallbackMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "settingsPages"}) : uiI18n.t("saveRecoverySettings", {ns: "settingsPages"})}
             </Button>
           </div>
         </CardContent>
@@ -487,18 +480,18 @@ export default function ModelRoutesPage() {
                 <span className="inline-flex items-center gap-2 rounded-full border px-2 py-0.5 text-xs font-normal text-muted-foreground">
                   <RouteStatusDot state={connectivityState} />
                   {connectivityState === "healthy"
-                    ? "上次检测正常"
+                    ? uiI18n.t("routesLastCheckPassed", {ns: "settingsPages"})
                     : connectivityState === "failed"
-                      ? "上次检测异常"
+                      ? uiI18n.t("routesLastCheckFoundIssues", {ns: "settingsPages"})
                       : connectivityState === "checking"
-                        ? "检测中"
-                        : "未检测"}
+                        ? uiI18n.t("checking2", {ns: "settingsPages"})
+                        : uiI18n.t("notChecked", {ns: "settingsPages"})}
                 </span>
-                {isDirty ? <Badge variant="secondary">待保存</Badge> : null}
+                {isDirty ? <Badge variant="secondary">{uiI18n.t("unsaved", {ns: "settingsPages"})}</Badge> : null}
               </CardTitle>
               <CardDescription>
                 {label.description}
-                <span className="ml-2 text-xs">标识：{taskType}</span>
+                <span className="ml-2 text-xs"><UiText namespace="settingsPages" messageKey="id" values={{taskType: (taskType)}} /></span>
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -508,33 +501,28 @@ export default function ModelRoutesPage() {
                 providerOptions={providerOptions}
                 onPatch={(patch) => patchDraft(taskType, patch)}
                 temperaturePlaceholder="0.7"
-                maxTokensPlaceholder="留空则使用系统默认"
-                modelEmptyText="这个服务商没有可选模型"
-                manualModelPlaceholder="也可以手动输入模型名"
+                maxTokensPlaceholder={uiI18n.t("routesLeaveBlankForTheSystemDefault",{ns:"settingsPages"})}
+                modelEmptyText={uiI18n.t("routesNoModelsAvailableForThisProvider",{ns:"settingsPages"})}
+                manualModelPlaceholder={uiI18n.t("routesYouCanAlsoEnterAModelName",{ns:"settingsPages"})}
               />
 
               <div className="flex items-center justify-between gap-3">
                 <div className="space-y-1 text-xs text-muted-foreground">
-                  <div>{isDirty ? "表单改动保存后生效。" : `任务使用：${providerName}。`}</div>
+                  <div>{isDirty ? uiI18n.t("formChangesTakeEffectAfterSaving", {ns: "settingsPages"}) : uiI18n.t("taskProvider", {ns: "settingsPages", providerName: uiTextValue((providerName), "template")})}</div>
                   <div className="flex flex-wrap items-center gap-2">
                     <RouteStatusDot state={connectivityState} />
                     <span>{formatConnectivityStatus(connectivity)}</span>
                   </div>
                   {connectivity?.structured ? (
-                    <div>
-                      请求协议：{connectivity.structured.requestProtocol ?? connectivity.requestProtocol ?? "无"}，
-                      结构化策略：{connectivity.structured.strategy ?? "无"}，
-                      {connectivity.structured.reasoningForcedOff ? "会关闭 thinking" : "保留 thinking"}，
-                      {connectivity.structured.fallbackAvailable ? "备用模型可用" : "备用模型未启用"}
-                    </div>
+                    <div><UiText namespace="settingsPages" messageKey="protocolStructuredStrategy" values={{value1: (connectivity.structured.requestProtocol ?? connectivity.requestProtocol ?? uiI18n.t("none", {ns: "settingsPages"})), value2: (connectivity.structured.strategy ?? uiI18n.t("none", {ns: "settingsPages"})), value3: (connectivity.structured.reasoningForcedOff ? uiI18n.t("disableThinking", {ns: "settingsPages"}) : uiI18n.t("keepThinking", {ns: "settingsPages"})), value4: (connectivity.structured.fallbackAvailable ? uiI18n.t("fallbackModelAvailable", {ns: "settingsPages"}) : uiI18n.t("fallbackModelDisabled", {ns: "settingsPages"}))}} /></div>
                   ) : null}
-                  {connectivity && !matchesTest && !justCheckedDefault ? <div>上次检测针对当时的配置。保存修改后可再次检测。</div> : null}
+                  {connectivity && !matchesTest && !justCheckedDefault ? <div>{uiI18n.t("routesTheLastCheckUsedTheConfigurationSavedAt", {ns: "settingsPages"})}</div> : null}
                   {canUseRecommendation ? <div className="flex flex-wrap items-center gap-2">
-                    <span>建议协议 {recommendation.requestProtocol}，输出格式 {recommendation.structuredResponseFormat}。</span>
+                    <span><UiText namespace="settingsPages" messageKey="routesRecommendedProtocolOutputFormat" values={{requestProtocol: (recommendation.requestProtocol), structuredResponseFormat: (recommendation.structuredResponseFormat)}} /></span>
                     <Button type="button" variant="outline" size="sm" onClick={() => patchDraft(taskType, {
                       provider: connectivity!.provider, model: connectivity!.model, ...recommendation,
-                    })}>填入建议</Button>
-                    <span>点击「保存路由」后生效。</span>
+                    })}>{uiI18n.t("routesUseRecommendation", {ns: "settingsPages"})}</Button>
+                    <span>{uiI18n.t("routesSaveTheRouteToApplyIt", {ns: "settingsPages"})}</span>
                   </div> : null}
                 </div>
                 <Button
@@ -543,15 +531,14 @@ export default function ModelRoutesPage() {
                   disabled={isSavingRoutes || !draft.provider.trim() || !draft.model.trim()}
                 >
                   <Save className="h-4 w-4" />
-                  保存路由
-                </Button>
+                  {uiI18n.t("saveRoute", {ns: "settingsPages"})}</Button>
               </div>
             </CardContent>
           </Card>
         );
       })}
 
-      {actionResult ? <div className="text-sm text-muted-foreground">{actionResult}</div> : null}
+      {actionResult ? <div className="text-sm text-muted-foreground">{presentUiFeedback(actionResult)}</div> : null}
     </div>
   );
 }

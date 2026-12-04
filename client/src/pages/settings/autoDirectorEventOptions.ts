@@ -1,3 +1,4 @@
+import { i18n } from "../../i18n/runtime.ts";
 import type { AutoDirectorChannelSettings } from "@/api/settings";
 
 export interface AutoDirectorEventOption {
@@ -24,42 +25,14 @@ export interface AutoDirectorChannelDraft {
   };
 }
 
-export const AUTO_DIRECTOR_EVENT_OPTIONS: AutoDirectorEventOption[] = [
-  {
-    code: "auto_director.approval_required",
-    label: "自动继续待处理",
-    description: "自动导演卡在需要继续或确认的节点时通知你处理。",
-  },
-  {
-    code: "auto_director.auto_approved",
-    label: "AI 已自动通过",
-    description: "系统按审批授权通过检查点并继续执行时通知你。",
-  },
-  {
-    code: "auto_director.exception",
-    label: "运行异常",
-    description: "自动导演执行报错、失败或进入异常状态时通知你。",
-  },
-  {
-    code: "auto_director.recovered",
-    label: "异常恢复",
-    description: "之前异常的自动导演任务恢复执行时通知你。",
-  },
-  {
-    code: "auto_director.completed",
-    label: "执行完成",
-    description: "自动导演任务顺利完成当前阶段或整体流程时通知你。",
-  },
-  {
-    code: "auto_director.progress_changed",
-    label: "进度变化",
-    description: "自动导演跨阶段或关键进度变化时通知你。",
-  },
-];
+const events = ["approval_required", "auto_approved", "exception", "recovered", "completed", "progress_changed"] as const;
+export const AUTO_DIRECTOR_EVENT_OPTIONS: AutoDirectorEventOption[] = events.map(event => ({
+  code: `auto_director.${event}`,
+  get label() { return i18n.t(`modelManagement.events.${event}.label`, { ns: "settingsPages" }); },
+  get description() { return i18n.t(`modelManagement.events.${event}.description`, { ns: "settingsPages" }); },
+}));
 
-const AUTO_DIRECTOR_EVENT_LABEL_MAP = new Map(
-  AUTO_DIRECTOR_EVENT_OPTIONS.map((item) => [item.code, item.label]),
-);
+const optionsByCode = new Map(AUTO_DIRECTOR_EVENT_OPTIONS.map(option => [option.code, option]));
 
 export function buildAutoDirectorChannelDraft(
   settings?: AutoDirectorChannelSettings | null,
@@ -100,14 +73,10 @@ export function buildAutoDirectorChannelDraft(
 }
 
 export function summarizeSelectedAutoDirectorEvents(codes: string[]): string {
-  const labels = codes
-    .map((code) => AUTO_DIRECTOR_EVENT_LABEL_MAP.get(code))
-    .filter((label): label is string => Boolean(label));
-  if (labels.length === 0) {
-    return "未订阅事件";
-  }
-  if (labels.length <= 2) {
-    return labels.join("、");
-  }
-  return `${labels.slice(0, 2).join("、")} 等 ${labels.length} 项`;
+  const t = i18n.getFixedT(null, "settingsPages");
+  const labels = codes.map(code => optionsByCode.get(code)?.label).filter((label): label is string => Boolean(label));
+  if (!labels.length) return t("modelManagement.noEvents");
+  if (labels.length === 1) return labels[0];
+  const pair = t("modelManagement.eventPair", { first: labels[0], second: labels[1] });
+  return labels.length === 2 ? pair : t("modelManagement.eventSummary", { pair, count: labels.length });
 }

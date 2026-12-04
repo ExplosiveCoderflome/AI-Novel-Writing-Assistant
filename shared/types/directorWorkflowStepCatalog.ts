@@ -1,8 +1,9 @@
+import type {UiMessage} from "./api.js";
 import type {
   NovelWorkflowCheckpoint,
   NovelWorkflowMilestoneType,
   NovelWorkflowStage,
-} from "./novelWorkflow";
+} from "./novelWorkflow.js";
 import {
   WORKFLOW_CHECKPOINT_CATALOG,
   WORKFLOW_DISPLAY_STAGES,
@@ -161,21 +162,21 @@ export function getWorkflowCheckpointLabel(input: {
   status?: string | null;
   preferPausedLabel?: boolean;
   fallback?: string | null;
-}): string {
+}, presentation?:{labelUiMessage?:UiMessage}): string {
   const checkpoint = findWorkflowCheckpointCatalogEntry(input.checkpointType);
   if (!checkpoint) {
-    return input.fallback?.trim() || "暂无";
+    return input.fallback?.trim() || checkpointText("暂无", "none", presentation);
   }
   if (input.status === "waiting_approval" && checkpoint.waitingApprovalLabel) {
-    return checkpoint.waitingApprovalLabel;
+    return checkpointText(checkpoint.waitingApprovalLabel, checkpoint.checkpoint+".waitingApprovalLabel", presentation);
   }
   if (input.preferPausedLabel && checkpoint.pausedLabel) {
-    return checkpoint.pausedLabel;
+    return checkpointText(checkpoint.pausedLabel, checkpoint.checkpoint+".pausedLabel", presentation);
   }
   if (input.status && input.status !== "waiting_approval" && checkpoint.runningLabel) {
-    return checkpoint.runningLabel;
+    return checkpointText(checkpoint.runningLabel, checkpoint.checkpoint+".runningLabel", presentation);
   }
-  return checkpoint.label;
+  return checkpointText(checkpoint.label, checkpoint.checkpoint+".label", presentation);
 }
 
 export function resolveWorkflowApprovalPointForCheckpoint(
@@ -198,4 +199,9 @@ export function getWorkflowStepWriteContractRequirements(): Array<{
       mayModifyUserContent: entry.mayModifyUserContent,
       requiresPolicyAction: Boolean(entry.policyAction),
     }));
+}
+
+function checkpointText(raw:string,identity:string,presentation?:{labelUiMessage?:UiMessage}):string {
+  if(presentation)presentation.labelUiMessage={key:"directorMetadata:checkpoint."+identity};
+  return raw;
 }

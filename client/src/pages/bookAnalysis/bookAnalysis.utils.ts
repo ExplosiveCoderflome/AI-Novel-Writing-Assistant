@@ -1,24 +1,25 @@
 import type { BookAnalysisDetail, BookAnalysisSection, BookAnalysisStatus } from "@ai-novel/shared/types/bookAnalysis";
 import type { SectionDraft } from "./bookAnalysis.types";
+import { i18n, formatDateTime } from "../../i18n/index.ts";
 
 export function formatStatus(status: BookAnalysisStatus | BookAnalysisSection["status"]): string {
   switch (status) {
     case "draft":
-      return "草稿";
+      return i18n.t("presentation.statuses.draft", {ns:"bookAnalysis"});
     case "queued":
-      return "排队中";
+      return i18n.t("presentation.statuses.queued", {ns:"bookAnalysis"});
     case "running":
-      return "运行中";
+      return i18n.t("presentation.statuses.running", {ns:"bookAnalysis"});
     case "succeeded":
-      return "成功";
+      return i18n.t("presentation.statuses.succeeded", {ns:"bookAnalysis"});
     case "failed":
-      return "失败";
+      return i18n.t("presentation.statuses.failed", {ns:"bookAnalysis"});
     case "cancelled":
-      return "已取消";
+      return i18n.t("presentation.statuses.cancelled", {ns:"bookAnalysis"});
     case "archived":
-      return "已归档";
+      return i18n.t("presentation.statuses.archived", {ns:"bookAnalysis"});
     case "idle":
-      return "待处理";
+      return i18n.t("presentation.statuses.idle", {ns:"bookAnalysis"});
     default:
       return status;
   }
@@ -27,29 +28,25 @@ export function formatStatus(status: BookAnalysisStatus | BookAnalysisSection["s
 export function formatStage(stage?: string | null): string {
   switch (stage) {
     case "loading_cache":
-      return "查找可复用结果";
+      return i18n.t("presentation.stages.loading_cache", {ns:"bookAnalysis"});
     case "preparing_notes":
-      return "准备分析资料";
+      return i18n.t("presentation.stages.preparing_notes", {ns:"bookAnalysis"});
     case "generating_overview":
-      return "生成总览";
+      return i18n.t("presentation.stages.generating_overview", {ns:"bookAnalysis"});
     case "generating_sections":
-      return "生成拆书小节";
+      return i18n.t("presentation.stages.generating_sections", {ns:"bookAnalysis"});
     default:
-      return stage?.trim() || "暂无";
+      return stage?.trim() || i18n.t("presentation.unavailable", {ns:"bookAnalysis"});
   }
 }
 
-export const BOOK_ANALYSIS_BUDGET_EXCEEDED_CODE = "budget_exceeded";
-
-export function isBookAnalysisBudgetExceeded(lastError?: string | null): boolean {
-  return lastError?.includes(BOOK_ANALYSIS_BUDGET_EXCEEDED_CODE) ?? false;
-}
+export { BOOK_ANALYSIS_BUDGET_EXCEEDED_CODE, isBookAnalysisBudgetExceeded } from "./domain/analysisBudget.ts";
 
 export function formatDate(value?: string | null): string {
   if (!value) {
-    return "暂无";
+    return i18n.t("presentation.unavailable", {ns:"bookAnalysis"});
   }
-  return new Date(value).toLocaleString();
+  return formatDateTime(value);
 }
 
 export function syncDrafts(detail: BookAnalysisDetail): Record<string, SectionDraft> {

@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { presentErrorMessage, getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download, ImageIcon, Loader2, Mic2, Save, UserRound, Video } from "lucide-react";
@@ -69,18 +71,8 @@ function buildDraft(character: DramaCharacter): DramaCharacterAssetInput {
 }
 
 function assetCompleteness(draft: DramaCharacterAssetInput) {
-  const items = [
-    { key: "screenRole", label: "出镜功能", done: Boolean(draft.screenRole.trim()) },
-    { key: "audienceRead", label: "观众识别", done: Boolean(draft.audienceRead.trim()) },
-    { key: "visualAnchor", label: "造型锚点", done: Boolean(draft.visualAnchor.trim()) },
-    { key: "voiceAnchor", label: "表演锚点", done: Boolean(draft.voiceAnchor.trim()) },
-    { key: "lineRule", label: "台词规则", done: Boolean(draft.lineRule.trim()) },
-  ];
-  return {
-    items,
-    done: items.filter((item) => item.done).length,
-    total: items.length,
-  };
+  const fields = ["screenRole", "audienceRead", "visualAnchor", "voiceAnchor", "lineRule"] as const;
+  return { done: fields.filter(key => draft[key].trim()).length, total: fields.length };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -98,7 +90,8 @@ function CharacterImagesBlock(props: {
   character: DramaCharacter;
   onRefresh: () => void;
 }) {
-  const [sheet, setSheet] = useState<DramaCharacterPortraitData>(() =>
+  useUiTranslation("drama");
+  const [sheet, setSheet] = useState<DramaCharacterPortraitData & { missingResult?: true; requestError?: Error }>(() =>
     parsePortrait(props.character.portraitData),
   );
   const [busy, setBusy] = useState(false);
@@ -150,10 +143,10 @@ function CharacterImagesBlock(props: {
             selectedProvider || undefined,
             overrides,
           );
-          setSheet(result.data ?? { status: "error", error: "无结果" });
+          setSheet(result.data ?? { status: "error", missingResult: true });
           return result;
         } catch (error) {
-          setSheet({ status: "error", error: error instanceof Error ? error.message : "生成失败" });
+          setSheet({ status: "error", requestError: error instanceof Error ? error : undefined });
           throw error;
         } finally {
           setBusy(false);
@@ -171,8 +164,8 @@ function CharacterImagesBlock(props: {
       {/* 标题行 + Provider 选择器 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-sm font-medium">角色设计稿</p>
-          <p className="text-xs text-muted-foreground">面部特写 + 全身正/侧/背三视图 — 生成后锁定跨集视觉一致性</p>
+          <p className="text-sm font-medium">{uiI18n.t("characterDesignSheet", {ns: "drama"})}</p>
+          <p className="text-xs text-muted-foreground">{uiI18n.t("designSheetDescription", {ns: "drama"})}</p>
         </div>
         {imageProviders.length > 0 ? (
           <SelectControl
@@ -188,7 +181,7 @@ function CharacterImagesBlock(props: {
             ))}
           </SelectControl>
         ) : (
-          <span className="text-xs text-destructive">请先在设置中配置图片生成 Provider</span>
+          <span className="text-xs text-destructive">{uiI18n.t("configureImageProviderFirst", {ns: "drama"})}</span>
         )}
       </div>
 
@@ -197,7 +190,7 @@ function CharacterImagesBlock(props: {
         <a href={sheet.url} target="_blank" rel="noreferrer" className="block">
           <img
             src={sheet.url}
-            alt={`${props.character.name} 角色设计稿`}
+            alt={uiI18n.t("characterDesignSheetTitle", {ns: "drama", name: uiTextValue((props.character.name), "template")})}
             className="w-full rounded-md border object-contain shadow-sm"
             style={{ maxHeight: "240px" }}
           />
@@ -210,17 +203,17 @@ function CharacterImagesBlock(props: {
           {sheet.status === "generating" ? (
             <div className="flex flex-col items-center gap-2">
               <Loader2 className="h-6 w-6 animate-spin" />
-              <span className="text-xs">正在生成角色设计稿...</span>
+              <span className="text-xs">{uiI18n.t("generatingDesignSheet", {ns: "drama"})}</span>
             </div>
           ) : sheet.status === "error" ? (
             <div className="flex flex-col items-center gap-1 px-4 text-center">
               <ImageIcon className="h-5 w-5 text-destructive" />
-              <span className="text-xs text-destructive">{sheet.error ?? "生成失败"}</span>
+              <span className="text-xs text-destructive">{sheet.requestError ? presentErrorMessage(sheet.requestError) : sheet.error ?? uiI18n.t(sheet.missingResult ? "completion.portraitMissing" : "generationFailed", { ns: "drama" })}</span>
             </div>
           ) : (
             <div className="flex flex-col items-center gap-1">
               <ImageIcon className="h-6 w-6" />
-              <span className="text-xs">尚未生成</span>
+              <span className="text-xs">{uiI18n.t("notGeneratedYet", {ns: "drama"})}</span>
             </div>
           )}
         </div>
@@ -240,15 +233,15 @@ function CharacterImagesBlock(props: {
           ) : (
             <ImageIcon className="h-3.5 w-3.5" />
           )}
-          {sheet.status === "done" ? "重新生成设计稿" : "生成角色设计稿"}
+          {sheet.status === "done" ? uiI18n.t("regenerateDesignSheet", {ns: "drama"}) : uiI18n.t("generateCharacterDesignSheet", {ns: "drama"})}
         </Button>
         {sheet.status === "done" && (
           <>
             <Badge variant="outline">v{sheet.version ?? 1}</Badge>
-            <span className="text-xs text-muted-foreground">视频生成将自动引用此图作为角色参考</span>
+            <span className="text-xs text-muted-foreground">{uiI18n.t("videoUsesAsReference", {ns: "drama"})}</span>
           </>
         )}
-        {sheet.history?.length ? <Badge variant="secondary">{sheet.history.length} 个历史版本</Badge> : null}
+        {sheet.history?.length ? <Badge variant="secondary"><UiText namespace="drama" messageKey="historyVersionCount" values={{length: (sheet.history.length)}} /></Badge> : null}
       </div>
       <CharacterImageHistory history={sheet.history ?? []} />
     </div>
@@ -260,17 +253,18 @@ function formatLocalTime(value: string | undefined): string {
     return "";
   }
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(getLocale());
 }
 
 function CharacterImageHistory({ history }: { history: NonNullable<DramaCharacterPortraitData["history"]> }) {
+  useUiTranslation("drama");
   if (!history.length) {
     return null;
   }
   const items = [...history].sort((left, right) => right.version - left.version);
   return (
     <div className="rounded-md border border-dashed p-3 text-xs">
-      <div className="mb-2 font-medium">设计稿历史版本</div>
+      <div className="mb-2 font-medium">{uiI18n.t("designSheetHistory", {ns: "drama"})}</div>
       <div className="flex flex-wrap gap-2">
         {items.map((item) => {
           const label = `v${item.version}${item.provider ? ` · ${item.provider}` : ""}`;
@@ -304,6 +298,7 @@ function CharacterAssetEditor(props: {
   onSaveToLibrary: (character: DramaCharacter) => void;
   onRefreshCharacter: () => void;
 }) {
+  useUiTranslation("drama");
   const [draft, setDraft] = useState<DramaCharacterAssetInput>(() => buildDraft(props.character));
 
   useEffect(() => {
@@ -330,17 +325,15 @@ function CharacterAssetEditor(props: {
               <UserRound className="h-4 w-4" />
               {props.character.name}
             </CardTitle>
-            <CardDescription>{draft.screenRole || "先明确这个角色在短剧里的出镜功能。"}</CardDescription>
+            <CardDescription>{draft.screenRole || uiI18n.t("defineScreenFunctionHint", {ns: "drama"})}</CardDescription>
           </div>
-          <Badge variant={completeness.done >= 4 ? "default" : "secondary"}>
-            资产 {completeness.done}/{completeness.total}
-          </Badge>
+          <Badge variant={completeness.done >= 4 ? "default" : "secondary"}><UiText namespace="drama" messageKey="assetProgress" values={{done: (completeness.done), total: (completeness.total)}} /></Badge>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block space-y-1.5 text-sm">
-            <span className="font-medium">出镜名</span>
+            <span className="font-medium">{uiI18n.t("screenName", {ns: "drama"})}</span>
             <input
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
               value={draft.name}
@@ -348,22 +341,22 @@ function CharacterAssetEditor(props: {
             />
           </label>
           <label className="block space-y-1.5 text-sm">
-            <span className="font-medium">短剧功能</span>
+            <span className="font-medium">{uiI18n.t("dramaFunction", {ns: "drama"})}</span>
             <input
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
               value={draft.screenRole}
-              placeholder="主角 / 反派 / 阻力角色 / 助攻 / 情感对象"
+              placeholder={uiI18n.t("dramaFunctionPlaceholder", {ns: "drama"})}
               onChange={(event) => setDraft((current) => ({ ...current, screenRole: event.target.value }))}
             />
           </label>
         </div>
 
         <label className="block space-y-1.5 text-sm">
-          <span className="font-medium">观众一眼要看懂什么</span>
+          <span className="font-medium">{uiI18n.t("audienceTakeaway", {ns: "drama"})}</span>
           <textarea
             className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm"
             value={draft.audienceRead}
-            placeholder="例如：她表面低位受辱，但眼神始终冷静，观众要立刻相信她有反击底牌。"
+            placeholder={uiI18n.t("audienceTakeawayPlaceholder", {ns: "drama"})}
             onChange={(event) => setDraft((current) => ({ ...current, audienceRead: event.target.value }))}
           />
         </label>
@@ -372,45 +365,43 @@ function CharacterAssetEditor(props: {
           <label className="block space-y-1.5 text-sm">
             <span className="flex items-center gap-1 font-medium">
               <Video className="h-4 w-4" />
-              固定造型锚点
-            </span>
+              {uiI18n.t("fixedLookAnchors", {ns: "drama"})}</span>
             <textarea
               className="min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm"
               value={draft.visualAnchor}
-              placeholder="外貌、发型、服装、随身物、常用色彩；后续分镜和视频提示词会沿用。"
+              placeholder={uiI18n.t("lookAnchorsPlaceholder", {ns: "drama"})}
               onChange={(event) => setDraft((current) => ({ ...current, visualAnchor: event.target.value }))}
             />
           </label>
           <label className="block space-y-1.5 text-sm">
             <span className="flex items-center gap-1 font-medium">
               <Mic2 className="h-4 w-4" />
-              表演和声音锚点
-            </span>
+              {uiI18n.t("performanceVoiceAnchors", {ns: "drama"})}</span>
             <textarea
               className="min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm"
               value={draft.voiceAnchor}
-              placeholder="语速、音色、表情习惯、情绪爆发方式；用于台词和视频表演一致。"
+              placeholder={uiI18n.t("performanceVoicePlaceholder", {ns: "drama"})}
               onChange={(event) => setDraft((current) => ({ ...current, voiceAnchor: event.target.value }))}
             />
           </label>
         </div>
 
         <label className="block space-y-1.5 text-sm">
-          <span className="font-medium">台词规则</span>
+          <span className="font-medium">{uiI18n.t("dialogueRules", {ns: "drama"})}</span>
           <textarea
             className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm"
             value={draft.lineRule}
-            placeholder="例如：短句压迫、少解释、多反问；被羞辱时不急着辩解，反击时一句话落锤。"
+            placeholder={uiI18n.t("dialogueRulesPlaceholder", {ns: "drama"})}
             onChange={(event) => setDraft((current) => ({ ...current, lineRule: event.target.value }))}
           />
         </label>
 
         <label className="block space-y-1.5 text-sm">
-          <span className="font-medium">冲突关系和镜头搭配</span>
+          <span className="font-medium">{uiI18n.t("conflictAndShotPairing", {ns: "drama"})}</span>
           <textarea
             className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm"
             value={draft.relationMap}
-            placeholder="这个角色主要和谁对戏、压制谁、保护谁，适合怎样同框。"
+            placeholder={uiI18n.t("conflictPairingPlaceholder", {ns: "drama"})}
             onChange={(event) => setDraft((current) => ({ ...current, relationMap: event.target.value }))}
           />
         </label>
@@ -418,11 +409,8 @@ function CharacterAssetEditor(props: {
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" disabled={props.busy} onClick={() => props.onSave(props.character, draft)}>
             <Save className="h-4 w-4" />
-            保存角色资产
-          </Button>
-          <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={() => props.onSaveToLibrary(props.character)}>
-            保存到短剧角色库
-          </Button>
+            {uiI18n.t("saveCharacterAsset", {ns: "drama"})}</Button>
+          <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={() => props.onSaveToLibrary(props.character)}>{uiI18n.t("saveToDramaCharacterLibrary", {ns: "drama"})}</Button>
         </div>
 
         <CharacterImagesBlock
@@ -444,6 +432,7 @@ export function DramaCharactersPanel(props: {
   onImportFromLibrary: (libraryId: string) => void;
   onRefreshProject: () => void;
 }) {
+  useUiTranslation("drama");
   const characters = props.project.characters ?? [];
   const [selectedLibraryId, setSelectedLibraryId] = useState("");
 
@@ -451,8 +440,8 @@ export function DramaCharactersPanel(props: {
     <div className="space-y-4">
       <Card className="rounded-lg">
         <CardHeader>
-          <CardTitle className="text-lg">短剧角色资产</CardTitle>
-          <CardDescription>角色资产会进入台本、分镜和视频提示词，优先保证观众识别、造型一致和台词可拍。</CardDescription>
+          <CardTitle className="text-lg">{uiI18n.t("dramaCharacterAssets", {ns: "drama"})}</CardTitle>
+          <CardDescription>{uiI18n.t("characterAssetsDescription", {ns: "drama"})}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           <SelectControl
@@ -461,7 +450,7 @@ export function DramaCharactersPanel(props: {
             disabled={props.busy || props.library.length === 0}
             onChange={(event) => setSelectedLibraryId(event.target.value)}
           >
-            <option value="" disabled>{props.library.length > 0 ? "选择短剧角色资产" : "暂无可导入角色资产"}</option>
+            <option value="" disabled>{props.library.length > 0 ? uiI18n.t("selectDramaCharacterAsset", {ns: "drama"}) : uiI18n.t("noImportableCharacterAssets", {ns: "drama"})}</option>
             {props.library.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}{item.archetype ? ` · ${item.archetype}` : ""}
@@ -475,13 +464,12 @@ export function DramaCharactersPanel(props: {
             onClick={() => props.onImportFromLibrary(selectedLibraryId)}
           >
             <Download className="h-4 w-4" />
-            导入角色资产
-          </Button>
+            {uiI18n.t("importCharacterAsset", {ns: "drama"})}</Button>
         </CardContent>
       </Card>
 
       {characters.length === 0 ? (
-        <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">整理素材后会自动导入主要角色，再补齐造型、表演和台词锚点。</div>
+        <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">{uiI18n.t("autoImportAfterOrganizing", {ns: "drama"})}</div>
       ) : (
         <div className="grid gap-3 xl:grid-cols-2">
           {characters.map((character) => (

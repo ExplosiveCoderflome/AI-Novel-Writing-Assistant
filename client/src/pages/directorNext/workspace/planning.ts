@@ -4,10 +4,12 @@ import type { WorkspaceBook, WorkspaceChapter, Selection } from "./model";
 export interface PlannedChapter { plan?: VolumeChapterPlan; chapter?: WorkspaceChapter }
 
 /** Only display chapters actually assigned to this beat, preserving gaps in their numbering. */
-export function beatChapterLabel(chapters: readonly PlannedChapter[]): string {
+export function beatChapterLabel(chapters: readonly PlannedChapter[], display: {
+  pending?: string; separator?: string; rangeLabel?: (ranges: string) => string;
+} = {}): string {
   const orders = [...new Set(chapters.map(row => row.chapter?.order ?? row.plan?.chapterOrder)
     .filter((order): order is number => typeof order === "number" && Number.isSafeInteger(order) && order > 0))].sort((a, b) => a - b);
-  if (!orders.length) return "待拆章";
+  if (!orders.length) return display.pending ?? "待拆章";
   const ranges: string[] = [];
   let from = orders[0], to = from;
   for (const order of orders.slice(1)) {
@@ -16,7 +18,8 @@ export function beatChapterLabel(chapters: readonly PlannedChapter[]): string {
     from = to = order;
   }
   ranges.push(from === to ? String(from) : `${from}—${to}`);
-  return `第 ${ranges.join("、")} 章`;
+  const joined = ranges.join(display.separator ?? "、");
+  return display.rangeLabel ? display.rangeLabel(joined) : `第 ${joined} 章`;
 }
 
 export function chapterSelection(row: PlannedChapter): Selection {

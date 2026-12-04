@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { KnowledgeDocumentStatus } from "@ai-novel/shared/types/knowledge";
@@ -21,6 +23,7 @@ function formatDocumentKind(kind: "user_upload" | "analysis_published"): string 
 }
 
 export default function KnowledgeDocumentPicker(props: KnowledgeDocumentPickerProps) {
+  useUiTranslation("knowledge");
   const [keyword, setKeyword] = useState("");
 
   const documentsQuery = useQuery({
@@ -52,36 +55,30 @@ export default function KnowledgeDocumentPicker(props: KnowledgeDocumentPickerPr
             type="button"
             className={`rounded-md border px-3 py-1 text-sm ${isAuto ? "bg-accent" : ""}`}
             onClick={() => props.onChange(null)}
-          >
-            自动
-          </button>
+          >{uiI18n.t("autoOption", {ns: "knowledge"})}</button>
           <button
             type="button"
             className={`rounded-md border px-3 py-1 text-sm ${!isAuto ? "bg-accent" : ""}`}
             onClick={() => props.onChange(selectedIds)}
-          >
-            自定义
-          </button>
+          >{uiI18n.t("customOption", {ns: "knowledge"})}</button>
         </div>
       ) : null}
 
       {isAuto ? (
-        <div className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-          当前使用自动规则：若有实体绑定文档则优先使用绑定文档，否则回退到全部启用文档。
-        </div>
+        <div className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">{uiI18n.t("autoRuleDescription", {ns: "knowledge"})}</div>
       ) : (
         <>
           <Input
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
-            placeholder="搜索知识文档"
+            placeholder={uiI18n.t("searchKnowledgeDocuments", {ns: "knowledge"})}
           />
           <div className="max-h-64 space-y-2 overflow-auto rounded-md border p-2">
             {documentsQuery.isLoading ? (
-              <div className="text-sm text-muted-foreground">加载中...</div>
+              <div className="text-sm text-muted-foreground">{uiI18n.t("loadingEllipsis", {ns: "knowledge"})}</div>
             ) : null}
             {visibleDocuments.length === 0 && !documentsQuery.isLoading ? (
-              <div className="text-sm text-muted-foreground">没有可选文档。</div>
+              <div className="text-sm text-muted-foreground">{uiI18n.t("noSelectableDocuments", {ns: "knowledge"})}</div>
             ) : null}
             {visibleDocuments.map((item) => {
               const checked = selectedIds.includes(item.id);
@@ -116,18 +113,14 @@ export default function KnowledgeDocumentPicker(props: KnowledgeDocumentPickerPr
                         to={`/book-analysis?analysisId=${item.sourceAnalysisId}`}
                         className="text-xs text-primary hover:underline"
                         onClick={(event) => event.stopPropagation()}
-                      >
-                        查看来源拆书
-                      </Link>
+                      >{uiI18n.t("viewSourceBookAnalysis", {ns: "knowledge"})}</Link>
                     ) : null}
                   </div>
                 </label>
               );
             })}
           </div>
-          <div className="text-xs text-muted-foreground">
-            已选择 {selectedIds.length} 个文档。保持为空会显式关闭知识库检索。
-          </div>
+          <div className="text-xs text-muted-foreground"><UiText namespace="knowledge" messageKey="selectedDocumentsCount" values={{length: (selectedIds.length)}} /></div>
         </>
       )}
     </div>

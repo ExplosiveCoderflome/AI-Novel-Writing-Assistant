@@ -1,3 +1,6 @@
+import { formatNumber, localizeMessage } from "@/i18n";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {formatCacheTokens} from "./usage/presentation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -10,18 +13,18 @@ import { cn } from "@/lib/utils";
 
 function phaseLabel(phase: string): string {
   const labels: Record<string, string> = {
-    requesting: "正在连接",
-    streaming: "正在生成",
-    assembling: "正在整理",
-    validating: "正在检查",
-    repairing: "正在修复",
-    applying: "正在应用",
-    persisting: "正在保存",
-    completed: "已完成",
-    failed: "生成失败",
-    cancelled: "已取消",
+    requesting: uiI18n.t("presentation.connecting", {ns: "liveExecution"}),
+    streaming: uiI18n.t("presentation.generating", {ns: "liveExecution"}),
+    assembling: uiI18n.t("presentation.organizing", {ns: "liveExecution"}),
+    validating: uiI18n.t("presentation.checking", {ns: "liveExecution"}),
+    repairing: uiI18n.t("presentation.repairing", {ns: "liveExecution"}),
+    applying: uiI18n.t("presentation.applying", {ns: "liveExecution"}),
+    persisting: uiI18n.t("presentation.saving", {ns: "liveExecution"}),
+    completed: uiI18n.t("presentation.completed", {ns: "liveExecution"}),
+    failed: uiI18n.t("presentation.generationFailed", {ns: "liveExecution"}),
+    cancelled: uiI18n.t("presentation.cancelled", {ns: "liveExecution"}),
   };
-  return labels[phase] ?? "正在处理";
+  return labels[phase] ?? uiI18n.t("presentation.processing", {ns: "liveExecution"});
 }
 
 function isActive(phase: string): boolean {
@@ -34,13 +37,13 @@ function sessionId(session: LlmLiveSessionSnapshot): string {
 
 function durationLabel(durationMs: number): string {
   if (!Number.isFinite(durationMs)) {
-    return "未知";
+    return uiI18n.t("presentation.unknown", {ns: "liveExecution"});
   }
   const seconds = Math.max(0, durationMs) / 1_000;
   if (seconds < 60) {
-    return `${seconds.toFixed(1)} 秒`;
+    return uiI18n.t("presentation.seconds", {ns:"liveExecution",seconds:formatNumber(seconds,{minimumFractionDigits:1,maximumFractionDigits:1})});
   }
-  return `${Math.floor(seconds / 60)} 分 ${Math.floor(seconds % 60).toString().padStart(2, "0")} 秒`;
+  return uiI18n.t("presentation.minutesAndSeconds", {ns:"liveExecution",minutes:formatNumber(Math.floor(seconds/60)),seconds:formatNumber(Math.floor(seconds%60),{minimumIntegerDigits:2})});
 }
 
 function sessionDurationMs(session: LlmLiveSessionSnapshot, nowMs: number): number {
@@ -56,29 +59,32 @@ function SessionModelRoute({
   session: LlmLiveSessionSnapshot;
   className?: string;
 }) {
-  const provider = session.context.provider?.trim() || "未记录";
-  const model = session.context.model?.trim() || "未记录";
+  useUiTranslation("liveExecution");
+  const provider = session.context.provider?.trim() || uiI18n.t("presentation.notRecorded", {ns: "liveExecution"});
+  const model = session.context.model?.trim() || uiI18n.t("presentation.notRecorded", {ns: "liveExecution"});
   return (
     <span
       className={cn("block truncate text-[10px] text-emerald-100/55", className)}
-      title={`本次调用：厂商 ${provider}，模型 ${model}`}
+      title={uiI18n.t("callProviderModel", {ns: "liveExecution", provider: uiTextValue((provider), "template"), model: uiTextValue((model), "template")})}
     >
-      厂商 <span className="text-emerald-100/80">{provider}</span>
+      {(uiI18n.t("providerLabel", {ns: "liveExecution"}) + " ")}<span className="text-emerald-100/80">{provider}</span>
       <span className="px-1 text-emerald-400/45">·</span>
-      模型 <span className="text-emerald-100/80">{model}</span>
+      {(uiI18n.t("modelLabel", {ns: "liveExecution"}) + " ")}<span className="text-emerald-100/80">{model}</span>
     </span>
   );
 }
 
 function SessionCacheMetrics({session}:{session:LlmLiveSessionSnapshot}) {
+  useUiTranslation("liveExecution");
  const cache=session.tokenUsage?.inputCache;
  return <span className="flex flex-col tabular-nums">
- <span>缓存命中 Tokens {formatCacheTokens(cache?.cacheHitTokens,session.phase,cache?.cacheUsageStatus)}</span>
- <span>缓存未命中 Tokens {formatCacheTokens(cache?.cacheMissTokens,session.phase,cache?.cacheUsageStatus)}</span>
+ <span><UiText namespace="liveExecution" messageKey="cacheHitTokens" values={{value1: (formatCacheTokens(cache?.cacheHitTokens,session.phase,cache?.cacheUsageStatus))}} /></span>
+ <span><UiText namespace="liveExecution" messageKey="cacheMissTokens" values={{value1: (formatCacheTokens(cache?.cacheMissTokens,session.phase,cache?.cacheUsageStatus))}} /></span>
  </span>;
 }
 
 function SessionMetrics({ session, nowMs }: { session: LlmLiveSessionSnapshot; nowMs: number }) {
+  useUiTranslation("liveExecution");
   const firstResponseMs = session.firstResponseAt
     ? Date.parse(session.firstResponseAt) - Date.parse(session.startedAt)
     : null;
@@ -86,18 +92,18 @@ function SessionMetrics({ session, nowMs }: { session: LlmLiveSessionSnapshot; n
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-emerald-100/55">
       <SessionCacheMetrics session={session}/>
-      <span>总耗时 {durationLabel(sessionDurationMs(session, nowMs))}</span>
-      <span>首返 {firstResponseMs === null ? (isActive(session.phase) ? "等待中" : "未返回") : durationLabel(firstResponseMs)}</span>
+      <span><UiText namespace="liveExecution" messageKey="totalDuration" values={{value1: (durationLabel(sessionDurationMs(session, nowMs)))}} /></span>
+      <span><UiText namespace="liveExecution" messageKey="firstResponseMetric" values={{value1: (firstResponseMs === null ? (isActive(session.phase) ? uiI18n.t("waitingStatus", {ns: "liveExecution"}) : uiI18n.t("notReturnedStatus", {ns: "liveExecution"})) : durationLabel(firstResponseMs))}} /></span>
       {usage ? (
-        <span className="flex flex-col tabular-nums" title="思考 Token 通常包含在输出 Token 中">
-          <span>输入 Token {usage.promptTokens.toLocaleString()}</span>
-          <span>输出 Token {usage.completionTokens.toLocaleString()}</span>
-          <span>思考 {usage.reasoningTokens?.toLocaleString() ?? "未提供"} · 合计 {usage.totalTokens.toLocaleString()}</span>
+        <span className="flex flex-col tabular-nums" title={uiI18n.t("reasoningTokensNote", {ns: "liveExecution"})}>
+          <span><UiText namespace="liveExecution" messageKey="inputTokens" values={{value1: (formatNumber(usage.promptTokens))}} /></span>
+          <span><UiText namespace="liveExecution" messageKey="outputTokens" values={{value1: (formatNumber(usage.completionTokens))}} /></span>
+          <span><UiText namespace="liveExecution" messageKey="reasoningAndTotalUsage" values={{value1: (usage.reasoningTokens == null ? uiI18n.t("notProvidedStatus", {ns:"liveExecution"}) : formatNumber(usage.reasoningTokens)), value2: (formatNumber(usage.totalTokens))}} /></span>
         </span>
       ) : (
         <span className="flex flex-col">
-          <span>输入 Token {isActive(session.phase) ? "统计中" : "未返回"}</span>
-          <span>输出 Token {isActive(session.phase) ? "统计中" : "未返回"}</span>
+          <span><UiText namespace="liveExecution" messageKey="inputTokens" values={{value1: (isActive(session.phase) ? uiI18n.t("countingStatus", {ns: "liveExecution"}) : uiI18n.t("notReturnedStatus", {ns: "liveExecution"}))}} /></span>
+          <span><UiText namespace="liveExecution" messageKey="outputTokens" values={{value1: (isActive(session.phase) ? uiI18n.t("countingStatus", {ns: "liveExecution"}) : uiI18n.t("notReturnedStatus", {ns: "liveExecution"}))}} /></span>
         </span>
       )}
     </div>
@@ -112,6 +118,7 @@ interface LiveExecutionDialogProps {
 }
 
 export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
+  useUiTranslation("liveExecution");
   const [open, setOpen] = useState(false);
   const [briefMode, setBriefMode] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
@@ -138,7 +145,7 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
   const latestSessionId = latestSession ? sessionId(latestSession) : null;
   const latestPreview = latestSession?.preview
     ? latestSession.preview.slice(-1200)
-    : "等待模型开始返回内容…";
+    : uiI18n.t("presentation.waitingForTheModelToReturnContent", {ns: "liveExecution"});
   const activeCount = sessions.filter((session) => isActive(session.phase)).length;
 
   useEffect(() => {
@@ -274,13 +281,13 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
           props.className,
         )}
         onClick={() => handleOpenChange(true)}
-        title="查看 AI 创作实况"
+        title={uiI18n.t("viewLiveAiCreation", {ns: "liveExecution"})}
       >
         <Radio className={activeCount > 0 ? "mr-1.5 h-3.5 w-3.5 animate-pulse text-primary" : "mr-1.5 h-3.5 w-3.5"} aria-hidden="true" />
-        {!props.compact ? <span className="hidden sm:inline">AI 实况</span> : null}
+        {!props.compact ? <span className="hidden sm:inline">{uiI18n.t("aiLiveLabel", {ns: "liveExecution"})}</span> : null}
         {activeCount > 0 ? (
-          <Badge className="ml-1.5 h-5 min-w-5 px-1.5 text-[10px]" aria-label={`${activeCount} 项 AI 生成正在进行`}>
-            {activeCount}
+          <Badge className="ml-1.5 h-5 min-w-5 px-1.5 text-[10px]" aria-label={uiI18n.t("presentation.activeGenerations", {ns:"liveExecution",count:activeCount,quantity:formatNumber(activeCount)})}>
+            {formatNumber(activeCount)}
           </Badge>
         ) : null}
       </Button>
@@ -332,18 +339,16 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
             >
               <GripHorizontal className="mt-1 h-4 w-4 shrink-0 text-emerald-400/80" aria-hidden="true" />
               <div className="min-w-0 flex-1">
-                <DialogPrimitive.Title className="font-mono text-sm font-semibold tracking-wide text-emerald-100">AI 创作实况 / LIVE LOG</DialogPrimitive.Title>
+                <DialogPrimitive.Title className="font-mono text-sm font-semibold tracking-wide text-emerald-100">{uiI18n.t("liveLogTitle", {ns: "liveExecution"})}</DialogPrimitive.Title>
                 <DialogPrimitive.Description
                   id="live-execution-description"
                   className={cn("mt-1 text-xs leading-5 text-emerald-100/65", briefMode && "sr-only")}
-                >
-                  每次调用独立显示。新调用会自动聚焦，已完成调用会收起；清空只影响当前窗口。
-                </DialogPrimitive.Description>
+                >{uiI18n.t("liveLogDescription", {ns: "liveExecution"})}</DialogPrimitive.Description>
               </div>
               <Badge variant="outline" className="shrink-0 border-emerald-400/50 bg-emerald-400/10 font-mono text-emerald-200">
                 {!connected
-                  ? connectionState === "reconnecting" ? "连接中断 · 自动重连中" : "正在连接"
-                  : activeCount > 0 ? `${activeCount} 项进行中` : "等待生成"}
+                  ? connectionState === "reconnecting" ? uiI18n.t("reconnectingStatus", {ns: "liveExecution"}) : uiI18n.t("connectingStatus", {ns: "liveExecution"})
+                  : activeCount > 0 ? uiI18n.t("presentation.activeCalls", {ns:"liveExecution",count:activeCount,quantity:formatNumber(activeCount)}) : uiI18n.t("waitingForGeneration", {ns: "liveExecution"})}
               </Badge>
               <Button
                 type="button"
@@ -354,11 +359,11 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
                 onPointerDown={(event) => event.stopPropagation()}
                 onPointerMove={(event) => event.stopPropagation()}
                 onPointerUp={(event) => event.stopPropagation()}
-                aria-label={briefMode ? "切换到详细模式" : "切换到简略模式"}
-                title={briefMode ? "查看全部调用" : "只看最新输出"}
+                aria-label={briefMode ? uiI18n.t("switchToDetailedMode", {ns: "liveExecution"}) : uiI18n.t("switchToBriefMode", {ns: "liveExecution"})}
+                title={briefMode ? uiI18n.t("viewAllCalls", {ns: "liveExecution"}) : uiI18n.t("viewLatestOutputOnly", {ns: "liveExecution"})}
               >
                 {briefMode ? <Maximize2 className="h-3.5 w-3.5" /> : <Minimize2 className="h-3.5 w-3.5" />}
-                {briefMode ? "详细" : "简略"}
+                {briefMode ? uiI18n.t("detailedLabel", {ns: "liveExecution"}) : uiI18n.t("briefLabel", {ns: "liveExecution"})}
               </Button>
               <Button
                 type="button"
@@ -369,8 +374,8 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
                 onPointerDown={(event) => event.stopPropagation()}
                 onPointerMove={(event) => event.stopPropagation()}
                 onPointerUp={(event) => event.stopPropagation()}
-                aria-label={fullScreen ? "退出全屏" : "全屏显示"}
-                title={fullScreen ? "退出全屏" : "全屏显示"}
+                aria-label={fullScreen ? uiI18n.t("exitFullscreen", {ns: "liveExecution"}) : uiI18n.t("enterFullscreen", {ns: "liveExecution"})}
+                title={fullScreen ? uiI18n.t("exitFullscreen", {ns: "liveExecution"}) : uiI18n.t("enterFullscreen", {ns: "liveExecution"})}
               >
                 {fullScreen ? <Shrink className="h-4 w-4" /> : <Expand className="h-4 w-4" />}
               </Button>
@@ -386,8 +391,7 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
                 onPointerUp={(event) => event.stopPropagation()}
               >
                 <Eraser className="h-3.5 w-3.5" />
-                清空前台
-              </Button>
+                {uiI18n.t("clearForeground", {ns: "liveExecution"})}</Button>
               ) : null}
               <DialogPrimitive.Close asChild>
                 <Button
@@ -395,7 +399,7 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
                   variant="ghost"
                   size="icon"
                   className="-mr-1 -mt-1 h-8 w-8 shrink-0 text-emerald-100 hover:bg-emerald-400/10 hover:text-emerald-50"
-                  aria-label="关闭 AI 创作实况"
+                  aria-label={uiI18n.t("closeLiveAiCreation", {ns: "liveExecution"})}
                   onPointerDown={(event) => event.stopPropagation()}
                   onPointerMove={(event) => event.stopPropagation()}
                   onPointerUp={(event) => event.stopPropagation()}
@@ -422,17 +426,17 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
                 <section ref={latestSessionRef} className="min-h-full">
                   <div className="mb-1.5 flex items-center gap-2 text-[11px]">
                     <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", isActive(latestSession.phase) ? "animate-pulse bg-emerald-300" : "bg-emerald-500/60")} />
-                    <span className="min-w-0 flex-1 truncate font-semibold text-emerald-50">{latestSession.context.label}</span>
+                    <span className="min-w-0 flex-1 truncate font-semibold text-emerald-50">{localizeMessage(latestSession.context.labelUiMessage,latestSession.context.label)}</span>
                     <span className="shrink-0 text-emerald-100/55">{phaseLabel(latestSession.phase)}</span>
                   </div>
-                  <div className="mb-1 truncate text-[11px] text-emerald-100/45">{latestSession.phaseMessage}</div>
+                  <div className="mb-1 truncate text-[11px] text-emerald-100/45">{localizeMessage(latestSession.phaseUiMessage,latestSession.phaseMessage)}</div>
                   <SessionModelRoute session={latestSession} className="mb-1" />
                   <SessionMetrics session={latestSession} nowMs={nowMs} />
                   {latestSession.reasoning ? (
                     <>
-                      <div className="mt-2 text-[11px] font-semibold text-amber-200/80">思考过程</div>
+                      <div className="mt-2 text-[11px] font-semibold text-amber-200/80">{uiI18n.t("reasoningProcess", {ns: "liveExecution"})}</div>
                       <pre className="m-0 whitespace-pre-wrap break-words text-amber-100/80">{latestSession.reasoning}</pre>
-                      <div className="mt-2 text-[11px] font-semibold text-emerald-200/80">生成内容</div>
+                      <div className="mt-2 text-[11px] font-semibold text-emerald-200/80">{uiI18n.t("generatedContent", {ns: "liveExecution"})}</div>
                     </>
                   ) : null}
                   <pre className="m-0 whitespace-pre-wrap break-words text-emerald-100/90">{latestPreview}</pre>
@@ -460,15 +464,15 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
                         >
                           {collapsed ? <ChevronRight className="h-4 w-4 shrink-0 text-emerald-300" /> : <ChevronDown className="h-4 w-4 shrink-0 text-emerald-300" />}
                           <div className="min-w-0 flex-1">
-                            <span className="block truncate font-semibold text-emerald-50">{session.context.label}</span>
+                            <span className="block truncate font-semibold text-emerald-50">{localizeMessage(session.context.labelUiMessage,session.context.label)}</span>
                             <SessionModelRoute session={session} className="mt-0.5" />
                           </div>
                           <span className="shrink-0 text-[11px] text-emerald-100/55">
                             {durationLabel(sessionDurationMs(session, nowMs))}
                           </span>
                           <span className="flex min-w-0 flex-col break-words text-[10px] leading-4 text-emerald-100/65 tabular-nums">
-                            <span>输入 Token {session.tokenUsage?.promptTokens.toLocaleString() ?? (active ? "统计中" : "未返回")}</span>
-                            <span>输出 Token {session.tokenUsage?.completionTokens.toLocaleString() ?? (active ? "统计中" : "未返回")}</span>
+                            <span><UiText namespace="liveExecution" messageKey="inputTokens" values={{value1: (session.tokenUsage ? formatNumber(session.tokenUsage.promptTokens) : (active ? uiI18n.t("countingStatus", {ns:"liveExecution"}) : uiI18n.t("notReturnedStatus", {ns:"liveExecution"})))}} /></span>
+                            <span><UiText namespace="liveExecution" messageKey="outputTokens" values={{value1: (session.tokenUsage ? formatNumber(session.tokenUsage.completionTokens) : (active ? uiI18n.t("countingStatus", {ns:"liveExecution"}) : uiI18n.t("notReturnedStatus", {ns:"liveExecution"})))}} /></span>
                             <SessionCacheMetrics session={session}/>
                           </span>
                           <span className={cn("shrink-0 rounded border px-1.5 py-0.5 text-[10px]", active ? "border-emerald-400/45 text-emerald-200" : "border-emerald-400/20 text-emerald-100/65")}>
@@ -478,7 +482,7 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
                         {!collapsed ? (
                           <div className="border-t border-emerald-400/15 px-3 py-2">
                             <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                              <span className="text-[11px] text-emerald-100/60">{session.phaseMessage}</span>
+                              <span className="text-[11px] text-emerald-100/60">{localizeMessage(session.phaseUiMessage,session.phaseMessage)}</span>
                               <SessionModelRoute session={session} className="max-w-full" />
                             </div>
                             <div className="mb-2"><SessionMetrics session={session} nowMs={nowMs} /></div>
@@ -486,7 +490,7 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
                               <div className="mb-2">
                                 <button type="button" className="inline-flex items-center gap-1.5 text-[11px] text-emerald-200/80 hover:text-emerald-50" onClick={() => togglePrompt(interactionId)}>
                                   <Clipboard className="h-3 w-3" />
-                                  {promptSessionIds.has(interactionId) ? "收起发送 Prompt" : "查看发送 Prompt"}
+                                  {promptSessionIds.has(interactionId) ? uiI18n.t("collapseSentPrompt", {ns: "liveExecution"}) : uiI18n.t("viewSentPrompt", {ns: "liveExecution"})}
                                 </button>
                                 {promptSessionIds.has(interactionId) ? (
                                   <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-emerald-400/20 bg-black/20 p-2 text-[11px] leading-5 text-emerald-100/85">{session.context.promptText}</pre>
@@ -495,14 +499,12 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
                             ) : null}
                             {session.reasoning ? (
                               <div className="mb-3 border-l-2 border-amber-300/35 pl-3">
-                                <div className="mb-1 text-[11px] font-semibold text-amber-200/80">
-                                  思考过程 · {session.totalReasoningChars.toLocaleString()} 字符
-                                </div>
+                                <div className="mb-1 text-[11px] font-semibold text-amber-200/80"><UiText namespace="liveExecution" messageKey="presentation.reasoningCharacters" count={session.totalReasoningChars} values={{quantity:formatNumber(session.totalReasoningChars)}} /></div>
                                 <pre className="m-0 whitespace-pre-wrap break-words text-amber-100/80">{session.reasoning}</pre>
                               </div>
                             ) : null}
-                            {session.reasoning ? <div className="mb-1 text-[11px] font-semibold text-emerald-200/80">生成内容</div> : null}
-                            <pre className="m-0 whitespace-pre-wrap break-words text-emerald-100">{session.preview || "等待模型开始返回内容…"}</pre>
+                            {session.reasoning ? <div className="mb-1 text-[11px] font-semibold text-emerald-200/80">{uiI18n.t("generatedContent", {ns: "liveExecution"})}</div> : null}
+                            <pre className="m-0 whitespace-pre-wrap break-words text-emerald-100">{session.preview || uiI18n.t("presentation.waitingForTheModelToReturnContent", {ns: "liveExecution"})}</pre>
                           </div>
                         ) : null}
                       </section>
@@ -511,7 +513,7 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
                 </div>
               ) : (
                 <div className="text-emerald-200/65">
-                  {connected ? "前台日志已清空，等待新的 AI 生成开始…" : "正在连接 AI 实况服务…"}
+                  {connected ? uiI18n.t("foregroundCleared", {ns: "liveExecution"}) : uiI18n.t("connectingLiveService", {ns: "liveExecution"})}
                 </div>
               )}
             </div>
@@ -520,11 +522,9 @@ export default function LiveExecutionDialog(props: LiveExecutionDialogProps) {
               "flex shrink-0 items-center justify-between gap-3 border-t border-emerald-400/25 bg-[#0d1714] px-3 text-xs text-emerald-100/65",
               briefMode ? "py-1.5" : "py-2",
             )}>
-              <span>{followingLatest ? "正在跟随最新输出" : "已停留在当前阅读位置"}</span>
+              <span>{followingLatest ? uiI18n.t("followingLatestOutput", {ns: "liveExecution"}) : uiI18n.t("pausedAtReadingPosition", {ns: "liveExecution"})}</span>
               {!briefMode ? (
-                <Button type="button" size="sm" variant="ghost" className="h-7 px-2 font-mono text-xs text-emerald-200 hover:bg-emerald-400/10 hover:text-emerald-50" onClick={scrollToLatest}>
-                  回到最新输出
-                </Button>
+                <Button type="button" size="sm" variant="ghost" className="h-7 px-2 font-mono text-xs text-emerald-200 hover:bg-emerald-400/10 hover:text-emerald-50" onClick={scrollToLatest}>{uiI18n.t("backToLatestOutput", {ns: "liveExecution"})}</Button>
               ) : (
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-emerald-300/60">Live</span>
               )}

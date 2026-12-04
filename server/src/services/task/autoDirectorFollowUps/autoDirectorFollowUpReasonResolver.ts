@@ -1,3 +1,4 @@
+import type { TaskUiMessages } from "@ai-novel/shared/types/task";
 import type {
   AutoDirectorAction,
   AutoDirectorActionCode,
@@ -32,6 +33,7 @@ const REASON_LABELS: Record<AutoDirectorFollowUpReason, string> = {
 function mutationAction(input: {
   code: AutoDirectorMutationActionCode;
   label: string;
+  labelUiMessage?: AutoDirectorAction["labelUiMessage"];
   riskLevel: AutoDirectorAction["riskLevel"];
   requiresConfirm: boolean;
 }): AutoDirectorAction {
@@ -39,6 +41,7 @@ function mutationAction(input: {
     code: input.code,
     kind: "mutation",
     label: input.label,
+    labelUiMessage: input.labelUiMessage,
     riskLevel: input.riskLevel,
     requiresConfirm: input.requiresConfirm,
   };
@@ -47,6 +50,7 @@ function mutationAction(input: {
 function navigationAction(input: {
   code: Extract<AutoDirectorActionCode, "go_replan" | "go_candidate_selection" | "open_detail" | "open_follow_up_center">;
   label: string;
+  labelUiMessage?: AutoDirectorAction["labelUiMessage"];
   riskLevel?: AutoDirectorAction["riskLevel"];
   requiresConfirm?: boolean;
 }): AutoDirectorAction {
@@ -54,13 +58,18 @@ function navigationAction(input: {
     code: input.code,
     kind: "navigation",
     label: input.label,
+    labelUiMessage: input.labelUiMessage,
     riskLevel: input.riskLevel ?? "low",
     requiresConfirm: input.requiresConfirm ?? false,
   };
 }
 
-function getContinueLabel(input: AutoDirectorFollowUpResolverInput, fallback: string): string {
-  return buildWorkflowResumeAction(input.status, input.checkpointType ?? null, input.executionScopeLabel) ?? fallback;
+function getContinueLabel(input: AutoDirectorFollowUpResolverInput, fallback: string, fallbackKey: string) {
+  const messages: TaskUiMessages = {};
+  const label = buildWorkflowResumeAction(input.status, input.checkpointType ?? null, input.executionScopeLabel, undefined, messages);
+  return label ? { label, labelUiMessage: messages.resumeAction } : {
+    label: fallback, labelUiMessage: { key: `autoDirectorFollowUps:presentation.action.${fallbackKey}` },
+  };
 }
 
 function finalizeResolvedReason(input: {
@@ -75,6 +84,7 @@ function finalizeResolvedReason(input: {
   return {
     reason: input.reason,
     reasonLabel: REASON_LABELS[input.reason],
+    reasonLabelUiMessage: { key: `autoDirectorFollowUps:presentation.reason.${input.reason}` },
     priority: input.priority,
     availableActions: input.availableActions,
     batchActionCodes,
@@ -108,12 +118,14 @@ export function resolveAutoDirectorFollowUpReason(
         navigationAction({
           code: "open_detail",
           label: "查看校验结果",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.validation" },
         }),
         ...(hasStructuredBackfill
           ? [
             mutationAction({
               code: "auto_backfill_structured_outline",
               label: "让 AI 补齐章节拆分后继续",
+              labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.backfill" },
               riskLevel: "low",
               requiresConfirm: false,
             }),
@@ -124,6 +136,7 @@ export function resolveAutoDirectorFollowUpReason(
             mutationAction({
               code: "safe_fix_validation",
               label: "一键安全修复",
+              labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.safeFix" },
               riskLevel: "low",
               requiresConfirm: true,
             }),
@@ -141,6 +154,7 @@ export function resolveAutoDirectorFollowUpReason(
         navigationAction({
           code: "open_detail",
           label: "查看替代详情",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.replacement" },
         }),
       ],
     });
@@ -154,12 +168,14 @@ export function resolveAutoDirectorFollowUpReason(
         mutationAction({
           code: "continue_generic",
           label: "恢复任务",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.recover" },
           riskLevel: "low",
           requiresConfirm: false,
         }),
         navigationAction({
           code: "open_detail",
           label: "查看详情",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.details" },
         }),
       ],
     });
@@ -173,6 +189,7 @@ export function resolveAutoDirectorFollowUpReason(
         navigationAction({
           code: "open_detail",
           label: "查看推进详情",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.progress" },
         }),
       ],
     });
@@ -186,18 +203,21 @@ export function resolveAutoDirectorFollowUpReason(
         mutationAction({
           code: "retry_with_task_model",
           label: "按任务模型重试",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.retrySaved" },
           riskLevel: "low",
           requiresConfirm: false,
         }),
         mutationAction({
           code: "retry_with_route_model",
           label: "按路由模型重试",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.retryRoute" },
           riskLevel: "medium",
           requiresConfirm: true,
         }),
         navigationAction({
           code: "open_detail",
           label: "查看详情",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.details" },
         }),
       ],
       batchActionCodes: ["retry_with_task_model"],
@@ -211,19 +231,21 @@ export function resolveAutoDirectorFollowUpReason(
       availableActions: [
         mutationAction({
           code: "retry_with_task_model",
-          label: getContinueLabel(input, "从最近检查点恢复"),
+          ...getContinueLabel(input, "从最近检查点恢复", "checkpoint"),
           riskLevel: "low",
           requiresConfirm: false,
         }),
         mutationAction({
           code: "retry_with_route_model",
           label: "按路由模型重试",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.retryRoute" },
           riskLevel: "medium",
           requiresConfirm: true,
         }),
         navigationAction({
           code: "open_detail",
           label: "查看详情",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.details" },
         }),
       ],
       batchActionCodes: ["retry_with_task_model"],
@@ -241,11 +263,12 @@ export function resolveAutoDirectorFollowUpReason(
       availableActions: [
         navigationAction({
           code: "go_candidate_selection",
-          label: getContinueLabel(input, "去确认书级方向"),
+          ...getContinueLabel(input, "去确认书级方向", "direction"),
         }),
         navigationAction({
           code: "open_detail",
           label: "查看详情",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.details" },
         }),
       ],
     });
@@ -258,11 +281,12 @@ export function resolveAutoDirectorFollowUpReason(
       availableActions: [
         navigationAction({
           code: "go_replan",
-          label: getContinueLabel(input, "处理重规划"),
+          ...getContinueLabel(input, "处理重规划", "replan"),
         }),
         navigationAction({
           code: "open_detail",
           label: "查看详情",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.details" },
         }),
       ],
     });
@@ -275,13 +299,14 @@ export function resolveAutoDirectorFollowUpReason(
       availableActions: [
         mutationAction({
           code: "continue_auto_execution",
-          label: getContinueLabel(input, "继续自动执行当前范围"),
+          ...getContinueLabel(input, "继续自动执行当前范围", "continueScope"),
           riskLevel: "low",
           requiresConfirm: false,
         }),
         navigationAction({
           code: "open_detail",
           label: "查看详情",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.details" },
         }),
       ],
       batchActionCodes: ["continue_auto_execution"],
@@ -295,13 +320,14 @@ export function resolveAutoDirectorFollowUpReason(
       availableActions: [
         mutationAction({
           code: "continue_auto_execution",
-          label: getContinueLabel(input, "继续自动执行当前范围"),
+          ...getContinueLabel(input, "继续自动执行当前范围", "continueScope"),
           riskLevel: "low",
           requiresConfirm: false,
         }),
         navigationAction({
           code: "open_detail",
           label: "查看详情",
+          labelUiMessage: { key: "autoDirectorFollowUps:presentation.action.details" },
         }),
       ],
       batchActionCodes: ["continue_auto_execution"],

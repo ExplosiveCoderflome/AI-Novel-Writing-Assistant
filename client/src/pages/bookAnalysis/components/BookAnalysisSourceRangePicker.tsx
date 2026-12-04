@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import type { DocumentChapter } from "@ai-novel/shared/types/knowledge";
 import { Button } from "@/components/ui/button";
@@ -20,17 +22,7 @@ interface BookAnalysisSourceRangePickerProps {
   onRequestChapters: () => void;
 }
 
-const CHAR_PRESETS = [
-  { label: "前 5 万字", value: 50_000 },
-  { label: "前 10 万字", value: 100_000 },
-  { label: "前 20 万字", value: 200_000 },
-];
-
-const numberFormatter = new Intl.NumberFormat("zh-CN");
-
-function formatCount(value: number): string {
-  return numberFormatter.format(Math.max(0, Math.round(value)));
-}
+const CHAR_PRESETS = [50_000, 100_000, 200_000];
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -130,6 +122,7 @@ export default function BookAnalysisSourceRangePicker({
   onRangeChange,
   onRequestChapters,
 }: BookAnalysisSourceRangePickerProps) {
+  useUiTranslation("bookAnalysis");
   const [mode, setMode] = useState<RangeMode>(selectedRange ? "chapter" : "full");
   const sortedChapters = useMemo(() => sortChapters(sourceChapters), [sourceChapters]);
   const canUseChapterRange = sortedChapters.length > 1;
@@ -241,24 +234,26 @@ export default function BookAnalysisSourceRangePicker({
   };
 
   const rangeTitle = selectedRange && selectedStartChapter && selectedEndChapter
-    ? `第 ${selectedStartChapter.chapterIndex + 1} 章 ~ 第 ${selectedEndChapter.chapterIndex + 1} 章`
-    : "全文";
+    ? uiI18n.t("display.chapterRange", {ns: "bookAnalysis", start: selectedStartChapter.chapterIndex + 1, end: selectedEndChapter.chapterIndex + 1})
+    : uiI18n.t("display.fullRange", {ns: "bookAnalysis"});
   const rangeDetail = selectedRange && selectedStartChapter && selectedEndChapter
-    ? `${selectedChapterCount} 章 · 约 ${formatCount(selectedCharCount)} 字 · 占全文 ${Math.round(percent)}%`
-    : `${sortedChapters.length > 0 ? `${sortedChapters.length} 章 · ` : ""}约 ${formatCount(sourceCharCount)} 字`;
+    ? uiI18n.t("display.rangeDetail", {ns: "bookAnalysis", chapters: selectedChapterCount, chars: formatNumber(selectedCharCount), percent: Math.round(percent)})
+    : sortedChapters.length > 0
+      ? uiI18n.t("display.fullRangeWithChapters", {ns: "bookAnalysis", chapters: sortedChapters.length, chars: formatNumber(sourceCharCount)})
+      : uiI18n.t("display.fullRangeChars", {ns: "bookAnalysis", chars: formatNumber(sourceCharCount)});
   const charModeHint = selectedRange && selectedStartChapter && selectedEndChapter
-    ? `按章节边界覆盖第 ${selectedStartChapter.chapterIndex + 1} 章 ~ 第 ${selectedEndChapter.chapterIndex + 1} 章`
-    : "输入字数后会自动换算为章节范围";
+    ? uiI18n.t("display.charRange", {ns: "bookAnalysis", start: selectedStartChapter.chapterIndex + 1, end: selectedEndChapter.chapterIndex + 1})
+    : uiI18n.t("display.charHint", {ns: "bookAnalysis"});
 
   return (
     <div className="space-y-2 rounded-md border bg-background p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-sm font-medium">原文范围</div>
+        <div className="text-sm font-medium">{uiI18n.t("sourceRange", {ns: "bookAnalysis"})}</div>
         <div className="inline-flex rounded-md bg-muted/40 p-1">
           {([
-            ["full", "全文"],
-            ["chapter", "按章节"],
-            ["chars", "按字数"],
+            ["full", uiI18n.t("display.fullRange", {ns: "bookAnalysis"})],
+            ["chapter", uiI18n.t("display.byChapter", {ns: "bookAnalysis"})],
+            ["chars", uiI18n.t("display.byChars", {ns: "bookAnalysis"})],
           ] as const).map(([key, label]) => (
             <button
               key={key}
@@ -291,9 +286,7 @@ export default function BookAnalysisSourceRangePicker({
                 }}
               >
                 {sortedChapters.map((chapter) => (
-                  <option key={chapter.id} value={chapter.chapterIndex}>
-                    起：第 {chapter.chapterIndex + 1} 章 · {shortTitle(chapter.title)}
-                  </option>
+                  <option key={chapter.id} value={chapter.chapterIndex}><UiText namespace="bookAnalysis" messageKey="startChapterValue" values={{value1: (chapter.chapterIndex + 1), value2: (shortTitle(chapter.title))}} /></option>
                 ))}
               </SelectControl>
               <SelectControl
@@ -308,9 +301,7 @@ export default function BookAnalysisSourceRangePicker({
                 {sortedChapters
                   .filter((chapter) => chapter.chapterIndex >= (selectedRange?.startChapterIndex ?? sortedChapters[0]?.chapterIndex ?? 0))
                   .map((chapter) => (
-                    <option key={chapter.id} value={chapter.chapterIndex}>
-                      止：第 {chapter.chapterIndex + 1} 章 · {shortTitle(chapter.title)}
-                    </option>
+                    <option key={chapter.id} value={chapter.chapterIndex}><UiText namespace="bookAnalysis" messageKey="endChapterValue" values={{value1: (chapter.chapterIndex + 1), value2: (shortTitle(chapter.title))}} /></option>
                   ))}
               </SelectControl>
             </>
@@ -334,7 +325,7 @@ export default function BookAnalysisSourceRangePicker({
               disabled={!canUseChapterRange}
               onChange={(event) => setCharStartInput(event.target.value)}
               onBlur={() => applyCharRange(charStartInput, charEndInput)}
-              placeholder="起始字数，如 5000"
+              placeholder={uiI18n.t("startCharCountPlaceholder", {ns: "bookAnalysis"})}
             />
             <Input
               className="h-9 text-xs"
@@ -342,7 +333,7 @@ export default function BookAnalysisSourceRangePicker({
               disabled={!canUseChapterRange}
               onChange={(event) => setCharEndInput(event.target.value)}
               onBlur={() => applyCharRange(charStartInput, charEndInput)}
-              placeholder="结束字数，如 5万"
+              placeholder={uiI18n.t("endCharCountPlaceholder", {ns: "bookAnalysis"})}
             />
           </div>
           <div className="text-xs text-muted-foreground">{charModeHint}</div>
@@ -359,19 +350,19 @@ export default function BookAnalysisSourceRangePicker({
 
       {mode === "chapter" && canUseChapterRange ? (
         <div className="flex flex-wrap gap-1.5">
-          <QuickButton onClick={() => applyChapterPreset("first5")}>前 5 章</QuickButton>
-          <QuickButton onClick={() => applyChapterPreset("last5")}>后 5 章</QuickButton>
-          <QuickButton onClick={() => applyChapterPreset("frontThird")}>前 1/3</QuickButton>
-          <QuickButton onClick={() => applyChapterPreset("middleThird")}>中 1/3</QuickButton>
-          <QuickButton onClick={() => applyChapterPreset("backThird")}>后 1/3</QuickButton>
+          <QuickButton onClick={() => applyChapterPreset("first5")}>{uiI18n.t("firstFiveChapters", {ns: "bookAnalysis"})}</QuickButton>
+          <QuickButton onClick={() => applyChapterPreset("last5")}>{uiI18n.t("lastFiveChapters", {ns: "bookAnalysis"})}</QuickButton>
+          <QuickButton onClick={() => applyChapterPreset("frontThird")}>{uiI18n.t("firstThird", {ns: "bookAnalysis"})}</QuickButton>
+          <QuickButton onClick={() => applyChapterPreset("middleThird")}>{uiI18n.t("middleThird", {ns: "bookAnalysis"})}</QuickButton>
+          <QuickButton onClick={() => applyChapterPreset("backThird")}>{uiI18n.t("lastThird", {ns: "bookAnalysis"})}</QuickButton>
         </div>
       ) : null}
 
       {mode === "chars" && canUseChapterRange ? (
         <div className="flex flex-wrap gap-1.5">
           {CHAR_PRESETS.map((preset) => (
-            <QuickButton key={preset.value} onClick={() => applyCharPreset(preset.value)}>
-              {preset.label}
+            <QuickButton key={preset} onClick={() => applyCharPreset(preset)}>
+              {uiI18n.t("display.charPreset", {ns: "bookAnalysis", value: formatNumber(preset)})}
             </QuickButton>
           ))}
         </div>
@@ -397,6 +388,7 @@ export default function BookAnalysisSourceRangePicker({
 }
 
 function QuickButton({ children, onClick }: { children: string; onClick: () => void }) {
+  useUiTranslation("bookAnalysis");
   return (
     <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={onClick}>
       {children}
@@ -415,15 +407,16 @@ function RangeLoadHint({
   error?: string;
   sourceSelected: boolean;
 }) {
-  let message = "选择文档后可按章节或字数限制本次分析输入。";
+  useUiTranslation("bookAnalysis");
+  let message: string = uiI18n.t("display.rangeSelectHint", {ns: "bookAnalysis"});
   if (sourceSelected && loading) {
-    message = "正在加载章节范围...";
+    message = uiI18n.t("display.rangeLoading", {ns: "bookAnalysis"});
   } else if (sourceSelected && error) {
-    message = "章节范围加载失败，可先按全文创建拆书。";
+    message = uiI18n.t("display.rangeFailed", {ns: "bookAnalysis"});
   } else if (sourceSelected && requested) {
-    message = "当前文档章节不足，可按全文创建拆书。";
+    message = uiI18n.t("display.rangeTooShort", {ns: "bookAnalysis"});
   } else if (sourceSelected) {
-    message = "切换到范围模式后会加载章节范围。";
+    message = uiI18n.t("display.rangeModeHint", {ns: "bookAnalysis"});
   }
   return (
     <div className="rounded-md border bg-muted/20 px-3 py-2 text-xs leading-5 text-muted-foreground">

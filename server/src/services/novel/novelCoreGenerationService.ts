@@ -52,7 +52,7 @@ export interface ChapterStreamProductionPort {
 
 const sharedChapterStreamProductionPort: ChapterStreamProductionPort = {
   async createChapterStream(novelId, chapterId, options = {}) {
-    const { getSharedNovelServices } = await import("./application/sharedNovelServices");
+    const { getSharedNovelServices } = await import("./application/sharedNovelServices.js");
     return getSharedNovelServices().createChapterStream(novelId, chapterId, options);
   },
 };
@@ -122,6 +122,7 @@ export class NovelCoreGenerationService {
         initialPrompt: initialPrompt || undefined,
       },
       options: {
+        novelId,
         provider: options.provider ?? "deepseek",
         model: options.model,
         temperature: options.temperature ?? 0.7,
@@ -186,6 +187,7 @@ export class NovelCoreGenerationService {
         totalChapters,
       },
       options: {
+        novelId,
         provider: options.provider ?? "deepseek",
         model: options.model,
         temperature: options.temperature ?? 0.2,
@@ -202,6 +204,7 @@ export class NovelCoreGenerationService {
           normalized = parseStrictStructuredOutline(rawOutput, totalChapters);
         } catch (error) {
           const repaired = await this.repairStructuredOutlineOutput(
+            novelId,
             rawOutput,
             totalChapters,
             options,
@@ -222,6 +225,7 @@ export class NovelCoreGenerationService {
   }
 
   private async repairStructuredOutlineOutput(
+    novelId: string,
     rawContent: string,
     totalChapters: number,
     options: StructuredOutlineGenerateOptions,
@@ -235,6 +239,7 @@ export class NovelCoreGenerationService {
         reason,
       },
       options: {
+        novelId,
         provider: options.provider ?? "deepseek",
         model: options.model,
         temperature: 0.1,
@@ -317,6 +322,7 @@ export class NovelCoreGenerationService {
         referenceContext: referenceContext.trim() || undefined,
       },
       options: {
+        novelId,
         provider: options.provider ?? "deepseek",
         model: options.model,
         temperature: options.temperature ?? 0.6,
@@ -392,6 +398,7 @@ export class NovelCoreGenerationService {
         referenceContext: referenceContext.trim() || undefined,
       },
       options: {
+        novelId,
         provider: options.provider ?? "deepseek",
         model: options.model,
         temperature: options.temperature ?? 0.7,
@@ -436,6 +443,7 @@ export class NovelCoreGenerationService {
         content: (chapter.content ?? "").slice(-1800),
       },
       options: {
+        novelId,
         provider: options.provider ?? "deepseek",
         model: options.model,
         temperature: options.temperature ?? 0.8,

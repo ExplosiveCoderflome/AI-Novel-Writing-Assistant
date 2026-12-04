@@ -1,8 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRelationshipGraphModel } from "../src/pages/novels/components/characterWorkspace/characterRelationshipGraphModel.ts";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { CARD_HEIGHT, CARD_WIDTH, COLUMN_STEP, ROW_STEP } from "../src/pages/novels/components/characterWorkspace/relationshipGraph/orderedLayout.ts";
 import { relationshipRoute, gutterPath } from "../src/pages/novels/components/characterWorkspace/relationshipGraph/edgeRouting.ts";
+
+const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
+const modelEntry = new URL("../src/pages/novels/components/characterWorkspace/characterRelationshipGraphModel.ts", import.meta.url);
+const modelBundle = await build({
+  entryPoints: [fileURLToPath(modelEntry)],
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  write: false,
+});
+const { buildRelationshipGraphModel } = await import(
+  "data:text/javascript;base64," + Buffer.from(modelBundle.outputFiles[0].contents).toString("base64")
+);
 
 const cast = [
   { id: "lin", name: "林小北", castRole: "protagonist" },

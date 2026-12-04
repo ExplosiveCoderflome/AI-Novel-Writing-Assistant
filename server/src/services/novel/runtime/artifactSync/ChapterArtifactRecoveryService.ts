@@ -64,7 +64,7 @@ export class ChapterArtifactRecoveryService {
     let extraction = await this.loadOrExtract(input, contentHash);
     if (input.artifactSyncPolicy === "director_v2" && input.directorRunId) {
       const prepare = this.deps.prepareCandidates ?? (async (candidateInput, output) => {
-        const {directorCharacterCandidates} = await import("../../characters/candidates");
+        const {directorCharacterCandidates} = await import("../../characters/candidates/index.js");
         return directorCharacterCandidates.prepare(candidateInput, output);
       });
       extraction = {...extraction, output: await prepare({...input, directorRunId: input.directorRunId}, extraction.output)};

@@ -72,7 +72,7 @@ export interface CommandServiceDeps {
     stepIdsInScope: string[] | null;
     launchInput?: RunLaunchInput;
   }) => RunContract;
-  prepareOpen?: (contract: RunContract) => Promise<readonly InitialArtifact[]>;
+  prepareOpen?: (contract: RunContract, previousRun?: RunContract) => Promise<readonly InitialArtifact[]>;
   gateService?: Pick<GateService, "prepare">;
   prepareGate?: (contract: RunContract, resolution: NonNullable<CommandTransitionInput["gateResolution"]>, expectedVersion:number) => Promise<void>;
 }
@@ -222,7 +222,7 @@ export class CommandService {
         if (!contract.launchInput || !this.deps.prepareOpen) throw new InvalidDirectorCommandError("缺少下一批的创作设置。");
         const next = this.deps.contractFactory({runId:this.deps.runtime.nextId(),novelId:contract.novelId,driver:contract.driver,stepIdsInScope:null,
           launchInput:{...contract.launchInput,targetMode:"opening",targetVolumeId:undefined,executionRange:range}});
-        const initialArtifacts = await this.deps.prepareOpen(next);
+        const initialArtifacts = await this.deps.prepareOpen(next, contract);
         next.executionEpoch = contract.executionEpoch ?? 0;
         successor = {contract:next,initialArtifacts};
       }

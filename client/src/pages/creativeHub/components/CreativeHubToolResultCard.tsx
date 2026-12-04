@@ -1,3 +1,6 @@
+import { presentStatus, presentationFallback } from "@/i18n/presentation/labels";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,10 +32,7 @@ function itemLabel(item: Record<string, unknown>): string {
       return value.trim();
     }
   }
-  if (typeof item.id === "string" && item.id.trim()) {
-    return item.id.trim();
-  }
-  return "未命名条目";
+  return "";
 }
 
 function compactText(value: string, max = 140): string {
@@ -46,15 +46,15 @@ function compactText(value: string, max = 140): string {
 function formatNovelProjectStatus(value: unknown): string | null {
   switch (value) {
     case "in_progress":
-      return "在写中";
+      return uiI18n.t("display.writing", {ns: "creativeHub"});
     case "not_started":
-      return "未开始";
+      return uiI18n.t("display.planned", {ns: "creativeHub"});
     case "completed":
-      return "已完成";
+      return uiI18n.t("display.completed", {ns: "creativeHub"});
     case "rework":
-      return "返工中";
+      return uiI18n.t("display.revising", {ns: "creativeHub"});
     case "blocked":
-      return "已阻塞";
+      return uiI18n.t("display.blocked", {ns: "creativeHub"});
     default:
       return null;
   }
@@ -68,7 +68,7 @@ function renderActionButtons(actions: Array<{ label: string; prompt: string }>, 
     <div className="mt-3 flex flex-wrap gap-2">
       {actions.map((action) => (
         <Button
-          key={`${action.label}-${action.prompt}`}
+          key={action.prompt}
           type="button"
           variant="outline"
           size="sm"
@@ -86,20 +86,18 @@ function renderNovelList(output: Record<string, unknown>, onQuickAction?: (promp
   const items = asRecordArray(output.items).slice(0, 8);
   return (
     <div className="space-y-2">
-      <div className="text-xs text-muted-foreground">
-        已发现 {total ?? items.length} 本小说
-        {total != null && total > items.length ? `，当前展示前 ${items.length} 本` : ""}
-      </div>
+      <div className="text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="novelsFound" values={{value1: (total ?? items.length), value2: (total != null && total > items.length ? uiI18n.t("showingTheFirst", {ns: "creativeHub", length: uiTextValue((items.length), "template")}) : "")}} /></div>
       <div className="space-y-2">
-        {items.map((item) => {
-          const title = itemLabel(item);
+        {items.map((item, index) => {
+          const rawTitle = itemLabel(item);
+          const title = rawTitle || uiI18n.t("display.unnamedItem", {ns: "creativeHub"});
           const chapterCount = typeof item.chapterCount === "number" ? item.chapterCount : null;
           const projectStatus = formatNovelProjectStatus(item.projectStatus);
           return (
-            <div key={`${item.id ?? title}`} className="rounded-md border border-border bg-muted/20 px-3 py-2">
+            <div key={String(item.id ?? index)} className="rounded-md border border-border bg-muted/20 px-3 py-2">
               <div className="text-sm font-medium text-foreground">《{title}》</div>
               <div className="mt-1 text-xs text-muted-foreground">
-                {chapterCount != null ? `${chapterCount} 章` : "章节未知"}
+                {chapterCount != null ? uiI18n.t("chapters", {ns: "creativeHub", chapterCount: uiTextValue((chapterCount), "template")}) : uiI18n.t("chapterCountUnknown", {ns: "creativeHub"})}
                 {projectStatus ? ` · ${projectStatus}` : ""}
               </div>
               {onQuickAction ? (
@@ -108,10 +106,8 @@ function renderNovelList(output: Record<string, unknown>, onQuickAction?: (promp
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => onQuickAction(`把《${title}》设为当前工作区`)}
-                  >
-                    设为当前工作区
-                  </Button>
+                    onClick={() => onQuickAction(`把《${rawTitle || "未命名条目"}》设为当前工作区`)}
+                  >{uiI18n.t("useAsCurrentWorkspace", {ns: "creativeHub"})}</Button>
                 </div>
               ) : null}
             </div>
@@ -127,25 +123,25 @@ function renderWorkspaceCard(
   variant: "created" | "selected",
   onQuickAction?: (prompt: string) => void,
 ) {
-  const title = typeof output.title === "string" && output.title.trim() ? output.title.trim() : "未命名小说";
+  const title = typeof output.title === "string" && output.title.trim() ? output.title.trim() : uiI18n.t("display.unnamedNovel", {ns: "creativeHub"});
   const chapterCount = typeof output.chapterCount === "number" ? output.chapterCount : 0;
   const actions = variant === "created"
     ? [
-      { label: "查看当前进度", prompt: "这本书当前写到哪一章" },
-      { label: "开始设计第一章", prompt: "为这本书规划第一章" },
+      { label: uiI18n.t("display.viewProgress", {ns: "creativeHub"}), prompt: "这本书当前写到哪一章" },
+      { label: uiI18n.t("display.planFirstChapter", {ns: "creativeHub"}), prompt: "为这本书规划第一章" },
     ]
     : [
-      { label: "查看当前进度", prompt: "这本书当前写到哪一章" },
-      { label: "查看前两章", prompt: "前两章都写了什么" },
+      { label: uiI18n.t("display.viewProgress", {ns: "creativeHub"}), prompt: "这本书当前写到哪一章" },
+      { label: uiI18n.t("display.viewOpening", {ns: "creativeHub"}), prompt: "前两章都写了什么" },
     ];
   return (
     <div className="space-y-2">
       <div className="rounded-md border border-success/30 bg-success/5 px-3 py-3">
         <div className="text-sm font-medium text-foreground">《{title}》</div>
         <div className="mt-1 text-xs text-muted-foreground">
-          {variant === "created" ? "新小说已创建并绑定到当前线程。" : "当前线程已切换到该小说工作区。"}
+          {variant === "created" ? uiI18n.t("theNewNovelWasCreatedAndLinkedToThis", {ns: "creativeHub"}) : uiI18n.t("thisChatIsLinkedToTheSelectedNovelWorkspace", {ns: "creativeHub"})}
         </div>
-        <div className="mt-2 text-xs text-muted-foreground">当前章节数：{chapterCount}</div>
+        <div className="mt-2 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="currentChapterCount" values={{chapterCount: (chapterCount)}} /></div>
       </div>
       {renderActionButtons(actions, onQuickAction)}
     </div>
@@ -155,19 +151,19 @@ function renderWorkspaceCard(
 function renderWorldBindingCard(output: Record<string, unknown>, onQuickAction?: (prompt: string) => void) {
   const novelTitle = typeof output.novelTitle === "string" && output.novelTitle.trim()
     ? output.novelTitle.trim()
-    : "当前小说";
+    : uiI18n.t("display.currentNovel", {ns: "creativeHub"});
   const worldName = typeof output.worldName === "string" && output.worldName.trim()
     ? output.worldName.trim()
-    : "未命名世界观";
+    : uiI18n.t("display.unnamedWorld", {ns: "creativeHub"});
   return (
     <div className="space-y-2">
       <div className="rounded-md border border-info/30 bg-info/5 px-3 py-3">
         <div className="text-sm font-medium text-foreground">《{novelTitle}》</div>
-        <div className="mt-1 text-xs text-muted-foreground">已绑定世界观《{worldName}》。</div>
+        <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="linkedWorld" values={{worldName: (worldName)}} /></div>
       </div>
       {renderActionButtons([
-        { label: "查看世界观约束", prompt: "查看当前小说的世界观规则" },
-        { label: "检查世界观冲突", prompt: "检查当前小说和世界观是否存在冲突" },
+        { label: uiI18n.t("display.worldRules", {ns: "creativeHub"}), prompt: "查看当前小说的世界观规则" },
+        { label: uiI18n.t("display.worldConflicts", {ns: "creativeHub"}), prompt: "检查当前小说和世界观是否存在冲突" },
       ], onQuickAction)}
     </div>
   );
@@ -191,33 +187,31 @@ function renderProductionAssetCard(
 }
 
 function renderProductionStatusCard(output: Record<string, unknown>, onQuickAction?: (prompt: string) => void) {
-  const title = typeof output.title === "string" && output.title.trim() ? output.title.trim() : "当前小说";
-  const currentStage = typeof output.currentStage === "string" ? output.currentStage.trim() : "未知阶段";
+  const title = typeof output.title === "string" && output.title.trim() ? output.title.trim() : uiI18n.t("display.currentNovel", {ns: "creativeHub"});
+  const currentStage = typeof output.currentStage === "string" ? output.currentStage.trim() : uiI18n.t("display.unknownStage", {ns: "creativeHub"});
   const chapterCount = typeof output.chapterCount === "number" ? output.chapterCount : 0;
   const targetChapterCount = typeof output.targetChapterCount === "number" ? output.targetChapterCount : null;
   const pipelineStatus = typeof output.pipelineStatus === "string" && output.pipelineStatus.trim()
     ? output.pipelineStatus.trim()
-    : "未启动";
+    : uiI18n.t("display.notStarted", {ns: "creativeHub"});
   const assetStages = asRecordArray(output.assetStages);
   return (
     <div className="space-y-2">
       <div className="rounded-md border border-info/30 bg-info/5 px-3 py-3">
         <div className="text-sm font-medium text-foreground">《{title}》</div>
-        <div className="mt-1 text-xs text-muted-foreground">当前阶段：{currentStage}</div>
-        <div className="mt-1 text-xs text-muted-foreground">
-          章节目录：{targetChapterCount != null ? `${chapterCount}/${targetChapterCount}` : chapterCount} 章
-        </div>
-        <div className="mt-1 text-xs text-muted-foreground">整本写作：{pipelineStatus}</div>
+        <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="currentStageLabel" values={{currentStage: (currentStage)}} /></div>
+        <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="chaptersInDirectory" values={{value1: (targetChapterCount != null ? `${chapterCount}/${targetChapterCount}` : chapterCount)}} /></div>
+        <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="fullBookWriting" values={{pipelineStatus: (pipelineStatus)}} /></div>
         {typeof output.failureSummary === "string" && output.failureSummary.trim() ? (
-          <div className="mt-2 text-xs leading-5 text-muted-foreground">失败摘要：{output.failureSummary.trim()}</div>
+          <div className="mt-2 text-xs leading-5 text-muted-foreground"><UiText namespace="creativeHub" messageKey="failureSummary" values={{value1: (output.failureSummary.trim())}} /></div>
         ) : null}
       </div>
       {assetStages.length > 0 ? (
         <div className="grid gap-2">
           {assetStages.slice(0, 8).map((stage) => (
             <div key={`${stage.key ?? stage.label}`} className="rounded-md border border-border bg-muted/20 px-3 py-2">
-              <div className="text-sm font-medium text-foreground">{String(stage.label ?? stage.key ?? "阶段")}</div>
-              <div className="mt-1 text-xs text-muted-foreground">状态：{String(stage.status ?? "unknown")}</div>
+              <div className="text-sm font-medium text-foreground">{String(stage.label ?? presentationFallback("stage"))}</div>
+              <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="status" values={{value1: (presentStatus(stage.status))}} /></div>
               {typeof stage.detail === "string" && stage.detail.trim() ? (
                 <div className="mt-1 text-xs text-muted-foreground">{stage.detail.trim()}</div>
               ) : null}
@@ -226,7 +220,7 @@ function renderProductionStatusCard(output: Record<string, unknown>, onQuickActi
         </div>
       ) : null}
       {renderActionButtons([
-        { label: "查看整本进度", prompt: "整本生成到哪一步了" },
+        { label: uiI18n.t("display.bookProgress", {ns: "creativeHub"}), prompt: "整本生成到哪一步了" },
       ], onQuickAction)}
     </div>
   );
@@ -242,21 +236,23 @@ function renderPipelineRunCard(
   const jobId = typeof output.jobId === "string" && output.jobId.trim() ? output.jobId.trim() : null;
   const scope = startOrder != null && endOrder != null
     ? startOrder === endOrder
-      ? `第 ${startOrder} 章`
-      : `第 ${startOrder} 到第 ${endOrder} 章`
-    : "当前章节范围";
-  const title = toolName === "preview_pipeline_run" ? "整本写作预览" : "整本写作任务";
+      ? uiI18n.t("display.chapter", {ns: "creativeHub", start: startOrder})
+      : uiI18n.t("display.chapters", {ns: "creativeHub", start: startOrder, end: endOrder})
+    : uiI18n.t("display.chapterRange", {ns: "creativeHub"});
+  const title = toolName === "preview_pipeline_run" ? uiI18n.t("display.preview", {ns: "creativeHub"}) : uiI18n.t("display.writingTask", {ns: "creativeHub"});
   const description = toolName === "preview_pipeline_run"
-    ? `${scope} 的整本写作预览已完成，当前可进入审批或继续诊断。`
-    : `${scope} 的整本写作任务已启动${jobId ? `（任务 ${jobId}）` : ""}。`;
+    ? uiI18n.t("display.previewDone", {ns: "creativeHub", scope})
+    : jobId
+      ? uiI18n.t("display.jobStarted", {ns: "creativeHub", scope, jobId})
+      : uiI18n.t("display.rangeStarted", {ns: "creativeHub", scope});
   const actions = toolName === "preview_pipeline_run"
     ? [
-      { label: "查看整本进度", prompt: "整本生成到哪一步了" },
-      { label: "查看阻塞", prompt: "为什么整本生成没有启动" },
+      { label: uiI18n.t("display.bookProgress", {ns: "creativeHub"}), prompt: "整本生成到哪一步了" },
+      { label: uiI18n.t("display.viewBlockers", {ns: "creativeHub"}), prompt: "为什么整本生成没有启动" },
     ]
     : [
-      { label: "查看整本进度", prompt: "整本生成到哪一步了" },
-      { label: "查看任务状态", prompt: "列出当前系统任务状态" },
+      { label: uiI18n.t("display.bookProgress", {ns: "creativeHub"}), prompt: "整本生成到哪一步了" },
+      { label: uiI18n.t("display.taskStatus", {ns: "creativeHub"}), prompt: "列出当前系统任务状态" },
     ];
   return renderProductionAssetCard(title, description, actions, onQuickAction);
 }
@@ -268,11 +264,11 @@ function renderDiagnosticCard(output: Record<string, unknown>, onQuickAction?: (
   return (
     <div className="space-y-2">
       {failureSummary ? <div className="text-sm font-medium text-foreground">{failureSummary}</div> : null}
-      {failureDetails ? <div className="text-xs leading-5 text-muted-foreground">详情：{failureDetails}</div> : null}
-      {recoveryHint ? <div className="text-xs leading-5 text-muted-foreground">建议：{recoveryHint}</div> : null}
+      {failureDetails ? <div className="text-xs leading-5 text-muted-foreground"><UiText namespace="creativeHub" messageKey="details" values={{failureDetails: (failureDetails)}} /></div> : null}
+      {recoveryHint ? <div className="text-xs leading-5 text-muted-foreground"><UiText namespace="creativeHub" messageKey="suggestion" values={{recoveryHint: (recoveryHint)}} /></div> : null}
       {renderActionButtons([
-        { label: "继续诊断", prompt: "继续解释失败原因和恢复建议" },
-        { label: "查看任务状态", prompt: "列出当前系统任务状态" },
+        { label: uiI18n.t("display.continueDiagnosis", {ns: "creativeHub"}), prompt: "继续解释失败原因和恢复建议" },
+        { label: uiI18n.t("display.taskStatus", {ns: "creativeHub"}), prompt: "列出当前系统任务状态" },
       ], onQuickAction)}
     </div>
   );
@@ -290,16 +286,16 @@ function renderListCard(
   return (
     <div className="space-y-2">
       <div className="space-y-2">
-        {items.map((item) => (
-          <div key={`${item.id ?? itemLabel(item)}`} className="rounded-md border border-border bg-muted/20 px-3 py-2">
-            <div className="text-sm font-medium text-foreground">{itemLabel(item)}</div>
+        {items.map((item, index) => (
+          <div key={String(item.id ?? index)} className="rounded-md border border-border bg-muted/20 px-3 py-2">
+            <div className="text-sm font-medium text-foreground">{itemLabel(item) || uiI18n.t("display.unnamedItem", {ns: "creativeHub"})}</div>
             {"status" in item && typeof item.status === "string" ? (
-              <div className="mt-1 text-xs text-muted-foreground">状态：{item.status}</div>
+              <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="status2" values={{status: (item.status)}} /></div>
             ) : null}
           </div>
         ))}
       </div>
-      {renderActionButtons([{ label: "继续筛选", prompt: "继续细化这个列表结果" }], onQuickAction)}
+      {renderActionButtons([{ label: uiI18n.t("display.refine", {ns: "creativeHub"}), prompt: "继续细化这个列表结果" }], onQuickAction)}
     </div>
   );
 }
@@ -315,15 +311,15 @@ function renderChapterCard(output: Record<string, unknown>, onQuickAction?: (pro
   return (
     <div className="space-y-2">
       <div className="text-sm font-medium text-foreground">
-        {order != null ? `第${order}章` : "章节内容"}
+        {order != null ? uiI18n.t("chapter2", {ns: "creativeHub", order: uiTextValue((order), "template")}) : uiI18n.t("chapterContent", {ns: "creativeHub"})}
         {title ? `《${title}》` : ""}
       </div>
       <div className="rounded-md border border-border bg-muted/20 px-3 py-3 text-sm leading-6 text-muted-foreground">
-        {content || "当前没有可显示的章节内容。"}
+        {content || uiI18n.t("noChapterContentIsAvailable", {ns: "creativeHub"})}
       </div>
       {renderActionButtons([
-        { label: "继续总结", prompt: "总结这一段内容的关键剧情" },
-        { label: "检查冲突", prompt: "检查这一章是否和世界观或前文冲突" },
+        { label: uiI18n.t("display.summarize", {ns: "creativeHub"}), prompt: "总结这一段内容的关键剧情" },
+        { label: uiI18n.t("display.conflicts", {ns: "creativeHub"}), prompt: "检查这一章是否和世界观或前文冲突" },
       ], onQuickAction)}
     </div>
   );
@@ -337,10 +333,11 @@ export default function CreativeHubToolResultCard({
   errorCode,
   onQuickAction,
 }: CreativeHubToolResultCardProps) {
+  useUiTranslation("creativeHub");
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   const payload = asRecord(output);
-  const summaryText = compactText(summary, 160) || "工具已返回结果。";
+  const summaryText = compactText(summary, 160) || uiI18n.t("display.toolReturned", {ns: "creativeHub"});
   const cardContent = (() => {
     if (toolName === "list_novels") {
       return renderNovelList(payload, onQuickAction);
@@ -355,12 +352,12 @@ export default function CreativeHubToolResultCard({
       return renderWorldBindingCard(payload, onQuickAction);
     }
     if (toolName === "generate_world_for_novel") {
-      const worldName = typeof payload.worldName === "string" && payload.worldName.trim() ? payload.worldName.trim() : "未命名世界观";
+      const worldName = typeof payload.worldName === "string" && payload.worldName.trim() ? payload.worldName.trim() : uiI18n.t("display.unnamedWorld", {ns: "creativeHub"});
       return renderProductionAssetCard(
-        "世界观已生成",
-        `已生成世界观《${worldName}》。`,
+        uiI18n.t("display.worldReady", {ns: "creativeHub"}),
+        uiI18n.t("display.worldCreated", {ns: "creativeHub", name: worldName}),
         [
-          { label: "查看生产进度", prompt: "整本生成到哪一步了" },
+          { label: uiI18n.t("display.productionProgress", {ns: "creativeHub"}), prompt: "整本生成到哪一步了" },
         ],
         onQuickAction,
       );
@@ -368,34 +365,34 @@ export default function CreativeHubToolResultCard({
     if (toolName === "generate_novel_characters") {
       const characterCount = typeof payload.characterCount === "number" ? payload.characterCount : 0;
       return renderProductionAssetCard(
-        "核心角色已生成",
-        `已生成 ${characterCount} 个核心角色。`,
+        uiI18n.t("display.charactersReady", {ns: "creativeHub"}),
+        uiI18n.t("display.charactersCreated", {ns: "creativeHub", count: characterCount}),
         [
-          { label: "查看角色状态", prompt: "查看当前小说角色状态" },
+          { label: uiI18n.t("display.viewCharacters", {ns: "creativeHub"}), prompt: "查看当前小说角色状态" },
         ],
         onQuickAction,
       );
     }
     if (toolName === "generate_story_bible") {
       return renderProductionAssetCard(
-        "小说圣经已生成",
+        uiI18n.t("display.bibleReady", {ns: "creativeHub"}),
         typeof payload.mainPromise === "string" && payload.mainPromise.trim()
           ? payload.mainPromise.trim()
-          : "当前小说圣经已生成。",
+          : uiI18n.t("display.bibleCreated", {ns: "creativeHub"}),
         [
-          { label: "查看整本进度", prompt: "整本生成到哪一步了" },
+          { label: uiI18n.t("display.bookProgress", {ns: "creativeHub"}), prompt: "整本生成到哪一步了" },
         ],
         onQuickAction,
       );
     }
     if (toolName === "generate_novel_outline") {
       return renderProductionAssetCard(
-        "发展走向已生成",
+        uiI18n.t("display.outlineReady", {ns: "creativeHub"}),
         typeof payload.outline === "string" && payload.outline.trim()
           ? payload.outline.trim()
-          : "当前小说发展走向已生成。",
+          : uiI18n.t("display.outlineCreated", {ns: "creativeHub"}),
         [
-          { label: "查看整本进度", prompt: "整本生成到哪一步了" },
+          { label: uiI18n.t("display.bookProgress", {ns: "creativeHub"}), prompt: "整本生成到哪一步了" },
         ],
         onQuickAction,
       );
@@ -403,10 +400,10 @@ export default function CreativeHubToolResultCard({
     if (toolName === "generate_structured_outline") {
       const targetChapterCount = typeof payload.targetChapterCount === "number" ? payload.targetChapterCount : 0;
       return renderProductionAssetCard(
-        "结构化大纲已生成",
-        targetChapterCount > 0 ? `已生成 ${targetChapterCount} 章结构化大纲。` : "当前小说结构化大纲已生成。",
+        uiI18n.t("display.structureReady", {ns: "creativeHub"}),
+        targetChapterCount > 0 ? uiI18n.t("display.outlineSize", {ns: "creativeHub", count: targetChapterCount}) : uiI18n.t("display.structureCreated", {ns: "creativeHub"}),
         [
-          { label: "查看整本进度", prompt: "整本生成到哪一步了" },
+          { label: uiI18n.t("display.bookProgress", {ns: "creativeHub"}), prompt: "整本生成到哪一步了" },
         ],
         onQuickAction,
       );
@@ -414,11 +411,11 @@ export default function CreativeHubToolResultCard({
     if (toolName === "sync_chapters_from_structured_outline") {
       const chapterCount = typeof payload.chapterCount === "number" ? payload.chapterCount : 0;
       return renderProductionAssetCard(
-        "章节目录已同步",
-        chapterCount > 0 ? `已同步 ${chapterCount} 个章节目录。` : "已同步章节目录。",
+        uiI18n.t("display.contentsReady", {ns: "creativeHub"}),
+        chapterCount > 0 ? uiI18n.t("display.contentsSize", {ns: "creativeHub", count: chapterCount}) : uiI18n.t("display.contentsSynced", {ns: "creativeHub"}),
         [
-          { label: "查看整本进度", prompt: "整本生成到哪一步了" },
-          { label: "查看任务状态", prompt: "列出当前系统任务状态" },
+          { label: uiI18n.t("display.bookProgress", {ns: "creativeHub"}), prompt: "整本生成到哪一步了" },
+          { label: uiI18n.t("display.taskStatus", {ns: "creativeHub"}), prompt: "列出当前系统任务状态" },
         ],
         onQuickAction,
       );
@@ -448,7 +445,7 @@ export default function CreativeHubToolResultCard({
       || toolName === "list_writing_formulas"
       || toolName === "list_base_characters"
     ) {
-      return renderListCard(payload, "当前没有可展示的结果。", onQuickAction);
+      return renderListCard(payload, uiI18n.t("display.emptyResult", {ns: "creativeHub"}), onQuickAction);
     }
     if (
       toolName === "get_chapter_content"
@@ -469,7 +466,7 @@ export default function CreativeHubToolResultCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <div className="text-sm font-medium text-foreground">{summaryText}</div>
-          <Badge variant={success ? "secondary" : "destructive"}>{success ? "已解析结果" : "执行失败"}</Badge>
+          <Badge variant={success ? "secondary" : "destructive"}>{success ? uiI18n.t("parsedResult", {ns: "creativeHub"}) : uiI18n.t("executionFailed", {ns: "creativeHub"})}</Badge>
         </div>
         <Button
           type="button"
@@ -479,20 +476,18 @@ export default function CreativeHubToolResultCard({
           aria-expanded={expanded}
           aria-controls={detailsId}
         >
-          {expanded ? "收起详情" : "展开详情"}
+          {expanded ? uiI18n.t("collapseDetails_0ae731", {ns: "creativeHub"}) : uiI18n.t("expandDetails_4bf0fb", {ns: "creativeHub"})}
         </Button>
       </div>
       {expanded ? (
         <div id={detailsId} className="mt-3 space-y-3">
           {!success && errorCode ? (
-            <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-muted-foreground">
-              错误代码：{errorCode}
-            </div>
+            <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="errorCodeLabel" values={{errorCode: (errorCode)}} /></div>
           ) : null}
           {cardContent}
         </div>
       ) : (
-        <div className="mt-2 text-xs text-muted-foreground">详细执行结果默认收起，可按需查看。</div>
+        <div className="mt-2 text-xs text-muted-foreground">{uiI18n.t("detailsCollapsedHint", {ns: "creativeHub"})}</div>
       )}
     </div>
   );

@@ -337,15 +337,26 @@ export function minimumStructuralVariety(count: number): number {
   return 2;
 }
 
+/** English pools use each candidate's model-supplied hook type for diversity. */
+export function getTitleHookGroups(values: unknown[]): ReadonlyMap<string, string> {
+  const groups = new Map<string, string>();
+  for (const item of values) {
+    if (!item || typeof item !== "object" || !("title" in item) || typeof item.title !== "string" || !("hookType" in item)) continue;
+    const hook = normalizeHookType(item.hookType);
+    if (hook) groups.set(normalizeTitle(item.title), hook);
+  }
+  return groups;
+}
+
 export function collectUniqueSuggestions(
   values: unknown[],
   count: number,
   blockedTitles: string[] = [],
-  options: { preserveOrder?: boolean; enforceFrameDiversity?: boolean; minTitleLength?: number } = {},
+  options: { preserveOrder?: boolean; enforceFrameDiversity?: boolean; minTitleLength?: number; hookGroups?: ReadonlyMap<string, string> } = {},
 ): TitleFactorySuggestion[] {
   const blocked = blockedTitles.map((item) => normalizeTitle(item)).filter(Boolean);
   const suggestions: NormalizedTitleSuggestion[] = [];
-  const frameCounts = new Map<TitleSurfaceFrame, number>();
+  const frameCounts = new Map<string, number>();
   const maxPerFrame = maximumFrameClusterSize(count);
 
   for (const item of values) {
@@ -360,13 +371,15 @@ export function collectUniqueSuggestions(
       continue;
     }
 
-    const currentFrameCount = frameCounts.get(normalized.surfaceFrame) ?? 0;
+    const group = options.hookGroups ? options.hookGroups.get(normalized.title) : normalized.surfaceFrame;
+    if (!group) continue;
+    const currentFrameCount = frameCounts.get(group) ?? 0;
     if (options.enforceFrameDiversity !== false && currentFrameCount >= maxPerFrame) {
       continue;
     }
 
     suggestions.push(normalized);
-    frameCounts.set(normalized.surfaceFrame, currentFrameCount + 1);
+    frameCounts.set(group, currentFrameCount + 1);
 
     if (suggestions.length >= count) {
       break;
@@ -385,14 +398,15 @@ export function hasEnoughStyleVariety(items: TitleFactorySuggestion[], targetCou
   return styles.size >= minimumStyleVariety(targetCount);
 }
 
-export function hasEnoughStructuralVariety(items: TitleFactorySuggestion[], targetCount: number): boolean {
+export function hasEnoughStructuralVariety(items: TitleFactorySuggestion[], targetCount: number, hookGroups?: ReadonlyMap<string, string>): boolean {
   if (items.length === 0) {
     return false;
   }
 
-  const frameCounts = new Map<TitleSurfaceFrame, number>();
+  const frameCounts = new Map<string, number>();
   for (const item of items) {
-    const frame = detectTitleSurfaceFrame(item.title);
+    const frame = hookGroups ? hookGroups.get(item.title) : detectTitleSurfaceFrame(item.title);
+    if (!frame) return false;
     frameCounts.set(frame, (frameCounts.get(frame) ?? 0) + 1);
   }
 

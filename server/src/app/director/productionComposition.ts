@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { outlineOpeningPlan, prepareOutlineHandoff, withOutlineOpeningSteps } from "./outlineOpening";
 import {formatModelError} from "@ai-novel/shared/errors";
 import {assertNoCharacterRename} from "../../modules/novel/characters/renaming";
@@ -181,7 +182,7 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
       modelConfig: {route: launch.provider ?? "default", model: launch.model ?? "default", version: "director-next-model-v1"},
       launchInput: launch, tokenBudget: null, rejectionBudget: 3};
     requireLaunch(contract);readManualChapterRequest(contract);return contract;
-  }, prepareOpen: async contract => {
+  }, prepareOpen: async (contract, previousRun) => {
     await prepareOutlineHandoff(contract);
     const identity = await assertNovelDirectorVersion(contract.novelId, "v2");
     const manual = readManualChapterRequest(contract);
@@ -202,8 +203,9 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
         contract.issuePolicy.pipelinePolicy.chapterReviewRetryPolicy = {...effectivePolicy.chapterReviewRetryPolicy};
       }
     }
-    const novel = await prisma.novel.findUniqueOrThrow({where: {id: contract.novelId}, select: {id: true, title: true, description: true}});
-    return [{type: "novel_seed", scope: contract.scope, status: "confirmed", protectedUserContent: true, contentRef: `novel:${novel.id}`, contentHash: contentHash({novel, launchInput: contract.launchInput})},
+    const novel = await prisma.novel.findUniqueOrThrow({where: {id: contract.novelId}, select: {id: true, title: true, description: true, writingLanguage: true}});
+    launch.writingLanguage = normalizeWritingLanguage(previousRun ? previousRun.launchInput?.writingLanguage : novel.writingLanguage);
+    return [{type: "novel_seed", scope: contract.scope, status: "confirmed", protectedUserContent: true, contentRef: `novel:${novel.id}`, contentHash: contentHash({novel: {...novel, writingLanguage: launch.writingLanguage}, launchInput: contract.launchInput})},
       ...(manual ? [] : await inferExistingAssets(contract, {read: readExistingAssets, contentHash}))];
   }};
 }

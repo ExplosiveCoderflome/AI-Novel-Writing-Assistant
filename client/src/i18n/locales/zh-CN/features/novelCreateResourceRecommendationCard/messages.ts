@@ -1,0 +1,17 @@
+export default {
+  "recommendAStartingFoundation": "先让 AI 推荐一套开书底座",
+  "describeAnIdeaSellingPointOrPromiseForThe": "你不用先理解题材基底库和推进模式库。先写一句灵感、卖点或前 30 章承诺，系统会帮你推荐一套更适合新手起步的默认组合。",
+  "recommending": "正在推荐...",
+  "recommendAgain": "重新推荐",
+  "recommendResourcesWithAi": "AI 推荐资源组合",
+  "appliedToThisForm": "已填入当前表单",
+  "addAnIdeaSynopsisAudienceSellingPointOrPromise": "先补一句灵感、概述、目标读者、卖点或前 30 章承诺中的任意一项，AI 才能更稳地判断你该从哪种题材和推进模式起步。",
+  "theBookSetupHasChangedRequestNewRecommendationsTo": "你刚刚改过开书信息，建议重新推荐一次，让题材和推进模式跟上最新方向。",
+  "recommendedGenreFoundation": "推荐题材基底",
+  "recommendedPrimaryProgression": "推荐主推进模式",
+  "recommendedSecondaryProgression": "推荐副推进模式",
+  "startWithThePrimaryProgressionBeforeAddingMoreElements": "当前更适合先把主推进模式跑稳，不建议一开始叠太多风味。",
+  "noteCaution": "注意：{{caution}}",
+  "applied": "当前已应用",
+  "applyToThisForm": "应用到当前表单",
+} as const;

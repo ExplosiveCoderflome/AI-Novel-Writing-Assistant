@@ -1,8 +1,11 @@
+import type { UiMessage } from "../types/api.js";
+
 export interface ModelErrorExplanation {
   code: string;
   title: string;
   description: string;
   httpStatus?: number;
+  uiMessage: UiMessage;
 }
 
 interface ErrorEvidence {
@@ -64,6 +67,9 @@ export function explainModelError(error: unknown): ModelErrorExplanation | null 
     ?? (statusMatch ? Number(statusMatch[1]) : evidence.statuses[0]);
   const explanation = (code: string, title: string, description: string): ModelErrorExplanation => ({
     code, title: httpStatus ? `${title}（${httpStatus}）` : title, description, httpStatus,
+    uiMessage: {key: `errors:modelService.${code}${httpStatus ? "WithStatus" : ""}`,
+      ...(httpStatus ? {params: {status: httpStatus}} : {}),
+      fallback: `${httpStatus ? `${title}（${httpStatus}）` : title}。${description}`},
   });
 
   if (httpStatus === 402 || hasCode("insufficient_balance", "insufficient_credits")

@@ -1,9 +1,11 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 interface StatTileProps {
   label: string;
   value: number;
 }
 
 function StatTile(props: StatTileProps) {
+  useUiTranslation("antiAiRules");
   return (
     <div className="flex items-baseline gap-3">
       <dt className="text-sm text-muted-foreground">{props.label}</dt>
@@ -20,12 +22,13 @@ interface AntiAiRuleStatsProps {
 }
 
 export default function AntiAiRuleStats(props: AntiAiRuleStatsProps) {
+  useUiTranslation("antiAiRules");
   return (
     <dl className="flex flex-wrap gap-x-8 gap-y-3 border-b border-border/60 pb-5 sm:gap-x-12">
-      <StatTile label="全部规则" value={props.total} />
-      <StatTile label="已启用" value={props.enabled} />
-      <StatTile label="全局默认" value={props.global} />
-      <StatTile label="可自动改写" value={props.autoRewrite} />
+      <StatTile label={uiI18n.t("allRules", {ns: "antiAiRules"})} value={props.total} />
+      <StatTile label={uiI18n.t("enabled", {ns: "antiAiRules"})} value={props.enabled} />
+      <StatTile label={uiI18n.t("globalDefault", {ns: "antiAiRules"})} value={props.global} />
+      <StatTile label={uiI18n.t("autoRewritable", {ns: "antiAiRules"})} value={props.autoRewrite} />
     </dl>
   );
 }

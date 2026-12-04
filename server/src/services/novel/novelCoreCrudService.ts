@@ -98,6 +98,7 @@ export class NovelCoreCrudService {
         writingMode,
         projectMode: input.projectMode,
         creationExperience: input.creationExperience ?? "professional",
+        writingLanguage: input.writingLanguage,
         narrativeForm: input.narrativeForm ?? "long_novel",
         targetWordCount: input.targetWordCount,
         derivedFromNovelId: input.derivedFromNovelId,
@@ -243,8 +244,25 @@ export class NovelCoreCrudService {
     const nextWorldId = input.worldId !== undefined ? input.worldId : existing.worldId;
     const shouldResetWorldSlice = nextWorldId !== existing.worldId;
 
+    // Keep an edited language and the active-job check in one database update.
+    // V2 captures the language in the run contract before executing any step.
+    const languageGuard: Prisma.NovelWhereInput = input.writingLanguage ? {
+      OR: [
+        { writingLanguage: input.writingLanguage },
+        { directorVersion: "v2" },
+        {
+          workflowTasks: { none: {
+            lane: { in: ["auto_director", "creation_studio"] },
+            OR: [{ status: { in: ["queued", "running", "waiting_approval"] } }, { pendingManualRecovery: true }],
+          } },
+          generationJobs: { none: {
+            OR: [{ status: { in: ["queued", "running"] } }, { pendingManualRecovery: true }],
+          } },
+        },
+      ],
+    } : {};
     const updated = await prisma.novel.update({
-      where: { id },
+      where: { ...languageGuard, id },
       data: {
         ...restInput,
         penName: normalizeOptionalTextForUpdate(input.penName),
@@ -278,6 +296,13 @@ export class NovelCoreCrudService {
         primaryStoryMode: true,
         secondaryStoryMode: true,
       },
+    }).catch((error: unknown) => {
+      if (input.writingLanguage && error && typeof error === "object" && "code" in error && error.code === "P2025") {
+        throw Object.assign(new AppError("请等当前创作任务结束，再更改作品创作语言。", 409, {
+          uiMessage: { key: "errors:writingLanguageTaskActive" },
+        }), { code: "WRITING_LANGUAGE_TASK_ACTIVE" });
+      }
+      throw error;
     });
 
     queueRagUpsert("novel", id);

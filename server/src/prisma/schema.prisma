@@ -342,6 +342,7 @@ model Novel {
   first30ChapterPromise String?
   commercialTagsJson String?
   status            String      @default("draft")
+  writingLanguage   String      @default("zh-CN")
   writingMode       String      @default("original")
   projectMode       ProjectMode?
   creationExperience CreationExperience @default(professional)
@@ -959,9 +960,11 @@ model CharacterRenameOperation {
   status                    String   @default("preview")
   selectionJson             String   @default("{}")
   warningsJson              String   @default("[]")
+  warningUiMessagesJson     String?
   leaseOwner                String?
   leaseExpiresAt            DateTime?
   error                     String?
+  errorUiMessageJson        String?
   createdAt                 DateTime @default(now())
   updatedAt                 DateTime @updatedAt
   items                     CharacterRenameItem[]
@@ -979,6 +982,7 @@ model CharacterRenameItem {
   field             String
   category          String
   title             String
+  titleUiMessageJson String?
   chapterId         String?
   chapterOrder      Int?
   beforeText        String
@@ -988,6 +992,7 @@ model CharacterRenameItem {
   occurrencesJson   String
   status            String   @default("pending")
   error             String?
+  errorUiMessageJson String?
   updatedAt         DateTime @updatedAt
 
   @@unique([operationId, model, entityId, field])

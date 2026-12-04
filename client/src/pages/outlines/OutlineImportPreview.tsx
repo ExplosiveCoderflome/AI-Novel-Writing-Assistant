@@ -1,8 +1,11 @@
+import { findOutlineNodeTitle, getOutlineNodeTitle } from "./presentation/index";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import type { OutlineDocument } from "@ai-novel/shared/types/outline";
 import type { OutlineImportPreview as OutlineImportPreviewData } from "@/api/outlines";
 import { Button } from "@/components/ui/button";
-import { findOutlineNodeTitle, getOutlineNodeTitle, type OutlineNode } from "./outlineNodes";
+import { type OutlineNode } from "./outlineNodes";
 import {
   setImportChapterVolume,
   setImportReferences,
@@ -37,6 +40,7 @@ function ReferenceChecklist({ label, options, selectedIds, onChange }: {
   selectedIds: string[];
   onChange: (ids: string[]) => void;
 }) {
+  useUiTranslation("outlines");
   return (
     <fieldset className="space-y-2">
       <legend className="text-xs font-medium text-muted-foreground">{label}</legend>
@@ -54,16 +58,18 @@ function ReferenceChecklist({ label, options, selectedIds, onChange }: {
             </label>
           ))}
         </div>
-      ) : <p className="text-xs text-muted-foreground">暂无可关联的节点。</p>}
+      ) : <p className="text-xs text-muted-foreground">{uiI18n.t("noLinkableNodes", {ns: "outlines"})}</p>}
     </fieldset>
   );
 }
 
 function NodeTitleInput({ label, value, onChange }: { label: string; value: string; onChange: (title: string) => void }) {
+  useUiTranslation("outlines");
   return <input aria-label={label} className={inputClassName} value={value} onChange={event => onChange(event.target.value)} />;
 }
 
 export function OutlineImportPreview({ preview, isConfirming, error, onConfirm }: OutlineImportPreviewProps) {
+  useUiTranslation("outlines");
   const [document, setDocument] = useState<OutlineDocument>(preview.document);
   const chapterOptions = optionsFromNodes(document.chapters);
   const volumeOptions = optionsFromNodes(document.volumes);
@@ -100,25 +106,25 @@ export function OutlineImportPreview({ preview, isConfirming, error, onConfirm }
   });
 
   return (
-    <section className="space-y-5 bg-muted/20 p-4" aria-label="导入结果确认">
+    <section className="space-y-5 bg-muted/20 p-4" aria-label={uiI18n.t("importResultConfirmation", {ns: "outlines"})}>
       <div>
-        <h3 className="font-medium">确认识别结果</h3>
-        <p className="mt-1 text-sm text-muted-foreground">可调整标题、章节所属卷和节点引用。确认后才会创建大纲。</p>
+        <h3 className="font-medium">{uiI18n.t("confirmRecognitionResults", {ns: "outlines"})}</h3>
+        <p className="mt-1 text-sm text-muted-foreground">{uiI18n.t("adjustImportFieldsHint", {ns: "outlines"})}</p>
       </div>
-      <p className="text-sm">识别到 {document.volumes.length} 卷、{document.chapters.length} 章；{preview.unclassified.length} 段内容需要人工查看。</p>
-      <p className="text-xs text-muted-foreground">原文共 {preview.sourceLength} 字符，节点来源覆盖 {preview.coveredLength} 字符。未覆盖和未匹配内容需要人工核对。</p>
+      <p className="text-sm"><UiText namespace="outlines" messageKey="recognizedVolumesChapters" values={{length: (document.volumes.length), length2: (document.chapters.length), length3: (preview.unclassified.length)}} /></p>
+      <p className="text-xs text-muted-foreground"><UiText namespace="outlines" messageKey="sourceCoverageSummary" values={{sourceLength: (preview.sourceLength), coveredLength: (preview.coveredLength)}} /></p>
 
       <label className="block space-y-1.5 text-sm text-muted-foreground">
-        <span>大纲标题</span>
-        <NodeTitleInput label="大纲标题" value={document.story.title} onChange={title => setDocument(current => ({ ...current, story: { ...current.story, title } }))} />
+        <span>{uiI18n.t("outlineTitle", {ns: "outlines"})}</span>
+        <NodeTitleInput label={uiI18n.t("outlineTitle", {ns: "outlines"})} value={document.story.title} onChange={title => setDocument(current => ({ ...current, story: { ...current.story, title } }))} />
       </label>
 
       <section className="space-y-4">
-        <h4 className="text-sm font-medium">卷与章节</h4>
+        <h4 className="text-sm font-medium">{uiI18n.t("volumesAndChapters", {ns: "outlines"})}</h4>
         {document.volumes.map(volume => (
           <div key={volume.nodeId} className="space-y-3 bg-background/70 p-3">
             <NodeTitleInput
-              label={`卷标题：${volume.title}`}
+              label={uiI18n.t("volumeTitleLabel", {ns: "outlines", title: uiTextValue((volume.title), "template")})}
               value={volume.title}
               onChange={title => setDocument(current => updateImportNodeTitle(current, "volumes", volume.nodeId, title))}
             />
@@ -126,12 +132,12 @@ export function OutlineImportPreview({ preview, isConfirming, error, onConfirm }
               {document.chapters.filter(chapter => chapter.volumeNodeId === volume.nodeId).map(chapter => (
                 <div key={chapter.nodeId} className="space-y-2">
                   <NodeTitleInput
-                    label={`章节标题：${chapter.title}`}
+                    label={uiI18n.t("chapterTitleLabel", {ns: "outlines", title: uiTextValue((chapter.title), "template")})}
                     value={chapter.title}
                     onChange={title => setDocument(current => updateImportNodeTitle(current, "chapters", chapter.nodeId, title))}
                   />
                   <label className="block space-y-1 text-xs text-muted-foreground">
-                    <span>所属卷</span>
+                    <span>{uiI18n.t("belongsToVolume", {ns: "outlines"})}</span>
                     <select
                       className={selectClassName}
                       value={chapter.volumeNodeId}
@@ -141,15 +147,15 @@ export function OutlineImportPreview({ preview, isConfirming, error, onConfirm }
                     </select>
                   </label>
                   <details className="text-xs">
-                    <summary className="cursor-pointer text-muted-foreground">调整人物与伏笔引用</summary>
+                    <summary className="cursor-pointer text-muted-foreground">{uiI18n.t("adjustCharacterForeshadowRefs", {ns: "outlines"})}</summary>
                     <div className="mt-3 space-y-3">
-                      <ReferenceChecklist label="关联人物" options={characterOptions} selectedIds={chapter.characterNodeIds} onChange={ids => updateReferences("chapters", chapter.nodeId, "characterNodeIds", ids)} />
-                      <ReferenceChecklist label="关联伏笔与钩子" options={payoffOptions} selectedIds={chapter.payoffNodeIds} onChange={ids => updateReferences("chapters", chapter.nodeId, "payoffNodeIds", ids)} />
+                      <ReferenceChecklist label={uiI18n.t("linkedCharacters", {ns: "outlines"})} options={characterOptions} selectedIds={chapter.characterNodeIds} onChange={ids => updateReferences("chapters", chapter.nodeId, "characterNodeIds", ids)} />
+                      <ReferenceChecklist label={uiI18n.t("linkedForeshadowHooks", {ns: "outlines"})} options={payoffOptions} selectedIds={chapter.payoffNodeIds} onChange={ids => updateReferences("chapters", chapter.nodeId, "payoffNodeIds", ids)} />
                     </div>
                   </details>
                 </div>
               ))}
-              {!volume.chapterNodeIds.length ? <p className="text-xs text-muted-foreground">这一卷还没有章节。</p> : null}
+              {!volume.chapterNodeIds.length ? <p className="text-xs text-muted-foreground">{uiI18n.t("volumeNoChapters", {ns: "outlines"})}</p> : null}
             </div>
           </div>
         ))}
@@ -157,13 +163,13 @@ export function OutlineImportPreview({ preview, isConfirming, error, onConfirm }
 
       {document.characters.length ? (
         <section className="space-y-3">
-          <h4 className="text-sm font-medium">人物与出场位置</h4>
+          <h4 className="text-sm font-medium">{uiI18n.t("charactersAndAppearances", {ns: "outlines"})}</h4>
           {document.characters.map(character => (
             <div key={character.nodeId} className="space-y-2">
-              <NodeTitleInput label={`人物姓名：${character.name}`} value={character.name} onChange={title => setDocument(current => updateImportNodeTitle(current, "characters", character.nodeId, title))} />
+              <NodeTitleInput label={uiI18n.t("characterNameLabel", {ns: "outlines", name: uiTextValue((character.name), "template")})} value={character.name} onChange={title => setDocument(current => updateImportNodeTitle(current, "characters", character.nodeId, title))} />
               <details className="text-xs">
-                <summary className="cursor-pointer text-muted-foreground">调整计划出场位置</summary>
-                <ReferenceChecklist label="出场卷或章节" options={appearanceOptions} selectedIds={character.appearanceNodeIds} onChange={ids => updateReferences("characters", character.nodeId, "appearanceNodeIds", ids)} />
+                <summary className="cursor-pointer text-muted-foreground">{uiI18n.t("adjustPlannedAppearances", {ns: "outlines"})}</summary>
+                <ReferenceChecklist label={uiI18n.t("appearanceVolumeOrChapter", {ns: "outlines"})} options={appearanceOptions} selectedIds={character.appearanceNodeIds} onChange={ids => updateReferences("characters", character.nodeId, "appearanceNodeIds", ids)} />
               </details>
             </div>
           ))}
@@ -172,16 +178,16 @@ export function OutlineImportPreview({ preview, isConfirming, error, onConfirm }
 
       {document.payoffs.length ? (
         <section className="space-y-3">
-          <h4 className="text-sm font-medium">伏笔与钩子</h4>
+          <h4 className="text-sm font-medium">{uiI18n.t("foreshadowingAndHooks", {ns: "outlines"})}</h4>
           {document.payoffs.map(payoff => (
             <div key={payoff.nodeId} className="space-y-2">
-              <NodeTitleInput label={`伏笔标题：${payoff.title}`} value={payoff.title} onChange={title => setDocument(current => updateImportNodeTitle(current, "payoffs", payoff.nodeId, title))} />
+              <NodeTitleInput label={uiI18n.t("foreshadowTitleLabel", {ns: "outlines", title: uiTextValue((payoff.title), "template")})} value={payoff.title} onChange={title => setDocument(current => updateImportNodeTitle(current, "payoffs", payoff.nodeId, title))} />
               <details className="text-xs">
-                <summary className="cursor-pointer text-muted-foreground">调整埋设、回收与关联节点</summary>
+                <summary className="cursor-pointer text-muted-foreground">{uiI18n.t("adjustSetupPayoffLinks", {ns: "outlines"})}</summary>
                 <div className="mt-3 space-y-3">
-                  <ReferenceChecklist label="计划埋设章节" options={chapterOptions} selectedIds={payoff.setupChapterNodeIds} onChange={ids => updateReferences("payoffs", payoff.nodeId, "setupChapterNodeIds", ids)} />
-                  <ReferenceChecklist label="计划回收章节" options={chapterOptions} selectedIds={payoff.payoffChapterNodeIds} onChange={ids => updateReferences("payoffs", payoff.nodeId, "payoffChapterNodeIds", ids)} />
-                  <ReferenceChecklist label="其他关联节点" options={allNodeOptions.filter(option => option.id !== payoff.nodeId)} selectedIds={payoff.relatedNodeIds} onChange={ids => updateReferences("payoffs", payoff.nodeId, "relatedNodeIds", ids)} />
+                  <ReferenceChecklist label={uiI18n.t("plannedSetupChapters", {ns: "outlines"})} options={chapterOptions} selectedIds={payoff.setupChapterNodeIds} onChange={ids => updateReferences("payoffs", payoff.nodeId, "setupChapterNodeIds", ids)} />
+                  <ReferenceChecklist label={uiI18n.t("plannedPayoffChapters", {ns: "outlines"})} options={chapterOptions} selectedIds={payoff.payoffChapterNodeIds} onChange={ids => updateReferences("payoffs", payoff.nodeId, "payoffChapterNodeIds", ids)} />
+                  <ReferenceChecklist label={uiI18n.t("otherLinkedNodes", {ns: "outlines"})} options={allNodeOptions.filter(option => option.id !== payoff.nodeId)} selectedIds={payoff.relatedNodeIds} onChange={ids => updateReferences("payoffs", payoff.nodeId, "relatedNodeIds", ids)} />
                 </div>
               </details>
             </div>
@@ -191,13 +197,13 @@ export function OutlineImportPreview({ preview, isConfirming, error, onConfirm }
 
       {document.facts.length ? (
         <section className="space-y-3">
-          <h4 className="text-sm font-medium">固定设定</h4>
+          <h4 className="text-sm font-medium">{uiI18n.t("fixedSettings", {ns: "outlines"})}</h4>
           {document.facts.map(fact => (
             <div key={fact.nodeId} className="space-y-2">
-              <NodeTitleInput label={`设定标题：${fact.title}`} value={fact.title} onChange={title => setDocument(current => updateImportNodeTitle(current, "facts", fact.nodeId, title))} />
+              <NodeTitleInput label={uiI18n.t("settingTitleLabel", {ns: "outlines", title: uiTextValue((fact.title), "template")})} value={fact.title} onChange={title => setDocument(current => updateImportNodeTitle(current, "facts", fact.nodeId, title))} />
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="space-y-1 text-xs text-muted-foreground">
-                  <span>适用范围</span>
+                  <span>{uiI18n.t("scope", {ns: "outlines"})}</span>
                   <select
                     className={selectClassName}
                     value={fact.scope.type}
@@ -209,14 +215,14 @@ export function OutlineImportPreview({ preview, isConfirming, error, onConfirm }
                       }));
                     }}
                   >
-                    <option value="story">全书</option>
-                    <option value="volume">指定卷</option>
-                    <option value="chapter">指定章节</option>
+                    <option value="story">{uiI18n.t("wholeBook", {ns: "outlines"})}</option>
+                    <option value="volume">{uiI18n.t("specificVolume", {ns: "outlines"})}</option>
+                    <option value="chapter">{uiI18n.t("specificChapter", {ns: "outlines"})}</option>
                   </select>
                 </label>
                 {fact.scope.type !== "story" ? (
                   <label className="space-y-1 text-xs text-muted-foreground">
-                    <span>{fact.scope.type === "volume" ? "选择卷" : "选择章节"}</span>
+                    <span>{fact.scope.type === "volume" ? uiI18n.t("selectVolume", {ns: "outlines"}) : uiI18n.t("selectChapter", {ns: "outlines"})}</span>
                     <select
                       className={selectClassName}
                       value={fact.scope.nodeId ?? ""}
@@ -225,15 +231,15 @@ export function OutlineImportPreview({ preview, isConfirming, error, onConfirm }
                         facts: current.facts.map(item => item.nodeId === fact.nodeId ? { ...item, scope: { type: fact.scope.type, nodeId: event.target.value } } : item),
                       }))}
                     >
-                      <option value="" disabled>请选择</option>
+                      <option value="" disabled>{uiI18n.t("pleaseSelect", {ns: "outlines"})}</option>
                       {(fact.scope.type === "volume" ? document.volumes : document.chapters).map(node => <option key={node.nodeId} value={node.nodeId}>{node.title}</option>)}
                     </select>
                   </label>
                 ) : null}
               </div>
               <details className="text-xs">
-                <summary className="cursor-pointer text-muted-foreground">调整关联节点</summary>
-                <ReferenceChecklist label="关联节点" options={allNodeOptions.filter(option => option.id !== fact.nodeId)} selectedIds={fact.relatedNodeIds} onChange={ids => updateReferences("facts", fact.nodeId, "relatedNodeIds", ids)} />
+                <summary className="cursor-pointer text-muted-foreground">{uiI18n.t("adjustLinkedNodes", {ns: "outlines"})}</summary>
+                <ReferenceChecklist label={uiI18n.t("linkedNodes", {ns: "outlines"})} options={allNodeOptions.filter(option => option.id !== fact.nodeId)} selectedIds={fact.relatedNodeIds} onChange={ids => updateReferences("facts", fact.nodeId, "relatedNodeIds", ids)} />
               </details>
             </div>
           ))}
@@ -242,28 +248,28 @@ export function OutlineImportPreview({ preview, isConfirming, error, onConfirm }
 
       {preview.unclassified.length ? (
         <details className="text-sm">
-          <summary className="cursor-pointer font-medium">查看未分类原文（{preview.unclassified.length}）</summary>
+          <summary className="cursor-pointer font-medium"><UiText namespace="outlines" messageKey="viewUnclassifiedSource" values={{length: (preview.unclassified.length)}} /></summary>
           <div className="mt-3 space-y-2">{preview.unclassified.map((item, index) => <p key={index} className="whitespace-pre-wrap bg-muted/40 p-3 text-xs text-muted-foreground">{item}</p>)}</div>
         </details>
       ) : null}
-      {preview.unmatchedSources.length ? <p role="alert" className="text-sm text-destructive">{preview.unmatchedSources.length} 个节点没有匹配到对应原文，请返回原文核对后再确认。</p> : null}
+      {preview.unmatchedSources.length ? <p role="alert" className="text-sm text-destructive"><UiText namespace="outlines" messageKey="unmatchedNodesWarning" values={{length: (preview.unmatchedSources.length)}} /></p> : null}
       <details className="text-sm">
-        <summary className="cursor-pointer font-medium">核对节点与来源片段</summary>
+        <summary className="cursor-pointer font-medium">{uiI18n.t("verifyNodesAndSources", {ns: "outlines"})}</summary>
         <ul className="mt-3 space-y-3">
           {preview.coverage.map(item => (
             <li key={`${item.nodeId}-${item.start}-${item.end}`}>
               <p className="font-medium">{findOutlineNodeTitle(document, item.nodeId)}</p>
-              <p className="mt-1 text-xs text-muted-foreground">原文位置 {item.start + 1}–{item.end}</p>
+              <p className="mt-1 text-xs text-muted-foreground"><UiText namespace="outlines" messageKey="sourcePosition" values={{value1: (item.start + 1), end: (item.end)}} /></p>
               <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap bg-muted/50 p-3 text-xs text-muted-foreground">{item.text}</pre>
             </li>
           ))}
         </ul>
       </details>
 
-      {hasEmptyTitle ? <p role="alert" className="text-sm text-destructive">请为大纲和每个节点填写标题后再确认。</p> : null}
-      {hasInvalidFactScope ? <p role="alert" className="text-sm text-destructive">请为指定范围的固定设定选择对应的卷或章节。</p> : null}
-      {error ? <p role="alert" className="text-sm text-destructive">{error instanceof Error ? error.message : "导入确认失败，请重试。"}</p> : null}
-      <Button onClick={() => onConfirm(document)} disabled={isConfirming || hasEmptyTitle || hasInvalidFactScope}>{isConfirming ? "正在创建大纲…" : "确认创建大纲"}</Button>
+      {hasEmptyTitle ? <p role="alert" className="text-sm text-destructive">{uiI18n.t("fillTitlesBeforeConfirm", {ns: "outlines"})}</p> : null}
+      {hasInvalidFactScope ? <p role="alert" className="text-sm text-destructive">{uiI18n.t("selectScopeForFixedSettings", {ns: "outlines"})}</p> : null}
+      {error ? <p role="alert" className="text-sm text-destructive">{error instanceof Error ? error.message : uiI18n.t("importConfirmFailed", {ns: "outlines"})}</p> : null}
+      <Button onClick={() => onConfirm(document)} disabled={isConfirming || hasEmptyTitle || hasInvalidFactScope}>{isConfirming ? uiI18n.t("creatingOutline", {ns: "outlines"}) : uiI18n.t("confirmCreateOutline", {ns: "outlines"})}</Button>
     </section>
   );
 }

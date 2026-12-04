@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -27,6 +28,7 @@ export default function AutoDirectorSettingsSection(props: {
   onActionResult: (message: string) => void;
   collapseAdvanced?: boolean;
 }) {
+  useUiTranslation("settingsPages");
   const { onActionResult, collapseAdvanced = false } = props;
   const queryClient = useQueryClient();
   const [autoDirectorChannelDraft, setAutoDirectorChannelDraft] = useState<AutoDirectorChannelDraft | null>(null);
@@ -144,7 +146,7 @@ export default function AutoDirectorSettingsSection(props: {
 
       {collapseAdvanced ? (
         <details className="rounded-md border bg-muted/20 p-4">
-          <summary className="cursor-pointer text-sm font-medium">高级控制</summary>
+          <summary className="cursor-pointer text-sm font-medium">{uiI18n.t("advancedControls", {ns: "settingsPages"})}</summary>
           <div className="mt-4 space-y-4">
             <AdvancedControls />
           </div>
@@ -154,6 +156,7 @@ export default function AutoDirectorSettingsSection(props: {
   );
 
   function AdvancedControls() {
+  useUiTranslation("settingsPages");
     return <>
       <AutoDirectorPendingReviewAutoPromotionCard
         settings={pendingReviewAutoPromotion}

@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { createContext, useContext, type ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { AnchoredVolumeEmphasis } from "@ai-novel/shared/types/director/volumeEmphasis";
@@ -7,6 +8,7 @@ import type { WorkspaceBook } from "../model";
 const EmphasisContext = createContext<ReadonlyMap<string, AnchoredVolumeEmphasis>>(new Map());
 
 export function VolumeEmphasisProvider({ book, children }: { book: WorkspaceBook; children: ReactNode }) {
+  useUiTranslation("directorNext");
   const volumes = (book.planning?.volumes ?? book.materials.volumes).filter(volume => volume.summary?.trim());
   const batches = [];
   for (let i = 0; i < volumes.length; i += 8) batches.push(volumes.slice(i, i + 8));
@@ -19,14 +21,15 @@ export function VolumeEmphasisProvider({ book, children }: { book: WorkspaceBook
   const failed = queries.filter(query => query.isError);
   return <EmphasisContext.Provider value={marks}>
     <div className="flex h-full min-h-0 flex-col">
-      {queries.some(query => query.isFetching && !query.data) ? <p role="status" className="px-2 py-1 text-xs text-muted-foreground sm:px-6">正在标注卷纲中的冲突与转折…</p> : null}
-      {failed.length > 0 ? <p role="status" className="px-2 py-1 text-xs text-muted-foreground sm:px-6">部分卷纲重点未能标注。 <button type="button" className="text-primary underline" onClick={() => failed.forEach(query => { void query.refetch(); })}>重试标注</button></p> : null}
+      {queries.some(query => query.isFetching && !query.data) ? <p role="status" className="px-2 py-1 text-xs text-muted-foreground sm:px-6">{uiI18n.t("assetsHighlightingConflictsAndTurnsInTheVolumeOutlines", {ns: "directorNext"})}</p> : null}
+      {failed.length > 0 ? <p role="status" className="px-2 py-1 text-xs text-muted-foreground sm:px-6">{(uiI18n.t("assetsSomeVolumeHighlightsCouldNotBeAdded", {ns: "directorNext"}) + " ")}<button type="button" className="text-primary underline" onClick={() => failed.forEach(query => { void query.refetch(); })}>{uiI18n.t("assetsRetryHighlights", {ns: "directorNext"})}</button></p> : null}
       {children}
     </div>
   </EmphasisContext.Provider>;
 }
 
 export function VolumeSummaryText({ id, text }: { id: string; text?: string | null }) {
+  useUiTranslation("directorNext");
   const mark = useContext(EmphasisContext).get(id);
   if (!text || !mark || mark.summary !== text) return <>{text}</>;
   const spans = [mark.conflict, mark.turn].flatMap(quote => {

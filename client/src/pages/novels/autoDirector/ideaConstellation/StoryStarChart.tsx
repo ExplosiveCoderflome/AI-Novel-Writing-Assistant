@@ -1,8 +1,9 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { DirectorIdeaConstellationOption, DirectorIdeaConstellationSelection } from "@ai-novel/shared/types/novelDirector";
 import { layOutInspirationStars } from "./constellationLayout";
-import { IDEA_CONSTELLATION_CATEGORY_LABELS } from "./ideaConstellationState";
+import {ideaConstellationCategoryLabels as IDEA_CONSTELLATION_CATEGORY_LABELS} from "@/lib/directorPresentation";
 
 interface Props {
   options: DirectorIdeaConstellationOption[];
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export default function StoryStarChart({ options, inspectedId, selected, onInspect, disabled }: Props) {
+  useUiTranslation("novelSetup");
   const field = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [hovered, setHovered] = useState<string>();
@@ -29,7 +31,7 @@ export default function StoryStarChart({ options, inspectedId, selected, onInspe
   const noted = new Set(selected.map((item) => item.id));
   const hoverStar = stars.find((item) => item.option.id === hovered);
   return (
-    <div className="sky-field" ref={field} role="group" aria-label="灵感星空" onPointerLeave={() => setHovered(undefined)}>
+    <div className="sky-field" ref={field} role="group" aria-label={uiI18n.t("openingInspirationStarChart", {ns: "novelSetup"})} onPointerLeave={() => setHovered(undefined)}>
       {stars.map(({ option, x, y, label }) => {
         const inspecting = inspectedId === option.id;
         return (
@@ -38,7 +40,7 @@ export default function StoryStarChart({ options, inspectedId, selected, onInspe
             "--caption-y": (label?.y ?? y) - y + "px", "--caption-width": label?.width + "px",
           } as CSSProperties} data-kind={option.category} data-relevance={option.relevance}
             data-saved={noted.has(option.id)} aria-pressed={inspecting} disabled={disabled}
-            aria-label={`${option.label}，${IDEA_CONSTELLATION_CATEGORY_LABELS[option.category]}${noted.has(option.id) ? "，已收下" : ""}`}
+            aria-label={uiI18n.t("openingStarAccessibleName",{ns:"novelSetup",value1:option.label,value2:IDEA_CONSTELLATION_CATEGORY_LABELS[option.category],value3:noted.has(option.id)?uiI18n.t("openingSaved",{ns:"novelSetup"}):""})}
             onPointerEnter={(event) => { if (event.pointerType === "mouse") setHovered(option.id); }}
             onPointerLeave={() => setHovered(undefined)} onFocus={() => onInspect(option.id)}
             onClick={() => { onInspect(option.id); setHovered(undefined); }}>

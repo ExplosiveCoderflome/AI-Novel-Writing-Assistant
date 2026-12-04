@@ -1,23 +1,26 @@
 import type { ReactNode } from "react";
-import { BookOpenCheck, Bot, Database, MonitorCog, Palette, Route, SlidersHorizontal } from "lucide-react";
+import { BookOpenCheck, Bot, Database, MonitorCog, Palette, Route, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n";
+type SettingsNavigationKey = "overview" | "models" | "modelRoutes" | "director" | "knowledge" | "maintenance" | "appearance";
 
-const items = [
-  { to: "/settings", label: "设置总览", icon: SlidersHorizontal, end: true },
-  { to: "/settings/models", label: "模型与厂商", icon: Bot },
-  { to: "/settings/model-routes", label: "模型路由管理", icon: Route },
-  { to: "/settings/director", label: "自动导演", icon: BookOpenCheck },
-  { to: "/settings/knowledge", label: "知识库与写法", icon: Database },
-  { to: "/settings/maintenance", label: "桌面与维护", icon: MonitorCog },
-  { to: "/settings/appearance", label: "外观与主题", icon: Palette },
+const items: Array<{to: string; label: SettingsNavigationKey; icon: LucideIcon; end?: boolean}> = [
+  { to: "/settings", label: "overview", icon: SlidersHorizontal, end: true },
+  { to: "/settings/models", label: "models", icon: Bot },
+  { to: "/settings/model-routes", label: "modelRoutes", icon: Route },
+  { to: "/settings/director", label: "director", icon: BookOpenCheck },
+  { to: "/settings/knowledge", label: "knowledge", icon: Database },
+  { to: "/settings/maintenance", label: "maintenance", icon: MonitorCog },
+  { to: "/settings/appearance", label: "appearance", icon: Palette },
 ];
 
 export function SettingsShell(props: { title: string; description: string; children: ReactNode }) {
+  const { t } = useTranslation(["settings", "navigation"]);
   return (
     <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       <div className="grid gap-6 lg:grid-cols-[176px_minmax(0,1fr)]">
-        <nav aria-label="系统设置" className="min-w-0 lg:pt-2">
+        <nav aria-label={t("navigation:settings")} className="min-w-0 lg:pt-2">
           <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
             {items.map(({ to, label, icon: Icon, end }) => (
               <NavLink
@@ -30,7 +33,7 @@ export function SettingsShell(props: { title: string; description: string; child
                 )}
               >
                 <Icon className="h-4 w-4" />
-                {label}
+                {t(label)}
               </NavLink>
             ))}
           </div>

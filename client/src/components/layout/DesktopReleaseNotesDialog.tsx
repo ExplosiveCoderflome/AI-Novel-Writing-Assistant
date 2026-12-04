@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
@@ -11,6 +12,7 @@ function getSeenKey(version: string): string {
 }
 
 export default function DesktopReleaseNotesDialog() {
+  useUiTranslation("layout");
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -28,7 +30,7 @@ export default function DesktopReleaseNotesDialog() {
       <AppDialogContent
         className="max-w-xl"
         title={CURRENT_DESKTOP_RELEASE_NOTES.title}
-        description={`桌面版 ${CURRENT_DESKTOP_RELEASE_NOTES.version.startsWith("v") ? CURRENT_DESKTOP_RELEASE_NOTES.version : `v${CURRENT_DESKTOP_RELEASE_NOTES.version}`} 已准备完成。`}
+        description={uiI18n.t("desktopVersionReady", {ns: "layout", value1: uiTextValue((CURRENT_DESKTOP_RELEASE_NOTES.version.startsWith("v") ? CURRENT_DESKTOP_RELEASE_NOTES.version : `v${CURRENT_DESKTOP_RELEASE_NOTES.version}`), "template")})}
       >
         <div className="space-y-5">
           <div className="flex items-start gap-3 rounded-xl border border-primary/25 bg-primary/10 p-4">

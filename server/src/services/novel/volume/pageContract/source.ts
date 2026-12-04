@@ -45,10 +45,15 @@ export function findPageChapter(document: VolumePlanDocument, chapterId: string)
   return matches[0] ?? null;
 }
 
-export async function readConfirmedPageChapter(db: PageContractDb, novelId: string, chapterId: string) {
+export async function readPageChapterSource(db: PageContractDb, novelId: string, chapterId: string) {
   const version = await db.volumePlanVersion.findFirst({where: {novelId, status: "active"}, orderBy: {version: "desc"}});
   if (!version) return null;
   const document = normalizeVolumeWorkspaceDocument(novelId, version.contentJson, {activeVersionId: version.id, source: "volume"});
   const plan = findPageChapter(document, chapterId);
-  return plan && await isConfirmedPageChapter(db, novelId, plan) ? plan : null;
+  return plan ? {plan, versionId: version.id, versionContent: version.contentJson, confirmed: await isConfirmedPageChapter(db, novelId, plan)} : null;
+}
+
+export async function readConfirmedPageChapter(db: PageContractDb, novelId: string, chapterId: string) {
+  const source = await readPageChapterSource(db, novelId, chapterId);
+  return source?.confirmed ? source.plan : null;
 }

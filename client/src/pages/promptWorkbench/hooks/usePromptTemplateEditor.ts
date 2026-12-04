@@ -7,6 +7,8 @@ import {
   type PromptTemplateVersionView,
 } from "@/api/promptWorkbench";
 import { queryKeys } from "@/api/queryKeys";
+import { promptUiError } from "../presentation/feedback.ts";
+
 
 type TemplateRole = "system" | "human";
 interface TemplateDraft { template: PromptTemplateJson; notes: string }
@@ -94,7 +96,7 @@ export function usePromptTemplateEditor(input: {
   const saveMutation = useMutation({
     mutationFn: (targetNovelId?: string) => {
       const destination = targetNovelId || novelId;
-      if (!destination || !draftTemplate) throw new Error("请选择要应用模板的小说。");
+      if (!destination || !draftTemplate) throw promptUiError("selectNovelToApply");
       return savePromptTemplateOverride({
         promptId, novelId: destination, template: draftTemplate, notes: notes.trim() || null,
       });

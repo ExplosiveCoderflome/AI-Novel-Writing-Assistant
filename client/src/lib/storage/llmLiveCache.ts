@@ -1,4 +1,5 @@
 import { del, get, set } from "idb-keyval";
+import { scopedBrowserKey } from "../demoSession.ts";
 import type { LlmLiveSessionSnapshot } from "@ai-novel/shared/types/llmLive";
 
 const MAX_CACHED_SESSIONS = 30;
@@ -34,7 +35,7 @@ function normalizeCachedSession(value: unknown): LlmLiveSessionSnapshot | null {
 }
 
 export function llmLiveCacheKey(taskId?: string | null): string {
-  return `llm-live:${taskId?.trim() || "global"}`;
+  return scopedBrowserKey(`llm-live:${taskId?.trim() || "global"}`);
 }
 
 export function selectRecentLlmLiveSessions(

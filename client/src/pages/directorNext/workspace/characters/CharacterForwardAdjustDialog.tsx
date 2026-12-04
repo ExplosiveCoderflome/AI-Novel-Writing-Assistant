@@ -1,7 +1,10 @@
+import {characterForwardFieldLabels} from "./presentation";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {CharacterRenameDialog} from "./renaming";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { characterForwardFieldLabels, characterForwardFieldNames, type CharacterForwardPreview } from "@ai-novel/shared/types/characterForwardAdjustment";
+import { characterForwardFieldNames, type CharacterForwardPreview } from "@ai-novel/shared/types/characterForwardAdjustment";
 import { getCharacterForwardPreview, characterForwardPreviewKey, saveCharacterForwardAdjustment } from "@/api/characterForwardAdjustment";
 import type { ApiHttpError } from "@/api/client";
 import { queryKeys } from "@/api/queryKeys";
@@ -15,6 +18,8 @@ export function CharacterForwardAdjustDialog({ novelId, character, initialPrevie
   initialPreview: CharacterForwardPreview;
   onClose: () => void;
 }) {
+  useUiTranslation("characterRename");
+  useUiTranslation("directorNext");
   const queryClient = useQueryClient();
   const [base, setBase] = useState(initialPreview);
   const [fields, setFields] = useState(initialPreview.fields);
@@ -44,7 +49,7 @@ export function CharacterForwardAdjustDialog({ novelId, character, initialPrevie
         queryClient.invalidateQueries({ queryKey: queryKeys.novels.characterDynamicsOverview(novelId) }),
         queryClient.invalidateQueries({ queryKey: characterForwardPreviewKey(novelId, character.id) }),
       ]);
-      toast.success(`角色调整已保存，从第 ${result.effectiveFromChapterOrder} 章起生效。`);
+      toast.success(uiI18n.t("profileCharacterAdjustmentsSavedEffectiveFromChapter", {ns:"directorNext", order:result.effectiveFromChapterOrder}));
       onClose();
     },
   });
@@ -57,15 +62,15 @@ export function CharacterForwardAdjustDialog({ novelId, character, initialPrevie
   }
 
   return <Dialog open onOpenChange={open => { if (!open) requestClose(); }}>
-    <AppDialogContent title={`调整 ${character.name}`} description="为后续写作修改角色状态、行动目标或成长弧。"
+    <AppDialogContent title={uiI18n.t("profileAdjust", {ns: "directorNext", name: uiTextValue((character.name), "template")})} description={uiI18n.t("profileUpdateThisCharacterSStateGoalsOrGrowth", {ns: "directorNext"})}
       footer={discarding ? <>
-        <p className="mr-auto text-sm text-muted-foreground">关闭会放弃未保存的修改。</p>
-        <Button variant="ghost" onClick={() => setDiscarding(false)}>继续编辑</Button>
-        <Button variant="outline" onClick={onClose}>放弃修改</Button>
+        <p className="mr-auto text-sm text-muted-foreground">{uiI18n.t("closeDiscardsChangesWarning", {ns: "directorNext"})}</p>
+        <Button variant="ghost" onClick={() => setDiscarding(false)}>{uiI18n.t("continueEditingButton", {ns: "directorNext"})}</Button>
+        <Button variant="outline" onClick={onClose}>{uiI18n.t("profileDiscardChanges", {ns: "directorNext"})}</Button>
       </> : <>
-        <Button variant="ghost" disabled={pending} onClick={requestClose}>取消</Button>
+        <Button variant="ghost" disabled={pending} onClick={requestClose}>{uiI18n.t("cancelButton", {ns: "directorNext"})}</Button>
         <Button disabled={pending || !changed.length || !!base.blockedReason || conflict} onClick={() => save.mutate()}>
-          {save.isPending ? "正在保存…" : "保存调整"}
+          {save.isPending ? uiI18n.t("saving", {ns: "directorNext"}) : uiI18n.t("profileSaveAdjustments", {ns: "directorNext"})}
         </Button>
       </>}>
       <div className="space-y-5">
@@ -77,21 +82,21 @@ export function CharacterForwardAdjustDialog({ novelId, character, initialPrevie
             await queryClient.invalidateQueries({queryKey: ["directorBookWorkspace", novelId]});
           }}/>}
         <div className="flex items-center justify-between gap-3 text-sm">
-          <p className="text-muted-foreground">姓名可按剧情从后续章节起变更。</p>
-          <Button variant="outline" disabled={pending || discarding || !!base.blockedReason} onClick={() => setRenaming(true)}>修改姓名</Button>
+          <p className="text-muted-foreground">{uiI18n.t("forwardHelp", {ns: "characterRename"})}</p>
+          <Button variant="outline" disabled={pending || discarding || !!base.blockedReason} onClick={() => setRenaming(true)}>{uiI18n.t("changeName", {ns: "characterRename"})}</Button>
         </div>
         <section className="space-y-2 rounded-md bg-muted/40 p-4 text-sm">
           {base.blockedReason ? <p role="status">{base.blockedReason}</p> : <>
-            <h3 className="font-medium">从第 {base.effectiveFromChapterOrder} 章起生效</h3>
+            <h3 className="font-medium"><UiText namespace="directorNext" messageKey="profileEffectiveFromChapter" values={{effectiveFromChapterOrder: (base.effectiveFromChapterOrder)}} /></h3>
             <p className="text-muted-foreground">{base.effectiveFromChapterOrder > 1
-              ? `第 1 至 ${base.effectiveFromChapterOrder - 1} 章不受影响。保存不会重写正文。`
-              : "保存不会重写正文。"}</p>
+              ? uiI18n.t("profileChapters1AreUnaffectedSavingDoesNotRewrite", {ns: "directorNext", value1: uiTextValue((base.effectiveFromChapterOrder - 1), "template")})
+              : uiI18n.t("profileSavingDoesNotRewriteTheManuscript", {ns: "directorNext"})}</p>
             {base.affectedPlans.length ? <>
-              <p className="font-medium">保存后待核对的章节计划</p>
+              <p className="font-medium">{uiI18n.t("profileChapterPlansToReviewAfterSaving", {ns: "directorNext"})}</p>
               <ul className="max-h-28 list-disc space-y-1 overflow-y-auto pl-5 text-muted-foreground">
-                {base.affectedPlans.map(plan => <li key={plan.planId}>第 {plan.chapterOrder} 章 · {plan.title}</li>)}
+                {base.affectedPlans.map(plan => <li key={plan.planId}><UiText namespace="directorNext" messageKey="chapterPlanHeading" values={{chapterOrder: (plan.chapterOrder), title: (plan.title)}} /></li>)}
               </ul>
-            </> : <p className="text-muted-foreground">暂无需要核对的章节计划。</p>}
+            </> : <p className="text-muted-foreground">{uiI18n.t("profileNoChapterPlansNeedReview", {ns: "directorNext"})}</p>}
           </>}
         </section>
         {characterForwardFieldNames.map(field => <label key={field} className="block space-y-2 text-sm">
@@ -102,7 +107,7 @@ export function CharacterForwardAdjustDialog({ novelId, character, initialPrevie
         </label>)}
         {save.isError || refresh.isError ? <p role="alert" className="text-sm text-destructive">{refresh.error?.message ?? save.error?.message}</p> : null}
         {conflict || base.blockedReason ? <Button variant="outline" disabled={pending || discarding} onClick={() => refresh.mutate()}>
-          {refresh.isPending ? "正在预览…" : "重新预览并重置表单"}
+          {refresh.isPending ? uiI18n.t("profileLoadingPreview", {ns: "directorNext"}) : uiI18n.t("profileRefreshPreviewAndResetTheForm", {ns: "directorNext"})}
         </Button> : null}
       </div>
     </AppDialogContent>

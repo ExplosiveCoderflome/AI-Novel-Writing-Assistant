@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, presentUiFeedback } from "@/i18n";
 import { useState } from "react";
 import type { ChapterEditorCandidate, ChapterEditorWorkspaceResponse } from "@ai-novel/shared/types/novel";
 import type { ChapterEditorDiffChange } from "@ai-novel/shared/types/chapterEditor/document";
@@ -34,6 +36,7 @@ interface ChapterEditorDirectorPanelProps extends ChapterEditorActionsProps {
 }
 
 export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorPanelProps) {
+  const { t } = useUiTranslation(["chapterEditor", "directorNext"]);
   const { session, activeCandidate, diffChanges, selectedDiffChangeIds, reviewError, hasSelectedChanges, isApplying,
     humanFeedbackSummary, removingFeedbackPattern = null, saveContrastOnAccept = false, onSaveContrastOnAcceptChange, onRemoveFeedbackPair,
     onSelectCandidate, onToggleDiffChange, onSelectAllChanges, onChangeViewMode, onAccept, onReject, onRegenerate } = props;
@@ -43,14 +46,14 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
   return (
     <div className="flex min-h-0 flex-col overflow-hidden bg-background xl:h-full">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/50 px-4 py-3">
-        <div className="text-sm font-medium">AI 修改与续写</div>
+        <div className="text-sm font-medium">{uiI18n.t("aiRevisionAndContinuation", {ns: "chapterEditor"})}</div>
         <div className="flex items-center gap-2">
           {!isIdle ? <>
-            <Button size="sm" variant={session.viewMode === "block" ? "default" : "outline"} onClick={() => onChangeViewMode("block")}>段落对比</Button>
-            <Button size="sm" variant={session.viewMode === "inline" ? "default" : "outline"} onClick={() => onChangeViewMode("inline")}>细节标记</Button>
+            <Button size="sm" variant={session.viewMode === "block" ? "default" : "outline"} onClick={() => onChangeViewMode("block")}>{uiI18n.t("paragraphComparison", {ns: "chapterEditor"})}</Button>
+            <Button size="sm" variant={session.viewMode === "inline" ? "default" : "outline"} onClick={() => onChangeViewMode("inline")}>{uiI18n.t("detailMarkers", {ns: "chapterEditor"})}</Button>
           </> : null}
           {props.onCollapse ? (
-            <Button size="icon" variant="ghost" className="h-8 w-8" title="收起右栏" onClick={props.onCollapse}>
+            <Button size="icon" variant="ghost" className="h-8 w-8" title={uiI18n.t("collapseRightPanel", {ns: "chapterEditor"})} onClick={props.onCollapse}>
               <PanelRightClose className="h-4 w-4" />
             </Button>
           ) : null}
@@ -58,7 +61,7 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
       </div>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
         {isIdle ? <>
-          {props.workspaceStatus === "loading" ? <p className="text-xs leading-5 text-muted-foreground">AI 正在分析本章问题，你可以继续选段或填写修改要求。</p> : null}
+          {props.workspaceStatus === "loading" ? <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("analyzingChapterIssues", {ns: "chapterEditor"})}</p> : null}
           <ChapterEditorActions {...props} />
           {humanFeedbackSummary && humanFeedbackSummary.contrastPairs.length > 0 ? (
             <div className="space-y-2 border-t border-border/50 pt-3">
@@ -69,7 +72,7 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
                 onClick={() => setShowBookFeedback((open) => !open)}
               >
                 <BookMarked aria-hidden="true" className="mr-1.5 size-3.5" />
-                本书避坑偏好（{humanFeedbackSummary.contrastPairs.length}）
+                {t("proseWritingPreferences386777", { ns: "directorNext", count: humanFeedbackSummary.contrastPairs.length })}
               </Button>
               {showBookFeedback && onRemoveFeedbackPair ? (
                 <BookFeedbackRulesDrawer
@@ -82,14 +85,12 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
           ) : null}
         </> : null}
         {session.status === "loading" ? (
-          <div className="rounded-2xl border border-dashed border-border/70 bg-muted/10 p-4 text-sm text-muted-foreground">
-            AI 正在结合章节宏观定位和你的修改要求生成 2 到 3 个候选版本。
-          </div>
+          <div className="rounded-2xl border border-dashed border-border/70 bg-muted/10 p-4 text-sm text-muted-foreground">{uiI18n.t("generatingCandidatesWithContext", {ns: "chapterEditor"})}</div>
         ) : null}
 
         {session.status === "error" ? (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
-            {session.errorMessage || "候选生成失败，请重试。"}
+            {session.errorMessage ? presentUiFeedback(session.errorMessage) : uiI18n.t("candidateGenerationFailed", {ns: "chapterEditor"})}
           </div>
         ) : null}
 
@@ -97,26 +98,22 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
           <>
             <div className="rounded-xl bg-muted/10 p-4">
               <div className="text-sm font-medium text-foreground">
-                {session.mode === "continuation" ? "AI 续写方向" : "AI 理解到的修改目标"}
+                {session.mode === "continuation" ? uiI18n.t("aiContinuationDirection", {ns: "chapterEditor"}) : uiI18n.t("aiUnderstoodRevisionGoal", {ns: "chapterEditor"})}
               </div>
               {session.mode === "continuation" ? (
-                <div className="mt-3 text-sm leading-6 text-muted-foreground">
-                  光标处将插入一段“{session.continuationOperation === "continue" ? "自然续写" : session.requestLabel?.replace(/^正在生成|方案$/g, "") || "续写"}”。你可以先比较候选，再决定是否写回正文。
-                </div>
+                <div className="mt-3 text-sm leading-6 text-muted-foreground"><UiText namespace="chapterEditor" messageKey="aPassageOfWillBeInsertedAtTheCursor" values={{value1: (session.continuationOperation === "continue" ? uiI18n.t("naturalContinuation", {ns: "chapterEditor"}) : session.continuationOperation ? uiI18n.t(`presentation.cursorOperations.${session.continuationOperation}`, {ns:"chapterEditor"}) : uiI18n.t("continuation", {ns: "chapterEditor"}))}} /></div>
               ) : (
                 <div className="mt-3 space-y-2 text-sm leading-6 text-muted-foreground">
-                  <div>目标：{session.resolvedIntent?.editGoal}</div>
-                  <div>语气：{session.resolvedIntent?.toneShift}</div>
-                  <div>节奏：{session.resolvedIntent?.paceAdjustment}</div>
-                  <div>冲突：{session.resolvedIntent?.conflictAdjustment}</div>
-                  <div>情绪：{session.resolvedIntent?.emotionAdjustment}</div>
-                  <div>说明：{session.resolvedIntent?.reasoningSummary}</div>
+                  <div><UiText namespace="chapterEditor" messageKey="editGoalLabel" values={{editGoal: (session.resolvedIntent?.editGoal)}} /></div>
+                  <div><UiText namespace="chapterEditor" messageKey="toneShiftLabel" values={{toneShift: (session.resolvedIntent?.toneShift)}} /></div>
+                  <div><UiText namespace="chapterEditor" messageKey="paceAdjustmentLabel" values={{paceAdjustment: (session.resolvedIntent?.paceAdjustment)}} /></div>
+                  <div><UiText namespace="chapterEditor" messageKey="conflictAdjustmentLabel" values={{conflictAdjustment: (session.resolvedIntent?.conflictAdjustment)}} /></div>
+                  <div><UiText namespace="chapterEditor" messageKey="emotionAdjustmentLabel" values={{emotionAdjustment: (session.resolvedIntent?.emotionAdjustment)}} /></div>
+                  <div><UiText namespace="chapterEditor" messageKey="reasoningSummaryLabel" values={{reasoningSummary: (session.resolvedIntent?.reasoningSummary)}} /></div>
                 </div>
               )}
               {session.macroAlignmentNote ? (
-                <div className="mt-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-3 text-sm leading-6 text-emerald-900">
-                  与本章/本卷目标的对齐：{session.macroAlignmentNote}
-                </div>
+                <div className="mt-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-3 text-sm leading-6 text-emerald-900"><UiText namespace="chapterEditor" messageKey="macroAlignmentNote" values={{macroAlignmentNote: (session.macroAlignmentNote)}} /></div>
               ) : null}
             </div>
 
@@ -139,12 +136,10 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
                 <div className="text-sm leading-6 text-muted-foreground">{activeCandidate.summary}</div>
               ) : null}
               {activeCandidate.rationale ? (
-                <div className="text-sm leading-6 text-foreground/80">为什么这样改：{activeCandidate.rationale}</div>
+                <div className="text-sm leading-6 text-foreground/80"><UiText namespace="chapterEditor" messageKey="changeRationale" values={{rationale: (activeCandidate.rationale)}} /></div>
               ) : null}
               {activeCandidate.riskNotes && activeCandidate.riskNotes.length > 0 ? (
-                <div className="rounded-2xl border border-amber-200 bg-amber-50/90 p-3 text-sm leading-6 text-amber-900">
-                  需要注意：{activeCandidate.riskNotes.join("；")}
-                </div>
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/90 p-3 text-sm leading-6 text-amber-900"><UiText namespace="chapterEditor" messageKey="riskNotes" values={{value1: (activeCandidate.riskNotes.join(t("riskNoteSeparator")))}} /></div>
               ) : null}
             </div>
             {reviewError ? (
@@ -155,11 +150,11 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
             <div className="space-y-3 rounded-xl bg-muted/10 p-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <div className="text-sm font-medium text-foreground">选择要写回正文的改动</div>
+                  <div className="text-sm font-medium text-foreground">{uiI18n.t("selectChangesToApply", {ns: "chapterEditor"})}</div>
                   <div className="mt-1 text-xs text-muted-foreground">
                     {diffChanges.length > 0
-                      ? `已选择 ${selectedDiffCount}/${diffChanges.length} 项，未选择的部分会保留原文。`
-                      : "这份候选没有检测到可单独采纳的差异。"}
+                      ? uiI18n.t("selectedDiffCount", {ns: "chapterEditor", selectedDiffCount: uiTextValue((selectedDiffCount), "template"), length: uiTextValue((diffChanges.length), "template")})
+                      : uiI18n.t("noApplicableDiffs", {ns: "chapterEditor"})}
                   </div>
                 </div>
                 {diffChanges.length > 0 ? (
@@ -168,7 +163,7 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
                     variant="ghost"
                     onClick={() => onSelectAllChanges(selectedDiffCount !== diffChanges.length)}
                   >
-                    {selectedDiffCount === diffChanges.length ? "全部取消" : "全部选择"}
+                    {selectedDiffCount === diffChanges.length ? uiI18n.t("deselectAll", {ns: "chapterEditor"}) : uiI18n.t("selectAll", {ns: "chapterEditor"})}
                   </Button>
                 ) : null}
               </div>
@@ -176,8 +171,8 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
                 <div className="space-y-2">
                   {diffChanges.map((change, index) => {
                     const checked = selectedDiffChangeIds.has(change.id);
-                    const before = change.originalText.trim() || "（新增内容）";
-                    const after = change.candidateText.trim() || "（删除内容）";
+                    const before = change.originalText.trim() || uiI18n.t("presentation.newContent", {ns: "chapterEditor"});
+                    const after = change.candidateText.trim() || uiI18n.t("presentation.deletedContent", {ns: "chapterEditor"});
                     return (
                       <label
                         key={change.id}
@@ -190,7 +185,7 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
                           onChange={() => onToggleDiffChange(change.id)}
                         />
                         <span className="min-w-0 flex-1 text-xs leading-5">
-                          <span className="font-medium text-foreground">改动 {index + 1} · {change.kind === "replace" ? "替换" : change.kind === "insert" ? "新增" : "删除"}</span>
+                          <span className="font-medium text-foreground"><UiText namespace="chapterEditor" messageKey="changes" values={{value1: (index + 1), value2: (change.kind === "replace" ? uiI18n.t("replaceKind", {ns: "chapterEditor"}) : change.kind === "insert" ? uiI18n.t("insertKind", {ns: "chapterEditor"}) : uiI18n.t("delete", {ns: "chapterEditor"}))}} /></span>
                           <span className="mt-1 block break-words text-rose-800 line-through">{before}</span>
                           <span className="mt-1 block break-words text-emerald-800">{after}</span>
                         </span>
@@ -214,18 +209,14 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
               onChange={(event) => onSaveContrastOnAcceptChange(event.target.checked)}
               className="h-3.5 w-3.5 accent-primary"
             />
-            <span>接受时同步把这段改写记入本书反例库</span>
+            <span>{t("saveRevisionExample")}</span>
           </label>
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button size="sm" variant="outline" onClick={onReject} disabled={isIdle || session.status === "loading" || isApplying}>
-            拒绝全部
-          </Button>
-          <Button size="sm" variant="outline" onClick={onRegenerate} disabled={isIdle || session.status === "loading" || isApplying}>
-            再生成
-          </Button>
+          <Button size="sm" variant="outline" onClick={onReject} disabled={isIdle || session.status === "loading" || isApplying}>{uiI18n.t("rejectAll", {ns: "chapterEditor"})}</Button>
+          <Button size="sm" variant="outline" onClick={onRegenerate} disabled={isIdle || session.status === "loading" || isApplying}>{uiI18n.t("regenerate", {ns: "chapterEditor"})}</Button>
           <Button size="sm" onClick={onAccept} disabled={session.status !== "ready" || !activeCandidate || isApplying || selectedDiffCount === 0 || !hasSelectedChanges}>
-            {isApplying ? "保存中..." : session.mode === "continuation" ? (selectedDiffCount === diffChanges.length ? "插入正文" : "插入已选") : selectedDiffCount === diffChanges.length ? "接受全部" : "接受已选"}
+            {isApplying ? uiI18n.t("savingEllipsis", {ns: "chapterEditor"}) : session.mode === "continuation" ? (selectedDiffCount === diffChanges.length ? uiI18n.t("insertIntoManuscript", {ns: "chapterEditor"}) : uiI18n.t("insertSelected", {ns: "chapterEditor"})) : selectedDiffCount === diffChanges.length ? uiI18n.t("acceptAll", {ns: "chapterEditor"}) : uiI18n.t("acceptSelected", {ns: "chapterEditor"})}
           </Button>
         </div>
       </div>

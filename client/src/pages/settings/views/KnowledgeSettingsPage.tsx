@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { Database, ExternalLink } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -9,20 +10,21 @@ import StyleEngineRuntimeSettingsCard from "../components/StyleEngineRuntimeSett
 import { SettingsShell } from "../components/SettingsShell";
 
 export default function KnowledgeSettingsPage() {
+  useUiTranslation("settingsPages");
   const ragQuery = useQuery({ queryKey: queryKeys.settings.rag, queryFn: getRagSettings });
   const rag = ragQuery.data?.data;
   return (
-    <SettingsShell title="知识库与写法" description="这些增强项会帮助 AI 理解你的资料和写法，不影响你先开始创作。">
+    <SettingsShell title={uiI18n.t("knowledgeAndStyles", {ns: "settingsPages"})} description={uiI18n.t("theseOptionalFeaturesHelpAiUnderstandYourReferenceMaterial", {ns: "settingsPages"})}>
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Database className="h-4 w-4" />知识库检索</CardTitle>
+          <CardTitle className="flex items-center gap-2"><Database className="h-4 w-4" />{uiI18n.t("knowledgeRetrieval", {ns: "settingsPages"})}</CardTitle>
           <CardDescription>
-            {ragQuery.isLoading ? "正在读取检索状态..." : rag?.enabled ? `资料检索已开启，当前使用 ${rag.embeddingModel || "默认向量模型"}。` : "资料检索未开启，开书和章节生产仍可正常进行。"}
+            {ragQuery.isLoading ? uiI18n.t("loadingRetrievalStatus", {ns: "settingsPages"}) : rag?.enabled ? uiI18n.t("knowledgeRetrievalIsEnabledWith", {ns: "settingsPages", value1: uiTextValue((rag.embeddingModel || uiI18n.t("defaultEmbeddingModel", {ns: "settingsPages"})), "template")}) : uiI18n.t("knowledgeRetrievalIsDisabledBookSetupAndChapterProduction", {ns: "settingsPages"})}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">向量模型、资料库地址、索引和召回参数都在同一个检索配置页维护。</p>
-          <Button asChild variant="outline"><Link to="/knowledge?tab=settings">配置检索<ExternalLink className="h-4 w-4" /></Link></Button>
+          <p className="text-sm text-muted-foreground">{uiI18n.t("manageTheEmbeddingModelDatabaseUrlIndexingAndRecall", {ns: "settingsPages"})}</p>
+          <Button asChild variant="outline"><Link to="/knowledge?tab=settings">{uiI18n.t("configureRetrieval", {ns: "settingsPages"})}<ExternalLink className="h-4 w-4" /></Link></Button>
         </CardContent>
       </Card>
       <StyleEngineRuntimeSettingsCard />

@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {useEffect, useState} from "react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {useNavigate} from "react-router-dom";
@@ -7,6 +8,7 @@ import {Button} from "@/components/ui/button";
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 
 export default function DirectorVersionControl({novelId, version}: {novelId: string; version?: DirectorVersion}) {
+  useUiTranslation("directorVersion");
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<DirectorVersion | null>(null);
   const client = useQueryClient(), navigate = useNavigate();
@@ -25,21 +27,21 @@ export default function DirectorVersionControl({novelId, version}: {novelId: str
   }});
   return <>
     <Button variant="ghost" size="sm" onClick={() => {setSelected(identity?.version ?? version ?? null); setOpen(true); save.reset(); void query.refetch();}}>
-      {identity?.version || version ? `导演 ${(identity?.version ?? version)!.toUpperCase()}` : "导演版本"}
+      {identity?.version || version ? uiI18n.t("directorVersionLabel", {ns: "directorVersion", value1: uiTextValue(((identity?.version ?? version)!.toUpperCase()), "template")}) : uiI18n.t("directorVersionFallback", {ns: "directorVersion"})}
     </Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-w-lg">
-        <DialogHeader><DialogTitle>本书导演版本</DialogTitle><DialogDescription>选择负责本书创作的流程。切换后，在目标工作台选择创作范围；已保存正文和历史记录会保留。</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{uiI18n.t("bookDirectorVersionTitle", {ns: "directorVersion"})}</DialogTitle><DialogDescription>{uiI18n.t("bookDirectorVersionDescription", {ns: "directorVersion"})}</DialogDescription></DialogHeader>
         {identity ? <div className="space-y-4">
-          <label className="block space-y-2 text-sm"><span>导演版本</span><select aria-label="导演版本" className="h-10 w-full rounded-md border border-input bg-background px-3" value={selected ?? identity.version} disabled={!identity.canSwitch || save.isPending} onChange={event => setSelected(event.target.value as DirectorVersion)}>
-            {identity.availableVersions.map(value => <option key={value} value={value}>{value === "v2" ? "导演 V2 · 新导演" : "导演 V1 · 原导演"}</option>)}
-            {!identity.availableVersions.includes(identity.version) ? <option value={identity.version}>导演 V2 · 未启用</option> : null}
+          <label className="block space-y-2 text-sm"><span>{uiI18n.t("directorVersionFallback", {ns: "directorVersion"})}</span><select aria-label={uiI18n.t("directorVersionFallback", {ns: "directorVersion"})} className="h-10 w-full rounded-md border border-input bg-background px-3" value={selected ?? identity.version} disabled={!identity.canSwitch || save.isPending} onChange={event => setSelected(event.target.value as DirectorVersion)}>
+            {identity.availableVersions.map(value => <option key={value} value={value}>{value === "v2" ? uiI18n.t("directorV2NewDirector", {ns: "directorVersion"}) : uiI18n.t("directorV1OriginalDirector", {ns: "directorVersion"})}</option>)}
+            {!identity.availableVersions.includes(identity.version) ? <option value={identity.version}>{uiI18n.t("directorV2Disabled", {ns: "directorVersion"})}</option> : null}
           </select></label>
-          <p className="text-xs leading-5 text-muted-foreground">各版本使用独立的任务与恢复流程。切换后，请在对应工作台选择创作范围；历史任务保留供查看。</p>
+          <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("versionIndependentTaskFlows", {ns: "directorVersion"})}</p>
           {identity.blockedReason ? <p role="status" className="text-sm text-muted-foreground">{identity.blockedReason}</p> : null}
-          <Button disabled={!identity.canSwitch || save.isPending || !selected || selected === identity.version} onClick={() => save.mutate()}>{save.isPending ? "正在保存…" : "保存并打开对应工作台"}</Button>
-        </div> : <p className="text-sm text-muted-foreground">{query.isPending ? "正在读取本书导演设置…" : "本书导演设置读取失败。"}</p>}
-        {query.isError ? <Button variant="ghost" onClick={() => void query.refetch()}>重新读取</Button> : null}
+          <Button disabled={!identity.canSwitch || save.isPending || !selected || selected === identity.version} onClick={() => save.mutate()}>{save.isPending ? uiI18n.t("savingEllipsis", {ns: "directorVersion"}) : uiI18n.t("saveAndOpenWorkspace", {ns: "directorVersion"})}</Button>
+        </div> : <p className="text-sm text-muted-foreground">{query.isPending ? uiI18n.t("loadingDirectorSettings", {ns: "directorVersion"}) : uiI18n.t("directorSettingsLoadFailed", {ns: "directorVersion"})}</p>}
+        {query.isError ? <Button variant="ghost" onClick={() => void query.refetch()}>{uiI18n.t("reloadButton", {ns: "directorVersion"})}</Button> : null}
         {save.isError ? <p role="alert" className="text-sm text-destructive">{save.error.message}</p> : null}
       </DialogContent>
     </Dialog>

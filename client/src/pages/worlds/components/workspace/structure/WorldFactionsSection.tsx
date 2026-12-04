@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { Dispatch, SetStateAction } from "react";
 import type { WorldFaction, WorldForce, WorldStructuredData } from "@ai-novel/shared/types/world";
 import { Button } from "@/components/ui/button";
@@ -20,12 +22,13 @@ export default function WorldFactionsSection(props: {
   factionNameById: Map<string, string>;
   forceNameById: Map<string, string>;
 }) {
+  useUiTranslation("worlds");
   const { draftStructure, setDraftStructure, factionNameById, forceNameById } = props;
 
   return (
     <div className="rounded-md border p-3 space-y-3">
       <div className="flex items-center justify-between">
-        <div className="font-medium">阵营与势力</div>
+        <div className="font-medium">{uiI18n.t("campsAndForces", {ns: "worlds"})}</div>
         <div className="flex gap-2">
           <Button
             size="sm"
@@ -51,9 +54,7 @@ export default function WorldFactionsSection(props: {
                   : prev,
               )
             }
-          >
-            新增阵营
-          </Button>
+          >{uiI18n.t("addFaction", {ns: "worlds"})}</Button>
           <Button
             size="sm"
             variant="outline"
@@ -81,35 +82,23 @@ export default function WorldFactionsSection(props: {
                   : prev,
               )
             }
-          >
-            新增势力
-          </Button>
+          >{uiI18n.t("addOrganization", {ns: "worlds"})}</Button>
         </div>
       </div>
       <div className="rounded-md border border-dashed p-3 text-xs text-muted-foreground space-y-1">
-        <div>阵营 = 抽象立场、路线或世界站队；势力 = 具体组织、圈层、网络或机构。</div>
-        <div>像“社会压力机制”“行业运作规则”“人际网络法则”这类世界级默认规则，应优先写到“规则中心”，不要塞进阵营卡。</div>
-        <div>
-          当前阵营 ID：{
-            draftStructure.factions.length > 0
-              ? draftStructure.factions.map((item) => `${item.id}（${item.name || "未命名"}）`).join("、")
-              : "暂无"
-          }
-        </div>
-        <div>
-          当前势力 ID：{
-            draftStructure.forces.length > 0
-              ? draftStructure.forces.map((item) => `${item.id}（${item.name || "未命名"}）`).join("、")
-              : "暂无"
-          }
-        </div>
+        <div>{uiI18n.t("aFactionIsAnAbstractAllegianceOrPositionAn", {ns: "worlds"})}</div>
+        <div>{uiI18n.t("putWorldWideRulesSuchAsSocialPressureIndustry", {ns: "worlds"})}</div>
+        <div><UiText namespace="worlds" messageKey="currentFactionId" values={{value1: (draftStructure.factions.length > 0
+              ? draftStructure.factions.map((item) => `${item.id}（${item.name || uiI18n.t("presentation.untitled", {ns: "worlds"})}）`).join("、")
+              : uiI18n.t("none", {ns: "worlds"}))}} /></div>
+        <div><UiText namespace="worlds" messageKey="currentOrganizationId" values={{value1: (draftStructure.forces.length > 0
+              ? draftStructure.forces.map((item) => `${item.id}（${item.name || uiI18n.t("presentation.untitled", {ns: "worlds"})}）`).join("、")
+              : uiI18n.t("none", {ns: "worlds"}))}} /></div>
       </div>
       <div className="space-y-3">
         {draftStructure.factions.map((faction, index) => (
           <div key={faction.id || index} className="rounded-md border p-3 space-y-2">
-            <div className="text-xs text-muted-foreground">
-              阵营卡描述的是抽象站队，不是具体公司、部门或人脉网络。
-            </div>
+            <div className="text-xs text-muted-foreground">{uiI18n.t("factionCardsDescribeAbstractAllegiancesRatherThanSpecificCompanies", {ns: "worlds"})}</div>
             <Input
               value={faction.name}
               onChange={(event) =>
@@ -125,7 +114,7 @@ export default function WorldFactionsSection(props: {
                     : prev,
                 )
               }
-              placeholder="阵营名称，例如：体制内求稳派 / 市场逐利派 / 关系网络实用派"
+              placeholder={uiI18n.t("factionNameEGInstitutionalStabilityMarketProfitPragmatic", {ns: "worlds"})}
             />
             <Input
               value={faction.position}
@@ -142,7 +131,7 @@ export default function WorldFactionsSection(props: {
                     : prev,
                 )
               }
-              placeholder="立场 / 世界站队"
+              placeholder={uiI18n.t("positionAllegiance", {ns: "worlds"})}
             />
             <textarea
               className="min-h-[80px] w-full rounded-md border bg-background p-2 text-sm"
@@ -160,7 +149,7 @@ export default function WorldFactionsSection(props: {
                     : prev,
                 )
               }
-              placeholder="阵营理念 / 信条 / 主张"
+              placeholder={uiI18n.t("factionIdealsBeliefsPrinciples", {ns: "worlds"})}
             />
             <div className="grid gap-2 md:grid-cols-2">
               <Input
@@ -178,7 +167,7 @@ export default function WorldFactionsSection(props: {
                       : prev,
                   )
                 }
-                placeholder="长期目标，使用顿号或逗号分隔"
+                placeholder={uiI18n.t("longTermGoalsSeparatedByCommas", {ns: "worlds"})}
               />
               <Input
                 value={faction.methods.join("、")}
@@ -195,7 +184,7 @@ export default function WorldFactionsSection(props: {
                       : prev,
                   )
                 }
-                placeholder="常用手段，使用顿号或逗号分隔"
+                placeholder={uiI18n.t("commonMethodsSeparatedByCommas", {ns: "worlds"})}
               />
             </div>
             <Input
@@ -213,20 +202,16 @@ export default function WorldFactionsSection(props: {
                     : prev,
                 )
               }
-              placeholder="代表势力 ID，使用顿号或逗号分隔"
+              placeholder={uiI18n.t("representativeOrganizationIdsSeparatedByCommas", {ns: "worlds"})}
             />
             {faction.representativeForceIds.length > 0 ? (
-              <div className="text-xs text-muted-foreground">
-                代表势力：{faction.representativeForceIds.map((id) => forceNameById.get(id) || id).join("、")}
-              </div>
+              <div className="text-xs text-muted-foreground"><UiText namespace="worlds" messageKey="representativeOrganizations" values={{value1: (faction.representativeForceIds.map((id) => forceNameById.get(id) || id).join("、"))}} /></div>
             ) : null}
           </div>
         ))}
         {draftStructure.forces.map((force, index) => (
           <div key={force.id || index} className="rounded-md border p-3 space-y-2">
-            <div className="text-xs text-muted-foreground">
-              势力卡描述的是能施压、能占据地点、能参与关系网络的具体组织或圈层。
-            </div>
+            <div className="text-xs text-muted-foreground">{uiI18n.t("organizationCardsDescribeConcreteGroupsOrCirclesThatExert", {ns: "worlds"})}</div>
             <div className="grid gap-2 md:grid-cols-3">
               <Input
                 value={force.name}
@@ -243,7 +228,7 @@ export default function WorldFactionsSection(props: {
                       : prev,
                   )
                 }
-                placeholder="势力名称，例如：广告公司管理层 / 房屋中介链 / 地方商业圈人脉网"
+                placeholder={uiI18n.t("organizationNameEGAgencyManagementPropertyBrokerChain", {ns: "worlds"})}
               />
               <Input
                 value={force.type}
@@ -260,7 +245,7 @@ export default function WorldFactionsSection(props: {
                       : prev,
                   )
                 }
-                placeholder="势力类型，例如：公司 / 部门 / 中介网络 / 商业圈层"
+                placeholder={uiI18n.t("organizationTypeEGCompanyDepartmentBrokerNetworkBusiness", {ns: "worlds"})}
               />
               <Input
                 value={force.factionId ?? ""}
@@ -277,13 +262,11 @@ export default function WorldFactionsSection(props: {
                       : prev,
                   )
                 }
-                placeholder="所属阵营 ID（可空）"
+                placeholder={uiI18n.t("factionIdOptional", {ns: "worlds"})}
               />
             </div>
             {force.factionId ? (
-              <div className="text-xs text-muted-foreground">
-                所属阵营：{factionNameById.get(force.factionId) || force.factionId}
-              </div>
+              <div className="text-xs text-muted-foreground"><UiText namespace="worlds" messageKey="faction" values={{value1: (factionNameById.get(force.factionId) || force.factionId)}} /></div>
             ) : null}
             <textarea
               className="min-h-[80px] w-full rounded-md border bg-background p-2 text-sm"
@@ -301,7 +284,7 @@ export default function WorldFactionsSection(props: {
                     : prev,
                 )
               }
-              placeholder="势力概述 / 对外身份 / 在世界中的作用"
+              placeholder={uiI18n.t("organizationSummaryPublicIdentityRoleInTheWorld", {ns: "worlds"})}
             />
             <div className="grid gap-2 md:grid-cols-2">
               <Input
@@ -319,7 +302,7 @@ export default function WorldFactionsSection(props: {
                       : prev,
                   )
                 }
-                placeholder="权力基础 / 资源来源 / 控制抓手"
+                placeholder={uiI18n.t("powerBaseResourceSourcesMeansOfControl", {ns: "worlds"})}
               />
               <Input
                 value={force.currentObjective}
@@ -336,7 +319,7 @@ export default function WorldFactionsSection(props: {
                       : prev,
                   )
                 }
-                placeholder="当前目标 / 眼下想推进什么"
+                placeholder={uiI18n.t("currentGoalImmediateAims", {ns: "worlds"})}
               />
             </div>
             <div className="grid gap-2 md:grid-cols-2">
@@ -355,7 +338,7 @@ export default function WorldFactionsSection(props: {
                       : prev,
                   )
                 }
-                placeholder="领导者 / 关键人物（可空）"
+                placeholder={uiI18n.t("leaderKeyFiguresOptional", {ns: "worlds"})}
               />
               <Input
                 value={force.pressure}
@@ -372,7 +355,7 @@ export default function WorldFactionsSection(props: {
                       : prev,
                   )
                 }
-                placeholder="施压方式 / 高压来源 / 它如何逼迫角色"
+                placeholder={uiI18n.t("pressureTacticsSourcesOfPressureHowItConstrainsCharacters", {ns: "worlds"})}
               />
             </div>
             <div className="grid gap-2 md:grid-cols-1">
@@ -391,7 +374,7 @@ export default function WorldFactionsSection(props: {
                       : prev,
                   )
                 }
-                placeholder="叙事角色，例如：压迫源 / 诱导者 / 守门人 / 缓冲带"
+                placeholder={uiI18n.t("narrativeRoleEGOppressorTempterGatekeeperBuffer", {ns: "worlds"})}
               />
             </div>
           </div>

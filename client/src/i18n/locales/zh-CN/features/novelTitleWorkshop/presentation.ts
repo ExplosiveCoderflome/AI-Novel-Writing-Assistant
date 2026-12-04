@@ -1,0 +1,21 @@
+export default {
+  "useTitle": "填入标题",
+  "aSavedTitleYouCanUseInTheCreation": "标题库候选，可直接写入当前创建表单。",
+  "briefRequired": "请先填写一句标题简报，或补一个参考标题后再生成。",
+  "titleAddedToTheLibrary": "标题已加入标题库。",
+  "titleIdeaAddedToTheCreationForm": "标题候选已写入创建表单。",
+  "savedTitleAddedToTheCreationForm": "标题库标题已写入创建表单。",
+  "titleCopiedToTheClipboard": "标题已复制到剪贴板。",
+  "currentTitleAddedToTheLibrary": "当前标题已加入标题库。",
+  "titleAddedToTheBasicInformationFormSaveThe": "标题已写入基本信息表单，记得保存。",
+  "applyToProject": "应用到项目",
+  "generateTitleIdeasBasedOnThisProjectSSettings": "点一次生成，就能得到一批基于当前项目设定的标题候选。",
+  "enterAGenreOrSellingPointInTheAdditional": "可以直接在上面的补充标题简报里写一句题材或卖点，再点一次生成，结果会直接作为创建页的标题候选。",
+  "generatedTitles_one": "已生成 {{quantity}} 个标题候选。",
+  "generatedTitles_other": "已生成 {{quantity}} 个标题候选。",
+  "keywords": "关键词：{{keywords}}",
+  "sortedByGenre": "默认按点击率排序，并按当前题材基底过滤。",
+  "sortedByClickRate": "默认按点击率排序。",
+  "useCount_one": "已用 {{quantity}}",
+  "useCount_other": "已用 {{quantity}}"
+} as const;

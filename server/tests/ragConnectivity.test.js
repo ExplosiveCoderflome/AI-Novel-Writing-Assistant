@@ -324,3 +324,24 @@ test("HTTP endpoints enforce access, validate drafts and do not cache results", 
   assert.equal(qdrantResponse.status, 200);
   assert.equal((await qdrantResponse.json()).data.ok, false);
 });
+
+
+test("connection results carry explicit locale metadata without exposing upstream bodies", async () => {
+  const success = await service().testEmbedding(embeddingInput);
+  assert.deepEqual(success.uiMessage, { key: "knowledge:completion.probe.embeddingReady", params: { dimensions: 3 } });
+  assert.match(success.message, /3/);
+  for (const [status, key] of [[401, "accessDenied"], [403, "accessDenied"], [404, "notFound"], [429, "rateLimited"], [503, "httpFailure"]]) {
+    const result = await service({ fetch: async () => json({ error: "private-upstream-key" }, status) }).testEmbedding(embeddingInput);
+    assert.equal(result.ok, false);
+    assert.equal(result.httpStatus, status);
+    assert.equal(result.uiMessage.key, `knowledge:completion.probe.${key}`);
+    assert.ok(!JSON.stringify(result).includes("private-upstream-key"));
+    if (key === "accessDenied" || key === "httpFailure") assert.deepEqual(result.uiMessage.params, { status });
+  }
+  const failed = await service({ fetch: async () => { throw new Error("private-credential"); } }).testEmbedding(embeddingInput);
+  assert.equal(failed.uiMessage.key, "knowledge:completion.probe.failed");
+  assert.ok(!JSON.stringify(failed).includes("private-credential"));
+  const qdrant = await service({ fetch: async () => json({ result: { collections: [] } }) }).testQdrant(qdrantInput);
+  assert.equal(qdrant.ok, true);
+  assert.equal(qdrant.uiMessage.key, "knowledge:completion.probe.qdrantReady");
+});

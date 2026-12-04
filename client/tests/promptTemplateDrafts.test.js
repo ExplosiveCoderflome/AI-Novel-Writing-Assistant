@@ -7,15 +7,22 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const clientDir = fileURLToPath(new URL("../", import.meta.url));
 const output = path.join(clientDir, "tests", `.template-drafts-${process.pid}.mjs`);
-let mount, dom;
+let mount, mountVisual, dom;
 const restore = [];
 
 before(async () => {
   // Hook-level regression in Node; no browser, real API, database or model invocation.
   const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
-  dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/", pretendToBeVisual: true });
   for (const [name, value] of Object.entries({
     window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
+    Document: dom.window.Document, ShadowRoot: dom.window.ShadowRoot,
+    HTMLElement: dom.window.HTMLElement, Element: dom.window.Element,
+    Node: dom.window.Node, Text: dom.window.Text, Range: dom.window.Range,
+    MutationObserver: dom.window.MutationObserver,
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+    cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
     IS_REACT_ACT_ENVIRONMENT: true,
   })) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -31,6 +38,9 @@ before(async () => {
       import {usePromptTemplateEditor} from './src/pages/promptWorkbench/hooks/usePromptTemplateEditor';
       import {usePromptPreview} from './src/pages/promptWorkbench/hooks/usePromptPreview';
       import {apiClient} from './src/api/client';
+      import {setLocale,useTranslation} from './src/i18n';
+      import {VisualTemplateEditor} from './src/pages/promptWorkbench/components/VisualTemplateEditor';
+      import {getPromptInputReferencePresentation,getPromptSlotPresentation} from '@ai-novel/shared/promptUi';
       const template=(text)=>({kind:'chat',messages:[{role:'system',content:text},{role:'human',content:'任务'}]});
       const view=(promptId,novelId='')=>({
         promptId,novelId,scope:'novel',basePromptVersion:'v9',mode:'official',
@@ -59,6 +69,7 @@ before(async () => {
         let state,preview;
         let input={prompt:{id:'writer',key:'writer@v9',outputType:'text',contextPolicy:{maxTokensBudget:2600}},novelId:'',chapterId:'',entrypoint:'manual_test',enabled:true};
         function Harness(){
+          useTranslation('promptWorkbench');
           state=usePromptTemplateEditor(input);
           preview=usePromptPreview({...input,slotOverrides:{},templateDraft:state.draftTemplate??undefined});
           return null;
@@ -68,6 +79,7 @@ before(async () => {
         await flush(render); await flush();
         return {
           get state(){return state},get preview(){return preview}, requests,saves,previews,flush,
+          locale:async value=>{await act(async()=>{await setLocale(value)});await flush()},
           change:async patch=>{input={...input,...patch};await flush(render);await flush()},
           refetch:async()=>{await flush(()=>client.invalidateQueries());await flush()},
           complete:async index=>{
@@ -79,11 +91,26 @@ before(async () => {
           cleanup:async()=>{await flush(()=>{for(const item of previews)item.resolve({success:true,data:{}});root.unmount()});client.clear()},
         };
       }
+      export async function mountVisual(metadata=false){
+        await setLocale('zh-CN');const changes=[];const noop=()=>{};
+        let references={promptId:'writer',items:metadata?[
+          {token:'{{input.chapterTitle}}',key:'chapterTitle',label:'章节标题',group:'input'},
+          {token:'{{slot.writer.tonePreference}}',key:'writer.tonePreference',label:'语气与节奏',description:'调整正文语气、节奏和读感倾向。',group:'slot'},
+        ]:[{token:'{{context.book_contract}}',key:'book_contract',label:'全书合约',group:'required_context',required:true,hasPreviewBlock:true}],missingRequiredGroups:[]};
+        const value=metadata?'用户中文指令 {{input.chapterTitle}} {{slot.writer.tonePreference}}':'用户中文指令 {{context.book_contract}}';
+        const root=createRoot(document.getElementById('root'));
+        const flush=async fn=>act(async()=>{await fn?.();await new Promise(resolve=>setTimeout(resolve,15))});
+        const render=()=>root.render(<VisualTemplateEditor role="system" label="用户中文字段" value={value} textareaRef={React.createRef()} tokenItems={references.items} tokenMenuRole={null} tokenQuery="" references={references} onTokenQueryChange={noop} onOpenTokenMenu={noop} onCloseTokenMenu={noop} onFocusRole={noop} onInsertToken={noop} onChange={value=>changes.push(value)}/>);
+        await flush(render);
+        return {changes,get editor(){return document.querySelector('[data-slate-editor]')},get token(){return document.querySelector('[data-prompt-token]')},get tokens(){return [...document.querySelectorAll('[data-prompt-token]')]},
+          attachMetadata:async()=>{references={...references,items:references.items.map(item=>({...item,...(item.group==='input'?getPromptInputReferencePresentation(item.key):getPromptSlotPresentation('novel.chapter.writer',item.key))}))};await flush(render)},
+          locale:async value=>{await flush(()=>setLocale(value))},cleanup:async()=>{await flush(()=>root.unmount());await setLocale('zh-CN')}};
+      }
     ` },
     bundle: true, format: "esm", platform: "node", packages: "external",
     jsx: "automatic", outfile: output, logLevel: "silent",
   });
-  ({ mount } = await import(pathToFileURL(output).href));
+  ({ mount, mountVisual } = await import(pathToFileURL(output).href));
 });
 after(() => {
   if (fs.existsSync(output)) fs.unlinkSync(output);
@@ -153,5 +180,75 @@ test("sample preview has no fictional IDs and switching scope detaches late prev
     assert.equal(h.preview.preview.source, "book-a");
     await h.change({ chapterId: "chapter-b" });
     assert.equal(h.preview.preview, null);
+  } finally { await h.cleanup(); }
+});
+
+test("switching UI language preserves a template draft and cached preview without new requests", async () => {
+  const h = await mount();
+  try {
+    await h.flush(() => h.state.setSystemContent("用户中文指令 {{context.book_contract}}"));
+    await h.flush(() => h.preview.generatePreview());
+    const payload = structuredClone(h.previews[0].input);
+    await h.flush(() => h.previews[0].resolve({ success: true, data: { source: "用户中文预览" } }));
+    const requestCount = h.requests.length;
+    await h.locale("en");
+    assert.equal(h.state.systemContent, "用户中文指令 {{context.book_contract}}");
+    assert.equal(h.state.isDirty, true);
+    assert.equal(h.preview.preview.source, "用户中文预览");
+    assert.equal(h.requests.length, requestCount);
+    assert.deepEqual(h.previews[0].input, payload);
+    await h.locale("zh-CN");
+    assert.equal(h.requests.length, requestCount);
+    assert.equal(h.state.systemContent, "用户中文指令 {{context.book_contract}}");
+  } finally { await h.cleanup(); }
+});
+
+test("visual template tags change language without recreating the editor or changing serialized text", async () => {
+  const h = await mountVisual();
+  try {
+    const editor = h.editor;
+    assert.ok(editor);
+    assert.match(h.token.textContent, /全书合约/);
+    await h.locale("en");
+    assert.equal(h.editor, editor);
+    assert.match(h.token.textContent, /Book contract/);
+    assert.equal(h.token.getAttribute("data-prompt-token"), "{{context.book_contract}}");
+    assert.match(editor.textContent, /用户中文指令/);
+    assert.deepEqual(h.changes, []);
+    await h.locale("zh-CN");
+    assert.equal(h.editor, editor);
+    assert.match(h.token.textContent, /全书合约/);
+    assert.deepEqual(h.changes, []);
+  } finally { await h.cleanup(); }
+});
+
+test("late reference metadata and locale updates preserve editor, cursor and raw draft tokens", async () => {
+  const h = await mountVisual(true);
+  try {
+    const editor = h.editor;
+    const text = editor.querySelector('[data-slate-string]').firstChild;
+    const selection = dom.window.getSelection();
+    const range = dom.window.document.createRange();
+    range.setStart(text,2);range.collapse(true);
+    selection.removeAllRanges();selection.addRange(range);
+    const rawTokens=h.tokens.map(token=>token.getAttribute('data-prompt-token'));
+    await h.attachMetadata();
+    assert.equal(h.editor,editor);
+    assert.equal(selection.anchorNode,text);
+    assert.equal(selection.anchorOffset,2);
+    await h.locale('en');
+    assert.equal(h.editor,editor);
+    assert.equal(selection.anchorNode,text);
+    assert.equal(selection.anchorOffset,2);
+    assert.match(h.tokens[0].textContent,/Chapter title/);
+    assert.match(h.tokens[1].textContent,/Tone and pacing/);
+    assert.match(h.tokens[1].title,/tone|pacing/i);
+    assert.deepEqual(h.tokens.map(token=>token.getAttribute('data-prompt-token')),rawTokens);
+    assert.deepEqual(h.changes,[]);
+    await h.locale('zh-CN');
+    assert.match(h.tokens[0].textContent,/章节标题/);
+    assert.match(h.tokens[1].textContent,/语气与节奏/);
+    assert.equal(h.editor,editor);
+    assert.deepEqual(h.changes,[]);
   } finally { await h.cleanup(); }
 });

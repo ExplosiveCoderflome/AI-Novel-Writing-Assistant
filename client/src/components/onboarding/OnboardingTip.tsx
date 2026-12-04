@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useState } from "react";
 import { Lightbulb, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +26,7 @@ export default function OnboardingTip({
   description,
   next,
 }: OnboardingTipProps) {
+  useUiTranslation("onboarding");
   const [visibleKey, setVisibleKey] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
@@ -50,9 +53,9 @@ export default function OnboardingTip({
       <div className="min-w-0 flex-1">
         <div className="text-sm font-semibold">{title}</div>
         <p className="mt-1 text-xs leading-5 text-sky-900/75">{description}</p>
-        {next ? <p className="mt-1 text-xs font-medium text-sky-800">接下来：{next}</p> : null}
+        {next ? <p className="mt-1 text-xs font-medium text-sky-800"><UiText namespace="onboarding" messageKey="nextStep" values={{next: (next)}} /></p> : null}
       </div>
-      <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0 text-sky-800 hover:bg-sky-100" onClick={dismiss} aria-label="关闭此条引导">
+      <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0 text-sky-800 hover:bg-sky-100" onClick={dismiss} aria-label={uiI18n.t("dismissThisTip", {ns: "onboarding"})}>
         <X className="h-3.5 w-3.5" />
       </Button>
     </aside>

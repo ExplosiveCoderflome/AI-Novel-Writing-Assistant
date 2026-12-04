@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,6 +27,7 @@ export default function WorldAxiomsCard(props: {
   savePending: boolean;
   onSave: (axioms: string[]) => void;
 }) {
+  useUiTranslation("worlds");
   const { rawAxioms, savePending, onSave } = props;
   const parsedAxioms = useMemo(() => parseAxiomList(rawAxioms), [rawAxioms]);
   const [draftAxioms, setDraftAxioms] = useState<string[]>(parsedAxioms.length > 0 ? parsedAxioms : [""]);
@@ -39,32 +41,28 @@ export default function WorldAxiomsCard(props: {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>核心规则（公理）</CardTitle>
+        <CardTitle>{uiI18n.t("coreRulesAxioms", {ns: "worlds"})}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="text-sm text-muted-foreground">
-          可以把它理解成“这个世界不能随便打破的底层规则”。后面的自动生成和手册体检都会参考这里。
-        </div>
+        <div className="text-sm text-muted-foreground">{uiI18n.t("theseAreTheFoundationalRulesThisWorldMustRespect", {ns: "worlds"})}</div>
         {draftAxioms.map((axiom, index) => (
           <Input
             key={`${index}-${axiom}`}
             value={axiom}
-            placeholder={`核心规则 ${index + 1}`}
+            placeholder={uiI18n.t("coreRulesCount", {ns: "worlds", value1: uiTextValue((index + 1), "template")})}
             onChange={(event) =>
               setDraftAxioms((prev) => prev.map((item, itemIndex) => (itemIndex === index ? event.target.value : item)))
             }
           />
         ))}
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" onClick={() => setDraftAxioms((prev) => [...prev, ""])}>
-            新增一条
-          </Button>
+          <Button type="button" variant="secondary" onClick={() => setDraftAxioms((prev) => [...prev, ""])}>{uiI18n.t("addRule", {ns: "worlds"})}</Button>
           <Button
             type="button"
             onClick={() => onSave(normalizedDrafts)}
             disabled={savePending || normalizedDrafts.length === 0}
           >
-            {savePending ? "保存中..." : "保存核心规则"}
+            {savePending ? uiI18n.t("savingEllipsis", {ns: "worlds"}) : uiI18n.t("saveCoreRules", {ns: "worlds"})}
           </Button>
         </div>
       </CardContent>

@@ -1,3 +1,5 @@
+import {flowStepText,flowBranchLabel,flowStageText,kindLabels} from "./presentation";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Controls, Handle, MarkerType, Position, ReactFlow, getViewportForBounds, useNodesInitialized, useReactFlow, useStore,
@@ -8,7 +10,7 @@ import "@xyflow/react/dist/style.css";
 import { ManuscriptFigure } from "./ManuscriptFigure";
 import { stages, type Branch, type FlowStage, type Step } from "./flowDefinition";
 
-export const kindLabels = { author: "作者操作", ai: "AI 提示词", system: "系统步骤", destination: "继续创作" };
+export {kindLabels} from "./presentation";
 type StationNode = Node<{
   step: Step; order: number; active: boolean; across: boolean; read: (step: Step) => void;
 }, "station">;
@@ -18,6 +20,7 @@ type NotesNode = Node<{
 type AtlasNode = StationNode | NotesNode;
 
 function Station({ data }: NodeProps<StationNode>) {
+  useUiTranslation("promptWorkbench");
   const { step, order, active, across, read } = data;
   return <div className={`map-station ${across ? "across" : "down"} ${active ? "selected" : ""}`}>
     <Handle type="target" id="in" position={across ? Position.Left : Position.Top} />
@@ -27,29 +30,30 @@ function Station({ data }: NodeProps<StationNode>) {
       <span className="map-figure"><ManuscriptFigure id={step.id} /></span>
       <span className="map-station-caption">
         <small><b>{String(order + 1).padStart(2, "0")}</b>{kindLabels[step.kind]}</small>
-        <strong>{step.title}</strong><span>{step.artifact}</span>
+        <strong>{flowStepText(step)}</strong><span>{flowStepText(step,"artifact")}</span>
       </span>
     </button>
   </div>;
 }
 
 function BranchNotes({ data }: NodeProps<NotesNode>) {
+  useUiTranslation("promptWorkbench");
   const { branches, current, across, stage, read, jump } = data;
   return <div className="map-branch-notes">
     <Handle type="target" id="entry" position={across ? Position.Top : Position.Left} />
     {branches.map(branch => {
       const last = branch.steps[branch.steps.length - 1];
       const target = branch.join ?? last.destination;
-      const targetTitle = branch.join ? stage.main.find(step => step.id === branch.join)?.title
-        : stages.flatMap(item => item.main).find(step => step.id === target)?.title;
+      const targetStep = branch.join ? stage.main.find(step => step.id === branch.join) : stages.flatMap(item => item.main).find(step => step.id === target);
+      const targetTitle = targetStep ? flowStepText(targetStep) : undefined;
       return <section className="map-annotation" key={branch.steps[0].id}>
-        <span className="map-condition"><GitBranch size={12} />{branch.label}</span>
+        <span className="map-condition"><GitBranch size={12} />{flowBranchLabel(branch.steps[0].id,branch.label)}</span>
         {branch.steps.map((step, i) => <button type="button" className="map-branch-step nodrag nopan" key={step.id}
           aria-pressed={current === step.id} onClick={() => read(step)}>
-          {i > 0 && <CornerDownRight size={13} />}<strong>{step.title}</strong><ArrowRight size={12} />
+          {i > 0 && <CornerDownRight size={13} />}<strong>{flowStepText(step)}</strong><ArrowRight size={12} />
         </button>)}
         {target && <button className="map-return nodrag nopan" type="button" onClick={() => jump(target)}>
-          <CornerDownRight size={12} />{branch.join ? "接回" : "前往"} · {targetTitle}
+          <CornerDownRight size={12} />{branch.join ? uiI18n.t("flowReturnTo", {ns: "promptWorkbench"}) : uiI18n.t("flowGoTo", {ns: "promptWorkbench"})} · {targetTitle}
         </button>}
       </section>;
     })}
@@ -82,6 +86,7 @@ function PlaceDiagram({ across }: { across: boolean }) {
 export function FlowCanvas({ stage, current, select, jump }: {
   stage: FlowStage; current?: string; select: (step: Step) => void; jump: (id: string) => void;
 }) {
+  useUiTranslation("promptWorkbench");
   const container = useRef<HTMLDivElement>(null);
   const [across, setAcross] = useState(false);
   useEffect(() => {
@@ -123,12 +128,12 @@ export function FlowCanvas({ stage, current, select, jump }: {
     });
     return { nodes, edges };
   }, [stage, current, select, jump, across]);
-  return <div className="flow-canvas" ref={container} role="region" aria-label={stage.title + "步骤图"}>
+  return <div className="flow-canvas" ref={container} role="region" aria-label={uiI18n.t("flowStepMap",{ns:"promptWorkbench",title:flowStageText(stage)})}>
     <ReactFlow<AtlasNode> key={`${stage.id}-${across}`} nodes={nodes} edges={edges} nodeTypes={nodeTypes}
       fitView fitViewOptions={fitOptions} minZoom={0.35} maxZoom={2} nodesDraggable={false} nodesConnectable={false}
       elementsSelectable={false} edgesFocusable={false} zoomOnDoubleClick={false} zoomOnScroll={false}
       panOnScroll preventScrolling proOptions={{ hideAttribution: true }}
-      ariaLabelConfig={{ "controls.zoomIn.ariaLabel": "放大流程图", "controls.zoomOut.ariaLabel": "缩小流程图", "controls.fitView.ariaLabel": "显示全部步骤" }}>
+      ariaLabelConfig={{ "controls.zoomIn.ariaLabel": uiI18n.t("flowZoomInTheFlowchart",{ns:"promptWorkbench"}), "controls.zoomOut.ariaLabel": uiI18n.t("flowZoomOutTheFlowchart",{ns:"promptWorkbench"}), "controls.fitView.ariaLabel": uiI18n.t("flowShowAllSteps",{ns:"promptWorkbench"}) }}>
       <PlaceDiagram across={across} />
       <Controls showInteractive={false} position="bottom-right" fitViewOptions={fitOptions} />
     </ReactFlow>

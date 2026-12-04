@@ -1,5 +1,6 @@
 import {z} from "zod";
 import {chapterSceneCardSchema} from "../chapterLengthControl.js";
+import {customValidationRefinement} from "../validation/index.js";
 
 export const chapterPlanEditSchema = z.object({
   baseRevision: z.string().min(1).max(100000),
@@ -12,21 +13,21 @@ export const chapterPlanEditSchema = z.object({
   try { raw = JSON.parse(edit.sceneCards); } catch { raw = null; }
   const scenes = z.object({scenes: z.array(chapterSceneCardSchema).min(3).max(8)}).safeParse(raw);
   if (!scenes.success) {
-    context.addIssue({code: "custom", path: ["sceneCards"], message: "请填写 3～8 个完整场景，每个场景都需要标题、目标、入场状态、离场状态和有效字数。"});
+    context.addIssue({code: "custom", path: ["sceneCards"], ...customValidationRefinement("validation:chapterPlan.scenes")});
   } else if (edit.targetWordCount < scenes.data.scenes.length) {
-    context.addIssue({code: "custom", path: ["targetWordCount"], message: "章节目标字数不能少于场景数量。"});
+    context.addIssue({code: "custom", path: ["targetWordCount"], ...customValidationRefinement("validation:chapterPlan.sceneMinimum")});
   }
 });
 
 export type ChapterPlanEdit = z.infer<typeof chapterPlanEditSchema>;
-export const reviewedChapterEditSchema = chapterPlanEditSchema.refine(edit => edit.targetWordCount >= 200, "章节目标字数至少为 200 字。")
-  .refine(edit => Boolean(edit.mustAvoid), "请写明本章需要避免的内容。");
+export const reviewedChapterEditSchema = chapterPlanEditSchema.refine(edit => edit.targetWordCount >= 200, customValidationRefinement("validation:chapterPlan.minimumLength"))
+  .refine(edit => Boolean(edit.mustAvoid), customValidationRefinement("validation:chapterPlan.avoid"));
 export const chapterPlanRevisionSchema = z.union([chapterPlanEditSchema, z.object({
   planVersionId: z.string().min(1),
   approveForProse: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   chapters: z.array(z.object({ chapterId: z.string().min(1), edit: reviewedChapterEditSchema }).strict())
-    .refine(items => new Set(items.map(item => item.chapterId)).size === items.length, "每章只能提交一次修改。"),
-}).strict().refine(review => review.chapters.length > 0 || Boolean(review.approveForProse), "请选择要保存的章节修改。")]);
+    .refine(items => new Set(items.map(item => item.chapterId)).size === items.length, customValidationRefinement("validation:chapterPlan.duplicateChapter")),
+}).strict().refine(review => review.chapters.length > 0 || Boolean(review.approveForProse), customValidationRefinement("validation:chapterPlan.noChanges"))]);
 export type ChapterPlanRevision = z.infer<typeof chapterPlanRevisionSchema>;
 
 /** Stable comparison of the editable fields, independent of workspace timestamps. */

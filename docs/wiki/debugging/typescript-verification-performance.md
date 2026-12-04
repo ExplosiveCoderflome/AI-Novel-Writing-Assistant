@@ -16,6 +16,10 @@
 
 TypeScript 7 beta 的包入口不再提供部分旧版 JavaScript 编译器 API。测试夹具和代码策略扫描仍需要这些 API 时，通过根目录的 `typescript-legacy@npm:typescript@5.9.3` 兼容别名加载旧实现。产品源码和默认类型验证不回退到旧编译器。
 
+各包的构建、类型检查和 lint 类型检查通过 workspace 的 `tsc` 调用 TypeScript 7；不要在产品构建脚本中指定 `typescript-legacy/bin/tsc`。client 使用 Bundler 解析，并以相对路径定义 aliases，不设置已移除的 `baseUrl`。server 和 desktop 使用 `NodeNext` 模块与解析模式；两者的 package.json 没有 `type: module`，因此仍输出 CommonJS，保留现有 Node/Electron 启动方式。
+
+shared 是 ESM 包，其相对 import/export 使用 `.js` 后缀（目录入口写 `index.js`），TypeScript 会在编译时解析到对应 `.ts` 源。这个约定同时保证 Node 可加载产物，以及 NodeNext 消费者可解析声明文件的继承和引用。server 中保留为原生动态 import 的相对路径也写 `.js`；普通 CommonJS 输出的静态 import 无需批量改写。
+
 依赖升级优先保持现有 major 边界，并在 peer 冲突或类型合同变化出现时回退单个高风险包。Prisma、React Query 和 sharp 曾分别触发类型兼容问题，因此当前版本以通过类型检查和回归测试的组合为准。Vite 8、Tailwind 4、Electron 45、Prisma 8 RC、Plate 53 和 better-sqlite3 13 等跨 major 升级另行评估。
 
 开发机、CI 和容器统一使用 Node 24 LTS。Electron 自带的 Node ABI 与宿主 Node 独立，桌面打包仍需按目标 Electron 版本重建 better-sqlite3 等原生模块。

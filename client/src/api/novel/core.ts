@@ -8,6 +8,7 @@ import type { NovelCreateResourceRecommendation } from "@ai-novel/shared/types/n
 import type { WritingPlatform, WritingPlatformRecommendation } from "@ai-novel/shared/types/writingPlatform";
 import type {
   AIFreedom,
+  WritingLanguage,
   Chapter,
   ChapterSummary,
   CreationExperience,
@@ -70,6 +71,7 @@ export async function createNovel(payload: {
   primaryStoryModeId?: string;
   secondaryStoryModeId?: string;
   worldId?: string;
+  writingLanguage?: WritingLanguage;
   writingMode?: "original" | "continuation";
   projectMode?: ProjectMode;
   creationExperience?: CreationExperience;
@@ -119,6 +121,7 @@ export async function recommendNovelCreateResources(payload: {
   genreId?: string;
   primaryStoryModeId?: string;
   secondaryStoryModeId?: string;
+  writingLanguage?: WritingLanguage;
   writingMode?: "original" | "continuation";
   projectMode?: ProjectMode;
   narrativePov?: NarrativePov;
@@ -148,6 +151,7 @@ export async function updateNovel(
     first30ChapterPromise: string | null;
     commercialTags: string[] | null;
     status: "draft" | "published";
+    writingLanguage: WritingLanguage;
     writingMode: "original" | "continuation";
     projectMode: ProjectMode | null;
     narrativePov: NarrativePov | null;
@@ -232,6 +236,16 @@ export async function downloadNovelExport(
 export async function exportNovelAsKnowledgeDocument(id: string) {
   const { data } = await apiClient.post<ApiResponse<KnowledgeDocumentDetail>>(`/novels/${id}/export-as-document`, {});
   return data;
+}
+
+export async function downloadNovelSavedDraft(id: string, novelTitle?: string) {
+  const response = await apiClient.get<Blob>(`/novels/${encodeURIComponent(id)}/export-saved-draft`, {
+    responseType: "blob",
+  });
+  return {
+    blob: response.data,
+    fileName: extractFileName(response.headers["content-disposition"], `${novelTitle || id}-已保存正文备份.txt`),
+  };
 }
 
 export async function recommendNovelWritingPlatform(id: string) {

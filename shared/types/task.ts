@@ -1,8 +1,9 @@
-import type { ResourceRef } from "./agent";
+import type { ResourceRef } from "./agent.js";
+import type {UiMessage} from "./api.js";
 import type {
   NovelWorkflowCheckpoint,
   NovelWorkflowResumeTarget,
-} from "./novelWorkflow";
+} from "./novelWorkflow.js";
 
 export type TaskKind =
   | "book_analysis"
@@ -15,6 +16,11 @@ export type TaskKind =
 
 export type TaskStatus = "queued" | "running" | "waiting_approval" | "succeeded" | "failed" | "cancelled";
 
+/** Presentation fields only. IDs, states, routes and recovery permissions are never translated. */
+export type TaskTextField="title"|"ownerLabel"|"currentStage"|"currentItemLabel"|"executionScopeLabel"|"displayStatus"|"blockingReason"|"resumeAction"|"lastHealthyStage"|"checkpointSummary"|"nextActionLabel"|"noticeSummary"|"failureSummary"|"recoveryHint"|"retryCountLabel";
+export type TaskUiMessages=Partial<Record<TaskTextField,UiMessage>>;
+export interface TaskPresentation {uiMessages?:TaskUiMessages}
+
 export interface TaskTokenUsageSummary {
   promptTokens: number;
   completionTokens: number;
@@ -26,12 +32,13 @@ export interface TaskTokenUsageSummary {
 export interface UnifiedTaskStep {
   key: string;
   label: string;
+  labelUiMessage?:UiMessage;
   status: "idle" | "running" | "succeeded" | "failed" | "cancelled";
   startedAt?: string | null;
   updatedAt?: string | null;
 }
 
-export interface UnifiedTaskSummary {
+export interface UnifiedTaskSummary extends TaskPresentation {
   id: string;
   kind: TaskKind;
   title: string;
@@ -94,7 +101,7 @@ export interface TaskOverviewSummary {
   recoveryCandidateCount: number;
 }
 
-export interface RecoverableTaskSummary {
+export interface RecoverableTaskSummary extends TaskPresentation {
   id: string;
   kind: Extract<TaskKind, "book_analysis" | "novel_pipeline" | "image_generation" | "novel_workflow" | "style_extraction">;
   title: string;

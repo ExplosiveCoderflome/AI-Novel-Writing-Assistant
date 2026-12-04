@@ -1,3 +1,4 @@
+import { i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ListChecks, Plus, RefreshCw } from "lucide-react";
@@ -23,6 +24,7 @@ import { useBookAnalysisWorkspace } from "./hooks/useBookAnalysisWorkspace";
 import { resolveBookAnalysisNextAction } from "./bookAnalysisWorkspaceViewModel";
 
 export default function BookAnalysisPage() {
+  useUiTranslation("bookAnalysis");
   const workspace = useBookAnalysisWorkspace();
   const dualPanePreference = useBookAnalysisDualPanePreference();
   const chapterReader = useBookAnalysisChapterReader();
@@ -106,8 +108,8 @@ export default function BookAnalysisPage() {
     () => resolveBookAnalysisNextAction({
       analysis: workspace.selectedAnalysis,
       analysesCount: workspace.analyses.length,
-    }),
-    [workspace.analyses.length, workspace.selectedAnalysis],
+    }, (key, params) => localizeMessage({ key: `bookAnalysis:display.${key}`, params }) || undefined),
+    [workspace.analyses.length, workspace.selectedAnalysis, uiI18n.resolvedLanguage],
   );
 
   const scrollToResults = () => {
@@ -184,13 +186,12 @@ export default function BookAnalysisPage() {
       {!workspace.selectedAnalysisId ? (
         <WorkspaceHeader
           className="rounded-[24px] border-b-0 bg-card px-5 py-6 shadow-[0_18px_55px_rgba(15,23,42,0.05)] sm:px-7"
-          title="拆书分析"
-          description="选择来源文档并生成结构化拆书结果，完成后可直接阅读小节、回看原文证据和整理角色档案。"
+          title={uiI18n.t("bookAnalysisTitle", {ns: "bookAnalysis"})}
+          description={uiI18n.t("bookAnalysisDescription", {ns: "bookAnalysis"})}
           actions={(
             <Button type="button" variant="outline" onClick={() => setCreateDialogOpen(true)}>
               <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              新建拆书
-            </Button>
+              {uiI18n.t("newBookAnalysis", {ns: "bookAnalysis"})}</Button>
           )}
         />
       ) : null}
@@ -199,38 +200,36 @@ export default function BookAnalysisPage() {
         <WorkspaceStateNotice
           loading
           tone="info"
-          title="正在读取拆书结果"
-          description="结果加载完成后会直接显示可阅读小节和原文证据。"
+          title={uiI18n.t("loadingAnalysisResult", {ns: "bookAnalysis"})}
+          description={uiI18n.t("loadingResultDescription", {ns: "bookAnalysis"})}
         />
       ) : workspace.selectedAnalysisId && workspace.queryState.detailError ? (
         <WorkspaceStateNotice
           tone="danger"
-          title="无法读取这份拆书结果"
-          description={`${workspace.queryState.detailError} 来源文档和已保存结果不会被覆盖。`}
+          title={uiI18n.t("cannotReadAnalysisResult", {ns: "bookAnalysis"})}
+          description={uiI18n.t("detailErrorNotice", {ns: "bookAnalysis", detailError: uiTextValue((workspace.queryState.detailError), "template")})}
           action={(
             <Button type="button" size="sm" variant="outline" onClick={workspace.retryDetail}>
               <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              重试详情
-            </Button>
+              {uiI18n.t("retryDetails", {ns: "bookAnalysis"})}</Button>
           )}
         />
       ) : !workspace.selectedAnalysisId && workspace.queryState.analysesLoading ? (
         <WorkspaceStateNotice
           loading
           tone="info"
-          title="正在读取拆书列表"
-          description="正在确认已有分析和最近进度，加载完成后会给出下一步。"
+          title={uiI18n.t("loadingAnalysisList", {ns: "bookAnalysis"})}
+          description={uiI18n.t("loadingListDescription", {ns: "bookAnalysis"})}
         />
       ) : !workspace.selectedAnalysisId && workspace.queryState.analysesError ? (
         <WorkspaceStateNotice
           tone="danger"
-          title="无法读取拆书列表"
-          description={`${workspace.queryState.analysesError} 现有来源文档和分析结果不会被修改。`}
+          title={uiI18n.t("cannotReadAnalysisList", {ns: "bookAnalysis"})}
+          description={uiI18n.t("analysesErrorNotice", {ns: "bookAnalysis", analysesError: uiTextValue((workspace.queryState.analysesError), "template")})}
           action={(
             <Button type="button" size="sm" variant="outline" onClick={workspace.retryAnalyses}>
               <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              重新加载
-            </Button>
+              {uiI18n.t("reload", {ns: "bookAnalysis"})}</Button>
           )}
         />
       ) : nextAction.tone !== "success" ? (
@@ -253,7 +252,7 @@ export default function BookAnalysisPage() {
         />
       ) : null}
       <WorkspaceColumns layoutId="book-analysis" className="grid gap-6 xl:workspace-split" gap={24} minCenter={560}
-        left={{ label: "调整拆书列表宽度", initial: "252px", min: 160 }}>
+        left={{ label: uiI18n.t("display.resizeList", {ns: "bookAnalysis"}), initial: "252px", min: 160 }}>
         <div className="order-2 min-w-0 xl:order-1 xl:sticky xl:top-4 xl:self-start">
           <BookAnalysisSidebar
             analysisMode={workspace.analysisMode}
@@ -363,12 +362,12 @@ export default function BookAnalysisPage() {
           ) : (
             <WorkspaceStateNotice
               tone="neutral"
-              title={workspace.analyses.length > 0 ? "选择一份拆书分析" : "还没有拆书结果"}
+              title={workspace.analyses.length > 0 ? uiI18n.t("selectAnalysis", {ns: "bookAnalysis"}) : uiI18n.t("noAnalysisResults", {ns: "bookAnalysis"})}
               description={workspace.analyses.length > 0
-                ? "从左侧选择分析后，这里会展示来源、生成阶段、可阅读结果和恢复动作。"
-                : "新建拆书后，AI 会把来源文档整理为可阅读、可发布和可引用的结果。"}
+                ? uiI18n.t("selectAnalysisHint", {ns: "bookAnalysis"})
+                : uiI18n.t("newAnalysisHint", {ns: "bookAnalysis"})}
               action={workspace.analyses.length === 0 ? (
-                <Button type="button" size="sm" onClick={() => setCreateDialogOpen(true)}>新建拆书</Button>
+                <Button type="button" size="sm" onClick={() => setCreateDialogOpen(true)}>{uiI18n.t("newBookAnalysis", {ns: "bookAnalysis"})}</Button>
               ) : null}
             />
           )}

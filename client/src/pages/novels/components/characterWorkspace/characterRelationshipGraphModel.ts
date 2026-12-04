@@ -1,9 +1,25 @@
 import { compareCharacterNames, orderedCastLayout } from "./relationshipGraph/orderedLayout.ts";
 import type { Character, CharacterRelation } from "@ai-novel/shared/types/novel";
 import type { CharacterRelationStage } from "@ai-novel/shared/types/characterDynamics";
-import { isProtagonistCharacter } from "../characterAssetWorkspace.helpers.ts";
+import type { UiMessage } from "@ai-novel/shared/types/api";
+import { isProtagonistCharacter } from "./domain/identity";
 
 export type RelationshipGraphMode = "all" | "current" | "tension" | "dynamic";
+
+type RelationshipGraphMessages=Partial<Record<"label"|"sourceName"|"targetName",UiMessage>>;
+
+function graphDefault(raw:string,key:string,field:keyof RelationshipGraphMessages,messages:RelationshipGraphMessages):string {
+  messages[field]={key:"novelCharacterWorkspace:presentation."+key};
+  return raw;
+}
+
+function reverseNameMessages(messages:RelationshipGraphMessages|undefined):RelationshipGraphMessages|undefined {
+  if(!messages)return undefined;
+  const result={...messages};
+  if(messages.targetName)result.sourceName=messages.targetName;else delete result.sourceName;
+  if(messages.sourceName)result.targetName=messages.sourceName;else delete result.targetName;
+  return result;
+}
 
 // The visualization consumes a saved profile, without requiring persistence metadata.
 export type RelationshipGraphCharacter = Pick<Character,
@@ -20,6 +36,7 @@ export interface RelationshipGraphNode {
 }
 
 export interface RelationshipGraphEdge {
+  uiMessages?: RelationshipGraphMessages;
   id: string;
   source: string;
   target: string;
@@ -64,13 +81,15 @@ export function buildRelationshipGraphModel(input: {
     }
     const pairKey = getPairKey(relation.sourceCharacterId, relation.targetCharacterId);
     const highTension = isStaticRelationHighTension(relation);
+    const uiMessages: RelationshipGraphMessages = {};
     edgesByPair.set(pairKey, {
       id: pairKey,
       source: relation.sourceCharacterId,
       target: relation.targetCharacterId,
-      sourceName: relation.sourceCharacterName || characterById.get(relation.sourceCharacterId)?.name || "未知角色",
-      targetName: relation.targetCharacterName || characterById.get(relation.targetCharacterId)?.name || "未知角色",
-      label: compactText(relation.dynamicLabel) || compactText(relation.surfaceRelation) || "关系",
+      sourceName: relation.sourceCharacterName || characterById.get(relation.sourceCharacterId)?.name || graphDefault("未知角色","unknownCharacter","sourceName",uiMessages),
+      targetName: relation.targetCharacterName || characterById.get(relation.targetCharacterId)?.name || graphDefault("未知角色","unknownCharacter","targetName",uiMessages),
+      label: compactText(relation.dynamicLabel) || compactText(relation.surfaceRelation) || graphDefault("关系","graphRelation","label",uiMessages),
+      uiMessages,
       staticRelation: relation,
       dynamicStages: [],
       isDynamic: false,
@@ -92,14 +111,17 @@ export function buildRelationshipGraphModel(input: {
       existing.isHighTension = existing.isHighTension || stageTension;
       existing.weight += stage.isCurrent ? 1.2 : 0.8;
       existing.label = stage.isCurrent ? stage.stageLabel : existing.label;
+      if(stage.isCurrent&&existing.uiMessages)delete existing.uiMessages.label;
     } else {
+      const uiMessages: RelationshipGraphMessages = {};
       edgesByPair.set(pairKey, {
         id: pairKey,
         source: stage.sourceCharacterId,
         target: stage.targetCharacterId,
-        sourceName: stage.sourceCharacterName || characterById.get(stage.sourceCharacterId)?.name || "未知角色",
-        targetName: stage.targetCharacterName || characterById.get(stage.targetCharacterId)?.name || "未知角色",
-        label: compactText(stage.stageLabel) || "关系阶段",
+        sourceName: stage.sourceCharacterName || characterById.get(stage.sourceCharacterId)?.name || graphDefault("未知角色","unknownCharacter","sourceName",uiMessages),
+        targetName: stage.targetCharacterName || characterById.get(stage.targetCharacterId)?.name || graphDefault("未知角色","unknownCharacter","targetName",uiMessages),
+        label: compactText(stage.stageLabel) || graphDefault("关系阶段","graphStage","label",uiMessages),
+        uiMessages,
         dynamicStages: [stage],
         isDynamic: true,
         isHighTension: stageTension,
@@ -115,13 +137,15 @@ export function buildRelationshipGraphModel(input: {
       }
       const pairKey = getPairKey(protagonist.id, character.id);
       if (!edgesByPair.has(pairKey)) {
+        const uiMessages: RelationshipGraphMessages = {};
         edgesByPair.set(pairKey, {
           id: pairKey,
           source: protagonist.id,
           target: character.id,
           sourceName: protagonist.name,
           targetName: character.name,
-          label: compactText(character.relationToProtagonist) || "与主角关系",
+          label: compactText(character.relationToProtagonist) || graphDefault("与主角关系","graphProtagonistRelation","label",uiMessages),
+          uiMessages,
           dynamicStages: [],
           isDynamic: false,
           isHighTension: /敌|压|冲突|背叛|利用|怀疑|监视|威胁|秘密|隐瞒/.test(character.relationToProtagonist ?? ""),
@@ -211,6 +235,7 @@ function normalizeCurrentModeEdges(
       target: edge.source,
       sourceName: edge.targetName,
       targetName: edge.sourceName,
+      uiMessages: reverseNameMessages(edge.uiMessages),
     };
   });
 }

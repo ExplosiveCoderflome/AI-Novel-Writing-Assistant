@@ -6,22 +6,24 @@ import type {
   ChapterEditorSelectionRange,
 } from "../chapterEditorTypes";
 
+import { i18n } from "../../../../../i18n/index.ts";
+
 export const CHAPTER_EDITOR_OPERATION_LABELS: Record<ChapterEditorOperation, string> = {
-  polish: "优化表达",
-  expand: "扩写",
-  compress: "精简",
-  emotion: "强化情绪",
-  conflict: "强化冲突",
-  custom: "自定义指令",
+  get polish(){return i18n.t("presentation.operations.polish",{ns:"chapterEditor"});},
+  get expand(){return i18n.t("presentation.operations.expand",{ns:"chapterEditor"});},
+  get compress(){return i18n.t("presentation.operations.compress",{ns:"chapterEditor"});},
+  get emotion(){return i18n.t("presentation.operations.emotion",{ns:"chapterEditor"});},
+  get conflict(){return i18n.t("presentation.operations.conflict",{ns:"chapterEditor"});},
+  get custom(){return i18n.t("presentation.operations.custom",{ns:"chapterEditor"});},
 };
 
 export const CHAPTER_EDITOR_CURSOR_OPERATION_LABELS: Record<ChapterEditorCursorOperation, string> = {
-  continue: "继续写下一段",
-  transition: "生成过渡段",
-  dialogue: "增加对话",
-  description: "增加环境描写",
-  inner_thought: "增加心理描写",
-  conflict: "推进冲突",
+  get continue(){return i18n.t("presentation.cursorOperations.continue",{ns:"chapterEditor"});},
+  get transition(){return i18n.t("presentation.cursorOperations.transition",{ns:"chapterEditor"});},
+  get dialogue(){return i18n.t("presentation.cursorOperations.dialogue",{ns:"chapterEditor"});},
+  get description(){return i18n.t("presentation.cursorOperations.description",{ns:"chapterEditor"});},
+  get inner_thought(){return i18n.t("presentation.cursorOperations.inner_thought",{ns:"chapterEditor"});},
+  get conflict(){return i18n.t("presentation.cursorOperations.conflict",{ns:"chapterEditor"});},
 };
 
 export function normalizeEditorText(text: string): string {
@@ -393,13 +395,13 @@ export function buildAiRevisionRequest(input: ChapterEditorRequestBuilderInput) 
 
 export function getSaveStatusLabel(status: "idle" | "saving" | "saved" | "error", isDirty: boolean): string {
   if (status === "saving") {
-    return "保存中";
+    return i18n.t("presentation.saveStates.saving",{ns:"chapterEditor"});
   }
   if (status === "saved" && !isDirty) {
-    return "已保存";
+    return i18n.t("presentation.saveStates.saved",{ns:"chapterEditor"});
   }
   if (status === "error") {
-    return "保存失败";
+    return i18n.t("presentation.saveStates.error",{ns:"chapterEditor"});
   }
-  return isDirty ? "待保存" : "已同步";
+  return isDirty ? i18n.t("presentation.saveStates.dirty",{ns:"chapterEditor"}) : i18n.t("presentation.saveStates.synced",{ns:"chapterEditor"});
 }

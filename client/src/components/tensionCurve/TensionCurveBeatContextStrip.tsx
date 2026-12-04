@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -17,6 +18,7 @@ interface TensionCurveBeatContextStripProps {
 }
 
 export function TensionCurveBeatContextStrip(props: TensionCurveBeatContextStripProps) {
+  useUiTranslation("tensionCurve");
   const { beats, selectedBeatKey, onBeatChange } = props;
   const selectedBeat = selectedBeatKey === "all"
     ? null
@@ -32,9 +34,7 @@ export function TensionCurveBeatContextStrip(props: TensionCurveBeatContextStrip
             variant={selectedBeatKey === "all" ? "secondary" : "outline"}
             className="h-8 shrink-0 px-3 text-xs"
             onClick={() => onBeatChange("all")}
-          >
-            整卷
-          </Button>
+          >{uiI18n.t("wholeVolume", {ns: "tensionCurve"})}</Button>
           {beats.map((beat) => (
             <Button
               key={beat.key}
@@ -58,11 +58,11 @@ export function TensionCurveBeatContextStrip(props: TensionCurveBeatContextStrip
               {selectedBeat.chapterSpanHint ? <Badge variant="outline">{selectedBeat.chapterSpanHint}</Badge> : null}
             </div>
             <div className="mt-2 text-sm leading-6 text-foreground">
-              {selectedBeat.summary?.trim() || "这一段还没有节奏说明，建议先回到节奏板补齐交付目标。"}
+              {selectedBeat.summary?.trim() || uiI18n.t("noBeatSummaryHint", {ns: "tensionCurve"})}
             </div>
           </div>
           <div className="rounded-lg border border-border/70 bg-muted/20 p-3">
-            <div className="text-sm font-medium text-foreground">本段必须交付</div>
+            <div className="text-sm font-medium text-foreground">{uiI18n.t("mustDeliverThisBeat", {ns: "tensionCurve"})}</div>
             {selectedBeat.mustDeliver && selectedBeat.mustDeliver.length > 0 ? (
               <ol className="mt-2 space-y-1.5">
                 {selectedBeat.mustDeliver.slice(0, 4).map((item, index) => (
@@ -75,13 +75,13 @@ export function TensionCurveBeatContextStrip(props: TensionCurveBeatContextStrip
                 ))}
               </ol>
             ) : (
-              <div className="mt-2 text-xs leading-5 text-muted-foreground">这一段还没有明确交付项。</div>
+              <div className="mt-2 text-xs leading-5 text-muted-foreground">{uiI18n.t("noDeliverablesYet", {ns: "tensionCurve"})}</div>
             )}
           </div>
         </div>
       ) : (
         <div className={cn("rounded-lg border border-dashed p-3 text-sm text-muted-foreground", beats.length === 0 ? "bg-amber-50 text-amber-800" : "")}>
-          {beats.length > 0 ? "当前查看整卷走势。切到具体节奏段后，可对照该段摘要和必须交付项调整强度。" : "当前卷还没有节奏段，先生成节奏板后再按段检查曲线。"}
+          {beats.length > 0 ? uiI18n.t("wholeVolumeTrendHint", {ns: "tensionCurve"}) : uiI18n.t("noBeatsInVolumeHint", {ns: "tensionCurve"})}
         </div>
       )}
     </div>

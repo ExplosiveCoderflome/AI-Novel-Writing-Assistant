@@ -11,6 +11,9 @@ const {getRequiredTemplateContextGroups}=require('../../../dist/prompting/templa
 const messages=value=>value.map(message=>({role:message.getType(),content:message.content}));
 function setup(t){
  assert.equal(typeof api.prepareEffectivePromptExecution,'function','readonly effective Prompt rendering must be available');
+ const {novel}=require('../../../dist/db/prisma').prisma,find=novel.findUnique;
+ novel.findUnique=async()=>({writingLanguage:'zh-CN'});
+ t.after(()=>{novel.findUnique=find;});
  const beforeSlots=slots.resolveForRuntime,beforeTemplate=templates.getActiveCustomTemplate;
  const state={append:'预检追加上下文',template:false};let dispatched=0;
  slots.resolveForRuntime=async({promptId})=>resolvePromptOverlays({slotDefs:(promptId===chapterWriterPrompt.id?chapterWriterPrompt:chapterPatchRepairPrompt).slots??[],
@@ -26,7 +29,9 @@ test('readonly writer rendering matches actual custom-template messages with eve
  const request={asset:chapterWriterPrompt,promptInput:{novelTitle:'完整书名',chapterOrder:1,chapterTitle:'章',mode:'draft',targetWordCount:2000,minWordCount:1500,maxWordCount:2500},contextBlocks:f.blocks,options:{novelId:'novel-1',chapterId:'chapter-1',provider:'openai',model:'fixture',maxTokens:6000}};
  const described=await api.prepareEffectivePromptExecution(request);assert.equal(f.dispatched,0);
  await runner.runTextPrompt(request);assert.deepEqual(messages(described.messages),capture());
- assert.equal(described.messages[0].content,'模板规则 预检追加上下文');
+ const [template, writingRule] = described.messages[0].content.split('\n\n');
+ assert.equal(template,'模板规则 预检追加上下文');
+ assert.ok(writingRule.startsWith('作品创作语言：简体中文。'));
  for(const group of getRequiredTemplateContextGroups(chapterWriterPrompt.id))assert.ok(described.messages.some(m=>String(m.content).includes('保留 '+group)),group);
 });
 test('readonly structured rendering includes the complete manuscript and the exact native structured-output hints',async t=>{

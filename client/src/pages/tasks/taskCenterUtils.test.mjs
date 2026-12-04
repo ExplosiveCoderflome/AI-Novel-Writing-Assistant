@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 
 import {
   getTaskListPriority,
@@ -20,6 +21,14 @@ const baseTask = {
   failureSummary: null,
   lastError: null,
 };
+
+test("task queue helpers have owned domain, display and query boundaries", async () => {
+  const facade = await readFile(new URL("./taskCenterUtils.ts", import.meta.url), "utf8");
+  assert.match(facade, /export \* from "\.\/queue\/index\.ts"/);
+  assert.ok(facade.split(/\r?\n/).length < 20);
+  const domain = await readFile(new URL("./queue/domain/impact.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(domain, /i18n|react|components\//);
+});
 
 test("task queue uses structured failure state as blocker", () => {
   const task = { ...baseTask, status: "failed", failureCode: "NOVEL_WORKFLOW_FAILED" };

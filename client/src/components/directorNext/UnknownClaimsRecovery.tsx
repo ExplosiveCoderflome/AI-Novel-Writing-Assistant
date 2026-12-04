@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {useState} from "react";
 import {useMutation, useQueryClient} from "@tanstack/react-query";
 import type {DirectorUnknownClaimsView} from "@ai-novel/shared/types/director/unknownClaims";
@@ -8,6 +10,7 @@ import {Button} from "@/components/ui/button";
 export default function UnknownClaimsRecovery({claims, runId, novelId, expectedVersion, disabled = false}: {
   claims: DirectorUnknownClaimsView; runId: string; novelId: string; expectedVersion: number; disabled?: boolean;
 }) {
+  useUiTranslation("directorNext");
   const [checked, setChecked] = useState(false);
   const [commandKey, setCommandKey] = useState(createDirectorCommandKey);
   const [deferred, setDeferred] = useState(false);
@@ -26,17 +29,17 @@ export default function UnknownClaimsRecovery({claims, runId, novelId, expectedV
   }});
   const busy = disabled || mutation.isPending || mutation.isSuccess;
   if (deferred) return <section id="director-unknown-claims" className="space-y-3 py-4" role="status">
-    <p className="text-xs leading-5 text-muted-foreground">第 {claims.chapterOrder} 章保持暂停，进度已保存。检查正文后可随时回来确认。</p>
-    <Button size="sm" variant="ghost" disabled={disabled} onClick={() => setDeferred(false)}>查看待确认步骤</Button>
+    <p className="text-xs leading-5 text-muted-foreground"><UiText namespace="directorNext" messageKey="chapterPausedProgressSaved_ca4e4a" values={{chapterOrder: (claims.chapterOrder)}} /></p>
+    <Button size="sm" variant="ghost" disabled={disabled} onClick={() => setDeferred(false)}>{uiI18n.t("viewPendingStep", {ns: "directorNext"})}</Button>
   </section>;
   return <section id="director-unknown-claims" aria-labelledby="unknown-claims-title" className="scroll-mt-4 space-y-3 border-t border-border/60 py-4">
-    <h3 id="unknown-claims-title" className="text-sm font-semibold">第 {claims.chapterOrder} 章有一步结果待确认</h3>
-    <p role="status" className="text-xs leading-5 text-muted-foreground">创作中断时，这一步的结果没能保存下来，也无法确认当时是否执行完成。为避免重复执行，创作停在这里等待你确认。</p>
-    <p className="text-xs leading-5 text-muted-foreground">请从左侧目录打开第 {claims.chapterOrder} 章检查正文：正文完整无误时，勾选下方确认，AI 会重新执行这一步并继续创作；正文有缺失或异常时，请先不要确认，保留暂停状态。</p>
+    <h3 id="unknown-claims-title" className="text-sm font-semibold"><UiText namespace="directorNext" messageKey="chapterStepPendingConfirmation" values={{chapterOrder: (claims.chapterOrder)}} /></h3>
+    <p role="status" className="text-xs leading-5 text-muted-foreground">{uiI18n.t("interruptedStepResultUnsaved", {ns: "directorNext"})}</p>
+    <p className="text-xs leading-5 text-muted-foreground"><UiText namespace="directorNext" messageKey="checkChapterManuscriptInstructions" values={{chapterOrder: (claims.chapterOrder)}} /></p>
     <label className="flex items-start gap-2 text-xs leading-5"><input type="checkbox" className="mt-1" checked={checked} disabled={busy}
-      onChange={event => {setChecked(event.target.checked); setCommandKey(createDirectorCommandKey());}}/>我已检查第 {claims.chapterOrder} 章正文，确认正文完整无误</label>
-    <Button className="w-full" disabled={busy || !checked} onClick={() => mutation.mutate()}>{mutation.isPending ? "正在提交…" : mutation.isSuccess ? "已提交，正在恢复…" : "确认并重新执行这一步"}</Button>
-    <Button className="w-full" variant="ghost" disabled={busy} onClick={() => setDeferred(true)}>保持暂停</Button>
+      onChange={event => {setChecked(event.target.checked); setCommandKey(createDirectorCommandKey());}}/>{(uiI18n.t("checkedChapterManuscriptPrefix", {ns: "directorNext"}) + " ")}{claims.chapterOrder} {(" " + uiI18n.t("manuscriptCompleteSuffix", {ns: "directorNext"}))}</label>
+    <Button className="w-full" disabled={busy || !checked} onClick={() => mutation.mutate()}>{mutation.isPending ? uiI18n.t("submitting", {ns: "directorNext"}) : mutation.isSuccess ? uiI18n.t("submittedResuming", {ns: "directorNext"}) : uiI18n.t("confirmAndRerunStep", {ns: "directorNext"})}</Button>
+    <Button className="w-full" variant="ghost" disabled={busy} onClick={() => setDeferred(true)}>{uiI18n.t("keepPaused", {ns: "directorNext"})}</Button>
     {mutation.isError ? <p role="alert" className="text-xs text-destructive">{mutation.error.message}</p> : null}
   </section>;
 }

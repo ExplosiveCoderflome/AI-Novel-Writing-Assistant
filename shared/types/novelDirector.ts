@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "./novel.js";
 import type {
   AIFreedom,
   EmotionIntensity,
@@ -8,26 +9,26 @@ import type {
   ProjectMode,
   ProjectProgressStatus,
   StoryPlanLevel,
-} from "./novel";
-import type { LLMProvider } from "./llm";
-import type { ArtifactSyncMode } from "./novel";
-import type { BookAnalysisSectionKey } from "./bookAnalysis";
-import type { CreativeCarryoverContract } from "./creativeCarryoverContract";
-import type { NovelWorkflowResumeTarget, NovelWorkflowStage } from "./novelWorkflow";
-import type { WritingPlatformPreference } from "./writingPlatform";
+} from "./novel.js";
+import type { LLMProvider } from "./llm.js";
+import type { ArtifactSyncMode } from "./novel.js";
+import type { BookAnalysisSectionKey } from "./bookAnalysis.js";
+import type { CreativeCarryoverContract } from "./creativeCarryoverContract.js";
+import type { NovelWorkflowResumeTarget, NovelWorkflowStage } from "./novelWorkflow.js";
+import type { WritingPlatformPreference } from "./writingPlatform.js";
 import type {
   NovelCreateResourceRecommendation,
   PowerSystemPreference,
-} from "./novelResourceRecommendation";
-import type { StoryMacroPlan } from "./storyMacro";
-import type { BookContract, BookContractDraft } from "./novelWorkflow";
-import type { TitleFactorySuggestion } from "./title";
-import type { DirectorCompletionProfile } from "./directorCompletion";
-import type { StyleIntentSummary } from "./styleEngine";
-import type { DirectorAutoApprovalConfig } from "./autoDirectorApproval";
-import type { DirectorIssuePolicy } from "./directorIssue";
-import type { DirectorRiskAssessment } from "./directorRisk";
-import type {DirectorVersion} from "./director/version";
+} from "./novelResourceRecommendation.js";
+import type { StoryMacroPlan } from "./storyMacro.js";
+import type { BookContract, BookContractDraft } from "./novelWorkflow.js";
+import type { TitleFactorySuggestion } from "./title.js";
+import type { DirectorCompletionProfile } from "./directorCompletion.js";
+import type { StyleIntentSummary } from "./styleEngine.js";
+import type { DirectorAutoApprovalConfig } from "./autoDirectorApproval.js";
+import type { DirectorIssuePolicy } from "./directorIssue.js";
+import type { DirectorRiskAssessment } from "./directorRisk.js";
+import type {DirectorVersion} from "./director/version.js";
 
 export const DIRECTOR_CORRECTION_PRESETS = [
   {
@@ -281,7 +282,7 @@ export function normalizeDirectorContinuationMode(
 export interface DirectorAutoExecutionState extends DirectorAutoExecutionPlan {
   enabled: boolean;
   latestRiskAssessment?: DirectorRiskAssessment | null;
-  completionProfile?: import("./directorCompletion").DirectorCompletionProfile;
+  completionProfile?: import("./directorCompletion.js").DirectorCompletionProfile;
   closingExtensionCount?: number;
   scopeLabel?: string | null;
   volumeTitle?: string | null;
@@ -466,6 +467,7 @@ export interface DirectorTaskNotice {
 }
 
 export interface DirectorTaskSeedPayloadSnapshot {
+  writingLanguage?: WritingLanguage;
   idea?: string;
   batches?: DirectorCandidateBatch[];
   productionFoundation?: NovelCreateResourceRecommendation;
@@ -637,6 +639,7 @@ export interface DirectorProjectContextInput {
   productionFoundationPrompt?: string;
   worldId?: string;
   worldSetupMode?: "auto_generate" | "skip";
+  writingLanguage?: WritingLanguage;
   writingMode?: "original" | "continuation";
   projectMode?: ProjectMode;
   readerChannelPreference?: "ai_judge" | "male_oriented" | "female_oriented" | "general";

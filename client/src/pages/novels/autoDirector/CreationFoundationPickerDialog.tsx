@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, Loader2, RotateCcw, Search } from "lucide-react";
 import AssetTreeNavigator from "@/components/assetLibrary/AssetTreeNavigator";
@@ -45,6 +46,7 @@ export default function CreationFoundationPickerDialog<Node extends CreationFoun
   onApply,
   renderDetails,
 }: CreationFoundationPickerDialogProps<Node>) {
+  useUiTranslation("novelSetup");
   const [search, setSearch] = useState("");
   const [draftId, setDraftId] = useState(selectedId);
 
@@ -91,30 +93,26 @@ export default function CreationFoundationPickerDialog<Node extends CreationFoun
               {autoLabel}
             </Button>
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={applying}>
-                取消
-              </Button>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={applying}>{uiI18n.t("cancel", {ns: "novelSetup"})}</Button>
               <Button
                 type="button"
                 disabled={!draftId || applying}
                 onClick={() => void applySelection(draftId)}
               >
                 {applying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-                使用这个方向
-              </Button>
+                {uiI18n.t("useThisDirection", {ns: "novelSetup"})}</Button>
             </div>
           </div>
         )}
       >
         {loading ? (
           <div className="flex min-h-72 items-center justify-center text-sm text-muted-foreground">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> 正在读取可选方向
-          </div>
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {(" " + uiI18n.t("loadingDirections", {ns: "novelSetup"}))}</div>
         ) : error ? (
           <div className="flex min-h-72 flex-col items-center justify-center gap-3 px-6 text-center">
-            <div className="text-sm font-medium text-foreground">暂时无法读取可选方向</div>
-            <div className="text-xs leading-5 text-muted-foreground">你仍可交给 AI 自动搭配，或重新加载后再选择。</div>
-            <Button type="button" variant="outline" size="sm" onClick={onRetry}>重新加载</Button>
+            <div className="text-sm font-medium text-foreground">{uiI18n.t("directionsUnavailable", {ns: "novelSetup"})}</div>
+            <div className="text-xs leading-5 text-muted-foreground">{uiI18n.t("directionsUnavailableHint", {ns: "novelSetup"})}</div>
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>{uiI18n.t("reload", {ns: "novelSetup"})}</Button>
           </div>
         ) : nodes.length === 0 ? (
           <div className="flex min-h-72 items-center justify-center px-6 text-sm text-muted-foreground">
@@ -130,7 +128,7 @@ export default function CreationFoundationPickerDialog<Node extends CreationFoun
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                     className="h-9 pl-9"
-                    placeholder="搜索名称或说明"
+                    placeholder={uiI18n.t("searchNameOrDescription", {ns: "novelSetup"})}
                   />
                 </div>
               </div>
@@ -140,12 +138,12 @@ export default function CreationFoundationPickerDialog<Node extends CreationFoun
                   selectedId={draftId}
                   onSelect={setDraftId}
                   title={treeTitle}
-                  hint="点击查看"
-                  ariaLabel={`${title}目录`}
+                  hint={uiI18n.t("presentation.clickToView", {ns: "novelSetup"})}
+ariaLabel={uiI18n.t("presentation.foundationCatalogLabel", {ns: "novelSetup", title})}
                   viewportClassName="max-h-[356px]"
                 />
               ) : (
-                <div className="px-4 py-10 text-center text-sm text-muted-foreground">没有匹配的方向</div>
+                <div className="px-4 py-10 text-center text-sm text-muted-foreground">{uiI18n.t("noMatchingDirections", {ns: "novelSetup"})}</div>
               )}
             </div>
 
@@ -153,20 +151,18 @@ export default function CreationFoundationPickerDialog<Node extends CreationFoun
               {selectedNode ? (
                 renderDetails ? renderDetails(selectedNode) : (
                   <div className="flex min-h-full flex-col justify-center">
-                    <div className="text-xs font-medium tracking-[0.16em] text-muted-foreground">当前选择</div>
+                    <div className="text-xs font-medium tracking-[0.16em] text-muted-foreground">{uiI18n.t("currentSelection", {ns: "novelSetup"})}</div>
                     <div className="mt-3 text-2xl font-semibold text-foreground">{selectedNode.name}</div>
                     <p className="mt-4 max-w-xl text-sm leading-7 text-muted-foreground">
-                      {selectedNode.description?.trim() || "这个方向会作为 AI 整理整本书方案时的创作依据。"}
+                      {selectedNode.description?.trim() || uiI18n.t("directionBasisDescription", {ns: "novelSetup"})}
                     </p>
                   </div>
                 )
               ) : (
                 <div className="flex min-h-full flex-col justify-center">
-                  <div className="text-xs font-medium tracking-[0.16em] text-muted-foreground">保持轻松</div>
+                  <div className="text-xs font-medium tracking-[0.16em] text-muted-foreground">{uiI18n.t("keepItEasy", {ns: "novelSetup"})}</div>
                   <div className="mt-3 text-2xl font-semibold text-foreground">{autoLabel}</div>
-                  <p className="mt-4 max-w-xl text-sm leading-7 text-muted-foreground">
-                    AI 会结合你的起始想法、目标平台和阅读感，自动选择更适合写完整本书的方向。
-                  </p>
+                  <p className="mt-4 max-w-xl text-sm leading-7 text-muted-foreground">{uiI18n.t("autoDirectionDescription", {ns: "novelSetup"})}</p>
                 </div>
               )}
             </div>

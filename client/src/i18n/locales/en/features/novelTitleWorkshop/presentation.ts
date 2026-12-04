@@ -1,0 +1,21 @@
+export default {
+  "useTitle": "Use title",
+  "aSavedTitleYouCanUseInTheCreation": "A saved title you can use in the creation form.",
+  "briefRequired": "Enter a title brief or reference title before generating.",
+  "titleAddedToTheLibrary": "Title added to the library.",
+  "titleIdeaAddedToTheCreationForm": "Title idea added to the creation form.",
+  "savedTitleAddedToTheCreationForm": "Saved title added to the creation form.",
+  "titleCopiedToTheClipboard": "Title copied to the clipboard.",
+  "currentTitleAddedToTheLibrary": "Current title added to the library.",
+  "titleAddedToTheBasicInformationFormSaveThe": "Title added to the basic information form. Save the form to keep it.",
+  "applyToProject": "Apply to project",
+  "generateTitleIdeasBasedOnThisProjectSSettings": "Generate title ideas based on this project's settings.",
+  "enterAGenreOrSellingPointInTheAdditional": "Enter a genre or selling point in the additional brief above, then generate title ideas for the creation form.",
+  "generatedTitles_one": "Generated {{quantity}} title idea.",
+  "generatedTitles_other": "Generated {{quantity}} title ideas.",
+  "keywords": "Keywords: {{keywords}}",
+  "sortedByGenre": "Sorted by click-through rate, filtered by the selected genre.",
+  "sortedByClickRate": "Sorted by click-through rate.",
+  "useCount_one": "Used {{quantity}} time",
+  "useCount_other": "Used {{quantity}} times"
+} as const;

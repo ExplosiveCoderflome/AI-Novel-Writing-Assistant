@@ -1,3 +1,4 @@
+import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
 import {queueManualChapterSync} from "../../../../services/novel/chapterEditor/synchronization/ManualChapterSyncStore";
 import {takeManuscriptSnapshot,assertManuscriptSnapshot,readManuscriptState} from "../application/ManuscriptWorkspaceService";
 import {validateManuscriptRevisionBase} from "../application/ManuscriptRevisionService";
@@ -62,8 +63,8 @@ manuscriptRouter.put("/imports/:sessionId/partition", async (req, res, next) => 
 
 manuscriptRouter.post("/imports/:sessionId/confirm", async (req, res, next) => {
   try {
-    const body = z.object({expectedSessionVersion:version,sourceHash:hash,coverageHash:hash,title:z.string().trim().min(1).max(200),requestKey:key}).parse(req.body);
-    res.status(201).json({ success: true, data: await service.confirm(param(req,"sessionId"), body.expectedSessionVersion, body.sourceHash, body.coverageHash, body.title, body.requestKey) });
+    const body = z.object({expectedSessionVersion:version,sourceHash:hash,coverageHash:hash,writingLanguage:z.enum(WRITING_LANGUAGES).optional(),title:z.string().trim().min(1).max(200),requestKey:key}).parse(req.body);
+    res.status(201).json({ success: true, data: await service.confirm(param(req,"sessionId"), body.expectedSessionVersion, body.sourceHash, body.coverageHash, body.title, body.requestKey, body.writingLanguage) });
   } catch (error) { next(error); }
 });
 

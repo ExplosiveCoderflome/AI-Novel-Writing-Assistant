@@ -1,3 +1,5 @@
+import {characterFieldLabel} from "../characters/presentation";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type {DirectorCharacterMaterials} from "@ai-novel/shared/types/director/workspace";
 import {Sparkles} from "lucide-react";
 import {Button} from "@/components/ui/button";
@@ -7,19 +9,19 @@ export function CharacterDetail({character, onCharacter, onEditCharacter, onReso
   character: DirectorCharacterMaterials; onCharacter: (id:string)=>void; onEditCharacter?: (id:string)=>void;
   onResources?: (id:string)=>void; canAdjust?:boolean;
 }) {
+  useUiTranslation("directorNext");
   return <div className="divide-y divide-border/40">
-    <section className="space-y-4 py-4"><SavedFields lead fields={[["故事作用",character.storyFunction],["角色身份",character.role],["与主角的关系",character.relationToProtagonist],["身份标签",character.identityLabel],["所属阵营",character.factionLabel],["立场",character.stanceLabel],["性格设定",character.personality]]}/>
+    <section className="space-y-4 py-4"><SavedFields labelFor={characterFieldLabel} lead fields={[["storyFunction",character.storyFunction],["role",character.role],["relationToProtagonist",character.relationToProtagonist],["identityLabel",character.identityLabel],["factionLabel",character.factionLabel],["stanceLabel",character.stanceLabel],["personality",character.personality]]}/>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={()=>onCharacter(character.id)}>{canAdjust ? "查看与调整角色" : "查看变化记录"}</Button>
+        <Button variant="outline" onClick={()=>onCharacter(character.id)}>{canAdjust ? uiI18n.t("profileViewAndAdjustCharacter", {ns: "directorNext"}) : uiI18n.t("viewChangeHistory", {ns: "directorNext"})}</Button>
         {onEditCharacter && <Button variant="outline" onClick={()=>onEditCharacter(character.id)}>
-          <Sparkles aria-hidden="true" className="size-4"/>与 AI 编辑角色资料
-        </Button>}
-        {onResources && <Button variant="ghost" onClick={()=>onResources(character.id)}>查看背包与资源</Button>}
+          <Sparkles aria-hidden="true" className="size-4"/>{uiI18n.t("profileEditCharacterProfileWithAi", {ns: "directorNext"})}</Button>}
+        {onResources && <Button variant="ghost" onClick={()=>onResources(character.id)}>{uiI18n.t("viewInventoryResources", {ns: "directorNext"})}</Button>}
       </div>
-      <p className="text-xs leading-6 text-muted-foreground">档案展示保存的设定；变化记录可按阅读章节查看。</p>
+      <p className="text-xs leading-6 text-muted-foreground">{uiI18n.t("profileShowsSavedSettings", {ns: "directorNext"})}</p>
     </section>
-    <AssetSection title="经历与行动动机" open><SavedFields fields={[["人物经历",character.background],["想要达成的目标",character.outerGoal],["内心真正需要什么",character.innerNeed],["恐惧",character.fear],["过去的创伤",character.wound],["错误信念",character.misbelief],["不能越过的底线",character.moralLine]]}/></AssetSection>
-    <AssetSection title="外貌与表达方式"><SavedFields fields={[["第一印象",character.firstImpression],["外貌",character.appearance],["体态",character.physique],["衣着",character.attireStyle],["标志性细节",character.signatureDetail],["说话方式",character.voiceTexture],["气质与存在感",character.presenceImpression],["实力",character.powerLevel],["境界",character.realm]]}/></AssetSection>
-    <AssetSection title="秘密与后续成长（可能涉及后文）"><SavedFields fields={[["隐藏秘密",character.secret],["成长方向",character.development],["起点",character.arcStart],["中途转折",character.arcMidpoint],["关键抉择",character.arcClimax],["成长终点",character.arcEnd]]}/></AssetSection>
+    <AssetSection title={uiI18n.t("experienceAndMotivation", {ns: "directorNext"})} open><SavedFields labelFor={characterFieldLabel} fields={[["background",character.background],["outerGoal",character.outerGoal],["innerNeed",character.innerNeed],["fear",character.fear],["wound",character.wound],["misbelief",character.misbelief],["moralLine",character.moralLine]]}/></AssetSection>
+    <AssetSection title={uiI18n.t("appearanceAndExpression", {ns: "directorNext"})}><SavedFields labelFor={characterFieldLabel} fields={[["firstImpression",character.firstImpression],["appearance",character.appearance],["physique",character.physique],["attireStyle",character.attireStyle],["signatureDetail",character.signatureDetail],["voiceTexture",character.voiceTexture],["presenceImpression",character.presenceImpression],["powerLevel",character.powerLevel],["realm",character.realm]]}/></AssetSection>
+    <AssetSection title={uiI18n.t("secretsAndGrowth", {ns: "directorNext"})}><SavedFields labelFor={characterFieldLabel} fields={[["secret",character.secret],["development",character.development],["arcStart",character.arcStart],["arcMidpoint",character.arcMidpoint],["arcClimax",character.arcClimax],["arcEnd",character.arcEnd]]}/></AssetSection>
   </div>;
 }

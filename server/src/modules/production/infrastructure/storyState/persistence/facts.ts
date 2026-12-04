@@ -1,3 +1,4 @@
+import {isDemoSandbox} from "../../../../../platform/deployment/demo/config";
 import { compact, type ConsumerWriter } from "./types";
 import { hashProductionContent } from "../../../application";
 import { buildChapterArtifactContentHash } from "../../../../../services/novel/runtime/artifactSync/ChapterArtifactContentVersion";
@@ -25,6 +26,7 @@ return async ({ tx, context, output }) => {
   const projectionData = { status: "succeeded", sourceType: "chapter_artifact_delta", sourceStage: "production_kernel", metadataJson: JSON.stringify({ schemaVersion: 1, output }) };
   await tx.chapterArtifactSyncCheckpoint.upsert({ where: { novelId_chapterId_contentHash_artifactType_syncMode: identity }, create: { ...identity, ...projectionData }, update: projectionData });
   const ragJobIds: string[] = [];
+  if (isDemoSandbox()) return {concreteFactCount: created, ragJobIds};
   for (const ownerType of ["chapter", "chapter_summary"] as const) {
     const id = `kernel:${hashProductionContent(JSON.stringify({ runId: context.run.id, requestKey: context.requestKey, ownerType }))}`;
     await tx.ragIndexJob.upsert({ where: { id }, create: { id, tenantId: rag.tenantId, jobType: "upsert", ownerType, ownerId: chapterId,

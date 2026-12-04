@@ -1,3 +1,7 @@
+import {localizeMessage,formatNumber} from "@/i18n";
+import {castRoleLabel} from "./presentation/labels.ts";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -31,7 +35,7 @@ import FullscreenView from "@/components/common/FullscreenView";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { getCastRoleLabel, isProtagonistCharacter } from "../characterAssetWorkspace.helpers";
+import { isProtagonistCharacter } from "./domain/identity";
 import type {
   RelationshipGraphEdge,
   RelationshipGraphCharacter,
@@ -91,13 +95,14 @@ const MODE_OPTIONS: Array<{
   label: string;
   icon: typeof Network;
 }> = [
-  { value: "all", label: "全部关系", icon: Network },
-  { value: "current", label: "当前角色", icon: RadioTower },
-  { value: "tension", label: "高张力", icon: AlertTriangle },
-  { value: "dynamic", label: "动态阶段", icon: GitBranch },
+  { value: "all", get label(){return uiI18n.t("presentation.allRelationships", {ns: "novelCharacterWorkspace"});}, icon: Network },
+  { value: "current", get label(){return uiI18n.t("presentation.selectedCharacter", {ns: "novelCharacterWorkspace"});}, icon: RadioTower },
+  { value: "tension", get label(){return uiI18n.t("presentation.highTension", {ns: "novelCharacterWorkspace"});}, icon: AlertTriangle },
+  { value: "dynamic", get label(){return uiI18n.t("presentation.dynamicStages", {ns: "novelCharacterWorkspace"});}, icon: GitBranch },
 ];
 
 export default function CharacterRelationshipGraphPanel(props: CharacterRelationshipGraphPanelProps) {
+  const { t } = useUiTranslation("novelCharacterWorkspace");
   const { novelId, model, mode, onModeChange, selectedCharacterId, onSelectedCharacterChange, isLoading = false } = props;
   const [selection, setSelection] = useState<Selection | null>(null);
   const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
@@ -143,7 +148,7 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
   }, [novelId, scope]);
 
   const activeEdgeId = hoveredEdge ?? (selection?.type === "edge" ? selection.id : null);
-  const flowEdges = useMemo<RelationshipFlowEdge[]>(() => {
+  const routedEdges = useMemo(() => {
     return model.edges.map(item => {
       const route = relationshipRoute(restingPositions.get(item.source)!, restingPositions.get(item.target)!, mode === "current" && Boolean(selectedCharacterId));
       const highlighted = item.id === activeEdgeId;
@@ -154,7 +159,6 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
         target: item.target,
         sourceHandle: `source-${route.source}`,
         targetHandle: `target-${route.target}`,
-        ariaLabel: `${item.sourceName} → ${item.targetName}：${item.label}`,
         data: { graphEdge: item, route, highlighted },
         animated: item.isDynamic,
         markerEnd: {
@@ -166,9 +170,20 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
         selectable: true,
         focusable: true,
         zIndex: highlighted ? 2 : 1,
-      };
+      } satisfies RelationshipFlowEdge;
     });
   }, [model.edges, restingPositions, activeEdgeId, mode, selectedCharacterId]);
+  const flowEdges = useMemo(() => routedEdges.map(edge => {
+    const item = edge.data.graphEdge;
+    return {
+      ...edge,
+      ariaLabel: t("presentation.graphConnection", {
+        source: localizeMessage(item.uiMessages?.sourceName, item.sourceName),
+        target: localizeMessage(item.uiMessages?.targetName, item.targetName),
+        label: localizeMessage(item.uiMessages?.label, item.label),
+      }),
+    };
+  }), [routedEdges, t]);
 
   const selectedNode = selection?.type === "node"
     ? model.nodes.find((node) => node.id === selection.id) ?? null
@@ -198,15 +213,15 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
 
   return (
     <FullscreenView
-      title="角色关系网"
+      title={uiI18n.t("characterRelationshipGraph", {ns: "novelCharacterWorkspace"})}
       description={positions.size
-        ? "点击连线查看关系详情。点「恢复自动排列」可重排当前视图。"
-        : mode === "current" && selectedCharacterId ? "查看当前角色与其他人的直接关系。" : "按角色定位分排，同组按姓名排序。点击连线查看关系详情。"}
+        ? t("presentation.graphMovedHint")
+        : t(mode === "current" && selectedCharacterId ? "presentation.graphCurrentHint" : "presentation.graphOrderedHint")}
       meta={(
         <>
-          <Badge variant="outline">{model.nodes.length} 个角色</Badge>
-          <Badge variant="outline">{model.totalEdgeCount} 条关系</Badge>
-          {model.dynamicEdgeCount > 0 ? <Badge variant="secondary">{model.dynamicEdgeCount} 条动态阶段</Badge> : null}
+          <Badge variant="outline"><UiText namespace="novelCharacterWorkspace" messageKey="charactersLengthNumber" values={{length: (model.nodes.length)}} /></Badge>
+          <Badge variant="outline"><UiText namespace="novelCharacterWorkspace" messageKey="relationshipsTotaledgecountNumber" values={{totalEdgeCount: (model.totalEdgeCount)}} /></Badge>
+          {model.dynamicEdgeCount > 0 ? <Badge variant="secondary"><UiText namespace="novelCharacterWorkspace" messageKey="dynamicStagesDynamicedgecountNumber" values={{dynamicEdgeCount: (model.dynamicEdgeCount)}} /></Badge> : null}
         </>
       )}
       actions={MODE_OPTIONS.map((option) => {
@@ -225,18 +240,16 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
           </Button>
         );
       })}
-      toggleLabel="全屏查看"
-      exitLabel="退出全屏"
+      toggleLabel={uiI18n.t("presentation.viewFullScreen", {ns: "novelCharacterWorkspace"})}
+      exitLabel={uiI18n.t("presentation.exitFullScreen", {ns: "novelCharacterWorkspace"})}
       className="border-0 shadow-none"
-      columns={{ layoutId: "character-graph", gap: 0, right: { label: "调整人物关系详情宽度", initial: "var(--graph-details-width, 340px)", min: 188 } }}
+      columns={{ layoutId: "character-graph", gap: 0, right: { label: t("presentation.resizeGraphDetails"), initial: "var(--graph-details-width, 340px)", min: 188 } }}
       bodyClassName="grid min-h-[560px] gap-0 xl:workspace-split"
       fullscreenBodyClassName="h-full min-h-0 workspace-split [--graph-details-width:360px]"
     >
       <div className="h-full min-h-[520px] min-w-0 border-b border-border/60 bg-[radial-gradient(circle_at_20%_20%,rgba(14,165,233,0.08),transparent_28%),linear-gradient(180deg,hsl(var(--background))_0%,hsl(var(--muted)/0.24)_100%)] xl:border-b-0 xl:border-r">
           {isLoading ? (
-            <div className="flex h-full min-h-[520px] items-center justify-center text-sm text-muted-foreground">
-              正在读取角色关系网...
-            </div>
+            <div className="flex h-full min-h-[520px] items-center justify-center text-sm text-muted-foreground">{uiI18n.t("loadingCharacterRelationships", {ns: "novelCharacterWorkspace"})}</div>
           ) : flowNodes.length > 0 ? (
             <ReactFlow<RelationshipFlowNode, RelationshipFlowEdge>
               key={JSON.stringify([novelId, scope])}
@@ -277,23 +290,30 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
               zoomOnPinch
               zoomOnDoubleClick={false}
               proOptions={{ hideAttribution: true }}
+              ariaLabelConfig={{
+                "node.a11yDescription.keyboardDisabled": t("presentation.selectGraphNode"),
+                "edge.a11yDescription.default": t("presentation.selectGraphEdge"),
+                "node.a11yDescription.ariaLiveMessage": ({ x, y }) => t("presentation.graphNodeMoved", { x: formatNumber(x), y: formatNumber(y) }),
+                "controls.ariaLabel": t("presentation.graphControls"),
+                "controls.zoomIn.ariaLabel": t("presentation.zoomIn"),
+                "controls.zoomOut.ariaLabel": t("presentation.zoomOut"),
+                "controls.fitView.ariaLabel": t("presentation.fitGraph"),
+              }}
             >
               <CanvasNodeSync projected={flowNodes} />
               <Background color="hsl(var(--border))" gap={28} size={1} />
               <Panel position="top-left" className="rounded-xl border border-border/70 bg-background/90 px-3 py-2 text-xs text-muted-foreground shadow-sm">
                 <div className="flex flex-wrap gap-3">
-                  <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-6 bg-slate-500" />普通关系</span>
-                  <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-6 bg-orange-500" />高张力</span>
-                  <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-6 border-t-2 border-dashed border-sky-600" />动态阶段</span>
+                  <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-6 bg-slate-500" />{uiI18n.t("standardRelationship", {ns: "novelCharacterWorkspace"})}</span>
+                  <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-6 bg-orange-500" />{uiI18n.t("highTension", {ns: "novelCharacterWorkspace"})}</span>
+                  <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-6 border-t-2 border-dashed border-sky-600" />{uiI18n.t("dynamicStages", {ns: "novelCharacterWorkspace"})}</span>
                 </div>
               </Panel>
               {mode === "current" && selectedCharacterId && !positions.size ? (
-                <Panel position="bottom-left" className="rounded-xl border border-border/70 bg-background/90 px-3 py-2 text-xs text-muted-foreground shadow-sm">
-                  当前角色在左侧，直接关系向右展开；点击连线查看关系细节。
-                </Panel>
+                <Panel position="bottom-left" className="rounded-xl border border-border/70 bg-background/90 px-3 py-2 text-xs text-muted-foreground shadow-sm">{uiI18n.t("theSelectedCharacterAppearsOnTheLeftWithDirect", {ns: "novelCharacterWorkspace"})}</Panel>
               ) : null}
               <Controls showInteractive={false} position="bottom-right">
-                <ControlButton title="恢复自动排列" aria-label="恢复自动排列" disabled={!positions.size}
+                <ControlButton title={t("presentation.resetGraphLayout")} aria-label={t("presentation.resetGraphLayout")} disabled={!positions.size}
                   onClick={() => {
                     reset();
                     requestAnimationFrame(() => { void canvas.current?.fitView(fitViewOptions); });
@@ -316,11 +336,12 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
 }
 
 function CharacterRelationshipNode(props: NodeProps<RelationshipFlowNode>) {
+  useUiTranslation("novelCharacterWorkspace");
   const { graphNode } = props.data;
   const character = graphNode.character;
   const isProtagonist = isProtagonistCharacter(character);
   const tone = getNodeTone(character);
-  const shortName = character.name.trim().slice(0, 2) || "角";
+  const shortName = character.name.trim().slice(0, 2) || uiI18n.t("presentation.unknownAvatar", {ns: "novelCharacterWorkspace"});
 
   return (
     <div
@@ -354,29 +375,24 @@ function CharacterRelationshipNode(props: NodeProps<RelationshipFlowNode>) {
         </div>
         <div className="min-w-0 flex-1">
           <div className={cn("truncate text-sm font-semibold", isProtagonist && "text-emerald-950")}>{character.name}</div>
-          <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{character.role || getCastRoleLabel(character.castRole)}</div>
+          <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{character.role || castRoleLabel(character.castRole)}</div>
         </div>
         {isProtagonist ? (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
             <Sparkles className="h-2.5 w-2.5" />
-            核心
-          </span>
+            {uiI18n.t("core", {ns: "novelCharacterWorkspace"})}</span>
         ) : null}
       </div>
       <div className="mt-3 line-clamp-2 min-h-[36px] text-xs leading-[18px] text-muted-foreground">
-        {character.currentGoal || character.storyFunction || character.relationToProtagonist || "待补全角色目标"}
+        {character.currentGoal || character.storyFunction || character.relationToProtagonist || uiI18n.t("characterGoalToBeCompleted", {ns: "novelCharacterWorkspace"})}
       </div>
       <div className="absolute inset-x-3.5 bottom-2.5 flex flex-wrap gap-1.5">
         <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium", tone.badge)}>
-          {isProtagonist ? "主角核心" : getCastRoleLabel(character.castRole)}
+          {isProtagonist ? uiI18n.t("protagonistCore", {ns: "novelCharacterWorkspace"}) : castRoleLabel(character.castRole)}
         </span>
-        <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
-          {graphNode.relationCount} 关系
-        </span>
+        <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground"><UiText namespace="novelCharacterWorkspace" messageKey="relationshipsRelationcountNumber" values={{relationCount: (graphNode.relationCount)}} /></span>
         {graphNode.dynamicCount > 0 ? (
-          <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] text-sky-700">
-            {graphNode.dynamicCount} 动态
-          </span>
+          <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] text-sky-700"><UiText namespace="novelCharacterWorkspace" messageKey="stagesDynamiccountNumber" values={{dynamicCount: (graphNode.dynamicCount)}} /></span>
         ) : null}
       </div>
     </div>
@@ -384,6 +400,7 @@ function CharacterRelationshipNode(props: NodeProps<RelationshipFlowNode>) {
 }
 
 function CharacterRelationshipEdge(props: EdgeProps) {
+  useUiTranslation("novelCharacterWorkspace");
   const data = props.data as RelationshipEdgeData | undefined;
   const graphEdge = data?.graphEdge;
   const route = data?.route;
@@ -416,7 +433,7 @@ function CharacterRelationshipEdge(props: EdgeProps) {
               pointerEvents: "none",
             }}
           >
-            {graphEdge.label}
+            {localizeMessage(graphEdge.uiMessages?.label,graphEdge.label)}
           </div>
         </EdgeLabelRenderer>
       ) : null}
@@ -429,6 +446,7 @@ function RelationshipDetailPanel(props: {
   selectedEdge: RelationshipGraphEdge | null;
   selectedCharacterId: string;
 }) {
+  useUiTranslation("novelCharacterWorkspace");
   const { selectedNode, selectedEdge } = props;
 
   return (
@@ -438,15 +456,14 @@ function RelationshipDetailPanel(props: {
       ) : selectedNode ? (
         <NodeDetail node={selectedNode} />
       ) : (
-        <div className="flex h-full min-h-[320px] items-center justify-center rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-          点击角色或关系线查看详情。
-        </div>
+        <div className="flex h-full min-h-[320px] items-center justify-center rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">{uiI18n.t("selectACharacterOrConnectionForDetails", {ns: "novelCharacterWorkspace"})}</div>
       )}
     </aside>
   );
 }
 
 function NodeDetail(props: { node: RelationshipGraphNode }) {
+  useUiTranslation("novelCharacterWorkspace");
   const { character } = props.node;
   const isProtagonist = isProtagonistCharacter(character);
 
@@ -458,24 +475,25 @@ function NodeDetail(props: { node: RelationshipGraphNode }) {
       )}>
         <div className="flex flex-wrap items-center gap-2">
           <div className="text-base font-semibold">{character.name}</div>
-          <Badge variant="secondary">{getCastRoleLabel(character.castRole)}</Badge>
-          {isProtagonist ? <Badge className="border-emerald-200 bg-emerald-50 text-emerald-800" variant="outline">叙事核心</Badge> : null}
+          <Badge variant="secondary">{castRoleLabel(character.castRole)}</Badge>
+          {isProtagonist ? <Badge className="border-emerald-200 bg-emerald-50 text-emerald-800" variant="outline">{uiI18n.t("narrativeCore", {ns: "novelCharacterWorkspace"})}</Badge> : null}
         </div>
-        <div className="mt-2 text-sm leading-6 text-muted-foreground">{character.role || "未定义身份"}</div>
+        <div className="mt-2 text-sm leading-6 text-muted-foreground">{character.role || uiI18n.t("roleNotSpecified", {ns: "novelCharacterWorkspace"})}</div>
       </div>
-      <DetailBlock title="当前目标" value={character.currentGoal} />
-      <DetailBlock title="当前状态" value={character.currentState} />
-      <DetailBlock title="故事作用" value={character.storyFunction} />
-      <DetailBlock title="与主角关系" value={character.relationToProtagonist} />
+      <DetailBlock title={uiI18n.t("currentGoal", {ns: "novelCharacterWorkspace"})} value={character.currentGoal} />
+      <DetailBlock title={uiI18n.t("currentStatus", {ns: "novelCharacterWorkspace"})} value={character.currentState} />
+      <DetailBlock title={uiI18n.t("storyFunctionLabel", {ns: "novelCharacterWorkspace"})} value={character.storyFunction} />
+      <DetailBlock title={uiI18n.t("relationshipWithTheProtagonist", {ns: "novelCharacterWorkspace"})} value={character.relationToProtagonist} />
       <div className="grid grid-cols-2 gap-2 text-xs">
-        <MiniStat icon={<UsersRound className="h-3.5 w-3.5" />} label="关系数" value={String(props.node.relationCount)} />
-        <MiniStat icon={<GitBranch className="h-3.5 w-3.5" />} label="动态阶段" value={String(props.node.dynamicCount)} />
+        <MiniStat icon={<UsersRound className="h-3.5 w-3.5" />} label={uiI18n.t("relationshipCount", {ns: "novelCharacterWorkspace"})} value={formatNumber(props.node.relationCount)} />
+        <MiniStat icon={<GitBranch className="h-3.5 w-3.5" />} label={uiI18n.t("dynamicStages", {ns: "novelCharacterWorkspace"})} value={formatNumber(props.node.dynamicCount)} />
       </div>
     </div>
   );
 }
 
 function EdgeDetail(props: { edge: RelationshipGraphEdge }) {
+  useUiTranslation("novelCharacterWorkspace");
   const { edge } = props;
   const relation = edge.staticRelation;
   const currentStage = edge.dynamicStages.find((stage) => stage.isCurrent) ?? edge.dynamicStages[0] ?? null;
@@ -484,43 +502,43 @@ function EdgeDetail(props: { edge: RelationshipGraphEdge }) {
     <div className="space-y-4">
       <div className="rounded-2xl border border-border/70 bg-muted/10 p-4">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="text-base font-semibold">{edge.label}</div>
-          {edge.isDynamic ? <Badge variant="secondary">动态阶段</Badge> : null}
-          {edge.isHighTension ? <Badge variant="outline">高张力</Badge> : null}
+          <div className="text-base font-semibold">{localizeMessage(edge.uiMessages?.label,edge.label)}</div>
+          {edge.isDynamic ? <Badge variant="secondary">{uiI18n.t("dynamicStages", {ns: "novelCharacterWorkspace"})}</Badge> : null}
+          {edge.isHighTension ? <Badge variant="outline">{uiI18n.t("highTension", {ns: "novelCharacterWorkspace"})}</Badge> : null}
         </div>
         <div className="mt-2 text-sm text-muted-foreground">
           {getRelationNames(edge)}
         </div>
       </div>
-      <DetailBlock title="表层关系" value={relation?.surfaceRelation} />
-      <DetailBlock title="当前阶段" value={currentStage?.stageSummary ?? currentStage?.stageLabel} />
-      <DetailBlock title="隐藏张力" value={relation?.hiddenTension} />
-      <DetailBlock title="冲突来源" value={relation?.conflictSource} />
-      <DetailBlock title="秘密不对称" value={relation?.secretAsymmetry} />
-      <DetailBlock title="下一转折点" value={currentStage?.nextTurnPoint ?? relation?.nextTurnPoint} />
+      <DetailBlock title={uiI18n.t("surfaceRelationship", {ns: "novelCharacterWorkspace"})} value={relation?.surfaceRelation} />
+      <DetailBlock title={uiI18n.t("currentStage", {ns: "novelCharacterWorkspace"})} value={currentStage?.stageSummary ?? currentStage?.stageLabel} />
+      <DetailBlock title={uiI18n.t("hiddenTension", {ns: "novelCharacterWorkspace"})} value={relation?.hiddenTension} />
+      <DetailBlock title={uiI18n.t("sourceOfConflict", {ns: "novelCharacterWorkspace"})} value={relation?.conflictSource} />
+      <DetailBlock title={uiI18n.t("unequalKnowledgeOfSecrets", {ns: "novelCharacterWorkspace"})} value={relation?.secretAsymmetry} />
+      <DetailBlock title={uiI18n.t("nextTurningPoint", {ns: "novelCharacterWorkspace"})} value={currentStage?.nextTurnPoint ?? relation?.nextTurnPoint} />
       <div className="grid grid-cols-2 gap-2 text-xs">
-        <MiniStat icon={<Sparkles className="h-3.5 w-3.5" />} label="阶段数" value={String(edge.dynamicStages.length)} />
-        <MiniStat icon={<AlertTriangle className="h-3.5 w-3.5" />} label="风险" value={edge.isHighTension ? "高" : "普通"} />
+        <MiniStat icon={<Sparkles className="h-3.5 w-3.5" />} label={uiI18n.t("stageCount", {ns: "novelCharacterWorkspace"})} value={formatNumber(edge.dynamicStages.length)} />
+        <MiniStat icon={<AlertTriangle className="h-3.5 w-3.5" />} label={uiI18n.t("typeRisk", {ns: "novelCharacterWorkspace"})} value={edge.isHighTension ? uiI18n.t("presentation.high", {ns: "novelCharacterWorkspace"}) : uiI18n.t("presentation.standard", {ns: "novelCharacterWorkspace"})} />
       </div>
       {currentStage?.chapterOrder ? (
-        <div className="rounded-xl border border-border/70 bg-background p-3 text-xs text-muted-foreground">
-          最近推进：第 {currentStage.chapterOrder} 章
-        </div>
+        <div className="rounded-xl border border-border/70 bg-background p-3 text-xs text-muted-foreground"><UiText namespace="novelCharacterWorkspace" messageKey="latestDevelopmentChapterChapterorderNumber" values={{chapterOrder: (currentStage.chapterOrder)}} /></div>
       ) : null}
     </div>
   );
 }
 
 function DetailBlock(props: { title: string; value?: string | null }) {
+  useUiTranslation("novelCharacterWorkspace");
   return (
     <div className="rounded-xl border border-border/70 bg-background p-3">
       <div className="text-xs font-medium text-muted-foreground">{props.title}</div>
-      <div className="mt-2 text-sm leading-6">{props.value || "待补全"}</div>
+      <div className="mt-2 text-sm leading-6">{props.value || uiI18n.t("toBeCompleted", {ns: "novelCharacterWorkspace"})}</div>
     </div>
   );
 }
 
 function MiniStat(props: { icon: ReactNode; label: string; value: string }) {
+  useUiTranslation("novelCharacterWorkspace");
   return (
     <div className="rounded-xl border border-border/70 bg-background p-3">
       <div className="flex items-center gap-1.5 text-muted-foreground">
@@ -533,16 +551,15 @@ function MiniStat(props: { icon: ReactNode; label: string; value: string }) {
 }
 
 function EmptyGraphState() {
+  useUiTranslation("novelCharacterWorkspace");
   return (
     <div className="flex h-full min-h-[520px] items-center justify-center p-6">
       <div className="max-w-md rounded-2xl border border-dashed bg-background/85 p-6 text-center">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
           <Network className="h-5 w-5" />
         </div>
-        <div className="mt-4 text-sm font-medium">关系网还没有可绘制内容</div>
-        <div className="mt-2 text-sm leading-6 text-muted-foreground">
-          先应用一套角色阵容，或完成几章后同步角色动态；系统会把表层关系、隐藏张力和动态阶段汇总到这里。
-        </div>
+        <div className="mt-4 text-sm font-medium">{uiI18n.t("noRelationshipsToDisplayYet", {ns: "novelCharacterWorkspace"})}</div>
+        <div className="mt-2 text-sm leading-6 text-muted-foreground">{uiI18n.t("applyACastOrSyncCharacterDevelopmentsAfterWriting", {ns: "novelCharacterWorkspace"})}</div>
       </div>
     </div>
   );
@@ -591,15 +608,15 @@ function getEdgeTone(edge?: RelationshipGraphEdge) {
 
 function getRelationNames(edge: RelationshipGraphEdge): string {
   if (edge.sourceName || edge.targetName) {
-    return `${edge.sourceName || "未知角色"} -> ${edge.targetName || "未知角色"}`;
+    return `${localizeMessage(edge.uiMessages?.sourceName,edge.sourceName) || uiI18n.t("presentation.unknownCharacter", {ns: "novelCharacterWorkspace"})} -> ${localizeMessage(edge.uiMessages?.targetName,edge.targetName) || uiI18n.t("presentation.unknownCharacter", {ns: "novelCharacterWorkspace"})}`;
   }
   const staticRelation = edge.staticRelation;
   if (staticRelation?.sourceCharacterName || staticRelation?.targetCharacterName) {
-    return `${staticRelation.sourceCharacterName ?? "未知角色"} -> ${staticRelation.targetCharacterName ?? "未知角色"}`;
+    return `${staticRelation.sourceCharacterName ?? uiI18n.t("presentation.unknownCharacter", {ns: "novelCharacterWorkspace"})} -> ${staticRelation.targetCharacterName ?? uiI18n.t("presentation.unknownCharacter", {ns: "novelCharacterWorkspace"})}`;
   }
   const stage = edge.dynamicStages[0];
   if (stage) {
-    return `${stage.sourceCharacterName ?? "未知角色"} -> ${stage.targetCharacterName ?? "未知角色"}`;
+    return `${stage.sourceCharacterName ?? uiI18n.t("presentation.unknownCharacter", {ns: "novelCharacterWorkspace"})} -> ${stage.targetCharacterName ?? uiI18n.t("presentation.unknownCharacter", {ns: "novelCharacterWorkspace"})}`;
   }
-  return "角色关系";
+  return uiI18n.t("presentation.characterRelationship", {ns: "novelCharacterWorkspace"});
 }

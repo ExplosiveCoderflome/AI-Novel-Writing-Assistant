@@ -157,7 +157,7 @@ export const planningExamples: Record<string, unknown> = {
   },
   "planner.book.plan@v1": { scopeLabel: "〈范围标签〉" },
   "planner.arc.plan@v1": { scopeLabel: "〈范围标签〉" },
-  "planner.chapter.plan@v3": { scopeLabel: "〈范围标签〉" },
+  "planner.chapter.plan@v4": { scopeLabel: "〈范围标签〉" },
   "planner.replan.window_decision@v3": {
     triggerType: "〈触发类型〉",
     reason: "〈原因〉",

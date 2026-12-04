@@ -1,3 +1,4 @@
+import { formatDateTime, i18n } from "@/i18n";
 import type { TaskOverviewSummary } from "@ai-novel/shared/types/task";
 import { getNovelWorkflowAttention, type NovelListResponse } from "@/api/novel/shared";
 import {
@@ -101,13 +102,13 @@ function canHomeWrite(novel: HomeNovelItem): boolean {
 
 export function formatHomeDate(value: string | undefined): string {
   if (!value) {
-    return "暂无";
+    return i18n.t("noDate", {ns: "home"});
   }
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
-    return "暂无";
+    return i18n.t("noDate", {ns: "home"});
   }
-  return date.toLocaleString();
+  return formatDateTime(date);
 }
 
 export function getNovelPriorityScore(novel: HomeNovelItem): number {
@@ -135,7 +136,7 @@ export function getNovelPriorityScore(novel: HomeNovelItem): number {
 }
 
 export function getNovelLeadSummary(novel: HomeNovelItem): string {
-  if (isHomeV2Novel(novel)) return "进入小说导演台查看规划、正文与本次创作进度。";
+  if (isHomeV2Novel(novel)) return i18n.t("directorLead", {ns: "home"});
   const workflowDescription = getWorkflowDescription(getHomeNovelTask(novel));
   if (workflowDescription) {
     return workflowDescription;
@@ -144,9 +145,9 @@ export function getNovelLeadSummary(novel: HomeNovelItem): string {
     return novel.description.trim();
   }
   if (novel.world?.name) {
-    return `当前项目绑定世界观「${novel.world.name}」，可以继续创作。`;
+    return i18n.t("worldAttached", {ns: "home", name: novel.world.name});
   }
-  return "当前项目暂无简介，可以进入编辑页继续推进。";
+  return i18n.t("noDescription", {ns: "home"});
 }
 
 export function selectPrimaryNovel(novels: HomeNovelItem[]): HomeNovelItem | null {
@@ -167,10 +168,10 @@ export function buildHomeNextAction(primaryNovel: HomeNovelItem | null): HomeNex
   if (!primaryNovel) {
     return {
       kind: "starter",
-      eyebrow: "开始第一本小说",
-      title: "选择适合你的第一种创作方式",
-      description: "想完成长篇，可以交给自动导演准备整本结构；想更快看到完整作品，可以直接从短篇开始。",
-      reason: "两种方式都只需要先说出一个模糊想法，AI 会继续帮你整理创作方向。",
+      eyebrow: i18n.t("firstNovel", {ns: "home"}),
+      title: i18n.t("chooseApproach", {ns: "home"}),
+      description: i18n.t("approachDescription", {ns: "home"}),
+      reason: i18n.t("approachReason", {ns: "home"}),
       tone: "info",
     };
   }
@@ -178,92 +179,92 @@ export function buildHomeNextAction(primaryNovel: HomeNovelItem | null): HomeNex
   const task = getHomeNovelTask(primaryNovel);
   if (isHomeV2Novel(primaryNovel)) {
     const status = primaryNovel.bookProgress?.director?.status;
-    const action = status === "waiting_gate" ? "确认本阶段结果" : isHomeActionRequired(primaryNovel) || status === "cancelled"
-      ? "查看创作中断" : isHomeRunning(primaryNovel) ? "查看创作进度"
+    const action = status === "waiting_gate" ? i18n.t("confirmStage", {ns: "home"}) : isHomeActionRequired(primaryNovel) || status === "cancelled"
+      ? i18n.t("inspectInterruption", {ns: "home"}) : isHomeRunning(primaryNovel) ? i18n.t("viewProgress", {ns: "home"})
       : primaryNovel.bookProgress?.targetChapters && getHomeWrittenChapters(primaryNovel) >= primaryNovel.bookProgress.targetChapters
-        ? "阅读并检查正文" : "继续创作小说";
-    return {kind: "novel", eyebrow: "推荐下一步", title: action, description: getNovelLeadSummary(primaryNovel),
-      reason: "在本书导演台核对保存结果、质量提醒和后续章节范围，再继续创作。",
+        ? i18n.t("inspectProse", {ns: "home"}) : i18n.t("continueNovel", {ns: "home"});
+    return {kind: "novel", eyebrow: i18n.t("nextStep", {ns: "home"}), title: action, description: getNovelLeadSummary(primaryNovel),
+      reason: i18n.t("directorReason", {ns: "home"}),
       tone: isHomeActionRequired(primaryNovel) ? "warning" : "info"};
   }
   if (primaryNovel.narrativeForm === "short_story") {
     return {
       kind: "novel",
-      eyebrow: task?.status === "succeeded" ? "完整作品" : "创作进行中",
-      title: task?.status === "succeeded" ? "继续完善这篇作品" : "查看成稿进度",
+      eyebrow: task?.status === "succeeded" ? i18n.t("completeStory", {ns: "home"}) : i18n.t("creationInProgress", {ns: "home"}),
+      title: task?.status === "succeeded" ? i18n.t("refineStory", {ns: "home"}) : i18n.t("manuscriptProgress", {ns: "home"}),
       description: getNovelLeadSummary(primaryNovel),
       reason: task?.status === "succeeded"
-        ? "作品已完整生成，可以直接阅读、编辑、修改或导出。"
-        : "短篇正在后台写成一篇连续作品，打开后即可查看实时进度。",
+        ? i18n.t("storyCompletedHint", {ns: "home"})
+        : i18n.t("storyRunningHint", {ns: "home"}),
       tone: task?.status === "succeeded" ? "success" : "info",
     };
   }
   if (getNovelWorkflowAttention(task) === "recovery" || canContinueChapterBatchAutoExecution(task)) {
     return {
       kind: "novel",
-      eyebrow: "推荐下一步",
-      title: "恢复章节创作",
+      eyebrow: i18n.t("nextStep", {ns: "home"}),
+      title: i18n.t("resumeChapters", {ns: "home"}),
       description: getNovelLeadSummary(primaryNovel),
-      reason: "章节批次停在可恢复节点，先恢复执行能最快回到正文生产。",
+      reason: i18n.t("resumeReason", {ns: "home"}),
       tone: "danger",
     };
   }
   if (requiresCandidateSelection(task)) {
     return {
       kind: "novel",
-      eyebrow: "推荐下一步",
-      title: "确认整本故事方向",
+      eyebrow: i18n.t("nextStep", {ns: "home"}),
+      title: i18n.t("confirmDirection", {ns: "home"}),
       description: getNovelLeadSummary(primaryNovel),
-      reason: "确认方向后，系统才能继续准备世界观、角色和章节执行计划。",
+      reason: i18n.t("confirmDirectionReason", {ns: "home"}),
       tone: "warning",
     };
   }
   if (canContinueDirector(task)) {
     return {
       kind: "novel",
-      eyebrow: "推荐下一步",
-      title: "继续准备整本小说",
+      eyebrow: i18n.t("nextStep", {ns: "home"}),
+      title: i18n.t("continuePreparation", {ns: "home"}),
       description: getNovelLeadSummary(primaryNovel),
-      reason: "当前阶段等待确认，继续后会推进到下一段可执行准备。",
+      reason: i18n.t("continuePreparationReason", {ns: "home"}),
       tone: "warning",
     };
   }
   if (task?.status === "running" || task?.status === "queued") {
     return {
       kind: "novel",
-      eyebrow: "AI 创作中",
-      title: "查看创作进度",
+      eyebrow: i18n.t("aiWriting", {ns: "home"}),
+      title: i18n.t("viewProgress", {ns: "home"}),
       description: getNovelLeadSummary(primaryNovel),
-      reason: "自动导演或章节执行仍在后台处理，可以查看进度和最近阶段。",
+      reason: i18n.t("runningReason", {ns: "home"}),
       tone: "info",
     };
   }
   if (canEnterChapterExecution(task)) {
     return {
       kind: "novel",
-      eyebrow: "推荐下一步",
-      title: "开始创作章节",
+      eyebrow: i18n.t("nextStep", {ns: "home"}),
+      title: i18n.t("startChapters", {ns: "home"}),
       description: getNovelLeadSummary(primaryNovel),
-      reason: "规划资产已经能支撑章节生产，可以进入正文生成和审阅。",
+      reason: i18n.t("readyReason", {ns: "home"}),
       tone: "success",
     };
   }
   if (task?.status === "failed" || task?.status === "cancelled") {
     return {
       kind: "novel",
-      eyebrow: "需要处理",
-      title: "处理创作中断",
+      eyebrow: i18n.t("actionRequired", {ns: "home"}),
+      title: i18n.t("handleInterruption", {ns: "home"}),
       description: getNovelLeadSummary(primaryNovel),
-      reason: "任务存在暂停或失败记录，先查看详情再决定恢复、重试或调整。",
+      reason: i18n.t("interruptionReason", {ns: "home"}),
       tone: "danger",
     };
   }
   return {
     kind: "novel",
-    eyebrow: "推荐下一步",
-    title: "继续完善小说",
+    eyebrow: i18n.t("nextStep", {ns: "home"}),
+    title: i18n.t("refineNovel", {ns: "home"}),
     description: getNovelLeadSummary(primaryNovel),
-    reason: "没有更高优先级的阻塞项，可以回到项目主页继续完善资料或章节。",
+    reason: i18n.t("refineReason", {ns: "home"}),
     tone: "neutral",
   };
 }
@@ -286,30 +287,30 @@ export function buildHomeMetrics(input: {
   return [
     {
       id: "running",
-      title: "正在创作",
+      title: i18n.t("writing", {ns: "home"}),
       value: liveWorkflowCount,
-      hint: "AI 正在推进的小说或章节。",
+      hint: i18n.t("runningHint", {ns: "home"}),
       tone: "info",
     },
     {
       id: "attention",
-      title: "等待你确认",
+      title: i18n.t("awaitingConfirmation", {ns: "home"}),
       value: actionRequiredCount,
-      hint: "确认后即可继续创作的项目。",
+      hint: i18n.t("awaitingConfirmationHint", {ns: "home"}),
       tone: actionRequiredCount > 0 ? "warning" : "success",
     },
     {
       id: "chapter-ready",
-      title: "可以开始写",
+      title: i18n.t("readyToWrite", {ns: "home"}),
       value: readyForExecutionCount,
-      hint: "故事准备充分，可以进入正文。",
+      hint: i18n.t("readyToWriteHint", {ns: "home"}),
       tone: readyForExecutionCount > 0 ? "success" : "neutral",
     },
     {
       id: "chapters",
-      title: "已写正文",
+      title: i18n.t("writtenProse", {ns: "home"}),
       value: totalChapterCount,
-      hint: "所有作品中持续积累的章节。",
+      hint: i18n.t("writtenHint", {ns: "home"}),
       tone: totalChapterCount > 0 ? "info" : "neutral",
     },
   ];
@@ -324,16 +325,16 @@ export function buildHomeAttentionItems(
     const status = isHomeV2Novel(novel) ? novel.bookProgress?.director?.status : task?.status;
     const to = getHomeNovelActionHref(novel);
     const description = status === "waiting_gate" || getNovelWorkflowAttention(task) === "confirmation"
-      ? "等待确认本阶段结果"
-      : status === "failed" ? "创作中断，打开作品查看恢复方式"
-        : status === "cancelled" ? "本次创作已取消" : "创作已暂停，打开作品查看暂停原因";
+      ? i18n.t("stageConfirmation", {ns: "home"})
+      : status === "failed" ? i18n.t("interruptedHint", {ns: "home"})
+        : status === "cancelled" ? i18n.t("cancelledHint", {ns: "home"}) : i18n.t("pausedHint", {ns: "home"});
     return {
       id: novel.id,
       title: novel.title,
-      description: to ? description : `${description}。创作入口暂不可用，请重新读取。`,
+      description: to ? description : i18n.t("missingEntry", {ns: "home", description}),
       tone: status === "failed" ? "danger" : "warning",
       to: to ?? undefined,
-      actionLabel: isHomeV2Novel(novel) ? "打开导演台" : "打开作品",
+      actionLabel: isHomeV2Novel(novel) ? i18n.t("openDirector", {ns: "home"}) : i18n.t("openWork", {ns: "home"}),
     };
   });
 }
@@ -353,32 +354,32 @@ export function buildHomeAssetHealthItems(novels: HomeNovelItem[]): HomeAssetHea
   return [
     {
       id: "world",
-      title: "世界观覆盖",
+      title: i18n.t("worldCoverage", {ns: "home"}),
       value: totalNovels > 0 ? `${worldBoundCount}/${totalNovels}` : "0",
       description: totalNovels > 0
-        ? "绑定世界观的项目更容易在后续章节中保持规则一致。"
-        : "创建小说后，这里会显示世界观资产状态。",
+        ? i18n.t("worldCoverageHint", {ns: "home"})
+        : i18n.t("worldCoverageEmpty", {ns: "home"}),
       tone: totalNovels === 0 ? "neutral" : worldBoundCount === totalNovels ? "success" : "warning",
     },
     {
       id: "characters",
-      title: "角色资产",
+      title: i18n.t("characterAssets", {ns: "home"}),
       value: String(totalCharacters),
-      description: "角色数量用于判断项目是否具备连续生成的基本资产。",
+      description: i18n.t("characterAssetsHint", {ns: "home"}),
       tone: totalCharacters > 0 ? "success" : "warning",
     },
     {
       id: "chapters",
-      title: "章节沉淀",
+      title: i18n.t("chapterAssets", {ns: "home"}),
       value: String(totalChapters),
-      description: "章节越多，摘要、事实和角色时间线越需要稳定回灌。",
+      description: i18n.t("chapterAssetsHint", {ns: "home"}),
       tone: totalChapters > 0 ? "info" : "neutral",
     },
     {
       id: "readiness",
-      title: "资源准备度",
+      title: i18n.t("readiness", {ns: "home"}),
       value: averageResourceScore == null ? "--" : `${averageResourceScore}`,
-      description: "来自项目资料准备度的平均信号，用于辅助判断开写基础。",
+      description: i18n.t("readinessHint", {ns: "home"}),
       tone: averageResourceScore == null
         ? "neutral"
         : averageResourceScore >= 80

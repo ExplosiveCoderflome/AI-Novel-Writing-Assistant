@@ -1,3 +1,5 @@
+import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
+import { resolveNovelWritingLanguage } from "../../prompting/execution/writingLanguage";
 import crypto from "node:crypto";
 import { createStyleSignalPolicy } from "@ai-novel/shared/types/styleEngine";
 import {assertDirectorPipelineOwner, canRecoverLegacyPipelineJob, sameDirectorPipelineOwner, type DirectorPipelineOwner} from "../../modules/novel/director-routing";
@@ -333,7 +335,7 @@ export class NovelCorePipelineService {
       });
   }
 
-  async startPipelineJob(novelId: string, options: PipelineRunOptions) {
+  async startPipelineJob(novelId: string, options: PipelineRunOptions, retryLanguage?: WritingLanguage) {
     await rejectLegacyManuscriptWrite(prisma as never, novelId);
     await this.assertOwner(novelId, options);
     const rangeKey = this.buildRangeKey(novelId, options.startOrder, options.endOrder);
@@ -430,6 +432,9 @@ export class NovelCorePipelineService {
         model: options.model ?? "",
       });
 
+      // A V2 batch inherits its director run's contract. Other jobs own their language.
+      const writingLanguage = options.directorNext ? undefined : retryLanguage ??
+        await resolveNovelWritingLanguage({ novelId, taskId: options.workflowTaskId });
       const job = await prisma.generationJob.create({
         data: {
           novelId,
@@ -447,6 +452,7 @@ export class NovelCorePipelineService {
           maxRetries,
           currentStage: "queued",
           payload: this.stringifyPipelinePayload({
+            writingLanguage,
             provider: options.provider ?? "deepseek",
             model: options.model ?? "",
             temperature: options.temperature ?? 0.8,
@@ -524,7 +530,7 @@ export class NovelCorePipelineService {
       provider: payload.provider,
       model: payload.model,
       temperature: payload.temperature,
-    });
+    }, normalizeWritingLanguage(payload.writingLanguage));
   }
 
   async cancelPipelineJob(jobId: string) {

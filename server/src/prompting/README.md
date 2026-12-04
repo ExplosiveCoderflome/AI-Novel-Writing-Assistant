@@ -70,6 +70,8 @@ Workbench 将模板阅读、草稿编辑与应用范围分开：完整模板读�
 
 ## Runner Usage
 
+作品调用通过 `options.novelId` 关联创作语言；尚未建书的辅助调用显式传 `options.writingLanguage`。任务执行使用冻结的语言快照，不能从界面语言推断。`PromptAsset.language` 仅表示模板语言。最终消息、预览、缓存与重试共用有效执行编译器；自然语言输出与 JSON/枚举/引用原文的边界见 [作品创作语言合同](../../../docs/wiki/prompts/novel-writing-language.md)。
+
 - 结构化输出使用 `runStructuredPrompt`
 - 纯文本输出使用 `runTextPrompt`
 - 流式文本输出使用 `streamTextPrompt`

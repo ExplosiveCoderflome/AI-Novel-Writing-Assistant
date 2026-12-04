@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BookAnalysisCharacter } from "@ai-novel/shared/types/bookAnalysisCharacter";
@@ -20,13 +22,6 @@ import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { TaskRecordActions } from "@/components/taskQueue/TaskRecordActions";
 
-const IMAGE_STATUS_TEXT: Record<string, string> = {
-  queued: "排队中",
-  running: "生成中",
-  succeeded: "生成成功",
-  failed: "生成失败",
-  cancelled: "已取消",
-};
 
 interface BookAnalysisCharacterImagePanelProps {
   analysisId: string;
@@ -39,6 +34,7 @@ export default function BookAnalysisCharacterImagePanel({
   character,
   disabled,
 }: BookAnalysisCharacterImagePanelProps) {
+  useUiTranslation("bookAnalysis");
   const queryClient = useQueryClient();
   const flow = useImageGenerationFlow();
   const [activeTaskId, setActiveTaskId] = useState("");
@@ -93,7 +89,7 @@ export default function BookAnalysisCharacterImagePanel({
     onSuccess: async (response) => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.baseCharacters.all });
       setPromoteOpen(false);
-      toast.success(response.data?.baseCharacter.name ? `已加入角色库：${response.data.baseCharacter.name}` : "已加入角色库。");
+      toast.success(response.data?.baseCharacter.name ? uiI18n.t("display.addedCharacter", {ns: "bookAnalysis", name: response.data.baseCharacter.name}) : uiI18n.t("display.addedToLibrary", {ns: "bookAnalysis"}));
     },
   });
 
@@ -121,31 +117,27 @@ export default function BookAnalysisCharacterImagePanel({
       <ImageGenerationConfirmDialog {...flow.dialogProps} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">形象图</span>
-          <span className="text-xs text-muted-foreground">{assets.length} 张</span>
-          {primaryAsset ? <Badge variant="secondary" className="border-0 font-normal">已设主图</Badge> : null}
+          <span className="font-medium">{uiI18n.t("appearanceImage", {ns: "bookAnalysis"})}</span>
+          <span className="text-xs text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="imageCountShort" values={{length: (assets.length)}} /></span>
+          {primaryAsset ? <Badge variant="secondary" className="border-0 font-normal">{uiI18n.t("primaryImageSet", {ns: "bookAnalysis"})}</Badge> : null}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" className="rounded-full" onClick={startGenerate} disabled={disabled || Boolean(activeTaskId)}>
-            生成形象图
-          </Button>
-          <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setPromoteOpen(true)} disabled={disabled || promoteMutation.isPending}>
-            加入角色库
-          </Button>
+          <Button size="sm" variant="secondary" className="rounded-full" onClick={startGenerate} disabled={disabled || Boolean(activeTaskId)}>{uiI18n.t("generateAppearanceImage", {ns: "bookAnalysis"})}</Button>
+          <Button size="sm" variant="ghost" className="rounded-full" onClick={() => setPromoteOpen(true)} disabled={disabled || promoteMutation.isPending}>{uiI18n.t("addToCharacterLibrary", {ns: "bookAnalysis"})}</Button>
         </div>
       </div>
 
       {activeTask ? (
         <div className="rounded-xl bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-          当前任务：{IMAGE_STATUS_TEXT[activeTask.status] ?? activeTask.status}
-          <TaskRecordActions kind="image_generation" id={activeTask.id} status={activeTask.status} title="角色图片生成" allowStop allowDelete={false} />
+          {uiI18n.t("currentTaskLabel", {ns: "bookAnalysis"})}{uiI18n.t(`display.imageStatus.${activeTask.status}`, { ns: "bookAnalysis", defaultValue: activeTask.status })}
+          <TaskRecordActions kind="image_generation" id={activeTask.id} status={activeTask.status} title={uiI18n.t("characterImageGeneration", {ns: "bookAnalysis"})} allowStop allowDelete={false} />
           {activeTask.error ? <span className="ml-2 text-destructive">{activeTask.error}</span> : null}
         </div>
       ) : null}
 
-      {assetsQuery.isLoading ? <div className="text-xs text-muted-foreground">正在读取形象图。</div> : null}
+      {assetsQuery.isLoading ? <div className="text-xs text-muted-foreground">{uiI18n.t("loadingAppearanceImages", {ns: "bookAnalysis"})}</div> : null}
       {!assetsQuery.isLoading && assets.length === 0 ? (
-        <div className="text-xs text-muted-foreground">可生成一张角色形象图，再决定是否加入角色库。</div>
+        <div className="text-xs text-muted-foreground">{uiI18n.t("generateImageThenDecideHint", {ns: "bookAnalysis"})}</div>
       ) : null}
       {assets.length > 0 ? (
         <div className="grid gap-2 sm:grid-cols-2">
@@ -153,12 +145,12 @@ export default function BookAnalysisCharacterImagePanel({
             <div key={asset.id} className="space-y-2 overflow-hidden rounded-xl bg-muted/20 p-2">
               <img
                 src={resolveImageAssetUrl(asset.url)}
-                alt={`${character.name}-形象图`}
+                alt={uiI18n.t("characterAppearanceImage", {ns: "bookAnalysis", name: uiTextValue((character.name), "template")})}
                 className="aspect-square w-full rounded-lg object-cover"
                 loading="lazy"
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">{asset.isPrimary ? "主图" : "候选图"}</span>
+                <span className="text-xs text-muted-foreground">{asset.isPrimary ? uiI18n.t("primaryImage", {ns: "bookAnalysis"}) : uiI18n.t("candidateImage", {ns: "bookAnalysis"})}</span>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"
@@ -166,22 +158,18 @@ export default function BookAnalysisCharacterImagePanel({
                     className="rounded-full"
                     onClick={() => setPrimaryMutation.mutate(asset.id)}
                     disabled={asset.isPrimary || setPrimaryMutation.isPending}
-                  >
-                    设主图
-                  </Button>
+                  >{uiI18n.t("setAsPrimary", {ns: "bookAnalysis"})}</Button>
                   <Button
                     size="sm"
                     variant="ghost"
                     className="rounded-full text-muted-foreground hover:text-destructive"
                     onClick={() => {
-                      if (window.confirm("确认删除这张形象图？")) {
+                      if (window.confirm(uiI18n.t("display.deleteImage", {ns: "bookAnalysis"}))) {
                         deleteMutation.mutate(asset);
                       }
                     }}
                     disabled={deleteMutation.isPending && deleteMutation.variables?.id === asset.id}
-                  >
-                    删除
-                  </Button>
+                  >{uiI18n.t("delete", {ns: "bookAnalysis"})}</Button>
                 </div>
               </div>
             </div>
@@ -191,33 +179,29 @@ export default function BookAnalysisCharacterImagePanel({
 
       <Dialog open={promoteOpen} onOpenChange={setPromoteOpen}>
         <AppDialogContent
-          title={`加入角色库：${character.name}`}
+          title={uiI18n.t("addToLibraryNamed", {ns: "bookAnalysis", name: uiTextValue((character.name), "template")})}
           bodyClassName="space-y-3"
           footer={(
             <>
-              <Button type="button" variant="outline" onClick={() => setPromoteOpen(false)} disabled={promoteMutation.isPending}>
-                取消
-              </Button>
+              <Button type="button" variant="outline" onClick={() => setPromoteOpen(false)} disabled={promoteMutation.isPending}>{uiI18n.t("cancel", {ns: "bookAnalysis"})}</Button>
               <Button type="button" onClick={() => promoteMutation.mutate()} disabled={promoteMutation.isPending}>
-                {promoteMutation.isPending ? "加入中..." : "确认加入"}
+                {promoteMutation.isPending ? uiI18n.t("addingEllipsis", {ns: "bookAnalysis"}) : uiI18n.t("confirmAdd", {ns: "bookAnalysis"})}
               </Button>
             </>
           )}
         >
-          <div className="text-sm text-muted-foreground">
-            会把该角色的人物字段复制到角色库；拆书证据和场景记录仍保留在拆书档案中。
-          </div>
+          <div className="text-sm text-muted-foreground">{uiI18n.t("addToLibraryDescription", {ns: "bookAnalysis"})}</div>
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
               checked={includePrimaryImage}
               onChange={(event) => setIncludePrimaryImage(event.target.checked)}
             />
-            <span>同时把主图加入角色库</span>
+            <span>{uiI18n.t("includePrimaryImageInLibrary", {ns: "bookAnalysis"})}</span>
           </label>
           {promoteMutation.error ? (
             <div className="text-sm text-destructive">
-              {promoteMutation.error instanceof Error ? promoteMutation.error.message : "加入角色库失败。"}
+              {promoteMutation.error instanceof Error ? promoteMutation.error.message : uiI18n.t("addToLibraryFailed", {ns: "bookAnalysis"})}
             </div>
           ) : null}
         </AppDialogContent>

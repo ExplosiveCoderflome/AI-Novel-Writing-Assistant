@@ -112,6 +112,7 @@ export async function createWorldDraftGenerateStream(
       dimensions: input.dimensions,
     },
     options: {
+      novelId: input.novelId,
       provider: input.provider ?? "deepseek",
       model: input.model,
       temperature: 0.7,

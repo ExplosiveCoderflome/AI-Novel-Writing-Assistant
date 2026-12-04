@@ -1,3 +1,4 @@
+import {localizeMessage} from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getNovelList } from "@/api/novel/core";
@@ -19,6 +20,9 @@ import {
   buildReconcileParamsKey,
   usePromptSlotPersistence,
 } from "./usePromptSlotPersistence";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "../../../i18n/index.ts";
+import { presentPromptFeedback, promptFeedback, type PromptFeedback } from "../presentation/feedback.ts";
+
 
 function getSlotDefault(def: PromptSlotDef): PromptSlotValue {
   return def.default;
@@ -81,20 +85,20 @@ function getSectionSource(input: {
   const { globalOverride, novelOverride, scope } = input;
   if (scope === "novel") {
     if (isOfficialDefaultEntry(novelOverride)) {
-      return { source: "novel_official_default", sourceLabel: "本书使用官方默认" };
+      return { source: "novel_official_default", get sourceLabel() { return uiI18n.t("presentation.thisNovelUsesOfficialDefaults", {ns: "promptWorkbench"}); } };
     }
     if (novelOverride) {
-      return { source: "novel", sourceLabel: "本书覆盖" };
+      return { source: "novel", get sourceLabel() { return uiI18n.t("presentation.novelOverride", {ns: "promptWorkbench"}); } };
     }
     if (globalOverride && !isOfficialDefaultEntry(globalOverride)) {
-      return { source: "global", sourceLabel: "全局覆盖" };
+      return { source: "global", get sourceLabel() { return uiI18n.t("presentation.globalOverride", {ns: "promptWorkbench"}); } };
     }
-    return { source: "official", sourceLabel: "官方默认" };
+    return { source: "official", get sourceLabel() { return uiI18n.t("presentation.officialDefault", {ns: "promptWorkbench"}); } };
   }
   if (globalOverride && !isOfficialDefaultEntry(globalOverride)) {
-    return { source: "global", sourceLabel: "全局覆盖" };
+    return { source: "global", get sourceLabel() { return uiI18n.t("presentation.globalOverride", {ns: "promptWorkbench"}); } };
   }
-  return { source: "official", sourceLabel: "官方默认" };
+  return { source: "official", get sourceLabel() { return uiI18n.t("presentation.officialDefault", {ns: "promptWorkbench"}); } };
 }
 
 export function buildPromptEditorSections(input: {
@@ -130,8 +134,8 @@ export function buildPromptEditorSections(input: {
       id: slot.key,
       slotKey: slot.key,
       slot,
-      label: slot.label,
-      description: slot.description,
+      get label(){return localizeMessage(slot.labelUiMessage,slot.label);},
+      get description(){return slot.description===undefined?undefined:localizeMessage(slot.descriptionUiMessage,slot.description);},
       kind: slot.kind,
       placement: getSectionPlacement(slot),
       value,
@@ -146,17 +150,19 @@ export function buildPromptEditorSections(input: {
       isInheritedFromGlobal: source.source === "global",
       isOfficialDefaultOverride: isOfficialDefaultEntry(currentScopeOverride),
       ...source,
+      get sourceLabel() { return source.sourceLabel; },
     } satisfies PromptEditorSection;
   });
 }
 
 export function usePromptDraftSlots(prompt: PromptCatalogItem | null) {
+  useUiTranslation("promptWorkbench");
   const [preferredScope, setScopeState] = useState<PromptSlotOverrideScope>("global");
   const globalOnly = prompt?.management?.slotScope === "global";
   const scope = globalOnly ? "global" : preferredScope;
   const [selectedNovelId, setSelectedNovelIdState] = useState("");
   const [drafts, setDrafts] = useState<PromptSlotDrafts>({});
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<PromptFeedback | null>(null);
   const [showReconcile, setShowReconcile] = useState(false);
   const prevPromptId = useRef(prompt?.id ?? "");
 
@@ -223,7 +229,7 @@ export function usePromptDraftSlots(prompt: PromptCatalogItem | null) {
   useEffect(() => {
     if (saveMutation.isError) {
       const error = saveMutation.error;
-      setSaveError(error instanceof Error ? error.message : "保存失败，请重试。");
+      setSaveError(error instanceof Error ? error : promptFeedback("saveFailed"));
     }
   }, [saveMutation.error, saveMutation.isError]);
 
@@ -398,7 +404,7 @@ export function usePromptDraftSlots(prompt: PromptCatalogItem | null) {
     resetMutation,
     resetSlot,
     saveDrafts,
-    saveError,
+    saveError: saveError ? presentPromptFeedback(saveError) : null,
     saveMutation,
     scope,
     sections,

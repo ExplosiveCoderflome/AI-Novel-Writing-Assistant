@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ShieldAlert, SlidersHorizontal } from "lucide-react";
@@ -17,16 +19,17 @@ import {
 import NovelDirectorIssuePolicyCard from "../components/NovelDirectorIssuePolicyCard";
 
 const ACTION_LABELS: Record<DirectorIssueAction, string> = {
-  auto_retry: "自动重试",
-  continue_with_warning: "提醒后继续",
-  pause_for_manual: "暂停处理",
-  fail_task: "结束任务",
+  get auto_retry(){return uiI18n.t("presentation.automaticRetry", {ns: "simpleCreation"});},
+  get continue_with_warning(){return uiI18n.t("presentation.continueWithAWarning", {ns: "simpleCreation"});},
+  get pause_for_manual(){return uiI18n.t("presentation.pauseForAttention", {ns: "simpleCreation"});},
+  get fail_task(){return uiI18n.t("presentation.endTask", {ns: "simpleCreation"});},
 };
 
 export default function SimpleCreationIssueGovernancePanel(props: {
   novelId: string;
   directorTaskId?: string | null;
 }) {
+  useUiTranslation("simpleCreation");
   const [managementOpen, setManagementOpen] = useState(false);
   const policyQuery = useQuery({
     queryKey: queryKeys.tasks.directorIssuePolicy(props.novelId),
@@ -52,23 +55,22 @@ export default function SimpleCreationIssueGovernancePanel(props: {
             <ShieldAlert className="h-4 w-4" />
           </span>
           <div>
-            <div className="font-medium text-foreground">AI 问题处理</div>
-            <div className="mt-1 text-xs leading-5 text-muted-foreground">查看本书的问题处理动作，以及 AI 最近处理过的问题。</div>
+            <div className="font-medium text-foreground">{uiI18n.t("aiIssueHandling", {ns: "simpleCreation"})}</div>
+            <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("reviewThisNovelSIssueHandlingAndTheIssues", {ns: "simpleCreation"})}</div>
           </div>
         </div>
-        <Badge variant="outline">{issues.length} 条记录</Badge>
+        <Badge variant="outline"><UiText namespace="simpleCreation" messageKey="records" values={{length: (issues.length)}} /></Badge>
       </summary>
 
       <div className="space-y-4 border-t border-border/60 px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-            <span className="self-center">{policy?.source === "novel" ? `本书覆盖 ${overrideCount} 项` : "继承全局规则"}</span>
+            <span className="self-center">{policy?.source === "novel" ? uiI18n.t("novelOverrides", {ns: "simpleCreation", overrideCount: uiTextValue((overrideCount), "template")}) : uiI18n.t("inheritGlobalRules", {ns: "simpleCreation"})}</span>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => setManagementOpen(true)}>
-              <SlidersHorizontal className="h-4 w-4" /> 问题管理
-            </Button>
-            <Button asChild size="sm" variant="outline"><Link to="/settings">全局规则</Link></Button>
+              <SlidersHorizontal className="h-4 w-4" /> {(" " + uiI18n.t("issuePolicy", {ns: "simpleCreation"}))}</Button>
+            <Button asChild size="sm" variant="outline"><Link to="/settings">{uiI18n.t("globalRules", {ns: "simpleCreation"})}</Link></Button>
           </div>
         </div>
 
@@ -78,27 +80,25 @@ export default function SimpleCreationIssueGovernancePanel(props: {
               <div key={occurrence.fingerprint} className="rounded-xl border border-border/70 bg-muted/20 px-3 py-3 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium text-foreground">{occurrence.summary}</span>
-                  <Badge variant="outline">风险分 {occurrence.riskScore ?? "待评估"}</Badge>
+                  <Badge variant="outline"><UiText namespace="simpleCreation" messageKey="riskScore" values={{value1: (occurrence.riskScore ?? uiI18n.t("pendingEvaluation", {ns: "simpleCreation"}))}} /></Badge>
                 </div>
                 <div className="mt-1 text-xs leading-5 text-muted-foreground">
-                  {occurrence.chapterOrder ? `第 ${occurrence.chapterOrder} 章 · ` : ""}{occurrence.issueCode}
+                  {occurrence.chapterOrder ? (uiI18n.t("chapterOrderPrefix", {ns: "simpleCreation", chapterOrder: uiTextValue((occurrence.chapterOrder), "template")}) + " ") : ""}{occurrence.issueCode}
                   {decision ? ` · ${ACTION_LABELS[decision.action]}` : ""}
                 </div>
               </div>
             ))}
           </div>
         ) : (
-          <div className="rounded-xl bg-muted/30 p-3 text-sm leading-6 text-muted-foreground">
-            AI 暂未记录需要关注的问题。普通章节质量项仍会由 AI 在后台继续处理。
-          </div>
+          <div className="rounded-xl bg-muted/30 p-3 text-sm leading-6 text-muted-foreground">{uiI18n.t("noIssuesNeedYourAttentionAiContinuesHandlingOrdinary", {ns: "simpleCreation"})}</div>
         )}
       </div>
 
       <Dialog open={managementOpen} onOpenChange={setManagementOpen}>
         <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>本书问题管理</DialogTitle>
-            <DialogDescription>只保存这本书与全局规则不同的处理偏好，安全锁定项不能自动放行。</DialogDescription>
+            <DialogTitle>{uiI18n.t("issuePolicyForThisNovel", {ns: "simpleCreation"})}</DialogTitle>
+            <DialogDescription>{uiI18n.t("saveOnlyPreferencesThatDifferFromGlobalRulesSafety", {ns: "simpleCreation"})}</DialogDescription>
           </DialogHeader>
           <NovelDirectorIssuePolicyCard novelId={props.novelId} />
         </DialogContent>

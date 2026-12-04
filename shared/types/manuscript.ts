@@ -1,6 +1,7 @@
-import type {ChapterEditorCandidate,ChapterEditorDiagnosticCard} from "./novel";
-import type {OutlineDocument} from "./outline";
-import type {LLMProvider} from "./llm";
+import type { WritingLanguage } from "./novel.js";
+import type {ChapterEditorCandidate,ChapterEditorDiagnosticCard} from "./novel.js";
+import type {OutlineDocument} from "./outline.js";
+import type {LLMProvider} from "./llm.js";
 export type ManuscriptEncoding = "utf-8" | "utf-16le" | "utf-16be" | "gb18030";
 export type ManuscriptNarrativeForm = "long_novel" | "short_story";
 export type ManuscriptRange = { start: number; end: number };
@@ -65,6 +66,7 @@ export interface ManuscriptPartitionRequest {
 }
 
 export interface ManuscriptConfirmRequest {
+  writingLanguage?: WritingLanguage;
   expectedSessionVersion: number;
   sourceHash: string;
   coverageHash: string;
