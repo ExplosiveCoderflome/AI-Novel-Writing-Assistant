@@ -20,6 +20,7 @@ function load(relative, mocks = {}, globals = {}) {
   sandbox.require = name => {
     if (Object.prototype.hasOwnProperty.call(mocks, name)) return mocks[name];
     if (name === 'zod') return zod;
+    if (name === '@ai-novel/shared/errors') return fromServer(name);
     if (name === 'node:crypto') return require(name);
     throw new Error('Unapproved diagnostic import blocked: ' + name);
   };

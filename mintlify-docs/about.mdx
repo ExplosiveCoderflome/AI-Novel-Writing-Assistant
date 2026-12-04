@@ -1,0 +1,210 @@
+---
+title: "关于作者 · biz"
+sidebarTitle: "关于作者"
+description: "biz：Biz Novel Studio 与 Ani Book Skill 的作者，用代码和 AI 把一句灵感写成一本小说。"
+icon: "user"
+mode: "wide"
+---
+
+<BizHero />
+
+## 你好，我是 biz
+
+我在做一件事：让“一句灵感”真的能长成“一本完整的小说”。为此我写了两个开源项目，一个给想直接开写的人，一个给习惯在编程工具里干活的人。
+
+## 作品
+
+<CardGroup cols={2}>
+  <Card title="Biz Novel Studio" icon="book-open" href="/introduction">
+    开源 AI 小说创作工作台（AGPL-3.0）。自动导演把方向、世界、人物和章节串成一条长篇生产线，短篇走独立的完整成稿流程。
+  </Card>
+
+  <Card title="Ani Book Skill" icon="terminal" href="/ani-book-skill">
+    给 Codex 用的长篇中文小说 Skill（Apache 2.0）。按开书、拆书、规划、正文、修订的流程写完一整部书，产物是本地 Markdown。
+  </Card>
+</CardGroup>
+
+## 我关心的问题
+
+<BizBeliefs />
+
+<Visibility for="agents">
+  - **长篇不该写着写着就忘了前文。** 人物欠的账、埋下的伏笔、世界的规则，都要能在下一章翻回去查。
+  - **AI 是副驾驶，不是代笔。** 可以全自动推进，也可以在关键阶段停下来，由作者确认方向。
+  - **开源，模型自选。** 代码公开，模型用你自己的 API 配置。
+</Visibility>
+
+## 找到我
+
+<CardGroup cols={3}>
+  <Card title="GitHub" icon="github" href="https://github.com/ExplosiveCoderflome">
+    ExplosiveCoderflome
+  </Card>
+
+  <Card title="问题反馈" icon="bug" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues">
+    在 Issues 里提 Bug 和想法
+  </Card>
+
+  <Card title="参与贡献" icon="code-pull-request" href="/developers/contributing">
+    一起把工作台做得更好
+  </Card>
+</CardGroup>
+
+export const BizHero = () => {
+  const ROLES = ["Biz Novel Studio 作者", "Ani Book Skill 作者", "开源 AI 小说工具开发者", "把一句灵感写成一本书"];
+  const canvasRef = useRef(null);
+  const [text, setText] = useState("");
+  const [hint, setHint] = useState(true);
+
+  useEffect(() => {
+    let role = 0, i = 0, del = false, t = 0;
+    const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (still) { setText(ROLES[0]); return; }
+    const tick = () => {
+      const full = ROLES[role];
+      if (!del) { i++; setText(full.slice(0, i)); if (i === full.length) { del = true; t = setTimeout(tick, 1600); return; } }
+      else { i--; setText(full.slice(0, i)); if (i === 0) { del = false; role = (role + 1) % ROLES.length; } }
+      t = setTimeout(tick, del ? 45 : 110);
+    };
+    t = setTimeout(tick, 400);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let w = 0, h = 0, raf = 0, vis = true;
+    let parts = [];
+    const mouse = { x: -9999, y: -9999 };
+
+    const build = () => {
+      w = canvas.clientWidth; h = canvas.clientHeight;
+      canvas.width = w * dpr; canvas.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const off = document.createElement("canvas");
+      off.width = w; off.height = h;
+      const o = off.getContext("2d");
+      const size = Math.min(h * 0.82, w * 0.42);
+      o.fillStyle = "#fff";
+      o.font = "900 " + size + "px Inter, 'Helvetica Neue', Arial, sans-serif";
+      o.textAlign = "center"; o.textBaseline = "middle";
+      o.fillText("biz", w / 2, h / 2 + size * 0.04);
+      const data = o.getImageData(0, 0, w, h).data;
+      const gap = w < 600 ? 4 : 5;
+      const next = [];
+      for (let y = 0; y < h; y += gap) {
+        for (let x = 0; x < w; x += gap) {
+          if (data[(y * w + x) * 4 + 3] > 128) {
+            const old = parts[next.length];
+            next.push({
+              tx: x, ty: y,
+              x: old ? old.x : Math.random() * w, y: old ? old.y : Math.random() * h,
+              vx: 0, vy: 0, s: Math.random() * 1.2 + 1, hue: 130 + Math.random() * 40, ph: Math.random() * 6.28,
+            });
+          }
+        }
+      }
+      parts = next;
+      if (still) parts.forEach((p) => { p.x = p.tx; p.y = p.ty; });
+    };
+
+    const draw = (time) => {
+      ctx.clearRect(0, 0, w, h);
+      for (const p of parts) {
+        if (!still) {
+          const dx = p.x - mouse.x, dy = p.y - mouse.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < 9000) { const f = (9000 - d2) / 9000 * 3.2; const d = Math.sqrt(d2) || 1; p.vx += dx / d * f; p.vy += dy / d * f; }
+          p.vx += (p.tx - p.x) * 0.045; p.vy += (p.ty - p.y) * 0.045;
+          p.vx *= 0.84; p.vy *= 0.84;
+          p.x += p.vx; p.y += p.vy;
+        }
+        const speed = Math.min(Math.abs(p.vx) + Math.abs(p.vy), 8);
+        const a = still ? 0.9 : 0.55 + 0.35 * Math.sin(time / 700 + p.ph + p.tx / 60);
+        ctx.fillStyle = "hsla(" + (p.hue - speed * 6) + ",85%," + (55 + speed * 4) + "%," + a + ")";
+        ctx.fillRect(p.x, p.y, p.s, p.s);
+      }
+      raf = still || !vis ? 0 : requestAnimationFrame(draw);
+    };
+
+    build();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => { build(); if (still) draw(0); });
+    if (ro) ro.observe(canvas);
+    const io = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((es) => {
+      vis = es[0].isIntersecting;
+      if (vis && !raf && !still) raf = requestAnimationFrame(draw);
+    });
+    if (io) io.observe(canvas);
+    const move = (e) => { const r = canvas.getBoundingClientRect(); mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top; };
+    const leave = () => { mouse.x = -9999; mouse.y = -9999; };
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("pointerleave", leave);
+    raf = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (ro) ro.disconnect();
+      if (io) io.disconnect();
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("pointerleave", leave);
+    };
+  }, []);
+
+  return (
+    <div className="not-prose bzh">
+      <style>{`
+        .bzh{position:relative;overflow:hidden;border-radius:24px;background:radial-gradient(900px 420px at 15% -10%,rgba(22,163,74,.32),transparent 60%),radial-gradient(700px 380px at 100% 110%,rgba(16,185,129,.2),transparent 60%),#05080a;color:#e7f5ec;padding:28px 24px 34px;border:1px solid rgba(134,239,172,.18);box-shadow:0 40px 80px -40px rgba(34,197,94,.45)}
+        .bzh-grid{position:absolute;inset:0;background-image:linear-gradient(rgba(134,239,172,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(134,239,172,.05) 1px,transparent 1px);background-size:40px 40px;mask-image:radial-gradient(ellipse at center,#000 30%,transparent 75%);-webkit-mask-image:radial-gradient(ellipse at center,#000 30%,transparent 75%);pointer-events:none}
+        .bzh-tag{position:relative;display:inline-flex;gap:8px;align-items:center;font-size:12px;letter-spacing:.2em;padding:6px 14px;border-radius:999px;border:1px solid rgba(134,239,172,.3);background:rgba(22,163,74,.12);color:#86efac}
+        .bzh-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;box-shadow:0 0 10px #22c55e;animation:bzhPulse 1.8s infinite}
+        .bzh canvas{position:relative;display:block;width:100%;height:clamp(200px,32vw,320px);cursor:crosshair;touch-action:pan-y}
+        .bzh-role{position:relative;text-align:center;font-size:clamp(17px,2.4vw,24px);font-weight:600;min-height:1.5em;margin:4px 0 0}
+        .bzh-role span{background:linear-gradient(90deg,#4ade80,#a7f3d0,#22c55e);-webkit-background-clip:text;background-clip:text;color:transparent}
+        .bzh-caret{display:inline-block;width:3px;height:1em;background:#4ade80;margin-left:4px;vertical-align:-3px;animation:bzhBlink 1s steps(1) infinite}
+        .bzh-hint{position:relative;text-align:center;font-size:13px;color:rgba(231,245,236,.5);margin-top:10px;transition:opacity .6s}
+        @keyframes bzhBlink{50%{opacity:0}}
+        @keyframes bzhPulse{50%{opacity:.35}}
+      `}</style>
+      <div className="bzh-grid" />
+      <div className="bzh-tag"><span className="bzh-dot" />AUTHOR · BIZ NOVEL STUDIO</div>
+      <canvas ref={canvasRef} aria-label="由光点组成的 biz 字样" role="img" onPointerEnter={() => setHint(false)} />
+      <div className="bzh-role" aria-live="polite"><span>{text}</span><i className="bzh-caret" /></div>
+      <div className="bzh-hint" style={{ opacity: hint ? 1 : 0 }}>把鼠标移到字上，搅乱它</div>
+    </div>
+  );
+};
+
+export const BizBeliefs = () => {
+  const ITEMS = [
+    { k: "记忆", t: "长篇不该忘了前文", d: "人物欠的账、埋下的伏笔、世界的规则，都要能在下一章翻回去查。" },
+    { k: "协作", t: "AI 是副驾驶", d: "可以全自动推进，也可以在关键阶段停下来，由作者确认方向。" },
+    { k: "开放", t: "开源，模型自选", d: "代码公开，模型用你自己的 API 配置。" },
+  ];
+  const [on, setOn] = useState(0);
+  return (
+    <div className="not-prose bzb">
+      <style>{`
+        .bzb{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:8px 0 18px}
+        .bzb-c{position:relative;text-align:left;padding:22px;border-radius:16px;border:1px solid rgba(127,127,127,.25);background:transparent;color:inherit;font:inherit;cursor:pointer;transition:all .3s;overflow:hidden}
+        .bzb-c:hover{border-color:rgba(34,197,94,.5);transform:translateY(-3px)}
+        .bzb-c.on{border-color:#22c55e;background:rgba(22,163,74,.1);box-shadow:0 0 30px -10px rgba(34,197,94,.6)}
+        .bzb-k{font-size:12px;letter-spacing:.25em;color:#16a34a}
+        .bzb-t{font-size:18px;font-weight:700;margin:8px 0 0}
+        .bzb-d{font-size:14px;line-height:1.7;opacity:.75;margin:10px 0 0;max-height:0;opacity:0;transition:all .4s}
+        .bzb-c.on .bzb-d{max-height:120px;opacity:.8}
+        .bzb-n{position:absolute;right:16px;top:10px;font-size:44px;font-weight:900;opacity:.07;font-variant-numeric:tabular-nums}
+      `}</style>
+      {ITEMS.map((it, i) => (
+        <button type="button" key={it.k} className={"bzb-c" + (i === on ? " on" : "")} onClick={() => setOn(i)} onMouseEnter={() => setOn(i)} aria-pressed={i === on}>
+          <span className="bzb-n">{String(i + 1).padStart(2, "0")}</span>
+          <div className="bzb-k">{it.k}</div>
+          <div className="bzb-t">{it.t}</div>
+          <p className="bzb-d">{it.d}</p>
+        </button>
+      ))}
+    </div>
+  );
+};

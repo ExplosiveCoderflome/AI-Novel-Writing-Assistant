@@ -12,6 +12,13 @@ keywords:
 
 The Auto Director turns vague ideas into executable novel projects and continuously pushes world building, characters, volume planning, and chapter production. For long-form creation, you first choose between V1 and V2, then select the run mode for each push.
 
+<Frame caption="Creation studio: start a whole book from one sentence, and AI organizes it into directions you can choose from">
+  <img
+    src="/images/07-auto-director-179931.png"
+    alt="Creation studio book start page"
+  />
+</Frame>
+
 <Info>
   Short story creation has an independent complete-draft flow and does not go through the Auto Director.
 </Info>
@@ -28,6 +35,13 @@ The Auto Director turns vague ideas into executable novel projects and continuou
 The start page lets you choose an available director version. For existing novels, you must first end the current creation, then switch in the book settings; saved main text and history are retained. **Switching versions only saves the selection; it does not automatically start generation, nor does it restore another version's old tasks.**
 
 To temporarily disable V2, explicitly set `DIRECTOR_NEXT_ENABLED=false`.
+
+<Frame caption="Director workspace single-book view: story catalog, chapter planning, text editing, and the creation status panel on the right">
+  <img
+    src="/images/42-lab-director-novel-19eb70.png"
+    alt="Director workspace single-book page"
+  />
+</Frame>
 
 ## V2 Run Modes: Full Auto and Stage-by-Stage Confirmation
 
@@ -165,6 +179,13 @@ The step-through widget below shows the real stage order from "confirm direction
   Users often simplify the flow as "direction, world, characters, chapter breakdown, execution", but the real backend covers at least 17 stages. Stages can be paused, resumed, and retried between one another.
 </Tip>
 
+<Frame caption="Auto Director settings: configure the per-chapter AI usage limit, pause reminders, and issue handling rules">
+  <img
+    src="/images/24-director-settings-1b3811.png"
+    alt="Auto Director settings page"
+  />
+</Frame>
+
 ## Run Modes and Applicable Scope
 
 | Mode | Auto runs until | Suitable for |
@@ -218,6 +239,16 @@ Only stop the global chain for explicit re-planning, irrecoverable generation fa
 <Tip>
   For complete descriptions of pause reasons, continue entries, and takeover actions, see [Director Follow-up](/en/features/director-follow-up); for stage-by-stage symptom and recovery entry matching, see [Recovery by Phase](/en/guides/recovery-by-phase).
 </Tip>
+
+## Adjusting Characters from Later Chapters (V2)
+
+When you want to change a character's trajectory mid-book, you do not need to re-plan the entire novel. In the V2 this-book director console, open the character drawer and click **Adjust from later chapters** (从后续章节起调整). You can edit the character's **current state**, **action goals**, and **growth arc**.
+
+- Changes take effect starting from the next unfinished chapter. The dialog shows "Takes effect from Chapter N" (从第 N 章起生效). Earlier chapters are unaffected, and saving will not rewrite existing prose.
+- Before saving, the dialog lists the **chapter plans to be reviewed after saving**, so you can first see which chapters will be affected.
+- After saving, affected chapters in the character drawer's appearance list are marked "to review" (待核对). Click a chapter to open its chapter plan and confirm whether it still fits your new setup.
+
+When the button is unavailable, the drawer states the reason. Common situations are: the current creation step is still running (save and pause first), a prose batch has not finished processing, or there are unfinished chapters ahead. If saving prompts that creation progress or character data has changed, click **Re-preview and reset form** (重新预览并重置表单) before editing again.
 
 ## Frequently Asked Questions
 

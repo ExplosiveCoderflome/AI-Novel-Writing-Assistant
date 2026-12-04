@@ -36,6 +36,16 @@ In V2, open **"AI Usage"** (AI 用量) at the top of the book or in the bookshel
 
 Planning, body text, review, and revision can all generate consumption; costs cannot be judged solely by the final body text length.
 
+### Viewing Single Call Details
+
+In the call log, expand a single call to see duration and retry chain, plus:
+
+- **Output budget**: The actual allowed output Tokens for this call and the quota source, such as auto budget, model routing, or model output cap. Expanding shows candidate values and the reservation reserved for thinking.
+- **Model finish reason**: The finish reason returned by the model, useful for judging whether output ended normally or was truncated due to quota exhaustion.
+- **Structure validation**: Whether structured output passed validation.
+
+When output is truncated, first check the output budget source, then adjust the corresponding cap in [Model Configuration](/en/model-configuration#how-output-limits-take-effect).
+
 ## Token Caching and Call Optimization
 
 Long-form creation repeatedly uses the book's conventions, writing style, and world rules. The workbench places reusable rules and book-level and volume-level materials at the front of the input, followed by the chapter task, current status, and body text, providing conditions for model vendors to reuse the same prefix.
@@ -67,21 +77,31 @@ Cache statistics are based on actual vendor returns; fields not provided show "U
 
 ## Per-Chapter Usage Protection
 
-The default per-chapter usage protection limit for V2 is **100,000 Tokens**, cumulatively including the chapter's generation, review, revision, and material organization calls.
+The default per-chapter usage protection limit for V2 new tasks is **200,000 Tokens**, cumulatively including the chapter's generation, review, revision, and material organization calls. Tasks started earlier retain the original 100,000 Tokens.
 
 ### Calculation Method
 
 - **New chapters**: Counted as input minus vendor-reported cache hits, plus output.
 - **Historical chapters**: Original measurement method is retained.
 
-When the limit is reached, the system pauses in the book's director console and displays the reason. You can continue this chapter at the suggested limit or a custom limit; body text, cumulative usage, and recovery position are all retained.
+### Auto Top-Up Once
+
+When no per-chapter quota was entered when starting the task and no global quota has been saved in **Settings → Auto Director** (设置 → 自动导演), the task uses the system default quota. In this case, when a chapter's quota is insufficient, the system auto top-ups once: it raises the chapter quota to the suggested value and continues execution without requiring your confirmation. The director console's "Chapter N Usage and Quota" (第 N 章用量与额度) shows "This chapter has been auto topped up by X Tokens" (本章已自动追加 X Tokens).
+
+Auto top-up does not occur if the suggestion exceeds twice the current quota or if the chapter was already auto topped up. When a quota was entered when starting the task, or a saved global setting is used, every top-up requires your confirmation.
+
+### When the Limit Is Reached
+
+When the limit is reached, the system pauses in the book's director console and displays the reason and suggested quota. You can continue this chapter at the suggested limit or a custom limit; body text, cumulative usage, and recovery position are all retained.
 
 ### Post-Limit Handling Flow
 
 ```mermaid
 flowchart TD
-  A["Per-chapter cumulative calls"] --> B{"Reached 100000<br/>Token limit?"}
-  B -->|Yes| C["Director console pauses execution"]
+  A["Per-chapter cumulative calls"] --> B{"Reached chapter<br/>Token limit?"}
+  B -->|Yes| J{"Using system default quota<br/>and chapter not auto topped up?"}
+  J -->|Yes, suggestion <= 2x| K["Auto top-up once and continue"]
+  J -->|No| C["Director console pauses execution"]
   C --> D["Display pause reason"]
   D --> E{"User selects continue method"}
   E -->|Suggested limit| F["Add and resume this chapter"]
@@ -129,7 +149,7 @@ The calculator below helps you understand the relationship between per-chapter u
   </Accordion>
 
   <Accordion title="Can the per-chapter limit be adjusted?">
-    When the limit is reached, you can continue at the suggested or custom limit in the book's director console. The system preserves existing body text and cumulative usage.
+    Yes. You can enter a per-chapter quota when starting a task, or go to **Settings → Auto Director** (设置 → 自动导演) to change the global default for new tasks. When the limit is reached, you can continue at the suggested or custom limit in the book's director console. The system preserves existing body text and cumulative usage.
   </Accordion>
 
   <Accordion title="Why does actual cost differ from the usage page?">
@@ -152,7 +172,7 @@ The calculator below helps you understand the relationship between per-chapter u
 </CardGroup>
 
 export const TokenUsageCalculator = () => {
-  const LIMIT = 100000;
+  const LIMIT = 200000;
   const [inputTokens, setInputTokens] = useState(40000);
   const [cacheHitTokens, setCacheHitTokens] = useState(20000);
   const [outputTokens, setOutputTokens] = useState(15000);
@@ -255,7 +275,7 @@ export const TokenUsageCalculator = () => {
       )}
 
       <div style={{ fontSize: 12, opacity: 0.7, marginTop: 10 }}>
-        Rule: new chapters count as input minus vendor-reported cache hits plus output; historical chapters retain original measurement.
+        Rule explanation: new chapters are counted as input minus vendor-reported cache hits plus output; historical chapters retain original measurement.
       </div>
     </div>
   );

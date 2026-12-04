@@ -12,6 +12,13 @@ keywords:
 
 The Knowledge Base is used to save materials that affect creation over the long term, such as setting documents, reference works, breakdown conclusions, character materials, world rules, and style samples. Its purpose is to let materials continue being used in subsequent planning, sequel writing, and body text generation, rather than relying on you to copy and paste them every time.
 
+<Frame caption="Knowledge Base main view, showing the material shelf and the upload entry">
+  <img
+    src="/images/15-knowledge-6eb302.png"
+    alt="Knowledge Base main view"
+  />
+</Frame>
+
 RAG (Retrieval-Augmented Generation) is the Knowledge Base's core mechanism: during chapter execution, the system constructs queries based on the current chapter task, recalls the most relevant material fragments from the Knowledge Base, and assembles them into a context package together with book facts and planning assets, for AI to reference during body text generation.
 
 ## What the Knowledge Base Can Do for You
@@ -52,13 +59,42 @@ The desktop app (Windows, macOS, and Linux installers) **does not bundle a vecto
 
 Choose one:
 
-- **Qdrant Cloud**: create a cluster in Qdrant Cloud and note the cluster URL (starts with `https://`) and API Key. Good if you do not want to install Docker locally.
+- **Qdrant Cloud**: create a cluster in Qdrant Cloud and note the cluster URL (starts with `https://`) and API Key. Good if you do not want to install Docker locally. Steps are in [Using Qdrant Cloud](#qdrant-cloud) below.
 - **Local Docker**: with Docker installed, run the command below. The URL is `http://127.0.0.1:6333` and no API Key is needed.
   ```bash
   docker run -d --name ai-novel-qdrant -p 6333:6333 -p 6334:6334 -v qdrant_storage:/qdrant/storage qdrant/qdrant:v1.15.4
   ```
   The source repository's `infra/docker-compose.qdrant.yml` defines the same service, so you can also start it with `docker compose`. See [Deployment](/en/developers/deployment).
 - **Self-hosted server**: run Qdrant on your own server and note a URL this computer can reach, plus an API Key if authentication is enabled.
+
+### Using Qdrant Cloud {#qdrant-cloud}
+
+Qdrant Cloud offers free clusters. The steps below reference Qdrant's official [Cloud Quickstart](https://qdrant.tech/documentation/cloud-quickstart/); the web interface is subject to the official current version.
+
+<Steps>
+  <Step title="Register an account">
+    Open [cloud.qdrant.io](https://cloud.qdrant.io/signup) and register and log in with email, Google, or GitHub.
+  </Step>
+  <Step title="Create a free cluster">
+    Under **Create a Free Cluster**, enter a cluster name, choose a cloud vendor and region (pick one close to you for lower latency), then click **Create Free Cluster**.
+  </Step>
+  <Step title="Save the API Key">
+    An API Key is generated during creation. **It is shown only once**; copy and save it immediately.
+  </Step>
+  <Step title="Copy the cluster address">
+    Copy the cluster address from the cluster details. It looks like `https://xyz-example.eu-central.aws.cloud.qdrant.io`. The app connects via the REST interface on port 6333, so enter it as `https://<cluster-address>:6333`.
+  </Step>
+  <Step title="Test connectivity (optional)">
+    Run the following command in a terminal on the same computer. If JSON is returned, both the address and Key are valid. In Windows PowerShell, change `curl` to `curl.exe`.
+
+    ```bash
+    curl -X GET 'https://<cluster-address>:6333/collections' --header 'api-key: <your API Key>'
+    ```
+  </Step>
+  <Step title="Enter it in the app">
+    Follow [Enter the connection in the app](#enter-the-connection-in-the-app) below, paste the address into **Vector DB URL** and the Key into **Vector DB API Key**.
+  </Step>
+</Steps>
 
 ### Enter the connection in the app
 
@@ -81,6 +117,8 @@ Choose one:
 </Steps>
 
 <Note>
+  - Both **Test Connection** buttons display the test result and duration. On failure they explain the reason, such as HTTP status or timeout. A single test waits up to 30 seconds.
+  - When testing, the saved Key is only reused when the address is the same origin as the saved address. When changing the service address, you need to enter the Key for the new address; services that do not need a Key (such as local Docker Qdrant) can be tested directly.
   - Settings saved here take priority over server environment variables (`QDRANT_URL`, `QDRANT_API_KEY`, and `RAG_ENABLED` only provide initial defaults).
   - Saving with **Vector DB API Key** empty keeps the saved key. To remove it, check 「保存时清除已保存的向量库 API Key」 (clear the saved vector DB API Key on save).
   - After saving, newly created or reindexed materials use these settings. If you change the connection or Embedding model while **Rebuild index automatically after Embedding changes** (Embedding 变更后自动重建索引) is on in Advanced configuration, a full reindex is queued automatically. Track progress in **Index & Tasks**.
@@ -271,6 +309,14 @@ This is the core difference between long-form production chains and one-shot tex
 
   <Accordion title="Do I need to understand Qdrant and RAG?">
     You do not need to understand how they work. After configuration is complete, the Knowledge Base can better find materials according to the current task. The desktop app does not bundle Qdrant; when you need it, follow [Configure retrieval and the vector database](#configure-retrieval-and-the-vector-database).
+  </Accordion>
+
+  <Accordion title="What should I do when I see fetch failed or the database connection fails?">
+    `fetch failed` means the request could not reach the vector database or the Embedding service. First check the protocol and port of the **Vector DB URL** (local Docker is `http://127.0.0.1:6333`, Qdrant Cloud is `https://<cluster-address>:6333`), then confirm the service is running and whether a proxy or firewall is blocking the request. For full troubleshooting and other Qdrant errors, see [Troubleshooting](/en/troubleshooting).
+  </Accordion>
+
+  <Accordion title="What if I see a collection dimension mismatch after changing the Embedding model?">
+    Different Embedding models produce vectors with different dimensions, so old collections cannot be reused directly. Go to **Retrieval Settings → Advanced Configuration**, set **Collection naming** to **Auto-generate**, or manually enter a new collection name, save, and then rebuild the index. If **Rebuild index automatically after Embedding changes** is turned on, the system will queue a rebuild automatically.
   </Accordion>
 
   <Accordion title="How do I check if the Knowledge Base is not working?">

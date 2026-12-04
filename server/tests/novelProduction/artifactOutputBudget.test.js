@@ -11,6 +11,7 @@ const {buildChapterArtifactLedgerContext} = require('../../dist/services/novel/r
 
 function extractionService() {
   const {ChapterArtifactDeltaService} = loadRuntimeSource('ChapterArtifactDeltaService.ts', {
+    '@ai-novel/shared/characters': require('@ai-novel/shared/characters'),
     '../characters/forwardAdjustments/chapterFields': {},
     '../../../db/prisma': {prisma: {
       novel: {findUnique: async () => ({title: '药铺'})},

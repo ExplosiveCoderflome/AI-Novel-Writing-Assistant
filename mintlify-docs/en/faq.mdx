@@ -39,6 +39,12 @@ This page answers "what is it, how to choose, and can it" types of usage questio
   <Accordion title="Can I switch the app interface to English">
     Not yet. The desktop app currently has a Chinese interface only, and there is no language setting in the app. These docs are available in English, so you can keep them open side by side while you work.
   </Accordion>
+
+  <Accordion title="Are there system requirements">
+    There is currently no published minimum configuration. The desktop app provides Windows (x64), macOS (Apple Silicon and Intel), and Linux (x86_64 AppImage) packages; see [Installation & Download](/en/installation).
+
+    When using cloud models, generation is done on the model provider's servers; this machine only handles the interface, task scheduling, and data saving. When connecting to local models (for example, Ollama), speed and the size of model you can run depend on your GPU and memory; prepare according to the local model's own requirements. For planning steps, it is still recommended to use cloud models; see [Model Configuration](/en/model-configuration).
+  </Accordion>
 </AccordionGroup>
 
 ## Creation Process
@@ -59,7 +65,35 @@ This page answers "what is it, how to choose, and can it" types of usage questio
   </Accordion>
 
   <Accordion title="What is the single-chapter usage limit">
-    The V2 single-chapter default limit is 100,000 Tokens, accumulating generation, checking, text repair, and material organization calls for that chapter, used to prevent single-chapter consumption from spiraling out of control. Reaching the limit will pause and preserve progress; you can add more quota to continue. See [AI Usage](/en/features/token-usage) for details.
+    The V2 default single-chapter limit for new tasks is 200,000 Tokens, accumulating that chapter's generation, checking, text repair, and material organization calls, to prevent single-chapter consumption from spiraling out of control. When using the system default quota, an insufficient chapter quota is automatically topped up once; if still insufficient, it will pause and preserve progress, and you can add more quota to continue. See [AI Usage](/en/features/token-usage) for details.
+  </Accordion>
+
+  <Accordion title="How many words per chapter, and where to set it">
+    There are two places:
+
+    - **Default chapter word count** (默认章节字数): The reference word count for the whole book, set on the Create Novel page and in the novel's **Basic Information** (基本信息), ranging from 500 to 10000, defaulting to 2800, with 2500 to 3500 recommended. Both chapter planning and generation reference it.
+    - **Target word count** (目标字数): The word count for a single chapter, minimum 200. Modify it in each chapter's **Advanced Settings** (高级设置) in chapter planning, or when editing this batch's chapter tasks and scenes in the director console.
+
+    Both are reference values, not hard limits. Generation allows approximately +/- 14% fluctuation. For example, when the target is 3000 words, the body text is usually between 2580 and 3420 words. Short stories have a separate length setting (3000 to 30000 words for the whole piece); see [Short Story](/en/features/short-story).
+
+    If you change the target word count after confirming the batch plan in the director console, you will be prompted with "Does not match confirmed draft" (与确认稿不符) before writing body text. Go back to the director console to confirm the change; see [Troubleshooting](/en/troubleshooting).
+  </Accordion>
+
+  <Accordion title="What does 'Needs Improvement' mean on a chapter">
+    "Needs Improvement" (待完善) means this chapter already has usable body text, but local issues were found during checking and recorded as quality reminders (quality debt). It is not a failure and will not block subsequent chapters; you can continue writing first and revise later. See [Chapter Execution](/en/guides/chapter-execution) for details.
+
+    Other chapter statuses in the Director V2 book director console directory:
+
+    | Status | Meaning |
+    | --- | --- |
+    | Pending Planning (待规划) | No chapter plan yet |
+    | Pending Body Text / Pending Writing (待写正文 / 待写作) | Has a plan, body text not yet written |
+    | Writing (写作中) | Currently generating body text |
+    | Checking (检查中) | Currently checking body text |
+    | Pending Verification (待核对) | This chapter's plan involves reminders about later character arrangements, needs your verification |
+    | Pending Adjustment (待调整) | Needs re-planning |
+    | Pending Handling (待处理) | Generation error, needs handling |
+    | Readable (可阅读) | Completed |
   </Accordion>
 </AccordionGroup>
 
@@ -71,7 +105,11 @@ This page answers "what is it, how to choose, and can it" types of usage questio
   </Accordion>
 
   <Accordion title="How does the desktop app connect to Qdrant">
-    The desktop app does not bundle Qdrant, so prepare one separately (Qdrant Cloud, local Docker, or your own server). Then go to **Knowledge Base → Retrieval Settings** (知识库 → 检索设置), enter the **Vector DB URL** (向量库 URL) and **Vector DB API Key** (向量库 API Key), and click **Save retrieval settings** (保存检索设置). You do not need to edit any `.env` file. See [Configure retrieval and the vector database](/en/features/knowledge-base#configure-retrieval-and-the-vector-database) for full steps.
+    The desktop app does not bundle Qdrant, so prepare one separately (Qdrant Cloud, local Docker, or your own server). Then go to **Knowledge Base → Retrieval Settings** (知识库 → 检索设置), enter the **Vector DB URL** (向量库 URL) and **Vector DB API Key** (向量库 API Key), and click **Save retrieval settings** (保存检索设置). You do not need to edit any `.env` file. For full steps, see [Configure retrieval and the vector database](/en/features/knowledge-base#configure-retrieval-and-the-vector-database); for Qdrant Cloud application steps, see [Using Qdrant Cloud](/en/features/knowledge-base#qdrant-cloud).
+  </Accordion>
+
+  <Accordion title="Knowledge Base prompt says fetch failed">
+    This means it failed to connect to the vector database or Embedding service. Most often, the protocol or port in the **Vector DB URL** (向量库 URL) is wrong, or the service is not running, or the network is blocked. See [Troubleshooting](/en/troubleshooting) for troubleshooting steps.
   </Accordion>
 </AccordionGroup>
 

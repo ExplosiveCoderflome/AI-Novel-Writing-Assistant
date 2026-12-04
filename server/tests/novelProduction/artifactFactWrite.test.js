@@ -25,6 +25,7 @@ test('V2 summary and fact writes consume AI deltas rather than rerunning legacy 
     '../ChapterArtifactContentVersion':version,
   }):{};
   const {ChapterArtifactDeltaService}=loadRuntimeSource('ChapterArtifactDeltaService.ts',{
+    '@ai-novel/shared/characters':require('@ai-novel/shared/characters'),
     '../characters/forwardAdjustments/chapterFields':{},
     '../characters/appearances':{characterAppearanceService:{applyFinalChapter:async()=>{throw Error('fact writing must not write appearances');}}},
     '../../../db/prisma':{prisma},'../../../prompting/core/promptRunner':{},
@@ -91,6 +92,7 @@ test('notify failures do not block V2 summary and fact persistence',async()=>{
     '../ChapterArtifactContentVersion':version,
   });
   const {ChapterArtifactDeltaService}=loadRuntimeSource('ChapterArtifactDeltaService.ts',{
+    '@ai-novel/shared/characters':require('@ai-novel/shared/characters'),
     '../characters/forwardAdjustments/chapterFields':{},
     '../characters/appearances':{characterAppearanceService:{applyFinalChapter:async()=>{throw Error('fact writing must not write appearances');}}},
     '../../../db/prisma':{prisma},'../../../prompting/core/promptRunner':{},

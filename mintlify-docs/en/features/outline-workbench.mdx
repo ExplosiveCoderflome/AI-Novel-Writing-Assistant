@@ -39,6 +39,13 @@ flowchart LR
 - You want to keep multiple outline revision versions and compare or revert to any version at any time.
 - You do not want to trigger novel production and chapter generation before the idea is mature.
 
+<Frame caption="Outline list: shows existing outline projects and supports blank creation, creating from an idea, or importing text">
+  <img
+    src="/images/03-outlines-086ffe.png"
+    alt="Outline list page"
+  />
+</Frame>
+
 ## Creating an Outline Project
 
 After entering the Outline Workbench, you can create a new outline in three ways:
@@ -46,14 +53,42 @@ After entering the Outline Workbench, you can create a new outline in three ways
 | Creation method | Suitable situation | Description |
 | --- | --- | --- |
 | **Blank outline** | Want to build the structure completely from scratch | Start from an empty table and gradually add the general outline, volumes/chapters, and beats |
-| **Create from idea** | Only have a one-sentence inspiration | AI generates an initial outline based on the genre, selling points, and character direction you provide |
+| **Create from idea** | Only have a one-sentence inspiration | Start a conversation with the "Outline Partner" (大纲搭档) to work out a direction first, then AI proposes a first-draft outline |
 | **Import Markdown/TXT** | Already have a text outline | After parsing, enter preview, verify original text fragments and coverage gaps, then confirm creation |
 
 After creation is complete, you can enter the corresponding workbench to continue editing.
 
 The outline list highlights the most recently edited outline so you can pick up where you left off; other outlines are grouped by update date. When the list is empty, the page offers the three entries directly: draft from an idea, create blank, and import.
 
-## Arranging Beats by Volume
+<Frame caption="Outline Workbench editing area: the left catalog tree shows volumes, chapters, and characters; the middle edits story content; the right AI collaboration panel provides modification suggestions">
+  <img
+    src="/images/33b-outline-feedback-08f596.png"
+    alt="Outline Workbench editing area"
+  />
+</Frame>
+
+## Editing and AI Modification Suggestions
+
+The Outline Workbench supports both manual editing and AI-assisted modification. Neither method directly overwrites current content, creates a novel, or triggers chapter generation:
+
+<Frame caption="Outline Workbench character node: select a character to edit their name and identity/story role">
+  <img
+    src="/images/50-outline-character-node-2156be.png"
+    alt="Outline Workbench character node"
+  />
+</Frame>
+
+### Adding and Finding Content in the Catalog
+
+The left-side "outline catalog" (大纲目录) is grouped by volume and chapter, characters, foreshadowing and hooks, and fixed settings:
+
+- Click **Add** (添加), choose volume, chapter, character, foreshadowing, or fixed setting, enter a title (name for characters) to add a new content node.
+- Search by title or character name in the search box; chapters display their volume for easy identification.
+- After selecting a node, the **Related content** (关联内容) at the bottom of the editor lists related characters, volumes/chapters, and foreshadowing. Click one to jump to that node for verification.
+- When switching nodes, unsaved manual edits remain in the same draft. Click **Save as new revision** (保存为新修订) to commit the outline, or **Discard edits** (放弃修改) to discard the entire draft.
+- When version conflicts occur, your manual edits are preserved and you decide when to load the newer version; later save results will not overwrite the newer draft.
+
+### Arranging Beats by Volume
 
 Each volume can be split into beats, and each chapter belongs to one beat in its volume. In the catalog, chapters appear under their beat.
 
@@ -62,15 +97,27 @@ Each volume can be split into beats, and each chapter belongs to one beat in its
 - Older revisions without beats stay as they are. After moving a chapter to another volume, confirm its beat again in the new volume.
 - When you start a book from the outline, the beat order within each volume and the confirmed chapter order carry into the novel, and later planning reuses the accepted beat board.
 
-## Editing and AI Modification Suggestions
+### Chatting with the "Outline Partner"
 
-The Outline Workbench supports both manual editing and AI-assisted modification. Neither method directly overwrites current content, creates a novel, or triggers chapter generation:
+The right-side review area can switch between **AI Collaboration** (AI 协作), **Revision History** (修订历史), and **Chapter Feedback** (章节反馈, shown when enabled). In **AI Collaboration**, you can chat directly with the "outline partner":
+
+- **Discuss the entire outline**: When drafting from an idea or adjusting an existing outline, tell the outline partner what you want to change and what you want to keep. Replies are shown paragraph by paragraph, and you can expand **Thinking process** (思考过程) to view the model's thinking text. When the model only reports thinking usage, the thinking token count is displayed here.
+- **Discuss around a character**: After selecting a character in the catalog, you can switch the discussion scope between **Character** · **Name** (人物 · 姓名) and **Entire outline** (整份大纲). The AI reviews from three angles: character, volume/chapter, and foreshadowing. You can ask about the previous proposal's reasoning, or ask to keep a plot while adjusting related volumes/chapters and foreshadowing.
+- **Discuss in-place in the reading panel**: When reading characters, chapter outlines, or volumes, the edit entry is fixed next to the title, and you can write modification requests after reading to the end. After the outline is updated, you can ask the AI to review old suggestions against the latest draft, then adopt them one by one.
+- **Continue the previous discussion**: After exiting and reopening the outline, you can continue viewing previous conversations and historical proposals. Click **Continue discussing proposal round N** (继续讨论第 N 轮提案) to adjust from the previous version.
+- **Confirm before saving**: Modifications given during conversation are all proposals. Expand the proposal to verify it, check the modifications you want to keep and adopt them, and only then will a new revision be saved. Character adjustment suggestions submitted through tool calls are also confirmed here.
+
+<Note>
+  When there are unsaved manual edits, you need to save first, then generate suggestions or continue discussion.
+</Note>
 
 ### How AI Modification Suggestions Work
 
 - AI's initial generation and subsequent modification suggestions are presented as **proposals** first. You must review the content, rationale, and scope of impact, then **select and confirm** before they become an official revision.
 - Each modification suggestion includes a before-and-after comparison, modification rationale, scope of impact, and operation dependency hints. Combinations missing prerequisite operations are explicitly blocked by the system.
 - If the outline content has already been updated, old AI proposals will prompt you to regenerate, preventing mistakenly adopting outdated suggestions that no longer match the new outline.
+- Adoption is all-or-nothing: when a proposal itself has issues (for example, wrong dependency, new chapter without indicating its volume, or direct modification of a volume's chapter list), the system gives a prompt and rejects adoption. The current outline remains unchanged, and no half-finished result is left.
+- When discussing characters, if some review suggestions exceed the editable scope (for example, modifying fields not under its responsibility, or involving chapters that already have prose), the system only skips those entries, and the remaining modifications still enter the proposal. Only when all suggestions are skipped will the system prompt failure and explain the reason.
 
 <Tip>
   AI proposals are not mandatory instructions. You can adopt only a few suggestions, reject all of them, or ask AI to generate a new version.
@@ -113,6 +160,13 @@ If you already have an outline text, you can import it directly. Import follows 
 </Steps>
 
 The system calculates coverage by interval union, avoiding overlapping fragments being counted twice. Fragments that cannot be matched enter an explicit unmatched list and are not counted as covered content. After confirmation, the volume/chapter list is re-derived based on chapter volume assignments.
+
+<Frame caption="Handing an outline off as a book: confirm the outline revision to use and open the creation studio to keep writing">
+  <img
+    src="/images/34-outline-open-book-1a6d83.png"
+    alt="Outline hand-off to book page"
+  />
+</Frame>
 
 ## Starting a Book from an Outline
 
@@ -193,6 +247,10 @@ Complex editing, AI proposal adoption, and import confirmation in the Outline Wo
 
   <Accordion title="Can old versions in revision history be deleted?">
     No. Revision history is append-only. You can only create a new revision by restoring an old version, but no existing version will be deleted. Exporting JSON or Markdown can serve as an external backup method.
+  </Accordion>
+
+  <Accordion title="Adopting a proposal shows 'please regenerate the proposal'. What should I do?">
+    This means the AI-generated proposal has structural issues, and the system has rejected the adoption; the outline was not modified. Click **Abandon** (放弃), then regenerate a new suggestion. If the prompt says "please refresh the outline and regenerate the proposal", the nodes the proposal points to no longer exist; refresh the page first, then regenerate. If the prompt says you also need to check a certain operation, check the dependent operation together before adopting.
   </Accordion>
 
   <Accordion title="Can the outline be viewed on mobile?">

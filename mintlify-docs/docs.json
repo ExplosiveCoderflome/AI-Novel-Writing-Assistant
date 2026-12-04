@@ -87,7 +87,7 @@
   "seo": {
     "metatags": {
       "author": "ExplosiveCoderflome",
-      "keywords": "AI 小说,AI 写小说,AI 小说创作,长篇小说生成,短篇小说,小说写作助手,开源,Biz Novel Studio,AI-Novel-Writing-Assistant,AI Novel Writing Assistant,AI novel writing assistant",
+      "keywords": "AI 小说,AI 写小说,AI 小说创作,长篇小说生成,短篇小说,小说写作助手,开源,Biz Novel Studio,AI-Novel-Writing-Assistant,AI Novel Writing Assistant,AI novel writing assistant,Codex Skill,Ani Book Skill,AI Agent 写小说",
       "language": "zh-CN",
       "og:locale": "zh_CN",
       "theme-color": "#05080a",
@@ -103,7 +103,7 @@
         "metatags": {
           "language": "en",
           "og:locale": "en_US",
-          "keywords": "AI novel writing,AI novel generator,AI story writer,AI fiction writing tool,long-form novel generation,short story generator,open-source AI writing,AI writing assistant,Biz Novel Studio,AI-Novel-Writing-Assistant"
+          "keywords": "AI novel writing,AI novel generator,AI story writer,AI fiction writing tool,long-form novel generation,short story generator,open-source AI writing,AI writing assistant,Biz Novel Studio,AI-Novel-Writing-Assistant,Codex skill,AI agent novel writing,Ani Book Skill"
         }
       }
     ],
@@ -234,6 +234,13 @@
               "troubleshooting",
               "changelog",
               "roadmap"
+            ]
+          },
+          {
+            "group": "相关项目",
+            "pages": [
+              "ani-book-skill",
+              "about"
             ]
           }
         ]
@@ -401,6 +408,12 @@
               "en/troubleshooting",
               "en/changelog",
               "en/roadmap"
+            ]
+          },
+          {
+            "group": "Related projects",
+            "pages": [
+              "en/ani-book-skill"
             ]
           }
         ]

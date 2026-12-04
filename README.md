@@ -47,23 +47,7 @@
 
 ## 最新更新
 
-### 2026-12-03（开发中，未发布）
-
-#### 新增
-
-- 作品可单独选择简体中文或英文创作。新作品按界面语言预选，可在开书时调整；AI 规划、角色、正文与修文沿用所选语言，已有资料保留原文。
-- 提供公开访客 Demo 运行方式：无需注册即可创建个人体验空间，独立保存小说与草稿，并支持继续创作和导出；部署者可设置体验名额、运行容量及模型调用额度。启动和部署见 [Demo 使用说明](demo/README.md)。
-- Demo 访客可在「模型设置」填写自己的 API Key 和模型连接，仅用于自己的体验空间；Key 只保留在当前浏览器标签页，每次调用临时转发，不与其他访客共用部署者的密钥。
-- 自动导演小说的角色资料提供「修改姓名」：可核对全书旧名及歧义位置，按类别或章节选择替换，并查看改名记录、中断后继续或回退；剧情内改名可从后续章节起生效，保留已有正文。
-- 导演工作台的章节详情可只读查看 AI 写作将采用的章节目标与边界；已确认的章节规划是这些要求的依据。
-- 桌面版可在「模型与厂商」单独设置 HTTP、HTTPS 或 SOCKS5 代理，关闭 TUN 时也能通过本机代理连接远程模型。本机与局域网内的 Ollama 等模型地址直接连接。
-
-#### 优化
-
-- 普通版与 Demo 的首页、书架和创作向导按长篇、短篇实际进度推荐下一步，模型配置后可直接接续创作；读取失败可原地重试，首章入口准确定位正文。
-- Demo 可在不填写模型 Key 时回访阅读并下载已保存正文备份；连接错误可修改设置后回原任务继续，密钥仍只保留在自己的浏览器标签页。
-- 角色助手的改名建议可直接打开姓名修改流程。曾用名会继续对应同一角色，帮助章节规划、状态和人物资料识别漏改的旧称呼。
-- 修改已确认章节的剧情目标、概要、核心事件或结尾状态后，任务单与场景卡会标记为需重新同步；重新准备并同步后才能继续写作。
+### 2026-12-03 · v0.8.14
 
 #### 修复
 
@@ -87,23 +71,23 @@
 - Demo 运行时的错误会记录到网关日志，并隐藏密钥、请求头和完整上游地址，便于排查启动或生成异常。
 - Demo 对保存和后台写入执行存储限额，超限时保留已有作品供阅读与导出。按网络限制匿名空间与运行实例，过期和失败空间释放有效名额，并加强请求限流与公网访问防护。
 
-完整历史见 [版本更新说明](docs/releases/release-notes.md)。
+[查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
+
+正式桌面版以 GitHub Release 的 **v0.8.14** 五平台安装包为准。新包发布前，可从 [GitHub Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest) 下载当前正式版。`v0.8.13`、`v0.8.12`、`v0.8.11`、`v0.8.10`、`v0.8.9`、`v0.8.8`、`v0.8.7` 和 `v0.8.6` 均提供完整五平台安装包，`v0.8.5` 亦为完整五平台，`v0.8.4` 缺 Windows 包，`v0.8.3` 标签曾推送但打包失败、无安装包，`v0.8.2` 附注标签也不对应可下载版本。功能与致谢见[完整更新历史](docs/releases/release-notes.md)。开发版功能需要在源码环境中验证。
 
 本分支的验证和剩余验收范围见 [开发进度](docs/reports/i18n-branch-progress-2026-12-03.md)。
 
 ## 赞助与支持
 
-本项目的基础设施由以下赞助商提供支持，感谢他们让开源项目能稳定运行：
-
-- **测试**：This project is tested with [BrowserStack](https://www.browserstack.com/).
-- **文档托管**：Documentation powered by [Mintlify](https://mintlify.com).
-- **CI 构建**：[Blacksmith](https://www.blacksmith.sh/) 提供构建分钟。
-- **服务器**：[DartNode](https://dartnode.com) 提供免费 VPS。
+感谢以下赞助商对本项目的支持：
 
 <p align="center">
-  <a href="https://www.blacksmith.sh/"><img src="./assets/sponsors/blacksmith-powered.png" alt="CI powered by Blacksmith" height="48" /></a>
-  <a href="https://dartnode.com"><img src="./assets/sponsors/dartnode-powered.png" alt="Powered by DartNode" height="48" /></a>
+  <a href="https://www.blacksmith.sh/"><img src="./assets/sponsors/blacksmith-powered.png" alt="CI powered by Blacksmith" height="72" /></a>
+  <a href="https://dartnode.com"><img src="./assets/sponsors/dartnode-powered.png" alt="Powered by DartNode" height="72" /></a>
+  <a href="https://www.vultr.com/"><img src="./assets/sponsors/vultr.svg" alt="Powered by Vultr" height="72" /></a>
 </p>
+
+<p align="center">This project is tested with <a href="https://www.browserstack.com/">BrowserStack</a>. Documentation powered by <a href="https://mintlify.com">Mintlify</a>.</p>
 
 <!-- Verified on DartNode: DNOS-0F4D2E99 -->
 
@@ -490,6 +474,10 @@ images/   功能预览与文档截图
 ```
 
 V2 内核位于 `server/src/modules/director/`，业务能力由应用层接入；V1 保留自己的编排模块。两者共用已保存的小说资产与底层章节能力，任务、恢复和版本归属独立管理。[版本隔离规则](./docs/wiki/workflows/director-version-isolation.md) · [模块边界](./docs/wiki/architecture/module-boundaries.md) · [章节生产链](./docs/wiki/workflows/chapter-production-chain.md)
+
+## 相关项目
+
+- [Ani Book Skill](https://github.com/ExplosiveCoderflome/ani-book-skill)：面向 Codex 的长篇中文小说生产 Skill。如果你习惯在编程工具里工作，可以把开书、拆书、规划、正文与修订交给 Codex 按 Skill 流程推进，产物保存在本地 Markdown / YAML 文件中，可直接阅读、编辑和备份。
 
 ## 参与项目
 

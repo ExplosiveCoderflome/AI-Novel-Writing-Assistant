@@ -28,7 +28,7 @@ New users only need to complete the **Models & Providers** configuration to star
 | **Models & Providers** | Yes | Must add at least one available text model first, otherwise AI creation cannot start |
 | **Model Routing Management** | Recommended | Automatically takes effect after quick setup; come back to fine-tune when you want different tasks to use different models later |
 | **Appearance & Theme** | No | Adjust interface color scheme and density according to screen brightness and personal preference |
-| **Auto Director** | No | The default "prioritize completing the whole book" and 100,000 Tokens single-chapter limit are suitable for most scenarios |
+| **Auto Director** | No | The default "prioritize completing the whole book" and 200,000 Tokens single-chapter limit are suitable for most scenarios |
 | **Knowledge Base & Style** | No | Enhancements that do not affect starting a book and chapter production |
 | **Desktop & Maintenance** | No | Only relevant for the desktop version |
 
@@ -54,7 +54,7 @@ The same page also contains two independent settings:
 
 ### Maximum Single Generation Wait Time
 
-Controls the maximum wait time for model response during world generation. Can be increased when local models are slower; keep at 2 minutes for cloud models. The page displays the currently configurable range. After saving, the next world generation will wait according to this time; if it fails, the system may automatically retry once.
+Controls the maximum wait time for model response during world generation. Can be increased when local models are slower; keep at 2 minutes for cloud models. The page displays the currently configurable range. After saving, the next world generation waits according to this time; if it fails, the system may automatically retry once.
 
 ### AI Prompt and Response History
 
@@ -79,9 +79,9 @@ Set issue handling, auto-confirmation, and creation reminders. After each book s
 
 ### Single-Chapter AI Usage Limit
 
-Set the cumulative AI usage limit per chapter for new tasks. Default is 100,000 Tokens, configurable range is 16,001 to 10,000,000. Calculated by uncached input and output cumulative total; different from the model's single maximum output.
+Set the cumulative AI usage limit per chapter for new tasks. Default is 200,000 Tokens, configurable range is 16,001 to 10,000,000. Calculated by uncached input and output cumulative total; different from the model's single maximum output.
 
-After a task starts, it retains its own quota setting. When the limit is reached or the remaining quota is insufficient for the next step, the AI will save progress and ask whether to add more budget. See [AI Usage and Token Cache](/en/features/token-usage) for details.
+After a task starts, it retains its own quota setting. When the limit is reached or the remaining quota is insufficient for the next step, the AI will save progress and ask whether to add more budget. When no per-chapter quota was entered for the new task and no global quota has been saved here, the task uses the system default quota; in that case, each chapter auto top-ups once when the quota is insufficient. After saving this setting, every top-up requires your confirmation. See [AI Usage and Token Cache](/en/features/token-usage) for details.
 
 ### Auto Director Pause Notifications
 

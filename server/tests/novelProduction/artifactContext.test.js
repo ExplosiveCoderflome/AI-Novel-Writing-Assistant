@@ -65,6 +65,7 @@ function extractionFixture() {
   let currentResources = resources;
   let adjustments = new Map();
   const {ChapterArtifactDeltaService} = loadRuntimeSource('ChapterArtifactDeltaService.ts', {
+    '@ai-novel/shared/characters': require('@ai-novel/shared/characters'),
     '../../../db/prisma': {prisma: {
       novel: {findUnique: async () => ({title: '本书'})},
       chapter: {findFirst: async () => ({id: 'c', order: 3, title: '本章', taskSheet: '入库房'})},

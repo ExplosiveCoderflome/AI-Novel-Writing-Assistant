@@ -291,7 +291,7 @@ The **Thinking** switch controls whether creation requests enable model thinking
 DeepSeek thinking-mode models also offer **Thinking Depth**: Off, Low, High, or Max.
 
 <Tip>
-  In structured steps, thinking models can spend their output allowance on the thinking process and return an empty result. If planning steps fail often, first try turning thinking off or lowering the thinking depth.
+  In structured steps, thinking models can spend their output allowance on the thinking process and return an empty result. If planning steps fail often, first try turning thinking off or lowering the thinking depth. Structured tasks (such as planning, task briefs, and chapter outlines) already request thinking off by default; when encountering a model that must think, the automatically allocated output allowance will reserve space for thinking.
 </Tip>
 
 ### Request Limits
@@ -366,7 +366,7 @@ When you do not want to set each task one by one, use the **Quick Apply Model** 
 | Provider | Any added provider, including custom providers |
 | Model | Select from the list, or type it manually |
 | Temperature | 0 to 2, default 0.7. Higher is more divergent; 0.3 to 0.7 is recommended for structural planning |
-| Max Output Length | The token limit for a single output of this task, default 8192 |
+| Max Output Length | The token limit for a single output of this task. When left blank, it is auto-assigned, usually starting from 16,384; book-level plans and volume breakdowns adjust based on task scale; when filled, your setting takes precedence |
 | Request Protocol | Auto / OpenAI-compatible / Anthropic. With Anthropic, the structured format is fixed to prompt-constrained JSON |
 | Structured Format | Auto / `json_schema` / `json_object` / Tool Calling / `prompt_json`. Usually keep Auto; set it manually only when a model is consistently incompatible with a method |
 
@@ -393,7 +393,7 @@ How many tokens a request can output is decided in this order:
 
 1. **Model Compatibility → Current Model Output Limit**: used first if set for the model.
 2. **Model Routing → Max Output Length**: the route setting for the task.
-3. The system default when neither is set.
+3. When neither is set, the system auto-assigns, usually starting from 16,384 tokens.
 
 When long chapters or structured results get truncated, first check whether these two values are too small.
 
@@ -425,7 +425,7 @@ flowchart TD
 
 **Generation is cut off halfway / output length insufficient** Raise the output limit in [Model Compatibility](#model-compatibility) or [model routing](#route-fields). Your explicit setting takes precedence over the system default; setting it too small will cause long chapters or structured results to be truncated.
 
-**Structured steps report errors or return empty content** Planning steps require the model to return strict structured results. Reasoning (thinking) models may consume the output quota in the thinking process at this step, leaving the result empty. Turn thinking off in [Thinking](#thinking), or switch planning steps to a non-reasoning model; body text steps are not affected. You can also click **Re-probe** to let the system choose the output method again; for custom providers, you can [specify custom service capabilities](#specify-custom-service-capabilities). If it still fails, enable the fallback model in [Structured Call Fault Tolerance](#structured-call-fault-tolerance).
+**Structured steps report errors or return empty content** Planning steps require the model to return strict structured results. Reasoning (thinking) models may consume the output quota in the thinking process at this step, leaving the result empty. Turn thinking off in [Thinking](#thinking), or switch planning steps to a non-reasoning model; body text steps are not affected. When the error says thinking content exhausted the output quota, first click **Re-probe** to run a compatibility probe; the probe also lets the system reselect the output method; for custom providers, you can [specify custom service capabilities](#specify-custom-service-capabilities). If it still fails, enable the fallback model in [Structured Call Fault Tolerance](#structured-call-fault-tolerance).
 
 **Relay service rate-limits frequently** In the configuration dialog, lower **Concurrency Limit per Model** (for example, to 1 or 2) or raise **Request Interval per Model**.
 

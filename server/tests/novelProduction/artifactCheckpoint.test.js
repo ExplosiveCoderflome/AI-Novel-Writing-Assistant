@@ -60,6 +60,7 @@ function fixture({
   const ContentVersionError = class extends Error {};
   const ReviewRequiredError = class extends Error {constructor() {super("请确认人物"); this.reviewId = "review-1";}};
   const { ChapterArtifactBackgroundSyncService } = loadRuntimeSource("ChapterArtifactBackgroundSyncService.ts", {
+    "../../../modules/novel/characters/renaming": { assertNoCharacterRename: async () => {} },
     "../../../db/prisma": { prisma: {
       chapter: { findFirst: async () => ({ id: "c", order: chapterOrder, title: "Chapter", content: chapterContent }) },
       volumePlan: { findFirst: async () => volumeTail ? { chapters: [{ chapterOrder }] } : null },
