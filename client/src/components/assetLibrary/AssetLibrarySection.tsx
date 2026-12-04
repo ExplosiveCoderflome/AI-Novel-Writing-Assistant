@@ -5,11 +5,11 @@ import { cn } from "@/lib/utils";
 import type { AssetLibraryTone } from "./AssetLibraryStatusGrid";
 
 const recommendationToneClass: Record<AssetLibraryTone, string> = {
-  neutral: "border-border/70 bg-muted/20",
-  info: "border-info/20 bg-info/5",
-  success: "border-success/20 bg-success/5",
-  warning: "border-warning/25 bg-warning/5",
-  danger: "border-destructive/20 bg-destructive/5",
+  neutral: "border-transparent bg-muted/35",
+  info: "border-info/15 bg-info/[0.06]",
+  success: "border-success/15 bg-success/[0.06]",
+  warning: "border-warning/20 bg-warning/[0.06]",
+  danger: "border-destructive/20 bg-destructive/[0.06]",
 };
 
 export function AssetLibraryRecommendation(props: {
@@ -25,7 +25,7 @@ export function AssetLibraryRecommendation(props: {
     <section
       aria-label={uiI18n.t("recommendedNextStep", {ns: "assetLibrary"})}
       className={cn(
-        "flex flex-col gap-4 rounded-md border px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
+        "flex flex-col gap-4 rounded-md border px-4 py-3 transition-colors duration-150 sm:flex-row sm:items-center sm:justify-between",
         recommendationToneClass[props.tone ?? "info"],
       )}
     >
@@ -51,8 +51,8 @@ export function AssetLibrarySection(props: {
 }) {
   useUiTranslation("assetLibrary");
   return (
-    <section className={cn("rounded-md border border-border/80 bg-card", props.fill && "flex min-h-0 flex-1 flex-col", props.className)}>
-      <div className="flex shrink-0 flex-col gap-3 border-b border-border/70 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
+    <section className={cn("rounded-md bg-card", props.fill && "flex min-h-[32rem] flex-1 flex-col", props.className)}>
+      <div className="flex shrink-0 flex-col gap-3 border-b border-border/60 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
         <div>
           <h2 className="text-base font-semibold tracking-normal text-foreground">{props.title}</h2>
           {props.description ? (

@@ -45,7 +45,7 @@ const DESKTOP_RELEASES_URL = "https://github.com/ExplosiveCoderflome/AI-Novel-Wr
 
   return <DemoContext.Provider value={session}><DemoModelContext.Provider value={{ ...model, openSettings: () => setSettingsOpen(true) }}>
     <div className="flex h-[100dvh] flex-col overflow-hidden bg-background">
-      <div className="shrink-0 border-b border-border/60 bg-muted/60 px-4 py-1.5 text-xs text-muted-foreground">
+      <div className="shrink-0 border-b border-border/50 bg-muted/45 px-4 py-1.5 text-xs text-muted-foreground backdrop-blur-sm">
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
           <span><UiText namespace="demo" messageKey="spaceRetention" values={{value1: (formatDateTime(session.expiresAt))}} /></span>
           <Link className="underline underline-offset-4 hover:text-foreground" to="/novels">{uiI18n.t("readAndExport", {ns: "demo"})}</Link>

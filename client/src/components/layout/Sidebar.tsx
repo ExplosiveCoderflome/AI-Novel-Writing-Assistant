@@ -213,11 +213,11 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
         {navGroups.map((group) => (
           <div key={group.title} className="space-y-1">
             {!collapsed ? (
-              <div className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground/80">
+              <div className="px-2 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/75">
                 {t(group.title)}
               </div>
             ) : (
-              <div className="mx-auto h-px w-8 bg-border/70" />
+              <div className="mx-auto h-px w-8 bg-border/60" />
             )}
 
             {group.items.map((item) => {
@@ -269,27 +269,27 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
                   {({ isActive }) => (
                     <div
                       className={cn(
-                        "relative flex items-center rounded-md text-sm transition-colors",
+                        "group relative flex items-center rounded-md text-sm transition-all duration-150 ease-out",
                         collapsed ? "justify-center px-2 py-2.5" : "py-2 pl-4 pr-2",
                         isActive
                           ? "bg-accent/90 font-semibold text-accent-foreground"
-                          : "text-foreground hover:bg-accent hover:text-accent-foreground",
+                          : "text-foreground/85 hover:bg-accent/70 hover:text-accent-foreground",
                         isNovelEntry && !collapsed && isActive && "ring-1 ring-primary/20",
                       )}
                     >
                       <span
                         className={cn(
-                          "absolute left-1 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-transparent",
-                          isActive && "bg-primary",
+                          "absolute left-1 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-primary transition-all duration-200 ease-out",
+                          isActive ? "scale-y-100 opacity-100" : "scale-y-0 opacity-0",
                           collapsed && "left-0.5 h-6",
                         )}
                       />
 
                       <Icon
                         className={cn(
-                          "h-[18px] w-[18px] shrink-0",
+                          "h-[18px] w-[18px] shrink-0 transition-transform duration-150 group-hover:scale-105",
                           collapsed ? "mx-auto" : "mr-3",
-                          isNovelEntry && "text-primary",
+                          isNovelEntry ? "text-primary" : isActive ? "text-foreground" : "text-muted-foreground group-hover:text-foreground",
                         )}
                       />
 
@@ -316,7 +316,7 @@ export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const [visualAssetLibraryOpen, setVisualAssetLibraryOpen] = useState(false);
   return (
     <aside className={cn(
-      "flex h-full min-h-0 flex-col border-r bg-muted/20 p-3 transition-[width] duration-200",
+      "flex h-full min-h-0 flex-col border-r border-border/60 bg-muted/15 p-3 transition-[width] duration-200 ease-out",
       collapsed ? "w-[72px]" : "w-64",
     )}>
       <div className={cn("mb-4 flex items-center", collapsed ? "justify-center" : "justify-end")}>

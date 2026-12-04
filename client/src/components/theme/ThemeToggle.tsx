@@ -15,12 +15,12 @@ export default function ThemeToggle() {
       type="button"
       size="icon"
       variant="ghost"
-      className="h-9 w-9"
+      className="group h-9 w-9 text-muted-foreground hover:text-foreground"
       aria-label={t("toggleTheme", {mode: t(labels[mode])})}
       title={t("toggleTheme", {mode: t(labels[mode])})}
       onClick={() => setMode(nextMode[mode])}
     >
-      <Icon className="h-4 w-4" />
+      <Icon className="h-4 w-4 transition-transform duration-200 group-hover:rotate-12 group-hover:scale-105" />
     </Button>
   );
 }

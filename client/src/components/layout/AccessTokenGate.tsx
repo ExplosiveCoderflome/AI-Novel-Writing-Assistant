@@ -95,16 +95,16 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
   }, []);
   if (state === "ready") return demoSession ? <DemoRuntime key={demoSession.visitorId} session={demoSession}>{children}</DemoRuntime> : children;
   if (demo) return <main className="flex min-h-dvh items-center justify-center bg-background px-6 py-12">
-    <div className="w-full max-w-md space-y-6">
-      <div className="flex items-start justify-between gap-3"><h1 className="text-3xl font-semibold tracking-tight">{uiI18n.t("welcome", {ns: "demo"})}</h1><LanguageSelect compact /></div>
+    <div className="app-page-enter w-full max-w-md space-y-6 rounded-2xl bg-muted/25 p-8">
+      <div className="flex items-center justify-between gap-3"><h1 className="text-3xl font-semibold tracking-tight">{uiI18n.t("welcome", {ns: "demo"})}</h1><LanguageSelect compact /></div>
       <p className="text-base leading-7 text-muted-foreground">{uiI18n.t("welcomeDescription", {ns: "demo"})}</p>
       <p className="text-sm leading-6 text-muted-foreground">{uiI18n.t("retentionNotice", {ns: "demo"})}</p>
       {message ? <p role="alert" className="text-sm leading-6 text-destructive">{presentUiFeedback(message)}</p> : null}
-      <Button disabled={busy} onClick={() => void enterDemo(true)}>{busy ? uiI18n.t("preparingSpace", {ns: "demo"}) : uiI18n.t("enterSpace", {ns: "demo"})}</Button>
+      <Button size="lg" className="w-full sm:w-auto" disabled={busy} onClick={() => void enterDemo(true)}>{busy ? uiI18n.t("preparingSpace", {ns: "demo"}) : uiI18n.t("enterSpace", {ns: "demo"})}</Button>
     </div>
   </main>;
   return <main className="flex min-h-dvh items-center justify-center bg-background p-6">
-    <form className="w-full max-w-sm space-y-4" onSubmit={event => { event.preventDefault(); void connect(token.trim()); }}>
+    <form className="app-page-enter w-full max-w-sm space-y-4 rounded-2xl bg-muted/25 p-7" onSubmit={event => { event.preventDefault(); void connect(token.trim()); }}>
       <div className="flex items-center justify-between gap-3"><h1 className="text-xl font-semibold">{t("accessTitle")}</h1><LanguageSelect compact /></div>
       {state === "checking" ? <p role="status">{t("accessChecking")}</p> : <>
         <p className="text-sm text-muted-foreground">{t("accessDescription")}</p>

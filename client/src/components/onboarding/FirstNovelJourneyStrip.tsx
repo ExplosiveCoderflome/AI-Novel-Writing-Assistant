@@ -19,7 +19,7 @@ export default function FirstNovelJourneyStrip() {
     return null;
   }
   return (
-    <section aria-label={uiI18n.t("journeyAccessibleName", {ns: "onboarding"})} className="flex flex-col gap-3 rounded-xl bg-muted/40 px-4 py-4 sm:flex-row sm:items-center">
+    <section aria-label={uiI18n.t("journeyAccessibleName", {ns: "onboarding"})} className="flex flex-col gap-3 rounded-xl bg-muted/35 px-4 py-3.5 transition-colors duration-150 hover:bg-muted/45 sm:flex-row sm:items-center">
       <div className="flex min-w-0 flex-1 items-start gap-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <Compass className="h-4 w-4" />

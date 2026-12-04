@@ -131,4 +131,6 @@ export default {
   "noStoryModesYet": "No story modes yet",
   "createRootOrGenerateDraft": "You can manually create a root story mode first, or let AI generate a structured draft directly.",
   "startCreating": "Start creating",
+  "selectModeForContract": "Select a mode for contract",
+  "storyModeTreeAriaLabel": "Story mode tree",
 } as const;

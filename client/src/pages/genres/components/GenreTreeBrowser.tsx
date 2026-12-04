@@ -52,19 +52,19 @@ export default function GenreTreeBrowser({
   const deleteDisabled = boundNovelCount > 0;
 
   return (
-    <div className="grid min-h-0 flex-1 overflow-hidden rounded-lg border border-border/80 bg-background lg:h-full lg:grid-cols-[320px_minmax(0,1fr)]">
+    <div className="grid min-h-[26rem] flex-1 rounded-lg border border-border/70 bg-background max-lg:grid-cols-1 lg:h-full lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
       <AssetTreeNavigator
         fill
         nodes={nodes}
         selectedId={selectedId}
         onSelect={setSelectedId}
         title={uiI18n.t("genreCatalog", {ns: "genres"})}
-        hint="点击节点查看详情"
-        ariaLabel="题材基底树"
+        hint={uiI18n.t("clickNodeForDetails", {ns: "genres"})}
+        ariaLabel={uiI18n.t("genreTreeAriaLabel", {ns: "genres"})}
       />
 
       <section className="flex min-h-0 min-w-0 flex-col" aria-labelledby="selected-genre-title">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-5 py-3">
           <div className="truncate text-xs text-muted-foreground">{selectedPath.join(" / ")}</div>
           <div className="flex items-center gap-1">
             <Button type="button" variant="ghost" size="sm" onClick={() => onCreateChild(selectedNode.id)}>

@@ -80,4 +80,6 @@ export default {
   "statusLinkedNovelsDetail": "Works currently using these genres",
   "statusDescriptions": "Descriptions",
   "statusDescriptionsDetail": "Genres with clear reader positioning",
+  "clickNodeForDetails": "Select a node for details",
+  "genreTreeAriaLabel": "Genre base tree",
 } as const;
