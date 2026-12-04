@@ -8,7 +8,8 @@ import LLMSelector from "@/components/common/LLMSelector";
 import {useLLMStore} from "@/store/llmStore";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
-import {createDirectorCommandKey,submitDirectorCommand,type DirectorDriver} from "@/api/directorNext";
+import {createDirectorCommandKey, getDirectorRunDetail, submitDirectorCommand, type DirectorDriver} from "@/api/directorNext";
+import type {ApiHttpError} from "@/api/client";
 import {queryKeys} from "@/api/queryKeys";
 import PanelDisclosure from "./panel/PanelDisclosure";
 import "./panel/directorStart.css";
@@ -52,6 +53,36 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
       launchInput:{storyInput:story.trim(),estimatedChapterCount:count,...(volumeCount ? {userPreferredVolumeCount:Number(volumeCount)} : {}),worldMode:world,targetMode:"opening",provider:model.provider,model:model.model,temperature:model.temperature,
         issuePolicyMode: issuePolicyMode === "inherit" ? undefined : issuePolicyMode,...(chapterBudget.trim() ? {chapterTokenLimit:Number(chapterBudget)} : {}),...(production ? {executionRange:{from,to}} : {})}});
   },onSuccess: async()=>{await Promise.all([queries.invalidateQueries({queryKey:queryKeys.directorNext.summary(novelId)}),queries.invalidateQueries({queryKey:queryKeys.directorNext.detail(novelId)})]);}});
+  const conflictDetails = mutation.isError ? (mutation.error as ApiHttpError).details as { activeRunId?: unknown } | undefined : undefined;
+  const conflictRunId = mutation.isError && (mutation.error as ApiHttpError).status === 409 && typeof conflictDetails?.activeRunId === "string" && conflictDetails.activeRunId.trim()
+    ? conflictDetails.activeRunId.trim()
+    : null;
+  const refreshActiveRun = async () => {
+    mutation.reset();
+    await Promise.all([
+      queries.invalidateQueries({queryKey: queryKeys.directorNext.summary(novelId)}),
+      queries.invalidateQueries({queryKey: queryKeys.directorNext.detail(novelId)}),
+      queries.invalidateQueries({queryKey: ["directorBookWorkspace", novelId]}),
+    ]);
+  };
+  const cancelConflictMutation = useMutation({
+    mutationFn: async (runId: string) => {
+      const detail = await getDirectorRunDetail(runId);
+      const expectedVersion = detail.data?.view.sourceTrace.controlVersion;
+      if (typeof expectedVersion !== "number") {
+        throw createUiMessageError({key: "directorNext:activeRunCancelFailed", fallback: "无法读取当前创作状态，请刷新页面后重试。"});
+      }
+      return submitDirectorCommand({
+        type: "cancel",
+        runId,
+        expectedVersion,
+        idempotencyKey: createDirectorCommandKey(),
+      });
+    },
+    onSuccess: async () => {
+      await refreshActiveRun();
+    },
+  });
   return <section id="director-start" className="grid min-w-0 gap-5">
     <div className="grid min-w-0 gap-3">
       <h2 className="text-lg font-semibold leading-snug">{uiI18n.t("navigationNextWritingStep", {ns: "directorNext"})}</h2>
@@ -139,6 +170,37 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
       {mutation.isPending ? uiI18n.t("submitting_189310", {ns: "directorNext"}) : production ? uiI18n.t("submitAndGenerateChapters", {ns: "directorNext", from: uiTextValue((from), "template"), to: uiTextValue((to), "template")}) : uiI18n.t("submitAndCompletePlanning", {ns: "directorNext"})}
       {!mutation.isPending && <ArrowRight className="size-4 shrink-0" aria-hidden="true" />}
     </Button>
-    {mutation.isError && <p role="alert" className="text-sm text-destructive">{mutation.error.message}</p>}
+    {mutation.isError && (
+      <div role="alert" className={conflictRunId ? "space-y-3 rounded-lg border border-destructive/25 bg-destructive/[0.04] p-3.5 text-sm" : "text-sm text-destructive"}>
+        <p className="text-destructive">{mutation.error.message}</p>
+        {conflictRunId ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={cancelConflictMutation.isPending}
+              onClick={() => void refreshActiveRun()}
+            >
+              {uiI18n.t("activeRunViewAction", {ns: "directorNext"})}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={cancelConflictMutation.isPending}
+              onClick={() => cancelConflictMutation.mutate(conflictRunId)}
+            >
+              {cancelConflictMutation.isPending
+                ? uiI18n.t("activeRunCancellingAction", {ns: "directorNext"})
+                : uiI18n.t("activeRunCancelAction", {ns: "directorNext"})}
+            </Button>
+          </div>
+        ) : null}
+        {cancelConflictMutation.isError ? (
+          <p className="text-xs text-destructive">{cancelConflictMutation.error.message}</p>
+        ) : null}
+      </div>
+    )}
   </section>;
 }

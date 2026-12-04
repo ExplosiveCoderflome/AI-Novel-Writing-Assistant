@@ -3,7 +3,7 @@ import { z } from "zod";
 import {batchProseReviewSchema, chapterPlanRevisionSchema, reviewAssetEditSchema} from "@ai-novel/shared/types/director/revision";
 import {directorChapterBudgetGrantSchema, directorChapterTokenLimitSchema} from "@ai-novel/shared/types/director/chapterBudget";
 import {directorUnknownClaimResolutionSchema} from "@ai-novel/shared/types/director/unknownClaims";
-import { DirectorRunNotFoundError, RecordProjection, readDirectorRuntimeStatus, type CommandService, type DirectorCommand, type EventLog, type ProjectionService, type RunRepository } from "../application";
+import { ActiveRunConflictError, DirectorRunNotFoundError, RecordProjection, readDirectorRuntimeStatus, type CommandService, type DirectorCommand, type EventLog, type ProjectionService, type RunRepository } from "../application";
 import type {LegacyRunProjection} from "../legacy";
 import type {ResolveDirectorCharacterCandidates} from "@ai-novel/shared/types/director/characterCandidates";
 import {DirectorProjectionUnavailableError} from "../application/diagnostics";
@@ -103,6 +103,15 @@ function sendKnownError(res: Response, error: unknown): boolean {
   }
   if (error instanceof DirectorRunNotFoundError) {
     res.status(404).json({ success: false, error: "找不到对应的创作记录。" });
+    return true;
+  }
+  if (error instanceof ActiveRunConflictError) {
+    res.status(409).json({
+      success: false,
+      error: error.message,
+      code: "ACTIVE_RUN_CONFLICT",
+      activeRunId: error.activeRunId,
+    });
     return true;
   }
   if (error && typeof error === "object" && "statusCode" in error) {

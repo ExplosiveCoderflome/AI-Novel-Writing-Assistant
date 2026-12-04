@@ -387,3 +387,17 @@ test('launch schema retains optional fixed volume count and rejects values outsi
  });
  assert.deepEqual(seen.map(command=>command.launchInput.userPreferredVolumeCount),[undefined,1,24]);
 });
+
+test('#325 active run conflict returns 409 with activeRunId and conflict code',async()=>{
+ const {ActiveRunConflictError}=require('../../../dist/modules/director/application');
+ await withServer(deps({commandService:{execute:async()=>{throw new ActiveRunConflictError('run-blocking-325');}}}),async base=>{
+  const response=await fetch(`${base}/api/director-next/commands`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+   type:'open_run',novelId:'novel-1',driver:'assisted',stepIdsInScope:null,idempotencyKey:'conflict-325',
+  })});
+  assert.equal(response.status,409);
+  const body=await response.json();
+  assert.equal(body.success,false);
+  assert.equal(body.code,'ACTIVE_RUN_CONFLICT');
+  assert.equal(body.activeRunId,'run-blocking-325');
+ });
+});

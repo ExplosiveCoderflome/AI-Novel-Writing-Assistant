@@ -185,8 +185,8 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
   }, prepareOpen: async (contract, previousRun) => {
     await prepareOutlineHandoff(contract);
     const identity = await assertNovelDirectorVersion(contract.novelId, "v2");
+    contract.executionEpoch = identity.epoch;
     const manual = readManualChapterRequest(contract);
-    if (manual) contract.executionEpoch = identity.epoch;
     if (manual) await assertKernelStartReadiness(prisma, contract);
     else await assertKernelOpenReadiness(prisma, contract);
     const launch = requireLaunch(contract);

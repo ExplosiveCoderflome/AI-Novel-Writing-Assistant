@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const {withExecutionSignal, withoutExecutionSignal, assertExecutionActive, executionSignal} = require('../../../dist/platform/runtime/execution');
 const {DirectorWorker} = require('../../../dist/modules/director/application/worker');
 const {RunLeaseLostError} = require('../../../dist/modules/director/application/execution');
-const {reconcileOrphanDirectorNextGenerationJobs} = require('../../../dist/app/director/orphanJobs');
+const {reconcileOrphanDirectorNextGenerationJobs, reconcileStaleEpochDirectorNextRuns} = require('../../../dist/app/director/orphanJobs');
 const {NovelVolumeService} = require('../../../dist/services/novel/volume/NovelVolumeService');
 const {prisma} = require('../../../dist/db/prisma');
 
@@ -255,4 +255,56 @@ test('#315 hydrateCanonicalChapterFields and mirrorChapterIntoWorkspace preserve
   });
   assert.equal(persistedDoc.volumes[0].chapters[0].taskSheet, '已生成待确认的任务单');
   assert.equal(persistedDoc.volumes[0].chapters[0].sceneCards, '{"scenes":[{"key":"s1"}]}');
+});
+
+test('#325 reconcileStaleEpochDirectorNextRuns retires stale-epoch and V1-switched runs while keeping current-epoch runs active', async () => {
+  const retiredUpdates = new Map();
+  const db = {
+    directorNextRunControl: {
+      findMany: async () => [
+        {
+          runId: 'run-stale-epoch-0',
+          novelId: 'n-switched',
+          version: 2,
+          run: {
+            contractJson: JSON.stringify({runId: 'run-stale-epoch-0', novelId: 'n-switched'}),
+          },
+        },
+        {
+          runId: 'run-current-epoch-1',
+          novelId: 'n-switched',
+          version: 3,
+          run: {
+            contractJson: JSON.stringify({runId: 'run-current-epoch-1', novelId: 'n-switched', executionEpoch: 1}),
+          },
+        },
+        {
+          runId: 'run-switched-to-v1',
+          novelId: 'n-v1',
+          version: 1,
+          run: {
+            contractJson: JSON.stringify({runId: 'run-switched-to-v1', novelId: 'n-v1', executionEpoch: 2}),
+          },
+        },
+      ],
+      updateMany: async ({where, data}) => {
+        retiredUpdates.set(where.runId, {where, data});
+        return {count: 1};
+      },
+    },
+    novel: {
+      findMany: async () => [
+        {id: 'n-switched', directorEpoch: 1, directorVersion: 'v2'},
+        {id: 'n-v1', directorEpoch: 2, directorVersion: 'v1'},
+      ],
+    },
+  };
+
+  const result = await reconcileStaleEpochDirectorNextRuns({db});
+  assert.deepEqual(result, {retired: 2});
+  assert.equal(retiredUpdates.has('run-stale-epoch-0'), true);
+  assert.equal(retiredUpdates.get('run-stale-epoch-0').data.status, 'failed');
+  assert.equal(retiredUpdates.get('run-stale-epoch-0').data.version, 3);
+  assert.equal(retiredUpdates.has('run-switched-to-v1'), true);
+  assert.equal(retiredUpdates.has('run-current-epoch-1'), false, 'active run in current directorEpoch must remain untouched');
 });

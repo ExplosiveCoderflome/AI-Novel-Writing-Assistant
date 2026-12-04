@@ -1132,6 +1132,10 @@ export default {
   "chapterContractStale": "The task sheet and scene cards need syncing. Prepare and sync them in chapter planning before writing. The content below is not ready for writing.",
   "chapterContractLoading": "Loading writing contract…",
   "chapterContractReadFailed": "Unable to load the writing contract. Reopen this chapter to retry.",
+  "activeRunViewAction": "View active run",
+  "activeRunCancelAction": "Cancel active run",
+  "activeRunCancellingAction": "Cancelling…",
+  "activeRunCancelFailed": "Unable to read the active run state. Refresh and try again.",
 
 
 

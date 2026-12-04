@@ -1,6 +1,85 @@
 import {prisma} from "../../db/prisma";
 import {parsePipelinePayload} from "../../services/novel/pipelineJobState";
 import {NovelCorePipelineService} from "../../services/novel/novelCorePipelineService";
+import {
+  ACTIVE_DIRECTOR_RUN_STATUSES,
+  STALE_DIRECTOR_EPOCH_FAILURE_REASON,
+  readContractExecutionEpoch,
+} from "../../modules/director/infrastructure/execution/runEpoch";
+
+export interface ReconcileStaleEpochDirectorRunsResult {
+  retired: number;
+}
+
+export interface ReconcileStaleEpochDirectorRunsOptions {
+  db?: Pick<typeof prisma, "directorNextRunControl" | "novel">;
+}
+
+/**
+ * Retire active V2 director runs whose executionEpoch no longer matches their novel's current directorEpoch
+ * (or whose novel has switched back to V1). Those runs can never be executed by the worker and would
+ * otherwise remain stuck in an active state forever.
+ */
+export async function reconcileStaleEpochDirectorNextRuns(
+  options: ReconcileStaleEpochDirectorRunsOptions = {},
+): Promise<ReconcileStaleEpochDirectorRunsResult> {
+  const db = options.db ?? prisma;
+  const activeControls = await db.directorNextRunControl.findMany({
+    where: {status: {in: [...ACTIVE_DIRECTOR_RUN_STATUSES]}},
+    select: {
+      runId: true,
+      novelId: true,
+      version: true,
+      run: {
+        select: {
+          contractJson: true,
+        },
+      },
+    },
+  });
+  if (activeControls.length === 0) {
+    return {retired: 0};
+  }
+
+  const novelIds = Array.from(new Set(activeControls.map(row => row.novelId)));
+  const novels = await db.novel.findMany({
+    where: {id: {in: novelIds}},
+    select: {id: true, directorEpoch: true, directorVersion: true},
+  });
+  const novelById = new Map(novels.map(novel => [novel.id, novel]));
+
+  let retired = 0;
+  for (const row of activeControls) {
+    const novel = novelById.get(row.novelId);
+    if (!novel) continue;
+    const runEpoch = readContractExecutionEpoch(row.run.contractJson);
+    const isStaleEpoch = runEpoch !== novel.directorEpoch;
+    const isSwitchedToV1 = novel.directorVersion === "v1";
+    if (!isStaleEpoch && !isSwitchedToV1) continue;
+
+    const updated = await db.directorNextRunControl.updateMany({
+      where: {
+        runId: row.runId,
+        version: row.version,
+        status: {in: [...ACTIVE_DIRECTOR_RUN_STATUSES]},
+      },
+      data: {
+        status: "failed",
+        failureReason: STALE_DIRECTOR_EPOCH_FAILURE_REASON,
+        pauseJson: null,
+        gateJson: null,
+        cursorStepId: null,
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        heartbeatAt: null,
+        version: row.version + 1,
+      },
+    });
+    retired += updated.count;
+  }
+
+  return {retired};
+}
 
 export interface ReconcileOrphanDirectorNextJobsResult {
   cancelled: number;
