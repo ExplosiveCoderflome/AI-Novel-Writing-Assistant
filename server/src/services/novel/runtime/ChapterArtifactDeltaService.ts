@@ -40,6 +40,7 @@ import {
 import { ChapterArtifactContentVersionError } from "./artifactSync/ChapterArtifactSyncResult";
 import { buildChapterArtifactContentHash } from "./artifactSync/ChapterArtifactContentVersion";
 import { buildChapterArtifactLedgerContext } from "./artifactSync/context";
+import { prepareArtifactTimelineInput } from "./artifactSync/timelineFromArtifactDelta";
 import { characterLocationService, formatCharacterLocationContext } from "../characters/locations";
 
 const ARTIFACT_DELTA_SOURCE_TYPE = "chapter_artifact_delta";
@@ -350,9 +351,20 @@ export class ChapterArtifactDeltaService {
 
     const previousSnapshot = await stateService.getLatestSnapshotBeforeChapter(input.novelId, chapter.order);
     const contentHash = buildContentHash(content);
-    const ledgerContext = buildChapterArtifactLedgerContext({characters, resources: existingResources, payoffs: payoffRows});
+    const ledgerContext = buildChapterArtifactLedgerContext({
+      characters,
+      resources: existingResources,
+      payoffs: payoffRows,
+      chapterOrder: chapter.order,
+    });
     const locationStates = input.artifactSyncPolicy === "director_v2"
       ? await characterLocationService.readBeforeChapter({novelId: input.novelId, chapterOrder: chapter.order, characters}) : null;
+    const timelineInput = await prepareArtifactTimelineInput({
+      novelId: input.novelId,
+      chapterId: input.chapterId,
+      chapterOrder: chapter.order,
+      content,
+    });
     const result = await runStructuredPrompt({
       asset: chapterArtifactDeltaPrompt,
       promptInput: {
@@ -364,8 +376,9 @@ export class ChapterArtifactDeltaService {
         locationTrackingEnabled: Boolean(locationStates),
         characterCandidateResolutionEnabled: input.artifactSyncPolicy === "director_v2" && !!input.directorRunId,
         characterLocationText: locationStates ? formatCharacterLocationContext(characters, locationStates) : "",
-        previousStateText: stringifyPreviousState(previousSnapshot).slice(0, 5000),
-        activeCharacterDialogueInfluenceText: stringifyActiveCharacterDialogueInfluenceText(activeCharacterDialogueInfluences).slice(0, 3500),
+        ...timelineInput,
+        previousStateText: stringifyPreviousState(previousSnapshot).slice(0, 2400),
+        activeCharacterDialogueInfluenceText: stringifyActiveCharacterDialogueInfluenceText(activeCharacterDialogueInfluences).slice(0, 1800),
         chapterContent: content.slice(0, 26000),
       },
       options: {

@@ -1,4 +1,4 @@
-import { prepareChapterPlan,executePreparedChapterPlan,projectChapterPlan,plannerStoryModeSelect,type ChapterPlanPreparationDependencies,type PlannerOptions,type GenerateChapterPlanOptions } from "./chapter";
+import { prepareChapterPlan,executePreparedChapterPlan,projectChapterPlan,deriveChapterPlannerOutputFromExecutionContract,plannerStoryModeSelect,type ChapterPlanPreparationDependencies,type PlannerOptions,type GenerateChapterPlanOptions } from "./chapter";
 import type { GenerationContextPackage } from "@ai-novel/shared/types/chapterRuntime";
 import type { AuditReport, ReplanResult } from "@ai-novel/shared/types/novel";
 import type { PayoffLedgerSummary } from "@ai-novel/shared/types/payoffLedger";
@@ -72,7 +72,15 @@ export class PlannerService {
         return existing;
       }
     }
-    return this.generateChapterPlan(novelId, chapterId, options);
+    const prepared = await this.prepareChapterPlan(novelId, chapterId, options);
+    const derivedFromContract = deriveChapterPlannerOutputFromExecutionContract(prepared);
+    if (derivedFromContract) {
+      return persistStoryPlan({
+        ...projectChapterPlan(prepared, derivedFromContract),
+        preserveExecutionContract: true,
+      });
+    }
+    return persistStoryPlan(projectChapterPlan(prepared, await executePreparedChapterPlan(prepared)));
   }
 
   async generateBookPlan(novelId: string, options: PlannerOptions = {}) {

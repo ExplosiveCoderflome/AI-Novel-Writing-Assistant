@@ -1,10 +1,17 @@
 import type { ChapterRuntimePackage } from "@ai-novel/shared/types/chapterRuntime";
+import type { DirectorExecutionCostMode } from "@ai-novel/shared/types/directorIssue";
 import type { PatchRepairMode } from "../../chapterPatchRepairService";
+
+export interface AutomaticRepairEligibilityOptions {
+  executionCostMode?: DirectorExecutionCostMode;
+  qualityThreshold?: number;
+}
 
 /** Apply the existing AI decision before claiming a repair attempt. Historical results remain compatible. */
 export function shouldAttemptAutomaticRepair(
   runtimePackage: ChapterRuntimePackage,
   repairMode: PatchRepairMode,
+  options?: AutomaticRepairEligibilityOptions,
 ): boolean {
   const meta = runtimePackage.meta;
   const hasIntegrityFinding = runtimePackage.audit?.hasBlockingIssues
@@ -20,5 +27,33 @@ export function shouldAttemptAutomaticRepair(
     && directives.every(directive => directive.mode !== "patch")) {
     return false;
   }
+
+  if (options?.executionCostMode === "fast" || options?.executionCostMode === "balanced") {
+    const threshold = options.qualityThreshold ?? 75;
+    const overallScore = runtimePackage.audit?.score?.overall;
+    const belowThreshold = typeof overallScore === "number" && overallScore < threshold;
+    const openIssues = runtimePackage.audit?.openIssues ?? [];
+    const hasSevereIssue = openIssues.some(
+      (issue) => issue.severity === "high" || issue.severity === "critical",
+    );
+    const missingObligations = runtimePackage.obligationCoverage?.missing ?? [];
+    const hasHardObligationGap = missingObligations.some(
+      (item) => item.kind === "must_hit_now" || item.kind === "forbidden_crossing",
+    );
+    const timelineFailed = runtimePackage.timelineCheck?.status === "failed";
+    if (options.executionCostMode === "fast") {
+      return belowThreshold || hasSevereIssue || hasHardObligationGap || timelineFailed;
+    }
+    const hasUnclassifiedObligationFailure = runtimePackage.failureClassification?.code === "draft_obligation_unmet"
+      && missingObligations.length === 0;
+    const hasUntypedBlockingFinding = Boolean(runtimePackage.audit?.hasBlockingIssues) && openIssues.length === 0;
+    return belowThreshold
+      || hasSevereIssue
+      || hasHardObligationGap
+      || hasUnclassifiedObligationFailure
+      || timelineFailed
+      || hasUntypedBlockingFinding;
+  }
+
   return true;
 }

@@ -12,14 +12,28 @@ export async function evaluateExecutionContract(prepared: PreparedChapterExecuti
   const { novelId, chapterId, chapter, workspace, matched, currentRequirement, readiness } = prepared;
     let continuityGuidance: string | undefined;
     let reviewedPrevious: { order: number; content: string } | null = null;
-    if (readiness?.canReuse && currentRequirement && !chapter.content?.trim() && chapter.order > 1) {
+    if (readiness?.canReuse && currentRequirement && !chapter.content?.trim() && chapter.order > 1 && !options.skipContinuityReview) {
       const previous = prepared.previous;
       if (previous?.content?.trim()) reviewedPrevious = { order: previous.order, content: previous.content };
+      const mode = options.chapterTaskSheetQualityMode ?? "ai_copilot";
       const checked = previous?.content?.trim() ? await (ports?.reviewContinuity ?? reviewChapterExecutionContinuity)({
         ...currentRequirement, novelId, volumeId: matched.volumeId, chapterId, chapterOrder: chapter.order,
         previousChapterResult: { chapterOrder: previous.order, title: previous.title, summary: "", tail: previous.content.slice(-800), content: previous.content },
-      }, { ...options, mode: options.chapterTaskSheetQualityMode ?? "ai_copilot" }) : null;
-      if (checked && (checked.assessment.recommendedHandling !== "use_as_is" || checked.result.status !== "passed")) {
+      }, { ...options, mode }) : null;
+      const needsContinuityRepair = Boolean(
+        checked
+        && (
+          mode === "full_book_autopilot"
+            ? checked.assessment.recommendedHandling !== "use_as_is"
+              && (
+                checked.assessment.verdict !== "usable"
+                || !checked.assessment.safeToSync
+                || checked.assessment.issues.some((issue) => issue.severity !== "low")
+              )
+            : (checked.assessment.recommendedHandling !== "use_as_is" || checked.result.status !== "passed")
+        ),
+      );
+      if (needsContinuityRepair && checked) {
         if (!checked.result.canEnterExecution) throw new ChapterTaskSheetQualityGateError(checked.result);
         continuityGuidance = [checked.result.summary, ...checked.result.repairGuidance,
           ...checked.result.issues.map(issue => issue.repairHint)].filter(Boolean).join("\n");
@@ -39,7 +53,7 @@ export async function evaluateExecutionContract(prepared: PreparedChapterExecuti
       options: {
         ...options,
         ...(prepared.needsPageContractSync ? {forceRegenerate: true} : {}),
-        ...(continuityGuidance ? { forceRegenerate: true,
+        ...(continuityGuidance ? { forceRegenerate: true, maxQualityRepairAttempts: 0,
           guidance: [options.guidance, "上一章实际正文与本章规划需要协调，保留本章目标并按以下核对结果修订入口、场景和收尾：", continuityGuidance].filter(Boolean).join("\n") } : {}),
         scope: "chapter_detail",
         detailMode: "task_sheet",

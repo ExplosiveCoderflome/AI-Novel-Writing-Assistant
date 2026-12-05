@@ -424,7 +424,10 @@ export async function runPipelineChapterWithRuntime(
       await deps.markChapterNeedsRepair(chapterId);
       break;
     }
-    if (styleLeakageIssues.length === 0 && !shouldAttemptAutomaticRepair(latestResult.runtimePackage, repairMode)) {
+    if (styleLeakageIssues.length === 0 && !shouldAttemptAutomaticRepair(latestResult.runtimePackage, repairMode, {
+      executionCostMode: request.executionCostMode,
+      qualityThreshold,
+    })) {
       break;
     }
 

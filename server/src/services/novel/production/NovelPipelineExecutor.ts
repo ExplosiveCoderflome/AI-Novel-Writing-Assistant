@@ -700,6 +700,10 @@ export class NovelPipelineExecutor {
                     qualityThreshold,
                     repairMode: runtimePayload.repairMode,
                     artifactSyncMode: runtimePayload.artifactSyncMode,
+                    executionCostMode: issueGovernance?.policy.executionCostMode
+                      ?? (issueGovernance?.policy.issueActions["quality.chapter_below_threshold"] === "pause_for_manual"
+                        ? "strict"
+                        : "balanced"),
                     ...(runtimePayload.directorNext ? {artifactSyncPolicy: "director_v2" as const, finalizedResultScope: jobId, directorRunId: runtimePayload.directorNext.runId} : {}),
                   },
                   {

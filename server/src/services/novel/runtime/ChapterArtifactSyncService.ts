@@ -17,6 +17,7 @@ import {
   chapterLifecycleService,
   type ChapterLifecycleService,
 } from "./lifecycle";
+import { ensureTimelineFinalizedAfterArtifactSync } from "./artifactSync/timelineFromArtifactDelta";
 
 export interface ChapterArtifactSyncOptions {
   artifactSyncPolicy?: "director_v2";
@@ -25,6 +26,8 @@ export interface ChapterArtifactSyncOptions {
   artifactSyncMode?: ArtifactSyncMode;
   syncArtifacts?: boolean;
   awaitArtifactDelta?: boolean;
+  ensureTimelineFinalized?: boolean;
+  timelineMode?: "stable" | "degraded";
   skipLegacySummaryAndFacts?: boolean;
   provider?: string;
   model?: string;
@@ -164,6 +167,18 @@ export class ChapterArtifactSyncService {
         where: { novelId, chapterId }, select: { id: true },
       });
       for (const fact of factRows) this.queueRagUpsert("consistency_fact", fact.id);
+    }
+
+    if (options.ensureTimelineFinalized && options.awaitArtifactDelta) {
+      await ensureTimelineFinalizedAfterArtifactSync({
+        novelId,
+        chapterId,
+        content,
+        mode: options.timelineMode ?? "stable",
+        provider: options.provider,
+        model: options.model,
+        temperature: options.temperature,
+      });
     }
 
     const localResult: ChapterArtifactSyncResult = {

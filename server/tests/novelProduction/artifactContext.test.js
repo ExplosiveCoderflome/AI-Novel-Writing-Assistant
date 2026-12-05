@@ -88,6 +88,9 @@ function extractionFixture() {
     '../state/stateProposalSourceQuality': {}, './artifactSync/ChapterArtifactSyncResult': {},
     './artifactSync/ChapterArtifactContentVersion': {buildChapterArtifactContentHash: value => `hash:${value}`},
     './artifactSync/context': {buildChapterArtifactLedgerContext},
+    './artifactSync/timelineFromArtifactDelta': {
+      prepareArtifactTimelineInput: async () => ({ timelineExtractionEnabled: false, timelineContextText: '' }),
+    },
     './artifactSync/facts': {},
     '../characters/locations': {
       characterLocationService:{readBeforeChapter:async()=>new Map([["a",{currentLocation:"牢房",sourceChapterOrder:2,evidence:"甲被押进牢房。"}]])},

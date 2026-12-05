@@ -102,6 +102,10 @@ export default {
       "quality_first": {
         "name": "Quality first",
         "description": "If a local issue remains after one attempt, pause for your review before continuing."
+      },
+      "fast_draft": {
+        "name": "Fast draft (token saver)",
+        "description": "Skip redundant pre-write contract re-checks and run automatic patches only for severe issues or low scores to cut token usage."
       }
     },
     "actions": {

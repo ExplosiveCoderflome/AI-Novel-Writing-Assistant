@@ -102,6 +102,10 @@ export default {
       "quality_first": {
         "name": "质量优先",
         "description": "局部问题处理一次后仍未解决会暂停，等待你确认后再继续。"
+      },
+      "fast_draft": {
+        "name": "快速成稿（省用量）",
+        "description": "跳过重复规划复核，仅在明显硬伤或质量分低于阈值时触发修文，大幅降低每章 Token 消耗。"
       }
     },
     "actions": {

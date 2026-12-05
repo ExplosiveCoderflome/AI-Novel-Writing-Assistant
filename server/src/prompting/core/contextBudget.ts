@@ -1,11 +1,16 @@
 import type { PromptContextBlock } from "./promptTypes";
 
+const CJK_OR_FULLWIDTH_PATTERN = /[\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/gu;
+
 export function estimateTextTokens(text: string): number {
   const normalized = text.replace(/\s+/g, " ").trim();
   if (!normalized) {
     return 0;
   }
-  return Math.max(1, Math.ceil(normalized.length / 4));
+  const cjkMatches = normalized.match(CJK_OR_FULLWIDTH_PATTERN);
+  const cjkCount = cjkMatches ? cjkMatches.length : 0;
+  const nonCjkCount = normalized.length - cjkCount;
+  return Math.max(1, Math.ceil(cjkCount * 0.75 + nonCjkCount / 4));
 }
 
 export function createContextBlock(input: {
@@ -46,10 +51,12 @@ export function summarizeContextBlock(block: PromptContextBlock, maxTokens: numb
     return null;
   }
 
+  const suffix = "[context summarized]";
+  const suffixTokens = estimateTextTokens(suffix);
   const header = lines[0];
   const body = lines.slice(1);
   const summaryLines = [header];
-  let usedTokens = estimateTextTokens(header);
+  let usedTokens = estimateTextTokens(header) + suffixTokens;
 
   for (const line of body) {
     const nextTokens = estimateTextTokens(line);
@@ -64,7 +71,7 @@ export function summarizeContextBlock(block: PromptContextBlock, maxTokens: numb
     return block;
   }
 
-  const content = `${summaryLines.join("\n")}\n[context summarized]`;
+  const content = `${summaryLines.join("\n")}\n${suffix}`;
   return {
     ...block,
     content,

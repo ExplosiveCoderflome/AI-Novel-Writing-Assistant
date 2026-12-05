@@ -38,7 +38,7 @@ test("chapter context drops disposable groups first when optional blocks have eq
   const blocks = ["rag_context", "opening_constraints", "saved_reference"].map(group =>
     createContextBlock({ id: group, group, priority: 80, content: "参考线索", allowSummary: false }));
   const result = selectContextBlocks(blocks, {
-    maxTokensBudget: 2,
+    maxTokensBudget: 6,
     dropOrder: ["rag_context", "opening_constraints"],
   });
   assert.deepEqual(result.selectedBlocks.map(block => block.id), ["saved_reference", "opening_constraints"]);

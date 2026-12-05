@@ -8,6 +8,7 @@ import { chapterConcreteFactSchema } from "../../../services/novel/chapterSummar
 import { characterResourceExtractionUpdateSchema } from "./characterResource.promptSchemas";
 import { NOVEL_PROMPT_BUDGETS } from "./promptBudgetProfiles";
 import { payoffLedgerSyncItemSchema } from "../payoff/payoffLedgerSync.promptSchemas";
+import { timelineExtractorOutputSchema } from "./timelineExtractor.prompts";
 
 import {characterAppearanceSchema} from "@ai-novel/shared/types/director/characterAppearances";
 
@@ -46,6 +47,66 @@ function normalizeForeshadowState(value: unknown): unknown {
     // Keep the complete supplied clue; truncating it can merge distinct clues.
     title: readString(value, ["title", "foreshadowTitle", "name", "label", "summary"]),
   };
+}
+
+function coerceOptionalInt(value: unknown): number | null | undefined {
+  if (value === undefined || value === null) return value;
+  if (typeof value === "number" && Number.isFinite(value)) return Math.trunc(value);
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (/^-?\d+$/u.test(trimmed)) return Number.parseInt(trimmed, 10);
+  }
+  return null;
+}
+
+function clampText(value: unknown, maxLen: number): unknown {
+  if (typeof value !== "string") return value;
+  const trimmed = value.trim();
+  return trimmed.length > maxLen ? trimmed.slice(0, maxLen) : trimmed;
+}
+
+function normalizeConcreteFact(value: unknown): unknown {
+  if (typeof value === "string") {
+    const text = value.trim();
+    return text ? { text, category: "state_changed" } : undefined;
+  }
+  if (!isRecord(value)) return value;
+  const rawCategory = typeof value.category === "string" ? value.category.trim().toLowerCase() : "";
+  const categoryAliases: Record<string, string> = {
+    completed: "completed",
+    done: "completed",
+    finished: "completed",
+    action: "completed",
+    revealed: "revealed",
+    secret: "revealed",
+    clue: "revealed",
+    discovered: "revealed",
+    state_changed: "state_changed",
+    fact: "state_changed",
+    event: "state_changed",
+    promise: "state_changed",
+    agreement: "state_changed",
+    commitment: "state_changed",
+  };
+  const text = readString(value, ["text", "fact", "summary", "content"]);
+  return {
+    ...value,
+    ...(text ? { text } : {}),
+    category: categoryAliases[rawCategory] ?? (rawCategory || "state_changed"),
+  };
+}
+
+function normalizeStringList(value: unknown): unknown {
+  if (value == null) return [];
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  if (!Array.isArray(value)) return value;
+  return value
+    .map((item) => (typeof item === "string" ? item.trim() : item))
+    .filter((item) => item !== "" && item != null);
 }
 
 function normalizeCharacterResourceDelta(value: unknown): unknown {
@@ -140,14 +201,35 @@ function normalizeCharacterResourceDelta(value: unknown): unknown {
   if (typeof narrativeFunction === "string" && !["tool", "clue", "weapon", "proof", "key", "cost", "promise", "hidden_card", "constraint"].includes(narrativeFunction)) {
     narrativeFunction = "tool";
   }
-  return {
+  const narrativeImpact = readString(value, ["narrativeImpact", "summary", "expectedFutureUse"]);
+  const rawRiskLevel = typeof value.riskLevel === "string" ? value.riskLevel.trim().toLowerCase() : value.riskLevel;
+  const riskLevel = rawRiskLevel === "none"
+    ? "low"
+    : rawRiskLevel === "critical"
+      ? "high"
+      : rawRiskLevel === null
+        ? undefined
+        : rawRiskLevel;
+  const rawEvidence = value.evidence ?? value.evidences ?? value.quote ?? value.quotes ?? value.excerpt;
+  const normalized: Record<string, unknown> = {
     ...value,
     resourceType,
     ownerType,
     updateType,
     statusAfter,
     narrativeFunction,
+    ...(narrativeImpact ? { narrativeImpact } : {}),
+    expectedUseStartChapterOrder: coerceOptionalInt(value.expectedUseStartChapterOrder),
+    expectedUseEndChapterOrder: coerceOptionalInt(value.expectedUseEndChapterOrder),
+    knownByCharacterNames: normalizeStringList(value.knownByCharacterNames),
+    constraints: normalizeStringList(value.constraints),
+    evidence: normalizeStringList(rawEvidence),
   };
+  if (normalized.readerKnows === null) delete normalized.readerKnows;
+  if (normalized.holderKnows === null) delete normalized.holderKnows;
+  if (riskLevel === undefined) delete normalized.riskLevel;
+  else normalized.riskLevel = riskLevel;
+  return normalized;
 }
 
 function normalizeCharacterResourceNarrativeFunction(input: {
@@ -207,10 +289,21 @@ function normalizePayoffRiskSignal(value: unknown, index: number): unknown {
     return value;
   }
   const summary = readString(value, ["summary", "reason", "description", "risk", "text"]);
+  const severityAliases: Record<string, string> = {
+    low: "low",
+    info: "low",
+    medium: "medium",
+    warning: "medium",
+    warn: "medium",
+    high: "high",
+    error: "high",
+    critical: "critical",
+  };
+  const rawSeverity = readString(value, ["severity"])?.toLowerCase();
   return {
     ...value,
     code: readString(value, ["code"]) ?? `chapter_artifact_risk_${index + 1}`,
-    severity: readString(value, ["severity"]) ?? "medium",
+    severity: (rawSeverity && severityAliases[rawSeverity]) ?? "medium",
     summary: summary ?? "章节资产抽取识别到伏笔风险。",
   };
 }
@@ -228,8 +321,12 @@ function normalizePayoffEvidenceItem(value: unknown, deltaSummary: string | unde
   if (!summary) {
     return undefined;
   }
+  const quote = readString(value, ["quote"]);
+  const { quote: _rawQuote, ...rest } = value;
   return {
-    ...value,
+    ...rest,
+    ...(quote ? { quote } : {}),
+    chapterOrder: coerceOptionalInt(value.chapterOrder),
     summary,
   };
 }
@@ -271,10 +368,18 @@ function normalizePayoffDelta(value: unknown): unknown {
         .map((item) => normalizePayoffEvidenceItem(item, deltaSummary))
         .filter((item) => item !== undefined)
     : value.evidence;
+  const ledgerKey = readString(value, ["ledgerKey", "key"]);
   return {
     ...value,
+    ...(ledgerKey ? { ledgerKey } : {}),
     scopeType,
     currentStatus,
+    targetStartChapterOrder: coerceOptionalInt(value.targetStartChapterOrder),
+    targetEndChapterOrder: coerceOptionalInt(value.targetEndChapterOrder),
+    firstSeenChapterOrder: coerceOptionalInt(value.firstSeenChapterOrder),
+    lastTouchedChapterOrder: coerceOptionalInt(value.lastTouchedChapterOrder),
+    setupChapterOrder: coerceOptionalInt(value.setupChapterOrder),
+    payoffChapterOrder: coerceOptionalInt(value.payoffChapterOrder),
     evidence,
     riskSignals,
   };
@@ -298,23 +403,230 @@ function normalizeSyncPlan(value: unknown): unknown {
   };
 }
 
+function normalizeCharacterMindDelta(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+  const normalized: Record<string, unknown> = { ...value };
+  normalized.characterName = clampText(normalized.characterName, 360);
+  normalized.currentInterpretation = clampText(normalized.currentInterpretation, 360);
+  for (const key of ["privateIntent", "activePlan", "emotionalStance", "actionTendency", "decisionTrigger"] as const) {
+    if (normalized[key] === null) delete normalized[key];
+    else if (typeof normalized[key] === "string") normalized[key] = clampText(normalized[key], 260);
+  }
+  for (const key of ["beliefs", "misbeliefs"] as const) {
+    if (normalized[key] === null) delete normalized[key];
+    else if (normalized[key] !== undefined) {
+      const list = normalizeStringList(normalized[key]);
+      normalized[key] = Array.isArray(list)
+        ? list.map((item) => clampText(item, 160)).slice(0, 4)
+        : list;
+    }
+  }
+  const rawEvidence = normalized.evidence ?? normalized.quote ?? normalized.excerpt;
+  if (rawEvidence !== undefined) {
+    const list = normalizeStringList(rawEvidence);
+    normalized.evidence = Array.isArray(list)
+      ? list.map((item) => clampText(item, 220)).slice(0, 3)
+      : list;
+  }
+  return normalized;
+}
+
+function normalizeCharacterAppearance(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+  const evidence = value.evidence;
+  const evidenceText = Array.isArray(evidence)
+    ? evidence.map((item) => String(item ?? "").trim()).filter(Boolean).join("；")
+    : typeof evidence === "string" ? evidence.trim() : evidence;
+  const rawKind = typeof value.kind === "string" ? value.kind.trim().toLowerCase() : value.kind;
+  const kindAliases: Record<string, string> = {
+    present: "present",
+    appeared: "present",
+    active: "present",
+    in_scene: "present",
+    dialogue: "present",
+    mention: "mention",
+    mentioned: "mention",
+    referred: "mention",
+    rumor: "mention",
+    hearsay: "mention",
+    flashback: "flashback",
+    memory: "flashback",
+    recall: "flashback",
+    dream: "dream",
+  };
+  const clampedEvidence = typeof evidenceText === "string" ? clampText(evidenceText, 350) : evidenceText;
+  const rawSummary = typeof value.summary === "string" ? value.summary.trim() : value.summary;
+  const summary = typeof rawSummary === "string"
+    ? clampText(rawSummary || (typeof clampedEvidence === "string" ? clampedEvidence : ""), 160)
+    : rawSummary;
+  return {
+    ...value,
+    kind: typeof rawKind === "string" ? (kindAliases[rawKind] ?? rawKind) : rawKind,
+    summary,
+    evidence: clampedEvidence,
+  };
+}
+
+function normalizeStateDeltas(value: unknown): unknown {
+  if (value == null) return {};
+  if (!isRecord(value)) return value;
+  const characterStates = Array.isArray(value.characterStates)
+    ? value.characterStates.map((item) => (isRecord(item) ? {
+      ...item,
+      knownFacts: normalizeStringList(item.knownFacts),
+      misbeliefs: normalizeStringList(item.misbeliefs),
+    } : item))
+    : value.characterStates === null ? [] : value.characterStates;
+  const relationStates = value.relationStates === null ? [] : value.relationStates;
+  const informationStates = Array.isArray(value.informationStates)
+    ? value.informationStates.map((item) => {
+      if (!isRecord(item)) return item;
+      const rawHolder = typeof item.holderType === "string" ? item.holderType.trim().toLowerCase() : item.holderType;
+      const holderType = rawHolder === "protagonist" || rawHolder === "npc" || rawHolder === "characters"
+        ? "character"
+        : rawHolder === "audience"
+          ? "reader"
+          : rawHolder;
+      return { ...item, holderType };
+    })
+    : value.informationStates === null ? [] : value.informationStates;
+  const foreshadowStates = value.foreshadowStates === null ? [] : value.foreshadowStates;
+  return {
+    ...value,
+    characterStates,
+    relationStates,
+    informationStates,
+    foreshadowStates,
+  };
+}
+
 function normalizeArtifactDeltaOutput(value: unknown): unknown {
   if (!isRecord(value)) return value;
+  const movementTypeAliases: Record<string, string> = {
+    stay: "stay",
+    stayed: "stay",
+    stationary: "stay",
+    move: "move",
+    moved: "move",
+    arrived: "move",
+    went: "move",
+    reported: "reported",
+    uncertain: "uncertain",
+    unknown: "uncertain",
+  };
+  const timeContextAliases: Record<string, string> = {
+    present: "present",
+    current: "present",
+    now: "present",
+    flashback: "flashback",
+    memory: "flashback",
+    dream: "dream",
+    plan: "plan",
+    hearsay: "hearsay",
+    rumor: "hearsay",
+  };
+  const continuityAliases: Record<string, string> = {
+    consistent: "consistent",
+    ok: "consistent",
+    valid: "consistent",
+    unexplained: "unexplained",
+    conflicting: "conflicting",
+    conflict: "conflicting",
+    contradiction: "conflicting",
+  };
   const characterLocationDeltas = Array.isArray(value.characterLocationDeltas)
     ? value.characterLocationDeltas.map((delta) => {
       if (!isRecord(delta)) return delta;
       const evidence = delta.evidence;
-      return {...delta, evidence: Array.isArray(evidence)
-        ? evidence.map((item) => String(item ?? "").trim()).filter(Boolean).join("；")
-        : typeof evidence === "string" ? evidence.trim() : evidence};
+      const fromLocation = typeof delta.fromLocation === "string" && !delta.fromLocation.trim() ? null : delta.fromLocation;
+      const locationName = delta.locationName === undefined
+        ? null
+        : typeof delta.locationName === "string" && !delta.locationName.trim()
+          ? null
+          : delta.locationName;
+      const rawMovementSource = delta.movementType ?? delta.moveType ?? delta.actionType ?? delta.type;
+      const rawMovement = typeof rawMovementSource === "string"
+        ? rawMovementSource.trim().toLowerCase()
+        : rawMovementSource;
+      const rawTimeContextSource = delta.timeContext ?? delta.time_context;
+      const rawTimeContext = typeof rawTimeContextSource === "string"
+        ? (rawTimeContextSource.trim().toLowerCase() || "present")
+        : rawTimeContextSource == null
+          ? "present"
+          : rawTimeContextSource;
+      const rawContinuitySource = delta.continuityStatus ?? delta.continuity_status;
+      const rawContinuity = typeof rawContinuitySource === "string"
+        ? (rawContinuitySource.trim().toLowerCase() || "consistent")
+        : rawContinuitySource == null
+          ? "consistent"
+          : rawContinuitySource;
+      return {
+        ...delta,
+        fromLocation,
+        locationName,
+        movementType: typeof rawMovement === "string" ? (movementTypeAliases[rawMovement] ?? rawMovement) : rawMovement,
+        timeContext: typeof rawTimeContext === "string" ? (timeContextAliases[rawTimeContext] ?? rawTimeContext) : rawTimeContext,
+        continuityStatus: typeof rawContinuity === "string" ? (continuityAliases[rawContinuity] ?? rawContinuity) : rawContinuity,
+        evidence: Array.isArray(evidence)
+          ? evidence.map((item) => String(item ?? "").trim()).filter(Boolean).join("；")
+          : typeof evidence === "string" ? evidence.trim() : evidence,
+      };
     })
-    : value.characterLocationDeltas;
+    : value.characterLocationDeltas === null ? [] : value.characterLocationDeltas;
+  const characterAppearances = value.characterAppearances === null
+    ? undefined
+    : Array.isArray(value.characterAppearances)
+      ? value.characterAppearances.slice(0, 60).map(normalizeCharacterAppearance)
+      : value.characterAppearances;
+  const nullToEmpty = (field: unknown) => (field === null ? [] : field);
+  const concreteFacts = Array.isArray(value.concreteFacts)
+    ? value.concreteFacts.map(normalizeConcreteFact).filter((item) => item !== undefined)
+    : nullToEmpty(value.concreteFacts);
+  const characterResourceDeltas = nullToEmpty(value.characterResourceDeltas);
+  const payoffDeltas = nullToEmpty(value.payoffDeltas);
+  const characterKnowledgeStates = Array.isArray(value.characterKnowledgeStates)
+    ? value.characterKnowledgeStates.map((item) => {
+      if (!isRecord(item)) return item;
+      const known = normalizeStringList(item.knownFacts);
+      const hidden = normalizeStringList(item.hiddenFacts);
+      return {
+        ...item,
+        knownFacts: Array.isArray(known) ? known.slice(0, 5) : known,
+        hiddenFacts: Array.isArray(hidden) ? hidden.slice(0, 5) : hidden,
+      };
+    })
+    : nullToEmpty(value.characterKnowledgeStates);
+  let timelineDelta: unknown = undefined;
+  if (value.timelineDelta != null) {
+    const parsedTimeline = timelineExtractorOutputSchema.safeParse(value.timelineDelta);
+    if (parsedTimeline.success) {
+      timelineDelta = parsedTimeline.data;
+    }
+  }
+  const rawSyncPlan = isRecord(value.syncPlan)
+    ? { ...value.syncPlan }
+    : { stateSnapshot: "write", characterResources: "write", payoffLedger: "delta", characterDynamics: "write", reason: "根据章节正文完成默认同步。" };
+  if (rawSyncPlan.payoffLedger === "skip" && Array.isArray(payoffDeltas) && payoffDeltas.length > 0) {
+    rawSyncPlan.payoffLedger = "delta";
+  }
   return {
     ...value,
+    concreteFacts,
+    stateDeltas: normalizeStateDeltas(value.stateDeltas),
+    characterResourceDeltas,
+    payoffDeltas,
+    relationDynamics: nullToEmpty(value.relationDynamics),
     characterLocationDeltas,
-    syncPlan: isRecord(value.syncPlan)
-      ? value.syncPlan
-      : { stateSnapshot: "write", characterResources: "write", payoffLedger: "delta", characterDynamics: "write", reason: "根据章节正文完成默认同步。" },
+    factionUpdates: nullToEmpty(value.factionUpdates),
+    characterCandidates: nullToEmpty(value.characterCandidates),
+    characterAppearances,
+    characterKnowledgeStates,
+    characterMindDeltas: Array.isArray(value.characterMindDeltas)
+      ? value.characterMindDeltas.map(normalizeCharacterMindDelta)
+      : nullToEmpty(value.characterMindDeltas),
+    characterDialogueInfluenceResolutions: nullToEmpty(value.characterDialogueInfluenceResolutions),
+    timelineDelta,
+    syncPlan: rawSyncPlan,
     confidence: typeof value.confidence === "number" && Number.isFinite(value.confidence)
       ? Math.max(0, Math.min(1, value.confidence))
       : 0.5,
@@ -491,6 +803,7 @@ export const chapterArtifactDeltaOutputSchema = z.preprocess(normalizeArtifactDe
     confidence: z.preprocess(normalizeNumericConfidence, characterMindDeltaSchema.shape.confidence),
   })).default([]),
   characterDialogueInfluenceResolutions: z.array(characterDialogueInfluenceResolutionSchema).default([]),
+  timelineDelta: timelineExtractorOutputSchema.optional(),
   syncPlan: chapterArtifactDeltaSyncPlanSchema,
   confidence: z.number().min(0).max(1),
   requiresFullReconcile: z.boolean().default(false),
@@ -508,6 +821,8 @@ export interface ChapterArtifactDeltaPromptInput {
   locationTrackingEnabled?: boolean;
   characterCandidateResolutionEnabled?: boolean;
   characterLocationText?: string;
+  timelineExtractionEnabled?: boolean;
+  timelineContextText?: string;
   resourceCatalogText?: string;
   payoffCatalogText?: string;
   previousStateText: string;
@@ -580,7 +895,18 @@ const CHAPTER_ARTIFACT_DELTA_EXAMPLE = {
     },
   ],
   relationDynamics: [],
-  characterLocationDeltas: [],
+  characterLocationDeltas: [
+    {
+      characterId: "",
+      characterName: "程秩",
+      fromLocation: "院子",
+      locationName: "库房后门",
+      movementType: "move",
+      timeContext: "present",
+      continuityStatus: "consistent",
+      evidence: "程秩绕到库房后门，把后门铜钥匙收进袖中。",
+    },
+  ],
   factionUpdates: [],
   characterCandidates: [],
   characterKnowledgeStates: [
@@ -600,6 +926,14 @@ const CHAPTER_ARTIFACT_DELTA_EXAMPLE = {
     },
   ],
   characterDialogueInfluenceResolutions: [],
+  timelineDelta: {
+    timeAnchor: { storyDayIndex: 2, label: "次日傍晚" },
+    addressedHookIds: [],
+    resolvedHookIds: [],
+    events: [{ title: "拿到库房后门钥匙", summary: "程秩在库房外拿到后门铜钥匙并决定先观察换岗。", type: "setup", participantNames: ["程秩"], occurred: true }],
+    hooks: [],
+    stateChanges: [],
+  },
   syncPlan: {
     stateSnapshot: "write",
     characterResources: "write",
@@ -643,6 +977,7 @@ export const chapterArtifactDeltaPrompt: PromptAsset<
       "示例是最小字段演示，可选字段仅在有实际信息时填写，不要照着示例扩写每个维度。",
       "syncPlan 与 requiresFullReconcile 由你基于剧情风险判断，代码只负责校验与落库。",
       "伏笔状态必须填写具体且非空的 title；角色心理 confidence 必须是 0 到 1 的 JSON 数字，不是字符串、百分比或评价文字。",
+      "若输入包含【生成前时间线约束】，必须同步输出 timelineDelta（可对照示例结构填写，无约束时省略）。",
     ].join(" "),
   },
   outputSchema: chapterArtifactDeltaOutputSchema,
@@ -688,10 +1023,13 @@ export const chapterArtifactDeltaPrompt: PromptAsset<
       "28. characterMindDeltas 描述人物主观理解和意图，不重复客观资源台账；relationStates 描述章末关系，relationDynamics 只描述有证据的关系阶段转变。必要的不同维度可以引用同一事件，但不得各自复述整段剧情。",
       "29. 角色状态、关系状态和资源的 summary 会供后续章节读取，有有效变化时保留一句短摘要。资源风险等级、未来使用窗口等会改变后续行动边界的字段须按证据保留，不能将关键字段当作冗余省略。",
       "30. 每条 characterResourceDeltas 给出 reviewDecision：commit 表示正文摘录清楚支持且与现有资源一致的变化；hold 表示归属、消耗、信息可见性或证据有疑问，需要暂缓核对。普通丢失、消耗或损坏不必仅因事件类型就 hold；不能凭推测批准，高风险或低置信度必须 hold。evidence 使用可在正文找到的原文短摘录。",
-      "31. 位置连续性回填开启时，characterLocationDeltas 只记录本章实际有空间行动或位置证据的角色，每角色最多一条章末记录；未出场角色不输出，继承最后确认位置。角色未移动或首次确认位置用 stay，实际移动用 move，不确定用 uncertain，转述用 reported。使用名单真实 characterId/characterName，locationName 写章末地点；fromLocation 按章前记录填写，不能将当前视角场景套给其他人。关闭时返回 []。",
+      "31. 位置连续性回填开启时，characterLocationDeltas 只记录本章实际有空间行动或位置证据的角色，每角色最多一条章末记录；未出场角色不输出，继承最后确认位置。字段必须使用 characterId、characterName、fromLocation、locationName、movementType（禁止写成 moveType；未移动或首次确认用 stay，实际移动用 move，不确定用 uncertain，转述用 reported）、timeContext（必填：present/flashback/dream/plan/hearsay）、continuityStatus（consistent/unexplained/conflicting）、evidence。使用名单真实 characterId/characterName，locationName 写章末地点；fromLocation 按章前记录填写，不能将当前视角场景套给其他人。关闭时返回 []。",
       "32. timeContext 必须区分 present、flashback、dream、plan、hearsay：present 指当前故事时间线，不能按句子过去时认作回忆；回忆、梦、准备去或他人口述不更新现实位置。结合前后时间、囚禁/伤势/行动限制和地点上下级判断 continuityStatus 为 consistent、unexplained 或 conflicting；有可信移动过程或合理时空衔接才能 consistent。未交代的瞬移、不可能的同场出现或时间倒置不批准，explanation 一句简述疑点，evidence 只用最终正文足以定位的一条短原句，不超过350字。不能通过抽取擅自补写移动经过或替正文修错。",
       "33. 角色出场记录开启时，必须输出 characterAppearances 数组（无人时 []）：复用本次阅读，每个人每类最多一条 {characterId,characterName,kind,summary,evidence}；present 为本章当前故事时刻实际行动或对话，mention 为仅被提及、传闻或未来计划，flashback 为回忆，dream 为梦境。区分名字被提到与实际出场，同人可以同时有当前出场和回忆记录。只记录名单人物及 characterCandidates 中需处理的人物；已知人物使用名单真实 ID/名字，新增候选 ID 留空、名字用 proposedName。summary 一句不超过160字，evidence 为足够证明出场类型的最终正文短原句（不超过350字）；不得复述整章，不输出未涉及的人物。关闭时省略此字段。",
-    ].join("\n")),
+      input.timelineExtractionEnabled && input.timelineContextText?.trim()
+        ? "34. 若下方提供了【生成前时间线约束】，请复用本次正文阅读同步输出 timelineDelta:{timeAnchor:{storyDayIndex,label},events,hooks,stateChanges,addressedHookIds,resolvedHookIds}；只抽取影响后续时间顺序与钩子承接的关键事件，hook id 必须取自时间线约束，不得编造；无时间线约束时省略 timelineDelta。"
+        : "",
+    ].filter(Boolean).join("\n")),
     new HumanMessage([
       `小说：${input.novelTitle}`,
       "",
@@ -725,6 +1063,11 @@ export const chapterArtifactDeltaPrompt: PromptAsset<
       "",
       "当前有效角色对话影响（仅供核对正文是否承接；是软性行为倾向，不是客观事实或强制剧情）：",
       input.activeCharacterDialogueInfluenceText || "无",
+      ...(input.timelineExtractionEnabled && input.timelineContextText?.trim() ? [
+        "",
+        "【生成前时间线约束】",
+        input.timelineContextText.trim(),
+      ] : []),
       "",
       "章节正文：",
       input.chapterContent,
