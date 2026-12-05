@@ -12,6 +12,7 @@ import {
   FileText,
   Layers,
   RefreshCw,
+  X,
 } from "lucide-react";
 import type {
   ProductionFlowChapterOption,
@@ -325,6 +326,7 @@ export function ProductionFlowInspector({
   preview,
   onSelectAsset,
   onEditChapter,
+  onClose,
 }: {
   novelId: string;
   book: WorkspaceBook;
@@ -334,6 +336,7 @@ export function ProductionFlowInspector({
   preview: boolean;
   onSelectAsset: (selection: Selection) => void;
   onEditChapter?: (chapterId: string) => void;
+  onClose?: () => void;
 }) {
   useUiTranslation("directorNext");
   useUiTranslation("promptWorkbench");
@@ -371,11 +374,23 @@ export function ProductionFlowInspector({
       <header className="space-y-2 border-b border-border/50 pb-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-medium text-primary">{flowStageText(stage)}</span>
-          {nodeState.protectedUserContent ? (
-            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
-              {uiI18n.t("productionFlowProtectedBadge", { ns: "directorNext" })}
-            </span>
-          ) : null}
+          <div className="flex items-center gap-1.5">
+            {nodeState.protectedUserContent ? (
+              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                {uiI18n.t("productionFlowProtectedBadge", { ns: "directorNext" })}
+              </span>
+            ) : null}
+            {onClose ? (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={uiI18n.t("cancelButton", { ns: "directorNext" })}
+                className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
         </div>
         <h3 className="text-base font-semibold text-foreground">{flowStepText(step)}</h3>
         {nodeState.statusReason ? (
