@@ -38,7 +38,7 @@ test("chapter context drops disposable groups first when optional blocks have eq
   const blocks = ["rag_context", "opening_constraints", "saved_reference"].map(group =>
     createContextBlock({ id: group, group, priority: 80, content: "参考线索", allowSummary: false }));
   const result = selectContextBlocks(blocks, {
-    maxTokensBudget: 2,
+    maxTokensBudget: 6,
     dropOrder: ["rag_context", "opening_constraints"],
   });
   assert.deepEqual(result.selectedBlocks.map(block => block.id), ["saved_reference", "opening_constraints"]);
@@ -972,7 +972,9 @@ test("chapter layered contexts carry volume mission, character duties and repair
   assert.equal(writeContext.readerExperience.rewardLevel, "partial");
   assert.match(writeContext.readerExperience.promisedReward, /第一次可见主动权/);
   assert.ok(writeContext.chapterStateGoal.summary.includes("visible gain"));
-  assert.deepEqual(writeContext.chapterMission.mustAdvance, ["The first counterattack must land.", "完成第一次明确反压"]);
+  // Unresolved stateGoal.targetConflicts stay planner reference only; only plan.mustAdvance hardens.
+  assert.deepEqual(writeContext.chapterMission.mustAdvance, ["完成第一次明确反压"]);
+  assert.ok(writeContext.chapterStateGoal.targetConflicts.includes("The first counterattack must land."));
   assert.equal(writeContext.payoffDirectives[0].operation, "pressure");
   assert.ok(writeContext.chapterBoundary.protectedReveals.includes("Hidden mastermind identity"));
   assert.ok(writeContext.chapterBoundary.doNotCross.some((item) => item.includes("不要提前揭露幕后黑手")));
@@ -1073,7 +1075,7 @@ test("chapter layered contexts carry volume mission, character duties and repair
   )));
   assert.ok(reviewBlocks.some((block) => (
     block.id === "chapter_mission"
-    && /目标篇幅：约 3000 个中文字符/.test(block.content)
+    && /目标篇幅：约 3000 个字符/.test(block.content)
     && /状态驱动的下一步动作：write_chapter/.test(block.content)
     && /2550-3450/.test(block.content)
   )));

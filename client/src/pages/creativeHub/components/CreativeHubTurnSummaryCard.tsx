@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { CreativeHubTurnSummary } from "@ai-novel/shared/types/creativeHub";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,15 +12,15 @@ interface CreativeHubTurnSummaryCardProps {
 function toStatusLabel(status: CreativeHubTurnSummary["status"]): string {
   switch (status) {
     case "succeeded":
-      return "已完成";
+      return uiI18n.t("display.completed", {ns: "creativeHub"});
     case "interrupted":
-      return "待确认";
+      return uiI18n.t("display.pendingStatusLabel", {ns: "creativeHub"});
     case "failed":
-      return "失败";
+      return uiI18n.t("display.failed", {ns: "creativeHub"});
     case "cancelled":
-      return "已取消";
+      return uiI18n.t("display.cancelled", {ns: "creativeHub"});
     case "running":
-      return "进行中";
+      return uiI18n.t("display.inProgress", {ns: "creativeHub"});
     default:
       return status;
   }
@@ -38,33 +40,32 @@ export default function CreativeHubTurnSummaryCard({
   summary,
   onQuickAction,
 }: CreativeHubTurnSummaryCardProps) {
+  useUiTranslation("creativeHub");
   return (
     <div className="mt-3 rounded-md border border-border bg-muted/20 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="text-sm font-medium text-foreground">创作推进摘要</div>
-          <div className="mt-1 text-xs text-muted-foreground">
-            当前阶段：{summary.currentStage}
-          </div>
+          <div className="text-sm font-medium text-foreground">{uiI18n.t("creationProgressSummary", {ns: "creativeHub"})}</div>
+          <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="creativeHub" messageKey="currentStageLabel" values={{currentStage: (summary.currentStage)}} /></div>
         </div>
         <Badge variant={toVariant(summary.status)}>{toStatusLabel(summary.status)}</Badge>
       </div>
 
       <div className="mt-4 divide-y divide-border rounded-md border border-border bg-background px-3">
         <div className="py-3">
-          <div className="text-xs font-medium text-muted-foreground">本轮判断</div>
+          <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("turnAssessment", {ns: "creativeHub"})}</div>
           <div className="mt-2 text-sm leading-6 text-foreground">{summary.intentSummary}</div>
         </div>
         <div className="py-3">
-          <div className="text-xs font-medium text-muted-foreground">本轮推进</div>
+          <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("turnProgress", {ns: "creativeHub"})}</div>
           <div className="mt-2 text-sm leading-6 text-foreground">{summary.actionSummary}</div>
         </div>
         <div className="py-3">
-          <div className="text-xs font-medium text-muted-foreground">已确认变化</div>
+          <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("confirmedChanges", {ns: "creativeHub"})}</div>
           <div className="mt-2 text-sm leading-6 text-foreground">{summary.impactSummary}</div>
         </div>
         <div className="py-3">
-          <div className="text-xs font-medium text-muted-foreground">建议下一轮</div>
+          <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("suggestedNextTurn", {ns: "creativeHub"})}</div>
           <div className="mt-2 text-sm leading-6 text-foreground">{summary.nextSuggestion}</div>
           {onQuickAction && summary.nextSuggestion.trim() ? (
             <div className="mt-3">
@@ -73,9 +74,7 @@ export default function CreativeHubTurnSummaryCard({
                 size="sm"
                 variant="outline"
                 onClick={() => onQuickAction(summary.nextSuggestion)}
-              >
-                查看建议
-              </Button>
+              >{uiI18n.t("viewSuggestion", {ns: "creativeHub"})}</Button>
             </div>
           ) : null}
         </div>

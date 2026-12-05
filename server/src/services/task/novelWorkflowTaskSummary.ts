@@ -1,6 +1,7 @@
 import type { NovelAutoDirectorTaskSummary } from "@ai-novel/shared/types/novel";
 import type { NovelWorkflowCheckpoint } from "@ai-novel/shared/types/novelWorkflow";
-import type { TaskStatus } from "@ai-novel/shared/types/task";
+import type { TaskStatus, TaskUiMessages } from "@ai-novel/shared/types/task";
+import {getWorkflowUiMessage,getWorkflowStageUiMessage} from "@ai-novel/shared/taskUi";
 import { buildWorkflowExplainability, buildWorkflowResumeAction } from "./novelWorkflowExplainability";
 import type { DirectorWorkflowSeedPayload } from "../novel/director/runtime/novelDirectorHelpers";
 import { parseSeedPayload } from "../novel/workflow/novelWorkflow.shared";
@@ -10,19 +11,24 @@ export function buildNovelWorkflowNextActionLabel(
   checkpointType: NovelWorkflowCheckpoint | null,
   executionScopeLabel?: string | null,
   pendingManualRecovery?: boolean | null,
+  uiMessages?: TaskUiMessages,
 ): string | null {
+  const actionMessages: TaskUiMessages = {};
   const resumeAction = buildWorkflowResumeAction(
     status,
     checkpointType,
     executionScopeLabel,
     pendingManualRecovery,
+    actionMessages,
   );
   if (!resumeAction) {
     return null;
   }
   if (status === "waiting_approval" && checkpointType === "chapter_batch_ready") {
+    if(uiMessages)uiMessages.nextActionLabel=getWorkflowUiMessage("action.prepared");
     return "进入已准备章节";
   }
+  if(uiMessages&&actionMessages.resumeAction)uiMessages.nextActionLabel=actionMessages.resumeAction;
   return resumeAction;
 }
 
@@ -60,6 +66,9 @@ export function mapNovelAutoDirectorTaskSummary(
     lastError: row.lastError,
     executionScopeLabel,
   });
+  const uiMessages: TaskUiMessages = {...explainability.uiMessages};
+  const stageMessage=getWorkflowStageUiMessage(row.currentStage);
+  if(stageMessage)uiMessages.currentStage=stageMessage;
   return {
     id: row.id,
     status,
@@ -80,7 +89,9 @@ export function mapNovelAutoDirectorTaskSummary(
       checkpointType,
       executionScopeLabel,
       pendingManualRecovery,
+      uiMessages,
     ),
     updatedAt: row.updatedAt.toISOString(),
+    uiMessages,
   };
 }

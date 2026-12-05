@@ -157,6 +157,7 @@ declare module "electron" {
   }
 
   interface IpcRenderer {
+    sendSync(channel: string, ...args: unknown[]): unknown;
     invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T>;
     send(channel: string, ...args: unknown[]): void;
     on(channel: string, listener: (_event: unknown, ...args: unknown[]) => void): this;

@@ -1,3 +1,4 @@
+import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
 import { createManualWorkflowNovel } from "../application/createManualWorkflowNovel";
 import type { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
@@ -78,6 +79,7 @@ const createNovelSchema = z.object({
   primaryStoryModeId: z.string().trim().optional(),
   secondaryStoryModeId: z.string().trim().optional(),
   worldId: z.string().trim().optional(),
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   writingMode: z.enum(["original", "continuation"]).optional(),
   sourceNovelId: z.string().trim().optional(),
   sourceKnowledgeDocumentId: z.string().trim().optional(),
@@ -111,6 +113,7 @@ const updateNovelSchema = z.object({
   first30ChapterPromise: z.string().trim().nullable().optional(),
   commercialTags: z.array(z.string().trim().min(1).max(20)).max(6).nullable().optional(),
   status: z.enum(["draft", "published"]).optional(),
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   writingMode: z.enum(["original", "continuation"]).optional(),
   sourceNovelId: z.string().trim().nullable().optional(),
   sourceKnowledgeDocumentId: z.string().trim().nullable().optional(),
@@ -144,6 +147,7 @@ const knowledgeBindingsSchema = z.object({
 });
 
 const createResourceRecommendationSchema = z.object({
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   title: z.string().trim().optional(),
   description: z.string().trim().optional(),
   targetAudience: z.string().trim().optional(),

@@ -75,6 +75,8 @@ export class StyleDetectionService {
         styleSignals: signalScan,
       },
       options: {
+        novelId: input.novelId,
+        chapterId: input.chapterId,
         provider: input.provider,
         model: input.model,
         temperature: input.temperature ?? 0.2,

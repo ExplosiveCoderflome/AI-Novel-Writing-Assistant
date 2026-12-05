@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import type {
   WorldBindingSupport,
@@ -18,11 +19,11 @@ import WorldFactionsSection from "./structure/WorldFactionsSection";
 import WorldRelationsSection from "./structure/WorldRelationsSection";
 
 const SECTION_OPTIONS: Array<{ value: WorldStructureSectionKey; label: string }> = [
-  { value: "profile", label: "世界概要" },
-  { value: "rules", label: "规则中心" },
-  { value: "factions", label: "阵营与势力" },
-  { value: "locations", label: "地点与地形" },
-  { value: "relations", label: "关系网络" },
+  { value: "profile", get label(){return uiI18n.t("presentation.worldOverview", {ns: "worlds"});} },
+  { value: "rules", get label(){return uiI18n.t("presentation.ruleCenter", {ns: "worlds"});} },
+  { value: "factions", get label(){return uiI18n.t("presentation.factionsAndOrganizations", {ns: "worlds"});} },
+  { value: "locations", get label(){return uiI18n.t("presentation.locationsAndTerrain", {ns: "worlds"});} },
+  { value: "relations", get label(){return uiI18n.t("presentation.relationshipNetwork", {ns: "worlds"});} },
 ];
 
 function updateArrayItem<T>(items: T[], index: number, nextItem: T): T[] {
@@ -49,6 +50,7 @@ export default function WorldStructureTab(props: {
     bindingSupport: WorldBindingSupport,
   ) => Promise<{ structure: WorldStructuredData; bindingSupport: WorldBindingSupport } | undefined>;
 }) {
+  useUiTranslation("worlds");
   const { initialPayload, savePending, backfillPending, generatePending, onSave, onBackfill, onGenerate } = props;
   const [activeSection, setActiveSection] = useState<WorldStructureSectionKey>("profile");
   const [draftStructure, setDraftStructure] = useState<WorldStructuredData | null>(initialPayload?.structure ?? null);
@@ -82,9 +84,9 @@ export default function WorldStructureTab(props: {
     return (
       <Card>
         <CardHeader>
-          <CardTitle>高级字段维护</CardTitle>
+          <CardTitle>{uiI18n.t("advancedFields", {ns: "worlds"})}</CardTitle>
         </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">正在加载高级结构数据...</CardContent>
+        <CardContent className="text-sm text-muted-foreground">{uiI18n.t("loadingAdvancedStructureData", {ns: "worlds"})}</CardContent>
       </Card>
     );
   }
@@ -92,7 +94,7 @@ export default function WorldStructureTab(props: {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>高级字段维护</CardTitle>
+        <CardTitle>{uiI18n.t("advancedFields", {ns: "worlds"})}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="rounded-md border p-3 space-y-3">
@@ -120,7 +122,7 @@ export default function WorldStructureTab(props: {
               }}
               disabled={backfillPending}
             >
-              {backfillPending ? "提取中..." : hasStructuredData ? "重新从现有设定提取" : "从现有设定提取结构"}
+              {backfillPending ? uiI18n.t("extracting", {ns: "worlds"}) : hasStructuredData ? uiI18n.t("extractAgainFromExistingSettings", {ns: "worlds"}) : uiI18n.t("extractStructureFromExistingSettings", {ns: "worlds"})}
             </Button>
             <Button
               variant="outline"
@@ -133,16 +135,16 @@ export default function WorldStructureTab(props: {
               }}
               disabled={generatePending}
             >
-              {generatePending ? "补全中..." : "AI 补全当前区块"}
+              {generatePending ? uiI18n.t("completing2", {ns: "worlds"}) : uiI18n.t("completeCurrentSectionWithAi", {ns: "worlds"})}
             </Button>
             <Button onClick={() => void onSave(draftStructure, draftBindingSupport)} disabled={savePending}>
-              {savePending ? "保存中..." : "保存结构"}
+              {savePending ? uiI18n.t("savingEllipsis", {ns: "worlds"}) : uiI18n.t("saveStructure", {ns: "worlds"})}
             </Button>
           </div>
         </div>
 
         <div className={activeSection === "profile" ? "rounded-md border p-3 space-y-3" : "hidden"}>
-          <div className="font-medium">世界概要</div>
+          <div className="font-medium">{uiI18n.t("worldSummary", {ns: "worlds"})}</div>
           <Input
             value={draftStructure.profile.identity}
             onChange={(event) =>
@@ -152,7 +154,7 @@ export default function WorldStructureTab(props: {
                   : prev,
               )
             }
-            placeholder="世界身份 / 类型气质"
+            placeholder={uiI18n.t("worldIdentityGenreAtmosphere", {ns: "worlds"})}
           />
           <Input
             value={draftStructure.profile.tone}
@@ -163,7 +165,7 @@ export default function WorldStructureTab(props: {
                   : prev,
               )
             }
-            placeholder="整体调性"
+            placeholder={uiI18n.t("overallTone", {ns: "worlds"})}
           />
           <textarea
             className="min-h-[100px] w-full rounded-md border bg-background p-2 text-sm"
@@ -175,7 +177,7 @@ export default function WorldStructureTab(props: {
                   : prev,
               )
             }
-            placeholder="世界摘要"
+            placeholder={uiI18n.t("worldSummary2", {ns: "worlds"})}
           />
           <textarea
             className="min-h-[80px] w-full rounded-md border bg-background p-2 text-sm"
@@ -187,7 +189,7 @@ export default function WorldStructureTab(props: {
                   : prev,
               )
             }
-            placeholder="核心冲突"
+            placeholder={uiI18n.t("centralConflict", {ns: "worlds"})}
           />
           <Input
             value={draftStructure.profile.themes.join("、")}
@@ -204,13 +206,13 @@ export default function WorldStructureTab(props: {
                   : prev,
               )
             }
-            placeholder="主题关键词，使用顿号或逗号分隔"
+            placeholder={uiI18n.t("themeKeywordsSeparatedByCommas", {ns: "worlds"})}
           />
         </div>
 
         <div className={activeSection === "rules" ? "rounded-md border p-3 space-y-3" : "hidden"}>
           <div className="flex items-center justify-between">
-            <div className="font-medium">规则中心</div>
+            <div className="font-medium">{uiI18n.t("ruleCenter", {ns: "worlds"})}</div>
             <Button
               size="sm"
               variant="outline"
@@ -237,9 +239,7 @@ export default function WorldStructureTab(props: {
                     : prev,
                 )
               }
-            >
-              新增规则
-            </Button>
+            >{uiI18n.t("addRule2", {ns: "worlds"})}</Button>
           </div>
           <textarea
             className="min-h-[80px] w-full rounded-md border bg-background p-2 text-sm"
@@ -251,7 +251,7 @@ export default function WorldStructureTab(props: {
                   : prev,
               )
             }
-            placeholder="世界级规则总结"
+            placeholder={uiI18n.t("worldWideRuleSummary", {ns: "worlds"})}
           />
           {draftStructure.rules.axioms.map((rule, index) => (
             <div key={rule.id || index} className="rounded-md border p-3 space-y-2">
@@ -274,7 +274,7 @@ export default function WorldStructureTab(props: {
                         : prev,
                     )
                   }
-                  placeholder="规则名称"
+                  placeholder={uiI18n.t("ruleName", {ns: "worlds"})}
                 />
                 <Input
                   value={rule.cost}
@@ -294,7 +294,7 @@ export default function WorldStructureTab(props: {
                         : prev,
                     )
                   }
-                  placeholder="代价"
+                  placeholder={uiI18n.t("cost", {ns: "worlds"})}
                 />
               </div>
               <textarea
@@ -316,7 +316,7 @@ export default function WorldStructureTab(props: {
                       : prev,
                   )
                 }
-                placeholder="规则说明"
+                placeholder={uiI18n.t("ruleDescription", {ns: "worlds"})}
               />
               <div className="grid gap-2 md:grid-cols-2">
                 <Input
@@ -337,7 +337,7 @@ export default function WorldStructureTab(props: {
                         : prev,
                     )
                   }
-                  placeholder="边界条件"
+                  placeholder={uiI18n.t("boundaryConditions", {ns: "worlds"})}
                 />
                 <Input
                   value={rule.enforcement}
@@ -357,7 +357,7 @@ export default function WorldStructureTab(props: {
                         : prev,
                     )
                   }
-                  placeholder="约束/执行后果"
+                  placeholder={uiI18n.t("constraintsEnforcementConsequences", {ns: "worlds"})}
                 />
               </div>
             </div>
@@ -375,7 +375,7 @@ export default function WorldStructureTab(props: {
 
         <div className={activeSection === "locations" ? "rounded-md border p-3 space-y-3" : "hidden"}>
           <div className="flex items-center justify-between">
-            <div className="font-medium">地点与地形</div>
+            <div className="font-medium">{uiI18n.t("locationsAndTerrain", {ns: "worlds"})}</div>
             <Button
               size="sm"
               variant="outline"
@@ -402,9 +402,7 @@ export default function WorldStructureTab(props: {
                     : prev,
                 )
               }
-            >
-              新增地点
-            </Button>
+            >{uiI18n.t("addLocation", {ns: "worlds"})}</Button>
           </div>
           {draftStructure.locations.map((location, index) => (
             <div key={location.id || index} className="rounded-md border p-3 space-y-2">
@@ -424,7 +422,7 @@ export default function WorldStructureTab(props: {
                         : prev,
                     )
                   }
-                  placeholder="地点名称"
+                  placeholder={uiI18n.t("locationName", {ns: "worlds"})}
                 />
                 <Input
                   value={location.terrain}
@@ -441,7 +439,7 @@ export default function WorldStructureTab(props: {
                         : prev,
                     )
                   }
-                  placeholder="地形 / 地貌"
+                  placeholder={uiI18n.t("terrainLandforms", {ns: "worlds"})}
                 />
               </div>
               <textarea
@@ -460,7 +458,7 @@ export default function WorldStructureTab(props: {
                       : prev,
                   )
                 }
-                placeholder="地点概述"
+                placeholder={uiI18n.t("locationOverview", {ns: "worlds"})}
               />
               <div className="grid gap-2 md:grid-cols-2">
                 <Input
@@ -478,7 +476,7 @@ export default function WorldStructureTab(props: {
                         : prev,
                     )
                   }
-                  placeholder="叙事功能"
+                  placeholder={uiI18n.t("narrativeFunction", {ns: "worlds"})}
                 />
                 <Input
                   value={location.risk}
@@ -495,7 +493,7 @@ export default function WorldStructureTab(props: {
                         : prev,
                     )
                   }
-                  placeholder="风险"
+                  placeholder={uiI18n.t("typeRisk", {ns: "worlds"})}
                 />
               </div>
               <div className="grid gap-2 md:grid-cols-2">
@@ -514,7 +512,7 @@ export default function WorldStructureTab(props: {
                         : prev,
                     )
                   }
-                  placeholder="进入限制"
+                  placeholder={uiI18n.t("entryRestrictions", {ns: "worlds"})}
                 />
                 <Input
                   value={location.exitCost}
@@ -531,7 +529,7 @@ export default function WorldStructureTab(props: {
                         : prev,
                     )
                   }
-                  placeholder="离开代价"
+                  placeholder={uiI18n.t("costOfLeaving", {ns: "worlds"})}
                 />
               </div>
             </div>

@@ -1,6 +1,7 @@
 import type { Descendant, Value } from "platejs";
 import type { PromptTemplateReferenceCatalog, PromptTemplateReferenceItem } from "@/api/promptWorkbench";
 import { CONTEXT_GROUP_LABELS } from "./promptWorkbenchLabels.ts";
+import { localizeMessage } from "../../i18n/index.ts";
 
 export const PROMPT_TOKEN_ELEMENT_TYPE = "prompt-token";
 export const PROMPT_TOKEN_PARAGRAPH_TYPE = "p";
@@ -63,9 +64,12 @@ export function buildTemplateReferenceMap(
 export function labelTemplateToken(input: {
   kind: PromptTemplateTokenKind;
   key: string;
-  reference?: PromptTemplateReferenceItem;
+  reference?: Pick<PromptTemplateReferenceItem, "label" | "labelUiMessage">;
 }): string {
   const { key, kind, reference } = input;
+  if (reference?.labelUiMessage) {
+    return localizeMessage(reference.labelUiMessage, reference.label);
+  }
   if (kind === "context") {
     return CONTEXT_GROUP_LABELS[key] ?? reference?.label ?? key;
   }
@@ -98,7 +102,7 @@ function createTokenNode(
     kind,
     key,
     token: rawToken,
-    label: labelTemplateToken({ kind, key, reference }),
+    label: reference?.labelUiMessage ? reference.label : labelTemplateToken({ kind, key, reference }),
     description: reference?.description,
     referenceGroup: reference?.group,
     required: reference?.required,
@@ -178,7 +182,7 @@ export function createTemplateTokenNode(
     kind,
     key,
     token: item.token,
-    label: labelTemplateToken({ kind, key, reference: item }),
+    label: item.labelUiMessage ? item.label : labelTemplateToken({ kind, key, reference: item }),
     description: item.description,
     referenceGroup: item.group,
     required: item.required,

@@ -1,0 +1,208 @@
+const {randomUUID} = require('node:crypto');
+const {ModelLedger} = require('./ledger.cjs');
+const {textRequest} = require('./contract.cjs');
+const {ModelAdmission} = require('./admission.cjs');
+const {BrowserBroker,keyRequired} = require('./browserBroker.cjs');
+const {resolveEndpoint,sendPinned} = require('./endpoint.cjs');
+const {responseGuard} = require('./responseGuard.cjs');
+
+function json(res, status, message, code) {
+  if (res.destroyed || res.writableEnded) return;
+  if (res.headersSent) { res.destroy(); return; }
+  res.writeHead(status, {'content-type':'application/json; charset=utf-8','cache-control':'no-store'});
+  res.end(JSON.stringify({error:{message, type:'demo_limit',code}}));
+}
+function upstreamError(status) {
+  if (status === 401 || status === 403) {
+    return {status:502, message:'API Key 未被模型服务接受，请检查 Key 及权限。', code:'DEMO_UPSTREAM_AUTH'};
+  }
+  if (status === 400 || status === 404) {
+    return {status:502, message:'模型服务未接受请求，请核对服务地址、模型名称和请求参数。', code:'DEMO_UPSTREAM_REQUEST'};
+  }
+  if (status === 429) {
+    return {status:429, message:'模型服务已限流，请稍后重试或检查供应商额度。', code:'DEMO_UPSTREAM_ERROR'};
+  }
+  return {status:502, message:'模型服务暂时无法完成请求，请从作品页检查结果后重试。', code:'DEMO_UPSTREAM_ERROR'};
+}
+function usageTokens(value) {
+  const usage = value?.usage;
+  const count = usage?.total_tokens ?? (Number.isFinite(usage?.input_tokens) && Number.isFinite(usage?.output_tokens) ? usage.input_tokens + usage.output_tokens : undefined);
+  return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+function createModelGateway(config, registry, {transport=sendPinned,resolveHost}={}) {
+  const ledger = new ModelLedger(config);
+  const admission = new ModelAdmission(config);
+  async function testConnection(_visitor, profile, apiKey) {
+    const startedAt = Date.now();
+    const controller = new AbortController();
+    const timeoutMs = Math.min(config.modelTimeoutMs ?? 15000, 12000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let key = apiKey;
+    try {
+      const url = profile.baseURL + "/chat/completions";
+      const addresses = await resolveEndpoint(url, resolveHost, controller.signal);
+      const body = JSON.stringify({
+        model: profile.model,
+        messages: [{ role: "user", content: "ping" }],
+        max_tokens: 1,
+        stream: false,
+      });
+      const upstreamPromise = transport(url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "accept-encoding": "identity",
+          authorization: "Bearer " + key,
+        },
+        body,
+        signal: controller.signal,
+        redirect: "error",
+      }, addresses);
+      key = undefined;
+      const upstream = await upstreamPromise;
+      await upstream.body?.cancel().catch(() => {});
+      if (!upstream.ok) {
+        const failure = upstreamError(upstream.status);
+        return { ok: false, status: upstream.status, code: failure.code, error: failure.message };
+      }
+      return { ok: true, latencyMs: Math.max(1, Date.now() - startedAt) };
+    } catch (error) {
+      if (error && (error.statusCode === 400 || error.status === 400)) throw error;
+      const failure = upstreamError(502);
+      return { ok: false, status: 502, code: failure.code, error: failure.message };
+    } finally {
+      key = undefined;
+      clearTimeout(timer);
+    }
+  }
+  const broker = new BrowserBroker(config,registry,resolveHost,{testConnection});
+  const controllers = new Set();
+  const idleWaiters = new Set();
+  let totalActive = 0;
+  let closing = false;
+  let stopPromise;
+  let baseURL;
+  function modelAccess(visitor) {
+    return broker.modelAccess(visitor,baseURL);
+  }
+  async function handler(req, res) {
+    let chargedId;
+    let visitorId;
+    let acquired = false;
+    let releaseSlot;
+    let guard;
+    let clearController;
+    try {
+      if(closing) {json(res,503,'体验服务正在关闭。','DEMO_CLOSING');return;}
+      if (req.method !== 'POST' || !['/internal/model/v1/chat/completions','/internal/model/v1/responses'].includes(req.url)) {
+        json(res,404,'接口不可用。','DEMO_MODEL_ROUTE'); return;
+      }
+      const token = /^Bearer (\S+)$/i.exec(req.headers.authorization || '')?.[1] || '';
+      const record = broker.runtimeTokens.get(token);
+      if (!record) {
+        json(res,401,'体验会话无效或已到期。','DEMO_SESSION_EXPIRED'); return;
+      }
+      visitorId=record.visitorId;
+      broker.active(record);
+      const controller=new AbortController();
+      const abort=()=>{controller.abort(); if(!req.complete)req.destroy();};
+      controllers.add(abort);
+      res.once('close',abort);
+      clearController=()=>{controllers.delete(abort);res.off('close',abort);};
+      releaseSlot=await admission.acquire(visitorId,controller.signal);
+      if(closing||res.destroyed)return;
+      broker.active(record);
+      totalActive++; acquired=true;
+      let size=0; const chunks=[];
+      for await (const chunk of req) {
+        size+=chunk.length;
+        if (size>config.maxRequestBytes) { const error=new Error('本次写作上下文过大。'); error.status=413; throw error; }
+        chunks.push(chunk);
+      }
+      const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const responses=req.url.endsWith('/responses');
+      const {body,output}=textRequest(input,responses,record.profile.model,config.maxOutputTokens);
+      await config.assertModelStorage?.(broker.current(visitorId));
+      const url=record.profile.baseURL+(responses?'/responses':'/chat/completions');
+      const addresses=await resolveEndpoint(url,resolveHost,controller.signal);
+      broker.active(record);
+      const encoded=JSON.stringify(body);
+      let apiKey=await broker.waitForKey(record,controller.signal);
+      let timer;
+      let observed;
+      let received=0;
+      let pending='';
+      try {
+        broker.active(record);
+        if(closing || controller.signal.aborted) throw keyRequired();
+        guard=responseGuard(apiKey);
+        const reservationId=randomUUID();
+        ledger.reserve(reservationId,visitorId,Buffer.byteLength(encoded)+output);
+        chargedId=reservationId;
+        const feedback=record.feedback;
+        timer=setTimeout(()=>{abort();res.destroy();},config.modelTimeoutMs);
+        const upstreamPromise=transport(url,{method:'POST',headers:{'content-type':'application/json',
+          'accept-encoding':'identity',authorization:'Bearer '+apiKey},body:encoded,signal:controller.signal,redirect:'error'},addresses);
+        apiKey=undefined;
+        const upstream=await upstreamPromise.catch(error=>{
+          if(!controller.signal.aborted) broker.recordOutcome(record,feedback,upstreamError(502));
+          throw error;
+        });
+        if(!upstream.ok) {
+          await upstream.body?.cancel().catch(()=>{});
+          const failure=upstreamError(upstream.status);
+          broker.recordOutcome(record, feedback, failure);
+          json(res, failure.status, failure.message, failure.code);
+          return;
+        }
+        const isStream=(upstream.headers.get('content-type')||'').includes('text/event-stream');
+        res.writeHead(upstream.status,{'content-type':isStream?'text/event-stream':'application/json; charset=utf-8','cache-control':'no-store','x-accel-buffering':'no'});
+        for await (const raw of upstream.body || []) {
+          received+=raw.length;
+          if (received>config.maxResponseBytes) throw new Error('Model response limit exceeded.');
+          const chunk=guard.push(raw);
+          if(!chunk.length) continue;
+          if (!res.write(chunk)) await new Promise((resolve,reject)=>{
+            const cleanup=()=>{res.off('drain',drain);res.off('close',closed);controller.signal.removeEventListener('abort',closed);};
+            const drain=()=>{cleanup();resolve();};const closed=()=>{cleanup();reject(new Error('Client closed.'));};
+            res.once('drain',drain);res.once('close',closed);controller.signal.addEventListener('abort',closed,{once:true});
+            if(controller.signal.aborted||res.destroyed)closed();
+          });
+          pending+=Buffer.from(chunk).toString('utf8');
+          if (isStream) {
+            const lines=pending.split('\n'); pending=lines.pop()||'';
+            for (const line of lines) if (line.startsWith('data: ')) {
+              try {const value=JSON.parse(line.slice(6)); observed=usageTokens(value) ?? usageTokens(value.response) ?? observed;} catch {}
+            }
+            if (pending.length>262144) pending='';
+          } else if (pending.length>config.maxResponseBytes) throw new Error('Model response limit exceeded.');
+        }
+        const tail=guard.tail();
+        if (!isStream) {try {observed=usageTokens(JSON.parse(pending+tail.toString('utf8')));} catch {}}
+        broker.recordOutcome(record, feedback, null);
+        res.end(Buffer.from(tail));
+      } finally {
+        apiKey=undefined;clearTimeout(timer);
+        if(chargedId) {ledger.settle(chargedId,observed);chargedId=undefined;}
+      }
+    } catch (error) {
+      if(chargedId) ledger.settle(chargedId,undefined);
+      const status=error.statusCode||error.status;
+      json(res,status||502,status?error.message:'模型连接中断，请从作品页检查已保存结果。',error.code||'DEMO_MODEL_ERROR');
+    } finally {
+      clearController?.(); guard?.dispose();
+      if(acquired) {totalActive--;if(!totalActive)for(const resolve of idleWaiters)resolve();}
+      releaseSlot?.();
+    }
+  }
+  function close() {
+    return stopPromise ??= (async()=>{
+      closing=true;broker.close();admission.close();for(const abort of controllers)abort();
+      if(totalActive)await new Promise(resolve=>idleWaiters.add(resolve));
+      idleWaiters.clear();ledger.close();
+    })();
+  }
+  return {handler,modelAccess,browserHandler:broker.browserHandler.bind(broker),isBusy:id=>admission.busy(id),
+    setAddress:origin=>{baseURL=origin+'/internal/model/v1';},close};
+}
+module.exports={createModelGateway,usageTokens};

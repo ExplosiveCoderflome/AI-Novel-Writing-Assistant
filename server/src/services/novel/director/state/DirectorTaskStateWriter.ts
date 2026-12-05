@@ -70,6 +70,7 @@ function findLaunchContractConflict(
   for (const [key, value] of Object.entries(incoming.launch)) {
     if (key === "legacyContext") continue;
     if (currentLaunch[key] === undefined && allowMissingFields) continue;
+    if (key === "writingLanguage" && allowMissingFields && !current.launch.directorInput) continue;
     if (value !== undefined && stableJson(currentLaunch[key]) !== stableJson(value)) {
       return key;
     }

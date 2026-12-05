@@ -5,6 +5,7 @@ const { loadRuntimeSource } = require("../../novelProduction/sourceHarness.cjs")
 // Exercise the real normalizer without loading unrelated DB or model adapters.
 const chapterCountHelpers = loadRuntimeSource("../director/runtime/novelDirectorHelpers.ts", {
   "node:crypto": require("node:crypto"),
+  "@ai-novel/shared/types/novel": require("@ai-novel/shared/types/novel"),
   "@ai-novel/shared/types/novelDirector": require("@ai-novel/shared/types/novelDirector"),
   "@ai-novel/shared/types/autoDirectorApproval": require("@ai-novel/shared/types/autoDirectorApproval"),
   "@ai-novel/shared/types/directorCompletion": require("@ai-novel/shared/types/directorCompletion"),

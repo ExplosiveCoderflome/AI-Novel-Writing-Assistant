@@ -111,7 +111,7 @@ function buildChapterStateGoal(
     chapterId: snapshot.narrative.currentChapterId,
     chapterOrder: snapshot.narrative.currentChapterOrder,
     summary: snapshot.narrative.currentChapterGoal ?? "advance the current narrative state",
-    targetConflicts: takeTop(snapshot.narrative.openConflicts.map((item) => item.title), 3),
+    targetConflicts: takeTop(snapshot.narrative.openConflicts.map((item) => item.summary?.trim()).filter((item): item is string => Boolean(item)), 3),
     targetRelationships: takeTop(
       snapshot.characters.flatMap((item) => item.relationStageLabels.map((label) => `${item.name}: ${label}`)),
       3,

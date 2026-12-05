@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import {
@@ -42,6 +43,7 @@ interface MobileSiteShellProps {
 }
 
 export default function MobileSiteShell({ children }: MobileSiteShellProps) {
+  useUiTranslation("layout");
   const location = useLocation();
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -69,7 +71,7 @@ export default function MobileSiteShell({ children }: MobileSiteShellProps) {
               <DesktopBrandMark className="h-8 w-8 shrink-0 drop-shadow-none" />
               <div className="min-w-0 leading-tight">
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="min-w-0 truncate text-sm font-semibold">AI 小说创作工作台</span>
+                  <span className="min-w-0 truncate text-sm font-semibold">{uiI18n.t("aiNovelWritingWorkbench", {ns: "layout"})}</span>
                   <AppVersionBadge />
                 </div>
                 <div className="truncate text-[11px] text-muted-foreground">{pageTitle}</div>
@@ -82,8 +84,7 @@ export default function MobileSiteShell({ children }: MobileSiteShellProps) {
             <Button asChild size="sm" className="h-8 px-3">
               <Link to="/novels/auto-director" onClick={() => setMoreOpen(false)}>
                 <Plus className="h-3.5 w-3.5" />
-                开书
-              </Link>
+                {uiI18n.t("startBook", {ns: "layout"})}</Link>
             </Button>
             <Button
               type="button"
@@ -91,7 +92,7 @@ export default function MobileSiteShell({ children }: MobileSiteShellProps) {
               size="icon"
               className="h-8 w-8"
               onClick={() => setMoreOpen((current) => !current)}
-              aria-label={moreOpen ? "关闭更多入口" : "打开更多入口"}
+              aria-label={moreOpen ? uiI18n.t("closeMoreEntries", {ns: "layout"}) : uiI18n.t("openMoreEntries", {ns: "layout"})}
             >
               {moreOpen ? <X className="h-4 w-4" /> : <LayoutGrid className="h-4 w-4" />}
             </Button>
@@ -101,8 +102,8 @@ export default function MobileSiteShell({ children }: MobileSiteShellProps) {
               size="icon"
               className="h-8 w-8"
               onClick={() => setVisualAssetLibraryOpen(true)}
-              aria-label="打开视觉资源库"
-              title="视觉资源库"
+              aria-label={uiI18n.t("openVisualAssetLibrary", {ns: "layout"})}
+              title={uiI18n.t("visualAssetLibrary", {ns: "layout"})}
             >
               <Images className="h-4 w-4" />
             </Button>
@@ -119,8 +120,8 @@ export default function MobileSiteShell({ children }: MobileSiteShellProps) {
           <div className="max-h-full overflow-y-auto rounded-3xl border bg-background p-4 shadow-2xl">
             <div className="mb-3 flex items-center justify-between gap-2">
               <div>
-                <div className="text-base font-semibold">更多入口</div>
-                <div className="text-xs text-muted-foreground">选择要继续处理的工作区。</div>
+                <div className="text-base font-semibold">{uiI18n.t("moreEntries", {ns: "layout"})}</div>
+                <div className="text-xs text-muted-foreground">{uiI18n.t("chooseWorkspaceToContinue", {ns: "layout"})}</div>
               </div>
               <Button type="button" variant="ghost" size="icon" onClick={() => setMoreOpen(false)}>
                 <X className="h-4 w-4" />
@@ -128,7 +129,7 @@ export default function MobileSiteShell({ children }: MobileSiteShellProps) {
             </div>
             <div className="space-y-4">
               {moreNavGroups.map((group) => (
-                <section key={group.title} className="space-y-2">
+                <section key={group.key} className="space-y-2">
                   <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     {group.title}
                   </div>

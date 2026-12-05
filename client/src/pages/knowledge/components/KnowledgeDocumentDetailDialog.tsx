@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import type { KnowledgeDocumentDetail, KnowledgeRecallTestResult } from "@ai-novel/shared/types/knowledge";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +13,7 @@ const PREVIEW_CHAR_LIMIT = 3000;
 const EXPAND_WARN_THRESHOLD = 100_000;
 
 function VersionContentPreview({ content }: { content: string }) {
+  useUiTranslation("knowledge");
   const [expanded, setExpanded] = useState(false);
   const truncated = content.length > PREVIEW_CHAR_LIMIT && !expanded;
   const displayText = truncated ? content.slice(0, PREVIEW_CHAR_LIMIT) : content;
@@ -38,8 +41,8 @@ function VersionContentPreview({ content }: { content: string }) {
           onClick={handleExpand}
         >
           {expanded
-            ? `收起（共 ${content.length.toLocaleString()} 字符）`
-            : `仅显示前 ${PREVIEW_CHAR_LIMIT.toLocaleString()} 字符，点击展开全文（共 ${content.length.toLocaleString()} 字符）`}
+            ? uiI18n.t("collapseCharacterCount", {ns: "knowledge", value1: uiTextValue((content.length.toLocaleString()), "template")})
+            : uiI18n.t("expandFullTextHint", {ns: "knowledge", value1: uiTextValue((PREVIEW_CHAR_LIMIT.toLocaleString()), "template"), value2: uiTextValue((content.length.toLocaleString()), "template")})}
         </button>
       ) : null}
     </div>
@@ -85,19 +88,20 @@ export default function KnowledgeDocumentDetailDialog({
   onActivateVersion,
   activateVersionPending,
 }: KnowledgeDocumentDetailDialogProps) {
+  useUiTranslation("knowledge");
   const isArchived = document?.status === "archived";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <AppDialogContent
         className="max-w-4xl"
-        title={document?.title ?? "知识文档详情"}
+        title={document?.title ?? uiI18n.t("knowledgeDocumentDetails", {ns: "knowledge"})}
         bodyClassName="min-w-0 space-y-4"
       >
           <div className="flex flex-wrap gap-2">
             {isArchived ? (
               <Button variant="outline" onClick={onRestoreDocument} disabled={restorePending}>
-                {restorePending ? "恢复中..." : "恢复启用"}
+                {restorePending ? uiI18n.t("restoringEllipsis", {ns: "knowledge"}) : uiI18n.t("restoreEnable", {ns: "knowledge"})}
               </Button>
             ) : (
               <input
@@ -116,68 +120,56 @@ export default function KnowledgeDocumentDetailDialog({
               />
             )}
             {selectedDocumentId && !isArchived ? (
-              <Button variant="outline" onClick={onReindex}>
-                手动重建索引
-              </Button>
+              <Button variant="outline" onClick={onReindex}>{uiI18n.t("rebuildIndexManually", {ns: "knowledge"})}</Button>
             ) : null}
           </div>
 
           {document ? (
             <>
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge variant="outline">文档状态：{formatStatus(document.status)}</Badge>
-                <Badge variant="outline">索引状态：{formatStatus(isArchived ? "idle" : (document.latestIndexStatus ?? "-"))}</Badge>
+                <Badge variant="outline"><UiText namespace="knowledge" messageKey="documentStatusLabel" values={{value1: (formatStatus(document.status))}} /></Badge>
+                <Badge variant="outline"><UiText namespace="knowledge" messageKey="indexStatusLabel" values={{value1: (formatStatus(isArchived ? "idle" : (document.latestIndexStatus ?? "-")))}} /></Badge>
               </div>
               {document.latestIndexStatus === "failed" && document.latestIndexError ? (
-                <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
-                  索引失败原因：{document.latestIndexError}
-                </div>
+                <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"><UiText namespace="knowledge" messageKey="indexFailureReason" values={{latestIndexError: (document.latestIndexError)}} /></div>
               ) : null}
 
               <Card>
                 <CardHeader>
-                  <CardTitle>召回测试</CardTitle>
+                  <CardTitle>{uiI18n.t("recallTest", {ns: "knowledge"})}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {isArchived ? (
-                    <div className="text-sm text-muted-foreground">
-                      恢复启用并完成索引后，可以测试召回效果。
-                    </div>
+                    <div className="text-sm text-muted-foreground">{uiI18n.t("recallTestAfterIndexHint", {ns: "knowledge"})}</div>
                   ) : document.latestIndexStatus === "succeeded" ? (
                     <>
                       <div className="flex min-w-0 flex-col gap-2 md:flex-row">
                         <Input
                           value={recallQuery}
                           onChange={(event) => onRecallQueryChange(event.target.value)}
-                          placeholder="输入一句问题或片段，测试当前激活版本的召回效果"
+                          placeholder={uiI18n.t("recallTestPlaceholder", {ns: "knowledge"})}
                         />
                         <Button
                           onClick={onRecallTest}
                           disabled={recallPending || !selectedDocumentId || !recallQuery.trim()}
                         >
-                          {recallPending ? "测试中..." : "开始测试"}
+                          {recallPending ? uiI18n.t("testingEllipsis", {ns: "knowledge"}) : uiI18n.t("startTest", {ns: "knowledge"})}
                         </Button>
                       </div>
-                      <div className="text-xs text-muted-foreground">
-                        仅针对当前激活且已建立索引的版本执行召回测试。
-                      </div>
+                      <div className="text-xs text-muted-foreground">{uiI18n.t("recallTestActiveVersionHint", {ns: "knowledge"})}</div>
                       {recallErrorMessage ? (
                         <div className="text-sm text-destructive">{recallErrorMessage}</div>
                       ) : null}
                       {recallResult ? (
                         <div className="min-w-0 space-y-2 overflow-hidden">
                           {recallResult.hits.length === 0 ? (
-                            <div className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-                              当前查询没有召回到任何分块内容。
-                            </div>
+                            <div className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">{uiI18n.t("noRecallChunks", {ns: "knowledge"})}</div>
                           ) : (
                             recallResult.hits.map((hit, index) => (
                               <div key={hit.id} className="min-w-0 max-w-full overflow-hidden rounded-md border p-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="min-w-0 break-all font-medium">
-                                    命中 {index + 1} | {hit.source === "reranked" ? "重排" : hit.source === "vector" ? "向量" : "关键词"} | 分块 #{hit.chunkOrder + 1}
-                                  </div>
-                                  <Badge variant="outline">得分 {hit.score.toFixed(4)}</Badge>
+                                  <div className="min-w-0 break-all font-medium"><UiText namespace="knowledge" messageKey="recallHitSourceSummary" values={{value1: (index + 1), value2: (hit.source === "reranked" ? uiI18n.t("rerankedSource", {ns: "knowledge"}) : hit.source === "vector" ? uiI18n.t("vectorSource", {ns: "knowledge"}) : uiI18n.t("keywordSource", {ns: "knowledge"})), value3: (hit.chunkOrder + 1)}} /></div>
+                                  <Badge variant="outline"><UiText namespace="knowledge" messageKey="scoreLabel" values={{value1: (hit.score.toFixed(4))}} /></Badge>
                                 </div>
                                 {hit.title ? (
                                   <div className="mt-1 break-all text-xs text-muted-foreground">{hit.title}</div>
@@ -197,9 +189,7 @@ export default function KnowledgeDocumentDetailDialog({
                       ) : null}
                     </>
                   ) : (
-                    <div className="text-sm text-muted-foreground">
-                      当前激活版本索引成功后，才可以执行召回测试。
-                    </div>
+                    <div className="text-sm text-muted-foreground">{uiI18n.t("recallTestRequiresIndexHint", {ns: "knowledge"})}</div>
                   )}
                 </CardContent>
               </Card>
@@ -208,12 +198,10 @@ export default function KnowledgeDocumentDetailDialog({
                 {document.versions.map((version) => (
                   <div key={version.id} className="min-w-0 max-w-full overflow-hidden rounded-md border p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="font-medium">版本 v{version.versionNumber}</div>
-                      {version.isActive ? <Badge>当前激活</Badge> : null}
+                      <div className="font-medium"><UiText namespace="knowledge" messageKey="versionLabel" values={{versionNumber: (version.versionNumber)}} /></div>
+                      {version.isActive ? <Badge>{uiI18n.t("currentlyActive", {ns: "knowledge"})}</Badge> : null}
                     </div>
-                    <div className="mt-1 text-xs text-muted-foreground">
-                      字符数 {version.charCount} | {new Date(version.createdAt).toLocaleString()}
-                    </div>
+                    <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="knowledge" messageKey="characterCountAndValue" values={{charCount: (version.charCount), value2: (new Date(version.createdAt).toLocaleString())}} /></div>
                     {!version.isActive && !isArchived ? (
                       <div className="mt-2">
                         <Button
@@ -221,9 +209,7 @@ export default function KnowledgeDocumentDetailDialog({
                           variant="outline"
                           onClick={() => onActivateVersion(version.id)}
                           disabled={activateVersionPending}
-                        >
-                          切换为激活版本
-                        </Button>
+                        >{uiI18n.t("switchToActiveVersion", {ns: "knowledge"})}</Button>
                       </div>
                     ) : null}
                     <VersionContentPreview content={version.content} />
@@ -232,9 +218,7 @@ export default function KnowledgeDocumentDetailDialog({
               </div>
             </>
           ) : (
-            <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-              正在加载文档详情...
-            </div>
+            <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">{uiI18n.t("loadingDocumentDetails", {ns: "knowledge"})}</div>
           )}
       </AppDialogContent>
     </Dialog>

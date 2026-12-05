@@ -1,5 +1,6 @@
 import os from "node:os";
 import path from "node:path";
+import {demoSandboxRoot, isDemoSandbox} from "../platform/deployment/demo/config";
 
 export type AppRuntimeMode = "web" | "desktop";
 
@@ -31,6 +32,7 @@ function resolveDefaultDesktopAppDataDir(): string {
 }
 
 export function resolveAppRuntimeMode(): AppRuntimeMode {
+  if (isDemoSandbox()) return "web";
   return process.env.AI_NOVEL_RUNTIME?.trim().toLowerCase() === "desktop" ? "desktop" : "web";
 }
 
@@ -47,18 +49,21 @@ export function resolveWorkspaceRoot(): string {
 }
 
 export function resolveDataRoot(): string {
+  if (isDemoSandbox()) return path.join(demoSandboxRoot(), "data");
   return resolveAppRuntimeMode() === "desktop"
     ? path.join(resolveAppDataRoot(), "data")
     : resolveServerRoot();
 }
 
 export function resolveLogsRoot(): string {
+  if (isDemoSandbox()) return path.join(demoSandboxRoot(), "logs");
   return resolveAppRuntimeMode() === "desktop"
     ? path.join(resolveAppDataRoot(), "logs")
     : path.join(resolveWorkspaceRoot(), ".logs");
 }
 
 export function resolveGeneratedImagesRoot(): string {
+  if (isDemoSandbox()) return path.join(demoSandboxRoot(), "storage", "generated-images");
   return resolveAppRuntimeMode() === "desktop"
     ? path.join(resolveAppDataRoot(), "storage", "generated-images")
     : path.join(resolveServerRoot(), "storage", "generated-images");

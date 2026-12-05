@@ -1,4 +1,5 @@
 import type { StoryModeProfile } from "@ai-novel/shared/types/storyMode";
+import { BUILT_IN_ENGLISH_STORY_MODE_SEEDS } from "./storyModeSeeds.en";
 
 export interface StoryModeSeedNode {
   id: string;
@@ -628,4 +629,5 @@ export const BUILT_IN_STORY_MODE_SEEDS: StoryModeSeedNode[] = [
       },
     ],
   },
+  ...BUILT_IN_ENGLISH_STORY_MODE_SEEDS,
 ];

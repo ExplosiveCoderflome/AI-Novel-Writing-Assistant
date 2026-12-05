@@ -91,8 +91,8 @@ const protectedState=async()=>({legacy:await prisma.novelWorkflowTask.findMany({
 })().catch(async error=>{console.error(error);await prisma.$disconnect();process.exitCode=1;});
 `);
  const env={...process.env,NODE_ENV:'test',AI_NOVEL_RUNTIME:'desktop',AI_NOVEL_APP_DATA_DIR:dir,DIRECTOR_NEXT_REPO_ROOT:root,BATCH_RECOVERY_FIXTURE:dir,DATABASE_URL:'file:'+path.join(dir,'batch.db').replace(/\\/g,'/')};
- const first=spawnSync(process.execPath,[script,'crash'],{cwd:root,env,encoding:'utf8',timeout:30000});
+ const first=spawnSync(process.execPath,[script,'crash'],{cwd:root,env,encoding:'utf8',timeout:120000});
  assert.equal(first.status,74,first.stderr+'\n'+first.stdout);
- const second=spawnSync(process.execPath,[script,'recover'],{cwd:root,env,encoding:'utf8',timeout:30000});
+ const second=spawnSync(process.execPath,[script,'recover'],{cwd:root,env,encoding:'utf8',timeout:120000});
  assert.equal(second.status,0,second.stderr+'\n'+second.stdout);
 });

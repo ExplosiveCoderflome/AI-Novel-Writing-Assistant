@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { anchorVolumeEmphasis, volumeEmphasisSchema, type AnchoredVolumeEmphasis, type VolumeEmphasisSource } from "@ai-novel/shared/types/director/volumeEmphasis";
+import { isDemoSandbox } from "../../../platform/deployment/demo/config";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { PrismaRunRepository } from "../../../modules/director";
@@ -30,6 +31,7 @@ async function annotateBatch(volumes: VolumeEmphasisSource[], options: PromptExe
     const { output } = await runStructuredPrompt({ asset: volumeSummaryEmphasisPrompt, promptInput: { volumes }, options });
     const result = anchorVolumeEmphasis(volumes, output);
     try {
+      if (isDemoSandbox()) return result;
       await mkdir(dir, { recursive: true });
       const temp = path.join(dir, key + "." + randomUUID() + ".tmp");
       await writeFile(temp, JSON.stringify(output), "utf8");

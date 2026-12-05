@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { ReactNode } from "react";
 
 const paper = "var(--atlas-stock)";
@@ -8,26 +9,31 @@ const proof = "var(--atlas-proof)";
 function Leaf({ x, y, w = 42, h = 50, fill = paper, children }: {
   x: number; y: number; w?: number; h?: number; fill?: string; children?: ReactNode;
 }) {
+  useUiTranslation("promptWorkbench");
   return <g transform={`translate(${x} ${y})`}>
     <rect width={w} height={h} rx="1.5" fill={fill} />{children}
   </g>;
 }
 function Lines({ x = 6, y = 10, w = 28, rows = 4 }: { x?: number; y?: number; w?: number; rows?: number }) {
+  useUiTranslation("promptWorkbench");
   return <g opacity=".63">{Array.from({ length: rows }, (_, i) =>
     <path key={i} d={`M ${x} ${y + i * 6} h ${i === rows - 1 ? w * 0.62 : w}`} />)}</g>;
 }
 function Letter({ x, y, children, size = 13, color = ink }: {
   x: number; y: number; children: ReactNode; size?: number; color?: string;
 }) {
+  useUiTranslation("promptWorkbench");
   return <text x={x} y={y} fill={color} stroke="none" fontFamily="Georgia, 'Songti SC', SimSun, serif" fontSize={size} textAnchor="middle">{children}</text>;
 }
 const tick = <path d="m0 5 5 5L16 -3" fill="none" stroke={proof} strokeWidth="3" />;
 function Folios({ checked = false }: { checked?: boolean }) {
+  useUiTranslation("promptWorkbench");
   return <><Leaf x={55} y={9} fill={tint} /><Leaf x={49} y={14} /><Leaf x={43} y={19}>
     <path d="M6 10h17" strokeWidth="3" /><Lines y={20} /></Leaf>
     {checked && <g transform="translate(90 42)">{tick}</g>}</>;
 }
 function FigureDrawing({ id }: { id: string }) {
+  useUiTranslation("promptWorkbench");
   switch (id) {
     case "idea": return <><g transform="rotate(-6 72 39)"><Leaf x={42} y={14} w={58} h={49}><Lines w={39} y={16} /></Leaf></g>
       <g transform="rotate(32 98 32)"><path d="M94 6h6v41l-3 9-3-9Z" fill={tint} /><path d="M94 12h6m-5 35h4" /></g></>;
@@ -37,7 +43,7 @@ function FigureDrawing({ id }: { id: string }) {
     case "candidates": return <><g transform="rotate(-8 56 40)"><Leaf x={31} y={17} w={43} h={48} fill={tint}><Letter x={11} y={15}>A</Letter><Lines y={24} /></Leaf></g>
       <g transform="rotate(5 97 39)"><Leaf x={78} y={11} w={46} h={52}><Letter x={12} y={17}>B</Letter><Lines y={26} w={32} /></Leaf></g></>;
     case "titles": return <><Leaf x={29} y={13} w={86} h={16} fill={tint}><Lines x={7} y={8} w={66} rows={1} /></Leaf>
-      <Leaf x={39} y={32} w={90} h={20}><Letter x={45} y={15}>书　名</Letter></Leaf><path d="M33 60h72m-72 4h43" opacity=".5" /></>;
+      <Leaf x={39} y={32} w={90} h={20}><Letter x={45} y={15}>{uiI18n.t("flowTitle", {ns: "promptWorkbench"})}</Letter></Leaf><path d="M33 60h72m-72 4h43" opacity=".5" /></>;
     case "choose": return <><Leaf x={44} y={14} w={69} h={52}><path d="M7 0v52M17 16h33m-33 7h24" /></Leaf>
       <path d="M94 12h10v24l-5-4-5 4Z" fill={ink} /><g transform="translate(72 47)">{tick}</g></>;
     case "story": return <><path d="M20 62h119" opacity=".35" /><path d="M22 56c12 0 15-24 29-24s14 16 25 12 20-28 33-28 15 7 25 2" strokeWidth="2.6" />
@@ -61,7 +67,7 @@ function FigureDrawing({ id }: { id: string }) {
     case "sync": return <><Leaf x={28} y={14} w={39}><Lines w={25} /></Leaf><Leaf x={94} y={17} w={40} fill={tint}><Lines w={26} /></Leaf>
       <path d="M58 42h41m-7-7 7 7-7 7" strokeWidth="2.4" /></>;
     case "materials": return <><path d="M26 26h32l6 6h62v29H26Z" fill={tint} /><Leaf x={50} y={10} w={49} h={40}><Lines w={32} /></Leaf><path d="M29 38h106l-10 26H22Z" fill={tint} /></>;
-    case "draft": return <><Leaf x={37} y={12} w={75} h={58}><Letter x={20} y={20} size={15}>章</Letter><Lines x={12} y={30} w={50} /></Leaf>
+    case "draft": return <><Leaf x={37} y={12} w={75} h={58}><Letter x={20} y={20} size={15}>{uiI18n.t("flowChapter", {ns: "promptWorkbench"})}</Letter><Lines x={12} y={30} w={50} /></Leaf>
       <path d="m97 44 25-27 5 5-25 27-9 3Z" fill={tint} /></>;
     case "save": return <Folios checked />;
     case "extract": return <><Leaf x={22} y={18} w={46} h={45}><Lines y={12} /></Leaf><path d="M68 41h12m0-20v39m0-39h20m-20 20h20m-20 19h20" />
@@ -73,6 +79,7 @@ function FigureDrawing({ id }: { id: string }) {
 }
 
 export function ManuscriptFigure({ id }: { id: string }) {
+  useUiTranslation("promptWorkbench");
   return <svg viewBox="0 0 160 80" aria-hidden="true" focusable="false" fill="none" stroke={ink} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
     <FigureDrawing id={id} />
   </svg>;

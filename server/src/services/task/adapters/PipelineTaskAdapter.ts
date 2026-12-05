@@ -8,7 +8,7 @@ import {
   parsePipelinePayload,
 } from "../../novel/pipelineJobState";
 import { NovelWorkflowService } from "../../novel/workflow/NovelWorkflowService";
-import {
+import { getTaskRecordUiMessages,
   buildTaskRecoveryHint,
   isArchivableTaskStatus,
   normalizeFailureSummary,
@@ -98,6 +98,7 @@ export class PipelineTaskAdapter {
         ? normalizeFailureSummary(row.error, "章节流水线失败，但没有记录明确错误。")
         : null,
       recoveryHint: buildTaskRecoveryHint("novel_pipeline", row.status as TaskStatus),
+          uiMessages:getTaskRecordUiMessages("novel_pipeline",row.status as TaskStatus,row.currentStage),
       tokenUsage: toTaskTokenUsageSummary({
         promptTokens: row.promptTokens,
         completionTokens: row.completionTokens,

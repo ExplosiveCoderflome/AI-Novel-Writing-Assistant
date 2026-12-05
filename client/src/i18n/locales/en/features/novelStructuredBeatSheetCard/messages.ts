@@ -1,0 +1,15 @@
+export default {
+  "currentVolumeBeats": "Current volume beats",
+  "reviewTheFocusedBeatThenUseChapterNavigationTo": "Review the focused beat, then use chapter navigation to choose a chapter to refine.",
+  "focusedBeat": "Focused beat",
+  "lengthNumberChapters": "{{length, number}} chapters",
+  "visiblerefinedchaptercountNumberValue2NumberRefined": "{{visibleRefinedChapterCount, number}}/{{value2, number}} refined",
+  "whatThisBeatAdvances": "What this beat advances",
+  "mustDeliverThisBeat": "Must deliver in this beat",
+  "addSpecificPayoffGoalsToThisBeatBeforeContinuing": "Add specific payoff goals to this beat before continuing.",
+  "volumeOverview": "Volume overview",
+  "lengthNumberBeats": "{{length, number}} beats",
+  "refinedchaptercountNumberValue2NumberRefined": "{{refinedChapterCount, number}}/{{value2, number}} refined",
+  "thisVolumeSCorePromise": "This volume’s core promise",
+  "generateABeatSheetForThisVolumeFirst": "Generate a beat sheet for this volume first.",
+} as const;

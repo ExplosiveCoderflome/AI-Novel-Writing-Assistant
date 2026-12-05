@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import ts from 'typescript-legacy';
+import {updateLlmLiveSession} from '../src/lib/llmLive/sessionState.ts';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const snapshot = (preview, seq = 1) => ({ type: 'snapshot', sessions: [{
@@ -85,6 +86,7 @@ function harness(initialFetchMode = 'stream') {
     vm.runInThisContext(`(function(require,exports,fetch,window,document,setTimeout,clearTimeout){${source}\n})`, { filename: sourcePath })(
       id => {
         if (id in imports) return imports[id];
+        if (id === '@/lib/llmLive') return {...load('lib/llmLive/stream'),updateLlmLiveSession};
         if (id.startsWith('@/lib/llmLive/')) return load(id.slice(2));
         throw new Error(`Unexpected dependency: ${id}`);
       }, exports, fetchStream, windowTarget, documentTarget, setTimer, clearTimer,

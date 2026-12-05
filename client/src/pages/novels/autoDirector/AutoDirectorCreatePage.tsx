@@ -1,3 +1,6 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
+import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
   Component,
   useCallback,
@@ -12,8 +15,8 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import type { UnifiedTaskDetail } from "@ai-novel/shared/types/task";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
-import { flattenStoryModeTreeOptions, getStoryModeTree } from "@/api/storyMode";
+import { filterGenreTreeForLanguage, flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
+import { filterStoryModeTreeForLanguage, flattenStoryModeTreeOptions, getStoryModeTree } from "@/api/storyMode";
 import { bootstrapNovelWorkflow } from "@/api/novelWorkflow";
 import { getTaskDetail } from "@/api/tasks";
 import { setNovelCreationExperience } from "@/api/novel";
@@ -23,6 +26,8 @@ import { getMarketCreativeBrief } from "@/api/marketRadar";
 import { createStyleProfileFromBookAnalysis, getStyleProfiles } from "@/api/styleEngine";
 import { generateCreativeCarryoverContract } from "@/api/creativeCarryoverContract";
 import { Button } from "@/components/ui/button";
+import { useCreationSetup } from "@/components/onboarding/CreationSetupContext";
+import { isDemoRouteAvailable, useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import { AppDialogContent, Dialog, DialogClose, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { stripLegacyTaskUrlParams } from "@/lib/legacyTaskUrlParams";
@@ -116,7 +121,11 @@ function getDraftStorage(): Storage | null {
 }
 
 function AutoDirectorCreatePage() {
+  useUiTranslation("novelSetup");
   const navigate = useNavigate();
+  const { requireCreationSetup, openModelSettings } = useCreationSetup();
+  const demo = useDemoSession();
+  const supportsReference = !demo || isDemoRouteAvailable("/book-analysis");
   const [searchParams] = useSearchParams();
   const reducedMotion = useReducedMotion();
   const queryClient = useQueryClient();
@@ -153,7 +162,7 @@ function AutoDirectorCreatePage() {
       : null;
   }, [draftScopeKey, normalizedTaskId]);
   const [basicForm, setBasicForm] = useState(() => patchNovelBasicForm(
-    createDefaultNovelBasicFormState(),
+    createDefaultNovelBasicFormState(initialDraft || normalizedTaskId ? undefined : getLocale()),
     initialDraft?.basicForm ?? {},
   ));
   const [referenceStartOpen, setReferenceStartOpen] = useState(searchParams.get("start") === "reference");
@@ -248,7 +257,7 @@ function AutoDirectorCreatePage() {
         temperature: llm.temperature,
       });
       if (!created.data) {
-        throw new Error("参考写法准备失败。");
+        throw new Error(uiI18n.t("presentation.couldNotPrepareTheReferenceWritingStyle", {ns: "novelSetup"}));
       }
       return created.data;
     },
@@ -258,8 +267,16 @@ function AutoDirectorCreatePage() {
   const resolvedInitialStyleProfileId = initialStyleProfileId || referenceStyleProfileQuery.data?.id || "";
   const genreTree = genreTreeQuery.data?.data ?? [];
   const storyModeTree = storyModeTreeQuery.data?.data ?? [];
-  const genreOptions = flattenGenreTreeOptions(genreTree);
-  const storyModeOptions = flattenStoryModeTreeOptions(storyModeTree);
+  const genreOptions = flattenGenreTreeOptions(
+    filterGenreTreeForLanguage(genreTree, basicForm.writingLanguage, [basicForm.genreId]),
+  );
+  const storyModeOptions = flattenStoryModeTreeOptions(
+    filterStoryModeTreeForLanguage(
+      storyModeTree,
+      basicForm.writingLanguage,
+      [basicForm.primaryStoryModeId, basicForm.secondaryStoryModeId],
+    ),
+  );
   const worldOptions = worldListQuery.data?.data ?? [];
 
   useEffect(() => {
@@ -340,10 +357,11 @@ function AutoDirectorCreatePage() {
         navigate(novelHref, { replace: true });
         return;
       }
-      const seedPayload = (task.meta.seedPayload ?? null) as { basicForm?: Partial<NovelBasicFormState> } | null;
-      if (seedPayload?.basicForm) {
-        setBasicForm((prev) => patchNovelBasicForm(prev, seedPayload.basicForm ?? {}));
-      }
+      const seedPayload = (task.meta.seedPayload ?? null) as { basicForm?: Partial<NovelBasicFormState>; writingLanguage?: unknown } | null;
+      setBasicForm((prev) => patchNovelBasicForm(prev, {
+        ...seedPayload?.basicForm,
+        writingLanguage: normalizeWritingLanguage(seedPayload?.basicForm?.writingLanguage ?? seedPayload?.writingLanguage),
+      }));
       if (task.id && task.id !== normalizedTaskId) {
         replaceTaskId(task.id);
       }
@@ -354,7 +372,7 @@ function AutoDirectorCreatePage() {
       }
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "恢复自动导演任务失败。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotRecoverTheAutoDirectorTask", {ns: "novelSetup"}));
     },
   });
 
@@ -440,12 +458,12 @@ function AutoDirectorCreatePage() {
   const enterSimpleMutation = useMutation({
     mutationFn: () => setNovelCreationExperience(createdNovelId, "simple"),
     onSuccess: () => navigate(`/novels/${createdNovelId}/simple`, { replace: true }),
-    onError: (error) => toast.error(error instanceof Error ? error.message : "进入简易模式失败，请重试。"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotOpenSimpleModeTryAgain", {ns: "novelSetup"})),
   });
   const enterProfessionalMutation = useMutation({
     mutationFn: () => setNovelCreationExperience(createdNovelId, "professional"),
     onSuccess: () => navigate(`/novels/${createdNovelId}/edit`, { replace: true }),
-    onError: (error) => toast.error(error instanceof Error ? error.message : "进入专业模式失败，请重试。"),
+    onError: (error) => toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotOpenProfessionalModeTryAgain", {ns: "novelSetup"})),
   });
 
   useEffect(() => {
@@ -494,10 +512,10 @@ function AutoDirectorCreatePage() {
       postGenerationStyleReviewEnabled: controller.directorBasicForm.postGenerationStyleReviewEnabled,
     }),
     candidates: controller.batches.length > 0
-      ? `已生成 ${controller.batches.length} 批方向候选`
+? uiI18n.t("presentation.generatedBatches", {ns: "novelSetup", quantity: controller.batches.length})
       : controller.hasActiveDirectorTask
-        ? "导演任务进行中"
-        : "等待生成方向候选",
+        ? uiI18n.t("presentation.directorTaskInProgress", {ns: "novelSetup"})
+        : uiI18n.t("presentation.waitingToGenerateDirectionCandidates", {ns: "novelSetup"}),
   }), [
     controller.batches.length,
     controller.directorBasicForm,
@@ -512,7 +530,7 @@ function AutoDirectorCreatePage() {
     selectedGenre?.path,
     selectedStoryMode?.path,
     worldOptions,
-  ]);
+  , uiI18n.resolvedLanguage]);
 
   const markStageCompleted = (stage: AutoDirectorCreateStageKey) => {
     setCompletedStages((prev) => new Set([...prev, stage]));
@@ -534,6 +552,7 @@ function AutoDirectorCreatePage() {
     ));
     try {
       const response = await generateCreativeCarryoverContract({
+        writingLanguage: basicForm.writingLanguage,
         mode: selection.mode,
         bookAnalysisId: selection.bookAnalysisId,
         provider: llm.provider || undefined,
@@ -541,7 +560,7 @@ function AutoDirectorCreatePage() {
         temperature: llm.temperature,
       });
       if (!response.data) {
-        throw new Error(response.error || "创作承接方案生成失败。");
+        throw new Error(response.error || uiI18n.t("presentation.couldNotGenerateTheCreativeCarryoverPlan", {ns: "novelSetup"}));
       }
       if (!isCurrentRequest()) return;
       const result = response.data;
@@ -555,14 +574,14 @@ function AutoDirectorCreatePage() {
         return;
       }
       if (!matchesCreativeCarryoverSource(result.contract, selection.mode, selection.bookAnalysisId)) {
-        setCarryoverPanelState({ kind: "error", message: "承接方案与当前参考作品不一致，请重新生成。", hasPrevious: Boolean(activeCarryoverContract) });
+        setCarryoverPanelState({ kind: "error", message: uiI18n.t("presentation.theCarryoverPlanDoesNotMatchTheSelectedReference", {ns: "novelSetup"}), hasPrevious: Boolean(activeCarryoverContract) });
         return;
       }
       setCarryoverContract(result.contract);
       setCarryoverPanelState({ kind: "ready", contract: result.contract });
     } catch (error) {
       if (!isCurrentRequest()) return;
-      const message = error instanceof Error ? error.message : "创作承接方案生成失败。";
+      const message = error instanceof Error ? error.message : uiI18n.t("presentation.couldNotGenerateTheCreativeCarryoverPlan", {ns: "novelSetup"});
       setCarryoverPanelState({
         kind: "error",
         message,
@@ -571,14 +590,14 @@ function AutoDirectorCreatePage() {
     } finally {
       if (isCurrentRequest()) setCarryoverGeneratingKey(null);
     }
-  }, [activeCarryoverContract, llm.model, llm.provider, llm.temperature]);
+  }, [activeCarryoverContract, basicForm.writingLanguage, llm.model, llm.provider, llm.temperature]);
 
   useEffect(() => {
     if (!showCarryoverPanel || !resolvedCarryoverMode || !resolvedCarryoverAnalysisId) {
       carryoverSelectionRef.current = null;
       return;
     }
-    const requestKey = `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}`;
+    const requestKey = `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`;
     carryoverSelectionRef.current = requestKey;
     if (carryoverRequestedRef.current === requestKey) {
       return;
@@ -591,11 +610,11 @@ function AutoDirectorCreatePage() {
     carryoverRequestedRef.current = requestKey;
     setCarryoverPanelState({ kind: "loading" });
     void generateCarryoverContract({ mode: resolvedCarryoverMode, bookAnalysisId: resolvedCarryoverAnalysisId, key: requestKey });
-  }, [activeCarryoverContract, generateCarryoverContract, resolvedCarryoverAnalysisId, resolvedCarryoverMode, showCarryoverPanel]);
+  }, [activeCarryoverContract, basicForm.writingLanguage, generateCarryoverContract, resolvedCarryoverAnalysisId, resolvedCarryoverMode, showCarryoverPanel]);
 
   const adoptCarryoverContract = async () => {
     if (!activeCarryoverContract
-      || carryoverGeneratingKey === `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}`
+      || carryoverGeneratingKey === `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`
       || isCarryoverAdopting) {
       return;
     }
@@ -612,7 +631,7 @@ function AutoDirectorCreatePage() {
           },
         });
         if (!response.data) {
-          throw new Error(response.error || "保存承接方案失败。");
+          throw new Error(response.error || uiI18n.t("presentation.couldNotSaveTheCarryoverPlan", {ns: "novelSetup"}));
         }
       }
       if (carryoverSelectionRef.current !== selectionKey) return;
@@ -623,7 +642,7 @@ function AutoDirectorCreatePage() {
       }
       setCarryoverDialogOpen(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "保存承接方案失败。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotSaveTheCarryoverPlan", {ns: "novelSetup"}));
     } finally {
       setIsCarryoverAdopting(false);
     }
@@ -634,14 +653,14 @@ function AutoDirectorCreatePage() {
       setCarryoverDialogOpen(true);
       return;
     }
-    if (!controller.canGenerate) {
+    if (!controller.canGenerate || !requireCreationSetup()) {
       return;
     }
     setCompletedStages(completedThrough("model_run"));
     setActiveStage("candidates");
     controller.generateMutation.mutate();
   };
-  const currentCarryoverKey = `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}`;
+  const currentCarryoverKey = `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`;
   const panelBelongsToCurrentSource = !carryoverRequestedRef.current
     || carryoverRequestedRef.current === currentCarryoverKey;
   const readyPanelHasCurrentContract = carryoverPanelState.kind !== "ready"
@@ -655,17 +674,17 @@ function AutoDirectorCreatePage() {
       ? { kind: "loading" }
       : carryoverPanelState;
   const isCarryoverGenerating = carryoverGeneratingKey === currentCarryoverKey;
-  const carryoverModeLabel = resolvedCarryoverMode === "continuation" ? "续写原作" : "参考创作新书";
-  const carryoverTitle = referenceTitle || activeCarryoverContract?.documentTitle || "参考作品";
+  const carryoverModeLabel = resolvedCarryoverMode === "continuation" ? uiI18n.t("presentation.continueTheOriginalWork", {ns: "novelSetup"}) : uiI18n.t("presentation.createANewNovelFromAReference", {ns: "novelSetup"});
+  const carryoverTitle = referenceTitle || activeCarryoverContract?.documentTitle || uiI18n.t("presentation.referenceWork", {ns: "novelSetup"});
   const carryoverStatus = isCarryoverGenerating || visibleCarryoverPanelState.kind === "loading"
-    ? "AI 正在整理方案，你可以先完善开书想法。"
+    ? uiI18n.t("presentation.aiIsPreparingThePlanYouCanRefineYour", {ns: "novelSetup"})
     : visibleCarryoverPanelState.kind === "insufficient"
-      ? "拆书材料不足，请查看需要补齐的结论。"
+      ? uiI18n.t("presentation.moreBookAnalysisMaterialIsNeededReviewTheMissing", {ns: "novelSetup"})
       : visibleCarryoverPanelState.kind === "error"
-        ? activeCarryoverContract ? "新方案生成失败，可查看并采用保留的方案。" : "方案生成失败，可打开后重试。"
+        ? activeCarryoverContract ? uiI18n.t("presentation.theNewPlanCouldNotBeGeneratedReviewOr", {ns: "novelSetup"}) : uiI18n.t("presentation.thePlanCouldNotBeGeneratedOpenItTo", {ns: "novelSetup"})
         : activeCarryoverContract?.adopted
-          ? "方案已采用，将用于后续故事规划。"
-          : "方案已准备好，查看并采用后即可生成整书方向。";
+          ? uiI18n.t("presentation.planAdoptedForFutureStoryPlanning", {ns: "novelSetup"})
+          : uiI18n.t("presentation.reviewAndAdoptThePreparedPlanToGenerateNovel", {ns: "novelSetup"});
   const regenerateCarryoverContract = () => {
     if (!resolvedCarryoverMode || !resolvedCarryoverAnalysisId || isCarryoverGenerating || isCarryoverAdopting) return;
     void generateCarryoverContract({
@@ -684,7 +703,7 @@ function AutoDirectorCreatePage() {
       </div>
       <DialogTrigger asChild>
         <Button type="button" variant="secondary" size="sm" className="shrink-0 self-start sm:self-auto">
-          {activeCarryoverContract?.adopted ? "查看已采用方案" : "查看创作方案"}
+          {activeCarryoverContract?.adopted ? uiI18n.t("viewAdoptedPlan", {ns: "novelSetup"}) : uiI18n.t("viewCreationPlan", {ns: "novelSetup"})}
         </Button>
       </DialogTrigger>
     </div>
@@ -695,6 +714,11 @@ function AutoDirectorCreatePage() {
       return (
         <StageIdea
           referenceContext={carryoverEntry}
+          writingLanguage={basicForm.writingLanguage}
+          onWritingLanguageChange={writingLanguage => {
+            setBasicForm(prev => patchNovelBasicForm(prev, { writingLanguage }));
+            setCarryoverContract(current => current?.adopted ? current : null);
+          }}
           idea={controller.idea}
           onIdeaChange={controller.setIdea}
           ideaInspirations={controller.ideaInspirations}
@@ -710,19 +734,21 @@ function AutoDirectorCreatePage() {
             setActiveStage("basic");
           }}
           onQuickGenerate={startGenerate}
+          generationDisabledReasons={controller.generationDisabledReasons}
+          onRetryVersions={controller.directorVersionsError ? controller.retryDirectorVersions : undefined}
           canContinue={controller.idea.trim().length > 0}
           isGenerating={controller.generateMutation.isPending}
           genreTree={genreTree}
           storyModeTree={storyModeTree}
           selectedGenreId={controller.directorBasicForm.genreId}
           selectedGenreLabel={selectedGenre
-            ? `故事类型：${selectedGenre.path}`
-            : controller.directorBasicForm.genreId ? "故事类型：选择已失效" : ""}
+? uiI18n.t("presentation.genreSelection", {ns: "novelSetup", name: selectedGenre.path})
+            : controller.directorBasicForm.genreId ? uiI18n.t("presentation.genreSelectionUnavailable", {ns: "novelSetup"}) : ""}
           selectedGenreSource={selectedGenreSource}
           selectedStoryModeId={controller.directorBasicForm.primaryStoryModeId}
           selectedStoryModeLabel={selectedStoryMode
-            ? `推进方式：${selectedStoryMode.path}`
-            : controller.directorBasicForm.primaryStoryModeId ? "推进方式：选择已失效" : ""}
+? uiI18n.t("presentation.storyModeSelection", {ns: "novelSetup", name: selectedStoryMode.path})
+            : controller.directorBasicForm.primaryStoryModeId ? uiI18n.t("presentation.progressionModeSelectionUnavailable", {ns: "novelSetup"}) : ""}
           selectedStoryModeSource={selectedStoryModeSource}
           genreLoading={genreTreeQuery.isPending}
           genreError={genreTreeQuery.isError}
@@ -815,27 +841,27 @@ function AutoDirectorCreatePage() {
 
   const creationContent = (
     <div className={`mx-auto space-y-4 px-3 py-4 sm:px-4 ${showCandidateWorkspace ? "w-full lg:pl-0" : "max-w-6xl lg:px-0"}`}>
-      <ReferenceNovelStartDialog open={referenceStartOpen} onOpenChange={setReferenceStartOpen} />
+      {supportsReference && <ReferenceNovelStartDialog open={referenceStartOpen} onOpenChange={setReferenceStartOpen} />}
       {showCarryoverPanel ? (
         <AppDialogContent
-          title="创作承接方案"
-          description="查看参考作品如何延续到你的故事，采用后继续完成开书设置。"
+          title={uiI18n.t("creationCarryoverPlan", {ns: "novelSetup"})}
+          description={uiI18n.t("carryoverPlanDescription", {ns: "novelSetup"})}
           className="max-w-5xl"
           footerClassName="flex-row flex-wrap items-center gap-2 sm:space-x-0"
           footer={(
             <>
               <DialogClose asChild>
-                <Button type="button" variant="secondary" className="mr-auto">返回开书设置</Button>
+                <Button type="button" variant="secondary" className="mr-auto">{uiI18n.t("backToBookSetup", {ns: "novelSetup"})}</Button>
               </DialogClose>
               {visibleCarryoverPanelState.kind === "ready" ? (
                 <Button type="button" variant="ghost" onClick={regenerateCarryoverContract} disabled={isCarryoverGenerating || isCarryoverAdopting}>
-                  {isCarryoverGenerating ? "正在生成…" : "重新生成"}
+                  {isCarryoverGenerating ? uiI18n.t("generatingEllipsis", {ns: "novelSetup"}) : uiI18n.t("regenerate", {ns: "novelSetup"})}
                 </Button>
               ) : null}
               {activeCarryoverContract && !activeCarryoverContract.adopted
                 && (visibleCarryoverPanelState.kind === "ready" || visibleCarryoverPanelState.kind === "error") ? (
                 <Button type="button" onClick={() => void adoptCarryoverContract()} disabled={isCarryoverGenerating || isCarryoverAdopting}>
-                  {isCarryoverAdopting ? "正在采用…" : "采用推荐方案"}
+                  {isCarryoverAdopting ? uiI18n.t("adoptingEllipsis", {ns: "novelSetup"}) : uiI18n.t("adoptRecommendedPlan", {ns: "novelSetup"})}
                 </Button>
               ) : null}
             </>
@@ -852,39 +878,37 @@ function AutoDirectorCreatePage() {
         />
         <div className="mt-5 border-t border-border/60 pt-4 text-xs leading-5 text-muted-foreground">
           {referenceStyleProfileQuery.isFetching
-            ? "参考写法正在后台准备，不影响继续设置。"
+            ? uiI18n.t("referenceStylePreparing", {ns: "novelSetup"})
             : referenceStyleProfileQuery.isError
-              ? "拆书结论已带入；参考写法暂未完成，可继续开书并稍后补充。"
+              ? uiI18n.t("bookAnalysisPartial", {ns: "novelSetup"})
               : resolvedInitialStyleProfileId
-                ? "参考写法会随项目进入后续正文生成。"
-                : "拆书结论已带入，可以继续设置。"}
+                ? uiI18n.t("referenceStyleFollowsProject", {ns: "novelSetup"})
+                : uiI18n.t("bookAnalysisIncluded", {ns: "novelSetup"})}
         </div>
         </AppDialogContent>
       ) : null}
       {showSummaryBar ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <div className="text-2xl font-semibold tracking-normal text-foreground">AI 自动导演创建</div>
-            <div className="mt-1 text-sm leading-6 text-muted-foreground">
-              从一个起始想法开始，AI 会持续准备创作资源；项目建立后即可打开查看已完成成果。
-            </div>
+            <div className="text-2xl font-semibold tracking-normal text-foreground">{uiI18n.t("aiDirectorCreateTitle", {ns: "novelSetup"})}</div>
+            <div className="mt-1 text-sm leading-6 text-muted-foreground">{uiI18n.t("aiDirectorCreateDescription", {ns: "novelSetup"})}</div>
           </div>
           <div className="flex flex-wrap items-end gap-3 sm:justify-end">
               {createdNovelId && isProductionExperienceChoicePending(controller.directorTask) ? (
                 <div className="space-y-1.5">
-                  <div className="text-xs font-medium text-muted-foreground">选择创作界面</div>
-                  <div className="flex items-center gap-1 rounded-lg bg-muted/55 p-1" role="group" aria-label="选择创作模式">
+                  <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("selectCreationInterface", {ns: "novelSetup"})}</div>
+                  <div className="flex items-center gap-1 rounded-lg bg-muted/55 p-1" role="group" aria-label={uiI18n.t("selectCreationMode", {ns: "novelSetup"})}>
                     <Button type="button" size="sm" variant="secondary" disabled={enterSimpleMutation.isPending} onClick={() => enterSimpleMutation.mutate()}>
-                      {enterSimpleMutation.isPending ? "正在打开…" : "简易模式"}
+                      {enterSimpleMutation.isPending ? uiI18n.t("openingEllipsis", {ns: "novelSetup"}) : uiI18n.t("simpleMode", {ns: "novelSetup"})}
                     </Button>
                     <Button type="button" size="sm" variant="secondary" disabled={enterProfessionalMutation.isPending} onClick={() => enterProfessionalMutation.mutate()}>
-                      {enterProfessionalMutation.isPending ? "正在打开…" : "专业模式"}
+                      {enterProfessionalMutation.isPending ? uiI18n.t("openingEllipsis", {ns: "novelSetup"}) : uiI18n.t("professionalMode", {ns: "novelSetup"})}
                     </Button>
                   </div>
               </div>
             ) : null}
             <Button type="button" size="sm" variant="ghost" asChild>
-              <Link to="/novels/create">手动创建</Link>
+              <Link to="/novels/create">{uiI18n.t("manualCreate", {ns: "novelSetup"})}</Link>
             </Button>
           </div>
         </div>
@@ -916,9 +940,7 @@ function AutoDirectorCreatePage() {
       {activeStage !== "idea" ? carryoverEntry : null}
 
       {restoreWorkflowMutation.isPending && normalizedTaskId ? (
-        <div className="rounded-lg bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
-          正在恢复自动导演现场。
-        </div>
+        <div className="rounded-lg bg-muted/20 px-4 py-3 text-sm text-muted-foreground">{uiI18n.t("restoringDirectorSession", {ns: "novelSetup"})}</div>
       ) : null}
 
       {marketBriefId ? (
@@ -927,19 +949,16 @@ function AutoDirectorCreatePage() {
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                 <span className="h-2 w-2 rounded-full bg-primary" aria-hidden="true" />
-                雷达开书参考
-                {marketBriefQuery.data?.data?.selectedSignals.length ? (
-                  <span className="font-normal text-muted-foreground">
-                    {marketBriefQuery.data.data.selectedSignals.length} 项信号
-                  </span>
+                {uiI18n.t("radarBookReference", {ns: "novelSetup"})}{marketBriefQuery.data?.data?.selectedSignals.length ? (
+                  <span className="font-normal text-muted-foreground"><UiText namespace="novelSetup" messageKey="signalCount" values={{length: (marketBriefQuery.data.data.selectedSignals.length)}} /></span>
                 ) : null}
               </div>
               <p className="mt-1 max-w-4xl text-sm leading-6 text-muted-foreground">
-                {marketBriefQuery.data?.data?.summary || (marketBriefQuery.isPending ? "正在读取市场创作简报。" : "市场简报暂时无法读取，仍可继续按你的想法开书。")}
+                {marketBriefQuery.data?.data?.summary || (marketBriefQuery.isPending ? uiI18n.t("readingMarketBrief", {ns: "novelSetup"}) : uiI18n.t("marketBriefUnavailable", {ns: "novelSetup"}))}
               </p>
             </div>
             <Button type="button" variant="ghost" size="sm" className="shrink-0" asChild>
-              <Link to="/market-radar">调整雷达信号</Link>
+              <Link to="/market-radar">{uiI18n.t("adjustRadarSignals", {ns: "novelSetup"})}</Link>
             </Button>
           </div>
 
@@ -956,63 +975,59 @@ function AutoDirectorCreatePage() {
           {marketBriefQuery.data?.data?.creativeSeed ? (
             <div className="mt-4 grid gap-4 border-t border-border/50 pt-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.35fr)]">
               <div className="min-w-0">
-                <div className="text-xs font-medium text-muted-foreground">金手指 / 核心优势</div>
+                <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("coreAdvantage", {ns: "novelSetup"})}</div>
                 <p className="mt-1 line-clamp-2 text-sm leading-6 text-foreground">
                   {marketBriefQuery.data.data.creativeSeed.coreAdvantage}
                 </p>
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-medium text-muted-foreground">开书思路</div>
+                <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("openingIdea", {ns: "novelSetup"})}</div>
                 <p className="mt-1 line-clamp-2 text-sm leading-6 text-foreground">
                   {marketBriefQuery.data.data.creativeSeed.openingIdea}
                 </p>
               </div>
               <details className="lg:col-span-2">
-                <summary className="w-fit cursor-pointer list-none text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-                  查看完整雷达设定
-                </summary>
+                <summary className="w-fit cursor-pointer list-none text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">{uiI18n.t("viewFullRadarSettings", {ns: "novelSetup"})}</summary>
                 <div className="mt-3 grid gap-4 text-sm leading-6 sm:grid-cols-2">
                   <div>
-                    <div className="text-xs text-muted-foreground">完整核心优势</div>
+                    <div className="text-xs text-muted-foreground">{uiI18n.t("fullCoreAdvantage", {ns: "novelSetup"})}</div>
                     <p className="mt-1 text-foreground">{marketBriefQuery.data.data.creativeSeed.coreAdvantage}</p>
                   </div>
                   <div>
-                    <div className="text-xs text-muted-foreground">完整开书思路</div>
+                    <div className="text-xs text-muted-foreground">{uiI18n.t("fullOpeningIdea", {ns: "novelSetup"})}</div>
                     <p className="mt-1 text-foreground">{marketBriefQuery.data.data.creativeSeed.openingIdea}</p>
                   </div>
                   <div>
-                    <div className="text-xs text-muted-foreground">核心卖点</div>
+                    <div className="text-xs text-muted-foreground">{uiI18n.t("coreSellingPoint", {ns: "novelSetup"})}</div>
                     <p className="mt-1 text-foreground">{marketBriefQuery.data.data.creativeSeed.bookSellingPoint}</p>
                   </div>
                   <div>
-                    <div className="text-xs text-muted-foreground">前 30 章承诺</div>
+                    <div className="text-xs text-muted-foreground">{uiI18n.t("first30ChapterPromise", {ns: "novelSetup"})}</div>
                     <p className="mt-1 text-foreground">{marketBriefQuery.data.data.creativeSeed.first30ChapterPromise}</p>
                   </div>
                 </div>
               </details>
             </div>
           ) : marketBriefQuery.data?.data ? (
-            <div className="mt-3 text-sm leading-6 text-amber-700 dark:text-amber-300">
-              这份简报缺少完整开书思路，请返回雷达重新确认信号。
-            </div>
+            <div className="mt-3 text-sm leading-6 text-amber-700 dark:text-amber-300">{uiI18n.t("briefMissingOpeningIdea", {ns: "novelSetup"})}</div>
           ) : null}
 
           {marketProductionFoundation ? (
             <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
-              <span><span className="text-foreground">题材基底</span> {marketProductionFoundation.genre.path}</span>
-              <span><span className="text-foreground">主要推进</span> {marketProductionFoundation.primaryStoryMode.path}</span>
+              <span><span className="text-foreground">{uiI18n.t("genreFoundation", {ns: "novelSetup"})}</span> {marketProductionFoundation.genre.path}</span>
+              <span><span className="text-foreground">{uiI18n.t("primaryProgression", {ns: "novelSetup"})}</span> {marketProductionFoundation.primaryStoryMode.path}</span>
               {marketProductionFoundation.secondaryStoryMode ? (
-                <span><span className="text-foreground">辅助推进</span> {marketProductionFoundation.secondaryStoryMode.path}</span>
+                <span><span className="text-foreground">{uiI18n.t("secondaryProgression", {ns: "novelSetup"})}</span> {marketProductionFoundation.secondaryStoryMode.path}</span>
               ) : null}
             </div>
           ) : null}
         </section>
-      ) : activeStage === "idea" && !showCarryoverPanel ? (
+      ) : supportsReference && activeStage === "idea" && !showCarryoverPanel ? (
         <div className="flex flex-col gap-3 rounded-xl bg-muted/35 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-          <span className="text-muted-foreground">也可以从一部参考小说或近期热门方向开始。</span>
+          <span className="text-muted-foreground">{uiI18n.t("startFromReferenceHint", {ns: "novelSetup"})}</span>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="secondary" size="sm" onClick={() => setReferenceStartOpen(true)}>照着一本书写</Button>
-            <Button type="button" variant="outline" size="sm" asChild><Link to="/market-radar">参考热门题材</Link></Button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setReferenceStartOpen(true)}>{uiI18n.t("writeFromBook", {ns: "novelSetup"})}</Button>
+            <Button type="button" variant="outline" size="sm" asChild><Link to="/market-radar">{uiI18n.t("referenceTrendingGenres", {ns: "novelSetup"})}</Link></Button>
           </div>
         </div>
       ) : null}
@@ -1025,6 +1040,12 @@ function AutoDirectorCreatePage() {
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
           transition={{ duration: reducedMotion ? 0 : 0.18 }}
         >
+          {activeStage === "candidates" && controller.dialogMode === "execution_failed" && (
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" onClick={openModelSettings}>{uiI18n.t("checkModelConnection", {ns: "novelSetup"})}</Button>
+              {!controller.workflowTaskId && <Button type="button" onClick={startGenerate} disabled={!controller.canGenerate}>{uiI18n.t("regenerateStoryDirections", {ns: "novelSetup"})}</Button>}
+            </div>
+          )}
           {renderStage()}
         </motion.div>
       </AnimatePresence>
@@ -1075,13 +1096,9 @@ class AutoDirectorCreateErrorBoundary extends Component<
     return (
       <div className="flex min-h-[60vh] items-center justify-center px-4 py-12">
         <div className="w-full max-w-lg text-center">
-          <h1 className="text-2xl font-semibold text-foreground">创建页遇到问题</h1>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            重新加载后，系统会尝试恢复保存在本机的开书草稿；已创建的任务和小说不会受影响。
-          </p>
-          <Button type="button" className="mt-6" onClick={() => window.location.reload()}>
-            重新加载创建页
-          </Button>
+          <h1 className="text-2xl font-semibold text-foreground">{uiI18n.t("theCreationPageEncounteredAProblem", {ns: "novelSetup"})}</h1>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">{uiI18n.t("reloadToRestoreTheCreationDraftSavedOnThis", {ns: "novelSetup"})}</p>
+          <Button type="button" className="mt-6" onClick={() => window.location.reload()}>{uiI18n.t("reloadCreationPage", {ns: "novelSetup"})}</Button>
         </div>
       </div>
     );
@@ -1089,6 +1106,7 @@ class AutoDirectorCreateErrorBoundary extends Component<
 }
 
 export default function AutoDirectorCreateRoute() {
+  useUiTranslation("novelSetup");
   const [searchParams] = useSearchParams();
   const scopeKey = buildAutoDirectorCreateDraftScope({
     marketBriefId: searchParams.get("marketBriefId") ?? "",

@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import {readWorldAnswerIntegration, type WorldDeepeningQuestion} from "@ai-novel/shared/types/world";
 import { Button } from "@/components/ui/button";
@@ -22,6 +24,7 @@ export function collectWorldAnswerDrafts(questions: WorldDeepeningQuestion[], dr
 }
 
 export default function WorldDeepeningTab(props: WorldDeepeningTabProps) {
+  useUiTranslation("worlds");
   const {
     questions,
     answerDrafts,
@@ -51,19 +54,17 @@ export default function WorldDeepeningTab(props: WorldDeepeningTabProps) {
   return (
     <section className="space-y-6">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight">补齐关键设定</h2>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">AI 会从手册中找出最影响故事成立的空白，你只需选择方向或用一句话回答。</p>
+          <h2 className="text-xl font-semibold tracking-tight">{uiI18n.t("fillKeyWorldDetails", {ns: "worlds"})}</h2>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">{uiI18n.t("aiFindsTheGapsThatMatterMostToThe", {ns: "worlds"})}</p>
         </div>
 
         <div className="flex flex-col gap-4 rounded-3xl bg-primary/[0.055] p-5 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <div className="font-medium">寻找下一批关键问题</div>
-            <div className="mt-1 text-xs leading-5 text-muted-foreground">
-              每次只聚焦少量高影响问题，回答会整合进规则、势力、地点或冲突设定。
-            </div>
+            <div className="font-medium">{uiI18n.t("findTheNextKeyQuestions", {ns: "worlds"})}</div>
+            <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("focusOnAFewHighImpactQuestionsAtA", {ns: "worlds"})}</div>
           </div>
           <Button className="shrink-0 rounded-full" onClick={onGenerate} disabled={generatePending}>
-            {generatePending ? "生成中..." : "生成补齐问题"}
+            {generatePending ? uiI18n.t("generatingStatus_51d362", {ns: "worlds"}) : uiI18n.t("generateQuestions", {ns: "worlds"})}
           </Button>
         </div>
 
@@ -71,7 +72,7 @@ export default function WorldDeepeningTab(props: WorldDeepeningTabProps) {
           <div className="grid gap-4 lg:grid-cols-[250px_minmax(0,1fr)]">
             <div className="space-y-2 rounded-3xl bg-muted/20 p-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="px-2 text-sm font-medium">待补问题</div>
+                <div className="px-2 text-sm font-medium">{uiI18n.t("questionsToAnswer", {ns: "worlds"})}</div>
                 <div className="text-xs text-muted-foreground">{answeredCount}/{questions.length}</div>
               </div>
               {questions.map((question, index) => {
@@ -90,9 +91,9 @@ export default function WorldDeepeningTab(props: WorldDeepeningTabProps) {
                     onClick={() => setActiveQuestionId(question.id)}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-foreground">问题 {index + 1}</span>
+                      <span className="font-medium text-foreground"><UiText namespace="worlds" messageKey="question" values={{value1: (index + 1)}} /></span>
                       <span className={answered ? "text-xs text-primary" : "text-xs text-muted-foreground"}>
-                        {integrated ? "已整合" : answered ? "待整合" : "待回答"}
+                        {integrated ? uiI18n.t("integrated", {ns: "worlds"}) : answered ? uiI18n.t("readyToIntegrate", {ns: "worlds"}) : uiI18n.t("unanswered", {ns: "worlds"})}
                       </span>
                     </div>
                     <div className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">
@@ -107,17 +108,15 @@ export default function WorldDeepeningTab(props: WorldDeepeningTabProps) {
               <div className="space-y-4 rounded-3xl bg-muted/20 p-5">
                 <div>
                   <div className="text-sm font-medium text-foreground">{activeQuestion.question}</div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    这条回答会用于补齐世界手册。
-                  </div>
+                  <div className="mt-1 text-xs text-muted-foreground">{uiI18n.t("thisAnswerHelpsCompleteTheWorldHandbook", {ns: "worlds"})}</div>
                 </div>
                 {activeIntegration ? <div role="status" className="rounded-2xl bg-primary/5 p-3 text-sm leading-6">
-                  <div className="font-medium">手册整合结果</div>
+                  <div className="font-medium">{uiI18n.t("handbookIntegrationResult", {ns: "worlds"})}</div>
                   <p>{activeIntegration.summary}</p>
-                </div> : activeQuestion.answer ? <p className="text-sm text-muted-foreground">回答已保存，可提交整合到世界手册。</p> : null}
+                </div> : activeQuestion.answer ? <p className="text-sm text-muted-foreground">{uiI18n.t("yourAnswerIsSavedSubmitItToIntegrateIt", {ns: "worlds"})}</p> : null}
                 {activeQuickOptions.length > 0 ? (
                   <div className="space-y-2">
-                    <div className="text-xs text-muted-foreground">可直接采用的回答方向</div>
+                    <div className="text-xs text-muted-foreground">{uiI18n.t("suggestedAnswers", {ns: "worlds"})}</div>
                     <div className="flex flex-wrap gap-2">
                       {activeQuickOptions.map((option) => (
                         <Button
@@ -135,9 +134,7 @@ export default function WorldDeepeningTab(props: WorldDeepeningTabProps) {
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-2xl bg-muted/20 p-3 text-xs text-muted-foreground">
-                    可以直接写你的设定答案，也可以先用一句话描述方向。
-                  </div>
+                  <div className="rounded-2xl bg-muted/20 p-3 text-xs text-muted-foreground">{uiI18n.t("writeYourSettingDirectlyOrDescribeADirectionIn", {ns: "worlds"})}</div>
                 )}
                 <textarea
                   className="min-h-[120px] w-full rounded-2xl border border-border/45 bg-background/80 p-3 text-sm leading-6"
@@ -145,15 +142,15 @@ export default function WorldDeepeningTab(props: WorldDeepeningTabProps) {
                   onChange={(event) =>
                     setAnswerDrafts((prev) => ({ ...prev, [activeQuestion.id]: event.target.value }))
                   }
-                  placeholder="填写这条设定补充"
+                  placeholder={uiI18n.t("addThisSettingDetail", {ns: "worlds"})}
                 />
               </div>
             ) : null}
           </div>
         ) : (
           <div className="flex min-h-48 flex-col items-center justify-center rounded-3xl bg-muted/20 px-6 text-center">
-            <div className="font-medium">等待发现世界中的关键空白</div>
-            <div className="mt-1 text-sm text-muted-foreground">生成问题后，可以逐条选择建议方向或补充自己的设定。</div>
+            <div className="font-medium">{uiI18n.t("findTheWorldSKeyGaps", {ns: "worlds"})}</div>
+            <div className="mt-1 text-sm text-muted-foreground">{uiI18n.t("generateQuestionsThenChooseSuggestedAnswersOrAddYour", {ns: "worlds"})}</div>
           </div>
         )}
         <div className="flex justify-end">
@@ -162,7 +159,7 @@ export default function WorldDeepeningTab(props: WorldDeepeningTabProps) {
             onClick={onSubmit}
             disabled={submitPending || answeredCount === 0 || questions.length === 0}
           >
-            {submitPending ? "整合中..." : "提交并整合回答"}
+            {submitPending ? uiI18n.t("integrating", {ns: "worlds"}) : uiI18n.t("submitAndIntegrateAnswers", {ns: "worlds"})}
           </Button>
         </div>
     </section>

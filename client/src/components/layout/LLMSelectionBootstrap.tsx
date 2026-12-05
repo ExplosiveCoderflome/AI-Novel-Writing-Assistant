@@ -4,8 +4,14 @@ import { getAPIKeySettings, getLLMSelectionSetting, saveLLMSelectionSetting } fr
 import { queryKeys } from "@/api/queryKeys";
 import { resolvePreferredLLMSelection } from "@/lib/llmSelection";
 import { useLLMStore } from "@/store/llmStore";
+import { useDemoModel } from "./demo/useDemoModelConnection";
 
 export default function LLMSelectionBootstrap() {
+  const demo = useDemoModel();
+  return demo ? null : <StandardLLMSelectionBootstrap />;
+}
+
+function StandardLLMSelectionBootstrap() {
   const store = useLLMStore();
   const queryClient = useQueryClient();
   const [apiKeyQueryEnabled, setApiKeyQueryEnabled] = useState(false);

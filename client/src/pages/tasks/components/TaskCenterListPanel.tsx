@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { UnifiedTaskSummary } from "@ai-novel/shared/types/task";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,6 +10,7 @@ import {
   TaskQueueStatusBadge,
 } from "@/components/taskQueue";
 import { WorkspaceStateNotice } from "@/components/workspace";
+import {presentTaskField} from "../taskCenterUtils";
 import {
   formatDate,
   formatKind,
@@ -16,6 +19,8 @@ import {
   getTaskQueueSeverity,
   getTaskQueueTone,
 } from "../taskCenterUtils";
+import { formatNumber } from "@/i18n";
+
 
 interface TaskCenterListPanelProps {
   tasks: UnifiedTaskSummary[];
@@ -42,23 +47,24 @@ export default function TaskCenterListPanel({
   onRetry,
   onSelectTask,
 }: TaskCenterListPanelProps) {
+  useUiTranslation("tasks");
   return (
     <TaskQueueSection
-      title="任务记录"
-      description={`已显示 ${tasks.length} 条记录${hasMore ? "，可在列表底部加载更多。" : "。"}`}
+      title={uiI18n.t("taskRecords", {ns: "tasks"})}
+      description={uiI18n.t(hasMore ? "presentation.recordPageWithMore" : "presentation.recordPage", {ns: "tasks", length: formatNumber(tasks.length), count: tasks.length})}
       className="overflow-hidden rounded-2xl border-transparent bg-card/60 shadow-none"
     >
       <div className="space-y-3">
         {loading ? (
-          <WorkspaceStateNotice compact loading title="正在读取任务" description="正在汇总任务状态和最近进度。" />
+          <WorkspaceStateNotice compact loading title={uiI18n.t("loadingTasks", {ns: "tasks"})} description={uiI18n.t("collectingTaskStatusAndRecentProgress", {ns: "tasks"})} />
         ) : null}
         {errorMessage ? (
           <WorkspaceStateNotice
             compact
             tone="danger"
-            title="任务列表读取失败"
+            title={uiI18n.t("couldNotLoadTheTaskList", {ns: "tasks"})}
             description={errorMessage}
-            action={<Button size="sm" variant="outline" onClick={onRetry}>重新读取</Button>}
+            action={<Button size="sm" variant="outline" onClick={onRetry}>{uiI18n.t("reload", {ns: "tasks"})}</Button>}
           />
         ) : null}
         {tasks.map((task) => {
@@ -78,8 +84,8 @@ export default function TaskCenterListPanel({
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium text-foreground">{task.title}</div>
-                  <div className="mt-1 text-xs text-muted-foreground">{formatKind(task.kind)} · {task.ownerLabel}</div>
+                  <div className="truncate font-medium text-foreground">{presentTaskField(task,"title")}</div>
+                  <div className="mt-1 text-xs text-muted-foreground">{formatKind(task.kind)} · {presentTaskField(task,"ownerLabel")}</div>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-1.5">
                   {severity !== "normal" ? (
@@ -92,32 +98,30 @@ export default function TaskCenterListPanel({
                 <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
                   <div className="h-full rounded-full bg-primary/70 transition-[width]" style={{ width: `${progressPercent}%` }} />
                 </div>
-                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{progressPercent}%</span>
+                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatNumber(progressPercent)}%</span>
               </div>
               <div className="mt-3 text-sm leading-5 text-foreground/85">
-                {task.currentItemLabel ?? task.displayStatus ?? task.currentStage ?? "等待任务更新"}
+                {presentTaskField(task,"currentItemLabel") ?? presentTaskField(task,"displayStatus") ?? presentTaskField(task,"currentStage") ?? uiI18n.t("waitingForTaskUpdates", {ns: "tasks"})}
               </div>
               {task.blockingReason ? (
                 <div className="mt-2 line-clamp-2 rounded-lg bg-destructive/[0.055] px-3 py-2 text-xs leading-5 text-destructive">
-                  {task.blockingReason}
+                  {presentTaskField(task,"blockingReason")}
                 </div>
               ) : null}
-              <div className="mt-3 text-[11px] text-muted-foreground">
-                更新于 {formatDate(task.updatedAt)}
-              </div>
+              <div className="mt-3 text-[11px] text-muted-foreground"><UiText namespace="tasks" messageKey="updated" values={{value1: (formatDate(task.updatedAt))}} /></div>
             </TaskQueueItem>
           );
         })}
         {!loading && !errorMessage && tasks.length === 0 ? (
           <TaskQueueEmptyState
-            title="没有符合条件的任务"
-            description="可以清除筛选条件，或回到来源页面发起新的创作与资料处理任务。"
+            title={uiI18n.t("noMatchingTasks", {ns: "tasks"})}
+            description={uiI18n.t("clearTheFiltersOrOpenASourcePageTo", {ns: "tasks"})}
           />
         ) : null}
       </div>
       {hasMore ? (
         <Button type="button" variant="outline" size="sm" disabled={loadingMore} onClick={onLoadMore}>
-          {loadingMore ? "正在读取更多记录…" : "加载更多记录"}
+          {uiI18n.t(loadingMore ? "completion.loadingMore" : "completion.loadMore", { ns: "tasks" })}
         </Button>
       ) : null}
     </TaskQueueSection>

@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Input } from "@/components/ui/input";
 
 interface ProviderRequestLimitFieldsProps {
@@ -14,10 +16,11 @@ export default function ProviderRequestLimitFields({
   requestIntervalMs,
   onChange,
 }: ProviderRequestLimitFieldsProps) {
+  useUiTranslation("settingsPages");
   return (
     <div className="grid gap-3 rounded-md border bg-muted/20 p-3 sm:grid-cols-2">
       <div className="space-y-1">
-        <div className="text-xs text-muted-foreground">同模型并发上限</div>
+        <div className="text-xs text-muted-foreground">{uiI18n.t("concurrentRequestsPerModel", {ns: "settingsPages"})}</div>
         <Input
           type="number"
           min={0}
@@ -26,12 +29,10 @@ export default function ProviderRequestLimitFields({
           placeholder="0"
           onChange={(event) => onChange({ concurrencyLimit: event.target.value })}
         />
-        <div className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">
-          0 表示不限制。同一供应商和模型的请求超过上限时会排队执行。
-        </div>
+        <div className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{uiI18n.t("useForNoLimitRequestsForTheSameProvider", {ns: "settingsPages"})}</div>
       </div>
       <div className="space-y-1">
-        <div className="text-xs text-muted-foreground">同模型请求间隔（毫秒）</div>
+        <div className="text-xs text-muted-foreground">{uiI18n.t("requestIntervalPerModelMilliseconds", {ns: "settingsPages"})}</div>
         <Input
           type="number"
           min={0}
@@ -40,9 +41,7 @@ export default function ProviderRequestLimitFields({
           placeholder="0"
           onChange={(event) => onChange({ requestIntervalMs: event.target.value })}
         />
-        <div className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">
-          0 表示不限制。用于控制同一供应商和模型的连续发起速度。
-        </div>
+        <div className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{uiI18n.t("useForNoLimitControlsTheIntervalBetweenRequests", {ns: "settingsPages"})}</div>
       </div>
     </div>
   );
@@ -55,9 +54,8 @@ export function ProviderRequestLimitSummary({
   concurrencyLimit: number;
   requestIntervalMs: number;
 }) {
+  useUiTranslation("settingsPages");
   return (
-    <div className="mb-2 break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">
-      请求限制：并发 {concurrencyLimit || "不限制"} · 间隔 {requestIntervalMs ? `${requestIntervalMs}ms` : "不限制"}
-    </div>
+    <div className="mb-2 break-words text-xs text-muted-foreground [overflow-wrap:anywhere]"><UiText namespace="settingsPages" messageKey="requestLimitsConcurrencyInterval" values={{value1: (concurrencyLimit || uiI18n.t("unlimited", {ns: "settingsPages"})), value2: (requestIntervalMs ? `${requestIntervalMs}ms` : uiI18n.t("unlimited", {ns: "settingsPages"}))}} /></div>
   );
 }

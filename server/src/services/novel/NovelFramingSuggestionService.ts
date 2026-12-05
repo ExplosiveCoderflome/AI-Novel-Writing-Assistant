@@ -49,6 +49,7 @@ export class NovelFramingSuggestionService {
         referenceIntent,
       },
       options: {
+        writingLanguage: input.writingLanguage,
         provider: input.provider,
         model: input.model,
         temperature: Math.min(input.temperature ?? 0.5, 0.8),

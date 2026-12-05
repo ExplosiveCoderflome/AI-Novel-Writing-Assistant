@@ -1,0 +1,15 @@
+export default {
+  "chooseYourWritingInterface": "Choose your writing interface",
+  "bothInterfacesSupportTheSameWritingReviewAndRecovery": "Both interfaces support the same writing, review and recovery tools. The reading bookshelf focuses on the text; the full workspace shows more planning material.",
+  "readyToStartWriting": "Ready to start writing",
+  "chooseAWritingInterfaceForValue1": "Choose a writing interface for “{{value1}}”",
+  "thisNovel": "this novel",
+  "theStoryDirectionCharactersVolumesAndChaptersArePrepared": "The story direction, characters, volumes and chapters are prepared. Choose an interface and AI will continue writing the book. You can switch interfaces at any time while keeping the same progress and available actions.",
+  "recommendedForBeginners": "Recommended for beginners",
+  "readingBookshelf": "Reading bookshelf",
+  "focusOnChapterProgressSavedTextAndItemsThat": "Focus on chapter progress, saved text and items that need attention.",
+  "useReadingBookshelf": "Use reading bookshelf",
+  "fullWorkspace": "Full workspace",
+  "viewTheFullSetOfPlansCharactersChaptersAnd": "View the full set of plans, characters, chapters and tasks.",
+  "useFullWorkspace": "Use full workspace",
+} as const;

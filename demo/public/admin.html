@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>体验容量管理</title>
+<style>
+  :root {font-family:system-ui,sans-serif;color-scheme:light dark;background:#fafaf9;color:#252525}
+  body {max-width:54rem;margin:auto;padding:3rem 1.5rem;line-height:1.6}
+  h1 {font-size:1.8rem;margin:0 0 .5rem}p {color:#585858;max-width:46rem}
+  label {display:grid;gap:.35rem;font-size:.9rem}input {font:inherit;padding:.6rem;border:1px solid #a3a3a3;border-radius:.35rem;background:transparent;color:inherit;min-width:0}
+  button {font:inherit;background:#252525;color:#fff;border:0;border-radius:.35rem;padding:.7rem 1.2rem;cursor:pointer}button:disabled {opacity:.5;cursor:wait}
+  input:focus-visible,button:focus-visible {outline:2px solid #2563eb;outline-offset:3px}
+  .policy {display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1.2rem 2rem;margin:2rem 0}
+  .actions {display:flex;gap:1rem;align-items:center;flex-wrap:wrap}.token {max-width:30rem;margin:2rem 0 1rem}
+  #message {min-height:1.8rem}#message[data-error="true"] {color:#b91c1c}
+  @media(prefers-color-scheme:dark){:root{background:#191919;color:#ededed}p{color:#bbb}button{background:#ededed;color:#191919}#message[data-error="true"]{color:#fca5a5}}
+</style>
+<main>
+  <h1>体验容量管理</h1>
+  <p>设置同时有效的体验空间、同时运行的实例和模型调用上限。降低限额会限制新建或后续调用，已有作品不会被删除。</p>
+  <form id="load-form">
+    <label class="token">管理凭据<input id="token" type="password" autocomplete="off" required minlength="32"></label>
+    <button>读取设置</button>
+  </form>
+  <p id="message" role="status" aria-live="polite"></p>
+  <form id="policy-form" hidden>
+    <div id="fields" class="policy"></div>
+    <div class="actions"><button>保存容量设置</button><span>设置保存在服务端，重启后继续生效。</span></div>
+  </form>
+</main>
+<script>
+  const labels={maxSandboxes:'有效工作区名额',maxActiveRuntimes:'同时运行的实例',maxConcurrentProvisions:'同时创建的空间',
+    idleMs:'空闲休眠时间（毫秒）',sessionTtlMs:'新会话保留时间（毫秒）',maxCreatesPerIp:'每分钟每网络创建次数',
+    maxSpacesPerNetwork:'每网络有效会话数',maxRuntimesPerNetwork:'每网络同时运行实例数',
+    maxBusinessBytes:'单次创作请求上限（字节）',requestsPerMinute:'每空间每分钟请求数',concurrentRequests:'每空间同时请求数',
+    maxStorageBytes:'全站存储上限（字节）',maxSandboxBytes:'每空间存储上限（字节）',minFreeBytes:'磁盘最低剩余空间（字节）',
+    maxModelConcurrency:'全站同时模型调用数',maxModelQueue:'等待模型调用队列上限',maxVisitorRequests:'每空间累计模型调用上限',maxGlobalRequests:'全站累计模型调用上限',
+    maxVisitorTokens:'每空间累计 Token 额度',maxGlobalTokens:'全站累计 Token 额度',maxOutputTokens:'单次最大输出 Token'};
+  const message=document.querySelector('#message');
+  const show=(text,error=false)=>{message.textContent=text;message.dataset.error=String(error);};
+  async function request(method,body){
+    const response=await fetch('/api/demo/admin/policy',{method,cache:'no-store',headers:{Authorization:'Bearer '+document.querySelector('#token').value,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
+    const data=await response.json();if(!response.ok)throw Error(data.error||'读取失败，请检查管理凭据。');return data.policy;
+  }
+  function render(policy){
+    const fields=document.querySelector('#fields');fields.replaceChildren();
+    for(const [key,label] of Object.entries(labels)){
+      if(policy[key]===undefined)continue;
+      const wrapper=document.createElement('label');wrapper.textContent=label;
+      const input=document.createElement('input');input.type='number';input.name=key;input.min=key==='minFreeBytes'?'0':'1';input.step='1';input.required=true;input.value=policy[key];wrapper.append(input);fields.append(wrapper);
+    }
+    document.querySelector('#policy-form').hidden=false;
+  }
+  for(const [id,method] of [['load-form','GET'],['policy-form','PUT']])document.getElementById(id).addEventListener('submit',async event=>{
+    event.preventDefault();const button=event.target.querySelector('button');button.disabled=true;
+    try{const patch=method==='PUT'?Object.fromEntries(new FormData(event.target).entries().map(([key,value])=>[key,Number(value)])):undefined;render(await request(method,patch));show(method==='PUT'?'容量设置已保存。':'容量设置已载入。');}
+    catch(error){show(error.message,true);}finally{button.disabled=false;}
+  });
+</script>
+</html>

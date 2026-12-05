@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import type { GenreTreeNode } from "@/api/genre";
@@ -21,6 +23,7 @@ export default function GenreTreeItem({
   onDelete,
   deletingId,
 }: GenreTreeItemProps) {
+  useUiTranslation("genres");
   const [expanded, setExpanded] = useState(true);
   const hasChildren = node.children.length > 0;
   const boundNovelCount = countGenreNovelBindingsInSubtree(node);
@@ -35,7 +38,7 @@ export default function GenreTreeItem({
               type="button"
               className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => setExpanded((value) => !value)}
-              aria-label={expanded ? `折叠「${node.name}」` : `展开「${node.name}」`}
+              aria-label={expanded ? uiI18n.t("collapseName", {ns: "genres", name: uiTextValue((node.name), "template")}) : uiI18n.t("expandName", {ns: "genres", name: uiTextValue((node.name), "template")})}
               aria-expanded={expanded}
             >
               {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
@@ -49,39 +52,35 @@ export default function GenreTreeItem({
               <div className="flex flex-wrap items-center gap-2">
                 <div className="text-sm font-semibold text-foreground">{node.name}</div>
                 <span className="rounded-md border border-border/70 bg-muted/30 px-2 py-0.5 text-[11px] text-muted-foreground">
-                  {node.novelCount > 0 ? `用于 ${node.novelCount} 本小说` : "未关联小说"}
+                  {node.novelCount > 0 ? uiI18n.t("usedByNovelCount", {ns: "genres", novelCount: uiTextValue((node.novelCount), "template")}) : uiI18n.t("noLinkedNovels", {ns: "genres"})}
                 </span>
                 {node.childCount > 0 ? (
-                  <span className="rounded-md border border-border/70 bg-muted/30 px-2 py-0.5 text-[11px] text-muted-foreground">
-                    {node.childCount} 个直接子类
-                  </span>
+                  <span className="rounded-md border border-border/70 bg-muted/30 px-2 py-0.5 text-[11px] text-muted-foreground"><UiText namespace="genres" messageKey="directChildCount" values={{childCount: (node.childCount)}} /></span>
                 ) : null}
               </div>
               <div className="text-sm leading-6 text-muted-foreground">
-                {node.description?.trim() || "尚未说明题材定位，建议补充读者期待和核心创作方向。"}
+                {node.description?.trim() || uiI18n.t("genrePositioningMissing", {ns: "genres"})}
               </div>
             </div>
 
             <div className="flex shrink-0 flex-wrap gap-1 border-t border-border/60 pt-2 lg:justify-end lg:border-t-0 lg:pt-0">
               <Button type="button" variant="ghost" size="sm" onClick={() => onCreateChild(node.id)}>
                 <Plus className="h-4 w-4" aria-hidden="true" />
-                新增子类
-              </Button>
+                {uiI18n.t("addSubcategory", {ns: "genres"})}</Button>
               <Button type="button" variant="ghost" size="sm" onClick={() => onEdit(node.id)}>
                 <Pencil className="h-4 w-4" aria-hidden="true" />
-                编辑
-              </Button>
+                {uiI18n.t("edit", {ns: "genres"})}</Button>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 className="text-destructive hover:text-destructive"
                 disabled={deleteDisabled || deletingId === node.id}
-                title={deleteDisabled ? "当前分类或下级分类仍被小说使用，请先调整关联小说的题材。" : undefined}
+                title={deleteDisabled ? uiI18n.t("categoryInUseWarning", {ns: "genres"}) : undefined}
                 onClick={() => onDelete(node)}
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
-                {deletingId === node.id ? "删除中..." : "删除"}
+                {deletingId === node.id ? uiI18n.t("deleting", {ns: "genres"}) : uiI18n.t("delete", {ns: "genres"})}
               </Button>
             </div>
           </div>

@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo } from "react";
 import { Trophy, X } from "lucide-react";
 
@@ -31,6 +32,7 @@ function buildConfetti(count: number): ConfettiPiece[] {
 }
 
 export default function BlgCelebration({ open, onClose }: BlgCelebrationProps) {
+  useUiTranslation("layout");
   const confetti = useMemo(() => buildConfetti(64), []);
 
   useEffect(() => {
@@ -47,7 +49,7 @@ export default function BlgCelebration({ open, onClose }: BlgCelebrationProps) {
   return (
     <div
       role="dialog"
-      aria-label="BLG 夺冠庆祝"
+      aria-label={uiI18n.t("blgChampionshipCelebration", {ns: "layout"})}
       className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/80 p-6 backdrop-blur-sm"
       onClick={onClose}
     >
@@ -75,7 +77,7 @@ export default function BlgCelebration({ open, onClose }: BlgCelebrationProps) {
       >
         <button
           type="button"
-          aria-label="关闭庆祝"
+          aria-label={uiI18n.t("closeCelebration", {ns: "layout"})}
           onClick={onClose}
           className="absolute right-3 top-3 rounded-md p-1 text-white/60 hover:text-white"
         >
@@ -83,18 +85,14 @@ export default function BlgCelebration({ open, onClose }: BlgCelebrationProps) {
         </button>
         <Trophy className="h-12 w-12 text-[#F6B24C]" aria-hidden="true" />
         <p className="text-5xl font-black tracking-wide text-[#FFD166]">BLG</p>
-        <p className="text-lg font-semibold">2026 英雄联盟全球总决赛冠军</p>
-        <p className="text-sm leading-relaxed text-white/70">
-          决赛 3:1 战胜 GEN，一穿四连斩四支 LCK 队伍
-        </p>
-        <p className="text-sm text-white/70">Knight 决赛 MVP · 2026.11.15 · 纽约</p>
+        <p className="text-lg font-semibold">{uiI18n.t("lolWorldsChampionTitle", {ns: "layout"})}</p>
+        <p className="text-sm leading-relaxed text-white/70">{uiI18n.t("finalsVictorySummary", {ns: "layout"})}</p>
+        <p className="text-sm text-white/70">{uiI18n.t("finalsMvpDetails", {ns: "layout"})}</p>
         <button
           type="button"
           onClick={onClose}
           className="mt-3 rounded-full bg-[#FB7299] px-6 py-2 text-sm font-semibold text-white hover:bg-[#f95d8a]"
-        >
-          继续创作
-        </button>
+        >{uiI18n.t("continueCreating", {ns: "layout"})}</button>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import type { BookAnalysisSectionKey } from "./bookAnalysis";
+import type { BookAnalysisSectionKey } from "./bookAnalysis.js";
 
 export interface ShortStoryReferenceSelection {
   analysisId: string;

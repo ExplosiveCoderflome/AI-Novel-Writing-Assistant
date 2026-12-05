@@ -1,4 +1,5 @@
 import {assertRunWriteBoundary, type RunWriteBoundary} from "./execution/runWriteBoundary";
+import {ACTIVE_DIRECTOR_RUN_STATUSES, findActiveRunIdForEpoch} from "./execution/runEpoch";
 import type { Prisma, PrismaClient } from "@prisma/client";
 export type RunOpenBoundary = (novelId: string, tx: Prisma.TransactionClient) => Promise<number>;
 import { prisma } from "../../../db/prisma";
@@ -15,7 +16,7 @@ import type {
 } from "../domain";
 import type { RunRepository } from "../application/ports";
 
-const ACTIVE_STATUSES = ["queued", "running", "waiting_gate", "paused"] as const;
+const ACTIVE_STATUSES = ACTIVE_DIRECTOR_RUN_STATUSES;
 
 function parseJson<T>(value: string | null): T | null {
   if (!value) {
@@ -103,12 +104,7 @@ export class PrismaRunRepository implements RunRepository {
   }
 
   async findActiveRunIdByNovel(novelId: string): Promise<string | null> {
-    const row = await this.db.directorNextRunControl.findFirst({
-      where: { novelId, status: { in: [...ACTIVE_STATUSES] } },
-      select: { runId: true },
-      orderBy: { updatedAt: "desc" },
-    });
-    return row?.runId ?? null;
+    return findActiveRunIdForEpoch(this.db, novelId);
   }
 
   async listRunIds(options: { needsAttention?: boolean; novelId?: string; limit: number }): Promise<string[]> {

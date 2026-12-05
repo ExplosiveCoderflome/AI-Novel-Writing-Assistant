@@ -10,13 +10,13 @@ const readClientFile = (relativePath) => readFileSync(join(clientRoot, relativeP
 const appLayout = readClientFile("src/components/layout/AppLayout.tsx");
 const css = readClientFile("src/index.css");
 const mobileSiteNavigation = readClientFile("src/components/layout/mobile/mobileSiteNavigation.ts");
-const novelEditView = readClientFile("src/pages/novels/components/NovelEditView.tsx");
+const novelEditView = readClientFile("src/pages/novels/novelEditor/view/NovelEditView.tsx");
 const homeStatusStrip = readClientFile("src/pages/home/components/HomeStatusStrip.tsx");
 const taskCenterPage = readClientFile("src/pages/tasks/TaskCenterPage.tsx");
 const taskCenterFilterPanel = readClientFile("src/pages/tasks/components/TaskCenterFilterPanel.tsx");
 const taskCenterSummaryCards = readClientFile("src/pages/tasks/components/TaskCenterSummaryCards.tsx");
-const structuredOutlineWorkspace = readClientFile("src/pages/novels/components/StructuredOutlineWorkspace.tsx");
-const structuredChapterListCard = readClientFile("src/pages/novels/components/StructuredChapterListCard.tsx");
+const structuredOutlineWorkspace = readClientFile("src/pages/novels/components/structuredOutline/components/StructuredOutlineWorkspace.tsx");
+const structuredChapterListCard = readClientFile("src/pages/novels/components/structuredOutline/components/StructuredChapterListCard.tsx");
 const mobileNovelEditView = readClientFile("src/pages/novels/mobile/MobileNovelEditView.tsx");
 const mobileNovelStepNav = readClientFile("src/pages/novels/mobile/MobileNovelStepNav.tsx");
 const mobileAutoDirectorStatusCard = readClientFile("src/pages/novels/mobile/MobileAutoDirectorStatusCard.tsx");
@@ -461,16 +461,16 @@ test("mobile novel workspace keeps step navigation horizontal and recommendation
   assert.match(mobileNovelStepNav, /NOVEL_WORKSPACE_TOOL_TABS/);
   assert.match(mobileNovelStepNav, /mobile-novel-step-nav/);
   assert.match(mobileNovelStepNav, /overflow-x-auto/);
-  assert.match(mobileNovelStepNav, /流程推荐/);
+  assert.match(mobileNovelStepNav, /"recommendedStep"/);
   assert.match(mobileNovelStepNav, /aria-current/);
 });
 
 test("mobile novel workspace collapses secondary tools behind one compact entry", () => {
   assert.match(mobileNovelEditView, /MoreHorizontal/);
-  assert.match(mobileNovelEditView, /创作工具/);
-  assert.match(mobileNovelEditView, /查看任务进度/);
-  assert.match(mobileNovelEditView, /导出当前步骤/);
-  assert.match(mobileNovelEditView, /导出整本书/);
+  assert.match(mobileNovelEditView, /"writingTools"/);
+  assert.match(mobileNovelEditView, /"viewTaskProgress"/);
+  assert.match(mobileNovelEditView, /"exportCurrentStep"/);
+  assert.match(mobileNovelEditView, /"exportFullBook"/);
   assert.doesNotMatch(mobileNovelEditView, /<AITakeoverContainer/);
 });
 
@@ -517,9 +517,9 @@ test("mobile structured outline avoids nested scroll inside volume and sync card
 test("mobile structured chapter navigation leaves scrolling to the page", () => {
   assert.match(structuredChapterListCard, /structured-chapter-navigation-list/);
   assert.match(structuredChapterListCard, /xl:max-h-\[calc\(100vh-12rem\)\]/);
-  assert.match(structuredChapterListCard, /生成下一段章节/);
-  assert.match(structuredChapterListCard, /高级：生成本卷全部章节标题/);
-  assert.match(structuredChapterListCard, /已有正文锁定/);
+  assert.match(structuredChapterListCard, /"generateChaptersForTheNextBeat"/);
+  assert.match(structuredChapterListCard, /"advancedGenerateAllChapterTitles"/);
+  assert.match(structuredChapterListCard, /"lockedByExistingDraft"/);
   assert.match(structuredChapterListCard, /generationMode: "single_beat"/);
   assert.doesNotMatch(
     structuredChapterListCard,

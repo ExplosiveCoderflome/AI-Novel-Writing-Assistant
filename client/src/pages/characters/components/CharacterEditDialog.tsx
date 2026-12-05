@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import type { BaseCharacter } from "@ai-novel/shared/types/novel";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,7 @@ export function CharacterEditDialog({
   onOpenChange,
   onSubmit,
 }: CharacterEditDialogProps) {
+  useUiTranslation("characters");
   const [form, setForm] = useState<EditableBaseCharacter>(createEmptyForm());
 
   useEffect(() => {
@@ -96,27 +98,27 @@ export function CharacterEditDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[96vw] max-h-[90vh] max-w-[1100px] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{character ? `编辑角色：${character.name}` : "编辑角色"}</DialogTitle>
+          <DialogTitle>{character ? uiI18n.t("editCharacterNamed", {ns: "characters", name: uiTextValue((character.name), "template")}) : uiI18n.t("editCharacter", {ns: "characters"})}</DialogTitle>
         </DialogHeader>
 
         <div className="grid gap-2 md:grid-cols-2">
           <Input
-            placeholder="角色名称"
+            placeholder={uiI18n.t("characterName", {ns: "characters"})}
             value={form.name}
             onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
           />
           <Input
-            placeholder="角色定位"
+            placeholder={uiI18n.t("characterRole", {ns: "characters"})}
             value={form.role}
             onChange={(event) => setForm((prev) => ({ ...prev, role: event.target.value }))}
           />
           <Input
-            placeholder="角色类别"
+            placeholder={uiI18n.t("characterCategory", {ns: "characters"})}
             value={form.category}
             onChange={(event) => setForm((prev) => ({ ...prev, category: event.target.value }))}
           />
           <Input
-            placeholder="标签（逗号分隔）"
+            placeholder={uiI18n.t("tagsCommaSeparated", {ns: "characters"})}
             value={form.tags}
             onChange={(event) => setForm((prev) => ({ ...prev, tags: event.target.value }))}
           />
@@ -125,54 +127,52 @@ export function CharacterEditDialog({
         <div className="space-y-2">
           <textarea
             className="min-h-[90px] w-full rounded-md border bg-background p-2 text-sm"
-            placeholder="性格"
+            placeholder={uiI18n.t("personality", {ns: "characters"})}
             value={form.personality}
             onChange={(event) => setForm((prev) => ({ ...prev, personality: event.target.value }))}
           />
           <textarea
             className="min-h-[90px] w-full rounded-md border bg-background p-2 text-sm"
-            placeholder="背景故事"
+            placeholder={uiI18n.t("backgroundStory", {ns: "characters"})}
             value={form.background}
             onChange={(event) => setForm((prev) => ({ ...prev, background: event.target.value }))}
           />
           <textarea
             className="min-h-[90px] w-full rounded-md border bg-background p-2 text-sm"
-            placeholder="成长轨迹"
+            placeholder={uiI18n.t("growthArc", {ns: "characters"})}
             value={form.development}
             onChange={(event) => setForm((prev) => ({ ...prev, development: event.target.value }))}
           />
           <textarea
             className="min-h-[80px] w-full rounded-md border bg-background p-2 text-sm"
-            placeholder="外貌/体态"
+            placeholder={uiI18n.t("appearanceBuild", {ns: "characters"})}
             value={form.appearance ?? ""}
             onChange={(event) => setForm((prev) => ({ ...prev, appearance: event.target.value }))}
           />
           <textarea
             className="min-h-[80px] w-full rounded-md border bg-background p-2 text-sm"
-            placeholder="弱点与代价"
+            placeholder={uiI18n.t("weaknessesAndCosts", {ns: "characters"})}
             value={form.weaknesses ?? ""}
             onChange={(event) => setForm((prev) => ({ ...prev, weaknesses: event.target.value }))}
           />
           <textarea
             className="min-h-[80px] w-full rounded-md border bg-background p-2 text-sm"
-            placeholder="习惯与特长"
+            placeholder={uiI18n.t("habitsAndTalents", {ns: "characters"})}
             value={form.interests ?? ""}
             onChange={(event) => setForm((prev) => ({ ...prev, interests: event.target.value }))}
           />
           <textarea
             className="min-h-[80px] w-full rounded-md border bg-background p-2 text-sm"
-            placeholder="关键事件"
+            placeholder={uiI18n.t("keyEvents", {ns: "characters"})}
             value={form.keyEvents ?? ""}
             onChange={(event) => setForm((prev) => ({ ...prev, keyEvents: event.target.value }))}
           />
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            取消
-          </Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>{uiI18n.t("cancel", {ns: "characters"})}</Button>
           <Button onClick={handleSubmit} disabled={saving || !hasRequiredFields || !character}>
-            {saving ? "保存中..." : "保存修改"}
+            {saving ? uiI18n.t("saving", {ns: "characters"}) : uiI18n.t("saveChanges", {ns: "characters"})}
           </Button>
         </DialogFooter>
       </DialogContent>

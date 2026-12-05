@@ -1,4 +1,18 @@
-import type { LlmInputCacheUsage } from "./llmUsage";
+import type { LlmInputCacheUsage } from "./llmUsage.js";
+import type { UiMessage } from "./api.js";
+
+/** Stable display descriptors; model content and execution state never depend on them. */
+export const LLM_LIVE_SYSTEM_MESSAGES = {
+  connecting: {key:"liveExecution:presentation.systemConnecting"},
+  receivingContent: {key:"liveExecution:presentation.systemReceivingContent"},
+  thinking: {key:"liveExecution:presentation.systemThinking"},
+  receivingStructured: {key:"liveExecution:presentation.systemReceivingStructured"},
+  organizing: {key:"liveExecution:presentation.systemOrganizing"},
+  checking: {key:"liveExecution:presentation.systemChecking"},
+  repairing: {key:"liveExecution:presentation.systemRepairing"},
+  ready: {key:"liveExecution:presentation.systemReady"},
+  failed: {key:"liveExecution:presentation.systemFailed"},
+} as const satisfies Record<string, UiMessage>;
 export const LLM_LIVE_PHASES = [
   "requesting",
   "streaming",
@@ -19,6 +33,7 @@ export interface LlmLiveContext {
   promptId?: string | null;
   promptVersion?: string | null;
   label: string;
+  labelUiMessage?: UiMessage;
   mode: "text" | "structured";
   taskId?: string | null;
   novelId?: string | null;
@@ -46,6 +61,7 @@ export type LlmLiveEvent =
     seq: number;
     at: string;
     context: LlmLiveContext;
+    uiMessage?: UiMessage;
   }
   | {
     type: "output_delta";
@@ -70,6 +86,7 @@ export type LlmLiveEvent =
     interactionId: string;
     phase: LlmLivePhase;
     message: string;
+    uiMessage?: UiMessage;
   }
   | {
     type: "usage_updated";
@@ -92,6 +109,7 @@ export type LlmLiveEvent =
     at: string;
     interactionId: string;
     message: string;
+    uiMessage?: UiMessage;
   };
 
 export interface LlmLiveSessionSnapshot {
@@ -99,6 +117,7 @@ export interface LlmLiveSessionSnapshot {
   seq: number;
   phase: LlmLivePhase;
   phaseMessage: string;
+  phaseUiMessage?: UiMessage;
   preview: string;
   totalChars: number;
   reasoning: string;

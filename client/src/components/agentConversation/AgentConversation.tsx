@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, ArrowUpRight, BookOpen, Check, ChevronDown, Feather, FileText, RefreshCw, Square } from "lucide-react";
@@ -43,6 +45,7 @@ export function AgentConversation<Result extends { id: string; status: string }>
   adapter, title, context, confirmationHint, welcome, inputLabel, placeholder, followUpPlaceholder, initialAction, followUpAction, versionLabel,
   maxLength, disabled, value, onChange, canContinue, describeResult, draftPreview, followUpTopic, renderResult, onOpenResult,
 }: Props<Result>) {
+  useUiTranslation("agentConversation");
   const client = useQueryClient();
   const [openedId, setOpenedId] = useState<string | null>(null);
   const attempted = useRef<AgentTurnInput | null>(null);
@@ -95,22 +98,22 @@ export function AgentConversation<Result extends { id: string; status: string }>
     <header className="agent-heading">
       <span className="agent-mark" aria-hidden="true"><Feather size={20} /></span>
       <div><h3>{title}</h3>{typeof context === "string" ? <p>{context}</p> : context}</div>
-      <button type="button" className="agent-refresh" title="刷新对话" aria-label="刷新对话" disabled={history.isFetching} onClick={() => void history.refetch()}><RefreshCw size={15} /></button>
+      <button type="button" className="agent-refresh" title={uiI18n.t("refresh", {ns: "agentConversation"})} aria-label={uiI18n.t("refresh", {ns: "agentConversation"})} disabled={history.isFetching} onClick={() => void history.refetch()}><RefreshCw size={15} /></button>
     </header>
     <div className="agent-feed" ref={feedRef} onScroll={event => {
       const feed = event.currentTarget;
       followReply.current = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
     }}>
-      {history.isLoading && <p role="status">正在读取对话…</p>}
-      {history.isError && <p role="alert">对话读取失败，请刷新对话。</p>}
+      {history.isLoading && <p role="status">{uiI18n.t("loading", {ns: "agentConversation"})}</p>}
+      {history.isError && <p role="alert">{uiI18n.t("loadFailed", {ns: "agentConversation"})}</p>}
       {history.isSuccess && !turns.length && <div className="agent-welcome">
         <h4>{welcome.title}</h4><p>{welcome.body}</p>
-        {!value.trim() && <div className="agent-starters" role="group" aria-label="选择讨论起点">
-          {welcome.starters.map(item => <button key={item.label} type="button" onClick={() => compose(item.text)}>
+        {!value.trim() && <div className="agent-starters" role="group" aria-label={uiI18n.t("chooseStarter", {ns: "agentConversation"})}>
+          {welcome.starters.map(item => <button key={item.text} type="button" onClick={() => compose(item.text)}>
             {item.label}<ArrowUpRight size={15} aria-hidden="true" /></button>)}
         </div>}
       </div>}
-      {!!turns.length && <ol className="agent-messages" aria-label="对话记录">
+      {!!turns.length && <ol className="agent-messages" aria-label={uiI18n.t("history", {ns: "agentConversation"})}>
         {turns.map((turn, index) => {
           const from = turn.parentResultId ? byResultId.get(turn.parentResultId) : undefined;
           const result = turn.result;
@@ -118,11 +121,11 @@ export function AgentConversation<Result extends { id: string; status: string }>
           const expanded = !!result && opened?.result.id === result.id;
           const live = turn.status === "running" && preview?.turnId === turn.id ? preview : null;
           return <li key={turn.id} ref={index === turns.length - 1 ? lastTurn : undefined}>
-            <div className="agent-author"><small>你{from && ` · 追问第 ${from.number} 轮`}</small><p>{turn.requestText}</p></div>
+            <div className="agent-author"><small><UiText namespace="agentConversation" messageKey="author" values={{value1: (from && (" " + uiI18n.t("followUpRound", {ns: "agentConversation", number: uiTextValue((from.number), "template")})))}} /></small><p>{turn.requestText}</p></div>
             <div className="agent-reply"><small><Feather size={13} aria-hidden="true" />{title}{!draft && ` · ${versionLabel(turn.contextVersion)}`}</small>
               <AgentThinking steps={live?.thinking ?? turn.thinking} running={turn.status === "running"} />
               {turn.status === "running" ? <>
-                <p role="status" className="text-muted-foreground">{live?.stage || "正在整理你的想法…"}</p>
+                <p role="status" className="text-muted-foreground">{live?.stage || uiI18n.t("organizing", {ns: "agentConversation"})}</p>
                 {live?.text && <div className="agent-prose"><MarkdownViewer content={live.text} /></div>}
               </> : turn.status === "completed" && turn.replyText ? <div className="agent-prose"><MarkdownViewer content={turn.replyText} /></div>
                 : turn.replyText && <p role={turn.status === "failed" ? "alert" : undefined}>{turn.replyText}</p>}
@@ -136,12 +139,12 @@ export function AgentConversation<Result extends { id: string; status: string }>
                     </span>
                   </span>
                   <span className="agent-draft-footer"><span>{draft.counts}</span><span className="agent-draft-action">
-                    {expanded && !onOpenResult ? "收起大纲" : "查看大纲"}<ChevronDown size={14} aria-hidden="true" /></span></span>
-                </> : <><FileText size={14} aria-hidden="true" />查看第 {index + 1} 轮提案 · {describeResult(result)}<ChevronDown size={13} aria-hidden="true" /></>}
+                    {expanded && !onOpenResult ? uiI18n.t("collapseOutline", {ns: "agentConversation"}) : uiI18n.t("viewOutline", {ns: "agentConversation"})}<ChevronDown size={14} aria-hidden="true" /></span></span>
+                </> : <><FileText size={14} aria-hidden="true" /><UiText namespace="agentConversation" messageKey="viewProposalRound" values={{number: index + 1, description: describeResult(result)}} /><ChevronDown size={13} aria-hidden="true" /></>}
               </button>}
               {(turn.status === "failed" || turn.status === "interrupted") && <button className="agent-text-action" type="button" disabled={busy || disabled}
-                onClick={() => { if (from) setOpenedId(from.result.id); compose(turn.requestText); }}>用这条要求继续</button>}
-              {running?.id === turn.id && <button className="agent-text-action" type="button" disabled={stop.isPending} onClick={() => stop.mutate(turn.id)}><Square size={11} />结束本轮</button>}
+                onClick={() => { if (from) setOpenedId(from.result.id); compose(turn.requestText); }}>{uiI18n.t("continueRequest", {ns: "agentConversation"})}</button>}
+              {running?.id === turn.id && <button className="agent-text-action" type="button" disabled={stop.isPending} onClick={() => stop.mutate(turn.id)}><Square size={11} />{uiI18n.t("stopRound", {ns: "agentConversation"})}</button>}
               {result && expanded && renderResult && <div className="agent-review" data-draft={!!draft} key={result.id}>
                 {renderResult(result, busy, index + 1)}
               </div>}
@@ -152,11 +155,11 @@ export function AgentConversation<Result extends { id: string; status: string }>
     </div>
     <form className="agent-compose" onSubmit={e => { e.preventDefault(); submit(); }}>
       <div className="agent-input">
-        {parent && <div className="agent-reference" id={topicId} title={`第 ${parent.number} 轮提案`}>
+        {parent && <div className="agent-reference" id={topicId} title={uiI18n.t("proposalRound", {ns: "agentConversation", number: uiTextValue((parent.number), "template")})}>
           <BookOpen size={14} aria-hidden="true" />{followUpTopic(parent.result, parent.number)}
         </div>}
         <textarea ref={editor} aria-label={inputLabel} aria-describedby={parent ? topicId : undefined} rows={2} value={value} maxLength={maxLength}
-          placeholder={parent ? followUpPlaceholder : turns.length ? "接着说说你的想法…" : placeholder} disabled={send.isPending} onChange={event => onChange(event.target.value)}
+          placeholder={parent ? followUpPlaceholder : turns.length ? uiI18n.t("continuePlaceholder", {ns: "agentConversation"}) : placeholder} disabled={send.isPending} onChange={event => onChange(event.target.value)}
           onKeyDown={event => {
             if (event.key !== "Enter" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey
               || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;

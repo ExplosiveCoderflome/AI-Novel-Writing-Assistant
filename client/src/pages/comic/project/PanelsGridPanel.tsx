@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { formatDateTime, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -32,7 +34,7 @@ import {
   type ComicPanel,
 } from "@/api/comic";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
-import { ImageGenerationConfirmDialog } from "@/components/image/ImageGenerationConfirmDialog";
+import { ImageGenerationConfirmDialog, referenceImageKindLabel } from "@/components/image/ImageGenerationConfirmDialog";
 import { useImageGenerationFlow } from "@/components/image/useImageGenerationFlow";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
@@ -55,14 +57,6 @@ function parseImageData(
   }
 }
 
-const REF_KIND_LABEL: Record<string, string> = {
-  character_sheet: "三视图",
-  character_expression: "表情稿",
-  character_face: "面部裁剪",
-  asset: "资产",
-  scene: "场景",
-};
-
 const REF_KIND_COLOR: Record<string, string> = {
   character_sheet: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-700 dark:bg-sky-900/20 dark:text-sky-300",
   character_expression: "border-pink-200 bg-pink-50 text-pink-700 dark:border-pink-700 dark:bg-pink-900/20 dark:text-pink-300",
@@ -71,14 +65,23 @@ const REF_KIND_COLOR: Record<string, string> = {
   scene: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300",
 };
 
-const DENSITY_BADGE: Record<string, { label: string; className: string }> = {
-  low: { label: "低密度", className: "border-emerald-200 bg-emerald-50 text-emerald-700" },
-  medium: { label: "中密度", className: "border-sky-200 bg-sky-50 text-sky-700" },
-  high: { label: "高密度", className: "border-amber-200 bg-amber-50 text-amber-700" },
+const DENSITY_CLASSES = {
+  low: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  medium: "border-sky-200 bg-sky-50 text-sky-700",
+  high: "border-amber-200 bg-amber-50 text-amber-700",
 };
 
-function densityBadge(value: string | null | undefined): { label: string; className: string } {
-  return DENSITY_BADGE[value ?? ""] ?? { label: "未标注", className: "border-border bg-muted text-muted-foreground" };
+function densityBadge(value: ComicPanel["densityLevel"]) {
+  if (value && Object.hasOwn(DENSITY_CLASSES, value)) {
+    return { label: uiI18n.t(`presentation.panelDensity.${value}`, { ns: "comic" }), className: DENSITY_CLASSES[value] };
+  }
+  return { label: uiI18n.t("presentation.panelDensity.unmarked", { ns: "comic" }), className: "border-border bg-muted text-muted-foreground" };
+}
+
+const PANEL_TYPES = ["establishing", "close_up", "action", "reaction", "transition"] as const;
+
+function panelTypeLabel(type: ComicPanel["panelType"]) {
+  return PANEL_TYPES.includes(type) ? uiI18n.t(`presentation.panelType.${type}`, { ns: "comic" }) : type;
 }
 
 function parseLayoutData(raw: string | null | undefined): {
@@ -110,6 +113,7 @@ function BatchBar({
   provider: string;
   onComplete: () => void;
 }) {
+  useUiTranslation("comic");
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<ComicBatchJob | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -175,7 +179,7 @@ function BatchBar({
           onClick={() => startMut.mutate()}
         >
           {isRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-          {isRunning ? "批量生成中..." : `批量生成 ${pendingCount > 0 ? `(${pendingCount}格)` : ""}`}
+          {isRunning ? uiI18n.t("batchGeneratingStatus", {ns: "comic"}) : uiI18n.t("batchGenerateCount", {ns: "comic", value1: uiTextValue((pendingCount > 0 ? uiI18n.t("pendingPanelsCount", {ns: "comic", pendingCount: uiTextValue((pendingCount), "template")}) : ""), "template")})}
         </Button>
 
         {hasFailures && (
@@ -187,22 +191,21 @@ function BatchBar({
             onClick={() => retryMut.mutate()}
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            重试 {progress!.failedPanelIds.length} 格
-          </Button>
+            {(uiI18n.t("retryButton", {ns: "comic"}) + " ")}{progress!.failedPanelIds.length} {(" " + uiI18n.t("panelsUnit", {ns: "comic"}))}</Button>
         )}
 
         {estimate && pendingCount > 0 && (
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <CircleDollarSign className="h-3.5 w-3.5" />
-            约 {estimate.estimatedCentsCost} ¢
+            {(uiI18n.t("approxLabel", {ns: "comic"}) + " ")}{estimate.estimatedCentsCost} ¢
           </span>
         )}
 
         {job?.status === "completed" && (
-          <span className="text-xs font-medium text-green-600 dark:text-green-400">全部完成</span>
+          <span className="text-xs font-medium text-green-600 dark:text-green-400">{uiI18n.t("allCompleteStatus", {ns: "comic"})}</span>
         )}
         {job?.status === "partial" && !hasFailures && (
-          <span className="text-xs font-medium text-amber-600 dark:text-amber-400">部分完成</span>
+          <span className="text-xs font-medium text-amber-600 dark:text-amber-400">{uiI18n.t("partiallyCompleteStatus", {ns: "comic"})}</span>
         )}
       </div>
 
@@ -224,9 +227,8 @@ function BatchBar({
           </div>
           <div className="flex justify-between text-[10px] text-muted-foreground">
             <span>
-              {progress.done} / {progress.total} 完成
-              {progress.failed > 0 && (
-                <span className="ml-1.5 text-destructive">{progress.failed} 失败</span>
+              {progress.done} / {progress.total} {(" " + uiI18n.t("completedProgress", {ns: "comic"}))}{progress.failed > 0 && (
+                <span className="ml-1.5 text-destructive"><UiText namespace="comic" messageKey="failedCount" values={{failed: (progress.failed)}} /></span>
               )}
             </span>
             <span>
@@ -263,6 +265,7 @@ function StripView({
   onSelect: (panel: ComicPanel) => void;
   onGenerate: (panelId: string) => void;
 }) {
+  useUiTranslation("comic");
   return (
     <div className="flex flex-col gap-0">
       {panels.map((panel, idx) => {
@@ -278,14 +281,12 @@ function StripView({
                 <>
                   <img
                     src={panelImageUrl(panel.id)}
-                    alt={`第 ${panel.order} 格`}
+                    alt={uiI18n.t("panelOrderLabel", {ns: "comic", order: uiTextValue((panel.order), "template")})}
                     className="w-full object-cover"
                     loading={idx < 3 ? "eager" : "lazy"}
                   />
                   {imageStale && (
-                    <span className="absolute left-2 top-2 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
-                      待重抽
-                    </span>
+                    <span className="absolute left-2 top-2 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">{uiI18n.t("pendingRegenerateBadge", {ns: "comic"})}</span>
                   )}
                   {dialogues.length > 0 && (
                     <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-3">
@@ -310,8 +311,8 @@ function StripView({
             </div>
 
             <div className="flex items-center gap-2 bg-muted/20 px-3 py-1.5 text-xs text-muted-foreground">
-              <span className="font-medium text-foreground">第 {panel.order} 格</span>
-              <span className="opacity-60">{panel.panelType}</span>
+              <span className="font-medium text-foreground"><UiText namespace="comic" messageKey="panelOrderLabel" values={{order: (panel.order)}} /></span>
+              <span className="opacity-60">{panelTypeLabel(panel.panelType)}</span>
               {panel.focus && <span className="flex-1 truncate">{panel.focus}</span>}
               <div className="ml-auto flex shrink-0 items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
                 {imageData.status !== "done" ? (
@@ -323,8 +324,7 @@ function StripView({
                     onClick={() => onGenerate(panel.id)}
                   >
                     <Sparkles className="h-3 w-3" />
-                    生图
-                  </Button>
+                    {uiI18n.t("generateImageButton", {ns: "comic"})}</Button>
                 ) : (
                   <Button
                     type="button"
@@ -335,8 +335,7 @@ function StripView({
                     onClick={() => onGenerate(panel.id)}
                   >
                     <RefreshCw className="h-3 w-3" />
-                    重抽
-                  </Button>
+                    {uiI18n.t("regenerateButton", {ns: "comic"})}</Button>
                 )}
                 <Button
                   type="button"
@@ -369,6 +368,7 @@ function PanelDetailDialog({
   onGenerate: (panelId: string) => void;
   onSaved: (panel: ComicPanel) => void;
 }) {
+  useUiTranslation("comic");
   const [isEditing, setIsEditing] = useState(false);
   const [draftVisualPrompt, setDraftVisualPrompt] = useState(panel.visualPrompt);
   const imageData = parseImageData(panel.imageData);
@@ -386,7 +386,7 @@ function PanelDetailDialog({
     onSuccess: (updatedPanel) => {
       onSaved(updatedPanel);
       setIsEditing(false);
-      toast.success("画面脚本已保存");
+      toast.success(uiI18n.t("presentation.panelScriptSaved", { ns: "comic" }));
     },
     onError: (e) => toast.error(String(e)),
   });
@@ -406,8 +406,8 @@ function PanelDetailDialog({
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <AppDialogContent
-        title={`第 ${panel.order} 格 · ${panel.panelType}`}
-        description="检查并调整这一格的画面描述；重新生图会使用保存后的内容。"
+        title={uiI18n.t("panelOrderTypeLabel", {ns: "comic", order: uiTextValue((panel.order), "template"), panelType: panelTypeLabel(panel.panelType)})}
+        description={uiI18n.t("editPanelDescriptionHint", {ns: "comic"})}
         className="max-w-4xl"
         bodyClassName="p-0"
       >
@@ -417,13 +417,11 @@ function PanelDetailDialog({
               <div className="relative">
                 <img
                   src={panelImageUrl(panel.id)}
-                  alt={`第 ${panel.order} 格`}
+                  alt={uiI18n.t("panelOrderLabel", {ns: "comic", order: uiTextValue((panel.order), "template")})}
                   className="mx-auto max-h-72 w-full rounded-md object-contain lg:max-h-none"
                 />
                 {imageStale && (
-                  <span className="absolute left-2 top-2 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
-                    待重抽
-                  </span>
+                  <span className="absolute left-2 top-2 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">{uiI18n.t("pendingRegenerateBadge", {ns: "comic"})}</span>
                 )}
               </div>
             ) : (
@@ -444,26 +442,22 @@ function PanelDetailDialog({
               {imageData.status === "done" ? (
                 <>
                   <RefreshCw className="h-3 w-3" />
-                  重抽
-                </>
+                  {uiI18n.t("regenerateButton", {ns: "comic"})}</>
               ) : (
                 <>
                   <Sparkles className="h-3 w-3" />
-                  生图
-                </>
+                  {uiI18n.t("generateImageButton", {ns: "comic"})}</>
               )}
             </Button>
             {imageStale && (
-              <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs leading-relaxed text-amber-800">
-                画面脚本已在上次生图后修改，重抽后图片才会使用新的脚本。
-              </p>
+              <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs leading-relaxed text-amber-800">{uiI18n.t("scriptModifiedWarning", {ns: "comic"})}</p>
             )}
           </div>
 
           <div className="min-w-0 flex-1 space-y-4 p-4">
             <div>
               <div className="mb-1 flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-muted-foreground">动作描述</span>
+                <span className="text-xs font-semibold text-muted-foreground">{uiI18n.t("actionDescriptionLabel", {ns: "comic"})}</span>
                 <span className={`rounded border px-2 py-0.5 text-[11px] ${density.className}`}>{density.label}</span>
               </div>
               <div className="rounded bg-muted px-2 py-1.5 text-sm">{panel.action}</div>
@@ -471,16 +465,16 @@ function PanelDetailDialog({
 
             {panel.focus && (
               <div>
-                <div className="mb-1 text-xs font-semibold text-muted-foreground">主视觉焦点</div>
+                <div className="mb-1 text-xs font-semibold text-muted-foreground">{uiI18n.t("mainVisualFocusLabel", {ns: "comic"})}</div>
                 <div className="rounded bg-muted/60 px-2 py-1.5 text-sm">{panel.focus}</div>
               </div>
             )}
 
             {layoutData.layout && (
               <div>
-                <div className="mb-1 text-xs font-semibold text-muted-foreground">版式结构</div>
+                <div className="mb-1 text-xs font-semibold text-muted-foreground">{uiI18n.t("layoutStructureLabel", {ns: "comic"})}</div>
                 <div className="rounded border bg-muted/40 px-2 py-2 text-xs leading-relaxed text-muted-foreground">
-                  <div className="font-medium text-foreground">{layoutData.layout === "four_koma" ? "四格起承转合" : layoutData.layout}</div>
+                  <div className="font-medium text-foreground">{layoutData.layout === "four_koma" ? uiI18n.t("fourKomaLayout", {ns: "comic"}) : layoutData.layout}</div>
                   {layoutData.subPanels?.length ? (
                     <div className="mt-1 space-y-1">
                       {layoutData.subPanels.map((subPanel) => (
@@ -496,7 +490,7 @@ function PanelDetailDialog({
 
             <div>
               <div className="mb-1 flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-muted-foreground">画面脚本</span>
+                <span className="text-xs font-semibold text-muted-foreground">{uiI18n.t("visualScriptLabel", {ns: "comic"})}</span>
                 <Button
                   type="button"
                   size="sm"
@@ -509,7 +503,7 @@ function PanelDetailDialog({
                   }}
                 >
                   <Pencil className="h-3 w-3" />
-                  {isEditing ? "取消编辑" : "编辑"}
+                  {isEditing ? uiI18n.t("cancelEditButton", {ns: "comic"}) : uiI18n.t("editButton", {ns: "comic"})}
                 </Button>
               </div>
               <textarea
@@ -524,7 +518,7 @@ function PanelDetailDialog({
                 ].join(" ")}
               />
               <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                <span>保存后，下一次生图会使用这段画面脚本。</span>
+                <span>{uiI18n.t("savedScriptUsageHint", {ns: "comic"})}</span>
                 <span>{draftVisualPrompt.length}/400</span>
               </div>
               {isEditing && (
@@ -536,8 +530,7 @@ function PanelDetailDialog({
                     onClick={() => savePromptMut.mutate()}
                   >
                     {savePromptMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                    保存
-                  </Button>
+                    {uiI18n.t("saveButton", {ns: "comic"})}</Button>
                   <Button
                     type="button"
                     size="sm"
@@ -546,8 +539,7 @@ function PanelDetailDialog({
                     onClick={saveAndGenerate}
                   >
                     <Sparkles className="h-3.5 w-3.5" />
-                    保存并生图
-                  </Button>
+                    {uiI18n.t("saveAndGenerateButton", {ns: "comic"})}</Button>
                 </div>
               )}
             </div>
@@ -556,22 +548,21 @@ function PanelDetailDialog({
               <div>
                 <div className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-muted-foreground">
                   <ImageIcon className="h-3 w-3" />
-                  本次生图使用的参考素材
-                  <span className="rounded border bg-muted px-1 py-px text-[10px] font-normal text-muted-foreground">
+                  {uiI18n.t("generationReferenceAssetsLabel", {ns: "comic"})}<span className="rounded border bg-muted px-1 py-px text-[10px] font-normal text-muted-foreground">
                     {imageData.referenceImages.length}
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {imageData.referenceImages.map((ref, i) => {
                     const kindStyle = REF_KIND_COLOR[ref.kind] ?? REF_KIND_COLOR.asset;
-                    const kindLabel = REF_KIND_LABEL[ref.kind] ?? ref.kind;
+                    const kindLabel = referenceImageKindLabel(ref.kind);
                     return (
                       <a
                         key={`${ref.url}-${i}`}
                         href={ref.url}
                         target="_blank"
                         rel="noreferrer"
-                        title={`${kindLabel} · ${ref.label}（点击查看大图）`}
+                        title={uiI18n.t("referenceAssetTooltip", {ns: "comic", kindLabel: uiTextValue((kindLabel), "template"), label: uiTextValue((ref.label), "template")})}
                         className="group block overflow-hidden rounded border bg-background transition-colors hover:border-primary"
                       >
                         <div className="aspect-square bg-muted/30">
@@ -593,17 +584,14 @@ function PanelDetailDialog({
                     );
                   })}
                 </div>
-                <p className="mt-1.5 text-[10px] text-muted-foreground">
-                  这些素材会被合成为雪碧图后传给图像模型，用于锁定角色外形、服装、道具与场景。
-                </p>
+                <p className="mt-1.5 text-[10px] text-muted-foreground">{uiI18n.t("referenceAssetsExplanation", {ns: "comic"})}</p>
               </div>
             )}
 
             <div>
               <div className="mb-1 flex items-center gap-1 text-xs font-semibold text-muted-foreground">
                 <FileText className="h-3 w-3" />
-                上次发送给图像模型的 Prompt
-              </div>
+                {uiI18n.t("lastImagePromptLabel", {ns: "comic"})}</div>
               {imageData.prompt ? (
                 <>
                   <textarea
@@ -613,15 +601,11 @@ function PanelDetailDialog({
                     className="w-full resize-y rounded border bg-muted/60 px-2 py-1.5 text-xs leading-relaxed focus:outline-none"
                   />
                   {imageData.provider && (
-                    <div className="mt-1 text-[11px] text-muted-foreground">
-                      模型：{imageData.provider}{imageData.generatedAt ? ` · 生成于 ${new Date(imageData.generatedAt).toLocaleString("zh-CN")}` : ""}
-                    </div>
+                    <div className="mt-1 text-[11px] text-muted-foreground"><UiText namespace="comic" messageKey="generatedImageProvider" values={{provider: (imageData.provider), value2: (imageData.generatedAt ? (" " + uiI18n.t("generatedAtSuffix", {ns: "comic", value1: uiTextValue((formatDateTime(imageData.generatedAt)), "template")})) : "")}} /></div>
                   )}
                 </>
               ) : (
-                <div className="rounded bg-muted/50 px-2 py-2 text-xs text-muted-foreground">
-                  生图后可在这里查看模型实际收到的完整 prompt。
-                </div>
+                <div className="rounded bg-muted/50 px-2 py-2 text-xs text-muted-foreground">{uiI18n.t("promptAvailableAfterGenerationHint", {ns: "comic"})}</div>
               )}
             </div>
           </div>
@@ -632,6 +616,7 @@ function PanelDetailDialog({
 }
 
 export function PanelsGridPanel({ projectId, provider }: { projectId: string; provider: string }) {
+  useUiTranslation("comic");
   const queryClient = useQueryClient();
   const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null);
   const [busyPanelId, setBusyPanelId] = useState("");
@@ -692,15 +677,13 @@ export function PanelsGridPanel({ projectId, provider }: { projectId: string; pr
                 type="button"
                 onClick={() => setSelectedEpisodeId(episode.id)}
                 className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${(activeEpisode?.id === episode.id) ? "bg-primary text-primary-foreground" : "bg-muted hover:bg-accent"}`}
-              >
-                第 {episode.order} 话
-              </button>
+              ><UiText namespace="comic" messageKey="episodeOrderLabel" values={{order: (episode.order)}} /></button>
             ))}
           </div>
           <div className="ml-auto flex rounded-md border bg-background p-0.5">
             <button
               type="button"
-              title="格子视图"
+              title={uiI18n.t("gridViewTooltip", {ns: "comic"})}
               className={`rounded p-1.5 transition-colors ${viewMode === "grid" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
               onClick={() => setViewMode("grid")}
             >
@@ -708,7 +691,7 @@ export function PanelsGridPanel({ projectId, provider }: { projectId: string; pr
             </button>
             <button
               type="button"
-              title="条带视图（阅读流）"
+              title={uiI18n.t("stripViewTooltip", {ns: "comic"})}
               className={`rounded p-1.5 transition-colors ${viewMode === "strip" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
               onClick={() => setViewMode("strip")}
             >
@@ -729,11 +712,9 @@ export function PanelsGridPanel({ projectId, provider }: { projectId: string; pr
         />
       )}
 
-      {panelsLoading && <div className="py-8 text-center text-sm text-muted-foreground">加载中...</div>}
+      {panelsLoading && <div className="py-8 text-center text-sm text-muted-foreground">{uiI18n.t("loadingStatus_9dc082", {ns: "comic"})}</div>}
       {!panelsLoading && panels.length === 0 && activeEpisode && (
-        <div className="py-8 text-center text-sm text-muted-foreground">
-          该话尚无格子脚本，请先在「分话大纲」中生成分格脚本。
-        </div>
+        <div className="py-8 text-center text-sm text-muted-foreground">{uiI18n.t("noPanelScriptPrompt", {ns: "comic"})}</div>
       )}
 
       {selectedPanel && (
@@ -778,14 +759,12 @@ export function PanelsGridPanel({ projectId, provider }: { projectId: string; pr
                   <div className="relative">
                     <img
                       src={panelImageUrl(panel.id)}
-                      alt={`第 ${panel.order} 格`}
+                      alt={uiI18n.t("panelOrderLabel", {ns: "comic", order: uiTextValue((panel.order), "template")})}
                       className="aspect-[2/3] w-full object-cover"
                       loading="lazy"
                     />
                     {imageStale && (
-                      <span className="absolute left-2 top-2 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
-                        待重抽
-                      </span>
+                      <span className="absolute left-2 top-2 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">{uiI18n.t("pendingRegenerateBadge", {ns: "comic"})}</span>
                     )}
                   </div>
                 ) : (
@@ -799,11 +778,11 @@ export function PanelsGridPanel({ projectId, provider }: { projectId: string; pr
                 )}
                 <div className="p-1.5 text-xs text-muted-foreground">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-medium">第 {panel.order} 格</span>
+                    <span className="font-medium"><UiText namespace="comic" messageKey="panelOrderLabel" values={{order: (panel.order)}} /></span>
                     <span className={`rounded border px-1.5 py-0.5 text-[10px] ${density.className}`}>{density.label}</span>
                   </div>
                   <div className="mt-1 truncate">
-                    <span className="opacity-60">{panel.panelType}</span>
+                    <span className="opacity-60">{panelTypeLabel(panel.panelType)}</span>
                     {panel.focus ? <span className="ml-1">{panel.focus}</span> : null}
                   </div>
                 </div>
@@ -820,8 +799,7 @@ export function PanelsGridPanel({ projectId, provider }: { projectId: string; pr
                       }}
                     >
                       <Sparkles className="h-3 w-3" />
-                      生图
-                    </Button>
+                      {uiI18n.t("generateImageButton", {ns: "comic"})}</Button>
                   )}
                   {imageData.status === "done" && (
                     <Button
@@ -836,8 +814,7 @@ export function PanelsGridPanel({ projectId, provider }: { projectId: string; pr
                       }}
                     >
                       <RefreshCw className="h-3 w-3" />
-                      重抽
-                    </Button>
+                      {uiI18n.t("regenerateButton", {ns: "comic"})}</Button>
                   )}
                   <Button
                     type="button"
@@ -850,8 +827,7 @@ export function PanelsGridPanel({ projectId, provider }: { projectId: string; pr
                     }}
                   >
                     <FileText className="h-3 w-3" />
-                    提示词
-                  </Button>
+                    {uiI18n.t("prompt", {ns: "comic"})}</Button>
                 </div>
               </div>
             );

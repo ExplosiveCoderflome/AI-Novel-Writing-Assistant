@@ -1,3 +1,5 @@
+import type { UiMessage } from "./api.js";
+
 export interface EmbeddingConnectionTestInput {
   embeddingProvider: string;
   embeddingModel: string;
@@ -17,6 +19,7 @@ export interface RagConnectionTestResult {
   ok: boolean;
   durationMs: number;
   message: string;
+  uiMessage?: UiMessage;
   dimensions?: number;
   httpStatus?: number;
 }

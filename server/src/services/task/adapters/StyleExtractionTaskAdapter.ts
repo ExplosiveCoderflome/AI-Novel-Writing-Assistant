@@ -9,7 +9,7 @@ import {
   STYLE_EXTRACTION_TASK_STEPS,
   toLegacyTaskStatus,
 } from "../taskCenter.shared";
-import {
+import { getTaskRecordUiMessages,
   buildTaskRecoveryHint,
   isArchivableTaskStatus,
   normalizeFailureSummary,
@@ -82,6 +82,7 @@ export class StyleExtractionTaskAdapter {
           ? (structuredFailure.failureSummary ?? normalizeFailureSummary(row.error, "写法提取任务失败，但没有记录到明确错误。"))
           : row.error,
         recoveryHint: buildTaskRecoveryHint("style_extraction", row.status as TaskStatus),
+          uiMessages:getTaskRecordUiMessages("style_extraction",row.status as TaskStatus,row.currentStage),
         tokenUsage: toTaskTokenUsageSummary({
           promptTokens: row.promptTokens,
           completionTokens: row.completionTokens,
@@ -146,6 +147,7 @@ export class StyleExtractionTaskAdapter {
         ? (structuredFailure.failureSummary ?? normalizeFailureSummary(row.error, "写法提取任务失败，但没有记录到明确错误。"))
         : row.error,
       recoveryHint: buildTaskRecoveryHint("style_extraction", row.status as TaskStatus),
+          uiMessages:getTaskRecordUiMessages("style_extraction",row.status as TaskStatus,row.currentStage),
       tokenUsage: toTaskTokenUsageSummary({
         promptTokens: row.promptTokens,
         completionTokens: row.completionTokens,

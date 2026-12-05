@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -19,23 +20,23 @@ interface TaskCenterRuntimePolicyCardProps {
 const POLICY_OPTIONS: Array<{ value: DirectorPolicyMode; label: string; description: string }> = [
   {
     value: "suggest_only",
-    label: "只给建议",
-    description: "只分析和给出建议，不自动写入规划或正文。",
+    get label(){return uiI18n.t("presentation.suggestionsOnly", {ns: "tasks"});},
+    get description(){return uiI18n.t("presentation.analyzeAndSuggestChangesWithoutAutomaticallyEditingPlansOr", {ns: "tasks"});},
   },
   {
     value: "run_next_step",
-    label: "推进下一步",
-    description: "只执行当前最小步骤，完成后停下来让你检查。",
+    get label(){return uiI18n.t("presentation.runTheNextStep", {ns: "tasks"});},
+    get description(){return uiI18n.t("presentation.runOnlyTheNextSmallStepThenPauseFor", {ns: "tasks"});},
   },
   {
     value: "run_until_gate",
-    label: "推进到检查点",
-    description: "连续推进到下一个需要确认的节点。",
+    get label(){return uiI18n.t("presentation.continueToACheckpoint", {ns: "tasks"});},
+    get description(){return uiI18n.t("presentation.continueUntilTheNextCheckpointThatNeedsConfirmation", {ns: "tasks"});},
   },
   {
     value: "auto_safe_scope",
-    label: "安全范围自动推进",
-    description: "仅在系统判断风险较低的范围内继续自动处理。",
+    get label(){return uiI18n.t("presentation.continueWithinASafeScope", {ns: "tasks"});},
+    get description(){return uiI18n.t("presentation.continueAutomaticallyOnlyWithinAScopeTheSystemConsiders", {ns: "tasks"});},
   },
 ];
 
@@ -47,6 +48,7 @@ export default function TaskCenterRuntimePolicyCard({
   taskId,
   snapshot,
 }: TaskCenterRuntimePolicyCardProps) {
+  useUiTranslation("tasks");
   const queryClient = useQueryClient();
   const currentMode = snapshot?.policy.mode ?? "run_until_gate";
   const [selectedMode, setSelectedMode] = useState<DirectorPolicyMode>(currentMode);
@@ -64,10 +66,10 @@ export default function TaskCenterRuntimePolicyCard({
     }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.tasks.directorRuntime(taskId) });
-      toast.success("导演推进方式已更新");
+      toast.success(uiI18n.t("presentation.directorExecutionPolicyUpdated", {ns: "tasks"}));
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "更新导演推进方式失败");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotUpdateTheDirectorExecutionPolicy", {ns: "tasks"}));
     },
   });
 
@@ -85,10 +87,8 @@ export default function TaskCenterRuntimePolicyCard({
     <div className="rounded-md border bg-muted/20 p-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="font-medium">导演推进方式</div>
-          <div className="mt-1 text-sm leading-6 text-muted-foreground">
-            选择系统接下来怎么推进这个导演任务。
-          </div>
+          <div className="font-medium">{uiI18n.t("directorExecutionPolicy", {ns: "tasks"})}</div>
+          <div className="mt-1 text-sm leading-6 text-muted-foreground">{uiI18n.t("chooseHowTheSystemShouldContinueThisDirectorTask", {ns: "tasks"})}</div>
         </div>
         <Badge variant="outline">{formatPolicyMode(snapshot.policy.mode)}</Badge>
       </div>
@@ -113,10 +113,8 @@ export default function TaskCenterRuntimePolicyCard({
             onChange={(event) => setAllowExpensiveReview(event.target.checked)}
           />
           <span>
-            <span className="block font-medium">允许执行更完整的审校</span>
-            <span className="block text-xs leading-5 text-muted-foreground">
-              用于章节质量检查、近期章节复盘等步骤，系统会在执行前记录策略。
-            </span>
+            <span className="block font-medium">{uiI18n.t("allowMoreExtensiveReview", {ns: "tasks"})}</span>
+            <span className="block text-xs leading-5 text-muted-foreground">{uiI18n.t("appliesToChapterQualityChecksAndRecentChapterReviews", {ns: "tasks"})}</span>
           </span>
         </label>
         <label className="flex items-start gap-2 text-sm">
@@ -127,10 +125,8 @@ export default function TaskCenterRuntimePolicyCard({
             onChange={(event) => setMayOverwriteUserContent(event.target.checked)}
           />
           <span>
-            <span className="block font-medium">允许改写受保护的内容</span>
-            <span className="block text-xs leading-5 text-muted-foreground">
-              仅在你确认要让系统处理已编辑正文或关键设定时开启。
-            </span>
+            <span className="block font-medium">{uiI18n.t("allowRewritingProtectedContent", {ns: "tasks"})}</span>
+            <span className="block text-xs leading-5 text-muted-foreground">{uiI18n.t("enableOnlyIfYouWantTheSystemToModify", {ns: "tasks"})}</span>
           </span>
         </label>
       </div>
@@ -147,7 +143,7 @@ export default function TaskCenterRuntimePolicyCard({
             )
           }
         >
-          {mutation.isPending ? "保存中..." : "保存推进方式"}
+          {mutation.isPending ? uiI18n.t("savingEllipsis", {ns: "tasks"}) : uiI18n.t("savePolicy", {ns: "tasks"})}
         </Button>
       </div>
     </div>

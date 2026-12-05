@@ -1,3 +1,5 @@
+import {humanStyleIssueLabel, humanStyleIssueHint} from "@/lib/prosePresentation";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import { HUMAN_STYLE_ISSUE_TAGS, type HumanStyleIssueTag } from "@ai-novel/shared/types/styleEngine";
 import { Button } from "@/components/ui/button";
@@ -11,6 +13,7 @@ export function QuickHumanFeedbackBar({
   onInstruction?: (instruction: string) => void;
   onFeedback?: (input: { issueTags: HumanStyleIssueTag[]; feedbackNote?: string; mode: "rewrite" | "record" }) => void;
 }) {
+  useUiTranslation("chapterEditor");
   const [tags, setTags] = useState<HumanStyleIssueTag[]>([]);
   const [note, setNote] = useState("");
   const trimmedNote = note.trim();
@@ -29,7 +32,7 @@ export function QuickHumanFeedbackBar({
     <div className="space-y-2 border-t border-border/60 px-2 pb-1.5 pt-2">
       {onFeedback ? (
         <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 text-[11px] text-muted-foreground">AI 标识：</span>
+          <span className="mr-1 text-[11px] text-muted-foreground">{uiI18n.t("proseWritingIssues", {ns: "chapterEditor"})}</span>
           {HUMAN_STYLE_ISSUE_TAGS.map((tag) => {
             const active = tags.includes(tag.key);
             return (
@@ -37,7 +40,7 @@ export function QuickHumanFeedbackBar({
                 key={tag.key}
                 type="button"
                 disabled={disabled}
-                title={tag.hint}
+                title={humanStyleIssueHint(tag)}
                 onClick={() => setTags((prev) => (prev.includes(tag.key) ? prev.filter((item) => item !== tag.key) : [...prev, tag.key]))}
                 className={
                   active
@@ -45,7 +48,7 @@ export function QuickHumanFeedbackBar({
                     : "rounded-full bg-muted/60 px-2.5 py-0.5 text-xs text-muted-foreground hover:text-foreground"
                 }
               >
-                {tag.label}
+                {humanStyleIssueLabel(tag)}
               </button>
             );
           })}
@@ -63,8 +66,8 @@ export function QuickHumanFeedbackBar({
               handleRewrite();
             }
           }}
-          placeholder="写一句修改要求，或结合上方 AI 标识回车改写"
-          aria-label="自定义修改或 AI 标识意见"
+          placeholder={uiI18n.t("proseWriteARevisionRequestOrChooseIssueTags", {ns: "chapterEditor"})}
+          aria-label={uiI18n.t("proseRevisionRequestOrWritingIssueFeedback", {ns: "chapterEditor"})}
           maxLength={400}
           className="h-8 min-w-0 flex-1 rounded-full border border-input bg-background px-3 text-xs outline-none focus:ring-2 focus:ring-ring/30"
         />
@@ -74,13 +77,9 @@ export function QuickHumanFeedbackBar({
             variant="outline"
             disabled={disabled || !hasSignal}
             onClick={() => onFeedback({ issueTags: tags, feedbackNote: trimmedNote || undefined, mode: "record" })}
-          >
-            记为反例
-          </Button>
+          >{uiI18n.t("proseSaveAsAnExampleToAvoid", {ns: "chapterEditor"})}</Button>
         ) : null}
-        <Button size="sm" disabled={disabled || !hasSignal} onClick={handleRewrite}>
-          AI 改写
-        </Button>
+        <Button size="sm" disabled={disabled || !hasSignal} onClick={handleRewrite}>{uiI18n.t("aiRevision", {ns: "chapterEditor"})}</Button>
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useRef, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 
@@ -30,6 +31,7 @@ export function InlineChapterBodyEditor({
   onConfirmCancel: () => void;
   onContinueEditing: () => void;
 }) {
+  useUiTranslation("directorNext");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -57,24 +59,24 @@ export function InlineChapterBodyEditor({
       }}
     >
       <div className="space-y-1.5">
-        <label htmlFor="inline-chapter-title" className="sr-only">章节标题</label>
+        <label htmlFor="inline-chapter-title" className="sr-only">{uiI18n.t("proseChapterTitle", {ns: "directorNext"})}</label>
         <input
           id="inline-chapter-title"
           type="text"
           value={title}
           disabled={saving}
           onChange={(event) => onTitleChange(event.target.value)}
-          placeholder="输入章节标题"
+          placeholder={uiI18n.t("proseEnterAChapterTitle", {ns: "directorNext"})}
           className="w-full border-b border-border/60 bg-transparent pb-2 text-2xl font-semibold tracking-wide text-foreground focus:border-primary focus:outline-none"
         />
       </div>
 
       {confirmCancel ? (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 bg-muted/50 px-3 py-2 text-xs">
-          <span>当前修改尚未保存，确定放弃吗？</span>
+          <span>{uiI18n.t("proseTheseChangesAreUnsavedDiscardThem", {ns: "directorNext"})}</span>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={onContinueEditing}>继续编辑</Button>
-            <Button size="sm" variant="destructive" onClick={onConfirmCancel}>放弃修改</Button>
+            <Button size="sm" variant="ghost" onClick={onContinueEditing}>{uiI18n.t("continueEditingButton", {ns: "directorNext"})}</Button>
+            <Button size="sm" variant="destructive" onClick={onConfirmCancel}>{uiI18n.t("profileDiscardChanges", {ns: "directorNext"})}</Button>
           </div>
         </div>
       ) : null}
@@ -86,20 +88,18 @@ export function InlineChapterBodyEditor({
       ) : null}
 
       <div className="space-y-2">
-        <label htmlFor="inline-chapter-body" className="sr-only">章节正文</label>
+        <label htmlFor="inline-chapter-body" className="sr-only">{uiI18n.t("chapterManuscript", {ns: "directorNext"})}</label>
         <textarea
           ref={textareaRef}
           id="inline-chapter-body"
           value={content}
           disabled={saving}
           onChange={(event) => onContentChange(event.target.value)}
-          placeholder="在这里直接书写或修改本章正文……"
+          placeholder={uiI18n.t("proseWriteOrEditThisChapterHere", {ns: "directorNext"})}
           style={readingStyle}
           className="min-h-[420px] w-full resize-y rounded-md border border-border/60 bg-background/60 px-4 py-3 leading-[2.15] tracking-wide text-foreground/95 focus:border-primary/70 focus:outline-none"
         />
-        <p className="text-xs text-muted-foreground">
-          支持 Ctrl+S（Mac 为 Cmd+S）保存；保存后本章会自动记为“人工修订”，防止后续自动创作静默覆盖。
-        </p>
+        <p className="text-xs text-muted-foreground">{uiI18n.t("prosePressCtrlSCmdSOnMacTo", {ns: "directorNext"})}</p>
       </div>
     </div>
   );

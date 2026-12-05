@@ -29,8 +29,11 @@ export function nameOccurrences(value: string, input: ReplacementInput, json = f
       const reason = longerName ? "旧名位于另一位角色的完整姓名中。"
         : input.ambiguousName || commonNameRisk.has(input.oldName) ? "旧名可能同时用作普通词，请核对上下文。"
         : input.newNameExists ? "新名在本书已有文本中出现，请核对是否指向其他对象。" : undefined;
+      const reasonUiMessage = reason ? {key: longerName ? "characterRename:reasonLongerName"
+        : input.ambiguousName || commonNameRisk.has(input.oldName) ? "characterRename:reasonCommonWord"
+        : "characterRename:reasonExistingName", fallback: reason} : undefined;
       result.push({id: String(result.length), start, end, path,
-        context: text.slice(Math.max(0, start - 45), Math.min(text.length, end + 45)), ambiguous: !!reason, reason});
+        context: text.slice(Math.max(0, start - 45), Math.min(text.length, end + 45)), ambiguous: !!reason, reason, reasonUiMessage});
       start = text.indexOf(input.oldName, end);
     }
   }

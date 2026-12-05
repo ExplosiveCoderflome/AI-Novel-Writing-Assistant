@@ -15,9 +15,21 @@ export interface ChapterTaskSheetQualityPromptInput {
 }
 
 function renderCandidate(candidate: ChapterExecutionContractQualityCandidate) {
-  const { sceneCards, ...contract } = candidate;
+  const { sceneCards, previousChapterResult, ...contract } = candidate;
+  const compactedPrevious = previousChapterResult
+    ? (() => {
+      const content = previousChapterResult.content?.trim();
+      const tail = previousChapterResult.tail?.trim();
+      if (content && tail && content.endsWith(tail)) {
+        const { tail: _redundantTail, ...rest } = previousChapterResult;
+        return rest;
+      }
+      return previousChapterResult;
+    })()
+    : previousChapterResult;
   return {
     ...contract,
+    ...(compactedPrevious !== undefined ? { previousChapterResult: compactedPrevious } : {}),
     // Use the writer's compatibility parser instead of asking AI to infer storage layout.
     scenePlan: parseChapterScenePlan(sceneCards, {
       targetWordCount: candidate.targetWordCount ?? undefined,
@@ -42,7 +54,7 @@ function createSystemPrompt(mode: ChapterTaskSheetQualityPromptInput["mode"]): s
     "readerExperience.rewardLevel 表示本章计划提供的可见回报强度，只能使用 setup、partial、major；它不是正文完成度、承诺兑现比例或事后结果评级。",
     "即使正文完整兑现了 promisedReward，也不要建议把 rewardLevel 改为 full、complete 或其他值；只有本章计划的回报强度本身与章节职责不匹配时，才建议在 setup、partial、major 之间调整。",
     "还要判断本章是否被塞入过多彼此争夺篇幅的必达义务；如果任务单显示当前章职责已经过载，loadRisk=overloaded，recommendedHandling=replan_window。",
-    "如果问题仍可在本章合同内收口，recommendedHandling=repair_contract；只有合同已经足够稳时才用 use_as_is。",
+    "如果存在与上一章已保存事实的明确冲突、越界承担相邻章事件、缺少可执行场景或核心义务缺口，且仍可在本章合同内收口，给 recommendedHandling=repair_contract；如果合同已经清晰可执行、无事实冲突与越界问题，直接给 verdict=usable、safeToSync=true、recommendedHandling=use_as_is，不要仅因润色偏好或轻微提升建议触发 repair_contract。",
     "若提供 candidate.previousChapterResult，它是上一章已保存的实际结果，核对道具的来源、形态、持有人及人物位置是否承接；不得用本章尚未执行的计划改写已保存事实。可局部调整本章入口与行动来承接时给 repair_contract 和明确指导。",
     "已有任务单也必须核对上一章真实结束位置、行动方向与本章全部场景，不能只看开头。若前章已离开某地，本章收尾仍要求在那里，必须明确合理的返回经过，或建议把收尾线索迁移到实际承接地点；不能让写作与审校分别遵守冲突版本。",
     "区分物品载体、所有者与记载内容，不能把手抄件和复印件当作同义表述。前文状态不是永久不变量：本章计划允许的新字迹、位置或持有变化，只要有明确过程和依据，不因前章状态不同就判违规。",
@@ -87,15 +99,20 @@ export const chapterTaskSheetQualityPrompt: PromptAsset<
 > = {
   id: "novel.volume.chapter_task_sheet_quality",
   version: "v5",
+  cacheBoundary: { messageIndex: 0, contentBlockIndex: 0 },
   taskType: "review",
   mode: "structured",
   language: "zh",
   contextPolicy: {
     maxTokensBudget: 4200,
   },
+  structuredOutputHint: {
+    compact: true,
+    placement: "stable_prefix",
+  },
   outputSchema: aiChapterTaskSheetQualityAssessmentSchema,
   render: (input) => [
     new SystemMessage(createSystemPrompt(input.mode)),
-    new HumanMessage(JSON.stringify({ mode: input.mode, candidate: renderCandidate(input.candidate) }, null, 2)),
+    new HumanMessage(JSON.stringify({ mode: input.mode, candidate: renderCandidate(input.candidate) })),
   ],
 };

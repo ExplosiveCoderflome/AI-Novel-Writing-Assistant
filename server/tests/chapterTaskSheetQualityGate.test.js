@@ -138,9 +138,11 @@ test('task-sheet generation forwards the assessment once while preserving legacy
     const events=[];
     const params={promptInput:{novel:{id:'novel-1',title:'测试小说',characters:[]},workspace:{novelId:'novel-1',volumes:[]},storyMacroPlan:null,strategyPlan:null,targetVolume:{id:'volume-1',sortOrder:1,title:'第一卷',chapters:[chapter],openPayoffs:[]},targetBeatSheet:null,targetChapter:chapter,detailMode:'task_sheet'},options:{chapterTaskSheetQualityMode:'full_book_autopilot',onChapterTaskSheetQuality:async event=>events.push(event)}};
     const detail=await generateChapterTaskSheetDetail(params);
-    assert.ok(detail.taskSheet.startsWith(candidate.taskSheet));assert.ok(detail.taskSheet.includes('补足目标'));assert.equal(events.length,1);
+    // Contract language keeps repair guidance in the quality report, not the author-facing task sheet.
+    assert.ok(detail.taskSheet.startsWith(candidate.taskSheet));assert.equal(detail.taskSheet.includes('补足目标'),false);assert.equal(events.length,1);
     assert.equal(events[0].chapterId,chapter.id);assert.equal(events[0].chapterOrder,1);
     assert.deepEqual(events[0].assessment,assessment);
+    assert.deepEqual(events[0].assessment.repairGuidance,['补足目标']);
     await assert.rejects(()=>generateChapterTaskSheetDetail({...params,options:{chapterTaskSheetQualityMode:'ai_copilot'}}),ChapterTaskSheetQualityGateError);
   } finally {runner.runStructuredPrompt=original;}
 });
@@ -185,7 +187,9 @@ test('autopilot repairs a local plan once and only publishes the final assessmen
         const detail=await promise;
         assert.equal(events.length,1);
         assert.equal(events[0].assessment.verdict,failure?'repairable':'safe');
-        assert.equal(detail.taskSheet.includes('保留钟内纸条来源'),Boolean(failure));
+        // Autopilot feeds guidance into the next generation attempt; the published task sheet stays clean.
+        assert.equal(detail.taskSheet.includes('保留钟内纸条来源'),false);
+        assert.deepEqual(events[0].assessment.repairGuidance,failure?['保留钟内纸条来源']:[]);
       }
       assert.equal(generations,2);
       const second=calls.filter(c=>c.asset.id!==chapterTaskSheetQualityPrompt.id)[1];

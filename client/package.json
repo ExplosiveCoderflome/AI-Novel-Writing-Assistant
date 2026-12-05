@@ -6,12 +6,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node ../node_modules/typescript-legacy/bin/tsc -p tsconfig.json --noEmit && vite build",
-    "build:desktop": "node ../node_modules/typescript-legacy/bin/tsc -p tsconfig.json --noEmit && node scripts/build-desktop.mjs",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "build:desktop": "tsc -p tsconfig.json --noEmit && node scripts/build-desktop.mjs",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test tests/*.test.js src/**/*.test.mjs",
-    "typecheck": "node ../node_modules/typescript-legacy/bin/tsc -p tsconfig.json --noEmit",
-    "lint": "node ../node_modules/typescript-legacy/bin/tsc -p tsconfig.json --noEmit"
+    "test": "node --experimental-strip-types --test tests/*.test.js tests/*.test.mjs src/**/*.test.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@ai-novel/shared": "workspace:*",
@@ -55,7 +55,9 @@
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.1",
     "zod": "^4.6.7",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.0",
+    "i18next": "27.2.10",
+    "react-i18next": "18.0.3"
   },
   "devDependencies": {
     "@types/d3-array": "^3.2.2",

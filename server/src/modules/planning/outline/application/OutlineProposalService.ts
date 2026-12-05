@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { formatModelError } from "@ai-novel/shared/errors";
+import { explainModelError } from "@ai-novel/shared/errors";
 import { initialReferenceError, outlineInitialGeneratePrompt, outlineEditProposalPrompt, type SavedInitialOutlineDraft } from "../../../../prompting/prompts/outline/outline.prompts";
 import { runOutlineProposalStructuredCall } from "./outlineProposalStructuredCall";
 import {
@@ -18,8 +18,8 @@ import { AppError } from "../../../../middleware/errorHandler";
 
 export function mapOutlineGenerateFailure(error: unknown, kind: "edit" | "initial_generation"): unknown {
   if (error instanceof AppError) return error;
-  const modelError = formatModelError(error);
-  if (modelError) return new AppError(modelError, 502);
+  const modelError = explainModelError(error);
+  if (modelError) return new AppError(`${modelError.title}。${modelError.description}`, 502, {uiMessage: modelError.uiMessage});
   const category = error instanceof StructuredOutputError
     ? error.category
     : extractStructuredOutputErrorCategory(error instanceof Error ? error.message : String(error ?? ""));

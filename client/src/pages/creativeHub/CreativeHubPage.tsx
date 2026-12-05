@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -44,6 +46,7 @@ const DEFAULT_THREAD_TITLE = "\u65b0\u5bf9\u8bdd";
 const pendingAutoCreateThreadKeys = new Set<string>();
 
 export default function CreativeHubPage() {
+  useUiTranslation("creativeHub");
   const llm = useLLMStore();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -152,7 +155,7 @@ export default function CreativeHubPage() {
       }
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "创作线程创建失败，请重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("display.createThreadError", {ns: "creativeHub"}));
     },
   });
 
@@ -314,7 +317,7 @@ export default function CreativeHubPage() {
       threadLoadError: runtimeState.threadLoadError,
       novelsError: novelsQuery.error,
       createThreadError: activeThreadId ? null : createThreadMutation.error,
-    }),
+    }, (key, params) => localizeMessage({ key: `creativeHub:display.${key}`, params }) || undefined),
     [
       currentNovelTitle,
       currentThread,
@@ -330,6 +333,7 @@ export default function CreativeHubPage() {
       stateQuery.data?.data?.diagnostics,
       stateQuery.error,
       threadsQuery.error,
+      uiI18n.resolvedLanguage,
     ],
   );
 
@@ -343,7 +347,7 @@ export default function CreativeHubPage() {
       await updateCreativeHubThread(threadId, { archived });
       await queryClient.invalidateQueries({ queryKey: queryKeys.creativeHub.threads });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "线程归档操作失败，请重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("display.archiveError", {ns: "creativeHub"}));
     } finally {
       threadActionInFlightRef.current = false;
       setThreadActionPendingId("");
@@ -375,7 +379,7 @@ export default function CreativeHubPage() {
         }, { replace: true });
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "小说工作区切换失败，请重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("display.bindError", {ns: "creativeHub"}));
     } finally {
       bindingInFlightRef.current = false;
       setBindingPending(false);
@@ -415,7 +419,7 @@ export default function CreativeHubPage() {
       }
       await queryClient.invalidateQueries({ queryKey: queryKeys.creativeHub.threads });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "创作线程删除失败，请重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("display.deleteError", {ns: "creativeHub"}));
     } finally {
       threadActionInFlightRef.current = false;
       setThreadActionPendingId("");
@@ -444,7 +448,7 @@ export default function CreativeHubPage() {
         runtimeState.setInterrupt(undefined);
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "待确认操作提交失败，请重试。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("display.approvalError", {ns: "creativeHub"}));
     } finally {
       approvalInFlightRef.current = false;
       setApprovalPending(false);
@@ -548,7 +552,7 @@ export default function CreativeHubPage() {
       await queryClient.invalidateQueries({ queryKey: queryKeys.creativeHub.history(activeThreadId) });
     }).catch((error: unknown) => {
       if (activeThreadIdRef.current === activeThreadId) {
-        toast.error(error instanceof Error ? error.message : "世界观绑定同步失败，请重新加载当前线程后重试。");
+        toast.error(error instanceof Error ? error.message : uiI18n.t("display.worldError", {ns: "creativeHub"}));
       }
     });
   }, [activeThreadId, productionStatus?.worldId, queryClient, rawThreadBindings]);
@@ -557,17 +561,17 @@ export default function CreativeHubPage() {
     <div className="space-y-4">
       <WorkspaceHeader
         icon={MessagesSquare}
-        context="当前小说与创作线程"
-        title="创作中枢"
-        description="绑定一本小说后，可查询创作状态、诊断阻塞，并获得可操作的下一步建议。"
+        context={uiI18n.t("display.contextTitle", {ns: "creativeHub"})}
+        title={uiI18n.t("creativeHubTitle", {ns: "creativeHub"})}
+        description={uiI18n.t("creativeHubDescription", {ns: "creativeHub"})}
         meta={(
           <>
-            <span>小说：{workspacePresentation.objectTitle}</span>
-            <span>阶段：{workspacePresentation.stageLabel}</span>
-            <span>线程：{currentThread?.title ?? "正在准备"}</span>
-            <span>状态：{workspacePresentation.threadStatusLabel}</span>
+            <span><UiText namespace="creativeHub" messageKey="novelLabel" values={{objectTitle: (workspacePresentation.objectTitle)}} /></span>
+            <span><UiText namespace="creativeHub" messageKey="stageLabel" values={{stageLabel: (workspacePresentation.stageLabel)}} /></span>
+            <span><UiText namespace="creativeHub" messageKey="threadTitleSummary" values={{value1: (currentThread?.title ?? uiI18n.t("preparing", {ns: "creativeHub"}))}} /></span>
+            <span><UiText namespace="creativeHub" messageKey="statusLabel" values={{threadStatusLabel: (workspacePresentation.threadStatusLabel)}} /></span>
             {currentBindings.knowledgeDocumentIds?.length ? (
-              <span>已绑定知识资料：{currentBindings.knowledgeDocumentIds.length} 份</span>
+              <span><UiText namespace="creativeHub" messageKey="boundKnowledgeDocuments" values={{length: (currentBindings.knowledgeDocumentIds.length)}} /></span>
             ) : null}
           </>
         )}
@@ -578,24 +582,21 @@ export default function CreativeHubPage() {
             disabled={threadNavigationDisabled}
             onClick={() => void requestThreadCreation({ title: DEFAULT_THREAD_TITLE, resourceBindings: {} })}
           >
-            {createThreadMutation.isPending ? "正在创建..." : "新建创作线程"}
+            {createThreadMutation.isPending ? uiI18n.t("creating", {ns: "creativeHub"}) : uiI18n.t("createThread", {ns: "creativeHub"})}
           </Button>
         )}
       />
 
-      <section className="rounded-lg bg-info/5 p-4" aria-label="创作中枢后续开发说明">
+      <section className="rounded-lg bg-info/5 p-4" aria-label={uiI18n.t("creativeHubRoadmapNote", {ns: "creativeHub"})}>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-foreground">关于创作中枢的后续开发</h2>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-              创作中枢用于查询小说状态、诊断问题和查看下一步建议，后续可能不会继续深入开发。更完整的 Agent 创作能力，会在专门的 Agent 应用中继续推进。
-            </p>
-            <p className="mt-2 text-xs text-muted-foreground">可以通过右侧入口了解独立应用；两个应用各自保存小说资料和运行记录。</p>
+            <h2 className="text-sm font-semibold text-foreground">{uiI18n.t("aboutCreativeHubRoadmap", {ns: "creativeHub"})}</h2>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">{uiI18n.t("creativeHubRoadmapDescription", {ns: "creativeHub"})}</p>
+            <p className="mt-2 text-xs text-muted-foreground">{uiI18n.t("separateAppsDataNote", {ns: "creativeHub"})}</p>
           </div>
           <Button asChild size="sm" variant="outline" className="shrink-0">
             <a href="https://github.com/ExplosiveCoderflome/ani-book-agent" target="_blank" rel="noreferrer">
-              了解 Agent 应用
-              <ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              {uiI18n.t("learnAboutAgentApp", {ns: "creativeHub"})}<ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
             </a>
           </Button>
         </div>
@@ -607,8 +608,8 @@ export default function CreativeHubPage() {
         <WorkspaceStateNotice
           loading
           tone="info"
-          title="正在准备当前创作现场"
-          description="系统正在读取线程和小说状态，完成后会给出唯一推荐下一步。"
+          title={uiI18n.t("preparingWorkspace", {ns: "creativeHub"})}
+          description={uiI18n.t("preparingWorkspaceDescription", {ns: "creativeHub"})}
         />
       ) : (
         <WorkspaceNextAction
@@ -627,15 +628,15 @@ export default function CreativeHubPage() {
               {workspacePresentation.recommendation.action.startsWith("retry_") ? (
                 <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
               ) : null}
-              {recommendationPending ? "正在重试..." : workspacePresentation.recommendation.actionLabel}
+              {recommendationPending ? uiI18n.t("retrying", {ns: "creativeHub"}) : workspacePresentation.recommendation.actionLabel}
             </Button>
           )}
         />
       )}
 
       <WorkspaceColumns layoutId="creative-hub" className="grid min-h-[72vh] gap-4 lg:grid-cols-[minmax(0,1fr)_320px] xl:h-[calc(100vh-13rem)] xl:workspace-split"
-        left={{ label: "调整创作线程列表宽度", initial: "240px", min: 160 }}
-        right={{ label: "调整创作上下文宽度", initial: "320px", min: 220 }}>
+        left={{ label: uiI18n.t("display.resizeThreadList", {ns: "creativeHub"}), initial: "240px", min: 160 }}
+        right={{ label: uiI18n.t("display.resizeContext", {ns: "creativeHub"}), initial: "320px", min: 220 }}>
         <div id="creative-hub-activity" className="min-h-0 scroll-mt-4 lg:col-start-1 lg:row-start-1 xl:col-start-2">
           <CreativeHubConversation
             runtime={runtimeState.runtime}
@@ -673,7 +674,7 @@ export default function CreativeHubPage() {
             defaultRuntimeDetailsCollapsed={defaultRuntimeDetailsCollapsed}
             actionDisabled={workspaceActionDisabled}
             novelsLoading={novelsQuery.isLoading}
-            novelsErrorMessage={novelsQuery.error instanceof Error ? novelsQuery.error.message : novelsQuery.error ? "小说列表加载失败。" : ""}
+            novelsErrorMessage={novelsQuery.error instanceof Error ? novelsQuery.error.message : novelsQuery.error ? uiI18n.t("display.novelsFailed", {ns: "creativeHub"}) : ""}
             novelsRetrying={novelsQuery.isFetching}
             onToggleRuntimeDetailsDefault={() => {
               setDefaultRuntimeDetailsCollapsed((value) => !value);
@@ -689,7 +690,7 @@ export default function CreativeHubPage() {
             threads={threads}
             activeThreadId={activeThreadId}
             loading={threadsQuery.isLoading}
-            errorMessage={threadsQuery.error instanceof Error ? threadsQuery.error.message : threadsQuery.error ? "创作线程加载失败。" : ""}
+            errorMessage={threadsQuery.error instanceof Error ? threadsQuery.error.message : threadsQuery.error ? uiI18n.t("display.threadsFailed", {ns: "creativeHub"}) : ""}
             retryPending={threadsQuery.isFetching}
             actionPending={createThreadMutation.isPending}
             actionDisabled={threadNavigationDisabled}

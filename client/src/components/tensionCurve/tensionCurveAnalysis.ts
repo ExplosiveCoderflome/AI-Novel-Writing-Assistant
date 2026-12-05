@@ -1,14 +1,18 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { TensionCurvePoint } from "./tensionCurveTypes";
 
 export interface TensionCurveShapeHint {
   key: string;
   label: string;
+  labelUiMessage?: UiMessage;
   detail: string;
+  detailUiMessage?: UiMessage;
 }
 
 export interface TensionCurveReferenceTemplate {
   key: string;
   label: string;
+  labelUiMessage?: UiMessage;
   values: number[];
 }
 
@@ -16,11 +20,13 @@ export const tensionCurveReferenceTemplates: TensionCurveReferenceTemplate[] = [
   {
     key: "escalation",
     label: "升级流",
+    labelUiMessage: { key: "tensionCurve:analysis.escalation" },
     values: [22, 30, 42, 38, 56, 66, 62, 82, 72],
   },
   {
     key: "suspense",
     label: "悬疑流",
+    labelUiMessage: { key: "tensionCurve:analysis.suspense" },
     values: [35, 46, 40, 58, 52, 68, 64, 78, 88],
   },
 ];
@@ -62,6 +68,8 @@ export function analyzeTensionCurveShape(points: TensionCurvePoint[]): TensionCu
         hints.push({
           key: `flat-${values[flatStartIndex].id}-${values[index].id}`,
           label: "节奏平坝",
+          labelUiMessage: { key: "tensionCurve:analysis.flat" },
+          detailUiMessage: { key: "tensionCurve:analysis.flatDetail", params: { start: values[flatStartIndex].chapterOrder, end: values[index].chapterOrder } },
           detail: `第${values[flatStartIndex].chapterOrder}-${values[index].chapterOrder}章冲突强度变化很小，可以检查这里是否需要更清晰的推进或回报。`,
         });
         break;
@@ -78,6 +86,8 @@ export function analyzeTensionCurveShape(points: TensionCurvePoint[]): TensionCu
     hints.push({
       key: "late-peak-missing",
       label: "卷末峰值偏弱",
+      labelUiMessage: { key: "tensionCurve:analysis.latePeak" },
+      detailUiMessage: { key: "tensionCurve:analysis.latePeakDetail", params: { peak: peak.chapterOrder } },
       detail: `当前最高点在第${peak.chapterOrder}章，卷末四分之一没有形成更强峰值，可以检查高潮承诺是否足够集中。`,
     });
   }
@@ -101,6 +111,8 @@ export function analyzeTensionCurveShape(points: TensionCurvePoint[]): TensionCu
       hints.push({
         key: `beat-flat-${group[0].beatKey}`,
         label: "节拍内起伏不足",
+        labelUiMessage: { key: "tensionCurve:analysis.beatFlat" },
+        detailUiMessage: { key: "tensionCurve:analysis.beatFlatDetail", params: { start: group[0].chapterOrder, end: group[group.length - 1].chapterOrder } },
         detail: `第${group[0].chapterOrder}-${group[group.length - 1].chapterOrder}章在同一节拍内接近持平，可以检查是否需要转折点。`,
       });
       break;

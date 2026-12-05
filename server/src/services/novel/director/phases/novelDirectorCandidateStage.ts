@@ -126,6 +126,7 @@ export class NovelDirectorCandidateStageService {
     };
     const contextBlocks = buildDirectorCandidateContextBlocks({ ...promptInput, latestBatch });
     const options = {
+      writingLanguage: context.request.writingLanguage,
       provider: context.options.provider, model: context.options.model,
       temperature: clampTemperature(context.options.temperature, 0.45),
       taskId: context.workflowTaskId, stage: "auto_director", itemKey: "candidate_direction_batch", entrypoint: "auto_director_create",
@@ -190,7 +191,7 @@ export class NovelDirectorCandidateStageService {
 
   async generateCandidates(input: DirectorCandidatesRequest): Promise<DirectorCandidatesResponse> {
     const marketBriefPrompt = await marketRadarService.getBriefPromptBlock(input.marketBriefId);
-    const { novelReferenceService } = await import("../../NovelReferenceService");
+    const { novelReferenceService } = await import("../../NovelReferenceService.js");
     const referenceAnalysisPrompt = await novelReferenceService.buildReferenceFromAnalysisId(
       input.writingMode === "continuation" ? input.continuationBookAnalysisId : input.referenceBookAnalysisId,
       "outline",
@@ -210,6 +211,7 @@ export class NovelDirectorCandidateStageService {
       genreId: input.genreId,
       primaryStoryModeId: input.primaryStoryModeId,
       secondaryStoryModeId: input.secondaryStoryModeId,
+      writingLanguage: input.writingLanguage,
       writingMode: input.writingMode,
       projectMode: input.projectMode,
       narrativePov: input.narrativePov,
@@ -419,6 +421,7 @@ export class NovelDirectorCandidateStageService {
         feedback: input.feedback,
       }),
       options: {
+        writingLanguage: input.writingLanguage,
         provider: input.provider,
         model: input.model,
         temperature: clampTemperature(input.temperature, 0.4),
@@ -522,6 +525,7 @@ export class NovelDirectorCandidateStageService {
     const otherTitles = targetBatch.candidates.filter((item) => item.id !== targetCandidate.id).map((item) => item.workingTitle);
     const currentTitles = new Set([targetCandidate.workingTitle, ...(targetCandidate.titleOptions ?? []).map((item) => item.title)]);
     const response = await titleGenerationService.generateTitleIdeas({
+      writingLanguage: input.writingLanguage,
       mode: "brief",
       selectionMode: "primary",
       brief: [

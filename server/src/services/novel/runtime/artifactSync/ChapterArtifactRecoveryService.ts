@@ -15,6 +15,7 @@ import {
   type ChapterArtifactCheckpointIdentity,
 } from "./ChapterArtifactCheckpointStore";
 import { ChapterArtifactContentVersionError } from "./ChapterArtifactSyncResult";
+import { commitTimelineFromArtifactDelta } from "./timelineFromArtifactDelta";
 
 const EXTRACTION_SCHEMA_VERSION = 1;
 const EXTRACTION_ARTIFACT_TYPE = "artifact_delta_extraction:v1";
@@ -64,7 +65,7 @@ export class ChapterArtifactRecoveryService {
     let extraction = await this.loadOrExtract(input, contentHash);
     if (input.artifactSyncPolicy === "director_v2" && input.directorRunId) {
       const prepare = this.deps.prepareCandidates ?? (async (candidateInput, output) => {
-        const {directorCharacterCandidates} = await import("../../characters/candidates");
+        const {directorCharacterCandidates} = await import("../../characters/candidates/index.js");
         return directorCharacterCandidates.prepare(candidateInput, output);
       });
       extraction = {...extraction, output: await prepare({...input, directorRunId: input.directorRunId}, extraction.output)};
@@ -109,6 +110,32 @@ export class ChapterArtifactRecoveryService {
       } catch (error) {
         await this.deps.checkpoints.fail(identity, error);
         throw error;
+      }
+    }
+
+    if (extraction.output.timelineDelta) {
+      const chapterRow = await prisma.chapter.findFirst({
+        where: { id: input.chapterId, novelId: input.novelId },
+        select: { order: true },
+      }).catch(() => null);
+      if (chapterRow) {
+        await commitTimelineFromArtifactDelta({
+          novelId: input.novelId,
+          chapterId: input.chapterId,
+          chapterOrder: chapterRow.order,
+          content: input.content,
+          timelineDelta: extraction.output.timelineDelta,
+          mode: "stable",
+          provider: input.provider,
+          model: input.model,
+          temperature: input.temperature,
+        }).catch((error) => {
+          console.warn("[chapter-artifacts] unified timeline commit skipped", {
+            novelId: input.novelId,
+            chapterId: input.chapterId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
       }
     }
 

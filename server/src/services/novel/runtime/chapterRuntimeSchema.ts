@@ -23,6 +23,7 @@ export const chapterRuntimeRequestSchema = z.object({
   taskStyleProfileId: z.string().trim().optional(),
   styleSignalPolicy: styleSignalPolicySchema.optional(),
   artifactSyncMode: z.enum(["adaptive", "deferred", "strict"]).optional(),
+  executionCostMode: z.enum(["fast", "balanced", "strict"]).optional(),
   controlPolicy: chapterRuntimeControlPolicySchema.optional(),
 });
 

@@ -1,3 +1,4 @@
+import type copy from "@/i18n/locales/zh-CN/features/creativeHub/completion";
 import type { FailureDiagnostic } from "@ai-novel/shared/types/agent";
 import type {
   CreativeHubInterrupt,
@@ -36,20 +37,27 @@ export interface CreativeHubWorkspacePresentation {
   recommendation: CreativeHubWorkspaceRecommendation;
 }
 
+export type CreativeHubDisplayKey = {
+  [Key in keyof typeof copy]: (typeof copy)[Key] extends string ? Key : never;
+}[keyof typeof copy];
+
+type DisplayText = (key: CreativeHubDisplayKey, params?: Record<string, string | number>) => string | undefined;
+
 export function formatCreativeHubThreadStatus(
   status: CreativeHubThread["status"] | undefined,
+  display?: DisplayText,
 ): string {
-  if (status === "busy") return "执行中";
-  if (status === "interrupted") return "等待确认";
-  if (status === "error") return "运行异常";
-  if (status === "idle") return "等待指令";
-  return "正在初始化";
+  if (status === "busy") return (display?.("busy") ?? "执行中");
+  if (status === "interrupted") return (display?.("awaiting") ?? "等待确认");
+  if (status === "error") return (display?.("error") ?? "运行异常");
+  if (status === "idle") return (display?.("idle") ?? "等待指令");
+  return (display?.("initializing") ?? "正在初始化");
 }
 
-function formatSetupStage(stage: CreativeHubNovelSetupStatus["stage"] | undefined): string | null {
-  if (stage === "setup_in_progress") return "补齐开书信息";
-  if (stage === "ready_for_planning") return "准备故事规划";
-  if (stage === "ready_for_production") return "准备整本生产";
+function formatSetupStage(stage: CreativeHubNovelSetupStatus["stage"] | undefined, display?: DisplayText): string | null {
+  if (stage === "setup_in_progress") return (display?.("setupStage") ?? "补齐开书信息");
+  if (stage === "ready_for_planning") return (display?.("planningStage") ?? "准备故事规划");
+  if (stage === "ready_for_production") return (display?.("productionStage") ?? "准备整本生产");
   return null;
 }
 
@@ -74,18 +82,18 @@ export function resolveCreativeHubWorkspacePresentation(input: {
   threadLoadError?: unknown;
   novelsError?: unknown;
   createThreadError?: unknown;
-}): CreativeHubWorkspacePresentation {
-  const objectTitle = input.currentNovelTitle?.trim()
+}, display?: DisplayText): CreativeHubWorkspacePresentation {
+  const boundNovelTitle = input.currentNovelTitle?.trim()
     || input.productionStatus?.title?.trim()
-    || input.novelSetup?.title?.trim()
-    || "未绑定小说";
+    || input.novelSetup?.title?.trim();
+  const objectTitle = boundNovelTitle || (display?.("noNovel") ?? "未绑定小说");
   const stageLabel = input.latestTurnSummary?.currentStage?.trim()
     || input.productionStatus?.currentStage?.trim()
-    || formatSetupStage(input.novelSetup?.stage)
-    || "等待创作目标";
-  const threadStatusLabel = formatCreativeHubThreadStatus(input.thread?.status);
+    || formatSetupStage(input.novelSetup?.stage, display)
+    || (display?.("noGoal") ?? "等待创作目标");
+  const threadStatusLabel = formatCreativeHubThreadStatus(input.thread?.status, display);
 
-  const threadsError = errorText(input.threadsError, "创作线程加载失败。");
+  const threadsError = errorText(input.threadsError, (display?.("threadsFailed") ?? "创作线程加载失败。"));
   if (threadsError) {
     return {
       objectTitle,
@@ -93,15 +101,15 @@ export function resolveCreativeHubWorkspacePresentation(input: {
       threadStatusLabel,
       recommendation: {
         tone: "danger",
-        title: "重新加载创作线程",
-        description: `${threadsError} 已保存的小说和线程内容不会被修改。`,
+        title: (display?.("threadsRetry") ?? "重新加载创作线程"),
+        description: (display?.("threadsRetryHint", { detail: threadsError }) ?? `${threadsError} 已保存的小说和线程内容不会被修改。`),
         action: "retry_threads",
-        actionLabel: "重新加载线程",
+        actionLabel: (display?.("threadsReload") ?? "重新加载线程"),
       },
     };
   }
 
-  const createThreadError = errorText(input.createThreadError, "创作线程创建失败。");
+  const createThreadError = errorText(input.createThreadError, (display?.("createFailed") ?? "创作线程创建失败。"));
   if (createThreadError) {
     return {
       objectTitle,
@@ -109,16 +117,16 @@ export function resolveCreativeHubWorkspacePresentation(input: {
       threadStatusLabel,
       recommendation: {
         tone: "danger",
-        title: "重新创建创作线程",
-        description: `${createThreadError} 已有小说和创作资料不会被修改。`,
+        title: (display?.("createRetry") ?? "重新创建创作线程"),
+        description: (display?.("createRetryHint", { detail: createThreadError }) ?? `${createThreadError} 已有小说和创作资料不会被修改。`),
         action: "retry_create_thread",
-        actionLabel: "重新创建线程",
+        actionLabel: (display?.("createAgain") ?? "重新创建线程"),
       },
     };
   }
 
-  const stateError = errorText(input.stateError, "线程状态加载失败。")
-    || errorText(input.threadLoadError, "线程内容加载失败。");
+  const stateError = errorText(input.stateError, (display?.("stateFailed") ?? "线程状态加载失败。"))
+    || errorText(input.threadLoadError, (display?.("contentFailed") ?? "线程内容加载失败。"));
   if (stateError) {
     return {
       objectTitle,
@@ -126,15 +134,15 @@ export function resolveCreativeHubWorkspacePresentation(input: {
       threadStatusLabel,
       recommendation: {
         tone: "danger",
-        title: "重新加载当前创作现场",
-        description: `${stateError} 为避免混淆，旧线程内容不会继续显示。`,
+        title: (display?.("reloadScene") ?? "重新加载当前创作现场"),
+        description: (display?.("reloadSceneHint", { detail: stateError }) ?? `${stateError} 为避免混淆，旧线程内容不会继续显示。`),
         action: input.threadLoadError ? "retry_thread" : "retry_state",
-        actionLabel: "重新加载当前线程",
+        actionLabel: (display?.("reloadCurrent") ?? "重新加载当前线程"),
       },
     };
   }
 
-  const novelsError = errorText(input.novelsError, "小说列表加载失败。");
+  const novelsError = errorText(input.novelsError, (display?.("novelsFailed") ?? "小说列表加载失败。"));
   if (novelsError) {
     return {
       objectTitle,
@@ -142,10 +150,10 @@ export function resolveCreativeHubWorkspacePresentation(input: {
       threadStatusLabel,
       recommendation: {
         tone: "danger",
-        title: "重新加载小说列表",
-        description: `${novelsError} 当前线程内容仍会保留。`,
+        title: (display?.("reloadList") ?? "重新加载小说列表"),
+        description: (display?.("reloadListHint", { detail: novelsError }) ?? `${novelsError} 当前线程内容仍会保留。`),
         action: "retry_novels",
-        actionLabel: "重新加载小说",
+        actionLabel: (display?.("reloadNovels") ?? "重新加载小说"),
       },
     };
   }
@@ -157,10 +165,10 @@ export function resolveCreativeHubWorkspacePresentation(input: {
       threadStatusLabel,
       recommendation: {
         tone: "warning",
-        title: input.interrupt.title || "处理待确认的创作操作",
-        description: input.interrupt.summary || "本轮执行正在等待你的确认，处理后才能继续当前动作。",
+        title: input.interrupt.title || (display?.("pending") ?? "处理待确认的创作操作"),
+        description: input.interrupt.summary || (display?.("pendingHint") ?? "本轮执行正在等待你的确认，处理后才能继续当前动作。"),
         action: "review_interrupt",
-        actionLabel: "查看待确认项",
+        actionLabel: (display?.("viewPending") ?? "查看待确认项"),
       },
     };
   }
@@ -172,11 +180,11 @@ export function resolveCreativeHubWorkspacePresentation(input: {
       threadStatusLabel,
       recommendation: {
         tone: "warning",
-        title: "查看待确认的创作操作",
+        title: (display?.("pendingTitle") ?? "查看待确认的创作操作"),
         description: input.latestTurnSummary?.nextSuggestion?.trim()
-          || "当前线程仍在等待确认，请先处理待确认项。",
+          || (display?.("pendingStatus") ?? "当前线程仍在等待确认，请先处理待确认项。"),
         action: "view_activity",
-        actionLabel: "查看待确认项",
+        actionLabel: (display?.("viewPending") ?? "查看待确认项"),
       },
     };
   }
@@ -188,10 +196,10 @@ export function resolveCreativeHubWorkspacePresentation(input: {
       threadStatusLabel,
       recommendation: {
         tone: "info",
-        title: "AI 正在推进当前创作目标",
-        description: `当前阶段：${stageLabel}。系统会持续更新状态，并在需要时提示你处理。`,
+        title: (display?.("runningTitle") ?? "AI 正在推进当前创作目标"),
+        description: (display?.("runningHint", { stage: stageLabel }) ?? `当前阶段：${stageLabel}。系统会持续更新状态，并在需要时提示你处理。`),
         action: "view_activity",
-        actionLabel: "查看当前状态",
+        actionLabel: (display?.("viewStatus") ?? "查看当前状态"),
       },
     };
   }
@@ -203,7 +211,7 @@ export function resolveCreativeHubWorkspacePresentation(input: {
     || input.productionStatus?.failureSummary?.trim()
     || input.thread?.latestError?.trim()
     || failedTurn?.impactSummary?.trim()
-    || (input.thread?.status === "error" ? "当前创作线程处于异常状态。" : null);
+    || (input.thread?.status === "error" ? (display?.("failedStatus") ?? "当前创作线程处于异常状态。") : null);
   if (failureSummary) {
     const recoveryHint = input.diagnostics?.recoveryHint?.trim()
       || input.productionStatus?.recoveryHint?.trim()
@@ -215,10 +223,10 @@ export function resolveCreativeHubWorkspacePresentation(input: {
       threadStatusLabel,
       recommendation: {
         tone: "danger",
-        title: "查看当前状态异常",
-        description: `${failureSummary} 恢复操作会继续使用现有小说资产和任务记录。`,
+        title: (display?.("diagnose") ?? "查看当前状态异常"),
+        description: (display?.("diagnoseHint", { detail: failureSummary }) ?? `${failureSummary} 恢复操作会继续使用现有小说资产和任务记录。`),
         action: "send_prompt",
-        actionLabel: "查看失败原因",
+        actionLabel: (display?.("viewCause") ?? "查看失败原因"),
         prompt: `请解释失败原因、执行记录和正式处理入口：${recoveryHint}`,
       },
     };
@@ -233,11 +241,11 @@ export function resolveCreativeHubWorkspacePresentation(input: {
       threadStatusLabel,
       recommendation: {
         tone: "warning",
-        title: "继续补齐开书信息",
+        title: (display?.("continueSetup") ?? "继续补齐开书信息"),
         description: input.novelSetup.nextQuestion?.trim()
-          || "先补齐影响后续规划的关键信息，再进入整本生产。",
+          || (display?.("continueSetupHint") ?? "先补齐影响后续规划的关键信息，再进入整本生产。"),
         action: prompt ? "send_prompt" : "open_production",
-        actionLabel: prompt ? "按 AI 建议继续" : "查看开书准备",
+        actionLabel: prompt ? (display?.("followAdvice") ?? "按 AI 建议继续") : (display?.("viewSetup") ?? "查看开书准备"),
         ...(prompt ? { prompt } : {}),
       },
     };
@@ -251,26 +259,26 @@ export function resolveCreativeHubWorkspacePresentation(input: {
       threadStatusLabel,
       recommendation: {
         tone: "info",
-        title: "查看当前诊断结果",
+        title: (display?.("viewDiagnosis") ?? "查看当前诊断结果"),
         description: nextSuggestion,
         action: "send_prompt",
-        actionLabel: "查看建议",
+        actionLabel: (display?.("viewAdvice") ?? "查看建议"),
         prompt: `请解释当前状态、执行记录和建议入口：${nextSuggestion}`,
       },
     };
   }
 
-  if (objectTitle === "未绑定小说") {
+  if (!boundNovelTitle) {
     return {
       objectTitle,
       stageLabel,
       threadStatusLabel,
       recommendation: {
         tone: "info",
-        title: "选择本轮要推进的小说",
-        description: "绑定小说后，AI 才能读取对应的章节、世界、角色和生产状态。",
+        title: (display?.("chooseNovel") ?? "选择本轮要推进的小说"),
+        description: (display?.("chooseNovelHint") ?? "绑定小说后，AI 才能读取对应的章节、世界、角色和生产状态。"),
         action: "select_novel",
-        actionLabel: "选择小说",
+        actionLabel: (display?.("choose") ?? "选择小说"),
       },
     };
   }
@@ -281,10 +289,10 @@ export function resolveCreativeHubWorkspacePresentation(input: {
     threadStatusLabel,
     recommendation: {
       tone: "neutral",
-      title: "说明本轮要推进的创作目标",
-      description: "可以补充作品问题、调整要求，或打开整本生产设置继续现有小说。",
+      title: (display?.("goal") ?? "说明本轮要推进的创作目标"),
+      description: (display?.("goalHint") ?? "可以补充作品问题、调整要求，或打开整本生产设置继续现有小说。"),
       action: "open_production",
-      actionLabel: "查看生产入口",
+      actionLabel: (display?.("openProduction") ?? "查看生产入口"),
     },
   };
 }

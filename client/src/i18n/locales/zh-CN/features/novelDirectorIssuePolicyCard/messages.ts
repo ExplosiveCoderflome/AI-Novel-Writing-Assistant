@@ -1,0 +1,15 @@
+export default {
+  "issueHandlingForThisNovel": "本书问题处理偏好",
+  "chooseAPolicyForThisNovelOrAdjustIndividual": "选择适合本书的处理方案，或逐项调整。保存后会用于后续任务；安全保护仍会优先保护作品。",
+  "automaticChapterRetries": "章节运行自动重试",
+  "noAutomaticRetries": "不自动重试",
+  "atMostOnce": "最多 1 次",
+  "globalPolicyValue1": "全局：{{value1}}",
+  "safetyNotice": "安全提示：{{lockedReason}}{{value2}}",
+  "ifTriggeredTheCurrentActionRemains": "当前触发时仍会{{value1}}。",
+  "useGlobalPolicy": "继承全局",
+  "youHaveUnsavedChangesToThisNovelSIssue": "你修改了本书的问题处理偏好。保存后会影响后续任务；安全保护触发时，系统可能仍会暂停或结束任务，并保留这次选择供复核。",
+  "savingEllipsis": "保存中…",
+  "saveNovelPreferences": "保存本书偏好",
+  "restoreGlobalPolicy": "恢复继承全局",
+} as const;

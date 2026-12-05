@@ -4,8 +4,6 @@ import { rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { nodeStyles } from "./support/nodeStyles.js";
-import { buildRelationshipGraphModel } from "../src/pages/novels/components/characterWorkspace/characterRelationshipGraphModel.ts";
-import { CARD_WIDTH, CARD_HEIGHT } from "../src/pages/novels/components/characterWorkspace/relationshipGraph/orderedLayout.ts";
 
 test("dragging keeps anchors stable and restores each book and view until its layout is reset", async t => {
   const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
@@ -27,14 +25,19 @@ test("dragging keeps anchors stable and restores each book and view until its la
   const output = new URL(`./.relationship-drag-${process.pid}.mjs`, import.meta.url);
   t.after(() => rm(output, { force: true }));
   await build({
-    entryPoints: [src + "/pages/novels/components/characterWorkspace/CharacterRelationshipGraphPanel.tsx"],
+    stdin: { resolveDir: src, contents: [
+      "export { default } from './pages/novels/components/characterWorkspace/CharacterRelationshipGraphPanel.tsx';",
+      "export { buildRelationshipGraphModel } from './pages/novels/components/characterWorkspace/characterRelationshipGraphModel.ts';",
+      "export { CARD_WIDTH, CARD_HEIGHT } from './pages/novels/components/characterWorkspace/relationshipGraph/orderedLayout.ts';",
+      "export { setLocale } from './i18n';",
+    ].join("\n") },
     outfile: fileURLToPath(output), bundle: true, packages: "external", platform: "node", format: "esm",
     alias: { "@": src }, plugins: [nodeStyles],
   });
   const { createElement: h, act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { ReactFlowProvider, useStoreApi } = await import("@xyflow/react");
-  const { default: Panel } = await import(output.href);
+  const { default: Panel, setLocale, buildRelationshipGraphModel, CARD_WIDTH, CARD_HEIGHT } = await import(output.href);
   const root = createRoot(document.getElementById("root"));
   let store;
   function Probe() { store = useStoreApi(); return null; }
@@ -80,6 +83,17 @@ test("dragging keeps anchors stable and restores each book and view until its la
     assert.notEqual(store.getState().edges[0].sourceHandle, edges[0].sourceHandle);
     const reset = document.querySelector('[aria-label="恢复自动排列"]');
     assert.equal(reset.disabled, false);
+    const edge = store.getState().edges[0];
+    const localLayout = Object.entries(window.localStorage).filter(([key]) => key !== "ai-novel.ui.locale");
+    await act(() => setLocale("en"));
+    assert.equal(document.querySelector('[aria-label="Restore automatic layout"]'), reset);
+    assert.ok(document.querySelector('[role="separator"][aria-label="Resize relationship details"]'));
+    assert.ok(document.querySelector('[aria-label="Fit graph to view"]'));
+    assert.equal(store.getState().edges[0].ariaLabel, "陈默 → 周海: 同盟");
+    assert.equal(store.getState().edges[0].data, edge.data);
+    assert.deepEqual(node("a").position, landing);
+    assert.deepEqual(Object.entries(window.localStorage).filter(([key]) => key !== "ai-novel.ui.locale"), localLayout);
+    await act(() => setLocale("zh-CN"));
     await act(() => reset.click());
     assert.deepEqual(node("a").position, start);
     assert.equal(reset.disabled, true);

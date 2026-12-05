@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, formatNumber } from "@/i18n";
 import type { ReactNode } from "react";
 import type { Chapter, ChapterEditorDiagnosticCard, ChapterEditorWorkspaceResponse } from "@ai-novel/shared/types/novel";
 import { Lock, LockOpen, PanelLeftClose } from "lucide-react";
@@ -34,6 +36,7 @@ interface ChapterEditorSidebarProps {
 }
 
 function MetaChip({ label, highlight = false }: { label: string; highlight?: boolean }) {
+  useUiTranslation("chapterEditor");
   return (
     <span className={highlight ? "rounded-full bg-primary/10 px-2 py-1 text-xs font-medium text-primary" : "rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground"}>
       {label}
@@ -42,6 +45,7 @@ function MetaChip({ label, highlight = false }: { label: string; highlight?: boo
 }
 
 export default function ChapterEditorSidebar(props: ChapterEditorSidebarProps) {
+  const { t } = useUiTranslation(["chapterEditor", "directorNext"]);
   const { chapter, workspace } = props;
   const macro = workspace?.macroContext;
   const loading = props.workspaceStatus === "loading";
@@ -49,63 +53,62 @@ export default function ChapterEditorSidebar(props: ChapterEditorSidebarProps) {
     <div className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto px-3 py-2">
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-2">
-          {props.onBack ? <Button size="sm" variant="outline" onClick={props.onBack}>{props.backLabel ?? "返回章节执行页"}</Button> : <span />}
+          {props.onBack ? <Button size="sm" variant="outline" onClick={props.onBack}>{props.backLabel ?? uiI18n.t("backToChapterProduction", {ns: "chapterEditor"})}</Button> : <span />}
           {props.onCollapse ? (
-            <Button size="icon" variant="ghost" className="h-8 w-8" title="收起左栏" onClick={props.onCollapse}>
+            <Button size="icon" variant="ghost" className="h-8 w-8" title={uiI18n.t("collapseLeftSidebar", {ns: "chapterEditor"})} onClick={props.onCollapse}>
               <PanelLeftClose className="h-4 w-4" />
             </Button>
           ) : null}
         </div>
-        <h2 className="text-lg font-semibold leading-7">第 {chapter.order} 章 · {chapter.title?.trim() || "未命名章节"}</h2>
+        <h2 className="text-lg font-semibold leading-7"><UiText namespace="chapterEditor" messageKey="chapter" values={{order: (chapter.order), value2: (chapter.title?.trim() || uiI18n.t("untitledChapter", {ns: "chapterEditor"}))}} /></h2>
         <div className="flex flex-wrap gap-2">
-          <MetaChip label={props.wordCount + " 字"} />
+          <MetaChip label={t("characters3", { value1: formatNumber(props.wordCount) })} />
           <MetaChip label={props.saveStatusLabel} />
           {props.provenanceLabel ? <MetaChip label={props.provenanceLabel} highlight={props.isLocked} /> : null}
-          <MetaChip label={loading ? "AI 分析中" : "待处理 " + (workspace?.diagnosticCards.length ?? 0) + " 项"} />
+          <MetaChip label={loading ? uiI18n.t("aiIsAnalyzing", {ns: "chapterEditor"}) : t("pendingIssueCount", { count: workspace?.diagnosticCards.length ?? 0 })} />
         </div>
         {props.isLocked ? (
           <p role="status" className="text-xs leading-5 text-muted-foreground">
-            本章已锁定定稿，防止自动创作或误保存改写；解除锁定后可修改正文。
+            {t("proseThisChapterIsFinalizedAndLockedAutomaticWritinga49830", { ns: "directorNext" })}
           </p>
         ) : null}
         <div className="grid gap-2">
-          <Button size="sm" onClick={props.onSave} disabled={props.isLocked || !props.isDirty || props.isSaving} title={props.isLocked ? "本章已锁定定稿，请先解除锁定" : "保存正文（Ctrl/Cmd+S）"} aria-keyshortcuts="Control+S Meta+S">
-            {props.isSaving ? "保存中..." : "保存 · Ctrl/Cmd+S"}
+          <Button size="sm" onClick={props.onSave} disabled={props.isLocked || !props.isDirty || props.isSaving} title={props.isLocked ? t("proseUnlockThisFinalizedChapterBeforeEditing", { ns: "directorNext" }) : uiI18n.t("saveManuscriptCtrlCmdS", {ns: "chapterEditor"})} aria-keyshortcuts="Control+S Meta+S">
+            {props.isSaving ? uiI18n.t("savingEllipsis", {ns: "chapterEditor"}) : uiI18n.t("saveCtrlCmdS", {ns: "chapterEditor"})}
           </Button>
           {props.onToggleLock ? (
             <Button
               size="sm"
               variant={props.isLocked ? "outline" : "ghost"}
               disabled={props.isTogglingLock || props.isDirty || props.diagnosticsDisabled}
-              title={props.isDirty ? "请先保存或放弃当前草稿后再切换锁定状态" : undefined}
+              title={props.isDirty ? t("resolveDraftBeforeLockChange") : undefined}
               onClick={props.onToggleLock}
             >
               {props.isLocked ? <LockOpen aria-hidden="true" className="mr-1.5 size-3.5" /> : <Lock aria-hidden="true" className="mr-1.5 size-3.5" />}
-              {props.isTogglingLock ? "处理中..." : props.isLocked ? "解除锁定" : "锁定定稿"}
+              {props.isTogglingLock ? t("updatingLock") : props.isLocked ? t("proseUnlock", { ns: "directorNext" }) : t("proseFinalizeAndLock", { ns: "directorNext" })}
             </Button>
           ) : null}
-          {props.onOpenChapterVersions ? <Button size="sm" variant="outline" onClick={props.onOpenChapterVersions}>查看本章版本</Button>
-            : props.onOpenVersionHistory ? <Button size="sm" variant="outline" onClick={props.onOpenVersionHistory}>版本入口</Button> : null}
+          {props.onOpenChapterVersions ? <Button size="sm" variant="outline" onClick={props.onOpenChapterVersions}>{uiI18n.t("viewChapterVersions", {ns: "chapterEditor"})}</Button>
+            : props.onOpenVersionHistory ? <Button size="sm" variant="outline" onClick={props.onOpenVersionHistory}>{uiI18n.t("versions", {ns: "chapterEditor"})}</Button> : null}
           {props.onRefreshWorkspace ? <Button size="sm" variant="ghost" onClick={props.onRefreshWorkspace} disabled={props.isRefreshingWorkspace || props.diagnosticsDisabled}>
-            {props.isRefreshingWorkspace ? "分析中..." : "重新分析本章"}
+            {props.isRefreshingWorkspace ? uiI18n.t("analyzing", {ns: "chapterEditor"}) : uiI18n.t("analyzeChapterAgain", {ns: "chapterEditor"})}
           </Button> : null}
         </div>
       </section>
       {props.qualityNotice}
       <details className="border-t border-border/50 pt-5">
         <summary className="cursor-pointer text-sm font-medium">
-          本章目标与章节背景
-          {loading ? <span className="ml-2 text-xs font-normal text-muted-foreground">分析中…</span> : null}
+          {uiI18n.t("chapterGoalsAndContext", {ns: "chapterEditor"})}{loading ? <span className="ml-2 text-xs font-normal text-muted-foreground">{uiI18n.t("analyzing2", {ns: "chapterEditor"})}</span> : null}
         </summary>
         <div className="mt-3 space-y-3">
-          <p className="text-sm leading-6 text-muted-foreground">{macro?.chapterMission || (loading ? "AI 正在梳理本章目标，你可以继续编辑。" : "结合本章正文选择需要修改的位置。")}</p>
+          <p className="text-sm leading-6 text-muted-foreground">{macro?.chapterMission || (loading ? uiI18n.t("aiIsOrganizingTheChapterGoalsYouCanKeep", {ns: "chapterEditor"}) : uiI18n.t("selectAPassageInThisChapterToRevise", {ns: "chapterEditor"}))}</p>
           <div className="space-y-3 text-sm leading-6 text-muted-foreground">
             {macro ? <>
-              <div><div className="font-medium text-foreground">卷内位置</div>{macro.volumeTitle} · {macro.volumePositionLabel} · {macro.volumePhaseLabel}</div>
-              <div><div className="font-medium text-foreground">节奏建议</div>{macro.paceDirective}</div>
-              <div><div className="font-medium text-foreground">前后承接</div><p>上一章：{macro.previousChapterBridge}</p><p>下一章：{macro.nextChapterBridge}</p></div>
-            </> : <p>{loading ? "正在分析章节背景。" : "章节背景暂时不可用，可继续手动编辑。"}</p>}
-            {workspace?.chapterMeta.styleSummary ? <p>写法：{workspace.chapterMeta.styleSummary}</p> : null}
+              <div><div className="font-medium text-foreground">{uiI18n.t("positionInVolume", {ns: "chapterEditor"})}</div>{macro.volumeTitle} · {macro.volumePositionLabel} · {macro.volumePhaseLabel}</div>
+              <div><div className="font-medium text-foreground">{uiI18n.t("pacingSuggestions", {ns: "chapterEditor"})}</div>{macro.paceDirective}</div>
+              <div><div className="font-medium text-foreground">{uiI18n.t("continuity", {ns: "chapterEditor"})}</div><p><UiText namespace="chapterEditor" messageKey="previousChapter" values={{previousChapterBridge: (macro.previousChapterBridge)}} /></p><p><UiText namespace="chapterEditor" messageKey="nextChapter" values={{nextChapterBridge: (macro.nextChapterBridge)}} /></p></div>
+            </> : <p>{loading ? uiI18n.t("analyzingChapterContext", {ns: "chapterEditor"}) : uiI18n.t("chapterContextIsUnavailableYouCanContinueEditingManually", {ns: "chapterEditor"})}</p>}
+            {workspace?.chapterMeta.styleSummary ? <p><UiText namespace="chapterEditor" messageKey="writingStyle" values={{styleSummary: (workspace.chapterMeta.styleSummary)}} /></p> : null}
           </div>
         </div>
       </details>

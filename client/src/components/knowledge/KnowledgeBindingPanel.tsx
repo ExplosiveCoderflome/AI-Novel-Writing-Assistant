@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ interface KnowledgeBindingPanelProps {
 }
 
 export default function KnowledgeBindingPanel(props: KnowledgeBindingPanelProps) {
+  useUiTranslation("knowledge");
   const queryClient = useQueryClient();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -53,15 +55,15 @@ export default function KnowledgeBindingPanel(props: KnowledgeBindingPanelProps)
 
   return (
     <div className="space-y-3 rounded-md border p-3">
-      <div className="text-sm font-medium">{props.title ?? "参考知识"}</div>
+      <div className="text-sm font-medium">{props.title ?? uiI18n.t("referenceKnowledge", {ns: "knowledge"})}</div>
       <KnowledgeDocumentPicker
         selectedIds={selectedIds}
         onChange={(next) => setSelectedIds(next ?? [])}
         queryStatus={undefined}
-        description="绑定后会成为该实体的默认知识文档来源。"
+        description={uiI18n.t("bindingDefaultKnowledgeSource", {ns: "knowledge"})}
       />
       <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
-        {saveMutation.isPending ? "保存中..." : "保存绑定"}
+        {saveMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "knowledge"}) : uiI18n.t("saveBinding", {ns: "knowledge"})}
       </Button>
     </div>
   );

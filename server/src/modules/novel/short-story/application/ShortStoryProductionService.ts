@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { referenceContract, parseShortStoryReference } from "../../creation-studio/reference";
 import type {
   CreationDirection,
@@ -172,6 +173,7 @@ export class ShortStoryProductionService {
     }
     return {
       task,
+      writingLanguage: normalizeWritingLanguage(parseJson<{ writingLanguage?: unknown }>(task.seedPayloadJson, {})?.writingLanguage),
       novel: task.novel,
       intentRow,
       intent: {
@@ -222,6 +224,7 @@ export class ShortStoryProductionService {
       },
       options: {
         taskId: context.task.id,
+        writingLanguage: context.writingLanguage,
         novelId: context.novel.id,
         stage: "short_story_plan",
         entrypoint: "creation_studio",
@@ -322,6 +325,7 @@ export class ShortStoryProductionService {
           contextBlocks: buildShortStoryWriterContextBlocks({ ...writerInput, platform: context.platform }),
           options: {
             taskId: context.task.id,
+            writingLanguage: context.writingLanguage,
             novelId: context.novel.id,
             stage: "short_story_draft",
             itemKey: `segment:${row.order}`,
@@ -506,6 +510,7 @@ export class ShortStoryProductionService {
       },
       options: {
         taskId: context.task.id,
+        writingLanguage: context.writingLanguage,
         novelId: context.novel.id,
         stage: "short_story_review",
         itemKey,
@@ -557,6 +562,7 @@ export class ShortStoryProductionService {
       },
       options: {
         taskId: context.task.id,
+        writingLanguage: context.writingLanguage,
         novelId: context.novel.id,
         stage: "short_story_review",
         itemKey: "single_patch",

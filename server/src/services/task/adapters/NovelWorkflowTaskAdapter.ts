@@ -7,7 +7,8 @@ import type {
   DirectorTaskNotice,
 } from "@ai-novel/shared/types/novelDirector";
 import type { ResourceRef } from "@ai-novel/shared/types/agent";
-import type { TaskStatus, UnifiedTaskDetail, UnifiedTaskSummary } from "@ai-novel/shared/types/task";
+import type { TaskStatus, TaskUiMessages, UnifiedTaskDetail, UnifiedTaskSummary } from "@ai-novel/shared/types/task";
+import {getWorkflowUiMessage,getWorkflowStageUiMessage} from "@ai-novel/shared/taskUi";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { DirectorCommandService } from "../../novel/director/commands/DirectorCommandService";
@@ -33,7 +34,7 @@ import {
   parseResumeTarget,
   resumeTargetToRoute,
 } from "../../novel/workflow/novelWorkflow.shared";
-import {
+import { getTaskRecordUiMessages,
   buildTaskRecoveryHint,
   isArchivableTaskStatus,
   normalizeFailureSummary,
@@ -293,6 +294,21 @@ function mapSummary(row: {
       : pendingManualRecovery
         ? (row.lastError?.trim() || "服务重启后任务已暂停，等待手动恢复。")
         : buildTaskRecoveryHint("novel_workflow", status);
+  const uiMessages: TaskUiMessages = {
+    ...(!isSkippableReviewBlockedFailure&&!pendingManualRecovery?getTaskRecordUiMessages("novel_workflow",status,completedOpening?null:row.currentStage):{}),
+    ...explainability.uiMessages,
+  };
+  const stageMessage=getWorkflowStageUiMessage(row.currentStage);
+  if(stageMessage)uiMessages.currentStage=stageMessage;
+  if(isSkippableReviewBlockedFailure)delete uiMessages.blockingReason;
+  if(pendingManualRecovery&&!row.lastError?.trim())uiMessages.recoveryHint=getWorkflowUiMessage("reason.manual");
+  if(completedOpening){
+    uiMessages.currentStage=getWorkflowUiMessage("opening.stage");
+    uiMessages.executionScopeLabel=getWorkflowUiMessage("opening.stage");
+    uiMessages.displayStatus=getWorkflowUiMessage("opening.confirmed");
+    uiMessages.nextActionLabel=getWorkflowUiMessage("action.director");
+  }
+  if (status === "failed" && row.lane === "auto_director" && row.currentItemKey === "candidate_direction_batch") delete uiMessages.recoveryHint;
   return {
     id: row.id,
     kind: "novel_workflow",
@@ -325,12 +341,14 @@ function mapSummary(row: {
       checkpointType,
       autoExecution?.scopeLabel ?? null,
       pendingManualRecovery,
+      uiMessages,
     ),
     noticeCode: taskNotice?.code ?? null,
     noticeSummary: taskNotice?.summary ?? null,
     failureCode: status === "failed" && !isSkippableReviewBlockedFailure ? "NOVEL_WORKFLOW_FAILED" : null,
     failureSummary,
     recoveryHint,
+    uiMessages,
     tokenUsage: toTaskTokenUsageSummary({
       promptTokens: row.promptTokens,
       completionTokens: row.completionTokens,

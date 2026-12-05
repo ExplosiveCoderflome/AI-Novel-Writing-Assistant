@@ -1,5 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+
+test("explicit slot reference descriptors change display language while serialized token and cached label stay original",async t=>{
+  const {setLocale}=await import("../../i18n/index.ts");
+  const {getPromptSlotPresentation}=await import("@ai-novel/shared/promptUi");
+  const {labelTemplateReferenceItem}=await import("./templateTokenEditor.ts");
+  t.after(()=>setLocale("zh-CN"));
+  const item={token:"{{slot.writer.tonePreference}}",key:"writer.tonePreference",label:"语气与节奏",description:"调整正文语气、节奏和读感倾向。",group:"slot",...getPromptSlotPresentation("novel.chapter.writer","writer.tonePreference")};
+  const source="用户中文指令 {{slot.writer.tonePreference}}";
+  await setLocale("zh-CN");
+  const value=parseTemplateToEditorValue(source,{promptId:"novel.chapter.writer",items:[item],missingRequiredGroups:[]});
+  const before=JSON.stringify(value);
+  await setLocale("en");
+  assert.equal(labelTemplateReferenceItem(item),"Tone and pacing");
+  assert.equal(serializeEditorValueToTemplate(value),source);
+  assert.equal(JSON.stringify(value),before);
+});
 import {
   parseTemplateToEditorValue,
   serializeEditorValueToTemplate,

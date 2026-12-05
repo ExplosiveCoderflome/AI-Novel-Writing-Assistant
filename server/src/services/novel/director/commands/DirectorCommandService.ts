@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import type {
   DirectorCommandAcceptedResponse,
   DirectorRuntimePolicyUpdateRequest,
@@ -24,7 +25,7 @@ import { AppError } from "../../../../middleware/errorHandler";
 import {assertLegacyTaskExecution, assertNovelDirectorVersion, readOpeningVersion} from "../../../../modules/novel/director-routing";
 import { NovelWorkflowService } from "../../workflow/NovelWorkflowService";
 import { DirectorTaskStateWriter } from "../state";
-import { DirectorStateReader, toDirectorTaskDataView } from "../state/DirectorStateReader";
+import { DirectorStateReader, readDirectorTaskState, toDirectorTaskDataView } from "../state/DirectorStateReader";
 import {
   applyDirectorRunModeContract,
   buildDirectorSessionState,
@@ -181,6 +182,7 @@ function resolveConfirmRequestFromTaskSeed(
       issuePolicySource: input.issuePolicySource ?? (seed.issuePolicySource === "global" ? "global" : "novel"),
     } : {}),
     candidate,
+    writingLanguage: normalizeWritingLanguage(input.writingLanguage ?? seed.writingLanguage ?? basicForm.writingLanguage),
     idea: recoverText(input.idea, seed.idea, basicForm.description, batches.at(-1)?.idea) ?? input.idea,
     title: recoverText(input.title, seed.title, basicForm.title),
     description: recoverText(input.description, seed.description, basicForm.description),
@@ -225,6 +227,7 @@ export class DirectorCommandService {
       payload: {
         candidatesRequest: {
           ...input,
+          writingLanguage: task.writingLanguage,
           workflowTaskId: task.id,
         },
       },
@@ -244,6 +247,7 @@ export class DirectorCommandService {
       payload: {
         refinementRequest: {
           ...input,
+          writingLanguage: task.writingLanguage,
           workflowTaskId: task.id,
         },
       },
@@ -265,6 +269,7 @@ export class DirectorCommandService {
       payload: {
         candidatePatchRequest: {
           ...input,
+          writingLanguage: task.writingLanguage,
           workflowTaskId: task.id,
         },
       },
@@ -285,6 +290,7 @@ export class DirectorCommandService {
       payload: {
         titleRefineRequest: {
           ...input,
+          writingLanguage: task.writingLanguage,
           workflowTaskId: task.id,
         },
       },
@@ -392,6 +398,7 @@ export class DirectorCommandService {
       workflowTaskId: input.workflowTaskId?.trim() || undefined,
       novelId: input.novelId,
       lane: "auto_director",
+      directorState: await this.newBookAnalysisTaskState(input),
       title: "AI 自动导演工作区分析",
       initialState: {
         stage: "auto_director",
@@ -424,6 +431,7 @@ export class DirectorCommandService {
       workflowTaskId: input.workflowTaskId?.trim() || undefined,
       novelId: input.novelId,
       lane: "auto_director",
+      directorState: await this.newBookAnalysisTaskState(input),
       title: "AI 自动导演编辑影响分析",
       initialState: {
         stage: "auto_director",
@@ -444,6 +452,13 @@ export class DirectorCommandService {
         },
       },
     });
+  }
+
+  private async newBookAnalysisTaskState(input: { novelId: string; workflowTaskId?: string | null }) {
+    const taskId = input.workflowTaskId?.trim();
+    if (taskId && await this.workflowService.getTaskByIdWithoutHealing(taskId)) return undefined;
+    const book = await prisma.novel.findUnique({ where: { id: input.novelId }, select: { writingLanguage: true } });
+    return { writingLanguage: normalizeWritingLanguage(book?.writingLanguage) };
   }
 
   async enqueueCalibrateStepCommand(taskId: string, input: DirectorStepCalibrationRequest): Promise<DirectorCommandAcceptedResponse> {
@@ -631,6 +646,8 @@ export class DirectorCommandService {
       lane: "auto_director",
       title: input.title?.trim() || "AI 自动导演候选方向",
       directorState: {
+        ...(input.writingLanguage !== undefined || !input.workflowTaskId
+          ? { writingLanguage: normalizeWritingLanguage(input.writingLanguage) } : {}),
         idea: input.idea,
         provider: input.provider ?? null,
         model: input.model ?? null,
@@ -652,7 +669,8 @@ export class DirectorCommandService {
       },
     });
     await prisma.novelWorkflowTask.update({where: {id: task.id}, data: {directorVersion}});
-    return task;
+    const launch = readDirectorTaskState(task.openingStateFilter).launch;
+    return { ...task, writingLanguage: normalizeWritingLanguage(launch.writingLanguage) };
   }
 
   async getCommandById(commandId: string) {

@@ -6,9 +6,8 @@
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
     "allowImportingTsExtensions": true,
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"],
+      "@/*": ["./src/*"],
       "@ai-novel/shared": ["../shared/index.ts"],
       "@ai-novel/shared/*": ["../shared/*"]
     },

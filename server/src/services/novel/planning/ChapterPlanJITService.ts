@@ -29,6 +29,7 @@ export interface ChapterPlanJITDeps {
       guidance?: string;
       entrypoint?: string;
       chapterTaskSheetQualityMode?: ChapterTaskSheetQualityMode;
+      skipContinuityReview?: boolean;
     },
   ) => Promise<unknown>;
   ensureRouteWindow?: (
@@ -55,7 +56,7 @@ export class ChapterPlanJITService {
   async ensureExecutionReady(
     novelId: string,
     chapterId: string,
-    routeOptions: ChapterRouteWindowOptions & { prepareRouteWindow?: boolean } = {},
+    routeOptions: ChapterRouteWindowOptions & { prepareRouteWindow?: boolean; skipContinuityReview?: boolean } = {},
   ): Promise<void> {
     const loadChapter = this.deps.loadChapter ?? ((targetNovelId: string, targetChapterId: string) => prisma.chapter.findFirst({
       where: { id: targetChapterId, novelId: targetNovelId },
@@ -87,6 +88,7 @@ export class ChapterPlanJITService {
       guidance: factGuidance,
       entrypoint: "jit_planner",
       chapterTaskSheetQualityMode: "full_book_autopilot",
+      ...(routeOptions.skipContinuityReview ? { skipContinuityReview: true } : {}),
     });
   }
 }

@@ -1,6 +1,8 @@
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { NovelStoryMode, StoryModeProfile } from "@ai-novel/shared/types/storyMode";
+import { matchesAssetLanguage, resolveBuiltInAssetLanguage } from "@ai-novel/shared/types/writingLanguageDefaults";
 import { apiClient } from "./client";
 
 export interface StoryModeTreeNode extends NovelStoryMode {
@@ -107,6 +109,27 @@ export async function generateStoryModeExpansion(payload: {
 }) {
   const { data } = await apiClient.post<ApiResponse<StoryModeTreeDraft[]>>("/story-modes/generate-expansion", payload);
   return data;
+}
+
+export function filterStoryModeTreeForLanguage(
+  nodes: StoryModeTreeNode[],
+  language: WritingLanguage,
+  selectedIds: Iterable<string> = [],
+): StoryModeTreeNode[] {
+  const targetLanguage = normalizeWritingLanguage(language);
+  const keepIds = new Set(Array.from(selectedIds).filter(Boolean));
+  const filterNodes = (items: StoryModeTreeNode[]): StoryModeTreeNode[] => {
+    const result: StoryModeTreeNode[] = [];
+    for (const node of items) {
+      const children = filterNodes(node.children);
+      const assetLanguage = resolveBuiltInAssetLanguage("storyMode", node.id);
+      if (matchesAssetLanguage(assetLanguage, targetLanguage) || keepIds.has(node.id) || children.length > 0) {
+        result.push({ ...node, children });
+      }
+    }
+    return result;
+  };
+  return filterNodes(nodes);
 }
 
 export function flattenStoryModeTreeOptions(

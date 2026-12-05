@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import type { PipelineJobStatus } from "@ai-novel/shared/types/novel";
 import { styleSignalPolicySchema } from "@ai-novel/shared/types/styleEngine";
 import type {
@@ -230,6 +231,7 @@ export function parsePipelinePayload(payload: string | null | undefined): Pipeli
     const parsed = JSON.parse(payload) as Record<string, unknown>;
     return {
       provider: typeof parsed.provider === "string" ? (parsed.provider as PipelinePayload["provider"]) : undefined,
+      writingLanguage: parsed.writingLanguage === undefined ? undefined : normalizeWritingLanguage(parsed.writingLanguage),
       directorNext: parsePipelineDirectorSnapshot(parsed.directorNext),
       model: typeof parsed.model === "string" ? parsed.model : undefined,
       temperature: typeof parsed.temperature === "number" ? parsed.temperature : undefined,
@@ -272,6 +274,7 @@ export function stringifyPipelinePayload(input: PipelinePayload): string {
   const recoverableRepairDetails = normalizeStringList(input.recoverableRepairDetails) ?? [];
   const backgroundSync = normalizePipelineBackgroundSync(input.backgroundSync);
   return JSON.stringify({
+    writingLanguage: input.writingLanguage,
     ...(input.directorNext ? {directorNext: parsePipelineDirectorSnapshot(input.directorNext)} : {}),
     ...(input.styleSignalPolicy ? { styleSignalPolicy: styleSignalPolicySchema.parse(input.styleSignalPolicy) } : {}),
     provider: input.provider ?? "deepseek",

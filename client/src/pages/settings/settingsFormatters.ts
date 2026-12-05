@@ -1,10 +1,12 @@
+import { getLocale } from "../../i18n/runtime.ts";
+
 export function formatBalanceAmount(amount: number | null | undefined, currency: string | null | undefined): string {
   if (typeof amount !== "number" || Number.isNaN(amount)) {
     return "-";
   }
   if (currency) {
     try {
-      return new Intl.NumberFormat("zh-CN", {
+      return new Intl.NumberFormat(getLocale(), {
         style: "currency",
         currency,
         minimumFractionDigits: 2,
@@ -14,7 +16,7 @@ export function formatBalanceAmount(amount: number | null | undefined, currency:
       // Fall through to plain numeric output for unsupported currency codes.
     }
   }
-  return new Intl.NumberFormat("zh-CN", {
+  return new Intl.NumberFormat(getLocale(), {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(amount);
@@ -28,7 +30,7 @@ export function formatBalanceTime(value: string | null | undefined): string {
   if (Number.isNaN(date.getTime())) {
     return "-";
   }
-  return date.toLocaleString("zh-CN", {
+  return date.toLocaleString(getLocale(), {
     hour12: false,
   });
 }

@@ -1,0 +1,71 @@
+# syntax=docker/dockerfile:1
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ openssl ca-certificates \
+    && rm -rf /var/lib/apt/lists/* && corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY shared/package.json ./shared/package.json
+COPY server/package.json ./server/package.json
+COPY client/package.json ./client/package.json
+COPY desktop/package.json ./desktop/package.json
+COPY site/package.json ./site/package.json
+RUN printf 'inject-workspace-packages=true\n' > .npmrc \
+    && pnpm install --frozen-lockfile
+COPY docs/releases/release-notes.md ./docs/releases/release-notes.md
+COPY shared ./shared
+COPY server ./server
+COPY client ./client
+COPY demo ./demo
+ARG APP_COMMIT
+RUN DEMO_BUILD_COMMIT="$APP_COMMIT" pnpm build:demo
+RUN pnpm --filter @ai-novel/server deploy --prod /opt/runtime/server
+# The generated provider-specific client is outside the @prisma/client npm package.
+RUN node <<'JS'
+const fs = require("node:fs");
+const path = require("node:path");
+const dest = "/opt/runtime/server";
+const generated = path.dirname(require.resolve(".prisma/client/default", {
+  paths: [path.dirname(require.resolve("@prisma/client/package.json", { paths: ["/app/server"] }))]
+}));
+const installed = path.dirname(require.resolve("@prisma/client/package.json", { paths: [dest] }));
+// pnpm deploy can hard-link build outputs. Node 24 rejects copying a file onto its own inode,
+// even with force:true; identical entries already contain the required output.
+const copyOptions = {
+  recursive: true,
+  filter(source, target) {
+    const existing = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (!existing) return true;
+    const original = fs.lstatSync(source);
+    return !original.ino || original.dev !== existing.dev || original.ino !== existing.ino;
+  },
+};
+fs.cpSync(generated, path.resolve(installed, "../../.prisma/client"), copyOptions);
+fs.cpSync("/app/shared/dist", path.join(dest, "node_modules/@ai-novel/shared/dist"), copyOptions);
+JS
+
+FROM node:24-bookworm-slim AS runtime
+ENV NODE_ENV=production DEMO_HOST=0.0.0.0 DEMO_PORT=3100 DEMO_DATA_DIR=/app/demo/.state
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
+    && rm -rf /var/lib/apt/lists/* && mkdir -p /app/demo/.state && chown node:node /app/demo/.state
+COPY --from=build /opt/runtime/server ./server
+COPY --from=build /app/client/dist ./client/dist
+COPY --from=build /app/demo/src ./demo/src
+COPY --from=build /app/demo/public ./demo/public
+COPY --from=build /app/demo/.build ./demo/.build
+RUN chmod -R a+rX /app/demo/.build
+USER node
+RUN node <<'JS'
+const fs = require("node:fs");
+const { createRequire } = require("node:module");
+const runtime = createRequire("/app/server/dist/app.js");
+runtime("@ai-novel/shared/imagePrompt");
+if (!runtime("@prisma/client").Prisma.dmmf.datamodel.models.some(model => model.name === "Novel"))
+  throw new Error("Missing generated Prisma models");
+new (runtime("better-sqlite3"))(":memory:").close();
+fs.accessSync("/app/client/dist/index.html");
+require("./demo/src/build/template.cjs").verifyTemplate(require("./demo/src/config.cjs").loadConfig());
+JS
+VOLUME ["/app/demo/.state"]
+EXPOSE 3100
+CMD ["node", "demo/src/start.cjs"]

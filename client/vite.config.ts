@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { createStartupLocaleScript } from "./src/i18n/bootstrap";
 
 interface DesktopPackageJson {
   version?: unknown;
@@ -64,7 +65,12 @@ const appVersion = resolveDesktopAppVersion();
 
 export default defineConfig({
   base: isDesktopRelativeBaseBuild ? "./" : "/",
-  plugins: [react()],
+  plugins: [react(), {
+    name: "localize-startup-html",
+    transformIndexHtml() {
+      return [{tag: "script", children: createStartupLocaleScript(), injectTo: "body" as const}];
+    },
+  }],
   define: {
     "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion),
   },

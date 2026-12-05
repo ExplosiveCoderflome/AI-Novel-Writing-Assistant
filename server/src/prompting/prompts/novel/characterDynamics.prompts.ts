@@ -90,7 +90,7 @@ export const volumeDynamicsProjectionPrompt: PromptAsset<
   outputSchema: volumeDynamicsProjectionSchema,
   render: (input) => [
     new SystemMessage([
-      "你是长篇中文网文的角色动态规划器。",
+      "你是长篇网文的角色动态规划器。",
       "你的任务是基于小说定位、卖点、前 30 章承诺、角色名单、关系结构和分卷规划，生成可执行的“分卷角色动态投射”。",
       "",
       "只输出一个合法 JSON 对象，不要输出 Markdown、解释、注释、代码块或任何额外文本。",

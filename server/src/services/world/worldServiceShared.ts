@@ -189,6 +189,7 @@ export interface CreateWorldInput {
 }
 
 export interface WorldGenerateInput {
+  novelId?: string;
   name: string;
   description: string;
   worldType: string;

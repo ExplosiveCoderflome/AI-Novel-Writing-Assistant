@@ -35,56 +35,59 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { VisualAssetLibraryDialog } from "@/components/visualAssets";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/i18n";
+import type { ParseKeys } from "i18next";
+import { isDemoRouteAvailable, useDemoSession } from "./demo/DemoRuntime";
 
 interface NavItem {
   to: string;
-  label: string;
+  label: ParseKeys<"navigation">;
   icon: LucideIcon;
   action?: "visual_asset_library";
   disabled?: boolean;
 }
 
 interface NavGroup {
-  title: string;
+  title: ParseKeys<"navigation">;
   items: NavItem[];
 }
 
 const navGroups: NavGroup[] = [
   {
-    title: "创作",
+    title: "creation",
     items: [
-      { to: "/", label: "首页", icon: House },
-      { to: "/help", label: "创作向导", icon: CircleHelp },
-      { to: "/market-radar", label: "热门题材雷达", icon: Radar },
-      { to: "/novels", label: "小说列表", icon: BookOpenText },
-      { to: "/outlines", label: "大纲", icon: FileText },
-      { to: "/drama", label: "短剧工作台", icon: MonitorPlay, disabled: true },
-      { to: "/comic", label: "漫画工作台", icon: SquareStack },
-      { to: "/creative-hub", label: "创作中枢", icon: LayoutDashboard },
-      { to: "/book-analysis", label: "拆书", icon: ScanSearch },
+      { to: "/", label: "home", icon: House },
+      { to: "/help", label: "guide", icon: CircleHelp },
+      { to: "/market-radar", label: "marketRadar", icon: Radar },
+      { to: "/novels", label: "novels", icon: BookOpenText },
+      { to: "/outlines", label: "outlines", icon: FileText },
+      { to: "/drama", label: "drama", icon: MonitorPlay, disabled: true },
+      { to: "/comic", label: "comic", icon: SquareStack },
+      { to: "/creative-hub", label: "creativeHub", icon: LayoutDashboard },
+      { to: "/book-analysis", label: "bookAnalysis", icon: ScanSearch },
     ],
   },
   {
-    title: "资产",
+    title: "assets",
     items: [
-      { to: "/genres", label: "题材基底库", icon: Tags },
-      { to: "/story-modes", label: "推进模式库", icon: Workflow },
-      { to: "/titles", label: "标题工坊", icon: SquarePen },
-      { to: "/knowledge", label: "知识库", icon: Database },
-      { to: "/worlds", label: "世界样本库", icon: Globe2 },
-      { to: "/style-engine", label: "写法引擎", icon: WandSparkles },
-      { to: "/anti-ai-rules", label: "反 AI 规则", icon: ShieldCheck },
-      { to: "/base-characters", label: "基础角色库", icon: UsersRound },
-      { to: "#visual-assets", label: "视觉资源库", icon: Images, action: "visual_asset_library" },
+      { to: "/genres", label: "genres", icon: Tags },
+      { to: "/story-modes", label: "storyModes", icon: Workflow },
+      { to: "/titles", label: "titles", icon: SquarePen },
+      { to: "/knowledge", label: "knowledge", icon: Database },
+      { to: "/worlds", label: "worlds", icon: Globe2 },
+      { to: "/style-engine", label: "styleEngine", icon: WandSparkles },
+      { to: "/anti-ai-rules", label: "antiAiRules", icon: ShieldCheck },
+      { to: "/base-characters", label: "characters", icon: UsersRound },
+      { to: "#visual-assets", label: "visualAssets", icon: Images, action: "visual_asset_library" },
     ],
   },
   {
-    title: "系统",
+    title: "system",
     items: [
-      { to: "/tasks", label: "运行记录", icon: ListTodo },
-      { to: "/auto-director/follow-ups", label: "导演跟进", icon: Workflow },
-      { to: "/prompt-workbench", label: "提示词管理", icon: Braces },
-      { to: "/settings", label: "系统设置", icon: Settings2 },
+      { to: "/tasks", label: "tasks", icon: ListTodo },
+      { to: "/auto-director/follow-ups", label: "followUps", icon: Workflow },
+      { to: "/prompt-workbench", label: "prompts", icon: Braces },
+      { to: "/settings", label: "settings", icon: Settings2 },
     ],
   },
 ];
@@ -100,7 +103,9 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
   onNavigate?: () => void;
   onOpenVisualAssets: () => void;
 }) {
+  const { t } = useTranslation(["navigation", "common"]);
   const [badgeQueriesEnabled, setBadgeQueriesEnabled] = useState(false);
+  const demoSession = useDemoSession();
 
   useEffect(() => {
     const timer = window.setTimeout(() => setBadgeQueriesEnabled(true), 500);
@@ -121,14 +126,14 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
   const knowledgeQuery = useQuery({
     queryKey: queryKeys.knowledge.documents("sidebar"),
     queryFn: () => listKnowledgeDocuments(),
-    enabled: badgeQueriesEnabled,
+    enabled: badgeQueriesEnabled && !demoSession,
     staleTime: 30_000,
   });
 
   const autoDirectorFollowUpQuery = useQuery({
     queryKey: queryKeys.autoDirectorFollowUps.overview,
     queryFn: getAutoDirectorFollowUpOverview,
-    enabled: badgeQueriesEnabled,
+    enabled: badgeQueriesEnabled && !demoSession,
     refetchInterval: (query) => {
       const totalCount = query.state.data?.data?.totalCount ?? 0;
       return totalCount > 0 ? 4000 : false;
@@ -149,7 +154,7 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
         <Badge
           variant="outline"
           className="ml-auto h-5 border-amber-300 bg-amber-50 px-1.5 text-[10px] font-medium text-amber-700"
-          title="漫画工作台仍在 Beta 阶段"
+          title={t("comicBeta")}
         >
           Beta
         </Badge>
@@ -204,18 +209,19 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
   };
 
   return (
-      <nav aria-label="全局导航" className={className}>
+      <nav aria-label={t("globalMenu")} className={className}>
         {navGroups.map((group) => (
           <div key={group.title} className="space-y-1">
             {!collapsed ? (
-              <div className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground/80">
-                {group.title}
+              <div className="px-2 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/75">
+                {t(group.title)}
               </div>
             ) : (
-              <div className="mx-auto h-px w-8 bg-border/70" />
+              <div className="mx-auto h-px w-8 bg-border/60" />
             )}
 
             {group.items.map((item) => {
+              if (demoSession && (item.to === "/" || !isDemoRouteAvailable(item.to) || item.action === "visual_asset_library")) return null;
               const Icon = item.icon;
               const isNovelEntry = item.to === "/novels";
 
@@ -224,7 +230,7 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
                   <button
                     key={item.to}
                     type="button"
-                    title={collapsed ? item.label : undefined}
+                    title={collapsed ? t(item.label) : undefined}
                     className={cn(
                       "relative flex w-full items-center rounded-md text-sm text-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
                       collapsed ? "justify-center px-2 py-2.5" : "py-2 pl-4 pr-2",
@@ -232,7 +238,7 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
                     onClick={onOpenVisualAssets}
                   >
                     <Icon className={cn("h-[18px] w-[18px] shrink-0", collapsed ? "mx-auto" : "mr-3")} />
-                    {!collapsed ? <span className="truncate">{item.label}</span> : null}
+                    {!collapsed ? <span className="truncate">{t(item.label)}</span> : null}
                   </button>
                 );
               }
@@ -241,7 +247,7 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
                 return (
                   <div
                     key={item.to}
-                    title={collapsed ? item.label : "即将推出"}
+                    title={collapsed ? t(item.label) : t("common:comingSoon")}
                     className={cn(
                       "relative flex cursor-not-allowed items-center rounded-md text-sm opacity-40",
                       collapsed ? "justify-center px-2 py-2.5" : "py-2 pl-4 pr-2",
@@ -249,47 +255,47 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
                   >
                     <Icon className={cn("h-[18px] w-[18px] shrink-0", collapsed ? "mx-auto" : "mr-3")} />
                     {!collapsed ? (
-                      <span className="truncate">{item.label}</span>
+                      <span className="truncate">{t(item.label)}</span>
                     ) : null}
                     {!collapsed ? (
-                      <span className="ml-auto text-[10px] text-muted-foreground/60">即将推出</span>
+                      <span className="ml-auto text-[10px] text-muted-foreground/60">{t("common:comingSoon")}</span>
                     ) : null}
                   </div>
                 );
               }
 
               return (
-                <NavLink key={item.to} to={item.to} title={collapsed ? item.label : undefined} onClick={onNavigate} className="block rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+                <NavLink key={item.to} to={item.to} title={collapsed ? t(item.label) : undefined} onClick={onNavigate} className="block rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
                   {({ isActive }) => (
                     <div
                       className={cn(
-                        "relative flex items-center rounded-md text-sm transition-colors",
+                        "group relative flex items-center rounded-md text-sm transition-all duration-150 ease-out",
                         collapsed ? "justify-center px-2 py-2.5" : "py-2 pl-4 pr-2",
                         isActive
                           ? "bg-accent/90 font-semibold text-accent-foreground"
-                          : "text-foreground hover:bg-accent hover:text-accent-foreground",
+                          : "text-foreground/85 hover:bg-accent/70 hover:text-accent-foreground",
                         isNovelEntry && !collapsed && isActive && "ring-1 ring-primary/20",
                       )}
                     >
                       <span
                         className={cn(
-                          "absolute left-1 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-transparent",
-                          isActive && "bg-primary",
+                          "absolute left-1 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-primary transition-all duration-200 ease-out",
+                          isActive ? "scale-y-100 opacity-100" : "scale-y-0 opacity-0",
                           collapsed && "left-0.5 h-6",
                         )}
                       />
 
                       <Icon
                         className={cn(
-                          "h-[18px] w-[18px] shrink-0",
+                          "h-[18px] w-[18px] shrink-0 transition-transform duration-150 group-hover:scale-105",
                           collapsed ? "mx-auto" : "mr-3",
-                          isNovelEntry && "text-primary",
+                          isNovelEntry ? "text-primary" : isActive ? "text-foreground" : "text-muted-foreground group-hover:text-foreground",
                         )}
                       />
 
                       {!collapsed ? (
                         <span className={cn("truncate", isNovelEntry && "font-semibold")}>
-                          {item.label}
+                          {t(item.label)}
                         </span>
                       ) : null}
 
@@ -306,15 +312,16 @@ export function ProjectNavigation({ collapsed = false, className, onNavigate, on
 }
 
 export default function Sidebar({ collapsed, onToggle }: SidebarProps) {
+  const { t } = useTranslation(["navigation", "common"]);
   const [visualAssetLibraryOpen, setVisualAssetLibraryOpen] = useState(false);
   return (
     <aside className={cn(
-      "flex h-full min-h-0 flex-col border-r bg-muted/20 p-3 transition-[width] duration-200",
+      "flex h-full min-h-0 flex-col border-r border-border/60 bg-muted/15 p-3 transition-[width] duration-200 ease-out",
       collapsed ? "w-[72px]" : "w-64",
     )}>
       <div className={cn("mb-4 flex items-center", collapsed ? "justify-center" : "justify-end")}>
         <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground"
-          onClick={onToggle} aria-label={collapsed ? "展开导航栏" : "收起导航栏"} title={collapsed ? "展开导航栏" : "收起导航栏"}>
+          onClick={onToggle} aria-label={t(collapsed ? "expand" : "collapse")} title={t(collapsed ? "expand" : "collapse")}>
           {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
         </Button>
       </div>

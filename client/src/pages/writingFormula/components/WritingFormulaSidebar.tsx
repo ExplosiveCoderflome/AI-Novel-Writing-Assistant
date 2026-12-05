@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import type { AntiAiRule, StyleProfile, StyleTemplate } from "@ai-novel/shared/types/styleEngine";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +46,7 @@ interface WritingFormulaSidebarProps {
 }
 
 export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps) {
+  useUiTranslation("writingFormula");
   const {
     createForm,
     onCreateFormChange,
@@ -78,46 +81,36 @@ export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps)
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto xl:pr-1">
       <Card>
         <CardHeader>
-          <CardTitle>先选一套写法再微调</CardTitle>
+          <CardTitle>{uiI18n.t("chooseAStyleToRefine", {ns: "writingFormula"})}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="text-sm leading-6 text-muted-foreground">
-            第一次使用时，不用先理解所有规则字段。先从预置写法里挑一套最像你想写的感觉，再进去改名字、标签和规则，会顺很多。
-          </div>
+          <div className="text-sm leading-6 text-muted-foreground">{uiI18n.t("startWithAPresetCloseToYourIntendedFeel", {ns: "writingFormula"})}</div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-lg border bg-muted/20 p-3">
-              <div className="text-xs font-medium text-muted-foreground">可直接编辑的写法资产</div>
+              <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("editableWritingStyles", {ns: "writingFormula"})}</div>
               <div className="mt-1 text-2xl font-semibold text-foreground">{profiles.length}</div>
-              <div className="mt-1 text-xs text-muted-foreground">
-                其中预置 {starterProfiles.length} 套，适合直接复制思路后再改。
-              </div>
+              <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="writingFormula" messageKey="starterStylesIncludedUseTheirIdeasAsAStarting" values={{length: (starterProfiles.length)}} /></div>
             </div>
             <div className="rounded-lg border bg-muted/20 p-3">
-              <div className="text-xs font-medium text-muted-foreground">内置模板</div>
+              <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("builtInTemplates", {ns: "writingFormula"})}</div>
               <div className="mt-1 text-2xl font-semibold text-foreground">{templates.length}</div>
-              <div className="mt-1 text-xs text-muted-foreground">
-                适合快速新建一套新写法，不必从空白开始。
-              </div>
+              <div className="mt-1 text-xs text-muted-foreground">{uiI18n.t("createAStyleQuicklyFromAReadyMadeStarting", {ns: "writingFormula"})}</div>
             </div>
           </div>
-          <Button className="w-full" onClick={() => setCreateDialogOpen(true)}>
-            新建或导入写法
-          </Button>
+          <Button className="w-full" onClick={() => setCreateDialogOpen(true)}>{uiI18n.t("createOrImportAStyle", {ns: "writingFormula"})}</Button>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>切换当前写法</CardTitle>
+          <CardTitle>{uiI18n.t("switchSelectedStyle", {ns: "writingFormula"})}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="text-xs leading-6 text-muted-foreground">
-            这里负责切换弹窗中的编辑对象。完整资产列表在首页查看。
-          </div>
+          <div className="text-xs leading-6 text-muted-foreground">{uiI18n.t("chooseWhichStyleToEditInThisDialogView", {ns: "writingFormula"})}</div>
 
           {customProfiles.length > 0 ? (
             <div className="space-y-2">
-              <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">你创建的写法</div>
+              <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{uiI18n.t("yourWritingStyles", {ns: "writingFormula"})}</div>
               {customProfiles.map((profile) => (
                 <button
                   key={profile.id}
@@ -142,7 +135,7 @@ export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps)
 
           {starterProfiles.length > 0 ? (
             <div className="space-y-2">
-              <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">预置起步写法</div>
+              <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{uiI18n.t("starterWritingStyles", {ns: "writingFormula"})}</div>
               {starterProfiles.map((profile) => (
                 <button
                   key={profile.id}
@@ -156,7 +149,7 @@ export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps)
                     <div className="min-w-0">
                       <div className="truncate font-medium text-foreground">{profile.name}</div>
                     </div>
-                    <Badge variant="outline" className="shrink-0">预置</Badge>
+                    <Badge variant="outline" className="shrink-0">{uiI18n.t("preset", {ns: "writingFormula"})}</Badge>
                   </div>
                 </button>
               ))}
@@ -164,9 +157,7 @@ export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps)
           ) : null}
 
           {profiles.length === 0 ? (
-            <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-              当前还没有写法资产。点上方“新建或导入写法”，先从模板快速起一套最省心。
-            </div>
+            <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">{uiI18n.t("chooseCreateOrImportAStyleAboveToGet", {ns: "writingFormula"})}</div>
           ) : null}
         </CardContent>
       </Card>
@@ -176,23 +167,19 @@ export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps)
       <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
         <DialogContent className="max-w-5xl">
           <DialogHeader>
-            <DialogTitle>新建或导入写法</DialogTitle>
-            <DialogDescription>
-              推荐先走“快速开始”或“空白 / AI”里的句子生成。手里有稳定样本文本时，再使用“从文本提取”。
-            </DialogDescription>
+            <DialogTitle>{uiI18n.t("createOrImportAStyle", {ns: "writingFormula"})}</DialogTitle>
+            <DialogDescription>{uiI18n.t("startWithQuickStartOrDescribeAnIdeaUnder", {ns: "writingFormula"})}</DialogDescription>
           </DialogHeader>
 
           <Tabs value={activeCreateTab} onValueChange={setActiveCreateTab} className="space-y-4">
             <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger value="quick_start">快速开始</TabsTrigger>
-              <TabsTrigger value="blank">空白 / AI</TabsTrigger>
-              <TabsTrigger value="extract">从文本提取</TabsTrigger>
+              <TabsTrigger value="quick_start">{uiI18n.t("quickStart", {ns: "writingFormula"})}</TabsTrigger>
+              <TabsTrigger value="blank">{uiI18n.t("blankAi", {ns: "writingFormula"})}</TabsTrigger>
+              <TabsTrigger value="extract">{uiI18n.t("extractFromText", {ns: "writingFormula"})}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="quick_start" className="space-y-4">
-              <div className="rounded-lg border bg-muted/20 p-4 text-sm leading-6 text-muted-foreground">
-                左侧放了几套可直接修改的起步写法。想再新开一套时，从模板快速生成会更省力，再按项目微调。
-              </div>
+              <div className="rounded-lg border bg-muted/20 p-4 text-sm leading-6 text-muted-foreground">{uiI18n.t("editAStarterStyleOnTheLeftOrCreate", {ns: "writingFormula"})}</div>
               <div className="grid max-h-[58vh] gap-3 overflow-y-auto pr-1 md:grid-cols-2">
                 {templates.map((template) => (
                   <div key={template.id} className="rounded-lg border p-4">
@@ -201,7 +188,7 @@ export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps)
                         <div className="text-base font-semibold text-foreground">{template.name}</div>
                         <div className="mt-1 text-xs text-muted-foreground">{template.category}</div>
                       </div>
-                      <Badge variant="outline">模板</Badge>
+                      <Badge variant="outline">{uiI18n.t("template", {ns: "writingFormula"})}</Badge>
                     </div>
                     <div className="mt-3 text-sm leading-6 text-muted-foreground">{template.description}</div>
                     {template.tags.length > 0 ? (
@@ -212,9 +199,7 @@ export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps)
                       </div>
                     ) : null}
                     {template.applicableGenres.length > 0 ? (
-                      <div className="mt-3 text-xs text-muted-foreground">
-                        适合：{template.applicableGenres.join(" / ")}
-                      </div>
+                      <div className="mt-3 text-xs text-muted-foreground"><UiText namespace="writingFormula" messageKey="suitableFor" values={{value1: (template.applicableGenres.join(" / "))}} /></div>
                     ) : null}
                     <Button
                       size="sm"
@@ -222,7 +207,7 @@ export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps)
                       onClick={() => onCreateFromTemplate(template.id)}
                       disabled={createFromTemplatePending}
                     >
-                      {createFromTemplatePending ? "创建中..." : "基于这套快速新建"}
+                      {createFromTemplatePending ? uiI18n.t("creatingCharacter", {ns: "writingFormula"}) : uiI18n.t("createQuicklyFromThisStyle", {ns: "writingFormula"})}
                     </Button>
                   </div>
                 ))}
@@ -230,21 +215,17 @@ export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps)
             </TabsContent>
 
             <TabsContent value="blank" className="space-y-4">
-              <div className="rounded-lg border bg-muted/20 p-4 text-sm leading-6 text-muted-foreground">
-                这里有两种轻量起步方式：如果你清楚自己要维护一套规则，就手动建空白；如果你只知道“想写成什么感觉”，直接写一句话交给 AI 搭骨架。
-              </div>
+              <div className="rounded-lg border bg-muted/20 p-4 text-sm leading-6 text-muted-foreground">{uiI18n.t("startBlankToDefineYourOwnRulesOrDescribe", {ns: "writingFormula"})}</div>
               <div className="grid gap-4 lg:grid-cols-2">
                 <div className="rounded-lg border p-4">
                   <div className="mb-3">
-                    <div className="text-sm font-medium text-foreground">手动空白创建</div>
-                    <div className="mt-1 text-xs leading-5 text-muted-foreground">
-                      适合你清楚自己要维护哪类风格规则，只想先建一个空壳再慢慢补。
-                    </div>
+                    <div className="text-sm font-medium text-foreground">{uiI18n.t("createABlankStyleManually", {ns: "writingFormula"})}</div>
+                    <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("createAnEmptyStyleAndAddYourOwnRules", {ns: "writingFormula"})}</div>
                   </div>
                   <div className="space-y-3">
                     <input
                       className="w-full rounded-md border p-2 text-sm"
-                      placeholder="例如：我的女频都市关系写法"
+                      placeholder={uiI18n.t("eGMyUrbanRelationshipFictionStyle", {ns: "writingFormula"})}
                       value={createForm.manualName}
                       onChange={(event) => onCreateFormChange({ manualName: event.target.value })}
                     />
@@ -253,34 +234,32 @@ export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps)
                       onClick={onCreateManual}
                       disabled={!createForm.manualName.trim() || createManualPending}
                     >
-                      {createManualPending ? "创建中..." : "创建空白写法"}
+                      {createManualPending ? uiI18n.t("creatingCharacter", {ns: "writingFormula"}) : uiI18n.t("createBlankStyle", {ns: "writingFormula"})}
                     </Button>
                   </div>
                 </div>
 
                 <div className="rounded-lg border p-4">
                   <div className="mb-3">
-                    <div className="text-sm font-medium text-foreground">AI 帮我先搭一套</div>
-                    <div className="mt-1 text-xs leading-5 text-muted-foreground">
-                      不想先研究规则字段时，直接描述你想要的读感、气质或参考方向，AI 会先生成一套可编辑写法。
-                    </div>
+                    <div className="text-sm font-medium text-foreground">{uiI18n.t("buildAStyleWithAi", {ns: "writingFormula"})}</div>
+                    <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("describeTheReadingExperienceToneOrReferenceYouWant", {ns: "writingFormula"})}</div>
                   </div>
                   <div className="space-y-3">
                     <input
                       className="w-full rounded-md border p-2 text-sm"
-                      placeholder="写法名称（可选，不填就让 AI 来取）"
+                      placeholder={uiI18n.t("styleNameOptionalAiCanSuggestOne", {ns: "writingFormula"})}
                       value={createForm.briefName}
                       onChange={(event) => onCreateFormChange({ briefName: event.target.value })}
                     />
                     <input
                       className="w-full rounded-md border p-2 text-sm"
-                      placeholder="分类（可选）"
+                      placeholder={uiI18n.t("categoryOptional", {ns: "writingFormula"})}
                       value={createForm.briefCategory}
                       onChange={(event) => onCreateFormChange({ briefCategory: event.target.value })}
                     />
                     <textarea
                       className="min-h-[180px] w-full rounded-md border p-2 text-sm"
-                      placeholder="例如：类似于《遥远的救世主》的写法，整体克制、思辨感强，对话带锋芒，少鸡汤，多现实摩擦。"
+                      placeholder={uiI18n.t("eGRestrainedAndThoughtProvokingProseSharpDialogue", {ns: "writingFormula"})}
                       value={createForm.briefPrompt}
                       onChange={(event) => onCreateFormChange({ briefPrompt: event.target.value })}
                     />
@@ -289,7 +268,7 @@ export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps)
                       onClick={onCreateFromBrief}
                       disabled={!createForm.briefPrompt.trim() || createFromBriefPending}
                     >
-                      {createFromBriefPending ? "AI 生成中..." : "AI 生成一套写法"}
+                      {createFromBriefPending ? uiI18n.t("generatingWithAi", {ns: "writingFormula"}) : uiI18n.t("generateAStyleWithAi", {ns: "writingFormula"})}
                     </Button>
                   </div>
                 </div>
@@ -297,26 +276,24 @@ export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps)
             </TabsContent>
 
             <TabsContent value="extract" className="space-y-4">
-              <div className="rounded-lg border bg-muted/20 p-4 text-sm leading-6 text-muted-foreground">
-                适合你手里有一段稳定的参考文本，想让系统先提取特征再进入编辑。没有现成样本时，建议先从模板或 AI 起步。
-              </div>
+              <div className="rounded-lg border bg-muted/20 p-4 text-sm leading-6 text-muted-foreground">{uiI18n.t("extractFeaturesFromReferenceProseBeforeEditingIfYou", {ns: "writingFormula"})}</div>
               <div className="rounded-lg border p-4">
                 <div className="space-y-3">
                   <input
                     className="w-full rounded-md border p-2 text-sm"
-                    placeholder="写法名称"
+                    placeholder={uiI18n.t("styleName", {ns: "writingFormula"})}
                     value={createForm.extractName}
                     onChange={(event) => onCreateFormChange({ extractName: event.target.value })}
                   />
                   <input
                     className="w-full rounded-md border p-2 text-sm"
-                    placeholder="分类（可选）"
+                    placeholder={uiI18n.t("categoryOptional", {ns: "writingFormula"})}
                     value={createForm.extractCategory}
                     onChange={(event) => onCreateFormChange({ extractCategory: event.target.value })}
                   />
                   <textarea
                     className="min-h-[220px] w-full rounded-md border p-2 text-sm"
-                    placeholder="粘贴参考文本"
+                    placeholder={uiI18n.t("pasteReferenceProse", {ns: "writingFormula"})}
                     value={createForm.extractSourceText}
                     onChange={(event) => onCreateFormChange({ extractSourceText: event.target.value })}
                   />
@@ -325,7 +302,7 @@ export default function WritingFormulaSidebar(props: WritingFormulaSidebarProps)
                     onClick={onExtractFromText}
                     disabled={!createForm.extractName.trim() || !createForm.extractSourceText.trim() || extractFromTextPending}
                   >
-                    {extractFromTextPending ? "提取中..." : "AI 提取特征并创建"}
+                    {extractFromTextPending ? uiI18n.t("extracting", {ns: "writingFormula"}) : uiI18n.t("extractFeaturesAndCreateWithAi", {ns: "writingFormula"})}
                   </Button>
                 </div>
               </div>

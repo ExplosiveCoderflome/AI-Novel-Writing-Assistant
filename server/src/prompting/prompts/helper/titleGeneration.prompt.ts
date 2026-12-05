@@ -1,6 +1,7 @@
 import type { BaseMessage } from "@langchain/core/messages";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import type { PromptAsset } from "../../core/promptTypes";
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { TitlePromptContext } from "../../../services/title/titleGeneration.shared";
 import {
   maximumFrameClusterSize,
@@ -40,9 +41,12 @@ function buildModeInstruction(input: TitlePromptContext): string {
   }
 }
 
-function buildDiversityInstruction(input: TitlePromptContext): string {
+function buildDiversityInstruction(input: TitlePromptContext, writingLanguage?: WritingLanguage): string {
   if (input.selectionMode === "primary") {
     return "第 1 条是唯一主书名；其余标题只需从不同的具体卖点角度提供备选，不强制平均覆盖 style。";
+  }
+  if (writingLanguage === "en") {
+    return `Use at least ${minimumStyleVariety(input.count)} distinct styles and ${minimumStructuralVariety(input.count)} distinct hookType values. Each English title needs an explicit hookType. Use at most ${maximumFrameClusterSize(input.count)} titles per hookType. Vary phrasing naturally in English.`;
   }
   return [
     `至少覆盖 ${minimumStyleVariety(input.count)} 种 style。`,
@@ -62,6 +66,7 @@ function buildRetryInstruction(retryReason: string | null | undefined): string {
 function buildTitleGenerationMessages(
   input: TitlePromptContext,
   options: {
+    writingLanguage?: WritingLanguage;
     forceJson?: boolean;
     retryReason?: string | null;
   } = {},
@@ -72,7 +77,7 @@ function buildTitleGenerationMessages(
     : "";
 
   return [
-    new SystemMessage(`你是中文网文平台的资深标题策划。${primarySelection
+    new SystemMessage(`你是网文平台的资深标题策划。${primarySelection
       ? "你的任务是为一套已经确定的长篇网文方向，直接确定最适合当前平台与读者的主书名，并给出少量备选。"
       : "你的目标不是写“文艺名字”，而是输出一组适合封面展示、点击测试和投放筛选的小说标题候选。"}
 
@@ -98,8 +103,8 @@ ${primarySelection
 
 【字段要求】
 1. 必须恰好输出 ${input.count} 个标题，不多不少。
-2. title 必须像中文网文书名，适合封面展示，不要写成简介句、栏目名或世界观说明。
-3. 标题建议 6-16 个汉字，最长不超过 20 个字符。
+2. title 必须像该作品创作语言的网文书名，适合封面展示，不要写成简介句、栏目名或世界观说明。
+3. 标题建议 6-16 个字符，最长不超过 20 个字符。
 4. clickRate 使用 35-99 的整数，表示主观点击预估分。
 5. style 只允许使用：literary / conflict / suspense / high_concept。
 6. hookType 表示标题主钩子机制，只允许使用：identity_gap / abnormal_situation / power_mutation / rule_hook / direct_conflict / high_concept。
@@ -123,7 +128,7 @@ ${primarySelection
 5. 不要把所有标题都写成单一“求生困境”，必须同时覆盖“压力型”和“掌控型”标题。`}
 
 【多样性规则】
-1. ${buildDiversityInstruction(input)}
+1. ${buildDiversityInstruction(input, options.writingLanguage)}
 2. 严禁只换近义词、只换一个名词，或在同一标题骨架上做轻微改写。
 3. 不允许连续多个标题使用同一开头、同一标点骨架或同一反差结构。
 4. 冒号标题可以有，但不能刷屏；逗号反差句也不能刷屏。
@@ -162,7 +167,8 @@ export const titleGenerationPrompt: PromptAsset<
     maxTokensBudget: 0,
   },
   outputSchema: titleGenerationRawOutputSchema,
-  render: (input) => buildTitleGenerationMessages(input.context, {
+  render: (input, context) => buildTitleGenerationMessages(input.context, {
+    writingLanguage: context.writingLanguage,
     forceJson: input.forceJson,
     retryReason: input.retryReason,
   }),

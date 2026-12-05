@@ -1,11 +1,13 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTheme, type ThemeMode } from "./ThemeProvider";
+import { useTranslation } from "@/i18n";
 
 const nextMode: Record<ThemeMode, ThemeMode> = { light: "dark", dark: "system", system: "light" };
-const labels: Record<ThemeMode, string> = { light: "浅色主题", dark: "深色主题", system: "跟随系统" };
+const labels = { light: "lightTheme", dark: "darkTheme", system: "system" } as const;
 
 export default function ThemeToggle() {
+  const { t } = useTranslation("settings");
   const { mode, resolvedMode, setMode } = useTheme();
   const Icon = mode === "system" ? Monitor : resolvedMode === "dark" ? Moon : Sun;
   return (
@@ -13,12 +15,12 @@ export default function ThemeToggle() {
       type="button"
       size="icon"
       variant="ghost"
-      className="h-9 w-9"
-      aria-label={`${labels[mode]}，点击切换`}
-      title={`${labels[mode]}，点击切换`}
+      className="group h-9 w-9 text-muted-foreground hover:text-foreground"
+      aria-label={t("toggleTheme", {mode: t(labels[mode])})}
+      title={t("toggleTheme", {mode: t(labels[mode])})}
       onClick={() => setMode(nextMode[mode])}
     >
-      <Icon className="h-4 w-4" />
+      <Icon className="h-4 w-4 transition-transform duration-200 group-hover:rotate-12 group-hover:scale-105" />
     </Button>
   );
 }

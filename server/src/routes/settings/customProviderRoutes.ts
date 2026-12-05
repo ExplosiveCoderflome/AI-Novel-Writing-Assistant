@@ -120,7 +120,7 @@ export function registerCustomProviderRoutes(router: Router): void {
       try {
         const body = req.body as z.infer<typeof customProviderModelsSchema>;
         if (body.authMode === "x-api-key" && !normalizeOptionalText(body.key)) {
-          throw new AppError("x-api-key 鉴权需要填写 API Key。", 400);
+          throw new AppError("x-api-key 鉴权需要填写 API Key。", 400, { uiMessage: { key: "settingsPages:modelManagement.authKeyRequired" } });
         }
         const models = await refreshProviderModels(
           "custom_preview",
@@ -135,6 +135,7 @@ export function registerCustomProviderRoutes(router: Router): void {
             defaultModel: models[0] ?? "",
           },
           message: `已获取 ${models.length} 个模型。`,
+          uiMessage: { key: "settingsPages:modelManagement.previewModels", params: { count: models.length } },
         } satisfies ApiResponse<{
           models: string[];
           defaultModel: string;
@@ -160,11 +161,12 @@ export function registerCustomProviderRoutes(router: Router): void {
         const baseURL = body.baseURL.trim();
         const authMode = body.authMode ?? "bearer";
         if (authMode === "x-api-key" && !apiKey) {
-          throw new AppError("x-api-key 鉴权需要填写 API Key。", 400);
+          throw new AppError("x-api-key 鉴权需要填写 API Key。", 400, { uiMessage: { key: "settingsPages:modelManagement.authKeyRequired" } });
         }
         let model = normalizeOptionalText(body.model);
         let models = getFallbackModels(model);
         let message = "自定义厂商已创建。";
+        let messageKey = "settingsPages:modelManagement.created";
 
         try {
           models = await refreshProviderModels(provider, apiKey, baseURL, authMode);
@@ -172,9 +174,14 @@ export function registerCustomProviderRoutes(router: Router): void {
         } catch (error) {
           if (!model) {
             const detail = error instanceof Error ? `：${error.message}` : "。";
-            throw new AppError(`未能获取模型列表，请检查 API URL，或手动填写一个默认模型${detail}`, 400);
+            throw new AppError(`未能获取模型列表，请检查 API URL，或手动填写一个默认模型${detail}`, 400, {
+              uiMessage: error instanceof Error
+                ? { key: "settingsPages:modelManagement.modelFetchDetail", params: { error: error.message } }
+                : { key: "settingsPages:modelManagement.modelFetchHint" },
+            });
           }
           message = "自定义厂商已创建，但模型列表刷新失败。可以稍后在厂商卡片中刷新。";
+          messageKey = "settingsPages:modelManagement.createdWithoutModels";
         }
 
         const data = await secretStore.createProvider(provider, {
@@ -234,6 +241,7 @@ export function registerCustomProviderRoutes(router: Router): void {
             supportsImageGeneration: Boolean(imageModel),
           },
           message,
+          uiMessage: { key: messageKey },
         } satisfies ApiResponse<{
           provider: string;
           displayName: string | null;
@@ -265,11 +273,11 @@ export function registerCustomProviderRoutes(router: Router): void {
       try {
         const { provider } = req.params as z.infer<typeof providerSchema>;
         if (isBuiltInProvider(provider)) {
-          throw new AppError("内置厂商不能删除。", 400);
+          throw new AppError("内置厂商不能删除。", 400, { uiMessage: { key: "settingsPages:modelManagement.cannotDeleteBuiltin" } });
         }
         const existing = await secretStore.getProvider(provider);
         if (!existing) {
-          throw new AppError("没有找到这个自定义厂商。", 404);
+          throw new AppError("没有找到这个自定义厂商。", 404, { uiMessage: { key: "settingsPages:modelManagement.providerMissing" } });
         }
         const [routeInUse, selection, ragSettings, ragRuntimeSettings] = await Promise.all([
           prisma.modelRouteConfig.findFirst({ where: { provider }, select: { taskType: true } }),
@@ -278,13 +286,13 @@ export function registerCustomProviderRoutes(router: Router): void {
           getRagRuntimeSettings(),
         ]);
         if (routeInUse) {
-          throw new AppError(`请先把模型路由 ${routeInUse.taskType} 改到其他厂商，再删除这个厂商。`, 400);
+          throw new AppError(`请先把模型路由 ${routeInUse.taskType} 改到其他厂商，再删除这个厂商。`, 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByRoute", params: { taskType: routeInUse.taskType } } });
         }
         if (selection?.provider === provider) {
-          throw new AppError("顶部默认模型正在使用这个厂商，请先切换默认模型。", 400);
+          throw new AppError("顶部默认模型正在使用这个厂商，请先切换默认模型。", 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByDefault" } });
         }
         if (ragRuntimeSettings.enabled && ragSettings.embeddingProvider === provider) {
-          throw new AppError("知识库正在使用这个向量服务，请先切换向量服务或暂停资料检索。", 400);
+          throw new AppError("知识库正在使用这个向量服务，请先切换向量服务或暂停资料检索。", 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByRetrieval" } });
         }
         await secretStore.deleteProvider(provider);
         await saveProviderImageModel(provider, null);
@@ -293,6 +301,7 @@ export function registerCustomProviderRoutes(router: Router): void {
         res.status(200).json({
           success: true,
           message: "自定义厂商已删除。",
+          uiMessage: { key: "settingsPages:modelManagement.deleted" },
         } satisfies ApiResponse<null>);
       } catch (error) {
         next(error);

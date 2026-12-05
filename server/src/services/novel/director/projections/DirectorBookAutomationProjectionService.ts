@@ -6,6 +6,7 @@ import type {
   DirectorPolicyMode,
   DirectorRuntimeProjection,
   DirectorWorkerHealthSummary,
+  DirectorUiMessages,
 } from "@ai-novel/shared/types/directorRuntime";
 import { getDirectorNodeDisplayLabel } from "@ai-novel/shared/types/directorRuntime";
 import { prisma } from "../../../../db/prisma";
@@ -33,6 +34,7 @@ import {
   toIso,
   workflowStatusToBookStatus,
 } from "./DirectorBookAutomationProjectionModel";
+import { attachDirectorMessage } from "./display";
 import { buildDirectorDashboardView } from "./DirectorDashboardViewBuilder";
 import { buildDirectorDisplayState } from "./DirectorDisplayStateBuilder";
 import { resolveCurrentDirectorTask } from "../state";
@@ -148,6 +150,7 @@ function buildWorkerHealth(input: {
   return {
     derivedState,
     message,
+    ...(message ? { messageUiMessage: { key: `autoDirector:cockpit.workerMessage.${derivedState}` } } : {}),
     queuedCommandCount: queuedCommands.length,
     leasedCommandCount: leasedCommands.length,
     runningCommandCount: runningCommands.length,
@@ -399,26 +402,31 @@ export class DirectorBookAutomationProjectionService {
       || status === "waiting_recovery"
       || status === "blocked"
       || status === "failed";
+    const uiMessages: DirectorUiMessages = {};
+    const fromRuntime = (field: "blockedReason" | "detail") => attachDirectorMessage(
+      displayRuntimeProjection?.[field], "blockedReason", displayRuntimeProjection?.uiMessages?.[field], uiMessages,
+    );
     const blockedReason = dashboardView?.requiresUserAction
-      ? dashboardView.userActionReason ?? latestTask?.checkpointSummary ?? null
+      ? attachDirectorMessage(dashboardView.userActionReason, "blockedReason", dashboardView.uiMessages?.userActionReason, uiMessages) ?? latestTask?.checkpointSummary ?? null
       : status === "waiting_recovery"
-      ? latestTask?.lastError ?? displayRuntimeProjection?.blockedReason ?? null
+      ? latestTask?.lastError ?? fromRuntime("blockedReason") ?? null
       : status === "failed"
-        ? latestTask?.lastError ?? displayRuntimeProjection?.blockedReason ?? displayRuntimeProjection?.detail ?? null
-        : displayRuntimeProjection?.blockedReason ?? null;
-    const headline = buildHeadline({ status, runtimeProjection: displayRuntimeProjection, task: latestTask });
-    const baseDetail = buildDetail({ status, runtimeProjection: displayRuntimeProjection, task: latestTask });
+        ? latestTask?.lastError ?? fromRuntime("blockedReason") ?? fromRuntime("detail") ?? null
+        : fromRuntime("blockedReason") ?? null;
+    const headline = buildHeadline({ status, runtimeProjection: displayRuntimeProjection, task: latestTask }, uiMessages);
     const detail = (status === "queued" || status === "running") && workerHealth.message
-      ? workerHealth.message
-      : baseDetail;
-    const userHeadline = buildUserHeadline({ status, task: latestTask });
-    const userReason = dashboardView?.userActionReason ?? buildUserReason({
+      ? attachDirectorMessage(workerHealth.message, "detail", workerHealth.messageUiMessage, uiMessages)
+      : buildDetail({ status, runtimeProjection: displayRuntimeProjection, task: latestTask }, uiMessages);
+    const userHeadline = buildUserHeadline({ status, task: latestTask }, uiMessages);
+    const userReason = attachDirectorMessage(
+      dashboardView?.userActionReason, "userReason", dashboardView?.uiMessages?.userActionReason, uiMessages,
+    ) ?? buildUserReason({
       status,
       runtimeProjection: displayRuntimeProjection,
       task: latestTask,
       blockedReason,
       detail,
-    });
+    }, uiMessages);
     const primaryAction = buildPrimaryAction({
       novelId,
       status,
@@ -460,6 +468,7 @@ export class DirectorBookAutomationProjectionService {
         id: `command:${command.id}`,
         type: "command" as const,
         title: commandLabel(command.commandType),
+        titleUiMessage: { key: `autoDirector:cockpit.command.${command.commandType}` },
         detail: command.errorMessage,
         status: commandStatusLabel(command.status),
         taskId: command.taskId,
@@ -484,6 +493,7 @@ export class DirectorBookAutomationProjectionService {
       ...usageTelemetry.recentUsage.slice(0, 8).map((usage) => ({
         id: `usage:${usage.id}`,
         type: "usage" as const,
+        usageStep: { label: usage.promptAssetKey, nodeKey: usage.nodeKey },
         title: `AI 用量：${getDirectorNodeDisplayLabel({
           label: usage.promptAssetKey,
           nodeKey: usage.nodeKey,
@@ -505,6 +515,7 @@ export class DirectorBookAutomationProjectionService {
         id: `approval:${record.id}`,
         type: "approval" as const,
         title: `AI 自动确认：${record.approvalPointLabel}`,
+        titleUiMessage: { key: "autoDirector:cockpit.autoApproval", params: { label: record.approvalPointLabel } },
         detail: record.summary || record.checkpointSummary || record.scopeLabel,
         status: record.stage,
         taskId: record.taskId,
@@ -562,7 +573,7 @@ export class DirectorBookAutomationProjectionService {
         : dashboardView?.currentAction ?? runtimeProjection?.currentLabel ?? workerCurrentLabel ?? latestTask?.currentItemLabel ?? null,
       requiresUserAction,
       blockedReason,
-      nextActionLabel: displayRuntimeProjection?.nextActionLabel ?? null,
+      nextActionLabel: attachDirectorMessage(displayRuntimeProjection?.nextActionLabel, "nextActionLabel", displayRuntimeProjection?.uiMessages?.nextActionLabel, uiMessages) ?? null,
       primaryAction,
       secondaryActions,
       automationSummary: [
@@ -575,7 +586,9 @@ export class DirectorBookAutomationProjectionService {
         usageSummary: usageTelemetry.summary,
         }),
       ].filter((value): value is string => Boolean(value?.trim())).join("；"),
-      progressSummary: displayRuntimeProjection?.progressSummary ?? null,
+      progressSummaryParts: displayRuntimeProjection?.progressSummaryParts,
+      progressSummary: attachDirectorMessage(displayRuntimeProjection?.progressSummary, "progressSummary", displayRuntimeProjection?.uiMessages?.progressSummary, uiMessages) ?? null,
+      uiMessages,
       artifactSummary,
       usageSummary: usageTelemetry.summary,
       recentUsage: usageTelemetry.recentUsage,

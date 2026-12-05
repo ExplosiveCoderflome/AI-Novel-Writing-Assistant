@@ -3,7 +3,7 @@ import type { ReviewOptions } from "../../novelCoreShared";
 import { ChapterQualityGateService } from "../../runtime/ChapterQualityGateService";
 import { assembleChapterAuditContextPackage } from "../../runtime/repair/chapterAuditContext";
 import type { PipelineRuntimeResult } from "../../runtime/chapterRuntimePipeline";
-import { SavedChapterQualityRecoveryError } from "./SavedChapterQualityRecovery";
+import { SavedChapterQualityRecoveryError } from "./SavedChapterQualityRecoveryError";
 
 /** An explicit continuation may reassess author edits, but must never invoke the writer or automatic repair. */
 export async function recheckEditedChapterQuality(novelId: string, chapterId: string, content: string,

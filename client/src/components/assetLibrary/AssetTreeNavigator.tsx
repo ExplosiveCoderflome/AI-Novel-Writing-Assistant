@@ -1,5 +1,6 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
-import { ChevronDown, ChevronRight, FolderTree } from "lucide-react";
+import { ChevronRight, FolderTree } from "lucide-react";
 
 export interface AssetTreeNode {
   id: string;
@@ -15,6 +16,7 @@ interface AssetTreeNavigatorProps<Node extends AssetTreeNode> {
   hint: string;
   ariaLabel: string;
   viewportClassName?: string;
+  fill?: boolean;
 }
 
 interface AssetTreeRowProps<Node extends AssetTreeNode> {
@@ -30,6 +32,7 @@ function AssetTreeRow<Node extends AssetTreeNode>({
   selectedId,
   onSelect,
 }: AssetTreeRowProps<Node>) {
+  useUiTranslation("assetLibrary");
   const [expanded, setExpanded] = useState(depth === 0);
   const hasChildren = node.children.length > 0;
   const selected = selectedId === node.id;
@@ -37,26 +40,26 @@ function AssetTreeRow<Node extends AssetTreeNode>({
   return (
     <div role="treeitem" aria-selected={selected} aria-expanded={hasChildren ? expanded : undefined}>
       <div
-        className={`group flex min-h-9 items-center rounded-md pr-2 transition-colors ${
-          selected ? "bg-foreground text-background" : "text-foreground hover:bg-muted/60"
+        className={`group flex min-h-9 items-center rounded-md pr-2 transition-colors duration-150 ${
+          selected ? "bg-foreground text-background" : "text-foreground hover:bg-muted/70"
         }`}
         style={{ paddingLeft: `${depth * 18 + 6}px` }}
       >
         <button
           type="button"
-          className={`mr-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-            selected ? "text-background/70 hover:bg-background/10" : "text-muted-foreground hover:bg-muted"
+          className={`mr-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            selected ? "text-background/75 hover:bg-background/10" : "text-muted-foreground hover:bg-muted"
           }`}
           onClick={() => {
             if (hasChildren) setExpanded((value) => !value);
             else onSelect(node.id);
           }}
-          aria-label={hasChildren ? `${expanded ? "折叠" : "展开"}「${node.name}」` : `选择「${node.name}」`}
+          aria-label={hasChildren ? `${expanded ? uiI18n.t("collapseTree", {ns: "assetLibrary"}) : uiI18n.t("expandTree", {ns: "assetLibrary"})}「${node.name}」` : uiI18n.t("selectName", {ns: "assetLibrary", name: uiTextValue((node.name), "template")})}
         >
           {hasChildren ? (
-            expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />
+            <ChevronRight className={`h-3.5 w-3.5 transition-transform duration-150 ${expanded ? "rotate-90" : ""}`} />
           ) : (
-            <span className={`h-1.5 w-1.5 rounded-full ${selected ? "bg-background/70" : "bg-border"}`} />
+            <span className={`h-1.5 w-1.5 rounded-full transition-colors ${selected ? "bg-background/70" : "bg-border"}`} />
           )}
         </button>
         <button
@@ -103,10 +106,12 @@ export default function AssetTreeNavigator<Node extends AssetTreeNode>({
   hint,
   ariaLabel,
   viewportClassName,
+  fill = false,
 }: AssetTreeNavigatorProps<Node>) {
+  useUiTranslation("assetLibrary");
   return (
-    <div className="border-b border-border/70 bg-muted/15 lg:border-b-0 lg:border-r">
-      <div className="flex h-12 items-center justify-between border-b border-border/70 px-4">
+    <div className={`border-b border-border/60 bg-muted/15 lg:border-b-0 lg:border-r ${fill ? "flex min-h-0 flex-col lg:h-full" : ""}`}>
+      <div className="flex h-12 shrink-0 items-center justify-between border-b border-border/60 px-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <FolderTree className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           {title}
@@ -114,7 +119,7 @@ export default function AssetTreeNavigator<Node extends AssetTreeNode>({
         <span className="text-xs text-muted-foreground">{hint}</span>
       </div>
       <nav
-        className={`overflow-y-auto p-2 ${viewportClassName ?? "max-h-[58vh] lg:max-h-[640px]"}`}
+        className={`overflow-y-auto p-2 ${fill ? "min-h-0 flex-1 max-lg:max-h-64" : viewportClassName ?? "max-h-[58vh] lg:max-h-[640px]"}`}
         aria-label={ariaLabel}
       >
         <div role="tree" className="space-y-0.5">

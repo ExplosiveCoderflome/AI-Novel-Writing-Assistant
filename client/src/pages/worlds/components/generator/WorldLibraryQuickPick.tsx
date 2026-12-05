@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { listWorldLibrary } from "@/api/world";
@@ -25,6 +27,7 @@ export default function WorldLibraryQuickPick({
   existingOptionIds,
   onAdd,
 }: WorldLibraryQuickPickProps) {
+  useUiTranslation("worlds");
   const [keyword, setKeyword] = useState("");
 
   const params = useMemo(
@@ -47,27 +50,23 @@ export default function WorldLibraryQuickPick({
   return (
     <div className="rounded-md border p-3 text-sm space-y-3">
       <div className="space-y-1">
-        <div className="font-medium">素材库前置引入</div>
-        <div className="text-xs text-muted-foreground">
-          旧版 V2 会在正式生成前就允许从属性库选素材。这里保留这个思路，但接到当前蓝图结构里。
-        </div>
+        <div className="font-medium">{uiI18n.t("addReusableMaterial", {ns: "worlds"})}</div>
+        <div className="text-xs text-muted-foreground">{uiI18n.t("chooseReusableMaterialFromThePropertyLibraryAndAdd", {ns: "worlds"})}</div>
       </div>
 
       <input
         className="w-full rounded-md border p-2 text-sm"
-        placeholder="搜索素材库条目，可按名称或关键词过滤"
+        placeholder={uiI18n.t("searchLibraryItemsByNameOrKeyword", {ns: "worlds"})}
         value={keyword}
         onChange={(event) => setKeyword(event.target.value)}
       />
 
       <div className="space-y-2">
         {libraryQuery.isLoading ? (
-          <div className="text-xs text-muted-foreground">正在加载素材库…</div>
+          <div className="text-xs text-muted-foreground">{uiI18n.t("loadingMaterialLibrary", {ns: "worlds"})}</div>
         ) : null}
         {!libraryQuery.isLoading && libraryItems.length === 0 ? (
-          <div className="text-xs text-muted-foreground">
-            没有匹配的素材库条目。
-          </div>
+          <div className="text-xs text-muted-foreground">{uiI18n.t("noMatchingLibraryItems", {ns: "worlds"})}</div>
         ) : null}
 
         {libraryItems.map((item) => {
@@ -87,11 +86,9 @@ export default function WorldLibraryQuickPick({
                   ) : null}
                 </div>
                 <div className="text-xs text-muted-foreground whitespace-pre-wrap">
-                  {item.description?.trim() || "暂无描述"}
+                  {item.description?.trim() || uiI18n.t("noDescription", {ns: "worlds"})}
                 </div>
-                <div className="text-xs text-muted-foreground">
-                  使用次数：{item.usageCount}
-                </div>
+                <div className="text-xs text-muted-foreground"><UiText namespace="worlds" messageKey="timesUsed" values={{usageCount: (item.usageCount)}} /></div>
               </div>
               <Button
                 type="button"
@@ -99,7 +96,7 @@ export default function WorldLibraryQuickPick({
                 disabled={added}
                 onClick={() => onAdd(item)}
               >
-                {added ? "已加入蓝图" : "加入蓝图"}
+                {added ? uiI18n.t("addedToBlueprint", {ns: "worlds"}) : uiI18n.t("addToBlueprint", {ns: "worlds"})}
               </Button>
             </div>
           );

@@ -1,0 +1,17 @@
+export default {
+  "recommendAStartingFoundation": "Recommend a starting foundation",
+  "describeAnIdeaSellingPointOrPromiseForThe": "Describe an idea, selling point or promise for the first 30 chapters. AI recommends a beginner friendly genre and story progression.",
+  "recommending": "Recommending...",
+  "recommendAgain": "Recommend again",
+  "recommendResourcesWithAi": "Recommend resources with AI",
+  "appliedToThisForm": "Applied to this form",
+  "addAnIdeaSynopsisAudienceSellingPointOrPromise": "Add an idea, synopsis, audience, selling point or promise for the first 30 chapters to help AI recommend a genre and story progression.",
+  "theBookSetupHasChangedRequestNewRecommendationsTo": "The book setup has changed. Request new recommendations to match its direction.",
+  "recommendedGenreFoundation": "Recommended genre foundation",
+  "recommendedPrimaryProgression": "Recommended primary progression",
+  "recommendedSecondaryProgression": "Recommended secondary progression",
+  "startWithThePrimaryProgressionBeforeAddingMoreElements": "Start with the primary progression before adding more elements.",
+  "noteCaution": "Note: {{caution}}",
+  "applied": "Applied",
+  "applyToThisForm": "Apply to this form",
+} as const;

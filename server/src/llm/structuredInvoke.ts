@@ -1,3 +1,4 @@
+import { LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import { implicatesStructuredMode, recordFailedMode, runWithInvocationChain, observeInvocationParse } from "./compatibility";
 import { ProductionBudgetExceededError } from "../modules/production/common";
 import { formatModelError } from "@ai-novel/shared/errors";
@@ -294,7 +295,7 @@ async function invokeStructuredAttempt<T>(input: {
   const evidence = emptyResponseEvidence(resolved.maxTokens, resolved.budgetTrace);
   let diagnosticId: string | null = null;
   try {
-    liveSession.phase("streaming", "模型正在返回结构化结果");
+    liveSession.phase("streaming", "模型正在返回结构化结果", LLM_LIVE_SYSTEM_MESSAGES.receivingStructured);
     diagnosticId = await beginStructuredDiagnostic({ meta: input.baseInput.promptMeta, context: input.baseInput.diagnosticContext,
       provider: resolved.provider, model: resolved.model, requestProtocol: resolved.requestProtocol,
       strategy: input.strategy, response: evidence });
@@ -359,7 +360,7 @@ async function invokeStructuredAttempt<T>(input: {
       fallbackUsed: input.fallbackUsed,
       reasoningForcedOff: resolved.reasoningForcedOff,
     });
-    liveSession.phase("validating", "正在检查生成结果");
+    liveSession.phase("validating", "正在检查生成结果", LLM_LIVE_SYSTEM_MESSAGES.checking);
     let repairStarted = false;
     const parsed = await liveSession.observe(() => parseStructuredLlmRawContentDetailed({
       rawContent,
@@ -385,7 +386,7 @@ async function invokeStructuredAttempt<T>(input: {
       onRepairOutputDelta: (content) => {
         if (!repairStarted) {
           repairStarted = true;
-          liveSession.phase("repairing", "正在修复生成结果");
+          liveSession.phase("repairing", "正在修复生成结果", LLM_LIVE_SYSTEM_MESSAGES.repairing);
         }
         liveSession.delta(content);
       },

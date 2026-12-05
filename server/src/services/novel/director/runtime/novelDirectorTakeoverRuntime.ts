@@ -391,6 +391,7 @@ export async function loadDirectorTakeoverState(input: {
         primaryStoryModeId: true,
         secondaryStoryModeId: true,
         worldId: true,
+        writingLanguage: true,
         writingMode: true,
         projectMode: true,
         narrativePov: true,

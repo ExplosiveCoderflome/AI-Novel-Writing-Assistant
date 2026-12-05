@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { DirectorTaskStateWriter } from "../state";
 import {
   DIRECTOR_RUN_MODES,
@@ -222,6 +223,7 @@ export class NovelDirectorCandidateRuntime {
       secondaryStoryModeId: readText(directorTaskData.secondaryStoryModeId),
       worldId: readText(directorTaskData.worldId),
       worldSetupMode: directorTaskData.worldSetupMode === "skip" ? "skip" : undefined,
+      writingLanguage: normalizeWritingLanguage(directorTaskData.writingLanguage),
       writingMode: directorTaskData.writingMode === "continuation" ? "continuation" : "original",
       projectMode: directorTaskData.projectMode === "ai_led"
         || directorTaskData.projectMode === "co_pilot"

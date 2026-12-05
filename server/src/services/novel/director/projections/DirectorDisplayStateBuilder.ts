@@ -1,3 +1,7 @@
+import type {UiMessage} from "@ai-novel/shared/types/api";
+import type {DirectorUiMessages} from "@ai-novel/shared/types/directorRuntime";
+import {findDirectorUiMessage} from "@ai-novel/shared/directorUi";
+import {attachDirectorMessage,directorCopy} from "./display";
 import type {
   DirectorChapterExecutionProgressSummary,
   DirectorDisplayMode,
@@ -49,12 +53,13 @@ function clampPercent(value: number | null | undefined): number {
   return Math.max(0, Math.min(100, Math.round(value ?? 0)));
 }
 
-function buildCheckpointLabel(task: SnapshotTaskLike): string {
-  return getWorkflowCheckpointLabel({
+function buildCheckpointLabel(task: SnapshotTaskLike, uiMessages?:DirectorUiMessages): string {
+  const checkpointPresentation: {labelUiMessage?:UiMessage} = {};
+  return attachDirectorMessage(getWorkflowCheckpointLabel({
     checkpointType: task.checkpointType,
     status: task.status,
     fallback: task.checkpointSummary,
-  });
+  }, checkpointPresentation), "checkpointLabel", checkpointPresentation.labelUiMessage, uiMessages);
 }
 
 function hasLiveRuntimeProgress(task: SnapshotTaskLike, projection: DirectorRuntimeProjection | null): boolean {
@@ -115,37 +120,37 @@ function buildMode(input: {
   return "idle";
 }
 
-function buildDescription(mode: DirectorDisplayMode): string {
+function buildDescription(mode: DirectorDisplayMode, uiMessages?:DirectorUiMessages): string {
   switch (mode) {
     case "needs_recovery":
-      return "后台执行器连接中断后正在恢复，系统会优先从最近进度继续。";
+      return directorCopy("后台执行器连接中断后正在恢复，系统会优先从最近进度继续。", "display.description.needs_recovery", "description", uiMessages);
     case "waiting":
-      return "当前导演流程停在需要确认的位置。你可以先查看结果，再决定是否继续。";
+      return directorCopy("当前导演流程停在需要确认的位置。你可以先查看结果，再决定是否继续。", "display.description.waiting", "description", uiMessages);
     case "failed":
-      return "当前导演流程停在最近一步。可以先查看执行详情，再决定是否重试或继续。";
+      return directorCopy("当前导演流程停在最近一步。可以先查看执行详情，再决定是否重试或继续。", "display.description.failed", "description", uiMessages);
     case "completed":
-      return "本轮导演流程已收尾，你可以继续推进章节、查看结果，或发起下一轮自动导演。";
+      return directorCopy("本轮导演流程已收尾，你可以继续推进章节、查看结果，或发起下一轮自动导演。", "display.description.completed", "description", uiMessages);
     case "running":
-      return "AI 正在后台接管这本书的开书流程。你可以继续手动操作当前项目；如果与自动导演同时改同一块内容，以最新写入结果为准。";
+      return directorCopy("AI 正在后台接管这本书的开书流程。你可以继续手动操作当前项目；如果与自动导演同时改同一块内容，以最新写入结果为准。", "display.description.running", "description", uiMessages);
     default:
-      return "当前没有正在推进的导演任务。";
+      return directorCopy("当前没有正在推进的导演任务。", "display.description.idle", "description", uiMessages);
   }
 }
 
-function buildHeadline(mode: DirectorDisplayMode): string {
+function buildHeadline(mode: DirectorDisplayMode, uiMessages?:DirectorUiMessages): string {
   switch (mode) {
     case "needs_recovery":
-      return "等待恢复";
+      return directorCopy("等待恢复", "display.headline.needs_recovery", "headline", uiMessages);
     case "waiting":
-      return "等待确认";
+      return directorCopy("等待确认", "display.headline.waiting", "headline", uiMessages);
     case "failed":
-      return "执行受阻";
+      return directorCopy("执行受阻", "display.headline.failed", "headline", uiMessages);
     case "completed":
-      return "导演已完成";
+      return directorCopy("导演已完成", "display.headline.completed", "headline", uiMessages);
     case "running":
-      return "正在自动导演";
+      return directorCopy("正在自动导演", "display.headline.running", "headline", uiMessages);
     default:
-      return "暂未启动";
+      return directorCopy("暂未启动", "display.headline.idle", "headline", uiMessages);
   }
 }
 
@@ -155,13 +160,13 @@ function buildCurrentAction(input: {
   factStep: FactStepStateLike;
   task: SnapshotTaskLike;
   isLiveRunning: boolean;
-}): string {
+}, uiMessages?:DirectorUiMessages): string {
   if (input.mode === "completed") {
     return (
       input.task.currentItemLabel?.trim()
       || input.task.checkpointSummary?.trim()
       || input.factStep?.progress.label?.trim()
-      || "本轮自动导演已完成"
+      || directorCopy("本轮自动导演已完成", "currentAction.completed", "currentAction", uiMessages)
     );
   }
   if (input.mode === "needs_recovery") {
@@ -169,7 +174,7 @@ function buildCurrentAction(input: {
       input.task.lastError?.trim()
       || input.projection?.blockingReason?.trim()
       || input.projection?.lastEventSummary?.trim()
-      || "系统会从最近进度继续恢复。"
+      || directorCopy("系统会从最近进度继续恢复。", "currentAction.recovering", "currentAction", uiMessages)
     );
   }
   if (
@@ -187,7 +192,7 @@ function buildCurrentAction(input: {
       || input.projection?.currentAction?.trim()
       || input.projection?.currentLabel?.trim()
       || input.projection?.lastEventSummary?.trim()
-      || "等待同步当前推进状态"
+      || directorCopy("等待同步当前推进状态", "currentAction.syncing", "currentAction", uiMessages)
     );
   }
   return (
@@ -196,14 +201,14 @@ function buildCurrentAction(input: {
     || input.factStep?.progress.label?.trim()
     || input.task.currentItemLabel?.trim()
     || input.projection?.lastEventSummary?.trim()
-    || "等待同步当前推进状态"
+    || directorCopy("等待同步当前推进状态", "currentAction.syncing", "currentAction", uiMessages)
   );
 }
 
 function buildNextActionLabel(input: {
   projection: DirectorRuntimeProjection | null;
   factStep: FactStepStateLike;
-}): string | null {
+}, uiMessages?:DirectorUiMessages): string | null {
   const raw = input.projection?.nextActionLabel?.trim()
     || input.factStep?.progress.nextAction?.trim()
     || input.factStep?.facts.nextAction?.trim()
@@ -213,21 +218,21 @@ function buildNextActionLabel(input: {
   }
   switch (raw) {
     case "continue":
-      return "继续自动导演";
+      return directorCopy("继续自动导演", "nextAction.continue", "nextActionLabel", uiMessages);
     case "continue_chapter_execution":
-      return "继续章节执行";
+      return directorCopy("继续章节执行", "nextAction.continue_chapter_execution", "nextActionLabel", uiMessages);
     case "resume_from_checkpoint":
-      return "从最近进度恢复";
+      return directorCopy("从最近进度恢复", "nextAction.resume_from_checkpoint", "nextActionLabel", uiMessages);
     case "approve_gate":
-      return "确认并继续";
+      return directorCopy("确认并继续", "nextAction.approve_gate", "nextActionLabel", uiMessages);
     case "repair_chapter":
-      return "修复当前章节";
+      return directorCopy("修复当前章节", "nextAction.repair_chapter", "nextActionLabel", uiMessages);
     case "run_quality_review":
-      return "进入质量检查";
+      return directorCopy("进入质量检查", "nextAction.run_quality_review", "nextActionLabel", uiMessages);
     case "run_chapter_execution":
-      return "开始章节执行";
+      return directorCopy("开始章节执行", "nextAction.run_chapter_execution", "nextActionLabel", uiMessages);
     case "sync_execution_contracts":
-      return "同步正式章节执行上下文";
+      return directorCopy("同步正式章节执行上下文", "nextAction.sync_execution_contracts", "nextActionLabel", uiMessages);
     default:
       return raw;
   }
@@ -266,6 +271,7 @@ function buildSteps(currentStageKey: DirectorDisplayStageKey, mode: DirectorDisp
     return {
       key: stage.key,
       label: stage.label,
+      labelUiMessage: findDirectorUiMessage("stage."+stage.key),
       status,
       isCurrent: index === currentIndex,
     };
@@ -282,6 +288,7 @@ export function buildDirectorDisplayState(input: {
   factStep: FactStepStateLike;
   chapterProgress?: DirectorChapterExecutionProgressSummary | null;
 }): DirectorDisplayState {
+  const uiMessages: DirectorUiMessages = {};
   const isLiveRunning = hasLiveRuntimeProgress(input.task, input.projection);
   const needsRecovery = Boolean(input.task.pendingManualRecovery) && !isLiveRunning;
   const stageKey = resolveWorkflowDisplayStage({
@@ -304,20 +311,20 @@ export function buildDirectorDisplayState(input: {
   const stepIndex = Math.max(0, DISPLAY_STAGES.findIndex((item) => item.key === stage.key));
   return {
     stageKey: stage.key,
-    stageLabel: stage.label,
+    stageLabel: attachDirectorMessage(stage.label, "stageLabel", findDirectorUiMessage("stage."+stage.key), uiMessages),
     stepIndex,
     totalSteps: DISPLAY_STAGES.length,
     mode,
-    headline: buildHeadline(mode),
-    description: buildDescription(mode),
+    headline: buildHeadline(mode, uiMessages),
+    description: buildDescription(mode, uiMessages),
     currentAction: buildCurrentAction({
       mode,
       projection: input.projection,
       factStep: input.factStep,
       task: input.task,
       isLiveRunning,
-    }),
-    checkpointLabel: buildCheckpointLabel(input.task),
+    }, uiMessages),
+    checkpointLabel: buildCheckpointLabel(input.task, uiMessages),
     progressPercent: buildProgressPercent({
       task: input.task,
       projection: input.projection,
@@ -326,7 +333,7 @@ export function buildDirectorDisplayState(input: {
     nextActionLabel: buildNextActionLabel({
       projection: input.projection,
       factStep: input.factStep,
-    }),
+    }, uiMessages),
     currentFactStepId: input.currentFactStepId ?? input.projection?.currentFactStepId ?? null,
     currentFactStepLabel: input.currentFactStepLabel ?? input.projection?.currentFactStepLabel ?? null,
     currentFactDescription: input.factStep?.progress.label ?? input.projection?.currentLabel ?? null,
@@ -341,5 +348,6 @@ export function buildDirectorDisplayState(input: {
     isLiveRunning,
     needsRecovery,
     steps: buildSteps(stage.key, mode),
+    uiMessages,
   };
 }

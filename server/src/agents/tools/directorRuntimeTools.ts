@@ -40,9 +40,9 @@ async function getServices() {
     { DirectorCommandService },
     { NovelWorkflowService },
   ] = await Promise.all([
-    import("../../services/novel/director/NovelDirectorService"),
-    import("../../services/novel/director/commands/DirectorCommandService"),
-    import("../../services/novel/workflow/NovelWorkflowService"),
+    import("../../services/novel/director/NovelDirectorService.js"),
+    import("../../services/novel/director/commands/DirectorCommandService.js"),
+    import("../../services/novel/workflow/NovelWorkflowService.js"),
   ]);
   const workflowService = new NovelWorkflowService();
   serviceCache = {

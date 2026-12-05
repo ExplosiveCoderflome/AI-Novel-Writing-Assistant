@@ -35,6 +35,30 @@ function readString(record: Record<string, unknown>, keys: string[]): string | u
   return undefined;
 }
 
+function coerceOptionalInt(value: unknown): number | null | undefined {
+  if (value === undefined || value === null) return value;
+  if (typeof value === "number" && Number.isFinite(value)) return Math.trunc(value);
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (/^-?\d+$/u.test(trimmed)) return Number.parseInt(trimmed, 10);
+  }
+  return null;
+}
+
+function normalizeStringArray(value: unknown, maxLen: number): unknown {
+  if (value == null) return [];
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  if (!Array.isArray(value)) return value;
+  return value
+    .map((item) => (typeof item === "string" ? item.trim() : item))
+    .filter((item) => item !== "" && item != null)
+    .slice(0, maxLen);
+}
+
 function normalizeTimelineHook(value: unknown): unknown {
   if (typeof value === "string") {
     const text = value.trim();
@@ -62,7 +86,7 @@ function normalizeTimelineHook(value: unknown): unknown {
     紧急: "critical",
     关键: "critical",
     normal: "medium",
-  });
+  }) ?? "medium";
   const resolveMode = normalizeEnumAlias(record.resolveMode ?? record.mode, {
     immediate_next: "immediate",
     next: "immediate",
@@ -74,7 +98,7 @@ function normalizeTimelineHook(value: unknown): unknown {
     long: "long_arc",
     long_term: "long_arc",
     长线: "long_arc",
-  });
+  }) ?? "long_arc";
   return {
     ...record,
     title,
@@ -90,6 +114,16 @@ function normalizeTimelineStateChange(value: unknown): unknown {
     return value;
   }
   const record = value as Record<string, unknown>;
+  const certainty = normalizeEnumAlias(record.certainty, {
+    确认: "confirmed",
+    确定: "confirmed",
+    可能: "likely",
+    疑似: "likely",
+    传闻: "rumored",
+    听说: "rumored",
+    隐藏: "hidden",
+    隐秘: "hidden",
+  }) ?? "confirmed";
   return {
     ...record,
     targetType: normalizeEnumAlias(record.targetType, {
@@ -106,6 +140,7 @@ function normalizeTimelineStateChange(value: unknown): unknown {
       世界: "world",
       世界状态: "world",
     }),
+    certainty,
   };
 }
 
@@ -114,37 +149,72 @@ function normalizeTimelineEvent(value: unknown): unknown {
     return value;
   }
   const record = value as Record<string, unknown>;
+  const rawType = normalizeEnumAlias(record.type, {
+    剧情: "plot",
+    主线: "plot",
+    关系: "relationship",
+    人际: "relationship",
+    冲突: "conflict",
+    揭示: "reveal",
+    揭露: "reveal",
+    战斗: "battle",
+    决策: "decision",
+    决定: "decision",
+    伏笔: "setup",
+    铺垫: "setup",
+    兑现: "payoff",
+    转场: "transition",
+    过渡: "transition",
+    背景: "background",
+    世界状态: "world_state",
+  });
+  const title = readString(record, ["title", "name", "summary"]) ?? "章节事件";
+  const summary = readString(record, ["summary", "description", "detail", "title"]) ?? title;
   return {
     ...record,
-    type: normalizeEnumAlias(record.type, {
-      剧情: "plot",
-      主线: "plot",
-      关系: "relationship",
-      人际: "relationship",
-      冲突: "conflict",
-      揭示: "reveal",
-      揭露: "reveal",
-      战斗: "battle",
-      决策: "decision",
-      决定: "decision",
-      伏笔: "setup",
-      铺垫: "setup",
-      兑现: "payoff",
-      转场: "transition",
-      过渡: "transition",
-      背景: "background",
-      世界状态: "world_state",
-    }),
+    title,
+    summary,
+    type: rawType ?? "plot",
+    occurred: typeof record.occurred === "boolean" ? record.occurred : true,
+    participantNames: normalizeStringArray(record.participantNames, 12),
+    matchedPlannedEventIds: normalizeStringArray(record.matchedPlannedEventIds, 12),
     stateChanges: Array.isArray(record.stateChanges)
       ? record.stateChanges.map((item) => normalizeTimelineStateChange(item))
-      : record.stateChanges,
+      : [],
     possibleHooks: Array.isArray(record.possibleHooks)
       ? record.possibleHooks.map((item) => normalizeTimelineHook(item))
-      : record.possibleHooks,
+      : [],
   };
 }
 
-export const timelineExtractorOutputSchema = z.object({
+function normalizeTimelineExtractorOutput(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return value;
+  }
+  const record = value as Record<string, unknown>;
+  let timeAnchor = record.timeAnchor;
+  if (typeof timeAnchor === "string") {
+    const label = timeAnchor.trim();
+    timeAnchor = label ? { storyDayIndex: null, label } : null;
+  } else if (typeof timeAnchor === "object" && timeAnchor !== null && !Array.isArray(timeAnchor)) {
+    const anchorRecord = timeAnchor as Record<string, unknown>;
+    timeAnchor = {
+      ...anchorRecord,
+      storyDayIndex: coerceOptionalInt(anchorRecord.storyDayIndex),
+    };
+  }
+  return {
+    ...record,
+    timeAnchor,
+    addressedHookIds: normalizeStringArray(record.addressedHookIds, 12),
+    resolvedHookIds: normalizeStringArray(record.resolvedHookIds, 12),
+    events: Array.isArray(record.events) ? record.events.slice(0, 12) : [],
+    hooks: Array.isArray(record.hooks) ? record.hooks.slice(0, 6) : [],
+    stateChanges: Array.isArray(record.stateChanges) ? record.stateChanges.slice(0, 12) : [],
+  };
+}
+
+export const timelineExtractorOutputSchema = z.preprocess(normalizeTimelineExtractorOutput, z.object({
   timeAnchor: z.object({
     storyDayIndex: z.number().int().nullable().optional(),
     label: z.string().nullable().optional(),
@@ -154,7 +224,7 @@ export const timelineExtractorOutputSchema = z.object({
   events: z.array(z.preprocess(normalizeTimelineEvent, extractedTimelineEventSchema)).max(12).default([]),
   hooks: z.array(z.preprocess(normalizeTimelineHook, timelineHookDraftSchema)).max(6).default([]),
   stateChanges: z.array(z.preprocess(normalizeTimelineStateChange, timelineStateChangeSchema)).max(12).default([]),
-});
+}));
 
 export type TimelineExtractorOutput = z.infer<typeof timelineExtractorOutputSchema>;
 
@@ -164,6 +234,7 @@ export const timelineExtractorPrompt: PromptAsset<
 > = {
   id: "novel.timeline.extractor",
   version: "v1",
+  cacheBoundary: { messageIndex: 0, contentBlockIndex: 0 },
   taskType: "review",
   mode: "structured",
   language: "zh",
@@ -175,6 +246,8 @@ export const timelineExtractorPrompt: PromptAsset<
   },
   outputSchema: timelineExtractorOutputSchema,
   structuredOutputHint: {
+    compact: true,
+    placement: "stable_prefix",
     note: "stateChanges.before / stateChanges.after 表示可读状态值，必须输出 JSON 字符串；差评值、评分、倒计时、数量等数值也写成 \"19\"、\"5\" 这类字符串。",
     example: {
       timeAnchor: {

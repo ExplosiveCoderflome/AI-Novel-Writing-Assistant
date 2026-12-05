@@ -1,0 +1,14 @@
+{
+  "zh": [
+    "全面优化长篇自动创作流水线的规划、验收与资产同步流程，默认链路下单章生产 Token 消耗降低约一半，并新增「快速成稿（省用量）」问题处理预设，方便在速度、质量与模型消耗之间按需选择。",
+    "重构导演工作台章节阅读区（正文置顶 + 宽屏侧栏合同对照）与资料区（故事规划、世界设定、伏笔与背包、角色总览），并统一精简全局边框层次与轻量微动效。",
+    "重制世界地图（羊皮纸等高线战略舆图、势力领地色晕、双图互跳与 AI 补齐方位路线）与角色关系图谱（防重叠短标签、邻域联动高亮、姓名快搜与动态关系时间线）。",
+    "桌面版支持单独设置 HTTP、HTTPS 或 SOCKS5 模型代理（本机与局域网 Ollama 自动直连）；新增英文原生起步创作资产库与 Demo 中英文完整示例作品，并修复旧作品切新版导演的活跃任务误报问题。"
+  ],
+  "en": [
+    "Optimized the long-form chapter planning, acceptance, and artifact-sync pipeline to cut default per-chapter production token usage roughly in half, and added the Fast Draft (token-saving) issue-policy preset.",
+    "Redesigned the Director workspace reader (prose-first layout with side-by-side contract preview) and reference views (story plan, worldbuilding, payoffs & inventory, and cast overview) with a cleaner low-border hierarchy and subtle motion.",
+    "Rebuilt the World Map (parchment contour strategic map, faction overlays, linked view switching, and AI layout enrichment) and Character Relationship Graph (collision-free labels, neighborhood highlighting, quick search, and relationship evolution timeline).",
+    "Added HTTP/HTTPS/SOCKS5 model proxy support in the desktop app (with automatic direct access for local/LAN Ollama), shipped native English starter assets and bilingual Demo sample novels, and fixed stale active-run conflicts when upgrading legacy novels to the new Director."
+  ]
+}

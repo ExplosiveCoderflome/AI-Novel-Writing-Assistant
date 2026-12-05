@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 
 test('read-only contract preview shows server mission/boundary and an explicit task/scene resync warning',async()=>{
   const {build}=createRequire(import.meta.resolve('vite'))('esbuild');
-  const clientDir=path.resolve(new URL('..',import.meta.url).pathname);
+  const clientDir=fileURLToPath(new URL('..',import.meta.url));
   const output=path.join(clientDir,'tests',`.contract-render-${Date.now()}.mjs`);
   try {
     await build({stdin:{contents:`import React from 'react';

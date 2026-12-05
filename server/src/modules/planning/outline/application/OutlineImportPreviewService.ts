@@ -31,7 +31,10 @@ function mapImportPromptFailure(error: unknown, chunkIndex: number, chunkCount: 
   const part = `第 ${chunkIndex} 片（共 ${chunkCount} 片）`;
   const modelError = explainModelError(error);
   if (modelError) return new AppError(`大纲导入解析${part}失败。${modelError.title}。${modelError.description}`,
-    modelError.code === "model_request_timeout" ? 504 : 502);
+    modelError.code === "model_request_timeout" ? 504 : 502, {
+      uiMessage: {key: "outlines:importChunkFailed", params: {index: chunkIndex, total: chunkCount}},
+      uiDetails: [modelError.uiMessage],
+    });
   const chain = errorChain(error);
   const evidence = error instanceof StructuredOutputError ? error.diagnostics.response : undefined;
   const category = error instanceof StructuredOutputError

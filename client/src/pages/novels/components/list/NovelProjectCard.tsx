@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { Download, Eye, Gauge, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -39,6 +41,7 @@ export function NovelProjectCard(props: {
   onDownload: (input: { novelId: string; novelTitle: string }) => void;
   onDelete: (novelId: string, title: string) => void;
 }) {
+  useUiTranslation("novelList");
   const directorHref = getDirectorWorkspaceHref(props.novel);
   const task = getNovelWorkflowTask(props.novel);
   const workflow = buildWorkflowDisplay(props.novel);
@@ -84,7 +87,7 @@ export function NovelProjectCard(props: {
     <Card
       role="link"
       tabIndex={0}
-      className="group h-full cursor-pointer overflow-hidden rounded-xl border-border/60 bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+      className="group h-full cursor-pointer overflow-hidden rounded-xl border-transparent bg-muted/25 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-border/70 hover:bg-card focus:outline-none focus:ring-2 focus:ring-ring"
       onClick={() => props.onOpenNovel(props.novel.id)}
       onKeyDown={handleKeyDown}
     >
@@ -95,8 +98,8 @@ export function NovelProjectCard(props: {
               {props.novel.title}
             </div>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-              <span>{props.novel.status === "published" ? "已发布" : "草稿"}</span>
-              <span>{props.novel.narrativeForm === "short_story" ? "短篇" : (props.novel.writingMode === "continuation" ? "续写" : "长篇原创")}</span>
+              <span>{props.novel.status === "published" ? uiI18n.t("published", {ns: "novelList"}) : uiI18n.t("statusDraft", {ns: "novelList"})}</span>
+              <span>{props.novel.narrativeForm === "short_story" ? uiI18n.t("shortStory", {ns: "novelList"}) : (props.novel.writingMode === "continuation" ? uiI18n.t("continuation", {ns: "novelList"}) : uiI18n.t("originalLongNovel", {ns: "novelList"}))}</span>
               {workflowBadge ? (
                 <span className={toneTextClass(workflow.tone)}>{workflowBadge.label}</span>
               ) : null}
@@ -105,10 +108,10 @@ export function NovelProjectCard(props: {
         </div>
 
         <p className="line-clamp-2 text-sm leading-6 text-muted-foreground">
-          {props.novel.description || "暂无简介"}
+          {props.novel.description || uiI18n.t("noDescriptionYet", {ns: "novelList"})}
         </p>
 
-        {directorHref ? <p className="py-2 text-xs leading-5 text-muted-foreground">在导演台查看本书资产、创作进度，选择章节范围继续。</p> : <div className={cn("border-l-2 py-0.5 pl-3", progressBorderClass)}>
+        {directorHref ? <p className="py-2 text-xs leading-5 text-muted-foreground">{uiI18n.t("openTheDirectorWorkspaceToViewAssetsAndProgress", {ns: "novelList"})}</p> : <div className={cn("border-l-2 py-0.5 pl-3", progressBorderClass)}>
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className={cn("text-sm font-medium", toneTextClass(workflow.tone))}>{workflow.label}</div>
@@ -123,7 +126,7 @@ export function NovelProjectCard(props: {
           </div>
           <div className="mt-2 h-10 overflow-hidden opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
             <p className="line-clamp-2 text-xs leading-5 text-muted-foreground">
-              {workflow.description}{workflow.lastHealthyStage ? ` 最近完成：${workflow.lastHealthyStage}` : ""}
+              {workflow.description}{workflow.lastHealthyStage ? (" " + uiI18n.t("lastCompleted", {ns: "novelList", lastHealthyStage: uiTextValue((workflow.lastHealthyStage), "template")})) : ""}
             </p>
           </div>
         </div>}
@@ -140,9 +143,9 @@ export function NovelProjectCard(props: {
 
         <div className="h-5 overflow-hidden opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
           <div className="flex flex-nowrap gap-x-4 overflow-hidden whitespace-nowrap text-xs text-muted-foreground">
-            <span>项目：{formatProgressStatus(props.novel.projectStatus)}</span>
-            <span>主线：{formatProgressStatus(props.novel.storylineStatus)}</span>
-            <span>大纲：{formatProgressStatus(props.novel.outlineStatus)}</span>
+            <span><UiText namespace="novelList" messageKey="project" values={{value1: (formatProgressStatus(props.novel.projectStatus))}} /></span>
+            <span><UiText namespace="novelList" messageKey="mainStoryline" values={{value1: (formatProgressStatus(props.novel.storylineStatus))}} /></span>
+            <span><UiText namespace="novelList" messageKey="outline" values={{value1: (formatProgressStatus(props.novel.outlineStatus))}} /></span>
             <span>Token：{formatTokenCount(props.novel.tokenUsage?.totalTokens)}</span>
           </div>
         </div>
@@ -167,26 +170,26 @@ export function NovelProjectCard(props: {
                   stopCardClick(event);
                   props.onOpenCockpit(props.novel.id);
                 }}
-                title="打开 AI 驾驶舱"
-                aria-label="打开 AI 驾驶舱"
+                title={uiI18n.t("openAiCockpit", {ns: "novelList"})}
+                aria-label={uiI18n.t("openAiCockpit", {ns: "novelList"})}
               >
                 <Gauge className="h-4 w-4" aria-hidden="true" />
               </Button>
             ) : null}
           </div>
           <div className="flex items-center gap-1 opacity-70 transition group-hover:opacity-100 focus-within:opacity-100">
-            {directorHref ? <Button asChild size="sm" variant="ghost" className="h-8 px-2" title="查看本书 AI 用量与调用日志">
-              <Link to={`/novels/${encodeURIComponent(props.novel.id)}/ai-usage`} onClick={stopCardClick}>AI 用量</Link>
+            {directorHref ? <Button asChild size="sm" variant="ghost" className="h-8 px-2" title={uiI18n.t("viewAiUsageAndCallLogsForThisNovel", {ns: "novelList"})}>
+              <Link to={`/novels/${encodeURIComponent(props.novel.id)}/ai-usage`} onClick={stopCardClick}>{uiI18n.t("aiUsage", {ns: "novelList"})}</Link>
             </Button> : null}
             {task && props.novel.narrativeForm !== "short_story" ? (
-              <Button asChild size="sm" variant="ghost" className="h-8 w-8 px-0" title="查看执行详情" aria-label="查看执行详情">
+              <Button asChild size="sm" variant="ghost" className="h-8 w-8 px-0" title={uiI18n.t("viewExecutionDetails", {ns: "novelList"})} aria-label={uiI18n.t("viewExecutionDetails", {ns: "novelList"})}>
                 <Link to={getNovelEditHref(props.novel.id, { taskPanel: true })} onClick={stopCardClick}>
                   <Gauge className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </Button>
             ) : null}
             {props.novel.narrativeForm !== "short_story" ? (
-              <Button asChild size="sm" variant="ghost" className="h-8 w-8 px-0" title="阅读预览" aria-label="阅读预览">
+              <Button asChild size="sm" variant="ghost" className="h-8 w-8 px-0" title={uiI18n.t("readingPreview", {ns: "novelList"})} aria-label={uiI18n.t("readingPreview", {ns: "novelList"})}>
                 <Link to={`/novels/${props.novel.id}/preview`} onClick={stopCardClick}>
                   <Eye className="h-4 w-4" aria-hidden="true" />
                 </Link>
@@ -204,8 +207,8 @@ export function NovelProjectCard(props: {
                 });
               }}
               disabled={isDownloadPending}
-              title={isDownloadPending ? "正在导出" : "导出作品"}
-              aria-label={isDownloadPending ? "正在导出" : "导出作品"}
+              title={isDownloadPending ? uiI18n.t("exporting", {ns: "novelList"}) : uiI18n.t("exportWork", {ns: "novelList"})}
+              aria-label={isDownloadPending ? uiI18n.t("exporting", {ns: "novelList"}) : uiI18n.t("exportWork", {ns: "novelList"})}
             >
               <Download className="h-4 w-4" aria-hidden="true" />
             </Button>
@@ -218,8 +221,8 @@ export function NovelProjectCard(props: {
                 props.onDelete(props.novel.id, props.novel.title);
               }}
               disabled={isDeletePending}
-              title={isDeletePending ? "正在删除" : "删除作品"}
-              aria-label={isDeletePending ? "正在删除" : "删除作品"}
+              title={isDeletePending ? uiI18n.t("deleting", {ns: "novelList"}) : uiI18n.t("deleteWork", {ns: "novelList"})}
+              aria-label={isDeletePending ? uiI18n.t("deleting", {ns: "novelList"}) : uiI18n.t("deleteWork", {ns: "novelList"})}
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
             </Button>
@@ -239,13 +242,11 @@ function renderPrimaryAction(input: {
   onStopCardClick: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void;
 }) {
   const directorHref = getDirectorWorkspaceHref(input.novel);
-  if (directorHref) return <Button asChild size="sm"><Link to={directorHref} onClick={input.onStopCardClick}>打开导演台</Link></Button>;
+  if (directorHref) return <Button asChild size="sm"><Link to={directorHref} onClick={input.onStopCardClick}>{uiI18n.t("openDirectorWorkspace", {ns: "novelList"})}</Link></Button>;
   if (input.novel.narrativeForm === "short_story") {
     return (
       <Button asChild size="sm">
-        <Link to={`/novels/${input.novel.id}/story`} onClick={input.onStopCardClick}>
-          打开作品
-        </Link>
+        <Link to={`/novels/${input.novel.id}/story`} onClick={input.onStopCardClick}>{uiI18n.t("openWork", {ns: "novelList"})}</Link>
       </Button>
     );
   }
@@ -265,7 +266,7 @@ function renderPrimaryAction(input: {
         }}
         disabled={input.pending}
       >
-        {input.pending ? "继续执行中..." : input.label}
+        {input.pending ? uiI18n.t("continuingExecution", {ns: "novelList"}) : input.label}
       </Button>
     );
   }
@@ -282,7 +283,7 @@ function renderPrimaryAction(input: {
         }}
         disabled={input.pending}
       >
-        {input.pending ? "继续中..." : input.label}
+        {input.pending ? uiI18n.t("continuing", {ns: "novelList"}) : input.label}
       </Button>
     );
   }

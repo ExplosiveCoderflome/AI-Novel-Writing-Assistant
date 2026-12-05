@@ -1,3 +1,7 @@
+import { formatNumber } from "@/i18n";
+import UiText from "@/components/i18n/LocalizedText";
+import { createUiMessageError, presentErrorMessage } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import type { TitleFactorySuggestion } from "@ai-novel/shared/types/title";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -25,16 +29,16 @@ type FactoryMode = "novel" | "brief" | "adapt";
 
 const MODE_COPY: Record<FactoryMode, { title: string; description: string }> = {
   novel: {
-    title: "按小说生成",
-    description: "读取已保存的小说项目资料，直接产出更贴近当前作品的标题候选。",
+    get title(){return uiI18n.t("presentation.fromANovel", {ns: "titles"});},
+    get description(){return uiI18n.t("presentation.useSavedNovelDetailsToGenerateCandidatesTailoredTo", {ns: "titles"});},
   },
   brief: {
-    title: "自由工坊",
-    description: "只写一句题材、主角卖点或核心冲突，快速试一批不同方向的标题。",
+    get title(){return uiI18n.t("presentation.freeWorkshop", {ns: "titles"});},
+    get description(){return uiI18n.t("presentation.describeAGenreProtagonistOrCentralConflictToExplore", {ns: "titles"});},
   },
   adapt: {
-    title: "参考改编",
-    description: "参考一个标题的节奏和命名结构，再结合你的作品信息重新生成。",
+    get title(){return uiI18n.t("presentation.fromAReference", {ns: "titles"});},
+    get description(){return uiI18n.t("presentation.useAReferenceTitleSRhythmAndStructureTo", {ns: "titles"});},
   },
 };
 
@@ -47,6 +51,7 @@ function sortSuggestions<T extends { clickRate: number }>(items: T[]): T[] {
 }
 
 export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPanelProps) {
+  useUiTranslation("titles");
   const llm = useLLMStore();
   const queryClient = useQueryClient();
   const genreOptions = useMemo(() => flattenGenreTreeOptions(genreTree), [genreTree]);
@@ -69,7 +74,7 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
     mutationFn: async () => {
       if (mode === "novel") {
         if (!selectedNovelId) {
-          throw new Error("请先选择一个小说项目。");
+          throw createUiMessageError({key: "titles:presentation.selectNovelFirst"});
         }
         const response = await generateNovelTitles(selectedNovelId, {
           provider: llm.provider,
@@ -98,7 +103,7 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
       const next = sortSuggestions(rows);
       setSuggestions(next);
       setSelectedTitle(next[0]?.title ?? "");
-      toast.success(`已生成 ${next.length} 个标题候选。`);
+      toast.success(uiI18n.t("presentation.generatedCount",{ns:"titles",count:next.length,quantity:formatNumber(next.length)}));
     },
   });
 
@@ -125,14 +130,14 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.titles.all });
-      toast.success("标题已加入标题库。");
+      toast.success(uiI18n.t("presentation.titleSavedToTheLibrary", {ns: "titles"}));
     },
   });
 
   const handleCopy = async (suggestion: TitleFactorySuggestion) => {
     await navigator.clipboard.writeText(suggestion.title);
     setSelectedTitle(suggestion.title);
-    toast.success("标题已复制到剪贴板。");
+    toast.success(uiI18n.t("presentation.titleCopiedToTheClipboard", {ns: "titles"}));
   };
 
   const handlePrimaryAction = async (suggestion: TitleFactorySuggestion) => {
@@ -147,9 +152,9 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
         <section className="rounded-3xl bg-muted/[0.18] p-4 sm:p-6">
           <div className="mx-auto max-w-3xl">
             <TabsList className="grid h-11 w-full grid-cols-3 rounded-full bg-background/70 p-1 shadow-sm">
-              <TabsTrigger value="novel" className="rounded-full">按小说生成</TabsTrigger>
-              <TabsTrigger value="brief" className="rounded-full">自由工坊</TabsTrigger>
-              <TabsTrigger value="adapt" className="rounded-full">参考改编</TabsTrigger>
+              <TabsTrigger value="novel" className="rounded-full">{uiI18n.t("fromANovel", {ns: "titles"})}</TabsTrigger>
+              <TabsTrigger value="brief" className="rounded-full">{uiI18n.t("freeWorkshop", {ns: "titles"})}</TabsTrigger>
+              <TabsTrigger value="adapt" className="rounded-full">{uiI18n.t("fromAReference", {ns: "titles"})}</TabsTrigger>
             </TabsList>
             <p className="mt-3 text-center text-sm leading-6 text-muted-foreground">{modeCopy.description}</p>
           </div>
@@ -157,16 +162,14 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
           <div className="mx-auto mt-6 max-w-4xl">
             <TabsContent value="novel" className="mt-0 space-y-3">
               <div className="space-y-2">
-                <label htmlFor="title-factory-novel" className="text-sm font-medium text-foreground">
-                  想为哪本小说取名？
-                </label>
+                <label htmlFor="title-factory-novel" className="text-sm font-medium text-foreground">{uiI18n.t("whichNovelNeedsATitle", {ns: "titles"})}</label>
                 <SelectControl
                   id="title-factory-novel"
                   className={controlClassName}
                   value={selectedNovelId}
                   onChange={(event) => setSelectedNovelId(event.target.value)}
                 >
-                  <option value="">请选择项目</option>
+                  <option value="">{uiI18n.t("chooseAProject", {ns: "titles"})}</option>
                   {novels.map((novel) => (
                     <option key={novel.id} value={novel.id}>
                       {novel.title}
@@ -174,72 +177,60 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
                   ))}
                 </SelectControl>
               </div>
-              <div className="text-xs leading-5 text-muted-foreground">
-                适合已填写简介和类型的作品，系统会结合项目资料生成候选标题。
-              </div>
+              <div className="text-xs leading-5 text-muted-foreground">{uiI18n.t("worksBestWithASavedDescriptionAndGenreCandidates", {ns: "titles"})}</div>
             </TabsContent>
 
             <TabsContent value="brief" className="mt-0 grid gap-4 md:grid-cols-[minmax(0,1fr)_240px]">
               <div className="space-y-3">
-                <label htmlFor="title-factory-brief" className="text-sm font-medium text-foreground">
-                  创作简报
-                </label>
+                <label htmlFor="title-factory-brief" className="text-sm font-medium text-foreground">{uiI18n.t("creativeBrief", {ns: "titles"})}</label>
                 <textarea
                   id="title-factory-brief"
                   className={`${textareaClassName} min-h-[176px]`}
                   value={brief}
                   onChange={(event) => setBrief(event.target.value)}
-                  placeholder="描述题材、主角卖点、冲突、文风和读者期待。越具体，标题越有区分度。"
+                  placeholder={uiI18n.t("describeTheGenreProtagonistConflictStyleAndReaderExpectations", {ns: "titles"})}
                 />
               </div>
               <div className="space-y-3">
-                <label htmlFor="title-factory-genre" className="text-sm font-medium text-foreground">
-                  类型过滤
-                </label>
+                <label htmlFor="title-factory-genre" className="text-sm font-medium text-foreground">{uiI18n.t("genreFilter", {ns: "titles"})}</label>
                 <SelectControl
                   id="title-factory-genre"
                   className={controlClassName}
                   value={genreId}
                   onChange={(event) => setGenreId(event.target.value)}
                 >
-                  <option value="">不指定类型</option>
+                  <option value="">{uiI18n.t("anyGenre", {ns: "titles"})}</option>
                   {genreOptions.map((option) => (
                     <option key={option.id} value={option.id}>
                       {option.path}
                     </option>
                   ))}
                 </SelectControl>
-                <p className="text-xs leading-5 text-muted-foreground">
-                  不确定类型时可以留空，让模型先按简报自行判断标题方向。
-                </p>
+                <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("leaveThisBlankIfYouAreUnsureTheModel", {ns: "titles"})}</p>
               </div>
             </TabsContent>
 
             <TabsContent value="adapt" className="mt-0 space-y-4">
               <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_240px]">
                 <div className="space-y-3">
-                  <label htmlFor="title-factory-reference" className="text-sm font-medium text-foreground">
-                    参考标题
-                  </label>
+                  <label htmlFor="title-factory-reference" className="text-sm font-medium text-foreground">{uiI18n.t("referenceTitle", {ns: "titles"})}</label>
                   <Input
                     id="title-factory-reference"
                     value={referenceTitle}
                     onChange={(event) => setReferenceTitle(event.target.value)}
-                    placeholder="例如：我在废土捡属性"
+                    placeholder={uiI18n.t("forExampleScavengingPowerInTheWasteland", {ns: "titles"})}
                     className={inputClassName}
                   />
                 </div>
                 <div className="space-y-3">
-                  <label htmlFor="title-factory-adapt-genre" className="text-sm font-medium text-foreground">
-                    类型过滤
-                  </label>
+                  <label htmlFor="title-factory-adapt-genre" className="text-sm font-medium text-foreground">{uiI18n.t("genreFilter", {ns: "titles"})}</label>
                   <SelectControl
                     id="title-factory-adapt-genre"
                     className={controlClassName}
                     value={genreId}
                     onChange={(event) => setGenreId(event.target.value)}
                   >
-                    <option value="">不指定类型</option>
+                    <option value="">{uiI18n.t("anyGenre", {ns: "titles"})}</option>
                     {genreOptions.map((option) => (
                       <option key={option.id} value={option.id}>
                         {option.path}
@@ -249,15 +240,13 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
                 </div>
               </div>
               <div className="space-y-3">
-                <label htmlFor="title-factory-adapt-brief" className="text-sm font-medium text-foreground">
-                  作品简报
-                </label>
+                <label htmlFor="title-factory-adapt-brief" className="text-sm font-medium text-foreground">{uiI18n.t("storyBrief", {ns: "titles"})}</label>
                 <textarea
                   id="title-factory-adapt-brief"
                   className={`${textareaClassName} min-h-[132px]`}
                   value={brief}
                   onChange={(event) => setBrief(event.target.value)}
-                  placeholder="说明你的作品题材、人物与卖点。系统会参考标题节奏，但不会直接照抄。"
+                  placeholder={uiI18n.t("describeYourStorySGenreCharactersAndAppealThe", {ns: "titles"})}
                 />
               </div>
             </TabsContent>
@@ -270,12 +259,12 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
               onClick={() => setShowModelSettings((value) => !value)}
             >
               <Settings2 className="h-3.5 w-3.5" />
-              <span>模型 {llm.provider} · {llm.model}</span>
+              <span><UiText namespace="titles" messageKey="model" values={{provider: (llm.provider), model: (llm.model)}} /></span>
             </button>
 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
               <label className="flex items-center gap-2 text-sm">
-                <span className="font-medium text-foreground">数量</span>
+                <span className="font-medium text-foreground">{uiI18n.t("count", {ns: "titles"})}</span>
                 <Input
                   type="number"
                   min={3}
@@ -293,7 +282,7 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
                 disabled={generateMutation.isPending}
               >
                 <Sparkles className="h-4 w-4" />
-                {generateMutation.isPending ? "生成中..." : "生成标题"}
+                {generateMutation.isPending ? uiI18n.t("generatingStatus_51d362", {ns: "titles"}) : uiI18n.t("generateTitles", {ns: "titles"})}
               </Button>
             </div>
           </div>
@@ -305,7 +294,7 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
           ) : null}
           {generateMutation.error ? (
             <div className="mx-auto mt-4 max-w-4xl rounded-xl bg-destructive/[0.055] px-4 py-3 text-sm text-destructive">
-              {generateMutation.error instanceof Error ? generateMutation.error.message : "标题生成失败，请重试。"}
+              {generateMutation.error instanceof Error ? presentErrorMessage(generateMutation.error) : uiI18n.t("couldNotGenerateTitlesPleaseTryAgain", {ns: "titles"})}
             </div>
           ) : null}
         </section>
@@ -313,21 +302,21 @@ export default function TitleFactoryPanel({ genreTree, novels }: TitleFactoryPan
 
       <section className="space-y-4">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-          <h3 className="text-base font-semibold text-foreground">候选结果</h3>
+          <h3 className="text-base font-semibold text-foreground">{uiI18n.t("titleCandidates", {ns: "titles"})}</h3>
           <div className="text-xs text-muted-foreground">
-            {suggestions.length > 0 ? `已按点击潜力排序，共 ${suggestions.length} 个` : "结果会在生成后显示"}
+            {suggestions.length > 0 ? uiI18n.t("presentation.candidateCount",{ns:"titles",count:suggestions.length,quantity:formatNumber(suggestions.length)}) : uiI18n.t("generatedResultsWillAppearHere", {ns: "titles"})}
           </div>
         </div>
         <TitleSuggestionList
           layout="grid"
           suggestions={suggestions}
           selectedTitle={selectedTitle}
-          primaryActionLabel="复制标题"
+          primaryActionLabel={uiI18n.t("presentation.copyTitle", {ns: "titles"})}
           onPrimaryAction={handlePrimaryAction}
           onCopy={handleCopy}
           onSave={(suggestion) => saveMutation.mutate(suggestion)}
           savingTitle={saveMutation.isPending ? saveMutation.variables?.title ?? "" : ""}
-          emptyMessage={`${modeCopy.title}准备好后，点击“生成标题”查看不同命名方向。`}
+          emptyMessage={uiI18n.t("presentation.readyToGenerate",{ns:"titles",mode:modeCopy.title})}
         />
       </section>
     </div>

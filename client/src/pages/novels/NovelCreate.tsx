@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
-import { flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
+import { filterGenreTreeForLanguage, flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
 import { bootstrapNovelWorkflow } from "@/api/novelWorkflow";
 import { createNovel, getNovelDetail } from "@/api/novel";
 import {getDirectorWorkspaceHref, getNovelWorkspaceHref} from "@/lib/novelRoutes";
 import { queryKeys } from "@/api/queryKeys";
-import { flattenStoryModeTreeOptions, getStoryModeTree } from "@/api/storyMode";
+import { filterStoryModeTreeForLanguage, flattenStoryModeTreeOptions, getStoryModeTree } from "@/api/storyMode";
 import { getWorldList } from "@/api/world";
 import { Button } from "@/components/ui/button";
+import { createUiMessageError, getLocale, useTranslation } from "@/i18n";
 import { buildCandidateTaskHref } from "@/lib/novelRoutes";
 import NovelBasicInfoForm from "./components/NovelBasicInfoForm";
 import NovelCreateResourceRecommendationCard from "./components/NovelCreateResourceRecommendationCard";
@@ -23,10 +25,11 @@ import {
 } from "./novelBasicInfo.shared";
 
 export default function NovelCreate() {
+  const { t } = useTranslation("novelSetup");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [basicForm, setBasicForm] = useState(() => createDefaultNovelBasicFormState());
+  const [basicForm, setBasicForm] = useState(() => createDefaultNovelBasicFormState(searchParams.get("workflowTaskId") ? undefined : getLocale()));
 
   const workflowTaskIdFromQuery = searchParams.get("workflowTaskId") ?? "";
   const workflowMode = searchParams.get("mode");
@@ -41,12 +44,20 @@ export default function NovelCreate() {
     queryKey: queryKeys.genres.all,
     queryFn: getGenreTree,
   });
-  const genreOptions = flattenGenreTreeOptions(genreTreeQuery.data?.data ?? []);
+  const genreOptions = flattenGenreTreeOptions(
+    filterGenreTreeForLanguage(genreTreeQuery.data?.data ?? [], basicForm.writingLanguage, [basicForm.genreId]),
+  );
   const storyModeTreeQuery = useQuery({
     queryKey: queryKeys.storyModes.all,
     queryFn: getStoryModeTree,
   });
-  const storyModeOptions = flattenStoryModeTreeOptions(storyModeTreeQuery.data?.data ?? []);
+  const storyModeOptions = flattenStoryModeTreeOptions(
+    filterStoryModeTreeForLanguage(
+      storyModeTreeQuery.data?.data ?? [],
+      basicForm.writingLanguage,
+      [basicForm.primaryStoryModeId, basicForm.secondaryStoryModeId],
+    ),
+  );
 
   const {
     sourceBookAnalysesQuery,
@@ -107,10 +118,11 @@ export default function NovelCreate() {
         if (novel) navigate(getNovelWorkspaceHref(novel), {replace: true});
         return;
       }
-      const seedPayload = (task.meta.seedPayload ?? null) as { basicForm?: Partial<typeof basicForm> } | null;
-      if (seedPayload?.basicForm) {
-        setBasicForm((prev) => patchNovelBasicForm(prev, seedPayload.basicForm ?? {}));
-      }
+      const seedPayload = (task.meta.seedPayload ?? null) as { basicForm?: Partial<typeof basicForm>; writingLanguage?: unknown } | null;
+      setBasicForm((prev) => patchNovelBasicForm(prev, {
+        ...seedPayload?.basicForm,
+        writingLanguage: normalizeWritingLanguage(seedPayload?.basicForm?.writingLanguage ?? seedPayload?.writingLanguage),
+      }));
       if (task.id !== workflowTaskIdFromQuery) {
         setSearchParams((prev) => {
           const next = new URLSearchParams(prev);
@@ -144,7 +156,7 @@ export default function NovelCreate() {
       const task = await bootstrapNovelWorkflow({
         workflowTaskId: taskId, lane: "manual_create", title: basicForm.title, seedPayload: {basicForm},
       });
-      if (!task.data?.id) throw new Error("开书任务未保存，请重试。");
+      if (!task.data?.id) throw createUiMessageError({ key: "novelSetup:presentation.taskSaveFailed" });
       return createNovel({...buildNovelCreatePayload(basicForm), manualWorkflowTaskId: task.data.id});
     },
     onSuccess: async (response) => {
@@ -163,21 +175,21 @@ export default function NovelCreate() {
     <div className="mx-auto max-w-5xl space-y-7 px-3 py-4 sm:px-4 lg:px-0">
       <section className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="max-w-3xl">
-          <h1 className="text-3xl font-semibold tracking-normal text-foreground">创建小说项目</h1>
+          <h1 className="text-3xl font-semibold tracking-normal text-foreground">{t("presentation.createProject")}</h1>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            推荐先让 AI 自动导演从一句灵感整理方向、世界、角色和章节准备。需要完全手动填写时，也可以继续使用下方表单。
+            {t("presentation.projectIntro")}
           </p>
         </div>
         <Button type="button" asChild className="shrink-0">
-          <Link to="/novels/auto-director">AI 自动导演开书</Link>
+          <Link to="/novels/auto-director">{t("presentation.startWithDirector")}</Link>
         </Button>
       </section>
 
       <section className="space-y-4">
         <div>
-          <div className="text-lg font-semibold leading-7 text-foreground">手动创建</div>
+          <div className="text-lg font-semibold leading-7 text-foreground">{t("manualCreate")}</div>
           <div className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-            手动路径适合你已经清楚题材、卖点和前期承诺的项目；创建后仍可在工作台继续调整。
+            {t("presentation.manualIntro")}
           </div>
         </div>
         <NovelBasicInfoForm
@@ -193,7 +205,7 @@ export default function NovelCreate() {
           onFormChange={(patch) => setBasicForm((prev) => patchNovelBasicForm(prev, patch))}
           onSubmit={() => createNovelMutation.mutate()}
           isSubmitting={createNovelMutation.isPending}
-          submitLabel="创建并进入项目"
+          submitLabel={t("presentation.createAndOpen")}
           showPublicationStatus={false}
           framingQuickFill={(
             <BookFramingQuickFillButton

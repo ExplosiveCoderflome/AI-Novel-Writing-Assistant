@@ -1,0 +1,20 @@
+export default {
+  "scopeBook": "Full book",
+  "letAiPlanAndWriteTheFullBook": "Let AI plan and write the full book.",
+  "firstNChapters": "First N chapters",
+  "startWithOpeningChaptersDefaultsToChaptersAndCan": "Start with opening chapters. Defaults to chapters 1–10 and can be adjusted to the planned book length.",
+  "firstVolume": "First volume",
+  "letAiPlanWriteReviewAndRepairTheFirst": "Let AI plan, write, review and repair the first volume.",
+  "recheckTheBookPlanAndContinueAcrossTheFull": "Recheck the book plan and continue across the full book.",
+  "chapterRange": "Chapter range",
+  "letAiTakeOverAChapterRangeSuchAs": "Let AI take over a chapter range, such as chapters 11–20.",
+  "volumeRange": "Volume range",
+  "letAiTakeOverASelectedVolumeAndIts": "Let AI take over a selected volume and its chapters.",
+  "reviewAndRepairAutomaticallyAfterWriting": "Review and repair automatically after writing",
+  "reviewAutomaticallyAfterWritingWithoutAutomaticRepair": "Review automatically after writing, without automatic repair",
+  "noAutomaticReviewOrRepairAfterWriting": "No automatic review or repair after writing",
+  "book": "Full book",
+  "chapter": "Chapter {{chapter, number}}",
+  "range": "Chapters {{start, number}}–{{end, number}}",
+  "volume": "Volume {{volume, number}}"
+} as const;

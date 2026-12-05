@@ -1,4 +1,4 @@
-import type { LLMProvider } from "./llm";
+import type { LLMProvider } from "./llm.js";
 
 export type StyleSourceType =
   | "manual"
@@ -578,7 +578,7 @@ export interface StyleDetectionViolation {
   source: StyleContractViolationSource;
   issueCategory: StyleContractIssueCategory;
   /** Historical reports may omit these fields; omission grants no rewrite permission. */
-  layer?: import("./styleEngine/diagnostics").StyleRiskLayer;
+  layer?: import("./styleEngine/diagnostics.js").StyleRiskLayer;
   issueCode?: string;
   excerpt: string;
   reason: string;

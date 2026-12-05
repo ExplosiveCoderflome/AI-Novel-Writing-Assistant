@@ -19,7 +19,7 @@ function context() {
   };
 }
 function page() { return {id:'p',chapterId:'c',volumeId:'v',chapterOrder:1,title:'章',purpose:'页面目标',summary:'页面概要',
-  exclusiveEvent:'页面核心事件',endingState:'页面结束态',taskSheet:'旧任务',sceneCards:'旧场景'}; }
+  exclusiveEvent:'页面核心事件',endingState:'页面结束态',nextChapterEntryState:'页面下章入口',taskSheet:'旧任务',sceneCards:'旧场景'}; }
 function doc(plan=page()) { return {novelId:'n',volumes:[{id:'v',novelId:'n',sortOrder:1,title:'卷',status:'active',chapters:[plan]}]}; }
 function database({bound=true,approvals=[]}={}) {
   let receipt=null;
@@ -40,6 +40,7 @@ test('confirmed page objective, event and ending outrank state/plan/scene; summa
   assert.equal(preview.chapterMission.summary,'页面概要');
   assert.equal(preview.chapterBoundary.exclusiveEvent,'页面核心事件');
   assert.equal(preview.chapterBoundary.endingState,'页面结束态');
+  assert.equal(preview.chapterBoundary.nextChapterEntryState,'页面下章入口');
   assert.ok(preview.chapterBoundary.doNotCross.includes('不得越过本章结束态：页面结束态'));
   assert.ok(!preview.chapterBoundary.doNotCross.some(x=>x.includes('旧离场')));
   const write=buildChapterWriteContext({bookContract:buildBookContractContext({title:'测试'}),macroConstraints:null,volumeWindow:null,contextPackage:pkg});
@@ -71,6 +72,20 @@ test('blank confirmed fields fall through in order; an absent contract leaves ev
   }
 });
 
+test('stateGoal.targetConflicts stay planner reference and never harden into chapterMission.mustAdvance',()=>{
+  const conflict='continuity/CONT_INJURY_CAUSE';
+  const pkg=context();
+  pkg.plan.mustAdvance=['交代押送与交接过程'];
+  pkg.chapterStateGoal={summary:'旧状态目标',targetConflicts:[conflict],targetRelationships:[],targetPayoffs:[],protectedSecrets:[]};
+  const preview=buildChapterPromptContract(pkg);
+  const write=buildChapterWriteContext({bookContract:buildBookContractContext({title:'测试'}),macroConstraints:null,volumeWindow:null,contextPackage:pkg});
+  assert.deepEqual(preview.chapterMission.mustAdvance,['交代押送与交接过程']);
+  assert.deepEqual(write.chapterMission.mustAdvance,['交代押送与交接过程']);
+  assert.ok(!preview.chapterMission.mustAdvance.includes(conflict));
+  assert.ok(!write.chapterMission.mustAdvance.includes(conflict));
+  assert.deepEqual(write.chapterStateGoal.targetConflicts,[conflict]);
+});
+
 test('only an adopted chapter or latest assisted approval can authorize active page fields',async()=>{
   assert.equal((await readConfirmedPageChapter(database(),'n','c')).purpose,'页面目标');
   assert.equal(await readConfirmedPageChapter(database({bound:false}),'n','c'),null,'unbound full autopilot retains the old chain');
@@ -81,7 +96,7 @@ test('only an adopted chapter or latest assisted approval can authorize active p
   assert.equal(await readConfirmedPageChapter(database({bound:false,approvals:[approval('confirmed','other',2)]}),'n','c'),null);
 });
 
-for (const field of ['purpose','summary','exclusiveEvent','endingState']) {
+for (const field of ['purpose','summary','exclusiveEvent','endingState','nextChapterEntryState']) {
   test(`${field} edit preserves old artifacts but blocks writing until both artifacts are rebuilt and synchronized`,async()=>{
     const db=database();const before=doc();const after=doc({...page(),[field]:'编辑后的要求'});
     await invalidateChangedPageContracts(db,'n',before,after);
@@ -119,4 +134,15 @@ test('unconfirmed changes and unrelated fields do not introduce a new gate; repe
   await assert.rejects(completePageContractSync(bound,'n',{...later.volumes[0].chapters[0],taskSheet:'旧任务',sceneCards:'旧场景'}),/不能沿用旧稿/);
   await completePageContractSync(bound,'n',later.volumes[0].chapters[0]);
   await assertPageContractSynchronized(bound,'n','c',later.volumes[0].chapters[0],later.volumes[0].chapters[0]);
+});
+
+
+test('legacy four-field receipts remain valid until the next-chapter entry is edited',async()=>{
+ const {createHash}=require('node:crypto');
+ const db=database();const plan=page();
+ const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+ await db.chapterArtifactSyncCheckpoint.upsert({where:{novelId_chapterId_contentHash_artifactType_syncMode:{}},create:{status:'succeeded',contentHash:hash([plan.purpose,plan.summary,plan.exclusiveEvent,plan.endingState]),metadataJson:JSON.stringify({executionHash:hash([plan.taskSheet,plan.sceneCards])})}});
+ await assertPageContractSynchronized(db,'n','c',plan,plan);
+ await invalidateChangedPageContracts(db,'n',doc(plan),doc({...plan,nextChapterEntryState:'新的下章入口'}));
+ await assert.rejects(assertPageContractSynchronized(db,'n','c'),/需重新同步/);
 });

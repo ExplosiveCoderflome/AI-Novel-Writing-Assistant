@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
 import type { DirectorIssuePolicy } from "@ai-novel/shared/types/directorIssue";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
@@ -20,6 +21,7 @@ export interface CreateNovelInput {
   /** Internal stable creation identity; HTTP creation schemas do not accept this field. */
   id?: string;
   openingIssuePolicy?: DirectorIssuePolicy;
+  writingLanguage?: WritingLanguage;
   directorVersion?: "v1" | "v2";
   title: string;
   penName?: string;
@@ -62,6 +64,7 @@ export interface CreateNovelInput {
 }
 
 export interface UpdateNovelInput {
+  writingLanguage?: WritingLanguage;
   title?: string;
   penName?: string | null;
   description?: string;
@@ -235,6 +238,7 @@ export interface PipelineBackgroundSyncState {
 }
 
 export interface PipelinePayload extends LLMGenerateOptions {
+  writingLanguage?: WritingLanguage;
   styleSignalPolicy?: import("@ai-novel/shared/types/styleEngine").StyleSignalPolicy;
   directorNext?: PipelineDirectorSnapshot;
   controlPolicy?: NovelControlPolicy;
@@ -304,6 +308,7 @@ const CONTINUATION_ANALYSIS_SECTION_KEY_SET = new Set<BookAnalysisSectionKey>(CO
 export const DEFAULT_ESTIMATED_CHAPTER_COUNT = 80;
 
 export function normalizeNovelOutput<T extends {
+  writingLanguage?: string | null;
   continuationBookAnalysisSections?: string | null;
   referenceBookAnalysisSections?: string | null;
   commercialTagsJson?: string | null;
@@ -344,12 +349,14 @@ export function normalizeNovelOutput<T extends {
   } | null;
 }>(
   novel: T,
-): Omit<T, "continuationBookAnalysisSections" | "referenceBookAnalysisSections" | "commercialTagsJson"> & {
+): Omit<T, "writingLanguage" | "continuationBookAnalysisSections" | "referenceBookAnalysisSections" | "commercialTagsJson"> & {
+  writingLanguage: WritingLanguage;
   continuationBookAnalysisSections: BookAnalysisSectionKey[] | null;
   referenceBookAnalysisSections: BookAnalysisSectionKey[] | null;
   commercialTags: string[];
 } {
   const {
+    writingLanguage,
     continuationBookAnalysisSections,
     referenceBookAnalysisSections,
     commercialTagsJson,
@@ -357,6 +364,7 @@ export function normalizeNovelOutput<T extends {
   } = novel;
   return {
     ...rest,
+    writingLanguage: normalizeWritingLanguage(writingLanguage),
     continuationBookAnalysisSections: parseContinuationBookAnalysisSections(continuationBookAnalysisSections),
     referenceBookAnalysisSections: parseContinuationBookAnalysisSections(referenceBookAnalysisSections),
     commercialTags: parseCommercialTagsJson(commercialTagsJson),

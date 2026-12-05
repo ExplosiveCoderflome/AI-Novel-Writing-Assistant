@@ -82,3 +82,31 @@ test("Ollama connection probes explain when the service cannot be reached", asyn
   const balance = await llmConnectivityService.testConnection({...input, provider: "deepseek"});
   assert.match(balance.error, /账户余额不足.*充值/);
 });
+
+test("a failed fallback preserves the preferred protocol's connection error", async (t) => {
+  t.mock.method(factory, "resolveLLMClientOptions", async (provider, options) => ({
+    provider,
+    model: options.model,
+    requestProtocol: options.requestProtocol,
+  }));
+  let fallbackWorks = false;
+  t.mock.method(factory, "getLLM", async (_provider, options) => ({
+    stream: async function* () {
+      if (options.requestProtocol === "openai_compatible") {
+        throw Object.assign(new Error("401 Unauthorized"), { status: 401 });
+      }
+      if (!fallbackWorks) throw Object.assign(new Error("404 Not Found"), { status: 404 });
+      yield { content: "ok" };
+    },
+  }));
+
+  const input = { provider: "openai", model: "test", probeMode: "plain" };
+  const failed = await llmConnectivityService.testConnection(input);
+  assert.equal(failed.requestProtocol, "openai_compatible");
+  assert.match(failed.error, /密钥验证失败/);
+
+  fallbackWorks = true;
+  const succeeded = await llmConnectivityService.testConnection(input);
+  assert.equal(succeeded.ok, true);
+  assert.equal(succeeded.requestProtocol, "anthropic");
+});

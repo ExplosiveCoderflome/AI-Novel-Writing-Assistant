@@ -182,7 +182,7 @@ test("the runtime applies the asset budget after merging broker and fallback blo
   const registry = new ContextResolverRegistry()
     .register({ group: history.group, resolve: () => history })
     .register({ group: recent.group, resolve: () => recent });
-  const asset = { ...chapterWriterPrompt, contextPolicy: { maxTokensBudget: 4,
+  const asset = { ...chapterWriterPrompt, contextPolicy: { maxTokensBudget: 11,
     requiredGroups: ["state_snapshot"], preferredGroups: ["recent_chapters"] } };
   const input = {
     asset,
@@ -195,6 +195,6 @@ test("the runtime applies the asset budget after merging broker and fallback blo
   const selected = selectContextBlocks(blocks, asset.contextPolicy);
   assert.deepEqual(selected.selectedBlocks.map(block => block.id), ["saved", "recent"]);
   assert.deepEqual(selected.droppedBlockIds, ["retrieval"]);
-  const capped = await resolvePromptContextBlocksForAsset({ ...input, maxTokensBudget: 3 });
+  const capped = await resolvePromptContextBlocksForAsset({ ...input, maxTokensBudget: 10 });
   assert.deepEqual(capped.brokerResolution.selectedBlockIds, ["retrieval"], "an explicit resolver cap still applies");
 });

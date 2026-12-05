@@ -1,4 +1,5 @@
 import type { LLMProvider, ProviderAuthMode } from "@ai-novel/shared/types/llm";
+import { modelFetch } from "../services/settings/modelProxy";
 import {
   isBuiltInProvider,
   providerRequiresApiKey,
@@ -128,7 +129,7 @@ async function fetchJson(url: string, init: RequestInit): Promise<unknown> {
   const timer = setTimeout(() => controller.abort(), 10_000);
 
   try {
-    const response = await fetch(url, {
+    const response = await modelFetch(url, {
       ...init,
       signal: controller.signal,
     });

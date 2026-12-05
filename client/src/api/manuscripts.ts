@@ -1,13 +1,14 @@
 import type { ManuscriptConfirmRequest, ManuscriptCoverage, ManuscriptEncoding, ManuscriptImportRequest, ManuscriptImportResponse, ManuscriptPartitionRequest, ManuscriptPartitionUnit, ManuscriptWorkspaceUnit, ManuscriptSourceView, ManuscriptSessionView, ManuscriptUnitDetail, ManuscriptStructureOperation, ManuscriptProposalView, ManuscriptWorkspace, ManuscriptModelConfig, ManuscriptRevisionBase } from "@ai-novel/shared/types/manuscript";
 import type { ChapterEditorOperation, ChapterEditorTargetRange } from "@ai-novel/shared/types/novel";
 import { apiClient } from "./client";
+import {createUiMessageError} from "@/i18n";
 
 export type {ManuscriptSourceView, ManuscriptSessionView, ManuscriptUnitDetail, ManuscriptStructureOperation, ManuscriptProposalView, ManuscriptWorkspace, ManuscriptModelConfig, ManuscriptRevisionBase} from "@ai-novel/shared/types/manuscript";
 const options={errorPresentation:"inline" as const};
 async function post<T>(path:string,body:unknown):Promise<T> {return (await apiClient.post(`/manuscripts${path}`,body,options)).data.data as T;}
 export async function createManuscriptImport(input:ManuscriptImportRequest,file?:File):Promise<ManuscriptImportResponse> {
   if(!file)return post("/imports",input);
-  const fileBase64=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error("无法读取原稿文件，请重新选择。"));reader.onload=()=>resolve(String(reader.result).split(",",2)[1]);reader.readAsDataURL(file);});
+  const fileBase64=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(createUiMessageError({key:"manuscript:fileReadFailed",fallback:"无法读取原稿文件，请重新选择。"}));reader.onload=()=>resolve(String(reader.result).split(",",2)[1]);reader.readAsDataURL(file);});
   return post("/imports",{...input,fileBase64,fileName:file.name});
 }
 export async function getManuscriptSession(id:string):Promise<ManuscriptSessionView> {return (await apiClient.get(`/manuscripts/imports/${id}`,options)).data.data;}

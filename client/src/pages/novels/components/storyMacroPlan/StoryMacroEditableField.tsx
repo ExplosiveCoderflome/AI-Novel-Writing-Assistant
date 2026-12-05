@@ -1,8 +1,9 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useId, useState, type ReactNode } from "react";
 import { Check, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { textareaClassName } from "../StoryMacroPlanTab.shared";
+import { textareaClassName } from "./fields";
 
 interface StoryMacroEditableFieldProps {
   label: string;
@@ -17,6 +18,7 @@ interface StoryMacroEditableFieldProps {
 export default function StoryMacroEditableField({
   label, value, placeholder, onChange, actions, list = false, className,
 }: StoryMacroEditableFieldProps) {
+  useUiTranslation("novelStoryMacroPlan");
   const inputId = useId();
   const [editing, setEditing] = useState(false);
   // Keep the raw text while typing: list normalization must not eat newlines.
@@ -46,8 +48,10 @@ export default function StoryMacroEditableField({
             variant="ghost"
             size="icon"
             className="h-7 w-7 text-muted-foreground"
-            aria-label={`${editing ? "完成编辑" : "编辑"}${label}`}
-            title={editing ? "完成编辑，返回阅读" : "编辑内容"}
+            aria-label={editing
+              ? uiI18n.t("presentation.finishEditingField", {ns: "novelStoryMacroPlan", label})
+              : uiI18n.t("editLabel", {ns: "novelStoryMacroPlan", label})}
+            title={editing ? uiI18n.t("finishEditingAndReturnToReading", {ns: "novelStoryMacroPlan"}) : uiI18n.t("editContent", {ns: "novelStoryMacroPlan"})}
             onClick={() => editing ? setEditing(false) : startEditing()}
           >
             {editing ? <Check className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
@@ -78,7 +82,7 @@ export default function StoryMacroEditableField({
         <div
           role="button"
           tabIndex={0}
-          aria-label={`编辑${label}`}
+          aria-label={uiI18n.t("editLabel", {ns: "novelStoryMacroPlan", label: uiTextValue((label), "template")})}
           onClick={startEditing}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === " ") {
@@ -96,7 +100,7 @@ export default function StoryMacroEditableField({
               {items.map((item, index) => <li key={index} className="whitespace-pre-wrap break-words">{item}</li>)}
             </ul>
           ) : (
-            <p className="whitespace-pre-wrap break-words">{value.trim() ? value : `${placeholder} 点击补充。`}</p>
+            <p className="whitespace-pre-wrap break-words">{value.trim() ? value : uiI18n.t("placeholderClickToAddDetails", {ns: "novelStoryMacroPlan", placeholder: uiTextValue((placeholder), "template")})}</p>
           )}
         </div>
       )}

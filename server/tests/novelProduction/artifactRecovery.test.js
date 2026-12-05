@@ -46,6 +46,7 @@ function loadRecoveryService() {
       ChapterArtifactDeltaService: class {},
     },
     "./ChapterArtifactCheckpointStore": { ChapterArtifactCheckpointStore: class {} },
+    "./timelineFromArtifactDelta": { commitTimelineFromArtifactDelta: async () => false },
     "./ChapterArtifactSyncResult": {
       ChapterArtifactContentVersionError: class extends Error {},
     },

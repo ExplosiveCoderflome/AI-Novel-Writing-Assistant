@@ -1,4 +1,4 @@
-import type { BookAnalysisSection } from "../types/bookAnalysis";
+import type { BookAnalysisSection } from "../types/bookAnalysis.js";
 
 export function getManualBookAnalysisContent(
   section: Pick<BookAnalysisSection, "editedContent" | "aiContent">,

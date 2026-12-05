@@ -85,7 +85,11 @@ function clampWindowSize(value?: number | null): number {
 function collectBlockingIssues(auditReports?: AuditReport[] | null): AuditIssue[] {
   return (auditReports ?? [])
     .flatMap((report) => report.issues)
-    .filter((issue) => issue.status === "open" && (issue.severity === "high" || issue.severity === "critical"));
+    .filter((issue) => (
+      issue.status === "open"
+      && (issue.severity === "high" || issue.severity === "critical")
+      && !issue.code.startsWith("prose_")
+    ));
 }
 
 function collectBlockingLedgerKeys(

@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation } from "@/i18n";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import type { DocumentChapter } from "@ai-novel/shared/types/knowledge";
 import type { ReactNode, RefObject } from "react";
@@ -30,13 +31,14 @@ export default function BookAnalysisDualPaneLayout({
   onSelectChapter,
   children,
 }: BookAnalysisDualPaneLayoutProps) {
+  useTranslation("bookAnalysis");
   if (!enabled) {
     return <>{children}</>;
   }
 
   return (
     <WorkspaceColumns layoutId="book-analysis-reading" className="grid items-start gap-4 workspace-split" minCenter={230}
-      left={{ label: "调整原书阅读宽度", initial: "45%", min: 200 }}>
+      left={{ label: uiI18n.t("display.resizeReader", {ns: "bookAnalysis"}), initial: "45%", min: 200 }}>
       <BookAnalysisChapterReader
         ref={readerRef}
         chapters={chapters}
