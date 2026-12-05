@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Crosshair, GitBranch, RefreshCw } from "lucide-react";
 import type {
@@ -265,52 +266,62 @@ export function ProductionFlowView({
         </div>
       ) : null}
 
-      {/* Full-bleed Book Atlas with right-docked / right-overlay Inspector (never drops below canvas) */}
-      <div className="relative flex h-[clamp(540px,70dvh,780px)] min-h-[540px] w-full overflow-hidden rounded-xl">
-        <div className="min-h-0 min-w-0 flex-1">
-          <ProductionFlowCanvas
-            projection={projection}
-            scope={scope}
-            showBranches={showBranches}
-            selectedStepId={selectedStepId}
-            hasInspector={inspectorOpen && !inspectorExpanded}
-            focusStepRequest={focusRequest}
-            onSelectStep={stepId => setSelectedStepId(prev => (prev === stepId ? null : stepId))}
-            onFocusStage={stageId => {
-              setScope(stageId);
-              setSelectedStepId(null);
-              setInspectorExpanded(false);
-            }}
-            onBackToOverview={() => setScope("overview")}
-          />
-        </div>
-        {inspectorOpen ? (
-          <div
-            className={
-              inspectorExpanded
-                ? "absolute inset-0 z-20 h-full w-full border-l border-border/60 bg-background shadow-xl"
-                : "absolute inset-y-0 right-0 z-20 h-full w-[min(26rem,92%)] border-l border-border/60 bg-background shadow-xl [@container_(min-width:64rem)]:static [@container_(min-width:64rem)]:z-auto [@container_(min-width:64rem)]:w-[25rem] [@container_(min-width:64rem)]:shrink-0 [@container_(min-width:64rem)]:shadow-none"
-            }
-          >
-            <ProductionFlowInspector
-              novelId={novelId}
-              book={book}
-              stepId={selectedStepId}
-              nodeState={effectiveSelectedNode}
-              selectedChapter={projection?.selectedChapter ?? null}
-              preview={preview}
-              onSelectAsset={onSelectAsset}
-              onEditChapter={onEditChapter}
-              expanded={inspectorExpanded}
-              onToggleExpanded={() => setInspectorExpanded(prev => !prev)}
-              onClose={() => {
-                setSelectedStepId(null);
-                setInspectorExpanded(false);
-              }}
-            />
-          </div>
-        ) : null}
+      {/* Full-bleed Book Atlas; clicking any node opens a wide right-edge drawer over the DirectorPanel area */}
+      <div className="relative h-[clamp(540px,72dvh,800px)] min-h-[540px] w-full overflow-hidden rounded-xl">
+        <ProductionFlowCanvas
+          projection={projection}
+          scope={scope}
+          showBranches={showBranches}
+          selectedStepId={selectedStepId}
+          hasInspector={false}
+          focusStepRequest={focusRequest}
+          onSelectStep={stepId => setSelectedStepId(prev => (prev === stepId ? null : stepId))}
+          onFocusStage={stageId => {
+            setScope(stageId);
+            setSelectedStepId(null);
+            setInspectorExpanded(false);
+          }}
+          onBackToOverview={() => setScope("overview")}
+        />
       </div>
+
+      {inspectorOpen && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className={`fixed inset-y-0 right-0 z-40 h-dvh border-l border-border/70 bg-background shadow-2xl transition-[width] duration-200 ease-out ${
+                inspectorExpanded
+                  ? "w-[min(58rem,calc(100vw-2rem))]"
+                  : "w-[min(36rem,calc(100vw-2rem))]"
+              }`}
+            >
+              <ProductionFlowInspector
+                novelId={novelId}
+                book={book}
+                stepId={selectedStepId}
+                nodeState={effectiveSelectedNode}
+                selectedChapter={projection?.selectedChapter ?? null}
+                preview={preview}
+                onSelectAsset={selection => {
+                  setSelectedStepId(null);
+                  setInspectorExpanded(false);
+                  onSelectAsset(selection);
+                }}
+                onEditChapter={onEditChapter ? chapterId => {
+                  setSelectedStepId(null);
+                  setInspectorExpanded(false);
+                  onEditChapter(chapterId);
+                } : undefined}
+                expanded={inspectorExpanded}
+                onToggleExpanded={() => setInspectorExpanded(prev => !prev)}
+                onClose={() => {
+                  setSelectedStepId(null);
+                  setInspectorExpanded(false);
+                }}
+              />
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
