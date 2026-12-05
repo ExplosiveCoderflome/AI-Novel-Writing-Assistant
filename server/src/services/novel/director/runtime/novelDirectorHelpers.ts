@@ -102,6 +102,7 @@ export interface CandidateGenerationContext {
   feedback?: string;
   request: DirectorProjectContextInput;
   options: LLMOptions;
+  workflowTaskId?: string;
 }
 
 const DIRECTOR_ALL_MUTATING_SCOPES: DirectorLockScope[] = [
@@ -283,6 +284,7 @@ export async function enhanceCandidateTitles(
       brief: buildCandidateTitleBrief(candidate, context, options),
       genreId: context.request.genreId ?? null,
       writingLanguage: context.request.writingLanguage,
+      taskId: context.workflowTaskId,
       count: 4,
       provider: context.options.provider,
       model: context.options.model,
