@@ -1,3 +1,4 @@
+import { DEFAULT_WRITING_LANGUAGE, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import { randomUUID } from "node:crypto";
 import type { ManuscriptEncoding, ManuscriptPartitionUnit } from "@ai-novel/shared";
 import { prisma } from "../../../../db/prisma";
@@ -62,9 +63,9 @@ export class ManuscriptImportService {
     return { ...(await this.get(sessionId)), status };
   }
 
-  async confirm(sessionId: string, expectedVersion: number, sourceHash: string, coverageHash: string, title: string, requestKey: string) {
+  async confirm(sessionId: string, expectedVersion: number, sourceHash: string, coverageHash: string, title: string, requestKey: string, writingLanguage: WritingLanguage = DEFAULT_WRITING_LANGUAGE) {
     if(!title.trim()||!requestKey.trim())throw Error("MANUSCRIPT_REQUEST_INVALID");
-    const payloadHash = sha256(JSON.stringify({ expectedVersion, sourceHash, coverageHash, title: title.trim() }));
+    const payloadHash = sha256(JSON.stringify({ expectedVersion, sourceHash, coverageHash, title: title.trim(), ...(writingLanguage === DEFAULT_WRITING_LANGUAGE ? {} : { writingLanguage }) }));
     return prisma.$transaction(async tx => {
        const session = await tx.manuscriptImportSession.findUnique({ where: { id: sessionId }, include: { source: true, project:true } });
       assertSession(session, expectedVersion, sourceHash);
@@ -85,7 +86,7 @@ export class ManuscriptImportService {
        if(narrativeForm==="short_story"){
          const contents=units.map(unit=>session.source.sourceText.slice(unit.range.start,unit.range.end));
          const total=contents.reduce((sum,content)=>sum+content.replace(/\s+/gu,"").length,0);
-         const novel=await tx.novel.create({data:{title:title.trim(),narrativeForm:"short_story",status:"draft",writingMode:"original"}});
+         const novel=await tx.novel.create({data:{title:title.trim(),writingLanguage,narrativeForm:"short_story",status:"draft",writingMode:"original"}});
          const plan=await tx.shortStoryPlan.create({data:{novelId:novel.id,status:"imported",targetWordCount:total,endingPromise:"",structureJson:JSON.stringify({title:title.trim(),targetWordCount:total,endingPromise:"",segments:contents.map((content,index)=>({order:index+1,purpose:"导入原稿分节",targetWordCount:content.replace(/\s+/gu,"").length}))})}});
          for(const [index,unit] of units.entries()){
            const content=contents[index]!;
@@ -97,7 +98,7 @@ export class ManuscriptImportService {
          if(!updated.count)throw new Error("IMPORT_VERSION_CONFLICT");
          return {projectId:session.projectId,novelId:novel.id,replayed:false,units:[]};
        }
-       const novel = await tx.novel.create({ data: { title: title.trim(), narrativeForm: "long_novel", status: "draft", writingMode: "original", directorVersion: "v1", chapters: { create: units.map((unit, index) => ({ title: unit.title || `第${index + 1}章`, order: index + 1, content: session.source.sourceText.slice(unit.range.start, unit.range.end), generationState: "drafted" })) } }, include: { chapters: { orderBy: { order: "asc" } } } });
+       const novel = await tx.novel.create({ data: { title: title.trim(), writingLanguage, narrativeForm: "long_novel", status: "draft", writingMode: "original", directorVersion: "v1", chapters: { create: units.map((unit, index) => ({ title: unit.title || `第${index + 1}章`, order: index + 1, content: session.source.sourceText.slice(unit.range.start, unit.range.end), generationState: "drafted" })) } }, include: { chapters: { orderBy: { order: "asc" } } } });
       const chapterByOrder = new Map(novel.chapters.map(chapter => [chapter.order, chapter]));
       for (const [index, unit] of units.entries()) await tx.manuscriptUnit.create({ data: { id: randomUUID(), projectId: session.projectId, sourceId: session.sourceId, sourceRangesJson: JSON.stringify([unit.range]), originalTitle: unit.title, sourceOrdinal: index + 1, workingRevision:1, displayOrder: index + 1, status: "active", chapterId: chapterByOrder.get(index + 1)!.id, contentHash: sha256(session.source.sourceText.slice(unit.range.start, unit.range.end)) } });
       await tx.manuscriptProject.update({ where: { id: session.projectId }, data: { novelId: novel.id, status: "confirmed", structureVersion: 1 } });

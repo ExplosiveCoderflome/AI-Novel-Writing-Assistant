@@ -27,6 +27,8 @@ export type EnsureChapterExecutionContractOptions = Pick<
   "provider" | "model" | "temperature" | "guidance" | "chapterTaskSheetQualityMode" | "entrypoint" | "taskId" | "signal" | "chapterContractPorts"
 > & {
   taskStyleProfileId?: string;
+  /** In fast execution mode, reuse a structurally compatible contract without an extra pre-write continuity LLM call. */
+  skipContinuityReview?: boolean;
 };
 
 

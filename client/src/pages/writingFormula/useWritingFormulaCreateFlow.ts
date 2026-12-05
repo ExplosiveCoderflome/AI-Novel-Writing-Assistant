@@ -16,6 +16,7 @@ import {
   createStyleProfileFromTemplate,
 } from "@/api/styleEngine";
 import { queryKeys } from "@/api/queryKeys";
+import { writingFeedback, type WritingFormulaFeedback } from "./presentation/feedback";
 
 export type WritingFormulaMaterialSource = "direct_text" | "knowledge_document" | "book_analysis";
 
@@ -62,10 +63,10 @@ interface UseWritingFormulaCreateFlowOptions {
     temperature?: number;
   };
   refreshStyleData: () => Promise<void>;
-  onImmediateProfileCreated: (profile: StyleProfile, successMessage: string) => void;
-  onAutoSavedProfileReady: (profileId: string, successMessage: string) => void;
+  onImmediateProfileCreated: (profile: StyleProfile, successMessage: WritingFormulaFeedback) => void;
+  onAutoSavedProfileReady: (profileId: string, successMessage: WritingFormulaFeedback) => void;
   onExtractionTaskQueued: (task: UnifiedTaskDetail) => void;
-  onFlowMessage: (message: string) => void;
+  onFlowMessage: (message: WritingFormulaFeedback) => void;
 }
 
 function isActiveTask(task: UnifiedTaskDetail | null | undefined): boolean {
@@ -158,7 +159,7 @@ export function useWritingFormulaCreateFlow({
       }
       handledTerminalTaskIdRef.current = pendingExtractionTaskId;
       setPendingExtractionTaskId("");
-      onFlowMessage("写法提取任务不存在或已被清理，请重新提交。");
+      onFlowMessage(writingFeedback("extractionMissing"));
       return;
     }
 
@@ -174,14 +175,14 @@ export function useWritingFormulaCreateFlow({
 
     if (task.status === "succeeded") {
       const profileId = readCreatedProfileId(task);
-      const profileName = readCreatedProfileName(task) || form.extractName.trim() || "新写法";
+      const profileName = readCreatedProfileName(task) || form.extractName.trim();
       if (!profileId) {
-        onFlowMessage("写法提取任务已完成，但没有拿到自动保存结果。");
+        onFlowMessage(writingFeedback("extractionNoResult"));
         return;
       }
       resetCreateFlow();
       void refreshStyleData().then(() => {
-        onAutoSavedProfileReady(profileId, `写法“${profileName}”已自动保存，已经为你打开当前写法编辑。`);
+        onAutoSavedProfileReady(profileId, profileName ? writingFeedback("autoSaved", {name: profileName}) : writingFeedback("autoSavedUnnamed"));
       });
       return;
     }
@@ -189,8 +190,8 @@ export function useWritingFormulaCreateFlow({
     const failureMessage = task.failureSummary
       ?? task.lastError
       ?? (task.status === "cancelled"
-        ? "写法提取任务已取消。"
-        : "写法提取任务失败，请稍后重试。");
+        ? writingFeedback("extractionCancelled")
+        : writingFeedback("extractionFailed"));
     onFlowMessage(failureMessage);
   }, [
     extractionTaskQuery.data,
@@ -211,7 +212,7 @@ export function useWritingFormulaCreateFlow({
       }
       resetCreateFlow();
       await refreshStyleData();
-      onImmediateProfileCreated(profile, `写法“${profile.name}”已经创建，可以继续补规则、试写或绑定到目标。`);
+      onImmediateProfileCreated(profile, writingFeedback("created", {name: profile.name}));
     },
   });
 
@@ -231,7 +232,7 @@ export function useWritingFormulaCreateFlow({
       }
       resetCreateFlow();
       await refreshStyleData();
-      onImmediateProfileCreated(profile, `写法“${profile.name}”已经生成，可以继续补规则、试写或绑定到目标。`);
+      onImmediateProfileCreated(profile, writingFeedback("generated", {name: profile.name}));
     },
   });
 
@@ -244,7 +245,7 @@ export function useWritingFormulaCreateFlow({
       }
       resetCreateFlow();
       await refreshStyleData();
-      onImmediateProfileCreated(profile, `模板写法“${profile.name}”已经创建，可以继续补规则、试写或绑定到目标。`);
+      onImmediateProfileCreated(profile, writingFeedback("templateCreated", {name: profile.name}));
     },
   });
 
@@ -261,7 +262,7 @@ export function useWritingFormulaCreateFlow({
     onSuccess: (response) => {
       const task = response.data;
       if (!task) {
-        onFlowMessage("写法提取任务提交成功，但没有拿到任务详情。");
+        onFlowMessage(writingFeedback("extractionAcceptedNoDetail"));
         return;
       }
       handledTerminalTaskIdRef.current = "";
@@ -284,7 +285,7 @@ export function useWritingFormulaCreateFlow({
     onSuccess: (response) => {
       const task = response.data;
       if (!task) {
-        onFlowMessage("写法提取任务提交成功，但没有拿到任务详情。");
+        onFlowMessage(writingFeedback("extractionAcceptedNoDetail"));
         return;
       }
       handledTerminalTaskIdRef.current = "";
@@ -308,7 +309,7 @@ export function useWritingFormulaCreateFlow({
       }
       resetCreateFlow();
       await refreshStyleData();
-      onImmediateProfileCreated(profile, `写法“${profile.name}”来自拆书结果，你可以继续检查规则、试写，或绑定到目标。`);
+      onImmediateProfileCreated(profile, writingFeedback("fromBookAnalysis", {name: profile.name}));
     },
   });
 

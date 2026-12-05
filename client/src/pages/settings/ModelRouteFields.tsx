@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber } from "@/i18n";
 import type { APIKeyStatus } from "@/api/settings";
 import {DEFAULT_MODEL_OUTPUT_TOKENS} from "@ai-novel/shared/types/llm";
 import SearchableSelect from "@/components/common/SearchableSelect";
@@ -39,12 +41,13 @@ export default function ModelRouteFields({
   manualModelPlaceholder,
   showProtocolFields = true,
 }: ModelRouteFieldsProps) {
+  useUiTranslation("settingsPages");
   const modelOptions = getModelOptions(providerConfigs, draft.provider, draft.model);
 
   return (
     <div className={`grid gap-3 ${showProtocolFields ? "md:grid-cols-6" : "md:grid-cols-4"}`}>
       <div className="space-y-1">
-        <div className="text-xs text-muted-foreground">服务商</div>
+        <div className="text-xs text-muted-foreground">{uiI18n.t("provider", {ns: "settingsPages"})}</div>
         <Select
           value={draft.provider}
           onValueChange={(value) => {
@@ -55,8 +58,8 @@ export default function ModelRouteFields({
             });
           }}
         >
-          <SelectTrigger aria-label="服务商">
-            <SelectValue placeholder="选择服务商" />
+          <SelectTrigger aria-label={uiI18n.t("provider", {ns: "settingsPages"})}>
+            <SelectValue placeholder={uiI18n.t("selectProvider", {ns: "settingsPages"})} />
           </SelectTrigger>
           <SelectContent>
             {providerOptions.map((provider) => (
@@ -69,50 +72,50 @@ export default function ModelRouteFields({
       </div>
 
       <div className="space-y-1">
-        <div className="text-xs text-muted-foreground">模型</div>
+        <div className="text-xs text-muted-foreground">{uiI18n.t("modelBadge", {ns: "settingsPages"})}</div>
         <SearchableSelect
           value={draft.model || undefined}
           onValueChange={(value) => onPatch({ model: value })}
           options={modelOptions.map((model) => ({ value: model }))}
-          placeholder="选择模型"
-          searchPlaceholder="搜索模型"
+          placeholder={uiI18n.t("selectModel", {ns: "settingsPages"})}
+          searchPlaceholder={uiI18n.t("routesSearchModels",{ns:"settingsPages"})}
           emptyText={modelEmptyText}
         />
         <Input
           value={draft.model}
-          aria-label="手动填写模型名称"
+          aria-label={uiI18n.t("routesEnterAModelNameManually", {ns: "settingsPages"})}
           placeholder={manualModelPlaceholder}
           onChange={(event) => onPatch({ model: event.target.value })}
         />
       </div>
 
       <div className="space-y-1">
-        <div className="text-xs text-muted-foreground">温度</div>
+        <div className="text-xs text-muted-foreground">{uiI18n.t("temperature", {ns: "settingsPages"})}</div>
         <Input
           value={draft.temperature}
-          aria-label="温度"
+          aria-label={uiI18n.t("temperature", {ns: "settingsPages"})}
           placeholder={temperaturePlaceholder}
           onChange={(event) => onPatch({ temperature: event.target.value })}
         />
       </div>
 
       <div className="space-y-1">
-        <div className="text-xs text-muted-foreground">最大输出长度</div>
+        <div className="text-xs text-muted-foreground">{uiI18n.t("maximumOutputLength", {ns: "settingsPages"})}</div>
         <Input
           value={draft.maxTokens}
           type="number"
           min={1}
           step={1}
-          aria-label="单次最大输出 Tokens"
+          aria-label={uiI18n.t("maximumOutputTokensPerCall", {ns: "settingsPages"})}
           placeholder={maxTokensPlaceholder}
           onChange={(event) => onPatch({ maxTokens: event.target.value })}
         />
-        <p className="text-xs text-muted-foreground">留空时自动分配，通常从 {DEFAULT_MODEL_OUTPUT_TOKENS.toLocaleString("zh-CN")} Tokens 起。</p>
+        <p className="text-xs text-muted-foreground"><UiText namespace="settingsPages" messageKey="routesLeaveBlankForAutomaticAllocationUsuallyStartingAt" values={{value1: (formatNumber(DEFAULT_MODEL_OUTPUT_TOKENS))}} /></p>
       </div>
 
       {showProtocolFields ? (
         <div className="space-y-1">
-          <div className="text-xs text-muted-foreground">请求协议</div>
+          <div className="text-xs text-muted-foreground">{uiI18n.t("requestProtocol", {ns: "settingsPages"})}</div>
           <Select
             value={draft.requestProtocol}
             onValueChange={(value) => {
@@ -125,12 +128,12 @@ export default function ModelRouteFields({
               });
             }}
           >
-            <SelectTrigger aria-label="请求协议">
-              <SelectValue placeholder="自动选择" />
+            <SelectTrigger aria-label={uiI18n.t("requestProtocol", {ns: "settingsPages"})}>
+              <SelectValue placeholder={uiI18n.t("automatic", {ns: "settingsPages"})} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="auto">自动选择</SelectItem>
-              <SelectItem value="openai_compatible">OpenAI 兼容</SelectItem>
+              <SelectItem value="auto">{uiI18n.t("automatic", {ns: "settingsPages"})}</SelectItem>
+              <SelectItem value="openai_compatible">{uiI18n.t("openaiCompatible", {ns: "settingsPages"})}</SelectItem>
               <SelectItem value="anthropic">Anthropic</SelectItem>
             </SelectContent>
           </Select>
@@ -139,20 +142,20 @@ export default function ModelRouteFields({
 
       {showProtocolFields ? (
         <div className="space-y-1">
-          <div className="text-xs text-muted-foreground">结构化格式</div>
+          <div className="text-xs text-muted-foreground">{uiI18n.t("structuredFormat", {ns: "settingsPages"})}</div>
           <Select
             value={draft.structuredResponseFormat}
             onValueChange={(value) => onPatch({
               structuredResponseFormat: value as ModelRouteStructuredResponseFormat,
             })}
           >
-            <SelectTrigger aria-label="结构化格式">
-              <SelectValue placeholder="自动选择" />
+            <SelectTrigger aria-label={uiI18n.t("structuredFormat", {ns: "settingsPages"})}>
+              <SelectValue placeholder={uiI18n.t("automatic", {ns: "settingsPages"})} />
             </SelectTrigger>
             <SelectContent>
               {getStructuredResponseFormatOptions(draft.requestProtocol).map((format) => (
                 <SelectItem key={format} value={format}>
-                  {format === "auto" ? "自动选择" : format === "tool_calling" ? "工具调用" : format}
+                  {format === "auto" ? uiI18n.t("automatic", {ns: "settingsPages"}) : format === "tool_calling" ? uiI18n.t("toolCalling", {ns: "settingsPages"}) : format}
                 </SelectItem>
               ))}
             </SelectContent>

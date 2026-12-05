@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   server-quality:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6

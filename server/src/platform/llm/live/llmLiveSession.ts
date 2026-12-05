@@ -1,3 +1,4 @@
+import {getPromptLiveLabelUiMessage} from "@ai-novel/shared/promptUi";
 import type { PromptInvocationMeta } from "../../../prompting/core/promptTypes";
 import { formatPromptLiveLabel } from "../../../prompting/promptCatalog";
 import { llmLiveBroker, type LlmLiveSession } from "./LlmLiveBroker";
@@ -14,6 +15,7 @@ export function beginLlmLiveSession(input: {
   const meta = input.promptMeta;
   return llmLiveBroker.begin({
     label: meta ? formatPromptLiveLabel(meta) : input.label,
+    labelUiMessage:meta?getPromptLiveLabelUiMessage(meta):undefined,
     mode: input.mode,
     promptId: meta?.promptId ?? null,
     promptVersion: meta?.promptVersion ?? null,

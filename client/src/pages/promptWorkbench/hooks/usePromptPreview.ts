@@ -12,6 +12,8 @@ import {
 import { useSSE } from "@/hooks/useSSE";
 import type { PromptSlotDrafts } from "../promptWorkbenchTypes";
 import { buildOpeningDirectionPreview } from "../openingDirectionPreview";
+import { presentPromptFeedback, promptUiError } from "../presentation/feedback.ts";
+
 
 interface PreviewNovel {
   id: string;
@@ -390,7 +392,7 @@ export function usePromptPreview(input: UsePromptPreviewInput) {
 
   const buildPayload = useCallback((): PromptPreviewPayload => {
     if (!prompt) {
-      throw new Error("请选择提示词后再生成预览。");
+      throw promptUiError("selectPromptToPreview");
     }
     const executionNovelId = novelId || undefined;
     const executionChapterId = novelId ? chapterId || previewChapter?.id : undefined;
@@ -475,7 +477,7 @@ export function usePromptPreview(input: UsePromptPreviewInput) {
     testRunStreamOutput: testRunStream.isStreaming ? testRunStream.content : "",
     isTestRunPending: testRunStream.isStreaming || testRunMutation.isPending,
     testRunError: (streamedTestRunRef.current ? testRunStream.error : null)
-      ?? (testRunMutation.error instanceof Error ? testRunMutation.error.message : null),
+      ?? (testRunMutation.error instanceof Error ? presentPromptFeedback(testRunMutation.error) : null),
     testRunMutation,
     resetPreview: previewMutation.reset,
   };

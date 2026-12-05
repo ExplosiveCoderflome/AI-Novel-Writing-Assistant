@@ -125,12 +125,14 @@ export interface StateDiffConflictResult {
 }
 
 interface DetectStateDiffConflictsInput {
+  writingLanguage?: "zh-CN" | "en";
   characters: Array<{ id: string; name: string }>;
   previousSnapshot: SnapshotConflictComparable | null;
   currentSnapshot: SnapshotConflictComparable;
 }
 
 export function detectStateDiffConflicts(input: DetectStateDiffConflictsInput): StateDiffConflictResult {
+  const text = (en: string, zh: string) => input.writingLanguage === "en" ? en : zh;
   const trackedConflictKeys = new Set<string>();
   const conflicts = new Map<string, StateDiffConflictCandidate>();
   const characterNameById = new Map(input.characters.map((item) => [item.id, item.name]));
@@ -154,17 +156,17 @@ export function detectStateDiffConflicts(input: DetectStateDiffConflictsInput): 
     conflicts.set(conflictKey, {
       conflictKey,
       conflictType: "character_goal_shift",
-      title: `${characterName} goal changed`,
-      summary: `${characterName} current goal changed from "${previousGoal}" to "${currentGoal}". Confirm this chapter includes a clear transition trigger.`,
+      title: text(`${characterName} goal changed`, `${characterName}的目标发生变化`),
+      summary: text(`${characterName} current goal changed from "${previousGoal}" to "${currentGoal}". Confirm this chapter includes a clear transition trigger.`, `${characterName}的目标由“${previousGoal}”变为“${currentGoal}”，需核对本章是否交代了转变原因。`),
       severity: "medium",
       evidence: [
-        `Previous goal: ${previousGoal}`,
-        previousState?.summary ? `Previous state: ${normalizeText(previousState.summary)}` : "",
-        `Current goal: ${currentGoal}`,
-        currentState.summary ? `Current state: ${normalizeText(currentState.summary)}` : "",
+        text(`Previous goal: ${previousGoal}`, `原目标：${previousGoal}`),
+        previousState?.summary ? text(`Previous state: ${normalizeText(previousState.summary)}`, `此前状态：${normalizeText(previousState.summary)}`) : "",
+        text(`Current goal: ${currentGoal}`, `当前目标：${currentGoal}`),
+        currentState.summary ? text(`Current state: ${normalizeText(currentState.summary)}`, `当前状态：${normalizeText(currentState.summary)}`) : "",
       ].filter(Boolean),
       affectedCharacterIds: [currentState.characterId],
-      resolutionHint: "If this is an intentional turn, make the trigger explicit in the chapter or plan. Otherwise restore the prior goal.",
+      resolutionHint: text("If this is an intentional turn, make the trigger explicit in the chapter or plan. Otherwise restore the prior goal.", "若目标变化符合剧情，请交代触发原因；若不符合，请核对并恢复原目标。"),
     });
   }
 
@@ -205,15 +207,15 @@ export function detectStateDiffConflicts(input: DetectStateDiffConflictsInput): 
     conflicts.set(conflictKey, {
       conflictKey,
       conflictType: "relation_jump",
-      title: `${sourceName} / ${targetName} relation jumped`,
-      summary: `${sourceName} and ${targetName} relation metrics changed sharply: ${changedScores.map((item) => `${item.label} ${item.previousValue}->${item.currentValue}`).join(", ")}.`,
+      title: text(`${sourceName} / ${targetName} relation jumped`, `${sourceName}与${targetName}的关系变化较大`),
+      summary: text(`${sourceName} and ${targetName} relation metrics changed sharply: ${changedScores.map((item) => `${item.label} ${item.previousValue}->${item.currentValue}`).join(", ")}.`, `${sourceName}与${targetName}的关系变化较大：${changedScores.map(item => `${({trust:"信任",intimacy:"亲密",conflict:"冲突",dependency:"依赖"} as Record<string,string>)[item.label] ?? "关系"} ${item.previousValue}→${item.currentValue}`).join("、")}。请核对剧情原因。`),
       severity: maxDelta >= 60 ? "high" : "medium",
       evidence: [
-        previousState.summary ? `Previous relation: ${normalizeText(previousState.summary)}` : "",
-        currentState.summary ? `Current relation: ${normalizeText(currentState.summary)}` : "",
+        previousState.summary ? text(`Previous relation: ${normalizeText(previousState.summary)}`, `此前关系：${normalizeText(previousState.summary)}`) : "",
+        currentState.summary ? text(`Current relation: ${normalizeText(currentState.summary)}`, `当前关系：${normalizeText(currentState.summary)}`) : "",
       ].filter(Boolean),
       affectedCharacterIds: [currentState.sourceCharacterId, currentState.targetCharacterId],
-      resolutionHint: "Make the causal event explicit, or soften the state extraction by revising the chapter/summary if the change is not real.",
+      resolutionHint: text("Make the causal event explicit, or soften the state extraction by revising the chapter/summary if the change is not real.", "请明确交代促成关系变化的事件；若记录与正文不符，请核对正文、摘要或状态记录。"),
     });
   }
 
@@ -239,15 +241,15 @@ export function detectStateDiffConflicts(input: DetectStateDiffConflictsInput): 
     conflicts.set(conflictKey, {
       conflictKey,
       conflictType: "information_regression",
-      title: "Knowledge state regressed",
-      summary: `Fact "${normalizeText(currentState.fact)}" moved from "${normalizeText(previousState.status) || "known"}" to "${normalizeText(currentState.status) || "unknown"}".`,
+      title: text("Knowledge state regressed", "已知信息的记录出现回退"),
+      summary: text(`Fact "${normalizeText(currentState.fact)}" moved from "${normalizeText(previousState.status) || "known"}" to "${normalizeText(currentState.status) || "unknown"}".`, `“${normalizeText(currentState.fact)}”的知情状态出现回退，请核对是否符合剧情。`),
       severity: previousRank - currentRank >= 2 ? "high" : "medium",
       evidence: [
-        previousState.summary ? `Previous knowledge: ${normalizeText(previousState.summary)}` : "",
-        currentState.summary ? `Current knowledge: ${normalizeText(currentState.summary)}` : "",
+        previousState.summary ? text(`Previous knowledge: ${normalizeText(previousState.summary)}`, `此前知情情况：${normalizeText(previousState.summary)}`) : "",
+        currentState.summary ? text(`Current knowledge: ${normalizeText(currentState.summary)}`, `当前知情情况：${normalizeText(currentState.summary)}`) : "",
       ].filter(Boolean),
       affectedCharacterIds: currentState.holderType === "character" && currentState.holderRefId ? [currentState.holderRefId] : [],
-      resolutionHint: "Confirm whether the knowledge should truly be forgotten or hidden again. Otherwise keep the higher-confidence state.",
+      resolutionHint: text("Confirm whether the knowledge should truly be forgotten or hidden again. Otherwise keep the higher-confidence state.", "请确认剧情是否交代了遗忘或重新隐瞒的原因；否则应保留已经确认的知情状态。"),
     });
   }
 
@@ -266,15 +268,15 @@ export function detectStateDiffConflicts(input: DetectStateDiffConflictsInput): 
         conflicts.set(regressionKey, {
           conflictKey: regressionKey,
           conflictType: "foreshadow_regression",
-          title: `${normalizeText(currentState.title)} regressed`,
-          summary: `Foreshadow "${normalizeText(currentState.title)}" moved from "${normalizeText(previousState.status) || "resolved"}" back to "${normalizeText(currentState.status) || "setup"}".`,
+          title: text(`${normalizeText(currentState.title)} regressed`, `伏笔“${normalizeText(currentState.title)}”的状态出现回退`),
+          summary: text(`Foreshadow "${normalizeText(currentState.title)}" moved from "${normalizeText(previousState.status) || "resolved"}" back to "${normalizeText(currentState.status) || "setup"}".`, `伏笔“${normalizeText(currentState.title)}”的状态退回较早阶段，请核对是否与已写内容一致。`),
           severity: "high",
           evidence: [
-            previousState.summary ? `Previous foreshadow: ${normalizeText(previousState.summary)}` : "",
-            currentState.summary ? `Current foreshadow: ${normalizeText(currentState.summary)}` : "",
+            previousState.summary ? text(`Previous foreshadow: ${normalizeText(previousState.summary)}`, `此前伏笔情况：${normalizeText(previousState.summary)}`) : "",
+            currentState.summary ? text(`Current foreshadow: ${normalizeText(currentState.summary)}`, `当前伏笔情况：${normalizeText(currentState.summary)}`) : "",
           ].filter(Boolean),
           affectedCharacterIds: [],
-          resolutionHint: "Do not reopen resolved foreshadowing unless the chapter explicitly creates a new thread.",
+          resolutionHint: text("Do not reopen resolved foreshadowing unless the chapter explicitly creates a new thread.", "已兑现的伏笔应保持收束；只有正文明确建立新线索时才重新展开。"),
         });
       }
     }
@@ -287,12 +289,12 @@ export function detectStateDiffConflicts(input: DetectStateDiffConflictsInput): 
         conflicts.set(setupMissingKey, {
           conflictKey: setupMissingKey,
           conflictType: "foreshadow_missing_setup",
-          title: `${normalizeText(currentState.title)} paid off without setup`,
-          summary: `Foreshadow "${normalizeText(currentState.title)}" looks like a payoff/resolution, but no prior setup state was found.`,
+          title: text(`${normalizeText(currentState.title)} paid off without setup`, `伏笔“${normalizeText(currentState.title)}”缺少此前铺垫`),
+          summary: text(`Foreshadow "${normalizeText(currentState.title)}" looks like a payoff/resolution, but no prior setup state was found.`, `伏笔“${normalizeText(currentState.title)}”已记录为兑现，但没有找到此前铺垫，请核对正文证据。`),
           severity: "high",
-          evidence: [currentState.summary ? `Current foreshadow: ${normalizeText(currentState.summary)}` : ""].filter(Boolean),
+          evidence: [currentState.summary ? text(`Current foreshadow: ${normalizeText(currentState.summary)}`, `当前伏笔情况：${normalizeText(currentState.summary)}`) : ""].filter(Boolean),
           affectedCharacterIds: [],
-          resolutionHint: "Either add the missing setup earlier, or downgrade the current state to setup/active until the payoff chapter arrives.",
+          resolutionHint: text("Either add the missing setup earlier, or downgrade the current state to setup/active until the payoff chapter arrives.", "请核对前文是否已有铺垫；若尚未到兑现章节，应修正伏笔状态，保留后续展开空间。"),
         });
       }
     }

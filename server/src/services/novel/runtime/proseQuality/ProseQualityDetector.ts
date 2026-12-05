@@ -173,7 +173,7 @@ function scanNegativeFlip(
     }
     addFinding({
       code: "prose_negative_flip",
-      severity: "high",
+      severity: "medium",
       line: segment.line,
       column: index + 1,
       message: "正文出现高频 AI 式否定翻转句，容易显得概念化、模板化。",
@@ -193,7 +193,7 @@ function scanDashOrEllipsis(
   }
   addFinding({
     code: "prose_dash_or_ellipsis",
-    severity: "high",
+    severity: "low",
     line: segment.line,
     column: match.index + 1,
     message: "正文使用破折号、省略号或双连字符，容易形成模型化停顿。",

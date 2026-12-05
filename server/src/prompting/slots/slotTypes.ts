@@ -1,8 +1,10 @@
+import type {UiMessage} from "@ai-novel/shared/types/api";
+import type {PromptSlotPresentation} from "@ai-novel/shared/promptUi";
 import type { PromptContextBlock } from "../core/promptTypes";
 
 export type PromptSlotKind = "replace" | "append" | "choice" | "toggle" | "token";
 
-interface SlotDefBase {
+interface SlotDefBase extends PromptSlotPresentation {
   key: string;
   label: string;
   description?: string;
@@ -25,6 +27,7 @@ export interface PromptSlotDefAppend extends SlotDefBase {
 }
 
 export interface PromptSlotDefChoiceOption {
+  labelUiMessage?: UiMessage;
   value: string;
   label: string;
   copy: string;

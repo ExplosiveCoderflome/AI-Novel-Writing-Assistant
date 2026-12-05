@@ -34,6 +34,35 @@ test("character rename preserves identity, author selections, source versions an
   async function finishOutbox(f) {await prisma.novelSideEffectJob.updateMany({where: {novelId: f.novelId}, data: {status: "succeeded"}});}
   const conflict = error => error.statusCode === 409;
   try {
+    await t.test("saved display metadata survives rereads without changing source text, warnings or replacement coordinates", async () => {
+      const f = await fixture("presentation");
+      const title = '{"kind":"character_rename_ui_v1","text":"作者自定义标题"}';
+      await prisma.character.create({data: {novelId: f.novelId, name: "林一然", role: "配角"}});
+      await prisma.chapter.create({data: {id: "presentation-chapter", novelId: f.novelId, title, order: 1, content: "林默见林一。"}});
+      const id = await scan(f);
+      const page = await read(f, id);
+      assert.deepEqual(page.operation.warningUiMessages.map(message => message.key),
+        ["characterRename:warningNameOverlap", "characterRename:warningExistingText"]);
+      assert.equal(page.operation.warningUiMessages[0].params.name, "林一然");
+      const item = page.items.find(item => item.field === "content");
+      assert.equal(item.title, `第 1 章 · ${title}`);
+      assert.deepEqual(item.titleUiMessage, {key: "characterRename:chapterResourceTitle", params: {order: 1, title}});
+      const raw = await prisma.characterRenameItem.findUniqueOrThrow({where: {id: item.id}});
+      assert.equal(raw.title, item.title);
+      assert.equal(raw.beforeText, "林默见林一。");
+      assert.deepEqual(JSON.parse(raw.occurrencesJson), item.occurrences);
+      assert.deepEqual(JSON.parse((await prisma.characterRenameOperation.findUniqueOrThrow({where: {id}})).warningsJson), page.operation.warnings);
+      // Historical and damaged optional metadata preserve the saved fallback text.
+      await prisma.characterRenameOperation.update({where: {id}, data: {warningUiMessagesJson: null, error: "历史中文诊断", errorUiMessageJson: "{bad-json"}});
+      await prisma.characterRenameItem.update({where: {id: item.id}, data: {titleUiMessageJson: null, error: "作者自定义诊断", errorUiMessageJson: '{"key":42}'}});
+      const historical = await read(f, id);
+      assert.equal(historical.operation.warningUiMessages, undefined);
+      assert.equal(historical.operation.error, "历史中文诊断");
+      assert.equal(historical.operation.errorUiMessage, undefined);
+      assert.equal(historical.items.find(row => row.id === item.id).title, raw.title);
+      assert.equal(historical.items.find(row => row.id === item.id).error, "作者自定义诊断");
+      assert.equal(historical.items.find(row => row.id === item.id).errorUiMessage, undefined);
+    });
     await t.test("full scan exceeds the former chapter and candidate limits, updates participants and other people, and retains evidence", async () => {
       const f = await fixture("all");
       await prisma.character.create({data: {id: "other", novelId: f.novelId, name: "老张", role: "配角", background: "林默的邻居"}});
@@ -96,6 +125,10 @@ test("character rename preserves identity, author selections, source versions an
       await prisma.chapter.update({where: {id: "conflict-2"}, data: {content: "林默重新核账。"}});
       await apply(f, id);
       assert.equal((await read(f, id)).operation.status, "completed_with_conflicts");
+      const skipped = (await read(f, id)).items.find(item => item.chapterId === "conflict-2" && item.field === "content");
+      assert.equal(skipped.errorUiMessage.key, "characterRename:proseChanged");
+      assert.equal(skipped.error, "本章正文或版本已有变化，已跳过。");
+      assert.equal((await prisma.characterRenameItem.findUniqueOrThrow({where: {id: skipped.id}})).error, skipped.error);
       await prisma.chapter.update({where: {id: "conflict-1"}, data: {content: "林一出门。"}});
       await revert(f, id);
       assert.equal((await prisma.chapter.findUniqueOrThrow({where: {id: "conflict-1"}})).content, "林一出门。");
@@ -130,10 +163,13 @@ test("character rename preserves identity, author selections, source versions an
       await assert.rejects(executeRename(interrupted, f.novelId, f.characterId, id, false, empty()), /simulated/);
       assert.equal((await read(f, id)).operation.status, "partial");
       assert.equal((await character(f)).name, "林一");
+      assert.equal((await read(f, id)).operation.errorUiMessage.key, "characterRename:interrupted");
       assert.equal(await prisma.chapter.count({where: {novelId: f.novelId, content: "林一值夜。"}}), 1);
       await assert.rejects(assertNoCharacterRename(prisma, f.novelId), conflict);
       await apply(f, id, {...empty(), excludedCategories: ["prose"]});
       assert.equal((await read(f, id)).operation.status, "completed");
+      assert.equal((await read(f, id)).operation.error, null);
+      assert.equal((await read(f, id)).operation.errorUiMessage, undefined);
       assert.equal(await prisma.chapter.count({where: {novelId: f.novelId, content: "林一值夜。"}}), 3);
     });
     await t.test("catalog and result pagination have no book-size truncation", async () => {
@@ -186,9 +222,43 @@ test("character rename preserves identity, author selections, source versions an
         const f = await fixture("indexes");
         await prisma.chapter.create({data: {id: "indexed-chapter", novelId: f.novelId, title: "账目", order: 1, content: "林默记账。"}});
         await apply(f, await scan(f));
-        assert.ok(await prisma.ragIndexJob.findFirst({where: {ownerType: "chapter", ownerId: "indexed-chapter", jobType: "upsert"}}));
-        assert.ok(await prisma.ragIndexJob.findFirst({where: {ownerType: "character", ownerId: f.characterId, jobType: "upsert"}}));
+        assert.equal(await prisma.ragIndexJob.count({where: {ownerType: "chapter", ownerId: "indexed-chapter", jobType: "upsert"}}), 1);
+        assert.equal(await prisma.ragIndexJob.count({where: {ownerType: "character", ownerId: f.characterId, jobType: "upsert"}}), 1);
+        assert.equal(await prisma.ragIndexJob.count({where: {ownerType: "novel", ownerId: f.novelId, jobType: "upsert"}}), 1);
+        await revert(f, (await prisma.characterRenameOperation.findFirstOrThrow({where: {novelId: f.novelId}})).id);
+        assert.equal(await prisma.ragIndexJob.count({where: {ownerType: "character", ownerId: f.characterId, jobType: "upsert"}}), 2,
+          "revert queues a second rebuild once, without duplicating the apply batch");
       } finally {ragConfig.enabled = enabled;}
+    });
+    await t.test("corrupt selection can still be reverted; corrupt aliases release the novel lock", async () => {
+      const f = await fixture("corrupt-json");
+      await prisma.chapter.create({data: {id: "corrupt-chapter", novelId: f.novelId, title: "夜班", order: 1, content: "林默记账。"}});
+      const id = await scan(f);
+      // Leave preview so claim cannot rewrite selectionJson from the apply request payload.
+      await prisma.characterRenameOperation.update({where: {id}, data: {status: "partial", selectionJson: "{not-json"}});
+      await assert.rejects(apply(f, id), error => conflict(error) && /确认选择已损坏/.test(error.message));
+      const afterApply = await prisma.characterRenameOperation.findUniqueOrThrow({where: {id}});
+      assert.equal(afterApply.status, "partial");
+      assert.equal(afterApply.activeNovelId, f.novelId, "corrupt selection keeps occupancy so the author can revert");
+      assert.equal(afterApply.errorUiMessageJson && JSON.parse(afterApply.errorUiMessageJson).key, "characterRename:selectionCorrupt");
+      await assert.rejects(assertNoCharacterRename(prisma, f.novelId), conflict);
+      await revert(f, id);
+      assert.equal((await prisma.characterRenameOperation.findUniqueOrThrow({where: {id}})).status, "reverted");
+      assert.equal((await character(f)).name, "林默");
+      await assertNoCharacterRename(prisma, f.novelId);
+
+      const blocked = await scan(f);
+      await apply(f, blocked);
+      await prisma.characterRenameOperation.update({where: {id: blocked}, data: {
+        oldAliasesJson: "{bad-aliases", activeNovelId: f.novelId,
+        status: "rolling_back", leaseOwner: null, leaseExpiresAt: null,
+      }});
+      await assert.rejects(revert(f, blocked), error => conflict(error) && /曾用名快照已损坏/.test(error.message));
+      const afterCorruptAliases = await prisma.characterRenameOperation.findUniqueOrThrow({where: {id: blocked}});
+      assert.equal(afterCorruptAliases.status, "rolling_back");
+      assert.equal(afterCorruptAliases.errorUiMessageJson && JSON.parse(afterCorruptAliases.errorUiMessageJson).key, "characterRename:aliasSnapshotCorrupt");
+      assert.equal(afterCorruptAliases.activeNovelId, null, "corrupt aliases that block revert release the book lock");
+      await assertNoCharacterRename(prisma, f.novelId);
     });
     await t.test("chapter exclusions are shared by live planning rows and the new version", async () => {
       const f = await fixture("exclusions");

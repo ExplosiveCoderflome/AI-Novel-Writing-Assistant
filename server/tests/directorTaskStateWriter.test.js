@@ -372,6 +372,6 @@ test("model retry override updates run state while preserving the launch contrac
 
   const saved = JSON.parse(task.seedPayloadJson);
   assert.equal(saved.model, initialLaunch.model);
-  assert.deepEqual(saved.directorInput, initialLaunch.directorInput);
+  assert.deepEqual(saved.directorInput, { ...initialLaunch.directorInput, writingLanguage: "zh-CN" });
   assert.deepEqual(saved.llmOverride, { model: "retry-model", temperature: 0.3 });
 });

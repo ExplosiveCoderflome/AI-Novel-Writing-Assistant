@@ -1,12 +1,14 @@
+import {localizeMessage,formatNumber} from "@/i18n";
+import {resourceStatusLabel,resourceFunctionLabel} from "./presentation/labels.ts";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { Character } from "@ai-novel/shared/types/novel";
 import type { CharacterResourceLedgerItem } from "@ai-novel/shared/types/characterResource";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   getResourceDisplayMode,
-  getResourceFunctionLabel,
-  getResourceStatusLabel,
-} from "./characterWorkspace.helpers";
+} from "./policy.ts";
 
 interface CharacterResourceTabProps {
   selectedCharacter: Character;
@@ -17,6 +19,7 @@ interface CharacterResourceTabProps {
 }
 
 export default function CharacterResourceTab(props: CharacterResourceTabProps) {
+  useUiTranslation("novelCharacterWorkspace");
   const {
     selectedCharacter,
     selectedCharacterResources,
@@ -34,8 +37,8 @@ export default function CharacterResourceTab(props: CharacterResourceTabProps) {
       <section className="rounded-xl border border-border/70 bg-muted/10 p-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="text-sm font-medium">关键资源</div>
-            <div className="mt-1 text-xs leading-5 text-muted-foreground">{resourceDisplayMode.helper}</div>
+            <div className="text-sm font-medium">{uiI18n.t("keyResources", {ns: "novelCharacterWorkspace"})}</div>
+            <div className="mt-1 text-xs leading-5 text-muted-foreground">{localizeMessage(resourceDisplayMode.helperUiMessage,resourceDisplayMode.helper)}</div>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -45,11 +48,11 @@ export default function CharacterResourceTab(props: CharacterResourceTabProps) {
               onClick={() => onBackfillCharacterResources?.()}
               disabled={isBackfillingCharacterResources || !onBackfillCharacterResources}
             >
-              {isBackfillingCharacterResources ? "回填中..." : "回填最近章节"}
+              {isBackfillingCharacterResources ? uiI18n.t("fillingInResources", {ns: "novelCharacterWorkspace"}) : uiI18n.t("fillInFromRecentChapters", {ns: "novelCharacterWorkspace"})}
             </Button>
-            <Badge variant="outline">{resourceDisplayMode.label}</Badge>
+            <Badge variant="outline">{localizeMessage(resourceDisplayMode.labelUiMessage,resourceDisplayMode.label)}</Badge>
             {pendingCharacterResourceCount > 0 ? (
-              <Badge variant="secondary">{pendingCharacterResourceCount} 条资源变更待确认</Badge>
+              <Badge variant="secondary"><UiText namespace="novelCharacterWorkspace" messageKey="resourceChangesAwaitingConfirmationPendingcharacterresourcecountNumber" values={{pendingCharacterResourceCount: (pendingCharacterResourceCount)}} /></Badge>
             ) : null}
           </div>
         </div>
@@ -62,28 +65,26 @@ export default function CharacterResourceTab(props: CharacterResourceTabProps) {
               <div className="flex flex-wrap items-center gap-2">
                 <div className="font-medium">{resource.name}</div>
                 <Badge variant={resource.status === "available" || resource.status === "borrowed" ? "default" : "outline"}>
-                  {getResourceStatusLabel(resource.status)}
+                  {resourceStatusLabel(resource.status)}
                 </Badge>
-                <Badge variant="secondary">{getResourceFunctionLabel(resource.narrativeFunction)}</Badge>
+                <Badge variant="secondary">{resourceFunctionLabel(resource.narrativeFunction)}</Badge>
               </div>
               <div className="mt-1 text-xs leading-5 text-muted-foreground">{resource.summary}</div>
               <div className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-                <div>持有者：{resource.holderCharacterName || selectedCharacter.name}</div>
-                <div>读者知情：{resource.readerKnows ? "知情" : "未公开"}</div>
+                <div><UiText namespace="novelCharacterWorkspace" messageKey="holderValue1" values={{value1: (resource.holderCharacterName || selectedCharacter.name)}} /></div>
+                <div><UiText namespace="novelCharacterWorkspace" messageKey="readerKnowledgeValue1" values={{value1: (resource.readerKnows ? uiI18n.t("knownToReaders", {ns: "novelCharacterWorkspace"}) : uiI18n.t("notRevealed", {ns: "novelCharacterWorkspace"}))}} /></div>
                 {resource.expectedUseEndChapterOrder ? (
-                  <div>使用窗口：第{resource.expectedUseStartChapterOrder ?? "?"}章至第{resource.expectedUseEndChapterOrder}章</div>
+                  <div><UiText namespace="novelCharacterWorkspace" messageKey="useWindowChaptersValue1ExpecteduseendchapterorderNumber" values={{value1: typeof resource.expectedUseStartChapterOrder==="number"?formatNumber(resource.expectedUseStartChapterOrder):"?", expectedUseEndChapterOrder: (resource.expectedUseEndChapterOrder)}} /></div>
                 ) : null}
                 {resource.constraints.length > 0 ? (
-                  <div>限制：{resource.constraints.slice(0, 2).join(" / ")}</div>
+                  <div><UiText namespace="novelCharacterWorkspace" messageKey="constraintsValue1" values={{value1: (resource.constraints.slice(0, 2).join(" / "))}} /></div>
                 ) : null}
               </div>
             </div>
           ))}
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-          关键道具、线索、身份凭证或底牌会在章节写作后沉淀到这里；临时角色只保留会影响后续章节的资源。
-        </div>
+        <div className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">{uiI18n.t("keyItemsCluesCredentialsAndHiddenAdvantagesAppearHere", {ns: "novelCharacterWorkspace"})}</div>
       )}
     </div>
   );

@@ -1,3 +1,6 @@
+import { formatNumber } from "@/i18n";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import { Eye, FlaskConical, RotateCcw, Save, ShieldCheck } from "lucide-react";
 import type { PromptCatalogItem } from "@/api/promptWorkbench";
@@ -36,6 +39,7 @@ interface PromptRunBarProps {
 }
 
 export function PromptRunBar(props: PromptRunBarProps) {
+  useUiTranslation("promptWorkbench");
   const {
     dirtyCount,
     estimatedTokens,
@@ -49,14 +53,14 @@ export function PromptRunBar(props: PromptRunBarProps) {
     onRunTest,
     onSave,
     officialVersionDisabled,
-    officialVersionLabel = "官方版本",
+    officialVersionLabel = uiI18n.t("presentation.officialVersion", {ns: "promptWorkbench"}),
     previewDisabled,
     prompt,
     resetDisabled,
     saveDisabled,
     saveError,
-    saveLabel = "保存覆盖",
-    savePendingLabel = "保存中...",
+    saveLabel = uiI18n.t("presentation.saveOverrides", {ns: "promptWorkbench"}),
+    savePendingLabel = uiI18n.t("presentation.saving", {ns: "promptWorkbench"}),
     testLlm,
     onTestLlmChange,
     testRunDisabled,
@@ -77,9 +81,8 @@ export function PromptRunBar(props: PromptRunBarProps) {
           <div aria-live="polite">
             <p className="text-xs text-muted-foreground">{props.scopeHint}</p>
             <p className={cn("mt-1 text-sm", saveError ? "text-destructive" : dirtyCount > 0 ? "text-warning" : "text-muted-foreground")}>
-              {saveError ? "保存失败" : isSavePending ? "保存中…" : dirtyCount > 0 ? `${dirtyCount} 项修改待保存` : isSaveSuccess ? "保存成功" : "无未保存修改"}
-              {estimatedTokens !== null ? <span className="ml-3 text-xs text-muted-foreground" title={`上下文预算 ${maxBudget ?? "未限制"}`}>
-                预览约 {estimatedTokens} tokens</span> : null}
+              {saveError ? uiI18n.t("saveFailed", {ns: "promptWorkbench"}) : isSavePending ? uiI18n.t("savingEllipsis", {ns: "promptWorkbench"}) : dirtyCount > 0 ? uiI18n.t("presentation.dirtyCount", {ns: "promptWorkbench", count: dirtyCount, quantity: formatNumber(dirtyCount)}) : isSaveSuccess ? uiI18n.t("saved", {ns: "promptWorkbench"}) : uiI18n.t("noUnsavedChanges", {ns: "promptWorkbench"})}
+              {estimatedTokens !== null ? <span className="ml-3 text-xs text-muted-foreground" title={uiI18n.t("contextBudget", {ns: "promptWorkbench", value1: (maxBudget == null ? uiI18n.t("unlimited", {ns: "promptWorkbench"}) : formatNumber(maxBudget))})}><UiText namespace="promptWorkbench" messageKey="presentation.previewTokenCount" count={estimatedTokens} values={{quantity: formatNumber(estimatedTokens)}} /></span> : null}
             </p>
           </div>
           {saveError ? <div className="text-xs text-destructive">{saveError}</div> : null}
@@ -104,7 +107,7 @@ export function PromptRunBar(props: PromptRunBarProps) {
             className="text-muted-foreground"
           >
             <Eye className="mr-2 h-4 w-4" />
-            {isPreviewPending ? "预览中..." : "预览提示词"}
+            {isPreviewPending ? uiI18n.t("generatingPreview", {ns: "promptWorkbench"}) : uiI18n.t("previewPrompt", {ns: "promptWorkbench"})}
           </Button> : null}
           <Button
             type="button"
@@ -114,7 +117,7 @@ export function PromptRunBar(props: PromptRunBarProps) {
             className="text-foreground shadow-none"
           >
             <FlaskConical className="mr-2 h-4 w-4" />
-            {isTestRunPending ? "试写中..." : writingLab ? "试写效果" : "测试效果"}
+            {isTestRunPending ? uiI18n.t("testing", {ns: "promptWorkbench"}) : writingLab ? uiI18n.t("tryWriting", {ns: "promptWorkbench"}) : uiI18n.t("testResults", {ns: "promptWorkbench"})}
           </Button>
           <Button
             type="button"
@@ -133,23 +136,20 @@ export function PromptRunBar(props: PromptRunBarProps) {
             className="text-muted-foreground hover:bg-info/10 hover:text-info"
           >
             <RotateCcw className="mr-2 h-4 w-4" />
-            放弃修改
-          </Button>
+            {uiI18n.t("discardChanges", {ns: "promptWorkbench"})}</Button>
         </div>
       </div>
       <Dialog open={testDialogOpen} onOpenChange={setTestDialogOpen}>
         <AppDialogContent
-          title={writingLab ? "试写效果" : "测试效果"}
+          title={writingLab ? uiI18n.t("tryWriting", {ns: "promptWorkbench"}) : uiI18n.t("testResults", {ns: "promptWorkbench"})}
           description={props.usesSample
-            ? "使用示例内容和当前草稿测试效果，不会改动小说正文。"
-            : "使用所选小说、章节和当前草稿测试效果，不会改动章节正文。"}
+            ? uiI18n.t("testTheCurrentDraftWithSampleContentWithoutEditing", {ns: "promptWorkbench"})
+            : uiI18n.t("testTheCurrentDraftWithTheSelectedNovelAnd", {ns: "promptWorkbench"})}
           className="prompt-workbench-theme max-w-2xl"
           bodyClassName="bg-card"
           footer={(
             <>
-              <Button type="button" variant="ghost" onClick={() => setTestDialogOpen(false)}>
-                取消
-              </Button>
+              <Button type="button" variant="ghost" onClick={() => setTestDialogOpen(false)}>{uiI18n.t("cancelAction", {ns: "promptWorkbench"})}</Button>
               <Button
                 type="button"
                 onClick={handleStartTestRun}
@@ -157,7 +157,7 @@ export function PromptRunBar(props: PromptRunBarProps) {
                 className="bg-primary text-primary-foreground hover:bg-primary/90"
               >
                 <FlaskConical className="mr-2 h-4 w-4" />
-                {isTestRunPending ? "试写中..." : writingLab ? "开始试写" : "开始测试"}
+                {isTestRunPending ? uiI18n.t("testing", {ns: "promptWorkbench"}) : writingLab ? uiI18n.t("writeASample", {ns: "promptWorkbench"}) : uiI18n.t("startTest", {ns: "promptWorkbench"})}
               </Button>
             </>
           )}
@@ -173,8 +173,8 @@ export function PromptRunBar(props: PromptRunBarProps) {
             </div>
             <div className="rounded-md bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning">
               {writingLab
-                ? "试写会调用真实模型并消耗额度，结果仅用于比较模板效果，不会保存为章节正文。"
-                : "测试产出会调用真实模型并消耗额度；结果只用于调试，不会保存为章节正文。"}
+                ? uiI18n.t("theWritingTestUsesARealModelAndConsumes", {ns: "promptWorkbench"})
+                : uiI18n.t("theTestUsesARealModelAndConsumesUsage", {ns: "promptWorkbench"})}
             </div>
           </div>
         </AppDialogContent>

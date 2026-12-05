@@ -2,6 +2,7 @@ import {invocationPayloadStore, decodeUsageCursor, InvocationUsageQueryService, 
 import {formatModelError} from "@ai-novel/shared/errors";
 import {prisma} from "../../db/prisma";
 import {characterAppearanceService,initialCharacterScheduleService} from "../../services/novel/characters/appearances";
+import {worldMapLayoutEnrichmentService} from "../../services/world/worldMapLayoutEnrichment";
 import {createDirectorNextServices, type DirectorNextServices} from "../../modules/director";
 import {LegacyRunProjection} from "../../modules/director/http";
 import {createDirectorProductionOptions} from "./productionComposition";
@@ -46,13 +47,20 @@ export function getDirectorProductionServices(): DirectorNextServices {
     services.http.readCharacterAppearances = (novelId, characterId) => characterAppearanceService.read(novelId, characterId);
     services.http.readNovelCharacterAppearances = novelId => characterAppearanceService.readNovel(novelId);
     services.http.fillInitialCharacterSchedule = (novelId,input) => initialCharacterScheduleService.fill(novelId,input);
+    services.http.enrichWorldMapLayout = (novelId,input) => worldMapLayoutEnrichmentService.enrich(novelId,input as {provider:import("@ai-novel/shared/types/llm").LLMProvider;model:string});
     services.http.readCharacterCandidates = runId => directorCharacterCandidates.read(runId);
     services.http.resolveCharacterCandidates = (runId, input) => directorCharacterCandidates.resolve(runId, input);
     services.http.readLedgers = readDirectorLedgers;
     services.http.readCurrentRunId = async novelId => {
       const identity = await assertNovelDirectorVersion(novelId, "v2");
-      const runs = await prisma.directorNextRun.findMany({where: {novelId}, orderBy: {createdAt: "desc"}, select: {id: true, contractJson: true}});
-      return runs.find(run => readRunExecutionEpoch(run.contractJson) === identity.epoch)?.id ?? null;
+      const runs = await prisma.directorNextRun.findMany({
+        where: {novelId},
+        orderBy: [{createdAt: "desc"}, {id: "desc"}],
+        select: {id: true, contractJson: true, control: {select: {status: true}}},
+      });
+      const currentEpochRuns = runs.filter(run => readRunExecutionEpoch(run.contractJson) === identity.epoch);
+      const activeRun = currentEpochRuns.find(run => run.control && ["queued", "running", "waiting_gate", "paused"].includes(run.control.status));
+      return activeRun?.id ?? currentEpochRuns[0]?.id ?? null;
     };
     services.http.observeGeneration = (novelId, listener) => chapterGenerationFeed.subscribe(novelId, listener);
     services.http.legacyProjection = new LegacyRunProjection({list: input => prisma.novelWorkflowTask.findMany({

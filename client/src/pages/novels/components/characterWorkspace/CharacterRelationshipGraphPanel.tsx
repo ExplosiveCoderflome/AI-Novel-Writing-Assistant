@@ -1,5 +1,7 @@
+import { localizeMessage, formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { castRoleLabel } from "./presentation/labels.ts";
+import UiText from "@/components/i18n/LocalizedText";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import {
   Background,
   BaseEdge,
@@ -24,25 +26,23 @@ import {
   type ReactFlowInstance,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { AlertTriangle, GitBranch, ListRestart, Network, RadioTower, Sparkles, UsersRound } from "lucide-react";
-import type { CharacterRelation } from "@ai-novel/shared/types/novel";
-import type { CharacterRelationStage } from "@ai-novel/shared/types/characterDynamics";
+import { AlertTriangle, GitBranch, ListRestart, Network, RadioTower, Search, Sparkles } from "lucide-react";
 import FullscreenView from "@/components/common/FullscreenView";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { getCastRoleLabel, isProtagonistCharacter } from "../characterAssetWorkspace.helpers";
+import { isProtagonistCharacter } from "./domain/identity";
 import type {
   RelationshipGraphEdge,
   RelationshipGraphCharacter,
   RelationshipGraphMode,
   RelationshipGraphModel,
-  RelationshipGraphNode,
 } from "./characterRelationshipGraphModel";
 import { CARD_WIDTH, CARD_HEIGHT } from "./relationshipGraph/orderedLayout";
 import { isSettledMove, syncCanvasNodes, type RelationshipFlowNode } from "./relationshipGraph/canvasNodes";
 import { useRelationshipLayout } from "./relationshipGraph/useRelationshipLayout";
 import { gutterPath, relationshipRoute, type EdgeRoute } from "./relationshipGraph/edgeRouting";
+import { RelationshipDetailPanel } from "./relationshipGraph/RelationshipDetailPanel";
 
 interface CharacterRelationshipGraphPanelProps {
   novelId: string | null;
@@ -51,6 +51,8 @@ interface CharacterRelationshipGraphPanelProps {
   onModeChange: (mode: RelationshipGraphMode) => void;
   selectedCharacterId: string;
   onSelectedCharacterChange: (id: string) => void;
+  onOpenCharacter?: (id: string) => void;
+  compactHeader?: boolean;
   isLoading?: boolean;
 }
 
@@ -58,6 +60,9 @@ interface RelationshipEdgeData extends Record<string, unknown> {
   graphEdge: RelationshipGraphEdge;
   route: EdgeRoute;
   highlighted: boolean;
+  dimmed: boolean;
+  labelVisible: boolean;
+  onSelect: (id: string) => void;
 }
 
 type RelationshipFlowEdge = Edge<RelationshipEdgeData, "relationshipEdge">;
@@ -91,16 +96,65 @@ const MODE_OPTIONS: Array<{
   label: string;
   icon: typeof Network;
 }> = [
-  { value: "all", label: "全部关系", icon: Network },
-  { value: "current", label: "当前角色", icon: RadioTower },
-  { value: "tension", label: "高张力", icon: AlertTriangle },
-  { value: "dynamic", label: "动态阶段", icon: GitBranch },
+  { value: "all", get label(){return uiI18n.t("presentation.allRelationships", {ns: "novelCharacterWorkspace"});}, icon: Network },
+  { value: "current", get label(){return uiI18n.t("presentation.selectedCharacter", {ns: "novelCharacterWorkspace"});}, icon: RadioTower },
+  { value: "tension", get label(){return uiI18n.t("presentation.highTension", {ns: "novelCharacterWorkspace"});}, icon: AlertTriangle },
+  { value: "dynamic", get label(){return uiI18n.t("presentation.dynamicStages", {ns: "novelCharacterWorkspace"});}, icon: GitBranch },
 ];
 
+type Rect = { x: number; y: number; width: number; height: number };
+
+function rectOverlaps(a: Rect, b: Rect, gap = 6): boolean {
+  return a.x < b.x + b.width + gap && a.x + a.width + gap > b.x && a.y < b.y + b.height + gap && a.y + a.height + gap > b.y;
+}
+
+function computeVisibleEdgeLabels(
+  edges: RelationshipGraphEdge[],
+  positions: Map<string, { x: number; y: number }>,
+): Set<string> {
+  const obstacles: Rect[] = [...positions.values()].map((pt) => ({
+    x: pt.x - CARD_WIDTH / 2,
+    y: pt.y - CARD_HEIGHT / 2,
+    width: CARD_WIDTH,
+    height: CARD_HEIGHT,
+  }));
+  const visible = new Set<string>();
+  for (const edge of edges) {
+    const source = positions.get(edge.source);
+    const target = positions.get(edge.target);
+    if (!source || !target) continue;
+    const width = Math.max(52, Math.min(126, (edge.label?.length ?? 2) * 11 + 26));
+    const rect: Rect = {
+      x: (source.x + target.x) / 2 - width / 2,
+      y: (source.y + target.y) / 2 - 12,
+      width,
+      height: 24,
+    };
+    if (obstacles.some((box) => rectOverlaps(rect, box, 8))) continue;
+    visible.add(edge.id);
+    obstacles.push(rect);
+  }
+  return visible;
+}
+
 export default function CharacterRelationshipGraphPanel(props: CharacterRelationshipGraphPanelProps) {
-  const { novelId, model, mode, onModeChange, selectedCharacterId, onSelectedCharacterChange, isLoading = false } = props;
+  const { t } = useUiTranslation("novelCharacterWorkspace");
+  const {
+    novelId,
+    model,
+    mode,
+    onModeChange,
+    selectedCharacterId,
+    onSelectedCharacterChange,
+    onOpenCharacter,
+    compactHeader = false,
+    isLoading = false,
+  } = props;
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [userFocused, setUserFocused] = useState(false);
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
   const scope = mode === "current" ? `current:${selectedCharacterId}` : mode;
   const { positions, move, reset } = useRelationshipLayout(novelId, scope);
   const previousCharacter = useRef(selectedCharacterId);
@@ -109,44 +163,108 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
   useEffect(() => {
     const changedCharacter = previousCharacter.current !== selectedCharacterId;
     previousCharacter.current = selectedCharacterId;
-    setSelection(current => {
-      if (!changedCharacter && current && (current.type === "node" ? model.nodes : model.edges).some(item => item.id === current.id)) return current;
-      if (model.nodes.some(node => node.id === selectedCharacterId)) return { type: "node", id: selectedCharacterId };
+    setSelection((current) => {
+      if (!changedCharacter && current && (current.type === "node" ? model.nodes : model.edges).some((item) => item.id === current.id)) return current;
+      if (model.nodes.some((node) => node.id === selectedCharacterId)) return { type: "node", id: selectedCharacterId };
       if (model.edges[0]) return { type: "edge", id: model.edges[0].id };
       return model.nodes[0] ? { type: "node", id: model.nodes[0].id } : null;
     });
   }, [model.edges, model.nodes, selectedCharacterId]);
 
-  const restingPositions = useMemo(() => new Map(model.nodes.map(item => [
+  const restingPositions = useMemo(() => new Map(model.nodes.map((item) => [
     item.id, positions.get(item.id) ?? { x: item.x, y: item.y },
   ])), [model.nodes, positions]);
 
-  const flowNodes = useMemo<RelationshipFlowNode[]>(
-    () => model.nodes.map((item) => ({
-      id: item.id,
-      type: "characterNode",
-      position: restingPositions.get(item.id)!,
-      data: { graphNode: item },
-      draggable: true,
-      selectable: true,
-      selected: selection?.type === "node" && selection.id === item.id,
-      focusable: true,
-      zIndex: item.isSelected ? 20 : 10,
-      width: CARD_WIDTH,
-      height: CARD_HEIGHT,
-    })),
-    [model.nodes, restingPositions, selection],
-  );
-
   useEffect(() => {
     setHoveredEdge(null);
+    setHoveredNodeId(null);
   }, [novelId, scope]);
 
-  const activeEdgeId = hoveredEdge ?? (selection?.type === "edge" ? selection.id : null);
-  const flowEdges = useMemo<RelationshipFlowEdge[]>(() => {
-    return model.edges.map(item => {
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const matchedNodeIds = useMemo(() => {
+    if (!trimmedQuery) return null;
+    return new Set(
+      model.nodes
+        .filter((node) => node.character.name.toLowerCase().includes(trimmedQuery)
+          || (node.character.role ?? "").toLowerCase().includes(trimmedQuery))
+        .map((node) => node.id),
+    );
+  }, [model.nodes, trimmedQuery]);
+
+  const focusNodeId = hoveredNodeId ?? (userFocused && selection?.type === "node" ? selection.id : null);
+  const focusEdgeId = hoveredEdge ?? (userFocused && selection?.type === "edge" ? selection.id : null);
+
+  const { highlightedNodeIds, highlightedEdgeIds, hasHighlight } = useMemo(() => {
+    const nSet = new Set<string>();
+    const eSet = new Set<string>();
+    if (matchedNodeIds) {
+      for (const id of matchedNodeIds) nSet.add(id);
+      for (const edge of model.edges) {
+        if (matchedNodeIds.has(edge.source) || matchedNodeIds.has(edge.target)) {
+          eSet.add(edge.id);
+        }
+      }
+      return { highlightedNodeIds: nSet, highlightedEdgeIds: eSet, hasHighlight: true };
+    }
+    if (focusEdgeId) {
+      const edge = model.edges.find((item) => item.id === focusEdgeId);
+      if (edge) {
+        eSet.add(edge.id);
+        nSet.add(edge.source);
+        nSet.add(edge.target);
+        return { highlightedNodeIds: nSet, highlightedEdgeIds: eSet, hasHighlight: true };
+      }
+    }
+    if (focusNodeId) {
+      nSet.add(focusNodeId);
+      for (const edge of model.edges) {
+        if (edge.source === focusNodeId || edge.target === focusNodeId) {
+          eSet.add(edge.id);
+          nSet.add(edge.source);
+          nSet.add(edge.target);
+        }
+      }
+      return { highlightedNodeIds: nSet, highlightedEdgeIds: eSet, hasHighlight: true };
+    }
+    return { highlightedNodeIds: nSet, highlightedEdgeIds: eSet, hasHighlight: false };
+  }, [focusEdgeId, focusNodeId, matchedNodeIds, model.edges]);
+
+  const visibleLabelIds = useMemo(
+    () => computeVisibleEdgeLabels(model.edges, restingPositions),
+    [model.edges, restingPositions],
+  );
+
+  const selectEdgeById = useCallback((id: string) => {
+    setSelection({ type: "edge", id });
+    setUserFocused(true);
+  }, []);
+
+  const flowNodes = useMemo<RelationshipFlowNode[]>(
+    () => model.nodes.map((item) => {
+      const highlighted = highlightedNodeIds.has(item.id);
+      const dimmed = hasHighlight && !highlighted;
+      return {
+        id: item.id,
+        type: "characterNode",
+        position: restingPositions.get(item.id)!,
+        data: { graphNode: item, highlighted, dimmed },
+        draggable: true,
+        selectable: true,
+        selected: selection?.type === "node" && selection.id === item.id,
+        focusable: true,
+        zIndex: highlighted || item.isSelected ? 20 : 10,
+        width: CARD_WIDTH,
+        height: CARD_HEIGHT,
+      };
+    }),
+    [hasHighlight, highlightedNodeIds, model.nodes, restingPositions, selection],
+  );
+
+  const routedEdges = useMemo(() => {
+    return model.edges.map((item) => {
       const route = relationshipRoute(restingPositions.get(item.source)!, restingPositions.get(item.target)!, mode === "current" && Boolean(selectedCharacterId));
-      const highlighted = item.id === activeEdgeId;
+      const highlighted = highlightedEdgeIds.has(item.id) || (selection?.type === "edge" && selection.id === item.id);
+      const dimmed = hasHighlight && !highlightedEdgeIds.has(item.id);
       return {
         id: item.id,
         type: "relationshipEdge",
@@ -154,21 +272,39 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
         target: item.target,
         sourceHandle: `source-${route.source}`,
         targetHandle: `target-${route.target}`,
-        ariaLabel: `${item.sourceName} → ${item.targetName}：${item.label}`,
-        data: { graphEdge: item, route, highlighted },
+        data: {
+          graphEdge: item,
+          route,
+          highlighted,
+          dimmed,
+          labelVisible: visibleLabelIds.has(item.id),
+          onSelect: selectEdgeById,
+        },
         animated: item.isDynamic,
         markerEnd: {
           type: MarkerType.ArrowClosed,
           color: getEdgeTone(item).stroke,
-          width: 18,
-          height: 18,
+          width: 16,
+          height: 16,
         },
         selectable: true,
         focusable: true,
-        zIndex: highlighted ? 2 : 1,
-      };
+        zIndex: highlighted ? 12 : 1,
+      } satisfies RelationshipFlowEdge;
     });
-  }, [model.edges, restingPositions, activeEdgeId, mode, selectedCharacterId]);
+  }, [hasHighlight, highlightedEdgeIds, model.edges, restingPositions, mode, selectEdgeById, selectedCharacterId, selection, visibleLabelIds]);
+
+  const flowEdges = useMemo(() => routedEdges.map((edge) => {
+    const item = edge.data.graphEdge;
+    return {
+      ...edge,
+      ariaLabel: t("presentation.graphConnection", {
+        source: localizeMessage(item.uiMessages?.sourceName, item.sourceName),
+        target: localizeMessage(item.uiMessages?.targetName, item.targetName),
+        label: localizeMessage(item.uiMessages?.label, item.label),
+      }),
+    };
+  }), [routedEdges, t]);
 
   const selectedNode = selection?.type === "node"
     ? model.nodes.find((node) => node.id === selection.id) ?? null
@@ -177,8 +313,19 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
     ? model.edges.find((edge) => edge.id === selection.id) ?? null
     : null;
 
+  const focusNodeAndPan = useCallback((id: string) => {
+    setSelection({ type: "node", id });
+    setUserFocused(true);
+    onSelectedCharacterChange(id);
+    const point = restingPositions.get(id);
+    if (point && canvas.current) {
+      void canvas.current.setCenter(point.x, point.y, { zoom: Math.max(canvas.current.getZoom(), 0.9), duration: 240 });
+    }
+  }, [onSelectedCharacterChange, restingPositions]);
+
   const handleNodeClick: NodeMouseHandler<RelationshipFlowNode> = (_, node) => {
     setSelection({ type: "node", id: node.id });
+    setUserFocused(true);
     onSelectedCharacterChange(node.id);
   };
 
@@ -186,6 +333,7 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
     for (const change of changes) {
       if (change.type === "select" && change.selected) {
         setSelection({ type: "node", id: change.id });
+        setUserFocused(true);
       }
     }
     const moves = changes.filter(isSettledMove);
@@ -193,50 +341,75 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
   }, [move]);
 
   const handleEdgeClick: EdgeMouseHandler<RelationshipFlowEdge> = (_, edge) => {
-    setSelection({ type: "edge", id: edge.id });
+    selectEdgeById(edge.id);
+  };
+
+  const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter" && matchedNodeIds && matchedNodeIds.size > 0) {
+      const firstId = [...matchedNodeIds][0];
+      focusNodeAndPan(firstId);
+    } else if (event.key === "Escape") {
+      setSearchQuery("");
+    }
   };
 
   return (
     <FullscreenView
-      title="角色关系网"
+      title={compactHeader ? "" : uiI18n.t("characterRelationshipGraph", {ns: "novelCharacterWorkspace"})}
       description={positions.size
-        ? "点击连线查看关系详情。点「恢复自动排列」可重排当前视图。"
-        : mode === "current" && selectedCharacterId ? "查看当前角色与其他人的直接关系。" : "按角色定位分排，同组按姓名排序。点击连线查看关系详情。"}
+        ? t("presentation.graphMovedHint")
+        : t(mode === "current" && selectedCharacterId ? "presentation.graphCurrentHint" : "presentation.graphOrderedHint")}
       meta={(
-        <>
-          <Badge variant="outline">{model.nodes.length} 个角色</Badge>
-          <Badge variant="outline">{model.totalEdgeCount} 条关系</Badge>
-          {model.dynamicEdgeCount > 0 ? <Badge variant="secondary">{model.dynamicEdgeCount} 条动态阶段</Badge> : null}
-        </>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center rounded-full bg-muted/55 px-2.5 py-0.5 text-xs font-medium text-foreground/85"><UiText namespace="novelCharacterWorkspace" messageKey="charactersLengthNumber" values={{length: (model.nodes.length)}} /></span>
+          <span className="inline-flex items-center rounded-full bg-muted/55 px-2.5 py-0.5 text-xs font-medium text-foreground/85"><UiText namespace="novelCharacterWorkspace" messageKey="relationshipsTotaledgecountNumber" values={{totalEdgeCount: (model.totalEdgeCount)}} /></span>
+          {model.dynamicEdgeCount > 0 ? <span className="inline-flex items-center rounded-full bg-sky-500/12 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300"><UiText namespace="novelCharacterWorkspace" messageKey="dynamicStagesDynamicedgecountNumber" values={{dynamicEdgeCount: (model.dynamicEdgeCount)}} /></span> : null}
+        </div>
       )}
-      actions={MODE_OPTIONS.map((option) => {
-        const Icon = option.icon;
-        return (
-          <Button
-            key={option.value}
-            type="button"
-            size="sm"
-            variant={mode === option.value ? "default" : "outline"}
-            onClick={() => onModeChange(option.value)}
-            className="gap-1.5"
-          >
-            <Icon className="h-3.5 w-3.5" />
-            {option.label}
-          </Button>
-        );
-      })}
-      toggleLabel="全屏查看"
-      exitLabel="退出全屏"
-      className="border-0 shadow-none"
-      columns={{ layoutId: "character-graph", gap: 0, right: { label: "调整人物关系详情宽度", initial: "var(--graph-details-width, 340px)", min: 188 } }}
-      bodyClassName="grid min-h-[560px] gap-0 xl:workspace-split"
-      fullscreenBodyClassName="h-full min-h-0 workspace-split [--graph-details-width:360px]"
+      actions={(
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              onKeyDown={handleSearchKeyDown}
+              placeholder={uiI18n.t("graphSearchPlaceholder", { ns: "novelCharacterWorkspace" })}
+              className="h-8 w-36 rounded-full pl-8 pr-3 text-xs sm:w-44"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1 rounded-full bg-muted/40 p-1">
+            {MODE_OPTIONS.map((option) => {
+              const Icon = option.icon;
+              return (
+                <Button
+                  key={option.value}
+                  type="button"
+                  size="sm"
+                  variant={mode === option.value ? "default" : "ghost"}
+                  onClick={() => onModeChange(option.value)}
+                  className="h-7 gap-1 rounded-full px-2.5 text-xs"
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {option.label}
+                </Button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      toggleLabel={uiI18n.t("presentation.viewFullScreen", {ns: "novelCharacterWorkspace"})}
+      exitLabel={uiI18n.t("presentation.exitFullScreen", {ns: "novelCharacterWorkspace"})}
+      className="overflow-hidden rounded-3xl border border-border/35 shadow-none"
+      headerClassName="bg-none px-4 py-3 sm:px-5"
+      columns={{ layoutId: "character-graph", gap: 0, right: { label: t("presentation.resizeGraphDetails"), initial: "var(--graph-details-width, 320px)", min: 200 } }}
+      bodyClassName="grid h-auto min-h-[420px] gap-0 xl:h-[clamp(440px,calc(100dvh-16.5rem),820px)] xl:workspace-split"
+      fullscreenBodyClassName="h-full min-h-0 workspace-split [--graph-details-width:340px]"
     >
-      <div className="h-full min-h-[520px] min-w-0 border-b border-border/60 bg-[radial-gradient(circle_at_20%_20%,rgba(14,165,233,0.08),transparent_28%),linear-gradient(180deg,hsl(var(--background))_0%,hsl(var(--muted)/0.24)_100%)] xl:border-b-0 xl:border-r">
+      <div className="flex h-full min-h-[380px] min-w-0 flex-col border-b border-border/40 bg-[radial-gradient(circle_at_35%_30%,hsl(var(--background))_0%,hsl(var(--muted)/0.32)_100%)] xl:border-b-0 xl:border-r">
+        <div className="relative min-h-[340px] flex-1">
           {isLoading ? (
-            <div className="flex h-full min-h-[520px] items-center justify-center text-sm text-muted-foreground">
-              正在读取角色关系网...
-            </div>
+            <div className="flex h-full min-h-[340px] items-center justify-center text-sm text-muted-foreground">{uiI18n.t("loadingCharacterRelationships", {ns: "novelCharacterWorkspace"})}</div>
           ) : flowNodes.length > 0 ? (
             <ReactFlow<RelationshipFlowNode, RelationshipFlowEdge>
               key={JSON.stringify([novelId, scope])}
@@ -245,18 +418,20 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
               onNodeClick={handleNodeClick}
+              onNodeMouseEnter={(_, node) => setHoveredNodeId(node.id)}
+              onNodeMouseLeave={() => setHoveredNodeId(null)}
               onNodesChange={handleNodesChange}
-              onPaneClick={() => setSelection(null)}
-              onKeyDown={event => { if (event.key === "Escape") setSelection(null); }}
+              onPaneClick={() => { setSelection(null); setUserFocused(false); }}
+              onKeyDown={(event) => { if (event.key === "Escape") { setSelection(null); setUserFocused(false); } }}
               onEdgeClick={handleEdgeClick}
               onEdgeMouseEnter={(_, edge) => setHoveredEdge(edge.id)}
               onEdgeMouseLeave={() => setHoveredEdge(null)}
-              onEdgesChange={changes => {
+              onEdgesChange={(changes) => {
                 for (const change of changes) {
-                  if (change.type === "select" && change.selected) setSelection({ type: "edge", id: change.id });
+                  if (change.type === "select" && change.selected) selectEdgeById(change.id);
                 }
               }}
-              onInit={instance => { canvas.current = instance; }}
+              onInit={(instance) => { canvas.current = instance; }}
               elevateEdgesOnSelect={false}
               nodesDraggable
               selectNodesOnDrag={false}
@@ -270,30 +445,32 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
               fitViewOptions={fitViewOptions}
               nodeOrigin={nodeOrigin}
               minZoom={0.35}
-              maxZoom={1.25}
+              maxZoom={1.35}
               panOnDrag
               panOnScroll
               zoomOnScroll
               zoomOnPinch
               zoomOnDoubleClick={false}
               proOptions={{ hideAttribution: true }}
+              ariaLabelConfig={{
+                "node.a11yDescription.keyboardDisabled": t("presentation.selectGraphNode"),
+                "edge.a11yDescription.default": t("presentation.selectGraphEdge"),
+                "node.a11yDescription.ariaLiveMessage": ({ x, y }) => t("presentation.graphNodeMoved", { x: formatNumber(x), y: formatNumber(y) }),
+                "controls.ariaLabel": t("presentation.graphControls"),
+                "controls.zoomIn.ariaLabel": t("presentation.zoomIn"),
+                "controls.zoomOut.ariaLabel": t("presentation.zoomOut"),
+                "controls.fitView.ariaLabel": t("presentation.fitGraph"),
+              }}
             >
               <CanvasNodeSync projected={flowNodes} />
               <Background color="hsl(var(--border))" gap={28} size={1} />
-              <Panel position="top-left" className="rounded-xl border border-border/70 bg-background/90 px-3 py-2 text-xs text-muted-foreground shadow-sm">
-                <div className="flex flex-wrap gap-3">
-                  <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-6 bg-slate-500" />普通关系</span>
-                  <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-6 bg-orange-500" />高张力</span>
-                  <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-6 border-t-2 border-dashed border-sky-600" />动态阶段</span>
-                </div>
-              </Panel>
               {mode === "current" && selectedCharacterId && !positions.size ? (
-                <Panel position="bottom-left" className="rounded-xl border border-border/70 bg-background/90 px-3 py-2 text-xs text-muted-foreground shadow-sm">
-                  当前角色在左侧，直接关系向右展开；点击连线查看关系细节。
+                <Panel position="bottom-left" className="rounded-xl border border-border/50 bg-background/90 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur-sm">
+                  {uiI18n.t("theSelectedCharacterAppearsOnTheLeftWithDirect", {ns: "novelCharacterWorkspace"})}
                 </Panel>
               ) : null}
               <Controls showInteractive={false} position="bottom-right">
-                <ControlButton title="恢复自动排列" aria-label="恢复自动排列" disabled={!positions.size}
+                <ControlButton title={t("presentation.resetGraphLayout")} aria-label={t("presentation.resetGraphLayout")} disabled={!positions.size}
                   onClick={() => {
                     reset();
                     requestAnimationFrame(() => { void canvas.current?.fitView(fitViewOptions); });
@@ -305,78 +482,89 @@ export default function CharacterRelationshipGraphPanel(props: CharacterRelation
           ) : (
             <EmptyGraphState />
           )}
+        </div>
+
+        {/* Bottom legend strip */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border/30 bg-background/80 px-4 py-2 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 rounded-full bg-slate-500" />{uiI18n.t("standardRelationship", {ns: "novelCharacterWorkspace"})}</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 rounded-full bg-orange-500" />{uiI18n.t("highTension", {ns: "novelCharacterWorkspace"})}</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 border-t-2 border-dashed border-sky-500" />{uiI18n.t("dynamicStages", {ns: "novelCharacterWorkspace"})}</span>
+          </div>
+          <span className="hidden sm:inline">{uiI18n.t("graphClickHint", { ns: "novelCharacterWorkspace" })}</span>
+        </div>
       </div>
+
       <RelationshipDetailPanel
         selectedNode={selectedNode}
         selectedEdge={selectedEdge}
-        selectedCharacterId={selectedCharacterId}
+        allEdges={model.edges}
+        onFocusNode={focusNodeAndPan}
+        onFocusEdge={selectEdgeById}
+        onOpenCharacter={onOpenCharacter}
       />
     </FullscreenView>
   );
 }
 
 function CharacterRelationshipNode(props: NodeProps<RelationshipFlowNode>) {
-  const { graphNode } = props.data;
+  useUiTranslation("novelCharacterWorkspace");
+  const { graphNode, highlighted, dimmed } = props.data;
   const character = graphNode.character;
   const isProtagonist = isProtagonistCharacter(character);
   const tone = getNodeTone(character);
-  const shortName = character.name.trim().slice(0, 2) || "角";
+  const shortName = character.name.trim().slice(0, 2) || uiI18n.t("presentation.unknownAvatar", {ns: "novelCharacterWorkspace"});
 
   return (
     <div
       className={cn(
-        "relative h-full w-full overflow-hidden rounded-2xl border px-3.5 pb-9 pt-3.5 shadow-sm transition",
+        "relative h-full w-full overflow-hidden rounded-2xl border px-3.5 pb-9 pt-3 shadow-sm transition-[opacity,box-shadow,border-color] duration-150",
         isProtagonist
-          ? "border-emerald-300 bg-[linear-gradient(135deg,#f0fdf4_0%,#ffffff_58%,#ecfeff_100%)] shadow-[0_18px_42px_rgba(16,185,129,0.18)]"
-          : "bg-background/95",
-        graphNode.isSelected
-          ? isProtagonist
-            ? "ring-2 ring-emerald-300/70"
-            : "border-primary shadow-md ring-2 ring-primary/15"
-          : !isProtagonist && "border-border/70",
+          ? "border-emerald-500/35 bg-emerald-500/[0.06] dark:bg-emerald-500/[0.11]"
+          : "border-border/60 bg-background/95",
+        (graphNode.isSelected || highlighted) && (isProtagonist
+          ? "border-emerald-500/60 shadow-md ring-2 ring-emerald-500/20"
+          : "border-primary/60 shadow-md ring-2 ring-primary/15"),
+        dimmed && "opacity-30",
       )}
     >
-      {isProtagonist ? (
-        <div aria-hidden className="absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,#10b981,#0ea5e9)]" />
-      ) : null}
-      {[Position.Top, Position.Right, Position.Bottom, Position.Left].map(position =>
-        (["target", "source"] as const).map(type =>
+      <div aria-hidden className={isProtagonist ? "absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-500 to-sky-500" : cn("absolute inset-y-2.5 left-0 w-1 rounded-r-full", tone.bar)} />
+      {[Position.Top, Position.Right, Position.Bottom, Position.Left].map((position) =>
+        (["target", "source"] as const).map((type) =>
           <Handle key={`${type}-${position}`} id={`${type}-${position}`} type={type} position={position}
             isConnectable={false} className="!h-2 !w-2 !border-0 !bg-transparent" />
         )
       )}
-      <div className="flex items-start gap-2">
+      <div className="flex items-start gap-2.5 pl-1">
         <div className={cn(
-          "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-sm font-semibold",
+          "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-semibold",
           tone.avatar,
         )}>
           {shortName}
         </div>
         <div className="min-w-0 flex-1">
-          <div className={cn("truncate text-sm font-semibold", isProtagonist && "text-emerald-950")}>{character.name}</div>
-          <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{character.role || getCastRoleLabel(character.castRole)}</div>
+          <div className="flex items-center gap-1.5">
+            <div className="truncate text-sm font-semibold text-foreground">{character.name}</div>
+            {isProtagonist ? (
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                <Sparkles className="h-2.5 w-2.5" />
+                {uiI18n.t("core", {ns: "novelCharacterWorkspace"})}
+              </span>
+            ) : null}
+          </div>
+          <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{character.role || castRoleLabel(character.castRole)}</div>
         </div>
-        {isProtagonist ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
-            <Sparkles className="h-2.5 w-2.5" />
-            核心
-          </span>
-        ) : null}
       </div>
-      <div className="mt-3 line-clamp-2 min-h-[36px] text-xs leading-[18px] text-muted-foreground">
-        {character.currentGoal || character.storyFunction || character.relationToProtagonist || "待补全角色目标"}
+      <div className="mt-2.5 line-clamp-2 min-h-[34px] pl-1 text-xs leading-[17px] text-muted-foreground">
+        {character.currentGoal || character.storyFunction || character.relationToProtagonist || uiI18n.t("characterGoalToBeCompleted", {ns: "novelCharacterWorkspace"})}
       </div>
-      <div className="absolute inset-x-3.5 bottom-2.5 flex flex-wrap gap-1.5">
+      <div className="absolute inset-x-3.5 bottom-2.5 flex flex-wrap gap-1.5 pl-1">
         <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium", tone.badge)}>
-          {isProtagonist ? "主角核心" : getCastRoleLabel(character.castRole)}
+          {isProtagonist ? uiI18n.t("protagonistCore", {ns: "novelCharacterWorkspace"}) : castRoleLabel(character.castRole)}
         </span>
-        <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
-          {graphNode.relationCount} 关系
-        </span>
+        <span className="rounded-full bg-muted/70 px-2 py-0.5 text-[10px] text-muted-foreground"><UiText namespace="novelCharacterWorkspace" messageKey="relationshipsRelationcountNumber" values={{relationCount: (graphNode.relationCount)}} /></span>
         {graphNode.dynamicCount > 0 ? (
-          <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] text-sky-700">
-            {graphNode.dynamicCount} 动态
-          </span>
+          <span className="rounded-full bg-sky-500/12 px-2 py-0.5 text-[10px] text-sky-700 dark:text-sky-300"><UiText namespace="novelCharacterWorkspace" messageKey="stagesDynamiccountNumber" values={{dynamicCount: (graphNode.dynamicCount)}} /></span>
         ) : null}
       </div>
     </div>
@@ -384,6 +572,7 @@ function CharacterRelationshipNode(props: NodeProps<RelationshipFlowNode>) {
 }
 
 function CharacterRelationshipEdge(props: EdgeProps) {
+  useUiTranslation("novelCharacterWorkspace");
   const data = props.data as RelationshipEdgeData | undefined;
   const graphEdge = data?.graphEdge;
   const route = data?.route;
@@ -391,158 +580,59 @@ function CharacterRelationshipEdge(props: EdgeProps) {
     ? gutterPath({x: props.sourceX, y: props.sourceY}, {x: props.targetX, y: props.targetY}, route)
     : route?.path === "step" ? getSmoothStepPath({ ...props, offset: 30 }) : getBezierPath(props);
   const tone = getEdgeTone(graphEdge);
+  const showLabel = Boolean(graphEdge && (data?.highlighted || data?.labelVisible));
 
   return (
     <>
       <BaseEdge
         path={edgePath}
         markerEnd={props.markerEnd}
+        interactionWidth={24}
         style={{
           stroke: tone.stroke,
-          strokeWidth: data?.highlighted ? 3 : 1.8,
+          strokeWidth: data?.highlighted ? 2.8 : 1.7,
           strokeDasharray: graphEdge?.isDynamic ? "7 5" : undefined,
-          opacity: data?.highlighted ? 1 : 0.72,
+          opacity: data?.dimmed ? 0.16 : data?.highlighted ? 1 : 0.68,
+          transition: "opacity 150ms ease, stroke-width 150ms ease",
         }}
       />
-      {graphEdge && data?.highlighted ? (
+      {showLabel && graphEdge ? (
         <EdgeLabelRenderer>
-          <div
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              data?.onSelect(graphEdge.id);
+            }}
             className={cn(
-              "nodrag nopan absolute max-w-[150px] truncate rounded-full border px-2.5 py-1 text-[11px] font-medium shadow-sm",
-              tone.label,
+              "nodrag nopan absolute inline-flex max-w-[136px] items-center gap-1.5 truncate rounded-full border bg-background/95 px-2.5 py-0.5 text-[11px] font-medium text-foreground/85 shadow-sm backdrop-blur-sm transition-all",
+              data?.highlighted ? "z-30 border-primary/40 text-foreground shadow" : "z-20 border-border/55 hover:border-primary/35",
+              data?.dimmed && "opacity-25",
             )}
             style={{
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
-              pointerEvents: "none",
+              pointerEvents: "all",
             }}
           >
-            {graphEdge.label}
-          </div>
+            <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: tone.stroke }} />
+            <span className="truncate">{localizeMessage(graphEdge.uiMessages?.label, graphEdge.label)}</span>
+          </button>
         </EdgeLabelRenderer>
       ) : null}
     </>
   );
 }
 
-function RelationshipDetailPanel(props: {
-  selectedNode: RelationshipGraphNode | null;
-  selectedEdge: RelationshipGraphEdge | null;
-  selectedCharacterId: string;
-}) {
-  const { selectedNode, selectedEdge } = props;
-
-  return (
-    <aside className="h-full min-h-0 overflow-y-auto bg-background p-4">
-      {selectedEdge ? (
-        <EdgeDetail edge={selectedEdge} />
-      ) : selectedNode ? (
-        <NodeDetail node={selectedNode} />
-      ) : (
-        <div className="flex h-full min-h-[320px] items-center justify-center rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-          点击角色或关系线查看详情。
-        </div>
-      )}
-    </aside>
-  );
-}
-
-function NodeDetail(props: { node: RelationshipGraphNode }) {
-  const { character } = props.node;
-  const isProtagonist = isProtagonistCharacter(character);
-
-  return (
-    <div className="space-y-4">
-      <div className={cn(
-        "rounded-2xl border border-border/70 bg-muted/10 p-4",
-        isProtagonist && "border-emerald-200 bg-[linear-gradient(135deg,#f0fdf4_0%,#ffffff_70%)]",
-      )}>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="text-base font-semibold">{character.name}</div>
-          <Badge variant="secondary">{getCastRoleLabel(character.castRole)}</Badge>
-          {isProtagonist ? <Badge className="border-emerald-200 bg-emerald-50 text-emerald-800" variant="outline">叙事核心</Badge> : null}
-        </div>
-        <div className="mt-2 text-sm leading-6 text-muted-foreground">{character.role || "未定义身份"}</div>
-      </div>
-      <DetailBlock title="当前目标" value={character.currentGoal} />
-      <DetailBlock title="当前状态" value={character.currentState} />
-      <DetailBlock title="故事作用" value={character.storyFunction} />
-      <DetailBlock title="与主角关系" value={character.relationToProtagonist} />
-      <div className="grid grid-cols-2 gap-2 text-xs">
-        <MiniStat icon={<UsersRound className="h-3.5 w-3.5" />} label="关系数" value={String(props.node.relationCount)} />
-        <MiniStat icon={<GitBranch className="h-3.5 w-3.5" />} label="动态阶段" value={String(props.node.dynamicCount)} />
-      </div>
-    </div>
-  );
-}
-
-function EdgeDetail(props: { edge: RelationshipGraphEdge }) {
-  const { edge } = props;
-  const relation = edge.staticRelation;
-  const currentStage = edge.dynamicStages.find((stage) => stage.isCurrent) ?? edge.dynamicStages[0] ?? null;
-
-  return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-border/70 bg-muted/10 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="text-base font-semibold">{edge.label}</div>
-          {edge.isDynamic ? <Badge variant="secondary">动态阶段</Badge> : null}
-          {edge.isHighTension ? <Badge variant="outline">高张力</Badge> : null}
-        </div>
-        <div className="mt-2 text-sm text-muted-foreground">
-          {getRelationNames(edge)}
-        </div>
-      </div>
-      <DetailBlock title="表层关系" value={relation?.surfaceRelation} />
-      <DetailBlock title="当前阶段" value={currentStage?.stageSummary ?? currentStage?.stageLabel} />
-      <DetailBlock title="隐藏张力" value={relation?.hiddenTension} />
-      <DetailBlock title="冲突来源" value={relation?.conflictSource} />
-      <DetailBlock title="秘密不对称" value={relation?.secretAsymmetry} />
-      <DetailBlock title="下一转折点" value={currentStage?.nextTurnPoint ?? relation?.nextTurnPoint} />
-      <div className="grid grid-cols-2 gap-2 text-xs">
-        <MiniStat icon={<Sparkles className="h-3.5 w-3.5" />} label="阶段数" value={String(edge.dynamicStages.length)} />
-        <MiniStat icon={<AlertTriangle className="h-3.5 w-3.5" />} label="风险" value={edge.isHighTension ? "高" : "普通"} />
-      </div>
-      {currentStage?.chapterOrder ? (
-        <div className="rounded-xl border border-border/70 bg-background p-3 text-xs text-muted-foreground">
-          最近推进：第 {currentStage.chapterOrder} 章
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function DetailBlock(props: { title: string; value?: string | null }) {
-  return (
-    <div className="rounded-xl border border-border/70 bg-background p-3">
-      <div className="text-xs font-medium text-muted-foreground">{props.title}</div>
-      <div className="mt-2 text-sm leading-6">{props.value || "待补全"}</div>
-    </div>
-  );
-}
-
-function MiniStat(props: { icon: ReactNode; label: string; value: string }) {
-  return (
-    <div className="rounded-xl border border-border/70 bg-background p-3">
-      <div className="flex items-center gap-1.5 text-muted-foreground">
-        {props.icon}
-        {props.label}
-      </div>
-      <div className="mt-1 text-sm font-semibold text-foreground">{props.value}</div>
-    </div>
-  );
-}
-
 function EmptyGraphState() {
+  useUiTranslation("novelCharacterWorkspace");
   return (
-    <div className="flex h-full min-h-[520px] items-center justify-center p-6">
-      <div className="max-w-md rounded-2xl border border-dashed bg-background/85 p-6 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+    <div className="flex h-full min-h-[360px] items-center justify-center p-6">
+      <div className="max-w-md rounded-2xl bg-muted/25 p-6 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-background/80 text-muted-foreground">
           <Network className="h-5 w-5" />
         </div>
-        <div className="mt-4 text-sm font-medium">关系网还没有可绘制内容</div>
-        <div className="mt-2 text-sm leading-6 text-muted-foreground">
-          先应用一套角色阵容，或完成几章后同步角色动态；系统会把表层关系、隐藏张力和动态阶段汇总到这里。
-        </div>
+        <div className="mt-4 text-sm font-medium">{uiI18n.t("noRelationshipsToDisplayYet", {ns: "novelCharacterWorkspace"})}</div>
+        <div className="mt-2 text-sm leading-6 text-muted-foreground">{uiI18n.t("applyACastOrSyncCharacterDevelopmentsAfterWriting", {ns: "novelCharacterWorkspace"})}</div>
       </div>
     </div>
   );
@@ -551,55 +641,46 @@ function EmptyGraphState() {
 function getNodeTone(character: RelationshipGraphCharacter) {
   if (isProtagonistCharacter(character)) {
     return {
-      avatar: "border-emerald-200 bg-emerald-50 text-emerald-800",
-      badge: "bg-emerald-50 text-emerald-700",
+      bar: "bg-emerald-500",
+      avatar: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+      badge: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
     };
   }
   if (character.castRole === "antagonist" || character.castRole === "pressure_source") {
     return {
-      avatar: "border-orange-200 bg-orange-50 text-orange-800",
-      badge: "bg-orange-50 text-orange-700",
+      bar: "bg-orange-500",
+      avatar: "bg-orange-500/15 text-orange-700 dark:text-orange-300",
+      badge: "bg-orange-500/12 text-orange-700 dark:text-orange-300",
     };
   }
   if (character.castRole === "ally" || character.castRole === "mentor") {
     return {
-      avatar: "border-sky-200 bg-sky-50 text-sky-800",
-      badge: "bg-sky-50 text-sky-700",
+      bar: "bg-sky-500",
+      avatar: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+      badge: "bg-sky-500/12 text-sky-700 dark:text-sky-300",
     };
   }
   if (character.castRole === "love_interest") {
     return {
-      avatar: "border-rose-200 bg-rose-50 text-rose-800",
-      badge: "bg-rose-50 text-rose-700",
+      bar: "bg-rose-500",
+      avatar: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
+      badge: "bg-rose-500/12 text-rose-700 dark:text-rose-300",
     };
   }
   return {
-    avatar: "border-slate-200 bg-slate-50 text-slate-800",
-    badge: "bg-slate-100 text-slate-700",
+    bar: "bg-slate-400",
+    avatar: "bg-muted text-foreground/80",
+    badge: "bg-muted/80 text-muted-foreground",
   };
 }
 
 function getEdgeTone(edge?: RelationshipGraphEdge) {
   if (edge?.isHighTension) {
-    return { stroke: "#f97316", label: "border-orange-200 bg-orange-50 text-orange-800" };
+    return { stroke: "#f97316" };
   }
   if (edge?.isDynamic) {
-    return { stroke: "#0284c7", label: "border-sky-200 bg-sky-50 text-sky-800" };
+    return { stroke: "#0284c7" };
   }
-  return { stroke: "#64748b", label: "border-slate-200 bg-white text-slate-700" };
+  return { stroke: "#64748b" };
 }
 
-function getRelationNames(edge: RelationshipGraphEdge): string {
-  if (edge.sourceName || edge.targetName) {
-    return `${edge.sourceName || "未知角色"} -> ${edge.targetName || "未知角色"}`;
-  }
-  const staticRelation = edge.staticRelation;
-  if (staticRelation?.sourceCharacterName || staticRelation?.targetCharacterName) {
-    return `${staticRelation.sourceCharacterName ?? "未知角色"} -> ${staticRelation.targetCharacterName ?? "未知角色"}`;
-  }
-  const stage = edge.dynamicStages[0];
-  if (stage) {
-    return `${stage.sourceCharacterName ?? "未知角色"} -> ${stage.targetCharacterName ?? "未知角色"}`;
-  }
-  return "角色关系";
-}

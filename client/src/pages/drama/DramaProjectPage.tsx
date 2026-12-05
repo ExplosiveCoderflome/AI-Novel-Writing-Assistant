@@ -1,3 +1,6 @@
+import type { ParseKeys } from "i18next";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, formatNumber } from "@/i18n";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -45,38 +48,18 @@ import { DramaNextStepPanel } from "@/pages/drama/components/DramaNextStepPanel"
 import { DramaQualityPanel } from "@/pages/drama/components/DramaQualityPanel";
 import { DramaSourcePanel } from "@/pages/drama/components/DramaSourcePanel";
 import { DramaVisualPanel } from "@/pages/drama/components/DramaVisualPanel";
-import { dramaTrackLabel } from "@/pages/drama/dramaDisplay";
+import { dramaProjectLabel, dramaTrackLabel } from "@/pages/drama/dramaDisplay";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 
-type DramaTab = "source" | "strategy" | "episodes" | "quality" | "characters" | "visual" | "export";
+const TABS = ["source", "strategy", "episodes", "quality", "characters", "visual", "export"] as const;
+type DramaTab = typeof TABS[number];
+type NoticeKey = Extract<ParseKeys<"drama">, `completion.notice.${string}`>;
 
-const TABS: Array<{ key: DramaTab; label: string }> = [
-  { key: "source", label: "来源素材" },
-  { key: "strategy", label: "短剧策略" },
-  { key: "episodes", label: "分集台本" },
-  { key: "quality", label: "质量问题" },
-  { key: "characters", label: "角色" },
-  { key: "visual", label: "分镜视频" },
-  { key: "export", label: "导出" },
-];
-
-function statusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    draft: "素材准备",
-    strategized: "策略已生成",
-    outlined: "分集已生成",
-    scripting: "台本生成中",
-    completed: "已完成",
-    planned: "待生成台本",
-    scripted: "台本已生成",
-    reviewed: "已检查",
-    needs_repair: "需要修复",
-    approved: "已通过",
-  };
-  return labels[status] ?? status;
+function notice(messageKey: NoticeKey, values?: Record<string, string | number>) {
+  return <UiText namespace="drama" messageKey={messageKey} values={values} />;
 }
 
 function safeJson<T>(input: string | null | undefined, fallback: T): T {
@@ -99,25 +82,6 @@ function compactText(input: unknown): string {
   }
   return JSON.stringify(input, null, 2);
 }
-
-const STRATEGY_LABELS: Record<string, string> = {
-  positioning: "受众定位",
-  mainPleasureLine: "主爽点线",
-  paywallNote: "付费卡点规划",
-  paywallPlan: "付费卡点计划",
-  emotionCurveNote: "情绪曲线",
-  deviationDeclaration: "改编边界",
-};
-
-const SCORE_LABELS: Record<string, string> = {
-  hook: "开场钩子",
-  density: "信息密度",
-  paywall: "付费卡点",
-  emotion: "情绪曲线",
-  duration: "时长",
-  consistency: "一致性",
-  overall: "综合",
-};
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -152,10 +116,11 @@ function summarizeBatchCosts(project: DramaProjectDetail): DramaBatchCostBreakdo
 }
 
 function formatBatchCost(cost: DramaBatchCostBreakdown, amount: number): string {
-  return `${cost.currency} ${amount.toFixed(2)}`;
+  return `${cost.currency} ${formatNumber(amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function ProjectProgress(props: { project: DramaProjectDetail }) {
+  useUiTranslation("drama");
   const hasBundle = Boolean(props.project.sourceBundle);
   const hasStrategy = Boolean(props.project.strategy);
   const episodeCount = props.project.episodes?.length ?? 0;
@@ -164,19 +129,19 @@ function ProjectProgress(props: { project: DramaProjectDetail }) {
     ["reviewed", "needs_repair", "approved"].includes(episode.status)
   ).length ?? 0;
   const steps = [
-    { label: "素材包", done: hasBundle },
-    { label: "策略", done: hasStrategy },
-    { label: "分集", done: episodeCount > 0 },
-    { label: "台本", done: scriptedCount > 0 },
-    { label: "质量", done: reviewedCount > 0 },
-  ];
+    { key: "materials", done: hasBundle },
+    { key: "strategy", done: hasStrategy },
+    { key: "episodes", done: episodeCount > 0 },
+    { key: "scripts", done: scriptedCount > 0 },
+    { key: "quality", done: reviewedCount > 0 },
+  ] as const;
 
   return (
     <div className="grid gap-2 sm:grid-cols-5">
       {steps.map((step) => (
-        <div key={step.label} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+        <div key={step.key} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
           <CheckCircle2 className={step.done ? "h-4 w-4 text-emerald-600" : "h-4 w-4 text-muted-foreground"} />
-          <span>{step.label}</span>
+          <span>{uiI18n.t(`completion.progress.${step.key}`, { ns: "drama" })}</span>
         </div>
       ))}
     </div>
@@ -184,17 +149,18 @@ function ProjectProgress(props: { project: DramaProjectDetail }) {
 }
 
 function StrategyPanel({ project }: { project: DramaProjectDetail }) {
+  useUiTranslation("drama");
   const strategy = safeJson<Record<string, unknown>>(project.strategy, {});
   const entries = Object.entries(strategy);
   if (!project.strategy) {
-    return <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">还没有生成短剧策略。</div>;
+    return <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">{uiI18n.t("noDramaStrategyGenerated", {ns: "drama"})}</div>;
   }
   return (
     <div className="grid gap-3 lg:grid-cols-2">
       {entries.length > 0 ? entries.map(([key, value]) => (
         <Card key={key} className="rounded-lg">
           <CardHeader>
-            <CardTitle className="text-base">{STRATEGY_LABELS[key] ?? key}</CardTitle>
+            <CardTitle className="text-base">{dramaProjectLabel("strategyField", key)}</CardTitle>
           </CardHeader>
           <CardContent>
             <pre className="whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{compactText(value)}</pre>
@@ -216,6 +182,7 @@ function EpisodeCard(props: {
   selected: boolean;
   onSelect: () => void;
 }) {
+  useUiTranslation("drama");
   return (
     <button
       type="button"
@@ -223,17 +190,18 @@ function EpisodeCard(props: {
       onClick={props.onSelect}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">第 {props.episode.order} 集</span>
-        <Badge variant={props.episode.isPaywall ? "default" : "secondary"}>{props.episode.isPaywall ? "付费卡点" : "普通集"}</Badge>
-        <Badge variant="outline">{statusLabel(props.episode.status)}</Badge>
+        <span className="font-medium"><UiText namespace="drama" messageKey="episodeNumber" values={{order: (props.episode.order)}} /></span>
+        <Badge variant={props.episode.isPaywall ? "default" : "secondary"}>{props.episode.isPaywall ? uiI18n.t("paywallEpisode", {ns: "drama"}) : uiI18n.t("regularEpisode", {ns: "drama"})}</Badge>
+        <Badge variant="outline">{dramaProjectLabel("status", props.episode.status)}</Badge>
       </div>
       <div className="mt-2 font-medium">{props.episode.title}</div>
-      <div className="mt-1 line-clamp-2 text-muted-foreground">{props.episode.hookOpening || props.episode.cliffhanger || "暂无钩子信息"}</div>
+      <div className="mt-1 line-clamp-2 text-muted-foreground">{props.episode.hookOpening || props.episode.cliffhanger || uiI18n.t("noHookInfo", {ns: "drama"})}</div>
     </button>
   );
 }
 
 function QualityFlags({ episode }: { episode: DramaEpisode }) {
+  useUiTranslation("drama");
   const quality = safeJson<{
     status?: string;
     score?: Record<string, number>;
@@ -241,19 +209,19 @@ function QualityFlags({ episode }: { episode: DramaEpisode }) {
     repairPlan?: { mode?: string; instruction?: string };
   }>(episode.qualityFlags, {});
   if (!episode.qualityFlags) {
-    return <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">还没有质量检查结果。</div>;
+    return <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">{uiI18n.t("noQualityCheckResults", {ns: "drama"})}</div>;
   }
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={quality.status === "approved" ? "default" : "secondary"}>{quality.status || "已检查"}</Badge>
-        {quality.score?.overall != null ? <span className="text-sm text-muted-foreground">综合 {quality.score.overall}</span> : null}
+        <Badge variant={quality.status === "approved" ? "default" : "secondary"}>{quality.status ? dramaProjectLabel("status", quality.status) : uiI18n.t("checked", {ns: "drama"})}</Badge>
+        {quality.score?.overall != null ? <span className="text-sm text-muted-foreground"><UiText namespace="drama" messageKey="overallScore" values={{overall: (quality.score.overall)}} /></span> : null}
       </div>
       {quality.score ? (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {Object.entries(quality.score).map(([key, value]) => (
             <div key={key} className="rounded-md border px-3 py-2 text-sm">
-              <div className="text-xs text-muted-foreground">{SCORE_LABELS[key] ?? key}</div>
+              <div className="text-xs text-muted-foreground">{dramaProjectLabel("score", key)}</div>
               <div className="mt-1 font-medium">{value}</div>
             </div>
           ))}
@@ -264,8 +232,8 @@ function QualityFlags({ episode }: { episode: DramaEpisode }) {
           {quality.flags.map((flag, index) => (
             <div key={`${flag.code ?? "flag"}-${index}`} className="rounded-md border p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline">{flag.severity || "notice"}</Badge>
-                <span className="font-medium">{flag.code || "质量提示"}</span>
+                <Badge variant="outline">{dramaProjectLabel("severity", flag.severity || "notice")}</Badge>
+                <span className="font-medium">{flag.code || uiI18n.t("qualityHint", {ns: "drama"})}</span>
               </div>
               <p className="mt-2 text-muted-foreground">{flag.evidence}</p>
               <p className="mt-1">{flag.suggestion}</p>
@@ -275,7 +243,7 @@ function QualityFlags({ episode }: { episode: DramaEpisode }) {
       ) : null}
       {quality.repairPlan?.instruction ? (
         <div className="rounded-md border border-dashed p-3 text-sm">
-          <div className="font-medium">建议修复</div>
+          <div className="font-medium">{uiI18n.t("needsRepair", {ns: "drama"})}</div>
           <p className="mt-1 text-muted-foreground">{quality.repairPlan.instruction}</p>
         </div>
       ) : null}
@@ -308,6 +276,7 @@ function EpisodesPanel(props: {
   onSave: (order: number, input: EpisodeFields) => void;
   busy: boolean;
 }) {
+  useUiTranslation("drama");
   const episodes = props.project.episodes ?? [];
   const selectedEpisode = episodes.find((episode) => episode.order === props.selectedOrder) ?? episodes[0];
   const unsaved = selectedEpisode && props.drafts[selectedEpisode.id];
@@ -317,7 +286,7 @@ function EpisodesPanel(props: {
   };
 
   if (episodes.length === 0) {
-    return <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">还没有分集大纲。先生成前 12 集分集。</div>;
+    return <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">{uiI18n.t("noEpisodeOutline_97f176", {ns: "drama"})}</div>;
   }
 
   return (
@@ -336,67 +305,63 @@ function EpisodesPanel(props: {
         <Card className="rounded-lg">
           <CardHeader className="gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div className="space-y-2">
-              <CardTitle className="text-lg">第 {selectedEpisode.order} 集：{selectedEpisode.title}</CardTitle>
-              {unsaved ? <p role="status" className="text-sm text-warning">本集有未保存的修改。切换分集或标签后可以回来继续编辑。</p> : null}
-              <CardDescription>{selectedEpisode.hookOpening || "本集尚未写入开场钩子。"}</CardDescription>
+              <CardTitle className="text-lg"><UiText namespace="drama" messageKey="episodeOrderTitle" values={{order: (selectedEpisode.order), title: (selectedEpisode.title)}} /></CardTitle>
+              {unsaved ? <p role="status" className="text-sm text-warning">{uiI18n.t("completion.unsavedEpisode", { ns: "drama" })}</p> : null}
+              <CardDescription>{selectedEpisode.hookOpening || uiI18n.t("noOpeningHook", {ns: "drama"})}</CardDescription>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" type="button" disabled={props.busy} onClick={() => props.onGenerateScript(selectedEpisode.order)}>
                 <Wand2 className="h-4 w-4" />
-                生成台本
-              </Button>
+                {uiI18n.t("generateScript", {ns: "drama"})}</Button>
               <Button size="sm" type="button" variant="outline" disabled={props.busy || !selectedEpisode.content?.trim()} onClick={() => props.onReview(selectedEpisode.order)}>
                 <CheckCircle2 className="h-4 w-4" />
-                质量检查
-              </Button>
+                {uiI18n.t("qualityCheck", {ns: "drama"})}</Button>
               <Button size="sm" type="button" variant="outline" disabled={props.busy || !selectedEpisode.content?.trim()} onClick={() => props.onRepair(selectedEpisode.order)}>
                 <RefreshCw className="h-4 w-4" />
-                修复
-              </Button>
+                {uiI18n.t("repair", {ns: "drama"})}</Button>
               <Button size="sm" type="button" variant="outline" disabled={props.busy} onClick={() => props.onSave(selectedEpisode.order, draft)}>
                 <Save className="h-4 w-4" />
-                保存编辑
-              </Button>
+                {uiI18n.t("saveEdits", {ns: "drama"})}</Button>
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-3 md:grid-cols-3">
-              <div className="rounded-md border p-3 text-sm">时长：{selectedEpisode.durationSec ?? "待生成"} 秒</div>
-              <div className="rounded-md border p-3 text-sm">情绪净值：{selectedEpisode.emotionNet ?? "待生成"}</div>
-              <div className="rounded-md border p-3 text-sm">状态：{statusLabel(selectedEpisode.status)}</div>
+              <div className="rounded-md border p-3 text-sm"><UiText namespace="drama" messageKey="episodeDurationSummary" values={{value1: (selectedEpisode.durationSec ?? uiI18n.t("pendingGeneration", {ns: "drama"}))}} /></div>
+              <div className="rounded-md border p-3 text-sm"><UiText namespace="drama" messageKey="episodeEmotionSummary" values={{value1: (selectedEpisode.emotionNet ?? uiI18n.t("pendingGeneration", {ns: "drama"}))}} /></div>
+              <div className="rounded-md border p-3 text-sm"><UiText namespace="drama" messageKey="statusWithValue" values={{value1: (dramaProjectLabel("status", selectedEpisode.status))}} /></div>
             </div>
             <section className="space-y-2">
-              <h3 className="text-sm font-medium">本集信息</h3>
+              <h3 className="text-sm font-medium">{uiI18n.t("episodeInfoHeading", {ns: "drama"})}</h3>
               <div className="grid gap-3 lg:grid-cols-2">
                 <label className="block space-y-1.5 text-sm">
-                  <span className="font-medium">标题</span>
+                  <span className="font-medium">{uiI18n.t("titleLabel", {ns: "drama"})}</span>
                   <input className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={draft.title} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} />
                 </label>
                 <label className="block space-y-1.5 text-sm">
-                  <span className="font-medium">预计时长（秒）</span>
+                  <span className="font-medium">{uiI18n.t("estimatedDurationSeconds", {ns: "drama"})}</span>
                   <input className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={draft.durationSec} onChange={(event) => setDraft((current) => ({ ...current, durationSec: event.target.value }))} />
                 </label>
                 <label className="block space-y-1.5 text-sm lg:col-span-2">
-                  <span className="font-medium">开场钩子</span>
+                  <span className="font-medium">{uiI18n.t("openingHookLabel", {ns: "drama"})}</span>
                   <textarea className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm" value={draft.hookOpening} onChange={(event) => setDraft((current) => ({ ...current, hookOpening: event.target.value }))} />
                 </label>
                 <label className="block space-y-1.5 text-sm lg:col-span-2">
-                  <span className="font-medium">结尾卡点</span>
+                  <span className="font-medium">{uiI18n.t("closingCliffhangerLabel", {ns: "drama"})}</span>
                   <textarea className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm" value={draft.cliffhanger} onChange={(event) => setDraft((current) => ({ ...current, cliffhanger: event.target.value }))} />
                 </label>
               </div>
             </section>
             <section className="space-y-2">
-              <h3 className="text-sm font-medium">台本</h3>
+              <h3 className="text-sm font-medium">{uiI18n.t("scriptHeading", {ns: "drama"})}</h3>
               <textarea
                 className="min-h-[420px] w-full rounded-md border bg-background px-3 py-2 text-sm leading-6"
                 value={draft.content}
-                placeholder="还没有生成台本。可以先生成，也可以手动写入。"
+                placeholder={uiI18n.t("scriptEmptyPlaceholder", {ns: "drama"})}
                 onChange={(event) => setDraft((current) => ({ ...current, content: event.target.value }))}
               />
             </section>
             <section className="space-y-2">
-              <h3 className="text-sm font-medium">质量结果</h3>
+              <h3 className="text-sm font-medium">{uiI18n.t("qualityResultsHeading", {ns: "drama"})}</h3>
               <QualityFlags episode={selectedEpisode} />
             </section>
             <DramaEpisodeAudioPanel
@@ -415,11 +380,13 @@ function EpisodesPanel(props: {
 }
 
 export default function DramaProjectPage() {
+  useUiTranslation("drama");
   const { id } = useParams();
   return <DramaProjectWorkspace key={id} id={id} />;
 }
 
 function DramaProjectWorkspace({ id }: { id?: string }) {
+  useUiTranslation("drama");
   const [drafts, setDrafts] = useState<Record<string, EpisodeFields>>({});
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<DramaTab>("source");
@@ -469,7 +436,7 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
   };
 
   const actionMutation = useMutation({
-    mutationFn: async (input: { action: () => Promise<unknown>; message: string }) => {
+    mutationFn: async (input: { action: () => Promise<unknown>; message: ReturnType<typeof notice> }) => {
       await input.action();
       return input.message;
     },
@@ -479,7 +446,7 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
     },
   });
 
-  const runAction = (action: () => Promise<unknown>, message: string) => {
+  const runAction = (action: () => Promise<unknown>, message: ReturnType<typeof notice>) => {
     return actionMutation.mutateAsync({ action, message });
   };
 
@@ -506,7 +473,7 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
     }
     const durationSec = input.durationSec.trim() ? Number(input.durationSec) : undefined;
     if (!input.title.trim()) {
-      toast.error("请填写本集标题。");
+      toast.error(notice("completion.notice.episodeTitleRequired"));
       return;
     }
     const episode = project.episodes?.find(item => item.order === order);
@@ -519,7 +486,7 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
         content: input.content,
         durationSec: durationSec !== undefined && Number.isFinite(durationSec) ? durationSec : null,
       }),
-      `第 ${order} 集已保存。`,
+      notice("completion.notice.episodeSaved", { order }),
     ).then(() => {
       setDrafts(current => {
         if (current[episode.id] !== input) return current;
@@ -536,25 +503,25 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
     if (drafts[episode.id]) {
       setSelectedOrder(order);
       setActiveTab("episodes");
-      toast.info("请先保存本集手改，再让 AI 修改台本。");
+      toast.info(notice("completion.notice.saveBeforeAi"));
       return;
     }
     return repair
-      ? runAction(() => repairDramaEpisode(project.id, order), `第 ${order} 集已按质量建议修复。`)
-      : runAction(() => generateDramaEpisodeScript(project.id, order), `第 ${order} 集台本已生成。`);
+      ? runAction(() => repairDramaEpisode(project.id, order), notice("completion.notice.episodeRepaired", { order }))
+      : runAction(() => generateDramaEpisodeScript(project.id, order), notice("completion.notice.scriptReady", { order }));
   };
 
   if (projectQuery.isLoading) {
-    return <div className="rounded-md border p-4 text-sm text-muted-foreground">正在加载短剧项目...</div>;
+    return <div className="rounded-md border p-4 text-sm text-muted-foreground">{uiI18n.t("loadingDramaProject", {ns: "drama"})}</div>;
   }
 
   if (!project) {
     return (
       <div className="space-y-4">
         <Button asChild variant="outline" size="sm">
-          <Link to="/drama"><ArrowLeft className="h-4 w-4" />返回短剧工作台</Link>
+          <Link to="/drama"><ArrowLeft className="h-4 w-4" />{uiI18n.t("backToDramaWorkspace", {ns: "drama"})}</Link>
         </Button>
-        <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">没有找到这个短剧项目。</div>
+        <div className="rounded-md border border-dashed p-6 text-sm text-muted-foreground">{uiI18n.t("dramaProjectNotFound", {ns: "drama"})}</div>
       </div>
     );
   }
@@ -564,27 +531,22 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-2">
           <Button asChild variant="ghost" size="sm" className="px-0">
-            <Link to="/drama"><ArrowLeft className="h-4 w-4" />短剧工作台</Link>
+            <Link to="/drama"><ArrowLeft className="h-4 w-4" />{uiI18n.t("dramaWorkspaceTitle", {ns: "drama"})}</Link>
           </Button>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-semibold tracking-normal">{project.title}</h1>
-            <Badge variant="secondary">{statusLabel(project.status)}</Badge>
+            <Badge variant="secondary">{dramaProjectLabel("status", project.status)}</Badge>
             <Badge variant="outline">{dramaTrackLabel(project.track)}</Badge>
-            <Badge variant="outline">{project.targetEpisodes} 集</Badge>
+            <Badge variant="outline"><UiText namespace="drama" messageKey="episodeCountBadge" values={{targetEpisodes: (project.targetEpisodes)}} /></Badge>
             {batchCostSummary ? (
-              <Badge variant="outline">
-                生产费用：已用 {formatBatchCost(batchCostSummary, batchCostSummary.actual)} / 预计 {formatBatchCost(batchCostSummary, batchCostSummary.estimated)}
-              </Badge>
+              <Badge variant="outline"><UiText namespace="drama" messageKey="productionCostUsedEstimated" values={{value1: (formatBatchCost(batchCostSummary, batchCostSummary.actual)), value2: (formatBatchCost(batchCostSummary, batchCostSummary.estimated))}} /></Badge>
             ) : null}
           </div>
-          <p className="text-sm text-muted-foreground">
-            按“素材 → 策略 → 分集 → 台本 → 质量 → 分镜视频”的顺序推进这部短剧。
-          </p>
+          <p className="text-sm text-muted-foreground">{uiI18n.t("dramaPipelineDescription", {ns: "drama"})}</p>
         </div>
         <Button type="button" variant="outline" disabled={projectQuery.isFetching} onClick={() => void projectQuery.refetch()}>
           <RefreshCw className="h-4 w-4" />
-          刷新
-        </Button>
+          {uiI18n.t("refreshAction", {ns: "drama"})}</Button>
       </div>
 
       <ProjectProgress project={project} />
@@ -594,37 +556,37 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
         busy={actionMutation.isPending}
         onSetTab={setActiveTab}
         onSelectEpisode={setSelectedOrder}
-        onAssembleSource={() => runAction(() => assembleDramaSourceBundle(project.id), "短剧素材已整理。")}
-        onGenerateStrategy={() => runAction(() => generateDramaStrategy(project.id), "短剧策略已生成。")}
+        onAssembleSource={() => runAction(() => assembleDramaSourceBundle(project.id), notice("completion.notice.sourceReady"))}
+        onGenerateStrategy={() => runAction(() => generateDramaStrategy(project.id), notice("completion.notice.strategyReady"))}
         onGenerateOutline={() => {
           const unsaved = project.episodes?.find(episode => episode.order <= 12 && drafts[episode.id]);
           if (unsaved) {
             setSelectedOrder(unsaved.order);
             setActiveTab("episodes");
-            toast.info(`请先保存第 ${unsaved.order} 集的修改，再生成前 12 集分集。`);
+            toast.info(notice("completion.notice.saveBeforeOutline", { order: unsaved.order }));
             return;
           }
-          return runAction(() => generateDramaOutline(project.id, { startOrder: 1, count: 12 }), "前 12 集分集已生成。");
+          return runAction(() => generateDramaOutline(project.id, { startOrder: 1, count: 12 }), notice("completion.notice.outlineReady"));
         }}
         onGenerateScript={order => changeEpisodeScript(order, false)}
-        onReviewEpisode={(order) => runAction(() => reviewDramaEpisode(project.id, order), `第 ${order} 集质量检查完成。`)}
+        onReviewEpisode={(order) => runAction(() => reviewDramaEpisode(project.id, order), notice("completion.notice.reviewComplete", { order }))}
         onRepairEpisode={order => changeEpisodeScript(order, true)}
-        onGenerateStoryboard={(order) => runAction(() => generateDramaStoryboard(project.id, order), `第 ${order} 集分镜已生成。`)}
-        onGenerateVideoPrompt={(shot) => runAction(() => generateDramaVideoPrompt(project.id, shot.id), `镜头 ${shot.order} 的视频提示词已生成。`)}
-        onCreateProviderTask={(prompt) => runAction(() => createDramaVideoProviderTask(prompt.id, activeVideoProvider), "视频任务已创建。")}
+        onGenerateStoryboard={(order) => runAction(() => generateDramaStoryboard(project.id, order), notice("completion.notice.storyboardReady", { order }))}
+        onGenerateVideoPrompt={(shot) => runAction(() => generateDramaVideoPrompt(project.id, shot.id), notice("completion.notice.videoPromptReady", { order: shot.order }))}
+        onCreateProviderTask={(prompt) => runAction(() => createDramaVideoProviderTask(prompt.id, activeVideoProvider), notice("completion.notice.videoTaskCreated"))}
         onExportMarkdown={() => void handleExport("markdown")}
       />
 
       <div className="flex gap-2 overflow-x-auto border-b pb-2">
         {TABS.map((tab) => (
           <Button
-            key={tab.key}
+            key={tab}
             type="button"
             size="sm"
-            variant={activeTab === tab.key ? "default" : "ghost"}
-            onClick={() => setActiveTab(tab.key)}
+            variant={activeTab === tab ? "default" : "ghost"}
+            onClick={() => setActiveTab(tab)}
           >
-            {tab.label}
+            {uiI18n.t(`completion.tab.${tab}`, { ns: "drama" })}
           </Button>
         ))}
       </div>
@@ -644,10 +606,10 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
           selectedOrder={selectedOrderValue}
           onSelectOrder={setSelectedOrder}
           ttsProviders={ttsProviders}
-          onBatchJob={(order, input) => runAction(() => createDramaEpisodeBatchJob(project.id, order, input), "配音任务已创建。")}
+          onBatchJob={(order, input) => runAction(() => createDramaEpisodeBatchJob(project.id, order, input), notice("completion.notice.audioTaskCreated"))}
           busy={actionMutation.isPending}
           onGenerateScript={order => changeEpisodeScript(order, false)}
-          onReview={(order) => runAction(() => reviewDramaEpisode(project.id, order), `第 ${order} 集质量检查完成。`)}
+          onReview={(order) => runAction(() => reviewDramaEpisode(project.id, order), notice("completion.notice.reviewComplete", { order }))}
           onRepair={order => changeEpisodeScript(order, true)}
           onSave={handleSaveEpisode}
         />
@@ -658,8 +620,8 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
           busy={actionMutation.isPending}
           onSelectEpisode={setSelectedOrder}
           onOpenEpisodes={() => setActiveTab("episodes")}
-          onReview={(order) => runAction(() => reviewDramaEpisode(project.id, order), `第 ${order} 集质量检查完成。`)}
-          onComplianceAll={() => runAction(() => checkDramaProjectCompliance(project.id), "合规预检完成。")}
+          onReview={(order) => runAction(() => reviewDramaEpisode(project.id, order), notice("completion.notice.reviewComplete", { order }))}
+          onComplianceAll={() => runAction(() => checkDramaProjectCompliance(project.id), notice("completion.notice.complianceComplete"))}
           onRepair={order => changeEpisodeScript(order, true)}
         />
       ) : null}
@@ -670,7 +632,7 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
           busy={actionMutation.isPending}
           onSave={(character, input) => {
             if (!input.name.trim()) {
-              toast.error("请填写角色名。");
+              toast.error(notice("completion.notice.nameRequired"));
               return;
             }
             runAction(
@@ -683,16 +645,16 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
                 voiceProfile: input.voiceAnchor.trim() || undefined,
                 relations: input.relationMap.trim() || undefined,
               }),
-              `${input.name || character.name} 已保存。`,
+              notice("completion.notice.characterSaved", { name: input.name || character.name }),
             );
           }}
           onSaveToLibrary={(character) => runAction(
             () => saveDramaCharacterToLibrary(project.id, character.id),
-            `${character.name} 已保存到角色库。`,
+            notice("completion.notice.characterInLibrary", { name: character.name }),
           )}
           onImportFromLibrary={(libraryId) => runAction(
             () => importDramaCharacterFromLibrary(project.id, libraryId),
-            "角色已导入当前项目。",
+            notice("completion.notice.characterImported"),
           )}
           onRefreshProject={() => void projectQuery.refetch()}
         />
@@ -703,42 +665,38 @@ function DramaProjectWorkspace({ id }: { id?: string }) {
           selectedOrder={selectedOrderValue}
           onSelectOrder={setSelectedOrder}
           busy={actionMutation.isPending}
-          onStoryboard={(order) => runAction(() => generateDramaStoryboard(project.id, order), `第 ${order} 集分镜已生成。`)}
-          onBatchJob={(order, input) => runAction(() => createDramaEpisodeBatchJob(project.id, order, input), "批量任务已创建。")}
-          onKeyframe={(shot, provider, useCharacterRefImages, overrides) => runAction(() => generateDramaShotKeyframe(project.id, shot.id, provider, useCharacterRefImages, overrides), `镜头 ${shot.order} 的首帧图已生成。`)}
-          onVideoPrompt={(shot) => runAction(() => generateDramaVideoPrompt(project.id, shot.id), `镜头 ${shot.order} 的视频提示词已生成。`)}
+          onStoryboard={(order) => runAction(() => generateDramaStoryboard(project.id, order), notice("completion.notice.storyboardReady", { order }))}
+          onBatchJob={(order, input) => runAction(() => createDramaEpisodeBatchJob(project.id, order, input), notice("completion.notice.batchCreated"))}
+          onKeyframe={(shot, provider, useCharacterRefImages, overrides) => runAction(() => generateDramaShotKeyframe(project.id, shot.id, provider, useCharacterRefImages, overrides), notice("completion.notice.keyframeReady", { order: shot.order }))}
+          onVideoPrompt={(shot) => runAction(() => generateDramaVideoPrompt(project.id, shot.id), notice("completion.notice.videoPromptReady", { order: shot.order }))}
           videoProviders={videoProviders}
           selectedProvider={activeVideoProvider}
           onSelectProvider={setSelectedVideoProvider}
-          onProviderTask={(prompt, provider) => runAction(() => createDramaVideoProviderTask(prompt.id, provider), "视频任务已创建。")}
-          onRefreshProviderTask={(prompt) => runAction(() => refreshDramaVideoProviderTask(prompt.id), "视频任务状态已刷新。")}
+          onProviderTask={(prompt, provider) => runAction(() => createDramaVideoProviderTask(prompt.id, provider), notice("completion.notice.videoTaskCreated"))}
+          onRefreshProviderTask={(prompt) => runAction(() => refreshDramaVideoProviderTask(prompt.id), notice("completion.notice.videoTaskRefreshed"))}
         />
       ) : null}
       {activeTab === "export" ? (
         <Card className="rounded-lg">
           <CardHeader>
-            <CardTitle className="text-lg">导出短剧资料</CardTitle>
-            <CardDescription>导出当前项目的角色、分集和已生成台本。</CardDescription>
+            <CardTitle className="text-lg">{uiI18n.t("exportDramaMaterials", {ns: "drama"})}</CardTitle>
+            <CardDescription>{uiI18n.t("exportDramaMaterialsDescription", {ns: "drama"})}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => void handleExport("markdown")}>
               <Download className="h-4 w-4" />
-              导出 Markdown
-            </Button>
+              {uiI18n.t("exportMarkdownAction", {ns: "drama"})}</Button>
             <Button type="button" variant="outline" onClick={() => void handleExport("json")}>
               <Download className="h-4 w-4" />
-              导出 JSON
-            </Button>
+              {uiI18n.t("exportJsonAction", {ns: "drama"})}</Button>
             {selectedOrderValue ? (
               <>
                 <Button type="button" variant="outline" onClick={() => void handleEpisodeExport(selectedOrderValue, "srt")}>
                   <Download className="h-4 w-4" />
-                  导出本集 SRT
-                </Button>
+                  {uiI18n.t("exportEpisodeSrt", {ns: "drama"})}</Button>
                 <Button type="button" variant="outline" onClick={() => void handleEpisodeExport(selectedOrderValue, "timeline-json")}>
                   <Download className="h-4 w-4" />
-                  导出剪辑草稿
-                </Button>
+                  {uiI18n.t("exportEditDraft", {ns: "drama"})}</Button>
               </>
             ) : null}
           </CardContent>

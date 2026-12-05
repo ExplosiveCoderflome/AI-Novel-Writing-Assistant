@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type {
   BookAnalysisCharacter,
   BookAnalysisCharacterDimension,
@@ -23,6 +24,7 @@ interface BookAnalysisCharacterCandidateCardProps {
 }
 
 export default function BookAnalysisCharacterCandidateCard(props: BookAnalysisCharacterCandidateCardProps) {
+  useUiTranslation("bookAnalysis");
   const {
     character,
     disabled,
@@ -42,7 +44,7 @@ export default function BookAnalysisCharacterCandidateCard(props: BookAnalysisCh
           <div className="flex flex-wrap items-center gap-2">
             <div className="font-medium">{character.name}</div>
             <Badge variant={failed ? "destructive" : "secondary"} className="border-0 font-normal">
-              {generating ? "生成中" : failed ? "生成失败" : "候选"}
+              {generating ? uiI18n.t("statusGenerating", {ns: "bookAnalysis"}) : failed ? uiI18n.t("statusGenerationFailed", {ns: "bookAnalysis"}) : uiI18n.t("statusCandidate", {ns: "bookAnalysis"})}
             </Badge>
             {character.importance ? <span className="text-xs text-muted-foreground">{character.importance}</span> : null}
           </div>
@@ -54,16 +56,14 @@ export default function BookAnalysisCharacterCandidateCard(props: BookAnalysisCh
             onClick={() => void onGenerate(character.id, { generationDepth, selectedDimensions })}
             disabled={disabled || generating || selectedDimensions.length === 0}
           >
-            {generating ? "生成中..." : failed ? "重试生成" : "生成档案"}
+            {generating ? uiI18n.t("generatingEllipsis", {ns: "bookAnalysis"}) : failed ? uiI18n.t("retryGeneration", {ns: "bookAnalysis"}) : uiI18n.t("generateProfile", {ns: "bookAnalysis"})}
           </Button>
           <Button
             size="sm"
             variant="outline"
             onClick={() => void onDelete(character.id)}
             disabled={disabled || generating}
-          >
-            删除
-          </Button>
+          >{uiI18n.t("delete", {ns: "bookAnalysis"})}</Button>
         </div>
       </div>
       {character.briefDescription ? (

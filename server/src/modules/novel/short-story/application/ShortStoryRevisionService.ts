@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type {
@@ -180,6 +181,7 @@ export class ShortStoryRevisionService {
       }, 20000);
       heartbeat.unref();
       const baseline = parseJson<RevisionBaseline>(job.baselineJson, null!);
+      const writingLanguage = normalizeWritingLanguage(baseline.writingLanguage);
       const context = await loadRevisionContext(job.novelId);
       assertBaseline(context, baseline);
       const intent = await prisma.novelIntentVersion.findUniqueOrThrow({ where: { id: job.intentVersionId } });
@@ -230,7 +232,7 @@ export class ShortStoryRevisionService {
               asset: shortStorySegmentWritePrompt, promptInput: input,
               contextBlocks: buildShortStoryWriterContextBlocks({ ...input, platform }),
               options: {
-                novelId: job.novelId, taskId: task.id, stage: "short_story_draft",
+                novelId: job.novelId, writingLanguage, taskId: task.id, stage: "short_story_draft",
                 itemKey: `revision_segment:${segment.order}`, entrypoint: "short_story_studio", temperature: 0.75,
               },
             });
@@ -265,7 +267,7 @@ export class ShortStoryRevisionService {
               writingPlatform: shortStoryPlatformText(parseWritingPlatformSnapshot(context.novel.writingPlatformSnapshotJson), "repairing"), styleContract: context.styleContract,
               productionFoundation: context.productionFoundation, reference: context.reference,
             },
-            options: { novelId: job.novelId, taskId: task.id, stage: "short_story_review", itemKey: "revision_apply",
+            options: { novelId: job.novelId, writingLanguage, taskId: task.id, stage: "short_story_review", itemKey: "revision_apply",
               entrypoint: "short_story_studio", temperature: 0.5, maxTokens: 12000 },
           });
           const patches = repaired.output.patches;

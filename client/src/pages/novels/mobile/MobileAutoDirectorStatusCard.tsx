@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import WorkflowProgressBar, {
@@ -14,16 +16,16 @@ interface MobileAutoDirectorStatusCardProps {
 function modeLabel(mode: NovelEditTakeoverState["mode"]): string {
   switch (mode) {
     case "loading":
-      return "加载中";
+      return uiI18n.t("takeoverLoading", {ns: "mobile"});
     case "running":
-      return "接管中";
+      return uiI18n.t("takeoverRunning", {ns: "mobile"});
     case "waiting":
-      return "等待确认";
+      return uiI18n.t("takeoverWaiting", {ns: "mobile"});
     case "action_required":
-      return "待处理";
+      return uiI18n.t("takeoverActionRequired", {ns: "mobile"});
     case "failed":
     default:
-      return "异常";
+      return uiI18n.t("taskFailed", {ns: "mobile"});
   }
 }
 
@@ -51,6 +53,7 @@ function cardClass(mode: NovelEditTakeoverState["mode"]): string {
 }
 
 export default function MobileAutoDirectorStatusCard({ takeover }: MobileAutoDirectorStatusCardProps) {
+  useUiTranslation("mobile");
   const resolvedProgress = typeof takeover.progress === "number"
     ? normalizeProgressPercent(takeover.progress)
     : null;
@@ -69,7 +72,7 @@ export default function MobileAutoDirectorStatusCard({ takeover }: MobileAutoDir
         </div>
         {resolvedProgress !== null ? (
           <div className="shrink-0 rounded-full bg-background/80 px-2 py-1 text-xs tabular-nums text-muted-foreground">
-            {resolvedProgress}%
+            {formatNumber(resolvedProgress)}%
           </div>
         ) : null}
       </div>
@@ -84,16 +87,16 @@ export default function MobileAutoDirectorStatusCard({ takeover }: MobileAutoDir
             <div className="truncate text-foreground">{takeover.currentAction}</div>
           ) : null}
           {takeover.checkpointLabel ? (
-            <div className="truncate text-muted-foreground">检查点：{takeover.checkpointLabel}</div>
+            <div className="truncate text-muted-foreground"><UiText namespace="mobile" messageKey="takeoverCheckpoint" values={{checkpointLabel: (takeover.checkpointLabel)}} /></div>
           ) : null}
         </div>
       ) : null}
 
       {takeover.actions && takeover.actions.length > 0 ? (
         <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-          {takeover.actions.map((action) => (
+          {takeover.actions.map((action, index) => (
             <Button
-              key={action.label}
+              key={index}
               type="button"
               size="sm"
               variant={action.variant ?? (takeover.mode === "running" ? "outline" : "default")}

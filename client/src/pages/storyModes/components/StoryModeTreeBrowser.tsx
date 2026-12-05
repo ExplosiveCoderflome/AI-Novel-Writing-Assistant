@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import type { StoryModeTreeNode } from "@/api/storyMode";
@@ -45,6 +46,7 @@ export default function StoryModeTreeBrowser({
   deletingId,
   initialSelectedId,
 }: StoryModeTreeBrowserProps) {
+  useUiTranslation("storyModes");
   const [selectedId, setSelectedId] = useState(initialSelectedId || nodes[0]?.id || "");
   const selectedNode = useMemo(() => findNode(nodes, selectedId), [nodes, selectedId]);
   const selectedPath = useMemo(() => findPath(nodes, selectedId), [nodes, selectedId]);
@@ -64,46 +66,45 @@ export default function StoryModeTreeBrowser({
   const canCreateChild = !selectedNode.parentId;
 
   return (
-    <div className="grid min-h-[560px] overflow-hidden rounded-lg border border-border/80 bg-background lg:grid-cols-[320px_minmax(0,1fr)]">
+    <div className="grid min-h-[26rem] flex-1 rounded-lg border border-border/70 bg-background max-lg:grid-cols-1 lg:h-full lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
       <AssetTreeNavigator
+        fill
         nodes={nodes}
         selectedId={selectedId}
         onSelect={setSelectedId}
-        title="推进模式目录"
-        hint="选择模式查看合同"
-        ariaLabel="推进模式树"
+        title={uiI18n.t("progressionModeCatalog", {ns: "storyModes"})}
+        hint={uiI18n.t("selectModeForContract", {ns: "storyModes"})}
+        ariaLabel={uiI18n.t("storyModeTreeAriaLabel", {ns: "storyModes"})}
       />
 
-      <section className="flex min-w-0 flex-col" aria-labelledby="selected-story-mode-title">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-3">
+      <section className="flex min-h-0 min-w-0 flex-col" aria-labelledby="selected-story-mode-title">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-5 py-3">
           <div className="truncate text-xs text-muted-foreground">{selectedPath.join(" / ")}</div>
           <div className="flex items-center gap-1">
             {canCreateChild ? (
               <Button type="button" variant="ghost" size="sm" onClick={() => onCreateChild(selectedNode.id)}>
                 <Plus className="h-4 w-4" aria-hidden="true" />
-                新增下级
-              </Button>
+                {uiI18n.t("addChild", {ns: "storyModes"})}</Button>
             ) : null}
             <Button type="button" variant="ghost" size="sm" onClick={() => onEdit(selectedNode.id)}>
               <Pencil className="h-4 w-4" aria-hidden="true" />
-              编辑
-            </Button>
+              {uiI18n.t("edit", {ns: "storyModes"})}</Button>
             <Button
               type="button"
               variant="ghost"
               size="sm"
               className="text-destructive hover:text-destructive"
               disabled={deleteDisabled || deletingId === selectedNode.id}
-              title={deleteDisabled ? "当前模式或下级模式仍被小说使用，请先调整关联作品。" : undefined}
+              title={deleteDisabled ? uiI18n.t("modeInUseWarning", {ns: "storyModes"}) : undefined}
               onClick={() => onDelete(selectedNode)}
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
-              {deletingId === selectedNode.id ? "删除中..." : "删除"}
+              {deletingId === selectedNode.id ? uiI18n.t("deleting", {ns: "storyModes"}) : uiI18n.t("delete", {ns: "storyModes"})}
             </Button>
           </div>
         </div>
 
-        <div className="flex-1 px-5 py-6 sm:px-7 sm:py-8">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-7 sm:py-8">
           <StoryModeProfileDetails node={selectedNode} titleId="selected-story-mode-title" />
         </div>
       </section>

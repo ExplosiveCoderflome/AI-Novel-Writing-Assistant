@@ -112,6 +112,7 @@ export async function createWorldDraftGenerateStream(
       dimensions: input.dimensions,
     },
     options: {
+      novelId: input.novelId,
       provider: input.provider ?? "deepseek",
       model: input.model,
       temperature: 0.7,
@@ -139,7 +140,13 @@ export async function createWorldDraftRefineStream(
 
   const mode: RefineMode = input.mode ?? "replace";
   const count = Math.min(Math.max(input.alternativesCount ?? 3, 2), 3);
+  const boundNovel = await prisma.novel.findFirst({
+    where: { worldId },
+    orderBy: { updatedAt: "desc" },
+    select: { id: true },
+  }).catch(() => null);
   const options = {
+    novelId: boundNovel?.id,
     provider: input.provider ?? "deepseek",
     model: input.model,
     temperature: input.refinementLevel === "deep" ? 0.8 : 0.5,

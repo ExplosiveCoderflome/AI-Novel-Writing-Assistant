@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { BookAnalysisSectionKey } from "./bookAnalysis";
+import type { BookAnalysisSectionKey } from "./bookAnalysis.js";
 
 export const CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION = 1 as const;
 

@@ -117,6 +117,8 @@ export class StyleRewriteService {
         ...(factBoundary.factContextText ? { factContextText: factBoundary.factContextText } : {}),
       },
       options: {
+        novelId: input.novelId,
+        chapterId: input.chapterId,
         provider: input.provider ?? "deepseek",
         model: input.model,
         temperature: Math.min(input.temperature ?? 0.35, 0.45),

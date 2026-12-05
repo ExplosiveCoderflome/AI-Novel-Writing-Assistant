@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -29,21 +31,12 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import SelectControl from "@/components/common/SelectControl";
 
-const SCENE_TYPE_LABELS: Record<SceneType, string> = {
-  interior: "室内",
-  exterior: "室外",
-  landscape: "风景",
-  abstract: "抽象",
-  other: "其他",
-};
+const SCENE_TYPES = ["interior", "exterior", "landscape", "abstract", "other"] as const satisfies readonly SceneType[];
+const BIBLE_FIELDS = ["palette", "keyElements", "materials", "ambiance", "layout"] as const satisfies readonly (keyof SceneBible)[];
 
-const BIBLE_FIELDS: Array<{ key: keyof SceneBible; label: string; placeholder: string }> = [
-  { key: "palette", label: "主色板", placeholder: "如：暗金与朱红" },
-  { key: "keyElements", label: "标志元素", placeholder: "如：盘龙石柱、悬空匾额、青铜香炉" },
-  { key: "materials", label: "材质", placeholder: "如：石材、木雕、金属" },
-  { key: "ambiance", label: "氛围光照", placeholder: "如：幽暗烛光" },
-  { key: "layout", label: "空间结构", placeholder: "如：纵深对称，高台居中" },
-];
+function sceneTypeLabel(type: SceneType) {
+  return SCENE_TYPES.includes(type) ? uiI18n.t(`presentation.sceneType.${type}`, { ns: "comic" }) : type;
+}
 
 function parseBible(raw: string | null): SceneBible {
   if (!raw) return {};
@@ -64,11 +57,12 @@ function SceneList({
   selectedId: string;
   onSelect: (id: string) => void;
 }) {
+  useUiTranslation("comic");
   return (
     <aside className="overflow-hidden rounded-lg border bg-background">
       <div className="border-b px-3 py-3">
-        <p className="text-sm font-semibold">场景列表</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">{scenes.length} 个场景</p>
+        <p className="text-sm font-semibold">{uiI18n.t("sceneList", {ns: "comic"})}</p>
+        <p className="mt-0.5 text-xs text-muted-foreground"><UiText namespace="comic" messageKey="sceneCount" values={{length: (scenes.length)}} /></p>
       </div>
       <div className="max-h-[640px] overflow-y-auto p-2">
         <div className="space-y-1">
@@ -102,8 +96,8 @@ function SceneList({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{scene.name}</p>
                     <p className="mt-0.5 text-[10px] text-muted-foreground">
-                      {SCENE_TYPE_LABELS[scene.sceneType]}
-                      {hasSheet && <span className="ml-1.5 text-primary">已有设定图</span>}
+                      {sceneTypeLabel(scene.sceneType)}
+                      {hasSheet && <span className="ml-1.5 text-primary">{uiI18n.t("hasReferenceSheet", {ns: "comic"})}</span>}
                     </p>
                   </div>
                 </div>
@@ -127,6 +121,7 @@ function SceneDetail({
   provider: string;
   onChanged: () => void;
 }) {
+  useUiTranslation("comic");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(scene.name);
   const [sceneType, setSceneType] = useState<SceneType>(scene.sceneType);
@@ -139,7 +134,7 @@ function SceneDetail({
 
   const saveMut = useMutation({
     mutationFn: () => updateComicScene(scene.id, { name: name.trim(), sceneType, bible }),
-    onSuccess: () => { onChanged(); toast.success("场景已保存"); },
+    onSuccess: () => { onChanged(); toast.success(uiI18n.t("presentation.sceneSaved", { ns: "comic" })); },
     onError: (e) => toast.error(String(e)),
   });
 
@@ -182,14 +177,14 @@ function SceneDetail({
             value={sceneType}
             onChange={(e) => setSceneType(e.target.value as SceneType)}
           >
-            {Object.entries(SCENE_TYPE_LABELS).map(([v, l]) => (
-              <option key={v} value={v}>{l}</option>
+            {SCENE_TYPES.map((type) => (
+              <option key={type} value={type}>{sceneTypeLabel(type)}</option>
             ))}
           </SelectControl>
         </div>
         <button
           type="button"
-          title="删除场景"
+          title={uiI18n.t("deleteScene", {ns: "comic"})}
           disabled={deleteMut.isPending}
           className="shrink-0 rounded border p-1.5 text-muted-foreground/50 hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
           onClick={() => deleteMut.mutate()}
@@ -201,18 +196,16 @@ function SceneDetail({
       <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.7fr)]">
         {/* 场景圣经编辑 */}
         <div className="min-w-0 space-y-3 border-b p-4 lg:border-b-0 lg:border-r">
-          <p className="text-sm font-medium">场景圣经</p>
-          <p className="text-xs text-muted-foreground">
-            这些视觉约束会在生成该场景下每一格时注入提示词，锁定空间一致性。
-          </p>
+          <p className="text-sm font-medium">{uiI18n.t("sceneBible", {ns: "comic"})}</p>
+          <p className="text-xs text-muted-foreground">{uiI18n.t("sceneBibleDescription", {ns: "comic"})}</p>
           {BIBLE_FIELDS.map((field) => (
-            <div key={field.key} className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">{field.label}</label>
+            <div key={field} className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground">{uiI18n.t(`presentation.sceneFields.${field}.label`, { ns: "comic" })}</label>
               <input
                 className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs"
-                placeholder={field.placeholder}
-                value={bible[field.key] ?? ""}
-                onChange={(e) => setBible((b) => ({ ...b, [field.key]: e.target.value }))}
+                placeholder={uiI18n.t(`presentation.sceneFields.${field}.placeholder`, { ns: "comic" })}
+                value={bible[field] ?? ""}
+                onChange={(e) => setBible((b) => ({ ...b, [field]: e.target.value }))}
               />
             </div>
           ))}
@@ -223,17 +216,16 @@ function SceneDetail({
             onClick={() => saveMut.mutate()}
           >
             {saveMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            保存场景圣经
-          </Button>
+            {uiI18n.t("saveSceneBible", {ns: "comic"})}</Button>
         </div>
 
         {/* 设定图 */}
         <aside className="min-w-0 p-4">
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-medium">场景设定图</p>
+            <p className="text-sm font-medium">{uiI18n.t("sceneReferenceSheet", {ns: "comic"})}</p>
             {sheet.origin && hasSheet && (
               <span className="text-[10px] text-muted-foreground">
-                {sheet.origin === "uploaded" ? "已上传" : "AI 生成"}
+                {sheet.origin === "uploaded" ? uiI18n.t("uploaded", {ns: "comic"}) : uiI18n.t("aiGenerated", {ns: "comic"})}
               </span>
             )}
           </div>
@@ -248,21 +240,19 @@ function SceneDetail({
             ) : generatingBusy ? (
               <div className="flex flex-col items-center gap-2 text-muted-foreground">
                 <Loader2 className="h-7 w-7 animate-spin" />
-                <span className="text-xs">设定图生成中</span>
+                <span className="text-xs">{uiI18n.t("referenceSheetGenerating", {ns: "comic"})}</span>
               </div>
             ) : (
               <div className="flex flex-col items-center gap-1.5 text-muted-foreground">
                 <ImageIcon className="h-8 w-8 opacity-30" />
-                <span className="text-xs">还没有设定图</span>
+                <span className="text-xs">{uiI18n.t("noReferenceSheet", {ns: "comic"})}</span>
               </div>
             )}
           </div>
           {sheet.status === "error" && (
             <p className="mt-1.5 text-[11px] text-destructive">{sheet.error}</p>
           )}
-          <p className="mt-2 text-[11px] text-muted-foreground">
-            设定图会作为低权重参考图传给图像模型，只锁定色调/布局/材质，镜头仍按每格自由运镜。建议先保存场景圣经再生成。
-          </p>
+          <p className="mt-2 text-[11px] text-muted-foreground">{uiI18n.t("referenceSheetHint", {ns: "comic"})}</p>
           <div className="mt-2 flex gap-2">
             <Button
               type="button"
@@ -273,7 +263,7 @@ function SceneDetail({
               onClick={startGenerate}
             >
               {generatingBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-              {hasSheet ? "重新生成" : "AI 生成"}
+              {hasSheet ? uiI18n.t("regenerateAction", {ns: "comic"}) : uiI18n.t("aiGenerated", {ns: "comic"})}
             </Button>
             <Button
               type="button"
@@ -283,8 +273,7 @@ function SceneDetail({
               onClick={() => fileInputRef.current?.click()}
             >
               {uploadMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-              上传
-            </Button>
+              {uiI18n.t("upload", {ns: "comic"})}</Button>
           </div>
           <input
             ref={fileInputRef}
@@ -311,6 +300,7 @@ export function ScenesPanel({
   project: { id: string };
   provider: string;
 }) {
+  useUiTranslation("comic");
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState("");
   const [newName, setNewName] = useState("");
@@ -340,40 +330,33 @@ export function ScenesPanel({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">
-          场景在生成分格脚本时自动识别，可在此编辑场景圣经并生成设定图，用于锁定跨格/跨话的空间一致性。
-        </p>
+        <p className="text-sm text-muted-foreground">{uiI18n.t("scenesAutoDetectedHint", {ns: "comic"})}</p>
         <Button type="button" size="sm" variant="outline" onClick={() => setShowAdd((v) => !v)}>
           <Plus className="h-4 w-4" />
-          添加场景
-        </Button>
+          {uiI18n.t("addScene", {ns: "comic"})}</Button>
       </div>
 
       {showAdd && (
         <div className="flex gap-2 rounded-md border bg-muted/20 p-3">
           <input
             className="flex-1 rounded border bg-background px-2 py-1 text-sm"
-            placeholder="场景名称（如：宗门大殿）"
+            placeholder={uiI18n.t("sceneNamePlaceholder", {ns: "comic"})}
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && newName.trim()) createMut.mutate(); }}
           />
-          <Button type="button" size="sm" disabled={!newName.trim() || createMut.isPending} onClick={() => createMut.mutate()}>
-            确认
-          </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => { setShowAdd(false); setNewName(""); }}>
-            取消
-          </Button>
+          <Button type="button" size="sm" disabled={!newName.trim() || createMut.isPending} onClick={() => createMut.mutate()}>{uiI18n.t("confirm", {ns: "comic"})}</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => { setShowAdd(false); setNewName(""); }}>{uiI18n.t("cancelAction", {ns: "comic"})}</Button>
         </div>
       )}
 
       {isLoading ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">加载中...</div>
+        <div className="py-12 text-center text-sm text-muted-foreground">{uiI18n.t("loadingStatus_9dc082", {ns: "comic"})}</div>
       ) : scenes.length === 0 ? (
         <div className="space-y-2 py-12 text-center text-sm text-muted-foreground">
           <MapPin className="mx-auto h-10 w-10 opacity-30" />
-          <p>暂无场景。</p>
-          <p className="text-xs">生成分格脚本后会自动识别场景，也可手动添加。</p>
+          <p>{uiI18n.t("noScenes", {ns: "comic"})}</p>
+          <p className="text-xs">{uiI18n.t("scenesAutoDetectHint", {ns: "comic"})}</p>
         </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">

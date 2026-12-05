@@ -1,5 +1,7 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { PROVIDERS } from "../../llm/providers";
+import { modelFetch } from "./modelProxy";
 
 export type ProviderBalanceStatusKind = "available" | "missing_api_key" | "unsupported" | "error";
 
@@ -19,12 +21,26 @@ export interface ProviderBalanceStatus {
   grantedBalance: number | null;
   fetchedAt: string;
   message: string;
+  uiMessage?: UiMessage;
   error: string | null;
+  errorUiMessage?: UiMessage;
 }
 
 interface ProviderBalanceInput {
   provider: LLMProvider;
   apiKey?: string | null;
+}
+
+class BalanceDiagnostic extends Error {
+  constructor(message: string, readonly uiMessage: UiMessage) {
+    super(message);
+  }
+}
+
+function missingBalanceData(provider: string): BalanceDiagnostic {
+  return new BalanceDiagnostic(`${provider} 未返回可用余额信息。`, {
+    key: "settingsPages:modelManagement.balanceDataMissing", params: {provider},
+  });
 }
 
 function nowIso(): string {
@@ -71,6 +87,7 @@ function buildUnsupportedStatus(provider: LLMProvider, message: string): Provide
     toppedUpBalance: null,
     grantedBalance: null,
     message,
+    uiMessage: { key: provider === "qwen" ? "settingsPages:modelManagement.aliyunBalanceUnsupported" : "settingsPages:modelManagement.balanceUnsupported" },
     error: null,
   });
 }
@@ -91,6 +108,7 @@ function buildMissingApiKeyStatus(provider: LLMProvider): ProviderBalanceStatus 
     toppedUpBalance: null,
     grantedBalance: null,
     message: "请先配置 API Key，再查询余额。",
+    uiMessage: { key: "settingsPages:modelManagement.balanceNeedsKey" },
     error: null,
   });
 }
@@ -99,13 +117,16 @@ async function fetchJson(url: string, init: RequestInit): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
   try {
-    const response = await fetch(url, {
+    const response = await modelFetch(url, {
       ...init,
       signal: controller.signal,
     });
     if (!response.ok) {
-      const detail = await response.text();
-      throw new Error(detail.trim() || `请求失败（${response.status}）`);
+      const detail = (await response.text()).trim();
+      if (detail) throw new Error(detail);
+      throw new BalanceDiagnostic(`请求失败（${response.status}）`, {
+        key: "settingsPages:modelManagement.balanceHttpError", params: {status: response.status},
+      });
     }
     return response.json();
   } finally {
@@ -129,9 +150,10 @@ async function fetchDeepSeekBalance(apiKey: string): Promise<ProviderBalanceStat
       topped_up_balance?: string;
     }>;
   };
-  const primary = Array.isArray(payload.balance_infos) ? payload.balance_infos[0] : null;
-  if (!primary) {
-    throw new Error("DeepSeek 未返回可用余额信息。");
+  const primary = Array.isArray(payload?.balance_infos) ? payload.balance_infos[0] : null;
+  const totalBalance = toNumber(primary?.total_balance);
+  if (!primary || totalBalance === null) {
+    throw missingBalanceData("DeepSeek");
   }
   return buildStatus({
     provider: "deepseek",
@@ -140,14 +162,15 @@ async function fetchDeepSeekBalance(apiKey: string): Promise<ProviderBalanceStat
     canRefresh: true,
     source: "provider_api",
     currency: primary.currency ?? "CNY",
-    availableBalance: toNumber(primary.total_balance),
-    totalBalance: toNumber(primary.total_balance),
+    availableBalance: totalBalance,
+    totalBalance,
     cashBalance: null,
     voucherBalance: null,
     chargeBalance: null,
     toppedUpBalance: toNumber(primary.topped_up_balance),
     grantedBalance: toNumber(primary.granted_balance),
     message: "余额已从 DeepSeek 官方接口刷新。",
+    uiMessage: {key: "settingsPages:modelManagement.providerBalanceRefreshed", params: {provider: "DeepSeek"}},
     error: null,
   });
 }
@@ -167,10 +190,10 @@ async function fetchSiliconFlowBalance(apiKey: string): Promise<ProviderBalanceS
       totalBalance?: string | number;
     };
   };
-  const data = payload.data ?? {};
+  const data = payload?.data ?? {};
   const totalBalance = toNumber(data.totalBalance) ?? toNumber(data.balance);
   if (totalBalance === null) {
-    throw new Error("SiliconFlow 未返回可用余额信息。");
+    throw missingBalanceData("SiliconFlow");
   }
   return buildStatus({
     provider: "siliconflow",
@@ -187,6 +210,7 @@ async function fetchSiliconFlowBalance(apiKey: string): Promise<ProviderBalanceS
     toppedUpBalance: null,
     grantedBalance: toNumber(data.balance),
     message: "余额已从 SiliconFlow 官方接口刷新。",
+    uiMessage: {key: "settingsPages:modelManagement.providerBalanceRefreshed", params: {provider: "SiliconFlow"}},
     error: null,
   });
 }
@@ -206,10 +230,10 @@ async function fetchKimiBalance(apiKey: string): Promise<ProviderBalanceStatus> 
       cash_balance?: number;
     };
   };
-  const data = payload.data ?? {};
+  const data = payload?.data ?? {};
   const availableBalance = toNumber(data.available_balance);
   if (availableBalance === null) {
-    throw new Error("Kimi 未返回可用余额信息。");
+    throw missingBalanceData("Kimi");
   }
   return buildStatus({
     provider: "kimi",
@@ -226,6 +250,7 @@ async function fetchKimiBalance(apiKey: string): Promise<ProviderBalanceStatus> 
     toppedUpBalance: null,
     grantedBalance: null,
     message: "余额已从 Kimi 官方接口刷新。",
+    uiMessage: {key: "settingsPages:modelManagement.providerBalanceRefreshed", params: {provider: "Kimi"}},
     error: null,
   });
 }
@@ -254,9 +279,9 @@ async function getProviderBalance(input: ProviderBalanceInput): Promise<Provider
     }
     return await fetchKimiBalance(apiKey);
   } catch (error) {
-    const message = error instanceof Error && error.message.trim()
-      ? error.message.trim()
-      : "余额查询失败。";
+    const message = error instanceof Error ? error.message.trim() : "";
+    const errorUiMessage = error instanceof BalanceDiagnostic ? error.uiMessage
+      : !message ? {key: "settingsPages:modelManagement.balanceQueryFailed"} : undefined;
     return buildStatus({
       provider: input.provider,
       status: "error",
@@ -272,7 +297,9 @@ async function getProviderBalance(input: ProviderBalanceInput): Promise<Provider
       toppedUpBalance: null,
       grantedBalance: null,
       message: "余额查询失败，请稍后重试。",
-      error: message,
+      uiMessage: { key: "settingsPages:modelManagement.balanceQueryFailed" },
+      error: errorUiMessage ? message || "余额查询失败。" : message.replaceAll(apiKey, "[redacted]"),
+      ...(errorUiMessage ? {errorUiMessage} : {}),
     });
   }
 }

@@ -1,3 +1,6 @@
+import {humanStyleIssueLabel, humanStyleIssueHint} from "@/lib/prosePresentation";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { ChapterEditorOperation } from "@ai-novel/shared/types/novel";
 import { HUMAN_STYLE_ISSUE_TAGS, type HumanStyleIssueTag } from "@ai-novel/shared/types/styleEngine";
 import { Button } from "@/components/ui/button";
@@ -27,22 +30,23 @@ export default function SelectionAIToolbar({
   onToggleIssueTag,
   onRecordHumanFeedback,
 }: Props) {
+  useUiTranslation("chapterEditor");
   if (!visible) return null;
   const compactQuote = selectionPreview?.trim().replace(/\s+/g, " ");
-  return <div role="toolbar" aria-label="选段 AI 改写" className="space-y-3"
+  return <div role="toolbar" aria-label={uiI18n.t("aiRevisionForSelection", {ns: "chapterEditor"})} className="space-y-3"
     onMouseDown={event => { if ((event.target as HTMLElement).closest("button")) event.preventDefault(); }}>
     <div className="space-y-1">
-      <p className="text-xs text-muted-foreground">{targetLabel} · 候选确认后写入正文</p>
+      <p className="text-xs text-muted-foreground"><UiText namespace="chapterEditor" messageKey="confirmACandidateBeforeApplyingItToTheManuscript" values={{targetLabel: (targetLabel)}} /></p>
       {compactQuote ? <p className="line-clamp-2 text-xs leading-5 text-foreground/80">“{compactQuote}”</p> : null}
     </div>
     <div className="flex flex-wrap gap-2">{OPERATIONS.map(operation => <Button key={operation} size="sm"
       variant={operation === "polish" ? "default" : "outline"} disabled={disabled} onClick={() => onRunOperation(operation)}>
-      {operation === "polish" ? "AI 优化这段" : CHAPTER_EDITOR_OPERATION_LABELS[operation]}
+      {operation === "polish" ? uiI18n.t("improveThisPassageWithAi", {ns: "chapterEditor"}) : CHAPTER_EDITOR_OPERATION_LABELS[operation]}
     </Button>)}</div>
     {onToggleIssueTag ? (
       <div className="space-y-2 border-t border-border/50 pt-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-muted-foreground">哪里像 AI / 需要避坑？</span>
+          <span className="text-xs text-muted-foreground">{uiI18n.t("proseWhatFeelsFormulaicOrNeedsWork", {ns: "chapterEditor"})}</span>
           {onRecordHumanFeedback ? (
             <Button
               size="sm"
@@ -51,7 +55,7 @@ export default function SelectionAIToolbar({
               onClick={onRecordHumanFeedback}
               className="h-7 px-2 text-xs"
             >
-              {recordingFeedback ? "记录中…" : "记为本书反例"}
+              {recordingFeedback ? uiI18n.t("proseRecording", {ns: "chapterEditor"}) : uiI18n.t("proseSaveAsABookExampleToAvoid", {ns: "chapterEditor"})}
             </Button>
           ) : null}
         </div>
@@ -63,7 +67,7 @@ export default function SelectionAIToolbar({
                 key={tag.key}
                 type="button"
                 disabled={disabled}
-                title={tag.hint}
+                title={humanStyleIssueHint(tag)}
                 aria-pressed={active}
                 onClick={() => onToggleIssueTag(tag.key)}
                 className={
@@ -72,7 +76,7 @@ export default function SelectionAIToolbar({
                     : "rounded-md bg-muted/50 px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                 }
               >
-                {tag.label}
+                {humanStyleIssueLabel(tag)}
               </button>
             );
           })}

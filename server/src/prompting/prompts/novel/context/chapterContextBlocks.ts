@@ -204,6 +204,8 @@ function buildChapterBoundaryContextBlock(writeContext: ChapterWriteContext): Pr
   if (!boundary) {
     return null;
   }
+  const protectedRevealSet = new Set((boundary.protectedReveals ?? []).map((item) => `不得提前揭露：${item}`));
+  const dedupedDoNotCross = (boundary.doNotCross ?? []).filter((item) => !protectedRevealSet.has(item));
   return createContextBlock({
     id: "chapter_boundary",
     group: "chapter_boundary",
@@ -217,9 +219,34 @@ function buildChapterBoundaryContextBlock(writeContext: ChapterWriteContext): Pr
       boundary.endingState ? `Ending state: ${compactText(boundary.endingState)}` : "",
       boundary.nextChapterEntryState ? `Next chapter entry state: ${compactText(boundary.nextChapterEntryState)}` : "",
       typeof boundary.allowedRevealLevel === "number" ? `Allowed reveal level: ${boundary.allowedRevealLevel}` : "",
-      toListBlock("Do not cross", boundary.doNotCross ?? []),
+      toListBlock("Do not cross", dedupedDoNotCross),
       toListBlock("Protected reveals", boundary.protectedReveals ?? []),
     ].filter(Boolean).join("\n"),
+  });
+}
+
+function deduplicateStructureObligations(
+  obligations: string[],
+  writeContext: ChapterWriteContext,
+): string[] {
+  const mission = writeContext.chapterMission;
+  const contract = writeContext.obligationContract;
+  const alreadyCovered = new Set(
+    [
+      ...(mission?.mustAdvance ?? []),
+      ...(mission?.mustPreserve ?? []),
+      ...(mission?.riskNotes ?? []),
+      mission?.hookTarget ?? "",
+      ...(contract?.mustHitNow ?? []),
+      ...(contract?.mustPreserve ?? []),
+      ...(contract?.forbiddenCrossings ?? []),
+    ]
+      .map((item) => compactText(item))
+      .filter(Boolean),
+  );
+  return obligations.filter((item) => {
+    const normalized = compactText(item);
+    return Boolean(normalized) && !alreadyCovered.has(normalized);
   });
 }
 
@@ -273,7 +300,7 @@ export function buildChapterWriterContextBlocks(
         `状态驱动的下一步动作：${writeContext.nextAction}`,
         writeContext.chapterMission.planRole ? `计划角色：${writeContext.chapterMission.planRole}` : "",
         wordRange.targetWordCount != null
-          ? `目标篇幅：约 ${wordRange.targetWordCount} 个中文字符（可接受范围 ${wordRange.minWordCount}-${wordRange.maxWordCount}；不要明显低于最低值）。`
+          ? `目标篇幅：约 ${wordRange.targetWordCount} 个字符（可接受范围 ${wordRange.minWordCount}-${wordRange.maxWordCount}；不要明显低于最低值）。`
           : "",
         toListBlock("必须推进", writeContext.chapterMission.mustAdvance, "无"),
         toListBlock("必须保留", writeContext.chapterMission.mustPreserve, "无"),
@@ -281,20 +308,30 @@ export function buildChapterWriterContextBlocks(
         writeContext.chapterMission.taskSheet
           ? `原始任务单：\n${writeContext.chapterMission.taskSheet}`
           : "",
-        ...(writeContext.scenePlan?.scenes ?? []).map((scene, index) => [
-          `第 ${index + 1} 场 · ${scene.title}（约 ${scene.targetWordCount} 字）`,
-          `场景目标：${scene.purpose}`, `入场：${scene.entryState}`, `出场：${scene.exitState}`,
-          scene.resistance && `阻力：${scene.resistance}`, scene.turn && `转折：${scene.turn}`,
-          scene.emotionalShift && `情绪变化：${scene.emotionalShift}`, scene.readerValue && `读者收获：${scene.readerValue}`,
-          scene.mustAdvance.length && `必须推进：${scene.mustAdvance.join("；")}`,
-          scene.mustPreserve.length && `必须保留：${scene.mustPreserve.join("；")}`,
-          scene.forbiddenExpansion.length && `禁止展开：${scene.forbiddenExpansion.join("；")}`,
-        ].filter(Boolean).join("\n")),
+        ...(mode === "review" || mode === "repair"
+          ? ((writeContext.scenePlan?.scenes?.length ?? 0) > 0
+            ? [
+                `场景脉络：${(writeContext.scenePlan?.scenes ?? [])
+                  .map((scene, index) => `${index + 1}. ${scene.title}（${compactText(scene.purpose)}）`)
+                  .join(" → ")}`,
+              ]
+            : [])
+          : (writeContext.scenePlan?.scenes ?? []).map((scene, index) => [
+              `第 ${index + 1} 场 · ${scene.title}（约 ${scene.targetWordCount} 字）`,
+              `场景目标：${scene.purpose}`, `入场：${scene.entryState}`, `出场：${scene.exitState}`,
+              scene.resistance && `阻力：${scene.resistance}`, scene.turn && `转折：${scene.turn}`,
+              scene.emotionalShift && `情绪变化：${scene.emotionalShift}`, scene.readerValue && `读者收获：${scene.readerValue}`,
+              scene.mustAdvance.length && `必须推进：${scene.mustAdvance.join("；")}`,
+              scene.mustPreserve.length && `必须保留：${scene.mustPreserve.join("；")}`,
+              scene.forbiddenExpansion.length && `禁止展开：${scene.forbiddenExpansion.join("；")}`,
+            ].filter(Boolean).join("\n"))),
         writeContext.chapterMission.hookTarget ? `章末钩子：${writeContext.chapterMission.hookTarget}` : "",
       ].filter(Boolean).join("\n"),
     }),
     buildCompletedMilestonesBlock(writeContext.completedMilestones),
-    writeContext.previousChapterTail
+    // In review/repair modes, full previousChapterContent is already sent inside recent_chapters,
+    // so repeating the trailing 800 chars in previous_chapter_tail only duplicates input tokens.
+    writeContext.previousChapterTail && !(mode !== "full" && Boolean(writeContext.previousChapterContent?.trim()))
       ? createContextBlock({
         id: "previous_chapter_tail",
         group: "previous_chapter_tail",
@@ -388,6 +425,7 @@ export function buildChapterWriterContextBlocks(
       ? createContextBlock({
         id: "volume_window",
         group: "volume_window",
+        reuseScope: "volume",
         priority: 96,
         content: writeContext.volumeWindow
           ? [
@@ -544,6 +582,7 @@ export function buildChapterWriterContextBlocks(
 }
 
 export function buildChapterReviewContextBlocks(reviewContext: ChapterReviewContext): PromptContextBlock[] {
+  const uniqueObligations = deduplicateStructureObligations(reviewContext.structureObligations, reviewContext);
   return [
     ...buildChapterWriterContextBlocks(reviewContext, { mode: "review" }),
     buildChapterBoundaryContextBlock(reviewContext),
@@ -552,11 +591,14 @@ export function buildChapterReviewContextBlocks(reviewContext: ChapterReviewCont
       group: "structure_obligations",
       priority: 94,
       required: true,
-      content: toListBlock("Structure obligations", reviewContext.structureObligations),
+      content: uniqueObligations.length > 0
+        ? toListBlock("Structure obligations", uniqueObligations)
+        : "Structure obligations: see chapter_mission and obligation_contract",
     }),
     createContextBlock({
       id: "world_rules",
       group: "world_rules",
+      reuseScope: "book",
       priority: 84,
       content: toListBlock("Relevant world rules", reviewContext.worldRules),
     }),
@@ -570,6 +612,7 @@ export function buildChapterReviewContextBlocks(reviewContext: ChapterReviewCont
 }
 
 export function buildChapterRepairContextBlocks(repairContext: ChapterRepairContext): PromptContextBlock[] {
+  const uniqueObligations = deduplicateStructureObligations(repairContext.structureObligations, repairContext.writeContext);
   return [
     ...buildChapterWriterContextBlocks(repairContext.writeContext, { mode: "repair" }),
     createContextBlock({
@@ -592,7 +635,9 @@ export function buildChapterRepairContextBlocks(repairContext: ChapterRepairCont
       group: "structure_obligations",
       priority: 95,
       required: true,
-      content: toListBlock("Structure obligations", repairContext.structureObligations),
+      content: uniqueObligations.length > 0
+        ? toListBlock("Structure obligations", uniqueObligations)
+        : "Structure obligations: see chapter_mission and obligation_contract",
     }),
     createContextBlock({
       id: "repair_boundaries",
@@ -604,6 +649,7 @@ export function buildChapterRepairContextBlocks(repairContext: ChapterRepairCont
     createContextBlock({
       id: "world_rules",
       group: "world_rules",
+      reuseScope: "book",
       priority: 84,
       content: toListBlock("Relevant world rules", repairContext.worldRules),
     }),

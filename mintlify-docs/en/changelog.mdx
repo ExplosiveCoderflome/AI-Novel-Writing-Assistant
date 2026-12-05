@@ -12,6 +12,15 @@ keywords:
 
 Below is a summary of recent desktop release updates. For the full history, visit the source repository's [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) or the GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) page.
 
+<Update label="2026-12-05" description="v0.9.0">
+
+- Optimized the long-form chapter planning, acceptance, and artifact-sync pipeline to cut default per-chapter production token usage roughly in half, and added the Fast Draft (token-saving) issue-policy preset.
+- Redesigned the Director workspace reader (prose-first layout with side-by-side contract preview) and reference views (story plan, worldbuilding, payoffs & inventory, and cast overview) with a cleaner low-border hierarchy and subtle motion.
+- Rebuilt the World Map (parchment contour strategic map, faction overlays, linked view switching, and AI layout enrichment) and Character Relationship Graph (collision-free labels, neighborhood highlighting, quick search, and relationship evolution timeline).
+- Added HTTP/HTTPS/SOCKS5 model proxy support in the desktop app (with automatic direct access for local/LAN Ollama), shipped native English starter assets and bilingual Demo sample novels, and fixed stale active-run conflicts when upgrading legacy novels to the new Director.
+
+</Update>
+
 <Update label="2026-11-27" description="v0.8.13">
   - Test the embedding model and vector database connections separately in the knowledge base retrieval settings, with the result and response time. Enter a matching key when you change the service address; services that need no key can be tested directly.
   - When a manuscript must be confirmed before exporting the full book as TXT or chapters as ZIP, the app explains why and offers an **Open final review** shortcut.

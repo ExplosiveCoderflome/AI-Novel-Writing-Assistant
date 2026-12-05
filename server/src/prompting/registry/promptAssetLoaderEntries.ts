@@ -243,7 +243,7 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/planner/plannerPlan.prompts").plannerArcPlanPrompt as UnknownPromptAsset,
   },
   {
-    key: "planner.chapter.plan@v1",
+    key: "planner.chapter.plan@v4",
     load: () => require("../prompts/planner/plannerPlan.prompts").plannerChapterPlanPrompt as UnknownPromptAsset,
   },
   {
@@ -395,11 +395,11 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/volume/chapterDetail.prompts").volumeChapterBoundaryPrompt as UnknownPromptAsset,
   },
   {
-    key: "novel.volume.chapter_task_sheet@v3",
+    key: "novel.volume.chapter_task_sheet@v4",
     load: () => require("../prompts/novel/volume/chapterDetail.prompts").volumeChapterTaskSheetPrompt as UnknownPromptAsset,
   },
   {
-    key: "novel.volume.chapter_execution_contract@v4",
+    key: "novel.volume.chapter_execution_contract@v5",
     load: () => require("../prompts/novel/volume/chapterDetail.prompts").volumeChapterExecutionContractPrompt as UnknownPromptAsset,
   },
   {
@@ -713,6 +713,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
   {
     key: "world.visualization.generate@v1",
     load: () => require("../prompts/world/world.prompts").worldVisualizationPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "world.map.layout@v1",
+    load: () => require("../prompts/world/worldMapLayout.prompts").worldMapLayoutPrompt as UnknownPromptAsset,
   },
   {
     key: "world.structure.backfill@v1",

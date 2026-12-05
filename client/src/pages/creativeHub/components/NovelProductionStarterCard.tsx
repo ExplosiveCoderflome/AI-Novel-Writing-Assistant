@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { CreativeHubProductionStatus } from "@ai-novel/shared/types/creativeHub";
@@ -24,6 +25,7 @@ function ProductionField(props: {
   hint?: string;
   children: ReactNode;
 }) {
+  useUiTranslation("creativeHub");
   return (
     <div className="min-w-0 space-y-1.5">
       <label htmlFor={props.htmlFor} className="block text-xs font-medium text-foreground">
@@ -196,6 +198,7 @@ export default function NovelProductionStarterCard({
   onSubmit,
   onQuickAction,
 }: NovelProductionStarterCardProps) {
+  useUiTranslation("creativeHub");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [targetChapterCount, setTargetChapterCount] = useState(20);
@@ -259,7 +262,7 @@ export default function NovelProductionStarterCard({
   const detailErrorMessage = novelDetailQuery.error instanceof Error
     ? novelDetailQuery.error.message
     : isContinueMode && novelDetailQuery.isSuccess && !novelDetailQuery.data?.data
-      ? "没有读取到当前小说的生产设置。"
+      ? uiI18n.t("display.noSettings", {ns: "creativeHub"})
       : "";
   const submitMutation = useMutation({
     mutationFn: async () => {
@@ -294,7 +297,7 @@ export default function NovelProductionStarterCard({
       }));
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "整本生产启动失败。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("display.startError", {ns: "creativeHub"}));
     },
   });
   const formDisabled = actionDisabled
@@ -317,31 +320,29 @@ export default function NovelProductionStarterCard({
 
   return (
     <div className="space-y-3" aria-busy={novelDetailQuery.isFetching || submitMutation.isPending}>
-      <div className="text-xs font-medium text-muted-foreground">整本生产</div>
+      <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("fullBookProduction", {ns: "creativeHub"})}</div>
       <div className="space-y-3">
         <div className="rounded-md border border-info/25 bg-info/5 px-3 py-2 text-xs text-muted-foreground">
           {isContinueMode
-            ? `当前将继续生产《${resolvedTitle || "当前小说"}》。`
-            : "当前处于全局模式，可直接创建新书并启动整本生产。"}
+            ? uiI18n.t("continueProductionNotice", {ns: "creativeHub", value1: uiTextValue((resolvedTitle || uiI18n.t("currentNovel", {ns: "creativeHub"})), "template")})
+            : uiI18n.t("globalModeNotice", {ns: "creativeHub"})}
         </div>
-        <div className="rounded-md border border-dashed border-border bg-background px-3 py-2 text-xs leading-5 text-muted-foreground">
-          建议先确认：题材、风格、视角、节奏、章长、AI 自由度。条件越完整，整本生产偏差越小。
-        </div>
+        <div className="rounded-md border border-dashed border-border bg-background px-3 py-2 text-xs leading-5 text-muted-foreground">{uiI18n.t("productionSetupHint", {ns: "creativeHub"})}</div>
 
         {novelDetailQuery.isFetching ? (
           <WorkspaceStateNotice
             compact
             loading
             tone="info"
-            title="正在读取小说设置"
-            description="读取完成前不会提交整本生产，避免用空设置覆盖当前小说。"
+            title={uiI18n.t("loadingNovelSettings", {ns: "creativeHub"})}
+            description={uiI18n.t("loadingSettingsBlockHint", {ns: "creativeHub"})}
           />
         ) : detailErrorMessage ? (
           <WorkspaceStateNotice
             compact
             tone="danger"
-            title="小说设置读取失败"
-            description={`${detailErrorMessage} 请重新读取后再启动整本生产。`}
+            title={uiI18n.t("novelSettingsLoadFailed", {ns: "creativeHub"})}
+            description={uiI18n.t("reloadBeforeProduction", {ns: "creativeHub", detailErrorMessage: uiTextValue((detailErrorMessage), "template")})}
             action={(
               <Button
                 type="button"
@@ -351,7 +352,7 @@ export default function NovelProductionStarterCard({
                 onClick={() => void novelDetailQuery.refetch()}
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                {novelDetailQuery.isFetching ? "正在重试..." : "重新读取"}
+                {novelDetailQuery.isFetching ? uiI18n.t("retrying", {ns: "creativeHub"}) : uiI18n.t("reload_df7392", {ns: "creativeHub"})}
               </Button>
             )}
           />
@@ -360,13 +361,13 @@ export default function NovelProductionStarterCard({
         {!isContinueMode ? (
           <ProductionField
             htmlFor="creative-hub-production-title"
-            label="小说标题"
-            hint="创建新小说时必填。"
+            label={uiI18n.t("novelTitle", {ns: "creativeHub"})}
+            hint={uiI18n.t("display.titleHint", {ns: "creativeHub"})}
           >
             <input
               id="creative-hub-production-title"
               className={fieldClassName}
-              placeholder="例如：长夜巡灯人"
+              placeholder={uiI18n.t("novelTitlePlaceholder", {ns: "creativeHub"})}
               value={title}
               disabled={formDisabled}
               required
@@ -375,11 +376,11 @@ export default function NovelProductionStarterCard({
           </ProductionField>
         ) : null}
 
-        <ProductionField htmlFor="creative-hub-production-description" label="简介与核心设定">
+        <ProductionField htmlFor="creative-hub-production-description" label={uiI18n.t("synopsisAndCoreSetting", {ns: "creativeHub"})}>
           <textarea
             id="creative-hub-production-description"
             className={`${fieldClassName} min-h-[88px] resize-y`}
-            placeholder="概括主角处境、核心冲突和这本书最想兑现的体验"
+            placeholder={uiI18n.t("synopsisPlaceholder", {ns: "creativeHub"})}
             value={description}
             disabled={formDisabled}
             onChange={(event) => setDescription(event.target.value)}
@@ -387,21 +388,21 @@ export default function NovelProductionStarterCard({
         </ProductionField>
 
         <div className="grid gap-2 sm:grid-cols-2">
-          <ProductionField htmlFor="creative-hub-production-genre" label="题材类型">
+          <ProductionField htmlFor="creative-hub-production-genre" label={uiI18n.t("genreType", {ns: "creativeHub"})}>
             <input
               id="creative-hub-production-genre"
               className={fieldClassName}
-              placeholder="例如：东方玄幻"
+              placeholder={uiI18n.t("genrePlaceholder", {ns: "creativeHub"})}
               value={genre}
               disabled={formDisabled}
               onChange={(event) => setGenre(event.target.value)}
             />
           </ProductionField>
-          <ProductionField htmlFor="creative-hub-production-style" label="风格基调">
+          <ProductionField htmlFor="creative-hub-production-style" label={uiI18n.t("styleTone", {ns: "creativeHub"})}>
             <input
               id="creative-hub-production-style"
               className={fieldClassName}
-              placeholder="例如：轻快热血"
+              placeholder={uiI18n.t("stylePlaceholder", {ns: "creativeHub"})}
               value={styleTone}
               disabled={formDisabled}
               onChange={(event) => setStyleTone(event.target.value)}
@@ -410,7 +411,7 @@ export default function NovelProductionStarterCard({
         </div>
 
         <div className="grid gap-2 sm:grid-cols-2">
-          <ProductionField htmlFor="creative-hub-production-pov" label="叙事视角">
+          <ProductionField htmlFor="creative-hub-production-pov" label={uiI18n.t("narrativePov", {ns: "creativeHub"})}>
             <SelectControl
               id="creative-hub-production-pov"
               className={fieldClassName}
@@ -418,13 +419,13 @@ export default function NovelProductionStarterCard({
               disabled={formDisabled}
               onChange={(event) => setNarrativePov(event.target.value)}
             >
-              <option value="">交给 AI 判断</option>
-              <option value="第一人称">第一人称</option>
-              <option value="第三人称">第三人称</option>
-              <option value="混合视角">混合视角</option>
+              <option value="">{uiI18n.t("letAiDecide", {ns: "creativeHub"})}</option>
+              <option value="第一人称">{uiI18n.t("firstPerson", {ns: "creativeHub"})}</option>
+              <option value="第三人称">{uiI18n.t("thirdPerson", {ns: "creativeHub"})}</option>
+              <option value="混合视角">{uiI18n.t("mixedPov", {ns: "creativeHub"})}</option>
             </SelectControl>
           </ProductionField>
-          <ProductionField htmlFor="creative-hub-production-pace" label="推进节奏">
+          <ProductionField htmlFor="creative-hub-production-pace" label={uiI18n.t("pacing", {ns: "creativeHub"})}>
             <SelectControl
               id="creative-hub-production-pace"
               className={fieldClassName}
@@ -432,16 +433,16 @@ export default function NovelProductionStarterCard({
               disabled={formDisabled}
               onChange={(event) => setPacePreference(event.target.value)}
             >
-              <option value="">交给 AI 判断</option>
-              <option value="慢节奏">慢节奏</option>
-              <option value="均衡节奏">均衡节奏</option>
-              <option value="快节奏">快节奏</option>
+              <option value="">{uiI18n.t("letAiDecide", {ns: "creativeHub"})}</option>
+              <option value="慢节奏">{uiI18n.t("slowPace", {ns: "creativeHub"})}</option>
+              <option value="均衡节奏">{uiI18n.t("balancedPace", {ns: "creativeHub"})}</option>
+              <option value="快节奏">{uiI18n.t("fastPace", {ns: "creativeHub"})}</option>
             </SelectControl>
           </ProductionField>
         </div>
 
         <div className="grid gap-2 sm:grid-cols-3">
-          <ProductionField htmlFor="creative-hub-production-mode" label="协作模式">
+          <ProductionField htmlFor="creative-hub-production-mode" label={uiI18n.t("collaborationMode", {ns: "creativeHub"})}>
             <SelectControl
               id="creative-hub-production-mode"
               className={fieldClassName}
@@ -449,14 +450,14 @@ export default function NovelProductionStarterCard({
               disabled={formDisabled}
               onChange={(event) => setProjectMode(event.target.value)}
             >
-              <option value="">使用小说默认值</option>
-              <option value="AI 主导">AI 主导</option>
-              <option value="人机协作">人机协作</option>
-              <option value="草稿优先">草稿优先</option>
-              <option value="自动流水线">自动流水线</option>
+              <option value="">{uiI18n.t("useNovelDefault", {ns: "creativeHub"})}</option>
+              <option value="AI 主导">{uiI18n.t("aiLed", {ns: "creativeHub"})}</option>
+              <option value="人机协作">{uiI18n.t("humanAiCollaboration", {ns: "creativeHub"})}</option>
+              <option value="草稿优先">{uiI18n.t("draftFirst", {ns: "creativeHub"})}</option>
+              <option value="自动流水线">{uiI18n.t("autoPipeline", {ns: "creativeHub"})}</option>
             </SelectControl>
           </ProductionField>
-          <ProductionField htmlFor="creative-hub-production-emotion" label="情绪强度">
+          <ProductionField htmlFor="creative-hub-production-emotion" label={uiI18n.t("emotionIntensity", {ns: "creativeHub"})}>
             <SelectControl
               id="creative-hub-production-emotion"
               className={fieldClassName}
@@ -464,13 +465,13 @@ export default function NovelProductionStarterCard({
               disabled={formDisabled}
               onChange={(event) => setEmotionIntensity(event.target.value)}
             >
-              <option value="">使用小说默认值</option>
-              <option value="低">低</option>
-              <option value="中">中</option>
-              <option value="高">高</option>
+              <option value="">{uiI18n.t("useNovelDefault", {ns: "creativeHub"})}</option>
+              <option value="低">{uiI18n.t("low", {ns: "creativeHub"})}</option>
+              <option value="中">{uiI18n.t("medium", {ns: "creativeHub"})}</option>
+              <option value="高">{uiI18n.t("high", {ns: "creativeHub"})}</option>
             </SelectControl>
           </ProductionField>
-          <ProductionField htmlFor="creative-hub-production-freedom" label="AI 自由度">
+          <ProductionField htmlFor="creative-hub-production-freedom" label={uiI18n.t("aiFreedom", {ns: "creativeHub"})}>
             <SelectControl
               id="creative-hub-production-freedom"
               className={fieldClassName}
@@ -478,16 +479,16 @@ export default function NovelProductionStarterCard({
               disabled={formDisabled}
               onChange={(event) => setAiFreedom(event.target.value)}
             >
-              <option value="">使用小说默认值</option>
-              <option value="低">低</option>
-              <option value="中">中</option>
-              <option value="高">高</option>
+              <option value="">{uiI18n.t("useNovelDefault", {ns: "creativeHub"})}</option>
+              <option value="低">{uiI18n.t("low", {ns: "creativeHub"})}</option>
+              <option value="中">{uiI18n.t("medium", {ns: "creativeHub"})}</option>
+              <option value="高">{uiI18n.t("high", {ns: "creativeHub"})}</option>
             </SelectControl>
           </ProductionField>
         </div>
 
         <div className="grid gap-2 sm:grid-cols-3">
-          <ProductionField htmlFor="creative-hub-production-chapters" label="目标章节数">
+          <ProductionField htmlFor="creative-hub-production-chapters" label={uiI18n.t("targetChapterCount", {ns: "creativeHub"})}>
             <input
               id="creative-hub-production-chapters"
               className={fieldClassName}
@@ -499,7 +500,7 @@ export default function NovelProductionStarterCard({
               onChange={(event) => setTargetChapterCount(Number(event.target.value || 20))}
             />
           </ProductionField>
-          <ProductionField htmlFor="creative-hub-production-length" label="默认章长（字）">
+          <ProductionField htmlFor="creative-hub-production-length" label={uiI18n.t("defaultChapterLengthChars", {ns: "creativeHub"})}>
             <input
               id="creative-hub-production-length"
               className={fieldClassName}
@@ -511,11 +512,11 @@ export default function NovelProductionStarterCard({
               onChange={(event) => setDefaultChapterLength(Number(event.target.value || 2500))}
             />
           </ProductionField>
-          <ProductionField htmlFor="creative-hub-production-world" label="世界观类型（可选）">
+          <ProductionField htmlFor="creative-hub-production-world" label={uiI18n.t("storyWorldTypeOptional", {ns: "creativeHub"})}>
             <input
               id="creative-hub-production-world"
               className={fieldClassName}
-              placeholder="例如：末日废土"
+              placeholder={uiI18n.t("storyWorldTypePlaceholder", {ns: "creativeHub"})}
               value={worldType}
               disabled={formDisabled}
               onChange={(event) => setWorldType(event.target.value)}
@@ -528,32 +529,26 @@ export default function NovelProductionStarterCard({
             disabled={submitDisabled}
             onClick={startProduction}
           >
-            {submitMutation.isPending ? "正在启动..." : isContinueMode ? "继续整本生产" : "启动整本生产"}
+            {submitMutation.isPending ? uiI18n.t("startingProduction", {ns: "creativeHub"}) : isContinueMode ? uiI18n.t("continueFullBookProduction", {ns: "creativeHub"}) : uiI18n.t("startFullBookProduction", {ns: "creativeHub"})}
           </Button>
           <Button
             type="button"
             variant="outline"
             disabled={formDisabled}
             onClick={() => onQuickAction?.("整本生成到哪一步了")}
-          >
-            查看进度
-          </Button>
+          >{uiI18n.t("viewProgress", {ns: "creativeHub"})}</Button>
           <Button
             type="button"
             variant="outline"
             disabled={formDisabled}
             onClick={() => onQuickAction?.("为什么整本生成没有启动")}
-          >
-            查看阻塞
-          </Button>
+          >{uiI18n.t("viewBlockers", {ns: "creativeHub"})}</Button>
           <Button
             type="button"
             variant="outline"
             disabled={formDisabled}
             onClick={() => onQuickAction?.("基于当前小说信息，为生产前的题材、风格、视角、节奏、章长和 AI 自由度各给出 3 个备选答案。")}
-          >
-            生成备选
-          </Button>
+          >{uiI18n.t("generateAlternatives", {ns: "creativeHub"})}</Button>
         </div>
       </div>
     </div>

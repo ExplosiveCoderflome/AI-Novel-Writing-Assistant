@@ -1,3 +1,4 @@
+import {isDemoSandbox} from "../../platform/deployment/demo/config";
 import { ragConfig } from "../../config/rag";
 import type { RagOwnerType } from "./types";
 import type { RagChunkFacets } from "./chunkFacets";
@@ -95,6 +96,7 @@ export class VectorStoreService {
   }
 
   private async fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+    if (isDemoSandbox()) throw new Error("体验空间未启用向量检索。");
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ragConfig.qdrantTimeoutMs);
     try {

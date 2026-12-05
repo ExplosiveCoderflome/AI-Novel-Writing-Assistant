@@ -1,4 +1,6 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Badge } from "@/components/ui/badge";
+import { formatNumber } from "@/i18n";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { OutlineTabViewProps } from "../NovelEditView.types";
 
@@ -6,27 +8,30 @@ type OutlineCharacterResource = NonNullable<OutlineTabViewProps["characterResour
 
 function getResourceStatusLabel(status: OutlineCharacterResource["status"]): string {
   const labels: Record<OutlineCharacterResource["status"], string> = {
-    available: "可用",
-    hidden: "隐藏",
-    borrowed: "借用",
-    transferred: "已转交",
-    lost: "已丢失",
-    consumed: "已消耗",
-    damaged: "受损",
-    destroyed: "毁坏",
-    stale: "淡出",
+    available: uiI18n.t("presentation.available", {ns: "novelOutline"}),
+    hidden: uiI18n.t("presentation.hidden", {ns: "novelOutline"}),
+    borrowed: uiI18n.t("presentation.borrowed", {ns: "novelOutline"}),
+    transferred: uiI18n.t("presentation.transferred", {ns: "novelOutline"}),
+    lost: uiI18n.t("presentation.lost", {ns: "novelOutline"}),
+    consumed: uiI18n.t("presentation.consumed", {ns: "novelOutline"}),
+    damaged: uiI18n.t("presentation.damaged", {ns: "novelOutline"}),
+    destroyed: uiI18n.t("presentation.destroyed", {ns: "novelOutline"}),
+    stale: uiI18n.t("presentation.fadedOut", {ns: "novelOutline"}),
   };
   return labels[status] ?? status;
 }
 
 function getVolumeResourceWindow(resource: OutlineCharacterResource): string {
   if (resource.expectedUseStartChapterOrder || resource.expectedUseEndChapterOrder) {
-    return `预计第${resource.expectedUseStartChapterOrder ?? "?"}章至第${resource.expectedUseEndChapterOrder ?? "?"}章使用`;
+    return uiI18n.t("presentation.expectedUseWindow", {ns: "novelOutline",
+      start: resource.expectedUseStartChapterOrder == null ? "?" : formatNumber(resource.expectedUseStartChapterOrder),
+      end: resource.expectedUseEndChapterOrder == null ? "?" : formatNumber(resource.expectedUseEndChapterOrder),
+    });
   }
   if (resource.lastTouchedChapterOrder) {
-    return `最近触达第${resource.lastTouchedChapterOrder}章`;
+    return uiI18n.t("presentation.lastTouchedChapter", {ns: "novelOutline", order: resource.lastTouchedChapterOrder});
   }
-  return "后续章节可参考";
+  return uiI18n.t("presentation.availableForLaterChapters", {ns: "novelOutline"});
 }
 
 function isResourceRelevantToVolume(
@@ -53,6 +58,7 @@ export default function OutlineResourceCommitments(props: {
   selectedVolume: OutlineTabViewProps["volumes"][number] | undefined;
   resources: OutlineCharacterResource[];
 }) {
+  useUiTranslation("novelOutline");
   const relevantResources = props.resources
     .filter((resource) => isResourceRelevantToVolume(resource, props.selectedVolume))
     .slice(0, 6);
@@ -60,10 +66,8 @@ export default function OutlineResourceCommitments(props: {
   return (
     <Card>
       <CardHeader className="pb-3">
-        <CardTitle className="text-base">本卷关键资源承诺</CardTitle>
-        <div className="text-sm text-muted-foreground">
-          只显示会影响本卷行动边界、铺垫或后续兑现的资源。
-        </div>
+        <CardTitle className="text-base">{uiI18n.t("keyResourceCommitments", {ns: "novelOutline"})}</CardTitle>
+        <div className="text-sm text-muted-foreground">{uiI18n.t("resourcesThatAffectThisVolumeSActionsSetupOr", {ns: "novelOutline"})}</div>
       </CardHeader>
       <CardContent className="space-y-3">
         {relevantResources.length > 0 ? (
@@ -83,9 +87,7 @@ export default function OutlineResourceCommitments(props: {
             </div>
           ))
         ) : (
-          <div className="rounded-xl border border-dashed px-4 py-5 text-sm text-muted-foreground">
-            当前卷没有需要特别盯住的角色资源承诺。
-          </div>
+          <div className="rounded-xl border border-dashed px-4 py-5 text-sm text-muted-foreground">{uiI18n.t("noCharacterResourceCommitmentsNeedSpecialAttentionInThis", {ns: "novelOutline"})}</div>
         )}
       </CardContent>
     </Card>

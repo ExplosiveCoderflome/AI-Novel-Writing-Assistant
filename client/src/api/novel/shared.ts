@@ -39,6 +39,7 @@ export type NovelListItem = Pick<
   | "first30ChapterPromise"
   | "commercialTags"
   | "status"
+  | "writingLanguage"
   | "writingMode"
   | "projectMode"
   | "creationExperience"

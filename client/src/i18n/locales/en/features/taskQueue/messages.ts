@@ -1,0 +1,15 @@
+export default {
+  "taskStatusSummary": "Task status summary",
+  "afterExecutionConsequence": "After execution: {{consequence}}",
+  "stopping": "Stopping…",
+  "stop": "Stop",
+  "delete": "Delete",
+  "stopTaskBeforeDeleting": "Stop the task on its source page before deleting the record",
+  "deleteThisRecord": "Delete this record",
+  "stopTaskBeforeDeleteHint": "Stop the task before deleting",
+  "deleteRecordConfirmTitle": "Delete this record?",
+  "deleteRecordConfirmDescription": "\"{{title}}\" will be removed from the list. Saved novels, chapters, analysis content, and source materials will be kept.",
+  "keepRecord": "Keep record",
+  "deleting": "Deleting…",
+  "confirmDelete": "Confirm delete",
+} as const;

@@ -1,8 +1,22 @@
+import type {UiMessage} from "@ai-novel/shared/types/api";
 import type {VolumeChapterPlan} from "@ai-novel/shared/types/novel";
 import type {WorkspaceBook, WorkspaceChapter} from "./model";
 
 const labels: Record<string,string> = {story_macro:"故事规划",book_contract:"创作约定",world_skeleton:"世界设定",volume_beat_sheet:"本卷节奏",volume_chapter_list:"本卷章节路线",character_cast:"角色阵容",volume_strategy:"卷纲",chapter_task_sheet:"章节任务与场景",chapter_execution_contract:"正文执行计划",chapter_batch_closed:"本批次正文"};
+const labelKeys:Record<string,string>={
+  "story_macro": "directorNext:storyPlan",
+  "book_contract": "directorNext:assetsWritingContract",
+  "world_skeleton": "directorNext:storyWorldSetting",
+  "volume_beat_sheet": "directorNext:assetsVolumeBeats",
+  "volume_chapter_list": "directorNext:assetsVolumeChapterRoadmap",
+  "character_cast": "directorNext:characterCast",
+  "volume_strategy": "directorNext:navigationVolumeOutlines",
+  "chapter_task_sheet": "directorNext:assetsChapterTasksAndScenes",
+  "chapter_execution_contract": "directorNext:assetsManuscriptExecutionPlan",
+  "chapter_batch_closed": "directorNext:assetsThisManuscriptBatch"
+};
 export interface SavedReview {
+  labelUiMessage?:UiMessage; errorUiMessage?:UiMessage; noticeUiMessage?:UiMessage;
   type:string; label:string; ready:boolean; error?:string; notice?:string;
   canRegenerate?:boolean;
   runId?:string; controlVersion?:number;
@@ -17,12 +31,12 @@ export interface SavedReview {
 export function resolveSavedReview(book:WorkspaceBook, params:URLSearchParams): SavedReview | null {
   const type=params.get("review");
   if (!type) return null;
-  const result:SavedReview={type,label:labels[type] ?? "创作结果",ready:false};
-  const missing=()=>({...result,error:"无法定位完整的本阶段结果，请重新读取本书或返回导演台查看确认入口。"});
+  const result:SavedReview={type,label:labels[type] ?? "创作结果",ready:false, labelUiMessage:{key:Object.hasOwn(labelKeys,type)?labelKeys[type]:"directorNext:assetsWritingResult",fallback:labels[type] ?? "创作结果"}};
+  const missing=()=>({...result,error:"无法定位完整的本阶段结果，请重新读取本书或返回导演台查看确认入口。",errorUiMessage:{key:"directorNext:assetsTheCompleteStageResultCouldNotBeLocated",fallback:"无法定位完整的本阶段结果，请重新读取本书或返回导演台查看确认入口。"}});
   if (book.reviewContextError) return {...result,error:book.reviewContextError};
   if (!labels[type]) return missing();
   const contexts=book.reviewContexts?.filter(row=>row.type===type) ?? [];
-  if (!contexts.length) return {...result,notice:"本阶段没有待确认的结果。可从左侧目录查看已保存内容，并在导演台查看下一步。"};
+  if (!contexts.length) return {...result,notice:"本阶段没有待确认的结果。可从左侧目录查看已保存内容，并在导演台查看下一步。",noticeUiMessage:{key:"directorNext:assetsThisStageHasNoResultAwaitingConfirmationBrowse",fallback:"本阶段没有待确认的结果。可从左侧目录查看已保存内容，并在导演台查看下一步。"}};
   if (contexts.length!==1 || contexts[0].novelId!==book.novel.id) return missing();
   const context=contexts[0];
   result.runId=context.runId;result.controlVersion=context.controlVersion;
@@ -58,7 +72,7 @@ export function resolveSavedReview(book:WorkspaceBook, params:URLSearchParams): 
       if (target.chapterOrder !== from + index || matches.length !== 1 || matches[0].id !== target.id) return missing();
       const chapter = matches[0];
       const missingFields = [!hasText(chapter.taskSheet) && "章节任务", !hasText(chapter.sceneCards) && "场景安排"].filter(Boolean);
-      if (missingFields.length) return {...result,canRegenerate:true,error:`第 ${target.chapterOrder} 章缺少已保存的${missingFields.join("和")}，请在导演台处理当前阶段。`};
+      if (missingFields.length) return {...result,canRegenerate:true,error:`第 ${target.chapterOrder} 章缺少已保存的${missingFields.join("和")}，请在导演台处理当前阶段。`,errorUiMessage:{key:(!hasText(chapter.taskSheet) ? !hasText(chapter.sceneCards) ? "directorNext:assetsChapterIsMissingItsSavedTaskAndScene" : "directorNext:assetsChapterIsMissingItsSavedTaskHandleThe" : "directorNext:assetsChapterIsMissingItsSavedScenePlanHandle"),params:{chapterOrder:target.chapterOrder},fallback:`第 ${target.chapterOrder} 章缺少已保存的${missingFields.join("和")}，请在导演台处理当前阶段。`}};
       selected.push(chapter);
     }
     return {...result,ready:true,plan,plans:selected};

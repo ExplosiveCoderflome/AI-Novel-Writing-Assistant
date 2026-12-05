@@ -1,3 +1,4 @@
+import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
 import type { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type { BookFramingSuggestionInput } from "@ai-novel/shared/types/novelFraming";
@@ -13,6 +14,7 @@ const llmGenerateSchema = z.object({
 });
 
 const framingSuggestSchema = llmGenerateSchema.extend({
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   title: z.string().trim().max(120).optional(),
   description: z.string().trim().max(2000).optional(),
   genreLabel: z.string().trim().max(120).optional(),

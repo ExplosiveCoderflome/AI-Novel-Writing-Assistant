@@ -72,6 +72,7 @@ import {
 } from "../services/settings/worldGeneration/timeoutSettings";
 import { registerCustomProviderRoutes } from "./settings/customProviderRoutes";
 import { registerLLMSelectionRoutes } from "./settings/llmSelectionRoutes";
+import { registerModelProxyRoutes } from "./settings/modelProxyRoutes";
 import {registerChapterBudgetSettingsRoutes} from "./settings/chapterBudgetRoutes";
 
 const router = Router();
@@ -358,6 +359,7 @@ registerCustomProviderRoutes(router);
 registerModelCompatibilityRoutes(router);
 registerInvocationHistoryRoutes(router);
 registerLLMSelectionRoutes(router);
+registerModelProxyRoutes(router);
 registerChapterBudgetSettingsRoutes(router);
 
 router.get("/style-engine-runtime", async (_req, res, next) => {
@@ -383,6 +385,7 @@ router.put(
         success: true,
         data,
         message: "写法引擎运行设置保存成功。",
+        uiMessage: { key: "settingsPages:completion.styleSaved" },
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
       next(error);
@@ -615,7 +618,7 @@ router.put(
       const existing = await secretStore.getProvider(provider);
       const existingRecord = existing as APIKeyRecordLike | null;
       if (!isBuiltInProvider(provider) && !existing) {
-        throw new AppError("没有找到这个自定义厂商。", 404);
+        throw new AppError("没有找到这个自定义厂商。", 404, { uiMessage: { key: "settingsPages:modelManagement.providerMissing" } });
       }
 
       const nextKey = normalizeOptionalText(body.key) ?? normalizeOptionalText(existingRecord?.key);
@@ -649,30 +652,30 @@ router.put(
           getRagRuntimeSettings(),
         ]);
         if (routeInUse) {
-          throw new AppError(`模型路由 ${routeInUse.taskType} 正在使用这个厂商，请先改用其他厂商。`, 400);
+          throw new AppError(`模型路由 ${routeInUse.taskType} 正在使用这个厂商，请先改用其他厂商。`, 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByRoute", params: { taskType: routeInUse.taskType } } });
         }
         if (selection?.provider === provider) {
-          throw new AppError("顶部默认模型正在使用这个厂商，请先切换默认模型。", 400);
+          throw new AppError("顶部默认模型正在使用这个厂商，请先切换默认模型。", 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByDefault" } });
         }
         if (ragRuntimeSettings.enabled && ragSettings.embeddingProvider === provider) {
-          throw new AppError("知识库正在使用这个向量服务，请先切换向量服务或暂停资料检索。", 400);
+          throw new AppError("知识库正在使用这个向量服务，请先切换向量服务或暂停资料检索。", 400, { uiMessage: { key: "settingsPages:modelManagement.providerUsedByRetrieval" } });
         }
       }
 
       if (requiresApiKey && !effectiveKey) {
-        throw new AppError("请先填写 API Key。", 400);
+        throw new AppError("请先填写 API Key。", 400, { uiMessage: { key: "settingsPages:modelManagement.apiKeyRequired" } });
       }
       if (!isBuiltInProvider(provider) && !nextModel) {
-        throw new AppError("请先为自定义厂商选择或填写默认模型。", 400);
+        throw new AppError("请先为自定义厂商选择或填写默认模型。", 400, { uiMessage: { key: "settingsPages:modelManagement.defaultModelRequired" } });
       }
       if (!isBuiltInProvider(provider) && !nextBaseURL) {
-        throw new AppError("请先填写自定义厂商的 API URL。", 400);
+        throw new AppError("请先填写自定义厂商的 API URL。", 400, { uiMessage: { key: "settingsPages:modelManagement.apiUrlRequired" } });
       }
       if (!isBuiltInProvider(provider) && nextAuthMode === "x-api-key" && !effectiveKey) {
-        throw new AppError("x-api-key 鉴权需要填写 API Key。", 400);
+        throw new AppError("x-api-key 鉴权需要填写 API Key。", 400, { uiMessage: { key: "settingsPages:modelManagement.authKeyRequired" } });
       }
       if (effectiveCurrentModel && nextHiddenModels.includes(effectiveCurrentModel)) {
-        throw new AppError("当前使用的模型不能隐藏，请先切换模型。", 400);
+        throw new AppError("当前使用的模型不能隐藏，请先切换模型。", 400, { uiMessage: { key: "settingsPages:modelManagement.cannotHideCurrent" } });
       }
 
       const data = (isBuiltInProvider(provider)
@@ -731,6 +734,7 @@ router.put(
       ].filter(Boolean)));
       let models = filterHiddenModels(availableModels, hiddenModels, data.model ?? undefined);
       let message = "厂商配置已保存。";
+      let messageKey = body.isActive === false ? "settingsPages:modelManagement.removed" : "settingsPages:modelManagement.saved";
       try {
         availableModels = await refreshProviderModels(
           provider,
@@ -741,6 +745,7 @@ router.put(
         models = filterHiddenModels(availableModels, hiddenModels, data.model ?? undefined);
       } catch {
         message = "厂商配置已保存，但模型列表刷新失败。可以稍后在厂商卡片中刷新。";
+        messageKey = "settingsPages:modelManagement.savedWithoutModels";
       }
 
       if (!isBuiltInProvider(provider)) {
@@ -772,6 +777,7 @@ router.put(
           supportsImageGeneration: Boolean(currentImageModel),
         },
         message,
+        uiMessage: { key: messageKey },
       } satisfies ApiResponse<{
         provider: string;
         displayName: string | null;
@@ -803,7 +809,7 @@ router.post(
     try {
       const { provider } = req.params as z.infer<typeof providerSchema>;
       if (!isBuiltInProvider(provider)) {
-        throw new AppError("自定义厂商暂不支持刷新余额。", 400);
+        throw new AppError("自定义厂商暂不支持刷新余额。", 400, { uiMessage: { key: "settingsPages:modelManagement.balanceUnsupported" } });
       }
       const keyConfig = await secretStore.getProvider(provider);
       const data = await providerBalanceService.getProviderBalance({
@@ -814,6 +820,7 @@ router.post(
         success: true,
         data,
         message: data.status === "available" ? "Refreshed provider balance." : data.message,
+        uiMessage: data.status === "available" ? { key: "settingsPages:modelManagement.balanceRefreshed" } : data.uiMessage,
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
       next(error);
@@ -830,7 +837,7 @@ router.post(
       const keyConfig = await secretStore.getProvider(provider);
       const effectiveKey = normalizeOptionalText(keyConfig?.key) ?? getProviderEnvApiKey(provider);
       if (providerRequiresApiKey(provider) && !effectiveKey) {
-        throw new AppError("请先配置 API Key，再刷新模型列表。", 400);
+        throw new AppError("请先配置 API Key，再刷新模型列表。", 400, { uiMessage: { key: "settingsPages:modelManagement.modelListNeedsKey" } });
       }
       const hiddenModels = parseHiddenModels(keyConfig?.hiddenModels);
       const currentModel = normalizeOptionalText(keyConfig?.model)

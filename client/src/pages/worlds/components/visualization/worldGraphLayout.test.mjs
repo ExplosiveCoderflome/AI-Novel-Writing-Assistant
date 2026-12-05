@@ -61,7 +61,7 @@ test("map force layout keeps direction semantics and separates duplicate coordin
 });
 
 test("relation labels stay compact and only non-overlapping labels remain visible", () => {
-  assert.equal(getShortRelation({ source: "a", target: "b", relation: "表面合作但暗中竞争" }), "表面合作…");
+  assert.equal(getShortRelation({ source: "a", target: "b", relation: "表面合作但暗中竞争" }), "表面合作但…");
   assert.equal(getShortRelation({ source: "a", target: "b", relation: "" }), "关系");
 
   const positions = new Map([

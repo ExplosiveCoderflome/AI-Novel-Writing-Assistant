@@ -20,6 +20,22 @@ const exportQuerySchema = z.object({
 router.use(authMiddleware);
 
 router.get(
+  "/:id/export-saved-draft",
+  validate({ params: idParamsSchema }),
+  async (req, res, next) => {
+    try {
+      const { id } = idParamsSchema.parse(req.params);
+      const data = await novelExportService.buildSavedDraftExport(id);
+      res.setHeader("Content-Type", data.contentType);
+      res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(data.fileName)}"`);
+      res.status(200).send(data.content);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
   "/:id/export",
   validate({ params: idParamsSchema, query: exportQuerySchema }),
   async (req, res, next) => {

@@ -15,15 +15,9 @@ function buildConflictKey(report: AuditReport, issue: AuditReport["issues"][numb
 }
 
 function buildConflictTitle(report: AuditReport, issue: AuditReport["issues"][number]): string {
-  const code = issue.code.trim();
   const description = normalizeWhitespace(issue.description);
-  if (code) {
-    return `${report.auditType}/${code}`;
-  }
-  if (description) {
-    return `${report.auditType}/${description.slice(0, 32)}`;
-  }
-  return `${report.auditType} conflict`;
+  // Identity stays in conflictKey/sourceIssueId; the title is readable content.
+  return description.slice(0, 80) || normalizeWhitespace(issue.fixSuggestion).slice(0, 80) || "待核对的章节问题";
 }
 
 function severityRank(severity: string): number {

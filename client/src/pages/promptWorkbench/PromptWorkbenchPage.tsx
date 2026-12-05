@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { GitBranch, LibraryBig } from "lucide-react";
 import CreationFlow from "./creationFlow/CreationFlow";
@@ -26,10 +27,13 @@ import { usePromptDraftSlots } from "./hooks/usePromptDraftSlots";
 import { usePromptPreview } from "./hooks/usePromptPreview";
 import { usePromptTemplateEditor } from "./hooks/usePromptTemplateEditor";
 import { WritingPlatformProfileManager } from "./components/WritingPlatformProfileManager";
+import { presentPromptFeedback } from "./presentation/feedback.ts";
+
 
 type PromptEditMode = "slots" | "advanced";
 
 export default function PromptWorkbenchPage() {
+  const { t } = useUiTranslation("promptWorkbench");
   const [params] = useSearchParams();
   const [view, setView] = useState<"flow" | "catalog">("flow");
   const [visitedCatalog, setVisitedCatalog] = useState(false);
@@ -42,10 +46,10 @@ export default function PromptWorkbenchPage() {
   }
   return <div className="prompt-management">
     <header className="prompt-management-bar">
-      <h1>提示词管理</h1>
-      <nav className="prompt-view-switch" aria-label="提示词管理视图">
-        <button type="button" aria-pressed={view === "flow"} onClick={() => setView("flow")}><GitBranch size={15} />创作流程</button>
-        <button type="button" aria-pressed={view === "catalog"} onClick={() => openCatalog()}><LibraryBig size={15} />全部提示词</button>
+      <h1>{t("completion.managementTitle")}</h1>
+      <nav className="prompt-view-switch" aria-label={t("completion.managementViews")}>
+        <button type="button" aria-pressed={view === "flow"} onClick={() => setView("flow")}><GitBranch size={15} />{t("completion.flowView")}</button>
+        <button type="button" aria-pressed={view === "catalog"} onClick={() => openCatalog()}><LibraryBig size={15} />{t("completion.catalogView")}</button>
       </nav>
     </header>
     <div className="management-view" hidden={view !== "flow"}><CreationFlow onOpenCatalog={openCatalog} /></div>
@@ -56,6 +60,7 @@ export default function PromptWorkbenchPage() {
 }
 
 function PromptCatalogWorkspace({ requestedPrompt }: { requestedPrompt?: { id: string; version: string } }) {
+  const { t } = useUiTranslation("promptWorkbench");
   const [searchParams] = useSearchParams();
   const writingLab = searchParams.get("experience") === "writing";
   const requestedNovelId = searchParams.get("novelId")?.trim() ?? "";
@@ -241,11 +246,11 @@ function PromptCatalogWorkspace({ requestedPrompt }: { requestedPrompt?: { id: s
     || !slotState.hasDirtyDrafts
     || slotState.saveMutation.isPending;
   const templateSaveError = templateState.saveMutation.error instanceof Error
-    ? templateState.saveMutation.error.message
+    ? presentPromptFeedback(templateState.saveMutation.error)
     : templateState.restoreMutation.error instanceof Error
-      ? templateState.restoreMutation.error.message
+      ? presentPromptFeedback(templateState.restoreMutation.error)
       : templateState.activateMutation.error instanceof Error
-        ? templateState.activateMutation.error.message
+        ? presentPromptFeedback(templateState.activateMutation.error)
         : null;
   const isAdvancedMode = activeEditMode === "advanced";
   const effectiveDirtyCount = isAdvancedMode ? (templateState.isDirty ? 1 : 0) : slotState.dirtySlotKeys.length;
@@ -265,7 +270,7 @@ function PromptCatalogWorkspace({ requestedPrompt }: { requestedPrompt?: { id: s
 
   return (
     <WorkspaceColumns layoutId="prompt-workbench" gap={0} minCenter={440}
-      left={!immersiveMode && !writingLab ? { label: "调整提示词目录宽度", initial: "260px", min: 160 } : undefined}
+      left={!immersiveMode && !writingLab ? { label: t("completion.resizeCatalog"), initial: "260px", min: 160 } : undefined}
       className={cn(
         "prompt-workbench-theme flex h-full min-h-0 overflow-hidden bg-background text-foreground lg:workspace-split",
         immersiveMode && "fixed inset-0 z-50 h-screen bg-background",
@@ -293,7 +298,7 @@ function PromptCatalogWorkspace({ requestedPrompt }: { requestedPrompt?: { id: s
             prompt={selectedPrompt}
             simplified={writingLab}
             advanced={isAdvancedMode}
-            heading={writingLab ? "正文效果实验室" : undefined}
+            heading={writingLab ? uiI18n.t("presentation.proseWritingLab", {ns: "promptWorkbench"}) : undefined}
             immersive={immersiveMode}
             onImmersiveChange={setImmersiveMode}
             entrypoint={entrypoint}
@@ -317,24 +322,22 @@ function PromptCatalogWorkspace({ requestedPrompt }: { requestedPrompt?: { id: s
                   <div>
                     <Tabs value={activeEditMode} onValueChange={(value) => setEditMode(value as PromptEditMode)}>
                       <TabsList>
-                        <TabsTrigger value="slots">常用调整</TabsTrigger>
-                        {advancedTemplateSupported ? <TabsTrigger value="advanced">完整模板</TabsTrigger> : null}
+                        <TabsTrigger value="slots">{uiI18n.t("commonAdjustments", {ns: "promptWorkbench"})}</TabsTrigger>
+                        {advancedTemplateSupported ? <TabsTrigger value="advanced">{uiI18n.t("fullTemplate", {ns: "promptWorkbench"})}</TabsTrigger> : null}
                       </TabsList>
                     </Tabs>
                     <p className="mt-2 text-sm text-muted-foreground">{isAdvancedMode
-                      ? "直接编辑完整指令，适合需要深入定制的写法。"
-                      : "从主要调整开始；只改需要的部分，默认设置即可使用。"}</p>
+                      ? uiI18n.t("editTheFullInstructionsForMoreDetailedCustomization", {ns: "promptWorkbench"})
+                      : uiI18n.t("startWithTheMainAdjustmentsChangeOnlyWhatYou", {ns: "promptWorkbench"})}</p>
                   </div>
                   {isAdvancedMode ? <Button variant="ghost" size="sm" aria-expanded={showContext}
-                    onClick={() => setShowContext((value) => !value)}>{showContext ? "收起资料引用" : "查看资料引用"}</Button> : null}
+                    onClick={() => setShowContext((value) => !value)}>{showContext ? uiI18n.t("hideReferences", {ns: "promptWorkbench"}) : uiI18n.t("showReferences", {ns: "promptWorkbench"})}</Button> : null}
                 </div>
                 {!isAdvancedMode && slotState.isNovelScopeDisabled ? (
-                  <div className="rounded-md bg-muted/[0.35] px-4 py-3 text-sm text-muted-foreground">
-                    选择小说以单独设置本书要求，或切换到“所有小说”调整默认要求。
-                  </div>
+                  <div className="rounded-md bg-muted/[0.35] px-4 py-3 text-sm text-muted-foreground">{uiI18n.t("selectANovelToCustomizeItsRequirementsOrChoose", {ns: "promptWorkbench"})}</div>
                 ) : null}
                 {previewState.previewMutation.isError ? <p role="alert" className="text-sm text-destructive">
-                  {previewState.previewMutation.error instanceof Error ? previewState.previewMutation.error.message : "预览失败，请重试。"}
+                  {previewState.previewMutation.error instanceof Error ? presentPromptFeedback(previewState.previewMutation.error) : uiI18n.t("previewFailedPleaseTryAgain", {ns: "promptWorkbench"})}
                 </p> : null}
                 {isAdvancedMode ? (
                   <AdvancedPromptTemplateEditor
@@ -416,11 +419,11 @@ function PromptCatalogWorkspace({ requestedPrompt }: { requestedPrompt?: { id: s
                 onTestLlmChange={setTestLlm}
                 resetDisabled={effectiveResetDisabled}
                 officialVersionDisabled={effectiveOfficialDisabled}
-                officialVersionLabel={isAdvancedMode ? "恢复官方模板" : "官方版本"}
-                saveLabel={isAdvancedMode ? (templateState.canPersist ? "保存本书模板" : "保存到小说") : "保存设置"}
+                officialVersionLabel={isAdvancedMode ? uiI18n.t("presentation.restoreOfficialTemplate", {ns: "promptWorkbench"}) : uiI18n.t("presentation.officialVersion", {ns: "promptWorkbench"})}
+                saveLabel={isAdvancedMode ? (templateState.canPersist ? uiI18n.t("presentation.saveThisNovelSTemplate", {ns: "promptWorkbench"}) : uiI18n.t("presentation.saveToNovel", {ns: "promptWorkbench"})) : uiI18n.t("presentation.saveSettings", {ns: "promptWorkbench"})}
                 scopeHint={isAdvancedMode
-                  ? (templateState.canPersist ? `应用到《${activeNovel?.title || "所选小说"}》` : "模板草稿 · 尚未应用到小说")
-                  : slotState.scope === "global" ? "所有小说的默认要求" : `仅应用到《${activeNovel?.title || "请选择小说"}》`}
+                  ? (templateState.canPersist ? uiI18n.t("presentation.appliesToNovel", {ns: "promptWorkbench", title: activeNovel?.title || uiI18n.t("presentation.theSelectedNovel", {ns: "promptWorkbench"})}) : uiI18n.t("presentation.templateDraftNotAppliedToANovel", {ns: "promptWorkbench"}))
+                  : slotState.scope === "global" ? uiI18n.t("presentation.defaultRequirementsForAllNovels", {ns: "promptWorkbench"}) : uiI18n.t("presentation.appliesOnlyToNovel", {ns: "promptWorkbench", title: activeNovel?.title || uiI18n.t("presentation.chooseANovel", {ns: "promptWorkbench"})})}
                 usesSample={!slotState.activeNovelId}
                 onGeneratePreview={previewState.generatePreview}
                 onRunTest={handleRunTest}
@@ -444,34 +447,31 @@ function PromptCatalogWorkspace({ requestedPrompt }: { requestedPrompt?: { id: s
           />
         ) : (
           <div className="flex h-full items-center justify-center p-8">
-            <div className="rounded-md border border-dashed bg-background/80 p-6 text-sm text-muted-foreground">
-              请选择一个提示词。
-            </div>
+            <div className="rounded-md border border-dashed bg-background/80 p-6 text-sm text-muted-foreground">{uiI18n.t("selectAPrompt", {ns: "promptWorkbench"})}</div>
           </div>
         )}
       </main>
       <Dialog open={saveDialogOpen} onOpenChange={(open) => { if (!templateState.saveMutation.isPending) setSaveDialogOpen(open); }}>
-        <AppDialogContent title="将模板应用到小说" description="保存为所选小说的新版本，用于后续生成；已有章节正文保持原样。"
+        <AppDialogContent title={uiI18n.t("applyTheTemplateToANovel", {ns: "promptWorkbench"})} description={uiI18n.t("saveANewVersionForTheSelectedNovelS", {ns: "promptWorkbench"})}
           footer={<>
-            <Button variant="ghost" disabled={templateState.saveMutation.isPending} onClick={() => setSaveDialogOpen(false)}>取消</Button>
+            <Button variant="ghost" disabled={templateState.saveMutation.isPending} onClick={() => setSaveDialogOpen(false)}>{uiI18n.t("cancelAction", {ns: "promptWorkbench"})}</Button>
             <Button disabled={!saveTargetNovelId || templateState.saveMutation.isPending} onClick={() => {
               templateState.saveMutation.mutate(saveTargetNovelId, { onSuccess: () => {
                 setSaveDialogOpen(false);
                 slotState.setScope("novel");
                 slotState.setSelectedNovelId(saveTargetNovelId);
               } });
-            }}>{templateState.saveMutation.isPending ? "保存中…" : "保存并应用"}</Button>
+            }}>{templateState.saveMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "promptWorkbench"}) : uiI18n.t("saveAndApply", {ns: "promptWorkbench"})}</Button>
           </>}>
           <SelectControl value={saveTargetNovelId} onChange={(event) => setSaveTargetNovelId(event.target.value)}
-            aria-label="保存模板的目标小说" disabled={templateState.saveMutation.isPending}
+            aria-label={uiI18n.t("novelToSaveTheTemplateTo", {ns: "promptWorkbench"})} disabled={templateState.saveMutation.isPending}
             className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
-            <option value="">选择小说</option>
+            <option value="">{uiI18n.t("chooseANovel", {ns: "promptWorkbench"})}</option>
             {slotState.novels.map((novel) => <option key={novel.id} value={novel.id}>{novel.title || novel.id}</option>)}
           </SelectControl>
-          {slotState.novelsQuery.isLoading ? <p className="mt-3 text-sm text-muted-foreground">正在读取小说列表…</p>
-            : slotState.novelsQuery.isError ? <p role="alert" className="mt-3 text-sm text-destructive">小说列表读取失败。
-              <Button variant="ghost" onClick={() => void slotState.novelsQuery.refetch()}>重试</Button></p>
-            : slotState.novels.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">创建小说后即可应用模板，草稿可以继续编辑和预览。</p> : null}
+          {slotState.novelsQuery.isLoading ? <p className="mt-3 text-sm text-muted-foreground">{uiI18n.t("loadingNovels", {ns: "promptWorkbench"})}</p>
+            : slotState.novelsQuery.isError ? <p role="alert" className="mt-3 text-sm text-destructive">{uiI18n.t("couldNotLoadTheNovelList", {ns: "promptWorkbench"})}<Button variant="ghost" onClick={() => void slotState.novelsQuery.refetch()}>{uiI18n.t("retryButton", {ns: "promptWorkbench"})}</Button></p>
+            : slotState.novels.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">{uiI18n.t("createANovelToApplyThisTemplateYouCan", {ns: "promptWorkbench"})}</p> : null}
           {templateSaveError ? <p role="alert" className="mt-3 text-sm text-destructive">{templateSaveError}</p> : null}
         </AppDialogContent>
       </Dialog>

@@ -1,4 +1,5 @@
-﻿import type { UnifiedTaskDetail } from "@ai-novel/shared/types/task";
+﻿import { i18n as uiI18n } from "@/i18n";
+import type { UnifiedTaskDetail } from "@ai-novel/shared/types/task";
 import type { DirectorLockScope } from "@ai-novel/shared/types/novelDirector";
 import type { NovelEditTakeoverState } from "./components/NovelEditView.types";
 
@@ -14,7 +15,7 @@ export function resolveAutoExecutionScopeLabel(task: UnifiedTaskDetail | null): 
     return scopeLabel;
   }
   const fallbackCount = Math.max(1, Math.round(seedPayload?.autoExecution?.totalChapterCount ?? 10));
-  return `第 1-${fallbackCount} 章`;
+  return uiI18n.t("presentation.defaultExecutionScope", { ns: "novelEditor", end: fallbackCount });
 }
 
 export function formatTakeoverCheckpoint(
@@ -22,27 +23,27 @@ export function formatTakeoverCheckpoint(
   task: UnifiedTaskDetail | null,
 ): string {
   if (checkpoint === "candidate_selection_required") {
-    return "等待确认书级方向";
+    return uiI18n.t("presentation.waitingForBookDirectionConfirmation", {ns: "novelEditor"});
   }
   if (checkpoint === "book_contract_ready") {
-    return "Book Contract 待确认";
+    return uiI18n.t("presentation.bookContractAwaitingConfirmation", {ns: "novelEditor"});
   }
   if (checkpoint === "character_setup_required") {
-    return "角色准备待审核";
+    return uiI18n.t("presentation.characterPreparationAwaitingReview", {ns: "novelEditor"});
   }
   if (checkpoint === "volume_strategy_ready") {
-    return "卷战略 / 卷骨架待审核";
+    return uiI18n.t("presentation.volumeStrategyStructureAwaitingReview", {ns: "novelEditor"});
   }
   if (checkpoint === "chapter_batch_ready") {
-    return `${resolveAutoExecutionScopeLabel(task)}自动执行已暂停`;
+    return uiI18n.t("presentation.pausedScope", { ns: "novelEditor", scope: resolveAutoExecutionScopeLabel(task) });
   }
   if (checkpoint === "replan_required") {
-    return "等待处理重规划建议";
+    return uiI18n.t("presentation.waitingForReplanningReview", {ns: "novelEditor"});
   }
   if (checkpoint === "workflow_completed") {
-    return "主流程已完成";
+    return uiI18n.t("presentation.mainWorkflowCompleted", {ns: "novelEditor"});
   }
-  return "导演流程进行中";
+  return uiI18n.t("presentation.autoDirectorInProgress", {ns: "novelEditor"});
 }
 
 export function buildTakeoverTitle(input: {
@@ -55,35 +56,35 @@ export function buildTakeoverTitle(input: {
     input.mode === "running"
     && input.checkpointType === "chapter_batch_ready"
   ) {
-    return `《${input.novelTitle}》正在自动执行${input.scopeLabel}`;
+    return uiI18n.t("presentation.executingBookTitle", { ns: "novelEditor", title: input.novelTitle, scope: input.scopeLabel });
   }
   if (input.mode === "waiting" || input.mode === "action_required") {
     if (input.checkpointType === "candidate_selection_required") {
-      return `《${input.novelTitle}》等待确认书级方向`;
+      return uiI18n.t("presentation.waitingDirectionTitle", { ns: "novelEditor", title: input.novelTitle });
     }
     if (input.checkpointType === "character_setup_required") {
-      return `《${input.novelTitle}》等待审核角色准备`;
+      return uiI18n.t("presentation.waitingCharactersTitle", { ns: "novelEditor", title: input.novelTitle });
     }
     if (input.checkpointType === "volume_strategy_ready") {
-      return `《${input.novelTitle}》等待审核卷战略 / 卷骨架`;
+      return uiI18n.t("presentation.waitingVolumeTitle", { ns: "novelEditor", title: input.novelTitle });
     }
     if (input.checkpointType === "workflow_completed") {
-      return `《${input.novelTitle}》本轮自动导演已完成`;
+      return uiI18n.t("presentation.completedBookTitle", { ns: "novelEditor", title: input.novelTitle });
     }
     if (input.checkpointType === "replan_required") {
-      return `《${input.novelTitle}》需要处理重规划`;
+      return uiI18n.t("presentation.replanBookTitle", { ns: "novelEditor", title: input.novelTitle });
     }
   }
   if (input.mode === "failed") {
     if (input.checkpointType === "chapter_batch_ready") {
-      return `《${input.novelTitle}》${input.scopeLabel}自动执行已暂停`;
+      return uiI18n.t("presentation.pausedBookTitle", { ns: "novelEditor", title: input.novelTitle, scope: input.scopeLabel });
     }
-    return `《${input.novelTitle}》自动导演已中断`;
+    return uiI18n.t("presentation.interruptedBookTitle", { ns: "novelEditor", title: input.novelTitle });
   }
   if (input.mode === "loading") {
-    return `《${input.novelTitle}》自动导演状态同步中`;
+    return uiI18n.t("presentation.syncingBookTitle", { ns: "novelEditor", title: input.novelTitle });
   }
-  return `《${input.novelTitle}》正在自动导演`;
+  return uiI18n.t("presentation.runningBookTitle", { ns: "novelEditor", title: input.novelTitle });
 }
 
 export function buildTakeoverDescription(input: {
@@ -96,48 +97,48 @@ export function buildTakeoverDescription(input: {
     input.mode === "running"
     && input.checkpointType === "chapter_batch_ready"
   ) {
-    return `AI 正在后台自动执行${input.scopeLabel}，并会继续完成审核与修复。你仍可继续手动查看和编辑；如果同时修改当前章节，后续自动结果可能覆盖这部分内容。`;
+    return uiI18n.t("presentation.executingScopeDescription", { ns: "novelEditor", scope: input.scopeLabel });
   }
   if (input.mode === "waiting" || input.mode === "action_required") {
     if (input.checkpointType === "candidate_selection_required") {
-      return "书级方向候选已经生成。请先回到书级方向确认页选定或修正方案，自动导演才能继续推进后续主链。";
+      return uiI18n.t("presentation.reviewTheProposedBookDirectionsAndChooseOrRevise", {ns: "novelEditor"});
     }
     if (input.checkpointType === "character_setup_required") {
-      return "角色准备已经生成。你可以先检查核心角色、关系和当前目标，确认后再继续自动导演。";
+      return uiI18n.t("presentation.reviewThePreparedCoreCharactersRelationshipsAndCurrentGoals", {ns: "novelEditor"});
     }
     if (input.checkpointType === "volume_strategy_ready") {
-      return "当前可以审核并微调卷战略 / 卷骨架。确认后再继续自动生成节奏板、拆章和已选章节批次的细化资源。";
+      return uiI18n.t("presentation.reviewAndAdjustTheVolumeStrategyStructureConfirmTo", {ns: "novelEditor"});
     }
     if (input.checkpointType === "workflow_completed") {
-      return `自动导演已经完成${input.scopeLabel}的章节执行、审核与修复。你可以直接进入章节执行继续写作，也可以完成并退出导演模式。`;
+      return uiI18n.t("presentation.completedScopeDescription", { ns: "novelEditor", scope: input.scopeLabel });
     }
     if (input.checkpointType === "replan_required") {
-      return "AI 判断当前章节与相邻章节的安排需要调整。继续后会保留已有正文，先重规划附近章节，再从未生成的章节接着创作。";
+      return uiI18n.t("presentation.aiRecommendsAdjustingThisChapterAndItsNeighborsContinue", {ns: "novelEditor"});
     }
     if (input.reviewScope) {
-      return "自动导演已到达审核点。请先检查当前阶段产物，再决定是否继续推进。";
+      return uiI18n.t("presentation.autoDirectorHasReachedAReviewCheckpointReviewThe", {ns: "novelEditor"});
     }
   }
   if (input.mode === "failed") {
     if (input.checkpointType === "chapter_batch_ready") {
-      return `${input.scopeLabel}自动执行已暂停。可以先查看执行详情或质量修复区，再决定是否继续自动执行。`;
+      return uiI18n.t("presentation.pausedScopeDescription", { ns: "novelEditor", scope: input.scopeLabel });
     }
-    return "后台导演流程已中断。可以先查看执行详情，再决定是否从最近进度点恢复。";
+    return uiI18n.t("presentation.autoDirectorWasInterruptedViewExecutionDetailsBeforeDeciding", {ns: "novelEditor"});
   }
   if (input.mode === "loading") {
-    return "正在同步当前自动导演状态。";
+    return uiI18n.t("presentation.syncingAutoDirectorStatus", {ns: "novelEditor"});
   }
-  return "AI 正在后台接管这本书的开书流程。你可以继续手动操作当前项目；如果与自动导演同时改同一块内容，以最新写入结果为准。";
+  return uiI18n.t("presentation.aiIsPreparingThisNovelInTheBackgroundYou", {ns: "novelEditor"});
 }
 
 export function buildContinueAutoExecutionActionLabel(scopeLabel: string, isPending: boolean): string {
-  return isPending ? "继续执行中..." : `继续自动执行${scopeLabel}`;
+  return isPending ? uiI18n.t("presentation.continuingExecution", {ns: "novelEditor"}) : uiI18n.t("presentation.continueScopeAction", { ns: "novelEditor", scope: scopeLabel });
 }
 
 export function buildReplanAndContinueActionLabel(isPending: boolean): string {
-  return isPending ? "正在重规划..." : "重规划后继续";
+  return isPending ? uiI18n.t("presentation.replanning", {ns: "novelEditor"}) : uiI18n.t("presentation.replanAndContinue", {ns: "novelEditor"});
 }
 
 export function buildContinueAutoExecutionToast(scopeLabel: string): string {
-  return `自动导演已继续执行${scopeLabel}，并会在后台自动审核与修复。`;
+  return uiI18n.t("presentation.continuedScopeToast", { ns: "novelEditor", scope: scopeLabel });
 }

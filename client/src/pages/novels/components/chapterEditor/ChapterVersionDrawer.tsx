@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, formatNumber, formatDateTime } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NovelChapterSnapshotListItem } from "@ai-novel/shared/types/novel";
@@ -19,23 +21,22 @@ interface ChapterVersionDrawerProps {
 }
 
 function formatSnapshotDate(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "时间未知";
-  return new Intl.DateTimeFormat("zh-CN", {
+  return formatDateTime(value, {
     month: "numeric",
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-  }).format(date);
+  });
 }
 
 function getTriggerLabel(snapshot: NovelChapterSnapshotListItem): string {
-  if (snapshot.triggerType === "before_pipeline") return "自动生成前保存";
-  if (snapshot.triggerType === "auto_milestone") return "自动节点保存";
-  return snapshot.label || "手动保存版本";
+  if (snapshot.triggerType === "before_pipeline") return uiI18n.t("presentation.savedBeforeAutomaticGeneration", {ns: "chapterEditor"});
+  if (snapshot.triggerType === "auto_milestone") return uiI18n.t("presentation.savedAtAutomaticMilestone", {ns: "chapterEditor"});
+  return snapshot.label || uiI18n.t("presentation.manuallySavedVersion", {ns: "chapterEditor"});
 }
 
 export default function ChapterVersionDrawer(props: ChapterVersionDrawerProps) {
+  useUiTranslation("chapterEditor");
   const {
     novelId,
     chapterId,
@@ -79,34 +80,30 @@ export default function ChapterVersionDrawer(props: ChapterVersionDrawerProps) {
 
   const handleLoadContent = () => {
     if (!selectedSnapshot) return;
-    if (isDirty && !window.confirm("当前正文还有未保存的修改，载入版本会替换编辑区内容。继续吗？")) {
+    if (isDirty && !window.confirm(uiI18n.t("presentation.theManuscriptHasUnsavedChangesLoadingAVersionWill", {ns: "chapterEditor"}))) {
       return;
     }
     onLoadContent(selectedSnapshot.content, selectedSnapshot.id);
     onOpenChange(false);
-    toast.success("版本已载入编辑区，保存后才会写入正文。");
+    toast.success(uiI18n.t("presentation.theVersionIsLoadedInTheEditorSaveIt", {ns: "chapterEditor"}));
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="left-auto right-0 top-0 flex h-dvh max-h-dvh w-full max-w-[620px] translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-r-0 border-l bg-background p-0">
         <DialogHeader className="shrink-0 border-b px-6 py-5 pr-12 text-left">
-          <DialogTitle>本章版本</DialogTitle>
-          <DialogDescription>
-            查看「{chapterTitle}」保存过的正文，把合适的版本载入编辑区后再决定是否保存。
-          </DialogDescription>
+          <DialogTitle>{uiI18n.t("chapterVersions", {ns: "chapterEditor"})}</DialogTitle>
+          <DialogDescription><UiText namespace="chapterEditor" messageKey="reviewSavedVersionsOfLoadAVersionIntoThe" values={{chapterTitle: (chapterTitle)}} /></DialogDescription>
         </DialogHeader>
 
         <div className="grid min-h-0 flex-1 gap-0 md:grid-cols-[220px_minmax(0,1fr)]">
           <div className="min-h-0 overflow-y-auto border-b bg-muted/10 p-3 md:border-b-0 md:border-r">
             {snapshotsQuery.isLoading ? (
-              <div className="p-3 text-sm leading-6 text-muted-foreground">正在读取本章版本...</div>
+              <div className="p-3 text-sm leading-6 text-muted-foreground">{uiI18n.t("loadingChapterVersions", {ns: "chapterEditor"})}</div>
             ) : snapshotsQuery.isError ? (
-              <div className="p-3 text-sm leading-6 text-muted-foreground">版本读取失败，请稍后重试。</div>
+              <div className="p-3 text-sm leading-6 text-muted-foreground">{uiI18n.t("unableToLoadVersionsTryAgainLater", {ns: "chapterEditor"})}</div>
             ) : snapshots.length === 0 ? (
-              <div className="p-3 text-sm leading-6 text-muted-foreground">
-                还没有包含本章正文的版本。接受 AI 修改或开始自动生成前，系统会自动留下可查看的版本。
-              </div>
+              <div className="p-3 text-sm leading-6 text-muted-foreground">{uiI18n.t("noVersionsContainThisChapterYetAVersionIs", {ns: "chapterEditor"})}</div>
             ) : (
               <div className="space-y-1">
                 {snapshots.map((snapshot) => {
@@ -120,7 +117,7 @@ export default function ChapterVersionDrawer(props: ChapterVersionDrawerProps) {
                     >
                       <div className="truncate text-sm font-medium">{getTriggerLabel(snapshot)}</div>
                       <div className="mt-1 text-xs">{formatSnapshotDate(snapshot.createdAt)}</div>
-                      <div className="mt-1 text-xs">{snapshot.contentLength.toLocaleString()} 字</div>
+                      <div className="mt-1 text-xs"><UiText namespace="chapterEditor" messageKey="characters3" values={{value1: (formatNumber(snapshot.contentLength))}} /></div>
                     </button>
                   );
                 })}
@@ -130,41 +127,33 @@ export default function ChapterVersionDrawer(props: ChapterVersionDrawerProps) {
 
           <div className="min-h-0 overflow-y-auto p-5">
             {snapshotQuery.isLoading ? (
-              <div className="text-sm leading-6 text-muted-foreground">正在读取版本正文...</div>
+              <div className="text-sm leading-6 text-muted-foreground">{uiI18n.t("loadingTheVersionManuscript", {ns: "chapterEditor"})}</div>
             ) : snapshotQuery.isError ? (
-              <div className="text-sm leading-6 text-muted-foreground">这个版本暂时无法读取，请换一个版本。</div>
+              <div className="text-sm leading-6 text-muted-foreground">{uiI18n.t("thisVersionIsUnavailableChooseAnotherVersion", {ns: "chapterEditor"})}</div>
             ) : selectedSnapshot ? (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="text-sm font-medium text-foreground">{selectedListItem ? getTriggerLabel(selectedListItem) : "版本正文"}</div>
-                    <div className="mt-1 text-xs text-muted-foreground">
-                      {formatSnapshotDate(selectedSnapshot.createdAt)} · {selectedSnapshot.contentLength.toLocaleString()} 字
-                    </div>
+                    <div className="text-sm font-medium text-foreground">{selectedListItem ? getTriggerLabel(selectedListItem) : uiI18n.t("versionManuscript", {ns: "chapterEditor"})}</div>
+                    <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="chapterEditor" messageKey="characters4" values={{value1: (formatSnapshotDate(selectedSnapshot.createdAt)), value2: (formatNumber(selectedSnapshot.contentLength))}} /></div>
                   </div>
-                  <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
-                    当前编辑区 {currentLength.toLocaleString()} 字
-                  </span>
+                  <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground"><UiText namespace="chapterEditor" messageKey="charactersInEditor" values={{value1: (formatNumber(currentLength))}} /></span>
                 </div>
                 <div className="rounded-xl bg-muted/20 p-4">
                   <pre className="max-h-[calc(100dvh-260px)] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-7 text-foreground">
-                    {selectedSnapshot.content || "（这个版本的正文为空）"}
+                    {selectedSnapshot.content || uiI18n.t("presentation.thisVersionHasNoManuscriptText", {ns: "chapterEditor"})}
                   </pre>
                 </div>
               </div>
             ) : (
-              <div className="text-sm leading-6 text-muted-foreground">选择左侧版本查看正文。</div>
+              <div className="text-sm leading-6 text-muted-foreground">{uiI18n.t("selectAVersionOnTheLeftToReadIts", {ns: "chapterEditor"})}</div>
             )}
           </div>
         </div>
 
         <div className="flex shrink-0 flex-col-reverse gap-2 border-t px-6 py-4 sm:flex-row sm:justify-end">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            关闭
-          </Button>
-          <Button type="button" disabled={!selectedSnapshot || snapshotQuery.isLoading} onClick={handleLoadContent}>
-            载入编辑区
-          </Button>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{uiI18n.t("closeDialog", {ns: "chapterEditor"})}</Button>
+          <Button type="button" disabled={!selectedSnapshot || snapshotQuery.isLoading} onClick={handleLoadContent}>{uiI18n.t("loadIntoEditor", {ns: "chapterEditor"})}</Button>
         </div>
       </DialogContent>
     </Dialog>

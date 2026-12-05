@@ -1,4 +1,8 @@
-import type { ChapterEditorDiffChunk } from "../novel";
+import type { ChapterEditorDiffChunk } from "../novel.js";
+
+function documentError(key: string, message: string) {
+  return Object.assign(new Error(message), { uiMessage: { key } });
+}
 
 /** Editor coordinates are UTF-16 offsets in this exact text, never a trimmed copy. */
 export function normalizeChapterText(text: string | null | undefined): string {
@@ -24,7 +28,7 @@ export function replaceChapterSelection(
   if (!Number.isInteger(selection.from) || !Number.isInteger(selection.to)
     || selection.from < 0 || selection.to <= selection.from || selection.to > text.length
     || text.slice(selection.from, selection.to) !== selection.text) {
-    throw new Error("正文片段已变化，请重新选中内容并生成修改建议。");
+    throw documentError("validation:chapterEditor.selectionChanged", "正文片段已变化，请重新选中内容并生成修改建议。");
   }
   return text.slice(0, selection.from) + normalizeChapterText(replacement) + text.slice(selection.to);
 }
@@ -32,7 +36,7 @@ export function replaceChapterSelection(
 export function insertChapterContinuation(content: string, offset: number, insertion: string): string {
   const text = normalizeChapterText(content);
   if (!Number.isInteger(offset) || offset < 0 || offset > text.length) {
-    throw new Error("正文光标位置已变化，请重新定位光标并生成续写建议。");
+    throw documentError("validation:chapterEditor.cursorChanged", "正文光标位置已变化，请重新定位光标并生成续写建议。");
   }
   return text.slice(0, offset) + normalizeChapterText(insertion) + text.slice(offset);
 }
@@ -94,11 +98,11 @@ export function applySelectedChapterEditorDiff(
   if (chunks.some((chunk) => !["equal", "insert", "delete"].includes(chunk.type))
     || chunks.filter((chunk) => chunk.type !== "insert").map((chunk) => chunk.text).join("") !== originalText
     || chunks.filter((chunk) => chunk.type !== "delete").map((chunk) => chunk.text).join("") !== candidateText) {
-    throw new Error("候选与原文的对比不完整，请重新生成后再采纳。");
+    throw documentError("validation:chapterEditor.incompleteDiff", "候选与原文的对比不完整，请重新生成后再采纳。");
   }
   const changes = groupChapterEditorDiffChanges(chunks);
   if ([...selectedChangeIds].some((id) => !changes.some((change) => change.id === id))) {
-    throw new Error("候选选择已变化，请重新选择要采纳的修改。");
+    throw documentError("validation:chapterEditor.changesUnavailable", "候选选择已变化，请重新选择要采纳的修改。");
   }
   const changesByChunkId = new Map(changes.flatMap((change) => change.chunkIds.map((chunkId) => [chunkId, change] as const)));
   const renderedChanges = new Set<string>();

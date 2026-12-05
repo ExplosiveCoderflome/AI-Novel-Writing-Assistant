@@ -1,4 +1,4 @@
-import type { ApiResponse } from "@ai-novel/shared/types/api";
+import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
 import type {
   DirectorAutoApprovalPreferenceSettings,
 } from "@ai-novel/shared/types/autoDirectorApproval";
@@ -13,6 +13,14 @@ import type {
   ModelRouteTaskType,
 } from "@ai-novel/shared/types/novel";
 import { apiClient } from "./client";
+
+export async function getModelProxySettings() {
+  return (await apiClient.get<ApiResponse<{ proxyUrl: string }>>("/settings/model-proxy")).data;
+}
+
+export async function saveModelProxySettings(proxyUrl: string) {
+  return (await apiClient.put<ApiResponse<{ proxyUrl: string }>>("/settings/model-proxy", { proxyUrl })).data;
+}
 
 export async function getDirectorChapterBudgetSettings() {
   return (await apiClient.get<ApiResponse<DirectorChapterBudgetSettings>>("/settings/auto-director/chapter-budget")).data;
@@ -68,7 +76,9 @@ export interface ProviderBalanceStatus {
   grantedBalance: number | null;
   fetchedAt: string;
   message: string;
+  uiMessage?: UiMessage;
   error: string | null;
+  errorUiMessage?: UiMessage;
 }
 
 export interface RagProviderStatus {

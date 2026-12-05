@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -44,6 +45,7 @@ import {
 } from "./components/generator/worldGeneratorShared";
 import { useWorldGeneratorDerivedState } from "./components/generator/useWorldGeneratorDerivedState";
 export default function WorldGenerator() {
+  useUiTranslation("worlds");
   const llm = useLLMStore();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -129,7 +131,7 @@ export default function WorldGenerator() {
         const defaultPropertySelection = buildDefaultPropertySelectionState(nextPropertyOptions);
 
         if (!nextConcept) {
-          throw new Error("世界分析结果缺少概念卡。");
+        throw new Error(uiI18n.t("presentation.missingConcept",{ns:"worlds"}));
         }
 
         setConcept(nextConcept);
@@ -145,7 +147,7 @@ export default function WorldGenerator() {
         setSkeleton(null);
         setStep(2);
       } catch (error) {
-        const message = error instanceof Error ? error.message : "世界分析结果解析失败。";
+      const message = error instanceof Error ? error.message : uiI18n.t("presentation.analysisParseFailed",{ns:"worlds"});
         toast.error(message);
       }
     },
@@ -253,7 +255,7 @@ export default function WorldGenerator() {
   const finalizeMutation = useMutation({
     mutationFn: async () => {
       if (!skeleton) {
-        throw new Error("请先生成世界骨架。");
+        throw new Error(uiI18n.t("presentation.missingSkeleton",{ns:"worlds"}));
       }
       const blueprint = buildGenerationBlueprint();
       return createWorld({
@@ -290,23 +292,15 @@ export default function WorldGenerator() {
     <div className="space-y-4">
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle>创建世界样本</CardTitle>
+          <CardTitle>{uiI18n.t("createWorldSample", {ns: "worlds"})}</CardTitle>
           <LLMSelector />
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-2 md:grid-cols-4">
-            <Button variant={step === 1 ? "default" : "secondary"} onClick={() => setStep(1)}>
-              1. 世界意图
-            </Button>
-            <Button variant={step === 2 ? "default" : "secondary"} onClick={() => setStep(2)} disabled={!concept}>
-              2. 世界规模
-            </Button>
-            <Button variant={step === 3 ? "default" : "secondary"} onClick={() => setStep(3)} disabled={!skeleton}>
-              3. 骨架预览
-            </Button>
-            <Button variant={step === 4 ? "default" : "secondary"} onClick={() => setStep(4)} disabled={!skeleton}>
-              4. 保存世界
-            </Button>
+            <Button variant={step === 1 ? "default" : "secondary"} onClick={() => setStep(1)}>{uiI18n.t("worldIntent", {ns: "worlds"})}</Button>
+            <Button variant={step === 2 ? "default" : "secondary"} onClick={() => setStep(2)} disabled={!concept}>{uiI18n.t("worldScale", {ns: "worlds"})}</Button>
+            <Button variant={step === 3 ? "default" : "secondary"} onClick={() => setStep(3)} disabled={!skeleton}>{uiI18n.t("structurePreview", {ns: "worlds"})}</Button>
+            <Button variant={step === 4 ? "default" : "secondary"} onClick={() => setStep(4)} disabled={!skeleton}>{uiI18n.t("saveWorld", {ns: "worlds"})}</Button>
           </div>
 
           {step === 1 ? (
@@ -329,8 +323,8 @@ export default function WorldGenerator() {
               analyzeStreaming={analyzeStream.isStreaming}
               analyzeButtonLabel={
                 analyzeStream.isStreaming
-                  ? (analyzeStream.latestRun?.message ?? "分析中...")
-                  : (isReferenceMode ? "提取原作锚点与架空方向" : "生成概念卡与属性选项")
+            ? (analyzeStream.latestRun?.message ?? uiI18n.t("presentation.analyzing",{ns:"worlds"}))
+            : (isReferenceMode ? uiI18n.t("presentation.extractReference",{ns:"worlds"}) : uiI18n.t("presentation.generateConcept",{ns:"worlds"}))
               }
               analyzeProgressMessage={analyzeStream.latestRun?.message}
               inspirationSourceMeta={inspirationSourceMeta}

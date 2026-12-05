@@ -1,3 +1,4 @@
+import {isDemoSandbox} from "../platform/deployment/demo/config";
 import {
   LLM_PROVIDERS,
   isBuiltinLLMProvider,
@@ -95,7 +96,7 @@ export interface RagContextScope {
 const embeddingProvider = resolveEmbeddingProviderFromEnv();
 
 export const ragConfig = {
-  enabled: isEnabled(process.env.RAG_ENABLED, true),
+  enabled: !isDemoSandbox() && isEnabled(process.env.RAG_ENABLED, true),
   verboseLog: isEnabled(process.env.RAG_VERBOSE_LOG, false),
   defaultTenantId: process.env.RAG_DEFAULT_TENANT ?? "default",
   embeddingProvider,
@@ -126,7 +127,7 @@ export const ragConfig = {
   retrievalTraceSampleRate: asFloat(process.env.RAG_RETRIEVAL_TRACE_SAMPLE_RATE, 1, 0, 1),
   retrievalTraceRetentionDays: asInt(process.env.RAG_RETRIEVAL_TRACE_RETENTION_DAYS, 14, 1, 365),
   retrievalTraceQueryPersistMode: asQueryPersistMode(process.env.RAG_RETRIEVAL_TRACE_QUERY_PERSIST_MODE),
-  rerankerEnabled: isEnabled(process.env.RAG_RERANKER_ENABLED, false),
+  rerankerEnabled: !isDemoSandbox() && isEnabled(process.env.RAG_RERANKER_ENABLED, false),
   rerankerEndpoint: normalizeOptionalUrl(process.env.RAG_RERANKER_ENDPOINT),
   rerankerApiKey: process.env.RAG_RERANKER_API_KEY ?? "",
   rerankerModel: normalizeOptionalText(process.env.RAG_RERANKER_MODEL) ?? "bge-reranker-v2-m3",

@@ -1,3 +1,4 @@
+import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
@@ -11,7 +12,13 @@ import {
   Sparkles,
   Tags,
 } from "lucide-react";
-import { deleteGenre, flattenGenreTreeOptions, getGenreTree, type GenreTreeNode } from "@/api/genre";
+import {
+  deleteGenre,
+  filterGenreTreeForLanguage,
+  flattenGenreTreeOptions,
+  getGenreTree,
+  type GenreTreeNode,
+} from "@/api/genre";
 import { queryKeys } from "@/api/queryKeys";
 import {
   AssetLibraryEmptyState,
@@ -34,18 +41,25 @@ import {
 } from "./genreManagement.shared";
 
 export default function GenreManagementPage() {
+  useUiTranslation("genres");
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [defaultParentId, setDefaultParentId] = useState("");
   const [editingGenreId, setEditingGenreId] = useState("");
+  const [showAllLanguages, setShowAllLanguages] = useState(false);
 
   const genreTreeQuery = useQuery({
     queryKey: queryKeys.genres.all,
     queryFn: getGenreTree,
   });
 
-  const genreTree = genreTreeQuery.data?.data ?? [];
+  const currentLocale = getLocale();
+  const fullGenreTree = genreTreeQuery.data?.data ?? [];
+  const genreTree = useMemo(
+    () => (showAllLanguages ? fullGenreTree : filterGenreTreeForLanguage(fullGenreTree, currentLocale)),
+    [currentLocale, fullGenreTree, showAllLanguages],
+  );
   const parentOptions = useMemo(() => flattenGenreTreeOptions(genreTree), [genreTree]);
   const totalGenres = useMemo(() => countGenres(genreTree), [genreTree]);
   const linkedNovelCount = useMemo(
@@ -61,8 +75,8 @@ export default function GenreManagementPage() {
     [parentOptions],
   );
   const editingGenre = useMemo(
-    () => (editingGenreId ? findGenreNode(genreTree, editingGenreId) : null),
-    [editingGenreId, genreTree],
+    () => (editingGenreId ? findGenreNode(fullGenreTree, editingGenreId) : null),
+    [editingGenreId, fullGenreTree],
   );
   const blockedParentIds = useMemo(
     () => editingGenre ? new Set([editingGenre.id, ...collectDescendantIds(editingGenre)]) : new Set<string>(),
@@ -72,44 +86,45 @@ export default function GenreManagementPage() {
   const statusItems = useMemo<AssetLibraryStatusItem[]>(() => [
     {
       key: "genres",
-      label: "题材基底",
+      label: uiI18n.t("genreBase", {ns: "genres"}),
       value: statusUnavailable ? "—" : totalGenres,
-      detail: "可供小说选择的分类节点",
+      detail: uiI18n.t("statusGenresDetail", {ns: "genres"}),
       icon: Tags,
       tone: statusUnavailable ? "neutral" : "info",
     },
     {
       key: "roots",
-      label: "根分类",
+      label: uiI18n.t("statusRootCategories", {ns: "genres"}),
       value: statusUnavailable ? "—" : genreTree.length,
-      detail: "用于划分主要创作方向",
+      detail: uiI18n.t("statusRootCategoriesDetail", {ns: "genres"}),
       icon: Layers3,
     },
     {
       key: "novels",
-      label: "关联小说",
+      label: uiI18n.t("statusLinkedNovels", {ns: "genres"}),
       value: statusUnavailable ? "—" : linkedNovelCount,
-      detail: "正在使用这些题材的作品",
+      detail: uiI18n.t("statusLinkedNovelsDetail", {ns: "genres"}),
       icon: BookOpen,
       tone: statusUnavailable ? "neutral" : linkedNovelCount > 0 ? "success" : "neutral",
     },
     {
       key: "descriptions",
-      label: "说明完整",
+      label: uiI18n.t("statusDescriptions", {ns: "genres"}),
       value: statusUnavailable ? "—" : `${describedGenreCount}/${totalGenres}`,
-      detail: "有明确定位说明的题材",
+      detail: uiI18n.t("statusDescriptionsDetail", {ns: "genres"}),
       icon: FileText,
       tone: statusUnavailable
         ? "neutral"
         : totalGenres > describedGenreCount ? "warning" : "success",
     },
   ], [
+    currentLocale,
     describedGenreCount,
     genreTree.length,
     linkedNovelCount,
     statusUnavailable,
     totalGenres,
-  ]);
+  , uiI18n.resolvedLanguage]);
 
   const deleteMutation = useMutation({
     mutationFn: (genreId: string) => deleteGenre(genreId),
@@ -144,67 +159,61 @@ export default function GenreManagementPage() {
   const recommendation = genreTreeQuery.isError ? (
     <AssetLibraryRecommendation
       icon={CircleAlert}
-      title="重新加载题材基底"
-      description="暂时无法读取题材结构。重新加载后，可以继续查看、编辑和维护题材。"
+      title={uiI18n.t("reloadGenreBase", {ns: "genres"})}
+      description={uiI18n.t("genreLoadErrorDescription", {ns: "genres"})}
       tone="danger"
       action={(
-        <Button type="button" variant="outline" onClick={() => void genreTreeQuery.refetch()}>
-          重新加载
-        </Button>
+        <Button type="button" variant="outline" onClick={() => void genreTreeQuery.refetch()}>{uiI18n.t("reload", {ns: "genres"})}</Button>
       )}
     />
   ) : genreTreeQuery.isLoading ? (
     <AssetLibraryRecommendation
       icon={LoaderCircle}
-      title="正在确认题材基底状态"
-      description="加载完成后，会根据题材覆盖和说明完整度给出下一步建议。"
+      title={uiI18n.t("checkingGenreBaseStatus", {ns: "genres"})}
+      description={uiI18n.t("checkingGenreBaseStatusDescription", {ns: "genres"})}
       tone="neutral"
     />
   ) : totalGenres === 0 ? (
     <AssetLibraryRecommendation
       icon={Sparkles}
-      title="先建立第一棵题材基底树"
-      description="描述你想覆盖的创作方向，可以手动搭建层级，也可以让 AI 生成草稿后再调整。"
+      title={uiI18n.t("createFirstGenreBaseTree", {ns: "genres"})}
+      description={uiI18n.t("createFirstGenreBaseTreeDescription", {ns: "genres"})}
       action={(
         <Button type="button" onClick={handleCreateRoot}>
           <Plus className="h-4 w-4" aria-hidden="true" />
-          创建题材基底
-        </Button>
+          {uiI18n.t("createGenreBase", {ns: "genres"})}</Button>
       )}
     />
   ) : firstGenreWithoutDescription ? (
     <AssetLibraryRecommendation
       icon={FileText}
-      title={`补充「${firstGenreWithoutDescription.name}」的题材说明`}
-      description="明确作品定位、读者期待和核心冲突，能帮助 AI 在开书和规划时更准确地理解这个题材。"
+      title={uiI18n.t("addGenreDescriptionForName", {ns: "genres", name: uiTextValue((firstGenreWithoutDescription.name), "template")})}
+      description={uiI18n.t("genreDescriptionHelp", {ns: "genres"})}
       tone="warning"
       action={(
         <Button
           type="button"
           variant="outline"
           onClick={() => setEditingGenreId(firstGenreWithoutDescription.id)}
-        >
-          补充说明
-        </Button>
+        >{uiI18n.t("addDescription", {ns: "genres"})}</Button>
       )}
     />
   ) : (
     <AssetLibraryRecommendation
       icon={Sparkles}
-      title="题材基底可以支持开书选择"
-      description="现有题材都有明确说明。需要覆盖新的创作方向时，再新增根题材或细分子类。"
+      title={uiI18n.t("genreBaseSupportsBookCreation", {ns: "genres"})}
+      description={uiI18n.t("genreDescriptionsCoverageHint", {ns: "genres"})}
       tone="success"
       action={(
         <Button type="button" variant="outline" onClick={handleCreateRoot}>
           <Plus className="h-4 w-4" aria-hidden="true" />
-          扩充题材
-        </Button>
+          {uiI18n.t("expandGenres", {ns: "genres"})}</Button>
       )}
     />
   );
 
   return (
-    <div className="space-y-5">
+    <div className="flex min-h-full flex-1 flex-col gap-5">
       <GenreCreateDialog
         open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}
@@ -226,14 +235,20 @@ export default function GenreManagementPage() {
 
       <AssetLibraryHeader
         icon={Tags}
-        context="创作资产 / 小说定位"
-        title="题材基底库"
-        description="维护小说可复用的题材定位与分类层级。开书时选择合适的题材基底，AI 会据此理解作品类型、读者期待和主要创作方向。"
+        context={uiI18n.t("headerContext", {ns: "genres"})}
+        title={uiI18n.t("genreBaseLibrary", {ns: "genres"})}
+        description={uiI18n.t("genreBaseLibraryDescription", {ns: "genres"})}
         actions={(
-          <Button type="button" onClick={handleCreateRoot}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            新建题材基底树
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" onClick={() => setShowAllLanguages((prev) => !prev)}>
+              {showAllLanguages
+                ? uiI18n.t("currentLanguageOnly", {ns: "common"})
+                : uiI18n.t("showAllLanguages", {ns: "common"})}
+            </Button>
+            <Button type="button" onClick={handleCreateRoot}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {uiI18n.t("createGenreBaseTreeTitle", {ns: "genres"})}</Button>
+          </div>
         )}
       />
 
@@ -242,8 +257,9 @@ export default function GenreManagementPage() {
       {recommendation}
 
       <AssetLibrarySection
-        title="题材结构"
-        description="从左侧目录展开细分方向，在右侧查看定位和维护节点。正在被小说使用的分类，需要先调整关联作品后才能删除。"
+        fill
+        title={uiI18n.t("genreStructure", {ns: "genres"})}
+        description={uiI18n.t("genreStructureDescription", {ns: "genres"})}
       >
         {genreTreeQuery.isLoading ? (
           <div
@@ -251,20 +267,18 @@ export default function GenreManagementPage() {
             role="status"
           >
             <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
-            <div className="mt-3 text-sm font-semibold text-foreground">正在加载题材结构</div>
-            <div className="mt-1 text-sm text-muted-foreground">请稍候，题材与小说关联正在同步。</div>
+            <div className="mt-3 text-sm font-semibold text-foreground">{uiI18n.t("loadingGenreStructure", {ns: "genres"})}</div>
+            <div className="mt-1 text-sm text-muted-foreground">{uiI18n.t("genreSyncPleaseWait", {ns: "genres"})}</div>
           </div>
         ) : null}
 
         {genreTreeQuery.isError ? (
           <AssetLibraryEmptyState
             icon={CircleAlert}
-            title="题材基底暂时无法加载"
-            description="请检查服务连接后重新加载。已有题材不会受到影响。"
+            title={uiI18n.t("genreBaseLoadFailed", {ns: "genres"})}
+            description={uiI18n.t("genreBaseLoadFailedDescription", {ns: "genres"})}
             action={(
-              <Button type="button" variant="outline" onClick={() => void genreTreeQuery.refetch()}>
-                重新加载
-              </Button>
+              <Button type="button" variant="outline" onClick={() => void genreTreeQuery.refetch()}>{uiI18n.t("reload", {ns: "genres"})}</Button>
             )}
           />
         ) : null}
@@ -272,13 +286,12 @@ export default function GenreManagementPage() {
         {!genreTreeQuery.isLoading && !genreTreeQuery.isError && genreTree.length === 0 ? (
           <AssetLibraryEmptyState
             icon={Tags}
-            title="还没有可供开书选择的题材基底"
-            description="先创建一个主要题材。你可以手动填写，也可以描述创作方向，让 AI 生成包含子类的题材树草稿。"
+            title={uiI18n.t("noGenreBaseForBooks", {ns: "genres"})}
+            description={uiI18n.t("createFirstGenreHint", {ns: "genres"})}
             action={(
               <Button type="button" onClick={handleCreateRoot}>
                 <Plus className="h-4 w-4" aria-hidden="true" />
-                创建第一棵题材树
-              </Button>
+                {uiI18n.t("createFirstGenreTree", {ns: "genres"})}</Button>
             )}
           />
         ) : null}

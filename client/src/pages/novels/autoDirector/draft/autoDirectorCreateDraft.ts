@@ -8,6 +8,7 @@ import type { NovelBasicFormState } from "../../novelBasicInfo.shared";
 import type { AutoDirectorCreateStageKey } from "../directorCreateStages";
 import type {DirectorVersion} from "@ai-novel/shared/types/director/version";
 import type { DirectorIssuePolicy } from "@ai-novel/shared/types/directorIssue";
+import { scopedBrowserKey } from "../../../../lib/demoSession.ts";
 
 const DRAFT_VERSION = 1;
 const DRAFT_STORAGE_PREFIX = `ai-novel.auto-director-create.draft.v${DRAFT_VERSION}`;
@@ -67,7 +68,7 @@ function isRecoverableStage(value: unknown): value is RecoverableStage {
 }
 
 function draftStorageKey(scopeKey: string): string {
-  return `${DRAFT_STORAGE_PREFIX}:${scopeKey}`;
+  return scopedBrowserKey(`${DRAFT_STORAGE_PREFIX}:${scopeKey}`);
 }
 
 export function buildAutoDirectorCreateDraftScope(input: AutoDirectorCreateDraftScopeInput): string {

@@ -1,3 +1,5 @@
+import { getLocale, useTranslation } from "@/i18n";
+import { cockpitText } from "./presentation";
 import {
   DIRECTOR_AUTO_APPROVAL_GROUPS,
   DIRECTOR_AUTO_APPROVAL_POINTS,
@@ -17,9 +19,7 @@ interface AutoDirectorApprovalPointMultiSelectProps {
 }
 
 function riskLabel(riskLevel: DirectorAutoApprovalPoint["riskLevel"]): string {
-  if (riskLevel === "high") return "高风险";
-  if (riskLevel === "medium") return "中风险";
-  return "低风险";
+  return cockpitText(`approval.risk.${riskLevel}`, { defaultValue: riskLevel });
 }
 
 function riskClassName(riskLevel: DirectorAutoApprovalPoint["riskLevel"]): string {
@@ -38,18 +38,21 @@ function toggleCodes(current: string[], targetCodes: string[], checked: boolean)
   return normalizeDirectorAutoApprovalPointCodes(Array.from(currentSet), []);
 }
 
+function pointText(point: DirectorAutoApprovalPoint, field: "label" | "description"): string {
+  return cockpitText(`approval.point.${point.code}.${field}`, { defaultValue: point[field] });
+}
+
 export function summarizeDirectorAutoApprovalPoints(codes: string[]): string {
   const normalized = normalizeDirectorAutoApprovalPointCodes(codes, []);
   if (normalized.length === 0) {
-    return "不会自动通过审批点";
+    return cockpitText("approval.none");
   }
-  const labels: string[] = normalized
-    .map((code) => DIRECTOR_AUTO_APPROVAL_POINTS.find((item) => item.code === code)?.label)
-    .filter((label): label is NonNullable<typeof label> => Boolean(label));
-  if (labels.length <= 2) {
-    return labels.join("、");
-  }
-  return `${labels.slice(0, 2).join("、")} 等 ${labels.length} 项`;
+  const labels = normalized.flatMap(code => {
+    const point = DIRECTOR_AUTO_APPROVAL_POINTS.find(item => item.code === code);
+    return point ? [pointText(point, "label")] : [];
+  });
+  const list = new Intl.ListFormat(getLocale(), { type: "unit" }).format(labels.slice(0, 2));
+  return labels.length <= 2 ? list : cockpitText("approval.selection", { list, count: labels.length });
 }
 
 export default function AutoDirectorApprovalPointMultiSelect({
@@ -59,6 +62,7 @@ export default function AutoDirectorApprovalPointMultiSelect({
   approvalPoints = DIRECTOR_AUTO_APPROVAL_POINTS.map((item) => ({ ...item })),
   compact = false,
 }: AutoDirectorApprovalPointMultiSelectProps) {
+  useTranslation("autoDirector");
   const selected = normalizeDirectorAutoApprovalPointCodes(value, []);
 
   return (
@@ -82,10 +86,10 @@ export default function AutoDirectorApprovalPointMultiSelect({
               />
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className={`${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText} text-sm font-medium text-foreground`}>{group.label}</span>
+                  <span className={`${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText} text-sm font-medium text-foreground`}>{cockpitText(`approval.group.${group.id}.label`, { defaultValue: group.label })}</span>
                   <Badge variant="outline">{selectedCount}/{pointCodes.length}</Badge>
                 </div>
-                <div className={`mt-1 text-xs leading-5 text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>{group.description}</div>
+                <div className={`mt-1 text-xs leading-5 text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>{cockpitText(`approval.group.${group.id}.description`, { defaultValue: group.description })}</div>
               </div>
             </label>
 
@@ -102,12 +106,12 @@ export default function AutoDirectorApprovalPointMultiSelect({
                     />
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <span className={`${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText} text-sm font-medium text-foreground`}>{point.label}</span>
+                        <span className={`${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText} text-sm font-medium text-foreground`}>{pointText(point, "label")}</span>
                         <Badge variant="outline" className={riskClassName(point.riskLevel)}>
                           {riskLabel(point.riskLevel)}
                         </Badge>
                       </div>
-                      <div className={`text-xs leading-5 text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>{point.description}</div>
+                      <div className={`text-xs leading-5 text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>{pointText(point, "description")}</div>
                     </div>
                   </label>
                 );

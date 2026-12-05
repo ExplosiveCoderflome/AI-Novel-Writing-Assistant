@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo } from "react";
 import {
   AssistantRuntimeProvider,
@@ -93,6 +94,7 @@ function toChatMessages(messages: readonly ThreadMessage[]): ChatMessage[] {
 }
 
 function UserMessage() {
+  useUiTranslation("chat");
   return (
     <MessagePrimitive.If hasContent>
       <MessagePrimitive.Root className="ml-auto max-w-[88%] rounded-2xl bg-slate-900 px-4 py-3 text-slate-50 shadow-sm">
@@ -111,6 +113,7 @@ function UserMessage() {
 }
 
 function AssistantMessage() {
+  useUiTranslation("chat");
   return (
     <MessagePrimitive.If hasContent>
       <MessagePrimitive.Root className="mr-auto max-w-[88%] rounded-2xl border border-slate-200 bg-white px-4 py-3 text-slate-900 shadow-sm">
@@ -123,7 +126,7 @@ function AssistantMessage() {
             ),
             Reasoning: ({ text }: { text: string }) => (
               <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs">
-                <div className="mb-1 text-[11px] text-amber-700">推理过程</div>
+                <div className="mb-1 text-[11px] text-amber-700">{uiI18n.t("reasoningProcess", {ns: "chat"})}</div>
                 <MarkdownViewer content={text} />
               </div>
             ),
@@ -135,6 +138,7 @@ function AssistantMessage() {
 }
 
 function SystemMessage() {
+  useUiTranslation("chat");
   return (
     <MessagePrimitive.If hasContent>
       <MessagePrimitive.Root className="mx-auto max-w-[92%] rounded-xl border border-dashed border-slate-300 bg-slate-100 px-3 py-2">
@@ -173,6 +177,7 @@ export default function AssistantChatPanel({
   onValidationError,
   onPersistConversation,
 }: AssistantChatPanelProps) {
+  useUiTranslation("chat");
   const seedMessages = useMemo(
     () =>
       initialMessages.map((message) => ({
@@ -384,8 +389,8 @@ export default function AssistantChatPanel({
         <ThreadPrimitive.Viewport className="max-h-[52vh] space-y-4 overflow-auto rounded-2xl bg-gradient-to-b from-slate-50 to-slate-100/70 p-4 ring-1 ring-slate-200">
           <ThreadPrimitive.Empty>
             <div className="mx-auto mt-8 max-w-[680px] px-2 text-center">
-              <h3 className="text-4xl font-semibold tracking-tight text-slate-900">你好！</h3>
-              <p className="mt-2 text-2xl text-slate-500">今天想一起完善哪段剧情？</p>
+              <h3 className="text-4xl font-semibold tracking-tight text-slate-900">{uiI18n.t("greetingHello", {ns: "chat"})}</h3>
+              <p className="mt-2 text-2xl text-slate-500">{uiI18n.t("greetingPrompt", {ns: "chat"})}</p>
               <div className="mt-8 grid gap-3 md:grid-cols-2">
                 <ThreadPrimitive.Suggestion
                   prompt="帮我梳理《遥远的救世主V2》的世界观硬约束，并指出当前大纲冲突点。"
@@ -396,8 +401,8 @@ export default function AssistantChatPanel({
                     type="button"
                     className="rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-300 hover:bg-slate-50"
                   >
-                    <div className="text-sm font-medium text-slate-900">世界观一致性检查</div>
-                    <div className="mt-1 text-xs text-slate-500">快速识别硬冲突并给出修复方向</div>
+                    <div className="text-sm font-medium text-slate-900">{uiI18n.t("storyWorldConsistencyCheck", {ns: "chat"})}</div>
+                    <div className="mt-1 text-xs text-slate-500">{uiI18n.t("consistencyCheckDescription", {ns: "chat"})}</div>
                   </button>
                 </ThreadPrimitive.Suggestion>
                 <ThreadPrimitive.Suggestion
@@ -409,8 +414,8 @@ export default function AssistantChatPanel({
                     type="button"
                     className="rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-300 hover:bg-slate-50"
                   >
-                    <div className="text-sm font-medium text-slate-900">章节重写草案</div>
-                    <div className="mt-1 text-xs text-slate-500">聚焦结尾张力与角色一致性</div>
+                    <div className="text-sm font-medium text-slate-900">{uiI18n.t("chapterRewriteDraft", {ns: "chat"})}</div>
+                    <div className="mt-1 text-xs text-slate-500">{uiI18n.t("rewriteDraftDescription", {ns: "chat"})}</div>
                   </button>
                 </ThreadPrimitive.Suggestion>
               </div>
@@ -427,7 +432,7 @@ export default function AssistantChatPanel({
         <ComposerPrimitive.Root className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
           <ComposerPrimitive.Input
             className="min-h-[110px] w-full resize-none rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:border-slate-400 focus:bg-white"
-            placeholder="输入消息并回车发送，Shift+Enter 换行。"
+            placeholder={uiI18n.t("messageInputPlaceholder", {ns: "chat"})}
             submitMode="enter"
           />
           <div className="mt-3 flex gap-2">
@@ -435,17 +440,13 @@ export default function AssistantChatPanel({
               <button
                 type="button"
                 className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
-              >
-                发送
-              </button>
+              >{uiI18n.t("send", {ns: "chat"})}</button>
             </ComposerPrimitive.Send>
             <ComposerPrimitive.Cancel asChild>
               <button
                 type="button"
                 className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                停止
-              </button>
+              >{uiI18n.t("stop", {ns: "chat"})}</button>
             </ComposerPrimitive.Cancel>
           </div>
         </ComposerPrimitive.Root>

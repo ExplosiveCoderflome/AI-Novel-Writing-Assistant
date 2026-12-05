@@ -1,277 +1,103 @@
+import type { UiMessage } from "@ai-novel/shared/types/api";
 import type {
-  FirstNovelMilestone,
-  FirstNovelMilestoneKey,
-  FirstNovelOnboardingProjection,
+  FirstNovelMilestone, FirstNovelMilestoneKey, FirstNovelOnboardingProjection, QuickSetupStatus,
 } from "@ai-novel/shared/types/onboarding";
-import type { NovelWorkflowCheckpoint } from "@ai-novel/shared/types/novelWorkflow";
-import type { TaskStatus } from "@ai-novel/shared/types/task";
-import { prisma } from "../../../../db/prisma";
+import { runtimeCapabilities } from "../../../../platform/deployment/demo";
+import { readFinishedWork } from "../infrastructure/finishedWork";
 import { getQuickSetupStatus } from "./QuickSetupService";
+import { navigate, readCurrentWork, type Recommendation } from "./firstNovelProgress";
 
-const MILESTONE_DEFINITIONS: Array<Pick<FirstNovelMilestone, "key" | "title" | "description">> = [
-  { key: "environment", title: "创作环境", description: "配置一个能完成规划、正文和审校的文本模型。" },
-  { key: "idea_direction", title: "灵感与方向", description: "写下一句话灵感，并从 AI 给出的方向中选择一套。" },
-  { key: "preparation", title: "开书准备", description: "AI 准备故事、世界、角色、卷章规划和执行资源。" },
-  { key: "production_choice", title: "生产方式", description: "选择 AI 持续写完整本书，或进入专业工作台。" },
-  { key: "first_chapter", title: "首章成稿", description: "等待第一章完成后，打开正文开始阅读。" },
-];
+type Projection = FirstNovelOnboardingProjection;
+type FinishedWork = NonNullable<Awaited<ReturnType<typeof readFinishedWork>>>;
 
-function milestoneIndex(key: FirstNovelMilestoneKey): number {
-  return MILESTONE_DEFINITIONS.findIndex((item) => item.key === key);
+function startingRecommendation(ready: boolean): Recommendation {
+  if (ready) {
+    return {
+      currentMilestone: "idea_direction", headline: "用一句灵感开始第一本小说", headlineUiMessage: {"key":"onboarding:guideStartIdea","fallback":"用一句灵感开始第一本小说"},
+      description: "写下想讲的故事，AI 会给你几个方向供选择。", descriptionUiMessage: {"key":"onboarding:guideStartIdeaDescription","fallback":"写下想讲的故事，AI 会给你几个方向供选择。"},
+      reason: "选定方向后，AI 会用它来规划和写作。", reasonUiMessage: {"key":"onboarding:guideStartIdeaReason","fallback":"选定方向后，AI 会用它来规划和写作。"},
+      primaryAction: navigate("从一句灵感开始", "/novels/auto-director", {"key":"onboarding:guideStartIdeaAction","fallback":"从一句灵感开始"}),
+    };
+  }
+  return {
+    currentMilestone: "environment", headline: "连接你的创作模型", headlineUiMessage: {"key":"onboarding:guideConnectModel","fallback":"连接你的创作模型"},
+    description: "选择一个文本模型，用它来规划故事、写正文和审校。", descriptionUiMessage: {"key":"onboarding:guideConnectModelDescription","fallback":"选择一个文本模型，用它来规划故事、写正文和审校。"},
+    reason: "开始生成故事前，需要先完成模型配置。", reasonUiMessage: {"key":"onboarding:guideConnectModelReason","fallback":"开始生成故事前，需要先完成模型配置。"},
+    primaryAction: { label: "配置创作模型", labelUiMessage: {"key":"onboarding:guideConnectModelAction","fallback":"配置创作模型"}, route: "/help", kind: "open_quick_setup" },
+  };
 }
 
-function buildMilestones(
-  current: FirstNovelMilestoneKey,
-  attention: boolean,
-  summaries: Partial<Record<FirstNovelMilestoneKey, string>>,
-): FirstNovelMilestone[] {
-  const currentIndex = milestoneIndex(current);
-  return MILESTONE_DEFINITIONS.map((item, index) => ({
+function readingRecommendation({ novel, chapter }: FinishedWork): Recommendation {
+  const root = `/novels/${encodeURIComponent(novel.id)}`;
+  if (!chapter) {
+    return {
+      currentMilestone: "first_chapter", headline: "短篇成稿可以阅读了", headlineUiMessage: {"key":"onboarding:guideShortStoryReadable","fallback":"短篇成稿可以阅读了"},
+      description: `《${novel.title}》的全文已保存，可以在短篇工作室阅读和导出。`, descriptionUiMessage: {key: "onboarding:guideShortStoryReadableDescription", params: {title: novel.title}, fallback: `《${novel.title}》的全文已保存，可以在短篇工作室阅读和导出。`},
+      reason: "连续阅读整篇作品，可以检查故事从开头到结尾的效果。", reasonUiMessage: {"key":"onboarding:guideShortStoryReadableReason","fallback":"连续阅读整篇作品，可以检查故事从开头到结尾的效果。"},
+      primaryAction: navigate("阅读短篇成稿", `${root}/story`, {"key":"onboarding:guideReadShortStory","fallback":"阅读短篇成稿"}),
+    };
+  }
+  const chapterId = encodeURIComponent(chapter.id);
+  return {
+    currentMilestone: "first_chapter", headline: "第一章可以阅读了", headlineUiMessage: {"key":"onboarding:guideFirstChapterReadable","fallback":"第一章可以阅读了"},
+    description: `打开《${novel.title}》的首章《${chapter.title}》，查看已保存的正文。`, descriptionUiMessage: {key: "onboarding:guideFirstChapterReadableDescription", params: {title: novel.title, title2: chapter.title}, fallback: `打开《${novel.title}》的首章《${chapter.title}》，查看已保存的正文。`},
+    reason: "读完开篇后，可以回到作品接着创作或导出。", reasonUiMessage: {"key":"onboarding:guideFirstChapterReadableReason","fallback":"读完开篇后，可以回到作品接着创作或导出。"},
+    primaryAction: navigate("阅读第一章", novel.creationExperience === "simple"
+      ? `${root}/simple?chapterId=${chapterId}` : `${root}/chapters/${chapterId}`, {"key":"onboarding:guideReadFirstChapter","fallback":"阅读第一章"}),
+  };
+}
+
+function milestonesFor(next: Recommendation, setup: QuickSetupStatus, novel: Projection["novel"], finished: FinishedWork | null): FirstNovelMilestone[] {
+  const short = novel?.narrativeForm === "short_story";
+  const definitions: Array<Pick<FirstNovelMilestone, "key" | "title" | "description" | "titleUiMessage" | "descriptionUiMessage">> = [
+    { key: "environment", title: "创作环境", titleUiMessage: {"key":"onboarding:guideEnvironmentTitle","fallback":"创作环境"}, description: "连接用于构思、写作和审校的文本模型。", descriptionUiMessage: {"key":"onboarding:guideEnvironmentDescription","fallback":"连接用于构思、写作和审校的文本模型。"} },
+    { key: "idea_direction", title: "灵感与方向", titleUiMessage: {"key":"onboarding:guideIdeaTitle","fallback":"灵感与方向"}, description: "写下一句话灵感，从 AI 提供的方向中选择想写的故事。", descriptionUiMessage: {"key":"onboarding:guideIdeaDescription","fallback":"写下一句话灵感，从 AI 提供的方向中选择想写的故事。"} },
+    { key: "preparation", title: "创作准备", titleUiMessage: {"key":"onboarding:guidePreparationTitle","fallback":"创作准备"}, description: short ? "AI 为这篇故事安排结构和分节。" : "AI 准备故事、角色和章节规划。", descriptionUiMessage: short ? {"key":"onboarding:guideShortPreparationDescription","fallback":"AI 为这篇故事安排结构和分节。"} : {"key":"onboarding:guideNovelPreparationDescription","fallback":"AI 准备故事、角色和章节规划。"} },
+    { key: "first_chapter", title: short ? "短篇成稿" : "首章成稿", titleUiMessage: short ? {"key":"onboarding:guideShortDraftTitle","fallback":"短篇成稿"} : {"key":"onboarding:guideFirstDraftTitle","fallback":"首章成稿"}, description: short ? "打开短篇工作室，阅读和导出全文。" : "打开第一章，阅读保存的正文。", descriptionUiMessage: short ? {"key":"onboarding:guideShortDraftDescription","fallback":"打开短篇工作室，阅读和导出全文。"} : {"key":"onboarding:guideFirstDraftDescription","fallback":"打开第一章，阅读保存的正文。"} },
+  ];
+  const index = definitions.findIndex(item => item.key === next.currentMilestone);
+  const summaries: Partial<Record<FirstNovelMilestoneKey, string>> = {
+    environment: setup.readyForCreation ? [setup.selectedProvider, setup.selectedModel].filter(Boolean).join(" · ") : undefined,
+    idea_direction: novel ? `《${novel.title}》` : undefined,
+    first_chapter: finished ? finished.chapter?.title ?? "完整短篇可阅读" : undefined,
+  };
+  return definitions.map((item, position) => ({
     ...item,
-    status: index < currentIndex
-      ? "completed"
-      : index === currentIndex
-        ? attention ? "attention" : "current"
-        : "pending",
-    resultSummary: summaries[item.key] ?? null,
+    status: finished ? "completed"
+      : item.key === "environment" && !setup.readyForCreation && position < index ? "pending"
+      : position < index ? "completed" : position > index ? "pending" : next.attention ? "attention" : "current",
+    resultSummary: summaries[item.key] || null,
+    resultSummaryUiMessage: item.key === "first_chapter" && finished && !finished.chapter
+      ? {key: "onboarding:guideFullShortStoryReadable", fallback: "完整短篇可阅读"} : undefined,
   }));
 }
 
-export async function getFirstNovelOnboardingProjection(): Promise<FirstNovelOnboardingProjection> {
-  const [setup, firstReadableChapter, latestTask, latestNovel] = await Promise.all([
-    getQuickSetupStatus(),
-    prisma.chapter.findFirst({
-      where: {
-        content: { not: "" },
-        OR: [
-          { chapterStatus: "completed" },
-          { generationState: { in: ["approved", "published"] } },
-        ],
-      },
-      orderBy: [{ updatedAt: "desc" }, { order: "asc" }],
-      select: {
-        id: true,
-        title: true,
-        order: true,
-        novelId: true,
-        novel: {
-          select: {
-            id: true,
-            title: true,
-            creationExperience: true,
-          },
-        },
-      },
-    }),
-    prisma.novelWorkflowTask.findFirst({
-      where: { lane: "auto_director" },
-      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      select: {
-        id: true,
-        novelId: true,
-        status: true,
-        checkpointType: true,
-        currentStage: true,
-        currentItemLabel: true,
-        lastError: true,
-        novel: {
-          select: {
-            id: true,
-            title: true,
-            creationExperience: true,
-          },
-        },
-      },
-    }),
-    prisma.novel.findFirst({
-      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      select: {
-        id: true,
-        title: true,
-        creationExperience: true,
-      },
-    }),
-  ]);
-
-  const task = latestTask ? {
-    id: latestTask.id,
-    status: latestTask.status as TaskStatus,
-    checkpointType: latestTask.checkpointType as NovelWorkflowCheckpoint | null,
-    currentStage: latestTask.currentStage,
-    currentItemLabel: latestTask.currentItemLabel,
-    lastError: latestTask.lastError,
-  } : null;
-  const novel = latestTask?.novel ?? firstReadableChapter?.novel ?? latestNovel ?? null;
-  const isAttention = latestTask?.status === "failed"
-    || latestTask?.status === "cancelled"
-    || Boolean(latestTask?.lastError);
-  const summaries: Partial<Record<FirstNovelMilestoneKey, string>> = {
-    ...(setup.readyForCreation ? { environment: `${setup.selectedProvider ?? "模型"} · ${setup.selectedModel ?? "可用"}` } : {}),
-    ...(novel ? { idea_direction: `《${novel.title}》` } : {}),
-    ...(latestTask?.novelId ? { preparation: latestTask.currentItemLabel ?? "开书资源正在准备" } : {}),
-    ...(novel?.creationExperience ? {
-      production_choice: novel.creationExperience === "simple" ? "简易创作" : "专业创作",
-    } : {}),
-    ...(firstReadableChapter ? { first_chapter: `《${firstReadableChapter.title}》可阅读` } : {}),
-  };
-
-  let currentMilestone: FirstNovelMilestoneKey = "environment";
-  let headline = "先完成一次快捷配置";
-  let description = "只需要一个可用文本模型，系统会自动准备整条创作链的任务路由。";
-  let reason = "自动导演、正文生成和审校都需要稳定的模型连接。";
-  let primaryAction: FirstNovelOnboardingProjection["primaryAction"] = {
-    label: "快捷配置模型",
-    route: "/help",
-    kind: "open_quick_setup",
-  };
-
-  if (setup.readyForCreation) {
-    currentMilestone = "idea_direction";
-    headline = "用一句灵感开始第一本小说";
-    description = "不需要先写大纲，AI 会整理出两套完整方向供你选择。";
-    reason = "先确认值得继续写的整书方向，比填写大量专业设定更重要。";
-    primaryAction = {
-      label: "让 AI 带我开始",
-      route: "/novels/auto-director",
-      kind: "navigate",
-    };
+function optionalEnhancements(): Projection["optionalEnhancements"] {
+  const { features } = runtimeCapabilities();
+  const items: Projection["optionalEnhancements"] = [];
+  if (features.rag) {
+    items.push({ key: "knowledge", title: "知识库", titleUiMessage: {"key":"onboarding:guideKnowledgeTitle","fallback":"知识库"}, description: "为后续创作保留参考资料和长期设定。", descriptionUiMessage: {"key":"onboarding:guideKnowledgeDescription","fallback":"为后续创作保留参考资料和长期设定。"}, route: "/knowledge" });
   }
-
-  if (setup.readyForCreation && latestTask) {
-    if (latestTask.checkpointType === "candidate_selection_required" || !latestTask.novelId) {
-      primaryAction = {
-        label: latestTask.checkpointType === "candidate_selection_required" ? "选择整书方向" : "查看方向生成进度",
-        route: `/novels/auto-director?taskId=${latestTask.id}`,
-        kind: "navigate",
-      };
-      headline = latestTask.checkpointType === "candidate_selection_required"
-        ? "选择你最想读下去的方向"
-        : "AI 正在准备整书方向";
-      description = latestTask.currentItemLabel ?? "方向完成后，你只需要从两套方案中选择一套。";
-      reason = "这个选择会确定主角、核心冲突和整本书的主要阅读期待。";
-    } else if (latestTask.checkpointType === "production_experience_required") {
-      currentMilestone = "production_choice";
-      headline = "开书准备完成，选择正文生产方式";
-      description = "简易创作会持续写完整本书；专业创作会进入完整可编辑工作台。";
-      reason = "故事、角色和卷章资源都已准备好，正文尚未启动。";
-      primaryAction = {
-        label: "选择生产方式",
-        route: `/novels/${latestTask.novelId}/edit`,
-        kind: "navigate",
-      };
-    } else if (
-      latestTask.novel?.creationExperience === "simple"
-      || latestTask.checkpointType === "chapter_batch_ready"
-      || latestTask.currentStage === "chapter_execution"
-      || latestTask.currentStage === "quality_repair"
-    ) {
-      currentMilestone = "first_chapter";
-      headline = isAttention ? "首章生产需要处理" : "AI 正在完成第一章";
-      description = isAttention
-        ? latestTask.lastError ?? "查看安全暂停原因，处理后即可继续。"
-        : latestTask.currentItemLabel ?? "正文完成并通过审校后，就会开放阅读。";
-      reason = isAttention
-        ? "从当前检查点恢复会保留已保存的规划和正文。"
-        : "正在生成的正文不会提前展示，避免你读到尚未稳定的版本。";
-      primaryAction = {
-        label: isAttention ? "查看并恢复" : "查看章节书架",
-        route: latestTask.novel?.creationExperience === "simple"
-          ? `/novels/${latestTask.novelId}/simple`
-          : `/novels/${latestTask.novelId}/edit`,
-        kind: isAttention ? "resume" : "navigate",
-      };
-    } else {
-      currentMilestone = "preparation";
-      headline = isAttention ? "开书准备需要处理" : "AI 正在准备开书资源";
-      description = isAttention
-        ? latestTask.lastError ?? "查看当前任务的恢复建议。"
-        : latestTask.currentItemLabel ?? "系统正在准备故事、角色和卷章规划。";
-      reason = isAttention
-        ? "从当前检查点恢复即可，不需要重新创建小说。"
-        : "这些资源会直接驱动后续章节，不需要你逐项审核。";
-      primaryAction = {
-        label: isAttention ? "查看并恢复" : "查看准备进度",
-        route: `/novels/${latestTask.novelId}/edit`,
-        kind: isAttention ? "resume" : "navigate",
-      };
-    }
-  } else if (setup.readyForCreation && novel) {
-    currentMilestone = "first_chapter";
-    headline = "继续完成第一章";
-    description = "项目可继续推进，进入工作台准备或生成首章正文。";
-    reason = "第一章成稿后，你就跑通了从灵感到正文的完整链路。";
-    primaryAction = {
-      label: novel.creationExperience === "simple" ? "打开章节书架" : "继续当前项目",
-      route: novel.creationExperience === "simple" ? `/novels/${novel.id}/simple` : `/novels/${novel.id}/edit`,
-      kind: "navigate",
-    };
+  items.push({ key: "style", title: "写法引擎", titleUiMessage: {"key":"onboarding:guideStyleTitle","fallback":"写法引擎"}, description: "从喜欢的文风样本中提取写法，供后续写作使用。", descriptionUiMessage: {"key":"onboarding:guideStyleDescription","fallback":"从喜欢的文风样本中提取写法，供后续写作使用。"}, route: "/style-engine" });
+  if (features.images) {
+    items.push({ key: "image", title: "图像能力", titleUiMessage: {"key":"onboarding:guideImageTitle","fallback":"图像能力"}, description: "需要制作封面或角色图时，可在设置中配置图像模型。", descriptionUiMessage: {"key":"onboarding:guideImageDescription","fallback":"需要制作封面或角色图时，可在设置中配置图像模型。"}, route: "/settings" });
   }
+  return items;
+}
 
-  const graduated = Boolean(firstReadableChapter && setup.readyForCreation);
-  if (graduated && firstReadableChapter) {
-    currentMilestone = "first_chapter";
-    headline = "第一章可以阅读";
-    description = `《${firstReadableChapter.title}》形成可读成稿，从灵感到正文的完整流程顺利跑通。`;
-    reason = "接下来可以继续观察整书生产，或进入工作台完善后续内容。";
-    primaryAction = {
-      label: "阅读第一章",
-      route: firstReadableChapter.novel.creationExperience === "simple"
-        ? `/novels/${firstReadableChapter.novelId}/simple?chapterId=${firstReadableChapter.id}`
-        : `/novels/${firstReadableChapter.novelId}/chapters/${firstReadableChapter.id}`,
-      kind: "navigate",
-    };
-  }
-
-  const milestones = buildMilestones(currentMilestone, isAttention && !graduated, summaries);
-  if (graduated) {
-    milestones.forEach((milestone) => {
-      milestone.status = "completed";
-    });
-  }
+export async function getFirstNovelOnboardingProjection(): Promise<Projection> {
+  const [setup, finished] = await Promise.all([getQuickSetupStatus(), readFinishedWork()]);
+  const current = finished ? null : await readCurrentWork();
+  const next = finished ? readingRecommendation(finished) : current?.recommendation ?? startingRecommendation(setup.readyForCreation);
+  const book = finished?.novel ?? current?.novel;
+  const novel = book ? { id: book.id, title: book.title, titleUiMessage: undefined, narrativeForm: book.narrativeForm, creationExperience: book.creationExperience } : null;
+  const milestones = milestonesFor(next, setup, novel, finished);
 
   return {
-    graduated,
-    currentMilestone,
-    completedCount: graduated
-      ? MILESTONE_DEFINITIONS.length
-      : milestones.filter((milestone) => milestone.status === "completed").length,
-    totalCount: MILESTONE_DEFINITIONS.length,
-    headline,
-    description,
-    reason,
-    primaryAction,
-    novel: novel ? {
-      id: novel.id,
-      title: novel.title,
-      creationExperience: novel.creationExperience,
-    } : null,
-    directorTask: task,
-    firstReadableChapter: firstReadableChapter ? {
-      id: firstReadableChapter.id,
-      title: firstReadableChapter.title,
-      order: firstReadableChapter.order,
-      novelId: firstReadableChapter.novelId,
-    } : null,
-    milestones,
-    optionalEnhancements: [
-      {
-        key: "knowledge",
-        title: "知识库",
-        description: "需要参考资料或长期设定时再启用，不影响开始创作。",
-        route: "/knowledge",
-      },
-      {
-        key: "style",
-        title: "写法引擎",
-        description: "有明确文风样本后再提取写法，首章创作无需等待这项配置。",
-        route: "/style-engine",
-      },
-      {
-        key: "image",
-        title: "图像能力",
-        description: "需要封面或角色图时再配置图像模型。",
-        route: "/settings",
-      },
-    ],
+    graduated: Boolean(finished), refreshWhileRunning: Boolean(next.refreshWhileRunning),
+    currentMilestone: next.currentMilestone, completedCount: milestones.filter(item => item.status === "completed").length, totalCount: milestones.length,
+    headline: next.headline, headlineUiMessage: next.headlineUiMessage, description: next.description, descriptionUiMessage: next.descriptionUiMessage, reason: next.reason, reasonUiMessage: next.reasonUiMessage, primaryAction: next.primaryAction,
+    novel, directorTask: current?.directorTask ?? null, firstReadableChapter: finished?.chapter ?? null,
+    milestones, optionalEnhancements: optionalEnhancements(),
   };
 }

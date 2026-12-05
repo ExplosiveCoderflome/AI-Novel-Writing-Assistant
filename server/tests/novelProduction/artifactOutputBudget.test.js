@@ -30,6 +30,7 @@ function extractionService() {
     './artifactSync/ChapterArtifactSyncResult': {},
     './artifactSync/ChapterArtifactContentVersion': {buildChapterArtifactContentHash: value => `hash:${value}`},
     './artifactSync/context': {buildChapterArtifactLedgerContext}, './artifactSync/facts': {},
+    './artifactSync/timelineFromArtifactDelta': {prepareArtifactTimelineInput: async () => ({timelineExtractionEnabled: false, timelineContextText: ''})},
     '../characters/locations': {}, '../characters/appearances': {},
   });
   return new ChapterArtifactDeltaService();

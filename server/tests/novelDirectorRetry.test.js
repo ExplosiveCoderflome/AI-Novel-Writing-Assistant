@@ -1406,6 +1406,7 @@ test("runDirectorStructuredOutlinePhase resumes from the first incomplete beat a
       request: buildDirectorInput({
         workflowTaskId: "task_structured_resume",
         runMode: "auto_to_execution",
+        writingLanguage: "zh-CN",
         autoExecutionPlan: {
           mode: "volume",
           volumeOrder: 2,
@@ -1422,6 +1423,7 @@ test("runDirectorStructuredOutlinePhase resumes from the first incomplete beat a
               directorInput: buildDirectorInput({
                 workflowTaskId: taskId,
                 runMode: "auto_to_execution",
+                writingLanguage: "zh-CN",
                 autoExecutionPlan: { mode: "volume", volumeOrder: 2 },
               }),
               runMode: "auto_to_execution",

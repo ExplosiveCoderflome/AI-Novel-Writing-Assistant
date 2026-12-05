@@ -387,7 +387,7 @@ export function createVolumeChapterListPrompt(
           withSchedule ? "5. chapterCount 与 chapters.length 必须等于用户消息指定的章数。" : `5. chapterCount 与 chapters.length 必须严格等于 ${targetChapterCount}。`,
           withSchedule ? "6. 每章 beatKey 必须等于目标节奏段键。" : `6. 每章 beatKey 都必须严格等于 ${targetBeatKey}。`,
           "7. 不得输出 Markdown、注释、解释或任何额外文本。",
-          "8. 每章 summary 控制在 40-120 个汉字，只写核心行动、阻力和造成的新局面；禁止扩写场景、对白或正文。",
+          "8. 每章 summary 控制在 40-120 个字符，只写核心行动、阻力和造成的新局面；禁止扩写场景、对白或正文。",
           "9. 写完指定数量的最后一章后立即结束 JSON，不得追加分析、自检过程或候选版本。",
           withSchedule ? "10. plannedCharacterIds 必须逐章输出数组，只使用角色目录 ID，安排本章真实参与行动、对话或现场观察的角色；仅提及、回忆、梦境不算现场出场。不可全员铺满，不可只照抄摘要出现的名字；按剧情需要安排登场、离场、重逢和对手压力。无人现场出场则输出 []，不新增角色。" : "",
           "",

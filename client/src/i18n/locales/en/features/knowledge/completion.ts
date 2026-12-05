@@ -1,0 +1,33 @@
+export default {
+  "testConnection": "Test connection",
+  "testing": "Testing…",
+  "duration": "Duration: {{duration}} ms",
+  "noResult": "No connection test result was received. Try again.",
+  "testFailed": "The connection test failed. Try again.",
+  "searchModels": "Search embedding models",
+  "embeddingTest": "Test embedding model connection",
+  "embeddingHint": "Generate a test vector. A small usage charge may apply. Saved keys are reused only for the same origin; enter a new key for a different origin. Settings are not saved.",
+  "qdrantTest": "Test vector database connection",
+  "qdrantHint": "Check readiness and collection read access without writing documents or saving settings. Saved keys are reused only for the same origin. Selecting Clear saved key tests without a key.",
+  "keyConfigured": "Key configured",
+  "autoName": "Generate automatically",
+  "manualName": "Specify manually",
+  "on": "On",
+  "off": "Off",
+  "enabled": "Enabled",
+  "paused": "Paused",
+  "probe": {
+    "timeout": "The connection test timed out. Check your network and service address, then try again (up to 30 seconds per test).",
+    "failed": "The connection test failed. Check the service address, network, and response format.",
+    "missingAddress": "Enter the embedding service API address.",
+    "missingKey": "Enter an embedding API key for this test address. Saved keys can only be reused for the same origin.",
+    "invalidVector": "The service did not return a valid vector. Check that the selected model supports the embeddings API.",
+    "embeddingReady": "Connected to the embedding model and generated a test vector with {{dimensions}} dimensions.",
+    "invalidCollections": "The service did not return a Qdrant collection list. Check the vector database address.",
+    "qdrantReady": "Connected to the vector database and read the collection list. Write access was not tested.",
+    "accessDenied": "Access denied (HTTP {{status}}). Check the API key and access permissions.",
+    "notFound": "Endpoint not found (HTTP 404). Check the service address, model name, and API compatibility.",
+    "rateLimited": "Rate limited (HTTP 429). Check your service quota or try again later.",
+    "httpFailure": "The service returned HTTP {{status}}. Check the service status and API configuration."
+  }
+} as const;

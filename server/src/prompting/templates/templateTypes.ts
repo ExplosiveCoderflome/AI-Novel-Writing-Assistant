@@ -1,4 +1,5 @@
 import type { PromptSlotDef } from "../slots/slotTypes";
+import type { PromptReferencePresentation } from "@ai-novel/shared/promptUi";
 
 export const ADVANCED_TEMPLATE_PROMPT_IDS = [
   "novel.chapter.writer",
@@ -113,7 +114,7 @@ export interface PromptTemplateRestoreInput {
   novelId: string;
 }
 
-export interface PromptTemplateReferenceItem {
+export interface PromptTemplateReferenceItem extends PromptReferencePresentation {
   token: string;
   key: string;
   label: string;

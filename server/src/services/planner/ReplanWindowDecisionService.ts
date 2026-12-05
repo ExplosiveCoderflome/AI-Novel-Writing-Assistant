@@ -12,6 +12,7 @@ import { buildReplanAuditContext, buildReplanStateContext } from "./replan/conte
 import { createContextBlock } from "../../prompting/core/contextBudget";
 
 interface ReplanWindowDecisionInput {
+  novelId: string;
   triggerType: string;
   reason: string;
   targetChapterOrder: number;
@@ -68,6 +69,7 @@ export class ReplanWindowDecisionService {
         protectedSecretsJson: "null",
       },
       options: {
+        novelId: input.novelId,
         provider: input.provider,
         model: input.model,
         temperature: Math.min(input.temperature ?? 0.2, 0.4),

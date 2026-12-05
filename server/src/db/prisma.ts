@@ -1,3 +1,5 @@
+import { isDemoSandbox, isDemoReadOnly } from "../platform/deployment/demo/config";
+import { DemoSqliteAdapter } from "../platform/deployment/demo/sqlite";
 import fs from "node:fs";
 import path from "node:path";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
@@ -31,13 +33,15 @@ const adapter = databaseUrl.startsWith("file:")
   ? (() => {
       const timeout = resolveSqliteBusyTimeout(process.env.SQLITE_BUSY_TIMEOUT_MS);
       const sqlitePath = resolveSqliteDatabasePath(databaseUrl);
-      fs.mkdirSync(path.dirname(sqlitePath), { recursive: true });
-      configureSqliteRuntimePragmas(sqlitePath, {
-        busyTimeoutMs: timeout,
-      });
+      const readonly = isDemoReadOnly();
+      if (!readonly) {
+        fs.mkdirSync(path.dirname(sqlitePath), { recursive: true });
+        if (isDemoSandbox()) return new DemoSqliteAdapter({url: `file:${sqlitePath}`, timeout});
+        configureSqliteRuntimePragmas(sqlitePath, {busyTimeoutMs: timeout});
+      }
       return new PrismaBetterSqlite3({
         url: `file:${sqlitePath}`,
-        timeout,
+        timeout, readonly,
       });
     })()
   : new PrismaPg({

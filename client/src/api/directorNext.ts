@@ -1,4 +1,5 @@
 import type { ApiResponse } from "@ai-novel/shared/types/api";
+import { createUiMessageError } from "@/i18n";
 import { apiClient, type ApiHttpError } from "./client";
 import type {SimpleCreationShelfProjection,VolumePlanDocument} from "@ai-novel/shared/types/novel";
 import {getSimpleCreationShelf,getNovelVolumeWorkspace} from "./novel";
@@ -207,6 +208,20 @@ export async function fillDirectorInitialCharacterSchedule(novelId:string,input:
     `/director-next/novels/${encodeURIComponent(novelId)}/character-appearances/initial-schedule`,input,{timeout:180000})).data;
 }
 
+export interface WorldMapLayoutEnrichmentResult {
+  updatedLocations: number;
+  addedConnections: number;
+  addedForceRelations: number;
+}
+
+export async function enrichDirectorWorldMapLayout(novelId: string, input: { provider: string; model: string }) {
+  return (await apiClient.post<ApiResponse<WorldMapLayoutEnrichmentResult>>(
+    `/director-next/novels/${encodeURIComponent(novelId)}/world-map/enrich-layout`,
+    input,
+    { timeout: 180000 },
+  )).data;
+}
+
 export async function getDirectorNovelCharacterAppearances(novelId: string) {
   const {data} = await apiClient.get<ApiResponse<import('@ai-novel/shared/types/director/characterAppearances').DirectorNovelCharacterAppearances>>(
     `/director-next/novels/${encodeURIComponent(novelId)}/character-appearances`);
@@ -234,6 +249,23 @@ export async function submitDirectorCommand(command: DirectorCommand): Promise<A
     command,
   );
   return data;
+}
+
+export async function cancelDirectorRunById(runId: string): Promise<ApiResponse<{ runId: string; controlVersion: number }>> {
+  const detail = await getDirectorRunDetail(runId);
+  const expectedVersion = detail.data?.view.sourceTrace.controlVersion;
+  if (typeof expectedVersion !== "number") {
+    throw createUiMessageError({
+      key: "directorNext:activeRunCancelFailed",
+      fallback: "无法读取当前创作状态，请刷新页面后重试。",
+    });
+  }
+  return submitDirectorCommand({
+    type: "cancel",
+    runId,
+    expectedVersion,
+    idempotencyKey: createDirectorCommandKey(),
+  });
 }
 
 export async function getDirectorUsage(runId:string,params:{cursor?:string;limit?:number}={}) {

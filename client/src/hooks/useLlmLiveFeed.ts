@@ -1,109 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
-  LlmLiveEvent,
   LlmLiveSessionSnapshot,
   LlmLiveStreamFrame,
 } from "@ai-novel/shared/types/llmLive";
 import { API_BASE_URL } from "@/lib/constants";
-import { subscribeLlmLiveStream, type LlmLiveConnectionState } from "@/lib/llmLive/stream";
+import { subscribeLlmLiveStream, updateLlmLiveSession, type LlmLiveConnectionState } from "@/lib/llmLive";
 import {
   clearLlmLiveCache,
   llmLiveCacheKey,
   loadLlmLiveCache,
   saveLlmLiveCache,
 } from "@/lib/storage/llmLiveCache";
-
-const MAX_PREVIEW_CHARS = 16_000;
-
-function updateSession(
-  current: LlmLiveSessionSnapshot | undefined,
-  event: LlmLiveEvent,
-): LlmLiveSessionSnapshot | null {
-  if (event.type === "session_started") {
-    return {
-      context: event.context,
-      seq: event.seq,
-      phase: "requesting",
-      phaseMessage: "正在连接模型",
-      preview: "",
-      totalChars: 0,
-      reasoning: "",
-      totalReasoningChars: 0,
-      firstResponseAt: null,
-      tokenUsage: null,
-      startedAt: event.at,
-      updatedAt: event.at,
-      completedAt: null,
-    };
-  }
-  if (!current) {
-    return null;
-  }
-  if (event.type === "output_delta") {
-    const preview = current.preview + event.content;
-    return {
-      ...current,
-      seq: event.seq,
-      phase: current.phase === "requesting" ? "streaming" : current.phase,
-      phaseMessage: current.phase === "requesting" ? "模型正在返回内容" : current.phaseMessage,
-      preview: preview.length > MAX_PREVIEW_CHARS ? preview.slice(-MAX_PREVIEW_CHARS) : preview,
-      totalChars: event.totalChars,
-      firstResponseAt: current.firstResponseAt ?? event.at,
-      updatedAt: event.at,
-    };
-  }
-  if (event.type === "reasoning_delta") {
-    return {
-      ...current,
-      seq: event.seq,
-      phase: current.phase === "requesting" ? "streaming" : current.phase,
-      phaseMessage: current.phase === "requesting" ? "模型正在思考" : current.phaseMessage,
-      reasoning: current.reasoning + event.content,
-      totalReasoningChars: event.totalReasoningChars,
-      firstResponseAt: current.firstResponseAt ?? event.at,
-      updatedAt: event.at,
-    };
-  }
-  if (event.type === "usage_updated") {
-    return {
-      ...current,
-      seq: event.seq,
-      tokenUsage: event.tokenUsage,
-      updatedAt: event.at,
-    };
-  }
-  if (event.type === "phase_changed") {
-    return {
-      ...current,
-      seq: event.seq,
-      phase: event.phase,
-      phaseMessage: event.message,
-      updatedAt: event.at,
-      completedAt: event.phase === "completed" || event.phase === "failed" || event.phase === "cancelled"
-        ? event.at
-        : null,
-    };
-  }
-  if (event.type === "session_completed") {
-    return {
-      ...current,
-      seq: event.seq,
-      phase: "completed",
-      phaseMessage: "模型结果已准备完成",
-      totalChars: event.totalChars,
-      updatedAt: event.at,
-      completedAt: event.at,
-    };
-  }
-  return {
-    ...current,
-    seq: event.seq,
-    phase: "failed",
-    phaseMessage: event.message,
-    updatedAt: event.at,
-    completedAt: event.at,
-  };
-}
 
 export function useLlmLiveFeed(input: {
   taskId?: string | null;
@@ -169,7 +76,7 @@ export function useLlmLiveFeed(input: {
             } else if (hiddenSessionIdsRef.current.has(interactionId)) {
               continue;
             }
-            const updated = updateSession(next[interactionId], event);
+            const updated = updateLlmLiveSession(next[interactionId], event);
             if (updated) {
               next[interactionId] = updated;
             }

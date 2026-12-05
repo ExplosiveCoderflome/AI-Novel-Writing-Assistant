@@ -6,6 +6,7 @@ import { prisma } from "../../db/prisma";
 import { getLlmUsageTrackingContext, recordTrackedLlmUsage, runWithLlmUsageTracking, type LlmUsageTrackingMeta } from "../usageTracking";
 import { nextInvocationAttempt, captureInvocationParse, invocationMessages, invocationChunkText, hasInvocationToken } from "./observation";
 import { readResponseFinishReason } from "../../platform/llm/diagnostics/structuredEvidence";
+import {trackDemoModelRequest} from "../../platform/deployment/demo/activity";
 const LLM_USAGE_PATCHED = Symbol("LLM_USAGE_PATCHED");
 type PatchableChatOpenAI = ChatOpenAI & { [LLM_USAGE_PATCHED]?: boolean };
 // Object identity distinguishes SDK batch children already observed through invoke.
@@ -22,6 +23,7 @@ function beginAttempt(meta: LlmUsageTrackingMeta | undefined, input: unknown, se
     let finishReason: string | null = null;
     const protocol = meta?.requestProtocol === "anthropic" ? "anthropic" : "openai-compatible";
     let finished = false;
+    const finishRequest = trackDemoModelRequest();
     return { async observe(chunk: unknown, streaming = true) {
             finishReason = readResponseFinishReason(chunk) ?? finishReason;
             if (streaming && firstTokenMs === null && hasInvocationToken(chunk)) firstTokenMs = Date.now() - startedAt.getTime();
@@ -31,6 +33,7 @@ function beginAttempt(meta: LlmUsageTrackingMeta | undefined, input: unknown, se
             if (finished)
                 return;
             finished = true;
+            finishRequest();
             const record: InvocationUsageRecord = { invocationId, ...identity, firstTokenMs, durationMs: Date.now() - startedAt.getTime(), structuredMode: meta?.structuredMode ?? null, startedAt, finishedAt: new Date(), usage, status,
                 budgetTrace: meta?.budgetTrace ?? null, finishReason,
                 provider: meta?.provider ? String(meta.provider) : null, model: meta?.model ?? null, requestProtocol: protocol,

@@ -247,8 +247,8 @@ export function buildChapterMissionContext(
       ?? scenePlan?.targetWordCount ?? null,
     planRole: contextPackage.plan?.planRole ?? null,
     hookTarget: compactText(contextPackage.plan?.hookTarget, "Leave a fresh tension point at the ending."),
+    // Unresolved state conflicts stay planner reference only; only structured plan.mustAdvance may harden.
     mustAdvance: sanitizeCreativeMustAdvanceItems(takeUnique([
-      ...(stateGoal?.targetConflicts ?? []),
       ...(contextPackage.plan?.mustAdvance ?? []),
     ], 5)),
     mustPreserve: takeUnique([
@@ -314,7 +314,8 @@ export function buildChapterBoundaryContract(
       || null,
     entryState: compactText(firstScene?.entryState) || null,
     endingState,
-    nextChapterEntryState: compactText(contextPackage.chapter.hook)
+    nextChapterEntryState: compactText(contextPackage.confirmedChapterContract?.nextChapterEntryState)
+      || compactText(contextPackage.chapter.hook)
       || compactText(contextPackage.plan?.hookTarget)
       || null,
     doNotCross,

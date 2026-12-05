@@ -1,10 +1,12 @@
 import type { Prisma } from "@prisma/client";
+import type { UiMessage } from "@ai-novel/shared/types/api";
 
 export interface RenameDocument {
   model: string;
   id: string;
   category: string;
   title: string;
+  titleUiMessage?: UiMessage;
   chapterId: string | null;
   chapterOrder: number | null;
   updatedAt: Date | null;
@@ -81,8 +83,11 @@ export async function* readRenameDocuments(db: Prisma.TransactionClient, novelId
       for (const row of rows) {
         const chapterId = entry.model === "chapter" ? row.id : typeof row.chapterId === "string" ? row.chapterId : null;
         const order = typeof row.chapterOrder === "number" ? row.chapterOrder : entry.model === "chapter" && typeof row.order === "number" ? row.order : null;
+        const sourceTitle = row.title ?? row.name;
         yield {model: entry.model, id: row.id, category: entry.category,
           title: `${entry.model === "chapter" ? `第 ${order} 章 · ` : ""}${String(row.title ?? row.name ?? resourceLabels[entry.model] ?? "关联资料")}`,
+          titleUiMessage: entry.model === "chapter" ? {key: "characterRename:chapterResourceTitle", params: {order: order ?? "", title: String(sourceTitle ?? "")}}
+            : sourceTitle == null ? {key: `characterRename:resources.${entry.model}`} : undefined,
           chapterId, chapterOrder: order, updatedAt: row.updatedAt ?? null,
           fields: Object.fromEntries(entry.fields.flatMap(field => typeof row[field] === "string" && row[field]
             ? [[field, row[field] as string]] : []))};
@@ -96,9 +101,11 @@ export async function* readRenameDocuments(db: Prisma.TransactionClient, novelId
     const project = await db.outlineProject.findUnique({where: {id: binding.projectId}});
     const revision = project?.currentRevisionId ? await db.outlineRevision.findUnique({where: {id: project.currentRevisionId}}) : null;
     if (project && revision) yield {model: "outlineProject", id: project.id, category: "planning", title: `独立大纲 · ${project.title}`,
+      titleUiMessage: {key: "characterRename:independentOutlineTitle", params: {title: project.title}},
       chapterId: null, chapterOrder: null, updatedAt: project.updatedAt, fields: {documentJson: revision.documentJson}};
     const source = await db.outlineRevision.findUnique({where: {id: binding.revisionId}});
     if (source) yield {model: "outlineBinding", id: binding.id, category: "planning", title: "本书采用的大纲",
+      titleUiMessage: {key: "characterRename:adoptedOutlineTitle"},
       chapterId: null, chapterOrder: null, updatedAt: binding.updatedAt,
       fields: {documentJson: await readRenamedOutline(db, binding.id, source.documentJson)}};
   }

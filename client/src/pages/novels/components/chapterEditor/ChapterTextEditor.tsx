@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, formatNumber } from "@/i18n";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Value } from "platejs";
 import { ParagraphPlugin, Plate, PlateContent, usePlateEditor } from "platejs/react";
@@ -133,6 +135,7 @@ function splitDisplayParagraphs(text: string): string[] {
 }
 
 function TextBlock(props: { text: string; className?: string }) {
+  useUiTranslation("chapterEditor");
   const { text, className } = props;
   const paragraphs = splitDisplayParagraphs(text);
   if (paragraphs.length === 0) {
@@ -190,11 +193,11 @@ function renderLoadingPreview(
 
       <div className="space-y-3">
         <div className="rounded-2xl border border-amber-200/80 bg-amber-50/80 p-4">
-          <div className="mb-2 text-xs font-medium text-amber-700">{isInsertion ? "待插入位置" : "待改写原文"}</div>
-          {isInsertion ? <div className="text-sm text-amber-950">光标所在位置将插入 AI 候选正文。</div> : <TextBlock text={preview.originalText} className="text-amber-950" />}
+          <div className="mb-2 text-xs font-medium text-amber-700">{isInsertion ? uiI18n.t("pendingInsertionPoint", {ns: "chapterEditor"}) : uiI18n.t("originalTextToRevise", {ns: "chapterEditor"})}</div>
+          {isInsertion ? <div className="text-sm text-amber-950">{uiI18n.t("theAiCandidateWillBeInsertedAtTheCursor", {ns: "chapterEditor"})}</div> : <TextBlock text={preview.originalText} className="text-amber-950" />}
         </div>
         <div className="rounded-2xl border border-dashed border-border/70 bg-background/80 p-4">
-          <div className="mb-2 text-xs font-medium text-muted-foreground">AI 正在生成候选版本</div>
+          <div className="mb-2 text-xs font-medium text-muted-foreground">{uiI18n.t("aiIsGeneratingCandidates", {ns: "chapterEditor"})}</div>
           <div className="space-y-2">
             <div className="h-4 w-11/12 rounded-full bg-muted/70" />
             <div className="h-4 w-full rounded-full bg-muted/60" />
@@ -226,13 +229,13 @@ function renderBlockPreview(
 
       <div className="space-y-3">
         <div className="rounded-2xl border border-rose-200/80 bg-rose-50/80 p-4">
-          <div className="mb-2 text-xs font-medium text-rose-700">{isInsertion ? "插入位置" : "原文"}</div>
-          {isInsertion ? <div className="text-sm text-rose-950">这里没有需要删除的原文，候选会作为新内容插入。</div> : <TextBlock text={preview.originalText} className="text-rose-950" />}
+          <div className="mb-2 text-xs font-medium text-rose-700">{isInsertion ? uiI18n.t("insertionPoint", {ns: "chapterEditor"}) : uiI18n.t("originalText", {ns: "chapterEditor"})}</div>
+          {isInsertion ? <div className="text-sm text-rose-950">{uiI18n.t("noOriginalTextWillBeDeletedHereTheCandidate", {ns: "chapterEditor"})}</div> : <TextBlock text={preview.originalText} className="text-rose-950" />}
         </div>
         <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/90 p-4">
-          <div className="mb-2 text-xs font-medium text-emerald-700">本次将写回</div>
+          <div className="mb-2 text-xs font-medium text-emerald-700">{uiI18n.t("changesToApply", {ns: "chapterEditor"})}</div>
           {selectedText === preview.originalText || !selectedText.trim() ? (
-            <div className="text-sm text-emerald-950/70">当前没有选择要写回的改动。</div>
+            <div className="text-sm text-emerald-950/70">{uiI18n.t("noChangesAreSelectedForApplication", {ns: "chapterEditor"})}</div>
           ) : (
             <TextBlock text={selectedText} className="text-emerald-950" />
           )}
@@ -245,6 +248,7 @@ function renderBlockPreview(
 }
 
 export default function ChapterTextEditor(props: ChapterTextEditorProps) {
+  useUiTranslation("chapterEditor");
   const { value, readOnly = false, onChange, onSelectionChange, onCursorChange, preview, focusRange = null, focusSource = "selection", focusRequestKey = 0, documentKey, onQuickOperation, onQuickInstruction, onQuickHumanFeedback, recordingHumanFeedback = false, onGhostSuggest, ghostSuspended = false, layoutMode, onLayoutModeChange, headerExtra, diagnosticRanges } = props;
   const [initialText] = useState(() => normalizeChapterContent(value));
   const [internalText, setInternalText] = useState(initialText);
@@ -703,14 +707,14 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
   }, [diagnosticRanges, normalizedContent]);
 
   const helperText = preview?.mode === "inline"
-    ? "当前正在显示细节标记 diff，适合确认具体删改。"
+    ? uiI18n.t("presentation.detailedChangeMarksHelpYouReviewSpecificAdditionsAnd", {ns: "chapterEditor"})
     : preview?.mode === "loading"
-      ? "AI 正在基于选中内容生成候选版本，原文位置会持续保留。"
+      ? uiI18n.t("presentation.aiIsGeneratingCandidatesFromYourSelectionTheOriginal", {ns: "chapterEditor"})
       : preview?.mode === "block"
-        ? "当前正在显示段落 patch 对比，原文和改写会在正文原位置并排落成红绿块。"
+        ? uiI18n.t("presentation.paragraphComparisonShowsTheOriginalAndRevisionTogetherAt", {ns: "chapterEditor"})
         : readOnly
-          ? "当前有待确认候选，正文暂时锁定，可在右侧切换候选或接受、拒绝。"
-      : "选中片段可用浮动工具条快速改写，也可在右侧 AI 操作区处理；点击定位光标可续写。";
+          ? uiI18n.t("presentation.theManuscriptIsLockedWhileACandidateAwaitsReview", {ns: "chapterEditor"})
+      : uiI18n.t("presentation.selectTextForQuickRevisionWithTheFloatingToolbar", {ns: "chapterEditor"});
 
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
@@ -837,7 +841,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
               isHighlighted ? "text-sky-700" : hasDiagnostic ? "text-amber-600" : "text-muted-foreground"
             }`}
             style={{ top: `${marker.top}px`, transform: "translateY(-50%)" }}
-            title={hasDiagnostic ? "这一段有待处理的问题，可在左侧问题卡查看" : undefined}
+            title={hasDiagnostic ? uiI18n.t("thisPassageHasAnIssueToReviewSeeThe", {ns: "chapterEditor"}) : undefined}
           >
             {hasDiagnostic ? <span className="mr-1 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" /> : null}
             P{marker.index + 1}
@@ -863,7 +867,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     >
       <div className="shrink-0 flex items-center justify-between gap-3 border-b border-border/70 px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="text-sm font-medium text-foreground">正文</div>
+          <div className="text-sm font-medium text-foreground">{uiI18n.t("manuscript", {ns: "chapterEditor"})}</div>
           {headerExtra}
         </div>
         <div className="hidden min-w-0 flex-1 truncate text-right text-xs text-muted-foreground min-[1750px]:block">{helperText}</div>
@@ -871,32 +875,28 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
           <Button
             size="sm"
             variant={findOpen ? "default" : "ghost"}
-            title="在本章内查找替换（Ctrl+F）"
+            title={uiI18n.t("findAndReplaceInThisChapterCtrlF", {ns: "chapterEditor"})}
             disabled={readOnly || Boolean(preview)}
             onClick={() => setFindOpen((current) => !current)}
-          >
-            查找
-          </Button>
-          <Button size="sm" variant="ghost" title="编辑器设置" onClick={() => setSettingsOpen(true)}>
-            设置
-          </Button>
+          >{uiI18n.t("find", {ns: "chapterEditor"})}</Button>
+          <Button size="sm" variant="ghost" title={uiI18n.t("editorSettings", {ns: "chapterEditor"})} onClick={() => setSettingsOpen(true)}>{uiI18n.t("settings", {ns: "chapterEditor"})}</Button>
         </div>
       </div>
 
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>编辑器设置</DialogTitle>
+            <DialogTitle>{uiI18n.t("editorSettings", {ns: "chapterEditor"})}</DialogTitle>
           </DialogHeader>
           <div className="space-y-5 py-2">
             {layoutMode && onLayoutModeChange ? (
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <div className="text-sm font-medium">布局</div>
-                  <div className="text-xs text-muted-foreground">宽正文收起左栏，沉浸只留正文</div>
+                  <div className="text-sm font-medium">{uiI18n.t("layout", {ns: "chapterEditor"})}</div>
+                  <div className="text-xs text-muted-foreground">{uiI18n.t("wideManuscriptHidesTheLeftSidebarImmersiveModeShows", {ns: "chapterEditor"})}</div>
                 </div>
                 <div className="flex shrink-0 gap-1">
-                  {([["standard", "标准"], ["wide", "宽正文"], ["immersive", "沉浸"]] as const).map(([mode, label]) => (
+                  {([["standard", uiI18n.t("presentation.standard", {ns: "chapterEditor"})], ["wide", uiI18n.t("presentation.wideManuscript", {ns: "chapterEditor"})], ["immersive", uiI18n.t("presentation.immersive", {ns: "chapterEditor"})]] as const).map(([mode, label]) => (
                     <Button key={mode} size="sm" variant={layoutMode === mode ? "default" : "outline"} onClick={() => onLayoutModeChange(mode)}>
                       {label}
                     </Button>
@@ -906,23 +906,23 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
             ) : null}
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-sm font-medium">字号</div>
-                <div className="text-xs text-muted-foreground">当前 {typography.fontSize}px</div>
+                <div className="text-sm font-medium">{uiI18n.t("fontSize", {ns: "chapterEditor"})}</div>
+                <div className="text-xs text-muted-foreground"><UiText namespace="chapterEditor" messageKey="currentPx" values={{fontSize: (typography.fontSize)}} /></div>
               </div>
               <div className="flex shrink-0 gap-1">
-                <Button size="sm" variant="outline" disabled={typography.fontSize <= FONT_SIZE_STEPS[0]} onClick={() => cycleTypography("fontSize", -1)}>A-</Button>
-                <Button size="sm" variant="outline" disabled={typography.fontSize >= FONT_SIZE_STEPS[FONT_SIZE_STEPS.length - 1]} onClick={() => cycleTypography("fontSize", 1)}>A+</Button>
+                <Button size="sm" variant="outline" aria-label={uiI18n.t("decreaseFontSize", { ns: "chapterEditor" })} disabled={typography.fontSize <= FONT_SIZE_STEPS[0]} onClick={() => cycleTypography("fontSize", -1)}>A-</Button>
+                <Button size="sm" variant="outline" aria-label={uiI18n.t("increaseFontSize", { ns: "chapterEditor" })} disabled={typography.fontSize >= FONT_SIZE_STEPS[FONT_SIZE_STEPS.length - 1]} onClick={() => cycleTypography("fontSize", 1)}>A+</Button>
               </div>
             </div>
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-sm font-medium">行距</div>
-                <div className="text-xs text-muted-foreground">段落呼吸感</div>
+                <div className="text-sm font-medium">{uiI18n.t("lineSpacing", {ns: "chapterEditor"})}</div>
+                <div className="text-xs text-muted-foreground">{uiI18n.t("paragraphSpacing", {ns: "chapterEditor"})}</div>
               </div>
               <div className="flex shrink-0 gap-1">
-                {([["紧凑", 1.9], ["适中", 2.13], ["宽松", 2.4]] as const).map(([label, value]) => (
+                {([[uiI18n.t("presentation.compact", {ns: "chapterEditor"}), 1.9], [uiI18n.t("presentation.moderate", {ns: "chapterEditor"}), 2.13], [uiI18n.t("presentation.spacious", {ns: "chapterEditor"}), 2.4]] as const).map(([label, value]) => (
                   <Button
-                    key={label}
+                    key={value}
                     size="sm"
                     variant={typography.lineHeight === value ? "default" : "outline"}
                     onClick={() => setTypography((current) => ({ ...current, lineHeight: value }))}
@@ -934,20 +934,20 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
             </div>
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-sm font-medium">专注模式</div>
-                <div className="text-xs text-muted-foreground">只突出正在编辑的段落</div>
+                <div className="text-sm font-medium">{uiI18n.t("focusMode", {ns: "chapterEditor"})}</div>
+                <div className="text-xs text-muted-foreground">{uiI18n.t("highlightOnlyTheParagraphYouAreEditing", {ns: "chapterEditor"})}</div>
               </div>
               <Button size="sm" variant={typography.focusMode ? "default" : "outline"} onClick={() => setTypography((current) => ({ ...current, focusMode: !current.focusMode }))}>
-                {typography.focusMode ? "已开启" : "开启"}
+                {typography.focusMode ? uiI18n.t("enabled", {ns: "chapterEditor"}) : uiI18n.t("enable", {ns: "chapterEditor"})}
               </Button>
             </div>
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-sm font-medium">续写建议</div>
-                <div className="text-xs text-muted-foreground">停在段落末尾时给出灰字提示，Tab 接受</div>
+                <div className="text-sm font-medium">{uiI18n.t("continuationSuggestions", {ns: "chapterEditor"})}</div>
+                <div className="text-xs text-muted-foreground">{uiI18n.t("pauseAtTheEndOfAParagraphForA", {ns: "chapterEditor"})}</div>
               </div>
               <Button size="sm" variant={ghostEnabled ? "default" : "outline"} disabled={!onGhostSuggest} onClick={() => setGhostEnabled((current) => !current)}>
-                {ghostEnabled ? "已开启" : "开启"}
+                {ghostEnabled ? uiI18n.t("enabled", {ns: "chapterEditor"}) : uiI18n.t("enable", {ns: "chapterEditor"})}
               </Button>
             </div>
           </div>
@@ -969,25 +969,25 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                 setFindOpen(false);
               }
             }}
-            placeholder="查找本章文字"
-            aria-label="查找本章文字"
+            placeholder={uiI18n.t("findTextInThisChapter", {ns: "chapterEditor"})}
+            aria-label={uiI18n.t("findTextInThisChapter", {ns: "chapterEditor"})}
             className="h-8 w-44 rounded-lg border border-input bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-ring/30"
           />
           <input
             value={replaceValue}
             onChange={(event) => setReplaceValue(event.target.value)}
-            placeholder="替换为"
-            aria-label="替换为"
+            placeholder={uiI18n.t("replaceWith", {ns: "chapterEditor"})}
+            aria-label={uiI18n.t("replaceWith", {ns: "chapterEditor"})}
             className="h-8 w-36 rounded-lg border border-input bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-ring/30"
           />
           <span className="text-xs text-muted-foreground">
-            {findQuery ? (findMatches.length === 0 ? "无结果" : `${Math.min(matchIndex + 1, findMatches.length)}/${findMatches.length}`) : ""}
+            {findQuery ? (findMatches.length === 0 ? uiI18n.t("noResults", {ns: "chapterEditor"}) : `${formatNumber(Math.min(matchIndex + 1, findMatches.length))}/${formatNumber(findMatches.length)}`) : ""}
           </span>
-          <Button size="sm" variant="ghost" disabled={findMatches.length === 0} onClick={() => navigateToMatch(matchIndex - 1)}>上一个</Button>
-          <Button size="sm" variant="ghost" disabled={findMatches.length === 0} onClick={() => navigateToMatch(matchIndex + 1)}>下一个</Button>
-          <Button size="sm" variant="outline" disabled={findMatches.length === 0} onClick={replaceCurrentMatch}>替换</Button>
-          <Button size="sm" variant="outline" disabled={findMatches.length === 0} onClick={replaceAllMatches}>全部替换</Button>
-          <Button size="sm" variant="ghost" onClick={() => setFindOpen(false)}>关闭</Button>
+          <Button size="sm" variant="ghost" disabled={findMatches.length === 0} onClick={() => navigateToMatch(matchIndex - 1)}>{uiI18n.t("previous", {ns: "chapterEditor"})}</Button>
+          <Button size="sm" variant="ghost" disabled={findMatches.length === 0} onClick={() => navigateToMatch(matchIndex + 1)}>{uiI18n.t("next", {ns: "chapterEditor"})}</Button>
+          <Button size="sm" variant="outline" disabled={findMatches.length === 0} onClick={replaceCurrentMatch}>{uiI18n.t("replaceKind", {ns: "chapterEditor"})}</Button>
+          <Button size="sm" variant="outline" disabled={findMatches.length === 0} onClick={replaceAllMatches}>{uiI18n.t("replaceAll", {ns: "chapterEditor"})}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setFindOpen(false)}>{uiI18n.t("closeDialog", {ns: "chapterEditor"})}</Button>
         </div>
       ) : null}
 
@@ -1021,6 +1021,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
             <Plate editor={editor} onSelectionChange={updateSelection} onValueChange={handleValueChange}>
               <div ref={surfaceRef} className="min-h-full">
                 <PlateContent
+                  aria-label={uiI18n.t("manuscript", { ns: "chapterEditor" })}
                   className={`${EDITOR_BODY_CLASS_NAME} ${SURFACE_INNER_PADDING_CLASS_NAME} min-h-full rounded-2xl bg-muted/10 p-4 outline-none [&_p]:text-foreground`}
                   onFocus={() => {
                     isUserEditingRef.current = true;
@@ -1073,14 +1074,14 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
               }}
             >
               {ghost.text}
-              <span className="ml-2 rounded border border-border/70 px-1 align-middle text-[10px] leading-none text-muted-foreground/80">Tab 接受</span>
+              <span className="ml-2 rounded border border-border/70 px-1 align-middle text-[10px] leading-none text-muted-foreground/80">{uiI18n.t("tabToAccept", {ns: "chapterEditor"})}</span>
             </span>
           ) : null}
 
           {quickBar && onQuickOperation && !preview && !readOnly ? (
             <div
               role="toolbar"
-              aria-label="选段快捷 AI 操作"
+              aria-label={uiI18n.t("quickAiActionsForSelection", {ns: "chapterEditor"})}
               className="absolute z-20 rounded-2xl border border-border bg-background/95 p-1 shadow-md backdrop-blur"
               style={{ top: quickBar.top, left: quickBar.left, maxWidth: quickBar.maxWidth }}
               onMouseDown={(event) => {
@@ -1102,7 +1103,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                       onQuickOperation(operation);
                     }}
                   >
-                    {operation === "polish" ? "AI 优化这段" : CHAPTER_EDITOR_OPERATION_LABELS[operation]}
+                    {operation === "polish" ? uiI18n.t("improveThisPassageWithAi", {ns: "chapterEditor"}) : CHAPTER_EDITOR_OPERATION_LABELS[operation]}
                   </Button>
                 ))}
                 {(onQuickInstruction || onQuickHumanFeedback) ? (
@@ -1111,9 +1112,10 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                     variant={quickPromptOpen ? "default" : "ghost"}
                     className="rounded-full"
                     disabled={recordingHumanFeedback}
+                    aria-expanded={quickPromptOpen}
                     onClick={() => setQuickPromptOpen((current) => !current)}
                   >
-                    AI 标识/改…
+                    {uiI18n.t("markOrRevise", { ns: "chapterEditor" })}
                   </Button>
                 ) : null}
               </div>

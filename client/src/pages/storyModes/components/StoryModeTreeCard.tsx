@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import type { StoryModeTreeNode } from "@/api/storyMode";
@@ -28,6 +30,7 @@ export default function StoryModeTreeCard({
   onDelete,
   deletingId,
 }: StoryModeTreeCardProps) {
+  useUiTranslation("storyModes");
   const [expanded, setExpanded] = useState(true);
   const hasChildren = node.children.length > 0;
   const boundNovelCount = countNovelBindingsInSubtree(node);
@@ -56,43 +59,35 @@ export default function StoryModeTreeCard({
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <div className="text-sm font-semibold text-foreground">{node.name}</div>
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                小说 {node.novelCount}
-              </span>
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                子类 {node.childCount}
-              </span>
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground"><UiText namespace="storyModes" messageKey="novelCountLabel" values={{novelCount: (node.novelCount)}} /></span>
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground"><UiText namespace="storyModes" messageKey="childCountLabel" values={{childCount: (node.childCount)}} /></span>
             </div>
             <div className="text-sm leading-6 text-muted-foreground">
               {node.description?.trim() || node.profile.coreDrive}
             </div>
-            <div className="text-xs leading-5 text-muted-foreground">
-              核心驱动：{node.profile.coreDrive}
-            </div>
+            <div className="text-xs leading-5 text-muted-foreground"><UiText namespace="storyModes" messageKey="coreDriveLabel" values={{coreDrive: (node.profile.coreDrive)}} /></div>
           </div>
 
           <div className="flex shrink-0 flex-wrap justify-end gap-1">
             {depth === 0 ? (
               <Button type="button" variant="ghost" size="sm" onClick={() => onCreateChild(node.id)}>
                 <Plus className="mr-1 h-4 w-4" />
-                新增子类
-              </Button>
+                {uiI18n.t("addSubcategory", {ns: "storyModes"})}</Button>
             ) : null}
             <Button type="button" variant="ghost" size="sm" onClick={() => onEdit(node.id)}>
               <Pencil className="mr-1 h-4 w-4" />
-              编辑
-            </Button>
+              {uiI18n.t("edit", {ns: "storyModes"})}</Button>
             <Button
               type="button"
               variant="ghost"
               size="sm"
               className="text-destructive hover:text-destructive"
               disabled={deleteDisabled || deletingId === node.id}
-              title={deleteDisabled ? "请先解绑当前推进模式或其子类下引用的小说后再删除。" : undefined}
+              title={deleteDisabled ? uiI18n.t("unlinkNovelsBeforeDelete", {ns: "storyModes"}) : undefined}
               onClick={() => onDelete(node)}
             >
               <Trash2 className="mr-1 h-4 w-4" />
-              {deletingId === node.id ? "删除中..." : "删除"}
+              {deletingId === node.id ? uiI18n.t("deleting", {ns: "storyModes"}) : uiI18n.t("delete", {ns: "storyModes"})}
             </Button>
           </div>
         </div>

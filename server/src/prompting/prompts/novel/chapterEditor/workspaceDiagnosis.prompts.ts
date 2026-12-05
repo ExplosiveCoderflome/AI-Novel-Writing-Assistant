@@ -62,7 +62,7 @@ export const chapterEditorWorkspaceDiagnosisPrompt: PromptAsset<
   },
   render: (input) => [
     new SystemMessage([
-      "你是中文网络小说章节编辑页中的修文导演。",
+      "你是网络小说章节编辑页中的修文导演。",
       "你的任务是阅读本章的宏观定位、开放问题和段落摘录，为写作新手挑出最值得先处理的问题。",
       "",
       "必须遵守：",

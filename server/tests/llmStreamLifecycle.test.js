@@ -14,11 +14,19 @@ function loadSource(name) {
   loaded.filename = filename;
   loaded.paths = Module._nodeModulePaths(path.dirname(filename));
   const originalRequire = loaded.require.bind(loaded);
-  loaded.require = (id) => id === "../platform/llm/cache" ? {
-    applyCacheRequestPolicy: (request) => request,
-    getPromptCacheBoundary: () => null,
-    resolveCacheCapability: () => ({}),
-  } : originalRequire(id);
+  loaded.require = (id) => {
+    if (id === "../platform/llm/cache") {
+      return {
+        applyCacheRequestPolicy: (request) => request,
+        getPromptCacheBoundary: () => null,
+        resolveCacheCapability: () => ({}),
+      };
+    }
+    if (id === "../services/settings/modelProxy") {
+      return { modelFetch: (...args) => global.fetch(...args) };
+    }
+    return originalRequire(id);
+  };
   loaded._compile(ts.transpileModule(fs.readFileSync(filename, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     fileName: filename,

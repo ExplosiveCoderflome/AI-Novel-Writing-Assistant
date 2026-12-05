@@ -1,3 +1,6 @@
+import {chapterDraftError, chapterFieldLabel, chapterReviewLabels, sceneFieldLabels} from "./presentation";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, createUiMessageError } from "@/i18n";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { VolumeChapterPlan } from "@ai-novel/shared/types/novel";
@@ -7,7 +10,6 @@ import {
   changedSceneBudget,
   sceneFields,
   sceneFieldKey,
-  sceneFieldLabels,
 } from "@ai-novel/shared/types/director/chapterReview/discussion";
 import type { ChapterPlanEdit } from "@ai-novel/shared/types/director/revision";
 import { createDirectorCommandKey, submitDirectorCommand } from "@/api/directorNext";
@@ -27,7 +29,7 @@ interface Props {
   approvalFingerprint?: string;
   onClose: () => void;
 }
-const chapterTitle = (plan: VolumeChapterPlan) => `第 ${plan.chapterOrder} 章 · ${plan.title}`;
+const chapterTitle = (plan: VolumeChapterPlan) => uiI18n.t("finalReviewChapterHeading", {ns:"directorNext", order:plan.chapterOrder,title:plan.title});
 
 export function DirectorChapterPlanEditor({
   novelId,
@@ -38,6 +40,7 @@ export function DirectorChapterPlanEditor({
   approvalFingerprint,
   onClose,
 }: Props) {
+  useUiTranslation("directorNext");
   const queries = useQueryClient();
   const [opened] = useState(() => plans.map((plan) => ({ plan, form: chapterReviewForm(plan) })));
   const [planVersionId] = useState(activeVersionId);
@@ -72,13 +75,11 @@ export function DirectorChapterPlanEditor({
         const parsed = chapterEditFromDraft(form, drafts[plan.id]);
         if (!parsed.success) {
           setSelectedId(plan.id);
-          throw new Error(
-            `第 ${plan.chapterOrder} 章：${parsed.error.issues[0]?.message ?? "请检查任务、场景与字数。"}`,
-          );
+          throw chapterDraftError(plan.chapterOrder, parsed.error.issues[0]);
         }
         chapters.push({ chapterId: plan.id, edit: parsed.data });
       }
-      if (chapters.length && !planVersionId) throw new Error("请重新打开本章的卷规划后再保存修改。");
+      if (chapters.length && !planVersionId) throw createUiMessageError({key:"directorNext:proseReopenThisChapterSVolumePlanBeforeSaving",fallback:"请重新打开本章的卷规划后再保存修改。"});
       const chapterPlanEdit =
         planVersionId && (chapters.length || approveForProse)
           ? { planVersionId, chapters, approveForProse }
@@ -152,34 +153,28 @@ export function DirectorChapterPlanEditor({
       }}
     >
       <AppDialogContent
-        title="讨论与编辑章节任务和场景"
-        description="选一章讨论或手改。确认前可以切换章节，最后一起保存。"
+        title={uiI18n.t("proseDiscussAndEditChapterTasksAndScenes", {ns: "directorNext"})}
+        description={uiI18n.t("proseChooseAChapterToDiscussOrEditSwitch", {ns: "directorNext"})}
         className="lg:h-[min(48rem,90dvh)] lg:max-w-6xl"
         bodyClassName="grid gap-5 lg:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)] lg:overflow-hidden"
         footer={
           discarding ? (
             <>
-              <p className="mr-auto text-sm">关闭会放弃未保存的修改。</p>
-              <Button variant="ghost" onClick={() => setDiscarding(false)}>
-                继续编辑
-              </Button>
-              <Button variant="outline" onClick={onClose}>
-                放弃修改并关闭
-              </Button>
+              <p className="mr-auto text-sm">{uiI18n.t("closeDiscardsChangesWarning", {ns: "directorNext"})}</p>
+              <Button variant="ghost" onClick={() => setDiscarding(false)}>{uiI18n.t("continueEditingButton", {ns: "directorNext"})}</Button>
+              <Button variant="outline" onClick={onClose}>{uiI18n.t("discardAndCloseButton", {ns: "directorNext"})}</Button>
             </>
           ) : (
             <>
-              <Button variant="ghost" disabled={mutation.isPending} onClick={close}>
-                取消
-              </Button>
+              <Button variant="ghost" disabled={mutation.isPending} onClick={close}>{uiI18n.t("cancelButton", {ns: "directorNext"})}</Button>
               <Button disabled={disabled} onClick={() => mutation.mutate()}>
                 {mutation.isPending
-                  ? "正在确认…"
+                  ? uiI18n.t("proseConfirming", {ns: "directorNext"})
                   : approveForProse
-                    ? "确认本批章节并继续写正文"
+                    ? uiI18n.t("proseConfirmThisChapterBatchAndContinueWriting", {ns: "directorNext"})
                     : changed.length
-                      ? "保存修改并继续"
-                      : "确认本批章节并继续"}
+                      ? uiI18n.t("saveChangesAndContinue", {ns: "directorNext"})
+                      : uiI18n.t("proseConfirmThisChapterBatchAndContinue", {ns: "directorNext"})}
               </Button>
             </>
           )
@@ -188,8 +183,7 @@ export function DirectorChapterPlanEditor({
         <div className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-2">
           {opened.length > 1 ? (
             <label className="grid gap-1 text-sm">
-              选择章节
-              <select
+              {uiI18n.t("finalReviewSelectChapter", {ns: "directorNext"})}<select
                 className="rounded-md border border-input bg-background px-3 py-2"
                 value={selectedId}
                 disabled={mutation.isPending}
@@ -198,7 +192,7 @@ export function DirectorChapterPlanEditor({
                 {opened.map(({ plan }) => (
                   <option key={plan.id} value={plan.id}>
                     {chapterTitle(plan)}
-                    {changed.some((row) => row.plan.id === plan.id) ? " · 待保存" : ""}
+                    {changed.some((row) => row.plan.id === plan.id) ? (" " + uiI18n.t("proseUnsaved", {ns: "directorNext"})) : ""}
                   </option>
                 ))}
               </select>
@@ -206,26 +200,23 @@ export function DirectorChapterPlanEditor({
           ) : (
             <h3 className="font-medium">{chapterTitle(plan)}</h3>
           )}
-          {field("taskSheet", "章节任务", { rows: 5 })}
+          {field("taskSheet", chapterFieldLabel("taskSheet"), { rows: 5 })}
           <div className="grid gap-3 sm:grid-cols-[7rem_1fr]">
-            {field("targetWordCount", "目标字数", { words: true })}
-            {field("mustAvoid", "需要避免", { max: 4000 })}
+            {field("targetWordCount", chapterFieldLabel("targetWordCount"), { words: true })}
+            {field("mustAvoid", chapterFieldLabel("mustAvoid"), { max: 4000 })}
           </div>
           {sceneTotal !== null && sceneTotal !== Number(draft.targetWordCount) && (
             <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
-              场景合计 {sceneTotal} 字，需与章节目标一致。
-              <Button
+              {uiI18n.t("proseScenesTotalCharactersMatchTheChapterTarget", {ns:"directorNext", count:sceneTotal})}<Button
                 size="sm"
                 variant="outline"
                 disabled={disabled || sceneTotal < 200 || sceneTotal > 20000}
                 onClick={() => change("targetWordCount", String(sceneTotal))}
-              >
-                使用场景合计
-              </Button>
+              >{uiI18n.t("proseUseTheSceneTotal", {ns: "directorNext"})}</Button>
             </div>
           )}
           {sceneTotal === null && draft.targetWordCount !== form.fields.targetWordCount && (
-            <p className="text-sm text-muted-foreground">保存时会按各场景原有比例分配章节目标字数。</p>
+            <p className="text-sm text-muted-foreground">{uiI18n.t("proseSavingDistributesTheChapterTargetAmongScenesUsing", {ns: "directorNext"})}</p>
           )}
           {form.scenePlan?.scenes.map((scene, index) => (
             <details
@@ -233,9 +224,7 @@ export function DirectorChapterPlanEditor({
               open={index === 0}
               className="border-t border-border/40 pt-3"
             >
-              <summary className="cursor-pointer font-medium">
-                场景 {index + 1} · {draft[sceneFieldKey(scene.key, "title")]}
-              </summary>
+              <summary className="cursor-pointer font-medium"><UiText namespace="directorNext" messageKey="proseScene" values={{value1: (index + 1), value2: (draft[sceneFieldKey(scene.key, "title")])}} /></summary>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 {sceneFields.map((name) =>
                   field(sceneFieldKey(scene.key, name), sceneFieldLabels[name], { words: name === "targetWordCount" }),
@@ -243,14 +232,10 @@ export function DirectorChapterPlanEditor({
               </div>
             </details>
           )) ?? (
-            <p role="alert" className="text-sm text-destructive">
-              场景内容不完整，可返回导演台重新生成本阶段。
-            </p>
+            <p role="alert" className="text-sm text-destructive">{uiI18n.t("proseSceneDetailsAreIncompleteReturnToTheDirector", {ns: "directorNext"})}</p>
           )}
           {stale && (
-            <p role="alert" className="text-sm text-destructive">
-              卷规划版本有变化，请关闭后重新打开。
-            </p>
+            <p role="alert" className="text-sm text-destructive">{uiI18n.t("proseTheVolumePlanVersionChangedCloseAndReopen", {ns: "directorNext"})}</p>
           )}
           {mutation.isError && (
             <p role="alert" className="text-sm text-destructive">
@@ -266,7 +251,7 @@ export function DirectorChapterPlanEditor({
             version={expectedVersion}
             scope={{ type: "chapter_task_sheet", planVersionId }}
             subject={{ id: selectedId, title: chapterTitle(plan) }}
-            fieldLabels={form.labels}
+            fieldLabels={chapterReviewLabels(form)}
             base={form.fields}
             draft={draft}
             disabled={disabled}

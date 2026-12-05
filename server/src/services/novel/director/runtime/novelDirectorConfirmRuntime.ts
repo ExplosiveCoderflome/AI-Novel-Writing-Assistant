@@ -197,6 +197,7 @@ export class NovelDirectorConfirmRuntime {
           genreId: directorInput.genreId || directorInput.candidate.productionFoundation?.genre.id,
           primaryStoryModeId: directorInput.primaryStoryModeId || directorInput.candidate.productionFoundation?.primaryStoryMode.id,
           secondaryStoryModeId: directorInput.secondaryStoryModeId || directorInput.candidate.productionFoundation?.secondaryStoryMode?.id,
+          writingLanguage: directorInput.writingLanguage,
           writingMode: directorInput.writingMode,
           projectMode: directorInput.projectMode,
           narrativePov: directorInput.narrativePov,
@@ -238,6 +239,7 @@ export class NovelDirectorConfirmRuntime {
               taskId: workflowTask.id,
               entrypoint: "auto_director",
               stage: "writing_platform_recommend",
+              writingLanguage: resolvedDirectorInput.writingLanguage,
               temperature: 0.25,
             },
             })).output.platform;
@@ -284,6 +286,7 @@ export class NovelDirectorConfirmRuntime {
               primaryStoryModeId: resolvedDirectorInput.primaryStoryModeId,
               secondaryStoryModeId: resolvedDirectorInput.secondaryStoryModeId,
               worldId: resolvedInput.worldId?.trim() || undefined,
+              writingLanguage: resolvedDirectorInput.writingLanguage,
               writingMode: resolvedInput.writingMode,
               projectMode: resolvedInput.projectMode,
               narrativePov: resolvedInput.narrativePov,

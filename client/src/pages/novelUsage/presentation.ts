@@ -1,16 +1,18 @@
+import { presentLabel, presentationFallback } from "../../i18n/presentation/labels.ts";
+import { i18n as uiI18n, formatNumber, getLocale } from "../../i18n/index.ts";
 import type { NovelUsageQuery, NovelUsageSummary } from "@ai-novel/shared/types/llmUsage";
 
 export function formatUsageTokens(value: number | null | undefined): string {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value.toLocaleString() : "未提供";
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? formatNumber(value) : uiI18n.t("presentation.notProvided", {ns:"novelUsage"});
 }
 
 export function usageCoverageNotes(summary: Pick<NovelUsageSummary, "recordedCallCount" | "unknownUsageCallCount" | "cacheReportedCallCount" | "partialCallCount">): string[] {
   const notes: string[] = [];
-  if (summary.unknownUsageCallCount) notes.push(`${summary.unknownUsageCallCount} 次调用未返回 Token，用量合计仅包含已报告部分。`);
+  if (summary.unknownUsageCallCount) notes.push(uiI18n.t("presentation.unreportedCalls", {ns:"novelUsage",count:summary.unknownUsageCallCount,quantity:formatNumber(summary.unknownUsageCallCount)}));
   if (summary.recordedCallCount && summary.cacheReportedCallCount < summary.recordedCallCount) {
-    notes.push(`缓存统计覆盖 ${summary.cacheReportedCallCount}/${summary.recordedCallCount} 次调用，命中与未命中仅汇总已报告部分。`);
+    notes.push(uiI18n.t("presentation.cacheCoverage", {ns:"novelUsage",reported:formatNumber(summary.cacheReportedCallCount),total:formatNumber(summary.recordedCallCount)}));
   }
-  if (summary.partialCallCount) notes.push(`${summary.partialCallCount} 次调用仅部分返回，统计可能不完整。`);
+  if (summary.partialCallCount) notes.push(uiI18n.t("presentation.partialCalls", {ns:"novelUsage",count:summary.partialCallCount,quantity:formatNumber(summary.partialCallCount)}));
   return notes;
 }
 
@@ -26,29 +28,37 @@ export function usageFiltersFromParams(params: URLSearchParams): NovelUsageQuery
 }
 
 const stages: Record<string, string> = {
-  writer: "正文生成", chapter_writer: "正文生成", chapter_writing: "正文生成",
-  chapter_acceptance: "章节验收", review: "审校", chapter_review: "章节审校",
-  chapter_repair: "正文修文", repair: "正文修文", chapter_patch: "局部修文",
-  chapter_artifact_sync: "章节资料整理", chapter_summary: "章节总结",
-  chapter_artifact_delta: "章节资源回填", payoff_ledger_reconcile: "伏笔整体校准", payoff_ledger_planning: "伏笔规划",
-  chapter_batch: "章节批次创作", production_run: "正文创作",
-  story_macro: "故事规划", story_macro_plan: "故事规划", book_contract: "全书创作目标",
-  world_setup: "世界设定", character_setup: "角色设定", volume_strategy: "分卷规划",
-  volume_beat_sheet: "节奏段规划", volume_chapter_list: "章节目录规划",
-  chapter_detail_bundle: "章节任务与场景", structured_outline: "章节规划",
-  replan: "后续重规划", chapter_local_replan: "后续章节重规划",
+  get writer(){return uiI18n.t("presentation.chapterWriting", {ns: "novelUsage"});}, get chapter_writer(){return uiI18n.t("presentation.chapterWriting", {ns: "novelUsage"});}, get chapter_writing(){return uiI18n.t("presentation.chapterWriting", {ns: "novelUsage"});},
+  get chapter_acceptance(){return uiI18n.t("presentation.chapterAcceptance", {ns: "novelUsage"});}, get review(){return uiI18n.t("presentation.review", {ns: "novelUsage"});}, get chapter_review(){return uiI18n.t("presentation.chapterReview", {ns: "novelUsage"});},
+  get chapter_repair(){return uiI18n.t("presentation.manuscriptRevision", {ns: "novelUsage"});}, get repair(){return uiI18n.t("presentation.manuscriptRevision", {ns: "novelUsage"});}, get chapter_patch(){return uiI18n.t("presentation.localRevision", {ns: "novelUsage"});},
+  get chapter_artifact_sync(){return uiI18n.t("presentation.chapterMaterialOrganization", {ns: "novelUsage"});}, get chapter_summary(){return uiI18n.t("presentation.chapterSummary", {ns: "novelUsage"});},
+  get chapter_artifact_delta(){return uiI18n.t("presentation.chapterResourceUpdate", {ns: "novelUsage"});}, get payoff_ledger_reconcile(){return uiI18n.t("presentation.foreshadowingReconciliation", {ns: "novelUsage"});}, get payoff_ledger_planning(){return uiI18n.t("presentation.foreshadowingPlanning", {ns: "novelUsage"});},
+  get chapter_batch(){return uiI18n.t("presentation.batchChapterWriting", {ns: "novelUsage"});}, get production_run(){return uiI18n.t("presentation.manuscriptWriting", {ns: "novelUsage"});},
+  get story_macro(){return uiI18n.t("presentation.storyPlanning", {ns: "novelUsage"});}, get story_macro_plan(){return uiI18n.t("presentation.storyPlanning", {ns: "novelUsage"});}, get book_contract(){return uiI18n.t("presentation.bookWritingGoals", {ns: "novelUsage"});},
+  get world_setup(){return uiI18n.t("presentation.worldbuilding", {ns: "novelUsage"});}, get character_setup(){return uiI18n.t("presentation.characterSetup", {ns: "novelUsage"});}, get volume_strategy(){return uiI18n.t("presentation.volumePlanning", {ns: "novelUsage"});},
+  get volume_beat_sheet(){return uiI18n.t("presentation.beatPlanning", {ns: "novelUsage"});}, get volume_chapter_list(){return uiI18n.t("presentation.chapterListPlanning", {ns: "novelUsage"});},
+  get chapter_detail_bundle(){return uiI18n.t("presentation.chapterTasksAndScenes", {ns: "novelUsage"});}, get structured_outline(){return uiI18n.t("presentation.chapterPlanning", {ns: "novelUsage"});},
+  get replan(){return uiI18n.t("presentation.forwardReplanning", {ns: "novelUsage"});}, get chapter_local_replan(){return uiI18n.t("presentation.remainingChapterReplanning", {ns: "novelUsage"});},
 };
-export function usageStageLabel(stage: string | null): string { return stage ? stages[stage] ?? stage : "创作步骤未记录"; }
+export function usageStageLabel(stage: string | null): string { return stage ? presentLabel(stages, stage, presentationFallback("stage")) : uiI18n.t("presentation.creativeStepNotRecorded", {ns: "novelUsage"}); }
 export function usageStatusLabel(status: string): string {
-  return status === "completed" ? "调用完成" : status === "partial" ? "部分返回" : status === "failed" ? "调用失败" : "状态未记录";
+  return status === "completed" ? uiI18n.t("presentation.callCompleted", {ns: "novelUsage"}) : status === "partial" ? uiI18n.t("presentation.partialResponse", {ns: "novelUsage"}) : status === "failed" ? uiI18n.t("presentation.callFailed", {ns: "novelUsage"}) : uiI18n.t("presentation.statusNotRecorded", {ns: "novelUsage"});
 }
 export function usageTime(value: string | null): string {
-  return value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString() : "未记录";
+  return value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(getLocale()) : uiI18n.t("presentation.notRecorded", {ns: "novelUsage"});
 }
 
 export function formatUsageDuration(ms: number | null | undefined): string {
-  return ms == null ? "未提供" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} 秒`;
+  if (ms == null) return uiI18n.t("presentation.notProvided", {ns:"novelUsage"});
+  return uiI18n.t(ms < 1000 ? "presentation.milliseconds" : "presentation.seconds", {ns:"novelUsage",duration:ms < 1000 ? formatNumber(Math.round(ms)) : formatNumber(ms / 1000, {minimumFractionDigits:1,maximumFractionDigits:1})});
 }
 export function usageTokensPerSecond(tokens: number | null, durationMs: number | null): string {
-  return tokens !== null && durationMs !== null && durationMs > 0 ? (tokens * 1000 / durationMs).toFixed(1) : "未提供";
+  return tokens !== null && durationMs !== null && durationMs > 0 ? formatNumber(tokens * 1000 / durationMs, {minimumFractionDigits:1,maximumFractionDigits:1}) : uiI18n.t("presentation.notProvided", {ns: "novelUsage"});
+}
+
+export function usageChapterLabel(chapter: {order:number;title:string} | null | undefined): string {
+  return chapter ? uiI18n.t("chapterOrderWithTitle", {ns:"novelUsage",order:formatNumber(chapter.order),title:chapter.title}) : uiI18n.t("chapterInformationNotRecorded", {ns:"novelUsage"});
+}
+export function usageBreakdownLabel(chapterId: string | null, chapters: Array<{id:string;order:number;title:string}>): string {
+  return chapterId ? usageChapterLabel(chapters.find(chapter => chapter.id === chapterId)) : uiI18n.t("presentation.bookPlanningCalls", {ns:"novelUsage"});
 }

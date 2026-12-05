@@ -1,3 +1,4 @@
+import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
 import { directorIssuePolicySchema } from "@ai-novel/shared/types/directorIssue";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
@@ -92,6 +93,7 @@ const autoApprovalSchema = z.object({
 }).optional();
 
 const projectContextSchema = z.object({
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   marketBriefId: z.string().trim().optional(),
   title: z.string().trim().optional(),
   description: z.string().trim().optional(),

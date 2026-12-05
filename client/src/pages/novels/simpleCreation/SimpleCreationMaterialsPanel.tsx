@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber } from "@/i18n";
 import type { SimpleCreationShelfProjection } from "@ai-novel/shared/types/novel";
 import { useState, type ReactNode } from "react";
 import { BookMarked, Boxes, ChevronDown, Globe2, Sparkles, Users } from "lucide-react";
@@ -13,6 +15,7 @@ function ResourceCard(props: {
   meta: string;
   children: ReactNode;
 }) {
+  useUiTranslation("simpleCreation");
   const Icon = props.icon;
   return (
     <article className="rounded-2xl border border-border/70 bg-background p-4">
@@ -31,9 +34,10 @@ function ResourceCard(props: {
 export default function SimpleCreationMaterialsPanel({
   materials,
 }: SimpleCreationMaterialsPanelProps) {
+  const { t } = useUiTranslation("simpleCreation");
   const sellingPoint = materials.story.coreSellingPoint
     || materials.description
-    || "AI 正在沉淀整书方向。";
+    || uiI18n.t("presentation.aiIsPreparingTheNovelDirection", {ns: "simpleCreation"});
   const readingPromise = materials.story.readingPromise
     || materials.story.protagonistFantasy;
   const [showAllCharacters, setShowAllCharacters] = useState(false);
@@ -50,81 +54,79 @@ export default function SimpleCreationMaterialsPanel({
             <Boxes className="h-4 w-4" />
           </span>
           <div>
-            <div className="font-medium text-foreground">AI 已准备的创作资源</div>
-            <div className="mt-1 text-xs leading-5 text-muted-foreground">
-              只读查看故事承诺、世界、角色和分卷成果；AI 会继续用这些资源保持后续章节一致。
-            </div>
+            <div className="font-medium text-foreground">{uiI18n.t("aiPreparedCreativeResources", {ns: "simpleCreation"})}</div>
+            <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("reviewTheStoryPromisesWorldCharactersAndVolumePlans", {ns: "simpleCreation"})}</div>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <div className="hidden flex-wrap gap-2 text-xs sm:flex">
-            <Badge variant="outline">{materials.characterCount} 位角色</Badge>
-            <Badge variant="outline">{materials.volumeCount} 卷规划</Badge>
+            <Badge variant="outline"><UiText namespace="simpleCreation" messageKey="characters" values={{characterCount: (materials.characterCount)}} /></Badge>
+            <Badge variant="outline"><UiText namespace="simpleCreation" messageKey="volumePlans" values={{volumeCount: (materials.volumeCount)}} /></Badge>
           </div>
           <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
         </div>
       </summary>
 
       <div className="grid gap-3 border-t border-border/60 p-4 md:grid-cols-2 xl:grid-cols-4">
-        <ResourceCard icon={Sparkles} title="整书方向" meta="故事承诺">
+        <ResourceCard icon={Sparkles} title={uiI18n.t("novelDirection", {ns: "simpleCreation"})} meta={uiI18n.t("presentation.storyPromise", {ns: "simpleCreation"})}>
           <p className="text-foreground">{sellingPoint}</p>
           {readingPromise ? <p className="mt-2">{readingPromise}</p> : null}
           {materials.story.first30ChapterPromise ? (
-            <p className="mt-2">前期兑现：{materials.story.first30ChapterPromise}</p>
+            <p className="mt-2"><UiText namespace="simpleCreation" messageKey="earlyPayoff" values={{first30ChapterPromise: (materials.story.first30ChapterPromise)}} /></p>
           ) : null}
         </ResourceCard>
 
         <ResourceCard
           icon={Globe2}
-          title="故事世界"
-          meta={materials.world ? "准备完成" : "准备中"}
+          title={uiI18n.t("storyWorld", {ns: "simpleCreation"})}
+          meta={materials.world ? uiI18n.t("presentation.ready", {ns: "simpleCreation"}) : uiI18n.t("presentation.preparing", {ns: "simpleCreation"})}
         >
           {materials.world ? (
             <>
               <p className="font-medium text-foreground">{materials.world.name}</p>
-              <p className="mt-1">{materials.world.summary || "核心世界规则已纳入章节生产。"}</p>
+              <p className="mt-1">{materials.world.summary || uiI18n.t("coreWorldRulesGuideChapterProduction", {ns: "simpleCreation"})}</p>
             </>
           ) : (
-            <p>世界规则完成后会在这里显示摘要。</p>
+            <p>{uiI18n.t("aSummaryAppearsHereWhenTheWorldRulesAre", {ns: "simpleCreation"})}</p>
           )}
         </ResourceCard>
 
-        <ResourceCard icon={Users} title="角色阵容" meta={`${materials.characterCount} 位`}>
+<ResourceCard icon={Users} title={uiI18n.t("characterCast", {ns: "simpleCreation"})} meta={uiI18n.t("presentation.characterCount", {ns: "simpleCreation", count: materials.characterCount, quantity: formatNumber(materials.characterCount)})}>
           {materials.characters.length > 0 ? (
             <div className="space-y-2">
               {displayedCharacters.map((character) => (
                 <div key={character.id}>
                   <span className="font-medium text-foreground">{character.name}</span>
                   <span> · {character.storyFunction || character.role}</span>
-                  {character.currentGoal ? <div className="text-xs leading-5">当前目标：{character.currentGoal}</div> : null}
+                  {character.currentGoal ? <div className="text-xs leading-5"><UiText namespace="simpleCreation" messageKey="currentGoal" values={{currentGoal: (character.currentGoal)}} /></div> : null}
                 </div>
               ))}
               {materials.characters.length > 6 ? (
                 <button type="button" aria-expanded={showAllCharacters} className="text-sm font-medium text-primary hover:underline" onClick={() => setShowAllCharacters(value => !value)}>
-                  {showAllCharacters ? "收起角色名单" : `查看全部 ${materials.characters.length} 位角色`}
+                  {showAllCharacters
+                    ? t("presentation.collapseCharacterList")
+                    : t("presentation.showAllCharacters", { quantity: formatNumber(materials.characters.length) })}
                 </button>
               ) : null}
             </div>
           ) : (
-            <p>角色阵容准备完成后会在这里显示。</p>
+            <p>{uiI18n.t("theCastAppearsHereWhenReady", {ns: "simpleCreation"})}</p>
           )}
         </ResourceCard>
 
-        <ResourceCard icon={BookMarked} title="分卷路线" meta={`${materials.volumeCount} 卷`}>
+<ResourceCard icon={BookMarked} title={uiI18n.t("volumeRoadmap", {ns: "simpleCreation"})} meta={uiI18n.t("presentation.volumeCount", {ns: "simpleCreation", count: materials.volumeCount, quantity: formatNumber(materials.volumeCount)})}>
           {materials.volumes.length > 0 ? (
             <div className="space-y-2">
               {displayedVolumes.map((volume) => (
                 <div key={volume.id}>
-                  <span className="font-medium text-foreground">第 {volume.order} 卷 · {volume.title}</span>
-                  <div className="text-xs leading-5">
-                    {volume.chapterCount} 章{volume.mainPromise ? ` · ${volume.mainPromise}` : ""}
-                  </div>
+                  <span className="font-medium text-foreground"><UiText namespace="simpleCreation" messageKey="volume" values={{order: (volume.order), title: (volume.title)}} /></span>
+                  <div className="text-xs leading-5"><UiText namespace="simpleCreation" messageKey="chapters" values={{chapterCount: (volume.chapterCount), value2: (volume.mainPromise ? ` · ${volume.mainPromise}` : "")}} /></div>
                 </div>
               ))}
-              {materials.volumeCount > displayedVolumes.length ? <div className="text-xs">其余分卷已纳入全书生产。</div> : null}
+              {materials.volumeCount > displayedVolumes.length ? <div className="text-xs">{uiI18n.t("theRemainingVolumesAreIncludedInNovelProduction", {ns: "simpleCreation"})}</div> : null}
             </div>
           ) : (
-            <p>卷战略与章节路线完成后会在这里显示。</p>
+            <p>{uiI18n.t("volumeStrategiesAndChapterRoadmapsAppearHereWhenReady", {ns: "simpleCreation"})}</p>
           )}
         </ResourceCard>
       </div>

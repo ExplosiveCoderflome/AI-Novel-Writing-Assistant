@@ -1,85 +1,170 @@
+import {assetFieldLabel} from "../presentation";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { useState } from "react";
 import type {DirectorWorldMaterials} from "@ai-novel/shared/types/director/workspace";
+import { ArrowRight, Map as MapIcon } from "lucide-react";
+import type { Selection } from "../model";
 import {AssetSection,NamedAsset,SavedFields,SavedList} from "./sections";
 
-export function WorldDetail({world}: {world: DirectorWorldMaterials | null}) {
-  if (!world) return <p className="py-5 text-sm leading-7 text-muted-foreground">本书尚未保存世界设定。世界规则、势力与地点会在这里展示。</p>;
+type WorldSectionTab = "all" | "rules" | "forces" | "locations" | "relations" | "scope" | "legacy";
+
+export function WorldDetail({world, onSelect}: {world: DirectorWorldMaterials | null; onSelect?: (selection: Selection) => void}) {
+  useUiTranslation("directorNext");
+  const [activeTab, setActiveTab] = useState<WorldSectionTab>("all");
+  if (!world) return <p className="py-5 text-sm leading-7 text-muted-foreground">{uiI18n.t("noWorldSettings", {ns: "directorNext"})}</p>;
   const {structure,storySlice} = world;
   const forces = new Map(structure?.forces.map(item => [item.id,item.name]));
   const factions = new Map(structure?.factions.map(item => [item.id,item.name]));
   const locations = new Map(structure?.locations.map(item => [item.id,item.name]));
-  const names = (ids: string[] | undefined, table: Map<string,string>) => ids?.map(id => table.get(id) ?? "归属待核对").join("、");
+  const names = (ids: string[] | undefined, table: Map<string,string>) => ids?.map(id => table.get(id) ?? uiI18n.t("assetsAffiliationNeedsReview", {ns:"directorNext"})).join(uiI18n.t("profileListSeparator", {ns:"directorNext"}));
+  const rulesCount = structure?.rules.axioms.length ?? 0;
+  const campsCount = structure?.factions.length ?? 0;
+  const forcesCount = structure?.forces.length ?? 0;
+  const locationsCount = structure?.locations.length ?? 0;
   const relationCount = (structure?.relations.forceRelations.length ?? 0) + (structure?.relations.locationControls.length ?? 0) + (structure?.relations.locationConnections?.length ?? 0);
   const layers = world.legacyLayers;
   const legacyFields: [string,string|null|undefined][] = layers ? [
-    ["世界背景",layers.background],["地理环境",layers.geography],["力量体系",layers.magicSystem],["权力与制度",layers.politics],
-    ["文化与生活",layers.cultures],["种族",layers.races],["信仰",layers.religions],["技术",layers.technology],
-    ["历史",layers.history],["经济",layers.economy],["阵营资料",layers.factions],["冲突",layers.conflicts],["规则资料",layers.axioms],
+    ["assetsWorldBackground",layers.background],["assetsGeography",layers.geography],["assetsPowerSystem",layers.magicSystem],["assetsPowerAndInstitutions",layers.politics],
+    ["assetsCultureAndDailyLife",layers.cultures],["assetsSpecies",layers.races],["assetsBeliefs",layers.religions],["assetsTechnology",layers.technology],
+    ["assetsHistory",layers.history],["assetsEconomy",layers.economy],["assetsFactionBackground",layers.factions],["assetsConflicts",layers.conflicts],["assetsRuleBackground",layers.axioms],
   ] : [];
-  return <div className="divide-y divide-border/40">
-    <section className="space-y-4 py-5">
-      <p className="text-xs text-muted-foreground">{world.source === "novel" ? "本书专属设定" : world.source === "library" ? "关联世界资料" : "已保存的世界资料"}</p>
-      {world.warnings?.map(warning => <p key={warning} role="alert" className="text-sm leading-7 text-destructive">{warning}</p>)}
-      <SavedFields lead fields={[["世界概况",world.summary],["核心冲突",structure?.profile.coreConflict],["世界特色",structure?.profile.identity],["故事氛围",structure?.profile.tone]]}/>
-      <SavedList label="主题" items={structure?.profile.themes}/>
-      <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground" aria-label="世界资料数量">
-        <span>核心规则 {structure?.rules.axioms.length ?? 0}</span><span>阵营 {structure?.factions.length ?? 0}</span>
-        <span>势力 {structure?.forces.length ?? 0}</span><span>地点 {structure?.locations.length ?? 0}</span>
+  const hasLegacy = legacyFields.some(([,value]) => value?.trim());
+
+  const tabs: { id: WorldSectionTab; label: string; count?: number }[] = [
+    { id: "all", label: uiI18n.t("worldAllSectionsTab", {ns: "directorNext"}) },
+    { id: "rules", label: uiI18n.t("worldRulesAndCosts", {ns: "directorNext"}), count: rulesCount },
+    { id: "forces", label: uiI18n.t("campsAndForces", {ns: "directorNext"}), count: campsCount + forcesCount },
+    { id: "locations", label: uiI18n.t("locationsAndAccess", {ns: "directorNext"}), count: locationsCount },
+    { id: "relations", label: uiI18n.t("relationsAndConflicts", {ns: "directorNext"}), count: relationCount },
+    { id: "scope", label: uiI18n.t("bookUsageScope", {ns: "directorNext"}) },
+    ...(hasLegacy ? [{ id: "legacy" as const, label: uiI18n.t("otherSavedBackground", {ns: "directorNext"}) }] : []),
+  ];
+
+  const metrics: { label: string; count: number; target: WorldSectionTab }[] = [
+    { label: uiI18n.t("worldMetricRules", {ns: "directorNext"}), count: rulesCount, target: "rules" },
+    { label: uiI18n.t("worldMetricCamps", {ns: "directorNext"}), count: campsCount, target: "forces" },
+    { label: uiI18n.t("worldMetricForces", {ns: "directorNext"}), count: forcesCount, target: "forces" },
+    { label: uiI18n.t("worldMetricLocations", {ns: "directorNext"}), count: locationsCount, target: "locations" },
+  ];
+
+  const showSection = (id: Exclude<WorldSectionTab, "all">) => activeTab === "all" || activeTab === id;
+
+  return <div className="space-y-5 pt-1">
+    <section className="space-y-4 rounded-xl bg-muted/25 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center rounded-full bg-background/80 px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+          {world.source === "novel" ? uiI18n.t("bookSpecificSettings", {ns: "directorNext"}) : world.source === "library" ? uiI18n.t("linkedWorldMaterials", {ns: "directorNext"}) : uiI18n.t("savedWorldMaterials", {ns: "directorNext"})}
+        </span>
+        {onSelect ? (
+          <button
+            type="button"
+            onClick={() => onSelect({ kind: "world_map" })}
+            className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <MapIcon aria-hidden="true" className="size-3.5 shrink-0" />
+            <span>{uiI18n.t("worldOpenMapAction", {ns: "directorNext"})}</span>
+            <ArrowRight aria-hidden="true" className="size-3 shrink-0" />
+          </button>
+        ) : null}
+      </div>
+      {world.warnings?.map(warning => <p key={warning} role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm leading-6 text-destructive">{warning}</p>)}
+      <SavedFields labelFor={assetFieldLabel} lead fields={[["assetsWorldOverview",world.summary],["assetsCoreConflict",structure?.profile.coreConflict],["assetsWorldIdentity",structure?.profile.identity],["assetsStoryAtmosphere",structure?.profile.tone]]}/>
+      <SavedList label={uiI18n.t("theme", {ns: "directorNext"})} items={structure?.profile.themes} variant="chips"/>
+      <div className="grid grid-cols-2 gap-2.5 pt-1 [@container_(min-width:32rem)]:grid-cols-4" aria-label={uiI18n.t("worldMaterialCount", {ns: "directorNext"})}>
+        {metrics.map(metric => (
+          <button
+            key={metric.label}
+            type="button"
+            onClick={() => setActiveTab(current => current === metric.target ? "all" : metric.target)}
+            className={`flex flex-col items-start rounded-lg px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeTab === metric.target ? "bg-primary/10 text-primary" : "bg-background/70 hover:bg-background"}`}
+          >
+            <span className="text-xs text-muted-foreground">{metric.label}</span>
+            <span className="mt-0.5 text-lg font-semibold tabular-nums">{metric.count}</span>
+          </button>
+        ))}
       </div>
     </section>
-    <AssetSection title="世界规则与代价" count={structure?.rules.axioms.length ?? 0}>
-      {structure?.rules.summary ? <p className="whitespace-pre-wrap text-sm leading-7">{structure.rules.summary}</p> : null}
-      {structure?.rules.axioms.map(rule => <NamedAsset key={rule.id} name={rule.name}><SavedFields fields={[
-        ["规则说明",rule.summary],["使用代价",rule.cost],["不可越过的边界",rule.boundary],["规则如何生效",rule.enforcement],
-      ]}/></NamedAsset>)}
-      {!structure?.rules.axioms.length ? <p className="text-sm text-muted-foreground">尚未保存核心规则。</p> : null}
-      <SavedList label="世界禁忌" items={structure?.rules.taboo}/><SavedList label="共同后果" items={structure?.rules.sharedConsequences}/>
-    </AssetSection>
-    <AssetSection title="阵营与势力" count={(structure?.factions.length ?? 0)+(structure?.forces.length ?? 0)}>
-      {structure?.factions.map(faction => <NamedAsset key={faction.id} name={faction.name}>
-        <SavedFields fields={[["阵营立场",faction.position],["信念与主张",faction.doctrine],["代表势力",names(faction.representativeForceIds,forces)]]}/>
-        <SavedList label="目标" items={faction.goals}/><SavedList label="行事方式" items={faction.methods}/>
-      </NamedAsset>)}
-      {structure?.forces.map(force => <NamedAsset key={force.id} name={force.name}>
-        <SavedFields fields={[["势力概况",force.summary],["所属阵营",force.factionId ? factions.get(force.factionId) ?? "归属待核对" : null],
-          ["势力类型",force.type],["力量基础",force.baseOfPower],["当前目标",force.currentObjective],["给人物的压力",force.pressure],
-          ["故事作用",force.narrativeRole],["领导者",force.leader],["控制地点",names(force.controlledLocationIds,locations)]]}/>
-        <SavedList label="掌握的资源" items={force.resources}/>
-      </NamedAsset>)}
-      {!structure?.factions.length && !structure?.forces.length ? <p className="text-sm text-muted-foreground">尚未保存阵营与势力。</p> : null}
-    </AssetSection>
-    <AssetSection title="地点与通行" count={structure?.locations.length ?? 0}>
-      {structure?.locations.map(location => <NamedAsset key={location.id} name={location.name}><SavedFields fields={[
-        ["地点概况",location.summary],["所在区域",location.region],["地形",location.terrain],["故事用途",location.narrativeFunction],
-        ["人物面临的风险",location.risk],["进入条件",location.entryConstraint],["离开代价",location.exitCost],
-        ["控制势力",names(location.controllingForceIds,forces)],
-      ]}/></NamedAsset>)}
-      {!structure?.locations.length ? <p className="text-sm text-muted-foreground">尚未保存故事地点。</p> : null}
-    </AssetSection>
-    <AssetSection title="关系与冲突" count={relationCount}>
-      {structure?.relations.forceRelations.map(relation => <NamedAsset key={relation.id} name={`${forces.get(relation.sourceForceId) ?? "势力待核对"} → ${forces.get(relation.targetForceId) ?? "势力待核对"}`}>
-        <SavedFields fields={[["双方关系",relation.relation],["冲突张力",relation.tension],["关系说明",relation.detail]]}/>
-      </NamedAsset>)}
-      {structure?.relations.locationControls.map(relation => <NamedAsset key={relation.id} name={`${forces.get(relation.forceId) ?? "势力待核对"} · ${locations.get(relation.locationId) ?? "地点待核对"}`}>
-        <SavedFields fields={[["控制关系",relation.relation],["关系说明",relation.detail]]}/>
-      </NamedAsset>)}
-      {structure?.relations.locationConnections?.map(relation => <NamedAsset key={relation.id} name={`${locations.get(relation.sourceLocationId) ?? "地点待核对"} → ${locations.get(relation.targetLocationId) ?? "地点待核对"}`}>
-        <SavedFields fields={[["通行方式",relation.connectionType],["距离",relation.distanceHint],["故事用途",relation.narrativeUse]]}/>
-      </NamedAsset>)}
-      {!relationCount ? <p className="text-sm text-muted-foreground">尚未保存地点或势力之间的关系。</p> : null}
-    </AssetSection>
-    <AssetSection title="本书使用范围">
-      {storySlice ? <>
-        <p className="text-xs leading-6 text-muted-foreground">已保存的写作范围，用于说明本书选用的规则、势力和地点。</p>
-        <SavedFields fields={[["本书舞台",storySlice.coreWorldFrame],["可展开的范围",storySlice.storyScopeBoundary]]}/>
-        {storySlice.appliedRules.map(rule => <NamedAsset key={rule.id} name={rule.name}><SavedFields fields={[["规则",rule.summary],["对本书的影响",rule.whyItMatters]]}/></NamedAsset>)}
-        {storySlice.activeForces.map(force => <NamedAsset key={force.id} name={force.name}><SavedFields fields={[["本书作用",force.roleInStory],["施压方式",force.pressure],["势力概况",force.summary]]}/></NamedAsset>)}
-        {storySlice.activeLocations.map(location => <NamedAsset key={location.id} name={location.name}><SavedFields fields={[["剧情用途",location.storyUse],["风险",location.risk],["地点概况",location.summary]]}/></NamedAsset>)}
-        {storySlice.activeElements.map(element => <NamedAsset key={element.id} name={element.label}><SavedFields fields={[["用途与说明",element.summary]]}/></NamedAsset>)}
-        <SavedList label="可展开冲突" items={storySlice.conflictCandidates}/><SavedList label="压力来源" items={storySlice.pressureSources}/>
-        <SavedList label="悬念来源" items={storySlice.mysterySources}/><SavedList label="故事发展方向" items={storySlice.suggestedStoryAxes}/>
-        <SavedList label="适合切入的事件" items={storySlice.recommendedEntryPoints}/><SavedList label="不可使用的搭配" items={storySlice.forbiddenCombinations}/>
-      </> : <p className="text-sm leading-7 text-muted-foreground">尚未保存本书使用范围。已有世界设定可在上方查阅。</p>}
-    </AssetSection>
-    {legacyFields.some(([,value]) => value?.trim()) ? <AssetSection title="其他已保存背景资料"><SavedFields fields={legacyFields}/></AssetSection> : null}
+
+    <div className="flex flex-wrap gap-1.5" role="tablist" aria-label={uiI18n.t("worldSectionFilterAria", {ns: "directorNext"})}>
+      {tabs.map(tab => {
+        const active = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => setActiveTab(tab.id)}
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? "bg-primary text-primary-foreground" : "bg-muted/45 text-foreground/80 hover:bg-muted"}`}
+          >
+            <span>{tab.label}</span>
+            {tab.count !== undefined ? <span className={`tabular-nums ${active ? "text-primary-foreground/80" : "text-muted-foreground"}`}>{tab.count}</span> : null}
+          </button>
+        );
+      })}
+    </div>
+
+    <div className="divide-y divide-border/40">
+      {showSection("rules") ? <AssetSection title={uiI18n.t("worldRulesAndCosts", {ns: "directorNext"})} count={rulesCount} open={activeTab === "rules" || rulesCount > 0}>
+        {structure?.rules.summary ? <p className="whitespace-pre-wrap text-sm leading-7 text-foreground/85">{structure.rules.summary}</p> : null}
+        {structure?.rules.axioms.map(rule => <NamedAsset key={rule.id} name={rule.name}><SavedFields labelFor={assetFieldLabel} fields={[
+          ["assetsRuleDescription",rule.summary],["assetsCostOfUse",rule.cost],["assetsBoundariesThatCannotBeCrossed",rule.boundary],["assetsHowTheRuleIsEnforced",rule.enforcement],
+        ]}/></NamedAsset>)}
+        {!structure?.rules.axioms.length ? <p className="text-sm text-muted-foreground">{uiI18n.t("noCoreRules", {ns: "directorNext"})}</p> : null}
+        <SavedList label={uiI18n.t("worldTaboos", {ns: "directorNext"})} items={structure?.rules.taboo}/><SavedList label={uiI18n.t("sharedConsequences", {ns: "directorNext"})} items={structure?.rules.sharedConsequences}/>
+      </AssetSection> : null}
+
+      {showSection("forces") ? <AssetSection title={uiI18n.t("campsAndForces", {ns: "directorNext"})} count={campsCount + forcesCount} open={activeTab === "forces"}>
+        {structure?.factions.map(faction => <NamedAsset key={faction.id} name={faction.name} badge={uiI18n.t("worldMetricCamps", {ns: "directorNext"})}>
+          <SavedFields labelFor={assetFieldLabel} fields={[["assetsFactionStance",faction.position],["assetsBeliefsAndDoctrine",faction.doctrine],["assetsRepresentativeForces",names(faction.representativeForceIds,forces)]]}/>
+          <SavedList label={uiI18n.t("goal", {ns: "directorNext"})} items={faction.goals}/><SavedList label={uiI18n.t("operatingStyle", {ns: "directorNext"})} items={faction.methods}/>
+        </NamedAsset>)}
+        {structure?.forces.map(force => <NamedAsset key={force.id} name={force.name} badge={force.type || uiI18n.t("worldMetricForces", {ns: "directorNext"})}>
+          <SavedFields labelFor={assetFieldLabel} fields={[["assetsForceOverview",force.summary],["profileFaction",force.factionId ? factions.get(force.factionId) ?? uiI18n.t("assetsAffiliationNeedsReview", {ns:"directorNext"}) : null],
+            ["assetsForceType",force.type],["assetsPowerBase",force.baseOfPower],["assetsCurrentObjective",force.currentObjective],["assetsPressureOnCharacters",force.pressure],
+            ["discussionStoryFunction",force.narrativeRole],["assetsLeader",force.leader],["assetsControlledLocations",names(force.controlledLocationIds,locations)]]}/>
+          <SavedList label={uiI18n.t("controlledResources", {ns: "directorNext"})} items={force.resources}/>
+        </NamedAsset>)}
+        {!structure?.factions.length && !structure?.forces.length ? <p className="text-sm text-muted-foreground">{uiI18n.t("noCampsOrForces", {ns: "directorNext"})}</p> : null}
+      </AssetSection> : null}
+
+      {showSection("locations") ? <AssetSection title={uiI18n.t("locationsAndAccess", {ns: "directorNext"})} count={locationsCount} open={activeTab === "locations"}>
+        {structure?.locations.map(location => <NamedAsset key={location.id} name={location.name} badge={location.region || undefined}><SavedFields labelFor={assetFieldLabel} fields={[
+          ["assetsLocationOverview",location.summary],["assetsRegion",location.region],["assetsTerrain",location.terrain],["assetsStoryUse",location.narrativeFunction],
+          ["assetsRisksForCharacters",location.risk],["assetsEntryRequirements",location.entryConstraint],["assetsCostOfLeaving",location.exitCost],
+          ["assetsControllingForces",names(location.controllingForceIds,forces)],
+        ]}/></NamedAsset>)}
+        {!structure?.locations.length ? <p className="text-sm text-muted-foreground">{uiI18n.t("noStoryLocations", {ns: "directorNext"})}</p> : null}
+      </AssetSection> : null}
+
+      {showSection("relations") ? <AssetSection title={uiI18n.t("relationsAndConflicts", {ns: "directorNext"})} count={relationCount} open={activeTab === "relations"}>
+        {structure?.relations.forceRelations.map(relation => <NamedAsset key={relation.id} name={`${forces.get(relation.sourceForceId) ?? uiI18n.t("assetsForceNeedsReview", {ns:"directorNext"})} → ${forces.get(relation.targetForceId) ?? uiI18n.t("assetsForceNeedsReview", {ns:"directorNext"})}`}>
+          <SavedFields labelFor={assetFieldLabel} fields={[["assetsRelationship",relation.relation],["assetsConflictAndTension",relation.tension],["assetsRelationshipDetails",relation.detail]]}/>
+        </NamedAsset>)}
+        {structure?.relations.locationControls.map(relation => <NamedAsset key={relation.id} name={`${forces.get(relation.forceId) ?? uiI18n.t("assetsForceNeedsReview", {ns:"directorNext"})} · ${locations.get(relation.locationId) ?? uiI18n.t("assetsLocationNeedsReview", {ns:"directorNext"})}`}>
+          <SavedFields labelFor={assetFieldLabel} fields={[["assetsControlRelationship",relation.relation],["assetsRelationshipDetails",relation.detail]]}/>
+        </NamedAsset>)}
+        {structure?.relations.locationConnections?.map(relation => <NamedAsset key={relation.id} name={`${locations.get(relation.sourceLocationId) ?? uiI18n.t("assetsLocationNeedsReview", {ns:"directorNext"})} → ${locations.get(relation.targetLocationId) ?? uiI18n.t("assetsLocationNeedsReview", {ns:"directorNext"})}`}>
+          <SavedFields labelFor={assetFieldLabel} fields={[["assetsTravelMethod",relation.connectionType],["assetsDistance",relation.distanceHint],["assetsStoryUse",relation.narrativeUse]]}/>
+        </NamedAsset>)}
+        {!relationCount ? <p className="text-sm text-muted-foreground">{uiI18n.t("noRelations", {ns: "directorNext"})}</p> : null}
+      </AssetSection> : null}
+
+      {showSection("scope") ? <AssetSection title={uiI18n.t("bookUsageScope", {ns: "directorNext"})} open={activeTab === "scope"}>
+        {storySlice ? <>
+          <p className="text-xs leading-6 text-muted-foreground">{uiI18n.t("savedWritingScopeDescription", {ns: "directorNext"})}</p>
+          <SavedFields labelFor={assetFieldLabel} fields={[["assetsSettingForThisBook",storySlice.coreWorldFrame],["assetsScopeForThisStory",storySlice.storyScopeBoundary]]}/>
+          {storySlice.appliedRules.map(rule => <NamedAsset key={rule.id} name={rule.name}><SavedFields labelFor={assetFieldLabel} fields={[["assetsRule",rule.summary],["assetsImpactOnThisBook",rule.whyItMatters]]}/></NamedAsset>)}
+          {storySlice.activeForces.map(force => <NamedAsset key={force.id} name={force.name}><SavedFields labelFor={assetFieldLabel} fields={[["assetsRoleInThisBook",force.roleInStory],["assetsHowPressureIsApplied",force.pressure],["assetsForceOverview",force.summary]]}/></NamedAsset>)}
+          {storySlice.activeLocations.map(location => <NamedAsset key={location.id} name={location.name}><SavedFields labelFor={assetFieldLabel} fields={[["assetsPlotUse",location.storyUse],["assetsRisk",location.risk],["assetsLocationOverview",location.summary]]}/></NamedAsset>)}
+          {storySlice.activeElements.map(element => <NamedAsset key={element.id} name={element.label}><SavedFields labelFor={assetFieldLabel} fields={[["assetsUseAndDescription",element.summary]]}/></NamedAsset>)}
+          <SavedList label={uiI18n.t("expandableConflicts", {ns: "directorNext"})} items={storySlice.conflictCandidates}/><SavedList label={uiI18n.t("pressureSources", {ns: "directorNext"})} items={storySlice.pressureSources}/>
+          <SavedList label={uiI18n.t("suspenseSources", {ns: "directorNext"})} items={storySlice.mysterySources}/><SavedList label={uiI18n.t("storyDirection_2d3cec", {ns: "directorNext"})} items={storySlice.suggestedStoryAxes}/>
+          <SavedList label={uiI18n.t("suitableEntryEvents", {ns: "directorNext"})} items={storySlice.recommendedEntryPoints}/><SavedList label={uiI18n.t("forbiddenCombinations", {ns: "directorNext"})} items={storySlice.forbiddenCombinations}/>
+        </> : <p className="text-sm leading-7 text-muted-foreground">{uiI18n.t("noSavedScopeYet", {ns: "directorNext"})}</p>}
+      </AssetSection> : null}
+
+      {hasLegacy && showSection("legacy") ? <AssetSection title={uiI18n.t("otherSavedBackground", {ns: "directorNext"})} open={activeTab === "legacy"}><SavedFields labelFor={assetFieldLabel} fields={legacyFields}/></AssetSection> : null}
+    </div>
   </div>;
 }

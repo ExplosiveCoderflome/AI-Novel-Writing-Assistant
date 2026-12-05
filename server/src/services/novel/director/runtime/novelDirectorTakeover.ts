@@ -266,6 +266,7 @@ export function buildDirectorTakeoverInput(input: {
     primaryStoryModeId: input.novel.primaryStoryModeId?.trim() || undefined,
     secondaryStoryModeId: input.novel.secondaryStoryModeId?.trim() || undefined,
     worldId: input.novel.worldId?.trim() || undefined,
+    writingLanguage: input.novel.writingLanguage,
     writingMode: input.novel.writingMode,
     projectMode: input.novel.projectMode,
     narrativePov: input.novel.narrativePov,

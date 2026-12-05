@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -23,18 +25,18 @@ interface DirectorBadgeProps {
 
 function statusLabel(mode: DashboardView["mode"]): string {
   switch (mode) {
-    case "queued": return "等待开始";
-    case "running": return "推进中";
-    case "waiting_gate": return "等待确认";
-    case "paused": return "暂停中";
-    case "completed": return "已完成";
-    case "failed": return "需要处理";
-    case "cancelled": return "已取消";
+    case "queued": return uiI18n.t("presentation.statuses.queued", {ns:"directorNext"});
+    case "running": return uiI18n.t("presentation.statuses.running", {ns:"directorNext"});
+    case "waiting_gate": return uiI18n.t("presentation.statuses.waiting_gate", {ns:"directorNext"});
+    case "paused": return uiI18n.t("presentation.statuses.paused", {ns:"directorNext"});
+    case "completed": return uiI18n.t("presentation.statuses.completed", {ns:"directorNext"});
+    case "failed": return uiI18n.t("presentation.statuses.failed", {ns:"directorNext"});
+    case "cancelled": return uiI18n.t("presentation.statuses.cancelled", {ns:"directorNext"});
   }
 }
 
 function driverLabel(driver: DashboardView["driver"]): string {
-  return driver === "auto" ? "全自动推进" : "按阶段确认（半自动）";
+  return driver === "auto" ? uiI18n.t("presentation.drivers.auto", {ns:"directorNext"}) : uiI18n.t("presentation.drivers.assisted", {ns:"directorNext"});
 }
 
 function statusTone(mode: DashboardView["mode"]): string {
@@ -45,6 +47,7 @@ function statusTone(mode: DashboardView["mode"]): string {
 }
 
 function StatusIcon({ mode }: { mode: DashboardView["mode"] }) {
+  useUiTranslation("directorNext");
   if (mode === "running") return <Activity className="h-4 w-4" aria-hidden="true" />;
   if (mode === "waiting_gate" || mode === "paused") return <PauseCircle className="h-4 w-4" aria-hidden="true" />;
   if (mode === "completed") return <CheckCircle2 className="h-4 w-4" aria-hidden="true" />;
@@ -71,11 +74,12 @@ function commandFor(action: DirectorAction, view: DashboardView, novelId: string
 }
 
 export default function DirectorBadge({ view, novelId, onActionComplete, compact = false, preview = false, modeOnly = false, currentNavigationTarget, openRunLabel, panel = false }: DirectorBadgeProps) {
+  useUiTranslation("directorNext");
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: (action: DirectorAction) => {
       const command = commandFor(action, view, novelId);
-      if (!command) throw new Error("当前动作需要从来源页处理。");
+      if (!command) throw new Error(uiI18n.t("presentation.sourceActionRequired", {ns:"directorNext"}));
       return submitDirectorCommand(command);
     },
     onSuccess: async () => {
@@ -104,9 +108,7 @@ export default function DirectorBadge({ view, novelId, onActionComplete, compact
   );
 
   if (modeOnly) return (
-    <span className="inline-flex max-w-full items-center rounded-md bg-primary/10 px-3 py-1.5 text-sm font-semibold text-foreground" aria-label="当前创作模式">
-      当前模式：{driverLabel(view.driver)}
-    </span>
+    <span className="inline-flex max-w-full items-center rounded-md bg-primary/10 px-3 py-1.5 text-sm font-semibold text-foreground" aria-label={uiI18n.t("currentCreationMode", {ns: "directorNext"})}><UiText namespace="directorNext" messageKey="currentMode" values={{value1: (driverLabel(view.driver))}} /></span>
   );
 
   const renderAction = (action: DirectorAction, primary: boolean) => {
@@ -135,7 +137,7 @@ export default function DirectorBadge({ view, novelId, onActionComplete, compact
           disabled={preview || mutation.isPending}
           onClick={() => mutation.mutate(action)}
         >
-          {mutation.isPending && primary ? "处理中…" : action.label}
+          {mutation.isPending && primary ? uiI18n.t("processing", {ns: "directorNext"}) : action.label}
         </Button>
       );
     }
@@ -143,7 +145,7 @@ export default function DirectorBadge({ view, novelId, onActionComplete, compact
   };
 
   return (
-    <section className={cn("flex min-w-0 flex-col gap-3", !panel && (compact ? "py-1" : "py-3"))} aria-label="导演状态">
+    <section className={cn("flex min-w-0 flex-col gap-3", !panel && (compact ? "py-1" : "py-3"))} aria-label={uiI18n.t("directorStatus", {ns: "directorNext"})}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <Badge variant="outline" className={cn("flex shrink-0 items-center gap-1.5", statusTone(view.mode),
           panel && view.mode === "completed" && "border-transparent bg-success/10 text-success",
@@ -151,7 +153,7 @@ export default function DirectorBadge({ view, novelId, onActionComplete, compact
           <StatusIcon mode={view.mode} />
           {statusLabel(view.mode)}
         </Badge>
-        <span className="text-xs font-medium leading-6 text-muted-foreground" aria-label="创作方式">模式：{driverLabel(view.driver)}</span>
+        <span className="text-xs font-medium leading-6 text-muted-foreground" aria-label={uiI18n.t("creationMethod", {ns: "directorNext"})}><UiText namespace="directorNext" messageKey="modeLabel" values={{value1: (driverLabel(view.driver))}} /></span>
       </div>
       {panel ? <h2 className="break-words text-xl font-semibold leading-snug tracking-tight">{view.headline}</h2>
         : <p className="min-w-0 break-words text-sm leading-6 text-foreground" title={view.headline}>{view.headline}</p>}
@@ -159,7 +161,7 @@ export default function DirectorBadge({ view, novelId, onActionComplete, compact
         {primaryAction ? renderAction(primaryAction, true) : null}
         {secondaryActions.map((action) => renderAction(action, false))}
       </div>}
-      {mutation.isError ? <p role="alert" className="w-full text-sm text-destructive">{mutation.error instanceof Error ? mutation.error.message : "动作提交失败。"}</p> : null}
+      {mutation.isError ? <p role="alert" className="w-full text-sm text-destructive">{mutation.error instanceof Error ? mutation.error.message : uiI18n.t("actionSubmitFailed", {ns: "directorNext"})}</p> : null}
     </section>
   );
 }

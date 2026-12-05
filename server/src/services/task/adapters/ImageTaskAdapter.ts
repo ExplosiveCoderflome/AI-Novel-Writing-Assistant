@@ -3,7 +3,7 @@ import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { imageGenerationService } from "../../image/ImageGenerationService";
 import { IMAGE_TASK_STEPS, buildSteps, toLegacyTaskStatus } from "../taskCenter.shared";
-import {
+import { getTaskRecordUiMessages,
   buildTaskRecoveryHint,
   isArchivableTaskStatus,
   normalizeFailureSummary,
@@ -131,6 +131,7 @@ export class ImageTaskAdapter {
         ? normalizeFailureSummary(row.error, "图像任务失败，但没有记录明确错误。")
         : row.error,
       recoveryHint: buildTaskRecoveryHint("image_generation", row.status as TaskStatus),
+          uiMessages:getTaskRecordUiMessages("image_generation",row.status as TaskStatus,row.currentStage),
       targetResources: [],
     }));
   }
@@ -181,6 +182,7 @@ export class ImageTaskAdapter {
         ? normalizeFailureSummary(row.error, "图像任务失败，但没有记录明确错误。")
         : row.error,
       recoveryHint: buildTaskRecoveryHint("image_generation", row.status as TaskStatus),
+          uiMessages:getTaskRecordUiMessages("image_generation",row.status as TaskStatus,row.currentStage),
       targetResources: [],
     };
 

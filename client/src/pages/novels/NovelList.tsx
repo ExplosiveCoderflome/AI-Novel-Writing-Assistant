@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { NovelExportFormat } from "@ai-novel/shared/types/novelExport";
 import { useEffect, useMemo, useState } from "react";
 import type { DirectorContinuationMode } from "@ai-novel/shared/types/novelDirector";
@@ -9,9 +10,11 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getDirectorBookAutomationProjection } from "@/api/novelDirector";
 import { continueNovelWorkflow } from "@/api/novelWorkflow";
-import { deleteNovel, downloadNovelExport, getNovelList } from "@/api/novel";
+import { deleteNovel, downloadNovelExport, downloadNovelSavedDraft, getNovelList } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
 import AICockpit from "@/components/autoDirector/AICockpit";
+import FirstNovelJourneyStrip from "@/components/onboarding/FirstNovelJourneyStrip";
+import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
 import { Button } from "@/components/ui/button";
 import {
   AppDialogContent,
@@ -55,7 +58,9 @@ function createDownload(blob: Blob, fileName: string): void {
 }
 
 export default function NovelList() {
+  useUiTranslation("novelList");
   const navigate = useNavigate();
+  const demo = useDemoSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const [exportNovel, setExportNovel] = useState<{ novelId: string; novelTitle: string } | null>(null);
@@ -128,10 +133,10 @@ export default function NovelList() {
     mutationFn: (id: string) => deleteNovel(id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.novels.all });
-      toast.success("小说已删除。");
+      toast.success(uiI18n.t("presentation.novelDeleted", {ns: "novelList"}));
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "删除小说失败。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotDeleteTheNovel", {ns: "novelList"}));
     },
   });
 
@@ -144,11 +149,20 @@ export default function NovelList() {
     ),
     onSuccess: ({ blob, fileName }) => {
       createDownload(blob, fileName);
-      toast.success("导出已开始。");
+      toast.success(uiI18n.t("presentation.exportStarted", {ns: "novelList"}));
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "导出小说失败。");
+      toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotExportTheNovel", {ns: "novelList"}));
     },
+  });
+
+  const downloadDraftMutation = useMutation({
+    mutationFn: (input: { novelId: string; novelTitle: string }) => downloadNovelSavedDraft(input.novelId, input.novelTitle),
+    onSuccess: ({ blob, fileName }) => {
+      createDownload(blob, fileName);
+      toast.success(uiI18n.t("draftDownloadStarted", {ns: "novelList"}));
+    },
+    onError: (error) => toast.error(error.message || uiI18n.t("draftDownloadFailed", {ns: "novelList"})),
   });
 
   const continueWorkflowMutation = useMutation({
@@ -181,8 +195,8 @@ export default function NovelList() {
         error instanceof Error
           ? error.message
           : input.mode === "auto_execute_range"
-            ? "继续自动执行当前章节范围失败。"
-            : "继续自动导演失败。",
+            ? uiI18n.t("presentation.couldNotContinueAutomaticExecutionOfTheCurrentChapter", {ns: "novelList"})
+            : uiI18n.t("presentation.couldNotContinueAutoDirector", {ns: "novelList"}),
       );
     },
   });
@@ -193,7 +207,16 @@ export default function NovelList() {
   const selectedCockpitNovel = allNovels.find((item) => item.id === cockpitNovelId) ?? null;
   const cockpitProjection = cockpitProjectionQuery.data?.data?.projection ?? null;
 
-  const novels = allNovels;
+  const currentLocale = uiI18n.resolvedLanguage === "en" ? "en" : "zh-CN";
+  const novels = useMemo(() => {
+    if (!demo) return allNovels;
+    const preferredSampleId = currentLocale === "en" ? "demo-sample-novel-en" : "demo-sample-novel-zh";
+    const rank = (id: string) => {
+      if (!id.startsWith("demo-sample-novel-")) return 0;
+      return id === preferredSampleId ? 1 : 2;
+    };
+    return allNovels.slice().sort((left, right) => rank(left.id) - rank(right.id));
+  }, [allNovels, currentLocale, demo]);
   const summary = useMemo(() => buildNovelListSummary(allNovels), [allNovels]);
 
   useEffect(() => {
@@ -203,7 +226,7 @@ export default function NovelList() {
   }, [page, totalPages]);
 
   const handleDelete = (novelId: string, title: string) => {
-    const confirmed = window.confirm(`确认删除《${title}》吗？将删除本书正文、章节与角色资料、任务及归档记录、AI 调用日志与回答历史、诊断和检索记录，以及本书生成图片与封面（共享文件保留）。此操作不可恢复。独立的大纲项目、导入原稿、衍生或续写小说及全局素材会保留。`);
+    const confirmed = window.confirm(uiI18n.t("presentation.deleteNovelConfirmation", {ns:"novelList",title}));
     if (!confirmed) {
       return;
     }
@@ -239,7 +262,7 @@ export default function NovelList() {
   );
   const coverBasicForm = useMemo<NovelBasicFormState | null>(() => {
     if (!coverNovel) return null;
-    const base = createDefaultNovelBasicFormState();
+    const base = createDefaultNovelBasicFormState(coverNovel.writingLanguage);
     return {
       ...base,
       title: coverNovel.title,
@@ -297,6 +320,7 @@ export default function NovelList() {
         onViewChange={handleViewChange}
       />
 
+      <FirstNovelJourneyStrip />
       <NovelListFilterBar
         status={status}
         writingMode={writingMode}
@@ -316,34 +340,43 @@ export default function NovelList() {
       ) : novelListQuery.isError ? (
         <Card>
           <CardHeader>
-            <CardTitle>加载小说列表失败</CardTitle>
-            <CardDescription>当前无法读取项目列表，可以重试一次。</CardDescription>
+            <CardTitle>{uiI18n.t("couldNotLoadTheNovelList", {ns: "novelList"})}</CardTitle>
+            <CardDescription>{uiI18n.t("couldNotLoadTheProjectListPleaseTryAgain", {ns: "novelList"})}</CardDescription>
           </CardHeader>
           <CardContent>
-            <Button onClick={() => void novelListQuery.refetch()}>重新加载</Button>
+            <Button onClick={() => void novelListQuery.refetch()}>{uiI18n.t("reload", {ns: "novelList"})}</Button>
           </CardContent>
         </Card>
       ) : novels.length === 0 ? (
-        <NovelListEmptyState hasAnyNovel={allNovels.length > 0} />
+        <NovelListEmptyState
+          filtered={Boolean(effectiveSearch) || status !== "all" || writingMode !== "all" || effectiveNarrativeForm !== "all"}
+          onClearFilters={() => {
+            setSearchInput("");
+            setSearch("");
+            setStatus("all");
+            setWritingMode("all");
+            setNarrativeForm("all");
+          }}
+        />
       ) : (
         <>
           {view === "shelf" ? (
             <div className="space-y-7">
               {continueNovels.length > 0 ? (
                 <section className="space-y-3">
-                  <h2 className="text-lg font-semibold">继续创作</h2>
+                  <h2 className="text-lg font-semibold">{uiI18n.t("continueWriting", {ns: "novelList"})}</h2>
                   <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-4">
                     {continueNovels.map((novel) => (
-                      <NovelContinueCard key={`continue-${novel.id}`} novel={novel} onManageCover={setCoverNovelId} onDelete={handleDelete} />
+                      <NovelContinueCard key={`continue-${novel.id}`} novel={novel} onManageCover={demo ? undefined : setCoverNovelId} onDownload={setExportNovel} onDelete={handleDelete} />
                     ))}
                   </div>
                 </section>
               ) : null}
               <section className="space-y-3">
-                <h2 className="text-lg font-semibold">我的作品</h2>
+                <h2 className="text-lg font-semibold">{uiI18n.t("myWorks", {ns: "novelList"})}</h2>
                 <div className="grid w-full grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-4">
                   {novels.filter((novel) => !continueNovels.some((item) => item.id === novel.id)).map((novel) => (
-                    <NovelShelfCard key={novel.id} novel={novel} onManageCover={setCoverNovelId} onDownload={setExportNovel} onDelete={handleDelete} />
+                    <NovelShelfCard key={novel.id} novel={novel} onManageCover={demo ? undefined : setCoverNovelId} onDownload={setExportNovel} onDelete={handleDelete} />
                   ))}
                 </div>
               </section>
@@ -380,12 +413,18 @@ export default function NovelList() {
       )}
 
       <Dialog open={Boolean(exportNovel)} onOpenChange={(open) => { if (!open) setExportNovel(null); }}>
-        <AppDialogContent title="导出作品" description={`选择《${exportNovel?.novelTitle ?? ""}》的下载格式。`} className="max-w-md">
+        <AppDialogContent title={uiI18n.t("exportWork", {ns: "novelList"})} description={uiI18n.t("chooseADownloadFormatFor", {ns: "novelList", value1: uiTextValue((exportNovel?.novelTitle ?? ""), "template")})} className="max-w-md">
+          <div className="mb-4 space-y-2 border-b pb-4">
+            <Button disabled={downloadDraftMutation.isPending} onClick={() => { if (exportNovel) downloadDraftMutation.mutate(exportNovel); }}>
+              {downloadDraftMutation.isPending ? uiI18n.t("preparingSavedDraft", {ns: "novelList"}) : uiI18n.t("downloadSavedDraft", {ns: "novelList"})}
+            </Button>
+            <p className="text-sm leading-6 text-muted-foreground">{uiI18n.t("savedDraftNoAi", {ns: "novelList"})}</p>
+          </div>
           <div className="flex flex-wrap gap-2">
-            {([ ["txt", "TXT 正文"], ["zip", "分章 ZIP"], ["markdown", "Markdown"], ["json", "JSON"] ] as const).map(([format, label]) => (
+            {([ ["txt", uiI18n.t("presentation.txtManuscript", {ns: "novelList"})], ["zip", uiI18n.t("presentation.zipByChapter", {ns: "novelList"})], ["markdown", "Markdown"], ["json", "JSON"] ] as const).map(([format, label]) => (
               <Button key={format} variant="outline" disabled={downloadNovelMutation.isPending}
                 onClick={() => { if (exportNovel) downloadNovelMutation.mutate({ ...exportNovel, format }); }}>
-                {downloadNovelMutation.isPending && downloadNovelMutation.variables.format === format ? "导出中..." : label}
+                {downloadNovelMutation.isPending && downloadNovelMutation.variables.format === format ? uiI18n.t("exporting2", {ns: "novelList"}) : label}
               </Button>
             ))}
           </div>
@@ -419,29 +458,25 @@ export default function NovelList() {
       >
         <AppDialogContent
           className="max-w-2xl"
-          title="AI 驾驶舱"
+          title={uiI18n.t("aiCockpit", {ns: "novelList"})}
           description={
             selectedCockpitNovel?.title
-              ? `查看《${selectedCockpitNovel.title}》的 AI 推进状态和下一步动作。`
-              : "查看这本书的 AI 推进状态和下一步动作。"
+              ? uiI18n.t("viewAiProgressAndNextStepsFor", {ns: "novelList", title: uiTextValue((selectedCockpitNovel.title), "template")})
+              : uiI18n.t("viewAiProgressAndNextStepsForThisNovel", {ns: "novelList"})
           }
         >
           {cockpitProjectionQuery.isPending ? (
-            <div className="rounded-lg border p-3 text-sm text-muted-foreground">
-              读取这本书的 AI 状态...
-            </div>
+            <div className="rounded-lg border p-3 text-sm text-muted-foreground">{uiI18n.t("loadingAiStatusForThisNovel", {ns: "novelList"})}</div>
           ) : cockpitProjectionQuery.isError ? (
             <div className="rounded-lg border p-3">
-              <div className="text-sm text-muted-foreground">无法读取这本书的 AI 状态，请稍后重试。</div>
+              <div className="text-sm text-muted-foreground">{uiI18n.t("couldNotLoadAiStatusForThisNovelPlease", {ns: "novelList"})}</div>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 className="mt-3"
                 onClick={() => void cockpitProjectionQuery.refetch()}
-              >
-                重新读取
-              </Button>
+              >{uiI18n.t("reload2", {ns: "novelList"})}</Button>
             </div>
           ) : cockpitProjection ? (
             <AICockpit
@@ -455,7 +490,7 @@ export default function NovelList() {
               }}
             />
           ) : (
-            <AICockpit fallbackSummary="这本书没有需要处理的 AI 自动推进任务。" />
+            <AICockpit fallbackSummary={uiI18n.t("presentation.thisNovelHasNoAiExecutionTaskNeedingAttention", {ns: "novelList"})} />
           )}
         </AppDialogContent>
       </Dialog>

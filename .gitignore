@@ -28,6 +28,8 @@ server/src/prisma/dev.db-journal
 .histyory/
 .logs/
 .tmp/
+demo/.state/
+demo/.build/
 .codegraph/
 .trae/
 server/.tmp/

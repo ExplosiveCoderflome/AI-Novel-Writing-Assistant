@@ -1,0 +1,15 @@
+export default {
+  "styleCheckResults": "写法检查结果",
+  "expressionRiskScore": "表达风险参考分：{{riskScore}}",
+  "styleReminder": "写法提醒",
+  "locallyEditable": "可局部修订",
+  "suggestionsOnly": "仅提供建议",
+  "suggestionLabel": "建议：{{suggestion}}",
+  "aiDraftRevisionPlan": "先让 AI 拟修改方案，确认后再调整剧情。",
+  "noExpressionIssues": "未发现需要修订的表达问题，可以保留原稿。",
+  "keepOriginal": "保留原稿",
+  "localRevisionPreview": "局部修订预览",
+  "noSafeReplacements": "没有需要安全替换的表达，原文保持不变。",
+  "compareToneActionsInfo": "比较人物口吻、动作和信息，再采用需要的修改。",
+  "verifyPreviewWithSettings": "请结合本书的人物与设定核对预览。",
+} as const;

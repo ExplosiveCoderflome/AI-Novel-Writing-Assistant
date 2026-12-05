@@ -1,3 +1,5 @@
+import {flowStageText} from "./presentation";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useCallback, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, LibraryBig } from "lucide-react";
 import { BookOverview } from "./BookOverview";
@@ -10,6 +12,7 @@ import type { OpenCatalog } from "./PromptText";
 import "./creationFlow.css";
 
 export default function CreationFlow({ onOpenCatalog }: { onOpenCatalog: OpenCatalog }) {
+  useUiTranslation("promptWorkbench");
   const [atlas, setAtlas] = useState<AtlasLocation | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   function openAtlas(location: AtlasLocation) {
@@ -27,6 +30,7 @@ export default function CreationFlow({ onOpenCatalog }: { onOpenCatalog: OpenCat
 }
 
 function LongBookFlow({ onOpenCatalog, openAtlas }: { onOpenCatalog: OpenCatalog; openAtlas: (location: AtlasLocation) => void }) {
+  useUiTranslation("promptWorkbench");
   const [stage, setStage] = useState<FlowStage | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
@@ -51,27 +55,27 @@ function LongBookFlow({ onOpenCatalog, openAtlas }: { onOpenCatalog: OpenCatalog
   const { step, next } = locateFlowStep(selectedId) ?? {};
 
   return <section className={`creation-flow ${step ? "has-reader" : ""} ${focused ? "reader-focused" : ""}`} data-stage={stage.id}>
-    <nav className="flow-itinerary" aria-label="创作阶段">
-      <button type="button" className="itinerary-home" onClick={() => openStage(null)}><LibraryBig size={16} />全书总览</button>
+    <nav className="flow-itinerary" aria-label={uiI18n.t("flowWritingStages", {ns: "promptWorkbench"})}>
+      <button type="button" className="itinerary-home" onClick={() => openStage(null)}><LibraryBig size={16} />{uiI18n.t("flowNovelOverview", {ns: "promptWorkbench"})}</button>
       <div>{stages.map((item, i) => <button key={item.id} type="button" data-stage={item.id}
         aria-current={item === stage ? "step" : undefined} onClick={() => openStage(item)}>
-        <span>{String(i + 1).padStart(2, "0")}</span>{item.title}</button>)}</div>
+        <span>{String(i + 1).padStart(2, "0")}</span>{flowStageText(item)}</button>)}</div>
     </nav>
     <div className="flow-spread">
-      <section className="flow-map-pane" aria-label="阶段流程图">
+      <section className="flow-map-pane" aria-label={uiI18n.t("flowStageFlowchart", {ns: "promptWorkbench"})}>
         <header className="flow-map-heading"><span className="stage-folio" aria-hidden>{String(index + 1).padStart(2, "0")}</span>
-          <div><h2 ref={heading} tabIndex={-1}>{stage.title}</h2><p>{stage.description}</p></div>
-          <button type="button" className="stage-map-related" onClick={() => openAtlas({ scope: stage.id })}>阶段提示词<ArrowUpRight size={14} /></button>
+          <div><h2 ref={heading} tabIndex={-1}>{flowStageText(stage)}</h2><p>{flowStageText(stage,"description")}</p></div>
+          <button type="button" className="stage-map-related" onClick={() => openAtlas({ scope: stage.id })}>{uiI18n.t("flowStagePrompts", {ns: "promptWorkbench"})}<ArrowUpRight size={14} /></button>
         </header>
         <FlowCanvas stage={stage} current={selectedId ?? undefined} select={select} jump={go} />
         <footer className="flow-page-turn">
-          <button type="button" onClick={() => openStage(stages[index - 1] ?? null)}><ChevronLeft size={14} />{stages[index - 1]?.title ?? "全书总览"}</button>
+          <button type="button" onClick={() => openStage(stages[index - 1] ?? null)}><ChevronLeft size={14} />{(stages[index - 1] ? flowStageText(stages[index - 1]) : undefined) ?? uiI18n.t("flowNovelOverview", {ns: "promptWorkbench"})}</button>
           <span className="stage-counter">{String(index + 1).padStart(2, "0")} / 05</span>
           <button type="button" onClick={() => openStage(stages[index + 1] ?? null)}>
-            {stages[index + 1]?.title ?? "全书总览"}{index === 4 ? <ArrowLeft size={14} /> : <ArrowRight size={14} />}</button>
+            {(stages[index + 1] ? flowStageText(stages[index + 1]) : undefined) ?? uiI18n.t("flowNovelOverview", {ns: "promptWorkbench"})}{index === 4 ? <ArrowLeft size={14} /> : <ArrowRight size={14} />}</button>
         </footer>
       </section>
-      {step && <PromptReader key={step.id} step={step} stageTitle={stage.title} next={next} go={go}
+      {step && <PromptReader key={step.id} step={step} stageTitle={flowStageText(stage)} next={next} go={go}
         openRelated={() => openAtlas(relatedAtlasLocation(stage.id, step.id))}
         onOpenCatalog={onOpenCatalog} focused={focused} toggleFocus={() => setFocused(value => !value)} backToMap={closeReader} />}
     </div>

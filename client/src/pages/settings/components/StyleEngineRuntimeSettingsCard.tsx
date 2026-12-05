@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { feedbackFromResponse, i18n as uiI18n, presentUiFeedback, useTranslation as useUiTranslation, type UiFeedback } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
@@ -27,9 +29,10 @@ function clampMinutes(value: number, min: number, max: number): number {
 }
 
 export default function StyleEngineRuntimeSettingsCard() {
+  const { t } = useUiTranslation("settingsPages");
   const queryClient = useQueryClient();
   const [timeoutMinutes, setTimeoutMinutes] = useState("10");
-  const [feedback, setFeedback] = useState("");
+  const [feedback, setFeedback] = useState<UiFeedback>("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const settingsQuery = useQuery({
@@ -57,11 +60,11 @@ export default function StyleEngineRuntimeSettingsCard() {
         styleExtractionTimeoutMs: minutes * MS_PER_MINUTE,
       }),
     onSuccess: async (response) => {
-      setFeedback(response.message ?? "写法引擎运行设置保存成功。");
+      setFeedback(feedbackFromResponse(response, { key: "settingsPages:completion.styleSaved" }));
       await queryClient.invalidateQueries({ queryKey: queryKeys.settings.styleEngineRuntime });
     },
     onError: (error) => {
-      setFeedback(error instanceof Error ? error.message : "写法引擎运行设置保存失败。");
+      setFeedback(error instanceof Error ? error : { key: "settingsPages:completion.styleSaveFailed" });
     },
   });
 
@@ -71,19 +74,22 @@ export default function StyleEngineRuntimeSettingsCard() {
     && parsedMinutes <= limits.maxMinutes;
   const modeOptions = [
     {
-      label: "快速检测",
+      id: "quick",
+      label: t("completion.styleQuick"),
       value: limits.minMinutes,
-      description: "适合短文本或快速确认样本文风是否可提取。",
+      description: t("completion.styleQuickHint"),
     },
     {
-      label: "稳定推荐",
+      id: "recommended",
+      label: t("completion.styleRecommended"),
       value: clampMinutes(limits.defaultMinutes, limits.minMinutes, limits.maxMinutes),
-      description: "适合大多数写法提取任务，等待时间和异常发现更均衡。",
+      description: t("completion.styleRecommendedHint"),
     },
     {
-      label: "长文提取",
+      id: "long",
+      label: t("completion.styleLong"),
       value: limits.maxMinutes,
-      description: "适合长篇原文或较慢模型，给提取过程更充足时间。",
+      description: t("completion.styleLongHint"),
     },
   ];
 
@@ -91,12 +97,10 @@ export default function StyleEngineRuntimeSettingsCard() {
     <Card className="min-w-0 overflow-hidden">
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-1">
-          <CardTitle>写法引擎运行设置</CardTitle>
-          <CardDescription className={AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}>
-            控制写法提取等待模型返回的最长时间。长篇原文提取可以适当调高，短文本保持较短更容易发现异常。
-          </CardDescription>
+          <CardTitle>{uiI18n.t("writingStyleProcessing", {ns: "settingsPages"})}</CardTitle>
+          <CardDescription className={AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}>{uiI18n.t("setHowLongStyleExtractionWaitsForAModel", {ns: "settingsPages"})}</CardDescription>
         </div>
-        <Badge variant="outline">生效值 {limits.effectiveMinutes} 分钟</Badge>
+        <Badge variant="outline"><UiText namespace="settingsPages" messageKey="effectiveTimeoutInMinutes" values={{effectiveMinutes: (limits.effectiveMinutes)}} /></Badge>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid min-w-0 gap-3 md:grid-cols-3">
@@ -104,7 +108,7 @@ export default function StyleEngineRuntimeSettingsCard() {
             const active = parsedMinutes === mode.value;
             return (
               <button
-                key={mode.label}
+                key={mode.id}
                 type="button"
                 className={cn(
                   "min-w-0 rounded-md border p-3 text-left transition-colors",
@@ -117,21 +121,19 @@ export default function StyleEngineRuntimeSettingsCard() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="font-medium">{mode.label}</div>
-                  {active ? <Badge variant="default">当前选择</Badge> : null}
+                  {active ? <Badge variant="default">{uiI18n.t("currentSelection", {ns: "settingsPages"})}</Badge> : null}
                 </div>
                 <div className={`mt-2 text-xs leading-5 text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
                   {mode.description}
                 </div>
-                <div className="mt-2 text-xs text-muted-foreground">{mode.value} 分钟</div>
+                <div className="mt-2 text-xs text-muted-foreground"><UiText namespace="settingsPages" messageKey="minutes" values={{value: (mode.value)}} /></div>
               </button>
             );
           })}
         </div>
 
         {!isValidTimeout ? (
-          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-            请输入 {limits.minMinutes}-{limits.maxMinutes} 分钟之间的整数。
-          </div>
+          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"><UiText namespace="settingsPages" messageKey="enterAWholeNumberOfMinutesBetweenAnd" values={{minMinutes: (limits.minMinutes), maxMinutes: (limits.maxMinutes)}} /></div>
         ) : null}
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -141,21 +143,20 @@ export default function StyleEngineRuntimeSettingsCard() {
             aria-expanded={advancedOpen}
             onClick={() => setAdvancedOpen((prev) => !prev)}
           >
-            高级设置
-            <ChevronDown className={cn("h-4 w-4 transition-transform duration-200", advancedOpen ? "rotate-180" : "")} />
+            {uiI18n.t("advancedSettings", {ns: "settingsPages"})}<ChevronDown className={cn("h-4 w-4 transition-transform duration-200", advancedOpen ? "rotate-180" : "")} />
           </button>
           <Button
             className="w-full sm:w-auto"
             onClick={() => saveMutation.mutate(parsedMinutes)}
             disabled={settingsQuery.isLoading || saveMutation.isPending || !isValidTimeout}
           >
-            {saveMutation.isPending ? "保存中..." : "保存设置"}
+            {saveMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "settingsPages"}) : uiI18n.t("saveSettings", {ns: "settingsPages"})}
           </Button>
         </div>
 
         {advancedOpen ? (
           <div className="space-y-2 rounded-md border bg-muted/20 p-3">
-            <div className="text-sm font-medium">写法提取超时（分钟）</div>
+            <div className="text-sm font-medium">{uiI18n.t("styleExtractionTimeoutMinutes", {ns: "settingsPages"})}</div>
             <Input
               type="number"
               min={limits.minMinutes}
@@ -167,13 +168,11 @@ export default function StyleEngineRuntimeSettingsCard() {
                 setTimeoutMinutes(event.target.value);
               }}
             />
-            <div className={`text-xs text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
-              可设置范围：{limits.minMinutes}-{limits.maxMinutes} 分钟。保存后，新提交和重试的写法提取任务会使用该等待时间。
-            </div>
+            <div className={`text-xs text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}><UiText namespace="settingsPages" messageKey="allowedMinutesNewAndRetriedStyleExtractionTasksUse" values={{minMinutes: (limits.minMinutes), maxMinutes: (limits.maxMinutes)}} /></div>
           </div>
         ) : null}
 
-        {feedback ? <div className={`text-sm text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>{feedback}</div> : null}
+        {feedback ? <div className={`text-sm text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>{presentUiFeedback(feedback)}</div> : null}
       </CardContent>
     </Card>
   );

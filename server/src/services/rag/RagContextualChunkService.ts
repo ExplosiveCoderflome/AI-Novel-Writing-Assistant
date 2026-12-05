@@ -109,7 +109,7 @@ export class RagContextualChunkService {
 
     try {
       // The runner owns context providers that consume RAG. Load it only at invocation.
-      const runner = this.promptRunner ?? (await import("../../prompting/core/promptRunner")).runStructuredPrompt;
+      const runner = this.promptRunner ?? (await import("../../prompting/core/promptRunner.js")).runStructuredPrompt;
       const result = await runner({
         asset: ragContextualChunkPrompt,
         promptInput: {

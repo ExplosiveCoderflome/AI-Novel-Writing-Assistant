@@ -1,14 +1,11 @@
+import { formatNumber, createUiMessageError } from "@/i18n";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TitleFactorySuggestion, TitleLibraryEntry } from "@ai-novel/shared/types/title";
-import {
-  AI_FREEDOM_OPTIONS,
-  EMOTION_OPTIONS,
-  PACE_OPTIONS,
-  POV_OPTIONS,
-  WRITING_MODE_OPTIONS,
-  type NovelBasicFormState,
-} from "../../novelBasicInfo.shared";
+import type { NovelBasicFormState } from "../../novelBasicInfo.shared";
+import { buildGenerationBrief } from "./generation";
 import {
   buildTitleLibraryListKey,
   createTitleLibraryEntry,
@@ -46,35 +43,14 @@ function sortSuggestions(items: TitleFactorySuggestion[]): TitleFactorySuggestio
   return [...items].sort((left, right) => right.clickRate - left.clickRate);
 }
 
-function resolveOptionLabel<T extends string>(
-  options: Array<{ value: T; label: string }>,
-  value: T,
-): string | null {
-  return options.find((item) => item.value === value)?.label ?? null;
-}
-
-function buildGenerationBrief(basicForm: NovelBasicFormState): string {
-  const lines = [
-    basicForm.description.trim() ? `作品概述：${basicForm.description.trim()}` : "",
-    basicForm.title.trim() ? `当前草拟标题：${basicForm.title.trim()}` : "",
-    `创作模式：${resolveOptionLabel(WRITING_MODE_OPTIONS, basicForm.writingMode) ?? basicForm.writingMode}`,
-    `叙事视角：${resolveOptionLabel(POV_OPTIONS, basicForm.narrativePov) ?? basicForm.narrativePov}`,
-    `节奏偏好：${resolveOptionLabel(PACE_OPTIONS, basicForm.pacePreference) ?? basicForm.pacePreference}`,
-    `情绪浓度：${resolveOptionLabel(EMOTION_OPTIONS, basicForm.emotionIntensity) ?? basicForm.emotionIntensity}`,
-    `AI 自由度：${resolveOptionLabel(AI_FREEDOM_OPTIONS, basicForm.aiFreedom) ?? basicForm.aiFreedom}`,
-    basicForm.styleTone.trim() ? `文风关键词：${basicForm.styleTone.trim()}` : "",
-  ].filter(Boolean);
-  return lines.join("\n");
-}
-
 function renderLibraryDescription(entry: TitleLibraryEntry): string {
   if (entry.description?.trim()) {
     return truncateText(entry.description, 100);
   }
   if (entry.keywords?.trim()) {
-    return `关键词：${truncateText(entry.keywords, 80)}`;
+    return uiI18n.t("presentation.keywords", {ns:"novelTitleWorkshop",keywords:truncateText(entry.keywords,80)});
   }
-  return "标题库候选，可直接写入当前创建表单。";
+  return uiI18n.t("presentation.aSavedTitleYouCanUseInTheCreation", {ns: "novelTitleWorkshop"});
 }
 
 function joinKeywords(...values: Array<string | null | undefined>): string | null {
@@ -90,6 +66,7 @@ export default function NovelCreateTitleQuickFill({
   basicForm,
   onApplyTitle,
 }: NovelCreateTitleQuickFillProps) {
+  useUiTranslation("novelTitleWorkshop");
   const llm = useLLMStore();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -132,9 +109,10 @@ export default function NovelCreateTitleQuickFill({
   const generateMutation = useMutation({
     mutationFn: async () => {
       if (!hasGenerationContext) {
-        throw new Error("请先填写一句标题简报，或补一个参考标题后再生成。");
+        throw createUiMessageError({key:"novelTitleWorkshop:presentation.briefRequired"});
       }
       const response = await generateTitleIdeas({
+        writingLanguage: basicForm.writingLanguage,
         mode: generationMode,
         brief: resolvedBrief || undefined,
         referenceTitle: referenceTitle.trim() || undefined,
@@ -150,7 +128,7 @@ export default function NovelCreateTitleQuickFill({
     onSuccess: (rows) => {
       const next = sortSuggestions(rows);
       setSuggestions(next);
-      toast.success(`已生成 ${next.length} 个标题候选。`);
+      toast.success(uiI18n.t("presentation.generatedTitles", {ns:"novelTitleWorkshop",count:next.length,quantity:formatNumber(next.length)}));
     },
   });
 
@@ -164,36 +142,32 @@ export default function NovelCreateTitleQuickFill({
     }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.titles.all });
-      toast.success("标题已加入标题库。");
+      toast.success(uiI18n.t("presentation.titleAddedToTheLibrary", {ns: "novelTitleWorkshop"}));
     },
   });
 
   const handleApplyTitle = (title: string, source: "generated" | "library") => {
     onApplyTitle(title);
     setOpen(false);
-    toast.success(source === "generated" ? "标题候选已写入创建表单。" : "标题库标题已写入创建表单。");
+    toast.success(source === "generated" ? uiI18n.t("presentation.titleIdeaAddedToTheCreationForm", {ns: "novelTitleWorkshop"}) : uiI18n.t("presentation.savedTitleAddedToTheCreationForm", {ns: "novelTitleWorkshop"}));
   };
 
   const handleCopySuggestion = async (suggestion: TitleFactorySuggestion) => {
     await navigator.clipboard.writeText(suggestion.title);
-    toast.success("标题已复制到剪贴板。");
+    toast.success(uiI18n.t("presentation.titleCopiedToTheClipboard", {ns: "novelTitleWorkshop"}));
   };
 
   return (
     <>
       <div className="flex items-center justify-end">
-        <AiButton type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
-          标题快速选填
-        </AiButton>
+        <AiButton type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>{uiI18n.t("quickTitleSelection", {ns: "novelTitleWorkshop"})}</AiButton>
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[85vh] max-w-5xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>标题快速选填</DialogTitle>
-            <DialogDescription>
-              不做绑定关系，只是帮你更快把标题写进创建表单。可以直接生成候选，也可以从标题库挑一个回填。
-            </DialogDescription>
+            <DialogTitle>{uiI18n.t("quickTitleSelection", {ns: "novelTitleWorkshop"})}</DialogTitle>
+            <DialogDescription>{uiI18n.t("generateTitleIdeasOrChooseASavedTitleTo", {ns: "novelTitleWorkshop"})}</DialogDescription>
           </DialogHeader>
 
           <Tabs
@@ -202,15 +176,13 @@ export default function NovelCreateTitleQuickFill({
             className="space-y-4"
           >
             <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="generate">快速生成</TabsTrigger>
-              <TabsTrigger value="library">标题库选择</TabsTrigger>
+              <TabsTrigger value="generate">{uiI18n.t("quickGeneration", {ns: "novelTitleWorkshop"})}</TabsTrigger>
+              <TabsTrigger value="library">{uiI18n.t("chooseFromLibrary", {ns: "novelTitleWorkshop"})}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="generate" className="space-y-4">
               <div className="space-y-4">
-                <div className="text-xs leading-6 text-muted-foreground">
-                  会优先读取当前创建页里已经填写的简介、题材、文风、节奏和叙事视角。你也可以在下面临时补充一句简报，不用先回到表单里填写。
-                </div>
+                <div className="text-xs leading-6 text-muted-foreground">{uiI18n.t("usesTheDescriptionGenreStylePacingAndPointOf", {ns: "novelTitleWorkshop"})}</div>
                 <div>
                   <LLMSelector />
                 </div>
@@ -220,19 +192,15 @@ export default function NovelCreateTitleQuickFill({
                     <label
                       htmlFor="novel-create-title-quick-brief"
                       className="text-sm font-medium text-foreground"
-                    >
-                      补充标题简报
-                    </label>
+                    >{uiI18n.t("additionalTitleBrief", {ns: "novelTitleWorkshop"})}</label>
                     <textarea
                       id="novel-create-title-quick-brief"
                       className="min-h-[132px] w-full rounded-md border bg-background px-3 py-2 text-sm outline-none transition focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
                       value={manualBrief}
                       onChange={(event) => setManualBrief(event.target.value)}
-                      placeholder="例如：末世废土里，一个被流放的维修师意外掌握古代机甲核心，想要标题更有硬核设定感和命运感。"
+                      placeholder={uiI18n.t("forExampleAnExiledMechanicDiscoversAnAncientMech", {ns: "novelTitleWorkshop"})}
                     />
-                    <div className="text-xs leading-6 text-muted-foreground">
-                      这里只影响这一次生成，不会自动回写到小说创建表单。
-                    </div>
+                    <div className="text-xs leading-6 text-muted-foreground">{uiI18n.t("appliesOnlyToThisGenerationTheCreationFormIs", {ns: "novelTitleWorkshop"})}</div>
                   </div>
 
                   <div className="space-y-3">
@@ -240,34 +208,32 @@ export default function NovelCreateTitleQuickFill({
                       <label
                         htmlFor="novel-create-title-reference"
                         className="text-sm font-medium text-foreground"
-                      >
-                        参考标题
-                      </label>
+                      >{uiI18n.t("referenceTitle", {ns: "novelTitleWorkshop"})}</label>
                       <Input
                         id="novel-create-title-reference"
                         value={referenceTitle}
                         onChange={(event) => setReferenceTitle(event.target.value)}
-                        placeholder="可选，填了会按参考改编式生成"
+                        placeholder={uiI18n.t("optionalEnterATitleToGuideTheAdaptation", {ns: "novelTitleWorkshop"})}
                       />
                     </div>
                     <div className="text-xs leading-6 text-muted-foreground">
                       {referenceTitle.trim()
-                        ? "当前会参考你输入的标题节奏和命名结构，再结合这本小说的信息重新产出候选。"
-                        : "留空时会按简报直接生成。如果你心里已经有一个风格方向，可以在这里填参考标题。"}
+                        ? uiI18n.t("usesTheReferenceTitleSRhythmAndNamingStructure", {ns: "novelTitleWorkshop"})
+                        : uiI18n.t("leaveBlankToGenerateFromTheBriefOrEnter", {ns: "novelTitleWorkshop"})}
                     </div>
                   </div>
                 </div>
 
                 <div className="border-l border-border/60 pl-3">
-                  <div className="text-xs font-medium text-foreground">当前已自动读取的创建页信息</div>
+                  <div className="text-xs font-medium text-foreground">{uiI18n.t("informationFromTheCreationForm", {ns: "novelTitleWorkshop"})}</div>
                   <div className="mt-2 whitespace-pre-wrap text-xs leading-6 text-muted-foreground">
-                    {autoBrief || "创建页里暂时还没有足够的信息。你可以直接在上面的“补充标题简报”里写一句题材、卖点或冲突再生成。"}
+                    {autoBrief || uiI18n.t("addAGenreSellingPointOrConflictInThe", {ns: "novelTitleWorkshop"})}
                   </div>
                 </div>
 
                 <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
                   <label className="space-y-2 text-sm">
-                    <span className="font-medium text-foreground">生成数量</span>
+                    <span className="font-medium text-foreground">{uiI18n.t("numberOfIdeas", {ns: "novelTitleWorkshop"})}</span>
                     <Input
                       type="number"
                       min={3}
@@ -283,55 +249,46 @@ export default function NovelCreateTitleQuickFill({
                     onClick={() => generateMutation.mutate()}
                     disabled={generateMutation.isPending || !hasGenerationContext}
                   >
-                    {generateMutation.isPending ? "生成中..." : "生成标题候选"}
+                    {generateMutation.isPending ? uiI18n.t("generatingStatus_51d362", {ns: "novelTitleWorkshop"}) : uiI18n.t("generateTitleIdeas", {ns: "novelTitleWorkshop"})}
                   </AiButton>
                 </div>
 
                 {!hasGenerationContext ? (
-                  <div className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800">
-                    至少先补一句标题简报，或填写一个参考标题；如果创建页里已经有简介、类型或文风，也会自动参与生成。
-                  </div>
+                  <div className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800">{uiI18n.t("addATitleBriefOrReferenceTitleTheDescription", {ns: "novelTitleWorkshop"})}</div>
                 ) : null}
               </div>
 
               <TitleSuggestionList
                 suggestions={suggestions}
                 selectedTitle={basicForm.title}
-                primaryActionLabel="填入标题"
+                primaryActionLabel={uiI18n.t("presentation.useTitle", {ns: "novelTitleWorkshop"})}
+                primaryActionKind="custom"
                 onPrimaryAction={(suggestion) => handleApplyTitle(suggestion.title, "generated")}
                 onCopy={handleCopySuggestion}
                 onSave={(suggestion) => saveMutation.mutate(suggestion)}
                 savingTitle={saveMutation.isPending ? saveMutation.variables?.title ?? "" : ""}
-                emptyMessage="可以直接在上面的补充标题简报里写一句题材或卖点，再点一次生成，结果会直接作为创建页的标题候选。"
+                emptyMessage={uiI18n.t("presentation.enterAGenreOrSellingPointInTheAdditional", {ns: "novelTitleWorkshop"})}
               />
             </TabsContent>
 
             <TabsContent value="library" className="space-y-4">
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                 <div className="space-y-1">
-                  <div className="text-sm font-medium text-foreground">从标题库快速选用</div>
-                  <div className="text-xs leading-6 text-muted-foreground">
-                    默认按点击率排序
-                    {basicForm.genreId ? "，并按当前题材基底过滤" : ""}
-                    。
-                  </div>
+                  <div className="text-sm font-medium text-foreground">{uiI18n.t("chooseASavedTitle", {ns: "novelTitleWorkshop"})}</div>
+                  <div className="text-xs leading-6 text-muted-foreground"><>{uiI18n.t(basicForm.genreId ? "presentation.sortedByGenre" : "presentation.sortedByClickRate", {ns:"novelTitleWorkshop"})}</></div>
                 </div>
                 <Input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="搜索标题关键词"
+                  placeholder={uiI18n.t("searchTitleKeywords", {ns: "novelTitleWorkshop"})}
                   className="md:max-w-xs"
                 />
               </div>
 
               {libraryQuery.isLoading ? (
-                <div className="py-8 text-center text-sm text-muted-foreground">
-                  标题库加载中...
-                </div>
+                <div className="py-8 text-center text-sm text-muted-foreground">{uiI18n.t("loadingTitleLibrary", {ns: "novelTitleWorkshop"})}</div>
               ) : (libraryQuery.data?.data?.items ?? []).length === 0 ? (
-                <div className="py-8 text-center text-sm text-muted-foreground">
-                  当前条件下还没有可用标题。可以切到“快速生成”先产出一批候选。
-                </div>
+                <div className="py-8 text-center text-sm text-muted-foreground">{uiI18n.t("noTitlesMatchTheseFiltersSwitchToQuickGeneration", {ns: "novelTitleWorkshop"})}</div>
               ) : (
                 <div className="divide-y divide-border/60">
                   {(libraryQuery.data?.data?.items ?? []).map((entry) => {
@@ -347,15 +304,13 @@ export default function NovelCreateTitleQuickFill({
                           <div className="space-y-2">
                             <div className="flex flex-wrap items-center gap-2">
                               {typeof entry.clickRate === "number" ? (
-                                <Badge className={getClickRateBadgeClass(entry.clickRate)}>
-                                  预估 {entry.clickRate}
-                                </Badge>
+                                <Badge className={getClickRateBadgeClass(entry.clickRate)}><UiText namespace="novelTitleWorkshop" messageKey="estimated" values={{clickRate: formatNumber(entry.clickRate)}} /></Badge>
                               ) : null}
                               {typeof entry.usedCount === "number" ? (
-                                <Badge variant="secondary">已用 {entry.usedCount}</Badge>
+                                <Badge variant="secondary"><>{uiI18n.t("presentation.useCount", {ns:"novelTitleWorkshop",count:entry.usedCount,quantity:formatNumber(entry.usedCount)})}</></Badge>
                               ) : null}
                               {entry.genre?.name ? <Badge variant="outline">{entry.genre.name}</Badge> : null}
-                              {isSelected ? <Badge variant="outline">当前选中</Badge> : null}
+                              {isSelected ? <Badge variant="outline">{uiI18n.t("selected", {ns: "novelTitleWorkshop"})}</Badge> : null}
                             </div>
                             <div className="text-lg font-semibold text-foreground">{entry.title}</div>
                             <div className="text-sm leading-6 text-muted-foreground">
@@ -364,9 +319,7 @@ export default function NovelCreateTitleQuickFill({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
-                            <Button type="button" size="sm" onClick={() => handleApplyTitle(entry.title, "library")}>
-                              填入标题
-                            </Button>
+                            <Button type="button" size="sm" onClick={() => handleApplyTitle(entry.title, "library")}>{uiI18n.t("useTitle", {ns: "novelTitleWorkshop"})}</Button>
                           </div>
                         </div>
                       </div>

@@ -1,4 +1,5 @@
 import type { DesktopUpdaterSnapshot } from "@/lib/desktop";
+import { i18n } from "@/i18n";
 
 export function formatDesktopVersion(version: string): string {
   const trimmed = version.trim();
@@ -11,21 +12,21 @@ export function formatDesktopVersion(version: string): string {
 export function getDesktopUpdaterStatusLabel(status: DesktopUpdaterSnapshot["status"]): string {
   switch (status) {
     case "disabled":
-      return "暂不可用";
+      return i18n.t("presentation.updaterStates.disabled", {ns:"layout"});
     case "idle":
-      return "等待检查";
+      return i18n.t("presentation.updaterStates.idle", {ns:"layout"});
     case "checking":
-      return "正在检查";
+      return i18n.t("presentation.updaterStates.checking", {ns:"layout"});
     case "update-available":
-      return "发现新版本";
+      return i18n.t("presentation.updaterStates.update-available", {ns:"layout"});
     case "downloading":
-      return "正在下载";
+      return i18n.t("presentation.updaterStates.downloading", {ns:"layout"});
     case "downloaded":
-      return "等待重启安装";
+      return i18n.t("presentation.updaterStates.downloaded", {ns:"layout"});
     case "not-available":
-      return "版本较新";
+      return i18n.t("presentation.updaterStates.not-available", {ns:"layout"});
     case "error":
-      return "检查失败";
+      return i18n.t("presentation.updaterStates.error", {ns:"layout"});
     default:
       return status;
   }
@@ -34,44 +35,54 @@ export function getDesktopUpdaterStatusLabel(status: DesktopUpdaterSnapshot["sta
 export function getDesktopUpdaterHint(updater: DesktopUpdaterSnapshot): string {
   if (!updater.isSupported) {
     if (updater.isPortable) {
-      return "便携版需要下载新版安装包后手动替换，现有创作数据不会受到影响。";
+      return i18n.t("presentation.updaterHints.portable", {ns:"layout"});
     }
     if (!updater.isPackaged) {
-      return "开发环境不会下载安装包，正式安装版可在这里检查和安装更新。";
+      return i18n.t("presentation.updaterHints.development", {ns:"layout"});
     }
-    return "此安装包暂时无法连接版本更新服务。";
+    return i18n.t("presentation.updaterHints.unavailable", {ns:"layout"});
   }
 
   switch (updater.status) {
     case "idle":
-      return "可随时检查桌面版更新。发现新版本后，由你确认下载和重启安装。";
+      return i18n.t("presentation.updaterHints.idle", {ns:"layout"});
     case "checking":
-      return "正在连接版本更新服务，请稍候。";
+      return i18n.t("presentation.updaterHints.checking", {ns:"layout"});
     case "update-available":
-      return `${formatDesktopVersion(updater.availableVersion ?? "新版本")} 可用，下载期间可以继续使用应用。`;
+      return i18n.t("presentation.updaterHints.available", {ns:"layout", version:updater.availableVersion ? formatDesktopVersion(updater.availableVersion) : i18n.t("newVersion", {ns:"desktop"})});
     case "downloading":
-      return "更新包正在后台下载，请保持应用打开。";
+      return i18n.t("presentation.updaterHints.downloading", {ns:"layout"});
     case "downloaded":
-      return "更新包准备完成。重启应用后会自动安装，未保存的输入请先保存。";
+      return i18n.t("presentation.updaterHints.downloaded", {ns:"layout"});
     case "not-available":
-      return "当前安装包符合此更新通道的最新版本。";
+      return i18n.t("presentation.updaterHints.current", {ns:"layout"});
     case "error":
-      return "未能完成版本检查，请确认网络连接后重试。";
+      return i18n.t("presentation.updaterHints.error", {ns:"layout"});
     default:
-      return "可在这里查看桌面版版本状态。";
+      return i18n.t("presentation.updaterHints.default", {ns:"layout"});
   }
 }
 
 export function getDesktopInstallModeLabel(updater: DesktopUpdaterSnapshot): string {
   if (updater.isPortable) {
-    return "便携版";
+    return i18n.t("presentation.installModes.portable", {ns:"layout"});
   }
   if (!updater.isPackaged) {
-    return "开发环境";
+    return i18n.t("presentation.installModes.development", {ns:"layout"});
   }
-  return "安装版";
+  return i18n.t("presentation.installModes.installed", {ns:"layout"});
 }
 
 export function getDesktopChannelLabel(channel: string): string {
-  return channel === "beta" ? "测试通道" : channel === "latest" ? "稳定通道" : `${channel} 通道`;
+  return channel === "beta" ? i18n.t("presentation.channels.beta", {ns:"layout"}) : channel === "latest" ? i18n.t("presentation.channels.latest", {ns:"layout"}) : i18n.t("presentation.channels.other", {ns:"layout",channel});
+}
+
+export function getDesktopUpdateBadgeLabel(updater: DesktopUpdaterSnapshot, currentVersion: string): string {
+  switch(updater.status) {
+    case "downloaded": return i18n.t("presentation.badge.restart", {ns:"layout"});
+    case "update-available": return i18n.t("presentation.badge.available", {ns:"layout"});
+    case "downloading": return i18n.t("presentation.badge.downloading", {ns:"layout",percent:Math.round(updater.progressPercent ?? 0)});
+    case "checking": return i18n.t("presentation.badge.checking", {ns:"layout"});
+    default: return currentVersion;
+  }
 }

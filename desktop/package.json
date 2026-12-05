@@ -1,6 +1,6 @@
 {
   "name": "@ai-novel/desktop",
-  "version": "0.8.14",
+  "version": "0.9.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "author": "Biz Studio",
@@ -13,8 +13,8 @@
   "scripts": {
     "prepare:runtime": "node scripts/ensure-electron-runtime.cjs --install",
     "verify:runtime": "node scripts/ensure-electron-runtime.cjs",
-    "build": "node ../node_modules/typescript-legacy/bin/tsc -p tsconfig.json",
-    "typecheck": "node ../node_modules/typescript-legacy/bin/tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "pnpm run prepare:runtime && pnpm run build && electron dist/main.js",
     "start": "pnpm run prepare:runtime && electron dist/main.js"
   },

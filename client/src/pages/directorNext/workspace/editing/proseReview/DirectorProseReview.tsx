@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { proseParagraphs, type BatchProseReview } from "@ai-novel/shared/types/director/proseReview/discussion";
@@ -30,6 +32,7 @@ export function DirectorProseReview({
   onClose,
   onConfirmed,
 }: Props) {
+  useUiTranslation("directorNext");
   const queries = useQueryClient();
   const [opened] = useState(() =>
     chapters.map((chapter) => ({ chapter, hash: hashes[chapter.id], form: proseParagraphs(chapter.content!) })),
@@ -101,7 +104,7 @@ export function DirectorProseReview({
       else onClose();
     }
   }
-  const nextLabel = next && (next.from === next.to ? `第 ${next.from} 章` : `第 ${next.from}–${next.to} 章`);
+  const nextLabel = next && (next.from === next.to ? uiI18n.t("proseChapter68d33e", {ns:"directorNext", from:next.from}) : uiI18n.t("proseChapters", {ns:"directorNext", from:next.from,to:next.to}));
   return (
     <Dialog
       open
@@ -110,33 +113,25 @@ export function DirectorProseReview({
       }}
     >
       <AppDialogContent
-        title="讨论与确认本批正文"
-        description="选一章阅读和讨论。采纳的段落会显示在正文中，可以切换章节后一起确认。"
+        title={uiI18n.t("proseDiscussAndConfirmThisManuscriptBatch", {ns: "directorNext"})}
+        description={uiI18n.t("proseChooseAChapterToReadAndDiscussAccepted", {ns: "directorNext"})}
         className="lg:h-[min(48rem,90dvh)] lg:max-w-6xl"
         bodyClassName="grid gap-5 lg:grid-cols-2 lg:overflow-hidden"
         footer={
           discard ? (
             <>
-              <span className="mr-auto text-sm">放弃本次编辑稿？</span>
-              <Button variant="ghost" onClick={() => setDiscard(false)}>
-                继续核对
-              </Button>
-              <Button variant="outline" onClick={onClose}>
-                放弃并关闭
-              </Button>
+              <span className="mr-auto text-sm">{uiI18n.t("proseDiscardTheseEdits", {ns: "directorNext"})}</span>
+              <Button variant="ghost" onClick={() => setDiscard(false)}>{uiI18n.t("finalReviewContinue", {ns: "directorNext"})}</Button>
+              <Button variant="outline" onClick={onClose}>{uiI18n.t("finalReviewDiscardClose", {ns: "directorNext"})}</Button>
             </>
           ) : (
             <>
-              <Button variant="ghost" disabled={busy} onClick={close}>
-                返回
-              </Button>
+              <Button variant="ghost" disabled={busy} onClick={close}>{uiI18n.t("finalReviewBack", {ns: "directorNext"})}</Button>
               {next && (
-                <Button variant="outline" disabled={busy || needsCharacters} onClick={() => mutation.mutate(false)}>
-                  只确认本批
-                </Button>
+                <Button variant="outline" disabled={busy || needsCharacters} onClick={() => mutation.mutate(false)}>{uiI18n.t("proseConfirmThisBatchOnly", {ns: "directorNext"})}</Button>
               )}
               <Button disabled={busy || needsCharacters} onClick={() => mutation.mutate(Boolean(next))}>
-                {busy ? "正在保存并同步正文…" : nextLabel ? `确认并继续写${nextLabel}` : "确认本批正文"}
+                {busy ? uiI18n.t("proseSavingAndSyncingTheManuscript", {ns: "directorNext"}) : nextLabel ? uiI18n.t("proseConfirmAndContinueWriting", {ns: "directorNext", nextLabel: uiTextValue((nextLabel), "template")}) : uiI18n.t("proseConfirmThisManuscriptBatch", {ns: "directorNext"})}
               </Button>
             </>
           )
@@ -156,24 +151,19 @@ export function DirectorProseReview({
           )}
           {opened.length > 1 ? (
             <label className="grid gap-1 text-sm">
-              选择章节
-              <select
+              {uiI18n.t("finalReviewSelectChapter", {ns: "directorNext"})}<select
                 className="rounded-md border border-input bg-background px-3 py-2"
                 value={selected}
                 disabled={busy}
                 onChange={(e) => setSelected(e.target.value)}
               >
                 {opened.map(({ chapter }) => (
-                  <option key={chapter.id} value={chapter.id}>
-                    第 {chapter.order} 章 · {chapter.title}
-                  </option>
+                  <option key={chapter.id} value={chapter.id}><UiText namespace="directorNext" messageKey="finalReviewChapterHeading" values={{order: (chapter.order), title: (chapter.title)}} /></option>
                 ))}
               </select>
             </label>
           ) : (
-            <h3 className="font-medium">
-              第 {current.chapter.order} 章 · {current.chapter.title}
-            </h3>
+            <h3 className="font-medium"><UiText namespace="directorNext" messageKey="finalReviewChapterHeading" values={{order: (current.chapter.order), title: (current.chapter.title)}} /></h3>
           )}
           {Object.entries(draft).map(([key, value]) => (
             <div key={key} className="space-y-1">
@@ -189,9 +179,7 @@ export function DirectorProseReview({
                       [selected]: { ...prev[selected], [key]: current.form.fields[key] },
                     }))
                   }
-                >
-                  撤回第 {key} 段修改
-                </Button>
+                ><UiText namespace="directorNext" messageKey="finalReviewUndoParagraph" values={{key: (key)}} /></Button>
               )}
             </div>
           ))}
@@ -202,7 +190,7 @@ export function DirectorProseReview({
           runId={runId}
           version={expectedVersion}
           scope={{ type: "chapter_batch_closed", bodyHash: current.hash }}
-          subject={{ id: selected, title: `第 ${current.chapter.order} 章 · ${current.chapter.title}` }}
+          subject={{ id: selected, title: uiI18n.t("finalReviewChapterHeading", {ns:"directorNext", order:current.chapter.order,title:current.chapter.title}) }}
           fieldLabels={current.form.labels}
           base={current.form.fields}
           draft={draft}

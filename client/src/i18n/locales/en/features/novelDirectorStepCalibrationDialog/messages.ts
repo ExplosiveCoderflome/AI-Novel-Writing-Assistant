@@ -1,0 +1,17 @@
+export default {
+  "adjustOtherSteps": "Adjust other steps",
+  "adjustDirectorSteps": "Adjust director steps",
+  "chooseAStepAndTellAiWhatToImprove": "Choose a step and tell AI what to improve. Review the new result at this checkpoint before continuing.",
+  "stepToAdjust": "Step to adjust",
+  "reload": "Reload",
+  "loadingCompletedDirectorSteps": "Loading completed director steps…",
+  "couldNotLoadTheStepListValue1": "Could not load the step list. {{value1}}",
+  "pleaseTryAgainLater": "Please try again later.",
+  "noStepsAreAvailableToAdjustLetTheDirector": "No steps are available to adjust. Let the director finish inspecting the steps first.",
+  "aiCanReviseThisResultToFollowYourInstructions": "AI can revise this result to follow your instructions.",
+  "howShouldAiAdjustThisOptional": "How should AI adjust this? (optional)",
+  "forExampleKeepTheCharacterMotivationsAndReviseOnly": "For example: keep the character motivations and revise only the escalation in volume three. Preserve the confirmed world constraints.",
+  "inspectThisStep": "Inspect this step",
+  "improveThisStep": "Improve this step",
+  "regenerateThisStep": "Regenerate this step",
+} as const;

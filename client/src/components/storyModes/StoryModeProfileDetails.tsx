@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { BookOpen, CircleGauge, Workflow } from "lucide-react";
 import type { NovelStoryMode } from "@ai-novel/shared/types/storyMode";
 import { cn } from "@/lib/utils";
@@ -9,6 +11,7 @@ const conflictCeilingLabel = {
 } as const;
 
 function ContractList({ title, items, emptyText }: { title: string; items: string[]; emptyText: string }) {
+  useUiTranslation("storyModes");
   return (
     <div>
       <div className="text-xs font-medium text-muted-foreground">{title}</div>
@@ -38,6 +41,7 @@ export default function StoryModeProfileDetails({
   className?: string;
   titleId?: string;
 }) {
+  useUiTranslation("storyModes");
   const { profile } = node;
 
   return (
@@ -49,7 +53,7 @@ export default function StoryModeProfileDetails({
         </div>
         <div className="flex items-center gap-2 rounded-md border border-border/70 px-3 py-2 text-xs text-muted-foreground">
           <CircleGauge className="h-4 w-4" aria-hidden="true" />
-          冲突上限：{conflictCeilingLabel[profile.conflictCeiling]}
+          {uiI18n.t("conflictCeilingLabel", {ns: "storyModes"})}{conflictCeilingLabel[profile.conflictCeiling]}
         </div>
       </div>
 
@@ -60,44 +64,42 @@ export default function StoryModeProfileDetails({
       <div className="mt-6 grid gap-px overflow-hidden rounded-md border border-border/70 bg-border/70 md:grid-cols-2">
         <div className="bg-background p-4">
           <Workflow className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          <div className="mt-3 text-xs font-medium text-muted-foreground">核心驱动</div>
+          <div className="mt-3 text-xs font-medium text-muted-foreground">{uiI18n.t("coreDrive", {ns: "storyModes"})}</div>
           <div className="mt-1 text-sm leading-6 text-foreground">{profile.coreDrive}</div>
         </div>
         <div className="bg-background p-4">
           <BookOpen className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          <div className="mt-3 text-xs font-medium text-muted-foreground">读者回报</div>
+          <div className="mt-3 text-xs font-medium text-muted-foreground">{uiI18n.t("readerPayoff", {ns: "storyModes"})}</div>
           <div className="mt-1 text-sm leading-6 text-foreground">{profile.readerReward}</div>
         </div>
         <div className="bg-background p-4">
-          <div className="text-xs font-medium text-muted-foreground">章节推进单位</div>
+          <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("chapterAdvanceUnit", {ns: "storyModes"})}</div>
           <div className="mt-1 text-sm leading-6 text-foreground">{profile.chapterUnit}</div>
         </div>
         <div className="bg-background p-4">
-          <div className="text-xs font-medium text-muted-foreground">阶段回报</div>
+          <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("stagePayoff", {ns: "storyModes"})}</div>
           <div className="mt-1 text-sm leading-6 text-foreground">{profile.volumeReward}</div>
         </div>
       </div>
 
       <div className="mt-7 grid gap-6 md:grid-cols-2">
-        <ContractList title="推进单元" items={profile.progressionUnits} emptyText="尚未定义推进单元" />
-        <ContractList title="适合的冲突" items={profile.allowedConflictForms} emptyText="尚未定义适合的冲突" />
-        <ContractList title="必须出现的信号" items={profile.mandatorySignals} emptyText="尚未定义必须信号" />
-        <ContractList title="需要避免的信号" items={profile.antiSignals} emptyText="尚未定义规避信号" />
+        <ContractList title={uiI18n.t("advanceUnits", {ns: "storyModes"})} items={profile.progressionUnits} emptyText={uiI18n.t("noAdvanceUnitsDefined", {ns: "storyModes"})} />
+        <ContractList title={uiI18n.t("suitableConflicts", {ns: "storyModes"})} items={profile.allowedConflictForms} emptyText={uiI18n.t("noSuitableConflictsDefined", {ns: "storyModes"})} />
+        <ContractList title={uiI18n.t("requiredSignals", {ns: "storyModes"})} items={profile.mandatorySignals} emptyText={uiI18n.t("noRequiredSignalsDefined", {ns: "storyModes"})} />
+        <ContractList title={uiI18n.t("signalsToAvoid", {ns: "storyModes"})} items={profile.antiSignals} emptyText={uiI18n.t("noAvoidSignalsDefined", {ns: "storyModes"})} />
       </div>
 
       <div className="mt-7 border-l-2 border-foreground/20 pl-4">
-        <div className="text-sm font-semibold text-foreground">解决方式</div>
+        <div className="text-sm font-semibold text-foreground">{uiI18n.t("resolutionStyle", {ns: "storyModes"})}</div>
         <p className="mt-2 text-sm leading-7 text-muted-foreground">{profile.resolutionStyle}</p>
         {profile.forbiddenConflictForms.length > 0 ? (
-          <p className="mt-3 text-xs leading-6 text-muted-foreground">
-            不适合：{profile.forbiddenConflictForms.join("、")}
-          </p>
+          <p className="mt-3 text-xs leading-6 text-muted-foreground"><UiText namespace="storyModes" messageKey="unsuitableConflicts" values={{value1: (profile.forbiddenConflictForms.join("、"))}} /></p>
         ) : null}
       </div>
 
       {node.template?.trim() ? (
         <div className="mt-7 border-t border-border/70 pt-6">
-          <div className="text-sm font-semibold text-foreground">AI 使用补充</div>
+          <div className="text-sm font-semibold text-foreground">{uiI18n.t("aiUsageNotes", {ns: "storyModes"})}</div>
           <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-muted-foreground">{node.template}</p>
         </div>
       ) : null}

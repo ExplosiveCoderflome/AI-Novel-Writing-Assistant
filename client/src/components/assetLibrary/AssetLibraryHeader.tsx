@@ -15,10 +15,10 @@ export default function AssetLibraryHeader(props: AssetLibraryHeaderProps) {
   const Icon = props.icon;
 
   return (
-    <header className={cn("border-b border-border/80 pb-5", props.className)}>
+    <header className={cn("border-b border-border/60 pb-5", props.className)}>
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex min-w-0 items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border/80 bg-muted/35 text-foreground">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-muted/55 text-foreground">
             <Icon className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="min-w-0">

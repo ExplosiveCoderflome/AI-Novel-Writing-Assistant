@@ -1,24 +1,24 @@
 import { z } from "zod";
 import { styleSignalPolicySchema } from "./styleEngine.js";
-import { characterLocationStateSchema } from "./characterLocation";
+import { characterLocationStateSchema } from "./characterLocation.js";
 import {
   chapterScenePlanSchema,
   lengthBudgetContractSchema,
-} from "./chapterLengthControl";
+} from "./chapterLengthControl.js";
 import {
   canonicalStateSnapshotSchema,
   chapterStateGoalSchema,
   chapterPayoffDirectiveSchema,
   generationNextActionSchema,
-} from "./canonicalState";
-import { characterResourceContextSchema } from "./characterResource";
-import { storyWorldSliceSchema } from "./storyWorldSlice";
-import { timelineCheckResultSchema, timelineContextForChapterSchema } from "./timeline";
+} from "./canonicalState.js";
+import { characterResourceContextSchema } from "./characterResource.js";
+import { storyWorldSliceSchema } from "./storyWorldSlice.js";
+import { timelineCheckResultSchema, timelineContextForChapterSchema } from "./timeline.js";
 import {
   EMPTY_READER_EXPERIENCE_CONTRACT,
   readerExperienceContractSchema,
-} from "./novel/readerExperience";
-import type { LLMProvider } from "./llm";
+} from "./novel/readerExperience.js";
+import type { LLMProvider } from "./llm.js";
 import {
   dynamicCharacterRiskLevelSchema,
   runtimeDynamicCharacterOverviewSchema,
@@ -552,6 +552,7 @@ export const generationContextPackageSchema = z.object({
     summary: z.string(),
     exclusiveEvent: z.string().nullable().optional(),
     endingState: z.string().nullable().optional(),
+    nextChapterEntryState: z.string().nullable().optional(),
   }).nullable().optional(),
   plan: runtimePlanSchema.nullable(),
   canonicalState: canonicalStateSnapshotSchema.nullable().optional(),

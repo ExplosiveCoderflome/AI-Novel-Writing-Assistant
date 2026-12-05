@@ -75,7 +75,7 @@ test("Creative Hub interactive state exposes accessibility and disabled contract
   }
 
   assert.match(page, /workspaceActionDisabled/);
-  assert.match(page, /小说工作区切换失败，请重试/);
+  assert.match(page, /display\.bindError/);
   assert.match(page, /<CreativeHubConversation[\s\S]*?actionDisabled=\{workspaceActionDisabled\}/);
   assert.match(page, /<CreativeHubThreadList[\s\S]*?actionDisabled=\{threadNavigationDisabled\}/);
   const navigationPolicy = page.slice(
@@ -115,10 +115,10 @@ test("Creative Hub thread switching rejects stale URL, load and stream state", (
 test("Creative Hub keeps raw resource identifiers inside folded runtime details", () => {
   const sidebar = read("components/CreativeHubSidebar.tsx");
   const approval = read("components/CreativeHubInlineToolCall.tsx");
-  assert.match(sidebar, /资源绑定 ID/);
+  assert.match(sidebar, /<details[\s\S]*?"resourceBindingIds"/);
   assert.match(sidebar, /bindingStatusLabel\(bindings\.chapterId\)/);
   assert.doesNotMatch(sidebar, /最近一轮执行摘要/);
-  assert.match(approval, /<details[^>]*>[\s\S]*审批目标信息/);
+  assert.match(approval, /<details[^>]*>[\s\S]*"approvalTargetInfo"/);
   assert.match(sidebar, /bindings\.novelId && !selectedNovel/);
 });
 
@@ -126,12 +126,12 @@ test("collapsed runtime cards keep technical identifiers inside expanded content
   const source = read("components/CreativeHubDebugTraceCard.tsx");
   const toolCall = read("components/CreativeHubInlineToolCall.tsx");
   const toolResult = read("components/CreativeHubToolResultCard.tsx");
-  assert.match(source, /底层执行记录/);
+  assert.match(source, /"underlyingExecutionRecordsCount"/);
   assert.doesNotMatch(source, /runId\.slice/);
-  assert.ok(source.indexOf("Run ID") > source.indexOf("{expanded ? ("));
+  assert.ok(source.indexOf("display.runIdLabel") > source.indexOf("{expanded ? ("));
   assert.doesNotMatch(toolCall, /工具调用 · \{props\.toolName\}/);
   assert.doesNotMatch(toolResult, /errorCode \?\? "失败"/);
-  assert.ok(toolResult.indexOf("错误代码：{errorCode}") > toolResult.indexOf("{expanded ? ("));
+  assert.ok(toolResult.indexOf('messageKey="errorCodeLabel"') > toolResult.indexOf("{expanded ? ("));
 });
 
 test("Creative Hub module documents its product and dependency boundary", () => {
@@ -147,11 +147,10 @@ test("Creative Hub stays diagnostic and points full Agent work to the independen
   const sidebar = read("components/CreativeHubSidebar.tsx");
 
   assert.match(page, /https:\/\/github\.com\/ExplosiveCoderflome\/ani-book-agent/);
-  assert.match(page, /后续可能不会继续深入开发/);
+  assert.match(page, /"creativeHubRoadmapDescription"/);
   assert.doesNotMatch(page, /D:\\code\\ai/);
-  assert.match(page, /专门的 Agent 应用中继续推进/);
   assert.doesNotMatch(page, /git clone|pnpm install|pnpm dev/);
-  assert.match(page, /查询创作状态、诊断阻塞/);
+  assert.match(page, /"creativeHubDescription"/);
   assert.doesNotMatch(sidebar, /创建并接入/);
   assert.doesNotMatch(sidebar, /NovelProductionStarterCard/);
   assert.doesNotMatch(sidebar, /CreativeHubNovelSetupCard/);

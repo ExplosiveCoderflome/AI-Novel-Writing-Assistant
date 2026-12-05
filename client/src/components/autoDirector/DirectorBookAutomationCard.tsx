@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type {
   DirectorBookAutomationAction,
   DirectorBookAutomationProjection,
@@ -25,6 +26,7 @@ export default function DirectorBookAutomationCard({
   onOpenTaskCenter,
   onSwitchToProjectNav,
 }: DirectorBookAutomationCardProps) {
+  useUiTranslation("autoDirector");
   const effectiveProjection = projection?.status === "cancelled" ? null : projection;
   const handleAction = (_projection: DirectorBookAutomationProjection, action: DirectorBookAutomationAction) => {
     if (action.type === "open_details") {
@@ -49,8 +51,7 @@ export default function DirectorBookAutomationCard({
       {onSwitchToProjectNav ? (
         <Button type="button" size="sm" variant="ghost" className="w-full" onClick={onSwitchToProjectNav}>
           <LayoutDashboard className="h-4 w-4" />
-          项目导航
-        </Button>
+          {uiI18n.t("projectNavigation", {ns: "autoDirector"})}</Button>
       ) : null}
     </div>
   );

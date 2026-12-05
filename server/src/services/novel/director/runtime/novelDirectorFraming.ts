@@ -54,6 +54,7 @@ export async function resolveDirectorBookFraming(input: {
 
   try {
     const suggested = await input.suggest({
+      writingLanguage: input.context.writingLanguage,
       title: input.title,
       description: input.description,
       genreLabel: input.genreLabel,

@@ -1,3 +1,5 @@
+import { getLocale } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createNovelSnapshot, listNovelSnapshots, restoreNovelSnapshot } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
@@ -10,18 +12,19 @@ interface VersionHistoryTabProps {
 
 function formatSnapshotTrigger(triggerType: string): string {
   if (triggerType === "manual") {
-    return "手动保存";
+    return uiI18n.t("presentation.manualSave", {ns: "novelVersionHistoryTab"});
   }
   if (triggerType === "auto_milestone") {
-    return "自动里程碑";
+    return uiI18n.t("presentation.automaticMilestone", {ns: "novelVersionHistoryTab"});
   }
   if (triggerType === "before_pipeline") {
-    return "批量处理前";
+    return uiI18n.t("presentation.beforeBatchProcessing", {ns: "novelVersionHistoryTab"});
   }
-  return "版本快照";
+  return uiI18n.t("presentation.versionSnapshot", {ns: "novelVersionHistoryTab"});
 }
 
 export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
+  useUiTranslation("novelVersionHistoryTab");
   const queryClient = useQueryClient();
   const snapshotsQuery = useQuery({
     queryKey: queryKeys.novels.snapshots(novelId),
@@ -53,13 +56,11 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
     <div className="space-y-4">
       <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-muted/15 p-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <div className="font-medium">版本历史</div>
-          <div className="text-sm text-muted-foreground">
-            这里优先帮你找回最近的稳定版本。恢复前系统会自动再备份一次当前状态。
-          </div>
+          <div className="font-medium">{uiI18n.t("versionHistory", {ns: "novelVersionHistoryTab"})}</div>
+          <div className="text-sm text-muted-foreground">{uiI18n.t("findARecentStableVersionTheCurrentStateIs", {ns: "novelVersionHistoryTab"})}</div>
         </div>
         <Button onClick={() => createMutation.mutate()} disabled={createMutation.isPending}>
-          {createMutation.isPending ? "保存中..." : "保存当前版本"}
+          {createMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "novelVersionHistoryTab"}) : uiI18n.t("saveCurrentVersion", {ns: "novelVersionHistoryTab"})}
         </Button>
       </div>
 
@@ -72,9 +73,9 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div className="space-y-3">
                   <div className="space-y-1">
-                    <div className="font-medium">{snapshot.label || "未命名版本"}</div>
+                    <div className="font-medium">{snapshot.label || uiI18n.t("untitledVersion", {ns: "novelVersionHistoryTab"})}</div>
                     <div className="text-xs text-muted-foreground">
-                      {formatSnapshotTrigger(snapshot.triggerType)} · {new Date(snapshot.createdAt).toLocaleString()}
+                      {formatSnapshotTrigger(snapshot.triggerType)} · {new Date(snapshot.createdAt).toLocaleString(getLocale())}
                     </div>
                   </div>
 
@@ -82,35 +83,31 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
                     <Badge variant={snapshot.triggerType === "manual" ? "secondary" : "outline"}>
                       {formatSnapshotTrigger(snapshot.triggerType)}
                     </Badge>
-                    <Badge variant="outline">{new Date(snapshot.createdAt).toLocaleDateString()}</Badge>
+                    <Badge variant="outline">{new Date(snapshot.createdAt).toLocaleDateString(getLocale())}</Badge>
                   </div>
 
-                  <div className="text-sm leading-6 text-muted-foreground">
-                    这个版本适合在你想退回到更稳定的章节推进状态时使用。
-                  </div>
+                  <div className="text-sm leading-6 text-muted-foreground">{uiI18n.t("restoreThisVersionToReturnToAnEarlierMore", {ns: "novelVersionHistoryTab"})}</div>
                 </div>
 
                 <Button
                   variant="secondary"
                   size="sm"
                   onClick={() => {
-                    const confirmed = window.confirm("恢复前会自动备份当前状态。确认恢复这个版本吗？");
+                    const confirmed = window.confirm(uiI18n.t("presentation.theCurrentStateWillBeBackedUpAutomaticallyBefore", {ns: "novelVersionHistoryTab"}));
                     if (confirmed) {
                       restoreMutation.mutate(snapshot.id);
                     }
                   }}
                   disabled={restoreMutation.isPending}
                 >
-                  {isRestoringCurrent ? "恢复中..." : "恢复到这个版本"}
+                  {isRestoringCurrent ? uiI18n.t("restoringEllipsis", {ns: "novelVersionHistoryTab"}) : uiI18n.t("restoreThisVersion", {ns: "novelVersionHistoryTab"})}
                 </Button>
               </div>
             </div>
           );
         })}
         {snapshots.length === 0 ? (
-          <div className="rounded-2xl border border-dashed p-6 text-sm text-muted-foreground">
-            当前还没有版本记录。建议在大改方向、批量生成或大段重写前，先手动保存一个版本。
-          </div>
+          <div className="rounded-2xl border border-dashed p-6 text-sm text-muted-foreground">{uiI18n.t("noVersionsSavedYetSaveAVersionBeforeMajor", {ns: "novelVersionHistoryTab"})}</div>
         ) : null}
       </div>
     </div>

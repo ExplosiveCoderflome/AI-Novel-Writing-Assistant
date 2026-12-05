@@ -1,3 +1,4 @@
+import { normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import {randomUUID} from "node:crypto";
 import {prisma} from "../../../../db/prisma";
 import {taskDispatcher} from "../../../../workers/TaskDispatcher";
@@ -5,7 +6,7 @@ import type {PromptAsset,PromptExecutionOptions} from "../../../../prompting/cor
 import {runStructuredPrompt} from "../../../../prompting/core/promptRunner";
 import {json,type ManuscriptSnapshot,assertManuscriptSnapshot} from "./ManuscriptWorkspaceService";
 export interface ManuscriptTaskPayload {input:Record<string,unknown>;callCount?:number;error?:string;[key:string]:unknown}
-type Dependencies={snapshot:ManuscriptSnapshot;task?:{generation:string;owner:string;leaseUntil:number}};
+type Dependencies={snapshot:ManuscriptSnapshot;novelId?:string;writingLanguage?:WritingLanguage;task?:{generation:string;owner:string;leaseUntil:number}};
 type TaskRow=Awaited<ReturnType<typeof prisma.manuscriptRevisionProposal.findUniqueOrThrow>>;
 const handlers=new Map<string,(task:ManuscriptTaskExecution)=>Promise<void>>();
 const controllers=new Map<string,AbortController>();
@@ -25,7 +26,7 @@ export class ManuscriptTaskExecution {
   const limit=Number(this.payload.input.maxRequests??500);
   if((this.payload.callCount??0)>=limit)throw Error("MANUSCRIPT_REQUEST_BUDGET_EXHAUSTED");
   this.payload.callCount=(this.payload.callCount??0)+1;await this.write();
-  const result=await runStructuredPrompt({asset,promptInput,options:{...options,taskId:this.row.id,signal:this.controller.signal,timeoutMs:120000,entrypoint:"manuscript_revision"}});
+  const result=await runStructuredPrompt({asset,promptInput,options:{...options,novelId:this.dependencies.novelId ?? options.novelId,writingLanguage:normalizeWritingLanguage(this.dependencies.writingLanguage),taskId:this.row.id,signal:this.controller.signal,timeoutMs:120000,entrypoint:"manuscript_revision"}});
   const current=await prisma.manuscriptRevisionProposal.findUnique({where:{id:this.row.id},select:{status:true,dependenciesJson:true}});
   if(current?.status!=="generating"||current.dependenciesJson!==this.expected)throw Error("TASK_CANCELLED");
   return result.output;
@@ -45,7 +46,7 @@ export class ManuscriptTaskService {
   finally{controllers.delete(id);}
  }
  async cancel(projectId:string,id:string){const row=await prisma.manuscriptRevisionProposal.findFirst({where:{id,projectId}});if(!row)throw Error("MANUSCRIPT_NOT_FOUND");if(row.status==="applied")throw Error("REVISION_BASE_STALE");await prisma.manuscriptRevisionProposal.updateMany({where:{id,projectId,status:{in:["generating","failed","pending"]}},data:{status:"rejected"}});controllers.get(id)?.abort();return {cancelled:true};}
- async retry(projectId:string,id:string,maxRequests?:number){const row=await prisma.manuscriptRevisionProposal.findFirst({where:{id,projectId}});if(!row||row.status!=="failed")throw Error("REVISION_BASE_STALE");const deps=json<Dependencies>(row.dependenciesJson,{} as Dependencies);await assertManuscriptSnapshot(prisma,projectId,deps.snapshot);const payload=json<ManuscriptTaskPayload>(row.operationsJson,{input:{}});if(maxRequests)payload.input.maxRequests=maxRequests;delete payload.error;await prisma.manuscriptRevisionProposal.updateMany({where:{id,status:"failed"},data:{status:"generating",dependenciesJson:JSON.stringify({snapshot:deps.snapshot}),operationsJson:JSON.stringify(payload)}});taskDispatcher.notify({commandType:"manuscript",taskId:id});return {taskId:id,status:"generating"};}
+ async retry(projectId:string,id:string,maxRequests?:number){const row=await prisma.manuscriptRevisionProposal.findFirst({where:{id,projectId}});if(!row||row.status!=="failed")throw Error("REVISION_BASE_STALE");const deps=json<Dependencies>(row.dependenciesJson,{} as Dependencies);await assertManuscriptSnapshot(prisma,projectId,deps.snapshot);const payload=json<ManuscriptTaskPayload>(row.operationsJson,{input:{}});if(maxRequests)payload.input.maxRequests=maxRequests;delete payload.error;await prisma.manuscriptRevisionProposal.updateMany({where:{id,status:"failed"},data:{status:"generating",dependenciesJson:JSON.stringify({...deps,task:undefined}),operationsJson:JSON.stringify(payload)}});taskDispatcher.notify({commandType:"manuscript",taskId:id});return {taskId:id,status:"generating"};}
 }
 let stopWorker:(()=>void)|undefined;
 export function startManuscriptWorker(){

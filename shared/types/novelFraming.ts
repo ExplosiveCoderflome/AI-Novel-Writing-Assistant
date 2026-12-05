@@ -1,5 +1,6 @@
-import type { LLMProvider } from "./llm";
-import type { BookAnalysisSectionKey } from "./bookAnalysis";
+import type { WritingLanguage } from "./novel.js";
+import type { LLMProvider } from "./llm.js";
+import type { BookAnalysisSectionKey } from "./bookAnalysis.js";
 
 export const BOOK_FRAMING_MAX_COMMERCIAL_TAGS = 6;
 export const BOOK_FRAMING_COMMERCIAL_TAG_MAX_LENGTH = 20;
@@ -15,6 +16,7 @@ export interface BookFramingSuggestion {
 }
 
 export interface BookFramingSuggestionInput {
+  writingLanguage?: WritingLanguage;
   title?: string;
   description?: string;
   genreLabel?: string;

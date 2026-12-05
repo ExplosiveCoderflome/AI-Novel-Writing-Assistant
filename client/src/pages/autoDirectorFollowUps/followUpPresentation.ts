@@ -1,3 +1,4 @@
+import { i18n } from "../../i18n/index.ts";
 import type {
   AutoDirectorAction,
   AutoDirectorFollowUpItem,
@@ -8,6 +9,10 @@ import type {
 import type { AutoDirectorFollowUpSection } from "@ai-novel/shared/types/autoDirectorValidation";
 import type { WorkspaceTone } from "@/components/workspace";
 import type { TaskQueueSeverity } from "@/components/taskQueue";
+
+export function followUpText(key: string, values?: Record<string, string | number>): string {
+  return i18n.t(`presentation.${key}`, { ns: "autoDirectorFollowUps", ...values, defaultValue: "" });
+}
 
 export function resolveFollowUpOverviewPresentation(
   overview: AutoDirectorFollowUpOverview | null,
@@ -90,18 +95,18 @@ export function getFollowUpLevelLabel(item: Pick<
   "section" | "reason" | "priority" | "itemType" | "pendingManualRecovery"
 >): string {
   const tone = getFollowUpTone(item);
-  if (item.reason === "replan_required") return "需要重规划";
-  if (item.pendingManualRecovery || item.reason === "manual_recovery_required") return "需要恢复";
-  if (item.reason === "runtime_failed") return "任务失败";
-  if (item.reason === "validation_required") return "需要校验";
-  if (item.reason === "runtime_cancelled") return "已取消";
-  if (item.reason === "runtime_replaced") return "已替代";
-  if (tone === "danger") return "阻塞";
-  if (item.reason === "quality_repair_pending") return "质量提醒";
-  if (item.reason === "candidate_selection_required" || item.reason === "chapter_batch_execution_pending") return "待操作";
-  if (tone === "info") return "自动推进";
-  if (tone === "success") return "已自动通过";
-  return "普通记录";
+  if (item.reason === "replan_required") return followUpText("replanNeeded");
+  if (item.pendingManualRecovery || item.reason === "manual_recovery_required") return followUpText("recoveryNeeded");
+  if (item.reason === "runtime_failed") return followUpText("taskFailed");
+  if (item.reason === "validation_required") return followUpText("validate");
+  if (item.reason === "runtime_cancelled") return followUpText("cancelled");
+  if (item.reason === "runtime_replaced") return followUpText("replaced");
+  if (tone === "danger") return followUpText("blocked");
+  if (item.reason === "quality_repair_pending") return followUpText("qualityReminder");
+  if (item.reason === "candidate_selection_required" || item.reason === "chapter_batch_execution_pending") return followUpText("attention");
+  if (tone === "info") return followUpText("automatic");
+  if (tone === "success") return followUpText("autoApproved");
+  return followUpText("record");
 }
 
 export function getFollowUpSeverity(item: Pick<
@@ -118,35 +123,35 @@ export function getFollowUpPriorityLabel(
   priority: AutoDirectorFollowUpPriority,
   reason?: AutoDirectorFollowUpReason,
 ): string {
-  if (reason === "replan_required") return "立即处理";
-  if (reason === "runtime_cancelled") return "可按需恢复";
-  if (reason === "runtime_replaced") return "历史记录";
-  if (reason === "quality_repair_pending") return "可稍后处理";
-  if (priority === "P0") return "立即处理";
-  if (priority === "P1") return "尽快处理";
-  return "可稍后处理";
+  if (reason === "replan_required") return followUpText("now");
+  if (reason === "runtime_cancelled") return followUpText("optionalRecovery");
+  if (reason === "runtime_replaced") return followUpText("historical");
+  if (reason === "quality_repair_pending") return followUpText("later");
+  if (priority === "P0") return followUpText("now");
+  if (priority === "P1") return followUpText("soon");
+  return followUpText("later");
 }
 
 export function getFollowUpActionConsequence(action: AutoDirectorAction): string {
   if (action.kind === "navigation") {
-    return "只打开对应处理页面，不会改变当前导演任务状态。";
+    return followUpText("navigationEffect");
   }
   if (action.code === "continue_auto_execution") {
-    return "向当前导演任务提交继续命令，并从现有检查点推进自动执行范围。";
+    return followUpText("continueScopeEffect");
   }
   if (action.code === "continue_generic") {
-    return "向当前导演任务提交恢复命令，并从可恢复位置继续。";
+    return followUpText("continueEffect");
   }
   if (action.code === "retry_with_task_model") {
-    return "使用任务保存的模型重新入队，不会把其他工作区任务当作当前导演任务。";
+    return followUpText("savedModelEffect");
   }
   if (action.code === "retry_with_route_model") {
-    return "使用当前模型路由重新执行；该操作需要再次确认。";
+    return followUpText("routeModelEffect");
   }
   if (action.code === "auto_backfill_structured_outline") {
-    return "补齐校验确认缺失的拆章资产，再继续当前导演任务。";
+    return followUpText("backfillEffect");
   }
-  return "只执行校验声明为低风险的状态修复，不替用户确认候选或重写正文。";
+  return followUpText("safeEffect");
 }
 
 export function getFollowUpActionTone(action: AutoDirectorAction): WorkspaceTone {
@@ -157,12 +162,12 @@ export function getFollowUpActionTone(action: AutoDirectorAction): WorkspaceTone
 
 export function getFollowUpActionRiskDescription(action: AutoDirectorAction): string {
   if (action.riskLevel === "high") {
-    return "较高，执行前请核对影响范围。";
+    return followUpText("riskHigh");
   }
   if (action.riskLevel === "medium" || action.requiresConfirm) {
-    return "需要确认，提交前请核对任务和写入范围。";
+    return followUpText("riskConfirm");
   }
   return action.kind === "navigation"
-    ? "低风险，只打开处理页面。"
-    : "低风险，只执行当前任务声明的安全动作。";
+    ? followUpText("riskNav")
+    : followUpText("riskLow");
 }

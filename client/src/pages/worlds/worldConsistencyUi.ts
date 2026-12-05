@@ -1,3 +1,4 @@
+import { presentLabel, presentationFallback } from "@/i18n/presentation/labels";
 import type { WorldConsistencyIssue, WorldConsistencyReport } from "@ai-novel/shared/types/world";
 
 const ISSUE_CODE_LABELS: Record<string, string> = {
@@ -104,7 +105,7 @@ export function localizeConsistencySeverity(severity: WorldConsistencyIssue["sev
     case "pass":
       return "通过";
     default:
-      return severity;
+      return presentationFallback("status");
   }
 }
 
@@ -123,7 +124,7 @@ export function localizeConsistencyStatus(status: WorldConsistencyIssue["status"
     case "pass":
       return "检查通过";
     default:
-      return status;
+      return presentationFallback("status");
   }
 }
 
@@ -135,11 +136,11 @@ export function localizeConsistencyField(targetField?: string | null): string {
   if (!targetField) {
     return "未指定";
   }
-  return FIELD_LABELS[targetField] ?? targetField;
+  return presentLabel(FIELD_LABELS, targetField, presentationFallback("field"));
 }
 
 export function localizeConsistencyIssueTitle(code: string): string {
-  return ISSUE_CODE_LABELS[code] ?? code;
+  return presentLabel(ISSUE_CODE_LABELS, code, presentationFallback("field"));
 }
 
 export function localizeConsistencyIssueMessage(issue: WorldConsistencyIssue): string {

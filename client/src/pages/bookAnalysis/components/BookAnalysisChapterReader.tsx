@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { DocumentChapter } from "@ai-novel/shared/types/knowledge";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import type {
@@ -17,6 +19,7 @@ interface BookAnalysisChapterReaderProps {
 
 const BookAnalysisChapterReader = forwardRef<BookAnalysisChapterReaderHandle, BookAnalysisChapterReaderProps>(
   function BookAnalysisChapterReader(props, ref) {
+  useUiTranslation("bookAnalysis");
     const {
       chapters,
       sourceVersionContent,
@@ -108,9 +111,7 @@ const BookAnalysisChapterReader = forwardRef<BookAnalysisChapterReaderHandle, Bo
 
     if (sortedChapters.length === 0) {
       return (
-        <aside className="rounded-md border bg-background p-4 text-sm text-muted-foreground">
-          当前文档还没有可用于对照阅读的章节缓存。
-        </aside>
+        <aside className="rounded-md border bg-background p-4 text-sm text-muted-foreground">{uiI18n.t("noChapterCache", {ns: "bookAnalysis"})}</aside>
       );
     }
 
@@ -120,13 +121,11 @@ const BookAnalysisChapterReader = forwardRef<BookAnalysisChapterReaderHandle, Bo
           <div className="shrink-0 border-b bg-background px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="text-sm font-semibold">原文章节</div>
-                <div className="mt-1 text-xs text-muted-foreground">{sortedChapters.length} 章可对照</div>
+                <div className="text-sm font-semibold">{uiI18n.t("sourceChapters", {ns: "bookAnalysis"})}</div>
+                <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="chaptersAvailableForComparison" values={{length: (sortedChapters.length)}} /></div>
               </div>
               {currentChapterIndex !== null ? (
-                <div className="rounded-md border bg-muted/20 px-2 py-1 text-xs text-muted-foreground">
-                  当前第 {currentChapterIndex + 1} 章
-                </div>
+                <div className="rounded-md border bg-muted/20 px-2 py-1 text-xs text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="currentChapterNumber" values={{value1: (currentChapterIndex + 1)}} /></div>
               ) : null}
             </div>
           </div>
@@ -155,7 +154,7 @@ const BookAnalysisChapterReader = forwardRef<BookAnalysisChapterReaderHandle, Bo
                     >
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-base font-semibold">{chapter.title}</h3>
-                        <span className="text-xs text-muted-foreground">{chapter.charCount} 字</span>
+                        <span className="text-xs text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="characterCountLabel" values={{charCount: (chapter.charCount)}} /></span>
                       </div>
                       <ChapterContent
                         chapterContent={content}
@@ -185,6 +184,7 @@ function ChapterContent({
   chapterStartOffset: number;
   highlightRange: BookAnalysisChapterHighlightRange | null;
 }) {
+  useUiTranslation("bookAnalysis");
   if (!highlightRange) {
     return <div className="whitespace-pre-wrap text-sm leading-7">{chapterContent}</div>;
   }

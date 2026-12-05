@@ -1,5 +1,6 @@
 import {applyCacheRequestPolicy,getPromptCacheBoundary,resolveCacheCapability} from "../platform/llm/cache";
 import { IterableReadableStream } from "@langchain/core/utils/stream";
+import { modelFetch } from "../services/settings/modelProxy";
 import { DEFAULT_MODEL_OUTPUT_TOKENS } from "@ai-novel/shared/types/llm";
 import {
   AIMessage,
@@ -167,7 +168,7 @@ export function createAnthropicLLM(options: AnthropicLLMOptions): {
     if (signal?.aborted) onAbort();
     try {
       controller.signal.throwIfAborted();
-      const response = await fetch(`${normalizeBaseURL(options.baseURL)}/messages`, {
+      const response = await modelFetch(`${normalizeBaseURL(options.baseURL)}/messages`, {
         method: "POST",
         signal: controller.signal,
         headers: {

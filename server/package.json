@@ -17,11 +17,11 @@
   "scripts": {
     "dev": "pnpm run dev:api",
     "dev:api": "node scripts/ensure-dev-prisma.cjs && node scripts/stop-stale-dev-server.cjs && tsx watch --clear-screen=false --include src/prisma/schema.sqlite.prisma --include src/prisma/schema.prisma --require ./scripts/ensure-dev-prisma.cjs src/app.ts",
-    "build": "node ../node_modules/typescript-legacy/bin/tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json",
     "start": "node dist/app.js",
     "start:api": "node dist/app.js",
-    "typecheck": "pnpm prisma:generate && node ../node_modules/typescript-legacy/bin/tsc -p tsconfig.json --noEmit",
-    "lint": "node ../node_modules/typescript-legacy/bin/tsc -p tsconfig.json --noEmit && node scripts/quality/check-code-policy.cjs",
+    "typecheck": "pnpm prisma:generate && tsc -p tsconfig.json --noEmit",
+    "lint": "tsc -p tsconfig.json --noEmit && node scripts/quality/check-code-policy.cjs",
     "test:quality": "node scripts/quality/run-gate.cjs",
     "test": "pnpm --filter @ai-novel/shared build && pnpm run build && pnpm run test:node",
     "test:node": "node scripts/run-tests.cjs fast",
@@ -69,6 +69,7 @@
     "langchain": "^1.6.7",
     "morgan": "^1.12.1",
     "sharp": "^0.35.1",
+    "undici": "7.30.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {

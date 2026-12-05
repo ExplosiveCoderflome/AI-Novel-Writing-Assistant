@@ -70,6 +70,8 @@ export interface CommitFinalizedChapterContentInput {
   startMs: number | null;
   deferArtifactBackgroundSync?: boolean;
   scheduleDeferredArtifactBackgroundSync?: boolean;
+  /** When true, timeline finalization runs inside the immediately following artifact delta sync instead of a separate LLM call. */
+  deferTimelineFinalization?: boolean;
   evaluation: Pick<FinalizeChapterContentResult, "finalContent" | "runtimePackage" | "needsRepair">
     & Partial<Pick<FinalizeChapterContentResult, "acceptanceResult" | "acceptancePersistenceDeferred">>;
   assertExecutionOwnership?: () => Promise<void>;
@@ -182,18 +184,20 @@ export class ChapterContentFinalizationService {
       }, input.evaluation.acceptanceResult);
       await input.assertExecutionOwnership?.();
     }
-    const timelineFinalization = await this.timelineFinalizer.finalizeCurrentContent({
-      novelId: input.novelId,
-      chapterId: input.chapterId,
-      content: finalContent,
-      contextPackage: input.contextPackage,
-      request: input.request,
-      mode: needsRepair ? "degraded" : "stable",
-      sourceStage: "chapter_content_finalization",
-      qualityDebt: needsRepair,
-    });
-    if (!timelineFinalization.checkpointWritten) {
-      throw new Error("Chapter timeline finalization is still running");
+    if (!input.deferTimelineFinalization) {
+      const timelineFinalization = await this.timelineFinalizer.finalizeCurrentContent({
+        novelId: input.novelId,
+        chapterId: input.chapterId,
+        content: finalContent,
+        contextPackage: input.contextPackage,
+        request: input.request,
+        mode: needsRepair ? "degraded" : "stable",
+        sourceStage: "chapter_content_finalization",
+        qualityDebt: needsRepair,
+      });
+      if (!timelineFinalization.checkpointWritten) {
+        throw new Error("Chapter timeline finalization is still running");
+      }
     }
     await input.assertExecutionOwnership?.();
     await this.markChapterStatus(input.chapterId, needsRepair ? "needs_repair" : "pending_review");

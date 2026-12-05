@@ -104,7 +104,7 @@ export const planned = renderToStaticMarkup(<><ResourceDirectory book={book} sel
     const { JSDOM } = createRequire(new URL('../../site/package.json', import.meta.url))('jsdom');
     assert.match(marked, /队长刚签新人，首秀便<strong[^>]*>遭挖角<\/strong>，只好<strong[^>]*>重谈合同<\/strong>。/);
     assert.match(marked, /修改后的梗概">队长刚签新人，首秀便遭挖角，只好重谈合同。后来。<\/span>/);
-    assert.match(overview, /<details(?![^>]*\bopen\b)[^>]*><summary[^>]*>全书推进思路<\/summary>.*?整书布局原文/s);
+    assert.match(overview, /<details(?![^>]*\bopen\b)[^>]*><summary[^>]*>全书推进思路.*?<\/summary>.*?整书布局原文/s);
     assert.match(overview, /第 3—4 章.*?查看卷纲：卷标题.*?<p[^>]*>本卷主线原文<\/p>.*?<details(?![^>]*\bopen\b)[^>]*>.*?本卷期待原文/s);
     assert.match(legacy, /3 章.*?<details[^>]*\bopen\b[^>]*>.*?仅有的本卷说明/s);
     for (const label of ['卷标题','节奏标题','节奏目标','兑现目标','未写章','待写正文']) assert.ok(planned.includes(label),label);
@@ -133,7 +133,7 @@ export const planned = renderToStaticMarkup(<><ResourceDirectory book={book} sel
     }
     assert.match(planned, /未归卷章节/);
     assert.doesNotMatch(planned, /待归类章节/);
-    for (const label of ['故事规划', '世界设定', '世界地图', '角色关系图', '角色时间线', '角色', '卷纲', '章节', '林渡醒来时', '快速查看角色', '钟声之后']) assert.ok(markup.includes(label), label);
+    for (const label of ['故事规划', '世界设定', '世界地图', '角色关系图', '角色时间线', '角色', '卷纲', '章节', '林渡醒来时', '目标与写作边界', '钟声之后']) assert.ok(markup.includes(label), label);
     assert.ok(markup.includes('待写作'));
     assert.doesNotMatch(markup, /border rounded|shadow-lg/);
   } finally { fs.rmSync(output, {force:true}); }

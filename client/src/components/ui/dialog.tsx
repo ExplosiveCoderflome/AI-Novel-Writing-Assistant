@@ -1,3 +1,4 @@
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
@@ -11,61 +12,61 @@ const DialogClose = DialogPrimitive.Close;
 const DialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
+>(({ className, ...props }, ref) => { useUiTranslation("uiControls"); return ((
   <DialogPrimitive.Overlay
     ref={ref}
-    className={cn("fixed inset-0 z-50 bg-black/50 backdrop-blur-sm", className)}
+    className={cn("app-dialog-overlay fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]", className)}
     {...props}
   />
-));
+)); });
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+>(({ className, children, ...props }, ref) => { useUiTranslation("uiControls"); return ((
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg",
+        "app-dialog-content fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 rounded-xl border border-border/80 bg-background p-6 shadow-xl",
         className,
       )}
       {...props}
     >
       {children}
-      <DialogClose className="absolute right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring">
+      <DialogClose className="absolute right-3.5 top-3.5 rounded-md p-1 opacity-70 transition-all duration-150 hover:bg-muted hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring">
         <X className="h-4 w-4" />
-        <span className="sr-only">关闭</span>
+        <span className="sr-only">{uiI18n.t("closeDialog", {ns: "uiControls"})}</span>
       </DialogClose>
     </DialogPrimitive.Content>
   </DialogPortal>
-));
+)); });
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
-const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
+const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => { useUiTranslation("uiControls"); return ((
   <div className={cn("flex flex-col space-y-1.5 text-center sm:text-left", className)} {...props} />
-);
+)); };
 
-const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
+const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => { useUiTranslation("uiControls"); return ((
   <div className={cn("flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2", className)} {...props} />
-);
+)); };
 
 const DialogTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
->(({ className, ...props }, ref) => (
+>(({ className, ...props }, ref) => { useUiTranslation("uiControls"); return ((
   <DialogPrimitive.Title ref={ref} className={cn("text-lg font-semibold leading-none tracking-tight", className)} {...props} />
-));
+)); });
 DialogTitle.displayName = DialogPrimitive.Title.displayName;
 
 const DialogDescription = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Description>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
->(({ className, ...props }, ref) => (
+>(({ className, ...props }, ref) => { useUiTranslation("uiControls"); return ((
   <DialogPrimitive.Description ref={ref} className={cn("text-sm text-muted-foreground", className)} {...props} />
-));
+)); });
 DialogDescription.displayName = DialogPrimitive.Description.displayName;
 
 type AppDialogContentProps = React.ComponentPropsWithoutRef<typeof DialogContent> & {
@@ -90,7 +91,7 @@ const AppDialogContent = React.forwardRef<
   footerClassName,
   headerClassName,
   ...props
-}, ref) => (
+}, ref) => { useUiTranslation("uiControls"); return ((
   <DialogContent
     ref={ref}
     className={cn(
@@ -112,7 +113,7 @@ const AppDialogContent = React.forwardRef<
       </DialogFooter>
     ) : null}
   </DialogContent>
-));
+)); });
 AppDialogContent.displayName = "AppDialogContent";
 
 export {

@@ -1,17 +1,18 @@
+import { i18n as uiI18n } from "../../i18n/index.ts";
 import type { TitleSuggestionStyle } from "@ai-novel/shared/types/title";
 
 export function getTitleStyleLabel(style: TitleSuggestionStyle): string {
   switch (style) {
     case "literary":
-      return "叙事感";
+      return uiI18n.t("presentation.narrative", {ns: "titles"});
     case "conflict":
-      return "冲突钩子";
+      return uiI18n.t("presentation.conflictHook", {ns: "titles"});
     case "suspense":
-      return "悬念感";
+      return uiI18n.t("presentation.suspense", {ns: "titles"});
     case "high_concept":
-      return "高概念";
+      return uiI18n.t("presentation.highConcept", {ns: "titles"});
     default:
-      return "标题策略";
+      return uiI18n.t("presentation.titleStrategy", {ns: "titles"});
   }
 }
 

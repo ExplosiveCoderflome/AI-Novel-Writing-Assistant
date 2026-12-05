@@ -1,3 +1,5 @@
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -25,6 +27,7 @@ export function CharacterDrawer({ book, character, readingOrder, preview, onClos
   onProfileEditingChange: (editing: boolean) => void;
   onOpenProseReview?: (suggestions: CharacterProfileImpactSuggestion[]) => void;
 }) {
+  useUiTranslation("directorNext");
   const [latest, setLatest] = useState(false);
   const profileEditor = useRef<CharacterProfileEditorHandle>(null);
   const profileButton = useRef<HTMLButtonElement>(null);
@@ -75,59 +78,58 @@ export function CharacterDrawer({ book, character, readingOrder, preview, onClos
   }
   return <Dialog open onOpenChange={open => { if (!open) leaveDrawer(); }}>
     <AppDialogContent
-      title={editingProfile ? `编辑角色资料 · ${character.name}` : character.name}
-      description={editingProfile ? "对照建议，逐项采纳后保存。" : "查看角色变化及其章节来源"}
+      title={editingProfile ? uiI18n.t("profileEditCharacterProfile", {ns: "directorNext", name: uiTextValue((character.name), "template")}) : character.name}
+      description={editingProfile ? uiI18n.t("profileCompareTheSuggestionsAndChooseWhichToAccept", {ns: "directorNext"}) : uiI18n.t("viewCharacterChangesSources", {ns: "directorNext"})}
       className={cn("left-auto right-0 top-0 h-dvh max-h-dvh w-full max-w-none translate-x-0 translate-y-0 rounded-none motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-out",
         editingProfile ? "md:w-[min(64rem,calc(100vw_-_2rem))] xl:w-[min(80rem,calc(100vw_-_2rem))]" : "sm:w-[420px]")}
       bodyClassName="flex flex-col overflow-hidden p-0">
       {editingProfile && <div className="shrink-0 border-b border-border/60 px-4 py-2">
         <Button ref={backButton} size="sm" variant="ghost" onClick={() => requestExit(returnToProfile)}>
-          <ArrowLeft className="size-4" aria-hidden="true"/>返回角色档案
-        </Button>
+          <ArrowLeft className="size-4" aria-hidden="true"/>{uiI18n.t("profileBackToCharacterProfile", {ns: "directorNext"})}</Button>
       </div>}
       <div className="flex min-h-0 min-w-0 flex-1">
       {editingProfile && <CharacterProfileEditor ref={profileEditor} novelId={book.novel.id} character={character} onSaved={handleProfileSaved}/>}
-      <section aria-label="角色档案" className={cn("min-w-0 overflow-y-auto overscroll-contain px-6 py-4",
+      <section aria-label={uiI18n.t("profileCharacterProfile", {ns: "directorNext"})} className={cn("min-w-0 overflow-y-auto overscroll-contain px-6 py-4",
         editingProfile ? "hidden w-80 shrink-0 border-l border-border/60 xl:block" : "flex-1")}>
-      {editingProfile && <h3 className="mb-4 text-sm font-semibold">角色档案</h3>}
+      {editingProfile && <h3 className="mb-4 text-sm font-semibold">{uiI18n.t("profileCharacterProfile", {ns: "directorNext"})}</h3>}
       {!preview && !editingProfile && <div className="mb-4 border-b border-border/60 pb-4">
-        <Button ref={profileButton} size="sm" onClick={() => onProfileEditingChange(true)}><Sparkles aria-hidden="true" className="size-4"/>与 AI 编辑角色资料</Button>
+        <Button ref={profileButton} size="sm" onClick={() => onProfileEditingChange(true)}><Sparkles aria-hidden="true" className="size-4"/>{uiI18n.t("profileEditCharacterProfileWithAi", {ns: "directorNext"})}</Button>
       </div>}
-      <div className="flex gap-2" role="group" aria-label="角色记录范围">
-        <Button size="sm" variant={!latest ? "default" : "ghost"} onClick={() => setLatest(false)}>读到本章</Button>
-        <Button size="sm" variant={latest ? "default" : "ghost"} onClick={() => setLatest(true)}>最新状态</Button>
+      <div className="flex gap-2" role="group" aria-label={uiI18n.t("characterRecordScope", {ns: "directorNext"})}>
+        <Button size="sm" variant={!latest ? "default" : "ghost"} onClick={() => setLatest(false)}>{uiI18n.t("upToThisChapter", {ns: "directorNext"})}</Button>
+        <Button size="sm" variant={latest ? "default" : "ghost"} onClick={() => setLatest(true)}>{uiI18n.t("latestState", {ns: "directorNext"})}</Button>
       </div>
-      <p className="mt-3 text-xs leading-6 text-muted-foreground">{latest ? "包含全书已保存的记录，可能透露后续剧情。" : readingOrder === null ? "先选择一个阅读章节，再查看对应范围的变化记录。" : `仅展示第 ${readingOrder} 章及以前的变化记录。`}</p>
-      {!editingProfile && onResources ? <Button size="sm" variant="ghost" className="mt-3" onClick={()=>onResources(character.id)}>查看背包与资源</Button> : null}
+      <p className="mt-3 text-xs leading-6 text-muted-foreground">{latest ? uiI18n.t("includesAllSavedRecords", {ns: "directorNext"}) : readingOrder === null ? uiI18n.t("selectReadingChapterFirst", {ns: "directorNext"}) : uiI18n.t("changesUpToChapter", {ns: "directorNext", readingOrder: uiTextValue((readingOrder), "template")})}</p>
+      {!editingProfile && onResources ? <Button size="sm" variant="ghost" className="mt-3" onClick={()=>onResources(character.id)}>{uiI18n.t("viewInventoryResources", {ns: "directorNext"})}</Button> : null}
       {!editingProfile && !preview && onAdjust ? <div className="mt-3 space-y-2">
         <Button size="sm" variant="outline" disabled={!adjustment || !!adjustment.blockedReason || adjustmentQuery.isError}
-          onClick={() => { if (adjustment) onAdjust(adjustment); }}>从后续章节起调整</Button>
+          onClick={() => { if (adjustment) onAdjust(adjustment); }}>{uiI18n.t("profileAdjustForFutureChapters", {ns: "directorNext"})}</Button>
         {adjustmentQuery.isError ? <p role="alert" className="text-xs text-destructive">
-          {adjustmentQuery.error.message}<Button size="sm" variant="ghost" onClick={() => void adjustmentQuery.refetch()}>重试</Button>
+          {adjustmentQuery.error.message}<Button size="sm" variant="ghost" onClick={() => void adjustmentQuery.refetch()}>{uiI18n.t("profileRetry", {ns: "directorNext"})}</Button>
         </p> : adjustment?.blockedReason ? <p className="text-xs text-muted-foreground">{adjustment.blockedReason}</p> : null}
       </div> : null}
       {latest ? <section className="mt-6 space-y-3 rounded-md bg-muted/40 p-4">
-        <h3 className="text-sm font-medium">最新保存状态</h3>
-        {!preview && latestQuery.isError ? <p role="alert" className="text-sm text-destructive">最新状态读取失败。<Button size="sm" variant="ghost" onClick={() => void latestQuery.refetch()}>重新读取</Button></p>
-          : latestQuery.isLoading && !preview ? <p className="text-sm text-muted-foreground">正在读取最新状态…</p>
-            : <><p className="whitespace-pre-wrap text-sm leading-7">{currentState || "暂无状态描述"}</p><p className="whitespace-pre-wrap text-sm leading-7"><span className="text-muted-foreground">行动目标：</span>{currentGoal || "暂无行动目标"}</p><p className="text-xs text-muted-foreground">此状态未提供逐章历史快照。</p></>}
+        <h3 className="text-sm font-medium">{uiI18n.t("latestSavedState", {ns: "directorNext"})}</h3>
+        {!preview && latestQuery.isError ? <p role="alert" className="text-sm text-destructive">{uiI18n.t("latestStateLoadFailed", {ns: "directorNext"})}<Button size="sm" variant="ghost" onClick={() => void latestQuery.refetch()}>{uiI18n.t("reloadUsage", {ns: "directorNext"})}</Button></p>
+          : latestQuery.isLoading && !preview ? <p className="text-sm text-muted-foreground">{uiI18n.t("loadingLatestState", {ns: "directorNext"})}</p>
+            : <><p className="whitespace-pre-wrap text-sm leading-7">{currentState || uiI18n.t("noStateDescription", {ns: "directorNext"})}</p><p className="whitespace-pre-wrap text-sm leading-7"><span className="text-muted-foreground">{uiI18n.t("actionGoalLabel", {ns: "directorNext"})}</span>{currentGoal || uiI18n.t("noActionGoal", {ns: "directorNext"})}</p><p className="text-xs text-muted-foreground">{uiI18n.t("noPerChapterSnapshots", {ns: "directorNext"})}</p></>}
       </section> : null}
       <CharacterAppearances novelId={book.novel.id} characterId={character.id} preview={preview} boundary={latest ? "latest" : readingOrder} planning={book.planning} notices={book.characterForwardPlanNotices}
         onSelect={target => leaveDrawer(() => (target.kind === "chapter" ? onChapter : onPlan)(target.id))}/>
-      <section className="mt-7"><h3 className="text-sm font-semibold">其他变化记录</h3>
-        {!preview && historyQuery.isError ? <p role="alert" className="mt-4 text-sm text-destructive">变化记录读取失败。<Button size="sm" variant="ghost" onClick={() => void historyQuery.refetch()}>重新读取</Button></p>
-          : !preview && historyQuery.isLoading ? <p className="mt-4 text-sm text-muted-foreground">正在读取变化记录…</p>
-            : history.length === 0 ? <p className="mt-4 text-sm leading-7 text-muted-foreground">{readingOrder === null && !latest ? "尚未选择阅读章节。" : "这个范围暂无有来源的变化记录。角色资料可在下方查看。"}</p>
+      <section className="mt-7"><h3 className="text-sm font-semibold">{uiI18n.t("otherChangeRecords", {ns: "directorNext"})}</h3>
+        {!preview && historyQuery.isError ? <p role="alert" className="mt-4 text-sm text-destructive">{uiI18n.t("changeRecordsLoadFailed", {ns: "directorNext"})}<Button size="sm" variant="ghost" onClick={() => void historyQuery.refetch()}>{uiI18n.t("reloadUsage", {ns: "directorNext"})}</Button></p>
+          : !preview && historyQuery.isLoading ? <p className="mt-4 text-sm text-muted-foreground">{uiI18n.t("loadingChangeRecords", {ns: "directorNext"})}</p>
+            : history.length === 0 ? <p className="mt-4 text-sm leading-7 text-muted-foreground">{readingOrder === null && !latest ? uiI18n.t("noReadingChapterSelected", {ns: "directorNext"}) : uiI18n.t("noSourcedChangesInScope", {ns: "directorNext"})}</p>
               : <ol className="mt-3 divide-y divide-border/50">{history.map(event => {
                 const source = book.chapters.find(chapter => event.chapterId ? chapter.id === event.chapterId : chapter.order === event.chapterOrder);
                 return <li key={event.id} className="space-y-2 py-4"><h4 className="text-sm font-medium">{event.title}</h4><p className="whitespace-pre-wrap text-sm leading-7 text-foreground/80">{event.content}</p>
-                  {source ? <Button size="sm" variant="ghost" className="-ml-3 text-xs text-primary" onClick={() => leaveDrawer(() => onChapter(source.id))}>来源：第 {source.order} 章 · {source.title}</Button>
-                    : <p className="text-xs text-muted-foreground">{typeof event.chapterOrder === "number" ? `来源：第 ${event.chapterOrder} 章（正文未在目录中）` : "章节来源未标注"}</p>}
+                  {source ? <Button size="sm" variant="ghost" className="-ml-3 text-xs text-primary" onClick={() => leaveDrawer(() => onChapter(source.id))}><UiText namespace="directorNext" messageKey="sourceChapterTitle" values={{order: (source.order), title: (source.title)}} /></Button>
+                    : <p className="text-xs text-muted-foreground">{typeof event.chapterOrder === "number" ? uiI18n.t("sourceChapterNotInToc", {ns: "directorNext", chapterOrder: uiTextValue((event.chapterOrder), "template")}) : uiI18n.t("chapterSourceUnmarked", {ns: "directorNext"})}</p>}
                 </li>;
               })}</ol>}
       </section>
-      <details className="mt-6 border-t border-border/50 pt-5"><summary className="cursor-pointer text-sm font-medium">角色设定 · 全书资料</summary><dl className="mt-4 space-y-4 text-sm leading-7">
-        <div><dt className="text-muted-foreground">身份</dt><dd>{character.role}</dd></div><div><dt className="text-muted-foreground">性格</dt><dd>{character.personality || "尚未填写"}</dd></div><div><dt className="text-muted-foreground">故事作用</dt><dd>{character.storyFunction || "尚未填写"}</dd></div>
+      <details className="mt-6 border-t border-border/50 pt-5"><summary className="cursor-pointer text-sm font-medium">{uiI18n.t("characterProfileBookData", {ns: "directorNext"})}</summary><dl className="mt-4 space-y-4 text-sm leading-7">
+        <div><dt className="text-muted-foreground">{uiI18n.t("roleLabel", {ns: "directorNext"})}</dt><dd>{character.role}</dd></div><div><dt className="text-muted-foreground">{uiI18n.t("personalityLabel", {ns: "directorNext"})}</dt><dd>{character.personality || uiI18n.t("notYetFilled", {ns: "directorNext"})}</dd></div><div><dt className="text-muted-foreground">{uiI18n.t("storyFunctionLabel", {ns: "directorNext"})}</dt><dd>{character.storyFunction || uiI18n.t("notYetFilled", {ns: "directorNext"})}</dd></div>
       </dl></details>
       </section>
       </div>

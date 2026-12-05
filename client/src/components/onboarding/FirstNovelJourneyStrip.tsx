@@ -1,49 +1,41 @@
-import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, CheckCircle2, Compass } from "lucide-react";
+import UiText from "@/components/i18n/LocalizedText";
+import { i18n as uiI18n, localizeMessage, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { Compass } from "lucide-react";
 import { Link } from "react-router-dom";
-import { getFirstNovelOnboarding } from "@/api/onboarding";
-import { queryKeys } from "@/api/queryKeys";
+import { FirstNovelAction } from "./FirstNovelAction";
+import { useFirstNovelJourney } from "./useFirstNovelJourney";
 
 export default function FirstNovelJourneyStrip() {
-  const query = useQuery({
-    queryKey: queryKeys.onboarding.firstNovel,
-    queryFn: getFirstNovelOnboarding,
-    staleTime: 15_000,
-    refetchInterval: (state) => state.state.data?.data?.directorTask?.status === "running" ? 5000 : false,
-  });
-  const journey = query.data?.data;
+  useUiTranslation("onboarding");
+  const { journey, query } = useFirstNovelJourney();
+  if (!journey && query.isError) {
+    return (
+      <div className="flex flex-wrap items-center gap-3 py-2 text-sm text-muted-foreground">
+        {uiI18n.t("journeyReadFailed", {ns: "onboarding"})}<button type="button" className="text-primary underline underline-offset-4" onClick={() => void query.refetch()}>{uiI18n.t("journeyReload", {ns: "onboarding"})}</button>
+      </div>
+    );
+  }
   if (!journey || journey.graduated) {
     return null;
   }
   return (
-    <Link
-      to="/help"
-      className="group flex flex-col gap-3 rounded-xl border bg-background px-4 py-3 transition hover:border-primary/35 hover:bg-primary/[0.025] sm:flex-row sm:items-center"
-    >
+    <section aria-label={uiI18n.t("journeyAccessibleName", {ns: "onboarding"})} className="flex flex-col gap-3 rounded-xl bg-muted/35 px-4 py-3.5 transition-colors duration-150 hover:bg-muted/45 sm:flex-row sm:items-center">
       <div className="flex min-w-0 flex-1 items-start gap-3">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <Compass className="h-4 w-4" />
         </span>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold">第一本书向导</span>
-            <span className="text-xs text-muted-foreground">{journey.completedCount}/{journey.totalCount} 步完成</span>
+            <span className="text-sm font-semibold">{uiI18n.t("firstNovelGuide", {ns: "onboarding"})}</span>
+            <span className="text-xs text-muted-foreground"><UiText namespace="onboarding" messageKey="stepsCompletedCount" values={{completedCount: (journey.completedCount), totalCount: (journey.totalCount)}} /></span>
           </div>
-          <p className="mt-1 truncate text-xs text-muted-foreground">{journey.headline}</p>
+          <p className="mt-1 text-sm">{localizeMessage(journey.headlineUiMessage, journey.headline)}</p>
         </div>
       </div>
-      <div className="flex items-center gap-3">
-        <div className="flex gap-1" aria-label={`已完成 ${journey.completedCount} 个步骤`}>
-          {journey.milestones.map((milestone) => (
-            <span
-              key={milestone.key}
-              className={`h-1.5 w-8 rounded-full ${milestone.status === "completed" ? "bg-emerald-500" : milestone.status === "current" || milestone.status === "attention" ? "bg-primary" : "bg-muted"}`}
-            />
-          ))}
-        </div>
-        {journey.completedCount > 0 ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : null}
-        <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+      <div className="flex flex-wrap items-center gap-4">
+        <FirstNovelAction action={journey.primaryAction} />
+        <Link to="/help" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">{uiI18n.t("journeyFullRoute", {ns: "onboarding"})}</Link>
       </div>
-    </Link>
+    </section>
   );
 }

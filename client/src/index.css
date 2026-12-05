@@ -277,11 +277,173 @@
 
 * {
   @apply border-border;
+  scrollbar-color: hsl(var(--border)) transparent;
+  scrollbar-width: thin;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  background-color: hsl(var(--border));
+  background-clip: padding-box;
+  transition: background-color 150ms ease;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: hsl(var(--muted-foreground) / 0.42);
+  background-clip: padding-box;
+}
+
+::selection {
+  background-color: hsl(var(--primary) / 0.16);
+  color: inherit;
 }
 
 body {
   @apply bg-background text-foreground antialiased;
   font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+  text-rendering: optimizeLegibility;
+}
+
+@keyframes app-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes app-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes app-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes app-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 6px)) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes app-dialog-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 4px)) scale(0.98);
+  }
+}
+
+@keyframes app-popover-in {
+  from {
+    opacity: 0;
+    transform: scale(0.975) translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes app-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes app-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.app-page-enter {
+  animation: app-page-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.app-dialog-overlay[data-state="open"] {
+  animation: app-fade-in 160ms ease-out both;
+}
+
+.app-dialog-overlay[data-state="closed"] {
+  animation: app-fade-out 120ms ease-in both;
+}
+
+.app-dialog-content[data-state="open"] {
+  animation: app-dialog-in 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-dialog-content[data-state="closed"] {
+  animation: app-dialog-out 130ms ease-in both;
+}
+
+.app-popover-content[data-state="open"] {
+  animation: app-popover-in 150ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.app-tab-content[data-state="active"] {
+  animation: app-tab-in 170ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.app-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    hsl(var(--muted)) 0%,
+    hsl(var(--muted-foreground) / 0.14) 50%,
+    hsl(var(--muted)) 100%
+  );
+  background-size: 200% 100%;
+  animation: app-shimmer 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-page-enter,
+  .app-dialog-overlay,
+  .app-dialog-content,
+  .app-popover-content,
+  .app-tab-content,
+  .app-shimmer {
+    animation: none !important;
+  }
 }
 
 @media (min-width: 768px) {

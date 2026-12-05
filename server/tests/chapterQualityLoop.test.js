@@ -1,6 +1,19 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
+test("quality debt display descriptors identify system explanations and preserve authored reasons",()=>{
+  const flags=(codes=[],reason="",pauseReason="")=>JSON.stringify({qualityLoop:{terminalAction:"defer_and_continue",overallStatus:"risk",recommendedAction:"patch_repair",pauseReason,signals:[{status:"risk",reason,issueCodes:codes}]}});
+  const unavailable=readChapterQualityDebtDetails(flags(["acceptance_gate_unavailable"],"模型原始诊断"));
+  assert.equal(unavailable.reasonUiMessage?.key,"chapterQuality:reviewUnavailable");
+  assert.match(unavailable.reason,/审校未完成/);
+  const style=readChapterQualityDebtDetails(flags(["style_review_unavailable"]));
+  assert.equal(style.reasonUiMessage?.key,"chapterQuality:styleReviewUnavailable");
+  const fallback=readChapterQualityDebtDetails(flags());
+  assert.equal(fallback.reasonUiMessage?.key,"chapterQuality:localQualityItems");
+  assert.equal(readChapterQualityDebtDetails(flags([],"用户中文原因")).reasonUiMessage,undefined);
+  assert.equal(readChapterQualityDebtDetails(flags([],"","用户中文暂停说明")).reasonUiMessage,undefined);
+});
+
 const {
   buildChapterQualityLoopAssessment,
   classifyChapterQualityLoopRiskFlags,
