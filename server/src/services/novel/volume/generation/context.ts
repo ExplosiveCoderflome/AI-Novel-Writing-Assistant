@@ -3,7 +3,8 @@ import {prisma} from "../../../../db/prisma";
 import type {StoryMacroPlanService} from "../../storyMacro/StoryMacroPlanService";
 import type {VolumeGenerationNovel,VolumeWorkspace} from "../volumeModels";
 import {buildStoryModePromptBlock,normalizeStoryModeOutput} from "../../../storyMode/storyModeProfile";
-import {buildDirectorCompletionProfile} from "@ai-novel/shared/types/directorCompletion";
+import { buildDirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 type StoryMacroPlanResult=Awaited<ReturnType<StoryMacroPlanService["getPlan"]>>|null;
 export async function loadGenerationContext(params: {
   novelId: string;
@@ -21,6 +22,7 @@ export async function loadGenerationContext(params: {
       where: { id: novelId },
       select: {
         title: true,
+        writingLanguage: true,
         description: true,
         targetAudience: true,
         bookSellingPoint: true,
@@ -80,6 +82,7 @@ export async function loadGenerationContext(params: {
 
   const novel: VolumeGenerationNovel = {
     ...rawNovel,
+    writingLanguage: normalizeWritingLanguage(rawNovel.writingLanguage),
     completionProfile: buildDirectorCompletionProfile(rawNovel.estimatedChapterCount ?? 80),
     storyModePromptBlock: buildStoryModePromptBlock({
       primary: rawNovel.primaryStoryMode ? normalizeStoryModeOutput(rawNovel.primaryStoryMode) : null,

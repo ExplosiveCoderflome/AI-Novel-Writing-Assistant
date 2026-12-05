@@ -1,5 +1,6 @@
 import type { VolumePlan, VolumePlanDocument } from "@ai-novel/shared/types/novel";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
+import { resolveNovelWritingLanguage } from "../../../../prompting/execution/writingLanguage";
 import { chapterTitleRepairPrompt } from "../../../../prompting/prompts/novel/volume/chapterTitleRepair.prompt";
 import { assessChapterTitleDiversity } from "../chapterTitleDiversity";
 import type { VolumeGenerateOptions } from "../volumeModels";
@@ -9,12 +10,21 @@ export async function repairSavedChapterTitles(
   volume: VolumePlan,
   options: VolumeGenerateOptions,
 ): Promise<VolumePlanDocument> {
+  const writingLanguage = await resolveNovelWritingLanguage({
+    novelId: document.novelId,
+    taskId: options.taskId,
+    writingLanguage: options.writingLanguage,
+  });
   const chapters = [...volume.chapters].sort((a, b) => a.chapterOrder - b.chapterOrder);
-  const issue = assessChapterTitleDiversity(chapters.map(chapter => chapter.title));
-  if (issue?.severity !== "severe") return document;
+  const issue = assessChapterTitleDiversity(
+    chapters.map(chapter => chapter.title),
+    writingLanguage,
+  );
+  if (issue?.severity !== "severe" && issue?.severity !== "blocking") return document;
 
   const flagged = new Set(issue.offendingTitles);
   const targets = chapters.filter(chapter => !chapter.chapterId && flagged.has(chapter.title));
+  if (targets.length === 0) return document;
   const replacements = new Map<number, string>();
   for (let offset = 0; offset < targets.length; offset += 16) {
     const batch = targets.slice(offset, offset + 16);
@@ -28,6 +38,7 @@ export async function repairSavedChapterTitles(
           .map(chapter => replacements.get(chapter.chapterOrder) ?? chapter.title),
       },
       options: {
+        writingLanguage,
         provider: options.provider, model: options.model, temperature: options.temperature ?? 0.5,
         automaticMaxTokens: 400 + batch.length * 80, novelId: document.novelId, volumeId: volume.id,
         taskId: options.taskId, stage: "structured_outline", itemKey: "chapter_list",

@@ -16,6 +16,7 @@ import type {
   VolumeStrategyPlan,
   VolumePlanVersion,
   VolumePlanVersionSummary,
+  WritingLanguage,
 } from "@ai-novel/shared/types/novel";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../../db/prisma";
@@ -56,6 +57,7 @@ export interface VolumeWorkspace {
 
 export interface VolumeGenerationNovel {
   confirmedCast?: import("@ai-novel/shared/types/director/castReview/discussion").ConfirmedCastMember[];
+  writingLanguage?: WritingLanguage;
   title: string;
   description: string | null;
   targetAudience: string | null;
@@ -111,6 +113,7 @@ export interface VolumeGenerateOptions {
   provider?: LLMProvider;
   model?: string;
   temperature?: number;
+  writingLanguage?: WritingLanguage;
   guidance?: string;
   scope?: VolumeGenerationScopeInput;
   generationMode?: VolumeChapterListGenerationMode;

@@ -453,6 +453,7 @@ export class NovelDirectorCandidateStageService {
       feedback: input.feedback,
       request: input,
       options: input,
+      workflowTaskId: input.workflowTaskId,
     }, { roundCandidates: targetBatch.candidates });
 
     const nextBatch = replaceCandidateInBatch(
@@ -526,6 +527,7 @@ export class NovelDirectorCandidateStageService {
     const currentTitles = new Set([targetCandidate.workingTitle, ...(targetCandidate.titleOptions ?? []).map((item) => item.title)]);
     const response = await titleGenerationService.generateTitleIdeas({
       writingLanguage: input.writingLanguage,
+      taskId: input.workflowTaskId,
       mode: "brief",
       selectionMode: "primary",
       brief: [
