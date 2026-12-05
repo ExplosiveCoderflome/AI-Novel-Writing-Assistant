@@ -40,6 +40,16 @@
 
 语言规则针对可创作的自然语言字段，不翻译 JSON 字段名、schema 枚举、ID、路由、工具名称和引用证据。计数单位与长度算法也不因目标语言而改变。未关联作品且没有显式创作语言的通用工具沿用自身合同。
 
+### 书名与章节标题的语言感知校验
+
+由于英文标题与摘要的字符长度天然显著高于中文，面向书名和章节列表的 Prompt、Zod schema 与业务校验不能只用中文字数上限或纯中文词表正则，否则英文结果会在结构校验、后置过滤或语义重试中被误判失败，反而迫使模型退回中文输出。
+
+- **静态 Schema 与语言分支校验分离**：书名（`openingCandidateTitlesPrompt`、`titleGenerationPrompt`、`directorCandidateSchema`）与拆章（`volumeGenerationSchemas`）的 Zod schema 放宽到可容纳英文的长度上限，具体语言口径在 `postValidate`、`titleGeneration.shared` 和 `chapterTitleDiversity` 中按 `writingLanguage` 分别执行：
+  - `zh-CN`：保持既有中文硬规则不变（书名 `<= 26` 字、`angle <= 20` 字、`reason <= 72` 字；章节标题 `<= 16` 核心字、中文第一人称 / “的字骨架” / 摘要中文功能正则校验）。
+  - `en`：书名按词数与字符上限校验（`<= 12` 词且 `<= 90` 字符，`angle <= 60`，`reason <= 220`）；章节标题按词数与字符上限校验（`<= 8` 词且 `<= 80` 字符），检测英文第一人称与 `X of Y` 骨架集中，跳过中文摘要关键词正则；一旦标题包含汉字则作为阻塞性语言不匹配错误触发语义重试或标题修复。
+- **渲染、重试与修复统一跟随语言**：`openingCandidateTitlesPrompt`（未自定义槽位时使用英文默认编审规范与示例）、`titleGenerationPrompt`、`createVolumeChapterListPrompt`（含 `semanticRetryPolicy`）和 `chapterTitleRepairPrompt` 在 `writingLanguage === "en"` 时均输出英文长度与风格要求，避免向模型下发冲突的中文字符上限。
+- **调用链透传**：拆章生成（`volumeChapterListGeneration`）、已保存标题修复（`repairSavedChapterTitles`）、单章路线槽位（`outlineSlots`）以及自动导演标题门控与修复（`novelDirectorStructuredOutlinePhase`、`novelDirectorChapterTitleRepair*`）在调用标题多样性评估与结构化 Prompt 前，统一通过 `resolveNovelWritingLanguage` 解析生效语言。
+
 ## 失败模式
 
 | 表现 | 排查方向 |
@@ -49,6 +59,7 @@
 | 后半批章节改了语言 | 检查恢复和后续批次是否丢弃冻结语言、重新读取作品当前值。 |
 | 模型把枚举或字段名翻译了 | 检查语言指令是否明确保留机器合同。 |
 | 更新书名后语言重置 | 检查更新时是否把缺省字段当作显式中文。 |
+| 英文作品正文为英文，但书名或章节标题退回中文 | 检查书名 / 拆章 Prompt、Zod schema、`collectUniqueSuggestions`、`chapterTitleDiversity` 与 `getChapterFunctionQualityIssue` 是否使用了纯中文字数上限或中文正则，以及整卷门控 / 修复入口是否透传 `writingLanguage`。 |
 
 ## 验证边界
 
