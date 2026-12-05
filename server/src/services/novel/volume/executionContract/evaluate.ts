@@ -12,7 +12,7 @@ export async function evaluateExecutionContract(prepared: PreparedChapterExecuti
   const { novelId, chapterId, chapter, workspace, matched, currentRequirement, readiness } = prepared;
     let continuityGuidance: string | undefined;
     let reviewedPrevious: { order: number; content: string } | null = null;
-    if (readiness?.canReuse && currentRequirement && !chapter.content?.trim() && chapter.order > 1) {
+    if (readiness?.canReuse && currentRequirement && !chapter.content?.trim() && chapter.order > 1 && !options.skipContinuityReview) {
       const previous = prepared.previous;
       if (previous?.content?.trim()) reviewedPrevious = { order: previous.order, content: previous.content };
       const mode = options.chapterTaskSheetQualityMode ?? "ai_copilot";

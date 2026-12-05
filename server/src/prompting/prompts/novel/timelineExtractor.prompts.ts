@@ -164,6 +164,7 @@ export const timelineExtractorPrompt: PromptAsset<
 > = {
   id: "novel.timeline.extractor",
   version: "v1",
+  cacheBoundary: { messageIndex: 0, contentBlockIndex: 0 },
   taskType: "review",
   mode: "structured",
   language: "zh",
@@ -175,6 +176,8 @@ export const timelineExtractorPrompt: PromptAsset<
   },
   outputSchema: timelineExtractorOutputSchema,
   structuredOutputHint: {
+    compact: true,
+    placement: "stable_prefix",
     note: "stateChanges.before / stateChanges.after 表示可读状态值，必须输出 JSON 字符串；差评值、评分、倒计时、数量等数值也写成 \"19\"、\"5\" 这类字符串。",
     example: {
       timeAnchor: {

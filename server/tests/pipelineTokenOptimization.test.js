@@ -599,3 +599,265 @@ test("normalizeAssessment keeps low-severity-only notes in continue_with_risk wi
   assert.equal(normalized.status, "continue_with_risk");
   assert.equal(normalized.continuePolicy, "continue");
 });
+
+test("deriveChapterPlannerOutputFromExecutionContract derives full StoryPlan without LLM and falls back on replan or missing contract", () => {
+  const { deriveChapterPlannerOutputFromExecutionContract } = require("../dist/services/planner/chapter/deriveFromContract");
+  const scenePlanJson = serializeChapterScenePlan(
+    normalizeChapterScenePlan(
+      {
+        scenes: [1, 2, 3].map((n) => ({
+          key: `s${n}`,
+          title: `场景${n}`,
+          purpose: `许大茂推进第${n}步`,
+          entryState: `入场${n}`,
+          exitState: `离场${n}`,
+          mustAdvance: [`推进动作${n}`],
+          mustPreserve: [`保留约束${n}`],
+          forbiddenExpansion: [`禁止提前展开${n}`],
+          targetWordCount: 1000,
+          resistance: `院里阻力${n}`,
+          turn: `转折${n}`,
+          emotionalShift: `情绪变化${n}`,
+          readerValue: `读者收获${n}`,
+        })),
+        readerExperience: {
+          readerQuestion: "许大茂如何反压？",
+          promisedReward: "成功拿下放映排班权",
+          rewardLevel: "major",
+          protagonistWant: "稳住放映员岗位",
+          primaryResistance: "傻柱与大爷联手施压",
+          keyTurn: "亮出厂里新批文",
+          emotionalShift: "从被围堵到反客为主",
+          informationReveal: "厂里已有新的放映指标",
+          netChange: "许大茂站稳脚跟",
+          inheritedHookResponsibilities: [],
+          endingHook: "二大爷暗中盯上了新指标",
+        },
+      },
+      3000,
+    ),
+  );
+  const prepared = {
+    projection: {
+      novelId: "novel-1",
+      chapter: {
+        id: "ch-2",
+        order: 2,
+        title: "第二章 放映排班",
+        expectation: "拿回放映排班主动权",
+        taskSheet: "许大茂借厂里批文在院里稳住局面，压制傻柱的试探。",
+        sceneCards: scenePlanJson,
+        targetWordCount: 3000,
+        mustAvoid: "不得提前暴露三厂调令",
+        hook: "二大爷深夜敲门",
+      },
+      defaultMetadata: { planRole: "progress", phaseLabel: "开局期" },
+      characters: [{ id: "c1", name: "许大茂" }, { id: "c2", name: "傻柱" }, { id: "c3", name: "未出场角色" }],
+      anchoredVolumeChapter: { purpose: "拿回排班权", payoffRefs: ["放映指标"] },
+      replanContext: undefined,
+    },
+  };
+
+  const derived = deriveChapterPlannerOutputFromExecutionContract(prepared);
+  assert.ok(derived);
+  assert.equal(derived.title, "第二章 放映排班");
+  assert.equal(derived.objective, "拿回放映排班主动权");
+  assert.equal(derived.planRole, "payoff");
+  assert.equal(derived.hookTarget, "二大爷暗中盯上了新指标");
+  assert.deepEqual(derived.participants, ["许大茂", "傻柱"]);
+  assert.equal(derived.scenes.length, 3);
+  assert.equal(derived.scenes[0].conflict, "院里阻力1");
+  assert.ok(derived.mustAdvance.includes("推进动作1"));
+  assert.ok(derived.mustPreserve.includes("不得提前暴露三厂调令"));
+  assert.ok(derived.reveals.includes("厂里已有新的放映指标"));
+
+  assert.equal(
+    deriveChapterPlannerOutputFromExecutionContract({
+      projection: { ...prepared.projection, replanContext: { reason: "重规划" } },
+    }),
+    null,
+    "replan must still invoke LLM planner",
+  );
+  assert.equal(
+    deriveChapterPlannerOutputFromExecutionContract({
+      projection: { ...prepared.projection, chapter: { ...prepared.projection.chapter, sceneCards: null } },
+    }),
+    null,
+    "missing sceneCards must fall back to LLM planner",
+  );
+});
+
+test("timelineExtractorPrompt declares stable prefix cache and chapterArtifactDeltaPrompt optionally carries timelineDelta", async () => {
+  const { timelineExtractorPrompt } = require("../dist/prompting/prompts/novel/timelineExtractor.prompts");
+  const { chapterArtifactDeltaPrompt } = require("../dist/prompting/prompts/novel/chapterArtifactDelta.prompts");
+  const { ChapterContentFinalizationService } = require("../dist/services/novel/runtime/ChapterContentFinalizationService");
+
+  const timelinePrepared = preparePromptExecution({
+    asset: timelineExtractorPrompt,
+    promptInput: {
+      novelTitle: "本书",
+      chapterOrder: 2,
+      chapterTitle: "章二",
+      chapterGoal: "推进",
+      timelineContextText: "上一章事件",
+      chapterContent: "正文",
+    },
+  });
+  assert.deepEqual(getPromptCacheBoundary(timelinePrepared.messages), { messageIndex: 1, contentBlockIndex: 0 });
+
+  const artifactWithTimeline = preparePromptExecution({
+    asset: chapterArtifactDeltaPrompt,
+    promptInput: {
+      novelTitle: "本书",
+      chapterOrder: 2,
+      chapterTitle: "章二",
+      chapterGoal: "推进",
+      characterRosterText: "许大茂",
+      previousStateText: "状态",
+      existingResourceText: "无",
+      existingPayoffText: "无",
+      activeCharacterDialogueInfluenceText: "无",
+      timelineExtractionEnabled: true,
+      timelineContextText: "openHook: h1",
+      chapterContent: "许大茂收好放映单。",
+    },
+  });
+  assert.ok(String(artifactWithTimeline.messages.at(-1).content).includes("【生成前时间线约束】"));
+  assert.ok(String(artifactWithTimeline.messages[0].content).includes("timelineDelta"));
+
+  const parsed = chapterArtifactDeltaOutputSchema.parse({
+    summary: "摘要",
+    stateDeltas: {},
+    syncPlan: { reason: "同步" },
+    confidence: 0.9,
+    timelineDelta: {
+      timeAnchor: { storyDayIndex: 2, label: "第2章" },
+      addressedHookIds: ["h1"],
+      resolvedHookIds: [],
+      events: [{ title: "拿到放映单", summary: "拿到放映单", type: "plot", occurred: true, confidence: 0.9 }],
+      hooks: [],
+      stateChanges: [],
+    },
+  });
+  assert.equal(parsed.timelineDelta.timeAnchor.storyDayIndex, 2);
+  assert.deepEqual(parsed.timelineDelta.addressedHookIds, ["h1"]);
+
+  // deferTimelineFinalization skips standalone timeline call during commitFinalizedChapterContent
+  let timelineCalls = 0;
+  const finalizer = new ChapterContentFinalizationService({
+    qualityGateService: { runAcceptanceGate: async () => { throw new Error("unused"); } },
+    artifactSyncService: { syncChapterArtifacts: async () => ({ status: "completed", contentHash: "h", completedArtifacts: [] }) },
+    plannerService: { buildReplanRecommendation: () => null, shouldTriggerReplanFromAudit: () => false },
+    agentRuntime: { finishChapterGenRun: async () => {} },
+    timelineFinalizer: {
+      finalizeCurrentContent: async () => {
+        timelineCalls += 1;
+        return { syncMode: "stable", contentHash: "h", extractorSucceeded: true, eventCount: 0, hookCount: 0, checkpointWritten: true };
+      },
+    },
+    lifecycleService: { markChapterStatus: async () => {} },
+  });
+  const baseCommit = {
+    novelId: "n1",
+    chapterId: "c1",
+    request: {},
+    contextPackage: { chapter: { id: "c1", order: 2, title: "章二" } },
+    runId: null,
+    startMs: null,
+    evaluation: {
+      finalContent: "正文",
+      needsRepair: false,
+      runtimePackage: { audit: { score: { overall: 85 } }, meta: {} },
+    },
+  };
+  await finalizer.commitFinalizedChapterContent({ ...baseCommit, deferTimelineFinalization: true });
+  assert.equal(timelineCalls, 0);
+  await finalizer.commitFinalizedChapterContent(baseCommit);
+  assert.equal(timelineCalls, 1);
+});
+
+test("fast_draft preset and executionCostMode=fast skip redundant continuity review and low/medium automatic patches", async () => {
+  const {
+    DIRECTOR_ISSUE_POLICY_PRESETS,
+    findDirectorIssuePolicyPreset,
+    mergeDirectorIssuePolicy,
+  } = require("../../shared/dist/types/directorIssue");
+  const { shouldAttemptAutomaticRepair } = require("../dist/services/novel/runtime/repair/ChapterRepairEligibility");
+
+  assert.equal(DIRECTOR_ISSUE_POLICY_PRESETS[0].id, "finish_full_book");
+  assert.equal(DIRECTOR_ISSUE_POLICY_PRESETS[1].id, "quality_first");
+  const fastPreset = DIRECTOR_ISSUE_POLICY_PRESETS.find((preset) => preset.id === "fast_draft");
+  assert.ok(fastPreset);
+  assert.equal(fastPreset.policy.executionCostMode, "fast");
+  assert.equal(fastPreset.policy.chapterReviewRetryPolicy.maxRetries, 0);
+  assert.equal(findDirectorIssuePolicyPreset(mergeDirectorIssuePolicy(fastPreset.policy, {})).id, "fast_draft");
+  assert.equal(findDirectorIssuePolicyPreset(mergeDirectorIssuePolicy(DIRECTOR_ISSUE_POLICY_PRESETS[0].policy, {})).id, "finish_full_book");
+
+  // Fast mode skips pre-write continuity LLM review when contract is structurally reusable
+  const sceneCardsJson = buildSceneCards();
+  const fullChapter = {
+    id: "ch-2",
+    chapterOrder: 2,
+    title: "第2章",
+    summary: "摘要",
+    purpose: "推进",
+    exclusiveEvent: "事件",
+    endingState: "结束",
+    nextChapterEntryState: "入口",
+    conflictLevel: 60,
+    revealLevel: 30,
+    targetWordCount: 3000,
+    mustAvoid: "不越界",
+    payoffRefs: [],
+    taskSheet: "已准备任务单",
+    sceneCards: sceneCardsJson,
+  };
+  const outcome = await evaluateExecutionContract(
+    {
+      novelId: "n1",
+      chapterId: "ch-2",
+      chapter: { id: "ch-2", order: 2, title: "第2章", content: "", targetWordCount: 3000 },
+      workspace: { novelId: "n1", volumes: [{ id: "vol-1", chapters: [fullChapter] }] },
+      matched: { volumeId: "vol-1", volumeChapterId: "ch-2" },
+      currentRequirement: fullChapter,
+      readiness: { canReuse: true },
+      previous: { order: 1, title: "第1章", content: "前文" },
+      preparedStyleContract: null,
+      needsPageContractSync: false,
+      confirmedPageContract: false,
+    },
+    { chapterTaskSheetQualityMode: "full_book_autopilot", skipContinuityReview: true },
+    { storyMacroPlanService: { getPlan: async () => null }, styleBindingService: { resolveForGeneration: async () => null } },
+    {
+      db: { chapter: { findFirst: async () => ({ content: "前文" }) } },
+      reviewContinuity: async () => { assert.fail("fast mode must skip continuity review on reusable contract"); },
+      generateDocument: async () => { assert.fail("fast mode must reuse saved contract"); },
+    },
+  );
+  assert.equal(outcome.kind, "reuse");
+
+  // Fast mode repair eligibility: skips medium-only passing score, keeps high/critical, hard obligation, or low score
+  const mediumPassing = {
+    meta: { acceptanceStatus: "repairable", continuePolicy: "repair_once", repairDirectives: [{ mode: "patch", target: "plot", instruction: "优化节奏" }] },
+    audit: { hasBlockingIssues: true, score: { overall: 82 }, openIssues: [{ severity: "medium", code: "pacing_tip" }] },
+    obligationCoverage: { missing: [{ kind: "payoff_touch", summary: "可延后伏笔" }] },
+  };
+  assert.equal(shouldAttemptAutomaticRepair(mediumPassing, "light_repair", { executionCostMode: "balanced", qualityThreshold: 75 }), true);
+  assert.equal(shouldAttemptAutomaticRepair(mediumPassing, "light_repair", { executionCostMode: "fast", qualityThreshold: 75 }), false);
+
+  assert.equal(shouldAttemptAutomaticRepair({
+    ...mediumPassing,
+    audit: { ...mediumPassing.audit, score: { overall: 68 } },
+  }, "light_repair", { executionCostMode: "fast", qualityThreshold: 75 }), true);
+
+  assert.equal(shouldAttemptAutomaticRepair({
+    ...mediumPassing,
+    audit: { ...mediumPassing.audit, openIssues: [{ severity: "high", code: "continuity_conflict" }] },
+  }, "light_repair", { executionCostMode: "fast", qualityThreshold: 75 }), true);
+
+  assert.equal(shouldAttemptAutomaticRepair({
+    ...mediumPassing,
+    obligationCoverage: { missing: [{ kind: "must_hit_now", summary: "缺少本章必达事件" }] },
+  }, "light_repair", { executionCostMode: "fast", qualityThreshold: 75 }), true);
+});
+

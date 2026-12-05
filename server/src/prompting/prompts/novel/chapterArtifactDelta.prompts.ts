@@ -8,6 +8,7 @@ import { chapterConcreteFactSchema } from "../../../services/novel/chapterSummar
 import { characterResourceExtractionUpdateSchema } from "./characterResource.promptSchemas";
 import { NOVEL_PROMPT_BUDGETS } from "./promptBudgetProfiles";
 import { payoffLedgerSyncItemSchema } from "../payoff/payoffLedgerSync.promptSchemas";
+import { timelineExtractorOutputSchema } from "./timelineExtractor.prompts";
 
 import {characterAppearanceSchema} from "@ai-novel/shared/types/director/characterAppearances";
 
@@ -420,6 +421,7 @@ function normalizeArtifactDeltaOutput(value: unknown): unknown {
       ? value.characterMindDeltas.map(normalizeCharacterMindDelta)
       : nullToEmpty(value.characterMindDeltas),
     characterDialogueInfluenceResolutions: nullToEmpty(value.characterDialogueInfluenceResolutions),
+    timelineDelta: value.timelineDelta === null ? undefined : value.timelineDelta,
     syncPlan: isRecord(value.syncPlan)
       ? value.syncPlan
       : { stateSnapshot: "write", characterResources: "write", payoffLedger: "delta", characterDynamics: "write", reason: "根据章节正文完成默认同步。" },
@@ -599,6 +601,7 @@ export const chapterArtifactDeltaOutputSchema = z.preprocess(normalizeArtifactDe
     confidence: z.preprocess(normalizeNumericConfidence, characterMindDeltaSchema.shape.confidence),
   })).default([]),
   characterDialogueInfluenceResolutions: z.array(characterDialogueInfluenceResolutionSchema).default([]),
+  timelineDelta: timelineExtractorOutputSchema.optional(),
   syncPlan: chapterArtifactDeltaSyncPlanSchema,
   confidence: z.number().min(0).max(1),
   requiresFullReconcile: z.boolean().default(false),
@@ -616,6 +619,8 @@ export interface ChapterArtifactDeltaPromptInput {
   locationTrackingEnabled?: boolean;
   characterCandidateResolutionEnabled?: boolean;
   characterLocationText?: string;
+  timelineExtractionEnabled?: boolean;
+  timelineContextText?: string;
   resourceCatalogText?: string;
   payoffCatalogText?: string;
   previousStateText: string;
@@ -799,7 +804,10 @@ export const chapterArtifactDeltaPrompt: PromptAsset<
       "31. 位置连续性回填开启时，characterLocationDeltas 只记录本章实际有空间行动或位置证据的角色，每角色最多一条章末记录；未出场角色不输出，继承最后确认位置。角色未移动或首次确认位置用 stay，实际移动用 move，不确定用 uncertain，转述用 reported。使用名单真实 characterId/characterName，locationName 写章末地点；fromLocation 按章前记录填写，不能将当前视角场景套给其他人。关闭时返回 []。",
       "32. timeContext 必须区分 present、flashback、dream、plan、hearsay：present 指当前故事时间线，不能按句子过去时认作回忆；回忆、梦、准备去或他人口述不更新现实位置。结合前后时间、囚禁/伤势/行动限制和地点上下级判断 continuityStatus 为 consistent、unexplained 或 conflicting；有可信移动过程或合理时空衔接才能 consistent。未交代的瞬移、不可能的同场出现或时间倒置不批准，explanation 一句简述疑点，evidence 只用最终正文足以定位的一条短原句，不超过350字。不能通过抽取擅自补写移动经过或替正文修错。",
       "33. 角色出场记录开启时，必须输出 characterAppearances 数组（无人时 []）：复用本次阅读，每个人每类最多一条 {characterId,characterName,kind,summary,evidence}；present 为本章当前故事时刻实际行动或对话，mention 为仅被提及、传闻或未来计划，flashback 为回忆，dream 为梦境。区分名字被提到与实际出场，同人可以同时有当前出场和回忆记录。只记录名单人物及 characterCandidates 中需处理的人物；已知人物使用名单真实 ID/名字，新增候选 ID 留空、名字用 proposedName。summary 一句不超过160字，evidence 为足够证明出场类型的最终正文短原句（不超过350字）；不得复述整章，不输出未涉及的人物。关闭时省略此字段。",
-    ].join("\n")),
+      input.timelineExtractionEnabled && input.timelineContextText?.trim()
+        ? "34. 若下方提供了【生成前时间线约束】，请复用本次正文阅读同步输出 timelineDelta:{timeAnchor:{storyDayIndex,label},events,hooks,stateChanges,addressedHookIds,resolvedHookIds}；只抽取影响后续时间顺序与钩子承接的关键事件，hook id 必须取自时间线约束，不得编造；无时间线约束时省略 timelineDelta。"
+        : "",
+    ].filter(Boolean).join("\n")),
     new HumanMessage([
       `小说：${input.novelTitle}`,
       "",
@@ -833,6 +841,11 @@ export const chapterArtifactDeltaPrompt: PromptAsset<
       "",
       "当前有效角色对话影响（仅供核对正文是否承接；是软性行为倾向，不是客观事实或强制剧情）：",
       input.activeCharacterDialogueInfluenceText || "无",
+      ...(input.timelineExtractionEnabled && input.timelineContextText?.trim() ? [
+        "",
+        "【生成前时间线约束】",
+        input.timelineContextText.trim(),
+      ] : []),
       "",
       "章节正文：",
       input.chapterContent,

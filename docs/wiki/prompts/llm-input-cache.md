@@ -109,6 +109,8 @@
 - **自动导演下的合同复用与返工上限**：全自动模式（`full_book_autopilot`）中，仅当存在可操作缺陷（`verdict !== "usable"`、`safeToSync === false` 或存在 `medium`/`high` 问题）时才触发合同重生成；若质量评估仅含 `low` 级润色建议且可安全同步，直接复用现有合同。写前前文连续性核对触发重生成时，通过 `maxQualityRepairAttempts: 0` 将单次连续性修订收敛为最多 1 轮生成与核对，避免叠套二次返工循环。
 - **验收与修文上下文去重**：当 `review` / `repair` 模式的 `recent_chapters` 已携带完整 `previousChapterContent` 时，不再重复注入 `previous_chapter_tail`；`chapter_boundary` 与 `structure_obligations` 去除已在 `chapter_mission` / `obligation_contract` 中逐字出现的重复条目，保留全部唯一规则与秘密边界。
 - **证据核对与低严重度问题收敛**：验收后置证据校验（`continuityReview`、`repairVerification`、`styleReview`）在严格禁止伪造或篡改句内原文的前提下，容忍模型包裹外层引号或首尾省略号，避免因标点包裹触发整轮 `semanticRetryPolicy`；`normalizeAssessment` 对仅含 `low` 级提示、无 `repairDirectives` 且无 `missingObligations` 的结果收敛为 `continue_with_risk` / `continue`，避免为轻微表达建议触发高成本的局部修补与二次复验。
+- **章节计划确定性投影与时间线合并提取**：当章节已拥有完整 AI 生成的执行合同（`taskSheet` + 有效 `sceneCards`）且不在显式重规划（`replanContext`）流程时，`PlannerService.ensureChapterPlan` 通过 `deriveChapterPlannerOutputFromExecutionContract` 直接投影 `StoryPlan` 并保留原执行合同，避免重复调用 `plannerChapterPlanPrompt`；流水线模式下将时间线提交延后至紧随其后的 `chapter_artifact_delta`（通过可选 `timelineDelta` 字段复用同一次终稿阅读），并在缺失或降级时由 `ensureTimelineFinalizedAfterArtifactSync` 兜底补写时间线检查点。
+- **快速成稿模式（`executionCostMode: "fast"` / `fast_draft` 预设）**：在 `DIRECTOR_ISSUE_POLICY_PRESETS` 中保留 `finish_full_book`（索引 0）与 `quality_first`（索引 1），新增 `fast_draft` 预设。当 `executionCostMode === "fast"` 时：写前准备对结构可复用的合同跳过额外连续性核对调用；自动修补仅在 `high`/`critical` 阻断问题、`must_hit_now`/`forbidden_crossing` 硬义务缺口、`timelineCheck.status === "failed"` 或综合分低于 `qualityThreshold` 时触发，其余普通建议以质量债保留继续推进。
 
 ## 开发库统计表的诊断
 

@@ -47,6 +47,7 @@ export class ChapterExecutionPreparationService {
       const estimatedChapterCount = await this.deps.loadEstimatedChapterCount(novelId);
       await this.deps.chapterPlanJITService.ensureExecutionReady(novelId, chapterId, {
         ...(isDirectorExecution ? { prepareRouteWindow: false } : {}),
+        ...(request.executionCostMode === "fast" ? { skipContinuityReview: true } : {}),
         min: 3,
         target: 5,
         provider: request.provider,

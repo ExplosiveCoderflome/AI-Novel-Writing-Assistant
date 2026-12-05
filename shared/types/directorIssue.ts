@@ -107,8 +107,12 @@ export function resolveChapterReviewRetryPolicy(policy?: DirectorIssuePolicy | n
   };
 }
 
+export const directorExecutionCostModeSchema = z.enum(["fast", "balanced", "strict"]);
+export type DirectorExecutionCostMode = z.infer<typeof directorExecutionCostModeSchema>;
+
 export const directorIssuePolicySchema = z.object({
   maxAutomaticRetries: z.number().int().min(0).max(1).default(1),
+  executionCostMode: directorExecutionCostModeSchema.optional(),
   chapterReviewRetryPolicy: chapterReviewRetryPolicySchema.optional(),
   issueActions: z.partialRecord(directorIssueCodeSchema, directorIssueActionSchema).default({}),
 }).superRefine((policy, context) => {
@@ -124,6 +128,7 @@ export type DirectorIssuePolicy = z.infer<typeof directorIssuePolicySchema>;
 
 export const directorIssuePolicyOverrideSchema = z.object({
   maxAutomaticRetries: z.number().int().min(0).max(1).optional(),
+  executionCostMode: directorExecutionCostModeSchema.optional(),
   chapterReviewRetryPolicy: chapterReviewRetryPolicySchema.optional(),
   issueActions: z.partialRecord(directorIssueCodeSchema, directorIssueActionSchema).optional(),
 }).superRefine((override, context) => {
@@ -180,6 +185,25 @@ export const DIRECTOR_ISSUE_POLICY_PRESETS = [
         "quality.local_replan_failed": "pause_for_manual",
         "quality.loop_exhausted": "pause_for_manual",
         "quality.replan_loop": "pause_for_manual",
+      }),
+    },
+  },
+  {
+    id: "fast_draft",
+    name: "快速成稿（省用量）",
+    description: "跳过重复规划复核，仅在明显硬伤或质量分低于阈值时触发修文，大幅降低每章 Token 消耗。",
+    policy: {
+      maxAutomaticRetries: 1,
+      executionCostMode: "fast",
+      chapterReviewRetryPolicy: { maxRetries: 0, onExhausted: "continue_with_warning" },
+      issueActions: buildPresetIssueActions({
+        "quality.chapter_below_threshold": "continue_with_warning",
+        "quality.acceptance_unavailable": "continue_with_warning",
+        "quality.obligation_gap": "continue_with_warning",
+        "quality.local_repair_failed": "continue_with_warning",
+        "quality.local_replan_failed": "continue_with_warning",
+        "quality.loop_exhausted": "continue_with_warning",
+        "quality.replan_loop": "continue_with_warning",
       }),
     },
   },
@@ -245,8 +269,10 @@ export function mergeDirectorIssuePolicy(
   base: DirectorIssuePolicy,
   override?: DirectorIssuePolicyOverride | null,
 ): DirectorIssuePolicy {
+  const executionCostMode = override?.executionCostMode ?? base.executionCostMode;
   return directorIssuePolicySchema.parse({
     maxAutomaticRetries: override?.maxAutomaticRetries ?? base.maxAutomaticRetries,
+    ...(executionCostMode ? { executionCostMode } : {}),
     chapterReviewRetryPolicy: override?.chapterReviewRetryPolicy ?? base.chapterReviewRetryPolicy,
     issueActions: { ...base.issueActions, ...(override?.issueActions ?? {}) },
   });
