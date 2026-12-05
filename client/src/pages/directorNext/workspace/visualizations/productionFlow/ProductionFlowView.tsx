@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Crosshair, GitBranch, RefreshCw } from "lucide-react";
+import { Check, ChevronRight, Clock, Crosshair, GitBranch, Layers, Loader2, RefreshCw } from "lucide-react";
 import type {
   DirectorProductionFlowProjection,
   ProductionFlowStageId,
@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { stages } from "@/pages/promptWorkbench/creationFlow/flowDefinition";
 import { flowStageText } from "@/pages/promptWorkbench/creationFlow/presentation";
 import type { Selection, WorkspaceBook } from "../../model";
-import type { ProductionFlowScope } from "./layout";
+import { isStepDone, type ProductionFlowScope } from "./layout";
 import { ProductionFlowCanvas } from "./ProductionFlowCanvas";
 import { ProductionFlowInspector } from "./ProductionFlowInspector";
 
@@ -61,7 +61,7 @@ function buildPreviewProjection(book: WorkspaceBook): DirectorProductionFlowProj
       hasQualityDebt: Boolean(row.qualityDebt),
     })),
     summary: {
-      completedCoreSteps: 17,
+      completedCoreSteps: 18,
       totalCoreSteps: 23,
       totalInvocations: 14,
       totalTokens: 34200,
@@ -139,7 +139,6 @@ export function ProductionFlowView({
   );
   const projection = preview ? previewProjection : (flowQuery.data ?? null);
 
-  // Pick a meaningful default node once projection loads
   useEffect(() => {
     if (!projection) return;
     if (selectedStepId && projection.nodes[selectedStepId]) return;
@@ -166,6 +165,25 @@ export function ProductionFlowView({
     ? (projection.selectedChapter.chapterId ?? projection.selectedChapter.planId ?? "")
     : "";
 
+  const stageProgress = useMemo(() => {
+    const nodeMap = projection?.nodes ?? {};
+    return stages.map((stage, idx) => {
+      const stageId = stage.id as ProductionFlowStageId;
+      const states = stage.main.map(step => nodeMap[step.id]);
+      const done = states.filter(isStepDone).length;
+      const total = stage.main.length;
+      const running = states.some(item => item?.status === "running");
+      const waitingGate = states.some(item => item?.status === "waiting_gate");
+      const allDone = done === total;
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+      return { stage, stageId, order: idx + 1, done, total, running, waitingGate, allDone, pct };
+    });
+  }, [projection]);
+
+  const overallPct = projection && projection.summary.totalCoreSteps > 0
+    ? Math.round((projection.summary.completedCoreSteps / projection.summary.totalCoreSteps) * 100)
+    : 0;
+
   return (
     <div className="min-w-0 space-y-4 px-2 pb-6 [container-type:inline-size] sm:px-6">
       <header className="space-y-3">
@@ -180,7 +198,7 @@ export function ProductionFlowView({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {projection?.activeStepId ? (
-              <Button size="sm" variant="outline" onClick={handleLocateActive}>
+              <Button size="sm" onClick={handleLocateActive}>
                 <Crosshair className="mr-1.5 size-3.5" aria-hidden="true" />
                 {uiI18n.t("productionFlowLocateActive", { ns: "directorNext" })}
               </Button>
@@ -199,86 +217,161 @@ export function ProductionFlowView({
           </div>
         </div>
 
-        {projection ? (
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-muted/25 px-4 py-2.5 text-xs">
-            <span>
-              <span className="text-muted-foreground">{uiI18n.t("productionFlowSummarySteps", { ns: "directorNext" })}</span>
-              <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
-                {projection.summary.completedCoreSteps} / {projection.summary.totalCoreSteps}
-              </strong>
-            </span>
-            <span>
-              <span className="text-muted-foreground">{uiI18n.t("productionFlowSummaryChapters", { ns: "directorNext" })}</span>
-              <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
-                {projection.summary.completedChapters}
-                {projection.summary.estimatedChapters ? ` / ${projection.summary.estimatedChapters}` : ""}
-              </strong>
-            </span>
-            <span>
-              <span className="text-muted-foreground">{uiI18n.t("productionFlowSummaryCalls", { ns: "directorNext" })}</span>
-              <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
-                {formatNumber(projection.summary.totalInvocations)}
-              </strong>
-            </span>
-            {projection.summary.totalTokens > 0 ? (
-              <span>
-                <span className="text-muted-foreground">{uiI18n.t("productionFlowMetricTokens", { ns: "directorNext" })}</span>
-                <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
-                  {formatNumber(projection.summary.totalTokens)}
+        {/* 5-Stage Live Progress Journey Stepper */}
+        <section
+          aria-label={uiI18n.t("productionFlowStageFilterAria", { ns: "directorNext" })}
+          className="space-y-2.5 rounded-xl bg-muted/25 p-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="text-muted-foreground">{uiI18n.t("productionFlowSummarySteps", { ns: "directorNext" })}</span>
+                <strong className="font-semibold tabular-nums text-foreground">
+                  {projection ? `${projection.summary.completedCoreSteps}/${projection.summary.totalCoreSteps}` : "-"}
                 </strong>
+                <span className="rounded-full bg-emerald-600/12 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                  {overallPct}%
+                </span>
               </span>
-            ) : null}
-            {projection.summary.qualityDebtCount > 0 ? (
-              <span className="font-medium text-warning">
-                {uiI18n.t("productionFlowSummaryQualityDebts", {
-                  ns: "directorNext",
-                  count: projection.summary.qualityDebtCount,
-                })}
-              </span>
-            ) : null}
-          </div>
-        ) : null}
+              {projection ? (
+                <>
+                  <span>
+                    <span className="text-muted-foreground">{uiI18n.t("productionFlowSummaryChapters", { ns: "directorNext" })}</span>
+                    <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
+                      {projection.summary.completedChapters}
+                      {projection.summary.estimatedChapters ? ` / ${projection.summary.estimatedChapters}` : ""}
+                    </strong>
+                  </span>
+                  <span>
+                    <span className="text-muted-foreground">{uiI18n.t("productionFlowSummaryCalls", { ns: "directorNext" })}</span>
+                    <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
+                      {formatNumber(projection.summary.totalInvocations)}
+                    </strong>
+                  </span>
+                  {projection.summary.totalTokens > 0 ? (
+                    <span>
+                      <span className="text-muted-foreground">{uiI18n.t("productionFlowMetricTokens", { ns: "directorNext" })}</span>
+                      <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
+                        {formatNumber(projection.summary.totalTokens)}
+                      </strong>
+                    </span>
+                  ) : null}
+                  {projection.summary.qualityDebtCount > 0 ? (
+                    <span className="font-medium text-orange-600 dark:text-orange-300">
+                      {uiI18n.t("productionFlowSummaryQualityDebts", {
+                        ns: "directorNext",
+                        count: projection.summary.qualityDebtCount,
+                      })}
+                    </span>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={uiI18n.t("productionFlowStageFilterAria", { ns: "directorNext" })}>
             <button
               type="button"
-              role="tab"
-              aria-selected={scope === "overview"}
+              aria-pressed={scope === "overview"}
               onClick={() => setScope("overview")}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                 scope === "overview"
                   ? "bg-primary text-primary-foreground"
-                  : "bg-muted/50 text-foreground/80 hover:bg-muted"
+                  : "bg-background/80 text-foreground/80 hover:bg-background"
               }`}
             >
+              <Layers className="size-3.5" aria-hidden="true" />
               {uiI18n.t("productionFlowOverviewTab", { ns: "directorNext" })}
             </button>
-            {stages.map((stage, idx) => {
-              const stageId = stage.id as ProductionFlowStageId;
-              const active = scope === stageId;
-              const isLiveStage = projection?.activeStageId === stageId;
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 [@container_(min-width:46rem)]:grid-cols-5">
+            {stageProgress.map((item, idx) => {
+              const selected = scope === item.stageId;
               return (
-                <button
-                  key={stage.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setScope(stageId)}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                    active
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted/50 text-foreground/80 hover:bg-muted"
-                  }`}
-                >
-                  <span className="tabular-nums opacity-75">{String(idx + 1).padStart(2, "0")}</span>
-                  <span>{flowStageText(stage)}</span>
-                  {isLiveStage ? (
-                    <span className={`size-1.5 rounded-full ${active ? "bg-primary-foreground" : "bg-primary"}`} aria-hidden="true" />
+                <div key={item.stageId} className="relative flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setScope(selected ? "overview" : item.stageId)}
+                    className={`flex w-full min-w-0 flex-col gap-1.5 rounded-lg px-2.5 py-2 text-left transition-all ${
+                      selected
+                        ? "bg-background ring-2 ring-primary"
+                        : item.running
+                          ? "bg-primary/10 ring-1 ring-primary/45 hover:bg-primary/14"
+                          : item.waitingGate
+                            ? "bg-amber-500/12 ring-1 ring-amber-500/50 hover:bg-amber-500/16"
+                            : item.allDone
+                              ? "bg-emerald-500/8 hover:bg-emerald-500/12"
+                              : "bg-background/60 hover:bg-background/90"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className={`inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold tabular-nums ${
+                          item.allDone
+                            ? "bg-emerald-600 text-white dark:bg-emerald-500 dark:text-emerald-950"
+                            : item.running
+                              ? "bg-primary text-primary-foreground"
+                              : item.waitingGate
+                                ? "bg-amber-500 text-white dark:text-amber-950"
+                                : "bg-muted text-muted-foreground"
+                        }`}>
+                          {item.allDone ? <Check className="size-2.5 stroke-[3]" aria-hidden="true" /> : item.running ? <Loader2 className="size-2.5 animate-spin" aria-hidden="true" /> : item.waitingGate ? <Clock className="size-2.5" aria-hidden="true" /> : item.order}
+                        </span>
+                        <span className="truncate text-xs font-semibold text-foreground">
+                          {flowStageText(item.stage)}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground">
+                        {item.done}/{item.total}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/10">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          item.allDone
+                            ? "bg-emerald-600 dark:bg-emerald-500"
+                            : item.waitingGate
+                              ? "bg-amber-500"
+                              : item.running
+                                ? "bg-primary"
+                                : "bg-foreground/35"
+                        }`}
+                        style={{ width: `${Math.max(item.pct, item.running ? 20 : 0)}%` }}
+                      />
+                    </div>
+                  </button>
+                  {idx < stageProgress.length - 1 ? (
+                    <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground/50 [@container_(min-width:46rem)]:block" aria-hidden="true" />
                   ) : null}
-                </button>
+                </div>
               );
             })}
+          </div>
+        </section>
+
+        {/* Legend + Controls Row */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-full bg-emerald-600 dark:bg-emerald-500" aria-hidden="true" />
+              {uiI18n.t("productionFlowStatusCompleted", { ns: "directorNext" })}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-full bg-primary" aria-hidden="true" />
+              {uiI18n.t("productionFlowStatusRunning", { ns: "directorNext" })}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-full bg-amber-500" aria-hidden="true" />
+              {uiI18n.t("productionFlowStatusWaitingGate", { ns: "directorNext" })}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-full bg-orange-500" aria-hidden="true" />
+              {uiI18n.t("productionFlowStatusAttention", { ns: "directorNext" })}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-full border border-dashed border-foreground/35 bg-transparent" aria-hidden="true" />
+              {uiI18n.t("productionFlowStatusPending", { ns: "directorNext" })}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -289,7 +382,7 @@ export function ProductionFlowView({
                 onClick={() => setShowBranches(prev => !prev)}
                 className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
                   showBranches
-                    ? "bg-primary/12 text-primary"
+                    ? "bg-primary/14 text-primary"
                     : "bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >

@@ -14,7 +14,9 @@ export interface StageHeaderNodeData extends Record<string, unknown> {
   doneCount: number;
   totalCount: number;
   hasActive: boolean;
+  hasWaitingGate: boolean;
   hasAttention: boolean;
+  allDone: boolean;
   onFocusStage: (stageId: ProductionFlowStageId) => void;
 }
 
@@ -26,7 +28,6 @@ export interface LiveStepNodeData extends Record<string, unknown> {
   isBranch: boolean;
   state: ProductionFlowNodeState;
   selected: boolean;
-  horizontal: boolean;
   onSelect: (stepId: string) => void;
 }
 
@@ -53,14 +54,45 @@ function fallbackNodeState(stepId: string, stageId: ProductionFlowStageId): Prod
   };
 }
 
-function isStepDone(state: ProductionFlowNodeState | undefined): boolean {
+export function isStepDone(state: ProductionFlowNodeState | undefined): boolean {
   return state?.status === "completed" || state?.status === "attention" || state?.status === "skipped";
 }
 
-function edgeStyle(active: boolean, branch: boolean): { className: string; animated: boolean } {
-  if (active) return { className: "pf-edge pf-edge-active", animated: true };
-  if (branch) return { className: "pf-edge pf-edge-branch", animated: false };
-  return { className: "pf-edge pf-edge-main", animated: false };
+function isStepActive(state: ProductionFlowNodeState | undefined): boolean {
+  return state?.status === "running" || state?.status === "waiting_gate";
+}
+
+function resolveEdgeAppearance(
+  sourceState: ProductionFlowNodeState | undefined,
+  targetState: ProductionFlowNodeState | undefined,
+  branch: boolean,
+): { className: string; animated: boolean; markerColor: string } {
+  if (isStepActive(targetState)) {
+    return {
+      className: targetState?.status === "waiting_gate" ? "pf-edge pf-edge-gate" : "pf-edge pf-edge-active",
+      animated: true,
+      markerColor: targetState?.status === "waiting_gate" ? "var(--pf-gate)" : "var(--pf-active)",
+    };
+  }
+  if (isStepDone(sourceState) && isStepDone(targetState)) {
+    return {
+      className: branch ? "pf-edge pf-edge-done pf-edge-branch" : "pf-edge pf-edge-done",
+      animated: false,
+      markerColor: "var(--pf-done)",
+    };
+  }
+  if (isStepDone(sourceState) && !branch) {
+    return {
+      className: "pf-edge pf-edge-frontier",
+      animated: false,
+      markerColor: "var(--pf-active)",
+    };
+  }
+  return {
+    className: branch ? "pf-edge pf-edge-pending pf-edge-branch" : "pf-edge pf-edge-pending",
+    animated: false,
+    markerColor: "var(--pf-pending-stroke)",
+  };
 }
 
 export function buildProductionFlowGraph(params: {
@@ -77,35 +109,35 @@ export function buildProductionFlowGraph(params: {
   const edges: Edge[] = [];
 
   if (scope === "overview") {
-    const colWidth = 228;
-    const branchColWidth = 196;
-    const branchGap = 36;
-    const stageGap = 52;
-    const headerHeight = 64;
-    const stepHeight = 82;
-    const stepGapY = 26;
-    const startY = headerHeight + 22;
+    // Horizontal stage-by-stage production tracks (left -> right progression per stage, top -> bottom stages).
+    const stageBadgeWidth = 176;
+    const stageBadgeGap = 28;
+    const stepWidth = 216;
+    const stepHeight = 86;
+    const stepGapX = 42;
+    const branchWidth = 198;
+    const branchHeight = 72;
+    const branchGapY = 26;
+    const baseRowGapY = 44;
+    const trackStartX = stageBadgeWidth + stageBadgeGap;
 
-    let cursorX = 0;
-    const stageLastMainId: string[] = [];
+    let cursorY = 0;
 
     stages.forEach((stage, stageIndex) => {
       const stageId = stage.id as ProductionFlowStageId;
-      const branches = showBranches ? (stage.branches ?? []) : [];
-      const hasBranches = branches.length > 0;
-      const stageWidth = colWidth + (hasBranches ? branchGap + branchColWidth : 0);
-
       const mainStates = stage.main.map(step => nodeMap[step.id] ?? fallbackNodeState(step.id, stageId));
       const doneCount = mainStates.filter(isStepDone).length;
-      const hasActive = mainStates.some(s => s.status === "running" || s.status === "waiting_gate");
+      const hasActive = mainStates.some(s => s.status === "running");
+      const hasWaitingGate = mainStates.some(s => s.status === "waiting_gate");
       const hasAttention = mainStates.some(s => s.status === "attention" || s.status === "paused");
+      const allDone = doneCount === stage.main.length;
 
       nodes.push({
         id: `stage-header-${stage.id}`,
         type: "stageHeader",
-        position: { x: cursorX, y: 0 },
-        width: stageWidth,
-        height: headerHeight,
+        position: { x: 0, y: cursorY },
+        width: stageBadgeWidth,
+        height: stepHeight,
         selectable: false,
         draggable: false,
         focusable: false,
@@ -115,22 +147,24 @@ export function buildProductionFlowGraph(params: {
           doneCount,
           totalCount: stage.main.length,
           hasActive,
+          hasWaitingGate,
           hasAttention,
+          allDone,
           onFocusStage,
         },
       });
 
-      const stepPositions = new Map<string, number>();
+      const stepXById = new Map<string, number>();
 
       stage.main.forEach((step, idx) => {
-        const y = startY + idx * (stepHeight + stepGapY);
-        stepPositions.set(step.id, y);
-        const state = nodeMap[step.id] ?? fallbackNodeState(step.id, stageId);
+        const x = trackStartX + idx * (stepWidth + stepGapX);
+        stepXById.set(step.id, x);
+        const state = mainStates[idx];
         nodes.push({
           id: step.id,
           type: "liveStep",
-          position: { x: cursorX, y },
-          width: colWidth,
+          position: { x, y: cursorY },
+          width: stepWidth,
           height: stepHeight,
           draggable: false,
           focusable: false,
@@ -141,61 +175,63 @@ export function buildProductionFlowGraph(params: {
             isBranch: false,
             state,
             selected: selectedStepId === step.id,
-            horizontal: false,
             onSelect: onSelectStep,
           },
         });
         if (idx > 0) {
           const prev = stage.main[idx - 1];
-          const isRunning = state.status === "running" || state.status === "waiting_gate";
-          const style = edgeStyle(isRunning, false);
+          const prevState = mainStates[idx - 1];
+          const appearance = resolveEdgeAppearance(prevState, state, false);
           edges.push({
             id: `e-main-${prev.id}-${step.id}`,
             source: prev.id,
             target: step.id,
-            sourceHandle: "bottom-out",
-            targetHandle: "top-in",
-            type: "smoothstep",
-            animated: style.animated,
-            className: style.className,
-            markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12 },
+            sourceHandle: "right-out",
+            targetHandle: "left-in",
+            type: "straight",
+            animated: appearance.animated,
+            className: appearance.className,
+            markerEnd: { type: MarkerType.ArrowClosed, width: 13, height: 13, color: appearance.markerColor },
           });
         }
       });
 
+      // Vertical stage-to-stage spine link on the stage badges
       if (stageIndex > 0) {
-        const prevStageLast = stageLastMainId[stageIndex - 1];
-        const firstStep = stage.main[0];
-        const firstState = nodeMap[firstStep.id];
-        const style = edgeStyle(firstState?.status === "running" || firstState?.status === "waiting_gate", false);
+        const prevStage = stages[stageIndex - 1];
+        const prevLastState = nodeMap[prevStage.main[prevStage.main.length - 1].id];
+        const firstState = mainStates[0];
+        const appearance = resolveEdgeAppearance(prevLastState, firstState, false);
         edges.push({
-          id: `e-handoff-${prevStageLast}-${firstStep.id}`,
-          source: prevStageLast,
-          target: firstStep.id,
-          sourceHandle: "right-out",
-          targetHandle: "left-in",
-          type: "smoothstep",
-          animated: style.animated,
-          className: `${style.className} pf-edge-handoff`,
-          markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12 },
+          id: `e-stage-handoff-${prevStage.id}-${stage.id}`,
+          source: `stage-header-${prevStage.id}`,
+          target: `stage-header-${stage.id}`,
+          sourceHandle: "stage-bottom",
+          targetHandle: "stage-top",
+          type: "straight",
+          animated: appearance.animated,
+          className: `${appearance.className} pf-edge-stage-rail`,
+          markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color: appearance.markerColor },
         });
       }
-      stageLastMainId.push(stage.main[stage.main.length - 1].id);
 
-      if (hasBranches) {
-        let nextBranchY = startY;
-        const branchX = cursorX + colWidth + branchGap;
-        for (const branch of branches) {
-          const fromY = stepPositions.get(branch.from) ?? startY;
-          let y = Math.max(fromY, nextBranchY);
+      let rowBottom = cursorY + stepHeight;
+
+      if (showBranches && stage.branches?.length) {
+        const laneBottomByX = new Map<number, number>();
+        for (const branch of stage.branches) {
+          const fromX = stepXById.get(branch.from) ?? trackStartX;
+          const branchY = laneBottomByX.get(fromX) ?? (cursorY + stepHeight + branchGapY);
+          const parentState = nodeMap[branch.from];
           branch.steps.forEach((step, idx) => {
+            const x = fromX + idx * (branchWidth + 28);
             const state = nodeMap[step.id] ?? fallbackNodeState(step.id, stageId);
             nodes.push({
               id: step.id,
               type: "liveStep",
-              position: { x: branchX, y },
-              width: branchColWidth,
-              height: stepHeight - 8,
+              position: { x, y: branchY },
+              width: branchWidth,
+              height: branchHeight,
               draggable: false,
               focusable: false,
               data: {
@@ -206,60 +242,61 @@ export function buildProductionFlowGraph(params: {
                 isBranch: true,
                 state,
                 selected: selectedStepId === step.id,
-                horizontal: false,
                 onSelect: onSelectStep,
               },
             });
             if (idx === 0) {
-              const style = edgeStyle(state.status === "running" || state.status === "waiting_gate", true);
+              const appearance = resolveEdgeAppearance(parentState, state, true);
               edges.push({
                 id: `e-branch-${branch.from}-${step.id}`,
                 source: branch.from,
                 target: step.id,
-                sourceHandle: "right-out",
-                targetHandle: "left-in",
+                sourceHandle: "bottom-out",
+                targetHandle: "top-in",
                 type: "smoothstep",
-                animated: style.animated,
-                className: style.className,
-                markerEnd: { type: MarkerType.ArrowClosed, width: 10, height: 10 },
+                animated: appearance.animated,
+                className: appearance.className,
+                markerEnd: { type: MarkerType.ArrowClosed, width: 10, height: 10, color: appearance.markerColor },
               });
             } else {
               const prev = branch.steps[idx - 1];
-              const style = edgeStyle(state.status === "running", true);
+              const appearance = resolveEdgeAppearance(nodeMap[prev.id], state, true);
               edges.push({
                 id: `e-branch-${prev.id}-${step.id}`,
                 source: prev.id,
                 target: step.id,
-                sourceHandle: "bottom-out",
-                targetHandle: "top-in",
-                type: "smoothstep",
-                animated: style.animated,
-                className: style.className,
-                markerEnd: { type: MarkerType.ArrowClosed, width: 10, height: 10 },
+                sourceHandle: "right-out",
+                targetHandle: "left-in",
+                type: "straight",
+                animated: appearance.animated,
+                className: appearance.className,
+                markerEnd: { type: MarkerType.ArrowClosed, width: 10, height: 10, color: appearance.markerColor },
               });
             }
-            y += stepHeight + 16;
+            const nextY = branchY + branchHeight + 16;
+            laneBottomByX.set(x, Math.max(laneBottomByX.get(x) ?? nextY, nextY));
+            rowBottom = Math.max(rowBottom, branchY + branchHeight);
           });
-          nextBranchY = y;
+          laneBottomByX.set(fromX, branchY + branchHeight + 16);
         }
       }
 
-      cursorX += stageWidth + stageGap;
+      cursorY = rowBottom + baseRowGapY;
     });
 
     return { nodes, edges };
   }
 
-  // Focused single-stage view: horizontal main spine + visible branches underneath
+  // Focused single-stage view: spacious horizontal main production spine + branches directly below
   const stage = stages.find(item => item.id === scope) ?? stages[0];
   const stageId = stage.id as ProductionFlowStageId;
-  const mainWidth = 224;
+  const mainWidth = 236;
   const mainHeight = 96;
-  const mainGapX = 48;
-  const branchWidth = 212;
-  const branchHeight = 82;
-  const branchOffsetY = mainHeight + 56;
-  const branchRowGap = 18;
+  const mainGapX = 54;
+  const branchWidth = 220;
+  const branchHeight = 80;
+  const branchOffsetY = mainHeight + 60;
+  const branchRowGap = 20;
 
   const mainXById = new Map<string, number>();
 
@@ -282,23 +319,22 @@ export function buildProductionFlowGraph(params: {
         isBranch: false,
         state,
         selected: selectedStepId === step.id,
-        horizontal: true,
         onSelect: onSelectStep,
       },
     });
     if (idx > 0) {
       const prev = stage.main[idx - 1];
-      const style = edgeStyle(state.status === "running" || state.status === "waiting_gate", false);
+      const appearance = resolveEdgeAppearance(nodeMap[prev.id], state, false);
       edges.push({
         id: `e-stage-main-${prev.id}-${step.id}`,
         source: prev.id,
         target: step.id,
         sourceHandle: "right-out",
         targetHandle: "left-in",
-        type: "smoothstep",
-        animated: style.animated,
-        className: style.className,
-        markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12 },
+        type: "straight",
+        animated: appearance.animated,
+        className: appearance.className,
+        markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: appearance.markerColor },
       });
     }
   });
@@ -308,10 +344,11 @@ export function buildProductionFlowGraph(params: {
 
   branches.forEach(branch => {
     const fromX = mainXById.get(branch.from) ?? 0;
-    let y = laneBottomByColumn.get(fromX) ?? branchOffsetY;
+    const parentState = nodeMap[branch.from];
+    const y = laneBottomByColumn.get(fromX) ?? branchOffsetY;
     branch.steps.forEach((step, idx) => {
       const state = nodeMap[step.id] ?? fallbackNodeState(step.id, stageId);
-      const x = fromX + idx * (branchWidth + 32);
+      const x = fromX + idx * (branchWidth + 36);
       nodes.push({
         id: step.id,
         type: "liveStep",
@@ -328,12 +365,11 @@ export function buildProductionFlowGraph(params: {
           isBranch: true,
           state,
           selected: selectedStepId === step.id,
-          horizontal: true,
           onSelect: onSelectStep,
         },
       });
       if (idx === 0) {
-        const style = edgeStyle(state.status === "running" || state.status === "waiting_gate", true);
+        const appearance = resolveEdgeAppearance(parentState, state, true);
         edges.push({
           id: `e-stage-branch-${branch.from}-${step.id}`,
           source: branch.from,
@@ -341,23 +377,23 @@ export function buildProductionFlowGraph(params: {
           sourceHandle: "bottom-out",
           targetHandle: "top-in",
           type: "smoothstep",
-          animated: style.animated,
-          className: style.className,
-          markerEnd: { type: MarkerType.ArrowClosed, width: 10, height: 10 },
+          animated: appearance.animated,
+          className: appearance.className,
+          markerEnd: { type: MarkerType.ArrowClosed, width: 11, height: 11, color: appearance.markerColor },
         });
       } else {
         const prev = branch.steps[idx - 1];
-        const style = edgeStyle(state.status === "running", true);
+        const appearance = resolveEdgeAppearance(nodeMap[prev.id], state, true);
         edges.push({
           id: `e-stage-branch-${prev.id}-${step.id}`,
           source: prev.id,
           target: step.id,
           sourceHandle: "right-out",
           targetHandle: "left-in",
-          type: "smoothstep",
-          animated: style.animated,
-          className: style.className,
-          markerEnd: { type: MarkerType.ArrowClosed, width: 10, height: 10 },
+          type: "straight",
+          animated: appearance.animated,
+          className: appearance.className,
+          markerEnd: { type: MarkerType.ArrowClosed, width: 11, height: 11, color: appearance.markerColor },
         });
       }
       const nextLaneY = y + branchHeight + branchRowGap;
@@ -365,6 +401,7 @@ export function buildProductionFlowGraph(params: {
     });
     if (branch.join && mainXById.has(branch.join)) {
       const last = branch.steps[branch.steps.length - 1];
+      const appearance = resolveEdgeAppearance(nodeMap[last.id], nodeMap[branch.join], true);
       edges.push({
         id: `e-stage-join-${last.id}-${branch.join}`,
         source: last.id,
@@ -372,8 +409,8 @@ export function buildProductionFlowGraph(params: {
         sourceHandle: "top-out",
         targetHandle: "bottom-in",
         type: "smoothstep",
-        className: "pf-edge pf-edge-branch",
-        markerEnd: { type: MarkerType.ArrowClosed, width: 10, height: 10 },
+        className: appearance.className,
+        markerEnd: { type: MarkerType.ArrowClosed, width: 11, height: 11, color: appearance.markerColor },
       });
     }
     laneBottomByColumn.set(fromX, y + branchHeight + branchRowGap);

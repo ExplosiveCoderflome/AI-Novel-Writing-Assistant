@@ -1,12 +1,47 @@
 .pf-canvas-shell {
+  --pf-done: #15803d;
+  --pf-done-bg: color-mix(in srgb, #16a34a 9%, var(--background));
+  --pf-done-border: color-mix(in srgb, #16a34a 32%, var(--border));
+  --pf-active: var(--primary);
+  --pf-active-bg: color-mix(in srgb, var(--primary) 11%, var(--background));
+  --pf-gate: #d97706;
+  --pf-gate-bg: color-mix(in srgb, #f59e0b 12%, var(--background));
+  --pf-attention: #ea580c;
+  --pf-attention-bg: color-mix(in srgb, #f97316 12%, var(--background));
+  --pf-pending-stroke: color-mix(in srgb, var(--foreground) 18%, transparent);
   position: relative;
   width: 100%;
-  min-height: 460px;
-  height: clamp(460px, 60dvh, 720px);
-  border-radius: 0.75rem;
-  background: color-mix(in srgb, var(--muted) 28%, var(--background));
+  min-height: 500px;
+  height: clamp(500px, 64dvh, 760px);
+  border-radius: 0.875rem;
+  background:
+    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--primary) 5%, transparent), transparent 48%),
+    color-mix(in srgb, var(--muted) 32%, var(--background));
   overflow: hidden;
 }
+
+.dark .pf-canvas-shell {
+  --pf-done: #4ade80;
+  --pf-done-bg: color-mix(in srgb, #22c55e 12%, var(--background));
+  --pf-done-border: color-mix(in srgb, #22c55e 36%, var(--border));
+  --pf-gate: #fbbf24;
+  --pf-gate-bg: color-mix(in srgb, #f59e0b 14%, var(--background));
+  --pf-attention: #fb923c;
+  --pf-attention-bg: color-mix(in srgb, #f97316 14%, var(--background));
+  --pf-pending-stroke: color-mix(in srgb, var(--foreground) 22%, transparent);
+}
+
+.pf-stage-ribbon[data-stage="opening"] { --pf-stage-color: #265e62; }
+.pf-stage-ribbon[data-stage="foundation"] { --pf-stage-color: #765064; }
+.pf-stage-ribbon[data-stage="volumes"] { --pf-stage-color: #8f5b28; }
+.pf-stage-ribbon[data-stage="preparation"] { --pf-stage-color: #3d6389; }
+.pf-stage-ribbon[data-stage="writing"] { --pf-stage-color: #4b7040; }
+
+.dark .pf-stage-ribbon[data-stage="opening"] { --pf-stage-color: #5eead4; }
+.dark .pf-stage-ribbon[data-stage="foundation"] { --pf-stage-color: #f0abfc; }
+.dark .pf-stage-ribbon[data-stage="volumes"] { --pf-stage-color: #fbbf24; }
+.dark .pf-stage-ribbon[data-stage="preparation"] { --pf-stage-color: #7dd3fc; }
+.dark .pf-stage-ribbon[data-stage="writing"] { --pf-stage-color: #86efac; }
 
 .pf-canvas-shell .react-flow__handle {
   width: 6px;
@@ -19,7 +54,7 @@
   border-radius: 0.5rem;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  box-shadow: 0 2px 10px rgb(0 0 0 / 0.06);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.08);
   background: var(--popover);
 }
 
@@ -33,44 +68,157 @@
   background: var(--muted);
 }
 
+/* Progress-aware edge rails */
 .pf-edge path {
+  stroke-linecap: round;
+  transition: stroke 180ms ease, stroke-width 180ms ease;
+}
+
+.pf-edge-done path {
+  stroke: var(--pf-done);
+  stroke-width: 2.75;
+}
+
+.pf-edge-frontier path {
+  stroke: var(--pf-active);
+  stroke-width: 2.25;
+  stroke-dasharray: 6 4;
+}
+
+.pf-edge-active path {
+  stroke: var(--pf-active);
+  stroke-width: 3.25;
+}
+
+.pf-edge-gate path {
+  stroke: var(--pf-gate);
+  stroke-width: 3;
+}
+
+.pf-edge-pending path {
+  stroke: var(--pf-pending-stroke);
   stroke-width: 1.5;
-  stroke: color-mix(in srgb, var(--foreground) 24%, transparent);
+  stroke-dasharray: 4 5;
 }
 
 .pf-edge-branch path {
   stroke-dasharray: 4 4;
-  stroke: color-mix(in srgb, var(--foreground) 20%, transparent);
 }
 
-.pf-edge-handoff path {
-  stroke-width: 1.75;
-  stroke: color-mix(in srgb, var(--primary) 42%, transparent);
+.pf-edge-stage-rail path {
+  stroke-width: 2.5;
 }
 
-.pf-edge-active path {
-  stroke-width: 2.25;
-  stroke: var(--primary);
+/* Distinct node status cards */
+.pf-step-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  transition: transform 150ms ease, background-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
+}
+
+.pf-step-card:hover {
+  transform: translateY(-1px);
+}
+
+.pf-step-card[data-status="completed"] {
+  background: var(--pf-done-bg);
+  border: 1px solid var(--pf-done-border);
+  box-shadow: inset 4px 0 0 var(--pf-done);
+}
+
+.pf-step-card[data-status="running"] {
+  background: var(--pf-active-bg);
+  border: 1.5px solid var(--pf-active);
+  box-shadow: inset 4px 0 0 var(--pf-active), 0 0 0 0 color-mix(in srgb, var(--pf-active) 35%, transparent);
+  animation: pf-pulse-ring 2s ease-out infinite;
+}
+
+.pf-step-card[data-status="waiting_gate"] {
+  background: var(--pf-gate-bg);
+  border: 1.5px solid var(--pf-gate);
+  box-shadow: inset 4px 0 0 var(--pf-gate), 0 4px 14px -4px color-mix(in srgb, var(--pf-gate) 32%, transparent);
+}
+
+.pf-step-card[data-status="attention"] {
+  background: var(--pf-attention-bg);
+  border: 1.5px solid var(--pf-attention);
+  box-shadow: inset 4px 0 0 var(--pf-attention);
+}
+
+.pf-step-card[data-status="paused"] {
+  background: var(--pf-gate-bg);
+  border: 1.5px dashed var(--pf-gate);
+  box-shadow: inset 4px 0 0 var(--pf-gate);
+}
+
+.pf-step-card[data-status="skipped"] {
+  background: color-mix(in srgb, var(--muted) 55%, var(--background));
+  border: 1px dashed color-mix(in srgb, var(--border) 80%, transparent);
+  opacity: 0.62;
+}
+
+.pf-step-card[data-status="skipped"]:hover {
+  opacity: 0.92;
+}
+
+.pf-step-card[data-status="pending"] {
+  background: color-mix(in srgb, var(--background) 70%, var(--muted));
+  border: 1px dashed color-mix(in srgb, var(--foreground) 16%, transparent);
+  opacity: 0.68;
+}
+
+.pf-step-card[data-status="pending"]:hover {
+  opacity: 0.95;
+}
+
+.pf-step-card[data-selected="true"] {
+  opacity: 1 !important;
+  outline: 2.5px solid var(--primary);
+  outline-offset: 2px;
+  box-shadow: 0 8px 22px -8px color-mix(in srgb, var(--primary) 40%, transparent);
+}
+
+/* Live shimmer bar on running node */
+.pf-running-bar {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 3px;
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  overflow: hidden;
+}
+
+.pf-running-bar::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 45%;
+  background: var(--primary);
+  border-radius: 9999px;
+  animation: pf-shimmer-slide 1.6s ease-in-out infinite;
+}
+
+@keyframes pf-shimmer-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
 }
 
 @keyframes pf-pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 35%, transparent);
+    box-shadow: inset 4px 0 0 var(--pf-active), 0 0 0 0 color-mix(in srgb, var(--primary) 34%, transparent);
   }
   70% {
-    box-shadow: 0 0 0 8px color-mix(in srgb, var(--primary) 0%, transparent);
+    box-shadow: inset 4px 0 0 var(--pf-active), 0 0 0 9px color-mix(in srgb, var(--primary) 0%, transparent);
   }
   100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 0%, transparent);
+    box-shadow: inset 4px 0 0 var(--pf-active), 0 0 0 0 color-mix(in srgb, var(--primary) 0%, transparent);
   }
-}
-
-.pf-node-running {
-  animation: pf-pulse-ring 2s ease-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pf-node-running {
+  .pf-step-card[data-status="running"],
+  .pf-running-bar::after {
     animation: none;
   }
 }

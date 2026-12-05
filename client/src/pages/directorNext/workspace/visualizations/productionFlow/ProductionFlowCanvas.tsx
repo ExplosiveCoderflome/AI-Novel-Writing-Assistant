@@ -14,13 +14,12 @@ import "@xyflow/react/dist/style.css";
 import {
   AlertTriangle,
   ArrowUpRight,
-  CheckCircle2,
-  Circle,
+  Check,
   Clock,
   FileCode2,
   GitBranch,
   Loader2,
-  PauseCircle,
+  Pause,
   SkipForward,
   Sparkles,
 } from "lucide-react";
@@ -44,64 +43,63 @@ function statusMeta(status: ProductionFlowNodeStatus) {
     case "completed":
       return {
         label: uiI18n.t("productionFlowStatusCompleted", { ns: "directorNext" }),
-        badgeClass: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
-        cardClass: "bg-background/95 hover:bg-background",
-        Icon: CheckCircle2,
-        iconClass: "text-emerald-600 dark:text-emerald-400",
+        badgeClass: "bg-emerald-600/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
+        medallionClass: "bg-emerald-600 text-white dark:bg-emerald-500 dark:text-emerald-950",
+        Icon: Check,
+        iconClass: "size-3.5 stroke-[2.5]",
       };
     case "running":
       return {
         label: uiI18n.t("productionFlowStatusRunning", { ns: "directorNext" }),
-        badgeClass: "bg-primary/14 text-primary",
-        cardClass: "bg-background ring-1 ring-primary/60 pf-node-running",
+        badgeClass: "bg-primary text-primary-foreground",
+        medallionClass: "bg-primary text-primary-foreground",
         Icon: Loader2,
-        iconClass: "text-primary animate-spin",
+        iconClass: "size-3.5 animate-spin",
       };
     case "waiting_gate":
       return {
         label: uiI18n.t("productionFlowStatusWaitingGate", { ns: "directorNext" }),
-        badgeClass: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
-        cardClass: "bg-background ring-1 ring-amber-500/60",
+        badgeClass: "bg-amber-500 text-white dark:text-amber-950",
+        medallionClass: "bg-amber-500 text-white dark:text-amber-950",
         Icon: Clock,
-        iconClass: "text-amber-600 dark:text-amber-400",
+        iconClass: "size-3.5 stroke-[2.25]",
       };
     case "attention":
       return {
         label: uiI18n.t("productionFlowStatusAttention", { ns: "directorNext" }),
-        badgeClass: "bg-warning/18 text-warning",
-        cardClass: "bg-background ring-1 ring-warning/55",
+        badgeClass: "bg-orange-500/20 text-orange-700 dark:text-orange-300",
+        medallionClass: "bg-orange-500 text-white dark:text-orange-950",
         Icon: AlertTriangle,
-        iconClass: "text-warning",
+        iconClass: "size-3.5",
       };
     case "paused":
       return {
         label: uiI18n.t("productionFlowStatusPaused", { ns: "directorNext" }),
-        badgeClass: "bg-amber-500/12 text-amber-700 dark:text-amber-300",
-        cardClass: "bg-background ring-1 ring-amber-500/45",
-        Icon: PauseCircle,
-        iconClass: "text-amber-600 dark:text-amber-400",
+        badgeClass: "bg-amber-500/20 text-amber-800 dark:text-amber-300",
+        medallionClass: "bg-amber-500/80 text-white dark:text-amber-950",
+        Icon: Pause,
+        iconClass: "size-3",
       };
     case "skipped":
       return {
         label: uiI18n.t("productionFlowStatusSkipped", { ns: "directorNext" }),
         badgeClass: "bg-muted text-muted-foreground",
-        cardClass: "bg-muted/40 opacity-75 hover:opacity-100",
+        medallionClass: "bg-muted text-muted-foreground",
         Icon: SkipForward,
-        iconClass: "text-muted-foreground",
+        iconClass: "size-3",
       };
     default:
       return {
         label: uiI18n.t("productionFlowStatusPending", { ns: "directorNext" }),
-        badgeClass: "bg-muted/70 text-muted-foreground",
-        cardClass: "bg-background/70 hover:bg-background/95",
-        Icon: Circle,
-        iconClass: "text-muted-foreground/60",
+        badgeClass: "bg-muted/80 text-muted-foreground",
+        medallionClass: "border border-border bg-background text-muted-foreground",
+        Icon: null,
+        iconClass: "",
       };
   }
 }
 
 function formatCompactTokens(tokens: number): string {
-  if (tokens >= 10_000) return `${(tokens / 1000).toFixed(1)}k`;
   if (tokens >= 1_000) return `${(tokens / 1000).toFixed(1)}k`;
   return String(tokens);
 }
@@ -109,49 +107,85 @@ function formatCompactTokens(tokens: number): string {
 function StageHeaderNodeView({ data }: NodeProps<StageHeaderNode>) {
   useUiTranslation("directorNext");
   useUiTranslation("promptWorkbench");
-  const { stage, order, doneCount, totalCount, hasActive, hasAttention, onFocusStage } = data;
+  const { stage, order, doneCount, totalCount, hasActive, hasWaitingGate, hasAttention, allDone, onFocusStage } = data;
   const stageId = stage.id as ProductionFlowStageId;
+  const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+
   return (
-    <button
-      type="button"
-      onClick={() => onFocusStage(stageId)}
-      className={`nodrag nopan group flex h-full w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors ${
-        hasActive
-          ? "bg-primary/10 text-foreground"
-          : hasAttention
-            ? "bg-warning/10 text-foreground"
-            : "bg-background/80 hover:bg-background"
-      }`}
-    >
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-semibold tabular-nums text-primary">
-            {String(order + 1).padStart(2, "0")}
-          </span>
-          <span className="truncate text-sm font-semibold text-foreground">
-            {flowStageText(stage)}
-          </span>
+    <div className="pf-stage-ribbon relative h-full w-full" data-stage={stage.id}>
+      <Handle type="target" id="stage-top" position={Position.Top} />
+      <Handle type="source" id="stage-bottom" position={Position.Bottom} />
+
+      <button
+        type="button"
+        onClick={() => onFocusStage(stageId)}
+        className={`nodrag nopan group flex h-full w-full flex-col justify-between rounded-xl px-3.5 py-2.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+          hasActive
+            ? "bg-primary/14 ring-1 ring-primary/50"
+            : hasWaitingGate
+              ? "bg-amber-500/14 ring-1 ring-amber-500/50"
+              : allDone
+                ? "bg-emerald-500/10 ring-1 ring-emerald-600/25"
+                : "bg-background/90 hover:bg-background"
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold tabular-nums ${
+                allDone
+                  ? "bg-emerald-600 text-white dark:bg-emerald-500 dark:text-emerald-950"
+                  : hasActive
+                    ? "bg-primary text-primary-foreground"
+                    : hasWaitingGate
+                      ? "bg-amber-500 text-white dark:text-amber-950"
+                      : "bg-muted text-foreground/75"
+              }`}
+            >
+              {allDone ? <Check className="size-3 stroke-[2.75]" aria-hidden="true" /> : order + 1}
+            </span>
+            <span className="truncate text-[13.5px] font-semibold text-foreground">
+              {flowStageText(stage)}
+            </span>
+          </div>
+          <ArrowUpRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden="true" />
         </div>
-        <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-          {uiI18n.t("productionFlowStageProgress", {
-            ns: "directorNext",
-            done: doneCount,
-            total: totalCount,
-          })}
-        </p>
-      </div>
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors group-hover:bg-primary/15 group-hover:text-primary">
-        {uiI18n.t("productionFlowFocusStage", { ns: "directorNext" })}
-        <ArrowUpRight className="size-3" aria-hidden="true" />
-      </span>
-    </button>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] tabular-nums">
+            <span className={hasActive ? "font-medium text-primary" : hasWaitingGate ? "font-medium text-amber-700 dark:text-amber-300" : hasAttention ? "font-medium text-orange-600 dark:text-orange-300" : "text-muted-foreground"}>
+              {hasActive
+                ? uiI18n.t("productionFlowStatusRunning", { ns: "directorNext" })
+                : hasWaitingGate
+                  ? uiI18n.t("productionFlowStatusWaitingGate", { ns: "directorNext" })
+                  : uiI18n.t("productionFlowStageProgress", { ns: "directorNext", done: doneCount, total: totalCount })}
+            </span>
+            <span className="font-semibold text-foreground/80">{pct}%</span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/10">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                allDone
+                  ? "bg-emerald-600 dark:bg-emerald-500"
+                  : hasWaitingGate
+                    ? "bg-amber-500"
+                    : hasActive
+                      ? "bg-primary"
+                      : "bg-foreground/40"
+              }`}
+              style={{ width: `${Math.max(pct, hasActive ? 18 : 0)}%` }}
+            />
+          </div>
+        </div>
+      </button>
+    </div>
   );
 }
 
 function LiveStepNodeView({ data }: NodeProps<LiveStepNode>) {
   useUiTranslation("directorNext");
   useUiTranslation("promptWorkbench");
-  const { step, branchLabel, isBranch, state, selected, onSelect } = data;
+  const { step, order, branchLabel, isBranch, state, selected, onSelect } = data;
   const meta = statusMeta(state.status);
   const Icon = meta.Icon;
   const hasPrompts = Boolean(step.templates?.length);
@@ -168,49 +202,53 @@ function LiveStepNodeView({ data }: NodeProps<LiveStepNode>) {
       <button
         type="button"
         aria-pressed={selected}
+        data-status={state.status}
+        data-selected={selected ? "true" : "false"}
         onClick={() => onSelect(step.id)}
-        className={`nodrag nopan flex h-full w-full flex-col justify-between rounded-xl px-3 py-2.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${meta.cardClass} ${
-          selected ? "ring-2 ring-primary bg-background shadow-sm" : ""
-        }`}
+        className="pf-step-card nodrag nopan flex h-full w-full flex-col justify-between px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            {isBranch && branchLabel ? (
-              <span className="mb-0.5 inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
-                <GitBranch className="size-2.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{flowBranchLabel(step.id, branchLabel)}</span>
-              </span>
-            ) : null}
-            <div className="flex items-center gap-1.5">
-              <Icon className={`size-3.5 shrink-0 ${meta.iconClass}`} aria-hidden="true" />
-              <span className="truncate text-[13px] font-semibold leading-snug text-foreground">
+          <div className="flex min-w-0 flex-1 items-start gap-2">
+            <span className={`mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums ${meta.medallionClass}`}>
+              {Icon ? <Icon className={meta.iconClass} aria-hidden="true" /> : String(order + 1)}
+            </span>
+            <div className="min-w-0 flex-1">
+              {isBranch && branchLabel ? (
+                <span className="mb-0.5 inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
+                  <GitBranch className="size-2.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{flowBranchLabel(step.id, branchLabel)}</span>
+                </span>
+              ) : null}
+              <p className="truncate text-[13px] font-semibold leading-snug text-foreground">
                 {flowStepText(step)}
-              </span>
+              </p>
             </div>
           </div>
-          <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none ${meta.badgeClass}`}>
+          <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none ${meta.badgeClass}`}>
             {meta.label}
           </span>
         </div>
 
-        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <div className="mt-1.5 flex items-center justify-between gap-2 pl-7 text-[11px] text-muted-foreground">
           <span className="min-w-0 truncate">
             {state.outputSummary || flowStepText(step, "artifact")}
           </span>
-          <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
+          <span className="flex shrink-0 items-center gap-1 tabular-nums">
             {state.invocationCount > 0 ? (
-              <span className="inline-flex items-center gap-0.5 rounded bg-muted/70 px-1.5 py-0.5 text-[10px] text-foreground/80">
+              <span className="inline-flex items-center gap-0.5 rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-medium text-foreground/85">
                 <Sparkles className="size-2.5 text-primary" aria-hidden="true" />
                 {state.invocationCount}
                 {state.totalTokens > 0 ? ` · ${formatCompactTokens(state.totalTokens)}` : ""}
               </span>
             ) : hasPrompts ? (
-              <span className="inline-flex items-center gap-0.5 text-[10px] text-muted-foreground/80" title={uiI18n.t("productionFlowHasPromptHint", { ns: "directorNext" })}>
+              <span className="inline-flex items-center text-muted-foreground/75" title={uiI18n.t("productionFlowHasPromptHint", { ns: "directorNext" })}>
                 <FileCode2 className="size-3" aria-hidden="true" />
               </span>
             ) : null}
           </span>
         </div>
+
+        {state.status === "running" ? <span className="pf-running-bar" aria-hidden="true" /> : null}
       </button>
     </div>
   );
@@ -236,7 +274,7 @@ function ViewportController({
   useEffect(() => {
     if (!ready) return;
     const frame = requestAnimationFrame(() => {
-      void fitView({ padding: 0.14, maxZoom: 1.08, duration: 240 });
+      void fitView({ padding: 0.1, maxZoom: 1.05, duration: 240 });
     });
     return () => cancelAnimationFrame(frame);
   }, [ready, scope, showBranches, fitView]);
@@ -246,7 +284,7 @@ function ViewportController({
     const node = getNode(focusStepRequest.stepId);
     if (!node) return;
     const cx = node.position.x + (node.width ?? 220) / 2;
-    const cy = node.position.y + (node.height ?? 84) / 2;
+    const cy = node.position.y + (node.height ?? 86) / 2;
     void setCenter(cx, cy, { zoom: 1, duration: 300 });
   }, [ready, focusStepRequest, getNode, setCenter]);
 
@@ -296,7 +334,7 @@ export function ProductionFlowCanvas({
         maxZoom={1.5}
         proOptions={{ hideAttribution: true }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="color-mix(in srgb, var(--foreground) 12%, transparent)" />
+        <Background variant={BackgroundVariant.Dots} gap={22} size={1.1} color="color-mix(in srgb, var(--foreground) 13%, transparent)" />
         <Controls showInteractive={false} position="bottom-left" />
         <ViewportController
           scope={scope}
