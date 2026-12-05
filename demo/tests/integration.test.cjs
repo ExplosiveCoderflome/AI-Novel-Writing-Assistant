@@ -317,7 +317,9 @@ test("SQLite growth limit rolls back oversized saves and leaves the manuscript e
   const visitor = await session(runtime);
   assert.equal(fs.existsSync(visitor.row.databasePath), false);
   await configure(runtime, visitor, {baseURL: "https://writer.example/v1", model: "writer", contextWindow: 8192});
-  assert.deepEqual(await novelTitles(runtime, visitor), []);
+  const sampleTitles = ["The Glass Harbor (Sample)", "雾港守灯人（示例）"];
+  assert.deepEqual([...(await novelTitles(runtime, visitor))].sort(), [...sampleTitles].sort());
+  const baselineWorlds = withDatabase(visitor.row.databasePath, db => db.prepare("SELECT count(*) n FROM World").get().n);
   withDatabase(visitor.row.databasePath, db => {
     db.prepare("INSERT INTO Novel(id,title,updatedAt) VALUES ('book',?,0)").run("保留的手稿");
     db.prepare('INSERT INTO Chapter(id,novelId,"order",title,content,updatedAt) VALUES (?,?,?,?,?,0)')
@@ -339,7 +341,7 @@ test("SQLite growth limit rolls back oversized saves and leaves the manuscript e
   assert.match(await exported.text(), /雨点打在窗上/);
   withDatabase(visitor.row.databasePath, db => {
     assert.equal(db.prepare("PRAGMA quick_check").get().quick_check, "ok");
-    assert.equal(db.prepare("SELECT count(*) n FROM World").get().n, 1);
+    assert.equal(db.prepare("SELECT count(*) n FROM World").get().n, baselineWorlds + 1);
   });
   assert.ok(require("../src/sandboxes/files.cjs").directoryBytes(visitor.row.directory) <= maxSandboxBytes);
 });

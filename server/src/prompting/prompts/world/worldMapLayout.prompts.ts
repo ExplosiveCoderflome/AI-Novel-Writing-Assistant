@@ -131,7 +131,7 @@ export const worldMapLayoutPrompt: PromptAsset<
       "2. 坐标 x、y 落在 12 到 88 之间，合理分散，避免所有地点挤在一起；同区域地点彼此靠近，方位与地名/地形描述一致（例如北门偏北、码头靠水路、核心城池居中）。",
       "3. connections 只能连接已有地点 id，优先补齐尚未连通的关键路线，不重复输出已有路线，数量以清晰可读为准（通常 N 个地点对应 N-1 到 2N 条路线）。",
       "4. 仅当 hasExistingForceRelations 为 false 且存在至少 2 个势力时，才根据势力简介与目标补充少量真实可信的 forceRelations；若已有势力关系则输出空数组 []。",
-      "5. 所有中文/英文描述语言与输入世界资料保持一致。",
+      "5. 可读描述遵循作品选定的创作语言；无指定作品语言时与输入世界资料保持一致。",
     ].join("\n")),
     new HumanMessage(JSON.stringify(input, null, 2)),
   ],
