@@ -1180,5 +1180,129 @@ test("chapterArtifactDeltaOutputSchema normalizes caps, aliases, payoff syncPlan
   assert.equal(isolated.summary, "正文资产完整但时间线字段结构异常。");
 });
 
+test("characterLocationDeltas normalizes moveType alias and missing timeContext without triggering repair retries", () => {
+  const { chapterArtifactDeltaPrompt } = require("../dist/prompting/prompts/novel/chapterArtifactDelta.prompts");
+  assert.ok(Array.isArray(chapterArtifactDeltaPrompt.structuredOutputHint.example.characterLocationDeltas));
+  assert.equal(chapterArtifactDeltaPrompt.structuredOutputHint.example.characterLocationDeltas.length, 1);
+  assert.equal(chapterArtifactDeltaPrompt.structuredOutputHint.example.characterLocationDeltas[0].movementType, "move");
+  assert.equal(chapterArtifactDeltaPrompt.structuredOutputHint.example.characterLocationDeltas[0].timeContext, "present");
+
+  const parsed = chapterArtifactDeltaOutputSchema.parse({
+    summary: "许大茂留在中院争辩。",
+    stateDeltas: {},
+    characterLocationDeltas: [{
+      characterId: "char-1",
+      characterName: "许大茂",
+      fromLocation: "中院",
+      locationName: "中院",
+      moveType: "stay",
+      evidence: "许大茂站在中院石阶上不肯走。",
+    }],
+    syncPlan: { reason: "同步位置" },
+    confidence: 0.9,
+  });
+  assert.equal(parsed.characterLocationDeltas[0].movementType, "stay");
+  assert.equal(parsed.characterLocationDeltas[0].timeContext, "present");
+  assert.equal(parsed.characterLocationDeltas[0].continuityStatus, "consistent");
+});
+
+test("prose_dash_or_ellipsis and prose_negative_flip stay non-blocking and prose_* issues never trigger story replan", () => {
+  const { detectProseQuality } = require("../dist/services/novel/runtime/proseQuality/ProseQualityDetector");
+  const { buildReplanDecision } = require("../dist/services/planner/replanDecision");
+
+  const proseReport = detectProseQuality([
+    "他冷笑一声——胶片装反了，满院子都等着看笑话呢……",
+    "他不是害怕，而是担心明天没法向科长交代。",
+  ].join("\n"));
+  const dashFinding = proseReport.findings.find((item) => item.code === "prose_dash_or_ellipsis");
+  const flipFinding = proseReport.findings.find((item) => item.code === "prose_negative_flip");
+  assert.equal(dashFinding?.severity, "low");
+  assert.equal(flipFinding?.severity, "medium");
+  assert.equal(proseReport.hasBlockingFindings, false);
+
+  const normalized = normalizeAssessment({
+    status: "accepted",
+    score: { coherence: 85, pacing: 84, repetition: 85, engagement: 84, voice: 83, overall: 84 },
+    summary: "剧情完整且连贯。",
+    blockingIssues: [{
+      severity: dashFinding.severity,
+      category: "voice",
+      code: dashFinding.code,
+      evidence: dashFinding.excerpt,
+      fixSuggestion: dashFinding.fixSuggestion,
+    }],
+    repairDirectives: [],
+    missingObligations: [],
+    repairability: "none",
+    decisionReason: "主线推进达标。",
+    riskTags: [],
+    assetSyncRecommendation: { priority: "normal", reason: "正常同步", requiresFullPayoffReconcile: false },
+    continuePolicy: "continue",
+  }, "他冷笑一声——胶片装反了，满院子都等着看笑话呢……", null);
+  assert.equal(normalized.status, "continue_with_risk");
+  assert.equal(normalized.continuePolicy, "continue");
+
+  const proseOnlyReplan = buildReplanDecision({
+    targetChapterOrder: 6,
+    availableChapterOrders: [5, 6, 7, 8, 9],
+    auditReports: [{
+      id: "r1",
+      novelId: "n1",
+      chapterId: "c6",
+      auditType: "mode_fit",
+      overallScore: 83,
+      summary: "表达问题",
+      legacyScoreJson: null,
+      issues: [{
+        id: "i1",
+        reportId: "r1",
+        auditType: "mode_fit",
+        severity: "high",
+        code: "prose_dash_or_ellipsis",
+        description: "破折号",
+        evidence: "——",
+        fixSuggestion: "减少破折号",
+        status: "open",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }],
+  });
+  assert.equal(proseOnlyReplan.recommended, false);
+
+  const plotBlockingReplan = buildReplanDecision({
+    targetChapterOrder: 3,
+    availableChapterOrders: [2, 3, 4, 5, 6],
+    auditReports: [{
+      id: "r2",
+      novelId: "n1",
+      chapterId: "c3",
+      auditType: "continuity",
+      overallScore: 81,
+      summary: "泄密问题",
+      legacyScoreJson: null,
+      issues: [{
+        id: "i2",
+        reportId: "r2",
+        auditType: "continuity",
+        severity: "high",
+        code: "protected_reveal_leak",
+        description: "提前泄密",
+        evidence: "原句",
+        fixSuggestion: "收回提前揭露",
+        status: "open",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }],
+  });
+  assert.equal(plotBlockingReplan.recommended, true);
+});
+
+
 
 
