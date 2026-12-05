@@ -91,6 +91,8 @@ export interface VolumeGenerateOptions {
   };
   /** Explicit author revision; automatic recovery can still reuse saved contracts. */
   forceRegenerate?: boolean;
+  /** Bounds autopilot semantic repair regeneration rounds inside chapter contract generation (default 1). */
+  maxQualityRepairAttempts?: number;
   onChapterTaskSheetQuality?: (event: {
     chapterId: string; chapterOrder: number;
     result: ChapterTaskSheetQualityGateResult;

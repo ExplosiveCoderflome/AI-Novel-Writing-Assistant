@@ -3,6 +3,7 @@ import { styleRiskLayerSchema } from "@ai-novel/shared/types/styleEngine";
 import type { ChapterAcceptanceAssessmentOutput, ChapterAcceptancePromptInput } from "../chapterAcceptance.prompts";
 import { validateRepairReview } from "./repairVerification";
 import { validateContinuityReview } from "./continuityReview";
+import { matchesSourceText } from "./quoteMatch";
 
 export class ChapterStyleReviewValidationError extends Error {
   constructor(readonly code: string, message: string) {
@@ -45,7 +46,7 @@ export function validateAcceptanceStyleReview(
   if (input.expectedNarrativePov) {
     const check = review.perspectiveCheck;
     if (!check) throw new ChapterStyleReviewValidationError("perspective_missing", "风格检查缺少实际叙述人称核对，不能只复述参考写法。");
-    if (!input.content.replace(/\s/gu, "").includes(check.evidence.replace(/\s/gu, ""))) {
+    if (!matchesSourceText(input.content, check.evidence)) {
       throw new ChapterStyleReviewValidationError("perspective_evidence_invalid", "叙述人称核对必须连续引用当前正文。");
     }
     const mismatch = input.expectedNarrativePov !== "mixed" && check.observed !== input.expectedNarrativePov;
@@ -62,7 +63,7 @@ export function validateAcceptanceStyleReview(
     if (!issue.layer || issue.canAutoRewrite === undefined) {
       throw new ChapterStyleReviewValidationError("permission_missing", "写法问题必须明确诊断层次与本次自动修文许可。");
     }
-    if (!input.content.replace(/\s/gu, "").includes((issue.currentEvidence ?? issue.evidence).replace(/\s/gu, ""))) {
+    if (!matchesSourceText(input.content, issue.currentEvidence ?? issue.evidence)) {
       throw new ChapterStyleReviewValidationError("evidence_invalid", "写法问题证据必须引用当前正文原句。");
     }
     if ((input.styleRuleIds?.length && issue.styleRuleId === undefined)
@@ -75,7 +76,7 @@ export function validateAcceptanceStyleReview(
     if (codes.has(item.code) || observed.has(item.code)) throw new ChapterStyleReviewValidationError("issue_reference_invalid", "写法提醒不能重复修文问题或提醒 code。");
     observed.add(item.code);
     if ((item.styleRuleId && !input.styleRuleIds?.includes(item.styleRuleId))
-      || !input.content.replace(/\s/gu, "").includes(item.evidence.replace(/\s/gu, ""))) {
+      || !matchesSourceText(input.content, item.evidence)) {
       throw new ChapterStyleReviewValidationError("observation_invalid", "写法提醒必须引用有效规则与当前正文原句。");
     }
   }

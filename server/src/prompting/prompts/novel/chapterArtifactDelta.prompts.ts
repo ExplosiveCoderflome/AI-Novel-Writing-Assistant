@@ -48,6 +48,18 @@ function normalizeForeshadowState(value: unknown): unknown {
   };
 }
 
+function normalizeStringList(value: unknown): unknown {
+  if (value == null) return [];
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  if (!Array.isArray(value)) return value;
+  return value
+    .map((item) => (typeof item === "string" ? item.trim() : item))
+    .filter((item) => item !== "" && item != null);
+}
+
 function normalizeCharacterResourceDelta(value: unknown): unknown {
   if (!isRecord(value)) {
     return value;
@@ -140,6 +152,7 @@ function normalizeCharacterResourceDelta(value: unknown): unknown {
   if (typeof narrativeFunction === "string" && !["tool", "clue", "weapon", "proof", "key", "cost", "promise", "hidden_card", "constraint"].includes(narrativeFunction)) {
     narrativeFunction = "tool";
   }
+  const narrativeImpact = readString(value, ["narrativeImpact", "summary", "expectedFutureUse"]);
   return {
     ...value,
     resourceType,
@@ -147,6 +160,10 @@ function normalizeCharacterResourceDelta(value: unknown): unknown {
     updateType,
     statusAfter,
     narrativeFunction,
+    ...(narrativeImpact ? { narrativeImpact } : {}),
+    knownByCharacterNames: normalizeStringList(value.knownByCharacterNames),
+    constraints: normalizeStringList(value.constraints),
+    evidence: normalizeStringList(value.evidence),
   };
 }
 
@@ -228,8 +245,11 @@ function normalizePayoffEvidenceItem(value: unknown, deltaSummary: string | unde
   if (!summary) {
     return undefined;
   }
+  const quote = readString(value, ["quote"]);
+  const { quote: _rawQuote, ...rest } = value;
   return {
-    ...value,
+    ...rest,
+    ...(quote ? { quote } : {}),
     summary,
   };
 }
@@ -271,8 +291,10 @@ function normalizePayoffDelta(value: unknown): unknown {
         .map((item) => normalizePayoffEvidenceItem(item, deltaSummary))
         .filter((item) => item !== undefined)
     : value.evidence;
+  const ledgerKey = readString(value, ["ledgerKey", "key"]);
   return {
     ...value,
+    ...(ledgerKey ? { ledgerKey } : {}),
     scopeType,
     currentStatus,
     evidence,
@@ -298,20 +320,106 @@ function normalizeSyncPlan(value: unknown): unknown {
   };
 }
 
+function normalizeCharacterMindDelta(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+  const normalized: Record<string, unknown> = { ...value };
+  for (const key of ["privateIntent", "activePlan", "emotionalStance", "actionTendency", "decisionTrigger"] as const) {
+    if (normalized[key] === null) delete normalized[key];
+  }
+  for (const key of ["beliefs", "misbeliefs"] as const) {
+    if (normalized[key] === null) delete normalized[key];
+    else if (normalized[key] !== undefined) normalized[key] = normalizeStringList(normalized[key]);
+  }
+  if (normalized.evidence !== undefined) {
+    normalized.evidence = normalizeStringList(normalized.evidence);
+  }
+  return normalized;
+}
+
+function normalizeCharacterAppearance(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+  const evidence = value.evidence;
+  return {
+    ...value,
+    evidence: Array.isArray(evidence)
+      ? evidence.map((item) => String(item ?? "").trim()).filter(Boolean).join("；")
+      : typeof evidence === "string" ? evidence.trim() : evidence,
+  };
+}
+
+function normalizeStateDeltas(value: unknown): unknown {
+  if (value == null) return {};
+  if (!isRecord(value)) return value;
+  const characterStates = Array.isArray(value.characterStates)
+    ? value.characterStates.map((item) => (isRecord(item) ? {
+      ...item,
+      knownFacts: normalizeStringList(item.knownFacts),
+      misbeliefs: normalizeStringList(item.misbeliefs),
+    } : item))
+    : value.characterStates === null ? [] : value.characterStates;
+  const relationStates = value.relationStates === null ? [] : value.relationStates;
+  const informationStates = Array.isArray(value.informationStates)
+    ? value.informationStates.map((item) => {
+      if (!isRecord(item)) return item;
+      const rawHolder = typeof item.holderType === "string" ? item.holderType.trim().toLowerCase() : item.holderType;
+      const holderType = rawHolder === "protagonist" || rawHolder === "npc" || rawHolder === "characters"
+        ? "character"
+        : rawHolder === "audience"
+          ? "reader"
+          : rawHolder;
+      return { ...item, holderType };
+    })
+    : value.informationStates === null ? [] : value.informationStates;
+  const foreshadowStates = value.foreshadowStates === null ? [] : value.foreshadowStates;
+  return {
+    ...value,
+    characterStates,
+    relationStates,
+    informationStates,
+    foreshadowStates,
+  };
+}
+
 function normalizeArtifactDeltaOutput(value: unknown): unknown {
   if (!isRecord(value)) return value;
   const characterLocationDeltas = Array.isArray(value.characterLocationDeltas)
     ? value.characterLocationDeltas.map((delta) => {
       if (!isRecord(delta)) return delta;
       const evidence = delta.evidence;
-      return {...delta, evidence: Array.isArray(evidence)
-        ? evidence.map((item) => String(item ?? "").trim()).filter(Boolean).join("；")
-        : typeof evidence === "string" ? evidence.trim() : evidence};
+      const fromLocation = typeof delta.fromLocation === "string" && !delta.fromLocation.trim() ? null : delta.fromLocation;
+      const locationName = typeof delta.locationName === "string" && !delta.locationName.trim() ? null : delta.locationName;
+      return {
+        ...delta,
+        fromLocation,
+        locationName,
+        evidence: Array.isArray(evidence)
+          ? evidence.map((item) => String(item ?? "").trim()).filter(Boolean).join("；")
+          : typeof evidence === "string" ? evidence.trim() : evidence,
+      };
     })
-    : value.characterLocationDeltas;
+    : value.characterLocationDeltas === null ? [] : value.characterLocationDeltas;
+  const characterAppearances = value.characterAppearances === null
+    ? undefined
+    : Array.isArray(value.characterAppearances)
+      ? value.characterAppearances.map(normalizeCharacterAppearance)
+      : value.characterAppearances;
+  const nullToEmpty = (field: unknown) => (field === null ? [] : field);
   return {
     ...value,
+    concreteFacts: nullToEmpty(value.concreteFacts),
+    stateDeltas: normalizeStateDeltas(value.stateDeltas),
+    characterResourceDeltas: nullToEmpty(value.characterResourceDeltas),
+    payoffDeltas: nullToEmpty(value.payoffDeltas),
+    relationDynamics: nullToEmpty(value.relationDynamics),
     characterLocationDeltas,
+    factionUpdates: nullToEmpty(value.factionUpdates),
+    characterCandidates: nullToEmpty(value.characterCandidates),
+    characterAppearances,
+    characterKnowledgeStates: nullToEmpty(value.characterKnowledgeStates),
+    characterMindDeltas: Array.isArray(value.characterMindDeltas)
+      ? value.characterMindDeltas.map(normalizeCharacterMindDelta)
+      : nullToEmpty(value.characterMindDeltas),
+    characterDialogueInfluenceResolutions: nullToEmpty(value.characterDialogueInfluenceResolutions),
     syncPlan: isRecord(value.syncPlan)
       ? value.syncPlan
       : { stateSnapshot: "write", characterResources: "write", payoffLedger: "delta", characterDynamics: "write", reason: "根据章节正文完成默认同步。" },

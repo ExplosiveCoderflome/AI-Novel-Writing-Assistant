@@ -4,6 +4,7 @@ import type {
   ChapterAcceptanceAssessmentOutput,
   ChapterAcceptancePromptInput,
 } from "../chapterAcceptance.prompts";
+import { matchesSourceText } from "./quoteMatch";
 
 export class ChapterRepairVerificationError extends Error {
   constructor(message: string) {
@@ -52,10 +53,6 @@ export function buildRepairReviewChecklist(input: ChapterAcceptancePromptInput) 
   };
 }
 
-function compactQuote(value: string): string {
-  return value.replace(/\s+/gu, "");
-}
-
 /** Validate identities, coverage and literal evidence only; AI owns semantic judgments. */
 export function validateRepairReview(
   output: ChapterAcceptanceAssessmentOutput,
@@ -67,9 +64,8 @@ export function validateRepairReview(
   if (!verification || verification.contentHash !== checklist.contentHash) {
     throw new ChapterRepairVerificationError("修文复验未核对当前候选正文身份。");
   }
-  const currentContent = compactQuote(input.content);
   const verifyQuote = (quote?: string) => {
-    if (!quote || !compactQuote(quote) || !currentContent.includes(compactQuote(quote))) {
+    if (!matchesSourceText(input.content, quote)) {
       throw new ChapterRepairVerificationError("修文复验证据不是当前候选正文的原句，不能使用历史证据。");
     }
   };

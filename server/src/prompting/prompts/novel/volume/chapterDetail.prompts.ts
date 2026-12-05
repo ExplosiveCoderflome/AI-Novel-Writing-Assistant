@@ -1,5 +1,6 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import type { PromptAsset } from "../../../core/promptTypes";
+import { renderCacheContextSections } from "../../../core/cache";
 import { renderSelectedContextBlocks } from "../../../core/renderContextBlocks";
 import {
   createChapterBoundarySchema,
@@ -378,15 +379,24 @@ export const volumeChapterExecutionContractPrompt: PromptAsset<
 > = {
   id: "novel.volume.chapter_execution_contract",
   version: "v5",
+  cacheBoundary: { messageIndex: 0, contentBlockIndex: 0 },
   taskType: "planner",
   mode: "structured",
   language: "zh",
   contextPolicy: baseContextPolicy,
+  structuredOutputHint: {
+    compact: true,
+    placement: "stable_prefix",
+  },
   outputSchema: createChapterExecutionContractSchema(),
-  render: (input, context) => [
-    new SystemMessage(createExecutionContractSystemPrompt()),
-    new HumanMessage(buildChapterDetailPrompt(renderSelectedContextBlocks(context), input.detailMode)),
-  ],
+  render: (input, context) => {
+    const sections = renderCacheContextSections(context);
+    return [
+      new SystemMessage(createExecutionContractSystemPrompt()),
+      ...(sections.stable ? [new HumanMessage(`book and volume context:\n${sections.stable}`)] : []),
+      new HumanMessage(buildChapterDetailPrompt(sections.dynamic || renderSelectedContextBlocks(context), input.detailMode)),
+    ];
+  },
   postValidate: (output, input) => {
     validateBoundaryContract(output, input);
     validateAdjacentChapterBoundary(output, input);

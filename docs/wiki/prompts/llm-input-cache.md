@@ -103,6 +103,13 @@
 
 状态、审校、账本摘要、章节目标和秘密使用 required/allowSummary=false 的上下文块，计入 estimatedInputTokens。可选预算不足时这些块仍完整发送：预算不是事实截断许可。模型侧安全预算继续使用厂商实际输入输出总量；缓存命中不能抵扣安全计数。
 
+## 章节执行合同与审校链的 Token 效率边界
+
+- **章节执行合同与质检前缀布局**：`volumeChapterExecutionContractPrompt` 与 `chapterTaskSheetQualityPrompt` 必须声明 `cacheBoundary` 与 `structuredOutputHint.placement = "stable_prefix"`。`buildVolumeChapterDetailContextBlocks` 将书级（`book_contract`、`macro_constraints`）与卷级（`target_volume`、`target_beat_sheet`、`volume_window`）块标注为 `book` / `volume` 并置于逐章变化的 `previous_chapter_result` 之前，禁止将逐章变化块放在静态前缀之前击穿跨章 KV 缓存；同时在已有完整 `previousChapterResult.content` 且以 `tail` 结尾时省略重复的 `tail` 字段。
+- **自动导演下的合同复用与返工上限**：全自动模式（`full_book_autopilot`）中，仅当存在可操作缺陷（`verdict !== "usable"`、`safeToSync === false` 或存在 `medium`/`high` 问题）时才触发合同重生成；若质量评估仅含 `low` 级润色建议且可安全同步，直接复用现有合同。写前前文连续性核对触发重生成时，通过 `maxQualityRepairAttempts: 0` 将单次连续性修订收敛为最多 1 轮生成与核对，避免叠套二次返工循环。
+- **验收与修文上下文去重**：当 `review` / `repair` 模式的 `recent_chapters` 已携带完整 `previousChapterContent` 时，不再重复注入 `previous_chapter_tail`；`chapter_boundary` 与 `structure_obligations` 去除已在 `chapter_mission` / `obligation_contract` 中逐字出现的重复条目，保留全部唯一规则与秘密边界。
+- **证据核对与低严重度问题收敛**：验收后置证据校验（`continuityReview`、`repairVerification`、`styleReview`）在严格禁止伪造或篡改句内原文的前提下，容忍模型包裹外层引号或首尾省略号，避免因标点包裹触发整轮 `semanticRetryPolicy`；`normalizeAssessment` 对仅含 `low` 级提示、无 `repairDirectives` 且无 `missingObligations` 的结果收敛为 `continue_with_risk` / `continue`，避免为轻微表达建议触发高成本的局部修补与二次复验。
+
 ## 开发库统计表的诊断
 
 实况已有缓存字段而运行记录没有逐次调用时，先检查 `LlmInvocationUsageRecord` 是否存在及是否产生持久化错误。缺表会阻止台账写入，但不会改变供应商缓存命中。

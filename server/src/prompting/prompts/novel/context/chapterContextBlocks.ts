@@ -204,6 +204,8 @@ function buildChapterBoundaryContextBlock(writeContext: ChapterWriteContext): Pr
   if (!boundary) {
     return null;
   }
+  const protectedRevealSet = new Set((boundary.protectedReveals ?? []).map((item) => `不得提前揭露：${item}`));
+  const dedupedDoNotCross = (boundary.doNotCross ?? []).filter((item) => !protectedRevealSet.has(item));
   return createContextBlock({
     id: "chapter_boundary",
     group: "chapter_boundary",
@@ -217,9 +219,34 @@ function buildChapterBoundaryContextBlock(writeContext: ChapterWriteContext): Pr
       boundary.endingState ? `Ending state: ${compactText(boundary.endingState)}` : "",
       boundary.nextChapterEntryState ? `Next chapter entry state: ${compactText(boundary.nextChapterEntryState)}` : "",
       typeof boundary.allowedRevealLevel === "number" ? `Allowed reveal level: ${boundary.allowedRevealLevel}` : "",
-      toListBlock("Do not cross", boundary.doNotCross ?? []),
+      toListBlock("Do not cross", dedupedDoNotCross),
       toListBlock("Protected reveals", boundary.protectedReveals ?? []),
     ].filter(Boolean).join("\n"),
+  });
+}
+
+function deduplicateStructureObligations(
+  obligations: string[],
+  writeContext: ChapterWriteContext,
+): string[] {
+  const mission = writeContext.chapterMission;
+  const contract = writeContext.obligationContract;
+  const alreadyCovered = new Set(
+    [
+      ...(mission?.mustAdvance ?? []),
+      ...(mission?.mustPreserve ?? []),
+      ...(mission?.riskNotes ?? []),
+      mission?.hookTarget ?? "",
+      ...(contract?.mustHitNow ?? []),
+      ...(contract?.mustPreserve ?? []),
+      ...(contract?.forbiddenCrossings ?? []),
+    ]
+      .map((item) => compactText(item))
+      .filter(Boolean),
+  );
+  return obligations.filter((item) => {
+    const normalized = compactText(item);
+    return Boolean(normalized) && !alreadyCovered.has(normalized);
   });
 }
 
@@ -294,7 +321,9 @@ export function buildChapterWriterContextBlocks(
       ].filter(Boolean).join("\n"),
     }),
     buildCompletedMilestonesBlock(writeContext.completedMilestones),
-    writeContext.previousChapterTail
+    // In review/repair modes, full previousChapterContent is already sent inside recent_chapters,
+    // so repeating the trailing 800 chars in previous_chapter_tail only duplicates input tokens.
+    writeContext.previousChapterTail && !(mode !== "full" && Boolean(writeContext.previousChapterContent?.trim()))
       ? createContextBlock({
         id: "previous_chapter_tail",
         group: "previous_chapter_tail",
@@ -388,6 +417,7 @@ export function buildChapterWriterContextBlocks(
       ? createContextBlock({
         id: "volume_window",
         group: "volume_window",
+        reuseScope: "volume",
         priority: 96,
         content: writeContext.volumeWindow
           ? [
@@ -544,6 +574,7 @@ export function buildChapterWriterContextBlocks(
 }
 
 export function buildChapterReviewContextBlocks(reviewContext: ChapterReviewContext): PromptContextBlock[] {
+  const uniqueObligations = deduplicateStructureObligations(reviewContext.structureObligations, reviewContext);
   return [
     ...buildChapterWriterContextBlocks(reviewContext, { mode: "review" }),
     buildChapterBoundaryContextBlock(reviewContext),
@@ -552,11 +583,14 @@ export function buildChapterReviewContextBlocks(reviewContext: ChapterReviewCont
       group: "structure_obligations",
       priority: 94,
       required: true,
-      content: toListBlock("Structure obligations", reviewContext.structureObligations),
+      content: uniqueObligations.length > 0
+        ? toListBlock("Structure obligations", uniqueObligations)
+        : "Structure obligations: see chapter_mission and obligation_contract",
     }),
     createContextBlock({
       id: "world_rules",
       group: "world_rules",
+      reuseScope: "book",
       priority: 84,
       content: toListBlock("Relevant world rules", reviewContext.worldRules),
     }),
@@ -570,6 +604,7 @@ export function buildChapterReviewContextBlocks(reviewContext: ChapterReviewCont
 }
 
 export function buildChapterRepairContextBlocks(repairContext: ChapterRepairContext): PromptContextBlock[] {
+  const uniqueObligations = deduplicateStructureObligations(repairContext.structureObligations, repairContext.writeContext);
   return [
     ...buildChapterWriterContextBlocks(repairContext.writeContext, { mode: "repair" }),
     createContextBlock({
@@ -592,7 +627,9 @@ export function buildChapterRepairContextBlocks(repairContext: ChapterRepairCont
       group: "structure_obligations",
       priority: 95,
       required: true,
-      content: toListBlock("Structure obligations", repairContext.structureObligations),
+      content: uniqueObligations.length > 0
+        ? toListBlock("Structure obligations", uniqueObligations)
+        : "Structure obligations: see chapter_mission and obligation_contract",
     }),
     createContextBlock({
       id: "repair_boundaries",
@@ -604,6 +641,7 @@ export function buildChapterRepairContextBlocks(repairContext: ChapterRepairCont
     createContextBlock({
       id: "world_rules",
       group: "world_rules",
+      reuseScope: "book",
       priority: 84,
       content: toListBlock("Relevant world rules", repairContext.worldRules),
     }),

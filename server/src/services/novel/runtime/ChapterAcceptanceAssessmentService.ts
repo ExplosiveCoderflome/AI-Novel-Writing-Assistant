@@ -187,19 +187,22 @@ export function normalizeAssessment(
   const score = normalizeScore(reconciled.score);
   const missingObligations = reconciled.missingObligations ?? [];
   const hasHighRisk = reconciled.blockingIssues.some((issue) => issue.severity === "high" || issue.severity === "critical");
-  const hasRepairWork = reconciled.blockingIssues.length > 0
+  const hasActionableBlockingIssue = reconciled.blockingIssues.some((issue) => issue.severity !== "low");
+  const hasActionableRepairWork = hasActionableBlockingIssue
     || reconciled.repairDirectives.length > 0
     || missingObligations.length > 0
     || reconciled.repairability === "patchable_obligation_gap"
     || reconciled.repairability === "rewrite_needed";
   let status: ChapterAcceptanceAssessmentOutput["status"] = reconciled.status;
-  if (status === "accepted" && (hasHighRisk || hasRepairWork)) {
+  if (status === "accepted" && (hasHighRisk || hasActionableRepairWork)) {
+    status = "repairable";
+  } else if (status === "accepted" && reconciled.blockingIssues.length > 0) {
+    status = "continue_with_risk";
+  }
+  if (status === "needs_manual_review" && reconciled !== output && !hasHighRisk && hasActionableRepairWork) {
     status = "repairable";
   }
-  if (status === "needs_manual_review" && reconciled !== output && !hasHighRisk && hasRepairWork) {
-    status = "repairable";
-  }
-  if (status === "repairable" && !hasRepairWork) {
+  if (status === "repairable" && !hasActionableRepairWork) {
     status = "continue_with_risk";
   }
   if (reconciled.repairability === "plan_misalignment") {
@@ -209,7 +212,7 @@ export function normalizeAssessment(
     ? "pause"
     : status === "repairable"
       ? "repair_once"
-      : status === "continue_with_risk" && reconciled.continuePolicy === "pause"
+      : status === "continue_with_risk" && (reconciled.continuePolicy === "pause" || !hasActionableRepairWork)
         ? "continue"
         : reconciled.continuePolicy;
   return {

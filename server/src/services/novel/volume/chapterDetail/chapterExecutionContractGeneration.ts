@@ -216,8 +216,18 @@ export async function generateChapterTaskSheetDetail(params: {
       usable = {value, report: {chapterId: promptInput.targetChapter.id, chapterOrder: promptInput.targetChapter.chapterOrder,
         result: quality, assessment}};
       // Share the existing two-attempt allowance with shape repair; never add a third generation.
-      if (attempt === 0 && params.options.chapterTaskSheetQualityMode === "full_book_autopilot"
-        && assessment?.recommendedHandling === "repair_contract") {
+      const maxQualityRepairAttempts = Math.max(0, params.options.maxQualityRepairAttempts ?? 1);
+      const hasActionableRepairNeed = Boolean(
+        assessment?.recommendedHandling === "repair_contract"
+        && (
+          assessment.verdict !== "usable"
+          || !assessment.safeToSync
+          || assessment.issues.some((issue) => issue.severity !== "low")
+        ),
+      );
+      if (attempt === 0 && maxQualityRepairAttempts > 0
+        && params.options.chapterTaskSheetQualityMode === "full_book_autopilot"
+        && hasActionableRepairNeed) {
         qualityFeedback = [quality.summary, ...guidance].join("\n");
         continue;
       }
