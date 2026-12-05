@@ -351,7 +351,12 @@ export class ChapterArtifactDeltaService {
 
     const previousSnapshot = await stateService.getLatestSnapshotBeforeChapter(input.novelId, chapter.order);
     const contentHash = buildContentHash(content);
-    const ledgerContext = buildChapterArtifactLedgerContext({characters, resources: existingResources, payoffs: payoffRows});
+    const ledgerContext = buildChapterArtifactLedgerContext({
+      characters,
+      resources: existingResources,
+      payoffs: payoffRows,
+      chapterOrder: chapter.order,
+    });
     const locationStates = input.artifactSyncPolicy === "director_v2"
       ? await characterLocationService.readBeforeChapter({novelId: input.novelId, chapterOrder: chapter.order, characters}) : null;
     const timelineInput = await prepareArtifactTimelineInput({
@@ -372,8 +377,8 @@ export class ChapterArtifactDeltaService {
         characterCandidateResolutionEnabled: input.artifactSyncPolicy === "director_v2" && !!input.directorRunId,
         characterLocationText: locationStates ? formatCharacterLocationContext(characters, locationStates) : "",
         ...timelineInput,
-        previousStateText: stringifyPreviousState(previousSnapshot).slice(0, 5000),
-        activeCharacterDialogueInfluenceText: stringifyActiveCharacterDialogueInfluenceText(activeCharacterDialogueInfluences).slice(0, 3500),
+        previousStateText: stringifyPreviousState(previousSnapshot).slice(0, 2400),
+        activeCharacterDialogueInfluenceText: stringifyActiveCharacterDialogueInfluenceText(activeCharacterDialogueInfluences).slice(0, 1800),
         chapterContent: content.slice(0, 26000),
       },
       options: {

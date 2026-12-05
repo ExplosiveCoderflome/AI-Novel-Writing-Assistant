@@ -1444,7 +1444,7 @@ test("runStructuredPrompt forwards repair policy and context telemetry", async (
 
   genreTreePrompt.repairPolicy = { maxAttempts: 3, guidance: "保留原始分类层级，不要编造节点。" };
   genreTreePrompt.contextPolicy = {
-    maxTokensBudget: 8,
+    maxTokensBudget: 14,
     requiredGroups: ["core"],
     dropOrder: ["overflow"],
   };
@@ -1613,7 +1613,7 @@ test("streamTextPrompt buffers streamed output and resolves completion metadata"
   const originalContextPolicy = { ...textRunnerFixture.contextPolicy };
   let capturedOptions = null;
   textRunnerFixture.contextPolicy = {
-    maxTokensBudget: 8,
+    maxTokensBudget: 14,
     requiredGroups: ["core"],
     dropOrder: ["overflow"],
   };
@@ -2145,7 +2145,7 @@ test("runTextPrompt uses active book-scoped advanced template for chapter writer
 test("streamStructuredPrompt parses streamed JSON and preserves telemetry", async () => {
   const originalContextPolicy = { ...genreTreePrompt.contextPolicy };
   genreTreePrompt.contextPolicy = {
-    maxTokensBudget: 8,
+    maxTokensBudget: 14,
     requiredGroups: ["core"],
     dropOrder: ["overflow"],
   };

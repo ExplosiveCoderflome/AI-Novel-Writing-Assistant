@@ -859,5 +859,179 @@ test("fast_draft preset and executionCostMode=fast skip redundant continuity rev
     ...mediumPassing,
     obligationCoverage: { missing: [{ kind: "must_hit_now", summary: "缺少本章必达事件" }] },
   }, "light_repair", { executionCostMode: "fast", qualityThreshold: 75 }), true);
+
+  // Balanced mode (default finish_full_book) skips medium-only polish with no obligation gap,
+  // but still patches obligation gaps, high/critical issues, or scores below threshold
+  const mediumPolishOnly = {
+    meta: { acceptanceStatus: "repairable", continuePolicy: "repair_once", repairability: "none", repairDirectives: [{ mode: "patch", target: "plot", instruction: "优化节奏" }] },
+    audit: { hasBlockingIssues: true, score: { overall: 82 }, openIssues: [{ severity: "medium", code: "pacing_tip" }] },
+    obligationCoverage: { missing: [] },
+  };
+  assert.equal(shouldAttemptAutomaticRepair(mediumPolishOnly, "light_repair", { executionCostMode: "balanced", qualityThreshold: 75 }), false);
+  assert.equal(shouldAttemptAutomaticRepair(mediumPolishOnly, "light_repair", { executionCostMode: "strict", qualityThreshold: 75 }), true);
+  assert.equal(shouldAttemptAutomaticRepair({
+    ...mediumPolishOnly,
+    failureClassification: { code: "draft_obligation_unmet" },
+  }, "light_repair", { executionCostMode: "balanced", qualityThreshold: 75 }), true);
 });
+
+test("estimateTextTokens accounts for CJK density and review/repair mission compacts per-scene cards", () => {
+  const { estimateTextTokens } = require("../dist/prompting/core/contextBudget");
+  assert.equal(estimateTextTokens("a".repeat(100)), 25);
+  assert.equal(estimateTextTokens("中".repeat(100)), 75);
+  assert.ok(estimateTextTokens("中文混合 text 123") > Math.ceil("中文混合 text 123".length / 4));
+
+  const pkg = {
+    bookContract: buildBookContractContext({ title: "测试书" }),
+    chapter: {
+      id: "c2",
+      order: 2,
+      title: "第二章",
+      expectation: "推进剧情",
+      taskSheet: "完成核心推进",
+      sceneCards: buildSceneCards(),
+      targetWordCount: 3000,
+      mustAvoid: "不得泄密",
+      hook: "留下新悬念",
+      revealLevel: 2,
+    },
+    plan: { title: "第二章", objective: "推进剧情", hookTarget: "留下新悬念", mustAdvance: ["推进1"], mustPreserve: [], riskNotes: [], reveals: [] },
+    protectedSecrets: [],
+    canonicalState: null,
+    openAuditIssues: [],
+    worldRules: [],
+    characterRoster: [],
+    characterMindStates: [],
+    characterDialogueGuidances: [],
+    previousChaptersSummary: [],
+    recentChapterSummaries: [],
+    ragFacts: [],
+    continuation: { enabled: false },
+    continuationConstraints: [],
+    openConflicts: [],
+    completedMilestones: [],
+    payoffDirectives: [],
+    ledgerPendingItems: [],
+    ledgerUrgentItems: [],
+    ledgerOverdueItems: [],
+    characterHardFacts: [],
+    styleConstraints: [],
+    recentScenePatterns: [],
+    nextAction: "write_chapter",
+    payoffLedger: null,
+    characterResourceContext: null,
+    characterDynamics: null,
+    styleContext: null,
+  };
+  const write = buildChapterWriteContext({ bookContract: pkg.bookContract, contextPackage: pkg });
+  const writerMission = buildChapterWriterContextBlocks(write).find((b) => b.id === "chapter_mission").content;
+  const reviewMission = buildChapterReviewContextBlocks(buildChapterReviewContext(write, pkg)).find((b) => b.id === "chapter_mission").content;
+  const repairMission = buildChapterRepairContextBlocks(buildChapterRepairContext({ writeContext: write, contextPackage: pkg, issues: [] })).find((b) => b.id === "chapter_mission").content;
+
+  assert.ok(writerMission.includes("第 1 场 · 场景1（约 1000 字）"), "writer keeps full per-scene budget cards");
+  assert.equal(reviewMission.includes("第 1 场 · 场景1（约 1000 字）"), false, "review compacts verbose scene cards");
+  assert.ok(reviewMission.includes("场景脉络：1. 场景1（推进核心动作1）"));
+  assert.ok(reviewMission.includes("完成核心推进"));
+  assert.equal(repairMission.includes("第 1 场 · 场景1（约 1000 字）"), false, "repair compacts verbose scene cards");
+  assert.ok(reviewMission.length < writerMission.length);
+});
+
+test("buildChapterArtifactLedgerContext prioritizes active window payoffs and drops stale resolved entries", () => {
+  const { buildChapterArtifactLedgerContext } = require("../dist/services/novel/runtime/artifactSync/context");
+  const payoffs = [
+    { ledgerKey: "old_closed", title: "第一章已完结旧线", currentStatus: "paid_off", summary: "已完结", targetStartChapterOrder: 1, targetEndChapterOrder: 2, lastTouchedChapterOrder: 2 },
+    { ledgerKey: "recent_closed", title: "刚完结线", currentStatus: "paid_off", summary: "刚兑现", targetStartChapterOrder: 8, targetEndChapterOrder: 9, lastTouchedChapterOrder: 9 },
+    { ledgerKey: "active_window", title: "当前窗口活跃伏笔", currentStatus: "pending_payoff", summary: "即将兑现", targetStartChapterOrder: 10, targetEndChapterOrder: 12, lastTouchedChapterOrder: 8 },
+  ];
+  const ctx = buildChapterArtifactLedgerContext({ characters: [], resources: [], payoffs, chapterOrder: 10 });
+  assert.ok(ctx.existingPayoffText.includes("active_window"));
+  assert.ok(ctx.existingPayoffText.includes("recent_closed"));
+  assert.equal(ctx.existingPayoffText.includes("old_closed"), false, "distant paid_off payoffs should be excluded");
+});
+
+test("recordChapterExecutionContinuityAssessment shares cache with reviewChapterExecutionContinuity for zero duplicate calls", async (t) => {
+  const { prisma } = require("../dist/db/prisma");
+  const factory = require("../dist/llm/factory");
+  const { ChapterTaskSheetQualityGateService } = require("../dist/services/novel/volume/ChapterTaskSheetQualityGateService");
+  const {
+    recordChapterExecutionContinuityAssessment,
+    reviewChapterExecutionContinuity,
+  } = require("../dist/services/novel/volume/chapterDetail/continuity/ChapterExecutionContinuityReview");
+
+  const origResolve = factory.resolveLLMClientOptions;
+  const origFind = prisma.chapterArtifactSyncCheckpoint.findUnique;
+  const origUpsert = prisma.chapterArtifactSyncCheckpoint.upsert;
+  const origEval = ChapterTaskSheetQualityGateService.prototype.evaluate;
+  const cacheRows = new Map();
+  let evalCalls = 0;
+
+  factory.resolveLLMClientOptions = async () => ({
+    provider: "deepseek",
+    model: "deepseek-flash",
+    baseURL: "https://offline.invalid",
+    temperature: 0.1,
+    requestProtocol: "chat_completions",
+  });
+  prisma.chapterArtifactSyncCheckpoint.upsert = async (args) => {
+    cacheRows.set(JSON.stringify(args.where), args.create);
+    return args.create;
+  };
+  prisma.chapterArtifactSyncCheckpoint.findUnique = async (args) => cacheRows.get(JSON.stringify(args.where)) ?? null;
+  ChapterTaskSheetQualityGateService.prototype.evaluate = async () => {
+    evalCalls += 1;
+    assert.fail("should hit shared continuity cache without calling quality gate again");
+  };
+  t.after(() => {
+    factory.resolveLLMClientOptions = origResolve;
+    prisma.chapterArtifactSyncCheckpoint.findUnique = origFind;
+    prisma.chapterArtifactSyncCheckpoint.upsert = origUpsert;
+    ChapterTaskSheetQualityGateService.prototype.evaluate = origEval;
+  });
+
+  const candidate = {
+    novelId: "n1",
+    volumeId: "v1",
+    chapterId: "c2",
+    chapterOrder: 2,
+    title: "第二章",
+    summary: "摘要",
+    purpose: "推进",
+    exclusiveEvent: "事件",
+    endingState: "结束",
+    nextChapterEntryState: "入口",
+    conflictLevel: 60,
+    revealLevel: 30,
+    targetWordCount: 3000,
+    mustAvoid: "不越界",
+    payoffRefs: [],
+    taskSheet: "任务单",
+    sceneCards: buildSceneCards(),
+    previousChapterResult: { chapterOrder: 1, title: "第一章", summary: "", tail: "尾段", content: "完整前文。尾段" },
+  };
+  const assessment = {
+    verdict: "usable",
+    safeToSync: true,
+    loadRisk: "normal",
+    recommendedHandling: "use_as_is",
+    summary: "已核对一致",
+    issues: [],
+    repairGuidance: [],
+    confidence: 0.92,
+  };
+  const recorded = await recordChapterExecutionContinuityAssessment(
+    candidate,
+    { provider: "deepseek", model: "deepseek-flash", mode: "full_book_autopilot" },
+    assessment,
+  );
+  assert.equal(recorded, true);
+
+  const reviewed = await reviewChapterExecutionContinuity(
+    candidate,
+    { provider: "deepseek", model: "deepseek-flash", mode: "full_book_autopilot" },
+  );
+  assert.equal(evalCalls, 0);
+  assert.equal(reviewed.assessment.recommendedHandling, "use_as_is");
+  assert.equal(reviewed.result.status, "passed");
+});
+
 

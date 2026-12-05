@@ -19,6 +19,7 @@ import {
   ChapterTaskSheetQualityGateService,
   ChapterTaskSheetQualityGateError,
 } from "../ChapterTaskSheetQualityGateService";
+import { recordChapterExecutionContinuityAssessment } from "./continuity/ChapterExecutionContinuityReview";
 import type {
   VolumeGenerateOptions,
   VolumeGenerationNovel,
@@ -120,9 +121,33 @@ export async function generateChapterTaskSheetDetail(params: {
 
   let lastError: Error | null = null;
   let qualityFeedback: string | null = null;
-  let usable: {value: ContractResult; report: QualityEvent} | null = null;
+  let usable: {
+    value: ContractResult;
+    report: QualityEvent;
+    candidate: import("@ai-novel/shared/types/chapterTaskSheetQuality").ChapterExecutionContractQualityCandidate;
+  } | null = null;
   const qualityGate = new ChapterTaskSheetQualityGateService(params.options.chapterContractPorts?.semanticAssessor);
   const publish = async (saved: NonNullable<typeof usable>) => {
+    if (
+      !params.options.chapterContractPorts
+      && saved.report.assessment
+      && saved.candidate.previousChapterResult?.content?.trim()
+      && params.options.provider
+      && params.options.model
+    ) {
+      await recordChapterExecutionContinuityAssessment(
+        {
+          ...saved.candidate,
+          chapterId: params.promptInput.targetChapter.chapterId || saved.candidate.chapterId,
+        },
+        {
+          provider: params.options.provider,
+          model: params.options.model,
+          mode: params.options.chapterTaskSheetQualityMode,
+        },
+        saved.report.assessment,
+      ).catch(() => undefined);
+    }
     await params.options.onChapterTaskSheetQuality?.(saved.report);
     return saved.value;
   };
@@ -169,7 +194,7 @@ export async function generateChapterTaskSheetDetail(params: {
         generated.output.targetWordCount ?? promptInput.targetChapter.targetWordCount,
       );
       let assessment: QualityEvent["assessment"];
-      const quality = await qualityGate.evaluate({
+      const qualityCandidate = {
         previousChapterResult: promptInput.previousChapterResult,
         novelId: promptInput.workspace.novelId,
         volumeId: promptInput.targetVolume.id,
@@ -188,7 +213,8 @@ export async function generateChapterTaskSheetDetail(params: {
         payoffRefs,
         taskSheet: generated.output.taskSheet,
         sceneCards: serializeChapterScenePlan(scenePlan),
-      }, {
+      };
+      const quality = await qualityGate.evaluate(qualityCandidate, {
         mode: params.options.chapterTaskSheetQualityMode,
         onEvaluated: event => {assessment = event.assessment;},
         provider: params.options.provider,
@@ -213,8 +239,16 @@ export async function generateChapterTaskSheetDetail(params: {
         taskSheet: generated.output.taskSheet.trim(),
         sceneCards: serializeChapterScenePlan(scenePlan),
       };
-      usable = {value, report: {chapterId: promptInput.targetChapter.id, chapterOrder: promptInput.targetChapter.chapterOrder,
-        result: quality, assessment}};
+      usable = {
+        value,
+        candidate: qualityCandidate,
+        report: {
+          chapterId: promptInput.targetChapter.id,
+          chapterOrder: promptInput.targetChapter.chapterOrder,
+          result: quality,
+          assessment,
+        },
+      };
       // Share the existing two-attempt allowance with shape repair; never add a third generation.
       const maxQualityRepairAttempts = Math.max(0, params.options.maxQualityRepairAttempts ?? 1);
       const hasActionableRepairNeed = Boolean(

@@ -28,18 +28,26 @@ export function shouldAttemptAutomaticRepair(
     return false;
   }
 
-  if (options?.executionCostMode === "fast") {
+  if (options?.executionCostMode === "fast" || options?.executionCostMode === "balanced") {
     const threshold = options.qualityThreshold ?? 75;
     const overallScore = runtimePackage.audit?.score?.overall;
     const belowThreshold = typeof overallScore === "number" && overallScore < threshold;
-    const hasSevereIssue = (runtimePackage.audit?.openIssues ?? []).some(
+    const openIssues = runtimePackage.audit?.openIssues ?? [];
+    const hasSevereIssue = openIssues.some(
       (issue) => issue.severity === "high" || issue.severity === "critical",
     );
-    const hasHardObligationGap = (runtimePackage.obligationCoverage?.missing ?? []).some(
-      (item) => item.kind === "must_hit_now" || item.kind === "forbidden_crossing",
-    );
+    const missingObligations = runtimePackage.obligationCoverage?.missing ?? [];
     const timelineFailed = runtimePackage.timelineCheck?.status === "failed";
-    return belowThreshold || hasSevereIssue || hasHardObligationGap || timelineFailed;
+    if (options.executionCostMode === "fast") {
+      const hasHardObligationGap = missingObligations.some(
+        (item) => item.kind === "must_hit_now" || item.kind === "forbidden_crossing",
+      );
+      return belowThreshold || hasSevereIssue || hasHardObligationGap || timelineFailed;
+    }
+    const hasObligationGap = runtimePackage.failureClassification?.code === "draft_obligation_unmet"
+      || missingObligations.length > 0;
+    const hasUntypedBlockingFinding = Boolean(runtimePackage.audit?.hasBlockingIssues) && openIssues.length === 0;
+    return belowThreshold || hasSevereIssue || hasObligationGap || timelineFailed || hasUntypedBlockingFinding;
   }
 
   return true;
