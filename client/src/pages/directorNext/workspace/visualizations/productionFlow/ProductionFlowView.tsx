@@ -1,0 +1,360 @@
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Crosshair, GitBranch, RefreshCw } from "lucide-react";
+import type {
+  DirectorProductionFlowProjection,
+  ProductionFlowStageId,
+} from "@ai-novel/shared/types/director/productionFlow";
+import { getDirectorProductionFlow } from "@/api/directorNext";
+import { i18n as uiI18n, useTranslation as useUiTranslation, formatNumber } from "@/i18n";
+import { Button } from "@/components/ui/button";
+import { stages } from "@/pages/promptWorkbench/creationFlow/flowDefinition";
+import { flowStageText } from "@/pages/promptWorkbench/creationFlow/presentation";
+import type { Selection, WorkspaceBook } from "../../model";
+import type { ProductionFlowScope } from "./layout";
+import { ProductionFlowCanvas } from "./ProductionFlowCanvas";
+import { ProductionFlowInspector } from "./ProductionFlowInspector";
+
+function buildPreviewProjection(book: WorkspaceBook): DirectorProductionFlowProjection {
+  const firstChapter = book.chapters[0];
+  const make = (stepId: string, stageId: ProductionFlowStageId, status: DirectorProductionFlowProjection["nodes"][string]["status"], outputSummary: string | null = null) => ({
+    stepId,
+    stageId,
+    status,
+    statusReason: null,
+    artifactType: null,
+    artifactStatus: status === "completed" ? ("confirmed" as const) : null,
+    protectedUserContent: false,
+    reviewRoute: null,
+    outputSummary,
+    invocationCount: status === "completed" || status === "running" ? 1 : 0,
+    totalTokens: status === "completed" ? 2450 : 0,
+    totalDurationMs: status === "completed" ? 4200 : 0,
+    latestInvocation: null,
+    recentInvocations: [],
+  });
+  return {
+    novelId: book.novel.id,
+    runId: "preview-run",
+    runStatus: "running",
+    driver: "assisted",
+    activeStepId: "draft",
+    activeStageId: "writing",
+    selectedChapter: firstChapter ? {
+      chapterId: firstChapter.id,
+      planId: null,
+      order: firstChapter.order,
+      title: firstChapter.title,
+      status: firstChapter.status,
+      hasContent: Boolean(firstChapter.content?.trim()),
+      wordCount: firstChapter.wordCount,
+      hasQualityDebt: Boolean(firstChapter.qualityDebt),
+    } : null,
+    chapters: book.chapters.map(row => ({
+      chapterId: row.id,
+      planId: null,
+      order: row.order,
+      title: row.title,
+      status: row.status,
+      hasContent: Boolean(row.content?.trim()),
+      wordCount: row.wordCount,
+      hasQualityDebt: Boolean(row.qualityDebt),
+    })),
+    summary: {
+      completedCoreSteps: 17,
+      totalCoreSteps: 23,
+      totalInvocations: 14,
+      totalTokens: 34200,
+      completedChapters: book.chapters.filter(row => row.content?.trim()).length,
+      estimatedChapters: book.novel.estimatedChapterCount ?? 20,
+      qualityDebtCount: book.materials.openQualityDebtCount ?? 0,
+    },
+    nodes: {
+      idea: make("idea", "opening", "completed", "已保存开书想法"),
+      directions: make("directions", "opening", "completed"),
+      candidates: make("candidates", "opening", "completed"),
+      titles: make("titles", "opening", "completed"),
+      choose: make("choose", "opening", "completed", book.novel.title),
+      story: make("story", "foundation", "completed", "已生成故事主线"),
+      contract: make("contract", "foundation", "completed", "已保存书级创作约定"),
+      world: make("world", "foundation", "completed", book.materials.world?.name ?? "本书世界"),
+      cast: make("cast", "foundation", "completed", `${book.materials.characters.length} 位角色`),
+      strategy: make("strategy", "volumes", "completed", `${book.materials.volumes.length} 卷策略`),
+      critique: make("critique", "volumes", "completed"),
+      skeleton: make("skeleton", "volumes", "completed"),
+      beats: make("beats", "volumes", "completed"),
+      "chapter-list": make("chapter-list", "volumes", "completed"),
+      mission: make("mission", "preparation", "completed", "已生成本章任务单"),
+      "check-mission": make("check-mission", "preparation", "completed"),
+      sync: make("sync", "preparation", "completed"),
+      materials: make("materials", "preparation", "completed"),
+      draft: make("draft", "writing", "running", "正在生成正文"),
+      review: make("review", "writing", "pending"),
+      save: make("save", "writing", "pending"),
+      extract: make("extract", "writing", "pending"),
+      finish: make("finish", "writing", "pending"),
+    },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function ProductionFlowView({
+  book,
+  preview = false,
+  onSelectAsset,
+  onEditChapter,
+}: {
+  book: WorkspaceBook;
+  preview?: boolean;
+  onSelectAsset: (selection: Selection) => void;
+  onEditChapter?: (chapterId: string) => void;
+}) {
+  useUiTranslation("directorNext");
+  useUiTranslation("promptWorkbench");
+  const novelId = book.novel.id;
+  const [scope, setScope] = useState<ProductionFlowScope>("overview");
+  const [showBranches, setShowBranches] = useState(false);
+  const [requestedChapterId, setRequestedChapterId] = useState<string | undefined>(undefined);
+  const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ stepId: string; nonce: number } | null>(null);
+
+  const flowQuery = useQuery({
+    queryKey: ["director-production-flow", novelId, requestedChapterId ?? "auto"],
+    queryFn: async () => {
+      const response = await getDirectorProductionFlow(novelId, requestedChapterId);
+      if (!response.success || !response.data) {
+        throw new Error(response.error || uiI18n.t("productionFlowLoadFailed", { ns: "directorNext" }));
+      }
+      return response.data;
+    },
+    enabled: !preview && Boolean(novelId),
+    staleTime: 4_000,
+    refetchInterval: 8_000,
+    retry: false,
+  });
+
+  const previewProjection = useMemo(
+    () => (preview ? buildPreviewProjection(book) : null),
+    [preview, book],
+  );
+  const projection = preview ? previewProjection : (flowQuery.data ?? null);
+
+  // Pick a meaningful default node once projection loads
+  useEffect(() => {
+    if (!projection) return;
+    if (selectedStepId && projection.nodes[selectedStepId]) return;
+    const defaultId = projection.activeStepId
+      ?? Object.values(projection.nodes).reverse().find(n => n.status === "waiting_gate" || n.status === "running" || n.status === "attention" || n.status === "completed")?.stepId
+      ?? "story";
+    setSelectedStepId(defaultId);
+  }, [projection, selectedStepId]);
+
+  const effectiveSelectedNode = selectedStepId && projection?.nodes[selectedStepId]
+    ? projection.nodes[selectedStepId]
+    : null;
+
+  function handleLocateActive() {
+    if (!projection?.activeStepId) return;
+    setSelectedStepId(projection.activeStepId);
+    if (scope !== "overview" && projection.activeStageId && scope !== projection.activeStageId) {
+      setScope(projection.activeStageId);
+    }
+    setFocusRequest(prev => ({ stepId: projection.activeStepId!, nonce: (prev?.nonce ?? 0) + 1 }));
+  }
+
+  const chapterSelectValue = projection?.selectedChapter
+    ? (projection.selectedChapter.chapterId ?? projection.selectedChapter.planId ?? "")
+    : "";
+
+  return (
+    <div className="min-w-0 space-y-4 px-2 pb-6 [container-type:inline-size] sm:px-6">
+      <header className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-xl font-semibold sm:text-2xl">
+              {uiI18n.t("productionFlowTitle", { ns: "directorNext" })}
+            </h2>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6">
+              {uiI18n.t("productionFlowDescription", { ns: "directorNext" })}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {projection?.activeStepId ? (
+              <Button size="sm" variant="outline" onClick={handleLocateActive}>
+                <Crosshair className="mr-1.5 size-3.5" aria-hidden="true" />
+                {uiI18n.t("productionFlowLocateActive", { ns: "directorNext" })}
+              </Button>
+            ) : null}
+            {!preview ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={flowQuery.isFetching}
+                onClick={() => void flowQuery.refetch()}
+                aria-label={uiI18n.t("productionFlowRefresh", { ns: "directorNext" })}
+              >
+                <RefreshCw className={`size-3.5 ${flowQuery.isFetching ? "animate-spin" : ""}`} aria-hidden="true" />
+              </Button>
+            ) : null}
+          </div>
+        </div>
+
+        {projection ? (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-muted/25 px-4 py-2.5 text-xs">
+            <span>
+              <span className="text-muted-foreground">{uiI18n.t("productionFlowSummarySteps", { ns: "directorNext" })}</span>
+              <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
+                {projection.summary.completedCoreSteps} / {projection.summary.totalCoreSteps}
+              </strong>
+            </span>
+            <span>
+              <span className="text-muted-foreground">{uiI18n.t("productionFlowSummaryChapters", { ns: "directorNext" })}</span>
+              <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
+                {projection.summary.completedChapters}
+                {projection.summary.estimatedChapters ? ` / ${projection.summary.estimatedChapters}` : ""}
+              </strong>
+            </span>
+            <span>
+              <span className="text-muted-foreground">{uiI18n.t("productionFlowSummaryCalls", { ns: "directorNext" })}</span>
+              <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
+                {formatNumber(projection.summary.totalInvocations)}
+              </strong>
+            </span>
+            {projection.summary.totalTokens > 0 ? (
+              <span>
+                <span className="text-muted-foreground">{uiI18n.t("productionFlowMetricTokens", { ns: "directorNext" })}</span>
+                <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
+                  {formatNumber(projection.summary.totalTokens)}
+                </strong>
+              </span>
+            ) : null}
+            {projection.summary.qualityDebtCount > 0 ? (
+              <span className="font-medium text-warning">
+                {uiI18n.t("productionFlowSummaryQualityDebts", {
+                  ns: "directorNext",
+                  count: projection.summary.qualityDebtCount,
+                })}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label={uiI18n.t("productionFlowStageFilterAria", { ns: "directorNext" })}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={scope === "overview"}
+              onClick={() => setScope("overview")}
+              className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                scope === "overview"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/50 text-foreground/80 hover:bg-muted"
+              }`}
+            >
+              {uiI18n.t("productionFlowOverviewTab", { ns: "directorNext" })}
+            </button>
+            {stages.map((stage, idx) => {
+              const stageId = stage.id as ProductionFlowStageId;
+              const active = scope === stageId;
+              const isLiveStage = projection?.activeStageId === stageId;
+              return (
+                <button
+                  key={stage.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setScope(stageId)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                    active
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted/50 text-foreground/80 hover:bg-muted"
+                  }`}
+                >
+                  <span className="tabular-nums opacity-75">{String(idx + 1).padStart(2, "0")}</span>
+                  <span>{flowStageText(stage)}</span>
+                  {isLiveStage ? (
+                    <span className={`size-1.5 rounded-full ${active ? "bg-primary-foreground" : "bg-primary"}`} aria-hidden="true" />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {scope === "overview" ? (
+              <button
+                type="button"
+                aria-pressed={showBranches}
+                onClick={() => setShowBranches(prev => !prev)}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                  showBranches
+                    ? "bg-primary/12 text-primary"
+                    : "bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                <GitBranch className="size-3.5" aria-hidden="true" />
+                {uiI18n.t("productionFlowToggleBranches", { ns: "directorNext" })}
+              </button>
+            ) : null}
+
+            {projection && projection.chapters.length > 0 ? (
+              <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="shrink-0">{uiI18n.t("productionFlowChapterScopeLabel", { ns: "directorNext" })}</span>
+                <select
+                  value={chapterSelectValue}
+                  onChange={event => setRequestedChapterId(event.target.value || undefined)}
+                  className="h-8 max-w-56 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                >
+                  {projection.chapters.map(item => {
+                    const key = item.chapterId ?? item.planId ?? String(item.order);
+                    return (
+                      <option key={key} value={key}>
+                        {uiI18n.t("chapterPlanHeading", {
+                          ns: "directorNext",
+                          chapterOrder: item.order,
+                          title: item.title,
+                        })}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            ) : null}
+          </div>
+        </div>
+      </header>
+
+      {flowQuery.isError ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <span>{flowQuery.error.message}</span>
+          <Button size="sm" variant="outline" onClick={() => void flowQuery.refetch()}>
+            {uiI18n.t("productionFlowRetry", { ns: "directorNext" })}
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 [@container_(min-width:60rem)]:grid-cols-[minmax(0,1fr)_24rem]">
+        <ProductionFlowCanvas
+          projection={projection}
+          scope={scope}
+          showBranches={showBranches}
+          selectedStepId={selectedStepId}
+          focusStepRequest={focusRequest}
+          onSelectStep={setSelectedStepId}
+          onFocusStage={stageId => setScope(stageId)}
+        />
+        <ProductionFlowInspector
+          novelId={novelId}
+          book={book}
+          stepId={selectedStepId}
+          nodeState={effectiveSelectedNode}
+          selectedChapter={projection?.selectedChapter ?? null}
+          preview={preview}
+          onSelectAsset={onSelectAsset}
+          onEditChapter={onEditChapter}
+        />
+      </div>
+    </div>
+  );
+}

@@ -47,6 +47,13 @@ export async function getDirectorLedgers(novelId:string):Promise<ApiResponse<Dir
   return (await apiClient.get<ApiResponse<DirectorWorkspaceLedgers>>(`/director-next/novels/${encodeURIComponent(novelId)}/ledgers`)).data;
 }
 
+export async function getDirectorProductionFlow(novelId: string, chapterId?: string): Promise<ApiResponse<import("@ai-novel/shared/types/director/productionFlow").DirectorProductionFlowProjection>> {
+  return (await apiClient.get<ApiResponse<import("@ai-novel/shared/types/director/productionFlow").DirectorProductionFlowProjection>>(
+    `/director-next/novels/${encodeURIComponent(novelId)}/production-flow`,
+    { params: chapterId ? { chapterId } : undefined, errorPresentation: "inline" },
+  )).data;
+}
+
 export async function annotateVolumeSummaries(novelId: string, volumeIds: string[]) {
   const { data } = await apiClient.post<ApiResponse<import("@ai-novel/shared/types/director/volumeEmphasis").AnchoredVolumeEmphasis[]>>(
     `/director-next/novels/${encodeURIComponent(novelId)}/volume-summary-emphasis`, {volumeIds}, {errorPresentation:"inline"},

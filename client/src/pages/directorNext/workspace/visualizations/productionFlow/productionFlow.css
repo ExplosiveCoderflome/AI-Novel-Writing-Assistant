@@ -1,0 +1,76 @@
+.pf-canvas-shell {
+  position: relative;
+  width: 100%;
+  min-height: 460px;
+  height: clamp(460px, 60dvh, 720px);
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--muted) 28%, var(--background));
+  overflow: hidden;
+}
+
+.pf-canvas-shell .react-flow__handle {
+  width: 6px;
+  height: 6px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pf-canvas-shell .react-flow__controls {
+  border-radius: 0.5rem;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.06);
+  background: var(--popover);
+}
+
+.pf-canvas-shell .react-flow__controls-button {
+  background: var(--popover);
+  color: var(--foreground);
+  border-bottom-color: color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.pf-canvas-shell .react-flow__controls-button:hover {
+  background: var(--muted);
+}
+
+.pf-edge path {
+  stroke-width: 1.5;
+  stroke: color-mix(in srgb, var(--foreground) 24%, transparent);
+}
+
+.pf-edge-branch path {
+  stroke-dasharray: 4 4;
+  stroke: color-mix(in srgb, var(--foreground) 20%, transparent);
+}
+
+.pf-edge-handoff path {
+  stroke-width: 1.75;
+  stroke: color-mix(in srgb, var(--primary) 42%, transparent);
+}
+
+.pf-edge-active path {
+  stroke-width: 2.25;
+  stroke: var(--primary);
+}
+
+@keyframes pf-pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 35%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--primary) 0%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 0%, transparent);
+  }
+}
+
+.pf-node-running {
+  animation: pf-pulse-ring 2s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-node-running {
+    animation: none;
+  }
+}
