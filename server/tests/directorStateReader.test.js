@@ -56,7 +56,7 @@ test("readDirectorTaskState separates immutable launch from mutable run state", 
     resumeTargetJson: JSON.stringify(resumeTarget),
   });
 
-  assert.deepEqual(parsed.launch.directorInput, directorInput);
+  assert.deepEqual(parsed.launch.directorInput, { ...directorInput, writingLanguage: "zh-CN" });
   assert.equal(parsed.launch.runMode, "full_book_autopilot");
   assert.equal(parsed.launch.model, "gpt-test");
   assert.deepEqual(parsed.run.directorSession, directorSession);

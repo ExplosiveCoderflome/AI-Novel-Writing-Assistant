@@ -835,32 +835,31 @@ export interface ChapterArtifactDeltaPromptInput {
 // Keep the wire example sparse. The existing schema supplies defaults after parsing.
 const CHAPTER_ARTIFACT_DELTA_EXAMPLE = {
   characterAppearances: [],
-  summary: "程秩在库房外拿到后门铜钥匙，确认潜入有了可行入口。他收起钥匙，决定先观察换岗再行动，尚不知道库房内的守卫布置。本章完成进入手段的准备，守卫情况与潜入结果仍待后续揭示。",
+  summary: "程秩在库房外拿到后门铜钥匙，准备先观察换岗再潜入，尚不知守卫布置。",
   concreteFacts: [
     {
-      text: "程秩已拿到能打开库房后门的铜钥匙",
+      text: "程秩已拿到库房后门铜钥匙",
       category: "completed",
     },
   ],
   stateDeltas: {
-    summary: "钥匙到手，潜入可行，守卫布置未知。",
+    summary: "钥匙到手，守卫未知。",
     characterStates: [
       {
         characterName: "程秩",
-        currentGoal: "利用后门铜钥匙进入库房",
-        knownFacts: ["后门铜钥匙可以打开库房后门"],
-        summary: "钥匙到手，准备潜入，尚不知守卫布置。",
+        currentGoal: "潜入库房",
+        knownFacts: ["铜钥匙可开后门"],
+        summary: "已拿钥匙，待查守卫。",
       },
     ],
-    relationStates: [],
     informationStates: [
       {
         holderType: "reader",
-        fact: "后门铜钥匙已经被程秩拿到。",
+        fact: "程秩拿到铜钥匙。",
         status: "known",
       },
     ],
-    foreshadowStates: [{ title: "库房守卫布置", summary: "潜入前仍需查明守卫。", status: "hinted" }],
+    foreshadowStates: [{ title: "库房守卫布置", summary: "待查守卫。", status: "hinted" }],
   },
   characterResourceDeltas: [
     {
@@ -873,12 +872,10 @@ const CHAPTER_ARTIFACT_DELTA_EXAMPLE = {
       statusAfter: "available",
       readerKnows: true,
       holderKnows: true,
-      knownByCharacterNames: ["程秩"],
       narrativeFunction: "key",
-      summary: "程秩持有后门钥匙。",
-      narrativeImpact: "可从后门潜入库房。",
-      constraints: ["只能解释后门通行，不能替代正门权限。"],
-      evidence: ["程秩把后门铜钥匙收进袖中。"],
+      summary: "持有后门钥匙。",
+      narrativeImpact: "可从后门潜入。",
+      evidence: ["程秩把铜钥匙收进袖中。"],
       reviewDecision: "commit",
     },
   ],
@@ -886,15 +883,12 @@ const CHAPTER_ARTIFACT_DELTA_EXAMPLE = {
     {
       ledgerKey: "ku_fang_hou_men",
       title: "库房后门",
-      summary: "钥匙提供潜入机会。",
+      summary: "潜入入口。",
       scopeType: "chapter",
       currentStatus: "hinted",
-      targetStartChapterOrder: 4,
-      targetEndChapterOrder: 6,
-      evidence: [{ summary: "程秩拿到后门铜钥匙。", chapterOrder: 3 }],
+      evidence: [{ summary: "程秩拿到铜钥匙。", chapterOrder: 3 }],
     },
   ],
-  relationDynamics: [],
   characterLocationDeltas: [
     {
       characterId: "",
@@ -904,45 +898,37 @@ const CHAPTER_ARTIFACT_DELTA_EXAMPLE = {
       movementType: "move",
       timeContext: "present",
       continuityStatus: "consistent",
-      evidence: "程秩绕到库房后门，把后门铜钥匙收进袖中。",
+      evidence: "程秩绕到库房后门。",
     },
   ],
-  factionUpdates: [],
-  characterCandidates: [],
   characterKnowledgeStates: [
     {
       characterName: "程秩",
-      knownFacts: ["后门铜钥匙可以打开库房后门"],
-      hiddenFacts: ["库房内的守卫布置"],
+      knownFacts: ["铜钥匙可开后门"],
+      hiddenFacts: ["库房守卫布置"],
     },
   ],
   characterMindDeltas: [
     {
       characterName: "程秩",
-      currentInterpretation: "潜入可行，但需要先查守卫。",
-      activePlan: "观察换岗，再从后门潜入。",
-      evidence: ["程秩把后门铜钥匙收进袖中，并决定先观察换岗。"],
+      currentInterpretation: "潜入可行，需先查守卫。",
+      activePlan: "观察换岗后再潜入。",
+      evidence: ["程秩决定先看换岗。"],
       confidence: 0.78,
     },
   ],
-  characterDialogueInfluenceResolutions: [],
   timelineDelta: {
     timeAnchor: { storyDayIndex: 2, label: "次日傍晚" },
-    addressedHookIds: [],
-    resolvedHookIds: [],
-    events: [{ title: "拿到库房后门钥匙", summary: "程秩在库房外拿到后门铜钥匙并决定先观察换岗。", type: "setup", participantNames: ["程秩"], occurred: true }],
-    hooks: [],
-    stateChanges: [],
+    events: [{ title: "拿到铜钥匙", summary: "程秩拿到后门钥匙。", type: "setup", participantNames: ["程秩"], occurred: true }],
   },
   syncPlan: {
     stateSnapshot: "write",
     characterResources: "write",
     payoffLedger: "delta",
     characterDynamics: "skip",
-    reason: "有状态、资源与伏笔变化，无关系阶段变化。",
+    reason: "有状态与资源变化。",
   },
   confidence: 0.86,
-  requiresFullReconcile: false,
 };
 
 export const chapterArtifactDeltaPrompt: PromptAsset<

@@ -7,8 +7,8 @@ function fixture() {
   const events = [];
   const noop = () => {};
   const exports = loadRuntimeSource('../../../prompting/core/promptRunner.ts', {
-    '../../platform/llm/diagnostics/StructuredDiagnosticStore': { recordStructuredBusinessFailure: async () => {} },
-    './cache': { registerPromptCacheBoundary: noop },
+    '@ai-novel/shared/types/llmLive': { LLM_LIVE_SYSTEM_MESSAGES: { receivingContent: '', organizing: '' } },
+    '../../platform/llm/diagnostics/StructuredDiagnosticStore': { recordStructuredBusinessFailure: async () => {}, finishStructuredDiagnostic: async () => {} },
     '../../platform/llm/retries': budget,
     '@langchain/core/messages': { HumanMessage: class { constructor(content) { this.content = content; } } },
     '../../llm/factory': { getResolvedLLMClientOptionsFromInstance: () => ({provider:'openai',model:'fixture',maxTokens:6000}), getLLM: async () => { events.push('factory'); return { stream: async () => {
@@ -29,13 +29,27 @@ function fixture() {
     '../../services/novel/novelP0Utils': { toText: value => value || '' },
     '../../platform/llm/live/llmLiveSession': { beginLlmLiveSession: () => ({ phase: noop, observe: call => call(), delta: noop, reasoning: noop, usage: noop, complete: noop, fail: noop }) },
     '../../llm/reasoning': { ReasoningStreamCollector: class { push() { return ''; } flush() { return ''; } } },
-    '../registry': { hasRegisteredPromptAsset: () => true },
-    '../slots/slotResolution': { CUSTOM_SLOT_CONTEXT_GROUP: 'custom' },
-    '../slots/PromptSlotOverrideService': {},
-    '../templates/templateRuntime': { resolveAdvancedPromptMessages: async input => input.officialMessages },
-    './contextSelection': { selectContextBlocks: () => ({ selectedBlocks: [], droppedBlocks: [], selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [], estimatedTokens: 1, compressionLogs: [] }) },
+    './writingLanguageRepair': { resolveStructuredRepairGuidance: () => '' },
+    '../execution/describePrompt': {
+      prepareEffectivePromptExecution: async input => ({
+        messages: input.asset.render(input.promptInput),
+        context: { blocks: [], selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [], estimatedInputTokens: 1 },
+        invocation: {
+          promptId: input.asset.id, promptVersion: input.asset.version, taskType: input.asset.taskType,
+          contextBlockIds: [], droppedContextBlockIds: [], summarizedContextBlockIds: [], customAddendumBlockIds: [],
+          estimatedInputTokens: 1, repairUsed: false, repairAttempts: 0, semanticRetryUsed: false, semanticRetryAttempts: 0,
+        },
+      }),
+    },
+    '../execution/preparePrompt': {
+      buildPromptInvocationMeta: () => ({
+        contextBlockIds: [], droppedContextBlockIds: [], summarizedContextBlockIds: [], customAddendumBlockIds: [],
+        estimatedInputTokens: 1, repairUsed: false, repairAttempts: 0, semanticRetryUsed: false, semanticRetryAttempts: 0,
+      }),
+      preparePromptExecution: noop,
+      resolvePromptOverlaysForAsset: noop,
+    },
     './promptQualityTelemetry': { recordPromptQualityEvent: noop },
-    './structuredOutputHint': { appendStructuredOutputHintMessages: input => input.messages },
   });
   return { events, ...exports, asset: { id: 'test.text', version: 'v1', mode: 'text', taskType: 'writer', render: () => [{ content: '写作' }] } };
 }
