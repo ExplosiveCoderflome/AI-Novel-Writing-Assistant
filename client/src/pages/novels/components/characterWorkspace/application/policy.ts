@@ -1,4 +1,4 @@
-import { presentLabel, presentationFallback } from "@/i18n/presentation/labels";
+import { presentLabel, presentationFallback } from "../../../../../i18n/presentation/labels.ts";
 import type {UiMessage} from "@ai-novel/shared/types/api";
 import type { Character } from "@ai-novel/shared/types/novel";
 import type { CharacterResourceLedgerItem } from "@ai-novel/shared/types/characterResource";

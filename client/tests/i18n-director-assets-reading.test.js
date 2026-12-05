@@ -177,7 +177,8 @@ export async function mount(kind) {
     await run("inventory preserves filter values, expanded evidence and unknown codes", async () => {
       h=await mount("resource");const character=document.querySelector('[role="combobox"]');
       assert.ok(character.textContent.includes("用户中文主角"));assert.ok(!text().includes("外书资源"));
-      for(const raw of ["future_status","future_function","future_event","模型中文候选证据"])assert.ok(text().includes(raw),raw);
+      for(const fallback of ["状态待核对","用途待补充","资源变动","模型中文候选证据"])assert.ok(text().includes(fallback),fallback);
+      for(const raw of ["future_status","future_function","future_event"])assert.ok(!text().includes(raw),raw);
       const consumedPill=statusPill("consumed");await click(consumedPill);const evidence=document.querySelector("section details");evidence.open=true;
       await h.locale("en");assert.equal(statusPill("consumed"),consumedPill);assert.equal(consumedPill.getAttribute("aria-pressed"),"true");
       assert.equal(document.querySelector('[role="combobox"]'),character);assert.ok(character.textContent.includes("用户中文主角"));
@@ -187,7 +188,9 @@ export async function mount(kind) {
       await click([...document.querySelectorAll("button")].find(node=>node.textContent.includes("用户中文来源章")));
       assert.deepEqual(h.selected,[{kind:"chapter",id:"chapter-stable"}]);
       await selectOption(character,"用户中文同伴");assert.deepEqual(h.selected.at(-1),{kind:"character_resources",id:"ally-stable"});
-      await click(statusPill("all"));for(const raw of ["future_status","future_function","future_event"])assert.ok(text().includes(raw),raw);
+      await click(statusPill("all"));
+      for(const fallback of ["Status needs review","Purpose not specified","Resource change"])assert.ok(text().includes(fallback),fallback);
+      for(const raw of ["future_status","future_function","future_event"])assert.ok(!text().includes(raw),raw);
       assert.deepEqual(h.ranges(),["No chapter range specified","From chapter 5","Through chapter 8","Chapter 5","Chapters 5–8"]);
       assert.deepEqual(h.rawRanges(),["未指定章节范围","第 5 章起","截至第 8 章","第 5 章","第 5—8 章"]);
       assert.equal(h.calls.length,0);await close();

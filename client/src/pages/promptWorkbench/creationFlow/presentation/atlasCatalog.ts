@@ -180,6 +180,7 @@ const promptKeys:Record<string,string>={
   "world.deepening.integrate_answers": "flowIntegrateWorldbuildingAnswers",
   "world.consistency.check": "flowCheckWorldConsistency",
   "world.visualization.generate": "flowVisualizeTheWorld",
+  "world.map.layout": "flowCompleteWorldMapLayout",
   "novel.character.castAuto": "flowBuildTheCastAutomatically",
   "novel.character.castAuto.members": "flowGenerateCastMembers",
   "novel.character.castAuto.relations": "flowBuildCastRelationships",

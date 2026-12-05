@@ -60,7 +60,7 @@ usage:renderToStaticMarkup(<QueryClientProvider client={client}><MemoryRouter in
     assert.ok(en.pluralNotes.some(note => /2 calls returned only partially/.test(note)));
     assert.ok(en.versions.includes(new Date("2026-11-30T00:00:00Z").toLocaleString("en")));
     assert.equal(en.duration, "1.5 s");
-    assert.equal(en.stage, "未识别的原始阶段");
+    assert.equal(en.stage, "Creative stage");
     assert.deepEqual(en.filters, {chapterId:"chapter-stable",stage:"chapter_writer",provider:"provider-stable",status:"completed"});
     assert.ok(en.unchanged);
     const zh = await render("zh-CN");

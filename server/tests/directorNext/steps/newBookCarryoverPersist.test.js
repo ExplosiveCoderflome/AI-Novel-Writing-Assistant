@@ -5,6 +5,7 @@ const carryover = require("@ai-novel/shared/types/creativeCarryoverContract");
 
 const chapterCountHelpers = loadRuntimeSource("../director/runtime/novelDirectorHelpers.ts", {
   "node:crypto": require("node:crypto"),
+  "@ai-novel/shared/types/novel": require("@ai-novel/shared/types/novel"),
   "@ai-novel/shared/types/novelDirector": require("@ai-novel/shared/types/novelDirector"),
   "@ai-novel/shared/types/autoDirectorApproval": require("@ai-novel/shared/types/autoDirectorApproval"),
   "@ai-novel/shared/types/directorCompletion": require("@ai-novel/shared/types/directorCompletion"),

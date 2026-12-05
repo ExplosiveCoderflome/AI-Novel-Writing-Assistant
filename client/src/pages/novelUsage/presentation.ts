@@ -1,4 +1,4 @@
-import { presentLabel, presentationFallback } from "@/i18n/presentation/labels";
+import { presentLabel, presentationFallback } from "../../i18n/presentation/labels.ts";
 import { i18n as uiI18n, formatNumber, getLocale } from "../../i18n/index.ts";
 import type { NovelUsageQuery, NovelUsageSummary } from "@ai-novel/shared/types/llmUsage";
 

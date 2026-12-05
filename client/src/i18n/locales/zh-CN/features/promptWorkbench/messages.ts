@@ -464,6 +464,7 @@ export default {
   "flowIntegrateWorldbuildingAnswers": "整合世界补充回答",
   "flowCheckWorldConsistency": "检查世界设定一致性",
   "flowVisualizeTheWorld": "将世界设定可视化",
+  "flowCompleteWorldMapLayout": "补齐世界地图方位与路线",
   "flowBuildTheCastAutomatically": "自动组建阵容",
   "flowGenerateCastMembers": "生成阵容成员",
   "flowBuildCastRelationships": "搭建成员关系",

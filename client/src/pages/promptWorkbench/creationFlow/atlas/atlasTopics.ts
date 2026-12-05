@@ -88,6 +88,7 @@ export const atlasScopes: AtlasScope[] = [
           ["world.deepening.integrate_answers", "整合世界补充回答", ["world"]],
           ["world.consistency.check", "检查世界设定一致性", ["world"]],
           ["world.visualization.generate", "将世界设定可视化"],
+          ["world.map.layout", "补齐世界地图方位与路线"],
         ] },
       { id: "cast-build", title: "组建人物阵容", description: "按本书需要生成整套阵容或分步生成人物与关系。", steps: ["cast"],
         prompts: [

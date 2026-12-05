@@ -44,8 +44,8 @@ function installNativeTransport(respond){
     const text=input.map(message=>String(message.content)).join('\n');calls.push({task:configuration.taskType,maxTokens:configuration.maxTokens,text});
     let output;
     if(configuration.taskType==='writer')output='主角在城门交出钥匙，答应返回。'.repeat(160);
-    else if(text.includes('addressedHookIds')&&text.includes('resolvedHookIds'))output={events:[],hooks:[],addressedHookIds:[],resolvedHookIds:[]};
     else if(text.includes('characterLocationDeltas'))output=require('../persistence/outputs.cjs').output();
+    else if(text.includes('addressedHookIds')&&text.includes('resolvedHookIds'))output={events:[],hooks:[],addressedHookIds:[],resolvedHookIds:[]};
     else if(text.includes('ledgerKey')&&text.includes('items'))output={items:[]};
     else if(configuration.taskType==='review')output={...require('../application/assessmentFixture.cjs').assessmentResult(process.env.KERNEL_TEST_CASE==='quality'?{
       status:'needs_manual_review',repairability:'rewrite_needed',continuePolicy:'pause',blockingIssues:[{code:'plot-unresolved',category:'plot',severity:'high',evidence:'约定尚待核对',fixSuggestion:'人工核对约定'}]}:{}).assessment,

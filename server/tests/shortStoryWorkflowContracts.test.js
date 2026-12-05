@@ -86,7 +86,7 @@ test("short story prompt contract targets completed Chinese web fiction instead 
   assert.match(promptSource, /causalContract/);
   assert.match(promptSource, /不得在危机发生时突然新增万能道具/);
   assert.match(promptSource, /关键因果\/事实矛盾不得降级为普通建议/);
-  assert.match(promptSource, /手机阅读组织中文段落/);
+  assert.match(promptSource, /手机阅读组织段落/);
   assert.match(promptSource, /不得写成散文、纯文学小品或剧情梗概/);
   assert.match(promptSource, /productionFoundation/);
   assert.match(promptSource, /【创作底座】/);
