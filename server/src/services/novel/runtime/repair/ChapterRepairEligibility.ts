@@ -37,17 +37,22 @@ export function shouldAttemptAutomaticRepair(
       (issue) => issue.severity === "high" || issue.severity === "critical",
     );
     const missingObligations = runtimePackage.obligationCoverage?.missing ?? [];
+    const hasHardObligationGap = missingObligations.some(
+      (item) => item.kind === "must_hit_now" || item.kind === "forbidden_crossing",
+    );
     const timelineFailed = runtimePackage.timelineCheck?.status === "failed";
     if (options.executionCostMode === "fast") {
-      const hasHardObligationGap = missingObligations.some(
-        (item) => item.kind === "must_hit_now" || item.kind === "forbidden_crossing",
-      );
       return belowThreshold || hasSevereIssue || hasHardObligationGap || timelineFailed;
     }
-    const hasObligationGap = runtimePackage.failureClassification?.code === "draft_obligation_unmet"
-      || missingObligations.length > 0;
+    const hasUnclassifiedObligationFailure = runtimePackage.failureClassification?.code === "draft_obligation_unmet"
+      && missingObligations.length === 0;
     const hasUntypedBlockingFinding = Boolean(runtimePackage.audit?.hasBlockingIssues) && openIssues.length === 0;
-    return belowThreshold || hasSevereIssue || hasObligationGap || timelineFailed || hasUntypedBlockingFinding;
+    return belowThreshold
+      || hasSevereIssue
+      || hasHardObligationGap
+      || hasUnclassifiedObligationFailure
+      || timelineFailed
+      || hasUntypedBlockingFinding;
   }
 
   return true;

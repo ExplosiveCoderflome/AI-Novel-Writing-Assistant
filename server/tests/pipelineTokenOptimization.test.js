@@ -836,14 +836,21 @@ test("fast_draft preset and executionCostMode=fast skip redundant continuity rev
   );
   assert.equal(outcome.kind, "reuse");
 
-  // Fast mode repair eligibility: skips medium-only passing score, keeps high/critical, hard obligation, or low score
+  // Balanced & fast modes defer soft payoff_touch + medium-only findings when score passes; strict still patches
   const mediumPassing = {
     meta: { acceptanceStatus: "repairable", continuePolicy: "repair_once", repairDirectives: [{ mode: "patch", target: "plot", instruction: "优化节奏" }] },
     audit: { hasBlockingIssues: true, score: { overall: 82 }, openIssues: [{ severity: "medium", code: "pacing_tip" }] },
     obligationCoverage: { missing: [{ kind: "payoff_touch", summary: "可延后伏笔" }] },
+    failureClassification: { code: "draft_obligation_unmet" },
   };
-  assert.equal(shouldAttemptAutomaticRepair(mediumPassing, "light_repair", { executionCostMode: "balanced", qualityThreshold: 75 }), true);
+  assert.equal(shouldAttemptAutomaticRepair(mediumPassing, "light_repair", { executionCostMode: "strict", qualityThreshold: 75 }), true);
+  assert.equal(shouldAttemptAutomaticRepair(mediumPassing, "light_repair", { executionCostMode: "balanced", qualityThreshold: 75 }), false);
   assert.equal(shouldAttemptAutomaticRepair(mediumPassing, "light_repair", { executionCostMode: "fast", qualityThreshold: 75 }), false);
+
+  assert.equal(shouldAttemptAutomaticRepair({
+    ...mediumPassing,
+    obligationCoverage: { missing: [{ kind: "must_hit_now", summary: "缺少本章必达事件" }] },
+  }, "light_repair", { executionCostMode: "balanced", qualityThreshold: 75 }), true);
 
   assert.equal(shouldAttemptAutomaticRepair({
     ...mediumPassing,
@@ -1033,5 +1040,145 @@ test("recordChapterExecutionContinuityAssessment shares cache with reviewChapter
   assert.equal(reviewed.assessment.recommendedHandling, "use_as_is");
   assert.equal(reviewed.result.status, "passed");
 });
+
+test("matchesSourceText tolerates internal typographic punctuation variants while rejecting fabrications", () => {
+  const { matchesSourceText } = require("../dist/prompting/prompts/novel/acceptance/quoteMatch");
+  const source = "他冷笑一声：“胶片装反了，满院子都等着看笑话呢！”说完便转身走了。";
+  assert.equal(matchesSourceText(source, "他冷笑一声:\"胶片装反了,满院子都等着看笑话呢!\""), true);
+  assert.equal(matchesSourceText(source, "「胶片装反了，满院子都等着看笑话呢！」"), true);
+  assert.equal(matchesSourceText(source, "胶片没装反，大家都鼓掌了！"), false);
+});
+
+test("validateRepairReview resolves omitted-kind and duplicated-prefix obligation keys cleanly", () => {
+  const { createHash } = require("node:crypto");
+  const { validateRepairReview } = require("../dist/prompting/prompts/novel/acceptance/repairVerification");
+  const content = "许大茂抢过胶片盘，当场重新穿片并承诺次日再补放一场。";
+  const hash = createHash("sha256").update(content).digest("hex");
+  const input = {
+    novelTitle: "四合院",
+    chapterOrder: 4,
+    chapterTitle: "倒片重放",
+    content,
+    repairReviewBaseline: {
+      blockingIssues: [{ severity: "high", category: "plot", code: "missing_fix", evidence: "旧稿未穿片", fixSuggestion: "补写重新穿片" }],
+      missingObligations: [{ kind: "must_hit_now", summary: "许大茂重新穿片并承诺补放", evidence: "旧稿缺少承诺" }],
+      repairDirectives: [{ mode: "patch", target: "plot", instruction: "补写穿片与承诺" }],
+    },
+  };
+  const baseOutput = {
+    status: "accepted",
+    score: { coherence: 84, pacing: 84, repetition: 84, engagement: 84, voice: 84, overall: 84 },
+    summary: "已补齐",
+    blockingIssues: [],
+    repairDirectives: [],
+    missingObligations: [],
+    repairability: "none",
+    decisionReason: "均已补齐",
+    riskTags: [],
+    assetSyncRecommendation: { priority: "normal", reason: "同步", requiresFullPayoffReconcile: false },
+    continuePolicy: "continue",
+    repairVerification: {
+      contentHash: hash,
+      checks: [
+        { kind: "issue", key: "issue:missing_fix", status: "resolved", currentEvidence: "许大茂抢过胶片盘，当场重新穿片", reason: "已补写" },
+        { kind: "obligation", key: "许大茂重新穿片并承诺补放", status: "resolved", currentEvidence: "承诺次日再补放一场", reason: "已兑现" },
+      ],
+    },
+  };
+  assert.equal(validateRepairReview(baseOutput, input).status, "accepted");
+  assert.throws(() => validateRepairReview({
+    ...baseOutput,
+    repairVerification: {
+      ...baseOutput.repairVerification,
+      checks: [
+        baseOutput.repairVerification.checks[0],
+        { kind: "obligation", key: "完全不存在的义务", status: "resolved", currentEvidence: "承诺次日再补放一场", reason: "瞎编" },
+      ],
+    },
+  }, input), /复验/);
+});
+
+test("chapterArtifactDeltaOutputSchema normalizes caps, aliases, payoff syncPlan, and isolates malformed timelineDelta", () => {
+  const resources = Array.from({ length: 3 }, (_, idx) => ({
+    resourceName: `道具${idx + 1}`,
+    resourceType: "item",
+    updateType: "gained",
+    statusAfter: "owned",
+    narrativeFunction: "tool",
+    summary: `获得道具${idx + 1}`,
+    narrativeImpact: `用于后续场景${idx + 1}`,
+    expectedUseStartChapterOrder: "5",
+    expectedUseEndChapterOrder: "7",
+    readerKnows: null,
+    holderKnows: false,
+    riskLevel: "none",
+    quote: `拿到道具${idx + 1}`,
+  }));
+  const parsed = chapterArtifactDeltaOutputSchema.parse({
+    summary: "本章推进了核心冲突并同步记录时间线。",
+    concreteFacts: ["双方约定明晚补放", { text: "胶片已换新", category: "done" }],
+    stateDeltas: {},
+    characterResourceDeltas: resources,
+    payoffDeltas: [{
+      ledgerKey: "film_debt",
+      title: "补放承诺",
+      summary: "许大茂欠下院里一场电影",
+      scopeType: "chapter",
+      currentStatus: "active",
+      targetStartChapterOrder: "5",
+      evidence: [{ summary: "承诺明晚补放", chapterOrder: "4" }],
+      riskSignals: [{ code: "r1", severity: "warning", summary: "需尽快兑现" }],
+    }],
+    characterAppearances: [{
+      characterName: "许大茂",
+      kind: "appeared",
+      summary: "x".repeat(200),
+      evidence: "y".repeat(400),
+    }],
+    characterKnowledgeStates: [{
+      characterName: "许大茂",
+      knownFacts: ["f1", "f2", "f3", "f4", "f5", "f6"],
+      hiddenFacts: null,
+    }],
+    timelineDelta: {
+      timeAnchor: "次日傍晚",
+      events: [{ title: "重新穿片", summary: "完成穿片", type: "剧情" }],
+      stateChanges: [{ targetType: "角色", targetId: "许大茂", field: "口碑", after: "暂时稳住" }],
+    },
+    syncPlan: {
+      stateSnapshot: "write",
+      characterResources: "write",
+      payoffLedger: "skip",
+      characterDynamics: "skip",
+      reason: "同步",
+    },
+    confidence: 0.85,
+  });
+  assert.equal(parsed.characterResourceDeltas.length, 3);
+  assert.equal(parsed.characterResourceDeltas[0].expectedUseStartChapterOrder, 5);
+  assert.equal(parsed.characterResourceDeltas[0].readerKnows, true);
+  assert.equal(parsed.characterResourceDeltas[0].holderKnows, false);
+  assert.equal(parsed.characterResourceDeltas[0].evidence[0], "拿到道具1");
+  assert.equal(parsed.syncPlan.payoffLedger, "delta");
+  assert.equal(parsed.characterAppearances[0].kind, "present");
+  assert.equal(parsed.characterAppearances[0].summary.length, 160);
+  assert.equal(parsed.characterAppearances[0].evidence.length, 350);
+  assert.equal(parsed.characterKnowledgeStates[0].knownFacts.length, 5);
+  assert.equal(parsed.timelineDelta.timeAnchor.label, "次日傍晚");
+  assert.equal(parsed.timelineDelta.events[0].occurred, true);
+  assert.equal(parsed.timelineDelta.stateChanges[0].certainty, "confirmed");
+
+  // Malformed timelineDelta must be isolated without failing the whole chapter artifact delta
+  const isolated = chapterArtifactDeltaOutputSchema.parse({
+    summary: "正文资产完整但时间线字段结构异常。",
+    stateDeltas: {},
+    timelineDelta: { events: [{ invalid: true, stateChanges: [{ targetType: "invalid_type", targetId: "x", field: "y", after: "z" }] }] },
+    syncPlan: { reason: "同步" },
+    confidence: 0.8,
+  });
+  assert.equal(isolated.timelineDelta, undefined);
+  assert.equal(isolated.summary, "正文资产完整但时间线字段结构异常。");
+});
+
 
 

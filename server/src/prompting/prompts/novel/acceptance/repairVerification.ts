@@ -19,14 +19,14 @@ export const repairVerificationSchema = z.object({
     kind: z.enum(["issue", "obligation"]),
     key: z.string().trim().min(1),
     status: z.enum(["resolved", "unresolved"]),
-    currentEvidence: z.string().trim().min(1).max(350),
+    currentEvidence: z.string().trim().min(1).max(600),
     reason: z.string().trim().min(1),
   })).max(20),
   factPreservation: z.object({
     sourceContentHash: z.string().trim().min(1),
     status: z.enum(["preserved", "authorized_correction", "changed", "uncertain"]),
     correctionIssueIds: z.array(z.string()).max(8),
-    currentEvidence: z.string().trim().min(1).max(350),
+    currentEvidence: z.string().trim().min(1).max(600),
     reason: z.string().trim().min(1),
   }).optional(),
 });
@@ -70,13 +70,37 @@ export function validateRepairReview(
     }
   };
   const expected = new Set([...checklist.issues, ...checklist.obligations].map(item => `${item.kind}:${item.key}`));
+  const obligationSummaryCounts = new Map<string, number>();
+  const obligationBySummary = new Map<string, string>();
+  for (const item of checklist.obligations) {
+    const summary = item.requirement.trim();
+    obligationSummaryCounts.set(summary, (obligationSummaryCounts.get(summary) ?? 0) + 1);
+    obligationBySummary.set(summary, `${item.kind}:${item.key}`);
+  }
+  const resolveCheckKey = (check: { kind: "issue" | "obligation"; key: string }): string => {
+    const direct = `${check.kind}:${check.key}`;
+    if (expected.has(direct)) return direct;
+    if (check.kind === "obligation") {
+      if (check.key.startsWith("obligation:") && expected.has(check.key)) {
+        return check.key;
+      }
+      const trimmed = check.key.trim();
+      if (obligationSummaryCounts.get(trimmed) === 1) {
+        return obligationBySummary.get(trimmed)!;
+      }
+    }
+    if (check.kind === "issue" && check.key.startsWith("issue:") && expected.has(check.key)) {
+      return check.key;
+    }
+    return direct;
+  };
   const seen = new Set<string>();
   const remaining = new Set([
     ...output.blockingIssues.map(issue => `issue:${issue.code}`),
     ...output.missingObligations.map(item => `obligation:${item.kind}:${item.summary}`),
   ]);
   for (const check of verification.checks) {
-    const key = `${check.kind}:${check.key}`;
+    const key = resolveCheckKey(check);
     if (!expected.has(key) || seen.has(key)) throw new ChapterRepairVerificationError("修文复验核对项不匹配或重复。");
     seen.add(key);
     verifyQuote(check.currentEvidence);

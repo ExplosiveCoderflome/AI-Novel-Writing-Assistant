@@ -27,10 +27,26 @@ function stripOuterQuoteDecorators(compact: string): string {
   return current;
 }
 
+function normalizeTypographicPunctuation(compact: string): string {
+  return compact
+    .replace(/[“”「」『』]/gu, "\"")
+    .replace(/[‘’]/gu, "'")
+    .replace(/…+|\.{3,}/gu, "...")
+    .replace(/—+|-{2,}/gu, "--")
+    .replace(/，/gu, ",")
+    .replace(/：/gu, ":")
+    .replace(/；/gu, ";")
+    .replace(/！/gu, "!")
+    .replace(/？/gu, "?")
+    .replace(/（/gu, "(")
+    .replace(/）/gu, ")");
+}
+
 /**
  * Verifies that an evidence quote appears verbatim in source text, tolerating only
- * whitespace differences and outer quotation marks / leading-trailing ellipsis added
- * by models when citing prose. Never alters interior characters or accepts fabrications.
+ * whitespace differences, outer quotation marks / leading-trailing ellipsis, and
+ * equivalent typographic punctuation variants (e.g. curly vs straight quotes,
+ * fullwidth vs halfwidth punctuation). Never alters words or accepts fabrications.
  */
 export function matchesSourceText(source: string, quote?: string | null): boolean {
   if (!quote) return false;
@@ -39,7 +55,13 @@ export function matchesSourceText(source: string, quote?: string | null): boolea
   const compactSource = compactText(source);
   if (compactSource.includes(compactQuote)) return true;
   const unwrapped = stripOuterQuoteDecorators(compactQuote);
-  if (!unwrapped || unwrapped === compactQuote) return false;
-  if (unwrapped.length < Math.min(2, compactQuote.length)) return false;
-  return compactSource.includes(unwrapped);
+  if (unwrapped && unwrapped !== compactQuote && unwrapped.length >= Math.min(2, compactQuote.length)) {
+    if (compactSource.includes(unwrapped)) return true;
+  }
+  const normalizedSource = normalizeTypographicPunctuation(compactSource);
+  const normalizedQuote = normalizeTypographicPunctuation(compactQuote);
+  if (normalizedSource.includes(normalizedQuote)) return true;
+  const normalizedUnwrapped = normalizeTypographicPunctuation(unwrapped || compactQuote);
+  if (!normalizedUnwrapped || normalizedUnwrapped.length < Math.min(2, normalizedQuote.length)) return false;
+  return normalizedSource.includes(normalizedUnwrapped);
 }
