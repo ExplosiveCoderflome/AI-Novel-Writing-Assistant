@@ -114,6 +114,7 @@ export function ProductionFlowView({
   const [showBranches, setShowBranches] = useState(false);
   const [requestedChapterId, setRequestedChapterId] = useState<string | undefined>(undefined);
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
+  const [inspectorExpanded, setInspectorExpanded] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ stepId: string; nonce: number } | null>(null);
 
   const flowQuery = useQuery({
@@ -264,34 +265,50 @@ export function ProductionFlowView({
         </div>
       ) : null}
 
-      {/* Full-bleed panoramic Book Atlas by default; opens Inspector cleanly on node click */}
-      <div className={inspectorOpen ? "grid gap-4 [@container_(min-width:58rem)]:grid-cols-[minmax(0,1fr)_24rem]" : ""}>
-        <ProductionFlowCanvas
-          projection={projection}
-          scope={scope}
-          showBranches={showBranches}
-          selectedStepId={selectedStepId}
-          hasInspector={inspectorOpen}
-          focusStepRequest={focusRequest}
-          onSelectStep={stepId => setSelectedStepId(prev => (prev === stepId ? null : stepId))}
-          onFocusStage={stageId => {
-            setScope(stageId);
-            setSelectedStepId(null);
-          }}
-          onBackToOverview={() => setScope("overview")}
-        />
-        {inspectorOpen ? (
-          <ProductionFlowInspector
-            novelId={novelId}
-            book={book}
-            stepId={selectedStepId}
-            nodeState={effectiveSelectedNode}
-            selectedChapter={projection?.selectedChapter ?? null}
-            preview={preview}
-            onSelectAsset={onSelectAsset}
-            onEditChapter={onEditChapter}
-            onClose={() => setSelectedStepId(null)}
+      {/* Full-bleed Book Atlas with right-docked / right-overlay Inspector (never drops below canvas) */}
+      <div className="relative flex h-[clamp(540px,70dvh,780px)] min-h-[540px] w-full overflow-hidden rounded-xl">
+        <div className="min-h-0 min-w-0 flex-1">
+          <ProductionFlowCanvas
+            projection={projection}
+            scope={scope}
+            showBranches={showBranches}
+            selectedStepId={selectedStepId}
+            hasInspector={inspectorOpen && !inspectorExpanded}
+            focusStepRequest={focusRequest}
+            onSelectStep={stepId => setSelectedStepId(prev => (prev === stepId ? null : stepId))}
+            onFocusStage={stageId => {
+              setScope(stageId);
+              setSelectedStepId(null);
+              setInspectorExpanded(false);
+            }}
+            onBackToOverview={() => setScope("overview")}
           />
+        </div>
+        {inspectorOpen ? (
+          <div
+            className={
+              inspectorExpanded
+                ? "absolute inset-0 z-20 h-full w-full border-l border-border/60 bg-background shadow-xl"
+                : "absolute inset-y-0 right-0 z-20 h-full w-[min(26rem,92%)] border-l border-border/60 bg-background shadow-xl [@container_(min-width:64rem)]:static [@container_(min-width:64rem)]:z-auto [@container_(min-width:64rem)]:w-[25rem] [@container_(min-width:64rem)]:shrink-0 [@container_(min-width:64rem)]:shadow-none"
+            }
+          >
+            <ProductionFlowInspector
+              novelId={novelId}
+              book={book}
+              stepId={selectedStepId}
+              nodeState={effectiveSelectedNode}
+              selectedChapter={projection?.selectedChapter ?? null}
+              preview={preview}
+              onSelectAsset={onSelectAsset}
+              onEditChapter={onEditChapter}
+              expanded={inspectorExpanded}
+              onToggleExpanded={() => setInspectorExpanded(prev => !prev)}
+              onClose={() => {
+                setSelectedStepId(null);
+                setInspectorExpanded(false);
+              }}
+            />
+          </div>
         ) : null}
       </div>
     </div>

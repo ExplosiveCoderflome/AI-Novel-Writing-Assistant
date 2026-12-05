@@ -11,6 +11,8 @@ import {
   FileCode2,
   FileText,
   Layers,
+  Maximize2,
+  Minimize2,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -327,6 +329,8 @@ export function ProductionFlowInspector({
   onSelectAsset,
   onEditChapter,
   onClose,
+  expanded = false,
+  onToggleExpanded,
 }: {
   novelId: string;
   book: WorkspaceBook;
@@ -337,6 +341,8 @@ export function ProductionFlowInspector({
   onSelectAsset: (selection: Selection) => void;
   onEditChapter?: (chapterId: string) => void;
   onClose?: () => void;
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
 }) {
   useUiTranslation("directorNext");
   useUiTranslation("promptWorkbench");
@@ -346,6 +352,15 @@ export function ProductionFlowInspector({
   useEffect(() => {
     setTemplateIndex(0);
   }, [stepId]);
+
+  useEffect(() => {
+    if (!onClose) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   const located = locateFlowStep(stepId);
   if (!located || !nodeState) {
@@ -369,16 +384,26 @@ export function ProductionFlowInspector({
   return (
     <aside
       aria-label={uiI18n.t("productionFlowInspectorAria", { ns: "directorNext" })}
-      className="flex min-h-0 flex-col rounded-xl bg-muted/20 p-4"
+      className="flex h-full min-h-0 flex-col bg-background p-4"
     >
       <header className="space-y-2 border-b border-border/50 pb-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-medium text-primary">{flowStageText(stage)}</span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             {nodeState.protectedUserContent ? (
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
                 {uiI18n.t("productionFlowProtectedBadge", { ns: "directorNext" })}
               </span>
+            ) : null}
+            {onToggleExpanded ? (
+              <button
+                type="button"
+                onClick={onToggleExpanded}
+                aria-label={expanded ? uiI18n.t("collapseDirectorWorkspace", { ns: "directorNext" }) : uiI18n.t("showDirectorWorkspace", { ns: "directorNext" })}
+                className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                {expanded ? <Minimize2 className="size-3.5" aria-hidden="true" /> : <Maximize2 className="size-3.5" aria-hidden="true" />}
+              </button>
             ) : null}
             {onClose ? (
               <button

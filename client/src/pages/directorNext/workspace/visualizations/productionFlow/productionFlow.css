@@ -13,9 +13,7 @@
 
   position: relative;
   width: 100%;
-  min-height: 540px;
-  height: clamp(540px, 68dvh, 780px);
-  border-radius: 0.75rem;
+  height: 100%;
   background: var(--map-paper);
   overflow: hidden;
 }
