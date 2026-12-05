@@ -1,47 +1,97 @@
+/* Editorial Print-Studio Serpentine Production Flow (Design 1 + 2) */
 .pf-canvas-shell {
-  --pf-done: #15803d;
-  --pf-done-bg: color-mix(in srgb, #16a34a 9%, var(--background));
-  --pf-done-border: color-mix(in srgb, #16a34a 32%, var(--border));
-  --pf-active: var(--primary);
-  --pf-active-bg: color-mix(in srgb, var(--primary) 11%, var(--background));
-  --pf-gate: #d97706;
-  --pf-gate-bg: color-mix(in srgb, #f59e0b 12%, var(--background));
-  --pf-attention: #ea580c;
-  --pf-attention-bg: color-mix(in srgb, #f97316 12%, var(--background));
-  --pf-pending-stroke: color-mix(in srgb, var(--foreground) 18%, transparent);
+  --atlas-stock: color-mix(in srgb, var(--background) 93%, #dcc799);
+  --atlas-pigment: #265e62;
+  --atlas-ink: color-mix(in srgb, var(--atlas-pigment) 84%, var(--foreground));
+  --atlas-tint: color-mix(in srgb, var(--atlas-ink) 14%, var(--atlas-stock));
+  --atlas-proof: #b84228;
+  --atlas-display: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif;
+
+  --pf-paper: color-mix(in srgb, var(--background) 92%, #d7c08e);
+  --pf-surface: color-mix(in srgb, var(--background) 97%, #e9d9b4);
+  --pf-hair: color-mix(in srgb, var(--foreground) 13%, var(--pf-paper));
+  --pf-pending-stroke: color-mix(in srgb, var(--foreground) 20%, transparent);
+  --pf-proof: #c0442a;
+  --pf-proof-bg: color-mix(in srgb, #c0442a 10%, var(--pf-surface));
+  --pf-gate: #c47a16;
+  --pf-gate-bg: color-mix(in srgb, #d98218 11%, var(--pf-surface));
+  --pf-stage-ink: #265e62;
+
   position: relative;
   width: 100%;
-  min-height: 500px;
-  height: clamp(500px, 64dvh, 760px);
+  min-height: 540px;
+  height: clamp(540px, 68dvh, 780px);
   border-radius: 0.875rem;
   background:
-    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--primary) 5%, transparent), transparent 48%),
-    color-mix(in srgb, var(--muted) 32%, var(--background));
+    radial-gradient(ellipse at 12% 8%, color-mix(in srgb, #e8d2a0 26%, transparent), transparent 52%),
+    radial-gradient(ellipse at 88% 92%, color-mix(in srgb, #265e62 6%, transparent), transparent 50%),
+    var(--pf-paper);
   overflow: hidden;
 }
 
 .dark .pf-canvas-shell {
-  --pf-done: #4ade80;
-  --pf-done-bg: color-mix(in srgb, #22c55e 12%, var(--background));
-  --pf-done-border: color-mix(in srgb, #22c55e 36%, var(--border));
-  --pf-gate: #fbbf24;
-  --pf-gate-bg: color-mix(in srgb, #f59e0b 14%, var(--background));
-  --pf-attention: #fb923c;
-  --pf-attention-bg: color-mix(in srgb, #f97316 14%, var(--background));
-  --pf-pending-stroke: color-mix(in srgb, var(--foreground) 22%, transparent);
+  --atlas-stock: color-mix(in srgb, var(--background) 94%, #2f261b);
+  --atlas-ink: color-mix(in srgb, var(--atlas-pigment) 46%, var(--foreground));
+  --atlas-tint: color-mix(in srgb, var(--atlas-pigment) 24%, var(--atlas-stock));
+  --atlas-proof: #f29678;
+
+  --pf-paper: color-mix(in srgb, var(--background) 95%, #2a2218);
+  --pf-surface: color-mix(in srgb, var(--background) 92%, #352b1e);
+  --pf-hair: color-mix(in srgb, var(--foreground) 14%, transparent);
+  --pf-pending-stroke: color-mix(in srgb, var(--foreground) 24%, transparent);
+  --pf-proof: #f28b6e;
+  --pf-proof-bg: color-mix(in srgb, #e26d50 16%, var(--pf-surface));
+  --pf-gate: #f5b942;
+  --pf-gate-bg: color-mix(in srgb, #e69d22 16%, var(--pf-surface));
+  --pf-stage-ink: #6ec4c7;
+
+  background:
+    radial-gradient(ellipse at 12% 8%, color-mix(in srgb, #7a5d34 14%, transparent), transparent 55%),
+    var(--pf-paper);
 }
 
-.pf-stage-ribbon[data-stage="opening"] { --pf-stage-color: #265e62; }
-.pf-stage-ribbon[data-stage="foundation"] { --pf-stage-color: #765064; }
-.pf-stage-ribbon[data-stage="volumes"] { --pf-stage-color: #8f5b28; }
-.pf-stage-ribbon[data-stage="preparation"] { --pf-stage-color: #3d6389; }
-.pf-stage-ribbon[data-stage="writing"] { --pf-stage-color: #4b7040; }
+/* Stage pigment palette (aligned with Prompt Workbench Book Atlas) */
+.pf-stage-opening, [data-stage="opening"] {
+  --atlas-pigment: #265e62;
+  --pf-stage-ink: #265e62;
+  --print-cut: #183d40;
+  --print-paper: #fff2d3;
+  --print-accent: #f1aa79;
+}
+.pf-stage-foundation, [data-stage="foundation"] {
+  --atlas-pigment: #765064;
+  --pf-stage-ink: #765064;
+  --print-cut: #4b3240;
+  --print-paper: #fff2d3;
+  --print-accent: #edb7b2;
+}
+.pf-stage-volumes, [data-stage="volumes"] {
+  --atlas-pigment: #855931;
+  --pf-stage-ink: #855931;
+  --print-cut: #55381e;
+  --print-paper: #fff2d3;
+  --print-accent: #f7b152;
+}
+.pf-stage-preparation, [data-stage="preparation"] {
+  --atlas-pigment: #44617f;
+  --pf-stage-ink: #44617f;
+  --print-cut: #2b3e52;
+  --print-paper: #fff2d3;
+  --print-accent: #9ad1d7;
+}
+.pf-stage-writing, [data-stage="writing"] {
+  --atlas-pigment: #516742;
+  --pf-stage-ink: #516742;
+  --print-cut: #334229;
+  --print-paper: #fff2d3;
+  --print-accent: #e8bd71;
+}
 
-.dark .pf-stage-ribbon[data-stage="opening"] { --pf-stage-color: #5eead4; }
-.dark .pf-stage-ribbon[data-stage="foundation"] { --pf-stage-color: #f0abfc; }
-.dark .pf-stage-ribbon[data-stage="volumes"] { --pf-stage-color: #fbbf24; }
-.dark .pf-stage-ribbon[data-stage="preparation"] { --pf-stage-color: #7dd3fc; }
-.dark .pf-stage-ribbon[data-stage="writing"] { --pf-stage-color: #86efac; }
+.dark .pf-stage-opening, .dark [data-stage="opening"] { --pf-stage-ink: #6ec6c9; }
+.dark .pf-stage-foundation, .dark [data-stage="foundation"] { --pf-stage-ink: #d4a3bc; }
+.dark .pf-stage-volumes, .dark [data-stage="volumes"] { --pf-stage-ink: #e5b37c; }
+.dark .pf-stage-preparation, .dark [data-stage="preparation"] { --pf-stage-ink: #8db9e6; }
+.dark .pf-stage-writing, .dark [data-stage="writing"] { --pf-stage-ink: #a2ca86; }
 
 .pf-canvas-shell .react-flow__handle {
   width: 6px;
@@ -53,139 +103,338 @@
 .pf-canvas-shell .react-flow__controls {
   border-radius: 0.5rem;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  box-shadow: 0 2px 10px rgb(0 0 0 / 0.08);
-  background: var(--popover);
+  border: 1px solid var(--pf-hair);
+  box-shadow: none;
+  background: var(--pf-surface);
 }
 
 .pf-canvas-shell .react-flow__controls-button {
-  background: var(--popover);
+  background: var(--pf-surface);
   color: var(--foreground);
-  border-bottom-color: color-mix(in srgb, var(--border) 60%, transparent);
+  border-bottom-color: var(--pf-hair);
 }
 
 .pf-canvas-shell .react-flow__controls-button:hover {
-  background: var(--muted);
+  background: var(--atlas-tint);
 }
 
-/* Progress-aware edge rails */
+/* Flowing editorial river rails */
 .pf-edge path {
+  fill: none;
   stroke-linecap: round;
   transition: stroke 180ms ease, stroke-width 180ms ease;
 }
 
 .pf-edge-done path {
-  stroke: var(--pf-done);
-  stroke-width: 2.75;
+  stroke: var(--pf-stage-ink);
+  stroke-width: 3;
+}
+
+.pf-edge-uturn.pf-edge-done path {
+  stroke-width: 3.25;
 }
 
 .pf-edge-frontier path {
-  stroke: var(--pf-active);
+  stroke: var(--pf-stage-ink);
   stroke-width: 2.25;
-  stroke-dasharray: 6 4;
+  stroke-dasharray: 6 5;
 }
 
 .pf-edge-active path {
-  stroke: var(--pf-active);
-  stroke-width: 3.25;
+  stroke: var(--pf-proof);
+  stroke-width: 3.5;
 }
 
 .pf-edge-gate path {
   stroke: var(--pf-gate);
+  stroke-width: 3.25;
+}
+
+.pf-edge-attention path {
+  stroke: var(--pf-proof);
   stroke-width: 3;
 }
 
 .pf-edge-pending path {
   stroke: var(--pf-pending-stroke);
-  stroke-width: 1.5;
+  stroke-width: 1.6;
   stroke-dasharray: 4 5;
 }
 
 .pf-edge-branch path {
-  stroke-dasharray: 4 4;
+  stroke-dasharray: 3 4;
+  stroke-width: 1.75;
 }
 
-.pf-edge-stage-rail path {
-  stroke-width: 2.5;
-}
-
-/* Distinct node status cards */
-.pf-step-card {
+/* Stage Woodblock Cover Plate (Design 2) */
+.pf-cover-plate {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
+  border-radius: 3px 10px 4px 3px;
+  padding: 10px 12px 9px;
+  text-align: left;
+  color: var(--print-paper);
+  background: var(--print-cut);
+  box-shadow: 0 6px 16px -10px rgb(0 0 0 / 0.45);
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.pf-cover-plate::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--atlas-pigment);
+  clip-path: polygon(24% 0, 100% 0, 100% 100%, 60% 100%);
+  opacity: 0.86;
+}
+
+.pf-cover-plate:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px -10px rgb(0 0 0 / 0.52);
+}
+
+.pf-cover-plate .stage-imprint {
+  position: absolute;
+  right: -6px;
+  top: -4px;
+  width: 98px;
+  height: 68px;
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+.pf-cover-folio {
+  position: relative;
+  font: italic 22px/1 Georgia, serif;
+  letter-spacing: -0.04em;
+  color: var(--print-accent);
+}
+
+.pf-cover-title {
+  position: relative;
+  font: 650 15.5px/1.2 var(--atlas-display);
+  color: var(--print-paper);
+}
+
+.pf-cover-bar {
+  position: relative;
+  height: 3px;
+  width: 100%;
+  border-radius: 9999px;
+  background: rgb(255 242 211 / 0.22);
+  overflow: hidden;
+}
+
+.pf-cover-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--print-accent);
+  transition: width 300ms ease;
+}
+
+/* Borderless River Station (Design 1 — NO repeated boxes!) */
+.pf-river-station {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 2px 6px;
   border-radius: 0.75rem;
-  transition: transform 150ms ease, background-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
+  text-align: center;
+  transition: background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
 }
 
-.pf-step-card:hover {
-  transform: translateY(-1px);
+.pf-river-station:hover {
+  background: color-mix(in srgb, var(--pf-surface) 76%, transparent);
 }
 
-.pf-step-card[data-status="completed"] {
-  background: var(--pf-done-bg);
-  border: 1px solid var(--pf-done-border);
-  box-shadow: inset 4px 0 0 var(--pf-done);
+/* Medallion centered right on the 50% horizontal river line */
+.pf-medallion {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  transition: transform 160ms ease, box-shadow 160ms ease;
 }
 
-.pf-step-card[data-status="running"] {
-  background: var(--pf-active-bg);
-  border: 1.5px solid var(--pf-active);
-  box-shadow: inset 4px 0 0 var(--pf-active), 0 0 0 0 color-mix(in srgb, var(--pf-active) 35%, transparent);
-  animation: pf-pulse-ring 2s ease-out infinite;
+.pf-river-station:hover .pf-medallion {
+  transform: scale(1.08);
 }
 
-.pf-step-card[data-status="waiting_gate"] {
-  background: var(--pf-gate-bg);
-  border: 1.5px solid var(--pf-gate);
-  box-shadow: inset 4px 0 0 var(--pf-gate), 0 4px 14px -4px color-mix(in srgb, var(--pf-gate) 32%, transparent);
+.pf-river-station[data-status="completed"] .pf-medallion {
+  background: var(--pf-stage-ink);
+  color: #fff8ea;
+  box-shadow: 0 0 0 4px var(--pf-paper);
 }
 
-.pf-step-card[data-status="attention"] {
-  background: var(--pf-attention-bg);
-  border: 1.5px solid var(--pf-attention);
-  box-shadow: inset 4px 0 0 var(--pf-attention);
-}
-
-.pf-step-card[data-status="paused"] {
-  background: var(--pf-gate-bg);
-  border: 1.5px dashed var(--pf-gate);
-  box-shadow: inset 4px 0 0 var(--pf-gate);
-}
-
-.pf-step-card[data-status="skipped"] {
-  background: color-mix(in srgb, var(--muted) 55%, var(--background));
-  border: 1px dashed color-mix(in srgb, var(--border) 80%, transparent);
+.pf-river-station[data-status="pending"] {
   opacity: 0.62;
 }
-
-.pf-step-card[data-status="skipped"]:hover {
-  opacity: 0.92;
+.pf-river-station[data-status="pending"]:hover {
+  opacity: 0.96;
+}
+.pf-river-station[data-status="pending"] .pf-medallion {
+  width: 24px;
+  height: 24px;
+  background: var(--pf-paper);
+  border: 1.75px dashed var(--pf-pending-stroke);
+  color: var(--muted-foreground);
+  box-shadow: 0 0 0 4px var(--pf-paper);
 }
 
-.pf-step-card[data-status="pending"] {
-  background: color-mix(in srgb, var(--background) 70%, var(--muted));
-  border: 1px dashed color-mix(in srgb, var(--foreground) 16%, transparent);
-  opacity: 0.68;
+.pf-river-station[data-status="skipped"] {
+  opacity: 0.5;
+}
+.pf-river-station[data-status="skipped"]:hover {
+  opacity: 0.9;
+}
+.pf-river-station[data-status="skipped"] .pf-medallion {
+  width: 22px;
+  height: 22px;
+  background: var(--pf-paper);
+  border: 1.5px dashed var(--pf-pending-stroke);
+  color: var(--muted-foreground);
+  box-shadow: 0 0 0 4px var(--pf-paper);
 }
 
-.pf-step-card[data-status="pending"]:hover {
-  opacity: 0.95;
+/* Elevated High-Signal Editorial Cards (ONLY running / waiting_gate / attention / paused / selected) */
+.pf-river-station[data-elevated="true"] {
+  opacity: 1;
+  background: var(--pf-surface);
+  box-shadow: 0 8px 22px -12px rgb(0 0 0 / 0.28);
 }
 
-.pf-step-card[data-selected="true"] {
+.pf-river-station[data-status="running"] {
+  background: var(--pf-surface);
+  border: 1.5px solid var(--pf-proof);
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--pf-proof) 45%, transparent);
+}
+.pf-river-station[data-status="running"] .pf-medallion {
+  background: var(--pf-proof);
+  color: #fff;
+  animation: pf-beacon-pulse 1.9s ease-out infinite;
+}
+
+.pf-river-station[data-status="waiting_gate"] {
+  background: var(--pf-gate-bg);
+  border: 1.5px solid var(--pf-gate);
+  box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--pf-gate) 48%, transparent);
+}
+.pf-river-station[data-status="waiting_gate"] .pf-medallion {
+  background: var(--pf-gate);
+  color: #fff;
+}
+
+.pf-river-station[data-status="attention"] {
+  background: var(--pf-proof-bg);
+  border: 1.5px solid var(--pf-proof);
+  box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--pf-proof) 42%, transparent);
+}
+.pf-river-station[data-status="attention"] .pf-medallion {
+  background: var(--pf-proof);
+  color: #fff;
+}
+
+.pf-river-station[data-status="paused"] {
+  background: var(--pf-gate-bg);
+  border: 1.5px dashed var(--pf-gate);
+}
+.pf-river-station[data-status="paused"] .pf-medallion {
+  background: var(--pf-gate);
+  color: #fff;
+}
+
+.pf-river-station[data-selected="true"] {
   opacity: 1 !important;
-  outline: 2.5px solid var(--primary);
+  background: var(--pf-surface);
+  outline: 2px solid var(--pf-stage-ink);
   outline-offset: 2px;
-  box-shadow: 0 8px 22px -8px color-mix(in srgb, var(--primary) 40%, transparent);
+  box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--pf-stage-ink) 45%, transparent);
 }
 
-/* Live shimmer bar on running node */
+/* Illustrated Craft Card for Focused Single-Stage Mode */
+.pf-craft-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--pf-surface);
+  text-align: left;
+  box-shadow: 0 4px 14px -8px rgb(0 0 0 / 0.2);
+  transition: transform 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
+}
+
+.pf-craft-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -10px rgb(0 0 0 / 0.28);
+}
+
+.pf-craft-card[data-status="pending"] {
+  opacity: 0.66;
+}
+.pf-craft-card[data-status="pending"]:hover {
+  opacity: 0.96;
+}
+.pf-craft-card[data-status="running"] {
+  outline: 2px solid var(--pf-proof);
+}
+.pf-craft-card[data-status="waiting_gate"] {
+  outline: 2px solid var(--pf-gate);
+}
+.pf-craft-card[data-status="attention"] {
+  outline: 2px solid var(--pf-proof);
+}
+.pf-craft-card[data-selected="true"] {
+  opacity: 1 !important;
+  outline: 2.5px solid var(--pf-stage-ink);
+  outline-offset: 2px;
+}
+
+.pf-craft-figure {
+  position: relative;
+  height: 82px;
+  width: 100%;
+  background: var(--atlas-tint);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.pf-craft-figure svg {
+  width: 100%;
+  height: 100%;
+}
+
+.pf-craft-card[data-selected="true"] .pf-craft-figure,
+.pf-craft-card[data-status="running"] .pf-craft-figure {
+  --atlas-ink: #fff2d7;
+  --atlas-stock: var(--atlas-pigment);
+  --atlas-tint: color-mix(in srgb, var(--atlas-pigment) 76%, #e9d8ae);
+  --atlas-proof: #ffba91;
+  background: var(--atlas-pigment);
+}
+
 .pf-running-bar {
   position: absolute;
   inset-inline: 0;
   bottom: 0;
   height: 3px;
-  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  background: color-mix(in srgb, var(--pf-proof) 18%, transparent);
   overflow: hidden;
 }
 
@@ -194,7 +443,7 @@
   position: absolute;
   inset-block: 0;
   width: 45%;
-  background: var(--primary);
+  background: var(--pf-proof);
   border-radius: 9999px;
   animation: pf-shimmer-slide 1.6s ease-in-out infinite;
 }
@@ -204,20 +453,14 @@
   100% { transform: translateX(260%); }
 }
 
-@keyframes pf-pulse-ring {
-  0% {
-    box-shadow: inset 4px 0 0 var(--pf-active), 0 0 0 0 color-mix(in srgb, var(--primary) 34%, transparent);
-  }
-  70% {
-    box-shadow: inset 4px 0 0 var(--pf-active), 0 0 0 9px color-mix(in srgb, var(--primary) 0%, transparent);
-  }
-  100% {
-    box-shadow: inset 4px 0 0 var(--pf-active), 0 0 0 0 color-mix(in srgb, var(--primary) 0%, transparent);
-  }
+@keyframes pf-beacon-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pf-proof) 45%, transparent); }
+  70% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--pf-proof) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pf-proof) 0%, transparent); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pf-step-card[data-status="running"],
+  .pf-river-station[data-status="running"] .pf-medallion,
   .pf-running-bar::after {
     animation: none;
   }

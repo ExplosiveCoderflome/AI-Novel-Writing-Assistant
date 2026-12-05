@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, ChevronRight, Clock, Crosshair, GitBranch, Layers, Loader2, RefreshCw } from "lucide-react";
+import { Check, Clock, Crosshair, GitBranch, Layers, Loader2, RefreshCw } from "lucide-react";
 import type {
   DirectorProductionFlowProjection,
   ProductionFlowStageId,
@@ -14,6 +14,14 @@ import type { Selection, WorkspaceBook } from "../../model";
 import { isStepDone, type ProductionFlowScope } from "./layout";
 import { ProductionFlowCanvas } from "./ProductionFlowCanvas";
 import { ProductionFlowInspector } from "./ProductionFlowInspector";
+
+const STAGE_ACCENT: Record<ProductionFlowStageId, string> = {
+  opening: "#265e62",
+  foundation: "#765064",
+  volumes: "#855931",
+  preparation: "#44617f",
+  writing: "#516742",
+};
 
 function buildPreviewProjection(book: WorkspaceBook): DirectorProductionFlowProjection {
   const firstChapter = book.chapters[0];
@@ -189,9 +197,21 @@ export function ProductionFlowView({
       <header className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-xl font-semibold sm:text-2xl">
-              {uiI18n.t("productionFlowTitle", { ns: "directorNext" })}
-            </h2>
+            <div className="flex flex-wrap items-baseline gap-2.5">
+              <h2 className="text-xl font-semibold sm:text-2xl">
+                {uiI18n.t("productionFlowTitle", { ns: "directorNext" })}
+              </h2>
+              {projection ? (
+                <span className="text-xs font-medium tabular-nums text-muted-foreground">
+                  {projection.summary.completedCoreSteps}/{projection.summary.totalCoreSteps} ({overallPct}%)
+                  {" · "}
+                  {uiI18n.t("productionFlowSummaryChapters", { ns: "directorNext" })}{" "}
+                  {projection.summary.completedChapters}
+                  {projection.summary.estimatedChapters ? `/${projection.summary.estimatedChapters}` : ""}
+                  {projection.summary.totalTokens > 0 ? ` · ${formatNumber(projection.summary.totalTokens)} tokens` : ""}
+                </span>
+              ) : null}
+            </div>
             <p className="mt-1 text-xs leading-5 text-muted-foreground sm:text-sm sm:leading-6">
               {uiI18n.t("productionFlowDescription", { ns: "directorNext" })}
             </p>
@@ -217,161 +237,106 @@ export function ProductionFlowView({
           </div>
         </div>
 
-        {/* 5-Stage Live Progress Journey Stepper */}
-        <section
+        {/* Sleek Editorial Stage Itinerary Bar (Zero Repeated Boxes!) */}
+        <nav
           aria-label={uiI18n.t("productionFlowStageFilterAria", { ns: "directorNext" })}
-          className="space-y-2.5 rounded-xl bg-muted/25 p-3"
+          className="flex items-stretch gap-1 overflow-x-auto border-y border-border/60 py-1"
         >
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="text-muted-foreground">{uiI18n.t("productionFlowSummarySteps", { ns: "directorNext" })}</span>
-                <strong className="font-semibold tabular-nums text-foreground">
-                  {projection ? `${projection.summary.completedCoreSteps}/${projection.summary.totalCoreSteps}` : "-"}
-                </strong>
-                <span className="rounded-full bg-emerald-600/12 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
-                  {overallPct}%
-                </span>
-              </span>
-              {projection ? (
-                <>
-                  <span>
-                    <span className="text-muted-foreground">{uiI18n.t("productionFlowSummaryChapters", { ns: "directorNext" })}</span>
-                    <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
-                      {projection.summary.completedChapters}
-                      {projection.summary.estimatedChapters ? ` / ${projection.summary.estimatedChapters}` : ""}
-                    </strong>
-                  </span>
-                  <span>
-                    <span className="text-muted-foreground">{uiI18n.t("productionFlowSummaryCalls", { ns: "directorNext" })}</span>
-                    <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
-                      {formatNumber(projection.summary.totalInvocations)}
-                    </strong>
-                  </span>
-                  {projection.summary.totalTokens > 0 ? (
-                    <span>
-                      <span className="text-muted-foreground">{uiI18n.t("productionFlowMetricTokens", { ns: "directorNext" })}</span>
-                      <strong className="ml-1.5 font-semibold tabular-nums text-foreground">
-                        {formatNumber(projection.summary.totalTokens)}
-                      </strong>
-                    </span>
-                  ) : null}
-                  {projection.summary.qualityDebtCount > 0 ? (
-                    <span className="font-medium text-orange-600 dark:text-orange-300">
-                      {uiI18n.t("productionFlowSummaryQualityDebts", {
-                        ns: "directorNext",
-                        count: projection.summary.qualityDebtCount,
-                      })}
-                    </span>
-                  ) : null}
-                </>
-              ) : null}
-            </div>
+          <button
+            type="button"
+            aria-pressed={scope === "overview"}
+            onClick={() => setScope("overview")}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition-colors ${
+              scope === "overview"
+                ? "bg-foreground text-background"
+                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+            }`}
+          >
+            <Layers className="size-3.5" aria-hidden="true" />
+            {uiI18n.t("productionFlowOverviewTab", { ns: "directorNext" })}
+          </button>
 
-            <button
-              type="button"
-              aria-pressed={scope === "overview"}
-              onClick={() => setScope("overview")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                scope === "overview"
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-background/80 text-foreground/80 hover:bg-background"
-              }`}
-            >
-              <Layers className="size-3.5" aria-hidden="true" />
-              {uiI18n.t("productionFlowOverviewTab", { ns: "directorNext" })}
-            </button>
-          </div>
+          <span className="my-2 w-px shrink-0 bg-border/60" aria-hidden="true" />
 
-          <div className="grid grid-cols-2 gap-2 [@container_(min-width:46rem)]:grid-cols-5">
-            {stageProgress.map((item, idx) => {
+          <div className="flex min-w-0 flex-1 items-stretch gap-1">
+            {stageProgress.map(item => {
               const selected = scope === item.stageId;
+              const pigment = STAGE_ACCENT[item.stageId];
               return (
-                <div key={item.stageId} className="relative flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setScope(selected ? "overview" : item.stageId)}
-                    className={`flex w-full min-w-0 flex-col gap-1.5 rounded-lg px-2.5 py-2 text-left transition-all ${
-                      selected
-                        ? "bg-background ring-2 ring-primary"
-                        : item.running
-                          ? "bg-primary/10 ring-1 ring-primary/45 hover:bg-primary/14"
-                          : item.waitingGate
-                            ? "bg-amber-500/12 ring-1 ring-amber-500/50 hover:bg-amber-500/16"
-                            : item.allDone
-                              ? "bg-emerald-500/8 hover:bg-emerald-500/12"
-                              : "bg-background/60 hover:bg-background/90"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <span className={`inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold tabular-nums ${
-                          item.allDone
-                            ? "bg-emerald-600 text-white dark:bg-emerald-500 dark:text-emerald-950"
-                            : item.running
-                              ? "bg-primary text-primary-foreground"
-                              : item.waitingGate
-                                ? "bg-amber-500 text-white dark:text-amber-950"
-                                : "bg-muted text-muted-foreground"
-                        }`}>
-                          {item.allDone ? <Check className="size-2.5 stroke-[3]" aria-hidden="true" /> : item.running ? <Loader2 className="size-2.5 animate-spin" aria-hidden="true" /> : item.waitingGate ? <Clock className="size-2.5" aria-hidden="true" /> : item.order}
-                        </span>
-                        <span className="truncate text-xs font-semibold text-foreground">
-                          {flowStageText(item.stage)}
-                        </span>
+                <button
+                  key={item.stageId}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setScope(selected ? "overview" : item.stageId)}
+                  className={`group relative flex min-w-[7.5rem] flex-1 flex-col justify-between gap-1 rounded-md px-2.5 py-1.5 text-left transition-colors ${
+                    selected ? "bg-muted/80" : "hover:bg-muted/45"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className="font-serif text-xs italic"
+                        style={{ color: selected || item.allDone || item.running ? pigment : undefined }}
+                      >
+                        {String(item.order).padStart(2, "0")}
                       </span>
-                      <span className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground">
-                        {item.done}/{item.total}
+                      <span className="truncate text-xs font-semibold text-foreground">
+                        {flowStageText(item.stage)}
                       </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/10">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          item.allDone
-                            ? "bg-emerald-600 dark:bg-emerald-500"
-                            : item.waitingGate
-                              ? "bg-amber-500"
-                              : item.running
-                                ? "bg-primary"
-                                : "bg-foreground/35"
-                        }`}
-                        style={{ width: `${Math.max(item.pct, item.running ? 20 : 0)}%` }}
-                      />
-                    </div>
-                  </button>
-                  {idx < stageProgress.length - 1 ? (
-                    <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground/50 [@container_(min-width:46rem)]:block" aria-hidden="true" />
-                  ) : null}
-                </div>
+                    </span>
+                    <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] tabular-nums text-muted-foreground">
+                      {item.running ? (
+                        <Loader2 className="size-2.5 animate-spin text-[#c0442a]" aria-hidden="true" />
+                      ) : item.waitingGate ? (
+                        <Clock className="size-2.5 text-[#c47a16]" aria-hidden="true" />
+                      ) : item.allDone ? (
+                        <Check className="size-2.5 stroke-[2.75]" style={{ color: pigment }} aria-hidden="true" />
+                      ) : null}
+                      {item.done}/{item.total}
+                    </span>
+                  </div>
+                  <div className="h-[2px] w-full overflow-hidden rounded-full bg-foreground/10">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.max(item.pct, item.running ? 24 : 0)}%`,
+                        backgroundColor: item.running ? "#c0442a" : item.waitingGate ? "#c47a16" : pigment,
+                      }}
+                    />
+                  </div>
+                </button>
               );
             })}
           </div>
-        </section>
+        </nav>
 
-        {/* Legend + Controls Row */}
+        {/* Minimal Controls & Proof Legend */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-emerald-600 dark:bg-emerald-500" aria-hidden="true" />
+              <span className="size-2.5 rounded-full bg-[#265e62] dark:bg-[#6ec6c9]" aria-hidden="true" />
               {uiI18n.t("productionFlowStatusCompleted", { ns: "directorNext" })}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-primary" aria-hidden="true" />
-              {uiI18n.t("productionFlowStatusRunning", { ns: "directorNext" })}
+              <span className="size-2.5 rounded-full bg-[#c0442a] dark:bg-[#f28b6e]" aria-hidden="true" />
+              {uiI18n.t("productionFlowStatusRunning", { ns: "directorNext" })} / {uiI18n.t("productionFlowStatusAttention", { ns: "directorNext" })}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-amber-500" aria-hidden="true" />
+              <span className="size-2.5 rounded-full bg-[#c47a16] dark:bg-[#f5b942]" aria-hidden="true" />
               {uiI18n.t("productionFlowStatusWaitingGate", { ns: "directorNext" })}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-orange-500" aria-hidden="true" />
-              {uiI18n.t("productionFlowStatusAttention", { ns: "directorNext" })}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full border border-dashed border-foreground/35 bg-transparent" aria-hidden="true" />
+              <span className="size-2.5 rounded-full border border-dashed border-foreground/35" aria-hidden="true" />
               {uiI18n.t("productionFlowStatusPending", { ns: "directorNext" })}
             </span>
+            {projection && projection.summary.qualityDebtCount > 0 ? (
+              <span className="font-medium text-[#c0442a] dark:text-[#f28b6e]">
+                · {uiI18n.t("productionFlowSummaryQualityDebts", {
+                  ns: "directorNext",
+                  count: projection.summary.qualityDebtCount,
+                })}
+              </span>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -436,6 +401,7 @@ export function ProductionFlowView({
           focusStepRequest={focusRequest}
           onSelectStep={setSelectedStepId}
           onFocusStage={stageId => setScope(stageId)}
+          onBackToOverview={() => setScope("overview")}
         />
         <ProductionFlowInspector
           novelId={novelId}
