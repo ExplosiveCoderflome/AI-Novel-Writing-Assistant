@@ -1,4 +1,4 @@
-import type { Novel, ShortStoryPlan, ShortStoryRevisionJob, ShortStorySegment } from "@prisma/client";
+import type { Novel, Prisma, ShortStoryPlan, ShortStoryRevisionJob, ShortStorySegment } from "@prisma/client";
 import { prisma } from "../../../../db/prisma";
 import { AppError } from "../../../../middleware/errorHandler";
 import { appendSnapshot, parseJson, revisionVersionsMatch, type RevisionBaseline } from "../domain/revisionState";
@@ -130,12 +130,32 @@ export async function undoShortStoryRevision(novelId: string, intentVersionId: s
   }, { isolationLevel: "Serializable" });
 }
 
-export async function discardShortStoryRevision(novelId: string, intentVersionId: string): Promise<{ intentVersionId: string }> {
-  const discarded = await prisma.novelIntentVersion.updateMany({
-    where: { id: intentVersionId, novelId, status: "proposed", source: "revision", shortStoryRevisionJob: null },
-    data: { status: "superseded" },
+export function isRevisionSerializationConflict(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
+}
+
+export async function lockUnconfirmedRevision(tx: Prisma.TransactionClient, novelId: string, intentVersionId: string): Promise<boolean> {
+  // Lock the intent first. Existence checked inside an UPDATE predicate can use a snapshot from before the wait.
+  const locked = await tx.novelIntentVersion.updateMany({
+    where: { id: intentVersionId, novelId, status: "proposed", source: "revision" },
+    data: { status: "proposed" },
   });
-  if (!discarded.count) {
+  if (!locked.count) return false;
+  return !await tx.shortStoryRevisionJob.findUnique({ where: { intentVersionId }, select: { id: true } });
+}
+
+export async function discardShortStoryRevision(novelId: string, intentVersionId: string): Promise<{ intentVersionId: string }> {
+  let discarded = false;
+  try {
+    discarded = await prisma.$transaction(async (tx) => {
+      if (!await lockUnconfirmedRevision(tx, novelId, intentVersionId)) return false;
+      await tx.novelIntentVersion.update({ where: { id: intentVersionId }, data: { status: "superseded" } });
+      return true;
+    }, { isolationLevel: "Serializable" });
+  } catch (error) {
+    if (!isRevisionSerializationConflict(error)) throw error;
+  }
+  if (!discarded) {
     const current = await prisma.novelIntentVersion.findFirst({
       where: { id: intentVersionId, novelId, source: "revision", status: "superseded", shortStoryRevisionJob: null },
     });

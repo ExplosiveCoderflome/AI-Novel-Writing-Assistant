@@ -206,6 +206,43 @@ test("discarding the visible proposal persists without bringing back an older pr
   assert.equal(await prisma.shortStoryRevisionJob.count({ where: { novelId: f.novel.id } }), 0);
 });
 
+test("competing confirmation and discard finish with exactly one decision", async () => {
+  const f = await fixture();
+  const h = harness(output);
+  const preview = await h.studio.previewRevision(f.novel.id, "改第二段");
+  const [confirm, discard] = await Promise.allSettled([
+    h.studio.applyRevision(f.novel.id, preview.intentVersionId),
+    h.studio.discardRevision(f.novel.id, preview.intentVersionId),
+  ]);
+  const proposal = await prisma.novelIntentVersion.findUniqueOrThrow({
+    where: { id: preview.intentVersionId }, include: { shortStoryRevisionJob: true },
+  });
+  if (proposal.shortStoryRevisionJob) {
+    assert.equal(confirm.status, "fulfilled");
+    assert.equal(discard.status, "rejected");
+    assert.equal(discard.reason.statusCode, 409);
+    assert.equal(proposal.status, "proposed");
+  } else {
+    assert.equal(discard.status, "fulfilled");
+    assert.equal(confirm.status, "rejected");
+    assert.equal(confirm.reason.statusCode, 409);
+    assert.equal(proposal.status, "superseded");
+  }
+  assert.deepEqual((await contents(f.novel.id)).map((row) => row.content), ["原文1", "原文2", "原文3"]);
+});
+
+test("a persisted job cannot generate or publish a discarded proposal", async () => {
+  const f = await fixture();
+  const h = harness(output);
+  const preview = await h.studio.previewRevision(f.novel.id, "改第二段");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await prisma.novelIntentVersion.update({ where: { id: preview.intentVersionId }, data: { status: "superseded" } });
+  await assert.rejects(h.production.run(f.task.id), /修改方案已变化/);
+  assert.deepEqual(h.calls.map((call) => call.asset), ["shortStoryRevisionImpactPrompt"]);
+  assert.deepEqual((await contents(f.novel.id)).map((row) => row.content), ["原文1", "原文2", "原文3"]);
+  assert.equal((await h.studio.getProjection(f.novel.id)).production.recoveryAction, "preview_revision");
+});
+
 test("undo restores prose, plan, and active intent in one operation while advancing segment versions", async () => {
   const f = await fixture();
   const h = harness((input) => output(input, "full_replan"));
