@@ -20,7 +20,7 @@ import { prisma } from "../../db/prisma";
 import { resolveModel } from "../../llm/modelRouter";
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import type { WritingPlatformSnapshot } from "@ai-novel/shared/types/writingPlatform";
-import { formatActiveSteeringDirectivesForPrompt, readBookSteeringDirectives } from "../../app/director/bookEditAgent/steeringDirectives";
+import { formatActiveSteeringDirectivesForPrompt, readBookSteeringDirectives } from "./steering/bookSteeringDirectives";
 import { toText } from "./novelP0Utils";
 import { buildContinuationBudget, type ContinuationBudget } from "./runtime/writing";
 

@@ -21,7 +21,7 @@
 | `character` | 角色定位、性格、背景、目标、秘密、底线、口吻等档案字段 | 禁止在此改名（引导使用「修改姓名」安全流程）；走事务乐观锁、RAG 重建索引与 `character:changed` 事件。 |
 | `volume` | 分卷标题、摘要、主承诺、升级方式、成长、高潮、下卷钩子 | 走活动规划版本与 `VolumePlan` 乐观锁、`syncVolumeArc` 及派生大纲刷新。 |
 | `chapter_plan` | **仅限尚未写出正文的章节**（标题、摘要、作用、任务单、避坑要求） | 强安全守卫：凡已存在正文的章节，服务端自动阻止大纲覆写并将其降级为 `writtenChapterImpacts` 提示。 |
-| `world` | 作品绑定世界观（`NovelWorld`，或回退至绑定库世界 `World`）的名称、概述、世界定位、基调氛围、核心冲突、核心规则 | 走字段级乐观校验、先解析 `structuredDataJson` 再 `normalizeWorldStructuredData` / `buildWorldBindingSupport` 同步更新，并清除旧切片摘要触发按需刷新。 |
+| `world` | 作品绑定世界观（`NovelWorld`，若仅绑定共享库世界 `World` 则自动派生为本书独立的 `NovelWorld` 副本，不改动共享库世界）的名称、概述、世界定位、基调氛围、核心冲突、核心规则 | 走字段级乐观校验、先解析 `structuredDataJson` 再 `normalizeWorldStructuredData` / `buildWorldBindingSupport` 同步更新，并清除旧切片摘要触发按需刷新。 |
 | `world_force` | 在作品世界观中新增（`action: add`）或调整（`action: update`）势力/组织条目 | 直接写入 `structuredDataJson.forces` 并同步更新 `storySliceJson.activeForces` 与 `bindingContractJson`，世界设定页、势力图谱与写章上下文立即可见。 |
 | `character_create` | 新增角色档案（含姓名、定位、职能、性格、背景、目标、秘密、口吻） | 走同名冲突校验、事务落库、RAG 重建索引与 `character:changed` 事件，支持即时生效与安全边界排队。 |
 | `character_relation` | 新增（`action: add`）或调整（`action: update`）两位已有角色间的关系（表面关系、暗流张力、冲突根源、信息差、关系定位、下个转折） | 走双向配对查重与 `CharacterRelation` 乐观锁更新，落盘后触发角色变更事件，关系图谱与后续写章立即可见。 |
@@ -52,7 +52,7 @@
 
 - Prompt 资产 `novel.director.book_edit_agent@v1` 只输出目标 ID、`after` 与 `reason`；所有 `before` 值、实体名称与章节序号均由服务端基于实时快照（`loadBookEditSnapshot`）权威计算，过滤无效 ID 与无变化项。
 - **绝不静默覆盖已写正文**：上游设定变化影响已写章节时，仅写入 `writtenChapterImpacts`。作者既可单章查看，也可一键调用 `POST /book-edit-agent/prose-review` 将受影响章节转换为段落级审阅队列（优先命中影响说明中引用的关键词段落），直接送入 `DirectorChapterEditor` 逐段审阅修文。
-- **运行中安全边界自动排队（`mode: "queue_if_busy"`）**：当自动导演正在执行步骤（`readCharacterEditBoundary` 返回阻塞原因）时，用户勾选的结构化修改不再只能被 409 拒绝，而是存入 `book_edit_queue` 工件（同一批次中的 `steering_directive` 仍立即生效）。`RunExecutor` 在每个步骤完成（`step_finished`）后的 `onStepBoundary` 钩子中按 FIFO 顺序自动出队落盘，且单批失败仅记录在该批次的 `status: "failed"` 中，绝不中断自动导演主链；当工作台处于空闲/暂停/确认门时，打开改书助手也会自动补排剩余队列。
+- **运行中安全边界自动排队（`mode: "queue_if_busy"`）**：当自动导演正在执行步骤（`readCharacterEditBoundary` 返回阻塞原因）时，用户勾选的结构化修改不再只能被 409 拒绝，而是存入 `book_edit_queue` 工件（同一批次中的 `steering_directive` 仍立即生效）。`RunExecutor` 在每个步骤完成（`step_finished`）后的 `onStepBoundary` 钩子中按 FIFO 顺序自动出队落盘：遇到可重试的瞬态边界阻塞（如后台同步、改名进行中）时保留 `queued` 状态等待下次边界自动重试，遇到真正的乐观锁或重名冲突时再标记 `failed` 且不中断自动导演主链；队列与纠偏指令写入均在可串行化事务与行锁内重新读取最新版本号后合并落盘，避免并发丢失。
 
 ### 持久纠偏指令注入点
 
@@ -73,6 +73,7 @@
 
 - `shared/types/director/bookEditAgent.ts`：修改操作、方案、纠偏指令与接口契约。
 - `server/src/prompting/prompts/novel/director/bookEditAgent.prompt.ts`：`novel.director.book_edit_agent@v1` 结构化规划提示词。
-- `server/src/app/director/bookEditAgent/`：快照构建、方案校验、事务执行器、持久纠偏指令与路由。
+- `server/src/services/novel/steering/bookSteeringDirectives.ts`：持久创作纠偏指令的领域持久化与中英文 Prompt 格式化（由 `services/` 与 `app/` 单向依赖，避免反向耦合）。
+- `server/src/app/director/bookEditAgent/`：快照构建、方案校验、事务执行器、按需查证工具、安全边界队列与路由。
 - `server/src/app/director/productionKernel/composition/contexts.ts`、`server/src/services/novel/chapterWritingGraph.ts`、`server/src/services/novel/volume/generation/chapterPrompt.ts`：纠偏指令注入点。
 - `client/src/pages/directorNext/workspace/bookEditAgent/`：导演工作台右侧改书助手抽屉与方案确认卡片。

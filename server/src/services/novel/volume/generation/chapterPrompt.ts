@@ -1,9 +1,9 @@
 import type {Prisma} from "@prisma/client";
-import type {VolumePlan,VolumePlanDocument} from "@ai-novel/shared/types/novel";
+import {normalizeWritingLanguage, type VolumePlan, type VolumePlanDocument} from "@ai-novel/shared/types/novel";
 import type {StoryMacroPlanService} from "../../storyMacro/StoryMacroPlanService";
 import type {VolumeGenerateOptions,VolumeGenerationNovel,VolumeWorkspace} from "../volumeModels";
 import {getBeatSheet} from "../volumeGenerationHelpers";
-import {formatActiveSteeringDirectivesForPrompt,readBookSteeringDirectives} from "../../../../app/director/bookEditAgent/steeringDirectives";
+import {formatActiveSteeringDirectivesForPrompt,readBookSteeringDirectives} from "../../steering/bookSteeringDirectives";
 export async function prepareChapterDetailPrompt(params:{document:VolumePlanDocument;novel:VolumeGenerationNovel;workspace:VolumeWorkspace;
   storyMacroPlan:Awaited<ReturnType<StoryMacroPlanService["getPlan"]>>|null;options:VolumeGenerateOptions;
   targetVolume:VolumePlan;targetChapter:VolumePlan["chapters"][number];detailMode:"purpose"|"boundary"|"task_sheet";
@@ -23,7 +23,10 @@ export async function prepareChapterDetailPrompt(params:{document:VolumePlanDocu
     chapterOrder: previous.order, title: previous.title, summary: previousSummary?.summary ?? "",
     tail: previous.content.slice(-800), content: previous.content,
   } : null;
-  const steeringBlock = formatActiveSteeringDirectivesForPrompt(directives);
+  const steeringBlock = formatActiveSteeringDirectivesForPrompt(
+    directives,
+    normalizeWritingLanguage(novel.writingLanguage),
+  );
   const mergedGuidance = [options.guidance?.trim(), steeringBlock].filter(Boolean).join("\n\n") || undefined;
   return {
     novel,

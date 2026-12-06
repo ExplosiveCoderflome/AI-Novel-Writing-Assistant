@@ -5,7 +5,7 @@ import { chapterWriterPrompt } from "../../../../prompting/prompts/novel/chapter
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import type { WritingPlatformSnapshot } from "@ai-novel/shared/types/writingPlatform";
 import type { RegisteredChapterWriterDependencies } from "../../../../modules/production";
-import { formatActiveSteeringDirectivesForPrompt, readBookSteeringDirectives } from "../../bookEditAgent/steeringDirectives";
+import { formatActiveSteeringDirectivesForPrompt, readBookSteeringDirectives } from "../../../../services/novel/steering/bookSteeringDirectives";
 import type { NativeStageDependencies } from "./types";
 
 /** Same platform contract, sanitization and broker as the native chapter writer. */

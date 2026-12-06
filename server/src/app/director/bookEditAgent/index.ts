@@ -7,6 +7,8 @@ export {
   enqueueBookEditBatch,
   cancelQueuedBookEditBatch,
   drainQueuedBookEditsWithExecutor,
+  RetryableBookEditBoundaryError,
+  isRetryableBookEditBoundaryError,
   BOOK_EDIT_QUEUE_ARTIFACT_TYPE,
   BOOK_EDIT_QUEUE_SCOPE,
 } from "./deferredQueue";

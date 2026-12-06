@@ -26,7 +26,12 @@ import {
   drainQueuedBookEditsWithExecutor,
   enqueueBookEditBatch,
   readQueuedBookEditBatches,
+  RetryableBookEditBoundaryError,
 } from "./deferredQueue";
+import {
+  formatCharacterRelationBeforeSummary,
+  formatWorldForceBeforeSummary,
+} from "./snapshot";
 import {
   addBookSteeringDirective,
   readBookSteeringDirectives,
@@ -110,7 +115,11 @@ async function applyCharacterOps(
       if (currentValue !== op.before.trim()) {
         throw new AppError(`角色「${op.characterName}」的「${op.label}」已变化，请重新生成方案后再应用。`, 409);
       }
-      data[op.field] = op.after.trim() || null;
+      const nextVal = op.after.trim();
+      if (op.field === "role" && !nextVal) {
+        throw new AppError(`角色「${op.characterName}」的角色定位不能为空，请重新生成方案后再应用。`, 400);
+      }
+      data[op.field] = op.field === "role" ? nextVal : (nextVal || null);
       if (op.field === "currentGoal") {
         data.lastEvolvedAt = new Date();
       }
@@ -386,6 +395,15 @@ async function applyCharacterRelationOps(
       });
 
     if (existing) {
+      if (op.action === "update" && op.before !== undefined) {
+        const currentBefore = formatCharacterRelationBeforeSummary(existing);
+        if (currentBefore.trim() !== op.before.trim()) {
+          throw new AppError(
+            `角色关系「${op.sourceCharacterName} ↔ ${op.targetCharacterName}」在生成方案后已变化，请重新生成方案后再应用。`,
+            409,
+          );
+        }
+      }
       const updated = await tx.characterRelation.updateMany({
         where: { id: existing.id, novelId, updatedAt: existing.updatedAt },
         data: {
@@ -553,6 +571,12 @@ async function applyWorldMutations(
       if (!target) {
         throw new AppError(`找不到势力「${op.name}」，请刷新后重试。`, 409);
       }
+      if (op.before !== undefined) {
+        const currentBefore = formatWorldForceBeforeSummary(target);
+        if (currentBefore.trim() !== op.before.trim()) {
+          throw new AppError(`势力「${target.name}」在生成方案后已变化，请重新生成方案后再应用。`, 409);
+        }
+      }
       target.name = op.name.trim() || target.name;
       if (op.forceType.trim()) target.type = op.forceType.trim();
       if (op.summary.trim()) target.summary = op.summary.trim();
@@ -582,29 +606,36 @@ async function applyWorldMutations(
       throw new AppError("世界观档案保存冲突，请重试。", 409);
     }
   } else if (libraryRow) {
-    const updated = await tx.world.updateMany({
-      where: { id: libraryRow.id, updatedAt: libraryRow.updatedAt },
+    // Fork into a book-local NovelWorld copy instead of mutating a library World that may be shared across novels.
+    const existingLocalForNovel = await tx.novelWorld.findUnique({ where: { novelId } });
+    if (existingLocalForNovel) {
+      throw new AppError("本书已切换为独立世界观档案，请重新生成修改方案后再应用。", 409);
+    }
+    await tx.novelWorld.create({
       data: {
-        name: nextTitle || libraryRow.name,
-        overviewSummary: nextCoverSummary || null,
-        structureJson: JSON.stringify(structured),
-        bindingSupportJson: JSON.stringify(bindingSupport),
+        id: `novel_world_${novelId}`,
+        novelId,
+        sourceWorldId: libraryRow.id,
+        sourceType: "library_copy",
+        title: nextTitle || libraryRow.name,
+        coverSummary: nextCoverSummary || null,
+        structuredDataJson: JSON.stringify(structured),
+        bindingContractJson: JSON.stringify(bindingSupport),
+        syncEnabled: false,
+        syncDirection: "none",
       },
     });
-    if (updated.count !== 1) {
-      throw new AppError("世界观档案保存冲突，请重试。", 409);
-    }
   }
 }
 
 async function assertStepBoundarySafe(tx: Prisma.TransactionClient, novelId: string): Promise<void> {
   const renameReason = await characterRenameBoundary(tx, novelId);
-  if (renameReason) throw new AppError(renameReason, 409);
+  if (renameReason) throw new RetryableBookEditBoundaryError(renameReason);
   const otherJob = await tx.generationJob.findFirst({
     where: { novelId, OR: [{ pendingManualRecovery: true }, { status: { in: ["queued", "running"] } }] },
     select: { id: true },
   });
-  if (otherJob) throw new AppError("当前有正在执行的正文任务，将在下次安全边界重试。", 409);
+  if (otherJob) throw new RetryableBookEditBoundaryError("当前有正在执行的正文任务，将在下次安全边界重试。");
   const sideEffects = await tx.novelSideEffectJob.findFirst({
     where: {
       novelId,
@@ -622,7 +653,7 @@ async function assertStepBoundarySafe(tx: Prisma.TransactionClient, novelId: str
     },
     select: { id: true },
   });
-  if (sideEffects) throw new AppError("本书资料仍在后台同步，将在下次安全边界重试。", 409);
+  if (sideEffects) throw new RetryableBookEditBoundaryError("本书资料仍在后台同步，将在下次安全边界重试。");
 }
 
 async function applyStructuralOperationSet(params: {
@@ -636,6 +667,7 @@ async function applyStructuralOperationSet(params: {
   worldOps: WorldOp[];
   worldForceOps: WorldForceOp[];
   allowActiveRunStepBoundary?: boolean;
+  retryableBoundaryErrors?: boolean;
 }): Promise<string[]> {
   const {
     novelId,
@@ -648,6 +680,7 @@ async function applyStructuralOperationSet(params: {
     worldOps,
     worldForceOps,
     allowActiveRunStepBoundary,
+    retryableBoundaryErrors,
   } = params;
   let touchedCharacterIds: string[] = [];
 
@@ -667,7 +700,9 @@ async function applyStructuralOperationSet(params: {
       } else {
         const boundary = await readCharacterEditBoundary(tx, novelId, true);
         if (boundary.reason) {
-          throw new AppError(boundary.reason, 409);
+          throw retryableBoundaryErrors
+            ? new RetryableBookEditBoundaryError(boundary.reason)
+            : new AppError(boundary.reason, 409);
         }
       }
       const editedCharIds = await applyCharacterOps(novelId, characterOps, tx);
@@ -878,6 +913,7 @@ export async function drainQueuedBookEdits(
 ): Promise<{
   appliedBatchIds: string[];
   failedBatchIds: string[];
+  deferredBatchIds: string[];
   batches: QueuedBookEditBatch[];
 }> {
   return drainQueuedBookEditsWithExecutor(novelId, async batch => {
@@ -901,6 +937,7 @@ export async function drainQueuedBookEdits(
       worldOps,
       worldForceOps,
       allowActiveRunStepBoundary: options?.allowActiveRunStepBoundary,
+      retryableBoundaryErrors: true,
     });
     await markTurnOperationsApplied(novelId, batch.turnId, batch.operations.map(op => op.id));
   });

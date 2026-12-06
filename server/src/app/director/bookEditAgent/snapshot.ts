@@ -153,6 +153,36 @@ function parseRedLines(json: string | null | undefined): string {
   return "";
 }
 
+export function formatWorldForceBeforeSummary(force: {
+  name?: string | null;
+  type?: string | null;
+  summary?: string | null;
+  pressure?: string | null;
+  currentObjective?: string | null;
+}): string {
+  const parts = [
+    force.type?.trim() ? `类型：${force.type.trim()}` : "",
+    force.summary?.trim() ? `简介：${force.summary.trim()}` : "",
+    force.pressure?.trim() ? `施压：${force.pressure.trim()}` : "",
+    force.currentObjective?.trim() ? `目标：${force.currentObjective.trim()}` : "",
+  ].filter(Boolean).join("；");
+  return parts || (force.name?.trim() ?? "");
+}
+
+export function formatCharacterRelationBeforeSummary(rel: {
+  surfaceRelation?: string | null;
+  dynamicLabel?: string | null;
+  hiddenTension?: string | null;
+  nextTurnPoint?: string | null;
+}): string {
+  return [
+    rel.surfaceRelation?.trim() ? `表面关系：${rel.surfaceRelation.trim()}` : "",
+    rel.dynamicLabel?.trim() ? `关系定位：${rel.dynamicLabel.trim()}` : "",
+    rel.hiddenTension?.trim() ? `暗流张力：${rel.hiddenTension.trim()}` : "",
+    rel.nextTurnPoint?.trim() ? `下个转折：${rel.nextTurnPoint.trim()}` : "",
+  ].filter(Boolean).join("；");
+}
+
 function clip(value: string, maxLen: number): string {
   const trimmed = value.trim();
   if (trimmed.length <= maxLen) return trimmed;
@@ -668,12 +698,7 @@ export function resolveRawOutputToBookEditPlan(
       if (op.action === "update") {
         const existing = op.forceId ? snapshot.world.forces.find(item => item.id === op.forceId) : null;
         if (!existing) continue;
-        const beforeParts = [
-          existing.type ? `类型：${existing.type}` : "",
-          existing.summary ? `简介：${existing.summary}` : "",
-          existing.pressure ? `施压：${existing.pressure}` : "",
-          existing.currentObjective ? `目标：${existing.currentObjective}` : "",
-        ].filter(Boolean).join("；");
+        const beforeParts = formatWorldForceBeforeSummary(existing);
         operations.push({
           id,
           targetType: "world_force",
@@ -689,7 +714,7 @@ export function resolveRawOutputToBookEditPlan(
           pressure: op.pressure.trim() || existing.pressure,
           ...(op.leader?.trim() ? { leader: op.leader.trim() } : existing.leader ? { leader: existing.leader } : {}),
           narrativeRole: op.narrativeRole.trim() || existing.narrativeRole,
-          before: beforeParts || existing.name,
+          before: beforeParts,
           reason: op.reason,
         });
       } else {
@@ -749,12 +774,7 @@ export function resolveRawOutputToBookEditPlan(
       const action: "add" | "update" = existing ? "update" : op.action;
       if (action === "update" && !existing) continue;
       const beforeParts = existing
-        ? [
-          existing.surfaceRelation ? `表面关系：${existing.surfaceRelation}` : "",
-          existing.dynamicLabel ? `关系定位：${existing.dynamicLabel}` : "",
-          existing.hiddenTension ? `暗流张力：${existing.hiddenTension}` : "",
-          existing.nextTurnPoint ? `下个转折：${existing.nextTurnPoint}` : "",
-        ].filter(Boolean).join("；")
+        ? formatCharacterRelationBeforeSummary(existing)
         : undefined;
       operations.push({
         id,

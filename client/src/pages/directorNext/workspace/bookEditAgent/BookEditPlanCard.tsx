@@ -24,12 +24,17 @@ function operationHeading(op: BookEditOperation): { badge: string; title: string
     case "volume":
       return {
         badge: uiI18n.t("bookEditBadgeVolume", { ns: "directorNext" }),
-        title: `第 ${op.volumeOrder} 卷 · ${op.label}`,
+        title: uiI18n.t("bookEditVolumeHeading", { ns: "directorNext", order: op.volumeOrder, label: op.label }),
       };
     case "chapter_plan":
       return {
         badge: uiI18n.t("bookEditBadgeChapterPlan", { ns: "directorNext" }),
-        title: `第 ${op.chapterOrder} 章 ${op.chapterTitle} · ${op.label}`,
+        title: uiI18n.t("bookEditChapterPlanHeading", {
+          ns: "directorNext",
+          order: op.chapterOrder,
+          title: op.chapterTitle,
+          label: op.label,
+        }),
       };
     case "world":
       return {
@@ -65,8 +70,8 @@ function operationHeading(op: BookEditOperation): { badge: string; title: string
     default: {
       const unknownOp = op as { label?: string; name?: string; title?: string; targetType?: string };
       return {
-        badge: unknownOp.targetType || "修改项",
-        title: unknownOp.label || unknownOp.name || unknownOp.title || "待确认修改",
+        badge: unknownOp.targetType || uiI18n.t("bookEditBadgeFallback", { ns: "directorNext" }),
+        title: unknownOp.label || unknownOp.name || unknownOp.title || uiI18n.t("bookEditTitleFallback", { ns: "directorNext" }),
       };
     }
   }
@@ -218,24 +223,24 @@ export function BookEditPlanCard({
                             </p>
                           ) : null}
                           <div className="space-y-0.5 text-foreground">
-                            {op.forceType ? <p><span className="text-muted-foreground">类型：</span>{op.forceType}</p> : null}
-                            {op.summary ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">简介：</span>{op.summary}</p> : null}
-                            {op.baseOfPower ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">根基：</span>{op.baseOfPower}</p> : null}
-                            {op.currentObjective ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">当前诉求：</span>{op.currentObjective}</p> : null}
-                            {op.pressure ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">施压方式：</span>{op.pressure}</p> : null}
-                            {op.leader ? <p><span className="text-muted-foreground">代表/首领：</span>{op.leader}</p> : null}
-                            {op.narrativeRole ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">剧情作用：</span>{op.narrativeRole}</p> : null}
+                            {op.forceType ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldType", { ns: "directorNext" })}</span>{op.forceType}</p> : null}
+                            {op.summary ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldSummary", { ns: "directorNext" })}</span>{op.summary}</p> : null}
+                            {op.baseOfPower ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldBaseOfPower", { ns: "directorNext" })}</span>{op.baseOfPower}</p> : null}
+                            {op.currentObjective ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldCurrentObjective", { ns: "directorNext" })}</span>{op.currentObjective}</p> : null}
+                            {op.pressure ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldPressure", { ns: "directorNext" })}</span>{op.pressure}</p> : null}
+                            {op.leader ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldLeader", { ns: "directorNext" })}</span>{op.leader}</p> : null}
+                            {op.narrativeRole ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldNarrativeRole", { ns: "directorNext" })}</span>{op.narrativeRole}</p> : null}
                           </div>
                         </div>
                       ) : op.targetType === "character_create" ? (
                         <div className="space-y-0.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5 text-foreground">
-                          {op.storyFunction ? <p><span className="text-muted-foreground">剧情职能：</span>{op.storyFunction}</p> : null}
-                          {op.personality ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">性格：</span>{op.personality}</p> : null}
-                          {op.background ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">背景：</span>{op.background}</p> : null}
-                          {op.outerGoal ? <p><span className="text-muted-foreground">目标：</span>{op.outerGoal}</p> : null}
-                          {op.currentGoal ? <p><span className="text-muted-foreground">阶段目标：</span>{op.currentGoal}</p> : null}
-                          {op.secret ? <p><span className="text-muted-foreground">秘密：</span>{op.secret}</p> : null}
-                          {op.voiceTexture ? <p><span className="text-muted-foreground">口吻：</span>{op.voiceTexture}</p> : null}
+                          {op.storyFunction ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldStoryFunction", { ns: "directorNext" })}</span>{op.storyFunction}</p> : null}
+                          {op.personality ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldPersonality", { ns: "directorNext" })}</span>{op.personality}</p> : null}
+                          {op.background ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldBackground", { ns: "directorNext" })}</span>{op.background}</p> : null}
+                          {op.outerGoal ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldOuterGoal", { ns: "directorNext" })}</span>{op.outerGoal}</p> : null}
+                          {op.currentGoal ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldCurrentGoal", { ns: "directorNext" })}</span>{op.currentGoal}</p> : null}
+                          {op.secret ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldSecret", { ns: "directorNext" })}</span>{op.secret}</p> : null}
+                          {op.voiceTexture ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldVoiceTexture", { ns: "directorNext" })}</span>{op.voiceTexture}</p> : null}
                         </div>
                       ) : op.targetType === "character_relation" ? (
                         <div className="space-y-1.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5">
@@ -245,12 +250,12 @@ export function BookEditPlanCard({
                             </p>
                           ) : null}
                           <div className="space-y-0.5 text-foreground">
-                            {op.surfaceRelation ? <p><span className="text-muted-foreground">表面关系：</span>{op.surfaceRelation}</p> : null}
-                            {op.dynamicLabel ? <p><span className="text-muted-foreground">关系定位：</span>{op.dynamicLabel}</p> : null}
-                            {op.hiddenTension ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">暗流张力：</span>{op.hiddenTension}</p> : null}
-                            {op.conflictSource ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">冲突根源：</span>{op.conflictSource}</p> : null}
-                            {op.secretAsymmetry ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">信息差：</span>{op.secretAsymmetry}</p> : null}
-                            {op.nextTurnPoint ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">下个转折：</span>{op.nextTurnPoint}</p> : null}
+                            {op.surfaceRelation ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldSurfaceRelation", { ns: "directorNext" })}</span>{op.surfaceRelation}</p> : null}
+                            {op.dynamicLabel ? <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldDynamicLabel", { ns: "directorNext" })}</span>{op.dynamicLabel}</p> : null}
+                            {op.hiddenTension ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldHiddenTension", { ns: "directorNext" })}</span>{op.hiddenTension}</p> : null}
+                            {op.conflictSource ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldConflictSource", { ns: "directorNext" })}</span>{op.conflictSource}</p> : null}
+                            {op.secretAsymmetry ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldSecretAsymmetry", { ns: "directorNext" })}</span>{op.secretAsymmetry}</p> : null}
+                            {op.nextTurnPoint ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldNextTurnPoint", { ns: "directorNext" })}</span>{op.nextTurnPoint}</p> : null}
                           </div>
                         </div>
                       ) : (
@@ -341,7 +346,11 @@ export function BookEditPlanCard({
               <li key={impact.chapterId} className="flex items-start justify-between gap-3 py-2 first:pt-1 last:pb-0">
                 <div className="min-w-0 flex-1 space-y-0.5 leading-5">
                   <p className="font-medium text-foreground">
-                    第 {impact.chapterOrder} 章 · {impact.chapterTitle}
+                    {uiI18n.t("bookEditWrittenChapterHeading", {
+                      ns: "directorNext",
+                      order: impact.chapterOrder,
+                      title: impact.chapterTitle,
+                    })}
                   </p>
                   <p className="text-muted-foreground">{impact.reason}</p>
                 </div>

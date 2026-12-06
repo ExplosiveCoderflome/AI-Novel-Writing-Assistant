@@ -17,6 +17,7 @@ const {
   enqueueBookEditBatch,
   cancelQueuedBookEditBatch,
   drainQueuedBookEditsWithExecutor,
+  RetryableBookEditBoundaryError,
   BOOK_EDIT_QUEUE_ARTIFACT_TYPE,
 } = require("../../dist/app/director/bookEditAgent/deferredQueue");
 const {
@@ -728,4 +729,70 @@ test("resolveRawOutputToBookEditPlan enriches character_relation edits and valid
   assert.equal(plan.suggestedActions[0].toChapter, 7);
   assert.equal(plan.suggestedActions[1].kind, "open_character_rename");
   assert.equal(plan.suggestedActions[1].characterName, "林屿");
+});
+
+test("deferredQueue keeps batches queued on retryable boundary errors and succeeds on next drain", async () => {
+  const rows = [];
+  const mockDb = {
+    directorNextArtifact: {
+      async findFirst({ where }) {
+        const matched = rows
+          .filter(r => r.novelId === where.novelId && r.type === where.type && r.scope === where.scope)
+          .sort((a, b) => b.version - a.version);
+        return matched[0] ?? null;
+      },
+      async create({ data }) {
+        rows.push(data);
+        return data;
+      },
+    },
+  };
+
+  const op = (id) => ({
+    id,
+    targetType: "world",
+    worldId: "world-1",
+    worldName: "霜港盐政体系",
+    field: "tone",
+    label: "世界基调",
+    before: "冷峻克制",
+    after: "阴郁紧绷",
+    reason: "强化氛围",
+  });
+
+  const batch1 = await enqueueBookEditBatch("novel-1", {
+    turnId: "turn-1",
+    summary: "第一批改书约",
+    operations: [op("op-1")],
+  }, mockDb);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const batch2 = await enqueueBookEditBatch("novel-1", {
+    turnId: "turn-2",
+    summary: "第二批因后台同步暂缓",
+    operations: [op("op-2")],
+  }, mockDb);
+
+  // First drain: batch1 succeeds, batch2 hits a transient side-effect sync boundary error
+  let pass = 1;
+  const firstDrain = await drainQueuedBookEditsWithExecutor("novel-1", async batch => {
+    if (pass === 1 && batch.id === batch2.batch.id) {
+      throw new RetryableBookEditBoundaryError("本书资料仍在后台同步，将在下次安全边界重试。");
+    }
+  }, mockDb);
+
+  assert.deepEqual(firstDrain.appliedBatchIds, [batch1.batch.id]);
+  assert.deepEqual(firstDrain.failedBatchIds, []);
+  assert.deepEqual(firstDrain.deferredBatchIds, [batch2.batch.id]);
+  const afterFirst = new Map(firstDrain.batches.map(b => [b.id, b]));
+  assert.equal(afterFirst.get(batch1.batch.id).status, "applied");
+  assert.equal(afterFirst.get(batch2.batch.id).status, "queued");
+
+  // Second drain after sync finishes: batch2 is retried and applied cleanly
+  pass = 2;
+  const secondDrain = await drainQueuedBookEditsWithExecutor("novel-1", async () => {}, mockDb);
+  assert.deepEqual(secondDrain.appliedBatchIds, [batch2.batch.id]);
+  assert.deepEqual(secondDrain.failedBatchIds, []);
+  assert.deepEqual(secondDrain.deferredBatchIds, []);
+  const afterSecond = new Map(secondDrain.batches.map(b => [b.id, b]));
+  assert.equal(afterSecond.get(batch2.batch.id).status, "applied");
 });

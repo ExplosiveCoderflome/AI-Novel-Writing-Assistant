@@ -394,8 +394,8 @@ export function BookEditAgentDrawer({
         <div
           role="separator"
           aria-orientation="vertical"
-          aria-label="拖动调整改书助手宽度"
-          title="左右拖动调整宽度，双击恢复默认"
+          aria-label={uiI18n.t("bookEditResizeHandleAria", { ns: "directorNext" })}
+          title={uiI18n.t("bookEditResizeHandleTitle", { ns: "directorNext" })}
           onPointerDown={startResize}
           onDoubleClick={resetDrawerWidth}
           className={`group absolute inset-y-0 left-0 z-20 w-2 -translate-x-1/2 cursor-col-resize touch-none ${
