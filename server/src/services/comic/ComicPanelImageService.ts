@@ -464,7 +464,9 @@ export class ComicPanelImageService {
         prompt: overrides?.promptOverride ?? ctx.prompt,
         size,
         refImagePaths: sprite ? [sprite.filePath] : undefined,
-        referenceImages: refs.referenceImages && refs.referenceImages.length > 0 ? refs.referenceImages : undefined,
+        referenceImages: sprite
+          ? refs.referenceImages?.filter((_, index) => sprite.usedReferenceIndexes.includes(index))
+          : undefined,
       });
     } finally {
       await sprite?.cleanup();

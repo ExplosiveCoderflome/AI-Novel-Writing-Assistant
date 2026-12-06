@@ -140,6 +140,31 @@ test("comic media regressions (#336, #337, #338)", async (t) => {
     await panel.generatePanelImage("id", "openai", { excludedReferenceImageUrls: names.map((_, i) => `/api/comic/character-images/${i}/face`) });
   });
 
+  await t.test("unreadable references are skipped without failing the panel generation", async (t) => {
+    const goodPath = path.join(directory, "good-face.png"), brokenPath = path.join(directory, "broken-face.png");
+    await sharp({ create: { width: 100, height: 100, channels: 3, background: "red" } }).png().toFile(goodPath);
+    await fs.writeFile(brokenPath, "not an image");
+    const names = ["A", "B"];
+    replace(t, prisma.comicPanel, "findUnique", async () => ({ order: 1, visualPrompt: "A and B talk", characterRefs: JSON.stringify(names), imageData: null,
+      episode: { project: { stylePreset: '{"imageSize":"1024x1536"}', characters: names.map((name, i) => ({ id: String(i), name, sheetData: '{"status":"done"}' })), characterAssets: [], scenes: [] } } }));
+    replace(t, character, "resolveExpressionRegionFile", async () => null);
+    let captured;
+    t.mock.method(runner, "runImageGeneration", async (_adapter, input) => { captured = input; return { status: "done" }; });
+
+    // One damaged face reference: the remaining reference still reaches the provider.
+    replace(t, character, "resolveFaceRegionFile", async id => ({ filePath: id === "0" ? brokenPath : goodPath }));
+    await panel.generatePanelImage("id", "openai");
+    assert.equal(captured.refImagePaths.length, 1);
+    assert.deepEqual(captured.referenceImages.map(ref => ref.label), ["B · 面部参考"]);
+    await assert.rejects(fs.access(captured.refImagePaths[0]));
+
+    // Every reference damaged: fall back to prompt-only generation instead of returning a 500.
+    replace(t, character, "resolveFaceRegionFile", async () => ({ filePath: brokenPath }));
+    await panel.generatePanelImage("id", "openai");
+    assert.equal(captured.refImagePaths, undefined);
+    assert.equal(captured.referenceImages, undefined);
+  });
+
   await t.test("a 30000px export remains downloadable and slices default to 16000px in reading order", async (t) => {
     const { resolveGeneratedImagesRoot } = require("../dist/runtime/appPaths.js");
     for (const [id, background] of [["panel-a", "red"], ["panel-b", "blue"]]) {
