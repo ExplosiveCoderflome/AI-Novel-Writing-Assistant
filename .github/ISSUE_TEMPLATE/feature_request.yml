@@ -1,0 +1,43 @@
+name: Feature request / 功能建议
+description: Suggest an idea for AI-Novel-Writing-Assistant / 提一个功能想法
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For open-ended discussion, please use Discussions first. Use this form when you have a concrete feature in mind.
+        开放式讨论请先去 Discussions；有具体功能想法再用这个表单。
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / 想解决的问题
+      description: What are you trying to do, and what gets in the way today? / 你想做什么，现在卡在哪
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal / 建议方案
+      description: How should it work? Mockups or examples welcome. / 希望它怎么工作，有示例更好
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered / 其他考虑过的办法
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / 相关模块
+      options:
+        - Auto director 自动导演
+        - Book edit assistant 改书助手
+        - Opening / book creation 开书
+        - Chapter writing & editing 章节写作与编辑
+        - World / characters / ledgers 世界观·角色·台账
+        - Manga / images 漫画与生图
+        - Models & providers 模型与供应商
+        - Desktop / deployment 桌面版与部署
+        - Docs 文档
+        - Other 其他
