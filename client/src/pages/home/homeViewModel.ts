@@ -17,6 +17,7 @@ import { getDirectorWorkspaceHref, getNovelWorkspaceHref } from "@/lib/novelRout
 export const HOME_NOVEL_FETCH_LIMIT = 12;
 export const HOME_RECENT_LIMIT = 6;
 export const DIRECTOR_CREATE_LINK = "/novels/auto-director";
+export const OPENING_CHAT_LINK = "/novels/opening-chat";
 export const SHORT_STORY_CREATE_LINK = featureFlags.creationStudioEnabled
   ? "/create?form=short_story"
   : null;

@@ -1,0 +1,159 @@
+import type { PrismaClient } from "@prisma/client";
+import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import type { DirectorCandidate, DirectorConfirmRequest } from "@ai-novel/shared/types/novelDirector";
+import type {
+  BookOpeningBrief,
+  BookOpeningTurnPayload,
+  LaunchBookOpeningInput,
+  LaunchBookOpeningResult,
+} from "@ai-novel/shared/types/director/bookOpeningAgent";
+import { AppError } from "../../../middleware/errorHandler";
+import { launchNewDirectorBook } from "../newBook";
+import { isOpeningBriefLaunchable } from "./brief";
+
+export function buildOpeningConfirmRequest(input: {
+  sessionId: string;
+  brief: BookOpeningBrief;
+  conversationSummary: string;
+  overrides?: LaunchBookOpeningInput;
+}): DirectorConfirmRequest {
+  const { sessionId, brief, conversationSummary, overrides } = input;
+  const workingTitle = (overrides?.workingTitle ?? brief.workingTitle).trim();
+  const logline = brief.logline.trim();
+  if (!workingTitle || !logline) {
+    throw new AppError("开书方案还缺少书名或一句话故事核心，请先和 AI 再聊一轮补充完整。", 400);
+  }
+
+  const writingLanguage = overrides?.writingLanguage ?? brief.writingLanguage;
+  const estimatedChapterCount = overrides?.estimatedChapterCount ?? brief.estimatedChapterCount;
+  const worldSetupMode = overrides?.worldSetupMode ?? brief.worldSetupMode;
+  const runMode = overrides?.runMode ?? brief.runMode;
+
+  const candidate: DirectorCandidate = {
+    id: `opening-chat-${sessionId}`,
+    workingTitle,
+    titleOptions: [workingTitle, ...brief.alternateTitles.filter(t => t !== workingTitle)].slice(0, 5).map(title => ({
+      title,
+      clickRate: 85,
+      style: "high_concept" as const,
+      angle: brief.hookStrategy || logline.slice(0, 80),
+      reason: brief.sellingPoint || logline.slice(0, 120),
+    })),
+    logline,
+    positioning: brief.positioning || brief.genreName || logline.slice(0, 120),
+    sellingPoint: brief.sellingPoint || logline,
+    coreConflict: brief.coreConflict || logline,
+    protagonistPath: brief.protagonistPath || logline,
+    endingDirection: brief.endingDirection || (writingLanguage === "en"
+      ? "Resolve the central conflict with a satisfying emotional and plot payoff."
+      : "主角用自身成长闭合核心矛盾，给读者完整的阶段与终局回报。"),
+    hookStrategy: brief.hookStrategy || logline,
+    progressionLoop: brief.progressionLoop || (writingLanguage === "en"
+      ? "Discover pressure -> make a decisive move -> pay off with a visible gain and raise the next stake."
+      : "发现矛盾 -> 主动破局 -> 兑现阶段爽点并牵出更高层级危机。"),
+    whyItFits: brief.targetAudience
+      ? (writingLanguage === "en"
+        ? `Tailored for ${brief.targetAudience} based on the author's conversational opening brief.`
+        : `根据作者对话开书方案定制，面向：${brief.targetAudience}。`)
+      : (writingLanguage === "en"
+        ? "Synthesized directly from the author's conversational opening session."
+        : "由作者与 AI 开书向导多轮对话打磨成型。"),
+    toneKeywords: brief.toneKeywords.length > 0
+      ? brief.toneKeywords
+      : [writingLanguage === "en" ? "Engaging" : "强代入"],
+    targetChapterCount: estimatedChapterCount,
+  };
+
+  const ideaLines = [
+    `${writingLanguage === "en" ? "Working Title" : "暂定书名"}：${workingTitle}`,
+    `${writingLanguage === "en" ? "Core Premise" : "核心设定"}：${logline}`,
+    brief.sellingPoint ? `${writingLanguage === "en" ? "Selling Point" : "核心卖点"}：${brief.sellingPoint}` : null,
+    brief.coreConflict ? `${writingLanguage === "en" ? "Core Conflict" : "核心冲突"}：${brief.coreConflict}` : null,
+    brief.protagonistPath ? `${writingLanguage === "en" ? "Protagonist Arc" : "主角成长线"}：${brief.protagonistPath}` : null,
+    brief.first30ChapterPromise ? `${writingLanguage === "en" ? "First 30 Chapters Promise" : "前 30 章承诺"}：${brief.first30ChapterPromise}` : null,
+    conversationSummary.trim() ? `${writingLanguage === "en" ? "Author Notes" : "对话要点"}：${conversationSummary.trim()}` : null,
+  ].filter(Boolean);
+
+  return {
+    idea: ideaLines.join("\n"),
+    title: workingTitle,
+    description: logline,
+    writingLanguage,
+    bookSellingPoint: brief.sellingPoint || undefined,
+    styleTone: brief.toneKeywords.length > 0 ? brief.toneKeywords.join("、") : undefined,
+    estimatedChapterCount,
+    genreId: brief.genreId || undefined,
+    primaryStoryModeId: brief.primaryStoryModeId || undefined,
+    targetAudience: brief.targetAudience || undefined,
+    first30ChapterPromise: brief.first30ChapterPromise || undefined,
+    worldSetupMode,
+    runMode,
+    provider: overrides?.provider as LLMProvider | undefined,
+    model: overrides?.model,
+    candidate,
+  };
+}
+
+export async function launchBookFromOpeningSession(input: {
+  db: PrismaClient;
+  sessionId: string;
+  latestCompletedTurnId: string;
+  latestPayload: BookOpeningTurnPayload;
+  conversationSummary: string;
+  overrides?: LaunchBookOpeningInput;
+}): Promise<LaunchBookOpeningResult> {
+  const { db, sessionId, latestCompletedTurnId, latestPayload, conversationSummary, overrides } = input;
+
+  if (latestPayload.launchedNovelId) {
+    const existingNovel = await db.novel.findUnique({
+      where: { id: latestPayload.launchedNovelId },
+      select: { id: true, title: true },
+    });
+    if (existingNovel) {
+      return {
+        novelId: existingNovel.id,
+        title: existingNovel.title,
+        workflowTaskId: "",
+        route: `/lab/director/${encodeURIComponent(existingNovel.id)}`,
+      };
+    }
+  }
+
+  if (!isOpeningBriefLaunchable(latestPayload.brief)) {
+    throw new AppError("开书方案还不够完整，请先和 AI 确认书名与故事核心后再开书。", 400);
+  }
+
+  const confirmRequest = buildOpeningConfirmRequest({
+    sessionId,
+    brief: latestPayload.brief,
+    conversationSummary,
+    overrides,
+  });
+
+  const launched = await launchNewDirectorBook(confirmRequest, sessionId, "original_opening");
+  const updatedPayload: BookOpeningTurnPayload = {
+    ...latestPayload,
+    brief: {
+      ...latestPayload.brief,
+      workingTitle: confirmRequest.title ?? latestPayload.brief.workingTitle,
+      estimatedChapterCount: confirmRequest.estimatedChapterCount ?? latestPayload.brief.estimatedChapterCount,
+      writingLanguage: confirmRequest.writingLanguage ?? latestPayload.brief.writingLanguage,
+      worldSetupMode: confirmRequest.worldSetupMode ?? latestPayload.brief.worldSetupMode,
+      runMode: (confirmRequest.runMode as BookOpeningBrief["runMode"] | undefined) ?? latestPayload.brief.runMode,
+    },
+    launchedNovelId: launched.novel.id,
+    launchedTitle: launched.novel.title,
+  };
+
+  await db.agentConversationTurn.update({
+    where: { id: latestCompletedTurnId },
+    data: { resultPayloadJson: JSON.stringify(updatedPayload) },
+  });
+
+  return {
+    novelId: launched.novel.id,
+    title: launched.novel.title,
+    workflowTaskId: launched.workflowTaskId,
+    route: `/lab/director/${encodeURIComponent(launched.novel.id)}`,
+  };
+}
