@@ -18,21 +18,33 @@ import { NovelContinuationService } from "./NovelContinuationService";
 import { assertChapterContentNotEmpty } from "./runtime/chapterEmptyContentError";
 import { prisma } from "../../db/prisma";
 import { resolveModel } from "../../llm/modelRouter";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import type { WritingPlatformSnapshot } from "@ai-novel/shared/types/writingPlatform";
+import { formatActiveSteeringDirectivesForPrompt, readBookSteeringDirectives } from "../../app/director/bookEditAgent/steeringDirectives";
 import { toText } from "./novelP0Utils";
 import { buildContinuationBudget, type ContinuationBudget } from "./runtime/writing";
 
 async function loadWritingPlatformBlock(novelId: string) {
-  const novel = await prisma.novel.findUnique({
-    where: { id: novelId },
-    select: { writingPlatformSnapshotJson: true },
-  });
+  const [novel, directives] = await Promise.all([
+    prisma.novel.findUnique({
+      where: { id: novelId },
+      select: { writingPlatformSnapshotJson: true, writingLanguage: true },
+    }),
+    readBookSteeringDirectives(novelId),
+  ]);
   let content = "沿用通用中文商业网文写法，保持情节推进、人物主动、因果清晰和章节回报。";
   if (novel?.writingPlatformSnapshotJson) {
     try {
       const snapshot = JSON.parse(novel.writingPlatformSnapshotJson) as WritingPlatformSnapshot;
       content = `${snapshot.label}（配置版本 ${snapshot.profileVersion}）：${snapshot.guidance.drafting}`;
     } catch { /* 旧数据继续使用通用合同。 */ }
+  }
+  const steeringBlock = formatActiveSteeringDirectivesForPrompt(
+    directives,
+    novel ? normalizeWritingLanguage(novel.writingLanguage) : undefined,
+  );
+  if (steeringBlock) {
+    content = `${content}\n\n${steeringBlock}`;
   }
   return createContextBlock({ id: "writing_platform", group: "writing_platform", priority: 105, required: true, content });
 }

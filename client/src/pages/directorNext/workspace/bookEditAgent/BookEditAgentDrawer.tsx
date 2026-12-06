@@ -1,0 +1,383 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowUp, ChevronDown, ChevronRight, Sparkles, Square, Trash2, X } from "lucide-react";
+import {
+  applyBookEditPlan,
+  bookEditAgentTurnStreamUrl,
+  getBookEditAgentState,
+  interruptBookEditAgentTurn,
+  removeBookSteeringDirectiveApi,
+  sendBookEditAgentMessage,
+  toggleBookSteeringDirectiveApi,
+} from "@/api/directorBookEditAgent";
+import MarkdownViewer from "@/components/common/MarkdownViewer";
+import { AgentThinking } from "@/components/agentConversation/AgentThinking";
+import { useAgentReplyPreview } from "@/components/agentConversation/useAgentReplyPreview";
+import { Button } from "@/components/ui/button";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { BookEditPlanCard } from "./BookEditPlanCard";
+
+function randomRequestId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function BookEditAgentDrawer({
+  novelId,
+  novelTitle,
+  open,
+  onClose,
+  onInspectChapter,
+}: {
+  novelId: string;
+  novelTitle?: string;
+  open: boolean;
+  onClose: () => void;
+  onInspectChapter?: (chapterId: string) => void;
+}) {
+  useUiTranslation("directorNext");
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState("");
+  const [directivesOpen, setDirectivesOpen] = useState(false);
+  const [feedbackBanner, setFeedbackBanner] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const feedRef = useRef<HTMLDivElement | null>(null);
+
+  const queryKey = ["director-book-edit-agent", novelId] as const;
+  const stateQuery = useQuery({
+    queryKey,
+    queryFn: async () => {
+      const response = await getBookEditAgentState(novelId);
+      if (!response.success || !response.data) {
+        throw new Error(response.error || uiI18n.t("bookEditLoadFailed", { ns: "directorNext" }));
+      }
+      return response.data;
+    },
+    enabled: open && Boolean(novelId),
+    refetchInterval: query => (query.state.data?.turns.some(turn => turn.status === "running") ? 1500 : false),
+    retry: false,
+  });
+
+  const state = stateQuery.data;
+  const turns = state?.turns ?? [];
+  const directives = state?.directives ?? [];
+  const activeDirectiveCount = directives.filter(item => item.enabled).length;
+  const runningTurn = turns.find(turn => turn.status === "running");
+  const streamUrl = runningTurn ? bookEditAgentTurnStreamUrl(novelId, runningTurn.id) : undefined;
+  const preview = useAgentReplyPreview(streamUrl, runningTurn?.id, stateQuery.refetch);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open || !feedRef.current) return;
+    feedRef.current.scrollTop = feedRef.current.scrollHeight;
+  }, [open, turns.length, preview]);
+
+  const sendMutation = useMutation({
+    mutationFn: async (requestText: string) => {
+      const response = await sendBookEditAgentMessage(novelId, {
+        requestId: randomRequestId(),
+        requestText,
+      });
+      if (!response.success) {
+        throw new Error(response.error || uiI18n.t("bookEditSendFailed", { ns: "directorNext" }));
+      }
+      return response.data;
+    },
+    onSuccess: () => {
+      setDraft("");
+      setFeedbackBanner(null);
+    },
+    onError: error => {
+      setFeedbackBanner({ kind: "error", text: error instanceof Error ? error.message : uiI18n.t("bookEditSendFailed", { ns: "directorNext" }) });
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  const stopMutation = useMutation({
+    mutationFn: async (turnId: string) => {
+      await interruptBookEditAgentTurn(novelId, turnId);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  const applyMutation = useMutation({
+    mutationFn: async ({ turnId, operationIds }: { turnId: string; operationIds: string[] }) => {
+      const response = await applyBookEditPlan(novelId, { turnId, operationIds });
+      if (!response.success || !response.data) {
+        throw new Error(response.error || uiI18n.t("bookEditApplyFailed", { ns: "directorNext" }));
+      }
+      return response.data;
+    },
+    onSuccess: data => {
+      setFeedbackBanner({
+        kind: "ok",
+        text: uiI18n.t("bookEditApplySuccess", { ns: "directorNext", count: data.appliedIds.length }),
+      });
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey }),
+        queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["directorNovelMetadata", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["director-production-flow", novelId] }),
+      ]);
+    },
+    onError: error => {
+      setFeedbackBanner({
+        kind: "error",
+        text: error instanceof Error ? error.message : uiI18n.t("bookEditApplyFailed", { ns: "directorNext" }),
+      });
+    },
+  });
+
+  const toggleDirectiveMutation = useMutation({
+    mutationFn: ({ directiveId, enabled }: { directiveId: string; enabled: boolean }) =>
+      toggleBookSteeringDirectiveApi(novelId, directiveId, enabled),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  const removeDirectiveMutation = useMutation({
+    mutationFn: (directiveId: string) => removeBookSteeringDirectiveApi(novelId, directiveId),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  if (!open || typeof document === "undefined") return null;
+
+  const busy = sendMutation.isPending || Boolean(runningTurn) || stopMutation.isPending;
+  const starters = [
+    uiI18n.t("bookEditStarterCharacter", { ns: "directorNext" }),
+    uiI18n.t("bookEditStarterPacing", { ns: "directorNext" }),
+    uiI18n.t("bookEditStarterOutline", { ns: "directorNext" }),
+    uiI18n.t("bookEditStarterDirective", { ns: "directorNext" }),
+  ];
+
+  function handleSubmit() {
+    const trimmed = draft.trim();
+    if (!trimmed || busy) return;
+    sendMutation.mutate(trimmed);
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/25 backdrop-blur-[1px]" role="presentation" onClick={onClose}>
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label={uiI18n.t("bookEditAgentTitle", { ns: "directorNext" })}
+        className="flex h-full w-full max-w-[660px] flex-col bg-background shadow-2xl"
+        onClick={event => event.stopPropagation()}
+      >
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-5 py-3.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <Sparkles className="size-4 text-primary" aria-hidden="true" />
+              <h2 className="truncate text-base font-semibold">
+                {uiI18n.t("bookEditAgentTitle", { ns: "directorNext" })}
+              </h2>
+            </div>
+            <p className="truncate text-xs text-muted-foreground">
+              {novelTitle ? `${novelTitle} · ` : ""}
+              {uiI18n.t("bookEditAgentSubtitle", { ns: "directorNext" })}
+            </p>
+          </div>
+          <Button type="button" size="icon" variant="ghost" onClick={onClose} aria-label={uiI18n.t("bookEditClose", { ns: "directorNext" })}>
+            <X className="size-4" aria-hidden="true" />
+          </Button>
+        </header>
+
+        {/* Persistent steering directives bar */}
+        <section className="shrink-0 border-b border-border/50 bg-muted/25 px-5 py-2.5 text-xs">
+          <button
+            type="button"
+            className="flex w-full items-center justify-between gap-2 text-left font-medium text-foreground"
+            onClick={() => setDirectivesOpen(prev => !prev)}
+          >
+            <span className="flex items-center gap-1.5">
+              {directivesOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+              {uiI18n.t("bookEditDirectivesHeader", { ns: "directorNext", active: activeDirectiveCount, total: directives.length })}
+            </span>
+            <span className="text-[11px] font-normal text-muted-foreground">
+              {uiI18n.t("bookEditDirectivesHint", { ns: "directorNext" })}
+            </span>
+          </button>
+          {directivesOpen ? (
+            directives.length === 0 ? (
+              <p className="mt-2 text-muted-foreground">
+                {uiI18n.t("bookEditDirectivesEmpty", { ns: "directorNext" })}
+              </p>
+            ) : (
+              <ul className="mt-2 max-h-44 space-y-1.5 overflow-y-auto divide-y divide-border/40">
+                {directives.map(item => (
+                  <li key={item.id} className="flex items-start justify-between gap-2 pt-1.5 first:pt-0">
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-3.5 w-3.5 accent-primary"
+                        checked={item.enabled}
+                        onChange={event => toggleDirectiveMutation.mutate({ directiveId: item.id, enabled: event.target.checked })}
+                      />
+                      <span className={item.enabled ? "min-w-0 text-foreground" : "min-w-0 text-muted-foreground line-through"}>
+                        <strong className="font-medium">{item.title}</strong>：{item.content}
+                      </span>
+                    </label>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-6 shrink-0 text-muted-foreground hover:text-destructive"
+                      aria-label={uiI18n.t("bookEditDirectiveDelete", { ns: "directorNext" })}
+                      onClick={() => removeDirectiveMutation.mutate(item.id)}
+                    >
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : null}
+        </section>
+
+        {feedbackBanner ? (
+          <div
+            role="status"
+            className={`shrink-0 px-5 py-2 text-xs ${
+              feedbackBanner.kind === "error"
+                ? "bg-destructive/10 text-destructive"
+                : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+            }`}
+          >
+            {feedbackBanner.text}
+          </div>
+        ) : null}
+
+        {/* Conversation timeline */}
+        <div ref={feedRef} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+          {stateQuery.isLoading ? (
+            <p className="text-sm text-muted-foreground">{uiI18n.t("bookEditLoading", { ns: "directorNext" })}</p>
+          ) : stateQuery.isError ? (
+            <div className="space-y-2 text-sm text-destructive">
+              <p>{stateQuery.error instanceof Error ? stateQuery.error.message : uiI18n.t("bookEditLoadFailed", { ns: "directorNext" })}</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => void stateQuery.refetch()}>
+                {uiI18n.t("bookEditRetry", { ns: "directorNext" })}
+              </Button>
+            </div>
+          ) : turns.length === 0 ? (
+            <div className="space-y-4 py-6">
+              <div className="space-y-1.5">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {uiI18n.t("bookEditWelcomeTitle", { ns: "directorNext" })}
+                </h3>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {uiI18n.t("bookEditWelcomeBody", { ns: "directorNext" })}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {starters.map(text => (
+                  <button
+                    key={text}
+                    type="button"
+                    onClick={() => setDraft(text)}
+                    className="rounded-md bg-muted/60 px-3 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-muted"
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            turns.map(turn => (
+              <div key={turn.id} className="space-y-2.5">
+                <div className="flex justify-end">
+                  <div className="max-w-[85%] rounded-2xl bg-primary/10 px-3.5 py-2 text-sm text-foreground">
+                    <p className="whitespace-pre-wrap">{turn.requestText}</p>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  {turn.status === "running" ? (
+                    <div className="space-y-2 text-xs text-muted-foreground">
+                      <p className="animate-pulse">{preview?.stage || uiI18n.t("bookEditThinking", { ns: "directorNext" })}</p>
+                      <AgentThinking steps={preview?.thinking} running />
+                    </div>
+                  ) : turn.replyText ? (
+                    <div className="prose prose-sm max-w-none text-foreground dark:prose-invert">
+                      <MarkdownViewer content={turn.replyText} />
+                    </div>
+                  ) : null}
+                  {turn.status === "completed" && turn.plan ? (
+                    <BookEditPlanCard
+                      turnId={turn.id}
+                      plan={turn.plan}
+                      editBlockedReason={state?.editBlockedReason ?? null}
+                      applying={applyMutation.isPending}
+                      onApply={(targetTurnId, operationIds) => applyMutation.mutate({ turnId: targetTurnId, operationIds })}
+                      onInspectChapter={onInspectChapter ? (chapterId) => { onClose(); onInspectChapter(chapterId); } : undefined}
+                    />
+                  ) : null}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Composer */}
+        <footer className="shrink-0 border-t border-border/60 px-5 py-3">
+          {state?.editBlockedReason ? (
+            <p className="mb-2 text-[11px] text-muted-foreground">
+              {state.editBlockedReason} {uiI18n.t("bookEditRunningNote", { ns: "directorNext" })}
+            </p>
+          ) : null}
+          <div className="flex items-end gap-2">
+            <textarea
+              rows={2}
+              value={draft}
+              disabled={busy}
+              onChange={event => setDraft(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  handleSubmit();
+                }
+              }}
+              placeholder={uiI18n.t("bookEditPlaceholder", { ns: "directorNext" })}
+              className="min-h-[56px] max-h-36 flex-1 resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            {runningTurn ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={uiI18n.t("bookEditStop", { ns: "directorNext" })}
+                onClick={() => stopMutation.mutate(runningTurn.id)}
+              >
+                <Square className="size-4" aria-hidden="true" />
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="icon"
+                disabled={!draft.trim() || busy}
+                aria-label={uiI18n.t("bookEditSend", { ns: "directorNext" })}
+                onClick={handleSubmit}
+              >
+                <ArrowUp className="size-4" aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+        </footer>
+      </aside>
+    </div>,
+    document.body,
+  );
+}

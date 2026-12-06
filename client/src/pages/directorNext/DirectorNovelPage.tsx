@@ -18,7 +18,9 @@ import { previewStates, previewTimeline, previewView } from "./preview";
 import { NovelWorkspace, previewBook, resolveSavedReview } from "./workspace";
 import { useGenerationFollow, useWorkspaceActivity } from "./generation";
 import DirectorVersionControl from "@/components/directorVersion/DirectorVersionControl";
+import { Sparkles } from "lucide-react";
 import { DirectorProseReview, DirectorChapterEditor, DirectorChapterPlanEditor, DirectorReviewAssetEditor } from "./workspace/editing";
+import { BookEditAgentDrawer } from "./workspace/bookEditAgent";
 import {FinalReviewDialog} from "./workspace/finalReview/FinalReviewDialog";
 import NovelBookDeliveryActions from "@/pages/novels/components/NovelBookDeliveryActions";
 import type { CharacterProfileImpactSuggestion } from "@ai-novel/shared/types/director/characterProfileImpact";
@@ -52,6 +54,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     if (!preview && type && [...params.keys()].some(key=>key!=="review")) setParams({review:type},{replace:true});
   },[params,preview,setParams]);
   const [directorOpen, setDirectorOpen] = useState(true);
+  const [bookEditOpen, setBookEditOpen] = useState(false);
   const poll = (query: {state: {error: unknown; errorUpdateCount: number}}) => directorPollInterval(query.state.error, query.state.errorUpdateCount);
   const summaryQuery = useQuery({ queryKey: queryKeys.directorNext.summary(novelId), queryFn: () => getDirectorSummary(novelId), enabled: !preview && !!novelId, retry: false, refetchInterval: poll });
   const runId = summaryQuery.data?.data?.runId;
@@ -118,6 +121,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
         </div>
         <div className="flex shrink-0 flex-wrap gap-1 [&_button]:h-8 [&_a]:h-8">
           {!previewOnly ? <Button asChild variant="ghost"><Link to="/novels">{uiI18n.t("backToBookshelf", {ns: "directorNext"})}</Link></Button> : null}
+          {!preview ? <Button variant="ghost" onClick={() => setBookEditOpen(true)}><Sparkles className="mr-1.5 size-3.5 text-primary" aria-hidden="true"/>{uiI18n.t("bookEditAgentButton", {ns: "directorNext"})}</Button> : null}
           <Button variant="ghost" aria-expanded={directorOpen} onClick={() => setDirectorOpen(open => !open)}>{directorOpen ? uiI18n.t("collapseDirectorWorkspace", {ns: "directorNext"}) : uiI18n.t("showDirectorWorkspace", {ns: "directorNext"})}</Button>
           {params.has("review") ? <Button asChild variant="ghost"><Link to={`/lab/director/${encodeURIComponent(novelId)}`}>{uiI18n.t("backToThisBook", {ns: "directorNext"})}</Link></Button> : null}
           {!previewOnly ? <Button asChild variant="ghost"><Link to="/lab/director">{uiI18n.t("runHistory", {ns: "directorNext"})}</Link></Button> : null}
@@ -163,6 +167,15 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           await queryClient.invalidateQueries({queryKey:["directorBookWorkspace",novelId]});
           setEditedChapter(previous=>({id:editingChapterId,revision:(previous?.revision ?? 0)+1}));
         }}/> : null}
+      {!preview ? (
+        <BookEditAgentDrawer
+          novelId={novelId}
+          novelTitle={book?.novel.title}
+          open={bookEditOpen}
+          onClose={() => setBookEditOpen(false)}
+          onInspectChapter={openChapterEditor}
+        />
+      ) : null}
     </div>
   );
 }

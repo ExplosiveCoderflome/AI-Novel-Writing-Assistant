@@ -3,15 +3,19 @@ import type {VolumePlan,VolumePlanDocument} from "@ai-novel/shared/types/novel";
 import type {StoryMacroPlanService} from "../../storyMacro/StoryMacroPlanService";
 import type {VolumeGenerateOptions,VolumeGenerationNovel,VolumeWorkspace} from "../volumeModels";
 import {getBeatSheet} from "../volumeGenerationHelpers";
+import {formatActiveSteeringDirectivesForPrompt,readBookSteeringDirectives} from "../../../../app/director/bookEditAgent/steeringDirectives";
 export async function prepareChapterDetailPrompt(params:{document:VolumePlanDocument;novel:VolumeGenerationNovel;workspace:VolumeWorkspace;
   storyMacroPlan:Awaited<ReturnType<StoryMacroPlanService["getPlan"]>>|null;options:VolumeGenerateOptions;
   targetVolume:VolumePlan;targetChapter:VolumePlan["chapters"][number];detailMode:"purpose"|"boundary"|"task_sheet";
   db:Pick<Prisma.TransactionClient,"chapter"|"chapterSummary">}) {
   const {document,novel,workspace,storyMacroPlan,options,targetVolume,targetChapter,detailMode,db}=params;
-  const previous = detailMode === "task_sheet" && targetChapter.chapterOrder > 1 ? await db.chapter.findFirst({
-    where: {novelId: document.novelId, order: {lt: targetChapter.chapterOrder}, content: {not: null}},
-    orderBy: {order: "desc"}, select: {id: true, order: true, title: true, content: true},
-  }) : null;
+  const [previous, directives] = await Promise.all([
+    detailMode === "task_sheet" && targetChapter.chapterOrder > 1 ? db.chapter.findFirst({
+      where: {novelId: document.novelId, order: {lt: targetChapter.chapterOrder}, content: {not: null}},
+      orderBy: {order: "desc"}, select: {id: true, order: true, title: true, content: true},
+    }) : Promise.resolve(null),
+    readBookSteeringDirectives(document.novelId),
+  ]);
   const previousSummary = previous?.content?.trim() ? await db.chapterSummary.findFirst({
     where: {novelId: document.novelId, chapterId: previous.id}, orderBy: {updatedAt: "desc"}, select: {summary: true},
   }) : null;
@@ -19,6 +23,8 @@ export async function prepareChapterDetailPrompt(params:{document:VolumePlanDocu
     chapterOrder: previous.order, title: previous.title, summary: previousSummary?.summary ?? "",
     tail: previous.content.slice(-800), content: previous.content,
   } : null;
+  const steeringBlock = formatActiveSteeringDirectivesForPrompt(directives);
+  const mergedGuidance = [options.guidance?.trim(), steeringBlock].filter(Boolean).join("\n\n") || undefined;
   return {
     novel,
     workspace,
@@ -28,7 +34,7 @@ export async function prepareChapterDetailPrompt(params:{document:VolumePlanDocu
     targetBeatSheet: getBeatSheet(document, targetVolume.id),
     targetChapter,
     previousChapterResult,
-    guidance: options.guidance,
+    guidance: mergedGuidance,
     detailMode,
   };
 }

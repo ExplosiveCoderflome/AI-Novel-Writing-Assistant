@@ -1,0 +1,412 @@
+import type { Prisma } from "@prisma/client";
+import type {
+  ApplyBookEditPlanResult,
+  BookEditOperation,
+  BookEditPlan,
+} from "@ai-novel/shared/types/director/bookEditAgent";
+import type { VolumePlanDocument } from "@ai-novel/shared/types/novel";
+import { ragConfig } from "../../../config/rag";
+import { prisma } from "../../../db/prisma";
+import { withSqliteRetry } from "../../../db/sqliteRetry";
+import { novelEventBus } from "../../../events/publisher";
+import { AppError } from "../../../middleware/errorHandler";
+import { assertOutlineWorkspaceWrite } from "../../../modules/planning/outline/constraints";
+import { BookContractService } from "../../../services/novel/BookContractService";
+import { lockNovelForCharacterEdit, readCharacterEditBoundary } from "../../../services/novel/characters/characterEditBoundary";
+import { normalizeVolumeWorkspaceDocument } from "../../../services/novel/volume/volumeWorkspaceDocument";
+import { getActiveVersionRow, syncVolumeArc } from "../../../services/novel/volume/volumeWorkspacePersistence";
+import { DIRECTOR_PLANNED_VOLUME_STATUSES } from "../planning";
+import {
+  addBookSteeringDirective,
+  readBookSteeringDirectives,
+  removeBookSteeringDirective,
+} from "./steeringDirectives";
+
+type BookContractOp = Extract<BookEditOperation, { targetType: "book_contract" }>;
+type CharacterOp = Extract<BookEditOperation, { targetType: "character" }>;
+type VolumeOp = Extract<BookEditOperation, { targetType: "volume" }>;
+type ChapterPlanOp = Extract<BookEditOperation, { targetType: "chapter_plan" }>;
+type DirectiveOp = Extract<BookEditOperation, { targetType: "steering_directive" }>;
+
+const bookContractService = new BookContractService();
+
+function normalizeLineList(text: string): string[] {
+  return text
+    .split(/\r?\n/g)
+    .map(item => item.trim())
+    .filter(Boolean);
+}
+
+async function applyBookContractOps(novelId: string, ops: BookContractOp[]): Promise<void> {
+  if (ops.length === 0) return;
+  const current = await bookContractService.getByNovelId(novelId);
+  if (!current) {
+    throw new AppError("当前作品尚未生成书级创作约定，无法应用书级约定修改。", 409);
+  }
+  const next = {
+    readingPromise: current.readingPromise,
+    protagonistFantasy: current.protagonistFantasy,
+    coreSellingPoint: current.coreSellingPoint,
+    chapter3Payoff: current.chapter3Payoff,
+    chapter10Payoff: current.chapter10Payoff,
+    chapter30Payoff: current.chapter30Payoff,
+    escalationLadder: current.escalationLadder,
+    relationshipMainline: current.relationshipMainline,
+    absoluteRedLines: [...current.absoluteRedLines],
+  };
+  for (const op of ops) {
+    if (op.field === "absoluteRedLines") {
+      const currentText = current.absoluteRedLines.join("\n").trim();
+      if (currentText !== op.before.trim()) {
+        throw new AppError("书级创作红线在生成方案后已变化，请重新生成方案后再应用。", 409);
+      }
+      next.absoluteRedLines = normalizeLineList(op.after);
+    } else {
+      if ((current[op.field] ?? "").trim() !== op.before.trim()) {
+        throw new AppError(`书级创作约定「${op.label}」已变化，请重新生成方案后再应用。`, 409);
+      }
+      next[op.field] = op.after.trim();
+    }
+  }
+  await bookContractService.upsert(novelId, next);
+}
+
+async function applyCharacterOps(
+  novelId: string,
+  ops: CharacterOp[],
+  tx: Prisma.TransactionClient,
+): Promise<string[]> {
+  if (ops.length === 0) return [];
+  const touchedIds = new Set<string>();
+  const grouped = new Map<string, CharacterOp[]>();
+  for (const op of ops) {
+    const list = grouped.get(op.characterId) ?? [];
+    list.push(op);
+    grouped.set(op.characterId, list);
+  }
+  for (const [characterId, charOps] of grouped.entries()) {
+    const row = await tx.character.findFirst({ where: { id: characterId, novelId } });
+    if (!row) {
+      throw new AppError(`找不到角色「${charOps[0].characterName}」，无法应用修改。`, 409);
+    }
+    const data: Record<string, unknown> = {};
+    for (const op of charOps) {
+      const currentValue = (row[op.field] ?? "").trim();
+      if (currentValue !== op.before.trim()) {
+        throw new AppError(`角色「${op.characterName}」的「${op.label}」已变化，请重新生成方案后再应用。`, 409);
+      }
+      data[op.field] = op.after.trim() || null;
+      if (op.field === "currentGoal") {
+        data.lastEvolvedAt = new Date();
+      }
+    }
+    const updated = await tx.character.updateMany({
+      where: { id: characterId, novelId, updatedAt: row.updatedAt },
+      data,
+    });
+    if (updated.count !== 1) {
+      throw new AppError(`角色「${charOps[0].characterName}」保存冲突，请重试。`, 409);
+    }
+    touchedIds.add(characterId);
+  }
+  if (ragConfig.enabled && touchedIds.size > 0) {
+    await tx.ragIndexJob.createMany({
+      data: [...touchedIds].map(ownerId => ({
+        tenantId: ragConfig.defaultTenantId,
+        jobType: "upsert",
+        ownerType: "character",
+        ownerId,
+        maxAttempts: ragConfig.workerMaxAttempts,
+      })),
+    });
+  }
+  return [...touchedIds];
+}
+
+async function applyVolumeOps(
+  novelId: string,
+  ops: VolumeOp[],
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  if (ops.length === 0) return;
+  const version = await getActiveVersionRow(novelId, tx);
+  if (!version) {
+    throw new AppError("当前作品尚未保存分卷规划，无法修改分卷大纲。", 409);
+  }
+  const snapshot = JSON.parse(version.contentJson) as VolumePlanDocument;
+  const original = normalizeVolumeWorkspaceDocument(novelId, snapshot);
+  const hasRows = await tx.volumePlan.count({ where: { novelId } });
+
+  for (const op of ops) {
+    const matches = snapshot.volumes.filter(vol => vol.id === op.volumeId);
+    if (matches.length !== 1 || (matches[0][op.field]?.trim() ?? "") !== op.before.trim()) {
+      throw new AppError(`第 ${op.volumeOrder} 卷的「${op.label}」已变化，请重新生成方案后再应用。`, 409);
+    }
+    const nextVal = op.after.trim();
+    if (op.field === "title") {
+      matches[0].title = nextVal;
+    } else {
+      matches[0][op.field] = nextVal || null;
+    }
+    if (hasRows) {
+      const row = await tx.volumePlan.findFirst({
+        where: { id: op.volumeId, novelId, status: { in: [...DIRECTOR_PLANNED_VOLUME_STATUSES] } },
+      });
+      if (!row || (row[op.field]?.trim() ?? "") !== op.before.trim() || (row.sourceVersionId && row.sourceVersionId !== version.id)) {
+        throw new AppError(`第 ${op.volumeOrder} 卷的「${op.label}」已变化，请刷新后重试。`, 409);
+      }
+      const saved = await tx.volumePlan.updateMany({
+        where: { id: op.volumeId, novelId, updatedAt: row.updatedAt },
+        data: { [op.field]: op.field === "title" ? nextVal : (nextVal || null) },
+      });
+      if (saved.count !== 1) {
+        throw new AppError(`第 ${op.volumeOrder} 卷保存冲突，请重试。`, 409);
+      }
+    }
+  }
+
+  const document = normalizeVolumeWorkspaceDocument(novelId, snapshot);
+  await assertOutlineWorkspaceWrite(tx, novelId, document);
+  snapshot.derivedOutline = document.derivedOutline;
+  snapshot.derivedStructuredOutline = document.derivedStructuredOutline;
+  const saved = await tx.volumePlanVersion.updateMany({
+    where: { id: version.id, novelId, status: "active", contentJson: version.contentJson },
+    data: { contentJson: JSON.stringify(snapshot) },
+  });
+  if (saved.count !== 1) {
+    throw new AppError("分卷规划版本保存冲突，请刷新后重试。", 409);
+  }
+  const ARC_SYNC_FIELDS = new Set<"summary" | "mainPromise" | "climax" | "nextVolumeHook">([
+    "summary",
+    "mainPromise",
+    "climax",
+    "nextVolumeHook",
+  ]);
+  for (const volume of document.volumes) {
+    const fields = ops
+      .filter(op => op.volumeId === volume.id)
+      .map(op => op.field)
+      .filter((field): field is "summary" | "mainPromise" | "climax" | "nextVolumeHook" =>
+        ARC_SYNC_FIELDS.has(field as "summary" | "mainPromise" | "climax" | "nextVolumeHook"),
+      );
+    if (fields.length) await syncVolumeArc(tx, novelId, volume, fields);
+  }
+  await tx.novel.updateMany({
+    where: { id: novelId, OR: [{ outline: null }, { outline: original.derivedOutline }] },
+    data: { outline: document.derivedOutline },
+  });
+  await tx.novel.updateMany({
+    where: { id: novelId, OR: [{ structuredOutline: null }, { structuredOutline: original.derivedStructuredOutline }] },
+    data: { structuredOutline: document.derivedStructuredOutline },
+  });
+}
+
+async function applyChapterPlanOps(
+  novelId: string,
+  ops: ChapterPlanOp[],
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  if (ops.length === 0) return;
+  const version = await getActiveVersionRow(novelId, tx);
+  if (!version) {
+    throw new AppError("当前作品尚未保存分卷章节规划，无法修改章节大纲。", 409);
+  }
+  const snapshot = JSON.parse(version.contentJson) as VolumePlanDocument;
+  const grouped = new Map<string, ChapterPlanOp[]>();
+  for (const op of ops) {
+    const list = grouped.get(op.planId) ?? [];
+    list.push(op);
+    grouped.set(op.planId, list);
+  }
+
+  for (const [planId, planOps] of grouped.entries()) {
+    const first = planOps[0];
+    const linkedChapter = await tx.chapter.findFirst({
+      where: { novelId, order: first.chapterOrder },
+      select: { id: true, content: true },
+    });
+    if (linkedChapter?.content?.trim()) {
+      throw new AppError(`第 ${first.chapterOrder} 章已写出正文，受保护正文不会被大纲改动覆盖，请前往正文页手动核对。`, 409);
+    }
+
+    const dbRow = await tx.volumeChapterPlan.findFirst({
+      where: { id: planId, volumeId: first.volumeId },
+    });
+
+    const matches = snapshot.volumes
+      .filter(v => v.id === first.volumeId)
+      .flatMap(v => v.chapters.filter(ch => ch.id === planId && ch.chapterOrder === first.chapterOrder));
+    if (matches.length !== 1) {
+      throw new AppError(`无法在当前规划版本中定位第 ${first.chapterOrder} 章，请刷新后重试。`, 409);
+    }
+    const targetPlan = matches[0];
+    const rowUpdate: Record<string, string | null> = {};
+    const chapterMirror: Record<string, string | null> = {};
+
+    for (const op of planOps) {
+      const currentVal = (dbRow?.[op.field] ?? targetPlan[op.field] ?? "").trim();
+      if (currentVal !== op.before.trim()) {
+        throw new AppError(`第 ${op.chapterOrder} 章的「${op.label}」已变化，请重新生成方案后再应用。`, 409);
+      }
+      const nextVal = op.after.trim();
+      if (op.field === "title" || op.field === "summary") {
+        targetPlan[op.field] = nextVal;
+        rowUpdate[op.field] = nextVal;
+        if (op.field === "title") chapterMirror.title = nextVal;
+      } else {
+        targetPlan[op.field] = nextVal || null;
+        rowUpdate[op.field] = nextVal || null;
+        if (op.field === "taskSheet" || op.field === "mustAvoid") {
+          chapterMirror[op.field] = nextVal || null;
+        }
+      }
+    }
+
+    if (dbRow) {
+      const updated = await tx.volumeChapterPlan.updateMany({
+        where: { id: dbRow.id, volumeId: dbRow.volumeId, updatedAt: dbRow.updatedAt },
+        data: rowUpdate,
+      });
+      if (updated.count !== 1) {
+        throw new AppError(`第 ${first.chapterOrder} 章计划保存冲突，请重试。`, 409);
+      }
+    }
+
+    if (linkedChapter && Object.keys(chapterMirror).length > 0) {
+      await tx.chapter.updateMany({
+        where: { id: linkedChapter.id, novelId, OR: [{ content: null }, { content: "" }] },
+        data: chapterMirror,
+      });
+    }
+  }
+
+  const normalized = normalizeVolumeWorkspaceDocument(novelId, snapshot);
+  await assertOutlineWorkspaceWrite(tx, novelId, normalized);
+  snapshot.derivedOutline = normalized.derivedOutline;
+  snapshot.derivedStructuredOutline = normalized.derivedStructuredOutline;
+  const savedVersion = await tx.volumePlanVersion.updateMany({
+    where: { id: version.id, novelId, status: "active", contentJson: version.contentJson },
+    data: { contentJson: JSON.stringify(snapshot) },
+  });
+  if (savedVersion.count !== 1) {
+    throw new AppError("卷规划版本在保存时发生变化，请刷新后重试。", 409);
+  }
+}
+
+export async function executeBookEditOperations(params: {
+  novelId: string;
+  turnId: string;
+  scopeKey: string;
+  plan: BookEditPlan;
+  operationIds: string[];
+}): Promise<ApplyBookEditPlanResult> {
+  const { novelId, turnId, scopeKey, plan, operationIds } = params;
+  const alreadyApplied = new Set(plan.appliedOperationIds);
+  const selectedOps: BookEditOperation[] = [];
+  const skippedIds: string[] = [];
+
+  for (const opId of operationIds) {
+    if (alreadyApplied.has(opId)) {
+      skippedIds.push(opId);
+      continue;
+    }
+    const found = plan.operations.find(item => item.id === opId);
+    if (!found) {
+      throw new AppError(`找不到修改项 ${opId}。`, 400);
+    }
+    selectedOps.push(found);
+  }
+
+  if (selectedOps.length === 0) {
+    const directives = await readBookSteeringDirectives(novelId);
+    return {
+      appliedIds: [],
+      skippedIds,
+      warnings: ["所选修改项此前已应用。"],
+      directives,
+      plan,
+    };
+  }
+
+  const contractOps = selectedOps.filter((op): op is BookContractOp => op.targetType === "book_contract");
+  const characterOps = selectedOps.filter((op): op is CharacterOp => op.targetType === "character");
+  const volumeOps = selectedOps.filter((op): op is VolumeOp => op.targetType === "volume");
+  const chapterPlanOps = selectedOps.filter((op): op is ChapterPlanOp => op.targetType === "chapter_plan");
+  const directiveOps = selectedOps.filter((op): op is DirectiveOp => op.targetType === "steering_directive");
+
+  const hasStructuralOps = contractOps.length > 0 || characterOps.length > 0 || volumeOps.length > 0 || chapterPlanOps.length > 0;
+  if (hasStructuralOps) {
+    const boundary = await readCharacterEditBoundary(prisma, novelId, false);
+    if (boundary.reason) {
+      throw new AppError(
+        `${boundary.reason}（如包含“后续创作纠偏指令”，可先单独勾选该指令立即生效。）`,
+        409,
+      );
+    }
+  }
+
+  let touchedCharacterIds: string[] = [];
+  const warnings: string[] = [];
+
+  if (characterOps.length > 0 || volumeOps.length > 0 || chapterPlanOps.length > 0) {
+    touchedCharacterIds = await withSqliteRetry(() => prisma.$transaction(async tx => {
+      await lockNovelForCharacterEdit(tx, novelId);
+      const boundary = await readCharacterEditBoundary(tx, novelId, true);
+      if (boundary.reason) {
+        throw new AppError(boundary.reason, 409);
+      }
+      const charIds = await applyCharacterOps(novelId, characterOps, tx);
+      await applyVolumeOps(novelId, volumeOps, tx);
+      await applyChapterPlanOps(novelId, chapterPlanOps, tx);
+      return charIds;
+    }, { isolationLevel: "Serializable" }), { label: "director.book_edit_agent.apply" });
+  }
+
+  if (contractOps.length > 0) {
+    await applyBookContractOps(novelId, contractOps);
+  }
+
+  let directives = await readBookSteeringDirectives(novelId);
+  for (const op of directiveOps) {
+    if (op.action === "add") {
+      const added = await addBookSteeringDirective(novelId, {
+        scope: op.scope,
+        title: op.title,
+        content: op.content,
+        sourceTurnId: turnId,
+      });
+      directives = added.directives;
+    } else if (op.action === "remove" && op.directiveId) {
+      try {
+        directives = await removeBookSteeringDirective(novelId, op.directiveId);
+      } catch {
+        warnings.push(`纠偏指令「${op.title}」此前已移除。`);
+      }
+    }
+  }
+
+  for (const characterId of touchedCharacterIds) {
+    await novelEventBus.emit({ type: "character:changed", payload: { novelId, characterId } });
+  }
+
+  const appliedIds = selectedOps.map(op => op.id);
+  const nextApplied = Array.from(new Set([...plan.appliedOperationIds, ...appliedIds]));
+  const nextPlan: BookEditPlan = {
+    ...plan,
+    appliedOperationIds: nextApplied,
+    status: nextApplied.length >= plan.operations.length ? "applied" : "partially_applied",
+  };
+
+  await prisma.agentConversationTurn.updateMany({
+    where: { id: turnId, scopeKey, status: "completed" },
+    data: { resultPayloadJson: JSON.stringify(nextPlan) },
+  });
+
+  return {
+    appliedIds,
+    skippedIds,
+    warnings,
+    directives,
+    plan: nextPlan,
+  };
+}
