@@ -54,6 +54,13 @@ function operationHeading(op: BookEditOperation): { badge: string; title: string
           ? `${uiI18n.t("bookEditDirectiveAdd", { ns: "directorNext" })} · ${op.title}`
           : `${uiI18n.t("bookEditDirectiveRemove", { ns: "directorNext" })} · ${op.title}`,
       };
+    default: {
+      const unknownOp = op as { label?: string; name?: string; title?: string; targetType?: string };
+      return {
+        badge: unknownOp.targetType || "修改项",
+        title: unknownOp.label || unknownOp.name || unknownOp.title || "待确认修改",
+      };
+    }
   }
 }
 
@@ -178,12 +185,14 @@ export function BookEditPlanCard({
                         </div>
                       ) : (
                         <div className="space-y-1.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5">
-                          {op.before ? (
+                          {"before" in op && op.before ? (
                             <p className="whitespace-pre-wrap text-muted-foreground line-through decoration-muted-foreground/50">
                               {op.before}
                             </p>
                           ) : null}
-                          <p className="whitespace-pre-wrap text-foreground">{op.after}</p>
+                          {"after" in op && op.after ? (
+                            <p className="whitespace-pre-wrap text-foreground">{op.after}</p>
+                          ) : null}
                         </div>
                       )}
                       <p className="text-xs leading-5 text-muted-foreground">{op.reason}</p>

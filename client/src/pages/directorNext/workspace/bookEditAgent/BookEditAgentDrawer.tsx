@@ -656,19 +656,23 @@ export function BookEditAgentDrawer({
               aria-checked={reasoningEnabled}
               title={uiI18n.t("bookEditThinkingToggleHint", { ns: "directorNext" })}
               onClick={toggleReasoning}
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                 reasoningEnabled
-                  ? "bg-primary/12 text-primary"
-                  : "bg-muted/60 text-muted-foreground hover:bg-muted"
+                  ? "border-primary/40 bg-primary/10 text-primary"
+                  : "border-transparent bg-muted/60 text-muted-foreground hover:bg-muted"
               }`}
             >
               <Brain className="size-3 shrink-0" aria-hidden="true" />
               <span>{uiI18n.t("bookEditThinkingToggle", { ns: "directorNext" })}</span>
+              <span
+                className={`size-1.5 rounded-full ${reasoningEnabled ? "bg-primary" : "bg-muted-foreground/40"}`}
+                aria-hidden="true"
+              />
             </button>
           </div>
           <div className="flex items-end gap-2">
             <textarea
-              rows={2}
+              rows={4}
               value={draft}
               disabled={busy}
               onChange={event => setDraft(event.target.value)}
@@ -679,7 +683,7 @@ export function BookEditAgentDrawer({
                 }
               }}
               placeholder={uiI18n.t("bookEditPlaceholder", { ns: "directorNext" })}
-              className="min-h-[56px] max-h-36 flex-1 resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-[96px] max-h-56 flex-1 resize-y rounded-lg border border-input bg-background px-3 py-2.5 text-sm leading-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
             {runningTurn ? (
               <Button
