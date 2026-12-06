@@ -1,4 +1,4 @@
-import {readManualChapterSync} from "../../../../services/novel/chapterEditor/synchronization/ManualChapterSyncStore";
+import {readManualChapterSyncState} from "../../../../services/novel/chapterEditor/synchronization/ManualChapterSyncStore";
 import type { ManuscriptUnit, Prisma } from "@prisma/client";
 import { prisma } from "../../../../db/prisma";
 import { sha256 } from "../domain/source";
@@ -89,12 +89,10 @@ export class ManuscriptWorkspaceService {
    const units=s.units.map(unit=>({id:unit.id,chapterId:unit.chapterId??unit.segmentId,title:titles.find(ch=>ch.id===unit.chapterId)?.title??unit.originalTitle,displayOrder:unit.status==="active"?unit.displayOrder:0,status:unit.status,workingRevision:unit.workingRevision,contentHash:unit.contentHash??"",sourceRanges:json(unit.sourceRangesJson,[])}));
   const proposals=await Promise.all(rows.map(row=>this.proposalView(row)));
    const currentChapter = s.unit?.status === "active" && s.unit.chapterId ? s.chapter : null;
-   const [checkpoint, timelineState] = currentChapter ? await Promise.all([
-     readManualChapterSync(currentChapter.novelId, currentChapter.id, currentChapter.content ?? ""),
+   const [factsState, timelineState] = currentChapter ? await Promise.all([
+     readManualChapterSyncState(currentChapter.novelId, currentChapter.id, currentChapter.content ?? ""),
      readManualTimelineRefresh(prisma, currentChapter),
    ]) : [null, null];
-   const syncStates = { succeeded: "complete", failed: "failed", superseded: "needs_refresh" } as const;
-   const factsState = checkpoint ? syncStates[checkpoint.status as keyof typeof syncStates] ?? "pending" : null;
    const states = [factsState, timelineState];
    const syncState = (["needs_refresh", "failed", "pending", "complete"] as const).find((status) => states.includes(status)) ?? "not_requested";
    return {project:{id:s.project.id,novelId:s.project.novelId,title:s.project.novel!.title,structureVersion:s.project.structureVersion,baselineOutlineRevisionId:s.project.baselineOutlineRevisionId,baselineOutlineProjectId:baseline?.projectId??null,workingOutlineProjectId:s.project.workingOutlineProjectId,workingOutlineRevisionId:s.working?.currentRevisionId??null,baselineSourceType:baselineSourceType??baseline?.sourceType??null},source:{id:s.source.id,sourceHash:s.source.sourceHash,rawHash:s.source.rawHash,encoding:s.source.encoding,charCount:s.source.charCount,byteCount:s.source.rawBytes.byteLength,version:s.source.version,originalFileName:s.source.originalFileName},units,currentUnit:s.unit&&s.chapter?{...units.find(unit=>unit.id===s.unit!.id)!,chapterId:s.unit.segmentId??s.unit.chapterId,content:s.chapter.content??"",originalText:originalUnitText(s.source.sourceText,s.unit.sourceRangesJson),updatedAt:s.chapter.updatedAt.toISOString()}:null,proposals,syncState,latestMergeUndo:await latestMergeUndo(s)};

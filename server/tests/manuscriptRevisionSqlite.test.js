@@ -369,13 +369,21 @@ test('an upstream edit exposes a downstream rebuild that preserves prose and que
     }
     assert.equal((await workspace.get(f.projectId, target.id)).syncState, 'pending');
     const refreshed = await readManualChapterSync(f.novelId, downstream.id, downstream.content);
-    const revision = JSON.parse(refreshed.metadataJson).revision;
+    let revision = JSON.parse(refreshed.metadataJson).revision;
     assert.notEqual(revision, previous.revision);
     const jobs = await prisma.novelSideEffectJob.findMany({ where: { novelId: f.novelId } });
     const targetKeys = jobs.map((job) => job.idempotencyKey).filter((value) => value.includes(downstream.id));
     assert.equal(targetKeys.filter((value) => value.startsWith('chapter.manualSync:')).length, 2);
     assert.equal(targetKeys.filter((value) => value.startsWith('chapter.timelineFinalization:')).length, 2);
-    await prisma.chapterArtifactSyncCheckpoint.update({ where: { id: refreshed.id }, data: { status: 'succeeded' } });
+    await prisma.novelSideEffectJob.update({where: {idempotencyKey: `chapter.manualSync:${downstream.id}:${revision}`},
+      data: {status: 'dead'}});
+    assert.equal((await workspace.get(f.projectId, target.id)).syncState, 'failed');
+    assert.equal((await request()).status, 200);
+    const replacement = await readManualChapterSync(f.novelId, downstream.id, downstream.content);
+    assert.notEqual(JSON.parse(replacement.metadataJson).revision, revision);
+    revision = JSON.parse(replacement.metadataJson).revision;
+    assert.equal(await prisma.novelSideEffectJob.count({where: {novelId: f.novelId, jobType: 'chapter.timelineFinalization'}}), 3);
+    await prisma.chapterArtifactSyncCheckpoint.update({ where: { id: replacement.id }, data: { status: 'succeeded' } });
     assert.equal((await workspace.get(f.projectId, target.id)).syncState, 'pending');
 
     const marker = await prisma.chapterArtifactSyncCheckpoint.findFirstOrThrow({ where: timelineWhere });

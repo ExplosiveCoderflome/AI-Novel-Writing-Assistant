@@ -1,6 +1,6 @@
 import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
 import { randomUUID } from "node:crypto";
-import {queueManualChapterSync, readManualChapterSync} from "../../../../services/novel/chapterEditor/synchronization/ManualChapterSyncStore";
+import {queueManualChapterSync, readManualChapterSyncState} from "../../../../services/novel/chapterEditor/synchronization/ManualChapterSyncStore";
 import {queueManualChapterTimeline, readManualTimelineRefresh} from "../../../timeline";
 import {takeManuscriptSnapshot,assertManuscriptSnapshot,readManuscriptState} from "../application/ManuscriptWorkspaceService";
 import {validateManuscriptRevisionBase} from "../application/ManuscriptRevisionService";
@@ -145,12 +145,12 @@ command("/:projectId/units/:unitId/sync/retry", (id, req) => prisma.$transaction
   const { unit, chapter } = await readManuscriptState(tx, id, unitId);
   if (unit?.status !== "active") throw Error("UNIT_INACTIVE");
   if (!unit.chapterId || !chapter) throw Error("MANUSCRIPT_UNIT_INVALID");
-  const checkpoint = await readManualChapterSync(chapter.novelId, chapter.id, chapter.content ?? "", tx);
+  const factsState = await readManualChapterSyncState(chapter.novelId, chapter.id, chapter.content ?? "", tx);
   const timelineState = await readManualTimelineRefresh(tx, chapter);
-  if (checkpoint?.status === "succeeded" && (timelineState === null || timelineState === "complete")) {
+  if (factsState === "complete" && (timelineState === null || timelineState === "complete")) {
     return { status: "complete" };
   }
-  if (!["pending", "running", "succeeded"].includes(checkpoint?.status ?? "")) {
+  if (factsState !== "pending" && factsState !== "complete") {
     await queueManualChapterSync(tx, chapter);
   }
   if (timelineState !== "pending" && timelineState !== "complete") {
