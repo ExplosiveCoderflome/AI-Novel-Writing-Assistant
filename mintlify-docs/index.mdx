@@ -112,6 +112,337 @@ keywords:
   </BnHome>
 </HomeFx>
 
+export const RELEASES = [
+  {
+    v: "v0.9.0",
+    d: "2026-12-05",
+    items: [
+      { t: "单章用量约减半", d: "默认链路下单章 Token 消耗降低约一半，新增「快速成稿（省用量）」预设。", h: "/features/token-usage" },
+      { t: "世界地图重制为战略舆图", d: "势力领地色晕、双图互跳，可让 AI 补齐地图方位与路线；角色关系图支持姓名快搜。", h: "/changelog" },
+      { t: "在线 Demo 体验空间", d: "中英文各一本完整示例作品，无需 API Key 即可阅读、查看设定和导出。", h: "https://demo.biznovelstudio.com" },
+      { t: "英文创作与模型代理", d: "新增英文原生起步创作资产；桌面版可单独设置 HTTP、HTTPS 或 SOCKS5 模型代理。", h: "/model-configuration" },
+    ],
+  },
+  { v: "v0.8.14", d: "2026-12-03", s: "全书角色改名：核对旧名、按章节替换，可随时回退。" },
+  { v: "v0.8.13", d: "2026-11-27", s: "阅读页直接编辑正文、定稿锁定，选中段落可存入本书反例库。" },
+  { v: "v0.8.12", d: "2026-11-22", s: "故事星图开书、导演 V2 分阶段审稿、全书完稿检查。" },
+];
+
+export const RelVer = () => <>{RELEASES[0].v}</>;
+
+export const HmStyle = () => (
+  <style>{`
+    .hm{padding:90px 24px}
+    .hm.bn-hm{background:#05080a;color:#e7f5ec;border-top:1px solid rgba(134,239,172,.08)}
+    .hm.xz-hm{background:#ece5d6;color:#1c1a17;font-family:"Noto Serif SC","Source Han Serif SC","Songti SC","STSong",serif}
+    .hm.xz-hm.alt{background:#f3ede1}
+    .hm-in{max-width:1120px;margin:0 auto}
+    .xz-hm .hm-in{max-width:1100px}
+    .hm-k{font-size:13px;letter-spacing:.3em}
+    .bn-hm .hm-k{color:#4ade80}
+    .xz-hm .hm-k{color:#b4382a;letter-spacing:.5em}
+    .hm-h{font-size:clamp(28px,4vw,40px);font-weight:700;margin:12px 0 14px;letter-spacing:-.01em;color:inherit}
+    .xz-hm .hm-h{font-size:clamp(26px,3.8vw,38px);font-weight:800;letter-spacing:.08em}
+    .hm-p{font-size:16px;line-height:1.8;max-width:680px;margin:0}
+    .bn-hm .hm-p{color:rgba(231,245,236,.65)}
+    .xz-hm .hm-p{color:rgba(28,26,23,.65);font-size:15.5px;line-height:1.9}
+    .hm-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin-top:40px}
+    .hm-col{padding:24px 24px 22px;border-radius:16px}
+    .bn-hm .hm-col{border:1px solid rgba(134,239,172,.16);background:rgba(255,255,255,.02)}
+    .xz-hm .hm-col{border-radius:0;background:#faf6ec;border-top:3px solid #1c1a17;box-shadow:0 20px 40px -32px rgba(28,26,23,.6)}
+    .hm-col h3{margin:0 0 12px;font-size:17px;font-weight:700;color:inherit}
+    .bn-hm .hm-col h3{color:#86efac}
+    .xz-hm .hm-col h3{letter-spacing:.12em}
+    .hm-col ul{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+    .hm-col li{position:relative;padding-left:16px;font-size:14.5px;line-height:1.7}
+    .hm-col li::before{content:"";position:absolute;left:0;top:.72em;width:6px;height:6px;border-radius:50%}
+    .bn-hm .hm-col li{color:rgba(231,245,236,.75)}
+    .bn-hm .hm-col li::before{background:#22c55e;box-shadow:0 0 8px #22c55e}
+    .xz-hm .hm-col li{color:rgba(28,26,23,.75)}
+    .xz-hm .hm-col li::before{background:#b4382a;border-radius:1px}
+    .hm-col a{text-decoration:underline;text-underline-offset:4px}
+    .bn-hm .hm-col a{color:#86efac}
+    .xz-hm .hm-col a{color:#b4382a}
+    .hm-sub{margin:44px 0 0;font-size:15px;font-weight:600}
+    .bn-hm .hm-sub{color:rgba(231,245,236,.8)}
+    .xz-hm .hm-sub{letter-spacing:.12em}
+    .hm-flow{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 0;padding:0;list-style:none}
+    .hm-flow li{display:flex;align-items:center;gap:10px;flex:1 1 150px}
+    .hm-flow li+li::before{content:"→";font-size:14px;opacity:.5}
+    .hm-flow a{flex:1;display:flex;flex-direction:column;gap:4px;padding:14px 16px;border-radius:12px;text-decoration:none;transition:all .25s}
+    .hm-flow small{font-size:11px;letter-spacing:.2em;opacity:.65;font-variant-numeric:tabular-nums}
+    .hm-flow b{font-size:15px;font-weight:600}
+    .bn-hm .hm-flow a{border:1px solid rgba(231,245,236,.1);background:rgba(255,255,255,.02);color:#e7f5ec}
+    .bn-hm .hm-flow a:hover,.bn-hm .hm-flow a:focus-visible{border-color:#22c55e;background:rgba(22,163,74,.14);box-shadow:0 0 24px -6px rgba(34,197,94,.6)}
+    .xz-hm .hm-flow a{border:1px solid rgba(28,26,23,.25);border-radius:4px;background:#faf6ec;color:#1c1a17}
+    .xz-hm .hm-flow a:hover,.xz-hm .hm-flow a:focus-visible{border-color:#b4382a;color:#b4382a}
+    .hm-rel{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;margin-top:40px;align-items:start}
+    .hm-main{padding:28px;border-radius:18px}
+    .bn-hm .hm-main{border:1px solid rgba(134,239,172,.25);background:linear-gradient(135deg,rgba(22,163,74,.14),rgba(255,255,255,.02))}
+    .xz-hm .hm-main{border-radius:0;background:#faf6ec;border-left:4px solid #b4382a;box-shadow:0 20px 40px -30px rgba(28,26,23,.5)}
+    .hm-ver{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+    .hm-ver b{font-size:30px;font-weight:800;letter-spacing:-.01em}
+    .bn-hm .hm-ver b{color:#4ade80}
+    .xz-hm .hm-ver b{color:#b4382a}
+    .hm-ver span{font-size:13px;opacity:.6}
+    .hm-tag{font-size:12px;padding:3px 10px;border-radius:999px}
+    .bn-hm .hm-tag{background:#16A34A;color:#fff}
+    .xz-hm .hm-tag{border:1.5px solid #b4382a;border-radius:3px;color:#b4382a}
+    .hm-hl{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:22px 0 0;padding:0;list-style:none}
+    .hm-hl a{display:block;height:100%;box-sizing:border-box;padding:16px 18px;border-radius:12px;text-decoration:none;transition:border-color .25s}
+    .hm-hl b{display:block;font-size:15.5px;font-weight:700;margin-bottom:6px}
+    .hm-hl span{display:block;font-size:13.5px;line-height:1.7}
+    .bn-hm .hm-hl a{background:rgba(5,8,10,.55);border:1px solid rgba(231,245,236,.08);color:#e7f5ec}
+    .bn-hm .hm-hl a:hover,.bn-hm .hm-hl a:focus-visible{border-color:rgba(74,222,128,.55)}
+    .bn-hm .hm-hl span{color:rgba(231,245,236,.62)}
+    .xz-hm .hm-hl a{border-radius:3px;background:#f3ede1;border:1px solid rgba(28,26,23,.15);color:#1c1a17}
+    .xz-hm .hm-hl a:hover,.xz-hm .hm-hl a:focus-visible{border-color:#b4382a}
+    .xz-hm .hm-hl span{color:rgba(28,26,23,.65)}
+    .hm-past{margin:0;padding:0;list-style:none}
+    .hm-past li{position:relative;padding:14px 0 14px 22px}
+    .hm-past li::before{content:"";position:absolute;left:0;top:21px;width:8px;height:8px;border-radius:50%}
+    .hm-past li::after{content:"";position:absolute;left:3.5px;top:33px;bottom:-7px;width:1px}
+    .hm-past li:last-child::after{display:none}
+    .bn-hm .hm-past li::before{background:#22c55e}
+    .bn-hm .hm-past li::after{background:rgba(134,239,172,.25)}
+    .xz-hm .hm-past li::before{background:#1c1a17}
+    .xz-hm .hm-past li::after{background:rgba(28,26,23,.3)}
+    .hm-past b{font-size:15px}
+    .hm-past span{margin-left:8px;font-size:12.5px;opacity:.55}
+    .hm-past p{margin:6px 0 0;font-size:14px;line-height:1.7;opacity:.8}
+    .hm-links{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:10px;padding-left:22px}
+    .hm-links a{display:inline-block;font-size:14.5px;text-decoration:none;transition:transform .3s}
+    .bn-hm .hm-links a{color:#86efac}
+    .xz-hm .hm-links a{color:#b4382a}
+    .hm-links a:hover{transform:translateX(6px)}
+    .hm-why{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin:40px 0 0;padding:0;list-style:none}
+    .hm-wc{display:block;height:100%;box-sizing:border-box;padding:24px 24px 22px;text-decoration:none;color:inherit;transition:border-color .25s,background .25s}
+    .hm-wn{font-size:13px;font-variant-numeric:tabular-nums}
+    .hm-wc b{display:block;margin:10px 0 8px;font-size:18px;font-weight:700}
+    .hm-wc span{display:block;font-size:14.5px;line-height:1.75}
+    .bn-hm .hm-wc{border-radius:16px;border:1px solid rgba(231,245,236,.1);background:#070c0a}
+    .bn-hm .hm-wc:hover,.bn-hm .hm-wc:focus-visible{border-color:rgba(74,222,128,.55)}
+    .bn-hm .hm-wn{color:#4ade80}
+    .bn-hm .hm-wc span{color:rgba(231,245,236,.62)}
+    .xz-hm .hm-why{gap:0;border-top:1.5px solid #1c1a17;border-left:1px solid rgba(28,26,23,.2)}
+    .xz-hm .hm-wc{border-right:1px solid rgba(28,26,23,.2);border-bottom:1px solid rgba(28,26,23,.2);background:#f6f1e6}
+    .xz-hm .hm-wc:hover,.xz-hm .hm-wc:focus-visible{background:#faf6ec}
+    .xz-hm .hm-wn{color:#b4382a;font-size:20px;font-weight:900}
+    .xz-hm .hm-wc b{letter-spacing:.06em}
+    .xz-hm .hm-wc span{color:rgba(28,26,23,.65)}
+    .hm-mx{margin-top:64px}
+    .hm-mxh{margin:0 0 6px;font-size:22px;font-weight:700;color:inherit}
+    .xz-hm .hm-mxh{letter-spacing:.08em;font-weight:800}
+    .hm-mxp{margin:0 0 26px;font-size:14.5px;line-height:1.7;opacity:.65}
+    .hm-mxg{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:22px 28px}
+    .hm-grp h3{margin:0 0 6px;font-size:13px;font-weight:600;letter-spacing:.2em;color:inherit}
+    .bn-hm .hm-grp h3{color:#4ade80}
+    .xz-hm .hm-grp h3{color:#b4382a}
+    .hm-grp ul{margin:0;padding:0;list-style:none}
+    .hm-grp li a{display:block;padding:9px 0;text-decoration:none;color:inherit;border-bottom:1px solid}
+    .hm-grp li b{font-size:14.5px;font-weight:600;transition:color .2s}
+    .hm-grp li span{display:block;margin-top:2px;font-size:13px;line-height:1.6}
+    .bn-hm .hm-grp li a{border-color:rgba(231,245,236,.08)}
+    .bn-hm .hm-grp li span{color:rgba(231,245,236,.55)}
+    .bn-hm .hm-grp li a:hover b,.bn-hm .hm-grp li a:focus-visible b{color:#86efac}
+    .xz-hm .hm-grp li a{border-color:rgba(28,26,23,.15)}
+    .xz-hm .hm-grp li span{color:rgba(28,26,23,.6)}
+    .xz-hm .hm-grp li a:hover b,.xz-hm .hm-grp li a:focus-visible b{color:#b4382a}
+    .hm-new{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;font-size:11px;font-weight:600;vertical-align:2px}
+    .bn-hm .hm-new{background:#16A34A;color:#fff}
+    .xz-hm .hm-new{border:1px solid #b4382a;border-radius:2px;color:#b4382a}
+    @media (max-width:820px){.hm{padding:70px 20px}.hm-rel{grid-template-columns:1fr}}
+  `}</style>
+);
+
+export const HomeIntro = ({ paper = false }) => {
+  const FLOW = [
+    { t: "故事星图", h: "/features/auto-director" },
+    { t: "开书方向", h: "/features/novels" },
+    { t: "导演规划角色与卷纲", h: "/guides/first-novel-walkthrough" },
+    { t: "逐章写作与检查", h: "/guides/chapter-execution" },
+    { t: "全书完稿检查", h: "/features/auto-director" },
+    { t: "导出", h: "/features/novels" },
+  ];
+  const NUM = ["一", "二", "三", "四", "五", "六"];
+  return (
+    <section className={"not-prose hm " + (paper ? "xz-hm" : "bn-hm")} aria-labelledby={paper ? "hm-intro-p" : "hm-intro-i"}>
+      <HmStyle />
+      <div className="hm-in">
+        <div className="hm-k">{paper ? "一 · 识卷" : "WHAT IT IS"}</div>
+        <h2 className="hm-h" id={paper ? "hm-intro-p" : "hm-intro-i"}>开源的 AI 小说创作工作台</h2>
+        <p className="hm-p">从一句灵感出发，把方向、世界、角色、大纲和正文放进同一个工作台，一直写到能导出的完整长篇或短篇。</p>
+        <div className="hm-cols">
+          <div className="hm-col">
+            <h3>适合谁</h3>
+            <ul>
+              <li>想写第一本书、需要一步步带着走的新手</li>
+              <li>需要长期维护设定、人物和伏笔的长篇作者</li>
+              <li>想二次开发或自行部署的开发者</li>
+            </ul>
+          </div>
+          <div className="hm-col">
+            <h3>怎么用</h3>
+            <ul>
+              <li><a href="/installation">桌面版</a>：Windows、macOS、Linux</li>
+              <li><a href="/developers/deployment">源码部署</a>：自己的服务器或本机</li>
+              <li><a href="/ani-book-skill">Ani Book Skill</a>：在 Codex 里写长篇</li>
+            </ul>
+          </div>
+          <div className="hm-col">
+            <h3>需要准备</h3>
+            <ul>
+              <li>你自己的模型 API Key，<a href="/model-configuration">支持多家供应商</a></li>
+              <li>也可以用 Ollama 运行本地模型</li>
+              <li>只想先看看？<a href="https://demo.biznovelstudio.com">在线 Demo</a> 无需 API Key</li>
+            </ul>
+          </div>
+        </div>
+        <p className="hm-sub">一本书在工作台里怎么走完</p>
+        <ol className="hm-flow">
+          {FLOW.map((f, i) => (
+            <li key={f.t}>
+              <a href={f.h}>
+                <small>{paper ? NUM[i] : String(i + 1).padStart(2, "0")}</small>
+                <b>{f.t}</b>
+              </a>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+};
+
+export const HomeNews = ({ paper = false }) => {
+  const cur = RELEASES[0];
+  const past = RELEASES.slice(1);
+  return (
+    <section className={"not-prose hm " + (paper ? "xz-hm alt" : "bn-hm")} aria-labelledby={paper ? "hm-news-p" : "hm-news-i"}>
+      <HmStyle />
+      <div className="hm-in">
+        <div className="hm-k">{paper ? "二 · 新刻" : "WHAT'S NEW"}</div>
+        <h2 className="hm-h" id={paper ? "hm-news-p" : "hm-news-i"}>最新更新</h2>
+        <p className="hm-p">项目持续发版。下面是最近几个版本的重点，完整内容见更新日志。</p>
+        <div className="hm-rel">
+          <div className="hm-main">
+            <div className="hm-ver"><b>{cur.v}</b><span>{cur.d}</span><i className="hm-tag" style={{ fontStyle: "normal" }}>最新版</i></div>
+            <ul className="hm-hl">
+              {cur.items.map((it) => (
+                <li key={it.t}>
+                  <a href={it.h}><b>{it.t}</b><span>{it.d}</span></a>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <ul className="hm-past">
+              {past.map((r) => (
+                <li key={r.v}><b>{r.v}</b><span>{r.d}</span><p>{r.s}</p></li>
+              ))}
+            </ul>
+            <div className="hm-links">
+              <a href="/changelog">完整更新日志 →</a>
+              <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases">GitHub Releases →</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};
+
+export const HomeWhy = ({ paper = false }) => {
+  const ITEMS = [
+    { t: "开源，自己掌控", d: "AGPL-3.0 开源。桌面版覆盖 Windows、macOS 和 Linux，也可以从源码自行部署。", h: "/installation" },
+    { t: "模型自带，按任务分工", d: "接入你自己的模型供应商，为规划、正文、审阅、拆书分别指定模型，也支持 Ollama 本地模型。", h: "/model-configuration" },
+    { t: "长篇写到后面也记得住", d: "每章写完，角色状态和伏笔回灌到资料区；故事规划、世界设定、伏笔与背包都能随时对照。", h: "/guides/chapter-execution" },
+    { t: "自动导演，随时接管", d: "逐人确认角色、逐卷讨论卷纲、逐章调整任务，也可以停下来从检查点继续或接管。", h: "/features/auto-director" },
+    { t: "减少 AI 味", d: "写法引擎保持同一种语言味道，反 AI 规则减少模板感；不满意的段落可以存进本书反例库。", h: "/features/anti-ai-rules" },
+    { t: "用量透明，也更省", d: "AI 用量明细可查；v0.9.0 默认链路下单章 Token 消耗降低约一半。", h: "/features/token-usage" },
+  ];
+  const NUM = ["壹", "贰", "叁", "肆", "伍", "陆"];
+  return (
+    <section className={"not-prose hm " + (paper ? "xz-hm" : "bn-hm")} aria-labelledby={paper ? "hm-why-p" : "hm-why-i"}>
+      <HmStyle />
+      <div className="hm-in">
+        <div className="hm-k">{paper ? "三 · 异处" : "WHY IT'S DIFFERENT"}</div>
+        <h2 className="hm-h" id={paper ? "hm-why-p" : "hm-why-i"}>和一个对话框写小说，有什么不一样</h2>
+        <p className="hm-p">聊天窗口适合写一段，长篇需要的是能记住前文、能分阶段确认、能看清花了多少钱的工作台。</p>
+        <ul className="hm-why">
+          {ITEMS.map((it, i) => (
+            <li key={it.t}>
+              <a className="hm-wc" href={it.h}>
+                <small className="hm-wn">{paper ? NUM[i] : String(i + 1).padStart(2, "0")}</small>
+                <b>{it.t}</b>
+                <span>{it.d}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+};
+
+export const HomeMatrix = ({ paper = false }) => {
+  const GROUPS = [
+    { g: "长篇与短篇创作", items: [
+      { t: "小说与开书", d: "创建项目、选择方向，准备第一本小说", h: "/features/novels" },
+      { t: "标题工坊", d: "生成、比较和调整书名与章节标题", h: "/features/title-workshop" },
+      { t: "大纲工作台", d: "管理大纲修订，按大纲开书并逐章写作", h: "/features/outline-workbench" },
+      { t: "自动导演 V1/V2", d: "让 AI 持续规划并写出后续章节", h: "/features/auto-director", n: true },
+      { t: "导演跟进", d: "查看暂停原因，从检查点继续或接管", h: "/features/director-follow-up" },
+      { t: "短篇创作", d: "从想法到 3,000 至 30,000 字完整短篇", h: "/features/short-story" },
+      { t: "AI 用量与 Token 缓存", d: "查看调用消耗与单章用量保护", h: "/features/token-usage", n: true },
+      { t: "运行记录", d: "查看后台任务进度，定位失败来源", h: "/features/task-center" },
+    ] },
+    { g: "世界、角色与写法", items: [
+      { t: "世界样本库", d: "保存可复用的世界观样本", h: "/features/world-library" },
+      { t: "题材基础库", d: "为自动导演提供题材方向与读者期待", h: "/features/genre-library" },
+      { t: "推进模式库", d: "整理故事持续向前推进的方式", h: "/features/progression-modes" },
+      { t: "角色库", d: "保存可复用角色，保持人物设定一致", h: "/features/character-library" },
+      { t: "写法引擎", d: "复用叙事风格，保持语言味道和节奏", h: "/features/style-engine" },
+      { t: "反 AI 规则", d: "减少模板感、解释感和不自然表达", h: "/features/anti-ai-rules" },
+      { t: "提示词管理", d: "查看与维护 AI 任务提示词，可版本回退", h: "/features/prompt-management" },
+    ] },
+    { g: "资料与辅助", items: [
+      { t: "拆书工作台", d: "把参考作品拆成有证据的结构化资料", h: "/features/book-analysis" },
+      { t: "热门题材雷达", d: "从公开排行榜提炼可核对的市场信号", h: "/features/market-radar" },
+      { t: "知识库与 RAG", d: "保存长期资料，规划和写作时自动召回", h: "/features/knowledge-base" },
+      { t: "创作中枢", d: "查询创作状态、诊断问题的统一入口", h: "/features/creative-hub" },
+    ] },
+    { g: "衍生创作与更多", items: [
+      { t: "漫画工作台", d: "把小说延展为漫画分镜和画面提示", h: "/features/comic-workspace" },
+      { t: "短剧工作台", d: "把小说延展为短剧结构和剧集素材", h: "/features/short-drama-workspace" },
+      { t: "模型配置", d: "接入供应商、按任务路由，桌面版可设代理", h: "/model-configuration", n: true },
+      { t: "Ani Book Skill", d: "在 Codex 里按流程写出整部长篇", h: "/ani-book-skill" },
+      { t: "在线 Demo", d: "中英文示例作品，无需 API Key 即可阅读", h: "https://demo.biznovelstudio.com", n: true },
+    ] },
+  ];
+  return (
+    <div className={"hm-mx " + (paper ? "xz-hm" : "bn-hm")}>
+      <HmStyle />
+      <h3 className="hm-mxh">全部功能</h3>
+      <p className="hm-mxp">按侧边栏分组列出，标「新」的是最近版本更新过的地方。</p>
+      <div className="hm-mxg">
+        {GROUPS.map((grp) => (
+          <div key={grp.g} className="hm-grp">
+            <h3>{grp.g}</h3>
+            <ul>
+              {grp.items.map((it) => (
+                <li key={it.t}>
+                  <a href={it.h}><b>{it.t}</b>{it.n && <i className="hm-new" style={{ fontStyle: "normal" }}>新</i>}<span>{it.d}</span></a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 export const BnHero = () => {
   const canvasRef = useRef(null);
 
