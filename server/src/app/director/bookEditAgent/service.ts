@@ -6,7 +6,9 @@ import {
   type ApplyBookEditPlanResult,
   type BookEditAgentState,
   type BookEditPlan,
+  type BookEditProseReviewItem,
   type BookEditTurn,
+  type PrepareBookEditProseReviewInput,
   type SendBookEditMessageInput,
 } from "@ai-novel/shared/types/director/bookEditAgent";
 import { z } from "zod";
@@ -20,7 +22,9 @@ import { streamStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { resolveNovelWritingLanguage } from "../../../prompting/execution/writingLanguage";
 import { bookEditAgentPrompt } from "../../../prompting/prompts/novel/director/bookEditAgent.prompt";
 import { readCharacterEditBoundary } from "../../../services/novel/characters/characterEditBoundary";
-import { executeBookEditOperations } from "./applyPlan";
+import { drainQueuedBookEdits, executeBookEditOperations } from "./applyPlan";
+import { cancelQueuedBookEditBatch, readQueuedBookEditBatches } from "./deferredQueue";
+import { prepareWrittenChapterProseReview } from "./proseReviewHandoff";
 import { loadBookEditSnapshot, renderBookEditSnapshotText, resolveRawOutputToBookEditPlan } from "./snapshot";
 import {
   readBookSteeringDirectives,
@@ -52,8 +56,16 @@ export class BookEditAgentService {
   async getState(novelId: string): Promise<BookEditAgentState> {
     await assertNovelDirectorVersion(novelId, "v2", undefined, this.db);
     const scopeKey = bookEditScopeKey(novelId);
-    const [boundary, directives, rows] = await Promise.all([
-      readCharacterEditBoundary(this.db, novelId, false),
+    const boundary = await readCharacterEditBoundary(this.db, novelId, false);
+    let queuedBatches = await readQueuedBookEditBatches(novelId, this.db);
+
+    // Opportunistically drain queued edits whenever the novel is at an idle/safe boundary.
+    if (!boundary.reason && queuedBatches.some(batch => batch.status === "queued")) {
+      const drained = await drainQueuedBookEdits(novelId);
+      queuedBatches = drained.batches;
+    }
+
+    const [directives, rows] = await Promise.all([
       readBookSteeringDirectives(novelId, this.db),
       this.store.history(scopeKey),
     ]);
@@ -72,6 +84,7 @@ export class BookEditAgentService {
       editBlockedReason: boundary.reason,
       runStatus: boundary.run?.status ?? null,
       directives,
+      queuedBatches,
       turns,
     };
   }
@@ -198,7 +211,21 @@ export class BookEditAgentService {
       scopeKey,
       plan,
       operationIds: input.operationIds,
+      mode: input.mode,
     });
+  }
+
+  async cancelQueuedBatch(novelId: string, batchId: string) {
+    await assertNovelDirectorVersion(novelId, "v2", undefined, this.db);
+    return cancelQueuedBookEditBatch(novelId, batchId, this.db);
+  }
+
+  async prepareProseReview(
+    novelId: string,
+    input: PrepareBookEditProseReviewInput,
+  ): Promise<BookEditProseReviewItem[]> {
+    await assertNovelDirectorVersion(novelId, "v2", undefined, this.db);
+    return prepareWrittenChapterProseReview(novelId, input.impacts, this.db);
   }
 
   async toggleDirective(novelId: string, directiveId: string, enabled: boolean) {

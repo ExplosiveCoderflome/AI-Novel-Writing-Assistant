@@ -3,7 +3,10 @@ import type {
   ApplyBookEditPlanInput,
   ApplyBookEditPlanResult,
   BookEditAgentState,
+  BookEditProseReviewItem,
+  BookEditWrittenChapterImpact,
   BookSteeringDirective,
+  QueuedBookEditBatch,
   SendBookEditMessageInput,
 } from "@ai-novel/shared/types/director/bookEditAgent";
 import { apiClient } from "./client";
@@ -72,6 +75,27 @@ export async function removeBookSteeringDirectiveApi(
 ): Promise<ApiResponse<{ directives: BookSteeringDirective[] }>> {
   return (await apiClient.delete<ApiResponse<{ directives: BookSteeringDirective[] }>>(
     `/director-next/novels/${encodeURIComponent(novelId)}/book-edit-agent/directives/${encodeURIComponent(directiveId)}`,
+    inline,
+  )).data;
+}
+
+export async function cancelQueuedBookEditBatchApi(
+  novelId: string,
+  batchId: string,
+): Promise<ApiResponse<{ queuedBatches: QueuedBookEditBatch[] }>> {
+  return (await apiClient.delete<ApiResponse<{ queuedBatches: QueuedBookEditBatch[] }>>(
+    `/director-next/novels/${encodeURIComponent(novelId)}/book-edit-agent/queue/${encodeURIComponent(batchId)}`,
+    inline,
+  )).data;
+}
+
+export async function prepareBookEditProseReviewApi(
+  novelId: string,
+  impacts: BookEditWrittenChapterImpact[],
+): Promise<ApiResponse<{ items: BookEditProseReviewItem[] }>> {
+  return (await apiClient.post<ApiResponse<{ items: BookEditProseReviewItem[] }>>(
+    `/director-next/novels/${encodeURIComponent(novelId)}/book-edit-agent/prose-review`,
+    { impacts },
     inline,
   )).data;
 }

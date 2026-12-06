@@ -23,6 +23,7 @@ export interface RunExecutorDeps {
   qualityDebtRepository: Pick<QualityDebtRepository, "record">;
   eventLog: Pick<EventLog, "list" | "append">;
   stepRegistry: StepRegistry;
+  onStepBoundary?: (novelId: string) => Promise<void>;
 }
 
 function payloadNumber(payload: unknown, key: string): number {
@@ -174,6 +175,13 @@ export class RunExecutor {
     await this.recordStepResult(runId, loaded, step.produces, result);
     await this.deps.eventLog.append({ runId, type: "step_finished", payload: { stepId, tokensUsed: result.tokensUsed ?? 0 } });
     await this.deps.runRepository.transition(runId, { type: "step_finished" }, started.version);
+    if (this.deps.onStepBoundary) {
+      try {
+        await this.deps.onStepBoundary(loaded.contract.novelId);
+      } catch (error) {
+        console.warn("[director-next] onStepBoundary hook failed:", error);
+      }
+    }
     if (result.stopSignal) return this.runOnce(runId, execution);
     return { kind: "executed" };
   }

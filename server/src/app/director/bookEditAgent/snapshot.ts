@@ -6,6 +6,7 @@ import type {
   BookEditOperation,
   BookEditPlan,
   BookEditVolumeField,
+  BookEditWorldField,
   BookEditWrittenChapterImpact,
   BookSteeringDirective,
 } from "@ai-novel/shared/types/director/bookEditAgent";
@@ -14,6 +15,7 @@ import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import type { BookEditAgentRawOutput } from "../../../prompting/prompts/novel/director/bookEditAgent.prompt";
 import { normalizeVolumeWorkspaceDocument } from "../../../services/novel/volume/volumeWorkspaceDocument";
+import { normalizeWorldStructuredData } from "../../../services/world/worldStructure";
 import { directorVolumeChapterPlanFilter } from "../planning";
 import { readBookSteeringDirectives } from "./steeringDirectives";
 
@@ -24,6 +26,11 @@ export interface BookEditSnapshot {
   writingLanguage: WritingLanguage;
   estimatedChapterCount: number | null;
   bookContract: Record<BookEditContractField, string> | null;
+  world: {
+    id: string;
+    name: string;
+    fields: Record<BookEditWorldField, string>;
+  } | null;
   directives: BookSteeringDirective[];
   characters: Array<{
     id: string;
@@ -97,6 +104,15 @@ const CHAPTER_PLAN_FIELD_LABELS: Record<BookEditChapterPlanField, string> = {
   mustAvoid: "本章避坑要求",
 };
 
+const WORLD_FIELD_LABELS: Record<BookEditWorldField, string> = {
+  title: "世界名称",
+  summary: "世界总览",
+  identity: "世界定位",
+  tone: "世界基调",
+  coreConflict: "核心矛盾",
+  rulesSummary: "运行规则与力量体系",
+};
+
 function parseRedLines(json: string | null | undefined): string {
   if (!json) return "";
   try {
@@ -124,6 +140,7 @@ export async function loadBookEditSnapshot(
     where: { id: novelId },
     include: {
       bookContract: true,
+      novelWorld: true,
       characters: { orderBy: { createdAt: "asc" } },
       chapters: {
         orderBy: { order: "asc" },
@@ -245,6 +262,31 @@ export async function loadBookEditSnapshot(
       wordCount: Array.from(ch.content!.trim()).length,
     }));
 
+  let world: BookEditSnapshot["world"] = null;
+  if (novel.novelWorld) {
+    let structured = null;
+    if (novel.novelWorld.structuredDataJson?.trim()) {
+      try {
+        structured = normalizeWorldStructuredData(JSON.parse(novel.novelWorld.structuredDataJson));
+      } catch {
+        structured = null;
+      }
+    }
+    const worldName = novel.novelWorld.title?.trim() || "本书世界";
+    world = {
+      id: novel.novelWorld.id,
+      name: worldName,
+      fields: {
+        title: worldName,
+        summary: structured?.profile.summary?.trim() || novel.novelWorld.coverSummary?.trim() || "",
+        identity: structured?.profile.identity?.trim() || "",
+        tone: structured?.profile.tone?.trim() || "",
+        coreConflict: structured?.profile.coreConflict?.trim() || "",
+        rulesSummary: structured?.rules.summary?.trim() || "",
+      },
+    };
+  }
+
   return {
     novelId,
     title: novel.title,
@@ -252,6 +294,7 @@ export async function loadBookEditSnapshot(
     writingLanguage: normalizeWritingLanguage(novel.writingLanguage),
     estimatedChapterCount: novel.estimatedChapterCount ?? null,
     bookContract,
+    world,
     directives,
     characters,
     volumes,
@@ -275,6 +318,17 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
       ...(Object.entries(snapshot.bookContract) as Array<[BookEditContractField, string]>)
         .filter(([, v]) => v.trim().length > 0)
         .map(([k, v]) => (isEn ? `- ${k}: ${clip(v, 220)}` : `- ${CONTRACT_FIELD_LABELS[k]}（${k}）：${clip(v, 220)}`)),
+    );
+  }
+
+  if (snapshot.world) {
+    const worldDetails = (Object.entries(snapshot.world.fields) as Array<[BookEditWorldField, string]>)
+      .filter(([, v]) => v.trim().length > 0)
+      .map(([k, v]) => (isEn ? `${k}=${clip(v, 140)}` : `${WORLD_FIELD_LABELS[k]}：${clip(v, 140)}`))
+      .join("｜");
+    sections.push(
+      isEn ? "Book World Setting:" : "本书世界观设定：",
+      `- [worldId=${snapshot.world.id}] ${snapshot.world.name}：${worldDetails || (isEn ? "not yet detailed" : "暂未细化")}`,
     );
   }
 
@@ -466,6 +520,25 @@ export function resolveRawOutputToBookEditPlan(
         chapterTitle: target.fields.title || `第 ${target.chapterOrder} 章`,
         field: op.field,
         label: CHAPTER_PLAN_FIELD_LABELS[op.field],
+        before,
+        after,
+        reason: op.reason,
+      });
+      continue;
+    }
+
+    if (op.targetType === "world") {
+      if (!snapshot.world || snapshot.world.id !== op.worldId) continue;
+      const before = snapshot.world.fields[op.field] ?? "";
+      const after = op.after.trim();
+      if (before.trim() === after) continue;
+      operations.push({
+        id,
+        targetType: "world",
+        worldId: snapshot.world.id,
+        worldName: snapshot.world.name,
+        field: op.field,
+        label: WORLD_FIELD_LABELS[op.field],
         before,
         after,
         reason: op.reason,

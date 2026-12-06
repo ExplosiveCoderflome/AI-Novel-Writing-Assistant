@@ -53,6 +53,17 @@ export const BOOK_EDIT_CHAPTER_PLAN_FIELDS = [
 
 export type BookEditChapterPlanField = (typeof BOOK_EDIT_CHAPTER_PLAN_FIELDS)[number];
 
+export const BOOK_EDIT_WORLD_FIELDS = [
+  "title",
+  "summary",
+  "identity",
+  "tone",
+  "coreConflict",
+  "rulesSummary",
+] as const;
+
+export type BookEditWorldField = (typeof BOOK_EDIT_WORLD_FIELDS)[number];
+
 export const BOOK_STEERING_SCOPES = [
   "all_future",
   "pacing",
@@ -128,6 +139,17 @@ export const bookEditOperationSchema = z.discriminatedUnion("targetType", [
   }),
   z.object({
     id: opId,
+    targetType: z.literal("world"),
+    worldId: opId,
+    worldName: shortText,
+    field: z.enum(BOOK_EDIT_WORLD_FIELDS),
+    label: shortText,
+    before: fieldValue,
+    after: fieldValue,
+    reason: reasonText,
+  }),
+  z.object({
+    id: opId,
     targetType: z.literal("steering_directive"),
     action: z.enum(["add", "remove"]),
     directiveId: opId.optional(),
@@ -171,11 +193,25 @@ export const bookEditTurnSchema = z.object({
 
 export type BookEditTurn = z.infer<typeof bookEditTurnSchema>;
 
+export const queuedBookEditBatchSchema = z.object({
+  id: opId,
+  turnId: opId,
+  summary: z.string().trim().min(1).max(600),
+  operations: z.array(bookEditOperationSchema).min(1),
+  status: z.enum(["queued", "applied", "failed", "cancelled"]),
+  createdAt: z.string().trim().min(1),
+  appliedAt: z.string().trim().min(1).nullable().optional(),
+  error: z.string().trim().max(600).nullable().optional(),
+});
+
+export type QueuedBookEditBatch = z.infer<typeof queuedBookEditBatchSchema>;
+
 export interface BookEditAgentState {
   novelId: string;
   editBlockedReason: string | null;
   runStatus: string | null;
   directives: BookSteeringDirective[];
+  queuedBatches: QueuedBookEditBatch[];
   turns: BookEditTurn[];
 }
 
@@ -192,6 +228,7 @@ export type SendBookEditMessageInput = z.infer<typeof sendBookEditMessageSchema>
 export const applyBookEditPlanSchema = z.object({
   turnId: z.string().trim().min(1).max(160),
   operationIds: z.array(opId).min(1).max(40),
+  mode: z.enum(["immediate", "queue_if_busy"]).optional(),
 });
 
 export type ApplyBookEditPlanInput = z.infer<typeof applyBookEditPlanSchema>;
@@ -199,7 +236,26 @@ export type ApplyBookEditPlanInput = z.infer<typeof applyBookEditPlanSchema>;
 export interface ApplyBookEditPlanResult {
   appliedIds: string[];
   skippedIds: string[];
+  queuedIds: string[];
+  queuedBatch?: QueuedBookEditBatch | null;
   warnings: string[];
   directives: BookSteeringDirective[];
+  queuedBatches: QueuedBookEditBatch[];
   plan: BookEditPlan;
+}
+
+export const prepareBookEditProseReviewSchema = z.object({
+  impacts: z.array(bookEditWrittenChapterImpactSchema).min(1).max(20),
+});
+
+export type PrepareBookEditProseReviewInput = z.infer<typeof prepareBookEditProseReviewSchema>;
+
+export interface BookEditProseReviewItem {
+  key: string;
+  chapterId: string;
+  chapterOrder: number;
+  chapterTitle: string;
+  paragraph: number;
+  before: string;
+  reason: string;
 }

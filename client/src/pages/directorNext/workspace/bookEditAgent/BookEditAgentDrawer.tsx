@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, ChevronDown, ChevronRight, Sparkles, Square, Trash2, X } from "lucide-react";
+import { ArrowUp, ChevronDown, ChevronRight, Clock, Sparkles, Square, Trash2, X } from "lucide-react";
+import type {
+  BookEditProseReviewItem,
+  BookEditWrittenChapterImpact,
+} from "@ai-novel/shared/types/director/bookEditAgent";
 import {
   applyBookEditPlan,
   bookEditAgentTurnStreamUrl,
+  cancelQueuedBookEditBatchApi,
   getBookEditAgentState,
   interruptBookEditAgentTurn,
+  prepareBookEditProseReviewApi,
   removeBookSteeringDirectiveApi,
   sendBookEditAgentMessage,
   toggleBookSteeringDirectiveApi,
@@ -50,17 +56,20 @@ export function BookEditAgentDrawer({
   open,
   onClose,
   onInspectChapter,
+  onStartProseReview,
 }: {
   novelId: string;
   novelTitle?: string;
   open: boolean;
   onClose: () => void;
   onInspectChapter?: (chapterId: string) => void;
+  onStartProseReview?: (items: BookEditProseReviewItem[]) => void;
 }) {
   useUiTranslation("directorNext");
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState("");
   const [directivesOpen, setDirectivesOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [drawerWidth, setDrawerWidth] = useState<number>(readSavedDrawerWidth);
   const [resizing, setResizing] = useState(false);
@@ -84,6 +93,8 @@ export function BookEditAgentDrawer({
   const state = stateQuery.data;
   const turns = state?.turns ?? [];
   const directives = state?.directives ?? [];
+  const queuedBatches = state?.queuedBatches ?? [];
+  const pendingQueueCount = queuedBatches.filter(item => item.status === "queued").length;
   const activeDirectiveCount = directives.filter(item => item.enabled).length;
   const runningTurn = turns.find(turn => turn.status === "running");
   const streamUrl = runningTurn ? bookEditAgentTurnStreamUrl(novelId, runningTurn.id) : undefined;
@@ -138,18 +149,44 @@ export function BookEditAgentDrawer({
   });
 
   const applyMutation = useMutation({
-    mutationFn: async ({ turnId, operationIds }: { turnId: string; operationIds: string[] }) => {
-      const response = await applyBookEditPlan(novelId, { turnId, operationIds });
+    mutationFn: async ({
+      turnId,
+      operationIds,
+      mode,
+    }: {
+      turnId: string;
+      operationIds: string[];
+      mode: "immediate" | "queue_if_busy";
+    }) => {
+      const response = await applyBookEditPlan(novelId, { turnId, operationIds, mode });
       if (!response.success || !response.data) {
         throw new Error(response.error || uiI18n.t("bookEditApplyFailed", { ns: "directorNext" }));
       }
       return response.data;
     },
     onSuccess: data => {
-      setFeedbackBanner({
-        kind: "ok",
-        text: uiI18n.t("bookEditApplySuccess", { ns: "directorNext", count: data.appliedIds.length }),
-      });
+      if (data.queuedIds.length > 0 && data.appliedIds.length === 0) {
+        setFeedbackBanner({
+          kind: "ok",
+          text: uiI18n.t("bookEditQueuedSuccess", { ns: "directorNext", count: data.queuedIds.length }),
+        });
+        setQueueOpen(true);
+      } else if (data.queuedIds.length > 0 && data.appliedIds.length > 0) {
+        setFeedbackBanner({
+          kind: "ok",
+          text: uiI18n.t("bookEditMixedApplyQueuedSuccess", {
+            ns: "directorNext",
+            applied: data.appliedIds.length,
+            queued: data.queuedIds.length,
+          }),
+        });
+        setQueueOpen(true);
+      } else {
+        setFeedbackBanner({
+          kind: "ok",
+          text: uiI18n.t("bookEditApplySuccess", { ns: "directorNext", count: data.appliedIds.length }),
+        });
+      }
       void Promise.all([
         queryClient.invalidateQueries({ queryKey }),
         queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
@@ -161,6 +198,53 @@ export function BookEditAgentDrawer({
       setFeedbackBanner({
         kind: "error",
         text: error instanceof Error ? error.message : uiI18n.t("bookEditApplyFailed", { ns: "directorNext" }),
+      });
+    },
+  });
+
+  const cancelQueueMutation = useMutation({
+    mutationFn: async (batchId: string) => {
+      const response = await cancelQueuedBookEditBatchApi(novelId, batchId);
+      if (!response.success) {
+        throw new Error(response.error || uiI18n.t("bookEditQueueCancelFailed", { ns: "directorNext" }));
+      }
+      return response.data;
+    },
+    onSuccess: () => {
+      setFeedbackBanner({ kind: "ok", text: uiI18n.t("bookEditQueueCancelled", { ns: "directorNext" }) });
+      void queryClient.invalidateQueries({ queryKey });
+    },
+    onError: error => {
+      setFeedbackBanner({
+        kind: "error",
+        text: error instanceof Error ? error.message : uiI18n.t("bookEditQueueCancelFailed", { ns: "directorNext" }),
+      });
+    },
+  });
+
+  const proseReviewMutation = useMutation({
+    mutationFn: async (impacts: BookEditWrittenChapterImpact[]) => {
+      const response = await prepareBookEditProseReviewApi(novelId, impacts);
+      if (!response.success || !response.data) {
+        throw new Error(response.error || uiI18n.t("bookEditProseReviewFailed", { ns: "directorNext" }));
+      }
+      return response.data.items;
+    },
+    onSuccess: items => {
+      if (items.length === 0) {
+        setFeedbackBanner({
+          kind: "error",
+          text: uiI18n.t("bookEditProseReviewEmpty", { ns: "directorNext" }),
+        });
+        return;
+      }
+      onClose();
+      onStartProseReview?.(items);
+    },
+    onError: error => {
+      setFeedbackBanner({
+        kind: "error",
+        text: error instanceof Error ? error.message : uiI18n.t("bookEditProseReviewFailed", { ns: "directorNext" }),
       });
     },
   });
@@ -347,6 +431,82 @@ export function BookEditAgentDrawer({
           ) : null}
         </section>
 
+        {/* Safe-boundary deferred queue bar */}
+        {queuedBatches.length > 0 ? (
+          <section className="shrink-0 border-b border-border/50 bg-amber-500/[0.05] px-5 py-2 text-xs">
+            <button
+              type="button"
+              className="flex w-full items-center justify-between gap-2 text-left font-medium text-foreground"
+              onClick={() => setQueueOpen(prev => !prev)}
+            >
+              <span className="flex items-center gap-1.5">
+                {queueOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                <Clock className="size-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                {uiI18n.t("bookEditQueueHeader", {
+                  ns: "directorNext",
+                  pending: pendingQueueCount,
+                  total: queuedBatches.length,
+                })}
+              </span>
+              <span className="text-[11px] font-normal text-muted-foreground">
+                {uiI18n.t("bookEditQueueHint", { ns: "directorNext" })}
+              </span>
+            </button>
+            {queueOpen ? (
+              <ul className="mt-2 max-h-40 divide-y divide-border/40 overflow-y-auto">
+                {queuedBatches.map(batch => (
+                  <li key={batch.id} className="flex items-start justify-between gap-2 py-1.5 first:pt-0 last:pb-0">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            batch.status === "queued"
+                              ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                              : batch.status === "applied"
+                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                : batch.status === "failed"
+                                  ? "bg-destructive/15 text-destructive"
+                                  : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {uiI18n.t(
+                            batch.status === "queued"
+                              ? "bookEditQueueStatusQueued"
+                              : batch.status === "applied"
+                                ? "bookEditQueueStatusApplied"
+                                : batch.status === "failed"
+                                  ? "bookEditQueueStatusFailed"
+                                  : "bookEditQueueStatusCancelled",
+                            { ns: "directorNext" },
+                          )}
+                        </span>
+                        <span className="truncate font-medium text-foreground">
+                          {batch.summary}（{batch.operations.length}）
+                        </span>
+                      </div>
+                      {batch.error ? (
+                        <p className="text-[11px] text-destructive">{batch.error}</p>
+                      ) : null}
+                    </div>
+                    {batch.status === "queued" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 shrink-0 px-2 text-[11px] text-muted-foreground hover:text-destructive"
+                        disabled={cancelQueueMutation.isPending}
+                        onClick={() => cancelQueueMutation.mutate(batch.id)}
+                      >
+                        {uiI18n.t("bookEditQueueCancel", { ns: "directorNext" })}
+                      </Button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+        ) : null}
+
         {feedbackBanner ? (
           <div
             role="status"
@@ -441,8 +601,12 @@ export function BookEditAgentDrawer({
                       plan={turn.plan}
                       editBlockedReason={state?.editBlockedReason ?? null}
                       applying={applyMutation.isPending}
-                      onApply={(targetTurnId, operationIds) => applyMutation.mutate({ turnId: targetTurnId, operationIds })}
+                      preparingProseReview={proseReviewMutation.isPending}
+                      onApply={(targetTurnId, operationIds, mode) =>
+                        applyMutation.mutate({ turnId: targetTurnId, operationIds, mode })
+                      }
                       onInspectChapter={onInspectChapter ? (chapterId) => { onClose(); onInspectChapter(chapterId); } : undefined}
+                      onStartProseReview={onStartProseReview ? (impacts) => proseReviewMutation.mutate(impacts) : undefined}
                     />
                   ) : null}
                 </div>

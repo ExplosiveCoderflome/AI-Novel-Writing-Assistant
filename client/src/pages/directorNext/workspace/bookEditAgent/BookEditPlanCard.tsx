@@ -1,6 +1,10 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, Check, Compass, ExternalLink } from "lucide-react";
-import type { BookEditOperation, BookEditPlan } from "@ai-novel/shared/types/director/bookEditAgent";
+import { AlertTriangle, Check, Clock, Compass, ExternalLink, FileEdit } from "lucide-react";
+import type {
+  BookEditOperation,
+  BookEditPlan,
+  BookEditWrittenChapterImpact,
+} from "@ai-novel/shared/types/director/bookEditAgent";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { Button } from "@/components/ui/button";
 
@@ -26,6 +30,11 @@ function operationHeading(op: BookEditOperation): { badge: string; title: string
         badge: uiI18n.t("bookEditBadgeChapterPlan", { ns: "directorNext" }),
         title: `第 ${op.chapterOrder} 章 ${op.chapterTitle} · ${op.label}`,
       };
+    case "world":
+      return {
+        badge: uiI18n.t("bookEditBadgeWorld", { ns: "directorNext" }),
+        title: `${op.worldName} · ${op.label}`,
+      };
     case "steering_directive":
       return {
         badge: uiI18n.t("bookEditBadgeDirective", { ns: "directorNext" }),
@@ -41,15 +50,19 @@ export function BookEditPlanCard({
   plan,
   editBlockedReason,
   applying,
+  preparingProseReview,
   onApply,
   onInspectChapter,
+  onStartProseReview,
 }: {
   turnId: string;
   plan: BookEditPlan;
   editBlockedReason: string | null;
   applying: boolean;
-  onApply: (turnId: string, operationIds: string[]) => void;
+  preparingProseReview?: boolean;
+  onApply: (turnId: string, operationIds: string[], mode: "immediate" | "queue_if_busy") => void;
   onInspectChapter?: (chapterId: string) => void;
+  onStartProseReview?: (impacts: BookEditWrittenChapterImpact[]) => void;
 }) {
   useUiTranslation("directorNext");
   const appliedSet = useMemo(() => new Set(plan.appliedOperationIds), [plan.appliedOperationIds]);
@@ -146,19 +159,30 @@ export function BookEditPlanCard({
             <div className="space-y-2 border-t border-border/45 pt-3">
               {hasBlockedStructuralSelection && editBlockedReason ? (
                 <p className="text-xs leading-5 text-amber-700 dark:text-amber-300">
-                  {editBlockedReason} {uiI18n.t("bookEditBlockedDirectiveTip", { ns: "directorNext" })}
+                  {editBlockedReason} {uiI18n.t("bookEditBlockedQueueTip", { ns: "directorNext" })}
                 </p>
               ) : null}
               <div className="flex items-center justify-end gap-2">
                 <Button
                   type="button"
                   size="sm"
-                  disabled={applying || checkedOps.length === 0 || hasBlockedStructuralSelection}
-                  onClick={() => onApply(turnId, checkedOps.map(op => op.id))}
+                  disabled={applying || checkedOps.length === 0}
+                  onClick={() =>
+                    onApply(
+                      turnId,
+                      checkedOps.map(op => op.id),
+                      hasBlockedStructuralSelection ? "queue_if_busy" : "immediate",
+                    )
+                  }
                 >
+                  {hasBlockedStructuralSelection ? (
+                    <Clock className="mr-1.5 size-3.5 shrink-0" aria-hidden="true" />
+                  ) : null}
                   {applying
                     ? uiI18n.t("bookEditApplying", { ns: "directorNext" })
-                    : uiI18n.t("bookEditApplySelected", { ns: "directorNext", count: checkedOps.length })}
+                    : hasBlockedStructuralSelection
+                      ? uiI18n.t("bookEditQueueSelected", { ns: "directorNext", count: checkedOps.length })
+                      : uiI18n.t("bookEditApplySelected", { ns: "directorNext", count: checkedOps.length })}
                 </Button>
               </div>
             </div>
@@ -168,14 +192,31 @@ export function BookEditPlanCard({
 
       {hasImpacts ? (
         <section className="space-y-2.5 rounded-lg border-l-2 border-amber-500/70 bg-amber-500/[0.07] px-4 py-3 text-xs text-amber-950 dark:text-amber-100">
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-1.5 text-[13px] font-medium">
-              <AlertTriangle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-              <span>{uiI18n.t("bookEditWrittenImpactTitle", { ns: "directorNext" })}</span>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5 text-[13px] font-medium">
+                <AlertTriangle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                <span>{uiI18n.t("bookEditWrittenImpactTitle", { ns: "directorNext" })}</span>
+              </div>
+              <p className="leading-5 text-amber-900/75 dark:text-amber-200/80">
+                {uiI18n.t("bookEditWrittenImpactDesc", { ns: "directorNext" })}
+              </p>
             </div>
-            <p className="leading-5 text-amber-900/75 dark:text-amber-200/80">
-              {uiI18n.t("bookEditWrittenImpactDesc", { ns: "directorNext" })}
-            </p>
+            {onStartProseReview ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={Boolean(preparingProseReview)}
+                className="h-7 shrink-0 border-amber-500/40 bg-background/80 px-2.5 text-xs text-foreground hover:bg-amber-500/15"
+                onClick={() => onStartProseReview(plan.writtenChapterImpacts)}
+              >
+                <FileEdit className="mr-1.5 size-3 shrink-0" aria-hidden="true" />
+                {preparingProseReview
+                  ? uiI18n.t("bookEditPreparingProseReview", { ns: "directorNext" })
+                  : uiI18n.t("bookEditStartProseReview", { ns: "directorNext" })}
+              </Button>
+            ) : null}
           </div>
           <ul className="divide-y divide-amber-500/15">
             {plan.writtenChapterImpacts.map(impact => (

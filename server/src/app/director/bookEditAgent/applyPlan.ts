@@ -1,8 +1,10 @@
 import type { Prisma } from "@prisma/client";
-import type {
-  ApplyBookEditPlanResult,
-  BookEditOperation,
-  BookEditPlan,
+import {
+  bookEditPlanSchema,
+  type ApplyBookEditPlanResult,
+  type BookEditOperation,
+  type BookEditPlan,
+  type QueuedBookEditBatch,
 } from "@ai-novel/shared/types/director/bookEditAgent";
 import type { VolumePlanDocument } from "@ai-novel/shared/types/novel";
 import { ragConfig } from "../../../config/rag";
@@ -10,12 +12,19 @@ import { prisma } from "../../../db/prisma";
 import { withSqliteRetry } from "../../../db/sqliteRetry";
 import { novelEventBus } from "../../../events/publisher";
 import { AppError } from "../../../middleware/errorHandler";
+import { characterRenameBoundary } from "../../../modules/novel/characters/renaming";
 import { assertOutlineWorkspaceWrite } from "../../../modules/planning/outline/constraints";
 import { BookContractService } from "../../../services/novel/BookContractService";
 import { lockNovelForCharacterEdit, readCharacterEditBoundary } from "../../../services/novel/characters/characterEditBoundary";
 import { normalizeVolumeWorkspaceDocument } from "../../../services/novel/volume/volumeWorkspaceDocument";
 import { getActiveVersionRow, syncVolumeArc } from "../../../services/novel/volume/volumeWorkspacePersistence";
+import { buildWorldBindingSupport, normalizeWorldStructuredData } from "../../../services/world/worldStructure";
 import { DIRECTOR_PLANNED_VOLUME_STATUSES } from "../planning";
+import {
+  drainQueuedBookEditsWithExecutor,
+  enqueueBookEditBatch,
+  readQueuedBookEditBatches,
+} from "./deferredQueue";
 import {
   addBookSteeringDirective,
   readBookSteeringDirectives,
@@ -26,6 +35,7 @@ type BookContractOp = Extract<BookEditOperation, { targetType: "book_contract" }
 type CharacterOp = Extract<BookEditOperation, { targetType: "character" }>;
 type VolumeOp = Extract<BookEditOperation, { targetType: "volume" }>;
 type ChapterPlanOp = Extract<BookEditOperation, { targetType: "chapter_plan" }>;
+type WorldOp = Extract<BookEditOperation, { targetType: "world" }>;
 type DirectiveOp = Extract<BookEditOperation, { targetType: "steering_directive" }>;
 
 const bookContractService = new BookContractService();
@@ -293,14 +303,191 @@ async function applyChapterPlanOps(
   }
 }
 
+async function applyWorldOps(
+  novelId: string,
+  ops: WorldOp[],
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  if (ops.length === 0) return;
+  const worldId = ops[0].worldId;
+  const row = await tx.novelWorld.findFirst({
+    where: { id: worldId, novelId },
+  });
+  if (!row) {
+    throw new AppError("当前作品尚未绑定世界观档案，无法应用世界观修改。", 409);
+  }
+  const structured = normalizeWorldStructuredData(row.structuredDataJson);
+  let nextTitle = row.title ?? "";
+  let nextCoverSummary = row.coverSummary ?? "";
+
+  for (const op of ops) {
+    if (op.worldId !== row.id) {
+      throw new AppError("世界观档案已切换，请重新生成修改方案后再应用。", 409);
+    }
+    const currentValue = (() => {
+      switch (op.field) {
+        case "title":
+          return row.title ?? "";
+        case "summary":
+          return structured.profile.summary || row.coverSummary || "";
+        case "identity":
+          return structured.profile.identity || "";
+        case "tone":
+          return structured.profile.tone || "";
+        case "coreConflict":
+          return structured.profile.coreConflict || "";
+        case "rulesSummary":
+          return structured.rules.summary || "";
+      }
+    })();
+    if (currentValue.trim() !== op.before.trim()) {
+      throw new AppError(`世界观「${op.label}」在生成方案后已变化，请重新生成方案后再应用。`, 409);
+    }
+    const nextVal = op.after.trim();
+    switch (op.field) {
+      case "title":
+        nextTitle = nextVal;
+        break;
+      case "summary":
+        structured.profile.summary = nextVal;
+        nextCoverSummary = nextVal;
+        break;
+      case "identity":
+        structured.profile.identity = nextVal;
+        break;
+      case "tone":
+        structured.profile.tone = nextVal;
+        break;
+      case "coreConflict":
+        structured.profile.coreConflict = nextVal;
+        break;
+      case "rulesSummary":
+        structured.rules.summary = nextVal;
+        break;
+    }
+  }
+
+  const bindingSupport = buildWorldBindingSupport(structured);
+  const updated = await tx.novelWorld.updateMany({
+    where: { id: row.id, novelId, updatedAt: row.updatedAt },
+    data: {
+      title: nextTitle || row.title,
+      coverSummary: nextCoverSummary || null,
+      structuredDataJson: JSON.stringify(structured),
+      bindingContractJson: JSON.stringify(bindingSupport),
+      storySliceDigest: null,
+    },
+  });
+  if (updated.count !== 1) {
+    throw new AppError("世界观档案保存冲突，请重试。", 409);
+  }
+}
+
+async function assertStepBoundarySafe(tx: Prisma.TransactionClient, novelId: string): Promise<void> {
+  const renameReason = await characterRenameBoundary(tx, novelId);
+  if (renameReason) throw new AppError(renameReason, 409);
+  const otherJob = await tx.generationJob.findFirst({
+    where: { novelId, OR: [{ pendingManualRecovery: true }, { status: { in: ["queued", "running"] } }] },
+    select: { id: true },
+  });
+  if (otherJob) throw new AppError("当前有正在执行的正文任务，将在下次安全边界重试。", 409);
+  const sideEffects = await tx.novelSideEffectJob.findFirst({
+    where: {
+      novelId,
+      status: { in: ["pending", "running"] },
+      jobType: {
+        in: [
+          "chapter.manualSync",
+          "chapter.timelineFinalization",
+          "character.volumeRebuild",
+          "character.postDraftEnrichment",
+          "character.v2DeferredEnrichment",
+          "payoff.bookContractSync",
+        ],
+      },
+    },
+    select: { id: true },
+  });
+  if (sideEffects) throw new AppError("本书资料仍在后台同步，将在下次安全边界重试。", 409);
+}
+
+async function applyStructuralOperationSet(params: {
+  novelId: string;
+  contractOps: BookContractOp[];
+  characterOps: CharacterOp[];
+  volumeOps: VolumeOp[];
+  chapterPlanOps: ChapterPlanOp[];
+  worldOps: WorldOp[];
+  allowActiveRunStepBoundary?: boolean;
+}): Promise<string[]> {
+  const { novelId, contractOps, characterOps, volumeOps, chapterPlanOps, worldOps, allowActiveRunStepBoundary } = params;
+  let touchedCharacterIds: string[] = [];
+
+  if (characterOps.length > 0 || volumeOps.length > 0 || chapterPlanOps.length > 0 || worldOps.length > 0) {
+    touchedCharacterIds = await withSqliteRetry(() => prisma.$transaction(async tx => {
+      await lockNovelForCharacterEdit(tx, novelId);
+      if (allowActiveRunStepBoundary) {
+        await assertStepBoundarySafe(tx, novelId);
+      } else {
+        const boundary = await readCharacterEditBoundary(tx, novelId, true);
+        if (boundary.reason) {
+          throw new AppError(boundary.reason, 409);
+        }
+      }
+      const charIds = await applyCharacterOps(novelId, characterOps, tx);
+      await applyVolumeOps(novelId, volumeOps, tx);
+      await applyChapterPlanOps(novelId, chapterPlanOps, tx);
+      await applyWorldOps(novelId, worldOps, tx);
+      return charIds;
+    }, { isolationLevel: "Serializable" }), { label: "director.book_edit_agent.apply" });
+  }
+
+  if (contractOps.length > 0) {
+    await applyBookContractOps(novelId, contractOps);
+  }
+
+  for (const characterId of touchedCharacterIds) {
+    await novelEventBus.emit({ type: "character:changed", payload: { novelId, characterId } });
+  }
+
+  return touchedCharacterIds;
+}
+
+async function markTurnOperationsApplied(novelId: string, turnId: string, appliedIds: string[]): Promise<void> {
+  if (appliedIds.length === 0) return;
+  const scopeKey = JSON.stringify(["director-book-edit", novelId]);
+  const turn = await prisma.agentConversationTurn.findFirst({
+    where: { id: turnId, scopeKey, status: "completed" },
+    select: { resultPayloadJson: true },
+  });
+  if (!turn?.resultPayloadJson) return;
+  try {
+    const parsed = bookEditPlanSchema.safeParse(JSON.parse(turn.resultPayloadJson));
+    if (!parsed.success) return;
+    const nextApplied = Array.from(new Set([...parsed.data.appliedOperationIds, ...appliedIds]));
+    const nextPlan: BookEditPlan = {
+      ...parsed.data,
+      appliedOperationIds: nextApplied,
+      status: nextApplied.length >= parsed.data.operations.length ? "applied" : "partially_applied",
+    };
+    await prisma.agentConversationTurn.updateMany({
+      where: { id: turnId, scopeKey, status: "completed" },
+      data: { resultPayloadJson: JSON.stringify(nextPlan) },
+    });
+  } catch {
+    // Best-effort plan status mirror after queued batch drain.
+  }
+}
+
 export async function executeBookEditOperations(params: {
   novelId: string;
   turnId: string;
   scopeKey: string;
   plan: BookEditPlan;
   operationIds: string[];
+  mode?: "immediate" | "queue_if_busy";
 }): Promise<ApplyBookEditPlanResult> {
-  const { novelId, turnId, scopeKey, plan, operationIds } = params;
+  const { novelId, turnId, scopeKey, plan, operationIds, mode = "immediate" } = params;
   const alreadyApplied = new Set(plan.appliedOperationIds);
   const selectedOps: BookEditOperation[] = [];
   const skippedIds: string[] = [];
@@ -318,12 +505,18 @@ export async function executeBookEditOperations(params: {
   }
 
   if (selectedOps.length === 0) {
-    const directives = await readBookSteeringDirectives(novelId);
+    const [directives, queuedBatches] = await Promise.all([
+      readBookSteeringDirectives(novelId),
+      readQueuedBookEditBatches(novelId),
+    ]);
     return {
       appliedIds: [],
       skippedIds,
+      queuedIds: [],
+      queuedBatch: null,
       warnings: ["所选修改项此前已应用。"],
       directives,
+      queuedBatches,
       plan,
     };
   }
@@ -332,38 +525,53 @@ export async function executeBookEditOperations(params: {
   const characterOps = selectedOps.filter((op): op is CharacterOp => op.targetType === "character");
   const volumeOps = selectedOps.filter((op): op is VolumeOp => op.targetType === "volume");
   const chapterPlanOps = selectedOps.filter((op): op is ChapterPlanOp => op.targetType === "chapter_plan");
+  const worldOps = selectedOps.filter((op): op is WorldOp => op.targetType === "world");
   const directiveOps = selectedOps.filter((op): op is DirectiveOp => op.targetType === "steering_directive");
 
-  const hasStructuralOps = contractOps.length > 0 || characterOps.length > 0 || volumeOps.length > 0 || chapterPlanOps.length > 0;
-  if (hasStructuralOps) {
+  const structuralOps: BookEditOperation[] = [
+    ...contractOps,
+    ...characterOps,
+    ...volumeOps,
+    ...chapterPlanOps,
+    ...worldOps,
+  ];
+
+  const warnings: string[] = [];
+  const appliedIds: string[] = [];
+  const queuedIds: string[] = [];
+  let queuedBatch: QueuedBookEditBatch | null = null;
+  let queuedBatches = await readQueuedBookEditBatches(novelId);
+
+  if (structuralOps.length > 0) {
     const boundary = await readCharacterEditBoundary(prisma, novelId, false);
     if (boundary.reason) {
-      throw new AppError(
-        `${boundary.reason}（如包含“后续创作纠偏指令”，可先单独勾选该指令立即生效。）`,
-        409,
-      );
-    }
-  }
-
-  let touchedCharacterIds: string[] = [];
-  const warnings: string[] = [];
-
-  if (characterOps.length > 0 || volumeOps.length > 0 || chapterPlanOps.length > 0) {
-    touchedCharacterIds = await withSqliteRetry(() => prisma.$transaction(async tx => {
-      await lockNovelForCharacterEdit(tx, novelId);
-      const boundary = await readCharacterEditBoundary(tx, novelId, true);
-      if (boundary.reason) {
-        throw new AppError(boundary.reason, 409);
+      if (mode === "queue_if_busy") {
+        const queued = await enqueueBookEditBatch(novelId, {
+          turnId,
+          summary: plan.summary,
+          operations: structuralOps,
+        });
+        queuedBatch = queued.batch;
+        queuedBatches = queued.batches;
+        queuedIds.push(...structuralOps.map(op => op.id));
+        warnings.push("当前自动导演正在执行步骤，所选结构修改已加入安全边界队列，将在本步完成后自动生效。");
+      } else {
+        throw new AppError(
+          `${boundary.reason}（可选择“加入安全边界队列”在本步完成后自动生效，或先单独勾选“后续创作纠偏指令”立即生效。）`,
+          409,
+        );
       }
-      const charIds = await applyCharacterOps(novelId, characterOps, tx);
-      await applyVolumeOps(novelId, volumeOps, tx);
-      await applyChapterPlanOps(novelId, chapterPlanOps, tx);
-      return charIds;
-    }, { isolationLevel: "Serializable" }), { label: "director.book_edit_agent.apply" });
-  }
-
-  if (contractOps.length > 0) {
-    await applyBookContractOps(novelId, contractOps);
+    } else {
+      await applyStructuralOperationSet({
+        novelId,
+        contractOps,
+        characterOps,
+        volumeOps,
+        chapterPlanOps,
+        worldOps,
+      });
+      appliedIds.push(...structuralOps.map(op => op.id));
+    }
   }
 
   let directives = await readBookSteeringDirectives(novelId);
@@ -376,37 +584,71 @@ export async function executeBookEditOperations(params: {
         sourceTurnId: turnId,
       });
       directives = added.directives;
+      appliedIds.push(op.id);
     } else if (op.action === "remove" && op.directiveId) {
       try {
         directives = await removeBookSteeringDirective(novelId, op.directiveId);
       } catch {
         warnings.push(`纠偏指令「${op.title}」此前已移除。`);
       }
+      appliedIds.push(op.id);
     }
   }
 
-  for (const characterId of touchedCharacterIds) {
-    await novelEventBus.emit({ type: "character:changed", payload: { novelId, characterId } });
-  }
-
-  const appliedIds = selectedOps.map(op => op.id);
   const nextApplied = Array.from(new Set([...plan.appliedOperationIds, ...appliedIds]));
   const nextPlan: BookEditPlan = {
     ...plan,
     appliedOperationIds: nextApplied,
-    status: nextApplied.length >= plan.operations.length ? "applied" : "partially_applied",
+    status: nextApplied.length >= plan.operations.length
+      ? "applied"
+      : nextApplied.length > 0
+        ? "partially_applied"
+        : plan.status,
   };
 
-  await prisma.agentConversationTurn.updateMany({
-    where: { id: turnId, scopeKey, status: "completed" },
-    data: { resultPayloadJson: JSON.stringify(nextPlan) },
-  });
+  if (appliedIds.length > 0) {
+    await prisma.agentConversationTurn.updateMany({
+      where: { id: turnId, scopeKey, status: "completed" },
+      data: { resultPayloadJson: JSON.stringify(nextPlan) },
+    });
+  }
 
   return {
     appliedIds,
     skippedIds,
+    queuedIds,
+    queuedBatch,
     warnings,
     directives,
+    queuedBatches,
     plan: nextPlan,
   };
+}
+
+export async function drainQueuedBookEdits(
+  novelId: string,
+  options?: { allowActiveRunStepBoundary?: boolean },
+): Promise<{
+  appliedBatchIds: string[];
+  failedBatchIds: string[];
+  batches: QueuedBookEditBatch[];
+}> {
+  return drainQueuedBookEditsWithExecutor(novelId, async batch => {
+    const contractOps = batch.operations.filter((op): op is BookContractOp => op.targetType === "book_contract");
+    const characterOps = batch.operations.filter((op): op is CharacterOp => op.targetType === "character");
+    const volumeOps = batch.operations.filter((op): op is VolumeOp => op.targetType === "volume");
+    const chapterPlanOps = batch.operations.filter((op): op is ChapterPlanOp => op.targetType === "chapter_plan");
+    const worldOps = batch.operations.filter((op): op is WorldOp => op.targetType === "world");
+
+    await applyStructuralOperationSet({
+      novelId,
+      contractOps,
+      characterOps,
+      volumeOps,
+      chapterPlanOps,
+      worldOps,
+      allowActiveRunStepBoundary: options?.allowActiveRunStepBoundary,
+    });
+    await markTurnOperationsApplied(novelId, batch.turnId, batch.operations.map(op => op.id));
+  });
 }

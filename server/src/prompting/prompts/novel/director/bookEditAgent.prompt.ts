@@ -5,6 +5,7 @@ import {
   BOOK_EDIT_CHARACTER_FIELDS,
   BOOK_EDIT_CONTRACT_FIELDS,
   BOOK_EDIT_VOLUME_FIELDS,
+  BOOK_EDIT_WORLD_FIELDS,
   BOOK_STEERING_SCOPES,
 } from "@ai-novel/shared/types/director/bookEditAgent";
 import type { PromptAsset } from "../../../core/promptTypes";
@@ -34,6 +35,13 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     targetType: z.literal("chapter_plan"),
     planId: z.string().trim().min(1).max(160),
     field: z.enum(BOOK_EDIT_CHAPTER_PLAN_FIELDS),
+    after: z.string().trim().max(12000),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
+    targetType: z.literal("world"),
+    worldId: z.string().trim().min(1).max(160),
+    field: z.enum(BOOK_EDIT_WORLD_FIELDS),
     after: z.string().trim().max(12000),
     reason: z.string().trim().min(1).max(600),
   }),
@@ -101,6 +109,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "   - character: updates a character's profile fields (never rename a character here; if the author wants to rename a character, explain in replyText that they should use the character's Rename action).",
         "   - volume: updates volume outline fields (title, summary, mainPromise, escalationMode, protagonistChange, climax, nextVolumeHook).",
         "   - chapter_plan: updates ONLY unwritten chapter plans (marked editable / no written prose). Never emit chapter_plan operations for already-written chapters.",
+        "   - world: updates the book's world setting fields (title, summary, identity, tone, coreConflict, rulesSummary) using worldId from the snapshot.",
         "   - steering_directive: adds or removes a persistent writing/planning rule that automatically guides all upcoming chapter planning and prose drafting (e.g., faster pacing, sharper antagonist dialogue, tone adjustments).",
         "5. Protected prose rule: never silently overwrite written chapters. If an upstream change (e.g., character goal or volume climax) may contradict already-written chapters, list those chapterIds in writtenChapterImpacts with a concise reason so the author can inspect them.",
         "6. If the author is only asking a question, brainstorming, or requesting an action handled elsewhere (like renaming), return operations: [] and answer helpfully in replyText without mentioning empty JSON arrays.",
@@ -119,6 +128,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "   - character：修改角色档案字段（不得在此修改角色姓名；如作者要求改名，请在 replyText 中直接指引去角色详情页使用「修改姓名」功能）。",
         "   - volume：修改分卷大纲字段（title、summary、mainPromise、escalationMode、protagonistChange、climax、nextVolumeHook）。",
         "   - chapter_plan：仅允许修改尚未写出正文的章节大纲与任务单（快照中标明未写、可改的计划项）。严禁对已写出正文的章节输出 chapter_plan 修改。",
+        "   - world：修改本书世界观设定字段（title、summary、identity、tone、coreConflict、rulesSummary，对应世界名称、世界总览、世界定位、世界基调、核心矛盾、运行规则与力量体系）。",
         "   - steering_directive：新增（action: add）或移除（action: remove）一条持久化「后续创作要求 / 导演纠偏指令」，后续排章细化与正文写作会自动遵守（适合节奏调整、文风要求、角色语气、规避套路等长期指令）。",
         "5. 已写正文保护原则：绝不静默覆盖已写正文。如果上游设定改动（如角色目标、分卷高潮、改名等）会影响已写章节的一致性，请把受影响的已写章节 ID 填入 writtenChapterImpacts 并用自然中文说明需要核对的地方。",
         "6. 如果作者只是提问、诊断问题、讨论思路，或所提操作需要到其他入口完成（如角色改名），则无需改动资料（operations 返回 []），在 replyText 里直接给出清晰建议即可，不要向作者解释 JSON 结构。",

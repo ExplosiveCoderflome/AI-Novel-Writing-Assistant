@@ -1,5 +1,19 @@
 export { bookEditAgentRouter } from "./router";
 export { BookEditAgentService, bookEditAgentService, bookEditScopeKey } from "./service";
+export { drainQueuedBookEdits } from "./applyPlan";
+export {
+  readQueuedBookEditBatches,
+  saveQueuedBookEditBatches,
+  enqueueBookEditBatch,
+  cancelQueuedBookEditBatch,
+  drainQueuedBookEditsWithExecutor,
+  BOOK_EDIT_QUEUE_ARTIFACT_TYPE,
+  BOOK_EDIT_QUEUE_SCOPE,
+} from "./deferredQueue";
+export {
+  extractProseReviewItemsFromChapters,
+  prepareWrittenChapterProseReview,
+} from "./proseReviewHandoff";
 export {
   readBookSteeringDirectives,
   saveBookSteeringDirectives,

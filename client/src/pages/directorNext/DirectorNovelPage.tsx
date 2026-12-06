@@ -24,6 +24,7 @@ import { BookEditAgentDrawer } from "./workspace/bookEditAgent";
 import {FinalReviewDialog} from "./workspace/finalReview/FinalReviewDialog";
 import NovelBookDeliveryActions from "@/pages/novels/components/NovelBookDeliveryActions";
 import type { CharacterProfileImpactSuggestion } from "@ai-novel/shared/types/director/characterProfileImpact";
+import type { BookEditProseReviewItem } from "@ai-novel/shared/types/director/bookEditAgent";
 
 type ProseImpactReview = {
   key: string;
@@ -78,6 +79,17 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       before: paragraph.before,
       reason: suggestion.reason,
     })));
+    setProseImpactQueue(queue);
+    setEditingChapterId(queue[0]?.chapterId ?? null);
+  };
+  const openBookEditProseReview = (items: BookEditProseReviewItem[]) => {
+    const queue: ProseImpactReview[] = items.map(item => ({
+      key: item.key,
+      chapterId: item.chapterId,
+      paragraph: item.paragraph,
+      before: item.before,
+      reason: item.reason,
+    }));
     setProseImpactQueue(queue);
     setEditingChapterId(queue[0]?.chapterId ?? null);
   };
@@ -160,7 +172,9 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           key: proseImpactQueue[0].key,
           paragraph: proseImpactQueue[0].paragraph,
           before: proseImpactQueue[0].before,
-          instruction: `请核对角色资料变化对本段正文的影响。${proseImpactQueue[0].reason}。只处理第 ${proseImpactQueue[0].paragraph} 段，保留未涉及事实、叙事顺序和其他段落。`,
+          instruction: proseImpactQueue[0].key.startsWith("book-edit:")
+            ? `请核对改书设定调整对本段正文的影响。${proseImpactQueue[0].reason}。只处理第 ${proseImpactQueue[0].paragraph} 段，保留未涉及事实、叙事顺序和其他段落。`
+            : `请核对角色资料变化对本段正文的影响。${proseImpactQueue[0].reason}。只处理第 ${proseImpactQueue[0].paragraph} 段，保留未涉及事实、叙事顺序和其他段落。`,
         } : null}
         onImpactApplied={advanceProseImpactReview}
         onClose={()=>setEditingChapterId(null)} onSaved={async()=>{
@@ -174,6 +188,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           open={bookEditOpen}
           onClose={() => setBookEditOpen(false)}
           onInspectChapter={openChapterEditor}
+          onStartProseReview={openBookEditProseReview}
         />
       ) : null}
     </div>

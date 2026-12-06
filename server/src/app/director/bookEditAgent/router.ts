@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import {
   applyBookEditPlanSchema,
+  prepareBookEditProseReviewSchema,
   sendBookEditMessageSchema,
 } from "@ai-novel/shared/types/director/bookEditAgent";
 import { authMiddleware } from "../../../middleware/auth";
@@ -87,6 +88,28 @@ export function bookEditAgentRouter() {
       const directiveId = nonEmpty.parse(req.params.directiveId);
       const directives = await bookEditAgentService.removeDirective(novelId, directiveId);
       res.json({ success: true, data: { directives } });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.delete("/novels/:novelId/book-edit-agent/queue/:batchId", async (req, res, next) => {
+    try {
+      const novelId = nonEmpty.parse(req.params.novelId);
+      const batchId = nonEmpty.parse(req.params.batchId);
+      const queuedBatches = await bookEditAgentService.cancelQueuedBatch(novelId, batchId);
+      res.json({ success: true, data: { queuedBatches } });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/novels/:novelId/book-edit-agent/prose-review", async (req, res, next) => {
+    try {
+      const novelId = nonEmpty.parse(req.params.novelId);
+      const body = prepareBookEditProseReviewSchema.parse(req.body);
+      const items = await bookEditAgentService.prepareProseReview(novelId, body);
+      res.json({ success: true, data: { items } });
     } catch (error) {
       next(error);
     }

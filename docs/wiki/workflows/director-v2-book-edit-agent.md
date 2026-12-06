@@ -9,7 +9,7 @@
 在新版导演（V2）工作台提供常驻的整书修改助手（**AI 改书助手**），采用「AI 结构化规划（Change Plan）+ 服务端权威差异校验 + 用户逐项确认落盘 + 持久纠偏指令自动注入」架构：
 
 - 对话记录复用 `AgentConversationStore`（`scopeKey = ["director-book-edit", novelId]`）与 `agentReplyLive` 实时流，不引入平行会话表。
-- 持久纠偏指令（`BookSteeringDirective`）以受保护的独立工件 `DirectorNextArtifact`（`type = "steering_directives"`，`scope = "book"`，`protectedUserContent = true`）按版本号追加保存，不依赖破坏性数据库迁移，也不会被导演规划步骤覆盖。
+- 持久纠偏指令（`BookSteeringDirective`）与待生效安全边界队列（`QueuedBookEditBatch`）分别以受保护的独立工件 `DirectorNextArtifact`（`type = "steering_directives"` / `type = "book_edit_queue"`，`scope = "book"`，`protectedUserContent = true`）按版本号追加保存，不依赖破坏性数据库迁移，也不会被导演规划步骤覆盖。
 
 ## 当前规则
 
@@ -21,13 +21,14 @@
 | `character` | 角色定位、性格、背景、目标、秘密、底线、口吻等档案字段 | 禁止在此改名（引导使用「修改姓名」安全流程）；走事务乐观锁、RAG 重建索引与 `character:changed` 事件。 |
 | `volume` | 分卷标题、摘要、主承诺、升级方式、成长、高潮、下卷钩子 | 走活动规划版本与 `VolumePlan` 乐观锁、`syncVolumeArc` 及派生大纲刷新。 |
 | `chapter_plan` | **仅限尚未写出正文的章节**（标题、摘要、作用、任务单、避坑要求） | 强安全守卫：凡已存在正文的章节，服务端自动阻止大纲覆写并将其降级为 `writtenChapterImpacts` 提示。 |
+| `world` | 作品绑定世界观（`NovelWorld`）的名称、概述、世界定位、基调氛围、核心冲突、核心规则 | 走 `NovelWorld` 字段级乐观校验与 `normalizeWorldStructuredData` / `buildWorldBindingSupport` 同步更新，并清除旧切片摘要触发按需刷新。 |
 | `steering_directive` | 新增或移除持久化「后续创作纠偏指令」 | 随时可独立应用、开关或删除（即使导演正在运行也不阻塞），自动注入后续章节细化与正文写作上下文。 |
 
-### 服务端权威基线与已写正文保护
+### 服务端权威基线、安全边界排队与已写正文保护
 
 - Prompt 资产 `novel.director.book_edit_agent@v1` 只输出目标 ID、`after` 与 `reason`；所有 `before` 值、实体名称与章节序号均由服务端基于实时快照（`loadBookEditSnapshot`）权威计算，过滤无效 ID 与无变化项。
-- **绝不静默覆盖已写正文**：上游设定变化影响已写章节时，仅写入 `writtenChapterImpacts`，由作者从助手卡片一键跳转至对应章节编辑页自主审阅。
-- 结构化资料修改（`book_contract`、`character`、`volume`、`chapter_plan`）执行前必须通过 `readCharacterEditBoundary` 检查，避免与活跃自动导演写章并发冲突；`steering_directive` 写入独立工件，不受写章锁阻塞。
+- **绝不静默覆盖已写正文**：上游设定变化影响已写章节时，仅写入 `writtenChapterImpacts`。作者既可单章查看，也可一键调用 `POST /book-edit-agent/prose-review` 将受影响章节转换为段落级审阅队列（优先命中影响说明中引用的关键词段落），直接送入 `DirectorChapterEditor` 逐段审阅修文。
+- **运行中安全边界自动排队（`mode: "queue_if_busy"`）**：当自动导演正在执行步骤（`readCharacterEditBoundary` 返回阻塞原因）时，用户勾选的结构化修改不再只能被 409 拒绝，而是存入 `book_edit_queue` 工件（同一批次中的 `steering_directive` 仍立即生效）。`RunExecutor` 在每个步骤完成（`step_finished`）后的 `onStepBoundary` 钩子中按 FIFO 顺序自动出队落盘，且单批失败仅记录在该批次的 `status: "failed"` 中，绝不中断自动导演主链；当工作台处于空闲/暂停/确认门时，打开改书助手也会自动补排剩余队列。
 
 ### 持久纠偏指令注入点
 

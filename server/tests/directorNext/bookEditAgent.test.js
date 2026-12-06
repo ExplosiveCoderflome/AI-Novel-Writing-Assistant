@@ -13,6 +13,15 @@ const {
   formatActiveSteeringDirectivesForPrompt,
   STEERING_DIRECTIVES_ARTIFACT_TYPE,
 } = require("../../dist/app/director/bookEditAgent/steeringDirectives");
+const {
+  enqueueBookEditBatch,
+  cancelQueuedBookEditBatch,
+  drainQueuedBookEditsWithExecutor,
+  BOOK_EDIT_QUEUE_ARTIFACT_TYPE,
+} = require("../../dist/app/director/bookEditAgent/deferredQueue");
+const {
+  extractProseReviewItemsFromChapters,
+} = require("../../dist/app/director/bookEditAgent/proseReviewHandoff");
 
 function sampleSnapshot() {
   return {
@@ -31,6 +40,18 @@ function sampleSnapshot() {
       escalationLadder: "码头 -> 商会 -> 港督",
       relationshipMainline: "主角与女法医由猜忌到同盟",
       absoluteRedLines: "不降智\n不水日常",
+    },
+    world: {
+      id: "world-1",
+      name: "霜港盐政体系",
+      fields: {
+        title: "霜港盐政体系",
+        summary: "封港令下的沿海通商口岸与盐引制度。",
+        identity: "明清海港悬疑架空",
+        tone: "冷峻克制、步步紧逼",
+        coreConflict: "朝廷海禁与地方私港的利益撕裂",
+        rulesSummary: "无盐引不得出海，私藏旧账按通匪论处。",
+      },
     },
     directives: [
       {
@@ -256,4 +277,161 @@ test("steering directives persist versioned protected artifacts and format clean
   const removed = await removeBookSteeringDirective("novel-1", added.directive.id, mockDb);
   assert.equal(removed.length, 0);
   assert.equal(rows[2].version, 3);
+});
+
+test("resolveRawOutputToBookEditPlan enriches world operations and renders world snapshot", () => {
+  const snapshot = sampleSnapshot();
+  const snapshotText = renderBookEditSnapshotText(snapshot);
+  assert.match(snapshotText, /world-1/);
+  assert.match(snapshotText, /霜港盐政体系/);
+
+  const plan = resolveRawOutputToBookEditPlan({
+    replyText: "已为你收紧世界观基调与核心规则。",
+    planSummary: "增强霜港规则压迫感",
+    operations: [
+      {
+        targetType: "world",
+        worldId: "world-1",
+        field: "rulesSummary",
+        after: "无盐引不得出海，私藏旧账连坐同船三户。",
+        reason: "提高主角藏匿账本的生死风险",
+      },
+      {
+        // Unknown worldId should be dropped
+        targetType: "world",
+        worldId: "world-999",
+        field: "tone",
+        after: "轻松日常",
+        reason: "应被过滤",
+      },
+    ],
+    writtenChapterImpacts: [],
+  }, snapshot, "turn-world");
+
+  assert.ok(plan);
+  assert.equal(plan.operations.length, 1);
+  assert.equal(plan.operations[0].targetType, "world");
+  assert.equal(plan.operations[0].worldName, "霜港盐政体系");
+  assert.equal(plan.operations[0].before, "无盐引不得出海，私藏旧账按通匪论处。");
+  assert.equal(plan.operations[0].after, "无盐引不得出海，私藏旧账连坐同船三户。");
+});
+
+test("deferredQueue enqueues, cancels, and drains queued edits in FIFO order with error isolation", async () => {
+  const rows = [];
+  const mockDb = {
+    directorNextArtifact: {
+      async findFirst({ where }) {
+        const matched = rows
+          .filter(r => r.novelId === where.novelId && r.type === where.type && r.scope === where.scope)
+          .sort((a, b) => b.version - a.version);
+        return matched[0] ?? null;
+      },
+      async create({ data }) {
+        rows.push(data);
+        return data;
+      },
+    },
+  };
+
+  const sampleOp = (id) => ({
+    id,
+    targetType: "world",
+    worldId: "world-1",
+    worldName: "霜港盐政体系",
+    field: "tone",
+    label: "基调与氛围",
+    before: "冷峻克制、步步紧逼",
+    after: "阴郁紧绷、步步杀机",
+    reason: "强化氛围",
+  });
+
+  const first = await enqueueBookEditBatch("novel-1", {
+    turnId: "turn-a",
+    summary: "第一批世界观调整",
+    operations: [sampleOp("op-1")],
+  }, mockDb);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const second = await enqueueBookEditBatch("novel-1", {
+    turnId: "turn-b",
+    summary: "第二批冲突测试",
+    operations: [sampleOp("op-2")],
+  }, mockDb);
+  const third = await enqueueBookEditBatch("novel-1", {
+    turnId: "turn-c",
+    summary: "第三批待取消",
+    operations: [sampleOp("op-3")],
+  }, mockDb);
+
+  assert.equal(rows[0].type, BOOK_EDIT_QUEUE_ARTIFACT_TYPE);
+  assert.equal(rows[0].protectedUserContent, true);
+
+  await cancelQueuedBookEditBatch("novel-1", third.batch.id, mockDb);
+
+  const executedOrder = [];
+  const drained = await drainQueuedBookEditsWithExecutor("novel-1", async batch => {
+    executedOrder.push(batch.id);
+    if (batch.id === second.batch.id) {
+      throw new Error("模拟并发保存冲突");
+    }
+  }, mockDb);
+
+  assert.deepEqual(executedOrder, [first.batch.id, second.batch.id]);
+  assert.deepEqual(drained.appliedBatchIds, [first.batch.id]);
+  assert.deepEqual(drained.failedBatchIds, [second.batch.id]);
+
+  const byId = new Map(drained.batches.map(b => [b.id, b]));
+  assert.equal(byId.get(first.batch.id).status, "applied");
+  assert.equal(byId.get(second.batch.id).status, "failed");
+  assert.match(byId.get(second.batch.id).error, /模拟并发保存冲突/);
+  assert.equal(byId.get(third.batch.id).status, "cancelled");
+});
+
+test("extractProseReviewItemsFromChapters prioritizes paragraphs matching quoted terms and falls back safely", () => {
+  const chapters = [
+    {
+      id: "ch-1",
+      order: 1,
+      title: "雨夜封条",
+      content: [
+        "封港令颁布的第三夜，码头漆黑一片。",
+        "林屿蹲在货箱后，摸出那张写着「半页真账」的旧纸。",
+        "远处传来巡防营的铜锣声。",
+        "他想起去年冬天妹妹生病时也是这样的雨夜。",
+      ].join("\n\n"),
+    },
+    {
+      id: "ch-2",
+      order: 2,
+      title: "旧账暗流",
+      content: "第一段叙述开场。\n\n第二段展开交锋。",
+    },
+  ];
+
+  const items = extractProseReviewItemsFromChapters([
+    {
+      chapterId: "ch-1",
+      chapterOrder: 1,
+      chapterTitle: "雨夜封条",
+      reason: "第 1 章提到了「半页真账」，需同步核对设定变更。",
+    },
+    {
+      chapterId: "ch-2",
+      chapterOrder: 2,
+      chapterTitle: "旧账暗流",
+      reason: "整体语气需要更果断。",
+    },
+  ], chapters);
+
+  assert.equal(items.length, 3);
+  // Chapter 1 matched paragraph #2 directly via quoted term 「半页真账」
+  assert.equal(items[0].chapterId, "ch-1");
+  assert.equal(items[0].paragraph, 2);
+  assert.match(items[0].before, /半页真账/);
+  assert.equal(items[0].key, "book-edit:ch-1:2");
+
+  // Chapter 2 had no quoted terms, so fell back to paragraphs 1 and 2
+  assert.equal(items[1].chapterId, "ch-2");
+  assert.equal(items[1].paragraph, 1);
+  assert.equal(items[2].chapterId, "ch-2");
+  assert.equal(items[2].paragraph, 2);
 });
