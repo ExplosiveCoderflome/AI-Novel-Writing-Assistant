@@ -183,6 +183,32 @@ function sampleSnapshot() {
     writtenChapters: [
       { chapterId: "ch-1", order: 1, title: "雨夜封条", wordCount: 2600 },
     ],
+    payoffs: [
+      {
+        id: "pay-1",
+        title: "半张旧粮票",
+        summary: "指向三年前失踪货船的经手人",
+        scopeType: "book",
+        currentStatus: "setup",
+        targetStartChapterOrder: 5,
+        targetEndChapterOrder: 10,
+        statusReason: null,
+      },
+    ],
+    resources: [
+      {
+        id: "res-1",
+        name: "半张粮票",
+        summary: "编号七字开头，夹在旧账册里",
+        resourceType: "clue",
+        narrativeFunction: "proof",
+        status: "hidden",
+        holderCharacterId: "char-1",
+        holderCharacterName: "林屿",
+        readerKnows: true,
+        holderKnows: true,
+      },
+    ],
   };
 }
 
@@ -795,4 +821,133 @@ test("deferredQueue keeps batches queued on retryable boundary errors and succee
   assert.deepEqual(secondDrain.deferredBatchIds, []);
   const afterSecond = new Map(secondDrain.batches.map(b => [b.id, b]));
   assert.equal(afterSecond.get(batch2.batch.id).status, "applied");
+});
+
+test("resolveRawOutputToBookEditPlan enriches ledger edits and unwritten outline structure/replan while protecting written chapters", () => {
+  const snapshot = sampleSnapshot();
+  snapshot.chapterPlans.push({
+    planId: "plan-3",
+    volumeId: "vol-1",
+    chapterOrder: 3,
+    hasWrittenProse: false,
+    linkedChapterId: "ch-3",
+    fields: {
+      title: "夜探仓场",
+      summary: "潜入三号仓查核实货。",
+      purpose: "升级冲突",
+      taskSheet: "查出假封条",
+      mustAvoid: "不要提前抓捕幕后人",
+    },
+  });
+
+  const snapshotText = renderBookEditSnapshotText(snapshot);
+  assert.match(snapshotText, /pay-1/);
+  assert.match(snapshotText, /res-1/);
+
+  const plan = resolveRawOutputToBookEditPlan({
+    replyText: "已为你更新道具与伏笔台账，并重排未写第 2–3 章大纲。",
+    planSummary: "同步粮票台账状态并重排第 2–3 章大纲",
+    operations: [
+      {
+        targetType: "payoff_ledger",
+        action: "update",
+        ledgerId: "pay-1",
+        title: "半张旧粮票",
+        summary: "票面编号七拾玖，与渡口船号互相印证",
+        scopeType: "book",
+        currentStatus: "pending_payoff",
+        targetStartChapterOrder: 6,
+        targetEndChapterOrder: 10,
+        statusReason: "第 3 章已由沈青知晓，进入待回收阶段",
+        reason: "补齐编号信息并更新回收阶段",
+      },
+      {
+        targetType: "resource_ledger",
+        action: "update",
+        resourceId: "res-1",
+        name: "半张粮票",
+        summary: "沈青已知其存在，成为两人暗中交换的筹码",
+        resourceType: "clue",
+        narrativeFunction: "proof",
+        status: "available",
+        holderCharacterId: "char-1",
+        readerKnows: true,
+        holderKnows: true,
+        reason: "同步正文事实，将隐秘状态改为已公开",
+      },
+      {
+        // Unsafe insert at order 1 (written chapter) must be rejected
+        targetType: "chapter_plan_structure",
+        action: "insert",
+        volumeId: "vol-1",
+        chapterOrder: 1,
+        title: "非法前置章",
+        summary: "不应允许",
+        purpose: "",
+        taskSheet: "",
+        mustAvoid: "",
+        reason: "保护测试",
+      },
+      {
+        // Safe insert at order 4 (after maxWrittenOrder=1)
+        targetType: "chapter_plan_structure",
+        action: "insert",
+        volumeId: "vol-1",
+        chapterOrder: 4,
+        title: "脏街换账",
+        summary: "主角赴脏街换取失踪船东线索。",
+        purpose: "引入灰色势力",
+        taskSheet: "完成与麻五的首次交易",
+        mustAvoid: "避免无代价白送情报",
+        reason: "插入脏街登场章",
+      },
+      {
+        // Unsafe replan overlapping written chapter 1 must be rejected
+        targetType: "outline_range_replan",
+        volumeId: "vol-1",
+        fromChapterOrder: 1,
+        toChapterOrder: 2,
+        chapters: [
+          { title: "篡改第1章", summary: "不应允许", purpose: "", taskSheet: "", mustAvoid: "" },
+        ],
+        reason: "保护测试",
+      },
+      {
+        // Safe replan on unwritten chapters 2-3
+        targetType: "outline_range_replan",
+        volumeId: "vol-1",
+        fromChapterOrder: 2,
+        toChapterOrder: 3,
+        chapters: [
+          { title: "旧账暗流·新版", summary: "主动约见旧船东逼出破绽。", purpose: "加速冲突", taskSheet: "", mustAvoid: "" },
+          { title: "渡口对质·新版", summary: "联手沈青在渡口拦截换单。", purpose: "形成暗盟", taskSheet: "", mustAvoid: "" },
+        ],
+        reason: "按暗盟主线重排第 2–3 章",
+      },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [],
+  }, snapshot, "turn-stage1");
+
+  assert.ok(plan);
+  assert.equal(plan.operations.length, 4);
+  assert.equal(plan.operations[0].targetType, "payoff_ledger");
+  assert.equal(plan.operations[0].currentStatus, "pending_payoff");
+  assert.match(plan.operations[0].before, /已埋设/);
+
+  assert.equal(plan.operations[1].targetType, "resource_ledger");
+  assert.equal(plan.operations[1].status, "available");
+  assert.equal(plan.operations[1].holderCharacterName, "林屿");
+  assert.match(plan.operations[1].before, /隐秘未公开/);
+
+  assert.equal(plan.operations[2].targetType, "chapter_plan_structure");
+  assert.equal(plan.operations[2].action, "insert");
+  assert.equal(plan.operations[2].chapterOrder, 4);
+
+  assert.equal(plan.operations[3].targetType, "outline_range_replan");
+  assert.equal(plan.operations[3].fromChapterOrder, 2);
+  assert.equal(plan.operations[3].toChapterOrder, 3);
+  assert.equal(plan.operations[3].chapters.length, 2);
+  assert.match(plan.operations[3].before, /第 2 章《旧账暗流》/);
+  assert.match(plan.operations[3].before, /第 3 章《夜探仓场》/);
 });

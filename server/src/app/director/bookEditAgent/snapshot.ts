@@ -19,6 +19,11 @@ import type { BookEditAgentRawOutput } from "../../../prompting/prompts/novel/di
 import { normalizeVolumeWorkspaceDocument } from "../../../services/novel/volume/volumeWorkspaceDocument";
 import { normalizeWorldStructuredData } from "../../../services/world/worldStructure";
 import { directorVolumeChapterPlanFilter } from "../planning";
+import {
+  formatPayoffLedgerBeforeSummary,
+  formatResourceLedgerBeforeSummary,
+} from "./executors/ledgerExecutors";
+import { formatOutlineRangeBeforeSummary } from "./executors/outlineRangeExecutor";
 import { readBookSteeringDirectives } from "./steeringDirectives";
 
 export interface BookEditSnapshot {
@@ -83,6 +88,28 @@ export interface BookEditSnapshot {
     order: number;
     title: string;
     wordCount: number;
+  }>;
+  payoffs?: Array<{
+    id: string;
+    title: string;
+    summary: string;
+    scopeType: "book" | "volume" | "chapter";
+    currentStatus: "setup" | "hinted" | "pending_payoff" | "paid_off" | "failed" | "overdue";
+    targetStartChapterOrder: number | null;
+    targetEndChapterOrder: number | null;
+    statusReason: string | null;
+  }>;
+  resources?: Array<{
+    id: string;
+    name: string;
+    summary: string;
+    resourceType: string;
+    narrativeFunction: string;
+    status: string;
+    holderCharacterId: string | null;
+    holderCharacterName: string | null;
+    readerKnows: boolean;
+    holderKnows: boolean;
   }>;
 }
 
@@ -215,7 +242,7 @@ export async function loadBookEditSnapshot(
   });
   if (!novel) throw new AppError("小说不存在。", 404);
 
-  const [version, directives, relationRows] = await Promise.all([
+  const [version, directives, relationRows, payoffRows, resourceRows] = await Promise.all([
     db.volumePlanVersion.findFirst({
       where: { novelId, status: "active" },
       orderBy: { version: "desc" },
@@ -229,6 +256,19 @@ export async function loadBookEditSnapshot(
         targetCharacter: { select: { name: true } },
       },
       orderBy: { updatedAt: "desc" },
+    }),
+    db.payoffLedgerItem.findMany({
+      where: { novelId },
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      take: 24,
+    }),
+    db.characterResourceLedgerItem.findMany({
+      where: { novelId },
+      include: {
+        holderCharacter: { select: { id: true, name: true } },
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      take: 24,
     }),
   ]);
 
@@ -396,6 +436,30 @@ export async function loadBookEditSnapshot(
     nextTurnPoint: rel.nextTurnPoint ?? "",
   }));
 
+  const payoffs: NonNullable<BookEditSnapshot["payoffs"]> = payoffRows.map(row => ({
+    id: row.id,
+    title: row.title,
+    summary: row.summary,
+    scopeType: row.scopeType,
+    currentStatus: row.currentStatus,
+    targetStartChapterOrder: row.targetStartChapterOrder ?? null,
+    targetEndChapterOrder: row.targetEndChapterOrder ?? null,
+    statusReason: row.statusReason ?? null,
+  }));
+
+  const resources: NonNullable<BookEditSnapshot["resources"]> = resourceRows.map(row => ({
+    id: row.id,
+    name: row.name,
+    summary: row.summary,
+    resourceType: row.resourceType,
+    narrativeFunction: row.narrativeFunction,
+    status: row.status,
+    holderCharacterId: row.holderCharacter?.id ?? row.holderCharacterId ?? null,
+    holderCharacterName: row.holderCharacter?.name ?? row.holderCharacterName ?? row.ownerName ?? null,
+    readerKnows: row.readerKnows,
+    holderKnows: row.holderKnows,
+  }));
+
   return {
     novelId,
     title: novel.title,
@@ -410,6 +474,8 @@ export async function loadBookEditSnapshot(
     volumes,
     chapterPlans,
     writtenChapters,
+    payoffs,
+    resources,
   };
 }
 
@@ -547,6 +613,24 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
     );
   }
 
+  if (snapshot.payoffs && snapshot.payoffs.length > 0) {
+    sections.push(
+      isEn ? "Foreshadowing & Payoff Ledger (editable via payoff_ledger):" : "伏笔与回收台账（可通过 payoff_ledger 新增或更新）：",
+      ...snapshot.payoffs.slice(0, 16).map(item =>
+        `- [ledgerId=${item.id}] ${item.title}：${clip(formatPayoffLedgerBeforeSummary(item), 150)}`,
+      ),
+    );
+  }
+
+  if (snapshot.resources && snapshot.resources.length > 0) {
+    sections.push(
+      isEn ? "Key Items & Resources Ledger (editable via resource_ledger):" : "关键道具与资源台账（可通过 resource_ledger 新增或更新）：",
+      ...snapshot.resources.slice(0, 16).map(item =>
+        `- [resourceId=${item.id}] ${item.name}：${clip(formatResourceLedgerBeforeSummary(item), 150)}`,
+      ),
+    );
+  }
+
   return sections.filter(Boolean).join("\n");
 }
 
@@ -558,10 +642,13 @@ export function resolveRawOutputToBookEditPlan(
 ): BookEditPlan | null {
   const charById = new Map(snapshot.characters.map(c => [c.id, c]));
   const relationById = new Map((snapshot.characterRelations ?? []).map(r => [r.id, r]));
+  const payoffById = new Map((snapshot.payoffs ?? []).map(p => [p.id, p]));
+  const resourceById = new Map((snapshot.resources ?? []).map(r => [r.id, r]));
   const volById = new Map(snapshot.volumes.map(v => [v.id, v]));
   const planById = new Map(snapshot.chapterPlans.map(p => [p.planId, p]));
   const directiveById = new Map(snapshot.directives.map(d => [d.id, d]));
   const writtenById = new Map(snapshot.writtenChapters.map(ch => [ch.chapterId, ch]));
+  const maxWrittenOrder = snapshot.writtenChapters.reduce((max, ch) => Math.max(max, ch.order), 0);
 
   const operations: BookEditOperation[] = [];
   const impactMap = new Map<string, BookEditWrittenChapterImpact>();
@@ -792,6 +879,131 @@ export function resolveRawOutputToBookEditPlan(
         dynamicLabel: op.dynamicLabel.trim() || existing?.dynamicLabel || "",
         nextTurnPoint: op.nextTurnPoint.trim() || existing?.nextTurnPoint || "",
         ...(beforeParts ? { before: beforeParts } : {}),
+        reason: op.reason,
+      });
+      continue;
+    }
+
+    if (op.targetType === "payoff_ledger") {
+      const existingById = op.ledgerId ? payoffById.get(op.ledgerId) : undefined;
+      const existingByTitle = (snapshot.payoffs ?? []).find(item => item.title.trim() === op.title.trim());
+      const existing = existingById ?? existingByTitle;
+      const action: "add" | "update" = existing ? "update" : op.action;
+      if (action === "update" && !existing) continue;
+      operations.push({
+        id,
+        targetType: "payoff_ledger",
+        action,
+        ...(existing ? { ledgerId: existing.id } : {}),
+        title: op.title.trim() || existing!.title,
+        summary: op.summary.trim() || existing?.summary || "",
+        scopeType: op.scopeType,
+        currentStatus: op.currentStatus,
+        ...(op.targetStartChapterOrder !== undefined ? { targetStartChapterOrder: op.targetStartChapterOrder } : {}),
+        ...(op.targetEndChapterOrder !== undefined ? { targetEndChapterOrder: op.targetEndChapterOrder } : {}),
+        ...(op.statusReason !== undefined ? { statusReason: op.statusReason } : {}),
+        ...(existing ? { before: formatPayoffLedgerBeforeSummary(existing) } : {}),
+        reason: op.reason,
+      });
+      continue;
+    }
+
+    if (op.targetType === "resource_ledger") {
+      const existingById = op.resourceId ? resourceById.get(op.resourceId) : undefined;
+      const existingByName = (snapshot.resources ?? []).find(item => item.name.trim() === op.name.trim());
+      const existing = existingById ?? existingByName;
+      const action: "add" | "update" = existing ? "update" : op.action;
+      if (action === "update" && !existing) continue;
+      const holder = op.holderCharacterId ? charById.get(op.holderCharacterId) : null;
+      if (op.holderCharacterId && !holder) continue;
+      operations.push({
+        id,
+        targetType: "resource_ledger",
+        action,
+        ...(existing ? { resourceId: existing.id } : {}),
+        name: op.name.trim() || existing!.name,
+        summary: op.summary.trim() || existing?.summary || "",
+        resourceType: op.resourceType,
+        narrativeFunction: op.narrativeFunction,
+        status: op.status,
+        ...(holder
+          ? { holderCharacterId: holder.id, holderCharacterName: holder.name }
+          : op.holderCharacterId === null
+            ? { holderCharacterId: null, holderCharacterName: null }
+            : {}),
+        ...(op.readerKnows !== undefined ? { readerKnows: op.readerKnows } : {}),
+        ...(op.holderKnows !== undefined ? { holderKnows: op.holderKnows } : {}),
+        ...(existing ? { before: formatResourceLedgerBeforeSummary(existing) } : {}),
+        reason: op.reason,
+      });
+      continue;
+    }
+
+    if (op.targetType === "chapter_plan_structure") {
+      const volume = volById.get(op.volumeId);
+      if (!volume) continue;
+      if (op.chapterOrder <= maxWrittenOrder) continue;
+      if (op.action === "remove") {
+        const targetPlan = op.planId
+          ? planById.get(op.planId)
+          : snapshot.chapterPlans.find(p => p.volumeId === volume.id && p.chapterOrder === op.chapterOrder);
+        if (!targetPlan || targetPlan.hasWrittenProse || targetPlan.chapterOrder <= maxWrittenOrder) continue;
+        operations.push({
+          id,
+          targetType: "chapter_plan_structure",
+          action: "remove",
+          volumeId: volume.id,
+          volumeOrder: volume.order,
+          planId: targetPlan.planId,
+          chapterOrder: targetPlan.chapterOrder,
+          title: targetPlan.fields.title || op.title || `第 ${targetPlan.chapterOrder} 章`,
+          summary: targetPlan.fields.summary,
+          purpose: targetPlan.fields.purpose,
+          taskSheet: targetPlan.fields.taskSheet,
+          mustAvoid: targetPlan.fields.mustAvoid,
+          before: targetPlan.fields.title,
+          reason: op.reason,
+        });
+      } else {
+        const title = op.title.trim();
+        if (!title) continue;
+        operations.push({
+          id,
+          targetType: "chapter_plan_structure",
+          action: "insert",
+          volumeId: volume.id,
+          volumeOrder: volume.order,
+          chapterOrder: op.chapterOrder,
+          title,
+          summary: op.summary.trim() || title,
+          purpose: op.purpose.trim(),
+          taskSheet: op.taskSheet.trim(),
+          mustAvoid: op.mustAvoid.trim(),
+          reason: op.reason,
+        });
+      }
+      continue;
+    }
+
+    if (op.targetType === "outline_range_replan") {
+      const volume = volById.get(op.volumeId);
+      if (!volume) continue;
+      if (op.fromChapterOrder <= maxWrittenOrder || op.toChapterOrder < op.fromChapterOrder) continue;
+      const inRange = snapshot.chapterPlans
+        .filter(p => p.volumeId === volume.id && p.chapterOrder >= op.fromChapterOrder && p.chapterOrder <= op.toChapterOrder)
+        .sort((a, b) => a.chapterOrder - b.chapterOrder);
+      if (inRange.length === 0 || inRange.some(p => p.hasWrittenProse)) continue;
+      operations.push({
+        id,
+        targetType: "outline_range_replan",
+        volumeId: volume.id,
+        volumeOrder: volume.order,
+        fromChapterOrder: op.fromChapterOrder,
+        toChapterOrder: op.toChapterOrder,
+        chapters: op.chapters,
+        before: formatOutlineRangeBeforeSummary(
+          inRange.map(p => ({ chapterOrder: p.chapterOrder, title: p.fields.title })),
+        ),
         reason: op.reason,
       });
       continue;
