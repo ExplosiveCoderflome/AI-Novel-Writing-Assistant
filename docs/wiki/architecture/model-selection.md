@@ -78,6 +78,12 @@ Ollama 的 OpenAI 兼容接口 `/v1/chat/completions` 在关闭思考时发送 `
 
 桌面版留空时使用原有网络路径。回环、局域网、链路本地、CGNAT 地址，以及 `localhost`、`.local`、`.internal`、`.home.arpa` 和无点号主机名直接连接，覆盖本机与局域网内的 Ollama、`host.docker.internal`、Compose 服务名等情况；其余地址走代理。厂商返回的图片 URL 下载也使用同一传输配置。模型代理不会替换进程的全局网络设置，也不用于 Qdrant、应用更新或 Web 部署。代理地址接受 HTTP、HTTPS 和 SOCKS5，地址中不保存代理账号或密码。
 
+## 编辑器模型选择与配置错误
+
+正文阅读页的按意见改写、编辑器改写候选、光标续写和工作区章节诊断都通过已注册的 `writer` 提示词调用模型。业务服务必须原样传递可选的 provider/model：未选择时保留 undefined，由工厂根据任务路由解析；显式选择时保留覆盖值。不要在调用前补写 DeepSeek，否则会把缺省值变成显式选择，跳过用户配置的路由。
+
+缺少必需 API Key、默认模型或 API URL 属于可由用户修正的配置问题。工厂使用带 uiMessage 的 400 AppError，显示厂商名称与「模型与厂商」配置入口指引；前端按当前界面语言显示。保留自定义厂商允许无 Key 访问的原有契约，不把所有无 Key 自定义连接都判为错误。
+
 ## 相关模块
 
 - `server/src/services/settings/LLMSelectionSettingsService.ts`

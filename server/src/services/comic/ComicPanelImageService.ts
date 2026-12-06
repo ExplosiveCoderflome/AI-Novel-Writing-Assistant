@@ -1,4 +1,5 @@
 import fs from "fs/promises";
+import { constants as fsConstants } from "fs";
 import path from "path";
 
 import { prisma } from "../../db/prisma";
@@ -46,6 +47,7 @@ export interface PanelImageData {
   error?: string;
   /** 本次生图实际使用的参考素材（成功生成时写入；失败/未生图时不写） */
   referenceImages?: PanelReferenceImageMeta[];
+  history?: import("../image/runtime").GeneratedImageHistoryItem[];
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -412,6 +414,11 @@ export class ComicPanelImageService {
       },
       diskPath: (ext) => path.join(comicPanelDir(panelId), `panel.${ext}`),
       publicUrl: () => panelImageUrl(panelId),
+      versioning: {
+        enabled: true,
+        maxHistory: 20,
+        archiveCurrent: (current) => this.archiveCurrentImage(panelId, current),
+      },
       cleanupOtherExts: (keepExt) => cleanOldPanelFiles(panelId, keepExt),
     };
 
@@ -482,9 +489,26 @@ export class ComicPanelImageService {
       });
   }
 
+  private async archiveCurrentImage(panelId: string, current: PanelImageData) {
+    if (current.status !== "done") return null;
+    const file = await this.getPanelImageFile(panelId);
+    if (!file) return null;
+    const version = Math.max(1, Math.round(current.version ?? 1));
+    const directory = comicPanelDir(panelId);
+    try {
+      await fs.copyFile(path.join(directory, `panel.${file.ext}`),
+        path.join(directory, `panel.v${version}.${file.ext}`), fsConstants.COPYFILE_EXCL);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    return { version, url: `${panelImageUrl(panelId)}/v${version}`,
+      prompt: current.prompt, provider: current.provider, generatedAt: current.generatedAt };
+  }
+
   /** 读取本地图片文件（供 HTTP 路由直接流式响应） */
   async getPanelImageFile(
     panelId: string,
+    version?: number,
   ): Promise<{ buffer: Buffer; ext: string } | null> {
     const dir = comicPanelDir(panelId);
     let entries: string[];
@@ -493,7 +517,9 @@ export class ComicPanelImageService {
     } catch {
       return null;
     }
-    const panelFile = entries.find((f) => /^panel\.(png|jpg|webp)$/i.test(f));
+    const pattern = version === undefined ? /^panel\.(png|jpg|webp)$/i
+      : new RegExp(`^panel\\.v${version}\\.(png|jpg|webp)$`, "i");
+    const panelFile = entries.find((f) => pattern.test(f));
     if (!panelFile) return null;
     const ext = path.extname(panelFile).replace(".", "").toLowerCase();
     const buffer = await fs.readFile(path.join(dir, panelFile));

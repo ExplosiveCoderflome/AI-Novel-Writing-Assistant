@@ -105,6 +105,7 @@ export interface PanelImageData {
   generatedAt?: string;
   error?: string;
   referenceImages?: PanelReferenceImageMeta[];
+  history?: Array<{ version: number; url?: string; generatedAt?: string }>;
 }
 
 export interface ComicExportJob {
@@ -453,6 +454,7 @@ export interface StartBatchPayload {
 export interface BatchCostEstimate {
   totalPanels: number;
   pendingPanels: number;
+  targetPanels: number;
   estimatedCentsCost: number;
   providerNote: string;
 }
@@ -477,7 +479,7 @@ export async function retryBatchJob(jobId: string, provider?: string): Promise<{
 }
 
 export async function getBatchJob(jobId: string): Promise<ComicBatchJob> {
-  const res = await apiClient.get<ApiResponse<ComicBatchJob>>(`/comic/batch-jobs/${jobId}`);
+  const res = await apiClient.get<ApiResponse<ComicBatchJob>>(`/comic/batch-jobs/${jobId}`, { errorPresentation: "inline" });
   return res.data.data!;
 }
 
@@ -486,8 +488,12 @@ export async function listBatchJobs(projectId: string): Promise<ComicBatchJob[]>
   return res.data.data!;
 }
 
-export async function estimateBatchCost(episodeId: string, provider?: string): Promise<BatchCostEstimate> {
-  const params = provider ? `?provider=${encodeURIComponent(provider)}` : "";
+export async function estimateBatchCost(episodeId: string, provider?: string, skipDone = true): Promise<BatchCostEstimate> {
+  const query = new URLSearchParams();
+  if (provider) query.set("provider", provider);
+  if (!skipDone) query.set("skipDone", "false");
+  const serialized = query.toString();
+  const params = serialized ? `?${serialized}` : "";
   const res = await apiClient.get<ApiResponse<BatchCostEstimate>>(
     `/comic/episodes/${episodeId}/batch/estimate${params}`,
   );

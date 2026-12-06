@@ -1,4 +1,17 @@
 export default {
+  "batchProgressUnknown": "Progress unknown",
+  "batchProgressUnavailable": "Unable to read progress. Images may still be generating. Check progress again before starting another generation.",
+  "batchTaskMissing": "Task record not found. Check the refreshed images before generating again.",
+  "batchCheckProgress": "Check progress again",
+  "regenerateAllPanels": "Regenerate all {{count}} panels",
+  "regenerateAllTitle": "Regenerate this episode",
+  "regenerateAllDescription": "Regenerate the episode with the current style and model. Image generation is charged again. Previous images remain available in each panel’s history.",
+  "regenerateAllCost": "{{count}} panels, approximately {{cost}} cents. Actual charges depend on your model provider.",
+  "confirmRegenerateAll": "Confirm regeneration",
+  "batchEstimateFailed": "Could not estimate the cost. Close this dialog and try again.",
+  "batchEstimating": "Estimating the episode cost…",
+  "panelImageHistory": "Image history ({{count}})",
+
   "deleteAction": "Delete",
   "generatingStatus": "Generating",
   "generationFailedRetry": "Generation failed, retry available",
