@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Discussions / 讨论区
+    url: https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/discussions
+    about: Ask questions, share ideas, and discuss with the community / 提问、想法和社区讨论
+  - name: Community forum / 社区论坛
+    url: https://community.biznovelstudio.com
+    about: Chinese community forum for experience exchange / 中文经验交流论坛
+  - name: Documentation / 文档
+    url: https://biznovelstudio.com
+    about: Read the docs first / 先看文档
+  - name: Security / 安全报告
+    url: https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/security/advisories/new
+    about: Report vulnerabilities privately — do not open a public issue / 私密报告漏洞，不要开公开 issue

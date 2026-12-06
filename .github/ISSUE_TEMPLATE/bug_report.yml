@@ -1,0 +1,73 @@
+name: Bug report / 问题报告
+description: Report a bug in AI-Novel-Writing-Assistant / 报告一个问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please fill in as much as you can — reports with version, steps, and screenshots/logs get fixed much faster.
+        感谢报告。版本、复现步骤、截图/日志越全，修得越快。安全漏洞请不要开公开 issue，见 SECURITY.md。
+  - type: input
+    id: version
+    attributes:
+      label: Version / 版本
+      description: Release version or beta commit, e.g. v0.9.0 / 发布版号或 beta 提交号
+      placeholder: v0.9.0
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / 运行方式
+      options:
+        - Windows desktop 桌面版
+        - Web / self-hosted 网页自托管
+        - Demo / staging 演示站
+        - Other 其他
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model & provider / 模型与供应商
+      description: e.g. DeepSeek / OpenAI-compatible endpoint, model name. Do NOT paste API keys. / 不要贴 API Key
+      placeholder: DeepSeek deepseek-chat
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: Step by step, from opening the app. / 从打开应用开始，一步一步写
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior / 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior / 实际结果
+      description: Include the exact error message if any. / 有报错请贴原文
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots & logs / 截图与日志
+      description: Drag screenshots here. Redact API keys and private manuscript text first. / 先脱敏，不要贴 Key 和隐私稿件
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting / 提交前确认
+      options:
+        - label: I searched existing issues and this is not a duplicate / 我搜过已有 issue，不是重复的
+          required: true
+        - label: This is not a security vulnerability (those go via Security → Report a vulnerability) / 这不是安全漏洞
+          required: true
