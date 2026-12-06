@@ -88,11 +88,14 @@ export async function generateChapterTaskSheetDetail(params: {
     detailMode: "task_sheet";
   };
   options: VolumeGenerateOptions;
+  pageContract?: {stale: boolean; approvedTaskSheet?: string};
 }): Promise<ContractResult> {
   const existingChapter = params.promptInput.targetChapter;
+  const approvedTaskSheet = params.pageContract?.approvedTaskSheet;
   const retained = retainedOutlineChapterFields(existingChapter.id);
   if (
     !params.options.forceRegenerate &&
+    !params.pageContract?.stale &&
     !params.promptInput.guidance?.trim()
     && canReuseChapterExecutionContract({
       novelId: params.promptInput.workspace.novelId,
@@ -155,12 +158,13 @@ export async function generateChapterTaskSheetDetail(params: {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     params.options.signal?.throwIfAborted();
     try {
-      const promptInput = qualityFeedback
+      const promptInput = qualityFeedback || approvedTaskSheet
         ? {
           ...params.promptInput,
           guidance: [
             params.promptInput.guidance?.trim(),
-            `上一版章节执行合同未通过质量门禁：${qualityFeedback}`,
+            approvedTaskSheet && `按作者本次采纳的任务单重新准备场景卡，原样保留该任务单：\n${approvedTaskSheet}`,
+            qualityFeedback && `上一版章节执行合同未通过质量门禁：${qualityFeedback}`,
           ].filter(Boolean).join("\n"),
         }
         : params.promptInput;
@@ -186,6 +190,7 @@ export async function generateChapterTaskSheetDetail(params: {
       });
       const purpose = retained?.purpose ?? generated.output.purpose;
       const payoffRefs = retained ? [...new Set([...retained.payoffRefs, ...generated.output.payoffRefs])] : generated.output.payoffRefs;
+      const taskSheet = approvedTaskSheet ?? generated.output.taskSheet.trim();
       const scenePlan = normalizeChapterScenePlan(
         {
           scenes: generated.output.sceneCards,
@@ -211,7 +216,7 @@ export async function generateChapterTaskSheetDetail(params: {
         targetWordCount: generated.output.targetWordCount,
         mustAvoid: generated.output.mustAvoid,
         payoffRefs,
-        taskSheet: generated.output.taskSheet,
+        taskSheet,
         sceneCards: serializeChapterScenePlan(scenePlan),
       };
       const quality = await qualityGate.evaluate(qualityCandidate, {
@@ -236,7 +241,7 @@ export async function generateChapterTaskSheetDetail(params: {
         mustAvoid: generated.output.mustAvoid.trim(),
         payoffRefs,
         // Detailed review guidance remains in the published quality report.
-        taskSheet: generated.output.taskSheet.trim(),
+        taskSheet,
         sceneCards: serializeChapterScenePlan(scenePlan),
       };
       usable = {

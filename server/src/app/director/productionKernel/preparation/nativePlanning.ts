@@ -17,6 +17,7 @@ import type { runStructuredPrompt } from "../../../../prompting/core/promptRunne
 import { readPreparationTimeline, assertPreparationTimeline, ProductionSnapshotConflictError, hashProductionContent,
   type PreparationTimelineSource, type KernelPreparationStageDependencies, type PreparationSteps, type UnitRun } from "../../../../modules/production";
 import { canonicalProductionJson, ProductionVersionConflictError, type ProductionJson } from "../../../../modules/production/common";
+import { readReplanRoute } from "../recovery/replan";
 
 interface SavedPreparation {
   outlineBinding?: OutlineBindingRef;
@@ -178,7 +179,9 @@ export function createKernelNativePlanningPreparation(deps: NativePlanningPrepar
       const assemble = () => steps.read("assembled_context", async () => {
         const assembled = await deps.assembler.assemble(unit.novelId, unit.chapterId, saved.request);
         if (assembled.novel.id !== unit.novelId || assembled.chapter.id !== unit.chapterId || assembled.chapter.order !== unit.order) throw new ProductionSnapshotConflictError();
-        return wire({ novelTitle: assembled.novel.title, chapterTitle: assembled.chapter.title, contextPackage: assembled.contextPackage });
+        const route = await readReplanRoute(deps.db, unit);
+        return wire({ novelTitle: assembled.novel.title, chapterTitle: assembled.chapter.title,
+          contextPackage: assembled.contextPackage, routeFingerprint: route?.fingerprint ?? null });
       });
       const assembled = deps.withContextReadScope
         ? await deps.withContextReadScope(run, steps, assertModelSources, saved.contextInput, assemble) : await assemble();

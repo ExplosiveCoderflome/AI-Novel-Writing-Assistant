@@ -6,11 +6,12 @@ import { loadGenerationContext, prepareChapterDetailPrompt } from "../generation
 import { buildVolumeWorkspaceDocument } from "../volumeWorkspaceDocument";
 import { assertScopeReadiness, getTargetChapter, getTargetVolume, mergeChapterDetail } from "../volumeGenerationHelpers";
 import { generateChapterTaskSheetDetail } from "../chapterDetail";
+import { readPageContractPreparation } from "../pageContract";
 
 export async function prepareChapterContractGeneration(input: {
   novelId: string; workspace: VolumePlanDocument; targetVolumeId: string; targetChapterId: string;
   options: VolumeGenerateOptions;
-  db: Pick<Prisma.TransactionClient, "novel" | "chapter" | "chapterSummary">;
+  db: Pick<Prisma.TransactionClient, "novel" | "chapter" | "chapterSummary" | "chapterArtifactSyncCheckpoint">;
   storyMacroPlanService: Pick<StoryMacroPlanService, "getPlan">;
 }) {
   const { novelId, workspace, options } = input;
@@ -24,7 +25,8 @@ export async function prepareChapterContractGeneration(input: {
   const targetChapter = getTargetChapter(targetVolume, input.targetChapterId);
   const promptInput = await prepareChapterDetailPrompt({ document, novel, workspace: { ...workspace, ...document },
     storyMacroPlan, options, targetVolume, targetChapter, detailMode: "task_sheet", db: input.db });
-  return { document, promptInput, options: { provider: options.provider, model: options.model, temperature: options.temperature,
+  const pageContract = await readPageContractPreparation(input.db, novelId, targetChapter);
+  return { document, promptInput, pageContract, options: { provider: options.provider, model: options.model, temperature: options.temperature,
     guidance: options.guidance, taskId: options.taskId, entrypoint: options.entrypoint,
     chapterTaskSheetQualityMode: options.chapterTaskSheetQualityMode, forceRegenerate: options.forceRegenerate } };
 }
@@ -37,6 +39,7 @@ export async function executePreparedChapterContractGeneration(prepared: Prepare
   const actual = { ...prepared.options, ...options };
   const generated = await generateChapterTaskSheetDetail({
     promptInput: { ...prepared.promptInput, guidance: actual.guidance, detailMode: "task_sheet" }, options: actual,
+    pageContract: prepared.pageContract,
   });
   return mergeChapterDetail({ document: prepared.document, targetVolumeId: prepared.promptInput.targetVolume.id,
     targetChapterId: prepared.promptInput.targetChapter.id, detailMode: "task_sheet", generatedDetail: generated });

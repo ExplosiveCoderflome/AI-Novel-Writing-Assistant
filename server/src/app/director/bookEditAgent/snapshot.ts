@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import type {
   BookEditChapterPlanField,
@@ -24,7 +25,7 @@ import {
   formatPayoffLedgerBeforeSummary,
   formatResourceLedgerBeforeSummary,
 } from "./executors/ledgerExecutors";
-import { formatOutlineRangeBeforeSummary } from "./executors/outlineRangeExecutor";
+import { fingerprintOutlineChapterReplacement, fingerprintOutlineRange, formatOutlineRangeBeforeSummary } from "./executors/outlineRangeExecutor";
 import { readBookSteeringDirectives } from "./steeringDirectives";
 
 export interface BookEditSnapshot {
@@ -82,6 +83,7 @@ export interface BookEditSnapshot {
     chapterOrder: number;
     hasWrittenProse: boolean;
     linkedChapterId: string | null;
+    replacementFingerprint?: string;
     fields: Record<BookEditChapterPlanField, string>;
   }>;
   writtenChapters: Array<{
@@ -89,6 +91,7 @@ export interface BookEditSnapshot {
     order: number;
     title: string;
     wordCount: number;
+    proseFingerprint?: string;
   }>;
   payoffs?: Array<{
     id: string;
@@ -213,6 +216,10 @@ export function formatCharacterRelationBeforeSummary(rel: {
     rel.hiddenTension?.trim() ? `暗流张力：${rel.hiddenTension.trim()}` : "",
     rel.nextTurnPoint?.trim() ? `下个转折：${rel.nextTurnPoint.trim()}` : "",
   ].filter(Boolean).join("；");
+}
+
+export function fingerprintBookEditProse(content: string): string {
+  return createHash("sha256").update(content).digest("hex");
 }
 
 function cleanStr(value: string | null | undefined): string {
@@ -363,6 +370,7 @@ export async function loadBookEditSnapshot(
         chapterOrder: plan.chapterOrder,
         hasWrittenProse,
         linkedChapterId: linkedChapter?.id ?? null,
+        replacementFingerprint: fingerprintOutlineChapterReplacement(plan, dbRow),
         fields: {
           title: dbRow?.title ?? plan.title ?? "",
           summary: dbRow?.summary ?? plan.summary ?? "",
@@ -382,6 +390,7 @@ export async function loadBookEditSnapshot(
       order: ch.order,
       title: ch.title,
       wordCount: Array.from(ch.content!.trim()).length,
+      proseFingerprint: fingerprintBookEditProse(ch.content!),
     }));
 
   let world: BookEditSnapshot["world"] = null;
@@ -611,9 +620,13 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
     if (writtenPlans.length > 0) {
       sections.push(
         isEn
-          ? "Already-Written Chapters (PROTECTED — do NOT emit chapter_plan ops; cite chapterId in writtenChapterImpacts if affected):"
-          : "已写正文（受保护，禁止输出 chapter_plan 修改；如受上游改动影响请在 writtenChapterImpacts 填写 chapterId）：",
-        ...writtenPlans.map(p => `- [chapterId=${p.linkedChapterId ?? "unknown"}, 第 ${p.chapterOrder} 章, hasWrittenProse=true] ${p.fields.title}：${clip(p.fields.summary, 100)}`),
+          ? "Already-written chapters (prose protected; chapter_plan can revise unlocked planning fields only with the author's explicit request; record affected text in writtenChapterImpacts):"
+          : "已写章节（正文受保护。作者明确要求修改章纲时可调整未锁定字段，同时在 writtenChapterImpacts 说明需核对的正文）：",
+        ...writtenPlans.map(p => {
+          const locked = snapshot.preservedChapterFields?.[p.planId] ?? [];
+          const suffix = locked.length ? `, lockedFields=[${locked.join(",")}]` : "";
+          return `- [planId=${p.planId}, volumeId=${p.volumeId}, chapterId=${p.linkedChapterId ?? "unknown"}, 第 ${p.chapterOrder} 章, hasWrittenProse=true${suffix}] ${p.fields.title}：${clip(p.fields.summary, 100)}`;
+        }),
       );
     }
     if (unwritten.length > 0) {
@@ -709,6 +722,7 @@ export function resolveRawOutputToBookEditPlan(
       chapterId: written.chapterId,
       chapterOrder: written.order,
       chapterTitle: written.title,
+      proseFingerprint: written.proseFingerprint,
       reason: rawImpact.reason,
     });
   }
@@ -782,7 +796,10 @@ export function resolveRawOutputToBookEditPlan(
         console.warn("[book-edit-agent] dropped chapter_plan op on outline-preserved field:", target.planId, op.field);
         continue;
       }
-      // Hard safety guard: never allow silent mutation of already-written chapters.
+      const before = target.fields[op.field] ?? "";
+      const after = op.after.trim();
+      if (before.trim() === after) continue;
+      // Preview the prose impact separately. This operation writes only the chapter plan.
       if (target.hasWrittenProse) {
         const written = target.linkedChapterId ? writtenById.get(target.linkedChapterId) : null;
         if (written && !impactMap.has(written.chapterId)) {
@@ -790,14 +807,11 @@ export function resolveRawOutputToBookEditPlan(
             chapterId: written.chapterId,
             chapterOrder: written.order,
             chapterTitle: written.title,
+            proseFingerprint: written.proseFingerprint,
             reason: op.reason,
           });
         }
-        continue;
       }
-      const before = target.fields[op.field] ?? "";
-      const after = op.after.trim();
-      if (before.trim() === after) continue;
       operations.push({
         id,
         targetType: "chapter_plan",
@@ -1123,6 +1137,7 @@ export function resolveRawOutputToBookEditPlan(
         const primaryVolume = volById.get(primaryVolumeId);
         const primaryRange = inRange.filter(p => p.volumeId === primaryVolumeId);
         if (!primaryVolume || primaryRange.length === 0) continue;
+        const replacements = normalizedChapters.slice(0, primaryRange.length);
         operations.push({
           id,
           targetType: "outline_range_replan",
@@ -1130,10 +1145,11 @@ export function resolveRawOutputToBookEditPlan(
           volumeOrder: primaryVolume.order,
           fromChapterOrder: primaryRange[0].chapterOrder,
           toChapterOrder: primaryRange[primaryRange.length - 1].chapterOrder,
-          chapters: normalizedChapters.slice(0, Math.max(1, primaryRange.length)),
+          chapters: replacements,
           before: formatOutlineRangeBeforeSummary(
             primaryRange.map(p => ({ chapterOrder: p.chapterOrder, title: p.fields.title })),
           ),
+          beforeFingerprint: fingerprintOutlineRange(primaryRange, replacements.length !== primaryRange.length),
           reason: op.reason,
         });
         continue;
@@ -1154,6 +1170,7 @@ export function resolveRawOutputToBookEditPlan(
         before: formatOutlineRangeBeforeSummary(
           inRange.map(p => ({ chapterOrder: p.chapterOrder, title: p.fields.title })),
         ),
+        beforeFingerprint: fingerprintOutlineRange(inRange, normalizedChapters.length !== inRange.length),
         reason: op.reason,
       });
       continue;
@@ -1177,9 +1194,26 @@ export function resolveRawOutputToBookEditPlan(
   }
 
   const suggestedActions: BookEditSuggestedAction[] = [];
+  const writtenOrders = new Set(snapshot.writtenChapters.map(chapter => chapter.order));
+  let nextUnwritten = 1;
+  while (writtenOrders.has(nextUnwritten)) nextUnwritten++;
   for (const rawAction of raw.suggestedActions ?? []) {
     if (rawAction.kind === "start_chapter_writing") {
       const from = Math.max(1, rawAction.fromChapter);
+      if (snapshot.hasOutlineBinding) {
+        if (from !== nextUnwritten || from > (snapshot.estimatedChapterCount ?? 0)
+          || suggestedActions.some(action => action.kind === "start_chapter_writing")) continue;
+        const english = snapshot.writingLanguage === "en";
+        suggestedActions.push({
+          kind: "start_chapter_writing",
+          fromChapter: from,
+          toChapter: from,
+          driver: "assisted",
+          label: english ? `Review chapter ${from} before writing` : `核对并开写第 ${from} 章`,
+          reason: english ? "This outline-bound book writes one chapter at a time." : "按大纲创作需逐章核对后开写。",
+        });
+        continue;
+      }
       const to = Math.max(from, rawAction.toChapter);
       suggestedActions.push({
         kind: "start_chapter_writing",

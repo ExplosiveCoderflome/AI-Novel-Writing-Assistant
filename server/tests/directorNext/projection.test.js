@@ -189,6 +189,19 @@ test("paused view offers resume as the primary action, worded by pause kind", ()
   assert.match(safety.headline, /风险/);
 });
 
+test("replan pause links to the affected chapter and offers resume only after its new route is saved", () => {
+  const control = runningControl({status:"paused",pause:{kind:"replan",reason:"needs a change"}});
+  const replanTarget = {chapterId:"c 2",chapterOrder:2,planId:"plan-2",routeSaved:false};
+  const projectTarget = target => view({control,production:{chapterProgress:null,nextLaunchRange:null,replanTarget:target}});
+  const before = projectTarget(replanTarget);
+  assert.deepEqual(before.replanTarget,replanTarget);
+  assert.equal(before.availableActions[0].target,"/novels/n1/edit?replanChapter=c%202");
+  assert.equal(before.availableActions.some(action=>action.command==="resume"),false);
+  const after = projectTarget({...replanTarget,routeSaved:true});
+  assert.equal(after.availableActions.find(action=>action.primary)?.command,"resume");
+  assert.equal(after.availableActions[1].id,"replan_chapter");
+});
+
 test("terminal views", () => {
   assert.deepEqual(view({ control: runningControl({ status: "completed" }) }).availableActions, []);
   const failed = view({ control: runningControl({ status: "failed", failureReason: "boom" }) });

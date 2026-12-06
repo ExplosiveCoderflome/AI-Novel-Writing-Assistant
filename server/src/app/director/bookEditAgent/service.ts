@@ -269,19 +269,10 @@ export class BookEditAgentService {
   async applyPlan(novelId: string, input: ApplyBookEditPlanInput): Promise<ApplyBookEditPlanResult> {
     await assertNovelDirectorVersion(novelId, "v2", undefined, this.db);
     const scopeKey = bookEditScopeKey(novelId);
-    const turn = await this.db.agentConversationTurn.findFirst({
-      where: { id: input.turnId, scopeKey, status: "completed" },
-      select: { resultPayloadJson: true },
-    });
-    const plan = parsePlan(turn?.resultPayloadJson);
-    if (!plan) {
-      throw new AppError("找不到可应用的修改方案，请重新生成方案。", 404);
-    }
     return executeBookEditOperations({
       novelId,
       turnId: input.turnId,
       scopeKey,
-      plan,
       operationIds: input.operationIds,
       mode: input.mode,
     });

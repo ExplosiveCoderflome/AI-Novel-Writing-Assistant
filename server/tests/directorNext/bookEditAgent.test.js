@@ -266,7 +266,7 @@ test("resolveRawOutputToBookEditPlan enriches authoritative diffs, drops invalid
         reason: "应被过滤",
       },
       {
-        // Attempting to edit an already-written chapter plan must be blocked and converted to writtenChapterImpacts!
+        // An explicit chapter plan edit has a separately reviewed prose impact
         targetType: "chapter_plan",
         planId: "plan-1",
         field: "summary",
@@ -294,19 +294,21 @@ test("resolveRawOutputToBookEditPlan enriches authoritative diffs, drops invalid
   }, snapshot, "turn-1");
 
   assert.ok(plan);
-  assert.equal(plan.operations.length, 3);
+  assert.equal(plan.operations.length, 4);
   assert.equal(plan.operations[0].targetType, "character");
   assert.equal(plan.operations[0].before, "谨慎偏犹豫");
   assert.equal(plan.operations[0].characterName, "林屿");
 
   assert.equal(plan.operations[1].targetType, "chapter_plan");
-  assert.equal(plan.operations[1].planId, "plan-2");
-  assert.equal(plan.operations[1].before, "主角暗中核查旧档。");
+  assert.equal(plan.operations[1].planId, "plan-1");
+  assert.equal(plan.operations[2].targetType, "chapter_plan");
+  assert.equal(plan.operations[2].planId, "plan-2");
+  assert.equal(plan.operations[2].before, "主角暗中核查旧档。");
 
-  assert.equal(plan.operations[2].targetType, "steering_directive");
-  assert.equal(plan.operations[2].action, "add");
+  assert.equal(plan.operations[3].targetType, "steering_directive");
+  assert.equal(plan.operations[3].action, "add");
 
-  // Written chapter 1 was safely converted into an advisory impact instead of an executable mutation
+  // The chapter plan is editable and prose review stays independently authorized.
   assert.equal(plan.writtenChapterImpacts.length, 1);
   assert.equal(plan.writtenChapterImpacts[0].chapterId, "ch-1");
   assert.equal(plan.writtenChapterImpacts[0].chapterOrder, 1);
@@ -1117,4 +1119,21 @@ test("ledger updates preserve omitted enum fields and outline-bound novels guard
   assert.equal(replanOp.fromChapterOrder, 3);
   assert.equal(replanOp.toChapterOrder, 3);
   assert.equal(replanOp.chapters.length, 1);
+});
+
+test("an outline-bound book suggests only its next eligible chapter", () => {
+  const snapshot = sampleSnapshot();
+  snapshot.hasOutlineBinding = true;
+  snapshot.estimatedChapterCount = 3;
+  const launch = (fromChapter, toChapter) => ({
+    kind: "start_chapter_writing", fromChapter, toChapter, driver: "autopilot", label: "续写", reason: "继续故事",
+  });
+  const plan = resolveRawOutputToBookEditPlan({
+    replyText: "已核对下一章", planSummary: "下一章准备", operations: [], writtenChapterImpacts: [],
+    suggestedActions: [launch(3, 3), launch(2, 5), launch(2, 2), launch(1, 1)],
+  }, snapshot, "turn-outline-single");
+  assert.equal(plan.suggestedActions.length, 1);
+  assert.equal(plan.suggestedActions[0].fromChapter, 2);
+  assert.equal(plan.suggestedActions[0].toChapter, 2);
+  assert.equal(plan.suggestedActions[0].driver, "assisted");
 });

@@ -153,6 +153,7 @@ export interface StopSignal {
   reason: string;
   action?: StopSignalAction;
   source?: "quality" | "runtime" | "retry_policy";
+  chapterRoute?: {jobId: string; chapterId: string; fingerprint: string | null};
 }
 
 export interface FactsSnapshot {

@@ -23,13 +23,26 @@ export async function readPageContractSync(db: SyncDb, novelId: string, chapterI
   });
 }
 
+export async function readPageContractPreparation(db: SyncDb, novelId: string, plan: VolumeChapterPlan) {
+  const receipt = plan.chapterId ? await readPageContractSync(db, novelId, plan.chapterId)
+    : await db.chapterArtifactSyncCheckpoint.findFirst({where: {
+      novelId, chapter: {novelId, order: plan.chapterOrder}, artifactType: PAGE_CONTRACT_SYNC_TYPE,
+    }, orderBy: {updatedAt: "desc"}});
+  const stale = receipt?.status === "stale";
+  const approvedTaskSheet = stale && plan.taskSheet?.trim()
+    && JSON.parse(receipt.metadataJson || "{}").approvedTaskSheetHash === hash(plan.taskSheet)
+    ? plan.taskSheet : undefined;
+  return {stale, approvedTaskSheet};
+}
+
 function needsFreshExecutionText(receipt: {status: string; metadataJson: string | null}, plan: ExecutionText,
   options: {preparedFromCurrentContract?: boolean} = {}) {
   if (receipt.status !== "stale") return false;
   const old = JSON.parse(receipt.metadataJson || "{}");
   return !plan.taskSheet?.trim() || !plan.sceneCards?.trim()
     || (!options.preparedFromCurrentContract
-      && (old.taskSheetHash === hash(plan.taskSheet) || old.sceneCardsHash === hash(plan.sceneCards)));
+      && ((old.taskSheetHash === hash(plan.taskSheet) && old.approvedTaskSheetHash !== hash(plan.taskSheet))
+        || old.sceneCardsHash === hash(plan.sceneCards)));
 }
 
 /** Keep execution text unchanged when a stale contract is still paired with its old (or missing) artifacts. */
@@ -41,18 +54,29 @@ export async function shouldSkipStalePageContractSync(db: SyncDb, novelId: strin
 
 /** Retain saved tasks/scenes; only invalidate their authority, never silently regenerate. */
 export async function invalidateChangedPageContracts(db: PageContractDb & SyncDb,
-  novelId: string, before: VolumePlanDocument, after: VolumePlanDocument) {
+  novelId: string, before: VolumePlanDocument, after: VolumePlanDocument, options: {includePrepared?: boolean} = {}) {
   const previous = new Map(before.volumes.flatMap(volume => volume.chapters).map(plan => [plan.id, plan]));
   let confirmed: Awaited<ReturnType<typeof readPageChapterConfirmation>> | undefined;
   for (const plan of after.volumes.flatMap(volume => volume.chapters)) {
     const old = previous.get(plan.id);
-    if (!old?.chapterId || old.chapterId !== plan.chapterId || pageContractHash(old) === pageContractHash(plan)) continue;
-    confirmed ??= await readPageChapterConfirmation(db, novelId);
-    if (!confirmed(old)) continue;
+    if (!old?.chapterId || old.chapterId !== plan.chapterId) continue;
+    const prepared = options.includePrepared && Boolean(old.taskSheet?.trim() || old.sceneCards?.trim());
+    const approvedTaskSheet = options.includePrepared && plan.taskSheet !== old.taskSheet && plan.taskSheet?.trim()
+      ? plan.taskSheet : undefined;
+    const inputsChanged = pageContractHash(old) !== pageContractHash(plan)
+      || (options.includePrepared && (old.title !== plan.title || old.mustAvoid !== plan.mustAvoid || old.taskSheet !== plan.taskSheet));
+    if (!inputsChanged) continue;
+    if (!prepared && !approvedTaskSheet) {
+      confirmed ??= await readPageChapterConfirmation(db, novelId);
+      if (!confirmed(old)) continue;
+    }
     const current = await readPageContractSync(db, novelId, old.chapterId);
-    const metadataJson = current?.status === "stale" ? current.metadataJson : JSON.stringify({
+    const oldHashes = current?.status === "stale" ? JSON.parse(current.metadataJson || "{}") : {
       taskSheetHash: hash(old.taskSheet ?? null), sceneCardsHash: hash(old.sceneCards ?? null),
-    });
+    };
+    const approvedTaskSheetHash = approvedTaskSheet ? hash(approvedTaskSheet)
+      : old.taskSheet === plan.taskSheet ? oldHashes.approvedTaskSheetHash : undefined;
+    const metadataJson = JSON.stringify({...oldHashes, approvedTaskSheetHash});
     const key = {novelId, chapterId: old.chapterId, contentHash: pageContractHash(plan),
       artifactType: PAGE_CONTRACT_SYNC_TYPE, syncMode: "planning"};
     const updatedAt = nextReceiptTime(current);

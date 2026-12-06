@@ -54,6 +54,7 @@ import type {
   VolumeWorkspace,
 } from "./volumeModels";
 import { buildVolumeWorkspaceDocument } from "./volumeWorkspaceDocument";
+import { readPageContractPreparation } from "./pageContract";
 import { formatChapterDetailModeLabel } from "./chapterDetailModeLabel";
 import {
   generateBeatSheet,
@@ -479,6 +480,7 @@ async function generateChapterDetail(params: {
             detailMode: "task_sheet",
           },
           options,
+          pageContract: await readPageContractPreparation(prisma, document.novelId, targetChapter),
         }),
       };
 

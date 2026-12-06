@@ -47,6 +47,7 @@ export interface DashboardView {
   nextLaunchRange: ChapterRange | null;
   chapterBudget?: DirectorChapterBudgetView;
   unknownClaims?: DirectorUnknownClaimsView;
+  replanTarget?: DirectorReplanTarget;
   workspaceActivity: WorkspaceActivity;
   progress: { done: number; total: number; source: "artifact_ledger" };
   debts: { count: number; chapterOrders: number[] };
@@ -97,6 +98,14 @@ export interface ProductionProjection {
   nextLaunchRange: ChapterRange | null;
   chapterBudget?: DirectorChapterBudgetView;
   unknownClaims?: DirectorUnknownClaimsView;
+  replanTarget?: DirectorReplanTarget;
+}
+
+export interface DirectorReplanTarget {
+  chapterId: string;
+  chapterOrder: number;
+  planId: string | null;
+  routeSaved: boolean;
 }
 
 export interface ProjectionInput {
@@ -215,7 +224,7 @@ export function project(input: ProjectionInput): DashboardView {
       nextActionGuidance = "请先查看下方暂停原因，处理后点击“从保存进度继续”；已有正文会保留。";
       if (pauseKind === "replan") {
         headline = "需要重新规划后继续";
-        nextActionGuidance = "请查看下方暂停原因，再点击“重新规划后继续”，让 AI 调整后续计划。";
+        nextActionGuidance = "请从本书规划页查看暂停原因，保存调整后的章节路线，再继续创作。";
       } else if (pauseKind === "safety") {
         headline = "检测到风险，暂停中，等待你处理";
       } else {
@@ -232,6 +241,19 @@ export function project(input: ProjectionInput): DashboardView {
         },
         CANCEL_ACTION,
       ];
+      const replanTarget = pauseKind === "replan" ? input.production?.replanTarget : undefined;
+      if (replanTarget) {
+        const {chapterId, chapterOrder, routeSaved} = replanTarget;
+        headline = `第 ${chapterOrder} 章需要重新规划`;
+        nextActionGuidance = routeSaved
+          ? `请核对第 ${chapterOrder} 章的已保存路线，再继续创作。`
+          : `打开第 ${chapterOrder} 章规划，调整并保存本章路线后即可继续。`;
+        const review: ActionDescriptor = {id: "replan_chapter", label: `查看第 ${chapterOrder} 章规划`, kind: "navigate",
+          primary: !routeSaved, target: `${sourceRoute}?replanChapter=${encodeURIComponent(chapterId)}`};
+        availableActions = routeSaved
+          ? [{id: "resume", label: "按调整后的路线继续", kind: "command", primary: true, command: "resume"}, review, CANCEL_ACTION]
+          : [review, CANCEL_ACTION];
+      }
       if (input.production?.unknownClaims && pauseKind === "manual_recovery") {
         headline = `第 ${input.production.unknownClaims.chapterOrder} 章有一步结果待确认`;
         nextActionGuidance = "从左侧目录打开本章检查正文，确认无误后在下方重新执行待确认的步骤；已有正文会保留。";
@@ -314,6 +336,7 @@ export function project(input: ProjectionInput): DashboardView {
     nextLaunchRange,
     ...(control.status === "paused" && input.production?.chapterBudget ? {chapterBudget: input.production.chapterBudget} : {}),
     ...(control.status === "paused" && input.production?.unknownClaims ? {unknownClaims: input.production.unknownClaims} : {}),
+    ...(control.status === "paused" && control.pause?.kind === "replan" && input.production?.replanTarget ? {replanTarget: input.production.replanTarget} : {}),
     workspaceActivity: projectWorkspaceActivity(input),
     progress: { done, total: inScope.length, source: "artifact_ledger" },
     debts: { count: facts.debts.length, chapterOrders },
