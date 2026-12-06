@@ -1,4 +1,13 @@
 export default {
+  "regenerateAllPanels": "重新生成全部 {{count}} 格",
+  "regenerateAllTitle": "重新生成整话图片",
+  "regenerateAllDescription": "按当前画风与模型重做整话。会再次产生生图费用，旧图可在各格详情的历史图片中查看。",
+  "regenerateAllCost": "共 {{count}} 格，预估 {{cost}} 美分；实际费用以模型平台账单为准。",
+  "confirmRegenerateAll": "确认重做整话",
+  "batchEstimateFailed": "暂时无法估算费用，请关闭后重试。",
+  "batchEstimating": "正在估算整话费用…",
+  "panelImageHistory": "历史图片（{{count}}）",
+
   "deleteAction": "删除",
   "generatingStatus": "生成中",
   "generationFailedRetry": "生成失败，可重试",

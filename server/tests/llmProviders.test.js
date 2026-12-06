@@ -456,3 +456,29 @@ test("structured failure classification separates native-json, thinking and sche
     "malformed_json",
   );
 });
+
+test("missing model configuration returns actionable 400 responses with localized messages", async (t) => {
+  const { AppError, errorHandler } = require("../dist/middleware/errorHandler.js");
+  const savedKey = process.env.DEEPSEEK_API_KEY;
+  delete process.env.DEEPSEEK_API_KEY;
+  t.after(() => { if (savedKey === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = savedKey; });
+  const cases = [
+    ["deepseek", {model:"fixture",baseURL:"http://127.0.0.1:1/v1"}, "providerApiKeyMissing", "DeepSeek"],
+    ["custom_missing_configuration", {key:"fixture",baseURL:"http://127.0.0.1:1/v1"}, "providerModelMissing", "Fixture"],
+    ["custom_missing_configuration", {key:"fixture",model:"fixture"}, "providerUrlMissing", "Fixture"],
+  ];
+  for (const [provider, secret, key, name] of cases) {
+    setProviderSecretCache(provider, { ...secret, displayName:"Fixture" });
+    t.after(() => setProviderSecretCache(provider, null));
+    await assert.rejects(resolveLLMClientOptions(provider), error => {
+      assert.ok(error instanceof AppError); assert.equal(error.statusCode, 400);
+      let payload;
+      const response = { locals:{},setHeader(){},status(code){assert.equal(code,400);return this;},json(body){payload=body;} };
+      errorHandler(error, {}, response, () => {});
+      assert.equal(payload.uiMessage.key, `errors:${key}`);
+      assert.equal(payload.uiMessage.params.provider, name);
+      assert.ok(payload.error.includes(name));
+      return true;
+    });
+  }
+});

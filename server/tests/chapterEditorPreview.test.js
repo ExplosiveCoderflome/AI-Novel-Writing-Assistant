@@ -465,7 +465,13 @@ test("NovelChapterEditorService previewCursorContinuation preserves the cursor a
   assert.equal(capturedPromptInput.afterParagraphs[0], "beta");
 });
 
-test("ChapterEditorWorkspaceService maps diagnosis paragraphs into anchor ranges", async () => {
+test("ChapterEditorWorkspaceService maps diagnosis paragraphs into anchor ranges", async (t) => {
+  const { prisma } = require("../dist/db/prisma.js");
+  const { StyleBindingService } = require("../dist/services/styleEngine/StyleBindingService.js");
+  const original = prisma.manuscriptProject.findUnique;
+  prisma.manuscriptProject.findUnique = async () => null;
+  t.after(() => { prisma.manuscriptProject.findUnique = original; });
+  t.mock.method(StyleBindingService.prototype, "resolveForGeneration", async () => null);
   const workspaceService = new ChapterEditorWorkspaceService(
     {
       getNovelById: async () => createWorkspaceContext().novel,
@@ -648,3 +654,32 @@ test("GET workspace and POST ai-revision-preview routes return the new editor pa
     await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   }
 });
+
+for (const explicit of [false, true]) {
+  test(`chapter editor uses ${explicit ? "explicit model" : "writer routing"} for intent, rewrite and continuation`, async (t) => {
+    require("./fixtures/compatibilitySettings.cjs");
+    const { prisma } = require("../dist/db/prisma.js");
+    const { resolveLLMClientOptions, setProviderSecretCache } = require("../dist/llm/factory.js");
+    const original = prisma.modelRouteConfig.findUnique;
+    prisma.modelRouteConfig.findUnique = async () => ({ provider:"custom_writer_fixture", model:"writer-model", temperature:0.3 });
+    t.after(() => { prisma.modelRouteConfig.findUnique = original; });
+    for (const provider of ["custom_writer_fixture", "custom_selected_fixture"]) {
+      setProviderSecretCache(provider, { key:"fixture", model:"selected-model", baseURL:"http://127.0.0.1:1/v1" });
+      t.after(() => setProviderSecretCache(provider, null));
+    }
+    const calls = [];
+    const service = new NovelChapterEditorService({ loadContext:async () => createWorkspaceContext() }, async ({asset, options}) => {
+      assert.equal(options.provider, explicit ? "custom_selected_fixture" : undefined);
+      const resolved = await resolveLLMClientOptions(options.provider, { ...options, taskType:asset.taskType });
+      assert.equal(resolved.provider, explicit ? "custom_selected_fixture" : "custom_writer_fixture");
+      assert.equal(resolved.model, explicit ? "selected-model" : "writer-model");
+      calls.push(asset.id);
+      if (asset.id.endsWith("user_intent")) return { output:{ editGoal:"tighten",toneShift:"same",paceAdjustment:"faster",conflictAdjustment:"same",emotionAdjustment:"same",mustPreserve:[],mustAvoid:[],strength:"medium",reasoningSummary:"fixture" } };
+      return { output:{ macroAlignmentNote:"fixture", candidates:[{label:"A",content:"changed text",summary:"fixture",rationale:"fixture",semanticTags:[]},{label:"B",content:"another version",summary:"fixture",rationale:"fixture",semanticTags:[]}] } };
+    });
+    const selection = explicit ? {provider:"custom_selected_fixture",model:"selected-model"} : {};
+    await service.previewAiRevision("novel-1", "chapter-1", { ...selection, source:"freeform",scope:"selection",instruction:"tighten",contentSnapshot:"alpha\n\nbeta",selection:{from:0,to:5,text:"alpha"},constraints:{keepFacts:true,keepPov:true,noUnauthorizedSetting:true,preserveCoreInfo:true} });
+    await service.previewCursorContinuation("novel-1", "chapter-1", { ...selection, operation:"continue",contentSnapshot:"alpha\n\nbeta",cursorOffset:5,context:{beforeParagraphs:["alpha"],afterParagraphs:["beta"]} });
+    assert.equal(calls.length, 3);
+  });
+}
