@@ -60,6 +60,37 @@ function operationHeading(op: BookEditOperation): { badge: string; title: string
           ? `${uiI18n.t("bookEditRelationAdd", { ns: "directorNext" })} · ${op.sourceCharacterName} ↔ ${op.targetCharacterName}`
           : `${uiI18n.t("bookEditRelationUpdate", { ns: "directorNext" })} · ${op.sourceCharacterName} ↔ ${op.targetCharacterName}`,
       };
+    case "payoff_ledger":
+      return {
+        badge: uiI18n.t("bookEditBadgePayoffLedger", { ns: "directorNext" }),
+        title: op.action === "add"
+          ? `${uiI18n.t("bookEditPayoffAdd", { ns: "directorNext" })} · ${op.title}`
+          : `${uiI18n.t("bookEditPayoffUpdate", { ns: "directorNext" })} · ${op.title}`,
+      };
+    case "resource_ledger":
+      return {
+        badge: uiI18n.t("bookEditBadgeResourceLedger", { ns: "directorNext" }),
+        title: op.action === "add"
+          ? `${uiI18n.t("bookEditResourceAdd", { ns: "directorNext" })} · ${op.name}`
+          : `${uiI18n.t("bookEditResourceUpdate", { ns: "directorNext" })} · ${op.name}`,
+      };
+    case "chapter_plan_structure":
+      return {
+        badge: uiI18n.t("bookEditBadgeChapterStructure", { ns: "directorNext" }),
+        title: op.action === "insert"
+          ? uiI18n.t("bookEditChapterInsertHeading", { ns: "directorNext", order: op.chapterOrder, title: op.title })
+          : uiI18n.t("bookEditChapterRemoveHeading", { ns: "directorNext", order: op.chapterOrder, title: op.title }),
+      };
+    case "outline_range_replan":
+      return {
+        badge: uiI18n.t("bookEditBadgeOutlineReplan", { ns: "directorNext" }),
+        title: uiI18n.t("bookEditOutlineReplanHeading", {
+          ns: "directorNext",
+          from: op.fromChapterOrder,
+          to: op.toChapterOrder,
+          count: op.chapters.length,
+        }),
+      };
     case "steering_directive":
       return {
         badge: uiI18n.t("bookEditBadgeDirective", { ns: "directorNext" }),
@@ -257,6 +288,90 @@ export function BookEditPlanCard({
                             {op.secretAsymmetry ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldSecretAsymmetry", { ns: "directorNext" })}</span>{op.secretAsymmetry}</p> : null}
                             {op.nextTurnPoint ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldNextTurnPoint", { ns: "directorNext" })}</span>{op.nextTurnPoint}</p> : null}
                           </div>
+                        </div>
+                      ) : op.targetType === "payoff_ledger" ? (
+                        <div className="space-y-1.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5">
+                          {op.before ? (
+                            <p className="whitespace-pre-wrap text-muted-foreground line-through decoration-muted-foreground/50">
+                              {op.before}
+                            </p>
+                          ) : null}
+                          <div className="space-y-0.5 text-foreground">
+                            {op.currentStatus ? (
+                              <p>
+                                <span className="text-muted-foreground">{uiI18n.t("bookEditFieldStatus", { ns: "directorNext" })}</span>
+                                {uiI18n.t(`bookEditPayoffStatus_${op.currentStatus}`, { ns: "directorNext", defaultValue: op.currentStatus })}
+                              </p>
+                            ) : null}
+                            {op.targetStartChapterOrder || op.targetEndChapterOrder ? (
+                              <p>
+                                <span className="text-muted-foreground">{uiI18n.t("bookEditFieldPayoffWindow", { ns: "directorNext" })}</span>
+                                {uiI18n.t("bookEditChapterRangeValue", {
+                                  ns: "directorNext",
+                                  from: op.targetStartChapterOrder ?? "?",
+                                  to: op.targetEndChapterOrder ?? "?",
+                                })}
+                              </p>
+                            ) : null}
+                            {op.summary ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldSummary", { ns: "directorNext" })}</span>{op.summary}</p> : null}
+                            {op.statusReason ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldStatusReason", { ns: "directorNext" })}</span>{op.statusReason}</p> : null}
+                          </div>
+                        </div>
+                      ) : op.targetType === "resource_ledger" ? (
+                        <div className="space-y-1.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5">
+                          {op.before ? (
+                            <p className="whitespace-pre-wrap text-muted-foreground line-through decoration-muted-foreground/50">
+                              {op.before}
+                            </p>
+                          ) : null}
+                          <div className="space-y-0.5 text-foreground">
+                            {op.status ? (
+                              <p>
+                                <span className="text-muted-foreground">{uiI18n.t("bookEditFieldStatus", { ns: "directorNext" })}</span>
+                                {uiI18n.t(`bookEditResourceStatus_${op.status}`, { ns: "directorNext", defaultValue: op.status })}
+                              </p>
+                            ) : null}
+                            {op.holderCharacterName ? (
+                              <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldHolder", { ns: "directorNext" })}</span>{op.holderCharacterName}</p>
+                            ) : null}
+                            {op.summary ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{uiI18n.t("bookEditFieldSummary", { ns: "directorNext" })}</span>{op.summary}</p> : null}
+                          </div>
+                        </div>
+                      ) : op.targetType === "chapter_plan_structure" ? (
+                        <div className="space-y-1 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5">
+                          {op.action === "remove" ? (
+                            <p className="whitespace-pre-wrap text-muted-foreground line-through decoration-muted-foreground/50">
+                              {op.title}{op.summary ? ` — ${op.summary}` : ""}
+                            </p>
+                          ) : (
+                            <div className="space-y-0.5 text-foreground">
+                              <p className="font-medium">{op.title}</p>
+                              {op.summary ? <p className="whitespace-pre-wrap">{op.summary}</p> : null}
+                              {op.purpose ? <p className="text-muted-foreground">{op.purpose}</p> : null}
+                            </div>
+                          )}
+                        </div>
+                      ) : op.targetType === "outline_range_replan" ? (
+                        <div className="space-y-2 rounded-md bg-background/80 px-3 py-2.5 text-[12.5px] leading-5">
+                          {op.before ? (
+                            <p className="whitespace-pre-wrap text-xs text-muted-foreground line-through decoration-muted-foreground/50">
+                              {op.before}
+                            </p>
+                          ) : null}
+                          <ol className="space-y-1.5 text-foreground">
+                            {op.chapters.map((draft, idx) => (
+                              <li key={`${op.id}-ch-${idx}`} className="space-y-0.5">
+                                <p className="font-medium">
+                                  {uiI18n.t("bookEditWrittenChapterHeading", {
+                                    ns: "directorNext",
+                                    order: op.fromChapterOrder + idx,
+                                    title: draft.title,
+                                  })}
+                                </p>
+                                <p className="whitespace-pre-wrap text-xs text-muted-foreground">{draft.summary}</p>
+                              </li>
+                            ))}
+                          </ol>
                         </div>
                       ) : (
                         <div className="space-y-1.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5">

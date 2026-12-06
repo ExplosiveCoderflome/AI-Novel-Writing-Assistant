@@ -15,10 +15,16 @@ import type {
 import { normalizeWritingLanguage, type VolumePlanDocument, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
+import { readPreservedChapterFields } from "../../../modules/planning/outline/openBook/domain/protection";
 import type { BookEditAgentRawOutput } from "../../../prompting/prompts/novel/director/bookEditAgent.prompt";
 import { normalizeVolumeWorkspaceDocument } from "../../../services/novel/volume/volumeWorkspaceDocument";
 import { normalizeWorldStructuredData } from "../../../services/world/worldStructure";
 import { directorVolumeChapterPlanFilter } from "../planning";
+import {
+  formatPayoffLedgerBeforeSummary,
+  formatResourceLedgerBeforeSummary,
+} from "./executors/ledgerExecutors";
+import { formatOutlineRangeBeforeSummary } from "./executors/outlineRangeExecutor";
 import { readBookSteeringDirectives } from "./steeringDirectives";
 
 export interface BookEditSnapshot {
@@ -84,6 +90,32 @@ export interface BookEditSnapshot {
     title: string;
     wordCount: number;
   }>;
+  payoffs?: Array<{
+    id: string;
+    title: string;
+    summary: string;
+    scopeType: "book" | "volume" | "chapter";
+    currentStatus: "setup" | "hinted" | "pending_payoff" | "paid_off" | "failed" | "overdue";
+    targetStartChapterOrder: number | null;
+    targetEndChapterOrder: number | null;
+    statusReason: string | null;
+  }>;
+  resources?: Array<{
+    id: string;
+    name: string;
+    summary: string;
+    resourceType: string;
+    narrativeFunction: string;
+    status: string;
+    holderCharacterId: string | null;
+    holderCharacterName: string | null;
+    readerKnows: boolean;
+    holderKnows: boolean;
+  }>;
+  hasOutlineBinding?: boolean;
+  preservedChapterFields?: Record<string, string[]>;
+  totalPayoffCount?: number;
+  totalResourceCount?: number;
 }
 
 const CONTRACT_FIELD_LABELS: Record<BookEditContractField, string> = {
@@ -183,6 +215,10 @@ export function formatCharacterRelationBeforeSummary(rel: {
   ].filter(Boolean).join("；");
 }
 
+function cleanStr(value: string | null | undefined): string {
+  return (value ?? "").trim();
+}
+
 function clip(value: string, maxLen: number): string {
   const trimmed = value.trim();
   if (trimmed.length <= maxLen) return trimmed;
@@ -215,7 +251,7 @@ export async function loadBookEditSnapshot(
   });
   if (!novel) throw new AppError("小说不存在。", 404);
 
-  const [version, directives, relationRows] = await Promise.all([
+  const [version, directives, relationRows, payoffRows, totalPayoffCount, resourceRows, totalResourceCount, outlineBinding, preservedFieldsMap] = await Promise.all([
     db.volumePlanVersion.findFirst({
       where: { novelId, status: "active" },
       orderBy: { version: "desc" },
@@ -230,6 +266,26 @@ export async function loadBookEditSnapshot(
       },
       orderBy: { updatedAt: "desc" },
     }),
+    db.payoffLedgerItem.findMany({
+      where: { novelId },
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      take: 100,
+    }),
+    db.payoffLedgerItem.count({ where: { novelId } }),
+    db.characterResourceLedgerItem.findMany({
+      where: { novelId },
+      include: {
+        holderCharacter: { select: { id: true, name: true } },
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      take: 100,
+    }),
+    db.characterResourceLedgerItem.count({ where: { novelId } }),
+    db.outlineBookBinding?.findUnique({
+      where: { novelId },
+      select: { id: true },
+    }) ?? Promise.resolve(null),
+    db.outlineBookBinding ? readPreservedChapterFields(db, novelId) : Promise.resolve(new Map<string, ReadonlySet<string>>()),
   ]);
 
   const doc: VolumePlanDocument = normalizeVolumeWorkspaceDocument(
@@ -396,6 +452,35 @@ export async function loadBookEditSnapshot(
     nextTurnPoint: rel.nextTurnPoint ?? "",
   }));
 
+  const payoffs: NonNullable<BookEditSnapshot["payoffs"]> = payoffRows.map(row => ({
+    id: row.id,
+    title: row.title,
+    summary: row.summary,
+    scopeType: row.scopeType,
+    currentStatus: row.currentStatus,
+    targetStartChapterOrder: row.targetStartChapterOrder ?? null,
+    targetEndChapterOrder: row.targetEndChapterOrder ?? null,
+    statusReason: row.statusReason ?? null,
+  }));
+
+  const resources: NonNullable<BookEditSnapshot["resources"]> = resourceRows.map(row => ({
+    id: row.id,
+    name: row.name,
+    summary: row.summary,
+    resourceType: row.resourceType,
+    narrativeFunction: row.narrativeFunction,
+    status: row.status,
+    holderCharacterId: row.holderCharacter?.id ?? row.holderCharacterId ?? null,
+    holderCharacterName: row.holderCharacter?.name ?? row.holderCharacterName ?? row.ownerName ?? null,
+    readerKnows: row.readerKnows,
+    holderKnows: row.holderKnows,
+  }));
+
+  const preservedChapterFields: Record<string, string[]> = {};
+  for (const [planId, fields] of preservedFieldsMap.entries()) {
+    if (fields.size > 0) preservedChapterFields[planId] = Array.from(fields);
+  }
+
   return {
     novelId,
     title: novel.title,
@@ -410,6 +495,12 @@ export async function loadBookEditSnapshot(
     volumes,
     chapterPlans,
     writtenChapters,
+    payoffs,
+    resources,
+    hasOutlineBinding: Boolean(outlineBinding),
+    preservedChapterFields,
+    totalPayoffCount,
+    totalResourceCount,
   };
 }
 
@@ -527,16 +618,22 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
     }
     if (unwritten.length > 0) {
       sections.push(
-        isEn
-          ? "Unwritten Chapter Plans (editable via chapter_plan):"
-          : "未写章节大纲（未写，可通过 chapter_plan 修改）：",
+        snapshot.hasOutlineBinding
+          ? (isEn
+            ? "Unwritten Chapter Plans (OUTLINE-BOUND BOOK: chapter slots and lockedFields are protected by the source outline—do NOT emit chapter_plan_structure, do NOT edit any lockedFields listed on a chapter, and do NOT emit outline_range_replan across chapters with lockedFields; direct the author to the Outline workspace to edit locked titles/summaries, while you may still emit chapter_plan edits on unlocked fields such as taskSheet or mustAvoid):"
+            : "未写章节大纲（本书由独立大纲开书并受槽位与保留字段保护：禁止输出 chapter_plan_structure 增删章，禁止修改各章标注的 lockedFields 锁定字段，也禁止对含锁定字段的章节输出 outline_range_replan；若作者想改被锁定的章名/摘要，请引导其前往「独立大纲」页修改，本助手可直接修改未锁定的 taskSheet 任务单与 mustAvoid 避坑要求）：")
+          : (isEn
+            ? "Unwritten Chapter Plans (single-chapter edits: chapter_plan; insert/remove: chapter_plan_structure; multi-chapter arc replan: outline_range_replan):"
+            : "未写章节大纲（未写，单章修改请用 chapter_plan，增删章请用 chapter_plan_structure，整段多章重排请用 outline_range_replan）："),
         ...unwritten.map(p => {
+          const locked = snapshot.preservedChapterFields?.[p.planId] ?? [];
           const extras = [
             p.fields.summary && `${isEn ? "summary" : "摘要"}：${clip(p.fields.summary, 120)}`,
             p.fields.purpose && `${isEn ? "purpose" : "作用"}：${clip(p.fields.purpose, 80)}`,
             p.fields.taskSheet && `${isEn ? "taskSheet" : "任务单"}：${clip(p.fields.taskSheet, 120)}`,
           ].filter(Boolean).join("｜");
-          return `- [planId=${p.planId}, volumeId=${p.volumeId}, 第 ${p.chapterOrder} 章, hasWrittenProse=false] ${p.fields.title}：${extras}`;
+          const lockedSuffix = locked.length > 0 ? `, lockedFields=[${locked.join(",")}]` : "";
+          return `- [planId=${p.planId}, volumeId=${p.volumeId}, 第 ${p.chapterOrder} 章, hasWrittenProse=false${lockedSuffix}] ${p.fields.title}：${extras}`;
         }),
       );
     }
@@ -544,6 +641,42 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
     sections.push(
       isEn ? "Written Chapters (PROTECTED):" : "已写正文（受保护）：",
       ...snapshot.writtenChapters.slice(-15).map(ch => `- [chapterId=${ch.chapterId}, 第 ${ch.order} 章] ${ch.title}（${ch.wordCount} 字）`),
+    );
+  }
+
+  if (snapshot.payoffs && snapshot.payoffs.length > 0) {
+    const shownPayoffs = snapshot.payoffs.slice(0, 32);
+    const totalPayoffs = snapshot.totalPayoffCount ?? snapshot.payoffs.length;
+    const payoffHeader = totalPayoffs > shownPayoffs.length
+      ? (isEn
+        ? `Foreshadowing & Payoff Ledger (showing latest ${shownPayoffs.length} of ${totalPayoffs}; editable via payoff_ledger):`
+        : `伏笔与回收台账（共 ${totalPayoffs} 条，当前展示最新 ${shownPayoffs.length} 条；可通过 payoff_ledger 新增或更新）：`)
+      : (isEn
+        ? "Foreshadowing & Payoff Ledger (editable via payoff_ledger):"
+        : "伏笔与回收台账（可通过 payoff_ledger 新增或更新）：");
+    sections.push(
+      payoffHeader,
+      ...shownPayoffs.map(item =>
+        `- [ledgerId=${item.id}] ${item.title}：${clip(formatPayoffLedgerBeforeSummary(item), 150)}`,
+      ),
+    );
+  }
+
+  if (snapshot.resources && snapshot.resources.length > 0) {
+    const shownResources = snapshot.resources.slice(0, 32);
+    const totalResources = snapshot.totalResourceCount ?? snapshot.resources.length;
+    const resourceHeader = totalResources > shownResources.length
+      ? (isEn
+        ? `Key Items & Resources Ledger (showing latest ${shownResources.length} of ${totalResources}; editable via resource_ledger):`
+        : `关键道具与资源台账（共 ${totalResources} 条，当前展示最新 ${shownResources.length} 条；可通过 resource_ledger 新增或更新）：`)
+      : (isEn
+        ? "Key Items & Resources Ledger (editable via resource_ledger):"
+        : "关键道具与资源台账（可通过 resource_ledger 新增或更新）：");
+    sections.push(
+      resourceHeader,
+      ...shownResources.map(item =>
+        `- [resourceId=${item.id}] ${item.name}：${clip(formatResourceLedgerBeforeSummary(item), 150)}`,
+      ),
     );
   }
 
@@ -558,10 +691,13 @@ export function resolveRawOutputToBookEditPlan(
 ): BookEditPlan | null {
   const charById = new Map(snapshot.characters.map(c => [c.id, c]));
   const relationById = new Map((snapshot.characterRelations ?? []).map(r => [r.id, r]));
+  const payoffById = new Map((snapshot.payoffs ?? []).map(p => [p.id, p]));
+  const resourceById = new Map((snapshot.resources ?? []).map(r => [r.id, r]));
   const volById = new Map(snapshot.volumes.map(v => [v.id, v]));
   const planById = new Map(snapshot.chapterPlans.map(p => [p.planId, p]));
   const directiveById = new Map(snapshot.directives.map(d => [d.id, d]));
   const writtenById = new Map(snapshot.writtenChapters.map(ch => [ch.chapterId, ch]));
+  const maxWrittenOrder = snapshot.writtenChapters.reduce((max, ch) => Math.max(max, ch.order), 0);
 
   const operations: BookEditOperation[] = [];
   const impactMap = new Map<string, BookEditWrittenChapterImpact>();
@@ -642,6 +778,10 @@ export function resolveRawOutputToBookEditPlan(
     if (op.targetType === "chapter_plan") {
       const target = planById.get(op.planId);
       if (!target) continue;
+      if (snapshot.preservedChapterFields?.[target.planId]?.includes(op.field)) {
+        console.warn("[book-edit-agent] dropped chapter_plan op on outline-preserved field:", target.planId, op.field);
+        continue;
+      }
       // Hard safety guard: never allow silent mutation of already-written chapters.
       if (target.hasWrittenProse) {
         const written = target.linkedChapterId ? writtenById.get(target.linkedChapterId) : null;
@@ -706,19 +846,19 @@ export function resolveRawOutputToBookEditPlan(
           worldId: snapshot.world.id,
           worldName: snapshot.world.name,
           forceId: existing.id,
-          name: op.name.trim() || existing.name,
-          forceType: op.forceType.trim() || existing.type,
-          summary: op.summary.trim() || existing.summary,
-          baseOfPower: op.baseOfPower.trim() || existing.baseOfPower,
-          currentObjective: op.currentObjective.trim() || existing.currentObjective,
-          pressure: op.pressure.trim() || existing.pressure,
-          ...(op.leader?.trim() ? { leader: op.leader.trim() } : existing.leader ? { leader: existing.leader } : {}),
-          narrativeRole: op.narrativeRole.trim() || existing.narrativeRole,
+          name: cleanStr(op.name) || existing.name,
+          forceType: cleanStr(op.forceType) || existing.type,
+          summary: cleanStr(op.summary) || existing.summary,
+          baseOfPower: cleanStr(op.baseOfPower) || existing.baseOfPower,
+          currentObjective: cleanStr(op.currentObjective) || existing.currentObjective,
+          pressure: cleanStr(op.pressure) || existing.pressure,
+          ...(cleanStr(op.leader) ? { leader: cleanStr(op.leader) } : existing.leader ? { leader: existing.leader } : {}),
+          narrativeRole: cleanStr(op.narrativeRole) || existing.narrativeRole,
           before: beforeParts,
           reason: op.reason,
         });
       } else {
-        const name = op.name.trim();
+        const name = cleanStr(op.name);
         if (!name) continue;
         operations.push({
           id,
@@ -727,13 +867,13 @@ export function resolveRawOutputToBookEditPlan(
           worldId: snapshot.world.id,
           worldName: snapshot.world.name,
           name,
-          forceType: op.forceType.trim() || "势力",
-          summary: op.summary.trim(),
-          baseOfPower: op.baseOfPower.trim(),
-          currentObjective: op.currentObjective.trim(),
-          pressure: op.pressure.trim(),
-          ...(op.leader?.trim() ? { leader: op.leader.trim() } : {}),
-          narrativeRole: op.narrativeRole.trim(),
+          forceType: cleanStr(op.forceType) || "势力",
+          summary: cleanStr(op.summary),
+          baseOfPower: cleanStr(op.baseOfPower),
+          currentObjective: cleanStr(op.currentObjective),
+          pressure: cleanStr(op.pressure),
+          ...(cleanStr(op.leader) ? { leader: cleanStr(op.leader) } : {}),
+          narrativeRole: cleanStr(op.narrativeRole),
           reason: op.reason,
         });
       }
@@ -741,21 +881,21 @@ export function resolveRawOutputToBookEditPlan(
     }
 
     if (op.targetType === "character_create") {
-      const name = op.name.trim();
+      const name = cleanStr(op.name);
       if (!name) continue;
       if (snapshot.characters.some(c => c.name.trim() === name)) continue;
       operations.push({
         id,
         targetType: "character_create",
         name,
-        role: op.role.trim() || "配角",
-        storyFunction: op.storyFunction.trim(),
-        personality: op.personality.trim(),
-        background: op.background.trim(),
-        outerGoal: op.outerGoal.trim(),
-        currentGoal: op.currentGoal.trim(),
-        secret: op.secret.trim(),
-        voiceTexture: op.voiceTexture.trim(),
+        role: cleanStr(op.role) || "配角",
+        storyFunction: cleanStr(op.storyFunction),
+        personality: cleanStr(op.personality),
+        background: cleanStr(op.background),
+        outerGoal: cleanStr(op.outerGoal),
+        currentGoal: cleanStr(op.currentGoal),
+        secret: cleanStr(op.secret),
+        voiceTexture: cleanStr(op.voiceTexture),
         reason: op.reason,
       });
       continue;
@@ -785,13 +925,235 @@ export function resolveRawOutputToBookEditPlan(
         sourceCharacterName: existing ? existing.sourceCharacterName : sourceChar.name,
         targetCharacterId: existing ? existing.targetCharacterId : targetChar.id,
         targetCharacterName: existing ? existing.targetCharacterName : targetChar.name,
-        surfaceRelation: op.surfaceRelation.trim() || existing?.surfaceRelation || "关联人物",
-        hiddenTension: op.hiddenTension.trim() || existing?.hiddenTension || "",
-        conflictSource: op.conflictSource.trim() || existing?.conflictSource || "",
-        secretAsymmetry: op.secretAsymmetry.trim() || existing?.secretAsymmetry || "",
-        dynamicLabel: op.dynamicLabel.trim() || existing?.dynamicLabel || "",
-        nextTurnPoint: op.nextTurnPoint.trim() || existing?.nextTurnPoint || "",
+        surfaceRelation: cleanStr(op.surfaceRelation) || existing?.surfaceRelation || "关联人物",
+        hiddenTension: cleanStr(op.hiddenTension) || existing?.hiddenTension || "",
+        conflictSource: cleanStr(op.conflictSource) || existing?.conflictSource || "",
+        secretAsymmetry: cleanStr(op.secretAsymmetry) || existing?.secretAsymmetry || "",
+        dynamicLabel: cleanStr(op.dynamicLabel) || existing?.dynamicLabel || "",
+        nextTurnPoint: cleanStr(op.nextTurnPoint) || existing?.nextTurnPoint || "",
         ...(beforeParts ? { before: beforeParts } : {}),
+        reason: op.reason,
+      });
+      continue;
+    }
+
+    if (op.targetType === "payoff_ledger") {
+      const existingById = op.ledgerId ? payoffById.get(op.ledgerId) : undefined;
+      const existingByTitle = (snapshot.payoffs ?? []).find(item => item.title.trim() === cleanStr(op.title));
+      const existing = existingById ?? existingByTitle;
+      const action: "add" | "update" = existing ? "update" : op.action;
+      if (action === "update" && !existing) continue;
+      operations.push({
+        id,
+        targetType: "payoff_ledger",
+        action,
+        ...(existing ? { ledgerId: existing.id } : {}),
+        title: cleanStr(op.title) || existing!.title,
+        summary: cleanStr(op.summary) || existing?.summary || "",
+        ...(op.scopeType != null
+          ? { scopeType: op.scopeType }
+          : action === "add"
+            ? { scopeType: "book" as const }
+            : {}),
+        ...(op.currentStatus != null
+          ? { currentStatus: op.currentStatus }
+          : action === "add"
+            ? { currentStatus: "setup" as const }
+            : {}),
+        ...(op.targetStartChapterOrder !== undefined ? { targetStartChapterOrder: op.targetStartChapterOrder } : {}),
+        ...(op.targetEndChapterOrder !== undefined ? { targetEndChapterOrder: op.targetEndChapterOrder } : {}),
+        ...(op.statusReason != null ? { statusReason: cleanStr(op.statusReason) } : {}),
+        ...(existing ? { before: formatPayoffLedgerBeforeSummary(existing) } : {}),
+        reason: op.reason,
+      });
+      continue;
+    }
+
+    if (op.targetType === "resource_ledger") {
+      const existingById = op.resourceId ? resourceById.get(op.resourceId) : undefined;
+      const existingByName = (snapshot.resources ?? []).find(item => item.name.trim() === cleanStr(op.name));
+      const existing = existingById ?? existingByName;
+      const action: "add" | "update" = existing ? "update" : op.action;
+      if (action === "update" && !existing) continue;
+      const holder = op.holderCharacterId ? charById.get(op.holderCharacterId) : null;
+      if (op.holderCharacterId && !holder) continue;
+      operations.push({
+        id,
+        targetType: "resource_ledger",
+        action,
+        ...(existing ? { resourceId: existing.id } : {}),
+        name: cleanStr(op.name) || existing!.name,
+        summary: cleanStr(op.summary) || existing?.summary || "",
+        ...(op.resourceType != null
+          ? { resourceType: op.resourceType }
+          : action === "add"
+            ? { resourceType: "clue" as const }
+            : {}),
+        ...(op.narrativeFunction != null
+          ? { narrativeFunction: op.narrativeFunction }
+          : action === "add"
+            ? { narrativeFunction: "clue" as const }
+            : {}),
+        ...(op.status != null
+          ? { status: op.status }
+          : action === "add"
+            ? { status: "available" as const }
+            : {}),
+        ...(holder
+          ? { holderCharacterId: holder.id, holderCharacterName: holder.name }
+          : op.holderCharacterId === null
+            ? { holderCharacterId: null, holderCharacterName: null }
+            : {}),
+        ...(op.readerKnows != null ? { readerKnows: op.readerKnows } : {}),
+        ...(op.holderKnows != null ? { holderKnows: op.holderKnows } : {}),
+        ...(existing ? { before: formatResourceLedgerBeforeSummary(existing) } : {}),
+        reason: op.reason,
+      });
+      continue;
+    }
+
+    if (op.targetType === "chapter_plan_structure") {
+      if (snapshot.hasOutlineBinding) {
+        console.warn("[book-edit-agent] dropped chapter_plan_structure on outline-bound novel:", snapshot.novelId);
+        continue;
+      }
+      if (op.chapterOrder <= maxWrittenOrder) {
+        console.warn("[book-edit-agent] dropped chapter_plan_structure inside written range:", op.chapterOrder, "<=", maxWrittenOrder);
+        continue;
+      }
+      const rawVolumeId = cleanStr(op.volumeId);
+      if (op.action === "remove") {
+        const targetPlan = (op.planId ? planById.get(op.planId) : undefined)
+          ?? (rawVolumeId ? snapshot.chapterPlans.find(p => p.volumeId === rawVolumeId && p.chapterOrder === op.chapterOrder) : undefined)
+          ?? snapshot.chapterPlans.find(p => p.chapterOrder === op.chapterOrder);
+        if (!targetPlan || targetPlan.hasWrittenProse || targetPlan.chapterOrder <= maxWrittenOrder) {
+          console.warn("[book-edit-agent] dropped chapter_plan_structure remove:", op.planId, op.chapterOrder);
+          continue;
+        }
+        const volume = volById.get(targetPlan.volumeId) ?? (rawVolumeId ? volById.get(rawVolumeId) : undefined);
+        if (!volume) continue;
+        operations.push({
+          id,
+          targetType: "chapter_plan_structure",
+          action: "remove",
+          volumeId: volume.id,
+          volumeOrder: volume.order,
+          planId: targetPlan.planId,
+          chapterOrder: targetPlan.chapterOrder,
+          title: targetPlan.fields.title || cleanStr(op.title) || `第 ${targetPlan.chapterOrder} 章`,
+          summary: targetPlan.fields.summary,
+          purpose: targetPlan.fields.purpose,
+          taskSheet: targetPlan.fields.taskSheet,
+          mustAvoid: targetPlan.fields.mustAvoid,
+          before: targetPlan.fields.title,
+          reason: op.reason,
+        });
+      } else {
+        const title = cleanStr(op.title);
+        if (!title) continue;
+        const neighborPlan = snapshot.chapterPlans.find(p => p.chapterOrder === op.chapterOrder)
+          ?? snapshot.chapterPlans.find(p => p.chapterOrder === op.chapterOrder - 1)
+          ?? snapshot.chapterPlans[snapshot.chapterPlans.length - 1];
+        const volume = (rawVolumeId ? volById.get(rawVolumeId) : undefined)
+          ?? (neighborPlan ? volById.get(neighborPlan.volumeId) : undefined)
+          ?? snapshot.volumes[snapshot.volumes.length - 1];
+        if (!volume) continue;
+        operations.push({
+          id,
+          targetType: "chapter_plan_structure",
+          action: "insert",
+          volumeId: volume.id,
+          volumeOrder: volume.order,
+          chapterOrder: op.chapterOrder,
+          title,
+          summary: cleanStr(op.summary) || title,
+          purpose: cleanStr(op.purpose),
+          taskSheet: cleanStr(op.taskSheet),
+          mustAvoid: cleanStr(op.mustAvoid),
+          reason: op.reason,
+        });
+      }
+      continue;
+    }
+
+    if (op.targetType === "outline_range_replan") {
+      const fromOrder = op.fromChapterOrder ?? op.fromChapter ?? 0;
+      const toOrder = op.toChapterOrder ?? op.toChapter ?? 0;
+      if (fromOrder <= maxWrittenOrder || toOrder < fromOrder) {
+        console.warn("[book-edit-agent] dropped outline_range_replan inside written range:", fromOrder, toOrder, "maxWritten=", maxWrittenOrder);
+        continue;
+      }
+      const rawVolumeId = cleanStr(op.volumeId);
+      const exactVol = rawVolumeId ? volById.get(rawVolumeId) : undefined;
+      const exactVolRange = exactVol
+        ? snapshot.chapterPlans
+          .filter(p => p.volumeId === exactVol.id && p.chapterOrder >= fromOrder && p.chapterOrder <= toOrder)
+          .sort((a, b) => a.chapterOrder - b.chapterOrder)
+        : [];
+      const anyVolRange = snapshot.chapterPlans
+        .filter(p => p.chapterOrder >= fromOrder && p.chapterOrder <= toOrder)
+        .sort((a, b) => a.chapterOrder - b.chapterOrder);
+      const inRange = exactVolRange.length > 0 ? exactVolRange : anyVolRange;
+      if (inRange.length === 0 || inRange.some(p => p.hasWrittenProse)) {
+        console.warn("[book-edit-agent] dropped outline_range_replan: no valid unwritten chapters in range", fromOrder, toOrder);
+        continue;
+      }
+      const normalizedChapters = op.chapters.map(draft => ({
+        title: cleanStr(draft.title),
+        summary: cleanStr(draft.summary),
+        purpose: cleanStr(draft.purpose),
+        taskSheet: cleanStr(draft.taskSheet),
+        mustAvoid: cleanStr(draft.mustAvoid),
+      })).filter(draft => draft.title && draft.summary);
+      if (normalizedChapters.length === 0) continue;
+      if (snapshot.hasOutlineBinding) {
+        const hasLockedChapter = inRange.some(p => (snapshot.preservedChapterFields?.[p.planId]?.length ?? 0) > 0);
+        if (hasLockedChapter || normalizedChapters.length !== inRange.length) {
+          console.warn(
+            "[book-edit-agent] dropped outline_range_replan on outline-bound novel:",
+            { hasLockedChapter, nextCount: normalizedChapters.length, prevCount: inRange.length },
+          );
+          continue;
+        }
+      }
+
+      const distinctVolumeIds = Array.from(new Set(inRange.map(p => p.volumeId)));
+      if (distinctVolumeIds.length !== 1) {
+        const primaryVolumeId = exactVol && distinctVolumeIds.includes(exactVol.id) ? exactVol.id : inRange[0].volumeId;
+        const primaryVolume = volById.get(primaryVolumeId);
+        const primaryRange = inRange.filter(p => p.volumeId === primaryVolumeId);
+        if (!primaryVolume || primaryRange.length === 0) continue;
+        operations.push({
+          id,
+          targetType: "outline_range_replan",
+          volumeId: primaryVolume.id,
+          volumeOrder: primaryVolume.order,
+          fromChapterOrder: primaryRange[0].chapterOrder,
+          toChapterOrder: primaryRange[primaryRange.length - 1].chapterOrder,
+          chapters: normalizedChapters.slice(0, Math.max(1, primaryRange.length)),
+          before: formatOutlineRangeBeforeSummary(
+            primaryRange.map(p => ({ chapterOrder: p.chapterOrder, title: p.fields.title })),
+          ),
+          reason: op.reason,
+        });
+        continue;
+      }
+      const resolvedVolume = volById.get(distinctVolumeIds[0]);
+      if (!resolvedVolume) continue;
+      if (rawVolumeId && resolvedVolume.id !== rawVolumeId) {
+        console.warn("[book-edit-agent] normalized volumeId mismatch on outline_range_replan:", rawVolumeId, "->", resolvedVolume.id);
+      }
+      operations.push({
+        id,
+        targetType: "outline_range_replan",
+        volumeId: resolvedVolume.id,
+        volumeOrder: resolvedVolume.order,
+        fromChapterOrder: inRange[0].chapterOrder,
+        toChapterOrder: inRange[inRange.length - 1].chapterOrder,
+        chapters: normalizedChapters,
+        before: formatOutlineRangeBeforeSummary(
+          inRange.map(p => ({ chapterOrder: p.chapterOrder, title: p.fields.title })),
+        ),
         reason: op.reason,
       });
       continue;

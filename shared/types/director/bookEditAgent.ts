@@ -64,6 +64,71 @@ export const BOOK_EDIT_WORLD_FIELDS = [
 
 export type BookEditWorldField = (typeof BOOK_EDIT_WORLD_FIELDS)[number];
 
+export const BOOK_EDIT_PAYOFF_STATUSES = [
+  "setup",
+  "hinted",
+  "pending_payoff",
+  "paid_off",
+  "failed",
+  "overdue",
+] as const;
+
+export type BookEditPayoffStatus = (typeof BOOK_EDIT_PAYOFF_STATUSES)[number];
+
+export const BOOK_EDIT_PAYOFF_SCOPES = ["book", "volume", "chapter"] as const;
+export type BookEditPayoffScope = (typeof BOOK_EDIT_PAYOFF_SCOPES)[number];
+
+export const BOOK_EDIT_RESOURCE_STATUSES = [
+  "available",
+  "hidden",
+  "borrowed",
+  "transferred",
+  "lost",
+  "consumed",
+  "damaged",
+  "destroyed",
+  "stale",
+] as const;
+
+export type BookEditResourceStatus = (typeof BOOK_EDIT_RESOURCE_STATUSES)[number];
+
+export const BOOK_EDIT_RESOURCE_TYPES = [
+  "physical_item",
+  "clue",
+  "credential",
+  "ability_resource",
+  "relationship_token",
+  "consumable",
+  "hidden_card",
+  "world_resource",
+] as const;
+
+export type BookEditResourceType = (typeof BOOK_EDIT_RESOURCE_TYPES)[number];
+
+export const BOOK_EDIT_RESOURCE_FUNCTIONS = [
+  "tool",
+  "clue",
+  "weapon",
+  "proof",
+  "key",
+  "cost",
+  "promise",
+  "hidden_card",
+  "constraint",
+] as const;
+
+export type BookEditResourceFunction = (typeof BOOK_EDIT_RESOURCE_FUNCTIONS)[number];
+
+export const bookEditReplanChapterDraftSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  summary: z.string().trim().min(1).max(2000),
+  purpose: z.string().trim().max(600).default(""),
+  taskSheet: z.string().trim().max(2000).default(""),
+  mustAvoid: z.string().trim().max(1000).default(""),
+});
+
+export type BookEditReplanChapterDraft = z.infer<typeof bookEditReplanChapterDraftSchema>;
+
 export const BOOK_STEERING_SCOPES = [
   "all_future",
   "pacing",
@@ -196,6 +261,65 @@ export const bookEditOperationSchema = z.discriminatedUnion("targetType", [
     dynamicLabel: z.string().trim().max(120).default(""),
     nextTurnPoint: z.string().trim().max(600).default(""),
     before: fieldValue.optional(),
+    reason: reasonText,
+  }),
+  z.object({
+    id: opId,
+    targetType: z.literal("payoff_ledger"),
+    action: z.enum(["add", "update"]),
+    ledgerId: opId.optional(),
+    title: z.string().trim().min(1).max(160),
+    summary: z.string().trim().max(1200).default(""),
+    scopeType: z.enum(BOOK_EDIT_PAYOFF_SCOPES).optional(),
+    currentStatus: z.enum(BOOK_EDIT_PAYOFF_STATUSES).optional(),
+    targetStartChapterOrder: z.number().int().positive().nullable().optional(),
+    targetEndChapterOrder: z.number().int().positive().nullable().optional(),
+    statusReason: z.string().trim().max(600).optional(),
+    before: fieldValue.optional(),
+    reason: reasonText,
+  }),
+  z.object({
+    id: opId,
+    targetType: z.literal("resource_ledger"),
+    action: z.enum(["add", "update"]),
+    resourceId: opId.optional(),
+    name: z.string().trim().min(1).max(120),
+    summary: z.string().trim().max(1200).default(""),
+    resourceType: z.enum(BOOK_EDIT_RESOURCE_TYPES).optional(),
+    narrativeFunction: z.enum(BOOK_EDIT_RESOURCE_FUNCTIONS).optional(),
+    status: z.enum(BOOK_EDIT_RESOURCE_STATUSES).optional(),
+    holderCharacterId: opId.nullable().optional(),
+    holderCharacterName: z.string().trim().max(120).nullable().optional(),
+    readerKnows: z.boolean().optional(),
+    holderKnows: z.boolean().optional(),
+    before: fieldValue.optional(),
+    reason: reasonText,
+  }),
+  z.object({
+    id: opId,
+    targetType: z.literal("chapter_plan_structure"),
+    action: z.enum(["insert", "remove"]),
+    volumeId: opId,
+    volumeOrder: z.number().int().positive(),
+    planId: opId.optional(),
+    chapterOrder: z.number().int().positive(),
+    title: z.string().trim().min(1).max(160),
+    summary: z.string().trim().max(2000).default(""),
+    purpose: z.string().trim().max(600).default(""),
+    taskSheet: z.string().trim().max(2000).default(""),
+    mustAvoid: z.string().trim().max(1000).default(""),
+    before: fieldValue.optional(),
+    reason: reasonText,
+  }),
+  z.object({
+    id: opId,
+    targetType: z.literal("outline_range_replan"),
+    volumeId: opId,
+    volumeOrder: z.number().int().positive(),
+    fromChapterOrder: z.number().int().positive(),
+    toChapterOrder: z.number().int().positive(),
+    chapters: z.array(bookEditReplanChapterDraftSchema).min(1).max(12),
+    before: fieldValue,
     reason: reasonText,
   }),
   z.object({
