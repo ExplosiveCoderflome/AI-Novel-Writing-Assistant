@@ -418,3 +418,67 @@ test('an upstream edit exposes a downstream rebuild that preserves prose and que
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('a fenced manual timeline job leaves both current and legacy chapters eligible to retry', async () => {
+  const { NovelSideEffectJobHandlers } = require('../dist/events/sideEffects/NovelSideEffectJobHandlers');
+  const { NovelSideEffectJobService } = require('../dist/events/sideEffects/queue');
+  const { chapterTimelineFinalizationService } = require('../dist/services/novel/runtime/ChapterTimelineFinalizationService');
+  const { TimelineContentVersionError } = require('../dist/modules/timeline');
+  const { readManualChapterSync } = require('../dist/services/novel/chapterEditor/synchronization/ManualChapterSyncStore');
+  const { manuscriptRouter } = require('../dist/modules/novel/manuscript/http/manuscriptRoutes');
+  const express = require('express');
+  const app = express().use(express.json()).use('/manuscripts', manuscriptRouter);
+  const server = await new Promise((resolve) => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
+  const finalize = chapterTimelineFinalizationService.finalizeCurrentContent;
+  try {
+    for (const legacy of [false, true]) {
+      const f = await fixture();
+      const unit = f.units[0];
+      const content = '前章正文编辑已保存。';
+      await revisions.manualSave(f.projectId, unit.id, { ...await base(f, 0), content });
+      const facts = await readManualChapterSync(f.novelId, unit.chapterId, content);
+      await prisma.chapterArtifactSyncCheckpoint.update({ where: { id: facts.id }, data: { status: 'succeeded' } });
+      const marker = await prisma.chapterArtifactSyncCheckpoint.findFirstOrThrow({
+        where: { novelId: f.novelId, chapterId: unit.chapterId, artifactType: 'timeline_finalization', syncMode: 'manual_pending' },
+      });
+      const originalJob = await prisma.novelSideEffectJob.findFirstOrThrow({
+        where: { novelId: f.novelId, jobType: 'chapter.timelineFinalization' },
+      });
+      if (legacy) {
+        await prisma.chapterArtifactSyncCheckpoint.update({ where: { id: marker.id }, data: { metadataJson: null } });
+        await prisma.chapter.update({
+          where: { id: unit.chapterId }, data: { updatedAt: new Date(Date.now() + 1000) },
+        });
+      }
+      const job = await prisma.novelSideEffectJob.update({
+        where: { id: originalJob.id },
+        data: { status: 'running', leaseOwner: 'timeline-test' },
+      });
+      assert.equal((await workspace.get(f.projectId, unit.id)).syncState, 'pending');
+      let attempted = false;
+      chapterTimelineFinalizationService.finalizeCurrentContent = async () => {
+        attempted = true;
+        throw new TimelineContentVersionError();
+      };
+      const handlers = new NovelSideEffectJobHandlers();
+      await handlers.execute(job);
+      assert.equal(attempted, true);
+      await new NovelSideEffectJobService().markSucceeded(job);
+      assert.equal((await prisma.chapterArtifactSyncCheckpoint.findUniqueOrThrow({ where: { id: marker.id } })).status, 'pending');
+      assert.equal((await workspace.get(f.projectId, unit.id)).syncState, 'failed');
+      const endpoint = `http://127.0.0.1:${server.address().port}/manuscripts/${f.projectId}/units/${unit.id}/sync/retry`;
+      const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(await base(f, 0)) });
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).data.status, 'pending');
+      assert.equal(await prisma.novelSideEffectJob.count({ where: { novelId: f.novelId, jobType: 'chapter.manualSync' } }), 1);
+      assert.equal(await prisma.novelSideEffectJob.count({ where: { novelId: f.novelId, jobType: 'chapter.timelineFinalization' } }), 2);
+      attempted = false;
+      await handlers.execute(job);
+      assert.equal(attempted, false);
+      assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: unit.chapterId } })).content, content);
+    }
+  } finally {
+    chapterTimelineFinalizationService.finalizeCurrentContent = finalize;
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

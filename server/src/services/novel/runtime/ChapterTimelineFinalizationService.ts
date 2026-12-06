@@ -51,7 +51,6 @@ interface TimelineFinalizationRequestOptions {
 
 interface FinalizeCurrentContentInput {
   manuscriptVersion?: import("../../../modules/timeline/persistence/chapterVersion").ManuscriptTimelineVersion | null;
-  manualRefreshJobKey?: string;
   manualRefreshMetadata?: string | null;
   novelId: string;
   chapterId: string;
@@ -168,9 +167,9 @@ export class ChapterTimelineFinalizationService {
 
   async finalizeCurrentContent(input: FinalizeCurrentContentInput): Promise<ChapterTimelineFinalizationResult> {
     const manuscriptVersion = await this.store.captureManuscriptVersion?.(input.novelId, input.chapterId);
-    const manualRefreshMetadata = input.manualRefreshJobKey
-      ? JSON.stringify({ jobKey: input.manualRefreshJobKey })
-      : manuscriptVersion ? await this.store.captureManualRefreshMetadata(input) : undefined;
+    const manualRefreshMetadata = input.manualRefreshMetadata !== undefined || !manuscriptVersion
+      ? input.manualRefreshMetadata
+      : await this.store.captureManualRefreshMetadata(input);
     input = { ...input, manuscriptVersion, manualRefreshMetadata };
     const content = input.content.trim();
     const contentHash = hashContent(content);

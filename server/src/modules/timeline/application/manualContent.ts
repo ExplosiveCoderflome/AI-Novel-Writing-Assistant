@@ -9,6 +9,10 @@ function manualTimelineKey(chapter: TimelineChapter) {
   return manualTimelineCheckpointKey({ novelId: chapter.novelId, chapterId: chapter.id, content: chapter.content ?? "" });
 }
 
+function timelineJobKeyPrefix(chapterId: string): string {
+  return `chapter.timelineFinalization:${chapterId}:`;
+}
+
 export async function readManualTimelineRefresh(db: TimelineRefreshDb, chapter: TimelineChapter) {
   const key = manualTimelineKey(chapter);
   const checkpoint = await db.chapterArtifactSyncCheckpoint.findUnique({
@@ -19,27 +23,29 @@ export async function readManualTimelineRefresh(db: TimelineRefreshDb, chapter: 
   if (checkpoint.status === "superseded" || checkpoint.status === "stale") return "needs_refresh" as const;
   if (checkpoint.status === "failed") return "failed" as const;
 
-  const { jobKey } = JSON.parse(checkpoint.metadataJson ?? "{}") as { jobKey?: string };
-  if (jobKey) {
-    const job = await db.novelSideEffectJob.findUnique({ where: { idempotencyKey: jobKey }, select: { status: true } });
-    if (!job || ["failed", "dead", "succeeded"].includes(job.status)) return "failed" as const;
-  } else {
-    // Older manual saves used the same checkpoint but did not record their job key.
-    const attempt = await db.chapterArtifactSyncCheckpoint.findFirst({
-      where: { ...key, syncMode: { in: ["stable", "degraded"] }, updatedAt: { gte: checkpoint.updatedAt } },
-      orderBy: { updatedAt: "desc" }, select: { status: true },
+  const metadata = JSON.parse(checkpoint.metadataJson ?? "null") as { jobKey?: string } | null;
+  const job = metadata?.jobKey
+    ? await db.novelSideEffectJob.findUnique({ where: { idempotencyKey: metadata.jobKey }, select: { status: true } })
+    : await db.novelSideEffectJob.findFirst({
+      // A structure edit can update Chapter.updatedAt without changing the text or its queued job.
+      where: {
+        novelId: key.novelId, jobType: "chapter.timelineFinalization",
+        idempotencyKey: { startsWith: timelineJobKeyPrefix(key.chapterId) },
+        payloadJson: { contains: `"contentHash":"${key.contentHash}"` },
+      },
+      orderBy: [{ createdAt: "desc" }, { idempotencyKey: "desc" }], select: { status: true },
     });
-    if (attempt?.status === "failed") return "failed" as const;
-  }
-  return "pending" as const;
+  return job?.status === "pending" || job?.status === "running" ? "pending" as const : "failed" as const;
 }
 
-export async function ownsManualTimelineRefresh(db: TimelineRefreshDb, chapter: TimelineChapter, jobKey: string): Promise<boolean> {
+export async function readOwnedManualTimelineRefresh(db: TimelineRefreshDb, chapter: TimelineChapter, jobKey: string) {
   const marker = await db.chapterArtifactSyncCheckpoint.findUnique({
     where: { novelId_chapterId_contentHash_artifactType_syncMode: manualTimelineKey(chapter) },
     select: { status: true, metadataJson: true },
   });
-  return marker?.status === "pending" && marker.metadataJson === JSON.stringify({ jobKey });
+  if (marker?.status !== "pending") return null;
+  if (marker.metadataJson !== null && marker.metadataJson !== JSON.stringify({ jobKey })) return null;
+  return marker;
 }
 
 /** Called inside the same transaction that saves user text. No model calls on the save path. */
@@ -51,8 +57,8 @@ export async function queueManualChapterTimeline(
 ): Promise<void> {
   const input = { novelId: chapter.novelId, chapterId: chapter.id };
   const key = manualTimelineKey(chapter);
-  const jobKey = `chapter.timelineFinalization:${chapter.id}:${refreshRevision ?? chapter.updatedAt.toISOString()}`;
-  const metadataJson = refreshRevision ? JSON.stringify({ jobKey }) : null;
+  const jobKey = `${timelineJobKeyPrefix(chapter.id)}${refreshRevision ?? chapter.updatedAt.toISOString()}`;
+  const metadataJson = JSON.stringify({ jobKey });
   await supersedeChapterTimeline(db, input);
   await db.chapterTimeAnchor.updateMany({
     where: input,
@@ -71,7 +77,6 @@ export async function queueManualChapterTimeline(
     novelId: chapter.novelId,
     jobType: "chapter.timelineFinalization",
     idempotencyKey: jobKey,
-    payload: { ...input, contentHash: key.contentHash, ...(renameOperationId ? {renameOperationId} : {}),
-      ...(refreshRevision ? { trackedRebuild: true } : {}) },
+    payload: { ...input, contentHash: key.contentHash, ...(renameOperationId ? {renameOperationId} : {}) },
   });
 }

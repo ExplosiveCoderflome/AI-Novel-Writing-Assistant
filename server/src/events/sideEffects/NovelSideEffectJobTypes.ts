@@ -45,7 +45,6 @@ export interface BookContractPayoffSyncPayload {
 }
 
 export interface ChapterTimelineFinalizationPayload {
-  trackedRebuild?: boolean;
   novelId: string;
   chapterId: string;
   contentHash: string;
