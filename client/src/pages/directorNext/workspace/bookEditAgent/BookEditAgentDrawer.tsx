@@ -18,6 +18,28 @@ import { Button } from "@/components/ui/button";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { BookEditPlanCard } from "./BookEditPlanCard";
 
+const DRAWER_WIDTH_STORAGE_KEY = "director-book-edit-drawer-width";
+const DEFAULT_DRAWER_WIDTH = 640;
+const MIN_DRAWER_WIDTH = 420;
+
+function clampDrawerWidth(width: number): number {
+  const maxWidth = typeof window !== "undefined"
+    ? Math.max(MIN_DRAWER_WIDTH, Math.min(1240, window.innerWidth - 64))
+    : 1200;
+  return Math.round(Math.min(maxWidth, Math.max(MIN_DRAWER_WIDTH, width)));
+}
+
+function readSavedDrawerWidth(): number {
+  if (typeof window === "undefined") return DEFAULT_DRAWER_WIDTH;
+  try {
+    const raw = window.localStorage.getItem(DRAWER_WIDTH_STORAGE_KEY);
+    const parsed = raw ? Number(raw) : NaN;
+    return Number.isFinite(parsed) ? clampDrawerWidth(parsed) : DEFAULT_DRAWER_WIDTH;
+  } catch {
+    return DEFAULT_DRAWER_WIDTH;
+  }
+}
+
 function randomRequestId(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -40,6 +62,8 @@ export function BookEditAgentDrawer({
   const [draft, setDraft] = useState("");
   const [directivesOpen, setDirectivesOpen] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [drawerWidth, setDrawerWidth] = useState<number>(readSavedDrawerWidth);
+  const [resizing, setResizing] = useState(false);
   const feedRef = useRef<HTMLDivElement | null>(null);
 
   const queryKey = ["director-book-edit-agent", novelId] as const;
@@ -156,6 +180,58 @@ export function BookEditAgentDrawer({
     },
   });
 
+  useEffect(() => {
+    if (!open) return;
+    const onResize = () => setDrawerWidth(prev => clampDrawerWidth(prev));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [open]);
+
+  function startResize(event: React.PointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startWidth = drawerWidth;
+    setResizing(true);
+    const prevUserSelect = document.body.style.userSelect;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+
+    let latestWidth = startWidth;
+    const onMove = (moveEvent: PointerEvent) => {
+      latestWidth = clampDrawerWidth(startWidth + (startX - moveEvent.clientX));
+      setDrawerWidth(latestWidth);
+    };
+    const onUp = () => {
+      setResizing(false);
+      document.body.style.userSelect = prevUserSelect;
+      document.body.style.cursor = prevCursor;
+      try {
+        window.localStorage.setItem(DRAWER_WIDTH_STORAGE_KEY, String(latestWidth));
+      } catch {
+        // Ignore storage errors in private mode.
+      }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
+  function resetDrawerWidth() {
+    const next = clampDrawerWidth(DEFAULT_DRAWER_WIDTH);
+    setDrawerWidth(next);
+    try {
+      window.localStorage.setItem(DRAWER_WIDTH_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage errors in private mode.
+    }
+  }
+
   if (!open || typeof document === "undefined") return null;
 
   const busy = sendMutation.isPending || Boolean(runningTurn) || stopMutation.isPending;
@@ -173,14 +249,34 @@ export function BookEditAgentDrawer({
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/25 backdrop-blur-[1px]" role="presentation" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex justify-end bg-transparent" role="presentation" onClick={onClose}>
       <aside
         role="dialog"
         aria-modal="true"
         aria-label={uiI18n.t("bookEditAgentTitle", { ns: "directorNext" })}
-        className="flex h-full w-full max-w-[660px] flex-col bg-background shadow-2xl"
+        style={{ width: `min(100vw, ${drawerWidth}px)` }}
+        className="relative flex h-full max-w-full flex-col border-l border-border/70 bg-background shadow-2xl"
         onClick={event => event.stopPropagation()}
       >
+        {/* Left-edge drag handle to resize drawer width */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="拖动调整改书助手宽度"
+          title="左右拖动调整宽度，双击恢复默认"
+          onPointerDown={startResize}
+          onDoubleClick={resetDrawerWidth}
+          className={`group absolute inset-y-0 left-0 z-20 w-2 -translate-x-1/2 cursor-col-resize touch-none ${
+            resizing ? "bg-primary/25" : "hover:bg-primary/20"
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`absolute left-1/2 top-1/2 h-10 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors ${
+              resizing ? "bg-primary/70" : "bg-transparent group-hover:bg-primary/50"
+            }`}
+          />
+        </div>
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-5 py-3.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
