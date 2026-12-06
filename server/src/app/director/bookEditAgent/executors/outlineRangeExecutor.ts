@@ -5,6 +5,7 @@ import type { VolumeChapterPlan, VolumePlanDocument } from "@ai-novel/shared/typ
 import { AppError } from "../../../../middleware/errorHandler";
 import { assertOutlineWorkspaceWrite } from "../../../../modules/planning/outline/constraints";
 import { OutlineOpenBookError } from "../../../../modules/planning/outline/openBook/domain/errors";
+import { readPreservedChapterFields } from "../../../../modules/planning/outline/openBook/domain/protection";
 import { normalizeVolumeWorkspaceDocument } from "../../../../services/novel/volume/volumeWorkspaceDocument";
 import {
   getActiveVersionRow,
@@ -13,6 +14,24 @@ import {
 
 export type ChapterPlanStructureOp = Extract<BookEditOperation, { targetType: "chapter_plan_structure" }>;
 export type OutlineRangeReplanOp = Extract<BookEditOperation, { targetType: "outline_range_replan" }>;
+
+const OUTLINE_BOUND_FRIENDLY_ERROR =
+  "本书由独立大纲开书并受保留章节槽位与字段保护，已锁定的卷纲、章号、标题或摘要请前往「独立大纲」页面调整；改书助手可直接修改未锁定的章节任务单、避坑要求、角色、世界观与台账。";
+
+export async function assertOutlineWorkspaceWriteForBookEdit(
+  tx: Prisma.TransactionClient,
+  novelId: string,
+  normalized: VolumePlanDocument,
+): Promise<void> {
+  try {
+    await assertOutlineWorkspaceWrite(tx, novelId, normalized);
+  } catch (error) {
+    if (error instanceof OutlineOpenBookError && error.code === "OUTLINE_PRESERVED_FIELD") {
+      throw new AppError(OUTLINE_BOUND_FRIENDLY_ERROR, 409);
+    }
+    throw error;
+  }
+}
 
 export function formatOutlineRangeBeforeSummary(
   chapters: ReadonlyArray<{ chapterOrder: number; title: string }>,
@@ -79,10 +98,13 @@ export async function applyOutlineStructureAndRangeOps(
     throw new AppError("当前作品尚未保存分卷章节规划，无法增删或重排章节大纲。", 409);
   }
 
-  const writtenChapters = await tx.chapter.findMany({
-    where: { novelId },
-    select: { id: true, order: true, content: true },
-  });
+  const [writtenChapters, preservedFieldsByPlan] = await Promise.all([
+    tx.chapter.findMany({
+      where: { novelId },
+      select: { id: true, order: true, content: true },
+    }),
+    tx.outlineBookBinding ? readPreservedChapterFields(tx, novelId) : Promise.resolve(new Map<string, ReadonlySet<string>>()),
+  ]);
   const writtenOrders = new Set(
     writtenChapters.filter(ch => Boolean(ch.content?.trim())).map(ch => ch.order),
   );
@@ -90,6 +112,9 @@ export async function applyOutlineStructureAndRangeOps(
 
   const snapshot = JSON.parse(version.contentJson) as VolumePlanDocument;
   const original = normalizeVolumeWorkspaceDocument(novelId, snapshot);
+
+  // Track chapter-count deltas produced by range replans so subsequent inserts stay aligned with author intent.
+  const rangeDeltas: Array<{ toOrder: number; delta: number }> = [];
 
   // 1. Apply contiguous unwritten range replans FIRST so their `before` checks match pre-shift orders.
   for (const op of rangeOps) {
@@ -125,14 +150,14 @@ export async function applyOutlineStructureAndRangeOps(
 
     const now = new Date().toISOString();
     if (op.chapters.length === rangeChapters.length) {
-      // Preserve existing planId, chapterOrder, chapterId, beatKey, plannedCharacterIds, and payoffRefs in place
-      // (keeps outline-bound slots and existing links intact).
+      // Preserve existing planId, chapterOrder, chapterId, beatKey, plannedCharacterIds, payoffRefs, and any outline-preserved fields in place.
       for (let idx = 0; idx < rangeChapters.length; idx += 1) {
         const existing = rangeChapters[idx];
         const draft = op.chapters[idx];
-        existing.title = draft.title.trim();
-        existing.summary = draft.summary.trim();
-        if (draft.purpose !== undefined) existing.purpose = draft.purpose.trim() || null;
+        const locked = preservedFieldsByPlan.get(existing.id);
+        if (!locked?.has("title")) existing.title = draft.title.trim();
+        if (!locked?.has("summary")) existing.summary = draft.summary.trim();
+        if (draft.purpose !== undefined && !locked?.has("purpose")) existing.purpose = draft.purpose.trim() || null;
         if (draft.taskSheet !== undefined) existing.taskSheet = draft.taskSheet.trim() || null;
         if (draft.mustAvoid !== undefined) existing.mustAvoid = draft.mustAvoid.trim() || null;
         existing.updatedAt = now;
@@ -156,6 +181,10 @@ export async function applyOutlineStructureAndRangeOps(
       const insertAt = Math.min(Math.max(0, firstIndex), retained.length);
       retained.splice(insertAt, 0, ...replacement);
       volume.chapters = retained;
+      rangeDeltas.push({
+        toOrder: op.toChapterOrder,
+        delta: op.chapters.length - rangeChapters.length,
+      });
       renumberUnwrittenTail(snapshot, maxWrittenOrder);
     }
   }
@@ -173,16 +202,20 @@ export async function applyOutlineStructureAndRangeOps(
     }
 
     if (op.action === "insert") {
+      const priorShift = rangeDeltas
+        .filter(item => item.toOrder < op.chapterOrder)
+        .reduce((sum, item) => sum + item.delta, 0);
+      const adjustedOrder = Math.max(maxWrittenOrder + 1, op.chapterOrder + priorShift);
       if (op.chapterOrder <= maxWrittenOrder) {
         throw new AppError(
           `不能在第 ${op.chapterOrder} 章位置插入新章：前 ${maxWrittenOrder} 章已有已写正文，为保护已写章节顺序，仅允许在已写章节之后插入。`,
           409,
         );
       }
-      const insertIndex = volume.chapters.findIndex(ch => ch.chapterOrder >= op.chapterOrder);
+      const insertIndex = volume.chapters.findIndex(ch => ch.chapterOrder >= adjustedOrder);
       const created = buildNewChapterPlan({
         volumeId: volume.id,
-        chapterOrder: op.chapterOrder,
+        chapterOrder: adjustedOrder,
         title: op.title,
         summary: op.summary || op.title,
         purpose: op.purpose,
@@ -215,17 +248,7 @@ export async function applyOutlineStructureAndRangeOps(
   }
 
   const normalized = normalizeVolumeWorkspaceDocument(novelId, snapshot);
-  try {
-    await assertOutlineWorkspaceWrite(tx, novelId, normalized);
-  } catch (error) {
-    if (error instanceof OutlineOpenBookError && error.code === "OUTLINE_PRESERVED_FIELD") {
-      throw new AppError(
-        "本书由独立大纲开书并受保留章节槽位保护，当前改动触碰了已锁定章号或保留字段。请改用不增减章数的同章数重排、单章大纲微调，或在独立大纲页调整保留策略。",
-        409,
-      );
-    }
-    throw error;
-  }
+  await assertOutlineWorkspaceWriteForBookEdit(tx, novelId, normalized);
   snapshot.derivedOutline = normalized.derivedOutline;
   snapshot.derivedStructuredOutline = normalized.derivedStructuredOutline;
 
@@ -241,10 +264,7 @@ export async function applyOutlineStructureAndRangeOps(
     await persistActiveVolumeWorkspace(tx, novelId, normalized, version.id);
   } catch (error) {
     if (error instanceof OutlineOpenBookError && error.code === "OUTLINE_PRESERVED_FIELD") {
-      throw new AppError(
-        "本书由独立大纲开书并受保留章节槽位保护，当前改动触碰了已锁定章号或保留字段。请改用不增减章数的同章数重排、单章大纲微调，或在独立大纲页调整保留策略。",
-        409,
-      );
+      throw new AppError(OUTLINE_BOUND_FRIENDLY_ERROR, 409);
     }
     throw error;
   }

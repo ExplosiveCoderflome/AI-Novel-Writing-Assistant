@@ -15,6 +15,7 @@ import type {
 import { normalizeWritingLanguage, type VolumePlanDocument, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
+import { readPreservedChapterFields } from "../../../modules/planning/outline/openBook/domain/protection";
 import type { BookEditAgentRawOutput } from "../../../prompting/prompts/novel/director/bookEditAgent.prompt";
 import { normalizeVolumeWorkspaceDocument } from "../../../services/novel/volume/volumeWorkspaceDocument";
 import { normalizeWorldStructuredData } from "../../../services/world/worldStructure";
@@ -112,6 +113,7 @@ export interface BookEditSnapshot {
     holderKnows: boolean;
   }>;
   hasOutlineBinding?: boolean;
+  preservedChapterFields?: Record<string, string[]>;
   totalPayoffCount?: number;
   totalResourceCount?: number;
 }
@@ -249,7 +251,7 @@ export async function loadBookEditSnapshot(
   });
   if (!novel) throw new AppError("小说不存在。", 404);
 
-  const [version, directives, relationRows, payoffRows, totalPayoffCount, resourceRows, totalResourceCount, outlineBinding] = await Promise.all([
+  const [version, directives, relationRows, payoffRows, totalPayoffCount, resourceRows, totalResourceCount, outlineBinding, preservedFieldsMap] = await Promise.all([
     db.volumePlanVersion.findFirst({
       where: { novelId, status: "active" },
       orderBy: { version: "desc" },
@@ -283,6 +285,7 @@ export async function loadBookEditSnapshot(
       where: { novelId },
       select: { id: true },
     }) ?? Promise.resolve(null),
+    db.outlineBookBinding ? readPreservedChapterFields(db, novelId) : Promise.resolve(new Map<string, ReadonlySet<string>>()),
   ]);
 
   const doc: VolumePlanDocument = normalizeVolumeWorkspaceDocument(
@@ -473,6 +476,11 @@ export async function loadBookEditSnapshot(
     holderKnows: row.holderKnows,
   }));
 
+  const preservedChapterFields: Record<string, string[]> = {};
+  for (const [planId, fields] of preservedFieldsMap.entries()) {
+    if (fields.size > 0) preservedChapterFields[planId] = Array.from(fields);
+  }
+
   return {
     novelId,
     title: novel.title,
@@ -490,6 +498,7 @@ export async function loadBookEditSnapshot(
     payoffs,
     resources,
     hasOutlineBinding: Boolean(outlineBinding),
+    preservedChapterFields,
     totalPayoffCount,
     totalResourceCount,
   };
@@ -611,18 +620,20 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
       sections.push(
         snapshot.hasOutlineBinding
           ? (isEn
-            ? "Unwritten Chapter Plans (OUTLINE-BOUND BOOK: chapter slots are locked—do NOT emit chapter_plan_structure insert/remove, and if using outline_range_replan keep the exact same number of chapters):"
-            : "未写章节大纲（本书由独立大纲开书并受槽位保护：禁止输出 chapter_plan_structure 增删章；使用 outline_range_replan 时必须保持原章数不变，或改用单章 chapter_plan 微调）：")
+            ? "Unwritten Chapter Plans (OUTLINE-BOUND BOOK: chapter slots and lockedFields are protected by the source outline—do NOT emit chapter_plan_structure, do NOT edit any lockedFields listed on a chapter, and do NOT emit outline_range_replan across chapters with lockedFields; direct the author to the Outline workspace to edit locked titles/summaries, while you may still emit chapter_plan edits on unlocked fields such as taskSheet or mustAvoid):"
+            : "未写章节大纲（本书由独立大纲开书并受槽位与保留字段保护：禁止输出 chapter_plan_structure 增删章，禁止修改各章标注的 lockedFields 锁定字段，也禁止对含锁定字段的章节输出 outline_range_replan；若作者想改被锁定的章名/摘要，请引导其前往「独立大纲」页修改，本助手可直接修改未锁定的 taskSheet 任务单与 mustAvoid 避坑要求）：")
           : (isEn
             ? "Unwritten Chapter Plans (single-chapter edits: chapter_plan; insert/remove: chapter_plan_structure; multi-chapter arc replan: outline_range_replan):"
             : "未写章节大纲（未写，单章修改请用 chapter_plan，增删章请用 chapter_plan_structure，整段多章重排请用 outline_range_replan）："),
         ...unwritten.map(p => {
+          const locked = snapshot.preservedChapterFields?.[p.planId] ?? [];
           const extras = [
             p.fields.summary && `${isEn ? "summary" : "摘要"}：${clip(p.fields.summary, 120)}`,
             p.fields.purpose && `${isEn ? "purpose" : "作用"}：${clip(p.fields.purpose, 80)}`,
             p.fields.taskSheet && `${isEn ? "taskSheet" : "任务单"}：${clip(p.fields.taskSheet, 120)}`,
           ].filter(Boolean).join("｜");
-          return `- [planId=${p.planId}, volumeId=${p.volumeId}, 第 ${p.chapterOrder} 章, hasWrittenProse=false] ${p.fields.title}：${extras}`;
+          const lockedSuffix = locked.length > 0 ? `, lockedFields=[${locked.join(",")}]` : "";
+          return `- [planId=${p.planId}, volumeId=${p.volumeId}, 第 ${p.chapterOrder} 章, hasWrittenProse=false${lockedSuffix}] ${p.fields.title}：${extras}`;
         }),
       );
     }
@@ -767,6 +778,10 @@ export function resolveRawOutputToBookEditPlan(
     if (op.targetType === "chapter_plan") {
       const target = planById.get(op.planId);
       if (!target) continue;
+      if (snapshot.preservedChapterFields?.[target.planId]?.includes(op.field)) {
+        console.warn("[book-edit-agent] dropped chapter_plan op on outline-preserved field:", target.planId, op.field);
+        continue;
+      }
       // Hard safety guard: never allow silent mutation of already-written chapters.
       if (target.hasWrittenProse) {
         const written = target.linkedChapterId ? writtenById.get(target.linkedChapterId) : null;
@@ -1091,14 +1106,15 @@ export function resolveRawOutputToBookEditPlan(
         mustAvoid: cleanStr(draft.mustAvoid),
       })).filter(draft => draft.title && draft.summary);
       if (normalizedChapters.length === 0) continue;
-      if (snapshot.hasOutlineBinding && normalizedChapters.length !== inRange.length) {
-        console.warn(
-          "[book-edit-agent] dropped chapter-count-changing outline_range_replan on outline-bound novel:",
-          normalizedChapters.length,
-          "!==",
-          inRange.length,
-        );
-        continue;
+      if (snapshot.hasOutlineBinding) {
+        const hasLockedChapter = inRange.some(p => (snapshot.preservedChapterFields?.[p.planId]?.length ?? 0) > 0);
+        if (hasLockedChapter || normalizedChapters.length !== inRange.length) {
+          console.warn(
+            "[book-edit-agent] dropped outline_range_replan on outline-bound novel:",
+            { hasLockedChapter, nextCount: normalizedChapters.length, prevCount: inRange.length },
+          );
+          continue;
+        }
       }
 
       const distinctVolumeIds = Array.from(new Set(inRange.map(p => p.volumeId)));

@@ -998,9 +998,12 @@ test("bookEditAgentOutputSchema serializes to JSON Schema and accepts null optio
   assert.equal(plan.operations[0].chapters[0].purpose, "");
 });
 
-test("ledger updates preserve omitted enum fields and outline-bound novels guard slot-shifting structure ops", () => {
+test("ledger updates preserve omitted enum fields and outline-bound novels guard slot-shifting and locked-field ops", () => {
   const snapshot = sampleSnapshot();
   snapshot.hasOutlineBinding = true;
+  snapshot.preservedChapterFields = {
+    "plan-2": ["title", "summary"],
+  };
   snapshot.totalPayoffCount = 40;
   snapshot.chapterPlans.push({
     planId: "plan-3",
@@ -1012,11 +1015,12 @@ test("ledger updates preserve omitted enum fields and outline-bound novels guard
   });
 
   const snapshotText = renderBookEditSnapshotText(snapshot);
-  assert.match(snapshotText, /槽位保护/);
+  assert.match(snapshotText, /槽位与保留字段保护/);
+  assert.match(snapshotText, /lockedFields=\[title,summary\]/);
   assert.match(snapshotText, /共 40 条/);
 
   const parsed = bookEditAgentOutputSchema.parse({
-    replyText: "更新台账说明并同章数重排第 2–3 章。",
+    replyText: "更新台账说明并微调未锁定任务单。",
     planSummary: "保护性更新",
     operations: [
       {
@@ -1036,6 +1040,22 @@ test("ledger updates preserve omitted enum fields and outline-bound novels guard
         reason: "补充说明",
       },
       {
+        // Locked chapter title on bound novel must be dropped
+        targetType: "chapter_plan",
+        planId: "plan-2",
+        field: "title",
+        after: "强改锁定标题",
+        reason: "测试拦截锁定字段",
+      },
+      {
+        // Unlocked chapter taskSheet on bound novel is allowed
+        targetType: "chapter_plan",
+        planId: "plan-2",
+        field: "taskSheet",
+        after: "补充查账细节与对抗节奏",
+        reason: "允许修改未锁定任务单",
+      },
+      {
         // Must be dropped on outline-bound novel
         targetType: "chapter_plan_structure",
         action: "insert",
@@ -1046,16 +1066,7 @@ test("ledger updates preserve omitted enum fields and outline-bound novels guard
         reason: "受槽位保护",
       },
       {
-        // Count-changing replan (2 -> 1) must be dropped on outline-bound novel
-        targetType: "outline_range_replan",
-        volumeId: "vol-1",
-        fromChapterOrder: 2,
-        toChapterOrder: 3,
-        chapters: [{ title: "合二为一", summary: "缩减章数" }],
-        reason: "测试拦截",
-      },
-      {
-        // Same-count replan (2 -> 2) is allowed in place on outline-bound novel
+        // Replan touching chapter with lockedFields must be dropped on outline-bound novel
         targetType: "outline_range_replan",
         volumeId: "vol-1",
         fromChapterOrder: 2,
@@ -1064,7 +1075,18 @@ test("ledger updates preserve omitted enum fields and outline-bound novels guard
           { title: "旧账暗流·新", summary: "新摘要一" },
           { title: "夜探仓场·新", summary: "新摘要二" },
         ],
-        reason: "同章数就地重排",
+        reason: "测试拦截含锁定字段重排",
+      },
+      {
+        // Same-count replan on chapter 3 ONLY (no lockedFields) is allowed
+        targetType: "outline_range_replan",
+        volumeId: "vol-1",
+        fromChapterOrder: 3,
+        toChapterOrder: 3,
+        chapters: [
+          { title: "夜探仓场·新版", summary: "未锁定章节允许同章数就地重排" },
+        ],
+        reason: "未锁定章节同章数重排",
       },
     ],
     writtenChapterImpacts: [],
@@ -1073,7 +1095,7 @@ test("ledger updates preserve omitted enum fields and outline-bound novels guard
 
   const plan = resolveRawOutputToBookEditPlan(parsed, snapshot, "turn-guards");
   assert.ok(plan);
-  assert.equal(plan.operations.length, 3);
+  assert.equal(plan.operations.length, 4);
 
   const payoffOp = plan.operations[0];
   assert.equal(payoffOp.targetType, "payoff_ledger");
@@ -1086,7 +1108,13 @@ test("ledger updates preserve omitted enum fields and outline-bound novels guard
   assert.equal(resourceOp.narrativeFunction, undefined);
   assert.equal(resourceOp.status, undefined);
 
-  const replanOp = plan.operations[2];
+  const taskSheetOp = plan.operations[2];
+  assert.equal(taskSheetOp.targetType, "chapter_plan");
+  assert.equal(taskSheetOp.field, "taskSheet");
+
+  const replanOp = plan.operations[3];
   assert.equal(replanOp.targetType, "outline_range_replan");
-  assert.equal(replanOp.chapters.length, 2);
+  assert.equal(replanOp.fromChapterOrder, 3);
+  assert.equal(replanOp.toChapterOrder, 3);
+  assert.equal(replanOp.chapters.length, 1);
 });

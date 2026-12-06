@@ -15,7 +15,6 @@ import { withSqliteRetry } from "../../../db/sqliteRetry";
 import { novelEventBus } from "../../../events/publisher";
 import { AppError } from "../../../middleware/errorHandler";
 import { characterRenameBoundary } from "../../../modules/novel/characters/renaming";
-import { assertOutlineWorkspaceWrite } from "../../../modules/planning/outline/constraints";
 import { BookContractService } from "../../../services/novel/BookContractService";
 import { lockNovelForCharacterEdit, readCharacterEditBoundary } from "../../../services/novel/characters/characterEditBoundary";
 import { normalizeVolumeWorkspaceDocument } from "../../../services/novel/volume/volumeWorkspaceDocument";
@@ -40,6 +39,7 @@ import {
 } from "./executors/ledgerExecutors";
 import {
   applyOutlineStructureAndRangeOps,
+  assertOutlineWorkspaceWriteForBookEdit,
   type ChapterPlanStructureOp,
   type OutlineRangeReplanOp,
 } from "./executors/outlineRangeExecutor";
@@ -201,7 +201,7 @@ async function applyVolumeOps(
   }
 
   const document = normalizeVolumeWorkspaceDocument(novelId, snapshot);
-  await assertOutlineWorkspaceWrite(tx, novelId, document);
+  await assertOutlineWorkspaceWriteForBookEdit(tx, novelId, document);
   snapshot.derivedOutline = document.derivedOutline;
   snapshot.derivedStructuredOutline = document.derivedStructuredOutline;
   const saved = await tx.volumePlanVersion.updateMany({
@@ -316,7 +316,7 @@ async function applyChapterPlanOps(
   }
 
   const normalized = normalizeVolumeWorkspaceDocument(novelId, snapshot);
-  await assertOutlineWorkspaceWrite(tx, novelId, normalized);
+  await assertOutlineWorkspaceWriteForBookEdit(tx, novelId, normalized);
   snapshot.derivedOutline = normalized.derivedOutline;
   snapshot.derivedStructuredOutline = normalized.derivedStructuredOutline;
   const savedVersion = await tx.volumePlanVersion.updateMany({
