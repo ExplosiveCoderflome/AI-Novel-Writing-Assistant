@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CharacterRenameMode, CharacterRenamePage, CharacterRenameSelection, CharacterRenameStatus } from "@ai-novel/shared/types/characters/rename";
 import { executeCharacterRename, listCharacterRenames, previewCharacterRename, readCharacterRename } from "@/api/characters/rename";
 import { getCharacterForwardPreview } from "@/api/characterForwardAdjustment";
+import { createDirectorCommandKey } from "@/api/directorNext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
@@ -35,7 +36,7 @@ export function CharacterRenameDialog({novelId, character, initialName = "", ini
     mutationFn: async () => {
       const forward = mode === "story" ? await getCharacterForwardPreview(novelId, character.id) : null;
       if (forward?.blockedReason) throw new Error(forward.blockedReason);
-      return previewCharacterRename(novelId, character.id, {requestId: crypto.randomUUID(), newName: newName.trim(), mode, ambiguousName,
+      return previewCharacterRename(novelId, character.id, {requestId: createDirectorCommandKey(), newName: newName.trim(), mode, ambiguousName,
         ...(forward ? {effectiveFromChapterOrder: forward.effectiveFromChapterOrder} : {})});
     },
     onSuccess: next => {accept(next); void queries.invalidateQueries({queryKey: historyKey});},

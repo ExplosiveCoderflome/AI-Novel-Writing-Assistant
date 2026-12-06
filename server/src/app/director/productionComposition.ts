@@ -39,6 +39,7 @@ import {LEGACY_DIRECTOR_CHAPTER_TOKEN_LIMIT} from "@ai-novel/shared/types/direct
 import { createKernelProductionStep, createNativeKernelRuntime, assertKernelOpenReadiness } from "./productionKernel";
 import {MANUAL_CHAPTER_PLAN_VERSION, readManualChapterRequest, type ManualChapterLaunchInput} from "./productionKernel/manual/contract";
 import {assertKernelStartReadiness} from "./productionKernel";
+import { drainQueuedBookEdits } from "./bookEditAgent";
 
 function snapshotOpeningPolicy(policy: DirectorIssuePolicy) {
   const pipelinePolicy = directorIssuePolicySchema.parse(policy);
@@ -164,6 +165,9 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
       },
     },
     sourceRoute: novelId => `/lab/director/${encodeURIComponent(novelId)}`,
+    onStepBoundary: async novelId => {
+      await drainQueuedBookEdits(novelId, { allowActiveRunStepBoundary: true });
+    },
     artifactTypes: directorArtifactTypes, resolveArtifactTypes: resolveConfirmationArtifactTypes, readProductionProjection, contractFactory: input => {
     const launch = input.launchInput;
     if (!launch) throw new Error("启动创作需要故事、模型与范围快照。");

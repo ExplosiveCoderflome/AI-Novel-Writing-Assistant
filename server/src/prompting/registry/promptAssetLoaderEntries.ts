@@ -295,6 +295,14 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/directorManualEditImpact.prompts").directorManualEditImpactPrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.director.book_edit_agent@v1",
+    load: () => require("../prompts/novel/director/bookEditAgent.prompt").bookEditAgentPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.director.book_edit_research@v1",
+    load: () => require("../prompts/novel/director/bookEditResearch.prompt").bookEditResearchPrompt as UnknownPromptAsset,
+  },
+  {
     key: "director.state_proposal_resolution@v2",
     load: () => require("../prompts/novel/directorStateProposalResolution.prompts").directorStateProposalResolutionPrompt as UnknownPromptAsset,
   },

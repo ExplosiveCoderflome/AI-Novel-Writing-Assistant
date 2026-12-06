@@ -91,6 +91,7 @@ export interface DirectorNextServiceOptions {
   resolveArtifactTypes?: ProjectionServiceDeps["resolveArtifactTypes"];
   readProductionProjection?: ProjectionServiceDeps["readProductionProjection"];
   sourceRoute?: ProjectionServiceDeps["sourceRoute"];
+  onStepBoundary?: (novelId: string) => Promise<void>;
 }
 
 export function createDirectorNextServices(options: DirectorNextServiceOptions = {}): DirectorNextServices {
@@ -122,6 +123,7 @@ export function createDirectorNextServices(options: DirectorNextServiceOptions =
     qualityDebtRepository,
     eventLog,
     stepRegistry,
+    onStepBoundary: options.onStepBoundary,
   });
   const worker = new DirectorWorker({
     executionScope: withDirectorExecution,
