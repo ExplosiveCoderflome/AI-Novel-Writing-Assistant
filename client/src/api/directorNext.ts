@@ -47,10 +47,17 @@ export async function getDirectorLedgers(novelId:string):Promise<ApiResponse<Dir
   return (await apiClient.get<ApiResponse<DirectorWorkspaceLedgers>>(`/director-next/novels/${encodeURIComponent(novelId)}/ledgers`)).data;
 }
 
-export async function getDirectorProductionFlow(novelId: string, chapterId?: string): Promise<ApiResponse<import("@ai-novel/shared/types/director/productionFlow").DirectorProductionFlowProjection>> {
+export async function getDirectorProductionFlow(
+  novelId: string,
+  chapterId?: string,
+  lang?: "zh-CN" | "en",
+): Promise<ApiResponse<import("@ai-novel/shared/types/director/productionFlow").DirectorProductionFlowProjection>> {
+  const params: Record<string, string> = {};
+  if (chapterId) params.chapterId = chapterId;
+  if (lang) params.lang = lang;
   return (await apiClient.get<ApiResponse<import("@ai-novel/shared/types/director/productionFlow").DirectorProductionFlowProjection>>(
     `/director-next/novels/${encodeURIComponent(novelId)}/production-flow`,
-    { params: chapterId ? { chapterId } : undefined, errorPresentation: "inline" },
+    { params: Object.keys(params).length ? params : undefined, errorPresentation: "inline" },
   )).data;
 }
 

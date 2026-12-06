@@ -14,7 +14,9 @@ import type { ProductionFlowScope } from "./layout";
 import { ProductionFlowCanvas } from "./ProductionFlowCanvas";
 import { ProductionFlowInspector } from "./ProductionFlowInspector";
 
-function buildPreviewProjection(book: WorkspaceBook): DirectorProductionFlowProjection {
+function buildPreviewProjection(book: WorkspaceBook, lang: "zh-CN" | "en"): DirectorProductionFlowProjection {
+  const isEn = lang === "en";
+  const text = (zh: string, en: string) => (isEn ? en : zh);
   const firstChapter = book.chapters[0];
   const make = (stepId: string, stageId: ProductionFlowStageId, status: DirectorProductionFlowProjection["nodes"][string]["status"], outputSummary: string | null = null) => ({
     stepId,
@@ -69,25 +71,25 @@ function buildPreviewProjection(book: WorkspaceBook): DirectorProductionFlowProj
       qualityDebtCount: book.materials.openQualityDebtCount ?? 0,
     },
     nodes: {
-      idea: make("idea", "opening", "completed", "已保存开书想法"),
+      idea: make("idea", "opening", "completed", text("已保存开书想法", "Opening premise saved")),
       directions: make("directions", "opening", "completed"),
       candidates: make("candidates", "opening", "completed"),
       titles: make("titles", "opening", "completed"),
       choose: make("choose", "opening", "completed", book.novel.title),
-      story: make("story", "foundation", "completed", "已生成故事主线"),
-      contract: make("contract", "foundation", "completed", "已保存书级创作约定"),
-      world: make("world", "foundation", "completed", book.materials.world?.name ?? "本书世界"),
-      cast: make("cast", "foundation", "completed", `${book.materials.characters.length} 位角色`),
-      strategy: make("strategy", "volumes", "completed", `${book.materials.volumes.length} 卷策略`),
+      story: make("story", "foundation", "completed", text("已生成故事主线", "Story spine generated")),
+      contract: make("contract", "foundation", "completed", text("已保存书级创作约定", "Book contract saved")),
+      world: make("world", "foundation", "completed", book.materials.world?.name ?? text("本书世界", "Book world")),
+      cast: make("cast", "foundation", "completed", text(`${book.materials.characters.length} 位角色`, `${book.materials.characters.length} characters`)),
+      strategy: make("strategy", "volumes", "completed", text(`${book.materials.volumes.length} 卷策略`, `${book.materials.volumes.length} volume strategy`)),
       critique: make("critique", "volumes", "completed"),
       skeleton: make("skeleton", "volumes", "completed"),
       beats: make("beats", "volumes", "completed"),
       "chapter-list": make("chapter-list", "volumes", "completed"),
-      mission: make("mission", "preparation", "completed", "已生成本章任务单"),
+      mission: make("mission", "preparation", "completed", text("已生成本章任务单", "Chapter task sheet ready")),
       "check-mission": make("check-mission", "preparation", "completed"),
       sync: make("sync", "preparation", "completed"),
       materials: make("materials", "preparation", "completed"),
-      draft: make("draft", "writing", "running", "正在生成正文"),
+      draft: make("draft", "writing", "running", text("正在生成正文", "Drafting chapter prose")),
       review: make("review", "writing", "pending"),
       save: make("save", "writing", "pending"),
       extract: make("extract", "writing", "pending"),
@@ -118,10 +120,11 @@ export function ProductionFlowView({
   const [inspectorExpanded, setInspectorExpanded] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ stepId: string; nonce: number } | null>(null);
 
+  const uiLocale: "zh-CN" | "en" = uiI18n.resolvedLanguage === "en" ? "en" : "zh-CN";
   const flowQuery = useQuery({
-    queryKey: ["director-production-flow", novelId, requestedChapterId ?? "auto"],
+    queryKey: ["director-production-flow", novelId, requestedChapterId ?? "auto", uiLocale],
     queryFn: async () => {
-      const response = await getDirectorProductionFlow(novelId, requestedChapterId);
+      const response = await getDirectorProductionFlow(novelId, requestedChapterId, uiLocale);
       if (!response.success || !response.data) {
         throw new Error(response.error || uiI18n.t("productionFlowLoadFailed", { ns: "directorNext" }));
       }
@@ -134,8 +137,8 @@ export function ProductionFlowView({
   });
 
   const previewProjection = useMemo(
-    () => (preview ? buildPreviewProjection(book) : null),
-    [preview, book],
+    () => (preview ? buildPreviewProjection(book, uiLocale) : null),
+    [preview, book, uiLocale],
   );
   const projection = preview ? previewProjection : (flowQuery.data ?? null);
 
@@ -146,7 +149,7 @@ export function ProductionFlowView({
 
   function handleLocateActive() {
     const targetId = projection?.activeStepId
-      ?? (projection ? Object.values(projection.nodes).reverse().find(n => n.status === "attention" || n.status === "waiting_gate" || n.status === "running")?.stepId : null);
+      ?? (projection ? Object.values(projection.nodes).reverse().find(n => n.status === "attention" || n.status === "waiting_gate" || n.status === "running" || n.status === "paused")?.stepId : null);
     if (!targetId) return;
     setSelectedStepId(targetId);
     if (scope !== "overview" && projection?.activeStageId && scope !== projection.activeStageId) {

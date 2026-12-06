@@ -553,3 +553,36 @@ test("chapterTitleRepairPrompt and repairSavedChapterTitles repair Chinese title
     ["The Ledger Behind the Locked Vault", "Ash on the Midnight Ferry"],
   );
 });
+
+test("chapterList postValidate preserves the 240-char Chinese summary cap while allowing longer English summaries", () => {
+  const prompt = createVolumeChapterListPrompt({
+    targetChapterCount: 1,
+    targetBeatKey: "open_hook",
+    targetBeatLabel: "开卷抓手",
+  });
+
+  const longZhSummary = "主角决定潜入旧仓库查账并反击对手后手。".repeat(16);
+  assert.ok(Array.from(longZhSummary).length > 240);
+  const parsedZh = prompt.outputSchema.parse({
+    beatKey: "open_hook",
+    beatLabel: "开卷抓手",
+    chapterCount: 1,
+    chapters: [{ beatKey: "open_hook", title: "夜探旧仓", summary: longZhSummary }],
+  });
+  assert.throws(
+    () => prompt.postValidate(parsedZh, {}, { ...EMPTY_CONTEXT, writingLanguage: "zh-CN" }),
+    /超过 240 字上限/,
+  );
+
+  const longEnSummary = "Rowan breaks into the flooded customs annex after midnight, confronts the bribed watchman over the forged winter manifest, secures the missing seal impression before the syndicate's runner arrives, and escapes across the fogbound pier with proof that implicates the harbor magistrate directly.";
+  assert.ok(longEnSummary.length > 240 && longEnSummary.length <= 420);
+  const parsedEn = prompt.outputSchema.parse({
+    beatKey: "open_hook",
+    beatLabel: "开卷抓手",
+    chapterCount: 1,
+    chapters: [{ beatKey: "open_hook", title: "The Ledger Behind the Lock", summary: longEnSummary }],
+  });
+  assert.doesNotThrow(
+    () => prompt.postValidate(parsedEn, {}, { ...EMPTY_CONTEXT, writingLanguage: "en" }),
+  );
+});

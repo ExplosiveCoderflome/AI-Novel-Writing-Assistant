@@ -238,3 +238,121 @@ test("marks chapters with quality debt as attention without blocking book progre
   assert.equal(result.summary.qualityDebtCount, 1);
   assert.equal(result.summary.completedChapters, 1);
 });
+
+test("surfaces paused runs even when control.cursorStepId is cleared on pause", () => {
+  const pausedStepResult = projectDirectorProductionFlow(baseInput({
+    run: {
+      runId: "run-paused-beats",
+      contract: contract({ novelId: "novel-1", driver: "auto" }),
+      control: runningControl({
+        status: "paused",
+        cursorStepId: null,
+        pause: { kind: "manual_recovery", reason: "execution_retry_budget_exhausted" },
+      }),
+      activeChapterOrder: null,
+      activeChapterPhase: null,
+      pausedCursorStepId: "volume_beat_sheet",
+    },
+  }));
+
+  assert.equal(pausedStepResult.activeStepId, "beats");
+  assert.equal(pausedStepResult.activeStageId, "volumes");
+  assert.equal(pausedStepResult.nodes.beats.status, "paused");
+  assert.equal(pausedStepResult.nodes.beats.statusReason, "execution_retry_budget_exhausted");
+
+  const pausedDraftResult = projectDirectorProductionFlow(baseInput({
+    run: {
+      runId: "run-paused-draft",
+      contract: contract({ novelId: "novel-1", driver: "auto", chapterRange: { from: 2, to: 4 } }),
+      control: runningControl({
+        status: "paused",
+        cursorStepId: null,
+        pause: { kind: "manual_recovery", reason: "chapter_token_budget_paused" },
+      }),
+      activeChapterOrder: 2,
+      activeChapterPhase: null,
+      pausedCursorStepId: "chapter_batch",
+    },
+  }));
+
+  assert.equal(pausedDraftResult.activeStepId, "draft");
+  assert.equal(pausedDraftResult.activeStageId, "writing");
+  assert.equal(pausedDraftResult.nodes.draft.status, "paused");
+  assert.equal(pausedDraftResult.nodes.draft.statusReason, "chapter_token_budget_paused");
+
+  const pausedAfterDraftResult = projectDirectorProductionFlow(baseInput({
+    chapters: [
+      {
+        id: "c2",
+        order: 2,
+        title: "旧账未清",
+        content: "已保存的初稿正文。",
+        taskSheet: "埋下伏笔",
+        sceneCards: "[]",
+        generationState: "reviewing",
+        chapterStatus: "draft",
+        riskFlags: null,
+      },
+    ],
+    run: {
+      runId: "run-paused-review",
+      contract: contract({ novelId: "novel-1", driver: "auto", chapterRange: { from: 2, to: 2 } }),
+      control: runningControl({
+        status: "paused",
+        cursorStepId: null,
+        pause: { kind: "manual_recovery", reason: "quality_first_manual_pause" },
+      }),
+      activeChapterOrder: 2,
+      activeChapterPhase: null,
+      pausedCursorStepId: "chapter_batch",
+    },
+  }));
+
+  assert.equal(pausedAfterDraftResult.activeStepId, "review");
+  assert.equal(pausedAfterDraftResult.nodes.review.status, "paused");
+  assert.equal(pausedAfterDraftResult.nodes.review.statusReason, "quality_first_manual_pause");
+
+  const inferredPausedResult = projectDirectorProductionFlow(baseInput({
+    hasStoryMacro: false,
+    artifacts: [],
+    run: {
+      runId: "run-paused-inferred",
+      contract: contract({ novelId: "novel-1", driver: "auto" }),
+      control: runningControl({
+        status: "paused",
+        cursorStepId: null,
+        pause: { kind: "safety", reason: "manual_check_required" },
+      }),
+      activeChapterOrder: null,
+      activeChapterPhase: null,
+    },
+  }));
+
+  assert.equal(inferredPausedResult.activeStepId, "story");
+  assert.equal(inferredPausedResult.nodes.story.status, "paused");
+});
+
+test("uses full-book invocationTotals for header totals and localizes subtitles for English UI", () => {
+  const result = projectDirectorProductionFlow(baseInput({
+    requestedChapterId: "c1",
+    locale: "en",
+    invocationTotals: {
+      totalInvocations: 612,
+      totalTokens: 1_240_500,
+    },
+  }));
+
+  assert.equal(result.summary.totalInvocations, 612);
+  assert.equal(result.summary.totalTokens, 1_240_500);
+  assert.equal(result.nodes.story.outputSummary, "Story spine and arc plan saved");
+  assert.equal(result.nodes.cast.outputSummary, "5 characters drafted");
+  assert.match(result.nodes.draft.outputSummary, /^Ch\. 1 · \d+ chars$/);
+  for (const node of Object.values(result.nodes)) {
+    if (node.outputSummary && !node.outputSummary.includes("霜城纪元")) {
+      assert.doesNotMatch(node.outputSummary, /\p{Script=Han}/u);
+    }
+    if (node.statusReason) {
+      assert.doesNotMatch(node.statusReason, /\p{Script=Han}/u);
+    }
+  }
+});

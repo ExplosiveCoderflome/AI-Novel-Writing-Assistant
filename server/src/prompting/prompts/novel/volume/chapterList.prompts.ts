@@ -557,6 +557,13 @@ export function createVolumeChapterListPrompt(
       });
 
       const writingLanguage = context?.writingLanguage;
+      if (writingLanguage !== "en") {
+        output.chapters.forEach((chapter, index) => {
+          if (Array.from(chapter.summary).length > 240) {
+            throw new Error(`第 ${index + 1} 条章节摘要超过 240 字上限，请精简为核心行动、阻力与局面变化。`);
+          }
+        });
+      }
       const titleDiversityIssue = getChapterTitleDiversityIssue(
         output.chapters.map((chapter) => chapter.title),
         writingLanguage,

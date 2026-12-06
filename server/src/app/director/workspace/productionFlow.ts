@@ -68,9 +68,15 @@ export interface ProductionFlowInput {
     control: RunControl;
     activeChapterOrder: number | null;
     activeChapterPhase: "generating_chapters" | "reviewing" | "repairing" | "finalizing" | null;
+    pausedCursorStepId?: string | null;
   } | null;
   artifacts: ProductionFlowArtifactFact[];
   invocations: ProductionFlowInvocationSummary[];
+  invocationTotals?: {
+    totalInvocations: number;
+    totalTokens: number;
+  };
+  locale?: "zh-CN" | "en";
   requestedChapterId?: string | null;
   now?: Date;
 }
@@ -253,7 +259,54 @@ function latestArtifactFor(artifacts: ProductionFlowArtifactFact[], type: string
   return best;
 }
 
-function resolveActiveStepId(run: ProductionFlowInput["run"]): string | null {
+const PIPELINE_CURSOR_ORDER = [
+  "story_macro",
+  "book_contract",
+  "world_setup",
+  "character_setup",
+  "volume_strategy",
+  "volume_beat_sheet",
+  "volume_chapter_list",
+  "chapter_detail_bundle",
+  "execution_contract_sync",
+  "chapter_batch",
+] as const;
+
+function inferPausedCursorStepId(
+  input: ProductionFlowInput,
+  selectedChapter: ProductionFlowChapterOption | null,
+  selectedPlanFact: ProductionFlowPlanFact | null,
+  selectedChapterFact: ProductionFlowChapterFact | null,
+): string | null {
+  if (!input.run || input.run.control.status !== "paused") return null;
+  if (input.run.activeChapterOrder != null) {
+    return "chapter_batch";
+  }
+  const doneByStep: Record<string, boolean> = {
+    story_macro: input.hasStoryMacro || Boolean(latestArtifactFor(input.artifacts, "story_macro")),
+    book_contract: input.hasBookContract || Boolean(latestArtifactFor(input.artifacts, "book_contract")),
+    world_setup: input.worldMode === "reuse" || input.worldMode === "skip" || input.hasWorldData || Boolean(latestArtifactFor(input.artifacts, "world_skeleton")),
+    character_setup: input.characterCount > 0 || Boolean(latestArtifactFor(input.artifacts, "character_cast")),
+    volume_strategy: input.volumeCount > 0 || Boolean(latestArtifactFor(input.artifacts, "volume_strategy")),
+    volume_beat_sheet: input.beatCount > 0 || Boolean(latestArtifactFor(input.artifacts, "volume_beat_sheet")),
+    volume_chapter_list: input.planCount > 0 || Boolean(latestArtifactFor(input.artifacts, "volume_chapter_list")),
+    chapter_detail_bundle: Boolean(selectedPlanFact?.taskSheet?.trim() || selectedPlanFact?.sceneCards?.trim() || selectedChapterFact?.taskSheet?.trim() || selectedChapterFact?.sceneCards?.trim() || selectedChapter?.hasContent),
+    execution_contract_sync: Boolean(selectedChapterFact?.taskSheet?.trim() || selectedChapterFact?.sceneCards?.trim() || selectedChapter?.hasContent),
+    chapter_batch: false,
+  };
+  const scope = input.run.contract.stepIdsInScope;
+  const candidates = scope && scope.length > 0
+    ? PIPELINE_CURSOR_ORDER.filter(stepId => scope.includes(stepId))
+    : PIPELINE_CURSOR_ORDER;
+  return candidates.find(stepId => !doneByStep[stepId]) ?? candidates[candidates.length - 1] ?? null;
+}
+
+function resolveActiveStepId(
+  run: ProductionFlowInput["run"],
+  effectiveCursorStepId: string | null,
+  selectedChapterHasProse: boolean,
+  selectedChapterCompleted: boolean,
+): string | null {
   if (!run) return null;
   const { control, activeChapterPhase } = run;
   if (control.status === "waiting_gate") {
@@ -265,7 +318,7 @@ function resolveActiveStepId(run: ProductionFlowInput["run"]): string | null {
     if (gateArtifact === "chapter_batch_closed") return "prose-discussion";
   }
   if (control.status === "running" || control.status === "paused") {
-    switch (control.cursorStepId) {
+    switch (effectiveCursorStepId) {
       case "story_macro": return "story";
       case "book_contract": return "contract";
       case "world_setup": return run.contract.launchInput?.worldMode === "generate" ? "world" : "reuse-world";
@@ -279,6 +332,7 @@ function resolveActiveStepId(run: ProductionFlowInput["run"]): string | null {
         if (activeChapterPhase === "reviewing") return "review";
         if (activeChapterPhase === "repairing") return "repair";
         if (activeChapterPhase === "finalizing") return "extract";
+        if (control.status === "paused" && selectedChapterHasProse && !selectedChapterCompleted) return "review";
         return "draft";
       default: return null;
     }
@@ -287,11 +341,11 @@ function resolveActiveStepId(run: ProductionFlowInput["run"]): string | null {
 }
 
 export function projectDirectorProductionFlow(input: ProductionFlowInput): DirectorProductionFlowProjection {
+  const isEn = input.locale === "en";
+  const text = (zh: string, en: string) => (isEn ? en : zh);
   const chapterOptions = buildChapterOptions(input.plans, input.chapters);
   const chapterFactMap = new Map(input.chapters.map(row => [row.id, row]));
   const planFactByOrder = new Map(input.plans.map(row => [row.chapterOrder, row]));
-  const activeStepId = resolveActiveStepId(input.run);
-  const activeStageId = activeStepId ? STEP_STAGE_MAP[activeStepId] ?? null : null;
 
   const selectedChapter =
     (input.requestedChapterId
@@ -312,6 +366,20 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
   const isSelectedChapterLive = Boolean(
     input.run && selectedChapter && input.run.activeChapterOrder === selectedChapter.order,
   );
+  const effectiveCursorStepId = input.run?.control.status === "running"
+    ? input.run.control.cursorStepId
+    : input.run?.control.status === "paused"
+      ? (input.run.control.cursorStepId
+        ?? input.run.pausedCursorStepId
+        ?? inferPausedCursorStepId(input, selectedChapter, selectedPlanFact, selectedChapterFact))
+      : null;
+  const activeStepId = resolveActiveStepId(
+    input.run,
+    effectiveCursorStepId,
+    Boolean(selectedChapter?.hasContent),
+    selectedChapter?.status === "completed",
+  );
+  const activeStageId = activeStepId ? STEP_STAGE_MAP[activeStepId] ?? null : null;
 
   // Group invocations by stepId
   const allByStep = new Map<string, ProductionFlowInvocationSummary[]>();
@@ -389,7 +457,7 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
   // Stage 1: opening (book already exists)
   const openingDone = input.hasDescription || input.hasStoryMacro || input.characterCount > 0 || input.chapters.length > 0;
   const openingStatus: ProductionFlowNodeStatus = openingDone ? "completed" : "pending";
-  setNode("idea", { status: openingStatus, outputSummary: input.hasDescription ? "已保存故事简介与开书方向" : null });
+  setNode("idea", { status: openingStatus, outputSummary: input.hasDescription ? text("已保存故事简介与开书方向", "Story premise and direction saved") : null });
   setNode("inspiration", { status: (allByStep.get("inspiration")?.length ?? 0) > 0 ? "completed" : "skipped" });
   setNode("directions", { status: openingStatus });
   setNode("new-directions", { status: (allByStep.get("directions")?.length ?? 0) > 1 ? "completed" : "skipped" });
@@ -397,7 +465,10 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
   setNode("titles", { status: openingStatus });
   setNode("discuss", { status: (allByStep.get("discuss")?.length ?? 0) > 0 ? "completed" : "skipped" });
   setNode("retitle", { status: (allByStep.get("titles")?.length ?? 0) > 1 ? "completed" : "skipped" });
-  setNode("choose", { status: openingStatus, outputSummary: openingDone ? "已确定本书方向并建书" : null });
+  setNode("choose", { status: openingStatus, outputSummary: openingDone ? text("已确定本书方向并建书", "Book direction confirmed and initialized") : null });
+
+  const defaultPauseReason = control?.pause?.reason?.trim()
+    || text("当前步骤已暂停，等待恢复", "Paused at this step, awaiting recovery");
 
   // Helper for running/paused override on foundation/volume steps
   function liveStatus(
@@ -406,13 +477,13 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
     opts: { gateFor?: string; doneReason?: string; waitingReason?: string; runningReason?: string } = {},
   ): { status: ProductionFlowNodeStatus; reason: string | null; reviewRoute: string | null } {
     if (opts.gateFor && gateArtifact === opts.gateFor) {
-      return { status: "waiting_gate", reason: opts.waitingReason ?? "等待确认本阶段结果", reviewRoute: reviewUrl(opts.gateFor) };
+      return { status: "waiting_gate", reason: opts.waitingReason ?? text("等待确认本阶段结果", "Awaiting confirmation for this stage"), reviewRoute: reviewUrl(opts.gateFor) };
     }
-    if (control?.status === "running" && control.cursorStepId === cursorId) {
-      return { status: "running", reason: opts.runningReason ?? "正在执行本步骤", reviewRoute: null };
+    if (control?.status === "running" && effectiveCursorStepId === cursorId) {
+      return { status: "running", reason: opts.runningReason ?? text("正在执行本步骤", "Running this step"), reviewRoute: null };
     }
-    if (control?.status === "paused" && control.cursorStepId === cursorId) {
-      return { status: "paused", reason: "当前步骤已暂停，等待恢复", reviewRoute: null };
+    if (control?.status === "paused" && effectiveCursorStepId === cursorId) {
+      return { status: "paused", reason: defaultPauseReason, reviewRoute: null };
     }
     if (done) return { status: "completed", reason: opts.doneReason ?? null, reviewRoute: null };
     return { status: "pending", reason: null, reviewRoute: null };
@@ -420,45 +491,61 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
 
   // Stage 2: foundation
   const storyArtifact = latestArtifactFor(input.artifacts, "story_macro");
-  const storyLive = liveStatus("story_macro", input.hasStoryMacro || Boolean(storyArtifact), { runningReason: "正在生成故事宏观规划" });
+  const storyLive = liveStatus("story_macro", input.hasStoryMacro || Boolean(storyArtifact), {
+    runningReason: text("正在生成故事宏观规划", "Generating macro story outline"),
+  });
   setNode("story", {
     status: storyLive.status,
     statusReason: storyLive.reason,
     artifactType: "story_macro",
-    outputSummary: input.hasStoryMacro ? "已生成故事主线与推进规划" : null,
+    outputSummary: input.hasStoryMacro ? text("已生成故事主线与推进规划", "Story spine and arc plan saved") : null,
   });
 
   const contractArtifact = latestArtifactFor(input.artifacts, "book_contract");
-  const contractLive = liveStatus("book_contract", input.hasBookContract || Boolean(contractArtifact), { runningReason: "正在生成全书创作约定" });
+  const contractLive = liveStatus("book_contract", input.hasBookContract || Boolean(contractArtifact), {
+    runningReason: text("正在生成全书创作约定", "Generating book-level writing contract"),
+  });
   setNode("contract", {
     status: contractLive.status,
     statusReason: contractLive.reason,
     artifactType: "book_contract",
-    outputSummary: input.hasBookContract ? "已保存核心看点、阶段爽点与创作红线" : null,
+    outputSummary: input.hasBookContract ? text("已保存核心看点、阶段爽点与创作红线", "Core hooks, payoff ladder, and guardrails saved") : null,
   });
 
   const worldArtifact = latestArtifactFor(input.artifacts, "world_skeleton");
   const worldReusedOrSkipped = input.worldMode === "reuse" || input.worldMode === "skip";
   const worldDone = input.hasWorldData || Boolean(worldArtifact);
-  const worldLive = liveStatus("world_setup", worldDone, { runningReason: "正在构建本书世界设定" });
+  const worldLive = liveStatus("world_setup", worldDone, {
+    runningReason: text("正在构建本书世界设定", "Building world setting and locations"),
+  });
   if (worldReusedOrSkipped) {
     setNode("world", {
       status: "skipped",
-      statusReason: input.worldMode === "reuse" ? "开书设定为沿用已有世界" : "开书设定为跳过世界生成",
+      statusReason: input.worldMode === "reuse"
+        ? text("开书设定为沿用已有世界", "Configured to reuse an existing world")
+        : text("开书设定为跳过世界生成", "Configured to skip standalone world generation"),
       artifactType: "world_skeleton",
     });
     setNode("reuse-world", {
-      status: worldLive.status === "running" ? "running" : "completed",
-      statusReason: input.worldMode === "reuse" ? "已沿用选定世界设定" : "已按设定跳过独立世界生成",
+      status: worldLive.status === "running" || worldLive.status === "paused" ? worldLive.status : "completed",
+      statusReason: worldLive.status === "paused"
+        ? worldLive.reason
+        : input.worldMode === "reuse"
+          ? text("已沿用选定世界设定", "Reusing selected world setting")
+          : text("已按设定跳过独立世界生成", "Skipped standalone world generation as configured"),
       artifactType: "world_skeleton",
-      outputSummary: input.worldName ? `当前世界：${input.worldName}` : (input.worldMode === "skip" ? "跳过世界生成" : null),
+      outputSummary: input.worldName
+        ? text(`当前世界：${input.worldName}`, `Active world: ${input.worldName}`)
+        : (input.worldMode === "skip" ? text("跳过世界生成", "World generation skipped") : null),
     });
   } else {
     setNode("world", {
       status: worldLive.status,
       statusReason: worldLive.reason,
       artifactType: "world_skeleton",
-      outputSummary: input.worldName ? `本书世界：${input.worldName}` : (worldDone ? "已生成本书世界规则与地点" : null),
+      outputSummary: input.worldName
+        ? text(`本书世界：${input.worldName}`, `Book world: ${input.worldName}`)
+        : (worldDone ? text("已生成本书世界规则与地点", "World rules and locations generated") : null),
     });
     setNode("reuse-world", { status: "skipped" });
   }
@@ -467,15 +554,17 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
   const castDone = input.characterCount > 0 || Boolean(castArtifact);
   const castLive = liveStatus("character_setup", castDone, {
     gateFor: "character_cast",
-    waitingReason: "等待核对并确认角色阵容",
-    runningReason: "正在构建核心角色阵容与关系",
+    waitingReason: text("等待核对并确认角色阵容", "Awaiting confirmation of character cast"),
+    runningReason: text("正在构建核心角色阵容与关系", "Building core character cast and relationships"),
   });
   setNode("cast", {
     status: castLive.status,
     statusReason: castLive.reason,
     artifactType: "character_cast",
     reviewRoute: castLive.reviewRoute,
-    outputSummary: input.characterCount > 0 ? `${input.characterCount} 位角色已建档` : null,
+    outputSummary: input.characterCount > 0
+      ? text(`${input.characterCount} 位角色已建档`, `${input.characterCount} characters drafted`)
+      : null,
   });
   setNode("cast-discussion", {
     status: (allByStep.get("cast-discussion")?.length ?? 0) > 0
@@ -491,15 +580,22 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
   const volDone = input.volumeCount > 0 || Boolean(volArtifact);
   const volLive = liveStatus("volume_strategy", volDone, {
     gateFor: "volume_strategy",
-    waitingReason: "等待核对并确认全书分卷大纲",
-    runningReason: "正在制定全书分卷策略与骨架",
+    waitingReason: text("等待核对并确认全书分卷大纲", "Awaiting confirmation of volume outline"),
+    runningReason: text("正在制定全书分卷策略与骨架", "Planning volume strategy and skeletons"),
   });
-  const strategyRunning = control?.status === "running" && control.cursorStepId === "volume_strategy";
+  const strategyRunning = control?.status === "running" && effectiveCursorStepId === "volume_strategy";
+  const strategyPaused = control?.status === "paused" && effectiveCursorStepId === "volume_strategy";
   setNode("strategy", {
-    status: strategyRunning ? "running" : volDone ? "completed" : volLive.status,
-    statusReason: strategyRunning ? "正在制定各卷职责与推进顺序" : null,
+    status: strategyRunning ? "running" : strategyPaused ? "paused" : volDone ? "completed" : volLive.status,
+    statusReason: strategyRunning
+      ? text("正在制定各卷职责与推进顺序", "Planning volume roles and progression")
+      : strategyPaused
+        ? defaultPauseReason
+        : null,
     artifactType: "volume_strategy",
-    outputSummary: input.volumeCount > 0 ? `共规划 ${input.volumeCount} 卷` : null,
+    outputSummary: input.volumeCount > 0
+      ? text(`共规划 ${input.volumeCount} 卷`, `${input.volumeCount} volumes planned`)
+      : null,
   });
   setNode("critique", {
     status: strategyRunning && (allByStep.get("strategy")?.length ?? 0) > 0 && !(allByStep.get("critique")?.length)
@@ -514,7 +610,9 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
     statusReason: volLive.reason,
     artifactType: "volume_strategy",
     reviewRoute: volLive.reviewRoute,
-    outputSummary: input.volumeCount > 0 ? `${input.volumeCount} 卷骨架已生成` : null,
+    outputSummary: input.volumeCount > 0
+      ? text(`${input.volumeCount} 卷骨架已生成`, `${input.volumeCount} volume skeletons ready`)
+      : null,
   });
   setNode("volume-discussion", {
     status: (allByStep.get("volume-discussion")?.length ?? 0) > 0
@@ -527,22 +625,30 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
 
   const beatsArtifact = latestArtifactFor(input.artifacts, "volume_beat_sheet");
   const beatsDone = input.beatCount > 0 || Boolean(beatsArtifact);
-  const beatsLive = liveStatus("volume_beat_sheet", beatsDone, { runningReason: "正在排布卷内节奏段" });
+  const beatsLive = liveStatus("volume_beat_sheet", beatsDone, {
+    runningReason: text("正在排布卷内节奏段", "Arranging volume beat sheet"),
+  });
   setNode("beats", {
     status: beatsLive.status,
     statusReason: beatsLive.reason,
     artifactType: "volume_beat_sheet",
-    outputSummary: input.beatCount > 0 ? `${input.beatCount} 个节奏段` : null,
+    outputSummary: input.beatCount > 0
+      ? text(`${input.beatCount} 个节奏段`, `${input.beatCount} story beats`)
+      : null,
   });
 
   const listArtifact = latestArtifactFor(input.artifacts, "volume_chapter_list");
   const listDone = input.planCount > 0 || Boolean(listArtifact);
-  const listLive = liveStatus("volume_chapter_list", listDone, { runningReason: "正在拆分卷内章节目录" });
+  const listLive = liveStatus("volume_chapter_list", listDone, {
+    runningReason: text("正在拆分卷内章节目录", "Splitting volume into chapter list"),
+  });
   setNode("chapter-list", {
     status: listLive.status,
     statusReason: listLive.reason,
     artifactType: "volume_chapter_list",
-    outputSummary: input.planCount > 0 ? `已拆分 ${input.planCount} 章目录` : null,
+    outputSummary: input.planCount > 0
+      ? text(`已拆分 ${input.planCount} 章目录`, `${input.planCount} chapters outlined`)
+      : null,
   });
 
   // Stage 4: preparation (scoped to selectedChapter)
@@ -550,15 +656,24 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
   const hasChapterScenes = Boolean(selectedPlanFact?.sceneCards?.trim() || selectedChapterFact?.sceneCards?.trim());
   const missionDone = hasChapterTaskSheet || hasChapterScenes || Boolean(selectedChapter?.hasContent);
   const missionGate = gateArtifact === "chapter_task_sheet";
-  const missionRunning = control?.status === "running" && control.cursorStepId === "chapter_detail_bundle";
-  const missionPaused = control?.status === "paused" && control.cursorStepId === "chapter_detail_bundle";
+  const missionRunning = control?.status === "running" && effectiveCursorStepId === "chapter_detail_bundle";
+  const missionPaused = control?.status === "paused" && effectiveCursorStepId === "chapter_detail_bundle";
   setNode("mission", {
     status: missionGate ? "waiting_gate" : missionRunning ? "running" : missionPaused ? "paused" : missionDone ? "completed" : "pending",
-    statusReason: missionGate ? "等待确认本批章节任务与场景" : missionRunning ? "正在细化本章任务单与场景卡" : null,
+    statusReason: missionGate
+      ? text("等待确认本批章节任务与场景", "Awaiting confirmation of chapter tasks and scenes")
+      : missionRunning
+        ? text("正在细化本章任务单与场景卡", "Refining chapter task sheet and scene cards")
+        : missionPaused
+          ? defaultPauseReason
+          : null,
     artifactType: "chapter_task_sheet",
     reviewRoute: missionGate ? reviewUrl("chapter_task_sheet") : null,
     outputSummary: selectedChapter && missionDone
-      ? `第 ${selectedChapter.order} 章 · ${hasChapterScenes ? "含场景卡与任务单" : "已生成任务单"}`
+      ? text(
+        `第 ${selectedChapter.order} 章 · ${hasChapterScenes ? "含场景卡与任务单" : "已生成任务单"}`,
+        `Ch. ${selectedChapter.order} · ${hasChapterScenes ? "Task sheet & scene cards ready" : "Task sheet ready"}`,
+      )
       : null,
   });
   setNode("check-mission", {
@@ -579,78 +694,117 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
   });
 
   const syncGate = gateArtifact === "chapter_execution_contract";
-  const syncRunning = control?.status === "running" && control.cursorStepId === "execution_contract_sync";
+  const syncRunning = control?.status === "running" && effectiveCursorStepId === "execution_contract_sync";
+  const syncPaused = control?.status === "paused" && effectiveCursorStepId === "execution_contract_sync";
   const syncDone = Boolean(selectedChapterFact?.taskSheet?.trim() || selectedChapterFact?.sceneCards?.trim() || selectedChapter?.hasContent);
   setNode("sync", {
-    status: syncGate ? "waiting_gate" : syncRunning ? "running" : syncDone ? "completed" : "pending",
-    statusReason: syncGate ? "等待确认同步后的执行计划" : syncRunning ? "正在同步章节执行要求" : null,
+    status: syncGate ? "waiting_gate" : syncRunning ? "running" : syncPaused ? "paused" : syncDone ? "completed" : "pending",
+    statusReason: syncGate
+      ? text("等待确认同步后的执行计划", "Awaiting confirmation of synced execution contract")
+      : syncRunning
+        ? text("正在同步章节执行要求", "Syncing chapter execution contract")
+        : syncPaused
+          ? defaultPauseReason
+          : null,
     artifactType: "chapter_execution_contract",
     reviewRoute: syncGate ? reviewUrl("chapter_execution_contract") : null,
-    outputSummary: selectedChapter && syncDone ? `已绑定至第 ${selectedChapter.order} 章` : null,
+    outputSummary: selectedChapter && syncDone
+      ? text(`已绑定至第 ${selectedChapter.order} 章`, `Bound to Chapter ${selectedChapter.order}`)
+      : null,
   });
   setNode("materials", {
     status: syncDone ? "completed" : "pending",
-    outputSummary: selectedChapter && syncDone ? "人物、世界与前文上下文已就绪" : null,
+    outputSummary: selectedChapter && syncDone
+      ? text("人物、世界与前文上下文已就绪", "Cast, world, and prior context ready")
+      : null,
   });
 
   // Stage 5: writing (scoped to selectedChapter)
-  const batchRunning = control?.status === "running" && control.cursorStepId === "chapter_batch" && isSelectedChapterLive;
-  const batchPaused = control?.status === "paused" && control.cursorStepId === "chapter_batch" && isSelectedChapterLive;
+  const batchRunning = control?.status === "running" && effectiveCursorStepId === "chapter_batch" && isSelectedChapterLive;
+  const batchPaused = control?.status === "paused"
+    && effectiveCursorStepId === "chapter_batch"
+    && (isSelectedChapterLive || input.run?.activeChapterOrder == null);
   const proseGate = gateArtifact === "chapter_batch_closed";
   const phase = batchRunning ? input.run?.activeChapterPhase : null;
+  const pausedPhase = batchPaused ? input.run?.activeChapterPhase : null;
 
   const hasProse = Boolean(selectedChapter?.hasContent);
   const chapterCompleted = selectedChapter?.status === "completed";
   const chapterQualityDebt = Boolean(selectedChapter?.hasQualityDebt);
   const chapterReplan = selectedChapter?.status === "replan_required";
 
+  const pausedOnReview = batchPaused && (pausedPhase === "reviewing" || (!pausedPhase && hasProse && !chapterCompleted));
+  const pausedOnRepair = batchPaused && pausedPhase === "repairing";
+  const pausedOnExtract = batchPaused && pausedPhase === "finalizing";
+  const pausedOnDraft = batchPaused && !pausedOnReview && !pausedOnRepair && !pausedOnExtract;
+
   setNode("draft", {
     status: phase === "generating_chapters"
       ? "running"
-      : batchPaused && !hasProse
+      : pausedOnDraft
         ? "paused"
         : hasProse
           ? "completed"
           : "pending",
-    statusReason: phase === "generating_chapters" ? `正在流式生成第 ${selectedChapter?.order ?? ""} 章正文` : null,
+    statusReason: phase === "generating_chapters"
+      ? text(`正在流式生成第 ${selectedChapter?.order ?? ""} 章正文`, `Drafting Chapter ${selectedChapter?.order ?? ""}`)
+      : pausedOnDraft
+        ? defaultPauseReason
+        : null,
     artifactType: "chapter_draft",
-    outputSummary: selectedChapter && hasProse ? `第 ${selectedChapter.order} 章 · ${selectedChapter.wordCount} 字` : null,
+    outputSummary: selectedChapter && hasProse
+      ? text(`第 ${selectedChapter.order} 章 · ${selectedChapter.wordCount} 字`, `Ch. ${selectedChapter.order} · ${selectedChapter.wordCount} chars`)
+      : null,
   });
 
   setNode("review", {
     status: phase === "reviewing"
       ? "running"
-      : chapterReplan || chapterQualityDebt
-        ? "attention"
-        : chapterCompleted || (selectedReviewInvs.length > 0 && hasProse)
-          ? "completed"
-          : "pending",
+      : pausedOnReview
+        ? "paused"
+        : chapterReplan || chapterQualityDebt
+          ? "attention"
+          : chapterCompleted || (selectedReviewInvs.length > 0 && hasProse)
+            ? "completed"
+            : "pending",
     statusReason: phase === "reviewing"
-      ? "正在审校本章正文与前文一致性"
-      : chapterReplan
-        ? "审校提示需调整规划"
-        : chapterQualityDebt
-          ? "已保存正文，含 1 项待复核质量提醒"
-          : null,
+      ? text("正在审校本章正文与前文一致性", "Reviewing draft quality and continuity")
+      : pausedOnReview
+        ? defaultPauseReason
+        : chapterReplan
+          ? text("审校提示需调整规划", "Review flagged a replan requirement")
+          : chapterQualityDebt
+            ? text("已保存正文，含 1 项待复核质量提醒", "Draft saved with a quality follow-up note")
+            : null,
     outputSummary: chapterQualityDebt
-      ? "正文可用，带局部质量提醒"
+      ? text("正文可用，带局部质量提醒", "Usable draft with local quality note")
       : selectedReviewInvs.length > 0
-        ? `已完成 ${selectedReviewInvs.length} 次正文审校`
+        ? text(`已完成 ${selectedReviewInvs.length} 次正文审校`, `${selectedReviewInvs.length} review pass(es) completed`)
         : chapterCompleted
-          ? "已通过正文验收"
+          ? text("已通过正文验收", "Passed prose acceptance")
           : null,
   });
 
   setNode("repair", {
     status: phase === "repairing"
       ? "running"
-      : selectedRepairInvs.length > 0
-        ? "completed"
-        : hasProse && chapterCompleted
-          ? "skipped"
-          : "pending",
-    statusReason: phase === "repairing" ? "正在针对审校问题局部修文" : selectedRepairInvs.length === 0 && chapterCompleted ? "初稿已满足要求，无需修文" : null,
-    outputSummary: selectedRepairInvs.length > 0 ? `已执行 ${selectedRepairInvs.length} 次局部修文` : null,
+      : pausedOnRepair
+        ? "paused"
+        : selectedRepairInvs.length > 0
+          ? "completed"
+          : hasProse && chapterCompleted
+            ? "skipped"
+            : "pending",
+    statusReason: phase === "repairing"
+      ? text("正在针对审校问题局部修文", "Applying targeted prose repair")
+      : pausedOnRepair
+        ? defaultPauseReason
+        : selectedRepairInvs.length === 0 && chapterCompleted
+          ? text("初稿已满足要求，无需修文", "Draft passed without needing repair")
+          : null,
+    outputSummary: selectedRepairInvs.length > 0
+      ? text(`已执行 ${selectedRepairInvs.length} 次局部修文`, `${selectedRepairInvs.length} repair pass(es) applied`)
+      : null,
   });
 
   setNode("verify", {
@@ -666,19 +820,29 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
 
   setNode("save", {
     status: hasProse ? (chapterQualityDebt ? "attention" : "completed") : "pending",
-    statusReason: chapterQualityDebt ? "已保存正文（带待复核提醒）" : null,
-    outputSummary: selectedChapter && hasProse ? `已保存第 ${selectedChapter.order} 章正文` : null,
+    statusReason: chapterQualityDebt ? text("已保存正文（带待复核提醒）", "Prose saved with review note") : null,
+    outputSummary: selectedChapter && hasProse
+      ? text(`已保存第 ${selectedChapter.order} 章正文`, `Chapter ${selectedChapter.order} prose saved`)
+      : null,
   });
 
   const extractInvs = chapterByStep.get("extract") ?? [];
   setNode("extract", {
     status: phase === "finalizing"
       ? "running"
-      : chapterCompleted || extractInvs.length > 0
-        ? "completed"
-        : "pending",
-    statusReason: phase === "finalizing" ? "正在提取本章人物变化、事实与伏笔" : null,
-    outputSummary: chapterCompleted || extractInvs.length > 0 ? "章节摘要与故事状态已同步" : null,
+      : pausedOnExtract
+        ? "paused"
+        : chapterCompleted || extractInvs.length > 0
+          ? "completed"
+          : "pending",
+    statusReason: phase === "finalizing"
+      ? text("正在提取本章人物变化、事实与伏笔", "Extracting chapter summary, facts, and foreshadowing")
+      : pausedOnExtract
+        ? defaultPauseReason
+        : null,
+    outputSummary: chapterCompleted || extractInvs.length > 0
+      ? text("章节摘要与故事状态已同步", "Chapter summary and story state synced")
+      : null,
   });
 
   setNode("prose-discussion", {
@@ -687,7 +851,7 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
       : (chapterByStep.get("prose-discussion")?.length ?? 0) > 0 || (allByStep.get("prose-discussion")?.length ?? 0) > 0
         ? "completed"
         : "pending",
-    statusReason: proseGate ? "等待确认本批正文并决定下一批范围" : null,
+    statusReason: proseGate ? text("等待确认本批正文并决定下一批范围", "Awaiting confirmation of this prose batch") : null,
     artifactType: "chapter_batch_closed",
     reviewRoute: proseGate ? reviewUrl("chapter_batch_closed") : null,
   });
@@ -700,9 +864,9 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
   setNode("finish", {
     status: bookCompleted ? "completed" : "pending",
     outputSummary: input.estimatedChapterCount
-      ? `已完成 ${completedChapters} / ${input.estimatedChapterCount} 章`
+      ? text(`已完成 ${completedChapters} / ${input.estimatedChapterCount} 章`, `${completedChapters} / ${input.estimatedChapterCount} chapters completed`)
       : completedChapters > 0
-        ? `已完成 ${completedChapters} 章`
+        ? text(`已完成 ${completedChapters} 章`, `${completedChapters} chapters completed`)
         : null,
   });
   setNode("final-inspection", {
@@ -711,7 +875,9 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
       : bookCompleted
         ? "waiting_gate"
         : "pending",
-    outputSummary: input.finalCheckCount > 0 ? `已检查 ${input.finalCheckCount} 章完稿` : null,
+    outputSummary: input.finalCheckCount > 0
+      ? text(`已检查 ${input.finalCheckCount} 章完稿`, `${input.finalCheckCount} finished chapters inspected`)
+      : null,
   });
 
   const completedCoreSteps = CORE_STEP_IDS.filter(id => {
@@ -731,8 +897,8 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
     summary: {
       completedCoreSteps,
       totalCoreSteps: CORE_STEP_IDS.length,
-      totalInvocations: input.invocations.length,
-      totalTokens,
+      totalInvocations: input.invocationTotals?.totalInvocations ?? input.invocations.length,
+      totalTokens: input.invocationTotals?.totalTokens ?? totalTokens,
       completedChapters,
       estimatedChapters: input.estimatedChapterCount,
       qualityDebtCount,
@@ -744,7 +910,7 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
 
 export async function readDirectorProductionFlow(
   novelId: string,
-  options: { chapterId?: string } = {},
+  options: { chapterId?: string; locale?: "zh-CN" | "en" } = {},
 ): Promise<DirectorProductionFlowProjection> {
   const identity = await assertNovelDirectorVersion(novelId, "v2");
   const novel = await prisma.novel.findUnique({
@@ -811,14 +977,80 @@ export async function readDirectorProductionFlow(
     if (contract && control) {
       let activeChapterOrder: number | null = null;
       let activeChapterPhase: "generating_chapters" | "reviewing" | "repairing" | "finalizing" | null = null;
+      let pausedCursorStepId: string | null = null;
       try {
         const prod = await readProductionProjection({ contract, control });
-        activeChapterOrder = prod.chapterProgress?.current?.order ?? null;
+        activeChapterOrder = prod.chapterProgress?.current?.order
+          ?? prod.chapterBudget?.chapterOrder
+          ?? prod.unknownClaims?.chapterOrder
+          ?? null;
         activeChapterPhase = prod.chapterProgress?.current?.phase ?? null;
+        if (control.status === "paused" && (prod.chapterBudget || prod.unknownClaims)) {
+          pausedCursorStepId = "chapter_batch";
+        }
       } catch {
         // Keep flow projection resilient even if live batch progress cannot be read.
       }
-      runData = { runId: contract.runId, contract, control, activeChapterOrder, activeChapterPhase };
+      if (control.status === "paused" && !control.cursorStepId && !pausedCursorStepId) {
+        const recentStepEvents = await prisma.directorNextEvent.findMany({
+          where: {
+            runId: contract.runId,
+            type: { in: ["execution_failure", "step_finished", "action_rejected", "chapter_batch_job"] },
+          },
+          orderBy: { seq: "desc" },
+          take: 10,
+          select: { type: true, payloadJson: true },
+        });
+        for (const ev of recentStepEvents) {
+          if (ev.type === "chapter_batch_job") continue;
+          try {
+            const payload = JSON.parse(ev.payloadJson) as { stepId?: unknown };
+            if (typeof payload.stepId === "string" && payload.stepId.trim()) {
+              pausedCursorStepId = payload.stepId.trim();
+              break;
+            }
+          } catch {
+            // Ignore malformed event payloads.
+          }
+        }
+        if (pausedCursorStepId === "chapter_batch" || (!pausedCursorStepId && contract.chapterRange)) {
+          const batchEv = recentStepEvents.find(ev => ev.type === "chapter_batch_job");
+          if (batchEv) {
+            try {
+              const payload = JSON.parse(batchEv.payloadJson) as { jobId?: unknown };
+              if (typeof payload.jobId === "string" && payload.jobId.trim()) {
+                const job = await prisma.generationJob.findUnique({
+                  where: { id: payload.jobId },
+                  select: { currentItemKey: true, currentStage: true },
+                });
+                if (job?.currentItemKey && activeChapterOrder == null) {
+                  const matched = novel.chapters.find(ch => ch.id === job.currentItemKey);
+                  if (matched) activeChapterOrder = matched.order;
+                }
+                if (
+                  !activeChapterPhase
+                  && (job?.currentStage === "generating_chapters"
+                    || job?.currentStage === "reviewing"
+                    || job?.currentStage === "repairing"
+                    || job?.currentStage === "finalizing")
+                ) {
+                  activeChapterPhase = job.currentStage;
+                }
+              }
+            } catch {
+              // Ignore malformed batch job payloads.
+            }
+          }
+        }
+      }
+      runData = {
+        runId: contract.runId,
+        contract,
+        control,
+        activeChapterOrder,
+        activeChapterPhase,
+        pausedCursorStepId,
+      };
     }
   } else {
     artifacts = await prisma.directorNextArtifact.findMany({
@@ -830,33 +1062,41 @@ export async function readDirectorProductionFlow(
 
   const workflowTaskIds = workflows.map(row => row.id);
   const generationJobIds = jobs.map(row => row.id);
-  const invocationRows = await prisma.llmInvocationUsageRecord.findMany({
-    where: {
-      OR: [
-        { novelId },
-        ...(workflowTaskIds.length ? [{ workflowTaskId: { in: workflowTaskIds } }] : []),
-        ...(generationJobIds.length ? [{ generationJobId: { in: generationJobIds } }] : []),
-      ],
-    },
-    orderBy: [{ startedAt: "desc" }, { id: "desc" }],
-    take: 400,
-    select: {
-      id: true,
-      promptId: true,
-      promptVersion: true,
-      stage: true,
-      chapterId: true,
-      provider: true,
-      model: true,
-      status: true,
-      durationMs: true,
-      promptTokens: true,
-      completionTokens: true,
-      totalTokens: true,
-      startedAt: true,
-      payload: { select: { usageRecordId: true } },
-    },
-  });
+  const invocationWhere = {
+    OR: [
+      { novelId },
+      ...(workflowTaskIds.length ? [{ workflowTaskId: { in: workflowTaskIds } }] : []),
+      ...(generationJobIds.length ? [{ generationJobId: { in: generationJobIds } }] : []),
+    ],
+  };
+  const [invocationRows, invocationAggregate] = await Promise.all([
+    prisma.llmInvocationUsageRecord.findMany({
+      where: invocationWhere,
+      orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+      take: 400,
+      select: {
+        id: true,
+        promptId: true,
+        promptVersion: true,
+        stage: true,
+        chapterId: true,
+        provider: true,
+        model: true,
+        status: true,
+        durationMs: true,
+        promptTokens: true,
+        completionTokens: true,
+        totalTokens: true,
+        startedAt: true,
+        payload: { select: { usageRecordId: true } },
+      },
+    }),
+    prisma.llmInvocationUsageRecord.aggregate({
+      where: invocationWhere,
+      _count: { _all: true },
+      _sum: { totalTokens: true },
+    }),
+  ]);
 
   const invocations: ProductionFlowInvocationSummary[] = invocationRows.map(row => ({
     id: row.id,
@@ -904,6 +1144,11 @@ export async function readDirectorProductionFlow(
     run: runData,
     artifacts,
     invocations,
+    invocationTotals: {
+      totalInvocations: invocationAggregate._count._all,
+      totalTokens: invocationAggregate._sum.totalTokens ?? 0,
+    },
+    locale: options.locale,
     requestedChapterId: options.chapterId,
   });
 }
