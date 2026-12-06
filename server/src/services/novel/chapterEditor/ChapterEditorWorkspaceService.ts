@@ -370,7 +370,6 @@ export class ChapterEditorWorkspaceService {
           })),
         } satisfies ChapterEditorWorkspaceDiagnosisPromptInput,
         options: {
-          provider: "deepseek",
           temperature: 0.4,
         },
       });

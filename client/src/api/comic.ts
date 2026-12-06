@@ -479,7 +479,7 @@ export async function retryBatchJob(jobId: string, provider?: string): Promise<{
 }
 
 export async function getBatchJob(jobId: string): Promise<ComicBatchJob> {
-  const res = await apiClient.get<ApiResponse<ComicBatchJob>>(`/comic/batch-jobs/${jobId}`);
+  const res = await apiClient.get<ApiResponse<ComicBatchJob>>(`/comic/batch-jobs/${jobId}`, { errorPresentation: "inline" });
   return res.data.data!;
 }
 
@@ -492,7 +492,8 @@ export async function estimateBatchCost(episodeId: string, provider?: string, sk
   const query = new URLSearchParams();
   if (provider) query.set("provider", provider);
   if (!skipDone) query.set("skipDone", "false");
-  const params = query.size ? `?${query}` : "";
+  const serialized = query.toString();
+  const params = serialized ? `?${serialized}` : "";
   const res = await apiClient.get<ApiResponse<BatchCostEstimate>>(
     `/comic/episodes/${episodeId}/batch/estimate${params}`,
   );

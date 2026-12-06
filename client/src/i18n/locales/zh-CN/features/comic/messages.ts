@@ -1,4 +1,8 @@
 export default {
+  "batchProgressUnknown": "进度未知",
+  "batchProgressUnavailable": "暂时无法读取进度，图片可能仍在生成。请重新查询进度，避免重复生成。",
+  "batchTaskMissing": "找不到任务记录，请检查刷新的图片后再生成。",
+  "batchCheckProgress": "重新查询进度",
   "regenerateAllPanels": "重新生成全部 {{count}} 格",
   "regenerateAllTitle": "重新生成整话图片",
   "regenerateAllDescription": "按当前画风与模型重做整话。会再次产生生图费用，旧图可在各格详情的历史图片中查看。",

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleDollarSign, Loader2, Play, RotateCcw, RefreshCw } from "lucide-react";
 import { estimateBatchCost, getBatchJob, retryBatchJob, startEpisodeBatch, type BatchProgress, type ComicBatchJob } from "@/api/comic";
+import type { ApiHttpError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
@@ -25,7 +26,7 @@ export function BatchBar({
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
   const [job, setJob] = useState<ComicBatchJob | null>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [pollError, setPollError] = useState<"missing" | "unavailable" | null>(null);
 
   const { data: estimate } = useQuery({
     queryKey: ["comic", "batch-estimate", episodeId, provider, true],
@@ -45,26 +46,48 @@ export function BatchBar({
     if (!request) return;
     let cancelled = false;
     let polling = false;
+    let stopped = false;
+    let failures = 0;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const stopPolling = () => {
+      stopped = true;
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+    };
+    const refreshResults = () => {
+      void queryClient.invalidateQueries({ queryKey: ["comic", "batch-estimate", episodeId] });
+      onCompleteRef.current();
+    };
     const poll = async () => {
-      if (polling) return;
+      if (cancelled || stopped || polling) return;
       polling = true;
       try {
         const updated = await getBatchJob(request.jobId);
         if (cancelled) return;
+        failures = 0;
         setJob(updated);
         if (updated.status !== "running") {
-          if (pollRef.current) clearInterval(pollRef.current);
-          pollRef.current = null;
-          void queryClient.invalidateQueries({ queryKey: ["comic", "batch-estimate", episodeId] });
-          onCompleteRef.current();
+          stopPolling();
+          refreshResults();
         }
-      } catch {
-        // Transient polling failures leave the job active.
+      } catch (error) {
+        if (cancelled) return;
+        if ((error as ApiHttpError).status === 404) {
+          stopPolling();
+          setRequest(null);
+          setJob(null);
+          setPollError("missing");
+          refreshResults();
+        } else if (++failures >= 3) {
+          // A network failure does not mean the paid generation has stopped.
+          stopPolling();
+          setPollError("unavailable");
+        }
       } finally { polling = false; }
     };
-    pollRef.current = setInterval(poll, 2500);
+    timer = setInterval(poll, 2500);
     void poll();
-    return () => { cancelled = true; if (pollRef.current) clearInterval(pollRef.current); };
+    return () => { cancelled = true; stopPolling(); };
   }, [request, episodeId, queryClient]);
 
   const startMut = useMutation({
@@ -73,6 +96,7 @@ export function BatchBar({
     onSuccess: ({ jobId: id }) => {
       setRequest({ jobId: id });
       setJob(null);
+      setPollError(null);
       setConfirmOpen(false);
     },
     onError: (e) => toast.error(String(e)),
@@ -83,6 +107,7 @@ export function BatchBar({
     onSuccess: ({ jobId: id }) => {
       setRequest({ jobId: id });
       setJob(null);
+      setPollError(null);
       setConfirmOpen(false);
     },
     onError: (e) => toast.error(String(e)),
@@ -102,8 +127,8 @@ export function BatchBar({
           disabled={isRunning || pendingCount === 0}
           onClick={() => startMut.mutate(true)}
         >
-          {isRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-          {isRunning ? uiI18n.t("batchGeneratingStatus", {ns: "comic"}) : uiI18n.t("batchGenerateCount", {ns: "comic", value1: uiTextValue((pendingCount > 0 ? uiI18n.t("pendingPanelsCount", {ns: "comic", pendingCount: uiTextValue((pendingCount), "template")}) : ""), "template")})}
+          {isRunning && !pollError ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+          {isRunning ? uiI18n.t(pollError ? "batchProgressUnknown" : "batchGeneratingStatus", {ns: "comic"}) : uiI18n.t("batchGenerateCount", {ns: "comic", value1: uiTextValue((pendingCount > 0 ? uiI18n.t("pendingPanelsCount", {ns: "comic", pendingCount: uiTextValue((pendingCount), "template")}) : ""), "template")})}
         </Button>
 
         <Button type="button" size="sm" variant="outline"
@@ -138,6 +163,21 @@ export function BatchBar({
           <span className="text-xs font-medium text-amber-600 dark:text-amber-400">{uiI18n.t("partiallyCompleteStatus", {ns: "comic"})}</span>
         )}
       </div>
+
+      {pollError && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-amber-700 dark:text-amber-400">
+          <p>{uiI18n.t(pollError === "missing" ? "batchTaskMissing" : "batchProgressUnavailable", { ns: "comic" })}</p>
+          {pollError === "unavailable" && request && (
+            <Button type="button" size="sm" variant="outline" onClick={() => {
+              setPollError(null);
+              setRequest({ jobId: request.jobId });
+            }}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              {uiI18n.t("batchCheckProgress", { ns: "comic" })}
+            </Button>
+          )}
+        </div>
+      )}
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AppDialogContent title={uiI18n.t("regenerateAllTitle", { ns: "comic" })}

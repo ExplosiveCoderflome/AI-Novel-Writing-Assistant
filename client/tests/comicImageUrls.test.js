@@ -4,13 +4,13 @@ import fs from "node:fs";
 import ts from "typescript-legacy";
 import { assetUrl, versionedAssetUrl } from "../src/lib/constants.ts";
 
-function loadComicUrls(apiBaseUrl) {
+function loadComicUrls(apiBaseUrl, apiClient = {}) {
   const source = fs.readFileSync(new URL("../src/api/comic.ts", import.meta.url), "utf8");
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
   const exports = {};
   new Function("require", "exports", outputText)(name => {
     if (name === "@/lib/constants") return { versionedAssetUrl: (path, version) => versionedAssetUrl(path, version, apiBaseUrl) };
-    if (name === "./client") return { apiClient: {} };
+    if (name === "./client") return { apiClient };
     throw new Error(`Unexpected comic dependency: ${name}`);
   }, exports);
   return exports;
@@ -64,4 +64,28 @@ test("drama image revisions change the cache key and resolve desktop API URLs", 
   assert.notEqual(first, versionedAssetUrl("/api/drama/shot-images/shot/keyframe", 2, base));
   assert.equal(versionedAssetUrl("/api/drama/character-images/id/portrait", "2026-12-06T01:00:00Z", "/api"),
     "/api/drama/character-images/id/portrait?v=2026-12-06T01%3A00%3A00Z");
+});
+
+
+test("batch estimates retain provider and regeneration scope without URLSearchParams.size", async () => {
+  const requests = [];
+  const api = loadComicUrls("/api", { get: async url => {
+    requests.push(url);
+    return { data: { data: { targetPanels: 2, estimatedCentsCost: 8 } } };
+  } });
+  const original = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, "size");
+  Object.defineProperty(URLSearchParams.prototype, "size", { configurable: true, value: undefined });
+  try {
+    await api.estimateBatchCost("episode", "custom provider", false);
+    await api.estimateBatchCost("episode", "openai");
+    await api.estimateBatchCost("episode");
+    assert.deepEqual(requests, [
+      "/comic/episodes/episode/batch/estimate?provider=custom+provider&skipDone=false",
+      "/comic/episodes/episode/batch/estimate?provider=openai",
+      "/comic/episodes/episode/batch/estimate",
+    ]);
+  } finally {
+    if (original) Object.defineProperty(URLSearchParams.prototype, "size", original);
+    else delete URLSearchParams.prototype.size;
+  }
 });

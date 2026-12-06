@@ -1,4 +1,8 @@
 export default {
+  "batchProgressUnknown": "Progress unknown",
+  "batchProgressUnavailable": "Unable to read progress. Images may still be generating. Check progress again before starting another generation.",
+  "batchTaskMissing": "Task record not found. Check the refreshed images before generating again.",
+  "batchCheckProgress": "Check progress again",
   "regenerateAllPanels": "Regenerate all {{count}} panels",
   "regenerateAllTitle": "Regenerate this episode",
   "regenerateAllDescription": "Regenerate the episode with the current style and model. Image generation is charged again. Previous images remain available in each panel’s history.",

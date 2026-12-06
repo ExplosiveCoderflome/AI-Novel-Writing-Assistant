@@ -683,3 +683,31 @@ for (const explicit of [false, true]) {
     assert.equal(calls.length, 3);
   });
 }
+
+
+test("workspace diagnosis uses the configured writer route without a fixed provider", async (t) => {
+  require("./fixtures/compatibilitySettings.cjs");
+  const { prisma } = require("../dist/db/prisma.js");
+  const { resolveLLMClientOptions, setProviderSecretCache } = require("../dist/llm/factory.js");
+  const original = prisma.modelRouteConfig.findUnique;
+  prisma.modelRouteConfig.findUnique = async () => ({
+    provider: "custom_diagnosis_fixture", model: "diagnosis-model", temperature: 0.3,
+  });
+  t.after(() => { prisma.modelRouteConfig.findUnique = original; });
+  setProviderSecretCache("custom_diagnosis_fixture", { key: "fixture", model: "default-model", baseURL: "http://127.0.0.1:1/v1" });
+  t.after(() => setProviderSecretCache("custom_diagnosis_fixture", null));
+  let calls = 0;
+  const service = new ChapterEditorWorkspaceService({}, {}, async ({ asset, options }) => {
+    assert.equal(options.provider, undefined);
+    const resolved = await resolveLLMClientOptions(options.provider, { ...options, taskType: asset.taskType });
+    assert.equal(resolved.provider, "custom_diagnosis_fixture");
+    assert.equal(resolved.model, "diagnosis-model");
+    calls++;
+    return { output: { cards: [] } };
+  });
+  service.loadContext = async () => createWorkspaceContext();
+  const workspace = await service.getWorkspace("novel-1", "chapter-1");
+  assert.equal(calls, 1);
+  assert.deepEqual(workspace.diagnosticCards, []);
+  assert.match(workspace.refreshReason, /实时生成/);
+});
