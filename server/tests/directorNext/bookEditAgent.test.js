@@ -2,6 +2,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { getRegisteredPromptAsset } = require("../../dist/prompting/registry");
+const { toJSONSchema } = require("zod");
+const { bookEditAgentOutputSchema } = require("../../dist/prompting/prompts/novel/director/bookEditAgent.prompt");
 const {
   resolveRawOutputToBookEditPlan,
   renderBookEditSnapshotText,
@@ -182,6 +184,32 @@ function sampleSnapshot() {
     ],
     writtenChapters: [
       { chapterId: "ch-1", order: 1, title: "雨夜封条", wordCount: 2600 },
+    ],
+    payoffs: [
+      {
+        id: "pay-1",
+        title: "半张旧粮票",
+        summary: "指向三年前失踪货船的经手人",
+        scopeType: "book",
+        currentStatus: "setup",
+        targetStartChapterOrder: 5,
+        targetEndChapterOrder: 10,
+        statusReason: null,
+      },
+    ],
+    resources: [
+      {
+        id: "res-1",
+        name: "半张粮票",
+        summary: "编号七字开头，夹在旧账册里",
+        resourceType: "clue",
+        narrativeFunction: "proof",
+        status: "hidden",
+        holderCharacterId: "char-1",
+        holderCharacterName: "林屿",
+        readerKnows: true,
+        holderKnows: true,
+      },
     ],
   };
 }
@@ -795,4 +823,298 @@ test("deferredQueue keeps batches queued on retryable boundary errors and succee
   assert.deepEqual(secondDrain.deferredBatchIds, []);
   const afterSecond = new Map(secondDrain.batches.map(b => [b.id, b]));
   assert.equal(afterSecond.get(batch2.batch.id).status, "applied");
+});
+
+test("resolveRawOutputToBookEditPlan enriches ledger edits and unwritten outline structure/replan while protecting written chapters", () => {
+  const snapshot = sampleSnapshot();
+  snapshot.chapterPlans.push({
+    planId: "plan-3",
+    volumeId: "vol-1",
+    chapterOrder: 3,
+    hasWrittenProse: false,
+    linkedChapterId: "ch-3",
+    fields: {
+      title: "夜探仓场",
+      summary: "潜入三号仓查核实货。",
+      purpose: "升级冲突",
+      taskSheet: "查出假封条",
+      mustAvoid: "不要提前抓捕幕后人",
+    },
+  });
+
+  const snapshotText = renderBookEditSnapshotText(snapshot);
+  assert.match(snapshotText, /pay-1/);
+  assert.match(snapshotText, /res-1/);
+
+  const plan = resolveRawOutputToBookEditPlan({
+    replyText: "已为你更新道具与伏笔台账，并重排未写第 2–3 章大纲。",
+    planSummary: "同步粮票台账状态并重排第 2–3 章大纲",
+    operations: [
+      {
+        targetType: "payoff_ledger",
+        action: "update",
+        ledgerId: "pay-1",
+        title: "半张旧粮票",
+        summary: "票面编号七拾玖，与渡口船号互相印证",
+        scopeType: "book",
+        currentStatus: "pending_payoff",
+        targetStartChapterOrder: 6,
+        targetEndChapterOrder: 10,
+        statusReason: "第 3 章已由沈青知晓，进入待回收阶段",
+        reason: "补齐编号信息并更新回收阶段",
+      },
+      {
+        targetType: "resource_ledger",
+        action: "update",
+        resourceId: "res-1",
+        name: "半张粮票",
+        summary: "沈青已知其存在，成为两人暗中交换的筹码",
+        resourceType: "clue",
+        narrativeFunction: "proof",
+        status: "available",
+        holderCharacterId: "char-1",
+        readerKnows: true,
+        holderKnows: true,
+        reason: "同步正文事实，将隐秘状态改为已公开",
+      },
+      {
+        // Unsafe insert at order 1 (written chapter) must be rejected
+        targetType: "chapter_plan_structure",
+        action: "insert",
+        volumeId: "vol-1",
+        chapterOrder: 1,
+        title: "非法前置章",
+        summary: "不应允许",
+        purpose: "",
+        taskSheet: "",
+        mustAvoid: "",
+        reason: "保护测试",
+      },
+      {
+        // Safe insert at order 4 (after maxWrittenOrder=1)
+        targetType: "chapter_plan_structure",
+        action: "insert",
+        volumeId: "vol-1",
+        chapterOrder: 4,
+        title: "脏街换账",
+        summary: "主角赴脏街换取失踪船东线索。",
+        purpose: "引入灰色势力",
+        taskSheet: "完成与麻五的首次交易",
+        mustAvoid: "避免无代价白送情报",
+        reason: "插入脏街登场章",
+      },
+      {
+        // Unsafe replan overlapping written chapter 1 must be rejected
+        targetType: "outline_range_replan",
+        volumeId: "vol-1",
+        fromChapterOrder: 1,
+        toChapterOrder: 2,
+        chapters: [
+          { title: "篡改第1章", summary: "不应允许", purpose: "", taskSheet: "", mustAvoid: "" },
+        ],
+        reason: "保护测试",
+      },
+      {
+        // Safe replan on unwritten chapters 2-3 (even if volumeId is slightly mistyped, chapterOrder resolves owning volume)
+        targetType: "outline_range_replan",
+        volumeId: "wrong-vol-id-alias",
+        fromChapterOrder: 2,
+        toChapterOrder: 3,
+        chapters: [
+          { title: "旧账暗流·新版", summary: "主动约见旧船东逼出破绽。", purpose: "加速冲突", taskSheet: "", mustAvoid: "" },
+          { title: "渡口对质·新版", summary: "联手沈青在渡口拦截换单。", purpose: "形成暗盟", taskSheet: "", mustAvoid: "" },
+        ],
+        reason: "按暗盟主线重排第 2–3 章",
+      },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [],
+  }, snapshot, "turn-stage1");
+
+  assert.ok(plan);
+  assert.equal(plan.operations.length, 4);
+  assert.equal(plan.operations[0].targetType, "payoff_ledger");
+  assert.equal(plan.operations[0].currentStatus, "pending_payoff");
+  assert.match(plan.operations[0].before, /已埋设/);
+
+  assert.equal(plan.operations[1].targetType, "resource_ledger");
+  assert.equal(plan.operations[1].status, "available");
+  assert.equal(plan.operations[1].holderCharacterName, "林屿");
+  assert.match(plan.operations[1].before, /隐秘未公开/);
+
+  assert.equal(plan.operations[2].targetType, "chapter_plan_structure");
+  assert.equal(plan.operations[2].action, "insert");
+  assert.equal(plan.operations[2].chapterOrder, 4);
+
+  assert.equal(plan.operations[3].targetType, "outline_range_replan");
+  assert.equal(plan.operations[3].fromChapterOrder, 2);
+  assert.equal(plan.operations[3].toChapterOrder, 3);
+  assert.equal(plan.operations[3].chapters.length, 2);
+  assert.match(plan.operations[3].before, /第 2 章《旧账暗流》/);
+  assert.match(plan.operations[3].before, /第 3 章《夜探仓场》/);
+});
+
+test("bookEditAgentOutputSchema serializes to JSON Schema and accepts null optional fields and fromChapter/toChapter aliases", () => {
+  const jsonSchema = toJSONSchema(bookEditAgentOutputSchema);
+  assert.ok(jsonSchema && typeof jsonSchema === "object");
+
+  const parsed = bookEditAgentOutputSchema.parse({
+    replyText: "已整理第 2–3 章重排方案。",
+    planSummary: "重排第 2–3 章",
+    operations: [
+      {
+        targetType: "outline_range_replan",
+        volumeId: null,
+        fromChapter: 2,
+        toChapter: 3,
+        chapters: [
+          { title: "暗巷交底", summary: "主角夜访脏街。", purpose: null, taskSheet: null, mustAvoid: null },
+          { title: "渡口换单", summary: "沈青暗中留号。", purpose: "形成暗盟", taskSheet: null, mustAvoid: null },
+        ],
+        reason: "按脏街暗盟主线重排",
+      },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [],
+  });
+
+  const snapshot = sampleSnapshot();
+  snapshot.chapterPlans.push({
+    planId: "plan-3",
+    volumeId: "vol-1",
+    chapterOrder: 3,
+    hasWrittenProse: false,
+    linkedChapterId: "ch-3",
+    fields: { title: "夜探仓场", summary: "旧摘要", purpose: "", taskSheet: "", mustAvoid: "" },
+  });
+
+  const plan = resolveRawOutputToBookEditPlan(parsed, snapshot, "turn-null-safe");
+  assert.ok(plan);
+  assert.equal(plan.operations.length, 1);
+  assert.equal(plan.operations[0].targetType, "outline_range_replan");
+  assert.equal(plan.operations[0].volumeId, "vol-1");
+  assert.equal(plan.operations[0].fromChapterOrder, 2);
+  assert.equal(plan.operations[0].toChapterOrder, 3);
+  assert.equal(plan.operations[0].chapters[0].purpose, "");
+});
+
+test("ledger updates preserve omitted enum fields and outline-bound novels guard slot-shifting and locked-field ops", () => {
+  const snapshot = sampleSnapshot();
+  snapshot.hasOutlineBinding = true;
+  snapshot.preservedChapterFields = {
+    "plan-2": ["title", "summary"],
+  };
+  snapshot.totalPayoffCount = 40;
+  snapshot.chapterPlans.push({
+    planId: "plan-3",
+    volumeId: "vol-1",
+    chapterOrder: 3,
+    hasWrittenProse: false,
+    linkedChapterId: "ch-3",
+    fields: { title: "夜探仓场", summary: "旧摘要", purpose: "", taskSheet: "", mustAvoid: "" },
+  });
+
+  const snapshotText = renderBookEditSnapshotText(snapshot);
+  assert.match(snapshotText, /槽位与保留字段保护/);
+  assert.match(snapshotText, /lockedFields=\[title,summary\]/);
+  assert.match(snapshotText, /共 40 条/);
+
+  const parsed = bookEditAgentOutputSchema.parse({
+    replyText: "更新台账说明并微调未锁定任务单。",
+    planSummary: "保护性更新",
+    operations: [
+      {
+        targetType: "payoff_ledger",
+        action: "update",
+        ledgerId: "pay-1",
+        title: "半张旧粮票",
+        summary: "仅补充线索细节，不改状态与作用域",
+        reason: "补充说明",
+      },
+      {
+        targetType: "resource_ledger",
+        action: "update",
+        resourceId: "res-1",
+        name: "半张粮票",
+        summary: "仅补充线索细节，不改状态与类型",
+        reason: "补充说明",
+      },
+      {
+        // Locked chapter title on bound novel must be dropped
+        targetType: "chapter_plan",
+        planId: "plan-2",
+        field: "title",
+        after: "强改锁定标题",
+        reason: "测试拦截锁定字段",
+      },
+      {
+        // Unlocked chapter taskSheet on bound novel is allowed
+        targetType: "chapter_plan",
+        planId: "plan-2",
+        field: "taskSheet",
+        after: "补充查账细节与对抗节奏",
+        reason: "允许修改未锁定任务单",
+      },
+      {
+        // Must be dropped on outline-bound novel
+        targetType: "chapter_plan_structure",
+        action: "insert",
+        volumeId: "vol-1",
+        chapterOrder: 4,
+        title: "新增章节",
+        summary: "测试拦截",
+        reason: "受槽位保护",
+      },
+      {
+        // Replan touching chapter with lockedFields must be dropped on outline-bound novel
+        targetType: "outline_range_replan",
+        volumeId: "vol-1",
+        fromChapterOrder: 2,
+        toChapterOrder: 3,
+        chapters: [
+          { title: "旧账暗流·新", summary: "新摘要一" },
+          { title: "夜探仓场·新", summary: "新摘要二" },
+        ],
+        reason: "测试拦截含锁定字段重排",
+      },
+      {
+        // Same-count replan on chapter 3 ONLY (no lockedFields) is allowed
+        targetType: "outline_range_replan",
+        volumeId: "vol-1",
+        fromChapterOrder: 3,
+        toChapterOrder: 3,
+        chapters: [
+          { title: "夜探仓场·新版", summary: "未锁定章节允许同章数就地重排" },
+        ],
+        reason: "未锁定章节同章数重排",
+      },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [],
+  });
+
+  const plan = resolveRawOutputToBookEditPlan(parsed, snapshot, "turn-guards");
+  assert.ok(plan);
+  assert.equal(plan.operations.length, 4);
+
+  const payoffOp = plan.operations[0];
+  assert.equal(payoffOp.targetType, "payoff_ledger");
+  assert.equal(payoffOp.scopeType, undefined);
+  assert.equal(payoffOp.currentStatus, undefined);
+
+  const resourceOp = plan.operations[1];
+  assert.equal(resourceOp.targetType, "resource_ledger");
+  assert.equal(resourceOp.resourceType, undefined);
+  assert.equal(resourceOp.narrativeFunction, undefined);
+  assert.equal(resourceOp.status, undefined);
+
+  const taskSheetOp = plan.operations[2];
+  assert.equal(taskSheetOp.targetType, "chapter_plan");
+  assert.equal(taskSheetOp.field, "taskSheet");
+
+  const replanOp = plan.operations[3];
+  assert.equal(replanOp.targetType, "outline_range_replan");
+  assert.equal(replanOp.fromChapterOrder, 3);
+  assert.equal(replanOp.toChapterOrder, 3);
+  assert.equal(replanOp.chapters.length, 1);
 });

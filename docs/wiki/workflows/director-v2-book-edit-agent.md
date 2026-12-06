@@ -25,6 +25,10 @@
 | `world_force` | 在作品世界观中新增（`action: add`）或调整（`action: update`）势力/组织条目 | 直接写入 `structuredDataJson.forces` 并同步更新 `storySliceJson.activeForces` 与 `bindingContractJson`，世界设定页、势力图谱与写章上下文立即可见。 |
 | `character_create` | 新增角色档案（含姓名、定位、职能、性格、背景、目标、秘密、口吻） | 走同名冲突校验、事务落库、RAG 重建索引与 `character:changed` 事件，支持即时生效与安全边界排队。 |
 | `character_relation` | 新增（`action: add`）或调整（`action: update`）两位已有角色间的关系（表面关系、暗流张力、冲突根源、信息差、关系定位、下个转折） | 走双向配对查重与 `CharacterRelation` 乐观锁更新，落盘后触发角色变更事件，关系图谱与后续写章立即可见。 |
+| `payoff_ledger` | 新增或更新伏笔与回收台账（标题、摘要、作用域、状态 `setup/hinted/pending_payoff/paid_off/failed/overdue`、计划回收窗口与状态说明） | 走 `executors/ledgerExecutors.ts` 字段基线 `before` 与 `updatedAt` 乐观锁更新，前端同时刷新 `directorWorkspaceLedgers`。 |
+| `resource_ledger` | 新增或更新关键道具/线索/资源台账（名称、摘要、类型、叙事作用、状态、持有角色及知晓状态） | 走 `executors/ledgerExecutors.ts` 基线校验、角色归属核验与乐观锁落盘，解决正文与台账状态脱节问题。 |
+| `chapter_plan_structure` | 在指定分卷中插入（`insert`）或删除（`remove`）单章未写章纲 | 强安全守卫（`executors/outlineRangeExecutor.ts`）：仅允许操作严格大于 `maxWrittenOrder` 的未写章节，绝不改动或顺移任何已写正文章号；顺排后续未写章号并通过 `persistActiveVolumeWorkspace` 原子持久化。 |
+| `outline_range_replan` | 整体重排指定分卷内一段连续未写章节 `[fromChapterOrder..toChapterOrder]`（可增减章数） | 强安全守卫：整段范围必须严格大于 `maxWrittenOrder` 且无已写正文，携带原范围标题清单 `before` 乐观校验，通过 `persistActiveVolumeWorkspace` 同步分卷版本、章节计划行与派生大纲。 |
 | `steering_directive` | 新增或移除持久化「后续创作纠偏指令」 | 随时可独立应用、开关或删除（即使导演正在运行也不阻塞），自动注入后续章节细化与正文写作上下文。 |
 
 ### 快捷工作流动作（`suggestedActions`）

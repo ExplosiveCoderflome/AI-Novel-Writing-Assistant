@@ -212,6 +212,7 @@ export function BookEditAgentDrawer({
       void Promise.all([
         queryClient.invalidateQueries({ queryKey }),
         queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] }),
+        queryClient.invalidateQueries({ queryKey: ["directorWorkspaceLedgers", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["directorNovelMetadata", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["director-production-flow", novelId] }),
       ]);

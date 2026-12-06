@@ -15,7 +15,6 @@ import { withSqliteRetry } from "../../../db/sqliteRetry";
 import { novelEventBus } from "../../../events/publisher";
 import { AppError } from "../../../middleware/errorHandler";
 import { characterRenameBoundary } from "../../../modules/novel/characters/renaming";
-import { assertOutlineWorkspaceWrite } from "../../../modules/planning/outline/constraints";
 import { BookContractService } from "../../../services/novel/BookContractService";
 import { lockNovelForCharacterEdit, readCharacterEditBoundary } from "../../../services/novel/characters/characterEditBoundary";
 import { normalizeVolumeWorkspaceDocument } from "../../../services/novel/volume/volumeWorkspaceDocument";
@@ -32,6 +31,18 @@ import {
   formatCharacterRelationBeforeSummary,
   formatWorldForceBeforeSummary,
 } from "./snapshot";
+import {
+  applyPayoffLedgerOps,
+  applyResourceLedgerOps,
+  type PayoffLedgerOp,
+  type ResourceLedgerOp,
+} from "./executors/ledgerExecutors";
+import {
+  applyOutlineStructureAndRangeOps,
+  assertOutlineWorkspaceWriteForBookEdit,
+  type ChapterPlanStructureOp,
+  type OutlineRangeReplanOp,
+} from "./executors/outlineRangeExecutor";
 import {
   addBookSteeringDirective,
   readBookSteeringDirectives,
@@ -190,7 +201,7 @@ async function applyVolumeOps(
   }
 
   const document = normalizeVolumeWorkspaceDocument(novelId, snapshot);
-  await assertOutlineWorkspaceWrite(tx, novelId, document);
+  await assertOutlineWorkspaceWriteForBookEdit(tx, novelId, document);
   snapshot.derivedOutline = document.derivedOutline;
   snapshot.derivedStructuredOutline = document.derivedStructuredOutline;
   const saved = await tx.volumePlanVersion.updateMany({
@@ -305,7 +316,7 @@ async function applyChapterPlanOps(
   }
 
   const normalized = normalizeVolumeWorkspaceDocument(novelId, snapshot);
-  await assertOutlineWorkspaceWrite(tx, novelId, normalized);
+  await assertOutlineWorkspaceWriteForBookEdit(tx, novelId, normalized);
   snapshot.derivedOutline = normalized.derivedOutline;
   snapshot.derivedStructuredOutline = normalized.derivedStructuredOutline;
   const savedVersion = await tx.volumePlanVersion.updateMany({
@@ -628,9 +639,24 @@ async function applyWorldMutations(
   }
 }
 
-async function assertStepBoundarySafe(tx: Prisma.TransactionClient, novelId: string): Promise<void> {
+async function assertStepBoundarySafe(
+  tx: Prisma.TransactionClient,
+  novelId: string,
+  options?: { hasOutlineStructureOps?: boolean },
+): Promise<void> {
   const renameReason = await characterRenameBoundary(tx, novelId);
   if (renameReason) throw new RetryableBookEditBoundaryError(renameReason);
+  if (options?.hasOutlineStructureOps) {
+    const activeRun = await tx.directorNextRunControl.findFirst({
+      where: { novelId, status: { in: ["queued", "running", "waiting_gate", "paused"] } },
+      select: { runId: true, status: true },
+    });
+    if (activeRun) {
+      throw new RetryableBookEditBoundaryError(
+        "自动导演仍在执行当前创作范围，大纲插删与整段重排将在本轮运行结束后自动生效，以避免与已同步章节范围冲突。",
+      );
+    }
+  }
   const otherJob = await tx.generationJob.findFirst({
     where: { novelId, OR: [{ pendingManualRecovery: true }, { status: { in: ["queued", "running"] } }] },
     select: { id: true },
@@ -664,8 +690,12 @@ async function applyStructuralOperationSet(params: {
   characterRelationOps: CharacterRelationOp[];
   volumeOps: VolumeOp[];
   chapterPlanOps: ChapterPlanOp[];
+  chapterPlanStructureOps: ChapterPlanStructureOp[];
+  outlineRangeReplanOps: OutlineRangeReplanOp[];
   worldOps: WorldOp[];
   worldForceOps: WorldForceOp[];
+  payoffLedgerOps: PayoffLedgerOp[];
+  resourceLedgerOps: ResourceLedgerOp[];
   allowActiveRunStepBoundary?: boolean;
   retryableBoundaryErrors?: boolean;
 }): Promise<string[]> {
@@ -677,8 +707,12 @@ async function applyStructuralOperationSet(params: {
     characterRelationOps,
     volumeOps,
     chapterPlanOps,
+    chapterPlanStructureOps,
+    outlineRangeReplanOps,
     worldOps,
     worldForceOps,
+    payoffLedgerOps,
+    resourceLedgerOps,
     allowActiveRunStepBoundary,
     retryableBoundaryErrors,
   } = params;
@@ -690,13 +724,19 @@ async function applyStructuralOperationSet(params: {
     || characterRelationOps.length > 0
     || volumeOps.length > 0
     || chapterPlanOps.length > 0
+    || chapterPlanStructureOps.length > 0
+    || outlineRangeReplanOps.length > 0
     || worldOps.length > 0
     || worldForceOps.length > 0
+    || payoffLedgerOps.length > 0
+    || resourceLedgerOps.length > 0
   ) {
     touchedCharacterIds = await withSqliteRetry(() => prisma.$transaction(async tx => {
       await lockNovelForCharacterEdit(tx, novelId);
       if (allowActiveRunStepBoundary) {
-        await assertStepBoundarySafe(tx, novelId);
+        await assertStepBoundarySafe(tx, novelId, {
+          hasOutlineStructureOps: chapterPlanStructureOps.length > 0 || outlineRangeReplanOps.length > 0,
+        });
       } else {
         const boundary = await readCharacterEditBoundary(tx, novelId, true);
         if (boundary.reason) {
@@ -710,7 +750,10 @@ async function applyStructuralOperationSet(params: {
       const relationCharIds = await applyCharacterRelationOps(novelId, characterRelationOps, tx);
       await applyVolumeOps(novelId, volumeOps, tx);
       await applyChapterPlanOps(novelId, chapterPlanOps, tx);
+      await applyOutlineStructureAndRangeOps(novelId, chapterPlanStructureOps, outlineRangeReplanOps, tx);
       await applyWorldMutations(novelId, worldOps, worldForceOps, tx);
+      await applyPayoffLedgerOps(novelId, payoffLedgerOps, tx);
+      await applyResourceLedgerOps(novelId, resourceLedgerOps, tx);
       return Array.from(new Set([...editedCharIds, ...createdCharIds, ...relationCharIds]));
     }, { isolationLevel: "Serializable" }), { label: "director.book_edit_agent.apply" });
   }
@@ -800,8 +843,12 @@ export async function executeBookEditOperations(params: {
   const characterRelationOps = selectedOps.filter((op): op is CharacterRelationOp => op.targetType === "character_relation");
   const volumeOps = selectedOps.filter((op): op is VolumeOp => op.targetType === "volume");
   const chapterPlanOps = selectedOps.filter((op): op is ChapterPlanOp => op.targetType === "chapter_plan");
+  const chapterPlanStructureOps = selectedOps.filter((op): op is ChapterPlanStructureOp => op.targetType === "chapter_plan_structure");
+  const outlineRangeReplanOps = selectedOps.filter((op): op is OutlineRangeReplanOp => op.targetType === "outline_range_replan");
   const worldOps = selectedOps.filter((op): op is WorldOp => op.targetType === "world");
   const worldForceOps = selectedOps.filter((op): op is WorldForceOp => op.targetType === "world_force");
+  const payoffLedgerOps = selectedOps.filter((op): op is PayoffLedgerOp => op.targetType === "payoff_ledger");
+  const resourceLedgerOps = selectedOps.filter((op): op is ResourceLedgerOp => op.targetType === "resource_ledger");
   const directiveOps = selectedOps.filter((op): op is DirectiveOp => op.targetType === "steering_directive");
 
   const structuralOps: BookEditOperation[] = [
@@ -811,8 +858,12 @@ export async function executeBookEditOperations(params: {
     ...characterRelationOps,
     ...volumeOps,
     ...chapterPlanOps,
+    ...chapterPlanStructureOps,
+    ...outlineRangeReplanOps,
     ...worldOps,
     ...worldForceOps,
+    ...payoffLedgerOps,
+    ...resourceLedgerOps,
   ];
 
   const warnings: string[] = [];
@@ -849,8 +900,12 @@ export async function executeBookEditOperations(params: {
         characterRelationOps,
         volumeOps,
         chapterPlanOps,
+        chapterPlanStructureOps,
+        outlineRangeReplanOps,
         worldOps,
         worldForceOps,
+        payoffLedgerOps,
+        resourceLedgerOps,
       });
       appliedIds.push(...structuralOps.map(op => op.id));
     }
@@ -923,8 +978,12 @@ export async function drainQueuedBookEdits(
     const characterRelationOps = batch.operations.filter((op): op is CharacterRelationOp => op.targetType === "character_relation");
     const volumeOps = batch.operations.filter((op): op is VolumeOp => op.targetType === "volume");
     const chapterPlanOps = batch.operations.filter((op): op is ChapterPlanOp => op.targetType === "chapter_plan");
+    const chapterPlanStructureOps = batch.operations.filter((op): op is ChapterPlanStructureOp => op.targetType === "chapter_plan_structure");
+    const outlineRangeReplanOps = batch.operations.filter((op): op is OutlineRangeReplanOp => op.targetType === "outline_range_replan");
     const worldOps = batch.operations.filter((op): op is WorldOp => op.targetType === "world");
     const worldForceOps = batch.operations.filter((op): op is WorldForceOp => op.targetType === "world_force");
+    const payoffLedgerOps = batch.operations.filter((op): op is PayoffLedgerOp => op.targetType === "payoff_ledger");
+    const resourceLedgerOps = batch.operations.filter((op): op is ResourceLedgerOp => op.targetType === "resource_ledger");
 
     await applyStructuralOperationSet({
       novelId,
@@ -934,8 +993,12 @@ export async function drainQueuedBookEdits(
       characterRelationOps,
       volumeOps,
       chapterPlanOps,
+      chapterPlanStructureOps,
+      outlineRangeReplanOps,
       worldOps,
       worldForceOps,
+      payoffLedgerOps,
+      resourceLedgerOps,
       allowActiveRunStepBoundary: options?.allowActiveRunStepBoundary,
       retryableBoundaryErrors: true,
     });
