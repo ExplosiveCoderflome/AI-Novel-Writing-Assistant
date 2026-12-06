@@ -655,6 +655,7 @@ export const BnFeatures = () => {
             </div>
           ))}
         </div>
+        <HomeMatrix />
       </div>
     </div>
   );
@@ -676,6 +677,7 @@ export const BnCta = () => (
     <p className="bn-cp">桌面版适合直接开始写作，源码版适合开发和自行部署。模型使用你自己的 API 配置。</p>
     <div className="bn-os"><span>Windows</span><span>macOS · Intel</span><span>macOS · Apple Silicon</span><span>Linux</span></div>
     <a className="bn-cb" href="/installation">下载与安装 →</a>
+    <p className="bn-cp" style={{ fontSize: "14px", marginTop: "22px" }}>先看看再决定？<a href="https://demo.biznovelstudio.com" style={{ color: "#86efac" }}>打开在线 Demo</a> · 习惯用 Codex？<a href="/ani-book-skill" style={{ color: "#86efac" }}>试试 Ani Book Skill</a></p>
   </div>
 );
 
@@ -2012,7 +2014,7 @@ export const XzScroll = () => {
       <div className="xz-si">
         <div className="xz-hd">
           <div>
-            <div className="xz-hk">一 · 展卷</div>
+            <div className="xz-hk">四 · 展卷</div>
             <h2 className="xz-hh">一句灵感，徐徐展开成书</h2>
           </div>
           <div className="xz-hp">这段演示把《雷劫券》拆开来看：先定天门的规矩，再给掌柜一笔收不回的账。等客人把券拍到柜台上，两个人就有话可说了。</div>
@@ -2076,7 +2078,7 @@ export const XzDirector = () => {
         @keyframes xzEnso{from{stroke-dashoffset:.86}to{stroke-dashoffset:0}}
       `}</style>
       <div className="xz-di">
-        <div className="xz-dk">二 · 运笔</div>
+        <div className="xz-dk">六 · 运笔</div>
         <h2 className="xz-dh">自动导演，十二道工序成一书</h2>
         <div className="xz-dp">从方向候选到修复回灌，十二个阶段串成一条完整的长篇生产线。可以全自动推进，也可以在关键阶段停下来由你确认。</div>
         <div className="xz-grid">
@@ -2149,7 +2151,7 @@ export const XzWeb = () => {
       `}</style>
       <div className="xz-wi">
         <div>
-          <div className="xz-wk">三 · 经纬</div>
+          <div className="xz-wk">七 · 经纬</div>
           <h2 className="xz-wh">一书之内，皆有牵连</h2>
           <div className="xz-wp">世界规则、势力、地点和冲突张力，角色关系与章节状态，章节任务、场景卡与伏笔，都保存在同一本书里，为后续每一章提供资料。把鼠标移到墨点上，看它牵着哪些线。</div>
         </div>
@@ -2208,7 +2210,7 @@ export const XzFeatures = () => {
         .xz-card:hover .xz-stamp{opacity:1;transform:rotate(8deg) scale(1);transition-delay:.25s;background:#b4382a;color:#faf6ec}
       `}</style>
       <div className="xz-fi">
-        <div className="xz-fk">四 · 成卷</div>
+        <div className="xz-fk">八 · 成卷</div>
         <h2 className="xz-fh">现在已经能做什么</h2>
         <div className="xz-fg">
           {ITEMS.map((it, i) => (
@@ -2220,6 +2222,7 @@ export const XzFeatures = () => {
             </a>
           ))}
         </div>
+        <HomeMatrix paper={true} />
       </div>
     </div>
   );
@@ -2381,12 +2384,13 @@ export const XzCta = () => (
       .xz-small{position:relative;margin-top:22px;font-size:13px;color:rgba(28,26,23,.45);letter-spacing:.2em}
       @keyframes xzSlow{to{transform:rotate(380deg)}}
     `}</style>
-    <div className="xz-ck">七 · 落款</div>
+    <div className="xz-ck">十 · 落款</div>
     <h2 className="xz-ch">现在开始写你的第一本书</h2>
     <p className="xz-cp">桌面版适合直接开始写作，源码版适合开发和自行部署。模型使用你自己的 API 配置。</p>
     <div className="xz-os"><span>Windows</span><span>macOS · Intel</span><span>macOS · Apple Silicon</span><span>Linux</span></div>
     <a className="xz-go" href="/installation">下载<br />安装</a>
     <div className="xz-small">点击印章，前往下载与安装</div>
+    <p className="xz-cp" style={{ fontSize: "14px", marginTop: "14px" }}>先看看再决定？<a href="https://demo.biznovelstudio.com" style={{ color: "#b4382a" }}>打开在线 Demo</a> · 习惯用 Codex？<a href="/ani-book-skill" style={{ color: "#b4382a" }}>试试 Ani Book Skill</a></p>
   </div>
 );
 
@@ -2453,7 +2457,7 @@ export const RepoPulse = ({ theme }) => {
         @media (max-width:520px){.cm-acts{grid-template-columns:1fr}}
       `}</style>
       <div className="cm-in">
-        <div className="cm-k">{ink ? "COMMUNITY" : "六 · 同道"}</div>
+        <div className="cm-k">{ink ? "COMMUNITY" : "九 · 同道"}</div>
         <div className="cm-h">{ink ? "项目动态与快速反馈" : "星火相传，有问必答"}</div>
         <div className="cm-p">Star 数和趋势实时来自 GitHub。遇到问题或有想法，直接在下面提交 Issue；附上使用版本、所选导演与模式、操作步骤和相关日志，会更容易定位问题。</div>
         <div className="cm-badges">
@@ -2491,10 +2495,10 @@ export const HomeFx = ({ children }) => {
     const root = rootRef.current;
     if (!root) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const INK_R = ".bn-k,.bn-h2,.bn-p,.bn-track,.bn-grid,.bn-detail,.bn-tk,.bn-th,.bn-tp,.bn-win,.bn-smk,.bn-smh,.bn-smp,.bn-svg,.bn-fk,.bn-fh,.bn-aur,.bn-shk,.bn-shh,.bn-shp,.bn-shelf,.bn-ch2,.bn-cp,.bn-os,.bn-cb,.bn-cm .cm-k,.bn-cm .cm-h,.bn-cm .cm-p,.bn-cm .cm-badges,.bn-cm .cm-chart,.bn-cm .cm-a";
-    const PAPER_R = ".xz-hk,.xz-hh,.xz-hp,.xz-roll,.xz-dk,.xz-dh,.xz-dp,.xz-grid,.xz-note,.xz-wk,.xz-wh,.xz-wp,.xz-svg,.xz-fk,.xz-fh,.xz-card,.xz-shk,.xz-shh,.xz-shp,.xz-shelf,.xz-ck,.xz-cp,.xz-os,.xz-go,.xz-small,.xz-cm .cm-k,.xz-cm .cm-h,.xz-cm .cm-p,.xz-cm .cm-badges,.xz-cm .cm-chart,.xz-cm .cm-a";
-    const DECODE = ".bn-k,.bn-h2,.bn-tk,.bn-th,.bn-smk,.bn-smh,.bn-fk,.bn-fh,.bn-ch2,.bn-cm .cm-k,.bn-cm .cm-h";
-    const BLOT = ".xz-hh,.xz-dh,.xz-wh,.xz-fh,.xz-shh,.xz-cm .cm-h";
+    const INK_R = ".bn-k,.bn-h2,.bn-p,.bn-track,.bn-grid,.bn-detail,.bn-tk,.bn-th,.bn-tp,.bn-win,.bn-smk,.bn-smh,.bn-smp,.bn-svg,.bn-fk,.bn-fh,.bn-aur,.bn-shk,.bn-shh,.bn-shp,.bn-shelf,.bn-ch2,.bn-cp,.bn-os,.bn-cb,.bn-cm .cm-k,.bn-cm .cm-h,.bn-cm .cm-p,.bn-cm .cm-badges,.bn-cm .cm-chart,.bn-cm .cm-a,.bn-hm .hm-k,.bn-hm .hm-h,.bn-hm .hm-p,.bn-hm .hm-col,.bn-hm .hm-sub,.bn-hm .hm-flow,.bn-hm .hm-main,.bn-hm .hm-past,.bn-hm .hm-links,.bn-hm .hm-wc,.bn-hm .hm-mxh,.bn-hm .hm-mxp,.bn-hm .hm-grp";
+    const PAPER_R = ".xz-hk,.xz-hh,.xz-hp,.xz-roll,.xz-dk,.xz-dh,.xz-dp,.xz-grid,.xz-note,.xz-wk,.xz-wh,.xz-wp,.xz-svg,.xz-fk,.xz-fh,.xz-card,.xz-shk,.xz-shh,.xz-shp,.xz-shelf,.xz-ck,.xz-cp,.xz-os,.xz-go,.xz-small,.xz-cm .cm-k,.xz-cm .cm-h,.xz-cm .cm-p,.xz-cm .cm-badges,.xz-cm .cm-chart,.xz-cm .cm-a,.xz-hm .hm-k,.xz-hm .hm-h,.xz-hm .hm-p,.xz-hm .hm-col,.xz-hm .hm-sub,.xz-hm .hm-flow,.xz-hm .hm-main,.xz-hm .hm-past,.xz-hm .hm-links,.xz-hm .hm-wc,.xz-hm .hm-mxh,.xz-hm .hm-mxp,.xz-hm .hm-grp";
+    const DECODE = ".bn-k,.bn-h2,.bn-tk,.bn-th,.bn-smk,.bn-smh,.bn-fk,.bn-fh,.bn-ch2,.bn-cm .cm-k,.bn-cm .cm-h,.bn-hm .hm-k,.bn-hm .hm-h";
+    const BLOT = ".xz-hh,.xz-dh,.xz-wh,.xz-fh,.xz-shh,.xz-cm .cm-h,.xz-hm .hm-h";
     const TILT = ".bn-aur,.xz-card,.cm-a";
     const MAG = ".bn-btn,.bn-cb,.xz-btn,.xz-go";
     const ALL = INK_R + "," + PAPER_R + "," + TILT + "," + MAG;
