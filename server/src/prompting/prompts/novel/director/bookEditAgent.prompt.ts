@@ -244,7 +244,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "   - pause_active_run: when the author asks to pause the currently running auto-director.",
         "   - open_character_rename: when the author asks to rename an existing character, emit characterId from the snapshot, optional suggestedNewName, label, and reason so they can launch the safe rename flow in one click.",
         "6. Protected prose rule: never silently overwrite written chapters. If an upstream change (e.g., character goal or volume climax) may contradict already-written chapters, list those chapterIds in writtenChapterImpacts with a concise reason so the author can inspect them.",
-        "7. If the author is only asking a question, brainstorming, or requesting an action handled via suggestedActions, return operations: [] and answer helpfully in replyText without mentioning empty JSON arrays.",
+        "7. If the author is only asking a question, brainstorming, or requesting an action handled via suggestedActions, return operations: [] and answer helpfully in replyText without mentioning empty JSON arrays. Conversely, whenever replyText promises concrete edits, ledger updates, or an outline replan, you MUST emit the matching executable items in operations—never describe changes only in prose while leaving operations empty.",
         "8. Keep changes focused, concrete, and faithful to the author's intent. Always write replyText, planSummary, after values, and reasons in natural English.",
       ].join("\n")
       : [
@@ -267,14 +267,14 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "   - payoff_ledger：新增（action: add）或更新（action: update，带快照里的 ledgerId）一条伏笔与回收台账（title、summary、scopeType、currentStatus：setup/hinted/pending_payoff/paid_off/failed/overdue、targetStartChapterOrder、targetEndChapterOrder、statusReason）。",
         "   - resource_ledger：新增（action: add）或更新（action: update，带快照里的 resourceId）一条关键道具/线索/资源台账（name、summary、resourceType、narrativeFunction、status：available/hidden/borrowed/transferred/lost/consumed/damaged/destroyed/stale、holderCharacterId、readerKnows、holderKnows）。",
         "   - chapter_plan_structure：在指定分卷中插入一章未写新章纲（action: insert，需带 volumeId、chapterOrder 必须大于所有已写正文章号，以及 title、summary 等）或删除一章未写章纲（action: remove，需带 volumeId、planId、chapterOrder）。严禁改动或顺移任何已写正文章号。",
-        "   - outline_range_replan：整体重排指定分卷内一段连续的【未写章节】大纲（volumeId、fromChapterOrder、toChapterOrder 均必须严格大于最大已写章号，chapters 给出重排后的完整章纲数组，可增减该段章数）。适合作者要求「第 6～12 章按新主线整体重写大纲」。",
+        "   - outline_range_replan：整体重排指定分卷内一段连续的【未写章节】大纲。字段格式：{ targetType: \"outline_range_replan\", volumeId, fromChapterOrder, toChapterOrder, chapters: [{ title, summary, purpose, taskSheet, mustAvoid }], reason }；其中 volumeId 必须取快照里的 volumeId，fromChapterOrder 与 toChapterOrder 均必须严格大于最大已写章号，chapters 给出重排后的完整章纲数组（可增减该段章数）。适合作者要求「第 6～9 章按新主线整体重写大纲」。",
         "   - steering_directive：新增（action: add）或移除（action: remove）一条持久化「后续创作要求 / 导演纠偏指令」，后续排章细化与正文写作会自动遵守（适合节奏调整、文风要求、角色语气、规避套路等长期指令）。",
         "5. 可选快捷动作 suggestedActions（仅在作者明确要求执行以下工作流动作时输出，前端会渲染成一键确认按钮，绝不会自动执行）：",
         "   - start_chapter_writing：作者明确要求继续写某些章节（例如「接着写第 5 到 7 章」）时输出 fromChapter、toChapter、可选 driver（assisted 或 auto）、按钮文案 label 和说明 reason。",
         "   - pause_active_run：作者明确要求暂停当前正在运行的自动创作时输出。",
         "   - open_character_rename：作者要求给已有角色改名时输出快照中的 characterId、可选 suggestedNewName、按钮文案 label 和说明 reason，让作者一键进入安全改名流程。",
         "6. 已写正文保护原则：绝不静默覆盖已写正文。如果上游设定改动（如角色目标、分卷高潮、改名等）会影响已写章节的一致性，请把受影响的已写章节 ID 填入 writtenChapterImpacts 并用自然中文说明需要核对的地方。",
-        "7. 如果作者只是提问、诊断问题、讨论思路，或所提操作通过 suggestedActions 完成（如角色改名、启动续写），则无需改动资料（operations 返回 []），在 replyText 里直接给出清晰建议即可，不要向作者解释 JSON 结构。",
+        "7. 如果作者只是提问、诊断问题、讨论思路，或所提操作通过 suggestedActions 完成（如角色改名、启动续写），则无需改动资料（operations 返回 []），在 replyText 里直接给出清晰建议即可，不要向作者解释 JSON 结构。反过来，只要你在 replyText 里承诺给出修改方案、台账更新或整段大纲重排，就必须同步把对应的具体条目输出到 operations 中，严禁只在文字里讲思路却让 operations 为空。",
         "8. 修改要克制精准，每个修改项的 after 给出修改后的完整目标文本，不要只写“同上”或省略号。",
       ].join("\n");
 

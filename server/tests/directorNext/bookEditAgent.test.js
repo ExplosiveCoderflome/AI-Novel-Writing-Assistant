@@ -913,9 +913,9 @@ test("resolveRawOutputToBookEditPlan enriches ledger edits and unwritten outline
         reason: "保护测试",
       },
       {
-        // Safe replan on unwritten chapters 2-3
+        // Safe replan on unwritten chapters 2-3 (even if volumeId is slightly mistyped, chapterOrder resolves owning volume)
         targetType: "outline_range_replan",
-        volumeId: "vol-1",
+        volumeId: "wrong-vol-id-alias",
         fromChapterOrder: 2,
         toChapterOrder: 3,
         chapters: [

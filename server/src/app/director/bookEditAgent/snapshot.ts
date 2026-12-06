@@ -594,8 +594,8 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
     if (unwritten.length > 0) {
       sections.push(
         isEn
-          ? "Unwritten Chapter Plans (editable via chapter_plan):"
-          : "未写章节大纲（未写，可通过 chapter_plan 修改）：",
+          ? "Unwritten Chapter Plans (single-chapter edits: chapter_plan; insert/remove: chapter_plan_structure; multi-chapter arc replan: outline_range_replan):"
+          : "未写章节大纲（未写，单章修改请用 chapter_plan，增删章请用 chapter_plan_structure，整段多章重排请用 outline_range_replan）：",
         ...unwritten.map(p => {
           const extras = [
             p.fields.summary && `${isEn ? "summary" : "摘要"}：${clip(p.fields.summary, 120)}`,
@@ -940,14 +940,20 @@ export function resolveRawOutputToBookEditPlan(
     }
 
     if (op.targetType === "chapter_plan_structure") {
-      const volume = volById.get(op.volumeId);
-      if (!volume) continue;
-      if (op.chapterOrder <= maxWrittenOrder) continue;
+      if (op.chapterOrder <= maxWrittenOrder) {
+        console.warn("[book-edit-agent] dropped chapter_plan_structure inside written range:", op.chapterOrder, "<=", maxWrittenOrder);
+        continue;
+      }
       if (op.action === "remove") {
-        const targetPlan = op.planId
-          ? planById.get(op.planId)
-          : snapshot.chapterPlans.find(p => p.volumeId === volume.id && p.chapterOrder === op.chapterOrder);
-        if (!targetPlan || targetPlan.hasWrittenProse || targetPlan.chapterOrder <= maxWrittenOrder) continue;
+        const targetPlan = (op.planId ? planById.get(op.planId) : undefined)
+          ?? snapshot.chapterPlans.find(p => p.volumeId === op.volumeId && p.chapterOrder === op.chapterOrder)
+          ?? snapshot.chapterPlans.find(p => p.chapterOrder === op.chapterOrder);
+        if (!targetPlan || targetPlan.hasWrittenProse || targetPlan.chapterOrder <= maxWrittenOrder) {
+          console.warn("[book-edit-agent] dropped chapter_plan_structure remove:", op.planId, op.chapterOrder);
+          continue;
+        }
+        const volume = volById.get(targetPlan.volumeId) ?? volById.get(op.volumeId);
+        if (!volume) continue;
         operations.push({
           id,
           targetType: "chapter_plan_structure",
@@ -967,6 +973,13 @@ export function resolveRawOutputToBookEditPlan(
       } else {
         const title = op.title.trim();
         if (!title) continue;
+        const neighborPlan = snapshot.chapterPlans.find(p => p.chapterOrder === op.chapterOrder)
+          ?? snapshot.chapterPlans.find(p => p.chapterOrder === op.chapterOrder - 1)
+          ?? snapshot.chapterPlans[snapshot.chapterPlans.length - 1];
+        const volume = volById.get(op.volumeId)
+          ?? (neighborPlan ? volById.get(neighborPlan.volumeId) : undefined)
+          ?? snapshot.volumes[snapshot.volumes.length - 1];
+        if (!volume) continue;
         operations.push({
           id,
           targetType: "chapter_plan_structure",
@@ -986,20 +999,58 @@ export function resolveRawOutputToBookEditPlan(
     }
 
     if (op.targetType === "outline_range_replan") {
-      const volume = volById.get(op.volumeId);
-      if (!volume) continue;
-      if (op.fromChapterOrder <= maxWrittenOrder || op.toChapterOrder < op.fromChapterOrder) continue;
-      const inRange = snapshot.chapterPlans
-        .filter(p => p.volumeId === volume.id && p.chapterOrder >= op.fromChapterOrder && p.chapterOrder <= op.toChapterOrder)
+      if (op.fromChapterOrder <= maxWrittenOrder || op.toChapterOrder < op.fromChapterOrder) {
+        console.warn("[book-edit-agent] dropped outline_range_replan inside written range:", op.fromChapterOrder, op.toChapterOrder, "maxWritten=", maxWrittenOrder);
+        continue;
+      }
+      const exactVol = volById.get(op.volumeId);
+      const exactVolRange = exactVol
+        ? snapshot.chapterPlans
+          .filter(p => p.volumeId === exactVol.id && p.chapterOrder >= op.fromChapterOrder && p.chapterOrder <= op.toChapterOrder)
+          .sort((a, b) => a.chapterOrder - b.chapterOrder)
+        : [];
+      const anyVolRange = snapshot.chapterPlans
+        .filter(p => p.chapterOrder >= op.fromChapterOrder && p.chapterOrder <= op.toChapterOrder)
         .sort((a, b) => a.chapterOrder - b.chapterOrder);
-      if (inRange.length === 0 || inRange.some(p => p.hasWrittenProse)) continue;
+      const inRange = exactVolRange.length > 0 ? exactVolRange : anyVolRange;
+      if (inRange.length === 0 || inRange.some(p => p.hasWrittenProse)) {
+        console.warn("[book-edit-agent] dropped outline_range_replan: no valid unwritten chapters in range", op.fromChapterOrder, op.toChapterOrder);
+        continue;
+      }
+      const distinctVolumeIds = Array.from(new Set(inRange.map(p => p.volumeId)));
+      if (distinctVolumeIds.length !== 1) {
+        // Range spans multiple volumes: keep only the chapters belonging to the primary starting volume so apply stays clean.
+        const primaryVolumeId = exactVol && distinctVolumeIds.includes(exactVol.id) ? exactVol.id : inRange[0].volumeId;
+        const primaryVolume = volById.get(primaryVolumeId);
+        const primaryRange = inRange.filter(p => p.volumeId === primaryVolumeId);
+        if (!primaryVolume || primaryRange.length === 0) continue;
+        operations.push({
+          id,
+          targetType: "outline_range_replan",
+          volumeId: primaryVolume.id,
+          volumeOrder: primaryVolume.order,
+          fromChapterOrder: primaryRange[0].chapterOrder,
+          toChapterOrder: primaryRange[primaryRange.length - 1].chapterOrder,
+          chapters: op.chapters.slice(0, Math.max(1, primaryRange.length)),
+          before: formatOutlineRangeBeforeSummary(
+            primaryRange.map(p => ({ chapterOrder: p.chapterOrder, title: p.fields.title })),
+          ),
+          reason: op.reason,
+        });
+        continue;
+      }
+      const resolvedVolume = volById.get(distinctVolumeIds[0]);
+      if (!resolvedVolume) continue;
+      if (resolvedVolume.id !== op.volumeId) {
+        console.warn("[book-edit-agent] normalized volumeId mismatch on outline_range_replan:", op.volumeId, "->", resolvedVolume.id);
+      }
       operations.push({
         id,
         targetType: "outline_range_replan",
-        volumeId: volume.id,
-        volumeOrder: volume.order,
-        fromChapterOrder: op.fromChapterOrder,
-        toChapterOrder: op.toChapterOrder,
+        volumeId: resolvedVolume.id,
+        volumeOrder: resolvedVolume.order,
+        fromChapterOrder: inRange[0].chapterOrder,
+        toChapterOrder: inRange[inRange.length - 1].chapterOrder,
         chapters: op.chapters,
         before: formatOutlineRangeBeforeSummary(
           inRange.map(p => ({ chapterOrder: p.chapterOrder, title: p.fields.title })),
