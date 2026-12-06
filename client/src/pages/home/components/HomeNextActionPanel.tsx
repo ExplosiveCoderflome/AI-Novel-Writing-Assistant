@@ -1,6 +1,6 @@
 import { i18n, useTranslation } from "@/i18n";
 import type { ReactNode } from "react";
-import { ArrowRight, BookOpenText, Check, Circle, Loader2, PlusCircle, Sparkles } from "lucide-react";
+import { ArrowRight, BookOpenText, Check, Circle, Loader2, MessageSquareText, PlusCircle, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { resolveImageAssetUrl } from "@/api/images";
 import defaultNovelCoverUrl from "@/assets/default-novel-cover.webp";
@@ -12,6 +12,7 @@ import { getDirectorWorkspaceHref, getNovelEditHref } from "@/lib/novelRoutes";
 import { cn } from "@/lib/utils";
 import {
   DIRECTOR_CREATE_LINK,
+  OPENING_CHAT_LINK,
   formatHomeDate,
   type HomeNextAction,
   MANUAL_CREATE_LINK,
@@ -216,6 +217,9 @@ function StarterPanel(props: { action: HomeNextAction }) {
         </div>
         <div className="grid gap-2">
           <Button asChild size="lg">
+            <Link to={OPENING_CHAT_LINK}><MessageSquareText className="mr-2 h-4 w-4" aria-hidden="true" />{i18n.t("createByChat", {ns: "home"})}</Link>
+          </Button>
+          <Button asChild size="lg" variant="secondary">
             <Link to={DIRECTOR_CREATE_LINK}><PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" />{i18n.t("createLongNovel", {ns: "home"})}</Link>
           </Button>
           {SHORT_STORY_CREATE_LINK ? (

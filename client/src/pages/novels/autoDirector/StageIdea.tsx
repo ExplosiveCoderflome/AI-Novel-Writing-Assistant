@@ -9,7 +9,8 @@ import type {
 } from "@ai-novel/shared/types/novelDirector";
 import type { NovelResourceRecommendationSource } from "@ai-novel/shared/types/novelResourceRecommendation";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowRight, Layers3, Route, Sparkles, X } from "lucide-react";
+import { ArrowRight, Layers3, MessageSquareText, Route, Sparkles, X } from "lucide-react";
+import { Link } from "react-router-dom";
 import { flattenGenreTreeOptions, type GenreTreeNode } from "@/api/genre";
 import { flattenStoryModeTreeOptions, type StoryModeTreeNode } from "@/api/storyMode";
 import { Button } from "@/components/ui/button";
@@ -314,6 +315,16 @@ export default function StageIdea({
         </div>
         <div className="flex flex-col gap-3 pt-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              asChild
+              size="sm"
+              variant="outline"
+            >
+              <Link to="/novels/opening-chat">
+                <MessageSquareText className="h-4 w-4" />
+                {uiI18n.t("openConversationalBookGuide", {ns: "novelSetup"})}
+              </Link>
+            </Button>
             <Button
               type="button"
               size="sm"

@@ -1,0 +1,34 @@
+# V2 导演对话式开书向导（Book Opening Agent）
+
+## Background
+
+本项目的首要用户是零基础写作新手，往往脑海里只有一句模糊想法，难以一开始就填完题材分类、推进模式、卷数规模和候选方向对比表单。与此同时，旧版 Creative Hub 不再承担 V2 小说生产入口，需要一个原生接入 V2 自动导演的对话式从零开书入口，让新手通过 2～4 轮自然对话就能沉淀出可一键立项的完整开书方案，并直接进入 `/lab/director/:novelId`。
+
+## Decision
+
+1. **独立对话开书模块**：在 `server/src/app/director/bookOpeningAgent/` 建立清晰归属的后端模块，复用 `AgentConversationStore`、`agentReplyLive`、`streamAgentReply` 与 `streamStructuredPrompt`，无需新增数据库表或破坏性迁移。
+2. **双栏渐进式方案沉淀**：前端路由 `/novels/opening-chat` 采用左侧流式对话 + 右侧「实时开书方案」的双栏低边框布局。模型每轮按 `replyText -> quickReplies -> brief -> readyToLaunch -> missingNotes` 顺序输出，前端实时流式展示回复与思考过程，并在每轮完成后渐进合并并刷新右侧方案卡。
+3. **严格复用 V2 正式立项入口**：点击「就按这个开书，进入导演台」时，后端通过 `buildOpeningConfirmRequest` 将收敛后的 `BookOpeningBrief` 与用户最终确认的书名、章数、语言、世界观策略和运行模式映射为 `DirectorConfirmRequest`，直接调用 `launchNewDirectorBook(confirmRequest, sessionId, "original_opening")`，创建 `directorVersion = "v2"` 作品并启动 `open_run`。
+
+## Current Rule
+
+- **会话作用域与持久化**：每场对话使用 `scopeKey = JSON.stringify(["director-book-opening", sessionId])` 存入 `AgentConversationTurn`，最近会话列表通过前缀查询聚合返回。
+- **渐进合并与目录白名单校验**：`mergeBookOpeningBrief` 在每轮只覆盖模型新产出的非空字段，保留前几轮已敲定的内容；`genreId` 与 `primaryStoryModeId` 必须严格匹配数据库真实 `NovelGenre` / `NovelStoryMode` 目录（允许按名称回退匹配真实 ID，拒绝编造 ID）。
+- **防重复立项**：成功立项后，`launchedNovelId` 与 `launchedTitle` 会写回最新已完成轮次的 `resultPayloadJson`；若再次触发同一会话的 `launch`，直接返回已创建小说路由 `/lab/director/:novelId`。
+- **Prompt 契约**：`novel.director.book_opening_agent@v1` 必须保持纯 JSON-Schema 可序列化（可选字段统一 `.nullable().optional()`，禁止 `z.preprocess`），配置 `repairPolicy` 防止结构化修复清空 `brief` 或 `quickReplies`，并在 `promptAssetLoaderEntries.ts` 注册。
+
+## Failure Modes
+
+- **Schema 无法被 `toJSONSchema` 序列化**：会破坏结构化修复链路；单测 `bookOpeningAgent.test.js` 已锁定 `toJSONSchema(bookOpeningAgentOutputSchema)`。
+- **模型编造题材或推进模式 ID**：若直接透传给 `createNovel` 会触发外键错误；`mergeBookOpeningBrief` 会将不在目录中的 ID 置空，同时保留自然语言名称供开书描述使用。
+- **方案尚缺核心字段时误触开书**：前后端双端校验 `workingTitle` 与 `logline` 非空后才允许启动立项。
+
+## Related Modules
+
+- 共享契约：`shared/types/director/bookOpeningAgent.ts`
+- Prompt 资产：`server/src/prompting/prompts/novel/director/bookOpeningAgent.prompt.ts`
+- 后端模块：`server/src/app/director/bookOpeningAgent/`（`brief.ts`、`launch.ts`、`service.ts`、`router.ts`、`index.ts`）
+- V2 立项适配器：`server/src/app/director/newBook.ts`
+- 前端页面：`client/src/pages/directorNext/openingAgent/`（`BookOpeningAgentPage.tsx`、`BookOpeningBriefPanel.tsx`）
+- 入口链接：`client/src/pages/novels/autoDirector/StageIdea.tsx`、`client/src/pages/home/components/HomeNextActionPanel.tsx`
+- 单元测试：`server/tests/directorNext/bookOpeningAgent.test.js`
