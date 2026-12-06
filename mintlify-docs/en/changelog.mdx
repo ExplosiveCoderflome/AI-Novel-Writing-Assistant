@@ -21,6 +21,13 @@ Below is a summary of recent desktop release updates. For the full history, visi
 
 </Update>
 
+<Update label="2026-12-03" description="v0.8.14">
+  - Rename a character across an auto-directed novel: review every old name and ambiguous mention, replace by category or chapter, and view the rename history, resume after an interruption, or roll back. An in-story rename can take effect from a later chapter and keeps existing prose. Rename suggestions from the character assistant open the same flow, and former names stay linked to the same character.
+  - Chapter details in the Director workspace show, read-only, the chapter goals and boundaries the AI will write against. After you change a confirmed chapter's plot goal, summary, core events, or ending state, its task sheet and scene cards are marked for re-sync and must be synced before writing continues.
+  - When a model call fails, common causes such as insufficient balance, exhausted quota, key or permission errors, rate limits, wrong model or address, oversized content, timeouts, and connection failures are explained with next steps. Outline import previews also explain why they failed.
+  - Fixed the backend exiting when an auto-director run is cancelled, books staying stuck in "running" after a service restart, task sheets and scene cards being overwritten while awaiting confirmation, and character candidate confirmation hanging after prose edits.
+</Update>
+
 <Update label="2026-11-27" description="v0.8.13">
   - Test the embedding model and vector database connections separately in the knowledge base retrieval settings, with the result and response time. Enter a matching key when you change the service address; services that need no key can be tested directly.
   - When a manuscript must be confirmed before exporting the full book as TXT or chapters as ZIP, the app explains why and offers an **Open final review** shortcut.
