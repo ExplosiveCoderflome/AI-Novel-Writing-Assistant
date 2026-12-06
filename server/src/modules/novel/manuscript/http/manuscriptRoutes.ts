@@ -1,6 +1,7 @@
 import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
+import { randomUUID } from "node:crypto";
 import {queueManualChapterSync, readManualChapterSync} from "../../../../services/novel/chapterEditor/synchronization/ManualChapterSyncStore";
-import {queueManualChapterTimeline} from "../../../timeline";
+import {queueManualChapterTimeline, readManualTimelineRefresh} from "../../../timeline";
 import {takeManuscriptSnapshot,assertManuscriptSnapshot,readManuscriptState} from "../application/ManuscriptWorkspaceService";
 import {validateManuscriptRevisionBase} from "../application/ManuscriptRevisionService";
 import { Router, type ErrorRequestHandler } from "express";
@@ -145,9 +146,15 @@ command("/:projectId/units/:unitId/sync/retry", (id, req) => prisma.$transaction
   if (unit?.status !== "active") throw Error("UNIT_INACTIVE");
   if (!unit.chapterId || !chapter) throw Error("MANUSCRIPT_UNIT_INVALID");
   const checkpoint = await readManualChapterSync(chapter.novelId, chapter.id, chapter.content ?? "", tx);
-  if (checkpoint?.status !== "pending" && checkpoint?.status !== "running") {
-    const job = await queueManualChapterSync(tx, chapter);
-    await queueManualChapterTimeline(tx, chapter, undefined, job.revision);
+  const timelineState = await readManualTimelineRefresh(tx, chapter);
+  if (checkpoint?.status === "succeeded" && (timelineState === null || timelineState === "complete")) {
+    return { status: "complete" };
+  }
+  if (!["pending", "running", "succeeded"].includes(checkpoint?.status ?? "")) {
+    await queueManualChapterSync(tx, chapter);
+  }
+  if (timelineState !== "pending" && timelineState !== "complete") {
+    await queueManualChapterTimeline(tx, chapter, undefined, randomUUID());
   }
   return { status: "pending" };
 }));
@@ -158,6 +165,7 @@ export const manuscriptErrorHandler:ErrorRequestHandler=(error,req,res,next)=>{
  if(error instanceof z.ZodError||error instanceof AppError)return next(error);
  const code=error instanceof Error?error.message:"";
  if(code==="MANUSCRIPT_MERGE_UNDO_UNAVAILABLE")return res.status(409).json({success:false,error:"这次合章的恢复记录不完整，请对照原稿手动调整章节。",code});
+ if(code==="MANUSCRIPT_MERGE_UNDO_STALE")return res.status(409).json({success:false,error:"合章涉及的章节或工作大纲有新修改。请对照原稿，在章节结构中手动拆回。",code});
  const messages:Record<string,string>={MANUSCRIPT_UNIT_INVALID:"章节不属于当前目录或位置已变化，请重新核对。",MANUSCRIPT_MERGE_NON_ADJACENT:"只可合并当前工作目录中相邻的章节。",BASELINE_ALREADY_CONFIRMED:"原稿大纲基线已固定；后续请编辑独立工作大纲。",MANUSCRIPT_CHAPTER_TOO_LONG:"整章超过当前修订预算，请在编辑区选中片段后生成；不会截断或改写长章其余内容。",MANUSCRIPT_CANDIDATE_INVALID:"候选不属于本次提案，请重新核对。",PARTITION_INVALID_ROLE:"请选择每个原文区域的用途。",PARTITION_DRAFT_ID_INVALID:"分章单元标识重复，请重新识别或拆分。",PARTITION_UNIT_INVALID:"请核对分章标题与确认状态。",MANUSCRIPT_NOT_FOUND:"找不到本书所属的原稿或修订记录。",MANUSCRIPT_SOURCE_INVALID:"原稿来源无效，请重新选择TXT或粘贴完整原稿。",MANUSCRIPT_EMPTY:"文件没有可导入正文。",MANUSCRIPT_SIZE_LIMIT:"原稿文件超过20 MiB上限，请缩小文件后重试。",MANUSCRIPT_CHARACTER_LIMIT:"原稿超过300万字符上限，未截断或保存部分原文。",MANUSCRIPT_RANGE_INVALID:"原文定位范围无效，请重新选择。",MANUSCRIPT_REQUEST_INVALID:"请核对作品名与本次请求。",ENCODING_CONFIRM_REQUIRED:"当前编码无法完整解码，请选择正确编码；不会保存乱码。",PARTITION_INCOMPLETE:"分章存在空白、重叠、未确认区域或没有正文章，请核对完整覆盖。",PARTITION_SURROGATE_SPLIT:"切分点位于一个完整字符内部，请移动到相邻字符。",IMPORT_VERSION_CONFLICT:"原稿分章版本有更新，请重新读取后确认。",IMPORT_ALREADY_CONFIRMED:"这份原稿已创建修订副本，请进入原书。",REQUEST_KEY_CONFLICT:"本次请求与先前确认内容不一致，请重新核对。",REVISION_BASE_STALE:"本章、前文或工作大纲有更新，候选只供对照，请重新生成。",UNIT_INACTIVE:"本章已停用，请先从结构修订恢复。",BASELINE_REQUIRED:"请先确认原稿大纲基线，再生成语义修订。",TASK_CANCELLED:"本次任务已取消，晚到结果不会改动正文。",STRUCTURE_IMPACT_CONFIRM_REQUIRED:"请核对章节结构的影响后明确确认。",MANUSCRIPT_DIRECTOR_BLOCKED:"原稿修订不会启动自动导演。请在原稿修订页逐章预览和采纳。",MANUSCRIPT_CORE_FACT_CONFIRM_REQUIRED:"核心情节变化请先在工作大纲提出并确认，不通过局部修文自动扩散。"};
   if(code==="SHORT_STORY_STRUCTURE_UNAVAILABLE")return res.status(409).json({success:false,error:"短篇可逐节修订；请从分节列表选择要修改的内容。",code});
   if(messages[code])return res.status(code.includes("NOT_FOUND")?404:["REVISION_BASE_STALE","IMPORT_VERSION_CONFLICT","IMPORT_ALREADY_CONFIRMED","REQUEST_KEY_CONFLICT","UNIT_INACTIVE","TASK_CANCELLED","MANUSCRIPT_DIRECTOR_BLOCKED"].includes(code)?409:422).json({success:false,error:messages[code],code});

@@ -1,14 +1,13 @@
 import type { Prisma } from "@prisma/client";
 import {takeManuscriptSnapshot} from "../../novel/manuscript/application/ManuscriptWorkspaceService";
-import {TimelineContentVersionError,type ManuscriptTimelineVersion} from "./chapterVersion";
+import {TimelineContentVersionError,type ManuscriptTimelineVersion,type TimelineContentVersion} from "./chapterVersion";
 import { prisma } from "../../../db/prisma";
 import { PrismaTimelineRepository } from "../timeline.repository";
 import { StoryTimelineService } from "../timeline.service";
-import { buildTimelineContentHash as hashContent, supersedeChapterTimeline, withCurrentTimelineContent } from "./chapterVersion";
+import { buildTimelineContentHash as hashContent, readManualTimelineRefreshMetadata, supersedeChapterTimeline, withCurrentTimelineContent } from "./chapterVersion";
 import { TIMELINE_FINALIZATION_RUNNING_STALE_MS, type ChapterTimelineFinalizationMode } from "../domain/finalizationPolicy";
 
 type TimelineFinalizationClaimStatus = "claimed" | "already_done" | "running";
-type ContentVersion = { novelId: string; chapterId: string; content: string; manuscriptVersion?: ManuscriptTimelineVersion | null };
 type Checkpoint = {
   novelId: string; chapterId: string; contentHash: string;
   syncMode: ChapterTimelineFinalizationMode; sourceStage: string; metadata: Record<string, unknown>;
@@ -18,11 +17,19 @@ export const TIMELINE_FINALIZATION_STARTUP_STALE_REASON = "stale_running_at_proc
 
 /** Owns checkpoint claims and atomic, body-fenced timeline commits. Never invokes AI. */
 export class TimelineFinalizationStore {
-  async refreshRunningCheckpointLease(input: { novelId: string; chapterId: string; contentHash: string }): Promise<void> {
-    await prisma.chapterArtifactSyncCheckpoint.updateMany({
+  async refreshRunningCheckpointLease(
+    input: { novelId: string; chapterId: string; contentHash: string },
+    version?: TimelineContentVersion,
+  ): Promise<void> {
+    const refresh = (db: Prisma.TransactionClient) => db.chapterArtifactSyncCheckpoint.updateMany({
       where: { ...input, artifactType: "timeline_finalization", status: "running" },
       data: { updatedAt: new Date() },
     });
+    if (version?.manualRefreshMetadata !== undefined) {
+      await withCurrentTimelineContent(version, refresh);
+    } else {
+      await refresh(prisma);
+    }
   }
 
   async markPreexistingRunningAsStale(startedAt = new Date()): Promise<number> {
@@ -38,6 +45,9 @@ export class TimelineFinalizationStore {
     const unit=await prisma.manuscriptUnit.findFirst({where:{projectId:project.id,chapterId,status:"active"}});
     if(!unit)throw new TimelineContentVersionError();
     return {projectId:project.id,snapshot:await takeManuscriptSnapshot(prisma,project.id,unit.id)};
+  }
+  captureManualRefreshMetadata(input: TimelineContentVersion) {
+    return readManualTimelineRefreshMetadata(prisma, input);
   }
   findChapter(novelId: string, chapterId: string) {
     return prisma.chapter.findFirst({
@@ -66,7 +76,7 @@ export class TimelineFinalizationStore {
   }
 
   commitStable(input: {
-    version: ContentVersion;
+    version: TimelineContentVersion;
     timeline: Parameters<StoryTimelineService["commitChapterTimeline"]>[0];
     checkpoint: Checkpoint;
   }) {
@@ -78,7 +88,7 @@ export class TimelineFinalizationStore {
   }
 
   commitDegraded(input: {
-    version: ContentVersion;
+    version: TimelineContentVersion;
     anchor: Parameters<PrismaTimelineRepository["upsertChapterTimeAnchor"]>[0];
     expireOverdueHooks: boolean;
     checkpoint: Checkpoint;
@@ -180,7 +190,7 @@ export class TimelineFinalizationStore {
     syncMode: ChapterTimelineFinalizationMode;
     sourceStage: string;
     metadata: Record<string, unknown>;
-  }): Promise<TimelineFinalizationClaimStatus> {
+  }, version?: TimelineContentVersion): Promise<TimelineFinalizationClaimStatus> {
     const where = {
       novelId_chapterId_contentHash_artifactType_syncMode: {
         novelId: input.novelId,
@@ -191,27 +201,26 @@ export class TimelineFinalizationStore {
       },
     };
     const metadataJson = JSON.stringify(input.metadata);
-    try {
-      await prisma.chapterArtifactSyncCheckpoint.create({
-        data: {
-          novelId: input.novelId,
-          chapterId: input.chapterId,
-          contentHash: input.contentHash,
-          artifactType: "timeline_finalization",
-          syncMode: input.syncMode,
-          status: "running",
-          sourceType: "chapter_runtime",
-          sourceStage: input.sourceStage,
-          metadataJson,
-        },
-      });
-      return "claimed";
-    } catch (error) {
-      if (!error || typeof error !== "object" || !("code" in error) || error.code !== "P2002") throw error;
-      const existing = await prisma.chapterArtifactSyncCheckpoint.findUnique({
+    const claim = async (db: Prisma.TransactionClient, versionLocked: boolean): Promise<TimelineFinalizationClaimStatus> => {
+      const find = () => db.chapterArtifactSyncCheckpoint.findUnique({
         where,
         select: { status: true, updatedAt: true },
       });
+      let existing = versionLocked ? await find() : null;
+      if (!existing) {
+        try {
+          await db.chapterArtifactSyncCheckpoint.create({
+            data: {
+              ...where.novelId_chapterId_contentHash_artifactType_syncMode,
+              status: "running", sourceType: "chapter_runtime", sourceStage: input.sourceStage, metadataJson,
+            },
+          });
+          return "claimed";
+        } catch (error) {
+          if (versionLocked || !error || typeof error !== "object" || !("code" in error) || error.code !== "P2002") throw error;
+          existing = await find();
+        }
+      }
       if (existing?.status === "succeeded") {
         return "already_done";
       }
@@ -219,7 +228,7 @@ export class TimelineFinalizationStore {
       if (existing?.status === "running" && existing.updatedAt > staleBefore) {
         return "running";
       }
-      const claimed = await prisma.chapterArtifactSyncCheckpoint.updateMany({
+      const claimed = await db.chapterArtifactSyncCheckpoint.updateMany({
         where: {
           novelId: input.novelId,
           chapterId: input.chapterId,
@@ -240,7 +249,11 @@ export class TimelineFinalizationStore {
         },
       });
       return claimed.count > 0 ? "claimed" : "running";
+    };
+    if (version?.manualRefreshMetadata !== undefined) {
+      return withCurrentTimelineContent(version, (db) => claim(db, true));
     }
+    return claim(prisma, false);
   }
 
   async markCheckpointFailed(input: {
@@ -250,8 +263,8 @@ export class TimelineFinalizationStore {
     syncMode: ChapterTimelineFinalizationMode;
     sourceStage: string;
     metadata: Record<string, unknown>;
-  }): Promise<void> {
-    await prisma.chapterArtifactSyncCheckpoint.updateMany({
+  }, version?: TimelineContentVersion): Promise<void> {
+    const markFailed = (db: Prisma.TransactionClient) => db.chapterArtifactSyncCheckpoint.updateMany({
       where: {
         novelId: input.novelId,
         chapterId: input.chapterId,
@@ -268,5 +281,10 @@ export class TimelineFinalizationStore {
         updatedAt: new Date(),
       },
     });
+    if (version?.manualRefreshMetadata !== undefined) {
+      await withCurrentTimelineContent(version, markFailed);
+    } else {
+      await markFailed(prisma);
+    }
   }
 }

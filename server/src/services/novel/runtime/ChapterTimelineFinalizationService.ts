@@ -51,6 +51,8 @@ interface TimelineFinalizationRequestOptions {
 
 interface FinalizeCurrentContentInput {
   manuscriptVersion?: import("../../../modules/timeline/persistence/chapterVersion").ManuscriptTimelineVersion | null;
+  manualRefreshJobKey?: string;
+  manualRefreshMetadata?: string | null;
   novelId: string;
   chapterId: string;
   content: string;
@@ -165,7 +167,11 @@ export class ChapterTimelineFinalizationService {
   }
 
   async finalizeCurrentContent(input: FinalizeCurrentContentInput): Promise<ChapterTimelineFinalizationResult> {
-    input={...input,manuscriptVersion:await this.store.captureManuscriptVersion?.(input.novelId,input.chapterId)};
+    const manuscriptVersion = await this.store.captureManuscriptVersion?.(input.novelId, input.chapterId);
+    const manualRefreshMetadata = input.manualRefreshJobKey
+      ? JSON.stringify({ jobKey: input.manualRefreshJobKey })
+      : manuscriptVersion ? await this.store.captureManualRefreshMetadata(input) : undefined;
+    input = { ...input, manuscriptVersion, manualRefreshMetadata };
     const content = input.content.trim();
     const contentHash = hashContent(content);
     const existingMode = await this.store.findCurrentFinalizationMode({
@@ -230,7 +236,7 @@ export class ChapterTimelineFinalizationService {
         reason: input.reason ?? "stable_timeline_finalization_started",
         sourceStage: input.sourceStage,
       },
-    });
+    }, input);
     if (stableClaim === "already_done") {
       return {
         syncMode: "stable",
@@ -252,9 +258,7 @@ export class ChapterTimelineFinalizationService {
       };
     }
 
-    const gate = input.timelineGate ?? await this.withLeaseHeartbeat({
-      novelId: input.novelId, chapterId: input.chapterId, contentHash,
-    }, () => this.extractAndCheck({
+    const gate = input.timelineGate ?? await this.withLeaseHeartbeat(input, contentHash, () => this.extractAndCheck({
       novelId: input.novelId,
       chapterId: input.chapterId,
       chapterIndex,
@@ -278,7 +282,7 @@ export class ChapterTimelineFinalizationService {
           sourceStage: input.sourceStage,
           extractorSucceeded: gate.extractorSucceeded,
         },
-      });
+      }, input);
       return this.finalizeDegraded({
         ...input,
         content,
@@ -337,7 +341,7 @@ export class ChapterTimelineFinalizationService {
           sourceStage: input.sourceStage,
           extractorSucceeded: gate.extractorSucceeded,
         },
-      });
+      }, input);
       return this.finalizeDegraded({
         ...input,
         content,
@@ -362,11 +366,13 @@ export class ChapterTimelineFinalizationService {
   }
 
   private async withLeaseHeartbeat<T>(
-    input: { novelId: string; chapterId: string; contentHash: string },
+    input: FinalizeCurrentContentInput,
+    contentHash: string,
     operation: () => Promise<T>,
   ): Promise<T> {
     const timer = setInterval(() => {
-      void this.store.refreshRunningCheckpointLease(input).catch(() => undefined);
+      void this.store.refreshRunningCheckpointLease({ novelId: input.novelId, chapterId: input.chapterId, contentHash }, input)
+        .catch(() => undefined);
     }, Math.max(1000, Math.floor(TIMELINE_FINALIZATION_RUNNING_STALE_MS / 3)));
     timer.unref?.();
     try {

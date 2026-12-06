@@ -93,7 +93,7 @@ export async function undoManuscriptMerge(
  }>(row.appliedReceiptJson, {});
  if (receipt.undoProposalId || !receipt.beforeUnits || !receipt.changedUnitIds
   || receipt.structureVersion !== input.expectedStructureVersion || mergeUndo.afterHash !== input.expectedAfterHash) {
-  throw Error("REVISION_BASE_STALE");
+  throw Error("MANUSCRIPT_MERGE_UNDO_STALE");
  }
  const lock = await tx.manuscriptProject.updateMany({
   where: { id: projectId, structureVersion: input.expectedStructureVersion },
@@ -104,7 +104,7 @@ export async function undoManuscriptMerge(
   if (replay?.projectId === projectId && replay.payloadHash === payloadHash) {
    return { ...json<Record<string, unknown>>(replay.appliedReceiptJson, {}), id: replay.id, replayed: true };
   }
-  throw Error("REVISION_BASE_STALE");
+  throw Error("MANUSCRIPT_MERGE_UNDO_STALE");
  }
  const state = await readManuscriptState(tx, projectId, mergeUndo.keeperUnitId);
  const novelId = state.project.novelId!;
@@ -113,7 +113,7 @@ export async function undoManuscriptMerge(
   || state.units.length !== beforeUnits.size
   || state.units.some((unit) => beforeUnits.get(unit.id)?.chapterId !== unit.chapterId)
   || await mergeChapterFingerprint(tx, novelId, state.units, mergeUndo.participants) !== mergeUndo.afterHash) {
-  throw Error("REVISION_BASE_STALE");
+  throw Error("MANUSCRIPT_MERGE_UNDO_STALE");
  }
 
  const keeper = state.chapter!;
@@ -121,7 +121,7 @@ export async function undoManuscriptMerge(
   where: { id: keeper.id, novelId, title: keeper.title, content: keeper.content },
   data: { title: mergeUndo.title, content: mergeUndo.content },
  });
- if (!restoredKeeper.count) throw Error("REVISION_BASE_STALE");
+ if (!restoredKeeper.count) throw Error("MANUSCRIPT_MERGE_UNDO_STALE");
  for (const id of mergeUndo.participants) {
   const before = beforeUnits.get(id)!;
   await tx.manuscriptUnit.update({ where: { id }, data: {
@@ -141,7 +141,7 @@ export async function undoManuscriptMerge(
    where: { id: working.id, currentVersion: working.currentVersion, currentRevisionId: mergeUndo.afterWorkingRevisionId },
    data: { currentRevisionId: restored.id, currentVersion: { increment: 1 } },
   });
-  if (!moved.count) throw Error("REVISION_BASE_STALE");
+  if (!moved.count) throw Error("MANUSCRIPT_MERGE_UNDO_STALE");
  }
 
  const affected = new Set(receipt.changedUnitIds);

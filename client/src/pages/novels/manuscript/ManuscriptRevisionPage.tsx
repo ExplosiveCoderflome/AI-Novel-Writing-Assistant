@@ -71,7 +71,7 @@ function RevisionWorkspace({workspace,onRefresh,onSelect}:{workspace:ManuscriptW
   const reject=useMutation({mutationFn:()=>rejectManuscriptProposal(project.id,shown!.id),onSuccess:()=>{setProposal(null);setCompare("current");}});
   const cancel=useMutation({mutationFn:()=>cancelManuscriptTask(project.id,shown!.taskId??shown!.id),onSuccess:()=>{setProposal(null);setMessage(createUiFeedback("manuscript:feedbackGenerationCancelled", "本次生成已取消；原稿和正文保持不变。"));}});
   const retry=useMutation({mutationFn:()=>retryManuscriptTask(project.id,shown!.id),onSuccess:receive});
-  const sync=useMutation({mutationFn:()=>retryManuscriptSync(project.id,unit!.id,base()),onSuccess:async()=>{setMessage(createUiFeedback("manuscript:feedbackSyncRegistered", "已登记本章资料对账，不会重写正文。"));await onRefresh();}});
+  const sync=useMutation({mutationFn:()=>retryManuscriptSync(project.id,unit!.id,base()),onSuccess:async()=>{setMessage(createUiFeedback("manuscript:feedbackSyncRegistered", "已登记本章的同步任务，正文已保留。"));await onRefresh();}});
   const busy=diagnose.isPending||preview.isPending||save.isPending||apply.isPending||restore.isPending||undo.isPending||reject.isPending||sync.isPending;
   const generating=shown?.status==="generating";
   const error=diagnose.error??preview.error??save.error??apply.error??restore.error??undo.error??reject.error??cancel.error??retry.error??sync.error;

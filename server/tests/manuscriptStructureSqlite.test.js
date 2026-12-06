@@ -132,7 +132,23 @@ test('merge undo refuses to overwrite edits to the merged text or a newer workin
     }
     const revisions = new ManuscriptRevisionService();
     const input = { expectedStructureVersion: 2, expectedAfterHash: merged.latestMergeUndo.afterHash, requestKey: 'stale-undo-' + projectId };
-    await assert.rejects(revisions.undo(projectId, merged.latestMergeUndo.proposalId, input), /REVISION_BASE_STALE/);
+    await assert.rejects(revisions.undo(projectId, merged.latestMergeUndo.proposalId, input), /MANUSCRIPT_MERGE_UNDO_STALE/);
+    if (laterEdit === 'text') {
+      const express = require('express');
+      const { manuscriptRouter } = require('../dist/modules/novel/manuscript/http/manuscriptRoutes');
+      const app = express().use(express.json()).use('/manuscripts', manuscriptRouter);
+      const server = await new Promise((resolve) => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
+      try {
+        const endpoint = `http://127.0.0.1:${server.address().port}/manuscripts/${projectId}/changes/${merged.latestMergeUndo.proposalId}/undo`;
+        const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+        assert.equal(response.status, 409);
+        const error = await response.json();
+        assert.equal(error.code, 'MANUSCRIPT_MERGE_UNDO_STALE');
+        assert.match(error.error, /对照原稿.*手动拆回/);
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+      }
+    }
     const after = await new ManuscriptWorkspaceService().get(projectId);
     assert.equal(after.latestMergeUndo.available, false);
     assert.equal(after.units.find((unit) => unit.id === `unit-${projectId}-2`).status, 'inactive');

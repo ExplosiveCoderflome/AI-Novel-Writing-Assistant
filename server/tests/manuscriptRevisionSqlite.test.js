@@ -344,14 +344,15 @@ test('an upstream edit exposes a downstream rebuild that preserves prose and que
   const target = f.units[1];
   const downstream = await prisma.chapter.findUniqueOrThrow({ where: { id: target.chapterId } });
   assert.equal((await workspace.get(f.projectId, target.id)).syncState, 'not_requested');
-  const previous = await prisma.$transaction(async (tx) => {
-    const job = await queueManualChapterSync(tx, downstream);
-    await queueManualChapterTimeline(tx, downstream);
-    return job;
-  });
+  const previous = await prisma.$transaction((tx) => queueManualChapterSync(tx, downstream));
   const checkpoint = await readManualChapterSync(f.novelId, downstream.id, downstream.content);
   await prisma.chapterArtifactSyncCheckpoint.update({ where: { id: checkpoint.id }, data: { status: 'succeeded' } });
   assert.equal((await workspace.get(f.projectId, target.id)).syncState, 'complete');
+  const timelineWhere = {
+    novelId: f.novelId, chapterId: downstream.id, artifactType: 'timeline_finalization', syncMode: 'manual_pending',
+  };
+  await prisma.$transaction((tx) => queueManualChapterTimeline(tx, downstream));
+  await prisma.chapterArtifactSyncCheckpoint.updateMany({ where: timelineWhere, data: { status: 'succeeded' } });
   await revisions.manualSave(f.projectId, f.units[0].id, { ...await base(f, 0), content: '第一章\n前文经过重写。' });
   assert.equal((await workspace.get(f.projectId, target.id)).syncState, 'needs_refresh');
 
@@ -374,6 +375,44 @@ test('an upstream edit exposes a downstream rebuild that preserves prose and que
     const targetKeys = jobs.map((job) => job.idempotencyKey).filter((value) => value.includes(downstream.id));
     assert.equal(targetKeys.filter((value) => value.startsWith('chapter.manualSync:')).length, 2);
     assert.equal(targetKeys.filter((value) => value.startsWith('chapter.timelineFinalization:')).length, 2);
+    await prisma.chapterArtifactSyncCheckpoint.update({ where: { id: refreshed.id }, data: { status: 'succeeded' } });
+    assert.equal((await workspace.get(f.projectId, target.id)).syncState, 'pending');
+
+    const marker = await prisma.chapterArtifactSyncCheckpoint.findFirstOrThrow({ where: timelineWhere });
+    const jobWhere = { idempotencyKey: JSON.parse(marker.metadataJson).jobKey };
+    await prisma.novelSideEffectJob.update({ where: jobWhere, data: { status: 'failed' } });
+    assert.equal((await workspace.get(f.projectId, target.id)).syncState, 'failed');
+    const response = await request();
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).data.status, 'pending');
+    const retried = await prisma.chapterArtifactSyncCheckpoint.findUniqueOrThrow({ where: { id: marker.id } });
+    assert.notEqual(retried.metadataJson, marker.metadataJson);
+    assert.equal(JSON.parse((await readManualChapterSync(f.novelId, downstream.id, downstream.content)).metadataJson).revision, revision);
+
+    const { TimelineFinalizationStore, TimelineContentVersionError } = require('../dist/modules/timeline');
+    const store = new TimelineFinalizationStore();
+    const priorAttempt = {
+      version: {
+        novelId: f.novelId, chapterId: downstream.id, content: downstream.content,
+        manuscriptVersion: await store.captureManuscriptVersion(f.novelId, downstream.id),
+        manualRefreshMetadata: marker.metadataJson,
+      },
+      anchor: {
+        novelId: f.novelId, chapterId: downstream.id, chapterIndex: downstream.order,
+        storyDayIndex: null, timeLabel: '测试时间线', startsAfterEventIds: [], plannedEventIds: [],
+        endedWithEventIds: [], previousHookIds: [], nextHookIds: [], forbiddenEventIds: [],
+      },
+      expireOverdueHooks: false,
+      checkpoint: {
+        novelId: f.novelId, chapterId: downstream.id, contentHash: marker.contentHash,
+        syncMode: 'degraded', sourceStage: 'manual_chapter_save', metadata: {},
+      },
+    };
+    await assert.rejects(store.claimCheckpoint({ ...priorAttempt.checkpoint, syncMode: 'stable' }, priorAttempt.version), TimelineContentVersionError);
+    await assert.rejects(store.commitDegraded(priorAttempt), TimelineContentVersionError);
+    assert.equal((await prisma.chapterArtifactSyncCheckpoint.findUniqueOrThrow({ where: { id: marker.id } })).status, 'pending');
+    await store.commitDegraded({ ...priorAttempt, version: { ...priorAttempt.version, manualRefreshMetadata: retried.metadataJson } });
+    assert.equal((await workspace.get(f.projectId, target.id)).syncState, 'complete');
     assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: downstream.id } })).content, downstream.content);
   } finally {
     await new Promise((resolve) => server.close(resolve));
