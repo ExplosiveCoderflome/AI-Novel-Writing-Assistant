@@ -35,6 +35,18 @@ function operationHeading(op: BookEditOperation): { badge: string; title: string
         badge: uiI18n.t("bookEditBadgeWorld", { ns: "directorNext" }),
         title: `${op.worldName} · ${op.label}`,
       };
+    case "world_force":
+      return {
+        badge: uiI18n.t("bookEditBadgeWorldForce", { ns: "directorNext" }),
+        title: op.action === "add"
+          ? `${uiI18n.t("bookEditForceAdd", { ns: "directorNext" })} · ${op.name}`
+          : `${uiI18n.t("bookEditForceUpdate", { ns: "directorNext" })} · ${op.name}`,
+      };
+    case "character_create":
+      return {
+        badge: uiI18n.t("bookEditBadgeCharacterCreate", { ns: "directorNext" }),
+        title: `${op.name} · ${op.role}`,
+      };
     case "steering_directive":
       return {
         badge: uiI18n.t("bookEditBadgeDirective", { ns: "directorNext" }),
@@ -137,6 +149,33 @@ export function BookEditPlanCard({
                         <p className="whitespace-pre-wrap rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5 text-foreground">
                           {op.content}
                         </p>
+                      ) : op.targetType === "world_force" ? (
+                        <div className="space-y-1.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5">
+                          {op.before ? (
+                            <p className="whitespace-pre-wrap text-muted-foreground line-through decoration-muted-foreground/50">
+                              {op.before}
+                            </p>
+                          ) : null}
+                          <div className="space-y-0.5 text-foreground">
+                            {op.forceType ? <p><span className="text-muted-foreground">类型：</span>{op.forceType}</p> : null}
+                            {op.summary ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">简介：</span>{op.summary}</p> : null}
+                            {op.baseOfPower ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">根基：</span>{op.baseOfPower}</p> : null}
+                            {op.currentObjective ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">当前诉求：</span>{op.currentObjective}</p> : null}
+                            {op.pressure ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">施压方式：</span>{op.pressure}</p> : null}
+                            {op.leader ? <p><span className="text-muted-foreground">代表/首领：</span>{op.leader}</p> : null}
+                            {op.narrativeRole ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">剧情作用：</span>{op.narrativeRole}</p> : null}
+                          </div>
+                        </div>
+                      ) : op.targetType === "character_create" ? (
+                        <div className="space-y-0.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5 text-foreground">
+                          {op.storyFunction ? <p><span className="text-muted-foreground">剧情职能：</span>{op.storyFunction}</p> : null}
+                          {op.personality ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">性格：</span>{op.personality}</p> : null}
+                          {op.background ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">背景：</span>{op.background}</p> : null}
+                          {op.outerGoal ? <p><span className="text-muted-foreground">目标：</span>{op.outerGoal}</p> : null}
+                          {op.currentGoal ? <p><span className="text-muted-foreground">阶段目标：</span>{op.currentGoal}</p> : null}
+                          {op.secret ? <p><span className="text-muted-foreground">秘密：</span>{op.secret}</p> : null}
+                          {op.voiceTexture ? <p><span className="text-muted-foreground">口吻：</span>{op.voiceTexture}</p> : null}
+                        </div>
                       ) : (
                         <div className="space-y-1.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5">
                           {op.before ? (

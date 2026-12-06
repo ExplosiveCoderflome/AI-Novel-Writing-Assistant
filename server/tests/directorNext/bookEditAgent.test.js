@@ -44,6 +44,7 @@ function sampleSnapshot() {
     world: {
       id: "world-1",
       name: "霜港盐政体系",
+      source: "novel_world",
       fields: {
         title: "霜港盐政体系",
         summary: "封港令下的沿海通商口岸与盐引制度。",
@@ -52,6 +53,19 @@ function sampleSnapshot() {
         coreConflict: "朝廷海禁与地方私港的利益撕裂",
         rulesSummary: "无盐引不得出海，私藏旧账按通匪论处。",
       },
+      forces: [
+        {
+          id: "force-1",
+          name: "码头商会",
+          type: "商帮",
+          summary: "掌控三个主要泊位的老牌航运商会。",
+          baseOfPower: "仓场与船行行规",
+          currentObjective: "掩盖去冬失踪货船的底单",
+          pressure: "借停发粮票拿捏码头脚夫",
+          leader: "周仓",
+          narrativeRole: "前期主要施压对手",
+        },
+      ],
     },
     directives: [
       {
@@ -279,15 +293,17 @@ test("steering directives persist versioned protected artifacts and format clean
   assert.equal(rows[2].version, 3);
 });
 
-test("resolveRawOutputToBookEditPlan enriches world operations and renders world snapshot", () => {
+test("resolveRawOutputToBookEditPlan enriches world, world_force, and character_create operations", () => {
   const snapshot = sampleSnapshot();
   const snapshotText = renderBookEditSnapshotText(snapshot);
   assert.match(snapshotText, /world-1/);
   assert.match(snapshotText, /霜港盐政体系/);
+  assert.match(snapshotText, /force-1/);
+  assert.match(snapshotText, /码头商会/);
 
   const plan = resolveRawOutputToBookEditPlan({
-    replyText: "已为你收紧世界观基调与核心规则。",
-    planSummary: "增强霜港规则压迫感",
+    replyText: "已为你新增灰色势力脏街、代表人物麻五并收紧核心规则。",
+    planSummary: "引入脏街势力与麻五并增强规则压迫感",
     operations: [
       {
         targetType: "world",
@@ -295,6 +311,47 @@ test("resolveRawOutputToBookEditPlan enriches world operations and renders world
         field: "rulesSummary",
         after: "无盐引不得出海，私藏旧账连坐同船三户。",
         reason: "提高主角藏匿账本的生死风险",
+      },
+      {
+        targetType: "world_force",
+        action: "add",
+        worldId: "world-1",
+        name: "脏街",
+        forceType: "灰色势力",
+        summary: "底层消息与赃物集散地，只认钱与把柄。",
+        baseOfPower: "赌坊、当铺与私盐脚行网络",
+        currentObjective: "低价收拢官仓流出的真账与船号",
+        pressure: "拿欠债与把柄反制来交易的人",
+        leader: "麻五",
+        narrativeRole: "主角查账的灰色情报渠道与风险来源",
+        reason: "按要求在雨城增加一股灰色势力",
+      },
+      {
+        targetType: "character_create",
+        name: "麻五",
+        role: "配角",
+        storyFunction: "脏街情报中间人",
+        personality: "精明圆滑、不见兔子不撒鹰",
+        background: "脏街当铺兼赌坊掌事",
+        outerGoal: "借粮账风波抬高消息筹码",
+        currentGoal: "摸清林屿手里的底单真假",
+        secret: "曾经手失踪旧船的销赃单",
+        voiceTexture: "笑里藏刀，爱用市井算盘黑话",
+        reason: "为脏街提供可出场的具体代表人物",
+      },
+      {
+        // Duplicate existing character name should be dropped
+        targetType: "character_create",
+        name: "林屿",
+        role: "主角",
+        storyFunction: "",
+        personality: "",
+        background: "",
+        outerGoal: "",
+        currentGoal: "",
+        secret: "",
+        voiceTexture: "",
+        reason: "重名应被过滤",
       },
       {
         // Unknown worldId should be dropped
@@ -309,11 +366,19 @@ test("resolveRawOutputToBookEditPlan enriches world operations and renders world
   }, snapshot, "turn-world");
 
   assert.ok(plan);
-  assert.equal(plan.operations.length, 1);
+  assert.equal(plan.operations.length, 3);
   assert.equal(plan.operations[0].targetType, "world");
   assert.equal(plan.operations[0].worldName, "霜港盐政体系");
   assert.equal(plan.operations[0].before, "无盐引不得出海，私藏旧账按通匪论处。");
   assert.equal(plan.operations[0].after, "无盐引不得出海，私藏旧账连坐同船三户。");
+
+  assert.equal(plan.operations[1].targetType, "world_force");
+  assert.equal(plan.operations[1].action, "add");
+  assert.equal(plan.operations[1].name, "脏街");
+  assert.equal(plan.operations[1].leader, "麻五");
+
+  assert.equal(plan.operations[2].targetType, "character_create");
+  assert.equal(plan.operations[2].name, "麻五");
 });
 
 test("deferredQueue enqueues, cancels, and drains queued edits in FIFO order with error isolation", async () => {

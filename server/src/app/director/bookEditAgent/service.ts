@@ -147,6 +147,7 @@ export class BookEditAgentService {
                 writingLanguage,
                 provider,
                 model,
+                reasoningEnabled: input.reasoningEnabled ?? true,
                 temperature: 0.3,
                 stage: "book_edit_agent",
                 itemKey,

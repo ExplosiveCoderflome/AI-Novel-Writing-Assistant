@@ -29,7 +29,19 @@ export interface BookEditSnapshot {
   world: {
     id: string;
     name: string;
+    source: "novel_world" | "library_world";
     fields: Record<BookEditWorldField, string>;
+    forces: Array<{
+      id: string;
+      name: string;
+      type: string;
+      summary: string;
+      baseOfPower: string;
+      currentObjective: string;
+      pressure: string;
+      leader: string;
+      narrativeRole: string;
+    }>;
   } | null;
   directives: BookSteeringDirective[];
   characters: Array<{
@@ -141,6 +153,7 @@ export async function loadBookEditSnapshot(
     include: {
       bookContract: true,
       novelWorld: true,
+      world: true,
       characters: { orderBy: { createdAt: "asc" } },
       chapters: {
         orderBy: { order: "asc" },
@@ -263,27 +276,56 @@ export async function loadBookEditSnapshot(
     }));
 
   let world: BookEditSnapshot["world"] = null;
-  if (novel.novelWorld) {
+  const worldSource = novel.novelWorld
+    ? {
+      id: novel.novelWorld.id,
+      name: novel.novelWorld.title?.trim() || "本书世界",
+      coverSummary: novel.novelWorld.coverSummary?.trim() || "",
+      rawJson: novel.novelWorld.structuredDataJson,
+      source: "novel_world" as const,
+    }
+    : novel.world
+      ? {
+        id: novel.world.id,
+        name: novel.world.name?.trim() || "本书世界",
+        coverSummary: novel.world.overviewSummary?.trim() || novel.world.description?.trim() || "",
+        rawJson: novel.world.structureJson,
+        source: "library_world" as const,
+      }
+      : null;
+
+  if (worldSource) {
     let structured = null;
-    if (novel.novelWorld.structuredDataJson?.trim()) {
+    if (worldSource.rawJson?.trim()) {
       try {
-        structured = normalizeWorldStructuredData(JSON.parse(novel.novelWorld.structuredDataJson));
+        structured = normalizeWorldStructuredData(JSON.parse(worldSource.rawJson));
       } catch {
         structured = null;
       }
     }
-    const worldName = novel.novelWorld.title?.trim() || "本书世界";
     world = {
-      id: novel.novelWorld.id,
-      name: worldName,
+      id: worldSource.id,
+      name: worldSource.name,
+      source: worldSource.source,
       fields: {
-        title: worldName,
-        summary: structured?.profile.summary?.trim() || novel.novelWorld.coverSummary?.trim() || "",
+        title: worldSource.name,
+        summary: structured?.profile.summary?.trim() || worldSource.coverSummary || "",
         identity: structured?.profile.identity?.trim() || "",
         tone: structured?.profile.tone?.trim() || "",
         coreConflict: structured?.profile.coreConflict?.trim() || "",
         rulesSummary: structured?.rules.summary?.trim() || "",
       },
+      forces: (structured?.forces ?? []).map(force => ({
+        id: force.id,
+        name: force.name,
+        type: force.type ?? "",
+        summary: force.summary ?? "",
+        baseOfPower: force.baseOfPower ?? "",
+        currentObjective: force.currentObjective ?? "",
+        pressure: force.pressure ?? "",
+        leader: force.leader ?? "",
+        narrativeRole: force.narrativeRole ?? "",
+      })),
     };
   }
 
@@ -330,6 +372,26 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
       isEn ? "Book World Setting:" : "本书世界观设定：",
       `- [worldId=${snapshot.world.id}] ${snapshot.world.name}：${worldDetails || (isEn ? "not yet detailed" : "暂未细化")}`,
     );
+    if (snapshot.world.forces.length > 0) {
+      sections.push(
+        isEn ? "World Forces / Organizations (editable via world_force):" : "世界观已有势力与组织（可通过 world_force 新增或修改）：",
+        ...snapshot.world.forces.slice(0, 20).map(force => {
+          const extras = [
+            force.type && (isEn ? `type=${force.type}` : `类型：${force.type}`),
+            force.summary && (isEn ? `summary=${clip(force.summary, 90)}` : `简介：${clip(force.summary, 90)}`),
+            force.pressure && (isEn ? `pressure=${clip(force.pressure, 70)}` : `施压方式：${clip(force.pressure, 70)}`),
+            force.leader && (isEn ? `leader=${force.leader}` : `首领：${force.leader}`),
+          ].filter(Boolean).join("｜");
+          return `- [forceId=${force.id}, worldId=${snapshot.world!.id}] ${force.name}：${extras || (isEn ? "no details yet" : "暂未细化")}`;
+        }),
+      );
+    } else {
+      sections.push(
+        isEn
+          ? `World Forces / Organizations: none yet (you can add new forces via world_force with worldId=${snapshot.world.id}).`
+          : `世界观已有势力与组织：暂无（可使用 world_force 搭配 worldId=${snapshot.world.id} 新增势力）。`,
+      );
+    }
   }
 
   if (snapshot.directives.length > 0) {
@@ -541,6 +603,79 @@ export function resolveRawOutputToBookEditPlan(
         label: WORLD_FIELD_LABELS[op.field],
         before,
         after,
+        reason: op.reason,
+      });
+      continue;
+    }
+
+    if (op.targetType === "world_force") {
+      if (!snapshot.world || snapshot.world.id !== op.worldId) continue;
+      if (op.action === "update") {
+        const existing = op.forceId ? snapshot.world.forces.find(item => item.id === op.forceId) : null;
+        if (!existing) continue;
+        const beforeParts = [
+          existing.type ? `类型：${existing.type}` : "",
+          existing.summary ? `简介：${existing.summary}` : "",
+          existing.pressure ? `施压：${existing.pressure}` : "",
+          existing.currentObjective ? `目标：${existing.currentObjective}` : "",
+        ].filter(Boolean).join("；");
+        operations.push({
+          id,
+          targetType: "world_force",
+          action: "update",
+          worldId: snapshot.world.id,
+          worldName: snapshot.world.name,
+          forceId: existing.id,
+          name: op.name.trim() || existing.name,
+          forceType: op.forceType.trim() || existing.type,
+          summary: op.summary.trim() || existing.summary,
+          baseOfPower: op.baseOfPower.trim() || existing.baseOfPower,
+          currentObjective: op.currentObjective.trim() || existing.currentObjective,
+          pressure: op.pressure.trim() || existing.pressure,
+          ...(op.leader?.trim() ? { leader: op.leader.trim() } : existing.leader ? { leader: existing.leader } : {}),
+          narrativeRole: op.narrativeRole.trim() || existing.narrativeRole,
+          before: beforeParts || existing.name,
+          reason: op.reason,
+        });
+      } else {
+        const name = op.name.trim();
+        if (!name) continue;
+        operations.push({
+          id,
+          targetType: "world_force",
+          action: "add",
+          worldId: snapshot.world.id,
+          worldName: snapshot.world.name,
+          name,
+          forceType: op.forceType.trim() || "势力",
+          summary: op.summary.trim(),
+          baseOfPower: op.baseOfPower.trim(),
+          currentObjective: op.currentObjective.trim(),
+          pressure: op.pressure.trim(),
+          ...(op.leader?.trim() ? { leader: op.leader.trim() } : {}),
+          narrativeRole: op.narrativeRole.trim(),
+          reason: op.reason,
+        });
+      }
+      continue;
+    }
+
+    if (op.targetType === "character_create") {
+      const name = op.name.trim();
+      if (!name) continue;
+      if (snapshot.characters.some(c => c.name.trim() === name)) continue;
+      operations.push({
+        id,
+        targetType: "character_create",
+        name,
+        role: op.role.trim() || "配角",
+        storyFunction: op.storyFunction.trim(),
+        personality: op.personality.trim(),
+        background: op.background.trim(),
+        outerGoal: op.outerGoal.trim(),
+        currentGoal: op.currentGoal.trim(),
+        secret: op.secret.trim(),
+        voiceTexture: op.voiceTexture.trim(),
         reason: op.reason,
       });
       continue;

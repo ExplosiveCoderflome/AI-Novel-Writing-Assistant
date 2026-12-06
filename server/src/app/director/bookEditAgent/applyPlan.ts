@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import {
   bookEditPlanSchema,
@@ -7,6 +8,7 @@ import {
   type QueuedBookEditBatch,
 } from "@ai-novel/shared/types/director/bookEditAgent";
 import type { VolumePlanDocument } from "@ai-novel/shared/types/novel";
+import type { WorldForce } from "@ai-novel/shared/types/world";
 import { ragConfig } from "../../../config/rag";
 import { prisma } from "../../../db/prisma";
 import { withSqliteRetry } from "../../../db/sqliteRetry";
@@ -33,9 +35,11 @@ import {
 
 type BookContractOp = Extract<BookEditOperation, { targetType: "book_contract" }>;
 type CharacterOp = Extract<BookEditOperation, { targetType: "character" }>;
+type CharacterCreateOp = Extract<BookEditOperation, { targetType: "character_create" }>;
 type VolumeOp = Extract<BookEditOperation, { targetType: "volume" }>;
 type ChapterPlanOp = Extract<BookEditOperation, { targetType: "chapter_plan" }>;
 type WorldOp = Extract<BookEditOperation, { targetType: "world" }>;
+type WorldForceOp = Extract<BookEditOperation, { targetType: "world_force" }>;
 type DirectiveOp = Extract<BookEditOperation, { targetType: "steering_directive" }>;
 
 const bookContractService = new BookContractService();
@@ -303,33 +307,128 @@ async function applyChapterPlanOps(
   }
 }
 
-async function applyWorldOps(
+function parseJsonSafe(raw: string | null | undefined): unknown {
+  if (!raw?.trim()) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+async function applyCharacterCreateOps(
   novelId: string,
-  ops: WorldOp[],
+  ops: CharacterCreateOp[],
+  tx: Prisma.TransactionClient,
+): Promise<string[]> {
+  if (ops.length === 0) return [];
+  const createdIds: string[] = [];
+  for (const op of ops) {
+    const name = op.name.trim();
+    const existing = await tx.character.findFirst({
+      where: { novelId, name },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new AppError(`角色「${name}」已存在，无需重复新增。`, 409);
+    }
+    const created = await tx.character.create({
+      data: {
+        novelId,
+        name,
+        role: op.role.trim() || "配角",
+        storyFunction: op.storyFunction.trim() || null,
+        personality: op.personality.trim() || null,
+        background: op.background.trim() || null,
+        outerGoal: op.outerGoal.trim() || null,
+        currentGoal: op.currentGoal.trim() || null,
+        secret: op.secret.trim() || null,
+        voiceTexture: op.voiceTexture.trim() || null,
+        currentState: "已建档，待后续章节登场",
+      },
+      select: { id: true },
+    });
+    createdIds.push(created.id);
+  }
+  if (ragConfig.enabled && createdIds.length > 0) {
+    await tx.ragIndexJob.createMany({
+      data: createdIds.map(ownerId => ({
+        tenantId: ragConfig.defaultTenantId,
+        jobType: "upsert",
+        ownerType: "character",
+        ownerId,
+        maxAttempts: ragConfig.workerMaxAttempts,
+      })),
+    });
+  }
+  return createdIds;
+}
+
+function mergeForceIntoStorySlice(
+  storySliceJson: string | null | undefined,
+  force: WorldForce,
+): string | null | undefined {
+  if (!storySliceJson?.trim()) return storySliceJson;
+  const parsed = parseJsonSafe(storySliceJson);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return storySliceJson;
+  const slice = parsed as Record<string, unknown>;
+  const existing = Array.isArray(slice.activeForces) ? [...(slice.activeForces as Array<Record<string, unknown>>)] : [];
+  const nextEntry = {
+    id: force.id,
+    name: force.name,
+    roleInStory: force.narrativeRole || force.summary || "本书新引入的关键势力。",
+    pressure: force.pressure || "",
+    summary: force.summary || "",
+    type: force.type || "势力",
+  };
+  const idx = existing.findIndex(item => item && item.id === force.id);
+  if (idx >= 0) existing[idx] = { ...existing[idx], ...nextEntry };
+  else existing.push(nextEntry);
+  return JSON.stringify({ ...slice, activeForces: existing });
+}
+
+async function applyWorldMutations(
+  novelId: string,
+  worldOps: WorldOp[],
+  forceOps: WorldForceOp[],
   tx: Prisma.TransactionClient,
 ): Promise<void> {
-  if (ops.length === 0) return;
-  const worldId = ops[0].worldId;
-  const row = await tx.novelWorld.findFirst({
-    where: { id: worldId, novelId },
-  });
-  if (!row) {
-    throw new AppError("当前作品尚未绑定世界观档案，无法应用世界观修改。", 409);
-  }
-  const structured = normalizeWorldStructuredData(row.structuredDataJson);
-  let nextTitle = row.title ?? "";
-  let nextCoverSummary = row.coverSummary ?? "";
+  if (worldOps.length === 0 && forceOps.length === 0) return;
+  const targetWorldId = worldOps[0]?.worldId ?? forceOps[0]!.worldId;
 
-  for (const op of ops) {
-    if (op.worldId !== row.id) {
+  const localRow = await tx.novelWorld.findFirst({
+    where: { id: targetWorldId, novelId },
+  });
+  const libraryRow = !localRow
+    ? await tx.world.findFirst({
+      where: {
+        id: targetWorldId,
+        novels: { some: { id: novelId } },
+      },
+    })
+    : null;
+
+  if (!localRow && !libraryRow) {
+    throw new AppError("当前作品尚未绑定世界观档案，无法应用世界观或势力修改。", 409);
+  }
+
+  const rawStructured = localRow ? localRow.structuredDataJson : libraryRow!.structureJson;
+  const structured = normalizeWorldStructuredData(parseJsonSafe(rawStructured));
+  let nextTitle = localRow ? (localRow.title ?? "") : libraryRow!.name;
+  let nextCoverSummary = localRow
+    ? (localRow.coverSummary ?? "")
+    : (libraryRow!.overviewSummary ?? libraryRow!.description ?? "");
+
+  for (const op of worldOps) {
+    if (op.worldId !== targetWorldId) {
       throw new AppError("世界观档案已切换，请重新生成修改方案后再应用。", 409);
     }
     const currentValue = (() => {
       switch (op.field) {
         case "title":
-          return row.title ?? "";
+          return nextTitle;
         case "summary":
-          return structured.profile.summary || row.coverSummary || "";
+          return structured.profile.summary || nextCoverSummary || "";
         case "identity":
           return structured.profile.identity || "";
         case "tone":
@@ -367,19 +466,75 @@ async function applyWorldOps(
     }
   }
 
+  let nextStorySliceJson = localRow?.storySliceJson;
+  for (const op of forceOps) {
+    if (op.worldId !== targetWorldId) {
+      throw new AppError("世界观档案已切换，请重新生成修改方案后再应用。", 409);
+    }
+    if (op.action === "add") {
+      const name = op.name.trim();
+      if (structured.forces.some(item => item.name.trim() === name)) {
+        throw new AppError(`世界观中已存在势力「${name}」，无需重复新增。`, 409);
+      }
+      const createdForce: WorldForce = {
+        id: `force_${randomUUID().replace(/-/g, "").slice(0, 10)}`,
+        name,
+        type: op.forceType.trim() || "势力",
+        summary: op.summary.trim(),
+        baseOfPower: op.baseOfPower.trim(),
+        currentObjective: op.currentObjective.trim(),
+        pressure: op.pressure.trim(),
+        leader: op.leader?.trim() || null,
+        narrativeRole: op.narrativeRole.trim(),
+      };
+      structured.forces.push(createdForce);
+      nextStorySliceJson = mergeForceIntoStorySlice(nextStorySliceJson, createdForce);
+    } else {
+      const target = op.forceId ? structured.forces.find(item => item.id === op.forceId) : null;
+      if (!target) {
+        throw new AppError(`找不到势力「${op.name}」，请刷新后重试。`, 409);
+      }
+      target.name = op.name.trim() || target.name;
+      if (op.forceType.trim()) target.type = op.forceType.trim();
+      if (op.summary.trim()) target.summary = op.summary.trim();
+      if (op.baseOfPower.trim()) target.baseOfPower = op.baseOfPower.trim();
+      if (op.currentObjective.trim()) target.currentObjective = op.currentObjective.trim();
+      if (op.pressure.trim()) target.pressure = op.pressure.trim();
+      if (op.leader !== undefined) target.leader = op.leader.trim() || null;
+      if (op.narrativeRole.trim()) target.narrativeRole = op.narrativeRole.trim();
+      nextStorySliceJson = mergeForceIntoStorySlice(nextStorySliceJson, target);
+    }
+  }
+
   const bindingSupport = buildWorldBindingSupport(structured);
-  const updated = await tx.novelWorld.updateMany({
-    where: { id: row.id, novelId, updatedAt: row.updatedAt },
-    data: {
-      title: nextTitle || row.title,
-      coverSummary: nextCoverSummary || null,
-      structuredDataJson: JSON.stringify(structured),
-      bindingContractJson: JSON.stringify(bindingSupport),
-      storySliceDigest: null,
-    },
-  });
-  if (updated.count !== 1) {
-    throw new AppError("世界观档案保存冲突，请重试。", 409);
+  if (localRow) {
+    const updated = await tx.novelWorld.updateMany({
+      where: { id: localRow.id, novelId, updatedAt: localRow.updatedAt },
+      data: {
+        title: nextTitle || localRow.title,
+        coverSummary: nextCoverSummary || null,
+        structuredDataJson: JSON.stringify(structured),
+        bindingContractJson: JSON.stringify(bindingSupport),
+        ...(nextStorySliceJson !== localRow.storySliceJson ? { storySliceJson: nextStorySliceJson } : {}),
+        storySliceDigest: null,
+      },
+    });
+    if (updated.count !== 1) {
+      throw new AppError("世界观档案保存冲突，请重试。", 409);
+    }
+  } else if (libraryRow) {
+    const updated = await tx.world.updateMany({
+      where: { id: libraryRow.id, updatedAt: libraryRow.updatedAt },
+      data: {
+        name: nextTitle || libraryRow.name,
+        overviewSummary: nextCoverSummary || null,
+        structureJson: JSON.stringify(structured),
+        bindingSupportJson: JSON.stringify(bindingSupport),
+      },
+    });
+    if (updated.count !== 1) {
+      throw new AppError("世界观档案保存冲突，请重试。", 409);
+    }
   }
 }
 
@@ -415,15 +570,34 @@ async function applyStructuralOperationSet(params: {
   novelId: string;
   contractOps: BookContractOp[];
   characterOps: CharacterOp[];
+  characterCreateOps: CharacterCreateOp[];
   volumeOps: VolumeOp[];
   chapterPlanOps: ChapterPlanOp[];
   worldOps: WorldOp[];
+  worldForceOps: WorldForceOp[];
   allowActiveRunStepBoundary?: boolean;
 }): Promise<string[]> {
-  const { novelId, contractOps, characterOps, volumeOps, chapterPlanOps, worldOps, allowActiveRunStepBoundary } = params;
+  const {
+    novelId,
+    contractOps,
+    characterOps,
+    characterCreateOps,
+    volumeOps,
+    chapterPlanOps,
+    worldOps,
+    worldForceOps,
+    allowActiveRunStepBoundary,
+  } = params;
   let touchedCharacterIds: string[] = [];
 
-  if (characterOps.length > 0 || volumeOps.length > 0 || chapterPlanOps.length > 0 || worldOps.length > 0) {
+  if (
+    characterOps.length > 0
+    || characterCreateOps.length > 0
+    || volumeOps.length > 0
+    || chapterPlanOps.length > 0
+    || worldOps.length > 0
+    || worldForceOps.length > 0
+  ) {
     touchedCharacterIds = await withSqliteRetry(() => prisma.$transaction(async tx => {
       await lockNovelForCharacterEdit(tx, novelId);
       if (allowActiveRunStepBoundary) {
@@ -434,11 +608,12 @@ async function applyStructuralOperationSet(params: {
           throw new AppError(boundary.reason, 409);
         }
       }
-      const charIds = await applyCharacterOps(novelId, characterOps, tx);
+      const editedCharIds = await applyCharacterOps(novelId, characterOps, tx);
+      const createdCharIds = await applyCharacterCreateOps(novelId, characterCreateOps, tx);
       await applyVolumeOps(novelId, volumeOps, tx);
       await applyChapterPlanOps(novelId, chapterPlanOps, tx);
-      await applyWorldOps(novelId, worldOps, tx);
-      return charIds;
+      await applyWorldMutations(novelId, worldOps, worldForceOps, tx);
+      return [...editedCharIds, ...createdCharIds];
     }, { isolationLevel: "Serializable" }), { label: "director.book_edit_agent.apply" });
   }
 
@@ -523,17 +698,21 @@ export async function executeBookEditOperations(params: {
 
   const contractOps = selectedOps.filter((op): op is BookContractOp => op.targetType === "book_contract");
   const characterOps = selectedOps.filter((op): op is CharacterOp => op.targetType === "character");
+  const characterCreateOps = selectedOps.filter((op): op is CharacterCreateOp => op.targetType === "character_create");
   const volumeOps = selectedOps.filter((op): op is VolumeOp => op.targetType === "volume");
   const chapterPlanOps = selectedOps.filter((op): op is ChapterPlanOp => op.targetType === "chapter_plan");
   const worldOps = selectedOps.filter((op): op is WorldOp => op.targetType === "world");
+  const worldForceOps = selectedOps.filter((op): op is WorldForceOp => op.targetType === "world_force");
   const directiveOps = selectedOps.filter((op): op is DirectiveOp => op.targetType === "steering_directive");
 
   const structuralOps: BookEditOperation[] = [
     ...contractOps,
     ...characterOps,
+    ...characterCreateOps,
     ...volumeOps,
     ...chapterPlanOps,
     ...worldOps,
+    ...worldForceOps,
   ];
 
   const warnings: string[] = [];
@@ -566,9 +745,11 @@ export async function executeBookEditOperations(params: {
         novelId,
         contractOps,
         characterOps,
+        characterCreateOps,
         volumeOps,
         chapterPlanOps,
         worldOps,
+        worldForceOps,
       });
       appliedIds.push(...structuralOps.map(op => op.id));
     }
@@ -636,17 +817,21 @@ export async function drainQueuedBookEdits(
   return drainQueuedBookEditsWithExecutor(novelId, async batch => {
     const contractOps = batch.operations.filter((op): op is BookContractOp => op.targetType === "book_contract");
     const characterOps = batch.operations.filter((op): op is CharacterOp => op.targetType === "character");
+    const characterCreateOps = batch.operations.filter((op): op is CharacterCreateOp => op.targetType === "character_create");
     const volumeOps = batch.operations.filter((op): op is VolumeOp => op.targetType === "volume");
     const chapterPlanOps = batch.operations.filter((op): op is ChapterPlanOp => op.targetType === "chapter_plan");
     const worldOps = batch.operations.filter((op): op is WorldOp => op.targetType === "world");
+    const worldForceOps = batch.operations.filter((op): op is WorldForceOp => op.targetType === "world_force");
 
     await applyStructuralOperationSet({
       novelId,
       contractOps,
       characterOps,
+      characterCreateOps,
       volumeOps,
       chapterPlanOps,
       worldOps,
+      worldForceOps,
       allowActiveRunStepBoundary: options?.allowActiveRunStepBoundary,
     });
     await markTurnOperationsApplied(novelId, batch.turnId, batch.operations.map(op => op.id));

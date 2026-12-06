@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUp, ChevronDown, ChevronRight, Clock, Sparkles, Square, Trash2, X } from "lucide-react";
+import { ArrowUp, Brain, ChevronDown, ChevronRight, Clock, Sparkles, Square, Trash2, X } from "lucide-react";
 import type {
   BookEditProseReviewItem,
   BookEditWrittenChapterImpact,
@@ -25,8 +25,20 @@ import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { BookEditPlanCard } from "./BookEditPlanCard";
 
 const DRAWER_WIDTH_STORAGE_KEY = "director-book-edit-drawer-width";
+const REASONING_STORAGE_KEY = "director-book-edit-reasoning-enabled";
 const DEFAULT_DRAWER_WIDTH = 640;
 const MIN_DRAWER_WIDTH = 420;
+
+function readSavedReasoningEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    const raw = window.localStorage.getItem(REASONING_STORAGE_KEY);
+    if (raw === "false") return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 function clampDrawerWidth(width: number): number {
   const maxWidth = typeof window !== "undefined"
@@ -72,6 +84,7 @@ export function BookEditAgentDrawer({
   const [queueOpen, setQueueOpen] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [drawerWidth, setDrawerWidth] = useState<number>(readSavedDrawerWidth);
+  const [reasoningEnabled, setReasoningEnabled] = useState<boolean>(readSavedReasoningEnabled);
   const [resizing, setResizing] = useState(false);
   const feedRef = useRef<HTMLDivElement | null>(null);
 
@@ -121,6 +134,7 @@ export function BookEditAgentDrawer({
       const response = await sendBookEditAgentMessage(novelId, {
         requestId: randomRequestId(),
         requestText,
+        reasoningEnabled,
       });
       if (!response.success) {
         throw new Error(response.error || uiI18n.t("bookEditSendFailed", { ns: "directorNext" }));
@@ -325,6 +339,18 @@ export function BookEditAgentDrawer({
     uiI18n.t("bookEditStarterOutline", { ns: "directorNext" }),
     uiI18n.t("bookEditStarterDirective", { ns: "directorNext" }),
   ];
+
+  function toggleReasoning() {
+    setReasoningEnabled(prev => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(REASONING_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors in private mode.
+      }
+      return next;
+    });
+  }
 
   function handleSubmit() {
     const trimmed = draft.trim();
@@ -623,6 +649,23 @@ export function BookEditAgentDrawer({
               {state.editBlockedReason} {uiI18n.t("bookEditRunningNote", { ns: "directorNext" })}
             </p>
           ) : null}
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={reasoningEnabled}
+              title={uiI18n.t("bookEditThinkingToggleHint", { ns: "directorNext" })}
+              onClick={toggleReasoning}
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                reasoningEnabled
+                  ? "bg-primary/12 text-primary"
+                  : "bg-muted/60 text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              <Brain className="size-3 shrink-0" aria-hidden="true" />
+              <span>{uiI18n.t("bookEditThinkingToggle", { ns: "directorNext" })}</span>
+            </button>
+          </div>
           <div className="flex items-end gap-2">
             <textarea
               rows={2}
