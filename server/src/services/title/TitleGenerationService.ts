@@ -5,6 +5,7 @@ import { prisma } from "../../db/prisma";
 import { resolveLLMClientOptions } from "../../llm/factory";
 import { selectStructuredOutputStrategy } from "../../llm/structuredOutput";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
+import { resolveNovelWritingLanguage } from "../../prompting/execution/writingLanguage";
 import { titleGenerationPrompt } from "../../prompting/prompts/helper/titleGeneration.prompt";
 import { openingCandidateTitlesPrompt } from "../../prompting/prompts/novel/opening/candidateTitles.prompt";
 import {
@@ -21,6 +22,7 @@ import {
 
 export interface TitleGenerationLLMOptions {
   writingLanguage?: WritingLanguage;
+  taskId?: string;
   provider?: LLMProvider;
   model?: string;
   temperature?: number;
@@ -146,6 +148,7 @@ export class TitleGenerationService {
       genreDescription: genre?.description ?? "",
     }, {
       writingLanguage: input.writingLanguage,
+      taskId: input.taskId,
       provider: input.provider,
       model: input.model,
       temperature: input.temperature,
@@ -201,6 +204,7 @@ export class TitleGenerationService {
     const provider = llmOptions.provider ?? "deepseek";
     const count = normalizeRequestedCount(promptContext.count, DEFAULT_TITLE_COUNT);
     const primarySelection = promptContext.selectionMode === "primary";
+    const writingLanguage = llmOptions.writingLanguage ?? await resolveNovelWritingLanguage({ taskId: llmOptions.taskId });
     const forceJson = !primarySelection && await shouldForceTitleJsonOutput(llmOptions);
 
     let lastError: unknown;
@@ -220,7 +224,8 @@ export class TitleGenerationService {
             retryReason,
           },
           options: {
-            writingLanguage: llmOptions.writingLanguage,
+            writingLanguage,
+            taskId: llmOptions.taskId,
             provider,
             model: llmOptions.model,
             temperature: llmOptions.temperature ?? 0.85,
@@ -232,12 +237,13 @@ export class TitleGenerationService {
           : await runStructuredPrompt({ ...request, asset: titleGenerationPrompt });
 
         const rawTitles = extractRawTitlesFromPayload(payload.output);
-        const hookGroups = llmOptions.writingLanguage === "en" && !primarySelection ? getTitleHookGroups(rawTitles) : undefined;
+        const hookGroups = writingLanguage === "en" && !primarySelection ? getTitleHookGroups(rawTitles) : undefined;
         const titles = collectUniqueSuggestions(rawTitles, count, blockedTitles, {
           hookGroups,
           preserveOrder: primarySelection,
           enforceFrameDiversity: !primarySelection,
-          minTitleLength: primarySelection ? 2 : 4,
+          minTitleLength: primarySelection || writingLanguage === "en" ? 2 : 4,
+          writingLanguage,
         });
 
         if (batchScore(titles, hookGroups) > batchScore(bestEffortTitles, bestHookGroups)) {

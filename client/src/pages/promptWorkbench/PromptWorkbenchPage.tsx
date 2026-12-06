@@ -35,9 +35,19 @@ type PromptEditMode = "slots" | "advanced";
 export default function PromptWorkbenchPage() {
   const { t } = useUiTranslation("promptWorkbench");
   const [params] = useSearchParams();
-  const [view, setView] = useState<"flow" | "catalog">("flow");
-  const [visitedCatalog, setVisitedCatalog] = useState(false);
-  const [requestedPrompt, setRequestedPrompt] = useState<{ id: string; version: string }>();
+  const initialPromptId = params.get("promptId")?.trim() ?? "";
+  const initialPromptVersion = params.get("version")?.trim() ?? "";
+  const [view, setView] = useState<"flow" | "catalog">(() => initialPromptId ? "catalog" : "flow");
+  const [visitedCatalog, setVisitedCatalog] = useState(() => Boolean(initialPromptId));
+  const [requestedPrompt, setRequestedPrompt] = useState<{ id: string; version: string } | undefined>(() =>
+    initialPromptId ? { id: initialPromptId, version: initialPromptVersion } : undefined,
+  );
+  useEffect(() => {
+    if (!initialPromptId) return;
+    setRequestedPrompt({ id: initialPromptId, version: initialPromptVersion });
+    setVisitedCatalog(true);
+    setView("catalog");
+  }, [initialPromptId, initialPromptVersion]);
   if (params.get("experience") === "writing") return <PromptCatalogWorkspace />;
   function openCatalog(prompt?: { id: string; version: string }) {
     if (prompt) setRequestedPrompt(prompt);

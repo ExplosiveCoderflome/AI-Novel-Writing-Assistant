@@ -18,14 +18,14 @@ export const titleSuggestionHookTypeSchema = z.enum([
 
 export const rawTitleSuggestionSchema = z
   .object({
-    title: z.string().trim().min(4).max(26),
+    title: z.string().trim().min(2).max(90),
     clickRate: z.number().min(35).max(99).optional(),
     score: z.number().min(35).max(99).optional(),
     style: titleSuggestionStyleSchema.optional(),
     hookType: titleSuggestionHookTypeSchema.optional(),
-    angle: z.string().trim().min(2).max(20).optional(),
-    coreSell: z.string().trim().min(2).max(20).optional(),
-    reason: z.string().trim().min(4).max(72).optional(),
+    angle: z.string().trim().min(2).max(60).optional(),
+    coreSell: z.string().trim().min(2).max(60).optional(),
+    reason: z.string().trim().min(4).max(220).optional(),
   })
   .passthrough()
   .superRefine((value, context) => {

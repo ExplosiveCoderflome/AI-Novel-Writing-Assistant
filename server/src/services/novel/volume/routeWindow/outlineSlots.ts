@@ -51,7 +51,7 @@ export async function ensureOutlineRouteWindow(novelId: string, from: number, op
       reservedChapterTitles: workspace.volumes.flatMap(v => v.chapters.map(c => c.title))};
     const generated = await runStructuredPrompt({asset: createVolumeChapterListPrompt({targetChapterCount: 1, targetBeatKey: beat.key,
       targetBeatLabel: beat.label, characterIds: novel.characters.map(c => c.id!)}), promptInput,
-      contextBlocks: buildVolumeChapterListContextBlocks(promptInput), options: {...options, novelId, volumeId: volume.id, taskId: options.taskId, entrypoint: "director_next", scope: "outline_slot"}});
+      contextBlocks: buildVolumeChapterListContextBlocks(promptInput), options: {...options, writingLanguage: novel.writingLanguage, novelId, volumeId: volume.id, taskId: options.taskId, entrypoint: "director_next", scope: "outline_slot"}});
     await assertOutlineReference(prisma, novelId, state.ref);
     if (generated.output.chapters.length !== 1) throw new Error("章槽候选数量不一致。");
     const next = appendOutlineSlot(workspace, volume.id, from, generated.output.chapters[0], state);

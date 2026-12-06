@@ -1,3 +1,4 @@
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { TitleFactorySuggestion, TitleSuggestionStyle } from "@ai-novel/shared/types/title";
 
 export type TitleGenerationMode = "brief" | "adapt" | "novel";
@@ -78,6 +79,50 @@ const SETTING_THEN_SELF_PATTERN = /^在.+[，,](我|我的|我能|我有|我靠|
 export const DEFAULT_TITLE_COUNT = 12;
 export const MIN_TITLE_COUNT = 3;
 export const MAX_TITLE_COUNT = 24;
+
+export interface TitleFieldLimits {
+  minTitleLength: number;
+  maxTitleChars: number;
+  maxTitleWords: number | null;
+  maxAngleChars: number;
+  maxReasonChars: number;
+}
+
+const HAN_SCRIPT_PATTERN = /\p{Script=Han}/u;
+
+export function hasHanCharacters(text: string): boolean {
+  return HAN_SCRIPT_PATTERN.test(text);
+}
+
+export function countTitleWords(title: string): number {
+  const trimmed = title.trim();
+  if (!trimmed) {
+    return 0;
+  }
+  return trimmed.split(/\s+/).filter(Boolean).length;
+}
+
+export function getTitleFieldLimits(
+  writingLanguage?: WritingLanguage,
+  selectionMode: "pool" | "primary" = "pool",
+): TitleFieldLimits {
+  if (writingLanguage === "en") {
+    return {
+      minTitleLength: 2,
+      maxTitleChars: 90,
+      maxTitleWords: 12,
+      maxAngleChars: 60,
+      maxReasonChars: 220,
+    };
+  }
+  return {
+    minTitleLength: selectionMode === "primary" ? 2 : 4,
+    maxTitleChars: 26,
+    maxTitleWords: null,
+    maxAngleChars: 20,
+    maxReasonChars: 72,
+  };
+}
 
 function sliceText(value: string, maxLength: number): string {
   return Array.from(value).slice(0, maxLength).join("");
@@ -280,7 +325,11 @@ export function isNearDuplicateTitle(left: string, right: string): boolean {
   return titleSimilarity(leftKey, rightKey) >= 0.78;
 }
 
-function sanitizeSuggestion(value: unknown, minTitleLength: number): NormalizedTitleSuggestion | null {
+function sanitizeSuggestion(
+  value: unknown,
+  minTitleLength: number,
+  writingLanguage?: WritingLanguage,
+): NormalizedTitleSuggestion | null {
   if (typeof value !== "object" || value === null) {
     return null;
   }
@@ -296,18 +345,27 @@ function sanitizeSuggestion(value: unknown, minTitleLength: number): NormalizedT
     reason?: unknown;
   };
 
+  const limits = getTitleFieldLimits(writingLanguage);
   const title = normalizeTitle(toTrimmedString(record.title));
   const normalizedLength = titleLength(title);
-  if (!title || normalizedLength < minTitleLength || normalizedLength > 26) {
+  if (!title || normalizedLength < minTitleLength || normalizedLength > limits.maxTitleChars) {
     return null;
+  }
+  if (writingLanguage === "en") {
+    if (hasHanCharacters(title)) {
+      return null;
+    }
+    if (limits.maxTitleWords !== null && countTitleWords(title) > limits.maxTitleWords) {
+      return null;
+    }
   }
 
   return {
     title,
     clickRate: clampClickRate(record.clickRate ?? record.score),
     style: normalizeStyle(record.style, record.hookType),
-    angle: normalizeShortText(record.angle ?? record.coreSell, 20),
-    reason: normalizeShortText(record.reason, 72),
+    angle: normalizeShortText(record.angle ?? record.coreSell, limits.maxAngleChars),
+    reason: normalizeShortText(record.reason, limits.maxReasonChars),
     surfaceFrame: detectTitleSurfaceFrame(title),
   };
 }
@@ -352,15 +410,26 @@ export function collectUniqueSuggestions(
   values: unknown[],
   count: number,
   blockedTitles: string[] = [],
-  options: { preserveOrder?: boolean; enforceFrameDiversity?: boolean; minTitleLength?: number; hookGroups?: ReadonlyMap<string, string> } = {},
+  options: {
+    preserveOrder?: boolean;
+    enforceFrameDiversity?: boolean;
+    minTitleLength?: number;
+    hookGroups?: ReadonlyMap<string, string>;
+    writingLanguage?: WritingLanguage;
+  } = {},
 ): TitleFactorySuggestion[] {
   const blocked = blockedTitles.map((item) => normalizeTitle(item)).filter(Boolean);
   const suggestions: NormalizedTitleSuggestion[] = [];
   const frameCounts = new Map<string, number>();
   const maxPerFrame = maximumFrameClusterSize(count);
+  const defaultMinLength = options.writingLanguage === "en" ? 2 : 4;
 
   for (const item of values) {
-    const normalized = sanitizeSuggestion(item, options.minTitleLength ?? 4);
+    const normalized = sanitizeSuggestion(
+      item,
+      options.minTitleLength ?? defaultMinLength,
+      options.writingLanguage,
+    );
     if (!normalized) {
       continue;
     }

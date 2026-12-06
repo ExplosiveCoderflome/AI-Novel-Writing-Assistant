@@ -28,6 +28,14 @@ V2 在小说目录提供“世界地图”和“角色关系图”。两者按�
 - 未打开关系视图时不发送图谱查询；打开时定期读取已保存变化。预览禁用网络读取，并忽略同键缓存中的真实关系数据。
 - 前端复用的是纯图谱门面，禁止把旧 CharacterRelationsTab 的诊断和修改动作一并导入 V2。
 
+## 实时创作流程图数据与边界规则
+
+- V2 在小说目录提供一等可视化视图「创作流程图」（`selection.kind = "production_flow"`），按需懒加载并复用提示词工作台 `flowDefinition.ts` 的 5 阶段步骤定义与模板键，避免维护两套不同步的流程定义。
+- 流程图节点状态严格只读独立后端接口 `GET /api/director-next/novels/:novelId/production-flow?chapterId=...`，由服务端根据 `DirectorNextRunControl`、`DirectorNextArtifact`、`readProductionProjection`（章内子阶段 `generating_chapters / reviewing / repairing / finalizing`）及 `LlmInvocationUsageRecord` 统一投影；前端禁止消费或推断 `DashboardView` 主状态。
+- 准备本章与写出正文两个阶段支持按章筛选；切换章节时节点状态、产出摘要与调用统计同步切到该章范围，书级总览统计保持全书汇总。
+- 点击节点在右侧详情抽屉提供三栏渐进披露：「本步产出」（直接展示已保存资产与跳转工作台/确认门）、「提示词」（按需读取官方模板并支持携带 `?promptId=...&version=...` 直达提示词工作台）、「执行记录」（展示真实调用记录并按需展开实际发送消息与模型输出）。
+- 流程图保持严格只读：不改变导演运行态、不确认阶段门、不触发补生成；存在待确认门时仅提供导航链接前往既有审阅入口。
+
 ## 验证与维护
 
 数据投影测试覆盖保存坐标、显式路线、悬空连接、大世界不截断和禁止从文本猜测地图。Node 渲染检查覆盖目录入口、地图默认页签、角色关系读取、预览和错误提示；它不能替代用户的缩放、拖动与窄栏交互验收。
