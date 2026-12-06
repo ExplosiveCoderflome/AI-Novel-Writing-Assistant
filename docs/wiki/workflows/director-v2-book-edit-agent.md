@@ -20,7 +20,7 @@
 | `book_contract` | 书级阅读承诺、爽点节点、升级阶梯、关系主线、创作红线 | 走字段级 `before` 乐观校验与 `BookContractService.upsert`，自动触发爽点台账同步事件。 |
 | `character` | 角色定位、性格、背景、目标、秘密、底线、口吻等档案字段 | 禁止在此改名（引导使用「修改姓名」安全流程）；走事务乐观锁、RAG 重建索引与 `character:changed` 事件。 |
 | `volume` | 分卷标题、摘要、主承诺、升级方式、成长、高潮、下卷钩子 | 走活动规划版本与 `VolumePlan` 乐观锁、`syncVolumeArc` 及派生大纲刷新。 |
-| `chapter_plan` | **仅限尚未写出正文的章节**（标题、摘要、作用、任务单、避坑要求） | 强安全守卫：凡已存在正文的章节，服务端自动阻止大纲覆写并将其降级为 `writtenChapterImpacts` 提示。 |
+| `chapter_plan` | 单章的标题、摘要、作用、任务单和避坑要求 | 已写章必须先展示正文影响。确认时核对预览对应的正文版本。采纳只写章纲，正文由作者另行审阅。 |
 | `world` | 作品绑定世界观（`NovelWorld`，若仅绑定共享库世界 `World` 则自动派生为本书独立的 `NovelWorld` 副本，不改动共享库世界）的名称、概述、世界定位、基调氛围、核心冲突、核心规则 | 走字段级乐观校验、先解析 `structuredDataJson` 再 `normalizeWorldStructuredData` / `buildWorldBindingSupport` 同步更新，并清除旧切片摘要触发按需刷新。 |
 | `world_force` | 在作品世界观中新增（`action: add`）或调整（`action: update`）势力/组织条目 | 直接写入 `structuredDataJson.forces` 并同步更新 `storySliceJson.activeForces` 与 `bindingContractJson`，世界设定页、势力图谱与写章上下文立即可见。 |
 | `character_create` | 新增角色档案（含姓名、定位、职能、性格、背景、目标、秘密、口吻） | 走同名冲突校验、事务落库、RAG 重建索引与 `character:changed` 事件，支持即时生效与安全边界排队。 |
@@ -28,7 +28,7 @@
 | `payoff_ledger` | 新增或更新伏笔与回收台账（标题、摘要、作用域、状态 `setup/hinted/pending_payoff/paid_off/failed/overdue`、计划回收窗口与状态说明） | 走 `executors/ledgerExecutors.ts` 字段基线 `before` 与 `updatedAt` 乐观锁更新，前端同时刷新 `directorWorkspaceLedgers`。 |
 | `resource_ledger` | 新增或更新关键道具/线索/资源台账（名称、摘要、类型、叙事作用、状态、持有角色及知晓状态） | 走 `executors/ledgerExecutors.ts` 基线校验、角色归属核验与乐观锁落盘，解决正文与台账状态脱节问题。 |
 | `chapter_plan_structure` | 在指定分卷中插入（`insert`）或删除（`remove`）单章未写章纲 | 强安全守卫（`executors/outlineRangeExecutor.ts`）：仅允许操作严格大于 `maxWrittenOrder` 的未写章节，绝不改动或顺移任何已写正文章号；顺排后续未写章号并通过 `persistActiveVolumeWorkspace` 原子持久化。 |
-| `outline_range_replan` | 整体重排指定分卷内一段连续未写章节 `[fromChapterOrder..toChapterOrder]`（可增减章数） | 强安全守卫：整段范围必须严格大于 `maxWrittenOrder` 且无已写正文，携带原范围标题清单 `before` 乐观校验，通过 `persistActiveVolumeWorkspace` 同步分卷版本、章节计划行与派生大纲。 |
+| `outline_range_replan` | 整体重排指定分卷内一段连续未写章节 `[fromChapterOrder..toChapterOrder]`（可增减章数） | 整段范围必须严格大于 `maxWrittenOrder` 且无已写正文。确认时核对本次会覆盖的字段，保留未选中的独立改动。旧预览缺少字段基线时需要重新生成。 |
 | `steering_directive` | 新增或移除持久化「后续创作纠偏指令」 | 随时可独立应用、开关或删除（即使导演正在运行也不阻塞），自动注入后续章节细化与正文写作上下文。 |
 
 ### 快捷工作流动作（`suggestedActions`）
@@ -55,7 +55,8 @@
 ### 服务端权威基线、安全边界排队与已写正文保护
 
 - Prompt 资产 `novel.director.book_edit_agent@v1` 只输出目标 ID、`after` 与 `reason`；所有 `before` 值、实体名称与章节序号均由服务端基于实时快照（`loadBookEditSnapshot`）权威计算，过滤无效 ID 与无变化项。
-- **绝不静默覆盖已写正文**：上游设定变化影响已写章节时，仅写入 `writtenChapterImpacts`。作者既可单章查看，也可一键调用 `POST /book-edit-agent/prose-review` 将受影响章节转换为段落级审阅队列（优先命中影响说明中引用的关键词段落），直接送入 `DirectorChapterEditor` 逐段审阅修文。
+- 作者可从 `writtenChapterImpacts` 查看已写章节受哪些调整影响，并通过 `POST /book-edit-agent/prose-review` 进入逐段审阅。预览后新增、替换或修改了相关正文时，重新预览后才能采纳章纲变更。
+- 批量应用在同一事务核对所选基线、写入资料并保存采纳回执。章纲改动后，受影响的旧任务单和场景卡须重新准备。作者明确采纳过的任务单在重新准备时保留，场景卡按当前章纲更新。
 - **运行中安全边界自动排队（`mode: "queue_if_busy"`）**：当自动导演正在执行步骤（`readCharacterEditBoundary` 返回阻塞原因）时，用户勾选的结构化修改不再只能被 409 拒绝，而是存入 `book_edit_queue` 工件（同一批次中的 `steering_directive` 仍立即生效）。`RunExecutor` 在每个步骤完成（`step_finished`）后的 `onStepBoundary` 钩子中按 FIFO 顺序自动出队落盘：遇到可重试的瞬态边界阻塞（如后台同步、改名进行中）时保留 `queued` 状态等待下次边界自动重试，遇到真正的乐观锁或重名冲突时再标记 `failed` 且不中断自动导演主链；队列与纠偏指令写入均在可串行化事务与行锁内重新读取最新版本号后合并落盘，避免并发丢失。
 
 ### 持久纠偏指令注入点
@@ -70,7 +71,7 @@
 | 表现 | 排查方向 |
 | --- | --- |
 | 确认应用时返回 409 冲突 | 检查是否有活跃自动导演步骤正在运行，或目标设定在生成方案后已被其他操作修改；纠偏指令可取消勾选其他项后单独应用。 |
-| 模型尝试修改已写章节大纲 | 核对 `snapshot.ts` 中 `hasWrittenProse` 判定与 `applyPlan.ts` 的正文非空守卫，确保已写章节只进入 `writtenChapterImpacts`。 |
+| 采纳已写章的章纲调整时提示重新预览 | 核对 `writtenChapterImpacts` 是否覆盖本次修改的已写章，以及预览中的正文是否仍为当前保存版本。 |
 | 纠偏指令保存后下一章未生效 | 检查指令是否处于 `enabled: true`，以及对应写作路径是否调用了 `readBookSteeringDirectives`。 |
 
 ## 相关模块

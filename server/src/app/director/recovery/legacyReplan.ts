@@ -1,9 +1,12 @@
 import type { GenerationJob, Prisma } from "@prisma/client";
+import type { VolumePlanDocument } from "@ai-novel/shared/types/novel";
 import type { DirectorReplanTarget, RunContract } from "../../../modules/director";
 import { parsePipelinePayload } from "../../../services/novel/pipelineJobState";
 import type { PipelinePayload } from "../../../services/novel/novelCoreShared";
 import { AppError } from "../../../middleware/errorHandler";
-import { readReplanRoute } from "../productionKernel/recovery/replan";
+import { lockReplanRouteVersion, plannedReplanRoute, readReplanRoute } from "../productionKernel/recovery/replan";
+
+export const idleReplanLease = () => [{leaseOwner: null}, {leaseExpiresAt: {lt: new Date()}}];
 
 type LegacyReplanJob = Pick<GenerationJob, "id" | "novelId" | "startOrder" | "endOrder"
   | "status" | "pendingManualRecovery" | "heartbeatAt" | "cancelRequestedAt" | "payload"
@@ -54,26 +57,46 @@ export async function assertLegacyReplanSaved(db: Prisma.TransactionClient, cont
   const state = await readLegacyReplanRoute(db, contract, job);
   if (!state) throw new AppError("本次暂停缺少可核对的受影响章节，请检查运行记录。", 409);
   if (!state.route || !state.routeSaved) throw new AppError(`请先保存第 ${state.chapterOrder} 章调整后的路线，再继续创作。`, 400);
-  const version = state.route.version;
-  const locked = await db.volumePlanVersion.updateMany({where: {id: version.id, novelId: contract.novelId,
-    updatedAt: version.updatedAt, contentJson: version.contentJson}, data: {updatedAt: version.updatedAt}});
-  if (locked.count !== 1) throw new AppError("规划在恢复期间发生变化，请刷新后重试。", 409);
+  await lockReplanRouteVersion(db, state.route.version);
+}
+
+export async function readLegacyReplanJob(db: Prisma.TransactionClient, runId: string) {
+  const event = await db.directorNextEvent.findFirst({
+    where: {runId, type: "chapter_batch_job"}, orderBy: {seq: "desc"}, select: {payloadJson: true},
+  });
+  const jobId = event ? JSON.parse(event.payloadJson)?.jobId : undefined;
+  return typeof jobId === "string" ? db.generationJob.findUnique({where: {id: jobId}}) : null;
+}
+
+async function captureLegacyRoute(db: Prisma.TransactionClient, contract: RunContract, job: LegacyReplanJob,
+  state: NonNullable<Awaited<ReturnType<typeof readLegacyReplanRoute>>>) {
+  if (state.baseline) return;
+  if (state.route) await lockReplanRouteVersion(db, state.route.version);
+  const latest = await db.directorNextEvent.findFirst({where: {runId: contract.runId}, orderBy: {seq: "desc"}, select: {seq: true}});
+  const seq = (latest?.seq ?? 0) + 1;
+  await db.directorNextEvent.create({data: {id: `${contract.runId}:${seq}`, runId: contract.runId, seq, type: "legacy_replan_route_baseline",
+    payloadJson: JSON.stringify({kind: "replan", chapterRoute: {jobId: job.id, chapterId: state.chapterId, fingerprint: state.route?.fingerprint ?? null}})}});
+}
+
+export async function captureLegacyWorkspaceReplanBaseline(db: Prisma.TransactionClient, contract: RunContract,
+  job: LegacyReplanJob, document: VolumePlanDocument, lockRun: () => Promise<void>) {
+  const state = await readLegacyReplanRoute(db, contract, job);
+  if (!state || state.baseline) return;
+  const next = plannedReplanRoute(document, {chapterId: state.chapterId, order: state.chapterOrder});
+  if (!next || next.fingerprint === state.route?.fingerprint) return;
+  await lockRun();
+  await captureLegacyRoute(db, contract, job, state);
 }
 
 /** Explicit chapter-only edits may cross just this otherwise blocked manual-recovery boundary. */
 export async function readLegacyReplanEditBoundary(db: Prisma.TransactionClient, novelId: string, chapterPlanId: string) {
-  const idleLease = [{leaseOwner: null}, {leaseExpiresAt: {lt: new Date()}}];
+  const idleLease = idleReplanLease();
   const run = await db.directorNextRunControl.findFirst({
     where: {novelId, status: "paused", cursorStepId: null, OR: idleLease},
   });
   if (!run?.pauseJson || JSON.parse(run.pauseJson).kind !== "replan") return null;
-  const event = await db.directorNextEvent.findFirst({
-    where: {runId: run.runId, type: "chapter_batch_job"}, orderBy: {seq: "desc"}, select: {payloadJson: true},
-  });
-  const jobId = event ? JSON.parse(event.payloadJson)?.jobId : undefined;
-  if (typeof jobId !== "string") return null;
   const saved = await db.directorNextRun.findUnique({where: {id: run.runId}, select: {contractJson: true}});
-  const job = await db.generationJob.findUnique({where: {id: jobId}});
+  const job = await readLegacyReplanJob(db, run.runId);
   if (!saved || !job) return null;
   const contract = JSON.parse(saved.contractJson) as RunContract;
   if (contract.runId !== run.runId || contract.novelId !== novelId) return null;
@@ -84,13 +107,6 @@ export async function readLegacyReplanEditBoundary(db: Prisma.TransactionClient,
     data: {version: {increment: 0}},
   });
   if (locked.count !== 1) return null;
-  if (!state.baseline) {
-    // Older pauses never captured a route. Persist the pre-edit value alongside
-    // the first explicit chapter edit so unrelated saves cannot unlock them.
-    const latest = await db.directorNextEvent.findFirst({where: {runId: run.runId}, orderBy: {seq: "desc"}, select: {seq: true}});
-    const seq = (latest?.seq ?? 0) + 1;
-    await db.directorNextEvent.create({data: {id: `${run.runId}:${seq}`, runId: run.runId, seq, type: "legacy_replan_route_baseline",
-      payloadJson: JSON.stringify({kind: "replan", chapterRoute: {jobId, chapterId: state.chapterId, fingerprint: state.route.fingerprint}})}});
-  }
-  return {chapterPlanId, jobId};
+  await captureLegacyRoute(db, contract, job, state);
+  return {chapterPlanId, jobId: job.id};
 }

@@ -1,4 +1,5 @@
 import { currentOutlinePlanning, assertOutlineReference } from "../../../../modules/planning/outline/constraints";
+import type { RunContract } from "../../../../modules/director";
 import type { OutlineBindingRef } from "@ai-novel/shared/types/outlineOpenBook";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import type { ChapterRuntimeRequestInput } from "../../../../services/novel/runtime/chapterRuntimeSchema";
@@ -30,6 +31,7 @@ interface SavedPreparation {
 type SavedPlan = { kind: "generate"; prepared: PreparedChapterPlan; workspaceFingerprint: string }
   | { kind: "reuse"; planId: string; planFingerprint: string; chapter: Awaited<ReturnType<typeof readPlanBaseline>>; workspaceFingerprint: string };
 export interface NativePlanningPreparationDependencies {
+  driver: RunContract["driver"];
   hasConfirmedExecutionContract?: (chapterId: string) => Promise<boolean>;
   db: PrismaClient;
   contract: ChapterExecutionContractService;
@@ -111,7 +113,9 @@ export function createKernelNativePlanningPreparation(deps: NativePlanningPrepar
         generateDocument: params => executePreparedChapterContractGeneration(saved.generation, {
           ...params.options, chapterContractPorts: { invokePrompt: invoke, semanticAssessor } }),
       };
-      const confirmed = await deps.hasConfirmedExecutionContract?.(unit.chapterId);
+      // A stale page receipt calls for automatic preparation, not reuse of an older confirmation.
+      const refreshAutomatically = deps.driver === "auto" && saved.contract.needsPageContractSync;
+      const confirmed = !refreshAutomatically && await deps.hasConfirmedExecutionContract?.(unit.chapterId);
       let contractReceipt = await steps.committed("execution_contract");
       if (!contractReceipt) {
         const outcome = confirmed
@@ -166,7 +170,7 @@ export function createKernelNativePlanningPreparation(deps: NativePlanningPrepar
         const output = await executePreparedChapterPlan(plan.prepared, invoke);
         planReceipt = await steps.commit("chapter_plan", async tx => {
           const input = projectChapterPlan(plan.prepared, output);
-          if (confirmed) input.preserveExecutionContract = true;
+          if (confirmed || refreshAutomatically) input.preserveExecutionContract = true;
           const result = await persistStoryPlanInTransaction(tx, input, assertPlan);
           const chapter = await tx.chapter.findUniqueOrThrow({ where: { id: unit.chapterId }, select: { updatedAt: true } });
           return { planId: result.id, chapterVersion: chapter.updatedAt.toISOString() };

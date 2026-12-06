@@ -24,6 +24,7 @@ import { getActiveVersionRow, syncVolumeArc } from "../../../services/novel/volu
 import { buildWorldBindingSupport, normalizeWorldStructuredData } from "../../../services/world/worldStructure";
 import { DIRECTOR_PLANNED_VOLUME_STATUSES } from "../planning";
 import { readLegacyReplanEditBoundary } from "../recovery/legacyReplan";
+import { captureWorkspaceReplanBaseline } from "../recovery/workspaceReplan";
 import {
   drainQueuedBookEditsWithExecutor,
   enqueueBookEditBatch,
@@ -351,6 +352,7 @@ async function applyChapterPlanOps(
   await invalidateChangedPageContracts(tx, novelId, withUnwrittenTargets(original), withUnwrittenTargets(normalized), { includePrepared: true });
   snapshot.derivedOutline = normalized.derivedOutline;
   snapshot.derivedStructuredOutline = normalized.derivedStructuredOutline;
+  await captureWorkspaceReplanBaseline(tx, novelId, normalized);
   const savedVersion = await tx.volumePlanVersion.updateMany({
     where: { id: version.id, novelId, status: "active", contentJson: version.contentJson },
     data: { contentJson: JSON.stringify(snapshot) },

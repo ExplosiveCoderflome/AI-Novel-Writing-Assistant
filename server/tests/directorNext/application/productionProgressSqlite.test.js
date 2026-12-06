@@ -80,6 +80,8 @@ function snapshot(){const db=new Database(process.env.DATABASE_URL.slice(5),{rea
 
  const {readBatchOutcome}=require(path.join(server,'dist/app/director/batchOutcome'));
  const {readLegacyReplanEditBoundary}=require(path.join(server,'dist/app/director/recovery/legacyReplan'));
+ const {NovelVolumeService}=require(path.join(server,'dist/services/novel/volume/NovelVolumeService'));
+ const volumes=new NovelVolumeService();
  for (const oldPause of [false,true]) {
   const novelId=oldPause?'old-pause':'new-pause',runId=novelId+'-run',jobId=novelId+'-job';
   const replanContract={...contract,novelId,runId};
@@ -98,6 +100,7 @@ function snapshot(){const db=new Database(process.env.DATABASE_URL.slice(5),{rea
   for (const plan of volume.chapters) plan.volumeId=volume.id;
   const route=()=>JSON.stringify({volumes:[volume]});
   await prisma.volumePlanVersion.create({data:{id:versionId,novelId,version:1,status:'active',contentJson:route()}});
+  let workspace=await volumes.getVolumes(novelId);
   const decision={issueCode:'quality.replan_required',action:'pause_for_manual',chapterOrder:2,reason:'需要改路线',
    locked:true,policySource:'task_snapshot',retryExhaustedAction:'pause_for_manual'};
   const payload=JSON.stringify(oldPause
@@ -123,15 +126,18 @@ function snapshot(){const db=new Database(process.env.DATABASE_URL.slice(5),{rea
   await prisma.generationJob.update({where:{id:jobId},data:{executionOwner:'other-worker',executionLeaseExpiresAt:new Date('2099-01-01')}});
   assert.equal(await prisma.$transaction(tx=>readLegacyReplanEditBoundary(tx,novelId,planId)),null);
   await prisma.generationJob.update({where:{id:jobId},data:{executionOwner:null,executionLeaseExpiresAt:null}});
-  volume.chapters[1].summary='相邻章新的路线';
-  await prisma.volumePlanVersion.update({where:{id:versionId},data:{contentJson:route()}});
+  const baselineCount=()=>prisma.directorNextEvent.count({where:{runId,type:'legacy_replan_route_baseline'}});
+  workspace=await volumes.updateVolumes(novelId,workspace);
+  assert.equal(await baselineCount(),0);
+  workspace.volumes[0].chapters[1].summary='相邻章新的路线';
+  workspace=await volumes.updateVolumes(novelId,workspace);
   assert.equal((await project()).replanTarget.routeSaved,false);
+  assert.equal(await baselineCount(),0);
   await assert.rejects(resume,/第 2 章.*路线/);
-  assert.deepEqual(await prisma.$transaction(tx=>readLegacyReplanEditBoundary(tx,novelId,planId)),{chapterPlanId:planId,jobId});
-  assert.equal((await project()).replanTarget.routeSaved,false,'opening the edit or saving timestamps cannot satisfy replan');
-  volume.chapters[0].summary='本章调整后的路线';
-  await prisma.volumePlanVersion.update({where:{id:versionId},data:{contentJson:route()}});
+  workspace.volumes[0].chapters[0].summary='本章调整后的路线';
+  workspace=await volumes.updateVolumes(novelId,workspace);
   assert.equal((await project()).replanTarget.routeSaved,true);
+  assert.equal(await baselineCount(),oldPause?1:0);
   await resume();
   assert.equal((await runs.getControl(runId)).status,'running');
   assert.equal((await prisma.generationJob.findUnique({where:{id:jobId}})).pendingManualRecovery,false);

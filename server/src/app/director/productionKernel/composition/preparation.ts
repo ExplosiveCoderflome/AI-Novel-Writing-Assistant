@@ -45,6 +45,7 @@ export function nativePreparation(deps: NativeStageDependencies) {
   const assembler = new GenerationContextAssembler();
   const usage = new PrismaInvocationUsageRepository(db.llmInvocationUsageRecord);
   const planning = createKernelNativePlanningPreparation({ db,
+    driver: context.contract.driver,
     hasConfirmedExecutionContract: chapterId => hasConfirmedExecutionContract(db, context.contract.novelId, context.runId, chapterId),
     contract: new NovelVolumeService().createChapterExecutionContractService(), storyMacroPlanService: new StoryMacroPlanService(), planner,
     contractSources: { db, readWorkspace: id => readExecutionContractWorkspace(db, id),

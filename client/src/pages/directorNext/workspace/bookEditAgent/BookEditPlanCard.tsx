@@ -113,6 +113,7 @@ export function BookEditPlanCard({
   plan,
   editBlockedReason,
   replanPlanId,
+  restrictToReplan,
   applying,
   preparingProseReview,
   runningSuggestedAction,
@@ -126,6 +127,7 @@ export function BookEditPlanCard({
   plan: BookEditPlan;
   editBlockedReason: string | null;
   replanPlanId?: string;
+  restrictToReplan?: boolean;
   applying: boolean;
   preparingProseReview?: boolean;
   runningSuggestedAction?: boolean;
@@ -137,7 +139,7 @@ export function BookEditPlanCard({
 }) {
   useUiTranslation("directorNext");
   const appliedSet = useMemo(() => new Set(plan.appliedOperationIds), [plan.appliedOperationIds]);
-  const operations = replanPlanId
+  const operations = restrictToReplan && replanPlanId
     ? plan.operations.filter(op => op.targetType === "chapter_plan" && op.planId === replanPlanId)
     : plan.operations;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
@@ -155,8 +157,9 @@ export function BookEditPlanCard({
 
   const selectableOps = operations.filter(op => !appliedSet.has(op.id));
   const checkedOps = selectableOps.filter(op => selectedIds.has(op.id));
-  const hasBlockedStructuralSelection = Boolean(editBlockedReason) && !replanPlanId
-    && checkedOps.some(op => op.targetType !== "steering_directive");
+  const hasBlockedStructuralSelection = Boolean(editBlockedReason) && checkedOps.some(op =>
+    op.targetType !== "steering_directive" && (op.targetType !== "chapter_plan" || op.planId !== replanPlanId),
+  );
 
   function toggleOp(id: string) {
     setSelectedIds(prev => {

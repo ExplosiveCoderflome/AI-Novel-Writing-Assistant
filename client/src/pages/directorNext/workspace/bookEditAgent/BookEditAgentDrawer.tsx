@@ -69,6 +69,7 @@ export function BookEditAgentDrawer({
   novelTitle,
   focusContext,
   replanPlanId,
+  restrictToReplan,
   open,
   onClose,
   onInspectChapter,
@@ -80,6 +81,7 @@ export function BookEditAgentDrawer({
   novelTitle?: string;
   focusContext?: { label: string; context: string } | null;
   replanPlanId?: string;
+  restrictToReplan?: boolean;
   open: boolean;
   onClose: () => void;
   onInspectChapter?: (chapterId: string) => void;
@@ -662,6 +664,7 @@ export function BookEditAgentDrawer({
                       plan={turn.plan}
                       editBlockedReason={state?.editBlockedReason ?? null}
                       replanPlanId={replanPlanId}
+                      restrictToReplan={restrictToReplan}
                       applying={applyMutation.isPending}
                       preparingProseReview={proseReviewMutation.isPending}
                       runningSuggestedAction={suggestedActionMutation.isPending}

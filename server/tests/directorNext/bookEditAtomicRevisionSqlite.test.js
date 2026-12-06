@@ -16,6 +16,7 @@ process.env.AI_NOVEL_DATABASE_MODE = "sqlite";
 const { prisma } = require("../../dist/db/prisma");
 const { BookContractService } = require("../../dist/services/novel/BookContractService");
 const { executeBookEditOperations, drainQueuedBookEdits } = require("../../dist/app/director/bookEditAgent/applyPlan");
+const { BookEditAgentService } = require("../../dist/app/director/bookEditAgent/service");
 const { enqueueBookEditBatch, readQueuedBookEditBatches } = require("../../dist/app/director/bookEditAgent/deferredQueue");
 const { fingerprintBookEditProse } = require("../../dist/app/director/bookEditAgent/snapshot");
 const { readExistingAssets } = require("../../dist/app/director/existingAssets");
@@ -263,14 +264,22 @@ test("manual replan recovery authorizes only its paused chapter that has no live
   const request = await seedOperations(novelId, operations);
   await assert.rejects(executeBookEditOperations(request), error => error.statusCode === 409);
   await assert.rejects(executeBookEditOperations({ ...request, operationIds: [plans[0].id] }), error => error.statusCode === 409);
+  const service = new BookEditAgentService();
+  const mixed = await service.applyPlan(novelId, { turnId: request.turnId, operationIds: request.operationIds, mode: "queue_if_busy" });
+  assert.deepEqual(mixed.appliedIds, []);
+  assert.deepEqual(mixed.queuedIds, request.operationIds);
   await prisma.generationJob.update({ where: { id: jobId }, data: {
     executionOwner: "test-executor", executionLeaseExpiresAt: new Date(Date.now() + 60_000),
   } });
   await assert.rejects(executeBookEditOperations({ ...request, operationIds: [plans[1].id] }), error => error.statusCode === 409);
   await prisma.generationJob.update({ where: { id: jobId }, data: { executionOwner: null, executionLeaseExpiresAt: null } });
 
-  const result = await executeBookEditOperations({ ...request, operationIds: [plans[1].id] });
-  assert.deepEqual(result.appliedIds, [plans[1].id]);
+  const fromGenericDrawer = await service.applyPlan(novelId, { turnId: request.turnId, operationIds: [plans[1].id], mode: "queue_if_busy" });
+  assert.deepEqual(fromGenericDrawer.appliedIds, [plans[1].id]);
+  assert.deepEqual(fromGenericDrawer.queuedIds, []);
+  assert.equal(fromGenericDrawer.queuedBatches.find(batch => batch.id === mixed.queuedBatch.id).status, "queued");
+  const result = await service.applyPlan(novelId, { turnId: request.turnId, operationIds: [plans[1].id], mode: "immediate" });
+  assert.deepEqual(result.skippedIds, [plans[1].id]);
   assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: plans[0].id } })).summary, plans[0].summary);
   assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: plans[1].id } })).summary, "证人请他们留下");
   assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: plans[0].chapterId } })).content, "原有第一章");

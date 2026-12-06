@@ -278,7 +278,8 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           novelId={novelId}
           novelTitle={book?.novel.title}
           focusContext={replanFocus ?? workspaceFocus}
-          replanPlanId={replanTarget?.planId ?? undefined}
+          replanPlanId={view?.replanTarget?.planId ?? undefined}
+          restrictToReplan={Boolean(replanTarget?.planId)}
           open={bookEditOpen}
           onClose={() => setBookEditOpen(false)}
           onInspectChapter={openChapterEditor}
