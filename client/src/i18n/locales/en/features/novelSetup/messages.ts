@@ -286,7 +286,5 @@ export default {
   "retryDirectorVersion": "Reload director version",
   "checkModelConnection": "Check model settings",
   "regenerateStoryDirections": "Generate directions again",
-
-
-
+  "openConversationalBookGuide": "Chat with AI to start a book",
 } as const;
