@@ -125,10 +125,15 @@ export class BookOpeningAgentService {
     }));
 
     let latestPayload: BookOpeningTurnPayload | null = null;
+    let launchedNovelId: string | null = null;
+    let launchedTitle: string | null = null;
     for (let i = turns.length - 1; i >= 0; i -= 1) {
-      if (turns[i].payload) {
-        latestPayload = turns[i].payload;
-        break;
+      const payload = turns[i].payload;
+      if (!payload) continue;
+      if (!latestPayload) latestPayload = payload;
+      if (!launchedNovelId && payload.launchedNovelId) {
+        launchedNovelId = payload.launchedNovelId;
+        launchedTitle = payload.launchedTitle ?? payload.brief.workingTitle ?? null;
       }
     }
 
@@ -136,11 +141,11 @@ export class BookOpeningAgentService {
       sessionId,
       turns,
       brief: latestPayload?.brief ?? null,
-      quickReplies: latestPayload?.quickReplies ?? [],
+      quickReplies: launchedNovelId ? [] : (latestPayload?.quickReplies ?? []),
       readyToLaunch: Boolean(latestPayload?.readyToLaunch),
       missingNotes: latestPayload?.missingNotes ?? [],
-      launchedNovelId: latestPayload?.launchedNovelId ?? null,
-      launchedTitle: latestPayload?.launchedTitle ?? null,
+      launchedNovelId,
+      launchedTitle,
     };
   }
 
@@ -157,9 +162,11 @@ export class BookOpeningAgentService {
     let previousBrief: BookOpeningBrief | null = null;
     for (let i = existingRows.length - 1; i >= 0; i -= 1) {
       const payload = parseOpeningTurnPayload(existingRows[i].resultPayloadJson);
-      if (payload?.brief) {
+      if (payload?.launchedNovelId) {
+        throw new AppError("该开书方案已完成立项，请直接进入导演台或新建一场开书对话。", 409);
+      }
+      if (!previousBrief && payload?.brief) {
         previousBrief = payload.brief;
-        break;
       }
     }
 

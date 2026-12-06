@@ -143,18 +143,32 @@ export function mergeBookOpeningBrief(
   const rawGenreName = cleanText(patch.genreName);
   const matchedGenre = (rawGenreId ? genreById.get(rawGenreId) : undefined)
     ?? (rawGenreName ? genreByName.get(rawGenreName.toLowerCase()) : undefined);
+  const genrePivotedOffCatalog = Boolean(
+    !matchedGenre
+    && rawGenreName
+    && rawGenreName.toLowerCase() !== base.genreName.toLowerCase(),
+  );
   const genreId = matchedGenre
     ? matchedGenre.id
-    : (base.genreId && genreById.has(base.genreId) ? base.genreId : null);
+    : genrePivotedOffCatalog
+      ? null
+      : (base.genreId && genreById.has(base.genreId) ? base.genreId : null);
   const genreName = matchedGenre?.name || rawGenreName || base.genreName;
 
   const rawModeId = cleanText(patch.primaryStoryModeId);
   const rawModeName = cleanText(patch.primaryStoryModeName);
   const matchedMode = (rawModeId ? modeById.get(rawModeId) : undefined)
     ?? (rawModeName ? modeByName.get(rawModeName.toLowerCase()) : undefined);
+  const modePivotedOffCatalog = Boolean(
+    !matchedMode
+    && rawModeName
+    && rawModeName.toLowerCase() !== base.primaryStoryModeName.toLowerCase(),
+  );
   const primaryStoryModeId = matchedMode
     ? matchedMode.id
-    : (base.primaryStoryModeId && modeById.has(base.primaryStoryModeId) ? base.primaryStoryModeId : null);
+    : modePivotedOffCatalog
+      ? null
+      : (base.primaryStoryModeId && modeById.has(base.primaryStoryModeId) ? base.primaryStoryModeId : null);
   const primaryStoryModeName = matchedMode?.name || rawModeName || base.primaryStoryModeName;
 
   const workingTitle = pickStr(patch.workingTitle, base.workingTitle);

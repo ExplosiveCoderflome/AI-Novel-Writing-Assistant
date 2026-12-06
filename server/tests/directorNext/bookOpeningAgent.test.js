@@ -107,6 +107,21 @@ test("mergeBookOpeningBrief preserves agreed fields and validates catalog IDs st
   assert.equal(turn2.coreConflict, "仓场主事层层遮掩账目，限三日交差。");
   assert.equal(turn2.estimatedChapterCount, 500);
   assert.equal(turn2.genreId, "genre_mystery");
+
+  // Turn 3 pivots to an off-catalog genre/mode name: old IDs must be cleared so we never launch under stale IDs.
+  const turn3 = mergeBookOpeningBrief(
+    turn2,
+    {
+      genreName: "克苏鲁蒸汽朋克",
+      primaryStoryModeName: "密室逃生流",
+    },
+    SAMPLE_CATALOG,
+    "zh-CN",
+  );
+  assert.equal(turn3.genreName, "克苏鲁蒸汽朋克");
+  assert.equal(turn3.genreId, null);
+  assert.equal(turn3.primaryStoryModeName, "密室逃生流");
+  assert.equal(turn3.primaryStoryModeId, null);
 });
 
 test("buildOpeningConfirmRequest maps brief and user overrides into V2 DirectorConfirmRequest", () => {
