@@ -32,9 +32,9 @@ function completedStory() {
   };
 }
 
-test("short story review, reference and editor retain source text and draft identity across locale changes", async (t) => {
+test("short story review, editor and revision actions retain manuscript and proposal context", async (t) => {
   const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
-  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/", pretendToBeVisual: true });
   const { document, Event, HTMLTextAreaElement } = dom.window;
   const restore = [];
   let unmount;
@@ -46,7 +46,10 @@ test("short story review, reference and editor retain source text and draft iden
       dom.window.close();
     }
   });
-  for (const [name, value] of Object.entries({ window: dom.window, document, IS_REACT_ACT_ENVIRONMENT: true })) {
+  const dialogGlobals = Object.fromEntries([
+    "CustomEvent", "HTMLElement", "HTMLInputElement", "MutationObserver", "Node", "NodeFilter", "getComputedStyle",
+  ].map((name) => [name, dom.window[name]]));
+  for (const [name, value] of Object.entries({ window: dom.window, document, IS_REACT_ACT_ENVIRONMENT: true, ...dialogGlobals })) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name);
     restore.push(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);
     Object.defineProperty(globalThis, name, { configurable: true, value });
@@ -79,10 +82,17 @@ test("short story review, reference and editor retain source text and draft iden
   const { createRoot } = await import("react-dom/client");
   const { renderPage, apiClient, setLocale } = await import(pathToFileURL(output).href);
   const story = completedStory();
+  let currentProjection = story;
   const requests = [];
   apiClient.defaults.adapter = async (config) => {
     requests.push([config.method, config.url, config.data && JSON.parse(config.data)]);
-    const data = config.method === "get" ? story : {};
+    if (config.method === "delete" && config.url.endsWith("/restored-proposal")) {
+      currentProjection = { ...currentProjection, pendingRevision: null };
+    }
+    if (config.method === "post" && config.url.endsWith("/applied-revision/undo")) {
+      currentProjection = { ...story, continuousContent: "修订前正文" };
+    }
+    const data = config.method === "get" ? currentProjection : {};
     return { data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config };
   };
   const queryClient = new QueryClient({ defaultOptions: {
@@ -148,6 +158,8 @@ test("short story review, reference and editor retain source text and draft iden
   await flush(() => setLocale("zh-CN"));
   assert.equal(document.querySelector("textarea"), manuscript);
   assert.equal(revision.value, "只调整对话，保留结尾");
+  await showStory({ ...story, segments: [{ ...story.segments[0], version: 8, content: "另一处保存的内容" }] });
+  assert.equal(manuscript.value, "未保存正文 <原文>");
   await flush(() => button("保存修改").click());
   assert.deepEqual(requests.filter(([method]) => method !== "get"), [
     ["put", "/novels/story-id/short-story/segments/segment-id", { content: "未保存正文 <原文>", expectedVersion: 7 }],
@@ -182,4 +194,34 @@ test("short story review, reference and editor retain source text and draft iden
   assert.ok(document.body.textContent.includes("上游保留的诊断文字"));
   assert.ok(document.body.textContent.includes("可重试时间"));
   assert.equal(requests.filter(([method]) => method !== "get").length, 1);
+
+  currentProjection = {
+    ...story,
+    pendingRevision: {
+      intentVersionId: "restored-proposal", mode: "revision", understoodGoal: "刷新后可见的待确认方案",
+      affectedSegmentIds: ["segment-id"], recommendedStrategy: "local_patch", summary: "提案摘要",
+    },
+    undoableRevision: { intentVersionId: "applied-revision" },
+  };
+  await flush(() => queryClient.invalidateQueries({ queryKey }));
+  assert.ok(document.body.textContent.includes("刷新后可见的待确认方案"));
+  await flush(() => button("直接编辑").click());
+  await flush(() => input(document.querySelector("article textarea"), "还没保存的正文"));
+  assert.equal(button("撤回最近一次修订").disabled, true);
+  assert.equal(button("先不修改").disabled, true);
+  assert.equal(document.querySelector("article textarea").value, "还没保存的正文");
+  await flush(() => button("取消").click());
+  await flush(() => button("先不修改").click());
+  assert.equal(document.body.textContent.includes("刷新后可见的待确认方案"), false);
+  assert.deepEqual(requests.filter(([method]) => method === "delete"), [
+    ["delete", "/novels/story-id/short-story/revisions/restored-proposal", undefined],
+  ]);
+  await flush(() => button("撤回最近一次修订").click());
+  assert.ok(document.querySelector('[role="dialog"]'));
+  assert.equal(requests.some(([method]) => method === "post"), false);
+  await flush(() => button("确认撤回").click());
+  assert.deepEqual(requests.filter(([method]) => method === "post"), [
+    ["post", "/novels/story-id/short-story/revisions/applied-revision/undo", { confirmed: true }],
+  ]);
+  assert.ok(document.body.textContent.includes("修订前正文"));
 });

@@ -102,6 +102,23 @@ export function registerShortStoryRoutes(router: Router): void {
     }
   });
 
+  router.delete("/:id/short-story/revisions/:intentVersionId", validate({ params: revisionParams }), async (req, res, next) => {
+    try {
+      const data = await shortStoryStudioService.discardRevision(String(req.params.id), String(req.params.intentVersionId));
+      res.json({ success: true, data } satisfies ApiResponse<typeof data>);
+    } catch (error) { next(error); }
+  });
+
+  router.post("/:id/short-story/revisions/:intentVersionId/undo", validate({
+    params: revisionParams,
+    body: revisionApplySchema,
+  }), async (req, res, next) => {
+    try {
+      const data = await shortStoryStudioService.undoRevision(String(req.params.id), String(req.params.intentVersionId));
+      res.json({ success: true, data } satisfies ApiResponse<typeof data>);
+    } catch (error) { next(error); }
+  });
+
   router.post("/:id/short-story/derive-long-form", validate({ params: novelParams }), async (req, res, next) => {
     try {
       const task = await creationStudioService.createDerivedLongForm(String(req.params.id));

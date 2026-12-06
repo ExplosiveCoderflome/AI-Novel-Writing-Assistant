@@ -144,6 +144,8 @@ export interface ShortStorySegmentProjection {
 
 export interface ShortStoryProjection {
   reference?: ShortStoryReferenceView | null;
+  pendingRevision?: ShortStoryRevisionImpact | null;
+  undoableRevision?: { intentVersionId: string } | null;
   novel: {
     id: string;
     title: string;

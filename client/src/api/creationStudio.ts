@@ -100,6 +100,23 @@ export async function applyShortStoryRevision(novelId: string, intentVersionId: 
   return data;
 }
 
+export async function discardShortStoryRevision(novelId: string, intentVersionId: string) {
+  const { data } = await apiClient.delete<ApiResponse<{ intentVersionId: string }>>(
+    `/novels/${novelId}/short-story/revisions/${intentVersionId}`,
+    { errorPresentation: "inline" },
+  );
+  return data;
+}
+
+export async function undoShortStoryRevision(novelId: string, intentVersionId: string) {
+  const { data } = await apiClient.post<ApiResponse<{ intentVersionId: string }>>(
+    `/novels/${novelId}/short-story/revisions/${intentVersionId}/undo`,
+    { confirmed: true },
+    { errorPresentation: "inline" },
+  );
+  return data;
+}
+
 export async function deriveShortStoryLongForm(novelId: string) {
   const { data } = await apiClient.post<ApiResponse<DeriveLongFormResponse>>(
     `/novels/${novelId}/short-story/derive-long-form`,

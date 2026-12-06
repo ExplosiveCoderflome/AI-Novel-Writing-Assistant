@@ -3,6 +3,7 @@ import { shortStoryReferenceService, parseShortStoryReference } from "../../crea
 import { latestStructuredDiagnostic, canRetryStructuredTask } from "../../../../platform/llm/diagnostics/StructuredDiagnosticStore";
 import type {
   CreationIntentInterpretation,
+  ShortStoryPlanContract,
   ShortStoryProjection,
   ShortStoryQualityResult,
   ShortStoryRevisionImpact,
@@ -12,9 +13,13 @@ import { prisma } from "../../../../db/prisma";
 import { AppError } from "../../../../middleware/errorHandler";
 import { shortStoryProductionService } from "./ShortStoryProductionService";
 
-import { isLegacyRevision, parseJson, appendSnapshot } from "../domain/revisionState";
+import {
+  isLegacyRevision, parseJson, appendSnapshot, projectRevisionPreview, revisionCheckpoint, revisionVersionsMatch,
+  type RevisionPreviewData,
+} from "../domain/revisionState";
 import { shortStoryRevisionService } from "./ShortStoryRevisionService";
 import { previewShortStoryRevision } from "./ShortStoryRevisionPreviewService";
+import { availableRevisionUndo, discardShortStoryRevision, undoShortStoryRevision } from "./ShortStoryRevisionHistory";
 
 function wordCount(content: string): number {
   return content.replace(/\s+/g, "").length;
@@ -22,7 +27,7 @@ function wordCount(content: string): number {
 
 export class ShortStoryStudioService {
   async getProjection(novelId: string): Promise<ShortStoryProjection> {
-    const { novel, job } = await prisma.$transaction(async (tx) => {
+    const { novel, job, proposed, undoJob } = await prisma.$transaction(async (tx) => {
       const novel = await tx.novel.findUnique({
         where: { id: novelId },
         include: {
@@ -41,9 +46,19 @@ export class ShortStoryStudioService {
           },
         },
       });
-      const operationId = novel?.workflowTasks[0]?.shortStoryOperationId;
+      const task = novel?.workflowTasks[0];
+      const intent = novel?.intentVersions[0];
+      const operationId = task?.shortStoryOperationId;
       const job = operationId ? await tx.shortStoryRevisionJob.findUnique({ where: { id: operationId } }) : null;
-      return { novel, job };
+      const proposed = task && task.status !== "queued" && task.status !== "running"
+        ? await tx.novelIntentVersion.findFirst({
+          where: { novelId, workflowTaskId: task.id, source: "revision" }, orderBy: { version: "desc" },
+          select: { id: true, status: true, impactScopeJson: true, shortStoryRevisionJob: { select: { id: true } } },
+        }) : null;
+      const undoJob = intent?.source === "revision"
+        ? job?.intentVersionId === intent.id ? job : await tx.shortStoryRevisionJob.findUnique({ where: { intentVersionId: intent.id } })
+        : null;
+      return { novel, job, proposed, undoJob };
     }, { isolationLevel: "Serializable" });
     if (!novel || novel.narrativeForm !== "short_story") {
       throw new AppError("短篇作品不存在。", 404);
@@ -59,6 +74,16 @@ export class ShortStoryStudioService {
     const direction = interpretation?.directions.find((item) => item.id === selected.selectedDirectionId) ?? null;
     const plan = novel.shortStoryPlan;
     const task = novel.workflowTasks[0] ?? null;
+    const preview = !imported && proposed?.status === "proposed" && !proposed.shortStoryRevisionJob
+      ? parseJson<RevisionPreviewData | null>(proposed.impactScopeJson, null) : null;
+    const pendingRevision = preview?.baseline && preview.revision && proposed && plan && task
+      && revisionVersionsMatch(preview.baseline, plan, intentRow?.id)
+      && JSON.stringify(preview.baseline.checkpoint) === JSON.stringify(revisionCheckpoint(task))
+      ? projectRevisionPreview(proposed.id, preview, parseJson<ShortStoryPlanContract>(plan.structureJson, {
+        title: novel.title, targetWordCount: plan.targetWordCount, endingPromise: plan.endingPromise, segments: [],
+      })) : null;
+    const undoableRevision = !imported && undoJob && undoJob.workflowTaskId === task?.id
+      && availableRevisionUndo(undoJob, task, novel, plan, intentRow?.id) ? { intentVersionId: undoJob.intentVersionId } : null;
     const legacyRevision = Boolean(task && !job && isLegacyRevision(task, intentRow?.source));
     const recoveryAction = task?.checkpointType === "replan_required" ? "preview_replan"
       : (job?.status === "conflict" || (legacyRevision && task?.status !== "succeeded")) ? "preview_revision"
@@ -66,6 +91,8 @@ export class ShortStoryStudioService {
       : null;
     return {
       reference: await shortStoryReferenceService.view(parseShortStoryReference(novel.shortStoryReferenceJson, Boolean(novel.referenceBookAnalysisId))),
+      pendingRevision,
+      undoableRevision,
       novel: {
         id: novel.id,
         title: novel.title,
@@ -190,6 +217,8 @@ export class ShortStoryStudioService {
   }
 
   previewRevision = previewShortStoryRevision;
+  discardRevision = discardShortStoryRevision;
+  undoRevision = undoShortStoryRevision;
 
   async applyRevision(novelId: string, intentVersionId: string): Promise<{ taskId: string }> {
     const result = await shortStoryRevisionService.confirm(novelId, intentVersionId);

@@ -54,7 +54,7 @@ export default {
   "coreIntent": "Core intent",
   "endingPlan": "Ending plan: ",
   "storyFactsToPreserve": "Story facts to preserve",
-  "confirmToGenerateTheRevisionTheManuscriptUpdatesWhen": "Confirm to generate the revision. The manuscript updates when all changes are ready. Close this preview to keep the current text.",
+  "confirmToGenerateTheRevisionTheManuscriptUpdatesWhen": "Confirm to generate the revision. The manuscript updates when all changes are ready. Choose Keep the current text to discard this proposal.",
   "keepTheCurrentText": "Keep the current text",
   "confirmAndContinue": "Confirm and continue",
   "confirmAndApply": "Confirm and apply",
