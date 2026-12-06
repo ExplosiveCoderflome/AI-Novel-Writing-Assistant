@@ -639,9 +639,24 @@ async function applyWorldMutations(
   }
 }
 
-async function assertStepBoundarySafe(tx: Prisma.TransactionClient, novelId: string): Promise<void> {
+async function assertStepBoundarySafe(
+  tx: Prisma.TransactionClient,
+  novelId: string,
+  options?: { hasOutlineStructureOps?: boolean },
+): Promise<void> {
   const renameReason = await characterRenameBoundary(tx, novelId);
   if (renameReason) throw new RetryableBookEditBoundaryError(renameReason);
+  if (options?.hasOutlineStructureOps) {
+    const activeRun = await tx.directorNextRunControl.findFirst({
+      where: { novelId, status: { in: ["queued", "running", "waiting_gate", "paused"] } },
+      select: { runId: true, status: true },
+    });
+    if (activeRun) {
+      throw new RetryableBookEditBoundaryError(
+        "自动导演仍在执行当前创作范围，大纲插删与整段重排将在本轮运行结束后自动生效，以避免与已同步章节范围冲突。",
+      );
+    }
+  }
   const otherJob = await tx.generationJob.findFirst({
     where: { novelId, OR: [{ pendingManualRecovery: true }, { status: { in: ["queued", "running"] } }] },
     select: { id: true },
@@ -719,7 +734,9 @@ async function applyStructuralOperationSet(params: {
     touchedCharacterIds = await withSqliteRetry(() => prisma.$transaction(async tx => {
       await lockNovelForCharacterEdit(tx, novelId);
       if (allowActiveRunStepBoundary) {
-        await assertStepBoundarySafe(tx, novelId);
+        await assertStepBoundarySafe(tx, novelId, {
+          hasOutlineStructureOps: chapterPlanStructureOps.length > 0 || outlineRangeReplanOps.length > 0,
+        });
       } else {
         const boundary = await readCharacterEditBoundary(tx, novelId, true);
         if (boundary.reason) {

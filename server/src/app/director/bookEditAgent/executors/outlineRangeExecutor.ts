@@ -4,6 +4,7 @@ import type { BookEditOperation } from "@ai-novel/shared/types/director/bookEdit
 import type { VolumeChapterPlan, VolumePlanDocument } from "@ai-novel/shared/types/novel";
 import { AppError } from "../../../../middleware/errorHandler";
 import { assertOutlineWorkspaceWrite } from "../../../../modules/planning/outline/constraints";
+import { OutlineOpenBookError } from "../../../../modules/planning/outline/openBook/domain/errors";
 import { normalizeVolumeWorkspaceDocument } from "../../../../services/novel/volume/volumeWorkspaceDocument";
 import {
   getActiveVersionRow,
@@ -90,8 +91,82 @@ export async function applyOutlineStructureAndRangeOps(
   const snapshot = JSON.parse(version.contentJson) as VolumePlanDocument;
   const original = normalizeVolumeWorkspaceDocument(novelId, snapshot);
 
-  // 1. Apply single unwritten chapter insert / remove operations
-  for (const op of structureOps) {
+  // 1. Apply contiguous unwritten range replans FIRST so their `before` checks match pre-shift orders.
+  for (const op of rangeOps) {
+    const volume = snapshot.volumes.find(v => v.id === op.volumeId);
+    if (!volume) {
+      throw new AppError(`找不到第 ${op.volumeOrder} 卷，无法重排大纲。`, 409);
+    }
+    if (op.fromChapterOrder <= maxWrittenOrder || op.toChapterOrder < op.fromChapterOrder) {
+      throw new AppError(
+        `重排范围第 ${op.fromChapterOrder}–${op.toChapterOrder} 章包含已写正文保护区（前 ${maxWrittenOrder} 章），仅允许重排未写章节范围。`,
+        409,
+      );
+    }
+
+    const rangeChapters = volume.chapters
+      .filter(ch => ch.chapterOrder >= op.fromChapterOrder && ch.chapterOrder <= op.toChapterOrder)
+      .sort((a, b) => a.chapterOrder - b.chapterOrder);
+
+    if (rangeChapters.length === 0) {
+      throw new AppError(`第 ${op.volumeOrder} 卷中未找到第 ${op.fromChapterOrder}–${op.toChapterOrder} 章规划，请刷新后重试。`, 409);
+    }
+    if (rangeChapters.some(ch => writtenOrders.has(ch.chapterOrder))) {
+      throw new AppError("目标重排范围内存在已写正文，受保护无法覆盖。", 409);
+    }
+
+    const currentBefore = formatOutlineRangeBeforeSummary(rangeChapters);
+    if (currentBefore.trim() !== op.before.trim()) {
+      throw new AppError(
+        `第 ${op.fromChapterOrder}–${op.toChapterOrder} 章大纲在生成方案后已变化，请重新生成方案后再应用。`,
+        409,
+      );
+    }
+
+    const now = new Date().toISOString();
+    if (op.chapters.length === rangeChapters.length) {
+      // Preserve existing planId, chapterOrder, chapterId, beatKey, plannedCharacterIds, and payoffRefs in place
+      // (keeps outline-bound slots and existing links intact).
+      for (let idx = 0; idx < rangeChapters.length; idx += 1) {
+        const existing = rangeChapters[idx];
+        const draft = op.chapters[idx];
+        existing.title = draft.title.trim();
+        existing.summary = draft.summary.trim();
+        if (draft.purpose !== undefined) existing.purpose = draft.purpose.trim() || null;
+        if (draft.taskSheet !== undefined) existing.taskSheet = draft.taskSheet.trim() || null;
+        if (draft.mustAvoid !== undefined) existing.mustAvoid = draft.mustAvoid.trim() || null;
+        existing.updatedAt = now;
+      }
+    } else {
+      const firstIndex = volume.chapters.findIndex(ch => ch.id === rangeChapters[0].id);
+      const removeIds = new Set(rangeChapters.map(ch => ch.id));
+      const retained = volume.chapters.filter(ch => !removeIds.has(ch.id));
+      const replacement = op.chapters.map((draft, idx) =>
+        buildNewChapterPlan({
+          volumeId: volume.id,
+          chapterOrder: op.fromChapterOrder + idx,
+          title: draft.title,
+          summary: draft.summary,
+          purpose: draft.purpose,
+          taskSheet: draft.taskSheet,
+          mustAvoid: draft.mustAvoid,
+        }),
+      );
+
+      const insertAt = Math.min(Math.max(0, firstIndex), retained.length);
+      retained.splice(insertAt, 0, ...replacement);
+      volume.chapters = retained;
+      renumberUnwrittenTail(snapshot, maxWrittenOrder);
+    }
+  }
+
+  // 2. Apply single unwritten chapter insert / remove operations (removals sorted descending so indices stay stable).
+  const orderedStructureOps = [
+    ...structureOps.filter(op => op.action === "remove").sort((a, b) => b.chapterOrder - a.chapterOrder),
+    ...structureOps.filter(op => op.action === "insert").sort((a, b) => a.chapterOrder - b.chapterOrder),
+  ];
+
+  for (const op of orderedStructureOps) {
     const volume = snapshot.volumes.find(v => v.id === op.volumeId);
     if (!volume) {
       throw new AppError(`找不到第 ${op.volumeOrder} 卷，无法调整章节结构。`, 409);
@@ -139,61 +214,18 @@ export async function applyOutlineStructureAndRangeOps(
     }
   }
 
-  // 2. Apply contiguous unwritten range replans
-  for (const op of rangeOps) {
-    const volume = snapshot.volumes.find(v => v.id === op.volumeId);
-    if (!volume) {
-      throw new AppError(`找不到第 ${op.volumeOrder} 卷，无法重排大纲。`, 409);
-    }
-    if (op.fromChapterOrder <= maxWrittenOrder || op.toChapterOrder < op.fromChapterOrder) {
-      throw new AppError(
-        `重排范围第 ${op.fromChapterOrder}–${op.toChapterOrder} 章包含已写正文保护区（前 ${maxWrittenOrder} 章），仅允许重排未写章节范围。`,
-        409,
-      );
-    }
-
-    const rangeChapters = volume.chapters
-      .filter(ch => ch.chapterOrder >= op.fromChapterOrder && ch.chapterOrder <= op.toChapterOrder)
-      .sort((a, b) => a.chapterOrder - b.chapterOrder);
-
-    if (rangeChapters.length === 0) {
-      throw new AppError(`第 ${op.volumeOrder} 卷中未找到第 ${op.fromChapterOrder}–${op.toChapterOrder} 章规划，请刷新后重试。`, 409);
-    }
-    if (rangeChapters.some(ch => writtenOrders.has(ch.chapterOrder))) {
-      throw new AppError("目标重排范围内存在已写正文，受保护无法覆盖。", 409);
-    }
-
-    const currentBefore = formatOutlineRangeBeforeSummary(rangeChapters);
-    if (currentBefore.trim() !== op.before.trim()) {
-      throw new AppError(
-        `第 ${op.fromChapterOrder}–${op.toChapterOrder} 章大纲在生成方案后已变化，请重新生成方案后再应用。`,
-        409,
-      );
-    }
-
-    const firstIndex = volume.chapters.findIndex(ch => ch.id === rangeChapters[0].id);
-    const removeIds = new Set(rangeChapters.map(ch => ch.id));
-    const retained = volume.chapters.filter(ch => !removeIds.has(ch.id));
-    const replacement = op.chapters.map((draft, idx) =>
-      buildNewChapterPlan({
-        volumeId: volume.id,
-        chapterOrder: op.fromChapterOrder + idx,
-        title: draft.title,
-        summary: draft.summary,
-        purpose: draft.purpose,
-        taskSheet: draft.taskSheet,
-        mustAvoid: draft.mustAvoid,
-      }),
-    );
-
-    const insertAt = Math.min(Math.max(0, firstIndex), retained.length);
-    retained.splice(insertAt, 0, ...replacement);
-    volume.chapters = retained;
-    renumberUnwrittenTail(snapshot, maxWrittenOrder);
-  }
-
   const normalized = normalizeVolumeWorkspaceDocument(novelId, snapshot);
-  await assertOutlineWorkspaceWrite(tx, novelId, normalized);
+  try {
+    await assertOutlineWorkspaceWrite(tx, novelId, normalized);
+  } catch (error) {
+    if (error instanceof OutlineOpenBookError && error.code === "OUTLINE_PRESERVED_FIELD") {
+      throw new AppError(
+        "本书由独立大纲开书并受保留章节槽位保护，当前改动触碰了已锁定章号或保留字段。请改用不增减章数的同章数重排、单章大纲微调，或在独立大纲页调整保留策略。",
+        409,
+      );
+    }
+    throw error;
+  }
   snapshot.derivedOutline = normalized.derivedOutline;
   snapshot.derivedStructuredOutline = normalized.derivedStructuredOutline;
 
@@ -205,7 +237,17 @@ export async function applyOutlineStructureAndRangeOps(
     throw new AppError("分卷规划版本在保存时发生变化，请刷新后重试。", 409);
   }
 
-  await persistActiveVolumeWorkspace(tx, novelId, normalized, version.id);
+  try {
+    await persistActiveVolumeWorkspace(tx, novelId, normalized, version.id);
+  } catch (error) {
+    if (error instanceof OutlineOpenBookError && error.code === "OUTLINE_PRESERVED_FIELD") {
+      throw new AppError(
+        "本书由独立大纲开书并受保留章节槽位保护，当前改动触碰了已锁定章号或保留字段。请改用不增减章数的同章数重排、单章大纲微调，或在独立大纲页调整保留策略。",
+        409,
+      );
+    }
+    throw error;
+  }
 
   await tx.novel.updateMany({
     where: { id: novelId, OR: [{ outline: null }, { outline: original.derivedOutline }] },

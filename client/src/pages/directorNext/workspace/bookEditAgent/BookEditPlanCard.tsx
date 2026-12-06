@@ -297,10 +297,12 @@ export function BookEditPlanCard({
                             </p>
                           ) : null}
                           <div className="space-y-0.5 text-foreground">
-                            <p>
-                              <span className="text-muted-foreground">{uiI18n.t("bookEditFieldStatus", { ns: "directorNext" })}</span>
-                              {uiI18n.t(`bookEditPayoffStatus_${op.currentStatus}`, { ns: "directorNext", defaultValue: op.currentStatus })}
-                            </p>
+                            {op.currentStatus ? (
+                              <p>
+                                <span className="text-muted-foreground">{uiI18n.t("bookEditFieldStatus", { ns: "directorNext" })}</span>
+                                {uiI18n.t(`bookEditPayoffStatus_${op.currentStatus}`, { ns: "directorNext", defaultValue: op.currentStatus })}
+                              </p>
+                            ) : null}
                             {op.targetStartChapterOrder || op.targetEndChapterOrder ? (
                               <p>
                                 <span className="text-muted-foreground">{uiI18n.t("bookEditFieldPayoffWindow", { ns: "directorNext" })}</span>
@@ -323,10 +325,12 @@ export function BookEditPlanCard({
                             </p>
                           ) : null}
                           <div className="space-y-0.5 text-foreground">
-                            <p>
-                              <span className="text-muted-foreground">{uiI18n.t("bookEditFieldStatus", { ns: "directorNext" })}</span>
-                              {uiI18n.t(`bookEditResourceStatus_${op.status}`, { ns: "directorNext", defaultValue: op.status })}
-                            </p>
+                            {op.status ? (
+                              <p>
+                                <span className="text-muted-foreground">{uiI18n.t("bookEditFieldStatus", { ns: "directorNext" })}</span>
+                                {uiI18n.t(`bookEditResourceStatus_${op.status}`, { ns: "directorNext", defaultValue: op.status })}
+                              </p>
+                            ) : null}
                             {op.holderCharacterName ? (
                               <p><span className="text-muted-foreground">{uiI18n.t("bookEditFieldHolder", { ns: "directorNext" })}</span>{op.holderCharacterName}</p>
                             ) : null}

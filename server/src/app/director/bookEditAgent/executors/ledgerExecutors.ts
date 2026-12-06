@@ -86,9 +86,9 @@ export async function applyPayoffLedgerOps(
         where: { id: existing.id, novelId, updatedAt: existing.updatedAt },
         data: {
           title: op.title.trim() || existing.title,
-          summary: op.summary.trim() || existing.summary,
-          scopeType: op.scopeType,
-          currentStatus: op.currentStatus,
+          ...(op.summary.trim() ? { summary: op.summary.trim() } : {}),
+          ...(op.scopeType !== undefined ? { scopeType: op.scopeType } : {}),
+          ...(op.currentStatus !== undefined ? { currentStatus: op.currentStatus } : {}),
           ...(op.targetStartChapterOrder !== undefined ? { targetStartChapterOrder: op.targetStartChapterOrder } : {}),
           ...(op.targetEndChapterOrder !== undefined ? { targetEndChapterOrder: op.targetEndChapterOrder } : {}),
           ...(op.statusReason !== undefined ? { statusReason: op.statusReason.trim() || null } : {}),
@@ -101,19 +101,32 @@ export async function applyPayoffLedgerOps(
       const title = op.title.trim();
       const duplicate = await tx.payoffLedgerItem.findFirst({
         where: { novelId, title },
-        select: { id: true },
       });
       if (duplicate) {
-        throw new AppError(`伏笔台账中已存在「${title}」，无需重复新增。`, 409);
+        const updated = await tx.payoffLedgerItem.updateMany({
+          where: { id: duplicate.id, novelId, updatedAt: duplicate.updatedAt },
+          data: {
+            ...(op.summary.trim() ? { summary: op.summary.trim() } : {}),
+            ...(op.scopeType !== undefined ? { scopeType: op.scopeType } : {}),
+            ...(op.currentStatus !== undefined ? { currentStatus: op.currentStatus } : {}),
+            ...(op.targetStartChapterOrder !== undefined ? { targetStartChapterOrder: op.targetStartChapterOrder } : {}),
+            ...(op.targetEndChapterOrder !== undefined ? { targetEndChapterOrder: op.targetEndChapterOrder } : {}),
+            ...(op.statusReason !== undefined ? { statusReason: op.statusReason.trim() || null } : {}),
+          },
+        });
+        if (updated.count !== 1) {
+          throw new AppError(`伏笔记录「${duplicate.title}」保存冲突，请重试。`, 409);
+        }
+        continue;
       }
       await tx.payoffLedgerItem.create({
         data: {
           novelId,
           ledgerKey: `book_edit_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
           title,
-          summary: op.summary.trim(),
-          scopeType: op.scopeType,
-          currentStatus: op.currentStatus,
+          summary: op.summary.trim() || title,
+          scopeType: op.scopeType ?? "book",
+          currentStatus: op.currentStatus ?? "setup",
           targetStartChapterOrder: op.targetStartChapterOrder ?? null,
           targetEndChapterOrder: op.targetEndChapterOrder ?? null,
           statusReason: op.statusReason?.trim() || null,
@@ -167,10 +180,10 @@ export async function applyResourceLedgerOps(
         where: { id: existing.id, novelId, updatedAt: existing.updatedAt },
         data: {
           name: op.name.trim() || existing.name,
-          summary: op.summary.trim() || existing.summary,
-          resourceType: op.resourceType,
-          narrativeFunction: op.narrativeFunction,
-          status: op.status,
+          ...(op.summary.trim() ? { summary: op.summary.trim() } : {}),
+          ...(op.resourceType !== undefined ? { resourceType: op.resourceType } : {}),
+          ...(op.narrativeFunction !== undefined ? { narrativeFunction: op.narrativeFunction } : {}),
+          ...(op.status !== undefined ? { status: op.status } : {}),
           ...(resolvedHolderId !== undefined
             ? {
               holderCharacterId: resolvedHolderId,
@@ -189,25 +202,45 @@ export async function applyResourceLedgerOps(
       const name = op.name.trim();
       const duplicate = await tx.characterResourceLedgerItem.findFirst({
         where: { novelId, name },
-        select: { id: true },
       });
       if (duplicate) {
-        throw new AppError(`道具/资源台账中已存在「${name}」，无需重复新增。`, 409);
+        const updated = await tx.characterResourceLedgerItem.updateMany({
+          where: { id: duplicate.id, novelId, updatedAt: duplicate.updatedAt },
+          data: {
+            ...(op.summary.trim() ? { summary: op.summary.trim() } : {}),
+            ...(op.resourceType !== undefined ? { resourceType: op.resourceType } : {}),
+            ...(op.narrativeFunction !== undefined ? { narrativeFunction: op.narrativeFunction } : {}),
+            ...(op.status !== undefined ? { status: op.status } : {}),
+            ...(resolvedHolderId !== undefined
+              ? {
+                holderCharacterId: resolvedHolderId,
+                holderCharacterName: resolvedHolderName ?? null,
+                ...(resolvedHolderId ? { ownerType: "character", ownerCharacterId: resolvedHolderId, ownerName: resolvedHolderName ?? null } : {}),
+              }
+              : {}),
+            ...(op.readerKnows !== undefined ? { readerKnows: op.readerKnows } : {}),
+            ...(op.holderKnows !== undefined ? { holderKnows: op.holderKnows } : {}),
+          },
+        });
+        if (updated.count !== 1) {
+          throw new AppError(`道具/资源「${duplicate.name}」保存冲突，请重试。`, 409);
+        }
+        continue;
       }
       await tx.characterResourceLedgerItem.create({
         data: {
           novelId,
           resourceKey: `book_edit_res_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
           name,
-          summary: op.summary.trim(),
-          resourceType: op.resourceType,
-          narrativeFunction: op.narrativeFunction,
+          summary: op.summary.trim() || name,
+          resourceType: op.resourceType ?? "clue",
+          narrativeFunction: op.narrativeFunction ?? "clue",
           ownerType: resolvedHolderId ? "character" : "unknown",
           ownerCharacterId: resolvedHolderId ?? null,
           ownerName: resolvedHolderName ?? null,
           holderCharacterId: resolvedHolderId ?? null,
           holderCharacterName: resolvedHolderName ?? null,
-          status: op.status,
+          status: op.status ?? "available",
           readerKnows: op.readerKnows ?? true,
           holderKnows: op.holderKnows ?? true,
           knownByCharacterIdsJson: JSON.stringify(resolvedHolderId ? [resolvedHolderId] : []),

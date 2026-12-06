@@ -997,3 +997,96 @@ test("bookEditAgentOutputSchema serializes to JSON Schema and accepts null optio
   assert.equal(plan.operations[0].toChapterOrder, 3);
   assert.equal(plan.operations[0].chapters[0].purpose, "");
 });
+
+test("ledger updates preserve omitted enum fields and outline-bound novels guard slot-shifting structure ops", () => {
+  const snapshot = sampleSnapshot();
+  snapshot.hasOutlineBinding = true;
+  snapshot.totalPayoffCount = 40;
+  snapshot.chapterPlans.push({
+    planId: "plan-3",
+    volumeId: "vol-1",
+    chapterOrder: 3,
+    hasWrittenProse: false,
+    linkedChapterId: "ch-3",
+    fields: { title: "夜探仓场", summary: "旧摘要", purpose: "", taskSheet: "", mustAvoid: "" },
+  });
+
+  const snapshotText = renderBookEditSnapshotText(snapshot);
+  assert.match(snapshotText, /槽位保护/);
+  assert.match(snapshotText, /共 40 条/);
+
+  const parsed = bookEditAgentOutputSchema.parse({
+    replyText: "更新台账说明并同章数重排第 2–3 章。",
+    planSummary: "保护性更新",
+    operations: [
+      {
+        targetType: "payoff_ledger",
+        action: "update",
+        ledgerId: "pay-1",
+        title: "半张旧粮票",
+        summary: "仅补充线索细节，不改状态与作用域",
+        reason: "补充说明",
+      },
+      {
+        targetType: "resource_ledger",
+        action: "update",
+        resourceId: "res-1",
+        name: "半张粮票",
+        summary: "仅补充线索细节，不改状态与类型",
+        reason: "补充说明",
+      },
+      {
+        // Must be dropped on outline-bound novel
+        targetType: "chapter_plan_structure",
+        action: "insert",
+        volumeId: "vol-1",
+        chapterOrder: 4,
+        title: "新增章节",
+        summary: "测试拦截",
+        reason: "受槽位保护",
+      },
+      {
+        // Count-changing replan (2 -> 1) must be dropped on outline-bound novel
+        targetType: "outline_range_replan",
+        volumeId: "vol-1",
+        fromChapterOrder: 2,
+        toChapterOrder: 3,
+        chapters: [{ title: "合二为一", summary: "缩减章数" }],
+        reason: "测试拦截",
+      },
+      {
+        // Same-count replan (2 -> 2) is allowed in place on outline-bound novel
+        targetType: "outline_range_replan",
+        volumeId: "vol-1",
+        fromChapterOrder: 2,
+        toChapterOrder: 3,
+        chapters: [
+          { title: "旧账暗流·新", summary: "新摘要一" },
+          { title: "夜探仓场·新", summary: "新摘要二" },
+        ],
+        reason: "同章数就地重排",
+      },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [],
+  });
+
+  const plan = resolveRawOutputToBookEditPlan(parsed, snapshot, "turn-guards");
+  assert.ok(plan);
+  assert.equal(plan.operations.length, 3);
+
+  const payoffOp = plan.operations[0];
+  assert.equal(payoffOp.targetType, "payoff_ledger");
+  assert.equal(payoffOp.scopeType, undefined);
+  assert.equal(payoffOp.currentStatus, undefined);
+
+  const resourceOp = plan.operations[1];
+  assert.equal(resourceOp.targetType, "resource_ledger");
+  assert.equal(resourceOp.resourceType, undefined);
+  assert.equal(resourceOp.narrativeFunction, undefined);
+  assert.equal(resourceOp.status, undefined);
+
+  const replanOp = plan.operations[2];
+  assert.equal(replanOp.targetType, "outline_range_replan");
+  assert.equal(replanOp.chapters.length, 2);
+});
