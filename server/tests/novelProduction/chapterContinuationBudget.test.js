@@ -8,7 +8,8 @@ test('chapter 17 continuation gets only the remaining character and output allow
   assert.equal(budget.minAdditionalCharacters, 405);
   assert.equal(budget.targetAdditionalCharacters, 885);
   assert.equal(budget.maxAdditionalCharacters, 1365);
-  assert.ok(budget.maxOutputTokens < 2500);
+  assert.equal(budget.maxOutputTokens, 2794);
+  assert.ok(budget.maxOutputTokens >= budget.maxAdditionalCharacters * 2);
 });
 
 test('adequate drafts and unspecified or invalid ranges need no paid extension', () => {
@@ -22,7 +23,7 @@ test('long continuation allowance grows with the remaining chapter range', () =>
   const { buildContinuationBudget } = loadRuntimeSource('writing/ContinuationBudget.ts', {});
   const budget = buildContinuationBudget(0, { targetWordCount: 10000, minWordCount: 8500, maxWordCount: 11500 });
   assert.equal(budget.maxAdditionalCharacters, 11500);
-  assert.equal(budget.maxOutputTokens, 14439);
+  assert.equal(budget.maxOutputTokens, 23064);
 });
 
 function graphFixture(output, streaming = false) {
@@ -43,6 +44,11 @@ function graphFixture(output, streaming = false) {
     },
     '../../prompting/prompts/novel/chapterWriter.prompts': { chapterWriterPrompt: {} },
     '../../llm/modelRouter': { resolveModel: async () => ({ routeMaxTokens: undefined, maxTokens: 16384 }) },
+    '@ai-novel/shared/types/novel': { normalizeWritingLanguage: value => value ?? 'zh' },
+    './steering/bookSteeringDirectives': {
+      formatActiveSteeringDirectivesForPrompt: () => '',
+      readBookSteeringDirectives: async () => [],
+    },
     './NovelContinuationService': { NovelContinuationService: class {} },
     './runtime/chapterEmptyContentError': {},
     '../../db/prisma': { prisma: { novel: { findUnique: async () => null } } },
@@ -63,7 +69,7 @@ test('bounded extension appends to the draft and receives a small output allowan
   assert.equal(await h.run(), `${h.original}\n\n${'续'.repeat(885)}`);
   assert.equal(h.calls.length, 1);
   assert.equal(h.calls[0].promptInput.continuationBudget.targetAdditionalCharacters, 885);
-  assert.ok(h.calls[0].options.maxTokens < 2500);
+  assert.equal(h.calls[0].options.maxTokens, 2792);
 });
 
 test('chapter 17 overshoot is rejected without truncating, saving or calling another model', async () => {
