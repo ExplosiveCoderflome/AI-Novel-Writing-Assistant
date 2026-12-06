@@ -34,7 +34,7 @@
 
 ## Reference Injection
 
-单角色格优先注入完整三视图。多人同框格优先注入每个角色的面部裁切图，降低参考图噪声。若对应表情稿已生成，再追加该角色当前 `expression` 的表情裁切图。
+单角色格从三视图右侧全身区域裁出正面单视图（整图宽度的 1/3 至 5/9）。多人同框格优先注入每个角色的面部裁切图，降低参考图噪声。若对应表情稿已生成，再追加该角色当前 `expression` 的表情裁切图。完整三视图仍用于角色设计与三视图微调，不直接作为分格画面的构图模板。
 
 参考图裁切是派生缓存：源图更新后，裁切文件按修改时间自动刷新。派生文件不进入数据库正文，只通过角色图片服务解析磁盘路径并交给图片 provider 以 multipart 方式上传。
 
@@ -69,17 +69,15 @@
 
 ## Sprite Sheet Reference
 
-格子图生图时，**每个出场角色**会按本格 `characterRefs[i]` 把以下素材现场合成一张横向雪碧图：
+分格生图先收集角色单视图或面部、选中的服装、道具、表情与场景素材。原始文件与 `{ kind, label, url }` 元数据必须一一对应，确认框排除的素材在图像处理前移除。
 
-```
-[三视图] | [当前服装] | [道具 1] | [道具 2] | ...
-```
+`ComicSpriteSheetService` 将保留素材等比缩放到同一张白底参考图中，画布尺寸使用本次最终选择的生图尺寸（包括确认框的尺寸覆盖）。单角色三视图只取正面全身区域，不添加角色名、资产名、占位文字或 SVG 标签；名称只保留在确认框与 `imageData.referenceImages` 元数据中。否则编辑模型会把参考图上的文字与多视角布局当作待保留内容。
 
-由 `ComicSpriteSheetService` 用 sharp 拼接，最多 5 列；每列底部带 SVG 标签（角色名/资产名）。生成临时 PNG 后传给图像 provider 作为 `refImagePaths`，生图完成后立即清理。
+一次调用只向 provider 传一张合成参考图，让只读取 `refImagePaths[0]` 的通道也能接收所有保留素材。不能先按角色生成多张参考图再依赖 provider 自动合并，也不能在合成后按元数据索引排除图片。全部素材被排除时使用纯提示词模式。合成文件只存临时目录，成功与失败路径都必须清理。
 
-雪碧图的设计意图：把"该角色当前应该长什么样、穿什么、拿什么"打包成单一参考图，比给图像模型传 3-4 张独立参考图更稳——模型不需要自己理解"这张是身体、这张是武器"的对应关系。
+单张参考文件损坏或无法解码时，合成会跳过该素材、用其余可读素材继续生图，并只把实际合成的素材写入 `imageData.referenceImages`；只有全部素材都不可读时才退回纯提示词模式。参考素材来自用户上传和派生裁切，损坏不应让整格生图返回错误。
 
-雪碧图本身不持久化，但其组成的素材元数据会写入 `imageData.referenceImages: PanelReferenceImageMeta[]`（`{ kind, label, url }`），供前端格子图弹窗溯源展示。
+这层处理保证传入模型的像素与画幅符合约定，不保证第三方编辑模型一定遵守请求尺寸或只绘制一个角色；真实模型输出仍需使用对应 provider 验收。不要把图像通道的输出偏差伪装成项目配置错误。
 
 ## Visual Anchor Editor
 
@@ -109,14 +107,14 @@
 - 如果多人同框继续使用整张三视图，模型容易混淆角色面部和服装细节；应使用面部裁切图。
 - 如果 `characterRefs` 回退为字符串数组，系统会兼容读取，并按 `default + neutral` 处理，但新脚本应输出对象结构。
 - 如果 `appearance` 含大量与期望脸型矛盾的人设词（"锐利如刀刻""三角眼"）且用户只在 `appearance` 末尾追加"圆脸"，模型仍会被前置/数量更多的锐利词主导。应使用 `faceShapeOverride` 字段，或调用 AI 协助重写做矛盾消除。
-- 如果 `characterRefs[].props` 引用了不存在的资产名，雪碧图合成会跳过该道具，prompt 中只保留文字"持有 X"，不阻断生图。
+- 如果 `characterRefs[].props` 引用了不存在的资产名，参考素材收集会跳过该道具，prompt 中只保留文字"持有 X"，不阻断生图。
 
 ## Related Modules
 
 - `server/src/prompting/prompts/comic/comic.prompts.ts`：分镜 schema、AI 重写 prompt
 - `server/src/services/comic/ComicCharacterImageService.ts`：三视图/表情稿，外貌锚点抽取
 - `server/src/services/comic/ComicCharacterAssetService.ts`：用户资产 CRUD + 生图 + 上传
-- `server/src/services/comic/ComicSpriteSheetService.ts`：雪碧图合成
+- `server/src/services/comic/ComicSpriteSheetService.ts`：模型参考图裁剪与画幅合成
 - `server/src/services/comic/ComicPanelImageService.ts`：生格子图参考图组装 + 素材元数据记录
 - `server/src/services/comic/ComicProjectService.ts`：`updateCharacterVisualAnchor` / `rewriteCharacterVisualAnchor`
 - `server/src/services/comic/comicStylePrompt.ts`：统一画风关键词来源（避免多处硬编码韩漫）

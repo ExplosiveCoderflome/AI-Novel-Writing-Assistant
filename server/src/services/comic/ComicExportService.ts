@@ -10,6 +10,7 @@
 import fs from "fs/promises";
 import path from "path";
 import sharp from "sharp";
+import archiver from "archiver";
 import { prisma } from "../../db/prisma";
 import { AppError } from "../../middleware/errorHandler";
 import { resolveGeneratedImagesRoot } from "../../runtime/appPaths";
@@ -158,7 +159,7 @@ export class ComicExportService {
 
       const artifacts: ExportArtifact[] = [];
 
-      const maxHeight = spec.sliceMaxHeight ?? 0;
+      const maxHeight = spec.sliceMaxHeight ?? (format === "sliced" ? 16000 : 0);
       if (format === "sliced" && maxHeight > 0 && totalHeight > maxHeight) {
         // 切片：先输出完整长图到内存，再按高度切割
         const longBuffer = await applyQuality(longImageBase).toBuffer();
@@ -208,6 +209,23 @@ export class ComicExportService {
       orderBy: { createdAt: "desc" },
       take: 50,
     });
+  }
+
+  /** Stream slices as one download; browsers may block multiple automatic file downloads. */
+  async openArtifactArchive(jobId: string) {
+    const job = await this.getExportJob(jobId);
+    if (!job || job.status !== "done") return null;
+    const artifacts = JSON.parse(job.artifacts ?? "[]") as ExportArtifact[];
+    if (!artifacts.length) return null;
+    const files = artifacts.map((artifact) => {
+      const filename = path.basename(artifact.url);
+      return { filename, filePath: path.join(exportJobDir(jobId), filename) };
+    });
+    // Fail before sending download headers if a saved artifact has gone missing.
+    await Promise.all(files.map((file) => fs.access(file.filePath)));
+    const archive = archiver("zip", { store: true });
+    for (const file of files) archive.file(file.filePath, { name: file.filename });
+    return archive;
   }
 
   /** 读取导出产物文件供 HTTP 流式响应 */

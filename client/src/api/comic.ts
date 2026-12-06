@@ -1,5 +1,5 @@
 import type { ApiResponse } from "@ai-novel/shared/types/api";
-import { assetUrl } from "@/lib/constants";
+import { versionedAssetUrl } from "@/lib/constants";
 import { apiClient } from "./client";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -238,16 +238,16 @@ export interface GenerateCharacterSheetOptions {
   appearanceOverride?: string;
 }
 
-export function characterSheetImageUrl(charId: string): string {
-  return assetUrl(`/api/comic/character-images/${charId}/sheet`);
+export function characterSheetImageUrl(charId: string, version?: string | number): string {
+  return versionedAssetUrl(`/api/comic/character-images/${charId}/sheet`, version);
 }
 
-export function characterExpressionImageUrl(charId: string): string {
-  return assetUrl(`/api/comic/character-images/${charId}/expressions`);
+export function characterExpressionImageUrl(charId: string, version?: string | number): string {
+  return versionedAssetUrl(`/api/comic/character-images/${charId}/expressions`, version);
 }
 
-export function characterFaceImageUrl(charId: string): string {
-  return assetUrl(`/api/comic/character-images/${charId}/face`);
+export function characterFaceImageUrl(charId: string, version?: string | number): string {
+  return versionedAssetUrl(`/api/comic/character-images/${charId}/face`, version);
 }
 
 export async function generateCharacterSheet(
@@ -389,12 +389,12 @@ export async function generatePanelImage(
   return res.data.data!;
 }
 
-export function panelImageUrl(panelId: string): string {
-  return assetUrl(`/api/comic/panel-images/${panelId}/panel`);
+export function panelImageUrl(panelId: string, version?: string | number): string {
+  return versionedAssetUrl(`/api/comic/panel-images/${panelId}/panel`, version);
 }
 
-export function panelLetteredImageUrl(panelId: string): string {
-  return assetUrl(`/api/comic/panel-images/${panelId}/lettered`);
+export function panelLetteredImageUrl(panelId: string, version?: string | number): string {
+  return versionedAssetUrl(`/api/comic/panel-images/${panelId}/lettered`, version);
 }
 
 // ─── Bubble lettering ─────────────────────────────────────────────────────────
@@ -418,6 +418,15 @@ export async function exportComicEpisode(
 ): Promise<{ jobId: string; artifacts: Array<{ index?: number; url: string; width: number; height: number }> }> {
   const res = await apiClient.post(`/comic/episodes/${episodeId}/export`, payload ?? {});
   return (res.data as ApiResponse<unknown>).data as ReturnType<typeof exportComicEpisode> extends Promise<infer T> ? T : never;
+}
+
+export async function downloadComicExport(result: Awaited<ReturnType<typeof exportComicEpisode>>): Promise<{ blob: Blob; fileName: string }> {
+  const first = result.artifacts[0];
+  if (!first) throw new Error("Export contains no files.");
+  const multiple = result.artifacts.length > 1;
+  const url = multiple ? `/comic/export-jobs/${result.jobId}/archive` : first.url.replace(/^\/api\//, "/");
+  const response = await apiClient.get<Blob>(url, { responseType: "blob" });
+  return { blob: response.data, fileName: multiple ? `comic-${result.jobId}.zip` : first.url.split("/").pop()! };
 }
 
 export async function listExportJobs(projectId: string): Promise<ComicExportJob[]> {
@@ -626,8 +635,8 @@ export async function uploadCharacterAssetImage(assetId: string, file: File): Pr
   return res.data.data!;
 }
 
-export function characterAssetImageUrl(assetId: string): string {
-  return assetUrl(`/api/comic/character-assets/${assetId}/image`);
+export function characterAssetImageUrl(assetId: string, version?: string | number): string {
+  return versionedAssetUrl(`/api/comic/character-assets/${assetId}/image`, version);
 }
 
 /** 更新角色性别（所有生图链路的 GENDER LOCK 来源） */
@@ -779,6 +788,6 @@ export async function uploadComicSceneImage(sceneId: string, file: File): Promis
   return res.data.data!;
 }
 
-export function comicSceneImageUrl(sceneId: string): string {
-  return assetUrl(`/api/comic/scenes/${sceneId}/image`);
+export function comicSceneImageUrl(sceneId: string, version?: string | number): string {
+  return versionedAssetUrl(`/api/comic/scenes/${sceneId}/image`, version);
 }

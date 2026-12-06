@@ -116,6 +116,14 @@ export function assetUrl(path: string, apiBaseUrl: string = API_BASE_URL): strin
   return `${apiBaseUrl.replace(/\/api\/?$/, "").replace(/\/$/, "")}${path}`;
 }
 
+/** Current generated images need a new src after regeneration, including in desktop file pages. */
+export function versionedAssetUrl(path: string, version?: string | number, apiBaseUrl: string = API_BASE_URL): string {
+  const resolved = path.startsWith("/api/") ? assetUrl(path, apiBaseUrl) : path;
+  const [base, hash] = resolved.split("#", 2);
+  const separator = base.includes("?") ? "&" : "?";
+  return `${base}${separator}v=${encodeURIComponent(String(version ?? "current"))}${hash === undefined ? "" : `#${hash}`}`;
+}
+
 const DEFAULT_API_TIMEOUT_MS = 10 * 60 * 1000;
 
 function parseApiTimeoutMs(rawValue: string | number | undefined): number {

@@ -85,7 +85,7 @@ function SceneList({
                     <MapPin className="h-4 w-4" />
                     {hasSheet && (
                       <img
-                        src={comicSceneImageUrl(scene.id)}
+                        src={comicSceneImageUrl(scene.id, sheet.generatedAt)}
                         alt={scene.name}
                         className="absolute inset-0 h-full w-full object-cover"
                         loading="lazy"
@@ -232,7 +232,7 @@ function SceneDetail({
           <div className="flex min-h-[180px] items-center justify-center overflow-hidden rounded-md border bg-muted/30">
             {hasSheet ? (
               <img
-                src={comicSceneImageUrl(scene.id)}
+                src={comicSceneImageUrl(scene.id, sheet.generatedAt)}
                 alt={scene.name}
                 className="max-h-[280px] w-full object-contain"
                 loading="lazy"

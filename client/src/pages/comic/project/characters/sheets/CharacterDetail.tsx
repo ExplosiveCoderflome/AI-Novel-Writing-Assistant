@@ -114,7 +114,7 @@ export function CharacterDetail({
           <div className="flex min-h-[360px] items-center justify-center bg-muted/30 p-4">
             {hasSheet ? (
               <img
-                src={characterSheetImageUrl(character.id)}
+                src={characterSheetImageUrl(character.id, sheetData.generatedAt ?? sheetData.version)}
                 alt={uiI18n.t("designSheet", {ns: "comicCharacters", name: uiTextValue((character.name), "template")})}
                 className="max-h-[520px] w-full rounded-md object-contain"
               />
@@ -172,7 +172,7 @@ export function CharacterDetail({
             {expressionData.status === "done" ? (
               <div className="overflow-hidden rounded-md border bg-muted">
                 <img
-                  src={characterExpressionImageUrl(character.id)}
+                  src={characterExpressionImageUrl(character.id, expressionData.generatedAt ?? expressionData.version)}
                   alt={uiI18n.t("expressionSheet3", {ns: "comicCharacters", name: uiTextValue((character.name), "template")})}
                   className="max-h-56 w-full object-contain"
                   loading="lazy"

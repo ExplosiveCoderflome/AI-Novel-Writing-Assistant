@@ -43,6 +43,7 @@ function parseImageData(
   raw: string | null | undefined,
 ): {
   status?: string;
+  version?: number;
   url?: string;
   prompt?: string;
   provider?: string;
@@ -280,7 +281,7 @@ function StripView({
               {imageData.status === "done" ? (
                 <>
                   <img
-                    src={panelImageUrl(panel.id)}
+                    src={panelImageUrl(panel.id, imageData.generatedAt ?? imageData.version)}
                     alt={uiI18n.t("panelOrderLabel", {ns: "comic", order: uiTextValue((panel.order), "template")})}
                     className="w-full object-cover"
                     loading={idx < 3 ? "eager" : "lazy"}
@@ -416,7 +417,7 @@ function PanelDetailDialog({
             {imageData.status === "done" ? (
               <div className="relative">
                 <img
-                  src={panelImageUrl(panel.id)}
+                  src={panelImageUrl(panel.id, imageData.generatedAt ?? imageData.version)}
                   alt={uiI18n.t("panelOrderLabel", {ns: "comic", order: uiTextValue((panel.order), "template")})}
                   className="mx-auto max-h-72 w-full rounded-md object-contain lg:max-h-none"
                 />
@@ -758,7 +759,7 @@ export function PanelsGridPanel({ projectId, provider }: { projectId: string; pr
                 {imageData.status === "done" ? (
                   <div className="relative">
                     <img
-                      src={panelImageUrl(panel.id)}
+                      src={panelImageUrl(panel.id, imageData.generatedAt ?? imageData.version)}
                       alt={uiI18n.t("panelOrderLabel", {ns: "comic", order: uiTextValue((panel.order), "template")})}
                       className="aspect-[2/3] w-full object-cover"
                       loading="lazy"

@@ -92,7 +92,7 @@ function AssetCard({
       <ImageGenerationConfirmDialog {...flow.dialogProps} />
       <GeneratedImageCard
         status={status}
-        imageUrl={status === "done" ? characterAssetImageUrl(asset.id) : undefined}
+        imageUrl={status === "done" ? characterAssetImageUrl(asset.id, imageData.generatedAt) : undefined}
         errorMessage={imageData.error}
         title={asset.name}
         subtitle={asset.description ?? undefined}

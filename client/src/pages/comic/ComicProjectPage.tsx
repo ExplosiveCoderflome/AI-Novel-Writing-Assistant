@@ -1,4 +1,4 @@
-import UiText from "@/components/i18n/LocalizedText";
+import { ExportPanel } from "./project/export/ExportPanel";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useState } from "react";
 import { useParams } from "react-router-dom";
@@ -6,7 +6,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
   ChevronDown,
-  Download,
   Loader2,
   Pencil,
   BookText,
@@ -18,11 +17,9 @@ import {
   Check,
 } from "lucide-react";
 import {
-  exportComicEpisode,
   getComicProject,
   listComicEpisodes,
   updateComicPreset,
-  type ComicEpisode,
 } from "@/api/comic";
 import { ComicImageGenerationNotice } from "@/pages/comic/ComicImageGenerationNotice";
 import { COMIC_FORMATS, COMIC_STYLES, comicSourceLabel, comicStatusLabel } from "./presentation/projectOptions";
@@ -42,50 +39,6 @@ import SelectControl from "@/components/common/SelectControl";
 function safeJsonParseProject(raw: string | null | undefined): { style?: string; format?: string; imageSize?: string } {
   if (!raw) return {};
   try { return JSON.parse(raw); } catch { return {}; }
-}
-
-function ExportPanel({ projectId, episodes }: { projectId: string; episodes: ComicEpisode[] }) {
-  useUiTranslation("comic");
-  const [selectedEpId, setSelectedEpId] = useState(episodes[0]?.id ?? "");
-  const exportMut = useMutation({
-    mutationFn: (episodeId: string) => exportComicEpisode(episodeId, { format: "long_image" }),
-    onSuccess: (result) => {
-      const artifact = result.artifacts[0];
-      if (artifact?.url) {
-        window.open(artifact.url, "_blank");
-      }
-      toast.success(uiI18n.t("presentation.exported", { ns: "comic" }));
-    },
-    onError: (e) => toast.error(String(e)),
-  });
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-2 items-end">
-        <div className="space-y-1">
-          <label className="text-sm font-medium">{uiI18n.t("selectEpisode", {ns: "comic"})}</label>
-          <SelectControl
-            className="rounded-md border bg-background px-3 py-2 text-sm"
-            value={selectedEpId}
-            onChange={(e) => setSelectedEpId(e.target.value)}
-          >
-            {episodes.map((ep) => (
-              <option key={ep.id} value={ep.id}><UiText namespace="comic" messageKey="episodeOptionLabel" values={{order: (ep.order), value2: (ep.title ? `《${ep.title}》` : ""), value3: (ep._count?.panels ?? 0)}} /></option>
-            ))}
-          </SelectControl>
-        </div>
-        <Button
-          type="button"
-          disabled={!selectedEpId || exportMut.isPending}
-          onClick={() => exportMut.mutate(selectedEpId)}
-        >
-          <Download className="h-4 w-4" />
-          {exportMut.isPending ? uiI18n.t("exportingStatus", {ns: "comic"}) : uiI18n.t("exportLongImage", {ns: "comic"})}
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground">{uiI18n.t("exportPrerequisiteHint", {ns: "comic"})}</p>
-    </div>
-  );
 }
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
@@ -377,7 +330,7 @@ export default function ComicProjectPage() {
 
         <TabsContent value="export" className="mt-4">
           {episodes.length > 0 ? (
-            <ExportPanel projectId={id!} episodes={episodes} />
+            <ExportPanel episodes={episodes} />
           ) : (
             <div className="py-12 text-center text-sm text-muted-foreground">{uiI18n.t("generateOutlineFirst", {ns: "comic"})}</div>
           )}
