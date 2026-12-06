@@ -223,6 +223,18 @@ export class BookEditAgentService {
         );
 
         const plan = resolveRawOutputToBookEditPlan(rawOutput, snapshot, input.requestId, inspectedSources);
+        if (rawOutput.operations.length > 0 && (!plan || plan.operations.length < rawOutput.operations.length)) {
+          console.warn(
+            "[book-edit-agent] some raw operations were filtered out:",
+            {
+              novelId,
+              turnId: input.requestId,
+              rawCount: rawOutput.operations.length,
+              resolvedCount: plan?.operations.length ?? 0,
+              rawTypes: rawOutput.operations.map(op => op.targetType),
+            },
+          );
+        }
         await this.db.$transaction(async tx => {
           await AgentConversationStore.complete(
             tx,

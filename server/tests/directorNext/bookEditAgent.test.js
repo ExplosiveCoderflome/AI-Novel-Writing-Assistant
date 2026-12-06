@@ -2,6 +2,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { getRegisteredPromptAsset } = require("../../dist/prompting/registry");
+const { toJSONSchema } = require("zod");
+const { bookEditAgentOutputSchema } = require("../../dist/prompting/prompts/novel/director/bookEditAgent.prompt");
 const {
   resolveRawOutputToBookEditPlan,
   renderBookEditSnapshotText,
@@ -950,4 +952,48 @@ test("resolveRawOutputToBookEditPlan enriches ledger edits and unwritten outline
   assert.equal(plan.operations[3].chapters.length, 2);
   assert.match(plan.operations[3].before, /第 2 章《旧账暗流》/);
   assert.match(plan.operations[3].before, /第 3 章《夜探仓场》/);
+});
+
+test("bookEditAgentOutputSchema serializes to JSON Schema and accepts null optional fields and fromChapter/toChapter aliases", () => {
+  const jsonSchema = toJSONSchema(bookEditAgentOutputSchema);
+  assert.ok(jsonSchema && typeof jsonSchema === "object");
+
+  const parsed = bookEditAgentOutputSchema.parse({
+    replyText: "已整理第 2–3 章重排方案。",
+    planSummary: "重排第 2–3 章",
+    operations: [
+      {
+        targetType: "outline_range_replan",
+        volumeId: null,
+        fromChapter: 2,
+        toChapter: 3,
+        chapters: [
+          { title: "暗巷交底", summary: "主角夜访脏街。", purpose: null, taskSheet: null, mustAvoid: null },
+          { title: "渡口换单", summary: "沈青暗中留号。", purpose: "形成暗盟", taskSheet: null, mustAvoid: null },
+        ],
+        reason: "按脏街暗盟主线重排",
+      },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [],
+  });
+
+  const snapshot = sampleSnapshot();
+  snapshot.chapterPlans.push({
+    planId: "plan-3",
+    volumeId: "vol-1",
+    chapterOrder: 3,
+    hasWrittenProse: false,
+    linkedChapterId: "ch-3",
+    fields: { title: "夜探仓场", summary: "旧摘要", purpose: "", taskSheet: "", mustAvoid: "" },
+  });
+
+  const plan = resolveRawOutputToBookEditPlan(parsed, snapshot, "turn-null-safe");
+  assert.ok(plan);
+  assert.equal(plan.operations.length, 1);
+  assert.equal(plan.operations[0].targetType, "outline_range_replan");
+  assert.equal(plan.operations[0].volumeId, "vol-1");
+  assert.equal(plan.operations[0].fromChapterOrder, 2);
+  assert.equal(plan.operations[0].toChapterOrder, 3);
+  assert.equal(plan.operations[0].chapters[0].purpose, "");
 });

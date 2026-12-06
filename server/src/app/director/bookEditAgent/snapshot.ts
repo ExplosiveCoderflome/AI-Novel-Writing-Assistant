@@ -210,6 +210,10 @@ export function formatCharacterRelationBeforeSummary(rel: {
   ].filter(Boolean).join("；");
 }
 
+function cleanStr(value: string | null | undefined): string {
+  return (value ?? "").trim();
+}
+
 function clip(value: string, maxLen: number): string {
   const trimmed = value.trim();
   if (trimmed.length <= maxLen) return trimmed;
@@ -793,19 +797,19 @@ export function resolveRawOutputToBookEditPlan(
           worldId: snapshot.world.id,
           worldName: snapshot.world.name,
           forceId: existing.id,
-          name: op.name.trim() || existing.name,
-          forceType: op.forceType.trim() || existing.type,
-          summary: op.summary.trim() || existing.summary,
-          baseOfPower: op.baseOfPower.trim() || existing.baseOfPower,
-          currentObjective: op.currentObjective.trim() || existing.currentObjective,
-          pressure: op.pressure.trim() || existing.pressure,
-          ...(op.leader?.trim() ? { leader: op.leader.trim() } : existing.leader ? { leader: existing.leader } : {}),
-          narrativeRole: op.narrativeRole.trim() || existing.narrativeRole,
+          name: cleanStr(op.name) || existing.name,
+          forceType: cleanStr(op.forceType) || existing.type,
+          summary: cleanStr(op.summary) || existing.summary,
+          baseOfPower: cleanStr(op.baseOfPower) || existing.baseOfPower,
+          currentObjective: cleanStr(op.currentObjective) || existing.currentObjective,
+          pressure: cleanStr(op.pressure) || existing.pressure,
+          ...(cleanStr(op.leader) ? { leader: cleanStr(op.leader) } : existing.leader ? { leader: existing.leader } : {}),
+          narrativeRole: cleanStr(op.narrativeRole) || existing.narrativeRole,
           before: beforeParts,
           reason: op.reason,
         });
       } else {
-        const name = op.name.trim();
+        const name = cleanStr(op.name);
         if (!name) continue;
         operations.push({
           id,
@@ -814,13 +818,13 @@ export function resolveRawOutputToBookEditPlan(
           worldId: snapshot.world.id,
           worldName: snapshot.world.name,
           name,
-          forceType: op.forceType.trim() || "势力",
-          summary: op.summary.trim(),
-          baseOfPower: op.baseOfPower.trim(),
-          currentObjective: op.currentObjective.trim(),
-          pressure: op.pressure.trim(),
-          ...(op.leader?.trim() ? { leader: op.leader.trim() } : {}),
-          narrativeRole: op.narrativeRole.trim(),
+          forceType: cleanStr(op.forceType) || "势力",
+          summary: cleanStr(op.summary),
+          baseOfPower: cleanStr(op.baseOfPower),
+          currentObjective: cleanStr(op.currentObjective),
+          pressure: cleanStr(op.pressure),
+          ...(cleanStr(op.leader) ? { leader: cleanStr(op.leader) } : {}),
+          narrativeRole: cleanStr(op.narrativeRole),
           reason: op.reason,
         });
       }
@@ -828,21 +832,21 @@ export function resolveRawOutputToBookEditPlan(
     }
 
     if (op.targetType === "character_create") {
-      const name = op.name.trim();
+      const name = cleanStr(op.name);
       if (!name) continue;
       if (snapshot.characters.some(c => c.name.trim() === name)) continue;
       operations.push({
         id,
         targetType: "character_create",
         name,
-        role: op.role.trim() || "配角",
-        storyFunction: op.storyFunction.trim(),
-        personality: op.personality.trim(),
-        background: op.background.trim(),
-        outerGoal: op.outerGoal.trim(),
-        currentGoal: op.currentGoal.trim(),
-        secret: op.secret.trim(),
-        voiceTexture: op.voiceTexture.trim(),
+        role: cleanStr(op.role) || "配角",
+        storyFunction: cleanStr(op.storyFunction),
+        personality: cleanStr(op.personality),
+        background: cleanStr(op.background),
+        outerGoal: cleanStr(op.outerGoal),
+        currentGoal: cleanStr(op.currentGoal),
+        secret: cleanStr(op.secret),
+        voiceTexture: cleanStr(op.voiceTexture),
         reason: op.reason,
       });
       continue;
@@ -872,12 +876,12 @@ export function resolveRawOutputToBookEditPlan(
         sourceCharacterName: existing ? existing.sourceCharacterName : sourceChar.name,
         targetCharacterId: existing ? existing.targetCharacterId : targetChar.id,
         targetCharacterName: existing ? existing.targetCharacterName : targetChar.name,
-        surfaceRelation: op.surfaceRelation.trim() || existing?.surfaceRelation || "关联人物",
-        hiddenTension: op.hiddenTension.trim() || existing?.hiddenTension || "",
-        conflictSource: op.conflictSource.trim() || existing?.conflictSource || "",
-        secretAsymmetry: op.secretAsymmetry.trim() || existing?.secretAsymmetry || "",
-        dynamicLabel: op.dynamicLabel.trim() || existing?.dynamicLabel || "",
-        nextTurnPoint: op.nextTurnPoint.trim() || existing?.nextTurnPoint || "",
+        surfaceRelation: cleanStr(op.surfaceRelation) || existing?.surfaceRelation || "关联人物",
+        hiddenTension: cleanStr(op.hiddenTension) || existing?.hiddenTension || "",
+        conflictSource: cleanStr(op.conflictSource) || existing?.conflictSource || "",
+        secretAsymmetry: cleanStr(op.secretAsymmetry) || existing?.secretAsymmetry || "",
+        dynamicLabel: cleanStr(op.dynamicLabel) || existing?.dynamicLabel || "",
+        nextTurnPoint: cleanStr(op.nextTurnPoint) || existing?.nextTurnPoint || "",
         ...(beforeParts ? { before: beforeParts } : {}),
         reason: op.reason,
       });
@@ -886,7 +890,7 @@ export function resolveRawOutputToBookEditPlan(
 
     if (op.targetType === "payoff_ledger") {
       const existingById = op.ledgerId ? payoffById.get(op.ledgerId) : undefined;
-      const existingByTitle = (snapshot.payoffs ?? []).find(item => item.title.trim() === op.title.trim());
+      const existingByTitle = (snapshot.payoffs ?? []).find(item => item.title.trim() === cleanStr(op.title));
       const existing = existingById ?? existingByTitle;
       const action: "add" | "update" = existing ? "update" : op.action;
       if (action === "update" && !existing) continue;
@@ -895,13 +899,13 @@ export function resolveRawOutputToBookEditPlan(
         targetType: "payoff_ledger",
         action,
         ...(existing ? { ledgerId: existing.id } : {}),
-        title: op.title.trim() || existing!.title,
-        summary: op.summary.trim() || existing?.summary || "",
+        title: cleanStr(op.title) || existing!.title,
+        summary: cleanStr(op.summary) || existing?.summary || "",
         scopeType: op.scopeType,
         currentStatus: op.currentStatus,
         ...(op.targetStartChapterOrder !== undefined ? { targetStartChapterOrder: op.targetStartChapterOrder } : {}),
         ...(op.targetEndChapterOrder !== undefined ? { targetEndChapterOrder: op.targetEndChapterOrder } : {}),
-        ...(op.statusReason !== undefined ? { statusReason: op.statusReason } : {}),
+        ...(op.statusReason != null ? { statusReason: cleanStr(op.statusReason) } : {}),
         ...(existing ? { before: formatPayoffLedgerBeforeSummary(existing) } : {}),
         reason: op.reason,
       });
@@ -910,7 +914,7 @@ export function resolveRawOutputToBookEditPlan(
 
     if (op.targetType === "resource_ledger") {
       const existingById = op.resourceId ? resourceById.get(op.resourceId) : undefined;
-      const existingByName = (snapshot.resources ?? []).find(item => item.name.trim() === op.name.trim());
+      const existingByName = (snapshot.resources ?? []).find(item => item.name.trim() === cleanStr(op.name));
       const existing = existingById ?? existingByName;
       const action: "add" | "update" = existing ? "update" : op.action;
       if (action === "update" && !existing) continue;
@@ -921,8 +925,8 @@ export function resolveRawOutputToBookEditPlan(
         targetType: "resource_ledger",
         action,
         ...(existing ? { resourceId: existing.id } : {}),
-        name: op.name.trim() || existing!.name,
-        summary: op.summary.trim() || existing?.summary || "",
+        name: cleanStr(op.name) || existing!.name,
+        summary: cleanStr(op.summary) || existing?.summary || "",
         resourceType: op.resourceType,
         narrativeFunction: op.narrativeFunction,
         status: op.status,
@@ -931,8 +935,8 @@ export function resolveRawOutputToBookEditPlan(
           : op.holderCharacterId === null
             ? { holderCharacterId: null, holderCharacterName: null }
             : {}),
-        ...(op.readerKnows !== undefined ? { readerKnows: op.readerKnows } : {}),
-        ...(op.holderKnows !== undefined ? { holderKnows: op.holderKnows } : {}),
+        ...(op.readerKnows != null ? { readerKnows: op.readerKnows } : {}),
+        ...(op.holderKnows != null ? { holderKnows: op.holderKnows } : {}),
         ...(existing ? { before: formatResourceLedgerBeforeSummary(existing) } : {}),
         reason: op.reason,
       });
@@ -944,15 +948,16 @@ export function resolveRawOutputToBookEditPlan(
         console.warn("[book-edit-agent] dropped chapter_plan_structure inside written range:", op.chapterOrder, "<=", maxWrittenOrder);
         continue;
       }
+      const rawVolumeId = cleanStr(op.volumeId);
       if (op.action === "remove") {
         const targetPlan = (op.planId ? planById.get(op.planId) : undefined)
-          ?? snapshot.chapterPlans.find(p => p.volumeId === op.volumeId && p.chapterOrder === op.chapterOrder)
+          ?? (rawVolumeId ? snapshot.chapterPlans.find(p => p.volumeId === rawVolumeId && p.chapterOrder === op.chapterOrder) : undefined)
           ?? snapshot.chapterPlans.find(p => p.chapterOrder === op.chapterOrder);
         if (!targetPlan || targetPlan.hasWrittenProse || targetPlan.chapterOrder <= maxWrittenOrder) {
           console.warn("[book-edit-agent] dropped chapter_plan_structure remove:", op.planId, op.chapterOrder);
           continue;
         }
-        const volume = volById.get(targetPlan.volumeId) ?? volById.get(op.volumeId);
+        const volume = volById.get(targetPlan.volumeId) ?? (rawVolumeId ? volById.get(rawVolumeId) : undefined);
         if (!volume) continue;
         operations.push({
           id,
@@ -962,7 +967,7 @@ export function resolveRawOutputToBookEditPlan(
           volumeOrder: volume.order,
           planId: targetPlan.planId,
           chapterOrder: targetPlan.chapterOrder,
-          title: targetPlan.fields.title || op.title || `第 ${targetPlan.chapterOrder} 章`,
+          title: targetPlan.fields.title || cleanStr(op.title) || `第 ${targetPlan.chapterOrder} 章`,
           summary: targetPlan.fields.summary,
           purpose: targetPlan.fields.purpose,
           taskSheet: targetPlan.fields.taskSheet,
@@ -971,12 +976,12 @@ export function resolveRawOutputToBookEditPlan(
           reason: op.reason,
         });
       } else {
-        const title = op.title.trim();
+        const title = cleanStr(op.title);
         if (!title) continue;
         const neighborPlan = snapshot.chapterPlans.find(p => p.chapterOrder === op.chapterOrder)
           ?? snapshot.chapterPlans.find(p => p.chapterOrder === op.chapterOrder - 1)
           ?? snapshot.chapterPlans[snapshot.chapterPlans.length - 1];
-        const volume = volById.get(op.volumeId)
+        const volume = (rawVolumeId ? volById.get(rawVolumeId) : undefined)
           ?? (neighborPlan ? volById.get(neighborPlan.volumeId) : undefined)
           ?? snapshot.volumes[snapshot.volumes.length - 1];
         if (!volume) continue;
@@ -988,10 +993,10 @@ export function resolveRawOutputToBookEditPlan(
           volumeOrder: volume.order,
           chapterOrder: op.chapterOrder,
           title,
-          summary: op.summary.trim() || title,
-          purpose: op.purpose.trim(),
-          taskSheet: op.taskSheet.trim(),
-          mustAvoid: op.mustAvoid.trim(),
+          summary: cleanStr(op.summary) || title,
+          purpose: cleanStr(op.purpose),
+          taskSheet: cleanStr(op.taskSheet),
+          mustAvoid: cleanStr(op.mustAvoid),
           reason: op.reason,
         });
       }
@@ -999,27 +1004,38 @@ export function resolveRawOutputToBookEditPlan(
     }
 
     if (op.targetType === "outline_range_replan") {
-      if (op.fromChapterOrder <= maxWrittenOrder || op.toChapterOrder < op.fromChapterOrder) {
-        console.warn("[book-edit-agent] dropped outline_range_replan inside written range:", op.fromChapterOrder, op.toChapterOrder, "maxWritten=", maxWrittenOrder);
+      const fromOrder = op.fromChapterOrder ?? op.fromChapter ?? 0;
+      const toOrder = op.toChapterOrder ?? op.toChapter ?? 0;
+      if (fromOrder <= maxWrittenOrder || toOrder < fromOrder) {
+        console.warn("[book-edit-agent] dropped outline_range_replan inside written range:", fromOrder, toOrder, "maxWritten=", maxWrittenOrder);
         continue;
       }
-      const exactVol = volById.get(op.volumeId);
+      const rawVolumeId = cleanStr(op.volumeId);
+      const exactVol = rawVolumeId ? volById.get(rawVolumeId) : undefined;
       const exactVolRange = exactVol
         ? snapshot.chapterPlans
-          .filter(p => p.volumeId === exactVol.id && p.chapterOrder >= op.fromChapterOrder && p.chapterOrder <= op.toChapterOrder)
+          .filter(p => p.volumeId === exactVol.id && p.chapterOrder >= fromOrder && p.chapterOrder <= toOrder)
           .sort((a, b) => a.chapterOrder - b.chapterOrder)
         : [];
       const anyVolRange = snapshot.chapterPlans
-        .filter(p => p.chapterOrder >= op.fromChapterOrder && p.chapterOrder <= op.toChapterOrder)
+        .filter(p => p.chapterOrder >= fromOrder && p.chapterOrder <= toOrder)
         .sort((a, b) => a.chapterOrder - b.chapterOrder);
       const inRange = exactVolRange.length > 0 ? exactVolRange : anyVolRange;
       if (inRange.length === 0 || inRange.some(p => p.hasWrittenProse)) {
-        console.warn("[book-edit-agent] dropped outline_range_replan: no valid unwritten chapters in range", op.fromChapterOrder, op.toChapterOrder);
+        console.warn("[book-edit-agent] dropped outline_range_replan: no valid unwritten chapters in range", fromOrder, toOrder);
         continue;
       }
+      const normalizedChapters = op.chapters.map(draft => ({
+        title: cleanStr(draft.title),
+        summary: cleanStr(draft.summary),
+        purpose: cleanStr(draft.purpose),
+        taskSheet: cleanStr(draft.taskSheet),
+        mustAvoid: cleanStr(draft.mustAvoid),
+      })).filter(draft => draft.title && draft.summary);
+      if (normalizedChapters.length === 0) continue;
+
       const distinctVolumeIds = Array.from(new Set(inRange.map(p => p.volumeId)));
       if (distinctVolumeIds.length !== 1) {
-        // Range spans multiple volumes: keep only the chapters belonging to the primary starting volume so apply stays clean.
         const primaryVolumeId = exactVol && distinctVolumeIds.includes(exactVol.id) ? exactVol.id : inRange[0].volumeId;
         const primaryVolume = volById.get(primaryVolumeId);
         const primaryRange = inRange.filter(p => p.volumeId === primaryVolumeId);
@@ -1031,7 +1047,7 @@ export function resolveRawOutputToBookEditPlan(
           volumeOrder: primaryVolume.order,
           fromChapterOrder: primaryRange[0].chapterOrder,
           toChapterOrder: primaryRange[primaryRange.length - 1].chapterOrder,
-          chapters: op.chapters.slice(0, Math.max(1, primaryRange.length)),
+          chapters: normalizedChapters.slice(0, Math.max(1, primaryRange.length)),
           before: formatOutlineRangeBeforeSummary(
             primaryRange.map(p => ({ chapterOrder: p.chapterOrder, title: p.fields.title })),
           ),
@@ -1041,8 +1057,8 @@ export function resolveRawOutputToBookEditPlan(
       }
       const resolvedVolume = volById.get(distinctVolumeIds[0]);
       if (!resolvedVolume) continue;
-      if (resolvedVolume.id !== op.volumeId) {
-        console.warn("[book-edit-agent] normalized volumeId mismatch on outline_range_replan:", op.volumeId, "->", resolvedVolume.id);
+      if (rawVolumeId && resolvedVolume.id !== rawVolumeId) {
+        console.warn("[book-edit-agent] normalized volumeId mismatch on outline_range_replan:", rawVolumeId, "->", resolvedVolume.id);
       }
       operations.push({
         id,
@@ -1051,7 +1067,7 @@ export function resolveRawOutputToBookEditPlan(
         volumeOrder: resolvedVolume.order,
         fromChapterOrder: inRange[0].chapterOrder,
         toChapterOrder: inRange[inRange.length - 1].chapterOrder,
-        chapters: op.chapters,
+        chapters: normalizedChapters,
         before: formatOutlineRangeBeforeSummary(
           inRange.map(p => ({ chapterOrder: p.chapterOrder, title: p.fields.title })),
         ),
