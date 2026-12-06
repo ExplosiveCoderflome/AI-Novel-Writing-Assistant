@@ -83,16 +83,30 @@ test("short story review, editor and revision actions retain manuscript and prop
   const { renderPage, apiClient, setLocale } = await import(pathToFileURL(output).href);
   const story = completedStory();
   let currentProjection = story;
+  let projectionUnavailable = false;
+  const preview = (intentVersionId, mode, understoodGoal) => ({
+    intentVersionId, mode, understoodGoal, affectedSegmentIds: ["segment-id"],
+    recommendedStrategy: "local_patch", summary: "提案摘要",
+  });
   const requests = [];
   apiClient.defaults.adapter = async (config) => {
     requests.push([config.method, config.url, config.data && JSON.parse(config.data)]);
-    if (config.method === "delete" && config.url.endsWith("/restored-proposal")) {
+    if (config.method === "get" && projectionUnavailable) throw new Error("作品读取失败");
+    if (config.method === "delete") {
       currentProjection = { ...currentProjection, pendingRevision: null };
     }
     if (config.method === "post" && config.url.endsWith("/applied-revision/undo")) {
       currentProjection = { ...story, continuousContent: "修订前正文" };
     }
-    const data = config.method === "get" ? currentProjection : {};
+    let data = config.method === "get" ? currentProjection : {};
+    if (config.method === "post" && config.url.endsWith("/revision-preview")) {
+      projectionUnavailable = true;
+      data = preview("just-created-revision", "revision", "刚生成的修订方案");
+    }
+    if (config.method === "post" && config.url.endsWith("/replan-preview")) {
+      projectionUnavailable = true;
+      data = preview("just-created-replan", "replan", "刚生成的重规划方案");
+    }
     return { data: { success: true, data }, status: 200, statusText: "OK", headers: {}, config };
   };
   const queryClient = new QueryClient({ defaultOptions: {
@@ -197,10 +211,7 @@ test("short story review, editor and revision actions retain manuscript and prop
 
   currentProjection = {
     ...story,
-    pendingRevision: {
-      intentVersionId: "restored-proposal", mode: "revision", understoodGoal: "刷新后可见的待确认方案",
-      affectedSegmentIds: ["segment-id"], recommendedStrategy: "local_patch", summary: "提案摘要",
-    },
+    pendingRevision: preview("restored-proposal", "revision", "刷新后可见的待确认方案"),
     undoableRevision: { intentVersionId: "applied-revision" },
   };
   await flush(() => queryClient.invalidateQueries({ queryKey }));
@@ -224,4 +235,21 @@ test("short story review, editor and revision actions retain manuscript and prop
     ["post", "/novels/story-id/short-story/revisions/applied-revision/undo", { confirmed: true }],
   ]);
   assert.ok(document.body.textContent.includes("修订前正文"));
+
+  await flush(() => input(document.getElementById("short-story-revision-instruction"), "改对话"));
+  await flush(() => button("预览修改范围").click());
+  assert.ok(document.body.textContent.includes("刚生成的修订方案"));
+  await flush(() => button("先不修改").click());
+  assert.ok(requests.some(([method, url]) => method === "delete" && url.endsWith("/just-created-revision")));
+  await flush(() => root.render(null));
+  await flush(() => root.render(renderPage(queryClient)));
+  assert.equal(document.body.textContent.includes("刚生成的修订方案"), false);
+
+  currentProjection = { ...story, production: { status: "waiting_approval", recoveryAction: "preview_replan" } };
+  await showStory(currentProjection);
+  await flush(() => button("查看调整方案").click());
+  assert.ok(document.body.textContent.includes("刚生成的重规划方案"));
+  projectionUnavailable = false;
+  await flush(() => queryClient.invalidateQueries({ queryKey }));
+  assert.equal(document.body.textContent.includes("刚生成的重规划方案"), false);
 });

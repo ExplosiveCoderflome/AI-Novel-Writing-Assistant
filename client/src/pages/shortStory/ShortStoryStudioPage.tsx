@@ -54,6 +54,7 @@ export default function ShortStoryStudioPage() {
 
 type SegmentDraft = Pick<ShortStoryProjection["segments"][number], "id" | "order" | "version" | "content"> & { originalContent: string };
 type RevisionAction = "apply" | "discard" | "undo";
+type StoryResponse = Awaited<ReturnType<typeof getShortStory>>;
 
 function ShortStoryStudio({ novelId }: { novelId: string }) {
   useUiTranslation("shortStory");
@@ -65,6 +66,29 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
   const [undoIntentVersionId, setUndoIntentVersionId] = useState<string | null>(null);
   const storyQueryKey = ["short-story", novelId] as const;
   const refreshStory = () => queryClient.invalidateQueries({ queryKey: storyQueryKey });
+  const captureStory = () => queryClient.getQueryData<StoryResponse>(storyQueryKey);
+  const showPreview = (
+    response: { data?: ShortStoryRevisionImpact }, _request: void, start: StoryResponse | undefined,
+  ) => {
+    const preview = response.data;
+    if (preview) {
+      // A newer read may have invalidated the preview while the model was running.
+      queryClient.setQueryData<StoryResponse>(storyQueryKey, (current) =>
+        current === start && current?.data
+          ? { ...current, data: { ...current.data, pendingRevision: preview } }
+          : current,
+      );
+    }
+    return refreshStory();
+  };
+  const clearCachedPreview = (intentVersionId?: string) => {
+    if (!intentVersionId) return;
+    queryClient.setQueryData<StoryResponse>(storyQueryKey, (current) =>
+      current?.data?.pendingRevision?.intentVersionId === intentVersionId
+        ? { ...current, data: { ...current.data, pendingRevision: null } }
+        : current,
+    );
+  };
 
   const storyQuery = useQuery({
     queryKey: storyQueryKey,
@@ -93,6 +117,7 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
         });
         const saved = response.data;
         if (saved) {
+          clearCachedPreview(story?.pendingRevision?.intentVersionId);
           setDrafts((current) => current?.map((draft) => draft.id === saved.id
             ? { ...draft, version: saved.version, content: saved.content, originalContent: saved.content }
             : draft) ?? null);
@@ -113,7 +138,8 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
 
   const revisionPreviewMutation = useMutation({
     mutationFn: () => previewShortStoryRevision(novelId, { instruction: revisionInstruction.trim() }),
-    onSuccess: refreshStory,
+    onMutate: captureStory,
+    onSuccess: showPreview,
     onError: async (error) => {
       await refreshStory();
       toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.couldNotInterpretThisRevisionRequest", {ns: "shortStory"}));
@@ -122,7 +148,8 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
 
   const replanPreviewMutation = useMutation({
     mutationFn: () => previewShortStoryReplan(novelId),
-    onSuccess: refreshStory,
+    onMutate: captureStory,
+    onSuccess: showPreview,
     onError: async (error) => {
       await refreshStory();
       toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.couldNotGenerateAnAdjustmentPlan", {ns: "shortStory"}));
@@ -136,7 +163,9 @@ function ShortStoryStudio({ novelId }: { novelId: string }) {
       if (action === "undo") await undoShortStoryRevision(novelId, intentVersionId);
     },
     onSuccess: async (_, { action, intentVersionId }) => {
-      setHiddenRevisionId(action === "undo" ? revisionImpact?.intentVersionId ?? null : intentVersionId);
+      const usedPreviewId = action === "undo" ? story?.pendingRevision?.intentVersionId : intentVersionId;
+      setHiddenRevisionId(usedPreviewId ?? null);
+      clearCachedPreview(usedPreviewId);
       if (action === "apply") setRevisionInstruction("");
       await refreshStory();
       if (action === "apply") {
