@@ -57,6 +57,7 @@
 - Prompt 资产 `novel.director.book_edit_agent@v1` 只输出目标 ID、`after` 与 `reason`；所有 `before` 值、实体名称与章节序号均由服务端基于实时快照（`loadBookEditSnapshot`）权威计算，过滤无效 ID 与无变化项。
 - 作者可从 `writtenChapterImpacts` 查看已写章节受哪些调整影响，并通过 `POST /book-edit-agent/prose-review` 进入逐段审阅。预览后新增、替换或修改了相关正文时，重新预览后才能采纳章纲变更。
 - 批量应用在同一事务核对所选基线、写入资料并保存采纳回执。章纲改动后，受影响的旧任务单和场景卡须重新准备。作者明确采纳过的任务单在重新准备时保留，场景卡按当前章纲更新。
+- 审阅已保存正文时，可以参考新版章纲。审阅仍核对原执行回执的任务单和场景卡。开始写作仍须校验执行资料与当前章纲是否一致。
 - **运行中安全边界自动排队（`mode: "queue_if_busy"`）**：当自动导演正在执行步骤（`readCharacterEditBoundary` 返回阻塞原因）时，用户勾选的结构化修改不再只能被 409 拒绝，而是存入 `book_edit_queue` 工件（同一批次中的 `steering_directive` 仍立即生效）。`RunExecutor` 在每个步骤完成（`step_finished`）后的 `onStepBoundary` 钩子中按 FIFO 顺序自动出队落盘：遇到可重试的瞬态边界阻塞（如后台同步、改名进行中）时保留 `queued` 状态等待下次边界自动重试，遇到真正的乐观锁或重名冲突时再标记 `failed` 且不中断自动导演主链；队列与纠偏指令写入均在可串行化事务与行锁内重新读取最新版本号后合并落盘，避免并发丢失。
 
 ### 持久纠偏指令注入点

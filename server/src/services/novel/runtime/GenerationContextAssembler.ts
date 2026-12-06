@@ -81,6 +81,7 @@ export class GenerationContextAssembler {
     novelId: string,
     chapterId: string,
     request: ChapterRuntimeRequestInput,
+    options: { reviewSavedProse?: boolean } = {},
   ): Promise<{
     novel: { id: string; title: string };
     chapter: {
@@ -116,7 +117,9 @@ export class GenerationContextAssembler {
     if (activeManuscriptChapters && !manuscriptChapter) throw new AppError("本章已停用，请从原稿修订工作区恢复后再操作。", 409);
     const effectiveOrder = manuscriptChapter?.order ?? chapter.order;
     const confirmedChapterContract = await readConfirmedPageChapter(prisma, novelId, chapterId);
-    await assertPageContractSynchronized(prisma, novelId, chapterId, confirmedChapterContract, chapter);
+    // A changed outline can guide review of saved prose while the original execution receipt still protects its task and scenes.
+    const executionPlan = options.reviewSavedProse && chapter.content?.trim() ? undefined : confirmedChapterContract;
+    await assertPageContractSynchronized(prisma, novelId, chapterId, executionPlan, chapter);
 
     // Context assembly is a read boundary. Planning and contract writes must
     // finish in ChapterExecutionPreparationService before this method runs.
