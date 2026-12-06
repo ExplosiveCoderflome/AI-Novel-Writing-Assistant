@@ -31,8 +31,8 @@ keywords:
       <p className="inn-intro">Biz Novel Studio 是开源的 AI 小说创作工作台。先定人物和大纲，再动笔写正文。写到下一章，还能翻回去查谁欠了房钱、谁留下了线索。</p>
 
       <div className="inn-actions">
-        <div><a className="inn-start" href="/quickstart">跟着教程写第一章</a><a className="inn-read" href="/showcase/xianxia">读仙侠样章</a></div>
-        <p><a href="/installation">下载桌面版</a> · v0.9.0 · AGPL-3.0<br />写作前需自行配置模型 API。</p>
+        <div><a className="inn-start" href="/quickstart">跟着教程写第一章</a><a className="inn-read" href="https://demo.biznovelstudio.com">在线体验 Demo</a><a className="inn-read" href="/showcase/xianxia">读仙侠样章</a></div>
+        <p><a href="/installation">下载桌面版</a> · <RelVer /> · AGPL-3.0<br />写作前需自行配置模型 API。在线 Demo 内置中英文示例作品，无需 API Key 即可阅读和导出。</p>
       </div>
     </div>
 
@@ -67,6 +67,12 @@ keywords:
 <HomeFx>
   <BnHome>
     <div>
+      <HomeIntro />
+
+      <HomeNews />
+
+      <HomeWhy />
+
       <InnNotes />
 
       <BnShelf />
@@ -83,6 +89,12 @@ keywords:
     </div>
 
     <div>
+      <HomeIntro paper={true} />
+
+      <HomeNews paper={true} />
+
+      <HomeWhy paper={true} />
+
       <InnNotes paper={true} />
 
       <XzShelf />
