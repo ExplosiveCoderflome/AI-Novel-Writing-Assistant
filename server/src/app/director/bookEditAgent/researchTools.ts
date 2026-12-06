@@ -22,6 +22,64 @@ export interface BookEditResearchDeps {
   searchRag?: (novelId: string, query: string) => Promise<Array<{ ownerType: string; content: string; score?: number }>>;
 }
 
+const PAYOFF_STATUS_ZH: Record<string, string> = {
+  planned: "已规划",
+  setup: "已埋设",
+  planted: "已埋设",
+  active: "推进中",
+  pending_payoff: "待回收",
+  overdue: "已逾期",
+  paid_off: "已兑现",
+  resolved: "已兑现",
+  failed: "已失效",
+};
+
+const PAYOFF_STATUS_EN: Record<string, string> = {
+  planned: "Planned",
+  setup: "Planted",
+  planted: "Planted",
+  active: "Active",
+  pending_payoff: "Pending payoff",
+  overdue: "Overdue",
+  paid_off: "Paid off",
+  resolved: "Resolved",
+  failed: "Dropped",
+};
+
+const RESOURCE_STATUS_ZH: Record<string, string> = {
+  held: "持有中",
+  active: "使用中",
+  hidden: "隐秘未公开",
+  lost: "已遗失",
+  consumed: "已消耗",
+  destroyed: "已损毁",
+  transferred: "已转手",
+  damaged: "已破损",
+  unknown: "状态待核实",
+};
+
+const RESOURCE_STATUS_EN: Record<string, string> = {
+  held: "Held",
+  active: "Active",
+  hidden: "Hidden / secret",
+  lost: "Lost",
+  consumed: "Consumed",
+  destroyed: "Destroyed",
+  transferred: "Transferred",
+  damaged: "Damaged",
+  unknown: "Unverified",
+};
+
+function formatPayoffStatus(status: string, isEn: boolean): string {
+  const map = isEn ? PAYOFF_STATUS_EN : PAYOFF_STATUS_ZH;
+  return map[status] ?? status;
+}
+
+function formatResourceStatus(status: string, isEn: boolean): string {
+  const map = isEn ? RESOURCE_STATUS_EN : RESOURCE_STATUS_ZH;
+  return map[status] ?? status;
+}
+
 function clipText(value: string, maxLen: number): string {
   const trimmed = value.trim();
   if (trimmed.length <= maxLen) return trimmed;
@@ -135,10 +193,11 @@ async function runReadLedgers(
       const windowLabel = item.targetStartChapterOrder || item.targetEndChapterOrder
         ? `${item.targetStartChapterOrder ?? "?"}-${item.targetEndChapterOrder ?? "?"}`
         : (isEn ? "unset" : "未设窗口");
+      const statusLabel = formatPayoffStatus(item.currentStatus, isEn);
       lines.push(
         isEn
-          ? `- [${item.currentStatus}] ${item.title} (window: ${windowLabel}): ${clipText(item.summary, 140)}`
-          : `- 【${item.currentStatus}】${item.title}（计划回收窗口：${windowLabel}）：${clipText(item.summary, 140)}`,
+          ? `- [${statusLabel}] ${item.title} (window: ${windowLabel}): ${clipText(item.summary, 140)}`
+          : `- 【${statusLabel}】${item.title}（计划回收窗口：${windowLabel}）：${clipText(item.summary, 140)}`,
       );
     }
   }
@@ -146,10 +205,11 @@ async function runReadLedgers(
     lines.push(isEn ? "Key Items & Character Resources:" : "关键道具与角色资源台账：");
     for (const res of ledgers.resources.slice(0, 14)) {
       const holder = res.holderCharacterName || res.ownerName || (isEn ? "unassigned" : "未归属");
+      const statusLabel = formatResourceStatus(res.status, isEn);
       lines.push(
         isEn
-          ? `- ${res.name} (${res.status}, holder=${holder}): ${clipText(res.summary ?? "", 120)}`
-          : `- ${res.name}（状态：${res.status}，持有者：${holder}）：${clipText(res.summary ?? "", 120)}`,
+          ? `- ${res.name} (${statusLabel}, holder=${holder}): ${clipText(res.summary ?? "", 120)}`
+          : `- ${res.name}（状态：${statusLabel}，持有者：${holder}）：${clipText(res.summary ?? "", 120)}`,
       );
     }
   }

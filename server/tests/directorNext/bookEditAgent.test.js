@@ -99,6 +99,39 @@ function sampleSnapshot() {
           currentGoal: "核对第三号货船封条",
         },
       },
+      {
+        id: "char-2",
+        name: "沈青",
+        fields: {
+          role: "核心配角",
+          storyFunction: "巡检司守仓捕快",
+          personality: "冷峻守规矩",
+          background: "旧案遗孤",
+          outerGoal: "翻查当年冤案",
+          innerNeed: "找到可托付证据的同盟",
+          fear: "越权连累同僚",
+          secret: "私藏仓场旧档抄本",
+          moralLine: "不滥用官权",
+          appearance: "佩短刀着青衣",
+          voiceTexture: "简短直接",
+          currentGoal: "查验码头粮账",
+        },
+      },
+    ],
+    characterRelations: [
+      {
+        id: "rel-1",
+        sourceCharacterId: "char-1",
+        sourceCharacterName: "林屿",
+        targetCharacterId: "char-2",
+        targetCharacterName: "沈青",
+        surfaceRelation: "账房与捕快",
+        hiddenTension: "互相试探但彼此留后路",
+        conflictSource: "官面规矩与私查手段冲突",
+        secretAsymmetry: "林屿隐瞒了半张旧粮票",
+        dynamicLabel: "互补互疑的查案搭档",
+        nextTurnPoint: "对质仓库底单真伪",
+      },
     ],
     volumes: [
       {
@@ -570,7 +603,7 @@ test("bookEditResearchPrompt is registered and executeBookEditResearchTools gath
       {
         id: "res-1",
         name: "残缺粮账草纸",
-        status: "held",
+        status: "hidden",
         holderCharacterName: "林屿",
         ownerName: "林屿",
         summary: "记录了差出三石的原始明细",
@@ -600,6 +633,9 @@ test("bookEditResearchPrompt is registered and executeBookEditResearchTools gath
   assert.equal(result.sources.length, 4);
   assert.match(result.contextText, /雨夜封条/);
   assert.match(result.contextText, /半张旧粮票/);
+  assert.match(result.contextText, /已逾期/);
+  assert.match(result.contextText, /隐秘未公开/);
+  assert.doesNotMatch(result.contextText, /状态：hidden/);
   assert.match(result.contextText, /残缺粮账草纸/);
   assert.match(result.contextText, /林屿 ↔ 沈青/);
   assert.match(result.contextText, /全书检索结果/);
@@ -615,4 +651,81 @@ test("bookEditResearchPrompt is registered and executeBookEditResearchTools gath
   assert.ok(diagnosticPlan);
   assert.equal(diagnosticPlan.operations.length, 0);
   assert.equal(diagnosticPlan.inspectedSources.length, 4);
+});
+
+test("resolveRawOutputToBookEditPlan enriches character_relation edits and validates suggestedActions", () => {
+  const snapshot = sampleSnapshot();
+  const snapshotText = renderBookEditSnapshotText(snapshot);
+  assert.match(snapshotText, /rel-1/);
+  assert.match(snapshotText, /林屿 ↔ 沈青/);
+
+  const plan = resolveRawOutputToBookEditPlan({
+    replyText: "已为你整理林屿与沈青的关系升级方案，并准备好后续快捷动作。",
+    planSummary: "升级林屿与沈青为暗中结盟并准备续写",
+    operations: [
+      {
+        targetType: "character_relation",
+        action: "update",
+        relationId: "rel-1",
+        sourceCharacterId: "char-1",
+        targetCharacterId: "char-2",
+        surfaceRelation: "账房与捕快（明面公事公办）",
+        hiddenTension: "以不点破的交换彼此传递线索",
+        conflictSource: "职责边界与查案风险拉扯",
+        secretAsymmetry: "双方仍各自保留最后底牌",
+        dynamicLabel: "暗中结盟的互补搭档",
+        nextTurnPoint: "第 10 章渡口现场暗中递页码",
+        reason: "将两人关系提前推进至暗中结盟",
+      },
+      {
+        // Self-relation should be dropped
+        targetType: "character_relation",
+        action: "add",
+        sourceCharacterId: "char-1",
+        targetCharacterId: "char-1",
+        surfaceRelation: "无效关系",
+        reason: "应被过滤",
+      },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [
+      {
+        kind: "start_chapter_writing",
+        fromChapter: 5,
+        toChapter: 7,
+        driver: "assisted",
+        label: "启动续写第 5–7 章",
+        reason: "按新关系走向继续推进后续三章",
+      },
+      {
+        kind: "open_character_rename",
+        characterId: "char-1",
+        suggestedNewName: "林仲衡",
+        label: "前往「林屿」安全改名",
+        reason: "进入角色安全改名流程统一替换称呼",
+      },
+      {
+        // Invalid characterId should be dropped
+        kind: "open_character_rename",
+        characterId: "missing-char",
+        label: "无效改名",
+        reason: "应被过滤",
+      },
+    ],
+  }, snapshot, "turn-phase4");
+
+  assert.ok(plan);
+  assert.equal(plan.operations.length, 1);
+  assert.equal(plan.operations[0].targetType, "character_relation");
+  assert.equal(plan.operations[0].action, "update");
+  assert.equal(plan.operations[0].relationId, "rel-1");
+  assert.equal(plan.operations[0].dynamicLabel, "暗中结盟的互补搭档");
+  assert.match(plan.operations[0].before, /互补互疑的查案搭档/);
+
+  assert.equal(plan.suggestedActions.length, 2);
+  assert.equal(plan.suggestedActions[0].kind, "start_chapter_writing");
+  assert.equal(plan.suggestedActions[0].fromChapter, 5);
+  assert.equal(plan.suggestedActions[0].toChapter, 7);
+  assert.equal(plan.suggestedActions[1].kind, "open_character_rename");
+  assert.equal(plan.suggestedActions[1].characterName, "林屿");
 });

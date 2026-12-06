@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Clock, Compass, ExternalLink, FileEdit } from "lucide-react";
+import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Clock, Compass, ExternalLink, FileEdit, Pause, Play, UserPen } from "lucide-react";
 import type {
   BookEditOperation,
   BookEditPlan,
+  BookEditSuggestedAction,
   BookEditWrittenChapterImpact,
 } from "@ai-novel/shared/types/director/bookEditAgent";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
@@ -47,6 +48,13 @@ function operationHeading(op: BookEditOperation): { badge: string; title: string
         badge: uiI18n.t("bookEditBadgeCharacterCreate", { ns: "directorNext" }),
         title: `${op.name} · ${op.role}`,
       };
+    case "character_relation":
+      return {
+        badge: uiI18n.t("bookEditBadgeCharacterRelation", { ns: "directorNext" }),
+        title: op.action === "add"
+          ? `${uiI18n.t("bookEditRelationAdd", { ns: "directorNext" })} · ${op.sourceCharacterName} ↔ ${op.targetCharacterName}`
+          : `${uiI18n.t("bookEditRelationUpdate", { ns: "directorNext" })} · ${op.sourceCharacterName} ↔ ${op.targetCharacterName}`,
+      };
     case "steering_directive":
       return {
         badge: uiI18n.t("bookEditBadgeDirective", { ns: "directorNext" }),
@@ -70,18 +78,22 @@ export function BookEditPlanCard({
   editBlockedReason,
   applying,
   preparingProseReview,
+  runningSuggestedAction,
   onApply,
   onInspectChapter,
   onStartProseReview,
+  onRunSuggestedAction,
 }: {
   turnId: string;
   plan: BookEditPlan;
   editBlockedReason: string | null;
   applying: boolean;
   preparingProseReview?: boolean;
+  runningSuggestedAction?: boolean;
   onApply: (turnId: string, operationIds: string[], mode: "immediate" | "queue_if_busy") => void;
   onInspectChapter?: (chapterId: string) => void;
   onStartProseReview?: (impacts: BookEditWrittenChapterImpact[]) => void;
+  onRunSuggestedAction?: (action: BookEditSuggestedAction) => void;
 }) {
   useUiTranslation("directorNext");
   const appliedSet = useMemo(() => new Set(plan.appliedOperationIds), [plan.appliedOperationIds]);
@@ -91,10 +103,12 @@ export function BookEditPlanCard({
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
   const inspectedSources = plan.inspectedSources ?? [];
+  const suggestedActions = plan.suggestedActions ?? [];
   const hasOperations = plan.operations.length > 0;
   const hasImpacts = plan.writtenChapterImpacts.length > 0;
   const hasSources = inspectedSources.length > 0;
-  if (!hasOperations && !hasImpacts && !hasSources) return null;
+  const hasSuggestedActions = suggestedActions.length > 0;
+  if (!hasOperations && !hasImpacts && !hasSources && !hasSuggestedActions) return null;
 
   const selectableOps = plan.operations.filter(op => !appliedSet.has(op.id));
   const checkedOps = selectableOps.filter(op => selectedIds.has(op.id));
@@ -223,6 +237,22 @@ export function BookEditPlanCard({
                           {op.secret ? <p><span className="text-muted-foreground">秘密：</span>{op.secret}</p> : null}
                           {op.voiceTexture ? <p><span className="text-muted-foreground">口吻：</span>{op.voiceTexture}</p> : null}
                         </div>
+                      ) : op.targetType === "character_relation" ? (
+                        <div className="space-y-1.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5">
+                          {op.before ? (
+                            <p className="whitespace-pre-wrap text-muted-foreground line-through decoration-muted-foreground/50">
+                              {op.before}
+                            </p>
+                          ) : null}
+                          <div className="space-y-0.5 text-foreground">
+                            {op.surfaceRelation ? <p><span className="text-muted-foreground">表面关系：</span>{op.surfaceRelation}</p> : null}
+                            {op.dynamicLabel ? <p><span className="text-muted-foreground">关系定位：</span>{op.dynamicLabel}</p> : null}
+                            {op.hiddenTension ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">暗流张力：</span>{op.hiddenTension}</p> : null}
+                            {op.conflictSource ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">冲突根源：</span>{op.conflictSource}</p> : null}
+                            {op.secretAsymmetry ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">信息差：</span>{op.secretAsymmetry}</p> : null}
+                            {op.nextTurnPoint ? <p className="whitespace-pre-wrap"><span className="text-muted-foreground">下个转折：</span>{op.nextTurnPoint}</p> : null}
+                          </div>
+                        </div>
                       ) : (
                         <div className="space-y-1.5 rounded-md bg-background/80 px-3 py-2 text-[12.5px] leading-5">
                           {"before" in op && op.before ? (
@@ -329,6 +359,39 @@ export function BookEditPlanCard({
                 ) : null}
               </li>
             ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {hasSuggestedActions && onRunSuggestedAction ? (
+        <section className="space-y-2 rounded-lg bg-primary/[0.06] px-4 py-3 text-xs">
+          <div className="font-medium text-foreground">
+            {uiI18n.t("bookEditSuggestedActionsTitle", { ns: "directorNext" })}
+          </div>
+          <ul className="space-y-2">
+            {suggestedActions.map((action, idx) => {
+              const Icon = action.kind === "start_chapter_writing"
+                ? Play
+                : action.kind === "pause_active_run"
+                  ? Pause
+                  : UserPen;
+              return (
+                <li key={`${action.kind}-${idx}`} className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="min-w-0 flex-1 leading-5 text-muted-foreground">{action.reason}</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={action.kind === "pause_active_run" ? "outline" : "default"}
+                    disabled={Boolean(runningSuggestedAction)}
+                    className="h-7 shrink-0 px-3 text-xs"
+                    onClick={() => onRunSuggestedAction(action)}
+                  >
+                    <Icon className="mr-1.5 size-3 shrink-0" aria-hidden="true" />
+                    {action.label}
+                  </Button>
+                </li>
+              );
+            })}
           </ul>
         </section>
       ) : null}

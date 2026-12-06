@@ -182,6 +182,24 @@ export const bookEditOperationSchema = z.discriminatedUnion("targetType", [
   }),
   z.object({
     id: opId,
+    targetType: z.literal("character_relation"),
+    action: z.enum(["add", "update"]),
+    relationId: opId.optional(),
+    sourceCharacterId: opId,
+    sourceCharacterName: shortText,
+    targetCharacterId: opId,
+    targetCharacterName: shortText,
+    surfaceRelation: z.string().trim().min(1).max(200),
+    hiddenTension: z.string().trim().max(600).default(""),
+    conflictSource: z.string().trim().max(600).default(""),
+    secretAsymmetry: z.string().trim().max(600).default(""),
+    dynamicLabel: z.string().trim().max(120).default(""),
+    nextTurnPoint: z.string().trim().max(600).default(""),
+    before: fieldValue.optional(),
+    reason: reasonText,
+  }),
+  z.object({
+    id: opId,
     targetType: z.literal("steering_directive"),
     action: z.enum(["add", "remove"]),
     directiveId: opId.optional(),
@@ -220,6 +238,32 @@ export const bookEditWrittenChapterImpactSchema = z.object({
 
 export type BookEditWrittenChapterImpact = z.infer<typeof bookEditWrittenChapterImpactSchema>;
 
+export const bookEditSuggestedActionSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("start_chapter_writing"),
+    fromChapter: z.number().int().positive(),
+    toChapter: z.number().int().positive(),
+    driver: z.enum(["assisted", "auto"]).optional(),
+    label: shortText,
+    reason: reasonText,
+  }),
+  z.object({
+    kind: z.literal("pause_active_run"),
+    label: shortText,
+    reason: reasonText,
+  }),
+  z.object({
+    kind: z.literal("open_character_rename"),
+    characterId: opId,
+    characterName: shortText,
+    suggestedNewName: z.string().trim().min(1).max(80).optional(),
+    label: shortText,
+    reason: reasonText,
+  }),
+]);
+
+export type BookEditSuggestedAction = z.infer<typeof bookEditSuggestedActionSchema>;
+
 export const bookEditPlanSchema = z.object({
   planId: opId,
   summary: z.string().trim().min(1).max(600),
@@ -228,6 +272,7 @@ export const bookEditPlanSchema = z.object({
   appliedOperationIds: z.array(opId),
   status: z.enum(["proposed", "partially_applied", "applied"]),
   inspectedSources: z.array(bookEditInspectedSourceSchema).optional(),
+  suggestedActions: z.array(bookEditSuggestedActionSchema).optional(),
 });
 
 export type BookEditPlan = z.infer<typeof bookEditPlanSchema>;

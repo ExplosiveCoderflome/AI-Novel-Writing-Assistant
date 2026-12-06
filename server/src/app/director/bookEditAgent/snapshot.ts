@@ -6,6 +6,7 @@ import type {
   BookEditInspectedSource,
   BookEditOperation,
   BookEditPlan,
+  BookEditSuggestedAction,
   BookEditVolumeField,
   BookEditWorldField,
   BookEditWrittenChapterImpact,
@@ -49,6 +50,19 @@ export interface BookEditSnapshot {
     id: string;
     name: string;
     fields: Record<BookEditCharacterField, string>;
+  }>;
+  characterRelations?: Array<{
+    id: string;
+    sourceCharacterId: string;
+    sourceCharacterName: string;
+    targetCharacterId: string;
+    targetCharacterName: string;
+    surfaceRelation: string;
+    hiddenTension: string;
+    conflictSource: string;
+    secretAsymmetry: string;
+    dynamicLabel: string;
+    nextTurnPoint: string;
   }>;
   volumes: Array<{
     id: string;
@@ -171,13 +185,21 @@ export async function loadBookEditSnapshot(
   });
   if (!novel) throw new AppError("小说不存在。", 404);
 
-  const [version, directives] = await Promise.all([
+  const [version, directives, relationRows] = await Promise.all([
     db.volumePlanVersion.findFirst({
       where: { novelId, status: "active" },
       orderBy: { version: "desc" },
       select: { contentJson: true },
     }),
     readBookSteeringDirectives(novelId, db),
+    db.characterRelation.findMany({
+      where: { novelId },
+      include: {
+        sourceCharacter: { select: { name: true } },
+        targetCharacter: { select: { name: true } },
+      },
+      orderBy: { updatedAt: "desc" },
+    }),
   ]);
 
   const doc: VolumePlanDocument = normalizeVolumeWorkspaceDocument(
@@ -330,6 +352,20 @@ export async function loadBookEditSnapshot(
     };
   }
 
+  const characterRelations: NonNullable<BookEditSnapshot["characterRelations"]> = relationRows.map(rel => ({
+    id: rel.id,
+    sourceCharacterId: rel.sourceCharacterId,
+    sourceCharacterName: rel.sourceCharacter.name,
+    targetCharacterId: rel.targetCharacterId,
+    targetCharacterName: rel.targetCharacter.name,
+    surfaceRelation: rel.surfaceRelation ?? "",
+    hiddenTension: rel.hiddenTension ?? "",
+    conflictSource: rel.conflictSource ?? "",
+    secretAsymmetry: rel.secretAsymmetry ?? "",
+    dynamicLabel: rel.dynamicLabel ?? "",
+    nextTurnPoint: rel.nextTurnPoint ?? "",
+  }));
+
   return {
     novelId,
     title: novel.title,
@@ -340,6 +376,7 @@ export async function loadBookEditSnapshot(
     world,
     directives,
     characters,
+    characterRelations,
     volumes,
     chapterPlans,
     writtenChapters,
@@ -419,6 +456,21 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
     );
   }
 
+  if (snapshot.characterRelations && snapshot.characterRelations.length > 0) {
+    sections.push(
+      isEn ? "Character Relations (editable via character_relation):" : "角色关系档案（可通过 character_relation 新增或调整）：",
+      ...snapshot.characterRelations.slice(0, 20).map(rel => {
+        const extras = [
+          rel.surfaceRelation && (isEn ? `surface=${clip(rel.surfaceRelation, 70)}` : `表面关系：${clip(rel.surfaceRelation, 70)}`),
+          rel.dynamicLabel && (isEn ? `dynamic=${rel.dynamicLabel}` : `关系定位：${rel.dynamicLabel}`),
+          rel.hiddenTension && (isEn ? `tension=${clip(rel.hiddenTension, 80)}` : `暗流张力：${clip(rel.hiddenTension, 80)}`),
+          rel.nextTurnPoint && (isEn ? `nextTurn=${clip(rel.nextTurnPoint, 80)}` : `下个转折：${clip(rel.nextTurnPoint, 80)}`),
+        ].filter(Boolean).join("｜");
+        return `- [relationId=${rel.id}, sourceCharacterId=${rel.sourceCharacterId}, targetCharacterId=${rel.targetCharacterId}] ${rel.sourceCharacterName} ↔ ${rel.targetCharacterName}：${extras}`;
+      }),
+    );
+  }
+
   if (snapshot.volumes.length > 0) {
     sections.push(
       isEn ? "Volumes:" : "分卷大纲：",
@@ -475,6 +527,7 @@ export function resolveRawOutputToBookEditPlan(
   inspectedSources: BookEditInspectedSource[] = [],
 ): BookEditPlan | null {
   const charById = new Map(snapshot.characters.map(c => [c.id, c]));
+  const relationById = new Map((snapshot.characterRelations ?? []).map(r => [r.id, r]));
   const volById = new Map(snapshot.volumes.map(v => [v.id, v]));
   const planById = new Map(snapshot.chapterPlans.map(p => [p.planId, p]));
   const directiveById = new Map(snapshot.directives.map(d => [d.id, d]));
@@ -683,6 +736,47 @@ export function resolveRawOutputToBookEditPlan(
       continue;
     }
 
+    if (op.targetType === "character_relation") {
+      const sourceChar = charById.get(op.sourceCharacterId);
+      const targetChar = charById.get(op.targetCharacterId);
+      if (!sourceChar || !targetChar || sourceChar.id === targetChar.id) continue;
+      const existingById = op.relationId ? relationById.get(op.relationId) : undefined;
+      const existingByPair = (snapshot.characterRelations ?? []).find(rel =>
+        (rel.sourceCharacterId === sourceChar.id && rel.targetCharacterId === targetChar.id)
+        || (rel.sourceCharacterId === targetChar.id && rel.targetCharacterId === sourceChar.id),
+      );
+      const existing = existingById ?? existingByPair;
+      const action: "add" | "update" = existing ? "update" : op.action;
+      if (action === "update" && !existing) continue;
+      const beforeParts = existing
+        ? [
+          existing.surfaceRelation ? `表面关系：${existing.surfaceRelation}` : "",
+          existing.dynamicLabel ? `关系定位：${existing.dynamicLabel}` : "",
+          existing.hiddenTension ? `暗流张力：${existing.hiddenTension}` : "",
+          existing.nextTurnPoint ? `下个转折：${existing.nextTurnPoint}` : "",
+        ].filter(Boolean).join("；")
+        : undefined;
+      operations.push({
+        id,
+        targetType: "character_relation",
+        action,
+        ...(existing ? { relationId: existing.id } : {}),
+        sourceCharacterId: existing ? existing.sourceCharacterId : sourceChar.id,
+        sourceCharacterName: existing ? existing.sourceCharacterName : sourceChar.name,
+        targetCharacterId: existing ? existing.targetCharacterId : targetChar.id,
+        targetCharacterName: existing ? existing.targetCharacterName : targetChar.name,
+        surfaceRelation: op.surfaceRelation.trim() || existing?.surfaceRelation || "关联人物",
+        hiddenTension: op.hiddenTension.trim() || existing?.hiddenTension || "",
+        conflictSource: op.conflictSource.trim() || existing?.conflictSource || "",
+        secretAsymmetry: op.secretAsymmetry.trim() || existing?.secretAsymmetry || "",
+        dynamicLabel: op.dynamicLabel.trim() || existing?.dynamicLabel || "",
+        nextTurnPoint: op.nextTurnPoint.trim() || existing?.nextTurnPoint || "",
+        ...(beforeParts ? { before: beforeParts } : {}),
+        reason: op.reason,
+      });
+      continue;
+    }
+
     if (op.targetType === "steering_directive") {
       if (op.action === "remove") {
         if (!op.directiveId || !directiveById.has(op.directiveId)) continue;
@@ -700,8 +794,46 @@ export function resolveRawOutputToBookEditPlan(
     }
   }
 
+  const suggestedActions: BookEditSuggestedAction[] = [];
+  for (const rawAction of raw.suggestedActions ?? []) {
+    if (rawAction.kind === "start_chapter_writing") {
+      const from = Math.max(1, rawAction.fromChapter);
+      const to = Math.max(from, rawAction.toChapter);
+      suggestedActions.push({
+        kind: "start_chapter_writing",
+        fromChapter: from,
+        toChapter: to,
+        ...(rawAction.driver ? { driver: rawAction.driver } : {}),
+        label: rawAction.label.trim(),
+        reason: rawAction.reason.trim(),
+      });
+    } else if (rawAction.kind === "pause_active_run") {
+      suggestedActions.push({
+        kind: "pause_active_run",
+        label: rawAction.label.trim(),
+        reason: rawAction.reason.trim(),
+      });
+    } else if (rawAction.kind === "open_character_rename") {
+      const target = charById.get(rawAction.characterId);
+      if (!target) continue;
+      suggestedActions.push({
+        kind: "open_character_rename",
+        characterId: target.id,
+        characterName: target.name,
+        ...(rawAction.suggestedNewName?.trim() ? { suggestedNewName: rawAction.suggestedNewName.trim() } : {}),
+        label: rawAction.label.trim(),
+        reason: rawAction.reason.trim(),
+      });
+    }
+  }
+
   const writtenChapterImpacts = [...impactMap.values()].sort((a, b) => a.chapterOrder - b.chapterOrder);
-  if (operations.length === 0 && writtenChapterImpacts.length === 0 && inspectedSources.length === 0) {
+  if (
+    operations.length === 0
+    && writtenChapterImpacts.length === 0
+    && inspectedSources.length === 0
+    && suggestedActions.length === 0
+  ) {
     return null;
   }
 
@@ -712,14 +844,19 @@ export function resolveRawOutputToBookEditPlan(
         ? (snapshot.writingLanguage === "en"
           ? `Proposed ${operations.length} book edit(s)`
           : `共整理 ${operations.length} 项修改建议`)
-        : (snapshot.writingLanguage === "en"
-          ? "Verified book evidence"
-          : "已查阅本书相关资料")
+        : suggestedActions.length > 0
+          ? (snapshot.writingLanguage === "en"
+            ? "Suggested workflow actions"
+            : "建议的快捷推进动作")
+          : (snapshot.writingLanguage === "en"
+            ? "Verified book evidence"
+            : "已查阅本书相关资料")
     ),
     operations,
     writtenChapterImpacts,
     appliedOperationIds: [],
     status: "proposed",
     ...(inspectedSources.length > 0 ? { inspectedSources } : {}),
+    ...(suggestedActions.length > 0 ? { suggestedActions } : {}),
   };
 }

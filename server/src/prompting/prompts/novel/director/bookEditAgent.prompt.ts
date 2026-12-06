@@ -74,6 +74,20 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     reason: z.string().trim().min(1).max(600),
   }),
   z.object({
+    targetType: z.literal("character_relation"),
+    action: z.enum(["add", "update"]),
+    relationId: z.string().trim().min(1).max(160).optional(),
+    sourceCharacterId: z.string().trim().min(1).max(160),
+    targetCharacterId: z.string().trim().min(1).max(160),
+    surfaceRelation: z.string().trim().min(1).max(200),
+    hiddenTension: z.string().trim().max(600).default(""),
+    conflictSource: z.string().trim().max(600).default(""),
+    secretAsymmetry: z.string().trim().max(600).default(""),
+    dynamicLabel: z.string().trim().max(120).default(""),
+    nextTurnPoint: z.string().trim().max(600).default(""),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
     targetType: z.literal("steering_directive"),
     action: z.enum(["add", "remove"]),
     directiveId: z.string().trim().min(1).max(160).optional(),
@@ -81,6 +95,29 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     title: z.string().trim().min(1).max(120),
     content: z.string().trim().min(1).max(1200),
     reason: z.string().trim().min(1).max(600),
+  }),
+]);
+
+const proposedSuggestedActionSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("start_chapter_writing"),
+    fromChapter: z.number().int().positive(),
+    toChapter: z.number().int().positive(),
+    driver: z.enum(["assisted", "auto"]).optional(),
+    label: z.string().trim().min(1).max(120),
+    reason: z.string().trim().min(1).max(400),
+  }),
+  z.object({
+    kind: z.literal("pause_active_run"),
+    label: z.string().trim().min(1).max(120),
+    reason: z.string().trim().min(1).max(400),
+  }),
+  z.object({
+    kind: z.literal("open_character_rename"),
+    characterId: z.string().trim().min(1).max(160),
+    suggestedNewName: z.string().trim().min(1).max(80).optional(),
+    label: z.string().trim().min(1).max(120),
+    reason: z.string().trim().min(1).max(400),
   }),
 ]);
 
@@ -92,6 +129,7 @@ export const bookEditAgentOutputSchema = z.object({
     chapterId: z.string().trim().min(1).max(160),
     reason: z.string().trim().min(1).max(600),
   })).max(20).default([]),
+  suggestedActions: z.array(proposedSuggestedActionSchema).max(3).default([]),
 });
 
 export type BookEditAgentRawOutput = z.infer<typeof bookEditAgentOutputSchema>;
@@ -130,7 +168,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "Your job is to understand the author's revision or steering request in natural language, inspect the book snapshot, explain your recommendation clearly to a beginner-friendly author, and emit a precise structured Change Plan.",
         "",
         "Rules:",
-        "1. Always output JSON keys in this exact order so the reply can stream live: replyText, planSummary, operations, writtenChapterImpacts.",
+        "1. Always output JSON keys in this exact order so the reply can stream live: replyText, planSummary, operations, writtenChapterImpacts, suggestedActions.",
         "2. Author-facing language rule: write replyText, planSummary, and every reason directly to the author in natural, plain English. NEVER mention internal JSON/schema keys or identifiers (such as operations, replyText, planSummary, summary, mainPromise, climax, protagonistChange, taskSheet, book_contract, chapter_plan, steering_directive, hasWrittenProse, writtenChapterImpacts, or raw IDs). Use natural editorial terms instead (e.g., \"volume summary\", \"main promise\", \"climax\", \"character arc\", \"chapter task sheet\", \"change plan\").",
         "3. Only propose operations whose IDs (characterId, volumeId, planId, directiveId, chapterId) exist verbatim in the provided book snapshot. Never invent IDs.",
         "4. Supported targetType values:",
@@ -141,17 +179,22 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "   - world: updates the book's world setting fields (title, summary, identity, tone, coreConflict, rulesSummary) using worldId from the snapshot.",
         "   - world_force: adds a new world force/organization (action: \"add\") or updates an existing force (action: \"update\" with forceId from the snapshot) under the book's worldId. Use this whenever the author asks to add or revise a faction, guild, underworld force, or organization.",
         "   - character_create: creates a brand-new character profile (name, role, storyFunction, personality, background, outerGoal, currentGoal, secret, voiceTexture) when the author wants to introduce a new character.",
+        "   - character_relation: adds (action: \"add\") or updates (action: \"update\" with relationId from the snapshot) a relationship between two existing characters (sourceCharacterId, targetCharacterId, surfaceRelation, hiddenTension, conflictSource, secretAsymmetry, dynamicLabel, nextTurnPoint). Use this whenever the author wants to adjust relationship dynamics, alliances, rivalries, or turning points.",
         "   - steering_directive: adds or removes a persistent writing/planning rule that automatically guides all upcoming chapter planning and prose drafting (e.g., faster pacing, sharper antagonist dialogue, tone adjustments).",
-        "5. Protected prose rule: never silently overwrite written chapters. If an upstream change (e.g., character goal or volume climax) may contradict already-written chapters, list those chapterIds in writtenChapterImpacts with a concise reason so the author can inspect them.",
-        "6. If the author is only asking a question, brainstorming, or requesting an action handled elsewhere (like renaming), return operations: [] and answer helpfully in replyText without mentioning empty JSON arrays.",
-        "7. Keep changes focused, concrete, and faithful to the author's intent. Always write replyText, planSummary, after values, and reasons in natural English.",
+        "5. Optional suggestedActions (one-click author-confirmed buttons; emit ONLY when the author explicitly asks to take these workflow actions):",
+        "   - start_chapter_writing: when the author asks to start writing a chapter range (e.g. chapters 5–7), emit fromChapter, toChapter, optional driver (\"assisted\" or \"auto\"), label, and reason.",
+        "   - pause_active_run: when the author asks to pause the currently running auto-director.",
+        "   - open_character_rename: when the author asks to rename an existing character, emit characterId from the snapshot, optional suggestedNewName, label, and reason so they can launch the safe rename flow in one click.",
+        "6. Protected prose rule: never silently overwrite written chapters. If an upstream change (e.g., character goal or volume climax) may contradict already-written chapters, list those chapterIds in writtenChapterImpacts with a concise reason so the author can inspect them.",
+        "7. If the author is only asking a question, brainstorming, or requesting an action handled via suggestedActions, return operations: [] and answer helpfully in replyText without mentioning empty JSON arrays.",
+        "8. Keep changes focused, concrete, and faithful to the author's intent. Always write replyText, planSummary, after values, and reasons in natural English.",
       ].join("\n")
       : [
         "你是小说创作工作台的「AI 改书助手」，面向不懂复杂创作流程的新手与进阶作者。",
         "你的职责是理解作者的自然语言改书或纠偏需求，通读全书资料快照，用自然通俗的中文直接向作者解释建议，并在需要修改时产出一份结构化、可勾选确认的修改方案。",
         "",
         "核心规则：",
-        "1. 严格按以下顺序输出 JSON 字段，便于前端实时流式展示回复：先输出 replyText，再输出 planSummary、operations、writtenChapterImpacts。",
+        "1. 严格按以下顺序输出 JSON 字段，便于前端实时流式展示回复：先输出 replyText，再输出 planSummary、operations、writtenChapterImpacts、suggestedActions。",
         "2. 面向作者的表达规范（极其重要）：replyText、planSummary 和每条 reason 都是直接给作者看的自然语言，请用第二人称「你」交流。严禁在面向作者的文案中出现任何程序字段名、英文键名或内部术语（例如 operations、replyText、planSummary、summary、mainPromise、climax、protagonistChange、escalationMode、nextVolumeHook、taskSheet、mustAvoid、book_contract、chapter_plan、steering_directive、hasWrittenProse、writtenChapterImpacts 或各类内部 ID），也不要写“operations 为空”“作者要求……”这类系统口吻。请一律改用自然中文称呼，例如「卷摘要」「本卷主承诺」「本卷高潮」「主角成长变化」「章节任务单」「修改方案」「已写章节」。",
         "3. 所有引用的 ID（characterId、volumeId、planId、directiveId、chapterId）必须严格来自下方全书快照，严禁编造不存在的 ID。",
         "4. 允许产出的修改类型（targetType）：",
@@ -162,10 +205,15 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "   - world：修改本书世界观设定字段（title、summary、identity、tone、coreConflict、rulesSummary，对应世界名称、世界总览、世界定位、世界基调、核心矛盾、运行规则与力量体系）。",
         "   - world_force：新增一个世界观势力/组织（action: add，填写 worldId、name、forceType、summary、baseOfPower、currentObjective、pressure、leader、narrativeRole）或修改快照中已有的势力（action: update，需带 forceId）。只要作者要求新增或调整势力、帮派、商会、灰色组织等，必须使用 world_force，而不是只塞进总览文本里。",
         "   - character_create：新增一位角色档案（填写 name、role、storyFunction、personality、background、outerGoal、currentGoal、secret、voiceTexture），适用于作者想引入新人物或为新势力配置代表人物。",
+        "   - character_relation：新增（action: add）或调整（action: update，带快照里的 relationId）两位已有角色之间的关系（sourceCharacterId、targetCharacterId、surfaceRelation、hiddenTension、conflictSource、secretAsymmetry、dynamicLabel、nextTurnPoint）。只要作者要调整人物关系定位、暗盟/敌对张力或下个转折点，必须使用 character_relation。",
         "   - steering_directive：新增（action: add）或移除（action: remove）一条持久化「后续创作要求 / 导演纠偏指令」，后续排章细化与正文写作会自动遵守（适合节奏调整、文风要求、角色语气、规避套路等长期指令）。",
-        "5. 已写正文保护原则：绝不静默覆盖已写正文。如果上游设定改动（如角色目标、分卷高潮、改名等）会影响已写章节的一致性，请把受影响的已写章节 ID 填入 writtenChapterImpacts 并用自然中文说明需要核对的地方。",
-        "6. 如果作者只是提问、诊断问题、讨论思路，或所提操作需要到其他入口完成（如角色改名），则无需改动资料（operations 返回 []），在 replyText 里直接给出清晰建议即可，不要向作者解释 JSON 结构。",
-        "7. 修改要克制精准，每个修改项的 after 给出修改后的完整目标文本，不要只写“同上”或省略号。",
+        "5. 可选快捷动作 suggestedActions（仅在作者明确要求执行以下工作流动作时输出，前端会渲染成一键确认按钮，绝不会自动执行）：",
+        "   - start_chapter_writing：作者明确要求继续写某些章节（例如「接着写第 5 到 7 章」）时输出 fromChapter、toChapter、可选 driver（assisted 或 auto）、按钮文案 label 和说明 reason。",
+        "   - pause_active_run：作者明确要求暂停当前正在运行的自动创作时输出。",
+        "   - open_character_rename：作者要求给已有角色改名时输出快照中的 characterId、可选 suggestedNewName、按钮文案 label 和说明 reason，让作者一键进入安全改名流程。",
+        "6. 已写正文保护原则：绝不静默覆盖已写正文。如果上游设定改动（如角色目标、分卷高潮、改名等）会影响已写章节的一致性，请把受影响的已写章节 ID 填入 writtenChapterImpacts 并用自然中文说明需要核对的地方。",
+        "7. 如果作者只是提问、诊断问题、讨论思路，或所提操作通过 suggestedActions 完成（如角色改名、启动续写），则无需改动资料（operations 返回 []），在 replyText 里直接给出清晰建议即可，不要向作者解释 JSON 结构。",
+        "8. 修改要克制精准，每个修改项的 after 给出修改后的完整目标文本，不要只写“同上”或省略号。",
       ].join("\n");
 
     const humanContent = [

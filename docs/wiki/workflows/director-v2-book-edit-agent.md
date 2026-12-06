@@ -24,7 +24,13 @@
 | `world` | 作品绑定世界观（`NovelWorld`，或回退至绑定库世界 `World`）的名称、概述、世界定位、基调氛围、核心冲突、核心规则 | 走字段级乐观校验、先解析 `structuredDataJson` 再 `normalizeWorldStructuredData` / `buildWorldBindingSupport` 同步更新，并清除旧切片摘要触发按需刷新。 |
 | `world_force` | 在作品世界观中新增（`action: add`）或调整（`action: update`）势力/组织条目 | 直接写入 `structuredDataJson.forces` 并同步更新 `storySliceJson.activeForces` 与 `bindingContractJson`，世界设定页、势力图谱与写章上下文立即可见。 |
 | `character_create` | 新增角色档案（含姓名、定位、职能、性格、背景、目标、秘密、口吻） | 走同名冲突校验、事务落库、RAG 重建索引与 `character:changed` 事件，支持即时生效与安全边界排队。 |
+| `character_relation` | 新增（`action: add`）或调整（`action: update`）两位已有角色间的关系（表面关系、暗流张力、冲突根源、信息差、关系定位、下个转折） | 走双向配对查重与 `CharacterRelation` 乐观锁更新，落盘后触发角色变更事件，关系图谱与后续写章立即可见。 |
 | `steering_directive` | 新增或移除持久化「后续创作纠偏指令」 | 随时可独立应用、开关或删除（即使导演正在运行也不阻塞），自动注入后续章节细化与正文写作上下文。 |
+
+### 快捷工作流动作（`suggestedActions`）
+
+- 当作者在对话中明确要求执行工作流级动作（启动某范围章节续写 `start_chapter_writing`、暂停当前运行 `pause_active_run`、为已有角色安全改名 `open_character_rename`）时，模型可产出经服务端校验的 `suggestedActions`。
+- **绝不静默自动执行**：所有快捷动作都渲染为方案卡片中的一键确认按钮，由作者点击后直接走 V2 导演权威命令通道（`submitDirectorCommand`）或一键打开目标角色的安全改名面板。
 
 ### 深度思考开关（`reasoningEnabled`）
 

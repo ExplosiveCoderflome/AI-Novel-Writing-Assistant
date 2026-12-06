@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, Brain, ChevronDown, ChevronRight, Clock, Sparkles, Square, Trash2, X } from "lucide-react";
 import type {
   BookEditProseReviewItem,
+  BookEditSuggestedAction,
   BookEditWrittenChapterImpact,
 } from "@ai-novel/shared/types/director/bookEditAgent";
 import {
@@ -69,6 +70,7 @@ export function BookEditAgentDrawer({
   onClose,
   onInspectChapter,
   onStartProseReview,
+  onRunSuggestedAction,
 }: {
   novelId: string;
   novelTitle?: string;
@@ -76,6 +78,7 @@ export function BookEditAgentDrawer({
   onClose: () => void;
   onInspectChapter?: (chapterId: string) => void;
   onStartProseReview?: (items: BookEditProseReviewItem[]) => void;
+  onRunSuggestedAction?: (action: BookEditSuggestedAction) => Promise<string | void>;
 }) {
   useUiTranslation("directorNext");
   const queryClient = useQueryClient();
@@ -259,6 +262,25 @@ export function BookEditAgentDrawer({
       setFeedbackBanner({
         kind: "error",
         text: error instanceof Error ? error.message : uiI18n.t("bookEditProseReviewFailed", { ns: "directorNext" }),
+      });
+    },
+  });
+
+  const suggestedActionMutation = useMutation({
+    mutationFn: async (action: BookEditSuggestedAction) => {
+      if (!onRunSuggestedAction) return;
+      return onRunSuggestedAction(action);
+    },
+    onSuccess: message => {
+      if (message) {
+        setFeedbackBanner({ kind: "ok", text: message });
+      }
+      void queryClient.invalidateQueries({ queryKey });
+    },
+    onError: error => {
+      setFeedbackBanner({
+        kind: "error",
+        text: error instanceof Error ? error.message : uiI18n.t("bookEditSuggestedActionFailed", { ns: "directorNext" }),
       });
     },
   });
@@ -628,11 +650,13 @@ export function BookEditAgentDrawer({
                       editBlockedReason={state?.editBlockedReason ?? null}
                       applying={applyMutation.isPending}
                       preparingProseReview={proseReviewMutation.isPending}
+                      runningSuggestedAction={suggestedActionMutation.isPending}
                       onApply={(targetTurnId, operationIds, mode) =>
                         applyMutation.mutate({ turnId: targetTurnId, operationIds, mode })
                       }
                       onInspectChapter={onInspectChapter ? (chapterId) => { onClose(); onInspectChapter(chapterId); } : undefined}
                       onStartProseReview={onStartProseReview ? (impacts) => proseReviewMutation.mutate(impacts) : undefined}
+                      onRunSuggestedAction={onRunSuggestedAction ? (action) => suggestedActionMutation.mutate(action) : undefined}
                     />
                   ) : null}
                 </div>

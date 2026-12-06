@@ -36,6 +36,7 @@ import {
 type BookContractOp = Extract<BookEditOperation, { targetType: "book_contract" }>;
 type CharacterOp = Extract<BookEditOperation, { targetType: "character" }>;
 type CharacterCreateOp = Extract<BookEditOperation, { targetType: "character_create" }>;
+type CharacterRelationOp = Extract<BookEditOperation, { targetType: "character_relation" }>;
 type VolumeOp = Extract<BookEditOperation, { targetType: "volume" }>;
 type ChapterPlanOp = Extract<BookEditOperation, { targetType: "chapter_plan" }>;
 type WorldOp = Extract<BookEditOperation, { targetType: "world" }>;
@@ -364,6 +365,64 @@ async function applyCharacterCreateOps(
   return createdIds;
 }
 
+async function applyCharacterRelationOps(
+  novelId: string,
+  ops: CharacterRelationOp[],
+  tx: Prisma.TransactionClient,
+): Promise<string[]> {
+  if (ops.length === 0) return [];
+  const touchedCharacterIds = new Set<string>();
+  for (const op of ops) {
+    const existing = op.relationId
+      ? await tx.characterRelation.findFirst({ where: { id: op.relationId, novelId } })
+      : await tx.characterRelation.findFirst({
+        where: {
+          novelId,
+          OR: [
+            { sourceCharacterId: op.sourceCharacterId, targetCharacterId: op.targetCharacterId },
+            { sourceCharacterId: op.targetCharacterId, targetCharacterId: op.sourceCharacterId },
+          ],
+        },
+      });
+
+    if (existing) {
+      const updated = await tx.characterRelation.updateMany({
+        where: { id: existing.id, novelId, updatedAt: existing.updatedAt },
+        data: {
+          surfaceRelation: op.surfaceRelation.trim() || existing.surfaceRelation,
+          hiddenTension: op.hiddenTension.trim() || existing.hiddenTension,
+          conflictSource: op.conflictSource.trim() || existing.conflictSource,
+          secretAsymmetry: op.secretAsymmetry.trim() || existing.secretAsymmetry,
+          dynamicLabel: op.dynamicLabel.trim() || existing.dynamicLabel,
+          nextTurnPoint: op.nextTurnPoint.trim() || existing.nextTurnPoint,
+        },
+      });
+      if (updated.count !== 1) {
+        throw new AppError(`角色关系「${op.sourceCharacterName} ↔ ${op.targetCharacterName}」保存冲突，请重试。`, 409);
+      }
+      touchedCharacterIds.add(existing.sourceCharacterId);
+      touchedCharacterIds.add(existing.targetCharacterId);
+    } else {
+      await tx.characterRelation.create({
+        data: {
+          novelId,
+          sourceCharacterId: op.sourceCharacterId,
+          targetCharacterId: op.targetCharacterId,
+          surfaceRelation: op.surfaceRelation.trim() || "关联人物",
+          hiddenTension: op.hiddenTension.trim() || null,
+          conflictSource: op.conflictSource.trim() || null,
+          secretAsymmetry: op.secretAsymmetry.trim() || null,
+          dynamicLabel: op.dynamicLabel.trim() || null,
+          nextTurnPoint: op.nextTurnPoint.trim() || null,
+        },
+      });
+      touchedCharacterIds.add(op.sourceCharacterId);
+      touchedCharacterIds.add(op.targetCharacterId);
+    }
+  }
+  return [...touchedCharacterIds];
+}
+
 function mergeForceIntoStorySlice(
   storySliceJson: string | null | undefined,
   force: WorldForce,
@@ -571,6 +630,7 @@ async function applyStructuralOperationSet(params: {
   contractOps: BookContractOp[];
   characterOps: CharacterOp[];
   characterCreateOps: CharacterCreateOp[];
+  characterRelationOps: CharacterRelationOp[];
   volumeOps: VolumeOp[];
   chapterPlanOps: ChapterPlanOp[];
   worldOps: WorldOp[];
@@ -582,6 +642,7 @@ async function applyStructuralOperationSet(params: {
     contractOps,
     characterOps,
     characterCreateOps,
+    characterRelationOps,
     volumeOps,
     chapterPlanOps,
     worldOps,
@@ -593,6 +654,7 @@ async function applyStructuralOperationSet(params: {
   if (
     characterOps.length > 0
     || characterCreateOps.length > 0
+    || characterRelationOps.length > 0
     || volumeOps.length > 0
     || chapterPlanOps.length > 0
     || worldOps.length > 0
@@ -610,10 +672,11 @@ async function applyStructuralOperationSet(params: {
       }
       const editedCharIds = await applyCharacterOps(novelId, characterOps, tx);
       const createdCharIds = await applyCharacterCreateOps(novelId, characterCreateOps, tx);
+      const relationCharIds = await applyCharacterRelationOps(novelId, characterRelationOps, tx);
       await applyVolumeOps(novelId, volumeOps, tx);
       await applyChapterPlanOps(novelId, chapterPlanOps, tx);
       await applyWorldMutations(novelId, worldOps, worldForceOps, tx);
-      return [...editedCharIds, ...createdCharIds];
+      return Array.from(new Set([...editedCharIds, ...createdCharIds, ...relationCharIds]));
     }, { isolationLevel: "Serializable" }), { label: "director.book_edit_agent.apply" });
   }
 
@@ -699,6 +762,7 @@ export async function executeBookEditOperations(params: {
   const contractOps = selectedOps.filter((op): op is BookContractOp => op.targetType === "book_contract");
   const characterOps = selectedOps.filter((op): op is CharacterOp => op.targetType === "character");
   const characterCreateOps = selectedOps.filter((op): op is CharacterCreateOp => op.targetType === "character_create");
+  const characterRelationOps = selectedOps.filter((op): op is CharacterRelationOp => op.targetType === "character_relation");
   const volumeOps = selectedOps.filter((op): op is VolumeOp => op.targetType === "volume");
   const chapterPlanOps = selectedOps.filter((op): op is ChapterPlanOp => op.targetType === "chapter_plan");
   const worldOps = selectedOps.filter((op): op is WorldOp => op.targetType === "world");
@@ -709,6 +773,7 @@ export async function executeBookEditOperations(params: {
     ...contractOps,
     ...characterOps,
     ...characterCreateOps,
+    ...characterRelationOps,
     ...volumeOps,
     ...chapterPlanOps,
     ...worldOps,
@@ -746,6 +811,7 @@ export async function executeBookEditOperations(params: {
         contractOps,
         characterOps,
         characterCreateOps,
+        characterRelationOps,
         volumeOps,
         chapterPlanOps,
         worldOps,
@@ -818,6 +884,7 @@ export async function drainQueuedBookEdits(
     const contractOps = batch.operations.filter((op): op is BookContractOp => op.targetType === "book_contract");
     const characterOps = batch.operations.filter((op): op is CharacterOp => op.targetType === "character");
     const characterCreateOps = batch.operations.filter((op): op is CharacterCreateOp => op.targetType === "character_create");
+    const characterRelationOps = batch.operations.filter((op): op is CharacterRelationOp => op.targetType === "character_relation");
     const volumeOps = batch.operations.filter((op): op is VolumeOp => op.targetType === "volume");
     const chapterPlanOps = batch.operations.filter((op): op is ChapterPlanOp => op.targetType === "chapter_plan");
     const worldOps = batch.operations.filter((op): op is WorldOp => op.targetType === "world");
@@ -828,6 +895,7 @@ export async function drainQueuedBookEdits(
       contractOps,
       characterOps,
       characterCreateOps,
+      characterRelationOps,
       volumeOps,
       chapterPlanOps,
       worldOps,
