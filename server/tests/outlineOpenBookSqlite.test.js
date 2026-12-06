@@ -30,10 +30,11 @@ test('A2 V2 handoff uses server binding, stays single chapter and leaves unbound
  await prisma.novel.create({data:{id:'legacy-a2',title:'旧书',directorVersion:'v2'}});const legacy={...make(),novelId:'legacy-a2'};const before=JSON.stringify(legacy);assert.equal(await prepareOutlineHandoff(legacy),false);assert.equal(JSON.stringify(legacy),before);
 });
 
-async function sourceChangesFixture() {
+async function sourceChangesFixture(premise) {
   const {outlineProjectService} = require('../dist/modules/planning/outline');
   const {OutlinePolicyService} = require('../dist/modules/planning/outline/openBook');
   const initial = await fixture();
+  if (premise !== undefined) initial.d.story.premise = premise;
   initial.d.story.synopsis = '原故事梗概';
   const {revision: original} = await outlineProjectService.save(initial.id, 1, initial.d);
   const input = {...initial.input, revisionId: original.id, expectedProjectVersion: 2};
@@ -51,6 +52,33 @@ async function sourceChangesFixture() {
   const request = {sourceRevisionId: latest.id, expectedPolicyVersion: 1, fields: changes.map(({nodeId,field}) => ({nodeId,field}))};
   return {...initial, book, original, latest, edited, policies, changes, request, outlineProjectService};
 }
+
+test('source adoption respects an unfinished character rename reservation', async () => {
+  const f = await sourceChangesFixture();
+  const novelId = f.book.novelId;
+  const character = await prisma.character.findFirstOrThrow({where: {novelId}});
+  const op = await prisma.characterRenameOperation.create({data: {id: `rename-${novelId}`, novelId,
+    characterId: character.id, activeNovelId: novelId, requestId: 'rename', requestHash: 'fixture', mode: 'replace',
+    oldName: character.name, newName: '夏', oldAliasesJson: '[]', oldCharacterUpdatedAt: character.updatedAt, status: 'partial'}});
+  await assert.rejects(() => f.policies.applySourceChanges(f.id, f.request),
+    error => error.code === 'OUTLINE_SOURCE_SYNC_RENAME_BUSY' && error.message.includes('改名尚未结束'));
+  assert.equal((await service.getBinding(f.id)).policyVersion, f.request.expectedPolicyVersion);
+  await prisma.characterRenameOperation.update({where: {id: op.id}, data: {activeNovelId: null, status: 'rolled_back'}});
+  await f.policies.applySourceChanges(f.id, f.request);
+});
+
+test('a cleared synopsis stays read-only when its replacement premise was not adopted', async () => {
+  const f = await sourceChangesFixture('');
+  const latest = structuredClone(f.edited);
+  latest.story.premise = '移到前提的故事想法';
+  latest.story.synopsis = '';
+  const {revision} = await f.outlineProjectService.save(f.id, 3, latest);
+  assert.deepEqual((await service.getBinding(f.id)).syncableChanges, [f.changes[1]]);
+  const request = {...f.request, sourceRevisionId: revision.id};
+  await assert.rejects(() => f.policies.applySourceChanges(f.id, request), {code: 'OUTLINE_SOURCE_SYNC_STALE'});
+  await f.policies.applySourceChanges(f.id, {...request, fields: [request.fields[1]]});
+  assert.equal((await prisma.novel.findUniqueOrThrow({where: {id: f.book.novelId}})).description, '原故事梗概');
+});
 
 test('source revisions apply selected fields, preserve prose and expose a revert against effective values', async () => {
   const f = await sourceChangesFixture();

@@ -89,6 +89,8 @@ export function OutlineBookSource({binding, onOpenPreparation}: {
     ? t("sourceChangesStale")
     : errorCode === "OUTLINE_SOURCE_SYNC_BUSY"
       ? t("sourceChangesRunBusy")
+      : errorCode === "OUTLINE_SOURCE_SYNC_RENAME_BUSY"
+        ? t("sourceChangesRenameBusy")
       : apply.error?.message;
   const fieldLabel = (nodeId: string, field: string) => {
     if (field === "synopsis") return t("sourceStorySynopsis");

@@ -10,6 +10,7 @@ import { buildVolumeWorkspaceDocument } from "../../../../../services/novel/volu
 import { withSqliteRetry } from "../../../../../db/sqliteRetry";
 import { invalidateChangedPageContracts } from "../../../../../services/novel/volume/pageContract";
 import { findActiveRunIdForEpoch, hasCurrentRecoverableFailedRun } from "../../../../director";
+import { characterRenameBoundary } from "../../../../novel/characters/renaming";
 export class OutlinePolicyService {
   constructor(private readonly db: PrismaClient) {}
   async update(projectId: string, raw: unknown) {
@@ -34,6 +35,8 @@ export class OutlinePolicyService {
       const novel = await tx.novel.update({
         where: {id: binding.novelId}, data: {directorEpoch: {increment: 0}}, select: {directorEpoch: true},
       });
+      const rename = await characterRenameBoundary(tx, binding.novelId);
+      if (rename) throw new OutlineOpenBookError("OUTLINE_SOURCE_SYNC_RENAME_BUSY", rename);
       const project = await tx.outlineProject.findUniqueOrThrow({where: {id: projectId}});
       const locked = await tx.outlineProject.updateMany({
         where: {id: projectId, currentRevisionId: input.sourceRevisionId, boundNovelId: binding.novelId, status: "active", updatedAt: project.updatedAt},

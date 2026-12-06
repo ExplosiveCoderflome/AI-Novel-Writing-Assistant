@@ -25,6 +25,7 @@ export default {
   "sourceOriginalTextLabel": "Text at opening: {{value1}}",
   "sourceChangesStale": "The source outline or this book changed. Review the latest differences and select again.",
   "sourceChangesRunBusy": "This book has a writing run in progress or awaiting recovery. Complete or end that run, then apply the revisions.",
+  "sourceChangesRenameBusy": "A character rename is in progress. Complete or roll it back in the character profile before applying revisions.",
   "sourceChangesApplied": "Selected revisions applied. Review existing chapter tasks before continuing.",
   "sourceAppliedText": "View text applied in this update",
   "refreshSourceChanges": "Refresh differences",

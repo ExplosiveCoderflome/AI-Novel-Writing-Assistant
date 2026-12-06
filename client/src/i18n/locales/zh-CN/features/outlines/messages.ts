@@ -25,6 +25,7 @@ export default {
   "sourceOriginalTextLabel": "开书时的文字：{{value1}}",
   "sourceChangesStale": "大纲或本书内容有更新。查看最新差异后重新勾选。",
   "sourceChangesRunBusy": "本书有进行中或待恢复的创作任务。请先完成或结束该任务，再应用修订。",
+  "sourceChangesRenameBusy": "本书有尚未结束的角色改名。请在角色资料中完成或回退改名，再应用修订。",
   "sourceChangesApplied": "选中的修订已应用。继续写作前，请核对已有的章节任务。",
   "sourceAppliedText": "查看本次应用的文字",
   "refreshSourceChanges": "刷新差异",

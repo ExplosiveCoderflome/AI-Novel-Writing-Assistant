@@ -13,7 +13,8 @@ export function syncableOutlineSourceChanges(
     const rule = policy.rules.find((item) => item.nodeId === nodeId && item.field === field);
     if (rule && rule.mode !== "hard_constraint") changes.push({nodeId, field, before, after});
   }
-  if (effective.story.nodeId === source.story.nodeId) {
+  if (effective.story.nodeId === source.story.nodeId
+    && (source.story.synopsis.trim() || effective.story.premise.trim())) {
     compare(effective.story.nodeId, "synopsis", effective.story.synopsis, source.story.synopsis);
   }
   for (const {nodeId} of mapping.volumes) {
