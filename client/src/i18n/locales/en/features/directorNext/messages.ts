@@ -1426,4 +1426,6 @@ export default {
   "bookOpeningLaunchFootnote": "Hands your brief straight to the Director workspace—you can keep adjusting anytime with the AI Book Edit Assistant.",
   "bookOpeningEnterDirector": "Open “{{title}}” in Director",
   "bookOpeningReasoningToggle": "Deep thinking",
+  "bookEditFocusLabel": "Focused: {{label}}",
+  "bookEditClearFocus": "Clear current workspace focus",
 } as const;

@@ -1426,4 +1426,6 @@ export default {
   "bookOpeningLaunchFootnote": "创建后会自动把这份开书方案交给自动导演台，后续仍可用 AI 改书助手随时调整。",
   "bookOpeningEnterDirector": "进入《{{title}}》导演台",
   "bookOpeningReasoningToggle": "深度思考",
+  "bookEditFocusLabel": "当前聚焦：{{label}}",
+  "bookEditClearFocus": "取消当前聚焦上下文",
 } as const;

@@ -84,7 +84,7 @@ const routes: RouteObject[] = [
       { path: "comic/projects/:id", element: <ComicProjectPage /> },
       { path: "creative-hub", element: <CreativeHubPage /> },
       { path: "chat-legacy", element: <ChatPage /> },
-      { path: "chat", element: <Navigate to="/creative-hub" replace /> },
+      { path: "chat", element: <Navigate to="/novels/opening-chat" replace /> },
       { path: "book-analysis", element: <BookAnalysisPage /> },
       { path: "market-radar", element: <MarketRadarPage /> },
       { path: "tasks", element: <TaskCenterPage /> },

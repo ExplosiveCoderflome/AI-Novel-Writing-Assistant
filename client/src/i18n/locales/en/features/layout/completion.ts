@@ -12,6 +12,7 @@ export default {
       "novel-edit": "Novel workspace",
       "chapter-edit": "Chapter text",
       "drama": "Drama",
+      "opening-chat": "AI Book Guide",
       "creative-hub": "Creative Hub",
       "chat-legacy": "Legacy chat",
       "book-analysis": "Book Analysis",
