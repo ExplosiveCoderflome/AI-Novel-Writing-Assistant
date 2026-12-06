@@ -846,6 +846,7 @@ export async function streamTextPrompt<I>(input: {
     promptText: formatLivePrompt(prepared.messages),
   });
   let captured: ReturnType<typeof captureStreamOutput>;
+  let resolvedLLM: ReturnType<typeof getResolvedLLMClientOptionsFromInstance>;
   try {
     const llm = await promptRunnerLLMFactory(input.options?.provider, {
       fallbackProvider: "deepseek",
@@ -858,8 +859,9 @@ export async function streamTextPrompt<I>(input: {
       taskType: input.asset.taskType,
       promptMeta: prepared.invocation,
     });
+    resolvedLLM = getResolvedLLMClientOptionsFromInstance(llm);
     liveSession.phase("streaming", "模型正在返回内容", LLM_LIVE_SYSTEM_MESSAGES.receivingContent);
-    await claimModelRequest({configuration:getResolvedLLMClientOptionsFromInstance(llm),input:messages,options:buildPromptCallOptions(input.options)});
+    await claimModelRequest({configuration:resolvedLLM,input:messages,options:buildPromptCallOptions(input.options)});
     const rawStream = await liveSession.observe(() => llm.stream(messages, buildPromptCallOptions(input.options)));
     captured = captureStreamOutput(
       rawStream as AsyncIterable<BaseMessageChunk>,
@@ -933,6 +935,20 @@ export async function streamTextPrompt<I>(input: {
     }),
     context: prepared.context,
     invocation: prepared.invocation,
+    resolvedModel: toPromptStreamModelSummary(resolvedLLM),
+  };
+}
+
+function toPromptStreamModelSummary(
+  resolved: ReturnType<typeof getResolvedLLMClientOptionsFromInstance>,
+) {
+  if (!resolved) return undefined;
+  return {
+    provider: resolved.provider,
+    model: resolved.model,
+    maxTokens: resolved.maxTokens,
+    budgetTrace: resolved.budgetTrace ?? null,
+    modelRoute: resolved.modelRoute,
   };
 }
 
@@ -958,6 +974,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
     model: input.options?.model,
   });
   let captured: ReturnType<typeof captureStreamOutput>;
+  let resolvedLLM: ReturnType<typeof getResolvedLLMClientOptionsFromInstance>;
   let strategy!: ReturnType<typeof selectStructuredOutputStrategy>;
   let profile!: ReturnType<typeof resolveStructuredOutputProfile>;
   const parseScope = createInvocationParseScope();
@@ -974,7 +991,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
       promptMeta: prepared.invocation,
       executionMode: "structured",
     });
-    const resolvedLLM = getResolvedLLMClientOptionsFromInstance(llm);
+    resolvedLLM = getResolvedLLMClientOptionsFromInstance(llm);
     profile = resolvedLLM?.structuredProfile ?? resolveStructuredOutputProfile({
       provider: resolvedLLM?.provider ?? input.options?.provider ?? "deepseek",
       model: resolvedLLM?.model ?? input.options?.model,
@@ -1114,6 +1131,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
     }),
     context: prepared.context,
     invocation: prepared.invocation,
+    resolvedModel: toPromptStreamModelSummary(resolvedLLM),
   };
 }
 

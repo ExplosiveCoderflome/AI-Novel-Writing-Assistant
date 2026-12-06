@@ -21,7 +21,8 @@ export function buildContinuationBudget(
     targetAdditionalCharacters: Math.ceil(target - currentCharacters),
     maxAdditionalCharacters,
     // This is a bounded estimate for one continuation call, not a tokenizer.
-    // Actual characters are checked before the continuation is merged.
-    maxOutputTokens: Math.max(256, Math.ceil(maxAdditionalCharacters * 1.25) + 64),
+    // Reserve ~2 tokens per character so CJK tokenizers do not trip finish_reason=length
+    // mid-sentence; actual characters are still checked before the continuation is merged.
+    maxOutputTokens: Math.max(256, Math.ceil(maxAdditionalCharacters * 2) + 64),
   };
 }

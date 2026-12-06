@@ -1,6 +1,7 @@
 import type { BaseMessage, BaseMessageChunk } from "@langchain/core/messages";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import type { LlmOutputBudgetTrace } from "@ai-novel/shared/types/llmUsage";
 import type { ZodType } from "zod";
 import type { TaskType } from "../../llm/modelRouter";
 import type { LlmTokenUsageSnapshot } from "../../llm/usageTracking";
@@ -164,11 +165,20 @@ export interface PromptRunResult<T> {
   context: PromptRenderContext;
 }
 
+export interface PromptStreamModelSummary {
+  provider?: LLMProvider;
+  model?: string;
+  maxTokens?: number;
+  budgetTrace?: LlmOutputBudgetTrace | null;
+  modelRoute?: string;
+}
+
 export interface PromptStreamRunResult<T> {
   stream: AsyncIterable<BaseMessageChunk>;
   complete: Promise<PromptRunResult<T>>;
   context: PromptRenderContext;
   invocation: PromptInvocationMeta;
+  resolvedModel?: PromptStreamModelSummary;
 }
 
 export interface PromptRepairPolicy {
