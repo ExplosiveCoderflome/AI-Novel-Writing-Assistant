@@ -30,6 +30,18 @@
 
 - `server/src/llm/factory.ts` 对结构化调用默认关闭未显式声明的思考模式（`defaultStructuredThinkingOff`）。改书助手在输入栏提供可持久化的「深度思考」开关（默认开启），通过 `sendBookEditMessageSchema.reasoningEnabled` 显式传递给 `streamStructuredPrompt`，使支持思考的模型实时推送推演过程到 `AgentThinking`。
 
+### 按需只读查证循环（On-Demand Research Loop）
+
+为避免长篇场景下静态快照遗漏正文细节或伏笔关系，同时保持简单修改低延迟，改书助手采用两段式 AI-first 查证架构：
+
+1. **查证规划（`novel.director.book_edit_research@v1`）**：轻量结构化调用，由 AI 决定是否需要超越当前快照额外查证（简单微调或单条纠偏指令直接返回 `needsResearch: false` 跳过，零额外开销）。
+2. **并行只读工具（`researchTools.ts`）**：最多并行执行 4 个只读工具，并在 `agentReplyLive` 中实时展示查证进度：
+   - `read_chapter_prose`：读取最多 3 章已写正文（超长时按关注点摘录）；
+   - `read_foreshadowing_and_resources`：读取伏笔台账与角色道具资源；
+   - `read_character_relations`：读取角色表面/隐秘关系与冲突张力；
+   - `search_book_memory`：优先检索本书 RAG，未启用或无命中时自动回退到全书已写正文段落扫描。
+3. **证据回显与降级保护**：查证结果注入主规划提示词的 `Verified On-Demand Book Evidence` 区块，并将 `inspectedSources` 持久化展示在方案卡片顶部（纯诊断类问答即使无修改项也保留查证记录）；查证阶段如发生异常，自动降级为仅基于快照继续回答，不阻塞主链路。
+
 ### 服务端权威基线、安全边界排队与已写正文保护
 
 - Prompt 资产 `novel.director.book_edit_agent@v1` 只输出目标 ID、`after` 与 `reason`；所有 `before` 值、实体名称与章节序号均由服务端基于实时快照（`loadBookEditSnapshot`）权威计算，过滤无效 ID 与无变化项。

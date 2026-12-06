@@ -3,6 +3,7 @@ import type {
   BookEditChapterPlanField,
   BookEditCharacterField,
   BookEditContractField,
+  BookEditInspectedSource,
   BookEditOperation,
   BookEditPlan,
   BookEditVolumeField,
@@ -471,6 +472,7 @@ export function resolveRawOutputToBookEditPlan(
   raw: BookEditAgentRawOutput,
   snapshot: BookEditSnapshot,
   planId: string,
+  inspectedSources: BookEditInspectedSource[] = [],
 ): BookEditPlan | null {
   const charById = new Map(snapshot.characters.map(c => [c.id, c]));
   const volById = new Map(snapshot.volumes.map(v => [v.id, v]));
@@ -699,20 +701,25 @@ export function resolveRawOutputToBookEditPlan(
   }
 
   const writtenChapterImpacts = [...impactMap.values()].sort((a, b) => a.chapterOrder - b.chapterOrder);
-  if (operations.length === 0 && writtenChapterImpacts.length === 0) {
+  if (operations.length === 0 && writtenChapterImpacts.length === 0 && inspectedSources.length === 0) {
     return null;
   }
 
   return {
     planId,
     summary: raw.planSummary.trim() || (
-      snapshot.writingLanguage === "en"
-        ? `Proposed ${operations.length} book edit(s)`
-        : `共整理 ${operations.length} 项修改建议`
+      operations.length > 0
+        ? (snapshot.writingLanguage === "en"
+          ? `Proposed ${operations.length} book edit(s)`
+          : `共整理 ${operations.length} 项修改建议`)
+        : (snapshot.writingLanguage === "en"
+          ? "Verified book evidence"
+          : "已查阅本书相关资料")
     ),
     operations,
     writtenChapterImpacts,
     appliedOperationIds: [],
     status: "proposed",
+    ...(inspectedSources.length > 0 ? { inspectedSources } : {}),
   };
 }

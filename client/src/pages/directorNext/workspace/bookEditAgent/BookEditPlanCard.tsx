@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, Check, Clock, Compass, ExternalLink, FileEdit } from "lucide-react";
+import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Clock, Compass, ExternalLink, FileEdit } from "lucide-react";
 import type {
   BookEditOperation,
   BookEditPlan,
@@ -88,10 +88,13 @@ export function BookEditPlanCard({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(plan.operations.filter(op => !appliedSet.has(op.id)).map(op => op.id)),
   );
+  const [sourcesOpen, setSourcesOpen] = useState(false);
 
+  const inspectedSources = plan.inspectedSources ?? [];
   const hasOperations = plan.operations.length > 0;
   const hasImpacts = plan.writtenChapterImpacts.length > 0;
-  if (!hasOperations && !hasImpacts) return null;
+  const hasSources = inspectedSources.length > 0;
+  if (!hasOperations && !hasImpacts && !hasSources) return null;
 
   const selectableOps = plan.operations.filter(op => !appliedSet.has(op.id));
   const checkedOps = selectableOps.filter(op => selectedIds.has(op.id));
@@ -109,6 +112,43 @@ export function BookEditPlanCard({
 
   return (
     <div className="mt-3 space-y-3">
+      {hasSources ? (
+        <section className="rounded-lg bg-muted/30 px-3.5 py-2 text-xs">
+          <button
+            type="button"
+            className="flex w-full items-center justify-between gap-2 text-left text-muted-foreground hover:text-foreground"
+            onClick={() => setSourcesOpen(prev => !prev)}
+          >
+            <span className="flex min-w-0 items-center gap-1.5 font-medium">
+              {sourcesOpen ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
+              <BookOpen className="size-3.5 shrink-0 text-primary/80" aria-hidden="true" />
+              <span>{uiI18n.t("bookEditInspectedSourcesHeader", { ns: "directorNext", count: inspectedSources.length })}</span>
+            </span>
+            <span className="flex flex-wrap items-center justify-end gap-1">
+              {inspectedSources.map((src, idx) => (
+                <span
+                  key={`${src.tool}-${idx}`}
+                  title={src.summary}
+                  className="rounded bg-background/80 px-1.5 py-0.5 text-[11px] text-foreground/85"
+                >
+                  {src.label}
+                </span>
+              ))}
+            </span>
+          </button>
+          {sourcesOpen ? (
+            <ul className="mt-2 space-y-1 border-t border-border/40 pt-2 text-[11.5px] leading-5 text-muted-foreground">
+              {inspectedSources.map((src, idx) => (
+                <li key={`${src.tool}-${idx}`} className="flex items-start gap-2">
+                  <span className="shrink-0 font-medium text-foreground">{src.label}</span>
+                  <span>{src.summary}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
       {hasOperations ? (
         <section className="space-y-3 rounded-lg bg-muted/35 px-4 py-3.5 text-[13px]">
           <div className="flex items-start justify-between gap-3 border-b border-border/50 pb-2.5">

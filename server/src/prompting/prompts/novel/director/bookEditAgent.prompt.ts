@@ -98,6 +98,7 @@ export type BookEditAgentRawOutput = z.infer<typeof bookEditAgentOutputSchema>;
 
 export interface BookEditAgentPromptInput {
   snapshotText: string;
+  researchContext?: string;
   history: Array<{ requestText: string; replyText: string | null }>;
   focusContext?: string;
   requestText: string;
@@ -171,6 +172,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
       "=== Book Snapshot ===",
       input.snapshotText,
       "",
+      input.researchContext ? `=== Verified On-Demand Book Evidence ===\n${input.researchContext}\n` : "",
       input.focusContext ? `=== Current Workspace Focus ===\n${input.focusContext}\n` : "",
       "=== Recent Conversation ===",
       historyBlock,

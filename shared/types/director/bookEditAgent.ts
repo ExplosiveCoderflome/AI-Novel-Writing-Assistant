@@ -194,6 +194,23 @@ export const bookEditOperationSchema = z.discriminatedUnion("targetType", [
 
 export type BookEditOperation = z.infer<typeof bookEditOperationSchema>;
 
+export const BOOK_EDIT_RESEARCH_TOOLS = [
+  "read_chapter_prose",
+  "read_foreshadowing_and_resources",
+  "read_character_relations",
+  "search_book_memory",
+] as const;
+
+export type BookEditResearchToolName = (typeof BOOK_EDIT_RESEARCH_TOOLS)[number];
+
+export const bookEditInspectedSourceSchema = z.object({
+  tool: z.enum(BOOK_EDIT_RESEARCH_TOOLS),
+  label: shortText,
+  summary: z.string().trim().min(1).max(300),
+});
+
+export type BookEditInspectedSource = z.infer<typeof bookEditInspectedSourceSchema>;
+
 export const bookEditWrittenChapterImpactSchema = z.object({
   chapterId: opId,
   chapterOrder: z.number().int().positive(),
@@ -210,6 +227,7 @@ export const bookEditPlanSchema = z.object({
   writtenChapterImpacts: z.array(bookEditWrittenChapterImpactSchema),
   appliedOperationIds: z.array(opId),
   status: z.enum(["proposed", "partially_applied", "applied"]),
+  inspectedSources: z.array(bookEditInspectedSourceSchema).optional(),
 });
 
 export type BookEditPlan = z.infer<typeof bookEditPlanSchema>;

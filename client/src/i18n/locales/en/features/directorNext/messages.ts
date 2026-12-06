@@ -1215,6 +1215,7 @@ export default {
   "bookEditBadgeCharacterCreate": "New Character",
   "bookEditThinkingToggle": "Deep Thinking",
   "bookEditThinkingToggleHint": "Show model reasoning steps for complex cross-chapter revisions (when supported by your selected model)",
+  "bookEditInspectedSourcesHeader": "Inspected on demand ({{count}})",
   "bookEditBadgeDirective": "Steering Rule",
   "bookEditDirectiveAdd": "Add directive",
   "bookEditDirectiveRemove": "Remove directive",

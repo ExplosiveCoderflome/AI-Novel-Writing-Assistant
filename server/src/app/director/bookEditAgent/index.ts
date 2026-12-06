@@ -15,6 +15,11 @@ export {
   prepareWrittenChapterProseReview,
 } from "./proseReviewHandoff";
 export {
+  executeBookEditResearchTools,
+  type BookEditResearchExecutionResult,
+  type BookEditResearchDeps,
+} from "./researchTools";
+export {
   readBookSteeringDirectives,
   saveBookSteeringDirectives,
   addBookSteeringDirective,

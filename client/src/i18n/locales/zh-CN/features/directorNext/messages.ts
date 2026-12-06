@@ -1215,6 +1215,7 @@ export default {
   "bookEditBadgeCharacterCreate": "新增角色",
   "bookEditThinkingToggle": "深度思考",
   "bookEditThinkingToggleHint": "开启后由支持思考的模型展示推演过程，适合跨章节或复杂改书",
+  "bookEditInspectedSourcesHeader": "本轮已按需查证（{{count}} 项）",
   "bookEditBadgeDirective": "持久指令",
   "bookEditDirectiveAdd": "新增指令",
   "bookEditDirectiveRemove": "移除指令",

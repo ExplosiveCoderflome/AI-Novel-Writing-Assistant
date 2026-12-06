@@ -18,13 +18,15 @@ import { AppError } from "../../../middleware/errorHandler";
 import { AgentConversationStore, agentReplyLive, recentAgentDiscussion } from "../../../modules/agentConversation";
 import { artifactContentHash, PrismaRunRepository } from "../../../modules/director";
 import { assertNovelDirectorVersion } from "../../../modules/novel/director-routing";
-import { streamStructuredPrompt } from "../../../prompting/core/promptRunner";
+import { runStructuredPrompt, streamStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { resolveNovelWritingLanguage } from "../../../prompting/execution/writingLanguage";
 import { bookEditAgentPrompt } from "../../../prompting/prompts/novel/director/bookEditAgent.prompt";
+import { bookEditResearchPrompt } from "../../../prompting/prompts/novel/director/bookEditResearch.prompt";
 import { readCharacterEditBoundary } from "../../../services/novel/characters/characterEditBoundary";
 import { drainQueuedBookEdits, executeBookEditOperations } from "./applyPlan";
 import { cancelQueuedBookEditBatch, readQueuedBookEditBatches } from "./deferredQueue";
 import { prepareWrittenChapterProseReview } from "./proseReviewHandoff";
+import { executeBookEditResearchTools } from "./researchTools";
 import { loadBookEditSnapshot, renderBookEditSnapshotText, resolveRawOutputToBookEditPlan } from "./snapshot";
 import {
   readBookSteeringDirectives,
@@ -131,13 +133,70 @@ export class BookEditAgentService {
           replyText: item.assistant ?? null,
         }));
         const snapshotText = renderBookEditSnapshotText(snapshot);
+        const researchStageLabel = writingLanguage === "en"
+          ? "Checking whether chapter prose, foreshadowing, or relations need inspection…"
+          : "正在判断是否需要查阅正文、伏笔台账或人物关系…";
 
-        const rawOutput = await agentReplyLive.during(input.requestId, progressLabel, true, itemKey =>
+        let researchContext = "";
+        let inspectedSources: Awaited<ReturnType<typeof executeBookEditResearchTools>>["sources"] = [];
+
+        try {
+          const researchPlan = await agentReplyLive.during(input.requestId, researchStageLabel, false, itemKey =>
+            runWithLlmUsageTracking({ directorNextRunId: activeRunId ?? undefined, novelId, stage: "book_edit_research" }, async () => {
+              const res = await runStructuredPrompt({
+                asset: bookEditResearchPrompt,
+                promptInput: {
+                  snapshotText,
+                  history,
+                  focusContext: input.focusContext,
+                  requestText: input.requestText,
+                },
+                options: {
+                  novelId,
+                  writingLanguage,
+                  provider,
+                  model,
+                  reasoningEnabled: false,
+                  temperature: 0.1,
+                  maxTokens: 600,
+                  stage: "book_edit_research",
+                  itemKey,
+                  scope: "book_edit_research",
+                  entrypoint: "director_next",
+                },
+              });
+              return res.output;
+            }),
+          );
+
+          if (researchPlan.needsResearch && researchPlan.toolCalls.length > 0) {
+            const executed = await executeBookEditResearchTools(
+              novelId,
+              researchPlan.toolCalls,
+              writingLanguage,
+              { db: this.db },
+            );
+            researchContext = executed.contextText;
+            inspectedSources = executed.sources;
+          }
+        } catch (error) {
+          // Never block the primary edit assistant if optional on-demand research fails.
+          console.warn("[book-edit-agent] optional research phase skipped:", error);
+        }
+
+        const effectiveProgressLabel = inspectedSources.length > 0
+          ? (writingLanguage === "en"
+            ? `Inspected ${inspectedSources.map(s => s.label).join(", ")}; drafting your change plan…`
+            : `已查阅${inspectedSources.map(s => s.label).join("、")}，正在整理回复与修改方案…`)
+          : progressLabel;
+
+        const rawOutput = await agentReplyLive.during(input.requestId, effectiveProgressLabel, true, itemKey =>
           runWithLlmUsageTracking({ directorNextRunId: activeRunId ?? undefined, novelId, stage: "book_edit_agent" }, async () => {
             const streamed = await streamStructuredPrompt({
               asset: bookEditAgentPrompt,
               promptInput: {
                 snapshotText,
+                researchContext: researchContext || undefined,
                 history,
                 focusContext: input.focusContext,
                 requestText: input.requestText,
@@ -163,7 +222,7 @@ export class BookEditAgentService {
           }),
         );
 
-        const plan = resolveRawOutputToBookEditPlan(rawOutput, snapshot, input.requestId);
+        const plan = resolveRawOutputToBookEditPlan(rawOutput, snapshot, input.requestId, inspectedSources);
         await this.db.$transaction(async tx => {
           await AgentConversationStore.complete(
             tx,

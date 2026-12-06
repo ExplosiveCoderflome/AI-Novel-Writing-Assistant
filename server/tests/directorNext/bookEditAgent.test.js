@@ -22,6 +22,9 @@ const {
 const {
   extractProseReviewItemsFromChapters,
 } = require("../../dist/app/director/bookEditAgent/proseReviewHandoff");
+const {
+  executeBookEditResearchTools,
+} = require("../../dist/app/director/bookEditAgent/researchTools");
 
 function sampleSnapshot() {
   return {
@@ -499,4 +502,117 @@ test("extractProseReviewItemsFromChapters prioritizes paragraphs matching quoted
   assert.equal(items[1].paragraph, 1);
   assert.equal(items[2].chapterId, "ch-2");
   assert.equal(items[2].paragraph, 2);
+});
+
+test("bookEditResearchPrompt is registered and executeBookEditResearchTools gathers prose, ledgers, relations, and fallback memory search", async () => {
+  const asset = getRegisteredPromptAsset("novel.director.book_edit_research", "v1");
+  assert.ok(asset);
+  const zhMsgs = asset.render(
+    { snapshotText: "测试快照", history: [], requestText: "帮我检查第 1 章正文和伏笔有没有矛盾。" },
+    { blocks: [], selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [], estimatedInputTokens: 0, writingLanguage: "zh-CN" },
+  );
+  assert.match(String(zhMsgs[0].content), /只读查证规划器/);
+
+  const enMsgs = asset.render(
+    { snapshotText: "Snapshot", history: [], requestText: "Check chapter 1 continuity." },
+    { blocks: [], selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [], estimatedInputTokens: 0, writingLanguage: "en" },
+  );
+  assert.match(String(enMsgs[0].content), /Research Planner/);
+
+  const mockDb = {
+    chapter: {
+      async findMany({ where }) {
+        const all = [
+          {
+            id: "ch-1",
+            order: 1,
+            title: "雨夜封条",
+            content: "林屿拨动算盘，核对三船粮账。\n\n他在账簿夹层里摸到半张盖着官印的旧粮票。",
+          },
+        ];
+        if (where.order?.in) {
+          return all.filter(c => where.order.in.includes(c.order));
+        }
+        return all;
+      },
+    },
+    characterRelation: {
+      async findMany() {
+        return [
+          {
+            sourceCharacter: { name: "林屿" },
+            targetCharacter: { name: "沈青" },
+            surfaceRelation: "账房与捕快",
+            hiddenTension: "互相试探但彼此留后路",
+            conflictSource: "官面规矩与私查手段冲突",
+            secretAsymmetry: "林屿隐瞒了半张旧粮票",
+            dynamicLabel: "谨慎合作",
+            nextTurnPoint: "对质仓库底单真伪",
+          },
+        ];
+      },
+    },
+  };
+
+  const mockReadLedgers = async () => ({
+    novelId: "novel-1",
+    payoffs: [
+      {
+        id: "pay-1",
+        title: "半张旧粮票",
+        summary: "指向三年前失踪货船的经手人",
+        currentStatus: "overdue",
+        targetStartChapterOrder: 2,
+        targetEndChapterOrder: 4,
+      },
+    ],
+    resources: [
+      {
+        id: "res-1",
+        name: "残缺粮账草纸",
+        status: "held",
+        holderCharacterName: "林屿",
+        ownerName: "林屿",
+        summary: "记录了差出三石的原始明细",
+      },
+    ],
+    resourceEvents: [],
+    pendingResources: [],
+    warnings: [],
+  });
+
+  const result = await executeBookEditResearchTools(
+    "novel-1",
+    [
+      { tool: "read_chapter_prose", chapterOrders: [1], focus: "粮票" },
+      { tool: "read_foreshadowing_and_resources", statusFilter: "overdue" },
+      { tool: "read_character_relations", characterNames: ["林屿"] },
+      { tool: "search_book_memory", query: "官印 旧粮票" },
+    ],
+    "zh-CN",
+    {
+      db: mockDb,
+      readLedgers: mockReadLedgers,
+      searchRag: async () => [], // Verify fallback to chapter prose scan
+    },
+  );
+
+  assert.equal(result.sources.length, 4);
+  assert.match(result.contextText, /雨夜封条/);
+  assert.match(result.contextText, /半张旧粮票/);
+  assert.match(result.contextText, /残缺粮账草纸/);
+  assert.match(result.contextText, /林屿 ↔ 沈青/);
+  assert.match(result.contextText, /全书检索结果/);
+
+  // Even with 0 operations, inspectedSources should be preserved on the plan for UI evidence chips
+  const diagnosticPlan = resolveRawOutputToBookEditPlan({
+    replyText: "我查阅了第 1 章正文与伏笔台账，发现「半张旧粮票」伏笔已逾期未推进。",
+    planSummary: "",
+    operations: [],
+    writtenChapterImpacts: [],
+  }, sampleSnapshot(), "turn-diag", result.sources);
+
+  assert.ok(diagnosticPlan);
+  assert.equal(diagnosticPlan.operations.length, 0);
+  assert.equal(diagnosticPlan.inspectedSources.length, 4);
 });
