@@ -7,6 +7,7 @@ export async function queueManualChapterTimeline(
   db: Prisma.TransactionClient,
   chapter: { id: string; novelId: string; content: string | null; updatedAt: Date },
   renameOperationId?: string,
+  refreshRevision?: string,
 ): Promise<void> {
   const input = { novelId: chapter.novelId, chapterId: chapter.id };
   const contentHash = buildTimelineContentHash(chapter.content ?? "");
@@ -30,7 +31,7 @@ export async function queueManualChapterTimeline(
   await new NovelSideEffectJobService({ db }).enqueueJob({
     novelId: chapter.novelId,
     jobType: "chapter.timelineFinalization",
-    idempotencyKey: `chapter.timelineFinalization:${chapter.id}:${chapter.updatedAt.toISOString()}`,
+    idempotencyKey: `chapter.timelineFinalization:${chapter.id}:${refreshRevision ?? chapter.updatedAt.toISOString()}`,
     payload: { novelId: chapter.novelId, chapterId: chapter.id, contentHash, ...(renameOperationId ? {renameOperationId} : {}) },
   });
 }

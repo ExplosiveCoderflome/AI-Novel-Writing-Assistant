@@ -334,3 +334,48 @@ test('late timeline commit cannot write unchanged later body with superseded pre
   assert.equal(committed,false);
   assert.equal((await prisma.chapter.findUnique({where:{id:chapterId}})).content,f.parts[1]);
 });
+
+test('an upstream edit exposes a downstream rebuild that preserves prose and queues fresh derived work once', async () => {
+  const f = await fixture();
+  const { queueManualChapterSync, readManualChapterSync } = require('../dist/services/novel/chapterEditor/synchronization/ManualChapterSyncStore');
+  const { queueManualChapterTimeline } = require('../dist/modules/timeline');
+  const { manuscriptRouter } = require('../dist/modules/novel/manuscript/http/manuscriptRoutes');
+  const express = require('express');
+  const target = f.units[1];
+  const downstream = await prisma.chapter.findUniqueOrThrow({ where: { id: target.chapterId } });
+  assert.equal((await workspace.get(f.projectId, target.id)).syncState, 'not_requested');
+  const previous = await prisma.$transaction(async (tx) => {
+    const job = await queueManualChapterSync(tx, downstream);
+    await queueManualChapterTimeline(tx, downstream);
+    return job;
+  });
+  const checkpoint = await readManualChapterSync(f.novelId, downstream.id, downstream.content);
+  await prisma.chapterArtifactSyncCheckpoint.update({ where: { id: checkpoint.id }, data: { status: 'succeeded' } });
+  assert.equal((await workspace.get(f.projectId, target.id)).syncState, 'complete');
+  await revisions.manualSave(f.projectId, f.units[0].id, { ...await base(f, 0), content: '第一章\n前文经过重写。' });
+  assert.equal((await workspace.get(f.projectId, target.id)).syncState, 'needs_refresh');
+
+  const app = express().use(express.json()).use('/manuscripts', manuscriptRouter);
+  const server = await new Promise((resolve) => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
+  try {
+    const body = await base(f, 1);
+    const endpoint = `http://127.0.0.1:${server.address().port}/manuscripts/${f.projectId}/units/${target.id}/sync/retry`;
+    const request = () => fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    for (let index = 0; index < 2; index++) {
+      const response = await request();
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).data.status, 'pending');
+    }
+    assert.equal((await workspace.get(f.projectId, target.id)).syncState, 'pending');
+    const refreshed = await readManualChapterSync(f.novelId, downstream.id, downstream.content);
+    const revision = JSON.parse(refreshed.metadataJson).revision;
+    assert.notEqual(revision, previous.revision);
+    const jobs = await prisma.novelSideEffectJob.findMany({ where: { novelId: f.novelId } });
+    const targetKeys = jobs.map((job) => job.idempotencyKey).filter((value) => value.includes(downstream.id));
+    assert.equal(targetKeys.filter((value) => value.startsWith('chapter.manualSync:')).length, 2);
+    assert.equal(targetKeys.filter((value) => value.startsWith('chapter.timelineFinalization:')).length, 2);
+    assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: downstream.id } })).content, downstream.content);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

@@ -11,6 +11,7 @@ import {saveManualChapterContent} from "../../../../services/novel/chapterEditor
 import {sha256} from "../domain/source";
 import {supersedeChapterTimeline} from "../../../timeline/persistence/chapterVersion";
 import {registerManuscriptTask,type ManuscriptTaskExecution} from "./ManuscriptTasks";
+import { undoManuscriptMerge } from "./ManuscriptStructureService";
 import {json,readManuscriptState,takeManuscriptSnapshot,assertManuscriptSnapshot,originalUnitText,ManuscriptWorkspaceService,type ManuscriptDb,type ManuscriptSnapshot} from "./ManuscriptWorkspaceService";
 import type {ModelInput} from "./ManuscriptBaselineService";
 export type RevisionBase=import("@ai-novel/shared/types/manuscript").ManuscriptRevisionBase;
@@ -73,8 +74,10 @@ export class ManuscriptRevisionService {
  async reject(projectId:string,id:string){const result=await prisma.manuscriptRevisionProposal.updateMany({where:{id,projectId,status:{in:["pending","stale","failed"]}},data:{status:"rejected"}});if(!result.count)throw Error("REVISION_BASE_STALE");return {rejected:true};}
  async undo(projectId:string,id:string,input:{expectedStructureVersion:number;expectedAfterHash:string;requestKey:string}){
   const payloadHash=sha256(JSON.stringify({id,...input}));return prisma.$transaction(async tx=>{
-   const old=await tx.manuscriptRevisionProposal.findUnique({where:{requestKey:input.requestKey}});if(old){if(old.projectId!==projectId||old.payloadHash!==payloadHash)throw Error("REQUEST_KEY_CONFLICT");return {...json<any>(old.appliedReceiptJson,{}),replayed:true};}
-   const row=await tx.manuscriptRevisionProposal.findFirst({where:{id,projectId,status:"applied"}});if(!row?.unitId)throw Error("MANUSCRIPT_NOT_FOUND");const receipt=json<any>(row.appliedReceiptJson,{});
+   const old=await tx.manuscriptRevisionProposal.findUnique({where:{requestKey:input.requestKey}});if(old){if(old.projectId!==projectId||old.payloadHash!==payloadHash)throw Error("REQUEST_KEY_CONFLICT");return {...json<any>(old.appliedReceiptJson,{}),id:old.id,replayed:true};}
+   const row=await tx.manuscriptRevisionProposal.findFirst({where:{id,projectId,status:"applied"}});
+   if (row?.kind === "structure") return undoManuscriptMerge(tx, projectId, row, input, payloadHash);
+   if(!row?.unitId)throw Error("MANUSCRIPT_NOT_FOUND");const receipt=json<any>(row.appliedReceiptJson,{});
    const snapshot=await takeManuscriptSnapshot(tx,projectId,row.unitId);
    if(typeof receipt.beforeContent!=="string"||receipt.undoProposalId||receipt.structureVersion!==snapshot.structureVersion||input.expectedStructureVersion!==snapshot.structureVersion||receipt.afterHash!==snapshot.contentHash||input.expectedAfterHash!==snapshot.contentHash||receipt.afterUnitRevision!==snapshot.unitRevision)throw Error("REVISION_BASE_STALE");
    const undoReceipt=await persistContent(tx,projectId,row.unitId,snapshot,receipt.beforeContent);

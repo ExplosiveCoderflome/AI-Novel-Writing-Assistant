@@ -40,8 +40,9 @@ export async function queueManualChapterSync(tx: Prisma.TransactionClient, chapt
   return payload;
 }
 
-export function readManualChapterSync(novelId: string, chapterId: string, content: string) {
-  return prisma.chapterArtifactSyncCheckpoint.findUnique({ where: {
+export function readManualChapterSync(novelId: string, chapterId: string, content: string,
+  db: Pick<Prisma.TransactionClient, "chapterArtifactSyncCheckpoint"> = prisma) {
+  return db.chapterArtifactSyncCheckpoint.findUnique({ where: {
     novelId_chapterId_contentHash_artifactType_syncMode: { novelId, chapterId,
       contentHash: buildChapterArtifactContentHash(content), artifactType: MANUAL_CHAPTER_SYNC_TYPE, syncMode: "manual" },
   } });
