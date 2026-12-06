@@ -261,88 +261,90 @@ export async function loadBookEditSnapshot(
 }
 
 export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
+  const isEn = snapshot.writingLanguage === "en";
   const sections: string[] = [
-    `Book: ${snapshot.title} (language=${snapshot.writingLanguage}, estimatedChapters=${snapshot.estimatedChapterCount ?? "unset"}, writtenChapters=${snapshot.writtenChapters.length})`,
-    snapshot.description ? `Premise: ${clip(snapshot.description, 400)}` : "",
+    isEn
+      ? `Book: ${snapshot.title} (language=${snapshot.writingLanguage}, targetChapters=${snapshot.estimatedChapterCount ?? "unset"}, writtenChapters=${snapshot.writtenChapters.length})`
+      : `作品：《${snapshot.title}》（创作语言：简体中文，预计总章数：${snapshot.estimatedChapterCount ?? "未设"}，已写正文章数：${snapshot.writtenChapters.length}）`,
+    snapshot.description ? (isEn ? `Premise: ${clip(snapshot.description, 400)}` : `故事简介：${clip(snapshot.description, 400)}`) : "",
   ];
 
   if (snapshot.bookContract) {
     sections.push(
-      "Book Contract:",
-      ...Object.entries(snapshot.bookContract)
+      isEn ? "Book Contract:" : "书级创作约定：",
+      ...(Object.entries(snapshot.bookContract) as Array<[BookEditContractField, string]>)
         .filter(([, v]) => v.trim().length > 0)
-        .map(([k, v]) => `- ${k}: ${clip(v, 220)}`),
+        .map(([k, v]) => (isEn ? `- ${k}: ${clip(v, 220)}` : `- ${CONTRACT_FIELD_LABELS[k]}（${k}）：${clip(v, 220)}`)),
     );
   }
 
   if (snapshot.directives.length > 0) {
     sections.push(
-      "Active/Saved Steering Directives:",
-      ...snapshot.directives.map(d => `- [id=${d.id}, scope=${d.scope}, enabled=${d.enabled}] ${d.title}: ${clip(d.content, 200)}`),
+      isEn ? "Saved Steering Directives:" : "已保存的后续创作纠偏指令：",
+      ...snapshot.directives.map(d => (
+        isEn
+          ? `- [directiveId=${d.id}, scope=${d.scope}, enabled=${d.enabled}] ${d.title}: ${clip(d.content, 200)}`
+          : `- [directiveId=${d.id}, 生效=${d.enabled ? "是" : "否"}] ${d.title}：${clip(d.content, 200)}`
+      )),
     );
   }
 
   if (snapshot.characters.length > 0) {
     sections.push(
-      "Characters:",
+      isEn ? "Characters:" : "角色档案：",
       ...snapshot.characters.slice(0, 24).map(c => {
-        const details = [
-          c.fields.role && `role=${clip(c.fields.role, 60)}`,
-          c.fields.storyFunction && `storyFunction=${clip(c.fields.storyFunction, 80)}`,
-          c.fields.personality && `personality=${clip(c.fields.personality, 80)}`,
-          c.fields.outerGoal && `outerGoal=${clip(c.fields.outerGoal, 80)}`,
-          c.fields.currentGoal && `currentGoal=${clip(c.fields.currentGoal, 80)}`,
-          c.fields.secret && `secret=${clip(c.fields.secret, 80)}`,
-          c.fields.moralLine && `moralLine=${clip(c.fields.moralLine, 60)}`,
-          c.fields.voiceTexture && `voiceTexture=${clip(c.fields.voiceTexture, 60)}`,
-        ].filter(Boolean).join(" | ");
-        return `- [characterId=${c.id}] ${c.name}: ${details}`;
+        const details = (Object.entries(c.fields) as Array<[BookEditCharacterField, string]>)
+          .filter(([k, v]) => Boolean(v.trim()) && ["role", "storyFunction", "personality", "outerGoal", "currentGoal", "secret", "moralLine", "voiceTexture"].includes(k))
+          .map(([k, v]) => (isEn ? `${k}=${clip(v, 80)}` : `${CHARACTER_FIELD_LABELS[k]}：${clip(v, 80)}`))
+          .join("｜");
+        return `- [characterId=${c.id}] ${c.name}：${details}`;
       }),
     );
   }
 
   if (snapshot.volumes.length > 0) {
     sections.push(
-      "Volumes:",
+      isEn ? "Volumes:" : "分卷大纲：",
       ...snapshot.volumes.slice(0, 12).map(v => {
-        const details = [
-          v.fields.summary && `summary=${clip(v.fields.summary, 140)}`,
-          v.fields.mainPromise && `mainPromise=${clip(v.fields.mainPromise, 100)}`,
-          v.fields.climax && `climax=${clip(v.fields.climax, 100)}`,
-          v.fields.protagonistChange && `protagonistChange=${clip(v.fields.protagonistChange, 100)}`,
-        ].filter(Boolean).join(" | ");
-        return `- [volumeId=${v.id}, order=${v.order}] ${v.title}: ${details}`;
+        const details = (Object.entries(v.fields) as Array<[BookEditVolumeField, string]>)
+          .filter(([k, val]) => Boolean(val.trim()) && ["summary", "mainPromise", "climax", "protagonistChange"].includes(k))
+          .map(([k, val]) => (isEn ? `${k}=${clip(val, 120)}` : `${VOLUME_FIELD_LABELS[k]}：${clip(val, 120)}`))
+          .join("｜");
+        return `- [volumeId=${v.id}, 第 ${v.order} 卷] ${v.title}：${details || (isEn ? "not yet detailed" : "暂未细化")}`;
       }),
     );
   }
 
   if (snapshot.chapterPlans.length > 0) {
-    // Keep unwritten upcoming chapters detailed and summarize earlier ones concisely.
     const unwritten = snapshot.chapterPlans.filter(p => !p.hasWrittenProse).slice(0, 25);
     const writtenPlans = snapshot.chapterPlans.filter(p => p.hasWrittenProse).slice(-12);
     if (writtenPlans.length > 0) {
       sections.push(
-        "Already-Written Chapters (PROTECTED — do NOT emit chapter_plan ops for these; cite chapterId in writtenChapterImpacts if affected):",
-        ...writtenPlans.map(p => `- [chapterId=${p.linkedChapterId ?? "unknown"}, order=${p.chapterOrder}, hasWrittenProse=true] ${p.fields.title}: ${clip(p.fields.summary, 100)}`),
+        isEn
+          ? "Already-Written Chapters (PROTECTED — do NOT emit chapter_plan ops; cite chapterId in writtenChapterImpacts if affected):"
+          : "已写正文（受保护，禁止输出 chapter_plan 修改；如受上游改动影响请在 writtenChapterImpacts 填写 chapterId）：",
+        ...writtenPlans.map(p => `- [chapterId=${p.linkedChapterId ?? "unknown"}, 第 ${p.chapterOrder} 章, hasWrittenProse=true] ${p.fields.title}：${clip(p.fields.summary, 100)}`),
       );
     }
     if (unwritten.length > 0) {
       sections.push(
-        "Unwritten Chapter Plans (editable via chapter_plan):",
+        isEn
+          ? "Unwritten Chapter Plans (editable via chapter_plan):"
+          : "未写章节大纲（未写，可通过 chapter_plan 修改）：",
         ...unwritten.map(p => {
           const extras = [
-            p.fields.summary && `summary=${clip(p.fields.summary, 120)}`,
-            p.fields.purpose && `purpose=${clip(p.fields.purpose, 80)}`,
-            p.fields.taskSheet && `taskSheet=${clip(p.fields.taskSheet, 120)}`,
-          ].filter(Boolean).join(" | ");
-          return `- [planId=${p.planId}, volumeId=${p.volumeId}, order=${p.chapterOrder}, hasWrittenProse=false] ${p.fields.title}: ${extras}`;
+            p.fields.summary && `${isEn ? "summary" : "摘要"}：${clip(p.fields.summary, 120)}`,
+            p.fields.purpose && `${isEn ? "purpose" : "作用"}：${clip(p.fields.purpose, 80)}`,
+            p.fields.taskSheet && `${isEn ? "taskSheet" : "任务单"}：${clip(p.fields.taskSheet, 120)}`,
+          ].filter(Boolean).join("｜");
+          return `- [planId=${p.planId}, volumeId=${p.volumeId}, 第 ${p.chapterOrder} 章, hasWrittenProse=false] ${p.fields.title}：${extras}`;
         }),
       );
     }
   } else if (snapshot.writtenChapters.length > 0) {
     sections.push(
-      "Written Chapters (PROTECTED):",
-      ...snapshot.writtenChapters.slice(-15).map(ch => `- [chapterId=${ch.chapterId}, order=${ch.order}] ${ch.title} (${ch.wordCount} chars)`),
+      isEn ? "Written Chapters (PROTECTED):" : "已写正文（受保护）：",
+      ...snapshot.writtenChapters.slice(-15).map(ch => `- [chapterId=${ch.chapterId}, 第 ${ch.order} 章] ${ch.title}（${ch.wordCount} 字）`),
     );
   }
 

@@ -74,10 +74,12 @@ export function BookEditAgentDrawer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
+  const followBottomRef = useRef(true);
+
   useEffect(() => {
-    if (!open || !feedRef.current) return;
+    if (!open || !feedRef.current || !followBottomRef.current) return;
     feedRef.current.scrollTop = feedRef.current.scrollHeight;
-  }, [open, turns.length, preview]);
+  }, [open, turns.length, preview?.text, preview?.stage]);
 
   const sendMutation = useMutation({
     mutationFn: async (requestText: string) => {
@@ -263,7 +265,14 @@ export function BookEditAgentDrawer({
         ) : null}
 
         {/* Conversation timeline */}
-        <div ref={feedRef} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+        <div
+          ref={feedRef}
+          onScroll={event => {
+            const el = event.currentTarget;
+            followBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64;
+          }}
+          className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5"
+        >
           {stateQuery.isLoading ? (
             <p className="text-sm text-muted-foreground">{uiI18n.t("bookEditLoading", { ns: "directorNext" })}</p>
           ) : stateQuery.isError ? (
@@ -297,21 +306,36 @@ export function BookEditAgentDrawer({
               </div>
             </div>
           ) : (
-            turns.map(turn => (
-              <div key={turn.id} className="space-y-2.5">
+            turns.map(turn => {
+              const live = turn.status === "running" && preview?.turnId === turn.id ? preview : null;
+              return (
+              <div key={turn.id} className="space-y-3">
                 <div className="flex justify-end">
-                  <div className="max-w-[85%] rounded-2xl bg-primary/10 px-3.5 py-2 text-sm text-foreground">
+                  <div className="max-w-[84%] rounded-2xl rounded-tr-sm bg-primary/10 px-4 py-2.5 text-[13.5px] leading-6 text-foreground">
                     <p className="whitespace-pre-wrap">{turn.requestText}</p>
                   </div>
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                    <Sparkles className="size-3 text-primary" aria-hidden="true" />
+                    <span>{uiI18n.t("bookEditAgentTitle", { ns: "directorNext" })}</span>
+                  </div>
                   {turn.status === "running" ? (
-                    <div className="space-y-2 text-xs text-muted-foreground">
-                      <p className="animate-pulse">{preview?.stage || uiI18n.t("bookEditThinking", { ns: "directorNext" })}</p>
-                      <AgentThinking steps={preview?.thinking} running />
+                    <div className="space-y-2">
+                      <AgentThinking steps={live?.thinking} running />
+                      {live?.text ? (
+                        <div className="text-[13.5px] leading-6 text-foreground [&_.markdown-body]:text-[13.5px] [&_.markdown-body]:leading-6">
+                          <MarkdownViewer content={live.text} />
+                          <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse rounded-xs bg-primary/60 align-middle" aria-hidden="true" />
+                        </div>
+                      ) : (
+                        <p role="status" className="animate-pulse text-xs text-muted-foreground">
+                          {live?.stage || uiI18n.t("bookEditThinking", { ns: "directorNext" })}
+                        </p>
+                      )}
                     </div>
                   ) : turn.replyText ? (
-                    <div className="prose prose-sm max-w-none text-foreground dark:prose-invert">
+                    <div className="text-[13.5px] leading-6 text-foreground [&_.markdown-body]:text-[13.5px] [&_.markdown-body]:leading-6">
                       <MarkdownViewer content={turn.replyText} />
                     </div>
                   ) : null}
@@ -327,7 +351,8 @@ export function BookEditAgentDrawer({
                   ) : null}
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
 

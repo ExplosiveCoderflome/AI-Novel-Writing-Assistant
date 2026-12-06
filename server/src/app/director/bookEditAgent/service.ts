@@ -16,7 +16,7 @@ import { AppError } from "../../../middleware/errorHandler";
 import { AgentConversationStore, agentReplyLive, recentAgentDiscussion } from "../../../modules/agentConversation";
 import { artifactContentHash, PrismaRunRepository } from "../../../modules/director";
 import { assertNovelDirectorVersion } from "../../../modules/novel/director-routing";
-import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
+import { streamStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { resolveNovelWritingLanguage } from "../../../prompting/execution/writingLanguage";
 import { bookEditAgentPrompt } from "../../../prompting/prompts/novel/director/bookEditAgent.prompt";
 import { readCharacterEditBoundary } from "../../../services/novel/characters/characterEditBoundary";
@@ -121,7 +121,7 @@ export class BookEditAgentService {
 
         const rawOutput = await agentReplyLive.during(input.requestId, progressLabel, true, itemKey =>
           runWithLlmUsageTracking({ directorNextRunId: activeRunId ?? undefined, novelId, stage: "book_edit_agent" }, async () => {
-            const result = await runStructuredPrompt({
+            const streamed = await streamStructuredPrompt({
               asset: bookEditAgentPrompt,
               promptInput: {
                 snapshotText,
@@ -141,6 +141,10 @@ export class BookEditAgentService {
                 entrypoint: "director_next",
               },
             });
+            for await (const _ of streamed.stream) {
+              // Drain stream so llmLiveBroker emits output_delta & reasoning_delta to agentReplyLive.
+            }
+            const result = await streamed.complete;
             return result.output;
           }),
         );
