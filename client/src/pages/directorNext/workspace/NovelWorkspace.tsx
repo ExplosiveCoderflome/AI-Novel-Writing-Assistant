@@ -54,9 +54,10 @@ export function NovelWorkspace({ book, preview = false, review, onLeaveReview, o
   const followKey = followTarget ? `${followTarget.key}:${JSON.stringify(followTarget.selection)}` : null;
   const [selection, setSelection] = useState<Selection | null>(()=>followTarget?.selection ?? null);
   const selected = resolveSelection(selection, displayBook);
+  const focusLocale = uiI18n.resolvedLanguage === "en" ? "en" : "zh-CN";
   const workspaceFocus = useMemo(
-    () => describeWorkspaceFocus(selected, displayBook, characterId),
-    [selected, displayBook, characterId],
+    () => describeWorkspaceFocus(selected, displayBook, characterId, focusLocale),
+    [selected, displayBook, characterId, focusLocale],
   );
   useEffect(() => {
     onFocusContextChange?.(workspaceFocus);

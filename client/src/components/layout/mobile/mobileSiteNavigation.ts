@@ -31,6 +31,7 @@ export const MOBILE_ROUTE_PATTERNS: MobileRoutePattern[] = [
   { key: "novel-edit", pattern: /^\/novels\/[^/]+\/edit\/?$/, title: "小说工作区", group: "novels" },
   { key: "chapter-edit", pattern: /^\/novels\/[^/]+\/chapters\/[^/]+\/?$/, title: "章节正文", group: "novels" },
   { key: "drama", pattern: /^\/drama\/?$/, title: "短剧", group: "creation" },
+  { key: "opening-chat", pattern: /^\/novels\/opening-chat\/?$/, title: "AI 对话开书", group: "creation" },
   { key: "creative-hub", pattern: /^\/creative-hub\/?$/, title: "创作中枢", group: "creation" },
   { key: "chat-legacy", pattern: /^\/chat-legacy\/?$/, title: "旧版聊天", group: "creation" },
   { key: "book-analysis", pattern: /^\/book-analysis\/?$/, title: "拆书", group: "creation" },
@@ -59,7 +60,7 @@ export const MOBILE_ROUTE_PATTERNS: MobileRoutePattern[] = [
 const primaryNavItems: MobileNavItem[] = [
   { key: "home", label: "首页", to: "/", group: "home" },
   { key: "novels", label: "小说", to: "/novels", group: "novels" },
-  { key: "creation", label: "创作", to: "/creative-hub", group: "creation" },
+  { key: "creation", label: "创作", to: "/novels/opening-chat", group: "creation" },
   { key: "tasks", label: "任务", to: "/tasks", group: "more" },
   { key: "more", label: "更多", to: "", group: "more" },
 ];

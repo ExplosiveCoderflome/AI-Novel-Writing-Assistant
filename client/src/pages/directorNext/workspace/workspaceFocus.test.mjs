@@ -47,4 +47,9 @@ test("describeWorkspaceFocus describes chapter, plan, and ledger selections accu
   const ledgerFocus = describeWorkspaceFocus({ kind: "foreshadowing" }, sampleBook);
   assert.equal(ledgerFocus?.label, "伏笔与回收台账");
   assert.match(ledgerFocus?.context ?? "", /payoff_ledger/);
+
+  const enChapterFocus = describeWorkspaceFocus({ kind: "chapter", id: "ch_3" }, sampleBook, null, "en");
+  assert.equal(enChapterFocus?.label, "Chapter 3 · 守仓捕快的规矩");
+  const enLedgerFocus = describeWorkspaceFocus({ kind: "foreshadowing" }, sampleBook, null, "en");
+  assert.equal(enLedgerFocus?.label, "Foreshadowing ledger");
 });
