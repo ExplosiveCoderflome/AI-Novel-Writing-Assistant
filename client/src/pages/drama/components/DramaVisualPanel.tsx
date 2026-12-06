@@ -1,3 +1,4 @@
+import { versionedAssetUrl } from "@/lib/constants";
 import { dramaProjectLabel } from "../dramaDisplay";
 import UiText from "@/components/i18n/LocalizedText";
 import { formatNumber, getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
@@ -491,9 +492,9 @@ function KeyframePreview({ shot, keyframe }: { shot: DramaShot; keyframe: DramaS
     <div className="mt-3 space-y-3">
       <div className="grid gap-3 md:grid-cols-[160px_1fr]">
         {hasImage ? (
-          <a href={keyframe.url} target="_blank" rel="noreferrer" className="block">
+          <a href={keyframe.url ? versionedAssetUrl(keyframe.url, keyframe.generatedAt ?? keyframe.version) : undefined} target="_blank" rel="noreferrer" className="block">
             <img
-              src={keyframe.url}
+              src={keyframe.url ? versionedAssetUrl(keyframe.url, keyframe.generatedAt ?? keyframe.version) : undefined}
               alt={uiI18n.t("shotFirstFrameImage", {ns: "drama", order: uiTextValue((shot.order), "template")})}
               className="h-56 w-full rounded-md border object-cover md:h-40"
             />

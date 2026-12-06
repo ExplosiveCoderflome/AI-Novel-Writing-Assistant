@@ -67,7 +67,7 @@ export function CharacterList({
                     <User className="h-4 w-4" />
                     {hasSheet && (
                       <img
-                        src={characterSheetImageUrl(character.id)}
+                        src={characterSheetImageUrl(character.id, sheetData.generatedAt ?? sheetData.version)}
                         alt={uiI18n.t("portrait", {ns: "comicCharacters", name: uiTextValue((character.name), "template")})}
                         className="absolute inset-0 h-full w-full object-cover object-left"
                         loading="lazy"
