@@ -38,6 +38,7 @@ export default {
   recentWriting: "Last written",
   starterTitle: "Turn a rough idea into a complete story",
   createLongNovel: "Write a novel with AI Director",
+  createByChat: "Start a book by chatting with AI",
   createShortStory: "Write a short story",
   createManually: "Create a novel manually",
   myNovels: "My novels",

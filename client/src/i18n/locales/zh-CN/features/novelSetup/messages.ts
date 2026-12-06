@@ -286,7 +286,5 @@ export default {
   "retryDirectorVersion": "重试读取导演版本",
   "checkModelConnection": "检查模型设置",
   "regenerateStoryDirections": "重新生成方向",
-
-
-
+  "openConversationalBookGuide": "和 AI 聊着开书",
 } as const;
