@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type { CreativeHubResourceBinding, CreativeHubThread } from "@ai-novel/shared/types/creativeHub";
 import type { LangChainMessage } from "@assistant-ui/react-langgraph";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ExternalLink, MessagesSquare, RefreshCw } from "lucide-react";
 import {
   createCreativeHubThread,
@@ -594,11 +594,23 @@ export default function CreativeHubPage() {
             <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">{uiI18n.t("creativeHubRoadmapDescription", {ns: "creativeHub"})}</p>
             <p className="mt-2 text-xs text-muted-foreground">{uiI18n.t("separateAppsDataNote", {ns: "creativeHub"})}</p>
           </div>
-          <Button asChild size="sm" variant="outline" className="shrink-0">
-            <a href="https://github.com/ExplosiveCoderflome/ani-book-agent" target="_blank" rel="noreferrer">
-              {uiI18n.t("learnAboutAgentApp", {ns: "creativeHub"})}<ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
-            </a>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button asChild size="sm">
+              <Link to="/novels/opening-chat">
+                {uiI18n.t("startBookByChat", {ns: "creativeHub"})}
+              </Link>
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <Link to="/novels">
+                {uiI18n.t("openNovelShelf", {ns: "creativeHub"})}
+              </Link>
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <a href="https://github.com/ExplosiveCoderflome/ani-book-agent" target="_blank" rel="noreferrer">
+                {uiI18n.t("learnAboutAgentApp", {ns: "creativeHub"})}<ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            </Button>
+          </div>
         </div>
       </section>
 

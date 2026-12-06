@@ -16,6 +16,7 @@ export default {
   drama: "短剧工作台",
   comic: "漫画工作台",
   creativeHub: "创作中枢",
+  openingChat: "AI 对话开书",
   bookAnalysis: "拆书",
   genres: "题材基底库",
   storyModes: "推进模式库",

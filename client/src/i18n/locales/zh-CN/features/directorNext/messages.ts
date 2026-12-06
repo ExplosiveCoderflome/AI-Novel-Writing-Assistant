@@ -1335,4 +1335,6 @@ export default {
   "productionFlowOpenChapterReader": "打开本章阅读",
   "productionFlowOpenChapterPlan": "查看本章规划",
   "productionFlowNoChapterProseYet": "所选章节还没有生成正文。",
+  "bookEditFocusLabel": "当前聚焦：{{label}}",
+  "bookEditClearFocus": "取消当前聚焦上下文",
 } as const;

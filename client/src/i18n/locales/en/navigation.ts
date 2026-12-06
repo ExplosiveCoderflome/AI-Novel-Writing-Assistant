@@ -16,6 +16,7 @@ export default {
   drama: "Drama workspace",
   comic: "Comic workspace",
   creativeHub: "Creative Hub",
+  openingChat: "AI Book Guide",
   bookAnalysis: "Book Analysis",
   genres: "Genre library",
   storyModes: "Story patterns",

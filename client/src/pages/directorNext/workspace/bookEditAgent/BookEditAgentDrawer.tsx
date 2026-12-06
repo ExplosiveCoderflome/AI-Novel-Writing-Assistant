@@ -66,6 +66,7 @@ function randomRequestId(): string {
 export function BookEditAgentDrawer({
   novelId,
   novelTitle,
+  focusContext,
   open,
   onClose,
   onInspectChapter,
@@ -74,6 +75,7 @@ export function BookEditAgentDrawer({
 }: {
   novelId: string;
   novelTitle?: string;
+  focusContext?: { label: string; context: string } | null;
   open: boolean;
   onClose: () => void;
   onInspectChapter?: (chapterId: string) => void;
@@ -88,7 +90,9 @@ export function BookEditAgentDrawer({
   const [feedbackBanner, setFeedbackBanner] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [drawerWidth, setDrawerWidth] = useState<number>(readSavedDrawerWidth);
   const [reasoningEnabled, setReasoningEnabled] = useState<boolean>(readSavedReasoningEnabled);
+  const [dismissedFocusContext, setDismissedFocusContext] = useState<string | null>(null);
   const [resizing, setResizing] = useState(false);
+  const activeFocus = focusContext && focusContext.context !== dismissedFocusContext ? focusContext : null;
   const feedRef = useRef<HTMLDivElement | null>(null);
 
   const queryKey = ["director-book-edit-agent", novelId] as const;
@@ -137,6 +141,7 @@ export function BookEditAgentDrawer({
       const response = await sendBookEditAgentMessage(novelId, {
         requestId: randomRequestId(),
         requestText,
+        ...(activeFocus ? { focusContext: activeFocus.context } : {}),
         reasoningEnabled,
       });
       if (!response.success) {
@@ -673,26 +678,43 @@ export function BookEditAgentDrawer({
               {state.editBlockedReason} {uiI18n.t("bookEditRunningNote", { ns: "directorNext" })}
             </p>
           ) : null}
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={reasoningEnabled}
-              title={uiI18n.t("bookEditThinkingToggleHint", { ns: "directorNext" })}
-              onClick={toggleReasoning}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                reasoningEnabled
-                  ? "border-primary/40 bg-primary/10 text-primary"
-                  : "border-transparent bg-muted/60 text-muted-foreground hover:bg-muted"
-              }`}
-            >
-              <Brain className="size-3 shrink-0" aria-hidden="true" />
-              <span>{uiI18n.t("bookEditThinkingToggle", { ns: "directorNext" })}</span>
-              <span
-                className={`size-1.5 rounded-full ${reasoningEnabled ? "bg-primary" : "bg-muted-foreground/40"}`}
-                aria-hidden="true"
-              />
-            </button>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={reasoningEnabled}
+                title={uiI18n.t("bookEditThinkingToggleHint", { ns: "directorNext" })}
+                onClick={toggleReasoning}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  reasoningEnabled
+                    ? "border-primary/40 bg-primary/10 text-primary"
+                    : "border-transparent bg-muted/60 text-muted-foreground hover:bg-muted"
+                }`}
+              >
+                <Brain className="size-3 shrink-0" aria-hidden="true" />
+                <span>{uiI18n.t("bookEditThinkingToggle", { ns: "directorNext" })}</span>
+                <span
+                  className={`size-1.5 rounded-full ${reasoningEnabled ? "bg-primary" : "bg-muted-foreground/40"}`}
+                  aria-hidden="true"
+                />
+              </button>
+              {activeFocus ? (
+                <span className="inline-flex max-w-[260px] items-center gap-1 rounded-full bg-muted/60 px-2.5 py-1 text-[11px] text-muted-foreground">
+                  <span className="truncate">
+                    {uiI18n.t("bookEditFocusLabel", { ns: "directorNext", label: activeFocus.label })}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={uiI18n.t("bookEditClearFocus", { ns: "directorNext" })}
+                    onClick={() => setDismissedFocusContext(activeFocus.context)}
+                    className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="size-3" aria-hidden="true" />
+                  </button>
+                </span>
+              ) : null}
+            </div>
           </div>
           <div className="flex items-end gap-2">
             <textarea

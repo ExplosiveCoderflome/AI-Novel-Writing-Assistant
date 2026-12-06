@@ -220,6 +220,8 @@ export default {
   "creativeHubRoadmapDescription": "创作中枢用于查询小说状态、诊断问题和查看下一步建议，后续可能不会继续深入开发。更完整的 Agent 创作能力，会在专门的 Agent 应用中继续推进。",
   "separateAppsDataNote": "可以通过右侧入口了解独立应用；两个应用各自保存小说资料和运行记录。",
   "learnAboutAgentApp": "了解 Agent 应用",
+  "startBookByChat": "用 AI 对话开新书",
+  "openNovelShelf": "去小说列表",
   "preparingWorkspace": "正在准备当前创作现场",
   "preparingWorkspaceDescription": "系统正在读取线程和小说状态，完成后会给出唯一推荐下一步。",
 } as const;

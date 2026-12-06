@@ -1335,4 +1335,6 @@ export default {
   "productionFlowOpenChapterReader": "Open chapter reader",
   "productionFlowOpenChapterPlan": "Open chapter plan",
   "productionFlowNoChapterProseYet": "No manuscript prose has been generated for the selected chapter yet.",
+  "bookEditFocusLabel": "Focused: {{label}}",
+  "bookEditClearFocus": "Clear current workspace focus",
 } as const;

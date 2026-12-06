@@ -13,6 +13,7 @@ import { CharacterDrawer } from "./CharacterDrawer";
 import { PlanningDetail, resolveChapterPlanningContext } from "./PlanningDetail";
 import { resolveSelection } from "./model";
 import type { Selection, WorkspaceBook } from "./model";
+import { describeWorkspaceFocus, type WorkspaceFocusContext } from "./workspaceFocus";
 import {resolveSavedReview} from "./review";
 import {ReviewDetail} from "./ReviewDetail";
 import type {DirectorGenerationSnapshot, DirectorWorkspaceActivity} from "@ai-novel/shared/types/director/generation";
@@ -31,7 +32,7 @@ const CharacterGraphView = lazy(()=>import("./visualizations").then(module=>({de
 const ProductionFlowView = lazy(()=>import("./visualizations").then(module=>({default:module.ProductionFlowView})));
 const CHAPTER_REFERENCE_DOCK_MIN_WIDTH = 896;
 
-export function NovelWorkspace({ book, preview = false, review, onLeaveReview, onOpenChapterReview, followGeneration = false, generation = null, activity, onEditChapter, editedChapter, onInlineChapterSaved, onInlineEditingChange, onAdjustingCharacter, onOpenProseReview, openCharacterRequest }: { book: WorkspaceBook; preview?: boolean; review?:URLSearchParams; onLeaveReview?:()=>void; onOpenChapterReview?:()=>void; followGeneration?:boolean; generation?:DirectorGenerationSnapshot|null; activity?:DirectorWorkspaceActivity; onEditChapter?:(chapterId:string)=>void; editedChapter?:{id:string;revision:number}|null; onInlineChapterSaved?:(chapterId:string)=>Promise<void>|void; onInlineEditingChange?:(active:boolean)=>void; onAdjustingCharacter?:(active:boolean)=>void; onOpenProseReview?:(suggestions:CharacterProfileImpactSuggestion[])=>void; openCharacterRequest?:{characterId:string;nonce:number}|null }) {
+export function NovelWorkspace({ book, preview = false, review, onLeaveReview, onOpenChapterReview, followGeneration = false, generation = null, activity, onEditChapter, editedChapter, onInlineChapterSaved, onInlineEditingChange, onAdjustingCharacter, onOpenProseReview, openCharacterRequest, onFocusContextChange }: { book: WorkspaceBook; preview?: boolean; review?:URLSearchParams; onLeaveReview?:()=>void; onOpenChapterReview?:()=>void; followGeneration?:boolean; generation?:DirectorGenerationSnapshot|null; activity?:DirectorWorkspaceActivity; onEditChapter?:(chapterId:string)=>void; editedChapter?:{id:string;revision:number}|null; onInlineChapterSaved?:(chapterId:string)=>Promise<void>|void; onInlineEditingChange?:(active:boolean)=>void; onAdjustingCharacter?:(active:boolean)=>void; onOpenProseReview?:(suggestions:CharacterProfileImpactSuggestion[])=>void; openCharacterRequest?:{characterId:string;nonce:number}|null; onFocusContextChange?:(focus:WorkspaceFocusContext|null)=>void }) {
   useUiTranslation("directorNext");
   const {preferences: readingDisplay, updatePreferences: onReadingDisplayChange} = useReadingDisplayPreferences();
   const [characterAdjustment, setCharacterAdjustment] = useState<CharacterForwardPreview | null>(null);
@@ -53,6 +54,13 @@ export function NovelWorkspace({ book, preview = false, review, onLeaveReview, o
   const followKey = followTarget ? `${followTarget.key}:${JSON.stringify(followTarget.selection)}` : null;
   const [selection, setSelection] = useState<Selection | null>(()=>followTarget?.selection ?? null);
   const selected = resolveSelection(selection, displayBook);
+  const workspaceFocus = useMemo(
+    () => describeWorkspaceFocus(selected, displayBook, characterId),
+    [selected, displayBook, characterId],
+  );
+  useEffect(() => {
+    onFocusContextChange?.(workspaceFocus);
+  }, [onFocusContextChange, workspaceFocus?.label, workspaceFocus?.context]);
   const reviewChapterId=savedReview?.executions?.[0]?.id ?? savedReview?.chapters?.[0]?.id;
   const directorySelected:Selection=savedReview?.plan ? {kind:"plan",id:savedReview.plan.id}
     : reviewChapterId ? {kind:"chapter",id:reviewChapterId} : selected;
