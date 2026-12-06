@@ -61,15 +61,28 @@ const binding = {
 };
 const renderUi=(node)=>renderToStaticMarkup(<MemoryRouter><QueryClientProvider client={query}>{node}</QueryClientProvider></MemoryRouter>);
 const render=(data)=>renderUi(<OutlineBookSource binding={{...binding,...data}}/>);
-export const pending=render({syncableChanges:[
+const syncableChanges=[
   {nodeId:'story',field:'synopsis',before:'本书采用的梗概',after:'新修订的梗概'},
   {nodeId:'volume',field:'summary',before:'本书采用的卷摘要',after:'新修订的卷摘要'}
-],sourceDifferences:[{nodeId:'new-chapter',kind:'added',after:{title:'新增章节'}}]});
+];
+const sourceDifferences=[
+  {nodeId:'story',kind:'updated',before:{synopsis:'开书时的梗概'},after:{synopsis:'新修订的梗概'}},
+  {nodeId:'volume',kind:'updated',before:{summary:'开书时的卷摘要'},after:{summary:'新修订的卷摘要'}}
+];
+const addedChapter={nodeId:'new-chapter',kind:'added',after:{title:'新增章节'}};
+const adoptedRules=syncableChanges.map(({nodeId,field,after})=>({nodeId,field,mode:'preserve',value:after}));
+export const pending=render({syncableChanges,sourceDifferences:[...sourceDifferences,addedChapter]});
+export const partial=render({syncableChanges:syncableChanges.slice(1),sourceDifferences,policy:{rules:adoptedRules.slice(0,1)}});
 export const reverted=render({currentVersion:4,currentRevisionId:'reverted',sourceDifferences:[],
   syncableChanges:[{nodeId:'story',field:'synopsis',before:'本书采用的梗概',after:'开书时的梗概'}]
 });
-export const matched=render({syncableChanges:[],sourceDifferences:[
-  {nodeId:'story',kind:'updated',before:{synopsis:'开书时的梗概'},after:{synopsis:'本书采用的梗概'}}
+export const matched=render({syncableChanges:[],sourceDifferences,policy:{rules:adoptedRules}});
+export const remaining=render({syncableChanges:[],policy:{rules:adoptedRules},sourceDifferences:[
+  {...sourceDifferences[0],before:{...sourceDifferences[0].before,title:'原大纲标题'},
+    after:{...sourceDifferences[0].after,title:'新大纲标题'}},
+  {nodeId:'volume',kind:'moved',before:{node:sourceDifferences[1].before,order:1},
+    after:{node:sourceDifferences[1].after,order:2}},
+  addedChapter
 ]});
 const availableActions=[{id:'open_run',kind:'command',command:'open_run',primary:true,label:'选择下一章'}];
 const ready={...previewView('completed'),availableActions};
@@ -98,16 +111,24 @@ try {
     });
     const result = await import(pathToFileURL(output).href);
     assert.match(result.pending, /开书来源 v2/);
-    assert.match(result.pending, /源大纲修订 v3 · 2 项可应用/);
+    assert.match(result.pending, /源大纲修订 v3 · 3 项剩余差异/);
     assert.match(result.pending, /本书采用的梗概.*新修订的梗概/);
     assert.match(result.pending, /卷摘要 · 雨夜/);
     assert.match(result.pending, /新增章节/);
     assert.match(result.pending, /<button[^>]+disabled[^>]*>应用选中的修订/);
+    assert.doesNotMatch(result.pending, /开书时的梗概|开书时的卷摘要/);
     assert.equal([...result.pending.matchAll(/type="checkbox"/g)].length, 2);
-    assert.match(result.reverted, /源大纲修订 v4 · 1 项可应用/);
+    assert.match(result.partial, /源大纲修订 v3 · 1 项剩余差异/);
+    assert.match(result.partial, /本书采用的卷摘要.*新修订的卷摘要/);
+    assert.equal([...result.partial.matchAll(/type="checkbox"/g)].length, 1);
+    assert.match(result.reverted, /源大纲修订 v4 · 1 项剩余差异/);
     assert.match(result.reverted, /本书采用的梗概.*开书时的梗概/);
+    assert.match(result.matched, /<p[^>]*>源大纲修订 v3 · 0 项剩余差异<\/p>/);
     assert.match(result.matched, /可应用的故事梗概和卷摘要与本书一致/);
-    assert.doesNotMatch(result.matched, /应用选中的修订|type="checkbox"/);
+    assert.doesNotMatch(result.matched, /应用选中的修订|type="checkbox"|其他差异|开书时的梗概|开书时的卷摘要/);
+    assert.match(result.remaining, /源大纲修订 v3 · 3 项剩余差异/);
+    assert.match(result.remaining, /其他差异（仅供查看）.*原大纲标题.*新大纲标题.*新增章节/);
+    assert.doesNotMatch(result.remaining, /开书时的梗概|开书时的卷摘要|type="checkbox"/);
     assert.deepEqual(result.preparationAvailability, [
       {allowed:true,mounted:true},
       {allowed:false,mounted:false},

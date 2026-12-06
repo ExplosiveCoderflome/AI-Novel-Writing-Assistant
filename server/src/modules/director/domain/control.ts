@@ -95,7 +95,7 @@ export function isTerminalStatus(status: RunStatus): boolean {
 }
 
 /** Only a saved, known empty generation result can reopen a failed run. */
-export function canRecoverFailedGeneration(control: RunControl, signal: StopSignal | null): boolean {
+export function canRecoverFailedGeneration(control: Pick<RunControl, "status" | "failureReason">, signal: StopSignal | null): boolean {
   return control.status === "failed" && signal?.kind === "no_usable_content"
     && signal.source === "runtime" && signal.action === "fail_task" && signal.reason === control.failureReason;
 }

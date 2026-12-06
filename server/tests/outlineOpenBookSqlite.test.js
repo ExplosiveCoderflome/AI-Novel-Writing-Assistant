@@ -18,7 +18,10 @@ test('historical revision freezes source; stale expected project version rejects
 
 test('A2 V2 handoff uses server binding, stays single chapter and leaves unbound launch unchanged',async()=>{
  const {prepareOutlineHandoff}=require('../dist/app/director/outlineOpening');
- const f=await fixture(),p=await service.preview(f.id,f.input),b=await service.confirm(f.id,{...f.input,requestHash:p.requestHash,idempotencyKey:f.id});
+ const f=await fixture();
+ f.d.story.synopsis=' \n ';
+ await prisma.outlineRevision.update({where:{id:f.input.revisionId},data:{documentJson:JSON.stringify(f.d)}});
+ const p=await service.preview(f.id,f.input),b=await service.confirm(f.id,{...f.input,requestHash:p.requestHash,idempotencyKey:f.id});
  const make=()=>({novelId:b.novelId,driver:'auto',planVersion:'director-next-production-v1',chapterRange:{from:1,to:1},launchInput:{storyInput:'不能覆盖的客户端想法',estimatedChapterCount:999,worldMode:'skip'}});
  const manual={...make(),planVersion:require('../dist/app/director/productionKernel/manual/contract').MANUAL_CHAPTER_PLAN_VERSION};await prepareOutlineHandoff(manual);assert.equal(manual.planVersion,require('../dist/app/director/productionKernel/manual/contract').MANUAL_CHAPTER_PLAN_VERSION);assert.equal(manual.driver,'auto');
  const c=make();assert.equal(await prepareOutlineHandoff(c),true);assert.equal(c.planVersion,'outline-open-book-v1');assert.equal(c.driver,'assisted');assert.equal(c.launchInput.estimatedChapterCount,3);assert.equal(c.launchInput.storyInput,'未来来信');assert.equal(c.launchInput.outlineBinding.bindingId,b.bindingId);
@@ -54,6 +57,9 @@ test('source revisions apply selected fields, preserve prose and expose a revert
   const {book, id} = f;
   const chapterId = book.mapping.chapters[0].chapterId;
   await prisma.chapter.update({where: {id: chapterId}, data: {content: '人工保存的正文'}});
+  const planId = book.mapping.chapters[0].planId;
+  const liveChapterFields = {taskSheet: '角色影响评估采纳的新任务单', sceneCards: '[{"title":"后补场景"}]'};
+  await prisma.volumeChapterPlan.update({where: {id: planId}, data: liveChapterFields});
   const before = await service.getBinding(id);
   assert.equal(before.currentRevisionId, f.latest.id);
   assert.deepEqual(before.syncableChanges, f.changes);
@@ -63,6 +69,8 @@ test('source revisions apply selected fields, preserve prose and expose a revert
 
   const partial = {...f.request, fields: [f.request.fields[0]]};
   await f.policies.applySourceChanges(id, partial);
+  const readChapterFields = () => prisma.volumeChapterPlan.findUniqueOrThrow({where: {id: planId}, select: {taskSheet:true, sceneCards:true}});
+  assert.deepEqual(await readChapterFields(), liveChapterFields);
   await assert.rejects(() => f.policies.applySourceChanges(id, partial), {code: 'OUTLINE_POLICY_CONFLICT'});
   assert.deepEqual((await service.getBinding(id)).syncableChanges, [f.changes[1]]);
   await f.policies.applySourceChanges(id, {...f.request, expectedPolicyVersion: 2, fields: [f.request.fields[1]]});
@@ -75,6 +83,7 @@ test('source revisions apply selected fields, preserve prose and expose a revert
   assert.equal((await prisma.novel.findUniqueOrThrow({where: {id: book.novelId}})).description, f.edited.story.synopsis);
   assert.equal((await prisma.volumePlan.findUniqueOrThrow({where: {id: book.mapping.volumes[0].volumeId}})).summary, f.edited.volumes[0].summary);
   assert.equal((await prisma.chapter.findUniqueOrThrow({where: {id: chapterId}})).content, '人工保存的正文');
+  assert.deepEqual(await readChapterFields(), liveChapterFields);
 
   const {revision: restored} = await f.outlineProjectService.restore(id, f.original.id, 3);
   const revert = await service.getBinding(id);
@@ -83,6 +92,28 @@ test('source revisions apply selected fields, preserve prose and expose a revert
   await assert.rejects(() => f.policies.applySourceChanges(id, {...f.request, expectedPolicyVersion: 3}), {code: 'OUTLINE_SOURCE_SYNC_STALE'});
   await f.policies.applySourceChanges(id, {...f.request, expectedPolicyVersion: 3, sourceRevisionId: restored.id});
   assert.deepEqual((await service.getBinding(id)).syncableChanges, []);
+});
+
+test('applying new source text preserves the current failed-step recovery until another run is current', async () => {
+  const f = await sourceChangesFixture();
+  const {novelId} = f.book;
+  const runId = f.id + '-recoverable';
+  const createdAt = new Date();
+  await prisma.directorNextRun.create({data: {id: runId, novelId, driver: 'assisted', planVersion: 'outline-open-book-v1',
+    contractJson: JSON.stringify({executionEpoch: 0}), createdAt,
+    control: {create: {novelId, status: 'failed', failureReason: '缺少可用正文'}},
+    events: {create: {id: runId + ':1', seq: 1, type: 'stop_signal',
+      payloadJson: JSON.stringify({kind: 'no_usable_content', source: 'runtime', action: 'fail_task', reason: '缺少可用正文'})}},
+  }});
+  await assert.rejects(() => f.policies.applySourceChanges(f.id, f.request), {code: 'OUTLINE_SOURCE_SYNC_BUSY'});
+  assert.equal((await service.getBinding(f.id)).policyVersion, 1);
+
+  await prisma.directorNextRun.create({data: {id: f.id + '-newer', novelId, driver: 'assisted', planVersion: 'outline-open-book-v1',
+    contractJson: JSON.stringify({executionEpoch: 0}), createdAt: new Date(createdAt.getTime() + 100),
+    control: {create: {novelId, status: 'completed'}},
+  }});
+  const applied = await f.policies.applySourceChanges(f.id, f.request);
+  assert.equal(applied.policyVersion, 2);
 });
 
 test('opening enforces the source policy at commit and passes both adopted texts into fresh preparation', async () => {

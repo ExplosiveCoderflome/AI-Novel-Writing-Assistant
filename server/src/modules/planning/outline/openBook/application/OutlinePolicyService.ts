@@ -5,11 +5,11 @@ import { patchOutlinePolicy, applyOutlinePolicy } from "../domain/policy";
 import { OutlineOpenBookError } from "../domain/errors";
 import { readOutlinePlanningState, type OutlinePlanningState } from "./OutlinePlanningContext";
 import { syncableOutlineSourceChanges } from "../domain/sourceChanges";
-import { persistActiveVolumeWorkspace } from "../../../../../services/novel/volume/volumeWorkspacePersistence";
+import { getActiveVersionRow, persistActiveVolumeWorkspace, syncVolumeArc } from "../../../../../services/novel/volume/volumeWorkspacePersistence";
 import { buildVolumeWorkspaceDocument } from "../../../../../services/novel/volume/volumeWorkspaceDocument";
 import { withSqliteRetry } from "../../../../../db/sqliteRetry";
 import { invalidateChangedPageContracts } from "../../../../../services/novel/volume/pageContract";
-import { findActiveRunIdForEpoch } from "../../../../director";
+import { findActiveRunIdForEpoch, hasCurrentRecoverableFailedRun } from "../../../../director";
 export class OutlinePolicyService {
   constructor(private readonly db: PrismaClient) {}
   async update(projectId: string, raw: unknown) {
@@ -56,6 +56,9 @@ export class OutlinePolicyService {
       if (activeRun || activeJob) {
         throw new OutlineOpenBookError("OUTLINE_SOURCE_SYNC_BUSY", "请先完成或取消本书正在进行或等待恢复的创作，再应用大纲修订。");
       }
+      if (await hasCurrentRecoverableFailedRun(tx, binding.novelId, novel.directorEpoch)) {
+        throw new OutlineOpenBookError("OUTLINE_SOURCE_SYNC_BUSY", "请先重试并结束本书待恢复的写作步骤，再应用大纲修订。");
+      }
 
       const available = syncableOutlineSourceChanges(state.document, JSON.parse(latest.documentJson), state.mapping, state.policy);
       const changes = input.fields.map(({nodeId, field}) => {
@@ -63,15 +66,64 @@ export class OutlinePolicyService {
         if (!selected) throw new OutlineOpenBookError("OUTLINE_SOURCE_SYNC_STALE", "选择的差异已变化，请刷新后重试。");
         return {nodeId, field, value: selected.after, mode: selected.after.trim() ? "preserve" as const : "fill_missing" as const};
       });
-      return this.applyPolicy(tx, binding, state, {expectedPolicyVersion: input.expectedPolicyVersion, changes, confirmHardConstraintChange: false});
+      const patch = {expectedPolicyVersion: input.expectedPolicyVersion, changes, confirmHardConstraintChange: false};
+      const {policy, effective} = await this.writePolicy(tx, binding, state, patch);
+      if (changes.some(change => change.field === "synopsis")) {
+        const {synopsis, premise} = effective.story;
+        await tx.novel.update({where: {id: binding.novelId}, data: {description: synopsis.trim() ? synopsis : premise}});
+      }
+      const summaries = changes.filter(change => change.field === "summary");
+      if (summaries.length) {
+        await this.writeSourceVolumeSummaries(tx, binding.novelId, state, summaries);
+      }
+      return {bindingId: binding.id, policyVersion: patch.expectedPolicyVersion + 1, policy};
     }), {label: "outline-source-changes"});
   }
 
-  private async applyPolicy(tx: Prisma.TransactionClient, b: OutlineBookBinding, state: OutlinePlanningState, patch: OutlinePolicyPatch) {
+  private async writePolicy(tx: Prisma.TransactionClient, b: OutlineBookBinding, state: OutlinePlanningState, patch: OutlinePolicyPatch) {
     const policy = patchOutlinePolicy(state.policy, patch);
     const effective = applyOutlinePolicy(state.document, policy);
     const changed = await tx.outlineBookBinding.updateMany({where: {id: b.id, policyVersion: patch.expectedPolicyVersion}, data: {policyJson: JSON.stringify(policy), policyVersion: {increment: 1}}});
     if (changed.count !== 1) throw new OutlineOpenBookError("OUTLINE_POLICY_CONFLICT", "保留策略已变化，请刷新后重试。");
+    return {policy, effective};
+  }
+
+  private async writeSourceVolumeSummaries(
+    tx: Prisma.TransactionClient, novelId: string, state: OutlinePlanningState, changes: Array<{nodeId: string; value: string}>,
+  ) {
+    const version = await getActiveVersionRow(novelId, tx);
+    if (!version) throw new OutlineOpenBookError("OUTLINE_BINDING_INTEGRITY", "找不到本书的活动卷纲。");
+    const snapshot = JSON.parse(version.contentJson) as VolumePlanDocument;
+    const original = buildVolumeWorkspaceDocument(snapshot);
+    for (const {nodeId, value} of changes) {
+      const mapped = state.mapping.volumes.find(item => item.nodeId === nodeId);
+      const volume = snapshot.volumes.find(item => item.id === mapped?.volumeId);
+      if (!volume) throw new OutlineOpenBookError("OUTLINE_BINDING_INTEGRITY", "找不到采用该卷摘要的分卷。");
+      volume.summary = value;
+      const row = await tx.volumePlan.updateMany({where: {id: volume.id, novelId}, data: {summary: value}});
+      if (row.count !== 1) throw new OutlineOpenBookError("OUTLINE_BINDING_INTEGRITY", "找不到采用该卷摘要的分卷。");
+      await syncVolumeArc(tx, novelId, volume, ["summary"]);
+    }
+    const next = buildVolumeWorkspaceDocument(snapshot);
+    snapshot.derivedOutline = next.derivedOutline;
+    snapshot.derivedStructuredOutline = next.derivedStructuredOutline;
+    const saved = await tx.volumePlanVersion.updateMany({
+      where: {id: version.id, novelId, status: "active", contentJson: version.contentJson},
+      data: {contentJson: JSON.stringify(snapshot)},
+    });
+    if (saved.count !== 1) throw new OutlineOpenBookError("OUTLINE_POLICY_CONFLICT", "本书卷纲已变化，请刷新后重试。");
+    await tx.novel.updateMany({
+      where: {id: novelId, OR: [{outline: null}, {outline: original.derivedOutline}]},
+      data: {outline: next.derivedOutline},
+    });
+    await tx.novel.updateMany({
+      where: {id: novelId, OR: [{structuredOutline: null}, {structuredOutline: original.derivedStructuredOutline}]},
+      data: {structuredOutline: next.derivedStructuredOutline},
+    });
+  }
+
+  private async applyPolicy(tx: Prisma.TransactionClient, b: OutlineBookBinding, state: OutlinePlanningState, patch: OutlinePolicyPatch) {
+    const {policy, effective} = await this.writePolicy(tx, b, state, patch);
     const volumeFields: Record<string,string> = {title: "title", summary: "summary", promise: "mainPromise", pressure: "primaryPressureSource", protagonistChange: "protagonistChange", climax: "climax", endingHook: "nextVolumeHook"};
     const chapterFields: Record<string,string> = {title: "title", summary: "summary", purpose: "purpose"};
     let workspace = state.baseline ? structuredClone(state.baseline) : null;

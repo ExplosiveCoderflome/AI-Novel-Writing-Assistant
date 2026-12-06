@@ -13,7 +13,29 @@ import {OutlineSetupRecovery} from "./OutlineSetupRecovery";
 import {OutlinePreservationDetails} from "./OutlinePreservationDetails";
 
 
-const changeKey = ({ nodeId, field }: Pick<OutlineSyncableSourceChange, "nodeId" | "field">) => `${nodeId}:${field}`;
+const changeKey = ({ nodeId, field }: { nodeId: string; field: string }) => `${nodeId}:${field}`;
+
+function readOnlySourceDifferences(binding: OutlineBookBindingView, pendingChanges: OutlineSyncableSourceChange[]) {
+  const pendingKeys = new Set(pendingChanges.map(changeKey));
+  const volumeIds = new Set(binding.mapping.volumes.map(volume => volume.nodeId));
+  const effectiveText = new Map(binding.policy.rules
+    .filter(rule => rule.field === "synopsis" || (rule.field === "summary" && volumeIds.has(rule.nodeId)))
+    .map(rule => [changeKey(rule), rule.value]));
+
+  return (binding.sourceDifferences ?? []).flatMap(change => {
+    const left = change.before as Record<string, unknown> | undefined;
+    const right = change.after as Record<string, unknown> | undefined;
+    const before = (change.kind === "moved" ? left?.node : left) as Record<string, unknown> | undefined;
+    const after = (change.kind === "moved" ? right?.node : right) as Record<string, unknown> | undefined;
+    const fields = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(field => {
+      const key = changeKey({nodeId: change.nodeId, field});
+      const latest = after?.[field];
+      return field !== "nodeId" && JSON.stringify(before?.[field]) !== JSON.stringify(latest)
+        && !pendingKeys.has(key) && !(typeof latest === "string" && effectiveText.get(key) === latest);
+    });
+    return change.kind !== "updated" || fields.length ? [{...change, before, after, fields}] : [];
+  });
+}
 
 export function OutlineBookSource({binding, onOpenPreparation}: {
   binding: OutlineBookBindingView;
@@ -21,8 +43,10 @@ export function OutlineBookSource({binding, onOpenPreparation}: {
 }) {
   const { t } = useUiTranslation("outlines");
   const source=useQuery({queryKey:["outline-revision",binding.projectId,binding.revisionId],queryFn:()=>getOutlineRevision(binding.projectId,binding.revisionId)});
-  const differences=binding.sourceDifferences ?? [];
   const changes = binding.syncableChanges ?? [];
+  const readOnlyDifferences = readOnlySourceDifferences(binding, changes);
+  const remainingCount = changes.length + readOnlyDifferences.length;
+  const revisionSummary = t("sourceRemainingDifferences", {version: binding.currentVersion, count: remainingCount});
   const previewKey = `${binding.currentRevisionId}:${binding.policyVersion}`;
   const [selection, setSelection] = useState<{ key: string; fields: Set<string> }>();
   const selectedFields = changes.filter(change => selection?.key === previewKey && selection.fields.has(changeKey(change)));
@@ -82,10 +106,10 @@ export function OutlineBookSource({binding, onOpenPreparation}: {
       {source.data ? <OutlinePreservationDetails policy={binding.policy} document={source.data.document}/> : <p className="text-xs text-muted-foreground">{source.isError ? uiI18n.t("sourceRevisionLoadFailed", {ns: "outlines"}) : uiI18n.t("loadingSourceRevision", {ns: "outlines"})}</p>}
       {binding.mapping.volumes.map(volume=><p key={volume.nodeId} className="text-xs"><UiText namespace="outlines" messageKey="volumeChapterBudgetSummary" values={{value1: (source.data ? findOutlineNodeTitle(source.data.document,volume.nodeId) : uiI18n.t("volumeFallback", {ns: "outlines"})), chapterQuota: (volume.chapterQuota), from: (volume.from), to: (volume.to)}} /></p>)}
     </div></details>
-    {binding.currentVersion !== binding.revisionVersion || changes.length ? (
+    {remainingCount > 0 ? (
       <details className="mt-2 text-sm" aria-label={t("sourceOutlineNewRevisionDiff")}>
         <summary className="cursor-pointer font-medium">
-          {changes.length ? t("sourceChangesAvailable", {version: binding.currentVersion, count: changes.length}) : t("sourceRevisionReview", {version: binding.currentVersion})}
+          {revisionSummary}
         </summary>
         <div className="mt-3 space-y-3">
           {changes.length > 0 ? (
@@ -126,21 +150,31 @@ export function OutlineBookSource({binding, onOpenPreparation}: {
               {receiptAheadOfPreview ? <Button type="button" variant="ghost" size="sm" onClick={() => void refreshBook()}>{t("refreshSourceChanges")}</Button> : null}
             </>
           ) : binding.currentRevisionId ? <p className="text-xs leading-6 text-muted-foreground">{t("sourceTextMatchesBook")}</p> : null}
-          {errorText ? <p role="alert" className="text-xs leading-6 text-destructive">{errorText}</p> : null}
-          {differences.length > 0 ? <details>
-            <summary className="cursor-pointer text-xs">{t("sourceOriginalRevisionDifferences", {version: binding.revisionVersion})}</summary>
-            <div className="mt-3 max-h-64 space-y-3 overflow-y-auto pr-2">{differences.map((change,index)=>{
-      const left=change.before as Record<string,unknown>|undefined,right=change.after as Record<string,unknown>|undefined;
-      const before=(change.kind==="moved" ? left?.node : left) as Record<string,unknown>|undefined,after=(change.kind==="moved" ? right?.node : right) as Record<string,unknown>|undefined;
-      const title=change.kind==="added" ? String(after?.title ?? after?.name ?? uiI18n.t("currentNewContent", {ns: "outlines"})) : source.data ? findOutlineNodeTitle(source.data.document,change.nodeId) : uiI18n.t("currentRelatedWritingContent", {ns: "outlines"});
-      const fields=[...new Set([...Object.keys(before ?? {}),...Object.keys(after ?? {})])].filter(key=>key!=="nodeId" && JSON.stringify(before?.[key])!==JSON.stringify(after?.[key]));
-      return <section key={`${change.nodeId}:${index}`} className="border-t border-border/40 pt-2"><h3 className="text-sm font-medium">{kinds[change.kind]} · {title}</h3>{change.kind==="moved" ? <p className="text-xs leading-6 text-muted-foreground">{uiI18n.t("nodePositionAdjusted", {ns: "outlines"})}</p> : null}{fields.filter(field=>outlineFieldLabels[field]).map(field=><div key={field} className="mt-2 text-xs leading-6"><p className="font-medium">{outlineFieldLabels[field]}</p><p className="text-muted-foreground"><UiText namespace="outlines" messageKey="sourceOriginalTextLabel" values={{value1: (formatOutlineValue(before?.[field],field,source.data?.document))}} /></p><p><UiText namespace="outlines" messageKey="newRevisionLabel" values={{value1: (formatOutlineValue(after?.[field],field,source.data?.document))}} /></p></div>)}</section>;
+          {readOnlyDifferences.length > 0 ? <details>
+            <summary className="cursor-pointer text-xs">{t("sourceReadOnlyDifferences")}</summary>
+            <div className="mt-3 max-h-64 space-y-3 overflow-y-auto pr-2">{readOnlyDifferences.map(({nodeId,kind,before,after,fields})=>{
+              const title=kind==="added" ? String(after?.title ?? after?.name ?? uiI18n.t("currentNewContent", {ns: "outlines"})) : source.data ? findOutlineNodeTitle(source.data.document,nodeId) : uiI18n.t("currentRelatedWritingContent", {ns: "outlines"});
+              return <section key={nodeId} className="border-t border-border/40 pt-2">
+                <h3 className="text-sm font-medium">{kinds[kind]} · {title}</h3>
+                {kind==="moved" ? <p className="text-xs leading-6 text-muted-foreground">{uiI18n.t("nodePositionAdjusted", {ns: "outlines"})}</p> : null}
+                {fields.filter(field=>outlineFieldLabels[field]).map(field=><div key={field} className="mt-2 text-xs leading-6">
+                  <p className="font-medium">{outlineFieldLabels[field]}</p>
+                  <p className="text-muted-foreground"><UiText namespace="outlines" messageKey="sourceOriginalTextLabel" values={{value1: formatOutlineValue(before?.[field],field,source.data?.document)}} /></p>
+                  <p><UiText namespace="outlines" messageKey="newRevisionLabel" values={{value1: formatOutlineValue(after?.[field],field,source.data?.document)}} /></p>
+                </div>)}
+              </section>;
             })}</div>
           </details> : null}
           <Button asChild variant="ghost" size="sm"><Link to={`/outlines/${binding.projectId}`}>{t("viewVersionsInOutlineWorkspace")}</Link></Button>
         </div>
       </details>
+    ) : binding.currentRevisionId && binding.currentVersion !== binding.revisionVersion ? (
+      <div className="mt-2">
+        <p className="font-medium">{revisionSummary}</p>
+        <p className="text-xs leading-6 text-muted-foreground">{t("sourceTextMatchesBook")}</p>
+      </div>
     ) : null}
+    {errorText ? <p role="alert" className="mt-2 text-xs leading-6 text-destructive">{errorText}</p> : null}
     {apply.isSuccess ? <div role="status" className="mt-2 flex flex-wrap items-center gap-2 text-xs">
       <span>{t("sourceChangesApplied")}</span>
       {onOpenPreparation ? <Button variant="ghost" size="sm" onClick={onOpenPreparation}>{t("openChapterPreparation")}</Button> : null}
