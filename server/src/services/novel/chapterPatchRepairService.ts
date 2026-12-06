@@ -7,6 +7,7 @@ import {
   type ChapterPatchApplyResult,
   type ChapterPatchRepairPlan,
 } from "@ai-novel/shared/types/chapterPatchRepair";
+import { formatModelError } from "@ai-novel/shared/errors";
 import { AppError } from "../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { buildChapterPatchRepairContextBlocks } from "../../prompting/prompts/novel/chapterLayeredContext";
@@ -56,8 +57,9 @@ export class ChapterPatchRepairFailedError extends AppError {
     readonly plan?: ChapterPatchRepairPlan,
     readonly applyResult?: ChapterPatchApplyResult,
     readonly rewriteGuard?: StyleRewriteGuard,
+    uiMessageKey = "errors:chapterPatchRepairFailed",
   ) {
-    super(message, 422, { uiMessage: { key: "errors:chapterPatchRepairFailed", params: { reason: message } } });
+    super(message, 422, { uiMessage: { key: uiMessageKey, params: { reason: message } } });
     this.name = "ChapterPatchRepairFailedError";
   }
 }
@@ -117,10 +119,7 @@ export class ChapterPatchRepairService {
         },
       });
     } catch (error) {
-      const message = error instanceof Error && error.message.trim()
-        ? error.message.trim()
-        : String(error);
-      throw new ChapterPatchRepairFailedError(`局部补丁计划未通过结构校验：${message}`);
+      throw createPatchPlanError(error, input, "generation");
     }
 
     let applied: ChapterPatchApplyResult;
@@ -128,7 +127,8 @@ export class ChapterPatchRepairService {
       // Validate and normalize defaults before distinguishing a legal no-op from an unsafe plan.
       generated.output = chapterPatchRepairPlanSchema.parse(generated.output);
       if (generated.output.strategy === "patch_first"
-        && !generated.output.requiresFullRewrite && generated.output.patches.length === 0) {
+        && !generated.output.requiresFullRewrite && generated.output.patches.length === 0
+        && !generated.output.escalationReason) {
         return {
           content: input.content,
           plan: generated.output,
@@ -139,11 +139,7 @@ export class ChapterPatchRepairService {
       }
       applied = applyChapterPatchRepairPlan(input.content, generated.output);
     } catch (error) {
-      const message = formatPatchRepairApplyError(error);
-      throw new ChapterPatchRepairFailedError(
-        `局部补丁计划不可安全应用：${message}`,
-        generated.output,
-      );
+      throw createPatchPlanError(error, input, "validation", generated.output);
     }
     if (!applied.success) {
       const reason = applied.failures.map((failure) => `${failure.patchId}: ${failure.reason}`).join("；")
@@ -171,9 +167,20 @@ export class ChapterPatchRepairService {
   }
 }
 
-function formatPatchRepairApplyError(error: unknown): string {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message.trim();
-  }
-  return String(error);
+function createPatchPlanError(
+  error: unknown,
+  input: ChapterPatchRepairInput,
+  phase: "generation" | "validation",
+  plan?: ChapterPatchRepairPlan,
+): ChapterPatchRepairFailedError {
+  console.warn("[chapter-patch-repair] Failed to prepare a usable patch plan.", {
+    novelId: input.novelId, chapterId: input.chapterId, phase, error,
+  });
+  // Preserve existing configuration and model-service guidance; parser details belong in logs.
+  const modelMessage = error instanceof AppError ? error.message : formatModelError(error);
+  if (modelMessage) return new ChapterPatchRepairFailedError(modelMessage, plan);
+  return new ChapterPatchRepairFailedError(
+    "AI 返回的修文方案无法安全使用，保留原稿。请重试或更换模型。",
+    plan, undefined, undefined, "errors:chapterPatchPlanInvalid",
+  );
 }

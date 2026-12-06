@@ -49,6 +49,13 @@ export async function request(customBody,status=500){
     assert.match(patchFailure.error.message,/Could not apply the chapter repair/);
     await setLocale('zh-CN');
     assert.match(patchFailure.error.message,/本次修文未能应用：目标片段不存在/);
+    const invalidPlan=await request({success:false,error:'safe fallback',code:'CHAPTER_PATCH_REPAIR_FAILED',
+      uiMessage:{key:'errors:chapterPatchPlanInvalid'}},422);
+    assert.match(invalidPlan.error.message,/修文方案无法安全使用/);
+    await setLocale('en');
+    assert.match(invalidPlan.error.message,/Your draft is unchanged/);
+    assert.doesNotMatch(invalidPlan.error.message,/JSON|schema|targetExcerpt/);
+    await setLocale('zh-CN');
     const frame={type:'run_status',runId:'repair',status:'succeeded',phase:'completed',message:'fallback',
       uiMessage:{key:'novelEditor:repairNoChange',params:{reason:'Model summary'}}};
     assert.match(localizeStreamFrame(frame).message,/无需修改/);

@@ -1,5 +1,6 @@
 import modelService from "./modelServiceErrors.ts";
 export default {
+  chapterPatchPlanInvalid: "The AI repair plan could not be applied safely. Your draft is unchanged. Retry or select another model.",
   chapterPatchRepairFailed: "Could not apply the chapter repair: {{reason}}",
   "providerApiKeyMissing": "The API key for {{provider}} is missing. Configure it in Models & Providers.",
   "providerModelMissing": "The default model for {{provider}} is missing. Configure it in Models & Providers.",

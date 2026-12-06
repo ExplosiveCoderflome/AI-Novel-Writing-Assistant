@@ -280,8 +280,8 @@ test("ChapterPatchRepairService reports structured patch schema failures as reco
       }),
       (error) => {
         assert.equal(error instanceof ChapterPatchRepairFailedError, true);
-        assert.match(error.message, /局部补丁计划未通过结构校验/);
-        assert.match(error.message, /targetExcerpt/);
+        assert.match(error.message, /修文方案无法安全使用/);
+        assert.doesNotMatch(error.message, /targetExcerpt|Too small/);
         return true;
       },
     );
@@ -324,8 +324,8 @@ test("ChapterPatchRepairService converts unsafe apply-stage patch validation int
       }),
       (error) => {
         assert.equal(error instanceof ChapterPatchRepairFailedError, true);
-        assert.match(error.message, /局部补丁计划不可安全应用/);
-        assert.match(error.message, /targetExcerpt|Too small/);
+        assert.match(error.message, /修文方案无法安全使用/);
+        assert.doesNotMatch(error.message, /targetExcerpt|Too small/);
         return true;
       },
     );
@@ -497,7 +497,68 @@ test("an invalid empty plan cannot bypass schema validation as a no-op", async (
   await assert.rejects(new ChapterPatchRepairService().repair({ ...repairInput, repairMode: "light_repair" }), error => {
     assert.ok(error instanceof ChapterPatchRepairFailedError);
     assert.equal(error.statusCode, 422);
-    assert.match(error.message, /summary/);
+    assert.doesNotMatch(error.message, /summary|too_small/);
+    assert.equal(error.details.uiMessage.key, "errors:chapterPatchPlanInvalid");
     return true;
   });
+});
+
+
+for (const requiresFullRewrite of [false, undefined]) {
+  test(`an empty plan with escalation is not a no-op (rewrite flag ${requiresFullRewrite})`, async (t) => {
+    const reason = "需要整章重写才能兑现本章合同。";
+    t.mock.method(promptRunner, "runStructuredPrompt", async () => ({ output: { ...emptyPlan, requiresFullRewrite, escalationReason: reason } }));
+    await assert.rejects(new ChapterPatchRepairService().repair({ ...repairInput, repairMode: "light_repair" }), error => {
+      assert.ok(error instanceof ChapterPatchRepairFailedError);
+      assert.equal(error.statusCode, 422);
+      assert.equal(error.message, reason);
+      assert.equal(error.noChange, undefined);
+      return true;
+    });
+  });
+}
+
+test("a whitespace-only escalation reason still permits a legal empty plan", async (t) => {
+  t.mock.method(promptRunner, "runStructuredPrompt", async () => ({ output: { ...emptyPlan, escalationReason: "  " } }));
+  const result = await new ChapterPatchRepairService().repair({ ...repairInput, repairMode: "light_repair" });
+  assert.equal(result.noChange, true);
+  assert.equal(result.content, originalProse);
+});
+
+test("raw JSON and schema diagnostics stay in logs and out of the public 422 response", async (t) => {
+  const { ZodError } = require("zod");
+  const { StructuredOutputError } = require("../dist/llm/structuredOutput.js");
+  const { chapterPatchRepairPlanSchema } = require("../../shared/dist/types/chapterPatchRepair.js");
+  const validation = chapterPatchRepairPlanSchema.safeParse({ ...emptyPlan, patches: [patch("p", "短", "替换后的句段")] });
+  assert.ok(validation.error instanceof ZodError);
+  const errors = [new SyntaxError("Unexpected token '{' at JSON position 21"), validation.error,
+    new StructuredOutputError({ category: "schema_mismatch", message: "patches.0.targetExcerpt: Too small", diagnostics: {} })];
+  const logs = [];
+  t.mock.method(console, "warn", (...args) => logs.push(args));
+  for (const cause of errors) {
+    t.mock.method(promptRunner, "runStructuredPrompt", async () => { throw cause; });
+    await assert.rejects(new ChapterPatchRepairService().repair({ ...repairInput, repairMode: "light_repair" }), error => {
+      const response = { locals: {}, setHeader() {}, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; } };
+      errorHandler(error, { res: response }, response, () => {});
+      assert.equal(response.statusCode, 422);
+      assert.equal(response.body.code, "CHAPTER_PATCH_REPAIR_FAILED");
+      assert.equal(response.body.uiMessage.key, "errors:chapterPatchPlanInvalid");
+      assert.doesNotMatch(JSON.stringify(response.body), /Unexpected token|targetExcerpt|too_small|Too small|schema_mismatch/);
+      assert.ok(logs.some(args => args[1]?.error === cause));
+      return true;
+    });
+  }
+});
+
+
+test("readable configuration and model connection guidance survives plan error formatting", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  for (const cause of [new AppError("请到模型与厂商补充 API Key。", 400), Object.assign(new Error("fetch failed"), { code: "ECONNREFUSED" })]) {
+    t.mock.method(promptRunner, "runStructuredPrompt", async () => { throw cause; });
+    await assert.rejects(new ChapterPatchRepairService().repair({ ...repairInput, repairMode: "light_repair" }), error => {
+      assert.equal(error.statusCode, 422);
+      assert.match(error.message, cause instanceof AppError ? /API Key/ : /无法连接模型服务/);
+      return true;
+    });
+  }
 });
