@@ -379,7 +379,7 @@ function normalizeRebalancePayload(raw: unknown): unknown {
 }
 
 const generatedVolumeSkeletonSchema = z.object({
-  title: z.string().trim().min(1).max(32),
+  title: z.string().trim().min(1).max(80),
   summary: z.string().trim().max(240).optional().nullable(),
   openingHook: z.string().trim().min(1).max(160),
   mainPromise: z.string().trim().min(1).max(160),
@@ -396,13 +396,13 @@ const generatedVolumeSkeletonSchema = z.object({
 });
 
 const generatedChapterListItemSchema = z.object({
-  title: z.string().trim().min(1).max(32),
-  summary: z.string().trim().min(1).max(240),
+  title: z.string().trim().min(1).max(80),
+  summary: z.string().trim().min(1).max(420),
 });
 
 const generatedChapterBeatBlockItemSchema = z.preprocess((raw) => normalizeChapterListItemPayload(raw), z.object({
-  title: z.string().trim().min(1).max(32),
-  summary: z.string().trim().min(1).max(240),
+  title: z.string().trim().min(1).max(80),
+  summary: z.string().trim().min(1).max(420),
   beatKey: z.string().trim().min(1).max(64),
 }));
 
@@ -465,7 +465,7 @@ export function createVolumeChapterBeatBlockSchema(config: {
   const { exactChapterCount, expectedBeatKey, expectedBeatLabel } = config;
   const itemSchema = config.characterIds === undefined ? generatedChapterBeatBlockItemSchema : z.preprocess(
     (raw) => normalizeChapterListItemPayload(raw), z.object({
-      title: z.string().trim().min(1).max(32), summary: z.string().trim().min(1).max(240),
+      title: z.string().trim().min(1).max(80), summary: z.string().trim().min(1).max(420),
       beatKey: z.string().trim().min(1).max(64),
       plannedCharacterIds: z.array(z.string().trim().min(1)).max(config.characterIds.length).superRefine((ids, ctx) => {
         if (new Set(ids).size !== ids.length || ids.some(id => !config.characterIds!.includes(id))) {

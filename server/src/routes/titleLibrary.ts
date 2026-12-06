@@ -26,7 +26,7 @@ const idParamsSchema = z.object({
 });
 
 const createTitleSchema = z.object({
-  title: z.string().trim().min(1).max(40),
+  title: z.string().trim().min(1).max(120),
   description: z.string().trim().max(400).nullable().optional(),
   clickRate: z.number().min(0).max(100).nullable().optional(),
   keywords: z.string().trim().max(400).nullable().optional(),
