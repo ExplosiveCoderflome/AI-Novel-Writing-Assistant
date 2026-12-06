@@ -80,6 +80,339 @@ keywords:
   </div>
 </MgHome>
 
+export const EN_RELEASES = [
+  {
+    v: "v0.9.0",
+    d: "2026-12-05",
+    items: [
+      { t: "About half the tokens per chapter", d: "The default pipeline uses roughly half the tokens per chapter, plus a new Fast Draft (token-saving) preset.", h: "/en/features/token-usage" },
+      { t: "World map rebuilt as a strategic map", d: "Faction territories, linked maps, and AI that fills in missing locations and routes. The character graph adds name search.", h: "/en/changelog" },
+      { t: "Online Demo space", d: "One complete sample novel in English and one in Chinese. Read, browse the setting, and export without an API key.", h: "https://demo.biznovelstudio.com" },
+      { t: "English starter assets and model proxy", d: "Native English starter assets. The desktop app can send model calls through an HTTP, HTTPS, or SOCKS5 proxy.", h: "/en/model-configuration" },
+    ],
+  },
+  { v: "v0.8.14", d: "2026-12-03", s: "Rename a character across the whole book: review old names, replace by chapter, and roll back." },
+  { v: "v0.8.13", d: "2026-11-27", s: "Edit text directly on the reading page, lock finalized text, and save selected passages to a per-book counterexample list." },
+  { v: "v0.8.12", d: "2026-11-22", s: "Story constellation for starting books, staged review in Director V2, and the full-book final check." },
+];
+
+export const EmStyle = () => (
+  <style>{`
+    .em{padding:96px 24px}
+    .em-in{max-width:1120px;margin:0 auto}
+    .em.ac-em{background:#1a0b0f;color:#f1e6cc;font-family:"Cormorant Garamond","EB Garamond",Georgia,serif;border-top:1px solid rgba(236,208,138,.1)}
+    .em.xn-em{background:linear-gradient(180deg,#070615,#0a0820);color:#e6ecff;font-family:"Exo 2","Noto Sans SC",system-ui,sans-serif;border-top:1px solid rgba(76,240,255,.14)}
+    .em-k{font-size:12px;letter-spacing:.32em}
+    .ac-em .em-k{font-family:"Cinzel",Georgia,serif;color:#c9a24a}
+    .xn-em .em-k{font-family:"Rajdhani","Exo 2",sans-serif;font-weight:700;font-size:13px;color:#4cf0ff}
+    .em-h{font-size:clamp(28px,3.8vw,42px);font-weight:700;margin:12px 0 14px;line-height:1.2;color:inherit}
+    .ac-em .em-h{font-family:"Cinzel",Georgia,serif}
+    .xn-em .em-h{font-weight:900;text-shadow:0 0 30px rgba(76,240,255,.2)}
+    .em-p{margin:0;max-width:680px;line-height:1.7;font-weight:500}
+    .ac-em .em-p{font-size:19.5px;color:rgba(241,230,204,.75)}
+    .xn-em .em-p{font-size:18px;color:rgba(230,236,255,.74)}
+    .em-box{padding:24px;box-sizing:border-box}
+    .ac-em .em-box{background:rgba(236,208,138,.04);border:1px solid rgba(236,208,138,.28)}
+    .xn-em .em-box{background:rgba(76,240,255,.05);box-shadow:inset 0 0 0 1px rgba(76,240,255,.25);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
+    .em-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin-top:40px}
+    .em-cols h3{margin:0 0 12px;font-size:17px;font-weight:700;letter-spacing:.08em}
+    .ac-em .em-cols h3{font-family:"Cinzel",Georgia,serif;color:#ecd08a}
+    .xn-em .em-cols h3{font-family:"Rajdhani","Exo 2",sans-serif;color:#4cf0ff;letter-spacing:.14em}
+    .em-cols ul{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+    .em-cols li{position:relative;padding-left:18px;line-height:1.55}
+    .ac-em .em-cols li{font-size:17.5px;color:rgba(241,230,204,.82)}
+    .xn-em .em-cols li{font-size:15.5px;color:rgba(230,236,255,.8)}
+    .em-cols li::before{content:"";position:absolute;left:0;top:.6em;width:6px;height:6px;transform:rotate(45deg)}
+    .ac-em .em-cols li::before{background:#c9a24a}
+    .xn-em .em-cols li::before{background:#4cf0ff;box-shadow:0 0 8px #4cf0ff}
+    .em a.em-l{text-decoration:underline;text-underline-offset:4px}
+    .ac-em a.em-l{color:#ecd08a}
+    .xn-em a.em-l{color:#4cf0ff}
+    .em-sub{margin:44px 0 0;font-size:13px;letter-spacing:.24em;text-transform:uppercase}
+    .ac-em .em-sub{font-family:"Cinzel",Georgia,serif;color:rgba(241,230,204,.7)}
+    .xn-em .em-sub{font-family:"Rajdhani","Exo 2",sans-serif;font-weight:700;color:rgba(230,236,255,.7)}
+    .em-flow{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 0;padding:0;list-style:none}
+    .em-flow li{display:flex;align-items:center;gap:10px;flex:1 1 150px}
+    .em-flow li+li::before{content:"→";opacity:.5}
+    .em-flow a{flex:1;display:flex;flex-direction:column;gap:4px;padding:14px 16px;text-decoration:none;transition:all .25s}
+    .em-flow small{font-size:11px;letter-spacing:.2em;opacity:.7}
+    .em-flow b{font-size:15.5px;font-weight:700;line-height:1.3}
+    .ac-em .em-flow a{border:1px solid rgba(236,208,138,.25);color:#f1e6cc}
+    .ac-em .em-flow small{font-family:"Cinzel",Georgia,serif;color:#c9a24a}
+    .ac-em .em-flow b{font-family:"Cinzel",Georgia,serif;font-size:14px}
+    .ac-em .em-flow a:hover,.ac-em .em-flow a:focus-visible{background:#f3e6c4;color:#3a2412;border-color:#ecd08a}
+    .xn-em .em-flow a{background:rgba(76,240,255,.05);box-shadow:inset 0 0 0 1px rgba(76,240,255,.22);color:#e6ecff}
+    .xn-em .em-flow small{font-family:"Rajdhani","Exo 2",sans-serif;color:#4cf0ff}
+    .xn-em .em-flow a:hover,.xn-em .em-flow a:focus-visible{background:linear-gradient(135deg,#4cf0ff,#7c8bff 55%,#a66bff);color:#070615}
+    .xn-em .em-flow a:hover small{color:#070615}
+    .em-rel{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;margin-top:40px;align-items:start}
+    .em-ver{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+    .em-ver b{font-size:30px;font-weight:800}
+    .ac-em .em-ver b{font-family:"Cinzel",Georgia,serif;color:#ecd08a}
+    .xn-em .em-ver b{color:#4cf0ff;text-shadow:0 0 18px rgba(76,240,255,.5)}
+    .em-ver span{font-size:14px;opacity:.6}
+    .em-tag{font-style:normal;font-size:11px;letter-spacing:.18em;padding:3px 10px}
+    .ac-em .em-tag{font-family:"Cinzel",Georgia,serif;color:#7a1424;background:#ecd08a}
+    .xn-em .em-tag{font-family:"Rajdhani","Exo 2",sans-serif;font-weight:700;color:#070615;background:#4cf0ff}
+    .em-hl{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:22px 0 0;padding:0;list-style:none}
+    .em-hl a{display:block;height:100%;box-sizing:border-box;padding:16px 18px;text-decoration:none;transition:all .25s}
+    .em-hl b{display:block;font-size:16px;font-weight:700;margin-bottom:6px;line-height:1.3}
+    .em-hl span{display:block;line-height:1.55}
+    .ac-em .em-hl a{background:#f3e6c4;color:#3a2412}
+    .ac-em .em-hl b{font-family:"Cinzel",Georgia,serif;font-size:15px}
+    .ac-em .em-hl span{font-size:16.5px;color:rgba(58,36,18,.75)}
+    .ac-em .em-hl a:hover,.ac-em .em-hl a:focus-visible{background:#fff8e6;box-shadow:inset 0 0 0 3px #7a1424}
+    .xn-em .em-hl a{background:rgba(7,6,21,.6);box-shadow:inset 0 0 0 1px rgba(76,240,255,.2);color:#e6ecff}
+    .xn-em .em-hl span{font-size:14.5px;color:rgba(230,236,255,.68)}
+    .xn-em .em-hl a:hover,.xn-em .em-hl a:focus-visible{box-shadow:inset 0 0 0 1px #4cf0ff,0 0 24px -6px rgba(76,240,255,.6)}
+    .em-past{margin:0;padding:0;list-style:none}
+    .em-past li{position:relative;padding:14px 0 14px 22px}
+    .em-past li::before{content:"";position:absolute;left:0;top:22px;width:8px;height:8px;transform:rotate(45deg)}
+    .em-past li::after{content:"";position:absolute;left:3.5px;top:34px;bottom:-8px;width:1px}
+    .em-past li:last-child::after{display:none}
+    .ac-em .em-past li::before{background:#c9a24a}
+    .ac-em .em-past li::after{background:rgba(236,208,138,.3)}
+    .xn-em .em-past li::before{background:#a66bff;box-shadow:0 0 8px #a66bff}
+    .xn-em .em-past li::after{background:rgba(166,107,255,.35)}
+    .em-past b{font-size:16px}
+    .em-past span{margin-left:8px;font-size:13px;opacity:.55}
+    .em-past p{margin:6px 0 0;line-height:1.55;opacity:.82}
+    .ac-em .em-past p{font-size:17px}
+    .xn-em .em-past p{font-size:14.5px}
+    .em-links{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:10px;padding-left:22px}
+    .em-links a{text-decoration:none;transition:transform .3s;display:inline-block}
+    .ac-em .em-links a{color:#ecd08a;font-size:17px}
+    .xn-em .em-links a{color:#4cf0ff;font-size:15px}
+    .em-links a:hover{transform:translateX(6px)}
+    .em-why{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin:40px 0 0;padding:0;list-style:none}
+    .em-wc{display:block;height:100%;box-sizing:border-box;padding:24px;text-decoration:none;color:inherit;transition:all .25s}
+    .em-wn{display:block;font-size:13px;letter-spacing:.2em}
+    .em-wc b{display:block;margin:10px 0 8px;font-size:19px;font-weight:700;line-height:1.3}
+    .em-wc span{display:block;line-height:1.6}
+    .ac-em .em-wc{border:1px solid rgba(236,208,138,.25);background:rgba(236,208,138,.03)}
+    .ac-em .em-wn{font-family:"Cinzel",Georgia,serif;color:#c9a24a}
+    .ac-em .em-wc b{font-family:"Cinzel",Georgia,serif;font-size:17px}
+    .ac-em .em-wc span{font-size:17.5px;color:rgba(241,230,204,.75)}
+    .ac-em .em-wc:hover,.ac-em .em-wc:focus-visible{border-color:#ecd08a;background:rgba(236,208,138,.08)}
+    .xn-em .em-wc{background:rgba(76,240,255,.04);box-shadow:inset 0 0 0 1px rgba(76,240,255,.2);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
+    .xn-em .em-wn{font-family:"Rajdhani","Exo 2",sans-serif;font-weight:700;color:#a66bff}
+    .xn-em .em-wc span{font-size:15px;color:rgba(230,236,255,.7)}
+    .xn-em .em-wc:hover,.xn-em .em-wc:focus-visible{box-shadow:inset 0 0 0 1px #4cf0ff,0 0 26px -8px rgba(76,240,255,.7);background:rgba(76,240,255,.08)}
+    .em-mxg{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:22px 28px;margin-top:36px}
+    .em-grp h3{margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:.24em;text-transform:uppercase}
+    .ac-em .em-grp h3{font-family:"Cinzel",Georgia,serif;color:#c9a24a}
+    .xn-em .em-grp h3{font-family:"Rajdhani","Exo 2",sans-serif;font-size:13px;color:#4cf0ff}
+    .em-grp ul{margin:0;padding:0;list-style:none}
+    .em-grp li a{display:block;padding:9px 0;text-decoration:none;color:inherit;border-bottom:1px solid}
+    .em-grp li b{font-weight:700;transition:color .2s}
+    .em-grp li span{display:block;margin-top:2px;line-height:1.5}
+    .ac-em .em-grp li a{border-color:rgba(236,208,138,.15)}
+    .ac-em .em-grp li b{font-size:16.5px}
+    .ac-em .em-grp li span{font-size:16px;color:rgba(241,230,204,.6)}
+    .ac-em .em-grp li a:hover b,.ac-em .em-grp li a:focus-visible b{color:#ecd08a}
+    .xn-em .em-grp li a{border-color:rgba(76,240,255,.12)}
+    .xn-em .em-grp li b{font-size:15px}
+    .xn-em .em-grp li span{font-size:13.5px;color:rgba(230,236,255,.6)}
+    .xn-em .em-grp li a:hover b,.xn-em .em-grp li a:focus-visible b{color:#4cf0ff}
+    .em-new{display:inline-block;margin-left:6px;padding:0 6px;font-style:normal;font-size:10.5px;letter-spacing:.12em;vertical-align:2px}
+    .ac-em .em-new{font-family:"Cinzel",Georgia,serif;background:#7a1424;color:#ecd08a}
+    .xn-em .em-new{font-family:"Rajdhani","Exo 2",sans-serif;font-weight:700;background:#a66bff;color:#070615}
+    @media (max-width:820px){.em{padding:72px 20px}.em-rel{grid-template-columns:1fr}}
+  `}</style>
+);
+
+export const EnIntro = ({ theme }) => {
+  const ac = theme !== "xian";
+  const FLOW = [
+    { t: "Story constellation", h: "/en/features/auto-director" },
+    { t: "Choose a direction", h: "/en/features/novels" },
+    { t: "Director plans cast and volumes", h: "/en/guides/first-novel-walkthrough" },
+    { t: "Write and check chapter by chapter", h: "/en/guides/chapter-execution" },
+    { t: "Full-book final check", h: "/en/features/auto-director" },
+    { t: "Export", h: "/en/features/novels" },
+  ];
+  const ROMAN = ["I", "II", "III", "IV", "V", "VI"];
+  return (
+    <section className={"not-prose em " + (ac ? "ac-em" : "xn-em")} aria-labelledby={"em-intro-" + theme}>
+      <EmStyle />
+      <div className="em-in">
+        <div className="em-k">{ac ? "WHAT IT IS · THE PROSPECTUS" : "WHAT IT IS · SECT CODEX"}</div>
+        <h2 className="em-h" id={"em-intro-" + theme}>An open-source AI novel writing workbench</h2>
+        <p className="em-p">Start from one idea. Keep the direction, world, cast, outline, and chapters in one workbench, all the way to a complete long novel or short story you can export.</p>
+        <div className="em-cols">
+          <div className="em-box">
+            <h3>Who it's for</h3>
+            <ul>
+              <li>First-time novelists who want to be guided step by step</li>
+              <li>Long-form authors who maintain settings, characters, and foreshadowing over time</li>
+              <li>Developers who want to extend or self-host it</li>
+            </ul>
+          </div>
+          <div className="em-box">
+            <h3>How to use it</h3>
+            <ul>
+              <li><a className="em-l" href="/en/installation">Desktop app</a> for Windows, macOS, and Linux</li>
+              <li><a className="em-l" href="/en/developers/deployment">Self-host from source</a> on your own server or machine</li>
+              <li><a className="em-l" href="/en/ani-book-skill">Ani Book Skill</a> to write long novels in Codex</li>
+            </ul>
+          </div>
+          <div className="em-box">
+            <h3>What you need</h3>
+            <ul>
+              <li>Your own model API key, <a className="em-l" href="/en/model-configuration">from many providers</a></li>
+              <li>Or local models through Ollama</li>
+              <li>Just looking? The <a className="em-l" href="https://demo.biznovelstudio.com">online Demo</a> needs no API key</li>
+            </ul>
+          </div>
+        </div>
+        <p className="em-sub">How one book moves through the workbench</p>
+        <ol className="em-flow">
+          {FLOW.map((f, i) => (
+            <li key={f.t}>
+              <a href={f.h}>
+                <small>{ac ? ROMAN[i] : String(i + 1).padStart(2, "0")}</small>
+                <b>{f.t}</b>
+              </a>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+};
+
+export const EnNews = ({ theme }) => {
+  const ac = theme !== "xian";
+  const cur = EN_RELEASES[0];
+  return (
+    <section className={"not-prose em " + (ac ? "ac-em" : "xn-em")} aria-labelledby={"em-news-" + theme}>
+      <EmStyle />
+      <div className="em-in">
+        <div className="em-k">{ac ? "WHAT'S NEW · THE DAILY PROPHET" : "WHAT'S NEW · PATCH NOTES"}</div>
+        <h2 className="em-h" id={"em-news-" + theme}>Latest updates</h2>
+        <p className="em-p">New releases ship regularly. Here are the highlights of the last few versions; the changelog has everything.</p>
+        <div className="em-rel">
+          <div className="em-box">
+            <div className="em-ver"><b>{cur.v}</b><span>{cur.d}</span><i className="em-tag">LATEST</i></div>
+            <ul className="em-hl">
+              {cur.items.map((it) => (
+                <li key={it.t}><a href={it.h}><b>{it.t}</b><span>{it.d}</span></a></li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <ul className="em-past">
+              {EN_RELEASES.slice(1).map((r) => (
+                <li key={r.v}><b>{r.v}</b><span>{r.d}</span><p>{r.s}</p></li>
+              ))}
+            </ul>
+            <div className="em-links">
+              <a href="/en/changelog">Full changelog →</a>
+              <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases">GitHub Releases →</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};
+
+export const EnWhy = ({ theme }) => {
+  const ac = theme !== "xian";
+  const ITEMS = [
+    { t: "Open source, under your control", d: "AGPL-3.0. Desktop builds for Windows, macOS, and Linux, or self-host from source.", h: "/en/installation" },
+    { t: "Bring your own models, one per task", d: "Connect your own providers and pick separate models for planning, drafting, review, and book breakdown. Ollama works too.", h: "/en/model-configuration" },
+    { t: "Long novels stay consistent", d: "After each chapter, character states and foreshadowing flow back into the book's records, so planning, world, and inventory stay checkable.", h: "/en/guides/chapter-execution" },
+    { t: "An auto director you can take over", d: "Confirm characters one by one, discuss each volume outline, adjust chapter tasks, or pause and resume from a checkpoint.", h: "/en/features/auto-director" },
+    { t: "Less AI flavor", d: "The Style Engine keeps one consistent voice, Anti-AI Rules cut template phrasing, and passages you reject can go into a per-book counterexample list.", h: "/en/features/anti-ai-rules" },
+    { t: "Transparent and lighter usage", d: "See detailed AI usage. In v0.9.0 the default pipeline uses roughly half the tokens per chapter.", h: "/en/features/token-usage" },
+  ];
+  const ROMAN = ["I", "II", "III", "IV", "V", "VI"];
+  return (
+    <section className={"not-prose em " + (ac ? "ac-em" : "xn-em")} aria-labelledby={"em-why-" + theme}>
+      <EmStyle />
+      <div className="em-in">
+        <div className="em-k">{ac ? "WHY IT'S DIFFERENT · HOUSE RULES" : "WHY IT'S DIFFERENT · SECT PRECEPTS"}</div>
+        <h2 className="em-h" id={"em-why-" + theme}>How is this different from writing in a chat window?</h2>
+        <p className="em-p">A chat window is fine for a scene. A long novel needs a workbench that remembers earlier chapters, lets you confirm each stage, and shows what it costs.</p>
+        <ul className="em-why">
+          {ITEMS.map((it, i) => (
+            <li key={it.t}>
+              <a className="em-wc" href={it.h}>
+                <small className="em-wn">{ac ? ROMAN[i] : String(i + 1).padStart(2, "0")}</small>
+                <b>{it.t}</b>
+                <span>{it.d}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+};
+
+export const EnMatrix = ({ theme }) => {
+  const ac = theme !== "xian";
+  const GROUPS = [
+    { g: "Long and short fiction", items: [
+      { t: "Novels & Starting a Book", d: "Create a project, choose a direction, start your first novel", h: "/en/features/novels" },
+      { t: "Title Workshop", d: "Generate, compare, and refine book and chapter titles", h: "/en/features/title-workshop" },
+      { t: "Outline Workbench", d: "Revise outlines and start a book from an adopted outline", h: "/en/features/outline-workbench" },
+      { t: "Auto Director V1/V2", d: "Let the AI keep planning and writing the next chapters", h: "/en/features/auto-director", n: true },
+      { t: "Director Follow-up", d: "See why a run paused, resume from a checkpoint, or take over", h: "/en/features/director-follow-up" },
+      { t: "Short Story Creation", d: "From idea to a complete short story", h: "/en/features/short-story" },
+      { t: "AI Usage and Token Caching", d: "Track model usage and per-chapter usage guards", h: "/en/features/token-usage", n: true },
+      { t: "Run History", d: "Follow background tasks and find where a run failed", h: "/en/features/task-center" },
+    ] },
+    { g: "World, characters, and style", items: [
+      { t: "World Library", d: "Save reusable worldbuilding samples", h: "/en/features/world-library" },
+      { t: "Genre Library", d: "Genre directions and reader expectations for the director", h: "/en/features/genre-library" },
+      { t: "Progression Modes", d: "Ways to keep a story moving forward", h: "/en/features/progression-modes" },
+      { t: "Character Library", d: "Reusable characters with consistent profiles", h: "/en/features/character-library" },
+      { t: "Style Engine", d: "Reuse a narrative voice, rhythm, and tone", h: "/en/features/style-engine" },
+      { t: "Anti-AI Rules", d: "Reduce template phrasing and over-explaining", h: "/en/features/anti-ai-rules" },
+      { t: "Prompt Management", d: "Review and maintain task prompts with version rollback", h: "/en/features/prompt-management" },
+    ] },
+    { g: "Research and support", items: [
+      { t: "Book Breakdown Workbench", d: "Turn reference works into structured, evidence-backed notes", h: "/en/features/book-analysis" },
+      { t: "Trending Genre Radar", d: "Checkable market signals from public rankings", h: "/en/features/market-radar" },
+      { t: "Knowledge Base and RAG", d: "Long-term notes recalled automatically while planning and writing", h: "/en/features/knowledge-base" },
+      { t: "Creative Hub", d: "One place to check status and diagnose problems", h: "/en/features/creative-hub" },
+    ] },
+    { g: "Spin-offs and more", items: [
+      { t: "Comic Workbench", d: "Extend a novel into comic panels and image prompts", h: "/en/features/comic-workspace" },
+      { t: "Short Drama Workbench", d: "Extend a novel into short-drama structure and episodes", h: "/en/features/short-drama-workspace" },
+      { t: "Model Configuration", d: "Connect providers, route by task, set a desktop proxy", h: "/en/model-configuration", n: true },
+      { t: "Ani Book Skill", d: "Write a full long novel in Codex, step by step", h: "/en/ani-book-skill" },
+      { t: "Online Demo", d: "Sample novels in English and Chinese, no API key needed", h: "https://demo.biznovelstudio.com", n: true },
+    ] },
+  ];
+  return (
+    <section className={"not-prose em " + (ac ? "ac-em" : "xn-em")} aria-labelledby={"em-mx-" + theme}>
+      <EmStyle />
+      <div className="em-in">
+        <div className="em-k">{ac ? "ALL FEATURES · THE COURSE CATALOGUE" : "ALL FEATURES · TECHNIQUE SCROLLS"}</div>
+        <h2 className="em-h" id={"em-mx-" + theme}>Everything in the workbench</h2>
+        <p className="em-p">Grouped the same way as the sidebar. Items marked NEW changed in recent releases.</p>
+        <div className="em-mxg">
+          {GROUPS.map((grp) => (
+            <div key={grp.g} className="em-grp">
+              <h3>{grp.g}</h3>
+              <ul>
+                {grp.items.map((it) => (
+                  <li key={it.t}>
+                    <a href={it.h}><b>{it.t}</b>{it.n && <i className="em-new">NEW</i>}<span>{it.d}</span></a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+};
+
 export const MgHome = ({ children }) => {
   const wrapRef = useRef(null);
   const busy = useRef(false);
@@ -369,6 +702,7 @@ export const AcHero = () => (
         <div className="ac-btns">
           <a className="ac-btn ac-pri" href="#ac-sort">Take the Choosing Ceremony ↓</a>
           <a className="ac-btn ac-sec" href="/en/quickstart">Get Started</a>
+          <a className="ac-btn ac-sec" href="https://demo.biznovelstudio.com">Try the Online Demo</a>
           <a className="ac-btn ac-sec" href="/en/installation">Download Desktop</a>
           <a className="ac-btn ac-sec" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant">GitHub</a>
         </div>
@@ -824,6 +1158,7 @@ export const AcCta = () => (
       <span className="ac-seal">B</span>
     </a>
     <div className="ac-small">Hover to break the seal, or go straight to <a href="/en/installation">Download & Install</a>.</div>
+    <div className="ac-small" style={{ marginTop: 12 }}>Want a look first? Open the <a href="https://demo.biznovelstudio.com">online Demo</a>. Prefer Codex? Try <a href="/en/ani-book-skill">Ani Book Skill</a>.</div>
   </div>
 );
 
@@ -1006,6 +1341,7 @@ export const XnHero = () => (
         <div className="xn-btns">
           <a className="xn-btn xn-pri" href="#xn-root">Test Your Spirit Root ↓</a>
           <a className="xn-btn xn-sec" href="/en/quickstart">Begin Cultivation</a>
+          <a className="xn-btn xn-sec" href="https://demo.biznovelstudio.com">Try the Online Demo</a>
           <a className="xn-btn xn-sec" href="/en/installation">Download Desktop</a>
           <a className="xn-btn xn-sec" href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant">GitHub</a>
         </div>
@@ -1319,6 +1655,7 @@ export const XnCta = () => (
       </a>
     </div>
     <div className="xn-small">Step through the portal to go to Download & Install</div>
+    <div className="xn-small" style={{ marginTop: 12, opacity: 0.75 }}>Want a look first? Open the <a href="https://demo.biznovelstudio.com" style={{ color: "#4cf0ff" }}>online Demo</a>. Prefer Codex? Try <a href="/en/ani-book-skill" style={{ color: "#4cf0ff" }}>Ani Book Skill</a>.</div>
   </div>
 );
 
