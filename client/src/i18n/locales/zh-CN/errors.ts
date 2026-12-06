@@ -1,5 +1,6 @@
 import modelService from "./modelServiceErrors.ts";
 export default {
+  chapterPatchRepairFailed: "本次修文未能应用：{{reason}}",
   "providerApiKeyMissing": "未配置 {{provider}} 的 API Key，请到「模型与厂商」补充配置。",
   "providerModelMissing": "未配置 {{provider}} 的默认模型，请到「模型与厂商」补充配置。",
   "providerUrlMissing": "未配置 {{provider}} 的 API URL，请到「模型与厂商」补充配置。",

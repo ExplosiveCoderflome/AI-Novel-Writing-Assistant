@@ -22,6 +22,14 @@ Phase 5 后，`ChapterRuntimeCoordinator` 只保留稳定门面和 3 个公开�
 - 共享 Schema 子模块只允许包含 Zod 合同和推导类型。跨域 `chapterRuntimePackageSchema` 继续留在门面中负责装配，避免子模块反向依赖门面形成初始化循环。
 - `ChapterRepairStreamRuntime` 仍是修复流实现边界，暂不在 Phase 5 拆分；门面只继续委托它。
 
+## 修复的无改动结果
+
+“计划合法”与“正文发生变化”是两个独立结论。补丁服务先校验并规范化计划；只有 `strategy=patch_first`、`requiresFullRewrite=false` 且 `patches` 为空，才能返回 `noChange` 和模型的 summary。非空补丁的未命中、歧义、重叠、无效替换，以及要求整章重写或保护检查拦截，仍属于失败；不得通过放宽 `success=false && failures=[]` 掩盖真实错误。
+
+`prepareChapterRepairExecution` 将无改动透传为 `no_change`；手动修复流返回逐字保留的原稿与完成状态说明，不写正文、不调用定稿/再次审校或资产同步、不标记 approved、不消除 open AuditIssue。流中的 succeeded 仅表示本次修复请求结束，不代表章节审校通过。既有纯评分质量债与真实正文问题仍由原审校结果和问题策略处理，不在无改动分支伪造放行。自动流水线与生产内核沿用原稿相等的 unchanged 规则，不增加候选复审。
+
+手动修复读取问题时，仅非空的显式 `reviewIssues` 优先；空数组不能屏蔽 `auditIssueIds`。没有可用条目时沿用只读审校发现问题，不能用空数组让真实问题消失。真实补丁失败保持 `ChapterPatchRepairFailedError` 身份，以 422、稳定错误码和可本地化说明返回；不改变全局自动导演的问题策略。
+
 ## 长篇生产内核的迁移边界
 
 `server/src/modules/production/` 先提供独立的长篇领域决策，不接管当前入口。外部只能通过模块门面消费；导演归属、预算、模型调用和数据库均由后续应用层端口注入。V1 继续使用原章节运行时，短篇保留自己的生产逻辑；共用质量和编辑保护约定通过独立 common 门面逐步收敛。

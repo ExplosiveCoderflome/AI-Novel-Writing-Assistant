@@ -1,5 +1,6 @@
 import modelService from "./modelServiceErrors.ts";
 export default {
+  chapterPatchRepairFailed: "Could not apply the chapter repair: {{reason}}",
   "providerApiKeyMissing": "The API key for {{provider}} is missing. Configure it in Models & Providers.",
   "providerModelMissing": "The default model for {{provider}} is missing. Configure it in Models & Providers.",
   "providerUrlMissing": "The API URL for {{provider}} is missing. Configure it in Models & Providers.",

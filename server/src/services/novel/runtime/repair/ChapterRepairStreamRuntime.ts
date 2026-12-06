@@ -100,6 +100,22 @@ export class ChapterRepairStreamRuntime {
       },
     });
 
+    if (prepared.kind === "no_change") {
+      return {
+        stream: createSingleChunkStream(prepared.content),
+        onDone: async (_fullContent, helpers) => {
+          helpers.writeFrame({
+            type: "run_status",
+            runId: `chapter-repair:${chapterId}`,
+            status: "succeeded",
+            phase: "completed",
+            message: `AI 复核认为正文无需修改，保留原稿。${prepared.reason}`,
+            uiMessage: { key: "novelEditor:repairNoChange", params: { reason: prepared.reason } },
+          });
+        },
+      };
+    }
+
     if (prepared.kind === "patched") {
       return {
         stream: createSingleChunkStream(prepared.content),
@@ -140,7 +156,7 @@ export class ChapterRepairStreamRuntime {
     options: RepairOptions,
     contextPackage: GenerationContextPackage,
   ): Promise<ReviewIssue[]> {
-    if (Array.isArray(options.reviewIssues)) {
+    if (Array.isArray(options.reviewIssues) && options.reviewIssues.length > 0) {
       return options.reviewIssues;
     }
 

@@ -3,9 +3,11 @@ import type { ReviewIssue } from "@ai-novel/shared/types/novel";
 import type { ChapterRepairContext, ChapterRuntimePackage } from "@ai-novel/shared/types/chapterRuntime";
 import {
   applyChapterPatchRepairPlan,
+  chapterPatchRepairPlanSchema,
   type ChapterPatchApplyResult,
   type ChapterPatchRepairPlan,
 } from "@ai-novel/shared/types/chapterPatchRepair";
+import { AppError } from "../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import { buildChapterPatchRepairContextBlocks } from "../../prompting/prompts/novel/chapterLayeredContext";
 import { chapterPatchRepairPrompt } from "../../prompting/prompts/novel/chapterPatchRepair.prompts";
@@ -41,18 +43,21 @@ export interface ChapterPatchRepairResult {
   content: string;
   plan: ChapterPatchRepairPlan;
   appliedPatchIds: string[];
+  noChange?: boolean;
+  noChangeReason?: string;
   rewriteGuard?: StyleRewriteGuard;
   styleRewriteBaseline?: StyleRewriteBaseline;
 }
 
-export class ChapterPatchRepairFailedError extends Error {
+export class ChapterPatchRepairFailedError extends AppError {
+  readonly code = "CHAPTER_PATCH_REPAIR_FAILED";
   constructor(
     message: string,
     readonly plan?: ChapterPatchRepairPlan,
     readonly applyResult?: ChapterPatchApplyResult,
     readonly rewriteGuard?: StyleRewriteGuard,
   ) {
-    super(message);
+    super(message, 422, { uiMessage: { key: "errors:chapterPatchRepairFailed", params: { reason: message } } });
     this.name = "ChapterPatchRepairFailedError";
   }
 }
@@ -120,6 +125,18 @@ export class ChapterPatchRepairService {
 
     let applied: ChapterPatchApplyResult;
     try {
+      // Validate and normalize defaults before distinguishing a legal no-op from an unsafe plan.
+      generated.output = chapterPatchRepairPlanSchema.parse(generated.output);
+      if (generated.output.strategy === "patch_first"
+        && !generated.output.requiresFullRewrite && generated.output.patches.length === 0) {
+        return {
+          content: input.content,
+          plan: generated.output,
+          appliedPatchIds: [],
+          noChange: true,
+          noChangeReason: generated.output.summary,
+        };
+      }
       applied = applyChapterPatchRepairPlan(input.content, generated.output);
     } catch (error) {
       const message = formatPatchRepairApplyError(error);
