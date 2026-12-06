@@ -47,6 +47,8 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {apiClient} from './src/api/client';
 import {applyOutlineSourceChanges} from './src/api/outlines';
 import {OutlineBookSource} from './src/components/outlines/OutlineBookSource';
+import DirectorPanel,{canLaunchDirectorRun} from './src/components/directorNext/DirectorPanel';
+import {previewView} from './src/pages/directorNext/preview';
 const query = new QueryClient();
 query.setQueryData(['outline-revision', 'outline', 'origin'], {document:{
   story:{nodeId:'story', title:'故事'}, volumes:[{nodeId:'volume', title:'雨夜'}],
@@ -57,9 +59,8 @@ const binding = {
   currentRevisionId:'new', policyVersion:4, policy:{rules:[]},
   mapping:{volumes:[{nodeId:'volume',chapterQuota:3,from:1,to:3}],chapters:[]}, setupState:{rag:'queued'}
 };
-const render=(data)=>renderToStaticMarkup(<MemoryRouter><QueryClientProvider client={query}>
-  <OutlineBookSource binding={{...binding,...data}}/>
-</QueryClientProvider></MemoryRouter>);
+const renderUi=(node)=>renderToStaticMarkup(<MemoryRouter><QueryClientProvider client={query}>{node}</QueryClientProvider></MemoryRouter>);
+const render=(data)=>renderUi(<OutlineBookSource binding={{...binding,...data}}/>);
 export const pending=render({syncableChanges:[
   {nodeId:'story',field:'synopsis',before:'本书采用的梗概',after:'新修订的梗概'},
   {nodeId:'volume',field:'summary',before:'本书采用的卷摘要',after:'新修订的卷摘要'}
@@ -70,6 +71,14 @@ export const reverted=render({currentVersion:4,currentRevisionId:'reverted',sour
 export const matched=render({syncableChanges:[],sourceDifferences:[
   {nodeId:'story',kind:'updated',before:{synopsis:'开书时的梗概'},after:{synopsis:'本书采用的梗概'}}
 ]});
+const availableActions=[{id:'open_run',kind:'command',command:'open_run',primary:true,label:'选择下一章'}];
+const ready={...previewView('completed'),availableActions};
+const withoutLaunch={...ready,availableActions:[]};
+const running={...previewView('running'),availableActions};
+export const preparationAvailability=[ready,withoutLaunch,running].map(view=>{
+  const panel=renderUi(<DirectorPanel view={view} novelId='book' outlineBound startForm={<section id="director-start"/>}/>);
+  return {allowed:canLaunchDirectorRun(view),mounted:panel.includes('id="director-start"')};
+});
 export let request, receipt;
 const previousAdapter=apiClient.defaults.adapter;
 apiClient.defaults.adapter=async (config)=>{
@@ -99,6 +108,11 @@ try {
     assert.match(result.reverted, /本书采用的梗概.*开书时的梗概/);
     assert.match(result.matched, /可应用的故事梗概和卷摘要与本书一致/);
     assert.doesNotMatch(result.matched, /应用选中的修订|type="checkbox"/);
+    assert.deepEqual(result.preparationAvailability, [
+      {allowed:true,mounted:true},
+      {allowed:false,mounted:false},
+      {allowed:false,mounted:false},
+    ]);
     assert.deepEqual(result.request, {
       method:"patch",url:"/outlines/outline/book-binding/source-changes",presentation:"inline",
       body:{sourceRevisionId:"new",expectedPolicyVersion:4,fields:[{nodeId:"volume",field:"summary"}]},

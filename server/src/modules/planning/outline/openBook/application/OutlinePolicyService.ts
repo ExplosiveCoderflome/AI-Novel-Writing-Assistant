@@ -9,7 +9,7 @@ import { persistActiveVolumeWorkspace } from "../../../../../services/novel/volu
 import { buildVolumeWorkspaceDocument } from "../../../../../services/novel/volume/volumeWorkspaceDocument";
 import { withSqliteRetry } from "../../../../../db/sqliteRetry";
 import { invalidateChangedPageContracts } from "../../../../../services/novel/volume/pageContract";
-import { findActiveRunIdForEpoch } from "../../../../director/infrastructure/execution/runEpoch";
+import { findActiveRunIdForEpoch } from "../../../../director";
 export class OutlinePolicyService {
   constructor(private readonly db: PrismaClient) {}
   async update(projectId: string, raw: unknown) {
