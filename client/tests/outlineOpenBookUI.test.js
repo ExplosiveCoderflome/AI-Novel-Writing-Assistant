@@ -32,3 +32,82 @@ export const issue=presentOutlineOpenBookError('OUTLINE_OPEN_INVALID: source-cha
     assert.doesNotMatch(result.plans,/must-not-render|hidden-id/);assert.deepEqual(result.kinds,["悬念","承诺"]);assert.equal(result.issue.nodeId,"source-chapter");assert.match(result.issue.message,/来信.*关联人物.*首卷/);assert.doesNotMatch(result.issue.message,/source-chapter|source-volume|characterNodeIds|OUTLINE_OPEN_INVALID/);
   } finally {fs.rmSync(output,{force:true});}
 });
+
+test("source revision review presents effective differences and submits only selected field identifiers", async () => {
+  const {build} = createRequire(import.meta.resolve("vite"))("esbuild");
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const output = path.join(root, "tests", `.outline-sync-ui-${Date.now()}.mjs`);
+  try {
+    await build({
+      stdin: {contents: `
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {MemoryRouter} from 'react-router-dom';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {apiClient} from './src/api/client';
+import {applyOutlineSourceChanges} from './src/api/outlines';
+import {OutlineBookSource} from './src/components/outlines/OutlineBookSource';
+const query = new QueryClient();
+query.setQueryData(['outline-revision', 'outline', 'origin'], {document:{
+  story:{nodeId:'story', title:'故事'}, volumes:[{nodeId:'volume', title:'雨夜'}],
+  chapters:[], characters:[], payoffs:[], facts:[]
+}});
+const binding = {
+  projectId:'outline', novelId:'book', revisionId:'origin', revisionVersion:2, currentVersion:3,
+  currentRevisionId:'new', policyVersion:4, policy:{rules:[]},
+  mapping:{volumes:[{nodeId:'volume',chapterQuota:3,from:1,to:3}],chapters:[]}, setupState:{rag:'queued'}
+};
+const render=(data)=>renderToStaticMarkup(<MemoryRouter><QueryClientProvider client={query}>
+  <OutlineBookSource binding={{...binding,...data}}/>
+</QueryClientProvider></MemoryRouter>);
+export const pending=render({syncableChanges:[
+  {nodeId:'story',field:'synopsis',before:'本书采用的梗概',after:'新修订的梗概'},
+  {nodeId:'volume',field:'summary',before:'本书采用的卷摘要',after:'新修订的卷摘要'}
+],sourceDifferences:[{nodeId:'new-chapter',kind:'added',after:{title:'新增章节'}}]});
+export const reverted=render({currentVersion:4,currentRevisionId:'reverted',sourceDifferences:[],
+  syncableChanges:[{nodeId:'story',field:'synopsis',before:'本书采用的梗概',after:'开书时的梗概'}]
+});
+export const matched=render({syncableChanges:[],sourceDifferences:[
+  {nodeId:'story',kind:'updated',before:{synopsis:'开书时的梗概'},after:{synopsis:'本书采用的梗概'}}
+]});
+export let request, receipt;
+const previousAdapter=apiClient.defaults.adapter;
+apiClient.defaults.adapter=async (config)=>{
+  request={method:config.method,url:config.url,body:JSON.parse(config.data),presentation:config.errorPresentation};
+  return {status:200,statusText:'OK',headers:{},config,data:{data:{policyVersion:5,
+    policy:{rules:[{nodeId:'volume',field:'summary',mode:'preserve',value:'新修订的卷摘要'}]}
+  }}};
+};
+try {
+  receipt = await applyOutlineSourceChanges('outline',{
+    sourceRevisionId:'new',expectedPolicyVersion:4,fields:[{nodeId:'volume',field:'summary'}]
+  });
+} finally {apiClient.defaults.adapter=previousAdapter;}
+`,resolveDir:root,loader:"tsx"},
+      bundle:true,platform:"node",format:"esm",packages:"external",plugins:[nodeStyles],
+      alias:{"@":path.join(root,"src")},define:{"import.meta.env":"{}"},outfile:output,
+    });
+    const result = await import(pathToFileURL(output).href);
+    assert.match(result.pending, /开书来源 v2/);
+    assert.match(result.pending, /源大纲修订 v3 · 2 项可应用/);
+    assert.match(result.pending, /本书采用的梗概.*新修订的梗概/);
+    assert.match(result.pending, /卷摘要 · 雨夜/);
+    assert.match(result.pending, /新增章节/);
+    assert.match(result.pending, /<button[^>]+disabled[^>]*>应用选中的修订/);
+    assert.equal([...result.pending.matchAll(/type="checkbox"/g)].length, 2);
+    assert.match(result.reverted, /源大纲修订 v4 · 1 项可应用/);
+    assert.match(result.reverted, /本书采用的梗概.*开书时的梗概/);
+    assert.match(result.matched, /可应用的故事梗概和卷摘要与本书一致/);
+    assert.doesNotMatch(result.matched, /应用选中的修订|type="checkbox"/);
+    assert.deepEqual(result.request, {
+      method:"patch",url:"/outlines/outline/book-binding/source-changes",presentation:"inline",
+      body:{sourceRevisionId:"new",expectedPolicyVersion:4,fields:[{nodeId:"volume",field:"summary"}]},
+    });
+    assert.equal(result.receipt.policyVersion, 5);
+    assert.deepEqual(result.receipt.policy.rules, [
+      {nodeId:"volume",field:"summary",mode:"preserve",value:"新修订的卷摘要"},
+    ]);
+  } finally {
+    fs.rmSync(output, {force:true});
+  }
+});

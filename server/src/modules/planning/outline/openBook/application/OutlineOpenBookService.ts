@@ -1,10 +1,12 @@
 import { readOutlinePayoffPlans } from "./OutlinePayoffPlans";
+import { readOutlinePlanningState } from "./OutlinePlanningContext";
 import { diffOutlineDocuments } from "../../domain/outlineDiff";
 import type { PrismaClient, OutlineBookBinding } from "@prisma/client";
 import { outlineOpenBookConfirmSchema, outlineOpenBookInputSchema, type OutlineBookBindingView, type OutlineOpenBookPreview } from "@ai-novel/shared/types/outlineOpenBook";
 import { mapOutlineBook } from "../domain/mapping";
 import { buildOutlineWorkspace } from "../domain/assets";
 import { OutlineOpenBookError } from "../domain/errors";
+import { syncableOutlineSourceChanges } from "../domain/sourceChanges";
 import { NovelCoreCrudService } from "../../../../../services/novel/novelCoreCrudService";
 import { persistActiveVolumeWorkspace } from "../../../../../services/novel/volume/volumeWorkspacePersistence";
 import { queueRagUpsert } from "../../../../../services/novel/novelCoreSupport";
@@ -46,8 +48,13 @@ export class OutlineOpenBookService {
     const planned = await readOutlinePayoffPlans(this.db, novel.id);
     const source = await this.db.outlineRevision.findFirstOrThrow({where: {id: binding.revisionId, projectId}});
     const latest = project.currentRevisionId && project.currentRevisionId !== binding.revisionId ? await this.db.outlineRevision.findFirst({where: {id: project.currentRevisionId, projectId}}) : null;
-    return {plannedPayoffs: planned?.plans ?? [], sourceDifferences: latest ? diffOutlineDocuments(JSON.parse(source.documentJson), JSON.parse(latest.documentJson)) : [], bindingId: binding.id, projectId, novelId: novel.id, title: novel.title, revisionId: binding.revisionId,
-      revisionVersion: binding.revisionVersion, currentVersion: project.currentVersion, sourceDocumentHash: binding.sourceDocumentHash,
+    const latestDocument = latest ? JSON.parse(latest.documentJson) : null;
+    const effective = latestDocument ? await readOutlinePlanningState(this.db, novel.id) : null;
+    const syncableChanges = latestDocument && effective?.ref.policyVersion === binding.policyVersion
+      ? syncableOutlineSourceChanges(effective.document, latestDocument, effective.mapping, effective.policy) : [];
+    return {plannedPayoffs: planned?.plans ?? [], sourceDifferences: latestDocument ? diffOutlineDocuments(JSON.parse(source.documentJson), latestDocument) : [], syncableChanges,
+      bindingId: binding.id, projectId, novelId: novel.id, title: novel.title, revisionId: binding.revisionId,
+      revisionVersion: binding.revisionVersion, currentVersion: project.currentVersion, currentRevisionId: project.currentRevisionId, sourceDocumentHash: binding.sourceDocumentHash,
       policyVersion: binding.policyVersion, sourceRoute: `/lab/director/${encodeURIComponent(novel.id)}`,
       mapping: JSON.parse(binding.mappingJson), policy: JSON.parse(binding.policyJson), setupState: JSON.parse(binding.postCreateStateJson)};
   }

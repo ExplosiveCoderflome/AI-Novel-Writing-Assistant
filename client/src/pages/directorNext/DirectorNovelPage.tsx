@@ -210,7 +210,18 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
         <><NovelBookDeliveryActions novelId={novelId} title={book.novel.title} completion={book.bookCompletion} onFinalReview={book.bookCompletion.finalReviewRoute ? ()=>setParams({delivery:"review"}) : undefined}/>
           {book.bookCompletion.finalReviewRoute && params.get("delivery")==="review" && <FinalReviewDialog key={novelId} novelId={novelId} onClose={()=>setParams({}, {replace:true})}/>}</>
       ) : null}
-      {book?.outlineBinding ? <OutlineBookSource binding={book.outlineBinding}/> : null}
+      {book?.outlineBinding ? <OutlineBookSource
+        key={book.outlineBinding.bindingId}
+        binding={book.outlineBinding}
+        onOpenPreparation={() => {
+          setDirectorOpen(true);
+          requestAnimationFrame(() => {
+            const preparation = document.getElementById("director-start");
+            preparation?.focus({preventScroll:true});
+            preparation?.scrollIntoView({block:"nearest"});
+          });
+        }}
+      /> : null}
       {follow.disconnected ? <p role="status" className="text-xs text-muted-foreground">{uiI18n.t("previewDisconnectedReconnecting", {ns: "directorNext"})}</p> : null}
       {!preview && proseImpactQueue.length > 0 && !editingChapterId ? (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-primary/5 px-4 py-3 text-sm">
