@@ -295,4 +295,9 @@ export default {
   "referenceSwitchToChatGuide": "用 AI 对话细调仿写尺度",
   "referenceTargetGenreCue": "继承题材方向：",
   "referenceMainlineSkeleton": "本书主线阶段骨架",
+  "carryoverBadgePending": "待确认",
+  "carryoverBadgeAdopted": "已采用",
+  "reviewAndAdoptCreationPlan": "查看并采用创作方案",
+  "carryoverStepRequiredHint": "启动前还需一步：先确认参考创作方案，再生成整书方向。",
+  "adoptPlanAndGenerateDirections": "采用方案并开始生成方向",
 } as const;

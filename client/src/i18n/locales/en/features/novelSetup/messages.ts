@@ -295,4 +295,9 @@ export default {
   "referenceSwitchToChatGuide": "Tune closeness via AI Book Guide",
   "referenceTargetGenreCue": "Target genre track: ",
   "referenceMainlineSkeleton": "Mainline stage skeleton",
+  "carryoverBadgePending": "Action needed",
+  "carryoverBadgeAdopted": "Adopted",
+  "reviewAndAdoptCreationPlan": "Review & adopt creation plan",
+  "carryoverStepRequiredHint": "One quick step before starting: confirm the reference creation plan first.",
+  "adoptPlanAndGenerateDirections": "Adopt plan & generate directions",
 } as const;

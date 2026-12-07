@@ -191,6 +191,7 @@ function AutoDirectorCreatePage() {
   const carryoverRequestedRef = useRef<string | null>(null);
   const carryoverSelectionRef = useRef<string | null>(null);
   const carryoverGenerationIdRef = useRef(0);
+  const pendingGenerateAfterAdoptRef = useRef(false);
   const [carryoverGeneratingKey, setCarryoverGeneratingKey] = useState<string | null>(null);
   const [isCarryoverAdopting, setIsCarryoverAdopting] = useState(false);
   const restoreHandledRef = useRef<string | null>(null);
@@ -634,7 +635,7 @@ function AutoDirectorCreatePage() {
     });
   }, [activeCarryoverContract, adaptationCloseness, basicForm.writingLanguage, generateCarryoverContract, resolvedCarryoverAnalysisId, resolvedCarryoverMode, showCarryoverPanel]);
 
-  const adoptCarryoverContract = async () => {
+  const adoptCarryoverContract = async (autoStartGenerate = false) => {
     const currentKey = `${resolvedCarryoverMode}:${resolvedCarryoverMode === "adaptation" ? adaptationCloseness : "default"}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`;
     if (!activeCarryoverContract
       || carryoverGeneratingKey === currentKey
@@ -658,6 +659,9 @@ function AutoDirectorCreatePage() {
         }
       }
       if (carryoverSelectionRef.current !== selectionKey) return;
+      if (autoStartGenerate) {
+        pendingGenerateAfterAdoptRef.current = true;
+      }
       setCarryoverContract(adopted);
       setCarryoverPanelState({ kind: "ready", contract: adopted });
       if (!controller.idea.trim()) {
@@ -665,13 +669,14 @@ function AutoDirectorCreatePage() {
       }
       setCarryoverDialogOpen(false);
     } catch (error) {
+      pendingGenerateAfterAdoptRef.current = false;
       toast.error(error instanceof Error ? error.message : uiI18n.t("presentation.couldNotSaveTheCarryoverPlan", {ns: "novelSetup"}));
     } finally {
       setIsCarryoverAdopting(false);
     }
   };
 
-  const startGenerate = () => {
+  const startGenerate = useCallback(() => {
     if (showCarryoverPanel && !activeCarryoverContract?.adopted) {
       setCarryoverDialogOpen(true);
       return;
@@ -682,7 +687,14 @@ function AutoDirectorCreatePage() {
     setCompletedStages(completedThrough("model_run"));
     setActiveStage("candidates");
     controller.generateMutation.mutate();
-  };
+  }, [activeCarryoverContract?.adopted, controller, requireCreationSetup, showCarryoverPanel]);
+
+  useEffect(() => {
+    if (!pendingGenerateAfterAdoptRef.current) return;
+    if (!activeCarryoverContract?.adopted || !controller.canGenerate) return;
+    pendingGenerateAfterAdoptRef.current = false;
+    startGenerate();
+  }, [activeCarryoverContract?.adopted, controller.canGenerate, startGenerate]);
   const currentCarryoverKey = `${resolvedCarryoverMode}:${resolvedCarryoverMode === "adaptation" ? adaptationCloseness : "default"}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`;
   const panelBelongsToCurrentSource = !carryoverRequestedRef.current
     || carryoverRequestedRef.current === currentCarryoverKey;
@@ -717,17 +729,36 @@ function AutoDirectorCreatePage() {
       key: currentCarryoverKey,
     });
   };
+  const needsCarryoverAdoption = showCarryoverPanel && !activeCarryoverContract?.adopted;
   const carryoverEntry = showCarryoverPanel ? (
-    <div className="flex flex-col gap-3 rounded-lg bg-muted/35 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className={needsCarryoverAdoption
+      ? "flex flex-col gap-3 rounded-xl border border-amber-500/45 bg-amber-500/[0.08] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+      : "flex flex-col gap-3 rounded-xl bg-emerald-500/[0.06] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"}>
       <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-foreground" title={carryoverTitle}>
-          {carryoverModeLabel} · {carryoverTitle}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={needsCarryoverAdoption
+            ? "rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200"
+            : "rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"}>
+            {needsCarryoverAdoption
+              ? uiI18n.t("carryoverBadgePending", { ns: "novelSetup" })
+              : uiI18n.t("carryoverBadgeAdopted", { ns: "novelSetup" })}
+          </span>
+          <p className="truncate text-sm font-medium text-foreground" title={carryoverTitle}>
+            {carryoverModeLabel} · {carryoverTitle}
+          </p>
+        </div>
         <p role="status" className="mt-1 text-xs leading-5 text-muted-foreground">{carryoverStatus}</p>
       </div>
       <DialogTrigger asChild>
-        <Button type="button" variant="secondary" size="sm" className="shrink-0 self-start sm:self-auto">
-          {activeCarryoverContract?.adopted ? uiI18n.t("viewAdoptedPlan", {ns: "novelSetup"}) : uiI18n.t("viewCreationPlan", {ns: "novelSetup"})}
+        <Button
+          type="button"
+          variant={needsCarryoverAdoption ? "default" : "secondary"}
+          size="sm"
+          className="shrink-0 self-start sm:self-auto"
+        >
+          {activeCarryoverContract?.adopted
+            ? uiI18n.t("viewAdoptedPlan", { ns: "novelSetup" })
+            : uiI18n.t("reviewAndAdoptCreationPlan", { ns: "novelSetup" })}
         </Button>
       </DialogTrigger>
     </div>
@@ -759,6 +790,7 @@ function AutoDirectorCreatePage() {
           }}
           onQuickGenerate={startGenerate}
           generationDisabledReasons={controller.generationDisabledReasons}
+          needsCarryoverAdoption={needsCarryoverAdoption}
           onRetryVersions={controller.directorVersionsError ? controller.retryDirectorVersions : undefined}
           canContinue={controller.idea.trim().length > 0}
           isGenerating={controller.generateMutation.isPending}
@@ -837,6 +869,8 @@ function AutoDirectorCreatePage() {
           onBasicFormChange={controller.onBasicFormChange}
           canGenerate={controller.canGenerate}
           generationDisabledReasons={controller.generationDisabledReasons}
+          needsCarryoverAdoption={needsCarryoverAdoption}
+          onOpenCarryoverPlan={() => setCarryoverDialogOpen(true)}
           directorVersionsError={controller.directorVersionsError}
           onRetryDirectorVersions={controller.retryDirectorVersions}
           isGenerating={controller.generateMutation.isPending}
@@ -884,8 +918,16 @@ function AutoDirectorCreatePage() {
               ) : null}
               {activeCarryoverContract && !activeCarryoverContract.adopted
                 && (visibleCarryoverPanelState.kind === "ready" || visibleCarryoverPanelState.kind === "error") ? (
-                <Button type="button" onClick={() => void adoptCarryoverContract()} disabled={isCarryoverGenerating || isCarryoverAdopting}>
-                  {isCarryoverAdopting ? uiI18n.t("adoptingEllipsis", {ns: "novelSetup"}) : uiI18n.t("adoptRecommendedPlan", {ns: "novelSetup"})}
+                <Button
+                  type="button"
+                  onClick={() => void adoptCarryoverContract(activeStage === "model_run")}
+                  disabled={isCarryoverGenerating || isCarryoverAdopting}
+                >
+                  {isCarryoverAdopting
+                    ? uiI18n.t("adoptingEllipsis", { ns: "novelSetup" })
+                    : activeStage === "model_run"
+                      ? uiI18n.t("adoptPlanAndGenerateDirections", { ns: "novelSetup" })
+                      : uiI18n.t("adoptRecommendedPlan", { ns: "novelSetup" })}
                 </Button>
               ) : null}
             </>
