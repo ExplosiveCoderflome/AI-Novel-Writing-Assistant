@@ -20,6 +20,7 @@ import { artifactContentHash } from "../../../modules/director";
 import { streamStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { bookOpeningAgentPrompt } from "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt";
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
+import { novelReferenceService } from "../../../services/novel/NovelReferenceService";
 import {
   isOpeningBriefLaunchable,
   loadOpeningCatalog,
@@ -27,6 +28,7 @@ import {
   parseOpeningTurnPayload,
   renderCurrentBriefText,
   renderOpeningCatalogText,
+  type OpeningReferenceBinding,
 } from "./brief";
 import { launchBookFromOpeningSession } from "./launch";
 
@@ -107,6 +109,7 @@ export class BookOpeningAgentService {
           turnCount: item.turnCount,
           readyToLaunch: Boolean(item.latestPayload?.readyToLaunch),
           launchedNovelId: item.latestPayload?.launchedNovelId ?? null,
+          referenceBookTitle: item.latestPayload?.brief.referenceBookTitle || null,
           updatedAt: item.latestRow.createdAt.toISOString(),
         };
       });
@@ -171,11 +174,49 @@ export class BookOpeningAgentService {
     }
 
     const writingLanguage: WritingLanguage = input.writingLanguage ?? previousBrief?.writingLanguage ?? "zh-CN";
+    const resolvedReferenceAnalysisId = input.referenceBookAnalysisId !== undefined
+      ? (input.referenceBookAnalysisId?.trim() || null)
+      : (previousBrief?.referenceBookAnalysisId?.trim() || null);
+    const resolvedClosenessMode = input.referenceClosenessMode
+      ?? previousBrief?.referenceClosenessMode
+      ?? "same_genre_skeleton";
+
+    const explicitDetachReference = input.referenceBookAnalysisId === null || input.referenceBookAnalysisId === "";
+    let referenceBinding: OpeningReferenceBinding | null | undefined = explicitDetachReference ? null : undefined;
+    let referenceContextText = "";
+    if (resolvedReferenceAnalysisId) {
+      const [meta, refText] = await Promise.all([
+        novelReferenceService.getAnalysisSummaryMeta(resolvedReferenceAnalysisId),
+        novelReferenceService.buildFramingReferenceFromAnalysisId(resolvedReferenceAnalysisId, "adaptation"),
+      ]);
+      if (meta) {
+        referenceBinding = {
+          analysisId: meta.id,
+          title: meta.documentTitle || meta.title,
+          closenessMode: resolvedClosenessMode,
+        };
+        const closenessLine = writingLanguage === "en"
+          ? (resolvedClosenessMode === "structure_only"
+            ? "Closeness mode: structure_only (learn structure, hooks, and pacing; genre and plot may diverge freely)."
+            : "Closeness mode: same_genre_skeleton (match the reference book's genre track, selling points, and mainline skeleton while replacing characters, setting, and proper nouns).")
+          : (resolvedClosenessMode === "structure_only"
+            ? "当前贴近方式：structure_only（结构借鉴——学习节奏、钩子机制与叙事写法，题材和剧情可自由发挥）。"
+            : "当前贴近方式：same_genre_skeleton（同题仿写——保持同题材赛道、核心卖点与主线阶段骨架，替换为全新人物、世界观与专名）。");
+        referenceContextText = [
+          `${writingLanguage === "en" ? "Reference Book" : "参考作品"}：${referenceBinding.title}`,
+          closenessLine,
+          refText ? `\n${refText}` : "",
+        ].filter(Boolean).join("\n");
+      }
+    }
+
     const contextVersion = artifactContentHash([
       sessionId,
       existingRows.length,
       writingLanguage,
       previousBrief?.workingTitle ?? "",
+      referenceBinding?.analysisId ?? "",
+      referenceBinding?.closenessMode ?? "",
     ]);
 
     const progressLabel = writingLanguage === "en"
@@ -208,6 +249,7 @@ export class BookOpeningAgentService {
               promptInput: {
                 catalogText,
                 currentBriefText,
+                referenceContextText: referenceContextText || undefined,
                 history,
                 requestText: input.requestText,
               },
@@ -231,7 +273,13 @@ export class BookOpeningAgentService {
           }),
         );
 
-        const mergedBrief = mergeBookOpeningBrief(previousBrief, rawOutput.brief, catalog, writingLanguage);
+        const mergedBrief = mergeBookOpeningBrief(
+          previousBrief,
+          rawOutput.brief,
+          catalog,
+          writingLanguage,
+          referenceBinding,
+        );
         const payload: BookOpeningTurnPayload = {
           brief: mergedBrief,
           quickReplies: rawOutput.quickReplies,

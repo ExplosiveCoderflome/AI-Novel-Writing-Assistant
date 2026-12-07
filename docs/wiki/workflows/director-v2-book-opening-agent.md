@@ -16,6 +16,11 @@
 - **渐进合并与目录白名单校验**：`mergeBookOpeningBrief` 在每轮只覆盖模型新产出的非空字段，保留前几轮已敲定的内容；`genreId` 与 `primaryStoryModeId` 必须严格匹配数据库真实 `NovelGenre` / `NovelStoryMode` 目录（允许按名称回退匹配真实 ID，拒绝编造 ID）。
 - **防重复立项**：成功立项后，`launchedNovelId` 与 `launchedTitle` 会写回最新已完成轮次的 `resultPayloadJson`；若再次触发同一会话的 `launch`，直接返回已创建小说路由 `/lab/director/:novelId`。
 - **Prompt 契约**：`novel.director.book_opening_agent@v1` 必须保持纯 JSON-Schema 可序列化（可选字段统一 `.nullable().optional()`，禁止 `z.preprocess`），配置 `repairPolicy` 防止结构化修复清空 `brief` 或 `quickReplies`，并在 `promptAssetLoaderEntries.ts` 注册。
+- **可选参考拆书仿写模式（Opt-in）**：
+  - 正常原创开书时不携带 `referenceBookAnalysisId`，Prompt 渲染、资源推荐与 V2 `launchInput.storyInput` 与纯原创链路完全一致，零侵入。
+  - 当挂载已成功的 `BookAnalysis` 时，支持两种结构化贴近方式：`same_genre_skeleton`（同题仿写，默认：锁定同题材赛道与主线阶段骨架，替换人物、世界观与专名）与 `structure_only`（结构借鉴：只学习节奏、钩子与写法）。
+  - `referenceBookAnalysisId` 与 `referenceBookTitle` 必须由服务端从已成功的 `BookAnalysis` 记录核验后写入，禁止信任模型编造 ID；用户取消挂载时显式传 `null` 清空参考状态。
+  - 无论是表单向导已采纳的 `creativeCarryoverContractJson`，还是对话开书挂载的 `referenceBookAnalysisId`，都会经由 `NovelReferenceService.buildV2OpeningReferenceBlock` 注入 `launchNewDirectorBook` 的 `storyInput`（以及资源推荐与候选方向生成），确保题材继承与大纲骨架贯穿 V2 规划阶段。
 
 ## Failure Modes
 

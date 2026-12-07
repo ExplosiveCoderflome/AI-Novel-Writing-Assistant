@@ -287,4 +287,12 @@ export default {
   "checkModelConnection": "检查模型设置",
   "regenerateStoryDirections": "重新生成方向",
   "openConversationalBookGuide": "和 AI 聊着开书",
+  "referenceClosenessLabel": "参考贴近方式",
+  "referenceCloseness_same_genre_skeleton": "同题仿写（推荐）",
+  "referenceClosenessDesc_same_genre_skeleton": "同题材、保留核心卖点与主线骨架，替换人物和世界观",
+  "referenceCloseness_structure_only": "结构借鉴",
+  "referenceClosenessDesc_structure_only": "只学节奏、钩子机制与写法，题材与剧情自由发挥",
+  "referenceSwitchToChatGuide": "用 AI 对话细调仿写尺度",
+  "referenceTargetGenreCue": "继承题材方向：",
+  "referenceMainlineSkeleton": "本书主线阶段骨架",
 } as const;

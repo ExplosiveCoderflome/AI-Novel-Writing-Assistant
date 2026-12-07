@@ -171,4 +171,136 @@ test("buildOpeningConfirmRequest maps brief and user overrides into V2 DirectorC
     }),
     /书名|故事核心/,
   );
+
+  // Pure original opening must never attach reference book fields.
+  assert.equal(req.referenceBookAnalysisId, undefined);
+  assert.equal(req.referenceClosenessMode, undefined);
+});
+
+test("reference-book opening mode stays opt-in and preserves reference binding through launch", () => {
+  const catalogText = renderOpeningCatalogText(SAMPLE_CATALOG, "zh-CN");
+  const originalMessages = bookOpeningAgentPrompt.render(
+    {
+      catalogText,
+      currentBriefText: renderCurrentBriefText(null, "zh-CN"),
+      history: [],
+      requestText: "我想写一本原创悬疑",
+    },
+    { writingLanguage: "zh-CN" },
+  );
+  assert.doesNotMatch(String(originalMessages[0].content), /参考书仿写专项规则/);
+  assert.doesNotMatch(String(originalMessages[1].content), /Reference Book Analysis/);
+
+  const refMessages = bookOpeningAgentPrompt.render(
+    {
+      catalogText,
+      currentBriefText: renderCurrentBriefText(null, "zh-CN"),
+      referenceContextText: "参考作品：《示例参考书》\n当前贴近方式：same_genre_skeleton（同题仿写）",
+      history: [],
+      requestText: "按这本书同题材换壳写一本新书",
+    },
+    { writingLanguage: "zh-CN" },
+  );
+  assert.match(String(refMessages[0].content), /参考书仿写专项规则/);
+  assert.match(String(refMessages[1].content), /示例参考书/);
+
+  const bound = mergeBookOpeningBrief(
+    null,
+    {
+      workingTitle: "青州账册",
+      logline: "小吏靠账册撬动盐税旧案。",
+      sellingPoint: "每章一个账目漏洞反杀",
+      genreId: "genre_mystery",
+      primaryStoryModeId: "mode_case",
+      referenceCarryoverSummary: "保留古代查案赛道与层层反转主线骨架，人物与案件全部重写。",
+    },
+    SAMPLE_CATALOG,
+    "zh-CN",
+    {
+      analysisId: "analysis_ref_1",
+      title: "示例参考书",
+      closenessMode: "same_genre_skeleton",
+    },
+  );
+  assert.equal(bound.referenceBookAnalysisId, "analysis_ref_1");
+  assert.equal(bound.referenceBookTitle, "示例参考书");
+  assert.equal(bound.referenceClosenessMode, "same_genre_skeleton");
+  assert.match(bound.referenceCarryoverSummary, /古代查案/);
+
+  const confirmReq = buildOpeningConfirmRequest({
+    sessionId: "open_ref_1",
+    brief: bound,
+    conversationSummary: "同题材仿写",
+  });
+  assert.equal(confirmReq.referenceBookAnalysisId, "analysis_ref_1");
+  assert.equal(confirmReq.referenceClosenessMode, "same_genre_skeleton");
+  assert.ok(Array.isArray(confirmReq.referenceBookAnalysisSections) && confirmReq.referenceBookAnalysisSections.length > 0);
+  assert.match(confirmReq.idea, /示例参考书/);
+  assert.match(confirmReq.idea, /保留古代查案赛道/);
+
+  // Detaching reference clears binding cleanly.
+  const detached = mergeBookOpeningBrief(bound, {}, SAMPLE_CATALOG, "zh-CN", null);
+  assert.equal(detached.referenceBookAnalysisId, null);
+  assert.equal(detached.referenceBookTitle, "");
+  assert.equal(detached.referenceClosenessMode, null);
+  assert.equal(detached.referenceCarryoverSummary, "");
+});
+
+test("creativeCarryoverContract supports closeness modes and formats structured prompt blocks", () => {
+  const {
+    CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION,
+    formatCreativeCarryoverPromptBlock,
+    creativeCarryoverContractSchema,
+  } = require("@ai-novel/shared/types/creativeCarryoverContract");
+  const {
+    creativeCarryoverContractPrompt,
+  } = require("../../dist/prompting/prompts/novel/creativeCarryoverContract.prompts");
+
+  const sameGenreMessages = creativeCarryoverContractPrompt.render({
+    mode: "adaptation",
+    closenessMode: "same_genre_skeleton",
+    analysisTitle: "拆书 A",
+    documentTitle: "参考书 A",
+    documentVersionNumber: 1,
+    sectionSummaries: "## 市场卖点\n古代探案",
+  });
+  assert.match(String(sameGenreMessages[0].content), /同题仿写/);
+  assert.match(String(sameGenreMessages[0].content), /targetGenreCue/);
+  assert.match(String(sameGenreMessages[0].content), /mainlineSkeleton/);
+
+  const contract = creativeCarryoverContractSchema.parse({
+    schemaVersion: CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION,
+    mode: "adaptation",
+    closenessMode: "same_genre_skeleton",
+    bookAnalysisId: "analysis_a",
+    documentId: "doc_a",
+    documentVersionId: "ver_a",
+    documentVersionNumber: 1,
+    documentTitle: "参考书 A",
+    usedSectionKeys: ["plot_structure", "style_technique", "market_highlights"],
+    generatedAt: "2026-12-07T08:00:00.000Z",
+    adopted: true,
+    sourceTraits: ["开篇三章账目疑点密集"],
+    bookRealization: ["新书设定在江南漕运衙门，以算账反杀推进"],
+    openingChapters: [
+      { chapterNumber: 1, direction: "发现赈灾粮账缺口" },
+      { chapterNumber: 2, direction: "反将仓官一军" },
+      { chapterNumber: 3, direction: "牵出幕后黑手" },
+    ],
+    basis: [{ sectionKey: "plot_structure", fieldKeys: ["mainlineSummary"], summary: "主线推进依据" }],
+    continuationFocus: null,
+    adaptationFocus: {
+      hooks: ["账目数字对不上"],
+      conflictLoops: ["查账受阻 -> 翻旧档 -> 公开对质"],
+      payoffRhythm: ["每三章一次当堂反转"],
+      conversionPlan: "保留古代探案赛道与阶段反转骨架，人物与地名全换新。",
+      targetGenreCue: "古代悬疑探案",
+      mainlineSkeleton: ["小吏入局查账", "卷入州府贪墨", "京城清查收网"],
+    },
+  });
+
+  const block = formatCreativeCarryoverPromptBlock(contract);
+  assert.match(block, /同题仿写/);
+  assert.match(block, /古代悬疑探案/);
+  assert.match(block, /小吏入局查账/);
 });

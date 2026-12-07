@@ -8,6 +8,7 @@ import {
   OPTIONAL_SECTIONS_BY_CARRYOVER_MODE,
   REQUIRED_SECTIONS_BY_CARRYOVER_MODE,
   creativeCarryoverContractSchema,
+  type CreativeCarryoverClosenessMode,
   type CreativeCarryoverContract,
   type CreativeCarryoverMode,
 } from "@ai-novel/shared/types/creativeCarryoverContract";
@@ -194,11 +195,15 @@ export class CreativeCarryoverContractService {
   async generate(input: {
     writingLanguage?: WritingLanguage;
     mode: CreativeCarryoverMode;
+    closenessMode?: CreativeCarryoverClosenessMode;
     bookAnalysisId: string;
     provider?: LLMProvider | string;
     model?: string;
     temperature?: number;
   }): Promise<CreativeCarryoverGenerateResult> {
+    const effectiveCloseness: CreativeCarryoverClosenessMode | undefined = input.mode === "adaptation"
+      ? (input.closenessMode === "structure_only" ? "structure_only" : "same_genre_skeleton")
+      : undefined;
     const materials = await this.evaluateMaterials({
       mode: input.mode,
       bookAnalysisId: input.bookAnalysisId,
@@ -225,6 +230,7 @@ export class CreativeCarryoverContractService {
       asset: creativeCarryoverContractPrompt,
       promptInput: {
         mode: input.mode,
+        closenessMode: effectiveCloseness,
         analysisTitle: materials.analysis.title,
         documentTitle: materials.analysis.documentTitle,
         documentVersionNumber: materials.analysis.documentVersionNumber,
@@ -245,6 +251,7 @@ export class CreativeCarryoverContractService {
       ...result.output,
       schemaVersion: CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION,
       mode: input.mode,
+      closenessMode: effectiveCloseness,
       bookAnalysisId: materials.analysis.id,
       documentId: materials.analysis.documentId,
       documentVersionId: materials.analysis.documentVersionId,

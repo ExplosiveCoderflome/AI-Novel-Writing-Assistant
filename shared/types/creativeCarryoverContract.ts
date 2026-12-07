@@ -5,6 +5,14 @@ export const CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION = 1 as const;
 
 export const creativeCarryoverModeSchema = z.enum(["continuation", "adaptation"]);
 
+export const CREATIVE_CARRYOVER_CLOSENESS_MODES = [
+  "same_genre_skeleton",
+  "structure_only",
+] as const;
+
+export const creativeCarryoverClosenessModeSchema = z.enum(CREATIVE_CARRYOVER_CLOSENESS_MODES);
+export type CreativeCarryoverClosenessMode = z.infer<typeof creativeCarryoverClosenessModeSchema>;
+
 export const creativeCarryoverSectionKeySchema = z.enum([
   "overview",
   "plot_structure",
@@ -37,6 +45,8 @@ export const creativeCarryoverAdaptationFocusSchema = z.object({
   conflictLoops: z.array(z.string().trim().min(1).max(200)).min(1).max(8),
   payoffRhythm: z.array(z.string().trim().min(1).max(200)).min(1).max(8),
   conversionPlan: z.string().trim().min(1).max(400),
+  targetGenreCue: z.string().trim().max(120).nullable().optional(),
+  mainlineSkeleton: z.array(z.string().trim().min(1).max(240)).max(6).nullable().optional(),
 });
 
 /** LLM structured draft before source metadata is attached. */
@@ -52,6 +62,7 @@ export const creativeCarryoverContractDraftSchema = z.object({
 export const creativeCarryoverContractSchema = creativeCarryoverContractDraftSchema.extend({
   schemaVersion: z.literal(CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION),
   mode: creativeCarryoverModeSchema,
+  closenessMode: creativeCarryoverClosenessModeSchema.optional(),
   bookAnalysisId: z.string().trim().min(1),
   documentId: z.string().trim().min(1),
   documentVersionId: z.string().trim().min(1),
@@ -157,5 +168,71 @@ export function buildOpeningIdeaFromCarryoverContract(contract: CreativeCarryove
   if (contract.mode === "continuation") {
     return `续写开篇：${opening}。本书实现：${realization}`;
   }
-  return `参考创作开篇：${opening}。本书实现：${realization}`;
+  const genreCue = contract.adaptationFocus?.targetGenreCue?.trim();
+  const skeleton = contract.adaptationFocus?.mainlineSkeleton?.slice(0, 3).join(" → ");
+  const parts = [
+    genreCue ? `目标题材赛道：${genreCue}` : "",
+    skeleton ? `主线骨架：${skeleton}` : "",
+    `参考创作开篇：${opening}`,
+    `本书实现：${realization}`,
+  ].filter(Boolean);
+  return parts.join("。");
+}
+
+export function resolveCreativeCarryoverCloseness(
+  contract: Pick<CreativeCarryoverContract, "mode" | "closenessMode"> | null | undefined,
+): CreativeCarryoverClosenessMode {
+  if (contract?.closenessMode === "structure_only") {
+    return "structure_only";
+  }
+  return "same_genre_skeleton";
+}
+
+export function formatCreativeCarryoverPromptBlock(contract: CreativeCarryoverContract): string {
+  const lines: string[] = [];
+  const title = contract.documentTitle?.trim() || contract.bookAnalysisId;
+  if (contract.mode === "continuation") {
+    lines.push(`【已确认创作承接合同 · 续写原作】参考作品：《${title}》`);
+  } else {
+    const closeness = resolveCreativeCarryoverCloseness(contract);
+    const closenessLabel = closeness === "structure_only"
+      ? "结构借鉴（学习节奏、钩子机制与叙事写法，题材和剧情可自由创新）"
+      : "同题仿写（锁定同题材/同赛道，继承核心卖点、爽点节奏与主线阶段骨架，替换为全新人物、世界观与专名）";
+    lines.push(`【已确认创作承接合同 · 参考创作】参考作品：《${title}》`);
+    lines.push(`贴近方式：${closenessLabel}`);
+  }
+
+  if (contract.adaptationFocus?.targetGenreCue?.trim()) {
+    lines.push(`参考题材/赛道锚点：${contract.adaptationFocus.targetGenreCue.trim()}`);
+  }
+  if (contract.sourceTraits.length > 0) {
+    lines.push(`原书核心特点：\n${contract.sourceTraits.map((item) => `- ${item}`).join("\n")}`);
+  }
+  if (contract.bookRealization.length > 0) {
+    lines.push(`本书落地要求：\n${contract.bookRealization.map((item) => `- ${item}`).join("\n")}`);
+  }
+  if (contract.adaptationFocus) {
+    if (contract.adaptationFocus.mainlineSkeleton?.length) {
+      lines.push(`主线骨架对照：\n${contract.adaptationFocus.mainlineSkeleton.map((item, idx) => `${idx + 1}. ${item}`).join("\n")}`);
+    }
+    lines.push(`新书转换方案：${contract.adaptationFocus.conversionPlan}`);
+    if (contract.adaptationFocus.hooks.length > 0) {
+      lines.push(`开篇与章节钩子：${contract.adaptationFocus.hooks.join("；")}`);
+    }
+    if (contract.adaptationFocus.conflictLoops.length > 0) {
+      lines.push(`核心冲突循环：${contract.adaptationFocus.conflictLoops.join("；")}`);
+    }
+    if (contract.adaptationFocus.payoffRhythm.length > 0) {
+      lines.push(`爽点与回报节奏：${contract.adaptationFocus.payoffRhythm.join("；")}`);
+    }
+  }
+  if (contract.continuationFocus) {
+    lines.push(`原作终局人物状态：${contract.continuationFocus.finalCharacterStates.join("；")}`);
+    lines.push(`待承接未完线索：${contract.continuationFocus.unfinishedThreads.join("；")}`);
+  }
+  const sortedOpening = contract.openingChapters.slice().sort((a, b) => a.chapterNumber - b.chapterNumber);
+  if (sortedOpening.length > 0) {
+    lines.push(`前三章开篇方向：\n${sortedOpening.map((item) => `- 第${item.chapterNumber}章：${item.direction}`).join("\n")}`);
+  }
+  return lines.join("\n");
 }

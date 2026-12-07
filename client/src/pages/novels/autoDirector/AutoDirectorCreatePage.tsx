@@ -34,7 +34,10 @@ import { stripLegacyTaskUrlParams } from "@/lib/legacyTaskUrlParams";
 import { buildCandidateTaskHref, readCandidateTaskId } from "@/lib/novelRoutes";
 import { getCandidateTaskNovelHref, isProductionExperienceChoicePending } from "@/lib/novelRoutes";
 import { useLLMStore } from "@/store/llmStore";
-import type { CreativeCarryoverContract } from "@ai-novel/shared/types/creativeCarryoverContract";
+import type {
+  CreativeCarryoverClosenessMode,
+  CreativeCarryoverContract,
+} from "@ai-novel/shared/types/creativeCarryoverContract";
 import {
   buildOpeningIdeaFromCarryoverContract,
   matchesCreativeCarryoverSource,
@@ -176,6 +179,9 @@ function AutoDirectorCreatePage() {
   );
   const [carryoverContract, setCarryoverContract] = useState<CreativeCarryoverContract | null>(
     () => initialDraft?.creativeCarryoverContract ?? null,
+  );
+  const [adaptationCloseness, setAdaptationCloseness] = useState<CreativeCarryoverClosenessMode>(
+    () => initialDraft?.creativeCarryoverContract?.closenessMode ?? "same_genre_skeleton",
   );
   const [carryoverPanelState, setCarryoverPanelState] = useState<CreativeCarryoverPanelState>(() => (
     initialDraft?.creativeCarryoverContract
@@ -539,14 +545,21 @@ function AutoDirectorCreatePage() {
   // Effect-started mutations can lose their observer during StrictMode's subscription replay.
   // Keep this request's lifecycle with its result so completion always unlocks adoption.
   const generateCarryoverContract = useCallback(async (
-    selection: { mode: "continuation" | "adaptation"; bookAnalysisId: string; key: string },
+    selection: {
+      mode: "continuation" | "adaptation";
+      closenessMode?: CreativeCarryoverClosenessMode;
+      bookAnalysisId: string;
+      key: string;
+    },
   ) => {
     const requestId = ++carryoverGenerationIdRef.current;
     const isCurrentRequest = () => carryoverSelectionRef.current === selection.key
       && carryoverGenerationIdRef.current === requestId;
     setCarryoverGeneratingKey(selection.key);
     setCarryoverPanelState((prev) => (
-      prev.kind === "ready" && matchesCreativeCarryoverSource(prev.contract, selection.mode, selection.bookAnalysisId)
+      prev.kind === "ready"
+        && matchesCreativeCarryoverSource(prev.contract, selection.mode, selection.bookAnalysisId)
+        && (selection.mode !== "adaptation" || (prev.contract.closenessMode ?? "same_genre_skeleton") === (selection.closenessMode ?? "same_genre_skeleton"))
         ? prev
         : { kind: "loading" }
     ));
@@ -554,6 +567,7 @@ function AutoDirectorCreatePage() {
       const response = await generateCreativeCarryoverContract({
         writingLanguage: basicForm.writingLanguage,
         mode: selection.mode,
+        closenessMode: selection.mode === "adaptation" ? (selection.closenessMode ?? "same_genre_skeleton") : undefined,
         bookAnalysisId: selection.bookAnalysisId,
         provider: llm.provider || undefined,
         model: llm.model || undefined,
@@ -597,24 +611,33 @@ function AutoDirectorCreatePage() {
       carryoverSelectionRef.current = null;
       return;
     }
-    const requestKey = `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`;
+    const closenessKey = resolvedCarryoverMode === "adaptation" ? adaptationCloseness : "default";
+    const requestKey = `${resolvedCarryoverMode}:${closenessKey}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`;
     carryoverSelectionRef.current = requestKey;
     if (carryoverRequestedRef.current === requestKey) {
       return;
     }
-    if (activeCarryoverContract) {
+    const contractMatchesCloseness = resolvedCarryoverMode !== "adaptation"
+      || (activeCarryoverContract?.closenessMode ?? "same_genre_skeleton") === adaptationCloseness;
+    if (activeCarryoverContract && contractMatchesCloseness) {
       carryoverRequestedRef.current = requestKey;
       setCarryoverPanelState({ kind: "ready", contract: activeCarryoverContract });
       return;
     }
     carryoverRequestedRef.current = requestKey;
     setCarryoverPanelState({ kind: "loading" });
-    void generateCarryoverContract({ mode: resolvedCarryoverMode, bookAnalysisId: resolvedCarryoverAnalysisId, key: requestKey });
-  }, [activeCarryoverContract, basicForm.writingLanguage, generateCarryoverContract, resolvedCarryoverAnalysisId, resolvedCarryoverMode, showCarryoverPanel]);
+    void generateCarryoverContract({
+      mode: resolvedCarryoverMode,
+      closenessMode: resolvedCarryoverMode === "adaptation" ? adaptationCloseness : undefined,
+      bookAnalysisId: resolvedCarryoverAnalysisId,
+      key: requestKey,
+    });
+  }, [activeCarryoverContract, adaptationCloseness, basicForm.writingLanguage, generateCarryoverContract, resolvedCarryoverAnalysisId, resolvedCarryoverMode, showCarryoverPanel]);
 
   const adoptCarryoverContract = async () => {
+    const currentKey = `${resolvedCarryoverMode}:${resolvedCarryoverMode === "adaptation" ? adaptationCloseness : "default"}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`;
     if (!activeCarryoverContract
-      || carryoverGeneratingKey === `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`
+      || carryoverGeneratingKey === currentKey
       || isCarryoverAdopting) {
       return;
     }
@@ -660,7 +683,7 @@ function AutoDirectorCreatePage() {
     setActiveStage("candidates");
     controller.generateMutation.mutate();
   };
-  const currentCarryoverKey = `${resolvedCarryoverMode}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`;
+  const currentCarryoverKey = `${resolvedCarryoverMode}:${resolvedCarryoverMode === "adaptation" ? adaptationCloseness : "default"}:${resolvedCarryoverAnalysisId}:${basicForm.writingLanguage}`;
   const panelBelongsToCurrentSource = !carryoverRequestedRef.current
     || carryoverRequestedRef.current === currentCarryoverKey;
   const readyPanelHasCurrentContract = carryoverPanelState.kind !== "ready"
@@ -689,6 +712,7 @@ function AutoDirectorCreatePage() {
     if (!resolvedCarryoverMode || !resolvedCarryoverAnalysisId || isCarryoverGenerating || isCarryoverAdopting) return;
     void generateCarryoverContract({
       mode: resolvedCarryoverMode,
+      closenessMode: resolvedCarryoverMode === "adaptation" ? adaptationCloseness : undefined,
       bookAnalysisId: resolvedCarryoverAnalysisId,
       key: currentCarryoverKey,
     });
@@ -868,8 +892,16 @@ function AutoDirectorCreatePage() {
           )}
         >
         <CreativeCarryoverContractPanel
+          mode={resolvedCarryoverMode || "adaptation"}
           modeLabel={carryoverModeLabel}
           referenceTitle={carryoverTitle}
+          bookAnalysisId={resolvedCarryoverAnalysisId}
+          closenessMode={adaptationCloseness}
+          onClosenessModeChange={(nextMode) => {
+            if (nextMode === adaptationCloseness) return;
+            setAdaptationCloseness(nextMode);
+            setCarryoverContract((prev) => (prev ? { ...prev, adopted: false } : null));
+          }}
           state={visibleCarryoverPanelState}
           previousContract={activeCarryoverContract}
           onRegenerate={regenerateCarryoverContract}

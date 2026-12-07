@@ -1,6 +1,7 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import {
+  BOOK_OPENING_REFERENCE_CLOSENESS_MODES,
   BOOK_OPENING_RUN_MODES,
   BOOK_OPENING_WORLD_MODES,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
@@ -31,6 +32,8 @@ export const bookOpeningBriefPatchSchema = z.object({
   primaryStoryModeName: optStr(120),
   worldSetupMode: z.enum(BOOK_OPENING_WORLD_MODES).nullable().optional(),
   runMode: z.enum(BOOK_OPENING_RUN_MODES).nullable().optional(),
+  referenceClosenessMode: z.enum(BOOK_OPENING_REFERENCE_CLOSENESS_MODES).nullable().optional(),
+  referenceCarryoverSummary: optStr(1200),
 });
 
 export const bookOpeningAgentOutputSchema = z.object({
@@ -46,6 +49,7 @@ export type BookOpeningAgentRawOutput = z.infer<typeof bookOpeningAgentOutputSch
 export interface BookOpeningAgentPromptInput {
   catalogText: string;
   currentBriefText: string;
+  referenceContextText?: string;
   history: Array<{ requestText: string; replyText: string | null }>;
   requestText: string;
 }
@@ -77,7 +81,30 @@ export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, Bo
         .join("\n\n")
       : (isEnglish ? "None yet (this is the author's first message)." : "暂无（这是作者的第一句话）。");
 
-    const systemContent = isEnglish
+    const hasReferenceContext = Boolean(input.referenceContextText?.trim());
+    const referenceRules = !hasReferenceContext
+      ? ""
+      : isEnglish
+        ? [
+          "",
+          "Reference-Book Mode Rules (active only because the author attached a reference book analysis below):",
+          "9. Respect the author's selected reference closeness mode:",
+          "   - `same_genre_skeleton` (Same-genre re-imagining): keep the same genre track, core reader promise, payoff rhythm, and stage-by-stage mainline skeleton as the reference book, while replacing characters, names, world details, and specific events into an independent original novel. Pick the matching genreId and primaryStoryModeId from the Catalog.",
+          "   - `structure_only` (Structure reference): learn the hook, pacing, and conflict-loop craft while allowing the genre and plot to diverge freely.",
+          "10. Always populate `referenceCarryoverSummary` in plain language summarizing: (a) what core strengths/skeleton we inherit from the reference book, and (b) what new characters/setting/twist we re-imagine for this novel so the author immediately sees it fits without copying.",
+          "11. If the author asks to make the story closer to or further from the reference book, update `referenceClosenessMode` and `referenceCarryoverSummary` accordingly.",
+        ].join("\n")
+        : [
+          "",
+          "参考书仿写专项规则（仅因作者挂载了下方参考拆书才生效）：",
+          "9. 严格遵循作者选定的参考贴近方式：",
+          "   - `same_genre_skeleton`（同题仿写）：必须锁定与参考书一致的题材赛道（在可选题材库与推进模式库中优先匹配相同赛道 ID），继承参考书的核心卖点、爽点循环与主线阶段骨架，同时把人物姓名、世界观地名和具体事件替换成全新的独立故事，绝不能写成八竿子打不着的题材。",
+          "   - `structure_only`（结构借鉴）：重点学习参考书的开篇钩子、冲突循环与节奏结构，题材和具体剧情可按作者想法自由创新，禁止照搬原作专名和具体事件。",
+          "10. 必须用通俗中文填写 `referenceCarryoverSummary`，清楚写明「保留了参考书哪些核心卖点与主线骨架」以及「本书换成了什么新人物、新背景和新看点」，让作者一眼看出既贴合原书赛道又是一本独立新书。",
+          "11. 如果作者在聊天里要求“更贴近原书一点”或“只学节奏换个题材”，同步调整 `referenceClosenessMode` 与 `referenceCarryoverSummary` 并在回复里说明调整结果。",
+        ].join("\n");
+
+    const systemContent = (isEnglish
       ? [
         "You are the Novel Director's Conversational Book Opening Guide.",
         "Your primary user is a complete writing beginner who may only have a vague one-sentence spark or mood in mind. Your job is to help them shape that spark into a concrete, launch-ready novel concept in 2 to 4 warm, easy turns—and automatically fill out the live Book Opening Brief on the right side of the screen as you talk.",
@@ -105,12 +132,17 @@ export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, Bo
         "6. 题材与推进模式匹配：brief 中的 `genreId` 和 `primaryStoryModeId` 必须严格从下方提供的「可选题材库 / 可选推进模式库」中挑选完全一致的 ID，并填上对应名称（genreName / primaryStoryModeName）；严禁编造不存在的 ID。如果没有合适匹配，ID 留空并填写自然中文名称即可。",
         "7. 何时标记可开书（readyToLaunch）：只要暂定书名、一句话核心、核心卖点、核心冲突、主角成长线都已经具体扎实、互相自洽（通常聊 2～3 轮即可；如果作者第一句话就已经给出完整设定，第 1 轮也可以），就把 `readyToLaunch` 设为 `true`，并在 replyText 末尾温和提醒作者「右侧开书方案已经准备好了，你可以直接点右侧按钮开书进入导演台，也可以继续跟我微调」。尚未齐备时把最值得再聊 1 句的点放进 `missingNotes`（最多 2 条，用大白话写）。",
         "8. 合理默认值：根据故事体量推荐 `estimatedChapterCount`（紧凑悬疑/言情一般 30～60 章，升级流/群像长篇一般 80～120 章）；`worldSetupMode` 在架空/古代/奇幻/玄幻/科幻时用 `auto_generate`，纯现代都市日常可用 `skip`；`runMode` 默认 `stage_review`（分步确认，最适合新手）。",
-      ].join("\n");
+      ].join("\n")) + referenceRules;
 
-    const humanContent = [
+    const humanSections = [
       "=== Available Genre & Story Mode Catalog ===",
       input.catalogText,
       "",
+      ...(hasReferenceContext ? [
+        "=== Reference Book Analysis & Imitation Mode ===",
+        input.referenceContextText!.trim(),
+        "",
+      ] : []),
       "=== Current Draft Book Opening Brief ===",
       input.currentBriefText,
       "",
@@ -119,7 +151,8 @@ export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, Bo
       "",
       "=== Author's Latest Message ===",
       input.requestText,
-    ].join("\n");
+    ];
+    const humanContent = humanSections.join("\n");
 
     return [
       new SystemMessage(systemContent),

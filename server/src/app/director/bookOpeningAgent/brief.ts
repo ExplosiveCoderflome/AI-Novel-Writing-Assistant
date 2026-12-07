@@ -4,6 +4,7 @@ import {
   bookOpeningBriefSchema,
   bookOpeningTurnPayloadSchema,
   type BookOpeningBrief,
+  type BookOpeningReferenceClosenessMode,
   type BookOpeningTurnPayload,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
 import type { BookOpeningAgentRawOutput } from "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt";
@@ -103,6 +104,12 @@ export function renderCurrentBriefText(
       : null,
     `${isEn ? "World Setup Mode" : "世界观模式"}: ${brief.worldSetupMode}`,
     `${isEn ? "Run Mode" : "开书推进模式"}: ${brief.runMode}`,
+    brief.referenceBookTitle
+      ? `${isEn ? "Reference Book" : "参考作品"}: ${brief.referenceBookTitle}${brief.referenceClosenessMode ? ` (${brief.referenceClosenessMode})` : ""}`
+      : null,
+    brief.referenceCarryoverSummary
+      ? `${isEn ? "Reference Carryover Plan" : "参考承接方案"}: ${brief.referenceCarryoverSummary}`
+      : null,
   ].filter(Boolean);
   return lines.join("\n");
 }
@@ -125,11 +132,18 @@ function uniqueCleanList(values: Array<string | null | undefined> | null | undef
   return result;
 }
 
+export interface OpeningReferenceBinding {
+  analysisId: string;
+  title: string;
+  closenessMode: BookOpeningReferenceClosenessMode;
+}
+
 export function mergeBookOpeningBrief(
   previous: BookOpeningBrief | null,
   patch: BookOpeningAgentRawOutput["brief"],
   catalog: OpeningCatalogSnapshot,
   writingLanguage: WritingLanguage,
+  referenceBinding?: OpeningReferenceBinding | null,
 ): BookOpeningBrief {
   const base = previous ?? createEmptyOpeningBrief(writingLanguage);
   const pickStr = (next: string | null | undefined, fallback: string) => cleanText(next) || fallback;
@@ -207,6 +221,20 @@ export function mergeBookOpeningBrief(
     primaryStoryModeName,
     worldSetupMode: patch.worldSetupMode ?? base.worldSetupMode,
     runMode: patch.runMode ?? base.runMode,
+    referenceBookAnalysisId: referenceBinding === null
+      ? null
+      : (referenceBinding?.analysisId ?? base.referenceBookAnalysisId ?? null),
+    referenceBookTitle: referenceBinding === null
+      ? ""
+      : (referenceBinding?.title || base.referenceBookTitle),
+    referenceClosenessMode: referenceBinding === null
+      ? null
+      : referenceBinding
+        ? (patch.referenceClosenessMode ?? referenceBinding.closenessMode)
+        : (patch.referenceClosenessMode ?? base.referenceClosenessMode ?? null),
+    referenceCarryoverSummary: referenceBinding === null
+      ? ""
+      : pickStr(patch.referenceCarryoverSummary, base.referenceCarryoverSummary),
   });
 }
 

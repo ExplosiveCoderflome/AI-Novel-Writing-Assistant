@@ -43,7 +43,7 @@ function buildContract(adopted) {
   };
 }
 
-function launchWith(contract, created) {
+function launchWith(contract, created, commands = []) {
   const { launchNewDirectorBook } = loadRuntimeSource("../../../app/director/newBook.ts", {
     "../../db/prisma": { prisma: { novel: { findUnique: async () => null, update: async () => {} } } },
     "../../services/novel/NovelCoreService": {
@@ -56,13 +56,20 @@ function launchWith(contract, created) {
     },
     "./services": {
       getDirectorProductionServices: () => ({
-        http: { commandService: { execute: async () => ({ runId: "run" }) } },
+        http: { commandService: { execute: async (command) => { commands.push(command); return { runId: "run" }; } } },
       }),
     },
     "../../middleware/errorHandler": { AppError: Error },
     "../../services/styleEngine/StyleBindingService": { StyleBindingService: class { async ensureNovelDefault() {} } },
     "../../modules/novel/director-routing": {},
     "../../services/novel/director/runtime/novelDirectorHelpers": chapterCountHelpers,
+    "../../services/novel/NovelReferenceService": {
+      novelReferenceService: {
+        buildV2OpeningReferenceBlock: async ({ adoptedCarryover }) => (
+          adoptedCarryover ? carryover.formatCreativeCarryoverPromptBlock(adoptedCarryover) : ""
+        ),
+      },
+    },
     "@ai-novel/shared/types/creativeCarryoverContract": carryover,
   });
   return launchNewDirectorBook({
@@ -72,22 +79,28 @@ function launchWith(contract, created) {
   }, "source", "original_opening");
 }
 
-test("adopted carryover contract is persisted on the created novel", async () => {
+test("adopted carryover contract is persisted on the created novel and injected into V2 launch storyInput", async () => {
   const created = [];
-  await launchWith(buildContract(true), created);
+  const commands = [];
+  await launchWith(buildContract(true), created, commands);
   assert.equal(created.length, 1);
   assert.equal(created[0].creativeCarryoverContractSchemaVersion, carryover.CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION);
   assert.equal(typeof created[0].creativeCarryoverContractJson, "string");
   const parsed = carryover.parseCreativeCarryoverContract(JSON.parse(created[0].creativeCarryoverContractJson));
   assert.equal(parsed?.adopted, true);
   assert.equal(parsed?.bookAnalysisId, "analysis-1");
+  assert.equal(commands.length, 1);
+  assert.match(commands[0].launchInput.storyInput, /已确认创作承接合同/);
+  assert.match(commands[0].launchInput.storyInput, /参考小说/);
 });
 
-test("unadopted or missing carryover contract writes no contract fields", async () => {
+test("unadopted or missing carryover contract writes no contract fields and leaves storyInput clean", async () => {
   for (const contract of [buildContract(false), null]) {
     const created = [];
-    await launchWith(contract, created);
+    const commands = [];
+    await launchWith(contract, created, commands);
     assert.equal(created[0].creativeCarryoverContractJson, null);
     assert.equal(created[0].creativeCarryoverContractSchemaVersion, null);
+    assert.doesNotMatch(commands[0].launchInput.storyInput, /已确认创作承接合同/);
   }
 });

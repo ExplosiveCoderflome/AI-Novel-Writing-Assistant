@@ -28,6 +28,10 @@ export function buildOpeningConfirmRequest(input: {
   const estimatedChapterCount = overrides?.estimatedChapterCount ?? brief.estimatedChapterCount;
   const worldSetupMode = overrides?.worldSetupMode ?? brief.worldSetupMode;
   const runMode = overrides?.runMode ?? brief.runMode;
+  const referenceBookAnalysisId = brief.referenceBookAnalysisId?.trim() || undefined;
+  const referenceClosenessMode = referenceBookAnalysisId
+    ? (overrides?.referenceClosenessMode ?? brief.referenceClosenessMode ?? "same_genre_skeleton")
+    : undefined;
 
   const candidate: DirectorCandidate = {
     id: `opening-chat-${sessionId}`,
@@ -71,6 +75,12 @@ export function buildOpeningConfirmRequest(input: {
     brief.coreConflict ? `${writingLanguage === "en" ? "Core Conflict" : "核心冲突"}：${brief.coreConflict}` : null,
     brief.protagonistPath ? `${writingLanguage === "en" ? "Protagonist Arc" : "主角成长线"}：${brief.protagonistPath}` : null,
     brief.first30ChapterPromise ? `${writingLanguage === "en" ? "First 30 Chapters Promise" : "前 30 章承诺"}：${brief.first30ChapterPromise}` : null,
+    referenceBookAnalysisId && brief.referenceBookTitle
+      ? `${writingLanguage === "en" ? "Reference Book" : "参考作品"}：${brief.referenceBookTitle}（${referenceClosenessMode === "structure_only" ? (writingLanguage === "en" ? "Structure reference" : "结构借鉴") : (writingLanguage === "en" ? "Same-genre re-imagining" : "同题仿写")}）`
+      : null,
+    referenceBookAnalysisId && brief.referenceCarryoverSummary
+      ? `${writingLanguage === "en" ? "Reference Carryover Plan" : "参考承接方案"}：${brief.referenceCarryoverSummary}`
+      : null,
     conversationSummary.trim() ? `${writingLanguage === "en" ? "Author Notes" : "对话要点"}：${conversationSummary.trim()}` : null,
   ].filter(Boolean);
 
@@ -79,6 +89,7 @@ export function buildOpeningConfirmRequest(input: {
     title: workingTitle,
     description: logline,
     writingLanguage,
+    writingMode: "original",
     bookSellingPoint: brief.sellingPoint || undefined,
     styleTone: brief.toneKeywords.length > 0 ? brief.toneKeywords.join("、") : undefined,
     estimatedChapterCount,
@@ -86,6 +97,11 @@ export function buildOpeningConfirmRequest(input: {
     primaryStoryModeId: brief.primaryStoryModeId || undefined,
     targetAudience: brief.targetAudience || undefined,
     first30ChapterPromise: brief.first30ChapterPromise || undefined,
+    referenceBookAnalysisId,
+    referenceBookAnalysisSections: referenceBookAnalysisId
+      ? ["overview", "plot_structure", "themes", "style_technique", "market_highlights"]
+      : undefined,
+    referenceClosenessMode,
     worldSetupMode,
     runMode,
     provider: overrides?.provider as LLMProvider | undefined,

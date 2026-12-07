@@ -155,6 +155,24 @@ export function BookOpeningBriefPanel({
         ) : null}
 
         <div className="space-y-3.5 border-t border-border/50 pt-4">
+          {brief.referenceBookTitle ? (
+            <div className="space-y-1.5 rounded-lg bg-primary/[0.06] px-3 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="text-[11px] font-medium text-primary">
+                  {uiI18n.t("bookOpeningFieldReferenceBook", { ns: "directorNext" })}
+                </span>
+                {brief.referenceClosenessMode ? (
+                  <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium text-primary">
+                    {uiI18n.t(`bookOpeningRefCloseness_${brief.referenceClosenessMode}`, { ns: "directorNext" })}
+                  </span>
+                ) : null}
+              </div>
+              <div className="text-xs font-medium text-foreground">《{brief.referenceBookTitle}》</div>
+              {brief.referenceCarryoverSummary ? (
+                <div className="text-xs leading-5 text-muted-foreground">{brief.referenceCarryoverSummary}</div>
+              ) : null}
+            </div>
+          ) : null}
           {brief.logline ? (
             <BriefRow label={uiI18n.t("bookOpeningFieldLogline", { ns: "directorNext" })} value={brief.logline} />
           ) : null}
