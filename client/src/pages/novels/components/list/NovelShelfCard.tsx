@@ -170,7 +170,7 @@ function EditorialDefaultCover(props: {
   const { novel, compact } = props;
   const theme = pickCoverTheme(novel.id);
   const categoryLabel = novel.genre?.name?.trim() || getFormLabel(novel);
-  const chapterLabel = getChapterCountLabel(novel);
+  const penName = novel.penName?.trim();
 
   if (compact) {
     return (
@@ -180,9 +180,7 @@ function EditorialDefaultCover(props: {
         <div className={`line-clamp-3 text-[11px] font-semibold leading-4 tracking-tight ${theme.title}`}>
           {novel.title}
         </div>
-        <div className={`truncate text-[9px] ${theme.meta}`}>
-          {categoryLabel}
-        </div>
+        <div className="h-1" aria-hidden="true" />
       </div>
     );
   }
@@ -203,10 +201,13 @@ function EditorialDefaultCover(props: {
         {novel.title}
       </div>
 
-      <div className={`relative flex items-center justify-between gap-2 border-t border-white/10 pl-1.5 pt-2.5 text-[11px] ${theme.meta}`}>
-        <span className="truncate">{novel.penName?.trim() || getFormLabel(novel)}</span>
-        {chapterLabel ? <span className="shrink-0">{chapterLabel}</span> : null}
-      </div>
+      {penName ? (
+        <div className={`relative truncate border-t border-white/10 pl-1.5 pt-2.5 text-[11px] ${theme.meta}`}>
+          {penName}
+        </div>
+      ) : (
+        <div className="h-2" aria-hidden="true" />
+      )}
     </div>
   );
 }
@@ -343,12 +344,17 @@ export function NovelShelfCard(props: {
   const statusLabel = novel.status === "published"
     ? uiI18n.t("published", { ns: "novelList" })
     : uiI18n.t("statusDraft", { ns: "novelList" });
-  const progressSummary = chapterLabel
-    ?? (progress > 0
-      ? uiI18n.t("writingProgress", { ns: "novelList", progress: uiTextValue(progress, "template") })
-      : directorHref
-        ? uiI18n.t("viewProgressInTheDirectorWorkspace", { ns: "novelList" })
-        : uiI18n.t("noManuscriptYet", { ns: "novelList" }));
+  const primaryMeta = hasGeneratedCover
+    ? [novel.genre?.name?.trim() || getFormLabel(novel), chapterLabel ?? statusLabel].join(" · ")
+    : [
+        chapterLabel
+          ?? (progress > 0
+            ? uiI18n.t("writingProgress", { ns: "novelList", progress: uiTextValue(progress, "template") })
+            : directorHref
+              ? statusLabel
+              : uiI18n.t("noManuscriptYet", { ns: "novelList" })),
+        chapterLabel || progress > 0 ? statusLabel : null,
+      ].filter(Boolean).join(" · ");
 
   return (
     <Card className="group rounded-2xl border-transparent bg-transparent shadow-none transition-colors duration-200 hover:bg-muted/35">
@@ -403,23 +409,18 @@ export function NovelShelfCard(props: {
           </Link>
 
           <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-            <span className="truncate">
-              {novel.genre?.name?.trim() || getFormLabel(novel)} · {statusLabel}
-            </span>
+            <span className="truncate">{primaryMeta}</span>
             <span className="inline-flex shrink-0 items-center gap-1">
               <Clock3 className="h-3 w-3" aria-hidden="true" />
               {formatDate(novel.updatedAt)}
             </span>
           </div>
 
-          <div className="mt-2 space-y-1.5">
-            <div className="truncate text-[11px] text-muted-foreground">{progressSummary}</div>
-            {!directorHref && progress > 0 ? (
-              <div className="h-1 overflow-hidden rounded-full bg-muted">
-                <div className="h-full rounded-full bg-primary/80 transition-[width] duration-500 ease-out" style={{ width: `${progress}%` }} />
-              </div>
-            ) : null}
-          </div>
+          {!directorHref && progress > 0 ? (
+            <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
+              <div className="h-full rounded-full bg-primary/80 transition-[width] duration-500 ease-out" style={{ width: `${progress}%` }} />
+            </div>
+          ) : null}
 
           <div className="mt-auto flex items-center gap-1 pt-2.5">
             <Button asChild size="sm" variant="secondary" className="h-8 flex-1 px-2.5 text-xs">
