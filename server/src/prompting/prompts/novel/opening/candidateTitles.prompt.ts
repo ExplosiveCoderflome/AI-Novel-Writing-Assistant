@@ -30,34 +30,42 @@ const namingRules: PromptSlotDefReplace[] = [
     key: "titles.namingApproach", label: "取名方法", kind: "replace", maxLength: 3000,
     description: "告诉 AI 从哪些人物、动作或场面里找书名。",
     default: [
-      "设想目标读者在推荐书单里头一回刷到这本连载。根据作者的偏好、题材、发布平台和本案走向，找出一个足以让他点开第一章、又能持续追下去的看点。可以是主角的特别本事、棘手买卖、一对人物的关系，或一个越想越蹊跷的谜面。",
-      "同一组尝试不同叫法。可以用圈内人熟悉的短语、人物脱口而出的话，也可以用一句直白的话亮出身份和反常处境。用故事里的人会说的词，把策划稿里的抽象概括还原成读者能想象的事。长短随题材和作者语气决定。",
+      "设想目标读者在起点、番茄、晋江或微信读书的推荐流里头一回刷到这本几十万字长篇的封面。根据题材、气质关键词、发布平台和本案走向，起出真正像「正式长篇连载书名」的名字，既有辨识度，又能勾出点击欲。",
+      "书名语感必须严格贴合题材气质：现实商战、冷峻博弈、悬疑推理、历史权谋类优先凝练有力、有格局或带行业/命运意象的书名（通常 4–10 字）；轻松脑洞、快节奏升级爽文可用明快高概念书名，但也必须读起来像封面书名，有记忆点与长期连载承载力。",
+      "严禁把以下三类低质写法当书名：1）公众号/短视频事件新闻体（如「大厂发函那天，他教村民改合同」「被退婚那天，他亮出了……」）；2）编辑大纲备忘录体或陌生主角姓名直铺（如「沈砚只给框架」「林凡只管算账」——读者刷封面时根本不认识这个陌生人名）；3）干巴巴的剧情流水账概括。",
     ].join("\n"),
   },
   {
     key: "titles.styleExamples", label: "书名风格示例", kind: "replace", maxLength: 3000,
     description: "写下你喜欢的书名和理由，让 AI 掌握你想要的语感。",
-    default: "例如，县衙刚给死者办完丧事，死者亲自上堂告状，《死者来报案》五个字就有了谜面。若写小裁缝专给妖怪改衣，第一单是给蛇妖做裤子，《我给妖怪开裁缝铺》一眼能看懂是哪门生意，也让人想看下一位客人。示例说明书名怎样带出各自的故事，另起书名时从本案取材。",
+    default: [
+      "按题材区分语感示例（仅学凝练度与书名质感，严禁照抄）：",
+      "- 现实商战 / 冷峻博弈 / 悬疑：用核心规则、筹码、行业暗线或意象反差立名，如《局外人》《灰线》《算盘与刀》《县城造物局》《账外人》，沉稳凌厉、有几十万字大局感；",
+      "- 奇幻 / 轻喜剧 / 强概念爽文：用独特身份或反常生意一针见血，如《死者来报案》《我给妖怪开裁缝铺》，一眼懂卖点且有追更空间。",
+      "另起书名时必须严格从本案的真实设定与气质取材，不得把严肃商战写成轻喜剧口水句，也不得把爽文写成晦涩散文名。",
+    ].join("\n"),
   },
   {
     key: "titles.coverCriteria", label: "首选书名标准", kind: "replace", maxLength: 3000,
     description: "告诉 AI 几个名字中优先选哪一种，以及哪些写法容易落选。",
     default: [
-      "只看书名，遮住简介、标签和取名理由，替目标读者说出他以为自己会追到什么。题材用语、人物关系、反差、悬念都能传递这个期待；未必需要把题材名写在封面。首选取那个读者一眼能懂、有兴趣点开、读了几章仍觉得贴切的名字。",
-      "把首选放到同轮另一案或另一个题材试读。若同样贴切，或只剩一句必须读完简介才听得懂的对白，回到本案最有意思的选择再拟。保留有辨识度的短名，也允许把本案最吸引人的设定直接写进书名。",
+      "把每个候选书名想象成印在正式小说封面上的大字，遮住简介和标签做「封面体检」：它像一部值得放进书架追更几十万字的正式小说名，还是像一条自媒体帖子标题或策划笔记？",
+      "凡是出现「某天他教谁做什么」的公众号新闻句、靠陌生主角姓名硬撑的大纲备注句、或只能概括前三章小事件的局促短句，一律淘汰；优先选凝练、有书名质感、能撑起整本长篇格局且与目标读者审美同频的那一个。",
+      "把首选放到同轮另一案或另一个题材试读，若同样贴切或过于空泛，则回到本案最独特、最有张力的核心意象或博弈机制重新提炼。",
     ].join("\n"),
   },
 ];
 
 const ENGLISH_NAMING_DEFAULTS: Record<string, string> = {
   "titles.namingApproach": [
-    "Imagine the target reader discovering this serialized novel for the first time in a recommendation feed. Grounded in the author's preferences, genre, and story direction, isolate one vivid hook strong enough to earn a click on Chapter 1 and sustain long-form reading: a distinctive craft or ability, a dangerous bargain, a sharp relationship dynamic, or an escalating mystery.",
-    "Explore genuinely different English title phrasings within the set—concrete phrases from the story's world, punchy high-concept hooks, or plainspoken titles that flash the protagonist's role and abnormal dilemma. Replace abstract planning jargon with imagery a reader can immediately picture.",
+    "Imagine the target reader discovering this serialized novel's cover for the first time in a recommendation feed. Grounded in the author's genre, tone keywords, and story direction, craft genuine long-form book titles that feel publishable, memorable, and click-worthy.",
+    "Match title register to the genre: grounded business drama, political intrigue, historical mystery, or literary thrillers call for crisp, evocative, authoritative titles (2–6 words) anchored in stakes, craft, or thematic imagery; high-concept progression or lighthearted fantasy can use punchier hook titles while still reading like a real book cover.",
+    "NEVER use clickbait social-media headlines (e.g., \"The Day the Corp Sued, He Taught Villagers to Rewrite Contracts\") or internal outline memos built around an unknown protagonist's name (e.g., \"Shen Yan Only Gives Frameworks\"). Readers do not know the character's name yet.",
   ].join("\n"),
-  "titles.styleExamples": "For example, if a magistrate finishes a funeral only for the dead man to walk into court and file charges, \"The Corpse Who Filed a Suit\" delivers the mystery in six words. If a young tailor sews clothes for monsters whose first client is a serpent spirit, \"Tailor to the Night Market\" signals the premise and invites the next customer. Treat examples as craft illustrations only; draw all new titles from this project.",
+  "titles.styleExamples": "Match register by genre (illustrations only; draw all new titles strictly from this project): for grounded drama or mystery, crisp authoritative titles like \"The Ledger of Rain\" or \"Terms of Leverage\" carry long-form weight; for high-concept fantasy or comedy, vivid premise titles like \"Tailor to the Night Market\" flash the hook instantly.",
   "titles.coverCriteria": [
-    "Judge each title on its own without the blurb, tags, or rationale, and ask what serial promise an English reader immediately expects. Genre imagery, character contrast, stakes, and mystery can carry that promise without naming the genre outright. Pick the cover title that reads effortlessly, invites a click, and still fits chapters later.",
-    "Test the frontrunner against the sibling candidate or another genre. If it would fit almost any generic book—or only makes sense after reading the blurb—go back to the most specific hook in this manuscript. Keep short memorable titles as well as crisp premise titles when they truly fit.",
+    "Picture each candidate printed large on a novel cover without the blurb or tags: does it read like an authentic serialized novel readers want on their shelf, or like a clickbait article headline / outline note?",
+    "Eliminate any title that reads like a news-post sentence, relies on an unfamiliar character name doing an abstract action, or only describes Chapter 1 rather than the whole book. Pick the frontrunner that is concise, evocative, unmistakably suited to the genre's register, and holds up 100 chapters later.",
   ].join("\n"),
 };
 
