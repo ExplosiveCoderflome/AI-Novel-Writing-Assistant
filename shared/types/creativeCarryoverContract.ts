@@ -126,13 +126,15 @@ export function matchesCreativeCarryoverSource(
   contract: CreativeCarryoverContract | null | undefined,
   mode: CreativeCarryoverMode | "",
   bookAnalysisId: string | null | undefined,
+  closenessMode?: CreativeCarryoverClosenessMode,
 ): boolean {
   return Boolean(
     contract
     && mode
     && bookAnalysisId?.trim()
     && contract.mode === mode
-    && contract.bookAnalysisId === bookAnalysisId.trim(),
+    && contract.bookAnalysisId === bookAnalysisId.trim()
+    && (mode !== "adaptation" || !closenessMode || resolveCreativeCarryoverCloseness(contract) === closenessMode),
   );
 }
 
@@ -140,13 +142,14 @@ export function requireAdoptedCreativeCarryoverContract(
   value: unknown,
   mode: CreativeCarryoverMode | "",
   bookAnalysisId: string | null | undefined,
+  closenessMode?: CreativeCarryoverClosenessMode,
 ): CreativeCarryoverContract | null {
   const contract = parseCreativeCarryoverContract(value);
   if (mode && !contract?.adopted) {
     throw new Error("请先生成并采用当前参考作品的创作承接方案，再创建小说。");
   }
-  if (contract?.adopted && !matchesCreativeCarryoverSource(contract, mode, bookAnalysisId)) {
-    throw new Error("已采用的创作承接方案与当前创作模式或参考拆书不一致，请返回开书页重新生成并采用。");
+  if (contract?.adopted && !matchesCreativeCarryoverSource(contract, mode, bookAnalysisId, closenessMode)) {
+    throw new Error("已采用的创作承接方案与当前创作模式、参考拆书或贴近方式不一致，请返回开书页重新生成并采用。");
   }
   if (contract?.adopted) {
     assertCreativeCarryoverFocusForMode(contract.mode, contract);

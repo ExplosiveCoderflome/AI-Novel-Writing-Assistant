@@ -15,11 +15,7 @@ import {
   type DirectorRefinementRequest,
 } from "@ai-novel/shared/types/novelDirector";
 import type { NovelCreateResourceRecommendation } from "@ai-novel/shared/types/novelResourceRecommendation";
-import {
-  formatCreativeCarryoverPromptBlock,
-  parseCreativeCarryoverContract,
-  resolveCreativeCarryoverCloseness,
-} from "@ai-novel/shared/types/creativeCarryoverContract";
+import { buildCandidateReferenceContext } from "../reference";
 import { runCandidateStructuredCall } from "./candidateStructuredCall";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
 import { novelCreateResourceRecommendationService } from "../../NovelCreateResourceRecommendationService";
@@ -121,9 +117,14 @@ export class NovelDirectorCandidateStageService {
     const latestBatch = context.batches.at(-1);
     const productionFoundation = context.productionFoundation
       ?? latestBatch?.candidates[0]?.productionFoundation;
+    const referenceContext = context.request.productionFoundationPrompt
+      ? null : await buildCandidateReferenceContext(context.request);
     const request = {
       ...context.request,
-      productionFoundationPrompt: context.request.productionFoundationPrompt || JSON.stringify(productionFoundation),
+      productionFoundationPrompt: context.request.productionFoundationPrompt || [
+        JSON.stringify(productionFoundation),
+        referenceContext?.promptBlock,
+      ].filter(Boolean).join("\n\n"),
     };
     const promptInput = {
       idea: context.idea, context: request, count: context.count, batches: context.batches,
@@ -196,22 +197,11 @@ export class NovelDirectorCandidateStageService {
 
   async generateCandidates(input: DirectorCandidatesRequest): Promise<DirectorCandidatesResponse> {
     const marketBriefPrompt = await marketRadarService.getBriefPromptBlock(input.marketBriefId);
-    const { novelReferenceService } = await import("../../NovelReferenceService.js");
-    const adoptedCarryover = parseCreativeCarryoverContract(input.creativeCarryoverContract);
-    const creativeCarryoverPrompt = adoptedCarryover?.adopted
-      ? formatCreativeCarryoverPromptBlock(adoptedCarryover)
-      : "";
-    const referenceAnalysisPrompt = await novelReferenceService.buildReferenceFromAnalysisId(
-      input.writingMode === "continuation" ? input.continuationBookAnalysisId : input.referenceBookAnalysisId,
-      "outline",
-      input.writingMode === "continuation"
-        ? input.continuationBookAnalysisSections
-        : input.referenceBookAnalysisSections,
-    );
+    const referenceContext = await buildCandidateReferenceContext(input);
     const foundation = await novelCreateResourceRecommendationService.resolveRequired({
       marketBriefPrompt,
-      referenceAnalysisPrompt: referenceAnalysisPrompt || undefined,
-      creativeCarryoverPrompt: creativeCarryoverPrompt || undefined,
+      referenceAnalysisPrompt: referenceContext.referenceAnalysisPrompt || undefined,
+      creativeCarryoverPrompt: referenceContext.creativeCarryoverPrompt || undefined,
       title: input.title,
       description: input.description || input.idea,
       targetAudience: input.targetAudience,
@@ -235,14 +225,6 @@ export class NovelDirectorCandidateStageService {
       model: input.model,
       temperature: input.temperature,
     });
-    const adaptationCloseness = resolveCreativeCarryoverCloseness(adoptedCarryover);
-    const referenceDirective = referenceAnalysisPrompt
-      ? input.writingMode === "continuation"
-        ? `续写来源约束：保留原作既有事实、角色关系、世界规则和未完线索。\n${referenceAnalysisPrompt}`
-        : adaptationCloseness === "structure_only"
-          ? `结构参考（结构借鉴）：借鉴结构机制、节奏、钩子和写法，题材与剧情可自由创新，禁止沿用原作专名、角色、世界事实和具体剧情。\n${referenceAnalysisPrompt}`
-          : `参考创作约束（同题仿写）：必须保持与原书一致的题材赛道、核心卖点与主线阶段骨架，同时替换为全新人物、世界观设定与专名，形成可独立连载的新书。\n${referenceAnalysisPrompt}`
-      : "";
     const resolvedInput: DirectorCandidatesRequest = {
       ...input,
       marketBriefPrompt,
@@ -251,8 +233,7 @@ export class NovelDirectorCandidateStageService {
       secondaryStoryModeId: foundation.secondaryStoryModeId,
       productionFoundationPrompt: [
         foundation.promptBlock,
-        creativeCarryoverPrompt,
-        referenceDirective,
+        referenceContext.promptBlock,
       ].filter(Boolean).join("\n\n"),
     };
     if (resolvedInput.workflowTaskId?.trim()) {
@@ -384,7 +365,12 @@ export class NovelDirectorCandidateStageService {
     };
   }
 
-  async patchCandidate(input: DirectorCandidatePatchRequest): Promise<DirectorCandidatePatchResponse> {
+  async patchCandidate(request: DirectorCandidatePatchRequest): Promise<DirectorCandidatePatchResponse> {
+    const referenceContext = await buildCandidateReferenceContext(request);
+    const input = { ...request, productionFoundationPrompt: [
+      request.productionFoundationPrompt,
+      referenceContext.promptBlock,
+    ].filter(Boolean).join("\n\n") };
     if (input.workflowTaskId?.trim()) {
       await new DirectorTaskStateWriter(this.workflowService).initializeTask({
         workflowTaskId: input.workflowTaskId,

@@ -114,6 +114,7 @@ export class NovelDirectorConfirmRuntime {
       expectedCarryoverMode === "continuation"
         ? resolvedInput.continuationBookAnalysisId
         : resolvedInput.referenceBookAnalysisId,
+      resolvedInput.referenceClosenessMode,
     );
     await this.deps.directorRuntime.initializeRun({
       taskId: workflowTask.id,

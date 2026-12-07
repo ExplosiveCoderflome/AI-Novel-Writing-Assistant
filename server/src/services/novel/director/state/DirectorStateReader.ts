@@ -37,6 +37,7 @@ const LAUNCH_FIELDS = [
   "model",
   "temperature",
   "creativeCarryoverContract",
+  "referenceClosenessMode",
 ] as const;
 
 const RUN_FIELDS = [
@@ -72,6 +73,7 @@ export interface DirectorTaskLaunchState {
   model?: string | null;
   temperature?: number | null;
   creativeCarryoverContract?: CreativeCarryoverContract | null;
+  referenceClosenessMode?: DirectorConfirmRequest["referenceClosenessMode"];
   legacyContext: Record<string, unknown>;
 }
 

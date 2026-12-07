@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const {
   NovelDirectorCandidateRuntime,
 } = require("../dist/services/novel/director/runtime/novelDirectorCandidateRuntime.js");
+const { buildWorkflowSeedPayload } = require("../dist/services/novel/director/runtime/novelDirectorHelpers");
+const { readDirectorTaskState, toDirectorTaskDataView } = require("../dist/services/novel/director/state/DirectorStateReader");
 
 test("candidate runtime forces explicit candidate commands past completed-step reuse", async () => {
   let capturedStepInput = null;
@@ -71,6 +73,9 @@ test("candidate runtime resumes a candidate-generation retry after the command m
     directorTaskData: {
       idea: "A young heir uses battlefield simulations to survive a family conspiracy.",
       marketBriefId: "market-brief-1",
+      referenceBookAnalysisId: "reference-1",
+      referenceBookAnalysisSections: ["plot_structure"],
+      referenceClosenessMode: "structure_only",
       provider: "custom_kkrich",
       model: "gpt-5.6-terra",
       temperature: 0.7,
@@ -84,6 +89,31 @@ test("candidate runtime resumes a candidate-generation retry after the command m
   assert.equal(resumed.length, 1);
   assert.equal(resumed[0].workflowTaskId, "task-candidate-retry");
   assert.equal(resumed[0].marketBriefId, "market-brief-1");
+  assert.equal(resumed[0].referenceBookAnalysisId, "reference-1");
+  assert.deepEqual(resumed[0].referenceBookAnalysisSections, ["plot_structure"]);
+  assert.equal(resumed[0].referenceClosenessMode, "structure_only");
   assert.equal(resumed[0].provider, "custom_kkrich");
   assert.equal(resumed[0].model, "gpt-5.6-terra");
+});
+
+test("reference selection and an adopted carryover survive persisted seed restoration", () => {
+  const contract = {
+    schemaVersion: 1, mode: "adaptation", closenessMode: "structure_only", adopted: true,
+    bookAnalysisId: "ref", documentId: "doc", documentVersionId: "version", documentVersionNumber: 1,
+    usedSectionKeys: ["plot_structure"], generatedAt: "2026-12-07T00:00:00.000Z",
+    sourceTraits: ["hooks"], bookRealization: ["new world"],
+    openingChapters: [1, 2, 3].map(chapterNumber => ({ chapterNumber, direction: "new plot" })),
+    basis: [{ sectionKey: "plot_structure", fieldKeys: [], summary: "pacing" }],
+    adaptationFocus: { hooks: ["hook"], conflictLoops: ["conflict"], payoffRhythm: ["payoff"], conversionPlan: "new setting" },
+    continuationFocus: null,
+  };
+  const seed = buildWorkflowSeedPayload({ idea: "A new story", referenceBookAnalysisId: "ref",
+    referenceBookAnalysisSections: ["plot_structure"], referenceClosenessMode: "structure_only", creativeCarryoverContract: contract });
+  const state = readDirectorTaskState({ seedPayloadJson: JSON.stringify(seed) });
+  const runtime = new NovelDirectorCandidateRuntime({});
+  const restored = runtime.buildCandidateStageBaseRequest("task", toDirectorTaskDataView(state));
+  assert.equal(restored.referenceBookAnalysisId, "ref");
+  assert.equal(restored.referenceClosenessMode, "structure_only");
+  assert.equal(restored.creativeCarryoverContract.adopted, true);
+  assert.equal(restored.creativeCarryoverContract.closenessMode, "structure_only");
 });

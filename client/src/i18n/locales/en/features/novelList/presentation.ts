@@ -72,5 +72,8 @@ export default {
   "recoveryCount_other": "{{quantity}} tasks to recover",
   "characterCount": "{{quantity}} characters",
   "characterCount_one": "{{quantity}} character",
-  "characterCount_other": "{{quantity}} characters"
+  "characterCount_other": "{{quantity}} characters",
+  "writtenChapters": "{{quantity}} chapters written",
+  "writtenChapters_one": "{{quantity}} chapter written",
+  "writtenChapters_other": "{{quantity}} chapters written"
 } as const;

@@ -50,6 +50,13 @@ function randomId(prefix: string): string {
 }
 
 export default function BookOpeningAgentPage() {
+  const [searchParams] = useSearchParams();
+  const [fallbackSessionId] = useState(() => randomId("open"));
+  const sessionId = searchParams.get("sessionId")?.trim() || fallbackSessionId;
+  return <BookOpeningSession key={sessionId} sessionId={sessionId} />;
+}
+
+function BookOpeningSession({ sessionId }: { sessionId: string }) {
   useUiTranslation("directorNext");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -61,14 +68,15 @@ export default function BookOpeningAgentPage() {
   const refClosenessFromUrl = searchParams.get("closeness") === "structure_only"
     ? "structure_only"
     : "same_genre_skeleton";
-  const [fallbackSessionId, setFallbackSessionId] = useState(() => randomId("open"));
-  const sessionId = sessionIdFromUrl || fallbackSessionId;
-
   const [draft, setDraft] = useState("");
   const [reasoningEnabled, setReasoningEnabled] = useState<boolean>(readSavedReasoningEnabled);
-  const [selectedRefAnalysisId, setSelectedRefAnalysisId] = useState<string>(refAnalysisIdFromUrl);
-  const [referenceClosenessMode, setReferenceClosenessMode] = useState<BookOpeningReferenceClosenessMode>(refClosenessFromUrl);
-  const [referenceDetached, setReferenceDetached] = useState(false);
+  const [referenceOverride, setReferenceOverride] = useState<{
+    analysisId: string;
+    closenessMode: BookOpeningReferenceClosenessMode;
+  } | undefined>(() => refAnalysisIdFromUrl
+    ? { analysisId: refAnalysisIdFromUrl, closenessMode: refClosenessFromUrl }
+    : undefined);
+  const [submittedTurnId, setSubmittedTurnId] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const followBottomRef = useRef(true);
@@ -112,29 +120,41 @@ export default function BookOpeningAgentPage() {
 
   useEffect(() => {
     if (refAnalysisIdFromUrl) {
-      setSelectedRefAnalysisId(refAnalysisIdFromUrl);
-      setReferenceClosenessMode(refClosenessFromUrl);
-      setReferenceDetached(false);
+      setReferenceOverride({ analysisId: refAnalysisIdFromUrl, closenessMode: refClosenessFromUrl });
     }
   }, [refAnalysisIdFromUrl, refClosenessFromUrl]);
 
+  const submittedTurn = turns.find(turn => turn.id === submittedTurnId);
   useEffect(() => {
-    const savedRefId = state?.brief?.referenceBookAnalysisId?.trim() || "";
-    if (savedRefId && !referenceDetached) {
-      setSelectedRefAnalysisId(savedRefId);
-      if (state?.brief?.referenceClosenessMode) {
-        setReferenceClosenessMode(state.brief.referenceClosenessMode);
-      }
+    if (!submittedTurn || submittedTurn.status === "running") return;
+    if (submittedTurn.status === "completed" && submittedTurn.payload) {
+      setReferenceOverride(undefined);
     }
-  }, [referenceDetached, state?.brief?.referenceBookAnalysisId, state?.brief?.referenceClosenessMode]);
+    setSubmittedTurnId(null);
+  }, [submittedTurn?.id, submittedTurn?.status, submittedTurn?.payload]);
 
-  const effectiveRefAnalysisId = referenceDetached ? "" : (selectedRefAnalysisId || "");
+  const effectiveRefAnalysisId = referenceOverride
+    ? referenceOverride.analysisId
+    : state?.brief?.referenceBookAnalysisId?.trim() || "";
+  const referenceClosenessMode = referenceOverride?.closenessMode
+    ?? state?.brief?.referenceClosenessMode
+    ?? "same_genre_skeleton";
   const activeReferenceAnalysis = availableAnalyses.find(item => item.id === effectiveRefAnalysisId) ?? null;
   const activeReferenceTitle = activeReferenceAnalysis?.documentTitle
     || activeReferenceAnalysis?.title
     || (effectiveRefAnalysisId && state?.brief?.referenceBookAnalysisId === effectiveRefAnalysisId
       ? state.brief.referenceBookTitle
       : "");
+  const visibleBrief = state?.brief && referenceOverride ? {
+    ...state.brief,
+    referenceBookAnalysisId: effectiveRefAnalysisId || null,
+    referenceBookTitle: activeReferenceTitle,
+    referenceClosenessMode: effectiveRefAnalysisId ? referenceClosenessMode : null,
+    referenceCarryoverSummary: state.brief.referenceBookAnalysisId === effectiveRefAnalysisId
+      && state.brief.referenceClosenessMode === referenceClosenessMode
+      ? state.brief.referenceCarryoverSummary
+      : "",
+  } : state?.brief ?? null;
 
   useEffect(() => {
     if (!feedRef.current || !followBottomRef.current) return;
@@ -158,29 +178,23 @@ export default function BookOpeningAgentPage() {
   const sendMutation = useMutation({
     mutationFn: async (requestText: string) => {
       if (!sessionIdFromUrl) {
-        const nextParams: Record<string, string> = { sessionId };
-        if (effectiveRefAnalysisId) {
-          nextParams.referenceBookAnalysisId = effectiveRefAnalysisId;
-          nextParams.closeness = referenceClosenessMode;
-        }
-        setSearchParams(nextParams, { replace: true });
+        setSearchParams({ sessionId }, { replace: true });
       }
       const response = await sendBookOpeningMessage(sessionId, {
         requestId: randomId("turn"),
         requestText,
         writingLanguage: state?.brief?.writingLanguage ?? getLocale(),
         reasoningEnabled,
-        referenceBookAnalysisId: referenceDetached
-          ? null
-          : (effectiveRefAnalysisId || undefined),
+        referenceBookAnalysisId: effectiveRefAnalysisId || null,
         referenceClosenessMode: effectiveRefAnalysisId ? referenceClosenessMode : undefined,
       });
-      if (!response.success) {
+      if (!response.success || !response.data) {
         throw new Error(response.error || uiI18n.t("bookOpeningSendFailed", { ns: "directorNext" }));
       }
       return response.data;
     },
-    onSuccess: () => {
+    onSuccess: data => {
+      setSubmittedTurnId(data.turnId);
       setDraft("");
       setErrorBanner(null);
     },
@@ -221,7 +235,8 @@ export default function BookOpeningAgentPage() {
     },
   });
 
-  const isBusy = Boolean(runningTurn) || sendMutation.isPending;
+  const isBusy = sessionQuery.isPending || Boolean(runningTurn) || sendMutation.isPending
+    || Boolean(submittedTurnId && !submittedTurn);
 
   const handleSend = (text?: string) => {
     const content = (text ?? draft).trim();
@@ -232,14 +247,7 @@ export default function BookOpeningAgentPage() {
   };
 
   const handleStartFresh = () => {
-    const nextId = randomId("open");
-    setFallbackSessionId(nextId);
-    setSelectedRefAnalysisId("");
-    setReferenceClosenessMode("same_genre_skeleton");
-    setReferenceDetached(false);
-    setSearchParams({ sessionId: nextId }, { replace: true });
-    setDraft("");
-    setErrorBanner(null);
+    setSearchParams({ sessionId: randomId("open") }, { replace: true });
   };
 
   const toggleReasoning = () => {
@@ -322,8 +330,7 @@ export default function BookOpeningAgentPage() {
                   disabled={isBusy}
                   onChange={event => {
                     const nextId = event.target.value;
-                    setSelectedRefAnalysisId(nextId);
-                    setReferenceDetached(!nextId);
+                    setReferenceOverride({ analysisId: nextId, closenessMode: referenceClosenessMode });
                   }}
                   className="h-7 max-w-[220px] rounded-md border border-input bg-background px-2 text-xs text-foreground"
                 >
@@ -348,7 +355,7 @@ export default function BookOpeningAgentPage() {
                       key={mode}
                       type="button"
                       disabled={isBusy}
-                      onClick={() => setReferenceClosenessMode(mode)}
+                      onClick={() => setReferenceOverride({ analysisId: effectiveRefAnalysisId, closenessMode: mode })}
                       className={referenceClosenessMode === mode
                         ? "rounded-full border border-primary/50 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary"
                         : "rounded-full bg-background/80 px-2.5 py-0.5 text-[11px] text-muted-foreground transition hover:text-foreground"}
@@ -362,8 +369,7 @@ export default function BookOpeningAgentPage() {
                     aria-label={uiI18n.t("bookOpeningReferenceClear", { ns: "directorNext" })}
                     title={uiI18n.t("bookOpeningReferenceClear", { ns: "directorNext" })}
                     onClick={() => {
-                      setSelectedRefAnalysisId("");
-                      setReferenceDetached(true);
+                      setReferenceOverride({ analysisId: "", closenessMode: referenceClosenessMode });
                     }}
                     className="rounded-md p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
                   >
@@ -581,7 +587,7 @@ export default function BookOpeningAgentPage() {
         </section>
 
         <BookOpeningBriefPanel
-          brief={state?.brief ?? null}
+          brief={visibleBrief}
           readyToLaunch={Boolean(state?.readyToLaunch)}
           missingNotes={state?.missingNotes ?? []}
           launchedNovelId={state?.launchedNovelId ?? null}
@@ -592,6 +598,7 @@ export default function BookOpeningAgentPage() {
             if (!requireCreationSetup()) return;
             launchMutation.mutate({
               ...overrides,
+              referenceBookAnalysisId: effectiveRefAnalysisId || null,
               referenceClosenessMode: effectiveRefAnalysisId ? referenceClosenessMode : undefined,
             });
           }}

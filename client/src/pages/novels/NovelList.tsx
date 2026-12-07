@@ -256,7 +256,11 @@ export default function NovelList() {
   const continueNovels = useMemo(
     () => novels.filter((novel) => {
       const task = getNovelWorkflowTask(novel);
-      return task?.status === "running" || task?.status === "waiting_approval";
+      return task?.status === "running"
+        || task?.status === "queued"
+        || task?.status === "waiting_approval"
+        || task?.status === "failed"
+        || Boolean(task?.pendingManualRecovery);
     }).slice(0, 3),
     [novels],
   );
@@ -327,6 +331,10 @@ export default function NovelList() {
         onStatusChange={setStatus}
         onWritingModeChange={setWritingMode}
         view={view}
+        onViewChange={handleViewChange}
+        totalNovels={totalNovels}
+        recoveryCandidateCount={recoveryCandidateCount}
+        onOpenRecovery={openRecoveryDialog}
         search={searchInput}
         onSearchChange={setSearchInput}
         narrativeForm={narrativeForm}
@@ -336,7 +344,7 @@ export default function NovelList() {
       />
 
       {novelListQuery.isPending ? (
-        <NovelListSkeleton />
+        <NovelListSkeleton view={view} />
       ) : novelListQuery.isError ? (
         <Card>
           <CardHeader>
@@ -361,11 +369,13 @@ export default function NovelList() {
       ) : (
         <>
           {view === "shelf" ? (
-            <div className="space-y-7">
+            <div className="space-y-6">
               {continueNovels.length > 0 ? (
                 <section className="space-y-3">
-                  <h2 className="text-lg font-semibold">{uiI18n.t("continueWriting", {ns: "novelList"})}</h2>
-                  <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-base font-semibold tracking-tight">{uiI18n.t("continueWriting", { ns: "novelList" })}</h2>
+                  </div>
+                  <div className="grid w-full grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
                     {continueNovels.map((novel) => (
                       <NovelContinueCard key={`continue-${novel.id}`} novel={novel} onManageCover={demo ? undefined : setCoverNovelId} onDownload={setExportNovel} onDelete={handleDelete} />
                     ))}
@@ -373,8 +383,8 @@ export default function NovelList() {
                 </section>
               ) : null}
               <section className="space-y-3">
-                <h2 className="text-lg font-semibold">{uiI18n.t("myWorks", {ns: "novelList"})}</h2>
-                <div className="grid w-full grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-4">
+                <h2 className="text-base font-semibold tracking-tight">{uiI18n.t("myWorks", { ns: "novelList" })}</h2>
+                <div className="grid w-full grid-cols-[repeat(auto-fill,minmax(192px,1fr))] gap-5">
                   {novels.filter((novel) => !continueNovels.some((item) => item.id === novel.id)).map((novel) => (
                     <NovelShelfCard key={novel.id} novel={novel} onManageCover={demo ? undefined : setCoverNovelId} onDownload={setExportNovel} onDelete={handleDelete} />
                   ))}

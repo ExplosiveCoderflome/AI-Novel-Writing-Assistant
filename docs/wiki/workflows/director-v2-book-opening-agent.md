@@ -17,22 +17,26 @@
 - **防重复立项**：成功立项后，`launchedNovelId` 与 `launchedTitle` 会写回最新已完成轮次的 `resultPayloadJson`；若再次触发同一会话的 `launch`，直接返回已创建小说路由 `/lab/director/:novelId`。
 - **Prompt 契约**：`novel.director.book_opening_agent@v1` 必须保持纯 JSON-Schema 可序列化（可选字段统一 `.nullable().optional()`，禁止 `z.preprocess`），配置 `repairPolicy` 防止结构化修复清空 `brief` 或 `quickReplies`，并在 `promptAssetLoaderEntries.ts` 注册。
 - **可选参考拆书仿写模式（Opt-in）**：
-  - 正常原创开书时不携带 `referenceBookAnalysisId`，Prompt 渲染、资源推荐与 V2 `launchInput.storyInput` 与纯原创链路完全一致，零侵入。
+  - 正常原创开书不绑定参考拆书；前端可以显式传 `referenceBookAnalysisId: null`。服务端清空参考元数据，纯原创 Prompt 不注入参考材料。
   - 当挂载已成功的 `BookAnalysis` 时，支持两种结构化贴近方式：`same_genre_skeleton`（同题仿写，默认：锁定同题材赛道与主线阶段骨架，替换人物、世界观与专名）与 `structure_only`（结构借鉴：只学习节奏、钩子与写法）。
   - `referenceBookAnalysisId` 与 `referenceBookTitle` 必须由服务端从已成功的 `BookAnalysis` 记录核验后写入，禁止信任模型编造 ID；用户取消挂载时显式传 `null` 清空参考状态。
-  - 无论是表单向导已采纳的 `creativeCarryoverContractJson`，还是对话开书挂载的 `referenceBookAnalysisId`，都会经由 `NovelReferenceService.buildV2OpeningReferenceBlock` 注入 `launchNewDirectorBook` 的 `storyInput`（以及资源推荐与候选方向生成），确保题材继承与大纲骨架贯穿 V2 规划阶段。
+  - 发消息与立项复用 `reference.ts` 的解析边界：字段缺省沿用已保存选择，`null` 或空值解除绑定；显式选择不存在或未完成的拆书时拒绝请求，不能静默沿用旧作品。解绑或切换作品、贴近方式后清空旧承接说明，防止旧参考计划污染新输入。
+  - 前端按会话 ID 隔离组件状态。未提交的参考选择优先于服务器旧方案；消息请求与立项请求必须传递同一选择。只有本页提交的新轮次成功完成后，才交回已保存方案作为选择来源，以接收 AI 对贴近方式的结构化调整。历史切换不能继承前一会话的选择或解绑标记。
+  - V2 对话开书直接立项，参考选择保存在会话方案，并通过 `NovelReferenceService.buildV2OpeningReferenceBlock` 固定进运行的 `launchInput.storyInput`；不能从小说缺少独立模式字段推断为同题仿写。表单向导则同时传递已采用承接方案与参考方式。
+  - 旧候选流程的 HTTP 输入、任务快照和恢复请求必须完整传递参考 ID、小节、贴近方式与已采用方案；资源推荐、首次生成、换一轮和定向修正使用 `director/reference` 的统一上下文。`structure_only` 不施加原书题材锁定；切换方式后不能采用其他方式的旧承接方案。
 
 ## Failure Modes
 
 - **Schema 无法被 `toJSONSchema` 序列化**：会破坏结构化修复链路；单测 `bookOpeningAgent.test.js` 已锁定 `toJSONSchema(bookOpeningAgentOutputSchema)`。
 - **模型编造题材或推进模式 ID**：若直接透传给 `createNovel` 会触发外键错误；`mergeBookOpeningBrief` 会将不在目录中的 ID 置空，同时保留自然语言名称供开书描述使用。
 - **方案尚缺核心字段时误触开书**：前后端双端校验 `workingTitle` 与 `logline` 非空后才允许启动立项。
+- **参考条与立项结果不一致**：先比较发送与立项请求中的显式参考字段，再检查已保存会话和 `reference.ts` 的解析结果；不要通过清空历史对话或重置数据库掩盖状态问题。
 
 ## Related Modules
 
 - 共享契约：`shared/types/director/bookOpeningAgent.ts`
 - Prompt 资产：`server/src/prompting/prompts/novel/director/bookOpeningAgent.prompt.ts`
-- 后端模块：`server/src/app/director/bookOpeningAgent/`（`brief.ts`、`launch.ts`、`service.ts`、`router.ts`、`index.ts`）
+- 后端模块：`server/src/app/director/bookOpeningAgent/`（`brief.ts`、`reference.ts`、`launch.ts`、`service.ts`、`router.ts`、`index.ts`）
 - V2 立项适配器：`server/src/app/director/newBook.ts`
 - 前端页面：`client/src/pages/directorNext/openingAgent/`（`BookOpeningAgentPage.tsx`、`BookOpeningBriefPanel.tsx`）
 - 入口链接：`client/src/pages/novels/autoDirector/StageIdea.tsx`、`client/src/pages/home/components/HomeNextActionPanel.tsx`

@@ -10,6 +10,7 @@ import type {
 import { AppError } from "../../../middleware/errorHandler";
 import { launchNewDirectorBook } from "../newBook";
 import { isOpeningBriefLaunchable } from "./brief";
+import { resolveOpeningReferenceBrief } from "./reference";
 
 export function buildOpeningConfirmRequest(input: {
   sessionId: string;
@@ -139,9 +140,10 @@ export async function launchBookFromOpeningSession(input: {
     throw new AppError("开书方案还不够完整，请先和 AI 确认书名与故事核心后再开书。", 400);
   }
 
+  const { brief: referenceBrief } = await resolveOpeningReferenceBrief(latestPayload.brief, overrides ?? {});
   const confirmRequest = buildOpeningConfirmRequest({
     sessionId,
-    brief: latestPayload.brief,
+    brief: referenceBrief,
     conversationSummary,
     overrides,
   });
@@ -150,7 +152,7 @@ export async function launchBookFromOpeningSession(input: {
   const updatedPayload: BookOpeningTurnPayload = {
     ...latestPayload,
     brief: {
-      ...latestPayload.brief,
+      ...referenceBrief,
       workingTitle: confirmRequest.title ?? latestPayload.brief.workingTitle,
       estimatedChapterCount: confirmRequest.estimatedChapterCount ?? latestPayload.brief.estimatedChapterCount,
       writingLanguage: confirmRequest.writingLanguage ?? latestPayload.brief.writingLanguage,

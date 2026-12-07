@@ -214,6 +214,7 @@ function AutoDirectorCreatePage() {
     carryoverContract,
     resolvedCarryoverMode,
     resolvedCarryoverAnalysisId,
+    resolvedCarryoverMode === "adaptation" ? adaptationCloseness : undefined,
   ) ? carryoverContract : null;
   const handleCreativeCarryoverContractChange = useCallback((contract: CreativeCarryoverContract | null) => {
     setCarryoverContract(contract);
@@ -703,6 +704,7 @@ function AutoDirectorCreatePage() {
       carryoverPanelState.contract,
       resolvedCarryoverMode,
       resolvedCarryoverAnalysisId,
+      resolvedCarryoverMode === "adaptation" ? adaptationCloseness : undefined,
     );
   const visibleCarryoverPanelState: CreativeCarryoverPanelState =
     !panelBelongsToCurrentSource || !readyPanelHasCurrentContract || carryoverPanelState.kind === "idle"

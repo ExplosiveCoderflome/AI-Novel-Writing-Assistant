@@ -22,15 +22,16 @@ import { bookOpeningAgentPrompt } from "../../../prompting/prompts/novel/directo
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
 import { novelReferenceService } from "../../../services/novel/NovelReferenceService";
 import {
+  createEmptyOpeningBrief,
   isOpeningBriefLaunchable,
   loadOpeningCatalog,
   mergeBookOpeningBrief,
   parseOpeningTurnPayload,
   renderCurrentBriefText,
   renderOpeningCatalogText,
-  type OpeningReferenceBinding,
 } from "./brief";
 import { launchBookFromOpeningSession } from "./launch";
+import { resolveOpeningReferenceBrief } from "./reference";
 
 const SCOPE_PREFIX = '["director-book-opening",';
 
@@ -174,40 +175,26 @@ export class BookOpeningAgentService {
     }
 
     const writingLanguage: WritingLanguage = input.writingLanguage ?? previousBrief?.writingLanguage ?? "zh-CN";
-    const resolvedReferenceAnalysisId = input.referenceBookAnalysisId !== undefined
-      ? (input.referenceBookAnalysisId?.trim() || null)
-      : (previousBrief?.referenceBookAnalysisId?.trim() || null);
-    const resolvedClosenessMode = input.referenceClosenessMode
-      ?? previousBrief?.referenceClosenessMode
-      ?? "same_genre_skeleton";
-
-    const explicitDetachReference = input.referenceBookAnalysisId === null || input.referenceBookAnalysisId === "";
-    let referenceBinding: OpeningReferenceBinding | null | undefined = explicitDetachReference ? null : undefined;
+    const { brief: referenceBrief, binding: referenceBinding } = await resolveOpeningReferenceBrief(
+      previousBrief ?? createEmptyOpeningBrief(writingLanguage),
+      input,
+    );
     let referenceContextText = "";
-    if (resolvedReferenceAnalysisId) {
-      const [meta, refText] = await Promise.all([
-        novelReferenceService.getAnalysisSummaryMeta(resolvedReferenceAnalysisId),
-        novelReferenceService.buildFramingReferenceFromAnalysisId(resolvedReferenceAnalysisId, "adaptation"),
-      ]);
-      if (meta) {
-        referenceBinding = {
-          analysisId: meta.id,
-          title: meta.documentTitle || meta.title,
-          closenessMode: resolvedClosenessMode,
-        };
-        const closenessLine = writingLanguage === "en"
-          ? (resolvedClosenessMode === "structure_only"
-            ? "Closeness mode: structure_only (learn structure, hooks, and pacing; genre and plot may diverge freely)."
-            : "Closeness mode: same_genre_skeleton (match the reference book's genre track, selling points, and mainline skeleton while replacing characters, setting, and proper nouns).")
-          : (resolvedClosenessMode === "structure_only"
-            ? "当前贴近方式：structure_only（结构借鉴——学习节奏、钩子机制与叙事写法，题材和剧情可自由发挥）。"
-            : "当前贴近方式：same_genre_skeleton（同题仿写——保持同题材赛道、核心卖点与主线阶段骨架，替换为全新人物、世界观与专名）。");
-        referenceContextText = [
-          `${writingLanguage === "en" ? "Reference Book" : "参考作品"}：${referenceBinding.title}`,
-          closenessLine,
-          refText ? `\n${refText}` : "",
-        ].filter(Boolean).join("\n");
-      }
+    if (referenceBinding) {
+      const refText = await novelReferenceService.buildFramingReferenceFromAnalysisId(referenceBinding.analysisId, "adaptation");
+      const resolvedClosenessMode = referenceBinding.closenessMode;
+      const closenessLine = writingLanguage === "en"
+        ? (resolvedClosenessMode === "structure_only"
+          ? "Closeness mode: structure_only (learn structure, hooks, and pacing; genre and plot may diverge freely)."
+          : "Closeness mode: same_genre_skeleton (match the reference book's genre track, selling points, and mainline skeleton while replacing characters, setting, and proper nouns).")
+        : (resolvedClosenessMode === "structure_only"
+          ? "当前贴近方式：structure_only（结构借鉴——学习节奏、钩子机制与叙事写法，题材和剧情可自由发挥）。"
+          : "当前贴近方式：same_genre_skeleton（同题仿写——保持同题材赛道、核心卖点与主线阶段骨架，替换为全新人物、世界观与专名）。");
+      referenceContextText = [
+        `${writingLanguage === "en" ? "Reference Book" : "参考作品"}：${referenceBinding.title}`,
+        closenessLine,
+        refText ? `\n${refText}` : "",
+      ].filter(Boolean).join("\n");
     }
 
     const contextVersion = artifactContentHash([
@@ -240,7 +227,7 @@ export class BookOpeningAgentService {
           replyText: item.assistant ?? null,
         }));
         const catalogText = renderOpeningCatalogText(catalog, writingLanguage);
-        const currentBriefText = renderCurrentBriefText(previousBrief, writingLanguage);
+        const currentBriefText = renderCurrentBriefText(previousBrief ? referenceBrief : null, writingLanguage);
 
         const rawOutput = await agentReplyLive.during(input.requestId, progressLabel, true, itemKey =>
           runWithLlmUsageTracking({ stage: "book_opening_agent" }, async () => {
@@ -274,7 +261,7 @@ export class BookOpeningAgentService {
         );
 
         const mergedBrief = mergeBookOpeningBrief(
-          previousBrief,
+          referenceBrief,
           rawOutput.brief,
           catalog,
           writingLanguage,

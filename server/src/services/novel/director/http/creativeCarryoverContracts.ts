@@ -11,7 +11,7 @@ import { llmProviderSchema } from "../../../../llm/providerSchema";
 import {
   creativeCarryoverContractService,
   type CreativeCarryoverGenerateResult,
-} from "../reference/CreativeCarryoverContractService";
+} from "../reference";
 
 const router = Router();
 

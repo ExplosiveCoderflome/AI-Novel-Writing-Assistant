@@ -92,6 +92,7 @@ export interface DirectorWorkflowSeedPayload extends Record<string, unknown> {
     completedAt: string;
   } | null;
   creativeCarryoverContract?: CreativeCarryoverContract | null;
+  referenceClosenessMode?: DirectorProjectContextInput["referenceClosenessMode"];
 }
 
 export interface CandidateGenerationContext {
@@ -542,6 +543,7 @@ export function buildWorkflowSeedPayload(
     continuationBookAnalysisSections: input.continuationBookAnalysisSections ?? [],
     referenceBookAnalysisId: input.referenceBookAnalysisId ?? "",
     referenceBookAnalysisSections: input.referenceBookAnalysisSections ?? [],
+    referenceClosenessMode: input.referenceClosenessMode,
   };
   const autoApproval = Object.prototype.hasOwnProperty.call(input, "autoApproval")
     ? normalizeDirectorAutoApprovalConfig(input.autoApproval)
@@ -594,6 +596,18 @@ export function buildWorkflowSeedPayload(
     userPreferredVolumeCount: basicForm.userPreferredVolumeCount,
     completionProfile,
     idea: input.idea.trim(),
+    ...(input.referenceBookAnalysisId ? {
+      referenceBookAnalysisId: input.referenceBookAnalysisId,
+      referenceBookAnalysisSections: input.referenceBookAnalysisSections,
+      referenceClosenessMode: input.referenceClosenessMode,
+    } : {}),
+    ...(input.continuationBookAnalysisId ? {
+      continuationBookAnalysisId: input.continuationBookAnalysisId,
+      continuationBookAnalysisSections: input.continuationBookAnalysisSections,
+    } : {}),
+    ...(input.creativeCarryoverContract !== undefined
+      ? { creativeCarryoverContract: input.creativeCarryoverContract }
+      : {}),
     basicForm,
     ...extra,
   };

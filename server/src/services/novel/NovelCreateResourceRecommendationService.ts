@@ -193,7 +193,7 @@ function buildUserIntentSummary(
       ? `参考作品创作承接合同（若当前为同题仿写或续写，题材基底与主推进模式必须优先贴合参考作品赛道，不可漂移到无关题材）：\n${truncateText(input.creativeCarryoverPrompt, 1600)}`
       : "",
     input.referenceAnalysisPrompt?.trim()
-      ? `参考作品拆书摘录（用于匹配一致的题材基底与推进模式）：\n${truncateText(input.referenceAnalysisPrompt, 1600)}`
+      ? `参考作品拆书摘录与采用方式：\n${truncateText(input.referenceAnalysisPrompt, 1600)}`
       : "",
     currentSelectionSummary ? `当前手动选择：\n${currentSelectionSummary}` : "",
   ].filter(Boolean).join("\n");

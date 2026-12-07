@@ -105,6 +105,7 @@ export function buildAutoDirectorRequestPayload(
       ? basicForm.referenceBookAnalysisSections
       : undefined,
     creativeCarryoverContract: options?.creativeCarryoverContract ?? undefined,
+    referenceClosenessMode: options?.creativeCarryoverContract?.closenessMode,
     provider: llm.provider,
     model: llm.model,
     temperature: llm.temperature,
