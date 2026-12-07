@@ -14,7 +14,7 @@ keywords:
   - "AI-Novel-Writing-Assistant"
 ---
 
-<div className="bn-boot" data-bn-boot="ink" aria-hidden="true" />
+<div className="bn-boot" data-bn-boot="paper" aria-hidden="true" />
 
 <section className="not-prose inn-front" aria-labelledby="inn-title">
   <div className="inn-art inn-ink-art" aria-hidden="true">
@@ -1541,7 +1541,7 @@ export const bnFreeFixed = (start) => {
 export const BnHome = ({ children }) => {
   const wrapRef = useRef(null);
   const busy = useRef(false);
-  const [layers, setLayers] = useState([{ id: 0, theme: "ink" }]);
+  const [layers, setLayers] = useState([{ id: 0, theme: "paper" }]);
   const [fx, setFx] = useState(null);
   const xzSeen = useRef(false);
   const current = layers[layers.length - 1].theme;

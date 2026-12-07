@@ -97,10 +97,10 @@ html:is([data-current-path="/"], [data-current-path="/index"], [data-current-pat
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-/* 中文首页：墨夜底色 */
-html:is([data-current-path="/"], [data-current-path="/index"], :has(.bn-boot[data-bn-boot="ink"])):not(:has(.bnh[data-bn-theme])),
-html:is([data-current-path="/"], [data-current-path="/index"], :has(.bn-boot[data-bn-boot="ink"])):not(:has(.bnh[data-bn-theme])) body {
-  background-color: #05080a !important;
+/* 中文首页：默认水墨宣纸底色 */
+html:is([data-current-path="/"], [data-current-path="/index"], :has(.bn-boot[data-bn-boot="paper"])):not(:has(.bnh[data-bn-theme])),
+html:is([data-current-path="/"], [data-current-path="/index"], :has(.bn-boot[data-bn-boot="paper"])):not(:has(.bnh[data-bn-theme])) body {
+  background-color: #f3ede1 !important;
 }
 /* 英文首页：Arcane 底色 */
 html:is([data-current-path="/en"], [data-current-path="/en/"], [data-current-path="/en/index"], :has(.bn-boot[data-bn-boot="arcane"])):not(:has(.bnh[data-bn-theme])),
