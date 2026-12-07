@@ -98,7 +98,7 @@ function getProgress(novel: NovelListItem): number {
 }
 
 function getChapterCountLabel(novel: NovelListItem): string | null {
-  const chapters = novel._count?.chapters ?? 0;
+  const chapters = novel.bookProgress?.writtenChapters ?? 0;
   if (chapters <= 0) return null;
   return uiI18n.t("presentation.writtenChapters", {
     ns: "novelList",
@@ -345,7 +345,7 @@ export function NovelShelfCard(props: {
     ? uiI18n.t("published", { ns: "novelList" })
     : uiI18n.t("statusDraft", { ns: "novelList" });
   const primaryMeta = hasGeneratedCover
-    ? [novel.genre?.name?.trim() || getFormLabel(novel), chapterLabel ?? statusLabel].join(" · ")
+    ? [novel.genre?.name?.trim() || getFormLabel(novel), chapterLabel, statusLabel].filter(Boolean).join(" · ")
     : [
         chapterLabel
           ?? (progress > 0
