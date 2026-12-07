@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { WRITING_LANGUAGES } from "../novel.js";
+import { CREATIVE_CARRYOVER_CLOSENESS_MODES } from "../creativeCarryoverContract.js";
+
+export const BOOK_OPENING_REFERENCE_CLOSENESS_MODES = CREATIVE_CARRYOVER_CLOSENESS_MODES;
+export type BookOpeningReferenceClosenessMode = typeof BOOK_OPENING_REFERENCE_CLOSENESS_MODES[number];
 
 export const BOOK_OPENING_WORLD_MODES = ["auto_generate", "skip"] as const;
 export type BookOpeningWorldMode = typeof BOOK_OPENING_WORLD_MODES[number];
@@ -33,6 +37,10 @@ export const bookOpeningBriefSchema = z.object({
   primaryStoryModeName: z.string().trim().max(120).default(""),
   worldSetupMode: z.enum(BOOK_OPENING_WORLD_MODES).default("auto_generate"),
   runMode: z.enum(BOOK_OPENING_RUN_MODES).default("stage_review"),
+  referenceBookAnalysisId: z.string().trim().max(160).nullable().optional(),
+  referenceBookTitle: z.string().trim().max(200).default(""),
+  referenceClosenessMode: z.enum(BOOK_OPENING_REFERENCE_CLOSENESS_MODES).nullable().optional(),
+  referenceCarryoverSummary: z.string().trim().max(1200).default(""),
 });
 
 export type BookOpeningBrief = z.infer<typeof bookOpeningBriefSchema>;
@@ -66,6 +74,7 @@ export const bookOpeningSessionSummarySchema = z.object({
   turnCount: z.number().int().nonnegative(),
   readyToLaunch: z.boolean(),
   launchedNovelId: z.string().nullable(),
+  referenceBookTitle: z.string().nullable().optional(),
   updatedAt: z.string(),
 });
 
@@ -91,6 +100,8 @@ export const sendBookOpeningMessageSchema = z.object({
   provider: z.string().trim().min(1).max(80).optional(),
   model: z.string().trim().min(1).max(160).optional(),
   reasoningEnabled: z.boolean().optional(),
+  referenceBookAnalysisId: z.string().trim().max(160).nullable().optional(),
+  referenceClosenessMode: z.enum(BOOK_OPENING_REFERENCE_CLOSENESS_MODES).nullable().optional(),
 });
 
 export type SendBookOpeningMessageInput = z.infer<typeof sendBookOpeningMessageSchema>;
@@ -101,6 +112,8 @@ export const launchBookOpeningSchema = z.object({
   writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   worldSetupMode: z.enum(BOOK_OPENING_WORLD_MODES).optional(),
   runMode: z.enum(BOOK_OPENING_RUN_MODES).optional(),
+  referenceBookAnalysisId: z.string().trim().max(160).nullable().optional(),
+  referenceClosenessMode: z.enum(BOOK_OPENING_REFERENCE_CLOSENESS_MODES).optional(),
   provider: z.string().trim().min(1).max(80).optional(),
   model: z.string().trim().min(1).max(160).optional(),
 });

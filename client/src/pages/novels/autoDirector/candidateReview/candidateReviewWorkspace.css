@@ -2,17 +2,23 @@
   container: opening-workspace / inline-size;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 0;
+  height: calc(100dvh - 6rem);
+  min-height: 480px;
+  overflow: hidden;
 }
-.candidate-workspace-columns { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr); }
-.candidate-reading, .candidate-inspector { min-height: 0; }
-.candidate-reading { overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
-.candidate-inspector { container-type: inline-size; display: flex; flex-direction: column; }
-.candidate-inspector .agent-conversation { flex: 1; }
+@media (min-width: 768px) {
+  .candidate-workspace {
+    height: calc(100dvh - 7rem);
+  }
+}
+.candidate-workspace-columns { display: grid; flex: 1; height: 100%; min-height: 0; overflow: hidden; grid-template-columns: minmax(0, 1fr); }
+.candidate-reading, .candidate-inspector { height: 100%; min-height: 0; }
+.candidate-reading { overflow-y: auto; padding-inline-end: .5rem; scrollbar-gutter: stable; scrollbar-width: thin; }
+.candidate-inspector { container-type: inline-size; display: flex; flex-direction: column; overflow: hidden; }
+.candidate-inspector .agent-conversation { flex: 1; height: 100%; min-height: 0; overflow: hidden; }
 .candidate-inspector .agent-heading > div { flex: 1; min-width: 0; }
 .candidate-inspector .agent-mark, .candidate-inspector .agent-refresh { flex-shrink: 0; }
-.candidate-inspector .agent-feed { overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
+.candidate-inspector .agent-feed { overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; }
 .candidate-context-select { display: block; width: 100%; margin-top: .35rem; padding: .35rem .5rem; border: 1px solid hsl(var(--input)); border-radius: .4rem; font-size: .875rem; color: hsl(var(--foreground)); background: hsl(var(--background)); text-overflow: ellipsis; }
 .candidate-context-select:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .candidate-inspector .agent-welcome { padding-block: .5rem 1rem; }
@@ -27,6 +33,7 @@
 @container opening-workspace (min-width: 46rem) {
   .candidate-pane-switch { display: none; }
   .candidate-workspace-columns { --show-dividers: block; grid-template-columns: var(--workspace-tracks); column-gap: var(--workspace-gap); }
+  .candidate-inspector { border-inline-start: 1px solid hsl(var(--border) / .55); }
 }
 .candidate-batches { container: candidate-list / inline-size; overflow-wrap: anywhere; }
 .candidate-round, .candidate-manuscript { max-width: 54rem; }
@@ -45,7 +52,8 @@
 }
 .candidate-comparison > article:nth-child(even) { --pigment: #896c92; }
 .candidate-manuscript > header {
-  padding: clamp(1rem, 2.4cqi, 2rem) var(--inset);
+  padding: clamp(.875rem, 1.8cqi, 1.35rem) var(--inset);
+  border-radius: .85rem;
   background: color-mix(in srgb, var(--pigment) 8%, hsl(var(--background)));
 }
 .candidate-byline { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .75rem; }
@@ -54,12 +62,16 @@
 .candidate-book-title {
   width: fit-content;
   max-width: 100%;
-  margin-block: .75rem 1rem;
-  font: 600 clamp(2rem, 4.2cqi, 3rem)/1.28 "Songti SC", "Noto Serif CJK SC", SimSun, ui-serif, serif;
+  margin-block: .5rem .75rem;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: clamp(1.25rem, 2cqi, 1.625rem);
+  line-height: 1.35;
+  letter-spacing: -.015em;
   text-wrap: balance;
 }
-.candidate-lead dt { margin-block-end: .35rem; font-size: .8125rem; font-weight: 600; color: var(--ink); }
-.candidate-lead dd { max-width: 36em; font-size: clamp(1rem, 1.6cqi, 1.1875rem); line-height: 1.7; font-weight: 550; white-space: pre-line; }
+.candidate-lead dt { margin-block-end: .3rem; font-size: .8125rem; font-weight: 600; color: var(--ink); }
+.candidate-lead dd { max-width: 36em; font-size: clamp(.9375rem, 1.3cqi, 1.03125rem); line-height: 1.65; font-weight: 500; white-space: pre-line; }
 .candidate-discussing { display: inline-flex; align-items: center; gap: .3rem; color: var(--ink); font-size: .75rem; }
 .candidate-workspace[data-next-round] .candidate-discussing { display: none; }
 .candidate-keywords {

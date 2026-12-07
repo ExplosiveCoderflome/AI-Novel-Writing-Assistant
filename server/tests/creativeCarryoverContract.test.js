@@ -148,6 +148,10 @@ test("carryover contract belongs only to its selected mode and analysis", () => 
   });
 
   assert.equal(matchesCreativeCarryoverSource(contract, "adaptation", "analysis-1"), true);
+  assert.equal(matchesCreativeCarryoverSource(contract, "adaptation", "analysis-1", "same_genre_skeleton"), true);
+  assert.equal(matchesCreativeCarryoverSource(contract, "adaptation", "analysis-1", "structure_only"), false);
+  assert.equal(matchesCreativeCarryoverSource({ ...contract, closenessMode: "structure_only" }, "adaptation", "analysis-1", "structure_only"), true);
+  assert.throws(() => requireAdoptedCreativeCarryoverContract(contract, "adaptation", "analysis-1", "structure_only"), /贴近方式不一致/);
   assert.equal(matchesCreativeCarryoverSource(contract, "continuation", "analysis-1"), false);
   assert.equal(matchesCreativeCarryoverSource(contract, "adaptation", "analysis-2"), false);
   assert.equal(matchesCreativeCarryoverSource(contract, "", ""), false);

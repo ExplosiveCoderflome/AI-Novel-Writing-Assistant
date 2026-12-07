@@ -24,6 +24,8 @@ import { buildBookFramingSummary } from "./bookFraming";
 interface RecommendNovelCreateResourcesInput {
   writingLanguage?: WritingLanguage;
   marketBriefPrompt?: string;
+  referenceAnalysisPrompt?: string;
+  creativeCarryoverPrompt?: string;
   title?: string;
   description?: string;
   targetAudience?: string;
@@ -187,6 +189,12 @@ function buildUserIntentSummary(
     input.powerSystemPreference ? `战力体系偏好：${input.powerSystemPreference}` : "",
     input.styleTone?.trim() ? `文风关键词：${input.styleTone.trim()}` : "",
     bookFramingSummary ? `书级 framing：\n${bookFramingSummary}` : "",
+    input.creativeCarryoverPrompt?.trim()
+      ? `参考作品创作承接合同（若当前为同题仿写或续写，题材基底与主推进模式必须优先贴合参考作品赛道，不可漂移到无关题材）：\n${truncateText(input.creativeCarryoverPrompt, 1600)}`
+      : "",
+    input.referenceAnalysisPrompt?.trim()
+      ? `参考作品拆书摘录与采用方式：\n${truncateText(input.referenceAnalysisPrompt, 1600)}`
+      : "",
     currentSelectionSummary ? `当前手动选择：\n${currentSelectionSummary}` : "",
   ].filter(Boolean).join("\n");
 }

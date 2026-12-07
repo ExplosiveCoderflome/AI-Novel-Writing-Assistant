@@ -8,6 +8,7 @@ import {AppError} from "../../middleware/errorHandler";
 import {StyleBindingService} from "../../services/styleEngine/StyleBindingService";
 import {assertNovelDirectorVersion} from "../../modules/novel/director-routing";
 import {normalizeDirectorTargetChapterCount} from "../../services/novel/director/runtime/novelDirectorHelpers";
+import {novelReferenceService} from "../../services/novel/NovelReferenceService";
 
 /** New-book handoff is an entry adapter; it creates no legacy director task. */
 export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourceTaskId: string, source: "creation_studio" | "original_opening" = "creation_studio") {
@@ -42,8 +43,21 @@ export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourc
   const end = input.autoExecutionPlan?.endOrder ?? (input.runMode === "full_book_autopilot" ? chapterCount : undefined);
   const executionRange = source === "original_opening" && ["full_book_autopilot","auto_to_execution"].includes(input.runMode ?? "") && end
     ? {from:input.autoExecutionPlan?.startOrder ?? 1,to:end} : undefined;
+  const baseStoryInput = source === "original_opening"
+    ? `${input.idea}\n\n已选定的开书方向：\n${JSON.stringify(input.candidate)}`
+    : input.idea;
+  const referenceBlock = await novelReferenceService.buildV2OpeningReferenceBlock({
+    writingMode: input.writingMode,
+    referenceBookAnalysisId: input.referenceBookAnalysisId,
+    referenceBookAnalysisSections: input.referenceBookAnalysisSections,
+    continuationBookAnalysisId: input.continuationBookAnalysisId,
+    continuationBookAnalysisSections: input.continuationBookAnalysisSections,
+    adoptedCarryover,
+    closenessMode: input.referenceClosenessMode ?? null,
+  });
+  const storyInput = referenceBlock ? `${baseStoryInput}\n\n${referenceBlock}` : baseStoryInput;
   const result = await getDirectorProductionServices().http.commandService.execute({type:"open_run",novelId:novel.id,driver:source === "original_opening" && input.runMode !== "stage_review" ? "auto" : "assisted",stepIdsInScope:null,
-    idempotencyKey:`${source === "creation_studio" ? "creation-studio" : source}:${sourceTaskId}:director`,launchInput:{storyInput:source === "original_opening" ? `${input.idea}\n\n已选定的开书方向：\n${JSON.stringify(input.candidate)}` : input.idea,estimatedChapterCount:chapterCount,userPreferredVolumeCount:input.userPreferredVolumeCount,
+    idempotencyKey:`${source === "creation_studio" ? "creation-studio" : source}:${sourceTaskId}:director`,launchInput:{storyInput,estimatedChapterCount:chapterCount,userPreferredVolumeCount:input.userPreferredVolumeCount,
       openingIssuePolicy: input.issuePolicy,
       worldMode:input.worldId ? "reuse" : input.worldSetupMode === "skip" ? "skip" : "generate",targetMode:"opening",provider,model,temperature:input.temperature ?? selection?.temperature,executionRange}});
   return {novel,workflowTaskId:result.runId};

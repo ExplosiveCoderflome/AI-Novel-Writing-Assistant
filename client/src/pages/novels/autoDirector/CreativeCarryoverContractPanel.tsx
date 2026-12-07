@@ -1,9 +1,12 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import type { ReactNode } from "react";
-import { Check, ChevronDown, LoaderCircle } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, MessageSquare } from "lucide-react";
 import { Link } from "react-router-dom";
-import type { CreativeCarryoverContract } from "@ai-novel/shared/types/creativeCarryoverContract";
+import type {
+  CreativeCarryoverClosenessMode,
+  CreativeCarryoverContract,
+} from "@ai-novel/shared/types/creativeCarryoverContract";
 import { Button } from "@/components/ui/button";
 
 export type CreativeCarryoverPanelState =
@@ -19,8 +22,12 @@ export type CreativeCarryoverPanelState =
   | { kind: "ready"; contract: CreativeCarryoverContract };
 
 interface CreativeCarryoverContractPanelProps {
+  mode: "continuation" | "adaptation";
   modeLabel: string;
   referenceTitle: string;
+  bookAnalysisId: string;
+  closenessMode: CreativeCarryoverClosenessMode;
+  onClosenessModeChange?: (mode: CreativeCarryoverClosenessMode) => void;
   state: CreativeCarryoverPanelState;
   previousContract?: CreativeCarryoverContract | null;
   onRegenerate: () => void;
@@ -63,8 +70,12 @@ function PlanDetails({ title, hint, children }: {
 }
 
 export default function CreativeCarryoverContractPanel({
+  mode,
   modeLabel,
   referenceTitle,
+  bookAnalysisId,
+  closenessMode,
+  onClosenessModeChange,
   state,
   previousContract,
   onRegenerate,
@@ -87,6 +98,44 @@ export default function CreativeCarryoverContractPanel({
           <h2 className="break-words text-xl font-semibold leading-8 text-foreground">{title}</h2>
           <p className="max-w-2xl text-sm leading-6 text-muted-foreground">{uiI18n.t("firstThreeChaptersHint", {ns: "novelSetup"})}</p>
         </div>
+        {mode === "adaptation" ? (
+          <div className="mt-4 flex flex-col gap-3 rounded-xl bg-muted/35 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-foreground">
+                {uiI18n.t("referenceClosenessLabel", { ns: "novelSetup" })}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {(["same_genre_skeleton", "structure_only"] as const).map((option) => {
+                  const selected = closenessMode === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onClosenessModeChange?.(option)}
+                      className={selected
+                        ? "rounded-lg border border-primary bg-primary/10 px-3 py-1.5 text-left text-xs font-medium text-primary transition"
+                        : "rounded-lg bg-background/80 px-3 py-1.5 text-left text-xs text-muted-foreground transition hover:bg-background hover:text-foreground disabled:opacity-50"}
+                    >
+                      <div>{uiI18n.t(`referenceCloseness_${option}`, { ns: "novelSetup" })}</div>
+                      <div className="mt-0.5 text-[11px] font-normal text-muted-foreground">
+                        {uiI18n.t(`referenceClosenessDesc_${option}`, { ns: "novelSetup" })}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {bookAnalysisId ? (
+              <Button asChild size="sm" variant="ghost" className="self-start text-xs text-primary sm:self-center">
+                <Link to={`/novels/opening-chat?referenceBookAnalysisId=${encodeURIComponent(bookAnalysisId)}&closeness=${closenessMode}`}>
+                  <MessageSquare className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  {uiI18n.t("referenceSwitchToChatGuide", { ns: "novelSetup" })}
+                </Link>
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div role="status" aria-live="polite" className="text-sm leading-6 text-muted-foreground">
@@ -178,7 +227,19 @@ export default function CreativeCarryoverContractPanel({
           ) : null}
           {contract.mode === "adaptation" && contract.adaptationFocus ? (
             <PlanDetails title={uiI18n.t("howToTurnItIntoAnIndependentNovel", {ns: "novelSetup"})} hint={uiI18n.t("presentation.hooksConflictsAndPayoffPacing", {ns: "novelSetup"})}>
+              {contract.adaptationFocus.targetGenreCue ? (
+                <div className="mb-3 text-xs text-muted-foreground">
+                  <span className="font-medium text-foreground">{uiI18n.t("referenceTargetGenreCue", { ns: "novelSetup" })}</span>
+                  <span>{contract.adaptationFocus.targetGenreCue}</span>
+                </div>
+              ) : null}
               <p className="mb-5 max-w-3xl text-sm leading-7 text-foreground">{contract.adaptationFocus.conversionPlan}</p>
+              {contract.adaptationFocus.mainlineSkeleton?.length ? (
+                <div className="mb-5">
+                  <h3 className="mb-2.5 text-sm font-medium text-foreground">{uiI18n.t("referenceMainlineSkeleton", { ns: "novelSetup" })}</h3>
+                  <TraitList items={contract.adaptationFocus.mainlineSkeleton} />
+                </div>
+              ) : null}
               <div className="grid gap-6 md:grid-cols-3">
                 <div>
                   <h3 className="mb-3 text-sm font-medium text-foreground">{uiI18n.t("hooksThatDrawReadersIn", {ns: "novelSetup"})}</h3>

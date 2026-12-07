@@ -39,6 +39,7 @@ interface StageIdeaProps {
   onContinue: () => void;
   onQuickGenerate: () => void;
   generationDisabledReasons: string[];
+  needsCarryoverAdoption?: boolean;
   onRetryVersions?: () => void;
   canContinue: boolean;
   isGenerating: boolean;
@@ -105,6 +106,7 @@ export default function StageIdea({
   onContinue,
   onQuickGenerate,
   generationDisabledReasons,
+  needsCarryoverAdoption = false,
   onRetryVersions,
   canContinue,
   isGenerating,
@@ -348,10 +350,14 @@ export default function StageIdea({
               type="button"
               className="text-sm text-muted-foreground transition hover:text-foreground disabled:opacity-50"
               onClick={onQuickGenerate}
-              disabled={generationDisabledReasons.length > 0}
+              disabled={generationDisabledReasons.length > 0 && !(needsCarryoverAdoption && generationDisabledReasons.length === 1)}
               aria-describedby={generationDisabledReasons.length ? "quick-generation-guidance" : undefined}
             >
-              {isGenerating ? uiI18n.t("generatingStatus_51d362", {ns: "novelSetup"}) : uiI18n.t("generateDirectionsWithDefaultSettings", {ns: "novelSetup"})}
+              {isGenerating
+                ? uiI18n.t("generatingStatus_51d362", { ns: "novelSetup" })
+                : needsCarryoverAdoption && generationDisabledReasons.length === 1
+                  ? uiI18n.t("reviewAndAdoptCreationPlan", { ns: "novelSetup" })
+                  : uiI18n.t("generateDirectionsWithDefaultSettings", { ns: "novelSetup" })}
             </button>
             <Button type="button" onClick={onContinue} disabled={!canContinue}>
               {uiI18n.t("refineTheSetup", {ns: "novelSetup"})}<ArrowRight className="h-4 w-4" />

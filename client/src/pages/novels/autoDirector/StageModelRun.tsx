@@ -20,6 +20,8 @@ interface StageModelRunProps {
   onBasicFormChange: (patch: Partial<NovelBasicFormState>) => void;
   canGenerate: boolean;
   generationDisabledReasons: string[];
+  needsCarryoverAdoption?: boolean;
+  onOpenCarryoverPlan?: () => void;
   directorVersionsError: boolean;
   onRetryDirectorVersions: () => void;
   isGenerating: boolean;
@@ -39,6 +41,8 @@ export default function StageModelRun({
   onBasicFormChange,
   canGenerate,
   generationDisabledReasons,
+  needsCarryoverAdoption = false,
+  onOpenCarryoverPlan,
   directorVersionsError,
   onRetryDirectorVersions,
   isGenerating,
@@ -166,21 +170,41 @@ export default function StageModelRun({
         </Dialog>
       </div>
 
-      <div className="flex flex-col gap-2 pt-2 sm:flex-row sm:justify-between">
+      <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-end sm:justify-between">
         <Button type="button" variant="ghost" onClick={onBack}>{uiI18n.t("backToWorldAndStyle", {ns: "novelSetup"})}</Button>
         <div className="space-y-2 sm:max-w-md sm:text-right">
-          {!canGenerate ? (
-            <ul id="direction-generation-disabled-reasons" role="status" className="space-y-1 text-sm text-muted-foreground">
-              {generationDisabledReasons.map((reason) => <li key={reason}>{reason}</li>)}
-            </ul>
-          ) : null}
-          {directorVersionsError ? (
-            <Button type="button" variant="ghost" size="sm" onClick={onRetryDirectorVersions}>{uiI18n.t("retryLoadingDirectorVersions", {ns: "novelSetup"})}</Button>
-          ) : null}
-          <Button type="button" onClick={onGenerate} disabled={!canGenerate}
-            aria-describedby={!canGenerate ? "direction-generation-disabled-reasons" : undefined}>
-            {isGenerating ? uiI18n.t("generatingStatus_51d362", {ns: "novelSetup"}) : uiI18n.t("generateDirections", {ns: "novelSetup"})}
-          </Button>
+          {!canGenerate && needsCarryoverAdoption && generationDisabledReasons.length === 1 && onOpenCarryoverPlan ? (
+            <>
+              <p id="direction-generation-disabled-reasons" role="status" className="text-sm font-medium text-amber-700 dark:text-amber-300">
+                {uiI18n.t("carryoverStepRequiredHint", { ns: "novelSetup" })}
+              </p>
+              <Button type="button" onClick={onOpenCarryoverPlan}>
+                {uiI18n.t("reviewAndAdoptCreationPlan", { ns: "novelSetup" })}
+              </Button>
+            </>
+          ) : (
+            <>
+              {!canGenerate ? (
+                <ul id="direction-generation-disabled-reasons" role="status" className="space-y-1 text-sm text-muted-foreground">
+                  {generationDisabledReasons.map((reason) => <li key={reason}>{reason}</li>)}
+                </ul>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                {needsCarryoverAdoption && onOpenCarryoverPlan ? (
+                  <Button type="button" variant="secondary" size="sm" onClick={onOpenCarryoverPlan}>
+                    {uiI18n.t("reviewAndAdoptCreationPlan", { ns: "novelSetup" })}
+                  </Button>
+                ) : null}
+                {directorVersionsError ? (
+                  <Button type="button" variant="ghost" size="sm" onClick={onRetryDirectorVersions}>{uiI18n.t("retryLoadingDirectorVersions", {ns: "novelSetup"})}</Button>
+                ) : null}
+                <Button type="button" onClick={onGenerate} disabled={!canGenerate}
+                  aria-describedby={!canGenerate ? "direction-generation-disabled-reasons" : undefined}>
+                  {isGenerating ? uiI18n.t("generatingStatus_51d362", {ns: "novelSetup"}) : uiI18n.t("generateDirections", {ns: "novelSetup"})}
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </section>

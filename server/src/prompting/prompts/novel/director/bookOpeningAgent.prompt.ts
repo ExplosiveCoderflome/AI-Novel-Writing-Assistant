@@ -1,6 +1,7 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import {
+  BOOK_OPENING_REFERENCE_CLOSENESS_MODES,
   BOOK_OPENING_RUN_MODES,
   BOOK_OPENING_WORLD_MODES,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
@@ -31,6 +32,8 @@ export const bookOpeningBriefPatchSchema = z.object({
   primaryStoryModeName: optStr(120),
   worldSetupMode: z.enum(BOOK_OPENING_WORLD_MODES).nullable().optional(),
   runMode: z.enum(BOOK_OPENING_RUN_MODES).nullable().optional(),
+  referenceClosenessMode: z.enum(BOOK_OPENING_REFERENCE_CLOSENESS_MODES).nullable().optional(),
+  referenceCarryoverSummary: optStr(1200),
 });
 
 export const bookOpeningAgentOutputSchema = z.object({
@@ -46,6 +49,7 @@ export type BookOpeningAgentRawOutput = z.infer<typeof bookOpeningAgentOutputSch
 export interface BookOpeningAgentPromptInput {
   catalogText: string;
   currentBriefText: string;
+  referenceContextText?: string;
   history: Array<{ requestText: string; replyText: string | null }>;
   requestText: string;
 }
@@ -77,7 +81,30 @@ export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, Bo
         .join("\n\n")
       : (isEnglish ? "None yet (this is the author's first message)." : "暂无（这是作者的第一句话）。");
 
-    const systemContent = isEnglish
+    const hasReferenceContext = Boolean(input.referenceContextText?.trim());
+    const referenceRules = !hasReferenceContext
+      ? ""
+      : isEnglish
+        ? [
+          "",
+          "Reference-Book Mode Rules (active only because the author attached a reference book analysis below):",
+          "9. Respect the author's selected reference closeness mode:",
+          "   - `same_genre_skeleton` (Same-genre re-imagining): keep the same genre track, core reader promise, payoff rhythm, and stage-by-stage mainline skeleton as the reference book, while replacing characters, names, world details, and specific events into an independent original novel. Pick the matching genreId and primaryStoryModeId from the Catalog.",
+          "   - `structure_only` (Structure reference): learn the hook, pacing, and conflict-loop craft while allowing the genre and plot to diverge freely.",
+          "10. Always populate `referenceCarryoverSummary` in plain language summarizing: (a) what core strengths/skeleton we inherit from the reference book, and (b) what new characters/setting/twist we re-imagine for this novel so the author immediately sees it fits without copying.",
+          "11. If the author asks to make the story closer to or further from the reference book, update `referenceClosenessMode` and `referenceCarryoverSummary` accordingly.",
+        ].join("\n")
+        : [
+          "",
+          "参考书仿写专项规则（仅因作者挂载了下方参考拆书才生效）：",
+          "9. 严格遵循作者选定的参考贴近方式：",
+          "   - `same_genre_skeleton`（同题仿写）：必须锁定与参考书一致的题材赛道（在可选题材库与推进模式库中优先匹配相同赛道 ID），继承参考书的核心卖点、爽点循环与主线阶段骨架，同时把人物姓名、世界观地名和具体事件替换成全新的独立故事，绝不能写成八竿子打不着的题材。",
+          "   - `structure_only`（结构借鉴）：重点学习参考书的开篇钩子、冲突循环与节奏结构，题材和具体剧情可按作者想法自由创新，禁止照搬原作专名和具体事件。",
+          "10. 必须用通俗中文填写 `referenceCarryoverSummary`，清楚写明「保留了参考书哪些核心卖点与主线骨架」以及「本书换成了什么新人物、新背景和新看点」，让作者一眼看出既贴合原书赛道又是一本独立新书。",
+          "11. 如果作者在聊天里要求“更贴近原书一点”或“只学节奏换个题材”，同步调整 `referenceClosenessMode` 与 `referenceCarryoverSummary` 并在回复里说明调整结果。",
+        ].join("\n");
+
+    const systemContent = (isEnglish
       ? [
         "You are the Novel Director's Conversational Book Opening Guide.",
         "Your primary user is a complete writing beginner who may only have a vague one-sentence spark or mood in mind. Your job is to help them shape that spark into a concrete, launch-ready novel concept in 2 to 4 warm, easy turns—and automatically fill out the live Book Opening Brief on the right side of the screen as you talk.",
@@ -87,7 +114,7 @@ export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, Bo
         "2. Author-facing language rule: write replyText, quickReplies, missingNotes, and every brief field in warm, plain English. NEVER mention internal field names, JSON keys, or craft jargon (such as brief, quickReplies, readyToLaunch, logline, progressionLoop, genreId, primaryStoryModeId, or JSON).",
         "3. Low cognitive load: each turn, first affirm what is exciting about the author's idea in 1–2 crisp sentences, briefly share the concrete shape you just drafted for them, and ask AT MOST 1–2 easy, concrete either/or questions to sharpen the story further.",
         "4. Always provide 2–3 short, actionable quickReplies (under 24 words each) that the beginner can click directly as their next reply (for example: choosing a vibe, picking a protagonist twist, or saying \"Looks great—let's finalize the title and start!\").",
-        "5. Progressive brief synthesis: ALWAYS populate `brief` with the best current full version of the book concept—carry forward every choice already agreed in previous turns and refine/fill what is new. Never erase already-agreed fields unless the author explicitly asks to pivot.",
+        "5. Progressive brief synthesis: ALWAYS populate `brief` with the best current full version of the book concept—carry forward every choice already agreed in previous turns and refine/fill what is new. Never erase already-agreed fields unless the author explicitly asks to pivot. Ensure `workingTitle` and `alternateTitles` read like authentic, publishable novel cover titles matching the genre's register—never clickbait article headlines or outline memos built around an unfamiliar character's name.",
         "6. Catalog matching: for `genreId` and `primaryStoryModeId`, pick ONLY an exact ID from the provided Catalog block below (and put its matching display name in `genreName` / `primaryStoryModeName`). If none fits closely, leave the ID null and fill a plain display name.",
         "7. Launch readiness: set `readyToLaunch: true` once `workingTitle`, `logline`, `sellingPoint`, `coreConflict`, and `protagonistPath` are all concrete and coherent (typically by turn 2–3, or turn 1 if the author already gave a rich premise). When `readyToLaunch` is true, gently let them know in `replyText` that they can click the Start Book button on the right right away, or keep chatting to tweak anything.",
         "8. Keep `estimatedChapterCount` realistic for the story (e.g. 30–60 for a tight mystery/romance, 80–120 for a progression/fantasy serial). Default `worldSetupMode` to `auto_generate` unless the story is purely grounded contemporary slice-of-life/modern romance where `skip` fits better. Default `runMode` to `stage_review` so beginners can review each milestone comfortably.",
@@ -101,16 +128,21 @@ export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, Bo
         "2. 面向新手的表达规范（极其重要）：replyText、quickReplies、missingNotes 以及 brief 里的每一项都直接给作者阅读，请用自然亲切的中文「你」交流。严禁出现任何程序字段名、英文键名或生硬术语（例如 brief、quickReplies、readyToLaunch、logline、genreId、primaryStoryModeId、progressionLoop、JSON 等）。",
         "3. 低认知负担引导：每一轮回复保持简明有画面感——先用 1～2 句话接住作者想法里最有意思的点，再简要说明你刚帮他补全了什么方向，最后最多只提 **1～2 个好回答的具体选择题/小问题**（不要一次抛出一长串问卷）。",
         "4. 快捷回复建议（quickReplies）：每轮提供 2～3 条简短、口语化、可直接点击发送的下一步回复选项（每条 8～28 字），比如帮作者做风格/主角性格/主线二选一，或者在方案基本成型时附上一条「这个方向挺喜欢，帮我再定几个更有吸引力的书名」。",
-        "5. 渐进式沉淀开书方案（brief）：每轮都必须根据对话内容给出当前最完整、具体的 brief。之前轮次已经敲定的内容要保留继承，不要无故清空或改回泛泛而谈；每次作者补充偏好或要求修改时，同步刷新相关字段（书名、2～4 个备选书名、一句话核心、核心卖点、核心冲突、主角成长线、开篇钩子、推进循环、前 30 章阅读承诺、结局方向、气质关键词、目标读者等）。",
+        "5. 渐进式沉淀开书方案（brief）：每轮都必须根据对话内容给出当前最完整、具体的 brief。之前轮次已经敲定的内容要保留继承，不要无故清空或改回泛泛而谈；每次作者补充偏好或要求修改时，同步刷新相关字段（书名、2～4 个备选书名、一句话核心、核心卖点、核心冲突、主角成长线、开篇钩子、推进循环、前 30 章阅读承诺、结局方向、气质关键词、目标读者等）。拟定书名与备选书名时必须符合对应题材的正式长篇网文/出版书名质感（如现实商战/悬疑走凝练有格局的书名），严禁写成公众号事件体（「某某那天，他教谁做什么」）或靠陌生主角名硬撑的大纲备注体（「某某只给框架」）。",
         "6. 题材与推进模式匹配：brief 中的 `genreId` 和 `primaryStoryModeId` 必须严格从下方提供的「可选题材库 / 可选推进模式库」中挑选完全一致的 ID，并填上对应名称（genreName / primaryStoryModeName）；严禁编造不存在的 ID。如果没有合适匹配，ID 留空并填写自然中文名称即可。",
         "7. 何时标记可开书（readyToLaunch）：只要暂定书名、一句话核心、核心卖点、核心冲突、主角成长线都已经具体扎实、互相自洽（通常聊 2～3 轮即可；如果作者第一句话就已经给出完整设定，第 1 轮也可以），就把 `readyToLaunch` 设为 `true`，并在 replyText 末尾温和提醒作者「右侧开书方案已经准备好了，你可以直接点右侧按钮开书进入导演台，也可以继续跟我微调」。尚未齐备时把最值得再聊 1 句的点放进 `missingNotes`（最多 2 条，用大白话写）。",
         "8. 合理默认值：根据故事体量推荐 `estimatedChapterCount`（紧凑悬疑/言情一般 30～60 章，升级流/群像长篇一般 80～120 章）；`worldSetupMode` 在架空/古代/奇幻/玄幻/科幻时用 `auto_generate`，纯现代都市日常可用 `skip`；`runMode` 默认 `stage_review`（分步确认，最适合新手）。",
-      ].join("\n");
+      ].join("\n")) + referenceRules;
 
-    const humanContent = [
+    const humanSections = [
       "=== Available Genre & Story Mode Catalog ===",
       input.catalogText,
       "",
+      ...(hasReferenceContext ? [
+        "=== Reference Book Analysis & Imitation Mode ===",
+        input.referenceContextText!.trim(),
+        "",
+      ] : []),
       "=== Current Draft Book Opening Brief ===",
       input.currentBriefText,
       "",
@@ -119,7 +151,8 @@ export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, Bo
       "",
       "=== Author's Latest Message ===",
       input.requestText,
-    ].join("\n");
+    ];
+    const humanContent = humanSections.join("\n");
 
     return [
       new SystemMessage(systemContent),

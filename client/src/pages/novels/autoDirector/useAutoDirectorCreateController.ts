@@ -460,7 +460,12 @@ export function useAutoDirectorCreateController(input: UseAutoDirectorCreateCont
       llm,
       runMode,
       currentWorkflowTaskId,
-      { styleProfileId: selectedStyleProfileId, worldSetupMode, marketBriefId },
+      {
+        styleProfileId: selectedStyleProfileId,
+        worldSetupMode,
+        marketBriefId,
+        creativeCarryoverContract: creativeCarryoverContract?.adopted ? creativeCarryoverContract : undefined,
+      },
     ), directorVersion};
   };
 

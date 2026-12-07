@@ -5,6 +5,13 @@ import {
 } from "@ai-novel/shared/types/bookAnalysis";
 import { groupBookAnalysisTimelineNodesByPhase } from "@ai-novel/shared/utils/bookAnalysisTimeline";
 import { getManualBookAnalysisContent } from "@ai-novel/shared/utils/bookAnalysisContent";
+import {
+  formatCreativeCarryoverPromptBlock,
+  parseCreativeCarryoverContract,
+  resolveCreativeCarryoverCloseness,
+  type CreativeCarryoverClosenessMode,
+  type CreativeCarryoverContract,
+} from "@ai-novel/shared/types/creativeCarryoverContract";
 import { prisma } from "../../db/prisma";
 import {
   listActiveKnowledgeDocumentContents,
@@ -425,9 +432,104 @@ export class NovelReferenceService {
     return `[${tag}] ${analysis.title} (source: ${analysis.documentTitle} v${analysis.documentVersionNumber})\n${texts.join("\n\n")}`;
   }
 
+  async getAnalysisSummaryMeta(analysisId: string | null | undefined): Promise<{
+    id: string;
+    title: string;
+    documentId: string;
+    documentTitle: string;
+    documentVersionNumber: number;
+  } | null> {
+    if (!analysisId?.trim()) {
+      return null;
+    }
+    const analysis = await prisma.bookAnalysis.findFirst({
+      where: { id: analysisId.trim(), status: "succeeded" },
+      select: {
+        id: true,
+        title: true,
+        documentId: true,
+        document: { select: { title: true } },
+        documentVersion: { select: { versionNumber: true } },
+      },
+    });
+    if (!analysis) {
+      return null;
+    }
+    return {
+      id: analysis.id,
+      title: analysis.title,
+      documentId: analysis.documentId,
+      documentTitle: analysis.document.title,
+      documentVersionNumber: analysis.documentVersion?.versionNumber ?? 1,
+    };
+  }
+
+  async buildV2OpeningReferenceBlock(input: {
+    writingMode?: "original" | "continuation";
+    referenceBookAnalysisId?: string | null;
+    referenceBookAnalysisSections?: BookAnalysisSectionKey[] | null;
+    continuationBookAnalysisId?: string | null;
+    continuationBookAnalysisSections?: BookAnalysisSectionKey[] | null;
+    adoptedCarryover?: CreativeCarryoverContract | null;
+    closenessMode?: CreativeCarryoverClosenessMode | null;
+  }): Promise<string> {
+    const isContinuation = input.writingMode === "continuation";
+    const analysisId = isContinuation ? input.continuationBookAnalysisId : input.referenceBookAnalysisId;
+    const sectionKeys = isContinuation ? input.continuationBookAnalysisSections : input.referenceBookAnalysisSections;
+    if (!input.adoptedCarryover && !analysisId) {
+      return "";
+    }
+
+    const parts: string[] = [];
+    if (input.adoptedCarryover) {
+      parts.push(formatCreativeCarryoverPromptBlock(input.adoptedCarryover));
+    }
+
+    if (analysisId) {
+      const refText = await this.buildFramingReferenceFromAnalysisId(
+        analysisId,
+        isContinuation ? "continuation" : "adaptation",
+        sectionKeys ?? null,
+      );
+      if (refText) {
+        const closeness = input.closenessMode
+          ?? resolveCreativeCarryoverCloseness(input.adoptedCarryover);
+        const heading = isContinuation
+          ? "【原作拆书依据 · 续写约束】请保留原作既有角色状态、世界规则、时间线事实与未完线索："
+          : closeness === "structure_only"
+            ? "【参考作品拆书依据 · 结构借鉴】借鉴原作钩子、节奏与叙事写法，题材与剧情可自由创新，禁止沿用原作专名与人物："
+            : "【参考作品拆书依据 · 同题仿写】保持与原作一致的题材赛道、核心卖点与主线阶段骨架，替换为全新人物姓名、世界设定与专名：";
+        parts.push(`${heading}\n${clipText(refText, 2_800)}`);
+      }
+    }
+
+    const combined = parts.join("\n\n").trim();
+    return combined ? clipText(combined, 4_200) : "";
+  }
+
+  private async resolveAdoptedCarryoverPromptBlock(novelId: string): Promise<string> {
+    const novel = await prisma.novel.findUnique({
+      where: { id: novelId },
+      select: { creativeCarryoverContractJson: true },
+    });
+    if (!novel?.creativeCarryoverContractJson?.trim()) {
+      return "";
+    }
+    try {
+      const parsed = parseCreativeCarryoverContract(JSON.parse(novel.creativeCarryoverContractJson));
+      if (!parsed?.adopted) {
+        return "";
+      }
+      return `[creative.carryover.contract]\n${formatCreativeCarryoverPromptBlock(parsed)}`;
+    } catch {
+      return "";
+    }
+  }
+
   async buildReferenceForStage(novelId: string, stage: NovelReferenceStage): Promise<string> {
     try {
-      const [continuationConfig, primaryReferenceConfig, analyses, knowledgeContents] = await Promise.all([
+      const [carryoverBlock, continuationConfig, primaryReferenceConfig, analyses, knowledgeContents] = await Promise.all([
+        this.resolveAdoptedCarryoverPromptBlock(novelId),
         this.resolveContinuationAnalysisConfig(novelId),
         this.resolvePrimaryReferenceAnalysisConfig(novelId),
         this.resolveAnalysesForNovel(novelId),
@@ -435,6 +537,9 @@ export class NovelReferenceService {
       ]);
 
       const parts: string[] = [];
+      if (carryoverBlock) {
+        parts.push(carryoverBlock);
+      }
       const stageSectionKeySet = new Set(STAGE_SECTION_MAP[stage]);
 
       let preferredAnalysisId: string | null = null;

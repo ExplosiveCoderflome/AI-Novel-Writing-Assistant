@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUp, Brain, CheckCircle2, MessageSquarePlus, Sparkles, Square } from "lucide-react";
+import { ArrowLeft, ArrowUp, BookCopy, Brain, CheckCircle2, MessageSquarePlus, Sparkles, Square, X } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import type { LaunchBookOpeningInput } from "@ai-novel/shared/types/director/bookOpeningAgent";
+import type {
+  BookOpeningReferenceClosenessMode,
+  LaunchBookOpeningInput,
+} from "@ai-novel/shared/types/director/bookOpeningAgent";
+import { listBookAnalyses } from "@/api/bookAnalysis";
+import { queryKeys } from "@/api/queryKeys";
 import {
   bookOpeningAgentTurnStreamUrl,
   getBookOpeningSession,
@@ -45,6 +50,13 @@ function randomId(prefix: string): string {
 }
 
 export default function BookOpeningAgentPage() {
+  const [searchParams] = useSearchParams();
+  const [fallbackSessionId] = useState(() => randomId("open"));
+  const sessionId = searchParams.get("sessionId")?.trim() || fallbackSessionId;
+  return <BookOpeningSession key={sessionId} sessionId={sessionId} />;
+}
+
+function BookOpeningSession({ sessionId }: { sessionId: string }) {
   useUiTranslation("directorNext");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -52,14 +64,29 @@ export default function BookOpeningAgentPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const sessionIdFromUrl = searchParams.get("sessionId")?.trim() || "";
-  const [fallbackSessionId, setFallbackSessionId] = useState(() => randomId("open"));
-  const sessionId = sessionIdFromUrl || fallbackSessionId;
-
+  const refAnalysisIdFromUrl = searchParams.get("referenceBookAnalysisId")?.trim() || "";
+  const refClosenessFromUrl = searchParams.get("closeness") === "structure_only"
+    ? "structure_only"
+    : "same_genre_skeleton";
   const [draft, setDraft] = useState("");
   const [reasoningEnabled, setReasoningEnabled] = useState<boolean>(readSavedReasoningEnabled);
+  const [referenceOverride, setReferenceOverride] = useState<{
+    analysisId: string;
+    closenessMode: BookOpeningReferenceClosenessMode;
+  } | undefined>(() => refAnalysisIdFromUrl
+    ? { analysisId: refAnalysisIdFromUrl, closenessMode: refClosenessFromUrl }
+    : undefined);
+  const [submittedTurnId, setSubmittedTurnId] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const followBottomRef = useRef(true);
+
+  const analysesQuery = useQuery({
+    queryKey: queryKeys.bookAnalysis.list("book-opening-agent-succeeded"),
+    queryFn: () => listBookAnalyses({ status: "succeeded" }),
+    staleTime: 60_000,
+  });
+  const availableAnalyses = analysesQuery.data?.data ?? [];
 
   const sessionsQuery = useQuery({
     queryKey: ["director-book-opening-sessions"],
@@ -92,15 +119,61 @@ export default function BookOpeningAgentPage() {
   const preview = useAgentReplyPreview(streamUrl, runningTurn?.id, sessionQuery.refetch);
 
   useEffect(() => {
+    if (refAnalysisIdFromUrl) {
+      setReferenceOverride({ analysisId: refAnalysisIdFromUrl, closenessMode: refClosenessFromUrl });
+    }
+  }, [refAnalysisIdFromUrl, refClosenessFromUrl]);
+
+  const submittedTurn = turns.find(turn => turn.id === submittedTurnId);
+  useEffect(() => {
+    if (!submittedTurn || submittedTurn.status === "running") return;
+    if (submittedTurn.status === "completed" && submittedTurn.payload) {
+      setReferenceOverride(undefined);
+    }
+    setSubmittedTurnId(null);
+  }, [submittedTurn?.id, submittedTurn?.status, submittedTurn?.payload]);
+
+  const effectiveRefAnalysisId = referenceOverride
+    ? referenceOverride.analysisId
+    : state?.brief?.referenceBookAnalysisId?.trim() || "";
+  const referenceClosenessMode = referenceOverride?.closenessMode
+    ?? state?.brief?.referenceClosenessMode
+    ?? "same_genre_skeleton";
+  const activeReferenceAnalysis = availableAnalyses.find(item => item.id === effectiveRefAnalysisId) ?? null;
+  const activeReferenceTitle = activeReferenceAnalysis?.documentTitle
+    || activeReferenceAnalysis?.title
+    || (effectiveRefAnalysisId && state?.brief?.referenceBookAnalysisId === effectiveRefAnalysisId
+      ? state.brief.referenceBookTitle
+      : "");
+  const visibleBrief = state?.brief && referenceOverride ? {
+    ...state.brief,
+    referenceBookAnalysisId: effectiveRefAnalysisId || null,
+    referenceBookTitle: activeReferenceTitle,
+    referenceClosenessMode: effectiveRefAnalysisId ? referenceClosenessMode : null,
+    referenceCarryoverSummary: state.brief.referenceBookAnalysisId === effectiveRefAnalysisId
+      && state.brief.referenceClosenessMode === referenceClosenessMode
+      ? state.brief.referenceCarryoverSummary
+      : "",
+  } : state?.brief ?? null;
+
+  useEffect(() => {
     if (!feedRef.current || !followBottomRef.current) return;
     feedRef.current.scrollTop = feedRef.current.scrollHeight;
   }, [turns.length, preview?.text, preview?.stage]);
 
-  const starterSparks = useMemo(() => ([
-    uiI18n.t("bookOpeningSpark1", { ns: "directorNext" }),
-    uiI18n.t("bookOpeningSpark2", { ns: "directorNext" }),
-    uiI18n.t("bookOpeningSpark3", { ns: "directorNext" }),
-  ]), [uiI18n.resolvedLanguage]);
+  const starterSparks = useMemo(() => (
+    effectiveRefAnalysisId
+      ? [
+        uiI18n.t("bookOpeningRefSpark1", { ns: "directorNext" }),
+        uiI18n.t("bookOpeningRefSpark2", { ns: "directorNext" }),
+        uiI18n.t("bookOpeningRefSpark3", { ns: "directorNext" }),
+      ]
+      : [
+        uiI18n.t("bookOpeningSpark1", { ns: "directorNext" }),
+        uiI18n.t("bookOpeningSpark2", { ns: "directorNext" }),
+        uiI18n.t("bookOpeningSpark3", { ns: "directorNext" }),
+      ]
+  ), [effectiveRefAnalysisId, uiI18n.resolvedLanguage]);
 
   const sendMutation = useMutation({
     mutationFn: async (requestText: string) => {
@@ -112,13 +185,16 @@ export default function BookOpeningAgentPage() {
         requestText,
         writingLanguage: state?.brief?.writingLanguage ?? getLocale(),
         reasoningEnabled,
+        referenceBookAnalysisId: effectiveRefAnalysisId || null,
+        referenceClosenessMode: effectiveRefAnalysisId ? referenceClosenessMode : undefined,
       });
-      if (!response.success) {
+      if (!response.success || !response.data) {
         throw new Error(response.error || uiI18n.t("bookOpeningSendFailed", { ns: "directorNext" }));
       }
       return response.data;
     },
-    onSuccess: () => {
+    onSuccess: data => {
+      setSubmittedTurnId(data.turnId);
       setDraft("");
       setErrorBanner(null);
     },
@@ -159,7 +235,8 @@ export default function BookOpeningAgentPage() {
     },
   });
 
-  const isBusy = Boolean(runningTurn) || sendMutation.isPending;
+  const isBusy = sessionQuery.isPending || Boolean(runningTurn) || sendMutation.isPending
+    || Boolean(submittedTurnId && !submittedTurn);
 
   const handleSend = (text?: string) => {
     const content = (text ?? draft).trim();
@@ -170,11 +247,7 @@ export default function BookOpeningAgentPage() {
   };
 
   const handleStartFresh = () => {
-    const nextId = randomId("open");
-    setFallbackSessionId(nextId);
-    setSearchParams({ sessionId: nextId }, { replace: true });
-    setDraft("");
-    setErrorBanner(null);
+    setSearchParams({ sessionId: randomId("open") }, { replace: true });
   };
 
   const toggleReasoning = () => {
@@ -244,6 +317,69 @@ export default function BookOpeningAgentPage() {
 
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_25rem]">
         <section className="flex min-h-0 flex-col">
+          {!state?.launchedNovelId && (availableAnalyses.length > 0 || effectiveRefAnalysisId) ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 bg-muted/25 px-4 py-2 sm:px-8">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <BookCopy className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="text-xs font-medium text-muted-foreground">
+                  {uiI18n.t("bookOpeningReferenceBarLabel", { ns: "directorNext" })}
+                </span>
+                <select
+                  aria-label={uiI18n.t("bookOpeningReferenceSelectLabel", { ns: "directorNext" })}
+                  value={effectiveRefAnalysisId}
+                  disabled={isBusy}
+                  onChange={event => {
+                    const nextId = event.target.value;
+                    setReferenceOverride({ analysisId: nextId, closenessMode: referenceClosenessMode });
+                  }}
+                  className="h-7 max-w-[220px] rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                >
+                  <option value="">{uiI18n.t("bookOpeningReferenceNone", { ns: "directorNext" })}</option>
+                  {availableAnalyses.map(item => (
+                    <option key={item.id} value={item.id}>
+                      {item.documentTitle || item.title}
+                    </option>
+                  ))}
+                  {effectiveRefAnalysisId && !availableAnalyses.some(item => item.id === effectiveRefAnalysisId) ? (
+                    <option value={effectiveRefAnalysisId}>
+                      {activeReferenceTitle || effectiveRefAnalysisId}
+                    </option>
+                  ) : null}
+                </select>
+              </div>
+
+              {effectiveRefAnalysisId ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(["same_genre_skeleton", "structure_only"] as const).map(mode => (
+                    <button
+                      key={mode}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => setReferenceOverride({ analysisId: effectiveRefAnalysisId, closenessMode: mode })}
+                      className={referenceClosenessMode === mode
+                        ? "rounded-full border border-primary/50 bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary"
+                        : "rounded-full bg-background/80 px-2.5 py-0.5 text-[11px] text-muted-foreground transition hover:text-foreground"}
+                    >
+                      {uiI18n.t(`bookOpeningRefCloseness_${mode}`, { ns: "directorNext" })}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    aria-label={uiI18n.t("bookOpeningReferenceClear", { ns: "directorNext" })}
+                    title={uiI18n.t("bookOpeningReferenceClear", { ns: "directorNext" })}
+                    onClick={() => {
+                      setReferenceOverride({ analysisId: "", closenessMode: referenceClosenessMode });
+                    }}
+                    className="rounded-md p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           <div
             ref={feedRef}
             onScroll={() => {
@@ -257,10 +393,17 @@ export default function BookOpeningAgentPage() {
               <div className="mx-auto max-w-xl py-8 space-y-6">
                 <div className="space-y-2">
                   <h2 className="text-xl font-semibold tracking-tight text-foreground">
-                    {uiI18n.t("bookOpeningEmptyTitle", { ns: "directorNext" })}
+                    {effectiveRefAnalysisId
+                      ? uiI18n.t("bookOpeningRefEmptyTitle", {
+                        ns: "directorNext",
+                        title: activeReferenceTitle || uiI18n.t("bookOpeningRefFallbackName", { ns: "directorNext" }),
+                      })
+                      : uiI18n.t("bookOpeningEmptyTitle", { ns: "directorNext" })}
                   </h2>
                   <p className="text-sm leading-6 text-muted-foreground">
-                    {uiI18n.t("bookOpeningEmptyDesc", { ns: "directorNext" })}
+                    {effectiveRefAnalysisId
+                      ? uiI18n.t("bookOpeningRefEmptyDesc", { ns: "directorNext" })
+                      : uiI18n.t("bookOpeningEmptyDesc", { ns: "directorNext" })}
                   </p>
                 </div>
 
@@ -444,7 +587,7 @@ export default function BookOpeningAgentPage() {
         </section>
 
         <BookOpeningBriefPanel
-          brief={state?.brief ?? null}
+          brief={visibleBrief}
           readyToLaunch={Boolean(state?.readyToLaunch)}
           missingNotes={state?.missingNotes ?? []}
           launchedNovelId={state?.launchedNovelId ?? null}
@@ -453,7 +596,11 @@ export default function BookOpeningAgentPage() {
           isLaunching={launchMutation.isPending}
           onLaunch={overrides => {
             if (!requireCreationSetup()) return;
-            launchMutation.mutate(overrides);
+            launchMutation.mutate({
+              ...overrides,
+              referenceBookAnalysisId: effectiveRefAnalysisId || null,
+              referenceClosenessMode: effectiveRefAnalysisId ? referenceClosenessMode : undefined,
+            });
           }}
         />
       </div>
