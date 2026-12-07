@@ -8,4 +8,5 @@ export {inferExistingAssets} from "./application";
 export {DirectorProjectionUnavailableError} from "./application";
 export type {ExistingNovelAsset} from "./application";
 export {PrismaEventLog, PrismaRunRepository, artifactContentHash} from "./infrastructure";
+export {findActiveRunIdForEpoch, hasCurrentRecoverableFailedRun} from "./infrastructure/execution/runEpoch";
 export {verifyConfirmedExecutionContract, readExecutionContracts, type PageContractFence} from "./infrastructure/execution/confirmedChapterContracts";

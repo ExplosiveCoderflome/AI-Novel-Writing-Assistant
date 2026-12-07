@@ -24,7 +24,8 @@ export async function prepareOutlineHandoff(contract: RunContract) {
   const targetSlot = [...state.mapping.volumes, ...(state.mapping.runtimeVolumes ?? [])].find(s => state.range.from >= s.from && state.range.from <= s.to);
   if (input.targetVolumeId && targetSlot && input.targetVolumeId !== targetSlot.volumeId) throw new OutlineOpenBookError("OUTLINE_RANGE_INVALID", "目标卷与确认的章节槽位不一致。", 422);
   input.outlineBinding = state.ref;
-  input.storyInput = state.document.story.premise || state.document.story.synopsis;
+  const {synopsis, premise} = state.document.story;
+  input.storyInput = synopsis.trim() ? synopsis : premise;
   input.estimatedChapterCount = novel.estimatedChapterCount!;
   input.worldMode = novel.worldId ? "reuse" : input.worldMode;
   if (targetSlot) input.targetVolumeId = targetSlot.volumeId;

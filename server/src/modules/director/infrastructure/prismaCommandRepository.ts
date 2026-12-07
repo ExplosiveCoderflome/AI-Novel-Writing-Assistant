@@ -19,6 +19,7 @@ import {assertFailedGenerationRecovery, commitExplicitResume, type BusinessResum
 import {ActiveRunConflictError, InvalidDirectorCommandError, assertCommandReplay} from "../application/commandService";
 import {findActiveRunIdForEpoch, readContractExecutionEpoch, retireStaleEpochActiveRuns} from "./execution/runEpoch";
 import type {RunWriteBoundary} from "./execution/runWriteBoundary";
+import type {RunOpenBoundary} from "./prismaRunRepository";
 
 function parseJson<T>(value: string | null): T | null {
   return value ? JSON.parse(value) as T : null;
@@ -111,7 +112,7 @@ async function createQueuedRun(tx:Prisma.TransactionClient, input:Pick<CommandOp
 
 export class PrismaCommandRepository implements CommandRepository {
   constructor(private readonly db: PrismaClient = prisma, private readonly options: {readEditedArtifact?: ArtifactEditReader; resumeBusiness?: BusinessResume; cancelBusiness?: BusinessResume;
-    beforeOpen?: (novelId:string,tx:Prisma.TransactionClient)=>Promise<number>;
+    beforeOpen?: RunOpenBoundary;
     assertWritable?: RunWriteBoundary;
     beforeRetry?: (contract: RunContract, tx: Prisma.TransactionClient) => Promise<void>} = {}) {}
 
@@ -129,7 +130,7 @@ export class PrismaCommandRepository implements CommandRepository {
         return { runId: existing.runId, control: controlFromRow(controlRow), commandId: existing.id, replayed: true };
       }
       const directorEpoch = this.options.beforeOpen
-        ? await this.options.beforeOpen(input.contract.novelId, tx)
+        ? await this.options.beforeOpen(input.contract.novelId, tx, input.contract)
         : (await tx.novel.findUnique({ where: { id: input.contract.novelId }, select: { directorEpoch: true } }))?.directorEpoch ?? 0;
       await this.options.assertWritable?.(input.contract.novelId, tx);
       await retireStaleEpochActiveRuns(tx, input.contract.novelId, directorEpoch);
@@ -175,7 +176,7 @@ export class PrismaCommandRepository implements CommandRepository {
       if (input.successor) {
         const successor = input.successor.contract;
         if (input.event.type !== "resolve_gate" || !input.gateResolution?.proseReview?.nextRange || successor.novelId !== row.novelId ||
-          !this.options.beforeOpen || await this.options.beforeOpen(row.novelId,tx) !== successor.executionEpoch) {
+          !this.options.beforeOpen || await this.options.beforeOpen(row.novelId, tx, successor) !== successor.executionEpoch) {
           throw new InvalidDirectorCommandError("续写授权有变化，请重新核对下一批。");
         }
         const successorEpoch = successor.executionEpoch ?? 0;

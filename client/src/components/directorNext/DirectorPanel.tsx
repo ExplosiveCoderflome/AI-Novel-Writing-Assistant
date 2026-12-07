@@ -48,13 +48,17 @@ function formatTime(value: string): string {
   return Number.isNaN(date.getTime()) ? uiI18n.t("navigationUnknownTime", {ns:"directorNext"}) : formatDateTime(date);
 }
 
+export function canLaunchDirectorRun(view: DashboardView): boolean {
+  return ["completed", "cancelled", "failed"].includes(view.mode)
+    && view.availableActions.some(action => action.command === "open_run");
+}
+
 export default function DirectorPanel({ view, novelId, timeline = [], preview = false, startForm, reviewTarget, reviewReady = false, reviewCanRegenerate = false, reviewRunId, reviewVersion, renderPlanEditor, proseApproval, outlineBound = false }: DirectorPanelProps) {
   useUiTranslation("directorNext");
   const candidates = useDirectorCharacterCandidates(view.runId, !preview);
   const candidatePage = candidates.data?.data;
   const reviewingCharacters = candidatePage?.reviews.some(r => r.blocking) ?? false;
-  const canLaunch = !preview && ["completed", "cancelled", "failed"].includes(view.mode)
-    && view.availableActions.some(action => action.command === "open_run");
+  const canLaunch = !preview && canLaunchDirectorRun(view);
   const launchForm = canLaunch && (typeof startForm === "function" ? startForm(view.nextLaunchRange, view.driver) : startForm);
   const badgeView = {
     ...view,

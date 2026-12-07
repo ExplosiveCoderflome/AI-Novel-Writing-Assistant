@@ -1,6 +1,6 @@
 import { apiClient } from "./client";
 import type { OutlineDocument } from "@ai-novel/shared/types/outline";
-import type { OutlineOpenBookInput, OutlineOpenBookConfirm, OutlineOpenBookPreview, OutlineBookBindingView, OutlineOpenBookResult, OutlinePolicyPatch } from "@ai-novel/shared/types/outlineOpenBook";
+import type { OutlineOpenBookInput, OutlineOpenBookConfirm, OutlineOpenBookPreview, OutlineBookBindingView, OutlineOpenBookResult, OutlinePolicyPatch, OutlineSourceChangesInput } from "@ai-novel/shared/types/outlineOpenBook";
 import type { OutlineFeedbackDecisionResult, OutlineFeedbackRunReceipt, OutlineFeedbackSettings, OutlineFeedbackStatus } from "@ai-novel/shared/types/outlineFeedback";
 export type { OutlineFeedbackDecisionResult, OutlineFeedbackRunReceipt, OutlineFeedbackSettings, OutlineFeedbackStatus } from "@ai-novel/shared/types/outlineFeedback";
 export type { OutlineOpenBookInput, OutlineOpenBookConfirm, OutlineOpenBookPreview, OutlineBookBindingView, OutlineOpenBookResult } from "@ai-novel/shared/types/outlineOpenBook";
@@ -161,6 +161,9 @@ export const createOutlineOpenBook = async (id: string, request: OutlineOpenBook
 export const getOutlineBookBinding = async (id: string) => (await apiClient.get(`/outlines/${id}/book-binding`, { errorPresentation: "inline" })).data.data as OutlineBookBindingView | null;
 export const retryOutlineBookSetup = async (id: string, expectedPolicyVersion: number, idempotencyKey: string) => (await apiClient.post(`/outlines/${id}/book-binding/retry-setup`, { expectedPolicyVersion, idempotencyKey }, { errorPresentation: "inline" })).data.data as OutlineBookBindingView;
 export const updateOutlineBookPolicy = async (id: string, input: OutlinePolicyPatch) => (await apiClient.patch(`/outlines/${id}/book-binding/policy`, input, { errorPresentation: "inline" })).data.data;
+export async function applyOutlineSourceChanges(id: string, input: OutlineSourceChangesInput): Promise<Pick<OutlineBookBindingView, "policyVersion" | "policy">> {
+  return (await apiClient.patch(`/outlines/${id}/book-binding/source-changes`, input, { errorPresentation: "inline" })).data.data;
+}
 export const previewOutlineImport = async (input: { title: string; text: string; format: "markdown" | "text" }) => (await apiClient.post("/outlines/import/preview", input)).data.data as OutlineImportPreview;
 export const confirmOutlineImport = async (token: string, document: OutlineDocument) => (await apiClient.post("/outlines/import/confirm", { token, document })).data.data as { project: OutlineProject };
 export const getOutlineFeedbackStatus = async (id: string) =>

@@ -9,7 +9,7 @@ import {directorPollInterval} from "./polling";
 import { getNovelDetail } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
-import DirectorPanel, {type PanelPlanEditorRenderer} from "@/components/directorNext/DirectorPanel";
+import DirectorPanel, {canLaunchDirectorRun, type PanelPlanEditorRenderer} from "@/components/directorNext/DirectorPanel";
 import DirectorBadge from "@/components/directorNext/DirectorBadge";
 import {OutlineBookSource} from "@/components/outlines/OutlineBookSource";
 import OutlineWritingControls from "@/components/outlines/OutlineWritingControls";
@@ -176,6 +176,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     if (!preview && metadata?.directorVersion === "v1") navigate(`/novels/${encodeURIComponent(novelId)}/edit`, {replace: true});
   }, [metadata?.directorVersion, navigate, novelId, preview]);
   const startForm = !preview && book && metadata ? (range: {from:number;to:number}|null, driver: DirectorDriver = "assisted") => book.outlineBinding ? <OutlineWritingControls key={`${view?.runId ?? novelId}:${book.chapters.filter(chapter=>chapter.content?.trim()).length}`} book={book} initialStory={metadata.description ?? ""} worldId={metadata.worldId}/> : <DirectorStart key={`${view?.runId ?? novelId}:${range?.from ?? "planning"}`} novelId={novelId} estimatedChapterCount={book.novel.estimatedChapterCount} nextChapter={Math.max(0,...book.chapters.filter(chapter=>chapter.content?.trim()).map(chapter=>chapter.order))+1} initialStory={book.continuationStoryInput ?? metadata.description ?? ""} worldId={metadata.worldId} suggestedRange={range} initialDriver={driver}/> : null;
+  const canOpenPreparation = startForm && !error && (!view || canLaunchDirectorRun(view));
 
   const reviewType = savedReview?.type;
   const plans = savedReview?.plans;
@@ -210,7 +211,18 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
         <><NovelBookDeliveryActions novelId={novelId} title={book.novel.title} completion={book.bookCompletion} onFinalReview={book.bookCompletion.finalReviewRoute ? ()=>setParams({delivery:"review"}) : undefined}/>
           {book.bookCompletion.finalReviewRoute && params.get("delivery")==="review" && <FinalReviewDialog key={novelId} novelId={novelId} onClose={()=>setParams({}, {replace:true})}/>}</>
       ) : null}
-      {book?.outlineBinding ? <OutlineBookSource binding={book.outlineBinding}/> : null}
+      {book?.outlineBinding ? <OutlineBookSource
+        key={book.outlineBinding.bindingId}
+        binding={book.outlineBinding}
+        onOpenPreparation={canOpenPreparation ? () => {
+          setDirectorOpen(true);
+          requestAnimationFrame(() => {
+            const preparation = document.getElementById("director-start");
+            preparation?.focus({preventScroll:true});
+            preparation?.scrollIntoView({block:"nearest"});
+          });
+        } : undefined}
+      /> : null}
       {follow.disconnected ? <p role="status" className="text-xs text-muted-foreground">{uiI18n.t("previewDisconnectedReconnecting", {ns: "directorNext"})}</p> : null}
       {!preview && proseImpactQueue.length > 0 && !editingChapterId ? (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-primary/5 px-4 py-3 text-sm">
