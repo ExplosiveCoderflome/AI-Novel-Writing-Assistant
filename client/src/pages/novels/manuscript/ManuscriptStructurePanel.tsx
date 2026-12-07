@@ -1,13 +1,14 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { applyManuscriptProposal, previewManuscriptStructure, type ManuscriptWorkspace, type ManuscriptStructureOperation, type ManuscriptProposalView } from "@/api/manuscripts";
+import { applyManuscriptProposal, previewManuscriptStructure, undoManuscriptChange, type ManuscriptWorkspace, type ManuscriptStructureOperation, type ManuscriptProposalView } from "@/api/manuscripts";
 import { Button } from "@/components/ui/button";
 import { ManuscriptNotice } from "./ManuscriptUI";
 export function ManuscriptStructurePanel({workspace,onChanged,onClose}:{workspace:ManuscriptWorkspace;onChanged:()=>void;onClose:()=>void}) {
   useUiTranslation("manuscript");
-  const {project,currentUnit,units}=workspace;
+  const {project,currentUnit,units,latestMergeUndo}=workspace;
+  const undoKey = useRef(crypto.randomUUID());
   const [kind,setKind]=useState<"insert_unit"|"deactivate_unit"|"restore_unit"|"merge_units">("insert_unit");
   const [title,setTitle]=useState(""),[purpose,setPurpose]=useState(""),[target,setTarget]=useState(currentUnit?.id??""),[other,setOther]=useState("");
   const [proposal,setProposal]=useState<ManuscriptProposalView|null>(null),[ack,setAck]=useState(false);
@@ -22,10 +23,25 @@ export function ManuscriptStructurePanel({workspace,onChanged,onClose}:{workspac
     return previewManuscriptStructure(project.id,{expectedStructureVersion:project.structureVersion,unitId:currentUnit?.id,operations:[operation],requestKey:crypto.randomUUID()});
   },onSuccess:value=>{setProposal(value);setAck(false);}});
   const apply=useMutation({mutationFn:()=>applyManuscriptProposal(project.id,proposal!.id,{expectedStructureVersion:project.structureVersion,confirmImpact:true,requestKey:crypto.randomUUID()}),onSuccess:()=>{onChanged();onClose();}});
-  const canPreview=kind==="insert_unit"?!!title.trim()&&!!purpose.trim():kind==="restore_unit"?!!other:kind==="merge_units"?!!title.trim()&&!!target&&!!other&&target!==other:!!target;
+  const undoMerge = useMutation({
+    mutationFn: () => undoManuscriptChange(project.id, latestMergeUndo!.proposalId, {
+      expectedStructureVersion: project.structureVersion,
+      expectedAfterHash: latestMergeUndo!.afterHash,
+      requestKey: undoKey.current,
+    }),
+    onSuccess: () => { onChanged(); onClose(); },
+  });
+  const canPreview=!undoMerge.isPending&&(kind==="insert_unit"?!!title.trim()&&!!purpose.trim():kind==="restore_unit"?!!other:kind==="merge_units"?!!title.trim()&&!!target&&!!other&&target!==other:!!target);
   const unitTitle=(id:string,after=false)=>{if(after&&kind==="merge_units"&&id===active.filter(unit=>[target,other].includes(unit.id))[0]?.id)return title;return units.find(item=>item.id===id)?.title??title??uiI18n.t("structureNewChapter", {ns: "manuscript"});};
   return <section className="space-y-5" aria-label={uiI18n.t("confirmStructureChangesAndTheirImpact", {ns: "manuscript"})}><p className="text-sm leading-7 text-muted-foreground">{uiI18n.t("changesAffectOnlyTheWorkingDraftTheOriginal", {ns: "manuscript"})}</p>
     {!proposal?<>
+    {latestMergeUndo && <section className="space-y-2 border-b border-border/50 pb-3">
+      <Button variant="outline" size="sm" disabled={!latestMergeUndo.available || undoMerge.isPending || preview.isPending} onClick={() => {
+        if (window.confirm(uiI18n.t("confirmUndoMerge", { ns: "manuscript" }))) undoMerge.mutate();
+      }}>{uiI18n.t("undoLatestMerge", { ns: "manuscript" })}</Button>
+      {!latestMergeUndo.available && <p className="text-xs leading-6 text-muted-foreground">{uiI18n.t("undoMergeStale", { ns: "manuscript" })}</p>}
+      {undoMerge.error && <ManuscriptNotice error>{undoMerge.error.message}</ManuscriptNotice>}
+    </section>}
     <label className="block space-y-1 text-sm"><span>{uiI18n.t("structureOperation", {ns: "manuscript"})}</span><select aria-label={uiI18n.t("structureOperation", {ns: "manuscript"})} className="manuscript-field" value={kind} onChange={e=>{setKind(e.target.value as typeof kind);setOther("");reset();}}><option value="insert_unit">{uiI18n.t("insertAChapter", {ns: "manuscript"})}</option><option value="deactivate_unit">{uiI18n.t("deactivateAChapterRestorable", {ns: "manuscript"})}</option><option value="restore_unit">{uiI18n.t("restoreAnInactiveChapter", {ns: "manuscript"})}</option><option value="merge_units">{uiI18n.t("mergeNeighboringChapters", {ns: "manuscript"})}</option></select></label>
     <label className="block space-y-1 text-sm"><span>{kind==="insert_unit"||kind==="restore_unit"?uiI18n.t("placeAfterThisChapter", {ns: "manuscript"}):uiI18n.t("targetChapter", {ns: "manuscript"})}</span><select aria-label={kind==="insert_unit"||kind==="restore_unit"?uiI18n.t("placeAfterThisChapter", {ns: "manuscript"}):uiI18n.t("targetChapter", {ns: "manuscript"})} className="manuscript-field" value={target} onChange={e=>{setTarget(e.target.value);reset();}}>{kind==="insert_unit"||kind==="restore_unit"?<option value="">{uiI18n.t("placeAtTheBeginningOfTheBook", {ns: "manuscript"})}</option>:null}{active.map(unit=><option value={unit.id} key={unit.id}>{unit.displayOrder}. {unit.title}</option>)}</select></label>
     {kind==="restore_unit"||kind==="merge_units"?<label className="block space-y-1 text-sm"><span>{kind==="restore_unit"?uiI18n.t("chapterToRestore", {ns: "manuscript"}):uiI18n.t("neighboringChapterToMerge", {ns: "manuscript"})}</span><select aria-label={kind==="restore_unit"?uiI18n.t("chapterToRestore", {ns: "manuscript"}):uiI18n.t("neighboringChapterToMerge", {ns: "manuscript"})} className="manuscript-field" value={other} onChange={e=>{setOther(e.target.value);reset();}}><option value="">{uiI18n.t("chooseAChapterfaf9cc", {ns: "manuscript"})}</option>{(kind==="restore_unit"?inactive:active.filter(unit=>unit.id!==target)).map(unit=><option key={unit.id} value={unit.id}>{unit.title}</option>)}</select></label>:null}

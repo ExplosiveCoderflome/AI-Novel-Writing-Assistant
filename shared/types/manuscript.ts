@@ -115,7 +115,8 @@ export interface ManuscriptProposalView {
 export interface ManuscriptWorkspace {
   project:{id:string;novelId:string;title:string;structureVersion:number;baselineOutlineRevisionId:string|null;baselineOutlineProjectId:string|null;workingOutlineProjectId:string|null;workingOutlineRevisionId:string|null;baselineSourceType?:string};
   source:ManuscriptSourceView; units:ManuscriptWorkspaceUnit[]; currentUnit:ManuscriptUnitDetail|null; proposals:ManuscriptProposalView[];
-  syncState?:string;
+  syncState?: "not_requested" | "pending" | "complete" | "failed" | "needs_refresh";
+  latestMergeUndo?: { proposalId: string; afterHash: string; available: boolean } | null;
 }
 export interface ManuscriptModelConfig {provider:LLMProvider;model:string;temperature:number;maxRequests?:number}
 export interface ManuscriptRevisionBase {expectedStructureVersion:number;baseUnitRevision:number;baseContentHash:string;baselineOutlineRevisionId:string|null;baseWorkingOutlineRevisionId:string|null;requestKey:string}

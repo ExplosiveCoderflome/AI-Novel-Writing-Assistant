@@ -1,11 +1,12 @@
-import {supersedeChapterTimeline} from "../../../timeline/persistence/chapterVersion";
 import {randomUUID} from "node:crypto";
+import type { ManuscriptRevisionProposal } from "@prisma/client";
 import {validateOutlineDocument,type OutlineDocument} from "@ai-novel/shared/types/outline";
 import {prisma} from "../../../../db/prisma";
 import {queueManualChapterSync} from "../../../../services/novel/chapterEditor/synchronization/ManualChapterSyncStore";
 import {queueManualChapterTimeline} from "../../../timeline";
 import {sha256} from "../domain/source";
-import {assertManuscriptSnapshot,json,readManuscriptState,takeManuscriptSnapshot,ManuscriptWorkspaceService,type ManuscriptDb} from "./ManuscriptWorkspaceService";
+import {assertManuscriptSnapshot,json,readManuscriptState,takeManuscriptSnapshot,ManuscriptWorkspaceService,mergeChapterFingerprint,type ManuscriptDb} from "./ManuscriptWorkspaceService";
+import { invalidateManuscriptStructure, writeManuscriptChapterOrders, type ManuscriptMergeUndo } from "./ManuscriptStructureWrites";
 export type ManuscriptStructureOperation={kind:"insert_unit";afterUnitId?:string|null;beforeUnitId?:string|null;title:string;purpose?:string;content?:string;newUnitId?:string;newChapterId?:string}|{kind:"deactivate_unit";unitId:string;expectedUnitRevision?:number}|{kind:"restore_unit";unitId:string;afterUnitId?:string|null}|{kind:"merge_units";unitIds:string[];title:string};
 export type ManuscriptStructureRequest={expectedStructureVersion:number;requestKey:string;operations:ManuscriptStructureOperation[];unitId?:string;baseUnitRevision?:number;baseContentHash?:string;baselineOutlineRevisionId?:string|null;baseWorkingOutlineRevisionId?:string|null};
 async function unitVersions(db:ManuscriptDb,projectId:string){const s=await readManuscriptState(db,projectId),chapters=await db.chapter.findMany({where:{novelId:s.project.novelId!},select:{id:true,content:true}});return s.units.map(unit=>({id:unit.id,revision:unit.workingRevision,status:unit.status,hash:sha256(chapters.find(ch=>ch.id===unit.chapterId)?.content??"")})).sort((a,b)=>a.id.localeCompare(b.id));}
@@ -25,26 +26,142 @@ function referenceImpact(document:OutlineDocument|undefined,ids:string[]){if(!do
    const deps=json<any>(row.dependenciesJson,{}),payload=json<any>(row.operationsJson,{});await assertManuscriptSnapshot(tx,projectId,deps.snapshot);if(JSON.stringify(deps.units)!==JSON.stringify(await unitVersions(tx,projectId)))throw Error("REVISION_BASE_STALE");
    const s=await readManuscriptState(tx,projectId),ops=payload.operations as ManuscriptStructureOperation[],impact=projectOrder(s,ops);
    for(const unit of s.units){const locked=await tx.manuscriptUnit.updateMany({where:{id:unit.id,workingRevision:unit.workingRevision,status:unit.status,contentHash:unit.contentHash},data:{workingRevision:unit.workingRevision}});if(!locked.count)throw Error("REVISION_BASE_STALE");}
-   for(const op of ops){if(op.kind==="insert_unit"){await tx.chapter.create({data:{id:op.newChapterId,novelId:s.project.novelId!,title:op.title,content:op.content??"",expectation:op.purpose,order:-1000000,generationState:"drafted"}});await tx.manuscriptUnit.create({data:{id:op.newUnitId,projectId,chapterId:op.newChapterId,sourceRangesJson:"[]",originalTitle:op.title,sourceId:null,status:"active",displayOrder:-1000000,workingRevision:1,contentHash:sha256(op.content??"")}});}else if(op.kind==="deactivate_unit"){await tx.manuscriptUnit.update({where:{id:op.unitId},data:{status:"inactive",workingRevision:{increment:1}}});}else if(op.kind==="restore_unit"){await tx.manuscriptUnit.update({where:{id:op.unitId},data:{status:"active",workingRevision:{increment:1}}});}else{const ordered=s.units.filter(u=>op.unitIds.includes(u.id)).sort((a,b)=>a.displayOrder-b.displayOrder),keeper=ordered[0]!,chapters=await tx.chapter.findMany({where:{id:{in:ordered.map(u=>u.chapterId!)}}}),content=ordered.map(u=>chapters.find(c=>c.id===u.chapterId)?.content??"").join("");await tx.chapter.update({where:{id:keeper.chapterId!},data:{title:op.title,content,updatedAt:new Date()}});await tx.manuscriptUnit.update({where:{id:keeper.id},data:{sourceId:ordered.find(u=>u.sourceId)?.sourceId??null,sourceRangesJson:JSON.stringify(ordered.flatMap(u=>json<any[]>(u.sourceRangesJson,[]))),workingRevision:{increment:1},contentHash:sha256(content)}});for(const unit of ordered.slice(1))await tx.manuscriptUnit.update({where:{id:unit.id},data:{status:"inactive",workingRevision:{increment:1}}});}}
-   // Stable IDs survive two-phase renumbering. Disabled bodies are retained, never physically deleted.
-   let units=await tx.manuscriptUnit.findMany({where:{projectId},orderBy:{id:"asc"}});for(let i=0;i<units.length;i++){await tx.manuscriptUnit.update({where:{id:units[i]!.id},data:{displayOrder:-2000000-i}});await tx.chapter.update({where:{id:units[i]!.chapterId!},data:{order:-2000000-i}});}
-   let disabled=0;for(const unit of units){const index=impact.after.indexOf(unit.id),order=index<0?-(++disabled):index+1;await tx.manuscriptUnit.update({where:{id:unit.id},data:{displayOrder:order}});await tx.chapter.update({where:{id:unit.chapterId!},data:{order}});}
-   units=await tx.manuscriptUnit.findMany({where:{projectId},orderBy:{displayOrder:"asc"}});await updateWorkingOutline(tx,s,units,ops,impact.references=payload.impact.references);
+   let undoSource: Omit<ManuscriptMergeUndo, "afterWorkingRevisionId" | "afterHash"> | undefined;
+   for (const op of ops) {
+    if (op.kind === "insert_unit") {
+     await tx.chapter.create({data:{id:op.newChapterId,novelId:s.project.novelId!,title:op.title,content:op.content??"",expectation:op.purpose,order:-1000000,generationState:"drafted"}});
+     await tx.manuscriptUnit.create({data:{id:op.newUnitId,projectId,chapterId:op.newChapterId,sourceRangesJson:"[]",originalTitle:op.title,sourceId:null,status:"active",displayOrder:-1000000,workingRevision:1,contentHash:sha256(op.content??"")}});
+    } else if (op.kind === "deactivate_unit" || op.kind === "restore_unit") {
+     await tx.manuscriptUnit.update({where:{id:op.unitId},data:{status:op.kind === "restore_unit" ? "active" : "inactive",workingRevision:{increment:1}}});
+    } else {
+     const ordered = s.units.filter((unit) => op.unitIds.includes(unit.id)).sort((a,b) => a.displayOrder-b.displayOrder);
+     const keeper = ordered[0]!;
+     const chapters = await tx.chapter.findMany({ where: { novelId: s.project.novelId!, id: { in: ordered.map((unit) => unit.chapterId!) } } });
+     const keeperChapter = chapters.find((chapter) => chapter.id === keeper.chapterId);
+     if (!keeperChapter || chapters.length !== op.unitIds.length) throw Error("REVISION_BASE_STALE");
+     if (ops.length === 1) undoSource = {
+      keeperUnitId: keeper.id, title: keeperChapter.title, content: keeperChapter.content,
+      participants: ordered.map((unit) => unit.id), beforeWorkingRevisionId: s.working?.currentRevisionId ?? null,
+     };
+     const content = ordered.map((unit) => chapters.find((chapter) => chapter.id === unit.chapterId)?.content ?? "").join("");
+     await tx.chapter.update({ where: { id: keeperChapter.id }, data: { title: op.title, content } });
+     await tx.manuscriptUnit.update({where:{id:keeper.id},data:{sourceId:ordered.find(u=>u.sourceId)?.sourceId??null,sourceRangesJson:JSON.stringify(ordered.flatMap(u=>json<any[]>(u.sourceRangesJson,[]))),workingRevision:{increment:1},contentHash:sha256(content)}});
+     for (const unit of ordered.slice(1)) await tx.manuscriptUnit.update({where:{id:unit.id},data:{status:"inactive",workingRevision:{increment:1}}});
+    }
+   }
+   let units = await tx.manuscriptUnit.findMany({ where: { projectId }, orderBy: { id: "asc" } });
+   const orders = new Map(impact.after.map((id, index) => [id, index + 1]));
+   let disabled = 0;
+   for (const unit of units) if (!orders.has(unit.id)) orders.set(unit.id, --disabled);
+   await writeManuscriptChapterOrders(tx, units, orders);
+   units = await tx.manuscriptUnit.findMany({ where: { projectId }, orderBy: { displayOrder: "asc" } });
+   impact.references = payload.impact.references;
+   const afterWorkingRevisionId = await updateWorkingOutline(tx, s, units, ops, impact.references);
    const affectedChapterIds=units.filter(u=>impact.affectedUnitIds.includes(u.id)).map(u=>u.chapterId!);
-   await tx.chapterArtifactSyncCheckpoint.updateMany({where:{novelId:s.project.novelId!,chapterId:{in:affectedChapterIds},status:{in:["pending","running","succeeded","failed"]}},data:{status:"superseded"}});
-   for(const chapterId of affectedChapterIds)await supersedeChapterTimeline(tx,{novelId:s.project.novelId!,chapterId});
-   await tx.manuscriptRevisionProposal.updateMany({where:{projectId,status:{in:["pending","generating"]},id:{not:id}},data:{status:"stale"}});
+   await invalidateManuscriptStructure(tx, projectId, s.project.novelId!, affectedChapterIds, id);
    for(const op of ops){const unitId=op.kind==="insert_unit"?op.newUnitId:op.kind==="merge_units"?s.units.filter(u=>op.unitIds.includes(u.id)).sort((a,b)=>a.displayOrder-b.displayOrder)[0]?.id:op.kind==="restore_unit"?op.unitId:null;if(unitId){const unit=units.find(u=>u.id===unitId),chapter=unit?await tx.chapter.findUnique({where:{id:unit.chapterId!}}):null;if(chapter?.content){await queueManualChapterSync(tx,chapter);await queueManualChapterTimeline(tx,chapter);}}}
-   await tx.manuscriptProject.update({where:{id:projectId},data:{structureVersion:{increment:1}}});const receipt={applyHash,requestKey:input.requestKey,structureVersion:s.project.structureVersion+1,impact,beforeUnits:s.units,changedUnitIds:impact.affectedUnitIds};await tx.manuscriptRevisionProposal.update({where:{id},data:{status:"applied",appliedReceiptJson:JSON.stringify(receipt)}});return {id,status:"applied",...receipt,replayed:false};
+   let dependenciesJson = row.dependenciesJson;
+   if (undoSource) {
+    const afterHash = await mergeChapterFingerprint(tx, s.project.novelId!, units, undoSource.participants);
+    if (!afterHash) throw Error("REVISION_BASE_STALE");
+    const mergeUndo: ManuscriptMergeUndo = { ...undoSource, afterHash, afterWorkingRevisionId };
+    dependenciesJson = JSON.stringify({ ...deps, mergeUndo });
+   }
+   await tx.manuscriptProject.update({where:{id:projectId},data:{structureVersion:{increment:1}}});const receipt={applyHash,requestKey:input.requestKey,structureVersion:s.project.structureVersion+1,impact,beforeUnits:s.units,changedUnitIds:impact.affectedUnitIds};await tx.manuscriptRevisionProposal.update({where:{id},data:{status:"applied",appliedReceiptJson:JSON.stringify(receipt),dependenciesJson}});return {id,status:"applied",...receipt,replayed:false};
   });
  }
 }
 async function updateWorkingOutline(tx:ManuscriptDb,s:State,units:State["units"],ops:ManuscriptStructureOperation[],references:string[]){
- if(!s.working?.currentRevisionId)return;const previous=await tx.outlineRevision.findFirst({where:{id:s.working.currentRevisionId,projectId:s.working.id}});if(!previous)throw Error("REVISION_BASE_STALE");const doc=validateOutlineDocument(JSON.parse(previous.documentJson));const chapters=await tx.chapter.findMany({where:{novelId:s.project.novelId!}});
+ if(!s.working?.currentRevisionId)return null;const previous=await tx.outlineRevision.findFirst({where:{id:s.working.currentRevisionId,projectId:s.working.id}});if(!previous)throw Error("REVISION_BASE_STALE");const doc=validateOutlineDocument(JSON.parse(previous.documentJson));const chapters=await tx.chapter.findMany({where:{novelId:s.project.novelId!}});
  for(const unit of units){let node=doc.chapters.find(c=>c.nodeId===unit.id);const title=chapters.find(ch=>ch.id===unit.chapterId)?.title??unit.originalTitle;
   if(!node&&ops.some(op=>op.kind==="insert_unit"&&op.newUnitId===unit.id)){const insert=ops.find(op=>op.kind==="insert_unit"&&op.newUnitId===unit.id) as Extract<ManuscriptStructureOperation,{kind:"insert_unit"}>;const preceding=units.find(u=>u.displayOrder===unit.displayOrder-1),priorNode=doc.chapters.find(ch=>ch.nodeId===preceding?.id);let volume=doc.volumes.find(v=>v.nodeId===priorNode?.volumeNodeId)??doc.volumes[0];if(!volume){volume={nodeId:randomUUID(),title:"工作稿章节",order:1,planningDepth:"rough",summary:"工作稿结构分组，不代表原稿分卷。",chapterNodeIds:[]};doc.volumes.push(volume);}node={nodeId:unit.id,volumeNodeId:volume.nodeId,title,order:unit.displayOrder,planningDepth:"rough",summary:insert.purpose??"",purpose:insert.purpose??"",characterNodeIds:[],payoffNodeIds:[]};doc.chapters.push(node);volume.chapterNodeIds.push(node.nodeId);}
   if(node){node.title=unit.status==="inactive"?`${title}（工作稿已停用）`:title;node.order=unit.displayOrder;}
  }
  for(const volume of doc.volumes)volume.chapterNodeIds.sort((a,b)=>{const ua=units.find(u=>u.id===a),ub=units.find(u=>u.id===b);return (ua?.status==="inactive"?100000+Math.abs(ua.displayOrder):ua?.displayOrder??1000000)-(ub?.status==="inactive"?100000+Math.abs(ub.displayOrder):ub?.displayOrder??1000000);});
  const revision=await tx.outlineRevision.create({data:{projectId:s.working.id,version:s.working.currentVersion+1,parentRevisionId:previous.id,documentJson:JSON.stringify(validateOutlineDocument(doc)),sourceType:"manuscript_structure",diffSummary:JSON.stringify({references,rule:"仅结构与有效顺序变化；人物/伏笔/固定设定引用保留待核对，不自动改写事实。"})}});const changed=await tx.outlineProject.updateMany({where:{id:s.working.id,currentVersion:s.working.currentVersion,currentRevisionId:previous.id},data:{currentVersion:{increment:1},currentRevisionId:revision.id}});if(!changed.count)throw Error("REVISION_BASE_STALE");
+ return revision.id;
+}
+
+export async function undoManuscriptMerge(
+ tx: ManuscriptDb, projectId: string, row: ManuscriptRevisionProposal,
+ input: { expectedStructureVersion: number; expectedAfterHash: string; requestKey: string }, payloadHash: string,
+) {
+ const { mergeUndo } = json<{ mergeUndo?: ManuscriptMergeUndo }>(row.dependenciesJson, {});
+ if (!mergeUndo) throw Error("MANUSCRIPT_MERGE_UNDO_UNAVAILABLE");
+ const receipt = json<{
+  structureVersion?: number; undoProposalId?: string; beforeUnits?: State["units"]; changedUnitIds?: string[];
+ }>(row.appliedReceiptJson, {});
+ if (receipt.undoProposalId || !receipt.beforeUnits || !receipt.changedUnitIds
+  || receipt.structureVersion !== input.expectedStructureVersion || mergeUndo.afterHash !== input.expectedAfterHash) {
+  throw Error("MANUSCRIPT_MERGE_UNDO_STALE");
+ }
+ const lock = await tx.manuscriptProject.updateMany({
+  where: { id: projectId, structureVersion: input.expectedStructureVersion },
+  data: { structureVersion: input.expectedStructureVersion },
+ });
+ if (!lock.count) {
+  const replay = await tx.manuscriptRevisionProposal.findUnique({ where: { requestKey: input.requestKey } });
+  if (replay?.projectId === projectId && replay.payloadHash === payloadHash) {
+   return { ...json<Record<string, unknown>>(replay.appliedReceiptJson, {}), id: replay.id, replayed: true };
+  }
+  throw Error("MANUSCRIPT_MERGE_UNDO_STALE");
+ }
+ const state = await readManuscriptState(tx, projectId, mergeUndo.keeperUnitId);
+ const novelId = state.project.novelId!;
+ const beforeUnits = new Map(receipt.beforeUnits.map((unit) => [unit.id, unit]));
+ if ((state.working?.currentRevisionId ?? null) !== mergeUndo.afterWorkingRevisionId
+  || state.units.length !== beforeUnits.size
+  || state.units.some((unit) => beforeUnits.get(unit.id)?.chapterId !== unit.chapterId)
+  || await mergeChapterFingerprint(tx, novelId, state.units, mergeUndo.participants) !== mergeUndo.afterHash) {
+  throw Error("MANUSCRIPT_MERGE_UNDO_STALE");
+ }
+
+ const keeper = state.chapter!;
+ const restoredKeeper = await tx.chapter.updateMany({
+  where: { id: keeper.id, novelId, title: keeper.title, content: keeper.content },
+  data: { title: mergeUndo.title, content: mergeUndo.content },
+ });
+ if (!restoredKeeper.count) throw Error("MANUSCRIPT_MERGE_UNDO_STALE");
+ for (const id of mergeUndo.participants) {
+  const before = beforeUnits.get(id)!;
+  await tx.manuscriptUnit.update({ where: { id }, data: {
+   status: before.status, sourceId: before.sourceId, sourceRangesJson: before.sourceRangesJson,
+   contentHash: before.contentHash, workingRevision: { increment: 1 },
+  } });
+ }
+ await writeManuscriptChapterOrders(tx, state.units, new Map(receipt.beforeUnits.map((unit) => [unit.id, unit.displayOrder])));
+ if (mergeUndo.beforeWorkingRevisionId) {
+  const working = state.working!;
+  const before = await tx.outlineRevision.findFirstOrThrow({ where: { id: mergeUndo.beforeWorkingRevisionId, projectId: working.id } });
+  const restored = await tx.outlineRevision.create({ data: {
+   projectId: working.id, version: working.currentVersion + 1, parentRevisionId: working.currentRevisionId,
+   documentJson: before.documentJson, sourceType: "manuscript_structure", diffSummary: JSON.stringify({ undoMerge: row.id }),
+  } });
+  const moved = await tx.outlineProject.updateMany({
+   where: { id: working.id, currentVersion: working.currentVersion, currentRevisionId: mergeUndo.afterWorkingRevisionId },
+   data: { currentRevisionId: restored.id, currentVersion: { increment: 1 } },
+  });
+  if (!moved.count) throw Error("MANUSCRIPT_MERGE_UNDO_STALE");
+ }
+
+ const affected = new Set(receipt.changedUnitIds);
+ await invalidateManuscriptStructure(tx, projectId, novelId, state.units.filter((unit) => affected.has(unit.id)).map((unit) => unit.chapterId!));
+ for (const id of mergeUndo.participants) {
+  const before = beforeUnits.get(id)!;
+  if (!before.chapterId || before.status !== "active") continue;
+  const chapter = await tx.chapter.findUniqueOrThrow({ where: { id: before.chapterId } });
+  const sync = await queueManualChapterSync(tx, chapter);
+  await queueManualChapterTimeline(tx, chapter, undefined, sync.revision);
+ }
+ await tx.manuscriptProject.update({ where: { id: projectId }, data: { structureVersion: { increment: 1 } } });
+ const undoReceipt = { structureVersion: input.expectedStructureVersion + 1, restoredUnitIds: mergeUndo.participants };
+ const undo = await tx.manuscriptRevisionProposal.create({ data: {
+  projectId, kind: "undo", status: "applied", baseStructureVersion: input.expectedStructureVersion,
+  requestKey: input.requestKey, payloadHash, operationsJson: JSON.stringify({ undoes: row.id }),
+  appliedReceiptJson: JSON.stringify(undoReceipt),
+ } });
+ await tx.manuscriptRevisionProposal.update({ where: { id: row.id }, data: {
+  appliedReceiptJson: JSON.stringify({ ...receipt, undoProposalId: undo.id }),
+ } });
+ return { ...undoReceipt, id: undo.id, replayed: false };
 }

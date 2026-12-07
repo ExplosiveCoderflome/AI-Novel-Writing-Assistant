@@ -8,6 +8,32 @@ export function buildTimelineContentHash(content: string): string {
   return createHash("sha1").update(content.trim()).digest("hex");
 }
 
+export type TimelineContentVersion = {
+  novelId: string;
+  chapterId: string;
+  content: string;
+  manuscriptVersion?: ManuscriptTimelineVersion | null;
+  manualRefreshMetadata?: string | null;
+};
+
+export function manualTimelineCheckpointKey(input: Pick<TimelineContentVersion, "novelId" | "chapterId" | "content">) {
+  return {
+    novelId: input.novelId, chapterId: input.chapterId, contentHash: buildTimelineContentHash(input.content),
+    artifactType: "timeline_finalization", syncMode: "manual_pending",
+  };
+}
+
+export async function readManualTimelineRefreshMetadata(
+  db: Pick<Prisma.TransactionClient, "chapterArtifactSyncCheckpoint">,
+  input: Pick<TimelineContentVersion, "novelId" | "chapterId" | "content">,
+): Promise<string | null> {
+  const marker = await db.chapterArtifactSyncCheckpoint.findUnique({
+    where: { novelId_chapterId_contentHash_artifactType_syncMode: manualTimelineCheckpointKey(input) },
+    select: { metadataJson: true },
+  });
+  return marker?.metadataJson ?? null;
+}
+
 export class TimelineContentVersionError extends Error {
   constructor() {
     super("章节正文版本已变化，时间线同步将使用最新正文。");
@@ -38,7 +64,7 @@ export async function supersedeChapterTimeline(
 
 /** The chapter row lock makes the version check and every derived write one boundary. */
 export async function withCurrentTimelineContent<T>(
-  input: { novelId: string; chapterId: string; content: string; manuscriptVersion?: ManuscriptTimelineVersion | null },
+  input: TimelineContentVersion,
   commit: (db: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
   return prisma.$transaction(async (db) => {
@@ -61,6 +87,10 @@ export async function withCurrentTimelineContent<T>(
       data: { updatedAt: current.updatedAt },
     });
     if (locked.count !== 1) throw new TimelineContentVersionError();
+    if (input.manualRefreshMetadata !== undefined
+      && await readManualTimelineRefreshMetadata(db, input) !== input.manualRefreshMetadata) {
+      throw new TimelineContentVersionError();
+    }
     return commit(db);
   });
 }
