@@ -349,3 +349,28 @@ test("repair route keeps the existing SSE contract", async () => {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });
+
+
+test("repair route returns the specific patch failure as 422 before opening the stream", async () => {
+  const { ChapterPatchRepairFailedError } = require("../dist/services/novel/chapterPatchRepairService.js");
+  const previous = DefaultNovelApplicationServices.prototype.createRepairStream;
+  DefaultNovelApplicationServices.prototype.createRepairStream = async () => {
+    throw new ChapterPatchRepairFailedError("目标片段不存在，不能安全应用局部补丁。");
+  };
+  const server = http.createServer(createApp());
+  const port = await listen(server);
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/novels/n/chapters/c/repair`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reviewIssues: [] }),
+    });
+    assert.equal(response.status, 422);
+    assert.match(response.headers.get("content-type"), /application\/json/);
+    const body = await response.json();
+    assert.equal(body.code, "CHAPTER_PATCH_REPAIR_FAILED");
+    assert.match(body.error, /目标片段不存在/);
+    assert.equal(body.uiMessage.key, "errors:chapterPatchRepairFailed");
+  } finally {
+    DefaultNovelApplicationServices.prototype.createRepairStream = previous;
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});

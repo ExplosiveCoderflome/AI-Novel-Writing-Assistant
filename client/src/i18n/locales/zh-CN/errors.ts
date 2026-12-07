@@ -1,5 +1,7 @@
 import modelService from "./modelServiceErrors.ts";
 export default {
+  chapterPatchPlanInvalid: "AI 返回的修文方案无法安全使用，保留原稿。请重试或更换模型。",
+  chapterPatchRepairFailed: "本次修文未能应用：{{reason}}",
   "providerApiKeyMissing": "未配置 {{provider}} 的 API Key，请到「模型与厂商」补充配置。",
   "providerModelMissing": "未配置 {{provider}} 的默认模型，请到「模型与厂商」补充配置。",
   "providerUrlMissing": "未配置 {{provider}} 的 API URL，请到「模型与厂商」补充配置。",
