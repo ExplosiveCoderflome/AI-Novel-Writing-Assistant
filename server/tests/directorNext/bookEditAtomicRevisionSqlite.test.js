@@ -1,0 +1,347 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { mkdtempSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const Sqlite = require("better-sqlite3");
+const { fullSchemaSql } = require("../production/persistence/sqliteFixture.cjs");
+
+const database = join(mkdtempSync(join(tmpdir(), "book-edit-atomic-")), "isolated.sqlite");
+const sqlite = new Sqlite(database);
+sqlite.exec(fullSchemaSql());
+sqlite.close();
+process.env.DATABASE_URL = `file:${database}`;
+process.env.AI_NOVEL_DATABASE_MODE = "sqlite";
+
+const { prisma } = require("../../dist/db/prisma");
+const { BookContractService } = require("../../dist/services/novel/BookContractService");
+const { executeBookEditOperations, drainQueuedBookEdits } = require("../../dist/app/director/bookEditAgent/applyPlan");
+const { BookEditAgentService } = require("../../dist/app/director/bookEditAgent/service");
+const { enqueueBookEditBatch, readQueuedBookEditBatches } = require("../../dist/app/director/bookEditAgent/deferredQueue");
+const { fingerprintBookEditProse } = require("../../dist/app/director/bookEditAgent/snapshot");
+const { readExistingAssets } = require("../../dist/app/director/existingAssets");
+const { buildVolumeWorkspaceDocument } = require("../../dist/services/novel/volume/volumeWorkspaceDocument");
+const { persistActiveVolumeWorkspace } = require("../../dist/services/novel/volume/volumeWorkspacePersistence");
+const { completePageContractSync, readPageContractSync } = require("../../dist/services/novel/volume/pageContract");
+const { generateVolumePlanDocument } = require("../../dist/services/novel/volume/volumeGenerationOrchestrator");
+const { prepareChapterContractGeneration, executePreparedChapterContractGeneration } = require("../../dist/services/novel/volume/ChapterExecutionContractService");
+const { NovelVolumeService } = require("../../dist/services/novel/volume/NovelVolumeService");
+const { candidate, safe } = require("../production/planning/contractFixture.cjs");
+
+test.after(async () => { await prisma.$disconnect(); });
+
+const contract = {
+  readingPromise: "旧阅读承诺", protagonistFantasy: "认识船工", coreSellingPoint: "渡口的生活",
+  chapter3Payoff: "第三次摆渡", chapter10Payoff: "第十次摆渡", chapter30Payoff: "第三十次摆渡",
+  escalationLadder: "从小渡口到海港", relationshipMainline: "与旧友和解", absoluteRedLines: ["留下失踪的线索"],
+};
+
+async function seedOperations(novelId, operations, impacts = [], suffix = "") {
+  const turnId = `turn-${novelId}${suffix}`;
+  const scopeKey = JSON.stringify(["director-book-edit", novelId]);
+  const plan = {
+    planId: turnId, summary: "试改渡口故事", operations,
+    writtenChapterImpacts: impacts, appliedOperationIds: [], status: "proposed",
+  };
+  await prisma.agentConversationTurn.create({ data: {
+    id: turnId, scopeKey, contextVersion: "1", requestText: "改写渡口大纲",
+    status: "completed", resultPayloadJson: JSON.stringify(plan),
+  } });
+  return { novelId, turnId, scopeKey, operationIds: operations.map(op => op.id) };
+}
+
+async function readReceipt(turnId) {
+  const turn = await prisma.agentConversationTurn.findUniqueOrThrow({ where: { id: turnId } });
+  return JSON.parse(turn.resultPayloadJson);
+}
+
+test("stale book contract rolls back a mixed selection and a successful retry persists its receipt once", async () => {
+  const novelId = "atomic-edit";
+  const characterId = "atomic-character";
+  await prisma.novel.create({ data: { id: novelId, title: "渡口", directorVersion: "v2" } });
+  await prisma.character.create({ data: { id: characterId, novelId, name: "船工", role: "领船", personality: "沉着" } });
+  await new BookContractService().upsert(novelId, contract);
+  const request = await seedOperations(novelId, [
+    { id: "character", targetType: "character", characterId, characterName: "船工",
+      field: "personality", label: "性格", before: "沉着", after: "严谨", reason: "更鲜明" },
+    { id: "contract", targetType: "book_contract", field: "readingPromise", label: "阅读承诺",
+      before: contract.readingPromise, after: "新版阅读承诺", reason: "加强细节" },
+  ]);
+
+  await prisma.bookContract.update({ where: { novelId }, data: { readingPromise: "作者先改过" } });
+  await assert.rejects(executeBookEditOperations(request), error => error.statusCode === 409);
+  assert.equal((await prisma.character.findUniqueOrThrow({ where: { id: characterId } })).personality, "沉着");
+  assert.equal((await readReceipt(request.turnId)).status, "proposed");
+
+  await prisma.bookContract.update({ where: { novelId }, data: { readingPromise: contract.readingPromise } });
+  await prisma.character.update({ where: { id: characterId }, data: { personality: "作者刚保存的人物性格" } });
+  await assert.rejects(executeBookEditOperations(request), error => error.statusCode === 409);
+  assert.equal((await prisma.bookContract.findUniqueOrThrow({ where: { novelId } })).readingPromise, contract.readingPromise);
+  assert.equal((await readReceipt(request.turnId)).status, "proposed");
+
+  await prisma.character.update({ where: { id: characterId }, data: { personality: "沉着" } });
+  const result = await executeBookEditOperations(request);
+  assert.deepEqual(result.appliedIds, ["character", "contract"]);
+  assert.equal((await prisma.character.findUniqueOrThrow({ where: { id: characterId } })).personality, "严谨");
+  assert.equal((await prisma.bookContract.findUniqueOrThrow({ where: { novelId } })).readingPromise, "新版阅读承诺");
+  assert.deepEqual((await readReceipt(request.turnId)).appliedOperationIds, ["character", "contract"]);
+  assert.deepEqual((await executeBookEditOperations(request)).skippedIds, ["character", "contract"]);
+});
+
+test("a queued material edit applies once and saves both receipts", async () => {
+  const novelId = "atomic-queue";
+  await prisma.novel.create({ data: { id: novelId, title: "渡口", directorVersion: "v2" } });
+  await new BookContractService().upsert(novelId, contract);
+  const operations = [{ id: "contract", targetType: "book_contract", field: "readingPromise", label: "阅读承诺",
+    before: contract.readingPromise, after: "排队修改", reason: "补充目标" }];
+  const request = await seedOperations(novelId, operations);
+  const { batch } = await enqueueBookEditBatch(novelId, { turnId: request.turnId, summary: "排队修改", operations });
+  const result = await drainQueuedBookEdits(novelId);
+  assert.deepEqual(result.appliedBatchIds, [batch.id]);
+  assert.equal((await readQueuedBookEditBatches(novelId))[0].status, "applied");
+  assert.equal((await readReceipt(request.turnId)).status, "applied");
+  assert.equal((await prisma.bookContract.findUniqueOrThrow({ where: { novelId } })).readingPromise, "排队修改");
+  assert.deepEqual((await drainQueuedBookEdits(novelId)).appliedBatchIds, []);
+});
+
+test("revising a written outline preserves its prose and supports review with the original execution receipt", async (t) => {
+  const {createHash} = require("node:crypto");
+  const {pageContractHash} = require("../../dist/services/novel/volume/pageContract");
+  const {GenerationContextAssembler} = require("../../dist/services/novel/runtime/GenerationContextAssembler");
+  const {assembleChapterAuditContextPackage} = require("../../dist/services/novel/runtime/repair/chapterAuditContext");
+  const {plannerService} = require("../../dist/services/planner/PlannerService");
+  const novelId = "chapter-stale";
+  await prisma.novel.create({ data: { id: novelId, title: "渡口", directorVersion: "v2" } });
+  const plans = [1, 2].map(chapterOrder => ({
+    id: `plan-${chapterOrder}`, chapterId: `chapter-${chapterOrder}`, volumeId: "volume", chapterOrder,
+    title: `第${chapterOrder}章`, summary: "走到渡口", purpose: "乘船", taskSheet: "原任务",
+    sceneCards: "原场景", targetWordCount: 2500, payoffRefs: [],
+  }));
+  for (const item of plans) {
+    await prisma.chapter.create({ data: {
+      id: item.chapterId, novelId, order: item.chapterOrder, title: item.title,
+      content: item.chapterOrder === 1 ? "第一章作者已保存的正文" : "", taskSheet: item.taskSheet, sceneCards: item.sceneCards,
+      targetWordCount: item.targetWordCount,
+    } });
+  }
+  const workspace = buildVolumeWorkspaceDocument({ novelId, activeVersionId: "version", source: "volume",
+    volumes: [{ id: "volume", novelId, sortOrder: 1, title: "第一卷", status: "active", openPayoffs: [], chapters: plans }] });
+  await prisma.volumePlanVersion.create({ data: {
+    id: "version", novelId, version: 1, status: "active", contentJson: JSON.stringify(workspace),
+  } });
+  await prisma.$transaction(tx => persistActiveVolumeWorkspace(tx, novelId, workspace, "version"));
+  const nextRun = { novelId, chapterRange: { from: 2, to: 2 },
+    modelConfig: { route: "openai", model: "fixture" },
+    launchInput: { targetVolumeId: "volume", storyInput: "渡口的一段故事", worldMode: "skip", estimatedChapterCount: 2 } };
+  const assets = await readExistingAssets(nextRun);
+  assert(assets.some(asset => asset.type === "chapter_task_sheet"));
+  const {savedExecutionContract} = require("../../dist/modules/director");
+  const savedForTakeover = await prisma.chapter.findUniqueOrThrow({where: {id: "chapter-2"}});
+  assert.deepEqual(assets.find(asset => asset.type === "chapter_execution_contract")?.content, [savedExecutionContract(savedForTakeover)]);
+  const written = await prisma.chapter.findUniqueOrThrow({ where: { id: "chapter-1" } });
+  const runId = "written-outline-approval";
+  await prisma.directorNextRun.create({data: {id: runId, novelId, driver: "assisted", planVersion: "v1",
+    contractJson: JSON.stringify({chapterRange: {from: 1, to: 1}})}});
+  await prisma.directorNextArtifact.create({data: {id: runId, novelId, producedByRunId: runId,
+    type: "chapter_task_sheet", scope: "chapters:1-1", status: "confirmed", version: 1, contentRef: "plan-1", protectedUserContent: true}});
+  const receipt = await prisma.chapterArtifactSyncCheckpoint.create({data: {
+    novelId, chapterId: written.id, artifactType: "chapter_page_contract", syncMode: "planning", status: "succeeded",
+    contentHash: pageContractHash(plans[0]), metadataJson: JSON.stringify({executionHash: createHash("sha256")
+      .update(JSON.stringify([written.taskSheet, written.sceneCards])).digest("hex")}),
+  }});
+  const operations = plans.map(item => ({
+    id: item.id, targetType: "chapter_plan", planId: item.id, volumeId: item.volumeId,
+    chapterOrder: item.chapterOrder, chapterTitle: item.title, label: "概要",
+    field: "summary", before: item.summary, after: "先去药铺再到渡口", reason: "重排线索",
+  }));
+  const impact = { chapterId: written.id, chapterOrder: written.order, chapterTitle: written.title,
+    reason: "核对旧正文", proseFingerprint: fingerprintBookEditProse(written.content) };
+  await executeBookEditOperations(await seedOperations(novelId, operations, [impact]));
+  assert.deepEqual(await prisma.chapter.findUniqueOrThrow({ where: { id: "chapter-1" } }), written);
+  assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: "plan-1" } })).summary, "先去药铺再到渡口");
+  assert.deepEqual(await readPageContractSync(prisma, novelId, "chapter-1"), receipt);
+  const assembler = new GenerationContextAssembler();
+  const reachedPlanner = new Error("reached planner without running a model");
+  const planner = t.mock.method(plannerService, "getChapterPlan", async () => { throw reachedPlanner; });
+  await assert.rejects(assembler.assemble(novelId, written.id, {}), error => error.statusCode === 409);
+  assert.equal(planner.mock.callCount(), 0);
+  await assert.rejects(assembleChapterAuditContextPackage({novelId, chapterId: written.id, options: {}, operation: "review", assembler}),
+    error => error.cause === reachedPlanner);
+  assert.equal(planner.mock.callCount(), 1);
+  assert.equal((await readPageContractSync(prisma, novelId, "chapter-2")).status, "stale");
+  const second = await prisma.chapter.findUniqueOrThrow({ where: { id: "chapter-2" } });
+  assert.equal(second.taskSheet, "原任务");
+  assert.equal(second.sceneCards, "原场景");
+  assert(!(await readExistingAssets(nextRun)).some(asset => ["chapter_task_sheet", "chapter_execution_contract"].includes(asset.type)));
+});
+
+test("chapter re-preparation keeps an approved task but regenerates a stale task after a summary edit", async () => {
+  const novelId = "approved-task";
+  const volumeId = "approved-task-volume";
+  const versionId = "approved-task-version";
+  const acceptedTask = "按作者采纳的任务，在钟楼核对纸条来历，结尾保留查验登记簿的入口。";
+  const generatedTask = "模型重新生成任务，核对纸条并寻找登记簿。";
+  await prisma.novel.create({data: {id: novelId, title: "钟楼来信", directorVersion: "v2"}});
+  const chapters = [1, 2].map(chapterOrder => ({
+    ...candidate({novelId, volumeId, chapterId: `approved-task-chapter-${chapterOrder}`, chapterOrder}),
+    id: `approved-task-plan-${chapterOrder}`, title: `第${chapterOrder}章`,
+  }));
+  for (const chapter of chapters) await prisma.chapter.create({data: {
+    id: chapter.chapterId, novelId, order: chapter.chapterOrder, title: chapter.title, content: "",
+    taskSheet: chapter.taskSheet, sceneCards: chapter.sceneCards,
+  }});
+  const workspace = buildVolumeWorkspaceDocument({novelId, activeVersionId: versionId, source: "volume",
+    volumes: [{id: volumeId, novelId, sortOrder: 1, title: "卷", status: "active", openPayoffs: [], chapters}],
+    beatSheets: [{volumeId, volumeSortOrder: 1, status: "generated", beats: [{key: "opening", label: "开篇",
+      title: "钟楼来信", summary: "核查线索。", chapterSpanHint: "1-2", mustDeliver: ["确定纸条来源"]}]}],
+  });
+  await prisma.volumePlanVersion.create({data: {id: versionId, novelId, version: 1, status: "active",
+    contentJson: JSON.stringify(workspace)}});
+  await prisma.$transaction(tx => persistActiveVolumeWorkspace(tx, novelId, workspace, versionId));
+  const operations = chapters.map((chapter, index) => ({
+    id: chapter.id, targetType: "chapter_plan", planId: chapter.id, volumeId, chapterOrder: chapter.chapterOrder,
+    chapterTitle: chapter.title, field: index === 0 ? "taskSheet" : "summary", label: index === 0 ? "任务单" : "概要",
+    before: index === 0 ? chapter.taskSheet : chapter.summary,
+    after: index === 0 ? acceptedTask : "主角先到旧邮局核查证据，再决定是否前往钟楼。", reason: "补明行动",
+  }));
+  await executeBookEditOperations(await seedOperations(novelId, operations));
+  await executeBookEditOperations(await seedOperations(novelId, [{
+    ...operations[0], id: "approved-task-later-summary", field: "summary", label: "概要",
+    before: chapters[0].summary, after: "主角在钟楼里仔细检查纸条。",
+  }], [], "-later-summary"));
+  const active = JSON.parse((await prisma.volumePlanVersion.findUniqueOrThrow({where: {id: versionId}})).contentJson);
+  for (const [index, plan] of active.volumes[0].chapters.entries()) {
+    assert.equal((await readPageContractSync(prisma, novelId, chapters[index].chapterId)).status, "stale");
+    await assert.rejects(completePageContractSync(prisma, novelId, plan), error => error.statusCode === 409);
+  }
+  const requests = [];
+  const chapterContractPorts = {
+    invokePrompt: async request => {
+      requests.push(request.promptInput);
+      const output = candidate({taskSheet: generatedTask});
+      const scenes = JSON.parse(output.sceneCards).scenes;
+      scenes[0].title = "重新准备的核查场景";
+      return {output: {...output, sceneCards: scenes}};
+    }, semanticAssessor: async () => safe,
+  };
+  const storyMacroPlanService = {getPlan: async () => null};
+  const generationOptions = {chapterContractPorts, chapterTaskSheetQualityMode: "full_book_autopilot"};
+  const prepared = await prepareChapterContractGeneration({novelId, workspace: active, targetVolumeId: volumeId,
+    targetChapterId: chapters[0].id, options: {}, db: prisma, storyMacroPlanService});
+  const native = await executePreparedChapterContractGeneration(JSON.parse(JSON.stringify(prepared)), generationOptions);
+  assert.equal(native.volumes[0].chapters[0].taskSheet, acceptedTask);
+  let draft = active;
+  for (const chapter of chapters) draft = await generateVolumePlanDocument({novelId, workspace: draft, storyMacroPlanService,
+    options: {...generationOptions, scope: "chapter_detail", detailMode: "task_sheet",
+      targetVolumeId: volumeId, targetChapterId: chapter.id}});
+  assert.equal(requests.length, 3);
+  assert.match(requests[0].guidance, /作者本次采纳/);
+  assert.ok(requests[1].guidance.includes(acceptedTask));
+  assert.equal(requests[2].guidance, undefined);
+  const service = new NovelVolumeService();
+  const result = await service.syncVolumeChaptersWithOptions(novelId, {
+    volumes: draft.volumes, executionContractChapterRange: {startOrder: 1, endOrder: 2},
+  }, {emitEvent: false, syncPayoffLedger: false, hydrateCanonical: false});
+  assert.equal(result.warnings, undefined);
+  for (const [index, chapter] of chapters.entries()) {
+    const saved = await prisma.chapter.findUniqueOrThrow({where: {id: chapter.chapterId}});
+    assert.equal(saved.taskSheet, index === 0 ? acceptedTask : generatedTask);
+    assert.match(saved.sceneCards, /重新准备的核查场景/);
+    assert.equal((await readPageContractSync(prisma, novelId, chapter.chapterId)).status, "succeeded");
+  }
+});
+
+test("manual replan recovery authorizes only its paused chapter that has no live executor", async () => {
+  const novelId = "legacy-replan";
+  const runId = "paused-legacy-run";
+  const jobId = "paused-legacy-job";
+  const scope = { runId, novelId, chapterRange: { from: 1, to: 2 } };
+  await prisma.novel.create({ data: { id: novelId, title: "冬夜渡口", directorVersion: "v2" } });
+  const plans = [1, 2].map(chapterOrder => ({
+    id: `replan-plan-${chapterOrder}`, chapterId: `replan-chapter-${chapterOrder}`, volumeId: "legacy-volume", chapterOrder,
+    title: `第${chapterOrder}章`, summary: "离开渡口", purpose: "寻找证人", payoffRefs: [],
+  }));
+  for (const item of plans) {
+    await prisma.chapter.create({ data: {
+      id: item.chapterId, novelId, order: item.chapterOrder, title: item.title,
+      content: item.chapterOrder === 1 ? "原有第一章" : "",
+    } });
+  }
+  const workspace = buildVolumeWorkspaceDocument({ novelId, activeVersionId: "legacy-version", source: "volume",
+    volumes: [{ id: "legacy-volume", novelId, sortOrder: 1, title: "卷", status: "active", openPayoffs: [], chapters: plans }] });
+  await prisma.volumePlanVersion.create({ data: {
+    id: "legacy-version", novelId, version: 1, status: "active", contentJson: JSON.stringify(workspace),
+  } });
+  await prisma.$transaction(tx => persistActiveVolumeWorkspace(tx, novelId, workspace, "legacy-version"));
+  await prisma.directorNextRun.create({ data: { id: runId, novelId, driver: "assisted", planVersion: "v1",
+    contractJson: JSON.stringify(scope),
+    control: { create: { novelId, status: "paused", pauseJson: JSON.stringify({ kind: "replan", reason: "补一条线索" }) } },
+  } });
+  await prisma.directorNextEvent.create({ data: { id: "paused-job-link", runId, seq: 1,
+    type: "chapter_batch_job", payloadJson: JSON.stringify({ jobId }) } });
+  await prisma.generationJob.create({ data: {
+    id: jobId, novelId, startOrder: 1, endOrder: 2, status: "queued", pendingManualRecovery: true,
+    payload: JSON.stringify({ directorNext: { runId, decisions: [] }, replanAlertDetails: ["第2章需要书级重规划（补线索）"] }),
+  } });
+
+  const operations = plans.map(item => ({
+    id: item.id, targetType: "chapter_plan", planId: item.id, volumeId: item.volumeId,
+    chapterOrder: item.chapterOrder, chapterTitle: item.title, label: "概要",
+    field: "summary", before: item.summary, after: "证人请他们留下", reason: "补线索",
+  }));
+  const request = await seedOperations(novelId, operations);
+  await assert.rejects(executeBookEditOperations(request), error => error.statusCode === 409);
+  await assert.rejects(executeBookEditOperations({ ...request, operationIds: [plans[0].id] }), error => error.statusCode === 409);
+  const service = new BookEditAgentService();
+  const mixed = await service.applyPlan(novelId, { turnId: request.turnId, operationIds: request.operationIds, mode: "queue_if_busy" });
+  assert.deepEqual(mixed.appliedIds, []);
+  assert.deepEqual(mixed.queuedIds, request.operationIds);
+  await prisma.generationJob.update({ where: { id: jobId }, data: {
+    executionOwner: "test-executor", executionLeaseExpiresAt: new Date(Date.now() + 60_000),
+  } });
+  await assert.rejects(executeBookEditOperations({ ...request, operationIds: [plans[1].id] }), error => error.statusCode === 409);
+  await prisma.generationJob.update({ where: { id: jobId }, data: { executionOwner: null, executionLeaseExpiresAt: null } });
+
+  const fromGenericDrawer = await service.applyPlan(novelId, { turnId: request.turnId, operationIds: [plans[1].id], mode: "queue_if_busy" });
+  assert.deepEqual(fromGenericDrawer.appliedIds, [plans[1].id]);
+  assert.deepEqual(fromGenericDrawer.queuedIds, []);
+  assert.equal(fromGenericDrawer.queuedBatches.find(batch => batch.id === mixed.queuedBatch.id).status, "queued");
+  const result = await service.applyPlan(novelId, { turnId: request.turnId, operationIds: [plans[1].id], mode: "immediate" });
+  assert.deepEqual(result.skippedIds, [plans[1].id]);
+  assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: plans[0].id } })).summary, plans[0].summary);
+  assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: plans[1].id } })).summary, "证人请他们留下");
+  assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: plans[0].chapterId } })).content, "原有第一章");
+  const { readLegacyPausedReplan } = require("../../dist/app/director/recovery/legacyReplan");
+  const job = await prisma.generationJob.findUniqueOrThrow({ where: { id: jobId } });
+  assert.equal((await readLegacyPausedReplan(prisma, scope, job)).routeSaved, true);
+});
+
+test("a chapter-plan preview cannot apply after new prose or a different revised draft was saved", async () => {
+  const novelId = "reviewed-prose";
+  const chapterId = "reviewed-chapter";
+  await prisma.novel.create({ data: { id: novelId, title: "隔夜信", directorVersion: "v2" } });
+  await prisma.chapter.create({ data: { id: chapterId, novelId, order: 1, title: "取信", content: "" } });
+  const workspace = buildVolumeWorkspaceDocument({ novelId, activeVersionId: "prose-version", source: "volume",
+    volumes: [{ id: "prose-volume", novelId, sortOrder: 1, title: "卷", status: "active", openPayoffs: [],
+      chapters: [{ id: "prose-plan", chapterId, volumeId: "prose-volume", chapterOrder: 1, title: "取信",
+        summary: "等信", taskSheet: "先去邮局", payoffRefs: [] }] }] });
+  await prisma.volumePlanVersion.create({ data: { id: "prose-version", novelId, version: 1,
+    status: "active", contentJson: JSON.stringify(workspace) } });
+  await prisma.$transaction(tx => persistActiveVolumeWorkspace(tx, novelId, workspace, "prose-version"));
+  const operation = { id: "prose-edit", targetType: "chapter_plan", planId: "prose-plan", volumeId: "prose-volume",
+    chapterOrder: 1, chapterTitle: "取信", label: "概要", field: "summary",
+    before: "等信", after: "路上取信", reason: "换路径" };
+
+  const early = await seedOperations(novelId, [operation]);
+  await prisma.chapter.update({ where: { id: chapterId }, data: { content: "后来写好的正文" } });
+  await assert.rejects(executeBookEditOperations(early), error => error.statusCode === 409);
+  assert.equal((await readReceipt(early.turnId)).status, "proposed");
+
+  const impact = { chapterId, chapterOrder: 1, chapterTitle: "取信", reason: "核对相应正文",
+    proseFingerprint: fingerprintBookEditProse("后来写好的正文") };
+  const afterDraft = await seedOperations(novelId, [operation], [impact], "-draft");
+  await prisma.chapter.update({ where: { id: chapterId }, data: { content: "又保存了一次正文修订" } });
+  await assert.rejects(executeBookEditOperations(afterDraft), error => error.statusCode === 409);
+  assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: "prose-plan" } })).summary, "等信");
+  assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: chapterId } })).content, "又保存了一次正文修订");
+});

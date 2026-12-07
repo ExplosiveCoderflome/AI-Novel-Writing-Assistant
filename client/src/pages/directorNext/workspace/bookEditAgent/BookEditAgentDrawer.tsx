@@ -23,6 +23,7 @@ import { AgentThinking } from "@/components/agentConversation/AgentThinking";
 import { useAgentReplyPreview } from "@/components/agentConversation/useAgentReplyPreview";
 import { Button } from "@/components/ui/button";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { queryKeys } from "@/api/queryKeys";
 import { BookEditPlanCard } from "./BookEditPlanCard";
 
 const DRAWER_WIDTH_STORAGE_KEY = "director-book-edit-drawer-width";
@@ -67,20 +68,26 @@ export function BookEditAgentDrawer({
   novelId,
   novelTitle,
   focusContext,
+  replanPlanId,
+  restrictToReplan,
   open,
   onClose,
   onInspectChapter,
   onStartProseReview,
   onRunSuggestedAction,
+  canUseSuggestedAction,
 }: {
   novelId: string;
   novelTitle?: string;
   focusContext?: { label: string; context: string } | null;
+  replanPlanId?: string;
+  restrictToReplan?: boolean;
   open: boolean;
   onClose: () => void;
   onInspectChapter?: (chapterId: string) => void;
   onStartProseReview?: (items: BookEditProseReviewItem[]) => void;
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => Promise<string | void>;
+  canUseSuggestedAction?: (action: BookEditSuggestedAction) => boolean;
 }) {
   useUiTranslation("directorNext");
   const queryClient = useQueryClient();
@@ -215,6 +222,8 @@ export function BookEditAgentDrawer({
         queryClient.invalidateQueries({ queryKey: ["directorWorkspaceLedgers", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["directorNovelMetadata", novelId] }),
         queryClient.invalidateQueries({ queryKey: ["director-production-flow", novelId] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.directorNext.summary(novelId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.directorNext.detail(novelId) }),
       ]);
     },
     onError: error => {
@@ -654,6 +663,8 @@ export function BookEditAgentDrawer({
                       turnId={turn.id}
                       plan={turn.plan}
                       editBlockedReason={state?.editBlockedReason ?? null}
+                      replanPlanId={replanPlanId}
+                      restrictToReplan={restrictToReplan}
                       applying={applyMutation.isPending}
                       preparingProseReview={proseReviewMutation.isPending}
                       runningSuggestedAction={suggestedActionMutation.isPending}
@@ -663,6 +674,7 @@ export function BookEditAgentDrawer({
                       onInspectChapter={onInspectChapter ? (chapterId) => { onClose(); onInspectChapter(chapterId); } : undefined}
                       onStartProseReview={onStartProseReview ? (impacts) => proseReviewMutation.mutate(impacts) : undefined}
                       onRunSuggestedAction={onRunSuggestedAction ? (action) => suggestedActionMutation.mutate(action) : undefined}
+                      canUseSuggestedAction={canUseSuggestedAction}
                     />
                   ) : null}
                 </div>

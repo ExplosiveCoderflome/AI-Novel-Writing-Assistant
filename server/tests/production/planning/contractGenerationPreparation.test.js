@@ -8,7 +8,7 @@ test('single chapter generation prepares full native input without invoking mode
  const f=readyFixture(),reads=[];
  const db={novel:{findUnique:async()=>({title:'测试',estimatedChapterCount:8,characters:[],primaryStoryMode:null,secondaryStoryMode:null})},
    chapter:{findFirst:async()=>{reads.push('previous');return {id:'previous',order:1,title:'前章',content:'完整前文。纸条来自旧钟。'};}},
-   chapterSummary:{findFirst:async()=>({summary:'前章摘要'})}};
+   chapterSummary:{findFirst:async()=>({summary:'前章摘要'})},chapterArtifactSyncCheckpoint:{findFirst:async()=>null}};
  f.workspace.volumes[0].chapters[0].chapterOrder=2;
  const prepared=await api.prepareChapterContractGeneration({novelId:'novel-1',workspace:f.workspace,
    targetVolumeId:'volume-1',targetChapterId:'volume-chapter-1',options:{provider:'openai',model:'test'},db,

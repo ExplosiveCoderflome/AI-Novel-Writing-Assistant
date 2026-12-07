@@ -1,11 +1,12 @@
-import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import { createHash, randomUUID } from "node:crypto";
+import type { Prisma, VolumeChapterPlan as StoredVolumeChapterPlan } from "@prisma/client";
 import type { BookEditOperation } from "@ai-novel/shared/types/director/bookEditAgent";
 import type { VolumeChapterPlan, VolumePlanDocument } from "@ai-novel/shared/types/novel";
 import { AppError } from "../../../../middleware/errorHandler";
 import { assertOutlineWorkspaceWrite } from "../../../../modules/planning/outline/constraints";
 import { OutlineOpenBookError } from "../../../../modules/planning/outline/openBook/domain/errors";
 import { readPreservedChapterFields } from "../../../../modules/planning/outline/openBook/domain/protection";
+import { invalidateChangedPageContracts } from "../../../../services/novel/volume/pageContract";
 import { normalizeVolumeWorkspaceDocument } from "../../../../services/novel/volume/volumeWorkspaceDocument";
 import {
   getActiveVersionRow,
@@ -14,6 +15,17 @@ import {
 
 export type ChapterPlanStructureOp = Extract<BookEditOperation, { targetType: "chapter_plan_structure" }>;
 export type OutlineRangeReplanOp = Extract<BookEditOperation, { targetType: "outline_range_replan" }>;
+type RangePlanFields = Pick<StoredVolumeChapterPlan, "title" | "summary" | "purpose" | "taskSheet" | "mustAvoid">;
+
+const independentChapterFields = ["summary", "purpose", "mustAvoid", "taskSheet", "sceneCards"] as const;
+const independentVolumeFields = ["summary", "mainPromise", "escalationMode", "protagonistChange", "climax", "nextVolumeHook", "resetPoint"] as const;
+
+function mergeIndependentChapterFields(plan: VolumeChapterPlan | undefined, row: StoredVolumeChapterPlan, writes: Partial<RangePlanFields> = {}) {
+  if (!plan) return;
+  for (const field of independentChapterFields) {
+    if (!(field in writes)) Object.assign(plan, { [field]: row[field] });
+  }
+}
 
 const OUTLINE_BOUND_FRIENDLY_ERROR =
   "本书由独立大纲开书并受保留章节槽位与字段保护，已锁定的卷纲、章号、标题或摘要请前往「独立大纲」页面调整；改书助手可直接修改未锁定的章节任务单、避坑要求、角色、世界观与台账。";
@@ -41,6 +53,29 @@ export function formatOutlineRangeBeforeSummary(
     .sort((a, b) => a.chapterOrder - b.chapterOrder)
     .map(ch => `第 ${ch.chapterOrder} 章《${ch.title}》`)
     .join(" → ");
+}
+
+export function fingerprintOutlineRange(chapters: ReadonlyArray<{
+  planId: string;
+  chapterOrder: number;
+  fields: Pick<VolumeChapterPlan, "title" | "summary" | "purpose" | "taskSheet" | "mustAvoid">;
+  replacementFingerprint?: string;
+}>, replacesChapters = false): string {
+  const input = [...chapters].sort((a, b) => a.chapterOrder - b.chapterOrder).map(
+    ({ planId, chapterOrder, fields, replacementFingerprint }) => [
+      planId, chapterOrder, fields.title.trim(), fields.summary.trim(), fields.purpose?.trim() ?? "",
+      fields.taskSheet?.trim() ?? "", fields.mustAvoid?.trim() ?? "",
+      ...(replacesChapters ? [replacementFingerprint ?? null] : []),
+    ],
+  );
+  return createHash("sha256").update(JSON.stringify(input)).digest("hex");
+}
+
+export function fingerprintOutlineChapterReplacement(plan: VolumeChapterPlan, row?: StoredVolumeChapterPlan): string {
+  function storedFields({ createdAt, updatedAt, ...content }: VolumeChapterPlan | StoredVolumeChapterPlan) {
+    return Object.entries(content).sort(([left], [right]) => left.localeCompare(right));
+  }
+  return createHash("sha256").update(JSON.stringify([storedFields(plan), row ? storedFields(row) : null])).digest("hex");
 }
 
 function buildNewChapterPlan(params: {
@@ -98,20 +133,22 @@ export async function applyOutlineStructureAndRangeOps(
     throw new AppError("当前作品尚未保存分卷章节规划，无法增删或重排章节大纲。", 409);
   }
 
-  const [writtenChapters, preservedFieldsByPlan] = await Promise.all([
+  const [linkedChapters, preservedFieldsByPlan] = await Promise.all([
     tx.chapter.findMany({
       where: { novelId },
-      select: { id: true, order: true, content: true },
+      select: { id: true, order: true, content: true, taskSheet: true, mustAvoid: true },
     }),
     tx.outlineBookBinding ? readPreservedChapterFields(tx, novelId) : Promise.resolve(new Map<string, ReadonlySet<string>>()),
   ]);
   const writtenOrders = new Set(
-    writtenChapters.filter(ch => Boolean(ch.content?.trim())).map(ch => ch.order),
+    linkedChapters.filter(ch => Boolean(ch.content?.trim())).map(ch => ch.order),
   );
   const maxWrittenOrder = writtenOrders.size > 0 ? Math.max(...writtenOrders) : 0;
 
   const snapshot = JSON.parse(version.contentJson) as VolumePlanDocument;
   const original = normalizeVolumeWorkspaceDocument(novelId, snapshot);
+  const originalPlans = new Map(original.volumes.flatMap(volume => volume.chapters.map(chapter => [chapter.id, chapter] as const)));
+  const chapterWrites = new Map<string, { row: StoredVolumeChapterPlan | undefined; data: Partial<RangePlanFields> }>();
 
   // Track chapter-count deltas produced by range replans so subsequent inserts stay aligned with author intent.
   const rangeDeltas: Array<{ toOrder: number; delta: number }> = [];
@@ -140,8 +177,34 @@ export async function applyOutlineStructureAndRangeOps(
       throw new AppError("目标重排范围内存在已写正文，受保护无法覆盖。", 409);
     }
 
-    const currentBefore = formatOutlineRangeBeforeSummary(rangeChapters);
-    if (currentBefore.trim() !== op.before.trim()) {
+    const persistedPlans = await tx.volumeChapterPlan.findMany({
+      where: { volumeId: volume.id, volume: { novelId }, id: { in: rangeChapters.map(ch => ch.id) } },
+    });
+    const byPlanId = new Map(persistedPlans.map(row => [row.id, row]));
+    const replacesChapters = op.chapters.length !== rangeChapters.length;
+    const replacePlans = new Map(replacesChapters
+      ? normalizeVolumeWorkspaceDocument(novelId, snapshot).volumes.flatMap(item => item.chapters).map(ch => [ch.id, ch])
+      : []);
+    const currentBefore = fingerprintOutlineRange(rangeChapters.map(ch => {
+      const row = byPlanId.get(ch.id);
+      const replacePlan = replacePlans.get(ch.id);
+      const chapter = linkedChapters.find(link => link.id === ch.chapterId)
+        ?? linkedChapters.find(link => link.id === row?.chapterId)
+        ?? linkedChapters.find(link => link.order === ch.chapterOrder);
+      return {
+        planId: ch.id,
+        chapterOrder: ch.chapterOrder,
+        ...(replacePlan ? { replacementFingerprint: fingerprintOutlineChapterReplacement(replacePlan, row) } : {}),
+        fields: {
+          title: row?.title ?? ch.title,
+          summary: row?.summary ?? ch.summary,
+          purpose: row?.purpose ?? ch.purpose,
+          taskSheet: row?.taskSheet ?? ch.taskSheet ?? chapter?.taskSheet,
+          mustAvoid: row?.mustAvoid ?? ch.mustAvoid ?? chapter?.mustAvoid,
+        },
+      };
+    }), replacesChapters);
+    if (currentBefore !== op.beforeFingerprint) {
       throw new AppError(
         `第 ${op.fromChapterOrder}–${op.toChapterOrder} 章大纲在生成方案后已变化，请重新生成方案后再应用。`,
         409,
@@ -149,18 +212,26 @@ export async function applyOutlineStructureAndRangeOps(
     }
 
     const now = new Date().toISOString();
-    if (op.chapters.length === rangeChapters.length) {
+    if (!replacesChapters) {
       // Preserve existing planId, chapterOrder, chapterId, beatKey, plannedCharacterIds, payoffRefs, and any outline-preserved fields in place.
       for (let idx = 0; idx < rangeChapters.length; idx += 1) {
         const existing = rangeChapters[idx];
         const draft = op.chapters[idx];
         const locked = preservedFieldsByPlan.get(existing.id);
-        if (!locked?.has("title")) existing.title = draft.title.trim();
-        if (!locked?.has("summary")) existing.summary = draft.summary.trim();
-        if (draft.purpose !== undefined && !locked?.has("purpose")) existing.purpose = draft.purpose.trim() || null;
-        if (draft.taskSheet !== undefined) existing.taskSheet = draft.taskSheet.trim() || null;
-        if (draft.mustAvoid !== undefined) existing.mustAvoid = draft.mustAvoid.trim() || null;
-        existing.updatedAt = now;
+        if (chapterWrites.has(existing.id)) throw new AppError(`第 ${existing.chapterOrder} 章有重复重排修改，请选择一份方案后再应用。`, 409);
+        const row = byPlanId.get(existing.id);
+        const data: Partial<RangePlanFields> = {};
+        if (!locked?.has("title")) data.title = draft.title.trim();
+        if (!locked?.has("summary")) data.summary = draft.summary.trim();
+        if (draft.purpose !== undefined && !locked?.has("purpose")) data.purpose = draft.purpose.trim() || null;
+        if (draft.taskSheet !== undefined) data.taskSheet = draft.taskSheet.trim() || null;
+        if (draft.mustAvoid !== undefined) data.mustAvoid = draft.mustAvoid.trim() || null;
+        if (row) {
+          mergeIndependentChapterFields(originalPlans.get(existing.id), row);
+          mergeIndependentChapterFields(existing, row, data);
+        }
+        Object.assign(existing, data, { updatedAt: now });
+        chapterWrites.set(existing.id, { row, data });
       }
     } else {
       const firstIndex = volume.chapters.findIndex(ch => ch.id === rangeChapters[0].id);
@@ -247,8 +318,27 @@ export async function applyOutlineStructureAndRangeOps(
     }
   }
 
+  const rewriteWorkspace = structureOps.length > 0 || rangeDeltas.length > 0 || [...chapterWrites.values()].some(write => !write.row);
+  if (rewriteWorkspace) {
+    // Character impact edits can update materialized rows without rewriting the active version.
+    const rows = await tx.volumePlan.findMany({ where: { novelId }, include: { chapters: true } });
+    const volumesById = new Map(rows.map(volume => [volume.id, volume]));
+    const chaptersById = new Map(rows.flatMap(volume => volume.chapters.map(chapter => [chapter.id, chapter] as const)));
+    for (const volume of snapshot.volumes) {
+      const row = volumesById.get(volume.id);
+      if (row) for (const field of independentVolumeFields) Object.assign(volume, { [field]: row[field] });
+      for (const chapter of volume.chapters) {
+        const chapterRow = chaptersById.get(chapter.id);
+        if (!chapterRow) continue;
+        mergeIndependentChapterFields(originalPlans.get(chapter.id), chapterRow);
+        mergeIndependentChapterFields(chapter, chapterRow, chapterWrites.get(chapter.id)?.data);
+      }
+    }
+  }
+
   const normalized = normalizeVolumeWorkspaceDocument(novelId, snapshot);
   await assertOutlineWorkspaceWriteForBookEdit(tx, novelId, normalized);
+  await invalidateChangedPageContracts(tx, novelId, original, normalized, { includePrepared: true });
   snapshot.derivedOutline = normalized.derivedOutline;
   snapshot.derivedStructuredOutline = normalized.derivedStructuredOutline;
 
@@ -261,7 +351,19 @@ export async function applyOutlineStructureAndRangeOps(
   }
 
   try {
-    await persistActiveVolumeWorkspace(tx, novelId, normalized, version.id);
+    if (rewriteWorkspace) {
+      await persistActiveVolumeWorkspace(tx, novelId, normalized, version.id);
+    } else {
+      for (const [id, { row, data }] of chapterWrites) {
+        if (!row || Object.keys(data).length === 0) continue;
+        const expected = Object.fromEntries((Object.keys(data) as Array<keyof RangePlanFields>).map(field => [field, row[field]]));
+        const saved = await tx.volumeChapterPlan.updateMany({
+          where: { id, volumeId: row.volumeId, volume: { novelId }, ...expected },
+          data,
+        });
+        if (saved.count !== 1) throw new AppError(`第 ${row.chapterOrder} 章大纲在保存时有变化，请刷新后重试。`, 409);
+      }
+    }
   } catch (error) {
     if (error instanceof OutlineOpenBookError && error.code === "OUTLINE_PRESERVED_FIELD") {
       throw new AppError(OUTLINE_BOUND_FRIENDLY_ERROR, 409);

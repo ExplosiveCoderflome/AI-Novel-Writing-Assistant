@@ -42,14 +42,23 @@ export async function verifyConfirmedExecutionContract(
   const contract = JSON.parse(run.contractJson) as RunContract;
   const selectApproval = {
     where: {novelId, scope: contract.scope, type: "chapter_execution_contract"},
-    orderBy: {version: "desc" as const}, select: {status: true, contentHash: true, version: true},
+    orderBy: {version: "desc" as const}, select: {status: true, contentHash: true, version: true,
+      contentRef: true, protectedUserContent: true},
   };
   const approval = await db.directorNextArtifact.findFirst(selectApproval);
   if (!approval || !["confirmed", "user_edited"].includes(approval.status)) return false;
   const saved = await readExecutionContracts(db, contract);
   const mismatch = () => new Error("本批章节任务或场景与确认稿不符，请返回导演台重新核对。");
   if (!saved.some(row => row.chapterId === chapterId)) throw mismatch();
-  if (artifactContentHash(saved) === approval.contentHash) return true;
+  const matchesApproval = (rows: typeof saved) => {
+    if (artifactContentHash(rows) === approval.contentHash) return true;
+    if (approval.status !== "confirmed" || !approval.protectedUserContent
+      || approval.contentRef !== `chapter_execution_contract:${novelId}`) return false;
+    // Older takeover receipts used these field names and order for the same full batch.
+    return artifactContentHash(rows.map(({chapterId, chapterOrder, taskSheet, sceneCards, targetWordCount, mustAvoid, conflictLevel, revealLevel}) =>
+      ({id: chapterId, order: chapterOrder, taskSheet, sceneCards, targetWordCount, mustAvoid, conflictLevel, revealLevel}))) === approval.contentHash;
+  };
+  if (matchesApproval(saved)) return true;
   if (approval.status === "user_edited") {
     // Earlier edit receipts recorded only the first chapter. A multi-chapter receipt still
     // needs its preceding whole-batch sync as evidence for the other chapters.
@@ -69,7 +78,8 @@ export async function verifyConfirmedExecutionContract(
   await db.$transaction(async tx => {
     await assertPageContract(tx, novelId, chapterId);
     const active = await tx.directorNextArtifact.findFirst(selectApproval);
-    if (active?.version !== approval.version || active?.status !== approval.status || active?.contentHash !== approval.contentHash) throw mismatch();
+    if (active?.version !== approval.version || active?.status !== approval.status || active?.contentHash !== approval.contentHash
+      || active?.contentRef !== approval.contentRef || active?.protectedUserContent !== approval.protectedUserContent) throw mismatch();
     const current = await readExecutionContracts(tx, contract);
     const source = await tx.volumeChapterPlan.findMany({where: {volume: {novelId},
       chapterId: {in: current.map(row => row.chapterId)}}, select: {chapterId: true, taskSheet: true, sceneCards: true}});
@@ -79,7 +89,7 @@ export async function verifyConfirmedExecutionContract(
       if (!plan) throw mismatch();
       return {...row, taskSheet: plan.taskSheet, sceneCards: plan.sceneCards};
     });
-    if (source.length !== current.length || artifactContentHash(approved) !== approval.contentHash) throw mismatch();
+    if (source.length !== current.length || !matchesApproval(approved)) throw mismatch();
     for (const [i, row] of current.entries()) {
       const target = approved[i];
       await assertPageContract(tx, novelId, row.chapterId, target);

@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import type { BookContract, BookContractDraft } from "@ai-novel/shared/types/novelWorkflow";
 import { prisma } from "../../db/prisma";
 import { novelEventBus } from "../../events/publisher";
@@ -45,15 +46,23 @@ function mapRowToBookContract(row: {
   };
 }
 
+type BookContractStore = Pick<Prisma.TransactionClient, "bookContract">;
+
 export class BookContractService {
-  async getByNovelId(novelId: string): Promise<BookContract | null> {
-    const row = await prisma.bookContract.findUnique({
+  async getByNovelId(novelId: string, db: BookContractStore = prisma): Promise<BookContract | null> {
+    const row = await db.bookContract.findUnique({
       where: { novelId },
     });
     return row ? mapRowToBookContract(row) : null;
   }
 
   async upsert(novelId: string, draft: BookContractDraft): Promise<BookContract> {
+    const saved = await this.write(novelId, draft, prisma);
+    this.notifyUpdated(saved);
+    return saved.contract;
+  }
+
+  async write(novelId: string, draft: BookContractDraft, db: BookContractStore) {
     const normalizedDraft = {
       readingPromise: draft.readingPromise.trim(),
       protagonistFantasy: draft.protagonistFantasy.trim(),
@@ -65,7 +74,7 @@ export class BookContractService {
       relationshipMainline: draft.relationshipMainline.trim(),
       absoluteRedLinesJson: JSON.stringify(draft.absoluteRedLines),
     };
-    const previousPayoffs = await prisma.bookContract.findUnique({
+    const previousPayoffs = await db.bookContract.findUnique({
       where: { novelId },
       select: {
         chapter3Payoff: true,
@@ -74,7 +83,7 @@ export class BookContractService {
       },
     });
     const payoffChanged = hasBookContractPayoffChanges(previousPayoffs, normalizedDraft);
-    const row = await prisma.bookContract.upsert({
+    const row = await db.bookContract.upsert({
       where: { novelId },
       create: {
         novelId,
@@ -82,14 +91,17 @@ export class BookContractService {
       },
       update: normalizedDraft,
     });
+    return { contract: mapRowToBookContract(row), payoffChanged };
+  }
+
+  notifyUpdated({ contract, payoffChanged }: { contract: BookContract; payoffChanged: boolean }): void {
     void novelEventBus.emit({
       type: "book-contract:updated",
       payload: {
-        novelId,
+        novelId: contract.novelId,
         payoffChanged,
-        contractUpdatedAt: row.updatedAt.toISOString(),
+        contractUpdatedAt: contract.updatedAt,
       },
     }).catch(() => {});
-    return mapRowToBookContract(row);
   }
 }

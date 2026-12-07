@@ -320,6 +320,7 @@ export const bookEditOperationSchema = z.discriminatedUnion("targetType", [
     toChapterOrder: z.number().int().positive(),
     chapters: z.array(bookEditReplanChapterDraftSchema).min(1).max(12),
     before: fieldValue,
+    beforeFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     reason: reasonText,
   }),
   z.object({
@@ -358,6 +359,7 @@ export const bookEditWrittenChapterImpactSchema = z.object({
   chapterOrder: z.number().int().positive(),
   chapterTitle: shortText,
   reason: reasonText,
+  proseFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
 
 export type BookEditWrittenChapterImpact = z.infer<typeof bookEditWrittenChapterImpactSchema>;

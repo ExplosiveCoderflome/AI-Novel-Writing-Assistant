@@ -98,6 +98,7 @@ export interface DashboardView {
   nextLaunchRange: {from:number;to:number}|null;
   chapterBudget?: import("@ai-novel/shared/types/director/chapterBudget").DirectorChapterBudgetView;
   unknownClaims?: import("@ai-novel/shared/types/director/unknownClaims").DirectorUnknownClaimsView;
+  replanTarget?: {chapterId: string; chapterOrder: number; planId: string | null; routeSaved: boolean};
   workspaceActivity?: import("@ai-novel/shared/types/director/generation").DirectorWorkspaceActivity;
   progress: { done: number; total: number; source: "artifact_ledger" };
   debts: { count: number; chapterOrders: number[] };

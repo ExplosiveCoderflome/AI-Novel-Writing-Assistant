@@ -50,7 +50,7 @@ export async function resumeKernelProduction(contract: RunContract, tx: Prisma.T
   const runs=rows.map(parseProductionUnitRun);
   const retried = await retryUnusableDraft(tx,contract,runs);
   if (control.status === "failed" && retried !== 1) throw new AppError("本次失败没有可重试的空正文步骤。",409);
-  await resetReplannedUnit(tx,contract,control.updatedAt,runs);
+  await resetReplannedUnit(tx,contract,runs);
   const stylePaused = runs.filter(run=>run.progress.styleReviewPause && !run.progress.styleReviewPause.acknowledged);
   if (stylePaused.length > 1) throw new AppError("写法复核暂停的章节不唯一，请检查运行记录。",409);
   for (const run of stylePaused) {

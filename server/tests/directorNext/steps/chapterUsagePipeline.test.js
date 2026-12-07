@@ -52,6 +52,16 @@ async function exercise({ initialTokens = 0, checkpoints, chapterTokens = 100_00
   const calls = [];
   const routeCalls = [];
   let usageReads = 0, classifications = 0, planningTokens = 0, cacheTokens = 0;
+  const chapterPlans = chapters.map(chapter => ({
+    id: `plan-${chapter.id}`, volumeId: 'volume-1', chapterId: chapter.id, chapterOrder: chapter.order,
+    title: chapter.title, summary: `第 ${chapter.order} 章的合成路线`,
+  }));
+  replace(prisma.volumePlanVersion, 'findFirst', async ({where}) => {
+    assert.deepEqual(where, {novelId: 'book', status: 'active'});
+    return {id: 'version-1', novelId: 'book', status: 'active', version: 1, contentJson: JSON.stringify({
+      volumes: [{id: 'volume-1', sortOrder: 1, title: '卷一', summary: '合成卷纲', chapters: chapterPlans}],
+    })};
+  });
   replace(prisma.llmInvocationUsageRecord, 'aggregate', async ({where}) => ({ _sum: where.stage === 'chapter_batch'
     ? {totalTokens:planningTokens,promptTokens:planningTokens,completionTokens:0,cacheHitTokens:0}
     : {cacheHitTokens:cacheTokens} }));
@@ -148,6 +158,11 @@ for (const unsafe of ['staleAcceptance', 'missingBoundary', 'acceptancePause']) 
     assert.deepEqual(result.calls, []);
     assert.equal(result.job.pendingManualRecovery, true);
     assert.equal(result.chapters[0].content, '已保存但尚未记录质量债的正文');
+    if (unsafe === 'acceptancePause') {
+      assert.equal(result.outcome.stopSignal.kind, 'replan');
+      assert.equal(result.outcome.stopSignal.chapterRoute.chapterId, 'c1');
+      assert.match(result.outcome.stopSignal.chapterRoute.fingerprint, /^[a-f0-9]{64}$/);
+    }
   });
 }
 

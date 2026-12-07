@@ -9,6 +9,7 @@ import type { ProductionJson } from "../../common";
 export interface ChapterBaseline { content: string | null; updatedAt: string; protectedUserContent: boolean }
 export interface PreparedChapter {
   baseline: ChapterBaseline;
+  routeFingerprint?: string | null;
   novelTitle: string;
   chapterTitle: string;
   contextPackage: GenerationContextPackage;

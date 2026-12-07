@@ -27,6 +27,8 @@ import NovelBookDeliveryActions from "@/pages/novels/components/NovelBookDeliver
 import type { CharacterProfileImpactSuggestion } from "@ai-novel/shared/types/director/characterProfileImpact";
 import type { BookEditProseReviewItem, BookEditSuggestedAction } from "@ai-novel/shared/types/director/bookEditAgent";
 import type { WorkspaceFocusContext } from "./workspace/workspaceFocus";
+import { describeWorkspaceFocus } from "./workspace/workspaceFocus";
+import { nextUnwrittenChapter } from "@/pages/outlines/openBook/model";
 
 type ProseImpactReview = {
   key: string;
@@ -76,6 +78,19 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const error = detailQuery.error ?? summaryQuery.error;
   const diagnostic = diagnosticQuery.data?.data;
   const metadata = novelQuery.data?.data;
+  const replanTarget = view?.replanTarget?.chapterId === params.get("replanChapter") ? view?.replanTarget : undefined;
+  const nextOutlineChapter = book?.outlineBinding ? nextUnwrittenChapter(book.chapters, book.novel.estimatedChapterCount ?? 1) : null;
+  const outlineCanLaunch = !error && !summaryQuery.isLoading && (!view || view.availableActions.some(action => action.command === "open_run"));
+  const canUseBookEditAction = (action: BookEditSuggestedAction) => action.kind !== "start_chapter_writing"
+    || Boolean(book && !bookQuery.isError && (!book.outlineBinding
+      || (metadata && outlineCanLaunch && action.fromChapter === nextOutlineChapter && action.toChapter === nextOutlineChapter)));
+  const replanFocus = replanTarget && book ? describeWorkspaceFocus(
+    replanTarget.planId ? {kind: "plan", id: replanTarget.planId} : {kind: "chapter", id: replanTarget.chapterId},
+    book, null, uiI18n.resolvedLanguage === "en" ? "en" : "zh-CN",
+  ) : null;
+  useEffect(() => {
+    if (params.has("replanChapter") && view && view.mode !== "paused") setParams({}, {replace: true});
+  }, [params, setParams, view?.mode]);
   const openProseImpactReview = (suggestions: CharacterProfileImpactSuggestion[]) => {
     const queue = suggestions.flatMap(suggestion => (suggestion.paragraphs ?? []).map(paragraph => ({
       key: `${suggestion.candidateId}:${paragraph.paragraph}`,
@@ -121,6 +136,13 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       return uiI18n.t("bookEditPausedActiveRun", { ns: "directorNext" });
     }
     if (action.kind === "start_chapter_writing") {
+      if (!canUseBookEditAction(action)) throw new Error(uiI18n.t("recovery.confirmNextOutlineChapter", {ns: "directorNext"}));
+      if (book?.outlineBinding) {
+        setBookEditOpen(false);
+        setDirectorOpen(true);
+        requestAnimationFrame(() => document.getElementById("director-start")?.scrollIntoView({block: "nearest"}));
+        return;
+      }
       if (!llm.provider || !llm.model) {
         throw new Error(uiI18n.t("bookEditSelectModelFirst", { ns: "directorNext" }));
       }
@@ -207,6 +229,10 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           {!preview ? <Button asChild variant="ghost"><Link to={`/novels/${encodeURIComponent(novelId)}/ai-usage`}>{uiI18n.t("aiUsage", {ns: "directorNext"})}</Link></Button> : null}
         </div>
       </header>
+      {replanTarget && book && <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted/40 px-4 py-2 text-sm">
+        <p>{uiI18n.t(replanTarget.routeSaved ? "recovery.reviewSavedRoute" : "recovery.editAffectedRoute", {ns: "directorNext", order: replanTarget.chapterOrder})}</p>
+        {replanTarget.planId ? <Button variant="outline" size="sm" onClick={() => setBookEditOpen(true)}>{uiI18n.t("recovery.editChapterRouteWithAi", {ns: "directorNext"})}</Button> : null}
+      </div>}
       {!preview && !bookQuery.isError && book?.bookCompletion?.status === "completed" ? (
         <><NovelBookDeliveryActions novelId={novelId} title={book.novel.title} completion={book.bookCompletion} onFinalReview={book.bookCompletion.finalReviewRoute ? ()=>setParams({delivery:"review"}) : undefined}/>
           {book.bookCompletion.finalReviewRoute && params.get("delivery")==="review" && <FinalReviewDialog key={novelId} novelId={novelId} onClose={()=>setParams({}, {replace:true})}/>}</>
@@ -233,7 +259,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       {preview ? <details className="rounded-md bg-muted/30 px-4 py-3"><summary className="cursor-pointer text-xs text-muted-foreground">{uiI18n.t("samplePreviewToggleDirectorState", {ns: "directorNext"})}</summary><p className="mt-3 text-xs text-muted-foreground">{uiI18n.t("sampleContentCommandsDisabled", {ns: "directorNext"})}</p><div className="mt-3 flex flex-wrap gap-2">{previewStates.map((state) => <Button key={state.id} size="sm" variant={(params.get("state") ?? "running") === state.id ? "default" : "ghost"} onClick={() => setParams({ state: state.id })}>{state.label}</Button>)}</div></details> : null}
       <ResizableWorkspace id="director-novel-layout" className="min-h-0 flex-1" label={uiI18n.t("resizeManuscriptDirectorWidth", {ns: "directorNext"})} defaultLeft={78} minLeft={580} minRight={280} breakpoint={920} left={<div className="flex h-full min-h-0 min-w-0 flex-col">
           {!preview && bookQuery.isError ? <div role="alert" className="mb-4 space-y-2 rounded-md bg-destructive/5 p-4"><p className="text-sm text-destructive"><UiText namespace="directorNext" messageKey="bookLoadFailureWithCache" values={{value1: (book ? uiI18n.t("canStillViewLastContent", {ns: "directorNext"}) : "")}} /></p><Button variant="outline" size="sm" onClick={() => void bookQuery.refetch()}>{uiI18n.t("reloadThisBook", {ns: "directorNext"})}</Button></div> : null}
-          {book ? <NovelWorkspace key={novelId} book={book} preview={preview} review={params} onLeaveReview={()=>setParams({})} onOpenChapterReview={preview ? undefined : ()=>setParams({review:"chapter_task_sheet"})} followGeneration={follow.enabled && !editingChapterId && !inlineEditingChapter} generation={follow.snapshot} activity={view?.workspaceActivity} onEditChapter={preview ? undefined : openChapterEditor} onInlineChapterSaved={preview ? undefined : async () => { await queryClient.invalidateQueries({queryKey:["directorBookWorkspace",novelId]}); }} onInlineEditingChange={setInlineEditingChapter} onOpenProseReview={preview ? undefined : openProseImpactReview} editedChapter={editedChapter} onAdjustingCharacter={setAdjustingCharacter} openCharacterRequest={openCharacterRequest} onFocusContextChange={setWorkspaceFocus} /> : <p className="py-12 text-sm text-muted-foreground">{bookQuery.isLoading ? uiI18n.t("loadingBookContent", {ns: "directorNext"}) : uiI18n.t("noContentToDisplay", {ns: "directorNext"})}</p>}
+          {book ? <NovelWorkspace key={novelId} book={book} preview={preview} review={params} onLeaveReview={()=>setParams({})} onOpenChapterReview={preview ? undefined : ()=>setParams({review:"chapter_task_sheet"})} replanTarget={replanTarget} followGeneration={follow.enabled && !replanTarget && !editingChapterId && !inlineEditingChapter} generation={follow.snapshot} activity={view?.workspaceActivity} onEditChapter={preview ? undefined : openChapterEditor} onInlineChapterSaved={preview ? undefined : async () => { await queryClient.invalidateQueries({queryKey:["directorBookWorkspace",novelId]}); }} onInlineEditingChange={setInlineEditingChapter} onOpenProseReview={preview ? undefined : openProseImpactReview} editedChapter={editedChapter} onAdjustingCharacter={setAdjustingCharacter} openCharacterRequest={openCharacterRequest} onFocusContextChange={setWorkspaceFocus} /> : <p className="py-12 text-sm text-muted-foreground">{bookQuery.isLoading ? uiI18n.t("loadingBookContent", {ns: "directorNext"}) : uiI18n.t("noContentToDisplay", {ns: "directorNext"})}</p>}
         </div>} right={directorOpen ? <aside aria-label={uiI18n.t("directorWorkspaceLabel", {ns: "directorNext"})} className="h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain px-3 py-1">
           {!preview && error ? <div role="alert" className="space-y-3 py-4"><p className="text-sm text-destructive">{error instanceof Error ? error.message : uiI18n.t("directorInfoLoadFailed", {ns: "directorNext"})}</p>
             {diagnostic ? <div className="space-y-2 text-sm"><p><UiText namespace="directorNext" messageKey="savedRunStateVersion" values={{status: (diagnostic.status), controlVersion: (diagnostic.controlVersion)}} /></p>{diagnostic.lastFailure ? <p><UiText namespace="directorNext" messageKey="lastInterruptionReason" values={{message: (diagnostic.lastFailure.message)}} /></p> : null}<p className="text-muted-foreground">{uiI18n.t("manuscriptProgressUnavailable", {ns: "directorNext"})}</p></div> : diagnosticQuery.isError ? <p className="text-sm">{uiI18n.t("runDiagnosticsUnavailable", {ns: "directorNext"})}</p> : null}
@@ -263,12 +289,15 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
         <BookEditAgentDrawer
           novelId={novelId}
           novelTitle={book?.novel.title}
-          focusContext={workspaceFocus}
+          focusContext={replanFocus ?? workspaceFocus}
+          replanPlanId={view?.replanTarget?.planId ?? undefined}
+          restrictToReplan={Boolean(replanTarget?.planId)}
           open={bookEditOpen}
           onClose={() => setBookEditOpen(false)}
           onInspectChapter={openChapterEditor}
           onStartProseReview={openBookEditProseReview}
           onRunSuggestedAction={handleBookEditSuggestedAction}
+          canUseSuggestedAction={canUseBookEditAction}
         />
       ) : null}
     </div>

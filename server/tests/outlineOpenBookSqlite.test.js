@@ -348,8 +348,16 @@ test('single-chapter handoffs reach a designated stopping chapter without prepar
  const last = b.mapping.chapters[2].chapterId;
  const before = await prisma.chapter.findUniqueOrThrow({where:{id:last}});
  await assert.rejects(() => prepareOutlineHandoff(contract(2)),e => e.code==='OUTLINE_PREVIOUS_CHAPTER_REQUIRED');
+ const secondId = b.mapping.chapters[1].chapterId;
+ await prisma.chapter.update({where:{id:secondId},data:{content:'已经手动写过的远期正文'}});
+ await assert.rejects(() => prepareOutlineHandoff(contract(3)), e => e.code==='OUTLINE_PREVIOUS_CHAPTER_REQUIRED' && /第 1 章/.test(e.message));
+ const manualVersion = require('../dist/app/director/productionKernel/manual/contract').MANUAL_CHAPTER_PLAN_VERSION;
+ assert.equal(await prepareOutlineHandoff({...contract(3),planVersion:manualVersion}),true,'manual work may target another chapter');
+ assert.equal((await prisma.chapter.findUniqueOrThrow({where:{id:secondId}})).content,'已经手动写过的远期正文');
+ await prisma.chapter.update({where:{id:secondId},data:{content:null}});
  await prepareOutlineHandoff(contract(1));
  await prisma.chapter.update({where:{id:b.mapping.chapters[0].chapterId},data:{content:'第1章人工确认的实际正文'}});
+ await assert.rejects(() => prepareOutlineHandoff(contract(1)),e => e.code==='OUTLINE_CHAPTER_ALREADY_WRITTEN');
  const second = contract(2); await prepareOutlineHandoff(second);
  assert.deepEqual(second.chapterRange,{from:2,to:2});
  assert.equal(second.driver,'assisted'); assert.equal(second.launchInput.estimatedChapterCount,3);

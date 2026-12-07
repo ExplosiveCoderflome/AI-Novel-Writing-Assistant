@@ -244,11 +244,12 @@ export async function drainQueuedBookEditsWithExecutor(
     const merged = latest.map(item => {
       const updated = updatedById.get(item.id);
       if (!updated) return item;
-      // Preserve explicit cancellation if user cancelled while executor was running.
-      if (item.status === "cancelled" && updated.status !== "applied") return item;
-      return updated;
+      // The application transaction may already have written the final receipt.
+      return item.status === "queued" ? updated : item;
     });
-    return saveQueuedBookEditBatches(novelId, merged, txDb);
+    return merged.some((item, index) => item !== latest[index])
+      ? saveQueuedBookEditBatches(novelId, merged, txDb)
+      : latest;
   });
 
   return { appliedBatchIds, failedBatchIds, deferredBatchIds, batches: saved };

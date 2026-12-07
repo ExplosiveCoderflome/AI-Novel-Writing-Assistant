@@ -112,6 +112,8 @@ export function BookEditPlanCard({
   turnId,
   plan,
   editBlockedReason,
+  replanPlanId,
+  restrictToReplan,
   applying,
   preparingProseReview,
   runningSuggestedAction,
@@ -119,10 +121,13 @@ export function BookEditPlanCard({
   onInspectChapter,
   onStartProseReview,
   onRunSuggestedAction,
+  canUseSuggestedAction,
 }: {
   turnId: string;
   plan: BookEditPlan;
   editBlockedReason: string | null;
+  replanPlanId?: string;
+  restrictToReplan?: boolean;
   applying: boolean;
   preparingProseReview?: boolean;
   runningSuggestedAction?: boolean;
@@ -130,26 +135,31 @@ export function BookEditPlanCard({
   onInspectChapter?: (chapterId: string) => void;
   onStartProseReview?: (impacts: BookEditWrittenChapterImpact[]) => void;
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => void;
+  canUseSuggestedAction?: (action: BookEditSuggestedAction) => boolean;
 }) {
   useUiTranslation("directorNext");
   const appliedSet = useMemo(() => new Set(plan.appliedOperationIds), [plan.appliedOperationIds]);
+  const operations = restrictToReplan && replanPlanId
+    ? plan.operations.filter(op => op.targetType === "chapter_plan" && op.planId === replanPlanId)
+    : plan.operations;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(plan.operations.filter(op => !appliedSet.has(op.id)).map(op => op.id)),
   );
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
   const inspectedSources = plan.inspectedSources ?? [];
-  const suggestedActions = plan.suggestedActions ?? [];
-  const hasOperations = plan.operations.length > 0;
+  const suggestedActions = (plan.suggestedActions ?? []).filter(action => canUseSuggestedAction?.(action) ?? true);
+  const hasOperations = operations.length > 0;
   const hasImpacts = plan.writtenChapterImpacts.length > 0;
   const hasSources = inspectedSources.length > 0;
   const hasSuggestedActions = suggestedActions.length > 0;
   if (!hasOperations && !hasImpacts && !hasSources && !hasSuggestedActions) return null;
 
-  const selectableOps = plan.operations.filter(op => !appliedSet.has(op.id));
+  const selectableOps = operations.filter(op => !appliedSet.has(op.id));
   const checkedOps = selectableOps.filter(op => selectedIds.has(op.id));
-  const hasBlockedStructuralSelection = Boolean(editBlockedReason)
-    && checkedOps.some(op => op.targetType !== "steering_directive");
+  const hasBlockedStructuralSelection = Boolean(editBlockedReason) && checkedOps.some(op =>
+    op.targetType !== "steering_directive" && (op.targetType !== "chapter_plan" || op.planId !== replanPlanId),
+  );
 
   function toggleOp(id: string) {
     setSelectedIds(prev => {
@@ -215,7 +225,7 @@ export function BookEditPlanCard({
           </div>
 
           <ul className="divide-y divide-border/45">
-            {plan.operations.map(op => {
+            {operations.map(op => {
               const isApplied = appliedSet.has(op.id);
               const isChecked = isApplied || selectedIds.has(op.id);
               const heading = operationHeading(op);

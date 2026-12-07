@@ -5,6 +5,7 @@ import {
   type ApplyBookEditPlanResult,
   type BookEditOperation,
   type BookEditPlan,
+  type BookEditWrittenChapterImpact,
   type QueuedBookEditBatch,
 } from "@ai-novel/shared/types/director/bookEditAgent";
 import type { VolumePlanDocument } from "@ai-novel/shared/types/novel";
@@ -17,17 +18,22 @@ import { AppError } from "../../../middleware/errorHandler";
 import { characterRenameBoundary } from "../../../modules/novel/characters/renaming";
 import { BookContractService } from "../../../services/novel/BookContractService";
 import { lockNovelForCharacterEdit, readCharacterEditBoundary } from "../../../services/novel/characters/characterEditBoundary";
+import { invalidateChangedPageContracts } from "../../../services/novel/volume/pageContract";
 import { normalizeVolumeWorkspaceDocument } from "../../../services/novel/volume/volumeWorkspaceDocument";
 import { getActiveVersionRow, syncVolumeArc } from "../../../services/novel/volume/volumeWorkspacePersistence";
 import { buildWorldBindingSupport, normalizeWorldStructuredData } from "../../../services/world/worldStructure";
 import { DIRECTOR_PLANNED_VOLUME_STATUSES } from "../planning";
+import { readLegacyReplanEditBoundary } from "../recovery/legacyReplan";
+import { captureWorkspaceReplanBaseline } from "../recovery/workspaceReplan";
 import {
   drainQueuedBookEditsWithExecutor,
   enqueueBookEditBatch,
   readQueuedBookEditBatches,
+  saveQueuedBookEditBatches,
   RetryableBookEditBoundaryError,
 } from "./deferredQueue";
 import {
+  fingerprintBookEditProse,
   formatCharacterRelationBeforeSummary,
   formatWorldForceBeforeSummary,
 } from "./snapshot";
@@ -68,9 +74,9 @@ function normalizeLineList(text: string): string[] {
     .filter(Boolean);
 }
 
-async function applyBookContractOps(novelId: string, ops: BookContractOp[]): Promise<void> {
-  if (ops.length === 0) return;
-  const current = await bookContractService.getByNovelId(novelId);
+async function applyBookContractOps(novelId: string, ops: BookContractOp[], tx: Prisma.TransactionClient) {
+  if (ops.length === 0) return null;
+  const current = await bookContractService.getByNovelId(novelId, tx);
   if (!current) {
     throw new AppError("当前作品尚未生成书级创作约定，无法应用书级约定修改。", 409);
   }
@@ -99,7 +105,7 @@ async function applyBookContractOps(novelId: string, ops: BookContractOp[]): Pro
       next[op.field] = op.after.trim();
     }
   }
-  await bookContractService.upsert(novelId, next);
+  return bookContractService.write(novelId, next, tx);
 }
 
 async function applyCharacterOps(
@@ -239,6 +245,7 @@ async function applyVolumeOps(
 async function applyChapterPlanOps(
   novelId: string,
   ops: ChapterPlanOp[],
+  impacts: BookEditWrittenChapterImpact[],
   tx: Prisma.TransactionClient,
 ): Promise<void> {
   if (ops.length === 0) return;
@@ -247,6 +254,8 @@ async function applyChapterPlanOps(
     throw new AppError("当前作品尚未保存分卷章节规划，无法修改章节大纲。", 409);
   }
   const snapshot = JSON.parse(version.contentJson) as VolumePlanDocument;
+  const original = normalizeVolumeWorkspaceDocument(novelId, version.contentJson);
+  const unwrittenChapterIds = new Map<string, string>();
   const grouped = new Map<string, ChapterPlanOp[]>();
   for (const op of ops) {
     const list = grouped.get(op.planId) ?? [];
@@ -256,14 +265,6 @@ async function applyChapterPlanOps(
 
   for (const [planId, planOps] of grouped.entries()) {
     const first = planOps[0];
-    const linkedChapter = await tx.chapter.findFirst({
-      where: { novelId, order: first.chapterOrder },
-      select: { id: true, content: true },
-    });
-    if (linkedChapter?.content?.trim()) {
-      throw new AppError(`第 ${first.chapterOrder} 章已写出正文，受保护正文不会被大纲改动覆盖，请前往正文页手动核对。`, 409);
-    }
-
     const dbRow = await tx.volumeChapterPlan.findFirst({
       where: { id: planId, volumeId: first.volumeId },
     });
@@ -275,6 +276,23 @@ async function applyChapterPlanOps(
       throw new AppError(`无法在当前规划版本中定位第 ${first.chapterOrder} 章，请刷新后重试。`, 409);
     }
     const targetPlan = matches[0];
+    const linkedId = targetPlan.chapterId ?? dbRow?.chapterId;
+    const linkedChapter = await tx.chapter.findFirst({
+      where: { novelId, order: first.chapterOrder, ...(linkedId ? { id: linkedId } : {}) },
+      select: { id: true, content: true, updatedAt: true },
+    });
+    if (linkedId && !linkedChapter) {
+      throw new AppError(`第 ${first.chapterOrder} 章与当前章纲的对应关系已变化，请刷新后重试。`, 409);
+    }
+    const content = linkedChapter?.content;
+    const hasWrittenProse = Boolean(content?.trim());
+    const impact = impacts.find(item => item.chapterOrder === first.chapterOrder);
+    if ((hasWrittenProse || impact?.proseFingerprint)
+      && (!content?.trim() || !impact || impact.chapterId !== linkedChapter?.id
+        || impact.proseFingerprint !== fingerprintBookEditProse(content))) {
+      throw new AppError(`第 ${first.chapterOrder} 章有正文变更，请重新预览章纲修改和可能受影响的正文。`, 409);
+    }
+    if (linkedChapter && !hasWrittenProse) unwrittenChapterIds.set(targetPlan.id, linkedChapter.id);
     const rowUpdate: Record<string, string | null> = {};
     const chapterMirror: Record<string, string | null> = {};
 
@@ -297,6 +315,7 @@ async function applyChapterPlanOps(
       }
     }
 
+    targetPlan.updatedAt = new Date().toISOString();
     if (dbRow) {
       const updated = await tx.volumeChapterPlan.updateMany({
         where: { id: dbRow.id, volumeId: dbRow.volumeId, updatedAt: dbRow.updatedAt },
@@ -307,18 +326,33 @@ async function applyChapterPlanOps(
       }
     }
 
-    if (linkedChapter && Object.keys(chapterMirror).length > 0) {
-      await tx.chapter.updateMany({
-        where: { id: linkedChapter.id, novelId, OR: [{ content: null }, { content: "" }] },
-        data: chapterMirror,
+    if (linkedChapter) {
+      const updatesExecutionMirror = !hasWrittenProse && Object.keys(chapterMirror).length > 0;
+      // Keep the checked prose stable through commit, including changes with no chapter mirror fields.
+      const updated = await tx.chapter.updateMany({
+        where: { id: linkedChapter.id, novelId, content: linkedChapter.content, updatedAt: linkedChapter.updatedAt },
+        data: updatesExecutionMirror ? chapterMirror : { updatedAt: linkedChapter.updatedAt },
       });
+      if (updated.count !== 1) throw new AppError("本章正文有新变化，请刷新后再应用章纲。", 409);
     }
   }
 
   const normalized = normalizeVolumeWorkspaceDocument(novelId, snapshot);
   await assertOutlineWorkspaceWriteForBookEdit(tx, novelId, normalized);
+  const withUnwrittenTargets = (document: VolumePlanDocument): VolumePlanDocument => ({
+    ...document,
+    volumes: document.volumes.map(volume => ({
+      ...volume,
+      chapters: volume.chapters.flatMap(plan => {
+        const chapterId = unwrittenChapterIds.get(plan.id);
+        return chapterId ? [{ ...plan, chapterId }] : [];
+      }),
+    })),
+  });
+  await invalidateChangedPageContracts(tx, novelId, withUnwrittenTargets(original), withUnwrittenTargets(normalized), { includePrepared: true });
   snapshot.derivedOutline = normalized.derivedOutline;
   snapshot.derivedStructuredOutline = normalized.derivedStructuredOutline;
+  await captureWorkspaceReplanBaseline(tx, novelId, normalized);
   const savedVersion = await tx.volumePlanVersion.updateMany({
     where: { id: version.id, novelId, status: "active", contentJson: version.contentJson },
     data: { contentJson: JSON.stringify(snapshot) },
@@ -326,6 +360,14 @@ async function applyChapterPlanOps(
   if (savedVersion.count !== 1) {
     throw new AppError("卷规划版本在保存时发生变化，请刷新后重试。", 409);
   }
+  await tx.novel.updateMany({
+    where: { id: novelId, OR: [{ outline: null }, { outline: original.derivedOutline }] },
+    data: { outline: normalized.derivedOutline },
+  });
+  await tx.novel.updateMany({
+    where: { id: novelId, OR: [{ structuredOutline: null }, { structuredOutline: original.derivedStructuredOutline }] },
+    data: { structuredOutline: normalized.derivedStructuredOutline },
+  });
 }
 
 function parseJsonSafe(raw: string | null | undefined): unknown {
@@ -642,7 +684,7 @@ async function applyWorldMutations(
 async function assertStepBoundarySafe(
   tx: Prisma.TransactionClient,
   novelId: string,
-  options?: { hasOutlineStructureOps?: boolean },
+  options?: { hasOutlineStructureOps?: boolean; pausedReplanJobId?: string },
 ): Promise<void> {
   const renameReason = await characterRenameBoundary(tx, novelId);
   if (renameReason) throw new RetryableBookEditBoundaryError(renameReason);
@@ -658,7 +700,11 @@ async function assertStepBoundarySafe(
     }
   }
   const otherJob = await tx.generationJob.findFirst({
-    where: { novelId, OR: [{ pendingManualRecovery: true }, { status: { in: ["queued", "running"] } }] },
+    where: {
+      novelId,
+      ...(options?.pausedReplanJobId ? { id: { not: options.pausedReplanJobId } } : {}),
+      OR: [{ pendingManualRecovery: true }, { status: { in: ["queued", "running"] } }],
+    },
     select: { id: true },
   });
   if (otherJob) throw new RetryableBookEditBoundaryError("当前有正在执行的正文任务，将在下次安全边界重试。");
@@ -682,284 +728,160 @@ async function assertStepBoundarySafe(
   if (sideEffects) throw new RetryableBookEditBoundaryError("本书资料仍在后台同步，将在下次安全边界重试。");
 }
 
-async function applyStructuralOperationSet(params: {
+async function applyOperationSet(params: {
   novelId: string;
-  contractOps: BookContractOp[];
-  characterOps: CharacterOp[];
-  characterCreateOps: CharacterCreateOp[];
-  characterRelationOps: CharacterRelationOp[];
-  volumeOps: VolumeOp[];
-  chapterPlanOps: ChapterPlanOp[];
-  chapterPlanStructureOps: ChapterPlanStructureOp[];
-  outlineRangeReplanOps: OutlineRangeReplanOp[];
-  worldOps: WorldOp[];
-  worldForceOps: WorldForceOp[];
-  payoffLedgerOps: PayoffLedgerOp[];
-  resourceLedgerOps: ResourceLedgerOp[];
+  turnId: string;
+  scopeKey: string;
+  operationIds: string[];
+  mode?: "immediate" | "queue_if_busy";
+  queuedBatchId?: string;
   allowActiveRunStepBoundary?: boolean;
-  retryableBoundaryErrors?: boolean;
-}): Promise<string[]> {
-  const {
-    novelId,
-    contractOps,
-    characterOps,
-    characterCreateOps,
-    characterRelationOps,
-    volumeOps,
-    chapterPlanOps,
-    chapterPlanStructureOps,
-    outlineRangeReplanOps,
-    worldOps,
-    worldForceOps,
-    payoffLedgerOps,
-    resourceLedgerOps,
-    allowActiveRunStepBoundary,
-    retryableBoundaryErrors,
-  } = params;
-  let touchedCharacterIds: string[] = [];
+}): Promise<ApplyBookEditPlanResult> {
+  const { novelId, turnId, scopeKey, operationIds, mode = "immediate", queuedBatchId } = params;
+  const saved = await withSqliteRetry(() => prisma.$transaction(async tx => {
+    await lockNovelForCharacterEdit(tx, novelId);
+    const turn = await tx.agentConversationTurn.findFirst({
+      where: { id: turnId, scopeKey, status: "completed" },
+      select: { resultPayloadJson: true },
+    });
+    const parsed = bookEditPlanSchema.safeParse(parseJsonSafe(turn?.resultPayloadJson));
+    if (!parsed.success || !turn?.resultPayloadJson) {
+      throw new AppError("找不到可应用的修改方案，请重新生成方案。", 404);
+    }
 
-  if (
-    characterOps.length > 0
-    || characterCreateOps.length > 0
-    || characterRelationOps.length > 0
-    || volumeOps.length > 0
-    || chapterPlanOps.length > 0
-    || chapterPlanStructureOps.length > 0
-    || outlineRangeReplanOps.length > 0
-    || worldOps.length > 0
-    || worldForceOps.length > 0
-    || payoffLedgerOps.length > 0
-    || resourceLedgerOps.length > 0
-  ) {
-    touchedCharacterIds = await withSqliteRetry(() => prisma.$transaction(async tx => {
-      await lockNovelForCharacterEdit(tx, novelId);
-      if (allowActiveRunStepBoundary) {
+    const plan: BookEditPlan = parsed.data;
+    const alreadyApplied = new Set(plan.appliedOperationIds);
+    const selected: BookEditOperation[] = [];
+    const skippedIds: string[] = [];
+    for (const opId of new Set(operationIds)) {
+      const operation = plan.operations.find(item => item.id === opId);
+      if (!operation) throw new AppError(`找不到修改项 ${opId}。`, 400);
+      if (alreadyApplied.has(opId)) skippedIds.push(opId);
+      else selected.push(operation);
+    }
+
+    let queuedBatches = await readQueuedBookEditBatches(novelId, tx);
+    if (queuedBatchId && !queuedBatches.some(item => item.id === queuedBatchId && item.status === "queued")) {
+      throw new AppError("这批排队修改已处理，请查看最新结果。", 409);
+    }
+    let queuedBatch: QueuedBookEditBatch | null = null;
+    const queuedIds: string[] = [];
+    const warnings: string[] = [];
+    const directivesToApply = selected.filter((op): op is DirectiveOp => op.targetType === "steering_directive");
+    let materials = selected.filter(op => op.targetType !== "steering_directive");
+    if (materials.length > 0) {
+      if (params.allowActiveRunStepBoundary) {
         await assertStepBoundarySafe(tx, novelId, {
-          hasOutlineStructureOps: chapterPlanStructureOps.length > 0 || outlineRangeReplanOps.length > 0,
+          hasOutlineStructureOps: materials.some(op => op.targetType === "chapter_plan_structure" || op.targetType === "outline_range_replan"),
         });
       } else {
         const boundary = await readCharacterEditBoundary(tx, novelId, true);
-        if (boundary.reason) {
-          throw retryableBoundaryErrors
-            ? new RetryableBookEditBoundaryError(boundary.reason)
-            : new AppError(boundary.reason, 409);
+        const first = materials[0];
+        const pause = boundary.reason && first.targetType === "chapter_plan"
+          && materials.every(op => op.targetType === "chapter_plan" && op.planId === first.planId)
+          ? await readLegacyReplanEditBoundary(tx, novelId, first.planId) : null;
+        if (pause) {
+          await assertStepBoundarySafe(tx, novelId, { pausedReplanJobId: pause.jobId });
+        } else if (boundary.reason) {
+          if (queuedBatchId) throw new RetryableBookEditBoundaryError(boundary.reason);
+          if (mode !== "queue_if_busy") {
+            throw new AppError(`${boundary.reason}（可选择“加入安全边界队列”，或先单独应用后续创作要求。）`, 409);
+          }
+          const pendingOperations = new Set(queuedBatches
+            .filter(batch => batch.turnId === turnId && batch.status === "queued")
+            .flatMap(batch => batch.operations.map(op => op.id)));
+          const unqueued = materials.filter(op => !pendingOperations.has(op.id));
+          if (unqueued.length > 0) {
+            const queued = await enqueueBookEditBatch(novelId, { turnId, summary: plan.summary, operations: unqueued }, tx);
+            queuedBatch = queued.batch;
+            queuedBatches = queued.batches;
+          } else {
+            queuedBatch = queuedBatches.find(batch => batch.turnId === turnId && batch.status === "queued") ?? null;
+          }
+          queuedIds.push(...materials.map(op => op.id));
+          warnings.push("所选资料修改已加入安全边界队列。");
+          materials = [];
         }
       }
-      const editedCharIds = await applyCharacterOps(novelId, characterOps, tx);
-      const createdCharIds = await applyCharacterCreateOps(novelId, characterCreateOps, tx);
-      const relationCharIds = await applyCharacterRelationOps(novelId, characterRelationOps, tx);
-      await applyVolumeOps(novelId, volumeOps, tx);
-      await applyChapterPlanOps(novelId, chapterPlanOps, tx);
-      await applyOutlineStructureAndRangeOps(novelId, chapterPlanStructureOps, outlineRangeReplanOps, tx);
-      await applyWorldMutations(novelId, worldOps, worldForceOps, tx);
-      await applyPayoffLedgerOps(novelId, payoffLedgerOps, tx);
-      await applyResourceLedgerOps(novelId, resourceLedgerOps, tx);
-      return Array.from(new Set([...editedCharIds, ...createdCharIds, ...relationCharIds]));
-    }, { isolationLevel: "Serializable" }), { label: "director.book_edit_agent.apply" });
-  }
+    }
 
-  if (contractOps.length > 0) {
-    await applyBookContractOps(novelId, contractOps);
-  }
+    const contract = await applyBookContractOps(novelId, materials.filter((op): op is BookContractOp => op.targetType === "book_contract"), tx);
+    const edited = await applyCharacterOps(novelId, materials.filter((op): op is CharacterOp => op.targetType === "character"), tx);
+    const created = await applyCharacterCreateOps(novelId, materials.filter((op): op is CharacterCreateOp => op.targetType === "character_create"), tx);
+    const related = await applyCharacterRelationOps(novelId, materials.filter((op): op is CharacterRelationOp => op.targetType === "character_relation"), tx);
+    await applyVolumeOps(novelId, materials.filter((op): op is VolumeOp => op.targetType === "volume"), tx);
+    await applyChapterPlanOps(novelId, materials.filter((op): op is ChapterPlanOp => op.targetType === "chapter_plan"),
+      plan.writtenChapterImpacts, tx);
+    await applyOutlineStructureAndRangeOps(novelId,
+      materials.filter((op): op is ChapterPlanStructureOp => op.targetType === "chapter_plan_structure"),
+      materials.filter((op): op is OutlineRangeReplanOp => op.targetType === "outline_range_replan"), tx);
+    await applyWorldMutations(novelId,
+      materials.filter((op): op is WorldOp => op.targetType === "world"),
+      materials.filter((op): op is WorldForceOp => op.targetType === "world_force"), tx);
+    await applyPayoffLedgerOps(novelId, materials.filter((op): op is PayoffLedgerOp => op.targetType === "payoff_ledger"), tx);
+    await applyResourceLedgerOps(novelId, materials.filter((op): op is ResourceLedgerOp => op.targetType === "resource_ledger"), tx);
 
-  for (const characterId of touchedCharacterIds) {
+    let directives = await readBookSteeringDirectives(novelId, tx);
+    for (const op of directivesToApply) {
+      if (op.action === "add") {
+        const added = await addBookSteeringDirective(novelId, {
+          scope: op.scope,
+          title: op.title,
+          content: op.content,
+          sourceTurnId: turnId,
+        }, tx);
+        directives = added.directives;
+      } else if (op.directiveId && directives.some(item => item.id === op.directiveId)) {
+        directives = await removeBookSteeringDirective(novelId, op.directiveId, tx);
+      } else {
+        warnings.push(`纠偏指令「${op.title}」此前已移除。`);
+      }
+    }
+
+    const appliedIds = [...materials, ...directivesToApply].map(op => op.id);
+    let nextPlan = plan;
+    if (appliedIds.length) {
+      const appliedOperationIds = Array.from(new Set([...plan.appliedOperationIds, ...appliedIds]));
+      nextPlan = {
+        ...plan,
+        appliedOperationIds,
+        status: appliedOperationIds.length >= plan.operations.length ? "applied" : "partially_applied",
+      };
+      const written = await tx.agentConversationTurn.updateMany({
+        where: { id: turnId, scopeKey, status: "completed", resultPayloadJson: turn.resultPayloadJson },
+        data: { resultPayloadJson: JSON.stringify(nextPlan) },
+      });
+      if (written.count !== 1) throw new AppError("改稿确认遇到新修改，请刷新后重试。", 409);
+    } else if (!queuedIds.length) {
+      warnings.push("所选修改项此前已应用。");
+    }
+    if (queuedBatchId) {
+      queuedBatches = await saveQueuedBookEditBatches(novelId, queuedBatches.map(batch =>
+        batch.id === queuedBatchId ? { ...batch, status: "applied", appliedAt: new Date().toISOString(), error: null } : batch,
+      ), tx);
+    }
+    return {
+      contract,
+      characterIds: Array.from(new Set([...edited, ...created, ...related])),
+      result: { appliedIds, skippedIds, queuedIds, queuedBatch, warnings, directives, queuedBatches, plan: nextPlan },
+    };
+  }, { isolationLevel: "Serializable" }), { label: "director.book_edit_agent.apply" });
+
+  if (saved.contract) bookContractService.notifyUpdated(saved.contract);
+  for (const characterId of saved.characterIds) {
     await novelEventBus.emit({ type: "character:changed", payload: { novelId, characterId } });
   }
-
-  return touchedCharacterIds;
-}
-
-async function markTurnOperationsApplied(novelId: string, turnId: string, appliedIds: string[]): Promise<void> {
-  if (appliedIds.length === 0) return;
-  const scopeKey = JSON.stringify(["director-book-edit", novelId]);
-  const turn = await prisma.agentConversationTurn.findFirst({
-    where: { id: turnId, scopeKey, status: "completed" },
-    select: { resultPayloadJson: true },
-  });
-  if (!turn?.resultPayloadJson) return;
-  try {
-    const parsed = bookEditPlanSchema.safeParse(JSON.parse(turn.resultPayloadJson));
-    if (!parsed.success) return;
-    const nextApplied = Array.from(new Set([...parsed.data.appliedOperationIds, ...appliedIds]));
-    const nextPlan: BookEditPlan = {
-      ...parsed.data,
-      appliedOperationIds: nextApplied,
-      status: nextApplied.length >= parsed.data.operations.length ? "applied" : "partially_applied",
-    };
-    await prisma.agentConversationTurn.updateMany({
-      where: { id: turnId, scopeKey, status: "completed" },
-      data: { resultPayloadJson: JSON.stringify(nextPlan) },
-    });
-  } catch {
-    // Best-effort plan status mirror after queued batch drain.
-  }
+  return saved.result;
 }
 
 export async function executeBookEditOperations(params: {
   novelId: string;
   turnId: string;
   scopeKey: string;
-  plan: BookEditPlan;
   operationIds: string[];
   mode?: "immediate" | "queue_if_busy";
 }): Promise<ApplyBookEditPlanResult> {
-  const { novelId, turnId, scopeKey, plan, operationIds, mode = "immediate" } = params;
-  const alreadyApplied = new Set(plan.appliedOperationIds);
-  const selectedOps: BookEditOperation[] = [];
-  const skippedIds: string[] = [];
-
-  for (const opId of operationIds) {
-    if (alreadyApplied.has(opId)) {
-      skippedIds.push(opId);
-      continue;
-    }
-    const found = plan.operations.find(item => item.id === opId);
-    if (!found) {
-      throw new AppError(`找不到修改项 ${opId}。`, 400);
-    }
-    selectedOps.push(found);
-  }
-
-  if (selectedOps.length === 0) {
-    const [directives, queuedBatches] = await Promise.all([
-      readBookSteeringDirectives(novelId),
-      readQueuedBookEditBatches(novelId),
-    ]);
-    return {
-      appliedIds: [],
-      skippedIds,
-      queuedIds: [],
-      queuedBatch: null,
-      warnings: ["所选修改项此前已应用。"],
-      directives,
-      queuedBatches,
-      plan,
-    };
-  }
-
-  const contractOps = selectedOps.filter((op): op is BookContractOp => op.targetType === "book_contract");
-  const characterOps = selectedOps.filter((op): op is CharacterOp => op.targetType === "character");
-  const characterCreateOps = selectedOps.filter((op): op is CharacterCreateOp => op.targetType === "character_create");
-  const characterRelationOps = selectedOps.filter((op): op is CharacterRelationOp => op.targetType === "character_relation");
-  const volumeOps = selectedOps.filter((op): op is VolumeOp => op.targetType === "volume");
-  const chapterPlanOps = selectedOps.filter((op): op is ChapterPlanOp => op.targetType === "chapter_plan");
-  const chapterPlanStructureOps = selectedOps.filter((op): op is ChapterPlanStructureOp => op.targetType === "chapter_plan_structure");
-  const outlineRangeReplanOps = selectedOps.filter((op): op is OutlineRangeReplanOp => op.targetType === "outline_range_replan");
-  const worldOps = selectedOps.filter((op): op is WorldOp => op.targetType === "world");
-  const worldForceOps = selectedOps.filter((op): op is WorldForceOp => op.targetType === "world_force");
-  const payoffLedgerOps = selectedOps.filter((op): op is PayoffLedgerOp => op.targetType === "payoff_ledger");
-  const resourceLedgerOps = selectedOps.filter((op): op is ResourceLedgerOp => op.targetType === "resource_ledger");
-  const directiveOps = selectedOps.filter((op): op is DirectiveOp => op.targetType === "steering_directive");
-
-  const structuralOps: BookEditOperation[] = [
-    ...contractOps,
-    ...characterOps,
-    ...characterCreateOps,
-    ...characterRelationOps,
-    ...volumeOps,
-    ...chapterPlanOps,
-    ...chapterPlanStructureOps,
-    ...outlineRangeReplanOps,
-    ...worldOps,
-    ...worldForceOps,
-    ...payoffLedgerOps,
-    ...resourceLedgerOps,
-  ];
-
-  const warnings: string[] = [];
-  const appliedIds: string[] = [];
-  const queuedIds: string[] = [];
-  let queuedBatch: QueuedBookEditBatch | null = null;
-  let queuedBatches = await readQueuedBookEditBatches(novelId);
-
-  if (structuralOps.length > 0) {
-    const boundary = await readCharacterEditBoundary(prisma, novelId, false);
-    if (boundary.reason) {
-      if (mode === "queue_if_busy") {
-        const queued = await enqueueBookEditBatch(novelId, {
-          turnId,
-          summary: plan.summary,
-          operations: structuralOps,
-        });
-        queuedBatch = queued.batch;
-        queuedBatches = queued.batches;
-        queuedIds.push(...structuralOps.map(op => op.id));
-        warnings.push("当前自动导演正在执行步骤，所选结构修改已加入安全边界队列，将在本步完成后自动生效。");
-      } else {
-        throw new AppError(
-          `${boundary.reason}（可选择“加入安全边界队列”在本步完成后自动生效，或先单独勾选“后续创作纠偏指令”立即生效。）`,
-          409,
-        );
-      }
-    } else {
-      await applyStructuralOperationSet({
-        novelId,
-        contractOps,
-        characterOps,
-        characterCreateOps,
-        characterRelationOps,
-        volumeOps,
-        chapterPlanOps,
-        chapterPlanStructureOps,
-        outlineRangeReplanOps,
-        worldOps,
-        worldForceOps,
-        payoffLedgerOps,
-        resourceLedgerOps,
-      });
-      appliedIds.push(...structuralOps.map(op => op.id));
-    }
-  }
-
-  let directives = await readBookSteeringDirectives(novelId);
-  for (const op of directiveOps) {
-    if (op.action === "add") {
-      const added = await addBookSteeringDirective(novelId, {
-        scope: op.scope,
-        title: op.title,
-        content: op.content,
-        sourceTurnId: turnId,
-      });
-      directives = added.directives;
-      appliedIds.push(op.id);
-    } else if (op.action === "remove" && op.directiveId) {
-      try {
-        directives = await removeBookSteeringDirective(novelId, op.directiveId);
-      } catch {
-        warnings.push(`纠偏指令「${op.title}」此前已移除。`);
-      }
-      appliedIds.push(op.id);
-    }
-  }
-
-  const nextApplied = Array.from(new Set([...plan.appliedOperationIds, ...appliedIds]));
-  const nextPlan: BookEditPlan = {
-    ...plan,
-    appliedOperationIds: nextApplied,
-    status: nextApplied.length >= plan.operations.length
-      ? "applied"
-      : nextApplied.length > 0
-        ? "partially_applied"
-        : plan.status,
-  };
-
-  if (appliedIds.length > 0) {
-    await prisma.agentConversationTurn.updateMany({
-      where: { id: turnId, scopeKey, status: "completed" },
-      data: { resultPayloadJson: JSON.stringify(nextPlan) },
-    });
-  }
-
-  return {
-    appliedIds,
-    skippedIds,
-    queuedIds,
-    queuedBatch,
-    warnings,
-    directives,
-    queuedBatches,
-    plan: nextPlan,
-  };
+  return applyOperationSet(params);
 }
 
 export async function drainQueuedBookEdits(
@@ -972,36 +894,13 @@ export async function drainQueuedBookEdits(
   batches: QueuedBookEditBatch[];
 }> {
   return drainQueuedBookEditsWithExecutor(novelId, async batch => {
-    const contractOps = batch.operations.filter((op): op is BookContractOp => op.targetType === "book_contract");
-    const characterOps = batch.operations.filter((op): op is CharacterOp => op.targetType === "character");
-    const characterCreateOps = batch.operations.filter((op): op is CharacterCreateOp => op.targetType === "character_create");
-    const characterRelationOps = batch.operations.filter((op): op is CharacterRelationOp => op.targetType === "character_relation");
-    const volumeOps = batch.operations.filter((op): op is VolumeOp => op.targetType === "volume");
-    const chapterPlanOps = batch.operations.filter((op): op is ChapterPlanOp => op.targetType === "chapter_plan");
-    const chapterPlanStructureOps = batch.operations.filter((op): op is ChapterPlanStructureOp => op.targetType === "chapter_plan_structure");
-    const outlineRangeReplanOps = batch.operations.filter((op): op is OutlineRangeReplanOp => op.targetType === "outline_range_replan");
-    const worldOps = batch.operations.filter((op): op is WorldOp => op.targetType === "world");
-    const worldForceOps = batch.operations.filter((op): op is WorldForceOp => op.targetType === "world_force");
-    const payoffLedgerOps = batch.operations.filter((op): op is PayoffLedgerOp => op.targetType === "payoff_ledger");
-    const resourceLedgerOps = batch.operations.filter((op): op is ResourceLedgerOp => op.targetType === "resource_ledger");
-
-    await applyStructuralOperationSet({
+    await applyOperationSet({
       novelId,
-      contractOps,
-      characterOps,
-      characterCreateOps,
-      characterRelationOps,
-      volumeOps,
-      chapterPlanOps,
-      chapterPlanStructureOps,
-      outlineRangeReplanOps,
-      worldOps,
-      worldForceOps,
-      payoffLedgerOps,
-      resourceLedgerOps,
+      turnId: batch.turnId,
+      scopeKey: JSON.stringify(["director-book-edit", novelId]),
+      operationIds: batch.operations.map(op => op.id),
+      queuedBatchId: batch.id,
       allowActiveRunStepBoundary: options?.allowActiveRunStepBoundary,
-      retryableBoundaryErrors: true,
     });
-    await markTurnOperationsApplied(novelId, batch.turnId, batch.operations.map(op => op.id));
   });
 }

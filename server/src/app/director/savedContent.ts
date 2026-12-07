@@ -9,6 +9,7 @@ import {AppError} from "../../middleware/errorHandler";
 import {isCurrentV2ChapterProductionCompleted as isCurrentChapterProductionCompleted} from "../../services/novel/production/completion";
 import {CHAPTER_ARTIFACT_BOUNDARY_TYPE} from "../../services/novel/runtime/artifactSync";
 import {revalidateSavedPlanning} from "./recovery/missingPlanning";
+import {assertLegacyReplanSaved, legacyReplanDecision} from "./recovery/legacyReplan";
 import {saveReviewAssetEdit} from "./revisions/reviewAssets";
 import type {ReviewAssetEdit} from "@ai-novel/shared/types/director/revision";
 import {chapterReviewForm} from "@ai-novel/shared/types/director/chapterReview/discussion";
@@ -124,14 +125,12 @@ export async function resumeBusiness(contract: RunContract, tx: Prisma.Transacti
       await directorCharacterCandidates.assertResolved(contract.runId, payload.directorNext.pendingCharacterReviewId, tx);
       delete payload.directorNext.pendingCharacterReviewId;
     }
-    if (payload.replanAlertDetails?.length || payload.directorNext.decisions.slice(payload.directorNext.resolvedDecisionCount ?? 0).some(decision => decision.issueCode === "quality.replan_required")) {
-      const plan = await tx.volumePlanVersion.findFirst({where: {novelId: contract.novelId, status: "active"}, orderBy: {version: "desc"}, select: {updatedAt: true}});
-      if (!plan || plan.updatedAt <= job.updatedAt) throw new AppError("请先从本书规划页保存调整后的章节路线，再继续创作。", 400);
-    }
+    const replan = Boolean(payload.replanAlertDetails?.length || legacyReplanDecision(payload));
+    if (replan) await assertLegacyReplanSaved(tx, contract, job);
     payload.directorNext.resolvedDecisionCount = payload.directorNext.decisions.length;
     payload.replanAlertDetails = [];
     const data = {pendingManualRecovery: false, payload: stringifyPipelinePayload(payload)};
-    if (chapterBudget) {
+    if (chapterBudget || replan) {
       const changed = await tx.generationJob.updateMany({where: {id: job.id, pendingManualRecovery: true, payload: job.payload},data});
       if (changed.count !== 1) throw new AppError("暂停状态发生变化，请刷新后重试。",409);
     } else await tx.generationJob.update({where: {id: job.id}, data});

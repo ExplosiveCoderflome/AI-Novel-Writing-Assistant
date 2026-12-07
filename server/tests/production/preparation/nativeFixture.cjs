@@ -4,7 +4,8 @@ async function nativeFixture(t,fault){
  const {ChapterExecutionContractService,readExecutionContractWorkspace}=require('../../../dist/services/novel/volume/ChapterExecutionContractService');
  const native=require('../planning/contractServiceFixture.cjs').fixture();
  const planner=require('../planning/chapterFixture.cjs').fixture();
- if(fault!=='reuse_plan' && fault!=='confirmed_contract'){
+ const staleContract=['automatic_stale_contract','assisted_stale_contract'].includes(fault);
+ if(fault!=='reuse_plan' && fault!=='confirmed_contract' && !staleContract){
   native.workspace.volumes[0].chapters[0].taskSheet=null;
   native.workspace.volumes[0].chapters[0].sceneCards=null;
  }
@@ -13,9 +14,15 @@ async function nativeFixture(t,fault){
  await f.db.chapter.update({where:{id:'chapter-1'},data:{taskSheet:null,sceneCards:null}});
  await f.db.volumePlanVersion.create({data:{id:'version-1',novelId:'novel-1',version:1,status:'active',contentJson:JSON.stringify(native.workspace)}});
  await f.db.$transaction(tx=>require('../../../dist/services/novel/volume/volumeWorkspacePersistence').persistActiveVolumeWorkspace(tx,'novel-1',native.workspace,'version-1'));
- if(fault==='reuse_plan' || fault==='confirmed_contract'){
+ if(fault==='reuse_plan' || fault==='confirmed_contract' || staleContract){
   const target=native.workspace.volumes[0].chapters[0];
+  if(staleContract) {
+   const {PAGE_CONTRACT_SYNC_TYPE,pageContractHash}=require('../../../dist/services/novel/volume/pageContract');
+   await f.db.chapterArtifactSyncCheckpoint.create({data:{novelId:'novel-1',chapterId:'chapter-1',
+    contentHash:pageContractHash(target),artifactType:PAGE_CONTRACT_SYNC_TYPE,syncMode:'planning',status:'stale'}});
+  }
   const chapter=await f.db.chapter.update({where:{id:'chapter-1'},data:{taskSheet:target.taskSheet,sceneCards:target.sceneCards,
+   ...(staleContract ? {content:null,taskSheet:'重规划前的旧任务'} : {}),
    targetWordCount:target.targetWordCount,conflictLevel:target.conflictLevel,revealLevel:target.revealLevel,mustAvoid:target.mustAvoid}});
   const hash=require('../../../dist/services/planner/plannerPersistence').buildChapterExecutionContractHash(chapter);
   if (fault==='reuse_plan') await f.db.storyPlan.create({data:{id:'existing-chapter-plan',novelId:'novel-1',chapterId:'chapter-1',level:'chapter',title:'已有规划',
@@ -39,8 +46,12 @@ async function nativeFixture(t,fault){
  const contract=new ChapterExecutionContractService({...native.deps,ensureActiveVersionRecord:async()=>({versionId:'version-1',version:1})});
  const plannerInstance=new (require('../../../dist/services/planner/PlannerService').PlannerService)();
  plannerInstance.getChapterPlan=(novelId,chapterId)=>f.db.storyPlan.findFirst({where:{novelId,chapterId,level:'chapter',status:{not:'stale'}},include:{scenes:{orderBy:{sortOrder:'asc'}}},orderBy:{updatedAt:'desc'}});
+ const {hasConfirmedExecutionContract}=require('../../../dist/services/novel/production/preparation');
  const planning=api.createKernelNativePlanningPreparation({db:f.db,contract,
-   hasConfirmedExecutionContract: async chapterId=>fault==='confirmed_contract' && chapterId==='chapter-1',
+   driver:fault==='confirmed_contract' || fault==='assisted_stale_contract' ? 'assisted' : 'auto',
+   hasConfirmedExecutionContract: chapterId=>staleContract
+    ? hasConfirmedExecutionContract(f.db,'novel-1','director-run',chapterId)
+    : Promise.resolve(fault==='confirmed_contract' && chapterId==='chapter-1'),
    contractSources:{db:f.db,readWorkspace:id=>readExecutionContractWorkspace(f.db,id),resolveStyleContract:async()=>null},
    storyMacroPlanService:{getPlan:async()=>null},planner:plannerInstance,
    plannerSources:{...planner.deps,db:f.db},request:async run=>({provider:run.snapshots.model.provider,model:run.snapshots.model.model}),

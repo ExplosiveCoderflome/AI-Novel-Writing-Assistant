@@ -156,20 +156,57 @@ test('late paid usage is re-read before a source-page budget grant is accepted',
  assert.equal((await f.budget.read(f.unit)).used,180);
  assert.equal(await f.db.directorNextEvent.count({where:{type:'chapter_budget_granted'}}),0);
 });
-test('explicit global replan resumes only a newer saved route and archives the old uncommitted decision',async t=>{
+for (const routeField of ['summary','title','taskSheet','mustAvoid']) test(`explicit global replan resumes only a changed target ${routeField} and archives the old uncommitted decision`,async t=>{
  const f=await fixture(t,'unknown');
  const chapter=await f.db.chapter.findUniqueOrThrow({where:{id:f.unit.chapterId}}),contentHash=hash(chapter.content);
  const row=await f.db.productionUnitRun.findUniqueOrThrow({where:{id:f.run.id}});
  const progress={unit:f.unit,completed:['prepare','draft','accept'],repairAttemptsUsed:0,
   original:{contentHash,verdict:{contentHash,gateAvailable:true,issues:[],missingObligations:[],replan:'global_book'}}};
- const artifacts={original:chapter.content,prepared:{baseline:{content:chapter.content,updatedAt:chapter.updatedAt.toISOString(),protectedUserContent:false}},receipts:{}};
+ const target={id:'plan-1',volumeId:'volume-1',chapterId:f.unit.chapterId,chapterOrder:1,title:'第一章',summary:'旧路线',payoffRefs:[]};
+ const other={...target,id:'plan-2',chapterId:'chapter-2',chapterOrder:2,title:'第二章'};
+ const document=JSON.stringify({volumes:[{id:'volume-1',sortOrder:1,title:'卷一',summary:'卷纲',chapters:[target,other]}]});
+ const {readReplanRoute,readKernelPausedReplan}=require('../../dist/app/director/productionKernel/recovery/replan');
+ const {captureWorkspaceReplanBaseline}=require('../../dist/app/director/recovery/workspaceReplan');
+ const {normalizeVolumeWorkspaceDocument}=require('../../dist/services/novel/volume/volumeWorkspaceDocument');
+ await f.db.volumePlanVersion.create({data:{id:'new-route',novelId:'novel-1',version:1,status:'active',contentJson:document,updatedAt:new Date('2026-10-23T23:59:00Z')}});
+ const baseline=await readReplanRoute(f.db,f.unit);
+ assert.ok(baseline?.fingerprint);
+ const currentFormat=routeField==='summary';
+ const preparedRoute=currentFormat ? {routeFingerprint:baseline.fingerprint} : {
+   contextPackage:{confirmedChapterContract:{summary:target.summary}},
+ };
+ const artifacts={original:chapter.content,prepared:{...preparedRoute,baseline:{content:chapter.content,updatedAt:chapter.updatedAt.toISOString(),protectedUserContent:false}},receipts:{}};
  await f.db.productionUnitRun.update({where:{id:row.id},data:{progressJson:JSON.stringify(progress),stageArtifactsJson:JSON.stringify(artifacts)}});
- await f.db.directorNextRunControl.update({where:{runId:f.contract.runId},data:{updatedAt:new Date('2026-10-24T00:00:00Z')}});
- await f.db.volumePlanVersion.create({data:{id:'new-route',novelId:'novel-1',version:1,status:'active',contentJson:'{}',updatedAt:new Date('2026-10-23T23:59:00Z')}});
+ const pause={kind:'replan',reason:'需调整本章路线'};
+ const control=await f.db.directorNextRunControl.update({where:{runId:f.contract.runId},data:{
+  leaseOwner:null,leaseExpiresAt:null,updatedAt:new Date('2026-10-24T00:00:00Z'),pauseJson:JSON.stringify(pause),
+ }});
+ const projection=()=>readKernelPausedReplan(f.db,f.contract,{...control,pause});
+ assert.deepEqual(await projection(),{chapterId:f.unit.chapterId,chapterOrder:1,planId:target.id,routeSaved:false});
  let before=await f.db.productionUnitRun.findUniqueOrThrow({where:{id:row.id}});
  await assert.rejects(f.repo.transition(f.command()),/规划|路线/);
  assert.deepEqual(await f.db.productionUnitRun.findUniqueOrThrow({where:{id:row.id}}),before);
- await f.db.volumePlanVersion.update({where:{id:'new-route'},data:{updatedAt:new Date('2026-10-24T00:00:01Z')}});
+ async function saveRoute(current,next,rollback=false){
+   const value=JSON.parse(document);
+   value.volumes[0].chapters=[current,next];
+   const normalized=normalizeVolumeWorkspaceDocument(f.contract.novelId,value);
+   await f.db.$transaction(async tx=>{
+    await captureWorkspaceReplanBaseline(tx,f.contract.novelId,normalized);
+    await tx.volumePlanVersion.update({where:{id:'new-route'},data:{contentJson:JSON.stringify(normalized),updatedAt:new Date('2026-10-24T00:00:01Z')}});
+    if (rollback) throw Error('save rollback');
+   });
+ }
+ const baselines=()=>f.db.directorNextEvent.count({where:{type:'kernel_replan_route_baseline'}});
+ await saveRoute(target,{...other,summary:'另一章的人工修改'});
+ assert.equal((await projection()).routeSaved,false);
+ assert.equal(await baselines(),0);
+ await assert.rejects(f.repo.transition(f.command()),/第 1 章.*路线/);
+ await assert.rejects(saveRoute({...target,[routeField]:'本章的新路线'},other,true),/save rollback/);
+ assert.equal(await baselines(),0);
+ assert.equal((await projection()).routeSaved,false);
+ await saveRoute({...target,[routeField]:'本章的新路线'},other);
+ assert.equal((await projection()).routeSaved,true);
+ assert.equal(await baselines(),currentFormat?0:1);
  await f.db.chapter.update({where:{id:chapter.id},data:{content:chapter.content+' 人工修订'}});
  await assert.rejects(f.repo.transition(f.command()),/正文.*修改/);
  await f.db.chapter.update({where:{id:chapter.id},data:{content:chapter.content}});
