@@ -10,6 +10,7 @@ import { NovelWorkflowService } from "../../workflow/NovelWorkflowService";
 import {
   novelWorkflowBootstrapBodySchema,
   parseNovelWorkflowBootstrapBody,
+  novelWorkflowBootstrapOptions,
 } from "../../workflow/http/novelWorkflowBootstrapBody";
 import { NovelWorkflowTaskAdapter } from "../../../task/adapters/NovelWorkflowTaskAdapter";
 
@@ -81,7 +82,10 @@ router.use(authMiddleware);
 router.post("/bootstrap", validate({ body: novelWorkflowBootstrapBodySchema }), async (req, res, next) => {
   try {
     const bootstrapInput = parseNovelWorkflowBootstrapBody(req.body);
-    const row = await new DirectorTaskStateWriter(workflowService).initializeTask(bootstrapInput);
+    const row = await new DirectorTaskStateWriter(workflowService).initializeTask(
+      bootstrapInput,
+      novelWorkflowBootstrapOptions(bootstrapInput),
+    );
     const data = await workflowAdapter.detail(row.id);
     res.status(200).json({
       success: true,

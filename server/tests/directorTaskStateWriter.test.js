@@ -19,6 +19,148 @@ try {
   Module._load = originalLoad;
 }
 
+const {
+  parseNovelWorkflowBootstrapBody,
+  novelWorkflowBootstrapOptions,
+} = require("../dist/services/novel/workflow/http/novelWorkflowBootstrapBody.js");
+
+function referenceContract(closenessMode) {
+  return {
+    schemaVersion: 1, mode: "adaptation", adopted: true, closenessMode,
+    bookAnalysisId: "analysis-1", documentId: "document-1", documentVersionId: "version-1",
+    documentVersionNumber: 1, usedSectionKeys: ["plot_structure"], generatedAt: "2026-12-07T00:00:00.000Z",
+    sourceTraits: ["强冲突"], bookRealization: ["使用新角色承接冲突节奏"],
+    openingChapters: [1, 2, 3].map(chapterNumber => ({ chapterNumber, direction: `第${chapterNumber}章推进冲突` })),
+    basis: [{ sectionKey: "plot_structure", fieldKeys: [], summary: "阶段结构" }],
+    continuationFocus: null,
+    adaptationFocus: { hooks: ["悬念"], conflictLoops: ["反击"], payoffRhythm: ["三章回报"], conversionPlan: "更换人物与世界" },
+  };
+}
+
+function candidateReferenceHarness() {
+  let task = {
+    id: "candidate-reference", lane: "auto_director", novelId: null, status: "waiting_approval",
+    seedPayloadJson: "{}", resumeTargetJson: null,
+  };
+  const writes = [];
+  let beforeWrite;
+  const store = {
+    async getTaskById() { return task; },
+    async updateTaskWithRetry({ where, data }) {
+      if (beforeWrite) { beforeWrite(); beforeWrite = undefined; }
+      if ((Object.hasOwn(where, "seedPayloadJson") && where.seedPayloadJson !== task.seedPayloadJson)
+        || (Object.hasOwn(where, "novelId") && where.novelId !== task.novelId)) {
+        throw Object.assign(new Error("Concurrent task update"), { code: "P2025" });
+      }
+      writes.push({ where, data });
+      task = { ...task, ...data };
+      return task;
+    },
+  };
+  const application = new NovelWorkflowApplicationService(store);
+  const writer = new DirectorTaskStateWriter({
+    getTaskById: store.getTaskById,
+    bootstrapTask: application.bootstrapTask.bind(application),
+  });
+  return {
+    writer, writes,
+    get task() { return task; },
+    patchTask(patch) { task = { ...task, ...patch }; },
+    beforeWrite(callback) { beforeWrite = callback; },
+    initialize(directorState) {
+      return writer.initializeTask({ workflowTaskId: task.id, lane: "auto_director", directorState });
+    },
+    adopt(contract, extra = {}) {
+      const input = parseNovelWorkflowBootstrapBody({
+        workflowTaskId: task.id, lane: "auto_director",
+        seedPayload: { creativeCarryoverContract: contract, ...extra },
+      });
+      return writer.initializeTask(input, novelWorkflowBootstrapOptions(input));
+    },
+  };
+}
+
+test("an existing candidate task can adopt another closeness and continue generating without changing its launch or run state", async () => {
+  const harness = candidateReferenceHarness();
+  const original = referenceContract("same_genre_skeleton");
+  await harness.initialize({
+    creativeCarryoverContract: original, referenceClosenessMode: original.closenessMode,
+    model: "launch-model", runMode: "auto_to_ready", batches: [{ id: "batch-1", candidates: [] }],
+    referenceBookAnalysisId: "analysis-1",
+  });
+  for (const mode of ["structure_only", "same_genre_skeleton"]) {
+    const next = referenceContract(mode);
+    const expectedSeed = harness.task.seedPayloadJson;
+    await harness.adopt(next); // Matches the browser's contract-only adoption payload.
+    const saved = JSON.parse(harness.task.seedPayloadJson);
+    assert.deepEqual(saved.creativeCarryoverContract, next);
+    assert.equal(saved.referenceClosenessMode, mode);
+    assert.equal(saved.model, "launch-model");
+    assert.equal(saved.runMode, "auto_to_ready");
+    assert.equal(saved.referenceBookAnalysisId, "analysis-1");
+    assert.deepEqual(saved.batches, [{ id: "batch-1", candidates: [] }]);
+    assert.equal(harness.writes.at(-1).where.seedPayloadJson, expectedSeed);
+    assert.equal(harness.writes.at(-1).where.novelId, null);
+    await harness.initialize({ creativeCarryoverContract: next, referenceClosenessMode: mode });
+  }
+  const saved = harness.task.seedPayloadJson;
+  await assert.rejects(harness.initialize({
+    creativeCarryoverContract: referenceContract("structure_only"), referenceClosenessMode: "structure_only",
+  }), /launch contract/i);
+  assert.equal(harness.task.seedPayloadJson, saved);
+  await harness.adopt(null);
+  assert.equal(JSON.parse(harness.task.seedPayloadJson).creativeCarryoverContract, null);
+  assert.equal(Object.hasOwn(JSON.parse(harness.task.seedPayloadJson), "referenceClosenessMode"), false);
+});
+
+for (const boundary of ["attached novel", "confirmed input"]) {
+  test(`reference adoption remains frozen after ${boundary}`, async () => {
+    const harness = candidateReferenceHarness();
+    harness.patchTask(boundary === "attached novel"
+      ? { novelId: "novel-1" }
+      : { seedPayloadJson: JSON.stringify({ directorInput: { idea: "已确认方向" } }) });
+    await assert.rejects(harness.adopt(referenceContract("structure_only")), error => error.statusCode === 409);
+    assert.equal(harness.writes.length, 0);
+  });
+}
+
+test("reference adoption rejects mismatched modes, unadopted plans and unrelated launch changes", async () => {
+  const harness = candidateReferenceHarness();
+  await harness.initialize({ model: "original-model" });
+  for (const [contract, extra, pattern] of [
+    [referenceContract("structure_only"), { referenceClosenessMode: "same_genre_skeleton" }, /不一致/],
+    [{ ...referenceContract("structure_only"), adopted: false }, {}, /采用完整/],
+    [referenceContract("structure_only"), { model: "different-model" }, /launch contract/i],
+    [referenceContract("structure_only"), { directorInput: { idea: "确认同时修改" } }, /方向已确认/],
+  ]) {
+    const saved = harness.task.seedPayloadJson;
+    await assert.rejects(harness.adopt(contract, extra), pattern);
+    assert.equal(harness.task.seedPayloadJson, saved);
+  }
+});
+
+test("concurrent confirmation prevents reference adoption from overwriting the newer snapshot", async () => {
+  const harness = candidateReferenceHarness();
+  await harness.initialize({ referenceClosenessMode: "same_genre_skeleton" });
+  const confirmed = JSON.stringify({ directorInput: { idea: "并发确认方向" } });
+  harness.beforeWrite(() => harness.patchTask({ seedPayloadJson: confirmed, novelId: "novel-1" }));
+  await assert.rejects(harness.adopt(referenceContract("structure_only")), error => error.statusCode === 409);
+  assert.equal(harness.task.seedPayloadJson, confirmed);
+  assert.equal(harness.task.novelId, "novel-1");
+});
+
+test("a generation already saving its snapshot cannot restore a concurrently replaced reference", async () => {
+  const harness = candidateReferenceHarness();
+  const original = referenceContract("same_genre_skeleton");
+  await harness.initialize({ creativeCarryoverContract: original, referenceClosenessMode: original.closenessMode });
+  const adopted = JSON.stringify({
+    creativeCarryoverContract: referenceContract("structure_only"), referenceClosenessMode: "structure_only",
+  });
+  harness.beforeWrite(() => harness.patchTask({ seedPayloadJson: adopted }));
+  await assert.rejects(harness.initialize({ creativeCarryoverContract: original }), error => error.statusCode === 409);
+  assert.equal(harness.task.seedPayloadJson, adopted);
+});
+
 test("semantic state transitions delegate to their workflow application methods", async () => {
   const calls = [];
   const workflow = {

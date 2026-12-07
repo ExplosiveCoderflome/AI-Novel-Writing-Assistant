@@ -68,7 +68,7 @@
 - 作品设置封面后，书架卡片保留草稿或已发布状态。
 - 参考创作将拆书结论与已确认方案用于题材推荐、候选方向和导演开书规划，减少新书方向偏离参考要求。
 - 对话开书按当前参考书选择立项，切换或移除参考作品即时生效；历史会话分别保留自己的参考选择。
-- 「结构借鉴」在候选生成和失败重试中保留所选方式，切换贴近方式后使用匹配的创作方案。
+- 「结构借鉴」在候选生成和失败重试中保留所选方式；生成首轮方向后，可切换贴近方式并采用匹配方案继续生成。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

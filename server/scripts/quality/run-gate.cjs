@@ -77,6 +77,8 @@ const tests = [
   "tests/production/application/promptPreflight.test.js",
   "tests/directorNext/application/chapterBudgetSettingsSqlite.test.js",
   "tests/directorManualRecoveryLock.test.js",
+  "tests/directorTaskStateWriter.test.js",
+  "tests/novelWorkflowBootstrapBody.test.js",
   "tests/directorReadPathsArePure.test.js",
   "tests/directorTaskFactInspection.test.js",
   "tests/novelDirectorStructuredOutlineScope.test.js",
