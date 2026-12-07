@@ -1,9 +1,7 @@
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import type {
-  CreationDirection, CreationIntentInterpretation, CreationRevisionStrategy, ShortStoryPlanContract,
-} from "@ai-novel/shared/types/creationStudio";
+import type { CreationIntentInterpretation, ShortStoryPlanContract } from "@ai-novel/shared/types/creationStudio";
 import { prisma } from "../../../../db/prisma";
 import { AppError } from "../../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
@@ -11,26 +9,17 @@ import {
   shortStoryPatchRepairPrompt, shortStorySegmentWritePrompt,
   shortStoryLengthAssessment,
 } from "../../../../prompting/prompts/shortStory/shortStory.prompts";
-import { appendSnapshot, parseJson, type RevisionBaseline } from "../domain/revisionState";
+import {
+  appendSnapshot, parseJson, revisionCheckpoint, revisionVersionsMatch, type RevisionBaseline, type RevisionPreviewData,
+} from "../domain/revisionState";
 import { assertBaseline, loadRevisionContext, RevisionConflict } from "./ShortStoryContext";
+import {
+  isRevisionSerializationConflict, lockUnconfirmedRevision, revisionNovelFields, revisionNovelSelect, revisionPlanFields,
+  snapshotRevisedSegment, type RevisionWithUndo,
+} from "./ShortStoryRevisionHistory";
 import {
   buildShortStoryWriterContextBlocks, parseWritingPlatformSnapshot, shortStoryPlatformText,
 } from "./shortStoryPromptContext";
-
-export interface RevisionPreviewData {
-  baseline: RevisionBaseline;
-  originalIdea: string;
-  mode: "revision" | "replan";
-  candidatePlan: ShortStoryPlanContract | null;
-  selectedDirectionId: string;
-  revision: {
-    understoodGoal: string;
-    affectedSegmentOrders: number[];
-    recommendedStrategy: CreationRevisionStrategy;
-    recommendedTargetWordCount: number;
-    revisedDirection: CreationDirection;
-  };
-}
 
 const LEASE_MS = 90000;
 
@@ -57,11 +46,9 @@ export class ShortStoryRevisionService {
     if (context.task.status === "running" || context.task.status === "queued") {
       throw new AppError("请等待当前生成结束后再确认修改。", 409);
     }
-    if (JSON.stringify(preview.baseline.checkpoint) !== JSON.stringify({
-      status: context.task.status, type: context.task.checkpointType, summary: context.task.checkpointSummary,
-      operationId: context.task.shortStoryOperationId, pendingManualRecovery: context.task.pendingManualRecovery,
-      cancelRequestedAt: context.task.cancelRequestedAt?.toISOString() ?? null,
-    })) throw new AppError("等待确认的任务已变化，请重新查看调整方案。", 409);
+    if (JSON.stringify(preview.baseline.checkpoint) !== JSON.stringify(revisionCheckpoint(context.task))) {
+      throw new AppError("等待确认的任务已变化，请重新查看调整方案。", 409);
+    }
     if (context.task.checkpointType === "replan_required" && preview.mode !== "replan") {
       throw new AppError("请先查看并确认故事调整方案。", 409);
     }
@@ -84,6 +71,9 @@ export class ShortStoryRevisionService {
         });
         if (!claimed.count) throw new RevisionConflict();
         await this.checkVersions(tx, preview.baseline, novelId);
+        if (!await lockUnconfirmedRevision(tx, novelId, proposed.id)) {
+          throw new RevisionConflict("这份修改方案已变化，请刷新作品。");
+        }
         await tx.shortStoryRevisionJob.create({
           data: {
             id: proposed.id, novelId, workflowTaskId: context.task.id, intentVersionId: proposed.id,
@@ -94,7 +84,10 @@ export class ShortStoryRevisionService {
       }, { isolationLevel: "Serializable" });
     } catch (error) {
       const winner = await prisma.shortStoryRevisionJob.findUnique({ where: { intentVersionId } });
-      if (!winner || winner.novelId !== novelId) throw error;
+      if (!winner || winner.novelId !== novelId) {
+        if (isRevisionSerializationConflict(error)) throw new RevisionConflict("这份修改方案已变化，请刷新作品。");
+        throw error;
+      }
     }
     return { taskId: context.task.id };
   }
@@ -185,6 +178,7 @@ export class ShortStoryRevisionService {
       const context = await loadRevisionContext(job.novelId);
       assertBaseline(context, baseline);
       const intent = await prisma.novelIntentVersion.findUniqueOrThrow({ where: { id: job.intentVersionId } });
+      if (intent.status !== "proposed") throw new RevisionConflict("这份修改方案已变化，请刷新作品。");
       const preview = parseJson<RevisionPreviewData>(intent.impactScopeJson, null!);
       const interpretation = parseJson<CreationIntentInterpretation>(intent.structuredIntentJson, null!);
       const direction = interpretation.directions.find((item) => item.id === preview.selectedDirectionId);
@@ -331,15 +325,13 @@ export class ShortStoryRevisionService {
     }
   }
 
-  private async checkVersions(tx: Prisma.TransactionClient, baseline: RevisionBaseline, novelId: string): Promise<void> {
+  private async checkVersions(tx: Prisma.TransactionClient, baseline: RevisionBaseline, novelId: string) {
     const plan = await tx.shortStoryPlan.findUnique({ where: { novelId }, include: { segments: { orderBy: { order: "asc" } } } });
     const active = await tx.novelIntentVersion.findFirst({
       where: { novelId, status: "active" }, orderBy: { version: "desc" },
     });
-    if (!plan || plan.id !== baseline.planId || plan.updatedAt.toISOString() !== baseline.planUpdatedAt
-      || active?.id !== baseline.intentId || plan.segments.length !== baseline.segments.length
-      || plan.segments.some((segment) => !baseline.segments.some((item) => item.id === segment.id
-        && item.order === segment.order && item.version === segment.version))) throw new RevisionConflict();
+    if (!plan || !revisionVersionsMatch(baseline, plan, active?.id)) throw new RevisionConflict();
+    return plan;
   }
 
   private async publish(jobId: string, token: string): Promise<void> {
@@ -347,16 +339,18 @@ export class ShortStoryRevisionService {
     await prisma.$transaction(async (tx) => {
       const job = await tx.shortStoryRevisionJob.findUniqueOrThrow({ where: { id: jobId }, include: { candidates: true, intentVersion: true } });
       if (job.status === "completed") return;
+      if (job.intentVersion.status !== "proposed") throw new RevisionConflict("这份修改方案已变化，请刷新作品。");
       const baseline = parseJson<RevisionBaseline>(job.baselineJson, null!);
-      await this.checkVersions(tx, baseline, job.novelId);
+      const originalPlan = await this.checkVersions(tx, baseline, job.novelId);
       if (job.candidates.length !== baseline.affectedIds.length
         || baseline.affectedIds.some((id) => !job.candidates.some((candidate) => candidate.segmentId === id && candidate.content.trim()))) {
         throw new Error("确认范围内仍有正文未完成，请继续修改。");
       }
-      const originals = await tx.shortStorySegment.findMany({ where: { planId: baseline.planId } });
+      const originals = originalPlan.segments;
       if (job.candidates.every((candidate) => originals.find((segment) => segment.id === candidate.segmentId)?.content.trim() === candidate.content.trim())) {
         throw new RevisionConflict("修改结果与原文相同，请重新预览并确认修改。");
       }
+      const originalNovel = await tx.novel.findUniqueOrThrow({ where: { id: job.novelId }, select: revisionNovelSelect });
       const claimed = await tx.shortStoryRevisionJob.updateMany({
         where: { id: jobId, status: "running", leaseToken: token, leaseExpiresAt: { gt: new Date() } },
         data: { status: "completed", leaseToken: null, leaseExpiresAt: null, lastError: null },
@@ -387,7 +381,7 @@ export class ShortStoryRevisionService {
       const measured = shortStoryLengthAssessment(finalContent, preview.revision.recommendedTargetWordCount);
       const qualityDebt = parseJson<string[]>(job.qualityDebtJson, []);
       if (!measured.withinRange) qualityDebt.push(`修改后正文实测${measured.actualWordCount}字，目标${measured.targetWordCount}字，约定范围${measured.minWordCount}～${measured.maxWordCount}字，篇幅仍需调整。`);
-      await tx.shortStoryPlan.update({
+      const appliedPlan = await tx.shortStoryPlan.update({
         where: { id: baseline.planId }, data: {
           intentVersionId: job.intentVersionId, status: "completed", auditResultJson: null,
           qualityDebtJson: JSON.stringify(qualityDebt),
@@ -398,10 +392,27 @@ export class ShortStoryRevisionService {
       await tx.novelIntentVersion.update({ where: { id: baseline.intentId }, data: { status: "superseded" } });
       await tx.novelIntentVersion.update({ where: { id: job.intentVersionId }, data: { status: "active" } });
       const direction = preview.revision.revisedDirection;
-      await tx.novel.update({
-        where: { id: job.novelId }, data: { title: direction.title, description: direction.premise,
+      const appliedNovel = await tx.novel.update({
+        where: { id: job.novelId }, select: revisionNovelSelect,
+        data: { title: direction.title, description: direction.premise,
           bookSellingPoint: direction.coreExperience, targetWordCount: preview.revision.recommendedTargetWordCount },
       });
+      const recordedBaseline: RevisionWithUndo = {
+        ...baseline,
+        undo: {
+          before: {
+            novel: revisionNovelFields(originalNovel), plan: revisionPlanFields(originalPlan),
+            segments: originals.filter((segment) => baseline.affectedIds.includes(segment.id)).map(snapshotRevisedSegment),
+          },
+          after: {
+            novel: revisionNovelFields(appliedNovel), plan: revisionPlanFields(appliedPlan), planUpdatedAt: appliedPlan.updatedAt.toISOString(),
+            segments: baseline.segments.map((segment) => ({
+              ...segment, version: segment.version + (baseline.affectedIds.includes(segment.id) ? 1 : 0),
+            })),
+          },
+        },
+      };
+      await tx.shortStoryRevisionJob.update({ where: { id: jobId }, data: { baselineJson: JSON.stringify(recordedBaseline) } });
     }, { isolationLevel: "Serializable" });
   }
 }

@@ -6,9 +6,8 @@ import { AppError } from "../../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
 import { runShortStoryPlan } from "./shortStoryPlanCall";
 import { shortStoryRevisionImpactPrompt } from "../../../../prompting/prompts/shortStory/shortStory.prompts";
-import { affectedSegmentIds, parseJson } from "../domain/revisionState";
+import { affectedSegmentIds, parseJson, projectRevisionPreview, type RevisionPreviewData } from "../domain/revisionState";
 import { loadRevisionContext, captureBaseline } from "./ShortStoryContext";
-import type { RevisionPreviewData } from "./ShortStoryRevisionService";
 import { parseWritingPlatformSnapshot, shortStoryPlatformText } from "./shortStoryPromptContext";
 
 export async function previewShortStoryRevision(
@@ -90,13 +89,5 @@ export async function previewShortStoryRevision(
       impactScopeJson: JSON.stringify(preview),
     } });
   }, { isolationLevel: "Serializable" });
-  return {
-    intentVersionId: intentVersion.id, understoodGoal: revision.understoodGoal, affectedSegmentIds: affectedIds,
-    changesEnding: revision.changesEnding, changesScale: revision.changesScale, changesCoreIntent: revision.changesCoreIntent,
-    recommendedTargetWordCount: revision.recommendedTargetWordCount, recommendedStrategy: revision.recommendedStrategy,
-    summary: revision.summary, mode, direction: revision.revisedDirection,
-    endingPromise: candidatePlan?.endingPromise ?? context.plan.endingPromise,
-    preservedFacts: candidatePlan?.causalContract?.fixedFacts ?? context.plan.causalContract?.fixedFacts ?? [],
-    segmentPurposes: candidatePlan?.segments.map(({ order, purpose }) => ({ order, purpose })) ?? [],
-  };
+  return projectRevisionPreview(intentVersion.id, preview, context.plan);
 }

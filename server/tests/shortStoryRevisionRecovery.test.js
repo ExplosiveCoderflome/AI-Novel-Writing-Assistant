@@ -177,6 +177,134 @@ function output(input, strategy = "local_patch") {
 }
 const contents = (novelId) => prisma.shortStorySegment.findMany({ where: { novelId }, orderBy: { order: "asc" } });
 
+test("a saved revision preview is restored without running a model until its source changes", async () => {
+  const f = await fixture();
+  const creator = harness(output);
+  const preview = await creator.studio.previewRevision(f.novel.id, "调整第二段");
+  const resumed = harness(() => { throw new Error("Reading a preview must not call the model"); });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify((await resumed.studio.getProjection(f.novel.id)).pendingRevision)),
+    JSON.parse(JSON.stringify(preview)),
+  );
+  const first = f.saved.segments[0];
+  await resumed.studio.updateSegment(f.novel.id, first.id, { expectedVersion: first.version, content: "作者修改第一段" });
+  assert.equal((await resumed.studio.getProjection(f.novel.id)).pendingRevision, null);
+  await assert.rejects(resumed.studio.applyRevision(f.novel.id, preview.intentVersionId), /重新预览/);
+  assert.equal(resumed.calls.length, 0);
+});
+
+test("discarding the visible proposal persists without bringing back an older proposal", async () => {
+  const f = await fixture();
+  const h = harness(output);
+  await h.studio.previewRevision(f.novel.id, "较早的调整");
+  const preview = await h.studio.previewRevision(f.novel.id, "最新的调整");
+  assert.equal((await h.studio.getProjection(f.novel.id)).pendingRevision.intentVersionId, preview.intentVersionId);
+  await h.studio.discardRevision(f.novel.id, preview.intentVersionId);
+  await h.studio.discardRevision(f.novel.id, preview.intentVersionId);
+  assert.equal((await h.studio.getProjection(f.novel.id)).pendingRevision, null);
+  await assert.rejects(h.studio.applyRevision(f.novel.id, preview.intentVersionId), /失效/);
+  assert.equal(await prisma.shortStoryRevisionJob.count({ where: { novelId: f.novel.id } }), 0);
+});
+
+test("competing confirmation and discard finish with exactly one decision", async () => {
+  const f = await fixture();
+  const h = harness(output);
+  const preview = await h.studio.previewRevision(f.novel.id, "改第二段");
+  const [confirm, discard] = await Promise.allSettled([
+    h.studio.applyRevision(f.novel.id, preview.intentVersionId),
+    h.studio.discardRevision(f.novel.id, preview.intentVersionId),
+  ]);
+  const proposal = await prisma.novelIntentVersion.findUniqueOrThrow({
+    where: { id: preview.intentVersionId }, include: { shortStoryRevisionJob: true },
+  });
+  if (proposal.shortStoryRevisionJob) {
+    assert.equal(confirm.status, "fulfilled");
+    assert.equal(discard.status, "rejected");
+    assert.equal(discard.reason.statusCode, 409);
+    assert.equal(proposal.status, "proposed");
+  } else {
+    assert.equal(discard.status, "fulfilled");
+    assert.equal(confirm.status, "rejected");
+    assert.equal(confirm.reason.statusCode, 409);
+    assert.equal(proposal.status, "superseded");
+  }
+  assert.deepEqual((await contents(f.novel.id)).map((row) => row.content), ["原文1", "原文2", "原文3"]);
+});
+
+test("a persisted job cannot generate or publish a discarded proposal", async () => {
+  const f = await fixture();
+  const h = harness(output);
+  const preview = await h.studio.previewRevision(f.novel.id, "改第二段");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await prisma.novelIntentVersion.update({ where: { id: preview.intentVersionId }, data: { status: "superseded" } });
+  await assert.rejects(h.production.run(f.task.id), /修改方案已变化/);
+  assert.deepEqual(h.calls.map((call) => call.asset), ["shortStoryRevisionImpactPrompt"]);
+  assert.deepEqual((await contents(f.novel.id)).map((row) => row.content), ["原文1", "原文2", "原文3"]);
+  assert.equal((await h.studio.getProjection(f.novel.id)).production.recoveryAction, "preview_revision");
+});
+
+test("undo restores prose, plan, and active intent in one operation while advancing segment versions", async () => {
+  const f = await fixture();
+  const h = harness((input) => output(input, "full_replan"));
+  const first = f.saved.segments[0];
+  await h.studio.updateSegment(f.novel.id, first.id, { expectedVersion: first.version, content: "作者原稿" });
+  const before = await contents(f.novel.id);
+  const preview = await h.studio.previewRevision(f.novel.id, "重新安排整篇");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await assert.rejects(h.studio.discardRevision(f.novel.id, preview.intentVersionId), /已变化/);
+  await h.production.run(f.task.id);
+  const applied = await contents(f.novel.id);
+  const projection = await h.studio.getProjection(f.novel.id);
+  assert.equal(projection.plan.endingPromise, "完整揭晓");
+  assert.equal(projection.novel.title, "新标题");
+  assert.equal(projection.undoableRevision.intentVersionId, preview.intentVersionId);
+
+  await h.studio.undoRevision(f.novel.id, preview.intentVersionId);
+  await h.studio.undoRevision(f.novel.id, preview.intentVersionId);
+  const restored = await contents(f.novel.id);
+  assert.deepEqual(restored.map((row) => row.content), before.map((row) => row.content));
+  assert.deepEqual(restored.map((row) => row.version), applied.map((row) => row.version + 1));
+  assert.deepEqual(restored[0].userEditedAt, before[0].userEditedAt);
+  assert.equal((await prisma.shortStoryPlan.findUnique({ where: { novelId: f.novel.id } })).structureJson, f.saved.structureJson);
+  const after = await h.studio.getProjection(f.novel.id);
+  assert.equal(after.novel.title, f.novel.title);
+  assert.equal(after.intent.id, f.intent.id);
+  assert.equal(after.plan.endingPromise, f.saved.endingPromise);
+  assert.equal(after.undoableRevision, null);
+  assert.equal(after.production.recoveryAction, null);
+});
+
+test("a later edit to any section prevents undo from overwriting the saved work", async () => {
+  const f = await fixture();
+  const h = harness(output);
+  const preview = await h.studio.previewRevision(f.novel.id, "只调整第二段");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  const first = f.saved.segments[0];
+  await h.studio.updateSegment(f.novel.id, first.id, { expectedVersion: first.version, content: "后来手改的第一段" });
+  assert.equal((await h.studio.getProjection(f.novel.id)).undoableRevision, null);
+  await assert.rejects(h.studio.undoRevision(f.novel.id, preview.intentVersionId), /无法安全撤回/);
+  assert.deepEqual((await contents(f.novel.id)).map((row) => row.content), ["后来手改的第一段", "修订正文2", "原文3"]);
+  assert.equal((await h.studio.getProjection(f.novel.id)).intent.id, preview.intentVersionId);
+});
+
+test("failure to reactivate the prior intent rolls back all undo changes", async () => {
+  const f = await fixture();
+  const h = harness((input) => output(input, "full_replan"));
+  const preview = await h.studio.previewRevision(f.novel.id, "重写故事");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  const published = await contents(f.novel.id);
+  await prisma.novelIntentVersion.update({ where: { id: f.intent.id }, data: { status: "proposed" } });
+  await assert.rejects(h.studio.undoRevision(f.novel.id, preview.intentVersionId), /重新预览/);
+  assert.deepEqual(await contents(f.novel.id), published);
+  const story = await h.studio.getProjection(f.novel.id);
+  assert.equal(story.novel.title, "新标题");
+  assert.equal(story.plan.endingPromise, "完整揭晓");
+  assert.equal(story.intent.id, preview.intentVersionId);
+  assert.equal(story.production.revisionJob.status, "completed");
+});
+
 test('downstream rewriting uses per-segment candidates and resumes without touching preceding prose', async () => {
   const f = await fixture();
   const first = harness(input => {
@@ -457,6 +585,10 @@ test("HTTP requires explicit replan confirmation and rejects ordinary retry and 
     assert.equal((await post("/revisions/" + preview.intentVersionId + "/apply", { confirmed: false })).status, 400);
     assert.equal((await post("/revisions/" + preview.intentVersionId + "/apply", { confirmed: true })).status, 202);
     assert.equal((await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } })).status, "queued");
+    await h.production.run(f.task.id);
+    assert.equal((await post("/revisions/" + preview.intentVersionId + "/undo", { confirmed: false })).status, 400);
+    assert.equal((await post("/revisions/" + preview.intentVersionId + "/undo", { confirmed: true })).status, 200);
+    assert.equal((await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } })).checkpointType, "replan_required");
   } finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
 });
 

@@ -1,7 +1,7 @@
-import { createUiMessageError, formatDateTime, formatNumber, i18n as uiI18n, presentErrorMessage, useTranslation as useUiTranslation } from "@/i18n";
+import { formatDateTime, formatNumber, i18n as uiI18n, presentErrorMessage, useTranslation as useUiTranslation } from "@/i18n";
 import UiText from "@/components/i18n/LocalizedText";
 import { ShortStoryReferenceSummary } from "@/components/creation/ShortStoryReferenceSummary";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Save,
   Sparkles,
+  Undo2,
   WandSparkles,
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -20,15 +21,19 @@ import type { ShortStoryProjection, ShortStoryRevisionImpact } from "@ai-novel/s
 import {
   applyShortStoryRevision,
   deriveShortStoryLongForm,
+  discardShortStoryRevision,
   getShortStory,
   previewShortStoryRevision,
   previewShortStoryReplan,
   retryShortStoryProduction,
+  undoShortStoryRevision,
   updateShortStorySegment,
 } from "@/api/creationStudio";
 import { downloadNovelExport } from "@/api/novel";
+import { queryKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 
 function createDownload(blob: Blob, fileName: string): void {
@@ -43,17 +48,50 @@ function createDownload(blob: Blob, fileName: string): void {
 }
 
 export default function ShortStoryStudioPage() {
-  useUiTranslation("shortStory");
   const novelId = useParams<{ id: string }>().id ?? "";
+  return <ShortStoryStudio key={novelId} novelId={novelId} />;
+}
+
+type SegmentDraft = Pick<ShortStoryProjection["segments"][number], "id" | "order" | "version" | "content"> & { originalContent: string };
+type RevisionAction = "apply" | "discard" | "undo";
+type StoryResponse = Awaited<ReturnType<typeof getShortStory>>;
+
+function ShortStoryStudio({ novelId }: { novelId: string }) {
+  useUiTranslation("shortStory");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [editing, setEditing] = useState(false);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<SegmentDraft[] | null>(null);
   const [revisionInstruction, setRevisionInstruction] = useState("");
-  const [revisionImpact, setRevisionImpact] = useState<ShortStoryRevisionImpact | null>(null);
+  const [hiddenRevisionId, setHiddenRevisionId] = useState<string | null>(null);
+  const [undoIntentVersionId, setUndoIntentVersionId] = useState<string | null>(null);
+  const storyQueryKey = ["short-story", novelId] as const;
+  const refreshStory = () => queryClient.invalidateQueries({ queryKey: storyQueryKey });
+  const captureStory = () => queryClient.getQueryData<StoryResponse>(storyQueryKey);
+  const showPreview = (
+    response: { data?: ShortStoryRevisionImpact }, _request: void, start: StoryResponse | undefined,
+  ) => {
+    const preview = response.data;
+    if (preview) {
+      // A newer read may have invalidated the preview while the model was running.
+      queryClient.setQueryData<StoryResponse>(storyQueryKey, (current) =>
+        current === start && current?.data
+          ? { ...current, data: { ...current.data, pendingRevision: preview } }
+          : current,
+      );
+    }
+    return refreshStory();
+  };
+  const clearCachedPreview = (intentVersionId?: string) => {
+    if (!intentVersionId) return;
+    queryClient.setQueryData<StoryResponse>(storyQueryKey, (current) =>
+      current?.data?.pendingRevision?.intentVersionId === intentVersionId
+        ? { ...current, data: { ...current.data, pendingRevision: null } }
+        : current,
+    );
+  };
 
   const storyQuery = useQuery({
-    queryKey: ["short-story", novelId],
+    queryKey: storyQueryKey,
     queryFn: () => getShortStory(novelId),
     enabled: Boolean(novelId),
     refetchInterval: (query) => {
@@ -64,73 +102,88 @@ export default function ShortStoryStudioPage() {
     },
   });
   const story = storyQuery.data?.data ?? null;
+  const editing = drafts !== null;
+  const changedSegments = drafts?.filter((draft) => draft.content !== draft.originalContent) ?? [];
+  const revisionImpact = story?.pendingRevision?.intentVersionId === hiddenRevisionId ? null : story?.pendingRevision ?? null;
   const characterCount = story?.continuousContent.replace(/\s+/g, "").length ?? 0;
   const isProducing = story?.production.status === "queued" || story?.production.status === "running";
 
-  useEffect(() => {
-    if (!story || editing) return;
-    setDrafts(Object.fromEntries(story.segments.map((segment) => [segment.id, segment.content])));
-  }, [story, editing]);
-
-  const changedSegments = useMemo(() => {
-    if (!story) return [];
-    return story.segments.filter((segment) => (drafts[segment.id] ?? segment.content) !== segment.content);
-  }, [drafts, story]);
-
   const saveMutation = useMutation({
     mutationFn: async () => {
-      if (!story) return;
       for (const segment of changedSegments) {
-        await updateShortStorySegment(novelId, segment.id, {
-          content: drafts[segment.id] ?? segment.content,
+        const response = await updateShortStorySegment(novelId, segment.id, {
+          content: segment.content,
           expectedVersion: segment.version,
         });
+        const saved = response.data;
+        if (saved) {
+          clearCachedPreview(story?.pendingRevision?.intentVersionId);
+          setDrafts((current) => current?.map((draft) => draft.id === saved.id
+            ? { ...draft, version: saved.version, content: saved.content, originalContent: saved.content }
+            : draft) ?? null);
+        }
       }
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["short-story", novelId] });
-      setEditing(false);
-      setRevisionImpact(null);
+      if (revisionImpact) setHiddenRevisionId(revisionImpact.intentVersionId);
+      await refreshStory();
+      setDrafts(null);
       toast.success(uiI18n.t("presentation.manuscriptSavedASnapshotOfThePreviousTextIs", {ns: "shortStory"}));
     },
-    onError: (error) => toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.saveFailedRefreshAndTryAgain", {ns: "shortStory"})),
+    onError: async (error) => {
+      await refreshStory();
+      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.saveFailedRefreshAndTryAgain", {ns: "shortStory"}));
+    },
   });
 
   const revisionPreviewMutation = useMutation({
     mutationFn: () => previewShortStoryRevision(novelId, { instruction: revisionInstruction.trim() }),
-    onSuccess: (response) => {
-      setRevisionImpact(response.data ?? null);
-    },
+    onMutate: captureStory,
+    onSuccess: showPreview,
     onError: async (error) => {
-      await queryClient.invalidateQueries({ queryKey: ["short-story", novelId] });
+      await refreshStory();
       toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.couldNotInterpretThisRevisionRequest", {ns: "shortStory"}));
     },
   });
 
   const replanPreviewMutation = useMutation({
     mutationFn: () => previewShortStoryReplan(novelId),
-    onSuccess: (response) => setRevisionImpact(response.data ?? null),
+    onMutate: captureStory,
+    onSuccess: showPreview,
     onError: async (error) => {
-      await queryClient.invalidateQueries({ queryKey: ["short-story", novelId] });
+      await refreshStory();
       toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.couldNotGenerateAnAdjustmentPlan", {ns: "shortStory"}));
     },
   });
 
-  const revisionApplyMutation = useMutation({
-    mutationFn: () => {
-      if (!revisionImpact) throw createUiMessageError({ key: "shortStory:presentation.thisRevisionPreviewHasExpired" });
-      return applyShortStoryRevision(novelId, revisionImpact.intentVersionId);
+  const revisionMutation = useMutation({
+    mutationFn: async ({ action, intentVersionId }: { action: RevisionAction; intentVersionId: string }) => {
+      if (action === "apply") await applyShortStoryRevision(novelId, intentVersionId);
+      if (action === "discard") await discardShortStoryRevision(novelId, intentVersionId);
+      if (action === "undo") await undoShortStoryRevision(novelId, intentVersionId);
     },
-    onSuccess: async () => {
-      setRevisionImpact(null);
-      setRevisionInstruction("");
-      await queryClient.invalidateQueries({ queryKey: ["short-story", novelId] });
-      toast.success(uiI18n.t("presentation.revisionStartedWithinTheConfirmedScope", {ns: "shortStory"}));
+    onSuccess: async (_, { action, intentVersionId }) => {
+      const usedPreviewId = action === "undo" ? story?.pendingRevision?.intentVersionId : intentVersionId;
+      setHiddenRevisionId(usedPreviewId ?? null);
+      clearCachedPreview(usedPreviewId);
+      if (action === "apply") setRevisionInstruction("");
+      await refreshStory();
+      if (action === "apply") {
+        toast.success(uiI18n.t("presentation.revisionStartedWithinTheConfirmedScope", {ns: "shortStory"}));
+      } else if (action === "undo") {
+        setUndoIntentVersionId(null);
+        await queryClient.invalidateQueries({ queryKey: queryKeys.novels.all });
+        toast.success(uiI18n.t("presentation.revisionUndone", {ns: "shortStory"}));
+      }
     },
-    onError: async (error) => {
-      setRevisionImpact(null);
-      await queryClient.invalidateQueries({ queryKey: ["short-story", novelId] });
-      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.couldNotApplyTheRevision", {ns: "shortStory"}));
+    onError: async (error, { action }) => {
+      await refreshStory();
+      const fallback = {
+        apply: "presentation.couldNotApplyTheRevision",
+        discard: "presentation.discardRevisionFailed",
+        undo: "presentation.undoRevisionFailed",
+      } as const;
+      toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t(fallback[action], {ns: "shortStory"}));
     },
   });
 
@@ -162,6 +215,23 @@ export default function ShortStoryStudioPage() {
       toast.error(error instanceof Error ? presentErrorMessage(error) : uiI18n.t("presentation.couldNotContinueGeneration", {ns: "shortStory"}));
     },
   });
+
+  const revisionBusy = revisionMutation.isPending || revisionPreviewMutation.isPending
+    || replanPreviewMutation.isPending || retryMutation.isPending;
+  const blockRevisionActions = editing || isProducing || revisionBusy || undoIntentVersionId !== null;
+  const applyingRevision = revisionMutation.isPending && revisionMutation.variables?.action === "apply";
+  const undoPending = revisionMutation.isPending && revisionMutation.variables?.action === "undo";
+  const canConfirmUndo = Boolean(undoIntentVersionId && undoIntentVersionId === story?.undoableRevision?.intentVersionId)
+    && !editing && !isProducing && !revisionBusy;
+  const revisionPreview = revisionImpact ? (
+    <RevisionPreview
+      impact={revisionImpact}
+      disabled={blockRevisionActions}
+      applying={applyingRevision}
+      onCancel={() => revisionMutation.mutate({ action: "discard", intentVersionId: revisionImpact.intentVersionId })}
+      onConfirm={() => revisionMutation.mutate({ action: "apply", intentVersionId: revisionImpact.intentVersionId })}
+    />
+  ) : null;
 
   if (storyQuery.isLoading) {
     return <CenteredStatus label={uiI18n.t("openingTheStory", {ns: "shortStory"})} />;
@@ -251,8 +321,8 @@ export default function ShortStoryStudioPage() {
                 {story.production.checkpointSummary ?? story.production.diagnostic?.message ?? story.production.error ?? uiI18n.t("continueFromTheSavedContent", {ns: "shortStory"})}
               </p>
               {story.production.recoveryAction === "preview_replan" ? (
-                <Button className="mt-3" size="sm" onClick={() => { setRevisionImpact(null); replanPreviewMutation.mutate(); }}
-                  disabled={replanPreviewMutation.isPending || revisionApplyMutation.isPending || editing}>
+                <Button className="mt-3" size="sm" onClick={() => replanPreviewMutation.mutate()}
+                  disabled={blockRevisionActions}>
                   {replanPreviewMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                   {replanPreviewMutation.isPending ? uiI18n.t("preparingTheAdjustmentPlan", {ns: "shortStory"}) : uiI18n.t("reviewTheAdjustmentPlan", {ns: "shortStory"})}
                 </Button>
@@ -260,7 +330,7 @@ export default function ShortStoryStudioPage() {
                 <p className="mt-2 text-muted-foreground">{uiI18n.t("savedTextAndSnapshotsArePreservedDescribeYourChange", {ns: "shortStory"})}</p>
               ) : (
                 <Button className="mt-3" variant="outline" size="sm" onClick={() => retryMutation.mutate()}
-                  disabled={retryMutation.isPending || editing || revisionPreviewMutation.isPending || Boolean(story.production.diagnostic?.retryAt && Date.parse(story.production.diagnostic.retryAt) > Date.now())}>
+                  disabled={blockRevisionActions || Boolean(story.production.diagnostic?.retryAt && Date.parse(story.production.diagnostic.retryAt) > Date.now())}>
                   {retryMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
                   {story.production.recoveryAction === "retry_revision" ? uiI18n.t("continueRevision", {ns: "shortStory"}) : uiI18n.t("continueGeneration", {ns: "shortStory"})}
                 </Button>
@@ -275,14 +345,7 @@ export default function ShortStoryStudioPage() {
                   {story.production.diagnostic.retryAt ? <p><UiText namespace="shortStory" messageKey="retryAvailable" values={{value1: formatDateTime(story.production.diagnostic.retryAt)}} /></p> : null}
                 </details>
               ) : null}
-              {revisionImpact?.mode === "replan" ? (
-                <RevisionPreview
-                  impact={revisionImpact}
-                  applying={revisionApplyMutation.isPending || editing || isProducing || replanPreviewMutation.isPending}
-                  onCancel={() => setRevisionImpact(null)}
-                  onConfirm={() => revisionApplyMutation.mutate()}
-                />
-              ) : null}
+              {revisionImpact?.mode === "replan" ? revisionPreview : null}
             </div>
           ) : null}
 
@@ -305,39 +368,41 @@ export default function ShortStoryStudioPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => {
-                        setDrafts(Object.fromEntries(story.segments.map((segment) => [segment.id, segment.content])));
-                        setEditing(false);
-                      }}
+                      onClick={() => setDrafts(null)}
+                      disabled={saveMutation.isPending}
                     >{uiI18n.t("cancelAction", {ns: "shortStory"})}</Button>
                     <Button size="sm" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || changedSegments.length === 0}>
                       {saveMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
                       {uiI18n.t("saveChanges", {ns: "shortStory"})}</Button>
                   </>
                 ) : (
-                  <Button variant="outline" size="sm" onClick={() => setEditing(true)} disabled={isProducing || revisionApplyMutation.isPending || revisionPreviewMutation.isPending || replanPreviewMutation.isPending || story.segments.length === 0}>
+                  <Button variant="outline" size="sm" onClick={() => setDrafts(story.segments.map(({ id, order, version, content }) => ({ id, order, version, content, originalContent: content })))} disabled={blockRevisionActions || story.segments.length === 0}>
                     <PencilLine className="mr-2 h-4 w-4" />{uiI18n.t("editDirectly", {ns: "shortStory"})}</Button>
                 )}
               </div>
             </div>
 
             <article className="min-h-[calc(100vh-15rem)] px-5 py-7 sm:px-8 sm:py-9 xl:px-10 2xl:px-12">
-              {story.segments.length === 0 ? (
-                <div className="flex min-h-[45vh] items-center justify-center text-sm text-muted-foreground">
-                  {isProducing ? uiI18n.t("theFirstCompletedPassageWillAppearHere", {ns: "shortStory"}) : uiI18n.t("noManuscriptTextYet", {ns: "shortStory"})}
-                </div>
-              ) : editing ? (
+              {drafts ? (
                 <div className="overflow-hidden rounded-lg border border-input bg-background focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/10">
-                  {story.segments.map((segment) => (
+                  {drafts.map((segment) => (
                     <textarea
                       key={segment.id}
                       aria-label={uiI18n.t("presentation.manuscriptSection", { ns: "shortStory", order: segment.order })}
-                      value={drafts[segment.id] ?? segment.content}
-                      onChange={(event) => setDrafts((current) => ({ ...current, [segment.id]: event.target.value }))}
+                      value={segment.content}
+                      onChange={(event) => {
+                        const content = event.target.value;
+                        setDrafts((current) => current?.map((draft) => draft.id === segment.id ? { ...draft, content } : draft) ?? null);
+                      }}
+                      disabled={saveMutation.isPending}
                       className="block w-full resize-none border-0 bg-transparent px-5 py-3 text-[16px] leading-8 outline-none first:pt-6 last:pb-6"
-                      style={{ minHeight: `${Math.max(180, Math.ceil((drafts[segment.id] ?? segment.content).length / 42) * 32)}px` }}
+                      style={{ minHeight: `${Math.max(180, Math.ceil(segment.content.length / 42) * 32)}px` }}
                     />
                   ))}
+                </div>
+              ) : story.segments.length === 0 ? (
+                <div className="flex min-h-[45vh] items-center justify-center text-sm text-muted-foreground">
+                  {isProducing ? uiI18n.t("theFirstCompletedPassageWillAppearHere", {ns: "shortStory"}) : uiI18n.t("noManuscriptTextYet", {ns: "shortStory"})}
                 </div>
               ) : (
                 <div className="whitespace-pre-wrap text-[16px] leading-8 text-foreground selection:bg-primary/15">
@@ -362,16 +427,16 @@ export default function ShortStoryStudioPage() {
                 value={revisionInstruction}
                 onChange={(event) => {
                   setRevisionInstruction(event.target.value);
-                  setRevisionImpact(null);
+                  if (revisionImpact && revisionImpact.mode !== "replan") setHiddenRevisionId(revisionImpact.intentVersionId);
                 }}
                 placeholder={uiI18n.t("forExampleMakeTheEndingWarmerButKeepThe", {ns: "shortStory"})}
                 className="min-h-32 w-full resize-y rounded-lg border border-input bg-background px-3.5 py-3 text-sm leading-6 outline-none focus:border-primary focus:ring-2 focus:ring-primary/10"
-                disabled={isProducing || story.production.recoveryAction === "preview_replan"}
+                disabled={isProducing || revisionBusy || story.production.recoveryAction === "preview_replan"}
               />
               <Button
                 className="w-full"
                 onClick={() => revisionPreviewMutation.mutate()}
-                disabled={!revisionInstruction.trim() || revisionPreviewMutation.isPending || replanPreviewMutation.isPending || revisionApplyMutation.isPending || editing || isProducing || story.production.recoveryAction === "preview_replan"}
+                disabled={!revisionInstruction.trim() || blockRevisionActions || story.production.recoveryAction === "preview_replan"}
               >
                 {revisionPreviewMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
                 {uiI18n.t("previewRevisionScope", {ns: "shortStory"})}</Button>
@@ -380,13 +445,16 @@ export default function ShortStoryStudioPage() {
                 <p>{story.production.diagnostic.message}</p>
                 <p className="mt-1 text-xs text-muted-foreground"><UiText namespace="shortStory" messageKey="diagnosticIdAttempts" values={{id: (story.production.diagnostic.id), attempts: formatNumber(story.production.diagnostic.attempts)}} /></p>
               </div> : null}
-              {revisionImpact && revisionImpact.mode !== "replan" ? (
-                <RevisionPreview
-                  impact={revisionImpact}
-                  applying={revisionApplyMutation.isPending || editing || isProducing || replanPreviewMutation.isPending || revisionPreviewMutation.isPending}
-                  onCancel={() => setRevisionImpact(null)}
-                  onConfirm={() => revisionApplyMutation.mutate()}
-                />
+              {revisionImpact?.mode !== "replan" ? revisionPreview : null}
+              {story.undoableRevision ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={blockRevisionActions}
+                  onClick={() => setUndoIntentVersionId(story.undoableRevision?.intentVersionId ?? null)}
+                >
+                  <Undo2 className="mr-2 h-4 w-4" />{uiI18n.t("presentation.undoLatestRevision", {ns: "shortStory"})}
+                </Button>
               ) : null}
             </CardContent>
           </Card>
@@ -412,6 +480,37 @@ export default function ShortStoryStudioPage() {
           </details>
         </aside>
       </div>
+      <Dialog open={undoIntentVersionId !== null} onOpenChange={(open) => {
+        if (!open && !undoPending) setUndoIntentVersionId(null);
+      }}>
+        <AppDialogContent
+          className="max-w-md"
+          title={uiI18n.t("presentation.undoLatestRevision", {ns: "shortStory"})}
+          description={uiI18n.t("presentation.undoRevisionDescription", {ns: "shortStory"})}
+          bodyClassName={canConfirmUndo || undoPending ? "hidden" : undefined}
+          footer={(
+            <>
+              <Button variant="outline" disabled={undoPending} onClick={() => setUndoIntentVersionId(null)}>
+                {uiI18n.t("cancelAction", {ns: "shortStory"})}
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={!canConfirmUndo}
+                onClick={() => {
+                  if (undoIntentVersionId) revisionMutation.mutate({ action: "undo", intentVersionId: undoIntentVersionId });
+                }}
+              >
+                {undoPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {uiI18n.t("presentation.undoRevisionConfirm", {ns: "shortStory"})}
+              </Button>
+            </>
+          )}
+        >
+          <p role="status" className="text-sm text-muted-foreground">
+            {uiI18n.t("presentation.undoRevisionUnavailable", {ns: "shortStory"})}
+          </p>
+        </AppDialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -476,6 +575,7 @@ function ShortStoryStyleReviewPanel(props: { story: ShortStoryProjection; isProd
 
 function RevisionPreview(props: {
   impact: ShortStoryRevisionImpact;
+  disabled: boolean;
   applying: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -504,8 +604,8 @@ function RevisionPreview(props: {
       {impact.segmentPurposes?.length ? <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm leading-6">{impact.segmentPurposes.map((segment) => <li key={segment.order}>{segment.purpose}</li>)}</ol> : null}
       <p className="mt-3 text-xs leading-5 text-muted-foreground">{uiI18n.t("confirmToGenerateTheRevisionTheManuscriptUpdatesWhen", {ns: "shortStory"})}</p>
       <div className="mt-4 flex justify-end gap-2">
-        <Button variant="ghost" onClick={props.onCancel} disabled={props.applying}>{uiI18n.t("keepTheCurrentText", {ns: "shortStory"})}</Button>
-        <Button onClick={props.onConfirm} disabled={props.applying}>
+        <Button variant="ghost" onClick={props.onCancel} disabled={props.disabled}>{uiI18n.t("keepTheCurrentText", {ns: "shortStory"})}</Button>
+        <Button onClick={props.onConfirm} disabled={props.disabled}>
           {props.applying && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           {impact.mode === "replan" ? uiI18n.t("confirmAndContinue", {ns: "shortStory"}) : uiI18n.t("confirmAndApply", {ns: "shortStory"})}
         </Button>
