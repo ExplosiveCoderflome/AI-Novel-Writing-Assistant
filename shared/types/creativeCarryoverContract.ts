@@ -27,32 +27,32 @@ export const creativeCarryoverSectionKeySchema = z.enum([
 export const creativeCarryoverBasisItemSchema = z.object({
   sectionKey: creativeCarryoverSectionKeySchema,
   fieldKeys: z.array(z.string().trim().min(1)).max(12).default([]),
-  summary: z.string().trim().min(1).max(240),
+  summary: z.string().trim().min(1).max(400),
 });
 
 export const creativeCarryoverOpeningChapterSchema = z.object({
   chapterNumber: z.number().int().min(1).max(3),
-  direction: z.string().trim().min(1).max(280),
+  direction: z.string().trim().min(1).max(600),
 });
 
 export const creativeCarryoverContinuationFocusSchema = z.object({
-  finalCharacterStates: z.array(z.string().trim().min(1).max(200)).min(1).max(8),
-  unfinishedThreads: z.array(z.string().trim().min(1).max(200)).min(1).max(8),
+  finalCharacterStates: z.array(z.string().trim().min(1).max(400)).min(1).max(8),
+  unfinishedThreads: z.array(z.string().trim().min(1).max(400)).min(1).max(8),
 });
 
 export const creativeCarryoverAdaptationFocusSchema = z.object({
-  hooks: z.array(z.string().trim().min(1).max(200)).min(1).max(8),
-  conflictLoops: z.array(z.string().trim().min(1).max(200)).min(1).max(8),
-  payoffRhythm: z.array(z.string().trim().min(1).max(200)).min(1).max(8),
-  conversionPlan: z.string().trim().min(1).max(400),
-  targetGenreCue: z.string().trim().max(120).nullable().optional(),
-  mainlineSkeleton: z.array(z.string().trim().min(1).max(240)).max(6).nullable().optional(),
+  hooks: z.array(z.string().trim().min(1).max(400)).min(1).max(8),
+  conflictLoops: z.array(z.string().trim().min(1).max(400)).min(1).max(8),
+  payoffRhythm: z.array(z.string().trim().min(1).max(400)).min(1).max(8),
+  conversionPlan: z.string().trim().min(1).max(1500),
+  targetGenreCue: z.string().trim().max(200).nullable().optional(),
+  mainlineSkeleton: z.array(z.string().trim().min(1).max(400)).max(6).nullable().optional(),
 });
 
 /** LLM structured draft before source metadata is attached. */
 export const creativeCarryoverContractDraftSchema = z.object({
-  sourceTraits: z.array(z.string().trim().min(1).max(200)).min(1).max(8),
-  bookRealization: z.array(z.string().trim().min(1).max(200)).min(1).max(8),
+  sourceTraits: z.array(z.string().trim().min(1).max(400)).min(1).max(8),
+  bookRealization: z.array(z.string().trim().min(1).max(400)).min(1).max(8),
   openingChapters: z.array(creativeCarryoverOpeningChapterSchema).length(3),
   basis: z.array(creativeCarryoverBasisItemSchema).min(1).max(12),
   continuationFocus: creativeCarryoverContinuationFocusSchema.nullable().optional(),

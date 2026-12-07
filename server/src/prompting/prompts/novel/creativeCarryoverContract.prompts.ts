@@ -35,6 +35,10 @@ export const creativeCarryoverContractPrompt: PromptAsset<
     maxTokensBudget: NOVEL_PROMPT_BUDGETS.creativeCarryoverContract,
   },
   outputSchema: creativeCarryoverContractDraftSchema,
+  repairPolicy: {
+    maxAttempts: 2,
+    guidance: "Keep conversionPlan concise (under 800 chars) and each list item concise (under 240 chars) without dropping any required focus fields or openingChapters 1-3.",
+  },
   structuredOutputHint: {
     mode: "auto",
     note: "openingChapters 必须恰好覆盖第 1、2、3 章；续写只填 continuationFocus，参考创作只填 adaptationFocus。",
