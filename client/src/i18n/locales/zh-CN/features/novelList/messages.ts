@@ -88,4 +88,7 @@ export default {
   "draftDownloadStarted": "已开始下载正文备份。",
   "draftDownloadFailed": "下载正文备份失败，请重试。",
   "sampleNovelBadge": "示例",
+  "moreCreateWays": "更多开书方式",
+  "allStatuses": "全部状态",
+  "moreActions": "更多操作",
 } as const;

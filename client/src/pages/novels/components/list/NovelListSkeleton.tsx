@@ -1,4 +1,19 @@
-export function NovelListSkeleton() {
+export function NovelListSkeleton(props: { view?: "shelf" | "workbench" }) {
+  if (props.view === "shelf") {
+    return (
+      <div className="grid w-full grid-cols-[repeat(auto-fill,minmax(192px,1fr))] gap-5">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <div key={`shelf-loading-${index}`} className="space-y-2.5 p-2">
+            <div className="app-shimmer aspect-[3/4] w-full rounded-xl" />
+            <div className="app-shimmer h-4 w-3/4 rounded" />
+            <div className="app-shimmer h-3 w-1/2 rounded" />
+            <div className="app-shimmer h-8 w-full rounded-lg" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div className="grid gap-4 md:grid-cols-2">
       {Array.from({ length: 4 }).map((_, index) => (
