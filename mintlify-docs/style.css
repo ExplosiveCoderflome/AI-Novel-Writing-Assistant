@@ -13,6 +13,22 @@
   display: none !important;
 }
 
+/* 首页主题切换：整页（首屏、顶栏、正文、底色）一起做圆形揭开，由 BnHome 的 toggle 统一驱动 */
+html.bn-vt::view-transition-old(root),
+html.bn-vt::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html.bn-vt::view-transition-old(root) { z-index: 1; }
+html.bn-vt::view-transition-new(root) { z-index: 2; }
+html.bn-vt,
+html.bn-vt body,
+html.bn-vt #navbar,
+html.bn-vt #navbar *,
+html.bn-vt [data-layout-item="topbar"] {
+  transition: none !important;
+}
+
 /* 中文首页开场：正文和链接不依赖主题或动画组件。 */
 /* 默认水墨宣纸；只有切到墨夜后才变深色，避免刷新时先闪一下黑色 */
 .inn-front {

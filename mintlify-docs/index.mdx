@@ -1544,9 +1544,18 @@ export const BnHome = ({ children }) => {
   const [layers, setLayers] = useState([{ id: 0, theme: "paper" }]);
   const [fx, setFx] = useState(null);
   const xzSeen = useRef(true);
+  const vtDone = useRef(null);
+  const [glyph, setGlyph] = useState(null);
   const current = layers[layers.length - 1].theme;
 
   useEffect(() => bnFreeFixed(wrapRef.current), []);
+
+  useEffect(() => {
+    if (!vtDone.current) return;
+    const done = vtDone.current;
+    vtDone.current = null;
+    done();
+  }, [layers]);
 
   useEffect(() => {
     const onSwap = () => setLayers((L) => (L.length === 1 && L[0].theme === "paper" ? L : [{ id: Date.now(), theme: "paper" }]));
@@ -1572,6 +1581,36 @@ export const BnHome = ({ children }) => {
       busy.current = true;
       window.dispatchEvent(new CustomEvent("xzi-play"));
       setTimeout(() => { busy.current = false; }, 8000);
+      return;
+    }
+    if (document.startViewTransition) {
+      const bb = e.currentTarget.getBoundingClientRect();
+      const px = bb.left + bb.width / 2;
+      const py = bb.top + bb.height / 2;
+      const pr = Math.hypot(Math.max(px, window.innerWidth - px), Math.max(py, window.innerHeight - py)) + 40;
+      const html = document.documentElement;
+      busy.current = true;
+      html.classList.add("bn-vt");
+      const end = () => { html.classList.remove("bn-vt"); setGlyph(null); busy.current = false; };
+      let vt;
+      try {
+        vt = document.startViewTransition(() => new Promise((res) => {
+          vtDone.current = res;
+          setGlyph({ id: Date.now(), to });
+          setLayers([{ id: Date.now(), theme: to }]);
+          setTimeout(res, 500);
+        }));
+      } catch (err) {
+        end();
+        setLayers([{ id: Date.now(), theme: to }]);
+        return;
+      }
+      vt.ready.then(() => {
+        const opt = { duration: 1400, easing: ease, fill: "both" };
+        html.animate({ clipPath: [`circle(0px at ${px}px ${py}px)`, `circle(${pr}px at ${px}px ${py}px)`] }, { ...opt, pseudoElement: "::view-transition-new(root)" });
+        html.animate({ transformOrigin: [`${px}px ${py}px`, `${px}px ${py}px`], transform: ["none", "scale(.94)"], filter: ["none", "brightness(.55) saturate(.5)"] }, { ...opt, pseudoElement: "::view-transition-old(root)" });
+      }).catch(() => {});
+      vt.finished.then(end, end);
       return;
     }
     busy.current = true;
@@ -1649,6 +1688,10 @@ export const BnHome = ({ children }) => {
       ))}
       {fx && (
         <div className="bnh-glyph" style={toPaper ? { color: "#1c1a17", fontFamily: "\"Noto Serif SC\",\"Songti SC\",serif" } : { color: "#4ade80", textShadow: "0 0 40px rgba(34,197,94,.8)" }}>{toPaper ? "墨" : "夜"}</div>
+      )}
+
+      {glyph && (
+        <div key={glyph.id} className="bnh-glyph" style={glyph.to === "paper" ? { color: "#1c1a17", fontFamily: "\"Noto Serif SC\",\"Songti SC\",serif" } : { color: "#4ade80", textShadow: "0 0 40px rgba(34,197,94,.8)" }}>{glyph.to === "paper" ? "墨" : "夜"}</div>
       )}
 
       <button type="button" className={"bnh-tg " + current} onClick={toggle} aria-label={current === "ink" ? "切换到宣纸水墨主题" : "切换到墨夜书卷主题"}>
