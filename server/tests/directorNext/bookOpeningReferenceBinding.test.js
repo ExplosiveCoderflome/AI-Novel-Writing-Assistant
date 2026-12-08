@@ -18,6 +18,7 @@ function harness() {
     } },
   });
   const { launchBookFromOpeningSession } = loadRuntimeSource("../../../app/director/bookOpeningAgent/launch.ts", {
+    "@ai-novel/shared/types/novelDirector": require("@ai-novel/shared/types/novelDirector"),
     "../../../middleware/errorHandler": errors,
     "./reference": reference,
     "./brief": { isOpeningBriefLaunchable },
@@ -92,4 +93,66 @@ test("chat reference resolution clears a prior carryover summary when the bindin
   const detached = await h.resolveOpeningReferenceBrief(h.brief, { referenceBookAnalysisId: null });
   assert.equal(detached.binding, null);
   assert.equal(detached.brief.referenceCarryoverSummary, "");
+});
+
+test("the real conversation stream finishes only after a delayed brief commit or persisted failure", async t => {
+  for (const failCommit of [false, true]) await t.test(failCommit ? "failed commit" : "successful commit", async () => {
+    const entered = Promise.withResolvers(), release = Promise.withResolvers(), terminal = Promise.withResolvers();
+    const events = [];
+    let row;
+    const errors = {AppError: class AppError extends Error {}};
+    const {agentReplyLive} = loadRuntimeSource("../../../modules/agentConversation/AgentReplyLive.ts", {
+      "@langchain/core/output_parsers": {parsePartialJson: JSON.parse},
+      "../../llm/reasoning": {ThinkTagStreamFilter: class {}},
+      "../../platform/llm/live/LlmLiveBroker": {COMPLETED_SESSION_RETENTION_MS: 1, llmLiveBroker: {subscribe: () => () => {}}},
+    });
+    const conversation = loadRuntimeSource("../../../modules/agentConversation/index.ts", {
+      "../../middleware/errorHandler": errors, "./AgentReplyLive": {agentReplyLive},
+      "./http/streamReply": {}, "./discussionHistory": {recentAgentDiscussion: () => []},
+    });
+    const db = {agentConversationTurn: {
+      findMany: async () => row ? [{...row}] : [],
+      create: async ({data}) => (row = {...data, createdAt: new Date(), replyText: null, resultPayloadJson: null}),
+      updateMany: async ({data}) => { Object.assign(row, data); return {count: 1}; },
+    }, $transaction: async callback => {
+      let staged;
+      await callback({agentConversationTurn: {updateMany: async ({data}) => {staged = data; return {count: 1};}}});
+      entered.resolve();
+      await release.promise;
+      if (failCommit) throw Error("injected commit failure");
+      Object.assign(row, staged);
+      events.push("committed");
+    }};
+    const brief = require("../../dist/app/director/bookOpeningAgent/brief");
+    const {BookOpeningAgentService} = loadRuntimeSource("../../../app/director/bookOpeningAgent/service.ts", {
+      zod: require("zod"), "../../../db/prisma": {prisma: db}, "../../../middleware/errorHandler": errors,
+      "../../../modules/agentConversation": conversation, "../../../modules/director": {artifactContentHash: () => "hash"},
+      "../../../llm/usageTracking": {runWithLlmUsageTracking: (_, run) => run()},
+      "../../../prompting/core/promptRunner": {streamStructuredPrompt: async () => ({stream: (async function* () {})(),
+        complete: Promise.resolve({output: {replyText: "方案就绪", brief: {workingTitle: "小店", logline: "修表匠最后的选择"}, readyToLaunch: true, quickReplies: [], missingNotes: []}})})},
+      "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt": {bookOpeningAgentPrompt: {}},
+      "../../../services/settings/LLMSelectionSettingsService": {getLLMSelectionSettings: async () => ({provider: "deepseek", model: "test"})},
+      "../../../services/novel/NovelReferenceService": {},
+      "./brief": {...brief, loadOpeningCatalog: async () => ({genres: [], storyModes: []})}, "./launch": {},
+      "./reference": {resolveOpeningReferenceBrief: async value => ({brief: value, binding: null})},
+    });
+    const service = new BookOpeningAgentService(db);
+    const receipt = await service.sendMessage("session", {requestId: "turn", requestText: "一个修表匠的故事"});
+    agentReplyLive.subscribe(receipt.turnId, frame => {if (frame.done) {events.push("done"); terminal.resolve();}});
+    await entered.promise;
+    assert.deepEqual(events, []);
+    assert.equal((await service.getSession("session")).brief, null);
+    release.resolve();
+    await terminal.promise;
+    if (failCommit) {
+      assert.equal(row.status, "failed");
+      assert.equal((await service.getSession("session")).brief, null);
+      assert.deepEqual(events, ["done"]);
+    } else {
+      assert.deepEqual(events, ["committed", "done"]);
+      const state = await service.getSession("session");
+      assert.equal(state.readyToLaunch, true);
+      assert.equal(state.brief.workingTitle, "小店");
+    }
+  });
 });

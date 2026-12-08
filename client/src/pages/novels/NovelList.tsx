@@ -41,6 +41,7 @@ import { createDefaultNovelBasicFormState, type NovelBasicFormState } from "./no
 import {
   buildNovelListSummary,
   getNovelWorkflowTask,
+  isNovelInContinueSection,
   NOVEL_LIST_PAGE_SIZE,
   type StatusFilter,
   type WritingModeFilter,
@@ -254,14 +255,7 @@ export default function NovelList() {
 
   const coverNovel = coverNovelId ? allNovels.find((item) => item.id === coverNovelId) ?? null : null;
   const continueNovels = useMemo(
-    () => novels.filter((novel) => {
-      const task = getNovelWorkflowTask(novel);
-      return task?.status === "running"
-        || task?.status === "queued"
-        || task?.status === "waiting_approval"
-        || task?.status === "failed"
-        || Boolean(task?.pendingManualRecovery);
-    }).slice(0, 3),
+    () => novels.filter(isNovelInContinueSection).slice(0, 3),
     [novels],
   );
   const coverBasicForm = useMemo<NovelBasicFormState | null>(() => {

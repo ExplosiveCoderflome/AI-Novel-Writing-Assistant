@@ -19,6 +19,7 @@ const tests = [
   "tests/testInfrastructure/codePolicy.test.js",
   "tests/testInfrastructure/qualityRunnerIsolation.test.js",
   "tests/shortStoryLengthContext.test.js",
+  "tests/shortStoryRevisionRecovery.test.js",
   "tests/serverDependencyBoundaries.test.js",
   "tests/timelineFinalizationClaims.test.js",
   "tests/novelReadModels.test.js",

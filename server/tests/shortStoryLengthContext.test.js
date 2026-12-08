@@ -73,7 +73,7 @@ test('confirmed revision scope failure reaches the bounded semantic correction w
   const requests = [];
   setPromptRunnerStructuredInvokerForTests(async request => {
     requests.push(request);
-    return {data: {patches: requests.length === 1 ? [] : [{segmentOrder: 2, content: '乙'.repeat(1600)}], residualQualityDebt: []}, repairUsed: false, repairAttempts: 0};
+    return {data: {patches: requests.length === 1 ? [] : [{segmentOrder: 2, content: '丙'.repeat(1600)}], residualQualityDebt: []}, repairUsed: false, repairAttempts: 0};
   });
   try {
     const result = await runStructuredPrompt({asset: shortStoryPatchRepairPrompt, promptInput: {
@@ -84,5 +84,37 @@ test('confirmed revision scope failure reaches the bounded semantic correction w
     assert.equal(requests.length, 2);
     assert.match(requests[1].messages.at(-1).content, /完整覆盖已确认片段 2/);
     assert.throws(() => shortStoryPatchRepairPrompt.postValidateFailureRecovery({rawOutput: {patches: [], residualQualityDebt: []}, promptInput: {requiredSegmentOrders: [2]}}), /完整覆盖/);
+  } finally { setPromptRunnerStructuredInvokerForTests(); }
+});
+
+test('an unchanged confirmed revision gets one semantic correction and cannot bypass it through recovery', async () => {
+  const revisionInput = {...input, requiredSegmentOrders: [2], revisionInstruction: '结尾加一顿热乎晚饭',
+    segments: [{order: 1, content: '甲'.repeat(1400), humanEdited: true}, {order: 2, content: '乙'.repeat(1600), humanEdited: false}],
+    audit: {decision: 'patchable', summary: '温暖的结尾', issues: []}};
+  const unchanged = {patches: [{segmentOrder: 2, content: '乙'.repeat(800) + ' \n' + '乙'.repeat(800)}], residualQualityDebt: []};
+  assert.throws(() => shortStoryPatchRepairPrompt.postValidate(unchanged, revisionInput, {}), /未产生实际变化/);
+  assert.throws(() => shortStoryPatchRepairPrompt.postValidateFailureRecovery({rawOutput: unchanged, promptInput: revisionInput}), /未产生实际变化/);
+  assert.equal(JSON.parse(shortStoryPatchRepairPrompt.render(revisionInput, {})[1].content).revisionInstruction, '结尾加一顿热乎晚饭');
+  const requests = [];
+  setPromptRunnerStructuredInvokerForTests(async request => {
+    requests.push(request);
+    return {data: requests.length === 1 ? unchanged : {patches: [{segmentOrder: 2, content: '晚饭'.repeat(800)}], residualQualityDebt: []}, repairUsed: false, repairAttempts: 0};
+  });
+  try {
+    const result = await runStructuredPrompt({asset: shortStoryPatchRepairPrompt, promptInput: revisionInput});
+    assert.equal(requests.length, 2);
+    assert.match(requests[1].messages.at(-1).content, /未产生实际变化/);
+    assert.match(result.output.patches[0].content, /晚饭/);
+  } finally { setPromptRunnerStructuredInvokerForTests(); }
+  const automaticInput = {...revisionInput, requiredSegmentOrders: undefined, revisionInstruction: undefined, allowedSegmentOrders: [2]};
+  assert.doesNotThrow(() => shortStoryPatchRepairPrompt.postValidate(unchanged, automaticInput, {}), 'automatic quality repair may leave prose unchanged');
+  let attempts = 0;
+  setPromptRunnerStructuredInvokerForTests(async () => {
+    attempts++;
+    return {data: unchanged, repairUsed: false, repairAttempts: 0};
+  });
+  try {
+    await assert.rejects(runStructuredPrompt({asset: shortStoryPatchRepairPrompt, promptInput: revisionInput}), /未产生实际变化/);
+    assert.equal(attempts, 2, 'unchanged output must stop after the single correction');
   } finally { setPromptRunnerStructuredInvokerForTests(); }
 });

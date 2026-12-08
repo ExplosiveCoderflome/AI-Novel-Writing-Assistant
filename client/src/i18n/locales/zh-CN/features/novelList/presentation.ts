@@ -75,5 +75,6 @@ export default {
   "characterCount_other": "{{quantity}} 字",
   "writtenChapters": "已写 {{quantity}} 章",
   "writtenChapters_one": "已写 {{quantity}} 章",
-  "writtenChapters_other": "已写 {{quantity}} 章"
+  "writtenChapters_other": "已写 {{quantity}} 章",
+  "writtenWords": "已写 {{quantity}} 字"
 } as const;

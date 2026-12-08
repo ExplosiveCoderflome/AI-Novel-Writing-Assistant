@@ -316,11 +316,12 @@ test('downstream rewriting uses per-segment candidates and resumes without touch
   await assert.rejects(first.production.run(f.task.id), /downstream interruption/);
   assert.deepEqual((await contents(f.novel.id)).map(s=>s.content), ['原文1','原文2','原文3']);
   assert.deepEqual(first.calls.filter(c=>c.asset==='shortStorySegmentWritePrompt').map(c=>c.order), [2,3]);
+  assert.equal(await prisma.shortStoryRevisionCandidate.count({where: {jobId: preview.intentVersionId}}), 1, 'an interruption must retain the finished candidate');
   const resumed = harness(input => output(input, 'rewrite_downstream'));
   await resumed.studio.retryProduction(f.novel.id);await resumed.production.run(f.task.id);
   assert.deepEqual(resumed.calls.filter(c=>c.asset==='shortStorySegmentWritePrompt').map(c=>c.order), [3]);
   assert.deepEqual((await contents(f.novel.id)).map(s=>s.content), ['原文1','新正文2','新正文3']);
-  assert.equal(resumed.calls.find(c=>c.asset==='shortStorySegmentWritePrompt').input.revisionInstruction,'修改线索揭晓');
+  assert.equal(resumed.calls.find(c=>c.asset==='shortStorySegmentWritePrompt').input.revisionInstruction,'从第二段开始按字数精简');
 });
 
 test('revision publishes usable prose with measured length debt when bounded correction cannot meet the target', async () => {
@@ -634,12 +635,42 @@ test("an unchanged patch cannot be reported as a completed revision", async () =
   const f = await fixture();
   const h = harness((input) => input.asset.id === "shortStoryPatchRepairPrompt"
     ? { patches: [{ segmentOrder: 2, content: "原文2" }], residualQualityDebt: [] } : output(input));
-  const preview = await h.studio.previewRevision(f.novel.id, "调整第二段");
+  const preview = await h.studio.previewRevision(f.novel.id, "结尾加一顿热乎晚饭，但保留最后的选择");
   await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
   await assert.rejects(h.production.run(f.task.id), /修改结果与原文相同/);
   assert.equal((await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } })).status, "failed");
   assert.equal((await contents(f.novel.id))[1].version, 1);
-  assert.equal((await h.studio.getProjection(f.novel.id)).production.recoveryAction, "preview_revision");
+  assert.equal((await h.studio.getProjection(f.novel.id)).production.recoveryAction, "retry_revision");
+  assert.equal(await prisma.shortStoryRevisionCandidate.count({where: {jobId: preview.intentVersionId}}), 0);
+  const task = await prisma.novelWorkflowTask.findUnique({where: {id: f.task.id}});
+  assert.equal(task.progress, 0.35);
+  assert.equal(h.calls.find(call => call.asset === "shortStoryPatchRepairPrompt").input.revisionInstruction, "结尾加一顿热乎晚饭，但保留最后的选择");
+  const resumed = harness(output);
+  await resumed.studio.retryProduction(f.novel.id);
+  await resumed.production.run(f.task.id);
+  assert.equal(resumed.calls.filter(call => call.asset === "shortStoryPatchRepairPrompt").length, 1);
+  assert.equal((await contents(f.novel.id))[1].content, "修订正文2");
+  assert.equal((await resumed.studio.getProjection(f.novel.id)).production.status, "succeeded");
+});
+
+test("a mixed patch only versions changed prose and undo preserves the untouched segment", async () => {
+  const f = await fixture();
+  const h = harness(input => {
+    if (input.asset.id === "shortStoryRevisionImpactPrompt") return {...output(input), affectedSegmentOrders: [2, 3]};
+    if (input.asset.id === "shortStoryPatchRepairPrompt") return {patches: [
+      {segmentOrder: 2, content: "原文2"}, {segmentOrder: 3, content: "最后一段的新结尾"},
+    ], residualQualityDebt: []};
+    return output(input);
+  });
+  const preview = await h.studio.previewRevision(f.novel.id, "调整结尾");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  assert.deepEqual((await contents(f.novel.id)).map(segment => segment.version), [1, 1, 2]);
+  assert.equal((await contents(f.novel.id))[1].humanSnapshotJson, null);
+  assert.ok((await h.studio.getProjection(f.novel.id)).undoableRevision);
+  await h.studio.undoRevision(f.novel.id, preview.intentVersionId);
+  assert.deepEqual((await contents(f.novel.id)).map(segment => segment.version), [1, 1, 3]);
+  assert.deepEqual((await contents(f.novel.id)).map(segment => segment.content), ["原文1", "原文2", "原文3"]);
 });
 
 test("a preview from an earlier checkpoint cannot confirm a replacement checkpoint", async () => {

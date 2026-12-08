@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
-import type { DirectorCandidate, DirectorConfirmRequest } from "@ai-novel/shared/types/novelDirector";
+import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT, type DirectorCandidate, type DirectorConfirmRequest } from "@ai-novel/shared/types/novelDirector";
 import type {
   BookOpeningBrief,
   BookOpeningTurnPayload,
@@ -19,6 +19,9 @@ export function buildOpeningConfirmRequest(input: {
   overrides?: LaunchBookOpeningInput;
 }): DirectorConfirmRequest {
   const { sessionId, brief, conversationSummary, overrides } = input;
+  if (brief.narrativeForm === "short_story") {
+    throw new AppError("这是短篇方案，请从开书方案中的「转到短篇创作」继续。", 400);
+  }
   const workingTitle = (overrides?.workingTitle ?? brief.workingTitle).trim();
   const logline = brief.logline.trim();
   if (!workingTitle || !logline) {
@@ -26,7 +29,7 @@ export function buildOpeningConfirmRequest(input: {
   }
 
   const writingLanguage = overrides?.writingLanguage ?? brief.writingLanguage;
-  const estimatedChapterCount = overrides?.estimatedChapterCount ?? brief.estimatedChapterCount;
+  const estimatedChapterCount = Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, overrides?.estimatedChapterCount ?? brief.estimatedChapterCount ?? 80);
   const worldSetupMode = overrides?.worldSetupMode ?? brief.worldSetupMode;
   const runMode = overrides?.runMode ?? brief.runMode;
   const referenceBookAnalysisId = brief.referenceBookAnalysisId?.trim() || undefined;

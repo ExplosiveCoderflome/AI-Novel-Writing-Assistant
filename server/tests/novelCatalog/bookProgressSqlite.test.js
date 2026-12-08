@@ -37,3 +37,23 @@ test('catalog separates saved prose and current V2 run from a successful opening
   assert.equal((await read()).latestAutoDirectorTask.id, opening.id, 'V1 keeps its workflow contract');
   assert.equal((await read()).bookProgress.director, null);
 });
+
+test('short-story catalog progress follows saved prose through a failed revision', async () => {
+  const novel = await prisma.novel.create({data: {title: '完整短篇', narrativeForm: 'short_story'}});
+  const task = await prisma.novelWorkflowTask.create({data: {novelId: novel.id, lane: 'creation_studio', title: '修订失败', status: 'failed', progress: 0}});
+  const intent = await prisma.novelIntentVersion.create({data: {novelId: novel.id, workflowTaskId: task.id, version: 1, source: 'initial', status: 'active', originalExpression: '短篇', structuredIntentJson: '{}'}});
+  const plan = await prisma.shortStoryPlan.create({data: {novelId: novel.id, intentVersionId: intent.id,
+    status: 'completed', targetWordCount: 18721, endingPromise: '完整结尾', structureJson: '{}',
+    segments: {create: [{novelId: novel.id, order: 1, targetWordCount: 18721, status: 'completed', content: '甲'.repeat(18721) + ' \n\t\u3000'},
+      {novelId: novel.id, order: 2, targetWordCount: 100, content: ' \n\t\r '}]}}, include: {segments: true}});
+  const read = async () => (await listNovels({page: 1, limit: 12})).items.find(book => book.id === novel.id);
+  assert.equal((await read()).bookProgress.writtenWords, 18721);
+  assert.equal((await read()).bookProgress.shortStoryCompleted, true);
+  assert.deepEqual(await prisma.novelWorkflowTask.findUnique({where: {id: task.id}}), task, 'catalog reads must not mutate recovery state');
+  await prisma.shortStoryPlan.update({where: {id: plan.id}, data: {status: 'draft'}});
+  assert.equal((await read()).bookProgress.shortStoryCompleted, false);
+  await prisma.shortStoryPlan.update({where: {id: plan.id}, data: {status: 'completed'}});
+  await prisma.shortStorySegment.update({where: {id: plan.segments[0].id}, data: {content: ' \n\t'}});
+  assert.equal((await read()).bookProgress.shortStoryCompleted, false);
+  assert.equal((await read()).bookProgress.writtenWords, 0);
+});

@@ -13,7 +13,7 @@ test("book entry, short-story text and title actions preserve content and stable
     await build({
       stdin: { resolveDir: root, loader: "tsx", contents: `
 import React from 'react';import {renderToStaticMarkup} from 'react-dom/server';import {MemoryRouter,Routes,Route} from 'react-router-dom';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
-import {setLocale} from './src/i18n';import {NovelListHeader} from './src/pages/novels/components/list/NovelListHeader';import {NovelShelfCard,NovelContinueCard} from './src/pages/novels/components/list/NovelShelfCard';import {NovelListPagination} from './src/pages/novels/components/list/NovelListPagination';import {buildNovelListSummary,getProjectAssetRows} from './src/pages/novels/components/list/novelListViewModel';import ShortStory from './src/pages/shortStory/ShortStoryStudioPage';import Suggestions from './src/pages/titles/components/TitleSuggestionList';
+import {setLocale} from './src/i18n';import {NovelListHeader} from './src/pages/novels/components/list/NovelListHeader';import {NovelShelfCard,NovelContinueCard} from './src/pages/novels/components/list/NovelShelfCard';import {NovelListPagination} from './src/pages/novels/components/list/NovelListPagination';import {buildNovelListSummary,getProjectAssetRows,isNovelInContinueSection} from './src/pages/novels/components/list/novelListViewModel';import ShortStory from './src/pages/shortStory/ShortStoryStudioPage';import Suggestions from './src/pages/titles/components/TitleSuggestionList';
 const novel={id:'novel-stable',title:'用户中文书名',description:'用户中文简介',status:'draft',narrativeForm:'long_novel',creationExperience:'simple',workspaceSourceRoute:'/lab/director/novel-stable',updatedAt:'2026-11-30T00:00:00Z',_count:{chapters:80,characters:0},bookProgress:{writtenChapters:3,targetChapters:80,director:null},latestAutoDirectorTask:null};
 const story={novel:{id:'story-stable',title:'用户中文短篇'},intent:{understanding:'模型原始中文创作方向',direction:{premise:'用户中文故事前提'}},production:{status:'succeeded',progress:1,recoveryAction:null},segments:[{id:'segment-stable',content:'用户中文正文',version:1}],continuousContent:'用户中文正文',plan:{qualityDebt:[]}};
 const suggestion={title:'模型原始中文标题',reason:'模型原始中文推荐理由',angle:'模型原始中文命名方向',style:'suspense',clickRate:88};const cachedSummary=buildNovelListSummary([novel]);
@@ -23,6 +23,7 @@ export async function render(locale){await setLocale(locale);const noop=()=>{};c
  continueCard:wrap(<NovelContinueCard novel={novel} onDownload={noop} onDelete={noop}/>),
  shelfStates:['draft','published'].flatMap(status=>[false,true].map(withCover=>({status,withCover,html:wrap(<NovelShelfCard novel={{...novel,status,primaryCover:withCover?{url:'/cover.png'}:null}} onDownload={noop} onDelete={noop}/>)}))),
  emptyProgress:[undefined,{...novel.bookProgress,writtenChapters:0}].map(bookProgress=>wrap(<NovelShelfCard novel={{...novel,bookProgress}} onDownload={noop} onDelete={noop}/>)),
+ shortStoryStates:['failed','cancelled','running','queued','waiting_approval'].flatMap(status=>[false,true].map(completed=>{const item={...novel,narrativeForm:'short_story',workspaceSourceRoute:null,latestCreationStudioTask:{status,progress:0,pendingManualRecovery:true},bookProgress:{writtenChapters:0,targetChapters:null,director:null,writtenWords:18721,shortStoryCompleted:completed}};return {status,completed,eligible:isNovelInContinueSection(item),html:wrap(<NovelContinueCard novel={item} onDownload={noop} onDelete={noop}/>),shelf:wrap(<NovelShelfCard novel={item} onDownload={noop} onDelete={noop}/>)};})),
  pagination:wrap(<NovelListPagination page={1} totalPages={2} isFetching={false} onPageChange={noop}/>),
  storyActual:renderToStaticMarkup(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/novels/story-stable/story']}><Routes><Route path="/novels/:id/story" element={<ShortStory/>}/></Routes></MemoryRouter></QueryClientProvider>),
  copy:wrap(<Suggestions suggestions={[suggestion]} primaryActionLabel="Copy title" primaryActionKind="copy" onPrimaryAction={noop} onCopy={noop}/>),
@@ -30,7 +31,7 @@ export async function render(locale){await setLocale(locale);const noop=()=>{};c
  assets:getProjectAssetRows({...novel,narrativeForm:'short_story',targetWordCount:1000}),unchanged:JSON.stringify({novel,story,suggestion})===before};}
 ` },
       bundle: true, platform: "node", format: "esm", packages: "external", jsx: "automatic",
-      alias: { "@": path.join(root, "src") }, define: { "import.meta.env": "{}" }, loader: { ".webp": "dataurl" }, outfile: output, logLevel: "silent",
+      alias: { "@": path.join(root, "src") }, define: { "import.meta.env": "{}" }, loader: { ".webp": "dataurl", ".css": "empty" }, outfile: output, logLevel: "silent",
     });
     const { render } = await import(pathToFileURL(output).href);
     const en = await render("en");
@@ -47,6 +48,15 @@ export async function render(locale){await setLocale(locale);const noop=()=>{};c
       assert.match(html, new RegExp(status === "published" ? "\\bPublished\\b" : "\\bDraft\\b"));
     }
     for (const html of en.emptyProgress) assert.doesNotMatch(html, /chapters? written/);
+    for (const item of en.shortStoryStates) {
+      assert.match(item.html, /18,721 characters written/);
+      assert.match(item.shelf, /18,721 characters written/);
+      assert.equal(item.eligible, !item.completed);
+      if (item.completed) {
+        assert.match(item.html, /100%/);
+        assert.doesNotMatch(item.html, /Needs recovery|(?:^|\D)0%|Resume writing/);
+      }
+    }
     assert.match(en.storyActual, /Complete draft/);
     assert.match(en.storyActual, /6 characters/);
     assert.match(en.storyActual, /用户中文正文/);
@@ -68,6 +78,11 @@ export async function render(locale){await setLocale(locale);const noop=()=>{};c
       assert.match(html, status === "published" ? /已发布/ : /草稿/);
     }
     for (const html of zh.emptyProgress) assert.doesNotMatch(html, /已写 \d+ 章/);
+    for (const item of zh.shortStoryStates.filter(item => item.completed)) {
+      assert.match(item.html, /已写 18,721 字/);
+      assert.match(item.html, /100%/);
+      assert.doesNotMatch(item.html, /待恢复/);
+    }
     assert.match(zh.storyActual, /完整成稿/);
     assert.match(zh.copy, /悬念感/);
     assert.ok(zh.unchanged);

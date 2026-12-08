@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { WRITING_LANGUAGES } from "../novel.js";
 import { CREATIVE_CARRYOVER_CLOSENESS_MODES } from "../creativeCarryoverContract.js";
+import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT } from "../novelDirector.js";
 
 export const BOOK_OPENING_REFERENCE_CLOSENESS_MODES = CREATIVE_CARRYOVER_CLOSENESS_MODES;
 export type BookOpeningReferenceClosenessMode = typeof BOOK_OPENING_REFERENCE_CLOSENESS_MODES[number];
@@ -16,6 +17,7 @@ export const BOOK_OPENING_RUN_MODES = [
 export type BookOpeningRunMode = typeof BOOK_OPENING_RUN_MODES[number];
 
 export const bookOpeningBriefSchema = z.object({
+  narrativeForm: z.enum(["long_novel", "short_story"]).nullable().optional(),
   workingTitle: z.string().trim().max(120).default(""),
   alternateTitles: z.array(z.string().trim().min(1).max(120)).max(5).default([]),
   logline: z.string().trim().max(1000).default(""),
@@ -29,7 +31,7 @@ export const bookOpeningBriefSchema = z.object({
   first30ChapterPromise: z.string().trim().max(800).default(""),
   targetAudience: z.string().trim().max(240).default(""),
   toneKeywords: z.array(z.string().trim().min(1).max(40)).max(8).default([]),
-  estimatedChapterCount: z.number().int().min(10).max(500).default(80),
+  estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(500).nullable().default(80),
   writingLanguage: z.enum(WRITING_LANGUAGES).default("zh-CN"),
   genreId: z.string().trim().max(160).nullable().optional(),
   genreName: z.string().trim().max(120).default(""),
@@ -108,7 +110,7 @@ export type SendBookOpeningMessageInput = z.infer<typeof sendBookOpeningMessageS
 
 export const launchBookOpeningSchema = z.object({
   workingTitle: z.string().trim().min(1).max(120).optional(),
-  estimatedChapterCount: z.number().int().min(10).max(500).optional(),
+  estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(500).optional(),
   writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   worldSetupMode: z.enum(BOOK_OPENING_WORLD_MODES).optional(),
   runMode: z.enum(BOOK_OPENING_RUN_MODES).optional(),

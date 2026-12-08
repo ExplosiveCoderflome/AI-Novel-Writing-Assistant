@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { resolveImageAssetUrl } from "@/api/images";
 import { getDirectorWorkspaceHref, getNovelWorkspaceHref } from "@/lib/novelRoutes";
-import { getNovelWorkflowTask, type NovelListItem } from "./novelListViewModel";
+import { getNovelWorkflowTask, isShortStoryCompleted, type NovelListItem } from "./novelListViewModel";
 
 interface CoverTheme {
   bg: string;
@@ -91,6 +91,7 @@ function getFormLabel(novel: NovelListItem): string {
 }
 
 function getProgress(novel: NovelListItem): number {
+  if (isShortStoryCompleted(novel)) return 100;
   const task = novel.narrativeForm === "short_story" ? novel.latestCreationStudioTask : novel.latestAutoDirectorTask;
   if (task) return Math.max(0, Math.min(100, Math.round(task.progress * 100)));
   if (novel.projectStatus === "completed" && novel.outlineStatus === "completed") return 100;
@@ -98,6 +99,10 @@ function getProgress(novel: NovelListItem): number {
 }
 
 function getChapterCountLabel(novel: NovelListItem): string | null {
+  if (novel.narrativeForm === "short_story") {
+    const words = novel.bookProgress?.writtenWords ?? 0;
+    return words > 0 ? uiI18n.t("presentation.writtenWords", {ns: "novelList", quantity: formatNumber(words)}) : null;
+  }
   const chapters = novel.bookProgress?.writtenChapters ?? 0;
   if (chapters <= 0) return null;
   return uiI18n.t("presentation.writtenChapters", {
@@ -113,7 +118,7 @@ function getPrimaryAction(novel: NovelListItem): { label: string; href: string }
   if (novel.narrativeForm === "short_story") {
     const task = novel.latestCreationStudioTask;
     return {
-      label: task?.status === "succeeded" ? uiI18n.t("presentation.readWork", { ns: "novelList" }) : uiI18n.t("presentation.continueWriting", { ns: "novelList" }),
+      label: isShortStoryCompleted(novel) || task?.status === "succeeded" ? uiI18n.t("presentation.readWork", { ns: "novelList" }) : uiI18n.t("presentation.continueWriting", { ns: "novelList" }),
       href: `/novels/${novel.id}/story`,
     };
   }
@@ -134,6 +139,7 @@ function getPreviewHref(novel: NovelListItem): string | null {
 }
 
 function getContinueStatusBadge(novel: NovelListItem): { label: string; className: string } | null {
+  if (isShortStoryCompleted(novel)) return null;
   const task = getNovelWorkflowTask(novel);
   if (!task) return null;
   if (task.status === "failed" || task.status === "cancelled" || task.pendingManualRecovery) {
@@ -458,7 +464,8 @@ export function NovelContinueCard(props: {
   const chapterLabel = getChapterCountLabel(novel);
   const statusBadge = getContinueStatusBadge(novel);
   const task = getNovelWorkflowTask(novel);
-  const isAttention = task?.status === "failed" || task?.status === "waiting_approval" || Boolean(task?.pendingManualRecovery);
+  const isAttention = !isShortStoryCompleted(novel)
+    && (task?.status === "failed" || task?.status === "waiting_approval" || Boolean(task?.pendingManualRecovery));
   const coverUrl = novel.primaryCover?.url
     ? resolveImageAssetUrl(novel.primaryCover.url)
     : null;

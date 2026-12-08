@@ -8,14 +8,29 @@ import type {
   LaunchBookOpeningInput,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
+import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT } from "@ai-novel/shared/types/novelDirector";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 
-const CHAPTER_PRESETS = [30, 60, 80, 120] as const;
+const CHAPTER_PRESETS = [DIRECTOR_MIN_TARGET_CHAPTER_COUNT, 30, 60, 80, 120] as const;
+
+export function buildShortStoryCreationHref(brief: BookOpeningBrief, title: string, authorNotes = ""): string {
+  const idea = [title, brief.logline, brief.positioning, brief.sellingPoint, brief.coreConflict,
+    brief.protagonistPath, brief.endingDirection, brief.referenceCarryoverSummary, authorNotes].filter(Boolean).join("\n").slice(0, 12000);
+  const params = new URLSearchParams({form: "short_story", idea, writingLanguage: brief.writingLanguage});
+  if (brief.referenceBookAnalysisId) {
+    params.set("bookAnalysisId", brief.referenceBookAnalysisId);
+    params.set("referenceMode", "adaptation");
+  }
+  return `/create?${params}`;
+}
 
 interface BookOpeningBriefPanelProps {
   brief: BookOpeningBrief | null;
+  hasConversation?: boolean;
+  otherSession?: { sessionId: string; title: string };
+  authorNotes?: string;
   readyToLaunch: boolean;
   missingNotes: string[];
   launchedNovelId: string | null;
@@ -27,6 +42,9 @@ interface BookOpeningBriefPanelProps {
 
 export function BookOpeningBriefPanel({
   brief,
+  hasConversation = false,
+  otherSession,
+  authorNotes,
   readyToLaunch,
   missingNotes,
   launchedNovelId,
@@ -45,7 +63,7 @@ export function BookOpeningBriefPanel({
   useEffect(() => {
     if (!brief) return;
     setTitleOverride(brief.workingTitle);
-    setChapterCount(brief.estimatedChapterCount);
+    setChapterCount(brief.estimatedChapterCount ?? 80);
     setWritingLanguage(brief.writingLanguage);
     setWorldSetupMode(brief.worldSetupMode);
     setRunMode(brief.runMode);
@@ -58,6 +76,7 @@ export function BookOpeningBriefPanel({
   ]);
 
   const effectiveTitle = (titleOverride || brief?.workingTitle || "").trim();
+  const isShortStory = brief?.narrativeForm === "short_story";
   const canLaunch = Boolean(brief && effectiveTitle && brief.logline.trim()) && !isBusy && !isLaunching;
 
   if (!brief) {
@@ -69,8 +88,15 @@ export function BookOpeningBriefPanel({
             <span>{uiI18n.t("bookOpeningBriefTitle", { ns: "directorNext" })}</span>
           </div>
           <p className="text-sm leading-6 text-muted-foreground">
-            {uiI18n.t("bookOpeningBriefEmpty", { ns: "directorNext" })}
+            {uiI18n.t(hasConversation
+              ? otherSession ? "bookOpeningBriefOtherSession" : "bookOpeningBriefPending"
+              : "bookOpeningBriefEmpty", { ns: "directorNext" })}
           </p>
+          {hasConversation && otherSession ? (
+            <Link className="text-sm text-primary underline underline-offset-4" to={`/novels/opening-chat?sessionId=${encodeURIComponent(otherSession.sessionId)}`}>
+              {uiI18n.t("bookOpeningViewOtherSession", { ns: "directorNext", title: otherSession.title })}
+            </Link>
+          ) : null}
         </div>
         <div className="mt-6 border-t border-border/50 pt-4 text-xs leading-5 text-muted-foreground">
           {uiI18n.t("bookOpeningBriefEmptyFooter", { ns: "directorNext" })}
@@ -188,12 +214,12 @@ export function BookOpeningBriefPanel({
           {brief.hookStrategy ? (
             <BriefRow label={uiI18n.t("bookOpeningFieldHook", { ns: "directorNext" })} value={brief.hookStrategy} />
           ) : null}
-          {brief.first30ChapterPromise ? (
+          {!isShortStory && brief.first30ChapterPromise ? (
             <BriefRow label={uiI18n.t("bookOpeningFieldPromise", { ns: "directorNext" })} value={brief.first30ChapterPromise} />
           ) : null}
         </div>
 
-        {!launchedNovelId ? (
+        {!launchedNovelId && !isShortStory ? (
           <div className="space-y-3.5 border-t border-border/50 pt-4">
             <div className="space-y-1.5">
               <div className="text-xs font-medium text-muted-foreground">
@@ -297,6 +323,17 @@ export function BookOpeningBriefPanel({
               <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
             </Link>
           </Button>
+        ) : isShortStory ? (
+          <div className="space-y-2">
+            <Button asChild className="w-full">
+              <Link to={buildShortStoryCreationHref(brief, effectiveTitle, authorNotes)} aria-disabled={isBusy}
+                onClick={event => { if (isBusy) event.preventDefault(); }}>
+                {uiI18n.t("bookOpeningShortStoryCta", { ns: "directorNext" })}
+                <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
+              </Link>
+            </Button>
+            <p className="text-[11px] leading-4 text-muted-foreground">{uiI18n.t("bookOpeningShortStoryFootnote", { ns: "directorNext" })}</p>
+          </div>
         ) : (
           <div className="space-y-2">
             <Button

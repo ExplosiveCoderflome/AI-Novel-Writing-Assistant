@@ -10,9 +10,11 @@ const {
   createEmptyOpeningBrief,
   isOpeningBriefLaunchable,
   mergeBookOpeningBrief,
+  parseOpeningTurnPayload,
   renderCurrentBriefText,
   renderOpeningCatalogText,
 } = require("../../dist/app/director/bookOpeningAgent");
+const { launchBookOpeningSchema } = require("@ai-novel/shared/types/director/bookOpeningAgent");
 
 const SAMPLE_CATALOG = {
   genres: [
@@ -24,6 +26,37 @@ const SAMPLE_CATALOG = {
     { id: "mode_farming", name: "种田发育流", description: "稳健积累与反差爽点" },
   ],
 };
+
+test("short-story intent is serializable, clears long-novel promises, and cannot launch a director book", () => {
+  const raw = bookOpeningAgentOutputSchema.parse({replyText: "转到短篇创作", readyToLaunch: true,
+    brief: {narrativeForm: "short_story", estimatedChapterCount: null, positioning: "完整短篇，5 章以内"}});
+  assert.equal(raw.brief.narrativeForm, "short_story");
+  assert.doesNotThrow(() => toJSONSchema(bookOpeningAgentOutputSchema));
+  const long = mergeBookOpeningBrief(null, {workingTitle: "小店", logline: "修表匠做出最后的选择", estimatedChapterCount: 90, first30ChapterPromise: "前30章"}, SAMPLE_CATALOG, "zh-CN");
+  const short = mergeBookOpeningBrief(long, raw.brief, SAMPLE_CATALOG, "zh-CN");
+  assert.equal(short.narrativeForm, "short_story");
+  assert.equal(short.estimatedChapterCount, null);
+  assert.equal(short.first30ChapterPromise, "");
+  assert.doesNotMatch(renderCurrentBriefText(short, "zh-CN"), /预计章节数|前 30 章承诺|90/);
+  assert.equal(mergeBookOpeningBrief(short, {coreConflict: "保留最后的选择"}, SAMPLE_CATALOG, "zh-CN").narrativeForm, "short_story");
+  assert.throws(() => buildOpeningConfirmRequest({sessionId: "short", brief: short, conversationSummary: "", overrides: {estimatedChapterCount: 80}}), /短篇/);
+  for (const writingLanguage of ["zh-CN", "en"]) {
+    const messages = bookOpeningAgentPrompt.render({catalogText: "", currentBriefText: "", history: [], requestText: "完整短篇，5 章以内"}, {writingLanguage});
+    assert.match(messages[0].content, /short_story/);
+    assert.match(messages[0].content, /5/);
+  }
+});
+
+test("long-novel brief, launch input and legacy history use the same twelve-chapter minimum", () => {
+  assert.equal(launchBookOpeningSchema.safeParse({estimatedChapterCount: 11}).success, false);
+  assert.equal(bookOpeningAgentOutputSchema.safeParse({replyText: "ok", brief: {estimatedChapterCount: 11}}).success, false);
+  const brief = mergeBookOpeningBrief(null, {workingTitle: "小店", logline: "一位修表匠的抉择", estimatedChapterCount: 10}, SAMPLE_CATALOG, "zh-CN");
+  assert.equal(brief.estimatedChapterCount, 12);
+  assert.equal(buildOpeningConfirmRequest({sessionId: "long", brief, conversationSummary: ""}).estimatedChapterCount, 12);
+  const legacy = parseOpeningTurnPayload(JSON.stringify({brief: {...brief, estimatedChapterCount: 11}, readyToLaunch: true}));
+  assert.equal(legacy.brief.workingTitle, "小店");
+  assert.equal(legacy.brief.estimatedChapterCount, 12);
+});
 
 test("bookOpeningAgentOutputSchema serializes cleanly with zod toJSONSchema", () => {
   const jsonSchema = toJSONSchema(bookOpeningAgentOutputSchema);

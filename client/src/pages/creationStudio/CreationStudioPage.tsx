@@ -60,14 +60,15 @@ function CreationStudioWorkspace() {
   const taskId = searchParams.get("taskId")?.trim() ?? "";
   const shortStoryEntry = searchParams.get("form") === "short_story";
   const longNovelEntry = searchParams.get("form") === "long_novel";
+  const entryWritingLanguage = normalizeWritingLanguage(searchParams.get("writingLanguage") || getLocale());
   const [referenceGoal, setReferenceGoal] = useState<string>(() => uiI18n.t("defaultReferenceGoal", {ns: "creationStudio"}));
   const [referenceSections, setReferenceSections] = useState<BookAnalysisSectionKey[]>([]);
-  const [idea, setIdea] = useState("");
-  const [writingLanguage, setWritingLanguage] = useState<WritingLanguage>(() => taskId ? DEFAULT_WRITING_LANGUAGE : getLocale());
+  const [idea, setIdea] = useState(() => taskId ? "" : (searchParams.get("idea") ?? "").slice(0, 12000));
+  const [writingLanguage, setWritingLanguage] = useState<WritingLanguage>(() => taskId ? DEFAULT_WRITING_LANGUAGE : entryWritingLanguage);
   const [selectedDirectionId, setSelectedDirectionId] = useState("");
   const [narrativeForm, setNarrativeForm] = useState<NarrativeForm>(longNovelEntry ? "long_novel" : "short_story");
   const [targetWordCount, setTargetWordCount] = useState(() =>
-    defaultTargetFor(longNovelEntry ? "long_novel" : "short_story", taskId ? DEFAULT_WRITING_LANGUAGE : getLocale()),
+    defaultTargetFor(longNovelEntry ? "long_novel" : "short_story", taskId ? DEFAULT_WRITING_LANGUAGE : entryWritingLanguage),
   );
   const [confirmedBaseline, setConfirmedBaseline] = useState("");
   const [initialPlatformPreference, setInitialPlatformPreference] = useState<WritingPlatformPreference>("ai_recommend");
@@ -98,11 +99,12 @@ function CreationStudioWorkspace() {
     if (savedLanguage) setWritingLanguage(savedLanguage);
   }, [task?.taskId, savedLanguage]);
   const referenceAnalysisId = searchParams.get("bookAnalysisId") ?? task?.referenceSelection?.analysisId ?? "";
-  const referenceDocumentId = searchParams.get("sourceDocumentId") ?? task?.referenceSelection?.documentId ?? "";
-  const referenceRequested = Boolean(referenceAnalysisId || referenceDocumentId || task?.reference);
+  const requestedDocumentId = searchParams.get("sourceDocumentId") ?? task?.referenceSelection?.documentId ?? "";
+  const referenceRequested = Boolean(referenceAnalysisId || requestedDocumentId || task?.reference);
   const referenceQuery = useQuery({ queryKey: ["short-story-reference", referenceAnalysisId],
     queryFn: () => getBookAnalysis(referenceAnalysisId), enabled: Boolean(referenceAnalysisId && !interpretation), retry: false });
   const sourceAnalysis = referenceQuery.data?.data;
+  const referenceDocumentId = requestedDocumentId || sourceAnalysis?.documentId || "";
   const availableReferenceSections = sourceAnalysis?.sections.filter((section) =>
     (section.status === "succeeded" || section.frozen) && isReadableBookAnalysisSection(section)
   ) ?? [];

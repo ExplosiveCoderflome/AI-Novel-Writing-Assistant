@@ -75,5 +75,6 @@ export default {
   "characterCount_other": "{{quantity}} characters",
   "writtenChapters": "{{quantity}} chapters written",
   "writtenChapters_one": "{{quantity}} chapter written",
-  "writtenChapters_other": "{{quantity}} chapters written"
+  "writtenChapters_other": "{{quantity}} chapters written",
+  "writtenWords": "{{quantity}} characters written"
 } as const;

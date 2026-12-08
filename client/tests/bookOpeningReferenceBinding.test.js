@@ -12,8 +12,9 @@ const compiled = ts.transpileModule(source, { compilerOptions: {
 } }).outputText;
 
 // Exercise the actual component handlers and effects without a browser or external services.
-function harness() {
-  let params = new URLSearchParams("sessionId=A"), frame, cursor, changed, tree, mutations, activeSessionKey;
+function harness(options = {}) {
+  let params = new URLSearchParams(options.url ?? "sessionId=A"), frame, cursor, changed, tree, mutations, activeSessionKey;
+  let listPending = options.listPending ?? false;
   const frames = new Map(), effects = [], pending = [], sent = [], launched = [];
   const brief = { workingTitle: "A", logline: "Story A", referenceBookAnalysisId: "ref-A",
     referenceBookTitle: "Book A", referenceClosenessMode: "same_genre_skeleton", referenceCarryoverSummary: "Old A plan" };
@@ -43,12 +44,15 @@ function harness() {
   };
   const modules = {
     react: React,
-    "react-router-dom": { Link: "Link", useNavigate: () => () => {}, useSearchParams: () => [params, next => { params = new URLSearchParams(next); }] },
+    "react-router-dom": { Link: "Link", useNavigate: () => () => {}, useSearchParams: () => [params, next => {
+      const updated = new URLSearchParams(typeof next === "function" ? next(params) : next);
+      if (updated.toString() !== params.toString()) { params = updated; changed = true; }
+    }] },
     "@tanstack/react-query": {
       useQueryClient: () => ({ invalidateQueries: async () => {} }),
-      useQuery: ({ queryKey }) => ({ isPending: false, data: queryKey[0] === "director-book-opening-session"
-        ? sessions[params.get("sessionId")] : queryKey[0] === "director-book-opening-sessions"
-          ? Object.keys(sessions).map(sessionId => ({ sessionId, title: sessionId }))
+      useQuery: ({ queryKey }) => ({ isPending: queryKey[0] === "director-book-opening-sessions" && listPending, data: queryKey[0] === "director-book-opening-session"
+        ? sessions[queryKey[1]] : queryKey[0] === "director-book-opening-sessions"
+          ? (listPending ? undefined : options.summaries ?? Object.entries(sessions).map(([sessionId, state]) => ({ sessionId, title: sessionId, readyToLaunch: state.readyToLaunch, launchedNovelId: null })))
           : { data: ["A", "B"].map(id => ({ id: `ref-${id}`, documentTitle: `Book ${id}` })) } }),
       useMutation: options => {
         mutations.push(options);
@@ -109,6 +113,8 @@ function harness() {
   const panel = () => find(node => node.type === "BriefPanel");
   render();
   return { sent, launched, sessions, render, select, panel,
+    get params() { return params; },
+    finishSessionList() { listPending = false; render(); },
     choose(id) { select().props.onChange({ target: { value: id } }); render(); },
     switchSession(id) {
       find(node => node.type === "select" && node.props["aria-label"] === "bookOpeningHistorySelect").props.onChange({ target: { value: id } }); render();
@@ -148,4 +154,46 @@ test("a completed AI turn can update closeness without a stale local selection o
   h.sessions.A.turns = [{ id: "new-turn", status: "completed", payload: { brief: h.sessions.A.brief } }];
   h.render(); await h.launch();
   assert.equal(h.launched[0].input.referenceClosenessMode, "structure_only");
+});
+
+test("bare entry waits for history and restores the latest unlaunched conversation", async () => {
+  const h = harness({url: "", listPending: true, summaries: [
+    {sessionId: "C", launchedNovelId: "book"}, {sessionId: "B", launchedNovelId: null},
+  ]});
+  assert.equal(h.panel(), null);
+  assert.equal(h.params.has("sessionId"), false);
+  h.finishSessionList();
+  assert.equal(h.params.get("sessionId"), "B");
+  await h.send(); await h.send();
+  assert.deepEqual(h.sent.map(turn => turn.id), ["B", "B"]);
+});
+
+test("a new conversation fixes its identity before the first message", async () => {
+  const h = harness({url: "", summaries: []});
+  const id = h.params.get("sessionId");
+  assert.match(id, /^open_/);
+  await h.send(); await h.send(); h.render();
+  assert.deepEqual(h.sent.map(turn => turn.id), [id, id]);
+  assert.equal(h.params.get("sessionId"), id);
+});
+
+test("reference entry creates a fresh identity and keeps reference parameters", async () => {
+  const h = harness({url: "referenceBookAnalysisId=ref-B&closeness=structure_only", listPending: true});
+  const id = h.params.get("sessionId");
+  assert.match(id, /^open_/);
+  assert.equal(h.params.get("referenceBookAnalysisId"), "ref-B");
+  assert.equal(h.params.get("closeness"), "structure_only");
+  await h.send();
+  assert.equal(h.sent[0].id, id);
+  assert.equal(h.sent[0].input.referenceBookAnalysisId, "ref-B");
+  assert.equal(h.sent[0].input.referenceClosenessMode, "structure_only");
+});
+
+test("an empty current brief offers another conversation without borrowing its brief", () => {
+  const h = harness();
+  h.sessions.B = {brief: null, turns: [{id: "turn-B", requestText: "Continue", status: "failed"}]};
+  h.switchSession("B");
+  assert.equal(h.panel().props.brief, null);
+  assert.equal(h.panel().props.hasConversation, true);
+  assert.equal(h.panel().props.otherSession.sessionId, "A");
 });
