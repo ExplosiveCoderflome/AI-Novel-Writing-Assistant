@@ -19,6 +19,12 @@ html.bn-vt::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
+/* 切换期间整页只拍一张快照，任何带 view-transition-name 的元素都不单独浮在动画上面 */
+html.bn-vt *,
+html.bn-vt *::before,
+html.bn-vt *::after {
+  view-transition-name: none !important;
+}
 html.bn-vt::view-transition-old(root) { z-index: 1; }
 html.bn-vt::view-transition-new(root) { z-index: 2; }
 html.bn-vt,

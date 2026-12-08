@@ -1542,7 +1542,6 @@ export const BnHome = ({ children }) => {
   const wrapRef = useRef(null);
   const busy = useRef(false);
   const [layers, setLayers] = useState([{ id: 0, theme: "paper" }]);
-  const [fx, setFx] = useState(null);
   const xzSeen = useRef(true);
   const vtDone = useRef(null);
   const [glyph, setGlyph] = useState(null);
@@ -1613,36 +1612,65 @@ export const BnHome = ({ children }) => {
       vt.finished.then(end, end);
       return;
     }
+    // 不支持 View Transitions 的浏览器：在 <body> 顶层盖一层全屏幕布，
+    // 圆形展开盖住整页（含第一屏和顶栏）后再切主题，然后幕布淡出，避免第一屏抢先变色。
     busy.current = true;
-    const wr = wrapRef.current.getBoundingClientRect();
     const b = e.currentTarget.getBoundingClientRect();
     const cx = b.left + b.width / 2;
     const cy = b.top + b.height / 2;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const r = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy)) + 120;
-    const id = Date.now();
+    const r = Math.hypot(Math.max(cx, window.innerWidth - cx), Math.max(cy, window.innerHeight - cy)) + 60;
+    const toPaper = to === "paper";
+    const html = document.documentElement;
+    const box = document.createElement("div");
+    box.setAttribute("aria-hidden", "true");
+    box.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483000;pointer-events:none;overflow:hidden";
+    const veil = document.createElement("div");
+    veil.style.cssText = `position:absolute;top:0;left:0;right:0;bottom:0;background:${toPaper ? "#f3ede1" : "#05080a"};clip-path:circle(0px at ${cx}px ${cy}px)`;
+    const ring = document.createElement("div");
+    ring.style.cssText = `position:absolute;left:${cx}px;top:${cy}px;width:0;height:0;border-radius:50%;transform:translate(-50%,-50%);filter:blur(5px);background:${toPaper
+      ? "radial-gradient(circle closest-side, transparent 84%, rgba(250,236,200,.85) 91%, rgba(180,56,42,.55) 94%, rgba(28,26,23,.0) 100%)"
+      : "radial-gradient(circle closest-side, transparent 84%, rgba(74,222,128,.75) 91%, rgba(5,8,10,.95) 94.5%, rgba(5,8,10,0) 100%)"}`;
+    box.appendChild(veil);
+    box.appendChild(ring);
     const drops = Array.from({ length: 16 }, (_, i) => {
       const a = (i / 16) * Math.PI * 2 + Math.random() * 0.4;
       const d = 120 + Math.random() * 260;
-      return { dx: Math.cos(a) * d, dy: Math.sin(a) * d, s: 6 + Math.random() * 18, delay: Math.random() * 0.15 };
+      const s = 6 + Math.random() * 18;
+      const el = document.createElement("span");
+      el.style.cssText = `position:absolute;left:${cx}px;top:${cy}px;width:${s}px;height:${s}px;border-radius:50%;opacity:0;background:${toPaper ? (i % 4 === 0 ? "#b4382a" : "#1c1a17") : (i % 3 === 0 ? "#4ade80" : "#05080a")};box-shadow:${toPaper ? "none" : "0 0 10px rgba(74,222,128,.6)"}`;
+      box.appendChild(el);
+      return { el, dx: Math.cos(a) * d, dy: Math.sin(a) * d, delay: Math.random() * 150 };
     });
-    setLayers((L) => [...L, { id, theme: to }]);
-    setFx({ id, to, x: cx - wr.left, y: cy - wr.top, r, go: false, drops });
-    requestAnimationFrame(() => requestAnimationFrame(() => setFx((f) => (f ? { ...f, go: true } : f))));
+    const gl = document.createElement("div");
+    gl.textContent = toPaper ? "墨" : "夜";
+    gl.style.cssText = `position:absolute;left:50%;top:50%;opacity:0;font-size:clamp(140px,22vw,300px);font-weight:900;line-height:1;${toPaper ? "color:#1c1a17;font-family:'Noto Serif SC','Songti SC',serif" : "color:#4ade80;text-shadow:0 0 40px rgba(34,197,94,.8)"}`;
+    box.appendChild(gl);
+    document.body.appendChild(box);
+    const anim = (el, kf, o) => { try { return el.animate(kf, o); } catch (err) { return null; } };
+    anim(veil, { clipPath: [`circle(0px at ${cx}px ${cy}px)`, `circle(${r}px at ${cx}px ${cy}px)`] }, { duration: 900, easing: ease, fill: "forwards" });
+    anim(ring, { width: ["0px", r * 2.12 + "px"], height: ["0px", r * 2.12 + "px"], opacity: [1, 1, 0] }, { duration: 1100, easing: ease, fill: "forwards" });
+    drops.forEach((d) => anim(d.el, [
+      { opacity: 0.95, transform: "translate(-50%,-50%) scale(.3)" },
+      { opacity: 0, transform: `translate(calc(-50% + ${d.dx}px),calc(-50% + ${d.dy}px)) scale(1)` },
+    ], { duration: 1100, delay: d.delay, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" }));
+    anim(gl, [
+      { opacity: 0, filter: "blur(18px)", transform: "translate(-50%,-50%) scale(.7)" },
+      { opacity: 0.9, filter: "blur(0px)", transform: "translate(-50%,-50%) scale(1.02)", offset: 0.4 },
+      { opacity: 0, filter: "blur(10px)", transform: "translate(-50%,-50%) scale(1.35)" },
+    ], { duration: 1600, easing: "ease", fill: "forwards" });
     setTimeout(() => {
-      setLayers((L) => L.slice(-1));
-      setFx(null);
+      html.classList.add("bn-vt");
+      setLayers([{ id: Date.now(), theme: to }]);
+      anim(veil, { opacity: [1, 0] }, { duration: 650, easing: "ease", fill: "forwards" });
+    }, 920);
+    setTimeout(() => {
+      box.remove();
+      html.classList.remove("bn-vt");
       busy.current = false;
-    }, 1750);
+    }, 1650);
   };
 
   const ease = "cubic-bezier(.76,0,.18,1)";
-  const dur = "1.6s";
-  const toPaper = fx && fx.to === "paper";
-  const ringBg = toPaper
-    ? "radial-gradient(circle closest-side, transparent 84%, rgba(250,236,200,.85) 91%, rgba(180,56,42,.55) 94%, rgba(28,26,23,.0) 100%)"
-    : "radial-gradient(circle closest-side, transparent 84%, rgba(74,222,128,.75) 91%, rgba(5,8,10,.95) 94.5%, rgba(5,8,10,0) 100%)";
 
   return (
     <div ref={wrapRef} className="not-prose bnh" data-bn-theme={current}>
@@ -1669,26 +1697,9 @@ export const BnHome = ({ children }) => {
         @keyframes bnhGlyph{0%{opacity:0;filter:blur(18px);transform:translate(-50%,-50%) scale(.7)}40%{opacity:.9;filter:blur(0)}100%{opacity:0;filter:blur(10px);transform:translate(-50%,-50%) scale(1.35)}}
       `}</style>
 
-      {layers.map((L) => {
-        const entering = fx && fx.id === L.id;
-        const leaving = fx && fx.id !== L.id;
-        const style = entering
-          ? { position: "absolute", top: 0, left: 0, right: 0, zIndex: 3, clipPath: `circle(${fx.go ? fx.r : 0}px at ${fx.x}px ${fx.y}px)`, transition: `clip-path ${dur} ${ease}` }
-          : leaving
-          ? { position: "relative", transformOrigin: `${fx.x}px ${fx.y}px`, transform: fx.go ? "scale(.94)" : "none", filter: fx.go ? "brightness(.55) saturate(.5)" : "none", transition: `transform ${dur} ${ease}, filter ${dur} ${ease}` }
-          : { position: "relative" };
-        return <div key={L.id} style={style}>{renderSet(L.theme)}</div>;
-      })}
-
-      {fx && (
-        <div className="bnh-ring" style={{ left: fx.x, top: fx.y, width: fx.go ? fx.r * 2.12 : 0, height: fx.go ? fx.r * 2.12 : 0, background: ringBg, transition: `width ${dur} ${ease}, height ${dur} ${ease}` }} />
-      )}
-      {fx && fx.drops.map((d, i) => (
-        <span key={i} className="bnh-drop" style={{ left: fx.x, top: fx.y, width: d.s, height: d.s, animationDelay: d.delay + "s", background: toPaper ? (i % 4 === 0 ? "#b4382a" : "#1c1a17") : (i % 3 === 0 ? "#4ade80" : "#05080a"), boxShadow: toPaper ? "none" : "0 0 10px rgba(74,222,128,.6)", "--dx": d.dx + "px", "--dy": d.dy + "px" }} />
+      {layers.map((L) => (
+        <div key={L.id} style={{ position: "relative" }}>{renderSet(L.theme)}</div>
       ))}
-      {fx && (
-        <div className="bnh-glyph" style={toPaper ? { color: "#1c1a17", fontFamily: "\"Noto Serif SC\",\"Songti SC\",serif" } : { color: "#4ade80", textShadow: "0 0 40px rgba(34,197,94,.8)" }}>{toPaper ? "墨" : "夜"}</div>
-      )}
 
       {glyph && (
         <div key={glyph.id} className="bnh-glyph" style={glyph.to === "paper" ? { color: "#1c1a17", fontFamily: "\"Noto Serif SC\",\"Songti SC\",serif" } : { color: "#4ade80", textShadow: "0 0 40px rgba(34,197,94,.8)" }}>{glyph.to === "paper" ? "墨" : "夜"}</div>
