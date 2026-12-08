@@ -2,6 +2,7 @@ import type { VolumeChapterListProgress } from "@ai-novel/shared/types/volumePla
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ChapterTaskSheetQualityMode, ChapterTaskSheetQualityGateResult, AiChapterTaskSheetQualityAssessment } from "@ai-novel/shared/types/chapterTaskSheetQuality";
 import type { DirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
+import type { CreativeCarryoverContract } from "@ai-novel/shared/types/creativeCarryoverContract";
 import type {
   VolumeChapterListGenerationMode,
   VolumeBeatSheet,
@@ -16,6 +17,7 @@ import type {
   VolumeStrategyPlan,
   VolumePlanVersion,
   VolumePlanVersionSummary,
+  WritingLanguage,
 } from "@ai-novel/shared/types/novel";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../../db/prisma";
@@ -56,6 +58,8 @@ export interface VolumeWorkspace {
 
 export interface VolumeGenerationNovel {
   confirmedCast?: import("@ai-novel/shared/types/director/castReview/discussion").ConfirmedCastMember[];
+  creativeCarryoverContract?: CreativeCarryoverContract | null;
+  writingLanguage?: WritingLanguage;
   title: string;
   description: string | null;
   targetAudience: string | null;
@@ -111,6 +115,7 @@ export interface VolumeGenerateOptions {
   provider?: LLMProvider;
   model?: string;
   temperature?: number;
+  writingLanguage?: WritingLanguage;
   guidance?: string;
   scope?: VolumeGenerationScopeInput;
   generationMode?: VolumeChapterListGenerationMode;

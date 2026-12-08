@@ -16,6 +16,7 @@ import {
 } from "./modelRouter";
 import { invokeStructuredLlmDetailed, summarizeStructuredOutputFailure } from "./structuredInvoke";
 import { describeOllamaConnectionError } from "../platform/llm/diagnostics/ollamaConnection";
+import { withRequiredLlmOutputLimit } from "../platform/llm/execution";
 import { toText } from "../services/novel/novelP0Utils";
 import {
   resolveStructuredOutputProfile,
@@ -313,7 +314,7 @@ async function testConnection(input: {
   let structured: LLMConnectivityStatus | null = null;
   if (probeMode === "plain" || probeMode === "both") {
     for (const requestProtocol of getProtocolCandidates(input.requestProtocol)) {
-      const result = await testPlainConnection({ ...input, requestProtocol });
+      const result = await withRequiredLlmOutputLimit(() => testPlainConnection({ ...input, requestProtocol }));
       if (!plain || result.ok) plain = result;
       if (plain.ok) {
         break;
@@ -329,7 +330,7 @@ async function testConnection(input: {
         requestProtocol,
         preferred: input.structuredResponseFormat,
       })) {
-        const result = await testStructuredConnection({ ...input, requestProtocol, structuredResponseFormat });
+        const result = await withRequiredLlmOutputLimit(() => testStructuredConnection({ ...input, requestProtocol, structuredResponseFormat }));
         if (!structured || result.ok) structured = result;
         if (structured.ok) {
           break;

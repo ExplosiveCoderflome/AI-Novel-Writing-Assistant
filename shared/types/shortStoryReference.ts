@@ -1,14 +1,17 @@
 import type { BookAnalysisSectionKey } from "./bookAnalysis.js";
+import type { CreativeCarryoverClosenessMode } from "./creativeCarryoverContract.js";
 
 export interface ShortStoryReferenceSelection {
   analysisId: string;
   documentId: string;
   sectionKeys?: BookAnalysisSectionKey[];
   goal: string;
+  closenessMode?: CreativeCarryoverClosenessMode;
 }
 export interface ShortStoryReferenceContract {
   sourceTitle: string;
   goal: string;
+  closenessMode?: CreativeCarryoverClosenessMode;
   structureLessons: string[];
   pacingLessons: string[];
   styleLessons: string[];

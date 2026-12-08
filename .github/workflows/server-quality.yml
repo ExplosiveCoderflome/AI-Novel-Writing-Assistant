@@ -28,4 +28,4 @@ jobs:
       - run: pnpm --filter @ai-novel/server test:quality
       - run: pnpm --filter @ai-novel/client typecheck
       - name: Verify book handoff and recovery navigation
-        run: pnpm --filter @ai-novel/client exec node --experimental-strip-types --test tests/homeDirectorProgress.test.js tests/directorBookEntry.test.js tests/taskQueueWorkspaceContracts.test.js
+        run: pnpm --filter @ai-novel/client exec node --experimental-strip-types --test tests/homeDirectorProgress.test.js tests/directorBookEntry.test.js tests/taskQueueWorkspaceContracts.test.js tests/bookOpeningReferenceBinding.test.js tests/bookOpeningShortStoryHandoff.test.js tests/i18n-list-story-titles.test.js

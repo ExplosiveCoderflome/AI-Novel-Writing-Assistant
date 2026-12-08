@@ -72,11 +72,25 @@ Ollama 的 OpenAI 兼容接口 `/v1/chat/completions` 在关闭思考时发送 `
 
 参考：[Ollama 兼容接口](https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx)、[llama.cpp 服务接口](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)。
 
+## 单次输出上限的全局选择
+
+「模型路由管理 → 使用服务商默认上限」保存到 `AppSetting.llm.useProviderDefaultOutputLimit`，缺省关闭。开启后，普通、流式和结构化的 OpenAI 兼容生成在 LLM 工厂省略输出上限参数。同一规则应用于备用模型、JSON 修复和语义纠正，路由、模型兼容性和任务的数值设置继续保留，关闭开关后恢复原有优先级。省略参数由服务商按模型、接口和思考模式处理，实际默认值可能低于应用原先申请的值。
+
+Anthropic Messages 必须提供 `max_tokens`。连接与兼容性探针继续使用受控的小额度。冻结模型配置的章节生产内核、启用输出预检的短篇全篇审校及公开演示继续使用明确上限，以便预检上下文、预留用量及保持恢复合同稳定。此开关也不参与输入上下文、整章用量或多媒体额度的计算。
+
+若请求省略上限，用量明细记录 `budgetTrace.source=provider`、`finalMaxTokens=null`。不要用用户保存的限制或返回用量冒充实际上限。服务商默认模式被截断时，不能靠重试提高应用侧额度，已有的其他错误重试和备用模型可照常使用。失败提示应指出服务商决定上限，引导用户切回应用分配或更换模型。
+
 ## 桌面版模型网络代理
 
 桌面后端的模型请求由 Node 发出，不能依赖 Windows 系统代理。代理地址单独保存在 `AppSetting.llm.modelProxyUrl`，厂商 API 地址和鉴权信息仍由厂商配置管理。启用代理后，远程模型目录、连接测试、生成、余额和向量模型请求共用同一传输配置。保存后的新请求使用新地址，正在传输的响应由旧连接继续完成。
 
 桌面版留空时使用原有网络路径。回环、局域网、链路本地、CGNAT 地址，以及 `localhost`、`.local`、`.internal`、`.home.arpa` 和无点号主机名直接连接，覆盖本机与局域网内的 Ollama、`host.docker.internal`、Compose 服务名等情况；其余地址走代理。厂商返回的图片 URL 下载也使用同一传输配置。模型代理不会替换进程的全局网络设置，也不用于 Qdrant、应用更新或 Web 部署。代理地址接受 HTTP、HTTPS 和 SOCKS5，地址中不保存代理账号或密码。
+
+## 编辑器模型选择与配置错误
+
+正文阅读页的按意见改写、编辑器改写候选、光标续写和工作区章节诊断都通过已注册的 `writer` 提示词调用模型。业务服务必须原样传递可选的 provider/model：未选择时保留 undefined，由工厂根据任务路由解析；显式选择时保留覆盖值。不要在调用前补写 DeepSeek，否则会把缺省值变成显式选择，跳过用户配置的路由。
+
+缺少必需 API Key、默认模型或 API URL 属于可由用户修正的配置问题。工厂使用带 uiMessage 的 400 AppError，显示厂商名称与「模型与厂商」配置入口指引；前端按当前界面语言显示。保留自定义厂商允许无 Key 访问的原有契约，不把所有无 Key 自定义连接都判为错误。
 
 ## 相关模块
 

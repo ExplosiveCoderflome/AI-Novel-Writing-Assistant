@@ -88,4 +88,7 @@ export default {
   "draftDownloadStarted": "Your prose backup download has started.",
   "draftDownloadFailed": "Unable to download your prose backup. Try again.",
   "sampleNovelBadge": "Sample",
+  "moreCreateWays": "More ways to start",
+  "allStatuses": "All statuses",
+  "moreActions": "More actions",
 } as const;

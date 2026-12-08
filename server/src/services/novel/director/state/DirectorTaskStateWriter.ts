@@ -1,6 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import { AppError } from "../../../../middleware/errorHandler";
 import { candidateStoryFields } from "@ai-novel/shared/types/director/candidateReview";
+import {
+  parseCreativeCarryoverContract,
+  resolveCreativeCarryoverCloseness,
+} from "@ai-novel/shared/types/creativeCarryoverContract";
 import type { DirectorLLMOptions } from "@ai-novel/shared/types/novelDirector";
 import { NovelWorkflowService } from "../../workflow/NovelWorkflowService";
 import type {
@@ -42,6 +46,8 @@ export type DirectorTaskInitializationInput = Omit<WorkflowBootstrapInput, "seed
 export interface DirectorTaskInitializationOptions {
   prepareOpeningCommand?: boolean;
   replaceLaunchContract?: "takeover" | "candidate_confirmation";
+  /** Explicit adoption only; ordinary generation/retry must preserve the saved reference. */
+  updateCandidateReference?: boolean;
 }
 
 function stableJson(value: unknown): string {
@@ -62,6 +68,7 @@ function findLaunchContractConflict(
   current: DirectorTaskState,
   incoming: DirectorTaskState,
   allowMissingFields: boolean,
+  allowCandidateReferenceUpdate = false,
 ): string | null {
   const currentLaunch = current.launch as unknown as Record<string, unknown>;
   // Candidate-generation tasks can predate the final novel input. A missing
@@ -71,11 +78,29 @@ function findLaunchContractConflict(
     if (key === "legacyContext") continue;
     if (currentLaunch[key] === undefined && allowMissingFields) continue;
     if (key === "writingLanguage" && allowMissingFields && !current.launch.directorInput) continue;
+    if (allowCandidateReferenceUpdate && (key === "creativeCarryoverContract" || key === "referenceClosenessMode")) continue;
     if (value !== undefined && stableJson(currentLaunch[key]) !== stableJson(value)) {
       return key;
     }
   }
   return null;
+}
+
+/** Reference planning stays editable until confirmation; the saved pair must agree. */
+function normalizeCandidateReferenceUpdate(state: DirectorTaskState): DirectorTaskState {
+  const raw = state.launch.creativeCarryoverContract;
+  const contract = raw === null ? null : parseCreativeCarryoverContract(raw);
+  if (raw !== null && !contract?.adopted) {
+    throw new AppError("请先生成并采用完整的创作承接方案。", 400);
+  }
+  const closeness = contract?.mode === "adaptation" ? resolveCreativeCarryoverCloseness(contract) : undefined;
+  if (state.launch.referenceClosenessMode !== undefined && state.launch.referenceClosenessMode !== closeness) {
+    throw new AppError("参考贴近方式与创作承接方案不一致，请重新采用匹配方案。", 400);
+  }
+  return {
+    ...state,
+    launch: { ...state.launch, creativeCarryoverContract: contract, referenceClosenessMode: closeness },
+  };
 }
 
 function assertPreservesManualRecoveryLock(data: { pendingManualRecovery?: unknown } | undefined): void {
@@ -145,16 +170,37 @@ export class DirectorTaskStateWriter {
           : splitDirectorTaskState(directorStateInput))
       : undefined;
     const workflowTaskId = input.workflowTaskId?.trim();
+    if (options.updateCandidateReference && (!workflowTaskId || !directorState || !this.workflowService.getTaskById
+      || input.lane !== "auto_director" || input.novelId?.trim())) {
+      throw new AppError("请从已有的开书候选任务中采用参考方案。", 400);
+    }
     let replacePersistedState = false;
     let expectedSeedPayload: string | null | undefined;
     if (workflowTaskId && directorState && this.workflowService.getTaskById) {
       const currentTask = await this.workflowService.getTaskById(workflowTaskId);
+      if (options.updateCandidateReference && (currentTask?.lane !== "auto_director" || currentTask.novelId !== null)) {
+        throw new AppError("只有尚未确认立项的开书候选任务可以更换参考方案。", 409);
+      }
       if (options.replaceLaunchContract === "candidate_confirmation"
         && (currentTask?.lane !== "auto_director" || currentTask.novelId !== null)) {
         throw new Error("Candidate confirmation can replace the launch contract only for an unbound auto director task.");
       }
       if (currentTask?.lane === "auto_director") {
         const currentState = readDirectorTaskState(currentTask);
+        // Initialization writes a composed snapshot too: an in-flight generation
+        // must not restore the old reference after a concurrent adoption.
+        if (currentTask.novelId === null && !input.novelId?.trim()
+          && [currentState, directorState].some(state => state.launch.creativeCarryoverContract !== undefined
+            || state.launch.referenceClosenessMode !== undefined)) {
+          expectedSeedPayload = currentTask.seedPayloadJson;
+        }
+        if (options.updateCandidateReference) {
+          if (currentState.launch.directorInput || directorState.launch.directorInput) {
+            throw new AppError("开书方向已确认，请进入导演工作台调整创作要求。", 409);
+          }
+          directorState = normalizeCandidateReferenceUpdate(directorState);
+          expectedSeedPayload = currentTask.seedPayloadJson;
+        }
         if (!currentTask.novelId && (options.prepareOpeningCommand || options.replaceLaunchContract === "candidate_confirmation")) {
           expectedSeedPayload = currentTask.seedPayloadJson;
           assertCurrentOpeningCandidates(currentState, directorState);
@@ -163,7 +209,7 @@ export class DirectorTaskStateWriter {
           || (options.replaceLaunchContract === "candidate_confirmation" && currentTask.novelId === null);
         const launchConflict = mayReplaceLaunchContract
           ? null
-          : findLaunchContractConflict(currentState, directorState, currentTask.novelId === null);
+          : findLaunchContractConflict(currentState, directorState, currentTask.novelId === null, options.updateCandidateReference);
         if (launchConflict) {
           throw new Error(`Director launch contract is immutable after task creation (${launchConflict}).`);
         }
@@ -173,7 +219,7 @@ export class DirectorTaskStateWriter {
             : mergeLaunchState(currentState.launch, directorState.launch),
           run: { ...currentState.run, ...directorState.run },
         };
-        replacePersistedState = mayReplaceLaunchContract;
+        replacePersistedState = mayReplaceLaunchContract || Boolean(options.updateCandidateReference);
       }
     }
     const { directorState: _directorState, directorVersion, ...bootstrapInput } = input;

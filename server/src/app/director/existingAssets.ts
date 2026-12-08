@@ -1,9 +1,18 @@
 import {prisma} from "../../db/prisma";
-import {isSavedVolumeChapterListComplete, type ExistingNovelAsset, type RunContract} from "../../modules/director";
+import {isSavedVolumeChapterListComplete, savedExecutionContract, type ExistingNovelAsset, type RunContract} from "../../modules/director";
+import {readPageContractSync} from "../../services/novel/volume/pageContract";
 import {normalizeVolumeWorkspaceDocument} from "../../services/novel/volume/volumeWorkspaceDocument";
 import {isDecompositionComplete} from "../../services/novel/storyMacro/storyMacroPlanUtils";
 import {StoryMacroPlanService} from "../../services/novel/storyMacro/StoryMacroPlanService";
 import {findTargetVolume} from "./productionInputs";
+
+export async function readStaleChapterExecutionOrders(
+  novelId: string, chapters: ReadonlyArray<{id: string; order: number; content: string | null}>,
+): Promise<Set<number>> {
+  const candidates = chapters.filter(chapter => !chapter.content?.trim());
+  const receipts = await Promise.all(candidates.map(chapter => readPageContractSync(prisma, novelId, chapter.id)));
+  return new Set(candidates.filter((_chapter, index) => receipts[index]?.status === "stale").map(chapter => chapter.order));
+}
 
 /** Read-only takeover inventory; getVolumes is intentionally avoided because it can persist compatibility state. */
 export async function readExistingAssets(contract: RunContract): Promise<ExistingNovelAsset[]> {
@@ -59,15 +68,15 @@ export async function readExistingAssets(contract: RunContract): Promise<Existin
       const complete = planned.length === range.to - range.from + 1 && planned.every((item, index) =>
         item.chapterOrder === range.from + index && item.taskSheet?.trim() && item.sceneCards?.trim()
         && (!contract.launchInput?.targetVolumeId || item.volumeId === contract.launchInput.targetVolumeId));
-      if (complete) {
+      const saved = chapters.filter(item => inRange(item.order));
+      const stale = complete && (await readStaleChapterExecutionOrders(novelId, saved)).size > 0;
+      if (complete && !stale) {
         add("chapter_task_sheet", planned);
-        const saved = chapters.filter(item => inRange(item.order));
         const contractFields = ["taskSheet", "sceneCards", "targetWordCount", "mustAvoid", "conflictLevel", "revealLevel"] as const;
         if (saved.length === planned.length && saved.every((item, i) => item.order === planned[i].chapterOrder
           && (!planned[i].chapterId || item.id === planned[i].chapterId)
           && contractFields.every(key => (item[key] ?? null) === (planned[i][key] ?? null)))) {
-          add("chapter_execution_contract", saved.map(({ id, order, taskSheet, sceneCards, targetWordCount, mustAvoid, conflictLevel, revealLevel }) =>
-            ({ id, order, taskSheet, sceneCards, targetWordCount, mustAvoid, conflictLevel, revealLevel })));
+          add("chapter_execution_contract", saved.map(savedExecutionContract));
         }
       }
     }

@@ -1,35 +1,28 @@
+import { BatchBar } from "./batch/BatchBar";
+import { PanelImageHistory } from "./images/PanelImageHistory";
 import UiText from "@/components/i18n/LocalizedText";
 import { formatDateTime, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  CircleDollarSign,
   FileText,
   Image as ImageIcon,
   ImageOff,
   LayoutGrid,
   Loader2,
   Pencil,
-  Play,
   RefreshCw,
-  RotateCcw,
   Save,
   Sparkles,
   Rows3,
 } from "lucide-react";
 import {
-  estimateBatchCost,
   generatePanelImage,
-  getBatchJob,
   listComicEpisodes,
   listComicPanels,
   panelImageUrl,
   preparePanelImage,
-  retryBatchJob,
-  startEpisodeBatch,
   updatePanelVisualPrompt,
-  type BatchProgress,
-  type ComicBatchJob,
   type ComicDialogue,
   type ComicPanel,
 } from "@/api/comic";
@@ -43,6 +36,8 @@ function parseImageData(
   raw: string | null | undefined,
 ): {
   status?: string;
+  version?: number;
+  history?: Array<{ version: number; url?: string }>;
   url?: string;
   prompt?: string;
   provider?: string;
@@ -104,145 +99,6 @@ function isPanelImageStale(panel: ComicPanel, imageData: { status?: string; gene
   return panelUpdatedAt > imageGeneratedAt + 1000;
 }
 
-function BatchBar({
-  episodeId,
-  provider,
-  onComplete,
-}: {
-  episodeId: string;
-  provider: string;
-  onComplete: () => void;
-}) {
-  useUiTranslation("comic");
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [job, setJob] = useState<ComicBatchJob | null>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const { data: estimate } = useQuery({
-    queryKey: ["comic", "batch-estimate", episodeId, provider],
-    queryFn: () => estimateBatchCost(episodeId, provider || undefined),
-    enabled: Boolean(episodeId),
-    staleTime: 30_000,
-  });
-
-  useEffect(() => {
-    if (!jobId) return;
-    pollRef.current = setInterval(async () => {
-      try {
-        const updated = await getBatchJob(jobId);
-        setJob(updated);
-        if (updated.status !== "running") {
-          clearInterval(pollRef.current!);
-          pollRef.current = null;
-          onComplete();
-        }
-      } catch {
-        // Polling failures are transient and should not interrupt the workspace.
-      }
-    }, 2500);
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-    };
-  }, [jobId, onComplete]);
-
-  const startMut = useMutation({
-    mutationFn: () =>
-      startEpisodeBatch(episodeId, { provider: provider || undefined, concurrency: 3, skipDone: true }),
-    onSuccess: ({ jobId: id }) => {
-      setJobId(id);
-      setJob(null);
-    },
-    onError: (e) => toast.error(String(e)),
-  });
-
-  const retryMut = useMutation({
-    mutationFn: () => retryBatchJob(jobId!, provider || undefined),
-    onSuccess: ({ jobId: id }) => {
-      setJobId(id);
-      setJob(null);
-    },
-    onError: (e) => toast.error(String(e)),
-  });
-
-  const progress = job ? (JSON.parse(job.progress) as BatchProgress) : null;
-  const isRunning = job?.status === "running" || startMut.isPending;
-  const hasFailures = (progress?.failedPanelIds?.length ?? 0) > 0 && job?.status !== "running";
-  const pendingCount = estimate?.pendingPanels ?? 0;
-
-  return (
-    <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          disabled={isRunning || pendingCount === 0}
-          onClick={() => startMut.mutate()}
-        >
-          {isRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-          {isRunning ? uiI18n.t("batchGeneratingStatus", {ns: "comic"}) : uiI18n.t("batchGenerateCount", {ns: "comic", value1: uiTextValue((pendingCount > 0 ? uiI18n.t("pendingPanelsCount", {ns: "comic", pendingCount: uiTextValue((pendingCount), "template")}) : ""), "template")})}
-        </Button>
-
-        {hasFailures && (
-          <Button
-            type="button"
-            size="sm"
-            variant="destructive"
-            disabled={retryMut.isPending}
-            onClick={() => retryMut.mutate()}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            {(uiI18n.t("retryButton", {ns: "comic"}) + " ")}{progress!.failedPanelIds.length} {(" " + uiI18n.t("panelsUnit", {ns: "comic"}))}</Button>
-        )}
-
-        {estimate && pendingCount > 0 && (
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <CircleDollarSign className="h-3.5 w-3.5" />
-            {(uiI18n.t("approxLabel", {ns: "comic"}) + " ")}{estimate.estimatedCentsCost} ¢
-          </span>
-        )}
-
-        {job?.status === "completed" && (
-          <span className="text-xs font-medium text-green-600 dark:text-green-400">{uiI18n.t("allCompleteStatus", {ns: "comic"})}</span>
-        )}
-        {job?.status === "partial" && !hasFailures && (
-          <span className="text-xs font-medium text-amber-600 dark:text-amber-400">{uiI18n.t("partiallyCompleteStatus", {ns: "comic"})}</span>
-        )}
-      </div>
-
-      {progress && (
-        <div className="space-y-1">
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className={`h-full rounded-full transition-all duration-500 ${
-                job?.status === "partial"
-                  ? "bg-amber-500"
-                  : job?.status === "completed"
-                  ? "bg-green-500"
-                  : "bg-primary"
-              }`}
-              style={{
-                width: `${progress.total > 0 ? Math.round(((progress.done + progress.failed) / progress.total) * 100) : 0}%`,
-              }}
-            />
-          </div>
-          <div className="flex justify-between text-[10px] text-muted-foreground">
-            <span>
-              {progress.done} / {progress.total} {(" " + uiI18n.t("completedProgress", {ns: "comic"}))}{progress.failed > 0 && (
-                <span className="ml-1.5 text-destructive"><UiText namespace="comic" messageKey="failedCount" values={{failed: (progress.failed)}} /></span>
-              )}
-            </span>
-            <span>
-              {progress.total > 0
-                ? `${Math.round(((progress.done + progress.failed) / progress.total) * 100)}%`
-                : ""}
-            </span>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function parseDialogues(raw: string | null | undefined): ComicDialogue[] {
   if (!raw) return [];
   try {
@@ -280,7 +136,7 @@ function StripView({
               {imageData.status === "done" ? (
                 <>
                   <img
-                    src={panelImageUrl(panel.id)}
+                    src={panelImageUrl(panel.id, imageData.generatedAt ?? imageData.version)}
                     alt={uiI18n.t("panelOrderLabel", {ns: "comic", order: uiTextValue((panel.order), "template")})}
                     className="w-full object-cover"
                     loading={idx < 3 ? "eager" : "lazy"}
@@ -416,7 +272,7 @@ function PanelDetailDialog({
             {imageData.status === "done" ? (
               <div className="relative">
                 <img
-                  src={panelImageUrl(panel.id)}
+                  src={panelImageUrl(panel.id, imageData.generatedAt ?? imageData.version)}
                   alt={uiI18n.t("panelOrderLabel", {ns: "comic", order: uiTextValue((panel.order), "template")})}
                   className="mx-auto max-h-72 w-full rounded-md object-contain lg:max-h-none"
                 />
@@ -429,6 +285,7 @@ function PanelDetailDialog({
                 <ImageOff className="h-8 w-8 text-muted-foreground/40" />
               </div>
             )}
+            <PanelImageHistory history={imageData.history ?? []} />
             <Button
               type="button"
               size="sm"
@@ -703,6 +560,7 @@ export function PanelsGridPanel({ projectId, provider }: { projectId: string; pr
 
       {activeEpisode && (
         <BatchBar
+          key={activeEpisode.id}
           episodeId={activeEpisode.id}
           provider={provider}
           onComplete={() => {
@@ -758,7 +616,7 @@ export function PanelsGridPanel({ projectId, provider }: { projectId: string; pr
                 {imageData.status === "done" ? (
                   <div className="relative">
                     <img
-                      src={panelImageUrl(panel.id)}
+                      src={panelImageUrl(panel.id, imageData.generatedAt ?? imageData.version)}
                       alt={uiI18n.t("panelOrderLabel", {ns: "comic", order: uiTextValue((panel.order), "template")})}
                       className="aspect-[2/3] w-full object-cover"
                       loading="lazy"

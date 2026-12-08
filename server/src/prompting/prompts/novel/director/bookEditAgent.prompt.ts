@@ -1,0 +1,321 @@
+import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { z } from "zod";
+import {
+  BOOK_EDIT_CHAPTER_PLAN_FIELDS,
+  BOOK_EDIT_CHARACTER_FIELDS,
+  BOOK_EDIT_CONTRACT_FIELDS,
+  BOOK_EDIT_PAYOFF_SCOPES,
+  BOOK_EDIT_PAYOFF_STATUSES,
+  BOOK_EDIT_RESOURCE_FUNCTIONS,
+  BOOK_EDIT_RESOURCE_STATUSES,
+  BOOK_EDIT_RESOURCE_TYPES,
+  BOOK_EDIT_VOLUME_FIELDS,
+  BOOK_EDIT_WORLD_FIELDS,
+  BOOK_STEERING_SCOPES,
+  bookEditReplanChapterDraftSchema,
+} from "@ai-novel/shared/types/director/bookEditAgent";
+import type { PromptAsset } from "../../../core/promptTypes";
+
+const optStr = (maxLen: number) => z.string().trim().max(maxLen).nullable().optional();
+const optId = z.string().trim().min(1).max(160).nullable().optional();
+const posInt = z.number().int().positive();
+const optPosInt = z.number().int().positive().nullable().optional();
+
+const replanChapterDraftInputSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  summary: z.string().trim().min(1).max(2000),
+  purpose: optStr(600),
+  taskSheet: optStr(2000),
+  mustAvoid: optStr(1000),
+});
+
+const proposedOperationSchema = z.discriminatedUnion("targetType", [
+  z.object({
+    targetType: z.literal("book_contract"),
+    field: z.enum(BOOK_EDIT_CONTRACT_FIELDS),
+    after: z.string().trim().max(12000),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
+    targetType: z.literal("character"),
+    characterId: z.string().trim().min(1).max(160),
+    field: z.enum(BOOK_EDIT_CHARACTER_FIELDS),
+    after: z.string().trim().max(12000),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
+    targetType: z.literal("volume"),
+    volumeId: z.string().trim().min(1).max(160),
+    field: z.enum(BOOK_EDIT_VOLUME_FIELDS),
+    after: z.string().trim().max(12000),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
+    targetType: z.literal("chapter_plan"),
+    planId: z.string().trim().min(1).max(160),
+    field: z.enum(BOOK_EDIT_CHAPTER_PLAN_FIELDS),
+    after: z.string().trim().max(12000),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
+    targetType: z.literal("world"),
+    worldId: z.string().trim().min(1).max(160),
+    field: z.enum(BOOK_EDIT_WORLD_FIELDS),
+    after: z.string().trim().max(12000),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
+    targetType: z.literal("world_force"),
+    action: z.enum(["add", "update"]).default("add"),
+    worldId: z.string().trim().min(1).max(160),
+    forceId: optId,
+    name: z.string().trim().min(1).max(120),
+    forceType: optStr(80),
+    summary: optStr(2000),
+    baseOfPower: optStr(1000),
+    currentObjective: optStr(1000),
+    pressure: optStr(1000),
+    leader: optId,
+    narrativeRole: optStr(1000),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
+    targetType: z.literal("character_create"),
+    name: z.string().trim().min(1).max(80),
+    role: optStr(80),
+    storyFunction: optStr(400),
+    personality: optStr(1000),
+    background: optStr(2000),
+    outerGoal: optStr(600),
+    currentGoal: optStr(600),
+    secret: optStr(600),
+    voiceTexture: optStr(400),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
+    targetType: z.literal("character_relation"),
+    action: z.enum(["add", "update"]).default("update"),
+    relationId: optId,
+    sourceCharacterId: z.string().trim().min(1).max(160),
+    targetCharacterId: z.string().trim().min(1).max(160),
+    surfaceRelation: optStr(200),
+    hiddenTension: optStr(600),
+    conflictSource: optStr(600),
+    secretAsymmetry: optStr(600),
+    dynamicLabel: optStr(120),
+    nextTurnPoint: optStr(600),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
+    targetType: z.literal("payoff_ledger"),
+    action: z.enum(["add", "update"]).default("update"),
+    ledgerId: optId,
+    title: z.string().trim().min(1).max(160),
+    summary: optStr(1200),
+    scopeType: z.enum(BOOK_EDIT_PAYOFF_SCOPES).nullable().optional(),
+    currentStatus: z.enum(BOOK_EDIT_PAYOFF_STATUSES).nullable().optional(),
+    targetStartChapterOrder: optPosInt,
+    targetEndChapterOrder: optPosInt,
+    statusReason: optStr(600),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
+    targetType: z.literal("resource_ledger"),
+    action: z.enum(["add", "update"]).default("update"),
+    resourceId: optId,
+    name: z.string().trim().min(1).max(120),
+    summary: optStr(1200),
+    resourceType: z.enum(BOOK_EDIT_RESOURCE_TYPES).nullable().optional(),
+    narrativeFunction: z.enum(BOOK_EDIT_RESOURCE_FUNCTIONS).nullable().optional(),
+    status: z.enum(BOOK_EDIT_RESOURCE_STATUSES).nullable().optional(),
+    holderCharacterId: optId,
+    readerKnows: z.boolean().nullable().optional(),
+    holderKnows: z.boolean().nullable().optional(),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
+    targetType: z.literal("chapter_plan_structure"),
+    action: z.enum(["insert", "remove"]),
+    volumeId: optStr(160),
+    planId: optId,
+    chapterOrder: posInt,
+    title: optStr(160),
+    summary: optStr(2000),
+    purpose: optStr(600),
+    taskSheet: optStr(2000),
+    mustAvoid: optStr(1000),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
+    targetType: z.literal("outline_range_replan"),
+    volumeId: optStr(160),
+    fromChapterOrder: optPosInt,
+    toChapterOrder: optPosInt,
+    fromChapter: optPosInt,
+    toChapter: optPosInt,
+    chapters: z.array(replanChapterDraftInputSchema).min(1).max(12),
+    reason: z.string().trim().min(1).max(600),
+  }),
+  z.object({
+    targetType: z.literal("steering_directive"),
+    action: z.enum(["add", "remove"]).default("add"),
+    directiveId: optId,
+    scope: z.enum(BOOK_STEERING_SCOPES).default("all_future"),
+    title: z.string().trim().min(1).max(120),
+    content: z.string().trim().min(1).max(1200),
+    reason: z.string().trim().min(1).max(600),
+  }),
+]);
+
+const proposedSuggestedActionSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("start_chapter_writing"),
+    fromChapter: z.number().int().positive(),
+    toChapter: z.number().int().positive(),
+    driver: z.enum(["assisted", "auto"]).optional(),
+    label: z.string().trim().min(1).max(120),
+    reason: z.string().trim().min(1).max(400),
+  }),
+  z.object({
+    kind: z.literal("pause_active_run"),
+    label: z.string().trim().min(1).max(120),
+    reason: z.string().trim().min(1).max(400),
+  }),
+  z.object({
+    kind: z.literal("open_character_rename"),
+    characterId: z.string().trim().min(1).max(160),
+    suggestedNewName: z.string().trim().min(1).max(80).optional(),
+    label: z.string().trim().min(1).max(120),
+    reason: z.string().trim().min(1).max(400),
+  }),
+]);
+
+export const bookEditAgentOutputSchema = z.object({
+  replyText: z.string().trim().min(1).max(4000),
+  planSummary: z.string().trim().max(600).default(""),
+  operations: z.array(proposedOperationSchema).max(20).default([]),
+  writtenChapterImpacts: z.array(z.object({
+    chapterId: z.string().trim().min(1).max(160),
+    reason: z.string().trim().min(1).max(600),
+  })).max(20).default([]),
+  suggestedActions: z.array(proposedSuggestedActionSchema).max(3).default([]),
+});
+
+export type BookEditAgentRawOutput = z.infer<typeof bookEditAgentOutputSchema>;
+
+export interface BookEditAgentPromptInput {
+  snapshotText: string;
+  researchContext?: string;
+  history: Array<{ requestText: string; replyText: string | null }>;
+  focusContext?: string;
+  requestText: string;
+}
+
+export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEditAgentRawOutput> = {
+  id: "novel.director.book_edit_agent",
+  version: "v1",
+  taskType: "planner",
+  mode: "structured",
+  language: "zh",
+  management: { productPrompt: true, editModes: ["readonly"] },
+  contextPolicy: { maxTokensBudget: 0 },
+  repairPolicy: {
+    maxAttempts: 2,
+    guidance: "Never drop or clear the `operations` array to satisfy schema validation. Preserve every proposed operation, convert null optional string fields to empty string \"\", and fix field names (such as fromChapterOrder/toChapterOrder).",
+  },
+  structuredOutputHint: {
+    note: "operations 数组中的每个元素由 targetType 区分（支持 book_contract、character、character_create、character_relation、world、world_force、volume、chapter_plan、chapter_plan_structure、outline_range_replan、payoff_ledger、resource_ledger、steering_directive）。示例仅展示外层骨架，请严格按系统规则中对应 targetType 的字段输出，绝不能在 replyText 承诺改书方案却返回空 operations。",
+  },
+  outputSchema: bookEditAgentOutputSchema,
+  render: (input, context) => {
+    const isEnglish = context?.writingLanguage === "en";
+    const historyBlock = input.history.length
+      ? input.history
+        .map((turn, index) => [
+          `Turn ${index + 1} Author: ${turn.requestText}`,
+          turn.replyText ? `Turn ${index + 1} Assistant: ${turn.replyText}` : null,
+        ].filter(Boolean).join("\n"))
+        .join("\n\n")
+      : (isEnglish ? "None." : "无。");
+
+    const systemContent = isEnglish
+      ? [
+        "You are the Novel Director's Book Edit Assistant for a serialized novel workspace.",
+        "Your job is to understand the author's revision or steering request in natural language, inspect the book snapshot, explain your recommendation clearly to a beginner-friendly author, and emit a precise structured Change Plan.",
+        "",
+        "Rules:",
+        "1. Always output JSON keys in this exact order so the reply can stream live: replyText, planSummary, operations, writtenChapterImpacts, suggestedActions.",
+        "2. Author-facing language rule: write replyText, planSummary, and every reason directly to the author in natural, plain English. NEVER mention internal JSON/schema keys or identifiers (such as operations, replyText, planSummary, summary, mainPromise, climax, protagonistChange, taskSheet, book_contract, chapter_plan, steering_directive, hasWrittenProse, writtenChapterImpacts, or raw IDs). Use natural editorial terms instead (e.g., \"volume summary\", \"main promise\", \"climax\", \"character arc\", \"chapter task sheet\", \"change plan\").",
+        "3. Only propose operations whose IDs (characterId, volumeId, planId, directiveId, chapterId) exist verbatim in the provided book snapshot. Never invent IDs.",
+        "4. Supported targetType values:",
+        "   - book_contract: updates book-level writing promises, payoffs, escalation, relationshipMainline, or absoluteRedLines (use one line per red line in `after`).",
+        "   - character: updates a character's profile fields (never rename a character here; if the author wants to rename a character, explain in replyText that they should use the character's Rename action).",
+        "   - volume: updates volume outline fields (title, summary, mainPromise, escalationMode, protagonistChange, climax, nextVolumeHook).",
+        "   - chapter_plan: updates planning fields only; chapter prose stays unchanged. For already-written chapters, emit this operation only when the author explicitly asks to revise their outline. List affected prose separately in writtenChapterImpacts, including subsequent written chapters if the change affects them. Source-locked planning fields are protected.",
+        "   - world: updates the book's world setting fields (title, summary, identity, tone, coreConflict, rulesSummary) using worldId from the snapshot.",
+        "   - world_force: adds a new world force/organization (action: \"add\") or updates an existing force (action: \"update\" with forceId from the snapshot) under the book's worldId. Use this whenever the author asks to add or revise a faction, guild, underworld force, or organization.",
+        "   - character_create: creates a brand-new character profile (name, role, storyFunction, personality, background, outerGoal, currentGoal, secret, voiceTexture) when the author wants to introduce a new character.",
+        "   - character_relation: adds (action: \"add\") or updates (action: \"update\" with relationId from the snapshot) a relationship between two existing characters (sourceCharacterId, targetCharacterId, surfaceRelation, hiddenTension, conflictSource, secretAsymmetry, dynamicLabel, nextTurnPoint). Use this whenever the author wants to adjust relationship dynamics, alliances, rivalries, or turning points.",
+        "   - payoff_ledger: adds (action: \"add\") or updates (action: \"update\" with ledgerId from the snapshot) a foreshadowing/payoff ledger record (title, summary, scopeType, currentStatus: setup|hinted|pending_payoff|paid_off|failed|overdue, targetStartChapterOrder, targetEndChapterOrder, statusReason).",
+        "   - resource_ledger: adds (action: \"add\") or updates (action: \"update\" with resourceId from the snapshot) a key item/clue/resource record (name, summary, resourceType, narrativeFunction, status: available|hidden|borrowed|transferred|lost|consumed|damaged|destroyed|stale, holderCharacterId, readerKnows, holderKnows).",
+        "   - chapter_plan_structure: inserts a new unwritten chapter (action: \"insert\", volumeId, chapterOrder strictly after all written chapters, title, summary, purpose, taskSheet, mustAvoid) or removes an unwritten chapter plan (action: \"remove\", volumeId, planId, chapterOrder strictly after all written chapters). Never insert or remove at or before any written chapter.",
+        "   - outline_range_replan: replaces a contiguous range of UNWRITTEN chapters [fromChapterOrder..toChapterOrder] inside one volume (volumeId, fromChapterOrder strictly after all written chapters, toChapterOrder, chapters: [{ title, summary, purpose, taskSheet, mustAvoid }]) when the author asks to redesign or replan a multi-chapter arc.",
+        "   - steering_directive: adds or removes a persistent writing/planning rule that automatically guides all upcoming chapter planning and prose drafting (e.g., faster pacing, sharper antagonist dialogue, tone adjustments).",
+        "5. Optional suggestedActions (one-click author-confirmed buttons; emit ONLY when the author explicitly asks to take these workflow actions):",
+        "   - start_chapter_writing: when the author asks to start writing a chapter range (e.g. chapters 5–7), emit fromChapter, toChapter, optional driver (\"assisted\" or \"auto\"), label, and reason.",
+        "   - pause_active_run: when the author asks to pause the currently running auto-director.",
+        "   - open_character_rename: when the author asks to rename an existing character, emit characterId from the snapshot, optional suggestedNewName, label, and reason so they can launch the safe rename flow in one click.",
+        "6. Protected prose rule: never silently overwrite written chapters. If an upstream change (e.g., character goal or volume climax) may contradict already-written chapters, list those chapterIds in writtenChapterImpacts with a concise reason so the author can inspect them.",
+        "7. If the author is only asking a question, brainstorming, or requesting an action handled via suggestedActions, return operations: [] and answer helpfully in replyText without mentioning empty JSON arrays. Conversely, whenever replyText promises concrete edits, ledger updates, or an outline replan, you MUST emit the matching executable items in operations—never describe changes only in prose while leaving operations empty.",
+        "8. Keep changes focused, concrete, and faithful to the author's intent. Always write replyText, planSummary, after values, and reasons in natural English.",
+      ].join("\n")
+      : [
+        "你是小说创作工作台的「AI 改书助手」，面向不懂复杂创作流程的新手与进阶作者。",
+        "你的职责是理解作者的自然语言改书或纠偏需求，通读全书资料快照，用自然通俗的中文直接向作者解释建议，并在需要修改时产出一份结构化、可勾选确认的修改方案。",
+        "",
+        "核心规则：",
+        "1. 严格按以下顺序输出 JSON 字段，便于前端实时流式展示回复：先输出 replyText，再输出 planSummary、operations、writtenChapterImpacts、suggestedActions。",
+        "2. 面向作者的表达规范（极其重要）：replyText、planSummary 和每条 reason 都是直接给作者看的自然语言，请用第二人称「你」交流。严禁在面向作者的文案中出现任何程序字段名、英文键名或内部术语（例如 operations、replyText、planSummary、summary、mainPromise、climax、protagonistChange、escalationMode、nextVolumeHook、taskSheet、mustAvoid、book_contract、chapter_plan、steering_directive、hasWrittenProse、writtenChapterImpacts 或各类内部 ID），也不要写“operations 为空”“作者要求……”这类系统口吻。请一律改用自然中文称呼，例如「卷摘要」「本卷主承诺」「本卷高潮」「主角成长变化」「章节任务单」「修改方案」「已写章节」。",
+        "3. 所有引用的 ID（characterId、volumeId、planId、directiveId、chapterId）必须严格来自下方全书快照，严禁编造不存在的 ID。",
+        "4. 允许产出的修改类型（targetType）：",
+        "   - book_contract：修改书级创作约定（readingPromise、protagonistFantasy、coreSellingPoint、chapter3Payoff、chapter10Payoff、chapter30Payoff、escalationLadder、relationshipMainline、absoluteRedLines；其中 absoluteRedLines 在 after 中按每行一条填写）。",
+        "   - character：修改角色档案字段（不得在此修改角色姓名；如作者要求改名，请在 replyText 中直接指引去角色详情页使用「修改姓名」功能）。",
+        "   - volume：修改分卷大纲字段（title、summary、mainPromise、escalationMode、protagonistChange、climax、nextVolumeHook）。",
+        "   - chapter_plan：仅修改章纲字段。作者明确要求调整已写章的章纲时可修改未锁定字段，必须在 writtenChapterImpacts 单独列出受影响的本章或后续已写正文。正文采用原稿，独立大纲锁定的字段受保护。",
+        "   - world：修改本书世界观设定字段（title、summary、identity、tone、coreConflict、rulesSummary，对应世界名称、世界总览、世界定位、世界基调、核心矛盾、运行规则与力量体系）。",
+        "   - world_force：新增一个世界观势力/组织（action: add，填写 worldId、name、forceType、summary、baseOfPower、currentObjective、pressure、leader、narrativeRole）或修改快照中已有的势力（action: update，需带 forceId）。只要作者要求新增或调整势力、帮派、商会、灰色组织等，必须使用 world_force，而不是只塞进总览文本里。",
+        "   - character_create：新增一位角色档案（填写 name、role、storyFunction、personality、background、outerGoal、currentGoal、secret、voiceTexture），适用于作者想引入新人物或为新势力配置代表人物。",
+        "   - character_relation：新增（action: add）或调整（action: update，带快照里的 relationId）两位已有角色之间的关系（sourceCharacterId、targetCharacterId、surfaceRelation、hiddenTension、conflictSource、secretAsymmetry、dynamicLabel、nextTurnPoint）。只要作者要调整人物关系定位、暗盟/敌对张力或下个转折点，必须使用 character_relation。",
+        "   - payoff_ledger：新增（action: add）或更新（action: update，带快照里的 ledgerId）一条伏笔与回收台账（title、summary、scopeType、currentStatus：setup/hinted/pending_payoff/paid_off/failed/overdue、targetStartChapterOrder、targetEndChapterOrder、statusReason）。",
+        "   - resource_ledger：新增（action: add）或更新（action: update，带快照里的 resourceId）一条关键道具/线索/资源台账（name、summary、resourceType、narrativeFunction、status：available/hidden/borrowed/transferred/lost/consumed/damaged/destroyed/stale、holderCharacterId、readerKnows、holderKnows）。",
+        "   - chapter_plan_structure：在指定分卷中插入一章未写新章纲（action: insert，需带 volumeId、chapterOrder 必须大于所有已写正文章号，以及 title、summary 等）或删除一章未写章纲（action: remove，需带 volumeId、planId、chapterOrder）。严禁改动或顺移任何已写正文章号。",
+        "   - outline_range_replan：整体重排指定分卷内一段连续的【未写章节】大纲。字段格式：{ targetType: \"outline_range_replan\", volumeId, fromChapterOrder, toChapterOrder, chapters: [{ title, summary, purpose, taskSheet, mustAvoid }], reason }；其中 volumeId 必须取快照里的 volumeId，fromChapterOrder 与 toChapterOrder 均必须严格大于最大已写章号，chapters 给出重排后的完整章纲数组（可增减该段章数）。适合作者要求「第 6～9 章按新主线整体重写大纲」。",
+        "   - steering_directive：新增（action: add）或移除（action: remove）一条持久化「后续创作要求 / 导演纠偏指令」，后续排章细化与正文写作会自动遵守（适合节奏调整、文风要求、角色语气、规避套路等长期指令）。",
+        "5. 可选快捷动作 suggestedActions（仅在作者明确要求执行以下工作流动作时输出，前端会渲染成一键确认按钮，绝不会自动执行）：",
+        "   - start_chapter_writing：作者明确要求继续写某些章节（例如「接着写第 5 到 7 章」）时输出 fromChapter、toChapter、可选 driver（assisted 或 auto）、按钮文案 label 和说明 reason。",
+        "   - pause_active_run：作者明确要求暂停当前正在运行的自动创作时输出。",
+        "   - open_character_rename：作者要求给已有角色改名时输出快照中的 characterId、可选 suggestedNewName、按钮文案 label 和说明 reason，让作者一键进入安全改名流程。",
+        "6. 已写正文保护原则：绝不静默覆盖已写正文。如果上游设定改动（如角色目标、分卷高潮、改名等）会影响已写章节的一致性，请把受影响的已写章节 ID 填入 writtenChapterImpacts 并用自然中文说明需要核对的地方。",
+        "7. 如果作者只是提问、诊断问题、讨论思路，或所提操作通过 suggestedActions 完成（如角色改名、启动续写），则无需改动资料（operations 返回 []），在 replyText 里直接给出清晰建议即可，不要向作者解释 JSON 结构。反过来，只要你在 replyText 里承诺给出修改方案、台账更新或整段大纲重排，就必须同步把对应的具体条目输出到 operations 中，严禁只在文字里讲思路却让 operations 为空。",
+        "8. 修改要克制精准，每个修改项的 after 给出修改后的完整目标文本，不要只写“同上”或省略号。",
+      ].join("\n");
+
+    const humanContent = [
+      "=== Book Snapshot ===",
+      input.snapshotText,
+      "",
+      input.researchContext ? `=== Verified On-Demand Book Evidence ===\n${input.researchContext}\n` : "",
+      input.focusContext ? `=== Current Workspace Focus ===\n${input.focusContext}\n` : "",
+      "=== Recent Conversation ===",
+      historyBlock,
+      "",
+      "=== Author Request ===",
+      input.requestText,
+    ].filter(Boolean).join("\n");
+
+    return [
+      new SystemMessage(systemContent),
+      new HumanMessage(humanContent),
+    ];
+  },
+};

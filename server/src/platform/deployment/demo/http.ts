@@ -69,7 +69,7 @@ export const demoRequestPolicy: RequestHandler = (req, res, next) => {
       res.json({success: true, data: {[item.provider]: {name: item.name, defaultModel: item.currentModel, models: item.models}}}); return;
     }
     if (path === "/llm/model-routes") {
-      res.json({success: true, data: {taskTypes: MODEL_ROUTE_TASK_TYPES, routes: readOnly ? [] : MODEL_ROUTE_TASK_TYPES.map(taskType => ({
+      res.json({success: true, data: {taskTypes: MODEL_ROUTE_TASK_TYPES, useProviderDefaultOutputLimit: false, routes: readOnly ? [] : MODEL_ROUTE_TASK_TYPES.map(taskType => ({
         taskType, ...demoModel(), temperature: 0.7, maxTokens: null, requestProtocol: "openai_compatible", structuredResponseFormat: "auto"}))}}); return;
     }
     if (readonlySettings.has(path) || ["/health", "/runtime/capabilities", "/access/session", "/llm-live/stream",

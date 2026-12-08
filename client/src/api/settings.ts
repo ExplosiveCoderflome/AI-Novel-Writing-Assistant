@@ -153,6 +153,7 @@ export interface LLMSelectionSettings {
 }
 
 export interface ModelRoutesResponse {
+  useProviderDefaultOutputLimit: boolean;
   taskTypes: ModelRouteTaskType[];
   routes: Array<{
     taskType: string;
@@ -491,6 +492,13 @@ export async function getLLMProviders() {
 
 export async function getModelRoutes() {
   const { data } = await apiClient.get<ApiResponse<ModelRoutesResponse>>("/llm/model-routes");
+  return data;
+}
+
+export async function saveProviderDefaultOutputLimit(useProviderDefaultOutputLimit: boolean) {
+  const { data } = await apiClient.put<ApiResponse<Pick<ModelRoutesResponse, "useProviderDefaultOutputLimit">>>(
+    "/llm/model-routes/output-limit", { useProviderDefaultOutputLimit },
+  );
   return data;
 }
 

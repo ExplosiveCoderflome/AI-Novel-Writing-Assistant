@@ -16,6 +16,7 @@ const styleEngineSeedService = require("../dist/services/styleEngine/StyleEngine
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
 const { KnowledgeService } = require("../dist/services/knowledge/KnowledgeService.js");
 const { taskCenterService } = require("../dist/services/task/TaskCenterService.js");
+const { stubDatabaseMethod } = require("./legacyDirector/databasePorts.js");
 
 function listen(server) {
   return new Promise((resolve) => {
@@ -227,6 +228,25 @@ test("StyleBindingService keeps style-bound anti-ai rules outside global baselin
     prisma.styleBinding.findMany = originalFindBindings;
     prisma.antiAiRule.findMany = originalFindAntiAiRules;
   }
+});
+
+test("automatically bound reference styles compile rules without source prose or examples", async (t) => {
+  t.mock.method(styleEngineSeedService, "ensureStyleEngineSeedData", async () => ({}));
+  stubDatabaseMethod(t, prisma.antiAiRule, "findMany", async () => []);
+  stubDatabaseMethod(t, prisma.novel, "findUnique", async () => ({ writingLanguage: "zh-CN" }));
+  stubDatabaseMethod(t, prisma.styleBinding, "findMany", async () => [{
+    id: "novel-reference-default:novel-1", styleProfileId: "profile-1", targetType: "novel", targetId: "novel-1",
+    priority: 1, weight: 1, enabled: true, createdAt: new Date(), updatedAt: new Date(),
+    styleProfile: { ...buildStyleProfileRow("profile-1"), sourceType: "from_knowledge_document",
+      sourceContent: "原书正文句子", analysisMarkdown: "拆书摘录", languageRulesJson: JSON.stringify({
+        summary: "以短句加快动作", voiceExemplars: ["原书示范句"],
+        contrastPairs: [{ aiPattern: "原书对比原句", preferred: "改法句子" }],
+      }) },
+  }]);
+  const resolved = await new StyleBindingService().resolveForGeneration({ novelId: "novel-1" });
+  assert.equal(resolved.effectiveStyleProfileId, "profile-1");
+  assert.match(resolved.compiledBlocks.style, /以短句加快动作/);
+  assert.doesNotMatch(JSON.stringify(resolved), /原书正文句子|拆书摘录|原书示范句|原书对比原句/);
 });
 
 test("AntiAiRuleService defaults new custom rules outside global baseline", async () => {

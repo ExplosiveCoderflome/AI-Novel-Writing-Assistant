@@ -13,7 +13,10 @@ import type {
 import type { LLMProvider } from "./llm.js";
 import type { ArtifactSyncMode } from "./novel.js";
 import type { BookAnalysisSectionKey } from "./bookAnalysis.js";
-import type { CreativeCarryoverContract } from "./creativeCarryoverContract.js";
+import type {
+  CreativeCarryoverClosenessMode,
+  CreativeCarryoverContract,
+} from "./creativeCarryoverContract.js";
 import type { NovelWorkflowResumeTarget, NovelWorkflowStage } from "./novelWorkflow.js";
 import type { WritingPlatformPreference } from "./writingPlatform.js";
 import type {
@@ -666,6 +669,8 @@ export interface DirectorProjectContextInput {
   continuationBookAnalysisSections?: BookAnalysisSectionKey[];
   referenceBookAnalysisId?: string;
   referenceBookAnalysisSections?: BookAnalysisSectionKey[];
+  referenceClosenessMode?: CreativeCarryoverClosenessMode;
+  creativeCarryoverContract?: CreativeCarryoverContract | null;
 }
 
 export type DirectorWorldSetupMode = NonNullable<DirectorProjectContextInput["worldSetupMode"]>;

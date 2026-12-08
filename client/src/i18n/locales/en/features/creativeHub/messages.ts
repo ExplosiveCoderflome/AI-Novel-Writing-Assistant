@@ -220,6 +220,8 @@ export default {
   "creativeHubRoadmapDescription": "The Creative Hub is used to check novel status, diagnose issues, and view next-step suggestions, and may not be developed further. More complete Agent creation capabilities will continue in the dedicated Agent app.",
   "separateAppsDataNote": "You can learn about the standalone app via the entry on the right; the two apps each store their own novel data and Run History.",
   "learnAboutAgentApp": "Learn about the Agent app",
+  "startBookByChat": "Start a book by chatting with AI",
+  "openNovelShelf": "Open novel list",
   "preparingWorkspace": "Preparing the current creation workspace",
   "preparingWorkspaceDescription": "The system is reading the thread and novel status, and will provide a single recommended next step when done.",
 } as const;

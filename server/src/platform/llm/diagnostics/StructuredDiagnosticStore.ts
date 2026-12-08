@@ -1,6 +1,7 @@
 import type { StructuredDiagnosticSummary, StructuredResponseEvidence, StructuredFailureReason } from "@ai-novel/shared/types/structuredDiagnostics";
 import type { PromptInvocationMeta } from "../../../prompting/core/promptTypes";
 import { prisma } from "../../../db/prisma";
+import { describeProviderDefaultTruncation } from "./structuredEvidence";
 
 export interface StructuredDiagnosticContext { invocationId: string; nextAttempt: number }
 
@@ -22,6 +23,8 @@ const messages: Record<StructuredFailureReason, string> = {
 export function describeShortStoryPlanBudgetFailure(response: StructuredResponseEvidence): string | undefined {
   const reason = response.failureReason;
   if (reason !== "output_budget_exhausted" && reason !== "reasoning_budget_exhausted") return undefined;
+  const providerMessage = describeProviderDefaultTruncation(response);
+  if (providerMessage) return providerMessage;
   const result = reason === "reasoning_budget_exhausted"
     ? "模型用完输出额度后仍未生成短篇计划。"
     : "短篇计划在返回完整内容前被截断。";
@@ -73,7 +76,8 @@ export async function latestStructuredDiagnostic(taskId: string, includeUnfinish
   const attempts = await prisma.structuredInvocationDiagnostic.count({ where: { invocationId: row.invocationId } });
   return { id: row.id, reason: response.failureReason, message: row.status === "running"
     ? "本次请求尚无完成记录；软件重启后可从已保存的内容继续。"
-    : (row.promptId === "novel.short_story.plan" ? describeShortStoryPlanBudgetFailure(response) : undefined)
+    : describeProviderDefaultTruncation(response)
+      ?? (row.promptId === "novel.short_story.plan" ? describeShortStoryPlanBudgetFailure(response) : undefined)
       ?? messages[response.failureReason ?? "unknown"], provider: row.provider, model: row.model, strategy: row.strategy,
     attempts, retryAt: response.retryAfterMs ? new Date(row.updatedAt.getTime() + response.retryAfterMs).toISOString() : null, response };
 }

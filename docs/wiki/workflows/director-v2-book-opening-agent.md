@@ -1,0 +1,50 @@
+# V2 导演对话式开书向导（Book Opening Agent）
+
+## Background
+
+本项目的首要用户是零基础写作新手，往往脑海里只有一句模糊想法，难以一开始就填完题材分类、推进模式、卷数规模和候选方向对比表单。与此同时，旧版 Creative Hub 不再承担 V2 小说生产入口，需要一个原生接入 V2 自动导演的对话式从零开书入口，让新手通过 2～4 轮自然对话就能沉淀出可一键立项的完整开书方案，并直接进入 `/lab/director/:novelId`。
+
+## Decision
+
+1. **独立对话开书模块**：在 `server/src/app/director/bookOpeningAgent/` 建立清晰归属的后端模块，复用 `AgentConversationStore`、`agentReplyLive`、`streamAgentReply` 与 `streamStructuredPrompt`，无需新增数据库表或破坏性迁移。
+2. **双栏渐进式方案沉淀**：前端路由 `/novels/opening-chat` 采用左侧流式对话 + 右侧「实时开书方案」的双栏低边框布局。模型每轮按 `replyText -> quickReplies -> brief -> readyToLaunch -> missingNotes` 顺序输出，前端实时流式展示回复与思考过程，并在每轮完成后渐进合并并刷新右侧方案卡。
+3. **严格复用 V2 正式立项入口**：点击「就按这个开书，进入导演台」时，后端通过 `buildOpeningConfirmRequest` 将收敛后的 `BookOpeningBrief` 与用户最终确认的书名、章数、语言、世界观策略和运行模式映射为 `DirectorConfirmRequest`，直接调用 `launchNewDirectorBook(confirmRequest, sessionId, "original_opening")`，创建 `directorVersion = "v2"` 作品并启动 `open_run`。
+
+## Current Rule
+
+- **会话作用域与持久化**：每场对话使用 `scopeKey = JSON.stringify(["director-book-opening", sessionId])` 存入 `AgentConversationTurn`，最近会话列表通过前缀查询聚合返回。
+- **入口恢复与会话隔离**：裸 `/novels/opening-chat` 在最近会话读取结束后恢复最近未立项对话；没有可恢复会话时创建新身份。参考开书必须使用新的会话身份。身份在进入时写入 URL，保留参考 ID 与贴近方式，不等首次发送。方案面板只读当前会话；其他会话的方案只能通过显式导航查看，不能把其内容借给当前会话立项。
+- **流结束与持久化顺序**：方案合并与轮次提交在 `agentReplyLive.during` 的完整回调内完成，`AgentConversationStore.startReply` 等待回调或失败状态保存后才发送终帧。`during` 自身只负责流内容采集与订阅清理，并不发送 `done`。终帧触发的读取必须能看到已提交方案或已保存失败状态；不能把模型停止输出当作业务提交完成。用延迟提交与提交失败场景验证这个合同。
+- **短篇与长篇边界**：AI 通过结构化 `narrativeForm` 判断作品形态，不使用关键词兜底。短篇方案没有长篇章数和前 30 章承诺，由右侧入口携带故事方向、作者约束、创作语言与参考拆书转到短篇创作，服务端拒绝将其立项为 V2 长篇。长篇的方案、确认输入和最终请求统一使用至少 12 章；读取旧的 10/11 章会话时只规范章数，保留对话与方案。
+- **短篇参考方式承接**：分流链接显式传递 `referenceClosenessMode`，短篇入口将其保存为参考选择的 `closenessMode`，进入任务与确认后的参考快照。不能用未消费的 `referenceMode=adaptation` 代替贴近方式，也不能只靠故事摘要传递作者的明确选择。
+- **渐进合并与目录白名单校验**：`mergeBookOpeningBrief` 在每轮只覆盖模型新产出的非空字段，保留前几轮已敲定的内容；`genreId` 与 `primaryStoryModeId` 必须严格匹配数据库真实 `NovelGenre` / `NovelStoryMode` 目录（允许按名称回退匹配真实 ID，拒绝编造 ID）。
+- **防重复立项**：成功立项后，`launchedNovelId` 与 `launchedTitle` 会写回最新已完成轮次的 `resultPayloadJson`；若再次触发同一会话的 `launch`，直接返回已创建小说路由 `/lab/director/:novelId`。
+- **立项重试补存承接合同**。小说已创建且合同字段为空时，重试可在首个导演任务启动前补存仍匹配拆书和贴近方式的已采用合同。启动时校验开书输入和小说使用同一份合同。已保存的合同和已创建的导演任务快照继续沿用。
+- **Prompt 契约**：`novel.director.book_opening_agent@v2` 必须保持纯 JSON-Schema 可序列化（可选字段统一 `.nullable().optional()`，禁止 `z.preprocess`），配置 `repairPolicy` 防止结构化修复清空 `brief` 或 `quickReplies`，并在 `promptAssetLoaderEntries.ts` 注册。
+- **可选参考拆书仿写模式（Opt-in）**：
+  - 正常原创开书不绑定参考拆书；前端可以显式传 `referenceBookAnalysisId: null`。服务端清空参考元数据，纯原创 Prompt 不注入参考材料。
+  - 当挂载已成功的 `BookAnalysis` 时，支持两种结构化贴近方式：`same_genre_skeleton`（同题仿写，默认：锁定同题材赛道与主线阶段骨架，替换人物、世界观与专名）与 `structure_only`（结构借鉴：只学习节奏、钩子与写法）。
+  - `referenceBookAnalysisId` 与 `referenceBookTitle` 必须由服务端从已成功的 `BookAnalysis` 记录核验后写入，禁止信任模型编造 ID；用户取消挂载时显式传 `null` 清空参考状态。
+  - 发消息与立项复用 `reference.ts` 的解析边界：字段缺省沿用已保存选择，`null` 或空值解除绑定；显式选择不存在或未完成的拆书时拒绝请求，不能静默沿用旧作品。解绑或切换作品、贴近方式后清空旧承接说明，防止旧参考计划污染新输入。
+  - 前端按会话 ID 隔离组件状态。未提交的参考选择优先于服务器旧方案；消息请求与立项请求必须传递同一选择。只有本页提交的新轮次成功完成后，才交回已保存方案作为选择来源，以接收 AI 对贴近方式的结构化调整。历史切换不能继承前一会话的选择或解绑标记。
+  - V2 对话开书直接立项，参考选择保存在会话方案，并通过 `NovelReferenceService.buildV2OpeningReferenceBlock` 固定进运行的 `launchInput.storyInput`；不能从小说缺少独立模式字段推断为同题仿写。表单向导则同时传递已采用承接方案与参考方式。
+  - 旧候选流程的 HTTP 输入、任务快照和恢复请求必须完整传递参考 ID、小节、贴近方式与已采用方案；资源推荐、首次生成、换一轮和定向修正使用 `director/reference` 的统一上下文。`structure_only` 不施加原书题材锁定；切换方式后不能采用其他方式的旧承接方案。
+  - 候选阶段的参考方案在确认立项前仍可编辑：只有显式采用方案的 bootstrap 请求可以更新已采用方案与贴近方式，服务端从方案推导方式并将二者原子保存，不能通过放宽所有初始化请求的不可变校验来实现。保存必须比较读取时的快照并要求任务尚未绑定小说，避免并发确认或更新被覆盖。任务一旦保存 `directorInput` 或绑定 `novelId`，这组启动字段即冻结；普通候选生成、细化和重试只能沿用匹配的已保存方案，旧请求不得恢复旧选择。
+
+## Failure Modes
+
+- **Schema 无法被 `toJSONSchema` 序列化**：会破坏结构化修复链路；单测 `bookOpeningAgent.test.js` 已锁定 `toJSONSchema(bookOpeningAgentOutputSchema)`。
+- **模型编造题材或推进模式 ID**：若直接透传给 `createNovel` 会触发外键错误；`mergeBookOpeningBrief` 会将不在目录中的 ID 置空，同时保留自然语言名称供开书描述使用。
+- **方案尚缺核心字段时误触开书**：前后端双端校验 `workingTitle` 与 `logline` 非空后才允许启动立项。
+- **参考条与立项结果不一致**：先比较发送与立项请求中的显式参考字段，再检查已保存会话和 `reference.ts` 的解析结果；不要通过清空历史对话或重置数据库掩盖状态问题。
+- **切换参考方式后报启动契约不可变**：检查显式采用入口是否选择了候选参考更新选项、方案与贴近方式是否一起保存，以及任务是否确已确认。回归必须在同一任务上连续执行初始化、采用新方案和再次初始化，单独验证快照序列化无法覆盖这条路径。
+
+## Related Modules
+
+- 共享契约：`shared/types/director/bookOpeningAgent.ts`
+- Prompt 资产：`server/src/prompting/prompts/novel/director/bookOpeningAgent.prompt.ts`
+- 后端模块：`server/src/app/director/bookOpeningAgent/`（`brief.ts`、`reference.ts`、`launch.ts`、`service.ts`、`router.ts`、`index.ts`）
+- V2 立项适配器：`server/src/app/director/newBook.ts`
+- 前端页面：`client/src/pages/directorNext/openingAgent/`（`BookOpeningAgentPage.tsx`、`BookOpeningBriefPanel.tsx`）
+- 入口链接：`client/src/pages/novels/autoDirector/StageIdea.tsx`、`client/src/pages/home/components/HomeNextActionPanel.tsx`
+- 单元测试：`server/tests/directorNext/bookOpeningAgent.test.js`

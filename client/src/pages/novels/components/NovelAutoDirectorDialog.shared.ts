@@ -1,6 +1,7 @@
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { normalizeCommercialTags } from "@ai-novel/shared/types/novelFraming";
 import type { DirectorRunMode, DirectorWorldSetupMode } from "@ai-novel/shared/types/novelDirector";
+import type { CreativeCarryoverContract } from "@ai-novel/shared/types/creativeCarryoverContract";
 import { authorEstimatedChapterCount, type NovelBasicFormState } from "../novelBasicInfo.shared.ts";
 
 export interface DirectorRunModeOption {
@@ -53,6 +54,7 @@ export function buildAutoDirectorRequestPayload(
     styleProfileId?: string;
     worldSetupMode?: DirectorWorldSetupMode;
     marketBriefId?: string;
+    creativeCarryoverContract?: CreativeCarryoverContract | null;
   },
 ) {
   const commercialTags = normalizeCommercialTags(basicForm.commercialTagsText);
@@ -102,6 +104,8 @@ export function buildAutoDirectorRequestPayload(
     referenceBookAnalysisSections: basicForm.referenceBookAnalysisSections.length > 0
       ? basicForm.referenceBookAnalysisSections
       : undefined,
+    creativeCarryoverContract: options?.creativeCarryoverContract ?? undefined,
+    referenceClosenessMode: options?.creativeCarryoverContract?.closenessMode,
     provider: llm.provider,
     model: llm.model,
     temperature: llm.temperature,

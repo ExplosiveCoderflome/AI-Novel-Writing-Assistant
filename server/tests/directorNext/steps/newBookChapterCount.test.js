@@ -23,9 +23,10 @@ for (const scenario of [
     const created = [], commands = [];
     const { launchNewDirectorBook } = loadRuntimeSource("../../../app/director/newBook.ts", {
       "../../db/prisma": { prisma: { novel: { findUnique: async () => null, update: async () => {} } } },
+      "../../modules/director": require("../../../dist/modules/director/infrastructure/artifactContentHash.js"),
       "../../services/novel/NovelCoreService": {
         NovelCoreService: class {
-          async createNovel(input) { created.push(input); return { id: input.id }; }
+          async createNovel(input) { created.push(input); return input; }
         },
       },
       "../../services/settings/LLMSelectionSettingsService": {
@@ -40,6 +41,12 @@ for (const scenario of [
       "../../services/styleEngine/StyleBindingService": { StyleBindingService: class { async ensureNovelDefault() {} } },
       "../../modules/novel/director-routing": {},
       "../../services/novel/director/runtime/novelDirectorHelpers": chapterCountHelpers,
+      "../../services/novel/NovelReferenceService": {
+        novelReferenceService: {
+          buildV2OpeningReferenceBlock: async () => "",
+        },
+      },
+      "../../services/novel/director/reference": { referenceStyleBindingService: {} },
       "@ai-novel/shared/types/creativeCarryoverContract": require("@ai-novel/shared/types/creativeCarryoverContract"),
     });
     await launchNewDirectorBook({

@@ -1,4 +1,5 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { PromptAsset } from "../../../core/promptTypes";
 import { renderSelectedContextBlocks } from "../../../core/renderContextBlocks";
 import { createVolumeChapterBeatBlockSchema } from "../../../../services/novel/volume/volumeGenerationSchemas";
@@ -114,6 +115,7 @@ function getChapterFunctionQualityIssue(
     summary: string;
     beatKey: string;
   }>,
+  writingLanguage?: WritingLanguage,
 ): string | null {
   if (!chapters.length) {
     return "章节列表不能为空。";
@@ -121,6 +123,22 @@ function getChapterFunctionQualityIssue(
 
   const summaries = chapters.map((chapter) => chapter.summary.trim());
   const titles = chapters.map((chapter) => chapter.title.trim());
+
+  if (writingLanguage === "en") {
+    const englishVaguePatterns = [
+      /\bfurther advances the plot\b/i,
+      /\bsets up future events\b/i,
+      /\bthings become more complicated\b/i,
+      /\blays the groundwork for later\b/i,
+    ];
+    const vagueCount = summaries.filter((summary) =>
+      englishVaguePatterns.some((pattern) => pattern.test(summary)),
+    ).length;
+    if (chapters.length >= 4 && vagueCount >= Math.ceil(chapters.length / 2)) {
+      return "过多章节摘要偏空泛，请用具体行动、阻力与局面变化替代空泛套话。";
+    }
+    return null;
+  }
 
   const vagueSummaryPatterns = [
     /进一步推动/,
@@ -303,6 +321,7 @@ export function createVolumeChapterListPrompt(
       maxTokensBudget: NOVEL_PROMPT_BUDGETS.volumeChapterList,
       requiredGroups: ["book_contract", "target_volume", "target_beat_contract"],
       preferredGroups: [
+        "adaptation_carryover",
         "macro_constraints",
         "beat_context_window",
         "previous_beat_chapters",
@@ -320,7 +339,9 @@ export function createVolumeChapterListPrompt(
         baseMessages,
         parsedOutput,
         validationError,
+        context,
       }) => {
+        const isEnglish = context?.writingLanguage === "en";
         const normalizedValidationError = validationError?.trim() || "未通过章节列表业务校验。";
         const retryIssueClass = classifyChapterListRetryIssue(normalizedValidationError);
         return [
@@ -339,9 +360,15 @@ export function createVolumeChapterListPrompt(
               "5. 若失败原因是标题重复或标题骨架集中，必须重写所有命中重复骨架的标题，而不是只局部修补几章。",
               "6. 若失败原因是章节功能重复，必须重新分配章节功能，避免连续多章只做调查、发现、意识到或铺垫。",
               "7. 每章 summary 必须体现新增推进，优先体现核心视角角色的选择、试探、反击、布局、交换、隐忍或承担代价。",
-              "8. 明确避免大量使用“X的Y / X中的Y / 在X中Y”骨架。",
-              "9. 明确避免整批标题继续塌成“A，B / 四字动作，四字结果”并列模板。",
-              "10. 标题必须是客观章名，不用第一人称，不写成完整剧情句，核心字数不超过 16 个。",
+              isEnglish
+                ? "8. Avoid overusing \"X of Y\" English chapter titles (keep them under ~30% of the batch)."
+                : "8. 明确避免大量使用“X的Y / X中的Y / 在X中Y”骨架。",
+              isEnglish
+                ? "9. Avoid repeating the same punctuation template (\"A, B\" or \"A: B\") across consecutive chapters."
+                : "9. 明确避免整批标题继续塌成“A，B / 四字动作，四字结果”并列模板。",
+              isEnglish
+                ? "10. Write every chapter title and summary in natural English (never Chinese). Each title must be objective, avoid first-person phrasing, avoid full causal plot sentences, and stay concise at 2-8 words (max 80 characters)."
+                : "10. 标题必须是客观章名，不用第一人称，不写成完整剧情句，核心字数不超过 16 个。",
               "11. 每章 beatKey 必须保持为当前目标 beatKey。",
               "12. 摘要必须体现本章造成的局面变化，不得空泛复述标题。",
               isBookFinale
@@ -365,7 +392,37 @@ export function createVolumeChapterListPrompt(
       characterIds,
     }),
 
-    render: (promptInput, context) => [
+    render: (promptInput, context) => {
+      const isEnglish = context?.writingLanguage === "en";
+      const titleRulesBlock = isEnglish
+        ? [
+          "六、标题要求（English Chapter Titles）",
+          "1. Write every chapter title in natural English—NEVER output Chinese titles, even when beat labels or instructions are in Chinese.",
+          "2. Keep each chapter title objective and concrete (anchoring an event, place, conflict, anomaly, payoff, relationship shift, or question hook). Avoid first-person slogans (\"I / My / We / Our\").",
+          "3. Plan syntactic variety before emitting chapters: mix action-driven, conflict-driven, discovery, payoff, turning-point, and question-hook titles.",
+          "4. Keep each English title concise: 2-7 words recommended, strictly no more than 8 words and 80 characters. Never write full causal synopsis sentences.",
+          "5. Prefer punchy concrete phrasing (e.g., \"The Ledger Behind the Lock\", \"Ash on the Ferry\", \"Who Broke the Seal?\") over generic abstractions like \"The Storm\" or \"The Truth\".",
+          "6. For batches of 6+ chapters, keep \"X of Y\" titles at or below ~30% of the batch, keep any single punctuation frame (\"A: B\", \"A, B\", question) under half, and avoid using the same non-plain template more than 3 chapters in a row.",
+          "7. Self-check before outputting: no Chinese characters in titles, no first-person confessions, no titles over 8 words, no duplicate titles, and varied English syntax.",
+        ]
+        : [
+          "六、标题要求",
+          "1. 每章 title 必须像真实章名，优先体现事件锚点、地点、冲突、异常发现、局面变化、阶段兑现、关系异动或问题钩子。",
+          "2. 标题默认使用客观表达，不使用“我 / 我的 / 我却 / 我用 / 替我 / 追杀我”等第一人称自述。",
+          "3. 在开始写 chapters 之前，先在脑内完成一次“标题句法配比规划”，再按配比输出，不要边想边重复套模板。",
+          "4. 同一批标题必须主动混用动作推进型、冲突压迫型、异常发现型、结果兑现型、决断转向型、问题钩子型、关系异动型等不同句法。",
+          "5. 标题核心字数不超过 16 个，推荐 4-12 个字；不要写成长句、完整因果句或剧情梗概。",
+          "6. 标题可以有反差，但要短促，例如“密令失真”“断魂钉现”“阵眼裂缝”；不要写成“某人做了某事，所以某结果发生”。",
+          "7. 避免只有抽象词：风暴、暗流、危机、真相、抉择、变局等，除非标题里同时有具体对象、动作或反差。",
+          "8. 若当前节奏段有 6 章及以上，标题骨架配比按以下硬标准执行：“X的Y / X中的Y / 在X中Y”这类“的字”骨架最多只占约三成（例如 10 章最多 3 个）；任何单一表层骨架都不要超过一半。",
+          "9. 明确避免让大部分标题继续塌成“A，B / 四字动作，四字结果”并列模板。",
+          "10. 相邻章节标题最多连续 3 章套用同一语法骨架，从第 4 章起必须换一种句法。",
+          "11. 标题要有推进感与可读性，避免空泛文学化、抽象抒情化、口号化或模板味过重。",
+          "12. 主角主动性、选择和代价主要写在 summary 中，不要为了体现主角行动把标题写成第一人称爽点句。",
+          "13. 生成前先自检一遍：是否出现第一人称标题、标题过长、过多“的字结构”、过多逗号并列结构、或连续多章同骨架；若出现，先改再输出。",
+        ];
+
+      return [
       new SystemMessage(
         [
           "你是网文章节拆分规划助手。",
@@ -387,7 +444,9 @@ export function createVolumeChapterListPrompt(
           withSchedule ? "5. chapterCount 与 chapters.length 必须等于用户消息指定的章数。" : `5. chapterCount 与 chapters.length 必须严格等于 ${targetChapterCount}。`,
           withSchedule ? "6. 每章 beatKey 必须等于目标节奏段键。" : `6. 每章 beatKey 都必须严格等于 ${targetBeatKey}。`,
           "7. 不得输出 Markdown、注释、解释或任何额外文本。",
-          "8. 每章 summary 控制在 40-120 个字符，只写核心行动、阻力和造成的新局面；禁止扩写场景、对白或正文。",
+          isEnglish
+            ? "8. Keep each chapter summary in natural English (15-45 words, 80-320 characters), covering concrete action, resistance, and resulting shift—no scenes, dialogue, or prose."
+            : "8. 每章 summary 控制在 40-120 个字符，只写核心行动、阻力和造成的新局面；禁止扩写场景、对白或正文。",
           "9. 写完指定数量的最后一章后立即结束 JSON，不得追加分析、自检过程或候选版本。",
           withSchedule ? "10. plannedCharacterIds 必须逐章输出数组，只使用角色目录 ID，安排本章真实参与行动、对话或现场观察的角色；仅提及、回忆、梦境不算现场出场。不可全员铺满，不可只照抄摘要出现的名字；按剧情需要安排登场、离场、重逢和对手压力。无人现场出场则输出 []，不新增角色。" : "",
           "",
@@ -416,20 +475,7 @@ export function createVolumeChapterListPrompt(
           "5. 每章结尾应隐含新的问题、威胁、机会、误判或选择压力，使下一章有继续阅读的理由。",
           "6. 当前 beat 内不能所有章节都只做铺垫；必须有实际推进、局面变化或阶段兑现。",
           "",
-          "六、标题要求",
-          "1. 每章 title 必须像真实章名，优先体现事件锚点、地点、冲突、异常发现、局面变化、阶段兑现、关系异动或问题钩子。",
-          "2. 标题默认使用客观表达，不使用“我 / 我的 / 我却 / 我用 / 替我 / 追杀我”等第一人称自述。",
-          "3. 在开始写 chapters 之前，先在脑内完成一次“标题句法配比规划”，再按配比输出，不要边想边重复套模板。",
-          "4. 同一批标题必须主动混用动作推进型、冲突压迫型、异常发现型、结果兑现型、决断转向型、问题钩子型、关系异动型等不同句法。",
-          "5. 标题核心字数不超过 16 个，推荐 4-12 个字；不要写成长句、完整因果句或剧情梗概。",
-          "6. 标题可以有反差，但要短促，例如“密令失真”“断魂钉现”“阵眼裂缝”；不要写成“某人做了某事，所以某结果发生”。",
-          "7. 避免只有抽象词：风暴、暗流、危机、真相、抉择、变局等，除非标题里同时有具体对象、动作或反差。",
-          "8. 若当前节奏段有 6 章及以上，标题骨架配比按以下硬标准执行：“X的Y / X中的Y / 在X中Y”这类“的字”骨架最多只占约三成（例如 10 章最多 3 个）；任何单一表层骨架都不要超过一半。",
-          "9. 明确避免让大部分标题继续塌成“A，B / 四字动作，四字结果”并列模板。",
-          "10. 相邻章节标题最多连续 3 章套用同一语法骨架，从第 4 章起必须换一种句法。",
-          "11. 标题要有推进感与可读性，避免空泛文学化、抽象抒情化、口号化或模板味过重。",
-          "12. 主角主动性、选择和代价主要写在 summary 中，不要为了体现主角行动把标题写成第一人称爽点句。",
-          "13. 生成前先自检一遍：是否出现第一人称标题、标题过长、过多“的字结构”、过多逗号并列结构、或连续多章同骨架；若出现，先改再输出。",
+          ...titleRulesBlock,
           "",
           "七、摘要要求",
           "1. 每章 summary 必须写清本章具体推进了什么，以及它在当前目标 beat 中承担什么作用。",
@@ -474,15 +520,18 @@ export function createVolumeChapterListPrompt(
           "- 不得生成任何相邻 beat 的章节",
           "- 先在脑内规划章节功能分配与标题骨架配比，再输出完整章节块",
           "- 优先保证章节推进感、节奏承接、标题结构分散、摘要中的角色主动性与结尾牵引",
-          "- 标题必须短促客观，不使用第一人称，不写成长句或剧情梗概",
+          isEnglish
+            ? "- Write every chapter title and summary in natural English (never Chinese). Keep titles concise and objective (2-7 words, max 8 words), avoiding first-person slogans and full synopsis sentences."
+            : "- 标题必须短促客观，不使用第一人称，不写成长句或剧情梗概",
           "",
           "当前卷拆章上下文：",
           renderSelectedContextBlocks(context),
         ].join("\n"),
       ),
-    ],
+    ];
+    },
 
-    postValidate: (output) => {
+    postValidate: (output, _input, context) => {
       if (output.beatKey !== targetBeatKey) {
         throw new Error(`beatKey 必须严格等于 ${targetBeatKey}。`);
       }
@@ -508,8 +557,17 @@ export function createVolumeChapterListPrompt(
         }
       });
 
+      const writingLanguage = context?.writingLanguage;
+      if (writingLanguage !== "en") {
+        output.chapters.forEach((chapter, index) => {
+          if (Array.from(chapter.summary).length > 240) {
+            throw new Error(`第 ${index + 1} 条章节摘要超过 240 字上限，请精简为核心行动、阻力与局面变化。`);
+          }
+        });
+      }
       const titleDiversityIssue = getChapterTitleDiversityIssue(
         output.chapters.map((chapter) => chapter.title),
+        writingLanguage,
       );
 
       if (titleDiversityIssue) {
@@ -519,6 +577,7 @@ export function createVolumeChapterListPrompt(
       const titleCollisionIssue = getChapterTitleCollisionIssue(
         reservedChapterTitles,
         output.chapters.map((chapter) => chapter.title),
+        writingLanguage,
       );
 
       if (titleCollisionIssue) {
@@ -527,6 +586,7 @@ export function createVolumeChapterListPrompt(
 
       const chapterFunctionQualityIssue = getChapterFunctionQualityIssue(
         output.chapters,
+        writingLanguage,
       );
 
       if (chapterFunctionQualityIssue) {

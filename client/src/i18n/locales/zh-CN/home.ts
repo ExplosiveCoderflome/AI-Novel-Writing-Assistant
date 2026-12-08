@@ -38,6 +38,7 @@ export default {
   recentWriting: "最近创作",
   starterTitle: "把一个模糊想法，写成完整故事",
   createLongNovel: "自动导演写长篇",
+  createByChat: "和 AI 聊着开书",
   createShortStory: "创作一篇短篇",
   createManually: "手动创建小说",
   myNovels: "我的小说",

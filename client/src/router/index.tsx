@@ -47,6 +47,7 @@ const WritingFormulaPage = lazy(() => import("@/pages/writingFormula/WritingForm
 const CharacterLibrary = lazy(() => import("@/pages/characters/CharacterLibrary"));
 const DirectorRunHistoryPage = lazy(() => import("@/pages/directorNext/DirectorRunHistoryPage"));
 const DirectorNovelPage = lazy(() => import("@/pages/directorNext/DirectorNovelPage"));
+const BookOpeningAgentPage = lazy(() => import("@/pages/directorNext/openingAgent/BookOpeningAgentPage"));
 const NovelUsagePage = lazy(() => import("@/pages/novelUsage/NovelUsagePage"));
 const OutlineListPage = lazy(() => import("@/pages/outlines/OutlineListPage"));
 const OutlineWorkspacePage = lazy(() => import("@/pages/outlines/OutlineWorkspacePage"));
@@ -70,6 +71,7 @@ const routes: RouteObject[] = [
       { path: "novels/import-manuscript", element: <ManuscriptImportPage /> },
       { path: "novels/:id/revision", element: <ManuscriptRevisionPage /> },
       { path: "novels/auto-director", element: <AutoDirectorCreatePage /> },
+      { path: "novels/opening-chat", element: <BookOpeningAgentPage /> },
       { path: "novels/:id/simple", element: <SimpleNovelShelfPage /> },
       { path: "novels/:id/story", element: <ShortStoryStudioPage /> },
       { path: "novels/:id/preview", element: <NovelPreview /> },
@@ -82,7 +84,7 @@ const routes: RouteObject[] = [
       { path: "comic/projects/:id", element: <ComicProjectPage /> },
       { path: "creative-hub", element: <CreativeHubPage /> },
       { path: "chat-legacy", element: <ChatPage /> },
-      { path: "chat", element: <Navigate to="/creative-hub" replace /> },
+      { path: "chat", element: <Navigate to="/novels/opening-chat" replace /> },
       { path: "book-analysis", element: <BookAnalysisPage /> },
       { path: "market-radar", element: <MarketRadarPage /> },
       { path: "tasks", element: <TaskCenterPage /> },

@@ -1,5 +1,7 @@
 import { LLM_LIVE_SYSTEM_MESSAGES } from "@ai-novel/shared/types/llmLive";
 import { finishStructuredDiagnostic, recordStructuredBusinessFailure } from "../../platform/llm/diagnostics/StructuredDiagnosticStore";
+import { classifyResponseEvidence, emptyResponseEvidence, observeStructuredChunk, terminalResponseReason } from "../../platform/llm/diagnostics/structuredEvidence";
+import type { StructuredResponseEvidence } from "@ai-novel/shared/types/structuredDiagnostics";
 import { claimModelRequest, currentModelRequestBudget } from "../../platform/llm/retries";
 import { HumanMessage, type BaseMessage, type BaseMessageChunk } from "@langchain/core/messages";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
@@ -316,6 +318,7 @@ function captureStreamOutput(
   rawStream: AsyncIterable<BaseMessageChunk>,
   onChunk?: (content: string) => void,
   onReasoning?: (content: string) => void,
+  evidence?: StructuredResponseEvidence,
 ): {
   stream: AsyncIterable<BaseMessageChunk>;
   completedText: Promise<string>;
@@ -344,12 +347,25 @@ function captureStreamOutput(
           const content = toText(chunk.content);
           chunks.push(content);
           onChunk?.(content);
-          onReasoning?.(reasoningCollector.push(chunk, content));
-          usage = mergeStreamTokenUsage(usage, extractLlmTokenUsage(chunk));
+          const reasoning = reasoningCollector.push(chunk, content);
+          onReasoning?.(reasoning);
+          if (evidence) {
+            observeStructuredChunk(evidence, chunk);
+            evidence.reasoningChars += reasoning.length;
+            usage = evidence.tokenUsage;
+          } else {
+            usage = mergeStreamTokenUsage(usage, extractLlmTokenUsage(chunk));
+          }
           yield chunk;
         }
-        onReasoning?.(reasoningCollector.flush());
-        resolveText(chunks.join(""));
+        const tail = reasoningCollector.flush();
+        onReasoning?.(tail);
+        const text = chunks.join("");
+        if (evidence) {
+          evidence.reasoningChars += tail.length;
+          evidence.contentChars = text.trim().length;
+        }
+        resolveText(text);
         resolveUsage(usage);
       } catch (error) {
         rejectText(error);
@@ -846,6 +862,7 @@ export async function streamTextPrompt<I>(input: {
     promptText: formatLivePrompt(prepared.messages),
   });
   let captured: ReturnType<typeof captureStreamOutput>;
+  let resolvedLLM: ReturnType<typeof getResolvedLLMClientOptionsFromInstance>;
   try {
     const llm = await promptRunnerLLMFactory(input.options?.provider, {
       fallbackProvider: "deepseek",
@@ -858,8 +875,9 @@ export async function streamTextPrompt<I>(input: {
       taskType: input.asset.taskType,
       promptMeta: prepared.invocation,
     });
+    resolvedLLM = getResolvedLLMClientOptionsFromInstance(llm);
     liveSession.phase("streaming", "模型正在返回内容", LLM_LIVE_SYSTEM_MESSAGES.receivingContent);
-    await claimModelRequest({configuration:getResolvedLLMClientOptionsFromInstance(llm),input:messages,options:buildPromptCallOptions(input.options)});
+    await claimModelRequest({configuration:resolvedLLM,input:messages,options:buildPromptCallOptions(input.options)});
     const rawStream = await liveSession.observe(() => llm.stream(messages, buildPromptCallOptions(input.options)));
     captured = captureStreamOutput(
       rawStream as AsyncIterable<BaseMessageChunk>,
@@ -933,6 +951,20 @@ export async function streamTextPrompt<I>(input: {
     }),
     context: prepared.context,
     invocation: prepared.invocation,
+    resolvedModel: toPromptStreamModelSummary(resolvedLLM),
+  };
+}
+
+function toPromptStreamModelSummary(
+  resolved: ReturnType<typeof getResolvedLLMClientOptionsFromInstance>,
+) {
+  if (!resolved) return undefined;
+  return {
+    provider: resolved.provider,
+    model: resolved.model,
+    maxTokens: resolved.maxTokens,
+    budgetTrace: resolved.budgetTrace ?? null,
+    modelRoute: resolved.modelRoute,
   };
 }
 
@@ -958,8 +990,10 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
     model: input.options?.model,
   });
   let captured: ReturnType<typeof captureStreamOutput>;
+  let resolvedLLM: ReturnType<typeof getResolvedLLMClientOptionsFromInstance>;
   let strategy!: ReturnType<typeof selectStructuredOutputStrategy>;
   let profile!: ReturnType<typeof resolveStructuredOutputProfile>;
+  let responseEvidence: StructuredResponseEvidence | undefined;
   const parseScope = createInvocationParseScope();
   try {
     const llm = await promptRunnerLLMFactory(input.options?.provider, {
@@ -974,7 +1008,10 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
       promptMeta: prepared.invocation,
       executionMode: "structured",
     });
-    const resolvedLLM = getResolvedLLMClientOptionsFromInstance(llm);
+    resolvedLLM = getResolvedLLMClientOptionsFromInstance(llm);
+    if (resolvedLLM?.budgetTrace?.source === "provider") {
+      responseEvidence = emptyResponseEvidence(resolvedLLM.maxTokens, resolvedLLM.budgetTrace);
+    }
     profile = resolvedLLM?.structuredProfile ?? resolveStructuredOutputProfile({
       provider: resolvedLLM?.provider ?? input.options?.provider ?? "deepseek",
       model: resolvedLLM?.model ?? input.options?.model,
@@ -1001,6 +1038,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
       rawStream as AsyncIterable<BaseMessageChunk>,
       (content) => liveSession.delta(content),
       (content) => liveSession.reasoning(content),
+      responseEvidence,
     );
   } catch (error) {
     liveSession.fail(error);
@@ -1023,10 +1061,13 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
       liveSession.phase("validating", "正在检查生成结果", LLM_LIVE_SYSTEM_MESSAGES.checking);
       let repairStarted = false;
       const hasContent = Boolean(rawContent.trim());
+      const failure = responseEvidence && classifyResponseEvidence(responseEvidence);
+      const shouldParse = hasContent || (failure !== "empty_response" && terminalResponseReason(failure));
       if (!hasContent) await parseScope.save(null, "模型没有返回结构化正文。");
-      const parsed = hasContent
+      const parsed = shouldParse
         ? await parseStructuredLlmRawContentDetailed({
           rawContent,
+          responseEvidence,
           schema: outputSchema,
           provider: input.options?.provider,
           model: input.options?.model,
@@ -1114,6 +1155,7 @@ export async function streamStructuredPrompt<I, O, R = O>(input: {
     }),
     context: prepared.context,
     invocation: prepared.invocation,
+    resolvedModel: toPromptStreamModelSummary(resolvedLLM),
   };
 }
 

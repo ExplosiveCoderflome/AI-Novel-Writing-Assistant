@@ -12,6 +12,7 @@ export default {
       "novel-edit": "小说工作区",
       "chapter-edit": "章节正文",
       "drama": "短剧",
+      "opening-chat": "AI 对话开书",
       "creative-hub": "创作中枢",
       "chat-legacy": "旧版聊天",
       "book-analysis": "拆书",

@@ -1,9 +1,11 @@
 import { prisma } from "../../db/prisma";
 import type { StepContext, BatchJob, BatchOutcome } from "../../modules/director";
-import { parsePipelinePayload, PIPELINE_REPLAN_NOTICE_CODE } from "../../services/novel/pipelineJobState";
+import { parsePipelinePayload } from "../../services/novel/pipelineJobState";
 import { isCurrentV2ChapterProductionCompleted as isCurrentChapterProductionCompleted } from "../../services/novel/production/completion";
 import { CHAPTER_ARTIFACT_BOUNDARY_TYPE } from "../../services/novel/runtime/artifactSync";
 import { DIRECTOR_ISSUE_CATALOG_BY_CODE } from "@ai-novel/shared/types/directorIssue";
+import { legacyReplanChapterOrder, legacyReplanDecision } from "./recovery/legacyReplan";
+import { readReplanRoute } from "./productionKernel/recovery/replan";
 
 export async function readBatchOutcome(job: BatchJob, context: StepContext): Promise<BatchOutcome> {
   const saved = await prisma.generationJob.findUniqueOrThrow({where: {id: job.id}});
@@ -22,9 +24,12 @@ export async function readBatchOutcome(job: BatchJob, context: StepContext): Pro
     return {...outcome, stopSignal: {kind: "manual_recovery", action: "pause_for_manual", source: "runtime",
       reason: "本章正文已保存，请在导演台确认本章人物，再继续回填和下一章创作。"}};
   }
-  const replan = decisions.find(decision => decision.issueCode === "quality.replan_required");
-  if (replan || jobNotice(saved.payload) === PIPELINE_REPLAN_NOTICE_CODE) {
-    return {...outcome, stopSignal: {kind: "replan", action: "stop_for_replan", reason: replan?.reason ?? "章节生产明确要求重规划后续路线。"}};
+  const replan = legacyReplanDecision(payload);
+  if (replan || payload.replanAlertDetails?.length) {
+    const target = chapters.find(chapter => chapter.order === legacyReplanChapterOrder(payload));
+    const route = target && await readReplanRoute(prisma, {novelId: saved.novelId, chapterId: target.id, order: target.order});
+    return {...outcome, stopSignal: {kind: "replan", action: "stop_for_replan", reason: replan?.reason ?? "章节生产明确要求重规划后续路线。",
+      ...(target ? {chapterRoute: {jobId: job.id, chapterId: target.id, fingerprint: route?.fingerprint ?? null}} : {})}};
   }
   const terminal = [...decisions].reverse().find(decision => decision.action === "fail_task" || decision.action === "pause_for_manual");
   if (terminal?.action === "fail_task") {
@@ -39,9 +44,4 @@ export async function readBatchOutcome(job: BatchJob, context: StepContext): Pro
     return {...outcome, stopSignal: {kind: "manual_recovery", action: "pause_for_manual", source: retryPause ? "retry_policy" : quality ? "quality" : "runtime", reason: saved.error?.trim() || terminal.reason}};
   }
   return outcome;
-}
-
-// The marker is produced from a structured global-replan branch, not from matching the error message.
-function jobNotice(payload: string | null): string | null {
-  return parsePipelinePayload(payload).replanAlertDetails?.length ? PIPELINE_REPLAN_NOTICE_CODE : null;
 }

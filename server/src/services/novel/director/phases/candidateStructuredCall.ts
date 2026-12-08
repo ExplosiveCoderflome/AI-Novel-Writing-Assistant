@@ -88,6 +88,7 @@ function canRetryCandidateBudget(error: unknown): boolean {
   if (!isBudgetExhaustedStructuredError(error)) return false;
   if (!(error instanceof StructuredOutputError)) return false;
   const response = error.diagnostics.response;
+  if (response?.budgetTrace?.source === "provider") return false;
   const used = response?.tokenUsage?.completionTokens;
   if (used != null && response?.maxTokens != null) return used >= response.maxTokens;
   return error.category === "reasoning_budget_exhausted" || response?.finishReason === "max_tokens";

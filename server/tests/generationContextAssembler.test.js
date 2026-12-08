@@ -1,5 +1,12 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { buildAdaptationCarryover } = require("./fixtures/adaptationCarryover.cjs");
+const {
+  buildChapterWriterContextBlocks,
+  sanitizeWriterContextBlocks,
+} = require("../dist/prompting/prompts/novel/context/chapterContextBlocks.js");
+const { resolvePromptContextBlocksForAsset } = require("../dist/prompting/context/promptContextResolution.js");
+const { chapterWriterPrompt } = require("../dist/prompting/prompts/novel/chapterWriter.prompts.js");
 const {characterLocationService} = require("../dist/services/novel/characters/locations");
 
 const {
@@ -304,6 +311,54 @@ test("assembler only reads planning artifacts prepared before context assembly",
     assert.ok(assembled.contextPackage.chapterWriteContext.chapterBoundary.doNotCross.includes("新禁止"));
 
     const loadNovel = prisma.novel.findUnique;
+    await t.test("only full adaptation writing receives the carryover from the cached novel", async () => {
+      const group = "adaptation_carryover";
+      const requirement = chapterWriterPrompt.contextRequirements.find(item => item.group === group);
+      assert.ok(requirement);
+      assert.ok(!requirement.required);
+      const getBlock = (writeContext, mode) => {
+        const { allowedBlocks } = sanitizeWriterContextBlocks(buildChapterWriterContextBlocks(writeContext, { mode }));
+        return allowedBlocks.find(item => item.id === group);
+      };
+      const oldSnapshot = { ...assembled.contextPackage.chapterWriteContext };
+      delete oldSnapshot.adaptationCarryoverGuidance;
+      assert.equal(getBlock(oldSnapshot, "full"), undefined);
+
+      const contract = buildAdaptationCarryover();
+      contract.adaptationFocus.forbiddenSourceProperNouns = ["测试小说", "寒鸦岛"];
+      const json = JSON.stringify(contract);
+      for (const [writingMode, contractJson, expectBlock] of [
+        ["original", json, true], ["continuation", json, false], ["original", "{", false],
+      ]) {
+        prisma.novel.findUnique = async () => ({ ...await loadNovel(), writingMode, creativeCarryoverContractJson: contractJson });
+        batchContextCache.invalidate("novel-1");
+        const result = await assembler.assemble("novel-1", "chapter-1", {});
+        const writeContext = result.contextPackage.chapterWriteContext;
+        const block = getBlock(writeContext, "full");
+        assert.equal(Boolean(block), expectBlock);
+        assert.deepEqual(result.contextPackage.adaptationForbiddenSourceProperNouns, expectBlock ? ["寒鸦岛"] : undefined);
+        assert.deepEqual(writeContext.continuationConstraints, []);
+        const resolved = await resolvePromptContextBlocksForAsset({
+          asset: chapterWriterPrompt,
+          requirements: [requirement],
+          executionContext: { entrypoint: "chapter_pipeline", metadata: { chapterWriteContext: writeContext, chapterBlockMode: "full" } },
+        });
+        assert.deepEqual(resolved.brokerResolution.missingRequiredGroups, []);
+        assert.deepEqual(resolved.blocks, block ? [block] : []);
+        if (block) {
+          assert.equal(block.group, group);
+          assert.equal(block.priority, 74);
+          assert.equal(block.allowSummary, false);
+          assert.match(block.content, /盘点时发现粮票异常/);
+          assert.match(block.content, /特别避开：寒鸦岛/);
+          assert.doesNotMatch(block.content, /测试小说/);
+          assert.doesNotMatch(block.content, /承担试探的代价/);
+          for (const mode of ["incremental", "review", "repair"]) {
+            assert.equal(getBlock(writeContext, mode), undefined);
+          }
+        }
+      }
+    });
     prisma.novel.findUnique = async () => ({...await loadNovel(), directorVersion: "v2",
       characters:[{id:"a",name:"甲",role:"主角",currentLocation:"村庄"}]});
     batchContextCache.invalidate("novel-1");

@@ -17,4 +17,7 @@ export default {
   "createANewShortStory": "参考创作新短篇",
   "createANewNovel": "参考创作新书",
   "useTheStructurePacingAndStyleAsReferencesTo": "参考结构、节奏和写法，重新生成角色、世界与剧情。",
+  "conversationalImitationTitle": "AI 对话仿写开书",
+  "recommendedBadge": "推荐",
+  "conversationalImitationDesc": "带入拆书结论，和 AI 聊 1～2 轮确认同题材仿写或结构借鉴尺度，实时生成开书方案并直接进入导演台。",
 } as const;

@@ -1,11 +1,13 @@
 import type { AcceptanceVerdict, QualityDebt, UnitProgress } from "../types";
 
 export function hasBlockingRisk(verdict: AcceptanceVerdict): boolean {
-  return verdict.issues.some(issue => issue.severity === "high" || issue.severity === "critical")
+  return verdict.issues.some(issue => !issue.nonBlocking
+    && (issue.severity === "high" || issue.severity === "critical"))
     || verdict.missingObligations.some(item => item.repairability !== "none");
 }
 export function hasRepairableRisk(verdict: AcceptanceVerdict): boolean {
-  return verdict.issues.some(issue => issue.patchable && (issue.severity === "high" || issue.severity === "critical"))
+  return verdict.issues.some(issue => issue.patchable && (issue.nonBlocking
+    || issue.severity === "high" || issue.severity === "critical"))
     || verdict.missingObligations.some(item => item.repairability === "patchable_obligation_gap");
 }
 export function collectQualityDebts(progress: UnitProgress, verdict?: AcceptanceVerdict): QualityDebt[] {

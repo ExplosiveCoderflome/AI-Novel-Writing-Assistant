@@ -4,10 +4,12 @@ import type {
   VolumeBeatSheet,
   VolumePlan,
   VolumePlanDocument,
+  WritingLanguage,
 } from "@ai-novel/shared/types/novel";
 import type { StoryMacroPlan } from "@ai-novel/shared/types/storyMacro";
 import { buildDirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
+import { resolveNovelWritingLanguage } from "../../../prompting/execution/writingLanguage";
 import { logMemoryUsage } from "../../../runtime/memoryTelemetry";
 import { createVolumeChapterListPrompt } from "../../../prompting/prompts/novel/volume/chapterList.prompts";
 import { buildVolumeChapterListContextBlocks } from "../../../prompting/prompts/novel/volume/contextBlocks";
@@ -311,12 +313,16 @@ function isMergedVolumeChapterListComplete(params: {
 async function enforceMergedChapterTitleGate(params: {
   volume: VolumePlan;
   options: VolumeGenerateOptions;
+  writingLanguage?: WritingLanguage;
   phase: "intermediate" | "final";
 }): Promise<void> {
   const sortedChapters = params.volume.chapters
     .slice()
     .sort((left, right) => left.chapterOrder - right.chapterOrder);
-  const assessment = assessChapterTitleDiversity(sortedChapters.map((chapter) => chapter.title));
+  const assessment = assessChapterTitleDiversity(
+    sortedChapters.map((chapter) => chapter.title),
+    params.writingLanguage,
+  );
   if (!assessment) {
     return;
   }
@@ -352,10 +358,19 @@ async function generateBeatChapterBlock(params: {
   previousBeatChapterSummary?: string | null;
   preservedBeatChapterSummary?: string | null;
   chapterBudgets: number[];
+  writingLanguage?: WritingLanguage;
 }): Promise<GeneratedVolumeChapterBlock> {
   const targetIndex = params.document.volumes.findIndex((volume) => volume.id === params.targetVolume.id);
+  // Beat spans use volume-local numbering. Include planned chapters in earlier unfinished volumes.
+  const chapterOrderOffset = targetIndex > 0
+    ? params.document.volumes.slice(0, targetIndex).reduce((offset, volume, index) => {
+      const plannedCount = inferRequiredChapterCountFromBeatSheet(getBeatSheet(params.document, volume.id));
+      return offset + (Math.max(volume.chapters.length, plannedCount) || params.chapterBudgets[index]);
+    }, 0)
+    : 0;
   const promptInput = {
     novel: params.novel,
+    chapterOrderOffset,
     workspace: params.workspace,
     storyMacroPlan: params.storyMacroPlan,
     strategyPlan: params.document.strategyPlan,
@@ -402,6 +417,7 @@ async function generateBeatChapterBlock(params: {
       provider: params.options.provider,
       model: params.options.model,
       temperature: params.options.temperature ?? 0.35,
+      writingLanguage: params.writingLanguage,
       automaticMaxTokens: 900 + params.beatPlan.chapterCount * (params.options.entrypoint === "director_next" ? 380 : 260),
       novelId: params.document.novelId,
       volumeId: params.targetVolume.id,
@@ -430,6 +446,11 @@ export async function generateBeatChunkedChapterList(params: {
   mergedWorkspace: VolumeWorkspace;
 }> {
   const { document, workspace, storyMacroPlan, options } = params;
+  const writingLanguage = await resolveNovelWritingLanguage({
+    novelId: document.novelId,
+    taskId: options.taskId,
+    writingLanguage: options.writingLanguage ?? params.novel.writingLanguage,
+  });
   const generationMode = options.generationMode ?? "full_volume";
   const explicitChapterCount = normalizeExplicitChapterCount(options.estimatedChapterCount);
   const novel: VolumeGenerationNovel = explicitChapterCount
@@ -593,6 +614,7 @@ export async function generateBeatChunkedChapterList(params: {
         })
         : null,
       chapterBudgets,
+      writingLanguage,
     });
     generatedBlocks.push(generatedBlock);
 
@@ -615,6 +637,7 @@ export async function generateBeatChunkedChapterList(params: {
     await enforceMergedChapterTitleGate({
       volume: intermediateVolume,
       options,
+      writingLanguage,
       phase: "intermediate",
     });
     completedChapters += generatedBlock.chapters.length;
@@ -656,7 +679,10 @@ export async function generateBeatChunkedChapterList(params: {
       },
     );
   } else if (options.entrypoint === "director_next" && fullVolumeResumeState?.isAlreadyComplete) {
-    rawMergedDocument = await repairSavedChapterTitles(chapterListDocument, targetVolume, options);
+    rawMergedDocument = await repairSavedChapterTitles(chapterListDocument, targetVolume, {
+      ...options,
+      writingLanguage,
+    });
   }
   const rawMergedVolume = rawMergedDocument.volumes.find((volume) => volume.id === targetVolume.id);
   if (!rawMergedVolume) {
@@ -665,6 +691,7 @@ export async function generateBeatChunkedChapterList(params: {
   await enforceMergedChapterTitleGate({
     volume: rawMergedVolume,
     options,
+    writingLanguage,
     phase: "final",
   });
   assertMergedVolumeChapterList({

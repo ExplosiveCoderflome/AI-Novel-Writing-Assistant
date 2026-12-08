@@ -46,9 +46,23 @@ export interface OutlineOpenBookPreview {
   warnings: string[];
   counts: { volumes: number; chapters: number; characters: number; payoffs: number };
 }
+const outlineSourceFieldSchema = z.object({
+  nodeId: z.string().min(1),
+  field: z.enum(["synopsis", "summary"]),
+}).strict();
+export const outlineSourceChangesInputSchema = z.object({
+  sourceRevisionId: z.string().min(1),
+  expectedPolicyVersion: z.number().int().min(1),
+  fields: z.array(outlineSourceFieldSchema).min(1),
+}).strict();
+export type OutlineSourceChangesInput = z.infer<typeof outlineSourceChangesInputSchema>;
+export type OutlineSyncableSourceChange = z.infer<typeof outlineSourceFieldSchema> & { before: string; after: string };
+
 export interface OutlineBookBindingView extends OutlineBindingRef {
   plannedPayoffs?: OutlinePayoffPlan[];
   sourceDifferences?: Array<{nodeId: string; kind: "added" | "removed" | "updated" | "moved"; before?: unknown; after?: unknown}>;
+  currentRevisionId: string | null;
+  syncableChanges: OutlineSyncableSourceChange[];
   projectId: string; novelId: string; title: string; revisionVersion: number; currentVersion: number;
   sourceRoute: string; mapping: OutlineBookMapping; policy: OutlineBookPolicy;
   setupState: { rag: "pending" | "queued"; error?: string };

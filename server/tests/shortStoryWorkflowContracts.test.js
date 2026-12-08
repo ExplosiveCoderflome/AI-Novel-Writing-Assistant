@@ -53,11 +53,11 @@ test("all creation and short story prompts are registered structured assets", ()
   const assets = new Map(listRegisteredPromptAssets().map((asset) => [`${asset.id}@${asset.version}`, asset]));
   const keys = [
     "creation.intent.interpret@v3",
-    "creation.short_story.reference.extract@v1",
+    "creation.short_story.reference.extract@v2",
     "novel.short_story.plan@v4",
     "novel.short_story.segment.write@v7",
     "novel.short_story.full.audit@v6",
-    "novel.short_story.patch.repair@v8",
+    "novel.short_story.patch.repair@v9",
     "novel.short_story.revision.impact@v3",
   ];
 
@@ -71,6 +71,33 @@ test("all creation and short story prompts are registered structured assets", ()
   assert.equal(writer.management?.proseGeneration, true);
   assert.ok(writer.management?.editModes.includes("advanced_template"));
   assert.ok(writer.slots?.length >= 7);
+});
+
+test("short-story and opening prompt declarations match their assets and workbench samples", () => {
+  const {promptAssetLoaderEntries} = require("../dist/prompting/registry/promptAssetLoaderEntries");
+  const {readCreationFlowTemplate} = require("../dist/prompting/workbench/creationFlow");
+  for (const key of ["creation.short_story.reference.extract@v2", "novel.short_story.patch.repair@v9", "novel.director.book_opening_agent@v2"]) {
+    const entry = promptAssetLoaderEntries.find(entry => entry.key === key);
+    assert.ok(entry, `missing declared loader ${key}`);
+    const asset = entry.load();
+    assert.equal(`${asset.id}@${asset.version}`, key, "registry self-healing must not hide stale declarations");
+    if (asset.id !== "novel.director.book_opening_agent") {
+      const sample = readCreationFlowTemplate(key);
+      assert.ok(sample, `missing workbench sample for ${key}`);
+      assert.equal(sample.version, asset.version);
+      assert.ok(sample.messages.every(message => message.content.trim()));
+    }
+  }
+});
+
+test("reference extraction follows each explicit closeness choice", () => {
+  const {shortStoryReferenceExtractPrompt} = require("../dist/prompting/prompts/creation/shortStoryReference.prompts");
+  const input = {idea: "全新短篇", goal: "学习参考写法", conclusions: []};
+  for (const closenessMode of ["structure_only", "same_genre_skeleton"]) {
+    const messages = shortStoryReferenceExtractPrompt.render({...input, closenessMode});
+    assert.equal(JSON.parse(messages[1].content).closenessMode, closenessMode);
+    assert.match(messages[0].content, closenessMode === "structure_only" ? /不得要求保持原书题材赛道/ : /保留原书的题材赛道/);
+  }
 });
 
 test("short story prompt contract targets completed Chinese web fiction instead of literary miniatures", () => {

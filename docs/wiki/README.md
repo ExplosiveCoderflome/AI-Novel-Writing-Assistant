@@ -24,6 +24,7 @@ Wiki 不记录单次提交改了什么，也不替代 release notes。它只记�
 - [界面语言与创作内容边界](./architecture/i18n-boundaries.md)
 - [API 访问令牌边界](./architecture/access-token-boundary.md)
 - [独立大纲工作台边界](./architecture/outline-workbench.md)
+- [Agent 入口归属与收口规则](./architecture/agent-entrypoints-ownership.md)
 
 ### Workflows
 
@@ -47,6 +48,7 @@ Wiki 不记录单次提交改了什么，也不替代 release notes。它只记�
 - [拆书工作流](./workflows/book-analysis-workflow.md)
 - [图片生成确认与统一运行时](./workflows/image-generation-confirmation-runtime.md)
 - [Creative Hub 边界](./workflows/creative-hub-boundary.md)
+- [V2 导演对话式开书向导](./workflows/director-v2-book-opening-agent.md)
 
 ### Prompts
 

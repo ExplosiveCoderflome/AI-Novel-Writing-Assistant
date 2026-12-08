@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { canRecoverFailedGeneration } from "../../domain/control";
 
 export const ACTIVE_DIRECTOR_RUN_STATUSES = ["queued", "running", "waiting_gate", "paused"] as const;
 export const STALE_DIRECTOR_EPOCH_FAILURE_REASON = "该创作属于旧导演代次，已自动结束。";
@@ -41,6 +42,31 @@ export async function findActiveRunIdForEpoch(
   });
   const match = rows.find((row) => readContractExecutionEpoch(row.run.contractJson) === epoch);
   return match?.runId ?? null;
+}
+
+export async function hasCurrentRecoverableFailedRun(
+  db: Pick<Prisma.TransactionClient, "directorNextRun">,
+  novelId: string,
+  expectedEpoch: number,
+): Promise<boolean> {
+  // Older failed runs are history once another run is the current one.
+  const latest = await db.directorNextRun.findFirst({
+    where: {novelId},
+    orderBy: {createdAt: "desc"},
+    select: {
+      contractJson: true,
+      control: {select: {status: true, failureReason: true}},
+      events: {
+        where: {type: {in: ["stop_signal", "stop_signal_cleared"]}},
+        orderBy: {seq: "desc"}, take: 1,
+        select: {type: true, payloadJson: true},
+      },
+    },
+  });
+  if (latest?.control?.status !== "failed" || readContractExecutionEpoch(latest.contractJson) !== expectedEpoch) return false;
+  const signal = latest.events[0];
+  return signal?.type === "stop_signal" &&
+    canRecoverFailedGeneration({status: "failed", failureReason: latest.control.failureReason}, JSON.parse(signal.payloadJson));
 }
 
 export async function retireStaleEpochActiveRuns(

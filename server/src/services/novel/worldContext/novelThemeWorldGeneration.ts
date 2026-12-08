@@ -5,6 +5,7 @@ import { resolveModel } from "../../../llm/modelRouter";
 import { StructuredOutputError } from "../../../llm/structuredOutput";
 import { AppError } from "../../../middleware/errorHandler";
 import { currentModelRequestBudget } from "../../../platform/llm/retries";
+import { describeProviderDefaultTruncation } from "../../../platform/llm/diagnostics/structuredEvidence";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import type { PromptExecutionOptions } from "../../../prompting/core/promptTypes";
 import type { NovelThemeWorldGenerationPromptInput } from "../../../prompting/prompts/world/world.promptTypes";
@@ -78,7 +79,8 @@ export function runNovelThemeWorldGeneration(
         const model = target?.model ?? options.model;
         const modelLabel = model ? `模型「${model}」` : "模型";
         const requestLimit = response?.maxTokens ?? requestedMaxTokens;
-        const limit = `本次实际申请上限为 ${requestLimit.toLocaleString("zh-CN")} Token。`;
+        const providerSetsLimit = response?.budgetTrace?.source === "provider";
+        const limit = providerSetsLimit ? "本次使用服务商默认上限。" : `本次实际申请上限为 ${requestLimit.toLocaleString("zh-CN")} Token。`;
         if (rateLimited) {
           // A reservation-based 429 cannot clear by retrying the same allowance.
           throw new NovelThemeWorldGenerationError(
@@ -108,6 +110,8 @@ export function runNovelThemeWorldGeneration(
             error,
           );
         }
+        const providerMessage = describeProviderDefaultTruncation(response);
+        if (providerMessage) throw new NovelThemeWorldGenerationError(providerMessage, 502, error, "/settings/model-routes");
         const reason = error.category === "reasoning_budget_exhausted"
           ? "用完输出额度仍未返回世界设定" : "在世界设定完整返回前耗尽了输出额度";
         const routeLimited = response?.maxTokens === worldRouteLimit(response?.budgetTrace?.routeMaxTokens);

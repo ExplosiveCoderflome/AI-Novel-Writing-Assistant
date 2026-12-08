@@ -18,7 +18,7 @@ function OutputBudget({ trace }: { trace: LlmOutputBudgetTrace }) {
   ] as const;
   return <details className="space-y-2">
     <summary className="cursor-pointer">
-      {t("completion.budget")} {trace.finalMaxTokens == null ? t("completion.endpointDecides") : t("completion.budgetSummary", { count: trace.finalMaxTokens, tokens: formatNumber(trace.finalMaxTokens), source: t(`completion.sources.${trace.source}`) })}
+      {t("completion.budget")} {trace.finalMaxTokens == null ? t(`completion.sources.${trace.source}`) : t("completion.budgetSummary", { count: trace.finalMaxTokens, tokens: formatNumber(trace.finalMaxTokens), source: t(`completion.sources.${trace.source}`) })}
     </summary>
     <dl className="grid grid-cols-2 gap-1 text-muted-foreground">
       {fields.map(([field, amount]) => amount == null ? null : <div key={field} className="contents">

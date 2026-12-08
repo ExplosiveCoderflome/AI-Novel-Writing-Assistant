@@ -2,6 +2,7 @@ import { DirectorTaskStateWriter } from "../state";
 import type { DirectorConfirmRequest } from "@ai-novel/shared/types/novelDirector";
 import { buildNovelEditResumeTarget } from "../../workflow/novelWorkflow.shared";
 import { getChapterTitleDiversityIssue } from "../../volume/chapterTitleDiversity";
+import { resolveNovelWritingLanguage } from "../../../../prompting/execution/writingLanguage";
 import { resolveVolumeChapterBeatKey } from "../../volume/volumeGenerationHelpers";
 import type { NovelVolumeService } from "../../volume/NovelVolumeService";
 import type { NovelWorkflowService } from "../../workflow/NovelWorkflowService";
@@ -125,6 +126,7 @@ export async function repairDirectorChapterTitles(input: {
       provider: input.request.provider,
       model: input.request.model,
       temperature: input.request.temperature,
+      writingLanguage: input.request.writingLanguage,
       scope: "chapter_list",
       generationMode: "single_beat",
       targetBeatKey: beat.key,
@@ -153,8 +155,14 @@ export async function repairDirectorChapterTitles(input: {
     throw new Error("AI 已返回新的章节标题结果，但保存后的当前卷丢失，无法完成修复。");
   }
 
+  const writingLanguage = await resolveNovelWritingLanguage({
+    novelId: input.novelId,
+    taskId: input.taskId,
+    writingLanguage: input.request.writingLanguage,
+  });
   const titleDiversityIssue = getChapterTitleDiversityIssue(
     repairedVolume.chapters.map((chapter) => chapter.title),
+    writingLanguage,
   );
   const pausedSession = buildDirectorSessionState({
     runMode: input.request.runMode,

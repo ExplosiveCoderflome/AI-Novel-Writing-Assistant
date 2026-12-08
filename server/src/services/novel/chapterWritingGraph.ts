@@ -6,6 +6,7 @@ import type {
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { TaskType } from "../../llm/modelRouter";
 import { createContextBlock } from "../../prompting/core/contextBudget";
+import type { PromptStreamModelSummary } from "../../prompting/core/promptTypes";
 import { runTextPrompt, streamTextPrompt } from "../../prompting/core/promptRunner";
 import { resolvePromptContextBlocksForAsset } from "../../prompting/context/promptContextResolution";
 import {
@@ -18,21 +19,33 @@ import { NovelContinuationService } from "./NovelContinuationService";
 import { assertChapterContentNotEmpty } from "./runtime/chapterEmptyContentError";
 import { prisma } from "../../db/prisma";
 import { resolveModel } from "../../llm/modelRouter";
+import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import type { WritingPlatformSnapshot } from "@ai-novel/shared/types/writingPlatform";
+import { formatActiveSteeringDirectivesForPrompt, readBookSteeringDirectives } from "./steering/bookSteeringDirectives";
 import { toText } from "./novelP0Utils";
 import { buildContinuationBudget, type ContinuationBudget } from "./runtime/writing";
 
 async function loadWritingPlatformBlock(novelId: string) {
-  const novel = await prisma.novel.findUnique({
-    where: { id: novelId },
-    select: { writingPlatformSnapshotJson: true },
-  });
+  const [novel, directives] = await Promise.all([
+    prisma.novel.findUnique({
+      where: { id: novelId },
+      select: { writingPlatformSnapshotJson: true, writingLanguage: true },
+    }),
+    readBookSteeringDirectives(novelId),
+  ]);
   let content = "沿用通用中文商业网文写法，保持情节推进、人物主动、因果清晰和章节回报。";
   if (novel?.writingPlatformSnapshotJson) {
     try {
       const snapshot = JSON.parse(novel.writingPlatformSnapshotJson) as WritingPlatformSnapshot;
       content = `${snapshot.label}（配置版本 ${snapshot.profileVersion}）：${snapshot.guidance.drafting}`;
     } catch { /* 旧数据继续使用通用合同。 */ }
+  }
+  const steeringBlock = formatActiveSteeringDirectivesForPrompt(
+    directives,
+    novel ? normalizeWritingLanguage(novel.writingLanguage) : undefined,
+  );
+  if (steeringBlock) {
+    content = `${content}\n\n${steeringBlock}`;
   }
   return createContextBlock({ id: "writing_platform", group: "writing_platform", priority: 105, required: true, content });
 }
@@ -94,15 +107,75 @@ function countChapterCharacters(content: string): number {
   return content.replace(/\s+/g, "").trim().length;
 }
 
-function isOutputTruncated(chunk: BaseMessageChunk): boolean {
+function readTruncationFinishReason(chunk: BaseMessageChunk): string | null {
   const metadata = chunk.response_metadata as Record<string, unknown> | undefined;
   const additional = chunk.additional_kwargs as Record<string, unknown> | undefined;
   const finishReason = metadata?.finish_reason ?? metadata?.stop_reason ?? additional?.finish_reason;
-  return finishReason === "length" || finishReason === "max_tokens";
+  return finishReason === "length" || finishReason === "max_tokens" ? finishReason : null;
 }
 
-function outputTruncatedError(): Error {
-  return new Error("章节正文达到模型输出上限后被截断，未保存不完整草稿。请提高 Writer 输出预算后重试。");
+function formatBudgetSourceLabel(
+  source: NonNullable<PromptStreamModelSummary["budgetTrace"]>["source"] | undefined,
+  stage: "writer_draft" | "writer_extend",
+): string {
+  switch (source) {
+    case "route":
+      return "模型路由上限";
+    case "endpoint":
+      return "模型兼容性输出上限";
+    case "frozen":
+      return "当前任务已锁定预算";
+    case "task":
+      return stage === "writer_extend" ? "单次续写预算" : "本次请求上限";
+    case "automatic":
+      return "系统默认上限";
+    case "provider":
+      return "服务商默认上限";
+    case "structured":
+      return "结构化输出上限";
+    default:
+      return "输出上限";
+  }
+}
+
+function buildTruncationRecoveryHint(
+  source: NonNullable<PromptStreamModelSummary["budgetTrace"]>["source"] | undefined,
+): string {
+  switch (source) {
+    case "provider":
+      return "本次使用服务商默认上限。可在「设置 → 模型路由管理」关闭此选项并调高章节正文写作的输出上限，或更换模型后重试。";
+    case "route":
+      return "请在「设置 → 模型路由管理」调高章节正文写作（writer）的单次最大输出 Tokens（或留空使用默认值）后重试。";
+    case "endpoint":
+      return "请在「设置 → 模型与厂商 → 模型兼容性」调高该模型的输出上限（Token）后重试。";
+    case "frozen":
+      return "请在「设置 → 模型路由管理」调高章节正文写作（writer）的输出上限后重新发起写作。";
+    case "task":
+      return "请检查「设置 → 模型路由管理」中的写作输出上限；若使用推理型模型，建议关闭深度思考或换用非推理写作模型后重试。";
+    default:
+      return "可能是上游模型/中转站自身输出上限偏低，或推理型模型思考消耗了额度；请检查模型兼容性上限、关闭深度思考，或在「设置 → 模型路由管理」调高写作输出上限后重试。";
+  }
+}
+
+function outputTruncatedError(options?: {
+  resolvedModel?: PromptStreamModelSummary;
+  stage?: "writer_draft" | "writer_extend";
+}): Error {
+  const stage = options?.stage ?? "writer_draft";
+  const resolved = options?.resolvedModel;
+  const effectiveMaxTokens = resolved?.budgetTrace?.finalMaxTokens ?? resolved?.maxTokens;
+  const source = resolved?.budgetTrace?.source;
+  const modelLabel = resolved?.model
+    ? (resolved.provider ? `${resolved.provider}/${resolved.model}` : resolved.model)
+    : undefined;
+  const details: string[] = [];
+  if (modelLabel) details.push(`当前模型：${modelLabel}`);
+  if (typeof effectiveMaxTokens === "number" && effectiveMaxTokens > 0) {
+    details.push(`本次上限：${effectiveMaxTokens} Token（来源：${formatBudgetSourceLabel(source, stage)}）`);
+  }
+  const detailText = details.length > 0 ? `（${details.join("，")}）` : "";
+  const hint = buildTruncationRecoveryHint(source);
+  return new Error(`章节正文达到模型输出上限后被截断，未保存不完整草稿${detailText}。${hint}`);
 }
 
 function buildLengthInstruction(targetWordCount?: number | null): {
@@ -286,7 +359,19 @@ export class ChapterWritingGraph {
       });
       let continuation = "";
       for await (const chunk of streamed.stream) {
-        if (isOutputTruncated(chunk as BaseMessageChunk)) throw outputTruncatedError();
+        const finishReason = readTruncationFinishReason(chunk as BaseMessageChunk);
+        if (finishReason) {
+          this.deps.logWarn("Chapter continuation output truncated", {
+            chapterOrder: input.chapter.order,
+            stage: "writer_extend",
+            finishReason,
+            provider: streamed.resolvedModel?.provider,
+            model: streamed.resolvedModel?.model,
+            maxTokens: streamed.resolvedModel?.budgetTrace?.finalMaxTokens ?? streamed.resolvedModel?.maxTokens,
+            budgetSource: streamed.resolvedModel?.budgetTrace?.source,
+          });
+          throw outputTruncatedError({ resolvedModel: streamed.resolvedModel, stage: "writer_extend" });
+        }
         continuation += toText(chunk.content);
         input.onDraftProgress(`${input.content.trim()}\n\n${continuation}`, "writing");
       }
@@ -393,10 +478,24 @@ export class ChapterWritingGraph {
       return null;
     });
 
+    const logWarn = this.deps.logWarn;
+    const chapterOrder = input.chapter.order;
     const guardedStream = (async function* () {
       for await (const chunk of streamed.stream) {
         yield chunk;
-        if (isOutputTruncated(chunk as BaseMessageChunk)) throw outputTruncatedError();
+        const finishReason = readTruncationFinishReason(chunk as BaseMessageChunk);
+        if (finishReason) {
+          logWarn("Chapter initial draft output truncated", {
+            chapterOrder,
+            stage: "writer_draft",
+            finishReason,
+            provider: streamed.resolvedModel?.provider,
+            model: streamed.resolvedModel?.model,
+            maxTokens: streamed.resolvedModel?.budgetTrace?.finalMaxTokens ?? streamed.resolvedModel?.maxTokens,
+            budgetSource: streamed.resolvedModel?.budgetTrace?.source,
+          });
+          throw outputTruncatedError({ resolvedModel: streamed.resolvedModel, stage: "writer_draft" });
+        }
       }
     })();
 

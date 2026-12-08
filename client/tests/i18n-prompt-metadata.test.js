@@ -6,7 +6,7 @@ import {createRequire} from "node:module";
 import {fileURLToPath,pathToFileURL} from "node:url";
 
 test("current director catalog labels preserve their Chinese meaning and expose matching English metadata", async () => {
-  const {getPromptCatalogShortDescription, getPromptCatalogDescription, getPromptCatalogPresentation, promptMetadataResources} = await import("@ai-novel/shared/promptUi");
+  const {getPromptCatalogShortDescription, getPromptCatalogDescription, getPromptCatalogPresentation, getPromptContextReferencePresentation, promptMetadataResources} = await import("@ai-novel/shared/promptUi");
   for (const [id, zh, en] of [
     ["novel.director.candidates", "开书方案展开", "Develop book proposals"],
     ["novel.director.direction_pair", "开书方向构思", "Explore book directions"],
@@ -19,6 +19,11 @@ test("current director catalog labels preserve their Chinese meaning and expose 
     assert.equal(promptMetadataResources.en[key], en);
   }
   assert.match(getPromptCatalogDescription("novel.director.candidates"), /两条已定方向/);
+  const carryover = getPromptContextReferencePresentation({promptId:"novel.chapter.writer",group:"adaptation_carryover"});
+  assert.equal(carryover.labelUiMessage.key,"promptMetadata:reference.context.adaptation_carryover");
+  const key = carryover.labelUiMessage.key.split(":")[1];
+  assert.equal(promptMetadataResources["zh-CN"][key],"参考创作承接");
+  assert.equal(promptMetadataResources.en[key],"Reference writing plan");
 });
 
 test("catalog, cached slot sections and live titles translate while saved values and injected copy stay unchanged",async()=>{

@@ -1,0 +1,380 @@
+import { useEffect, useState } from "react";
+import { ArrowRight, BookOpenText, CheckCircle2, Loader2, Sparkles } from "lucide-react";
+import { Link } from "react-router-dom";
+import type {
+  BookOpeningBrief,
+  BookOpeningRunMode,
+  BookOpeningWorldMode,
+  LaunchBookOpeningInput,
+} from "@ai-novel/shared/types/director/bookOpeningAgent";
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
+import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT } from "@ai-novel/shared/types/novelDirector";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+
+const CHAPTER_PRESETS = [DIRECTOR_MIN_TARGET_CHAPTER_COUNT, 30, 60, 80, 120] as const;
+
+export function buildShortStoryCreationHref(brief: BookOpeningBrief, title: string, authorNotes = ""): string {
+  const idea = [title, brief.logline, brief.positioning, brief.sellingPoint, brief.coreConflict,
+    brief.protagonistPath, brief.endingDirection, brief.referenceCarryoverSummary, authorNotes].filter(Boolean).join("\n").slice(0, 12000);
+  const params = new URLSearchParams({form: "short_story", idea, writingLanguage: brief.writingLanguage});
+  if (brief.referenceBookAnalysisId) {
+    params.set("bookAnalysisId", brief.referenceBookAnalysisId);
+    if (brief.referenceClosenessMode) params.set("referenceClosenessMode", brief.referenceClosenessMode);
+  }
+  return `/create?${params}`;
+}
+
+interface BookOpeningBriefPanelProps {
+  brief: BookOpeningBrief | null;
+  hasConversation?: boolean;
+  otherSession?: { sessionId: string; title: string };
+  authorNotes?: string;
+  readyToLaunch: boolean;
+  missingNotes: string[];
+  launchedNovelId: string | null;
+  launchedTitle: string | null;
+  isBusy: boolean;
+  isLaunching: boolean;
+  onLaunch: (overrides: LaunchBookOpeningInput) => void;
+}
+
+export function BookOpeningBriefPanel({
+  brief,
+  hasConversation = false,
+  otherSession,
+  authorNotes,
+  readyToLaunch,
+  missingNotes,
+  launchedNovelId,
+  launchedTitle,
+  isBusy,
+  isLaunching,
+  onLaunch,
+}: BookOpeningBriefPanelProps) {
+  useUiTranslation("directorNext");
+  const [titleOverride, setTitleOverride] = useState("");
+  const [chapterCount, setChapterCount] = useState<number>(80);
+  const [writingLanguage, setWritingLanguage] = useState<WritingLanguage>("zh-CN");
+  const [worldSetupMode, setWorldSetupMode] = useState<BookOpeningWorldMode>("auto_generate");
+  const [runMode, setRunMode] = useState<BookOpeningRunMode>("stage_review");
+
+  useEffect(() => {
+    if (!brief) return;
+    setTitleOverride(brief.workingTitle);
+    setChapterCount(brief.estimatedChapterCount ?? 80);
+    setWritingLanguage(brief.writingLanguage);
+    setWorldSetupMode(brief.worldSetupMode);
+    setRunMode(brief.runMode);
+  }, [
+    brief?.workingTitle,
+    brief?.estimatedChapterCount,
+    brief?.writingLanguage,
+    brief?.worldSetupMode,
+    brief?.runMode,
+  ]);
+
+  const effectiveTitle = (titleOverride || brief?.workingTitle || "").trim();
+  const isShortStory = brief?.narrativeForm === "short_story";
+  const canLaunch = Boolean(brief && effectiveTitle && brief.logline.trim()) && !isBusy && !isLaunching;
+
+  if (!brief) {
+    return (
+      <aside className="flex h-full flex-col justify-between bg-muted/20 p-5 lg:border-l lg:border-border/60">
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <BookOpenText className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{uiI18n.t("bookOpeningBriefTitle", { ns: "directorNext" })}</span>
+          </div>
+          <p className="text-sm leading-6 text-muted-foreground">
+            {uiI18n.t(hasConversation
+              ? otherSession ? "bookOpeningBriefOtherSession" : "bookOpeningBriefPending"
+              : "bookOpeningBriefEmpty", { ns: "directorNext" })}
+          </p>
+          {hasConversation && otherSession ? (
+            <Link className="text-sm text-primary underline underline-offset-4" to={`/novels/opening-chat?sessionId=${encodeURIComponent(otherSession.sessionId)}`}>
+              {uiI18n.t("bookOpeningViewOtherSession", { ns: "directorNext", title: otherSession.title })}
+            </Link>
+          ) : null}
+        </div>
+        <div className="mt-6 border-t border-border/50 pt-4 text-xs leading-5 text-muted-foreground">
+          {uiI18n.t("bookOpeningBriefEmptyFooter", { ns: "directorNext" })}
+        </div>
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="flex h-full min-h-0 flex-col bg-muted/20 lg:border-l lg:border-border/60">
+      <div className="flex items-center justify-between gap-2 border-b border-border/50 px-5 py-3.5">
+        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+          <BookOpenText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <span>{uiI18n.t("bookOpeningBriefTitle", { ns: "directorNext" })}</span>
+        </div>
+        {launchedNovelId ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+            <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+            {uiI18n.t("bookOpeningStatusLaunched", { ns: "directorNext" })}
+          </span>
+        ) : readyToLaunch ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            {uiI18n.t("bookOpeningStatusReady", { ns: "directorNext" })}
+          </span>
+        ) : (
+          <span className="text-[11px] text-muted-foreground">
+            {uiI18n.t("bookOpeningStatusDrafting", { ns: "directorNext" })}
+          </span>
+        )}
+      </div>
+
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-muted-foreground">
+            {uiI18n.t("bookOpeningFieldTitle", { ns: "directorNext" })}
+          </label>
+          <Input
+            value={titleOverride}
+            onChange={event => setTitleOverride(event.target.value)}
+            disabled={Boolean(launchedNovelId) || isLaunching}
+            placeholder={uiI18n.t("bookOpeningFieldTitlePlaceholder", { ns: "directorNext" })}
+            className="h-9 bg-background text-sm font-medium"
+          />
+          {brief.alternateTitles.length > 0 && !launchedNovelId ? (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {brief.alternateTitles.map(option => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => setTitleOverride(option)}
+                  className="rounded-md bg-background/80 px-2 py-0.5 text-xs text-muted-foreground transition hover:bg-background hover:text-foreground"
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        {(brief.genreName || brief.primaryStoryModeName || brief.toneKeywords.length > 0) ? (
+          <div className="flex flex-wrap gap-1.5">
+            {brief.genreName ? (
+              <span className="rounded-md bg-background/85 px-2 py-0.5 text-xs font-medium text-foreground">
+                {brief.genreName}
+              </span>
+            ) : null}
+            {brief.primaryStoryModeName ? (
+              <span className="rounded-md bg-background/85 px-2 py-0.5 text-xs text-foreground">
+                {brief.primaryStoryModeName}
+              </span>
+            ) : null}
+            {brief.toneKeywords.map(tag => (
+              <span
+                key={tag}
+                className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        ) : null}
+
+        <div className="space-y-3.5 border-t border-border/50 pt-4">
+          {brief.referenceBookTitle ? (
+            <div className="space-y-1.5 rounded-lg bg-primary/[0.06] px-3 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="text-[11px] font-medium text-primary">
+                  {uiI18n.t("bookOpeningFieldReferenceBook", { ns: "directorNext" })}
+                </span>
+                {brief.referenceClosenessMode ? (
+                  <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium text-primary">
+                    {uiI18n.t(`bookOpeningRefCloseness_${brief.referenceClosenessMode}`, { ns: "directorNext" })}
+                  </span>
+                ) : null}
+              </div>
+              <div className="text-xs font-medium text-foreground">《{brief.referenceBookTitle}》</div>
+              {brief.referenceCarryoverSummary ? (
+                <div className="text-xs leading-5 text-muted-foreground">{brief.referenceCarryoverSummary}</div>
+              ) : null}
+            </div>
+          ) : null}
+          {brief.logline ? (
+            <BriefRow label={uiI18n.t("bookOpeningFieldLogline", { ns: "directorNext" })} value={brief.logline} />
+          ) : null}
+          {brief.sellingPoint ? (
+            <BriefRow label={uiI18n.t("bookOpeningFieldSellingPoint", { ns: "directorNext" })} value={brief.sellingPoint} />
+          ) : null}
+          {brief.coreConflict ? (
+            <BriefRow label={uiI18n.t("bookOpeningFieldCoreConflict", { ns: "directorNext" })} value={brief.coreConflict} />
+          ) : null}
+          {brief.protagonistPath ? (
+            <BriefRow label={uiI18n.t("bookOpeningFieldProtagonist", { ns: "directorNext" })} value={brief.protagonistPath} />
+          ) : null}
+          {brief.hookStrategy ? (
+            <BriefRow label={uiI18n.t("bookOpeningFieldHook", { ns: "directorNext" })} value={brief.hookStrategy} />
+          ) : null}
+          {!isShortStory && brief.first30ChapterPromise ? (
+            <BriefRow label={uiI18n.t("bookOpeningFieldPromise", { ns: "directorNext" })} value={brief.first30ChapterPromise} />
+          ) : null}
+        </div>
+
+        {!launchedNovelId && !isShortStory ? (
+          <div className="space-y-3.5 border-t border-border/50 pt-4">
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-muted-foreground">
+                {uiI18n.t("bookOpeningFieldChapters", { ns: "directorNext" })}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {CHAPTER_PRESETS.map(count => (
+                  <button
+                    key={count}
+                    type="button"
+                    onClick={() => setChapterCount(count)}
+                    className={chapterCount === count
+                      ? "rounded-md border border-primary bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                      : "rounded-md bg-background/80 px-2.5 py-1 text-xs text-muted-foreground transition hover:bg-background hover:text-foreground"}
+                  >
+                    {uiI18n.t("bookOpeningChapterPreset", { ns: "directorNext", count })}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-muted-foreground">
+                {uiI18n.t("bookOpeningFieldRunMode", { ns: "directorNext" })}
+              </div>
+              <div className="grid gap-1.5">
+                {(["stage_review", "auto_to_execution", "full_book_autopilot"] as const).map(mode => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setRunMode(mode)}
+                    className={runMode === mode
+                      ? "rounded-md border border-primary bg-primary/5 px-3 py-2 text-left text-xs"
+                      : "rounded-md bg-background/70 px-3 py-2 text-left text-xs transition hover:bg-background"}
+                  >
+                    <div className="font-medium text-foreground">
+                      {uiI18n.t(`bookOpeningRunMode_${mode}`, { ns: "directorNext" })}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-muted-foreground">
+                      {uiI18n.t(`bookOpeningRunModeDesc_${mode}`, { ns: "directorNext" })}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1 text-xs">
+                <span className="text-muted-foreground">
+                  {uiI18n.t("bookOpeningFieldLanguage", { ns: "directorNext" })}
+                </span>
+                <select
+                  value={writingLanguage}
+                  onChange={event => setWritingLanguage(event.target.value as WritingLanguage)}
+                  className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                >
+                  <option value="zh-CN">{uiI18n.t("bookOpeningLangZh", { ns: "directorNext" })}</option>
+                  <option value="en">{uiI18n.t("bookOpeningLangEn", { ns: "directorNext" })}</option>
+                </select>
+              </label>
+
+              <label className="space-y-1 text-xs">
+                <span className="text-muted-foreground">
+                  {uiI18n.t("bookOpeningFieldWorld", { ns: "directorNext" })}
+                </span>
+                <select
+                  value={worldSetupMode}
+                  onChange={event => setWorldSetupMode(event.target.value as BookOpeningWorldMode)}
+                  className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                >
+                  <option value="auto_generate">{uiI18n.t("bookOpeningWorldAuto", { ns: "directorNext" })}</option>
+                  <option value="skip">{uiI18n.t("bookOpeningWorldSkip", { ns: "directorNext" })}</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        ) : null}
+
+        {!launchedNovelId && !readyToLaunch && missingNotes.length > 0 ? (
+          <div className="border-t border-border/50 pt-3">
+            <div className="text-xs font-medium text-muted-foreground">
+              {uiI18n.t("bookOpeningCanRefineMore", { ns: "directorNext" })}
+            </div>
+            <ul className="mt-1.5 space-y-1 text-xs leading-5 text-muted-foreground">
+              {missingNotes.map(note => (
+                <li key={note}>· {note}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="border-t border-border/60 bg-background/70 px-5 py-4">
+        {launchedNovelId ? (
+          <Button asChild className="w-full" size="default">
+            <Link to={`/lab/director/${encodeURIComponent(launchedNovelId)}`}>
+              {uiI18n.t("bookOpeningEnterDirector", {
+                ns: "directorNext",
+                title: launchedTitle || effectiveTitle,
+              })}
+              <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
+            </Link>
+          </Button>
+        ) : isShortStory ? (
+          <div className="space-y-2">
+            <Button asChild className="w-full">
+              <Link to={buildShortStoryCreationHref(brief, effectiveTitle, authorNotes)} aria-disabled={isBusy}
+                onClick={event => { if (isBusy) event.preventDefault(); }}>
+                {uiI18n.t("bookOpeningShortStoryCta", { ns: "directorNext" })}
+                <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
+              </Link>
+            </Button>
+            <p className="text-[11px] leading-4 text-muted-foreground">{uiI18n.t("bookOpeningShortStoryFootnote", { ns: "directorNext" })}</p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <Button
+              type="button"
+              className="w-full"
+              disabled={!canLaunch}
+              onClick={() => onLaunch({
+                workingTitle: effectiveTitle,
+                estimatedChapterCount: chapterCount,
+                writingLanguage,
+                worldSetupMode,
+                runMode,
+              })}
+            >
+              {isLaunching ? (
+                <>
+                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />
+                  {uiI18n.t("bookOpeningLaunching", { ns: "directorNext" })}
+                </>
+              ) : (
+                <>
+                  {uiI18n.t("bookOpeningLaunchCta", { ns: "directorNext" })}
+                  <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
+                </>
+              )}
+            </Button>
+            <p className="text-[11px] leading-4 text-muted-foreground">
+              {uiI18n.t("bookOpeningLaunchFootnote", { ns: "directorNext" })}
+            </p>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function BriefRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="space-y-1">
+      <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
+      <div className="text-xs leading-5 text-foreground">{value}</div>
+    </div>
+  );
+}

@@ -55,6 +55,15 @@ export interface ChapterHeavyRepairPromptRequest {
 
 export type PreparedChapterRepairExecution =
   | {
+      kind: "no_change";
+      noChange: true;
+      content: string;
+      reason: string;
+      issues: ReviewIssue[];
+      finalRepairMode: PatchRepairMode;
+      modeHint: string;
+    }
+  | {
       kind: "patched";
       content: string;
       issues: ReviewIssue[];
@@ -73,6 +82,8 @@ export type PreparedChapterRepairExecution =
 
 export interface ExecutedChapterRepair {
   content: string;
+  noChange?: boolean;
+  noChangeReason?: string;
   finalRepairMode: PatchRepairMode;
   rewriteGuard?: StyleRewriteGuard;
   styleRewriteBaseline?: StyleRewriteBaseline;
@@ -221,6 +232,17 @@ export async function prepareChapterRepairExecution(
       repairMode: activeRepairMode,
       modeHint,
     });
+    if (patched.noChange) {
+      return {
+        kind: "no_change",
+        noChange: true,
+        content: patched.content,
+        reason: patched.noChangeReason ?? patched.plan.summary,
+        issues,
+        finalRepairMode: activeRepairMode,
+        modeHint,
+      };
+    }
     return {
       kind: "patched",
       content: patched.content,
@@ -284,6 +306,14 @@ export async function runChapterRepairText(
   input: PrepareChapterRepairExecutionInput,
 ): Promise<ExecutedChapterRepair> {
   const prepared = await prepareChapterRepairExecution(input);
+  if (prepared.kind === "no_change") {
+    return {
+      content: prepared.content,
+      finalRepairMode: prepared.finalRepairMode,
+      noChange: true,
+      noChangeReason: prepared.reason,
+    };
+  }
   if (prepared.kind === "patched") {
     return {
       content: prepared.content,

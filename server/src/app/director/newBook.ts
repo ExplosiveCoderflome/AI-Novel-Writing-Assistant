@@ -1,5 +1,13 @@
 import type {DirectorConfirmRequest} from "@ai-novel/shared/types/novelDirector";
-import {CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION, serializeCreativeCarryoverContract} from "@ai-novel/shared/types/creativeCarryoverContract";
+import {
+  CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION,
+  matchesCreativeCarryoverSource,
+  parseAdoptedAdaptationCarryoverContract,
+  resolveCreativeCarryoverCloseness,
+  serializeCreativeCarryoverContract,
+  type CreativeCarryoverContract,
+} from "@ai-novel/shared/types/creativeCarryoverContract";
+import type { Novel } from "@prisma/client";
 import {prisma} from "../../db/prisma";
 import {NovelCoreService} from "../../services/novel/NovelCoreService";
 import {getLLMSelectionSettings} from "../../services/settings/LLMSelectionSettingsService";
@@ -7,7 +15,31 @@ import {getDirectorProductionServices} from "./services";
 import {AppError} from "../../middleware/errorHandler";
 import {StyleBindingService} from "../../services/styleEngine/StyleBindingService";
 import {assertNovelDirectorVersion} from "../../modules/novel/director-routing";
+import {artifactContentHash} from "../../modules/director";
 import {normalizeDirectorTargetChapterCount} from "../../services/novel/director/runtime/novelDirectorHelpers";
+import {novelReferenceService} from "../../services/novel/NovelReferenceService";
+import { referenceStyleBindingService } from "../../services/novel/director/reference";
+
+async function backfillOpeningCarryover(novel: Novel, contract: CreativeCarryoverContract): Promise<Novel> {
+  return prisma.$transaction(async (tx) => {
+    // Use the same novel row lock as run creation before checking for an existing snapshot.
+    const lock = await tx.novel.updateMany({
+      where: { id: novel.id, creativeCarryoverContractJson: null, referenceBookAnalysisId: contract.bookAnalysisId,
+        writingMode: { not: "continuation" } },
+      data: { directorEpoch: { increment: 0 } },
+    });
+    if (lock.count === 0) return tx.novel.findUniqueOrThrow({ where: { id: novel.id } });
+    const run = await tx.directorNextRun.findFirst({ where: { novelId: novel.id }, select: { id: true } });
+    if (run) return novel;
+    return tx.novel.update({
+      where: { id: novel.id },
+      data: {
+        creativeCarryoverContractJson: serializeCreativeCarryoverContract(contract),
+        creativeCarryoverContractSchemaVersion: CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION,
+      },
+    });
+  });
+}
 
 /** New-book handoff is an entry adapter; it creates no legacy director task. */
 export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourceTaskId: string, source: "creation_studio" | "original_opening" = "creation_studio") {
@@ -16,14 +48,24 @@ export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourc
   if (!provider || !model) throw new AppError("请先选择可用于创作的模型，再确认开书方向。",400);
   const confirmation = source === "creation_studio" ? await prisma.creationStudioConfirmation.findUniqueOrThrow({where:{workflowTaskId:sourceTaskId}}) : null;
   const reservedNovelId = confirmation ? confirmation.novelId ?? `director-book-${confirmation.id}` : `director-opening-book-${sourceTaskId}`;
-  const existing = await prisma.novel.findUnique({where:{id:reservedNovelId}});
+  let existing = await prisma.novel.findUnique({where:{id:reservedNovelId}});
   if (existing?.directorVersion) await assertNovelDirectorVersion(existing.id, "v2", 0);
   // #199: both the request field and the candidate's targetChapterCount can be
   // absent (chapter count left on "AI 推荐" + sparse candidate payload), while
   // the v2 run contract requires a concrete count. Normalize through the same
   // shared fallback the legacy pipeline uses (default 80, clamped to range).
   const chapterCount = normalizeDirectorTargetChapterCount(input.estimatedChapterCount ?? input.candidate.targetChapterCount);
-  const adoptedCarryover = input.creativeCarryoverContract?.adopted === true ? input.creativeCarryoverContract : null;
+  const requestedCarryover = input.creativeCarryoverContract?.adopted === true ? input.creativeCarryoverContract : null;
+  const isOriginalOpening = source === "original_opening"
+    && input.writingMode !== "continuation" && existing?.writingMode !== "continuation";
+  if (existing && isOriginalOpening && existing.creativeCarryoverContractJson === null && requestedCarryover
+    && existing.referenceBookAnalysisId === input.referenceBookAnalysisId
+    && matchesCreativeCarryoverSource(requestedCarryover, "adaptation", existing.referenceBookAnalysisId, input.referenceClosenessMode)) {
+    existing = await backfillOpeningCarryover(existing, requestedCarryover);
+  }
+  const adoptedCarryover = existing && isOriginalOpening
+    ? parseAdoptedAdaptationCarryoverContract(existing.creativeCarryoverContractJson)
+    : requestedCarryover;
   const novel = existing ?? await new NovelCoreService().createNovel({id:reservedNovelId,title:input.title ?? input.candidate.workingTitle,description:input.description ?? input.candidate.logline,
       openingIssuePolicy: input.issuePolicy, writingLanguage: input.writingLanguage,
       bookSellingPoint:input.bookSellingPoint,styleTone:input.styleTone,estimatedChapterCount:chapterCount,
@@ -38,13 +80,39 @@ export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourc
       creativeCarryoverContractSchemaVersion:adoptedCarryover ? CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION : null});
   if (!existing?.directorVersion) await prisma.novel.update({where: {id: novel.id}, data: {directorVersion: "v2"}});
   await new StyleBindingService().ensureNovelDefault(novel.id, input.styleProfileId);
+  const bookAnalysisId = existing ? existing.referenceBookAnalysisId : input.referenceBookAnalysisId;
+  if (bookAnalysisId && !input.styleProfileId && novel.writingMode !== "continuation") {
+    await referenceStyleBindingService.scheduleOrBindForNovel({
+      novelId: novel.id, referenceBookAnalysisId: bookAnalysisId, writingMode: novel.writingMode,
+      closenessMode: adoptedCarryover ? resolveCreativeCarryoverCloseness(adoptedCarryover) : input.referenceClosenessMode,
+      provider, model,
+    });
+  }
   if (confirmation && !confirmation.novelId) await prisma.creationStudioConfirmation.update({where:{workflowTaskId:sourceTaskId},data:{novelId:novel.id}});
   const end = input.autoExecutionPlan?.endOrder ?? (input.runMode === "full_book_autopilot" ? chapterCount : undefined);
   const executionRange = source === "original_opening" && ["full_book_autopilot","auto_to_execution"].includes(input.runMode ?? "") && end
     ? {from:input.autoExecutionPlan?.startOrder ?? 1,to:end} : undefined;
+  const baseStoryInput = source === "original_opening"
+    ? `${input.idea}\n\n已选定的开书方向：\n${JSON.stringify(input.candidate)}`
+    : input.idea;
+  const referenceBlock = await novelReferenceService.buildV2OpeningReferenceBlock({
+    writingMode: input.writingMode,
+    referenceBookAnalysisId: existing && isOriginalOpening
+      ? adoptedCarryover?.bookAnalysisId ?? existing.referenceBookAnalysisId
+      : input.referenceBookAnalysisId,
+    referenceBookAnalysisSections: input.referenceBookAnalysisSections,
+    continuationBookAnalysisId: input.continuationBookAnalysisId,
+    continuationBookAnalysisSections: input.continuationBookAnalysisSections,
+    adoptedCarryover,
+    closenessMode: existing && isOriginalOpening && adoptedCarryover
+      ? resolveCreativeCarryoverCloseness(adoptedCarryover)
+      : input.referenceClosenessMode ?? null,
+  });
+  const storyInput = referenceBlock ? `${baseStoryInput}\n\n${referenceBlock}` : baseStoryInput;
   const result = await getDirectorProductionServices().http.commandService.execute({type:"open_run",novelId:novel.id,driver:source === "original_opening" && input.runMode !== "stage_review" ? "auto" : "assisted",stepIdsInScope:null,
-    idempotencyKey:`${source === "creation_studio" ? "creation-studio" : source}:${sourceTaskId}:director`,launchInput:{storyInput:source === "original_opening" ? `${input.idea}\n\n已选定的开书方向：\n${JSON.stringify(input.candidate)}` : input.idea,estimatedChapterCount:chapterCount,userPreferredVolumeCount:input.userPreferredVolumeCount,
+    idempotencyKey:`${source === "creation_studio" ? "creation-studio" : source}:${sourceTaskId}:director`,launchInput:{storyInput,estimatedChapterCount:chapterCount,userPreferredVolumeCount:input.userPreferredVolumeCount,
       openingIssuePolicy: input.issuePolicy,
+      ...(isOriginalOpening ? {openingCarryoverContractHash: artifactContentHash(novel.creativeCarryoverContractJson)} : {}),
       worldMode:input.worldId ? "reuse" : input.worldSetupMode === "skip" ? "skip" : "generate",targetMode:"opening",provider,model,temperature:input.temperature ?? selection?.temperature,executionRange}});
   return {novel,workflowTaskId:result.runId};
 }

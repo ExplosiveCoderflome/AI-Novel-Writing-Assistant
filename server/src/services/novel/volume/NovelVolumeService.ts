@@ -1,4 +1,5 @@
 import {currentOutlinePlanning, readPreservedChapterFields} from "../../../modules/planning/outline/constraints";
+import { captureWorkspaceReplanBaseline } from "../../../app/director/recovery/workspaceReplan";
 import type {
   StorylineDiff,
   StorylineVersion,
@@ -241,6 +242,7 @@ export class NovelVolumeService {
       syncPayoffLedger?: boolean;
       volumeUpdateReason?: VolumeUpdateReason;
       memoryTelemetry?: VolumeMemoryTelemetry;
+      recoverReplan?: boolean;
     } = {},
   ): Promise<VolumePlanDocument> {
     logMemoryUsage({
@@ -259,6 +261,7 @@ export class NovelVolumeService {
       beatSheetCount: document.beatSheets.length,
     });
     const persistedDocument = await runVolumeWorkspaceTransaction(async (tx) => {
+      if (options.recoverReplan) await captureWorkspaceReplanBaseline(tx, novelId, document);
       const { versionId } = await this.ensureActiveVersionRecord(tx, novelId, document);
       const nextDocument = {
         ...document,
@@ -407,6 +410,7 @@ export class NovelVolumeService {
     const { workspaceInput, syncToChapterExecution } = extractVolumeWorkspaceUpdateInput(input);
     return this.updateVolumesWithOptions(novelId, workspaceInput, {
       syncToChapterExecution,
+      recoverReplan: true,
     });
   }
 
@@ -456,6 +460,7 @@ export class NovelVolumeService {
       syncToChapterExecution?: boolean;
       emitEvent?: boolean;
       memoryTelemetry?: VolumeMemoryTelemetry;
+      recoverReplan?: boolean;
     } = {},
   ): Promise<VolumePlanDocument> {
     const currentDocument = options.memoryTelemetry?.entrypoint === "director_next"
@@ -467,6 +472,7 @@ export class NovelVolumeService {
       syncPayoffLedger: options.syncPayoffLedger
         ?? hasPayoffLedgerRelevantPlanChanges(currentDocument.volumes, mergedDocument.volumes),
       memoryTelemetry: options.memoryTelemetry,
+      recoverReplan: options.recoverReplan,
     });
     if (options.syncToChapterExecution) {
       try {

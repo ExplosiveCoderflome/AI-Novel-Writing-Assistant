@@ -29,6 +29,11 @@ const COST_PER_IMAGE_CENTS: Partial<Record<string, number>> = {
   grok: 10,
 };
 
+function needsImage(panel: { imageData: string | null }): boolean {
+  if (!panel.imageData) return true;
+  try { return JSON.parse(panel.imageData)?.status !== "done"; } catch { return true; }
+}
+
 // ─── Orchestrator ─────────────────────────────────────────────────────────────
 
 export class ComicBatchOrchestrator {
@@ -57,17 +62,7 @@ export class ComicBatchOrchestrator {
     }
 
     // 筛选待生成格子
-    const targetPanels = skipDone
-      ? episode.panels.filter((p) => {
-          if (!p.imageData) return true;
-          try {
-            const d = JSON.parse(p.imageData) as { status?: string };
-            return d.status !== "done";
-          } catch {
-            return true;
-          }
-        })
-      : episode.panels;
+    const targetPanels = skipDone ? episode.panels.filter(needsImage) : episode.panels;
 
     if (targetPanels.length === 0) {
       throw new AppError("所有格子已有图片，无需重新生成。若要重新生成请使用 skipDone=false。", 400);
@@ -187,9 +182,10 @@ export class ComicBatchOrchestrator {
   /**
    * 估算批量生成费用（粗略）。
    */
-  async estimateCost(episodeId: string, provider: string = "openai"): Promise<{
+  async estimateCost(episodeId: string, provider: string = "openai", skipDone = true): Promise<{
     totalPanels: number;
     pendingPanels: number;
+    targetPanels: number;
     estimatedCentsCost: number;
     providerNote: string;
   }> {
@@ -197,19 +193,15 @@ export class ComicBatchOrchestrator {
       where: { episodeId },
       select: { imageData: true },
     });
-    const pending = panels.filter((p) => {
-      if (!p.imageData) return true;
-      try {
-        const d = JSON.parse(p.imageData) as { status?: string };
-        return d.status !== "done";
-      } catch { return true; }
-    });
+    const pending = panels.filter(needsImage);
+    const targetPanels = skipDone ? pending.length : panels.length;
 
     const centsPerImage = COST_PER_IMAGE_CENTS[provider] ?? 4;
     return {
       totalPanels: panels.length,
       pendingPanels: pending.length,
-      estimatedCentsCost: pending.length * centsPerImage,
+      targetPanels,
+      estimatedCentsCost: targetPanels * centsPerImage,
       providerNote: `基于 ${provider} 约 ${centsPerImage} 美分/张估算，实际费用以平台账单为准`,
     };
   }

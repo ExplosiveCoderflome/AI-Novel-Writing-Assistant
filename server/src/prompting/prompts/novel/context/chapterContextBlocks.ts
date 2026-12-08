@@ -577,6 +577,17 @@ export function buildChapterWriterContextBlocks(
         content: toListBlock("Continuation constraints", writeContext.continuationConstraints),
       })
       : null,
+    mode === "full" && writeContext.adaptationCarryoverGuidance
+      ? createContextBlock({
+        id: "adaptation_carryover",
+        group: "adaptation_carryover",
+        reuseScope: "request",
+        priority: 74,
+        required: true,
+        allowSummary: false,
+        content: writeContext.adaptationCarryoverGuidance,
+      })
+      : null,
   ];
   return blocks.filter((block): block is PromptContextBlock => block !== null && block.content.trim().length > 0);
 }

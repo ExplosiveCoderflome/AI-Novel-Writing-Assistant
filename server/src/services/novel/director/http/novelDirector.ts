@@ -1,4 +1,5 @@
 import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
+import { creativeCarryoverClosenessModeSchema, creativeCarryoverContractSchema } from "@ai-novel/shared/types/creativeCarryoverContract";
 import { directorIssuePolicySchema } from "@ai-novel/shared/types/directorIssue";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
@@ -153,6 +154,8 @@ const projectContextSchema = z.object({
     "style_technique",
     "market_highlights",
   ])).min(1).max(8).optional(),
+  creativeCarryoverContract: creativeCarryoverContractSchema.nullable().optional(),
+  referenceClosenessMode: creativeCarryoverClosenessModeSchema.optional(),
 });
 
 const candidatesSchema = projectContextSchema.extend({

@@ -2,6 +2,7 @@ import { implicatesStructuredMode, thinkingControlKwargs } from "./adapter";
 import { HumanMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import { prisma } from "../../db/prisma";
+import { withRequiredLlmOutputLimit } from "../../platform/llm/execution";
 import { createLLMFromResolvedOptions, resolveLLMClientOptions } from "../factory";
 import { detectReasoningField, ReasoningStreamCollector, ThinkTagStreamFilter } from "../reasoning";
 import { buildStructuredResponseFormat, classifyStructuredOutputFailure, type StructuredOutputStrategy } from "../structuredOutput";
@@ -49,9 +50,9 @@ export async function probeModel(input: ModelIdentity, options: { allowNetwork: 
   if (!options.allowNetwork) throw new Error("Compatibility probes require explicit network opt-in.");
   const requestDelayMs = options.requestDelayMs ?? PROBE_REQUEST_DELAY_MS;
   const previous = await loadCapability(input);
-  const base = await resolveLLMClientOptions(input.provider, { model: input.model, baseURL: input.baseURL,
+  const base = await withRequiredLlmOutputLimit(() => resolveLLMClientOptions(input.provider, { model: input.model, baseURL: input.baseURL,
     requestProtocol: input.requestProtocol ?? (input.provider === "anthropic" ? "anthropic" : undefined),
-    maxTokens: PROBE_MAX_TOKENS, timeoutMs: 20000, reasoningEnabled: false });
+    maxTokens: PROBE_MAX_TOKENS, timeoutMs: 20000, reasoningEnabled: false }));
   // LangChain drops vendor reasoning fields unless the original delta is retained.
   base.includeRawResponse = true;
   let observedReasoningField = previous.reasoningField;

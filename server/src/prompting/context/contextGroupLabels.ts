@@ -40,6 +40,7 @@ const CONTEXT_GROUP_LABELS: Record<string, string> = {
   character_hard_facts: "角色硬事实",
   character_resource_context: "角色资源状态",
   continuation_constraints: "续写约束",
+  adaptation_carryover: "参考创作承接",
   custom_slot: "自定义约束",
   historical_issues: "历史审校问题",
   incremental_round_context: "增量生成轮次",

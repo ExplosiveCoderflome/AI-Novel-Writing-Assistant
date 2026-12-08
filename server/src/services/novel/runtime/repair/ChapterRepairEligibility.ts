@@ -1,4 +1,5 @@
 import type { ChapterRuntimePackage } from "@ai-novel/shared/types/chapterRuntime";
+import { ADAPTATION_SOURCE_PROPER_NOUN_LEAK } from "@ai-novel/shared/types/creativeCarryoverContract";
 import type { DirectorExecutionCostMode } from "@ai-novel/shared/types/directorIssue";
 import type { PatchRepairMode } from "../../chapterPatchRepairService";
 
@@ -27,6 +28,7 @@ export function shouldAttemptAutomaticRepair(
     && directives.every(directive => directive.mode !== "patch")) {
     return false;
   }
+  if (meta?.riskTags?.includes(ADAPTATION_SOURCE_PROPER_NOUN_LEAK)) return true;
 
   if (options?.executionCostMode === "fast" || options?.executionCostMode === "balanced") {
     const threshold = options.qualityThreshold ?? 75;

@@ -115,7 +115,7 @@ export const novelExamples: Record<string, unknown> = {
     plan: novelShortStorySegmentWriteExamplePlan,
     content: "〈内容〉",
   },
-  "novel.short_story.patch.repair@v8": {
+  "novel.short_story.patch.repair@v9": {
     audit: {
       decision: "patchable",
       summary: "〈摘要〉",

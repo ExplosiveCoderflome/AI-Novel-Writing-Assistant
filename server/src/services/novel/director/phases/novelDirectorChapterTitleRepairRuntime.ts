@@ -1,6 +1,7 @@
 import { DirectorTaskStateWriter } from "../state";
 import type { DirectorConfirmRequest } from "@ai-novel/shared/types/novelDirector";
 import { getChapterTitleDiversityIssue, isChapterTitleDiversityIssue } from "../../volume/chapterTitleDiversity";
+import { resolveNovelWritingLanguage } from "../../../../prompting/execution/writingLanguage";
 import type { NovelVolumeService } from "../../volume/NovelVolumeService";
 import type { NovelWorkflowService } from "../../workflow/NovelWorkflowService";
 import {
@@ -49,16 +50,27 @@ export class NovelDirectorChapterTitleRepairRuntime {
       || notice?.action?.volumeId?.trim()
       || resumeTarget?.volumeId?.trim()
       || null;
+    const writingLanguage = await resolveNovelWritingLanguage({
+      novelId,
+      taskId,
+      writingLanguage: directorInput.writingLanguage,
+    });
     const workspace = await this.deps.volumeService.getVolumes(novelId);
     const targetVolume = targetVolumeId
       ? workspace.volumes.find((volume) => volume.id === targetVolumeId)
-      : workspace.volumes.find((volume) => getChapterTitleDiversityIssue(volume.chapters.map((chapter) => chapter.title)));
+      : workspace.volumes.find((volume) => getChapterTitleDiversityIssue(
+        volume.chapters.map((chapter) => chapter.title),
+        writingLanguage,
+      ));
     if (!targetVolume) {
       throw new Error("当前任务没有可直接 AI 修复的重复章节标题。");
     }
     const taskHasTitleWarning = notice?.code === "CHAPTER_TITLE_DIVERSITY"
       || isChapterTitleDiversityIssue(row.lastError)
-      || Boolean(getChapterTitleDiversityIssue(targetVolume.chapters.map((chapter) => chapter.title)));
+      || Boolean(getChapterTitleDiversityIssue(
+        targetVolume.chapters.map((chapter) => chapter.title),
+        writingLanguage,
+      ));
     if (!taskHasTitleWarning) {
       throw new Error("当前任务没有可直接 AI 修复的章节标题提醒。");
     }

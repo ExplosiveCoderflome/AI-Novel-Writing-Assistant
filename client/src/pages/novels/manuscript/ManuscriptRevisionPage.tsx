@@ -27,9 +27,14 @@ function DesktopManuscriptRevision() {
   useUiTranslation("manuscript");
   const {id=""}=useParams(), [params,setParams]=useSearchParams(), cache=useQueryClient();
   const requestedUnit=params.get("unitId")??"";
-  const query=useQuery({queryKey:["manuscript-workspace",id,requestedUnit],queryFn:()=>getManuscriptWorkspace(id,requestedUnit||undefined),enabled:!!id});
+  const query = useQuery({
+    queryKey: ["manuscript-workspace", id, requestedUnit],
+    queryFn: () => getManuscriptWorkspace(id, requestedUnit || undefined),
+    enabled: !!id,
+    refetchInterval: ({ state }) => state.data?.syncState === "pending" ? 2000 : false,
+  });
   if(query.isPending)return <ManuscriptNotice>{uiI18n.t("openingTheOriginalManuscriptAndWorkingDraft", {ns: "manuscript"})}</ManuscriptNotice>;
-  if(query.isError||!query.data)return <section className="space-y-4"><ManuscriptNotice error>{query.error?.message??uiI18n.t("thisBookSManuscriptProjectCouldNotBe", {ns: "manuscript"})}</ManuscriptNotice><Button variant="outline" onClick={()=>void query.refetch()}>{uiI18n.t("reload", {ns: "manuscript"})}</Button><Button asChild variant="ghost"><Link to="/novels">{uiI18n.t("backToNovels", {ns: "manuscript"})}</Link></Button></section>;
+  if(!query.data)return <section className="space-y-4"><ManuscriptNotice error>{query.error?.message??uiI18n.t("thisBookSManuscriptProjectCouldNotBe", {ns: "manuscript"})}</ManuscriptNotice><Button variant="outline" onClick={()=>void query.refetch()}>{uiI18n.t("reload", {ns: "manuscript"})}</Button><Button asChild variant="ghost"><Link to="/novels">{uiI18n.t("backToNovels", {ns: "manuscript"})}</Link></Button></section>;
   const refresh=async()=>{await cache.invalidateQueries({queryKey:["manuscript-workspace",id]});};
   return <RevisionWorkspace key={query.data.currentUnit?.id??query.data.project.id} workspace={query.data} onRefresh={refresh} onSelect={unitId=>setParams(current=>{const next=new URLSearchParams(current);next.set("unitId",unitId);return next;})}/>;
 }
@@ -66,8 +71,8 @@ function RevisionWorkspace({workspace,onRefresh,onSelect}:{workspace:ManuscriptW
   const reject=useMutation({mutationFn:()=>rejectManuscriptProposal(project.id,shown!.id),onSuccess:()=>{setProposal(null);setCompare("current");}});
   const cancel=useMutation({mutationFn:()=>cancelManuscriptTask(project.id,shown!.taskId??shown!.id),onSuccess:()=>{setProposal(null);setMessage(createUiFeedback("manuscript:feedbackGenerationCancelled", "本次生成已取消；原稿和正文保持不变。"));}});
   const retry=useMutation({mutationFn:()=>retryManuscriptTask(project.id,shown!.id),onSuccess:receive});
-  const sync=useMutation({mutationFn:()=>retryManuscriptSync(project.id,unit!.id,base()),onSuccess:()=>{setMessage(createUiFeedback("manuscript:feedbackSyncRegistered", "已登记本章资料对账，不会重写正文。"));void onRefresh();}});
-  const busy=diagnose.isPending||preview.isPending||save.isPending||apply.isPending||restore.isPending||undo.isPending||reject.isPending;
+  const sync=useMutation({mutationFn:()=>retryManuscriptSync(project.id,unit!.id,base()),onSuccess:async()=>{setMessage(createUiFeedback("manuscript:feedbackSyncRegistered", "已登记本章的同步任务，正文已保留。"));await onRefresh();}});
+  const busy=diagnose.isPending||preview.isPending||save.isPending||apply.isPending||restore.isPending||undo.isPending||reject.isPending||sync.isPending;
   const generating=shown?.status==="generating";
   const error=diagnose.error??preview.error??save.error??apply.error??restore.error??undo.error??reject.error??cancel.error??retry.error??sync.error;
   const stale=shown?.status==="stale";
@@ -99,7 +104,13 @@ function RevisionWorkspace({workspace,onRefresh,onSelect}:{workspace:ManuscriptW
       </aside>
     </WorkspaceColumns>
     {message?<ManuscriptNotice>{presentUiFeedback(message)}</ManuscriptNotice>:null}
-    {(workspace.syncState==="pending"||workspace.syncState==="failed")?<ManuscriptNotice>{uiI18n.t(workspace.syncState==="failed"?"syncFailedNotice":"syncPendingNotice", {ns: "manuscript"})}{workspace.syncState==="failed"?<Button variant="ghost" size="sm" disabled={dirty||sync.isPending} onClick={()=>sync.mutate()}>{uiI18n.t("retryFactSynchronization", {ns: "manuscript"})}</Button>:null}</ManuscriptNotice>:null}
+    {workspace.syncState === "pending" && <ManuscriptNotice>{uiI18n.t("syncPendingNotice", { ns: "manuscript" })}</ManuscriptNotice>}
+    {(workspace.syncState === "needs_refresh" || workspace.syncState === "failed") && <ManuscriptNotice>
+      {uiI18n.t(workspace.syncState === "needs_refresh" ? "syncNeedsRefreshNotice" : "syncFailedNotice", { ns: "manuscript" })}
+      <Button variant="ghost" size="sm" disabled={!unit || dirty || busy || generating} onClick={() => sync.mutate()}>
+        {uiI18n.t(workspace.syncState === "needs_refresh" ? "rebuildChapterFacts" : "retryFactSynchronization", { ns: "manuscript" })}
+      </Button>
+    </ManuscriptNotice>}
     {error?<ManuscriptNotice error>{error.message}<Button variant="ghost" size="sm" onClick={()=>{if(!dirty||window.confirm(uiI18n.t("confirmReloadDraft", {ns: "manuscript"}))){setDraft(unit?.content??"");void onRefresh();}}}>{uiI18n.t("loadTheLatestWorkingDraft", {ns: "manuscript"})}</Button></ManuscriptNotice>:null}
     <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-3"><p className="text-xs leading-6 text-muted-foreground"><UiText namespace="manuscript" messageKey="thisOperationAffectsOnlyTheOriginalManuscriptOriginal" values={{value1: (unit?.title??uiI18n.t("currentChapter", {ns: "manuscript"}))}} /></p><div className="flex flex-wrap gap-2">{dirty?<><Button variant="ghost" disabled={busy} onClick={()=>setDraft(unit?.content??"")}>{uiI18n.t("discardManualChanges", {ns: "manuscript"})}</Button><Button disabled={busy||unit?.status!=="active"} onClick={()=>save.mutate()}>{save.isPending?uiI18n.t("saving", {ns: "manuscript"}):uiI18n.t("saveManualChanges", {ns: "manuscript"})}</Button></>:<><Button variant="outline" disabled={!lastChange||busy} onClick={()=>undo.mutate()}>{uiI18n.t("undoTheLatestAcceptedRevision", {ns: "manuscript"})}</Button><Button disabled={!candidate||shown?.status!=="pending"||busy||stale||unit?.status!=="active"} onClick={()=>apply.mutate()}>{apply.isPending?uiI18n.t("saving", {ns: "manuscript"}):uiI18n.t("acceptAndSaveThisChapter", {ns: "manuscript"})}</Button></>}{next?<Button variant="ghost" disabled={busy} onClick={()=>selectUnit(next.id)}>{uiI18n.t("nextChapter", {ns: "manuscript"})}</Button>:null}</div></footer>
      <Dialog open={showBaseline} onOpenChange={setShowBaseline}><AppDialogContent title={uiI18n.t("originalOutlineAndIndependentWorkingOutline", {ns: "manuscript"})} description={uiI18n.t("reviewEvidenceAcrossTheBookAndFreezeThe", {ns: "manuscript"})} className="max-h-[90dvh] max-w-3xl overflow-auto"><ManuscriptBaselinePanel workspace={workspace} model={model} onChanged={()=>{void onRefresh();setShowBaseline(false);}}/></AppDialogContent></Dialog>

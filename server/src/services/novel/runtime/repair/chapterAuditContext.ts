@@ -45,7 +45,7 @@ export async function assembleChapterAuditContextPackage(input: {
       provider: input.options.provider,
       model: input.options.model,
       temperature: input.options.temperature,
-    });
+    }, { reviewSavedProse: true });
     return assembled.contextPackage;
   } catch (error) {
     logPipelineError("Failed to assemble chapter context package.", {

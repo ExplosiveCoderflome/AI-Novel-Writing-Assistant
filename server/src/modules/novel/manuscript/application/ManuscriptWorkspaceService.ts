@@ -1,7 +1,9 @@
-import {readManualChapterSync} from "../../../../services/novel/chapterEditor/synchronization/ManualChapterSyncStore";
-import type { Prisma } from "@prisma/client";
+import {readManualChapterSyncState} from "../../../../services/novel/chapterEditor/synchronization/ManualChapterSyncStore";
+import type { ManuscriptUnit, Prisma } from "@prisma/client";
 import { prisma } from "../../../../db/prisma";
 import { sha256 } from "../domain/source";
+import { readManualTimelineRefresh } from "../../../timeline";
+import type { ManuscriptMergeUndo } from "./ManuscriptStructureWrites";
 export type ManuscriptDb = Prisma.TransactionClient;
 export type ManuscriptSnapshot = {sourceHash:string;structureVersion:number;unitId:string|null;unitRevision:number|null;contentHash:string|null;baselineRevisionId:string|null;workingRevisionId:string|null;previous:Array<{id:string;hash:string}>};
 export function json<T>(value:string|null,empty:T):T{return value?JSON.parse(value) as T:empty;}
@@ -41,6 +43,40 @@ export async function readActiveManuscriptChapters(db:ManuscriptDb,novelId:strin
   return results;
 }
 export function originalUnitText(sourceText:string,rangesJson:string):string{return json<Array<{start:number;end:number}>>(rangesJson,[]).map(range=>sourceText.slice(range.start,range.end)).join("");}
+export async function mergeChapterFingerprint(
+  db: ManuscriptDb, novelId: string, units: ManuscriptUnit[], participants: string[],
+): Promise<string | null> {
+  const byId = new Map(units.map((unit) => [unit.id, unit]));
+  const merged = participants.map((id) => byId.get(id));
+  const chapterIds = merged.flatMap((unit) => unit?.chapterId ? [unit.chapterId] : []);
+  if (chapterIds.length !== participants.length) return null;
+  const chapters = await db.chapter.findMany({
+    where: { id: { in: chapterIds }, novelId },
+    select: { id: true, title: true, content: true, order: true },
+  });
+  if (chapters.length !== participants.length) return null;
+  const byChapter = new Map(chapters.map((chapter) => [chapter.id, chapter]));
+  return sha256(JSON.stringify(merged.map((current) => {
+    const unit = current!;
+    return [unit.id, unit.status, unit.displayOrder, unit.workingRevision, unit.contentHash,
+      unit.sourceId, unit.sourceRangesJson, byChapter.get(unit.chapterId!)];
+  })));
+}
+
+async function latestMergeUndo(state: Awaited<ReturnType<typeof readManuscriptState>>) {
+  const row = await prisma.manuscriptRevisionProposal.findFirst({
+    where: { projectId: state.project.id, kind: "structure", status: "applied", baseStructureVersion: state.project.structureVersion - 1 },
+    select: { id: true, dependenciesJson: true, appliedReceiptJson: true },
+  });
+  if (!row) return null;
+  const { mergeUndo } = json<{ mergeUndo?: ManuscriptMergeUndo }>(row.dependenciesJson, {});
+  const receipt = json<{ undoProposalId?: string }>(row.appliedReceiptJson, {});
+  if (!mergeUndo || receipt.undoProposalId) return null;
+  const available = (state.working?.currentRevisionId ?? null) === mergeUndo.afterWorkingRevisionId
+    && await mergeChapterFingerprint(prisma, state.project.novelId!, state.units, mergeUndo.participants) === mergeUndo.afterHash;
+  return { proposalId: row.id, afterHash: mergeUndo.afterHash, available };
+}
+
 export class ManuscriptWorkspaceService {
  async byNovel(novelId:string,unitId?:string){const project=await prisma.manuscriptProject.findUnique({where:{novelId}});if(!project)throw Error("MANUSCRIPT_NOT_FOUND");return this.get(project.id,unitId);}
  async get(projectId:string,unitId?:string){
@@ -52,9 +88,14 @@ export class ManuscriptWorkspaceService {
    const titles=await prisma.chapter.findMany({where:{novelId:s.project.novelId!},select:{id:true,title:true}});
    const units=s.units.map(unit=>({id:unit.id,chapterId:unit.chapterId??unit.segmentId,title:titles.find(ch=>ch.id===unit.chapterId)?.title??unit.originalTitle,displayOrder:unit.status==="active"?unit.displayOrder:0,status:unit.status,workingRevision:unit.workingRevision,contentHash:unit.contentHash??"",sourceRanges:json(unit.sourceRangesJson,[])}));
   const proposals=await Promise.all(rows.map(row=>this.proposalView(row)));
-   const checkpoint=s.chapter&&!s.unit?.segmentId?await readManualChapterSync(s.project.novelId!,s.chapter.id,s.chapter.content??""):null;
-   const syncState=!checkpoint?"not_requested":checkpoint.status==="succeeded"?"complete":checkpoint.status==="failed"?"failed":"pending";
-   return {project:{id:s.project.id,novelId:s.project.novelId,title:s.project.novel!.title,structureVersion:s.project.structureVersion,baselineOutlineRevisionId:s.project.baselineOutlineRevisionId,baselineOutlineProjectId:baseline?.projectId??null,workingOutlineProjectId:s.project.workingOutlineProjectId,workingOutlineRevisionId:s.working?.currentRevisionId??null,baselineSourceType:baselineSourceType??baseline?.sourceType??null},source:{id:s.source.id,sourceHash:s.source.sourceHash,rawHash:s.source.rawHash,encoding:s.source.encoding,charCount:s.source.charCount,byteCount:s.source.rawBytes.byteLength,version:s.source.version,originalFileName:s.source.originalFileName},units,currentUnit:s.unit&&s.chapter?{...units.find(unit=>unit.id===s.unit!.id)!,chapterId:s.unit.segmentId??s.unit.chapterId,content:s.chapter.content??"",originalText:originalUnitText(s.source.sourceText,s.unit.sourceRangesJson),updatedAt:s.chapter.updatedAt.toISOString()}:null,proposals,syncState:s.unit?.segmentId?"not_requested":syncState};
+   const currentChapter = s.unit?.status === "active" && s.unit.chapterId ? s.chapter : null;
+   const [factsState, timelineState] = currentChapter ? await Promise.all([
+     readManualChapterSyncState(currentChapter.novelId, currentChapter.id, currentChapter.content ?? ""),
+     readManualTimelineRefresh(prisma, currentChapter),
+   ]) : [null, null];
+   const states = [factsState, timelineState];
+   const syncState = (["needs_refresh", "failed", "pending", "complete"] as const).find((status) => states.includes(status)) ?? "not_requested";
+   return {project:{id:s.project.id,novelId:s.project.novelId,title:s.project.novel!.title,structureVersion:s.project.structureVersion,baselineOutlineRevisionId:s.project.baselineOutlineRevisionId,baselineOutlineProjectId:baseline?.projectId??null,workingOutlineProjectId:s.project.workingOutlineProjectId,workingOutlineRevisionId:s.working?.currentRevisionId??null,baselineSourceType:baselineSourceType??baseline?.sourceType??null},source:{id:s.source.id,sourceHash:s.source.sourceHash,rawHash:s.source.rawHash,encoding:s.source.encoding,charCount:s.source.charCount,byteCount:s.source.rawBytes.byteLength,version:s.source.version,originalFileName:s.source.originalFileName},units,currentUnit:s.unit&&s.chapter?{...units.find(unit=>unit.id===s.unit!.id)!,chapterId:s.unit.segmentId??s.unit.chapterId,content:s.chapter.content??"",originalText:originalUnitText(s.source.sourceText,s.unit.sourceRangesJson),updatedAt:s.chapter.updatedAt.toISOString()}:null,proposals,syncState,latestMergeUndo:await latestMergeUndo(s)};
  }
  async proposalView(row:Awaited<ReturnType<typeof prisma.manuscriptRevisionProposal.findUniqueOrThrow>>){
   const payload=json<Record<string,unknown>>(row.operationsJson,{}),deps=json<{snapshot?:ManuscriptSnapshot;task?:unknown}>(row.dependenciesJson,{});

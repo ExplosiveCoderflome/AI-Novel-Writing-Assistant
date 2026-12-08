@@ -534,7 +534,7 @@ router.get("/character-images/:charId/sheet", validate({ params: charIdParams })
       return;
     }
     res.setHeader("Content-Type", file.mimeType);
-    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.setHeader("Cache-Control", "no-cache");
     res.send(await import("fs/promises").then((fs) => fs.readFile(file.filePath)));
   } catch (err) { next(err); }
 });
@@ -548,7 +548,7 @@ router.get("/character-images/:charId/expressions", validate({ params: charIdPar
       return;
     }
     res.setHeader("Content-Type", file.mimeType);
-    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.setHeader("Cache-Control", "no-cache");
     res.send(await import("fs/promises").then((fs) => fs.readFile(file.filePath)));
   } catch (err) { next(err); }
 });
@@ -562,7 +562,7 @@ router.get("/character-images/:charId/face", validate({ params: charIdParams }),
       return;
     }
     res.setHeader("Content-Type", file.mimeType);
-    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.setHeader("Cache-Control", "no-cache");
     res.send(await import("fs/promises").then((fs) => fs.readFile(file.filePath)));
   } catch (err) { next(err); }
 });
@@ -577,7 +577,7 @@ router.get("/character-images/:charId/sheet/v:version", validate({ params: charS
       return;
     }
     res.setHeader("Content-Type", file.mimeType);
-    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.setHeader("Cache-Control", "public, max-age=86400, immutable");
     res.send(await import("fs/promises").then((fs) => fs.readFile(file.filePath)));
   } catch (err) { next(err); }
 });
@@ -642,9 +642,25 @@ router.get("/panel-images/:panelId/panel", validate({ params: panelIdParams }), 
     }
     const mimeMap: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
     res.setHeader("Content-Type", mimeMap[file.ext] ?? "image/png");
-    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.setHeader("Cache-Control", "no-cache");
     res.send(file.buffer);
   } catch (err) { next(err); }
+});
+
+const panelImageVersionParams = panelIdParams.extend({ version: z.coerce.number().int().positive() });
+router.get("/panel-images/:panelId/panel/v:version", validate({ params: panelImageVersionParams }), async (req, res, next) => {
+  try {
+    const { panelId, version } = req.params as unknown as z.infer<typeof panelImageVersionParams>;
+    const file = await comicPanelImageService.getPanelImageFile(panelId, version);
+    if (!file) {
+      res.status(404).json({ success: false, error: "历史图片不存在。" });
+      return;
+    }
+    const mime = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
+    res.setHeader("Content-Type", mime[file.ext as keyof typeof mime] ?? "application/octet-stream");
+    res.setHeader("Cache-Control", "public, max-age=86400, immutable");
+    res.send(file.buffer);
+  } catch (error) { next(error); }
 });
 
 // ─── Bubble lettering ─────────────────────────────────────────────────────────
@@ -681,7 +697,7 @@ router.get("/panel-images/:panelId/lettered", validate({ params: panelIdParams }
       return;
     }
     res.setHeader("Content-Type", "image/png");
-    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.setHeader("Cache-Control", "no-cache");
     res.send(buf);
   } catch (err) { next(err); }
 });
@@ -737,6 +753,30 @@ router.get("/export-jobs/:jobId", validate({ params: exportJobIdParams }), async
   } catch (err) { next(err); }
 });
 
+router.get("/export-jobs/:jobId/archive", validate({ params: exportJobIdParams }), async (req, res, next) => {
+  try {
+    const { jobId } = req.params as z.infer<typeof exportJobIdParams>;
+    const archive = await comicExportService.openArtifactArchive(jobId);
+    if (!archive) {
+      res.status(404).json({ success: false, error: "导出文件尚未就绪。" });
+      return;
+    }
+    res.attachment(`comic-${jobId}.zip`);
+    let failed = false;
+    const fail = (error: Error) => {
+      if (failed) return;
+      failed = true;
+      archive.abort();
+      if (res.headersSent) res.destroy(error); else next(error);
+    };
+    archive.once("error", fail);
+    archive.once("warning", fail);
+    res.on("close", () => archive.abort());
+    archive.pipe(res);
+    await archive.finalize().catch(fail);
+  } catch (error) { next(error); }
+});
+
 router.get(
   "/export-jobs/:jobId/artifacts/:filename",
   validate({ params: artifactParams }),
@@ -770,7 +810,10 @@ const startBatchSchema = z
 
 const retryBatchSchema = z.object({ provider: z.string().trim().optional() }).optional();
 
-const estimateCostSchema = z.object({ provider: z.string().trim().optional() }).optional();
+const estimateCostSchema = z.object({
+  provider: z.string().trim().optional(),
+  skipDone: z.enum(["true", "false"]).optional().transform(value => value !== "false"),
+});
 
 router.post(
   "/episodes/:episodeId/batch/start",
@@ -826,12 +869,12 @@ router.get("/projects/:id/batch-jobs", validate({ params: idParams }), async (re
 
 router.get(
   "/episodes/:episodeId/batch/estimate",
-  validate({ params: episodeIdParams }),
+  validate({ params: episodeIdParams, query: estimateCostSchema }),
   async (req, res, next) => {
     try {
       const { episodeId } = req.params as z.infer<typeof episodeIdParams>;
-      const provider = typeof req.query.provider === "string" ? req.query.provider : "openai";
-      const data = await comicBatchOrchestrator.estimateCost(episodeId, provider);
+      const query = estimateCostSchema.parse(req.query);
+      const data = await comicBatchOrchestrator.estimateCost(episodeId, query.provider, query.skipDone);
       res.json({ success: true, data } satisfies ApiResponse<typeof data>);
     } catch (err) { next(err); }
   },
@@ -957,9 +1000,8 @@ router.get("/character-assets/:assetId/image", validate({ params: assetIdParams 
     const { assetId } = req.params as z.infer<typeof assetIdParams>;
     const { filePath, mimeType } = await comicCharacterAssetService.serveAssetImage(assetId);
     res.setHeader("Content-Type", mimeType);
-    res.setHeader("Cache-Control", "public, max-age=86400");
-    const { createReadStream } = await import("fs");
-    createReadStream(filePath).pipe(res);
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(filePath, (error) => { if (error) next(error); });
   } catch (err) { next(err); }
 });
 
@@ -1071,9 +1113,8 @@ router.get("/scenes/:sceneId/image", validate({ params: sceneIdParams }), async 
     const { sceneId } = req.params as z.infer<typeof sceneIdParams>;
     const { filePath, mimeType } = await comicSceneService.serveSceneImage(sceneId);
     res.setHeader("Content-Type", mimeType);
-    res.setHeader("Cache-Control", "public, max-age=86400");
-    const { createReadStream } = await import("fs");
-    createReadStream(filePath).pipe(res);
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(filePath, (error) => { if (error) next(error); });
   } catch (err) { next(err); }
 });
 

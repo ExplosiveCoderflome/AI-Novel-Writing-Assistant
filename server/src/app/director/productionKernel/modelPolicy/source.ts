@@ -6,7 +6,7 @@ import { canonicalProductionJson } from "../../../../modules/production/common";
 import { configurationKey, matchSavedKernelBudget } from "../prompts/preflight";
 import { createKernelModelWindowReader, kernelModelWindowsSchema } from "../prompts/modelWindows";
 import { KERNEL_MODEL_TASKS, validateKernelModelPolicy, type KernelModelPolicy } from "./types";
-import { MissingTaskOutputBudgetError } from "../../../../platform/llm/execution";
+import { MissingTaskOutputBudgetError, withRequiredLlmOutputLimit } from "../../../../platform/llm/execution";
 
 export interface KernelModelPolicySources {
   /** Explicit provider/model metadata. Empty/unknown metadata cannot authorize a model. */
@@ -32,7 +32,8 @@ export async function captureKernelModelPolicy(contract: RunContract, sources: K
     windows.push({...target,contextWindow});
   }
   for(const target of models)for(const taskType of KERNEL_MODEL_TASKS){
-    const current=await (sources.resolveModel ?? resolveLLMClientOptions)(target.provider,{model:target.model,taskType,executionMode:"plain"});
+    const current=await withRequiredLlmOutputLimit(() => (sources.resolveModel ?? resolveLLMClientOptions)(
+      target.provider,{model:target.model,taskType,executionMode:"plain"}));
     const previous=saved?.targets.find(row=>row.provider===target.provider&&row.model===target.model&&row.taskType===taskType);
     const effective=previous ? matchSavedKernelBudget(current, previous.configurationHash, previous.maxTokens) : current;
     if(effective.provider!==target.provider||effective.model!==target.model)throw new ProductionSnapshotConflictError();

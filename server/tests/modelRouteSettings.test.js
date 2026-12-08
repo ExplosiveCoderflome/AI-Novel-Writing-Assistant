@@ -6,6 +6,31 @@ const auth=require('../dist/middleware/auth');
 test.mock.method(auth,'authMiddleware',(_req,_res,next)=>next());
 const router=require('../dist/routes/llm').default;
 const {errorHandler}=require('../dist/middleware/errorHandler');
+test("provider default is off initially and can be enabled and disabled through settings", async t => {
+  const findRoutes = prisma.modelRouteConfig.findMany;
+  t.after(() => { prisma.modelRouteConfig.findMany = findRoutes; });
+  prisma.modelRouteConfig.findMany = async () => [];
+  const app = express();
+  app.use(express.json());
+  app.use("/llm", router);
+  app.use(errorHandler);
+  const server = app.listen(0);
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const route = `http://127.0.0.1:${server.address().port}/llm/model-routes`;
+  const save = value => fetch(route + "/output-limit", {
+    method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ useProviderDefaultOutputLimit: value }),
+  });
+  const read = async () => (await (await fetch(route)).json()).data.useProviderDefaultOutputLimit;
+  assert.equal(await read(), false);
+  assert.equal((await save("true")).status, 400);
+  for (const enabled of [true, false]) {
+    const response = await save(enabled);
+    assert.equal(response.status, 200);
+    assert.equal(await read(), enabled);
+  }
+});
+
 test('users can save an output allowance above the old administrative ceilings',async t=>{
  let saved;const original=prisma.modelRouteConfig.upsert;
  prisma.modelRouteConfig.upsert=async input=>{saved=input.create;return saved;};

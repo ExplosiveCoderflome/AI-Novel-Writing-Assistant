@@ -54,7 +54,7 @@ export default {
   "coreIntent": "核心意图",
   "endingPlan": "结尾安排：",
   "storyFactsToPreserve": "保留的故事事实",
-  "confirmToGenerateTheRevisionTheManuscriptUpdatesWhen": "确认后会生成调整内容，全部完成后更新正文；关闭预览会保留当前正文。",
+  "confirmToGenerateTheRevisionTheManuscriptUpdatesWhen": "确认后会生成调整内容，全部完成后更新正文。选择「先不修改」可放弃这份方案。",
   "keepTheCurrentText": "先不修改",
   "confirmAndContinue": "确认并继续",
   "confirmAndApply": "确认并应用",

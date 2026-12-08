@@ -1,3 +1,4 @@
+import { versionedAssetUrl } from "@/lib/constants";
 import UiText from "@/components/i18n/LocalizedText";
 import { presentErrorMessage, getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
@@ -187,9 +188,9 @@ function CharacterImagesBlock(props: {
 
       {/* 设计稿预览 — 横版大图 */}
       {sheet.status === "done" && sheet.url ? (
-        <a href={sheet.url} target="_blank" rel="noreferrer" className="block">
+        <a href={sheet.url ? versionedAssetUrl(sheet.url, sheet.generatedAt ?? sheet.version) : undefined} target="_blank" rel="noreferrer" className="block">
           <img
-            src={sheet.url}
+            src={sheet.url ? versionedAssetUrl(sheet.url, sheet.generatedAt ?? sheet.version) : undefined}
             alt={uiI18n.t("characterDesignSheetTitle", {ns: "drama", name: uiTextValue((props.character.name), "template")})}
             className="w-full rounded-md border object-contain shadow-sm"
             style={{ maxHeight: "240px" }}

@@ -99,6 +99,27 @@ test("a verified director batch keeps its approved task and scenes through write
   await assert.rejects(hasConfirmedExecutionContract(db, "n", "run", "c2"), error => error.statusCode === 409);
 });
 
+test("an older confirmed takeover receipt matches only the exact saved batch", async () => {
+  const {artifactContentHash} = require("../../dist/modules/director");
+  const chapter = {id: "c1", order: 1, taskSheet: "核对纸条", sceneCards: "在钟楼见面",
+    targetWordCount: 2200, mustAvoid: "暂缓揭晓", conflictLevel: 2, revealLevel: 1};
+  const approval = {status: "confirmed", version: 2, protectedUserContent: true,
+    contentRef: "chapter_execution_contract:n", contentHash: artifactContentHash([chapter])};
+  const db = {
+    chapterArtifactSyncCheckpoint: {findFirst: async () => null},
+    directorNextRun: {findFirst: async () => ({contractJson: JSON.stringify({scope: "chapters:1-1", chapterRange: {from: 1, to: 1}})})},
+    directorNextArtifact: {findFirst: async () => approval},
+    chapter: {findMany: async () => [chapter]},
+    $transaction: callback => callback({ ...db, volumeChapterPlan: {findMany: async () => []} }),
+  };
+  assert.equal(await hasConfirmedExecutionContract(db, "n", "run", "c1"), true);
+  approval.protectedUserContent = false;
+  await assert.rejects(hasConfirmedExecutionContract(db, "n", "run", "c1"), /与确认稿不符/);
+  approval.protectedUserContent = true;
+  chapter.mustAvoid = "后来改过的限制";
+  await assert.rejects(hasConfirmedExecutionContract(db, "n", "run", "c1"), /与确认稿不符/);
+});
+
 test("manual chapter preparation does not create an autopilot route window", async () => {
   let jitCalls = 0;
   const service = new ChapterExecutionPreparationService({

@@ -260,7 +260,7 @@ async function repairWithLlmInScope<T>(
 
   const startedAt = Date.now();
   const resolved = getResolvedLLMClientOptionsFromInstance(llm);
-  const evidence = emptyResponseEvidence(resolved?.maxTokens ?? input.maxTokens, resolved?.budgetTrace);
+  const evidence = emptyResponseEvidence(resolved ? resolved.maxTokens : input.maxTokens, resolved?.budgetTrace);
   let diagnosticId: string | null = null;
   let completed = false;
   let category = "transport_error";
@@ -328,7 +328,7 @@ async function repairWithLlmInScope<T>(
     });
     evidence.failureReason = classifyResponseEvidence(evidence);
     if (terminalResponseReason(evidence.failureReason)) {
-      const failure = describeStructuredResponseFailure(evidence.failureReason!);
+      const failure = describeStructuredResponseFailure(evidence.failureReason!, evidence);
       throw new StructuredOutputError({
         message: `[${input.label}] ${failure.message}`, category: failure.category,
         diagnostics: { strategy: "prompt_json", profile: resolveStructuredOutputProfile({ provider: input.provider ?? "deepseek", model: input.model, executionMode: "structured" }),

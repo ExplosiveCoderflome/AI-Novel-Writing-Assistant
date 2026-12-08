@@ -17,4 +17,7 @@ export default {
   "createANewShortStory": "Create a new short story",
   "createANewNovel": "Create a new novel",
   "useTheStructurePacingAndStyleAsReferencesTo": "Use the structure, pacing and style as references to create new characters, worlds and plots.",
+  "conversationalImitationTitle": "AI Conversational Reference Opening",
+  "recommendedBadge": "Recommended",
+  "conversationalImitationDesc": "Bring this book analysis into the AI Book Guide to tune same-genre re-imagining or structure reference in 1–2 chat turns and launch into Director.",
 } as const;

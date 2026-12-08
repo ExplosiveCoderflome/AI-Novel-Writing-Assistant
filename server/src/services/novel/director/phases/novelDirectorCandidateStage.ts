@@ -15,6 +15,7 @@ import {
   type DirectorRefinementRequest,
 } from "@ai-novel/shared/types/novelDirector";
 import type { NovelCreateResourceRecommendation } from "@ai-novel/shared/types/novelResourceRecommendation";
+import { buildCandidateReferenceContext } from "../reference";
 import { runCandidateStructuredCall } from "./candidateStructuredCall";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
 import { novelCreateResourceRecommendationService } from "../../NovelCreateResourceRecommendationService";
@@ -116,9 +117,14 @@ export class NovelDirectorCandidateStageService {
     const latestBatch = context.batches.at(-1);
     const productionFoundation = context.productionFoundation
       ?? latestBatch?.candidates[0]?.productionFoundation;
+    const referenceContext = context.request.productionFoundationPrompt
+      ? null : await buildCandidateReferenceContext(context.request);
     const request = {
       ...context.request,
-      productionFoundationPrompt: context.request.productionFoundationPrompt || JSON.stringify(productionFoundation),
+      productionFoundationPrompt: context.request.productionFoundationPrompt || [
+        JSON.stringify(productionFoundation),
+        referenceContext?.promptBlock,
+      ].filter(Boolean).join("\n\n"),
     };
     const promptInput = {
       idea: context.idea, context: request, count: context.count, batches: context.batches,
@@ -191,16 +197,11 @@ export class NovelDirectorCandidateStageService {
 
   async generateCandidates(input: DirectorCandidatesRequest): Promise<DirectorCandidatesResponse> {
     const marketBriefPrompt = await marketRadarService.getBriefPromptBlock(input.marketBriefId);
-    const { novelReferenceService } = await import("../../NovelReferenceService.js");
-    const referenceAnalysisPrompt = await novelReferenceService.buildReferenceFromAnalysisId(
-      input.writingMode === "continuation" ? input.continuationBookAnalysisId : input.referenceBookAnalysisId,
-      "outline",
-      input.writingMode === "continuation"
-        ? input.continuationBookAnalysisSections
-        : input.referenceBookAnalysisSections,
-    );
+    const referenceContext = await buildCandidateReferenceContext(input);
     const foundation = await novelCreateResourceRecommendationService.resolveRequired({
       marketBriefPrompt,
+      referenceAnalysisPrompt: referenceContext.referenceAnalysisPrompt || undefined,
+      creativeCarryoverPrompt: referenceContext.creativeCarryoverPrompt || undefined,
       title: input.title,
       description: input.description || input.idea,
       targetAudience: input.targetAudience,
@@ -232,11 +233,7 @@ export class NovelDirectorCandidateStageService {
       secondaryStoryModeId: foundation.secondaryStoryModeId,
       productionFoundationPrompt: [
         foundation.promptBlock,
-        referenceAnalysisPrompt
-          ? input.writingMode === "continuation"
-            ? `续写来源约束：保留原作既有事实、角色关系、世界规则和未完线索。\n${referenceAnalysisPrompt}`
-            : `结构参考：只借鉴结构机制、节奏和写法，禁止沿用原作专名、角色、世界事实和具体剧情。\n${referenceAnalysisPrompt}`
-          : "",
+        referenceContext.promptBlock,
       ].filter(Boolean).join("\n\n"),
     };
     if (resolvedInput.workflowTaskId?.trim()) {
@@ -368,7 +365,12 @@ export class NovelDirectorCandidateStageService {
     };
   }
 
-  async patchCandidate(input: DirectorCandidatePatchRequest): Promise<DirectorCandidatePatchResponse> {
+  async patchCandidate(request: DirectorCandidatePatchRequest): Promise<DirectorCandidatePatchResponse> {
+    const referenceContext = await buildCandidateReferenceContext(request);
+    const input = { ...request, productionFoundationPrompt: [
+      request.productionFoundationPrompt,
+      referenceContext.promptBlock,
+    ].filter(Boolean).join("\n\n") };
     if (input.workflowTaskId?.trim()) {
       await new DirectorTaskStateWriter(this.workflowService).initializeTask({
         workflowTaskId: input.workflowTaskId,
@@ -453,6 +455,7 @@ export class NovelDirectorCandidateStageService {
       feedback: input.feedback,
       request: input,
       options: input,
+      workflowTaskId: input.workflowTaskId,
     }, { roundCandidates: targetBatch.candidates });
 
     const nextBatch = replaceCandidateInBatch(
@@ -526,6 +529,7 @@ export class NovelDirectorCandidateStageService {
     const currentTitles = new Set([targetCandidate.workingTitle, ...(targetCandidate.titleOptions ?? []).map((item) => item.title)]);
     const response = await titleGenerationService.generateTitleIdeas({
       writingLanguage: input.writingLanguage,
+      taskId: input.workflowTaskId,
       mode: "brief",
       selectionMode: "primary",
       brief: [

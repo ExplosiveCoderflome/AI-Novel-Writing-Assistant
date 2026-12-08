@@ -1,4 +1,5 @@
 import fs from "fs/promises";
+import { constants as fsConstants } from "fs";
 import path from "path";
 
 import { prisma } from "../../db/prisma";
@@ -46,6 +47,7 @@ export interface PanelImageData {
   error?: string;
   /** 本次生图实际使用的参考素材（成功生成时写入；失败/未生图时不写） */
   referenceImages?: PanelReferenceImageMeta[];
+  history?: import("../image/runtime").GeneratedImageHistoryItem[];
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -279,9 +281,8 @@ export class ComicPanelImageService {
     // 从 characterRefs 提取视觉描述文字（文字锚定，无论有无参考图都注入）
     const characterRefs = normalizeCharacterRefs(panel.characterRefs);
     const characterVisualDescs: string[] = [];
-    const spriteCleanups: Array<() => Promise<void>> = [];
 
-    // 最终参考图路径列表（雪碧图模式：每角色最多 1 张）
+    // 原始文件与素材元数据保持一一对应，筛选后再合成模型参考图。
     const finalRefImagePaths: string[] = [];
     // 参考素材元数据（写入 imageData.referenceImages，供前端弹窗展示）
     const referenceMetas: PanelReferenceImageMeta[] = [];
@@ -308,11 +309,21 @@ export class ComicPanelImageService {
         if (ref.props?.length) refParts.push(`持有:${ref.props.join("、")}`);
         characterVisualDescs.push(refParts.join("，"));
 
-        // ── 雪碧图参考图合成 ──────────────────────────────────
         const sheetData = safeJsonParse<{ status?: string }>(character.sheetData, {});
+        const useFace = characterRefs.length > 1;
         const sheetRef = sheetData.status === "done"
-          ? await comicCharacterImageService.resolveSheetFile(character.id)
+          ? await (useFace
+            ? comicCharacterImageService.resolveFaceRegionFile(character.id)
+            : comicCharacterImageService.resolveSheetFile(character.id))
           : null;
+        if (sheetRef) {
+          finalRefImagePaths.push(sheetRef.filePath);
+          referenceMetas.push({
+            kind: useFace ? "character_face" : "character_sheet",
+            label: `${character.name} · ${useFace ? "面部参考" : "三视图"}`,
+            url: `/api/comic/character-images/${character.id}/${useFace ? "face" : "sheet"}`,
+          });
+        }
 
         // 对应服装资产（costume 不是 default 时查找对应资产图）
         const costumeAssets = project.characterAssets
@@ -325,50 +336,15 @@ export class ComicPanelImageService {
           .filter((a) => a.characterId === character.id && a.assetType !== "costume" && propNames.has(a.name))
           .map((a) => ({ id: a.id, name: a.name, assetType: a.assetType as import("./ComicCharacterAssetService").CharacterAssetType }));
 
-        // 有三视图或任意资产图才合成雪碧图
-        const hasAnyAssetImage = costumeAssets.length > 0 || propAssets.length > 0;
-
-        if (sheetRef || hasAnyAssetImage) {
-          const usedCostume = ref.costume !== "default"
-            ? costumeAssets.filter((a) => a.name === ref.costume)
-            : costumeAssets.slice(0, 1);
-          const spriteResult = await comicSpriteSheetService.buildSpriteSheet({
-            characterId: character.id,
-            characterName: character.name,
-            sheetFilePath: sheetRef?.filePath,
-            costumeAssets: usedCostume,
-            propAssets,
-          });
-          if (spriteResult) {
-            finalRefImagePaths.push(spriteResult.filePath);
-            spriteCleanups.push(spriteResult.cleanup);
-          } else if (sheetRef) {
-            // 降级：只有三视图时直接用原图
-            finalRefImagePaths.push(sheetRef.filePath);
-          }
-
-          // 记录素材元数据（按雪碧图实际组合的元素）
-          if (sheetRef) {
-            referenceMetas.push({
-              kind: "character_sheet",
-              label: `${character.name} · 三视图`,
-              url: `/api/comic/character-images/${character.id}/sheet`,
-            });
-          }
-          for (const a of usedCostume) {
-            referenceMetas.push({
-              kind: "asset",
-              label: `${character.name} · 服装:${a.name}`,
-              url: `/api/comic/character-assets/${a.id}/image`,
-            });
-          }
-          for (const a of propAssets) {
-            referenceMetas.push({
-              kind: "asset",
-              label: `${character.name} · ${a.name}`,
-              url: `/api/comic/character-assets/${a.id}/image`,
-            });
-          }
+        const usedCostume = ref.costume !== "default"
+          ? costumeAssets.filter((a) => a.name === ref.costume).slice(0, 1)
+          : costumeAssets.slice(0, 1);
+        for (const asset of [...usedCostume, ...propAssets]) {
+          const resolved = await resolveAssetFile(asset.id);
+          if (!resolved) continue;
+          finalRefImagePaths.push(resolved.filePath);
+          referenceMetas.push({ kind: "asset", label: `${character.name} · ${asset.name}`,
+            url: `/api/comic/character-assets/${asset.id}/image` });
         }
       }
 
@@ -429,7 +405,6 @@ export class ComicPanelImageService {
     const imageSize: ImageSize = (IMAGE_SIZES as readonly string[]).includes(rawSize)
       ? rawSize as ImageSize
       : "1024x1536";
-    const uniqueRefImagePaths = Array.from(new Set(finalRefImagePaths)).slice(0, 4);
 
     const adapter: ImageTargetAdapter<PanelImageData> = {
       kind: `comic.panel:${panelId}`,
@@ -439,6 +414,11 @@ export class ComicPanelImageService {
       },
       diskPath: (ext) => path.join(comicPanelDir(panelId), `panel.${ext}`),
       publicUrl: () => panelImageUrl(panelId),
+      versioning: {
+        enabled: true,
+        maxHistory: 20,
+        archiveCurrent: (current) => this.archiveCurrentImage(panelId, current),
+      },
       cleanupOtherExts: (keepExt) => cleanOldPanelFiles(panelId, keepExt),
     };
 
@@ -446,12 +426,9 @@ export class ComicPanelImageService {
       adapter,
       prompt,
       size: imageSize,
-      refImagePaths: uniqueRefImagePaths,
+      refImagePaths: finalRefImagePaths,
       referenceImages: referenceMetas,
       title: `生成第 ${panel.order} 格图像`,
-      cleanup: async () => {
-        await Promise.allSettled(spriteCleanups.map((fn) => fn()));
-      },
     };
   }
 
@@ -460,18 +437,14 @@ export class ComicPanelImageService {
     provider: LLMProvider = DEFAULT_PROVIDER,
   ): Promise<import("../image/runtime").ImageGenerationPreview> {
     const ctx = await this.buildPanelGenerationContext(panelId);
-    try {
-      return {
-        kind: ctx.adapter.kind,
-        title: ctx.title,
-        prompt: ctx.prompt,
-        referenceImages: ctx.referenceImages,
-        provider,
-        size: ctx.size,
-      };
-    } finally {
-      await ctx.cleanup();
-    }
+    return {
+      kind: ctx.adapter.kind,
+      title: ctx.title,
+      prompt: ctx.prompt,
+      referenceImages: ctx.referenceImages,
+      provider,
+      size: ctx.size,
+    };
   }
 
   async generatePanelImage(
@@ -480,21 +453,30 @@ export class ComicPanelImageService {
     overrides?: import("../image/runtime").ImageGenerationOverrides,
   ): Promise<PanelImageData> {
     const ctx = await this.buildPanelGenerationContext(panelId);
+    const refs = filterImageGenerationReferences({
+      refImagePaths: ctx.refImagePaths,
+      referenceImages: ctx.referenceImages,
+      excludedReferenceImageUrls: overrides?.excludedReferenceImageUrls,
+    });
+    const size = overrides?.sizeOverride ?? ctx.size;
+    const sprite = await comicSpriteSheetService.buildSpriteSheet({
+      references: (refs.refImagePaths ?? []).map((filePath, index) => ({
+        filePath, kind: refs.referenceImages?.[index]?.kind ?? "asset",
+      })),
+      size,
+    });
     try {
-      const refs = filterImageGenerationReferences({
-        refImagePaths: ctx.refImagePaths,
-        referenceImages: ctx.referenceImages,
-        excludedReferenceImageUrls: overrides?.excludedReferenceImageUrls,
-      });
       return await runImageGeneration(ctx.adapter, {
         provider: overrides?.providerOverride ?? provider,
         prompt: overrides?.promptOverride ?? ctx.prompt,
-        size: overrides?.sizeOverride ?? ctx.size,
-        refImagePaths: refs.refImagePaths,
-        referenceImages: refs.referenceImages && refs.referenceImages.length > 0 ? refs.referenceImages : undefined,
+        size,
+        refImagePaths: sprite ? [sprite.filePath] : undefined,
+        referenceImages: sprite
+          ? refs.referenceImages?.filter((_, index) => sprite.usedReferenceIndexes.includes(index))
+          : undefined,
       });
     } finally {
-      await ctx.cleanup();
+      await sprite?.cleanup();
     }
   }
 
@@ -507,9 +489,26 @@ export class ComicPanelImageService {
       });
   }
 
+  private async archiveCurrentImage(panelId: string, current: PanelImageData) {
+    if (current.status !== "done") return null;
+    const file = await this.getPanelImageFile(panelId);
+    if (!file) return null;
+    const version = Math.max(1, Math.round(current.version ?? 1));
+    const directory = comicPanelDir(panelId);
+    try {
+      await fs.copyFile(path.join(directory, `panel.${file.ext}`),
+        path.join(directory, `panel.v${version}.${file.ext}`), fsConstants.COPYFILE_EXCL);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    return { version, url: `${panelImageUrl(panelId)}/v${version}`,
+      prompt: current.prompt, provider: current.provider, generatedAt: current.generatedAt };
+  }
+
   /** 读取本地图片文件（供 HTTP 路由直接流式响应） */
   async getPanelImageFile(
     panelId: string,
+    version?: number,
   ): Promise<{ buffer: Buffer; ext: string } | null> {
     const dir = comicPanelDir(panelId);
     let entries: string[];
@@ -518,7 +517,9 @@ export class ComicPanelImageService {
     } catch {
       return null;
     }
-    const panelFile = entries.find((f) => /^panel\.(png|jpg|webp)$/i.test(f));
+    const pattern = version === undefined ? /^panel\.(png|jpg|webp)$/i
+      : new RegExp(`^panel\\.v${version}\\.(png|jpg|webp)$`, "i");
+    const panelFile = entries.find((f) => pattern.test(f));
     if (!panelFile) return null;
     const ext = path.extname(panelFile).replace(".", "").toLowerCase();
     const buffer = await fs.readFile(path.join(dir, panelFile));

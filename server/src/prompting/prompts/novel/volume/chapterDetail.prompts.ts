@@ -306,7 +306,7 @@ function buildChapterDetailPrompt(contextText: string, detailMode: VolumeChapter
 const baseContextPolicy = {
   maxTokensBudget: NOVEL_PROMPT_BUDGETS.volumeChapterDetail,
   requiredGroups: ["book_contract", "target_volume", "chapter_neighbors", "chapter_detail_draft"],
-  preferredGroups: ["recent_execution_contracts", "macro_constraints", "target_beat_sheet", "volume_window"],
+  preferredGroups: ["adaptation_carryover", "recent_execution_contracts", "macro_constraints", "target_beat_sheet", "volume_window"],
   dropOrder: ["volume_window"],
 };
 

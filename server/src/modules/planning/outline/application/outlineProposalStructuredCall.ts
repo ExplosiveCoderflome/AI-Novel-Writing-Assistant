@@ -91,6 +91,7 @@ function canRetryOutlineProposalBudget(error: unknown): boolean {
   if (!isBudgetExhaustedCategory(category)) return false;
   if (!(error instanceof StructuredOutputError)) return false;
   const response = error.diagnostics.response;
+  if (response?.budgetTrace?.source === "provider") return false;
   const used = response?.tokenUsage?.completionTokens;
   if (used != null && response?.maxTokens != null) return used >= response.maxTokens;
   // "length" is the standard OpenAI finish reason for max-tokens truncation;

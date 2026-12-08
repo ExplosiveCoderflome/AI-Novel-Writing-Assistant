@@ -2,7 +2,7 @@ import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextV
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { BookAnalysis } from "@ai-novel/shared/types/bookAnalysis";
-import { BookOpen, Check, GitBranch, Loader2 } from "lucide-react";
+import { BookOpen, Check, GitBranch, Loader2, Sparkles } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { listBookAnalyses } from "@/api/bookAnalysis";
 import { queryKeys } from "@/api/queryKeys";
@@ -42,6 +42,18 @@ export default function ReferenceNovelStartDialog({
       setSelectedAnalysisId(analyses[0]?.id ?? "");
     }
   }, [analyses, open, selectedAnalysisId]);
+
+  const startConversationalReference = () => {
+    if (!selectedAnalysis || targetForm !== "long_novel") {
+      return;
+    }
+    const params = new URLSearchParams({
+      referenceBookAnalysisId: selectedAnalysis.id,
+      closeness: "same_genre_skeleton",
+    });
+    onOpenChange(false);
+    navigate(`/novels/opening-chat?${params.toString()}`);
+  };
 
   const startCreation = (mode: ReferenceNovelCreateMode) => {
     if (!selectedAnalysis || (targetForm === "short_story" && mode === "continuation")) {
@@ -116,6 +128,23 @@ export default function ReferenceNovelStartDialog({
         </section>
         <section className="mt-5">
           <div className="text-sm font-medium text-foreground">{uiI18n.t("chooseAWritingApproach", {ns: "novelReferenceNovelStartDialog"})}</div>
+          {targetForm === "long_novel" ? (
+            <button
+              type="button"
+              className="mt-3 flex w-full items-start gap-3.5 rounded-xl border border-primary/35 bg-primary/[0.06] p-4 text-left transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={!selectedAnalysis}
+              onClick={startConversationalReference}
+            >
+              <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-foreground">{uiI18n.t("conversationalImitationTitle", { ns: "novelReferenceNovelStartDialog" })}</span>
+                  <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">{uiI18n.t("recommendedBadge", { ns: "novelReferenceNovelStartDialog" })}</span>
+                </div>
+                <p className="mt-1 text-sm leading-6 text-muted-foreground">{uiI18n.t("conversationalImitationDesc", { ns: "novelReferenceNovelStartDialog" })}</p>
+              </div>
+            </button>
+          ) : null}
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <button
               type="button"

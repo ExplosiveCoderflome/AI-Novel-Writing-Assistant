@@ -1,7 +1,7 @@
 import { cloneProductionData, type ProductionJson } from "./serializedData";
 
 export type ProductionSeverity = "low" | "medium" | "high" | "critical";
-export interface ProductionQualityIssue { code: string; severity: ProductionSeverity; patchable: boolean }
+export interface ProductionQualityIssue { code: string; severity: ProductionSeverity; patchable: boolean; nonBlocking?: true }
 export interface ProductionMissingObligation {
   kind: string;
   summary?: string;

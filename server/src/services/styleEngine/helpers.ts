@@ -159,8 +159,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function normalizeProfileFeaturesForRead(value: string | null | undefined): StyleProfileFeature[] {
-  const parsed = parseJsonValue<unknown[]>(value, []);
+export function normalizeProfileFeaturesForRead(value: string | null | undefined): StyleProfileFeature[] {
+  const parsed = parseJsonValue<unknown>(value, []);
+  if (!Array.isArray(parsed)) return [];
   return parsed
     .map((item, index): StyleProfileFeature | null => {
       if (!isRecord(item)) {

@@ -1,5 +1,6 @@
 import { normalizeWritingLanguage } from "@ai-novel/shared/types/novel";
 import { outlineOpeningPlan, prepareOutlineHandoff, withOutlineOpeningSteps } from "./outlineOpening";
+import { assertOutlineReference } from "../../modules/planning/outline/constraints";
 import {formatModelError} from "@ai-novel/shared/errors";
 import {assertNoCharacterRename} from "../../modules/novel/characters/renaming";
 import { matchesApprovedChapterPlans } from "./revisions/chapterReview";
@@ -39,6 +40,7 @@ import {LEGACY_DIRECTOR_CHAPTER_TOKEN_LIMIT} from "@ai-novel/shared/types/direct
 import { createKernelProductionStep, createNativeKernelRuntime, assertKernelOpenReadiness } from "./productionKernel";
 import {MANUAL_CHAPTER_PLAN_VERSION, readManualChapterRequest, type ManualChapterLaunchInput} from "./productionKernel/manual/contract";
 import {assertKernelStartReadiness} from "./productionKernel";
+import { drainQueuedBookEdits } from "./bookEditAgent";
 
 function snapshotOpeningPolicy(policy: DirectorIssuePolicy) {
   const pipelinePolicy = directorIssuePolicySchema.parse(policy);
@@ -142,11 +144,28 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
   }, volumes)));
   const manualPlan = {version: MANUAL_CHAPTER_PLAN_VERSION, externalArtifacts: ["novel_seed"],
     steps: [{...directorProductionPlan.steps.find(step => step.id === "chapter_batch")!, requires: ["novel_seed"], overwrites: [], gateable: false}]};
-  return {formatError: formatModelError, prepareGate: prepareEditedChapterGate, plan: directorProductionPlan, additionalPlans: [manualPlan, outlineOpeningPlan], stepRegistry, readEditedArtifact, resumeBusiness, cancelBusiness,
+  return {formatError: formatModelError, prepareGate: prepareEditedChapterGate, plan: directorProductionPlan, additionalPlans: [manualPlan, outlineOpeningPlan], stepRegistry, readEditedArtifact,
+    resumeBusiness: async (contract, tx, chapterBudget, resolveUnknownClaims) => {
+      const ref = contract.launchInput?.outlineBinding;
+      if (ref) {
+        await tx.novel.update({where: {id: contract.novelId}, data: {directorEpoch: {increment: 0}}});
+        await assertOutlineReference(tx, contract.novelId, ref);
+      }
+      return resumeBusiness(contract, tx, chapterBudget, resolveUnknownClaims);
+    }, cancelBusiness,
     executionBoundary: {
       assertWritable: (novelId, tx) => assertNoCharacterRename(tx, novelId),
-      beforeOpen: async (novelId, tx) => {
-        await tx.novel.update({where: {id: novelId}, data: {directorEpoch: {increment: 0}}});
+      beforeOpen: async (novelId, tx, contract) => {
+        const novel = await tx.novel.update({where: {id: novelId}, data: {directorEpoch: {increment: 0}},
+          select: {creativeCarryoverContractJson: true}});
+        const carryoverHash = contract.launchInput?.openingCarryoverContractHash;
+        if (carryoverHash !== undefined && carryoverHash !== contentHash(novel.creativeCarryoverContractJson)) {
+          throw new AppError("开书承接方案已更新，请重试开书。", 409, {
+            uiMessage: {key: "directorNext:bookOpeningCarryoverChanged"},
+          });
+        }
+        const ref = contract.launchInput?.outlineBinding;
+        if (ref) await assertOutlineReference(tx, novelId, ref);
         return (await assertNovelDirectorVersion(novelId, "v2", undefined, tx)).epoch;
       },
       assertRun: assertV2RunExecution,
@@ -154,6 +173,8 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
         const epoch = readRunExecutionEpoch(JSON.stringify(contract));
         const locked = await tx.novel.updateMany({where: {id: contract.novelId, directorEpoch: epoch}, data: {directorEpoch: {increment: 0}}});
         if (!locked.count) throw new AppError("本书创作归属已变化，请重新打开导演台。", 409);
+        const ref = contract.launchInput?.outlineBinding;
+        if (ref) await assertOutlineReference(tx, contract.novelId, ref);
         await assertNovelDirectorVersion(contract.novelId, "v2", epoch, tx);
       },
       canRun: async runId => {
@@ -164,6 +185,9 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
       },
     },
     sourceRoute: novelId => `/lab/director/${encodeURIComponent(novelId)}`,
+    onStepBoundary: async novelId => {
+      await drainQueuedBookEdits(novelId, { allowActiveRunStepBoundary: true });
+    },
     artifactTypes: directorArtifactTypes, resolveArtifactTypes: resolveConfirmationArtifactTypes, readProductionProjection, contractFactory: input => {
     const launch = input.launchInput;
     if (!launch) throw new Error("启动创作需要故事、模型与范围快照。");

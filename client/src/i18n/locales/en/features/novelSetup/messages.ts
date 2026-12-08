@@ -286,7 +286,18 @@ export default {
   "retryDirectorVersion": "Reload director version",
   "checkModelConnection": "Check model settings",
   "regenerateStoryDirections": "Generate directions again",
-
-
-
+  "openConversationalBookGuide": "Chat with AI to start a book",
+  "referenceClosenessLabel": "Reference closeness",
+  "referenceCloseness_same_genre_skeleton": "Same-genre re-imagining (Recommended)",
+  "referenceClosenessDesc_same_genre_skeleton": "Keep the same genre track, selling points, and mainline skeleton with new cast & world",
+  "referenceCloseness_structure_only": "Structure reference",
+  "referenceClosenessDesc_structure_only": "Learn pacing, hooks, and craft while freely changing genre and plot",
+  "referenceSwitchToChatGuide": "Tune closeness via AI Book Guide",
+  "referenceTargetGenreCue": "Target genre track: ",
+  "referenceMainlineSkeleton": "Mainline stage skeleton",
+  "carryoverBadgePending": "Action needed",
+  "carryoverBadgeAdopted": "Adopted",
+  "reviewAndAdoptCreationPlan": "Review & adopt creation plan",
+  "carryoverStepRequiredHint": "One quick step before starting: confirm the reference creation plan first.",
+  "adoptPlanAndGenerateDirections": "Adopt plan & generate directions",
 } as const;

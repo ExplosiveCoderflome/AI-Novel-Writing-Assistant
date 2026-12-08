@@ -1,7 +1,8 @@
+import { AppError } from "../middleware/errorHandler";
 import {demoModelConnection, isDemoSandbox} from "../platform/deployment/demo/config";
 import { loadCapability } from "./compatibility";
 import {attachLLMCacheRequestPolicy,resolveCacheCapability} from "../platform/llm/cache";
-import {attachExecutionSignal,assertLlmExecutionConfiguration,attachLlmExecutionPolicy,resolveScopedTaskOutputTokens,useLegacyStructuredThinking} from "../platform/llm/execution";
+import {attachExecutionSignal,assertLlmExecutionConfiguration,attachLlmExecutionPolicy,resolveScopedTaskOutputTokens,shouldUseProviderDefaultOutputLimit,useLegacyStructuredThinking} from "../platform/llm/execution";
 import { DEFAULT_MODEL_OUTPUT_TOKENS, type LLMProvider, type ProviderAuthMode, type ReasoningEffort } from "@ai-novel/shared/types/llm";
 import type { LlmOutputBudgetTrace } from "@ai-novel/shared/types/llmUsage";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
@@ -281,7 +282,7 @@ export async function resolveLLMClientOptions(
     ?? getProviderEnvApiKey(resolvedProvider);
 
   if (!apiKey && providerRequiresApiKey(resolvedProvider)) {
-    throw new Error(`未配置 ${providerName} 的 API Key。`);
+    throw new AppError(`未配置 ${providerName} 的 API Key，请到「模型与厂商」补充配置。`, 400, { uiMessage: { key: "errors:providerApiKeyMissing", params: { provider: providerName } } });
   }
 
   const model = resolvedModel
@@ -289,7 +290,7 @@ export async function resolveLLMClientOptions(
     ?? getProviderEnvModel(resolvedProvider)
     ?? (isBuiltInProvider(resolvedProvider) ? PROVIDERS[resolvedProvider].defaultModel : undefined);
   if (!model) {
-    throw new Error(`未配置 ${providerName} 的默认模型。`);
+    throw new AppError(`未配置 ${providerName} 的默认模型，请到「模型与厂商」补充配置。`, 400, { uiMessage: { key: "errors:providerModelMissing", params: { provider: providerName } } });
   }
 
   const baseURL = resolveProviderBaseUrl(
@@ -298,7 +299,7 @@ export async function resolveLLMClientOptions(
     dbSecret?.baseURL,
   );
   if (!baseURL) {
-    throw new Error(`未配置 ${providerName} 的 API URL。`);
+    throw new AppError(`未配置 ${providerName} 的 API URL，请到「模型与厂商」补充配置。`, 400, { uiMessage: { key: "errors:providerUrlMissing", params: { provider: providerName } } });
   }
   const authMode = normalizeProviderAuthMode(options.authMode ?? dbSecret?.authMode);
 
@@ -335,6 +336,7 @@ export async function resolveLLMClientOptions(
     automaticMaxTokens: options.maxTokens == null && routeMaxTokens == null ? resolvedMaxTokens ?? null : null,
   };
   const frozenMaxTokens = resolveScopedTaskOutputTokens(resolvedProvider, model, resolvedModelRoute ?? options.taskType, undefined);
+  const providerSetsLimit = await shouldUseProviderDefaultOutputLimit({ demo: Boolean(demo), requestProtocol, frozenMaxTokens });
   const automaticTextBudget = origin.automaticMaxTokens
     ?? (origin.requestedMaxTokens == null && resolvedModelRoute === "writer" ? origin.routeMaxTokens : null);
   const reasoningReserveTokens = capability.reasoningRequired && automaticTextBudget != null && frozenMaxTokens == null
@@ -362,6 +364,11 @@ export async function resolveLLMClientOptions(
     ...(reasoningBehavior.modelKwargs ?? {}),
     ...baseModelKwargs,
   };
+  if (providerSetsLimit) {
+    delete modelKwargs.max_tokens;
+    delete modelKwargs.max_completion_tokens;
+    delete modelKwargs.max_output_tokens;
+  }
 
   return {
     provider: resolvedProvider,
@@ -371,16 +378,16 @@ export async function resolveLLMClientOptions(
     apiKey,
     baseURL,
     authMode,
-    maxTokens: effectiveMaxTokens,
+    maxTokens: providerSetsLimit ? undefined : effectiveMaxTokens,
     budgetTrace: {
       ...origin,
-      source,
+      source: providerSetsLimit ? "provider" : source,
       endpointMaxTokens: capability.maxOutputTokens ?? null,
       frozenMaxTokens: frozenMaxTokens ?? null,
       structuredMaxTokens: null,
-      ...(reasoningReserveTokens > 0 ? {reasoningReserveTokens: Math.min(reasoningReserveTokens,
+      ...(!providerSetsLimit && reasoningReserveTokens > 0 ? {reasoningReserveTokens: Math.min(reasoningReserveTokens,
         Math.max(0, effectiveMaxTokens - (automaticTextBudget ?? 0)))} : {}),
-      finalMaxTokens: effectiveMaxTokens,
+      finalMaxTokens: providerSetsLimit ? null : effectiveMaxTokens,
     },
     timeoutMs,
     concurrencyLimit,

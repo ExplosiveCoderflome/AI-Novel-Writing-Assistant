@@ -59,3 +59,20 @@ test('wrapped transport failures cannot be misclassified as known patch failures
   const patch = Object.assign(new Error('invalid anchor'), { name: 'ChapterPatchRepairFailedError', plan: { patches: [] } });
   assert.equal(f.adapter.knownRepairFailure(patch), 'patch_plan_not_applicable');
 });
+
+test('an adaptation-only check uses a patch and treats only unusable patch output as debt', async () => {
+  const f = await fixture();
+  const { ADAPTATION_SOURCE_PROPER_NOUN_LEAK: code } = require('@ai-novel/shared/types/creativeCarryoverContract');
+  const { StructuredOutputError } = require('../../../dist/llm/structuredOutput');
+  const assessment = { ...f.assessment, assessment: { blockingIssues: [{ code }], missingObligations: [],
+    repairDirectives: [{ mode: 'patch', target: 'character', issueCode: code, instruction: 'Replace the source name.' }] } };
+  const run = { ...f.run, snapshots: { ...f.run.snapshots, profile: { ...f.run.snapshots.profile, repair: { mode: 'heavy_repair', maxAttempts: 1 } } } };
+  await f.adapter.repair({ run, prepared: f.prepared, content: '原始片段', assessment, call: f.call });
+  assert.equal(f.calls.find(item => item[0] === 'patch')[1].repairMode, 'light_repair');
+  const wrap = cause => Object.assign(new Error('patch failed', { cause }), { name: 'ChapterPatchRepairFailedError' });
+  const unusable = wrap(new StructuredOutputError({ message: 'schema mismatch', category: 'schema_mismatch', diagnostics: {} }));
+  assert.equal(f.adapter.knownRepairFailure(unusable, assessment), 'adaptation_proper_noun_patch_invalid');
+  assert.equal(f.adapter.knownRepairFailure(unusable, f.assessment), null);
+  const transport = wrap(new StructuredOutputError({ message: 'connection lost', category: 'transport_error', diagnostics: {} }));
+  assert.equal(f.adapter.knownRepairFailure(transport, assessment), null);
+});

@@ -5,8 +5,9 @@ import {parsePipelinePayload, isPipelineActiveStage} from "../../../services/nov
 import {isCurrentV2ChapterProductionCompleted as isCurrentChapterProductionCompleted} from "../../../services/novel/production/completion";
 import {CHAPTER_ARTIFACT_BOUNDARY_TYPE} from "../../../services/novel/runtime/artifactSync";
 import {readPausedChapterBudget, readChapterUsageCounters, observeChapterUsage} from "../../../services/novel/production/usage";
-import {readProductionBatchImplementation,readKernelChapterProgress,readKernelPausedChapterBudget,readKernelPausedUnknownClaims,isMissingProductionStorage} from "../productionKernel";
+import {readProductionBatchImplementation,readKernelChapterProgress,readKernelPausedChapterBudget,readKernelPausedUnknownClaims,readKernelPausedReplan,isMissingProductionStorage} from "../productionKernel";
 import {DirectorProjectionUnavailableError} from "../../../modules/director";
+import {readLegacyPausedReplan} from "../recovery/legacyReplan";
 
 /** Read saved production facts only. Never claim a live chapter from a human-readable job label. */
 export async function readProductionProjection({contract, control}: {contract: RunContract; control: RunControl}): Promise<ProductionProjection> {
@@ -23,7 +24,8 @@ export async function readProductionProjection({contract, control}: {contract: R
     try {
     const chapterBudget=await readKernelPausedChapterBudget(prisma,contract,control);
     const unknownClaims=await readKernelPausedUnknownClaims(prisma,contract,control);
-    return {chapterProgress:await readKernelChapterProgress(prisma,contract,control),nextLaunchRange,...(chapterBudget ? {chapterBudget} : {}),...(unknownClaims ? {unknownClaims} : {})};
+    const replanTarget=await readKernelPausedReplan(prisma,contract,control);
+    return {chapterProgress:await readKernelChapterProgress(prisma,contract,control),nextLaunchRange,...(chapterBudget ? {chapterBudget} : {}),...(unknownClaims ? {unknownClaims} : {}),...(replanTarget ? {replanTarget} : {})};
     } catch(error) {if(isMissingProductionStorage(error)) throw new DirectorProjectionUnavailableError(); throw error;}
   }
   const chapters = await prisma.chapter.findMany({where:{novelId:contract.novelId,order:{gte:range.from,lte:range.to}},
@@ -37,8 +39,9 @@ export async function readProductionProjection({contract, control}: {contract: R
   if (!binding) return {chapterProgress,nextLaunchRange};
   const jobId = (binding.payload as {jobId?:unknown})?.jobId;
   if (typeof jobId !== "string" || !jobId) throw new FactIntegrityError("正文进度的作业绑定损坏。");
-  const job = await prisma.generationJob.findUnique({where:{id:jobId},select:{novelId:true,startOrder:true,endOrder:true,payload:true,
-    status:true,pendingManualRecovery:true,currentStage:true,currentItemKey:true}});
+  const job = await prisma.generationJob.findUnique({where:{id:jobId},select:{id:true,novelId:true,startOrder:true,endOrder:true,payload:true,
+    status:true,pendingManualRecovery:true,currentStage:true,currentItemKey:true,heartbeatAt:true,cancelRequestedAt:true,
+    executionOwner:true,executionLeaseExpiresAt:true}});
   if (!job || job.novelId !== contract.novelId || parsePipelinePayload(job.payload).directorNext?.runId !== contract.runId
     || job.startOrder !== range.from || job.endOrder !== range.to) throw new FactIntegrityError("正文进度的作业与本次创作范围不一致。");
   if (control.status === "running" && control.cursorStepId === "chapter_batch" && job.status === "running" && !job.pendingManualRecovery && job.currentItemKey) {
@@ -62,5 +65,7 @@ export async function readProductionProjection({contract, control}: {contract: R
       chapterBudget = readPausedChapterBudget(snapshot,jobId);
     }
   }
-  return {chapterProgress,nextLaunchRange,...(chapterBudget ? {chapterBudget} : {})};
+  const replanTarget = control.status === "paused" && control.pause?.kind === "replan"
+    ? await readLegacyPausedReplan(prisma, contract, job) : null;
+  return {chapterProgress,nextLaunchRange,...(chapterBudget ? {chapterBudget} : {}),...(replanTarget ? {replanTarget} : {})};
 }

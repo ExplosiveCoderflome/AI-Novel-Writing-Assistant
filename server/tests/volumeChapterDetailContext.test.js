@@ -1,13 +1,18 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { buildAdaptationCarryover } = require("./fixtures/adaptationCarryover.cjs");
+const { loadGenerationContext } = require("../dist/services/novel/volume/generation/context.js");
 
 const {
   buildChapterDetailDraft,
   buildChapterNeighborContext,
+  buildCommonNovelContext,
   buildRecentChapterExecutionContext,
 } = require("../dist/prompting/prompts/novel/volume/shared.js");
 const {
   buildVolumeChapterDetailContextBlocks,
+  buildVolumeChapterListContextBlocks,
+  buildVolumeBeatSheetContextBlocks,
 } = require("../dist/prompting/prompts/novel/volume/contextBlocks.js");
 const {
   volumeChapterBoundaryPrompt,
@@ -171,6 +176,73 @@ function createPromptInput() {
     detailMode: "task_sheet",
   };
 }
+
+test("volume generation loads only adopted adaptation contracts and passes the volume slice to beat sheets", async () => {
+  const input = createPromptInput();
+  const contract = buildAdaptationCarryover();
+  const readNovel = async (writingMode, creativeCarryoverContractJson) => loadGenerationContext({
+    novelId: "novel-1",
+    workspace: input.workspace,
+    storyMacroPlanService: { getPlan: async () => null },
+    db: { novel: { findUnique: async ({ select }) => {
+      assert.equal(select.writingMode, true);
+      assert.equal(select.creativeCarryoverContractJson, true);
+      return { ...input.novel, writingMode, creativeCarryoverContractJson };
+    } } },
+  });
+  const json = JSON.stringify(contract);
+  const { novel } = await readNovel("original", json);
+  assert.deepEqual(novel.creativeCarryoverContract, contract);
+  assert.equal(novel.creativeCarryoverContractJson, undefined);
+  const bookContext = buildCommonNovelContext(novel);
+  assert.match(bookContext, /目标题材锚点：市井悬疑/);
+  assert.match(bookContext, /主线骨架：卷入疑案 → 顺线揭开交易链/);
+  assert.match(bookContext, /冲突循环：施压、反击、升级/);
+  assert.match(bookContext, /爽点节奏：小回报带出更大的风险/);
+  const beatSheetContext = buildVolumeBeatSheetContextBlocks({ ...input, novel, targetChapterCount: 3 });
+  assert.ok(beatSheetContext.find(block => block.id === "book_contract").content.includes(bookContext));
+  const { novel: original } = await readNovel("original", null);
+  for (const [mode, raw] of [["continuation", json], ["original", "{"], ["original", JSON.stringify({ ...contract, adopted: false })]]) {
+    const { novel: excluded } = await readNovel(mode, raw);
+    assert.equal(excluded.creativeCarryoverContract, null);
+    assert.equal(buildCommonNovelContext(excluded), buildCommonNovelContext(original));
+  }
+});
+
+test("chapter list, route slots and detail prompts scope adaptation guidance by book chapter order", () => {
+  const input = createPromptInput();
+  const novel = { ...input.novel, creativeCarryoverContract: buildAdaptationCarryover() };
+  const listInput = {
+    ...input,
+    novel,
+    targetBeat: { label: "首段", key: "opening", summary: "开局", chapterSpanHint: "1–3", mustDeliver: [] },
+    targetBeatChapterCount: 3,
+    targetChapterStartOrder: 1,
+    targetChapterEndOrder: 3,
+    nextAvailableChapterOrder: 1,
+  };
+  const carryover = blocks => blocks.find(block => block.id === "adaptation_carryover")?.content;
+  const volumeOpening = carryover(buildVolumeChapterListContextBlocks(listInput));
+  assert.match(volumeOpening, /第1章[^\n]+\n第2章[^\n]+\n第3章/);
+  const outlinedSlot = carryover(buildVolumeChapterListContextBlocks({
+    ...listInput,
+    chapterSlots: [{ volumeId: input.targetVolume.id, chapterOrder: 2 }],
+  }));
+  assert.match(outlinedSlot, /第2章开篇方向：让主角承担试探的代价/);
+  assert.doesNotMatch(outlinedSlot, /第[13]章开篇方向/);
+  const laterVolume = carryover(buildVolumeChapterListContextBlocks({ ...listInput, chapterOrderOffset: 10 }));
+  assert.match(laterVolume, /章节钩子/);
+  assert.doesNotMatch(laterVolume, /开篇方向/);
+
+  for (const detailMode of ["purpose", "boundary", "task_sheet"]) {
+    const blocks = buildVolumeChapterDetailContextBlocks({ ...input, novel, detailMode });
+    assert.match(carryover(blocks), /第3章开篇方向：换粮票兑现第一次胜利/);
+    assert.doesNotMatch(carryover(blocks), /第[12]章开篇方向/);
+    assert.doesNotMatch(blocks.find(block => block.id === "book_contract").content, /主线骨架：卷入疑案/);
+  }
+  assert.equal(carryover(buildVolumeChapterListContextBlocks({ ...listInput, novel: input.novel })), undefined);
+  assert.equal(carryover(buildVolumeChapterDetailContextBlocks(input)), undefined);
+});
 
 test("recent chapter execution context exposes prior task sheets and scene trajectories", () => {
   const targetVolume = createTargetVolume();

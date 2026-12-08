@@ -22,8 +22,11 @@ test('rewrite-only AI directives do not spend a light-patch attempt', async () =
 });
 
 test('an unchanged patch spends its issued attempt but avoids another acceptance call', async () => {
-  const h = createPipelineHarness({ scores: [78], repairContent: 'original draft' });
-  await h.run({ autoRepair: true, maxRetries: 1 });
+  const h = createPipelineHarness({ scores: [78], repairContent: 'original draft',
+    repairMetadata: { noChange: true, noChangeReason: 'AI found no text defect' } });
+  const result = await h.run({ autoRepair: true, maxRetries: 1 });
+  assert.equal(result.pass, false);
+  assert.equal(h.approved, false);
   assert.equal(h.budget, 1);
   assert.equal(h.events.filter(event => event === 'repair').length, 1);
   assert.equal(h.events.filter(event => event === 'acceptance').length, 1);

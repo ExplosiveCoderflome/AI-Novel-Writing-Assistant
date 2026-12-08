@@ -8,6 +8,24 @@ test('native preparation preserves confirmed scenes while building the writer pl
  assert.deepEqual(await read(),before);
  assert.deepEqual(f.state.requests.map(row=>row.assetId),['planner.chapter.plan']);
 });
+test('automatic native preparation regenerates and synchronizes a stale contract after replanning',async t=>{
+ const f=await nativeFixture(t,'automatic_stale_contract');
+ const {readPageContractSync,assertPageContractSynchronized}=require('../../dist/services/novel/volume/pageContract');
+ assert.equal((await readPageContractSync(f.db,'novel-1','chapter-1')).status,'stale');
+ assert.equal((await f.execute()).result.stage,'prepare');
+ assert.ok(f.state.requests.some(row=>row.assetId==='novel.volume.chapter_execution_contract'));
+ const chapter=await f.db.chapter.findUniqueOrThrow({where:{id:'chapter-1'}});
+ assert.equal(chapter.taskSheet,require('./planning/contractFixture.cjs').candidate().taskSheet);
+ assert.equal(chapter.content,null);
+ assert.equal((await readPageContractSync(f.db,'novel-1','chapter-1')).status,'succeeded');
+ await assertPageContractSynchronized(f.db,'novel-1','chapter-1',undefined,chapter);
+});
+test('assisted native preparation still requires reconfirmation of a stale contract',async t=>{
+ const f=await nativeFixture(t,'assisted_stale_contract');
+ await assert.rejects(()=>f.execute(),/任务单与场景卡需重新同步/);
+ assert.equal(f.state.models,0);
+ assert.equal((await f.db.chapter.findUniqueOrThrow({where:{id:'chapter-1'}})).taskSheet,'重规划前的旧任务');
+});
 for(const fault of [null,'after_models','assembly'])test(`native preparation uses persisted contract and planner results across ${fault||'normal execution'}`,async t=>{
  const f=await nativeFixture(t,fault),before=await f.db.chapter.findUniqueOrThrow({where:{id:'chapter-1'}});
  let reply;

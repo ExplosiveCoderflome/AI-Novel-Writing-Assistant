@@ -258,6 +258,10 @@ export function createApp() {
     app.use("/api/director-next", proseConversationRouter());
     const {finalReviewRouter} = require("./app/director/finalReview") as typeof import("./app/director/finalReview");
     app.use("/api/director-next",finalReviewRouter());
+    const { bookEditAgentRouter } = require("./app/director/bookEditAgent") as typeof import("./app/director/bookEditAgent");
+    app.use("/api/director-next", bookEditAgentRouter());
+    const { bookOpeningAgentRouter } = require("./app/director/bookOpeningAgent") as typeof import("./app/director/bookOpeningAgent");
+    app.use("/api/director-next", bookOpeningAgentRouter());
   }
 
   app.use((_req, res) => {

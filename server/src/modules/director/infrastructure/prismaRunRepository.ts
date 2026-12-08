@@ -1,7 +1,7 @@
 import {assertRunWriteBoundary, type RunWriteBoundary} from "./execution/runWriteBoundary";
 import {ACTIVE_DIRECTOR_RUN_STATUSES, findActiveRunIdForEpoch} from "./execution/runEpoch";
 import type { Prisma, PrismaClient } from "@prisma/client";
-export type RunOpenBoundary = (novelId: string, tx: Prisma.TransactionClient) => Promise<number>;
+export type RunOpenBoundary = (novelId: string, tx: Prisma.TransactionClient, contract: RunContract) => Promise<number>;
 import { prisma } from "../../../db/prisma";
 import {
   applyEvent,
@@ -56,13 +56,13 @@ function controlUpdate(control: RunControl): Prisma.DirectorNextRunControlUpdate
 
 export class PrismaRunRepository implements RunRepository {
   constructor(private readonly db: PrismaClient = prisma,
-    private readonly beforeOpen?: (novelId: string, tx: Prisma.TransactionClient) => Promise<number>,
+    private readonly beforeOpen?: RunOpenBoundary,
     private readonly assertWritable: RunWriteBoundary = assertRunWriteBoundary) {}
 
   async open(contract: RunContract): Promise<RunControl> {
     const control = initialControl();
     await this.db.$transaction(async (tx) => {
-      const directorEpoch = this.beforeOpen ? await this.beforeOpen(contract.novelId, tx) : 0;
+      const directorEpoch = this.beforeOpen ? await this.beforeOpen(contract.novelId, tx, contract) : 0;
       await tx.novel.updateMany({where: {id: contract.novelId}, data: {directorEpoch: {increment: 0}}});
       await this.assertWritable(contract.novelId, tx);
       await tx.directorNextRun.create({

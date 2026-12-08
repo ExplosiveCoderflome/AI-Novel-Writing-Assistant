@@ -77,8 +77,74 @@ function snapshot(){const db=new Database(process.env.DATABASE_URL.slice(5),{rea
  await assert.rejects(()=>createDirectorNextServices(options).http.commandService.execute({type:'resume',runId:'recovery',expectedVersion:4,idempotencyKey:'protected-resume'}),/不能自动覆盖/);
  assert.deepEqual(await ledger.listByNovel('other'),protectedBefore);
  assert.equal((await runs.getControl('recovery')).status,'paused');
+
+ const {readBatchOutcome}=require(path.join(server,'dist/app/director/batchOutcome'));
+ const {readLegacyReplanEditBoundary}=require(path.join(server,'dist/app/director/recovery/legacyReplan'));
+ const {NovelVolumeService}=require(path.join(server,'dist/services/novel/volume/NovelVolumeService'));
+ const volumes=new NovelVolumeService();
+ for (const oldPause of [false,true]) {
+  const novelId=oldPause?'old-pause':'new-pause',runId=novelId+'-run',jobId=novelId+'-job';
+  const replanContract={...contract,novelId,runId};
+  const chapterId=novelId+'-2',planId=novelId+'-plan2',versionId=novelId+'-version';
+  await prisma.novel.create({data:{id:novelId,title:novelId}});
+  await runs.open(replanContract);
+  await runs.transition(runId,{type:'start'},0);
+  await prisma.chapter.createMany({data:[
+   {id:chapterId,novelId,order:2,title:'受影响章',content:'作者保留的正文'},
+   {id:novelId+'-3',novelId,order:3,title:'相邻章',content:null},
+  ]});
+  const volume={id:novelId+'-volume',sortOrder:1,title:'卷一',summary:'卷纲',chapters:[
+   {id:planId,chapterId:oldPause?undefined:chapterId,chapterOrder:2,title:'受影响章',summary:'原路线'},
+   {id:novelId+'-plan3',chapterId:novelId+'-3',chapterOrder:3,title:'相邻章',summary:'相邻章路线'},
+  ]};
+  for (const plan of volume.chapters) plan.volumeId=volume.id;
+  const route=()=>JSON.stringify({volumes:[volume]});
+  await prisma.volumePlanVersion.create({data:{id:versionId,novelId,version:1,status:'active',contentJson:route()}});
+  let workspace=await volumes.getVolumes(novelId);
+  const decision={issueCode:'quality.replan_required',action:'pause_for_manual',chapterOrder:2,reason:'需要改路线',
+   locked:true,policySource:'task_snapshot',retryExhaustedAction:'pause_for_manual'};
+  const payload=JSON.stringify(oldPause
+   ? {directorNext:{runId,decisions:[]},replanAlertDetails:['第2章需要书级重规划（锚点章节=2；原因=合成测试）']}
+   : {directorNext:{runId,decisions:[decision]}});
+  const job=await prisma.generationJob.create({data:{id:jobId,novelId,startOrder:2,endOrder:3,status:'queued',
+   pendingManualRecovery:true,currentStage:'queued',payload}});
+  const events=new PrismaEventLog();
+  await events.append({runId,type:'chapter_batch_job',payload:{jobId}});
+  const {stopSignal}=await readBatchOutcome(job,{runId,contract:replanContract});
+  assert.equal(stopSignal.chapterRoute.chapterId,chapterId);
+  assert.ok(stopSignal.chapterRoute.fingerprint);
+  const pause={kind:'replan',reason:'需要改路线'};
+  await events.append({runId,type:'stop_signal',payload:oldPause?{...stopSignal,chapterRoute:undefined}:stopSignal});
+  await runs.transition(runId,{type:'pause',pause},1);
+  const paused=await runs.getControl(runId);
+  const project=()=>options.readProductionProjection({contract:replanContract,control:paused});
+  const resume=()=>createDirectorNextServices(options).http.commandService.execute({
+   type:'resume',runId,expectedVersion:paused.version,idempotencyKey:runId+'-resume',
+  });
+  assert.deepEqual((await project()).replanTarget,{chapterId,chapterOrder:2,planId,routeSaved:false});
+  assert.equal(await prisma.$transaction(tx=>readLegacyReplanEditBoundary(tx,novelId,volume.chapters[1].id)),null);
+  await prisma.generationJob.update({where:{id:jobId},data:{executionOwner:'other-worker',executionLeaseExpiresAt:new Date('2099-01-01')}});
+  assert.equal(await prisma.$transaction(tx=>readLegacyReplanEditBoundary(tx,novelId,planId)),null);
+  await prisma.generationJob.update({where:{id:jobId},data:{executionOwner:null,executionLeaseExpiresAt:null}});
+  const baselineCount=()=>prisma.directorNextEvent.count({where:{runId,type:'legacy_replan_route_baseline'}});
+  workspace=await volumes.updateVolumes(novelId,workspace);
+  assert.equal(await baselineCount(),0);
+  workspace.volumes[0].chapters[1].summary='相邻章新的路线';
+  workspace=await volumes.updateVolumes(novelId,workspace);
+  assert.equal((await project()).replanTarget.routeSaved,false);
+  assert.equal(await baselineCount(),0);
+  await assert.rejects(resume,/第 2 章.*路线/);
+  workspace.volumes[0].chapters[0].summary='本章调整后的路线';
+  workspace=await volumes.updateVolumes(novelId,workspace);
+  assert.equal((await project()).replanTarget.routeSaved,true);
+  assert.equal(await baselineCount(),oldPause?1:0);
+  await resume();
+  assert.equal((await runs.getControl(runId)).status,'running');
+  assert.equal((await prisma.generationJob.findUnique({where:{id:jobId}})).pendingManualRecovery,false);
+  assert.equal((await prisma.chapter.findUnique({where:{id:chapterId}})).content,'作者保留的正文');
+ }
  await prisma.$disconnect();
 })().catch(async e=>{console.error(e);await prisma.$disconnect();process.exitCode=1;});
 `);
- execFileSync(process.execPath,[script],{cwd:root,env:{...process.env,NODE_ENV:'test',AI_NOVEL_RUNTIME:'desktop',AI_NOVEL_APP_DATA_DIR:dir,DIRECTOR_NEXT_REPO_ROOT:root,DATABASE_URL:'file:'+path.join(dir,'progress.db').replace(/\\/g,'/')},stdio:'pipe'});
+ execFileSync(process.execPath,[script],{cwd:root,env:{...process.env,NODE_ENV:'test',PRODUCTION_KERNEL_V2_CHAPTERS:'false',AI_NOVEL_RUNTIME:'desktop',AI_NOVEL_APP_DATA_DIR:dir,DIRECTOR_NEXT_REPO_ROOT:root,DATABASE_URL:'file:'+path.join(dir,'progress.db').replace(/\\/g,'/')},stdio:'pipe'});
 });

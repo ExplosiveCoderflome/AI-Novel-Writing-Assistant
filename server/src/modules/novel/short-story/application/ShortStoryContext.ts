@@ -2,7 +2,7 @@ import { referenceContract, parseShortStoryReference } from "../../creation-stud
 import type { CreationIntentInterpretation, ShortStoryPlanContract } from "@ai-novel/shared/types/creationStudio";
 import { prisma } from "../../../../db/prisma";
 import { AppError } from "../../../../middleware/errorHandler";
-import { parseJson, type RevisionBaseline } from "../domain/revisionState";
+import { parseJson, revisionCheckpoint, revisionVersionsMatch, type RevisionBaseline } from "../domain/revisionState";
 import { formatShortStoryStyleContract, shortStoryProductionFoundationText } from "./shortStoryPromptContext";
 import { StyleRuntimeResolver } from "../../../../services/styleEngine/StyleRuntimeResolver";
 
@@ -92,14 +92,7 @@ export function captureBaseline(context: ShortStoryContext, affectedIds: string[
     planUpdatedAt: context.planRow.updatedAt.toISOString(),
     segments: context.segments.map(({id, order, version}) => ({id, order, version})),
     affectedIds,
-    checkpoint: {
-      status: context.task.status,
-      type: context.task.checkpointType,
-      summary: context.task.checkpointSummary,
-      operationId: context.task.shortStoryOperationId,
-      pendingManualRecovery: context.task.pendingManualRecovery,
-      cancelRequestedAt: context.task.cancelRequestedAt?.toISOString() ?? null,
-    },
+    checkpoint: revisionCheckpoint(context.task),
   };
 }
 
@@ -108,11 +101,8 @@ export class RevisionConflict extends AppError {
 }
 
 export function assertBaseline(context: ShortStoryContext, baseline: RevisionBaseline): void {
-  if(context.imported){const current=captureBaseline(context,baseline.affectedIds);if(current.planId!==baseline.planId||current.planUpdatedAt!==baseline.planUpdatedAt||JSON.stringify(current.segments)!==JSON.stringify(baseline.segments))throw new RevisionConflict();return;}
-  const current = captureBaseline(context, baseline.affectedIds);
-  if (current.intentId !== baseline.intentId || current.planId !== baseline.planId
-    || current.planUpdatedAt !== baseline.planUpdatedAt
-    || JSON.stringify(current.segments) !== JSON.stringify(baseline.segments)) {
+  const intentId = context.imported ? "imported" : context.activeIntent.id;
+  if (!revisionVersionsMatch(baseline, context.planRow, intentId)) {
     throw new RevisionConflict();
   }
 }

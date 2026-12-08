@@ -4,6 +4,9 @@ import type { PromptAsset } from "../../core/promptTypes";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { TitlePromptContext } from "../../../services/title/titleGeneration.shared";
 import {
+  countTitleWords,
+  getTitleFieldLimits,
+  hasHanCharacters,
   maximumFrameClusterSize,
   minimumStructuralVariety,
   minimumStyleVariety,
@@ -72,6 +75,7 @@ function buildTitleGenerationMessages(
   } = {},
 ): BaseMessage[] {
   const primarySelection = input.selectionMode === "primary";
+  const isEnglish = options.writingLanguage === "en";
   const forceJsonInstruction = options.forceJson
     ? "\n当前模型支持稳定 JSON 输出，请直接返回 JSON 对象本体。"
     : "";
@@ -91,25 +95,33 @@ ${primarySelection
 {
   "titles": [
     {
-      "title": "标题",
+      "title": ${isEnglish ? "\"English Book Title\"" : "\"标题\""},
       "clickRate": 83,
       "style": "literary|conflict|suspense|high_concept",
       "hookType": "identity_gap|abnormal_situation|power_mutation|rule_hook|direct_conflict|high_concept",
-      "angle": "8字内卖点角度",
-      "reason": "一句话说明为什么有人会点开"
+      "angle": ${isEnglish ? "\"Concise English hook angle\"" : "\"8字内卖点角度\""},
+      "reason": ${isEnglish ? "\"One concise English sentence explaining why readers would click.\"" : "\"一句话说明为什么有人会点开\""}
     }
   ]
 }
 
 【字段要求】
 1. 必须恰好输出 ${input.count} 个标题，不多不少。
-2. title 必须像该作品创作语言的网文书名，适合封面展示，不要写成简介句、栏目名或世界观说明。
-3. 标题建议 6-16 个字符，最长不超过 20 个字符。
+2. ${isEnglish
+      ? "Every title, angle, and reason MUST be written in natural English suitable for an English web-novel cover (never output Chinese titles, synopsis sentences, or category labels)."
+      : "title 必须像该作品创作语言的网文书名，适合封面展示，不要写成简介句、栏目名或世界观说明。"}
+3. ${isEnglish
+      ? "Keep each English title concise: 2-8 words recommended, no more than 12 words and 90 characters."
+      : "标题建议 6-16 个字符，最长不超过 20 个字符。"}
 4. clickRate 使用 35-99 的整数，表示主观点击预估分。
 5. style 只允许使用：literary / conflict / suspense / high_concept。
 6. hookType 表示标题主钩子机制，只允许使用：identity_gap / abnormal_situation / power_mutation / rule_hook / direct_conflict / high_concept。
-7. angle 用 4-20 个字概括这一条标题主打的唯一切入角度。
-8. reason 用 8-40 个字说明标题为什么能成立，重点说“点击理由”，不要复述剧情。
+7. ${isEnglish
+      ? "angle must be concise English (2-8 words, up to 60 characters) naming the title's primary hook."
+      : "angle 用 4-20 个字概括这一条标题主打的唯一切入角度。"}
+8. ${isEnglish
+      ? "reason must be concise English (1 sentence, up to 220 characters) explaining why a reader would click, without summarizing the plot."
+      : "reason 用 8-40 个字说明标题为什么能成立，重点说“点击理由”，不要复述剧情。"}
 9. 禁止输出任何额外字段。
 
 【质量要求】
@@ -167,8 +179,39 @@ export const titleGenerationPrompt: PromptAsset<
     maxTokensBudget: 0,
   },
   outputSchema: titleGenerationRawOutputSchema,
+  postValidate: (output, input, context) => {
+    const items = Array.isArray(output) ? output : output.titles;
+    const writingLanguage = context?.writingLanguage;
+    const limits = getTitleFieldLimits(writingLanguage, input?.context?.selectionMode);
+    for (const item of items) {
+      const titleLen = Array.from(item.title).length;
+      if (writingLanguage === "en") {
+        if (hasHanCharacters(item.title)) {
+          throw new Error(`English book title must be written in English without Chinese characters: ${item.title}`);
+        }
+        if (limits.maxTitleWords !== null && countTitleWords(item.title) > limits.maxTitleWords) {
+          throw new Error(`English book title exceeds ${limits.maxTitleWords} words: ${item.title}`);
+        }
+        if (titleLen > limits.maxTitleChars) {
+          throw new Error(`English book title exceeds ${limits.maxTitleChars} characters: ${item.title}`);
+        }
+      } else {
+        if (titleLen < limits.minTitleLength || titleLen > limits.maxTitleChars) {
+          throw new Error(`书名长度需在 ${limits.minTitleLength}-${limits.maxTitleChars} 字之间：${item.title}`);
+        }
+        const angle = item.angle ?? item.coreSell;
+        if (angle && Array.from(angle).length > limits.maxAngleChars) {
+          throw new Error(`书名角度 angle 超过 ${limits.maxAngleChars} 字上限：${angle}`);
+        }
+        if (item.reason && Array.from(item.reason).length > limits.maxReasonChars) {
+          throw new Error(`书名理由 reason 超过 ${limits.maxReasonChars} 字上限。`);
+        }
+      }
+    }
+    return output;
+  },
   render: (input, context) => buildTitleGenerationMessages(input.context, {
-    writingLanguage: context.writingLanguage,
+    writingLanguage: context?.writingLanguage,
     forceJson: input.forceJson,
     retryReason: input.retryReason,
   }),

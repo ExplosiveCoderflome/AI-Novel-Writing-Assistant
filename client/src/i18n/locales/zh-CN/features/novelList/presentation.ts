@@ -72,5 +72,9 @@ export default {
   "recoveryCount_other": "待恢复 {{quantity}}",
   "characterCount": "{{quantity}} 字",
   "characterCount_one": "{{quantity}} 字",
-  "characterCount_other": "{{quantity}} 字"
+  "characterCount_other": "{{quantity}} 字",
+  "writtenChapters": "已写 {{quantity}} 章",
+  "writtenChapters_one": "已写 {{quantity}} 章",
+  "writtenChapters_other": "已写 {{quantity}} 章",
+  "writtenWords": "已写 {{quantity}} 字"
 } as const;

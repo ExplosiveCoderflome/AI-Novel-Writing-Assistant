@@ -50,6 +50,7 @@ export async function buildAcceptanceCacheIdentity(input: ChapterAcceptanceAsses
   const identity = {
     version: 2, promptId: asset.id, promptVersion: asset.version,
     styleSignalPolicy: input.contextPackage.styleSignalPolicy,
+    adaptationForbiddenSourceProperNouns: input.contextPackage.adaptationForbiddenSourceProperNouns,
     messages: messages.map((message) => ({ role: message.getType(), content: message.content })),
     model: {
       provider: resolved.provider, model: resolved.model, baseURL: resolved.baseURL,
