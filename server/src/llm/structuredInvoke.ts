@@ -6,7 +6,7 @@ import { declarePromptCacheBoundary, getPromptCacheBoundary } from "../platform/
 import { toJSONSchema } from "zod";
 import { randomUUID } from "node:crypto";
 import { beginStructuredDiagnostic, finishStructuredDiagnostic, type StructuredDiagnosticContext } from "../platform/llm/diagnostics/StructuredDiagnosticStore";
-import { emptyResponseEvidence, observeStructuredChunk, classifyResponseEvidence, terminalResponseReason } from "../platform/llm/diagnostics/structuredEvidence";
+import { describeProviderDefaultTruncation, emptyResponseEvidence, observeStructuredChunk, classifyResponseEvidence, terminalResponseReason } from "../platform/llm/diagnostics/structuredEvidence";
 import type { ZodType } from "zod";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import type { BaseMessage } from "@langchain/core/messages";
@@ -335,7 +335,7 @@ async function invokeStructuredAttempt<T>(input: {
     const rawContent = collected.rawContent;
     evidence.failureReason = classifyResponseEvidence(evidence);
     if (terminalResponseReason(evidence.failureReason)) {
-      const failure = describeStructuredResponseFailure(evidence.failureReason!);
+      const failure = describeStructuredResponseFailure(evidence.failureReason!, evidence);
       throw buildStructuredError({
         message: `[${input.baseInput.label}] ${failure.message}`,
         category: failure.category,
@@ -717,7 +717,9 @@ export function summarizeStructuredOutputFailure(input: {
   return {
     category,
     failureCode: `STRUCTURED_OUTPUT_${category.toUpperCase()}`,
-    summary: formatModelError(input.error) ?? summaryMap[category],
+    summary: (input.error instanceof StructuredOutputError
+      ? describeProviderDefaultTruncation(input.error.diagnostics.response) : undefined)
+      ?? formatModelError(input.error) ?? summaryMap[category],
   };
 }
 

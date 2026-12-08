@@ -130,7 +130,7 @@ function formatBudgetSourceLabel(
     case "automatic":
       return "系统默认上限";
     case "provider":
-      return "模型提供商上限";
+      return "服务商默认上限";
     case "structured":
       return "结构化输出上限";
     default:
@@ -142,6 +142,8 @@ function buildTruncationRecoveryHint(
   source: NonNullable<PromptStreamModelSummary["budgetTrace"]>["source"] | undefined,
 ): string {
   switch (source) {
+    case "provider":
+      return "本次使用服务商默认上限。可在「设置 → 模型路由管理」关闭此选项并调高章节正文写作的输出上限，或更换模型后重试。";
     case "route":
       return "请在「设置 → 模型路由管理」调高章节正文写作（writer）的单次最大输出 Tokens（或留空使用默认值）后重试。";
     case "endpoint":

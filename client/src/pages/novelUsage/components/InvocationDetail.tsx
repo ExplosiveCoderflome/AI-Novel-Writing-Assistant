@@ -10,6 +10,9 @@ import type { LlmOutputBudgetTrace } from "@ai-novel/shared/types/llmUsage";
 
 function OutputBudget({ trace }: { trace: LlmOutputBudgetTrace }) {
   const { t } = useUiTranslation("novelUsage");
+  if (trace.source === "provider" && trace.finalMaxTokens == null) {
+    return <p>{t("completion.budget")} {t("completion.endpointDecides")}</p>;
+  }
   const fields = [
     ["requested", trace.requestedMaxTokens], ["sources.route", trace.routeMaxTokens],
     ["sources.automatic", trace.automaticMaxTokens], ["sources.endpoint", trace.endpointMaxTokens],

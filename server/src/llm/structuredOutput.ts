@@ -5,6 +5,7 @@ import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import { resolveCapability, storedCapability, type StructuredMode } from "./compatibility";
 import { getProviderDefaultBaseUrl, isBuiltInProvider } from "./providers";
 import { isDeepSeekThinkingModeProvider, isGlmThinkingModeProvider } from "./reasoning";
+import { describeProviderDefaultTruncation } from "../platform/llm/diagnostics/structuredEvidence";
 
 export type StructuredExecutionMode = "plain" | "structured";
 export type StructuredOutputStrategy = "json_schema" | "json_object" | "tool_calling" | "prompt_json";
@@ -519,10 +520,14 @@ export class StructuredOutputError extends Error {
   }
 }
 
-export function describeStructuredResponseFailure(reason: StructuredFailureReason | "model_unavailable"): {
+export function describeStructuredResponseFailure(reason: StructuredFailureReason | "model_unavailable", response?: StructuredResponseEvidence): {
   category: StructuredOutputErrorCategory;
   message: string;
 } {
+  const providerMessage = describeProviderDefaultTruncation(response);
+  if (providerMessage && (reason === "reasoning_budget_exhausted" || reason === "output_budget_exhausted")) {
+    return { category: reason, message: providerMessage };
+  }
   switch (reason) {
     case "empty_response":
       return {

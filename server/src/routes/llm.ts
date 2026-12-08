@@ -13,6 +13,7 @@ import { getProviderEnvApiKey, getProviderEnvModel, isBuiltInProvider, PROVIDERS
 import { authMiddleware } from "../middleware/auth";
 import { AppError } from "../middleware/errorHandler";
 import { validate } from "../middleware/validate";
+import { getUseProviderDefaultOutputLimit, saveUseProviderDefaultOutputLimit } from "../platform/llm/execution";
 
 const router = Router();
 
@@ -33,6 +34,7 @@ const structuredFallbackSchema = z.object({
   maxTokens: z.union([z.number().int().positive(), z.null()]).optional(),
   retryCount: z.number().int().min(0).max(3).optional(),
 });
+const outputLimitSettingsSchema = z.object({ useProviderDefaultOutputLimit: z.boolean() });
 
 router.use(authMiddleware);
 
@@ -95,15 +97,27 @@ router.get("/providers", async (_req, res, next) => {
 
 router.get("/model-routes", async (_req, res, next) => {
   try {
+    const [routes, useProviderDefaultOutputLimit] = await Promise.all([listModelRouteConfigs(), getUseProviderDefaultOutputLimit()]);
     const data = {
       taskTypes: MODEL_ROUTE_TASK_TYPES,
-      routes: await listModelRouteConfigs(),
+      routes,
+      useProviderDefaultOutputLimit,
     };
     res.status(200).json({
       success: true,
       data,
       message: "模型路由配置已加载。",
     } satisfies ApiResponse<typeof data>);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put("/model-routes/output-limit", validate({ body: outputLimitSettingsSchema }), async (req, res, next) => {
+  try {
+    const { useProviderDefaultOutputLimit } = req.body as z.infer<typeof outputLimitSettingsSchema>;
+    const data = { useProviderDefaultOutputLimit: await saveUseProviderDefaultOutputLimit(useProviderDefaultOutputLimit) };
+    res.json({ success: true, data } satisfies ApiResponse<typeof data>);
   } catch (error) {
     next(error);
   }

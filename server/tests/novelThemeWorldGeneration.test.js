@@ -1,6 +1,13 @@
-require("./fixtures/compatibilitySettings.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { mkdtempSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { initializeTemporarySqliteDatabase } = require("./testInfrastructure/tempSqliteDatabase.cjs");
+const fixtureDir = mkdtempSync(join(tmpdir(), "theme-world-generation-"));
+process.env.DATABASE_URL = initializeTemporarySqliteDatabase(fixtureDir, "fixture.db");
+process.env.AI_NOVEL_APP_DATA_DIR = fixtureDir;
+require("./fixtures/compatibilitySettings.cjs");
 const { DEFAULT_MODEL_OUTPUT_TOKENS } = require("@ai-novel/shared/types/llm");
 const { prisma } = require("../dist/db/prisma.js");
 const factory = require("../dist/llm/factory.js");
@@ -10,6 +17,8 @@ const { resolveCapability, saveCapability } = require("../dist/llm/compatibility
 const { setWorldGenerationTimeoutForTests } = require("../dist/services/settings/worldGeneration/timeoutSettings.js");
 const { NovelWorldInstanceService } = require("../dist/services/novel/worldContext/NovelWorldInstanceService.js");
 const { runNovelThemeWorldGeneration } = require("../dist/services/novel/worldContext/novelThemeWorldGeneration.js");
+const { saveUseProviderDefaultOutputLimit } = require("../dist/platform/llm/execution");
+test.after(() => prisma.$disconnect());
 
 const provider = "custom_world_fixture";
 const model = "flash-lite-fixture";
@@ -90,6 +99,19 @@ test("opening scope starts smaller and retries a timeout once using the configur
   assert.deepEqual(calls.map(call => [call.maxTokens, call.timeoutMs]), [
     [12_000, selected.timeoutMs], [12_000, selected.timeoutMs],
   ]);
+});
+
+test("a provider default truncation reports the active mode without retrying a larger local budget", async t => {
+  const calls = mockRequests(t, ["thinking"]);
+  await saveUseProviderDefaultOutputLimit(true);
+  t.after(() => saveUseProviderDefaultOutputLimit(false));
+  await assert.rejects(runNovelThemeWorldGeneration(promptInput, selected), error => {
+    assert.equal(error.category, "reasoning_budget_exhausted");
+    assert.match(error.message, /使用服务商默认上限/);
+    return true;
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].maxTokens, undefined);
 });
 
 test("a timeout after a truncation retry reports the resolved model, wait and raised allowance without a third call", async t => {
