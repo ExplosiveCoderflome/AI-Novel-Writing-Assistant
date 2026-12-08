@@ -57,6 +57,15 @@ html:has(.bnh[data-bn-theme="ink"]) .inn-front .inn-paper-art { display: none; }
 .inn-front .inn-art { pointer-events: none; }
 .inn-front .inn-open { position: relative; z-index: 1; max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,.98fr); align-items: center; gap: clamp(32px,6vw,80px); }
 .inn-front .inn-head { min-width: 0; }
+/* 首屏「最新版本」入口：大版本时用实心强调色，更醒目 */
+.inn-front .inn-rel { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; margin: 0 0 22px; padding: 5px 14px 5px 5px; border: 1px solid var(--io-line); border-radius: 999px; background: var(--io-page); color: inherit; font-size: .9rem; line-height: 1.4; text-decoration: none; transition: border-color .25s, transform .25s; }
+.inn-front .inn-rel b { flex: none; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--io-accent); color: var(--io-accent); font-size: .78rem; font-weight: 700; letter-spacing: .08em; }
+.inn-front .inn-rel span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inn-front .inn-rel i { flex: none; font-style: normal; color: var(--io-accent); transition: transform .25s; }
+.inn-front .inn-rel:hover { border-color: var(--io-accent); }
+.inn-front .inn-rel:hover i { transform: translateX(4px); }
+.inn-front .inn-rel.is-major { border-color: var(--io-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--io-accent) 14%, transparent); }
+.inn-front .inn-rel.is-major b { background: var(--io-primary); border-color: var(--io-primary); color: var(--io-label); }
 .inn-front h1 { margin: 0; font-size: clamp(38px,5vw,64px); font-weight: 800; line-height: 1.18; letter-spacing: -.025em; color: inherit; }
 .inn-front h1 span { display: block; }
 .inn-front h1 span + span { color: var(--io-accent); }

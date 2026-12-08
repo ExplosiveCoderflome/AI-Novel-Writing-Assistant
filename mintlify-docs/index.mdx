@@ -27,6 +27,8 @@ keywords:
 
   <div className="inn-open">
     <div className="inn-head">
+      <RelPill />
+
       <h1 id="inn-title"><span>从一句灵感，</span><span>写成一本小说</span></h1>
       <p className="inn-intro">Biz Novel Studio 是开源的 AI 小说创作工作台。先定人物和大纲，再动笔写正文。写到下一章，还能翻回去查谁欠了房钱、谁留下了线索。</p>
 
@@ -116,6 +118,8 @@ export const RELEASES = [
   {
     v: "v0.9.0",
     d: "2026-12-05",
+    major: true,
+    head: "单章用量约减半，世界地图重制为战略舆图",
     items: [
       { t: "单章用量约减半", d: "默认链路下单章 Token 消耗降低约一半，新增「快速成稿（省用量）」预设。", h: "/features/token-usage" },
       { t: "世界地图重制为战略舆图", d: "势力领地色晕、双图互跳，可让 AI 补齐地图方位与路线；角色关系图支持姓名快搜。", h: "/changelog" },
@@ -129,6 +133,17 @@ export const RELEASES = [
 ];
 
 export const RelVer = () => <>{RELEASES[0].v}</>;
+
+export const RelPill = () => {
+  const c = RELEASES[0];
+  return (
+    <a className={"inn-rel" + (c.major ? " is-major" : "")} href="/changelog">
+      <b>{c.major ? "重大更新" : "新版本"}</b>
+      <span>{c.v} · {c.head || c.items[0].t}</span>
+      <i aria-hidden="true">→</i>
+    </a>
+  );
+};
 
 export const HmStyle = () => (
   <style>{`
@@ -251,6 +266,23 @@ export const HmStyle = () => (
     .hm-new{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;font-size:11px;font-weight:600;vertical-align:2px}
     .bn-hm .hm-new{background:#16A34A;color:#fff}
     .xz-hm .hm-new{border:1px solid #b4382a;border-radius:2px;color:#b4382a}
+    .hm-major .hm-rel{grid-template-columns:1fr;gap:28px}
+    .hm-major .hm-main{position:relative;overflow:hidden;padding:clamp(28px,4vw,48px)}
+    .bn-hm.hm-major .hm-main{border-color:rgba(74,222,128,.6);background:radial-gradient(120% 140% at 0% 0%,rgba(34,197,94,.28),rgba(22,163,74,.08) 45%,rgba(255,255,255,.02));box-shadow:0 0 0 1px rgba(74,222,128,.15),0 30px 80px -30px rgba(34,197,94,.55)}
+    .xz-hm.hm-major .hm-main{border-left:none;border-top:6px solid #b4382a;background:#fbf8ef;box-shadow:0 30px 60px -36px rgba(28,26,23,.6)}
+    .hm-big{display:flex;flex-direction:column;align-items:flex-start;gap:14px;margin-bottom:22px}
+    .hm-stamp{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;letter-spacing:.18em;padding:5px 12px}
+    .bn-hm .hm-stamp{border-radius:999px;background:#16A34A;color:#fff;box-shadow:0 0 22px rgba(34,197,94,.7)}
+    .bn-hm .hm-stamp::before{content:"";width:7px;height:7px;border-radius:50%;background:#dcfce7;animation:hm-pulse 1.6s ease-in-out infinite}
+    .xz-hm .hm-stamp{background:#b4382a;color:#fbf3e4;border-radius:2px;letter-spacing:.4em;padding:6px 10px 6px 14px;transform:rotate(-2deg);box-shadow:2px 2px 0 rgba(28,26,23,.25)}
+    .hm-head{margin:0;font-size:clamp(22px,3.2vw,34px);font-weight:800;line-height:1.35;letter-spacing:-.005em;color:inherit}
+    .xz-hm .hm-head{letter-spacing:.06em}
+    .hm-major .hm-ver b{font-size:clamp(40px,6vw,64px);line-height:1}
+    .hm-major .hm-hl{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-top:28px}
+    .hm-major .hm-past{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 28px}
+    .hm-major .hm-past li::after{display:none}
+    @keyframes hm-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
+    @media (prefers-reduced-motion:reduce){.bn-hm .hm-stamp::before{animation:none}}
     @media (max-width:820px){.hm{padding:70px 20px}.hm-rel{grid-template-columns:1fr}}
   `}</style>
 );
@@ -317,8 +349,9 @@ export const HomeIntro = ({ paper = false }) => {
 export const HomeNews = ({ paper = false }) => {
   const cur = RELEASES[0];
   const past = RELEASES.slice(1);
+  const big = !!cur.major;
   return (
-    <section className={"not-prose hm " + (paper ? "xz-hm alt" : "bn-hm")} aria-labelledby={paper ? "hm-news-p" : "hm-news-i"}>
+    <section className={"not-prose hm " + (paper ? "xz-hm alt" : "bn-hm") + (big ? " hm-major" : "")} aria-labelledby={paper ? "hm-news-p" : "hm-news-i"}>
       <HmStyle />
       <div className="hm-in">
         <div className="hm-k">{paper ? "二 · 新刻" : "WHAT'S NEW"}</div>
@@ -326,7 +359,13 @@ export const HomeNews = ({ paper = false }) => {
         <p className="hm-p">项目持续发版。下面是最近几个版本的重点，完整内容见更新日志。</p>
         <div className="hm-rel">
           <div className="hm-main">
-            <div className="hm-ver"><b>{cur.v}</b><span>{cur.d}</span><i className="hm-tag" style={{ fontStyle: "normal" }}>最新版</i></div>
+            {big && (
+              <div className="hm-big">
+                <i className="hm-stamp" style={{ fontStyle: "normal" }}>{paper ? "大版本" : "MAJOR UPDATE"}</i>
+                <p className="hm-head">{cur.head}</p>
+              </div>
+            )}
+            <div className="hm-ver"><b>{cur.v}</b><span>{cur.d}</span><i className="hm-tag" style={{ fontStyle: "normal" }}>{big ? "重大更新" : "最新版"}</i></div>
             <ul className="hm-hl">
               {cur.items.map((it) => (
                 <li key={it.t}>
