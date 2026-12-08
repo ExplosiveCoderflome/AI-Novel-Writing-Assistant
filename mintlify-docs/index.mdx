@@ -14,7 +14,7 @@ keywords:
   - "AI-Novel-Writing-Assistant"
 ---
 
-<div className="bn-boot" data-bn-boot="ink" aria-hidden="true" />
+<div className="bn-boot" data-bn-boot="paper" aria-hidden="true" />
 
 <section className="not-prose inn-front" aria-labelledby="inn-title">
   <div className="inn-art inn-ink-art" aria-hidden="true">
@@ -1031,378 +1031,235 @@ export const BnIntro = () => {
   );
 };
 
-export const StarMap3D = ({ theme, nodes, edges, cx, cy, ratio, label, hover, setHover, children }) => {
+export const StarMap2D = ({ theme, nodes, edges, w, h, label, className }) => {
   const paper = theme === "paper";
-  const C = paper
-    ? { node: "#1c1a17", main: "#1c1a17", hi: "#b4382a", edge: "#1c1a17", edgeA: 0.4, edgeOn: "#b4382a", halo: "#1c1a17", haloA: 0.12, bg: "#f3ede1", text: "#1c1a17", ring: "#b4382a", spec: "#6b6b6b", shine: 70, amb: 1, fs: 14, fm: 17, fw: 800, ls: ".08em" }
-    : { node: "#16A34A", main: "#4ade80", hi: "#bbf7d0", edge: "#86efac", edgeA: 0.3, edgeOn: "#4ade80", halo: "#22c55e", haloA: 0.35, bg: "#05080a", text: "#e7f5ec", ring: "#bbf7d0", spec: "#a7f3d0", shine: 45, amb: 0.6, fs: 13, fm: 15, fw: 700, ls: "normal" };
-  const Z = { book: 0, world: -60, char: 60, chap: 30, rule: -140, force: 110, place: 40, tension: -90, rel: 130, trait: -110, state: -50, task: 120, scene: -130, fore: 80 };
+  const T = paper
+    ? { edge: "#1c1a17", edgeOn: "#b4382a", ew: [3.2, 1.3], eo: [0.8, 0.4], bend: 0.18, dot: "#1c1a17", dotOn: "#b4382a", text: "#1c1a17", inner: "#faf6ec", halo: "rgba(28,26,23,.08)", ring: "#b4382a", bg: "#f3ede1", fs: 14, fm: 17, fw: 800, ls: ".08em" }
+    : { edge: "#86efac", edgeOn: "#4ade80", ew: [1.4, 1], eo: [0.45, 0.22], bend: 0.1, dot: "#16A34A", dotOn: "#bbf7d0", text: "#e7f5ec", inner: "#e7f5ec", halo: "rgba(34,197,94,.14)", ring: "#bbf7d0", bg: "#05080a", fs: 13, fm: 15, fw: 700, ls: "normal" };
+  const gid = "sm2g-" + theme;
+  const fid = "sm2f-" + theme;
   const adj = {};
   edges.forEach(([a, b]) => { (adj[a] = adj[a] || {})[b] = 1; (adj[b] = adj[b] || {})[a] = 1; });
+  const base = Object.fromEntries(nodes.map((n) => [n.id, n]));
   const names = Object.fromEntries(nodes.map((n) => [n.id, n.l]));
-  const boxRef = useRef(null);
-  const mountRef = useRef(null);
-  const labelRefs = useRef({});
-  const hoverRef = useRef(hover);
-  const spinRef = useRef(true);
-  const rotRef = useRef({ x: 0, y: 0 });
-  const [ready, setReady] = useState(false);
-  const [spin, setSpin] = useState(true);
-
+  const rnd = (i, k) => { const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); };
+  const drift = nodes.map((n, i) => ({
+    ax: (n.id === "book" ? 2 : n.main ? 4 : 7) * (0.7 + rnd(i, 1) * 0.6),
+    ay: (n.id === "book" ? 2 : n.main ? 4 : 7) * (0.7 + rnd(i, 2) * 0.6),
+    fx: 0.35 + rnd(i, 3) * 0.35,
+    fy: 0.3 + rnd(i, 4) * 0.35,
+    px: rnd(i, 5) * 6.28,
+    py: rnd(i, 6) * 6.28,
+  }));
+  const stars = paper ? [] : Array.from({ length: 28 }, (_, i) => ({ x: rnd(i, 7) * w, y: rnd(i, 8) * h, r: 0.6 + rnd(i, 9) * 1.1, d: rnd(i, 10) * 4 }));
+  const curve = (a, b) => {
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    return "M" + a.x.toFixed(1) + " " + a.y.toFixed(1) + " Q" + (mx - dy * T.bend).toFixed(1) + " " + (my + dx * T.bend).toFixed(1) + " " + b.x.toFixed(1) + " " + b.y.toFixed(1);
+  };
+  const svgRef = useRef(null);
+  const starRef = useRef(null);
+  const nodeRefs = useRef({});
+  const edgeRefs = useRef([]);
+  const pulseRefs = useRef([]);
+  const [hover, setHover] = useState(null);
+  const [shown, setShown] = useState(false);
+  const hoverRef = useRef(null);
   useEffect(() => { hoverRef.current = hover; }, [hover]);
-  useEffect(() => { spinRef.current = spin; }, [spin]);
 
   useEffect(() => {
-    const box = boxRef.current;
-    if (!box || !window.WebGLRenderingContext) return;
+    const svg = svgRef.current;
+    if (!svg) return;
     const reduce = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-    if (reduce) { setSpin(false); spinRef.current = false; }
-    let alive = true;
-    let started = false;
     let inView = false;
     let raf = 0;
-    let dispose = null;
-
-    const loadThree = () => new Promise((resolve, reject) => {
-      if (window.THREE && window.THREE.WebGLRenderer) { resolve(window.THREE); return; }
-      let s = document.getElementById("bn-three-js");
-      if (!s) {
-        s = document.createElement("script");
-        s.id = "bn-three-js";
-        s.src = "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js";
-        s.async = true;
-        document.head.appendChild(s);
-      }
-      s.addEventListener("load", () => { if (window.THREE) resolve(window.THREE); else reject(new Error("three")); }, { once: true });
-      s.addEventListener("error", () => { s.remove(); reject(new Error("three")); }, { once: true });
-    });
-
-    const build = (THREE) => {
-      const mount = mountRef.current;
-      if (!alive || !mount) return;
-      let renderer;
-      try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" }); } catch (err) { return; }
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setClearColor(0x000000, 0);
-      const canvas = renderer.domElement;
-      canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:pan-y;cursor:grab";
-      canvas.setAttribute("aria-hidden", "true");
-      mount.appendChild(canvas);
-
-      const scene = new THREE.Scene();
-      scene.fog = new THREE.Fog(C.bg, 7, 15);
-      const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 50);
-      camera.position.set(0, 0, 8.2);
-      const group = new THREE.Group();
-      scene.add(group);
-      scene.add(new THREE.AmbientLight(0xffffff, C.amb));
-      const sun = new THREE.DirectionalLight(0xffffff, 3.2);
-      sun.position.set(-3, 4, 6);
-      scene.add(sun);
-      const rim = new THREE.DirectionalLight(paper ? 0xffffff : C.main, paper ? 0.5 : 1.4);
-      rim.position.set(4, -2, -5);
-      scene.add(rim);
-
-      const P = {};
-      nodes.forEach((n) => { P[n.id] = new THREE.Vector3((n.x - cx) / 100, (cy - n.y) / 100, ((Z[n.id] || 0) / 100) * 1.8); });
-
-      const tc = document.createElement("canvas");
-      tc.width = 64;
-      tc.height = 64;
-      const g2 = tc.getContext("2d");
-      const grd = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
-      grd.addColorStop(0, "rgba(255,255,255,1)");
-      grd.addColorStop(1, "rgba(255,255,255,0)");
-      g2.fillStyle = grd;
-      g2.fillRect(0, 0, 64, 64);
-      const tex = new THREE.CanvasTexture(tc);
-      const blend = paper ? THREE.NormalBlending : THREE.AdditiveBlending;
-
-      const sphere = new THREE.SphereGeometry(1, 32, 16);
-      const hitMat = new THREE.MeshBasicMaterial({ visible: false });
-      const hits = [];
-      const items = nodes.map((n) => {
-        const r = n.r / 100;
-        const col = n.main ? C.main : C.node;
-        const mat = new THREE.MeshPhongMaterial({ color: col, emissive: paper ? 0x000000 : col, emissiveIntensity: paper ? 0 : 0.14, specular: C.spec, shininess: C.shine, transparent: true });
-        const mesh = new THREE.Mesh(sphere, mat);
-        mesh.scale.setScalar(r);
-        mesh.position.copy(P[n.id]);
-        const hm = new THREE.SpriteMaterial({ map: tex, color: C.halo, transparent: true, opacity: C.haloA, depthWrite: false, blending: blend });
-        const halo = new THREE.Sprite(hm);
-        halo.scale.setScalar(r * (n.main ? 4.2 : 3.6));
-        halo.position.copy(P[n.id]);
-        const hit = new THREE.Mesh(sphere, hitMat);
-        hit.scale.setScalar(Math.max(r * 1.5, 0.17));
-        hit.position.copy(P[n.id]);
-        hit.userData.id = n.id;
-        hits.push(hit);
-        group.add(halo, mesh, hit);
-        return { n, r, mat, hm };
-      });
-
-      const lines = edges.map(([a, b], i) => {
-        const A = P[a];
-        const B = P[b];
-        let pts = [A, B];
-        if (paper) {
-          const m = A.clone().add(B).multiplyScalar(0.5);
-          const dx = B.x - A.x;
-          const dy = B.y - A.y;
-          m.x += dy * 0.18;
-          m.y -= dx * 0.18;
-          pts = new THREE.QuadraticBezierCurve3(A, m, B).getPoints(24);
-        }
-        const base = C.edgeA * (i < 3 ? 1.7 : 1);
-        const mat = new THREE.LineBasicMaterial({ color: C.edge, transparent: true, opacity: base });
-        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat);
-        group.add(line);
-        return { a, b, mat, base, line };
-      });
-
-      const pulses = !paper && !reduce ? [0, 1, 2].map((i) => {
-        const pm = new THREE.SpriteMaterial({ map: tex, color: "#86efac", transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
-        const sp = new THREE.Sprite(pm);
-        sp.scale.setScalar(0.16);
-        group.add(sp);
-        return { sp, pm, a: P[edges[i][0]], b: P[edges[i][1]], off: i / 3 };
-      }) : [];
-
-      const dustN = paper ? 150 : 320;
-      const dp = new Float32Array(dustN * 3);
-      for (let i = 0; i < dustN; i++) {
-        const ang = Math.random() * Math.PI * 2;
-        const rr = 0.6 + Math.sqrt(Math.random()) * 4;
-        dp[i * 3] = Math.cos(ang) * rr;
-        dp[i * 3 + 1] = (Math.random() - 0.5) * 5.6;
-        dp[i * 3 + 2] = Math.sin(ang) * rr;
-      }
-      const dustGeo = new THREE.BufferGeometry();
-      dustGeo.setAttribute("position", new THREE.BufferAttribute(dp, 3));
-      const dustMat = new THREE.PointsMaterial({ map: tex, color: paper ? C.node : "#86efac", size: paper ? 0.05 : 0.07, transparent: true, opacity: paper ? 0.28 : 0.6, depthWrite: false, blending: blend, sizeAttenuation: true });
-      group.add(new THREE.Points(dustGeo, dustMat));
-
-      const restyle = (hv) => {
-        items.forEach((it) => {
-          const id = it.n.id;
-          const on = hv === id;
-          const near = !hv || on || !!(adj[hv] && adj[hv][id]);
-          const c = on ? C.hi : it.n.main ? C.main : C.node;
-          it.mat.color.set(c);
-          if (!paper) it.mat.emissive.set(c);
-          it.mat.opacity = near ? 1 : 0.22;
-          it.hm.opacity = near ? C.haloA * (on ? 1.8 : 1) : C.haloA * 0.3;
-        });
-        lines.forEach((l) => {
-          const lit = !!hv && (l.a === hv || l.b === hv);
-          l.mat.color.set(lit ? C.edgeOn : C.edge);
-          l.mat.opacity = lit ? 1 : hv ? 0.07 : l.base;
-        });
-      };
-
-      const ray = new THREE.Raycaster();
-      const ptr = new THREE.Vector2();
-      const rot = rotRef.current;
-      let drag = null;
-      const par = { x: 0, y: 0 };
-      const pick = (e) => {
-        const rc = canvas.getBoundingClientRect();
-        ptr.set(((e.clientX - rc.left) / rc.width) * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
-        ray.setFromCamera(ptr, camera);
-        const hit = ray.intersectObjects(hits, false)[0];
-        return hit ? hit.object.userData.id : null;
-      };
-      const onDown = (e) => {
-        drag = { x: e.clientX, y: e.clientY, moved: 0 };
-        try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
-        canvas.style.cursor = "grabbing";
-      };
-      const onMove = (e) => {
-        if (drag) {
-          const dx = e.clientX - drag.x;
-          const dy = e.clientY - drag.y;
-          drag.x = e.clientX;
-          drag.y = e.clientY;
-          drag.moved += Math.abs(dx) + Math.abs(dy);
-          rot.y += dx * 0.008;
-          rot.x = Math.max(-0.7, Math.min(0.7, rot.x + dy * 0.006));
-          return;
-        }
-        const pr = canvas.getBoundingClientRect();
-        par.x = (e.clientX - pr.left) / pr.width - 0.5;
-        par.y = (e.clientY - pr.top) / pr.height - 0.5;
-        const id = pick(e);
-        if (id !== hoverRef.current) setHover(id);
-        canvas.style.cursor = id ? "pointer" : "grab";
-      };
-      const onUp = (e) => {
-        if (drag && drag.moved < 4) setHover(pick(e));
-        drag = null;
-        canvas.style.cursor = "grab";
-      };
-      const onCancel = () => { drag = null; canvas.style.cursor = "grab"; };
-      const onLeave = () => { par.x = 0; par.y = 0; if (!drag) setHover(null); };
-      canvas.addEventListener("pointerdown", onDown);
-      canvas.addEventListener("pointermove", onMove);
-      canvas.addEventListener("pointerup", onUp);
-      canvas.addEventListener("pointercancel", onCancel);
-      canvas.addEventListener("pointerleave", onLeave);
-
-      let W = 0;
-      let H = 0;
-      const size = () => {
-        W = mount.clientWidth;
-        H = mount.clientHeight;
-        if (!W || !H) return;
-        renderer.setSize(W, H, false);
-        camera.aspect = W / H;
-        camera.updateProjectionMatrix();
-      };
-      size();
-      const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(size) : null;
-      if (ro) ro.observe(mount);
-
-      const v = new THREE.Vector3();
-      const ppuBase = 1 / (2 * Math.tan((camera.fov * Math.PI) / 360));
-      let last = performance.now();
-      let shown;
-      let first = true;
-      let intro = reduce ? 1 : 0;
-      let wobT = 0;
-      const tick = (now) => {
-        raf = requestAnimationFrame(tick);
-        const dt = Math.min(now - last, 64);
-        last = now;
-        if (!inView || document.hidden || !W) return;
-        const hv = hoverRef.current;
-        if (intro < 1) intro = Math.min(1, intro + dt / 1800);
-        const ease = intro < 0.5 ? 4 * intro * intro * intro : 1 - Math.pow(-2 * intro + 2, 3) / 2;
-        if (spinRef.current && !hv && !drag) { rot.y += dt * 0.0002; wobT += dt; }
-        group.rotation.set(rot.x + ease * 0.3 + Math.sin(wobT * 0.00045) * 0.1, rot.y - ease * 0.6, 0);
-        if (!reduce) {
-          camera.position.x += (par.x * 1.2 - camera.position.x) * 0.05;
-          camera.position.y += (-par.y * 0.8 - camera.position.y) * 0.05;
-          camera.lookAt(0, 0, 0);
-        }
-        if (hv !== shown) { shown = hv; restyle(hv); }
-        pulses.forEach((p) => {
-          const t = (now / 3200 + p.off) % 1;
-          p.sp.position.lerpVectors(p.a, p.b, t);
-          p.pm.opacity = hv ? 0.15 : 0.9 * Math.sin(t * Math.PI);
-        });
-        renderer.render(scene, camera);
-        if (first && alive) { first = false; setReady(true); }
-        const ppu = H * ppuBase;
-        items.forEach((it) => {
-          const el = labelRefs.current[it.n.id];
-          if (!el) return;
-          v.copy(P[it.n.id]).applyMatrix4(group.matrixWorld);
-          const depth = v.z;
-          const dist = camera.position.distanceTo(v);
-          v.project(camera);
-          const x = ((v.x + 1) / 2) * W;
-          const y = ((1 - v.y) / 2) * H + (it.r * ppu) / dist + 4;
-          const near = !hv || it.n.id === hv || !!(adj[hv] && adj[hv][it.n.id]);
-          const fade = Math.max(0.4, Math.min(1, 0.8 + depth * 0.12));
-          const sc = Math.max(0.78, Math.min(1.3, 8.2 / dist));
-          el.style.transform = "translate3d(" + x.toFixed(1) + "px," + y.toFixed(1) + "px,0) translateX(-50%) scale(" + sc.toFixed(3) + ")";
-          el.style.opacity = String((near ? 1 : 0.25) * fade);
-          el.style.zIndex = String(100 + Math.round(depth * 10));
-        });
-      };
-
-      dispose = () => {
-        cancelAnimationFrame(raf);
-        if (ro) ro.disconnect();
-        canvas.removeEventListener("pointerdown", onDown);
-        canvas.removeEventListener("pointermove", onMove);
-        canvas.removeEventListener("pointerup", onUp);
-        canvas.removeEventListener("pointercancel", onCancel);
-        canvas.removeEventListener("pointerleave", onLeave);
-        sphere.dispose();
-        tex.dispose();
-        hitMat.dispose();
-        items.forEach((it) => { it.mat.dispose(); it.hm.dispose(); });
-        lines.forEach((l) => { l.line.geometry.dispose(); l.mat.dispose(); });
-        pulses.forEach((p) => p.pm.dispose());
-        dustGeo.dispose();
-        dustMat.dispose();
-        renderer.dispose();
-        renderer.forceContextLoss();
-        if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
-      };
+    const io = "IntersectionObserver" in window
+      ? new IntersectionObserver((es) => { inView = es[0].isIntersecting; if (inView) setShown(true); }, { threshold: 0.15 })
+      : null;
+    if (io) io.observe(svg); else { inView = true; setShown(true); }
+    if (reduce) return () => { if (io) io.disconnect(); };
+    const ptr = { x: 0, y: 0, tx: 0, ty: 0 };
+    const pull = {};
+    nodes.forEach((n) => { pull[n.id] = 0; });
+    let lastHp = null;
+    const cur = {};
+    const onMove = (e) => {
+      const r = svg.getBoundingClientRect();
+      ptr.tx = (e.clientX - r.left) / r.width - 0.5;
+      ptr.ty = (e.clientY - r.top) / r.height - 0.5;
+    };
+    const onLeave = () => { ptr.tx = 0; ptr.ty = 0; };
+    svg.addEventListener("pointermove", onMove);
+    svg.addEventListener("pointerleave", onLeave);
+    const t0 = performance.now();
+    const tick = (now) => {
       raf = requestAnimationFrame(tick);
+      if (!inView || document.hidden) return;
+      const t = (now - t0) / 1000;
+      ptr.x += (ptr.tx - ptr.x) * 0.05;
+      ptr.y += (ptr.ty - ptr.y) * 0.05;
+      const hv = hoverRef.current;
+      if (hv) lastHp = base[hv];
+      nodes.forEach((n, i) => {
+        const d = drift[i];
+        const nb = !!(hv && hv !== n.id && adj[hv] && adj[hv][n.id]);
+        pull[n.id] += ((nb ? 1 : 0) - pull[n.id]) * 0.07;
+        const depth = n.id === "book" ? 4 : n.main ? 9 : 18;
+        let x = n.x + Math.sin(t * d.fx + d.px) * d.ax + ptr.x * depth;
+        let y = n.y + Math.cos(t * d.fy + d.py) * d.ay + ptr.y * depth;
+        if (lastHp && pull[n.id] > 0.002) {
+          x += (lastHp.x - n.x) * 0.09 * pull[n.id];
+          y += (lastHp.y - n.y) * 0.09 * pull[n.id];
+        }
+        cur[n.id] = { x, y };
+        const el = nodeRefs.current[n.id];
+        if (el) el.setAttribute("transform", "translate(" + (x - n.x).toFixed(2) + " " + (y - n.y).toFixed(2) + ")");
+      });
+      edges.forEach(([a, b], i) => {
+        const d = curve(cur[a], cur[b]);
+        const el = edgeRefs.current[i];
+        if (el) el.setAttribute("d", d);
+        const pl = pulseRefs.current[i];
+        if (pl) pl.setAttribute("d", d);
+      });
+      if (starRef.current) starRef.current.setAttribute("transform", "translate(" + (-ptr.x * 10).toFixed(2) + " " + (-ptr.y * 10).toFixed(2) + ")");
     };
-
-    const start = () => {
-      if (started) return;
-      started = true;
-      loadThree().then(build).catch(() => {});
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (io) io.disconnect();
+      svg.removeEventListener("pointermove", onMove);
+      svg.removeEventListener("pointerleave", onLeave);
     };
-    let io = null;
-    if ("IntersectionObserver" in window) {
-      io = new IntersectionObserver((ents) => { inView = ents[0].isIntersecting; if (inView) start(); }, { rootMargin: "300px 0px" });
-      io.observe(box);
-    } else {
-      inView = true;
-      start();
-    }
-    return () => { alive = false; if (io) io.disconnect(); if (dispose) dispose(); };
   }, []);
 
-  const onKey = (e) => {
-    if (!ready) return;
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      e.preventDefault();
-      rotRef.current.y += e.key === "ArrowLeft" ? -0.25 : 0.25;
-    }
+  const lit = (a, b) => !!hover && (a === hover || b === hover);
+  const near = (id) => !hover || id === hover || !!(adj[hover] && adj[hover][id]);
+  const onKey = (id) => (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setHover(hover === id ? null : id); }
     if (e.key === "Escape") setHover(null);
   };
   const sr = hover && names[hover] ? names[hover] + "，连着：" + Object.keys(adj[hover] || {}).map((k) => names[k]).join("、") : "";
 
   return (
-    <div className="sm3" onKeyDown={onKey} style={{ "--sm3-ring": C.ring }}>
+    <div className={"sm2 " + (className || "") + (shown ? " in" : "")} style={{ "--sm2-ring": T.ring, "--sm2-bg": T.bg }}>
       <style>{`
-        .sm3{position:relative;width:100%;min-width:0}
-        .sm3-st{position:relative;width:100%}
-        .sm3-gl{position:absolute;inset:0}
-        .sm3-lbs{position:absolute;inset:0;pointer-events:none}
-        .sm3-lb{position:absolute;left:0;top:0;margin:0;padding:2px 6px;border:0;border-radius:4px;background:none;font-family:inherit;line-height:1.3;white-space:nowrap;cursor:pointer;pointer-events:auto;opacity:0;transform-origin:50% 0;will-change:transform}
-        .sm3-lb:focus-visible,.sm3-btn:focus-visible{outline:2px solid var(--sm3-ring);outline-offset:2px}
-        .sm3-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:12px;margin-top:14px;min-height:32px;font-size:13px}
-        .sm3-tip{opacity:.8}
-        .sm3-btn{font:inherit;font-size:13px;padding:5px 14px;border-radius:999px;background:none;color:inherit;border:1px solid currentColor;cursor:pointer}
-        .sm3-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+        .sm2{position:relative;width:100%;min-width:0}
+        .sm2 svg{display:block;width:100%;height:auto;overflow:visible;-webkit-tap-highlight-color:transparent}
+        .sm2-e{fill:none;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;transition:stroke .45s ease,stroke-width .45s ease,opacity .45s ease}
+        .sm2.in .sm2-e{animation:sm2Draw 1.6s cubic-bezier(.65,0,.35,1) forwards}
+        .sm2-pulse{fill:none;stroke:#bbf7d0;stroke-width:2.2;stroke-linecap:round;stroke-dasharray:3 97;opacity:0;transition:opacity .45s ease}
+        .sm2.in .sm2-pulse{opacity:.85;animation:sm2Flow 3.6s linear infinite}
+        .sm2.in svg.hv .sm2-pulse{opacity:.15}
+        .sm2-nd{cursor:pointer;outline:none;transition:opacity .45s ease}
+        .sm2-pop{transform-box:fill-box;transform-origin:center;transform:scale(0);opacity:0;transition:transform .8s cubic-bezier(.34,1.56,.64,1),opacity .5s ease}
+        .sm2.in .sm2-pop{transform:scale(1);opacity:1}
+        .sm2-dot{transform-box:fill-box;transform-origin:center;transition:transform .45s cubic-bezier(.34,1.56,.64,1),fill .35s ease,stroke .35s ease}
+        .sm2-nd.on .sm2-dot{transform:scale(1.16)}
+        .sm2-nd:focus-visible .sm2-dot{stroke:var(--sm2-ring);stroke-width:3}
+        .sm2-halo{transform-box:fill-box;transform-origin:center;animation:sm2Breathe 4.5s ease-in-out infinite}
+        .sm2-lb{text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:var(--sm2-bg);stroke-width:4px;stroke-linejoin:round;transition:fill .35s ease}
+        .sm2-lb.inner{stroke:none}
+        .sm2-star{animation:sm2Twinkle 3.8s ease-in-out infinite}
+        .sm2-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+        @keyframes sm2Draw{to{stroke-dashoffset:0}}
+        @keyframes sm2Flow{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+        @keyframes sm2Breathe{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.18);opacity:.45}}
+        @keyframes sm2Twinkle{0%,100%{opacity:.15}50%{opacity:.75}}
+        @media (prefers-reduced-motion: reduce){
+          .sm2 *{animation:none!important}
+          .sm2-e{stroke-dashoffset:0}
+          .sm2-pop{transform:none;opacity:1;transition:none}
+          .sm2-pulse{display:none}
+        }
       `}</style>
-      <div ref={boxRef} className="sm3-st" style={{ aspectRatio: ratio }}>
-        {!ready && children}
-        <div ref={mountRef} className="sm3-gl" style={{ visibility: ready ? "visible" : "hidden" }} />
-        {ready && (
-          <div className="sm3-lbs" role="group" aria-label={label}>
-            {nodes.map((n) => (
-              <button
-                key={n.id}
-                type="button"
-                ref={(el) => { labelRefs.current[n.id] = el; }}
-                className="sm3-lb"
-                style={{ color: hover === n.id ? C.hi : C.text, fontSize: n.main ? C.fm : C.fs, fontWeight: n.main ? C.fw : 400, letterSpacing: C.ls, textShadow: "0 0 4px " + C.bg + ", 0 0 10px " + C.bg }}
-                onMouseEnter={() => setHover(n.id)}
-                onMouseLeave={() => setHover(null)}
-                onFocus={() => setHover(n.id)}
-                onBlur={() => setHover(null)}
-                onClick={() => setHover(n.id)}
-              >
-                {n.l}
-              </button>
+      <svg ref={svgRef} viewBox={"0 0 " + w + " " + h} role="group" aria-label={label} className={hover ? "hv" : ""}>
+        <defs>
+          {paper ? (
+            <>
+              <filter id={fid}><feTurbulence type="fractalNoise" baseFrequency=".06" numOctaves="2" seed="3" /><feDisplacementMap in="SourceGraphic" scale="6" /></filter>
+              <radialGradient id={gid} cx="38%" cy="35%"><stop offset="0%" stopColor="#4a4540" /><stop offset="70%" stopColor="#1c1a17" /><stop offset="100%" stopColor="#1c1a17" stopOpacity=".75" /></radialGradient>
+            </>
+          ) : (
+            <radialGradient id={gid} cx="38%" cy="35%"><stop offset="0%" stopColor="#86efac" /><stop offset="55%" stopColor="#22c55e" /><stop offset="100%" stopColor="#14532d" /></radialGradient>
+          )}
+        </defs>
+        <rect x="0" y="0" width={w} height={h} fill="transparent" onClick={() => setHover(null)} />
+        {!paper && (
+          <g ref={starRef} aria-hidden="true">
+            {stars.map((s, i) => (
+              <circle key={i} className="sm2-star" cx={s.x} cy={s.y} r={s.r} fill="#86efac" style={{ animationDelay: -s.d + "s" }} />
             ))}
-          </div>
+          </g>
         )}
-      </div>
-      <div className="sm3-sr" aria-live="polite">{sr}</div>
-      <div className="sm3-bar" style={{ visibility: ready ? "visible" : "hidden" }}>
-        <span className="sm3-tip">拖动或用方向键旋转，点选节点查看连线</span>
-        <button type="button" className="sm3-btn" onClick={() => setSpin((s) => !s)}>{spin ? "暂停旋转" : "自动旋转"}</button>
-      </div>
+        <g aria-hidden="true">
+          {edges.map(([a, b], i) => {
+            const on = lit(a, b);
+            const k = i < 3 ? 0 : 1;
+            return (
+              <path
+                key={i}
+                ref={(el) => { edgeRefs.current[i] = el; }}
+                className="sm2-e"
+                d={curve(base[a], base[b])}
+                pathLength="1"
+                style={{ stroke: on ? T.edgeOn : T.edge, strokeWidth: on ? T.ew[k] * 1.5 : T.ew[k], opacity: on ? 1 : hover ? 0.08 : T.eo[k], animationDelay: 0.15 + i * 0.07 + "s" }}
+              />
+            );
+          })}
+          {!paper && edges.slice(0, 3).map(([a, b], i) => (
+            <path key={"p" + i} ref={(el) => { pulseRefs.current[i] = el; }} className="sm2-pulse" d={curve(base[a], base[b])} pathLength="100" style={{ animationDelay: -i * 1.2 + "s" }} />
+          ))}
+        </g>
+        {nodes.map((n, i) => {
+          const on = hover === n.id;
+          const inner = paper && n.main;
+          const others = Object.keys(adj[n.id] || {}).map((k) => names[k]).join("、");
+          return (
+            <g
+              key={n.id}
+              ref={(el) => { nodeRefs.current[n.id] = el; }}
+              className={"sm2-nd" + (on ? " on" : "")}
+              style={{ opacity: near(n.id) ? 1 : 0.22 }}
+              tabIndex={0}
+              role="button"
+              aria-label={n.l + "，连着：" + others}
+              onMouseEnter={() => setHover(n.id)}
+              onMouseLeave={() => setHover(null)}
+              onFocus={() => setHover(n.id)}
+              onBlur={() => setHover(null)}
+              onClick={() => setHover(n.id)}
+              onKeyDown={onKey(n.id)}
+            >
+              <g className="sm2-pop" style={{ transitionDelay: (n.main ? 0.1 : 0.5) + i * 0.05 + "s" }}>
+                {(n.main || !paper) && <circle className="sm2-halo" cx={n.x} cy={n.y} r={n.r + (paper ? 12 : 10)} fill={T.halo} style={{ animationDelay: -i * 0.6 + "s" }} />}
+                <circle cx={n.x} cy={n.y} r={n.r + 10} fill="transparent" />
+                <circle
+                  className="sm2-dot"
+                  cx={n.x}
+                  cy={n.y}
+                  r={n.r}
+                  fill={paper ? (on ? T.dotOn : "url(#" + gid + ")") : n.main ? "url(#" + gid + ")" : T.dot}
+                  stroke={paper ? "none" : on ? T.dotOn : "rgba(187,247,208,.4)"}
+                  strokeWidth={paper ? 0 : on ? 2.5 : 1}
+                  filter={paper ? "url(#" + fid + ")" : undefined}
+                />
+                <text
+                  className={"sm2-lb" + (inner ? " inner" : "")}
+                  x={n.x}
+                  y={inner ? n.y + 6 : n.y + n.r + (paper ? 19 : 20)}
+                  style={{ fill: inner ? T.inner : on && !paper ? T.dotOn : on ? T.edgeOn : T.text, fontSize: n.main ? T.fm : T.fs, fontWeight: n.main ? T.fw : 400, letterSpacing: T.ls }}
+                >
+                  {n.l}
+                </text>
+              </g>
+            </g>
+          );
+        })}
+      </svg>
+      <div className="sm2-sr" aria-live="polite">{sr}</div>
     </div>
   );
 };
@@ -1425,10 +1282,6 @@ export const BnStarMap = () => {
     { id: "fore", x: 560, y: 340, r: 9, l: "伏笔" },
   ];
   const EDGES = [["book","world"],["book","char"],["book","chap"],["world","rule"],["world","force"],["world","place"],["world","tension"],["char","rel"],["char","trait"],["char","state"],["chap","task"],["chap","scene"],["chap","fore"],["force","rel"],["state","chap"],["fore","char"],["tension","task"]];
-  const [hover, setHover] = useState(null);
-  const pos = Object.fromEntries(NODES.map((n) => [n.id, n]));
-  const lit = (a, b) => hover && (a === hover || b === hover);
-  const near = (id) => !hover || id === hover || EDGES.some(([a, b]) => (a === hover && b === id) || (b === hover && a === id));
   return (
     <div className="not-prose bn-sm">
       <style>{`
@@ -1438,17 +1291,6 @@ export const BnStarMap = () => {
         .bn-smh{font-size:clamp(28px,4vw,40px);font-weight:700;margin:12px 0 14px}
         .bn-smp{color:rgba(231,245,236,.65);font-size:16px;line-height:1.75}
         .bn-svg{width:100%;height:auto;overflow:visible}
-        .bn-rot{transform-origin:300px 210px;animation:bnOrbit 80s linear infinite}
-        .bn-svg:hover .bn-rot{animation-play-state:paused}
-        .bn-e{stroke:rgba(134,239,172,.18);stroke-width:1;transition:all .3s}
-        .bn-e.on{stroke:#4ade80;stroke-width:1.8}
-        .bn-pulse{stroke:#86efac;stroke-width:2;stroke-dasharray:6 120;animation:bnDash 3.2s linear infinite;fill:none;opacity:.8}
-        .bn-nd{cursor:pointer;transition:opacity .3s}
-        .bn-nd text{font-size:13px;fill:#e7f5ec;text-anchor:middle;pointer-events:none}
-        .bn-nd.main text{font-size:15px;font-weight:700}
-        @keyframes bnOrbit{to{transform:rotate(360deg)}}
-        @keyframes bnDash{from{stroke-dashoffset:126}to{stroke-dashoffset:0}}
-        @keyframes bnGlow{50%{opacity:.35}}
       `}</style>
       <div className="bn-smi">
         <div>
@@ -1456,30 +1298,7 @@ export const BnStarMap = () => {
           <h2 className="bn-smh">一本书的世界，彼此相连</h2>
           <div className="bn-smp">世界规则、势力、地点和冲突张力，角色关系与章节状态，章节任务、场景卡与伏笔，都保存在同一本书里，为后续每一章提供资料。把鼠标移到节点上，看看它连着什么。</div>
         </div>
-        <StarMap3D theme="ink" nodes={NODES} edges={EDGES} cx={300} cy={210} ratio="600 / 430" label="世界、角色与章节的关系星图" hover={hover} setHover={setHover}>
-        <svg className="bn-svg" viewBox="0 0 600 430" role="img" aria-label="世界、角色与章节的关系星图">
-          <defs>
-            <radialGradient id="bnNg"><stop offset="0%" stopColor="#4ade80" /><stop offset="100%" stopColor="#14532d" /></radialGradient>
-          </defs>
-          <g className="bn-rot">
-            {EDGES.map(([a, b], i) => (
-              <g key={i}>
-                <line className={"bn-e" + (lit(a, b) ? " on" : "")} x1={pos[a].x} y1={pos[a].y} x2={pos[b].x} y2={pos[b].y} />
-                {i < 3 && <line className="bn-pulse" x1={pos[a].x} y1={pos[a].y} x2={pos[b].x} y2={pos[b].y} style={{ animationDelay: i * -1 + "s" }} />}
-              </g>
-            ))}
-            {NODES.map((n) => (
-              <g key={n.id} className={"bn-nd" + (n.main ? " main" : "")} style={{ opacity: near(n.id) ? 1 : 0.25 }} onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)}>
-                <circle cx={n.x} cy={n.y} r={n.r + 10} fill="rgba(34,197,94,.12)" style={{ animation: "bnGlow 3s ease-in-out infinite" }} />
-                <circle cx={n.x} cy={n.y} r={n.r} fill={n.main ? "url(#bnNg)" : "#16A34A"} stroke={hover === n.id ? "#bbf7d0" : "rgba(187,247,208,.4)"} strokeWidth={hover === n.id ? 2.5 : 1} />
-                <g transform={`rotate(0 ${n.x} ${n.y})`}>
-                  <text x={n.x} y={n.y + n.r + 20} className="bn-lbl" style={{ animation: "bnOrbit 80s linear infinite reverse", transformOrigin: `${n.x}px ${n.y}px`, transformBox: "view-box" }}>{n.l}</text>
-                </g>
-              </g>
-            ))}
-          </g>
-        </svg>
-        </StarMap3D>
+        <StarMap2D theme="ink" className="bn-svg" nodes={NODES} edges={EDGES} w={600} h={430} label="世界、角色与章节的关系星图" />
       </div>
     </div>
   );
@@ -1541,15 +1360,23 @@ export const bnFreeFixed = (start) => {
 export const BnHome = ({ children }) => {
   const wrapRef = useRef(null);
   const busy = useRef(false);
-  const [layers, setLayers] = useState([{ id: 0, theme: "ink" }]);
-  const [fx, setFx] = useState(null);
+  const [layers, setLayers] = useState([{ id: 0, theme: "paper" }]);
   const xzSeen = useRef(false);
+  const vtDone = useRef(null);
+  const [glyph, setGlyph] = useState(null);
   const current = layers[layers.length - 1].theme;
 
   useEffect(() => bnFreeFixed(wrapRef.current), []);
 
   useEffect(() => {
-    const onSwap = () => setLayers([{ id: Date.now(), theme: "paper" }]);
+    if (!vtDone.current) return;
+    const done = vtDone.current;
+    vtDone.current = null;
+    done();
+  }, [layers]);
+
+  useEffect(() => {
+    const onSwap = () => setLayers((L) => (L.length === 1 && L[0].theme === "paper" ? L : [{ id: Date.now(), theme: "paper" }]));
     const onDone = () => { busy.current = false; };
     window.addEventListener("xzi-swap", onSwap);
     window.addEventListener("xzi-done", onDone);
@@ -1574,36 +1401,93 @@ export const BnHome = ({ children }) => {
       setTimeout(() => { busy.current = false; }, 8000);
       return;
     }
+    if (document.startViewTransition) {
+      const bb = e.currentTarget.getBoundingClientRect();
+      const px = bb.left + bb.width / 2;
+      const py = bb.top + bb.height / 2;
+      const pr = Math.hypot(Math.max(px, window.innerWidth - px), Math.max(py, window.innerHeight - py)) + 40;
+      const html = document.documentElement;
+      busy.current = true;
+      html.classList.add("bn-vt");
+      const end = () => { html.classList.remove("bn-vt"); setGlyph(null); busy.current = false; };
+      let vt;
+      try {
+        vt = document.startViewTransition(() => new Promise((res) => {
+          vtDone.current = res;
+          setGlyph({ id: Date.now(), to });
+          setLayers([{ id: Date.now(), theme: to }]);
+          setTimeout(res, 500);
+        }));
+      } catch (err) {
+        end();
+        setLayers([{ id: Date.now(), theme: to }]);
+        return;
+      }
+      vt.ready.then(() => {
+        const opt = { duration: 1400, easing: ease, fill: "both" };
+        html.animate({ clipPath: [`circle(0px at ${px}px ${py}px)`, `circle(${pr}px at ${px}px ${py}px)`] }, { ...opt, pseudoElement: "::view-transition-new(root)" });
+        html.animate({ transformOrigin: [`${px}px ${py}px`, `${px}px ${py}px`], transform: ["none", "scale(.94)"], filter: ["none", "brightness(.55) saturate(.5)"] }, { ...opt, pseudoElement: "::view-transition-old(root)" });
+      }).catch(() => {});
+      vt.finished.then(end, end);
+      return;
+    }
     busy.current = true;
-    const wr = wrapRef.current.getBoundingClientRect();
     const b = e.currentTarget.getBoundingClientRect();
     const cx = b.left + b.width / 2;
     const cy = b.top + b.height / 2;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const r = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy)) + 120;
-    const id = Date.now();
+    const r = Math.hypot(Math.max(cx, window.innerWidth - cx), Math.max(cy, window.innerHeight - cy)) + 60;
+    const toPaper = to === "paper";
+    const html = document.documentElement;
+    const box = document.createElement("div");
+    box.setAttribute("aria-hidden", "true");
+    box.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483000;pointer-events:none;overflow:hidden";
+    const veil = document.createElement("div");
+    veil.style.cssText = `position:absolute;top:0;left:0;right:0;bottom:0;background:${toPaper ? "#f3ede1" : "#05080a"};clip-path:circle(0px at ${cx}px ${cy}px)`;
+    const ring = document.createElement("div");
+    ring.style.cssText = `position:absolute;left:${cx}px;top:${cy}px;width:0;height:0;border-radius:50%;transform:translate(-50%,-50%);filter:blur(5px);background:${toPaper
+      ? "radial-gradient(circle closest-side, transparent 84%, rgba(250,236,200,.85) 91%, rgba(180,56,42,.55) 94%, rgba(28,26,23,.0) 100%)"
+      : "radial-gradient(circle closest-side, transparent 84%, rgba(74,222,128,.75) 91%, rgba(5,8,10,.95) 94.5%, rgba(5,8,10,0) 100%)"}`;
+    box.appendChild(veil);
+    box.appendChild(ring);
     const drops = Array.from({ length: 16 }, (_, i) => {
       const a = (i / 16) * Math.PI * 2 + Math.random() * 0.4;
       const d = 120 + Math.random() * 260;
-      return { dx: Math.cos(a) * d, dy: Math.sin(a) * d, s: 6 + Math.random() * 18, delay: Math.random() * 0.15 };
+      const s = 6 + Math.random() * 18;
+      const el = document.createElement("span");
+      el.style.cssText = `position:absolute;left:${cx}px;top:${cy}px;width:${s}px;height:${s}px;border-radius:50%;opacity:0;background:${toPaper ? (i % 4 === 0 ? "#b4382a" : "#1c1a17") : (i % 3 === 0 ? "#4ade80" : "#05080a")};box-shadow:${toPaper ? "none" : "0 0 10px rgba(74,222,128,.6)"}`;
+      box.appendChild(el);
+      return { el, dx: Math.cos(a) * d, dy: Math.sin(a) * d, delay: Math.random() * 150 };
     });
-    setLayers((L) => [...L, { id, theme: to }]);
-    setFx({ id, to, x: cx - wr.left, y: cy - wr.top, r, go: false, drops });
-    requestAnimationFrame(() => requestAnimationFrame(() => setFx((f) => (f ? { ...f, go: true } : f))));
+    const gl = document.createElement("div");
+    gl.textContent = toPaper ? "墨" : "夜";
+    gl.style.cssText = `position:absolute;left:50%;top:50%;opacity:0;font-size:clamp(140px,22vw,300px);font-weight:900;line-height:1;${toPaper ? "color:#1c1a17;font-family:'Noto Serif SC','Songti SC',serif" : "color:#4ade80;text-shadow:0 0 40px rgba(34,197,94,.8)"}`;
+    box.appendChild(gl);
+    document.body.appendChild(box);
+    const anim = (el, kf, o) => { try { return el.animate(kf, o); } catch (err) { return null; } };
+    anim(veil, { clipPath: [`circle(0px at ${cx}px ${cy}px)`, `circle(${r}px at ${cx}px ${cy}px)`] }, { duration: 900, easing: ease, fill: "forwards" });
+    anim(ring, { width: ["0px", r * 2.12 + "px"], height: ["0px", r * 2.12 + "px"], opacity: [1, 1, 0] }, { duration: 1100, easing: ease, fill: "forwards" });
+    drops.forEach((d) => anim(d.el, [
+      { opacity: 0.95, transform: "translate(-50%,-50%) scale(.3)" },
+      { opacity: 0, transform: `translate(calc(-50% + ${d.dx}px),calc(-50% + ${d.dy}px)) scale(1)` },
+    ], { duration: 1100, delay: d.delay, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" }));
+    anim(gl, [
+      { opacity: 0, filter: "blur(18px)", transform: "translate(-50%,-50%) scale(.7)" },
+      { opacity: 0.9, filter: "blur(0px)", transform: "translate(-50%,-50%) scale(1.02)", offset: 0.4 },
+      { opacity: 0, filter: "blur(10px)", transform: "translate(-50%,-50%) scale(1.35)" },
+    ], { duration: 1600, easing: "ease", fill: "forwards" });
     setTimeout(() => {
-      setLayers((L) => L.slice(-1));
-      setFx(null);
+      html.classList.add("bn-vt");
+      setLayers([{ id: Date.now(), theme: to }]);
+      anim(veil, { opacity: [1, 0] }, { duration: 650, easing: "ease", fill: "forwards" });
+    }, 920);
+    setTimeout(() => {
+      box.remove();
+      html.classList.remove("bn-vt");
       busy.current = false;
-    }, 1750);
+    }, 1650);
   };
 
   const ease = "cubic-bezier(.76,0,.18,1)";
-  const dur = "1.6s";
-  const toPaper = fx && fx.to === "paper";
-  const ringBg = toPaper
-    ? "radial-gradient(circle closest-side, transparent 84%, rgba(250,236,200,.85) 91%, rgba(180,56,42,.55) 94%, rgba(28,26,23,.0) 100%)"
-    : "radial-gradient(circle closest-side, transparent 84%, rgba(74,222,128,.75) 91%, rgba(5,8,10,.95) 94.5%, rgba(5,8,10,0) 100%)";
 
   return (
     <div ref={wrapRef} className="not-prose bnh" data-bn-theme={current}>
@@ -1630,25 +1514,12 @@ export const BnHome = ({ children }) => {
         @keyframes bnhGlyph{0%{opacity:0;filter:blur(18px);transform:translate(-50%,-50%) scale(.7)}40%{opacity:.9;filter:blur(0)}100%{opacity:0;filter:blur(10px);transform:translate(-50%,-50%) scale(1.35)}}
       `}</style>
 
-      {layers.map((L) => {
-        const entering = fx && fx.id === L.id;
-        const leaving = fx && fx.id !== L.id;
-        const style = entering
-          ? { position: "absolute", top: 0, left: 0, right: 0, zIndex: 3, clipPath: `circle(${fx.go ? fx.r : 0}px at ${fx.x}px ${fx.y}px)`, transition: `clip-path ${dur} ${ease}` }
-          : leaving
-          ? { position: "relative", transformOrigin: `${fx.x}px ${fx.y}px`, transform: fx.go ? "scale(.94)" : "none", filter: fx.go ? "brightness(.55) saturate(.5)" : "none", transition: `transform ${dur} ${ease}, filter ${dur} ${ease}` }
-          : { position: "relative" };
-        return <div key={L.id} style={style}>{renderSet(L.theme)}</div>;
-      })}
-
-      {fx && (
-        <div className="bnh-ring" style={{ left: fx.x, top: fx.y, width: fx.go ? fx.r * 2.12 : 0, height: fx.go ? fx.r * 2.12 : 0, background: ringBg, transition: `width ${dur} ${ease}, height ${dur} ${ease}` }} />
-      )}
-      {fx && fx.drops.map((d, i) => (
-        <span key={i} className="bnh-drop" style={{ left: fx.x, top: fx.y, width: d.s, height: d.s, animationDelay: d.delay + "s", background: toPaper ? (i % 4 === 0 ? "#b4382a" : "#1c1a17") : (i % 3 === 0 ? "#4ade80" : "#05080a"), boxShadow: toPaper ? "none" : "0 0 10px rgba(74,222,128,.6)", "--dx": d.dx + "px", "--dy": d.dy + "px" }} />
+      {layers.map((L) => (
+        <div key={L.id} style={{ position: "relative" }}>{renderSet(L.theme)}</div>
       ))}
-      {fx && (
-        <div className="bnh-glyph" style={toPaper ? { color: "#1c1a17", fontFamily: "\"Noto Serif SC\",\"Songti SC\",serif" } : { color: "#4ade80", textShadow: "0 0 40px rgba(34,197,94,.8)" }}>{toPaper ? "墨" : "夜"}</div>
+
+      {glyph && (
+        <div key={glyph.id} className="bnh-glyph" style={glyph.to === "paper" ? { color: "#1c1a17", fontFamily: "\"Noto Serif SC\",\"Songti SC\",serif" } : { color: "#4ade80", textShadow: "0 0 40px rgba(34,197,94,.8)" }}>{glyph.to === "paper" ? "墨" : "夜"}</div>
       )}
 
       <button type="button" className={"bnh-tg " + current} onClick={toggle} aria-label={current === "ink" ? "切换到宣纸水墨主题" : "切换到墨夜书卷主题"}>
@@ -2122,15 +1993,6 @@ export const XzWeb = () => {
     { id: "fore", x: 555, y: 340, r: 7, l: "伏笔" },
   ];
   const EDGES = [["book","world"],["book","char"],["book","chap"],["world","rule"],["world","force"],["world","place"],["world","tension"],["char","rel"],["char","trait"],["char","state"],["chap","task"],["chap","scene"],["chap","fore"],["force","rel"],["state","chap"],["fore","char"],["tension","task"]];
-  const [hover, setHover] = useState(null);
-  const P = Object.fromEntries(NODES.map((n) => [n.id, n]));
-  const curve = (a, b) => {
-    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    const dx = b.x - a.x, dy = b.y - a.y;
-    return `M${a.x} ${a.y} Q${mx - dy * 0.18} ${my + dx * 0.18} ${b.x} ${b.y}`;
-  };
-  const on = (a, b) => hover && (a === hover || b === hover);
-  const near = (id) => !hover || id === hover || EDGES.some(([a, b]) => (a === hover && b === id) || (b === hover && a === id));
   return (
     <div className="not-prose xz-wb">
       <style>{`
@@ -2140,14 +2002,6 @@ export const XzWeb = () => {
         .xz-wh{font-size:clamp(26px,3.8vw,38px);font-weight:800;letter-spacing:.08em;margin:10px 0 14px}
         .xz-wp{font-size:15px;line-height:1.9;color:rgba(28,26,23,.65)}
         .xz-svg{width:100%;height:auto;overflow:visible}
-        .xz-ln{fill:none;stroke:#1c1a17;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:xzDraw 1.6s ease forwards;transition:stroke .3s,opacity .3s}
-        .xz-ln.on{stroke:#b4382a;opacity:1!important}
-        .xz-nd{cursor:pointer;transition:opacity .35s}
-        .xz-nd text{font-size:14px;fill:#1c1a17;text-anchor:middle;letter-spacing:.08em;pointer-events:none}
-        .xz-nd.main text{font-size:17px;font-weight:800;fill:#faf6ec}
-        .xz-halo{animation:xzHalo 4s ease-in-out infinite}
-        @keyframes xzDraw{to{stroke-dashoffset:0}}
-        @keyframes xzHalo{50%{opacity:.25;transform:scale(1.15)}}
       `}</style>
       <div className="xz-wi">
         <div>
@@ -2155,25 +2009,7 @@ export const XzWeb = () => {
           <h2 className="xz-wh">一书之内，皆有牵连</h2>
           <div className="xz-wp">世界规则、势力、地点和冲突张力，角色关系与章节状态，章节任务、场景卡与伏笔，都保存在同一本书里，为后续每一章提供资料。把鼠标移到墨点上，看它牵着哪些线。</div>
         </div>
-        <StarMap3D theme="paper" nodes={NODES} edges={EDGES} cx={300} cy={215} ratio="600 / 440" label="世界、角色与章节的关系图" hover={hover} setHover={setHover}>
-        <svg className="xz-svg" viewBox="0 0 600 440" role="img" aria-label="世界、角色与章节的关系图">
-          <defs>
-            <filter id="xzRough"><feTurbulence type="fractalNoise" baseFrequency=".06" numOctaves="2" seed="3" /><feDisplacementMap in="SourceGraphic" scale="7" /></filter>
-            <radialGradient id="xzInkG"><stop offset="0%" stopColor="#3a3631" /><stop offset="70%" stopColor="#1c1a17" /><stop offset="100%" stopColor="#1c1a17" stopOpacity=".7" /></radialGradient>
-          </defs>
-          {EDGES.map(([a, b], i) => (
-            <path key={i} d={curve(P[a], P[b])} pathLength="1" className={"xz-ln" + (on(a, b) ? " on" : "")} style={{ strokeWidth: i < 3 ? 3.2 : 1.3, opacity: hover && !on(a, b) ? 0.12 : i < 3 ? 0.8 : 0.4, animationDelay: i * 0.12 + "s" }} />
-          ))}
-          {NODES.map((n) => (
-            <g key={n.id} className={"xz-nd" + (n.main ? " main" : "")} style={{ opacity: near(n.id) ? 1 : 0.25 }} onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)}>
-              {n.main && <circle className="xz-halo" cx={n.x} cy={n.y} r={n.r + 12} fill="rgba(28,26,23,.08)" style={{ transformOrigin: `${n.x}px ${n.y}px` }} />}
-              <circle cx={n.x} cy={n.y} r={n.main ? n.r : n.r + 6} fill="transparent" />
-              <circle cx={n.x} cy={n.y} r={n.r} fill={hover === n.id ? "#b4382a" : "url(#xzInkG)"} filter="url(#xzRough)" />
-              <text x={n.x} y={n.main ? n.y + 6 : n.y + 26}>{n.l}</text>
-            </g>
-          ))}
-        </svg>
-        </StarMap3D>
+        <StarMap2D theme="paper" className="xz-svg" nodes={NODES} edges={EDGES} w={600} h={440} label="世界、角色与章节的关系图" />
       </div>
     </div>
   );
@@ -2488,7 +2324,7 @@ export const RepoPulse = ({ theme }) => {
 export const HomeFx = ({ children }) => {
   const rootRef = useRef(null);
   const progRef = useRef(null);
-  const [theme, setTheme] = useState("ink");
+  const [theme, setTheme] = useState("paper");
   const [marks, setMarks] = useState([]);
   const [bursts, setBursts] = useState([]);
   useEffect(() => {
@@ -2513,7 +2349,7 @@ export const HomeFx = ({ children }) => {
     };
     const getTheme = () => {
       const h = root.querySelector(".bnh");
-      return (h && h.getAttribute("data-bn-theme")) || "ink";
+      return (h && h.getAttribute("data-bn-theme")) || "paper";
     };
     let curTheme = getTheme();
     setTheme(curTheme);

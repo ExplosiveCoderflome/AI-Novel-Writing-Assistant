@@ -419,5 +419,8 @@
         ]
       }
     ]
+  },
+  "appearance": {
+    "default": "system"
   }
 }
