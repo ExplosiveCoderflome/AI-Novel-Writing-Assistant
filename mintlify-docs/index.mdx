@@ -1612,8 +1612,6 @@ export const BnHome = ({ children }) => {
       vt.finished.then(end, end);
       return;
     }
-    // 不支持 View Transitions 的浏览器：在 <body> 顶层盖一层全屏幕布，
-    // 圆形展开盖住整页（含第一屏和顶栏）后再切主题，然后幕布淡出，避免第一屏抢先变色。
     busy.current = true;
     const b = e.currentTarget.getBoundingClientRect();
     const cx = b.left + b.width / 2;
