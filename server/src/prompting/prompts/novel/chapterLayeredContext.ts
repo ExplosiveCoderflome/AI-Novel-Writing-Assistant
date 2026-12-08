@@ -336,6 +336,7 @@ export function buildChapterPromptContract(contextPackage: ChapterContractSource
 export function buildChapterWriteContext(input: {
   bookContract: BookContractContext;
   productionFoundationPrompt?: string | null;
+  adaptationCarryoverGuidance?: string | null;
   macroConstraints: MacroConstraintContext | null;
   volumeWindow: VolumeWindowContext | null;
   contextPackage: GenerationContextPackage;
@@ -409,6 +410,7 @@ export function buildChapterWriteContext(input: {
     styleContract: input.contextPackage.styleContext?.compiledBlocks?.contract ?? null,
     styleConstraints: summarizeStyleConstraints(input.contextPackage),
     continuationConstraints: summarizeContinuationConstraints(input.contextPackage),
+    adaptationCarryoverGuidance: input.adaptationCarryoverGuidance ?? null,
     ragFacts: [],
     completedMilestones: [],
     recentScenePatterns: [],

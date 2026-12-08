@@ -3,6 +3,7 @@ import { prisma } from "../../../db/prisma";
 import { removeOwnedNovelImageFiles, type NovelImageFile } from "../../image/novelImageCleanup";
 import { VectorStoreService } from "../../rag/VectorStoreService";
 import { deleteLegacyDirectorRuntime } from "../director/infrastructure/legacyRuntime";
+import { referenceStyleBindingStateKey } from "../../styleEngine/bindings/referenceBindingState";
 
 export interface NovelDeletionFiles {
   images: NovelImageFile[];
@@ -40,6 +41,7 @@ export async function prepareNovelDeletion(tx: Prisma.TransactionClient, novelId
   await tx.timelineConstraint.deleteMany({ where: { novelId } });
   await tx.timelineCheckReport.deleteMany({ where: { novelId } });
   await tx.ragRetrievalTrace.deleteMany({ where: { novelId } });
+  await tx.appSetting.deleteMany({ where: { key: referenceStyleBindingStateKey(novelId) } });
   await tx.styleBinding.deleteMany({ where: { targetType: "novel", targetId: novelId } });
   await tx.knowledgeBinding.deleteMany({ where: { targetType: "novel", targetId: novelId } });
 

@@ -10,6 +10,7 @@ import { prisma } from "../../db/prisma";
 import { AppError } from "../../middleware/errorHandler";
 import { parseJsonArray, parseJsonObject, serializeJson } from "./helpers";
 import { StyleBindingService } from "./StyleBindingService";
+import { REFERENCE_STYLE_BINDING_ID_PREFIX, settlePendingReferenceStyle, withoutReferenceStyleExamples } from "./bindings/referenceBindingState";
 import { ensureStyleEngineSeedData } from "./StyleEngineSeedService";
 
 const BOOK_FEEDBACK_SOURCE_TYPE = "from_current_work";
@@ -169,14 +170,17 @@ export class NovelHumanStyleFeedbackService {
     }
 
     const baseProfile = fallbackBinding?.styleProfile ?? null;
-    const baseLanguageRules = parseJsonObject<Record<string, unknown>>(baseProfile?.languageRulesJson);
-    const existingPairs = readContrastPairsFromJson(baseProfile?.languageRulesJson);
+    const fromAutomaticReference = Boolean(fallbackBinding?.id.startsWith(REFERENCE_STYLE_BINDING_ID_PREFIX));
+    const savedLanguageRules = parseJsonObject(baseProfile?.languageRulesJson);
+    const baseLanguageRules = fromAutomaticReference ? withoutReferenceStyleExamples(savedLanguageRules) : savedLanguageRules;
+    const existingPairs = fromAutomaticReference ? [] : readContrastPairsFromJson(baseProfile?.languageRulesJson);
     const contrastPairs = [
       savedPair,
       ...existingPairs.filter((item) => item.aiPattern !== savedPair.aiPattern),
     ].slice(0, MAX_BOOK_CONTRAST_PAIRS);
 
     const createdProfile = await prisma.$transaction(async (tx) => {
+      await settlePendingReferenceStyle(tx, novelId);
       const profile = await tx.styleProfile.create({
         data: {
           name: `《${novel.title}》作者写法纠偏`,

@@ -21,6 +21,7 @@ import { runChapterRepairText } from "./repair/chapterRepairRuntime";
 import { shouldAttemptAutomaticRepair } from "./repair/ChapterRepairEligibility";
 import { detectNewSevereProseFindings } from "./proseQuality";
 import { ChapterPatchRepairFailedError } from "../chapterPatchRepairService";
+import { hasOnlyAdaptationProperNounIssue } from "../director/reference/AdaptationProperNounCheck";
 import {
   selectChapterRepairCandidate,
   type ChapterRepairSelectionRecord,
@@ -447,7 +448,7 @@ export async function runPipelineChapterWithRuntime(
         provider: request.provider,
         model: request.model,
         temperature: request.temperature,
-        repairMode,
+        repairMode: hasOnlyAdaptationProperNounIssue(latestResult.acceptanceResult?.assessment) ? "light_repair" : repairMode,
       },
     });
     rewriteGuard = repairResult.rewriteGuard;

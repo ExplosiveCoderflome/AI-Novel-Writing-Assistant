@@ -66,6 +66,7 @@ export default {
   "establishedCharacterFacts": "Established character facts",
   "characterResourceState": "Character resource state",
   "continuationConstraints": "Continuation constraints",
+  "adaptationCarryover": "Reference writing plan",
   "customConstraints": "Custom constraints",
   "previousReviewIssues": "Previous review issues",
   "incrementalGenerationRound": "Incremental generation round",

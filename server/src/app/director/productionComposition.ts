@@ -156,7 +156,14 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
     executionBoundary: {
       assertWritable: (novelId, tx) => assertNoCharacterRename(tx, novelId),
       beforeOpen: async (novelId, tx, contract) => {
-        await tx.novel.update({where: {id: novelId}, data: {directorEpoch: {increment: 0}}});
+        const novel = await tx.novel.update({where: {id: novelId}, data: {directorEpoch: {increment: 0}},
+          select: {creativeCarryoverContractJson: true}});
+        const carryoverHash = contract.launchInput?.openingCarryoverContractHash;
+        if (carryoverHash !== undefined && carryoverHash !== contentHash(novel.creativeCarryoverContractJson)) {
+          throw new AppError("开书承接方案已更新，请重试开书。", 409, {
+            uiMessage: {key: "directorNext:bookOpeningCarryoverChanged"},
+          });
+        }
         const ref = contract.launchInput?.outlineBinding;
         if (ref) await assertOutlineReference(tx, novelId, ref);
         return (await assertNovelDirectorVersion(novelId, "v2", undefined, tx)).epoch;

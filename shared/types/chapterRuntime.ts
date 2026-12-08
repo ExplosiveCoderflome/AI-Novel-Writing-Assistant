@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { styleSignalPolicySchema } from "./styleEngine.js";
+import { carryoverSourceProperNounsSchema } from "./creativeCarryoverContract.js";
 import { characterLocationStateSchema } from "./characterLocation.js";
 import {
   chapterScenePlanSchema,
@@ -518,6 +519,7 @@ export const chapterWriteContextSchema = z.object({
   styleContract: runtimeStyleContractSchema.nullable().optional(),
   styleConstraints: z.array(z.string()).default([]),
   continuationConstraints: z.array(z.string()).default([]),
+  adaptationCarryoverGuidance: z.string().nullable().optional(),
   ragFacts: z.array(z.string()).default([]),
   completedMilestones: z.array(z.string()).default([]),
   recentScenePatterns: z.array(z.string()).default([]),
@@ -576,6 +578,7 @@ export const generationContextPackageSchema = z.object({
   // Snapshot the book's review choice; older context producers retain the enabled default.
   postGenerationStyleReviewEnabled: z.boolean().optional(),
   styleSignalPolicy: styleSignalPolicySchema.optional(),
+  adaptationForbiddenSourceProperNouns: carryoverSourceProperNounsSchema.optional(),
   characterDynamics: runtimeDynamicCharacterOverviewSchema.nullable().optional(),
   characterMindStates: z.array(runtimeCharacterMindStateSchema).default([]),
   // Optional for older preview / recovery context producers; runtime consumers default to no guidance.

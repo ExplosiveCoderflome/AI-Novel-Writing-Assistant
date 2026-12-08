@@ -321,6 +321,7 @@ export function createVolumeChapterListPrompt(
       maxTokensBudget: NOVEL_PROMPT_BUDGETS.volumeChapterList,
       requiredGroups: ["book_contract", "target_volume", "target_beat_contract"],
       preferredGroups: [
+        "adaptation_carryover",
         "macro_constraints",
         "beat_context_window",
         "previous_beat_chapters",

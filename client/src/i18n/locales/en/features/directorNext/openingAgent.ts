@@ -21,6 +21,7 @@ export default {
   "bookOpeningLoadFailed": "Failed to load the opening conversation. Please refresh.",
   "bookOpeningSendFailed": "Could not complete this turn. Please try again.",
   "bookOpeningLaunchFailed": "Could not launch the novel. Check your model settings and brief, then retry.",
+  "bookOpeningCarryoverChanged": "The reference writing plan has been updated. Try launching the novel again.",
   "bookOpeningLaunchSuccess": "Created “{{title}}”. Opening the Director workspace…",
   "bookOpeningLaunchedBanner": "Created “{{title}}” from this brief. Open the Director workspace to continue.",
   "bookOpeningOpenDirectorShort": "Open Director",

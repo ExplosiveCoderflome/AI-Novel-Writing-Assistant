@@ -55,7 +55,12 @@ export async function request(customBody,status=500){
     await setLocale('en');
     assert.match(invalidPlan.error.message,/Your draft is unchanged/);
     assert.doesNotMatch(invalidPlan.error.message,/JSON|schema|targetExcerpt/);
+    const carryoverConflict=await request({success:false,error:'开书承接方案已更新，请重试开书。',
+      uiMessage:{key:'directorNext:bookOpeningCarryoverChanged'}},409);
+    assert.equal(carryoverConflict.error.status,409);
+    assert.equal(carryoverConflict.error.message,'The reference writing plan has been updated. Try launching the novel again.');
     await setLocale('zh-CN');
+    assert.equal(carryoverConflict.error.message,'开书承接方案已更新，请重试开书。');
     const frame={type:'run_status',runId:'repair',status:'succeeded',phase:'completed',message:'fallback',
       uiMessage:{key:'novelEditor:repairNoChange',params:{reason:'Model summary'}}};
     assert.match(localizeStreamFrame(frame).message,/无需修改/);

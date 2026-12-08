@@ -30,6 +30,7 @@ export const CONTEXT_GROUP_LABELS: Record<string, string> = {
   get character_hard_facts(){return uiI18n.t("presentation.establishedCharacterFacts", {ns: "promptWorkbench"});},
   get character_resource_context(){return uiI18n.t("presentation.characterResourceState", {ns: "promptWorkbench"});},
   get continuation_constraints(){return uiI18n.t("presentation.continuationConstraints", {ns: "promptWorkbench"});},
+  get adaptation_carryover(){return uiI18n.t("presentation.adaptationCarryover", {ns: "promptWorkbench"});},
   get custom_slot(){return uiI18n.t("presentation.customConstraints", {ns: "promptWorkbench"});},
   get historical_issues(){return uiI18n.t("presentation.previousReviewIssues", {ns: "promptWorkbench"});},
   get incremental_round_context(){return uiI18n.t("presentation.incrementalGenerationRound", {ns: "promptWorkbench"});},

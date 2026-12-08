@@ -31,6 +31,7 @@ export const referenceContexts: Record<string, DisplayPair> = {
   character_hard_facts: ["角色硬事实", "Established character facts"],
   character_resource_context: ["角色资源状态", "Character resources"],
   continuation_constraints: ["续写约束", "Continuation constraints"],
+  adaptation_carryover: ["参考创作承接", "Reference writing plan"],
   custom_slot: ["自定义约束", "Custom constraints"],
   historical_issues: ["历史审校问题", "Previous review issues"],
   incremental_round_context: ["增量生成轮次", "Incremental generation round"],

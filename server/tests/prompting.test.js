@@ -773,7 +773,7 @@ test("writer guard strips forbidden context groups before prompt execution", () 
   assert.deepEqual(sanitized.removedBlockIds, ["full-outline", "anti-copy"]);
 });
 
-test("chapter writer prompt carries explicit target length and continuation instructions", () => {
+test("chapter writer prompt carries length, adaptation priority, and continuation instructions", () => {
   const asset = getRegisteredPromptAsset(chapterWriterPrompt.id, chapterWriterPrompt.version);
   assert.ok(asset);
 
@@ -786,8 +786,13 @@ test("chapter writer prompt carries explicit target length and continuation inst
     minWordCount: 2550,
     maxWordCount: 3450,
   }, {
-    blocks: [],
-    selectedBlockIds: [],
+    blocks: [createContextBlock({
+      id: "adaptation_carryover",
+      group: "adaptation_carryover",
+      priority: 74,
+      content: "钩子适用于本章。",
+    })],
+    selectedBlockIds: ["adaptation_carryover"],
     droppedBlockIds: [],
     summarizedBlockIds: [],
     estimatedInputTokens: 0,
@@ -795,6 +800,7 @@ test("chapter writer prompt carries explicit target length and continuation inst
   assert.deepEqual(draftMessages.map(message => message._getType()), ["system", "human", "human"]);
   assert.match(String(draftMessages[0].content), /本章目标长度：约 3000 字/);
   assert.match(String(draftMessages[0].content), /2550-3450/);
+  assert.match(String(draftMessages[0].content), /遵循 adaptation_carryover[^\n]+本章硬任务和人物硬事实优先/);
 
   const continueMessages = asset.render({
     novelTitle: "霜轨档案",
@@ -813,6 +819,7 @@ test("chapter writer prompt carries explicit target length and continuation inst
     estimatedInputTokens: 0,
   });
   assert.deepEqual(continueMessages.map(message => message._getType()), ["system", "human", "human"]);
+  assert.doesNotMatch(String(continueMessages[0].content), /adaptation_carryover/);
   assert.match(String(continueMessages[0].content), /不得重写章节开头/);
   assert.match(String(continueMessages[0].content), /本次追加目标约 900 字的有效正文，补足后自然收束/);
   assert.match(String(continueMessages[2].content), /任务模式：补写当前章节/);
@@ -2087,7 +2094,7 @@ test("advanced prompt template reports unknown tokens", () => {
   assert.ok(compiled.diagnostics.unknownTokens.includes("context.not_registered"));
 });
 
-test("runTextPrompt uses active book-scoped advanced template for chapter writer", async () => {
+test("runTextPrompt uses the active chapter writer template and preserves applicable adaptation guidance", async () => {
   const originalGetActiveCustomTemplate = promptTemplateOverrideService.getActiveCustomTemplate;
   let capturedMessages = [];
   promptTemplateOverrideService.getActiveCustomTemplate = async ({ promptId, novelId }) => {
@@ -2125,7 +2132,13 @@ test("runTextPrompt uses active book-scoped advanced template for chapter writer
         chapterOrder: 1,
         chapterTitle: "高级模板章节",
       },
-      contextBlocks: buildWriterRequiredContextBlocks(),
+      contextBlocks: [
+        ...buildWriterRequiredContextBlocks(),
+        createContextBlock({
+          id: "adaptation_carryover", group: "adaptation_carryover", priority: 74, required: true,
+          allowSummary: false, content: "仿写指引要求在盘点时发现粮票异常。",
+        }),
+      ],
       options: { novelId: "novel-advanced", writingLanguage: "zh-CN" },
     });
 
@@ -2135,6 +2148,7 @@ test("runTextPrompt uses active book-scoped advanced template for chapter writer
     assert.match(rendered, /CUSTOM HUMAN 高级模板章节/);
     assert.match(rendered, /chapter_mission 测试内容/);
     assert.match(rendered, /【必需上下文保底】/);
+    assert.match(rendered, /仿写指引要求在盘点时发现粮票异常/);
     assert.doesNotMatch(rendered, /你是中文长篇网络小说写作助手。/);
   } finally {
     promptTemplateOverrideService.getActiveCustomTemplate = originalGetActiveCustomTemplate;

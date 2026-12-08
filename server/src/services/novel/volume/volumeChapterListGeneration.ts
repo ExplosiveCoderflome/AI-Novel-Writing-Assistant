@@ -361,8 +361,16 @@ async function generateBeatChapterBlock(params: {
   writingLanguage?: WritingLanguage;
 }): Promise<GeneratedVolumeChapterBlock> {
   const targetIndex = params.document.volumes.findIndex((volume) => volume.id === params.targetVolume.id);
+  // Beat spans use volume-local numbering. Include planned chapters in earlier unfinished volumes.
+  const chapterOrderOffset = targetIndex > 0
+    ? params.document.volumes.slice(0, targetIndex).reduce((offset, volume, index) => {
+      const plannedCount = inferRequiredChapterCountFromBeatSheet(getBeatSheet(params.document, volume.id));
+      return offset + (Math.max(volume.chapters.length, plannedCount) || params.chapterBudgets[index]);
+    }, 0)
+    : 0;
   const promptInput = {
     novel: params.novel,
+    chapterOrderOffset,
     workspace: params.workspace,
     storyMacroPlan: params.storyMacroPlan,
     strategyPlan: params.document.strategyPlan,

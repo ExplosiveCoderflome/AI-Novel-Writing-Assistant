@@ -104,6 +104,9 @@ export const creativeCarryoverContractPrompt: PromptAsset<
         "字段：sourceTraits、bookRealization、openingChapters、basis、continuationFocus、adaptationFocus。",
         "",
         modeGuidance,
+        ...(!isContinuation ? [
+          "从拆书的人物、世界观与概览中提炼最多 16 个有辨识度的原作专名，填入 adaptationFocus.forbiddenSourceProperNouns。优先主要角色姓名，以及独特的地名、势力、金手指、功法和器物名。只填写材料能确认的原作完整专名，排除皇帝、宗门、系统、客栈、灵气等通用词。缺少依据时允许留空。",
+        ] : []),
         "",
         "通用要求：",
         "1. sourceTraits：提炼原书可感知特点，短句，面向读者体验。",

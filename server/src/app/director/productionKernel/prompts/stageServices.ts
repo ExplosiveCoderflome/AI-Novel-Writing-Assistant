@@ -9,6 +9,7 @@ import { canonicalProductionJson, cloneProductionData, type ProductionJson } fro
 import { chapterAcceptanceAssessmentPrompt } from "../../../../prompting/prompts/novel/chapterAcceptance.prompts";
 import { chapterPatchRepairPrompt } from "../../../../prompting/prompts/novel/chapterPatchRepair.prompts";
 import { chapterWriterPrompt } from "../../../../prompting/prompts/novel/chapterWriter.prompts";
+import { hasOnlyAdaptationProperNounIssue } from "../../../../services/novel/director/reference/AdaptationProperNounCheck";
 import type { PromptExecutionOptions, PromptContextBlock, PromptAsset } from "../../../../prompting/core/promptTypes";
 import { createKernelPromptPreparer } from "./preflight";
 import { runKernelRequestScope } from "../execution/requestScope";
@@ -68,7 +69,8 @@ export function createKernelNativeStagePrompts(deps: KernelNativeStagePromptDepe
         native=buildKernelPatchPromptRequest({novelId:run.progress.unit.novelId,chapterId:run.progress.unit.chapterId,
           novelTitle:value.prepared.novelTitle,chapterTitle:value.prepared.chapterTitle,content:value.content,issues:value.assessment.issues,
           issuesJson:JSON.stringify(value.assessment.assessment),runtimePackage:runtime,repairContext:runtime.context.chapterRepairContext,
-          provider:run.snapshots.model.provider as LLMProvider,model:run.snapshots.model.model,repairMode:run.snapshots.profile.repair.mode});
+          provider:run.snapshots.model.provider as LLMProvider,model:run.snapshots.model.model,
+          repairMode:hasOnlyAdaptationProperNounIssue(value.assessment.assessment) ? "light_repair" : run.snapshots.profile.repair.mode});
       } else native=await buildKernelAcceptancePromptRequest({novelId:run.progress.unit.novelId,chapterId:run.progress.unit.chapterId,
         novelTitle:value.prepared.novelTitle,chapterTitle:value.prepared.chapterTitle,chapterOrder:run.progress.unit.order,content:value.content,
         contextPackage:value.prepared.contextPackage,targetWordCount:value.prepared.contextPackage.chapterWriteContext?.chapterMission.targetWordCount

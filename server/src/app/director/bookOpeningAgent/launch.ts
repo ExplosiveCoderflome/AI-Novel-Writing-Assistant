@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import type { CreativeCarryoverContract } from "@ai-novel/shared/types/creativeCarryoverContract";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT, type DirectorCandidate, type DirectorConfirmRequest } from "@ai-novel/shared/types/novelDirector";
 import type {
@@ -8,6 +9,8 @@ import type {
   LaunchBookOpeningResult,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
 import { AppError } from "../../../middleware/errorHandler";
+import { creativeCarryoverContractService } from "../../../services/novel/director/reference";
+import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
 import { launchNewDirectorBook } from "../newBook";
 import { isOpeningBriefLaunchable } from "./brief";
 import { resolveOpeningReferenceBrief } from "./reference";
@@ -17,6 +20,7 @@ export function buildOpeningConfirmRequest(input: {
   brief: BookOpeningBrief;
   conversationSummary: string;
   overrides?: LaunchBookOpeningInput;
+  creativeCarryoverContract?: CreativeCarryoverContract;
 }): DirectorConfirmRequest {
   const { sessionId, brief, conversationSummary, overrides } = input;
   if (brief.narrativeForm === "short_story") {
@@ -106,12 +110,45 @@ export function buildOpeningConfirmRequest(input: {
       ? ["overview", "plot_structure", "themes", "style_technique", "market_highlights"]
       : undefined,
     referenceClosenessMode,
+    ...(input.creativeCarryoverContract ? { creativeCarryoverContract: input.creativeCarryoverContract } : {}),
     worldSetupMode,
     runMode,
     provider: overrides?.provider as LLMProvider | undefined,
     model: overrides?.model,
     candidate,
   };
+}
+
+async function generateOpeningCarryover(
+  brief: BookOpeningBrief,
+  overrides: LaunchBookOpeningInput | undefined,
+): Promise<CreativeCarryoverContract | undefined> {
+  const bookAnalysisId = brief.referenceBookAnalysisId;
+  if (!bookAnalysisId) return undefined;
+
+  try {
+    const selection = overrides?.provider && overrides.model ? null : await getLLMSelectionSettings();
+    const result = await creativeCarryoverContractService.generate({
+      writingLanguage: overrides?.writingLanguage ?? brief.writingLanguage,
+      mode: "adaptation",
+      closenessMode: brief.referenceClosenessMode ?? undefined,
+      bookAnalysisId,
+      provider: overrides?.provider ?? selection?.provider,
+      model: overrides?.model ?? selection?.model,
+    });
+    if (result.status === "ready") return { ...result.contract, adopted: true };
+
+    console.warn("[book-opening] Carryover contract has insufficient material", {
+      bookAnalysisId,
+      missingSectionTitles: result.missingSectionTitles,
+    });
+  } catch (error) {
+    console.warn("[book-opening] Carryover contract generation failed", {
+      bookAnalysisId,
+      errorType: error instanceof Error ? error.name : "UnknownError",
+    });
+  }
+  return undefined;
 }
 
 export async function launchBookFromOpeningSession(input: {
@@ -144,11 +181,15 @@ export async function launchBookFromOpeningSession(input: {
   }
 
   const { brief: referenceBrief } = await resolveOpeningReferenceBrief(latestPayload.brief, overrides ?? {});
+  const creativeCarryoverContract = referenceBrief.narrativeForm === "short_story"
+    ? undefined
+    : await generateOpeningCarryover(referenceBrief, overrides);
   const confirmRequest = buildOpeningConfirmRequest({
     sessionId,
     brief: referenceBrief,
     conversationSummary,
     overrides,
+    creativeCarryoverContract,
   });
 
   const launched = await launchNewDirectorBook(confirmRequest, sessionId, "original_opening");

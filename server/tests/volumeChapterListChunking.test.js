@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { buildAdaptationCarryover } = require("./fixtures/adaptationCarryover.cjs");
 
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
 const {
@@ -264,14 +265,22 @@ test("single-beat generation does not repeat completed beat titles in locked con
   }
 });
 
-test('V2 saves initial cast schedules in the existing beat calls without a separate model step',async()=>{
+test('V2 sends each beat its opening directions and saves cast schedules in the same calls',async()=>{
   const document=createDocument();
   document.volumes[0].chapters=[];
   const original=promptRunner.runStructuredPrompt;
   let calls=0;
-  promptRunner.runStructuredPrompt=async({asset,promptInput})=>{
+  promptRunner.runStructuredPrompt=async({asset,promptInput,contextBlocks})=>{
     calls++;
     assert.equal(asset.version,'v10');
+    const carryover = contextBlocks.find(block => block.id === "adaptation_carryover").content;
+    if (promptInput.targetBeat.key === "open_hook") {
+      assert.match(carryover, /第1章[^\n]+\n第2章/);
+      assert.doesNotMatch(carryover, /第3章开篇方向/);
+    } else {
+      assert.match(carryover, /第3章开篇方向/);
+      assert.doesNotMatch(carryover, /第[12]章开篇方向/);
+    }
     return {output:asset.outputSchema.parse({beatKey:promptInput.targetBeat.key,beatLabel:promptInput.targetBeat.label,
       chapterCount:promptInput.targetBeatChapterCount,chapters:Array.from({length:promptInput.targetBeatChapterCount},(_,i)=>({
         title:(promptInput.targetBeat.key==='open_hook'?'药铺开门':'医馆封门')+i,summary:'青禾主动选择救治伤者，打破官差追捕的僵局并承担药方暴露的代价。',
@@ -280,12 +289,41 @@ test('V2 saves initial cast schedules in the existing beat calls without a separ
   };
   try{
     const result=await generateBeatChunkedChapterList({document,
-      novel:{title:'测试',estimatedChapterCount:4,characters:[{id:'qing',name:'青禾',role:'主角'}]},
+      novel:{title:'测试',estimatedChapterCount:4,characters:[{id:'qing',name:'青禾',role:'主角'}],
+        creativeCarryoverContract:buildAdaptationCarryover()},
       workspace:{...document,workspaceVersion:'v2',readiness:{}},storyMacroPlan:null,
       options:{targetVolumeId:'volume-1',generationMode:'full_volume',entrypoint:'director_next'},notifyPhase:async()=>{}});
     assert.equal(calls,2,'two beats use only the original two split requests');
     assert.deepEqual(result.mergedDocument.volumes[0].chapters.map(c=>c.plannedCharacterIds),[['qing'],[],['qing'],[]]);
   }finally{promptRunner.runStructuredPrompt=original;}
+});
+
+test("planning a later volume does not reuse opening directions while the first volume is partially saved", async t => {
+  const document = createDocument();
+  const [firstVolume] = document.volumes;
+  firstVolume.chapters = firstVolume.chapters.slice(0, 2);
+  document.volumes.push({ ...firstVolume, id: "volume-2", sortOrder: 2, title: "第二卷", chapters: [] });
+  document.beatSheets.push({ ...document.beatSheets[0], volumeId: "volume-2", volumeSortOrder: 2 });
+  const invoke = t.mock.method(promptRunner, "runStructuredPrompt", async ({ promptInput, contextBlocks }) => {
+    const content = contextBlocks.find(block => block.id === "adaptation_carryover").content;
+    assert.match(content, /章节钩子/);
+    assert.doesNotMatch(content, /开篇方向/);
+    return { output: {
+      beatKey: promptInput.targetBeat.key,
+      beatLabel: promptInput.targetBeat.label,
+      chapterCount: 2,
+      chapters: ["货仓夜巡", "粮票对账"].map(title => ({ title, summary: "追查走私。", beatKey: promptInput.targetBeat.key })),
+    } };
+  });
+  await generateBeatChunkedChapterList({
+    document,
+    workspace: { ...document, workspaceVersion: "v2", readiness: {} },
+    novel: { title: "测试", estimatedChapterCount: 8, characters: [], creativeCarryoverContract: buildAdaptationCarryover() },
+    storyMacroPlan: null,
+    options: { targetVolumeId: "volume-2", generationMode: "single_beat", targetBeatKey: "open_hook" },
+    notifyPhase: async () => {},
+  });
+  assert.equal(invoke.mock.callCount(), 1);
 });
 
 test("single-beat generation rejects a title copied from a completed beat before persistence", async () => {

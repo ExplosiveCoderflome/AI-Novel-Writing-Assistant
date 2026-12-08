@@ -2,6 +2,10 @@ import { z } from "zod";
 import type { BookAnalysisSectionKey } from "./bookAnalysis.js";
 
 export const CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION = 1 as const;
+export const ADAPTATION_SOURCE_PROPER_NOUN_LEAK = "adaptation_source_proper_noun_leak";
+export const carryoverSourceProperNounsSchema = z.array(z.string().trim().min(2).max(24)).max(20);
+
+const GENERIC_REFERENCE_TERMS = ["皇帝", "宗门", "系统", "客栈", "灵气", "主角", "配角", "反派", "男主", "女主"];
 
 export const creativeCarryoverModeSchema = z.enum(["continuation", "adaptation"]);
 
@@ -47,6 +51,7 @@ export const creativeCarryoverAdaptationFocusSchema = z.object({
   conversionPlan: z.string().trim().min(1).max(1500),
   targetGenreCue: z.string().trim().max(200).nullable().optional(),
   mainlineSkeleton: z.array(z.string().trim().min(1).max(400)).max(6).nullable().optional(),
+  forbiddenSourceProperNouns: carryoverSourceProperNounsSchema.optional(),
 });
 
 /** LLM structured draft before source metadata is attached. */
@@ -122,6 +127,24 @@ export function parseCreativeCarryoverContract(value: unknown): CreativeCarryove
   return parsed.success ? parsed.data : null;
 }
 
+function isAdoptedAdaptation(
+  contract: CreativeCarryoverContract | null,
+): contract is CreativeCarryoverContract & { adopted: true; mode: "adaptation" } {
+  return contract?.adopted === true && contract.mode === "adaptation";
+}
+
+export function parseAdoptedAdaptationCarryoverContract(
+  rawJson: string | null | undefined,
+): CreativeCarryoverContract | null {
+  if (!rawJson) return null;
+  try {
+    const contract = parseCreativeCarryoverContract(JSON.parse(rawJson));
+    return isAdoptedAdaptation(contract) ? contract : null;
+  } catch {
+    return null;
+  }
+}
+
 export function matchesCreativeCarryoverSource(
   contract: CreativeCarryoverContract | null | undefined,
   mode: CreativeCarryoverMode | "",
@@ -189,6 +212,143 @@ export function resolveCreativeCarryoverCloseness(
     return "structure_only";
   }
   return "same_genre_skeleton";
+}
+
+function formatAdaptationCloseness(contract: CreativeCarryoverContract): string {
+  return resolveCreativeCarryoverCloseness(contract) === "structure_only"
+    ? "贴近方式：结构借鉴，沿用叙事机制，题材和剧情可自由创新。"
+    : "贴近方式：同题仿写，保留同题材的阅读体验，以新人物、新世界落地。";
+}
+
+function clipCarryoverText(value: string | null | undefined, limit: number): string {
+  const text = value?.replace(/\s+/g, " ").trim() ?? "";
+  if (text.length <= limit) return text;
+  return `${Array.from(text.slice(0, limit)).slice(0, -1).join("").trimEnd()}…`;
+}
+
+function carryoverLine(label: string, value: string): string {
+  return value ? `${label}：${value}` : "";
+}
+
+function carryoverList(
+  items: readonly string[] | null | undefined,
+  maxItems: number,
+  itemLimit: number,
+  separator = "；",
+): string {
+  return items?.slice(0, maxItems).map((item) => clipCarryoverText(item, itemLimit)).join(separator) ?? "";
+}
+
+function formatAdaptationMechanics(contract: CreativeCarryoverContract, itemLimit: number): string[] {
+  const focus = contract.adaptationFocus;
+  return [
+    carryoverLine("章节钩子", carryoverList(focus?.hooks, 2, itemLimit)),
+    carryoverLine("冲突循环", carryoverList(focus?.conflictLoops, 2, itemLimit)),
+    carryoverLine("爽点节奏", carryoverList(focus?.payoffRhythm, 2, itemLimit)),
+  ];
+}
+
+function sourceProperNounKey(value: string): string {
+  return value.trim().normalize("NFKC").toLowerCase();
+}
+
+export function getCarryoverSourceProperNouns(
+  terms: readonly string[] | undefined,
+  excludedTerms: readonly string[] = [],
+): string[] {
+  const seen = new Set([...GENERIC_REFERENCE_TERMS, ...excludedTerms.map(sourceProperNounKey)]);
+  const result: string[] = [];
+  for (const raw of terms ?? []) {
+    const term = raw.trim();
+    const key = sourceProperNounKey(term);
+    if (term.length < 2 || term.length > 24 || seen.has(key)) continue;
+    seen.add(key);
+    result.push(term);
+    if (result.length === 20) break;
+  }
+  return result;
+}
+
+function getPromptSourceProperNouns(terms: readonly string[] | undefined, ownedNames: readonly string[] = []): string[] {
+  const ownedKeys = ownedNames.map(sourceProperNounKey);
+  const promptTerms = terms?.filter((term) => {
+    const key = sourceProperNounKey(term);
+    return !ownedKeys.some((owned) => owned.includes(key));
+  });
+  return getCarryoverSourceProperNouns(promptTerms);
+}
+
+function appendProperNounGuidance(guidance: string, terms: readonly string[], maxLength: number): string {
+  const label = "\n特别避开：";
+  let termList = "";
+  for (const term of terms.slice(0, 10)) {
+    const next = termList ? `${termList}、${term}` : term;
+    if (guidance.length + label.length + next.length + 1 <= maxLength) termList = next;
+  }
+  return termList ? `${guidance}${label}${termList}。` : guidance;
+}
+
+export function formatCreativeCarryoverForVolumePlanning(contract: CreativeCarryoverContract): string {
+  if (!isAdoptedAdaptation(contract)) return "";
+  const focus = contract.adaptationFocus;
+  return [
+    "【参考创作 · 分卷承接】",
+    formatAdaptationCloseness(contract),
+    carryoverLine("目标题材锚点", clipCarryoverText(focus?.targetGenreCue, 90)),
+    carryoverLine("主线骨架", carryoverList(focus?.mainlineSkeleton, 6, 42, " → ")),
+    carryoverLine("冲突循环", carryoverList(focus?.conflictLoops, 2, 49)),
+    carryoverLine("爽点节奏", carryoverList(focus?.payoffRhythm, 2, 49)),
+    carryoverLine("新书转换方案", clipCarryoverText(focus?.conversionPlan, 142)),
+  ].filter(Boolean).join("\n");
+}
+
+/** Omit chapterOrder for an opening-wide plan. A beat can provide its inclusive book chapter range. */
+export function formatCreativeCarryoverForChapterPlanning(
+  contract: CreativeCarryoverContract,
+  chapterOrder?: number,
+  excludedTermsOrEndOrder?: readonly string[] | number,
+  chapterEndOrder = typeof excludedTermsOrEndOrder === "number" ? excludedTermsOrEndOrder : chapterOrder,
+): string {
+  if (!isAdoptedAdaptation(contract)) return "";
+  const opening = contract.openingChapters
+    .filter(({ chapterNumber }) => chapterNumber >= (chapterOrder ?? 1) && chapterNumber <= (chapterEndOrder ?? 3))
+    .sort((left, right) => left.chapterNumber - right.chapterNumber)
+    .map(({ chapterNumber, direction }) => `第${chapterNumber}章开篇方向：${clipCarryoverText(direction, 116)}`);
+  const guidance = [
+    "【参考创作 · 章纲承接】",
+    ...opening,
+    formatAdaptationCloseness(contract),
+    ...formatAdaptationMechanics(contract, 49),
+    "禁止沿用原作角色姓名、地名与专名。",
+  ].filter(Boolean).join("\n");
+  const excludedTerms = typeof excludedTermsOrEndOrder === "number" ? undefined : excludedTermsOrEndOrder;
+  const terms = getPromptSourceProperNouns(contract.adaptationFocus?.forbiddenSourceProperNouns, excludedTerms);
+  return appendProperNounGuidance(guidance, terms, guidance.length + 256);
+}
+
+export function formatCreativeCarryoverForChapterWriting(
+  contract: CreativeCarryoverContract,
+  chapterOrder: number,
+  excludedTerms?: readonly string[],
+): string {
+  if (!isAdoptedAdaptation(contract)) return "";
+  const opening = contract.openingChapters.find(({ chapterNumber }) => chapterNumber === chapterOrder);
+  const terms = getPromptSourceProperNouns(contract.adaptationFocus?.forbiddenSourceProperNouns, excludedTerms);
+  // Reserve room for complete names when the source supplied a list.
+  const limits = terms.slice(0, 8).join("、").length > 150
+    ? { opening: 55, mechanism: 19, realization: 18 }
+    : terms.length > 0
+      ? { opening: 65, mechanism: 22, realization: 21 }
+      : { opening: 85, mechanism: 32, realization: 28 };
+  const guidance = [
+    "【参考创作 · 本章承接】",
+    formatAdaptationCloseness(contract),
+    opening ? `本章开篇方向：${clipCarryoverText(opening.direction, limits.opening)}` : "",
+    ...formatAdaptationMechanics(contract, limits.mechanism),
+    carryoverLine("本书落地", carryoverList(contract.bookRealization, 2, limits.realization)),
+    "硬约束：禁止沿用原作人物姓名、地名、世界专名与原句。",
+  ].filter(Boolean).join("\n");
+  return appendProperNounGuidance(guidance, terms, 520);
 }
 
 export function formatCreativeCarryoverPromptBlock(contract: CreativeCarryoverContract): string {

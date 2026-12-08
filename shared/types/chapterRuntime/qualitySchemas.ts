@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ADAPTATION_SOURCE_PROPER_NOUN_LEAK } from "../creativeCarryoverContract.js";
 import { styleRiskLayerSchema, styleRewriteGuardSchema, styleSignalScanSchema } from "../styleEngine.js";
 
 const auditTypeSchema = z.enum(["continuity", "character", "plot", "mode_fit"]);
@@ -38,6 +39,7 @@ export const chapterAcceptanceRepairDirectiveSchema = z.object({
   mode: z.enum(["patch", "rewrite", "manual"]),
   target: z.enum(["continuity", "character", "plot", "ending", "voice"]),
   instruction: z.string(),
+  issueCode: z.literal(ADAPTATION_SOURCE_PROPER_NOUN_LEAK).optional(),
 });
 export const chapterAcceptanceRepairabilitySchema = z.enum([
   "none",

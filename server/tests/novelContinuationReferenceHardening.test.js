@@ -6,6 +6,8 @@ const { NovelContinuationService } = require("../dist/services/novel/NovelContin
 const { NovelReferenceService } = require("../dist/services/novel/NovelReferenceService.js");
 const { CreativeCarryoverContractService } = require("../dist/services/novel/director/reference/CreativeCarryoverContractService.js");
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
+const { buildAdaptationCarryover } = require("./fixtures/adaptationCarryover.cjs");
+const { stubDatabaseMethod } = require("./legacyDirector/databasePorts.js");
 
 test("continuation chapter pack prefers bound structured book analysis sections", async () => {
   const original = {
@@ -147,4 +149,24 @@ test("creative carryover sends the saved prose for an edited section and structu
 
   const service = new CreativeCarryoverContractService();
   await assert.rejects(service.generate({ mode: "continuation", bookAnalysisId: "analysis-1" }), stopBeforeModel);
+});
+
+test("adaptation carryover merges AI proper nouns with recognized core characters", async (t) => {
+  const contract = buildAdaptationCarryover();
+  stubDatabaseMethod(t, prisma.bookAnalysis, "findUnique", async ({ select }) => {
+    assert.equal(select.characters.where.importance, "high");
+    return { id: "analysis-1", status: "succeeded", title: "拆书", documentId: "doc-1", documentVersionId: "doc-v1",
+      document: { title: "原书" }, documentVersion: { content: "原书文本", versionNumber: 1 },
+      characters: [{ name: "寒鸦岛" }, { name: "黎幽" }, { name: "甲" }, { name: "皇帝" }],
+      sections: contract.usedSectionKeys.map(sectionKey => ({ sectionKey, title: sectionKey, aiContent: "拆书摘要" })),
+    };
+  });
+  t.mock.method(promptRunner, "runStructuredPrompt", async ({ asset, promptInput }) => {
+    const context = { blocks: [], selectedBlockIds: [], droppedBlockIds: [], summarizedBlockIds: [], estimatedInputTokens: 0 };
+    assert.match(asset.render(promptInput, context)[0].content, /adaptationFocus\.forbiddenSourceProperNouns/);
+    return { output: { ...contract, adaptationFocus: { ...contract.adaptationFocus, forbiddenSourceProperNouns: ["寒鸦岛", "折潮剑"] } } };
+  });
+  const result = await new CreativeCarryoverContractService().generate({ mode: "adaptation", bookAnalysisId: "analysis-1" });
+  assert.equal(result.status, "ready");
+  assert.deepEqual(result.contract.adaptationFocus.forbiddenSourceProperNouns, ["寒鸦岛", "折潮剑", "黎幽"]);
 });

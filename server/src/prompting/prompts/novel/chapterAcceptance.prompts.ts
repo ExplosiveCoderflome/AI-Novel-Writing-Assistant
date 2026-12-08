@@ -1,5 +1,6 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
+import { ADAPTATION_SOURCE_PROPER_NOUN_LEAK } from "@ai-novel/shared/types/creativeCarryoverContract";
 import { styleRiskLayerSchema, type StyleRewriteBaseline } from "@ai-novel/shared/types/styleEngine";
 import { STYLE_DIAGNOSTIC_RULES, renderStyleSignalEvidence } from "../style/diagnostics";
 import type { PromptAsset } from "../../core/promptTypes";
@@ -180,6 +181,12 @@ function normalizeMissingObligation(value: unknown): unknown {
   };
 }
 
+const repairDirectiveModelSchema = z.object({
+  mode: z.preprocess(normalizeRepairMode, z.enum(["patch", "rewrite", "manual"])),
+  target: z.preprocess(normalizeRepairTarget, z.enum(["continuity", "character", "plot", "ending", "voice"])),
+  instruction: z.string().trim().min(1),
+});
+
 export const chapterAcceptanceAssessmentSchema = z.object({
   status: z.preprocess(
     normalizeAcceptanceStatus,
@@ -205,10 +212,8 @@ export const chapterAcceptanceAssessmentSchema = z.object({
     currentEvidence: z.string().trim().min(1).max(600).optional(),
     fixSuggestion: z.string().trim().min(1),
   }))).default([]),
-  repairDirectives: z.array(z.object({
-    mode: z.preprocess(normalizeRepairMode, z.enum(["patch", "rewrite", "manual"])),
-    target: z.preprocess(normalizeRepairTarget, z.enum(["continuity", "character", "plot", "ending", "voice"])),
-    instruction: z.string().trim().min(1),
+  repairDirectives: z.array(repairDirectiveModelSchema.extend({
+    issueCode: z.literal(ADAPTATION_SOURCE_PROPER_NOUN_LEAK).optional(),
   })).default([]),
   missingObligations: z.array(z.preprocess(normalizeMissingObligation, z.object({
     kind: z.preprocess(normalizeMissingObligationKind, z.enum([
@@ -249,6 +254,7 @@ export const chapterAcceptanceAssessmentSchema = z.object({
 export type ChapterAcceptanceAssessmentOutput = z.infer<typeof chapterAcceptanceAssessmentSchema>;
 
 export const chapterAcceptanceModelSchema = chapterAcceptanceAssessmentSchema.omit({styleReviewFailure: true}).extend({
+  repairDirectives: z.array(repairDirectiveModelSchema).default([]),
   styleReview: acceptanceStyleReviewModelSchema.nullable().describe("必填：写法检测开启时返回风险报告对象，即使结论为人工确认也不得遗漏；检测关闭时为 null。"),
 });
 type ChapterAcceptanceModelOutput = z.infer<typeof chapterAcceptanceModelSchema>;

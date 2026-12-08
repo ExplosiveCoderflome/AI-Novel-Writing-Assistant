@@ -117,6 +117,14 @@ const candidate = {
     "open_run launchInput must always carry a concrete chapter count (#199)",
   );
 
+  // Run creation checks the carryover identity while holding the novel lock.
+  await prisma.novel.create({ data: { id: "stale-opening", title: "待启动小说", directorVersion: "v2" } });
+  await assert.rejects(services.http.commandService.execute({
+    type: "open_run", novelId: "stale-opening", driver: "assisted", stepIdsInScope: null, idempotencyKey: "stale-opening",
+    launchInput: { ...contract.launchInput, openingCarryoverContractHash: "outdated" },
+  }), (error) => error.statusCode === 409 && error.details?.uiMessage?.key === "directorNext:bookOpeningCarryoverChanged");
+  assert.deepEqual(await services.http.runRepository.listRunIds({ novelId: "stale-opening", limit: 1 }), []);
+
   await prisma.$disconnect();
 })().catch(async (error) => {
   console.error(error);

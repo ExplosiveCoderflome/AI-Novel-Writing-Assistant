@@ -1,3 +1,4 @@
+import { formatCreativeCarryoverForChapterPlanning } from "@ai-novel/shared/types/creativeCarryoverContract";
 import { createContextBlock } from "../../../core/contextBudget";
 import type { PromptContextBlock } from "../../../core/promptTypes";
 import {
@@ -25,6 +26,26 @@ import {
   type VolumeStrategyCritiquePromptInput,
   type VolumeStrategyPromptInput,
 } from "./shared";
+
+function chapterCarryoverBlock(
+  novel: VolumeChapterListPromptInput["novel"],
+  from: number,
+  to = from,
+): PromptContextBlock | null {
+  const contract = novel.creativeCarryoverContract;
+  const content = contract ? formatCreativeCarryoverForChapterPlanning(
+    contract, from, [novel.title, ...novel.characters.map((character) => character.name)], to,
+  ) : "";
+  return content ? createContextBlock({
+    id: "adaptation_carryover",
+    group: "adaptation_carryover",
+    priority: 95,
+    reuseScope: "request",
+    required: true,
+    allowSummary: false,
+    content,
+  }) : null;
+}
 
 function guidanceBlock(guidance?: string): PromptContextBlock | null {
   if (!guidance?.trim()) {
@@ -204,6 +225,9 @@ export function buildVolumeBeatSheetContextBlocks(input: VolumeBeatSheetPromptIn
 }
 
 export function buildVolumeChapterListContextBlocks(input: VolumeChapterListPromptInput): PromptContextBlock[] {
+  const offset = input.chapterOrderOffset ?? 0;
+  const firstOrder = input.chapterSlots?.[0]?.chapterOrder ?? input.targetChapterStartOrder + offset;
+  const lastOrder = input.chapterSlots?.at(-1)?.chapterOrder ?? input.targetChapterEndOrder + offset;
   return [
     createContextBlock({
       id: "book_contract",
@@ -211,8 +235,9 @@ export function buildVolumeChapterListContextBlocks(input: VolumeChapterListProm
       reuseScope: "book",
       priority: 100,
       required: true,
-      content: `Novel contract:\n${buildCommonNovelContext(input.novel)}`,
+      content: `Novel contract:\n${buildCommonNovelContext(input.novel, "chapter")}`,
     }),
+    chapterCarryoverBlock(input.novel, firstOrder, lastOrder),
     createContextBlock({
       id: "macro_constraints",
       group: "macro_constraints",
@@ -303,8 +328,9 @@ export function buildVolumeChapterDetailContextBlocks(input: VolumeChapterDetail
       reuseScope: "book",
       priority: 100,
       required: true,
-      content: `Novel contract:\n${buildCommonNovelContext(input.novel)}`,
+      content: `Novel contract:\n${buildCommonNovelContext(input.novel, "chapter")}`,
     }),
+    chapterCarryoverBlock(input.novel, input.targetChapter.chapterOrder),
     createContextBlock({
       id: "macro_constraints",
       group: "macro_constraints",

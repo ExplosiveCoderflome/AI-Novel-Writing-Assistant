@@ -1,4 +1,5 @@
 import type { ResolvedStyleContext, StyleBinding, StyleProfile, StyleRuleSet } from "@ai-novel/shared/types/styleEngine";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { AntiAiPolicyResolver } from "./AntiAiPolicyResolver";
 import { StyleCompiler } from "./StyleCompiler";
@@ -10,6 +11,7 @@ import {
   mergeRuleObjects,
 } from "./helpers";
 import { sanitizeStyleContextForGeneration } from "./styleGenerationSanitizer";
+import { REFERENCE_STYLE_BINDING_ID_PREFIX, settlePendingReferenceStyle, withoutReferenceStyleExamples } from "./bindings/referenceBindingState";
 
 const TARGET_PRIORITY: Record<StyleBinding["targetType"], number> = {
   novel: 1,
@@ -53,6 +55,12 @@ function sortMatchedBindings(bindings: StyleBinding[]): StyleBinding[] {
   });
 }
 
+function compileOnlyReferenceStyle(profile: StyleProfile): StyleProfile {
+  // The writer receives transferable rules. Persisted source evidence and samples stay in the style asset.
+  return { ...profile, sourceContent: null, analysisMarkdown: null, extractedFeatures: [],
+    languageRules: withoutReferenceStyleExamples(profile.languageRules) };
+}
+
 export class StyleBindingService {
   private readonly compiler = new StyleCompiler();
   private readonly antiAiPolicyResolver = new AntiAiPolicyResolver();
@@ -92,7 +100,7 @@ export class StyleBindingService {
   }
 
   async createBinding(input: Pick<StyleBinding, "styleProfileId" | "targetType" | "targetId" | "priority" | "weight" | "enabled">): Promise<StyleBinding> {
-    const row = await prisma.styleBinding.create({
+    const create = (db: Pick<Prisma.TransactionClient, "styleBinding">) => db.styleBinding.create({
       data: input,
       include: {
         styleProfile: {
@@ -104,6 +112,11 @@ export class StyleBindingService {
         },
       },
     });
+    const row = input.targetType === "novel" ? await prisma.$transaction(async (tx) => {
+      await settlePendingReferenceStyle(tx, input.targetId);
+      await tx.styleBinding.deleteMany({ where: { id: `${REFERENCE_STYLE_BINDING_ID_PREFIX}${input.targetId}` } });
+      return create(tx);
+    }) : await create(prisma);
 
     return {
       id: row.id,
@@ -120,23 +133,30 @@ export class StyleBindingService {
   }
 
   async deleteBinding(id: string): Promise<void> {
-    await prisma.styleBinding.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      const binding = await tx.styleBinding.findUnique({ where: { id }, select: { targetType: true, targetId: true } });
+      if (binding?.targetType === "novel") await settlePendingReferenceStyle(tx, binding.targetId);
+      await tx.styleBinding.delete({ where: { id } });
+    });
   }
 
   /** Opening replay may fill a missing choice, but must preserve bindings edited on the book. */
-  async ensureNovelDefault(novelId: string, selectedProfileId?: string | null): Promise<void> {
+  async ensureNovelDefault(novelId: string, selectedProfileId?: string | null, automaticReferenceTx?: Prisma.TransactionClient): Promise<void> {
     const styleProfileId = selectedProfileId?.trim();
     if (!styleProfileId) return;
-    await prisma.$transaction(async tx => {
+    const bind = async (tx: Prisma.TransactionClient) => {
+      if (!automaticReferenceTx) await settlePendingReferenceStyle(tx, novelId);
       const existing = await tx.styleBinding.findFirst({ where: { targetType: "novel", targetId: novelId } });
       if (existing) return;
       const profile = await tx.styleProfile.findUnique({ where: { id: styleProfileId }, select: { status: true } });
       if (!profile || profile.status !== "active") throw new Error("请选择可用的写法档案后确认开书。");
-      const id = `novel-default:${novelId}`;
+      const id = automaticReferenceTx ? `${REFERENCE_STYLE_BINDING_ID_PREFIX}${novelId}` : `novel-default:${novelId}`;
       await tx.styleBinding.upsert({ where: { id }, update: {}, create: {
         id, styleProfileId, targetType: "novel", targetId: novelId, priority: 1, weight: 1, enabled: true,
       } });
-    });
+    };
+    if (automaticReferenceTx) await bind(automaticReferenceTx);
+    else await prisma.$transaction(bind);
   }
 
   async resolveForGeneration(input: {
@@ -175,7 +195,9 @@ export class StyleBindingService {
       priority: row.priority,
       weight: row.weight,
       enabled: row.enabled,
-      styleProfile: mapStyleProfileRow(row.styleProfile),
+      styleProfile: row.id.startsWith(REFERENCE_STYLE_BINDING_ID_PREFIX)
+        ? compileOnlyReferenceStyle(mapStyleProfileRow(row.styleProfile))
+        : mapStyleProfileRow(row.styleProfile),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     }));
