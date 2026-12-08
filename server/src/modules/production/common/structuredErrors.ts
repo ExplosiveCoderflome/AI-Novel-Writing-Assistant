@@ -13,21 +13,33 @@
  * production module keeps its dependency direction. The category values are the
  * same ones the rest of the codebase already matches on directly.
  */
-const RETRYABLE_STRUCTURED_OUTPUT_CATEGORIES = new Set([
+const UNUSABLE_STRUCTURED_RESPONSE_CATEGORIES = new Set([
   "malformed_json",
   "schema_mismatch",
   "incomplete_json",
-  "thinking_pollution",
-  "unsupported_native_json",
   "empty_response",
-  "reasoning_budget_exhausted",
   "output_budget_exhausted",
 ]);
 
+const RETRYABLE_STRUCTURED_OUTPUT_CATEGORIES = new Set([
+  ...UNUSABLE_STRUCTURED_RESPONSE_CATEGORIES,
+  "thinking_pollution",
+  "unsupported_native_json",
+  "reasoning_budget_exhausted",
+]);
+
+function hasOutputErrorCategory(error: unknown, categories: ReadonlySet<string>): boolean {
+  return typeof error === "object" && error !== null && "category" in error
+    && typeof error.category === "string" && categories.has(error.category);
+}
+
 export function isRetryableModelOutputError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const category = (error as { category?: unknown }).category;
-  return typeof category === "string" && RETRYABLE_STRUCTURED_OUTPUT_CATEGORIES.has(category);
+  return hasOutputErrorCategory(error, RETRYABLE_STRUCTURED_OUTPUT_CATEGORIES);
+}
+
+export function isUnusableStructuredModelResponse(error: unknown): boolean {
+  return error instanceof Error && error.name === "StructuredOutputError"
+    && hasOutputErrorCategory(error, UNUSABLE_STRUCTURED_RESPONSE_CATEGORIES);
 }
 
 /**

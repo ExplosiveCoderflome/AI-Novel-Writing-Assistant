@@ -412,6 +412,7 @@ test("deleteNovel removes novel tasks in every status and their archive markers 
     },
     outlineBookBinding: { deleteMany: async query => { calls.push(["deleteOutlineBindings", query]); } },
     outlineProject: { updateMany: async query => { calls.push(["clearOutlineSource", query]); } },
+    appSetting: { deleteMany: async query => { calls.push(["deleteReferenceBindingState", query]); } },
     novel: {
       delete: async (query) => {
         calls.push(["deleteNovel", query]);
@@ -465,6 +466,7 @@ test("deleteNovel removes novel tasks in every status and their archive markers 
         where: { novelId: "novel_1" },
         select: { id: true },
       }],
+      ["deleteReferenceBindingState", { where: { key: "novel.reference-style-binding:novel_1" } }],
       ["deleteArchiveMarkers", {
         where: {
           OR: [
@@ -524,6 +526,9 @@ test("unfinished short stories delete with Restrict dependents and non-failed wo
         INSERT INTO TaskCenterArchive(id, taskKind, taskId) VALUES ('archive', 'novel_workflow', 'workflow');
       `);
       db.prepare("UPDATE NovelWorkflowTask SET status = ? WHERE id = 'workflow'").run(status);
+      const insertSetting = db.prepare("INSERT INTO AppSetting (key, value, updatedAt) VALUES (?, '{}', CURRENT_TIMESTAMP)");
+      insertSetting.run("novel.reference-style-binding:story");
+      insertSetting.run("novel.reference-style-binding:other");
       // The old failed-task pre-cleanup cascades intent versions while the plan
       // still references them. Deleting the novel directly can use another cascade order.
       assert.throws(() => db.prepare("DELETE FROM NovelWorkflowTask WHERE id = 'workflow'").run(), /FOREIGN KEY constraint failed/);
@@ -549,6 +554,7 @@ test("unfinished short stories delete with Restrict dependents and non-failed wo
         } },
         outlineBookBinding: byNovel("OutlineBookBinding"),
         outlineProject: { updateMany: async ({ where, data }) => db.prepare("UPDATE OutlineProject SET boundNovelId = ? WHERE boundNovelId = ?").run(data.boundNovelId, where.boundNovelId) },
+        appSetting: { deleteMany: async ({ where }) => db.prepare("DELETE FROM AppSetting WHERE key = ?").run(where.key) },
         novel: { delete: async ({ where }) => db.prepare("DELETE FROM Novel WHERE id = ?").run(where.id) },
       };
       transaction.novelWorkflowTask.findMany = async query => db.prepare("SELECT id FROM NovelWorkflowTask WHERE novelId = ?").all(query.where.novelId);
@@ -567,6 +573,8 @@ test("unfinished short stories delete with Restrict dependents and non-failed wo
           assert.equal(db.prepare(`SELECT count(*) AS count FROM "${table}"`).get().count, 0, table);
         }
         assert.deepEqual(db.prepare("SELECT id FROM Novel").all(), [{ id: "other" }]);
+        assert.deepEqual(db.prepare("SELECT key FROM AppSetting WHERE key LIKE 'novel.reference-style-binding:%' ORDER BY key").all(),
+          [{ key: "novel.reference-style-binding:other" }]);
       } finally {
         prisma.$transaction = originalTransaction;
         ragServices.ragIndexService.enqueueDelete = originalEnqueueDelete;

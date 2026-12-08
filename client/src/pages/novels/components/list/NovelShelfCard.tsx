@@ -6,6 +6,7 @@ import type { ImageTaskStatus } from "@ai-novel/shared/types/image";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { resolveImageAssetUrl } from "@/api/images";
+import { getNovelWorkflowAttention } from "@/api/novel/shared";
 import { getDirectorWorkspaceHref, getNovelWorkspaceHref } from "@/lib/novelRoutes";
 import { getNovelWorkflowTask, isShortStoryCompleted, type NovelListItem } from "./novelListViewModel";
 
@@ -124,10 +125,11 @@ function getPrimaryAction(novel: NovelListItem): { label: string; href: string }
   }
   const task = novel.latestAutoDirectorTask;
   const workspaceHref = getNovelWorkspaceHref(novel);
-  if (task?.status === "failed" || task?.status === "cancelled" || task?.pendingManualRecovery) {
+  const attention = getNovelWorkflowAttention(task);
+  if (task?.status === "failed" || task?.status === "cancelled" || attention === "recovery") {
     return { label: uiI18n.t("presentation.resumeWriting", { ns: "novelList" }), href: workspaceHref };
   }
-  if (task?.status === "waiting_approval") {
+  if (attention === "confirmation") {
     return { label: uiI18n.t("presentation.continue", { ns: "novelList" }), href: workspaceHref };
   }
   return { label: task ? uiI18n.t("presentation.continueWriting", { ns: "novelList" }) : uiI18n.t("presentation.editWork", { ns: "novelList" }), href: workspaceHref };
@@ -142,13 +144,14 @@ function getContinueStatusBadge(novel: NovelListItem): { label: string; classNam
   if (isShortStoryCompleted(novel)) return null;
   const task = getNovelWorkflowTask(novel);
   if (!task) return null;
-  if (task.status === "failed" || task.status === "cancelled" || task.pendingManualRecovery) {
+  const attention = getNovelWorkflowAttention(task);
+  if (task.status === "failed" || task.status === "cancelled" || attention === "recovery") {
     return {
       label: uiI18n.t("recoveryNeeded", { ns: "novelList" }),
       className: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
     };
   }
-  if (task.status === "waiting_approval") {
+  if (attention === "confirmation") {
     return {
       label: uiI18n.t("presentation.awaitingConfirmation", { ns: "novelList" }),
       className: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
@@ -338,7 +341,7 @@ export function NovelShelfCard(props: {
   const { novel } = props;
   const directorHref = getDirectorWorkspaceHref(novel);
   const action = getPrimaryAction(novel);
-  const progress = getProgress(novel);
+  const progress = directorHref ? 0 : getProgress(novel);
   const chapterLabel = getChapterCountLabel(novel);
   const coverStatus = novel.coverGeneration?.status && novel.coverGeneration.status !== "succeeded"
     ? novel.coverGeneration.status
@@ -465,7 +468,7 @@ export function NovelContinueCard(props: {
   const statusBadge = getContinueStatusBadge(novel);
   const task = getNovelWorkflowTask(novel);
   const isAttention = !isShortStoryCompleted(novel)
-    && (task?.status === "failed" || task?.status === "waiting_approval" || Boolean(task?.pendingManualRecovery));
+    && (task?.status === "failed" || Boolean(getNovelWorkflowAttention(task)));
   const coverUrl = novel.primaryCover?.url
     ? resolveImageAssetUrl(novel.primaryCover.url)
     : null;

@@ -266,6 +266,21 @@ export async function submitDirectorCommand(command: DirectorCommand): Promise<A
   return data;
 }
 
+export function pauseActiveDirectorRun(view: DashboardView | null | undefined) {
+  if (!view?.runId || (view.mode !== "running" && view.mode !== "queued")) {
+    throw createUiMessageError({
+      key: "directorNext:bookEditNoActiveRunToPause",
+      fallback: "当前没有正在运行的自动创作任务。",
+    });
+  }
+  return submitDirectorCommand({
+    type: "pause",
+    runId: view.runId,
+    expectedVersion: view.sourceTrace.controlVersion,
+    idempotencyKey: createDirectorCommandKey(),
+  });
+}
+
 export async function cancelDirectorRunById(runId: string): Promise<ApiResponse<{ runId: string; controlVersion: number }>> {
   const detail = await getDirectorRunDetail(runId);
   const expectedVersion = detail.data?.view.sourceTrace.controlVersion;
