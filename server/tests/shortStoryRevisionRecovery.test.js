@@ -316,11 +316,12 @@ test('downstream rewriting uses per-segment candidates and resumes without touch
   await assert.rejects(first.production.run(f.task.id), /downstream interruption/);
   assert.deepEqual((await contents(f.novel.id)).map(s=>s.content), ['原文1','原文2','原文3']);
   assert.deepEqual(first.calls.filter(c=>c.asset==='shortStorySegmentWritePrompt').map(c=>c.order), [2,3]);
+  assert.equal(await prisma.shortStoryRevisionCandidate.count({where: {jobId: preview.intentVersionId}}), 1, 'an interruption must retain the finished candidate');
   const resumed = harness(input => output(input, 'rewrite_downstream'));
   await resumed.studio.retryProduction(f.novel.id);await resumed.production.run(f.task.id);
   assert.deepEqual(resumed.calls.filter(c=>c.asset==='shortStorySegmentWritePrompt').map(c=>c.order), [3]);
   assert.deepEqual((await contents(f.novel.id)).map(s=>s.content), ['原文1','新正文2','新正文3']);
-  assert.equal(resumed.calls.find(c=>c.asset==='shortStorySegmentWritePrompt').input.revisionInstruction,'修改线索揭晓');
+  assert.equal(resumed.calls.find(c=>c.asset==='shortStorySegmentWritePrompt').input.revisionInstruction,'从第二段开始按字数精简');
 });
 
 test('revision publishes usable prose with measured length debt when bounded correction cannot meet the target', async () => {
@@ -634,12 +635,42 @@ test("an unchanged patch cannot be reported as a completed revision", async () =
   const f = await fixture();
   const h = harness((input) => input.asset.id === "shortStoryPatchRepairPrompt"
     ? { patches: [{ segmentOrder: 2, content: "原文2" }], residualQualityDebt: [] } : output(input));
-  const preview = await h.studio.previewRevision(f.novel.id, "调整第二段");
+  const preview = await h.studio.previewRevision(f.novel.id, "结尾加一顿热乎晚饭，但保留最后的选择");
   await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
   await assert.rejects(h.production.run(f.task.id), /修改结果与原文相同/);
   assert.equal((await prisma.novelWorkflowTask.findUnique({ where: { id: f.task.id } })).status, "failed");
   assert.equal((await contents(f.novel.id))[1].version, 1);
-  assert.equal((await h.studio.getProjection(f.novel.id)).production.recoveryAction, "preview_revision");
+  assert.equal((await h.studio.getProjection(f.novel.id)).production.recoveryAction, "retry_revision");
+  assert.equal(await prisma.shortStoryRevisionCandidate.count({where: {jobId: preview.intentVersionId}}), 0);
+  const task = await prisma.novelWorkflowTask.findUnique({where: {id: f.task.id}});
+  assert.equal(task.progress, 0.35);
+  assert.equal(h.calls.find(call => call.asset === "shortStoryPatchRepairPrompt").input.revisionInstruction, "结尾加一顿热乎晚饭，但保留最后的选择");
+  const resumed = harness(output);
+  await resumed.studio.retryProduction(f.novel.id);
+  await resumed.production.run(f.task.id);
+  assert.equal(resumed.calls.filter(call => call.asset === "shortStoryPatchRepairPrompt").length, 1);
+  assert.equal((await contents(f.novel.id))[1].content, "修订正文2");
+  assert.equal((await resumed.studio.getProjection(f.novel.id)).production.status, "succeeded");
+});
+
+test("a mixed patch only versions changed prose and undo preserves the untouched segment", async () => {
+  const f = await fixture();
+  const h = harness(input => {
+    if (input.asset.id === "shortStoryRevisionImpactPrompt") return {...output(input), affectedSegmentOrders: [2, 3]};
+    if (input.asset.id === "shortStoryPatchRepairPrompt") return {patches: [
+      {segmentOrder: 2, content: "原文2"}, {segmentOrder: 3, content: "最后一段的新结尾"},
+    ], residualQualityDebt: []};
+    return output(input);
+  });
+  const preview = await h.studio.previewRevision(f.novel.id, "调整结尾");
+  await h.studio.applyRevision(f.novel.id, preview.intentVersionId);
+  await h.production.run(f.task.id);
+  assert.deepEqual((await contents(f.novel.id)).map(segment => segment.version), [1, 1, 2]);
+  assert.equal((await contents(f.novel.id))[1].humanSnapshotJson, null);
+  assert.ok((await h.studio.getProjection(f.novel.id)).undoableRevision);
+  await h.studio.undoRevision(f.novel.id, preview.intentVersionId);
+  assert.deepEqual((await contents(f.novel.id)).map(segment => segment.version), [1, 1, 3]);
+  assert.deepEqual((await contents(f.novel.id)).map(segment => segment.content), ["原文1", "原文2", "原文3"]);
 });
 
 test("a preview from an earlier checkpoint cannot confirm a replacement checkpoint", async () => {
@@ -748,11 +779,15 @@ test("confirmed reference contract reaches planning, writing, auditing, repairs 
   const h = harness((input) => input.asset.id === "shortStoryFullAuditPrompt"
     ? { decision: "patchable", summary: "调整线索", issues: [{ code: "clue", description: "调整线索", affectedSegmentOrders: [1] }] }
     : creationOutput(input));
-  const task = await h.creation.interpret(referenceInput(f));
+  const input = referenceInput(f); input.reference.closenessMode = "same_genre_skeleton";
+  const task = await h.creation.interpret(input);
+  assert.equal(task.referenceSelection.closenessMode, "same_genre_skeleton");
+  assert.equal(h.calls.find(call => call.asset === "shortStoryReferenceExtractPrompt").input.closenessMode, "same_genre_skeleton");
   const confirmation = await h.creation.confirm(task.taskId, confirmInput(task.taskId));
   await h.production.run(task.taskId);
   let projection = await h.studio.getProjection(confirmation.novelId);
   assert.equal(projection.reference.analysisId, f.analysis.id);
+  assert.equal(projection.reference.closenessMode, "same_genre_skeleton");
   const snapshot = (await prisma.novel.findUnique({ where: { id: confirmation.novelId } })).shortStoryReferenceJson;
   const preview = await h.studio.previewRevision(confirmation.novelId, "调整第二处线索");
   await h.studio.applyRevision(confirmation.novelId, preview.intentVersionId);
@@ -762,7 +797,10 @@ test("confirmed reference contract reaches planning, writing, auditing, repairs 
   for (const asset of expected) {
     const calls = h.calls.filter((call) => call.asset === asset);
     assert.ok(calls.length, asset);
-    for (const call of calls) assert.equal(call.input.reference?.goal, "借鉴线索回收和快节奏", asset);
+    for (const call of calls) {
+      assert.equal(call.input.reference?.goal, "借鉴线索回收和快节奏", asset);
+      assert.equal(call.input.reference?.closenessMode, "same_genre_skeleton", asset);
+    }
   }
   assert.equal((await prisma.novel.findUnique({ where: { id: confirmation.novelId } })).shortStoryReferenceJson, snapshot);
 });
@@ -779,10 +817,13 @@ test("reference updates invalidate unconfirmed directions instead of silently ch
 test("confirmed sources remain immutable after analysis changes and deletion, including restart and replan", async () => {
   const f = await referenceFixture();
   const first = harness(creationOutput);
-  const task = await first.creation.interpret(referenceInput(f));
+  const input = referenceInput(f); input.reference.closenessMode = "structure_only";
+  const task = await first.creation.interpret(input);
   const result = await first.creation.confirm(task.taskId, confirmInput(task.taskId));
   await first.production.run(task.taskId);
   const saved = (await prisma.novel.findUnique({ where: { id: result.novelId } })).shortStoryReferenceJson;
+  assert.equal(JSON.parse(saved).closenessMode, "structure_only");
+  assert.equal(JSON.parse(saved).selection.closenessMode, "structure_only");
   await prisma.bookAnalysisSection.update({ where: { analysisId_sectionKey: { analysisId: f.analysis.id, sectionKey: "style_technique" } },
     data: { aiContent: "新的不同写法" } });
   const next = harness((input) => {
@@ -801,7 +842,10 @@ test("confirmed sources remain immutable after analysis changes and deletion, in
   await next.studio.applyRevision(result.novelId, preview.intentVersionId);
   await next.production.run(task.taskId);
   assert.equal((await prisma.novel.findUnique({ where: { id: result.novelId } })).shortStoryReferenceJson, saved);
-  for (const call of next.calls) assert.equal(call.input.reference?.goal, "借鉴线索回收和快节奏");
+  for (const call of next.calls) {
+    assert.equal(call.input.reference?.goal, "借鉴线索回收和快节奏");
+    assert.equal(call.input.reference?.closenessMode, "structure_only");
+  }
   await first.creation.confirm(task.taskId, confirmInput(task.taskId)); // repeated confirmation returns the same novel, even when source is disabled.
   assert.equal(await prisma.creationStudioConfirmation.count({ where: { workflowTaskId: task.taskId } }), 1);
 });
@@ -859,9 +903,10 @@ test("HTTP validates reference selection and preserves its binding through confi
   const base = "http://127.0.0.1:" + server.address().port;
   const post = (route, body) => fetch(base + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   try {
-    const input = referenceInput(f);
+    const input = referenceInput(f); input.reference.closenessMode = "structure_only";
     assert.equal((await post("/interpret", { ...input, reference: { ...input.reference, goal: " " } })).status, 400);
     assert.equal((await post("/interpret", { ...input, reference: { ...input.reference, sectionKeys: ["unknown"] } })).status, 400);
+    assert.equal((await post("/interpret", { ...input, reference: { ...input.reference, closenessMode: "unknown" } })).status, 400);
     const invalid = await post("/interpret", { ...input, reference: { ...input.reference, documentId: "another-document" } });
     assert.equal(invalid.status, 201);
     assert.equal((await invalid.json()).data.status, "failed");
@@ -870,11 +915,14 @@ test("HTTP validates reference selection and preserves its binding through confi
     assert.equal(created.status, 201);
     const task = (await created.json()).data;
     assert.equal(task.reference.analysisId, f.analysis.id);
+    assert.equal(task.reference.closenessMode, "structure_only");
+    assert.equal(task.referenceSelection.closenessMode, "structure_only");
     const confirmed = await post("/" + task.taskId + "/confirm", confirmInput(task.taskId));
     assert.equal(confirmed.status, 200);
     const result = (await confirmed.json()).data;
     const novel = await prisma.novel.findUnique({ where: { id: result.novelId } });
     assert.equal(JSON.parse(novel.shortStoryReferenceJson).analysisId, f.analysis.id);
+    assert.equal(JSON.parse(novel.shortStoryReferenceJson).closenessMode, "structure_only");
   } finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
 });
 

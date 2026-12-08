@@ -56,6 +56,17 @@ export function getNovelWorkflowTask(novel: NovelListItem): NovelAutoDirectorTas
     : novel.latestAutoDirectorTask ?? null;
 }
 
+export function isShortStoryCompleted(novel: NovelListItem): boolean {
+  return novel.narrativeForm === "short_story" && novel.bookProgress?.shortStoryCompleted === true;
+}
+
+export function isNovelInContinueSection(novel: NovelListItem): boolean {
+  if (isShortStoryCompleted(novel)) return false;
+  const task = getNovelWorkflowTask(novel);
+  return task?.status === "running" || task?.status === "queued" || task?.status === "waiting_approval"
+    || task?.status === "failed" || Boolean(task?.pendingManualRecovery);
+}
+
 export function filterNovelList(input: {
   novels: NovelListItem[];
   status: StatusFilter;

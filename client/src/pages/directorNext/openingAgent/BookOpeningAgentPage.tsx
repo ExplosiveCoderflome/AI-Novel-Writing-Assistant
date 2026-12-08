@@ -50,9 +50,36 @@ function randomId(prefix: string): string {
 }
 
 export default function BookOpeningAgentPage() {
-  const [searchParams] = useSearchParams();
+  useUiTranslation("directorNext");
+  const [searchParams, setSearchParams] = useSearchParams();
   const [fallbackSessionId] = useState(() => randomId("open"));
-  const sessionId = searchParams.get("sessionId")?.trim() || fallbackSessionId;
+  const sessionIdFromUrl = searchParams.get("sessionId")?.trim() || "";
+  const shouldRestore = !sessionIdFromUrl && !searchParams.get("referenceBookAnalysisId")?.trim();
+  const sessionsQuery = useQuery({
+    queryKey: ["director-book-opening-sessions"],
+    queryFn: async () => {
+      const response = await listBookOpeningSessions();
+      if (!response.success || !response.data) throw new Error(response.error);
+      return response.data;
+    },
+    enabled: shouldRestore,
+    staleTime: 15_000,
+  });
+  const sessionId = sessionIdFromUrl
+    || (shouldRestore ? sessionsQuery.data?.find(session => !session.launchedNovelId)?.sessionId : undefined)
+    || fallbackSessionId;
+  const restoring = shouldRestore && sessionsQuery.isPending;
+  useEffect(() => {
+    if (sessionIdFromUrl || restoring) return;
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (!next.get("sessionId")?.trim()) next.set("sessionId", sessionId);
+      return next;
+    }, { replace: true });
+  }, [sessionIdFromUrl, sessionId, restoring, setSearchParams]);
+  if (restoring) {
+    return <div role="status" className="p-6 text-sm text-muted-foreground">{uiI18n.t("bookOpeningRestoringSession", { ns: "directorNext" })}</div>;
+  }
   return <BookOpeningSession key={sessionId} sessionId={sessionId} />;
 }
 
@@ -63,7 +90,6 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
   const { requireCreationSetup } = useCreationSetup();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const sessionIdFromUrl = searchParams.get("sessionId")?.trim() || "";
   const refAnalysisIdFromUrl = searchParams.get("referenceBookAnalysisId")?.trim() || "";
   const refClosenessFromUrl = searchParams.get("closeness") === "structure_only"
     ? "structure_only"
@@ -177,9 +203,6 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
 
   const sendMutation = useMutation({
     mutationFn: async (requestText: string) => {
-      if (!sessionIdFromUrl) {
-        setSearchParams({ sessionId }, { replace: true });
-      }
       const response = await sendBookOpeningMessage(sessionId, {
         requestId: randomId("turn"),
         requestText,
@@ -537,7 +560,9 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
                   <span>{uiI18n.t("bookOpeningReasoningToggle", { ns: "directorNext" })}</span>
                 </button>
                 <span className="text-[11px] text-muted-foreground">
-                  {uiI18n.t("bookOpeningComposerHint", { ns: "directorNext" })}
+                  {uiI18n.t(state?.readyToLaunch
+                    ? visibleBrief?.narrativeForm === "short_story" ? "bookOpeningShortStoryHint" : "bookOpeningComposerHint"
+                    : "bookOpeningComposerDraftHint", { ns: "directorNext" })}
                 </span>
               </div>
 
@@ -588,6 +613,9 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
 
         <BookOpeningBriefPanel
           brief={visibleBrief}
+          hasConversation={turns.length > 0}
+          otherSession={sessions.find(session => session.sessionId !== sessionId && session.readyToLaunch && !session.launchedNovelId)}
+          authorNotes={turns.slice(-6).map(turn => turn.requestText).join("\n")}
           readyToLaunch={Boolean(state?.readyToLaunch)}
           missingNotes={state?.missingNotes ?? []}
           launchedNovelId={state?.launchedNovelId ?? null}

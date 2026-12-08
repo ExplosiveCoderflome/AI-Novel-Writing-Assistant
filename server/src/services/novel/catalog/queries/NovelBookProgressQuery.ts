@@ -27,9 +27,20 @@ export async function readNovelBookProgress(books: Book[]): Promise<Map<string, 
           WHERE p."novelId" = "Chapter"."novelId" AND u."chapterId" = "Chapter"."id" AND u."status" = 'active'))
     GROUP BY "novelId"`);
   const written = new Map(counts.map(row => [row.novelId, Number(row.written)]));
+  const shortStoryIds = books.filter(book => book.narrativeForm === "short_story").map(book => book.id);
+  const shortStories = shortStoryIds.length ? await prisma.shortStoryPlan.findMany({
+    where: {novelId: {in: shortStoryIds}},
+    select: {novelId: true, status: true, segments: {select: {content: true}}},
+  }) : [];
+  const shortStoryProgress = new Map(shortStories.map(plan => {
+    const writtenWords = plan.segments.reduce((total, segment) => total + (segment.content ?? "").replace(/\s/g, "").length, 0);
+    return [plan.novelId, {writtenWords, shortStoryCompleted: plan.status === "completed" && writtenWords > 0}];
+  }));
   return new Map(await Promise.all(books.map(async book => {
     const director = await readNovelBookDirector(book);
     return [book.id, {writtenChapters: written.get(book.id) ?? 0,
+      ...(book.narrativeForm === "short_story"
+        ? shortStoryProgress.get(book.id) ?? {writtenWords: 0, shortStoryCompleted: false} : {}),
       targetChapters: book.estimatedChapterCount && book.estimatedChapterCount > 0 ? book.estimatedChapterCount : null,
       director: director ? {runId: director.runId, status: director.status} : null}] as const;
   })));

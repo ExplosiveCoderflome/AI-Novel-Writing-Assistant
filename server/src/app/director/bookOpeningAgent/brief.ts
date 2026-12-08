@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
+import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT } from "@ai-novel/shared/types/novelDirector";
 import {
   bookOpeningBriefSchema,
   bookOpeningTurnPayloadSchema,
@@ -21,7 +22,7 @@ export interface OpeningCatalogSnapshot {
 }
 
 export function createEmptyOpeningBrief(writingLanguage: WritingLanguage = "zh-CN"): BookOpeningBrief {
-  return bookOpeningBriefSchema.parse({ writingLanguage });
+  return bookOpeningBriefSchema.parse({ writingLanguage, narrativeForm: "long_novel" });
 }
 
 export async function loadOpeningCatalog(db: PrismaClient): Promise<OpeningCatalogSnapshot> {
@@ -82,6 +83,7 @@ export function renderCurrentBriefText(
       : "尚未形成开书方案草稿。请结合本轮作者想法先整理出初版方案。";
   }
   const lines = [
+    `${isEn ? "Story Form" : "作品形态"}: ${brief.narrativeForm ?? "long_novel"}`,
     `${isEn ? "Working Title" : "暂定书名"}: ${brief.workingTitle || (isEn ? "(TBD)" : "待定")}`,
     brief.alternateTitles.length > 0
       ? `${isEn ? "Alternate Titles" : "备选书名"}: ${brief.alternateTitles.join(" / ")}`
@@ -97,7 +99,7 @@ export function renderCurrentBriefText(
     brief.endingDirection ? `${isEn ? "Ending Direction" : "结局方向"}: ${brief.endingDirection}` : null,
     brief.targetAudience ? `${isEn ? "Target Audience" : "目标读者"}: ${brief.targetAudience}` : null,
     brief.toneKeywords.length > 0 ? `${isEn ? "Tone Keywords" : "气质标签"}: ${brief.toneKeywords.join("、")}` : null,
-    `${isEn ? "Estimated Chapters" : "预计章节数"}: ${brief.estimatedChapterCount}`,
+    brief.narrativeForm !== "short_story" ? `${isEn ? "Estimated Chapters" : "预计章节数"}: ${brief.estimatedChapterCount}` : null,
     brief.genreName ? `${isEn ? "Genre" : "题材"}: ${brief.genreName}${brief.genreId ? ` (${brief.genreId})` : ""}` : null,
     brief.primaryStoryModeName
       ? `${isEn ? "Story Mode" : "推进模式"}: ${brief.primaryStoryModeName}${brief.primaryStoryModeId ? ` (${brief.primaryStoryModeId})` : ""}`
@@ -195,11 +197,14 @@ export function mergeBookOpeningBrief(
   const toneKeywords = nextTones.length > 0 ? nextTones : base.toneKeywords;
 
   const rawChapters = patch.estimatedChapterCount;
-  const estimatedChapterCount = typeof rawChapters === "number" && Number.isFinite(rawChapters)
-    ? Math.max(10, Math.min(500, Math.round(rawChapters)))
-    : base.estimatedChapterCount;
+  const narrativeForm = patch.narrativeForm ?? base.narrativeForm ?? "long_novel";
+  const estimatedChapterCount = narrativeForm === "short_story" ? null
+    : typeof rawChapters === "number" && Number.isFinite(rawChapters)
+      ? Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, Math.min(500, Math.round(rawChapters)))
+      : base.estimatedChapterCount ?? 80;
 
   return bookOpeningBriefSchema.parse({
+    narrativeForm,
     workingTitle,
     alternateTitles,
     logline: pickStr(patch.logline, base.logline),
@@ -210,7 +215,7 @@ export function mergeBookOpeningBrief(
     endingDirection: pickStr(patch.endingDirection, base.endingDirection),
     hookStrategy: pickStr(patch.hookStrategy, base.hookStrategy),
     progressionLoop: pickStr(patch.progressionLoop, base.progressionLoop),
-    first30ChapterPromise: pickStr(patch.first30ChapterPromise, base.first30ChapterPromise),
+    first30ChapterPromise: narrativeForm === "short_story" ? "" : pickStr(patch.first30ChapterPromise, base.first30ChapterPromise),
     targetAudience: pickStr(patch.targetAudience, base.targetAudience),
     toneKeywords,
     estimatedChapterCount,
@@ -246,7 +251,13 @@ export function isOpeningBriefLaunchable(brief: BookOpeningBrief | null): boolea
 export function parseOpeningTurnPayload(raw: string | null | undefined): BookOpeningTurnPayload | null {
   if (!raw?.trim()) return null;
   try {
-    const parsed = bookOpeningTurnPayloadSchema.safeParse(JSON.parse(raw));
+    const payload = JSON.parse(raw);
+    // Old saved briefs could contain 10/11 chapters; retain their history under the unified minimum.
+    const chapters = payload?.brief?.estimatedChapterCount;
+    if (typeof chapters === "number" && chapters >= 10 && chapters < DIRECTOR_MIN_TARGET_CHAPTER_COUNT) {
+      payload.brief.estimatedChapterCount = DIRECTOR_MIN_TARGET_CHAPTER_COUNT;
+    }
+    const parsed = bookOpeningTurnPayloadSchema.safeParse(payload);
     return parsed.success ? parsed.data : null;
   } catch {
     return null;

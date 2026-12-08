@@ -14,6 +14,7 @@ export function referenceContract(snapshot: ShortStoryReferenceSnapshot | null):
   if (!snapshot) return undefined;
   return {
     sourceTitle: snapshot.sourceTitle, goal: snapshot.goal, structureLessons: snapshot.structureLessons,
+    ...(snapshot.closenessMode ? {closenessMode: snapshot.closenessMode} : {}),
     pacingLessons: snapshot.pacingLessons, styleLessons: snapshot.styleLessons, endingLessons: snapshot.endingLessons,
     endingEvidence: snapshot.endingEvidence, originalityConstraints: snapshot.originalityConstraints,
   };
@@ -78,13 +79,14 @@ export class ShortStoryReferenceService {
     }
     const result = await runStructuredPrompt({
       asset: shortStoryReferenceExtractPrompt,
-      promptInput: { idea, goal, conclusions: source.conclusions },
+      promptInput: { idea, goal, closenessMode: selection.closenessMode, conclusions: source.conclusions },
       options: { taskId, writingLanguage, stage: "creation_intent", itemKey: "reference_extract", entrypoint: "creation_studio",
         temperature: 0.3, maxTokens: 5000 },
     });
     const current = await this.source(selection);
     if (current.revision !== source.revision) throw new AppError("参考结论在读取期间发生变化，请重新生成方向。", 409);
     return { ...result.output, schemaVersion: 1, mode: "adaptation", sourceTitle: source.analysis.document.title,
+      ...(selection.closenessMode ? {closenessMode: selection.closenessMode} : {}),
       goal, originalIdea: idea, analysisId: source.analysis.id, documentId: source.analysis.documentId,
       documentVersionId: source.analysis.documentVersionId, documentVersionNumber: source.analysis.documentVersion.versionNumber,
       analysisRevision: source.revision, selection: { ...selection, goal }, selectedConclusions: source.conclusions };

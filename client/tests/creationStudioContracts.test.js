@@ -5,6 +5,7 @@ import vm from "node:vm";
 import { QueryClient } from "@tanstack/react-query";
 import { i18n as uiI18n } from "../src/i18n/index.ts";
 import { BOOK_ANALYSIS_PRESETS, BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
+import { creativeCarryoverClosenessModeSchema } from "@ai-novel/shared/types/creativeCarryoverContract";
 import { isReadableBookAnalysisSection } from "../src/pages/bookAnalysis/bookAnalysisWorkspaceViewModel.ts";
 
 const routerSource = fs.readFileSync(new URL("../src/router/index.tsx", import.meta.url), "utf8");
@@ -155,4 +156,37 @@ test("a failed same-task retry invalidates the existing task query", async () =>
   });
   await onError(new Error("network unavailable"));
   assert.deepEqual(Array.from(invalidatedKey), ["creation-studio", "task-1"]);
+});
+
+test("short-story creation and regeneration send the selected or restored reference closeness", () => {
+  const start = createSource.indexOf("  const requestedCloseness =");
+  const end = createSource.indexOf("\n  const requestedDocumentId", start);
+  assert.ok(start >= 0 && end > start);
+  const resolve = (mode, saved) => vm.runInNewContext(createSource.slice(start, end) + "\nreferenceClosenessMode;", {
+    searchParams: new URLSearchParams(mode ? {referenceClosenessMode: mode} : {}),
+    task: saved ? {referenceSelection: {closenessMode: saved}} : null,
+    creativeCarryoverClosenessModeSchema,
+  });
+  const mutationStart = createSource.indexOf("const interpretMutation");
+  const callbackStart = createSource.indexOf("mutationFn: ", mutationStart) + "mutationFn: ".length;
+  const callbackEnd = createSource.indexOf("    onSuccess:", callbackStart);
+  const callback = createSource.slice(callbackStart, callbackEnd).trim().replace(/,$/, "").replace(/ as const/g, "");
+  for (const expected of ["structure_only", "same_genre_skeleton"]) {
+    assert.equal(resolve(expected), expected);
+    assert.equal(resolve(undefined, expected), expected, "saved tasks retain the choice after URL parameters are cleared");
+    assert.equal(resolve("unknown", expected), expected, "an invalid query value cannot replace the saved choice");
+    for (const taskId of ["", "saved-task"]) {
+      let request;
+      const run = vm.runInNewContext(`(${callback})`, {
+        taskId, referenceRequested: true, referenceAnalysisId: "analysis", referenceDocumentId: "document",
+        referenceSections: ["plot_structure"], referenceGoal: "学习参考写法", referenceClosenessMode: resolve(expected),
+        writingLanguage: "zh-CN", targetWordCount: 3000, initialPlatformPreference: "ai_recommend",
+        shortStoryEntry: true, longNovelEntry: false, narrativeForm: "short_story", idea: "新故事",
+        interpretCreationIdea: input => {request = input;}, regenerateCreationDirections: (_id, input) => {request = input;},
+      });
+      run();
+      assert.equal(request.reference.closenessMode, expected);
+    }
+  }
+  assert.equal(resolve(undefined), undefined, "legacy references keep their existing unspecified mode");
 });

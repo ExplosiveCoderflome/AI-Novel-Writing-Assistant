@@ -229,7 +229,7 @@ export class BookOpeningAgentService {
         const catalogText = renderOpeningCatalogText(catalog, writingLanguage);
         const currentBriefText = renderCurrentBriefText(previousBrief ? referenceBrief : null, writingLanguage);
 
-        const rawOutput = await agentReplyLive.during(input.requestId, progressLabel, true, itemKey =>
+        await agentReplyLive.during(input.requestId, progressLabel, true, itemKey =>
           runWithLlmUsageTracking({ stage: "book_opening_agent" }, async () => {
             const streamed = await streamStructuredPrompt({
               asset: bookOpeningAgentPrompt,
@@ -256,34 +256,30 @@ export class BookOpeningAgentService {
               // Drain stream so llmLiveBroker emits live reply/reasoning deltas.
             }
             const result = await streamed.complete;
-            return result.output;
+            const rawOutput = result.output;
+            const mergedBrief = mergeBookOpeningBrief(
+              referenceBrief,
+              rawOutput.brief,
+              catalog,
+              writingLanguage,
+              referenceBinding,
+            );
+            const payload: BookOpeningTurnPayload = {
+              brief: mergedBrief,
+              quickReplies: rawOutput.quickReplies,
+              readyToLaunch: rawOutput.readyToLaunch && isOpeningBriefLaunchable(mergedBrief),
+              missingNotes: rawOutput.missingNotes,
+            };
+
+            // The terminal SSE frame must follow the commit: it tells clients to read this brief.
+            await this.db.$transaction(async tx => {
+              await AgentConversationStore.complete(
+                tx, scopeKey, input.requestId, input.requestId,
+                rawOutput.replyText, JSON.stringify(payload),
+              );
+            });
           }),
         );
-
-        const mergedBrief = mergeBookOpeningBrief(
-          referenceBrief,
-          rawOutput.brief,
-          catalog,
-          writingLanguage,
-          referenceBinding,
-        );
-        const payload: BookOpeningTurnPayload = {
-          brief: mergedBrief,
-          quickReplies: rawOutput.quickReplies,
-          readyToLaunch: rawOutput.readyToLaunch && isOpeningBriefLaunchable(mergedBrief),
-          missingNotes: rawOutput.missingNotes,
-        };
-
-        await this.db.$transaction(async tx => {
-          await AgentConversationStore.complete(
-            tx,
-            scopeKey,
-            input.requestId,
-            input.requestId,
-            rawOutput.replyText,
-            JSON.stringify(payload),
-          );
-        });
       },
       error => (error instanceof AppError ? error.message : "本轮开书构思未完成，可以用这句话再试一次。"),
     );

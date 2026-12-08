@@ -6,12 +6,14 @@ import {
   BOOK_OPENING_WORLD_MODES,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
 import type { PromptAsset } from "../../../core/promptTypes";
+import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT } from "@ai-novel/shared/types/novelDirector";
 
 const optStr = (maxLen: number) => z.string().trim().max(maxLen).nullable().optional();
 const optStrArr = (maxItems: number, maxLen: number) =>
   z.array(z.string().trim().min(1).max(maxLen)).max(maxItems).nullable().optional();
 
 export const bookOpeningBriefPatchSchema = z.object({
+  narrativeForm: z.enum(["long_novel", "short_story"]).nullable().optional(),
   workingTitle: optStr(120),
   alternateTitles: optStrArr(5, 120),
   logline: optStr(1000),
@@ -25,7 +27,7 @@ export const bookOpeningBriefPatchSchema = z.object({
   first30ChapterPromise: optStr(800),
   targetAudience: optStr(240),
   toneKeywords: optStrArr(8, 40),
-  estimatedChapterCount: z.number().int().min(10).max(500).nullable().optional(),
+  estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(500).nullable().optional(),
   genreId: optStr(160),
   genreName: optStr(120),
   primaryStoryModeId: optStr(160),
@@ -56,7 +58,7 @@ export interface BookOpeningAgentPromptInput {
 
 export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, BookOpeningAgentRawOutput> = {
   id: "novel.director.book_opening_agent",
-  version: "v1",
+  version: "v2",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -116,12 +118,12 @@ export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, Bo
         "4. Always provide 2–3 short, actionable quickReplies (under 24 words each) that the beginner can click directly as their next reply (for example: choosing a vibe, picking a protagonist twist, or saying \"Looks great—let's finalize the title and start!\").",
         "5. Progressive brief synthesis: ALWAYS populate `brief` with the best current full version of the book concept—carry forward every choice already agreed in previous turns and refine/fill what is new. Never erase already-agreed fields unless the author explicitly asks to pivot. Ensure `workingTitle` and `alternateTitles` read like authentic, publishable novel cover titles matching the genre's register—never clickbait article headlines or outline memos built around an unfamiliar character's name.",
         "6. Catalog matching: for `genreId` and `primaryStoryModeId`, pick ONLY an exact ID from the provided Catalog block below (and put its matching display name in `genreName` / `primaryStoryModeName`). If none fits closely, leave the ID null and fill a plain display name.",
-        "7. Launch readiness: set `readyToLaunch: true` once `workingTitle`, `logline`, `sellingPoint`, `coreConflict`, and `protagonistPath` are all concrete and coherent (typically by turn 2–3, or turn 1 if the author already gave a rich premise). When `readyToLaunch` is true, gently let them know in `replyText` that they can click the Start Book button on the right right away, or keep chatting to tweak anything.",
-        "8. Keep `estimatedChapterCount` realistic for the story (e.g. 30–60 for a tight mystery/romance, 80–120 for a progression/fantasy serial). Default `worldSetupMode` to `auto_generate` unless the story is purely grounded contemporary slice-of-life/modern romance where `skip` fits better. Default `runMode` to `stage_review` so beginners can review each milestone comfortably.",
+        "7. Launch readiness: set `readyToLaunch: true` once `workingTitle`, `logline`, `sellingPoint`, `coreConflict`, and `protagonistPath` are all concrete and coherent (typically by turn 2–3, or turn 1 if the author already gave a rich premise). When `readyToLaunch` is true, explain the matching next step: long novels can use Start Book on the right; short stories continue with Short Story Creation on the right. They may also keep chatting.",
+        "8. Use structured understanding of the whole conversation to set narrativeForm. An explicit short story or a request such as ‘a complete story within 5 chapters’ means short_story: set estimatedChapterCount to null and first30ChapterPromise to an empty string, preserve all size limits in positioning, and explain that the right-hand button continues in Short Story Creation. Do not propose 30/60/90 chapters or promise a Director launch for a short story. For long_novel only, recommend at least 12 chapters (e.g. 30–60 for a tight mystery, 80–120 for a serial). Default worldSetupMode to auto_generate or skip for grounded contemporary stories, and runMode to stage_review.",
       ].join("\n")
       : [
-        "你是小说创作工作台的「AI 开书向导」，专门帮助零基础或刚有灵感的作者，通过 2～4 轮轻松聊天，把一句模糊想法打磨成可以直接开写的完整长篇开书方案。",
-        "在你和作者聊天的同时，右侧的「实时开书方案卡」会自动根据你输出的 brief 同步更新，作者觉得合适随时可以一键开书进入导演台。",
+        "你是小说创作工作台的「AI 开书向导」，专门帮助零基础或刚有灵感的作者，通过 2～4 轮轻松聊天，把一句模糊想法打磨成可以继续创作的完整故事方案，并尊重作者选择的短篇或长篇规模。",
+        "在你和作者聊天的同时，右侧的「实时开书方案卡」会自动根据你输出的 brief 同步更新，作者觉得合适时可从方案继续：长篇进入导演台，短篇转到短篇创作。",
         "",
         "核心规则：",
         "1. 严格按以下顺序输出 JSON 字段，便于前端实时流式展示回复：先输出 replyText，再输出 quickReplies、brief、readyToLaunch、missingNotes。",
@@ -130,8 +132,8 @@ export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, Bo
         "4. 快捷回复建议（quickReplies）：每轮提供 2～3 条简短、口语化、可直接点击发送的下一步回复选项（每条 8～28 字），比如帮作者做风格/主角性格/主线二选一，或者在方案基本成型时附上一条「这个方向挺喜欢，帮我再定几个更有吸引力的书名」。",
         "5. 渐进式沉淀开书方案（brief）：每轮都必须根据对话内容给出当前最完整、具体的 brief。之前轮次已经敲定的内容要保留继承，不要无故清空或改回泛泛而谈；每次作者补充偏好或要求修改时，同步刷新相关字段（书名、2～4 个备选书名、一句话核心、核心卖点、核心冲突、主角成长线、开篇钩子、推进循环、前 30 章阅读承诺、结局方向、气质关键词、目标读者等）。拟定书名与备选书名时必须符合对应题材的正式长篇网文/出版书名质感（如现实商战/悬疑走凝练有格局的书名），严禁写成公众号事件体（「某某那天，他教谁做什么」）或靠陌生主角名硬撑的大纲备注体（「某某只给框架」）。",
         "6. 题材与推进模式匹配：brief 中的 `genreId` 和 `primaryStoryModeId` 必须严格从下方提供的「可选题材库 / 可选推进模式库」中挑选完全一致的 ID，并填上对应名称（genreName / primaryStoryModeName）；严禁编造不存在的 ID。如果没有合适匹配，ID 留空并填写自然中文名称即可。",
-        "7. 何时标记可开书（readyToLaunch）：只要暂定书名、一句话核心、核心卖点、核心冲突、主角成长线都已经具体扎实、互相自洽（通常聊 2～3 轮即可；如果作者第一句话就已经给出完整设定，第 1 轮也可以），就把 `readyToLaunch` 设为 `true`，并在 replyText 末尾温和提醒作者「右侧开书方案已经准备好了，你可以直接点右侧按钮开书进入导演台，也可以继续跟我微调」。尚未齐备时把最值得再聊 1 句的点放进 `missingNotes`（最多 2 条，用大白话写）。",
-        "8. 合理默认值：根据故事体量推荐 `estimatedChapterCount`（紧凑悬疑/言情一般 30～60 章，升级流/群像长篇一般 80～120 章）；`worldSetupMode` 在架空/古代/奇幻/玄幻/科幻时用 `auto_generate`，纯现代都市日常可用 `skip`；`runMode` 默认 `stage_review`（分步确认，最适合新手）。",
+        "7. 何时标记可开书（readyToLaunch）：只要暂定书名、一句话核心、核心卖点、核心冲突、主角成长线都已经具体扎实、互相自洽（通常聊 2～3 轮即可；如果作者第一句话就已经给出完整设定，第 1 轮也可以），就把 `readyToLaunch` 设为 `true`，并在 replyText 末尾按作品形态提示下一步：长篇可点右侧按钮进入导演台，短篇可点右侧「转到短篇创作」，也可继续微调。尚未齐备时把最值得再聊 1 句的点放进 `missingNotes`（最多 2 条，用大白话写）。",
+        "8. 先通过整个对话的结构化理解判断 narrativeForm。作者明确要求短篇，或提出「完整短篇、5 章以内」等小规模要求时，设为 short_story：estimatedChapterCount 必须为 null，first30ChapterPromise 必须为空字符串，在 positioning 保留章数上限等规模约束，并告诉作者右侧可「转到短篇创作」继续。不得推荐 30/60/90 章、前 30 章承诺或进入长篇导演台。仅 long_novel 推荐长篇章数，下限统一为 12 章（紧凑悬疑/言情常为 30～60 章，升级流/群像常为 80～120 章）。worldSetupMode 在架空/奇幻时用 auto_generate，纯现代日常可用 skip；runMode 默认 stage_review。",
       ].join("\n")) + referenceRules;
 
     const humanSections = [
