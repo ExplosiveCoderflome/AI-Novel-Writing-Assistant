@@ -2207,7 +2207,6 @@ export const XzWeb = () => {
           <h2 className="xz-wh">一书之内，皆有牵连</h2>
           <div className="xz-wp">世界规则、势力、地点和冲突张力，角色关系与章节状态，章节任务、场景卡与伏笔，都保存在同一本书里，为后续每一章提供资料。把鼠标移到墨点上，看它牵着哪些线。</div>
         </div>
-        <StarMap3D theme="paper" nodes={NODES} edges={EDGES} cx={300} cy={215} ratio="600 / 440" label="世界、角色与章节的关系图" hover={hover} setHover={setHover}>
         <svg className="xz-svg" viewBox="0 0 600 440" role="img" aria-label="世界、角色与章节的关系图">
           <defs>
             <filter id="xzRough"><feTurbulence type="fractalNoise" baseFrequency=".06" numOctaves="2" seed="3" /><feDisplacementMap in="SourceGraphic" scale="7" /></filter>
@@ -2217,7 +2216,7 @@ export const XzWeb = () => {
             <path key={i} d={curve(P[a], P[b])} pathLength="1" className={"xz-ln" + (on(a, b) ? " on" : "")} style={{ strokeWidth: i < 3 ? 3.2 : 1.3, opacity: hover && !on(a, b) ? 0.12 : i < 3 ? 0.8 : 0.4, animationDelay: i * 0.12 + "s" }} />
           ))}
           {NODES.map((n) => (
-            <g key={n.id} className={"xz-nd" + (n.main ? " main" : "")} style={{ opacity: near(n.id) ? 1 : 0.25 }} onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)}>
+            <g key={n.id} className={"xz-nd" + (n.main ? " main" : "")} style={{ opacity: near(n.id) ? 1 : 0.25 }} onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)} onClick={() => setHover(hover === n.id ? null : n.id)}>
               {n.main && <circle className="xz-halo" cx={n.x} cy={n.y} r={n.r + 12} fill="rgba(28,26,23,.08)" style={{ transformOrigin: `${n.x}px ${n.y}px` }} />}
               <circle cx={n.x} cy={n.y} r={n.main ? n.r : n.r + 6} fill="transparent" />
               <circle cx={n.x} cy={n.y} r={n.r} fill={hover === n.id ? "#b4382a" : "url(#xzInkG)"} filter="url(#xzRough)" />
@@ -2225,7 +2224,6 @@ export const XzWeb = () => {
             </g>
           ))}
         </svg>
-        </StarMap3D>
       </div>
     </div>
   );
