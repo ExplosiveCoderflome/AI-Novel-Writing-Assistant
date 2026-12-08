@@ -1407,6 +1407,239 @@ export const StarMap3D = ({ theme, nodes, edges, cx, cy, ratio, label, hover, se
   );
 };
 
+export const StarMap2D = ({ theme, nodes, edges, w, h, label, className }) => {
+  const paper = theme === "paper";
+  const T = paper
+    ? { edge: "#1c1a17", edgeOn: "#b4382a", ew: [3.2, 1.3], eo: [0.8, 0.4], bend: 0.18, dot: "#1c1a17", dotOn: "#b4382a", text: "#1c1a17", inner: "#faf6ec", halo: "rgba(28,26,23,.08)", ring: "#b4382a", bg: "#f3ede1", fs: 14, fm: 17, fw: 800, ls: ".08em" }
+    : { edge: "#86efac", edgeOn: "#4ade80", ew: [1.4, 1], eo: [0.45, 0.22], bend: 0.1, dot: "#16A34A", dotOn: "#bbf7d0", text: "#e7f5ec", inner: "#e7f5ec", halo: "rgba(34,197,94,.14)", ring: "#bbf7d0", bg: "#05080a", fs: 13, fm: 15, fw: 700, ls: "normal" };
+  const gid = "sm2g-" + theme;
+  const fid = "sm2f-" + theme;
+  const adj = {};
+  edges.forEach(([a, b]) => { (adj[a] = adj[a] || {})[b] = 1; (adj[b] = adj[b] || {})[a] = 1; });
+  const base = Object.fromEntries(nodes.map((n) => [n.id, n]));
+  const names = Object.fromEntries(nodes.map((n) => [n.id, n.l]));
+  const rnd = (i, k) => { const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); };
+  const drift = nodes.map((n, i) => ({
+    ax: (n.id === "book" ? 2 : n.main ? 4 : 7) * (0.7 + rnd(i, 1) * 0.6),
+    ay: (n.id === "book" ? 2 : n.main ? 4 : 7) * (0.7 + rnd(i, 2) * 0.6),
+    fx: 0.35 + rnd(i, 3) * 0.35,
+    fy: 0.3 + rnd(i, 4) * 0.35,
+    px: rnd(i, 5) * 6.28,
+    py: rnd(i, 6) * 6.28,
+  }));
+  const stars = paper ? [] : Array.from({ length: 28 }, (_, i) => ({ x: rnd(i, 7) * w, y: rnd(i, 8) * h, r: 0.6 + rnd(i, 9) * 1.1, d: rnd(i, 10) * 4 }));
+  const curve = (a, b) => {
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    return "M" + a.x.toFixed(1) + " " + a.y.toFixed(1) + " Q" + (mx - dy * T.bend).toFixed(1) + " " + (my + dx * T.bend).toFixed(1) + " " + b.x.toFixed(1) + " " + b.y.toFixed(1);
+  };
+  const svgRef = useRef(null);
+  const starRef = useRef(null);
+  const nodeRefs = useRef({});
+  const edgeRefs = useRef([]);
+  const pulseRefs = useRef([]);
+  const [hover, setHover] = useState(null);
+  const [shown, setShown] = useState(false);
+  const hoverRef = useRef(null);
+  useEffect(() => { hoverRef.current = hover; }, [hover]);
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const reduce = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    let inView = false;
+    let raf = 0;
+    const io = "IntersectionObserver" in window
+      ? new IntersectionObserver((es) => { inView = es[0].isIntersecting; if (inView) setShown(true); }, { threshold: 0.15 })
+      : null;
+    if (io) io.observe(svg); else { inView = true; setShown(true); }
+    if (reduce) return () => { if (io) io.disconnect(); };
+    const ptr = { x: 0, y: 0, tx: 0, ty: 0 };
+    const pull = {};
+    nodes.forEach((n) => { pull[n.id] = 0; });
+    let lastHp = null;
+    const cur = {};
+    const onMove = (e) => {
+      const r = svg.getBoundingClientRect();
+      ptr.tx = (e.clientX - r.left) / r.width - 0.5;
+      ptr.ty = (e.clientY - r.top) / r.height - 0.5;
+    };
+    const onLeave = () => { ptr.tx = 0; ptr.ty = 0; };
+    svg.addEventListener("pointermove", onMove);
+    svg.addEventListener("pointerleave", onLeave);
+    const t0 = performance.now();
+    const tick = (now) => {
+      raf = requestAnimationFrame(tick);
+      if (!inView || document.hidden) return;
+      const t = (now - t0) / 1000;
+      ptr.x += (ptr.tx - ptr.x) * 0.05;
+      ptr.y += (ptr.ty - ptr.y) * 0.05;
+      const hv = hoverRef.current;
+      if (hv) lastHp = base[hv];
+      nodes.forEach((n, i) => {
+        const d = drift[i];
+        const nb = !!(hv && hv !== n.id && adj[hv] && adj[hv][n.id]);
+        pull[n.id] += ((nb ? 1 : 0) - pull[n.id]) * 0.07;
+        const depth = n.id === "book" ? 4 : n.main ? 9 : 18;
+        let x = n.x + Math.sin(t * d.fx + d.px) * d.ax + ptr.x * depth;
+        let y = n.y + Math.cos(t * d.fy + d.py) * d.ay + ptr.y * depth;
+        if (lastHp && pull[n.id] > 0.002) {
+          x += (lastHp.x - n.x) * 0.09 * pull[n.id];
+          y += (lastHp.y - n.y) * 0.09 * pull[n.id];
+        }
+        cur[n.id] = { x, y };
+        const el = nodeRefs.current[n.id];
+        if (el) el.setAttribute("transform", "translate(" + (x - n.x).toFixed(2) + " " + (y - n.y).toFixed(2) + ")");
+      });
+      edges.forEach(([a, b], i) => {
+        const d = curve(cur[a], cur[b]);
+        const el = edgeRefs.current[i];
+        if (el) el.setAttribute("d", d);
+        const pl = pulseRefs.current[i];
+        if (pl) pl.setAttribute("d", d);
+      });
+      if (starRef.current) starRef.current.setAttribute("transform", "translate(" + (-ptr.x * 10).toFixed(2) + " " + (-ptr.y * 10).toFixed(2) + ")");
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (io) io.disconnect();
+      svg.removeEventListener("pointermove", onMove);
+      svg.removeEventListener("pointerleave", onLeave);
+    };
+  }, []);
+
+  const lit = (a, b) => !!hover && (a === hover || b === hover);
+  const near = (id) => !hover || id === hover || !!(adj[hover] && adj[hover][id]);
+  const onKey = (id) => (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setHover(hover === id ? null : id); }
+    if (e.key === "Escape") setHover(null);
+  };
+  const sr = hover && names[hover] ? names[hover] + "，连着：" + Object.keys(adj[hover] || {}).map((k) => names[k]).join("、") : "";
+
+  return (
+    <div className={"sm2 " + (className || "") + (shown ? " in" : "")} style={{ "--sm2-ring": T.ring, "--sm2-bg": T.bg }}>
+      <style>{`
+        .sm2{position:relative;width:100%;min-width:0}
+        .sm2 svg{display:block;width:100%;height:auto;overflow:visible;-webkit-tap-highlight-color:transparent}
+        .sm2-e{fill:none;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;transition:stroke .45s ease,stroke-width .45s ease,opacity .45s ease}
+        .sm2.in .sm2-e{animation:sm2Draw 1.6s cubic-bezier(.65,0,.35,1) forwards}
+        .sm2-pulse{fill:none;stroke:#bbf7d0;stroke-width:2.2;stroke-linecap:round;stroke-dasharray:3 97;opacity:0;transition:opacity .45s ease}
+        .sm2.in .sm2-pulse{opacity:.85;animation:sm2Flow 3.6s linear infinite}
+        .sm2.in.hv .sm2-pulse{opacity:.15}
+        .sm2-nd{cursor:pointer;outline:none;transition:opacity .45s ease}
+        .sm2-pop{transform-box:fill-box;transform-origin:center;transform:scale(0);opacity:0;transition:transform .8s cubic-bezier(.34,1.56,.64,1),opacity .5s ease}
+        .sm2.in .sm2-pop{transform:scale(1);opacity:1}
+        .sm2-dot{transform-box:fill-box;transform-origin:center;transition:transform .45s cubic-bezier(.34,1.56,.64,1),fill .35s ease,stroke .35s ease}
+        .sm2-nd.on .sm2-dot{transform:scale(1.16)}
+        .sm2-nd:focus-visible .sm2-dot{stroke:var(--sm2-ring);stroke-width:3}
+        .sm2-halo{transform-box:fill-box;transform-origin:center;animation:sm2Breathe 4.5s ease-in-out infinite}
+        .sm2-lb{text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:var(--sm2-bg);stroke-width:4px;stroke-linejoin:round;transition:fill .35s ease}
+        .sm2-lb.inner{stroke:none}
+        .sm2-star{animation:sm2Twinkle 3.8s ease-in-out infinite}
+        .sm2-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+        @keyframes sm2Draw{to{stroke-dashoffset:0}}
+        @keyframes sm2Flow{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+        @keyframes sm2Breathe{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.18);opacity:.45}}
+        @keyframes sm2Twinkle{0%,100%{opacity:.15}50%{opacity:.75}}
+        @media (prefers-reduced-motion: reduce){
+          .sm2 *{animation:none!important}
+          .sm2-e{stroke-dashoffset:0}
+          .sm2-pop{transform:none;opacity:1;transition:none}
+          .sm2-pulse{display:none}
+        }
+      `}</style>
+      <svg ref={svgRef} viewBox={"0 0 " + w + " " + h} role="group" aria-label={label} className={hover ? "hv" : ""}>
+        <defs>
+          {paper ? (
+            <>
+              <filter id={fid}><feTurbulence type="fractalNoise" baseFrequency=".06" numOctaves="2" seed="3" /><feDisplacementMap in="SourceGraphic" scale="6" /></filter>
+              <radialGradient id={gid} cx="38%" cy="35%"><stop offset="0%" stopColor="#4a4540" /><stop offset="70%" stopColor="#1c1a17" /><stop offset="100%" stopColor="#1c1a17" stopOpacity=".75" /></radialGradient>
+            </>
+          ) : (
+            <radialGradient id={gid} cx="38%" cy="35%"><stop offset="0%" stopColor="#86efac" /><stop offset="55%" stopColor="#22c55e" /><stop offset="100%" stopColor="#14532d" /></radialGradient>
+          )}
+        </defs>
+        <rect x="0" y="0" width={w} height={h} fill="transparent" onClick={() => setHover(null)} />
+        {!paper && (
+          <g ref={starRef} aria-hidden="true">
+            {stars.map((s, i) => (
+              <circle key={i} className="sm2-star" cx={s.x} cy={s.y} r={s.r} fill="#86efac" style={{ animationDelay: -s.d + "s" }} />
+            ))}
+          </g>
+        )}
+        <g aria-hidden="true">
+          {edges.map(([a, b], i) => {
+            const on = lit(a, b);
+            const k = i < 3 ? 0 : 1;
+            return (
+              <path
+                key={i}
+                ref={(el) => { edgeRefs.current[i] = el; }}
+                className="sm2-e"
+                d={curve(base[a], base[b])}
+                pathLength="1"
+                style={{ stroke: on ? T.edgeOn : T.edge, strokeWidth: on ? T.ew[k] * 1.5 : T.ew[k], opacity: on ? 1 : hover ? 0.08 : T.eo[k], animationDelay: 0.15 + i * 0.07 + "s" }}
+              />
+            );
+          })}
+          {!paper && edges.slice(0, 3).map(([a, b], i) => (
+            <path key={"p" + i} ref={(el) => { pulseRefs.current[i] = el; }} className="sm2-pulse" d={curve(base[a], base[b])} pathLength="100" style={{ animationDelay: -i * 1.2 + "s" }} />
+          ))}
+        </g>
+        {nodes.map((n, i) => {
+          const on = hover === n.id;
+          const inner = paper && n.main;
+          const others = Object.keys(adj[n.id] || {}).map((k) => names[k]).join("、");
+          return (
+            <g
+              key={n.id}
+              ref={(el) => { nodeRefs.current[n.id] = el; }}
+              className={"sm2-nd" + (on ? " on" : "")}
+              style={{ opacity: near(n.id) ? 1 : 0.22 }}
+              tabIndex={0}
+              role="button"
+              aria-label={n.l + "，连着：" + others}
+              onMouseEnter={() => setHover(n.id)}
+              onMouseLeave={() => setHover(null)}
+              onFocus={() => setHover(n.id)}
+              onBlur={() => setHover(null)}
+              onClick={() => setHover(n.id)}
+              onKeyDown={onKey(n.id)}
+            >
+              <g className="sm2-pop" style={{ transitionDelay: (n.main ? 0.1 : 0.5) + i * 0.05 + "s" }}>
+                {(n.main || !paper) && <circle className="sm2-halo" cx={n.x} cy={n.y} r={n.r + (paper ? 12 : 10)} fill={T.halo} style={{ animationDelay: -i * 0.6 + "s" }} />}
+                <circle cx={n.x} cy={n.y} r={n.r + 10} fill="transparent" />
+                <circle
+                  className="sm2-dot"
+                  cx={n.x}
+                  cy={n.y}
+                  r={n.r}
+                  fill={paper ? (on ? T.dotOn : "url(#" + gid + ")") : n.main ? "url(#" + gid + ")" : T.dot}
+                  stroke={paper ? "none" : on ? T.dotOn : "rgba(187,247,208,.4)"}
+                  strokeWidth={paper ? 0 : on ? 2.5 : 1}
+                  filter={paper ? "url(#" + fid + ")" : undefined}
+                />
+                <text
+                  className={"sm2-lb" + (inner ? " inner" : "")}
+                  x={n.x}
+                  y={inner ? n.y + 6 : n.y + n.r + (paper ? 19 : 20)}
+                  style={{ fill: inner ? T.inner : on && !paper ? T.dotOn : on ? T.edgeOn : T.text, fontSize: n.main ? T.fm : T.fs, fontWeight: n.main ? T.fw : 400, letterSpacing: T.ls }}
+                >
+                  {n.l}
+                </text>
+              </g>
+            </g>
+          );
+        })}
+      </svg>
+      <div className="sm2-sr" aria-live="polite">{sr}</div>
+    </div>
+  );
+};
+
 export const BnStarMap = () => {
   const NODES = [
     { id: "book", x: 300, y: 210, r: 26, l: "本书", main: true },
