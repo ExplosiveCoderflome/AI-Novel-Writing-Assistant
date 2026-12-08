@@ -324,7 +324,9 @@ test("assembler only reads planning artifacts prepared before context assembly",
       delete oldSnapshot.adaptationCarryoverGuidance;
       assert.equal(getBlock(oldSnapshot, "full"), undefined);
 
-      const json = JSON.stringify(buildAdaptationCarryover());
+      const contract = buildAdaptationCarryover();
+      contract.adaptationFocus.forbiddenSourceProperNouns = ["测试小说", "寒鸦岛"];
+      const json = JSON.stringify(contract);
       for (const [writingMode, contractJson, expectBlock] of [
         ["original", json, true], ["continuation", json, false], ["original", "{", false],
       ]) {
@@ -334,6 +336,7 @@ test("assembler only reads planning artifacts prepared before context assembly",
         const writeContext = result.contextPackage.chapterWriteContext;
         const block = getBlock(writeContext, "full");
         assert.equal(Boolean(block), expectBlock);
+        assert.deepEqual(result.contextPackage.adaptationForbiddenSourceProperNouns, expectBlock ? ["寒鸦岛"] : undefined);
         assert.deepEqual(writeContext.continuationConstraints, []);
         const resolved = await resolvePromptContextBlocksForAsset({
           asset: chapterWriterPrompt,
@@ -347,6 +350,8 @@ test("assembler only reads planning artifacts prepared before context assembly",
           assert.equal(block.priority, 74);
           assert.equal(block.allowSummary, false);
           assert.match(block.content, /盘点时发现粮票异常/);
+          assert.match(block.content, /特别避开：寒鸦岛/);
+          assert.doesNotMatch(block.content, /测试小说/);
           assert.doesNotMatch(block.content, /承担试探的代价/);
           for (const mode of ["incremental", "review", "repair"]) {
             assert.equal(getBlock(writeContext, mode), undefined);

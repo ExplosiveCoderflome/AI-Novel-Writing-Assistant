@@ -178,9 +178,10 @@ function createPatchPlanError(
   });
   // Preserve existing configuration and model-service guidance; parser details belong in logs.
   const modelMessage = error instanceof AppError ? error.message : formatModelError(error);
-  if (modelMessage) return new ChapterPatchRepairFailedError(modelMessage, plan);
-  return new ChapterPatchRepairFailedError(
+  const failure = modelMessage ? new ChapterPatchRepairFailedError(modelMessage, plan) : new ChapterPatchRepairFailedError(
     "AI 返回的修文方案无法安全使用，保留原稿。请重试或更换模型。",
     plan, undefined, undefined, "errors:chapterPatchPlanInvalid",
   );
+  failure.cause = error;
+  return failure;
 }

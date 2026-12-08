@@ -14,6 +14,7 @@ import {StyleBindingService} from "../../services/styleEngine/StyleBindingServic
 import {assertNovelDirectorVersion} from "../../modules/novel/director-routing";
 import {normalizeDirectorTargetChapterCount} from "../../services/novel/director/runtime/novelDirectorHelpers";
 import {novelReferenceService} from "../../services/novel/NovelReferenceService";
+import { referenceStyleBindingService } from "../../services/novel/director/reference";
 
 /** New-book handoff is an entry adapter; it creates no legacy director task. */
 export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourceTaskId: string, source: "creation_studio" | "original_opening" = "creation_studio") {
@@ -50,6 +51,14 @@ export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourc
       creativeCarryoverContractSchemaVersion:adoptedCarryover ? CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION : null});
   if (!existing?.directorVersion) await prisma.novel.update({where: {id: novel.id}, data: {directorVersion: "v2"}});
   await new StyleBindingService().ensureNovelDefault(novel.id, input.styleProfileId);
+  const bookAnalysisId = existing ? existing.referenceBookAnalysisId : input.referenceBookAnalysisId;
+  if (bookAnalysisId && !input.styleProfileId && novel.writingMode !== "continuation") {
+    await referenceStyleBindingService.scheduleOrBindForNovel({
+      novelId: novel.id, referenceBookAnalysisId: bookAnalysisId, writingMode: novel.writingMode,
+      closenessMode: adoptedCarryover ? resolveCreativeCarryoverCloseness(adoptedCarryover) : input.referenceClosenessMode,
+      provider, model,
+    });
+  }
   if (confirmation && !confirmation.novelId) await prisma.creationStudioConfirmation.update({where:{workflowTaskId:sourceTaskId},data:{novelId:novel.id}});
   const end = input.autoExecutionPlan?.endOrder ?? (input.runMode === "full_book_autopilot" ? chapterCount : undefined);
   const executionRange = source === "original_opening" && ["full_book_autopilot","auto_to_execution"].includes(input.runMode ?? "") && end

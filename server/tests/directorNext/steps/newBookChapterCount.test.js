@@ -45,6 +45,7 @@ for (const scenario of [
           buildV2OpeningReferenceBlock: async () => "",
         },
       },
+      "../../services/novel/director/reference": { referenceStyleBindingService: {} },
       "@ai-novel/shared/types/creativeCarryoverContract": require("@ai-novel/shared/types/creativeCarryoverContract"),
     });
     await launchNewDirectorBook({

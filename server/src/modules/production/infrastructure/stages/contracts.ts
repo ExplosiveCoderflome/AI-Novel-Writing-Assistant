@@ -33,7 +33,7 @@ export interface ChapterStageServices {
     content: string; styleRewriteBaseline?: StyleRewriteBaseline; failureCode?: string;
   }>;
   /** Only classify known, structured patch failures as recoverable; transport/guard failures propagate. */
-  knownRepairFailure(error: unknown): string | null;
+  knownRepairFailure(error: unknown, assessment?: ChapterAcceptanceAssessmentResult): string | null;
   /** Optional post-generation style review. Absent means the port is off, regardless of the book setting. */
   postGenerationStyleReview?: PostGenerationStyleReviewPort;
   replanScope?(assessment: ChapterAcceptanceAssessmentResult): AcceptanceVerdict["replan"];

@@ -11,6 +11,7 @@ test('V2 adapter resumes finalized assets before context assembly, generation or
     '../../styleEngine/styleGenerationSanitizer': {}, './chapterEmptyContentError': {},
     './repair/chapterRepairRuntime': {}, './repair/ChapterRepairEligibility': {}, './proseQuality': {},
     '../chapterPatchRepairService': {}, './selection/ChapterRepairCandidateSelection': {},
+    '../director/reference/AdaptationProperNounCheck': {},
     './artifactSync/ChapterArtifactSyncResult': {ChapterArtifactSyncBoundaryError: class extends Error {}},
   });
   const {ChapterPipelineRuntimeAdapter} = loadRuntimeSource('ChapterPipelineRuntimeAdapter.ts', {

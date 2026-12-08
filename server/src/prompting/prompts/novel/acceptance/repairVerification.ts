@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { ADAPTATION_SOURCE_PROPER_NOUN_LEAK, ADAPTATION_SOURCE_PROPER_NOUN_PATCH_PREFIX } from "@ai-novel/shared/types/creativeCarryoverContract";
 import type {
   ChapterAcceptanceAssessmentOutput,
   ChapterAcceptancePromptInput,
@@ -41,14 +42,14 @@ export function buildRepairReviewChecklist(input: ChapterAcceptancePromptInput) 
   if (!baseline) return null;
   return {
     contentHash: candidateContentHash(input.content),
-    issues: [...new Map(baseline.blockingIssues.map(issue => [issue.code, {
+    issues: [...new Map(baseline.blockingIssues.filter(issue => issue.code !== ADAPTATION_SOURCE_PROPER_NOUN_LEAK).map(issue => [issue.code, {
       kind: "issue" as const, key: issue.code, category: issue.category,
       requirement: issue.fixSuggestion,
     }])).values()],
     obligations: [...new Map(baseline.missingObligations.map(item => [`${item.kind}:${item.summary}`, {
       kind: "obligation" as const, key: `${item.kind}:${item.summary}`, requirement: item.summary,
     }])).values()],
-    repairDirectives: baseline.repairDirectives,
+    repairDirectives: baseline.repairDirectives?.filter(directive => !directive.instruction.startsWith(ADAPTATION_SOURCE_PROPER_NOUN_PATCH_PREFIX)),
     ...(input.styleRewriteBaseline ? { styleProtection: input.styleRewriteBaseline } : {}),
   };
 }

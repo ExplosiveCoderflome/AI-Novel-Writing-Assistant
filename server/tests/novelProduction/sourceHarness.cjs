@@ -63,8 +63,11 @@ function createPipelineHarness({
       },
     },
     "../chapterPatchRepairService": { ChapterPatchRepairFailedError: class extends Error {} },
+    "../director/reference/AdaptationProperNounCheck": require("../../dist/services/novel/director/reference/AdaptationProperNounCheck.js"),
     "./selection/ChapterRepairCandidateSelection": selectionModule,
-    "./repair/ChapterRepairEligibility": loadRuntimeSource("repair/ChapterRepairEligibility.ts", {}),
+    "./repair/ChapterRepairEligibility": loadRuntimeSource("repair/ChapterRepairEligibility.ts", {
+      "@ai-novel/shared/types/creativeCarryoverContract": require("@ai-novel/shared/types/creativeCarryoverContract"),
+    }),
     "./proseQuality": loadRuntimeSource("proseQuality/ProseQualityDetector.ts", {}),
     "./artifactSync/ChapterArtifactSyncResult": {
       ChapterArtifactSyncBoundaryError: class extends Error {

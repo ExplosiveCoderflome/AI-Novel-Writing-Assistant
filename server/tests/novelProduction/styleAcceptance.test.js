@@ -27,6 +27,7 @@ function service(result) {
     '@ai-novel/shared/types/directorIssue': require('../../../shared/dist/types/directorIssue'),
     '../../../db/prisma': { prisma: {} },
     '../director/issues/DirectorIssuePolicyService': { directorIssuePolicyService: { getNovelPolicy: async () => ({ effectivePolicy: { maxAutomaticRetries: 1, issueActions: {} } }) } },
+    '../director/reference/AdaptationProperNounCheck': require('../../dist/services/novel/director/reference/AdaptationProperNounCheck.js'),
     '../../../prompting/core/promptRunner': { runStructuredPrompt: async input => { requests.push(input); if (result instanceof Error) throw result; return { output: result }; } },
     '../../../prompting/context/promptContextResolution': { resolvePromptContextBlocksForAsset: async ({ fallbackBlocks }) => ({ blocks: fallbackBlocks }) },
     '../../../prompting/prompts/novel/chapterLayeredContext': { buildChapterReviewContextBlocks: () => [] },
@@ -43,6 +44,22 @@ function input(pkg) {
   return { novelId: 'n', chapterId: 'c', novelTitle: '书', chapterTitle: '章', chapterOrder: 1,
     content: '人物经历了风雨，终于懂得生活的真谛。', contextPackage: pkg, persist: false };
 }
+test('source proper nouns are checked locally even when style review is disabled', async () => {
+  const pkg = { ...context(false), adaptationForbiddenSourceProperNouns: ['寒鸦岛', '墨舟'],
+    characterRoster: [{ name: '本书角色', aliases: ['墨舟'] }] };
+  const h = service(output());
+  const content = '墨舟和船客在寒鸦岛会合。';
+  const result = await h.instance.assess({ ...input(pkg), content });
+  assert.equal(h.requests.length, 1);
+  assert.equal(result.styleReviewReport, null);
+  const [issue] = result.assessment.blockingIssues;
+  assert.equal(issue.code, 'adaptation_source_proper_noun_leak');
+  assert.match(issue.fixSuggestion, /寒鸦岛/);
+  assert.doesNotMatch(issue.fixSuggestion, /墨舟/);
+  assert.equal(result.assessment.repairability, 'none');
+  const rechecked = await h.instance.assess({ ...input(pkg), content: '墨舟和船客在本书码头会合。', repairReviewBaseline: result.assessment });
+  assert.deepEqual(rechecked.assessment.blockingIssues, []);
+});
 test('enabled style review reuses one acceptance call and returns a report from its voice evidence', async () => {
   const h = service(output({ status: 'repairable', blockingIssues: [{ code: 'theme_summary', category: 'voice', severity: 'high',
     layer: 'surface', canAutoRewrite: true, evidence: '终于懂得生活的真谛', fixSuggestion: '落回具体行动' }],

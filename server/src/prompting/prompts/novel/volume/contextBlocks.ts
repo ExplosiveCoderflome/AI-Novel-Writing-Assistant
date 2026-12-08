@@ -33,7 +33,9 @@ function chapterCarryoverBlock(
   to = from,
 ): PromptContextBlock | null {
   const contract = novel.creativeCarryoverContract;
-  const content = contract ? formatCreativeCarryoverForChapterPlanning(contract, from, to) : "";
+  const content = contract ? formatCreativeCarryoverForChapterPlanning(
+    contract, from, [novel.title, ...novel.characters.map((character) => character.name)], to,
+  ) : "";
   return content ? createContextBlock({
     id: "adaptation_carryover",
     group: "adaptation_carryover",

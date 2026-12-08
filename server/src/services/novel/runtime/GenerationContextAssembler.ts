@@ -2,6 +2,7 @@ import { characterAliases } from "@ai-novel/shared/characters";
 import type { GenerationContextPackage } from "@ai-novel/shared/types/chapterRuntime";
 import {
   formatCreativeCarryoverForChapterWriting,
+  getCarryoverSourceProperNouns,
   parseAdoptedAdaptationCarryoverContract,
 } from "@ai-novel/shared/types/creativeCarryoverContract";
 import { buildDirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
@@ -12,6 +13,7 @@ import { ragServices } from "../../rag";
 import { plannerService } from "../../planner/PlannerService";
 import { buildChapterRagQuery } from "../NovelReferenceService";
 import { NovelContinuationService } from "../NovelContinuationService";
+import { referenceStyleBindingService } from "../director/reference";
 import { parseJsonStringArray } from "../novelP0Utils";
 import { StyleBindingService } from "../../styleEngine/StyleBindingService";
 import { WorldContextGateway } from "../worldContext/WorldContextGateway";
@@ -136,6 +138,9 @@ export class GenerationContextAssembler {
       where: buildBlockingPendingReviewProposalWhere(novelId, chapterId),
     });
     const pendingCharacterHardFactReviewsPromise = loadPendingCharacterHardFactReviews(novelId, chapterId);
+    const referenceStyleReady = novel.writingMode !== "continuation" && novel.referenceBookAnalysisId
+      ? referenceStyleBindingService.tryBindExistingReadyProfile(novelId)
+      : Promise.resolve();
     const [
       worldContextBlock,
       pendingReviewProposalCount,
@@ -232,11 +237,11 @@ export class GenerationContextAssembler {
         take: 12,
       }).catch(() => []),
       this.continuationService.buildChapterContextPack(novelId),
-      this.styleBindingService.resolveForGeneration({
+      referenceStyleReady.then(() => this.styleBindingService.resolveForGeneration({
         novelId,
         chapterId,
         taskStyleProfileId: request.taskStyleProfileId,
-      }),
+      })),
       payoffLedgerSyncService.getPayoffLedger(novelId, {
         chapterOrder: chapter.order,
       }),
@@ -478,6 +483,14 @@ export class GenerationContextAssembler {
 
     const storyWorldSlice = worldContextBlock?.rawSlice ?? null;
     const openingHint = await this.buildOpeningConstraintHint(novelId, chapter.order);
+    const adaptationCarryover = novel.writingMode === "continuation" ? null
+      : parseAdoptedAdaptationCarryoverContract(novel.creativeCarryoverContractJson);
+    const ownedNames = adaptationCarryover
+      ? [novel.title, ...mappedCharacterRoster.flatMap(({ name, aliases }) => [name, ...aliases])]
+      : [];
+    const adaptationForbiddenSourceProperNouns = getCarryoverSourceProperNouns(
+      adaptationCarryover?.adaptationFocus?.forbiddenSourceProperNouns, ownedNames,
+    );
 
     // Phase 2 缺陷6：合并 baseContextPackage 与 contextPackage 为单一构建。
     // 先用占位值构建 chapterWriteContext，再后置填充派生字段，消除字段手抄两遍。
@@ -536,6 +549,7 @@ export class GenerationContextAssembler {
       continuation: runtimeContinuation,
       styleContext,
       postGenerationStyleReviewEnabled: novel.postGenerationStyleReviewEnabled ?? true,
+      ...(adaptationForbiddenSourceProperNouns.length > 0 ? { adaptationForbiddenSourceProperNouns } : {}),
       styleSignalPolicy: request.styleSignalPolicy,
       bookContract,
       macroConstraints,
@@ -571,9 +585,6 @@ export class GenerationContextAssembler {
       promptBudgetProfiles: getRuntimePromptBudgetProfiles(),
     };
 
-    const adaptationCarryover = novel.writingMode === "continuation" ? null
-      : parseAdoptedAdaptationCarryoverContract(novel.creativeCarryoverContractJson);
-
     // buildChapterWriteContext 仅需稳定字段，用 sharedFields + 占位派生字段构建
     const chapterWriteContext = buildChapterWriteContext({
       bookContract,
@@ -581,7 +592,7 @@ export class GenerationContextAssembler {
       macroConstraints,
       volumeWindow,
       adaptationCarryoverGuidance: adaptationCarryover
-        ? formatCreativeCarryoverForChapterWriting(adaptationCarryover, chapter.order)
+        ? formatCreativeCarryoverForChapterWriting(adaptationCarryover, chapter.order, ownedNames)
         : null,
       contextPackage: {
         ...sharedFields,

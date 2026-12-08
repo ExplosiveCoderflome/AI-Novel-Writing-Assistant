@@ -7,6 +7,7 @@ import type {
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { resolveChapterReviewRetryPolicy } from "@ai-novel/shared/types/directorIssue";
 import { directorIssuePolicyService } from "../director/issues/DirectorIssuePolicyService";
+import { addAdaptationProperNounAssessment } from "../director/reference/AdaptationProperNounCheck";
 import { prisma } from "../../../db/prisma";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { resolvePromptContextBlocksForAsset } from "../../../prompting/context/promptContextResolution";
@@ -289,11 +290,17 @@ export class ChapterAcceptanceAssessmentService {
       evidence: `第 ${finding.line} 行：${finding.excerpt}`,
       fixSuggestion: finding.fixSuggestion,
     }));
-    const normalized = normalizeAssessment({
+    const normalizedAssessment = normalizeAssessment({
       ...controlledAssessment,
       blockingIssues: [...controlledAssessment.blockingIssues, ...proseIssues],
       riskTags: [...controlledAssessment.riskTags, ...proseQuality.findings.map((finding) => finding.code)],
     }, input.content, input.targetWordCount);
+    const sourceNames = input.contextPackage.adaptationForbiddenSourceProperNouns;
+    const normalized = sourceNames?.length ? addAdaptationProperNounAssessment(normalizedAssessment, {
+      content: input.content,
+      sourceNames,
+      ownedNames: [input.novelTitle, ...input.contextPackage.characterRoster.flatMap(({ name, aliases }) => [name, ...(aliases ?? [])])],
+    }) : normalizedAssessment;
     const score = normalizeScore(normalized.score);
     const issues = normalized.blockingIssues.map((issue) => ({
       severity: issue.severity,

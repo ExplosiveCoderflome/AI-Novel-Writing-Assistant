@@ -8,11 +8,12 @@ export function createRepairStage(services: ChapterStageServices): StagePort {
     describe: run => services.describe("repair", run, stageWireData({ prepared: preparedChapter(run), content: run.artifacts.original,
       assessment: savedAssessment(run, "accept") })),
     execute: (run, invocation) => executeScoped(services, run, invocation, async call => {
+      const assessment = savedAssessment(run, "accept");
       let repaired: Awaited<ReturnType<ChapterStageServices["repair"]>>;
       try { repaired = await services.repair({ run, prepared: preparedChapter(run), content: run.artifacts.original!,
-        assessment: savedAssessment(run, "accept"), call }); }
+        assessment, call }); }
       catch (error) {
-        const failureCode = services.knownRepairFailure(error);
+        const failureCode = services.knownRepairFailure(error, assessment);
         if (!failureCode) throw error;
         return { result: { stage: "repair", outcome: "failed", failureCode } };
       }

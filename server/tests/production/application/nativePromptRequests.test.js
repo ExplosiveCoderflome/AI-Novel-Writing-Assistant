@@ -16,10 +16,11 @@ async function captureAcceptance(value,resolver){
 }
 async function capturePatch(value){
  const old=runner.runStructuredPrompt;let captured;
+ const marker=new Error('captured-before-provider');
  try{
-  runner.runStructuredPrompt=async request=>{captured=request;throw new Error('captured-before-provider')};
+  runner.runStructuredPrompt=async request=>{captured=request;throw marker};
   const {ChapterPatchRepairService}=require('../../../dist/services/novel/chapterPatchRepairService');
-  await assert.rejects(()=>new ChapterPatchRepairService().repair(value),/captured-before-provider/);return captured;
+  await assert.rejects(()=>new ChapterPatchRepairService().repair(value),error=>error.cause===marker);return captured;
  }finally{runner.runStructuredPrompt=old;}
 }
 for(const mode of ['original','candidate','style-and-custom-context'])test(`readonly acceptance request matches actual native fields: ${mode}`,async()=>{

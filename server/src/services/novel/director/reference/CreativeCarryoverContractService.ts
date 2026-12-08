@@ -8,6 +8,7 @@ import {
   OPTIONAL_SECTIONS_BY_CARRYOVER_MODE,
   REQUIRED_SECTIONS_BY_CARRYOVER_MODE,
   creativeCarryoverContractSchema,
+  getCarryoverSourceProperNouns,
   type CreativeCarryoverClosenessMode,
   type CreativeCarryoverContract,
   type CreativeCarryoverMode,
@@ -136,6 +137,7 @@ export class CreativeCarryoverContractService {
     usedSectionKeys: BookAnalysisSectionKey[];
     missingSectionTitles: string[];
     sourceVersionReadable: boolean;
+    sourceCharacterNames?: string[];
   }> {
     const analysis = await prisma.bookAnalysis.findUnique({
       where: { id: input.bookAnalysisId },
@@ -147,6 +149,9 @@ export class CreativeCarryoverContractService {
         documentVersionId: true,
         document: { select: { title: true } },
         documentVersion: { select: { id: true, versionNumber: true, content: true } },
+        ...(input.mode === "adaptation" ? {
+          characters: { where: { importance: "high" }, orderBy: { sortOrder: "asc" }, take: 20, select: { name: true } },
+        } : {}),
         sections: {
           select: {
             sectionKey: true,
@@ -189,6 +194,7 @@ export class CreativeCarryoverContractService {
       usedSectionKeys: resolveUsedSectionKeys(input.mode, sectionByKey),
       missingSectionTitles,
       sourceVersionReadable,
+      ...(analysis.characters?.length ? { sourceCharacterNames: analysis.characters.map((character) => character.name) } : {}),
     };
   }
 
@@ -247,8 +253,18 @@ export class CreativeCarryoverContractService {
       },
     });
 
+    const adaptationFocus = result.output.adaptationFocus;
+    const forbiddenSourceProperNouns = adaptationFocus && input.mode === "adaptation"
+      ? getCarryoverSourceProperNouns([
+        ...(adaptationFocus.forbiddenSourceProperNouns ?? []).slice(0, 16),
+        ...(materials.sourceCharacterNames ?? []),
+      ])
+      : [];
     const contract = creativeCarryoverContractSchema.parse({
       ...result.output,
+      ...(adaptationFocus && forbiddenSourceProperNouns.length > 0
+        ? { adaptationFocus: { ...adaptationFocus, forbiddenSourceProperNouns } }
+        : {}),
       schemaVersion: CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION,
       mode: input.mode,
       closenessMode: effectiveCloseness,

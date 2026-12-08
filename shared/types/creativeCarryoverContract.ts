@@ -2,6 +2,11 @@ import { z } from "zod";
 import type { BookAnalysisSectionKey } from "./bookAnalysis.js";
 
 export const CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION = 1 as const;
+export const ADAPTATION_SOURCE_PROPER_NOUN_LEAK = "adaptation_source_proper_noun_leak";
+export const ADAPTATION_SOURCE_PROPER_NOUN_PATCH_PREFIX = "局部替换原作专名：";
+export const carryoverSourceProperNounsSchema = z.array(z.string().trim().min(2).max(24)).max(20);
+
+const GENERIC_REFERENCE_TERMS = ["皇帝", "宗门", "系统", "客栈", "灵气", "主角", "配角", "反派", "男主", "女主"];
 
 export const creativeCarryoverModeSchema = z.enum(["continuation", "adaptation"]);
 
@@ -47,6 +52,7 @@ export const creativeCarryoverAdaptationFocusSchema = z.object({
   conversionPlan: z.string().trim().min(1).max(1500),
   targetGenreCue: z.string().trim().max(200).nullable().optional(),
   mainlineSkeleton: z.array(z.string().trim().min(1).max(400)).max(6).nullable().optional(),
+  forbiddenSourceProperNouns: carryoverSourceProperNounsSchema.optional(),
 });
 
 /** LLM structured draft before source metadata is attached. */
@@ -243,6 +249,34 @@ function formatAdaptationMechanics(contract: CreativeCarryoverContract, itemLimi
   ];
 }
 
+export function getCarryoverSourceProperNouns(
+  terms: readonly string[] | undefined,
+  excludedTerms: readonly string[] = [],
+): string[] {
+  const keyOf = (value: string) => value.trim().normalize("NFKC").toLowerCase();
+  const seen = new Set([...GENERIC_REFERENCE_TERMS, ...excludedTerms.map(keyOf)]);
+  const result: string[] = [];
+  for (const raw of terms ?? []) {
+    const term = raw.trim();
+    const key = keyOf(term);
+    if (term.length < 2 || term.length > 24 || seen.has(key)) continue;
+    seen.add(key);
+    result.push(term);
+    if (result.length === 20) break;
+  }
+  return result;
+}
+
+function appendProperNounGuidance(guidance: string, terms: readonly string[], maxLength: number): string {
+  const label = "\n特别避开：";
+  let termList = "";
+  for (const term of terms.slice(0, 10)) {
+    const next = termList ? `${termList}、${term}` : term;
+    if (guidance.length + label.length + next.length + 1 <= maxLength) termList = next;
+  }
+  return termList ? `${guidance}${label}${termList}。` : guidance;
+}
+
 export function formatCreativeCarryoverForVolumePlanning(contract: CreativeCarryoverContract): string {
   if (!isAdoptedAdaptation(contract)) return "";
   const focus = contract.adaptationFocus;
@@ -261,37 +295,49 @@ export function formatCreativeCarryoverForVolumePlanning(contract: CreativeCarry
 export function formatCreativeCarryoverForChapterPlanning(
   contract: CreativeCarryoverContract,
   chapterOrder?: number,
-  chapterEndOrder = chapterOrder,
+  excludedTermsOrEndOrder?: readonly string[] | number,
+  chapterEndOrder = typeof excludedTermsOrEndOrder === "number" ? excludedTermsOrEndOrder : chapterOrder,
 ): string {
   if (!isAdoptedAdaptation(contract)) return "";
   const opening = contract.openingChapters
     .filter(({ chapterNumber }) => chapterNumber >= (chapterOrder ?? 1) && chapterNumber <= (chapterEndOrder ?? 3))
     .sort((left, right) => left.chapterNumber - right.chapterNumber)
     .map(({ chapterNumber, direction }) => `第${chapterNumber}章开篇方向：${clipCarryoverText(direction, 116)}`);
-  return [
+  const guidance = [
     "【参考创作 · 章纲承接】",
     ...opening,
     formatAdaptationCloseness(contract),
     ...formatAdaptationMechanics(contract, 49),
     "禁止沿用原作角色姓名、地名与专名。",
   ].filter(Boolean).join("\n");
+  const excludedTerms = typeof excludedTermsOrEndOrder === "number" ? undefined : excludedTermsOrEndOrder;
+  const terms = getCarryoverSourceProperNouns(contract.adaptationFocus?.forbiddenSourceProperNouns, excludedTerms);
+  return appendProperNounGuidance(guidance, terms, guidance.length + 256);
 }
 
 export function formatCreativeCarryoverForChapterWriting(
   contract: CreativeCarryoverContract,
   chapterOrder: number,
+  excludedTerms?: readonly string[],
 ): string {
   if (!isAdoptedAdaptation(contract)) return "";
   const opening = contract.openingChapters.find(({ chapterNumber }) => chapterNumber === chapterOrder);
-  // Per-field limits keep the whole block under 460 characters, including the final guardrail.
-  return [
+  const terms = getCarryoverSourceProperNouns(contract.adaptationFocus?.forbiddenSourceProperNouns, excludedTerms);
+  // Reserve room for complete names when the source supplied a list.
+  const limits = terms.slice(0, 8).join("、").length > 150
+    ? { opening: 55, mechanism: 19, realization: 18 }
+    : terms.length > 0
+      ? { opening: 65, mechanism: 22, realization: 21 }
+      : { opening: 85, mechanism: 32, realization: 28 };
+  const guidance = [
     "【参考创作 · 本章承接】",
     formatAdaptationCloseness(contract),
-    opening ? `本章开篇方向：${clipCarryoverText(opening.direction, 85)}` : "",
-    ...formatAdaptationMechanics(contract, 32),
-    carryoverLine("本书落地", carryoverList(contract.bookRealization, 2, 28)),
+    opening ? `本章开篇方向：${clipCarryoverText(opening.direction, limits.opening)}` : "",
+    ...formatAdaptationMechanics(contract, limits.mechanism),
+    carryoverLine("本书落地", carryoverList(contract.bookRealization, 2, limits.realization)),
     "硬约束：禁止沿用原作人物姓名、地名、世界专名与原句。",
   ].filter(Boolean).join("\n");
+  return appendProperNounGuidance(guidance, terms, 520);
 }
 
 export function formatCreativeCarryoverPromptBlock(contract: CreativeCarryoverContract): string {
