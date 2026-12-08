@@ -773,7 +773,7 @@ test("writer guard strips forbidden context groups before prompt execution", () 
   assert.deepEqual(sanitized.removedBlockIds, ["full-outline", "anti-copy"]);
 });
 
-test("chapter writer prompt carries explicit target length and continuation instructions", () => {
+test("chapter writer prompt carries length, adaptation priority, and continuation instructions", () => {
   const asset = getRegisteredPromptAsset(chapterWriterPrompt.id, chapterWriterPrompt.version);
   assert.ok(asset);
 
@@ -786,8 +786,13 @@ test("chapter writer prompt carries explicit target length and continuation inst
     minWordCount: 2550,
     maxWordCount: 3450,
   }, {
-    blocks: [],
-    selectedBlockIds: [],
+    blocks: [createContextBlock({
+      id: "adaptation_carryover",
+      group: "adaptation_carryover",
+      priority: 74,
+      content: "钩子适用于本章。",
+    })],
+    selectedBlockIds: ["adaptation_carryover"],
     droppedBlockIds: [],
     summarizedBlockIds: [],
     estimatedInputTokens: 0,
@@ -795,6 +800,7 @@ test("chapter writer prompt carries explicit target length and continuation inst
   assert.deepEqual(draftMessages.map(message => message._getType()), ["system", "human", "human"]);
   assert.match(String(draftMessages[0].content), /本章目标长度：约 3000 字/);
   assert.match(String(draftMessages[0].content), /2550-3450/);
+  assert.match(String(draftMessages[0].content), /遵循 adaptation_carryover[^\n]+本章硬任务和人物硬事实优先/);
 
   const continueMessages = asset.render({
     novelTitle: "霜轨档案",
@@ -813,6 +819,7 @@ test("chapter writer prompt carries explicit target length and continuation inst
     estimatedInputTokens: 0,
   });
   assert.deepEqual(continueMessages.map(message => message._getType()), ["system", "human", "human"]);
+  assert.doesNotMatch(String(continueMessages[0].content), /adaptation_carryover/);
   assert.match(String(continueMessages[0].content), /不得重写章节开头/);
   assert.match(String(continueMessages[0].content), /本次追加目标约 900 字的有效正文，补足后自然收束/);
   assert.match(String(continueMessages[2].content), /任务模式：补写当前章节/);
