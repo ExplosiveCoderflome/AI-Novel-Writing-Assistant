@@ -416,3 +416,17 @@ html:has(.bnh[data-bn-theme="xian"]) #navbar #assistant-entry:hover {
   border-color: #4cf0ff !important;
   box-shadow: 0 0 16px -4px rgba(76, 240, 255, .9) !important;
 }
+
+/* ---------- 站点页脚：收紧分隔线到栏目标题之间的空白 ---------- */
+[data-layout-item="footer"],
+[data-layout-item="footer"] > div {
+  padding-top: 0 !important;
+  margin-top: 0 !important;
+}
+[data-layout-item="footer"] > div > :first-child {
+  padding-top: 2.5rem !important;
+  margin-top: 0 !important;
+}
+[data-layout-item="footer"] {
+  padding-bottom: 1.5rem !important;
+}
