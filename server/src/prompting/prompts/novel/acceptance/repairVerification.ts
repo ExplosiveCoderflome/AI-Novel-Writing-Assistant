@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { ADAPTATION_SOURCE_PROPER_NOUN_LEAK, ADAPTATION_SOURCE_PROPER_NOUN_PATCH_PREFIX } from "@ai-novel/shared/types/creativeCarryoverContract";
+import { ADAPTATION_SOURCE_PROPER_NOUN_LEAK } from "@ai-novel/shared/types/creativeCarryoverContract";
 import type {
   ChapterAcceptanceAssessmentOutput,
   ChapterAcceptancePromptInput,
 } from "../chapterAcceptance.prompts";
 import { matchesSourceText } from "./quoteMatch";
+import { isAdaptationProperNounPatch } from "./adaptationProperNounPatch";
 
 export class ChapterRepairVerificationError extends Error {
   constructor(message: string) {
@@ -49,7 +50,7 @@ export function buildRepairReviewChecklist(input: ChapterAcceptancePromptInput) 
     obligations: [...new Map(baseline.missingObligations.map(item => [`${item.kind}:${item.summary}`, {
       kind: "obligation" as const, key: `${item.kind}:${item.summary}`, requirement: item.summary,
     }])).values()],
-    repairDirectives: baseline.repairDirectives?.filter(directive => !directive.instruction.startsWith(ADAPTATION_SOURCE_PROPER_NOUN_PATCH_PREFIX)),
+    repairDirectives: baseline.repairDirectives?.filter(directive => !isAdaptationProperNounPatch(directive, baseline.blockingIssues)),
     ...(input.styleRewriteBaseline ? { styleProtection: input.styleRewriteBaseline } : {}),
   };
 }

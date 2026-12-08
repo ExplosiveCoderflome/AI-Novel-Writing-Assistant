@@ -1,5 +1,6 @@
 import { isStyleIssueRewritable } from "@ai-novel/shared/types/styleEngine";
-import { ADAPTATION_SOURCE_PROPER_NOUN_LEAK, ADAPTATION_SOURCE_PROPER_NOUN_PATCH_PREFIX } from "@ai-novel/shared/types/creativeCarryoverContract";
+import { ADAPTATION_SOURCE_PROPER_NOUN_LEAK } from "@ai-novel/shared/types/creativeCarryoverContract";
+import { isAdaptationProperNounPatch } from "../../../../prompting/prompts/novel/acceptance/adaptationProperNounPatch";
 import type { ChapterAcceptanceAssessmentOutput } from "../../../../prompting/prompts/novel/chapterAcceptance.prompts";
 import type { AcceptanceVerdict } from "../../domain";
 import { hashProductionContent } from "../../application";
@@ -19,7 +20,7 @@ export function projectAcceptance(input: {
   const partial = assessment.riskTags.includes("style_review_unavailable");
   const patch = assessment.repairDirectives.some(directive => directive.mode === "patch");
   const adaptationPatch = assessment.riskTags.includes(ADAPTATION_SOURCE_PROPER_NOUN_LEAK)
-    && assessment.repairDirectives.some(directive => directive.mode === "patch" && directive.instruction.startsWith(ADAPTATION_SOURCE_PROPER_NOUN_PATCH_PREFIX));
+    && assessment.repairDirectives.some(directive => isAdaptationProperNounPatch(directive, assessment.blockingIssues));
   const issues: AcceptanceVerdict["issues"][number][] = assessment.blockingIssues.map(issue => ({
     code: issue.code, severity: issue.severity, patchable: patch && (issue.category !== "voice" || isStyleIssueRewritable(issue)),
     ...(adaptationPatch && issue.code === ADAPTATION_SOURCE_PROPER_NOUN_LEAK ? { nonBlocking: true as const } : {}),

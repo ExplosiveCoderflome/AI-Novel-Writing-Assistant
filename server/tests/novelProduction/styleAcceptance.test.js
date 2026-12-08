@@ -21,7 +21,7 @@ function output(overrides = {}) {
     assetSyncRecommendation: { priority: 'normal', reason: '同步', requiresFullPayoffReconcile: false },
     styleReview: { riskScore: 0, summary: '写法规则已检查', issueCodes: [] }, ...overrides };
 }
-function service(result) {
+function service(result, writingLanguage) {
   const requests = [];
   const { ChapterAcceptanceAssessmentService } = loadRuntimeSource('ChapterAcceptanceAssessmentService.ts', {
     '@ai-novel/shared/types/directorIssue': require('../../../shared/dist/types/directorIssue'),
@@ -29,6 +29,7 @@ function service(result) {
     '../director/issues/DirectorIssuePolicyService': { directorIssuePolicyService: { getNovelPolicy: async () => ({ effectivePolicy: { maxAutomaticRetries: 1, issueActions: {} } }) } },
     '../director/reference/AdaptationProperNounCheck': require('../../dist/services/novel/director/reference/AdaptationProperNounCheck.js'),
     '../../../prompting/core/promptRunner': { runStructuredPrompt: async input => { requests.push(input); if (result instanceof Error) throw result; return { output: result }; } },
+    '../../../prompting/execution/writingLanguage': { resolveNovelWritingLanguage: async () => writingLanguage },
     '../../../prompting/context/promptContextResolution': { resolvePromptContextBlocksForAsset: async ({ fallbackBlocks }) => ({ blocks: fallbackBlocks }) },
     '../../../prompting/prompts/novel/chapterLayeredContext': { buildChapterReviewContextBlocks: () => [] },
     '../../../prompting/prompts/novel/chapterLayeredContextShared': { resolveTargetWordRange: () => ({ minWordCount: null, maxWordCount: null }) },
@@ -59,6 +60,16 @@ test('source proper nouns are checked locally even when style review is disabled
   assert.equal(result.assessment.repairability, 'none');
   const rechecked = await h.instance.assess({ ...input(pkg), content: '墨舟和船客在本书码头会合。', repairReviewBaseline: result.assessment });
   assert.deepEqual(rechecked.assessment.blockingIssues, []);
+});
+test('English writing uses English source-name diagnostics and preserves the verbatim evidence', async () => {
+  const pkg = { ...context(false), adaptationForbiddenSourceProperNouns: ['Raven Island'], characterRoster: [] };
+  const h = service(output(), 'en');
+  const content = 'They docked at Raven Island.';
+  const { assessment } = await h.instance.assess({ ...input(pkg), content });
+  const [issue] = assessment.blockingIssues;
+  assert.equal(issue.currentEvidence, content);
+  assert.match(issue.evidence, /^Source names found: “Raven Island”/);
+  assert.match(assessment.repairDirectives[0].instruction, /^Replace these source names: “Raven Island”/);
 });
 test('enabled style review reuses one acceptance call and returns a report from its voice evidence', async () => {
   const h = service(output({ status: 'repairable', blockingIssues: [{ code: 'theme_summary', category: 'voice', severity: 'high',

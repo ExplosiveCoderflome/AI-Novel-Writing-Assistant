@@ -66,6 +66,7 @@ export default {
   "establishedCharacterFacts": "角色硬事实",
   "characterResourceState": "角色资源状态",
   "continuationConstraints": "续写约束",
+  "adaptationCarryover": "参考创作承接",
   "customConstraints": "自定义约束",
   "previousReviewIssues": "历史审校问题",
   "incrementalGenerationRound": "增量生成轮次",

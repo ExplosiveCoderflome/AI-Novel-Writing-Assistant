@@ -104,6 +104,8 @@ export interface RunLaunchInput {
   issuePolicyMode?: IssuePolicyMode;
   /** Confirmed pre-book snapshot, supplied by the opening adapter. */
   openingIssuePolicy?: DirectorIssuePolicy;
+  /** Verifies that storyInput was prepared from the carryover saved when the run opens. */
+  openingCarryoverContractHash?: string;
 }
 
 export type RunStatus =

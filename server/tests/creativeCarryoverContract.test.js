@@ -90,19 +90,19 @@ test("maximum-size contract keeps clear limits without clipping the final writin
 test("optional proper nouns preserve old contracts, exclude owned names and fit the writer budget", () => {
   const base = buildAdaptationCarryover();
   assert.equal(creativeCarryoverContractSchema.parse(base).adaptationFocus.forbiddenSourceProperNouns, undefined);
-  const names = ["新书书名", "本书主角", "ThisAuthor", ...Array.from({ length: 17 }, (_, i) => `原${i}旧名`.padEnd(24, "字"))];
+  const names = ["新书书名", "本书主角", "ThisAuthor", "寒鸦岛", "Grove", ...Array.from({ length: 15 }, (_, i) => `原${i}旧名`.padEnd(24, "字"))];
   const longItems = ["写".repeat(400), "法".repeat(400)];
   const contract = creativeCarryoverContractSchema.parse({ ...base, bookRealization: longItems,
     openingChapters: base.openingChapters.map(row => ({ ...row, direction: "开".repeat(600) })),
     adaptationFocus: { ...base.adaptationFocus, hooks: longItems, conflictLoops: longItems, payoffRhythm: longItems,
       forbiddenSourceProperNouns: names },
   });
-  const excluded = [" 新书书名 ", "本书主角", "thisauthor"];
+  const excluded = [" 新书书名 ", "本书主角", "thisauthor", "寒鸦岛镇", "Old Ｇｒｏｖｅ"];
   const planning = formatCreativeCarryoverForChapterPlanning(contract, 1, excluded);
   const writing = formatCreativeCarryoverForChapterWriting(contract, 1, excluded);
   for (const guidance of [planning, writing]) {
     assert.match(guidance, /特别避开：原0旧名/);
-    assert.doesNotMatch(guidance, /新书书名|本书主角|ThisAuthor/);
+    assert.doesNotMatch(guidance, /新书书名|本书主角|ThisAuthor|寒鸦岛|Grove/);
   }
   assert.ok(writing.length <= 520, `length ${writing.length}`);
   const printedNames = writing.split("特别避开：")[1].slice(0, -1).split("、");

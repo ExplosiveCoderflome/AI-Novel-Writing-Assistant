@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadRuntimeSource } = require("../../novelProduction/sourceHarness.cjs");
 const carryover = require("@ai-novel/shared/types/creativeCarryoverContract");
+const { artifactContentHash } = require("../../../dist/modules/director/infrastructure/artifactContentHash.js");
 
 const chapterCountHelpers = loadRuntimeSource("../director/runtime/novelDirectorHelpers.ts", {
   "node:crypto": require("node:crypto"),
@@ -43,12 +44,30 @@ function buildContract(adopted) {
   };
 }
 
-function launchWith(contract, created, commands = [], existingNovel = null, styleOpening = [], explicitStyle) {
+function openingNovel(saved) {
+  return { id: "director-opening-book-source", directorVersion: "v2", writingMode: "original",
+    referenceBookAnalysisId: "analysis-1", creativeCarryoverContractJson: saved ? JSON.stringify(saved) : null };
+}
+
+function launchWith(contract, created, commands = [], existingNovel = null, styleOpening = [], explicitStyle,
+  { runExists = false, concurrentContract, referenceClosenessMode } = {}) {
+  let savedNovel = existingNovel;
+  const novel = {
+    findUnique: async () => savedNovel,
+    findUniqueOrThrow: async () => savedNovel,
+    update: async ({ data }) => (savedNovel = { ...savedNovel, ...data }),
+    updateMany: async ({ where }) => {
+      if (concurrentContract) savedNovel = openingNovel(concurrentContract);
+      return { count: Number(savedNovel.id === where.id && savedNovel.creativeCarryoverContractJson === null
+        && savedNovel.referenceBookAnalysisId === where.referenceBookAnalysisId && savedNovel.writingMode !== where.writingMode.not) };
+    },
+  };
+  const db = { novel, directorNextRun: { findFirst: async () => runExists ? { id: "run" } : null } };
   const { launchNewDirectorBook } = loadRuntimeSource("../../../app/director/newBook.ts", {
-    "../../db/prisma": { prisma: { novel: { findUnique: async () => existingNovel, update: async () => {} } } },
+    "../../db/prisma": { prisma: { ...db, $transaction: async (operation) => operation(db) } },
     "../../services/novel/NovelCoreService": {
       NovelCoreService: class {
-        async createNovel(input) { created.push(input); return { id: input.id }; }
+        async createNovel(input) { created.push(input); return input; }
       },
     },
     "../../services/settings/LLMSelectionSettingsService": {
@@ -63,6 +82,7 @@ function launchWith(contract, created, commands = [], existingNovel = null, styl
     "../../services/styleEngine/StyleBindingService": { StyleBindingService: class { async ensureNovelDefault() {} } },
     "../../services/novel/director/reference": { referenceStyleBindingService: { scheduleOrBindForNovel: async input => styleOpening.push(input) } },
     "../../modules/novel/director-routing": { assertNovelDirectorVersion: async () => {} },
+    "../../modules/director": { artifactContentHash },
     "../../services/novel/director/runtime/novelDirectorHelpers": chapterCountHelpers,
     "../../services/novel/NovelReferenceService": {
       novelReferenceService: {
@@ -78,6 +98,7 @@ function launchWith(contract, created, commands = [], existingNovel = null, styl
     idea: "测试故事",
     creativeCarryoverContract: contract,
     referenceBookAnalysisId: contract?.bookAnalysisId,
+    referenceClosenessMode,
     styleProfileId: explicitStyle,
   }, "source", "original_opening");
 }
@@ -96,6 +117,7 @@ test("adopted carryover contract is persisted on the created novel and injected 
   assert.equal(commands.length, 1);
   assert.match(commands[0].launchInput.storyInput, /已确认创作承接合同/);
   assert.match(commands[0].launchInput.storyInput, /参考小说/);
+  assert.equal(commands[0].launchInput.openingCarryoverContractHash, artifactContentHash(created[0].creativeCarryoverContractJson));
   assert.deepEqual(styleOpening, [{ novelId: "director-opening-book-source", referenceBookAnalysisId: "analysis-1",
     writingMode: undefined, closenessMode: "same_genre_skeleton", provider: "deepseek", model: "test" }]);
 });
@@ -106,20 +128,38 @@ test("opening skips automatic style when an explicit style was selected", async 
   assert.deepEqual(styleOpening, []);
 });
 
-test("opening retry uses the already persisted contract, including a previous fallback without one", async () => {
+test("opening retry backfills a matching contract before any run exists", async () => {
   const attempted = { ...buildContract(true), documentTitle: "重试时新生成的方案" };
-  for (const saved of [buildContract(true), null]) {
-    const created = [];
+  const commands = [];
+  const result = await launchWith(attempted, [], commands, openingNovel(null));
+  assert.equal(result.novel.creativeCarryoverContractSchemaVersion, carryover.CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION);
+  assert.deepEqual(carryover.parseAdoptedAdaptationCarryoverContract(result.novel.creativeCarryoverContractJson), attempted);
+  assert.match(commands[0].launchInput.storyInput, /重试时新生成的方案/);
+  assert.equal(commands[0].launchInput.openingCarryoverContractHash, artifactContentHash(result.novel.creativeCarryoverContractJson));
+});
+
+test("opening retry preserves an adopted contract, including one saved by a concurrent retry", async () => {
+  const attempted = { ...buildContract(true), documentTitle: "重试时新生成的方案" };
+  const saved = buildContract(true);
+  for (const [existing, options] of [[openingNovel(saved), {}], [openingNovel(null), { concurrentContract: saved }]]) {
     const commands = [];
-    await launchWith(attempted, created, commands, {
-      id: "director-opening-book-source",
-      directorVersion: "v2",
-      creativeCarryoverContractJson: saved ? JSON.stringify(saved) : null,
-    });
-    assert.deepEqual(created, []);
+    const result = await launchWith(attempted, [], commands, existing, [], undefined, options);
+    assert.equal(result.novel.creativeCarryoverContractJson, JSON.stringify(saved));
     const storyInput = commands[0].launchInput.storyInput;
     assert.doesNotMatch(storyInput, /重试时新生成的方案/);
-    assert.equal(storyInput.includes("已确认创作承接合同"), Boolean(saved));
+    assert.match(storyInput, /参考小说/);
+  }
+});
+
+test("opening retry keeps a missing contract when the run already exists or the reference has changed", async () => {
+  const attempted = buildContract(true);
+  for (const [contract, options] of [[attempted, { runExists: true }],
+    [{ ...attempted, bookAnalysisId: "different-analysis" }, {}], [attempted, { referenceClosenessMode: "structure_only" }]]) {
+    const commands = [];
+    const result = await launchWith(contract, [], commands, openingNovel(null), [], undefined, options);
+    assert.equal(result.novel.creativeCarryoverContractJson, null);
+    assert.doesNotMatch(commands[0].launchInput.storyInput, /已确认创作承接合同/);
+    assert.equal(commands[0].launchInput.openingCarryoverContractHash, artifactContentHash(null));
   }
 });
 

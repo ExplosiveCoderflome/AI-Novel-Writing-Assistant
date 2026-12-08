@@ -23,9 +23,10 @@ for (const scenario of [
     const created = [], commands = [];
     const { launchNewDirectorBook } = loadRuntimeSource("../../../app/director/newBook.ts", {
       "../../db/prisma": { prisma: { novel: { findUnique: async () => null, update: async () => {} } } },
+      "../../modules/director": require("../../../dist/modules/director/infrastructure/artifactContentHash.js"),
       "../../services/novel/NovelCoreService": {
         NovelCoreService: class {
-          async createNovel(input) { created.push(input); return { id: input.id }; }
+          async createNovel(input) { created.push(input); return input; }
         },
       },
       "../../services/settings/LLMSelectionSettingsService": {

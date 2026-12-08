@@ -56,6 +56,7 @@ export default {
   "bookOpeningCanRefineMore": "还可以再聊一两句补强：",
   "bookOpeningLaunchCta": "就按这个开书，进入导演台",
   "bookOpeningLaunching": "正在创建项目并启动导演台…",
+  "bookOpeningCarryoverChanged": "开书承接方案已更新，请重试开书。",
   "bookOpeningLaunchFootnote": "创建后会自动把这份开书方案交给自动导演台，后续仍可用 AI 改书助手随时调整。",
   "bookOpeningEnterDirector": "进入《{{title}}》导演台",
   "bookOpeningReasoningToggle": "深度思考",

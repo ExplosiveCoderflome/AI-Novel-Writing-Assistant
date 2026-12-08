@@ -1,9 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { ADAPTATION_SOURCE_PROPER_NOUN_LEAK: code } = require("@ai-novel/shared/types/creativeCarryoverContract");
-const { addAdaptationProperNounAssessment, checkAdaptationProperNouns } = require("../dist/services/novel/director/reference/AdaptationProperNounCheck.js");
+const { addAdaptationProperNounAssessment, checkAdaptationProperNouns, hasOnlyAdaptationProperNounIssue } = require("../dist/services/novel/director/reference/AdaptationProperNounCheck.js");
 const { projectAcceptance } = require("../dist/modules/production/infrastructure/stages/acceptanceProjection.js");
 const { buildRepairReviewChecklist } = require("../dist/prompting/prompts/novel/acceptance/repairVerification.js");
+const { chapterAcceptanceAssessmentSchema, chapterAcceptanceModelSchema } = require("../dist/prompting/prompts/novel/chapterAcceptance.prompts.js");
 const { hashProductionContent } = require("../dist/modules/production/application/index.js");
 const { next, progress, profile, call } = require("./production/domain/fixtures.cjs");
 
@@ -21,6 +22,9 @@ test("a distinct source name produces a local patch and the model is not asked t
   assert.match(assessment.blockingIssues[0].fixSuggestion, /寒鸦岛.*保留事件/);
   assert.equal(assessment.blockingIssues[0].currentEvidence, content);
   assert.equal(assessment.repairDirectives[0].mode, "patch");
+  assert.equal(assessment.repairDirectives[0].issueCode, code);
+  assert.equal(chapterAcceptanceAssessmentSchema.shape.repairDirectives.parse(assessment.repairDirectives)[0].issueCode, code);
+  assert.equal(chapterAcceptanceModelSchema.shape.repairDirectives.parse(assessment.repairDirectives)[0].issueCode, undefined);
   const verdict = projectAcceptance({ content, stage: "accept", assessment });
   assert.deepEqual(verdict.issues, [{ code, severity: "medium", patchable: true, nonBlocking: true }]);
   assert.equal(verdict.replan, "none");
@@ -29,6 +33,24 @@ test("a distinct source name produces a local patch and the model is not asked t
   const checklist = buildRepairReviewChecklist({ content, repairReviewBaseline: assessment });
   assert.deepEqual(checklist.issues, []);
   assert.deepEqual(checklist.repairDirectives, []);
+});
+
+test("patch classification survives revised wording and old assessments with matching issue instructions", () => {
+  const content = "他在寒鸦岛的码头等到天亮。";
+  const assessment = review(content);
+  const [directive] = assessment.repairDirectives;
+  const revised = { ...assessment, repairDirectives: [{ ...directive, instruction: "Replace the source name." }] };
+  const legacy = { ...assessment, repairDirectives: [{ ...directive, issueCode: undefined }] };
+  for (const baseline of [revised, legacy]) {
+    assert.equal(hasOnlyAdaptationProperNounIssue(baseline), true);
+    assert.equal(projectAcceptance({ content, stage: "accept", assessment: baseline }).issues[0].nonBlocking, true);
+    assert.deepEqual(buildRepairReviewChecklist({ content, repairReviewBaseline: baseline }).repairDirectives, []);
+  }
+  const unrelated = { mode: "patch", target: "character", instruction: "局部替换原作专名：改掉另一处角色叫法。" };
+  const mixed = { ...revised, repairDirectives: [...revised.repairDirectives, unrelated] };
+  assert.equal(hasOnlyAdaptationProperNounIssue(mixed), false);
+  assert.deepEqual(buildRepairReviewChecklist({ content, repairReviewBaseline: mixed }).repairDirectives, [unrelated]);
+  assert.equal(hasOnlyAdaptationProperNounIssue({ ...assessment, repairDirectives: [] }), false);
 });
 
 test("unresolved or detect-only name findings become chapter debt without a quality pause", () => {
@@ -61,4 +83,5 @@ test("guard skips old snapshots and protects the book's own names, aliases and e
     sourceNames: ["陆北", "寒鸦岛", "Ann", "A.B.", "剑"], ownedNames: ["陆北", "寒鸦岛镇"] };
   assert.deepEqual(checkAdaptationProperNouns(input).map(item => item.term), ["Ann", "A.B."]);
   assert.deepEqual(checkAdaptationProperNouns({ ...input, content: "Annabelle 在寒鸦岛镇看海。" }), []);
+  assert.deepEqual(checkAdaptationProperNouns({ ...input, content: "从寒鸦岛镇出发，他去了寒鸦岛。" }).map(item => item.term), ["寒鸦岛"]);
 });

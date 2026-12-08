@@ -10,6 +10,7 @@ import { directorIssuePolicyService } from "../director/issues/DirectorIssuePoli
 import { addAdaptationProperNounAssessment } from "../director/reference/AdaptationProperNounCheck";
 import { prisma } from "../../../db/prisma";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
+import { resolveNovelWritingLanguage } from "../../../prompting/execution/writingLanguage";
 import { resolvePromptContextBlocksForAsset } from "../../../prompting/context/promptContextResolution";
 import { buildChapterReviewContextBlocks } from "../../../prompting/prompts/novel/chapterLayeredContext";
 import { resolveTargetWordRange } from "../../../prompting/prompts/novel/chapterLayeredContextShared";
@@ -299,6 +300,7 @@ export class ChapterAcceptanceAssessmentService {
     const normalized = sourceNames?.length ? addAdaptationProperNounAssessment(normalizedAssessment, {
       content: input.content,
       sourceNames,
+      writingLanguage: await resolveNovelWritingLanguage({ novelId: input.novelId }),
       ownedNames: [input.novelTitle, ...input.contextPackage.characterRoster.flatMap(({ name, aliases }) => [name, ...(aliases ?? [])])],
     }) : normalizedAssessment;
     const score = normalizeScore(normalized.score);
