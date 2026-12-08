@@ -30,6 +30,7 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.director.candidates", "展开候选方案"],
           ["novel.director.candidate_titles", "为候选取书名"],
           ["novel.director.candidate_dialogue", "讨论候选方案"],
+          ["novel.director.book_opening_agent", "通过对话整理开书方案"],
           ["novel.director.candidate_patch", "修改候选方案", ["discuss"]],
           ["title.generation", "独立拟定书名", ["titles", "retitle"]],
         ] },
@@ -60,6 +61,8 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.creative_carryover.contract", "整理承接的创作约束", ["contract"]],
           ["novel.director.blueprint", "编制导演蓝图", ["story"]],
           ["novel.bible.generate", "编写全书设定集"],
+          ["novel.director.book_edit_research", "查阅本书资料"],
+          ["novel.director.book_edit_agent", "提出整书修改方案"],
         ] },
       { id: "world-build", title: "建立世界骨架", description: "从本书主题或世界草案出发，安排规则、结构和不同层次的设定。", steps: ["world", "reuse-world"],
         prompts: [

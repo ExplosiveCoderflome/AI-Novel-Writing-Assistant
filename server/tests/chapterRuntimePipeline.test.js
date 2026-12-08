@@ -764,7 +764,7 @@ test("runPipelineChapterWithRuntime does not rewrite the chapter when a patch ta
     assert.equal(result.retryCountUsed, 1);
     assert.equal(result.qualityDebtAttribution.repairAttemptsUsed, 1);
     assert.equal(result.qualityDebtAttribution.repairAttemptsAllowed, 1);
-    assert.match(result.recoverableRepairFailure.message, /局部补丁计划不可安全应用/);
+    assert.match(result.recoverableRepairFailure.message, /修文方案无法安全使用，保留原稿/);
     assert.equal(heavyRewriteCalls, 0);
     assert.deepEqual(savedDrafts, [{
       content: "生成后的正文需要承接。",

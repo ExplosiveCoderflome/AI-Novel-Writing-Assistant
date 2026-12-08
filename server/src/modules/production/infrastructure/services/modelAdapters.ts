@@ -2,9 +2,9 @@ import type { ChapterRuntimePackage } from "@ai-novel/shared/types/chapterRuntim
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ChapterAcceptanceAssessmentService } from "../../../../services/novel/runtime/ChapterAcceptanceAssessmentService";
 import type { ChapterPatchRepairService } from "../../../../services/novel/chapterPatchRepairService";
-import { hasOnlyAdaptationProperNounIssue } from "../../../../services/novel/director/reference/AdaptationProperNounCheck";
-import { StructuredOutputError } from "../../../../llm/structuredOutput";
+import { hasOnlyAdaptationProperNounIssue } from "../../../../prompting/prompts/novel/acceptance/adaptationProperNounPatch";
 import { hashProductionContent, type UnitRun } from "../../application";
+import { isUnusableStructuredModelResponse } from "../../common";
 import type { ChapterStageServices, PreparedChapter, PreparedStageCall } from "../stages";
 
 type AssessInput = Parameters<ChapterStageServices["assess"]>[0];
@@ -57,8 +57,7 @@ export function createChapterModelAdapters(deps: ChapterModelAdapterDependencies
       if (!deps.isKnownPatchFailure(error) || !error || typeof error !== "object") return null;
       if ("plan" in error && error.plan) return "patch_plan_not_applicable";
       // A malformed optional name patch is chapter debt. Invocation fences and transport errors still propagate.
-      if (hasOnlyAdaptationProperNounIssue(assessment?.assessment) && "cause" in error && error.cause instanceof StructuredOutputError
-        && ["malformed_json", "incomplete_json", "schema_mismatch", "empty_response", "output_budget_exhausted"].includes(error.cause.category)) {
+      if (hasOnlyAdaptationProperNounIssue(assessment?.assessment) && "cause" in error && isUnusableStructuredModelResponse(error.cause)) {
         return "adaptation_proper_noun_patch_invalid";
       }
       return null;

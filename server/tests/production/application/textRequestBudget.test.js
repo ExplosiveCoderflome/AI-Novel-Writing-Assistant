@@ -9,6 +9,7 @@ function fixture() {
   const exports = loadRuntimeSource('../../../prompting/core/promptRunner.ts', {
     '@ai-novel/shared/types/llmLive': { LLM_LIVE_SYSTEM_MESSAGES: { receivingContent: '', organizing: '' } },
     '../../platform/llm/diagnostics/StructuredDiagnosticStore': { recordStructuredBusinessFailure: async () => {}, finishStructuredDiagnostic: async () => {} },
+    '../../platform/llm/diagnostics/structuredEvidence': {},
     '../../platform/llm/retries': budget,
     '@langchain/core/messages': { HumanMessage: class { constructor(content) { this.content = content; } } },
     '../../llm/factory': { getResolvedLLMClientOptionsFromInstance: () => ({provider:'openai',model:'fixture',maxTokens:6000}), getLLM: async () => { events.push('factory'); return { stream: async () => {

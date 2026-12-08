@@ -56,6 +56,18 @@ const novelShortStorySegmentWriteExamplePlan = {
 };
 
 export const novelExamples: Record<string, unknown> = {
+  "novel.director.book_opening_agent@v2": {
+    catalogText: "〈题材、故事模式与参考作品〉", currentBriefText: "〈当前开书方案〉",
+    history: [], requestText: "我想写一个守夜人发现故乡秘密的故事。",
+  },
+  "novel.director.book_edit_research@v1": {
+    snapshotText: "〈本书现有进度与创作资料〉", history: [],
+    requestText: "核对第一章藏起的钥匙是否与后面的情节一致。",
+  },
+  "novel.director.book_edit_agent@v1": {
+    snapshotText: "〈本书现有进度与创作资料〉", researchContext: "〈核对后的章节事实〉", history: [],
+    requestText: "把钥匙的伏笔安排进下一章，保留已经写完的正文。",
+  },
   "novel.director.character_profile_dialogue@v2": {
     storyInput: "海商在边城建立第一家船行。",
     character: {
