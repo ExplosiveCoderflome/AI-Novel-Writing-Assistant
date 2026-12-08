@@ -36,24 +36,24 @@ html.bn-vt [data-layout-item="topbar"] {
 }
 
 /* 中文首页开场：正文和链接不依赖主题或动画组件。 */
-/* 默认水墨宣纸；只有切到墨夜后才变深色，避免刷新时先闪一下黑色 */
+/* 默认墨夜深色；切到水墨后变宣纸 */
 .inn-front {
-  --io-accent: #942f24; --io-line: #a69a81; --io-page: #faf6ea;
-  --io-primary: #983326; --io-label: #fff8eb;
+  --io-accent: #a7efbe; --io-line: #3c5e48; --io-page: #101b15;
+  --io-primary: #aceec0; --io-label: #0c2114;
   isolation: isolate; position: relative; overflow: hidden;
   padding: clamp(52px, 8vw, 110px) clamp(18px, 4vw, 64px);
-  background: #f3ede1; color: #271f19; font-family: 'Songti SC','STSong',serif;
+  color: #edf6ef; background: #05080a;
 }
 .inn-front .inn-art { position: absolute; inset: 0; z-index: -1; }
 .inn-front .inn-art :is(.bn-hero,.xz-hero) { position: absolute; inset: 0; padding: 0; }
-.inn-front .inn-ink-art { display: none; }
-html:has(.bnh[data-bn-theme="ink"]) .inn-front {
-  --io-accent: #a7efbe; --io-line: #3c5e48; --io-page: #101b15;
-  --io-primary: #aceec0; --io-label: #0c2114;
-  color: #edf6ef; background: #05080a; font-family: inherit;
+.inn-front .inn-paper-art { display: none; }
+html:has(.bnh[data-bn-theme="paper"]) .inn-front {
+  --io-accent: #942f24; --io-line: #a69a81; --io-page: #faf6ea;
+  --io-primary: #983326; --io-label: #fff8eb;
+  background: #f3ede1; color: #271f19; font-family: 'Songti SC','STSong',serif;
 }
-html:has(.bnh[data-bn-theme="ink"]) .inn-front .inn-ink-art { display: block; }
-html:has(.bnh[data-bn-theme="ink"]) .inn-front .inn-paper-art { display: none; }
+html:has(.bnh[data-bn-theme="paper"]) .inn-front .inn-ink-art { display: none; }
+html:has(.bnh[data-bn-theme="paper"]) .inn-front .inn-paper-art { display: block; }
 .inn-front .inn-art { pointer-events: none; }
 .inn-front .inn-open { position: relative; z-index: 1; max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,.98fr); align-items: center; gap: clamp(32px,6vw,80px); }
 .inn-front .inn-head { min-width: 0; }
@@ -129,10 +129,10 @@ html:is([data-current-path="/"], [data-current-path="/index"], [data-current-pat
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-/* 中文首页：默认水墨宣纸底色 */
-html:is([data-current-path="/"], [data-current-path="/index"], :has(.bn-boot[data-bn-boot="paper"])):not(:has(.bnh[data-bn-theme])),
-html:is([data-current-path="/"], [data-current-path="/index"], :has(.bn-boot[data-bn-boot="paper"])):not(:has(.bnh[data-bn-theme])) body {
-  background-color: #f3ede1 !important;
+/* 中文首页：默认墨夜底色 */
+html:is([data-current-path="/"], [data-current-path="/index"], :has(.bn-boot[data-bn-boot="ink"])):not(:has(.bnh[data-bn-theme])),
+html:is([data-current-path="/"], [data-current-path="/index"], :has(.bn-boot[data-bn-boot="ink"])):not(:has(.bnh[data-bn-theme])) body {
+  background-color: #05080a !important;
 }
 /* 英文首页：Arcane 底色 */
 html:is([data-current-path="/en"], [data-current-path="/en/"], [data-current-path="/en/index"], :has(.bn-boot[data-bn-boot="arcane"])):not(:has(.bnh[data-bn-theme])),

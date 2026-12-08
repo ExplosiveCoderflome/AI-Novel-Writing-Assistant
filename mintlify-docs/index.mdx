@@ -14,7 +14,7 @@ keywords:
   - "AI-Novel-Writing-Assistant"
 ---
 
-<div className="bn-boot" data-bn-boot="paper" aria-hidden="true" />
+<div className="bn-boot" data-bn-boot="ink" aria-hidden="true" />
 
 <section className="not-prose inn-front" aria-labelledby="inn-title">
   <div className="inn-art inn-ink-art" aria-hidden="true">
@@ -1541,8 +1541,8 @@ export const bnFreeFixed = (start) => {
 export const BnHome = ({ children }) => {
   const wrapRef = useRef(null);
   const busy = useRef(false);
-  const [layers, setLayers] = useState([{ id: 0, theme: "paper" }]);
-  const xzSeen = useRef(true);
+  const [layers, setLayers] = useState([{ id: 0, theme: "ink" }]);
+  const xzSeen = useRef(false);
   const vtDone = useRef(null);
   const [glyph, setGlyph] = useState(null);
   const current = layers[layers.length - 1].theme;
@@ -1744,8 +1744,6 @@ export const XzIntro = () => {
     const play = () => setRun(Date.now());
     window.addEventListener("xzi-play", play);
     window.__xziReady = true;
-    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!reduce) play();
     return () => {
       window.removeEventListener("xzi-play", play);
       window.__xziReady = false;
@@ -2542,7 +2540,7 @@ export const RepoPulse = ({ theme }) => {
 export const HomeFx = ({ children }) => {
   const rootRef = useRef(null);
   const progRef = useRef(null);
-  const [theme, setTheme] = useState("paper");
+  const [theme, setTheme] = useState("ink");
   const [marks, setMarks] = useState([]);
   const [bursts, setBursts] = useState([]);
   useEffect(() => {
@@ -2567,7 +2565,7 @@ export const HomeFx = ({ children }) => {
     };
     const getTheme = () => {
       const h = root.querySelector(".bnh");
-      return (h && h.getAttribute("data-bn-theme")) || "paper";
+      return (h && h.getAttribute("data-bn-theme")) || "ink";
     };
     let curTheme = getTheme();
     setTheme(curTheme);
