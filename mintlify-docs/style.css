@@ -14,23 +14,24 @@
 }
 
 /* 中文首页开场：正文和链接不依赖主题或动画组件。 */
+/* 默认水墨宣纸；只有切到墨夜后才变深色，避免刷新时先闪一下黑色 */
 .inn-front {
-  --io-accent: #a7efbe; --io-line: #3c5e48; --io-page: #101b15;
-  --io-primary: #aceec0; --io-label: #0c2114;
+  --io-accent: #942f24; --io-line: #a69a81; --io-page: #faf6ea;
+  --io-primary: #983326; --io-label: #fff8eb;
   isolation: isolate; position: relative; overflow: hidden;
   padding: clamp(52px, 8vw, 110px) clamp(18px, 4vw, 64px);
-  color: #edf6ef; background: #05080a;
+  background: #f3ede1; color: #271f19; font-family: 'Songti SC','STSong',serif;
 }
 .inn-front .inn-art { position: absolute; inset: 0; z-index: -1; }
 .inn-front .inn-art :is(.bn-hero,.xz-hero) { position: absolute; inset: 0; padding: 0; }
-.inn-front .inn-paper-art { display: none; }
-html:has(.bnh[data-bn-theme="paper"]) .inn-front {
-  --io-accent: #942f24; --io-line: #a69a81; --io-page: #faf6ea;
-  --io-primary: #983326; --io-label: #fff8eb;
-  background: #f3ede1; color: #271f19; font-family: 'Songti SC','STSong',serif;
+.inn-front .inn-ink-art { display: none; }
+html:has(.bnh[data-bn-theme="ink"]) .inn-front {
+  --io-accent: #a7efbe; --io-line: #3c5e48; --io-page: #101b15;
+  --io-primary: #aceec0; --io-label: #0c2114;
+  color: #edf6ef; background: #05080a; font-family: inherit;
 }
-html:has(.bnh[data-bn-theme="paper"]) .inn-front .inn-ink-art { display: none; }
-html:has(.bnh[data-bn-theme="paper"]) .inn-front .inn-paper-art { display: block; }
+html:has(.bnh[data-bn-theme="ink"]) .inn-front .inn-ink-art { display: block; }
+html:has(.bnh[data-bn-theme="ink"]) .inn-front .inn-paper-art { display: none; }
 .inn-front .inn-art { pointer-events: none; }
 .inn-front .inn-open { position: relative; z-index: 1; max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,.98fr); align-items: center; gap: clamp(32px,6vw,80px); }
 .inn-front .inn-head { min-width: 0; }

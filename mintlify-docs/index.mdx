@@ -1543,13 +1543,13 @@ export const BnHome = ({ children }) => {
   const busy = useRef(false);
   const [layers, setLayers] = useState([{ id: 0, theme: "paper" }]);
   const [fx, setFx] = useState(null);
-  const xzSeen = useRef(false);
+  const xzSeen = useRef(true);
   const current = layers[layers.length - 1].theme;
 
   useEffect(() => bnFreeFixed(wrapRef.current), []);
 
   useEffect(() => {
-    const onSwap = () => setLayers([{ id: Date.now(), theme: "paper" }]);
+    const onSwap = () => setLayers((L) => (L.length === 1 && L[0].theme === "paper" ? L : [{ id: Date.now(), theme: "paper" }]));
     const onDone = () => { busy.current = false; };
     window.addEventListener("xzi-swap", onSwap);
     window.addEventListener("xzi-done", onDone);
@@ -1692,6 +1692,8 @@ export const XzIntro = () => {
     const play = () => setRun(Date.now());
     window.addEventListener("xzi-play", play);
     window.__xziReady = true;
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reduce) play();
     return () => {
       window.removeEventListener("xzi-play", play);
       window.__xziReady = false;
@@ -2488,7 +2490,7 @@ export const RepoPulse = ({ theme }) => {
 export const HomeFx = ({ children }) => {
   const rootRef = useRef(null);
   const progRef = useRef(null);
-  const [theme, setTheme] = useState("ink");
+  const [theme, setTheme] = useState("paper");
   const [marks, setMarks] = useState([]);
   const [bursts, setBursts] = useState([]);
   useEffect(() => {
@@ -2513,7 +2515,7 @@ export const HomeFx = ({ children }) => {
     };
     const getTheme = () => {
       const h = root.querySelector(".bnh");
-      return (h && h.getAttribute("data-bn-theme")) || "ink";
+      return (h && h.getAttribute("data-bn-theme")) || "paper";
     };
     let curTheme = getTheme();
     setTheme(curTheme);
