@@ -436,6 +436,16 @@ html:has(.bnh[data-bn-theme="xian"]) #navbar #assistant-entry:hover {
   align-items: center;
 }
 
+/* ---------- 顶栏 GitHub 按钮：脚本处理前先不显示，避免长仓库名闪一下（脚本没跑时 2.5 秒后照常显示） ---------- */
+#topbar-cta-button a[href*="github.com"]:not([data-bn-gh]),
+[data-layout-item="navbar-primary"] a[href*="github.com"]:not([data-bn-gh]) {
+  animation: bn-gh-reveal 0s linear 2.5s both;
+}
+@keyframes bn-gh-reveal {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
+
 /* ---------- 站点页脚：收紧分隔线到栏目标题之间的空白 ---------- */
 [data-layout-item="footer"],
 [data-layout-item="footer"] > div {
