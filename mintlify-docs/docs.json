@@ -90,7 +90,7 @@
       "keywords": "AI 小说,AI 写小说,AI 小说创作,长篇小说生成,短篇小说,小说写作助手,开源,Biz Novel Studio,AI-Novel-Writing-Assistant,AI Novel Writing Assistant,AI novel writing assistant,Codex Skill,Ani Book Skill,AI Agent 写小说",
       "language": "zh-CN",
       "og:locale": "zh_CN",
-      "theme-color": "#05080a",
+      "theme-color": "#f3ede1",
       "application-name": "Biz Novel Studio",
       "og:site_name": "Biz Novel Studio",
       "twitter:card": "summary_large_image",
@@ -421,6 +421,6 @@
     ]
   },
   "appearance": {
-    "default": "system"
+    "default": "light"
   }
 }
