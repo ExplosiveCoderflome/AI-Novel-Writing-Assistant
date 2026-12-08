@@ -11,7 +11,7 @@
     "runModeBranches": 45,
     "inProcessBackgroundScheduling": 13,
     "stepRuntimeServiceLocator": 54,
-    "clientStatusDerivation": 214,
+    "clientStatusDerivation": 212,
     "legacyRuntimeTableAccess": 1
   }
 }

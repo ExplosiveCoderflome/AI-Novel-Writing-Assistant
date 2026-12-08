@@ -4,7 +4,7 @@ import type {
   NovelAutoDirectorTaskSummary,
   ProjectProgressStatus,
 } from "@ai-novel/shared/types/novel";
-import type { NovelListResponse } from "@/api/novel/shared";
+import { getNovelWorkflowAttention, type NovelListResponse } from "@/api/novel/shared";
 import {
   canContinueChapterBatchAutoExecution,
   canContinueDirector,
@@ -63,8 +63,8 @@ export function isShortStoryCompleted(novel: NovelListItem): boolean {
 export function isNovelInContinueSection(novel: NovelListItem): boolean {
   if (isShortStoryCompleted(novel)) return false;
   const task = getNovelWorkflowTask(novel);
-  return task?.status === "running" || task?.status === "queued" || task?.status === "waiting_approval"
-    || task?.status === "failed" || Boolean(task?.pendingManualRecovery);
+  return task?.status === "running" || task?.status === "queued" || task?.status === "failed"
+    || Boolean(getNovelWorkflowAttention(task));
 }
 
 export function filterNovelList(input: {
