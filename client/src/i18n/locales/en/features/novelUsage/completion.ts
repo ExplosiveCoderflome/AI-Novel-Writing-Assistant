@@ -1,6 +1,5 @@
 export default {
   "budget": "Output budget",
-  "endpointDecides": "Set by endpoint",
   "budgetSummary": "{{tokens}} tokens · {{source}}",
   "budgetTokens": "{{quantity}} tokens",
   "finishReason": "Model finish reason · {{reason}}",
@@ -14,7 +13,7 @@ export default {
     "endpoint": "Model output limit",
     "frozen": "Saved task budget",
     "structured": "Structured output limit",
-    "provider": "Set by endpoint"
+    "provider": "Provider default limit"
   },
   "requested": "Task request",
   "reasoningReserve": "Reasoning reserve",

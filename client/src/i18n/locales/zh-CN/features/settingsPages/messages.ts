@@ -335,7 +335,7 @@ export default {
   "routesLeaveBlankForAutomaticAllocationUsuallyStartingAt": "留空时自动分配，通常从 {{value1}} Tokens 起。",
   "routesUseProviderDefaultOutputLimit": "使用服务商默认上限",
   "routesProviderDefaultOutputLimitHelp": "开启后，支持此选项的模型请求由服务商决定单次输出长度，服务商的默认值可能更低。Anthropic 协议、连接检测和需要预留额度的任务仍使用明确上限。",
-  "routesProviderDefaultOutputFieldHelp": "当请求需要明确的输出上限时，才使用这里的设置。",
+  "routesProviderDefaultOutputFieldHelp": "开启「使用服务商默认上限」时，这里的数值不生效；关闭后，模型请求才会使用这里的上限。",
   "routesProviderDefaultOutputLimitSaveFailed": "未能保存输出上限设置，请重试。",
   "routesProviderDefaultOutputLimitLoadFailed": "未能读取输出上限设置，请刷新页面后重试。",
   "routesLeaveBlankForTheSystemDefault": "留空则使用系统默认",

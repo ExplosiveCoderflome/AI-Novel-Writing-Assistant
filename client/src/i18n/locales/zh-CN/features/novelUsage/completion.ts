@@ -1,6 +1,5 @@
 export default {
   "budget": "输出预算",
-  "endpointDecides": "由端点决定",
   "budgetSummary": "{{tokens}} tokens · {{source}}",
   "budgetTokens": "{{quantity}} Tokens",
   "finishReason": "模型结束原因 · {{reason}}",
@@ -14,7 +13,7 @@ export default {
     "endpoint": "模型输出上限",
     "frozen": "已保存的任务预算",
     "structured": "结构化输出限制",
-    "provider": "由端点决定"
+    "provider": "服务商默认上限"
   },
   "requested": "任务请求",
   "reasoningReserve": "思考预留"

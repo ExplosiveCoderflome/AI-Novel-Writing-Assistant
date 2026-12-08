@@ -335,7 +335,7 @@ export default {
   "routesLeaveBlankForAutomaticAllocationUsuallyStartingAt": "Leave blank for automatic allocation, usually starting at {{value1}} tokens.",
   "routesUseProviderDefaultOutputLimit": "Use provider’s default output limit",
   "routesProviderDefaultOutputLimitHelp": "Let the provider set the output limit for supported requests. Its default may be lower. Anthropic requests, connection checks, and tasks that reserve tokens still use an explicit limit.",
-  "routesProviderDefaultOutputFieldHelp": "This setting applies when a request requires an explicit output limit.",
+  "routesProviderDefaultOutputFieldHelp": "While “Use provider’s default output limit” is on, this value is not used. Turn it off to apply this limit to model requests.",
   "routesProviderDefaultOutputLimitSaveFailed": "Couldn’t save the output limit setting. Try again.",
   "routesProviderDefaultOutputLimitLoadFailed": "Couldn’t load the output limit setting. Refresh the page and try again.",
   "routesLeaveBlankForTheSystemDefault": "Leave blank for the system default",
