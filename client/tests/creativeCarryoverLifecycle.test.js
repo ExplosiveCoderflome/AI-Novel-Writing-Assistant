@@ -98,7 +98,11 @@ before(async () => {
           fail:async index=>flush(()=>pending[index].reject(new Error('model unavailable'))),
           completeSave:async index=>flush(()=>saves[index].resolve({success:true,data:{id:taskId}})),
           failSave:async index=>flush(()=>saves[index].reject(new Error('save unavailable'))),
-          click:async label=>flush(()=>button(label)?.click()),
+          click:async label=>flush(()=>{
+            const target = button(label);
+            if (!target) throw new Error('Missing button: ' + label);
+            target.click();
+          }),
           switchSource:async analysis=>flush(()=>navigate(url(analysis))),
           cleanup:async()=>{await act(async()=>{root.unmount();await new Promise(resolve=>setTimeout(resolve,10))});client.clear();}
         };
@@ -173,7 +177,7 @@ test("regeneration blocks adoption until completion and a failed regeneration ke
   try {
     await page.complete(0, { status: "ready", contract: contract("adaptation") });
     assert.equal(page.surface.querySelector('[role="dialog"]'), null, "generation must not interrupt writing with a popup");
-    await page.click("查看创作方案");
+    await page.click("查看并采用创作方案");
     assert.match(page.surface.textContent, /独立角色与世界/);
     await page.click("重新生成");
     assert.equal(page.pending.length, 2);
@@ -196,14 +200,14 @@ test("material failures and mismatched results release the request state without
   const page = await mount();
   try {
     await page.complete(0, { status: "insufficient_material", bookAnalysisId: "analysis-1", analysisTitle: "参考小说", missingSectionTitles: ["人物系统"], sourceVersionReadable: true });
-    await page.click("查看创作方案");
+    await page.click("查看并采用创作方案");
     assert.match(page.surface.textContent, /拆书还缺少：人物系统/);
     assert.equal(page.button("采用推荐方案"), undefined);
   } finally { await page.cleanup(); }
   const mismatched = await mount();
   try {
     await mismatched.complete(0, { status: "ready", contract: contract("continuation", "another-analysis") });
-    await mismatched.click("查看创作方案");
+    await mismatched.click("查看并采用创作方案");
     assert.match(mismatched.surface.textContent, /与当前参考作品不一致/);
     assert.equal(mismatched.button("重试生成").disabled, false);
     assert.equal(mismatched.button("采用推荐方案"), undefined);
@@ -217,7 +221,7 @@ test("a late response from the previous source cannot replace the newly selected
     assert.equal(page.pending.length, 2);
     await page.complete(1, { status: "ready", contract: contract("continuation", "analysis-2", "第二本") });
     await page.complete(0, { status: "ready", contract: contract("continuation", "analysis-1", "第一本") });
-    await page.click("查看创作方案");
+    await page.click("查看并采用创作方案");
     assert.match(page.surface.textContent, /开篇方向1第二本/);
     assert.doesNotMatch(page.surface.textContent, /开篇方向1第一本/);
     assert.equal(page.button("采用推荐方案").disabled, false);
@@ -228,7 +232,7 @@ test("adoption waits for the task save, prevents duplicate actions and stays ret
   const page = await mount({ taskId: "task-1" });
   try {
     await page.complete(0, { status: "ready", contract: contract() });
-    await page.click("查看创作方案");
+    await page.click("查看并采用创作方案");
     await page.click("采用推荐方案");
     assert.equal(page.saves.length, 1);
     assert.equal(page.saves[0].input.workflowTaskId, "task-1");
@@ -253,13 +257,13 @@ test("the idea-stage entry opens a dismissible dialog and keeps its result acros
     assert.equal(page.container.firstElementChild.querySelector("h1").textContent, "起始想法");
     assert.equal(page.container.querySelector('section[aria-label="创作承接方案"]'), null);
     assert.equal(page.surface.querySelector('[role="dialog"]'), null);
-    await page.click("查看创作方案");
+    await page.click("查看并采用创作方案");
     assert.ok(page.surface.querySelector('[role="dialog"]'));
     await page.click("返回开书设置");
     assert.equal(page.surface.querySelector('[role="dialog"]'), null);
     await page.complete(0, { status: "ready", contract: contract() });
     assert.equal(page.surface.querySelector('[role="dialog"]'), null);
-    await page.click("查看创作方案");
+    await page.click("查看并采用创作方案");
     assert.equal(page.button("采用推荐方案").disabled, false);
     assert.equal(page.pending.length, 1, "opening or closing the dialog must not regenerate the proposal");
     await page.click("采用推荐方案");

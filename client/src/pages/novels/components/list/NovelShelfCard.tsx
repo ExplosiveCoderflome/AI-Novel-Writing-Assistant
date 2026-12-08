@@ -341,7 +341,7 @@ export function NovelShelfCard(props: {
   const { novel } = props;
   const directorHref = getDirectorWorkspaceHref(novel);
   const action = getPrimaryAction(novel);
-  const progress = getProgress(novel);
+  const progress = directorHref ? 0 : getProgress(novel);
   const chapterLabel = getChapterCountLabel(novel);
   const coverStatus = novel.coverGeneration?.status && novel.coverGeneration.status !== "succeeded"
     ? novel.coverGeneration.status

@@ -66,6 +66,7 @@
 - 完整短篇在书架显示实际正文字数和完成进度，后续修订失败不影响作品完成状态。
 - 短篇修订未产生变化时可直接继续修改，并显示修改进度；中途失败保留已生成内容，便于接续完成。
 - 提示词工作台可查看对话开书、整书修改、资料查证和短篇修订的示例提示词。
+- 书架的 V2 导演作品卡片按已写章节和作品状态显示摘要。手机端的对话开书页面使用与其他创作页一致的宽度限制。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

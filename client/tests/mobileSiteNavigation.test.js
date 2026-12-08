@@ -14,6 +14,7 @@ const routedPaths = [
   "/help",
   "/novels",
   "/novels/create",
+  "/novels/opening-chat",
   "/novels/demo/preview",
   "/novels/demo/edit",
   "/novels/demo/chapters/chapter-1",
@@ -59,7 +60,7 @@ test("mobile primary nav keeps core beginner actions visible", () => {
     [
       ["home", "/", "首页"],
       ["novels", "/novels", "小说"],
-      ["creation", "/creative-hub", "创作"],
+      ["creation", "/novels/opening-chat", "创作"],
       ["tasks", "/tasks", "运行记录"],
       ["more", "", "更多"],
     ],

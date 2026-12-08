@@ -3,7 +3,7 @@ import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextV
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams, useLocation, useNavigate } from "react-router-dom";
-import { createDirectorCommandKey, getDirectorRunDetail, getDirectorRuntimeStatus, getDirectorSummary, getDirectorWorkspace, submitDirectorCommand, type DirectorDriver } from "@/api/directorNext";
+import { createDirectorCommandKey, getDirectorRunDetail, getDirectorRuntimeStatus, getDirectorSummary, getDirectorWorkspace, pauseActiveDirectorRun, submitDirectorCommand, type DirectorDriver } from "@/api/directorNext";
 import { useLLMStore } from "@/store/llmStore";
 import {directorPollInterval} from "./polling";
 import { getNovelDetail } from "@/api/novel";
@@ -16,7 +16,7 @@ import OutlineWritingControls from "@/components/outlines/OutlineWritingControls
 import DirectorStart from "@/components/directorNext/DirectorStart";
 import { ResizableWorkspace } from "@/components/layout/resizableWorkspace";
 import { previewStates, previewTimeline, previewView } from "./preview";
-import { NovelWorkspace, previewBook, resolveSavedReview } from "./workspace";
+import { NovelWorkspace, previewBook, resolveReplanNavigation, resolveSavedReview } from "./workspace";
 import { useGenerationFollow, useWorkspaceActivity } from "./generation";
 import DirectorVersionControl from "@/components/directorVersion/DirectorVersionControl";
 import { Sparkles } from "lucide-react";
@@ -78,9 +78,9 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const error = detailQuery.error ?? summaryQuery.error;
   const diagnostic = diagnosticQuery.data?.data;
   const metadata = novelQuery.data?.data;
-  const replanTarget = view?.replanTarget?.chapterId === params.get("replanChapter") ? view?.replanTarget : undefined;
+  const { target: replanTarget, clear: clearReplanQuery } = resolveReplanNavigation(view, params.get("replanChapter"));
   const nextOutlineChapter = book?.outlineBinding ? nextUnwrittenChapter(book.chapters, book.novel.estimatedChapterCount ?? 1) : null;
-  const outlineCanLaunch = !error && !summaryQuery.isLoading && (!view || view.availableActions.some(action => action.command === "open_run"));
+  const outlineCanLaunch = !error && !summaryQuery.isLoading && (!view || canLaunchDirectorRun(view));
   const canUseBookEditAction = (action: BookEditSuggestedAction) => action.kind !== "start_chapter_writing"
     || Boolean(book && !bookQuery.isError && (!book.outlineBinding
       || (metadata && outlineCanLaunch && action.fromChapter === nextOutlineChapter && action.toChapter === nextOutlineChapter)));
@@ -89,8 +89,8 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     book, null, uiI18n.resolvedLanguage === "en" ? "en" : "zh-CN",
   ) : null;
   useEffect(() => {
-    if (params.has("replanChapter") && view && view.mode !== "paused") setParams({}, {replace: true});
-  }, [params, setParams, view?.mode]);
+    if (clearReplanQuery) setParams({}, {replace: true});
+  }, [clearReplanQuery, setParams]);
   const openProseImpactReview = (suggestions: CharacterProfileImpactSuggestion[]) => {
     const queue = suggestions.flatMap(suggestion => (suggestion.paragraphs ?? []).map(paragraph => ({
       key: `${suggestion.candidateId}:${paragraph.paragraph}`,
@@ -120,15 +120,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       return;
     }
     if (action.kind === "pause_active_run") {
-      if (!view?.runId || (view.mode !== "running" && view.mode !== "queued")) {
-        throw new Error(uiI18n.t("bookEditNoActiveRunToPause", { ns: "directorNext" }));
-      }
-      await submitDirectorCommand({
-        type: "pause",
-        runId: view.runId,
-        expectedVersion: view.sourceTrace.controlVersion,
-        idempotencyKey: createDirectorCommandKey(),
-      });
+      await pauseActiveDirectorRun(view);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.directorNext.summary(novelId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.directorNext.detail(novelId) }),
