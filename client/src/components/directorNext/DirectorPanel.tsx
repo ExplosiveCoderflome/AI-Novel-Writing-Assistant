@@ -53,6 +53,14 @@ export function canLaunchDirectorRun(view: DashboardView): boolean {
     && view.availableActions.some(action => action.command === "open_run");
 }
 
+export function resolveReplanNavigation(view: DashboardView | null | undefined, chapterId: string | null) {
+  const target = view?.replanTarget;
+  return {
+    target: target?.chapterId === chapterId ? target : undefined,
+    clear: chapterId !== null && Boolean(view && view.mode !== "paused"),
+  };
+}
+
 export default function DirectorPanel({ view, novelId, timeline = [], preview = false, startForm, reviewTarget, reviewReady = false, reviewCanRegenerate = false, reviewRunId, reviewVersion, renderPlanEditor, proseApproval, outlineBound = false }: DirectorPanelProps) {
   useUiTranslation("directorNext");
   const candidates = useDirectorCharacterCandidates(view.runId, !preview);

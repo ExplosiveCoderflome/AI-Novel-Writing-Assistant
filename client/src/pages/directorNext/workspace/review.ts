@@ -1,6 +1,5 @@
 import type {UiMessage} from "@ai-novel/shared/types/api";
 import type {VolumeChapterPlan} from "@ai-novel/shared/types/novel";
-import type {DashboardView} from "@/api/directorNext";
 import type {WorkspaceBook, WorkspaceChapter} from "./model";
 
 const labels: Record<string,string> = {story_macro:"故事规划",book_contract:"创作约定",world_skeleton:"世界设定",volume_beat_sheet:"本卷节奏",volume_chapter_list:"本卷章节路线",character_cast:"角色阵容",volume_strategy:"卷纲",chapter_task_sheet:"章节任务与场景",chapter_execution_contract:"正文执行计划",chapter_batch_closed:"本批次正文"};
@@ -26,14 +25,6 @@ export interface SavedReview {
   plans?:VolumeChapterPlan[];
   executions?:WorkspaceBook["executionPlans"];
   chapters?:WorkspaceChapter[];
-}
-
-export function resolveReplanNavigation(view: DashboardView | null | undefined, chapterId: string | null) {
-  const target = view?.replanTarget;
-  return {
-    target: target?.chapterId === chapterId ? target : undefined,
-    clear: chapterId !== null && Boolean(view && view.mode !== "paused"),
-  };
 }
 
 /** Navigation selects saved book assets, never derives a director state or authorization. */
