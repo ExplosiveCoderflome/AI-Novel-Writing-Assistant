@@ -2,6 +2,7 @@ import { createUiMessageError } from "@/i18n";
 import { WritingLanguageField } from "@/components/creation/WritingLanguageField";
 import { DEFAULT_WRITING_LANGUAGE, normalizeWritingLanguage, type WritingLanguage } from "@ai-novel/shared/types/novel";
 import { getWritingLanguageScaleDefaults } from "@ai-novel/shared/types/writingLanguageDefaults";
+import { creativeCarryoverClosenessModeSchema } from "@ai-novel/shared/types/creativeCarryoverContract";
 import UiText from "@/components/i18n/LocalizedText";
 import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { getBookAnalysis } from "@/api/bookAnalysis";
@@ -99,6 +100,8 @@ function CreationStudioWorkspace() {
     if (savedLanguage) setWritingLanguage(savedLanguage);
   }, [task?.taskId, savedLanguage]);
   const referenceAnalysisId = searchParams.get("bookAnalysisId") ?? task?.referenceSelection?.analysisId ?? "";
+  const requestedCloseness = creativeCarryoverClosenessModeSchema.safeParse(searchParams.get("referenceClosenessMode"));
+  const referenceClosenessMode = requestedCloseness.success ? requestedCloseness.data : task?.referenceSelection?.closenessMode;
   const requestedDocumentId = searchParams.get("sourceDocumentId") ?? task?.referenceSelection?.documentId ?? "";
   const referenceRequested = Boolean(referenceAnalysisId || requestedDocumentId || task?.reference);
   const referenceQuery = useQuery({ queryKey: ["short-story-reference", referenceAnalysisId],
@@ -141,11 +144,11 @@ function CreationStudioWorkspace() {
 
   const interpretMutation = useMutation({
     mutationFn: () => taskId ? regenerateCreationDirections(taskId, {
-      ...(referenceRequested ? {reference:{analysisId:referenceAnalysisId,documentId:referenceDocumentId,sectionKeys:referenceSections,goal:referenceGoal.trim()}} : {}),
+      ...(referenceRequested ? {reference:{analysisId:referenceAnalysisId,documentId:referenceDocumentId,sectionKeys:referenceSections,goal:referenceGoal.trim(),closenessMode:referenceClosenessMode}} : {}),
       narrativeForm: referenceRequested || shortStoryEntry ? "short_story" : narrativeForm,
       writingLanguage, targetWordCount, writingPlatformPreference: initialPlatformPreference,
     }) : interpretCreationIdea({
-      ...(referenceRequested ? {reference:{analysisId:referenceAnalysisId,documentId:referenceDocumentId,sectionKeys:referenceSections,goal:referenceGoal.trim()}} : {}),
+      ...(referenceRequested ? {reference:{analysisId:referenceAnalysisId,documentId:referenceDocumentId,sectionKeys:referenceSections,goal:referenceGoal.trim(),closenessMode:referenceClosenessMode}} : {}),
       idea: idea.trim(),
       writingLanguage,
       preferredNarrativeForm: shortStoryEntry ? "short_story" : undefined,

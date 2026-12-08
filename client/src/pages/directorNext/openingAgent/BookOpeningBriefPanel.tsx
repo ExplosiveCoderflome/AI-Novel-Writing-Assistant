@@ -21,7 +21,7 @@ export function buildShortStoryCreationHref(brief: BookOpeningBrief, title: stri
   const params = new URLSearchParams({form: "short_story", idea, writingLanguage: brief.writingLanguage});
   if (brief.referenceBookAnalysisId) {
     params.set("bookAnalysisId", brief.referenceBookAnalysisId);
-    params.set("referenceMode", "adaptation");
+    if (brief.referenceClosenessMode) params.set("referenceClosenessMode", brief.referenceClosenessMode);
   }
   return `/create?${params}`;
 }

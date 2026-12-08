@@ -1,5 +1,6 @@
 import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
 import { BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
+import { creativeCarryoverClosenessModeSchema } from "@ai-novel/shared/types/creativeCarryoverContract";
 import { Router } from "express";
 import { z } from "zod";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
@@ -23,6 +24,7 @@ const referenceSchema = z.object({
   analysisId: z.string().trim().min(1), documentId: z.string().trim().min(1),
   sectionKeys: z.array(z.enum(BOOK_ANALYSIS_SECTIONS.map((section) => section.key))).min(1).max(8).optional(),
   goal: z.string().trim().min(1).max(4000),
+  closenessMode: creativeCarryoverClosenessModeSchema.optional(),
 }).strict();
 const interpretSchema = z.object({
   writingLanguage: z.enum(WRITING_LANGUAGES).optional(),

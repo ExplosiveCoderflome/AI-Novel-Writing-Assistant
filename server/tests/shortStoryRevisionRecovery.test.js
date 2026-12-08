@@ -779,11 +779,15 @@ test("confirmed reference contract reaches planning, writing, auditing, repairs 
   const h = harness((input) => input.asset.id === "shortStoryFullAuditPrompt"
     ? { decision: "patchable", summary: "调整线索", issues: [{ code: "clue", description: "调整线索", affectedSegmentOrders: [1] }] }
     : creationOutput(input));
-  const task = await h.creation.interpret(referenceInput(f));
+  const input = referenceInput(f); input.reference.closenessMode = "same_genre_skeleton";
+  const task = await h.creation.interpret(input);
+  assert.equal(task.referenceSelection.closenessMode, "same_genre_skeleton");
+  assert.equal(h.calls.find(call => call.asset === "shortStoryReferenceExtractPrompt").input.closenessMode, "same_genre_skeleton");
   const confirmation = await h.creation.confirm(task.taskId, confirmInput(task.taskId));
   await h.production.run(task.taskId);
   let projection = await h.studio.getProjection(confirmation.novelId);
   assert.equal(projection.reference.analysisId, f.analysis.id);
+  assert.equal(projection.reference.closenessMode, "same_genre_skeleton");
   const snapshot = (await prisma.novel.findUnique({ where: { id: confirmation.novelId } })).shortStoryReferenceJson;
   const preview = await h.studio.previewRevision(confirmation.novelId, "调整第二处线索");
   await h.studio.applyRevision(confirmation.novelId, preview.intentVersionId);
@@ -793,7 +797,10 @@ test("confirmed reference contract reaches planning, writing, auditing, repairs 
   for (const asset of expected) {
     const calls = h.calls.filter((call) => call.asset === asset);
     assert.ok(calls.length, asset);
-    for (const call of calls) assert.equal(call.input.reference?.goal, "借鉴线索回收和快节奏", asset);
+    for (const call of calls) {
+      assert.equal(call.input.reference?.goal, "借鉴线索回收和快节奏", asset);
+      assert.equal(call.input.reference?.closenessMode, "same_genre_skeleton", asset);
+    }
   }
   assert.equal((await prisma.novel.findUnique({ where: { id: confirmation.novelId } })).shortStoryReferenceJson, snapshot);
 });
@@ -810,10 +817,13 @@ test("reference updates invalidate unconfirmed directions instead of silently ch
 test("confirmed sources remain immutable after analysis changes and deletion, including restart and replan", async () => {
   const f = await referenceFixture();
   const first = harness(creationOutput);
-  const task = await first.creation.interpret(referenceInput(f));
+  const input = referenceInput(f); input.reference.closenessMode = "structure_only";
+  const task = await first.creation.interpret(input);
   const result = await first.creation.confirm(task.taskId, confirmInput(task.taskId));
   await first.production.run(task.taskId);
   const saved = (await prisma.novel.findUnique({ where: { id: result.novelId } })).shortStoryReferenceJson;
+  assert.equal(JSON.parse(saved).closenessMode, "structure_only");
+  assert.equal(JSON.parse(saved).selection.closenessMode, "structure_only");
   await prisma.bookAnalysisSection.update({ where: { analysisId_sectionKey: { analysisId: f.analysis.id, sectionKey: "style_technique" } },
     data: { aiContent: "新的不同写法" } });
   const next = harness((input) => {
@@ -832,7 +842,10 @@ test("confirmed sources remain immutable after analysis changes and deletion, in
   await next.studio.applyRevision(result.novelId, preview.intentVersionId);
   await next.production.run(task.taskId);
   assert.equal((await prisma.novel.findUnique({ where: { id: result.novelId } })).shortStoryReferenceJson, saved);
-  for (const call of next.calls) assert.equal(call.input.reference?.goal, "借鉴线索回收和快节奏");
+  for (const call of next.calls) {
+    assert.equal(call.input.reference?.goal, "借鉴线索回收和快节奏");
+    assert.equal(call.input.reference?.closenessMode, "structure_only");
+  }
   await first.creation.confirm(task.taskId, confirmInput(task.taskId)); // repeated confirmation returns the same novel, even when source is disabled.
   assert.equal(await prisma.creationStudioConfirmation.count({ where: { workflowTaskId: task.taskId } }), 1);
 });
@@ -890,9 +903,10 @@ test("HTTP validates reference selection and preserves its binding through confi
   const base = "http://127.0.0.1:" + server.address().port;
   const post = (route, body) => fetch(base + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   try {
-    const input = referenceInput(f);
+    const input = referenceInput(f); input.reference.closenessMode = "structure_only";
     assert.equal((await post("/interpret", { ...input, reference: { ...input.reference, goal: " " } })).status, 400);
     assert.equal((await post("/interpret", { ...input, reference: { ...input.reference, sectionKeys: ["unknown"] } })).status, 400);
+    assert.equal((await post("/interpret", { ...input, reference: { ...input.reference, closenessMode: "unknown" } })).status, 400);
     const invalid = await post("/interpret", { ...input, reference: { ...input.reference, documentId: "another-document" } });
     assert.equal(invalid.status, 201);
     assert.equal((await invalid.json()).data.status, "failed");
@@ -901,11 +915,14 @@ test("HTTP validates reference selection and preserves its binding through confi
     assert.equal(created.status, 201);
     const task = (await created.json()).data;
     assert.equal(task.reference.analysisId, f.analysis.id);
+    assert.equal(task.reference.closenessMode, "structure_only");
+    assert.equal(task.referenceSelection.closenessMode, "structure_only");
     const confirmed = await post("/" + task.taskId + "/confirm", confirmInput(task.taskId));
     assert.equal(confirmed.status, 200);
     const result = (await confirmed.json()).data;
     const novel = await prisma.novel.findUnique({ where: { id: result.novelId } });
     assert.equal(JSON.parse(novel.shortStoryReferenceJson).analysisId, f.analysis.id);
+    assert.equal(JSON.parse(novel.shortStoryReferenceJson).closenessMode, "structure_only");
   } finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
 });
 
