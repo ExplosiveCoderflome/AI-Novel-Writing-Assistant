@@ -5,13 +5,15 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, CopyCheck, RefreshCw, Save } from "lucide-react";
-import type { StructuredFallbackSettings } from "@/api/settings";
+import type { ModelRoutesResponse, StructuredFallbackSettings } from "@/api/settings";
+import type { ApiResponse } from "@ai-novel/shared/types/api";
 import {
   getAPIKeySettings,
   getModelRoutes,
   getModelRouteConnectivity,
   getStructuredFallbackConfig,
   saveModelRoute,
+  saveProviderDefaultOutputLimit,
   saveStructuredFallbackConfig,
   testModelRouteConnectivity,
 } from "@/api/settings";
@@ -65,6 +67,15 @@ export default function ModelRoutesPage() {
   const modelRoutesQuery = useQuery({
     queryKey: queryKeys.settings.modelRoutes,
     queryFn: getModelRoutes,
+  });
+
+  const saveOutputLimit = useMutation({
+    mutationFn: saveProviderDefaultOutputLimit,
+    onSuccess: async (response) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.settings.modelRoutes });
+      queryClient.setQueryData<ApiResponse<ModelRoutesResponse>>(queryKeys.settings.modelRoutes, (current) =>
+        current?.data && response.data ? { ...current, data: { ...current.data, ...response.data } } : current);
+    },
   });
 
   const modelRouteConnectivityQuery = useQuery({
@@ -130,6 +141,7 @@ export default function ModelRoutesPage() {
 
   const providerConfigs = useMemo(() => apiKeySettingsQuery.data?.data ?? [], [apiKeySettingsQuery.data?.data]);
   const modelRoutes = modelRoutesQuery.data?.data;
+  const useProviderDefaultOutputLimit = modelRoutes?.useProviderDefaultOutputLimit ?? false;
   const modelRouteConnectivity = modelRouteConnectivityQuery.data?.data;
   const structuredFallback = structuredFallbackQuery.data?.data;
   const taskTypes = modelRoutes?.taskTypes ?? [];
@@ -271,6 +283,30 @@ export default function ModelRoutesPage() {
 
   return (
     <div className="space-y-4">
+      <div className="flex items-start justify-between gap-4 px-1 py-3">
+        <div className="space-y-1">
+          <label htmlFor="provider-default-output-limit" className="text-sm font-medium">
+            {uiI18n.t("routesUseProviderDefaultOutputLimit", { ns: "settingsPages" })}
+          </label>
+          <p id="provider-default-output-help" className="max-w-prose text-sm text-muted-foreground">
+            {uiI18n.t("routesProviderDefaultOutputLimitHelp", { ns: "settingsPages" })}
+          </p>
+          {saveOutputLimit.isError || modelRoutesQuery.isError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {uiI18n.t(saveOutputLimit.isError ? "routesProviderDefaultOutputLimitSaveFailed" : "routesProviderDefaultOutputLimitLoadFailed", { ns: "settingsPages" })}
+            </p>
+          ) : null}
+        </div>
+        <Switch
+          id="provider-default-output-limit"
+          className="mt-1 shrink-0"
+          aria-describedby="provider-default-output-help"
+          aria-busy={saveOutputLimit.isPending}
+          checked={useProviderDefaultOutputLimit}
+          disabled={!modelRoutes || saveOutputLimit.isPending}
+          onCheckedChange={(enabled) => saveOutputLimit.mutate(enabled)}
+        />
+      </div>
       <Card>
         <CardHeader>
           <CardTitle>{uiI18n.t("routesConnectionCheck", {ns: "settingsPages"})}</CardTitle>
@@ -331,6 +367,7 @@ export default function ModelRoutesPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           <ModelRouteFields
+            useProviderDefaultOutputLimit={useProviderDefaultOutputLimit}
             draft={routeBulkDraft}
             providerConfigs={providerConfigs}
             providerOptions={providerOptions}
@@ -426,6 +463,7 @@ export default function ModelRoutesPage() {
           </div>
 
           <ModelRouteFields
+            useProviderDefaultOutputLimit={useProviderDefaultOutputLimit}
             draft={fallbackDraft}
             providerConfigs={providerConfigs}
             providerOptions={providerOptions}
@@ -496,6 +534,7 @@ export default function ModelRoutesPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               <ModelRouteFields
+                useProviderDefaultOutputLimit={useProviderDefaultOutputLimit}
                 draft={draft}
                 providerConfigs={providerConfigs}
                 providerOptions={providerOptions}

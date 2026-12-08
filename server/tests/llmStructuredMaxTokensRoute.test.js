@@ -3,8 +3,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createServer } = require("node:http");
 const { HumanMessage } = require("@langchain/core/messages");
+const { z } = require("zod");
 const { builtinCapability, saveCapability } = require("../dist/llm/compatibility");
 const { prisma } = require("../dist/db/prisma");
+const { invokeStructuredLlmDetailed, summarizeStructuredOutputFailure } = require("../dist/llm/structuredInvoke");
+const fallbackSettings = require("../dist/llm/structuredFallbackSettings");
+const { streamStructuredPrompt } = require("../dist/prompting/core/promptRunner");
+const { shortStoryPlanPrompt } = require("../dist/prompting/prompts/shortStory/shortStory.prompts");
+const { withLlmTaskOutputBudgets, withRequiredLlmOutputLimit, saveUseProviderDefaultOutputLimit } = require("../dist/platform/llm/execution");
 const {
   resolveLLMClientOptions,
   getLLM,
@@ -39,12 +45,33 @@ test("structured explicit maxTokens reaches the request configuration", async ()
   }
 });
 
-test("an automatic request sends 16K and can end after a short answer", async (t) => {
+test("the persisted output policy reaches physical requests and restores configured limits when disabled", async (t) => {
   const requests = [];
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
-    requests.push(JSON.parse(body));
+    const request = JSON.parse(body);
+    requests.push(request);
+    if (request.stream) {
+      const repair = request.messages.some(message => String(message.content).includes("你是 JSON 修复器"));
+      const truncated = request.model === "truncated";
+      let content = '{"wrong":true}';
+      if (truncated) content = '{"ok":';
+      if (repair || request.model === "alternate") content = '{"ok":true}';
+      const chunks = [
+        { delta: { content }, finish_reason: null },
+        { delta: {}, finish_reason: truncated ? "length" : "stop" },
+      ];
+      res.setHeader("Content-Type", "text/event-stream");
+      for (const choice of chunks) {
+        res.write("data: " + JSON.stringify({
+          id: "fixture", created: 1, model: request.model, object: "chat.completion.chunk",
+          choices: [{ index: 0, ...choice }],
+        }) + "\n\n");
+      }
+      res.end("data: [DONE]\n\n");
+      return;
+    }
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({
       id: "fixture", created: 1, model: MODEL, object: "chat.completion",
@@ -74,6 +101,79 @@ test("an automatic request sends 16K and can end after a short answer", async (t
   await limited.invoke([new HumanMessage("简短回答")]);
   assert.equal(requests[1].max_tokens, 8192);
   assert.deepEqual(requests[1].thinking, { type: "disabled" });
+
+  await saveUseProviderDefaultOutputLimit(true);
+  t.after(() => saveUseProviderDefaultOutputLimit(false));
+  const options = { model: MODEL, apiKey: "fixture", baseURL, maxTokens: 5000 };
+  const providerDefault = await getLLM(PROVIDER, { ...options, modelKwargs: { max_completion_tokens: 6000 } });
+  await providerDefault.invoke([new HumanMessage("简短回答")]);
+
+  const findRoute = prisma.modelRouteConfig.findUnique;
+  t.after(() => { prisma.modelRouteConfig.findUnique = findRoute; });
+  prisma.modelRouteConfig.findUnique = async () => ({
+    provider: PROVIDER, model: MODEL, temperature: 0.2, maxTokens: 60000,
+    requestProtocol: "openai_compatible", structuredResponseFormat: "prompt_json",
+  });
+  const structured = {
+    ...options, provider: PROVIDER, taskType: "planner", structuredStrategy: "prompt_json",
+    label: "fixture.output-limit", schema: z.object({ ok: z.literal(true) }),
+    systemPrompt: "Return JSON", userPrompt: "ok", disableFallbackModel: true, transportRetryCount: 0,
+  };
+  const result = await invokeStructuredLlmDetailed({ ...structured, maxRepairAttempts: 1 });
+  assert.deepEqual(result.data, { ok: true });
+  assert.equal(result.repairUsed, true);
+  await assert.rejects(invokeStructuredLlmDetailed({ ...structured, model: "truncated", maxRepairAttempts: 0 }), error => {
+    assert.equal(error.category, "output_budget_exhausted");
+    assert.equal(error.diagnostics.response.maxTokens, null);
+    assert.equal(error.diagnostics.response.budgetTrace.finalMaxTokens, null);
+    assert.equal(error.diagnostics.response.budgetTrace.source, "provider");
+    assert.match(summarizeStructuredOutputFailure({ error }).summary, /服务商默认上限/);
+    return true;
+  });
+  setProviderSecretCache(PROVIDER, { key: "fixture", baseURL, model: MODEL });
+  t.after(() => setProviderSecretCache(PROVIDER, null));
+  t.mock.method(fallbackSettings, "getStructuredFallbackSettings", async () => ({
+    enabled: true, provider: PROVIDER, model: "alternate", temperature: 0.2, maxTokens: 12000, retryCount: 0,
+  }));
+  const fallback = await invokeStructuredLlmDetailed({
+    ...structured, model: "truncated", maxRepairAttempts: 0, disableFallbackModel: false,
+  });
+  assert.equal(fallback.diagnostics.fallbackUsed, true);
+  const streamed = await streamStructuredPrompt({
+    asset: shortStoryPlanPrompt,
+    promptInput: {
+      originalIdea: "A missing letter", understanding: "Trace the letter before dawn", targetWordCount: 3000,
+      direction: {
+        id: "original", title: "A Missing Letter", premise: "A courier discovers a missing letter",
+        coreExperience: "Uncover a secret", protagonist: "Lin", centralConflict: "The letter is hidden",
+        endingPromise: "Recover the letter", styleKeywords: ["direct"],
+      },
+    },
+    options: { provider: PROVIDER, model: "truncated", maxTokens: 5000 },
+  });
+  const rejected = assert.rejects(streamed.complete, /服务商默认上限/);
+  for await (const _chunk of streamed.stream) { /* consume the response */ }
+  await rejected;
+  assert.deepEqual(requests.slice(2).map(request => request.model), [
+    MODEL, MODEL, MODEL, "truncated", "truncated", "alternate", "truncated",
+  ]);
+  for (const request of requests.slice(2)) {
+    assert.ok(!Object.hasOwn(request, "max_tokens"));
+    assert.ok(!Object.hasOwn(request, "max_completion_tokens"));
+  }
+
+  const anthropic = await resolveLLMClientOptions(PROVIDER, { ...options, requestProtocol: "anthropic" });
+  assert.equal(anthropic.maxTokens, 5000);
+  const reserved = await withRequiredLlmOutputLimit(() => resolveLLMClientOptions(PROVIDER, options));
+  assert.equal(reserved.maxTokens, 5000);
+  const frozen = await withLlmTaskOutputBudgets([{ provider: PROVIDER, model: MODEL, taskType: "planner", maxTokens: 2500 }],
+    () => resolveLLMClientOptions(PROVIDER, { ...options, taskType: "planner" }));
+  assert.equal(frozen.maxTokens, 2500);
+
+  await saveUseProviderDefaultOutputLimit(false);
+  const restored = await getLLM(PROVIDER, { ...options, maxTokens: undefined, taskType: "planner" });
+  await restored.invoke([new HumanMessage("简短回答")]);
+  assert.equal(requests.at(-1).max_tokens, 8192, "restores the route and its model compatibility cap");
 });
 
 test("structured route maxTokens survives when task options omit maxTokens", async () => {

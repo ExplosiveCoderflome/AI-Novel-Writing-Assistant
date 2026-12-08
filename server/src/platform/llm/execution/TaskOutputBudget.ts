@@ -1,4 +1,5 @@
 import {AsyncLocalStorage} from "node:async_hooks";
+import {withRequiredLlmOutputLimit} from "./ProviderOutputLimitSettings";
 
 export interface LlmTaskOutputBudget {provider: string; model: string; taskType: string; maxTokens: number}
 export class MissingTaskOutputBudgetError extends Error {
@@ -17,7 +18,8 @@ interface BudgetScope {
 const storage = new AsyncLocalStorage<BudgetScope>();
 
 /** Configuration capture reads persisted settings, independently of an executing stage's frozen allowance. */
-export const withoutLlmTaskOutputBudgets = <T>(operation: () => Promise<T>): Promise<T> => storage.exit(operation);
+export const withoutLlmTaskOutputBudgets = <T>(operation: () => Promise<T>): Promise<T> =>
+  storage.exit(() => withRequiredLlmOutputLimit(operation));
 
 /** Caller-owned task allowances replace legacy request defaults only inside this asynchronous execution. */
 export function withLlmTaskOutputBudgets<T>(rows: readonly LlmTaskOutputBudget[], operation: () => Promise<T>,

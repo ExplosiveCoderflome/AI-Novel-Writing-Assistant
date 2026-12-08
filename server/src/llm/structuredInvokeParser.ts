@@ -390,7 +390,7 @@ export async function parseStructuredLlmRawContentDetailed<T>(
     : input.rawContent.trim() ? null : "empty_response";
   if (input.responseEvidence) input.responseEvidence.failureReason = responseFailureReason;
   if (terminalResponseReason(responseFailureReason)) {
-    const failure = describeStructuredResponseFailure(responseFailureReason!);
+    const failure = describeStructuredResponseFailure(responseFailureReason!, input.responseEvidence);
     throw buildStructuredError({
       message: `[${input.label}] ${failure.message}`,
       category: failure.category,

@@ -1,6 +1,16 @@
 import type { StructuredFailureReason, StructuredResponseEvidence } from "@ai-novel/shared/types/structuredDiagnostics";
 import { extractLlmTokenUsage, mergeStreamTokenUsage } from "../usage";
 
+export function describeProviderDefaultTruncation(response?: StructuredResponseEvidence): string | undefined {
+  if (response?.budgetTrace?.source !== "provider"
+    || (response.failureReason !== "reasoning_budget_exhausted" && response.failureReason !== "output_budget_exhausted")) return undefined;
+  const used = response.tokenUsage?.completionTokens;
+  const reported = used == null ? "" : `服务商报告输出了 ${used.toLocaleString("zh-CN")} Token。`;
+  const result = response.failureReason === "reasoning_budget_exhausted"
+    ? "模型在返回正文前停止了思考。" : "模型在完整返回内容前停止了生成。";
+  return `${result}本次使用服务商默认上限。${reported}可在「设置 → 模型路由管理」关闭此选项并设置最大输出长度，或更换模型后重试。`;
+}
+
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? value as Record<string, unknown> : {};
 }

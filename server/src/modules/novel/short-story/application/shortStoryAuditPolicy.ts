@@ -1,5 +1,6 @@
 import { checkContextBudget } from "../../../production/common";
 import { currentModelRequestBudget, currentModelRequestDescription, withModelRequestBudget } from "../../../../platform/llm/retries";
+import { withRequiredLlmOutputLimit } from "../../../../platform/llm/execution";
 
 /** Default off. Existing short-story tasks keep the previous production path. */
 export function shortStoryOnV2Enabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -99,7 +100,7 @@ export async function withShortStoryAuditBudget<T>(readWindow: (provider: string
         }
         await parent?.beforeRequest();
       },
-    }, operation);
+    }, () => withRequiredLlmOutputLimit(operation));
     // Native structured retries may classify an adapter error; preserve the original budget refusal.
     if (denied) throw denied;
     return result;

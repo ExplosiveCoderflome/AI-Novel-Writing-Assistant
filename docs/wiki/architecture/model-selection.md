@@ -72,6 +72,14 @@ Ollama 的 OpenAI 兼容接口 `/v1/chat/completions` 在关闭思考时发送 `
 
 参考：[Ollama 兼容接口](https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx)、[llama.cpp 服务接口](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)。
 
+## 单次输出上限的全局选择
+
+「模型路由管理 → 使用服务商默认上限」保存到 `AppSetting.llm.useProviderDefaultOutputLimit`，缺省关闭。开启后，普通、流式和结构化的 OpenAI 兼容生成在 LLM 工厂省略输出上限参数。同一规则应用于备用模型、JSON 修复和语义纠正，路由、模型兼容性和任务的数值设置继续保留，关闭开关后恢复原有优先级。省略参数由服务商按模型、接口和思考模式处理，实际默认值可能低于应用原先申请的值。
+
+Anthropic Messages 必须提供 `max_tokens`。连接与兼容性探针继续使用受控的小额度。冻结模型配置的章节生产内核、启用输出预检的短篇全篇审校及公开演示继续使用明确上限，以便预检上下文、预留用量及保持恢复合同稳定。此开关也不参与输入上下文、整章用量或多媒体额度的计算。
+
+若请求省略上限，用量明细记录 `budgetTrace.source=provider`、`finalMaxTokens=null`。不要用用户保存的限制或返回用量冒充实际上限。服务商默认模式被截断时，不能靠重试提高应用侧额度，已有的其他错误重试和备用模型可照常使用。失败提示应指出服务商决定上限，引导用户切回应用分配或更换模型。
+
 ## 桌面版模型网络代理
 
 桌面后端的模型请求由 Node 发出，不能依赖 Windows 系统代理。代理地址单独保存在 `AppSetting.llm.modelProxyUrl`，厂商 API 地址和鉴权信息仍由厂商配置管理。启用代理后，远程模型目录、连接测试、生成、余额和向量模型请求共用同一传输配置。保存后的新请求使用新地址，正在传输的响应由旧连接继续完成。
