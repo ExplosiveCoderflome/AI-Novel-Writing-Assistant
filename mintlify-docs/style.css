@@ -417,6 +417,24 @@ html:has(.bnh[data-bn-theme="xian"]) #navbar #assistant-entry:hover {
   box-shadow: 0 0 16px -4px rgba(76, 240, 255, .9) !important;
 }
 
+/* ---------- 语言切换器：前面加地球图标，不认识中文也能看出是切换语言 ---------- */
+[data-layout-item="language-menu"]::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-right: .375rem;
+  vertical-align: -0.15em;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><path d='M2 12h20'/><path d='M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z'/></svg>") center / contain no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><path d='M2 12h20'/><path d='M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z'/></svg>") center / contain no-repeat;
+}
+[data-layout-item="language-menu"] {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* ---------- 站点页脚：收紧分隔线到栏目标题之间的空白 ---------- */
 [data-layout-item="footer"],
 [data-layout-item="footer"] > div {
