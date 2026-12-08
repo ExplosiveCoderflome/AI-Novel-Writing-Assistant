@@ -1,11 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { buildAdaptationCarryover } = require("../fixtures/adaptationCarryover.cjs");
 const { loadRuntimeSource } = require("../novelProduction/sourceHarness.cjs");
 const { createEmptyOpeningBrief, isOpeningBriefLaunchable } = require("../../dist/app/director/bookOpeningAgent/brief");
 const { launchBookOpeningSchema } = require("@ai-novel/shared/types/director/bookOpeningAgent");
 
-function harness() {
-  const launched = [], saved = [], reads = [];
+function harness({ generateCarryover = async input => ({ status: "ready", contract: buildAdaptationCarryover({
+  bookAnalysisId: input.bookAnalysisId, closenessMode: input.closenessMode, adopted: false,
+}) }) } = {}) {
+  const launched = [], saved = [], reads = [], generationInputs = [];
   const errors = { AppError: class AppError extends Error {} };
   const reference = loadRuntimeSource("../../../app/director/bookOpeningAgent/reference.ts", {
     "../../../middleware/errorHandler": errors,
@@ -20,6 +23,12 @@ function harness() {
   const { launchBookFromOpeningSession } = loadRuntimeSource("../../../app/director/bookOpeningAgent/launch.ts", {
     "@ai-novel/shared/types/novelDirector": require("@ai-novel/shared/types/novelDirector"),
     "../../../middleware/errorHandler": errors,
+    "../../../services/novel/director/reference": { creativeCarryoverContractService: {
+      generate: async input => { generationInputs.push(input); return generateCarryover(input); },
+    } },
+    "../../../services/settings/LLMSelectionSettingsService": {
+      getLLMSelectionSettings: async () => ({ provider: "deepseek", model: "default-model" }),
+    },
     "./reference": reference,
     "./brief": { isOpeningBriefLaunchable },
     "../newBook": { launchNewDirectorBook: async request => {
@@ -32,7 +41,7 @@ function harness() {
     referenceBookAnalysisId: "ref-A", referenceBookTitle: "Book A",
     referenceClosenessMode: "same_genre_skeleton", referenceCarryoverSummary: "Old reference plan A",
   };
-  return { launched, saved, reads, brief, ...reference,
+  return { launched, saved, reads, generationInputs, brief, ...reference,
     launch: (overrides, selectedBrief = brief) => launchBookFromOpeningSession({
       db: { agentConversationTurn: { update: async input => saved.push(JSON.parse(input.data.resultPayloadJson)) } },
       sessionId: "session", latestCompletedTurnId: "turn",
@@ -56,10 +65,14 @@ for (const id of [null, ""]) test(`detach ${JSON.stringify(id)} applies at launc
   assert.equal(h.saved[0].brief.referenceBookTitle, "");
   assert.equal(h.saved[0].brief.referenceCarryoverSummary, "");
   assert.deepEqual(h.reads, []);
+  assert.deepEqual(h.generationInputs, []);
 });
 
 test("switching references verifies the selected analysis and persists its mode and title", async () => {
-  const h = harness(); await h.launch({ referenceBookAnalysisId: "ref-B", referenceClosenessMode: "structure_only" });
+  const h = harness(); await h.launch({
+    referenceBookAnalysisId: "ref-B", referenceClosenessMode: "structure_only",
+    writingLanguage: "zh-CN", provider: "openai", model: "selected-model",
+  });
   assert.deepEqual(h.reads, ["ref-B"]);
   assert.equal(h.launched[0].referenceBookAnalysisId, "ref-B");
   assert.equal(h.launched[0].referenceClosenessMode, "structure_only");
@@ -67,12 +80,48 @@ test("switching references verifies the selected analysis and persists its mode 
   assert.doesNotMatch(h.launched[0].idea, /Book A|Old reference plan A/);
   assert.equal(h.saved[0].brief.referenceBookTitle, "Book B");
   assert.equal(h.saved[0].brief.referenceClosenessMode, "structure_only");
+  assert.deepEqual(h.generationInputs, [{
+    bookAnalysisId: "ref-B", closenessMode: "structure_only", mode: "adaptation",
+    writingLanguage: "zh-CN", provider: "openai", model: "selected-model",
+  }]);
+  assert.deepEqual(h.launched[0].creativeCarryoverContract, buildAdaptationCarryover({
+    bookAnalysisId: "ref-B", closenessMode: "structure_only", adopted: true,
+  }));
+});
+
+test("insufficient material and generation errors keep the saved reference plan and allow launch", async t => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const outcomes = [
+    async () => ({ status: "insufficient_material", missingSectionTitles: ["情节结构"] }),
+    async () => { throw new Error("model unavailable"); },
+  ];
+  for (const generateCarryover of outcomes) {
+    const h = harness({ generateCarryover });
+    const launched = await h.launch({});
+    assert.equal(launched.novelId, "new-book");
+    assert.equal(h.saved[0].launchedNovelId, "new-book");
+    assert.equal(h.launched[0].referenceBookAnalysisId, "ref-A");
+    assert.match(h.launched[0].idea, /Old reference plan A/);
+    assert.equal(h.launched[0].creativeCarryoverContract, undefined);
+    assert.deepEqual(h.generationInputs, [{
+      bookAnalysisId: "ref-A", closenessMode: "same_genre_skeleton", mode: "adaptation",
+      writingLanguage: "en", provider: "deepseek", model: "default-model",
+    }]);
+  }
+  assert.equal(warn.mock.callCount(), 2);
 });
 
 test("unavailable reference cannot create a novel or fall back to the old reference", async () => {
   const h = harness();
   await assert.rejects(h.launch({ referenceBookAnalysisId: "missing" }), /参考拆书不可用/);
   assert.equal(h.launched.length, 0); assert.equal(h.saved.length, 0);
+});
+
+test("a short-story brief does not generate a long-novel carryover contract", async () => {
+  const h = harness();
+  await assert.rejects(h.launch({}, { ...h.brief, narrativeForm: "short_story" }), /转到短篇创作/);
+  assert.deepEqual(h.generationInputs, []);
+  assert.deepEqual(h.launched, []);
 });
 
 test("omitting the override preserves the verified saved binding; original opening stays opt-in", async () => {
@@ -82,6 +131,7 @@ test("omitting the override preserves the verified saved binding; original openi
   const original = harness(); await original.launch({}, { ...original.brief,
     referenceBookAnalysisId: null, referenceBookTitle: "", referenceClosenessMode: null, referenceCarryoverSummary: "" });
   assert.deepEqual(original.reads, []);
+  assert.deepEqual(original.generationInputs, []);
   assert.equal(original.launched[0].referenceBookAnalysisId, undefined);
 });
 

@@ -35,7 +35,9 @@ export async function resolveAdvancedPromptMessages<I, O, R = O>(input: {
   }
   const dynamicRequiredGroups = input.context.blocks
     .filter((block) => block.required && (
-      input.asset.id === "novel.short_story.segment.write" || block.group === "creation_reference"
+      input.asset.id === "novel.short_story.segment.write"
+      || block.group === "creation_reference"
+      || (input.asset.id === "novel.chapter.writer" && block.group === "adaptation_carryover")
     ))
     .map((block) => block.group);
   const compiled = compilePromptTemplate({

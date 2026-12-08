@@ -122,6 +122,24 @@ export function parseCreativeCarryoverContract(value: unknown): CreativeCarryove
   return parsed.success ? parsed.data : null;
 }
 
+function isAdoptedAdaptation(
+  contract: CreativeCarryoverContract | null,
+): contract is CreativeCarryoverContract & { adopted: true; mode: "adaptation" } {
+  return contract?.adopted === true && contract.mode === "adaptation";
+}
+
+export function parseAdoptedAdaptationCarryoverContract(
+  rawJson: string | null | undefined,
+): CreativeCarryoverContract | null {
+  if (!rawJson) return null;
+  try {
+    const contract = parseCreativeCarryoverContract(JSON.parse(rawJson));
+    return isAdoptedAdaptation(contract) ? contract : null;
+  } catch {
+    return null;
+  }
+}
+
 export function matchesCreativeCarryoverSource(
   contract: CreativeCarryoverContract | null | undefined,
   mode: CreativeCarryoverMode | "",
@@ -189,6 +207,91 @@ export function resolveCreativeCarryoverCloseness(
     return "structure_only";
   }
   return "same_genre_skeleton";
+}
+
+function formatAdaptationCloseness(contract: CreativeCarryoverContract): string {
+  return resolveCreativeCarryoverCloseness(contract) === "structure_only"
+    ? "贴近方式：结构借鉴，沿用叙事机制，题材和剧情可自由创新。"
+    : "贴近方式：同题仿写，保留同题材的阅读体验，以新人物、新世界落地。";
+}
+
+function clipCarryoverText(value: string | null | undefined, limit: number): string {
+  const text = value?.replace(/\s+/g, " ").trim() ?? "";
+  if (text.length <= limit) return text;
+  return `${Array.from(text.slice(0, limit)).slice(0, -1).join("").trimEnd()}…`;
+}
+
+function carryoverLine(label: string, value: string): string {
+  return value ? `${label}：${value}` : "";
+}
+
+function carryoverList(
+  items: readonly string[] | null | undefined,
+  maxItems: number,
+  itemLimit: number,
+  separator = "；",
+): string {
+  return items?.slice(0, maxItems).map((item) => clipCarryoverText(item, itemLimit)).join(separator) ?? "";
+}
+
+function formatAdaptationMechanics(contract: CreativeCarryoverContract, itemLimit: number): string[] {
+  const focus = contract.adaptationFocus;
+  return [
+    carryoverLine("章节钩子", carryoverList(focus?.hooks, 2, itemLimit)),
+    carryoverLine("冲突循环", carryoverList(focus?.conflictLoops, 2, itemLimit)),
+    carryoverLine("爽点节奏", carryoverList(focus?.payoffRhythm, 2, itemLimit)),
+  ];
+}
+
+export function formatCreativeCarryoverForVolumePlanning(contract: CreativeCarryoverContract): string {
+  if (!isAdoptedAdaptation(contract)) return "";
+  const focus = contract.adaptationFocus;
+  return [
+    "【参考创作 · 分卷承接】",
+    formatAdaptationCloseness(contract),
+    carryoverLine("目标题材锚点", clipCarryoverText(focus?.targetGenreCue, 90)),
+    carryoverLine("主线骨架", carryoverList(focus?.mainlineSkeleton, 6, 42, " → ")),
+    carryoverLine("冲突循环", carryoverList(focus?.conflictLoops, 2, 49)),
+    carryoverLine("爽点节奏", carryoverList(focus?.payoffRhythm, 2, 49)),
+    carryoverLine("新书转换方案", clipCarryoverText(focus?.conversionPlan, 142)),
+  ].filter(Boolean).join("\n");
+}
+
+/** Omit chapterOrder for an opening-wide plan. A beat can provide its inclusive book chapter range. */
+export function formatCreativeCarryoverForChapterPlanning(
+  contract: CreativeCarryoverContract,
+  chapterOrder?: number,
+  chapterEndOrder = chapterOrder,
+): string {
+  if (!isAdoptedAdaptation(contract)) return "";
+  const opening = contract.openingChapters
+    .filter(({ chapterNumber }) => chapterNumber >= (chapterOrder ?? 1) && chapterNumber <= (chapterEndOrder ?? 3))
+    .sort((left, right) => left.chapterNumber - right.chapterNumber)
+    .map(({ chapterNumber, direction }) => `第${chapterNumber}章开篇方向：${clipCarryoverText(direction, 116)}`);
+  return [
+    "【参考创作 · 章纲承接】",
+    ...opening,
+    formatAdaptationCloseness(contract),
+    ...formatAdaptationMechanics(contract, 49),
+    "禁止沿用原作角色姓名、地名与专名。",
+  ].filter(Boolean).join("\n");
+}
+
+export function formatCreativeCarryoverForChapterWriting(
+  contract: CreativeCarryoverContract,
+  chapterOrder: number,
+): string {
+  if (!isAdoptedAdaptation(contract)) return "";
+  const opening = contract.openingChapters.find(({ chapterNumber }) => chapterNumber === chapterOrder);
+  // Per-field limits keep the whole block under 460 characters, including the final guardrail.
+  return [
+    "【参考创作 · 本章承接】",
+    formatAdaptationCloseness(contract),
+    opening ? `本章开篇方向：${clipCarryoverText(opening.direction, 85)}` : "",
+    ...formatAdaptationMechanics(contract, 32),
+    carryoverLine("本书落地", carryoverList(contract.bookRealization, 2, 28)),
+    "硬约束：禁止沿用原作人物姓名、地名、世界专名与原句。",
+  ].filter(Boolean).join("\n");
 }
 
 export function formatCreativeCarryoverPromptBlock(contract: CreativeCarryoverContract): string {

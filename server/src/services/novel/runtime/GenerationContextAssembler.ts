@@ -1,5 +1,9 @@
 import { characterAliases } from "@ai-novel/shared/characters";
 import type { GenerationContextPackage } from "@ai-novel/shared/types/chapterRuntime";
+import {
+  formatCreativeCarryoverForChapterWriting,
+  parseAdoptedAdaptationCarryoverContract,
+} from "@ai-novel/shared/types/creativeCarryoverContract";
 import { buildDirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
 import { buildCompressionLog } from "../../../prompting/core/contextBudget";
 import { prisma } from "../../../db/prisma";
@@ -567,12 +571,18 @@ export class GenerationContextAssembler {
       promptBudgetProfiles: getRuntimePromptBudgetProfiles(),
     };
 
+    const adaptationCarryover = novel.writingMode === "continuation" ? null
+      : parseAdoptedAdaptationCarryoverContract(novel.creativeCarryoverContractJson);
+
     // buildChapterWriteContext 仅需稳定字段，用 sharedFields + 占位派生字段构建
     const chapterWriteContext = buildChapterWriteContext({
       bookContract,
       productionFoundationPrompt,
       macroConstraints,
       volumeWindow,
+      adaptationCarryoverGuidance: adaptationCarryover
+        ? formatCreativeCarryoverForChapterWriting(adaptationCarryover, chapter.order)
+        : null,
       contextPackage: {
         ...sharedFields,
         ragContext: "",

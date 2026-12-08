@@ -1,5 +1,10 @@
 import type {DirectorConfirmRequest} from "@ai-novel/shared/types/novelDirector";
-import {CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION, serializeCreativeCarryoverContract} from "@ai-novel/shared/types/creativeCarryoverContract";
+import {
+  CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION,
+  parseAdoptedAdaptationCarryoverContract,
+  resolveCreativeCarryoverCloseness,
+  serializeCreativeCarryoverContract,
+} from "@ai-novel/shared/types/creativeCarryoverContract";
 import {prisma} from "../../db/prisma";
 import {NovelCoreService} from "../../services/novel/NovelCoreService";
 import {getLLMSelectionSettings} from "../../services/settings/LLMSelectionSettingsService";
@@ -24,7 +29,13 @@ export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourc
   // the v2 run contract requires a concrete count. Normalize through the same
   // shared fallback the legacy pipeline uses (default 80, clamped to range).
   const chapterCount = normalizeDirectorTargetChapterCount(input.estimatedChapterCount ?? input.candidate.targetChapterCount);
-  const adoptedCarryover = input.creativeCarryoverContract?.adopted === true ? input.creativeCarryoverContract : null;
+  const requestedCarryover = input.creativeCarryoverContract?.adopted === true ? input.creativeCarryoverContract : null;
+  // A retry after creating the novel must use the same contract in opening and later planning.
+  const retryingReferenceOpening = existing && source === "original_opening"
+    && input.writingMode !== "continuation" && existing.writingMode !== "continuation";
+  const adoptedCarryover = retryingReferenceOpening
+    ? parseAdoptedAdaptationCarryoverContract(existing.creativeCarryoverContractJson)
+    : requestedCarryover;
   const novel = existing ?? await new NovelCoreService().createNovel({id:reservedNovelId,title:input.title ?? input.candidate.workingTitle,description:input.description ?? input.candidate.logline,
       openingIssuePolicy: input.issuePolicy, writingLanguage: input.writingLanguage,
       bookSellingPoint:input.bookSellingPoint,styleTone:input.styleTone,estimatedChapterCount:chapterCount,
@@ -48,12 +59,16 @@ export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourc
     : input.idea;
   const referenceBlock = await novelReferenceService.buildV2OpeningReferenceBlock({
     writingMode: input.writingMode,
-    referenceBookAnalysisId: input.referenceBookAnalysisId,
+    referenceBookAnalysisId: retryingReferenceOpening && adoptedCarryover
+      ? adoptedCarryover.bookAnalysisId
+      : input.referenceBookAnalysisId,
     referenceBookAnalysisSections: input.referenceBookAnalysisSections,
     continuationBookAnalysisId: input.continuationBookAnalysisId,
     continuationBookAnalysisSections: input.continuationBookAnalysisSections,
     adoptedCarryover,
-    closenessMode: input.referenceClosenessMode ?? null,
+    closenessMode: retryingReferenceOpening && adoptedCarryover
+      ? resolveCreativeCarryoverCloseness(adoptedCarryover)
+      : input.referenceClosenessMode ?? null,
   });
   const storyInput = referenceBlock ? `${baseStoryInput}\n\n${referenceBlock}` : baseStoryInput;
   const result = await getDirectorProductionServices().http.commandService.execute({type:"open_run",novelId:novel.id,driver:source === "original_opening" && input.runMode !== "stage_review" ? "auto" : "assisted",stepIdsInScope:null,

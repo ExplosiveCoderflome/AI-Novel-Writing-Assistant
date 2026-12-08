@@ -1,15 +1,91 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { buildAdaptationCarryover } = require("./fixtures/adaptationCarryover.cjs");
 const {
   assertCreativeCarryoverFocusForMode,
   buildOpeningIdeaFromCarryoverContract,
   creativeCarryoverContractDraftSchema,
   creativeCarryoverContractSchema,
+  formatCreativeCarryoverForVolumePlanning,
+  formatCreativeCarryoverForChapterPlanning,
+  formatCreativeCarryoverForChapterWriting,
   matchesCreativeCarryoverSource,
+  parseAdoptedAdaptationCarryoverContract,
   parseCreativeCarryoverContract,
   requireAdoptedCreativeCarryoverContract,
   REQUIRED_SECTIONS_BY_CARRYOVER_MODE,
 } = require("../../shared/dist/types/creativeCarryoverContract.js");
+
+test("only adopted adaptation contracts can supply planning and writing slices", () => {
+  const contract = buildAdaptationCarryover();
+  assert.deepEqual(parseAdoptedAdaptationCarryoverContract(JSON.stringify(contract)), contract);
+  for (const raw of [null, undefined, "{", "null", "{}", JSON.stringify({ ...contract, schemaVersion: 2 })]) {
+    assert.equal(parseAdoptedAdaptationCarryoverContract(raw), null);
+  }
+  for (const overrides of [{ adopted: undefined }, { adopted: false }, { mode: "continuation" }]) {
+    const excluded = buildAdaptationCarryover(overrides);
+    assert.equal(parseAdoptedAdaptationCarryoverContract(JSON.stringify(excluded)), null);
+    assert.equal(formatCreativeCarryoverForVolumePlanning(excluded), "");
+    assert.equal(formatCreativeCarryoverForChapterPlanning(excluded), "");
+    assert.equal(formatCreativeCarryoverForChapterWriting(excluded, 1), "");
+  }
+});
+
+test("carryover slices honor closeness and select only the requested opening directions", () => {
+  for (const [closenessMode, label] of [["structure_only", "结构借鉴"], ["same_genre_skeleton", "同题仿写"]]) {
+    const contract = buildAdaptationCarryover({ closenessMode });
+    const volume = formatCreativeCarryoverForVolumePlanning(contract);
+    for (const value of [label, "市井悬疑", "卷入疑案", "施压、反击、升级", "小回报带出", "囤粮交易"]) {
+      assert.ok(volume.includes(value), `volume planning includes ${value}`);
+    }
+    assert.doesNotMatch(volume, /盘点时发现|只在拆书层保留/);
+
+    const openingPlan = formatCreativeCarryoverForChapterPlanning(contract);
+    assert.match(openingPlan, /第1章[^\n]+\n第2章[^\n]+\n第3章/);
+    const beatPlan = formatCreativeCarryoverForChapterPlanning(contract, 2, 5);
+    assert.match(beatPlan, /第2章[^\n]+\n第3章/);
+    assert.doesNotMatch(beatPlan, /第1章开篇方向/);
+
+    for (const order of [1, 2, 3, 4, 45]) {
+      const planning = formatCreativeCarryoverForChapterPlanning(contract, order);
+      const writing = formatCreativeCarryoverForChapterWriting(contract, order);
+      for (const { chapterNumber, direction } of contract.openingChapters) {
+        assert.equal(planning.includes(direction), order === chapterNumber);
+        assert.equal(writing.includes(direction), order === chapterNumber);
+      }
+      for (const slice of [planning, writing]) {
+        for (const value of [label, "开场抛出", "施压、反击、升级", "小回报带出"]) {
+          assert.ok(slice.includes(value), `chapter guidance includes ${value}`);
+        }
+      }
+      assert.match(planning, /禁止沿用原作角色姓名、地名与专名/);
+      assert.match(writing, /禁止沿用原作人物姓名、地名、世界专名与原句/);
+      assert.match(writing, /把异常落到粮票上；让主角自己追查/);
+      assert.doesNotMatch(writing, /第三条落地要求|市井悬疑|只在拆书层保留/);
+    }
+  }
+});
+
+test("maximum-size contract keeps clear limits without clipping the final writing constraint", () => {
+  const items = Array(8).fill("长".repeat(400));
+  const contract = creativeCarryoverContractSchema.parse(buildAdaptationCarryover({
+    bookRealization: items,
+    openingChapters: [1, 2, 3].map(chapterNumber => ({ chapterNumber, direction: "开".repeat(600) })),
+    adaptationFocus: {
+      hooks: items,
+      conflictLoops: items,
+      payoffRhythm: items,
+      targetGenreCue: "题".repeat(200),
+      mainlineSkeleton: items.slice(0, 6),
+      conversionPlan: "转".repeat(1500),
+    },
+  }));
+  assert.ok(formatCreativeCarryoverForVolumePlanning(contract).length <= 800);
+  const writing = formatCreativeCarryoverForChapterWriting(contract, 1);
+  assert.ok(writing.length >= 400 && writing.length <= 600, `length ${writing.length}`);
+  assert.ok(Math.ceil(writing.length * 0.75) <= 350);
+  assert.match(writing, /硬约束：禁止沿用原作人物姓名、地名、世界专名与原句。$/);
+});
 
 function validOpeningChapters() {
   return [

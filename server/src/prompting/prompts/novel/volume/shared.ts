@@ -6,6 +6,7 @@ import type {
   VolumeStrategyPlan,
 } from "@ai-novel/shared/types/novel";
 import { parseChapterScenePlan } from "@ai-novel/shared/types/chapterLengthControl";
+import { formatCreativeCarryoverForVolumePlanning } from "@ai-novel/shared/types/creativeCarryoverContract";
 import type { StoryMacroPlan } from "@ai-novel/shared/types/storyMacro";
 import type {
   ChapterDetailMode,
@@ -51,6 +52,7 @@ export interface VolumeBeatSheetPromptInput {
 
 export interface VolumeChapterListPromptInput {
   chapterSlots?: Array<{volumeId: string; chapterOrder: number}>;
+  chapterOrderOffset?: number;
   novel: VolumeGenerationNovel;
   workspace: VolumeWorkspace;
   storyMacroPlan: StoryMacroPlan | null;
@@ -121,7 +123,7 @@ function summarizeCharacters(novel: VolumeGenerationNovel): string {
     .join("\n");
 }
 
-export function buildCommonNovelContext(novel: VolumeGenerationNovel): string {
+export function buildCommonNovelContext(novel: VolumeGenerationNovel, stage: "volume" | "chapter" = "volume"): string {
   const commercialTags = parseCommercialTags(novel.commercialTagsJson);
   const completion = novel.completionProfile;
   const promiseLabel = completion?.promiseScope === "whole_book"
@@ -145,6 +147,9 @@ export function buildCommonNovelContext(novel: VolumeGenerationNovel): string {
     `commercial tags: ${commercialTags.join(" | ") || "none"}`,
     `character context:\n${summarizeCharacters(novel)}`,
     novel.confirmedCast?.length ? `作者确认的角色设定（分卷安排须体现这些人物选择）：\n${JSON.stringify(novel.confirmedCast)}` : "",
+    stage === "volume" && novel.creativeCarryoverContract
+      ? formatCreativeCarryoverForVolumePlanning(novel.creativeCarryoverContract)
+      : "",
   ].filter(Boolean).join("\n");
 }
 

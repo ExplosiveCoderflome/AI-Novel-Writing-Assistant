@@ -2087,7 +2087,7 @@ test("advanced prompt template reports unknown tokens", () => {
   assert.ok(compiled.diagnostics.unknownTokens.includes("context.not_registered"));
 });
 
-test("runTextPrompt uses active book-scoped advanced template for chapter writer", async () => {
+test("runTextPrompt uses the active chapter writer template and preserves applicable adaptation guidance", async () => {
   const originalGetActiveCustomTemplate = promptTemplateOverrideService.getActiveCustomTemplate;
   let capturedMessages = [];
   promptTemplateOverrideService.getActiveCustomTemplate = async ({ promptId, novelId }) => {
@@ -2125,7 +2125,13 @@ test("runTextPrompt uses active book-scoped advanced template for chapter writer
         chapterOrder: 1,
         chapterTitle: "高级模板章节",
       },
-      contextBlocks: buildWriterRequiredContextBlocks(),
+      contextBlocks: [
+        ...buildWriterRequiredContextBlocks(),
+        createContextBlock({
+          id: "adaptation_carryover", group: "adaptation_carryover", priority: 74, required: true,
+          allowSummary: false, content: "仿写指引要求在盘点时发现粮票异常。",
+        }),
+      ],
       options: { novelId: "novel-advanced", writingLanguage: "zh-CN" },
     });
 
@@ -2135,6 +2141,7 @@ test("runTextPrompt uses active book-scoped advanced template for chapter writer
     assert.match(rendered, /CUSTOM HUMAN 高级模板章节/);
     assert.match(rendered, /chapter_mission 测试内容/);
     assert.match(rendered, /【必需上下文保底】/);
+    assert.match(rendered, /仿写指引要求在盘点时发现粮票异常/);
     assert.doesNotMatch(rendered, /你是中文长篇网络小说写作助手。/);
   } finally {
     promptTemplateOverrideService.getActiveCustomTemplate = originalGetActiveCustomTemplate;

@@ -518,6 +518,7 @@ export const chapterWriteContextSchema = z.object({
   styleContract: runtimeStyleContractSchema.nullable().optional(),
   styleConstraints: z.array(z.string()).default([]),
   continuationConstraints: z.array(z.string()).default([]),
+  adaptationCarryoverGuidance: z.string().nullable().optional(),
   ragFacts: z.array(z.string()).default([]),
   completedMilestones: z.array(z.string()).default([]),
   recentScenePatterns: z.array(z.string()).default([]),
