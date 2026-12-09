@@ -10,6 +10,8 @@ const languages = [
   { prefix: "mintlify-docs/en", summaryKey: "en", homepageLabels: 2, downloadCopy: /(?<=download \*\*)v\d+\.\d+\.\d+(?=\*\*)/g },
 ];
 const homepageBadge = /v\d+\.\d+\.\d+(?=\s*·\s*(?:开源|AGPL-3\.0))/g;
+const relVerRef = /<RelVer\s*\/>/;
+const firstReleaseVersion = /(export const (?:EN_)?RELEASES\s*=\s*\[\s*\{\s*v:\s*(["']))(v\d+\.\d+\.\d+)(\2)/;
 
 function parseStableTag(tag) {
   const match = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag);
@@ -52,6 +54,17 @@ function replaceVersionCopy(source, pattern, tag, expected, currentTags) {
   });
   if (count !== expected) throw new Error(`Expected ${expected} version labels, found ${count}.`);
   return result;
+}
+
+function replaceHomepageVersion(source, tag, expected, currentTags) {
+  const matches = source.match(homepageBadge) || [];
+  if (matches.length === 0 && relVerRef.test(source)) {
+    const releaseMatch = firstReleaseVersion.exec(source);
+    if (!releaseMatch) throw new Error("Expected RELEASES[0].v for <RelVer />.");
+    currentTags.add(releaseMatch[3]);
+    return source;
+  }
+  return replaceVersionCopy(source, homepageBadge, tag, expected, currentTags);
 }
 
 function updateInstallation(source, tag, downloads, downloadCopy, currentTags) {
@@ -172,7 +185,7 @@ async function main(argv) {
   if (!Number.isFinite(published)) throw new Error(`Release ${tag} has no valid publication date.`);
   const currentTags = new Set();
   const changes = languages.flatMap(({ prefix, downloadCopy, homepageLabels }) => [
-    planChange(root, `${prefix}/index.mdx`, (source) => replaceVersionCopy(source, homepageBadge, tag, homepageLabels, currentTags)),
+    planChange(root, `${prefix}/index.mdx`, (source) => replaceHomepageVersion(source, tag, homepageLabels, currentTags)),
     planChange(root, `${prefix}/installation.mdx`, (source) => updateInstallation(source, tag, downloads, downloadCopy, currentTags)),
   ]);
   const newerTag = [...currentTags].find((currentTag) => isNewer(currentTag, tag));

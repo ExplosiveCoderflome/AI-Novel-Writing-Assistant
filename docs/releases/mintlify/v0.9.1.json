@@ -1,0 +1,14 @@
+{
+  "zh": [
+    "「模型路由管理」新增全局「使用服务商默认上限」开关，支持由服务商决定单次输出长度，并在调用明细中展示上限来源。",
+    "「照着一本书写」的承接方案贯穿分卷、章纲与正文，支持复用原书写法并按作品语言检查与修正误用的原作专名。",
+    "完善对话开书与参考创作恢复流程：自动找回最近未立项对话，支持在切换贴近方式或立项中断重试后继续生成与补存匹配方案，并保留短篇参考方式。",
+    "优化短篇创作与提示词工作台体验：书架展示完整短篇实际字数与进度，短篇修订支持继续修改与中断保留，并补充对话开书、整书修改、资料查证与短篇修订示例提示词。"
+  ],
+  "en": [
+    "Added a global \"Use Provider Default Limit\" toggle in Model Route Management so supported requests can use the provider's output-length limit, with the limit source shown in usage logs.",
+    "Extended \"Write Based on a Reference Book\" carryover plans across volumes, chapter outlines, and chapter prose, reusing reference writing styles and checking/patching unintended original proper nouns in the novel's writing language.",
+    "Improved conversational book opening and reference-creation recovery: automatically restores the latest unlaunched session, preserves matching carryover plans and short-story reference modes across retries, and supports continuing after switching adaptation modes.",
+    "Refined short-story progress and Prompt Workbench examples: the bookshelf displays actual word counts and completion progress for finished short stories, short-story revisions preserve partial drafts on interruption, and sample prompts were added for conversational opening, book-wide editing, research, and short-story revision."
+  ]
+}
