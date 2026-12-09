@@ -12,6 +12,15 @@ keywords:
 
 Below is a summary of recent desktop release updates. For the full history, visit the source repository's [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) or the GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) page.
 
+<Update label="2026-12-09" description="v0.9.1">
+
+- Added a global "Use Provider Default Limit" toggle in Model Route Management so supported requests can use the provider's output-length limit, with the limit source shown in usage logs.
+- Extended "Write Based on a Reference Book" carryover plans across volumes, chapter outlines, and chapter prose, reusing reference writing styles and checking/patching unintended original proper nouns in the novel's writing language.
+- Improved conversational book opening and reference-creation recovery: automatically restores the latest unlaunched session, preserves matching carryover plans and short-story reference modes across retries, and supports continuing after switching adaptation modes.
+- Refined short-story progress and Prompt Workbench examples: the bookshelf displays actual word counts and completion progress for finished short stories, short-story revisions preserve partial drafts on interruption, and sample prompts were added for conversational opening, book-wide editing, research, and short-story revision.
+
+</Update>
+
 <Update label="2026-12-05" description="v0.9.0">
 
 - Optimized the long-form chapter planning, acceptance, and artifact-sync pipeline to cut default per-chapter production token usage roughly in half, and added the Fast Draft (token-saving) issue-policy preset.
