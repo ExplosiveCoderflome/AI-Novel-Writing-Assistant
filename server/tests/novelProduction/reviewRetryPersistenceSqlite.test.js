@@ -64,6 +64,8 @@ const identity = { novelId: 'offline-review', chapterId: 'c', executionId: 'job'
   for (const phase of ['first', 'resumed']) {
     const result = spawnSync(process.execPath, [script, phase], { encoding: 'utf8', timeout: 45000,
       env: { ...process.env, NODE_ENV: 'production', REVIEW_RETRY_REPO: root, AI_NOVEL_RUNTIME: 'desktop',
+        OPENAI_API_KEY: 'fixture-key', OPENAI_BASE_URL: 'https://models.invalid/v1',
+        PRODUCTION_KERNEL_MODEL_WINDOWS: JSON.stringify([{ provider: 'openai', model: 'offline-no-ai', contextWindow: 100000 }]),
         AI_NOVEL_APP_DATA_DIR: directory, DATABASE_URL: `file:${path.join(directory, 'isolated.db').replaceAll('\\', '/')}` } });
     assert.equal(result.status, 0, result.stdout + result.stderr);
   }

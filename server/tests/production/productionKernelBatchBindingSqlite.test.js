@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { fixture } = require('./batch/fixture.cjs');
-test('a default-off batch stays on its saved legacy implementation after the flag changes', async t => {
+test('a batch started with the flag explicitly off retains its legacy implementation', async t => {
   const f=await fixture(t);
   assert.equal(await f.api.chooseProductionBatchImplementation(f.db,f.context,false),'legacy');
   assert.equal(await f.api.chooseProductionBatchImplementation(f.db,f.context,true),'legacy');

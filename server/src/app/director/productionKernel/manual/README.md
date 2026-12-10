@@ -1,6 +1,6 @@
 # V2 章节手动生产
 
-应用根在旧小说路由之前安装本入口。来源页的 generate、runtime/run、repair、review 和分项 audit 沿用既有协议；按数据库中的作品归属分流。灰度沿用 `PRODUCTION_KERNEL_V2_CHAPTERS`，缺省关闭；V1和关闭灰度的新请求继续原处理器，错误不得触发新旧重试。
+应用根在旧小说路由之前安装本入口。来源页的 generate、runtime/run、repair、review 和分项 audit 沿用既有协议；按数据库中的作品归属分流。beta 默认启用 `PRODUCTION_KERNEL_V2_CHAPTERS`；V1 和显式关闭开关的新请求继续原处理器，错误不得触发新旧重试。
 
 每次手动操作通过既有 open_run 命令创建 `production-kernel-manual@1` 单章计划，只有 novel_seed → chapter_batch。它使用现有 worker、真实租约、当前书 epoch、预算与进度表；不伪造自动任务的控制状态，不创建替代 GenerationJob。scope包含新runId，手动作业只认自己的单章回执，不能借前次完成记录跳过重新审校；相同作业的恢复仍复用已保存阶段。
 

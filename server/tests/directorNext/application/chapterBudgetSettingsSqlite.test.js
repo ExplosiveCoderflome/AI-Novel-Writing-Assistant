@@ -70,7 +70,7 @@ async function prepare(runId,chapterTokenLimit,novelId='book') {
  await prisma.$disconnect();
 })().catch(async error=>{console.error(error);await prisma.$disconnect();process.exitCode=1;});
 `);
- const env={...process.env,NODE_ENV:'test',AI_NOVEL_RUNTIME:'desktop',AI_NOVEL_APP_DATA_DIR:dir,
+ const env={...process.env,NODE_ENV:'test',PRODUCTION_KERNEL_V2_CHAPTERS:'false',AI_NOVEL_RUNTIME:'desktop',AI_NOVEL_APP_DATA_DIR:dir,
   DIRECTOR_NEXT_REPO_ROOT:root,DATABASE_URL:'file:'+path.join(dir,'settings.db').replace(/\\/g,'/')};
  for(const mode of ['create','restart']) {
   const result=spawnSync(process.execPath,[script,mode],{cwd:root,env,encoding:'utf8',timeout:60000});
