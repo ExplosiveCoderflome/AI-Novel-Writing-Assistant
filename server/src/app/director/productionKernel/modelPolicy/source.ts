@@ -4,7 +4,7 @@ import { getStructuredFallbackSettings } from "../../../../llm/structuredFallbac
 import { ProductionSnapshotConflictError } from "../../../../modules/production";
 import { canonicalProductionJson } from "../../../../modules/production/common";
 import { configurationKey, matchSavedKernelBudget } from "../prompts/preflight";
-import { createKernelModelWindowReader, kernelModelWindowsSchema } from "../prompts/modelWindows";
+import { createKernelModelWindowReader, kernelModelWindowMissingMessage, resolveKernelModelWindows } from "../prompts/modelWindows";
 import { KERNEL_MODEL_TASKS, validateKernelModelPolicy, type KernelModelPolicy } from "./types";
 import { MissingTaskOutputBudgetError, withRequiredLlmOutputLimit } from "../../../../platform/llm/execution";
 
@@ -20,7 +20,7 @@ export async function captureKernelModelPolicy(contract: RunContract, sources: K
   saved?: KernelModelPolicy): Promise<KernelModelPolicy> {
   const provider=contract.modelConfig.route,model=contract.modelConfig.model;
   if(!provider?.trim()||provider==="default"||!model?.trim()||model==="default")throw new Error("Kernel model policy needs an explicit provider/model");
-  const configured=kernelModelWindowsSchema.parse((sources.readWindows ?? (()=>JSON.parse(process.env.PRODUCTION_KERNEL_MODEL_WINDOWS ?? "[]")))());
+  const configured=resolveKernelModelWindows((sources.readWindows ?? (()=>JSON.parse(process.env.PRODUCTION_KERNEL_MODEL_WINDOWS ?? "[]")))());
   const windowFor=createKernelModelWindowReader(configured);
   const fallback=structuredClone(await (sources.readFallback ?? getStructuredFallbackSettings)());
   const models=[{provider,model},...(fallback.enabled ? [{provider:fallback.provider,model:fallback.model}] : [])]
@@ -28,7 +28,7 @@ export async function captureKernelModelPolicy(contract: RunContract, sources: K
   const windows:KernelModelPolicy["windows"]=[],targets:KernelModelPolicy["targets"]=[];
   for(const target of models){
     const contextWindow=await windowFor(target.provider,target.model);
-    if(contextWindow===null)throw new Error(`模型缺少明确的上下文窗口配置（${target.provider}/${target.model}）。`);
+    if(contextWindow===null)throw new Error(kernelModelWindowMissingMessage(target.provider,target.model));
     windows.push({...target,contextWindow});
   }
   for(const target of models)for(const taskType of KERNEL_MODEL_TASKS){
