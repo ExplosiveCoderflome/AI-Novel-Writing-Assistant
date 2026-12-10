@@ -22,7 +22,7 @@ import type { NativeStageDependencies } from "./types";
 export function nativeTimelineRequest(input: TimelineExtractorServiceInput) {
   return { asset: timelineExtractorPrompt, promptInput: { novelTitle: input.novelTitle, chapterOrder: input.chapterIndex,
     chapterTitle: input.chapterTitle, chapterGoal: input.chapterGoal, chapterContent: input.chapterContent,
-    timelineContextText: timelinePromptAdapter.toPromptBlock(input.timelineContext, { maxPreviousEvents: 40, maxSoftHooks: 20, maxAddressedHooks: 12 }) },
+    timelineContextText: timelinePromptAdapter.toPromptBlock(input.timelineContext, { maxPreviousEvents: 12, maxSoftHooks: 8, maxAddressedHooks: 6 }) },
     options: { provider: input.provider, model: input.model, temperature: Math.min(input.temperature ?? 0.2, 0.4),
       novelId: input.novelId, chapterId: input.chapterId, stage: "timeline_extraction" } };
 }
