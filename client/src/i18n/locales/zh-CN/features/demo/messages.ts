@@ -77,7 +77,7 @@ export default {
   "byokTabLabel": "使用自己的 API Key",
   "hostedSummaryTitle": "内置免费体验通道",
   "hostedRemainingQuota": "今日剩余 {{remaining}} / {{total}} 次 · 次日 00:00 重置",
-  "hostedQuotaHint": "无需填写密钥即可体验故事策划与章节试写（单次输出上限 {{maxOutputTokens}} token）。如需不限次写作，随时可切换到自己的 API Key。",
+  "hostedQuotaHint": "无需填写密钥即可体验故事策划与章节试写。如需不限次写作，随时可切换到自己的 API Key。",
   "hostedEnableAction": "启用免费体验模型",
   "hostedContinueAction": "继续使用免费体验模型",
   "hostedDisconnectAction": "断开体验模型",

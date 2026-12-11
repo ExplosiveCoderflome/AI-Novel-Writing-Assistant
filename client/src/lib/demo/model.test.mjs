@@ -191,7 +191,7 @@ test("包含 ModelScope 预设且内置体验模式无需标签页密钥即可�
     providerLabel: "ModelScope",
     model: "Qwen/Qwen2.5-72B-Instruct",
     contextWindow: 128000,
-    maxOutputTokens: 4096,
+    maxOutputTokens: null,
     turnstileRequired: false,
     turnstileSiteKey: null,
     dailyResetAt: "2026-12-12T16:00:00.000Z",

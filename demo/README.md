@@ -32,7 +32,7 @@ pnpm build:demo
 | `DEMO_COOKIE_SECURE` | 本机 loopback 默认 HTTP，其他监听地址默认使用 Secure Cookie；本机容器 HTTP 调试可显式设为 `false` |
 | `DEMO_PUBLIC_ORIGIN` | 公网 HTTPS 来源，例如 `https://demo.example.com`，固定同源校验并启用 Secure Cookie 与 HSTS |
 | `DEMO_TRUSTED_PROXY_IP` | 可选的单个反代对端 IP，只有该对端提供的 `X-Real-IP` 会用于网络限额 |
-| `DEMO_HOSTED_PROVIDERS_JSON` | 可选的内置体验模型池 JSON 数组，每项包含 `id`、`label`、`baseURL`（公网 HTTPS）、`model`、`contextWindow`、`apiKey`、`dailyRequestLimit`、`dailyTokenLimit`、`priority`（数字越小优先级越高）；支持后续追加多个模型源自动容灾切换 |
+| `DEMO_HOSTED_PROVIDERS_JSON` | 可选的内置体验模型池 JSON 数组，每项包含 `id`、`label`、`baseURL`（公网 HTTPS）、`model`、`contextWindow`、`apiKey`、`dailyRequestLimit`、`dailyTokenLimit`、`priority`（数字越小优先级越高），并可选配置 `defaultParams`（如 `{"enable_thinking":false}`）控制混合思考模型默认行为；支持后续追加多个模型源自动容灾切换 |
 | `DEMO_HOSTED_TRIAL_ENABLED` | 内置体验通道默认开关（默认 `true`），可在 `/demo-admin` 实时暂停或恢复 |
 | `DEMO_TURNSTILE_SITE_KEY`、`DEMO_TURNSTILE_SECRET_KEY` | 可选的 Cloudflare Turnstile 密钥对；两项同时配置时，访客首次启用内置体验模型前完成一次会话验证，不影响示例阅读与自备 API Key |
 

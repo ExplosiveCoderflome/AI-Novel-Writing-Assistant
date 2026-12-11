@@ -16,7 +16,6 @@ const maxima = Object.freeze({
   hostedNetworkDailyRequests: 100000,
   hostedNetworkDailyTokens: Number.MAX_SAFE_INTEGER,
   hostedHourlySharePercent: 100,
-  hostedMaxOutputTokens: 32768,
 });
 
 const booleanKeys = new Set(["hostedTrialEnabled"]);

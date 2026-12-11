@@ -5,6 +5,38 @@ const { normalizeProfile } = require("./endpoint.cjs");
 const RATE_LIMIT_COOLDOWN_MS = 10 * 60 * 1000;
 const ERROR_STREAK_COOLDOWN_MS = 5 * 60 * 1000;
 const ERROR_STREAK_THRESHOLD = 3;
+const ALLOWED_REASONING_EFFORTS = new Set(["none", "low", "medium", "high", "max"]);
+
+function parseHostedDefaultParams(raw, providerId) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`Hosted provider "${providerId}" defaultParams must be an object.`);
+  }
+  const allowedKeys = new Set(["enable_thinking", "thinking", "reasoning_effort"]);
+  const out = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!allowedKeys.has(key)) {
+      throw new Error(`Hosted provider "${providerId}" defaultParams contains unsupported key "${key}".`);
+    }
+    if (key === "enable_thinking") {
+      if (typeof value !== "boolean") {
+        throw new Error(`Hosted provider "${providerId}" defaultParams.enable_thinking must be a boolean.`);
+      }
+      out.enable_thinking = value;
+    } else if (key === "thinking") {
+      if (!value || typeof value !== "object" || Array.isArray(value) || !["enabled", "disabled"].includes(value.type)) {
+        throw new Error(`Hosted provider "${providerId}" defaultParams.thinking must be { type: "enabled" | "disabled" }.`);
+      }
+      out.thinking = { type: value.type };
+    } else if (key === "reasoning_effort") {
+      if (typeof value !== "string" || !ALLOWED_REASONING_EFFORTS.has(value)) {
+        throw new Error(`Hosted provider "${providerId}" defaultParams.reasoning_effort is invalid.`);
+      }
+      out.reasoning_effort = value;
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
 
 function parseHostedProviders(raw) {
   if (raw === undefined || raw === null || raw === "") return [];
@@ -56,6 +88,7 @@ function parseHostedProviders(raw) {
     if (!Number.isFinite(priority)) {
       throw new Error(`Hosted provider "${id}" priority must be a finite number.`);
     }
+    const defaultParams = parseHostedDefaultParams(item.defaultParams, id);
     providers.push({
       id,
       label,
@@ -67,6 +100,7 @@ function parseHostedProviders(raw) {
       dailyTokenLimit,
       priority,
       enabled,
+      ...(defaultParams ? { defaultParams } : {}),
     });
   }
   return providers.sort((left, right) => left.priority - right.priority);
@@ -191,7 +225,7 @@ class HostedModelPool {
       providerLabel: primary?.label ?? null,
       model: primary?.model ?? null,
       contextWindow: primary?.contextWindow ?? null,
-      maxOutputTokens: this.config.hostedMaxOutputTokens,
+      maxOutputTokens: null,
       turnstileRequired: Boolean(turnstile?.isRequired() && !turnstile.isVerified(visitorId, now)),
       turnstileSiteKey: turnstile?.siteKey() ?? null,
       dailyResetAt: usage.dailyResetAt,

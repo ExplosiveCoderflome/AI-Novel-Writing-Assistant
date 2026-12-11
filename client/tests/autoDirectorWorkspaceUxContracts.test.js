@@ -87,3 +87,13 @@ test("director basic setup offers an AI-recommended optional power system", () =
   assert.match(basicInfoCatalog, /"presentation\.letAiDecideWhetherAPowerSystemIsNeeded"/);
   assert.match(directorRequest, /powerSystemPreference: basicForm\.powerSystemPreference/);
 });
+
+test("demo sandbox hides blocked settings recovery actions and offers retry plus demo model settings", () => {
+  assert.match(progressPanel, /const showBudgetRecovery = !demoSession\s*&& visualMode === "execution_failed"\s*&& candidateSetupFlow\s*&& isBudgetExhaustedFailure/);
+  assert.match(progressPanel, /budgetRecovery\.recover\("disable_thinking"\)/);
+  assert.match(progressPanel, /disableDeepThinkingAndRetry/);
+  assert.match(progressPanel, /budgetRecovery\.recover\("raise_budget"\)/);
+  assert.match(progressPanel, /increaseTheOutputLimitAndRetry/);
+  assert.match(progressPanel, /const showDemoBudgetRecovery = Boolean\(demoSession\)\s*&& visualMode === "execution_failed"\s*&& candidateSetupFlow\s*&& isBudgetExhaustedFailure/);
+  assert.match(progressPanel, /\{showDemoBudgetRecovery \? \([\s\S]*?onClick=\{onConfirmAndContinue\}[\s\S]*?retryFromCheckpoint[\s\S]*?onClick=\{demoModel\.openSettings\}[\s\S]*?connectOrTrialModel[\s\S]*?\) : null\}/);
+});
