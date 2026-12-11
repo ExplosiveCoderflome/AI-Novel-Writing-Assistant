@@ -29,14 +29,15 @@ test('planning and patch prompts place stable schema and book context before cha
   }
 });
 
-test('planning assets declare the inserted static schema boundary and patch focus retains System role', () => {
+test('planning assets declare the inserted static schema boundary and patch focus stays in trailing Human message', () => {
   for (const asset of [plannerChapterPlanPrompt, chapterPatchRepairPrompt, replanWindowDecisionPrompt]) {
     const prepared = preparePromptExecution({ asset, promptInput: { scopeLabel: '第1章', novelTitle: '书', chapterTitle: '章', chapterContent: '正文', issuesJson: '[]', modeHint: '重要修复重点' } });
     assert.deepEqual(getPromptCacheBoundary(prepared.messages), { messageIndex: 1, contentBlockIndex: 0 });
     if (asset === chapterPatchRepairPrompt) {
       const focusIndex = prepared.messages.findIndex(message => String(message.content).includes('重要修复重点'));
       assert.ok(focusIndex > 1);
-      assert.equal(prepared.messages[focusIndex]._getType(), 'system');
+      assert.equal(prepared.messages[focusIndex]._getType(), 'human');
+      assert.equal(prepared.messages.slice(1).some(message => message._getType() === 'system'), false);
     }
   }
 });
