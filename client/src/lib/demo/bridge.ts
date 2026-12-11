@@ -14,7 +14,7 @@ export interface DemoHostedSummary {
   providerLabel: string | null;
   model: string | null;
   contextWindow: number | null;
-  maxOutputTokens: number;
+  maxOutputTokens: number | null;
   turnstileRequired: boolean;
   turnstileSiteKey: string | null;
   dailyResetAt: string;
@@ -111,7 +111,7 @@ function readHostedSummary(value: unknown): DemoHostedSummary | null {
     providerLabel: str(input.providerLabel),
     model: str(input.model),
     contextWindow: typeof input.contextWindow === "number" && Number.isSafeInteger(input.contextWindow) ? input.contextWindow : null,
-    maxOutputTokens: num(input.maxOutputTokens, 4096),
+    maxOutputTokens: typeof input.maxOutputTokens === "number" && Number.isSafeInteger(input.maxOutputTokens) && input.maxOutputTokens > 0 ? input.maxOutputTokens : null,
     turnstileRequired: Boolean(input.turnstileRequired),
     turnstileSiteKey: str(input.turnstileSiteKey),
     dailyResetAt: typeof input.dailyResetAt === "string" ? input.dailyResetAt : "",

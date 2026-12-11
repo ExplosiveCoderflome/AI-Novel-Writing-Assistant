@@ -45,6 +45,7 @@ class Registry {
 
   getPolicy() {
     const stored = JSON.parse(this.db.prepare("SELECT settings FROM policy WHERE id=1").get().settings);
+    delete stored.hostedMaxOutputTokens;
     const merged = { ...configuredPolicy(this.config), ...stored };
     if (!validatePatch(merged)) throw new Error("Demo 存储的限额策略无效。");
     return merged;

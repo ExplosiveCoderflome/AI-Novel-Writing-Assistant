@@ -17,7 +17,6 @@ const DEFAULT_POLICY = Object.freeze({
   hostedNetworkDailyRequests: 50,
   hostedNetworkDailyTokens: 240000,
   hostedHourlySharePercent: 20,
-  hostedMaxOutputTokens: 4096,
 });
 
 function loadConfig(env = process.env) {
