@@ -61,6 +61,7 @@
 #### 修复
 
 - 生成或修文期间作者改过正文时，系统保留作者最新内容并让章节回到待审校，不再一直停留在生成中，也不会自动重跑覆盖这次修改。
+- 修复局部补丁修文在消息中段插入 `system` 角色导致部分严格校验对话模板的 OpenAI 兼容本地模型（如 vLLM Qwen）返回 HTTP 400 的问题。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
