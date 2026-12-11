@@ -1,8 +1,7 @@
 import type { StepContext, StepHandler } from "../../../../modules/director";
 import type { ProductionBatchImplementation } from "./binding";
 
-export const productionKernelV2ChaptersEnabled = (): boolean =>
-  ["true", "1"].includes(process.env.PRODUCTION_KERNEL_V2_CHAPTERS ?? "true");
+export const productionKernelV2ChaptersEnabled = (): boolean => ["true","1"].includes(process.env.PRODUCTION_KERNEL_V2_CHAPTERS ?? "false");
 export function createProductionBatchRouter(input: {
   enabled(): boolean;
   choose(context: StepContext, enabled: boolean): Promise<ProductionBatchImplementation>;

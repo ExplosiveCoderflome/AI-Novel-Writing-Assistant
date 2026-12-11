@@ -35,9 +35,9 @@ export class TimelineExtractorService {
         chapterTitle: input.chapterTitle,
         chapterGoal: input.chapterGoal,
         timelineContextText: timelinePromptAdapter.toPromptBlock(input.timelineContext, {
-          maxPreviousEvents: 40,
-          maxSoftHooks: 20,
-          maxAddressedHooks: 12,
+          maxPreviousEvents: 12,
+          maxSoftHooks: 8,
+          maxAddressedHooks: 6,
         }),
         chapterContent: input.chapterContent,
       },

@@ -251,6 +251,6 @@ const {executeOpeningCommand,prepareOpeningRetry}=require(path.join(server,'dist
  await prisma.$disconnect();
 })().catch(async e=>{console.error(e);await prisma.$disconnect();process.exitCode=1;});
 `);
- const env={...process.env,NODE_ENV:'test',PRODUCTION_KERNEL_V2_CHAPTERS:'false',AI_NOVEL_RUNTIME:'desktop',AI_NOVEL_APP_DATA_DIR:dir,DIRECTOR_NEXT_REPO_ROOT:root,DATABASE_URL:'file:'+path.join(dir,'drill.db').replace(/\\/g,'/')};
+ const env={...process.env,NODE_ENV:'test',AI_NOVEL_RUNTIME:'desktop',AI_NOVEL_APP_DATA_DIR:dir,DIRECTOR_NEXT_REPO_ROOT:root,DATABASE_URL:'file:'+path.join(dir,'drill.db').replace(/\\/g,'/')};
  execFileSync(process.execPath,[script],{cwd:root,env,stdio:'pipe'});
 });
