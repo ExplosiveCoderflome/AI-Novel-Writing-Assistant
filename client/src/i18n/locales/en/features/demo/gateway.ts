@@ -22,6 +22,7 @@ export default {
   "DEMO_UNAVAILABLE": "The demo workspace is unavailable. Try again later.",
   "DEMO_MODEL_QUOTA": "This demo space reached its model request allowance. Try again later.",
   "DEMO_HOSTED_QUOTA_EXHAUSTED": "Today's free trial quota has been reached. Switch to your own API Key or wait for the 00:00 (UTC+8) reset.",
+  "DEMO_HOSTED_PROVIDER_EXHAUSTED": "Today's free trial quota has been reached. Switch to your own API Key or wait for the 00:00 (UTC+8) reset.",
   "DEMO_HOSTED_HOURLY_LIMIT": "Free trial traffic is high right now. Try again shortly or switch to your own API Key.",
   "DEMO_HOSTED_DISABLED": "The built-in free trial channel is unavailable. Connect your own API Key to continue.",
   "DEMO_HOSTED_UNAVAILABLE": "The built-in free trial model is temporarily unavailable. Try again shortly or switch to your own API Key.",

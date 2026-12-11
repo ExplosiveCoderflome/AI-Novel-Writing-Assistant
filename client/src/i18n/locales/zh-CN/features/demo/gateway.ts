@@ -22,6 +22,7 @@ export default {
   "DEMO_UNAVAILABLE": "体验工作区暂时不可用，请稍后再试。",
   "DEMO_MODEL_QUOTA": "已达到体验空间的模型调用额度，请稍后再试。",
   "DEMO_HOSTED_QUOTA_EXHAUSTED": "今日免费体验额度已用完，请切换到自己的 API Key 继续创作，或等待次日 00:00 重置。",
+  "DEMO_HOSTED_PROVIDER_EXHAUSTED": "今日免费体验额度已用完，请切换到自己的 API Key 继续创作，或等待次日 00:00 重置。",
   "DEMO_HOSTED_HOURLY_LIMIT": "当前时段免费体验人数较多，请稍后重试或切换到自己的 API Key 继续创作。",
   "DEMO_HOSTED_DISABLED": "免费体验通道暂未开放，请填写自己的 API Key 继续创作。",
   "DEMO_HOSTED_UNAVAILABLE": "免费体验模型暂时不可用，请稍后重试或切换到自己的 API Key。",

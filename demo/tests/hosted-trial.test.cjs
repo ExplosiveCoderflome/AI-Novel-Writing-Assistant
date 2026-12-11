@@ -9,8 +9,9 @@ const path = require("node:path");
 
 const { DEFAULT_POLICY } = require("../src/config.cjs");
 const { Registry } = require("../src/control/registry.cjs");
+const { serveStatic } = require("../src/control/static.cjs");
 const { createModelGateway } = require("../src/models/gateway.cjs");
-const { parseHostedProviders } = require("../src/models/hostedPool.cjs");
+const { HostedModelPool, parseHostedProviders } = require("../src/models/hostedPool.cjs");
 const { utc8Window } = require("../src/models/ledger.cjs");
 
 function createTempConfig(overrides = {}) {
@@ -327,6 +328,7 @@ test("optional Turnstile verification gates hosted trial activation once per vis
     body: JSON.stringify({}),
   });
   assert.equal(missingToken.status, 400);
+  assert.equal((await missingToken.json()).code, "DEMO_TURNSTILE_REQUIRED");
 
   const badToken = await fetch(`${origin}/api/demo/model/hosted`, {
     method: "POST",
@@ -334,6 +336,7 @@ test("optional Turnstile verification gates hosted trial activation once per vis
     body: JSON.stringify({ turnstileToken: "bad-token" }),
   });
   assert.equal(badToken.status, 403);
+  assert.equal((await badToken.json()).code, "DEMO_TURNSTILE_FAILED");
 
   const okToken = await fetch(`${origin}/api/demo/model/hosted`, {
     method: "POST",
@@ -360,4 +363,107 @@ test("utc8Window calculates Beijing natural-day boundary cleanly", () => {
   const afterMidnight = utc8Window(Date.parse("2026-12-11T16:01:00.000Z")); // 00:01 UTC+8 next day
   assert.equal(beforeMidnight.dayKey, "2026-12-11");
   assert.equal(afterMidnight.dayKey, "2026-12-12");
+});
+
+test("hosted pool ignores 400/404 and client aborts without cooling down healthy providers", async (t) => {
+  const pool = new HostedModelPool({
+    hostedTrialEnabled: true,
+    hostedProviders: [
+      {
+        id: "modelscope-primary",
+        label: "ModelScope Primary",
+        baseURL: "https://api-inference.modelscope.cn/v1",
+        model: "Qwen/Qwen2.5-72B-Instruct",
+        contextWindow: 128000,
+        apiKey: "ms-secret-primary-key",
+        dailyRequestLimit: 10,
+        dailyTokenLimit: 100000,
+        priority: 1,
+      },
+    ],
+  });
+  pool.markFailure("modelscope-primary", 400);
+  pool.markFailure("modelscope-primary", 404);
+  pool.markFailure("modelscope-primary", 400);
+  assert.equal(pool.cooldownUntil("modelscope-primary"), 0);
+
+  const config = createTempConfig({
+    hostedProviders: [
+      {
+        id: "only-provider",
+        label: "Only Provider",
+        baseURL: "https://api-inference.modelscope.cn/v1",
+        model: "Qwen/Qwen2.5-72B-Instruct",
+        contextWindow: 128000,
+        apiKey: "only-key",
+        dailyRequestLimit: 100,
+        dailyTokenLimit: 1000000,
+        priority: 1,
+      },
+    ],
+  });
+  const { origin, registry, gateway } = await startHarness(t, config, {
+    transport: async (_url, init) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+    }),
+  });
+  const { visitor } = registry.reserve("d".repeat(43), "198.51.100.33");
+  await fetch(`${origin}/api/demo/model/hosted`, {
+    method: "POST",
+    headers: { "x-test-visitor": visitor.id, "content-type": "application/json" },
+    body: "{}",
+  });
+  const access = gateway.modelAccess(visitor);
+  for (let i = 0; i < 4; i++) {
+    const abortCtrl = new AbortController();
+    const pending = fetch(`${access.baseURL}/chat/completions`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${access.key}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: access.model, messages: [{ role: "user", content: "中文提示".repeat(500) }] }),
+      signal: abortCtrl.signal,
+    }).catch(() => {});
+    setTimeout(() => abortCtrl.abort(), 15);
+    await pending;
+  }
+  await new Promise((r) => setTimeout(r, 30));
+  const summary = gateway.hostedAdminSummary();
+  assert.equal(summary.providers[0].cooldownUntil, null);
+});
+
+test("serveStatic conditionally allows Cloudflare Turnstile in CSP only when Turnstile is configured", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "demo-csp-"));
+  const clientDir = path.join(dir, "client");
+  const adminPath = path.join(dir, "admin.html");
+  fs.mkdirSync(clientDir, { recursive: true });
+  fs.writeFileSync(path.join(clientDir, "index.html"), "<!doctype html><html><body>ok</body></html>");
+  fs.writeFileSync(adminPath, "<!doctype html><html><body>admin</body></html>");
+
+  let activeConfig = { clientDir, adminPagePath: adminPath, turnstileSiteKey: "", turnstileSecretKey: "" };
+  const server = http.createServer(async (req, res) => {
+    await serveStatic(activeConfig, req, res, req.url);
+  });
+  server.keepAliveTimeout = 10;
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  t.after(async () => {
+    server.closeIdleConnections?.();
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(() => resolve()));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const strictRes = await fetch(`${origin}/`);
+  const strictCsp = strictRes.headers.get("content-security-policy");
+  assert.ok(!strictCsp.includes("challenges.cloudflare.com"));
+
+  activeConfig = { clientDir, adminPagePath: adminPath, turnstileSiteKey: "site-k", turnstileSecretKey: "sec-k" };
+  const turnstileRes = await fetch(`${origin}/`);
+  const turnstileCsp = turnstileRes.headers.get("content-security-policy");
+  assert.ok(turnstileCsp.includes("script-src 'self' https://challenges.cloudflare.com"));
+  assert.ok(turnstileCsp.includes("frame-src https://challenges.cloudflare.com"));
+
+  // /demo-admin never relaxes CSP even when Turnstile is configured for visitors.
+  const adminRes = await fetch(`${origin}/demo-admin`);
+  const adminCsp = adminRes.headers.get("content-security-policy");
+  assert.ok(!adminCsp.includes("challenges.cloudflare.com"));
 });

@@ -122,12 +122,14 @@ class HostedModelPool {
   }
 
   markFailure(providerId, status, now = Date.now()) {
+    const isRateLimit = status === 429;
+    const isAuthFailure = status === 401 || status === 403;
+    const isServerFailure = typeof status === "number" && status >= 500;
+    if (!isRateLimit && !isAuthFailure && !isServerFailure) return;
     const prev = this.health.get(providerId) ?? { streak: 0, cooldownUntil: 0, lastStatus: null };
     const streak = prev.streak + 1;
     let cooldownUntil = prev.cooldownUntil;
-    if (status === 429) {
-      cooldownUntil = Math.max(cooldownUntil, now + RATE_LIMIT_COOLDOWN_MS);
-    } else if (status === 401 || status === 403) {
+    if (isRateLimit || isAuthFailure) {
       cooldownUntil = Math.max(cooldownUntil, now + RATE_LIMIT_COOLDOWN_MS);
     } else if (streak >= ERROR_STREAK_THRESHOLD) {
       cooldownUntil = Math.max(cooldownUntil, now + ERROR_STREAK_COOLDOWN_MS);

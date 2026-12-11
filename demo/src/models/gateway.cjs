@@ -165,9 +165,12 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
     const poolTotals = hostedPool.totals();
     const feedback = record.feedback;
 
+    const estimateHostedTokens = (encodedJson, outputTokens) =>
+      Math.max(1, Math.ceil(encodedJson.length * 0.9)) + outputTokens;
+
     for (let attempt = 0; attempt < 2; attempt++) {
       const probe = textRequest(input, responses, record.profile.model, hostedMaxOutput);
-      const estimatedTokens = Buffer.byteLength(JSON.stringify(probe.body)) + probe.output;
+      const estimatedTokens = estimateHostedTokens(JSON.stringify(probe.body), probe.output);
       const provider = hostedPool.selectProvider(ledger, estimatedTokens, tried);
       if (!provider) {
         const failure = {
@@ -183,7 +186,7 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
 
       const { body, output } = textRequest(input, responses, provider.model, hostedMaxOutput);
       const encoded = JSON.stringify(body);
-      const tokens = Buffer.byteLength(encoded) + output;
+      const tokens = estimateHostedTokens(encoded, output);
       const url = provider.baseURL + (responses ? "/responses" : "/chat/completions");
       const addresses = await resolveEndpoint(url, resolveHost, controller.signal);
       broker.active(record);
@@ -236,7 +239,9 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
         }, addresses);
         apiKey = undefined;
         const upstream = await upstreamPromise.catch((error) => {
-          hostedPool.markFailure(provider.id, 502);
+          if (!controller.signal.aborted) {
+            hostedPool.markFailure(provider.id, 502);
+          }
           throw error;
         });
         if (!upstream.ok) {
