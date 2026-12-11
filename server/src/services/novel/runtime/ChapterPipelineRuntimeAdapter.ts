@@ -13,10 +13,18 @@ import type { ChapterContentFinalizationService } from "./ChapterContentFinaliza
 import type { ChapterStreamGenerationOrchestrator } from "./ChapterStreamGenerationOrchestrator";
 import type { ChapterLifecycleService } from "./lifecycle";
 import { chapterGenerationFeed } from "../production/observation";
-import { ChapterPipelineFinalizationStore, ChapterArtifactSyncBoundaryError } from "./artifactSync";
+import {
+  ChapterPipelineFinalizationStore,
+  ChapterPipelineStageCheckpointStore,
+  ChapterArtifactSyncBoundaryError,
+} from "./artifactSync";
 
 export interface ChapterPipelineRuntimeAdapterDeps {
   finalizationStore?: Pick<ChapterPipelineFinalizationStore, "load" | "save">;
+  stageCheckpointStore?: Pick<
+    ChapterPipelineStageCheckpointStore,
+    "loadDraft" | "saveDraft" | "loadInitialAcceptance" | "saveInitialAcceptance"
+  >;
   streamOrchestrator: Pick<
     ChapterStreamGenerationOrchestrator,
     "prepareRuntimeChapter" | "generateDraftFromWriter" | "markChapterStatus"
@@ -33,10 +41,15 @@ export interface ChapterPipelineRuntimeAdapterDeps {
 export class ChapterPipelineRuntimeAdapter {
   private readonly deps: ChapterPipelineRuntimeAdapterDeps;
   private readonly finalizationStore: Pick<ChapterPipelineFinalizationStore, "load" | "save">;
+  private readonly stageCheckpointStore: Pick<
+    ChapterPipelineStageCheckpointStore,
+    "loadDraft" | "saveDraft" | "loadInitialAcceptance" | "saveInitialAcceptance"
+  >;
 
   constructor(deps: ChapterPipelineRuntimeAdapterDeps) {
     this.deps = deps;
     this.finalizationStore = deps.finalizationStore ?? new ChapterPipelineFinalizationStore();
+    this.stageCheckpointStore = deps.stageCheckpointStore ?? new ChapterPipelineStageCheckpointStore();
   }
 
   async runPipelineChapter(
@@ -69,6 +82,18 @@ export class ChapterPipelineRuntimeAdapter {
         {
           persistFinalizedChapterResult: options.artifactSyncPolicy === "director_v2"
             ? (n, c, content, result) => this.finalizationStore.save(n, c, scope!, content, result)
+            : undefined,
+          loadDraftCheckpoint: options.artifactSyncPolicy === "director_v2" && scope
+            ? (n, c, baselineHash) => this.stageCheckpointStore.loadDraft(n, c, scope, baselineHash)
+            : undefined,
+          saveDraftCheckpoint: options.artifactSyncPolicy === "director_v2" && scope
+            ? (n, c, baselineHash, payload) => this.stageCheckpointStore.saveDraft(n, c, scope, baselineHash, payload)
+            : undefined,
+          loadInitialAcceptanceCheckpoint: options.artifactSyncPolicy === "director_v2" && scope
+            ? (n, c, content) => this.stageCheckpointStore.loadInitialAcceptance(n, c, scope, content)
+            : undefined,
+          saveInitialAcceptanceCheckpoint: options.artifactSyncPolicy === "director_v2" && scope
+            ? (n, c, content, evaluation) => this.stageCheckpointStore.saveInitialAcceptance(n, c, scope, content, evaluation)
             : undefined,
           validateRequest: () => request,
           ensureNovelCharacters: this.deps.ensureNovelCharacters,

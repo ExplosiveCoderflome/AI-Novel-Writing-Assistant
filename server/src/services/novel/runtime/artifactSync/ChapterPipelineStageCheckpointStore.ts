@@ -1,0 +1,213 @@
+import { z } from "zod";
+import type { ChapterRuntimePackage } from "@ai-novel/shared/types/chapterRuntime";
+import { prisma } from "../../../../db/prisma";
+import { withSqliteRetry } from "../../../../db/sqliteRetry";
+import type { FinalizedRuntimeResult } from "../chapterRuntimePipeline";
+import { buildChapterArtifactContentHash } from "./ChapterArtifactContentVersion";
+
+const DRAFT_CACHE_ARTIFACT_TYPE = "chapter_pipeline_draft_cache:v1";
+const ACCEPTANCE_CACHE_ARTIFACT_TYPE = "chapter_pipeline_acceptance_cache:v1";
+
+const draftCheckpointSchema = z.object({
+  schemaVersion: z.literal(1),
+  content: z.string().min(1),
+  lengthControl: z.custom<ChapterRuntimePackage["lengthControl"]>().optional(),
+});
+
+const acceptanceCheckpointSchema = z.object({
+  schemaVersion: z.literal(1),
+  evaluation: z.object({
+    finalContent: z.string().min(1),
+    runtimePackage: z.custom<ChapterRuntimePackage>(
+      (value) => value != null && typeof value === "object" && "audit" in value && "context" in value,
+    ),
+    needsRepair: z.boolean(),
+    acceptanceResult: z.any().optional(),
+    acceptancePersistenceDeferred: z.boolean().optional(),
+  }),
+});
+
+export interface CachedDraftCheckpoint {
+  content: string;
+  lengthControl?: ChapterRuntimePackage["lengthControl"];
+}
+
+/**
+ * Lightweight, fail-open intra-chapter stage checkpoint cache.
+ * Stored in ChapterArtifactSyncCheckpoint with zero schema migration:
+ * - Draft cache is keyed by baseline content hash + job scope.
+ * - Initial acceptance cache is keyed by draft content hash + job scope, so any
+ *   manual edit or prose change automatically invalidates the entry.
+ * - Parse errors or write hiccups degrade cleanly to cache miss instead of
+ *   bricking recovery or requiring manual claim confirmation.
+ */
+export class ChapterPipelineStageCheckpointStore {
+  async loadDraft(
+    novelId: string,
+    chapterId: string,
+    scope: string,
+    baselineContentHash: string,
+  ): Promise<CachedDraftCheckpoint | null> {
+    if (!scope || !baselineContentHash) {
+      return null;
+    }
+    try {
+      const row = await prisma.chapterArtifactSyncCheckpoint.findUnique({
+        where: this.where(novelId, chapterId, baselineContentHash, DRAFT_CACHE_ARTIFACT_TYPE, scope),
+        select: { status: true, metadataJson: true },
+      });
+      if (!row || row.status !== "succeeded" || !row.metadataJson) {
+        return null;
+      }
+      const parsed = draftCheckpointSchema.safeParse(JSON.parse(row.metadataJson));
+      if (!parsed.success) {
+        return null;
+      }
+      return {
+        content: parsed.data.content,
+        lengthControl: parsed.data.lengthControl,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async saveDraft(
+    novelId: string,
+    chapterId: string,
+    scope: string,
+    baselineContentHash: string,
+    payload: CachedDraftCheckpoint,
+  ): Promise<void> {
+    if (!scope || !baselineContentHash || !payload.content.trim()) {
+      return;
+    }
+    try {
+      const metadataJson = JSON.stringify(draftCheckpointSchema.parse({
+        schemaVersion: 1,
+        content: payload.content,
+        ...(payload.lengthControl !== undefined ? { lengthControl: payload.lengthControl } : {}),
+      }));
+      const identity = this.where(novelId, chapterId, baselineContentHash, DRAFT_CACHE_ARTIFACT_TYPE, scope);
+      await withSqliteRetry(
+        () => prisma.chapterArtifactSyncCheckpoint.upsert({
+          where: identity,
+          create: {
+            ...identity.novelId_chapterId_contentHash_artifactType_syncMode,
+            status: "succeeded",
+            sourceType: "director_v2_production",
+            sourceStage: "chapter_draft_cache",
+            metadataJson,
+          },
+          update: {
+            status: "succeeded",
+            metadataJson,
+            updatedAt: new Date(),
+          },
+        }),
+        { label: "chapterStageCheckpoint.saveDraft" },
+      );
+    } catch (error) {
+      console.warn("[chapter-stage-checkpoint] failed to persist draft cache", {
+        novelId,
+        chapterId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  async loadInitialAcceptance(
+    novelId: string,
+    chapterId: string,
+    scope: string,
+    content: string,
+  ): Promise<FinalizedRuntimeResult | null> {
+    if (!scope || !content.trim()) {
+      return null;
+    }
+    const contentHash = buildChapterArtifactContentHash(content);
+    try {
+      const row = await prisma.chapterArtifactSyncCheckpoint.findUnique({
+        where: this.where(novelId, chapterId, contentHash, ACCEPTANCE_CACHE_ARTIFACT_TYPE, scope),
+        select: { status: true, metadataJson: true },
+      });
+      if (!row || row.status !== "succeeded" || !row.metadataJson) {
+        return null;
+      }
+      const parsed = acceptanceCheckpointSchema.safeParse(JSON.parse(row.metadataJson));
+      if (!parsed.success || parsed.data.evaluation.finalContent !== content) {
+        return null;
+      }
+      return parsed.data.evaluation as FinalizedRuntimeResult;
+    } catch {
+      return null;
+    }
+  }
+
+  async saveInitialAcceptance(
+    novelId: string,
+    chapterId: string,
+    scope: string,
+    content: string,
+    evaluation: FinalizedRuntimeResult,
+  ): Promise<void> {
+    if (!scope || !content.trim()) {
+      return;
+    }
+    // Never cache unavailable acceptance gates so resume retries the check cleanly.
+    const riskTags = evaluation.runtimePackage.meta?.riskTags ?? [];
+    if (riskTags.includes("acceptance_gate_unavailable") || riskTags.includes("style_review_unavailable")) {
+      return;
+    }
+    const contentHash = buildChapterArtifactContentHash(content);
+    try {
+      const metadataJson = JSON.stringify(acceptanceCheckpointSchema.parse({
+        schemaVersion: 1,
+        evaluation,
+      }));
+      const identity = this.where(novelId, chapterId, contentHash, ACCEPTANCE_CACHE_ARTIFACT_TYPE, scope);
+      await withSqliteRetry(
+        () => prisma.chapterArtifactSyncCheckpoint.upsert({
+          where: identity,
+          create: {
+            ...identity.novelId_chapterId_contentHash_artifactType_syncMode,
+            status: "succeeded",
+            sourceType: "director_v2_production",
+            sourceStage: "chapter_acceptance_cache",
+            metadataJson,
+          },
+          update: {
+            status: "succeeded",
+            metadataJson,
+            updatedAt: new Date(),
+          },
+        }),
+        { label: "chapterStageCheckpoint.saveInitialAcceptance" },
+      );
+    } catch (error) {
+      console.warn("[chapter-stage-checkpoint] failed to persist initial acceptance cache", {
+        novelId,
+        chapterId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  private where(
+    novelId: string,
+    chapterId: string,
+    contentHash: string,
+    artifactType: string,
+    scope: string,
+  ) {
+    return {
+      novelId_chapterId_contentHash_artifactType_syncMode: {
+        novelId,
+        chapterId,
+        contentHash,
+        artifactType,
+        syncMode: `director_v2:${scope}`,
+      },
+    };
+  }
+}

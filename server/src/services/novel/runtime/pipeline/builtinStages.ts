@@ -65,14 +65,27 @@ const draftStage: ChapterStageModule = {
   async execute(state, deps) {
     const request = requireRequest(state);
     const assembled = requireAssembled(state);
-    const generatedDraft = await generateNonEmptyDraft({
-      deps,
-      novelId: state.novelId,
-      chapterId: state.chapterId,
-      request,
-      assembled,
-      hooks: state.hooks,
-    });
+    const cachedDraft = await deps.loadDraftCheckpoint?.(
+      state.novelId,
+      state.chapterId,
+      state.expectedContentHash,
+    );
+    const generatedDraft = cachedDraft
+      ? { content: cachedDraft.content, lengthControl: cachedDraft.lengthControl, artifactsAlreadySynced: false }
+      : await generateNonEmptyDraft({
+        deps,
+        novelId: state.novelId,
+        chapterId: state.chapterId,
+        request,
+        assembled,
+        hooks: state.hooks,
+      });
+    if (!cachedDraft) {
+      await deps.saveDraftCheckpoint?.(state.novelId, state.chapterId, state.expectedContentHash, {
+        content: generatedDraft.content,
+        lengthControl: generatedDraft.lengthControl,
+      });
+    }
     state.content = generatedDraft.content;
     state.latestLengthControl = generatedDraft.lengthControl;
     if (!generatedDraft.artifactsAlreadySynced) {
@@ -141,32 +154,47 @@ const reviewAndRepairStage: ChapterStageModule = {
 
     for (let attempt = 0; attempt <= effectiveMaxRetries; attempt += 1) {
       await state.hooks.onCheckCancelled?.();
-      await state.hooks.onStageChange?.("reviewing");
-      await state.hooks.onCheckBudget?.(DIRECTOR_CHAPTER_PREFLIGHT_RESERVE_TOKENS, "review");
-      const priorAssessment = attempt > 0
-        ? state.originalEvaluation?.result.acceptanceResult?.assessment
-        : undefined;
-      state.latestResult = await deps.finalizeChapterContent({
-        novelId: state.novelId,
-        chapterId: state.chapterId,
-        request,
-        contextPackage: assembled.contextPackage,
-        content: state.content,
-        repairReviewBaseline: priorAssessment
-          ? {
-            blockingIssues: priorAssessment.blockingIssues.filter(
-              (issue) => !NON_PATCHABLE_REVIEW_ISSUE_CODES.has(issue.code),
-            ),
-            missingObligations: priorAssessment.missingObligations,
-            repairDirectives: priorAssessment.repairDirectives,
-          }
-          : undefined,
-        styleRewriteBaseline: state.styleRewriteBaseline,
-        lengthControl: state.latestLengthControl,
-        runId: null,
-        startMs: null,
-        assertExecutionOwnership: state.hooks.onCheckCancelled,
-      });
+      const cachedAcceptance = attempt === 0
+        ? await deps.loadInitialAcceptanceCheckpoint?.(state.novelId, state.chapterId, state.content)
+        : null;
+      if (cachedAcceptance) {
+        state.latestResult = cachedAcceptance;
+      } else {
+        await state.hooks.onStageChange?.("reviewing");
+        await state.hooks.onCheckBudget?.(DIRECTOR_CHAPTER_PREFLIGHT_RESERVE_TOKENS, "review");
+        const priorAssessment = attempt > 0
+          ? state.originalEvaluation?.result.acceptanceResult?.assessment
+          : undefined;
+        state.latestResult = await deps.finalizeChapterContent({
+          novelId: state.novelId,
+          chapterId: state.chapterId,
+          request,
+          contextPackage: assembled.contextPackage,
+          content: state.content,
+          repairReviewBaseline: priorAssessment
+            ? {
+              blockingIssues: priorAssessment.blockingIssues.filter(
+                (issue) => !NON_PATCHABLE_REVIEW_ISSUE_CODES.has(issue.code),
+              ),
+              missingObligations: priorAssessment.missingObligations,
+              repairDirectives: priorAssessment.repairDirectives,
+            }
+            : undefined,
+          styleRewriteBaseline: state.styleRewriteBaseline,
+          lengthControl: state.latestLengthControl,
+          runId: null,
+          startMs: null,
+          assertExecutionOwnership: state.hooks.onCheckCancelled,
+        });
+        if (attempt === 0) {
+          await deps.saveInitialAcceptanceCheckpoint?.(
+            state.novelId,
+            state.chapterId,
+            state.content,
+            state.latestResult,
+          );
+        }
+      }
       await state.hooks.onCheckCancelled?.();
       state.content = state.latestResult.finalContent;
       const evaluation = evaluateChapterAcceptance({

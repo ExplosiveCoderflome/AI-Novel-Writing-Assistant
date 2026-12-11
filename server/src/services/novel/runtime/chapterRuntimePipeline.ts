@@ -118,6 +118,28 @@ export interface AssembledRuntimeChapter {
 export interface RunPipelineChapterDeps {
   loadFinalizedChapterResult?: (novelId: string, chapterId: string) => Promise<{ content: string; result: PipelineRuntimeResult } | null>;
   persistFinalizedChapterResult?: (novelId: string, chapterId: string, content: string, result: PipelineRuntimeResult) => Promise<void>;
+  loadDraftCheckpoint?: (
+    novelId: string,
+    chapterId: string,
+    baselineContentHash: string,
+  ) => Promise<{ content: string; lengthControl?: ChapterRuntimePackage["lengthControl"] } | null>;
+  saveDraftCheckpoint?: (
+    novelId: string,
+    chapterId: string,
+    baselineContentHash: string,
+    payload: { content: string; lengthControl?: ChapterRuntimePackage["lengthControl"] },
+  ) => Promise<void>;
+  loadInitialAcceptanceCheckpoint?: (
+    novelId: string,
+    chapterId: string,
+    content: string,
+  ) => Promise<FinalizedRuntimeResult | null>;
+  saveInitialAcceptanceCheckpoint?: (
+    novelId: string,
+    chapterId: string,
+    content: string,
+    evaluation: FinalizedRuntimeResult,
+  ) => Promise<void>;
   validateRequest: (input: ChapterRuntimeRequestInput) => ChapterRuntimeRequestInput;
   ensureNovelCharacters: (novelId: string, actionName: string, minCount?: number) => Promise<void>;
   assemble: (novelId: string, chapterId: string, request: ChapterRuntimeRequestInput) => Promise<AssembledRuntimeChapter>;
