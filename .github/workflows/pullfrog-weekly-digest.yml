@@ -1,0 +1,27 @@
+name: Pullfrog weekly digest
+
+on:
+  schedule:
+    - cron: "0 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pullfrog/pullfrog@v0
+        with:
+          prompt: |
+            每周待处理汇总（全部用简体中文输出）：
+            1. 列出过去 30 天无任何活动的 open issue（编号、标题、最后活动时间、一句话状态）。
+            2. 列出开放超过 14 天的 open PR（编号、标题、检查状态、是否已有 Pullfrog 审查）。
+            3. 按“需要维护者拍板 / 等报告人复测 / 等开发 agent”分组。
+            4. 先检查本仓库是否已有本周的汇总 issue，有则不再新建；没有则新建一条 issue，标题格式“每周待处理汇总 YYYY-MM-DD”。
