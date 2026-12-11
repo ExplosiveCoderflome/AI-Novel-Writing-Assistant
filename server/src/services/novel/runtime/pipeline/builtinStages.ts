@@ -9,7 +9,7 @@ import {
   extractMissingObligationKinds,
   extractRuntimeIssueCodes,
 } from "../decision";
-import { currentChapterReviewRetryBudget } from "../acceptance";
+import { buildInitialAcceptanceContextFingerprint, currentChapterReviewRetryBudget } from "../acceptance";
 import { ChapterArtifactSyncBoundaryError } from "../artifactSync/ChapterArtifactSyncResult";
 import {
   assertChapterContentNotEmpty,
@@ -31,23 +31,33 @@ function hashStageContent(content: string | null | undefined): string {
   return createHash("sha256").update(content ?? "").digest("hex");
 }
 
-function buildAcceptanceContextFingerprint(state: ChapterPipelineState): string {
-  const writeContext = state.assembled?.contextPackage?.chapterWriteContext;
-  return createHash("sha256")
-    .update(JSON.stringify({
-      provider: state.request?.provider ?? null,
-      model: state.request?.model ?? null,
-      temperature: state.request?.temperature ?? null,
-      executionCostMode: state.request?.executionCostMode ?? state.resolvedOptions.executionCostMode ?? null,
-      chapterOrder: state.assembled?.contextPackage?.chapter?.order ?? null,
-      chapterMission: writeContext?.chapterMission ?? null,
-      obligationContract: writeContext?.obligationContract ?? null,
-      previousChapterTail: writeContext?.previousChapterTail ?? state.assembled?.contextPackage?.previousChapterTail ?? null,
-      previousChapterContent: writeContext?.previousChapterContent ?? state.assembled?.contextPackage?.previousChapterContent ?? null,
-      styleProfileId: state.assembled?.contextPackage?.styleContext?.matchedBindings?.map((item) => item.styleProfileId) ?? null,
-    }))
-    .digest("hex")
-    .slice(0, 32);
+/**
+ * Prefer the acceptance cache identity (prompt revision, rendered messages, and
+ * resolved model included). The synchronous fallback keeps the checkpoint usable
+ * when the stage pipeline runs without a finalization service.
+ */
+async function resolveInitialAcceptanceFingerprint(
+  state: ChapterPipelineState,
+  deps: RunPipelineChapterDeps,
+): Promise<string | undefined> {
+  const request = requireRequest(state);
+  const assembled = requireAssembled(state);
+  const resolved = await deps.buildInitialAcceptanceFingerprint?.({
+    novelId: state.novelId,
+    chapterId: state.chapterId,
+    request,
+    contextPackage: assembled.contextPackage,
+    content: state.content,
+    styleRewriteBaseline: state.styleRewriteBaseline,
+  });
+  if (resolved) {
+    return resolved;
+  }
+  return buildInitialAcceptanceContextFingerprint({
+    request,
+    resolvedExecutionCostMode: state.resolvedOptions.executionCostMode,
+    contextPackage: assembled.contextPackage,
+  });
 }
 
 export function createBuiltinChapterStages(): ChapterStageModule[] {
@@ -174,7 +184,9 @@ const reviewAndRepairStage: ChapterStageModule = {
 
     for (let attempt = 0; attempt <= effectiveMaxRetries; attempt += 1) {
       await state.hooks.onCheckCancelled?.();
-      const contextFingerprint = attempt === 0 ? buildAcceptanceContextFingerprint(state) : undefined;
+      const contextFingerprint = attempt === 0 && deps.loadInitialAcceptanceCheckpoint
+        ? await resolveInitialAcceptanceFingerprint(state, deps)
+        : undefined;
       const cachedAcceptance = attempt === 0
         ? await deps.loadInitialAcceptanceCheckpoint?.(
           state.novelId,

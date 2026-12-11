@@ -115,6 +115,17 @@ export interface AssembledRuntimeChapter {
   contextPackage: GenerationContextPackage;
 }
 
+export interface InitialAcceptanceFingerprintInput {
+  novelId: string;
+  chapterId: string;
+  request: ChapterRuntimeRequestInput;
+  contextPackage: GenerationContextPackage;
+  content: string;
+  repairReviewBaseline?: Pick<ChapterAcceptanceAssessmentResult["assessment"],
+    "blockingIssues" | "missingObligations" | "repairDirectives">;
+  styleRewriteBaseline?: StyleRewriteBaseline;
+}
+
 export interface RunPipelineChapterDeps {
   loadFinalizedChapterResult?: (novelId: string, chapterId: string) => Promise<{ content: string; result: PipelineRuntimeResult } | null>;
   persistFinalizedChapterResult?: (novelId: string, chapterId: string, content: string, result: PipelineRuntimeResult) => Promise<void>;
@@ -142,6 +153,14 @@ export interface RunPipelineChapterDeps {
     evaluation: FinalizedRuntimeResult,
     contextFingerprint?: string,
   ) => Promise<void>;
+  /**
+   * Acceptance cache identity for the initial checkpoint. Supplying it keeps
+   * cached verdicts tied to the exact acceptance call, including the prompt
+   * revision and the router-resolved model.
+   */
+  buildInitialAcceptanceFingerprint?: (
+    input: InitialAcceptanceFingerprintInput,
+  ) => Promise<string | null>;
   validateRequest: (input: ChapterRuntimeRequestInput) => ChapterRuntimeRequestInput;
   ensureNovelCharacters: (novelId: string, actionName: string, minCount?: number) => Promise<void>;
   assemble: (novelId: string, chapterId: string, request: ChapterRuntimeRequestInput) => Promise<AssembledRuntimeChapter>;

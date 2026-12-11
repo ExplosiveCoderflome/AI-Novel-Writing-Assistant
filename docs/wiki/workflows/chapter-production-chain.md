@@ -396,7 +396,7 @@ Writer 和 Acceptance 的篇幅来源必须一致：优先当前 chapterWriteCon
 - **纯函数决策器（`runtime/decision/`）**：将单章验收投影、首次修文判定、修后退化拦截、候选二选一与质量债归因抽离为零 IO 的纯函数模块，所有质量策略改动必须配离线夹具回放测试。
 - **可插拔阶段流水线（`runtime/pipeline/`）**：用声明式 `ChapterRouteProfile`（内置 `standard`、`fast_draft`、`imitation`、`manual_write`、`manual_repair`、`manual_review`）与 `ChapterStageRegistry` 驱动单章执行，支持通过 `extensions.before / after` 与 `customStages` 挂载新步骤或新模块而无需修改核心调度器。
 - **版本乐观锁围栏（`runtime/lifecycle/`）**：`ChapterLifecycleService.saveWorkingContent` 支持 `expectedContentHash / expectedUpdatedAt` 事务乐观锁；单章流水线与手动修章流写入前均携带基线正文哈希，若作者在生成/修文期间并发改稿，直接抛出 409 `ChapterContentVersionConflictError` 并保留用户最新正文。
-- **轻量 Fail-Open 章内断点缓存（`runtime/artifactSync/ChapterPipelineStageCheckpointStore.ts`）**：复用 `ChapterArtifactSyncCheckpoint` 表（零数据库迁移）缓存同一作业作用域下已生成的初稿与首次验收结果；缓存键绑定基线或当前正文哈希，正文变更自动失效，损坏或写入异常静默降级为 cache miss，绝不锁死桌面端新手的恢复流程。
+- **轻量 Fail-Open 章内断点缓存（`runtime/artifactSync/ChapterPipelineStageCheckpointStore.ts`）**：复用 `ChapterArtifactSyncCheckpoint` 表（零数据库迁移）缓存同一作业作用域下已生成的初稿与首次验收结果；缓存键绑定基线或当前正文哈希，正文变更自动失效，损坏或写入异常静默降级为 cache miss，绝不锁死桌面端新手的恢复流程。首次验收缓存的上下文指纹直接复用 `acceptance` 门禁的缓存身份（验收资产版本、实际渲染消息与解析后模型），部署升级或路由切换模型后不会复用旧裁决。
 
 ### 当前规则
 
@@ -404,6 +404,8 @@ Writer 和 Acceptance 的篇幅来源必须一致：优先当前 chapterWriteCon
 - 修改单章修文门槛、候选择优或质量债归因规则时，必须更新 `runtime/decision/` 并补充 `server/tests/chapterDecisionEngine.test.js` 的离线回放夹具。
 - 手动写章、手动修章与重新审校统一复用同一套决策口径与版本围栏（`ChapterRuntimeCoordinator.runManualChapterRoute` 及 `ChapterRepairStreamRuntime` 的 `evaluateChapterAcceptance` + `expectedContentHash`）。
 - 章节独立时间线抽取（降级路径）默认收窄输入窗口为最近 12 条事件、8 个软钩子、6 个已部分承接钩子，减少长篇后期单章输入消耗。
+- 版本围栏拒绝写入时，章节状态必须回到 `pending_review`，不得停留在 `generating`；空正文重试同样携带基线哈希，避免重试写手覆盖并发人工改稿。
+- 批处理与问题治理必须把版本冲突与存储失败统一视为持久化失败（`isChapterContentPersistenceFailure`），不得作为可重试的生成错误继续自动重跑。
 
 ### 失败模式
 
@@ -417,4 +419,5 @@ Writer 和 Acceptance 的篇幅来源必须一致：优先当前 chapterWriteCon
 - `server/src/services/novel/runtime/pipeline/`：可插拔 Stage Pipeline、Route Profile 与内置五阶段。
 - `server/src/services/novel/runtime/lifecycle/ChapterLifecycleService.ts`：版本乐观锁正文保存围栏。
 - `server/src/services/novel/runtime/artifactSync/ChapterPipelineStageCheckpointStore.ts`：轻量 fail-open 章内断点缓存。
+- `server/src/services/novel/runtime/acceptance/initialAcceptanceFingerprint.ts`：初审断点缓存的同步回退指纹（生产路径优先复用验收缓存身份）。
 - `server/src/services/novel/runtime/ChapterRuntimeCoordinator.ts`：`runManualChapterRoute` 统一手动路线入口。

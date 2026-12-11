@@ -2,6 +2,7 @@ export {
   hashChapterContent,
   ChapterContentPersistenceError,
   ChapterContentVersionConflictError,
+  isChapterContentPersistenceFailure,
   ChapterLifecycleService,
   chapterLifecycleService,
   type SaveWorkingContentInput,

@@ -27,13 +27,13 @@ export interface ChapterPipelineRuntimeAdapterDeps {
   >;
   streamOrchestrator: Pick<
     ChapterStreamGenerationOrchestrator,
-    "prepareRuntimeChapter" | "generateDraftFromWriter" | "markChapterStatus"
+    "prepareRuntimeChapter" | "generateDraftFromWriter" | "markChapterStatus" | "isChapterContentVersionConflict"
   >;
   artifactSyncService: Pick<ChapterArtifactSyncService, "saveDraftAndArtifacts" | "syncChapterArtifacts">;
   contentFinalizationService: Pick<
     ChapterContentFinalizationService,
     "finalizeChapterContent" | "commitFinalizedChapterContent"
-  >;
+  > & Partial<Pick<ChapterContentFinalizationService, "buildAcceptanceContextFingerprint">>;
   lifecycleService: Pick<ChapterLifecycleService, "markGenerationState">;
   ensureNovelCharacters: (novelId: string, actionName: string, minCount?: number) => Promise<void>;
 }
@@ -95,6 +95,8 @@ export class ChapterPipelineRuntimeAdapter {
           saveInitialAcceptanceCheckpoint: options.artifactSyncPolicy === "director_v2" && scope
             ? (n, c, content, evaluation, fingerprint) => this.stageCheckpointStore.saveInitialAcceptance(n, c, scope, content, evaluation, fingerprint)
             : undefined,
+          buildInitialAcceptanceFingerprint: async (input) =>
+            (await this.deps.contentFinalizationService.buildAcceptanceContextFingerprint?.(input)) ?? null,
           validateRequest: () => request,
           ensureNovelCharacters: this.deps.ensureNovelCharacters,
           assemble: async () => assembled,
@@ -185,6 +187,10 @@ export class ChapterPipelineRuntimeAdapter {
       if (preview) chapterGenerationFeed.update(preview, "interrupted");
       if (isChapterEmptyContentError(error)) {
         await this.deps.streamOrchestrator.markChapterStatus(chapterId, "pending_generation");
+      } else if (this.deps.streamOrchestrator.isChapterContentVersionConflict(error)) {
+        // The fence kept the author's newer text, so the chapter is reviewable
+        // again instead of staying on the transient "generating" projection.
+        await this.deps.streamOrchestrator.markChapterStatus(chapterId, "pending_review");
       }
       throw error;
     }

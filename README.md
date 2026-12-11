@@ -54,6 +54,10 @@
 - 长篇自动写作与手动写章、修章统一使用主线正文流程（保留截断续写、省用量预设、仿写专名与时间线合并抽取），并在写入正文前校验章节版本，避免生成期间覆盖并发编辑的正文。
 - 自动批次中断恢复时可复用同章已完成的初稿与首次验收结果，减少重复调用，同时在正文、规划或模型变更时自动重新评估。
 
+#### 修复
+
+- 生成或修文期间作者改过正文时，系统保留作者最新内容并让章节回到待审校，不再一直停留在生成中，也不会自动重跑覆盖这次修改。
+
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
 正式桌面版以 GitHub Release 的 **v0.9.1** 五平台安装包为准。新包发布前，可从 [GitHub Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest) 下载当前正式版。`v0.9.0`、`v0.8.14`、`v0.8.13`、`v0.8.12`、`v0.8.11`、`v0.8.10`、`v0.8.9`、`v0.8.8`、`v0.8.7` 和 `v0.8.6` 均提供完整五平台安装包，`v0.8.5` 亦为完整五平台，`v0.8.4` 缺 Windows 包，`v0.8.3` 标签曾推送但打包失败、无安装包，`v0.8.2` 附注标签也不对应可下载版本。功能与致谢见[完整更新历史](docs/releases/release-notes.md)。开发版功能需要在源码环境中验证。

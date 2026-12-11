@@ -101,6 +101,7 @@ export class ChapterStreamGenerationOrchestrator {
             chapterId,
             request,
             assembled,
+            expectedContentHash: baselineContentHash,
             writerDone: () => writerResult.onDone(fullContent),
             fallbackContent: fullContent,
           });
@@ -159,8 +160,16 @@ export class ChapterStreamGenerationOrchestrator {
     }
   }
 
+  /** A rejected fenced save means the author's newer text is already on disk. */
+  isChapterContentVersionConflict(error: unknown): boolean {
+    return error instanceof ChapterContentVersionConflictError;
+  }
+
   private async markRecoverableWriterFailure(chapterId: string, error: unknown, stage: string): Promise<void> {
     if (error instanceof ChapterContentVersionConflictError) {
+      // The author's newer text won the race, so the chapter holds usable content
+      // and must leave the transient "generating" status for review instead.
+      await this.markChapterStatusQuietly(chapterId, "pending_review");
       return;
     }
     console.error("[chapter-runtime] chapter generation failed", {
@@ -169,8 +178,15 @@ export class ChapterStreamGenerationOrchestrator {
       errorName: error instanceof Error ? error.name : "UnknownError",
       recovery: "pending_generation",
     });
+    await this.markChapterStatusQuietly(chapterId, "pending_generation");
+  }
+
+  private async markChapterStatusQuietly(
+    chapterId: string,
+    chapterStatus: "pending_generation" | "pending_review",
+  ): Promise<void> {
     try {
-      await this.markChapterStatus(chapterId, "pending_generation");
+      await this.markChapterStatus(chapterId, chapterStatus);
     } catch (statusError) {
       console.error("[chapter-runtime] failed to save recoverable chapter status", {
         chapterId,
@@ -283,6 +299,8 @@ export class ChapterStreamGenerationOrchestrator {
     chapterId: string;
     request: ChapterRuntimeRequestInput;
     assembled: AssembledRuntimeChapter;
+    /** Baseline hash captured before the first attempt; the retry writer must not overwrite newer author text. */
+    expectedContentHash?: string | null;
     writerDone: () => Promise<{
       finalContent: string;
       lengthControl?: ChapterRuntimePackage["lengthControl"];
@@ -331,6 +349,9 @@ export class ChapterStreamGenerationOrchestrator {
         chapterId: input.chapterId,
         request: input.request,
         assembled: input.assembled,
+        ...(input.expectedContentHash !== undefined
+          ? { expectedContentHash: input.expectedContentHash }
+          : {}),
       });
       return {
         finalContent: retryDraft.content,

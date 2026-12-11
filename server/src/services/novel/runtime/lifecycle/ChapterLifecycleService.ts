@@ -37,6 +37,17 @@ export class ChapterContentVersionConflictError extends AppError {
   }
 }
 
+/**
+ * True for every write that must be treated as a persistence failure by the
+ * pipeline: storage errors and fenced writes rejected because the author's
+ * newer text is already on disk. Both stop automatic regeneration instead of
+ * retrying against the author's content.
+ */
+export function isChapterContentPersistenceFailure(error: unknown): boolean {
+  return error instanceof ChapterContentPersistenceError
+    || error instanceof ChapterContentVersionConflictError;
+}
+
 export interface SaveWorkingContentInput {
   novelId: string;
   chapterId: string;
@@ -111,10 +122,7 @@ export class ChapterLifecycleService {
         );
       }
     } catch (error) {
-      if (
-        error instanceof ChapterContentPersistenceError
-        || error instanceof ChapterContentVersionConflictError
-      ) {
+      if (isChapterContentPersistenceFailure(error)) {
         throw error;
       }
       const detail = error instanceof Error ? error.message : String(error);

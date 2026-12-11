@@ -72,7 +72,10 @@ function createPipelineHarness({
   const builtinStagesModule = loadRuntimeSource("pipeline/builtinStages.ts", {
     "node:crypto": { createHash: require("node:crypto").createHash },
     "../decision": decisionModule,
-    "../acceptance": { currentChapterReviewRetryBudget: () => reviewRetrySummary ? { loadSummary: async () => ({ ...reviewRetrySummary }) } : undefined },
+    "../acceptance": {
+      currentChapterReviewRetryBudget: () => reviewRetrySummary ? { loadSummary: async () => ({ ...reviewRetrySummary }) } : undefined,
+      buildInitialAcceptanceContextFingerprint: () => "harness-initial-acceptance-fingerprint",
+    },
     "../artifactSync/ChapterArtifactSyncResult": artifactSyncResultModule,
     "../chapterEmptyContentError": { assertChapterContentNotEmpty: (value) => value, isChapterEmptyContentError: () => false },
     "../../chapterPatchRepairService": { ChapterPatchRepairFailedError: class extends Error {} },
