@@ -57,7 +57,11 @@ test('patch issue and mode changes retain the prefix through the complete prose 
   assert.ok(b.includes('补充问题：修复钥匙归属'));
   assert.ok(b.includes('本次约束：修复钥匙归属'));
   assert.ok(!b.includes('修复肩伤状态'));
-  assert.ok(second.some(m => m._getType() === 'system' && String(m.content).includes('只处理人物事实')));
+  const firstNonSystemIdx = second.findIndex(m => m._getType() !== 'system');
+  assert.ok(firstNonSystemIdx > 0);
+  assert.equal(second.slice(firstNonSystemIdx).some(m => m._getType() === 'system'), false);
+  assert.equal(second.at(-1)._getType(), 'human');
+  assert.ok(String(second.at(-1).content).includes('修复重点：只处理人物事实'));
   assert.ok(b.indexOf('修复钥匙归属') > b.indexOf(input.chapterContent));
   assert.ok(b.includes('保密合同：门房不知道旧刀来源'));
 });
