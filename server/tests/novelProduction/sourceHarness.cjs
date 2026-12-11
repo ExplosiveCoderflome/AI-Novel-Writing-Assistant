@@ -62,23 +62,40 @@ function createPipelineHarness({
     "../repair/ChapterRepairEligibility": repairEligibilityModule,
     "../selection/ChapterRepairCandidateSelection": selectionModule,
   });
-  const { runPipelineChapterWithRuntime } = loadRuntimeSource("chapterRuntimePipeline.ts", {
-    "./acceptance": { currentChapterReviewRetryBudget: () => reviewRetrySummary ? { loadSummary: async () => ({ ...reviewRetrySummary }) } : undefined },
-    "./chapterEmptyContentError": { assertChapterContentNotEmpty: (value) => value, isChapterEmptyContentError: () => false },
-    "./repair/chapterRepairRuntime": {
+  const artifactSyncResultModule = {
+    ChapterArtifactSyncBoundaryError: class extends Error {
+      constructor(result) { super(result.reason); this.result = result; }
+    },
+  };
+  const routeProfilesModule = loadRuntimeSource("pipeline/routeProfiles.ts", {});
+  const stageRegistryModule = loadRuntimeSource("pipeline/stageRegistry.ts", {});
+  const builtinStagesModule = loadRuntimeSource("pipeline/builtinStages.ts", {
+    "../decision": decisionModule,
+    "../acceptance": { currentChapterReviewRetryBudget: () => reviewRetrySummary ? { loadSummary: async () => ({ ...reviewRetrySummary }) } : undefined },
+    "../artifactSync/ChapterArtifactSyncResult": artifactSyncResultModule,
+    "../chapterEmptyContentError": { assertChapterContentNotEmpty: (value) => value, isChapterEmptyContentError: () => false },
+    "../../chapterPatchRepairService": { ChapterPatchRepairFailedError: class extends Error {} },
+    "../repair/chapterRepairRuntime": {
       runChapterRepairText: async () => {
         events.push("repair");
         if (repairError) throw repairError;
         return { content: repairContent, ...repairMetadata };
       },
     },
-    "../chapterPatchRepairService": { ChapterPatchRepairFailedError: class extends Error {} },
-    "./decision": decisionModule,
-    "./artifactSync/ChapterArtifactSyncResult": {
-      ChapterArtifactSyncBoundaryError: class extends Error {
-        constructor(result) { super(result.reason); this.result = result; }
-      },
+  });
+  const stageRunnerModule = loadRuntimeSource("pipeline/stageRunner.ts", {
+    "./builtinStages": builtinStagesModule,
+    "./routeProfiles": routeProfilesModule,
+    "./stageRegistry": stageRegistryModule,
+  });
+  const { runPipelineChapterWithRuntime } = loadRuntimeSource("chapterRuntimePipeline.ts", {
+    "./pipeline": {
+      ...routeProfilesModule,
+      ...stageRegistryModule,
+      ...builtinStagesModule,
+      ...stageRunnerModule,
     },
+    "./artifactSync/ChapterArtifactSyncResult": artifactSyncResultModule,
   });
   const deps = {
     loadFinalizedChapterResult: async () => finalizedResult && { content: persisted, result: finalizedResult },

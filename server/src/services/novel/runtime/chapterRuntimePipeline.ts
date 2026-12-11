@@ -1,41 +1,37 @@
 import type { ChapterRuntimePackage, GenerationContextPackage } from "@ai-novel/shared/types/chapterRuntime";
 import type { ContentProvenance } from "@ai-novel/shared/types/canonicalState";
-import type {DirectorChapterBudgetStage} from "@ai-novel/shared/types/director/chapterBudget";
-import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import type { DirectorChapterBudgetStage } from "@ai-novel/shared/types/director/chapterBudget";
 import type { QualityScore, ReviewIssue } from "@ai-novel/shared/types/novel";
-import type { StyleRewriteBaseline, StyleRewriteGuard } from "@ai-novel/shared/types/styleEngine";
+import type { StyleRewriteBaseline } from "@ai-novel/shared/types/styleEngine";
 import type { ChapterRuntimeRequestInput } from "./chapterRuntimeSchema";
 import type { ChapterAcceptanceAssessmentResult } from "./ChapterAcceptanceAssessmentService";
-import { currentChapterReviewRetryBudget, type ChapterReviewRetrySummary } from "./acceptance";
+import type { ChapterReviewRetrySummary } from "./acceptance";
 import {
   ChapterArtifactSyncBoundaryError,
   type ChapterArtifactSyncResult,
 } from "./artifactSync/ChapterArtifactSyncResult";
-import {
-  assertChapterContentNotEmpty,
-  isChapterEmptyContentError,
-  type ChapterEmptyContentError,
-} from "./chapterEmptyContentError";
-import { runChapterRepairText } from "./repair/chapterRepairRuntime";
-import { ChapterPatchRepairFailedError } from "../chapterPatchRepairService";
+import type { ChapterEmptyContentError } from "./chapterEmptyContentError";
 import type { ChapterRepairSelectionRecord } from "./selection/ChapterRepairCandidateSelection";
+import type { ChapterQualityDebtAttribution } from "./decision";
 import {
-  NON_PATCHABLE_REVIEW_ISSUE_CODES,
-  buildQualityDebtAttribution,
-  decideAfterCandidateVerification,
-  decideAfterOriginalAcceptance,
-  evaluateChapterAcceptance,
-  evaluatePostRepairDraft,
-  extractMissingObligationKinds,
-  extractRuntimeIssueCodes,
-  type ChapterEvaluationSummary,
-} from "./decision";
+  runChapterStagePipeline,
+  type ChapterPipelineRouteId,
+  type ChapterRouteProfile,
+  type ChapterStageModule,
+  type ChapterStageTraceEntry,
+} from "./pipeline";
 
 // Keep a small headroom before each internal AI call so the outer usage counter
 // can stop the pipeline before a large next response crosses the chapter limit.
 const DIRECTOR_CHAPTER_PREFLIGHT_RESERVE_TOKENS = 16_000;
 
 export type { ChapterRepairSelectionRecord } from "./selection/ChapterRepairCandidateSelection";
+export type {
+  ChapterPipelineRouteId,
+  ChapterRouteProfile,
+  ChapterStageModule,
+  ChapterStageTraceEntry,
+} from "./pipeline";
 
 export interface PipelineRuntimeHooks {
   onCheckCancelled?: () => Promise<void>;
@@ -64,34 +60,19 @@ export interface PipelineRuntimeInput extends ChapterRuntimeRequestInput {
   autoRepair?: boolean;
   qualityThreshold?: number;
   repairMode?: "detect_only" | "light_repair" | "heavy_repair" | "continuity_only" | "character_only" | "ending_only";
+  /** Optional declarative route profile ID (defaults to fast_draft when executionCostMode=fast, else standard). */
+  routeId?: ChapterPipelineRouteId;
+  /** Optional explicit route profile definition for custom stage sequences or before/after extension hooks. */
+  routeProfile?: ChapterRouteProfile;
+  /** Optional custom stage modules registered for this pipeline invocation. */
+  customStages?: readonly ChapterStageModule[];
 }
 
 /**
  * 质量债务根因归因数据，在章节以 defer_and_continue 结束时收集。
  * 用于 analyze_quality_debt_attribution 工具聚合根因占比。
  */
-export interface QualityDebtAttribution {
-  /** 本章实际发起的自动修复次数；修复返回可恢复失败也计入。 */
-  repairAttemptsUsed: number;
-  /** 本次章节执行允许的自动修复次数，当前合同只允许 0 或 1。 */
-  repairAttemptsAllowed: number;
-  /** 首次验收失败的 issue code 列表（来自 runtimePackage.audit.openIssues） */
-  firstFailureIssueCodes: string[];
-  /** 二次验收失败的 issue code 列表（修复后再次失败时才有值） */
-  secondFailureIssueCodes: string[];
-  /** 首次失败的 failureClassification.code（判定根因 D） */
-  firstFailureClassificationCode: string | null;
-  /** 历史 patch 锚点失配兼容字段；当前运行固定为 false。 */
-  patchAnchorFailed: boolean;
-  /** 首次与二次的 openIssue codes 完全一致（判定根因 A：义务未传达给修复器） */
-  sameObligationRepeated: boolean;
-  /** firstFailureClassificationCode === "draft_obligation_unmet" → 义务不可达（判定根因 D） */
-  planMisaligned: boolean;
-  /** 首次为 length 类 issue、二次为 content 类（判定根因 E：签名漂移） */
-  lengthVsContentDrift: boolean;
-  /** 首次失败缺失的义务种类（来自 obligationCoverage.missing[].kind） */
-  missingObligationKinds: string[];
-}
+export type QualityDebtAttribution = ChapterQualityDebtAttribution;
 
 export interface PipelineRuntimeResult {
   reviewRetries?: ChapterReviewRetrySummary;
@@ -106,6 +87,10 @@ export interface PipelineRuntimeResult {
   artifactSyncResult?: ChapterArtifactSyncResult | null;
   /** 仅在章节最终未通过时填充，供 defer_and_continue 路径记录根因 */
   qualityDebtAttribution?: QualityDebtAttribution | null;
+  /** 执行本次单章生产所使用的路线 ID（供扩展路线追踪与排障） */
+  routeId?: ChapterPipelineRouteId;
+  /** 各阶段实际执行/跳过轨迹（供观测与插件扩展验证） */
+  stageTrace?: readonly ChapterStageTraceEntry[];
 }
 
 export interface FinalizedRuntimeResult {
@@ -130,8 +115,8 @@ export interface AssembledRuntimeChapter {
   contextPackage: GenerationContextPackage;
 }
 
-interface RunPipelineChapterDeps {
-  loadFinalizedChapterResult?: (novelId: string, chapterId: string) => Promise<{content: string; result: PipelineRuntimeResult} | null>;
+export interface RunPipelineChapterDeps {
+  loadFinalizedChapterResult?: (novelId: string, chapterId: string) => Promise<{ content: string; result: PipelineRuntimeResult } | null>;
   persistFinalizedChapterResult?: (novelId: string, chapterId: string, content: string, result: PipelineRuntimeResult) => Promise<void>;
   validateRequest: (input: ChapterRuntimeRequestInput) => ChapterRuntimeRequestInput;
   ensureNovelCharacters: (novelId: string, actionName: string, minCount?: number) => Promise<void>;
@@ -192,10 +177,6 @@ interface RunPipelineChapterDeps {
   markChapterNeedsRepair: (chapterId: string) => Promise<void>;
 }
 
-// Pipeline execution owns the single automatic retry budget. Keeping the
-// writer attempt at zero avoids stacking a hidden empty-content retry on top.
-const EMPTY_CONTENT_GENERATION_RETRY_LIMIT = 0;
-
 export async function runPipelineChapterWithRuntime(
   deps: RunPipelineChapterDeps,
   novelId: string,
@@ -203,305 +184,18 @@ export async function runPipelineChapterWithRuntime(
   options: PipelineRuntimeInput = {},
   hooks: PipelineRuntimeHooks = {},
 ): Promise<PipelineRuntimeResult> {
-  const {
-    maxRetries = 1,
-    autoReview = true,
-    autoRepair = true,
-    qualityThreshold = 75,
-    repairMode = "light_repair",
-    artifactSyncMode = "adaptive",
-    artifactSyncPolicy,
-    finalizedResultScope: _finalizedResultScope,
-    ...requestInput
-  } = options;
-  const effectiveMaxRetries = Math.max(0, Math.min(maxRetries, 1));
-  const repairAttemptsAllowed = autoRepair && repairMode !== "detect_only" ? effectiveMaxRetries : 0;
-  if (artifactSyncPolicy === "director_v2") {
+  if (options.artifactSyncPolicy === "director_v2") {
     await hooks.onCheckCancelled?.();
     const saved = await deps.loadFinalizedChapterResult?.(novelId, chapterId);
     if (saved) return resumeFinalizedPipelineChapter(deps, novelId, chapterId, saved, options, hooks);
   }
-  const request = deps.validateRequest(requestInput);
-  await deps.ensureNovelCharacters(novelId, "run chapter pipeline");
-
-  const assembled = await deps.assemble(novelId, chapterId, request);
-  let content = assembled.chapter.content?.trim() ? assembled.chapter.content : "";
-  let retryCountUsed = 0;
-  let latestResult: FinalizedRuntimeResult | null = null;
-  let latestIssues: ReviewIssue[] = [];
-  let pass = false;
-  let latestLengthControl: ChapterRuntimePackage["lengthControl"] | undefined;
-  let recoverableRepairFailure: PipelineRecoverableRepairFailure | null = null;
-  let styleRewriteBaseline: StyleRewriteBaseline | undefined;
-  let rewriteGuard: StyleRewriteGuard | undefined;
-  let originalEvaluation: {
-    summary: ChapterEvaluationSummary;
-    result: FinalizedRuntimeResult;
-  } | null = null;
-  let repairSelection: ChapterRepairSelectionRecord | null = null;
-  const decisionPolicy = {
-    autoReview,
-    autoRepair,
-    maxRetries: effectiveMaxRetries,
-    qualityThreshold,
-    repairMode,
-    executionCostMode: request.executionCostMode,
-  };
-
-  // 归因追踪变量
-  let firstFailureIssueCodes: string[] = [];
-  let firstFailureClassificationCode: string | null = null;
-  let firstMissingObligationKinds: string[] = [];
-  let secondFailureIssueCodes: string[] = [];
-
-  for (let attempt = 0; attempt <= effectiveMaxRetries; attempt += 1) {
-    await hooks.onCheckCancelled?.();
-    if (!content.trim()) {
-      const generatedDraft = await generateNonEmptyDraftFromWriter({
-        deps,
-        novelId,
-        chapterId,
-        request,
-        assembled,
-        hooks,
-      });
-      content = generatedDraft.content;
-      latestLengthControl = generatedDraft.lengthControl;
-      if (!generatedDraft.artifactsAlreadySynced) {
-        await deps.saveDraftAndArtifacts(novelId, chapterId, content, "drafted", {
-          scheduleBackgroundSync: false,
-          artifactSyncMode,
-          syncArtifacts: false,
-        });
-      }
-    }
-
-    if (!autoReview) {
-      await hooks.onCheckCancelled?.();
-      const finalResult: PipelineRuntimeResult = {
-        reviewExecuted: false,
-        pass: true,
-        score: {
-          coherence: 100,
-          pacing: 100,
-          repetition: 100,
-          engagement: 100,
-          voice: 100,
-          overall: 100,
-        },
-        issues: [],
-        runtimePackage: null,
-        retryCountUsed,
-        recoverableRepairFailure: null,
-        repairSelection: null,
-      };
-      if (artifactSyncPolicy === "director_v2") await deps.persistFinalizedChapterResult?.(novelId, chapterId, content, finalResult);
-      return resumeFinalizedPipelineChapter(deps, novelId, chapterId, {content, result: finalResult}, options, hooks);
-    }
-
-    await hooks.onStageChange?.("reviewing");
-    await hooks.onCheckBudget?.(DIRECTOR_CHAPTER_PREFLIGHT_RESERVE_TOKENS, "review");
-    const priorAssessment = attempt > 0 ? originalEvaluation?.result.acceptanceResult?.assessment : undefined;
-    latestResult = await deps.finalizeChapterContent({
-      novelId,
-      chapterId,
-      request,
-      contextPackage: assembled.contextPackage,
-      content,
-      repairReviewBaseline: priorAssessment ? {
-        blockingIssues: priorAssessment.blockingIssues.filter(issue => !NON_PATCHABLE_REVIEW_ISSUE_CODES.has(issue.code)),
-        missingObligations: priorAssessment.missingObligations,
-        repairDirectives: priorAssessment.repairDirectives,
-      } : undefined,
-      styleRewriteBaseline,
-      lengthControl: latestLengthControl,
-      runId: null,
-      startMs: null,
-      assertExecutionOwnership: hooks.onCheckCancelled,
-    });
-    await hooks.onCheckCancelled?.();
-    content = latestResult.finalContent;
-    const evaluation = evaluateChapterAcceptance({
-      content,
-      runtimePackage: latestResult.runtimePackage,
-      qualityThreshold,
-    });
-    latestIssues = evaluation.issues;
-    pass = evaluation.pass;
-
-    if (attempt === 0) {
-      originalEvaluation = {
-        summary: evaluation,
-        result: latestResult,
-      };
-    } else {
-      if (!originalEvaluation) {
-        throw new Error("Pipeline repair selection is missing the original evaluation.");
-      }
-      secondFailureIssueCodes = pass ? [] : extractRuntimeIssueCodes(latestResult.runtimePackage);
-      const selectionDecision = decideAfterCandidateVerification({
-        original: originalEvaluation.summary,
-        candidate: evaluation,
-        candidateAcceptance: latestResult.acceptanceResult?.assessment,
-        rewriteGuard,
-      });
-      if (selectionDecision.updatedRewriteGuard) {
-        rewriteGuard = selectionDecision.updatedRewriteGuard;
-        if (latestResult.runtimePackage.styleReview) {
-          latestResult.runtimePackage.styleReview = {
-            ...latestResult.runtimePackage.styleReview,
-            rewriteGuard,
-          };
-        }
-      }
-      repairSelection = selectionDecision.selection;
-      if (selectionDecision.adoptCandidate) {
-        if (rewriteGuard && latestResult.runtimePackage.styleReview) {
-          latestResult.runtimePackage.styleReview.autoRewritten = true;
-          latestResult.runtimePackage.styleReview.originalContent = originalEvaluation.summary.content;
-        }
-        await hooks.onCheckCancelled?.();
-        await deps.saveDraftAndArtifacts(novelId, chapterId, content, "repaired", {
-          scheduleBackgroundSync: false,
-          artifactSyncMode,
-          syncArtifacts: false,
-        });
-      } else {
-        content = originalEvaluation.summary.content;
-        latestResult = originalEvaluation.result;
-        latestIssues = originalEvaluation.summary.issues;
-        pass = originalEvaluation.summary.pass;
-        if (rewriteGuard && latestResult.runtimePackage.styleReview) {
-          latestResult.runtimePackage.styleReview.rewriteGuard = rewriteGuard;
-        }
-      }
-      break;
-    }
-
-    if (!pass && attempt === 0) {
-      firstFailureIssueCodes = extractRuntimeIssueCodes(latestResult.runtimePackage);
-      firstFailureClassificationCode = latestResult.runtimePackage.failureClassification?.code ?? null;
-      firstMissingObligationKinds = extractMissingObligationKinds(latestResult.runtimePackage);
-    }
-
-    const decision = decideAfterOriginalAcceptance({
-      evaluation,
-      policy: decisionPolicy,
-      attempt,
-      acceptanceAssessment: latestResult.acceptanceResult?.assessment,
-    });
-    if (decision.kind === "commit_original") {
-      if (decision.failureNote) {
-        recoverableRepairFailure = {
-          chapterId,
-          message: decision.failureNote.message,
-          repairMode,
-          failureTypes: decision.failureNote.failureTypes,
-          occurredAt: new Date().toISOString(),
-        };
-      }
-      if (decision.markNeedsRepair) {
-        await hooks.onCheckCancelled?.();
-        await deps.markChapterNeedsRepair(chapterId);
-      }
-      break;
-    }
-
-    await hooks.onStageChange?.("repairing");
-    await hooks.onCheckCancelled?.();
-    await hooks.onCheckBudget?.(DIRECTOR_CHAPTER_PREFLIGHT_RESERVE_TOKENS, "repair");
-    if (await hooks.onRetryConsumed?.("quality_repair") === false) break;
-    retryCountUsed += 1;
-    await hooks.onCheckCancelled?.();
-    const repairResult = await repairDraftContent({
-      novelTitle: assembled.novel.title,
-      chapterTitle: assembled.chapter.title,
-      content,
-      issues: latestIssues,
-      runtimePackage: latestResult.runtimePackage,
-      options: {
-        provider: request.provider,
-        model: request.model,
-        temperature: request.temperature,
-        repairMode: decision.effectiveRepairMode,
-      },
-    });
-    rewriteGuard = repairResult.rewriteGuard;
-    styleRewriteBaseline = repairResult.styleRewriteBaseline;
-    const postRepairDecision = evaluatePostRepairDraft({
-      originalContent: content,
-      repairedContent: repairResult.content,
-      hasRecoverableFailure: Boolean(repairResult.recoverableFailure),
-    });
-    if (postRepairDecision.kind === "retain_original_after_failure") {
-      if (repairResult.recoverableFailure) {
-        if (rewriteGuard && latestResult.runtimePackage.styleReview) {
-          latestResult.runtimePackage.styleReview.rewriteGuard = rewriteGuard;
-        }
-        recoverableRepairFailure = repairResult.recoverableFailure;
-      } else if (postRepairDecision.failureNote) {
-        recoverableRepairFailure = {
-          chapterId,
-          message: postRepairDecision.failureNote.message,
-          repairMode,
-          failureTypes: postRepairDecision.failureNote.failureTypes,
-          occurredAt: new Date().toISOString(),
-        };
-      }
-      if (postRepairDecision.markNeedsRepair) {
-        await deps.markChapterNeedsRepair(chapterId);
-      }
-      break;
-    }
-    content = postRepairDecision.candidateContent;
-  }
-
-  if (!latestResult) {
-    throw new Error("Pipeline chapter runtime did not produce a result.");
-  }
-
-  await deps.commitFinalizedChapterContent({
+  return runChapterStagePipeline({
+    deps,
     novelId,
     chapterId,
-    request,
-    contextPackage: assembled.contextPackage,
-    evaluation: latestResult,
-    assertExecutionOwnership: hooks.onCheckCancelled,
+    options,
+    hooks,
   });
-  // 章节未通过时构建归因对象
-  const qualityDebtAttribution: QualityDebtAttribution | null = !pass
-    ? buildQualityDebtAttribution({
-        repairAttemptsUsed: retryCountUsed,
-        repairAttemptsAllowed,
-        firstFailureIssueCodes,
-        secondFailureIssueCodes,
-        firstFailureClassificationCode,
-        firstMissingObligationKinds,
-      })
-    : null;
-
-  const reviewRetries = await currentChapterReviewRetryBudget()?.loadSummary();
-  if (reviewRetries) reviewRetries.exhausted = reviewRetries.exhausted && !pass && (
-    latestResult.runtimePackage.meta.riskTags?.some(tag => tag === "acceptance_gate_unavailable" || tag === "style_review_unavailable") === true
-    || repairSelection?.reasonCode === "original_retained_unverified_review");
-  const finalResult: PipelineRuntimeResult = {
-    reviewRetries,
-    reviewExecuted: !latestResult.runtimePackage.meta?.riskTags?.includes("acceptance_gate_unavailable"),
-    pass,
-    score: latestResult.runtimePackage.audit.score,
-    issues: latestIssues,
-    runtimePackage: latestResult.runtimePackage,
-    retryCountUsed,
-    recoverableRepairFailure,
-    repairSelection,
-    qualityDebtAttribution,
-  };
-  if (finalResult.reviewRetries) latestResult.runtimePackage.meta.reviewRetries = finalResult.reviewRetries;
-  await hooks.onCheckCancelled?.();
-  if (artifactSyncPolicy === "director_v2") {
-    await deps.persistFinalizedChapterResult?.(novelId, chapterId, latestResult.finalContent, finalResult);
-  }
-  return resumeFinalizedPipelineChapter(deps, novelId, chapterId, {content: latestResult.finalContent, result: finalResult}, options, hooks);
 }
 
 /** Resumes only the saved final version: generation and acceptance never run here. */
@@ -509,77 +203,25 @@ export async function resumeFinalizedPipelineChapter(
   deps: Pick<RunPipelineChapterDeps, "syncFinalChapterArtifacts" | "markChapterGenerationState">,
   novelId: string,
   chapterId: string,
-  saved: {content: string; result: PipelineRuntimeResult},
+  saved: { content: string; result: PipelineRuntimeResult },
   options: PipelineRuntimeInput,
   hooks: PipelineRuntimeHooks,
 ): Promise<PipelineRuntimeResult> {
   await hooks.onCheckCancelled?.();
   await hooks.onCheckBudget?.(DIRECTOR_CHAPTER_PREFLIGHT_RESERVE_TOKENS, "artifact_sync");
   const artifactSyncResult = await syncFinalRetainedChapterArtifacts(
-    deps, novelId, chapterId, saved.content, options.artifactSyncMode ?? "adaptive",
-    saved.result.pass ? "confirmed" : "debt", options.artifactSyncPolicy,
+    deps,
+    novelId,
+    chapterId,
+    saved.content,
+    options.artifactSyncMode ?? "adaptive",
+    saved.result.pass ? "confirmed" : "debt",
+    options.artifactSyncPolicy,
   );
   assertArtifactSyncCanContinue(artifactSyncResult, options.artifactSyncPolicy);
   await hooks.onCheckCancelled?.();
   await deps.markChapterGenerationState(chapterId, saved.result.pass ? "approved" : "reviewed");
-  return {...saved.result, artifactSyncResult};
-}
-
-async function generateNonEmptyDraftFromWriter(input: {
-  deps: RunPipelineChapterDeps;
-  novelId: string;
-  chapterId: string;
-  request: ChapterRuntimeRequestInput;
-  assembled: AssembledRuntimeChapter;
-  hooks: PipelineRuntimeHooks;
-}): Promise<{
-  content: string;
-  lengthControl?: ChapterRuntimePackage["lengthControl"];
-  artifactsAlreadySynced?: boolean;
-}> {
-  let emptyAttempt = 0;
-  while (true) {
-    await input.hooks.onCheckCancelled?.();
-    await input.hooks.onStageChange?.("generating_chapters");
-    await input.hooks.onCheckBudget?.(DIRECTOR_CHAPTER_PREFLIGHT_RESERVE_TOKENS, "draft");
-    try {
-      const generatedDraft = await input.deps.generateDraftFromWriter({
-        novelId: input.novelId,
-        chapterId: input.chapterId,
-        request: input.request,
-        assembled: input.assembled,
-      });
-      const content = assertChapterContentNotEmpty(generatedDraft.content, {
-        novelId: input.novelId,
-        chapterId: input.chapterId,
-        chapterOrder: input.assembled.chapter.order,
-        source: "pipeline_chapter_writer",
-        attempt: emptyAttempt + 1,
-        maxEmptyRetries: EMPTY_CONTENT_GENERATION_RETRY_LIMIT,
-      });
-      return {
-        ...generatedDraft,
-        content,
-      };
-    } catch (error) {
-      if (!isChapterEmptyContentError(error)) {
-        throw error;
-      }
-      emptyAttempt += 1;
-      const willRetry = emptyAttempt <= EMPTY_CONTENT_GENERATION_RETRY_LIMIT;
-      await input.hooks.onEmptyContent?.({
-        attempt: emptyAttempt,
-        willRetry,
-        error,
-        contentLength: error.details.trimmedLength,
-        rawContentLength: error.details.rawLength,
-      });
-      if (willRetry) {
-        continue;
-      }
-      throw error;
-    }
-  }
+  return { ...saved.result, artifactSyncResult };
 }
 
 async function syncFinalRetainedChapterArtifacts(
@@ -602,7 +244,7 @@ async function syncFinalRetainedChapterArtifacts(
   return deps.syncFinalChapterArtifacts(novelId, chapterId, content, {
     artifactSyncMode,
     contentProvenance,
-    ...(artifactSyncPolicy ? {artifactSyncPolicy} : {}),
+    ...(artifactSyncPolicy ? { artifactSyncPolicy } : {}),
   });
 }
 
@@ -613,64 +255,3 @@ function assertArtifactSyncCanContinue(result: ChapterArtifactSyncResult, policy
   }
   throw new ChapterArtifactSyncBoundaryError(result);
 }
-
-async function repairDraftContent(input: {
-  novelTitle: string;
-  chapterTitle: string;
-  content: string;
-  issues: ReviewIssue[];
-  runtimePackage: ChapterRuntimePackage;
-  options: {
-    provider?: LLMProvider;
-    model?: string;
-    temperature?: number;
-    repairMode?: "detect_only" | "light_repair" | "heavy_repair" | "continuity_only" | "character_only" | "ending_only";
-  };
-}): Promise<{
-  content: string;
-  recoverableFailure?: PipelineRecoverableRepairFailure | null;
-  rewriteGuard?: StyleRewriteGuard;
-  styleRewriteBaseline?: StyleRewriteBaseline;
-}> {
-  let repaired: Awaited<ReturnType<typeof runChapterRepairText>>;
-  try {
-    repaired = await runChapterRepairText({
-      novelId: input.runtimePackage.novelId,
-      chapterId: input.runtimePackage.chapterId,
-      novelTitle: input.novelTitle,
-      chapterTitle: input.chapterTitle,
-      content: input.content,
-      issues: input.issues,
-      runtimePackage: input.runtimePackage,
-      options: {
-        provider: input.options.provider,
-        model: input.options.model,
-        temperature: input.options.temperature,
-        repairMode: input.options.repairMode,
-      },
-    });
-  } catch (error) {
-    if (!(error instanceof ChapterPatchRepairFailedError)) {
-      throw error;
-    }
-    return {
-      content: input.content,
-      rewriteGuard: error.rewriteGuard,
-      recoverableFailure: {
-        chapterId: input.runtimePackage.chapterId,
-        message: error.message,
-        repairMode: input.options.repairMode ?? "light_repair",
-        failureTypes: error.applyResult?.failures.map((failure) => failure.failureType)
-          ?? [error.plan?.requiresFullRewrite ? "full_rewrite_requested" : "patch_plan_invalid"],
-        occurredAt: new Date().toISOString(),
-      },
-    };
-  }
-  return {
-    content: repaired.content.trim() ? repaired.content : input.content,
-    recoverableFailure: null,
-    rewriteGuard: repaired.rewriteGuard,
-    styleRewriteBaseline: repaired.styleRewriteBaseline,
-  };
-}
-
