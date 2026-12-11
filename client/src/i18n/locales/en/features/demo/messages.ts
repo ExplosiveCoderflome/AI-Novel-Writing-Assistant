@@ -77,7 +77,7 @@ export default {
   "byokTabLabel": "Use Your Own API Key",
   "hostedSummaryTitle": "Built-in Free Trial Channel",
   "hostedRemainingQuota": "{{remaining}} / {{total}} requests left today · Resets at 00:00 (UTC+8)",
-  "hostedQuotaHint": "Try story planning and chapter drafting without an API Key (up to {{maxOutputTokens}} output tokens per request). Switch to your own API Key anytime for unrestricted writing.",
+  "hostedQuotaHint": "Try story planning and chapter drafting without an API Key. Switch to your own API Key anytime for unrestricted writing.",
   "hostedEnableAction": "Enable free trial model",
   "hostedContinueAction": "Continue with free trial model",
   "hostedDisconnectAction": "Disconnect trial model",

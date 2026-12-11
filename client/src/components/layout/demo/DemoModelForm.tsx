@@ -160,10 +160,7 @@ function HostedTrialPanel({
           </p>
         ) : null}
         <p className="text-xs leading-5 text-muted-foreground">
-          {uiI18n.t("hostedQuotaHint", {
-            ns: "demo",
-            maxOutputTokens: hosted.maxOutputTokens,
-          })}
+          {uiI18n.t("hostedQuotaHint", { ns: "demo" })}
         </p>
       </div>
 

@@ -35,6 +35,8 @@ import {
 import { extractWorkflowActivityTags } from "@/lib/novelWorkflowActivityTags";
 import { useDirectorChapterTitleRepair } from "@/hooks/useDirectorChapterTitleRepair";
 import { useDirectorBudgetRecovery } from "@/hooks/useDirectorBudgetRecovery";
+import { useDemoSession } from "@/components/layout/demo/DemoRuntime";
+import { useDemoModel } from "@/components/layout/demo/useDemoModelConnection";
 import NovelDirectorPreparationJourney, {
   type DirectorPreparationStepStatus,
 } from "../preparation/NovelDirectorPreparationJourney";
@@ -388,16 +390,24 @@ export default function NovelAutoDirectorProgressPanel({
     || uiI18n.t("presentation.directorExecutionFailedWithoutARecordedError", {ns: "novelAutoDirectorProgressPanel"});
   const isHighMemoryConflict = /高内存卷规划生成正在处理同一范围|高内存.*同一范围|已有自动导演任务正在处理同一范围/.test(failureMessage);
   const isBudgetExhaustedFailure = /\[STRUCTURED_OUTPUT:(reasoning_budget_exhausted|output_budget_exhausted)\]/i.test(failureMessage);
+  const demoSession = useDemoSession();
+  const demoModel = useDemoModel();
   const seedPayload = extractDirectorTaskSeedPayloadFromMeta(task?.meta) as {
     provider?: unknown;
   } | null;
   const seedProvider = typeof seedPayload?.provider === "string" && seedPayload.provider.trim()
     ? (seedPayload.provider as LLMProvider)
     : null;
-  const showBudgetRecovery = visualMode === "execution_failed"
+  const showBudgetRecovery = !demoSession
+    && visualMode === "execution_failed"
     && candidateSetupFlow
     && isBudgetExhaustedFailure
     && Boolean(onConfirmAndContinue);
+  const showDemoBudgetRecovery = Boolean(demoSession)
+    && visualMode === "execution_failed"
+    && candidateSetupFlow
+    && isBudgetExhaustedFailure
+    && (Boolean(onConfirmAndContinue) || Boolean(demoModel));
   const budgetRecovery = useDirectorBudgetRecovery({
     enabled: showBudgetRecovery,
     provider: seedProvider,
@@ -657,6 +667,32 @@ export default function NovelAutoDirectorProgressPanel({
                     {budgetRecovery.isPending && budgetRecovery.pendingAction === "raise_budget"
                       ? uiI18n.t("increasingTheLimitAndRetrying", {ns: "novelAutoDirectorProgressPanel"})
                       : uiI18n.t("increaseTheOutputLimitAndRetry", {ns: "novelAutoDirectorProgressPanel"})}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+            {showDemoBudgetRecovery ? (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {onConfirmAndContinue ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={onConfirmAndContinue}
+                    disabled={isConfirmingAndContinuing}
+                  >
+                    {isConfirmingAndContinuing
+                      ? uiI18n.t("resuming", {ns: "novelAutoDirectorProgressPanel"})
+                      : uiI18n.t("retryFromCheckpoint", {ns: "novelAutoDirectorProgressPanel"})}
+                  </Button>
+                ) : null}
+                {demoModel ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={demoModel.openSettings}
+                  >
+                    {uiI18n.t("connectOrTrialModel", {ns: "demo"})}
                   </Button>
                 ) : null}
               </div>

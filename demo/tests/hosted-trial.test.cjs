@@ -148,7 +148,7 @@ test("hosted trial activates without visitor API key, fails over on 429, and gua
   assert.equal(activated.hosted.visitorRemainingRequests, 25);
   assert.ok(!JSON.stringify(activated).includes("ms-secret-primary-key"));
 
-  // 2. Dispatch model request: primary returns 429, automatically fails over to backup with backup model ID and clamped max_tokens.
+  // 2. Dispatch model request: primary returns 429, automatically fails over to backup with backup model ID and un-clamped max_tokens.
   const access = gateway.modelAccess(visitor);
   assert.equal(access.mode, "hosted");
   const modelRes = await fetch(`${access.baseURL}/chat/completions`, {
@@ -164,8 +164,9 @@ test("hosted trial activates without visitor API key, fails over on 429, and gua
   const text = await modelRes.text();
   assert.equal(seenCalls.length, 2);
   assert.equal(seenCalls[0].model, "Qwen/Qwen2.5-72B-Instruct");
-  assert.equal(seenCalls[0].maxTokens, 4096);
+  assert.equal(seenCalls[0].maxTokens, 16000);
   assert.equal(seenCalls[1].model, "backup-chat-v1");
+  assert.equal(seenCalls[1].maxTokens, 16000);
   assert.equal(seenCalls[1].auth, "Bearer backup-secret-key");
   assert.ok(text.includes("备用通道正常输出开场段落"));
 
@@ -466,4 +467,80 @@ test("serveStatic conditionally allows Cloudflare Turnstile in CSP only when Tur
   const adminRes = await fetch(`${origin}/demo-admin`);
   const adminCsp = adminRes.headers.get("content-security-policy");
   assert.ok(!adminCsp.includes("challenges.cloudflare.com"));
+});
+
+test("hosted gateway forwards enable_thinking, applies provider defaultParams, omits max_tokens when absent, and migrates legacy hostedMaxOutputTokens policy", async (t) => {
+  assert.throws(() => parseHostedProviders([{
+    id: "bad-param",
+    baseURL: "https://api-inference.modelscope.cn/v1",
+    model: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    apiKey: "k",
+    defaultParams: { unknown_key: true },
+  }]));
+
+  const seenBodies = [];
+  const config = createTempConfig({
+    hostedProviders: [
+      {
+        id: "modelscope-deepseek",
+        label: "ModelScope DeepSeek",
+        baseURL: "https://api-inference.modelscope.cn/v1",
+        model: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        contextWindow: 128000,
+        apiKey: "ms-key-123",
+        dailyRequestLimit: 20,
+        dailyTokenLimit: 500000,
+        priority: 1,
+        defaultParams: { enable_thinking: false },
+      },
+    ],
+  });
+  const { origin, registry, gateway } = await startHarness(t, config, {
+    transport: async (_url, init) => {
+      seenBodies.push(JSON.parse(init.body));
+      return makeOkResponse("正文回复", 200);
+    },
+  });
+
+  // Simulate an existing staging database that previously stored deprecated hostedMaxOutputTokens: 4096.
+  const existing = JSON.parse(registry.db.prepare("SELECT settings FROM policy WHERE id=1").get().settings);
+  registry.db.prepare("UPDATE policy SET settings = ? WHERE id = 1").run(JSON.stringify({ ...existing, hostedMaxOutputTokens: 4096 }));
+  const migratedPolicy = registry.getPolicy();
+  assert.equal("hostedMaxOutputTokens" in migratedPolicy, false);
+
+  const { visitor } = registry.reserve("e".repeat(43), "198.51.100.44");
+  const activateRes = await fetch(`${origin}/api/demo/model/hosted`, {
+    method: "POST",
+    headers: { "x-test-visitor": visitor.id, "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(activateRes.status, 200);
+  const activated = await activateRes.json();
+  assert.equal(activated.hosted.maxOutputTokens, null);
+
+  const access = gateway.modelAccess(visitor);
+  // Request without max_tokens or enable_thinking: inherits provider defaultParams and omits max_tokens.
+  const res1 = await fetch(`${access.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${access.key}`, "content-type": "application/json" },
+    body: JSON.stringify({ model: access.model, messages: [{ role: "user", content: "生成方向" }] }),
+  });
+  assert.equal(res1.status, 200);
+  assert.equal(seenBodies[0].enable_thinking, false);
+  assert.equal("max_tokens" in seenBodies[0], false);
+
+  // Explicit enable_thinking and large max_tokens pass through untouched.
+  const res2 = await fetch(`${access.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${access.key}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      model: access.model,
+      messages: [{ role: "user", content: "生成多方向" }],
+      enable_thinking: true,
+      max_tokens: 24576,
+    }),
+  });
+  assert.equal(res2.status, 200);
+  assert.equal(seenBodies[1].enable_thinking, true);
+  assert.equal(seenBodies[1].max_tokens, 24576);
 });

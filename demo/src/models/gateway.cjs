@@ -160,16 +160,15 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
       json(res, failure.status, failure.message, failure.code);
       return;
     }
-    const hostedMaxOutput = Math.min(config.maxOutputTokens, config.hostedMaxOutputTokens ?? 4096);
     const tried = new Set();
     const poolTotals = hostedPool.totals();
     const feedback = record.feedback;
 
     const estimateHostedTokens = (encodedJson, outputTokens) =>
-      Math.max(1, Math.ceil(encodedJson.length * 0.9)) + outputTokens;
+      Math.max(1, Math.ceil(encodedJson.length * 0.9)) + Math.min(outputTokens ?? 4096, 4096);
 
     for (let attempt = 0; attempt < 2; attempt++) {
-      const probe = textRequest(input, responses, record.profile.model, hostedMaxOutput);
+      const probe = textRequest(input, responses, record.profile.model, null);
       const estimatedTokens = estimateHostedTokens(JSON.stringify(probe.body), probe.output);
       const provider = hostedPool.selectProvider(ledger, estimatedTokens, tried);
       if (!provider) {
@@ -184,7 +183,12 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
       }
       tried.add(provider.id);
 
-      const { body, output } = textRequest(input, responses, provider.model, hostedMaxOutput);
+      const { body, output } = textRequest(input, responses, provider.model, null);
+      if (provider.defaultParams) {
+        for (const [key, value] of Object.entries(provider.defaultParams)) {
+          if (body[key] === undefined) body[key] = value;
+        }
+      }
       const encoded = JSON.stringify(body);
       const tokens = estimateHostedTokens(encoded, output);
       const url = provider.baseURL + (responses ? "/responses" : "/chat/completions");
