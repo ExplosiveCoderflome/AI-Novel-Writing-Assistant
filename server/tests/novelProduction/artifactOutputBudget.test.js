@@ -29,7 +29,7 @@ function extractionService() {
     '../state/StateCommitService': {}, '../state/stateProposalSourceQuality': {},
     './artifactSync/ChapterArtifactSyncResult': {},
     './artifactSync/ChapterArtifactContentVersion': {buildChapterArtifactContentHash: value => `hash:${value}`},
-    './artifactSync/context': {buildChapterArtifactLedgerContext}, './artifactSync/facts': {},
+    './artifactSync/context': require('../../dist/services/novel/runtime/artifactSync/context'), './artifactSync/facts': {},
     './artifactSync/timelineFromArtifactDelta': {prepareArtifactTimelineInput: async () => ({timelineExtractionEnabled: false, timelineContextText: ''})},
     '../characters/locations': {}, '../characters/appearances': {},
   });

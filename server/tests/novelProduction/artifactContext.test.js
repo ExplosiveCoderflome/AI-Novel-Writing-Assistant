@@ -87,7 +87,10 @@ function extractionFixture() {
     '../fact/NovelFactService': {}, '../novelP0Utils': {}, '../state/StateCommitService': {},
     '../state/stateProposalSourceQuality': {}, './artifactSync/ChapterArtifactSyncResult': {},
     './artifactSync/ChapterArtifactContentVersion': {buildChapterArtifactContentHash: value => `hash:${value}`},
-    './artifactSync/context': {buildChapterArtifactLedgerContext},
+    './artifactSync/context': {
+      ...require('../../dist/services/novel/runtime/artifactSync/context'),
+      buildChapterArtifactLedgerContext,
+    },
     './artifactSync/timelineFromArtifactDelta': {
       prepareArtifactTimelineInput: async () => ({ timelineExtractionEnabled: false, timelineContextText: '' }),
     },
