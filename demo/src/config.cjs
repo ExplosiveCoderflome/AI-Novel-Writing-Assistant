@@ -1,5 +1,6 @@
 const path = require('node:path');
 const fs = require('node:fs');
+const { parseHostedProviders } = require('./models/hostedPool.cjs');
 
 const MiB = 1024 * 1024;
 const DEFAULT_POLICY = Object.freeze({
@@ -10,6 +11,13 @@ const DEFAULT_POLICY = Object.freeze({
   maxBusinessBytes: 2 * MiB, requestsPerMinute: 360, concurrentRequests: 16,
   maxModelConcurrency: 2, maxModelQueue: 16, maxVisitorRequests: 100, maxGlobalRequests: 1000,
   maxVisitorTokens: 2000000, maxGlobalTokens: 20000000, maxOutputTokens: 32768,
+  hostedTrialEnabled: true,
+  hostedVisitorDailyRequests: 25,
+  hostedVisitorDailyTokens: 120000,
+  hostedNetworkDailyRequests: 50,
+  hostedNetworkDailyTokens: 240000,
+  hostedHourlySharePercent: 20,
+  hostedMaxOutputTokens: 4096,
 });
 
 function loadConfig(env = process.env) {
@@ -29,8 +37,15 @@ function loadConfig(env = process.env) {
   const local = ['127.0.0.1', '::1', 'localhost'].includes(host);
   if (env.DEMO_TRUSTED_PROXY_IP && !require('node:net').isIP(env.DEMO_TRUSTED_PROXY_IP))
     throw new Error('DEMO_TRUSTED_PROXY_IP must be one exact proxy IP.');
+  const hostedProviders = parseHostedProviders(env.DEMO_HOSTED_PROVIDERS_JSON);
   return {
     ...DEFAULT_POLICY,
+    hostedTrialEnabled: env.DEMO_HOSTED_TRIAL_ENABLED === undefined
+      ? DEFAULT_POLICY.hostedTrialEnabled
+      : env.DEMO_HOSTED_TRIAL_ENABLED === 'true',
+    hostedProviders,
+    turnstileSiteKey: env.DEMO_TURNSTILE_SITE_KEY?.trim() || '',
+    turnstileSecretKey: env.DEMO_TURNSTILE_SECRET_KEY?.trim() || '',
     rootDir, dataDir: path.resolve(env.DEMO_DATA_DIR || path.join(rootDir, 'demo/.state')),
     templatePath: path.resolve(env.DEMO_TEMPLATE_PATH || path.join(rootDir, 'demo/.build/template.sqlite')),
     templateManifestPath: path.resolve(env.DEMO_TEMPLATE_MANIFEST || path.join(rootDir, 'demo/.build/template.json')),

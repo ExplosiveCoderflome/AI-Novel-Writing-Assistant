@@ -1,37 +1,51 @@
-const {randomUUID} = require('node:crypto');
-const {ModelLedger} = require('./ledger.cjs');
-const {textRequest} = require('./contract.cjs');
-const {ModelAdmission} = require('./admission.cjs');
-const {BrowserBroker,keyRequired} = require('./browserBroker.cjs');
-const {resolveEndpoint,sendPinned} = require('./endpoint.cjs');
-const {responseGuard} = require('./responseGuard.cjs');
+"use strict";
+
+const { randomUUID } = require("node:crypto");
+const { ModelLedger } = require("./ledger.cjs");
+const { textRequest } = require("./contract.cjs");
+const { ModelAdmission } = require("./admission.cjs");
+const { BrowserBroker, keyRequired } = require("./browserBroker.cjs");
+const { resolveEndpoint, sendPinned } = require("./endpoint.cjs");
+const { responseGuard } = require("./responseGuard.cjs");
+const { HostedModelPool } = require("./hostedPool.cjs");
+const { TurnstileVerifier } = require("./turnstile.cjs");
 
 function json(res, status, message, code) {
   if (res.destroyed || res.writableEnded) return;
   if (res.headersSent) { res.destroy(); return; }
-  res.writeHead(status, {'content-type':'application/json; charset=utf-8','cache-control':'no-store'});
-  res.end(JSON.stringify({error:{message, type:'demo_limit',code}}));
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify({ error: { message, type: "demo_limit", code } }));
 }
-function upstreamError(status) {
+
+function upstreamError(status, hosted = false) {
   if (status === 401 || status === 403) {
-    return {status:502, message:'API Key 未被模型服务接受，请检查 Key 及权限。', code:'DEMO_UPSTREAM_AUTH'};
+    return hosted
+      ? { status: 502, message: "当前免费体验模型服务暂不可用，请填写自己的 API Key 继续创作。", code: "DEMO_HOSTED_UNAVAILABLE" }
+      : { status: 502, message: "API Key 未被模型服务接受，请检查 Key 及权限。", code: "DEMO_UPSTREAM_AUTH" };
   }
   if (status === 400 || status === 404) {
-    return {status:502, message:'模型服务未接受请求，请核对服务地址、模型名称和请求参数。', code:'DEMO_UPSTREAM_REQUEST'};
+    return { status: 502, message: "模型服务未接受请求，请核对服务地址、模型名称和请求参数。", code: "DEMO_UPSTREAM_REQUEST" };
   }
   if (status === 429) {
-    return {status:429, message:'模型服务已限流，请稍后重试或检查供应商额度。', code:'DEMO_UPSTREAM_ERROR'};
+    return hosted
+      ? { status: 429, message: "免费体验通道当前较繁忙，请稍后重试或填写自己的 API Key 继续创作。", code: "DEMO_HOSTED_QUOTA_EXHAUSTED" }
+      : { status: 429, message: "模型服务已限流，请稍后重试或检查供应商额度。", code: "DEMO_UPSTREAM_ERROR" };
   }
-  return {status:502, message:'模型服务暂时无法完成请求，请从作品页检查结果后重试。', code:'DEMO_UPSTREAM_ERROR'};
+  return { status: 502, message: "模型服务暂时无法完成请求，请从作品页检查结果后重试。", code: "DEMO_UPSTREAM_ERROR" };
 }
+
 function usageTokens(value) {
   const usage = value?.usage;
   const count = usage?.total_tokens ?? (Number.isFinite(usage?.input_tokens) && Number.isFinite(usage?.output_tokens) ? usage.input_tokens + usage.output_tokens : undefined);
   return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
 }
-function createModelGateway(config, registry, {transport=sendPinned,resolveHost}={}) {
+
+function createModelGateway(config, registry, { transport = sendPinned, resolveHost, turnstileFetch } = {}) {
   const ledger = new ModelLedger(config);
   const admission = new ModelAdmission(config);
+  const hostedPool = new HostedModelPool(config);
+  const turnstile = new TurnstileVerifier(config, { fetchImpl: turnstileFetch });
+
   async function testConnection(_visitor, profile, apiKey) {
     const startedAt = Date.now();
     const controller = new AbortController();
@@ -75,16 +89,192 @@ function createModelGateway(config, registry, {transport=sendPinned,resolveHost}
       clearTimeout(timer);
     }
   }
-  const broker = new BrowserBroker(config,registry,resolveHost,{testConnection});
+
+  const broker = new BrowserBroker(config, registry, resolveHost, { testConnection, hostedPool, ledger, turnstile });
   const controllers = new Set();
   const idleWaiters = new Set();
   let totalActive = 0;
   let closing = false;
   let stopPromise;
   let baseURL;
+
   function modelAccess(visitor) {
-    return broker.modelAccess(visitor,baseURL);
+    return broker.modelAccess(visitor, baseURL);
   }
+
+  async function pipeUpstream({ upstream, res, guard, controller, record, feedback, isHosted, providerId }) {
+    let observed;
+    let received = 0;
+    let pending = "";
+    const isStream = (upstream.headers.get("content-type") || "").includes("text/event-stream");
+    res.writeHead(upstream.status, {
+      "content-type": isStream ? "text/event-stream" : "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-accel-buffering": "no",
+    });
+    for await (const raw of upstream.body || []) {
+      received += raw.length;
+      if (received > config.maxResponseBytes) throw new Error("Model response limit exceeded.");
+      const chunk = guard.push(raw);
+      if (!chunk.length) continue;
+      if (!res.write(chunk)) await new Promise((resolve, reject) => {
+        const cleanup = () => {
+          res.off("drain", drain);
+          res.off("close", closed);
+          controller.signal.removeEventListener("abort", closed);
+        };
+        const drain = () => { cleanup(); resolve(); };
+        const closed = () => { cleanup(); reject(new Error("Client closed.")); };
+        res.once("drain", drain);
+        res.once("close", closed);
+        controller.signal.addEventListener("abort", closed, { once: true });
+        if (controller.signal.aborted || res.destroyed) closed();
+      });
+      pending += Buffer.from(chunk).toString("utf8");
+      if (isStream) {
+        const lines = pending.split("\n");
+        pending = lines.pop() || "";
+        for (const line of lines) if (line.startsWith("data: ")) {
+          try {
+            const value = JSON.parse(line.slice(6));
+            observed = usageTokens(value) ?? usageTokens(value.response) ?? observed;
+          } catch {}
+        }
+        if (pending.length > 262144) pending = "";
+      } else if (pending.length > config.maxResponseBytes) throw new Error("Model response limit exceeded.");
+    }
+    const tail = guard.tail();
+    if (!isStream) {
+      try { observed = usageTokens(JSON.parse(pending + tail.toString("utf8"))); } catch {}
+    }
+    if (isHosted && providerId) hostedPool.markSuccess(providerId);
+    broker.recordOutcome(record, feedback, null);
+    res.end(Buffer.from(tail));
+    return observed;
+  }
+
+  async function handleHostedCall({ req, res, record, visitor, input, responses, controller, abort }) {
+    if (!hostedPool.isEnabled()) {
+      const failure = { status: 503, code: "DEMO_HOSTED_DISABLED", message: "免费体验通道已暂停，请填写自己的 API Key 继续创作。" };
+      broker.recordOutcome(record, record.feedback, failure);
+      json(res, failure.status, failure.message, failure.code);
+      return;
+    }
+    const hostedMaxOutput = Math.min(config.maxOutputTokens, config.hostedMaxOutputTokens ?? 4096);
+    const tried = new Set();
+    const poolTotals = hostedPool.totals();
+    const feedback = record.feedback;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const probe = textRequest(input, responses, record.profile.model, hostedMaxOutput);
+      const estimatedTokens = Buffer.byteLength(JSON.stringify(probe.body)) + probe.output;
+      const provider = hostedPool.selectProvider(ledger, estimatedTokens, tried);
+      if (!provider) {
+        const failure = {
+          status: 429,
+          code: "DEMO_HOSTED_QUOTA_EXHAUSTED",
+          message: "今日免费体验额度已用完，请填入自己的 API Key 继续创作，或等待次日 00:00 重置。",
+        };
+        broker.recordOutcome(record, feedback, failure);
+        json(res, failure.status, failure.message, failure.code);
+        return;
+      }
+      tried.add(provider.id);
+
+      const { body, output } = textRequest(input, responses, provider.model, hostedMaxOutput);
+      const encoded = JSON.stringify(body);
+      const tokens = Buffer.byteLength(encoded) + output;
+      const url = provider.baseURL + (responses ? "/responses" : "/chat/completions");
+      const addresses = await resolveEndpoint(url, resolveHost, controller.signal);
+      broker.active(record);
+
+      const reservationId = randomUUID();
+      try {
+        ledger.reserveHosted({
+          id: reservationId,
+          visitorId: visitor.id,
+          networkKey: visitor.creationIpHash,
+          provider,
+          tokens,
+          poolDailyRequests: poolTotals.dailyRequests,
+          poolDailyTokens: poolTotals.dailyTokens,
+        });
+      } catch (error) {
+        if (error.code === "DEMO_HOSTED_PROVIDER_EXHAUSTED" && attempt === 0) {
+          continue;
+        }
+        const status = error.status || 429;
+        const code = error.code || "DEMO_HOSTED_QUOTA_EXHAUSTED";
+        broker.recordOutcome(record, feedback, { status, code, message: error.message });
+        json(res, status, error.message, code);
+        return;
+      }
+
+      let chargedId = reservationId;
+      let apiKey = provider.apiKey;
+      let guard;
+      let timer;
+      let observed;
+      try {
+        if (closing || controller.signal.aborted) {
+          ledger.releaseHosted(chargedId);
+          chargedId = undefined;
+          throw keyRequired();
+        }
+        guard = responseGuard(apiKey);
+        timer = setTimeout(() => { abort(); res.destroy(); }, config.modelTimeoutMs);
+        const upstreamPromise = transport(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "accept-encoding": "identity",
+            authorization: "Bearer " + apiKey,
+          },
+          body: encoded,
+          signal: controller.signal,
+          redirect: "error",
+        }, addresses);
+        apiKey = undefined;
+        const upstream = await upstreamPromise.catch((error) => {
+          hostedPool.markFailure(provider.id, 502);
+          throw error;
+        });
+        if (!upstream.ok) {
+          await upstream.body?.cancel().catch(() => {});
+          hostedPool.markFailure(provider.id, upstream.status);
+          ledger.settleHosted(chargedId, 0);
+          chargedId = undefined;
+          const retryableFailover = (upstream.status === 429 || upstream.status >= 500 || upstream.status === 401 || upstream.status === 403)
+            && attempt === 0
+            && hostedPool.selectProvider(ledger, estimatedTokens, tried);
+          if (retryableFailover) {
+            continue;
+          }
+          const failure = upstreamError(upstream.status, true);
+          broker.recordOutcome(record, feedback, failure);
+          json(res, failure.status, failure.message, failure.code);
+          return;
+        }
+        observed = await pipeUpstream({ upstream, res, guard, controller, record, feedback, isHosted: true, providerId: provider.id });
+        return;
+      } catch (error) {
+        if (chargedId) { ledger.settleHosted(chargedId, undefined); chargedId = undefined; }
+        const canFailover = attempt === 0 && !res.headersSent && !controller.signal.aborted
+          && hostedPool.selectProvider(ledger, estimatedTokens, tried);
+        if (canFailover) {
+          continue;
+        }
+        if (!controller.signal.aborted) broker.recordOutcome(record, feedback, upstreamError(502, true));
+        throw error;
+      } finally {
+        apiKey = undefined;
+        clearTimeout(timer);
+        guard?.dispose();
+        if (chargedId) { ledger.settleHosted(chargedId, observed); chargedId = undefined; }
+      }
+    }
+  }
+
   async function handler(req, res) {
     let chargedId;
     let visitorId;
@@ -93,116 +283,116 @@ function createModelGateway(config, registry, {transport=sendPinned,resolveHost}
     let guard;
     let clearController;
     try {
-      if(closing) {json(res,503,'体验服务正在关闭。','DEMO_CLOSING');return;}
-      if (req.method !== 'POST' || !['/internal/model/v1/chat/completions','/internal/model/v1/responses'].includes(req.url)) {
-        json(res,404,'接口不可用。','DEMO_MODEL_ROUTE'); return;
+      if (closing) { json(res, 503, "体验服务正在关闭。", "DEMO_CLOSING"); return; }
+      if (req.method !== "POST" || !["/internal/model/v1/chat/completions", "/internal/model/v1/responses"].includes(req.url)) {
+        json(res, 404, "接口不可用。", "DEMO_MODEL_ROUTE"); return;
       }
-      const token = /^Bearer (\S+)$/i.exec(req.headers.authorization || '')?.[1] || '';
+      const token = /^Bearer (\S+)$/i.exec(req.headers.authorization || "")?.[1] || "";
       const record = broker.runtimeTokens.get(token);
       if (!record) {
-        json(res,401,'体验会话无效或已到期。','DEMO_SESSION_EXPIRED'); return;
+        json(res, 401, "体验会话无效或已到期。", "DEMO_SESSION_EXPIRED"); return;
       }
-      visitorId=record.visitorId;
+      visitorId = record.visitorId;
       broker.active(record);
-      const controller=new AbortController();
-      const abort=()=>{controller.abort(); if(!req.complete)req.destroy();};
+      const controller = new AbortController();
+      const abort = () => { controller.abort(); if (!req.complete) req.destroy(); };
       controllers.add(abort);
-      res.once('close',abort);
-      clearController=()=>{controllers.delete(abort);res.off('close',abort);};
-      releaseSlot=await admission.acquire(visitorId,controller.signal);
-      if(closing||res.destroyed)return;
+      res.once("close", abort);
+      clearController = () => { controllers.delete(abort); res.off("close", abort); };
+      releaseSlot = await admission.acquire(visitorId, controller.signal);
+      if (closing || res.destroyed) return;
       broker.active(record);
-      totalActive++; acquired=true;
-      let size=0; const chunks=[];
+      totalActive++; acquired = true;
+      let size = 0; const chunks = [];
       for await (const chunk of req) {
-        size+=chunk.length;
-        if (size>config.maxRequestBytes) { const error=new Error('本次写作上下文过大。'); error.status=413; throw error; }
+        size += chunk.length;
+        if (size > config.maxRequestBytes) { const error = new Error("本次写作上下文过大。"); error.status = 413; throw error; }
         chunks.push(chunk);
       }
-      const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      const responses=req.url.endsWith('/responses');
-      const {body,output}=textRequest(input,responses,record.profile.model,config.maxOutputTokens);
-      await config.assertModelStorage?.(broker.current(visitorId));
-      const url=record.profile.baseURL+(responses?'/responses':'/chat/completions');
-      const addresses=await resolveEndpoint(url,resolveHost,controller.signal);
+      const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      const responses = req.url.endsWith("/responses");
+      const visitor = broker.current(visitorId);
+      await config.assertModelStorage?.(visitor);
+
+      if (record.mode === "hosted") {
+        await handleHostedCall({ req, res, record, visitor, input, responses, controller, abort });
+        return;
+      }
+
+      const { body, output } = textRequest(input, responses, record.profile.model, config.maxOutputTokens);
+      const url = record.profile.baseURL + (responses ? "/responses" : "/chat/completions");
+      const addresses = await resolveEndpoint(url, resolveHost, controller.signal);
       broker.active(record);
-      const encoded=JSON.stringify(body);
-      let apiKey=await broker.waitForKey(record,controller.signal);
+      const encoded = JSON.stringify(body);
+      let apiKey = await broker.waitForKey(record, controller.signal);
       let timer;
       let observed;
-      let received=0;
-      let pending='';
       try {
         broker.active(record);
-        if(closing || controller.signal.aborted) throw keyRequired();
-        guard=responseGuard(apiKey);
-        const reservationId=randomUUID();
-        ledger.reserve(reservationId,visitorId,Buffer.byteLength(encoded)+output);
-        chargedId=reservationId;
-        const feedback=record.feedback;
-        timer=setTimeout(()=>{abort();res.destroy();},config.modelTimeoutMs);
-        const upstreamPromise=transport(url,{method:'POST',headers:{'content-type':'application/json',
-          'accept-encoding':'identity',authorization:'Bearer '+apiKey},body:encoded,signal:controller.signal,redirect:'error'},addresses);
-        apiKey=undefined;
-        const upstream=await upstreamPromise.catch(error=>{
-          if(!controller.signal.aborted) broker.recordOutcome(record,feedback,upstreamError(502));
+        if (closing || controller.signal.aborted) throw keyRequired();
+        guard = responseGuard(apiKey);
+        const reservationId = randomUUID();
+        ledger.reserve(reservationId, visitorId, Buffer.byteLength(encoded) + output);
+        chargedId = reservationId;
+        const feedback = record.feedback;
+        timer = setTimeout(() => { abort(); res.destroy(); }, config.modelTimeoutMs);
+        const upstreamPromise = transport(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "accept-encoding": "identity",
+            authorization: "Bearer " + apiKey,
+          },
+          body: encoded,
+          signal: controller.signal,
+          redirect: "error",
+        }, addresses);
+        apiKey = undefined;
+        const upstream = await upstreamPromise.catch((error) => {
+          if (!controller.signal.aborted) broker.recordOutcome(record, feedback, upstreamError(502));
           throw error;
         });
-        if(!upstream.ok) {
-          await upstream.body?.cancel().catch(()=>{});
-          const failure=upstreamError(upstream.status);
+        if (!upstream.ok) {
+          await upstream.body?.cancel().catch(() => {});
+          const failure = upstreamError(upstream.status);
           broker.recordOutcome(record, feedback, failure);
           json(res, failure.status, failure.message, failure.code);
           return;
         }
-        const isStream=(upstream.headers.get('content-type')||'').includes('text/event-stream');
-        res.writeHead(upstream.status,{'content-type':isStream?'text/event-stream':'application/json; charset=utf-8','cache-control':'no-store','x-accel-buffering':'no'});
-        for await (const raw of upstream.body || []) {
-          received+=raw.length;
-          if (received>config.maxResponseBytes) throw new Error('Model response limit exceeded.');
-          const chunk=guard.push(raw);
-          if(!chunk.length) continue;
-          if (!res.write(chunk)) await new Promise((resolve,reject)=>{
-            const cleanup=()=>{res.off('drain',drain);res.off('close',closed);controller.signal.removeEventListener('abort',closed);};
-            const drain=()=>{cleanup();resolve();};const closed=()=>{cleanup();reject(new Error('Client closed.'));};
-            res.once('drain',drain);res.once('close',closed);controller.signal.addEventListener('abort',closed,{once:true});
-            if(controller.signal.aborted||res.destroyed)closed();
-          });
-          pending+=Buffer.from(chunk).toString('utf8');
-          if (isStream) {
-            const lines=pending.split('\n'); pending=lines.pop()||'';
-            for (const line of lines) if (line.startsWith('data: ')) {
-              try {const value=JSON.parse(line.slice(6)); observed=usageTokens(value) ?? usageTokens(value.response) ?? observed;} catch {}
-            }
-            if (pending.length>262144) pending='';
-          } else if (pending.length>config.maxResponseBytes) throw new Error('Model response limit exceeded.');
-        }
-        const tail=guard.tail();
-        if (!isStream) {try {observed=usageTokens(JSON.parse(pending+tail.toString('utf8')));} catch {}}
-        broker.recordOutcome(record, feedback, null);
-        res.end(Buffer.from(tail));
+        observed = await pipeUpstream({ upstream, res, guard, controller, record, feedback, isHosted: false });
       } finally {
-        apiKey=undefined;clearTimeout(timer);
-        if(chargedId) {ledger.settle(chargedId,observed);chargedId=undefined;}
+        apiKey = undefined; clearTimeout(timer);
+        if (chargedId) { ledger.settle(chargedId, observed); chargedId = undefined; }
       }
     } catch (error) {
-      if(chargedId) ledger.settle(chargedId,undefined);
-      const status=error.statusCode||error.status;
-      json(res,status||502,status?error.message:'模型连接中断，请从作品页检查已保存结果。',error.code||'DEMO_MODEL_ERROR');
+      if (chargedId) ledger.settle(chargedId, undefined);
+      const status = error.statusCode || error.status;
+      json(res, status || 502, status ? error.message : "模型连接中断，请从作品页检查已保存结果。", error.code || "DEMO_MODEL_ERROR");
     } finally {
       clearController?.(); guard?.dispose();
-      if(acquired) {totalActive--;if(!totalActive)for(const resolve of idleWaiters)resolve();}
+      if (acquired) { totalActive--; if (!totalActive) for (const resolve of idleWaiters) resolve(); }
       releaseSlot?.();
     }
   }
+
   function close() {
-    return stopPromise ??= (async()=>{
-      closing=true;broker.close();admission.close();for(const abort of controllers)abort();
-      if(totalActive)await new Promise(resolve=>idleWaiters.add(resolve));
-      idleWaiters.clear();ledger.close();
+    return stopPromise ??= (async () => {
+      closing = true; broker.close(); admission.close(); for (const abort of controllers) abort();
+      if (totalActive) await new Promise((resolve) => idleWaiters.add(resolve));
+      idleWaiters.clear(); ledger.close();
     })();
   }
-  return {handler,modelAccess,browserHandler:broker.browserHandler.bind(broker),isBusy:id=>admission.busy(id),
-    setAddress:origin=>{baseURL=origin+'/internal/model/v1';},close};
+
+  return {
+    handler,
+    modelAccess,
+    browserHandler: broker.browserHandler.bind(broker),
+    isBusy: (id) => admission.busy(id),
+    hostedAdminSummary: () => hostedPool.adminSummary(ledger),
+    resetHostedCooldown: (providerId) => hostedPool.resetCooldown(providerId),
+    setAddress: (origin) => { baseURL = origin + "/internal/model/v1"; },
+    close,
+  };
 }
-module.exports={createModelGateway,usageTokens};
+
+module.exports = { createModelGateway, usageTokens };
