@@ -544,3 +544,65 @@ test("hosted gateway forwards enable_thinking, applies provider defaultParams, o
   assert.equal(seenBodies[1].enable_thinking, true);
   assert.equal(seenBodies[1].max_tokens, 24576);
 });
+
+test("cross-origin hosted failover strips primary thinking controls and applies backup defaultParams", async (t) => {
+  const seen = [];
+  const config = createTempConfig({
+    hostedProviders: [
+      {
+        id: "modelscope-primary",
+        label: "ModelScope Primary",
+        baseURL: "https://api-inference.modelscope.cn/v1",
+        model: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        contextWindow: 128000,
+        apiKey: "ms-primary-key",
+        dailyRequestLimit: 10,
+        dailyTokenLimit: 200000,
+        priority: 1,
+      },
+      {
+        id: "backup-deepseek",
+        label: "Backup DeepSeek",
+        baseURL: "https://api.backup-deepseek.example/v1",
+        model: "deepseek-v4.1-flash",
+        contextWindow: 128000,
+        apiKey: "backup-key",
+        dailyRequestLimit: 10,
+        dailyTokenLimit: 200000,
+        priority: 2,
+        defaultParams: { thinking: { type: "disabled" } },
+      },
+    ],
+  });
+  const { origin, registry, gateway } = await startHarness(t, config, {
+    transport: async (url, init) => {
+      seen.push({ url, body: JSON.parse(init.body) });
+      if (url.includes("modelscope")) {
+        return { ok: false, status: 429, headers: new Headers(), body: null };
+      }
+      return makeOkResponse("备用源响应", 150);
+    },
+  });
+
+  const { visitor } = registry.reserve("f".repeat(43), "198.51.100.55");
+  await fetch(`${origin}/api/demo/model/hosted`, {
+    method: "POST",
+    headers: { "x-test-visitor": visitor.id, "content-type": "application/json" },
+    body: "{}",
+  });
+  const access = gateway.modelAccess(visitor);
+  const res = await fetch(`${access.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${access.key}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      model: access.model,
+      messages: [{ role: "user", content: "生成方向" }],
+      enable_thinking: false,
+    }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].body.enable_thinking, false);
+  assert.equal("enable_thinking" in seen[1].body, false);
+  assert.deepEqual(seen[1].body.thinking, { type: "disabled" });
+});

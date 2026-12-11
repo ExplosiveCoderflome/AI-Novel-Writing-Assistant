@@ -164,6 +164,9 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
     const poolTotals = hostedPool.totals();
     const feedback = record.feedback;
 
+    // Pre-flight admission reserves input bytes plus a 4096-token output floor so high
+    // requested max_tokens do not prematurely block remaining daily quota. Post-call
+    // settlement reconciles to actual upstream total_tokens (or keeps this floor if usage is omitted).
     const estimateHostedTokens = (encodedJson, outputTokens) =>
       Math.max(1, Math.ceil(encodedJson.length * 0.9)) + Math.min(outputTokens ?? 4096, 4096);
 
@@ -184,6 +187,14 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
       tried.add(provider.id);
 
       const { body, output } = textRequest(input, responses, provider.model, null);
+      // When failing over to a different upstream host than the primary profile used by the
+      // server to derive capability kwargs, drop primary-vendor thinking keys so incompatible
+      // parameters are not forwarded to the backup provider.
+      if (provider.baseURL !== record.profile.baseURL) {
+        delete body.enable_thinking;
+        delete body.thinking;
+        delete body.reasoning_effort;
+      }
       if (provider.defaultParams) {
         for (const [key, value] of Object.entries(provider.defaultParams)) {
           if (body[key] === undefined) body[key] = value;
