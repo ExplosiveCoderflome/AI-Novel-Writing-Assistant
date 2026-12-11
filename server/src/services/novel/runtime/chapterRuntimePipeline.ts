@@ -11,21 +11,25 @@ import {
   ChapterArtifactSyncBoundaryError,
   type ChapterArtifactSyncResult,
 } from "./artifactSync/ChapterArtifactSyncResult";
-import { detectForbiddenStyleEntities } from "../../styleEngine/styleGenerationSanitizer";
 import {
   assertChapterContentNotEmpty,
   isChapterEmptyContentError,
   type ChapterEmptyContentError,
 } from "./chapterEmptyContentError";
 import { runChapterRepairText } from "./repair/chapterRepairRuntime";
-import { shouldAttemptAutomaticRepair } from "./repair/ChapterRepairEligibility";
-import { detectNewSevereProseFindings } from "./proseQuality";
 import { ChapterPatchRepairFailedError } from "../chapterPatchRepairService";
-import { hasOnlyAdaptationProperNounIssue } from "../director/reference/AdaptationProperNounCheck";
+import type { ChapterRepairSelectionRecord } from "./selection/ChapterRepairCandidateSelection";
 import {
-  selectChapterRepairCandidate,
-  type ChapterRepairSelectionRecord,
-} from "./selection/ChapterRepairCandidateSelection";
+  NON_PATCHABLE_REVIEW_ISSUE_CODES,
+  buildQualityDebtAttribution,
+  decideAfterCandidateVerification,
+  decideAfterOriginalAcceptance,
+  evaluateChapterAcceptance,
+  evaluatePostRepairDraft,
+  extractMissingObligationKinds,
+  extractRuntimeIssueCodes,
+  type ChapterEvaluationSummary,
+} from "./decision";
 
 // Keep a small headroom before each internal AI call so the outer usage counter
 // can stop the pipeline before a large next response crosses the chapter limit.
@@ -188,18 +192,9 @@ interface RunPipelineChapterDeps {
   markChapterNeedsRepair: (chapterId: string) => Promise<void>;
 }
 
-const QUALITY_THRESHOLD = { coherence: 80, repetition: 75, engagement: 75 };
 // Pipeline execution owns the single automatic retry budget. Keeping the
 // writer attempt at zero avoids stacking a hidden empty-content retry on top.
 const EMPTY_CONTENT_GENERATION_RETRY_LIMIT = 0;
-const NON_PATCHABLE_REVIEW_ISSUE_CODES = new Set(["acceptance_gate_unavailable", "style_review_unavailable"]);
-
-const AUDIT_CATEGORY_MAP: Record<"continuity" | "character" | "plot" | "mode_fit", ReviewIssue["category"]> = {
-  continuity: "coherence",
-  character: "logic",
-  plot: "pacing",
-  mode_fit: "coherence",
-};
 
 export async function runPipelineChapterWithRuntime(
   deps: RunPipelineChapterDeps,
@@ -240,12 +235,18 @@ export async function runPipelineChapterWithRuntime(
   let styleRewriteBaseline: StyleRewriteBaseline | undefined;
   let rewriteGuard: StyleRewriteGuard | undefined;
   let originalEvaluation: {
-    content: string;
+    summary: ChapterEvaluationSummary;
     result: FinalizedRuntimeResult;
-    issues: ReviewIssue[];
-    pass: boolean;
   } | null = null;
   let repairSelection: ChapterRepairSelectionRecord | null = null;
+  const decisionPolicy = {
+    autoReview,
+    autoRepair,
+    maxRetries: effectiveMaxRetries,
+    qualityThreshold,
+    repairMode,
+    executionCostMode: request.executionCostMode,
+  };
 
   // 归因追踪变量
   let firstFailureIssueCodes: string[] = [];
@@ -320,66 +321,44 @@ export async function runPipelineChapterWithRuntime(
     });
     await hooks.onCheckCancelled?.();
     content = latestResult.finalContent;
-    if (rewriteGuard && attempt > 0) {
-      const facts = latestResult.acceptanceResult?.assessment.repairVerification?.factPreservation;
-      const valid = facts?.sourceContentHash === rewriteGuard.sourceContentHash
-        && (facts.status === "preserved" || facts.status === "authorized_correction")
-        && !latestResult.acceptanceResult?.assessment.riskTags.includes("acceptance_gate_unavailable");
-      rewriteGuard = { ...rewriteGuard, checks: rewriteGuard.checks.map(check => check.code === "semantic_facts"
-        ? { ...check, status: valid ? "passed" : "blocked", reason: valid ? facts!.reason : "候选未通过事实复验，保留原稿。" } : check) };
-      latestResult.runtimePackage.styleReview = { ...latestResult.runtimePackage.styleReview!, rewriteGuard };
-    }
-    const styleLeakageIssues = detectStyleReferenceLeakageIssues(content, latestResult.runtimePackage);
-    latestIssues = [
-      ...toReviewIssues(latestResult.runtimePackage),
-      ...toAcceptanceDirectiveIssues(latestResult.runtimePackage),
-      ...styleLeakageIssues,
-    ];
-    const acceptanceStatus = latestResult.runtimePackage.meta?.acceptanceStatus;
-    const continuePolicy = latestResult.runtimePackage.meta?.continuePolicy;
-    const shouldPauseForAcceptance = continuePolicy === "pause" || acceptanceStatus === "needs_manual_review";
-    const shouldRepairFromAcceptance = continuePolicy === "repair_once" || acceptanceStatus === "repairable";
-    pass = !shouldPauseForAcceptance
-      && !latestResult.runtimePackage.meta?.riskTags?.includes("style_review_unavailable")
-      && !shouldRepairFromAcceptance
-      && !latestResult.runtimePackage.audit.hasBlockingIssues
-      && latestResult.runtimePackage.timelineCheck?.status !== "failed"
-      && isQualityPass(latestResult.runtimePackage.audit.score, qualityThreshold)
-      && styleLeakageIssues.length === 0;
+    const evaluation = evaluateChapterAcceptance({
+      content,
+      runtimePackage: latestResult.runtimePackage,
+      qualityThreshold,
+    });
+    latestIssues = evaluation.issues;
+    pass = evaluation.pass;
 
     if (attempt === 0) {
       originalEvaluation = {
-        content,
+        summary: evaluation,
         result: latestResult,
-        issues: latestIssues,
-        pass,
       };
     } else {
       if (!originalEvaluation) {
         throw new Error("Pipeline repair selection is missing the original evaluation.");
       }
-      secondFailureIssueCodes = pass ? [] : extractIssueCodes(latestResult.runtimePackage);
-      repairSelection = selectChapterRepairCandidate({
-        original: {
-          content: originalEvaluation.content,
-          pass: originalEvaluation.pass,
-          runtimePackage: originalEvaluation.result.runtimePackage,
-          issues: originalEvaluation.issues,
-        },
-        candidate: {
-          content,
-          pass,
-          runtimePackage: latestResult.runtimePackage,
-          issues: latestIssues,
-          assessmentVerified: !latestResult.acceptanceResult?.assessment.riskTags?.includes("acceptance_gate_unavailable")
-            && !(rewriteGuard && latestResult.acceptanceResult?.assessment.riskTags?.includes("style_review_unavailable")),
-          rewriteGuard,
-        },
+      secondFailureIssueCodes = pass ? [] : extractRuntimeIssueCodes(latestResult.runtimePackage);
+      const selectionDecision = decideAfterCandidateVerification({
+        original: originalEvaluation.summary,
+        candidate: evaluation,
+        candidateAcceptance: latestResult.acceptanceResult?.assessment,
+        rewriteGuard,
       });
-      if (repairSelection.selected === "candidate") {
+      if (selectionDecision.updatedRewriteGuard) {
+        rewriteGuard = selectionDecision.updatedRewriteGuard;
+        if (latestResult.runtimePackage.styleReview) {
+          latestResult.runtimePackage.styleReview = {
+            ...latestResult.runtimePackage.styleReview,
+            rewriteGuard,
+          };
+        }
+      }
+      repairSelection = selectionDecision.selection;
+      if (selectionDecision.adoptCandidate) {
         if (rewriteGuard && latestResult.runtimePackage.styleReview) {
           latestResult.runtimePackage.styleReview.autoRewritten = true;
-          latestResult.runtimePackage.styleReview.originalContent = originalEvaluation.content;
+          latestResult.runtimePackage.styleReview.originalContent = originalEvaluation.summary.content;
         }
         await hooks.onCheckCancelled?.();
         await deps.saveDraftAndArtifacts(novelId, chapterId, content, "repaired", {
@@ -388,47 +367,43 @@ export async function runPipelineChapterWithRuntime(
           syncArtifacts: false,
         });
       } else {
-        content = originalEvaluation.content;
+        content = originalEvaluation.summary.content;
         latestResult = originalEvaluation.result;
-        latestIssues = originalEvaluation.issues;
-        pass = originalEvaluation.pass;
-        if (rewriteGuard && latestResult.runtimePackage.styleReview) latestResult.runtimePackage.styleReview.rewriteGuard = rewriteGuard;
+        latestIssues = originalEvaluation.summary.issues;
+        pass = originalEvaluation.summary.pass;
+        if (rewriteGuard && latestResult.runtimePackage.styleReview) {
+          latestResult.runtimePackage.styleReview.rewriteGuard = rewriteGuard;
+        }
       }
       break;
     }
 
-    if (pass) {
-      break;
-    }
-
-    // 收集首次失败的归因信息（只在第一次失败时记录）
-    if (attempt === 0) {
-      firstFailureIssueCodes = extractIssueCodes(latestResult.runtimePackage);
+    if (!pass && attempt === 0) {
+      firstFailureIssueCodes = extractRuntimeIssueCodes(latestResult.runtimePackage);
       firstFailureClassificationCode = latestResult.runtimePackage.failureClassification?.code ?? null;
-      firstMissingObligationKinds = (latestResult.runtimePackage.obligationCoverage?.missing ?? [])
-        .map((m) => String(m.kind))
-        .filter((kind) => kind.trim().length > 0);
+      firstMissingObligationKinds = extractMissingObligationKinds(latestResult.runtimePackage);
     }
 
-    if (shouldPauseForAcceptance || !autoRepair || repairMode === "detect_only" || attempt >= effectiveMaxRetries) {
-      break;
-    }
-    if (shouldDeferNonPatchableReviewRisk(latestResult.runtimePackage)) {
-      recoverableRepairFailure = {
-        chapterId,
-        message: "本章部分检查未完成，正文已保留，请从章节页面重新审校。",
-        repairMode,
-        failureTypes: ["review_gate_unavailable"],
-        occurredAt: new Date().toISOString(),
-      };
-      await hooks.onCheckCancelled?.();
-      await deps.markChapterNeedsRepair(chapterId);
-      break;
-    }
-    if (styleLeakageIssues.length === 0 && !shouldAttemptAutomaticRepair(latestResult.runtimePackage, repairMode, {
-      executionCostMode: request.executionCostMode,
-      qualityThreshold,
-    })) {
+    const decision = decideAfterOriginalAcceptance({
+      evaluation,
+      policy: decisionPolicy,
+      attempt,
+      acceptanceAssessment: latestResult.acceptanceResult?.assessment,
+    });
+    if (decision.kind === "commit_original") {
+      if (decision.failureNote) {
+        recoverableRepairFailure = {
+          chapterId,
+          message: decision.failureNote.message,
+          repairMode,
+          failureTypes: decision.failureNote.failureTypes,
+          occurredAt: new Date().toISOString(),
+        };
+      }
+      if (decision.markNeedsRepair) {
+        await hooks.onCheckCancelled?.();
+        await deps.markChapterNeedsRepair(chapterId);
+      }
       break;
     }
 
@@ -448,32 +423,37 @@ export async function runPipelineChapterWithRuntime(
         provider: request.provider,
         model: request.model,
         temperature: request.temperature,
-        repairMode: hasOnlyAdaptationProperNounIssue(latestResult.acceptanceResult?.assessment) ? "light_repair" : repairMode,
+        repairMode: decision.effectiveRepairMode,
       },
     });
     rewriteGuard = repairResult.rewriteGuard;
     styleRewriteBaseline = repairResult.styleRewriteBaseline;
-    if (repairResult.recoverableFailure) {
-      if (rewriteGuard && latestResult.runtimePackage.styleReview) latestResult.runtimePackage.styleReview.rewriteGuard = rewriteGuard;
-      recoverableRepairFailure = repairResult.recoverableFailure;
-      await deps.markChapterNeedsRepair(chapterId);
+    const postRepairDecision = evaluatePostRepairDraft({
+      originalContent: content,
+      repairedContent: repairResult.content,
+      hasRecoverableFailure: Boolean(repairResult.recoverableFailure),
+    });
+    if (postRepairDecision.kind === "retain_original_after_failure") {
+      if (repairResult.recoverableFailure) {
+        if (rewriteGuard && latestResult.runtimePackage.styleReview) {
+          latestResult.runtimePackage.styleReview.rewriteGuard = rewriteGuard;
+        }
+        recoverableRepairFailure = repairResult.recoverableFailure;
+      } else if (postRepairDecision.failureNote) {
+        recoverableRepairFailure = {
+          chapterId,
+          message: postRepairDecision.failureNote.message,
+          repairMode,
+          failureTypes: postRepairDecision.failureNote.failureTypes,
+          occurredAt: new Date().toISOString(),
+        };
+      }
+      if (postRepairDecision.markNeedsRepair) {
+        await deps.markChapterNeedsRepair(chapterId);
+      }
       break;
     }
-    // The issued repair still counts, but unchanged prose needs no paid re-acceptance.
-    if (repairResult.content === content) break;
-    const newProseFindings = detectNewSevereProseFindings(content, repairResult.content);
-    if (newProseFindings.length > 0) {
-      recoverableRepairFailure = {
-        chapterId,
-        message: `修文新增严重表达问题，保留原稿：${[...new Set(newProseFindings.map(finding => finding.message))].join("；")}`,
-        repairMode,
-        failureTypes: ["prose_quality_regression"],
-        occurredAt: new Date().toISOString(),
-      };
-      await deps.markChapterNeedsRepair(chapterId);
-      break;
-    }
-    content = repairResult.content;
+    content = postRepairDecision.candidateContent;
   }
 
   if (!latestResult) {
@@ -634,65 +614,6 @@ function assertArtifactSyncCanContinue(result: ChapterArtifactSyncResult, policy
   throw new ChapterArtifactSyncBoundaryError(result);
 }
 
-function isQualityPass(score: QualityScore, qualityThreshold: number): boolean {
-  return score.coherence >= QUALITY_THRESHOLD.coherence
-    && score.repetition >= QUALITY_THRESHOLD.repetition
-    && score.engagement >= QUALITY_THRESHOLD.engagement
-    && score.overall >= qualityThreshold;
-}
-
-function toReviewIssues(runtimePackage: ChapterRuntimePackage): ReviewIssue[] {
-  const issues = runtimePackage.audit.openIssues.map((issue) => ({
-    severity: issue.severity,
-    category: AUDIT_CATEGORY_MAP[issue.auditType],
-    evidence: issue.evidence,
-    fixSuggestion: issue.fixSuggestion,
-  }));
-  return issues.length > 0
-    ? issues
-    : runtimePackage.audit.reports.flatMap((report) => report.issues.map((issue) => ({
-      severity: issue.severity,
-      category: AUDIT_CATEGORY_MAP[report.auditType],
-      evidence: issue.evidence,
-      fixSuggestion: issue.fixSuggestion,
-    })));
-}
-
-function toAcceptanceDirectiveIssues(runtimePackage: ChapterRuntimePackage): ReviewIssue[] {
-  const directives = runtimePackage.meta?.repairDirectives ?? [];
-  return directives.map((directive) => ({
-    severity: directive.mode === "manual" || directive.mode === "rewrite" ? "high" : "medium",
-    category: directive.target === "character"
-      ? "logic"
-      : directive.target === "plot" || directive.target === "ending"
-        ? "pacing"
-        : directive.target === "voice"
-          ? "voice"
-          : "coherence",
-    evidence: `acceptance_directive:${directive.target}`,
-    fixSuggestion: directive.instruction,
-  }));
-}
-
-function detectStyleReferenceLeakageIssues(
-  content: string,
-  runtimePackage: ChapterRuntimePackage,
-): ReviewIssue[] {
-  const leakedEntities = detectForbiddenStyleEntities(
-    content,
-    runtimePackage.context.styleContext,
-  );
-  if (leakedEntities.length === 0) {
-    return [];
-  }
-  return [{
-    severity: "critical",
-    category: "voice",
-    evidence: "Generated chapter contains source-reference entities from the bound style profile.",
-    fixSuggestion: "Rewrite the chapter with transferable style guidance only; remove source-work names, places, titles, catchphrases, and iconic plot references.",
-  }];
-}
-
 async function repairDraftContent(input: {
   novelTitle: string;
   chapterTitle: string;
@@ -750,79 +671,6 @@ async function repairDraftContent(input: {
     recoverableFailure: null,
     rewriteGuard: repaired.rewriteGuard,
     styleRewriteBaseline: repaired.styleRewriteBaseline,
-  };
-}
-
-function shouldDeferNonPatchableReviewRisk(
-  runtimePackage: ChapterRuntimePackage,
-): boolean {
-  const openIssues = runtimePackage.audit.openIssues ?? [];
-  return openIssues.length > 0
-    && openIssues.every((issue) => typeof issue.code === "string"
-      && NON_PATCHABLE_REVIEW_ISSUE_CODES.has(issue.code));
-}
-
-/** 从 runtimePackage 提取 openIssues 的 code 列表（过滤空值） */
-function extractIssueCodes(runtimePackage: ChapterRuntimePackage): string[] {
-  return (runtimePackage.audit.openIssues ?? [])
-    .map((issue) => issue.code)
-    .filter((code): code is string => typeof code === "string" && code.trim().length > 0);
-}
-
-const LENGTH_ISSUE_CODE_PREFIXES = ["LENGTH_", "length_"];
-
-function isLengthIssueCode(code: string): boolean {
-  return LENGTH_ISSUE_CODE_PREFIXES.some((prefix) => code.startsWith(prefix));
-}
-
-/** 根据收集到的埋点数据构建结构化归因 */
-function buildQualityDebtAttribution(input: {
-  repairAttemptsUsed: number;
-  repairAttemptsAllowed: number;
-  firstFailureIssueCodes: string[];
-  secondFailureIssueCodes: string[];
-  firstFailureClassificationCode: string | null;
-  firstMissingObligationKinds: string[];
-}): QualityDebtAttribution {
-  const {
-    repairAttemptsUsed,
-    repairAttemptsAllowed,
-    firstFailureIssueCodes,
-    secondFailureIssueCodes,
-    firstFailureClassificationCode,
-    firstMissingObligationKinds,
-  } = input;
-
-  // 根因 A：首次和二次 codes 完全一致（修复未解决义务问题）
-  const hasBothFailures = secondFailureIssueCodes.length > 0;
-  const firstSet = new Set(firstFailureIssueCodes);
-  const secondSet = new Set(secondFailureIssueCodes);
-  const sameObligationRepeated = hasBothFailures
-    && firstSet.size > 0
-    && firstSet.size === secondSet.size
-    && [...firstSet].every((code) => secondSet.has(code));
-
-  // 根因 D：义务分类 = 义务不可达
-  const planMisaligned = firstFailureClassificationCode === "draft_obligation_unmet"
-    || firstFailureClassificationCode === "replan_required";
-
-  // 根因 E：首次 length 类、二次 content 类（签名漂移）
-  const firstHasLengthOnly = firstFailureIssueCodes.length > 0
-    && firstFailureIssueCodes.every(isLengthIssueCode);
-  const secondHasContentIssue = secondFailureIssueCodes.some((code) => !isLengthIssueCode(code));
-  const lengthVsContentDrift = hasBothFailures && firstHasLengthOnly && secondHasContentIssue;
-
-  return {
-    repairAttemptsUsed,
-    repairAttemptsAllowed,
-    firstFailureIssueCodes,
-    secondFailureIssueCodes,
-    firstFailureClassificationCode,
-    patchAnchorFailed: false,
-    sameObligationRepeated,
-    planMisaligned,
-    lengthVsContentDrift,
-    missingObligationKinds: firstMissingObligationKinds,
   };
 }
 
