@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
-test("lightweight intra-chapter checkpoints reuse draft and initial acceptance, invalidate on edit, and fail open when corrupted", () => {
+test("lightweight intra-chapter checkpoints reuse draft and initial acceptance, invalidate on edit/context/model drift, and fail open on malformed rows", () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "chapter-stage-checkpoint-"));
   const dbPath = path.join(directory, "test.db");
   const script = String.raw`
@@ -29,13 +29,14 @@ const { ChapterLifecycleService, hashChapterContent } = require("./dist/services
   let writerCalls = 0;
   let acceptanceCalls = 0;
   let failOnCommit = true;
+  let currentMission = "初版任务单";
 
   function makeDeps() {
     return {
       loadDraftCheckpoint: (n, c, baselineHash) => store.loadDraft(n, c, scope, baselineHash),
       saveDraftCheckpoint: (n, c, baselineHash, payload) => store.saveDraft(n, c, scope, baselineHash, payload),
-      loadInitialAcceptanceCheckpoint: (n, c, content) => store.loadInitialAcceptance(n, c, scope, content),
-      saveInitialAcceptanceCheckpoint: (n, c, content, evaluation) => store.saveInitialAcceptance(n, c, scope, content, evaluation),
+      loadInitialAcceptanceCheckpoint: (n, c, content, fingerprint) => store.loadInitialAcceptance(n, c, scope, content, fingerprint),
+      saveInitialAcceptanceCheckpoint: (n, c, content, evaluation, fingerprint) => store.saveInitialAcceptance(n, c, scope, content, evaluation, fingerprint),
       validateRequest: (input) => ({ ...input }),
       ensureNovelCharacters: async () => {},
       assemble: async () => {
@@ -43,7 +44,15 @@ const { ChapterLifecycleService, hashChapterContent } = require("./dist/services
         return {
           novel: { id: "n-ckpt", title: "断点回归" },
           chapter: { id: ch.id, title: ch.title, order: ch.order, content: ch.content, expectation: null },
-          contextPackage: { chapter: { order: 1 }, styleContext: null },
+          contextPackage: {
+            chapter: { order: 1 },
+            styleContext: null,
+            chapterWriteContext: {
+              chapterMission: { summary: currentMission },
+              obligationContract: { mustHitNow: ["推进主线"] },
+              previousChapterTail: "上一章结尾。",
+            },
+          },
         };
       },
       generateDraftFromWriter: async () => {
@@ -94,30 +103,68 @@ const { ChapterLifecycleService, hashChapterContent } = require("./dist/services
 
   // Run 1: generates draft, passes initial acceptance, then crashes right before commit.
   await assert.rejects(
-    () => runChapterStagePipeline({ deps: makeDeps(), novelId: "n-ckpt", chapterId: "c-ckpt" }),
+    () => runChapterStagePipeline({
+      deps: makeDeps(),
+      novelId: "n-ckpt",
+      chapterId: "c-ckpt",
+      options: { provider: "deepseek", model: "deepseek-chat" },
+    }),
     /simulated crash before commit/,
   );
   assert.equal(writerCalls, 1);
   assert.equal(acceptanceCalls, 1);
 
-  // Run 2 (resume): chapter prose is saved and initial acceptance is cached -> 0 extra writer or acceptance calls!
+  // Run 2 (resume with same model & context): skips writer and reuses initial acceptance cache.
   failOnCommit = false;
-  const resumed = await runChapterStagePipeline({ deps: makeDeps(), novelId: "n-ckpt", chapterId: "c-ckpt" });
+  const resumed = await runChapterStagePipeline({
+    deps: makeDeps(),
+    novelId: "n-ckpt",
+    chapterId: "c-ckpt",
+    options: { provider: "deepseek", model: "deepseek-chat" },
+  });
   assert.equal(resumed.pass, true);
   assert.equal(writerCalls, 1, "writer must not be called again on resume");
   assert.equal(acceptanceCalls, 1, "initial acceptance must be reused from cache on resume");
 
-  // Run 3: manual edit invalidates acceptance cache automatically via contentHash.
-  await prisma.chapter.update({
-    where: { id: "c-ckpt" },
-    data: { content: "作者手工改写后的全新正文。" },
+  // Run 3: editing plan/mission invalidates acceptance cache even though prose did not change.
+  currentMission = "修改后的任务单";
+  const afterPlanEdit = await runChapterStagePipeline({
+    deps: makeDeps(),
+    novelId: "n-ckpt",
+    chapterId: "c-ckpt",
+    options: { provider: "deepseek", model: "deepseek-chat" },
   });
-  const afterEdit = await runChapterStagePipeline({ deps: makeDeps(), novelId: "n-ckpt", chapterId: "c-ckpt" });
-  assert.equal(afterEdit.pass, true);
-  assert.equal(acceptanceCalls, 2, "edited prose must trigger fresh acceptance");
+  assert.equal(afterPlanEdit.pass, true);
+  assert.equal(acceptanceCalls, 2, "plan/context change must invalidate cached initial acceptance");
 
-  // Run 4: corrupted checkpoint metadata fails open instead of bricking the chapter.
+  // Run 4: switching model invalidates acceptance cache even with same prose and mission.
+  const afterModelSwitch = await runChapterStagePipeline({
+    deps: makeDeps(),
+    novelId: "n-ckpt",
+    chapterId: "c-ckpt",
+    options: { provider: "openai", model: "gpt-5-mini" },
+  });
+  assert.equal(afterModelSwitch.pass, true);
+  assert.equal(acceptanceCalls, 3, "model switch must invalidate cached initial acceptance");
+
+  // Run 5: parseable JSON that lacks required audit.score/openIssues degrades cleanly to cache miss.
   const current = await prisma.chapter.findUniqueOrThrow({ where: { id: "c-ckpt" } });
+  await prisma.chapterArtifactSyncCheckpoint.updateMany({
+    where: { novelId: "n-ckpt", chapterId: "c-ckpt", artifactType: "chapter_pipeline_acceptance_cache:v1" },
+    data: {
+      metadataJson: JSON.stringify({
+        schemaVersion: 1,
+        evaluation: {
+          finalContent: current.content,
+          runtimePackage: { audit: {}, context: {} },
+          needsRepair: false,
+        },
+      }),
+    },
+  });
+  assert.equal(await store.loadInitialAcceptance("n-ckpt", "c-ckpt", scope, current.content), null);
+
+  // Run 6: unparseable JSON fails open instead of bricking the chapter.
   const emptyBaselineHash = hashChapterContent("");
   await prisma.chapterArtifactSyncCheckpoint.updateMany({
     where: { novelId: "n-ckpt", chapterId: "c-ckpt" },

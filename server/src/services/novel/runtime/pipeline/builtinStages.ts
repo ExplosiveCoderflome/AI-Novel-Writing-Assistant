@@ -31,6 +31,25 @@ function hashStageContent(content: string | null | undefined): string {
   return createHash("sha256").update(content ?? "").digest("hex");
 }
 
+function buildAcceptanceContextFingerprint(state: ChapterPipelineState): string {
+  const writeContext = state.assembled?.contextPackage?.chapterWriteContext;
+  return createHash("sha256")
+    .update(JSON.stringify({
+      provider: state.request?.provider ?? null,
+      model: state.request?.model ?? null,
+      temperature: state.request?.temperature ?? null,
+      executionCostMode: state.request?.executionCostMode ?? state.resolvedOptions.executionCostMode ?? null,
+      chapterOrder: state.assembled?.contextPackage?.chapter?.order ?? null,
+      chapterMission: writeContext?.chapterMission ?? null,
+      obligationContract: writeContext?.obligationContract ?? null,
+      previousChapterTail: writeContext?.previousChapterTail ?? state.assembled?.contextPackage?.previousChapterTail ?? null,
+      previousChapterContent: writeContext?.previousChapterContent ?? state.assembled?.contextPackage?.previousChapterContent ?? null,
+      styleProfileId: state.assembled?.contextPackage?.styleContext?.matchedBindings?.map((item) => item.styleProfileId) ?? null,
+    }))
+    .digest("hex")
+    .slice(0, 32);
+}
+
 export function createBuiltinChapterStages(): ChapterStageModule[] {
   return [
     prepareStage,
@@ -78,6 +97,7 @@ const draftStage: ChapterStageModule = {
         chapterId: state.chapterId,
         request,
         assembled,
+        expectedContentHash: state.expectedContentHash,
         hooks: state.hooks,
       });
     if (!cachedDraft) {
@@ -154,8 +174,14 @@ const reviewAndRepairStage: ChapterStageModule = {
 
     for (let attempt = 0; attempt <= effectiveMaxRetries; attempt += 1) {
       await state.hooks.onCheckCancelled?.();
+      const contextFingerprint = attempt === 0 ? buildAcceptanceContextFingerprint(state) : undefined;
       const cachedAcceptance = attempt === 0
-        ? await deps.loadInitialAcceptanceCheckpoint?.(state.novelId, state.chapterId, state.content)
+        ? await deps.loadInitialAcceptanceCheckpoint?.(
+          state.novelId,
+          state.chapterId,
+          state.content,
+          contextFingerprint,
+        )
         : null;
       if (cachedAcceptance) {
         state.latestResult = cachedAcceptance;
@@ -192,6 +218,7 @@ const reviewAndRepairStage: ChapterStageModule = {
             state.chapterId,
             state.content,
             state.latestResult,
+            contextFingerprint,
           );
         }
       }
@@ -473,6 +500,7 @@ async function generateNonEmptyDraft(input: {
   chapterId: string;
   request: NonNullable<ChapterPipelineState["request"]>;
   assembled: NonNullable<ChapterPipelineState["assembled"]>;
+  expectedContentHash?: string | null;
   hooks: ChapterPipelineState["hooks"];
 }) {
   let emptyAttempt = 0;
@@ -486,6 +514,9 @@ async function generateNonEmptyDraft(input: {
         chapterId: input.chapterId,
         request: input.request,
         assembled: input.assembled,
+        ...(input.expectedContentHash !== undefined
+          ? { expectedContentHash: input.expectedContentHash }
+          : {}),
       });
       const content = assertChapterContentNotEmpty(generatedDraft.content, {
         novelId: input.novelId,

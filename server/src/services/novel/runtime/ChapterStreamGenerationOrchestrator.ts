@@ -17,6 +17,7 @@ import {
   ChapterContentFinalizationService,
   type FinalizeChapterContentResult,
 } from "./ChapterContentFinalizationService";
+import { ChapterContentVersionConflictError, hashChapterContent } from "./lifecycle";
 
 export interface ChapterStreamGenerationAgentRuntime {
   createChapterGenRun: (novelId: string, chapterId: string, chapterOrder: number) => Promise<string>;
@@ -65,6 +66,7 @@ export class ChapterStreamGenerationOrchestrator {
     }
 
     const startMs = Date.now();
+    const baselineContentHash = hashChapterContent(assembled.chapter.content);
     let writerResult: Awaited<ReturnType<ChapterWritingGraph["createChapterStream"]>>;
     try {
       writerResult = await this.deps.chapterWritingGraph.createChapterStream({
@@ -72,7 +74,10 @@ export class ChapterStreamGenerationOrchestrator {
         novelTitle: assembled.novel.title,
         chapter: assembled.chapter,
         contextPackage: assembled.contextPackage,
-        options: request,
+        options: {
+          ...request,
+          expectedContentHash: baselineContentHash,
+        },
       });
     } catch (error) {
       await this.markRecoverableWriterFailure(chapterId, error, "create");
@@ -155,6 +160,9 @@ export class ChapterStreamGenerationOrchestrator {
   }
 
   private async markRecoverableWriterFailure(chapterId: string, error: unknown, stage: string): Promise<void> {
+    if (error instanceof ChapterContentVersionConflictError) {
+      return;
+    }
     console.error("[chapter-runtime] chapter generation failed", {
       chapterId,
       stage,
@@ -194,6 +202,7 @@ export class ChapterStreamGenerationOrchestrator {
     chapterId: string;
     request: ChapterRuntimeRequestInput;
     assembled: AssembledRuntimeChapter;
+    expectedContentHash?: string | null;
     onDraftProgress?: (content: string, state: "writing" | "checking") => void;
   }): Promise<{
     content: string;
@@ -210,6 +219,9 @@ export class ChapterStreamGenerationOrchestrator {
       options: {
         ...input.request,
         deferArtifactBackgroundSync: true,
+        ...(input.expectedContentHash !== undefined
+          ? { expectedContentHash: input.expectedContentHash }
+          : {}),
       },
     });
 

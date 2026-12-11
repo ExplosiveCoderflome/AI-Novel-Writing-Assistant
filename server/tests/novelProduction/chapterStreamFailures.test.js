@@ -75,6 +75,10 @@ async function runScenario(mode) {
   const {ChapterStreamGenerationOrchestrator} = loadRuntimeSource('ChapterStreamGenerationOrchestrator.ts', {
     '../../../llm/streaming': {},
     '../novelP0Utils': {toText: value => typeof value === 'string' ? value : ''},
+    './lifecycle': {
+      ChapterContentVersionConflictError: class extends Error {},
+      hashChapterContent: value => 'hash:' + (value ?? ''),
+    },
     './chapterEmptyContentError': {
       assertChapterContentNotEmpty(content) {
         if (!content || !content.trim()) throw Object.assign(new Error('empty chapter'), {code: 'CHAPTER_EMPTY_CONTENT'});

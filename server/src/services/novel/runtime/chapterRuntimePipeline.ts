@@ -133,12 +133,14 @@ export interface RunPipelineChapterDeps {
     novelId: string,
     chapterId: string,
     content: string,
+    contextFingerprint?: string,
   ) => Promise<FinalizedRuntimeResult | null>;
   saveInitialAcceptanceCheckpoint?: (
     novelId: string,
     chapterId: string,
     content: string,
     evaluation: FinalizedRuntimeResult,
+    contextFingerprint?: string,
   ) => Promise<void>;
   validateRequest: (input: ChapterRuntimeRequestInput) => ChapterRuntimeRequestInput;
   ensureNovelCharacters: (novelId: string, actionName: string, minCount?: number) => Promise<void>;
@@ -148,6 +150,7 @@ export interface RunPipelineChapterDeps {
     chapterId: string;
     request: ChapterRuntimeRequestInput;
     assembled: AssembledRuntimeChapter;
+    expectedContentHash?: string | null;
   }) => Promise<{
     content: string;
     lengthControl?: ChapterRuntimePackage["lengthControl"];

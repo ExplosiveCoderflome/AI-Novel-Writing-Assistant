@@ -45,7 +45,7 @@ interface QualityDebtAttribution {
 
 ## 写入路径
 
-**触发时机**：`chapterRuntimePipeline.runPipelineChapterWithRuntime` 函数末尾，章节最终未通过时构建归因对象，写入 `PipelineRuntimeResult.qualityDebtAttribution`。
+**触发时机**：单章阶段流水线（`pipeline/builtinStages.ts` 的 `commit` 阶段，经 `chapterRuntimePipeline.runPipelineChapterWithRuntime` 调度）末尾，章节最终未通过时调用 `decision/chapterDecisionEngine.ts` 的 `buildQualityDebtAttribution` 构建归因对象，写入 `PipelineRuntimeResult.qualityDebtAttribution`。
 
 **存储位置**：`chapter.riskFlags` JSON 的 `qualityLoop.qualityDebtAttribution` 节点，与已有的 `qualityLoop` 质量闭环数据合并存储。
 
@@ -106,7 +106,8 @@ ChapterQualityLoopService.ts
 
 ## 相关文件
 
-- `server/src/services/novel/runtime/chapterRuntimePipeline.ts`（归因采集 + `QualityDebtAttribution` 接口）
+- `server/src/services/novel/runtime/decision/chapterDecisionEngine.ts`（`buildQualityDebtAttribution` 与 `ChapterQualityDebtAttribution` 纯函数实现）
+- `server/src/services/novel/runtime/pipeline/builtinStages.ts` & `chapterRuntimePipeline.ts`（归因采集、`QualityDebtAttribution` 类型重导出）
 - `server/src/services/novel/quality/ChapterQualityLoopService.ts`（归因存储）
 - `server/src/services/novel/novelCorePipelineService.ts`（归因透传）
 - `server/src/agents/tools/bookAnalysisTools.ts`（`analyze_quality_debt_attribution` 工具实现）

@@ -154,7 +154,12 @@ export class ChapterRuntimeCoordinator {
     return this.pipelineAdapter.runPipelineChapter(novelId, chapterId, options, hooks);
   }
 
-  /** Unified manual entry reusing the same pluggable Stage Pipeline, decision engine, and commit version fence. */
+  /**
+   * Non-streaming programmatic entry for running manual chapter routes through the
+   * pluggable Stage Pipeline. Interactive SSE editor endpoints continue using
+   * createChapterStream / createRepairStream, which share the same version fence
+   * and acceptance decision rules.
+   */
   async runManualChapterRoute(
     novelId: string,
     chapterId: string,

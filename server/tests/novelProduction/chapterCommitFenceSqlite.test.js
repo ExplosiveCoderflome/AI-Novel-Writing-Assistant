@@ -5,18 +5,21 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
-test("fenced chapter lifecycle saves reject concurrent manual edits and preserve user prose", () => {
+test("fenced chapter lifecycle saves reject concurrent manual edits (including first-draft writer path) with 409 AppError", () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "chapter-commit-fence-"));
   const dbPath = path.join(directory, "test.db");
   const script = String.raw`
 const assert = require("node:assert/strict");
 const { prisma } = require("./dist/db/prisma");
 const { ensureRuntimeDatabaseReady } = require("./dist/db/runtimeMigrations");
+const { AppError } = require("./dist/middleware/errorHandler");
 const {
   ChapterLifecycleService,
   ChapterContentVersionConflictError,
   hashChapterContent,
 } = require("./dist/services/novel/runtime/lifecycle");
+const { ChapterArtifactSyncService } = require("./dist/services/novel/runtime/ChapterArtifactSyncService");
+const { runChapterStagePipeline } = require("./dist/services/novel/runtime/pipeline");
 
 (async () => {
   await ensureRuntimeDatabaseReady();
@@ -26,6 +29,7 @@ const {
   });
 
   const lifecycle = new ChapterLifecycleService();
+  const artifactSync = new ChapterArtifactSyncService(lifecycle);
   const emptyHash = hashChapterContent("");
 
   // 1. Matching expectedContentHash succeeds for initial draft commit.
@@ -47,7 +51,7 @@ const {
     data: { content: "作者刚刚手动改写的正文。" },
   });
 
-  // 3. Stale AI repair attempt with old draftHash must be rejected with 409 conflict.
+  // 3. Stale AI repair attempt with old draftHash must be rejected with 409 AppError.
   await assert.rejects(
     () => lifecycle.saveWorkingContent({
       novelId: "novel-fence",
@@ -56,7 +60,9 @@ const {
       generationState: "repaired",
       expectedContentHash: draftHash,
     }),
-    (err) => err instanceof ChapterContentVersionConflictError && err.statusCode === 409,
+    (err) => err instanceof ChapterContentVersionConflictError
+      && err instanceof AppError
+      && err.statusCode === 409,
   );
 
   // 4. Author's manual prose remains untouched.
@@ -74,6 +80,59 @@ const {
   });
   const finalRow = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-1" } });
   assert.equal(finalRow.content, "基于作者最新稿的修复稿。");
+
+  // 6. P1 regression: first-draft writer path (ChapterWritingGraph.onDone returning artifactsAlreadySynced=true)
+  // must enforce expectedContentHash so a concurrent author edit during generation is never silently overwritten.
+  await prisma.chapter.create({
+    data: { id: "ch-2", novelId: "novel-fence", order: 2, title: "第二章", content: "" },
+  });
+  let receivedWriterFenceHash = null;
+  await assert.rejects(
+    () => runChapterStagePipeline({
+      novelId: "novel-fence",
+      chapterId: "ch-2",
+      deps: {
+        validateRequest: (input) => ({ ...input }),
+        ensureNovelCharacters: async () => {},
+        assemble: async () => {
+          const ch = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-2" } });
+          return {
+            novel: { id: "novel-fence", title: "围栏回归" },
+            chapter: { id: ch.id, title: ch.title, order: ch.order, content: ch.content, expectation: null },
+            contextPackage: { chapter: { order: 2 }, styleContext: null },
+          };
+        },
+        generateDraftFromWriter: async ({ expectedContentHash }) => {
+          receivedWriterFenceHash = expectedContentHash;
+          // Simulate author saving manual text while the writer stream is running.
+          await prisma.chapter.update({
+            where: { id: "ch-2" },
+            data: { content: "作者在首稿生成期间写下的手动正文。" },
+          });
+          // Simulate ChapterWritingGraph.onDone persisting through saveDraftAndArtifacts with expectedContentHash.
+          await artifactSync.saveDraftAndArtifacts("novel-fence", "ch-2", "AI首稿不应覆盖作者正文。", "drafted", {
+            scheduleBackgroundSync: false,
+            syncArtifacts: false,
+            expectedContentHash,
+          });
+          return { content: "AI首稿不应覆盖作者正文。", artifactsAlreadySynced: true };
+        },
+        saveDraftAndArtifacts: async () => { throw new Error("should not reach fallback save"); },
+        finalizeChapterContent: async () => { throw new Error("should not reach acceptance after conflict"); },
+        commitFinalizedChapterContent: async () => { throw new Error("should not reach commit after conflict"); },
+        syncFinalChapterArtifacts: async () => { throw new Error("should not reach reconcile after conflict"); },
+        markChapterGenerationState: async () => {},
+        markChapterNeedsRepair: async () => {},
+      },
+    }),
+    (err) => err instanceof ChapterContentVersionConflictError
+      && err instanceof AppError
+      && err.statusCode === 409,
+  );
+  assert.equal(receivedWriterFenceHash, emptyHash);
+  const ch2After = await prisma.chapter.findUniqueOrThrow({ where: { id: "ch-2" } });
+  assert.equal(ch2After.content, "作者在首稿生成期间写下的手动正文。");
+
   await prisma.$disconnect();
 })().catch(async (error) => {
   console.error(error);

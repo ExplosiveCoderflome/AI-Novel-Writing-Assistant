@@ -90,10 +90,10 @@ export class ChapterPipelineRuntimeAdapter {
             ? (n, c, baselineHash, payload) => this.stageCheckpointStore.saveDraft(n, c, scope, baselineHash, payload)
             : undefined,
           loadInitialAcceptanceCheckpoint: options.artifactSyncPolicy === "director_v2" && scope
-            ? (n, c, content) => this.stageCheckpointStore.loadInitialAcceptance(n, c, scope, content)
+            ? (n, c, content, fingerprint) => this.stageCheckpointStore.loadInitialAcceptance(n, c, scope, content, fingerprint)
             : undefined,
           saveInitialAcceptanceCheckpoint: options.artifactSyncPolicy === "director_v2" && scope
-            ? (n, c, content, evaluation) => this.stageCheckpointStore.saveInitialAcceptance(n, c, scope, content, evaluation)
+            ? (n, c, content, evaluation, fingerprint) => this.stageCheckpointStore.saveInitialAcceptance(n, c, scope, content, evaluation, fingerprint)
             : undefined,
           validateRequest: () => request,
           ensureNovelCharacters: this.deps.ensureNovelCharacters,

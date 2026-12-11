@@ -1,12 +1,36 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { ChapterRuntimePackage } from "@ai-novel/shared/types/chapterRuntime";
+import type { ChapterRuntimePackage, GenerationContextPackage } from "@ai-novel/shared/types/chapterRuntime";
 import { prisma } from "../../../../db/prisma";
 import { withSqliteRetry } from "../../../../db/sqliteRetry";
 import type { FinalizedRuntimeResult } from "../chapterRuntimePipeline";
+import type { ChapterRuntimeRequestInput } from "../chapterRuntimeSchema";
 import { buildChapterArtifactContentHash } from "./ChapterArtifactContentVersion";
 
 const DRAFT_CACHE_ARTIFACT_TYPE = "chapter_pipeline_draft_cache:v1";
 const ACCEPTANCE_CACHE_ARTIFACT_TYPE = "chapter_pipeline_acceptance_cache:v1";
+
+const scoreSchema = z.object({
+  coherence: z.number(),
+  pacing: z.number(),
+  repetition: z.number(),
+  engagement: z.number(),
+  voice: z.number(),
+  overall: z.number(),
+});
+
+const runtimePackageCheckpointSchema = z.object({
+  novelId: z.string(),
+  chapterId: z.string(),
+  context: z.record(z.string(), z.unknown()),
+  audit: z.object({
+    score: scoreSchema,
+    hasBlockingIssues: z.boolean(),
+    openIssues: z.array(z.record(z.string(), z.unknown())),
+    reports: z.array(z.record(z.string(), z.unknown())),
+  }).passthrough(),
+  meta: z.record(z.string(), z.unknown()),
+}).passthrough();
 
 const draftCheckpointSchema = z.object({
   schemaVersion: z.literal(1),
@@ -16,13 +40,12 @@ const draftCheckpointSchema = z.object({
 
 const acceptanceCheckpointSchema = z.object({
   schemaVersion: z.literal(1),
+  contextFingerprint: z.string().min(1).optional(),
   evaluation: z.object({
     finalContent: z.string().min(1),
-    runtimePackage: z.custom<ChapterRuntimePackage>(
-      (value) => value != null && typeof value === "object" && "audit" in value && "context" in value,
-    ),
+    runtimePackage: runtimePackageCheckpointSchema,
     needsRepair: z.boolean(),
-    acceptanceResult: z.any().optional(),
+    acceptanceResult: z.record(z.string(), z.unknown()).optional(),
     acceptancePersistenceDeferred: z.boolean().optional(),
   }),
 });
@@ -33,12 +56,38 @@ export interface CachedDraftCheckpoint {
 }
 
 /**
+ * Deterministic fingerprint covering model selection, cost mode, chapter mission,
+ * obligations, previous-chapter tail, and style context so that plan/context/model
+ * edits automatically invalidate cached initial acceptance evaluations.
+ */
+export function buildInitialAcceptanceContextFingerprint(input: {
+  request?: Pick<ChapterRuntimeRequestInput, "provider" | "model" | "temperature" | "executionCostMode">;
+  contextPackage?: GenerationContextPackage;
+}): string {
+  const writeContext = input.contextPackage?.chapterWriteContext;
+  const payload = {
+    provider: input.request?.provider ?? null,
+    model: input.request?.model ?? null,
+    temperature: input.request?.temperature ?? null,
+    executionCostMode: input.request?.executionCostMode ?? null,
+    chapterOrder: input.contextPackage?.chapter?.order ?? null,
+    chapterMission: writeContext?.chapterMission ?? null,
+    obligationContract: writeContext?.obligationContract ?? null,
+    previousChapterTail: writeContext?.previousChapterTail ?? input.contextPackage?.previousChapterTail ?? null,
+    previousChapterContent: writeContext?.previousChapterContent ?? input.contextPackage?.previousChapterContent ?? null,
+    styleProfileId: input.contextPackage?.styleContext?.matchedBindings?.map((item) => item.styleProfileId) ?? null,
+  };
+  return createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 32);
+}
+
+/**
  * Lightweight, fail-open intra-chapter stage checkpoint cache.
  * Stored in ChapterArtifactSyncCheckpoint with zero schema migration:
  * - Draft cache is keyed by baseline content hash + job scope.
- * - Initial acceptance cache is keyed by draft content hash + job scope, so any
- *   manual edit or prose change automatically invalidates the entry.
- * - Parse errors or write hiccups degrade cleanly to cache miss instead of
+ * - Initial acceptance cache is keyed by draft content hash + job scope AND
+ *   verifies contextFingerprint (model + mission + obligations + previous tail),
+ *   so edits to prose, plan, previous chapter, or model automatically invalidate it.
+ * - Structural or JSON parse errors degrade cleanly to cache miss instead of
  *   bricking recovery or requiring manual claim confirmation.
  */
 export class ChapterPipelineStageCheckpointStore {
@@ -121,6 +170,7 @@ export class ChapterPipelineStageCheckpointStore {
     chapterId: string,
     scope: string,
     content: string,
+    contextFingerprint?: string,
   ): Promise<FinalizedRuntimeResult | null> {
     if (!scope || !content.trim()) {
       return null;
@@ -138,7 +188,10 @@ export class ChapterPipelineStageCheckpointStore {
       if (!parsed.success || parsed.data.evaluation.finalContent !== content) {
         return null;
       }
-      return parsed.data.evaluation as FinalizedRuntimeResult;
+      if (contextFingerprint && parsed.data.contextFingerprint !== contextFingerprint) {
+        return null;
+      }
+      return parsed.data.evaluation as unknown as FinalizedRuntimeResult;
     } catch {
       return null;
     }
@@ -150,6 +203,7 @@ export class ChapterPipelineStageCheckpointStore {
     scope: string,
     content: string,
     evaluation: FinalizedRuntimeResult,
+    contextFingerprint?: string,
   ): Promise<void> {
     if (!scope || !content.trim()) {
       return;
@@ -163,6 +217,7 @@ export class ChapterPipelineStageCheckpointStore {
     try {
       const metadataJson = JSON.stringify(acceptanceCheckpointSchema.parse({
         schemaVersion: 1,
+        ...(contextFingerprint ? { contextFingerprint } : {}),
         evaluation,
       }));
       const identity = this.where(novelId, chapterId, contentHash, ACCEPTANCE_CACHE_ARTIFACT_TYPE, scope);

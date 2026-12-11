@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../../../db/prisma";
 import { withSqliteRetry } from "../../../../db/sqliteRetry";
+import { AppError } from "../../../../middleware/errorHandler";
 import {
   mergeChapterPatchForGenerationStateBump,
   type OperationalChapterStatus,
@@ -23,15 +24,16 @@ export class ChapterContentPersistenceError extends Error {
   }
 }
 
-export class ChapterContentVersionConflictError extends ChapterContentPersistenceError {
-  readonly statusCode = 409;
+export class ChapterContentVersionConflictError extends AppError {
+  readonly chapterId: string;
 
   constructor(
     chapterId: string,
     message = "章节正文在生成期间已被修改，已保留当前正文并取消覆盖。",
   ) {
-    super(chapterId, message);
+    super(message, 409);
     this.name = "ChapterContentVersionConflictError";
+    this.chapterId = chapterId;
   }
 }
 
@@ -109,7 +111,10 @@ export class ChapterLifecycleService {
         );
       }
     } catch (error) {
-      if (error instanceof ChapterContentPersistenceError) {
+      if (
+        error instanceof ChapterContentPersistenceError
+        || error instanceof ChapterContentVersionConflictError
+      ) {
         throw error;
       }
       const detail = error instanceof Error ? error.message : String(error);
