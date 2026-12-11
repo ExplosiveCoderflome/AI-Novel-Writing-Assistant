@@ -3,7 +3,8 @@ export {
   storeTabModel, type DemoModelPreset, type DemoModelProfile,
 } from "./model.ts";
 export {
-  authorizePendingCalls, clearModelProfile, DemoModelError, getRegisteredModel, profileChanged,
-  putModelProfile, restoreModelProfile, testDemoModelProfile, type DemoModelTestResult,
+  activateHostedModel, authorizePendingCalls, clearModelProfile, DemoModelError, getModelStatus, getRegisteredModel,
+  profileChanged, putModelProfile, restoreModelProfile, testDemoModelProfile, watchHostedModel,
+  type DemoHostedSummary, type DemoModelMode, type DemoModelTestResult,
 } from "./bridge.ts";
 export { readModelFeedback, requiresModelCorrection, type DemoModelFeedback } from "./feedback.ts";

@@ -25,11 +25,15 @@ export function DemoRuntime({ session, children }: { session: DemoSession; child
   const model = useDemoModelConnection(session.visitorId);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const failure = model.feedback?.lastFailure;
+  const openSettingsDialog = () => {
+    setSettingsOpen(true);
+    void model.refreshStatus();
+  };
   useEffect(() => {
-    if (requiresModelCorrection(model.feedback)) setSettingsOpen(true);
+    if (requiresModelCorrection(model.feedback)) openSettingsDialog();
   }, [failure?.at, failure?.code, model.feedback?.profileVersion]);
   useEffect(() => {
-    const openSettings = () => setSettingsOpen(true);
+    const openSettings = () => openSettingsDialog();
     window.addEventListener("ai-novel:demo-model-required", openSettings);
     return () => window.removeEventListener("ai-novel:demo-model-required", openSettings);
   }, []);
@@ -43,14 +47,28 @@ export function DemoRuntime({ session, children }: { session: DemoSession; child
   }, [session.visitorId]);
 const DESKTOP_RELEASES_URL = "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest";
 
-  return <DemoContext.Provider value={session}><DemoModelContext.Provider value={{ ...model, openSettings: () => setSettingsOpen(true) }}>
+  const modelButtonLabel = model.phase === "loading"
+    ? uiI18n.t("loadingModel", {ns: "demo"})
+    : model.phase === "ready"
+      ? model.mode === "hosted" && model.hosted
+        ? uiI18n.t("hostedTopBarStatus", {
+          ns: "demo",
+          remaining: model.hosted.visitorRemainingRequests,
+          total: model.hosted.visitorDailyRequests,
+        })
+        : uiI18n.t("byokTopBarStatus", {ns: "demo"})
+      : model.hosted?.available
+        ? uiI18n.t("connectOrTrialModel", {ns: "demo"})
+        : uiI18n.t("connectModel", {ns: "demo"});
+
+  return <DemoContext.Provider value={session}><DemoModelContext.Provider value={{ ...model, openSettings: openSettingsDialog }}>
     <div className="flex h-[100dvh] flex-col overflow-hidden bg-background">
       <div className="shrink-0 border-b border-border/50 bg-muted/45 px-4 py-1.5 text-xs text-muted-foreground backdrop-blur-sm">
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
           <span><UiText namespace="demo" messageKey="spaceRetention" values={{value1: (formatDateTime(session.expiresAt))}} /></span>
           <Link className="underline underline-offset-4 hover:text-foreground" to="/novels">{uiI18n.t("readAndExport", {ns: "demo"})}</Link>
-          <Button variant={model.phase === "ready" ? "ghost" : "secondary"} size="sm" className="h-7 px-2.5 text-xs" disabled={model.phase === "loading"} onClick={() => setSettingsOpen(true)}>
-            {model.phase === "loading" ? uiI18n.t("loadingModel", {ns: "demo"}) : model.phase === "ready" ? uiI18n.t("modelSettings", {ns: "demo"}) : uiI18n.t("connectModel", {ns: "demo"})}
+          <Button variant={model.phase === "ready" ? "ghost" : "secondary"} size="sm" className="h-7 px-2.5 text-xs" disabled={model.phase === "loading"} onClick={openSettingsDialog}>
+            {modelButtonLabel}
           </Button>
           {model.notice || failure ? (
             <span role={failure ? "alert" : "status"} className={failure ? "text-destructive" : "text-foreground/80"}>
