@@ -47,11 +47,16 @@
 
 ## 最新更新
 
-### 2026-12-10
+### 2026-12-11
 
 #### 优化
 
-- beta 的 V2 长篇默认使用新正文流程。新开的自动写作批次和手动写章、修章、重新审校都支持逐章保存与恢复。已启动的批次沿用各自的正文流程。
+- 长篇自动写作与手动写章、修章统一使用主线正文流程（保留截断续写、省用量预设、仿写专名与时间线合并抽取），并在写入正文前校验章节版本，避免生成期间覆盖并发编辑的正文。
+- 自动批次中断恢复时可复用同章已完成的初稿与首次验收结果，减少重复调用，同时在正文、规划或模型变更时自动重新评估。
+
+#### 修复
+
+- 生成或修文期间作者改过正文时，系统保留作者最新内容并让章节回到待审校，不再一直停留在生成中，也不会自动重跑覆盖这次修改。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
@@ -366,14 +371,6 @@ pnpm dev
 ```
 
 前端默认为 `http://localhost:5173`，服务端为 `http://localhost:3000`。首次开发启动会准备 Prisma Client 与数据库结构，通常无需先手动执行数据库命令；如需连接已有数据库，先核对配置并保留备份。启动后打开系统设置配置并测试模型。
-
-beta 的 V2 长篇默认使用新正文内核。使用已有配置时，在 `server/.env` 补齐所用模型的上下文窗口，然后重启服务。以下示例使用 `deepseek-flash` 的官方窗口。 [DeepSeek 模型规格](https://api-docs.deepseek.com/quick_start/pricing/)
-
-```env
-PRODUCTION_KERNEL_MODEL_WINDOWS=[{"provider":"deepseek","model":"deepseek-flash","contextWindow":1000000}]
-```
-
-使用备用模型或资料检索时，将实际使用的备用、嵌入和重排模型也加入此列表。每项使用服务商公布的准确窗口。需要用原正文流程开启新批次时，可设置 `PRODUCTION_KERNEL_V2_CHAPTERS=false`。
 
 Web 开发默认通过 Vite 的同源 `/api` 代理访问服务端，同机与局域网访问通常无需创建 `client/.env`。前后端分开部署或需要指定其他服务端时，才设置 `VITE_API_BASE_URL`。
 

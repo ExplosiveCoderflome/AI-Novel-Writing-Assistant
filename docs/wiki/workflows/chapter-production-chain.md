@@ -383,3 +383,41 @@ Writer 和 Acceptance 的篇幅来源必须一致：优先当前 chapterWriteCon
 自动模式的 `repair_contract` 使用现有两次合同生成额度中的第二次，不叠加第三次。仅最终评估发布质量事件，避免第一次已修复的提醒留作债务；剩余 repairGuidance/repairHint 随保存的 taskSheet 进入 writer、review、repair。第二次格式修订失败可保留第一份结构有效合同及指导；取消、通信、数据完整性故障和明确重规划不能被这种保留策略吞掉。
 
 开书章数区分用户明确输入与表单占位默认值；未填写时使用 AI 候选的 targetChapterCount，小说基础信息与冻结执行快照必须一致。旧草稿中的显式数字继续保留，不能通过解析自然语言中的数字猜测用户设置。
+
+## 单章可插拔流水线、纯函数决策器与版本围栏
+
+### 背景
+
+随着 V2 导演架构演进，单章正文生成既需要持续吸收省用量、截断续写、仿写专名、去 AI 复核等新能力，也需要在后期灵活挂载新路线、新步骤与独立 AI 模块。早期平行的 V2 正文生产内核（`modules/production/` + `app/director/productionKernel/`）因强制模型上下文窗口配置、冻结全量环境快照与固化 8 阶段枚举导致扩展成本过高，且未能同步主线写作优化；而主线流水线原有的单章过程函数（`chapterRuntimePipeline.ts`）又存在规则难回放、无版本围栏写入与章内崩溃重复初审等技术债。
+
+### 决策
+
+- **唯一主力正文引擎**：V2 导演架构下默认且唯一演进的长篇正文引擎为 `services/novel/runtime/` + `services/novel/production/` 主线流水线；`modules/production/` 与 `app/director/productionKernel/` 进入维护冻结状态（`PRODUCTION_KERNEL_V2_CHAPTERS` 保持默认关闭，只读保留历史批次兼容，不向双轨同步新特性）。
+- **纯函数决策器（`runtime/decision/`）**：将单章验收投影、首次修文判定、修后退化拦截、候选二选一与质量债归因抽离为零 IO 的纯函数模块，所有质量策略改动必须配离线夹具回放测试。
+- **可插拔阶段流水线（`runtime/pipeline/`）**：用声明式 `ChapterRouteProfile`（内置 `standard`、`fast_draft`、`imitation`、`manual_write`、`manual_repair`、`manual_review`）与 `ChapterStageRegistry` 驱动单章执行，支持通过 `extensions.before / after` 与 `customStages` 挂载新步骤或新模块而无需修改核心调度器。
+- **版本乐观锁围栏（`runtime/lifecycle/`）**：`ChapterLifecycleService.saveWorkingContent` 支持 `expectedContentHash / expectedUpdatedAt` 事务乐观锁；单章流水线与手动修章流写入前均携带基线正文哈希，若作者在生成/修文期间并发改稿，直接抛出 409 `ChapterContentVersionConflictError` 并保留用户最新正文。
+- **轻量 Fail-Open 章内断点缓存（`runtime/artifactSync/ChapterPipelineStageCheckpointStore.ts`）**：复用 `ChapterArtifactSyncCheckpoint` 表（零数据库迁移）缓存同一作业作用域下已生成的初稿与首次验收结果；缓存键绑定基线或当前正文哈希，正文变更自动失效，损坏或写入异常静默降级为 cache miss，绝不锁死桌面端新手的恢复流程。首次验收缓存的上下文指纹直接复用 `acceptance` 门禁的缓存身份（验收资产版本、实际渲染消息与解析后模型），部署升级或路由切换模型后不会复用旧裁决。
+
+### 当前规则
+
+- 新增单章中间步骤或实验性路线必须通过实现 `ChapterStageModule` 与配置 `ChapterRouteProfile` 接入，不得重新在 `chapterRuntimePipeline.ts` 中堆砌大段过程分支。
+- 修改单章修文门槛、候选择优或质量债归因规则时，必须更新 `runtime/decision/` 并补充 `server/tests/chapterDecisionEngine.test.js` 的离线回放夹具。
+- 手动写章、手动修章与重新审校统一复用同一套决策口径与版本围栏（`ChapterRuntimeCoordinator.runManualChapterRoute` 及 `ChapterRepairStreamRuntime` 的 `evaluateChapterAcceptance` + `expectedContentHash`）。
+- 章节独立时间线抽取（降级路径）默认收窄输入窗口为最近 12 条事件、8 个软钩子、6 个已部分承接钩子，减少长篇后期单章输入消耗。
+- 版本围栏拒绝写入时，章节状态必须回到 `pending_review`，不得停留在 `generating`；空正文重试同样携带基线哈希，避免重试写手覆盖并发人工改稿。
+- 批处理与问题治理必须把版本冲突与存储失败统一视为持久化失败（`isChapterContentPersistenceFailure`），不得作为可重试的生成错误继续自动重跑。
+
+### 失败模式
+
+- 候选稿尚未通过 `decideAfterCandidateVerification` 前提前写入 `Chapter.content`：会污染用户可见正文并导致 `expectedContentHash` 漂移。
+- 将 `acceptance_gate_unavailable` 或 `style_review_unavailable` 写入章内初审缓存：会导致恢复时持续复用失败态。`saveInitialAcceptance` 已显式拒绝缓存不可用门禁结果。
+- 把缓存解析失败当作硬错误抛出：会把优化缓存变成恢复阻断点。章内断点缓存必须保持 fail-open。
+
+### 相关模块
+
+- `server/src/services/novel/runtime/decision/`：纯函数决策器与离线回放规则。
+- `server/src/services/novel/runtime/pipeline/`：可插拔 Stage Pipeline、Route Profile 与内置五阶段。
+- `server/src/services/novel/runtime/lifecycle/ChapterLifecycleService.ts`：版本乐观锁正文保存围栏。
+- `server/src/services/novel/runtime/artifactSync/ChapterPipelineStageCheckpointStore.ts`：轻量 fail-open 章内断点缓存。
+- `server/src/services/novel/runtime/acceptance/initialAcceptanceFingerprint.ts`：初审断点缓存的同步回退指纹（生产路径优先复用验收缓存身份）。
+- `server/src/services/novel/runtime/ChapterRuntimeCoordinator.ts`：`runManualChapterRoute` 统一手动路线入口。

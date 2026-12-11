@@ -1,5 +1,6 @@
 export { buildAcceptanceCacheIdentity } from "./cacheIdentity";
 export { describeAcceptanceFailure } from "./failure";
+export { buildInitialAcceptanceContextFingerprint } from "./initialAcceptanceFingerprint";
 export { currentChapterReviewRetryBudget, createPersistedChapterReviewRetryBudget,
   createTransientChapterReviewRetryBudget, withChapterReviewRetryBudget, ReviewRetryPersistenceError,
   type ChapterReviewRetrySummary } from "./retries";

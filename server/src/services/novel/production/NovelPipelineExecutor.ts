@@ -18,7 +18,7 @@ import { ChapterRuntimeCoordinator } from "../runtime/ChapterRuntimeCoordinator"
 import { createPersistedChapterReviewRetryBudget, withChapterReviewRetryBudget, ReviewRetryPersistenceError } from "../runtime/acceptance";
 import { CHAPTER_ARTIFACT_BOUNDARY_TYPE, ChapterArtifactSyncBoundaryError } from "../runtime/artifactSync";
 import { isChapterEmptyContentError } from "../runtime/chapterEmptyContentError";
-import { ChapterContentPersistenceError } from "../runtime/lifecycle";
+import { isChapterContentPersistenceFailure } from "../runtime/lifecycle";
 import {
   logPipelineError,
   logPipelineInfo,
@@ -765,19 +765,20 @@ export class NovelPipelineExecutor {
                   throw error;
                 }
                 const message = error instanceof Error ? error.message : `第${chapter.order}章运行失败。`;
-                const canOfferGovernedRetry = !(error instanceof ChapterContentPersistenceError)
+                const persistenceFailure = isChapterContentPersistenceFailure(error);
+                const canOfferGovernedRetry = !persistenceFailure
                   && isAutopilotMode
                   && chapterRetryCountUsed < chapterRetryBudget;
                 const action = await applyGovernedIssue({
-                  issueCode: error instanceof ChapterContentPersistenceError
+                  issueCode: persistenceFailure
                     ? "runtime.persistence_failed"
                     : isChapterEmptyContentError(error)
                       ? "generation.empty_content"
                       : resolvePipelineRuntimeIssueCode(error),
-                  stage: error instanceof ChapterContentPersistenceError
+                  stage: persistenceFailure
                     ? "chapter_persistence"
                     : "chapter_generation",
-                  summary: error instanceof ChapterContentPersistenceError
+                  summary: persistenceFailure
                     ? `第${chapter.order}章正文无法确认已保存，已停止自动重试。`
                     : message,
                   evidence: error instanceof Error ? error.stack : undefined,
@@ -807,7 +808,7 @@ export class NovelPipelineExecutor {
                 const canRetry = action === "auto_retry"
                   || (
                     !issueGovernance
-                    && !(error instanceof ChapterContentPersistenceError)
+                    && !persistenceFailure
                     && isAutopilotMode
                     && chapterRetryCountUsed < chapterRetryBudget
                   );
@@ -1068,14 +1069,14 @@ export class NovelPipelineExecutor {
           ? error.issueCode
           : error instanceof ChapterArtifactSyncBoundaryError
             ? "runtime.data_integrity"
-          : error instanceof ChapterContentPersistenceError
+          : isChapterContentPersistenceFailure(error)
             ? "runtime.persistence_failed"
             : isChapterEmptyContentError(error)
               ? "generation.empty_content"
               : resolvePipelineRuntimeIssueCode(error),
         stage: error instanceof PipelineIssueFailure
           ? error.stage
-          : error instanceof ChapterContentPersistenceError
+          : isChapterContentPersistenceFailure(error)
             ? "chapter_persistence"
             : "chapter_execution",
         summary: message,

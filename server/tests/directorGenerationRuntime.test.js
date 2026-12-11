@@ -32,7 +32,7 @@ test('the pipeline adapter exposes a saved preview only after the save succeeds,
   const unsubscribe=chapterGenerationFeed.subscribe('n',value=>frames.push(value));
   let committed=false;
   const adapter = new ChapterPipelineRuntimeAdapter({streamOrchestrator:{prepareRuntimeChapter:async()=>({request:{},assembled}),
-    markChapterStatus:async()=>{},generateDraftFromWriter:async input=>{
+    markChapterStatus:async()=>{},isChapterContentVersionConflict:()=>false,generateDraftFromWriter:async input=>{
       input.onDraftProgress('草稿','writing'); return {content:'草稿'};
     }},contentFinalizationService:{commitFinalizedChapterContent:async()=>{committed=true;}}});
   try {

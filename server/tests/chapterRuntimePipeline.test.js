@@ -8,6 +8,11 @@ const {
 const {
   ChapterEmptyContentError,
 } = require("../dist/services/novel/runtime/chapterEmptyContentError.js");
+const {
+  hashChapterContent,
+} = require("../dist/services/novel/runtime/lifecycle");
+
+const EMPTY_CONTENT_HASH = hashChapterContent("");
 
 function createTextStreamLLM(content) {
   return {
@@ -203,6 +208,7 @@ test("runPipelineChapterWithRuntime skips review and repair when autoReview is d
       scheduleBackgroundSync: false,
       artifactSyncMode: "adaptive",
       syncArtifacts: false,
+      expectedContentHash: EMPTY_CONTENT_HASH,
     },
   }]);
   assert.equal(finalSyncs.length, 1);
@@ -574,6 +580,7 @@ test("runPipelineChapterWithRuntime keeps the draft when a light patch cannot be
         scheduleBackgroundSync: false,
         artifactSyncMode: "adaptive",
         syncArtifacts: false,
+        expectedContentHash: EMPTY_CONTENT_HASH,
       },
     }]);
   } finally {
@@ -1375,6 +1382,7 @@ test("runPipelineChapterWithRuntime clamps maxRetries to a single repair pass", 
         scheduleBackgroundSync: false,
         artifactSyncMode: "adaptive",
         syncArtifacts: false,
+        expectedContentHash: EMPTY_CONTENT_HASH,
       },
     }]);
     assert.equal(result.repairSelection.selected, "original");

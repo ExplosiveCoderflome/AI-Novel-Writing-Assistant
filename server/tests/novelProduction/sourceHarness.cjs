@@ -51,29 +51,55 @@ function createPipelineHarness({
   const selectionModule = loadRuntimeSource("selection/ChapterRepairCandidateSelection.ts", {
     "node:crypto": { createHash: require("node:crypto").createHash },
   });
-  const { runPipelineChapterWithRuntime } = loadRuntimeSource("chapterRuntimePipeline.ts", {
-    "./acceptance": { currentChapterReviewRetryBudget: () => reviewRetrySummary ? { loadSummary: async () => ({ ...reviewRetrySummary }) } : undefined },
-    "../../styleEngine/styleGenerationSanitizer": { detectForbiddenStyleEntities: () => [] },
-    "./chapterEmptyContentError": { assertChapterContentNotEmpty: (value) => value, isChapterEmptyContentError: () => false },
-    "./repair/chapterRepairRuntime": {
+  const repairEligibilityModule = loadRuntimeSource("repair/ChapterRepairEligibility.ts", {
+    "@ai-novel/shared/types/creativeCarryoverContract": require("@ai-novel/shared/types/creativeCarryoverContract"),
+  });
+  const proseQualityModule = loadRuntimeSource("proseQuality/ProseQualityDetector.ts", {});
+  const decisionModule = loadRuntimeSource("decision/chapterDecisionEngine.ts", {
+    "../../director/reference/AdaptationProperNounCheck": require("../../dist/services/novel/director/reference/AdaptationProperNounCheck.js"),
+    "../../../styleEngine/styleGenerationSanitizer": { detectForbiddenStyleEntities: () => [] },
+    "../proseQuality": proseQualityModule,
+    "../repair/ChapterRepairEligibility": repairEligibilityModule,
+    "../selection/ChapterRepairCandidateSelection": selectionModule,
+  });
+  const artifactSyncResultModule = {
+    ChapterArtifactSyncBoundaryError: class extends Error {
+      constructor(result) { super(result.reason); this.result = result; }
+    },
+  };
+  const routeProfilesModule = loadRuntimeSource("pipeline/routeProfiles.ts", {});
+  const stageRegistryModule = loadRuntimeSource("pipeline/stageRegistry.ts", {});
+  const builtinStagesModule = loadRuntimeSource("pipeline/builtinStages.ts", {
+    "node:crypto": { createHash: require("node:crypto").createHash },
+    "../decision": decisionModule,
+    "../acceptance": {
+      currentChapterReviewRetryBudget: () => reviewRetrySummary ? { loadSummary: async () => ({ ...reviewRetrySummary }) } : undefined,
+      buildInitialAcceptanceContextFingerprint: () => "harness-initial-acceptance-fingerprint",
+    },
+    "../artifactSync/ChapterArtifactSyncResult": artifactSyncResultModule,
+    "../chapterEmptyContentError": { assertChapterContentNotEmpty: (value) => value, isChapterEmptyContentError: () => false },
+    "../../chapterPatchRepairService": { ChapterPatchRepairFailedError: class extends Error {} },
+    "../repair/chapterRepairRuntime": {
       runChapterRepairText: async () => {
         events.push("repair");
         if (repairError) throw repairError;
         return { content: repairContent, ...repairMetadata };
       },
     },
-    "../chapterPatchRepairService": { ChapterPatchRepairFailedError: class extends Error {} },
-    "../director/reference/AdaptationProperNounCheck": require("../../dist/services/novel/director/reference/AdaptationProperNounCheck.js"),
-    "./selection/ChapterRepairCandidateSelection": selectionModule,
-    "./repair/ChapterRepairEligibility": loadRuntimeSource("repair/ChapterRepairEligibility.ts", {
-      "@ai-novel/shared/types/creativeCarryoverContract": require("@ai-novel/shared/types/creativeCarryoverContract"),
-    }),
-    "./proseQuality": loadRuntimeSource("proseQuality/ProseQualityDetector.ts", {}),
-    "./artifactSync/ChapterArtifactSyncResult": {
-      ChapterArtifactSyncBoundaryError: class extends Error {
-        constructor(result) { super(result.reason); this.result = result; }
-      },
+  });
+  const stageRunnerModule = loadRuntimeSource("pipeline/stageRunner.ts", {
+    "./builtinStages": builtinStagesModule,
+    "./routeProfiles": routeProfilesModule,
+    "./stageRegistry": stageRegistryModule,
+  });
+  const { runPipelineChapterWithRuntime } = loadRuntimeSource("chapterRuntimePipeline.ts", {
+    "./pipeline": {
+      ...routeProfilesModule,
+      ...stageRegistryModule,
+      ...builtinStagesModule,
+      ...stageRunnerModule,
     },
+    "./artifactSync/ChapterArtifactSyncResult": artifactSyncResultModule,
   });
   const deps = {
     loadFinalizedChapterResult: async () => finalizedResult && { content: persisted, result: finalizedResult },

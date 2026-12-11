@@ -9,14 +9,12 @@ async function invoke(f,scenario,replay){
  assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
  return JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1));
 }
-test('production composition defaults to the native kernel with actual planning, prompts, assessment and consumers',async t=>{
+test('real production composition enters the native kernel with actual planning, prompts, assessment and consumers',async t=>{
  const f=await setup(t),databases=await f.db.$queryRawUnsafe('PRAGMA database_list');
  const file=databases.find(row=>row.name==='main').file;
- const env={...process.env,DATABASE_URL:`file:${file}`,NODE_ENV:'test',RAG_ENABLED:'false',
-  PRODUCTION_KERNEL_MODEL_WINDOWS:JSON.stringify([{provider:'openai',model:'fixture-model',contextWindow:1000000}])};
- delete env.PRODUCTION_KERNEL_V2_CHAPTERS;
  const child=spawnSync(process.execPath,[path.join(__dirname,'batch/nativeEntryProcess.cjs')],{encoding:'utf8',timeout:55000,maxBuffer:2000000,
-  env});
+  env:{...process.env,DATABASE_URL:`file:${file}`,NODE_ENV:'test',RAG_ENABLED:'false',PRODUCTION_KERNEL_V2_CHAPTERS:'true',
+   PRODUCTION_KERNEL_MODEL_WINDOWS:JSON.stringify([{provider:'openai',model:'fixture-model',contextWindow:1000000}])}});
  assert.equal(child.status,0,child.stdout+'\n'+child.stderr);
  const data=JSON.parse(child.stdout.trim().split(/\r?\n/).at(-1));
  assert.equal(data.result.stopSignal,undefined,JSON.stringify(data.result));assert.ok(data.result.artifact);

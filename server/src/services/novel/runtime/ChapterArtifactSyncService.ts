@@ -33,6 +33,8 @@ export interface ChapterArtifactSyncOptions {
   model?: string;
   temperature?: number;
   contentProvenance?: ContentProvenance;
+  expectedContentHash?: string | null;
+  expectedUpdatedAt?: Date | string | null;
 }
 
 export class ChapterArtifactSyncService {
@@ -52,6 +54,8 @@ export class ChapterArtifactSyncService {
       chapterId,
       content,
       generationState,
+      ...(options.expectedContentHash !== undefined ? { expectedContentHash: options.expectedContentHash } : {}),
+      ...(options.expectedUpdatedAt !== undefined ? { expectedUpdatedAt: options.expectedUpdatedAt } : {}),
     });
     if (options.syncArtifacts === false) {
       return;

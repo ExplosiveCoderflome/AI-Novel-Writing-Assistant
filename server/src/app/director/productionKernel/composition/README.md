@@ -1,6 +1,6 @@
 # V2 长篇原生装配
 
-`productionComposition` 的 chapter_batch 经持久实现绑定进入本目录。beta 默认启用，旧作业保持 legacy，已绑定的新作业按原实现恢复。不创建替代的 GenerationJob。
+`productionComposition` 的 chapter_batch 经持久实现绑定进入本目录。开关默认关闭；旧作业保持 legacy，已绑定的新作业不随开关改变实现。不创建替代的 GenerationJob。
 
 runtime 捕获当前 worker、运行契约、完整问题策略与模型配置。每个原生 Chat 请求核对书归属、租约、当前单章版本/领取、完整正文和冻结模型配置；实际用量由独立物理账本记账。正式正文与审校终态通过内核事务生命周期入口发布。
 

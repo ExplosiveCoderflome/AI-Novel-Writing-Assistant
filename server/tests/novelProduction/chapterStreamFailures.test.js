@@ -50,7 +50,10 @@ async function runScenario(mode) {
     }},
     './runtime/chapterEmptyContentError': {
       assertChapterContentNotEmpty(content) {
-        if (!content || !content.trim()) throw Object.assign(new Error('empty chapter'), {code: 'CHAPTER_EMPTY_CONTENT'});
+        if (!content || !content.trim()) throw Object.assign(new Error('empty chapter'), {
+          code: 'CHAPTER_EMPTY_CONTENT',
+          details: {trimmedLength: 0, rawLength: 0, source: 'test'},
+        });
         return content;
       },
     },
@@ -63,6 +66,12 @@ async function runScenario(mode) {
     saveDraftAndArtifacts: async () => { saved += 1; },
     logInfo: () => {}, logWarn: () => {},
   });
+  const writerHashes = [];
+  const createChapterStream = graph.createChapterStream.bind(graph);
+  graph.createChapterStream = async input => {
+    writerHashes.push(input.options?.expectedContentHash);
+    return createChapterStream(input);
+  };
   const assembled = {
     novel: {title: 'Fixture'},
     chapter: {id: 'chapter-1', order: 1, title: 'Chapter'},
@@ -75,9 +84,16 @@ async function runScenario(mode) {
   const {ChapterStreamGenerationOrchestrator} = loadRuntimeSource('ChapterStreamGenerationOrchestrator.ts', {
     '../../../llm/streaming': {},
     '../novelP0Utils': {toText: value => typeof value === 'string' ? value : ''},
+    './lifecycle': {
+      ChapterContentVersionConflictError: class extends Error {},
+      hashChapterContent: value => 'hash:' + (value ?? ''),
+    },
     './chapterEmptyContentError': {
       assertChapterContentNotEmpty(content) {
-        if (!content || !content.trim()) throw Object.assign(new Error('empty chapter'), {code: 'CHAPTER_EMPTY_CONTENT'});
+        if (!content || !content.trim()) throw Object.assign(new Error('empty chapter'), {
+          code: 'CHAPTER_EMPTY_CONTENT',
+          details: {trimmedLength: 0, rawLength: 0, source: 'test'},
+        });
         return content;
       },
       isChapterEmptyContentError: error => error && error.code === 'CHAPTER_EMPTY_CONTENT',
@@ -116,7 +132,59 @@ async function runScenario(mode) {
   assert.equal(finalized, 0, mode + ' must not finalize a false success');
   assert.equal(saved, 0, mode + ' must not save partial or empty text');
   assert.equal(status.at(-1), 'pending_generation', mode + ' must be recoverable');
+  if (mode === 'empty') {
+    assert.equal(writerHashes.length, 2, 'empty content must trigger exactly one writer retry');
+    assert.equal(writerHashes[1], 'hash:', 'the retried writer must keep the baseline version fence');
+  }
   return errorMessage;
+}
+
+async function runConflictScenario() {
+  const status = [];
+  let finalized = 0;
+  class ConflictError extends Error {
+    constructor() {
+      super('concurrent author edit');
+      this.name = 'ChapterContentVersionConflictError';
+    }
+  }
+  const {ChapterStreamGenerationOrchestrator} = loadRuntimeSource('ChapterStreamGenerationOrchestrator.ts', {
+    '../../../llm/streaming': {},
+    '../novelP0Utils': {toText: value => typeof value === 'string' ? value : ''},
+    './lifecycle': {
+      ChapterContentVersionConflictError: ConflictError,
+      hashChapterContent: value => 'hash:' + (value ?? ''),
+    },
+    './chapterEmptyContentError': {
+      assertChapterContentNotEmpty: content => content,
+      isChapterEmptyContentError: () => false,
+    },
+  });
+  const orchestrator = new ChapterStreamGenerationOrchestrator({
+    assembler: {assemble: async () => ({
+      novel: {title: 'Fixture'},
+      chapter: {id: 'chapter-1', order: 1, title: 'Chapter', content: '作者刚保存的正文'},
+      contextPackage: {},
+    })},
+    preparationService: {prepare: async () => {}},
+    chapterWritingGraph: {createChapterStream: async () => ({
+      stream: (async function* () { yield {content: 'generated'}; })(),
+      onDone: async () => { throw new ConflictError(); },
+    })},
+    readinessService: {assertReady: () => {}},
+    contentFinalizationService: {
+      markChapterStatus: async (_id, value) => status.push(value),
+      finalizeChapterContent: async () => { finalized += 1; throw new Error('must not finalize'); },
+    },
+    agentRuntime: {createChapterGenRun: async () => 'run-1'},
+    validateRequest: input => input,
+    ensureNovelCharacters: async () => {},
+  });
+
+  const result = await orchestrator.createChapterStream('novel-1', 'chapter-1', {});
+  await assert.rejects(() => result.onDone('generated', {writeFrame: () => {}}), /concurrent author edit/);
+  assert.equal(finalized, 0, 'a rejected save must not finalize the chapter');
+  assert.equal(status.at(-1), 'pending_review', 'the preserved author text must return to review');
 }
 
 async function runTruncatedDiagnosticsScenario(resolvedModel) {
@@ -184,6 +252,7 @@ async function runTruncatedDiagnosticsScenario(resolvedModel) {
 
 (async () => {
   for (const mode of ['empty', 'truncated', 'error']) await runScenario(mode);
+  await runConflictScenario();
   const routeCase = await runTruncatedDiagnosticsScenario({
     provider: 'deepseek',
     model: 'deepseek-chat',

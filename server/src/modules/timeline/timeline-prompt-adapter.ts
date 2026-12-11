@@ -30,9 +30,9 @@ function hookLabel(hook: TimelineContextHook): string {
 
 export class TimelinePromptAdapter {
   toPromptBlock(context: TimelineContextForChapter, options: TimelinePromptBlockOptions = {}): string {
-    const maxPreviousEvents = options.maxPreviousEvents ?? 40;
-    const maxSoftHooks = options.maxSoftHooks ?? 20;
-    const maxAddressedHooks = options.maxAddressedHooks ?? 12;
+    const maxPreviousEvents = options.maxPreviousEvents ?? 12;
+    const maxSoftHooks = options.maxSoftHooks ?? 8;
+    const maxAddressedHooks = options.maxAddressedHooks ?? 6;
     const previousEvents = context.previousEvents.slice(-maxPreviousEvents);
     const blockingHooks = context.blockingHooks?.length
       ? context.blockingHooks

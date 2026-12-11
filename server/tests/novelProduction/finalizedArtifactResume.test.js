@@ -7,16 +7,12 @@ test('V2 adapter resumes finalized assets before context assembly, generation or
   const result = {reviewExecuted: true, pass: true, score: {overall: 90}, issues: [], runtimePackage: null, retryCountUsed: 1};
   const store = {load: async (...args) => {events.push(['load', ...args]); return {content: 'final repaired draft', result};}, save: async () => {throw Error('cannot save another finalization');}};
   const runtime = loadRuntimeSource('chapterRuntimePipeline.ts', {
-    './acceptance': { currentChapterReviewRetryBudget: () => undefined },
-    '../../styleEngine/styleGenerationSanitizer': {}, './chapterEmptyContentError': {},
-    './repair/chapterRepairRuntime': {}, './repair/ChapterRepairEligibility': {}, './proseQuality': {},
-    '../chapterPatchRepairService': {}, './selection/ChapterRepairCandidateSelection': {},
-    '../director/reference/AdaptationProperNounCheck': {},
+    './pipeline': {},
     './artifactSync/ChapterArtifactSyncResult': {ChapterArtifactSyncBoundaryError: class extends Error {}},
   });
   const {ChapterPipelineRuntimeAdapter} = loadRuntimeSource('ChapterPipelineRuntimeAdapter.ts', {
     './ChapterArtifactSyncService': {}, './chapterRuntimePipeline': runtime, './chapterEmptyContentError': {},
-    './artifactSync': {ChapterPipelineFinalizationStore: class {}},
+    './artifactSync': {ChapterPipelineFinalizationStore: class {}, ChapterPipelineStageCheckpointStore: class {}},
     '../production/observation': {chapterGenerationFeed: {}},
   });
   const adapter = new ChapterPipelineRuntimeAdapter({

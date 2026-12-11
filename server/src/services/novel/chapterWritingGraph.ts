@@ -60,6 +60,8 @@ export interface ChapterGraphLLMOptions {
 export interface ChapterGraphGenerateOptions extends ChapterGraphLLMOptions {
   previousChaptersSummary?: string[];
   deferArtifactBackgroundSync?: boolean;
+  /** Optional SHA-256 of baseline chapter content to fence concurrent edits during draft generation. */
+  expectedContentHash?: string | null;
 }
 
 interface ChapterRef {
@@ -86,7 +88,11 @@ interface ChapterGraphDeps {
     chapterId: string,
     content: string,
     generationState: "drafted" | "repaired",
-    options?: { scheduleBackgroundSync?: boolean; syncArtifacts?: boolean },
+    options?: {
+      scheduleBackgroundSync?: boolean;
+      syncArtifacts?: boolean;
+      expectedContentHash?: string | null;
+    },
   ) => Promise<void>;
   logInfo: (message: string, meta?: Record<string, unknown>) => void;
   logWarn: (message: string, meta?: Record<string, unknown>) => void;
@@ -542,6 +548,9 @@ export class ChapterWritingGraph {
           {
             scheduleBackgroundSync: !input.options.deferArtifactBackgroundSync,
             syncArtifacts: false,
+            ...(input.options.expectedContentHash !== undefined
+              ? { expectedContentHash: input.options.expectedContentHash }
+              : {}),
           },
         );
         return {
