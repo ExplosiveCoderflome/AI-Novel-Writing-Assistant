@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   NON_PATCHABLE_REVIEW_ISSUE_CODES,
   buildQualityDebtAttribution,
@@ -26,6 +27,10 @@ import type { ChapterPipelineState, ChapterStageModule } from "./types";
 const DIRECTOR_CHAPTER_PREFLIGHT_RESERVE_TOKENS = 16_000;
 const EMPTY_CONTENT_GENERATION_RETRY_LIMIT = 0;
 
+function hashStageContent(content: string | null | undefined): string {
+  return createHash("sha256").update(content ?? "").digest("hex");
+}
+
 export function createBuiltinChapterStages(): ChapterStageModule[] {
   return [
     prepareStage,
@@ -47,6 +52,7 @@ const prepareStage: ChapterStageModule = {
     state.request = request;
     state.assembled = assembled;
     state.content = assembled.chapter.content?.trim() ? assembled.chapter.content : "";
+    state.expectedContentHash = hashStageContent(assembled.chapter.content);
   },
 };
 
@@ -74,8 +80,10 @@ const draftStage: ChapterStageModule = {
         scheduleBackgroundSync: false,
         artifactSyncMode: state.resolvedOptions.artifactSyncMode,
         syncArtifacts: false,
+        expectedContentHash: state.expectedContentHash,
       });
     }
+    state.expectedContentHash = hashStageContent(state.content);
   },
 };
 
@@ -207,7 +215,9 @@ const reviewAndRepairStage: ChapterStageModule = {
             scheduleBackgroundSync: false,
             artifactSyncMode,
             syncArtifacts: false,
+            expectedContentHash: state.expectedContentHash,
           });
+          state.expectedContentHash = hashStageContent(state.content);
         } else {
           state.content = state.originalEvaluation.summary.content;
           state.latestResult = state.originalEvaluation.result;

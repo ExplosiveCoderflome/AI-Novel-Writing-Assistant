@@ -136,7 +136,13 @@ export interface RunPipelineChapterDeps {
     chapterId: string,
     content: string,
     generationState: "drafted" | "repaired",
-    options?: { scheduleBackgroundSync?: boolean; artifactSyncMode?: PipelineRuntimeInput["artifactSyncMode"]; syncArtifacts?: boolean },
+    options?: {
+      scheduleBackgroundSync?: boolean;
+      artifactSyncMode?: PipelineRuntimeInput["artifactSyncMode"];
+      syncArtifacts?: boolean;
+      expectedContentHash?: string | null;
+      expectedUpdatedAt?: Date | string | null;
+    },
   ) => Promise<void>;
   syncFinalChapterArtifacts: (
     novelId: string,

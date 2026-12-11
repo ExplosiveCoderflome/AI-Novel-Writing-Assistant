@@ -51,6 +51,7 @@ const integrationTests = new Set([
   "shortStoryRevisionRecovery.test.js",
   "shortStoryStructuredDiagnostics.test.js",
   "manualChapterSaveSqlite.test.js",
+  "chapterCommitFenceSqlite.test.js",
   "chapterAuthorProvenanceSqlite.test.js",
   "humanStyleFeedbackSqlite.test.js",
   "directorTaskFactInspection.test.js",

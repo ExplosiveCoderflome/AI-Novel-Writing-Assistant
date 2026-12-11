@@ -89,6 +89,8 @@ export interface ChapterPipelineState {
   request?: ChapterRuntimeRequestInput;
   assembled?: AssembledRuntimeChapter;
   content: string;
+  /** SHA-256 of the last verified persisted chapter content for optimistic-lock saves. */
+  expectedContentHash: string;
   retryCountUsed: number;
   latestResult: FinalizedRuntimeResult | null;
   latestIssues: ReviewIssue[];

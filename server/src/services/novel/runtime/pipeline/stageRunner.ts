@@ -86,6 +86,7 @@ export async function runChapterStagePipeline(
     requestInput: effectiveRequestInput,
     hooks,
     content: "",
+    expectedContentHash: "",
     retryCountUsed: 0,
     latestResult: null,
     latestIssues: [],

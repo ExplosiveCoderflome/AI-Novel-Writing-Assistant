@@ -70,6 +70,7 @@ function createPipelineHarness({
   const routeProfilesModule = loadRuntimeSource("pipeline/routeProfiles.ts", {});
   const stageRegistryModule = loadRuntimeSource("pipeline/stageRegistry.ts", {});
   const builtinStagesModule = loadRuntimeSource("pipeline/builtinStages.ts", {
+    "node:crypto": { createHash: require("node:crypto").createHash },
     "../decision": decisionModule,
     "../acceptance": { currentChapterReviewRetryBudget: () => reviewRetrySummary ? { loadSummary: async () => ({ ...reviewRetrySummary }) } : undefined },
     "../artifactSync/ChapterArtifactSyncResult": artifactSyncResultModule,

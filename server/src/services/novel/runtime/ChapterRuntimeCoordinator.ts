@@ -154,6 +154,22 @@ export class ChapterRuntimeCoordinator {
     return this.pipelineAdapter.runPipelineChapter(novelId, chapterId, options, hooks);
   }
 
+  /** Unified manual entry reusing the same pluggable Stage Pipeline, decision engine, and commit version fence. */
+  async runManualChapterRoute(
+    novelId: string,
+    chapterId: string,
+    operation: "manual_write" | "manual_repair" | "manual_review",
+    options: Omit<PipelineRuntimeInput, "routeId"> = {},
+    hooks: PipelineRuntimeHooks = {},
+  ): Promise<PipelineRuntimeResult> {
+    return this.pipelineAdapter.runPipelineChapter(
+      novelId,
+      chapterId,
+      { ...options, routeId: operation },
+      hooks,
+    );
+  }
+
   private getAgentRuntime(agentRuntime?: ChapterRuntimeAgentPort): ChapterRuntimeAgentPort {
     return agentRuntime ?? defaultChapterRuntimeAgent;
   }
