@@ -2,9 +2,12 @@
 
 访客点击“开始体验”后，会得到一个由浏览器 Cookie 标识的写作空间。每个空间有自己的 SQLite、文件目录和按需启动的 API 子进程。访客可以保存、阅读和导出作品。清除 Cookie、换浏览器或会话过期都会影响再次访问，请在到期前导出需要保留的内容。
 
-进入空间后，在「模型设置」填写自己的 API Key、公开 HTTPS 的 OpenAI 兼容地址、模型名和上下文窗口。Key 只放在当前浏览器标签页的 sessionStorage（存储不可用时仅放页面内存），不写服务器数据库、配置、日志或子进程环境。关闭该标签页后需要重新填写；更换体验空间不会沿用其他空间的 Key。
+进入空间后，在「模型设置」可按部署配置选择两种方式使用 AI：
 
-每次模型调用都由对应浏览器为该次请求单独提供 Key，网关只在实际转发期间临时使用。网关不维护访客 Key 缓存，也不使用平台 Key 兜底。异步创作时保持标签页打开；没有浏览器提供 Key 时不会发送付费请求，重新配置后从作品页检查并继续任务。
+- **内置免费体验模型（可选）**：当维护者通过 `DEMO_HOSTED_PROVIDERS_JSON` 配置了体验模型池时，访客无需填写密钥即可一键体验故事策划与章节试写。内置通道按北京时间自然日独立计量单访客、同网络、分时段与单源额度，且支持多源自动切换；额度用完或暂停时，可随时切换为自己的 API Key 或下载桌面版。
+- **使用自己的 API Key**：填写公开 HTTPS 的 OpenAI 兼容地址、模型名和上下文窗口（内置 DeepSeek、ModelScope 魔搭、OpenAI、OpenRouter、SiliconFlow 等预设）。Key 只放在当前浏览器标签页的 sessionStorage（存储不可用时仅放页面内存），不写服务器数据库、配置、日志或子进程环境。关闭该标签页后需要重新填写；更换体验空间不会沿用其他空间的 Key。
+
+自备 Key 模式下，每次模型调用都由对应浏览器为该次请求单独提供 Key，网关只在实际转发期间临时使用；网关不维护访客 Key 缓存，也不在未授权时私自回退到平台密钥。异步创作时保持标签页打开；没有浏览器提供 Key 时不会发送付费请求，重新配置后从作品页检查并继续任务。
 
 无需填写 Key 也可在空间保留期内回访书架、阅读和下载已保存正文。书架「导出作品」中的「下载已保存正文」提供不调用 AI 的 TXT 备份；正式全书导出仍按完稿检查要求确认。模型连接错误时可修改设置后回到原创作任务重试，灵感和已保存成果保留。书架上的首书向导会根据长篇或短篇实际进度推荐下一步。
 
@@ -29,12 +32,15 @@ pnpm build:demo
 | `DEMO_COOKIE_SECURE` | 本机 loopback 默认 HTTP，其他监听地址默认使用 Secure Cookie；本机容器 HTTP 调试可显式设为 `false` |
 | `DEMO_PUBLIC_ORIGIN` | 公网 HTTPS 来源，例如 `https://demo.example.com`，固定同源校验并启用 Secure Cookie 与 HSTS |
 | `DEMO_TRUSTED_PROXY_IP` | 可选的单个反代对端 IP，只有该对端提供的 `X-Real-IP` 会用于网络限额 |
+| `DEMO_HOSTED_PROVIDERS_JSON` | 可选的内置体验模型池 JSON 数组，每项包含 `id`、`label`、`baseURL`（公网 HTTPS）、`model`、`contextWindow`、`apiKey`、`dailyRequestLimit`、`dailyTokenLimit`、`priority`（数字越小优先级越高）；支持后续追加多个模型源自动容灾切换 |
+| `DEMO_HOSTED_TRIAL_ENABLED` | 内置体验通道默认开关（默认 `true`），可在 `/demo-admin` 实时暂停或恢复 |
+| `DEMO_TURNSTILE_SITE_KEY`、`DEMO_TURNSTILE_SECRET_KEY` | 可选的 Cloudflare Turnstile 密钥对；两项同时配置时，访客首次启用内置体验模型前完成一次会话验证，不影响示例阅读与自备 API Key |
 
 ```sh
 pnpm start:demo
 ```
 
-打开 [本地体验页](http://127.0.0.1:3100)。维护者通过同源的 `/demo-admin` 输入管理凭据修改容量与调用限额。策略保存在控制库，重启后继续生效。访客会话、管理凭据和子进程内部凭据各有独立用途。普通服务的 `server/.env` 不作为 Demo 网关配置来源。
+打开 [本地体验页](http://127.0.0.1:3100)。维护者通过同源的 `/demo-admin` 输入管理凭据修改容量、自备通道与内置体验通道限额，也可查看体验模型池当日用量与冷却状态、一键暂停/开启内置通道或重置模型冷却。策略保存在控制库，重启后继续生效。访客会话、管理凭据和子进程内部凭据各有独立用途。普通服务的 `server/.env` 不作为 Demo 网关配置来源。
 
 历史部署中的 `DEMO_MODEL_API_KEY`、`DEMO_MODEL_BASE_URL`、`DEMO_MODEL`、`DEMO_MODEL_CONTEXT_WINDOW` 不作为访客模型来源，也不会读取主项目数据库的模型凭据。网关重启后非秘密模型元数据也需由浏览器重新登记；已有标签页可从自己的会话存储完成登记，不会把 Key 放入登记请求。
 

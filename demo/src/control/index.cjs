@@ -65,7 +65,7 @@ async function readPolicy(req) {
   catch { throw new GatewayError(400, "DEMO_INVALID_POLICY", "设置内容格式无效。"); }
 }
 
-function createGateway({ config, registry, manager, modelHandler, modelBrowserHandler }) {
+function createGateway({ config, registry, manager, modelHandler, modelBrowserHandler, hostedAdmin }) {
   const limits = new RequestLimits(config);
   const modelLimits = new RequestLimits(config);
   const adminFailures = new Map();
@@ -153,7 +153,7 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
       throw new GatewayError(403, "DEMO_ORIGIN_REQUIRED", "请从本体验站点打开操作页面。");
     }
     if (resource === "/api/health" && read) { writeJson(req, res, 200, { success: true, demo: true }); return; }
-    if (resource === "/api/demo/admin/policy") {
+    if (resource === "/api/demo/admin/policy" || resource === "/api/demo/admin/hosted/reset-cooldown") {
       const network = visitorNetwork(req, config);
       checkAdminRate(network);
       const presented = /^Bearer (.+)$/i.exec(req.headers.authorization ?? "")?.[1];
@@ -162,6 +162,14 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
         throw new GatewayError(403, "DEMO_ADMIN_REQUIRED", "需要有效的管理凭据。");
       }
       adminFailures.delete(network);
+      if (resource === "/api/demo/admin/hosted/reset-cooldown") {
+        if (req.method !== "POST") throw new GatewayError(405, "METHOD_NOT_ALLOWED", "此操作不支持。");
+        const body = await readPolicy(req).catch(() => ({}));
+        const providerId = typeof body?.providerId === "string" && body.providerId.trim() ? body.providerId.trim() : undefined;
+        hostedAdmin?.resetCooldown(providerId);
+        writeJson(req, res, 200, { hosted: hostedAdmin?.summary() ?? null });
+        return;
+      }
       if (!read && req.method !== "PUT") throw new GatewayError(405, "METHOD_NOT_ALLOWED", "此操作不支持。");
       let policy = registry.getPolicy();
       if (!read) {
@@ -169,7 +177,7 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
         if (!validatePatch(patch)) throw new GatewayError(400, "DEMO_INVALID_POLICY", "请检查限额名称及数值范围。");
         policy = manager.updatePolicy ? await manager.updatePolicy(patch) : registry.setPolicy(patch);
       }
-      writeJson(req, res, 200, {policy});
+      writeJson(req, res, 200, { policy, ...(hostedAdmin ? { hosted: hostedAdmin.summary() } : {}) });
       return;
     }
     let visitor = registry.lookup(readCookie(req, authCookie));
@@ -248,9 +256,9 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
   return server;
 }
 
-async function startGateway(config, { registry: supplied, manager, modelHandler, modelBrowserHandler } = {}) {
+async function startGateway(config, { registry: supplied, manager, modelHandler, modelBrowserHandler, hostedAdmin } = {}) {
   const registry = supplied ?? new Registry(config);
-  const server = createGateway({ config, registry, manager, modelHandler, modelBrowserHandler });
+  const server = createGateway({ config, registry, manager, modelHandler, modelBrowserHandler, hostedAdmin });
   try {
     await new Promise((resolve, reject) => {
       server.once("error", reject);

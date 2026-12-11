@@ -19,7 +19,7 @@ export const defaultDemoModel: DemoModelProfile = {
 };
 
 export interface DemoModelPreset {
-  id: "deepseek" | "openai" | "openrouter" | "siliconflow" | "custom";
+  id: "deepseek" | "modelscope" | "openai" | "openrouter" | "siliconflow" | "custom";
   label: string;
   profile: DemoModelProfile;
 }
@@ -29,6 +29,15 @@ export const DEMO_MODEL_PRESETS: readonly DemoModelPreset[] = [
     id: "deepseek",
     label: "DeepSeek",
     profile: { ...defaultDemoModel },
+  },
+  {
+    id: "modelscope",
+    label: "ModelScope (魔搭)",
+    profile: {
+      baseURL: "https://api-inference.modelscope.cn/v1",
+      model: "Qwen/Qwen2.5-72B-Instruct",
+      contextWindow: 128_000,
+    },
   },
   {
     id: "openai",

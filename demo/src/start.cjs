@@ -16,7 +16,8 @@ async function startDemo(config = loadConfig(), {modelNetwork} = {}) {
   const manager=new SandboxManager({config,registry});
   config.assertModelStorage=visitor=>manager.assertStorage(visitor);
   config.beforeModelChange=(...args)=>manager.beforeModelChange(...args);
-  const server=createGateway({config,registry,manager,modelHandler:models.handler,modelBrowserHandler:models.browserHandler});
+  const server=createGateway({config,registry,manager,modelHandler:models.handler,modelBrowserHandler:models.browserHandler,
+    hostedAdmin:{summary:models.hostedAdminSummary,resetCooldown:models.resetHostedCooldown}});
   try {
     await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.port,config.host,resolve);});
   } catch(error) {await manager.close();await models.close();registry.close();throw error;}

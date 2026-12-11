@@ -6,25 +6,48 @@
 <title>体验容量管理</title>
 <style>
   :root {font-family:system-ui,sans-serif;color-scheme:light dark;background:#fafaf9;color:#252525}
-  body {max-width:54rem;margin:auto;padding:3rem 1.5rem;line-height:1.6}
-  h1 {font-size:1.8rem;margin:0 0 .5rem}p {color:#585858;max-width:46rem}
-  label {display:grid;gap:.35rem;font-size:.9rem}input {font:inherit;padding:.6rem;border:1px solid #a3a3a3;border-radius:.35rem;background:transparent;color:inherit;min-width:0}
-  button {font:inherit;background:#252525;color:#fff;border:0;border-radius:.35rem;padding:.7rem 1.2rem;cursor:pointer}button:disabled {opacity:.5;cursor:wait}
+  body {max-width:56rem;margin:auto;padding:3rem 1.5rem;line-height:1.6}
+  h1 {font-size:1.8rem;margin:0 0 .5rem}
+  h2 {font-size:1.2rem;margin:2rem 0 .75rem}
+  p {color:#585858;max-width:48rem}
+  label {display:grid;gap:.35rem;font-size:.9rem}
+  input[type="number"],input[type="password"] {font:inherit;padding:.6rem;border:1px solid #a3a3a3;border-radius:.35rem;background:transparent;color:inherit;min-width:0}
+  button {font:inherit;background:#252525;color:#fff;border:0;border-radius:.35rem;padding:.65rem 1.15rem;cursor:pointer}
+  button.secondary {background:transparent;color:inherit;border:1px solid #a3a3a3}
+  button:disabled {opacity:.5;cursor:wait}
   input:focus-visible,button:focus-visible {outline:2px solid #2563eb;outline-offset:3px}
-  .policy {display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1.2rem 2rem;margin:2rem 0}
+  .policy {display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1.2rem 2rem;margin:1.5rem 0}
+  .toggle {display:flex;align-items:center;gap:.6rem;font-size:.95rem;margin:1rem 0}
   .actions {display:flex;gap:1rem;align-items:center;flex-wrap:wrap}.token {max-width:30rem;margin:2rem 0 1rem}
+  .hosted-panel {margin:1.5rem 0;padding:1.25rem;background:rgba(127,127,127,.08);border-radius:.5rem}
+  .provider-list {display:grid;gap:.75rem;margin-top:.75rem}
+  .provider-row {display:flex;flex-wrap:wrap;justify-content:space-between;gap:.75rem;padding:.65rem 0;border-top:1px solid rgba(127,127,127,.2);font-size:.9rem}
+  .muted {color:#6b7280;font-size:.85rem}
   #message {min-height:1.8rem}#message[data-error="true"] {color:#b91c1c}
-  @media(prefers-color-scheme:dark){:root{background:#191919;color:#ededed}p{color:#bbb}button{background:#ededed;color:#191919}#message[data-error="true"]{color:#fca5a5}}
+  @media(prefers-color-scheme:dark){:root{background:#191919;color:#ededed}p,.muted{color:#bbb}button{background:#ededed;color:#191919}button.secondary{background:transparent;color:#ededed}#message[data-error="true"]{color:#fca5a5}}
 </style>
 <main>
   <h1>体验容量管理</h1>
-  <p>设置同时有效的体验空间、同时运行的实例和模型调用上限。降低限额会限制新建或后续调用，已有作品不会被删除。</p>
+  <p>设置同时有效的体验空间、内置体验模型配额和模型调用上限。调整配置立即生效并持久化，不会删除访客已有作品。</p>
   <form id="load-form">
     <label class="token">管理凭据<input id="token" type="password" autocomplete="off" required minlength="32"></label>
     <button>读取设置</button>
   </form>
   <p id="message" role="status" aria-live="polite"></p>
+  <section id="hosted-panel" class="hosted-panel" hidden>
+    <div class="actions" style="justify-content:space-between">
+      <h2 style="margin:0">内置体验模型池（UTC+8 按日统计）</h2>
+      <div class="actions">
+        <button type="button" id="toggle-hosted-btn" class="secondary"></button>
+        <button type="button" id="reset-cooldown-btn" class="secondary">重置上游冷却</button>
+      </div>
+    </div>
+    <p id="hosted-summary" class="muted"></p>
+    <div id="hosted-providers" class="provider-list"></div>
+  </section>
   <form id="policy-form" hidden>
+    <h2>容量与配额策略</h2>
+    <label class="toggle"><input id="hostedTrialEnabled" name="hostedTrialEnabled" type="checkbox"> 启用内置体验模型通道（关闭后访客仍可使用自己的 API Key）</label>
     <div id="fields" class="policy"></div>
     <div class="actions"><button>保存容量设置</button><span>设置保存在服务端，重启后继续生效。</span></div>
   </form>
@@ -35,27 +58,88 @@
     maxSpacesPerNetwork:'每网络有效会话数',maxRuntimesPerNetwork:'每网络同时运行实例数',
     maxBusinessBytes:'单次创作请求上限（字节）',requestsPerMinute:'每空间每分钟请求数',concurrentRequests:'每空间同时请求数',
     maxStorageBytes:'全站存储上限（字节）',maxSandboxBytes:'每空间存储上限（字节）',minFreeBytes:'磁盘最低剩余空间（字节）',
-    maxModelConcurrency:'全站同时模型调用数',maxModelQueue:'等待模型调用队列上限',maxVisitorRequests:'每空间累计模型调用上限',maxGlobalRequests:'全站累计模型调用上限',
-    maxVisitorTokens:'每空间累计 Token 额度',maxGlobalTokens:'全站累计 Token 额度',maxOutputTokens:'单次最大输出 Token'};
+    maxModelConcurrency:'全站同时模型调用数',maxModelQueue:'等待模型调用队列上限',maxVisitorRequests:'每空间自备 Key 调用上限',maxGlobalRequests:'全站自备 Key 调用上限',
+    maxVisitorTokens:'每空间自备 Key Token 上限',maxGlobalTokens:'全站自备 Key Token 上限',maxOutputTokens:'自备 Key 单次最大输出 Token',
+    hostedVisitorDailyRequests:'内置体验：每访客每日请求上限',hostedVisitorDailyTokens:'内置体验：每访客每日 Token 上限',
+    hostedNetworkDailyRequests:'内置体验：每网络每日请求上限',hostedNetworkDailyTokens:'内置体验：每网络每日 Token 上限',
+    hostedHourlySharePercent:'内置体验：每小时放流占比（%）',hostedMaxOutputTokens:'内置体验：单次最大输出 Token'};
   const message=document.querySelector('#message');
   const show=(text,error=false)=>{message.textContent=text;message.dataset.error=String(error);};
-  async function request(method,body){
-    const response=await fetch('/api/demo/admin/policy',{method,cache:'no-store',headers:{Authorization:'Bearer '+document.querySelector('#token').value,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
-    const data=await response.json();if(!response.ok)throw Error(data.error||'读取失败，请检查管理凭据。');return data.policy;
+  let currentPolicy=null;
+  async function request(url,method,body){
+    const response=await fetch(url,{method,cache:'no-store',headers:{Authorization:'Bearer '+document.querySelector('#token').value,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+    const data=await response.json();if(!response.ok)throw Error(data.error||'请求失败，请检查管理凭据。');return data;
   }
-  function render(policy){
+  function renderHosted(hosted){
+    const panel=document.querySelector('#hosted-panel');
+    if(!hosted){panel.hidden=true;return;}
+    panel.hidden=false;
+    document.querySelector('#toggle-hosted-btn').textContent=hosted.enabled?'立即暂停内置体验通道':'开启内置体验通道';
+    document.querySelector('#hosted-summary').textContent=hosted.configured
+      ? `统计日 ${hosted.dayKey} · 当前小时 ${hosted.hourlyRequestsUsed}/${hosted.hourlyRequestsCap} 次，${hosted.hourlyTokensUsed}/${hosted.hourlyTokensCap} Tokens · 下次日重置 ${new Date(hosted.dailyResetAt).toLocaleString()}`
+      : '尚未通过 DEMO_HOSTED_PROVIDERS_JSON 配置内置体验模型上游，当前仅支持访客自备 API Key。';
+    const container=document.querySelector('#hosted-providers');
+    container.replaceChildren();
+    for(const item of hosted.providers||[]){
+      const row=document.createElement('div');
+      row.className='provider-row';
+      const left=document.createElement('div');
+      const title=document.createElement('strong');
+      title.textContent=item.label;
+      const meta=document.createElement('span');
+      meta.className='muted';
+      meta.textContent=` (${item.model} · 优先级 ${item.priority})`;
+      const urlLine=document.createElement('div');
+      urlLine.className='muted';
+      urlLine.textContent=item.baseURL;
+      left.append(title,meta,urlLine);
+      const right=document.createElement('div');
+      const status=item.cooldownUntil?`冷却至 ${new Date(item.cooldownUntil).toLocaleTimeString()}`:(item.enabled?'正常':'已停用');
+      right.textContent=`今日 ${item.usedRequestsToday}/${item.dailyRequestLimit} 次 · ${item.usedTokensToday}/${item.dailyTokenLimit} Tokens · ${status}`;
+      row.append(left,right);
+      container.append(row);
+    }
+  }
+  function render(data){
+    const policy=data.policy;
+    currentPolicy=policy;
+    document.querySelector('#hostedTrialEnabled').checked=Boolean(policy.hostedTrialEnabled);
     const fields=document.querySelector('#fields');fields.replaceChildren();
     for(const [key,label] of Object.entries(labels)){
       if(policy[key]===undefined)continue;
       const wrapper=document.createElement('label');wrapper.textContent=label;
       const input=document.createElement('input');input.type='number';input.name=key;input.min=key==='minFreeBytes'?'0':'1';input.step='1';input.required=true;input.value=policy[key];wrapper.append(input);fields.append(wrapper);
     }
+    renderHosted(data.hosted);
     document.querySelector('#policy-form').hidden=false;
   }
   for(const [id,method] of [['load-form','GET'],['policy-form','PUT']])document.getElementById(id).addEventListener('submit',async event=>{
     event.preventDefault();const button=event.target.querySelector('button');button.disabled=true;
-    try{const patch=method==='PUT'?Object.fromEntries(new FormData(event.target).entries().map(([key,value])=>[key,Number(value)])):undefined;render(await request(method,patch));show(method==='PUT'?'容量设置已保存。':'容量设置已载入。');}
-    catch(error){show(error.message,true);}finally{button.disabled=false;}
+    try{
+      let patch;
+      if(method==='PUT'){
+        patch=Object.fromEntries(new FormData(event.target).entries().map(([key,value])=>[key,Number(value)]));
+        patch.hostedTrialEnabled=document.querySelector('#hostedTrialEnabled').checked;
+      }
+      render(await request('/api/demo/admin/policy',method,patch));
+      show(method==='PUT'?'容量与体验配额设置已保存。':'容量设置已载入。');
+    }catch(error){show(error.message,true);}finally{button.disabled=false;}
+  });
+  document.querySelector('#toggle-hosted-btn').addEventListener('click',async event=>{
+    if(!currentPolicy)return;
+    const button=event.target;button.disabled=true;
+    try{
+      const nextEnabled=!currentPolicy.hostedTrialEnabled;
+      render(await request('/api/demo/admin/policy','PUT',{hostedTrialEnabled:nextEnabled}));
+      show(nextEnabled?'内置体验通道已开启。':'内置体验通道已暂停，访客可继续使用自己的 API Key。');
+    }catch(error){show(error.message,true);}finally{button.disabled=false;}
+  });
+  document.querySelector('#reset-cooldown-btn').addEventListener('click',async event=>{
+    const button=event.target;button.disabled=true;
+    try{
+      const result=await request('/api/demo/admin/hosted/reset-cooldown','POST',{});
+      renderHosted(result.hosted);
+      show('已重置内置体验上游冷却状态。');
+    }catch(error){show(error.message,true);}finally{button.disabled=false;}
   });
 </script>
-</html>

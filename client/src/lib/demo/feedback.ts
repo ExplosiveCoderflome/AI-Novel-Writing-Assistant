@@ -1,5 +1,13 @@
 import type { UiMessage } from "@ai-novel/shared/types/api";
-export type DemoModelFailureCode = "DEMO_UPSTREAM_AUTH" | "DEMO_UPSTREAM_REQUEST" | "DEMO_UPSTREAM_ERROR";
+export type DemoModelFailureCode =
+  | "DEMO_UPSTREAM_AUTH"
+  | "DEMO_UPSTREAM_REQUEST"
+  | "DEMO_UPSTREAM_ERROR"
+  | "DEMO_HOSTED_QUOTA_EXHAUSTED"
+  | "DEMO_HOSTED_PROVIDER_EXHAUSTED"
+  | "DEMO_HOSTED_HOURLY_LIMIT"
+  | "DEMO_HOSTED_DISABLED"
+  | "DEMO_HOSTED_UNAVAILABLE";
 
 export interface DemoModelFeedback {
   profileVersion: string | number;
@@ -11,6 +19,22 @@ const messages: Record<DemoModelFailureCode, string> = {
   DEMO_UPSTREAM_AUTH: "API Key 未被模型服务接受。请检查密钥和权限，重新填写后从作品页继续。",
   DEMO_UPSTREAM_REQUEST: "模型服务未接受请求。请核对接口地址和模型 ID，修改后从作品页重试。",
   DEMO_UPSTREAM_ERROR: "模型服务暂时无法完成请求。请从作品页查看已保存结果和重试指引。",
+  DEMO_HOSTED_QUOTA_EXHAUSTED: "今日内置体验额度已用完，请切换到自己的 API Key 继续创作，或下载免费桌面版。",
+  DEMO_HOSTED_PROVIDER_EXHAUSTED: "今日内置体验额度已用完，请切换到自己的 API Key 继续创作，或下载免费桌面版。",
+  DEMO_HOSTED_HOURLY_LIMIT: "当前时段免费体验人数较多，请稍后重试，或切换到自己的 API Key 继续创作。",
+  DEMO_HOSTED_DISABLED: "内置体验通道当前未开启，请填写自己的 API Key 继续创作。",
+  DEMO_HOSTED_UNAVAILABLE: "内置体验模型暂时不可用，请稍后重试或切换到自己的 API Key。",
+};
+
+const messageKeys: Record<DemoModelFailureCode, string> = {
+  DEMO_UPSTREAM_AUTH: "upstreamAuth",
+  DEMO_UPSTREAM_REQUEST: "upstreamRequest",
+  DEMO_UPSTREAM_ERROR: "upstreamError",
+  DEMO_HOSTED_QUOTA_EXHAUSTED: "hostedQuotaExhausted",
+  DEMO_HOSTED_PROVIDER_EXHAUSTED: "hostedQuotaExhausted",
+  DEMO_HOSTED_HOURLY_LIMIT: "hostedHourlyLimit",
+  DEMO_HOSTED_DISABLED: "hostedDisabled",
+  DEMO_HOSTED_UNAVAILABLE: "hostedUnavailable",
 };
 
 /** Only expose known feedback for the exact profile authorized by this tab. */
@@ -25,12 +49,23 @@ export function readModelFeedback(value: unknown, version: string | number): Dem
     const code = failure.code;
     const at = time(failure.at);
     if (typeof code === "string" && Object.hasOwn(messages, code) && at) {
-      lastFailure = { code: code as DemoModelFailureCode, message: messages[code as DemoModelFailureCode], uiMessage: {key: `demo:${({DEMO_UPSTREAM_AUTH:"upstreamAuth",DEMO_UPSTREAM_REQUEST:"upstreamRequest",DEMO_UPSTREAM_ERROR:"upstreamError"} as const)[code as DemoModelFailureCode]}`}, at };
+      const typedCode = code as DemoModelFailureCode;
+      lastFailure = {
+        code: typedCode,
+        message: messages[typedCode],
+        uiMessage: { key: `demo:${messageKeys[typedCode]}` },
+        at,
+      };
     }
   }
   return { profileVersion: version, lastSuccessAt: time(input.lastSuccessAt), lastFailure };
 }
 
 export function requiresModelCorrection(feedback: DemoModelFeedback | null): boolean {
-  return feedback?.lastFailure?.code === "DEMO_UPSTREAM_AUTH" || feedback?.lastFailure?.code === "DEMO_UPSTREAM_REQUEST";
+  const code = feedback?.lastFailure?.code;
+  return code === "DEMO_UPSTREAM_AUTH"
+    || code === "DEMO_UPSTREAM_REQUEST"
+    || code === "DEMO_HOSTED_QUOTA_EXHAUSTED"
+    || code === "DEMO_HOSTED_PROVIDER_EXHAUSTED"
+    || code === "DEMO_HOSTED_DISABLED";
 }
