@@ -1,0 +1,38 @@
+name: Pullfrog weekly digest
+
+on:
+  # GitHub Actions 定时触发仅在默认分支（main）生效；
+  # 合入 beta 并提升到 main 后，建议先手动执行一次 workflow_dispatch 验证凭据与创建权限。
+  schedule:
+    - cron: "0 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pullfrog-weekly-digest
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: pullfrog/pullfrog@v0
+        with:
+          prompt: |
+            每周待处理汇总（全部用简体中文输出）：
+            1. 列出过去 30 天无任何活动的 open issue（排除带 `weekly-digest` 标签的周报 issue；包含编号、标题、最后活动时间、一句话状态）。
+            2. 列出开放超过 14 天的 open PR（编号、标题、检查状态、是否已有 Pullfrog 审查）。
+            3. 按“需要维护者拍板 / 等报告人复测 / 等开发 agent”分组。
+            4. 先按标签 `weekly-digest` 和标题前缀“每周待处理汇总”检查本仓库本周是否已有汇总 issue，有则不再新建；没有则新建一条 issue：
+               - 标题格式：`每周待处理汇总 YYYY-MM-DD`
+               - 固定打上标签：`weekly-digest`（便于在 Pullfrog 控制台对周报类 issue 关闭自动增强）
+               - 正文末尾注明“本 issue 为自动生成的每周待处理汇总，无需追加自动实现计划或 issue 增强评论”，且不要对该汇总 issue 追加额外计划。
