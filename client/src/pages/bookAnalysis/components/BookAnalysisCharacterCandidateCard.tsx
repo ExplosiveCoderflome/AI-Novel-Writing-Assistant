@@ -1,11 +1,20 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import type {
   BookAnalysisCharacter,
   BookAnalysisCharacterDimension,
   BookAnalysisCharacterGenerationDepth,
 } from "@ai-novel/shared/types/bookAnalysisCharacter";
+import { Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+
+function formatImportanceLabel(importance?: string | null): string {
+  const normalized = importance?.trim().toLowerCase();
+  if (normalized === "high") return uiI18n.t("characterImportanceHigh", { ns: "bookAnalysis" });
+  if (normalized === "medium") return uiI18n.t("characterImportanceMedium", { ns: "bookAnalysis" });
+  if (normalized === "low") return uiI18n.t("characterImportanceLow", { ns: "bookAnalysis" });
+  return importance?.trim() ?? "";
+}
 
 interface BookAnalysisCharacterCandidateCardProps {
   character: BookAnalysisCharacter;
@@ -46,11 +55,21 @@ export default function BookAnalysisCharacterCandidateCard(props: BookAnalysisCh
             <Badge variant={failed ? "destructive" : "secondary"} className="border-0 font-normal">
               {generating ? uiI18n.t("statusGenerating", {ns: "bookAnalysis"}) : failed ? uiI18n.t("statusGenerationFailed", {ns: "bookAnalysis"}) : uiI18n.t("statusCandidate", {ns: "bookAnalysis"})}
             </Badge>
-            {character.importance ? <span className="text-xs text-muted-foreground">{character.importance}</span> : null}
+            {character.importance ? (
+              <span
+                className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${
+                  character.importance.toLowerCase() === "high"
+                    ? "bg-primary/10 text-primary"
+                    : "bg-muted/70 text-muted-foreground"
+                }`}
+              >
+                {formatImportanceLabel(character.importance)}
+              </span>
+            ) : null}
           </div>
           <div className="text-muted-foreground">{character.role}</div>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           <Button
             size="sm"
             onClick={() => void onGenerate(character.id, { generationDepth, selectedDimensions })}
@@ -60,10 +79,15 @@ export default function BookAnalysisCharacterCandidateCard(props: BookAnalysisCh
           </Button>
           <Button
             size="sm"
-            variant="outline"
+            variant="ghost"
+            className="h-8 w-8 p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            aria-label={uiI18n.t("delete", { ns: "bookAnalysis" })}
+            title={uiI18n.t("delete", { ns: "bookAnalysis" })}
             onClick={() => void onDelete(character.id)}
             disabled={disabled || generating}
-          >{uiI18n.t("delete", {ns: "bookAnalysis"})}</Button>
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
         </div>
       </div>
       {character.briefDescription ? (
