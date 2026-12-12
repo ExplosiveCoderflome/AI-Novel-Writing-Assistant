@@ -3,7 +3,7 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber, createUiMessageError, createUiFeedback, presentUiFeedback, type UiFeedback } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BookMarked, BookOpenCheck, CircleHelp, Lock, LockOpen, Pencil, Sparkles, Users } from "lucide-react";
+import { AlertTriangle, BookMarked, BookOpenCheck, CircleHelp, History, Lock, LockOpen, Pencil, Sparkles, Users } from "lucide-react";
 import type { ChapterEditorCandidate } from "@ai-novel/shared/types/novel";
 import type { ChapterContractPreview } from "@ai-novel/shared/types/director/chapterContract/preview";
 import type { HumanStyleIssueTag } from "@ai-novel/shared/types/styleEngine";
@@ -24,6 +24,7 @@ import { ReadingDisplaySettings, readingTextStyle, type ReadingDisplayPreference
 import { InlineChapterBodyEditor } from "./editing/InlineChapterBodyEditor";
 import { SelectionFeedbackPanel } from "./editing/SelectionFeedbackPanel";
 import { BookFeedbackRulesDrawer } from "./editing/BookFeedbackRulesDrawer";
+import { ChapterVersionsDialog } from "./history/ChapterVersionsDialog";
 import { resolveWorkspaceChapterProvenance } from "./chapterProvenance";
 import {
   buildHumanFeedbackInstruction,
@@ -100,6 +101,7 @@ export function ChapterReader({
   const [showCharactersTray, setShowCharactersTray] = useState(false);
   const [showReviewDebt, setShowReviewDebt] = useState(false);
   const [showSelectionHint, setShowSelectionHint] = useState(false);
+  const [showVersionsDialog, setShowVersionsDialog] = useState(false);
   const proseContainerRef = useRef<HTMLDivElement>(null);
   const proseRef = useRef<HTMLDivElement>(null);
   const feedbackPanelRef = useRef<HTMLDivElement>(null);
@@ -592,7 +594,7 @@ export function ChapterReader({
         </div>
       </div>
 
-      {(onToggleReference || chapter.qualityDebt || characters.length > 0 || contrastPairCount > 0) ? (
+      {(onToggleReference || chapter.qualityDebt || characters.length > 0 || contrastPairCount > 0 || (!isPreview && !isWriting)) ? (
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           {onToggleReference ? (
             <button
@@ -658,6 +660,17 @@ export function ChapterReader({
             >
               <BookMarked className="size-3.5 shrink-0" aria-hidden="true" />
               <span>{uiI18n.t("proseWritingPreferences386777", {ns: "directorNext", count: contrastPairCount})}</span>
+            </button>
+          ) : null}
+
+          {!isPreview && !isWriting ? (
+            <button
+              type="button"
+              onClick={() => setShowVersionsDialog(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-muted/45 px-2.5 text-xs font-medium text-foreground/85 transition-colors duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <History className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{uiI18n.t("historyAndCurve.chapterVersionsButton", { ns: "directorNext" })}</span>
             </button>
           ) : null}
         </div>
@@ -845,5 +858,25 @@ export function ChapterReader({
       <Button variant="ghost" disabled={index <= 0 || isEditing} onClick={() => onChapter(chapters[index - 1].id)}>{uiI18n.t("previousChapter", {ns: "directorNext"})}</Button>
       <Button variant="ghost" disabled={index < 0 || index >= chapters.length - 1 || isEditing} onClick={() => onChapter(chapters[index + 1].id)}>{uiI18n.t("nextChapter", {ns: "directorNext"})}</Button>
     </footer>
+    {showVersionsDialog && !isPreview ? (
+      <ChapterVersionsDialog
+        novelId={novelId}
+        chapterId={chapter.id}
+        chapterOrder={edition.order}
+        chapterTitle={edition.title}
+        currentContent={edition.content ?? ""}
+        isLocked={isLocked}
+        onLoadIntoDraft={canInlineEdit ? (historicalContent) => {
+          setDraftTitle(edition.title);
+          setDraftContent(historicalContent);
+          setConfirmCancel(false);
+          setSaveError(null);
+          setSavedNotice(null);
+          clearSelectionFeedback();
+          setIsEditing(true);
+        } : undefined}
+        onClose={() => setShowVersionsDialog(false)}
+      />
+    ) : null}
   </article>;
 }

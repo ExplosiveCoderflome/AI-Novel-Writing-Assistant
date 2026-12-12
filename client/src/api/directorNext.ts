@@ -47,6 +47,13 @@ export async function getDirectorLedgers(novelId:string):Promise<ApiResponse<Dir
   return (await apiClient.get<ApiResponse<DirectorWorkspaceLedgers>>(`/director-next/novels/${encodeURIComponent(novelId)}/ledgers`)).data;
 }
 
+export async function getDirectorBookHistory(novelId: string) {
+  return (await apiClient.get<ApiResponse<import("@ai-novel/shared/types/director/bookHistory").DirectorBookHistoryProjection>>(
+    `/director-next/novels/${encodeURIComponent(novelId)}/history`,
+    { errorPresentation: "inline" },
+  )).data;
+}
+
 export async function getDirectorProductionFlow(
   novelId: string,
   chapterId?: string,

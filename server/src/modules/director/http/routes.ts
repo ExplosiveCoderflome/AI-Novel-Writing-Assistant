@@ -23,6 +23,7 @@ export interface DirectorNextHttpDeps {
   readChapterContractPreview?: (novelId: string, chapterId: string) => Promise<unknown>;
   annotateVolumeSummaries?: (novelId: string, ids: string[]) => Promise<unknown>;
   readLedgers?: (novelId: string) => Promise<unknown>;
+  readBookHistory?: (novelId: string) => Promise<unknown>;
   readCharacterAppearances?: (novelId: string, characterId: string) => Promise<unknown>;
   readNovelCharacterAppearances?: (novelId: string) => Promise<unknown>;
   fillInitialCharacterSchedule?: (novelId:string,input:{provider:string;model:string}) => Promise<unknown>;
@@ -244,6 +245,14 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     if (!id.success) {sendValidationError(res,id.error);return;}
     if (!deps.readLedgers) {res.status(404).json({success:false,error:"本书伏笔与资源读取入口不可用。"});return;}
     res.json({success:true,data:await deps.readLedgers(id.data)});
+  }));
+  router.get("/novels/:novelId/history",asyncRoute(async(req,res)=>{
+    const id=nonEmpty.safeParse(req.params.novelId);
+    if (!id.success) {sendValidationError(res,id.error);return;}
+    if (!deps.readBookHistory) {res.status(404).json({success:false,error:"作品创作历史暂不可读取。"});return;}
+    try {
+      res.json({success:true,data:await deps.readBookHistory(id.data)});
+    } catch (error) { if (!sendKnownError(res,error)) throw error; }
   }));
   router.get("/legacy-records", asyncRoute(async (req, res) => {
     const query = querySchema.safeParse(req.query);

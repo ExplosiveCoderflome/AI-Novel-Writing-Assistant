@@ -8,6 +8,7 @@ import {LegacyRunProjection} from "../../modules/director/http";
 import {createDirectorProductionOptions} from "./productionComposition";
 import {readDirectorWorkspace,readDirectorLedgers} from "./workspace";
 import {readDirectorProductionFlow} from "./workspace/productionFlow";
+import {readDirectorBookHistory} from "./workspace/bookHistory";
 import {annotateVolumeSummaries} from "./workspace/volumeEmphasis";
 import {readChapterContractPreview} from "./workspace/chapterContractPreview";
 import {chapterGenerationFeed} from "../../services/novel/production/observation";
@@ -53,6 +54,7 @@ export function getDirectorProductionServices(): DirectorNextServices {
     services.http.readCharacterCandidates = runId => directorCharacterCandidates.read(runId);
     services.http.resolveCharacterCandidates = (runId, input) => directorCharacterCandidates.resolve(runId, input);
     services.http.readLedgers = readDirectorLedgers;
+    services.http.readBookHistory = readDirectorBookHistory;
     services.http.readCurrentRunId = async novelId => {
       const identity = await assertNovelDirectorVersion(novelId, "v2");
       const runs = await prisma.directorNextRun.findMany({
