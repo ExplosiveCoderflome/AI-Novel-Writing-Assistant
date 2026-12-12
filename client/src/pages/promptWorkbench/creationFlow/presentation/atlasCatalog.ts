@@ -293,6 +293,7 @@ const promptKeys:Record<string,string>={
   "manuscript.outline.verify": "flowReviewTheManuscriptOutline",
   "manuscript.chapter.diagnose": "flowDiagnoseTheCurrentManuscriptChapter",
   "bookAnalysis.chapter.split": "flowDivideAReferenceBookIntoChapters",
+  "bookAnalysis.chapter.micro": "flowMicroAnalyzeKeyReferenceChapters",
   "bookAnalysis.source.note": "flowOrganizeSourceNotes",
   "bookAnalysis.section.generate": "flowWriteABookAnalysisSection",
   "bookAnalysis.section.optimize": "flowRefineABookAnalysisSection",

@@ -1,7 +1,6 @@
-import { Children, isValidElement, type ReactNode } from "react";
+import { Children, isValidElement, useEffect, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
-import "highlight.js/styles/github.css";
 import { cn } from "@/lib/utils";
 import {
   buildMarkdownHeadingId,
@@ -38,7 +37,16 @@ function extractNodeText(node: ReactNode): string {
     .trim();
 }
 
+let highlightStyleLoaded = false;
+
 export default function MarkdownViewer({ content, className, headingIdPrefix }: MarkdownViewerProps) {
+  useEffect(() => {
+    if (highlightStyleLoaded || typeof window === "undefined") {
+      return;
+    }
+    highlightStyleLoaded = true;
+    void import("highlight.js/styles/github.css");
+  }, []);
   const h2Counts = new Map<string, number>();
   const components: Components = {
     h1: ({ children }) => (

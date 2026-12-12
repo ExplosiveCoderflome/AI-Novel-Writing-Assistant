@@ -26,7 +26,8 @@ export async function render(locale) {
  await setLocale(locale);
  const wrap = child => renderToStaticMarkup(<I18nextProvider i18n={i18n}><ThemeProvider><MemoryRouter initialEntries={['/settings/appearance']}>{child}</MemoryRouter></ThemeProvider></I18nextProvider>);
  const snapshot={state:'launching',stage:'launching',title:'正在启动桌面工作区',detail:'准备本地服务',logDir:'',logFile:'',updatedAt:'',canRetry:false};
- return {select:wrap(<LanguageSelect/>),appearance:wrap(<Appearance/>),mobile:wrap(<MobileTerminal/>),desktop:wrap(<DesktopBootstrapShell snapshot={snapshot}/>),rich:wrap(<LocalizedText namespace="home" messageKey="cover" values={{title:<em>原有中文标题</em>}}/>),escaped:wrap(<LocalizedText namespace="home" messageKey="cover" values={{title:'<script>unsafe</script>'}}/>)};
+ const errorSnapshot={...snapshot,state:'error',stage:'error',canRetry:true};
+ return {select:wrap(<LanguageSelect/>),appearance:wrap(<Appearance/>),mobile:wrap(<MobileTerminal/>),desktop:wrap(<DesktopBootstrapShell snapshot={snapshot}/>),desktopError:wrap(<DesktopBootstrapShell snapshot={errorSnapshot}/>),rich:wrap(<LocalizedText namespace="home" messageKey="cover" values={{title:<em>原有中文标题</em>}}/>),escaped:wrap(<LocalizedText namespace="home" messageKey="cover" values={{title:'<script>unsafe</script>'}}/>)};
 }`}, bundle: true, platform: 'node', format: 'esm', packages: 'external', alias: {'@': path.join(clientDir, 'src')}, define: {'import.meta.env': '{}'}, loader: {'.webp': 'dataurl', '.png': 'dataurl', '.svg': 'dataurl'}, outfile: output});
     const {render} = await import(pathToFileURL(output).href);
     const english = await render('en');
@@ -39,7 +40,9 @@ export async function render(locale) {
     assert.match(english.mobile, /Open this tool on a computer/);
     assert.match(english.mobile, /role="combobox"/);
     assert.match(english.desktop, /Starting your writing workspace/);
-    assert.match(english.desktop, /Startup status/);
+    assert.match(english.desktop, /Preparing to start/);
+    assert.match(english.desktopError, /Startup status/);
+    assert.match(english.desktopError, /Restart application/);
     assert.match(english.rich, /Cover of <em>原有中文标题<\/em>/);
     assert.match(english.escaped, /&lt;script&gt;unsafe&lt;\/script&gt;/);
     assert.doesNotMatch(english.escaped, /<script>/);

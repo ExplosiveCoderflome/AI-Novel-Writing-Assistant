@@ -568,6 +568,7 @@ export default {
   "flowReviewTheManuscriptOutline": "Review the manuscript outline",
   "flowDiagnoseTheCurrentManuscriptChapter": "Diagnose the current manuscript chapter",
   "flowDivideAReferenceBookIntoChapters": "Divide a reference book into chapters",
+  "flowMicroAnalyzeKeyReferenceChapters": "Micro-analyze key reference chapters",
   "flowOrganizeSourceNotes": "Organize source notes",
   "flowWriteABookAnalysisSection": "Write a book analysis section",
   "flowRefineABookAnalysisSection": "Refine a book analysis section",

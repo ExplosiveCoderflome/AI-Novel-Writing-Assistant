@@ -568,6 +568,7 @@ export default {
   "flowReviewTheManuscriptOutline": "核对原稿大纲",
   "flowDiagnoseTheCurrentManuscriptChapter": "诊断原稿工作章",
   "flowDivideAReferenceBookIntoChapters": "划分参考书章节",
+  "flowMicroAnalyzeKeyReferenceChapters": "精拆参考书关键章节",
   "flowOrganizeSourceNotes": "整理来源笔记",
   "flowWriteABookAnalysisSection": "撰写拆书报告分节",
   "flowRefineABookAnalysisSection": "优化拆书报告分节",
