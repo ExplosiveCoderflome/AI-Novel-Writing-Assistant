@@ -513,7 +513,7 @@ const revisionImpactSchema = z.object({
   changesEnding: z.boolean(),
   changesScale: z.boolean(),
   changesCoreIntent: z.boolean(),
-  recommendedTargetWordCount: z.number().int().min(3000).max(30000),
+  recommendedTargetWordCount: z.number().int().min(1500).max(30000),
   recommendedStrategy: z.enum(["local_patch", "rewrite_downstream", "full_replan"]),
   summary: z.string().min(4).max(1200),
   revisedDirection: z.object({
@@ -542,7 +542,7 @@ export const shortStoryRevisionImpactPrompt: PromptAsset<
   z.output<typeof revisionImpactSchema>
 > = {
   id: "novel.short_story.revision.impact",
-  version: "v3",
+  version: "v4",
   taskType: "planner",
   mode: "structured",
   language: "zh",

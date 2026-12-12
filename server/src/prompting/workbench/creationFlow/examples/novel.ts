@@ -141,7 +141,7 @@ export const novelExamples: Record<string, unknown> = {
     plan: novelShortStorySegmentWriteExamplePlan,
     content: "〈内容〉",
   },
-  "novel.short_story.revision.impact@v3": {
+  "novel.short_story.revision.impact@v4": {
     instruction: "〈指令〉",
     originalIdea: "〈原始想法〉",
     understanding: "〈理解结果〉",

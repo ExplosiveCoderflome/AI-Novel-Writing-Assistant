@@ -52,13 +52,13 @@ test("creation studio resume routes preserve pre-creation tasks and short story 
 test("all creation and short story prompts are registered structured assets", () => {
   const assets = new Map(listRegisteredPromptAssets().map((asset) => [`${asset.id}@${asset.version}`, asset]));
   const keys = [
-    "creation.intent.interpret@v3",
-    "creation.short_story.reference.extract@v2",
+    "creation.intent.interpret@v4",
+    "creation.short_story.reference.extract@v3",
     "novel.short_story.plan@v5",
     "novel.short_story.segment.write@v7",
     "novel.short_story.full.audit@v6",
     "novel.short_story.patch.repair@v9",
-    "novel.short_story.revision.impact@v3",
+    "novel.short_story.revision.impact@v4",
   ];
 
   for (const key of keys) {
@@ -76,7 +76,14 @@ test("all creation and short story prompts are registered structured assets", ()
 test("short-story and opening prompt declarations match their assets and workbench samples", () => {
   const {promptAssetLoaderEntries} = require("../dist/prompting/registry/promptAssetLoaderEntries");
   const {readCreationFlowTemplate} = require("../dist/prompting/workbench/creationFlow");
-  for (const key of ["creation.short_story.reference.extract@v2", "novel.short_story.plan@v5", "novel.short_story.patch.repair@v9", "novel.director.book_opening_agent@v2"]) {
+  for (const key of [
+    "creation.intent.interpret@v4",
+    "creation.short_story.reference.extract@v3",
+    "novel.short_story.plan@v5",
+    "novel.short_story.patch.repair@v9",
+    "novel.short_story.revision.impact@v4",
+    "novel.director.book_opening_agent@v2",
+  ]) {
     const entry = promptAssetLoaderEntries.find(entry => entry.key === key);
     assert.ok(entry, `missing declared loader ${key}`);
     const asset = entry.load();
@@ -335,4 +342,69 @@ test("short story plan schema and postValidate accept English 1500-2999 word sho
   }
 
   assert.throws(() => planAsset.outputSchema.parse({ targetWordCount: 1499 }));
+});
+
+test("creation intent and short story revision impact align with language-specific short story word bounds", () => {
+  const assets = new Map(listRegisteredPromptAssets().map((asset) => [asset.id, asset]));
+  const intentAsset = assets.get("creation.intent.interpret");
+  const impactAsset = assets.get("novel.short_story.revision.impact");
+  assert.equal(intentAsset?.version, "v4");
+  assert.equal(impactAsset?.version, "v4");
+
+  const makeDirection = (id, title, premise) => ({
+    id,
+    title,
+    premise,
+    coreExperience: "Tight suspense loop",
+    protagonist: "Night shift clerk",
+    centralConflict: "Stop the midnight break-in predicted by tomorrow's receipt",
+    endingPromise: "Trap the intruder before 00:02",
+    styleKeywords: ["suspense", "fast-paced"],
+  });
+  const intentCandidate = {
+    understanding: "A taut midnight suspense loop in a convenience store.",
+    recommendedNarrativeForm: "short_story",
+    recommendedTargetWordCount: 1800,
+    confidence: 0.9,
+    recommendationReason: "Single-night conflict fits a tight English short story.",
+    recommendedWritingPlatform: "fanqie_free",
+    writingPlatformConfidence: 0.85,
+    writingPlatformReason: "Supports crisp short-story pacing.",
+    directions: [
+      makeDirection("dir-1", "Midnight Receipt", "A clerk receives tomorrow's receipt and races to alter the robbery."),
+      makeDirection("dir-2", "23:59 Regular", "A regular customer arrives from tomorrow to trade one warning each night."),
+    ],
+  };
+
+  const parsedIntent = intentAsset.outputSchema.parse(intentCandidate);
+  assert.equal(
+    intentAsset.postValidate(parsedIntent, { idea: "Night shift clerk gets tomorrow's receipt", writingLanguage: "en" }).recommendedTargetWordCount,
+    1800,
+  );
+  assert.throws(
+    () => intentAsset.postValidate(parsedIntent, { idea: "深夜便利店字条", writingLanguage: "zh-CN" }),
+    /3000 到 30000/,
+  );
+
+  const impactCandidate = {
+    understoodGoal: "Tighten the opening dialogue without expanding story length.",
+    affectedSegmentOrders: [1],
+    changesEnding: false,
+    changesScale: false,
+    changesCoreIntent: false,
+    recommendedTargetWordCount: 1800,
+    recommendedStrategy: "local_patch",
+    summary: "Keep 1800 words and locally revise segment 1 dialogue.",
+    revisedDirection: {
+      title: "Midnight Receipt",
+      premise: "A clerk receives tomorrow's receipt and races to alter the robbery.",
+      coreExperience: "Tight suspense loop",
+      protagonist: "Night shift clerk",
+      centralConflict: "Stop the midnight break-in predicted by tomorrow's receipt",
+      endingPromise: "Trap the intruder before 00:02",
+      styleKeywords: ["suspense", "fast-paced"],
+    },
+  };
+  assert.equal(impactAsset.outputSchema.parse(impactCandidate).recommendedTargetWordCount, 1800);
+  assert.throws(() => impactAsset.outputSchema.parse({ ...impactCandidate, recommendedTargetWordCount: 1499 }));
 });

@@ -14,7 +14,7 @@ export const shortStoryReferenceExtractPrompt: PromptAsset<{
   idea: string; goal: string; conclusions: ShortStoryReferenceSnapshot["selectedConclusions"];
   closenessMode?: CreativeCarryoverClosenessMode;
 }, z.output<typeof referenceLessonsSchema>> = {
-  id: "creation.short_story.reference.extract", version: "v2", taskType: "planner", mode: "structured",
+  id: "creation.short_story.reference.extract", version: "v3", taskType: "planner", mode: "structured",
   language: "zh", contextPolicy: { maxTokensBudget: 0 }, outputSchema: referenceLessonsSchema,
   repairPolicy: { maxAttempts: 1 },
   postValidate: (output) => {
@@ -26,7 +26,7 @@ export const shortStoryReferenceExtractPrompt: PromptAsset<{
   render: (input) => [
     new SystemMessage([
       "你为一篇新的网络小说短篇提炼参考创作合同。",
-      "只依据提供的拆书结论，归纳适用于 3000～30000 字短篇的结构、节奏、写法和结尾兑现方法。",
+      "只依据提供的拆书结论，归纳适用于目标篇幅短篇（中文 3000～30000 字 / 英文 1500～20000 词）的结构、节奏、写法和结尾兑现方法。",
       input.closenessMode === "structure_only"
         ? "作者选择结构借鉴：只学习结构、节奏、钩子和写法，题材与剧情可以自由改变；不得要求保持原书题材赛道或具体剧情骨架。"
         : input.closenessMode === "same_genre_skeleton"
