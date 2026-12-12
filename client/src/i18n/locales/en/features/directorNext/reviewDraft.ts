@@ -1,0 +1,16 @@
+export default {
+  statusSaving: "Saving review draft…",
+  statusSavedAt: "Review draft auto-saved ({{time}}). Reopen anytime to continue.",
+  statusSaveFailed: "Could not save draft ({{reason}}). Copy your edits before closing.",
+  copyBackup: "Copy edits",
+  copiedBackup: "Copied backup",
+  restoredNotice: "Restored unsaved edits for {{count}} chapters",
+  discardRestoredDrafts: "Clear restored drafts",
+  staleConflictTitle: "{{count}} chapters changed outside this review; old drafts were not auto-applied",
+  staleConflictDescription: "Compare the latest saved prose against your earlier draft and choose per chapter.",
+  keepLatestProse: "Keep latest prose",
+  reapplyOldDraft: "Reapply draft",
+  latestProseExcerpt: "Latest saved prose",
+  savedDraftExcerpt: "Earlier unsaved draft",
+  saveAndCloseButton: "Keep draft and close",
+} as const;

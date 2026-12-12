@@ -1,0 +1,16 @@
+export default {
+  statusSaving: "正在保存审稿草稿…",
+  statusSavedAt: "审稿草稿已自动保存（{{time}}），离开后再打开可继续",
+  statusSaveFailed: "审稿草稿保存失败（{{reason}}），请复制备份后再离开",
+  copyBackup: "复制当前修改",
+  copiedBackup: "已复制备份",
+  restoredNotice: "已恢复 {{count}} 章未提交草稿",
+  discardRestoredDrafts: "清空已恢复草稿",
+  staleConflictTitle: "有 {{count}} 章正文在外部被更新，未自动覆盖旧草稿",
+  staleConflictDescription: "请对比最新正文与上次未提交草稿，逐章决定保留最新正文或重新套用草稿。",
+  keepLatestProse: "保留最新正文",
+  reapplyOldDraft: "重新套用草稿",
+  latestProseExcerpt: "当前最新正文",
+  savedDraftExcerpt: "上次未提交草稿",
+  saveAndCloseButton: "保留草稿并关闭",
+} as const;
