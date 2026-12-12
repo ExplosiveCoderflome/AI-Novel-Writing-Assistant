@@ -145,20 +145,22 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
         ) : null}
 
         {evidenceItems.length > 0 ? (
-          <div className="space-y-3 rounded-2xl bg-muted/20 p-4">
+          <div className="space-y-3 rounded-2xl bg-muted/25 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-sm font-medium">{uiI18n.t("sectionEvidenceTitle", {ns: "bookAnalysis"})}</div>
-              <Badge variant="secondary" className="border-0 bg-background/70 font-normal"><UiText namespace="bookAnalysis" messageKey="evidenceCountBadge" values={{length: (evidenceItems.length)}} /></Badge>
+              <div className="text-sm font-medium text-foreground">{uiI18n.t("sectionEvidenceTitle", {ns: "bookAnalysis"})}</div>
+              <Badge variant="secondary" className="border-0 bg-background/75 font-normal text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="evidenceCountBadge" values={{length: (evidenceItems.length)}} /></Badge>
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {evidenceItems.map((item) => {
                 const selected = selectedEvidenceKey === item.evidenceKey;
                 return (
                   <button
                     key={item.evidenceKey}
                     type="button"
-                    className={`rounded-lg border-0 px-2.5 py-1.5 text-left text-xs leading-5 transition-colors ${
-                      selected ? "bg-primary/10 text-primary" : "bg-background/75 hover:bg-background"
+                    className={`rounded-lg px-2.5 py-1.5 text-left text-xs leading-5 transition-colors ${
+                      selected
+                        ? "bg-primary/10 text-primary ring-1 ring-primary/30"
+                        : "bg-background/85 text-foreground ring-1 ring-border/40 hover:bg-background hover:ring-border"
                     }`}
                     onClick={() => onSelectEvidence(item.evidenceKey)}
                     title={item.excerpt}
@@ -175,7 +177,7 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
                       </span>
                     )}
                     {item.chapterIndex !== undefined && item.excerptOffsetRange ? (
-                      <span className="ml-2 inline-flex items-center gap-1 rounded border px-1 text-[11px] text-muted-foreground">
+                      <span className="ml-2 inline-flex items-center gap-0.5 text-[11px] text-primary/80">
                         <LocateFixed className="h-3 w-3" />
                         {uiI18n.t("sourceTextLabel", {ns: "bookAnalysis"})}</span>
                     ) : null}
@@ -184,7 +186,7 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
               })}
             </div>
             {selectedEvidence ? (
-              <div className="rounded-xl bg-background/85 p-4 text-sm shadow-[0_8px_24px_rgba(15,23,42,0.035)]">
+              <div className="rounded-xl bg-background/95 p-4 text-sm ring-1 ring-border/45">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="font-medium">{selectedEvidence.label}</div>

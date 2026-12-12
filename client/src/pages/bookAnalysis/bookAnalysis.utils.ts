@@ -49,6 +49,22 @@ export function formatDate(value?: string | null): string {
   return formatDateTime(value);
 }
 
+export function formatCompactDate(value?: string | null): string {
+  if (!value) {
+    return "";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return formatDate(value);
+  }
+  const now = new Date();
+  const sameYear = date.getFullYear() === now.getFullYear();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const monthDay = `${date.getMonth() + 1}/${date.getDate()}`;
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return sameYear ? `${monthDay} ${time}` : `${date.getFullYear()}/${monthDay}`;
+}
+
 export function syncDrafts(detail: BookAnalysisDetail): Record<string, SectionDraft> {
   return Object.fromEntries(detail.sections.map((section) => [section.id, buildSectionDraft(section)]));
 }
