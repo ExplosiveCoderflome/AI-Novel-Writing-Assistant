@@ -25,6 +25,8 @@ import { InlineChapterBodyEditor } from "./editing/InlineChapterBodyEditor";
 import { SelectionFeedbackPanel } from "./editing/SelectionFeedbackPanel";
 import { BookFeedbackRulesDrawer } from "./editing/BookFeedbackRulesDrawer";
 import { resolveWorkspaceChapterProvenance } from "./chapterProvenance";
+import { ChapterChangeReportPanel } from "./changes/ChapterChangeReportPanel";
+import { locateEvidenceParagraph } from "./changes/proseEvidenceLocate";
 import {
   buildHumanFeedbackInstruction,
   buildHumanFeedbackRepairBrief,
@@ -45,6 +47,7 @@ export function ChapterReader({
   onSelect,
   onOpenChapterReview,
   onCharacter,
+  onTalkToCharacter,
   onChapter,
   chapters,
   generation = null,
@@ -66,6 +69,7 @@ export function ChapterReader({
   onSelect?: (item: Selection) => void;
   onOpenChapterReview?: () => void;
   onCharacter: (id: string) => void;
+  onTalkToCharacter?: (id: string) => void;
   onChapter: (id: string) => void;
   chapters: WorkspaceChapter[];
   generation?: DirectorGenerationSnapshot | null;
@@ -100,6 +104,8 @@ export function ChapterReader({
   const [showCharactersTray, setShowCharactersTray] = useState(false);
   const [showReviewDebt, setShowReviewDebt] = useState(false);
   const [showSelectionHint, setShowSelectionHint] = useState(false);
+  const [highlightedParagraphIndex, setHighlightedParagraphIndex] = useState<number | null>(null);
+  const [locateNotice, setLocateNotice] = useState<string | null>(null);
   const proseContainerRef = useRef<HTMLDivElement>(null);
   const proseRef = useRef<HTMLDivElement>(null);
   const feedbackPanelRef = useRef<HTMLDivElement>(null);
@@ -756,7 +762,11 @@ export function ChapterReader({
             <p
               key={paragraph.index}
               data-paragraph-index={paragraph.index}
-              className="whitespace-pre-wrap break-words"
+              className={`whitespace-pre-wrap break-words transition-colors ${
+                highlightedParagraphIndex === paragraph.index
+                  ? "rounded-md bg-primary/12 px-2.5 py-1.5 -mx-2.5"
+                  : ""
+              }`}
             >
               {paragraph.text}
             </p>
@@ -841,6 +851,28 @@ export function ChapterReader({
       </div>
     )}
     <div ref={tail}/>
+    {locateNotice ? (
+      <p role="status" className="mt-4 text-xs text-muted-foreground">{locateNotice}</p>
+    ) : null}
+    {!isEditing && !isWriting && !isPreview && edition.content?.trim() ? (
+      <ChapterChangeReportPanel
+        novelId={novelId}
+        chapterId={chapter.id}
+        chapterRevision={`${chapter.updatedAt}:${chapter.wordCount}`}
+        onTalkToCharacter={onTalkToCharacter}
+        onLocateEvidence={(quotes) => {
+          const located = locateEvidenceParagraph(paragraphs, quotes);
+          if (!located) {
+            setLocateNotice(uiI18n.t("dialogueAndChanges.locateProseNotFound", { ns: "directorNext" }));
+            return;
+          }
+          setLocateNotice(null);
+          setHighlightedParagraphIndex(located.paragraphIndex);
+          const element = proseRef.current?.querySelector<HTMLElement>(`[data-paragraph-index="${located.paragraphIndex}"]`);
+          element?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }}
+      />
+    ) : null}
     <footer className="mt-12 flex justify-between gap-3 border-t border-border/50 pt-5">
       <Button variant="ghost" disabled={index <= 0 || isEditing} onClick={() => onChapter(chapters[index - 1].id)}>{uiI18n.t("previousChapter", {ns: "directorNext"})}</Button>
       <Button variant="ghost" disabled={index < 0 || index >= chapters.length - 1 || isEditing} onClick={() => onChapter(chapters[index + 1].id)}>{uiI18n.t("nextChapter", {ns: "directorNext"})}</Button>

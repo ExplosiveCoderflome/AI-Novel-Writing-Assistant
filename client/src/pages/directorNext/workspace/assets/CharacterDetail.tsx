@@ -1,12 +1,12 @@
 import {characterFieldLabel} from "../characters/presentation";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import type {DirectorCharacterMaterials} from "@ai-novel/shared/types/director/workspace";
-import {Package, Sparkles} from "lucide-react";
+import {MessageCircle, Package, Sparkles} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {AssetSection,SavedFields} from "./sections";
 
-export function CharacterDetail({character, onCharacter, onEditCharacter, onResources, canAdjust = false}: {
-  character: DirectorCharacterMaterials; onCharacter: (id:string)=>void; onEditCharacter?: (id:string)=>void;
+export function CharacterDetail({character, onCharacter, onTalkToCharacter, onEditCharacter, onResources, canAdjust = false}: {
+  character: DirectorCharacterMaterials; onCharacter: (id:string)=>void; onTalkToCharacter?: (id:string)=>void; onEditCharacter?: (id:string)=>void;
   onResources?: (id:string)=>void; canAdjust?:boolean;
 }) {
   useUiTranslation("directorNext");
@@ -55,6 +55,8 @@ export function CharacterDetail({character, onCharacter, onEditCharacter, onReso
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2 pt-1">
+        {onTalkToCharacter && <Button size="sm" onClick={()=>onTalkToCharacter(character.id)}>
+          <MessageCircle aria-hidden="true" className="size-3.5"/>{uiI18n.t("dialogueAndChanges.chatWithCharacterAction", {ns: "directorNext"})}</Button>}
         <Button size="sm" variant="outline" onClick={()=>onCharacter(character.id)}>{canAdjust ? uiI18n.t("profileViewAndAdjustCharacter", {ns: "directorNext"}) : uiI18n.t("viewChangeHistory", {ns: "directorNext"})}</Button>
         {onEditCharacter && <Button size="sm" variant="outline" onClick={()=>onEditCharacter(character.id)}>
           <Sparkles aria-hidden="true" className="size-3.5"/>{uiI18n.t("profileEditCharacterProfileWithAi", {ns: "directorNext"})}</Button>}

@@ -9,7 +9,7 @@ import { ResourceDirectory } from "./ResourceDirectory";
 import { ChapterReader } from "./ChapterReader";
 import { ChapterReferencePanel } from "./ChapterReferencePanel";
 import { AssetDetail } from "./AssetDetail";
-import { CharacterDrawer } from "./CharacterDrawer";
+import { CharacterDrawer, type CharacterDrawerTab } from "./CharacterDrawer";
 import { PlanningDetail, resolveChapterPlanningContext } from "./PlanningDetail";
 import { resolveSelection } from "./model";
 import type { Selection, WorkspaceBook } from "./model";
@@ -32,15 +32,17 @@ const CharacterGraphView = lazy(()=>import("./visualizations").then(module=>({de
 const ProductionFlowView = lazy(()=>import("./visualizations").then(module=>({default:module.ProductionFlowView})));
 const CHAPTER_REFERENCE_DOCK_MIN_WIDTH = 896;
 
-export function NovelWorkspace({ book, preview = false, review, onLeaveReview, onOpenChapterReview, replanTarget, followGeneration = false, generation = null, activity, onEditChapter, editedChapter, onInlineChapterSaved, onInlineEditingChange, onAdjustingCharacter, onOpenProseReview, openCharacterRequest, onFocusContextChange }: { book: WorkspaceBook; preview?: boolean; review?:URLSearchParams; onLeaveReview?:()=>void; onOpenChapterReview?:()=>void; replanTarget?:{chapterId:string;planId:string|null}; followGeneration?:boolean; generation?:DirectorGenerationSnapshot|null; activity?:DirectorWorkspaceActivity; onEditChapter?:(chapterId:string)=>void; editedChapter?:{id:string;revision:number}|null; onInlineChapterSaved?:(chapterId:string)=>Promise<void>|void; onInlineEditingChange?:(active:boolean)=>void; onAdjustingCharacter?:(active:boolean)=>void; onOpenProseReview?:(suggestions:CharacterProfileImpactSuggestion[])=>void; openCharacterRequest?:{characterId:string;nonce:number}|null; onFocusContextChange?:(focus:WorkspaceFocusContext|null)=>void }) {
+export function NovelWorkspace({ book, preview = false, review, onLeaveReview, onOpenChapterReview, replanTarget, followGeneration = false, generation = null, activity, onEditChapter, editedChapter, onInlineChapterSaved, onInlineEditingChange, onAdjustingCharacter, onOpenProseReview, openCharacterRequest, onFocusContextChange, onHandoffToBookEdit }: { book: WorkspaceBook; preview?: boolean; review?:URLSearchParams; onLeaveReview?:()=>void; onOpenChapterReview?:()=>void; replanTarget?:{chapterId:string;planId:string|null}; followGeneration?:boolean; generation?:DirectorGenerationSnapshot|null; activity?:DirectorWorkspaceActivity; onEditChapter?:(chapterId:string)=>void; editedChapter?:{id:string;revision:number}|null; onInlineChapterSaved?:(chapterId:string)=>Promise<void>|void; onInlineEditingChange?:(active:boolean)=>void; onAdjustingCharacter?:(active:boolean)=>void; onOpenProseReview?:(suggestions:CharacterProfileImpactSuggestion[])=>void; openCharacterRequest?:{characterId:string;nonce:number}|null; onFocusContextChange?:(focus:WorkspaceFocusContext|null)=>void; onHandoffToBookEdit?:(prompt:string)=>void }) {
   useUiTranslation("directorNext");
   const {preferences: readingDisplay, updatePreferences: onReadingDisplayChange} = useReadingDisplayPreferences();
   const [characterAdjustment, setCharacterAdjustment] = useState<CharacterForwardPreview | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [characterDrawerTab, setCharacterDrawerTab] = useState<CharacterDrawerTab>("profile");
   const [characterId, setCharacterId] = useState<string | null>(null);
   useEffect(() => {
     if (!openCharacterRequest?.characterId) return;
     setCharacterId(openCharacterRequest.characterId);
+    setCharacterDrawerTab("profile");
     setEditingProfile(true);
   }, [openCharacterRequest]);
   const live = followGeneration && generation?.novelId === book.novel.id ? generation : null;
@@ -144,9 +146,10 @@ export function NovelWorkspace({ book, preview = false, review, onLeaveReview, o
     setSelection(item);
     if (item.kind === "chapter") setReadingOrder(book.chapters.find(row => row.id === item.id)?.order ?? null);
   }
-  function openCharacter(id: string, editProfile = false) {
+  function openCharacter(id: string, editProfile = false, initialTab: CharacterDrawerTab = "profile") {
     if (chapter) setReadingOrder(chapter.order);
     setCharacterId(id);
+    setCharacterDrawerTab(initialTab);
     setProfileEditing(editProfile);
   }
   const directory = <aside className={directoryOpen ? "flex h-full min-h-0 flex-col" : "shrink-0"}>
@@ -185,6 +188,7 @@ export function NovelWorkspace({ book, preview = false, review, onLeaveReview, o
             onSelect={select}
             onOpenChapterReview={onOpenChapterReview}
             onCharacter={openCharacter}
+            onTalkToCharacter={preview ? undefined : id => openCharacter(id, false, "dialogue")}
             onChapter={id => select({kind:"chapter",id})}
             generation={live?.chapterId===chapter.id ? live : null}
             followGeneration={followGeneration}
@@ -219,13 +223,15 @@ export function NovelWorkspace({ book, preview = false, review, onLeaveReview, o
         : selected.kind === "character_timeline" ? <CastTimeline book={book} onSelect={select} preview={preview}/>
         : selected.kind === "foreshadowing" || selected.kind === "resources" || selected.kind === "character_resources" ? <LedgerView book={book} selection={selected} onSelect={select} preview={preview}/>
         : selected.kind === "beat" || selected.kind === "plan" || (selected.kind === "volume" && book.planning) ? null : <AssetDetail book={book} selected={selected} onCharacter={openCharacter}
+          onTalkToCharacter={preview ? undefined : id => openCharacter(id, false, "dialogue")}
           onEditCharacter={id => openCharacter(id, true)} onSelect={select} preview={preview} />}
     </section>;
   const showVolumeSummary = savedReview ? savedReview.type === "volume_strategy" : selected.kind === "volumes" || selected.kind === "volume";
   const readingPane = showVolumeSummary && !preview ? <VolumeEmphasisProvider book={book}>{content}</VolumeEmphasisProvider> : content;
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     {directoryOpen ? <ResizableWorkspace id="director-resource-layout" className="min-h-0 flex-1" label={uiI18n.t("adjustDirectoryWidth", {ns: "directorNext"})} defaultLeft={20} minLeft={180} minRight={340} breakpoint={560} left={directory} right={readingPane}/> : <>{directory}{readingPane}</>}
-    {character ? <CharacterDrawer key={character.id} book={book} character={character} readingOrder={chapter?.order ?? readingOrder} preview={preview} onClose={() => {if (!characterAdjustment) setCharacterId(null);}} onChapter={id => select({kind:"chapter",id})} onPlan={id => select({kind:"plan",id})} onResources={id=>{setCharacterId(null);select({kind:"character_resources",id});}} onAdjust={preview ? undefined : setAdjustment}
+    {character ? <CharacterDrawer key={character.id} book={book} character={character} readingOrder={chapter?.order ?? readingOrder} preview={preview} initialTab={characterDrawerTab} onClose={() => {if (!characterAdjustment) setCharacterId(null);}} onChapter={id => select({kind:"chapter",id})} onPlan={id => select({kind:"plan",id})} onResources={id=>{setCharacterId(null);select({kind:"character_resources",id});}} onAdjust={preview ? undefined : setAdjustment}
+      onHandoffToBookEdit={preview ? undefined : onHandoffToBookEdit}
       onOpenProseReview={suggestions => {setCharacterId(null); onOpenProseReview?.(suggestions);}}
       editingProfile={editingProfile} onProfileEditingChange={setProfileEditing}/> : null}
     {character && characterAdjustment ? <CharacterForwardAdjustDialog novelId={book.novel.id} character={character} initialPreview={characterAdjustment} onClose={() => setAdjustment(null)}/> : null}

@@ -5,7 +5,11 @@ import type {
   CharacterConversationTurn,
   CharacterSubjectRef,
 } from "@ai-novel/shared/types/characterConversation";
-import type { CharacterDialogueInfluence } from "@ai-novel/shared/types/characterDialogue";
+import type {
+  CharacterDialogueInfluence,
+  CharacterDialogueInfluenceActivateInput,
+  CharacterDialogueInfluenceScopeCheck,
+} from "@ai-novel/shared/types/characterDialogue";
 import { apiClient } from "./client";
 
 export type CharacterConversationSessionView = CharacterConversationSession & {
@@ -68,17 +72,52 @@ export async function sendCharacterConversationTurn(
   return data;
 }
 
-export async function activateCharacterConversationInfluence(sessionId: string, request: CharacterConversationRequest) {
+export async function listCharacterConversationInfluences(request: CharacterConversationRequest) {
+  const { data } = await apiClient.get<ApiResponse<CharacterDialogueInfluence[]>>(
+    "/character-conversations/influences",
+    { params: toRequestParams(request) },
+  );
+  return data;
+}
+
+export async function withdrawCharacterConversationInfluence(
+  influenceId: string,
+  request: CharacterConversationRequest,
+) {
   const { data } = await apiClient.post<ApiResponse<CharacterDialogueInfluence>>(
-    `/character-conversations/sessions/${sessionId}/influence/activate`,
+    `/character-conversations/influences/${encodeURIComponent(influenceId)}/withdraw`,
     toRequestParams(request),
+  );
+  return data;
+}
+
+export async function checkCharacterConversationInfluenceScope(
+  sessionId: string,
+  request: CharacterConversationRequest,
+  input?: { targetStartChapterOrder?: number; targetEndChapterOrder?: number },
+) {
+  const { data } = await apiClient.post<ApiResponse<CharacterDialogueInfluenceScopeCheck>>(
+    `/character-conversations/sessions/${encodeURIComponent(sessionId)}/influence/scope-check`,
+    { ...toRequestParams(request), ...(input ?? {}) },
+  );
+  return data;
+}
+
+export async function activateCharacterConversationInfluence(
+  sessionId: string,
+  request: CharacterConversationRequest,
+  input?: CharacterDialogueInfluenceActivateInput,
+) {
+  const { data } = await apiClient.post<ApiResponse<CharacterDialogueInfluence>>(
+    `/character-conversations/sessions/${encodeURIComponent(sessionId)}/influence/activate`,
+    { ...toRequestParams(request), ...(input ?? {}) },
   );
   return data;
 }
 
 export async function dismissCharacterConversationInfluence(sessionId: string, request: CharacterConversationRequest) {
   const { data } = await apiClient.post<ApiResponse<CharacterDialogueInfluence>>(
-    `/character-conversations/sessions/${sessionId}/influence/dismiss`,
+    `/character-conversations/sessions/${encodeURIComponent(sessionId)}/influence/dismiss`,
     toRequestParams(request),
   );
   return data;

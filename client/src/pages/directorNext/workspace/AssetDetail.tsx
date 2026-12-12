@@ -6,8 +6,8 @@ import {WorldDetail,StoryDetail,CharacterDetail,CastOverview,PlanningOverview} f
 import {CharacterAppearances} from "./characters/CharacterAppearances";
 import {SavedFields} from "./assets/sections";
 
-export function AssetDetail({ book, selected, onCharacter, onEditCharacter, onSelect, preview=false }: {
-  book: WorkspaceBook; selected: Selection; onCharacter: (id: string) => void; onEditCharacter?: (id: string) => void;
+export function AssetDetail({ book, selected, onCharacter, onTalkToCharacter, onEditCharacter, onSelect, preview=false }: {
+  book: WorkspaceBook; selected: Selection; onCharacter: (id: string) => void; onTalkToCharacter?: (id: string) => void; onEditCharacter?: (id: string) => void;
   onSelect?: (selection:Selection)=>void; preview?:boolean;
 }) {
   useUiTranslation("directorNext");
@@ -20,7 +20,7 @@ export function AssetDetail({ book, selected, onCharacter, onEditCharacter, onSe
     {selected.kind === "world" ? <WorldDetail world={materials.world} onSelect={onSelect}/> : null}
     {selected.kind === "characters" ? <CastOverview book={book} onSelect={onSelect}/> : null}
     {selected.kind === "volumes" ? <PlanningOverview book={book} onSelect={onSelect}/> : null}
-    {character ? <CharacterDetail character={character} onCharacter={onCharacter} onEditCharacter={preview ? undefined : onEditCharacter}
+    {character ? <CharacterDetail character={character} onCharacter={onCharacter} onTalkToCharacter={preview ? undefined : onTalkToCharacter} onEditCharacter={preview ? undefined : onEditCharacter}
       onResources={onSelect ? id=>onSelect({kind:"character_resources",id}) : undefined} canAdjust={!preview}/> : null}
     {character && onSelect ? <CharacterAppearances novelId={book.novel.id} characterId={character.id} boundary="latest" preview={preview} planning={book.planning} notices={book.characterForwardPlanNotices} onSelect={onSelect}/> : null}
     {volume ? <SavedFields labelFor={assetFieldLabel} lead fields={[["discussionVolumeSummary",volume.summary,<VolumeSummaryText id={volume.id} text={volume.summary}/>],["volumeHighlights",volume.mainPromise],["plannedChapterCount",String(volume.chapterCount)]]}/> : null}
