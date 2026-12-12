@@ -63,6 +63,11 @@
 #### 优化
 
 - 收口 V2 角色抽屉流程：在同一抽屉内统一切换角色档案、角色对话与后续状态调整，并支持开写正文前按已确认设定直接和角色交谈。
+- 公开体验空间内置免费体验默认每日 Token 额度提升至单访客 30 万 / 同网络 60 万，顶栏与模型设置弹窗同步展示剩余次数与剩余 Token。
+
+#### 修复
+
+- 修复公开体验空间流式请求未能按实际 Token 用量回填结算导致短篇创作中途被预留估算提前截断的问题。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

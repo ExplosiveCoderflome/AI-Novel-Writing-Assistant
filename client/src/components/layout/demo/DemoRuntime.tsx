@@ -6,7 +6,7 @@ import { Link, Navigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { ModelSettingsDialog } from "@/pages/settings/models/ModelSettingsDialog";
 import { DemoModelContext, useDemoModelConnection } from "./useDemoModelConnection";
-import { requiresModelCorrection } from "@/lib/demo";
+import { formatDemoTokenBudget, requiresModelCorrection } from "@/lib/demo";
 
 export interface DemoComplianceInfo {
   reportUrl: string | null;
@@ -28,7 +28,7 @@ export function isDemoRouteAvailable(path: string) {
   return !unavailable.some(prefix => path === prefix || path.startsWith(`${prefix}/`));
 }
 export function DemoRuntime({ session, children }: { session: DemoSession; children: ReactNode }) {
-  useUiTranslation("demo");
+  const { i18n } = useUiTranslation("demo");
   const { pathname } = useLocation();
   const model = useDemoModelConnection(session.visitorId);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -66,6 +66,7 @@ const DEFAULT_REPORT_URL = "https://github.com/ExplosiveCoderflome/AI-Novel-Writ
           ns: "demo",
           remaining: model.hosted.visitorRemainingRequests,
           total: model.hosted.visitorDailyRequests,
+          remainingTokens: formatDemoTokenBudget(model.hosted.visitorRemainingTokens, i18n.language),
         })
         : uiI18n.t("byokTopBarStatus", {ns: "demo"})
       : model.hosted?.available

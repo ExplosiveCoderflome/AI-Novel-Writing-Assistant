@@ -1,5 +1,5 @@
 export {
-  DEMO_MODEL_PRESETS, defaultDemoModel, matchDemoModelPreset, normalizeDemoProfile, readTabModel, resolveTabKey,
+  DEMO_MODEL_PRESETS, defaultDemoModel, formatDemoTokenBudget, matchDemoModelPreset, normalizeDemoProfile, readTabModel, resolveTabKey,
   storeTabModel, type DemoModelPreset, type DemoModelProfile,
 } from "./model.ts";
 export {
