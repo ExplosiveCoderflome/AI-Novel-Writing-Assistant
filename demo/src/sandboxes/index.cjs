@@ -5,6 +5,12 @@ const { randomBytes } = require("node:crypto");
 const { verifyDatabase, verifyTemplate } = require("../build/template.cjs");
 const { ownedPaths, directoryBytes, checkStorage, createVisitorFiles, unavailable } = require("./files.cjs");
 const { launch, response, isIdle } = require("./runtime.cjs");
+const {
+  msUntilNextBeijingHour,
+  nextBeijingHourTimestamp,
+  removeSandboxDirectorySafe,
+  purgeOrphanSandboxDirectories,
+} = require("./cleanup.cjs");
 
 function sameModelProfile(left, right) {
   return left?.baseURL === right?.baseURL && left?.model === right?.model && left?.contextWindow === right?.contextWindow;
@@ -25,7 +31,11 @@ class SandboxManager {
     this.changingModel = new Set();
     this.reservedBytes = 0;
     this.closed = false;
+    this.wiping = false;
+    this.lastWipeAt = null;
     this.scheduleSweep();
+    this.scheduleExpiredPurge();
+    this.scheduleNightlyWipe();
   }
 
   scheduleSweep() {
@@ -34,6 +44,81 @@ class SandboxManager {
       this.sweepIdle().catch(() => {}).finally(() => this.scheduleSweep());
     }, Math.min(30000, Math.max(50, this.config.idleMs)));
     this.timer.unref();
+  }
+
+  scheduleExpiredPurge() {
+    if (this.closed || !this.config.expiredPurgeIntervalMs) return;
+    this.purgeTimer = setTimeout(() => {
+      this.purgeExpired().catch(() => {}).finally(() => this.scheduleExpiredPurge());
+    }, Math.max(1000, this.config.expiredPurgeIntervalMs));
+    this.purgeTimer.unref();
+  }
+
+  scheduleNightlyWipe() {
+    if (this.closed || this.config.nightlyWipeEnabled === false) return;
+    const delayMs = msUntilNextBeijingHour(this.config.nightlyWipeHourUtc8 ?? 4);
+    this.nightlyTimer = setTimeout(() => {
+      this.wipeAllSandboxes().catch(() => {}).finally(() => this.scheduleNightlyWipe());
+    }, delayMs);
+    this.nightlyTimer.unref();
+  }
+
+  wipeStatus() {
+    const enabled = this.config.nightlyWipeEnabled !== false;
+    const hourUtc8 = this.config.nightlyWipeHourUtc8 ?? 4;
+    return {
+      enabled,
+      hourUtc8,
+      lastWipeAt: this.lastWipeAt,
+      nextWipeAt: enabled ? new Date(nextBeijingHourTimestamp(hourUtc8)).toISOString() : null,
+    };
+  }
+
+  async purgeExpired(now = Date.now()) {
+    if (this.closed || this.wiping) return { purgedVisitors: 0, removedDirs: 0 };
+    const expired = this.registry.purgeExpiredVisitors?.(now) ?? [];
+    let removedDirs = 0;
+    for (const visitor of expired) {
+      this.config.clearVisitorModel?.(visitor.id);
+      const entry = this.entries.get(visitor.id);
+      if (entry) {
+        await this.stop(entry).catch(() => {});
+      }
+      if (await removeSandboxDirectorySafe(this.config, visitor.directory)) {
+        removedDirs += 1;
+      }
+    }
+    if (this.registry.listVisitorIds) {
+      removedDirs += await purgeOrphanSandboxDirectories(this.config, this.registry.listVisitorIds());
+    }
+    return { purgedVisitors: expired.length, removedDirs };
+  }
+
+  async wipeAllSandboxes() {
+    if (this.wiping) throw unavailable("正在清空体验数据，请稍后再试。", 409);
+    this.wiping = true;
+    try {
+      this.config.clearAllVisitorModels?.();
+      await Promise.allSettled([...this.provisions.values()]);
+      const activeEntries = [...this.entries.values()];
+      await Promise.allSettled(activeEntries.map((entry) => this.stop(entry)));
+      const wiped = this.registry.wipeAllVisitors?.() ?? [];
+      let removedDirs = 0;
+      for (const visitor of wiped) {
+        if (await removeSandboxDirectorySafe(this.config, visitor.directory)) {
+          removedDirs += 1;
+        }
+      }
+      removedDirs += await purgeOrphanSandboxDirectories(this.config, new Set());
+      this.lastWipeAt = new Date().toISOString();
+      return {
+        wipedVisitors: wiped.length,
+        removedDirs,
+        wipedAt: this.lastWipeAt,
+      };
+    } finally {
+      this.wiping = false;
+    }
   }
 
   reservedGrowth() {
@@ -266,6 +351,8 @@ class SandboxManager {
     if (this.closing) return this.closing;
     this.closed = true;
     clearTimeout(this.timer);
+    clearTimeout(this.purgeTimer);
+    clearTimeout(this.nightlyTimer);
     this.closing = (async () => {
       const work = [...this.provisions.values()];
       for (const entry of this.entries.values()) work.push(entry.opening, this.stop(entry));

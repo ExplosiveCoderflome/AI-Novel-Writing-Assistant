@@ -45,6 +45,13 @@
     <p id="hosted-summary" class="muted"></p>
     <div id="hosted-providers" class="provider-list"></div>
   </section>
+  <section id="wipe-panel" class="hosted-panel" hidden>
+    <div class="actions" style="justify-content:space-between">
+      <h2 style="margin:0">安全合规与定时清盘（UTC+8）</h2>
+      <button type="button" id="wipe-all-btn" class="secondary">立即清空全部体验数据</button>
+    </div>
+    <p id="wipe-summary" class="muted"></p>
+  </section>
   <form id="policy-form" hidden>
     <h2>容量与配额策略</h2>
     <label class="toggle"><input id="hostedTrialEnabled" name="hostedTrialEnabled" type="checkbox"> 启用内置体验模型通道（关闭后访客仍可使用自己的 API Key）</label>
@@ -100,6 +107,14 @@
       container.append(row);
     }
   }
+  function renderWipe(wipe){
+    const panel=document.querySelector('#wipe-panel');
+    if(!wipe){panel.hidden=true;return;}
+    panel.hidden=false;
+    const nextText=wipe.enabled&&wipe.nextWipeAt?`每日北京时间 ${String(wipe.hourUtc8).padStart(2,'0')}:00 自动清空 · 下次清空 ${new Date(wipe.nextWipeAt).toLocaleString()}`:'已关闭每晚自动清空（仍会定期清理过期沙盒）';
+    const lastText=wipe.lastWipeAt?` · 上次清空 ${new Date(wipe.lastWipeAt).toLocaleString()}`:'';
+    document.querySelector('#wipe-summary').textContent=nextText+lastText;
+  }
   function render(data){
     const policy=data.policy;
     currentPolicy=policy;
@@ -111,6 +126,7 @@
       const input=document.createElement('input');input.type='number';input.name=key;input.min=key==='minFreeBytes'?'0':'1';input.step='1';input.required=true;input.value=policy[key];wrapper.append(input);fields.append(wrapper);
     }
     renderHosted(data.hosted);
+    renderWipe(data.wipe);
     document.querySelector('#policy-form').hidden=false;
   }
   for(const [id,method] of [['load-form','GET'],['policy-form','PUT']])document.getElementById(id).addEventListener('submit',async event=>{
@@ -140,6 +156,17 @@
       const result=await request('/api/demo/admin/hosted/reset-cooldown','POST',{});
       renderHosted(result.hosted);
       show('已重置内置体验上游冷却状态。');
+    }catch(error){show(error.message,true);}finally{button.disabled=false;}
+  });
+  document.querySelector('#wipe-all-btn').addEventListener('click',async event=>{
+    if(!window.confirm('确认立即停止全部体验实例并永久清空所有访客空间数据？此操作不可恢复。'))return;
+    const button=event.target;button.disabled=true;
+    try{
+      const result=await request('/api/demo/admin/wipe','POST',{});
+      renderWipe(result.wipe);
+      const count=result.wipeResult?.wipedVisitors ?? 0;
+      const dirs=result.wipeResult?.removedDirs ?? 0;
+      show(`已清空 ${count} 条访客会话并物理删除 ${dirs} 个体验目录。`);
     }catch(error){show(error.message,true);}finally{button.disabled=false;}
   });
 </script>

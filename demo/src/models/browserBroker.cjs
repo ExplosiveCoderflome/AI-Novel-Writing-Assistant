@@ -136,11 +136,29 @@ class BrowserBroker {
     for (const entry of this.pending.values()) if (entry.visitorId === id) entry.cancel();
   }
 
+  clearVisitor(id) {
+    this.cancelPending(id);
+    const old = this.profiles.get(id);
+    if (old) {
+      this.runtimeTokens.delete(old.token);
+      this.profiles.delete(id);
+    }
+    this.notify(id);
+  }
+
+  clearAllVisitors() {
+    for (const entry of this.pending.values()) entry.cancel();
+    for (const id of this.polls.keys()) this.notify(id);
+    this.runtimeTokens.clear();
+    this.profiles.clear();
+  }
+
   async change(visitor, value, mode = "byok") {
     const id = visitor.id;
     if (this.changes.has(id) || this.stopping) throw changing();
     const old = this.profiles.get(id);
-    const profile = value === null ? null : normalizeProfile(value);
+    const allowedHosts = mode === "hosted" ? null : this.config.allowedProviderHosts;
+    const profile = value === null ? null : normalizeProfile(value, { allowedHosts });
     if (!old && !profile) return;
     if (
       old
@@ -290,11 +308,14 @@ class BrowserBroker {
         if (!body || typeof body !== "object" || Array.isArray(body)) {
           throw problem(400, "DEMO_INVALID_PROFILE", "请填写完整的模型配置。");
         }
-        const profile = normalizeProfile({
-          baseURL: body.baseURL,
-          model: body.model,
-          contextWindow: body.contextWindow,
-        });
+        const profile = normalizeProfile(
+          {
+            baseURL: body.baseURL,
+            model: body.model,
+            contextWindow: body.contextWindow,
+          },
+          { allowedHosts: this.config.allowedProviderHosts },
+        );
         const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
         delete body.apiKey;
         if (!/^[\x21-\x7e]{1,4096}$/.test(apiKey)) {

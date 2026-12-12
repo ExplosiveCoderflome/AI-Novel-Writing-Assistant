@@ -209,6 +209,7 @@ test("browser keys authorize each visitor's physical call and private manuscript
   t.after(() => upstream.close());
   const trap = randomBytes(32).toString("hex");
   const config = { ...loadConfig({}), dataDir, port: 0, host: "127.0.0.1", adminToken: randomBytes(32).toString("hex"),
+    allowedProviderHosts: ["a.example.com", "b.example.com", "api.deepseek.com"],
     keyWaitMs: 1500, modelPollMs: 250, idleMs: 600000,
     model: "unused-platform-model", modelApiKey: trap, modelContextWindow: 1024, modelBaseURL: upstream.localOrigin + "/platform-trap" };
   const template = verifyTemplate(config);

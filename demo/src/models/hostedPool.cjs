@@ -70,11 +70,14 @@ function parseHostedProviders(raw) {
     if (!/^[\x21-\x7e]{1,4096}$/.test(apiKey)) {
       throw new Error(`Hosted provider "${id}" requires a valid apiKey.`);
     }
-    const profile = normalizeProfile({
-      baseURL: item.baseURL,
-      model: item.model,
-      contextWindow: item.contextWindow ?? 128000,
-    });
+    const profile = normalizeProfile(
+      {
+        baseURL: item.baseURL,
+        model: item.model,
+        contextWindow: item.contextWindow ?? 128000,
+      },
+      { allowedHosts: null },
+    );
     const dailyRequestLimit = Number(item.dailyRequestLimit ?? 500);
     const dailyTokenLimit = Number(item.dailyTokenLimit ?? 2_000_000);
     const priority = Number(item.priority ?? index + 1);

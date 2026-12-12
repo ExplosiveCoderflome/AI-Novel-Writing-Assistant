@@ -105,7 +105,15 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
   function status(visitor) {
     const limits = { sessionTtlMs: config.sessionTtlMs, maxSandboxBytes: config.maxSandboxBytes,
       maxVisitorRequests: config.maxVisitorRequests, maxVisitorTokens: config.maxVisitorTokens };
-    return { demo: true, hasSession: Boolean(liveSession(visitor)), limits,
+    const wipe = manager.wipeStatus?.() ?? null;
+    const compliance = {
+      reportUrl: config.reportUrl || null,
+      allowedProviderHosts: Array.isArray(config.allowedProviderHosts) ? config.allowedProviderHosts : [],
+      nightlyWipeEnabled: wipe ? wipe.enabled : config.nightlyWipeEnabled !== false,
+      nightlyWipeHourUtc8: wipe ? wipe.hourUtc8 : (config.nightlyWipeHourUtc8 ?? 4),
+      nextWipeAt: wipe?.nextWipeAt ?? null,
+    };
+    return { demo: true, hasSession: Boolean(liveSession(visitor)), limits, compliance,
       ...(liveSession(visitor) ? { visitorId: visitor.id, expiresAt: new Date(visitor.expiresAt).toISOString() } : {}) };
   }
   async function sessions(req, res, visitor) {
@@ -153,7 +161,11 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
       throw new GatewayError(403, "DEMO_ORIGIN_REQUIRED", "请从本体验站点打开操作页面。");
     }
     if (resource === "/api/health" && read) { writeJson(req, res, 200, { success: true, demo: true }); return; }
-    if (resource === "/api/demo/admin/policy" || resource === "/api/demo/admin/hosted/reset-cooldown") {
+    if (
+      resource === "/api/demo/admin/policy"
+      || resource === "/api/demo/admin/hosted/reset-cooldown"
+      || resource === "/api/demo/admin/wipe"
+    ) {
       const network = visitorNetwork(req, config);
       checkAdminRate(network);
       const presented = /^Bearer (.+)$/i.exec(req.headers.authorization ?? "")?.[1];
@@ -162,6 +174,13 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
         throw new GatewayError(403, "DEMO_ADMIN_REQUIRED", "需要有效的管理凭据。");
       }
       adminFailures.delete(network);
+      if (resource === "/api/demo/admin/wipe") {
+        if (req.method !== "POST") throw new GatewayError(405, "METHOD_NOT_ALLOWED", "此操作不支持。");
+        if (!manager.wipeAllSandboxes) throw new GatewayError(503, "DEMO_UNAVAILABLE", "数据清空能力暂不可用。");
+        const result = await manager.wipeAllSandboxes();
+        writeJson(req, res, 200, { wipeResult: result, wipe: manager.wipeStatus?.() ?? null });
+        return;
+      }
       if (resource === "/api/demo/admin/hosted/reset-cooldown") {
         if (req.method !== "POST") throw new GatewayError(405, "METHOD_NOT_ALLOWED", "此操作不支持。");
         const body = await readPolicy(req).catch(() => ({}));
@@ -177,7 +196,11 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
         if (!validatePatch(patch)) throw new GatewayError(400, "DEMO_INVALID_POLICY", "请检查限额名称及数值范围。");
         policy = manager.updatePolicy ? await manager.updatePolicy(patch) : registry.setPolicy(patch);
       }
-      writeJson(req, res, 200, { policy, ...(hostedAdmin ? { hosted: hostedAdmin.summary() } : {}) });
+      writeJson(req, res, 200, {
+        policy,
+        ...(hostedAdmin ? { hosted: hostedAdmin.summary() } : {}),
+        ...(manager.wipeStatus ? { wipe: manager.wipeStatus() } : {}),
+      });
       return;
     }
     let visitor = registry.lookup(readCookie(req, authCookie));

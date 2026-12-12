@@ -1,6 +1,28 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { parseHostedProviders } = require('./models/hostedPool.cjs');
+const { parseAllowedProviderHosts } = require('./models/endpoint.cjs');
+
+const DEFAULT_REPORT_URL = 'https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/new?labels=abuse-report&title=%5BDemo+%E8%BF%9D%E8%A7%84%E5%86%85%E5%AE%B9%E4%B8%BE%E6%8A%A5%5D';
+
+function parseReportUrl(raw) {
+  const value = String(raw ?? '').trim();
+  if (!value) return DEFAULT_REPORT_URL;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' || url.protocol === 'mailto:') return url.href;
+  } catch {}
+  throw new Error('DEMO_REPORT_URL must be an https:// or mailto: URL.');
+}
+
+function parseNightlyWipeHour(raw) {
+  if (raw === undefined || String(raw).trim() === '') return 4;
+  const hour = Number(raw);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
+    throw new Error('DEMO_NIGHTLY_WIPE_HOUR_UTC8 must be an integer between 0 and 23.');
+  }
+  return hour;
+}
 
 const MiB = 1024 * 1024;
 const DEFAULT_POLICY = Object.freeze({
@@ -37,12 +59,32 @@ function loadConfig(env = process.env) {
   if (env.DEMO_TRUSTED_PROXY_IP && !require('node:net').isIP(env.DEMO_TRUSTED_PROXY_IP))
     throw new Error('DEMO_TRUSTED_PROXY_IP must be one exact proxy IP.');
   const hostedProviders = parseHostedProviders(env.DEMO_HOSTED_PROVIDERS_JSON);
+  const allowedProviderHosts = parseAllowedProviderHosts(env.DEMO_ALLOWED_PROVIDER_HOSTS);
+  const reportUrl = parseReportUrl(env.DEMO_REPORT_URL);
+  const nightlyWipeEnabled = env.DEMO_NIGHTLY_WIPE_ENABLED === undefined
+    ? true
+    : env.DEMO_NIGHTLY_WIPE_ENABLED === 'true';
+  const nightlyWipeHourUtc8 = parseNightlyWipeHour(env.DEMO_NIGHTLY_WIPE_HOUR_UTC8);
+  const expiredPurgeIntervalMs = env.DEMO_EXPIRED_PURGE_INTERVAL_MS
+    ? Math.max(1000, Number(env.DEMO_EXPIRED_PURGE_INTERVAL_MS))
+    : 15 * 60 * 1000;
+  const contentFilterEnabled = env.DEMO_CONTENT_FILTER_ENABLED === undefined
+    ? true
+    : env.DEMO_CONTENT_FILTER_ENABLED === 'true';
   return {
     ...DEFAULT_POLICY,
     hostedTrialEnabled: env.DEMO_HOSTED_TRIAL_ENABLED === undefined
       ? DEFAULT_POLICY.hostedTrialEnabled
       : env.DEMO_HOSTED_TRIAL_ENABLED === 'true',
     hostedProviders,
+    allowedProviderHosts,
+    contentFilterEnabled,
+    sensitiveWords: env.DEMO_SENSITIVE_WORDS || '',
+    sensitiveWordsFile: env.DEMO_SENSITIVE_WORDS_FILE?.trim() || '',
+    nightlyWipeEnabled,
+    nightlyWipeHourUtc8,
+    expiredPurgeIntervalMs,
+    reportUrl,
     turnstileSiteKey: env.DEMO_TURNSTILE_SITE_KEY?.trim() || '',
     turnstileSecretKey: env.DEMO_TURNSTILE_SECRET_KEY?.trim() || '',
     rootDir, dataDir: path.resolve(env.DEMO_DATA_DIR || path.join(rootDir, 'demo/.state')),
