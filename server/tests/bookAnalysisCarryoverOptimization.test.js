@@ -147,6 +147,7 @@ test("BookAnalysisCommandService.supplementSections unfreezes only requested mis
   const enqueued = [];
   service.enqueueTask = (task) => enqueued.push(task);
 
+  const analysisUpdates = [];
   const sectionUpdates = [];
   stubDatabaseMethod(t, prisma.bookAnalysis, "findUnique", async () => ({
     id: "analysis-1",
@@ -154,13 +155,17 @@ test("BookAnalysisCommandService.supplementSections unfreezes only requested mis
     sections: [
       { sectionKey: "overview", status: "succeeded", frozen: false, aiContent: "总览", editedContent: null, structuredDataJson: null },
       { sectionKey: "plot_structure", status: "succeeded", frozen: false, aiContent: "结构", editedContent: null, structuredDataJson: null },
+      { sectionKey: "worldbuilding", status: "succeeded", frozen: true, aiContent: "已冻结可读设定", editedContent: null, structuredDataJson: null },
       { sectionKey: "market_highlights", status: "idle", frozen: true, aiContent: null, editedContent: null, structuredDataJson: null },
       { sectionKey: "timeline", status: "idle", frozen: true, aiContent: null, editedContent: null, structuredDataJson: null },
     ],
   }));
   stubDatabaseMethod(t, prisma, "$transaction", async (fn) => fn({
     bookAnalysis: {
-      updateMany: async () => ({ count: 1 }),
+      updateMany: async (args) => {
+        analysisUpdates.push(args);
+        return { count: 1 };
+      },
     },
     bookAnalysisSection: {
       updateMany: async (args) => {
@@ -170,10 +175,13 @@ test("BookAnalysisCommandService.supplementSections unfreezes only requested mis
     },
   }));
 
-  const detail = await service.supplementSections("analysis-1", ["plot_structure", "market_highlights"]);
+  const detail = await service.supplementSections("analysis-1", ["plot_structure", "worldbuilding", "market_highlights"]);
   assert.equal(detail.id, "analysis-1");
+  assert.equal(analysisUpdates.length, 1);
+  assert.equal(analysisUpdates[0].data.attemptCount, 0);
   assert.equal(sectionUpdates.length, 1);
   assert.deepEqual(sectionUpdates[0].where.sectionKey.in, ["market_highlights"]);
+  assert.ok(Array.isArray(sectionUpdates[0].where.OR), "section reset preserves frozen readable guard");
   assert.deepEqual(sectionUpdates[0].data, { frozen: false, status: "idle" });
   assert.deepEqual(enqueued, [{ analysisId: "analysis-1", kind: "full" }]);
 });

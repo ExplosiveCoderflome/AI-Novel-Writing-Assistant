@@ -194,8 +194,8 @@ export default function BookAnalysisSidebar(props: BookAnalysisSidebarProps) {
               <div
                 className={`absolute bottom-2 right-2 transition-opacity ${
                   isActiveTask
-                    ? "opacity-100"
-                    : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                    ? "pointer-events-auto opacity-100"
+                    : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
                 }`}
               >
                 <TaskRecordActions kind="book_analysis" id={item.id} status={item.status} title={item.title} allowStop compact />

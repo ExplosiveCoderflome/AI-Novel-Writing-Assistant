@@ -132,7 +132,10 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
     : sourceCharCount;
   const effectiveSourceCharCount = selectedSourceRange ? selectedRangeCharCount : sourceCharCount;
   const sourceRangeValid = !selectedSourceRange || Boolean(rangeStartChapter && rangeEndChapter && selectedRangeCharCount > 0);
+  // 187,600 is the sliding-window upper bound; chapter-merged segments can reach up to 12 * 16,000 = 192,000 chars.
+  const hardSingleRunLimitChars = 192_000;
   const exceedsSingleRunLimit = !isDiagnosisMode && effectiveSourceCharCount > BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS;
+  const exceedsHardSingleRunLimit = !isDiagnosisMode && effectiveSourceCharCount > hardSingleRunLimitChars;
   const recommendedAdaptationRange = buildRecommendedSourceRangeForGoal(sortedSourceChapters, "adaptation");
   const recommendedContinuationRange = buildRecommendedSourceRangeForGoal(sortedSourceChapters, "continuation");
   const estimatedSegmentCount = effectiveSourceCharCount > 0
@@ -157,7 +160,7 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
 
   const canSubmit = isDiagnosisMode
     ? Boolean(selectedDiagnosisNovelId) && !createDiagnosisPending
-    : Boolean(selectedDocumentId) && sourceRangeValid && !exceedsSingleRunLimit && !createPending;
+    : Boolean(selectedDocumentId) && sourceRangeValid && !exceedsHardSingleRunLimit && !createPending;
   const submitting = isDiagnosisMode ? createDiagnosisPending : createPending;
   const submitLabel = isDiagnosisMode
     ? (createDiagnosisPending ? uiI18n.t("display.creatingDiagnosis", {ns: "bookAnalysis"}) : uiI18n.t("display.createDiagnosis", {ns: "bookAnalysis"}))

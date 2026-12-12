@@ -118,7 +118,7 @@ export const BOOK_ANALYSIS_PRESETS: ReadonlyArray<{
     key: "continuation",
     title: "续写准备",
     summary: "聚焦人物系统、剧情结构与故事时间线，重点沉淀终局状态与未完线索，适合直接续写原作。",
-    sectionKeys: ["overview", "plot_structure", "character_system", "timeline"],
+    sectionKeys: ["overview", "plot_structure", "timeline", "character_system"],
   },
   {
     key: "complete",

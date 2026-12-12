@@ -11,7 +11,6 @@ import type { DocumentChapter } from "@ai-novel/shared/types/knowledge";
 import { ChevronDown, LocateFixed } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import MarkdownViewer, {
-  buildMarkdownHeadingId,
   extractMarkdownH2Headings,
 } from "@/components/common/MarkdownViewer";
 import { Badge } from "@/components/ui/badge";
@@ -106,15 +105,15 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
   const frozenChangePending = draft.frozen !== section.frozen;
   const headingIdPrefix = `ba-heading-${section.sectionKey}`;
   const manuscriptHeadings = useMemo(
-    () => (hasContent ? extractMarkdownH2Headings(draft.editedContent) : []),
-    [draft.editedContent, hasContent],
+    () => (hasContent ? extractMarkdownH2Headings(draft.editedContent, headingIdPrefix) : []),
+    [draft.editedContent, hasContent, headingIdPrefix],
   );
   const manuscriptCharCount = useMemo(
     () => draft.editedContent.replace(/\s+/g, "").length,
     [draft.editedContent],
   );
-  const scrollToHeading = (heading: string) => {
-    const element = document.getElementById(buildMarkdownHeadingId(headingIdPrefix, heading));
+  const scrollToHeading = (headingId: string) => {
+    const element = document.getElementById(headingId);
     element?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const contentBlock = hasContent ? (
@@ -257,12 +256,12 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
                 <nav className="flex flex-wrap items-center gap-1" aria-label={uiI18n.t("analysisManuscript", { ns: "bookAnalysis" })}>
                   {manuscriptHeadings.map((heading) => (
                     <button
-                      key={heading}
+                      key={heading.id}
                       type="button"
                       className="rounded-md px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                      onClick={() => scrollToHeading(heading)}
+                      onClick={() => scrollToHeading(heading.id)}
                     >
-                      {heading}
+                      {heading.text}
                     </button>
                   ))}
                 </nav>

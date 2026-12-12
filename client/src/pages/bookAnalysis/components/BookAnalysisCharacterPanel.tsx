@@ -24,6 +24,7 @@ import BookAnalysisCharacterCandidateCard from "./BookAnalysisCharacterCandidate
 import BookAnalysisCharacterDeepSections from "./BookAnalysisCharacterDeepSections";
 import BookAnalysisCharacterImagePanel from "./BookAnalysisCharacterImagePanel";
 import SelectControl from "@/components/common/SelectControl";
+import { availableChapterAnchors } from "../bookAnalysis.utils";
 
 const DEFAULT_DIMENSIONS: BookAnalysisCharacterDimension[] = [
   "basic",
@@ -125,21 +126,6 @@ function buildEditDraft(character: BookAnalysisCharacter): CharacterEditDraft {
     role: character.role,
     personality: character.profile.personality ?? "",
   };
-}
-
-function availableChapterAnchors(character: BookAnalysisCharacter): number[] {
-  const chapterIndexes = [
-    ...character.evidence.map((item) => item.chapterIndex),
-    ...character.profileSections.flatMap((section) => section.evidence.map((item) => item.chapterIndex)),
-    ...character.arcs.map((arc) => arc.chapterIndex),
-    ...character.scenes.flatMap((scene) => scene.evidence.map((item) => item.chapterIndex)),
-  ]
-    .filter((chapterIndex): chapterIndex is number => typeof chapterIndex === "number" && chapterIndex >= 0)
-    .map((chapterIndex) => chapterIndex + 1);
-  const appearanceChapterOrders = (character.appearance?.snapshots ?? [])
-    .filter((snapshot) => snapshot.chapterIndex >= 0 && snapshot.evidence.length > 0)
-    .map((snapshot) => snapshot.chapterIndex + 1);
-  return [...new Set([...chapterIndexes, ...appearanceChapterOrders])].sort((left, right) => left - right);
 }
 
 function formatImportanceLabel(importance?: string | null): string {

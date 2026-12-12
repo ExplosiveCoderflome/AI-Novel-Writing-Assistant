@@ -26,7 +26,7 @@ import { AppError } from "../../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
 import { creativeCarryoverContractPrompt } from "../../../../prompting/prompts/novel/creativeCarryoverContract.prompts";
 import { normalizeBookAnalysisStructuredData } from "../../../bookAnalysis/shared/bookAnalysis.utils";
-import { BookAnalysisChapterMicroService } from "../../../bookAnalysis/application/BookAnalysisChapterMicroService";
+import { bookAnalysisService } from "../../../bookAnalysis/BookAnalysisService";
 
 const SECTION_TITLE_BY_KEY = new Map(
   BOOK_ANALYSIS_SECTIONS.map((section) => [section.key, section.title] as const),
@@ -292,7 +292,7 @@ export class CreativeCarryoverContractService {
     let openingMicroSummary = "";
     if (input.mode === "adaptation") {
       try {
-        const microList = await new BookAnalysisChapterMicroService().list(materials.analysis.id);
+        const microList = await bookAnalysisService.listChapterMicroAnalyses(materials.analysis.id);
         const openingMicros = microList.filter((item) => item.chapterIndex <= 2).slice(0, 3);
         if (openingMicros.length > 0) {
           openingMicroSummary = openingMicros

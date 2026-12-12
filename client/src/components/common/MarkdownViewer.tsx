@@ -24,29 +24,54 @@ function extractNodeText(node: ReactNode): string {
     .trim();
 }
 
-export function buildMarkdownHeadingId(prefix: string, headingText: string): string {
-  return `${prefix}-${encodeURIComponent(headingText.trim())}`;
+export function buildMarkdownHeadingId(prefix: string, headingText: string, occurrence = 1): string {
+  const base = `${prefix}-${encodeURIComponent(headingText.trim())}`;
+  return occurrence > 1 ? `${base}-${occurrence}` : base;
 }
 
-export function extractMarkdownH2Headings(content: string): string[] {
-  const headings: string[] = [];
-  const seen = new Set<string>();
+function normalizeMarkdownInlineText(raw: string): string {
+  return raw
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/~~([^~]+)~~/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/_([^_]+)_/g, "$1")
+    .replace(/\\([\\`*_{}[\]()#+\-.!])/g, "$1")
+    .trim();
+}
+
+export interface MarkdownHeadingItem {
+  text: string;
+  id: string;
+}
+
+export function extractMarkdownH2Headings(content: string, prefix = "md"): MarkdownHeadingItem[] {
+  const headings: MarkdownHeadingItem[] = [];
+  const counts = new Map<string, number>();
   for (const line of content.split(/\r?\n/)) {
     const match = line.match(/^##\s+(.+?)\s*#*\s*$/);
     if (!match) {
       continue;
     }
-    const text = match[1].replace(/\*\*|__|`/g, "").trim();
-    if (!text || seen.has(text)) {
+    const text = normalizeMarkdownInlineText(match[1]);
+    if (!text) {
       continue;
     }
-    seen.add(text);
-    headings.push(text);
+    const nextCount = (counts.get(text) ?? 0) + 1;
+    counts.set(text, nextCount);
+    headings.push({
+      text,
+      id: buildMarkdownHeadingId(prefix, text, nextCount),
+    });
   }
   return headings;
 }
 
 export default function MarkdownViewer({ content, className, headingIdPrefix }: MarkdownViewerProps) {
+  const h2Counts = new Map<string, number>();
   const components: Components = {
     h1: ({ children }) => (
       <h1 className="mb-3 mt-6 text-lg font-semibold tracking-tight text-foreground first:mt-0">
@@ -55,7 +80,12 @@ export default function MarkdownViewer({ content, className, headingIdPrefix }: 
     ),
     h2: ({ children }) => {
       const text = extractNodeText(children);
-      const id = headingIdPrefix && text ? buildMarkdownHeadingId(headingIdPrefix, text) : undefined;
+      let id: string | undefined;
+      if (headingIdPrefix && text) {
+        const nextCount = (h2Counts.get(text) ?? 0) + 1;
+        h2Counts.set(text, nextCount);
+        id = buildMarkdownHeadingId(headingIdPrefix, text, nextCount);
+      }
       return (
         <h2
           id={id}

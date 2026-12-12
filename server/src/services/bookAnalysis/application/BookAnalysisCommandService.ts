@@ -550,6 +550,10 @@ export class BookAnalysisCommandService {
       if (!section) {
         return false;
       }
+      const hasReadableContent = Boolean(section.editedContent?.trim() || section.aiContent?.trim());
+      if (section.frozen && hasReadableContent) {
+        return false;
+      }
       return section.frozen || section.status !== "succeeded" || isEmptySucceededBookAnalysisSection(section);
     });
 
@@ -567,6 +571,7 @@ export class BookAnalysisCommandService {
         data: {
           status: "queued",
           pendingManualRecovery: false,
+          attemptCount: 0,
           progress: 0,
           lastError: null,
           heartbeatAt: null,
@@ -583,6 +588,16 @@ export class BookAnalysisCommandService {
         where: {
           analysisId,
           sectionKey: { in: keysToRun },
+          OR: [
+            { frozen: false },
+            {
+              frozen: true,
+              AND: [
+                { OR: [{ aiContent: null }, { aiContent: "" }] },
+                { OR: [{ editedContent: null }, { editedContent: "" }] },
+              ],
+            },
+          ],
         },
         data: {
           frozen: false,
