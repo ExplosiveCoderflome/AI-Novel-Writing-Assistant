@@ -90,9 +90,9 @@ export function ChapterVersionsDialog({
   const currentLength = currentContent.length;
 
   const handleCopy = async () => {
-    if (!selectedDetail?.content) return;
+    if (!selectedDetail?.content || !navigator.clipboard?.writeText) return;
     try {
-      await navigator.clipboard?.writeText(selectedDetail.content);
+      await navigator.clipboard.writeText(selectedDetail.content);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
