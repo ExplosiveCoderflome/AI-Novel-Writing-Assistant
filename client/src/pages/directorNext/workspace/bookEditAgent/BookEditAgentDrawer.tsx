@@ -70,6 +70,7 @@ export function BookEditAgentDrawer({
   focusContext,
   replanPlanId,
   restrictToReplan,
+  prefillRequest,
   open,
   onClose,
   onInspectChapter,
@@ -82,6 +83,7 @@ export function BookEditAgentDrawer({
   focusContext?: { label: string; context: string } | null;
   replanPlanId?: string;
   restrictToReplan?: boolean;
+  prefillRequest?: { text: string; nonce: number } | null;
   open: boolean;
   onClose: () => void;
   onInspectChapter?: (chapterId: string) => void;
@@ -92,6 +94,11 @@ export function BookEditAgentDrawer({
   useUiTranslation("directorNext");
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState("");
+  useEffect(() => {
+    if (prefillRequest?.text) {
+      setDraft(prefillRequest.text);
+    }
+  }, [prefillRequest?.nonce, prefillRequest?.text]);
   const [directivesOpen, setDirectivesOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<{ kind: "ok" | "error"; text: string } | null>(null);

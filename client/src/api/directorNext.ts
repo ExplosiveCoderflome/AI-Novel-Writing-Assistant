@@ -43,6 +43,13 @@ export async function getChapterContractPreview(novelId:string,chapterId:string)
     {errorPresentation:"inline"})).data;
 }
 
+export async function getChapterChangeReport(novelId: string, chapterId: string) {
+  return (await apiClient.get<ApiResponse<import("@ai-novel/shared/types/director/chapterChangeReport").ChapterChangeReport>>(
+    `/director-next/novels/${encodeURIComponent(novelId)}/chapters/${encodeURIComponent(chapterId)}/change-report`,
+    { errorPresentation: "inline" },
+  )).data;
+}
+
 export async function getDirectorLedgers(novelId:string):Promise<ApiResponse<DirectorWorkspaceLedgers>> {
   return (await apiClient.get<ApiResponse<DirectorWorkspaceLedgers>>(`/director-next/novels/${encodeURIComponent(novelId)}/ledgers`)).data;
 }

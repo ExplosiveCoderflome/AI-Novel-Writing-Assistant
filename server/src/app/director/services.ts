@@ -10,6 +10,7 @@ import {readDirectorWorkspace,readDirectorLedgers} from "./workspace";
 import {readDirectorProductionFlow} from "./workspace/productionFlow";
 import {annotateVolumeSummaries} from "./workspace/volumeEmphasis";
 import {readChapterContractPreview} from "./workspace/chapterContractPreview";
+import {readChapterChangeReport} from "./workspace/chapterChangeReport";
 import {chapterGenerationFeed} from "../../services/novel/production/observation";
 import {assertNovelDirectorVersion, assertV2RunExecution, readRunExecutionEpoch} from "../../modules/novel/director-routing";
 import type {DirectorCommand} from "../../modules/director/application";
@@ -45,6 +46,7 @@ export function getDirectorProductionServices(): DirectorNextServices {
     services.http.readWorkspace = readDirectorWorkspace;
     services.http.readProductionFlow = readDirectorProductionFlow;
     services.http.readChapterContractPreview = readChapterContractPreview;
+    services.http.readChapterChangeReport = readChapterChangeReport;
     services.http.annotateVolumeSummaries = annotateVolumeSummaries;
     services.http.readCharacterAppearances = (novelId, characterId) => characterAppearanceService.read(novelId, characterId);
     services.http.readNovelCharacterAppearances = novelId => characterAppearanceService.readNovel(novelId);

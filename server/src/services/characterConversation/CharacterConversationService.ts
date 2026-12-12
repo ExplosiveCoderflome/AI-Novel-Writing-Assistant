@@ -6,7 +6,10 @@ import type {
   CharacterSubjectProjection,
   CharacterSubjectRef,
 } from "@ai-novel/shared/types/characterConversation";
-import type { CharacterDialogueInfluence } from "@ai-novel/shared/types/characterDialogue";
+import type {
+  CharacterDialogueInfluence,
+  CharacterDialogueInfluenceActivateInput,
+} from "@ai-novel/shared/types/characterDialogue";
 import { prisma } from "../../db/prisma";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
 import {
@@ -207,9 +210,50 @@ export class CharacterConversationService {
     return { session: serialized, characterTurn, influence: null };
   }
 
-  async activateInfluence(request: SubjectRequest, sessionId: string) {
+  async checkInfluenceScope(
+    request: SubjectRequest,
+    sessionId: string,
+    input: { targetStartChapterOrder?: number; targetEndChapterOrder?: number } = {},
+  ) {
     const session = await this.requireNovelLegacySession(request, sessionId);
-    const influence = await characterDialogueService.activateLatestDraftInfluence(request.scopeId!, request.id, session.legacyDialogueSessionId!);
+    return characterDialogueService.checkInfluenceScope(
+      request.scopeId!,
+      request.id,
+      session.legacyDialogueSessionId!,
+      input,
+    );
+  }
+
+  async listCharacterInfluences(request: SubjectRequest) {
+    if (request.kind !== "novel_character" || request.scopeKind !== "novel" || !request.scopeId) {
+      throw new Error("只有小说内角色支持查看后续创作影响记录。");
+    }
+    return characterDialogueService.listCharacterInfluences(request.scopeId, request.id);
+  }
+
+  async withdrawInfluence(request: SubjectRequest, influenceId: string) {
+    if (request.kind !== "novel_character" || request.scopeKind !== "novel" || !request.scopeId) {
+      throw new Error("只有小说内角色支持撤回后续创作影响。");
+    }
+    const influence = await characterDialogueService.withdrawInfluenceById(request.scopeId, request.id, influenceId);
+    if (influence.sessionId) {
+      await this.mirrorLegacySession(influence.sessionId).catch(() => null);
+    }
+    return influence;
+  }
+
+  async activateInfluence(
+    request: SubjectRequest,
+    sessionId: string,
+    input: CharacterDialogueInfluenceActivateInput = {},
+  ) {
+    const session = await this.requireNovelLegacySession(request, sessionId);
+    const influence = await characterDialogueService.activateLatestDraftInfluence(
+      request.scopeId!,
+      request.id,
+      session.legacyDialogueSessionId!,
+      input,
+    );
     await this.mirrorLegacySession(session.legacyDialogueSessionId!);
     return influence;
   }
@@ -326,29 +370,41 @@ export class CharacterConversationService {
       return adaptCharacterSubject(bookAnalysisCharacterSubjectAdapter, { analysisId: request.scopeId, characterId: request.id, chapterAnchor, character });
     }
     if (request.kind === "novel_character" && request.scopeKind === "novel" && request.scopeId) {
-      const [character, mind, state] = await Promise.all([
+      const [character, mind, state, writtenChapters] = await Promise.all([
         prisma.character.findFirst({ where: { id: request.id, novelId: request.scopeId } }),
         prisma.characterMindSnapshot.findFirst({ where: { novelId: request.scopeId, characterId: request.id, isCurrent: true }, orderBy: { updatedAt: "desc" } }),
         prisma.storyStateSnapshot.findFirst({ where: { novelId: request.scopeId }, orderBy: { updatedAt: "desc" }, select: { summary: true } }),
+        prisma.chapter.findMany({
+          where: { novelId: request.scopeId, content: { not: null } },
+          orderBy: { order: "desc" },
+          take: 8,
+          select: { order: true, content: true },
+        }),
       ]);
       if (!character) throw new Error("当前小说中没有找到这个角色。");
-      if (!mind) throw new Error("请先让 AI 整理这个角色的当前想法，再开始对话。");
+      const latestWrittenOrder = writtenChapters.find((chapter) => Boolean(chapter.content?.trim()))?.order ?? null;
       const projection: CharacterSubjectProjection = {
         subject: { kind: "novel_character", id: character.id, scopeKind: "novel", scopeId: request.scopeId },
         name: character.name,
         role: character.role,
         sourceLabel: "小说角色",
-        sourceDescription: "角色会结合当前小说处境回应；只有你确认后，谈话倾向才会带入后续创作。",
+        sourceDescription: "角色会结合当前小说处境回应；默认只聊聊，只有你确认后，谈话倾向才会带入后续创作。",
         interactionPolicy: "novel_influence",
         identity: `身份/阵营/立场：${compact(character.identityLabel, "未指定")}｜${compact(character.factionLabel, "未指定")}｜${compact(character.stanceLabel, "未指定")}\n性格与背景：${compact(character.personality, "待补全")}｜${compact(character.background, "待补全")}`,
-        currentSituation: `当前目标：${compact(character.currentGoal, "待明确")}\n当前状态：${compact(character.currentState, "待明确")}\n最新正史局面：${compact(state?.summary, "待更新")}`,
+        currentSituation: `当前目标：${compact(character.currentGoal || character.outerGoal, "待明确")}\n当前状态：${compact(character.currentState, "待明确")}\n最新正史局面：${compact(state?.summary, latestWrittenOrder ? "以已保存正文为准" : "尚未开写正文，按已确认设定交谈")}`,
         hardBoundaries: ["作者的话不是客观事实，也不是必须执行的剧情命令。", "角色不得违背身份、阵营、资源、地点、已发生事件和信息边界。"],
-        subjectiveState: `角色如何理解局面：${mind.currentInterpretation}\n私下意图：${compact(mind.privateIntent, "未明确")}\n行动倾向：${compact(mind.actionTendency, "未明确")}`,
-        evidence: parseJson<string[]>(mind.evidenceJson, []).slice(0, 4).map((detail, index) => ({ label: `思路线依据 ${index + 1}`, detail, sourceType: "character_mind", sourceRef: mind.id, chapterOrder: null })),
-        chapterAnchor: null,
-        chapterAnchorLabel: null,
+        subjectiveState: mind
+          ? `角色如何理解局面：${mind.currentInterpretation}\n私下意图：${compact(mind.privateIntent, "未明确")}\n行动倾向：${compact(mind.actionTendency, "未明确")}`
+          : null,
+        evidence: mind
+          ? parseJson<string[]>(mind.evidenceJson, []).slice(0, 4).map((detail, index) => ({ label: `思路线依据 ${index + 1}`, detail, sourceType: "character_mind", sourceRef: mind.id, chapterOrder: null }))
+          : [],
+        chapterAnchor: latestWrittenOrder,
+        chapterAnchorLabel: latestWrittenOrder
+          ? `以第 ${latestWrittenOrder} 章结束时为准`
+          : "基于已确认设定（尚未开写正文）",
       };
-      return { projection, promptContext: `${projection.identity}\n${projection.currentSituation}\n${projection.subjectiveState}` };
+      return { projection, promptContext: `${projection.identity}\n${projection.currentSituation}${projection.subjectiveState ? `\n${projection.subjectiveState}` : ""}` };
     }
     throw new Error("当前角色来源暂不支持对话。");
   }
