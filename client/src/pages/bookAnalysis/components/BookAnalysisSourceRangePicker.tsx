@@ -2,6 +2,7 @@ import UiText from "@/components/i18n/LocalizedText";
 import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import type { DocumentChapter } from "@ai-novel/shared/types/knowledge";
+import { buildRecommendedSourceRangeForGoal } from "@ai-novel/shared/utils/bookAnalysisCoverage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -350,6 +351,30 @@ export default function BookAnalysisSourceRangePicker({
 
       {mode === "chapter" && canUseChapterRange ? (
         <div className="flex flex-wrap gap-1.5">
+          {buildRecommendedSourceRangeForGoal(sortedChapters, "adaptation") ? (
+            <QuickButton
+              onClick={() => {
+                const recommended = buildRecommendedSourceRangeForGoal(sortedChapters, "adaptation");
+                if (recommended) {
+                  applyChapterRange(recommended.startChapterIndex, recommended.endChapterIndex);
+                }
+              }}
+            >
+              {uiI18n.t("recommendedOpeningRange", { ns: "bookAnalysis" })}
+            </QuickButton>
+          ) : null}
+          {buildRecommendedSourceRangeForGoal(sortedChapters, "continuation") ? (
+            <QuickButton
+              onClick={() => {
+                const recommended = buildRecommendedSourceRangeForGoal(sortedChapters, "continuation");
+                if (recommended) {
+                  applyChapterRange(recommended.startChapterIndex, recommended.endChapterIndex);
+                }
+              }}
+            >
+              {uiI18n.t("recommendedEndingRange", { ns: "bookAnalysis" })}
+            </QuickButton>
+          ) : null}
           <QuickButton onClick={() => applyChapterPreset("first5")}>{uiI18n.t("firstFiveChapters", {ns: "bookAnalysis"})}</QuickButton>
           <QuickButton onClick={() => applyChapterPreset("last5")}>{uiI18n.t("lastFiveChapters", {ns: "bookAnalysis"})}</QuickButton>
           <QuickButton onClick={() => applyChapterPreset("frontThird")}>{uiI18n.t("firstThird", {ns: "bookAnalysis"})}</QuickButton>

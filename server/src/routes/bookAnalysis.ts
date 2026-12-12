@@ -92,6 +92,10 @@ const sectionRegenerateSchema = z.object({
   focusInstruction: z.string().nullable().optional(),
 });
 
+const sectionSupplementSchema = z.object({
+  sectionKeys: z.array(sectionKeySchema).min(1),
+});
+
 const sectionOptimizePreviewSchema = z.object({
   currentDraft: z.string(),
   instruction: z.string().trim().min(1),
@@ -232,6 +236,25 @@ router.post(
         success: true,
         data,
         message: "Book analysis published to novel knowledge.",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/:id/sections/supplement",
+  validate({ params: analysisParamsSchema, body: sectionSupplementSchema }),
+  async (req, res, next) => {
+    try {
+      const { id } = req.params as z.infer<typeof analysisParamsSchema>;
+      const body = req.body as z.infer<typeof sectionSupplementSchema>;
+      const data = await bookAnalysisService.supplementSections(id, body.sectionKeys);
+      res.status(202).json({
+        success: true,
+        data,
+        message: "Book analysis section supplement queued.",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
       next(error);

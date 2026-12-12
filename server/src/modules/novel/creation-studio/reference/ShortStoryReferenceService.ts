@@ -4,6 +4,10 @@ import type {
   ShortStoryReferenceSelection, ShortStoryReferenceSnapshot, ShortStoryReferenceContract, ShortStoryReferenceView,
 } from "@ai-novel/shared/types/shortStoryReference";
 import { BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
+import {
+  evaluateBookAnalysisSourceCoverage,
+  formatBookAnalysisSourceCoverageForPrompt,
+} from "@ai-novel/shared/utils/bookAnalysisCoverage";
 import { prisma } from "../../../../db/prisma";
 import { AppError } from "../../../../middleware/errorHandler";
 import { isEmptySucceededBookAnalysisSection } from "../../../../services/bookAnalysis/shared/bookAnalysis.status";
@@ -58,16 +62,22 @@ export class ShortStoryReferenceService {
     }
     const conclusions = sections.map((section) => ({
       sectionKey: section!.sectionKey, title: section!.title,
-      content: section!.editedContent?.trim() || [section!.aiContent?.trim(), section!.structuredDataJson?.trim()]
+      content: section!.editedContent?.trim() || [section!.structuredDataJson?.trim(), section!.aiContent?.trim()]
         .filter(Boolean).join("\n\n"),
       evidence: section!.evidenceJson,
     }));
+    const sourceCoverage = evaluateBookAnalysisSourceCoverage({
+      totalChars: analysis.documentVersion.content?.length ?? 0,
+      sourceStartOffset: analysis.sourceStartOffset,
+      sourceEndOffset: analysis.sourceEndOffset,
+      sourceScopeLabel: analysis.sourceScopeLabel,
+    });
     const revision = createHash("sha256").update(JSON.stringify({
       documentVersionId: analysis.documentVersionId, contentHash: analysis.documentVersion.contentHash,
       scope: [analysis.sourceStartOffset, analysis.sourceEndOffset], conclusions,
       updatedAt: sections.map((section) => section!.updatedAt.toISOString()),
     })).digest("hex");
-    return { analysis, conclusions, revision };
+    return { analysis, conclusions, revision, sourceCoverage };
   }
 
   async create(selection: ShortStoryReferenceSelection, idea: string, taskId: string, writingLanguage?: WritingLanguage): Promise<ShortStoryReferenceSnapshot> {
@@ -79,7 +89,13 @@ export class ShortStoryReferenceService {
     }
     const result = await runStructuredPrompt({
       asset: shortStoryReferenceExtractPrompt,
-      promptInput: { idea, goal, closenessMode: selection.closenessMode, conclusions: source.conclusions },
+      promptInput: {
+        idea,
+        goal,
+        closenessMode: selection.closenessMode,
+        sourceCoverage: formatBookAnalysisSourceCoverageForPrompt(source.sourceCoverage),
+        conclusions: source.conclusions,
+      },
       options: { taskId, writingLanguage, stage: "creation_intent", itemKey: "reference_extract", entrypoint: "creation_studio",
         temperature: 0.3, maxTokens: 5000 },
     });

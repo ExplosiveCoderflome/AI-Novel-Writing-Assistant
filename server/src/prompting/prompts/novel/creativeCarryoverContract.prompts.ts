@@ -15,6 +15,7 @@ export interface CreativeCarryoverContractPromptInput {
   analysisTitle: string;
   documentTitle: string;
   documentVersionNumber: number;
+  sourceCoverageText?: string;
   sectionSummaries: string;
 }
 
@@ -119,6 +120,7 @@ export const creativeCarryoverContractPrompt: PromptAsset<
         `模式：${isContinuation ? "续写原作" : closenessMode === "same_genre_skeleton" ? "参考创作新书（同题仿写）" : "参考创作新书（结构借鉴）"}`,
         `拆书标题：${input.analysisTitle}`,
         `来源文档：${input.documentTitle} v${input.documentVersionNumber}`,
+        ...(input.sourceCoverageText?.trim() ? [input.sourceCoverageText.trim()] : []),
         "",
         "拆书材料：",
         input.sectionSummaries,

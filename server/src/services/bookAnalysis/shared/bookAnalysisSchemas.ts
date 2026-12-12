@@ -36,6 +36,9 @@ export const bookAnalysisSourceNoteOutputSchema = z.object({
   marketHighlights: z.array(z.string().trim().min(1)).max(5).default([]),
   readerSignals: z.array(z.string().trim().min(1)).max(5).default([]),
   weaknessSignals: z.array(z.string().trim().min(1)).max(5).default([]),
+  properNouns: z.array(z.string().trim().min(1)).max(8).default([]),
+  openingHooks: z.array(z.string().trim().min(1)).max(4).default([]),
+  endingStates: z.array(z.string().trim().min(1)).max(4).default([]),
   evidence: z.array(evidenceItemSchema).max(3).default([]),
 }).passthrough();
 

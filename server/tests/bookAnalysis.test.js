@@ -1348,6 +1348,7 @@ test("normalizeBookAnalysisStructuredData keeps fixed section fields and drops a
     targetReaders: ["喜欢智斗的读者"],
     strengths: [],
     weaknesses: [],
+    sourceProperNouns: [],
   });
 });
 

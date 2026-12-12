@@ -24,6 +24,9 @@ export interface SourceNote {
   marketHighlights: string[];
   readerSignals: string[];
   weaknessSignals: string[];
+  properNouns?: string[];
+  openingHooks?: string[];
+  endingStates?: string[];
   evidence: BookAnalysisEvidenceItem[];
 }
 

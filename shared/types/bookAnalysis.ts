@@ -1,6 +1,7 @@
 import type { LLMProvider } from "./llm.js";
 
 export const DEFAULT_BOOK_ANALYSIS_BUDGET_TOKENS = 200_000;
+export const BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS = 187_600;
 
 export type BookAnalysisStatus = "draft" | "queued" | "running" | "succeeded" | "failed" | "cancelled" | "archived";
 export type BookAnalysisSectionStatus = "idle" | "running" | "succeeded" | "failed";
@@ -13,7 +14,7 @@ export type BookAnalysisSectionKey =
   | "themes"
   | "style_technique"
   | "market_highlights";
-export type BookAnalysisPreset = "quick" | "standard" | "complete";
+export type BookAnalysisPreset = "quick" | "standard" | "adaptation" | "continuation" | "complete";
 export type BookAnalysisStructuredFieldType = "string" | "stringArray" | "timelineNodeArray";
 
 export interface BookAnalysisTimelineNode {
@@ -61,6 +62,18 @@ export const BOOK_ANALYSIS_PRESETS: ReadonlyArray<{
     sectionKeys: ["overview", "plot_structure", "character_system", "worldbuilding", "themes", "style_technique", "market_highlights"],
   },
   {
+    key: "adaptation",
+    title: "仿写准备",
+    summary: "聚焦开篇钩子、剧情结构、文风技法与商业卖点，完成后可直接用于参考创作新书。",
+    sectionKeys: ["overview", "plot_structure", "style_technique", "market_highlights"],
+  },
+  {
+    key: "continuation",
+    title: "续写准备",
+    summary: "聚焦人物系统、剧情结构与故事时间线，重点沉淀终局状态与未完线索，适合直接续写原作。",
+    sectionKeys: ["overview", "plot_structure", "character_system", "timeline"],
+  },
+  {
     key: "complete",
     title: "完整拆书",
     summary: "生成全部分析小节，包含故事时间线，适合长篇续写、仿写或深度复盘。",
@@ -75,13 +88,16 @@ export const BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS: Readonly<Record<string, stri
   targetReaders: "目标读者",
   strengths: "整体优势",
   weaknesses: "整体短板",
+  sourceProperNouns: "原作专名清单",
   mainlineSummary: "主线梗概",
+  openingThreeChapters: "开篇前三章结构",
   phaseProgressions: "阶段推进",
   escalationDesigns: "冲突升级",
   highlightDesigns: "高光设计",
   paceRisks: "节奏风险",
   structureHighlights: "结构亮点",
   reusablePatterns: "可复用套路",
+  unresolvedThreads: "未完线索与伏笔",
   timeNodes: "关键时间节点",
   eventOrder: "事件先后关系",
   phaseDivisions: "主线阶段划分",
@@ -92,6 +108,7 @@ export const BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS: Readonly<Record<string, stri
   antagonistFunctions: "反派功能",
   relationshipNetwork: "关系网络",
   growthArcs: "成长弧线",
+  endingCharacterStates: "阶段终局人物状态",
   characterHighlights: "人物高光",
   clarityRisks: "辨识度风险",
   worldFramework: "世界框架",
@@ -127,15 +144,18 @@ export const BOOK_ANALYSIS_STRUCTURED_FIELD_SPECS: Readonly<Record<BookAnalysisS
     { key: "targetReaders", type: "stringArray" },
     { key: "strengths", type: "stringArray" },
     { key: "weaknesses", type: "stringArray" },
+    { key: "sourceProperNouns", type: "stringArray" },
   ],
   plot_structure: [
     { key: "mainlineSummary", type: "string" },
+    { key: "openingThreeChapters", type: "stringArray" },
     { key: "phaseProgressions", type: "stringArray" },
     { key: "escalationDesigns", type: "stringArray" },
     { key: "highlightDesigns", type: "stringArray" },
     { key: "paceRisks", type: "stringArray" },
     { key: "structureHighlights", type: "stringArray" },
     { key: "reusablePatterns", type: "stringArray" },
+    { key: "unresolvedThreads", type: "stringArray" },
   ],
   timeline: [
     { key: "timeNodes", type: "timelineNodeArray" },
@@ -150,6 +170,7 @@ export const BOOK_ANALYSIS_STRUCTURED_FIELD_SPECS: Readonly<Record<BookAnalysisS
     { key: "antagonistFunctions", type: "stringArray" },
     { key: "relationshipNetwork", type: "stringArray" },
     { key: "growthArcs", type: "stringArray" },
+    { key: "endingCharacterStates", type: "stringArray" },
     { key: "characterHighlights", type: "stringArray" },
     { key: "clarityRisks", type: "stringArray" },
   ],

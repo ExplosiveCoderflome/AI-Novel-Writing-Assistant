@@ -105,6 +105,17 @@ export async function regenerateBookAnalysisSection(
   return data;
 }
 
+export async function supplementBookAnalysisSections(
+  id: string,
+  sectionKeys: BookAnalysisSectionKey[],
+) {
+  const { data } = await apiClient.post<ApiResponse<BookAnalysisDetail>>(
+    `/book-analysis/${id}/sections/supplement`,
+    { sectionKeys },
+  );
+  return data;
+}
+
 export async function optimizeBookAnalysisSectionPreview(
   id: string,
   sectionKey: BookAnalysisSectionKey,

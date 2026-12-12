@@ -585,7 +585,9 @@ function AutoDirectorCreatePage() {
           kind: "insufficient",
           bookAnalysisId: result.bookAnalysisId,
           analysisTitle: result.analysisTitle,
+          missingSectionKeys: result.missingSectionKeys,
           missingSectionTitles: result.missingSectionTitles,
+          sourceVersionReadable: result.sourceVersionReadable,
         });
         return;
       }
@@ -594,7 +596,7 @@ function AutoDirectorCreatePage() {
         return;
       }
       setCarryoverContract(result.contract);
-      setCarryoverPanelState({ kind: "ready", contract: result.contract });
+      setCarryoverPanelState({ kind: "ready", contract: result.contract, coverageWarning: result.coverageWarning });
     } catch (error) {
       if (!isCurrentRequest()) return;
       const message = error instanceof Error ? error.message : uiI18n.t("presentation.couldNotGenerateTheCreativeCarryoverPlan", {ns: "novelSetup"});

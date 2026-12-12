@@ -1,3 +1,5 @@
+import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
+import type { BookAnalysisSourceCoverage } from "@ai-novel/shared/utils/bookAnalysisCoverage";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import type {
@@ -12,11 +14,14 @@ export type CreativeCarryoverGenerateResult =
   | {
     status: "ready";
     contract: CreativeCarryoverContract;
+    sourceCoverage?: BookAnalysisSourceCoverage;
+    coverageWarning?: string | null;
   }
   | {
     status: "insufficient_material";
     bookAnalysisId: string;
     analysisTitle: string;
+    missingSectionKeys?: BookAnalysisSectionKey[];
     missingSectionTitles: string[];
     sourceVersionReadable: boolean;
   };

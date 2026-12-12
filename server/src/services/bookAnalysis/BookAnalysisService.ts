@@ -85,6 +85,13 @@ class BookAnalysisServiceFacade {
     return this.commandService.cancelAnalysis(analysisId);
   }
 
+  supplementSections(
+    analysisId: string,
+    sectionKeys: BookAnalysisSectionKey[],
+  ): Promise<BookAnalysisDetail> {
+    return this.commandService.supplementSections(analysisId, sectionKeys);
+  }
+
   regenerateSection(
     analysisId: string,
     sectionKey: BookAnalysisSectionKey,

@@ -15,6 +15,12 @@ import {
 } from "@ai-novel/shared/types/creativeCarryoverContract";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { getManualBookAnalysisContent } from "@ai-novel/shared/utils/bookAnalysisContent";
+import {
+  evaluateBookAnalysisSourceCoverage,
+  evaluateCarryoverCoverageWarning,
+  formatBookAnalysisSourceCoverageForPrompt,
+  type BookAnalysisSourceCoverage,
+} from "@ai-novel/shared/utils/bookAnalysisCoverage";
 import { prisma } from "../../../../db/prisma";
 import { AppError } from "../../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
@@ -26,16 +32,20 @@ const SECTION_TITLE_BY_KEY = new Map(
 );
 
 const MAX_SECTION_CHARS = 2_400;
+const MAX_SECTION_PROSE_WITH_STRUCTURED_CHARS = 1_200;
 
 export type CreativeCarryoverGenerateResult =
   | {
     status: "ready";
     contract: CreativeCarryoverContract;
+    sourceCoverage?: BookAnalysisSourceCoverage;
+    coverageWarning?: string | null;
   }
   | {
     status: "insufficient_material";
     bookAnalysisId: string;
     analysisTitle: string;
+    missingSectionKeys: BookAnalysisSectionKey[];
     missingSectionTitles: string[];
     sourceVersionReadable: boolean;
   };
@@ -94,12 +104,32 @@ function formatSectionForPrompt(section: SectionRow): string {
     }
   }
   const prose = manualContent ?? section.aiContent?.trim() ?? "";
+  const proseLimit = !manualContent && structuredBlock
+    ? MAX_SECTION_PROSE_WITH_STRUCTURED_CHARS
+    : MAX_SECTION_CHARS;
   const parts = [
     `## ${section.title} (${section.sectionKey})`,
     structuredBlock ? `结构化结论：\n${structuredBlock}` : "",
-    prose ? `正文摘录：\n${clipText(prose, MAX_SECTION_CHARS)}` : "",
+    prose ? `正文摘录：\n${clipText(prose, proseLimit)}` : "",
   ].filter(Boolean);
   return parts.join("\n");
+}
+
+function extractProperNounsFromSections(sections: readonly SectionRow[]): string[] {
+  const overview = sections.find((section) => section.sectionKey === "overview");
+  if (!overview?.structuredDataJson?.trim()) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(overview.structuredDataJson) as Record<string, unknown>;
+    const normalized = normalizeBookAnalysisStructuredData("overview", parsed);
+    const nouns = normalized.sourceProperNouns;
+    return Array.isArray(nouns)
+      ? nouns.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function resolveUsedSectionKeys(
@@ -135,9 +165,13 @@ export class CreativeCarryoverContractService {
     };
     sections: SectionRow[];
     usedSectionKeys: BookAnalysisSectionKey[];
+    missingSectionKeys: BookAnalysisSectionKey[];
     missingSectionTitles: string[];
     sourceVersionReadable: boolean;
+    sourceCoverage: BookAnalysisSourceCoverage;
+    coverageWarning: string | null;
     sourceCharacterNames?: string[];
+    analysisProperNouns?: string[];
   }> {
     const analysis = await prisma.bookAnalysis.findUnique({
       where: { id: input.bookAnalysisId },
@@ -147,6 +181,9 @@ export class CreativeCarryoverContractService {
         status: true,
         documentId: true,
         documentVersionId: true,
+        sourceStartOffset: true,
+        sourceEndOffset: true,
+        sourceScopeLabel: true,
         document: { select: { title: true } },
         documentVersion: { select: { id: true, versionNumber: true, content: true } },
         ...(input.mode === "adaptation" ? {
@@ -172,14 +209,27 @@ export class CreativeCarryoverContractService {
     }
 
     const sectionByKey = new Map(analysis.sections.map((section) => [section.sectionKey, section]));
-    const missingSectionTitles = REQUIRED_SECTIONS_BY_CARRYOVER_MODE[input.mode]
-      .filter((key) => !isReadableSection(sectionByKey.get(key)))
+    const missingSectionKeys = REQUIRED_SECTIONS_BY_CARRYOVER_MODE[input.mode]
+      .filter((key) => !isReadableSection(sectionByKey.get(key)));
+    const missingSectionTitles = missingSectionKeys
       .map((key) => SECTION_TITLE_BY_KEY.get(key) ?? key);
 
-    const sourceVersionReadable = Boolean(analysis.documentVersion?.content?.trim());
+    const sourceContent = analysis.documentVersion?.content ?? "";
+    const sourceVersionReadable = Boolean(sourceContent.trim());
     if (!sourceVersionReadable) {
       missingSectionTitles.push("原文版本");
     }
+
+    const sourceCoverage = evaluateBookAnalysisSourceCoverage({
+      totalChars: sourceContent.length,
+      sourceStartOffset: analysis.sourceStartOffset,
+      sourceEndOffset: analysis.sourceEndOffset,
+      sourceScopeLabel: analysis.sourceScopeLabel,
+    });
+    const coverageWarning = evaluateCarryoverCoverageWarning(input.mode, sourceCoverage);
+    const analysisProperNouns = input.mode === "adaptation"
+      ? extractProperNounsFromSections(analysis.sections)
+      : [];
 
     return {
       analysis: {
@@ -192,9 +242,13 @@ export class CreativeCarryoverContractService {
       },
       sections: analysis.sections,
       usedSectionKeys: resolveUsedSectionKeys(input.mode, sectionByKey),
+      missingSectionKeys,
       missingSectionTitles,
       sourceVersionReadable,
+      sourceCoverage,
+      coverageWarning,
       ...(analysis.characters?.length ? { sourceCharacterNames: analysis.characters.map((character) => character.name) } : {}),
+      ...(analysisProperNouns.length ? { analysisProperNouns } : {}),
     };
   }
 
@@ -220,6 +274,7 @@ export class CreativeCarryoverContractService {
         status: "insufficient_material",
         bookAnalysisId: materials.analysis.id,
         analysisTitle: materials.analysis.title,
+        missingSectionKeys: materials.missingSectionKeys,
         missingSectionTitles: materials.missingSectionTitles,
         sourceVersionReadable: materials.sourceVersionReadable,
       };
@@ -240,6 +295,7 @@ export class CreativeCarryoverContractService {
         analysisTitle: materials.analysis.title,
         documentTitle: materials.analysis.documentTitle,
         documentVersionNumber: materials.analysis.documentVersionNumber,
+        sourceCoverageText: formatBookAnalysisSourceCoverageForPrompt(materials.sourceCoverage),
         sectionSummaries,
       },
       options: {
@@ -257,6 +313,7 @@ export class CreativeCarryoverContractService {
     const forbiddenSourceProperNouns = adaptationFocus && input.mode === "adaptation"
       ? getCarryoverSourceProperNouns([
         ...(adaptationFocus.forbiddenSourceProperNouns ?? []).slice(0, 16),
+        ...(materials.analysisProperNouns ?? []),
         ...(materials.sourceCharacterNames ?? []),
       ])
       : [];
@@ -281,6 +338,8 @@ export class CreativeCarryoverContractService {
     return {
       status: "ready",
       contract,
+      sourceCoverage: materials.sourceCoverage,
+      coverageWarning: materials.coverageWarning,
     };
   }
 }

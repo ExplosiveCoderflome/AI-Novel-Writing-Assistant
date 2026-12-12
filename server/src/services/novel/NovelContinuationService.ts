@@ -167,7 +167,11 @@ function compactStructuredValue(value: unknown): string[] {
   return text ? [text] : [];
 }
 
-function extractAnalysisSectionLines(section: ContinuationAnalysisSection, limit = 6): string[] {
+function extractAnalysisSectionLines(
+  section: ContinuationAnalysisSection,
+  limit = 6,
+  options: { preferFieldKeys?: readonly string[]; tailArrayFields?: readonly string[] } = {},
+): string[] {
   const manualContent = getManualBookAnalysisContent(section);
   if (manualContent) {
     return pickKnowledgeSegments(manualContent, limit, 1).map((item) => `${section.title}: ${item}`);
@@ -175,13 +179,23 @@ function extractAnalysisSectionLines(section: ContinuationAnalysisSection, limit
   const structured = parseStructuredRecord(section.structuredDataJson);
   const lines: string[] = [];
   if (structured) {
-    for (const [key, value] of Object.entries(structured)) {
+    const entries = Object.entries(structured);
+    const preferredOrder = options.preferFieldKeys ?? [];
+    const sortedEntries = preferredOrder.length > 0
+      ? [
+          ...preferredOrder.flatMap((key) => (Object.prototype.hasOwnProperty.call(structured, key) ? [[key, structured[key]] as const] : [])),
+          ...entries.filter(([key]) => !preferredOrder.includes(key)),
+        ]
+      : entries;
+    const tailFields = new Set(options.tailArrayFields ?? []);
+    for (const [key, value] of sortedEntries) {
       const values = compactStructuredValue(value);
       if (values.length === 0) {
         continue;
       }
+      const selectedValues = tailFields.has(key) ? values.slice(-4) : values.slice(0, 4);
       const label = BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS[key] ?? key;
-      lines.push(`${section.title}/${label}: ${values.slice(0, 4).join("；")}`);
+      lines.push(`${section.title}/${label}: ${selectedValues.join("；")}`);
       if (lines.length >= limit) {
         break;
       }
@@ -198,12 +212,14 @@ function selectAnalysisLines(
   sections: ContinuationAnalysisSection[],
   sectionKeys: BookAnalysisSectionKey[],
   limit: number,
+  options: { preferFieldKeys?: readonly string[]; tailArrayFields?: readonly string[] } = {},
 ): string[] {
-  const wantedKeys = new Set<BookAnalysisSectionKey>(sectionKeys);
+  const sectionByKey = new Map(sections.map((section) => [section.sectionKey as BookAnalysisSectionKey, section]));
   return dedupeNonEmpty(
-    sections
-      .filter((section) => wantedKeys.has(section.sectionKey as BookAnalysisSectionKey))
-      .flatMap((section) => extractAnalysisSectionLines(section, limit)),
+    sectionKeys
+      .map((key) => sectionByKey.get(key))
+      .filter((section): section is ContinuationAnalysisSection => Boolean(section))
+      .flatMap((section) => extractAnalysisSectionLines(section, limit, options)),
   ).slice(0, limit);
 }
 
@@ -217,10 +233,18 @@ function buildAnalysisHumanBlock(input: {
     ? input.analysis.sections.filter((section) => input.selectedSectionKeys!.has(section.sectionKey as BookAnalysisSectionKey))
     : input.analysis.sections;
   const sections = selectedSections.length > 0 ? selectedSections : input.analysis.sections;
-  const characterLines = selectAnalysisLines(sections, ["character_system"], 5);
-  const endingLines = selectAnalysisLines(sections, ["timeline"], 5);
+  const characterLines = selectAnalysisLines(sections, ["character_system"], 5, {
+    preferFieldKeys: ["endingCharacterStates", "protagonistPositioning", "relationshipNetwork", "growthArcs"],
+  });
+  const endingLines = selectAnalysisLines(sections, ["timeline"], 5, {
+    preferFieldKeys: ["stateChangeNodes", "timeNodes", "eventOrder"],
+    tailArrayFields: ["timeNodes", "eventOrder", "stateChangeNodes"],
+  });
   const factLines = selectAnalysisLines(sections, ["overview", "worldbuilding", "themes"], 6);
-  const unresolvedLines = selectAnalysisLines(sections, ["plot_structure", "timeline", "market_highlights"], 6);
+  const unresolvedLines = selectAnalysisLines(sections, ["plot_structure", "timeline", "market_highlights"], 6, {
+    preferFieldKeys: ["unresolvedThreads", "mainlineSummary", "phaseProgressions"],
+    tailArrayFields: ["timeNodes", "eventOrder", "stateChangeNodes"],
+  });
 
   return `续写模式已开启，请承接前作并避免复刻。
 续写来源：${input.sourceType === "novel" ? "站内小说" : "知识库小说"}

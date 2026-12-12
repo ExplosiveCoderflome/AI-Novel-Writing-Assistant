@@ -258,6 +258,9 @@ export class BookAnalysisSourceCacheService {
         marketHighlights: toStringList(record.marketHighlights),
         readerSignals: toStringList(record.readerSignals),
         weaknessSignals: toStringList(record.weaknessSignals),
+        properNouns: toStringList(record.properNouns),
+        openingHooks: toStringList(record.openingHooks),
+        endingStates: toStringList(record.endingStates),
         evidence: toEvidenceList(record.evidence, input.segment.label),
       },
     };

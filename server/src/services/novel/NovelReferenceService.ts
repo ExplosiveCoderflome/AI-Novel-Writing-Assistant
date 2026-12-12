@@ -77,10 +77,11 @@ function formatStructuredData(data: Record<string, unknown>): string {
     if (value === null || value === undefined) {
       continue;
     }
+    const label = BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS[key] ?? key;
     if (Array.isArray(value)) {
       const items = value.filter((item) => item !== null && item !== undefined && String(item).trim());
       if (items.length > 0) {
-        lines.push(`- ${key}: ${items.map((item) => String(item)).join("; ")}`);
+        lines.push(`- ${label}: ${items.map((item) => String(item)).join("; ")}`);
       }
       continue;
     }
@@ -89,7 +90,7 @@ function formatStructuredData(data: Record<string, unknown>): string {
     }
     const text = String(value).trim();
     if (text) {
-      lines.push(`- ${key}: ${text}`);
+      lines.push(`- ${label}: ${text}`);
     }
   }
   return lines.join("\n");

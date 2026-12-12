@@ -70,11 +70,13 @@ before(async () => {
       export async function mount({mode='continuation',taskId=''}={}) {
         localStorage.clear();
         globalThis.directionGenerations=0;
-        const pending=[],saves=[];
+        const pending=[],saves=[],supplements=[];
         apiClient.defaults.adapter=async config=>{
           let data={success:true,data:[]};
           if(config.url.includes('creative-carryover-contracts')) {
             data=await new Promise((resolve,reject)=>pending.push({resolve,reject,input:JSON.parse(config.data)}));
+          } else if(config.url.includes('/sections/supplement')) {
+            data=await new Promise((resolve,reject)=>supplements.push({resolve,reject,url:config.url,input:JSON.parse(config.data)}));
           } else if(config.url.includes('/tasks/')) {
             data={success:true,data:{id:taskId,meta:{seedPayload:{}}}};
           } else if(config.method==='post') {
@@ -93,9 +95,10 @@ before(async () => {
         const button=label=>[...surface.querySelectorAll('button')].find(item=>item.textContent.trim()===label);
         const flush=async callback=>act(async()=>{callback?.();await new Promise(resolve=>setTimeout(resolve,5))});
         return {
-          container,surface,pending,saves,button,
+          container,surface,pending,saves,supplements,button,
           complete:async(index,result)=>flush(()=>pending[index].resolve({success:true,data:result})),
           fail:async index=>flush(()=>pending[index].reject(new Error('model unavailable'))),
+          completeSupplement:async(index,result)=>flush(()=>supplements[index].resolve({success:true,data:result})),
           completeSave:async index=>flush(()=>saves[index].resolve({success:true,data:{id:taskId}})),
           failSave:async index=>flush(()=>saves[index].reject(new Error('save unavailable'))),
           click:async label=>flush(()=>{
@@ -283,5 +286,39 @@ test("the idea-stage entry opens a dismissible dialog and keeps its result acros
     await page.click("查看已采用方案");
     assert.match(page.surface.querySelector('[role="dialog"]').textContent, /开篇方向1/);
     assert.equal(page.pending.length, 1);
+  } finally { await page.cleanup(); }
+});
+
+test("in-place section supplement triggers backfill, regenerates carryover, and displays coverage warning", async () => {
+  const page = await mount({ mode: "adaptation" });
+  try {
+    await page.complete(0, {
+      status: "insufficient_material",
+      bookAnalysisId: "analysis-1",
+      analysisTitle: "快速拆书",
+      missingSectionKeys: ["market_highlights"],
+      missingSectionTitles: ["商业化卖点"],
+      sourceVersionReadable: true,
+    });
+    await page.click("查看并采用创作方案");
+    assert.match(page.surface.textContent, /拆书还缺少：商业化卖点/);
+    assert.equal(page.button("一键补齐缺失结论")?.disabled, false);
+
+    await page.click("一键补齐缺失结论");
+    assert.equal(page.supplements.length, 1);
+    assert.deepEqual(page.supplements[0].input, { sectionKeys: ["market_highlights"] });
+    assert.equal(page.button("正在补齐缺失结论…")?.disabled, true);
+
+    await page.completeSupplement(0, { id: "analysis-1", status: "succeeded", progress: 1 });
+    assert.equal(page.pending.length, 2, "completed supplement automatically regenerates carryover plan");
+
+    await page.complete(1, {
+      status: "ready",
+      contract: contract("adaptation"),
+      coverageWarning: "这份拆书未覆盖原文开篇章节，前三章切入方向将更多依据中后段结构归纳。",
+    });
+    assert.match(page.surface.textContent, /拆书范围提示/);
+    assert.match(page.surface.textContent, /未覆盖原文开篇章节/);
+    assert.equal(page.button("采用推荐方案")?.disabled, false);
   } finally { await page.cleanup(); }
 });

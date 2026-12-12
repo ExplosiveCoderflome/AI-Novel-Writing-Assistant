@@ -23,6 +23,7 @@ import {
 import type { SourceNote, SourceSegment } from "./bookAnalysis.types";
 
 export const BOOK_ANALYSIS_STRUCTURED_ARRAY_LIMIT = 12;
+export const BOOK_ANALYSIS_PROPER_NOUN_LIMIT = 20;
 export const BOOK_ANALYSIS_TIMELINE_NODE_LIMIT = 30;
 
 export function isMissingTableError(error: unknown): boolean {
@@ -308,13 +309,19 @@ type SourceNoteStringListKey =
   | "styleTechniques"
   | "marketHighlights"
   | "readerSignals"
-  | "weaknessSignals";
+  | "weaknessSignals"
+  | "properNouns"
+  | "openingHooks"
+  | "endingStates";
 
 function normalizeStructuredString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function normalizeStructuredStringArrayWithMeta(value: unknown): {
+function normalizeStructuredStringArrayWithMeta(
+  value: unknown,
+  limit = BOOK_ANALYSIS_STRUCTURED_ARRAY_LIMIT,
+): {
   value: string[];
   truncated: boolean;
 } {
@@ -327,8 +334,8 @@ function normalizeStructuredStringArrayWithMeta(value: unknown): {
     items = [value.trim()];
   }
   return {
-    value: items.slice(0, BOOK_ANALYSIS_STRUCTURED_ARRAY_LIMIT),
-    truncated: items.length > BOOK_ANALYSIS_STRUCTURED_ARRAY_LIMIT,
+    value: items.slice(0, limit),
+    truncated: items.length > limit,
   };
 }
 
@@ -358,9 +365,12 @@ export function normalizeBookAnalysisStructuredDataWithWarnings(
       normalized[field.key] = normalizeStructuredString(source[field.key]);
       continue;
     }
+    const arrayLimit = field.key === "sourceProperNouns"
+      ? BOOK_ANALYSIS_PROPER_NOUN_LIMIT
+      : BOOK_ANALYSIS_STRUCTURED_ARRAY_LIMIT;
     const result = field.type === "timelineNodeArray"
       ? normalizeStructuredTimelineNodeArrayWithMeta(source[field.key])
-      : normalizeStructuredStringArrayWithMeta(source[field.key]);
+      : normalizeStructuredStringArrayWithMeta(source[field.key], arrayLimit);
     normalized[field.key] = result.value;
     if (result.truncated) {
       normalizationWarnings.push(field.key);
@@ -382,6 +392,7 @@ export function normalizeBookAnalysisStructuredData(
 function getNoteFieldsForSection(sectionKey?: BookAnalysisSectionKey): Array<{
   label: string;
   key: SourceNoteStringListKey;
+  optional?: boolean;
 }> {
   switch (sectionKey) {
     case "plot_structure":
@@ -390,24 +401,30 @@ function getNoteFieldsForSection(sectionKey?: BookAnalysisSectionKey): Array<{
         { label: "时间线节点", key: "timelineEvents" },
         { label: "读者信号", key: "readerSignals" },
         { label: "短板信号", key: "weaknessSignals" },
+        { label: "开篇钩子与切入", key: "openingHooks", optional: true },
+        { label: "末段状态与未完线索", key: "endingStates", optional: true },
       ];
     case "timeline":
       return [
         { label: "时间线节点", key: "timelineEvents" },
         { label: "剧情要点", key: "plotPoints" },
         { label: "人物信息", key: "characters" },
+        { label: "末段状态与未完线索", key: "endingStates", optional: true },
       ];
     case "character_system":
       return [
         { label: "人物信息", key: "characters" },
         { label: "剧情要点", key: "plotPoints" },
         { label: "主题信息", key: "themes" },
+        { label: "原作专名", key: "properNouns", optional: true },
+        { label: "末段状态与未完线索", key: "endingStates", optional: true },
       ];
     case "worldbuilding":
       return [
         { label: "设定信息", key: "worldbuilding" },
         { label: "剧情要点", key: "plotPoints" },
         { label: "短板信号", key: "weaknessSignals" },
+        { label: "原作专名", key: "properNouns", optional: true },
       ];
     case "themes":
       return [
@@ -420,6 +437,7 @@ function getNoteFieldsForSection(sectionKey?: BookAnalysisSectionKey): Array<{
         { label: "文风技法", key: "styleTechniques" },
         { label: "读者信号", key: "readerSignals" },
         { label: "短板信号", key: "weaknessSignals" },
+        { label: "开篇钩子与切入", key: "openingHooks", optional: true },
       ];
     case "market_highlights":
       return [
@@ -427,6 +445,7 @@ function getNoteFieldsForSection(sectionKey?: BookAnalysisSectionKey): Array<{
         { label: "读者信号", key: "readerSignals" },
         { label: "短板信号", key: "weaknessSignals" },
         { label: "人物信息", key: "characters" },
+        { label: "开篇钩子与切入", key: "openingHooks", optional: true },
       ];
     default:
       return [
@@ -439,6 +458,9 @@ function getNoteFieldsForSection(sectionKey?: BookAnalysisSectionKey): Array<{
         { label: "商业卖点", key: "marketHighlights" },
         { label: "读者信号", key: "readerSignals" },
         { label: "短板信号", key: "weaknessSignals" },
+        { label: "原作专名", key: "properNouns", optional: true },
+        { label: "开篇钩子与切入", key: "openingHooks", optional: true },
+        { label: "末段状态与未完线索", key: "endingStates", optional: true },
       ];
   }
 }
@@ -446,9 +468,13 @@ function getNoteFieldsForSection(sectionKey?: BookAnalysisSectionKey): Array<{
 export function renderNotesForPrompt(notes: SourceNote[], sectionKey?: BookAnalysisSectionKey): string {
   return notes
     .map((note) => {
-      const fieldLines = getNoteFieldsForSection(sectionKey).map((field) => {
+      const fieldLines = getNoteFieldsForSection(sectionKey).flatMap((field) => {
         const value = note[field.key];
-        return renderNoteField(field.label, Array.isArray(value) ? value : []);
+        const list = Array.isArray(value) ? value : [];
+        if (field.optional && list.length === 0) {
+          return [];
+        }
+        return [renderNoteField(field.label, list)];
       });
       const sections = [
         `## ${note.sourceLabel}`,

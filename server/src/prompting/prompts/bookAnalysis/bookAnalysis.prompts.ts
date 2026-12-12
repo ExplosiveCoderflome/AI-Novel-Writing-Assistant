@@ -86,6 +86,14 @@ function buildSectionStructuredDataContract(sectionKey: BookAnalysisSectionKey):
   const extraRules: Partial<Record<BookAnalysisSectionKey, string[]>> = {
     overview: [
       "targetReaders 与 weaknesses 允许基于多条 notes 做低风险综合判断，但必须能被题材、卖点、读者信号、短板信号、人物塑造、叙事方式等信息支撑；若支撑不足则返回空数组。",
+      "sourceProperNouns 提取最多 20 个有辨识度的原作专名（主角/主要配角/反派姓名，及独特的地名、宗门势力、金手指/功法/器物名），用于后续参考创作时避免误沿用；排除皇帝、宗门、系统、客栈、灵气等通用词。",
+    ],
+    plot_structure: [
+      "openingThreeChapters 仅当 notes 包含原文开篇/前几章信息时填写，概括开篇入局、首个冲突与前期回报节奏；若本次拆书范围不含开篇则返回空数组。",
+      "unresolvedThreads 提取当前拆书范围末尾仍未收束的悬念、债务、威胁或伏笔，便于后续续写承接；若范围结尾已完全收束或无依据则返回空数组。",
+    ],
+    character_system: [
+      "endingCharacterStates 提取当前拆书范围末段关键人物的最终处境、位置、关系状态与面临压力，供续写承接使用；若信息不足则返回空数组。",
     ],
     market_highlights: [
       "targetReaderMatches 允许基于题材、卖点与读者信号做低风险匹配判断，但不要伪装成精确人群画像。",
@@ -93,6 +101,7 @@ function buildSectionStructuredDataContract(sectionKey: BookAnalysisSectionKey):
     timeline: [
       "timeNodes 与 eventOrder 使用节点对象数组，不要退回字符串数组；label 写事件或节点本身，timeHint 写相对或绝对时间提示，phase 写所属阶段。",
       "sourceRefs 只能填写 notes 中已经出现的 sourceLabel；如果无法确定来源片段，可省略 sourceRefs，不要虚构片段名。",
+      "保留范围末段的关键收束节点，不要只写前期事件而遗漏结尾状态变化。",
     ],
   };
 
@@ -186,6 +195,9 @@ export const bookAnalysisSourceNotePrompt: PromptAsset<
       '  "marketHighlights": ["..."],',
       '  "readerSignals": ["..."],',
       '  "weaknessSignals": ["..."],',
+      '  "properNouns": ["..."],',
+      '  "openingHooks": ["..."],',
+      '  "endingStates": ["..."],',
       '  "evidence": [{"label": "...", "excerpt": "..."}]',
       "}",
       "",
@@ -200,12 +212,15 @@ export const bookAnalysisSourceNotePrompt: PromptAsset<
       "8. marketHighlights：提取当前片段中能直接看出来、对阅读吸引力有帮助的卖点，例如开场冲突强、人物标签鲜明、卧底悬念明确、战斗画面强、情绪刺激足。",
       "9. readerSignals：提取当前片段透露出的阅读满足点或受众偏好信号，例如智斗、热血、群像协作、暧昧拉扯、地域风物、价值感明确。不要直接上升成确定的目标读者标签。",
       "10. weaknessSignals：只记录当前片段已显露、且风险较低的创作短板或争议点信号，例如人物脸谱化、说明过多、口号化对白、冲突重复、推进依赖巧合、情感线偏弱、时代语体较强。没有就留空。",
-      "11. evidence：提供最多 3 条证据。label 是证据信息点名称，excerpt 必须是尽量贴近原文的短摘录，优先保留原句措辞，不要改写成长分析。",
+      "11. properNouns：提取片段中有辨识度的专有名称（最多 8 项），包括主要人名、独特地名、宗门/组织名、独特功法/器物/系统名；排除皇帝、宗门、系统、客栈、灵气等通用词。",
+      "12. openingHooks：仅当片段处于故事开篇/前几章时，提取开场切入法、首个钩子或早期爽点结构（最多 4 项）；非开篇片段返回空数组。",
+      "13. endingStates：提取本片段结束时关键人物的去向/状态以及仍未解决的悬念或威胁（最多 4 项），方便续写承接；无明显延续状态时返回空数组。",
+      "14. evidence：提供最多 3 条证据。label 是证据信息点名称，excerpt 必须是尽量贴近原文的短摘录，优先保留原句措辞，不要改写成长分析。",
       "",
       "硬规则：",
       "1. 所有值必须使用简体中文。",
       "2. 只提取片段里明确存在或可做低风险归纳的信息，不要脑补。",
-      "3. 每个数组最多 5 项；evidence 最多 3 项。",
+      "3. 常规数组最多 5 项，properNouns 最多 8 项，openingHooks 与 endingStates 最多 4 项，evidence 最多 3 项。",
       "4. 若某一类信息不明显，返回空数组，不要硬编。",
       "5. evidence.excerpt 必须是短摘录，不能写成分析说明。",
       "6. 不要把同一信息换说法重复塞进多个数组。",

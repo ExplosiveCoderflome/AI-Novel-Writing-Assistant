@@ -102,7 +102,11 @@ Prompt 合同、结构化后处理和 UI / 导出字段标签必须共享同一�
 - 重新生成时保留上一份成功方案供阅读，但新请求结束前禁止采用；重试失败后允许采用保留的同来源方案。已有关联导演任务时，采用必须等待保存成功才更新本地采用态，保存期间禁止重复采用或重新生成，失败后保留原方案并开放重试。
 - 承接方案属于开书想法的辅助材料。起始想法区只显示参考来源、准备状态和查看入口，完整方案通过受控弹窗阅读；后续设置阶段保留同一入口。生成完成不能自动弹窗打断输入，用户打开、关闭或重复查看不能重新生成或清空方案；直接生成方向但缺少已采用合同的操作，应打开方案弹窗引导采用。采用保存成功后关闭弹窗并返回入口焦点，保存失败保持弹窗可重试。
 - 弹窗底部固定采用与返回操作，阅读区自行滚动。默认阅读顺序是前三章方向、本书创作方向、参考依据与模式细节。原书特点、其余创作方向、终局人物和未完线索通过独立折叠区逐条展示；折叠只控制阅读密度，完整结构化合同仍随采用进入后续规划，不能因 UI 摘要而截断创作约束。
-- 材料门槛是输入校验：续写至少需要可读的「人物系统」「剧情结构」；参考创作至少需要「剧情结构」「文风与技法」「商业化卖点」；原文版本正文必须仍可读取。材料不足时页面列出缺失结论并引导补做拆书，禁止静默降级成普通原创开书。普通原创不生成、不保存、不注入该合同。
+- 材料门槛是输入校验：续写至少需要可读的「人物系统」「剧情结构」；参考创作至少需要「剧情结构」「文风与技法」「商业化卖点」；原文版本正文必须仍可读取。材料不足时，服务端同时返回缺失的 `missingSectionKeys` 与 `missingSectionTitles`，开书页提供「一键补齐缺失结论」（调用 `POST /api/book-analysis/:id/sections/supplement` 解冻并只补跑缺失小节，复用已缓存的原文笔记并在完成后自动续算承接方案），同时保留跳转拆书页的入口；禁止静默降级成普通原创开书。普通原创不生成、不保存、不注入该合同。
+- 拆书预设应同时覆盖通用研究与明确创作目标：`adaptation`（仿写准备）启用 `overview / plot_structure / style_technique / market_highlights`，`continuation`（续写准备）启用 `overview / plot_structure / character_system / timeline`，确保所选预设直接满足对应下游承接合同的最小小节门槛。
+- 当源文档超过单次拆书覆盖上限（`BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS = 187,600`）时，创建拆书弹窗必须自动加载章节目录并提供按创作目标的一键范围推荐（`buildRecommendedSourceRangeForGoal`：仿写优先选取上限内的开篇章节，续写优先选取上限内的末段终局章节），并阻止明显超限的整本提交以避免提交后才触发 400 错误。
+- 拆书的 `sourceRange` 覆盖情况由 `shared/utils/bookAnalysisCoverage.ts`（`evaluateBookAnalysisSourceCoverage`）按起止 offset 统一判定是否覆盖开篇与结局。`CreativeCarryoverContractService` 与 `ShortStoryReferenceService` 必须把覆盖范围摘要送入 Prompt 以防模型臆测未读到的开篇或结局，并在续写未覆盖结局或仿写未覆盖开篇时向开书页返回非阻塞的 `coverageWarning` 提示。
+- 拆书结构化输出直接为仿写与续写沉淀专用字段，减少下游靠泛化正文倒推或手动二次提取的损耗：`overview.sourceProperNouns`（最多 20 项，自动合入仿写禁用原作专名检查，不再只依赖手工角色提取）、`plot_structure.openingThreeChapters`（开篇前三章切入结构）、`plot_structure.unresolvedThreads`（范围末尾未完线索）与 `character_system.endingCharacterStates`（阶段终局人物状态）。原文片段笔记（`SourceNote`）同步抽取可选的 `properNouns`、`openingHooks` 与 `endingStates` 并保持向后兼容历史缓存；`NovelContinuationService` 组装续写上下文时必须优先读取 `endingCharacterStates`、`unresolvedThreads` 与时间线末尾节点。
 - 开书页「帮我填写」读者与卖点时，若表单已绑定续写或参考拆书，必须把对应拆书结论送进 `novel.framing.suggest`；不能只根据“参考《某某》结构写法”这类元描述或书名关键词空猜卖点。参考创作只继承结构与阅读体验，续写必须承接终局与未完线索。
 - 拆书 UI 应先展示结构化关键结论，再展示完整 Markdown。新手先看结论判断价值，需要细节时再读长文。
 - `BookAnalysis.status` 表示任务编排状态，不等同于结果可读性。前端必须同时检查每个小节的 `editedContent / aiContent / structuredData`：失败、取消或仍在运行的任务只要已有可读小节，就应保留“查看已有结果”入口；任务显示成功却没有任何可读内容时，应提示结果异常并提供任务详情或重新生成入口。
