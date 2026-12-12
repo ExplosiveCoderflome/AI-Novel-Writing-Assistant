@@ -1,0 +1,14 @@
+{
+  "en": [
+    "Upgraded the Book Analysis to Imitation / Continuation workflow with goal-oriented presets (Adaptation Prep and Continuation Prep), long-book chapter-range recommendations, one-click missing-section backfill inside the reference-book opening modal, source-coverage awareness, and structured carryover of source proper nouns, opening three-chapter structure, ending character states, and unresolved threads.",
+    "Added Key-Chapter Micro-Analysis (golden first three chapters or ending chapters), a visual Pacing & Emotion Curve, and a Foreshadowing Ledger in Book Analysis, while hardening imitation selling-point distillation and worldbuilding/timeline isolation to prevent mismatched mashup concepts.",
+    "Redesigned the Book Analysis workbench and Character Profiles with clean hover-icon sidebar actions, full semantic Markdown typography, full-width reading layout with in-section H2 quick jumps, deep dimension breakdowns with source evidence quotes, one-click empty-state character identification, a horizontal character switcher, and a fix for Chapter 1 interview anchors.",
+    "Unified the Web and Electron Desktop launch experience with theme-aware startup visuals (light/dark/paper/night), smooth fade-out transitions, single-round-trip startup auth probing, zero-flash sidebar initialization, delayed route skeletons with landing-route preloading, slimmer Web entry bundles, desktop window bounds/maximized persistence, faster progressive health polling, and full macOS ad-hoc bundle signing with CodeResources seal verification."
+  ],
+  "zh": [
+    "升级「拆书 → 仿写 / 续写开书」闭环：新增「仿写准备」「续写准备」目标预设、长篇章节范围一键推荐、开书弹窗原地补齐缺失小节、原文覆盖范围感知，以及原作专名清单、开篇前三章结构、阶段终局人物状态与未完线索的结构化沉淀。",
+    "新增「关键章精拆」视图（黄金前三章或结尾章微距拆解）与「节奏情绪曲线」「伏笔账本」，同时强化仿写开书的卖点提纯与世界观/时间线隔离，避免拼盘缝合设定。",
+    "全面升级拆书工作台与「角色档案」阅读体验：精简左侧列表与删除交互、补齐全站 Markdown 排版与满宽正文及 H2 快捷跳转、展示角色各深度维度正文与原文证据、优化冷启动一键识别与顶部角色切换条，并修复第 1 章外貌锚点误禁用访谈的问题。",
+    "统一 Web 端与 Electron 桌面端打开体验：适配浅色/深色/纸张/夜色主题的极简启动画面与平滑淡出、合并首屏会话探测、消除访问验证闪屏与侧栏首帧抖动、拆分 Web 非首屏大依赖包；桌面端新增窗口尺寸/位置与最大化记忆、渐进快轮询提速，并修复 macOS 安装包（arm64 / x64）缺少完整封签的问题（启用完整 ad-hoc 签名与封签守卫）。"
+  ]
+}
