@@ -53,6 +53,13 @@ export const toolsExamples: Record<string, unknown> = {
     notesText: "〈笔记内容〉",
   },
   "bookAnalysis.chapter.split@v1": { content: "〈内容〉" },
+  "bookAnalysis.chapter.micro@v1": {
+    bookTitle: "〈参考书名〉",
+    chapterIndex: 0,
+    chapterTitle: "〈第 1 章标题〉",
+    chapterContent: "〈单章正文内容〉",
+    overviewContextText: "〈全书定位与背景概要〉",
+  },
   "bookAnalysis.character.identify@v1": { characterSystemContext: "〈人物背景〉", notesText: "〈笔记内容〉", existingCharacters: ["〈已有角色〉"], limit: 5 },
   "bookAnalysis.character.profile@v1": {
     generationDepth: "standard",

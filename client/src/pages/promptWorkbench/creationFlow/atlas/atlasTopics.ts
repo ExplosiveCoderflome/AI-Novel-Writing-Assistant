@@ -265,6 +265,7 @@ export const atlasScopes: AtlasScope[] = [
       { id: "reference-books", title: "拆解参考作品", description: "对参考作品分章、做来源笔记，再生成和打磨拆书报告。", steps: [],
         prompts: [
           ["bookAnalysis.chapter.split", "划分参考书章节"],
+          ["bookAnalysis.chapter.micro", "精拆参考书关键章节"],
           ["bookAnalysis.source.note", "整理来源笔记"],
           ["bookAnalysis.section.generate", "撰写拆书报告分节"],
           ["bookAnalysis.section.optimize", "优化拆书报告分节"],
