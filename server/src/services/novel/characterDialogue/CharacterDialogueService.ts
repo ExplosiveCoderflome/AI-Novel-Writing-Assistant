@@ -1,16 +1,20 @@
 import type {
   CharacterDialogueInfluence,
+  CharacterDialogueInfluenceActivateInput,
+  CharacterDialogueInfluenceScopeCheck,
   CharacterDialogueSession,
   CharacterDialogueTurn,
   CharacterDialogueTurnResult,
 } from "@ai-novel/shared/types/characterDialogue";
 import { prisma } from "../../../db/prisma";
+import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import {
   buildCharacterConversationContextBlocks,
   characterConversationTurnPrompt,
 } from "../../../prompting/prompts/character/characterConversation.prompts";
 import type { CharacterConversationInfluenceDraft } from "../../../prompting/prompts/character/characterConversation.promptSchemas";
+import { checkCharacterDialogueInfluenceScope } from "./influenceScope";
 
 type DialogueOptions = {
   provider?: any;
@@ -147,14 +151,20 @@ export class CharacterDialogueService {
   }
 
   async startSession(novelId: string, characterId: string): Promise<CharacterDialogueSession> {
-    const mind = await this.requireCurrentMind(novelId, characterId);
+    const [character, mind] = await Promise.all([
+      prisma.character.findFirst({ where: { id: characterId, novelId }, select: { id: true } }),
+      this.findCurrentMind(novelId, characterId),
+    ]);
+    if (!character) {
+      throw new AppError("当前小说中没有找到这个角色。", 404);
+    }
     const row = await prisma.$transaction(async (tx) => {
       await tx.characterDialogueSession.updateMany({
         where: { novelId, characterId, status: "active" },
         data: { status: "archived" },
       });
       return tx.characterDialogueSession.create({
-        data: { novelId, characterId, sourceMindSnapshotId: mind.id, status: "active" },
+        data: { novelId, characterId, sourceMindSnapshotId: mind?.id ?? null, status: "active" },
         include: this.sessionInclude(),
       });
     });
@@ -219,7 +229,7 @@ export class CharacterDialogueService {
             novelId,
             characterId,
             sessionId,
-            sourceMindSnapshotId: context.mindSnapshot.id,
+            sourceMindSnapshotId: context.mindSnapshot?.id ?? null,
             ...influenceData,
             targetStartChapterOrder: window.start,
             targetEndChapterOrder: window.end,
@@ -240,10 +250,49 @@ export class CharacterDialogueService {
     return { session: serialized, characterTurn, influence: serialized.latestInfluence };
   }
 
+  async listCharacterInfluences(novelId: string, characterId: string): Promise<CharacterDialogueInfluence[]> {
+    await this.expireEndedInfluences(novelId, characterId);
+    const rows = await prisma.characterDialogueInfluence.findMany({
+      where: { novelId, characterId },
+      orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+      take: 24,
+    });
+    return rows.map((row) => serializeInfluence(row as DialogueInfluenceRow));
+  }
+
+  async checkInfluenceScope(
+    novelId: string,
+    characterId: string,
+    sessionId: string,
+    input: { targetStartChapterOrder?: number; targetEndChapterOrder?: number } = {},
+  ): Promise<CharacterDialogueInfluenceScopeCheck> {
+    await this.expireEndedInfluences(novelId, characterId);
+    const draft = await prisma.characterDialogueInfluence.findFirst({
+      where: { novelId, characterId, sessionId, status: { in: ["draft", "active"] } },
+      orderBy: { createdAt: "desc" },
+    });
+    const fallbackWindow = await this.resolveInfluenceWindow(novelId);
+    const start = input.targetStartChapterOrder ?? draft?.targetStartChapterOrder ?? fallbackWindow.start;
+    const end = input.targetEndChapterOrder ?? draft?.targetEndChapterOrder ?? Math.max(start, fallbackWindow.end);
+    if (start < 1 || end < start || end - start > 10) {
+      throw new AppError("生效章节范围需为正整数，且跨度不超过 10 章。", 400);
+    }
+    return checkCharacterDialogueInfluenceScope({
+      novelId,
+      characterId,
+      targetStartChapterOrder: start,
+      targetEndChapterOrder: end,
+      excludeInfluenceId: draft?.id ?? null,
+      draftSummary: draft?.summary ?? null,
+      behaviorGuidance: draft?.behaviorGuidance ?? null,
+    });
+  }
+
   async activateLatestDraftInfluence(
     novelId: string,
     characterId: string,
     sessionId: string,
+    input: CharacterDialogueInfluenceActivateInput = {},
   ): Promise<CharacterDialogueInfluence> {
     await this.expireEndedInfluences(novelId, characterId);
     const draft = await prisma.characterDialogueInfluence.findFirst({
@@ -251,7 +300,30 @@ export class CharacterDialogueService {
       orderBy: { createdAt: "desc" },
     });
     if (!draft) {
-      throw new Error("这段谈话没有等待确认的角色行动倾向。");
+      throw new AppError("这段谈话没有等待确认的角色行动倾向。", 404);
+    }
+    const start = input.targetStartChapterOrder ?? draft.targetStartChapterOrder;
+    const end = input.targetEndChapterOrder ?? draft.targetEndChapterOrder;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end - start > 10) {
+      throw new AppError("生效章节范围需为正整数，且跨度不超过 10 章。", 400);
+    }
+    const scopeCheck = await checkCharacterDialogueInfluenceScope({
+      novelId,
+      characterId,
+      targetStartChapterOrder: start,
+      targetEndChapterOrder: end,
+      excludeInfluenceId: draft.id,
+      draftSummary: draft.summary,
+      behaviorGuidance: draft.behaviorGuidance,
+    });
+    if (scopeCheck.readiness === "window_passed") {
+      throw new AppError(scopeCheck.guidanceMessage, 409);
+    }
+    if (scopeCheck.conflictingInfluences.length > 0 && !input.confirmSupersede) {
+      throw new AppError(
+        `该范围与已生效的对话倾向重叠（${scopeCheck.conflictingInfluences[0].summary}），请确认替换后再应用。`,
+        409,
+      );
     }
     const row = await prisma.$transaction(async (tx) => {
       await tx.characterDialogueInfluence.updateMany({
@@ -260,14 +332,19 @@ export class CharacterDialogueService {
           characterId,
           id: { not: draft.id },
           status: "active",
-          targetStartChapterOrder: { lte: draft.targetEndChapterOrder },
-          targetEndChapterOrder: { gte: draft.targetStartChapterOrder },
+          targetStartChapterOrder: { lte: end },
+          targetEndChapterOrder: { gte: start },
         },
         data: { status: "superseded" },
       });
       return tx.characterDialogueInfluence.update({
         where: { id: draft.id },
-        data: { status: "active", activatedAt: new Date() },
+        data: {
+          targetStartChapterOrder: start,
+          targetEndChapterOrder: end,
+          status: "active",
+          activatedAt: new Date(),
+        },
       });
     });
     return serializeInfluence(row as DialogueInfluenceRow);
@@ -278,15 +355,38 @@ export class CharacterDialogueService {
     characterId: string,
     sessionId: string,
   ): Promise<CharacterDialogueInfluence> {
-    const draft = await prisma.characterDialogueInfluence.findFirst({
-      where: { novelId, characterId, sessionId, status: "draft" },
+    await this.expireEndedInfluences(novelId, characterId);
+    const target = await prisma.characterDialogueInfluence.findFirst({
+      where: { novelId, characterId, sessionId, status: { in: ["draft", "active"] } },
       orderBy: { createdAt: "desc" },
     });
-    if (!draft) {
-      throw new Error("这段谈话没有可放弃的待确认倾向。");
+    if (!target) {
+      throw new AppError("这段谈话没有可撤回或放弃的角色行动倾向。", 404);
     }
     const row = await prisma.characterDialogueInfluence.update({
-      where: { id: draft.id },
+      where: { id: target.id },
+      data: { status: "dismissed" },
+    });
+    return serializeInfluence(row as DialogueInfluenceRow);
+  }
+
+  async withdrawInfluenceById(
+    novelId: string,
+    characterId: string,
+    influenceId: string,
+  ): Promise<CharacterDialogueInfluence> {
+    await this.expireEndedInfluences(novelId, characterId);
+    const target = await prisma.characterDialogueInfluence.findFirst({
+      where: { id: influenceId, novelId, characterId },
+    });
+    if (!target) {
+      throw new AppError("没有找到对应的角色对话影响记录。", 404);
+    }
+    if (target.status !== "draft" && target.status !== "active") {
+      throw new AppError("该条影响已体现或已结束，不能撤回；已写正文不会受影响。", 409);
+    }
+    const row = await prisma.characterDialogueInfluence.update({
+      where: { id: target.id },
       data: { status: "dismissed" },
     });
     return serializeInfluence(row as DialogueInfluenceRow);
@@ -299,24 +399,32 @@ export class CharacterDialogueService {
     };
   }
 
-  private async requireCurrentMind(novelId: string, characterId: string) {
-    const mind = await prisma.characterMindSnapshot.findFirst({
+  private async findCurrentMind(novelId: string, characterId: string) {
+    return prisma.characterMindSnapshot.findFirst({
       where: { novelId, characterId, isCurrent: true },
       orderBy: { updatedAt: "desc" },
     });
-    if (!mind) {
-      throw new Error("请先让 AI 整理这个角色的当前想法，再开始对话。");
-    }
-    return mind;
+  }
+
+  private async resolveLatestWrittenOrder(novelId: string): Promise<number> {
+    const chapters = await prisma.chapter.findMany({
+      where: { novelId },
+      orderBy: { order: "desc" },
+      select: { order: true, chapterStatus: true, generationState: true, content: true },
+    });
+    const latest = chapters.find(
+      (chapter) =>
+        chapter.chapterStatus === "completed"
+        || chapter.generationState === "approved"
+        || chapter.generationState === "published"
+        || Boolean(chapter.content?.trim()),
+    );
+    return latest?.order ?? 0;
   }
 
   private async expireEndedInfluences(novelId: string, characterId: string): Promise<void> {
-    const latestCompletedChapter = await prisma.chapter.findFirst({
-      where: { novelId, chapterStatus: "completed" },
-      orderBy: { order: "desc" },
-      select: { order: true },
-    });
-    if (!latestCompletedChapter) {
+    const latestWrittenOrder = await this.resolveLatestWrittenOrder(novelId);
+    if (latestWrittenOrder <= 0) {
       return;
     }
     await prisma.characterDialogueInfluence.updateMany({
@@ -324,27 +432,16 @@ export class CharacterDialogueService {
         novelId,
         characterId,
         status: { in: ["draft", "active"] },
-        targetEndChapterOrder: { lt: latestCompletedChapter.order },
+        targetEndChapterOrder: { lt: latestWrittenOrder },
       },
       data: { status: "expired" },
     });
   }
 
   private async resolveInfluenceWindow(novelId: string): Promise<{ start: number; end: number }> {
-    const [nextUnfinished, latestCompleted] = await Promise.all([
-      prisma.chapter.findFirst({
-        where: { novelId, chapterStatus: { not: "completed" } },
-        orderBy: { order: "asc" },
-        select: { order: true },
-      }),
-      prisma.chapter.findFirst({
-        where: { novelId, chapterStatus: "completed" },
-        orderBy: { order: "desc" },
-        select: { order: true },
-      }),
-    ]);
-    const start = nextUnfinished?.order ?? (latestCompleted?.order ?? 0) + 1;
-    return { start: Math.max(start, 1), end: Math.max(start, 1) + 2 };
+    const latestWrittenOrder = await this.resolveLatestWrittenOrder(novelId);
+    const start = Math.max(latestWrittenOrder + 1, 1);
+    return { start, end: start + 2 };
   }
 
   private async loadPromptContext(
@@ -352,7 +449,7 @@ export class CharacterDialogueService {
     characterId: string,
     turns: Array<{ role: string; content: string }>,
   ) {
-    const [character, mindSnapshot, latestState, relations, resources, recentChapters, novel] = await Promise.all([
+    const [character, mindSnapshot, latestState, relations, resources, candidateChapters, novel] = await Promise.all([
       prisma.character.findFirst({
         where: { id: characterId, novelId },
         select: {
@@ -361,7 +458,7 @@ export class CharacterDialogueService {
           outerGoal: true, innerNeed: true, fear: true, wound: true, misbelief: true, secret: true, moralLine: true,
         },
       }),
-      this.requireCurrentMind(novelId, characterId),
+      this.findCurrentMind(novelId, characterId),
       prisma.storyStateSnapshot.findFirst({
         where: { novelId },
         orderBy: { updatedAt: "desc" },
@@ -391,9 +488,9 @@ export class CharacterDialogueService {
         select: { name: true, summary: true, status: true, holderCharacterName: true, ownerName: true, constraintsJson: true },
       }),
       prisma.chapter.findMany({
-        where: { novelId, chapterStatus: "completed" },
+        where: { novelId, content: { not: null } },
         orderBy: { order: "desc" },
-        take: 2,
+        take: 6,
         select: { order: true, title: true, content: true },
       }),
       prisma.novel.findUnique({
@@ -407,17 +504,26 @@ export class CharacterDialogueService {
       }),
     ]);
     if (!character || !novel) {
-      throw new Error("当前小说中没有找到这个角色。");
+      throw new AppError("当前小说中没有找到这个角色。", 404);
     }
+    const recentChapters = candidateChapters
+      .filter((chapter) => Boolean(chapter.content?.trim()))
+      .slice(0, 2);
     const state = latestState?.characterStates[0];
-    const mind = [
-      `他当前如何理解局面：${mindSnapshot.currentInterpretation}`,
-      `私下意图：${compact(mindSnapshot.privateIntent, "未明确")}`,
-      `行动计划：${compact(mindSnapshot.activePlan, "未明确")}`,
-      `情绪与行动倾向：${compact(mindSnapshot.emotionalStance, "未明确")}｜${compact(mindSnapshot.actionTendency, "未明确")}`,
-      `可能误判：${parseStringArray(mindSnapshot.misbeliefsJson).join("；") || "未明确"}`,
-      `推断依据：${parseStringArray(mindSnapshot.evidenceJson).join("；") || "未提供"}`,
-    ].join("\n");
+    const mind = mindSnapshot
+      ? [
+          `他当前如何理解局面：${mindSnapshot.currentInterpretation}`,
+          `私下意图：${compact(mindSnapshot.privateIntent, "未明确")}`,
+          `行动计划：${compact(mindSnapshot.activePlan, "未明确")}`,
+          `情绪与行动倾向：${compact(mindSnapshot.emotionalStance, "未明确")}｜${compact(mindSnapshot.actionTendency, "未明确")}`,
+          `可能误判：${parseStringArray(mindSnapshot.misbeliefsJson).join("；") || "未明确"}`,
+          `推断依据：${parseStringArray(mindSnapshot.evidenceJson).join("；") || "未提供"}`,
+        ].join("\n")
+      : [
+          "当前尚未生成独立思路快照，请严格基于已确认的人物设定、目标、底线与已有章节处境回应作者。",
+          `当前目标：${compact(character.currentGoal || character.outerGoal, "未明确")}`,
+          `当前处境：${compact(character.currentState, "尚未开写正文或待推进")}`,
+        ].join("\n");
     const facts = [
       `小说：${novel.title}`,
       `角色：${character.name}（${character.role}）`,
