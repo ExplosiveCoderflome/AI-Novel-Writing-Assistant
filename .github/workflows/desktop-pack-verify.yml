@@ -82,7 +82,6 @@ jobs:
       AI_NOVEL_RELEASE_CHANNEL: release
       AI_NOVEL_DATABASE_MODE: sqlite
       DATABASE_URL: file:./dev.db
-      CSC_IDENTITY_AUTO_DISCOVERY: "false"
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v6
