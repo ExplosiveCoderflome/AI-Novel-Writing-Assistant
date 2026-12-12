@@ -223,7 +223,7 @@ export default function BookAnalysisChapterMicroPanel({
                 <div className="text-xs font-medium text-muted-foreground">
                   {uiI18n.t("chapterMicroOpening300", { ns: "bookAnalysis" })}
                 </div>
-                <p className="mt-1.5 max-w-[76ch] text-sm leading-7 text-foreground">{item.openingHook300}</p>
+                <p className="mt-1.5 text-sm leading-7 text-foreground">{item.openingHook300}</p>
               </div>
 
               {item.conflictCycle.length > 0 ? (

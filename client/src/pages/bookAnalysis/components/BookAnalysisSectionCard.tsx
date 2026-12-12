@@ -121,7 +121,7 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
     <MarkdownViewer
       content={draft.editedContent}
       headingIdPrefix={headingIdPrefix}
-      className="max-w-[76ch]"
+      className="w-full"
     />
   ) : (
     <div className="text-sm text-muted-foreground">
