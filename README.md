@@ -65,6 +65,10 @@
 - 拆书工作台视觉与阅读体验全面整理：左侧分析列表移除外露红色「删除」文字并改为悬停/聚焦图标按钮、去重书名与精简时间进度；右侧去除多余边框阴影、用状态圆点精简小节标签、按内容形态区分一句话摘要/标签胶囊/要点列表，并修复全站 Markdown 标题/列表/引用排版与拆书正文行宽及章节内快捷跳转。
 - 拆书「角色档案」阅读与冷启动体验升级：补齐各分析维度正文与原文证据摘录展示、空状态提供「一键识别书中主要角色」并自动展开待生成角色列表、新增顶部角色快捷切换栏与单列宽屏卡片及右上角「加入角色库」入口，并修复仅含第 1 章外貌锚点时「基于原文访谈」误禁用的问题。
 
+#### 修复
+
+- 修复 macOS 安装包（`arm64` / `x64`）缺少完整应用封签导致安装后提示「已损坏」或直接退出的问题：构建流水线改为执行完整 ad-hoc 签名并校验 `CodeResources` 封签，并在安装说明中补充 macOS 首次启动去隔离指引。
+
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
 正式桌面版以 GitHub Release 的 **v0.9.2** 五平台安装包为准。新包发布前，可从 [GitHub Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest) 下载当前正式版。`v0.9.1`、`v0.9.0`、`v0.8.14`、`v0.8.13`、`v0.8.12`、`v0.8.11`、`v0.8.10`、`v0.8.9`、`v0.8.8`、`v0.8.7` 和 `v0.8.6` 均提供完整五平台安装包，`v0.8.5` 亦为完整五平台，`v0.8.4` 缺 Windows 包，`v0.8.3` 标签曾推送但打包失败、无安装包，`v0.8.2` 附注标签也不对应可下载版本。功能与致谢见[完整更新历史](docs/releases/release-notes.md)。开发版功能需要在源码环境中验证。
@@ -144,8 +148,16 @@ V2 单章默认上限为 **100,000 Tokens**，累计包含该章的生成、检�
 
 | 选择 | 下载文件 | 适合谁 |
 | --- | --- | --- |
-| 安装版 | `Biz-Novel-Studio-<版本>-setup-x64.exe` | 长期使用，按安装向导完成安装 |
-| 便携版 | `Biz-Novel-Studio-<版本>-portable-x64.exe` | 希望从独立目录直接启动 |
+| Windows 安装版 | `Biz-Novel-Studio-<版本>-setup-x64.exe` | 长期使用，按安装向导完成安装 |
+| Windows 便携版 | `Biz-Novel-Studio-<版本>-portable-x64.exe` | 希望从独立目录直接启动 |
+| macOS 安装包 | `Biz-Novel-Studio-<版本>-mac-arm64.dmg` / `mac-x64.dmg` | Apple Silicon（M 系列）选 `arm64`，Intel Mac 选 `x64` |
+| Linux 便携包 | `Biz-Novel-Studio-<版本>-linux-x86_64.AppImage` | Linux 桌面用户直接赋权运行 |
+
+> **macOS 首次启动提示**：当前 macOS 安装包采用完整 ad-hoc 签名，尚未接入 Apple Developer 公证。将 `Biz Novel Studio.app` 拖入「应用程序」后，如系统提示「无法验证开发者」或阻止打开，可在**系统设置 → 隐私与安全性**点击**仍要打开**，或在终端执行一次去隔离命令后再启动：
+>
+> ```bash
+> xattr -dr com.apple.quarantine "/Applications/Biz Novel Studio.app"
+> ```
 
 **[前往最新桌面版下载页 →](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)**
 
