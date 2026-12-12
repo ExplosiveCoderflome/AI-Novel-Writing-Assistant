@@ -299,6 +299,10 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
         <BookHistoryDialog
           novelId={novelId}
           currentChapters={book.chapters}
+          onOpenChapter={(chapterId) => {
+            setBookHistoryOpen(false);
+            openChapterEditor(chapterId);
+          }}
           onClose={() => setBookHistoryOpen(false)}
         />
       ) : null}

@@ -57,7 +57,7 @@ export function resolveChapterPlanningContext(book: WorkspaceBook, chapterId: st
 export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
   book:WorkspaceBook;selected:Selection;onSelect:(item:Selection)=>void;onOpenChapterReview?:()=>void;
 }) {
-  useUiTranslation("directorNext");
+  const { i18n } = useUiTranslation("directorNext");
   const [curveViewport, setCurveViewport] = useState<string>("all");
   const [showRevealCurve, setShowRevealCurve] = useState<boolean>(false);
   const tree = useMemo(() => buildStoryDirectory(book,book.planning), [book]);
@@ -87,7 +87,7 @@ export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
         wholeVolume: uiI18n.t("historyAndCurve.wholeVolumeScope", { ns: "directorNext" }),
       },
     });
-  }, [group, showRevealCurve]);
+  }, [group, showRevealCurve, i18n.language]);
   if (selected.kind === "chapter" || !group) {
     return null;
   }

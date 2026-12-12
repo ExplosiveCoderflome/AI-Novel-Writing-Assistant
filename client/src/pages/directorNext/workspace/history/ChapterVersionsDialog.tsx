@@ -87,13 +87,17 @@ export function ChapterVersionsDialog({
   });
 
   const selectedDetail = detailQuery.data?.data ?? null;
-  const currentLength = Array.from(currentContent.trim()).length;
+  const currentLength = currentContent.length;
 
   const handleCopy = async () => {
     if (!selectedDetail?.content) return;
-    await navigator.clipboard.writeText(selectedDetail.content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    try {
+      await navigator.clipboard?.writeText(selectedDetail.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      /* Clipboard access may be unavailable in restricted contexts. */
+    }
   };
 
   return (
