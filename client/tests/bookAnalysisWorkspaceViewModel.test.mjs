@@ -6,7 +6,8 @@ import {
   resolveBookAnalysisNextAction,
   summarizeBookAnalysisSections,
 } from "../src/pages/bookAnalysis/bookAnalysisWorkspaceViewModel.ts";
-import { buildSectionDraft, buildSectionUpdate } from "../src/pages/bookAnalysis/bookAnalysis.utils.ts";
+import { availableChapterAnchors, buildSectionDraft, buildSectionUpdate } from "../src/pages/bookAnalysis/bookAnalysis.utils.ts";
+import { buildMarkdownHeadingId, extractMarkdownH2Headings } from "../src/components/common/markdownHeadings.ts";
 
 function section(overrides = {}) {
   return {
@@ -206,4 +207,57 @@ test("a failed section with retained content is not described as a zero-size gap
   assert.equal(result.action, "view_results");
   assert.match(result.description, /1 个小节最近一次生成失败/);
   assert.doesNotMatch(result.description, /仍有 0 个|0 个小节可通过重新生成补齐/);
+});
+
+test("availableChapterAnchors retains chapter 1 (index 0) across evidence, arcs, scenes, and appearance snapshots", () => {
+  const chapter1EvidenceOnly = {
+    evidence: [{ chapterIndex: 0 }],
+    profileSections: [],
+    arcs: [],
+    scenes: [],
+    appearance: null,
+  };
+  assert.deepEqual(availableChapterAnchors(chapter1EvidenceOnly), [1]);
+
+  const chapter1AppearanceOnly = {
+    evidence: [],
+    profileSections: [],
+    arcs: [],
+    scenes: [],
+    appearance: {
+      snapshots: [
+        { chapterIndex: 0, evidence: [{ quote: "青衣长剑" }] },
+        { chapterIndex: 2, evidence: [] },
+      ],
+    },
+  };
+  assert.deepEqual(availableChapterAnchors(chapter1AppearanceOnly), [1]);
+
+  const mixedSources = {
+    evidence: [{ chapterIndex: -1 }],
+    profileSections: [{ evidence: [{ chapterIndex: 0 }] }],
+    arcs: [{ chapterIndex: 4 }],
+    scenes: [{ evidence: [{ chapterIndex: 0 }, { chapterIndex: 2 }] }],
+    appearance: { snapshots: [{ chapterIndex: 4, evidence: [{ quote: "白发" }] }] },
+  };
+  assert.deepEqual(availableChapterAnchors(mixedSources), [1, 3, 5]);
+});
+
+test("extractMarkdownH2Headings normalizes links and formatting and assigns unique IDs for duplicate H2 titles", () => {
+  const markdown = [
+    "# 剧情结构",
+    "## [开篇定位](https://example.com/opening)",
+    "正文",
+    "## **节奏评估**",
+    "正文",
+    "## `节奏评估`",
+  ].join("\n");
+
+  const headings = extractMarkdownH2Headings(markdown, "ba-heading-plot");
+  assert.deepEqual(headings, [
+    { text: "开篇定位", id: buildMarkdownHeadingId("ba-heading-plot", "开篇定位", 1) },
+    { text: "节奏评估", id: buildMarkdownHeadingId("ba-heading-plot", "节奏评估", 1) },
+    { text: "节奏评估", id: buildMarkdownHeadingId("ba-heading-plot", "节奏评估", 2) },
+  ]);
+  assert.notEqual(headings[1].id, headings[2].id);
 });

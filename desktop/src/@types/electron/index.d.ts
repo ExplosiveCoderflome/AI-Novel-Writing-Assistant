@@ -2,9 +2,22 @@ declare module "electron" {
   type MessageBoxType = "none" | "info" | "error" | "question" | "warning";
   type TitleBarStyle = "default" | "hidden" | "hiddenInset" | "customButtonsOnHover";
 
+  interface Rectangle {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }
+
+  interface Display {
+    workArea: Rectangle;
+  }
+
   interface BrowserWindowOptions {
     width?: number;
     height?: number;
+    x?: number;
+    y?: number;
     minWidth?: number;
     minHeight?: number;
     show?: boolean;
@@ -49,10 +62,14 @@ declare module "electron" {
     destroy(): void;
     focus(): void;
     restore(): void;
+    maximize?(): void;
     isDestroyed(): boolean;
     isMinimized(): boolean;
+    isMaximized?(): boolean;
+    getBounds?(): Rectangle;
+    getNormalBounds?(): Rectangle;
     once(event: "ready-to-show", listener: () => void): this;
-    on(event: "closed", listener: () => void): this;
+    on(event: "closed" | "close" | "resize" | "move" | "maximize" | "unmaximize", listener: () => void): this;
   }
 
   interface BrowserWindowConstructor {
@@ -164,6 +181,14 @@ declare module "electron" {
     removeListener(channel: string, listener: (_event: unknown, ...args: unknown[]) => void): this;
   }
 
+  interface NativeTheme {
+    shouldUseDarkColors: boolean;
+  }
+
+  interface Screen {
+    getAllDisplays(): Display[];
+  }
+
   export const app: App;
   export const BrowserWindow: BrowserWindowConstructor;
   export const clipboard: Clipboard;
@@ -171,6 +196,8 @@ declare module "electron" {
   export const dialog: Dialog;
   export const ipcMain: IpcMain;
   export const ipcRenderer: IpcRenderer;
+  export const nativeTheme: NativeTheme | undefined;
+  export const screen: Screen | undefined;
   export const shell: Shell;
   export const utilityProcess: UtilityProcessModule;
 }

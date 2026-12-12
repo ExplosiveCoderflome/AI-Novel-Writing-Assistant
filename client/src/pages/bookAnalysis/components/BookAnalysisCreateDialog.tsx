@@ -1,11 +1,14 @@
+import { useEffect } from "react";
 import UiText from "@/components/i18n/LocalizedText";
 import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
+  BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS,
   BOOK_ANALYSIS_PRESETS,
   type BookAnalysisSectionKey,
   DEFAULT_BOOK_ANALYSIS_BUDGET_TOKENS,
   type BookAnalysisPreset,
 } from "@ai-novel/shared/types/bookAnalysis";
+import { buildRecommendedSourceRangeForGoal } from "@ai-novel/shared/utils/bookAnalysisCoverage";
 import type { DocumentChapter, KnowledgeDocumentDetail, KnowledgeDocumentSummary } from "@ai-novel/shared/types/knowledge";
 import LLMSelector from "@/components/common/LLMSelector";
 import BookAnalysisSourceRangePicker from "./BookAnalysisSourceRangePicker";
@@ -129,6 +132,12 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
     : sourceCharCount;
   const effectiveSourceCharCount = selectedSourceRange ? selectedRangeCharCount : sourceCharCount;
   const sourceRangeValid = !selectedSourceRange || Boolean(rangeStartChapter && rangeEndChapter && selectedRangeCharCount > 0);
+  // 187,600 is the sliding-window upper bound; chapter-merged segments can reach up to 12 * 16,000 = 192,000 chars.
+  const hardSingleRunLimitChars = 192_000;
+  const exceedsSingleRunLimit = !isDiagnosisMode && effectiveSourceCharCount > BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS;
+  const exceedsHardSingleRunLimit = !isDiagnosisMode && effectiveSourceCharCount > hardSingleRunLimitChars;
+  const recommendedAdaptationRange = buildRecommendedSourceRangeForGoal(sortedSourceChapters, "adaptation");
+  const recommendedContinuationRange = buildRecommendedSourceRangeForGoal(sortedSourceChapters, "continuation");
   const estimatedSegmentCount = effectiveSourceCharCount > 0
     ? Math.min(MAX_ESTIMATED_SEGMENTS, Math.max(1, Math.ceil(effectiveSourceCharCount / ESTIMATED_SEGMENT_CHARS)))
     : 0;
@@ -137,9 +146,21 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
   const estimatedLlmCalls = estimatedSegmentCount > 0 ? estimatedSegmentCount + estimatedSectionCount : 0;
   const scale = getBookAnalysisScaleLabel(effectiveSourceCharCount);
 
+  useEffect(() => {
+    if (
+      open
+      && !isDiagnosisMode
+      && Boolean(selectedDocumentId)
+      && sourceCharCount > BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS
+      && !sourceChaptersRequested
+    ) {
+      onRequestSourceChapters();
+    }
+  }, [isDiagnosisMode, onRequestSourceChapters, open, selectedDocumentId, sourceCharCount, sourceChaptersRequested]);
+
   const canSubmit = isDiagnosisMode
     ? Boolean(selectedDiagnosisNovelId) && !createDiagnosisPending
-    : Boolean(selectedDocumentId) && sourceRangeValid && !createPending;
+    : Boolean(selectedDocumentId) && sourceRangeValid && !exceedsHardSingleRunLimit && !createPending;
   const submitting = isDiagnosisMode ? createDiagnosisPending : createPending;
   const submitLabel = isDiagnosisMode
     ? (createDiagnosisPending ? uiI18n.t("display.creatingDiagnosis", {ns: "bookAnalysis"}) : uiI18n.t("display.createDiagnosis", {ns: "bookAnalysis"}))
@@ -244,6 +265,46 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
                   onRangeChange={onSourceRangeChange}
                   onRequestChapters={onRequestSourceChapters}
                 />
+                {exceedsSingleRunLimit ? (
+                  <div className="space-y-2 rounded-lg bg-warning/10 px-3 py-2.5 text-xs leading-5">
+                    <div className="font-medium text-foreground">
+                      <UiText namespace="bookAnalysis" messageKey="longBookRangeGuideTitle" values={{ limit: formatCount(BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS) }} />
+                    </div>
+                    <div className="text-muted-foreground">
+                      {uiI18n.t("longBookRangeGuideBody", { ns: "bookAnalysis" })}
+                    </div>
+                    {sourceChaptersLoading ? (
+                      <div className="text-muted-foreground">
+                        {uiI18n.t("loadingChaptersForRangeGuide", { ns: "bookAnalysis" })}
+                      </div>
+                    ) : (recommendedAdaptationRange || recommendedContinuationRange) ? (
+                      <div className="flex flex-wrap gap-2 pt-0.5">
+                        {recommendedAdaptationRange ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={analysisPreset === "adaptation" ? "default" : "secondary"}
+                            className="h-7 px-2.5 text-xs"
+                            onClick={() => onSourceRangeChange(recommendedAdaptationRange)}
+                          >
+                            {uiI18n.t("applyAdaptationOpeningRange", { ns: "bookAnalysis" })}
+                          </Button>
+                        ) : null}
+                        {recommendedContinuationRange ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={analysisPreset === "continuation" ? "default" : "secondary"}
+                            className="h-7 px-2.5 text-xs"
+                            onClick={() => onSourceRangeChange(recommendedContinuationRange)}
+                          >
+                            {uiI18n.t("applyContinuationEndingRange", { ns: "bookAnalysis" })}
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </>
             )}
 
@@ -291,7 +352,7 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
 
             <div className="space-y-2">
               <div className="text-sm font-medium">{uiI18n.t("analysisDimensions", {ns: "bookAnalysis"})}</div>
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {BOOK_ANALYSIS_PRESETS.map((preset) => {
                   const selected = preset.key === analysisPreset;
                   return (

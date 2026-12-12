@@ -5,6 +5,12 @@ import type {
 } from "@ai-novel/shared/types/bookAnalysis";
 import { BOOK_ANALYSIS_SECTIONS, BOOK_ANALYSIS_STRUCTURED_FIELD_SPECS } from "@ai-novel/shared/types/bookAnalysis";
 import { normalizeBookAnalysisTimelineNodes } from "@ai-novel/shared/utils/bookAnalysisTimeline";
+import {
+  BOOK_ANALYSIS_FORESHADOWING_LIMIT,
+  BOOK_ANALYSIS_PACING_BEAT_LIMIT,
+  normalizeBookAnalysisForeshadowingLedger,
+  normalizeBookAnalysisPacingBeats,
+} from "@ai-novel/shared/utils/bookAnalysisPacing";
 import { AppError } from "../../../middleware/errorHandler";
 import {
   CHAPTER_HEADING_REGEX,
@@ -23,6 +29,7 @@ import {
 import type { SourceNote, SourceSegment } from "./bookAnalysis.types";
 
 export const BOOK_ANALYSIS_STRUCTURED_ARRAY_LIMIT = 12;
+export const BOOK_ANALYSIS_PROPER_NOUN_LIMIT = 20;
 export const BOOK_ANALYSIS_TIMELINE_NODE_LIMIT = 30;
 
 export function isMissingTableError(error: unknown): boolean {
@@ -189,7 +196,13 @@ export function normalizeBookAnalysisEvidence(
       ? normalizedValue.length
       : fieldSpec.type === "timelineNodeArray"
         ? BOOK_ANALYSIS_TIMELINE_NODE_LIMIT
-        : BOOK_ANALYSIS_STRUCTURED_ARRAY_LIMIT;
+        : fieldSpec.type === "pacingBeatArray"
+          ? BOOK_ANALYSIS_PACING_BEAT_LIMIT
+          : fieldSpec.type === "foreshadowingArray"
+            ? BOOK_ANALYSIS_FORESHADOWING_LIMIT
+            : fieldSpec.key === "sourceProperNouns"
+              ? BOOK_ANALYSIS_PROPER_NOUN_LIMIT
+              : BOOK_ANALYSIS_STRUCTURED_ARRAY_LIMIT;
     if (item.fieldIndex >= maxIndex) {
       const { fieldIndex: _fieldIndex, ...rest } = item;
       return rest;
@@ -308,13 +321,21 @@ type SourceNoteStringListKey =
   | "styleTechniques"
   | "marketHighlights"
   | "readerSignals"
-  | "weaknessSignals";
+  | "weaknessSignals"
+  | "properNouns"
+  | "openingHooks"
+  | "endingStates"
+  | "foreshadowingPlanted"
+  | "foreshadowingResolved";
 
 function normalizeStructuredString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function normalizeStructuredStringArrayWithMeta(value: unknown): {
+function normalizeStructuredStringArrayWithMeta(
+  value: unknown,
+  limit = BOOK_ANALYSIS_STRUCTURED_ARRAY_LIMIT,
+): {
   value: string[];
   truncated: boolean;
 } {
@@ -327,8 +348,8 @@ function normalizeStructuredStringArrayWithMeta(value: unknown): {
     items = [value.trim()];
   }
   return {
-    value: items.slice(0, BOOK_ANALYSIS_STRUCTURED_ARRAY_LIMIT),
-    truncated: items.length > BOOK_ANALYSIS_STRUCTURED_ARRAY_LIMIT,
+    value: items.slice(0, limit),
+    truncated: items.length > limit,
   };
 }
 
@@ -340,6 +361,28 @@ function normalizeStructuredTimelineNodeArrayWithMeta(value: unknown): {
   return {
     value: items.slice(0, BOOK_ANALYSIS_TIMELINE_NODE_LIMIT),
     truncated: items.length > BOOK_ANALYSIS_TIMELINE_NODE_LIMIT,
+  };
+}
+
+function normalizeStructuredPacingBeatsWithMeta(value: unknown): {
+  value: ReturnType<typeof normalizeBookAnalysisPacingBeats>;
+  truncated: boolean;
+} {
+  const items = normalizeBookAnalysisPacingBeats(value, Number.MAX_SAFE_INTEGER);
+  return {
+    value: items.slice(0, BOOK_ANALYSIS_PACING_BEAT_LIMIT),
+    truncated: items.length > BOOK_ANALYSIS_PACING_BEAT_LIMIT,
+  };
+}
+
+function normalizeStructuredForeshadowingWithMeta(value: unknown): {
+  value: ReturnType<typeof normalizeBookAnalysisForeshadowingLedger>;
+  truncated: boolean;
+} {
+  const items = normalizeBookAnalysisForeshadowingLedger(value, Number.MAX_SAFE_INTEGER);
+  return {
+    value: items.slice(0, BOOK_ANALYSIS_FORESHADOWING_LIMIT),
+    truncated: items.length > BOOK_ANALYSIS_FORESHADOWING_LIMIT,
   };
 }
 
@@ -358,9 +401,16 @@ export function normalizeBookAnalysisStructuredDataWithWarnings(
       normalized[field.key] = normalizeStructuredString(source[field.key]);
       continue;
     }
+    const arrayLimit = field.key === "sourceProperNouns"
+      ? BOOK_ANALYSIS_PROPER_NOUN_LIMIT
+      : BOOK_ANALYSIS_STRUCTURED_ARRAY_LIMIT;
     const result = field.type === "timelineNodeArray"
       ? normalizeStructuredTimelineNodeArrayWithMeta(source[field.key])
-      : normalizeStructuredStringArrayWithMeta(source[field.key]);
+      : field.type === "pacingBeatArray"
+        ? normalizeStructuredPacingBeatsWithMeta(source[field.key])
+        : field.type === "foreshadowingArray"
+          ? normalizeStructuredForeshadowingWithMeta(source[field.key])
+          : normalizeStructuredStringArrayWithMeta(source[field.key], arrayLimit);
     normalized[field.key] = result.value;
     if (result.truncated) {
       normalizationWarnings.push(field.key);
@@ -382,6 +432,7 @@ export function normalizeBookAnalysisStructuredData(
 function getNoteFieldsForSection(sectionKey?: BookAnalysisSectionKey): Array<{
   label: string;
   key: SourceNoteStringListKey;
+  optional?: boolean;
 }> {
   switch (sectionKey) {
     case "plot_structure":
@@ -390,24 +441,32 @@ function getNoteFieldsForSection(sectionKey?: BookAnalysisSectionKey): Array<{
         { label: "时间线节点", key: "timelineEvents" },
         { label: "读者信号", key: "readerSignals" },
         { label: "短板信号", key: "weaknessSignals" },
+        { label: "开篇钩子与切入", key: "openingHooks", optional: true },
+        { label: "末段状态与未完线索", key: "endingStates", optional: true },
+        { label: "埋设伏笔", key: "foreshadowingPlanted", optional: true },
+        { label: "回收伏笔", key: "foreshadowingResolved", optional: true },
       ];
     case "timeline":
       return [
         { label: "时间线节点", key: "timelineEvents" },
         { label: "剧情要点", key: "plotPoints" },
         { label: "人物信息", key: "characters" },
+        { label: "末段状态与未完线索", key: "endingStates", optional: true },
       ];
     case "character_system":
       return [
         { label: "人物信息", key: "characters" },
         { label: "剧情要点", key: "plotPoints" },
         { label: "主题信息", key: "themes" },
+        { label: "原作专名", key: "properNouns", optional: true },
+        { label: "末段状态与未完线索", key: "endingStates", optional: true },
       ];
     case "worldbuilding":
       return [
         { label: "设定信息", key: "worldbuilding" },
         { label: "剧情要点", key: "plotPoints" },
         { label: "短板信号", key: "weaknessSignals" },
+        { label: "原作专名", key: "properNouns", optional: true },
       ];
     case "themes":
       return [
@@ -420,6 +479,7 @@ function getNoteFieldsForSection(sectionKey?: BookAnalysisSectionKey): Array<{
         { label: "文风技法", key: "styleTechniques" },
         { label: "读者信号", key: "readerSignals" },
         { label: "短板信号", key: "weaknessSignals" },
+        { label: "开篇钩子与切入", key: "openingHooks", optional: true },
       ];
     case "market_highlights":
       return [
@@ -427,6 +487,7 @@ function getNoteFieldsForSection(sectionKey?: BookAnalysisSectionKey): Array<{
         { label: "读者信号", key: "readerSignals" },
         { label: "短板信号", key: "weaknessSignals" },
         { label: "人物信息", key: "characters" },
+        { label: "开篇钩子与切入", key: "openingHooks", optional: true },
       ];
     default:
       return [
@@ -439,6 +500,9 @@ function getNoteFieldsForSection(sectionKey?: BookAnalysisSectionKey): Array<{
         { label: "商业卖点", key: "marketHighlights" },
         { label: "读者信号", key: "readerSignals" },
         { label: "短板信号", key: "weaknessSignals" },
+        { label: "原作专名", key: "properNouns", optional: true },
+        { label: "开篇钩子与切入", key: "openingHooks", optional: true },
+        { label: "末段状态与未完线索", key: "endingStates", optional: true },
       ];
   }
 }
@@ -446,13 +510,26 @@ function getNoteFieldsForSection(sectionKey?: BookAnalysisSectionKey): Array<{
 export function renderNotesForPrompt(notes: SourceNote[], sectionKey?: BookAnalysisSectionKey): string {
   return notes
     .map((note) => {
-      const fieldLines = getNoteFieldsForSection(sectionKey).map((field) => {
+      const fieldLines = getNoteFieldsForSection(sectionKey).flatMap((field) => {
         const value = note[field.key];
-        return renderNoteField(field.label, Array.isArray(value) ? value : []);
+        const list = Array.isArray(value) ? value : [];
+        if (field.optional && list.length === 0) {
+          return [];
+        }
+        return [renderNoteField(field.label, list)];
       });
+      const pacingMeta = (sectionKey === "plot_structure" || sectionKey === "market_highlights" || !sectionKey)
+        && (typeof note.tensionScore === "number" || note.emotionTone || note.payoffType)
+        ? `节奏与情绪：${[
+          typeof note.tensionScore === "number" ? `张力=${note.tensionScore}/5` : "",
+          note.emotionTone ? `基调=${note.emotionTone}` : "",
+          note.payoffType ? `爽点/回报=${note.payoffType}` : "",
+        ].filter(Boolean).join("；")}`
+        : "";
       const sections = [
         `## ${note.sourceLabel}`,
         `摘要：${note.summary}`,
+        ...(pacingMeta ? [pacingMeta] : []),
         ...fieldLines,
         note.evidence.length > 0
           ? `证据摘录：\n${note.evidence.map((item) => `- ${item.label}：${item.excerpt}`).join("\n")}`

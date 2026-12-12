@@ -24,6 +24,17 @@ const WORKSPACE_RAIL_COLLAPSED_STORAGE_KEY = "ai-novel.workspace-rail.collapsed"
 const DEFAULT_APP_MAIN_CLASS_NAME = "flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-6";
 const DIRECTOR_APP_MAIN_CLASS_NAME = "h-full min-h-0 min-w-0 flex-1 overflow-hidden p-6";
 
+function readStoredBoolean(key: string): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  try {
+    return window.localStorage.getItem(key) === "true";
+  } catch {
+    return false;
+  }
+}
+
 export default function AppLayout() {
   const demoSession = useDemoSession();
   const location = useLocation();
@@ -33,8 +44,8 @@ export default function AppLayout() {
     isDirectorNovel
     || matchPath("/novels/:id/ai-usage", location.pathname),
   );
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [isWorkspaceRailCollapsed, setIsWorkspaceRailCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => readStoredBoolean(SIDEBAR_COLLAPSED_STORAGE_KEY));
+  const [isWorkspaceRailCollapsed, setIsWorkspaceRailCollapsed] = useState(() => readStoredBoolean(WORKSPACE_RAIL_COLLAPSED_STORAGE_KEY));
   const [workspaceNavMode, setWorkspaceNavMode] = useState<"workspace" | "project">("project");
   const isMobileViewport = useIsMobileViewport();
   const isNovelPreview = Boolean(matchPath("/novels/:id/preview", location.pathname));
@@ -69,18 +80,19 @@ export default function AppLayout() {
   );
 
   useEffect(() => {
-    const storedValue = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
-    setIsSidebarCollapsed(storedValue === "true");
-    const workspaceRailValue = window.localStorage.getItem(WORKSPACE_RAIL_COLLAPSED_STORAGE_KEY);
-    setIsWorkspaceRailCollapsed(workspaceRailValue === "true");
-  }, []);
-
-  useEffect(() => {
-    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(isSidebarCollapsed));
+    try {
+      window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(isSidebarCollapsed));
+    } catch {
+      // Ignore storage quota / privacy mode errors.
+    }
   }, [isSidebarCollapsed]);
 
   useEffect(() => {
-    window.localStorage.setItem(WORKSPACE_RAIL_COLLAPSED_STORAGE_KEY, String(isWorkspaceRailCollapsed));
+    try {
+      window.localStorage.setItem(WORKSPACE_RAIL_COLLAPSED_STORAGE_KEY, String(isWorkspaceRailCollapsed));
+    } catch {
+      // Ignore storage quota / privacy mode errors.
+    }
   }, [isWorkspaceRailCollapsed]);
 
   useEffect(() => {

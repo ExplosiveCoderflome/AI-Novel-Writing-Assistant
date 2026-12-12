@@ -1,6 +1,6 @@
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { API_BASE_URL } from "@/lib/constants";
+import { API_BASE_URL, APP_RUNTIME } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import LanguageSelect from "@/components/i18n/LanguageSelect";
@@ -9,6 +9,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { DemoRuntime, type DemoSession } from "./demo/DemoRuntime";
 import { setDemoVisitorNamespace } from "@/lib/demoSession";
 import { useLocation, useNavigate } from "react-router-dom";
+import AppLaunchScreen from "./AppLaunchScreen";
+import { preloadRouteForPath } from "@/router/preload";
+
+interface HealthProbeResult {
+  reachable: boolean;
+  demo: boolean;
+  accessAuthorized?: boolean;
+}
 
 export default function AccessTokenGate({ children }: { children: ReactNode }) {
   useUiTranslation("demo");
@@ -23,16 +31,28 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
-  async function detectDemo(signal?: AbortSignal) {
+  const isDesktopRuntime = APP_RUNTIME === "desktop";
+
+  async function probeHealth(signal?: AbortSignal): Promise<HealthProbeResult> {
     try {
       const response = await fetch(`${API_BASE_URL}/health`, {
-        method: "GET", credentials: "include", cache: "no-store", signal,
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+        signal,
       });
-      if (!response.ok) return false;
+      if (!response.ok) return { reachable: false, demo: false };
       const body = await response.json();
-      return body?.demo === true;
+      const accessAuthorized = typeof body?.data?.accessAuthorized === "boolean"
+        ? body.data.accessAuthorized
+        : undefined;
+      return {
+        reachable: true,
+        demo: !isDesktopRuntime && body?.demo === true,
+        accessAuthorized,
+      };
     } catch {
-      return false;
+      return { reachable: false, demo: false };
     }
   }
   async function enterDemo(create = false, signal?: AbortSignal) {
@@ -82,18 +102,41 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
     } finally { setBusy(false); }
   }
   useEffect(() => {
+    preloadRouteForPath(location.pathname);
     const controller = new AbortController();
-    void detectDemo(controller.signal).then(async isDemo => {
+    void probeHealth(controller.signal).then(async (probe) => {
       if (controller.signal.aborted) return;
-      if (!isDemo || !(await enterDemo(false, controller.signal))) {
-        if (!controller.signal.aborted) void connect(undefined, controller.signal);
+      if (probe.demo) {
+        preloadRouteForPath("/novels");
+        const handled = await enterDemo(false, controller.signal);
+        if (handled || controller.signal.aborted) return;
       }
+      if (probe.reachable && probe.accessAuthorized === true) {
+        setToken("");
+        setState("ready");
+        setMessage(null);
+        return;
+      }
+      if (probe.reachable && probe.accessAuthorized === false) {
+        setState("required");
+        setMessage({ key: "errors:tokenRequired" });
+        return;
+      }
+      if (!controller.signal.aborted) void connect(undefined, controller.signal);
     });
     const requireAccess = () => { queryClient.clear(); setState("required"); setMessage({key: demoRef.current ? "demo:sessionExpired" : "errors:tokenRequired"}); };
     window.addEventListener("ai-novel:access-required", requireAccess);
     return () => { controller.abort(); window.removeEventListener("ai-novel:access-required", requireAccess); };
   }, []);
   if (state === "ready") return demoSession ? <DemoRuntime key={demoSession.visitorId} session={demoSession}>{children}</DemoRuntime> : children;
+  if (state === "checking") {
+    return (
+      <AppLaunchScreen
+        title={t("startupTitle")}
+        description={t("accessChecking")}
+      />
+    );
+  }
   if (demo) return <main className="flex min-h-dvh items-center justify-center bg-background px-6 py-12">
     <div className="app-page-enter w-full max-w-md space-y-6 rounded-2xl bg-muted/25 p-8">
       <div className="flex items-center justify-between gap-3"><h1 className="text-3xl font-semibold tracking-tight">{uiI18n.t("welcome", {ns: "demo"})}</h1><LanguageSelect compact /></div>
@@ -115,12 +158,10 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
   return <main className="flex min-h-dvh items-center justify-center bg-background p-6">
     <form className="app-page-enter w-full max-w-sm space-y-4 rounded-2xl bg-muted/25 p-7" onSubmit={event => { event.preventDefault(); void connect(token.trim()); }}>
       <div className="flex items-center justify-between gap-3"><h1 className="text-xl font-semibold">{t("accessTitle")}</h1><LanguageSelect compact /></div>
-      {state === "checking" ? <p role="status">{t("accessChecking")}</p> : <>
-        <p className="text-sm text-muted-foreground">{t("accessDescription")}</p>
-        <label className="block space-y-2 text-sm">{t("accessToken")}<Input autoComplete="current-password" type="password" required value={token} onChange={event => setToken(event.target.value)} /></label>
-        {message ? <p role="alert" className="text-sm text-destructive">{presentUiFeedback(message)}</p> : null}
-        <Button disabled={busy} type="submit">{t(busy ? "accessBusy" : "accessConnect")}</Button>
-      </>}
+      <p className="text-sm text-muted-foreground">{t("accessDescription")}</p>
+      <label className="block space-y-2 text-sm">{t("accessToken")}<Input autoComplete="current-password" type="password" required value={token} onChange={event => setToken(event.target.value)} /></label>
+      {message ? <p role="alert" className="text-sm text-destructive">{presentUiFeedback(message)}</p> : null}
+      <Button disabled={busy} type="submit">{t(busy ? "accessBusy" : "accessConnect")}</Button>
     </form>
   </main>;
 }

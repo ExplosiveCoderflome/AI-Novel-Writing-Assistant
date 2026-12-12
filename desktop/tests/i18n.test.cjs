@@ -82,6 +82,7 @@ function loadMain(directory) {
     "electron":electron,
     "./runtime/locale":require("../dist/runtime/locale"),
     "./runtime/preferences/onboardingTips":require("../dist/runtime/preferences/onboardingTips"),
+    "./runtime/preferences/windowState":require("../dist/runtime/preferences/windowState"),
     "./runtime/state":require("../dist/runtime/state"),
     "./runtime/paths":{resolveDesktopAppDataDir:()=>directory,resolveDesktopLogsDir:()=>directory,resolveDesktopWindowIcon:()=>"icon.ico",resolveDesktopUpdateChannel:()=>"beta",isPortableDesktopRuntime:()=>false,resolveRendererIndexHtml:()=>"index.html",resolveDesktopRuntimeConfig:()=>({mode:"desktop"})},
     "./runtime/access":{configureDesktopAccessToken:()=>undefined},

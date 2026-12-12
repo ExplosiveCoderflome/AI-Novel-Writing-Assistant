@@ -258,6 +258,20 @@ export class BookAnalysisSourceCacheService {
         marketHighlights: toStringList(record.marketHighlights),
         readerSignals: toStringList(record.readerSignals),
         weaknessSignals: toStringList(record.weaknessSignals),
+        properNouns: toStringList(record.properNouns),
+        openingHooks: toStringList(record.openingHooks),
+        endingStates: toStringList(record.endingStates),
+        ...(typeof record.tensionScore === "number" && Number.isFinite(record.tensionScore)
+          ? { tensionScore: Math.max(1, Math.min(5, Math.round(record.tensionScore))) }
+          : {}),
+        ...(typeof record.emotionTone === "string" && record.emotionTone.trim()
+          ? { emotionTone: record.emotionTone.trim() }
+          : {}),
+        ...(typeof record.payoffType === "string" && record.payoffType.trim()
+          ? { payoffType: record.payoffType.trim() }
+          : {}),
+        foreshadowingPlanted: toStringList(record.foreshadowingPlanted),
+        foreshadowingResolved: toStringList(record.foreshadowingResolved),
         evidence: toEvidenceList(record.evidence, input.segment.label),
       },
     };

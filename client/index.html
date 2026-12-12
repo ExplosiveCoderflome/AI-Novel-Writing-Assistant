@@ -26,23 +26,65 @@
     </script>
     <style>
       :root {
-        color: #0f172a;
-        background: #ffffff;
+        --boot-bg: #ffffff;
+        --boot-fg: #0f172a;
+        --boot-muted: #64748b;
+        --boot-track: rgba(15, 23, 42, 0.1);
+        --boot-bar: #0f172a;
+        --boot-accent: #1a5f7a;
+        color: var(--boot-fg);
+        background: var(--boot-bg);
         font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+      }
+
+      :root[data-theme="paper"] {
+        --boot-bg: #f9f7f2;
+        --boot-fg: #34281d;
+        --boot-muted: #7b6b5a;
+        --boot-track: rgba(52, 40, 29, 0.12);
+        --boot-bar: #6b431f;
+      }
+
+      :root[data-theme="night"] {
+        --boot-bg: #f2f7f9;
+        --boot-fg: #0e1625;
+        --boot-muted: #4d627f;
+        --boot-track: rgba(14, 22, 37, 0.11);
+        --boot-bar: #1a9374;
+      }
+
+      html.dark {
+        --boot-bg: #0f172a;
+        --boot-fg: #f8fafc;
+        --boot-muted: #94a3b8;
+        --boot-track: rgba(248, 250, 252, 0.14);
+        --boot-bar: #f8fafc;
+      }
+
+      html.dark[data-theme="paper"] {
+        --boot-bg: #1f1914;
+        --boot-fg: #f4efe6;
+        --boot-muted: #c2b6a6;
+        --boot-track: rgba(244, 239, 230, 0.16);
+        --boot-bar: #e3a757;
+      }
+
+      html.dark[data-theme="night"] {
+        --boot-bg: #0f172a;
+        --boot-fg: #f8fafc;
+        --boot-muted: #94a3b8;
+        --boot-track: rgba(248, 250, 252, 0.14);
+        --boot-bar: #f8fafc;
       }
 
       body {
         margin: 0;
-        background: #ffffff;
-      }
-
-      html.dark body {
-        color: #f8fafc;
-        background: #0f172a;
+        color: var(--boot-fg);
+        background: var(--boot-bg);
       }
 
       .app-startup-shell {
-        min-height: 100vh;
+        min-height: 100dvh;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -51,38 +93,70 @@
       }
 
       .app-startup-content {
-        width: min(100%, 420px);
+        width: min(100%, 340px);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
         text-align: center;
       }
 
-      .app-startup-spinner {
-        width: 48px;
-        height: 48px;
-        margin: 0 auto 20px;
-        border-radius: 999px;
-        border: 1px solid #e2e8f0;
-        border-top-color: #0f172a;
-        animation: app-startup-spin 0.9s linear infinite;
+      .app-startup-mark {
+        width: 52px;
+        height: 52px;
+        margin-bottom: 20px;
       }
 
       .app-startup-title {
         margin: 0;
-        font-size: 20px;
-        line-height: 1.35;
-        font-weight: 650;
-        letter-spacing: 0;
+        font-size: 18px;
+        line-height: 1.4;
+        font-weight: 600;
+        letter-spacing: -0.01em;
       }
 
       .app-startup-copy {
-        margin: 12px 0 0;
-        color: #64748b;
-        font-size: 14px;
-        line-height: 1.7;
+        margin: 8px 0 0;
+        color: var(--boot-muted);
+        font-size: 13px;
+        line-height: 1.6;
       }
 
-      @keyframes app-startup-spin {
-        to {
-          transform: rotate(360deg);
+      .app-startup-track {
+        position: relative;
+        width: 180px;
+        height: 3px;
+        margin-top: 22px;
+        border-radius: 999px;
+        background: var(--boot-track);
+        overflow: hidden;
+      }
+
+      .app-startup-bar {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 42%;
+        border-radius: inherit;
+        background: var(--boot-bar);
+        animation: app-startup-slide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+
+      @keyframes app-startup-slide {
+        0% {
+          transform: translateX(-100%);
+        }
+        55% {
+          transform: translateX(135%);
+        }
+        100% {
+          transform: translateX(260%);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .app-startup-bar {
+          animation: none;
+          width: 45%;
+          transform: translateX(60%);
         }
       }
     </style>
@@ -91,9 +165,27 @@
     <div id="root">
       <div class="app-startup-shell">
         <div class="app-startup-content">
-          <div class="app-startup-spinner" aria-hidden="true"></div>
+          <svg class="app-startup-mark" viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="bootBrandGradient" x1="14" y1="12" x2="82" y2="84" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#1A5F7A" />
+                <stop offset="1" stop-color="#122033" />
+              </linearGradient>
+            </defs>
+            <rect x="8" y="8" width="80" height="80" rx="24" fill="url(#bootBrandGradient)" />
+            <path d="M48 18L67 37L48 78L29 37L48 18Z" fill="#F7F3EA" />
+            <circle cx="48" cy="44" r="6" fill="#133246" />
+            <path d="M38 59L48 67L58 59" stroke="#133246" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="69" cy="28" r="4.5" fill="#76E5FF" />
+            <path d="M63 34L57 39" stroke="#76E5FF" stroke-width="4" stroke-linecap="round" />
+            <circle cx="28" cy="65" r="3.5" fill="#F6B24C" />
+            <path d="M34 60L39 54" stroke="#F6B24C" stroke-width="4" stroke-linecap="round" />
+          </svg>
           <h1 class="app-startup-title" data-i18n-bootstrap="startupTitle">正在加载创作工作台</h1>
           <p class="app-startup-copy" data-i18n-bootstrap="startupDescription">系统会在界面和本地创作服务准备好后自动进入。</p>
+          <div class="app-startup-track" aria-hidden="true">
+            <span class="app-startup-bar"></span>
+          </div>
         </div>
       </div>
     </div>

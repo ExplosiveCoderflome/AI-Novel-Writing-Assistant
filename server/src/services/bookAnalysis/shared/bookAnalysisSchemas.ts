@@ -36,7 +36,31 @@ export const bookAnalysisSourceNoteOutputSchema = z.object({
   marketHighlights: z.array(z.string().trim().min(1)).max(5).default([]),
   readerSignals: z.array(z.string().trim().min(1)).max(5).default([]),
   weaknessSignals: z.array(z.string().trim().min(1)).max(5).default([]),
+  properNouns: z.array(z.string().trim().min(1)).max(8).default([]),
+  openingHooks: z.array(z.string().trim().min(1)).max(4).default([]),
+  endingStates: z.array(z.string().trim().min(1)).max(4).default([]),
+  tensionScore: z.number().int().min(1).max(5).optional(),
+  emotionTone: z.string().trim().max(40).optional(),
+  payoffType: z.string().trim().max(40).optional(),
+  foreshadowingPlanted: z.array(z.string().trim().min(1)).max(3).default([]),
+  foreshadowingResolved: z.array(z.string().trim().min(1)).max(3).default([]),
   evidence: z.array(evidenceItemSchema).max(3).default([]),
+}).passthrough();
+
+export const bookAnalysisChapterMicroOutputSchema = z.object({
+  openingHook300: z.string().trim().min(1).max(600),
+  conflictCycle: z.array(z.string().trim().min(1).max(300)).min(1).max(6),
+  scenes: z.array(z.object({
+    sceneLabel: z.string().trim().min(1).max(120),
+    goal: z.string().trim().min(1).max(300),
+    conflict: z.string().trim().min(1).max(300),
+    turnOrPayoff: z.string().trim().min(1).max(300),
+    technique: z.string().trim().min(1).max(300),
+  })).min(1).max(8),
+  infoRevealCraft: z.array(z.string().trim().min(1).max(300)).max(6).default([]),
+  dialogueAndSubtext: z.array(z.string().trim().min(1).max(300)).max(6).default([]),
+  endingHookFormula: z.string().trim().min(1).max(500),
+  reusableTakeaways: z.array(z.string().trim().min(1).max(300)).min(1).max(6),
 }).passthrough();
 
 export const bookAnalysisSectionOutputSchema = z.object({

@@ -13,6 +13,7 @@ const referenceLessonsSchema = z.object({
 export const shortStoryReferenceExtractPrompt: PromptAsset<{
   idea: string; goal: string; conclusions: ShortStoryReferenceSnapshot["selectedConclusions"];
   closenessMode?: CreativeCarryoverClosenessMode;
+  sourceCoverage?: string;
 }, z.output<typeof referenceLessonsSchema>> = {
   id: "creation.short_story.reference.extract", version: "v3", taskType: "planner", mode: "structured",
   language: "zh", contextPolicy: { maxTokensBudget: 0 }, outputSchema: referenceLessonsSchema,

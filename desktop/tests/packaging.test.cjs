@@ -13,6 +13,7 @@ const { Arch } = builderRequire("builder-util");
 const asar = builderRequire("@electron/asar");
 const config = require("../electron-builder.config.cjs");
 const verifyNative = require("../scripts/packaging/verify-native-runtime.cjs");
+const verifyMacSignature = require("../scripts/packaging/verify-mac-signature.cjs");
 const { normalizeBuildEnvironment } = require("../scripts/run-electron-builder.cjs");
 const { stagedRebuildOptions } = require("../scripts/packaging/rebuild-native.cjs");
 
@@ -20,7 +21,9 @@ test("builder schema accepts DMG/AppImage and preserves Windows targets", async 
   await validateConfiguration(config, { debug: () => {} });
   assert.deepEqual(config.win.target.map(target => target.target), ["nsis", "portable"]);
   assert.deepEqual(config.mac.target, [{ target: "dmg", arch: ["x64", "arm64"] }]);
-  assert.equal(config.mac.identity, null);
+  assert.equal(config.mac.identity, "-");
+  assert.equal(config.mac.hardenedRuntime, false);
+  assert.equal(config.mac.timestamp, "none");
   assert.deepEqual(config.linux.target, [{ target: "AppImage", arch: ["x64"] }]);
   assert.equal(config.npmRebuild, false);
   assert.match(config.beforePack, /rebuild-native/);
@@ -159,4 +162,45 @@ test("native rebuild stays inside the staged app for both target architectures",
     assert.equal(options.arch, arch);
     assert.equal(options.electronVersion, "35.7.5");
   }
+});
+
+test("macOS signature verification contract rejects linker-only signatures and requires a CodeResources seal", t => {
+  assert.equal(
+    verifyMacSignature.resolveMacAppPath("/dist", "x64"),
+    path.join("/dist", "mac", "Biz Novel Studio.app"),
+  );
+  assert.equal(
+    verifyMacSignature.resolveMacAppPath("/dist", "arm64"),
+    path.join("/dist", "mac-arm64", "Biz Novel Studio.app"),
+  );
+
+  assert.doesNotThrow(() => verifyMacSignature.assertMacSignatureDetails([
+    "Executable=/dist/mac-arm64/Biz Novel Studio.app/Contents/MacOS/Biz Novel Studio",
+    "CodeDirectory v=20400 size=1000 flags=0x2(adhoc) hashes=25+7 location=embedded",
+    "Signature=adhoc",
+    "Sealed Resources version=2 rules=13 files=42",
+  ].join("\n")));
+
+  assert.doesNotThrow(() => verifyMacSignature.assertMacSignatureDetails([
+    "Authority=Developer ID Application: Example Studio (TEAMID1234)",
+    "Sealed Resources version=2 rules=13 files=42",
+  ].join("\n")));
+
+  assert.throws(
+    () => verifyMacSignature.assertMacSignatureDetails("CodeDirectory flags=0x20002(adhoc,linker-signed)\nSignature=adhoc"),
+    /linker-only/,
+  );
+  assert.throws(
+    () => verifyMacSignature.assertMacSignatureDetails("Signature=adhoc\nSealed Resources=none"),
+    /no sealed resources/,
+  );
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "anw-mac-sign-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const appPath = path.join(root, "Biz Novel Studio.app");
+  fs.mkdirSync(path.join(appPath, "Contents"), { recursive: true });
+  assert.throws(() => verifyMacSignature.assertCodeResourcesSeal(appPath), /CodeResources/);
+  fs.mkdirSync(path.join(appPath, "Contents", "_CodeSignature"), { recursive: true });
+  fs.writeFileSync(path.join(appPath, "Contents", "_CodeSignature", "CodeResources"), "<plist/>");
+  assert.ok(verifyMacSignature.assertCodeResourcesSeal(appPath).endsWith("CodeResources"));
 });

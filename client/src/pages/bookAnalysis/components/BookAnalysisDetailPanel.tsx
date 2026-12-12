@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, ChevronDown, Loader2, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AggregatedEvidenceItem, SectionDraft, SectionEvidenceItem } from "../bookAnalysis.types";
 import {
@@ -310,15 +310,18 @@ export default function BookAnalysisDetailPanel(props: BookAnalysisDetailPanelPr
         onActiveChapterChange={onActiveChapterChange}
         onSelectChapter={onSelectChapter}
       >
-        <div className="space-y-5">
-          <details className="rounded-2xl border border-border/45 bg-card/65 px-5 py-4 shadow-[0_8px_28px_rgba(15,23,42,0.03)]">
-            <summary className="cursor-pointer list-none">
+        <div className="space-y-4">
+          <details className="group rounded-2xl bg-muted/25 px-4 py-3 sm:px-5">
+            <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="text-sm font-medium">{uiI18n.t("analysisInfoAndPublish", {ns: "bookAnalysis"})}</div>
-                  <div className="mt-1 text-xs text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="sectionReadabilitySummary" values={{readableExpected: (sectionStats.readableExpected), expected: (sectionStats.expected), value3: (sectionStats.unselected > 0 ? uiI18n.t("unselectedSectionsSuffix", {ns: "bookAnalysis", unselected: uiTextValue((sectionStats.unselected), "template")}) : ""), value4: (sectionStats.frozenReadable > 0 ? uiI18n.t("frozenResultsSuffix", {ns: "bookAnalysis", frozenReadable: uiTextValue((sectionStats.frozenReadable), "template")}) : "")}} /></div>
+                  <div className="text-sm font-medium text-foreground">{uiI18n.t("analysisInfoAndPublish", {ns: "bookAnalysis"})}</div>
+                  <div className="mt-0.5 text-xs text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="sectionReadabilitySummary" values={{readableExpected: (sectionStats.readableExpected), expected: (sectionStats.expected), value3: (sectionStats.unselected > 0 ? uiI18n.t("unselectedSectionsSuffix", {ns: "bookAnalysis", unselected: uiTextValue((sectionStats.unselected), "template")}) : ""), value4: (sectionStats.frozenReadable > 0 ? uiI18n.t("frozenResultsSuffix", {ns: "bookAnalysis", frozenReadable: uiTextValue((sectionStats.frozenReadable), "template")}) : "")}} /></div>
                 </div>
-                <Badge variant="secondary" className="border-0 bg-muted/60 font-normal">{uiI18n.t("expand", {ns: "bookAnalysis"})}</Badge>
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                  <span>{uiI18n.t("expand", {ns: "bookAnalysis"})}</span>
+                  <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+                </span>
               </div>
             </summary>
             <div className="mt-3 space-y-3">
@@ -400,30 +403,38 @@ export default function BookAnalysisDetailPanel(props: BookAnalysisDetailPanelPr
             </div>
           </details>
 
-          <section className="overflow-hidden rounded-2xl border border-border/45 bg-card shadow-[0_16px_46px_rgba(15,23,42,0.045)]">
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/35 px-5 py-4">
+          <section className="space-y-4 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <div className="text-lg font-semibold tracking-tight">{uiI18n.t("analysisContentTitle", {ns: "bookAnalysis"})}</div>
-                <Badge variant="secondary" className="border-0 bg-muted/70 font-normal"><UiText namespace="bookAnalysis" messageKey="readableCountBadge" values={{readableExpected: (sectionStats.readableExpected), expected: (sectionStats.expected)}} /></Badge>
-                {sectionStats.unselected > 0 ? <Badge variant="secondary" className="border-0 font-normal"><UiText namespace="bookAnalysis" messageKey="unselectedCountBadge" values={{unselected: (sectionStats.unselected)}} /></Badge> : null}
-                {sectionStats.frozenReadable > 0 ? <Badge variant="secondary" className="border-0 font-normal"><UiText namespace="bookAnalysis" messageKey="frozenResultsBadge" values={{frozenReadable: (sectionStats.frozenReadable)}} /></Badge> : null}
+                <h2 className="text-base font-semibold tracking-tight text-foreground">{uiI18n.t("analysisContentTitle", {ns: "bookAnalysis"})}</h2>
+                <Badge variant="secondary" className="border-0 bg-muted/65 font-normal text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="readableCountBadge" values={{readableExpected: (sectionStats.readableExpected), expected: (sectionStats.expected)}} /></Badge>
+                {sectionStats.unselected > 0 ? <Badge variant="secondary" className="border-0 bg-muted/45 font-normal text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="unselectedCountBadge" values={{unselected: (sectionStats.unselected)}} /></Badge> : null}
+                {sectionStats.frozenReadable > 0 ? <Badge variant="secondary" className="border-0 bg-muted/45 font-normal text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="frozenResultsBadge" values={{frozenReadable: (sectionStats.frozenReadable)}} /></Badge> : null}
               </div>
-              <div className="flex rounded-xl bg-muted/55 p-1">
-                <Button
-                  size="sm"
-                  variant={readingMode === "summary" ? "default" : "ghost"}
+              <div className="inline-flex rounded-lg bg-muted/50 p-0.5">
+                <button
+                  type="button"
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    readingMode === "summary"
+                      ? "bg-background text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
                   onClick={() => setReadingMode("summary")}
-                >{uiI18n.t("keyHighlightsTab", {ns: "bookAnalysis"})}</Button>
-                <Button
-                  size="sm"
-                  variant={readingMode === "full" ? "default" : "ghost"}
+                >{uiI18n.t("keyHighlightsTab", {ns: "bookAnalysis"})}</button>
+                <button
+                  type="button"
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    readingMode === "full"
+                      ? "bg-background text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
                   onClick={() => setReadingMode("full")}
-                >{uiI18n.t("fullReadingTab", {ns: "bookAnalysis"})}</Button>
+                >{uiI18n.t("fullReadingTab", {ns: "bookAnalysis"})}</button>
               </div>
             </div>
-            <div className="space-y-5 p-4 sm:p-5">
+            <div className="space-y-5">
               {selectedAnalysis.sections.length === 0 ? (
-                <div className="rounded-md border border-dashed border-warning/40 bg-warning/5 px-5 py-8 text-center">
+                <div className="rounded-xl bg-warning/5 px-5 py-8 text-center">
                   <AlertTriangle className="mx-auto h-5 w-5 text-warning" aria-hidden="true" />
                   <div className="mt-3 text-sm font-medium text-foreground">{uiI18n.t("noDisplayableSections", {ns: "bookAnalysis"})}</div>
                   <p className="mx-auto mt-1 max-w-xl text-sm leading-6 text-muted-foreground">{uiI18n.t("noReadableContentReturned", {ns: "bookAnalysis"})}</p>
@@ -432,19 +443,42 @@ export default function BookAnalysisDetailPanel(props: BookAnalysisDetailPanelPr
               <Tabs
                 value={activeTabValue}
                 onValueChange={(value) => setActiveSectionKey(value as BookAnalysisSectionKey)}
-                className="space-y-3"
+                className="space-y-4"
               >
-                <TabsList className="flex h-auto w-full flex-wrap justify-start gap-x-5 gap-y-1 rounded-none border-b border-border/40 bg-transparent p-0">
-                  {selectedAnalysis.sections.map((section) => (
-                    <TabsTrigger key={section.sectionKey} value={section.sectionKey} className="gap-2 rounded-none border-b-2 border-transparent bg-transparent px-0 pb-3 pt-2 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
-                      <span>{bookAnalysisSectionTitle(section)}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {section.frozen
-                          ? isUnselectedBookAnalysisSection(section) ? uiI18n.t("notSelectedThisRun", {ns: "bookAnalysis"}) : uiI18n.t("frozenStatus", {ns: "bookAnalysis"})
-                          : invalidSucceededSectionIds.has(section.id) ? uiI18n.t("abnormalResultStatus", {ns: "bookAnalysis"}) : formatStatus(section.status)}
-                      </span>
-                    </TabsTrigger>
-                  ))}
+                <TabsList className="flex h-auto w-full flex-wrap justify-start gap-x-5 gap-y-1 rounded-none border-b border-border/50 bg-transparent p-0">
+                  {selectedAnalysis.sections.map((section) => {
+                    const isUnselected = section.frozen && isUnselectedBookAnalysisSection(section);
+                    const isAnomaly = invalidSucceededSectionIds.has(section.id);
+                    const dotClass = isUnselected
+                      ? "bg-muted-foreground/30"
+                      : isAnomaly
+                        ? "bg-warning"
+                        : section.status === "succeeded"
+                          ? "bg-success"
+                          : section.status === "failed"
+                            ? "bg-destructive"
+                            : section.status === "running"
+                              ? "bg-primary"
+                              : "bg-muted-foreground/40";
+                    const statusLabel = section.frozen
+                      ? isUnselected ? uiI18n.t("notSelectedThisRun", {ns: "bookAnalysis"}) : uiI18n.t("frozenStatus", {ns: "bookAnalysis"})
+                      : isAnomaly ? uiI18n.t("abnormalResultStatus", {ns: "bookAnalysis"}) : formatStatus(section.status);
+                    const showStatusSuffix = isUnselected || isAnomaly || section.frozen || section.status !== "succeeded";
+                    return (
+                      <TabsTrigger
+                        key={section.sectionKey}
+                        value={section.sectionKey}
+                        title={`${bookAnalysisSectionTitle(section)} · ${statusLabel}`}
+                        className="gap-1.5 rounded-none border-b-2 border-transparent bg-transparent px-0.5 pb-2.5 pt-1.5 text-sm font-normal text-muted-foreground shadow-none transition-colors hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:font-medium data-[state=active]:text-foreground data-[state=active]:shadow-none"
+                      >
+                        <span className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
+                        <span>{bookAnalysisSectionTitle(section)}</span>
+                        {showStatusSuffix ? (
+                          <span className="text-[11px] font-normal text-muted-foreground/80">{statusLabel}</span>
+                        ) : null}
+                      </TabsTrigger>
+                    );
+                  })}
                 </TabsList>
                 {selectedAnalysis.sections.map((section) => {
                   const sectionEvidence = evidenceBySection.get(section.sectionKey as BookAnalysisSectionKey) ?? [];

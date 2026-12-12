@@ -551,6 +551,7 @@ function AutoDirectorCreatePage() {
       mode: "continuation" | "adaptation";
       closenessMode?: CreativeCarryoverClosenessMode;
       bookAnalysisId: string;
+      userIdea?: string;
       key: string;
     },
   ) => {
@@ -571,6 +572,7 @@ function AutoDirectorCreatePage() {
         mode: selection.mode,
         closenessMode: selection.mode === "adaptation" ? (selection.closenessMode ?? "same_genre_skeleton") : undefined,
         bookAnalysisId: selection.bookAnalysisId,
+        userIdea: selection.userIdea?.trim() || undefined,
         provider: llm.provider || undefined,
         model: llm.model || undefined,
         temperature: llm.temperature,
@@ -585,7 +587,9 @@ function AutoDirectorCreatePage() {
           kind: "insufficient",
           bookAnalysisId: result.bookAnalysisId,
           analysisTitle: result.analysisTitle,
+          missingSectionKeys: result.missingSectionKeys,
           missingSectionTitles: result.missingSectionTitles,
+          sourceVersionReadable: result.sourceVersionReadable,
         });
         return;
       }
@@ -594,7 +598,7 @@ function AutoDirectorCreatePage() {
         return;
       }
       setCarryoverContract(result.contract);
-      setCarryoverPanelState({ kind: "ready", contract: result.contract });
+      setCarryoverPanelState({ kind: "ready", contract: result.contract, coverageWarning: result.coverageWarning });
     } catch (error) {
       if (!isCurrentRequest()) return;
       const message = error instanceof Error ? error.message : uiI18n.t("presentation.couldNotGenerateTheCreativeCarryoverPlan", {ns: "novelSetup"});
@@ -728,6 +732,7 @@ function AutoDirectorCreatePage() {
       mode: resolvedCarryoverMode,
       closenessMode: resolvedCarryoverMode === "adaptation" ? adaptationCloseness : undefined,
       bookAnalysisId: resolvedCarryoverAnalysisId,
+      userIdea: controller.idea.trim() || undefined,
       key: currentCarryoverKey,
     });
   };

@@ -1,16 +1,15 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import type {
   BookAnalysis,
   BookAnalysisStatus,
 } from "@ai-novel/shared/types/bookAnalysis";
-import { Loader2, Plus, RefreshCw } from "lucide-react";
+import { Loader2, Plus, RefreshCw, Search } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { formatDate, formatStatus } from "../bookAnalysis.utils";
+import { formatCompactDate, formatStatus } from "../bookAnalysis.utils";
 import SelectControl from "@/components/common/SelectControl";
 import { TaskRecordActions } from "@/components/taskQueue/TaskRecordActions";
 
@@ -27,6 +26,24 @@ interface BookAnalysisSidebarProps {
   onOpenAnalysis: (analysisId: string, documentId: string) => void;
   onOpenCreateDialog: () => void;
   onRetry: () => void;
+}
+
+function statusDotClass(status: BookAnalysisStatus): string {
+  if (status === "succeeded") return "bg-success";
+  if (status === "failed") return "bg-destructive";
+  if (status === "running" || status === "queued") return "bg-primary";
+  return "bg-muted-foreground/45";
+}
+
+function buildRowMeta(item: BookAnalysis): string {
+  const titleNormalized = item.title.trim();
+  const docNormalized = item.documentTitle.trim();
+  const showDocTitle = Boolean(docNormalized) && !titleNormalized.startsWith(docNormalized);
+  const parts = [
+    showDocTitle ? docNormalized : "",
+    `v${item.documentVersionNumber}`,
+  ].filter(Boolean);
+  return parts.join(" · ");
 }
 
 export default function BookAnalysisSidebar(props: BookAnalysisSidebarProps) {
@@ -47,107 +64,154 @@ export default function BookAnalysisSidebar(props: BookAnalysisSidebarProps) {
   } = props;
 
   return (
-    <Card className="overflow-hidden rounded-2xl border-border/50 bg-card/80 shadow-[0_14px_40px_rgba(15,23,42,0.04)] backdrop-blur-sm">
-      <CardHeader className="space-y-4 border-b border-border/40 px-4 pb-4 pt-5">
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-lg tracking-tight">{uiI18n.t("analysisList", {ns: "bookAnalysis"})}</CardTitle>
-          <Badge variant="secondary" className="border-0 bg-muted/70 font-normal">{analyses.length}</Badge>
+    <aside className="rounded-2xl bg-muted/25 p-3">
+      <div className="space-y-3 pb-3">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold tracking-tight text-foreground">
+              {uiI18n.t("analysisList", { ns: "bookAnalysis" })}
+            </h2>
+            <span className="rounded-full bg-muted/80 px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
+              {analyses.length}
+            </span>
+          </div>
+          <Button type="button" size="sm" className="h-8 rounded-lg px-2.5 text-xs shadow-none" onClick={onOpenCreateDialog}>
+            <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+            {uiI18n.t("newBookAnalysis", { ns: "bookAnalysis" })}
+          </Button>
         </div>
-        <Button type="button" size="sm" className="h-10 w-full rounded-xl shadow-none" onClick={onOpenCreateDialog}>
-          <Plus className="mr-1.5 h-4 w-4" />
-          {uiI18n.t("newBookAnalysis", {ns: "bookAnalysis"})}</Button>
-      </CardHeader>
-      <CardContent className="space-y-3 px-3 pb-4 pt-4">
-        <Input className="h-10 rounded-xl border-border/50 bg-muted/20 shadow-none" value={keyword} onChange={(event) => onKeywordChange(event.target.value)} placeholder={uiI18n.t("searchTitleOrKeyword", {ns: "bookAnalysis"})} />
-        <SelectControl
-          className="h-10 w-full rounded-xl border border-border/50 bg-muted/20 px-3 text-sm shadow-none"
-          value={status}
-          onChange={(event) => onStatusChange(event.target.value as BookAnalysisStatus | "")}
-        >
-          <option value="">{uiI18n.t("allStatuses", {ns: "bookAnalysis"})}</option>
-          <option value="draft">{uiI18n.t("statusDraft", {ns: "bookAnalysis"})}</option>
-          <option value="queued">{uiI18n.t("scanStatusQueued", {ns: "bookAnalysis"})}</option>
-          <option value="running">{uiI18n.t("statusRunning", {ns: "bookAnalysis"})}</option>
-          <option value="succeeded">{uiI18n.t("statusSucceeded", {ns: "bookAnalysis"})}</option>
-          <option value="failed">{uiI18n.t("statusFailed", {ns: "bookAnalysis"})}</option>
-          <option value="cancelled">{uiI18n.t("statusCancelled", {ns: "bookAnalysis"})}</option>
-          <option value="archived">{uiI18n.t("statusArchived", {ns: "bookAnalysis"})}</option>
-        </SelectControl>
 
-        <div className="space-y-1 pt-1">
-          {loading ? (
-            <div className="flex items-center gap-2 rounded-md border border-dashed px-3 py-4 text-xs text-muted-foreground" aria-live="polite">
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              {uiI18n.t("loadingBookAnalysis", {ns: "bookAnalysis"})}</div>
-          ) : null}
-          {!loading && errorMessage ? (
-            <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive" role="alert">
-              <div>{errorMessage}</div>
-              <Button type="button" size="sm" variant="outline" className="mt-3" onClick={onRetry}>
-                <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                {uiI18n.t("reload", {ns: "bookAnalysis"})}</Button>
-            </div>
-          ) : null}
-          {!loading && !errorMessage ? analyses.map((item) => {
-            const itemSearchParams = new URLSearchParams({
-              analysisId: item.id,
-              documentId: item.documentId,
-            });
-            if (analysisMode === "diagnosis") {
-              itemSearchParams.set("mode", "diagnosis");
-            }
-            return (
-              <div key={item.id}>
+        <div className="space-y-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/70" aria-hidden="true" />
+            <Input
+              className="h-9 rounded-lg border-border/50 bg-background pl-8 text-xs shadow-none"
+              value={keyword}
+              onChange={(event) => onKeywordChange(event.target.value)}
+              placeholder={uiI18n.t("searchTitleOrKeyword", { ns: "bookAnalysis" })}
+            />
+          </div>
+          <SelectControl
+            className="h-9 w-full rounded-lg border border-border/50 bg-background px-2.5 text-xs shadow-none"
+            value={status}
+            onChange={(event) => onStatusChange(event.target.value as BookAnalysisStatus | "")}
+          >
+            <option value="">{uiI18n.t("allStatuses", { ns: "bookAnalysis" })}</option>
+            <option value="draft">{uiI18n.t("statusDraft", { ns: "bookAnalysis" })}</option>
+            <option value="queued">{uiI18n.t("scanStatusQueued", { ns: "bookAnalysis" })}</option>
+            <option value="running">{uiI18n.t("statusRunning", { ns: "bookAnalysis" })}</option>
+            <option value="succeeded">{uiI18n.t("statusSucceeded", { ns: "bookAnalysis" })}</option>
+            <option value="failed">{uiI18n.t("statusFailed", { ns: "bookAnalysis" })}</option>
+            <option value="cancelled">{uiI18n.t("statusCancelled", { ns: "bookAnalysis" })}</option>
+            <option value="archived">{uiI18n.t("statusArchived", { ns: "bookAnalysis" })}</option>
+          </SelectControl>
+        </div>
+      </div>
+
+      <div className="max-h-[calc(100vh-14rem)] space-y-1 overflow-y-auto border-t border-border/40 pt-2.5 pr-0.5">
+        {loading ? (
+          <div className="flex items-center gap-2 rounded-lg px-3 py-4 text-xs text-muted-foreground" aria-live="polite">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            {uiI18n.t("loadingBookAnalysis", { ns: "bookAnalysis" })}
+          </div>
+        ) : null}
+
+        {!loading && errorMessage ? (
+          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive" role="alert">
+            <div>{errorMessage}</div>
+            <Button type="button" size="sm" variant="outline" className="mt-2.5 h-8 text-xs" onClick={onRetry}>
+              <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              {uiI18n.t("reload", { ns: "bookAnalysis" })}
+            </Button>
+          </div>
+        ) : null}
+
+        {!loading && !errorMessage ? analyses.map((item) => {
+          const itemSearchParams = new URLSearchParams({
+            analysisId: item.id,
+            documentId: item.documentId,
+          });
+          if (analysisMode === "diagnosis") {
+            itemSearchParams.set("mode", "diagnosis");
+          }
+          const isSelected = item.id === selectedAnalysisId;
+          const isActiveTask = item.status === "queued" || item.status === "running";
+          const showProgress = item.status !== "succeeded";
+          const rowMeta = buildRowMeta(item);
+          return (
+            <div key={item.id} className="group relative">
               <Link
                 to={{ pathname: "/book-analysis", search: itemSearchParams.toString() }}
-                className={`relative block w-full rounded-xl border-0 px-3 py-3 text-left transition-all ${
-                  item.id === selectedAnalysisId
-                    ? "bg-primary/[0.07] shadow-[inset_3px_0_0_hsl(var(--primary))]"
-                    : "hover:bg-muted/45"
+                className={`relative block w-full rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-primary/40 ${
+                  isSelected
+                    ? "bg-background text-foreground shadow-[inset_2px_0_0_hsl(var(--primary))]"
+                    : "text-foreground/90 hover:bg-background/60"
                 }`}
                 onClick={() => onOpenAnalysis(item.id, item.documentId)}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium">{item.title}</div>
-                    <div className="mt-1 truncate text-xs text-muted-foreground">
-                      {item.documentTitle} | v{item.documentVersionNumber}
+                    <div className={`truncate text-sm leading-5 ${isSelected ? "font-semibold" : "font-medium"}`} title={item.title}>
+                      {item.title}
                     </div>
-                    {item.sourceRange ? (
-                      <div className="mt-1 truncate text-[11px] text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="sidebarSourceRangeSummary" values={{value1: (item.sourceRange.label ?? uiI18n.t("selectedChapters", {ns: "bookAnalysis"}))}} /></div>
-                    ) : null}
                   </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    {item.publishedDocumentId && (
-                      <Badge variant="secondary" className="border-0 bg-muted px-1.5 text-[10px] font-normal">{uiI18n.t("published", {ns: "bookAnalysis"})}</Badge>
-                    )}
-                    <Badge variant="secondary" className="border-0 bg-transparent px-1 text-[10px] font-normal text-muted-foreground">
-                      <span className={`mr-1 inline-block h-1.5 w-1.5 rounded-full ${item.status === "succeeded" ? "bg-success" : item.status === "failed" ? "bg-destructive" : "bg-muted-foreground/50"}`} />
-                      {formatStatus(item.status)}
+                  <div className="flex shrink-0 items-center gap-1 pt-0.5 text-[11px] text-muted-foreground">
+                    <span className={`inline-block h-1.5 w-1.5 rounded-full ${statusDotClass(item.status)}`} aria-hidden="true" />
+                    <span>{formatStatus(item.status)}</span>
+                  </div>
+                </div>
+
+                <div className="mt-1 flex items-center gap-1.5 pr-8 text-[11px] text-muted-foreground">
+                  <span className="truncate">{rowMeta}</span>
+                  {item.publishedDocumentId ? (
+                    <Badge variant="secondary" className="h-4 shrink-0 border-0 bg-muted/80 px-1.5 text-[10px] font-normal">
+                      {uiI18n.t("published", { ns: "bookAnalysis" })}
                     </Badge>
+                  ) : null}
+                </div>
+
+                {item.sourceRange ? (
+                  <div className="mt-0.5 truncate pr-8 text-[11px] text-muted-foreground/85">
+                    <UiText
+                      namespace="bookAnalysis"
+                      messageKey="sidebarSourceRangeSummary"
+                      values={{ value1: (item.sourceRange.label ?? uiI18n.t("selectedChapters", { ns: "bookAnalysis" })) }}
+                    />
                   </div>
+                ) : null}
+
+                <div className="mt-1.5 flex items-center gap-1.5 pr-8 text-[11px] tabular-nums text-muted-foreground/80">
+                  {showProgress ? <span>{Math.round(item.progress * 100)}%</span> : null}
+                  {showProgress ? <span aria-hidden="true">·</span> : null}
+                  <span>{formatCompactDate(item.updatedAt)}</span>
                 </div>
-                <div className="mt-2 text-[11px] text-muted-foreground">
-                  {Math.round(item.progress * 100)}% | {formatDate(item.updatedAt)}
-                </div>
+
                 {item.lastError ? (
-                  <div className="mt-1 line-clamp-2 text-[11px] text-destructive">{item.lastError}</div>
+                  <div className="mt-1 line-clamp-2 pr-8 text-[11px] text-destructive">{item.lastError}</div>
                 ) : null}
               </Link>
-              <TaskRecordActions kind="book_analysis" id={item.id} status={item.status} title={item.title} allowStop />
-              </div>
-            );
-          }) : null}
 
-          {!loading && !errorMessage && analyses.length === 0 ? (
-            <div className="rounded-md border border-dashed p-4 text-xs text-muted-foreground">
-              {keyword.trim() || status
-                ? uiI18n.t("noMatchingAnalysis", {ns: "bookAnalysis"})
-                : uiI18n.t("noAnalysisYet", {ns: "bookAnalysis"})}
+              <div
+                className={`absolute bottom-2 right-2 transition-opacity ${
+                  isActiveTask
+                    ? "pointer-events-auto opacity-100"
+                    : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+                }`}
+              >
+                <TaskRecordActions kind="book_analysis" id={item.id} status={item.status} title={item.title} allowStop compact />
+              </div>
             </div>
-          ) : null}
-        </div>
-      </CardContent>
-    </Card>
+          );
+        }) : null}
+
+        {!loading && !errorMessage && analyses.length === 0 ? (
+          <div className="rounded-lg px-3 py-5 text-center text-xs leading-5 text-muted-foreground">
+            {keyword.trim() || status
+              ? uiI18n.t("noMatchingAnalysis", { ns: "bookAnalysis" })
+              : uiI18n.t("noAnalysisYet", { ns: "bookAnalysis" })}
+          </div>
+        ) : null}
+      </div>
+    </aside>
   );
 }

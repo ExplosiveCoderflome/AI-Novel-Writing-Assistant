@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Download, RefreshCw, RotateCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,13 +14,31 @@ import {
   useDesktopUpdater,
 } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
-import DesktopBrandMark from "./DesktopBrandMark";
+import AppLaunchScreen from "./AppLaunchScreen";
 import LanguageSelect from "@/components/i18n/LanguageSelect";
 import { formatDateTime, i18n, useTranslation } from "@/i18n";
 
 interface DesktopBootstrapShellProps {
   snapshot: DesktopBootstrapSnapshot;
   overlay?: boolean;
+  fading?: boolean;
+}
+
+const SLOW_START_THRESHOLD_MS = 5000;
+
+function resolveBootstrapProgressPercent(snapshot: DesktopBootstrapSnapshot): number {
+  switch (snapshot.state) {
+    case "launching":
+      return snapshot.stage === "splash-shown" ? 28 : 18;
+    case "starting-server":
+      return 62;
+    case "loading-ui":
+      return 90;
+    case "ready":
+      return 100;
+    default:
+      return 100;
+  }
 }
 
 function resolveStateLabel(snapshot: DesktopBootstrapSnapshot): string {
@@ -111,32 +129,12 @@ function formatSnapshotTime(value: string): string {
 function DesktopBootstrapUpdatePanel({ snapshot }: { snapshot: DesktopBootstrapSnapshot }) {
   const { t } = useTranslation(["desktop", "common"]);
   const updater = useDesktopUpdater();
-  const didRequestStartupCheckRef = useRef(false);
   const [isBusy, setIsBusy] = useState(false);
   const isPromptingUpdate = updater.status === "update-available" || updater.status === "downloaded";
   const isCheckingOrDownloading = updater.status === "checking" || updater.status === "downloading";
   const showDownloadButton = updater.status === "update-available";
   const showInstallButton = updater.status === "downloaded";
   const showCheckButton = updater.isSupported && !showDownloadButton && !showInstallButton && updater.status !== "downloading";
-
-  useEffect(() => {
-    if (didRequestStartupCheckRef.current || !updater.isSupported) {
-      return;
-    }
-
-    if (updater.lastCheckedAt || updater.status !== "idle") {
-      return;
-    }
-
-    if (snapshot.state !== "launching" && snapshot.state !== "starting-server" && snapshot.state !== "error") {
-      return;
-    }
-
-    didRequestStartupCheckRef.current = true;
-    void checkForDesktopUpdates().catch(() => {
-      didRequestStartupCheckRef.current = false;
-    });
-  }, [snapshot.state, updater.isSupported, updater.lastCheckedAt, updater.status]);
 
   const runUpdaterAction = async (action: "check" | "install") => {
     setIsBusy(true);
@@ -156,10 +154,10 @@ function DesktopBootstrapUpdatePanel({ snapshot }: { snapshot: DesktopBootstrapS
   return (
     <div
       className={cn(
-        "rounded-3xl border p-5",
+        "rounded-2xl p-4 text-left",
         isPromptingUpdate
-          ? "border-warning/45 bg-warning/10"
-          : "border-border/60 bg-background/55",
+          ? "border border-warning/40 bg-warning/10"
+          : "bg-muted/35",
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -238,73 +236,79 @@ function DesktopBootstrapUpdatePanel({ snapshot }: { snapshot: DesktopBootstrapS
   );
 }
 
-export default function DesktopBootstrapShell({ snapshot, overlay = false }: DesktopBootstrapShellProps) {
+export default function DesktopBootstrapShell({ snapshot, overlay = false, fading = false }: DesktopBootstrapShellProps) {
   const { t } = useTranslation(["desktop", "navigation"]);
-  const surfaceClassName = overlay
-    ? "bg-background/88 backdrop-blur-xl"
-    : "bg-[radial-gradient(circle_at_18%_18%,hsl(var(--info)/0.22),transparent_34%),radial-gradient(circle_at_88%_82%,hsl(var(--primary)/0.18),transparent_38%),hsl(var(--background))]";
+  const [isSlowStart, setIsSlowStart] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const isError = snapshot.state === "error";
+
+  useEffect(() => {
+    if (isError || snapshot.state === "ready") {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setIsSlowStart(true);
+    }, SLOW_START_THRESHOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [isError, snapshot.state]);
+
+  const diagnosticsExpanded = isError || showDiagnostics;
 
   return (
-    <div className={cn("fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto px-5 py-6 sm:px-8", surfaceClassName)}>
-      <div className="relative w-full max-w-5xl overflow-hidden rounded-[32px] border border-border/70 bg-card/88 text-card-foreground shadow-[0_32px_120px_-48px_hsl(var(--foreground)/0.55)] backdrop-blur-2xl">
-        <div className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-info/15 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-32 left-1/3 h-72 w-72 rounded-full bg-primary/10 blur-3xl" />
-        <div className="relative grid gap-0 lg:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)]">
-          <section className="flex min-h-[420px] flex-col justify-between border-b border-border/60 px-7 py-8 sm:px-10 sm:py-10 lg:border-b-0 lg:border-r">
-            <div>
-              <div className="flex items-start justify-between gap-6">
-                <div className="flex items-center gap-4">
-                  <div className="rounded-[24px] bg-primary/10 p-2 ring-1 ring-primary/20"><DesktopBrandMark className="h-16 w-16" /></div>
-                  <div>
-                    <div className="text-xs font-medium uppercase tracking-[0.24em] text-info">BIZ NOVEL STUDIO</div>
-                    <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">{t("navigation:brand")}</h1>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center justify-end gap-2"><LanguageSelect compact /><Badge variant="outline" className="hidden border-info/30 bg-info/10 text-info sm:inline-flex">{t("editionStage", {stage: resolveStageLabel(snapshot)})}</Badge></div>
-              </div>
+    <AppLaunchScreen
+      title={t(`titles.${snapshot.state}`)}
+      description={isError ? snapshot.detail : resolveProgressHint(snapshot)}
+      stageLabel={!isError ? resolveStageLabel(snapshot) : undefined}
+      progressPercent={resolveBootstrapProgressPercent(snapshot)}
+      tone={isError ? "error" : "default"}
+      overlay={overlay}
+      fading={fading}
+      topRight={diagnosticsExpanded || isSlowStart ? <LanguageSelect compact /> : undefined}
+      footer={isError ? (
+        <>
+          {snapshot.canRetry ? (
+            <Button size="sm" onClick={() => void restartDesktopApp()}>{t("restart")}</Button>
+          ) : null}
+          <Button variant="secondary" size="sm" onClick={() => void bundleDesktopLogs()}>{t("downloadLogs")}</Button>
+          <Button variant="outline" size="sm" onClick={() => void openDesktopLogsDirectory()}>{t("openLogs")}</Button>
+          <Button variant="outline" size="sm" onClick={() => void copyDesktopLogPath()}>{t("copyLogPath")}</Button>
+        </>
+      ) : isSlowStart && !showDiagnostics ? (
+        <Button type="button" variant="ghost" size="sm" onClick={() => setShowDiagnostics(true)}>
+          {t("showDiagnostics")}
+        </Button>
+      ) : undefined}
+    >
+      {isSlowStart && !isError ? (
+        <p className="text-xs leading-5 text-muted-foreground">
+          {t("slowStartupNotice")}
+        </p>
+      ) : null}
 
-              <div className="mt-20 max-w-xl">
-                <div className="flex items-center gap-2 text-sm font-medium text-info"><span className="h-2 w-2 animate-pulse rounded-full bg-info" />{resolveStateLabel(snapshot)}</div>
-                <h2 className="mt-4 text-4xl font-semibold leading-tight tracking-[-0.04em] sm:text-5xl">{t(`titles.${snapshot.state}`)}</h2>
-                <p className="mt-5 max-w-lg text-sm leading-7 text-muted-foreground">{snapshot.state === "error" ? snapshot.detail : resolveProgressHint(snapshot)}</p>
-              </div>
+      {diagnosticsExpanded ? (
+        <div className="mt-4 space-y-3 text-left">
+          <div className="rounded-2xl bg-muted/35 p-4 text-xs leading-5 text-muted-foreground">
+            <div className="flex items-center justify-between gap-2 text-foreground">
+              <span className="font-medium">{t("startupStatus")}</span>
+              <span>{resolveStateLabel(snapshot)} · {resolveStageLabel(snapshot)}</span>
             </div>
-
-            <div className="mt-12 space-y-3">
-              <div className="flex items-center justify-between text-xs text-muted-foreground"><span>{t("connectingWorkspace")}</span><span>{resolveStageLabel(snapshot)}</span></div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                {snapshot.state === "error" ? <span className="block h-full w-full rounded-full bg-destructive" /> : <span className="block h-full w-1/2 animate-[desktop-shell-progress_1.4s_ease-in-out_infinite] rounded-full bg-[linear-gradient(90deg,hsl(var(--info)),hsl(var(--primary)))]" />}
-              </div>
-              <p className="text-xs leading-5 text-muted-foreground">{t("startupHint")}</p>
+            <p className="mt-2 break-words">{snapshot.title} · {snapshot.detail}</p>
+            <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+              <span>{t("updatedAt")}</span>
+              <span className="tabular-nums">{formatSnapshotTime(snapshot.updatedAt)}</span>
             </div>
-          </section>
-
-          <section className="space-y-4 bg-muted/20 px-7 py-8 sm:px-8 sm:py-10">
-            <div className="rounded-2xl border border-border/60 bg-background/55 p-5">
-              <div className="text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">{t("startupStatus")}</div>
-              <div className="mt-4 space-y-3 text-sm">
-                <div className="flex items-center justify-between gap-3"><span className="text-muted-foreground">{t("currentStage")}</span><span className="font-medium">{resolveStateLabel(snapshot)}</span></div>
-                <div className="rounded-xl border border-border/60 bg-muted/35 px-3.5 py-3 text-sm leading-6 text-muted-foreground">{resolveProgressHint(snapshot)}</div>
-                <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground"><span>{t("updatedAt")}</span><span>{formatSnapshotTime(snapshot.updatedAt)}</span></div>
-              </div>
-            </div>
-
-            <DesktopBootstrapUpdatePanel snapshot={snapshot} />
-
-            <details className="group rounded-2xl border border-border/60 bg-background/45 p-5">
-              <summary className="cursor-pointer list-none text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">{t("diagnostics")} <span className="float-right transition-transform group-open:rotate-180">⌄</span></summary>
-              <div className="mt-4 text-sm leading-6 text-muted-foreground">{t("diagnosticsHint")}</div>
-              <p className="mt-2 break-words text-xs text-muted-foreground">{snapshot.title} · {snapshot.detail}</p>
-              <div className="mt-4 flex flex-wrap gap-2">
+            {!isError ? (
+              <div className="mt-3 flex flex-wrap gap-2">
                 <Button variant="secondary" size="sm" onClick={() => void bundleDesktopLogs()}>{t("downloadLogs")}</Button>
                 <Button variant="outline" size="sm" onClick={() => void openDesktopLogsDirectory()}>{t("openLogs")}</Button>
                 <Button variant="outline" size="sm" onClick={() => void copyDesktopLogPath()}>{t("copyLogPath")}</Button>
-                {snapshot.state === "error" && snapshot.canRetry ? <Button size="sm" onClick={() => void restartDesktopApp()}>{t("restart")}</Button> : null}
               </div>
-            </details>
-          </section>
+            ) : null}
+          </div>
+
+          <DesktopBootstrapUpdatePanel snapshot={snapshot} />
         </div>
-      </div>
-    </div>
+      ) : null}
+    </AppLaunchScreen>
   );
 }

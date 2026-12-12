@@ -37,6 +37,8 @@ export * from "./types/volumePlanning.js";
 export * from "./types/canonicalState.js";
 export * from "./types/creationStudio.js";
 export * from "./utils/bookAnalysisTimeline.js";
+export * from "./utils/bookAnalysisCoverage.js";
+export * from "./utils/bookAnalysisPacing.js";
 
 export * from "./types/outlineOpenBook.js";
 export * from "./types/manuscript.js";
