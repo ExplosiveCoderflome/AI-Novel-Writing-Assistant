@@ -41,9 +41,13 @@ export function ReviewDraftStatusBanner({
 
   const handleCopyBackup = async (text: string) => {
     if (!text) return;
-    await navigator.clipboard.writeText(text);
-    setCopiedBackup(true);
-    setTimeout(() => setCopiedBackup(false), 1800);
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopiedBackup(true);
+      setTimeout(() => setCopiedBackup(false), 1800);
+    } catch {
+      /* Clipboard access may be unavailable in restricted contexts. */
+    }
   };
 
   return (

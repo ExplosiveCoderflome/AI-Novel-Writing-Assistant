@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildReviewDraftStorageKey,
   loadReviewDraftFromStorage,
+  mergeReviewDraftsForPersistence,
   reconcileSavedReviewDraft,
   saveReviewDraftToStorage,
 } from "./reviewDraftStorage.ts";
@@ -96,4 +97,48 @@ test("storage failure returns copyable text without losing edits", () => {
     assert.match(result.copyableText, /重要修改内容/);
     assert.match(result.copyableText, /未发送的讨论/);
   }
+});
+
+test("mergeReviewDraftsForPersistence preserves unresolved stale conflicts alongside new edits", () => {
+  const merged = mergeReviewDraftsForPersistence(
+    { "ch-1": { p1: "新编辑的一段" } },
+    [
+      {
+        chapterId: "ch-2",
+        chapterOrder: 2,
+        chapterTitle: "第二章",
+        savedSourceHash: "h2-old",
+        savedFields: { p1: "旧审稿草稿" },
+        currentFields: { p1: "后台新正文" },
+        changedKeys: ["p1"],
+      },
+    ],
+    { "ch-1": "h1-cur", "ch-2": "h2-cur" },
+  );
+
+  assert.equal(merged.drafts["ch-1"]?.p1, "新编辑的一段");
+  assert.equal(merged.chapterBaselines["ch-1"], "h1-cur");
+  assert.equal(merged.drafts["ch-2"]?.p1, "旧审稿草稿");
+  assert.equal(merged.chapterBaselines["ch-2"], "h2-old");
+
+  const reopened = reconcileSavedReviewDraft(
+    {
+      schemaVersion: 1,
+      novelId: "novel-1",
+      scope: "final_review",
+      savedAt: "2026-12-13T00:00:00.000Z",
+      selectedChapterId: "ch-1",
+      chapterBaselines: merged.chapterBaselines,
+      drafts: merged.drafts,
+      messages: {},
+    },
+    [
+      { id: "ch-1", order: 1, title: "第一章", sourceHash: "h1-cur", fields: { p1: "原文一" } },
+      { id: "ch-2", order: 2, title: "第二章", sourceHash: "h2-cur", fields: { p1: "后台新正文" } },
+    ],
+  );
+  assert.equal(reopened.compatibleDrafts["ch-1"]?.p1, "新编辑的一段");
+  assert.equal(reopened.staleConflicts.length, 1);
+  assert.equal(reopened.staleConflicts[0].chapterId, "ch-2");
+  assert.equal(reopened.staleConflicts[0].savedFields.p1, "旧审稿草稿");
 });

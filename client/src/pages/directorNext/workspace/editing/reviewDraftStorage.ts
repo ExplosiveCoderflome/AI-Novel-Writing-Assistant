@@ -22,6 +22,7 @@ export interface StaleReviewDraftConflict {
   chapterId: string;
   chapterOrder: number;
   chapterTitle: string;
+  savedSourceHash?: string;
   savedFields: Record<string, string>;
   currentFields: Record<string, string>;
   changedKeys: string[];
@@ -205,6 +206,7 @@ export function reconcileSavedReviewDraft(
         chapterId,
         chapterOrder: current.order,
         chapterTitle: current.title,
+        ...(savedHash ? { savedSourceHash: savedHash } : {}),
         savedFields,
         currentFields: current.fields,
         changedKeys,
@@ -225,4 +227,27 @@ export function reconcileSavedReviewDraft(
     savedAt: saved.savedAt,
     restoredChapterCount: Object.keys(compatibleDrafts).length,
   };
+}
+
+export function mergeReviewDraftsForPersistence(
+  drafts: Record<string, Record<string, string>>,
+  staleConflicts: StaleReviewDraftConflict[],
+  currentBaselines: Record<string, string>,
+): {
+  drafts: Record<string, Record<string, string>>;
+  chapterBaselines: Record<string, string>;
+} {
+  const mergedDrafts: Record<string, Record<string, string>> = { ...drafts };
+  const mergedBaselines: Record<string, string> = { ...currentBaselines };
+  for (const conflict of staleConflicts) {
+    if (mergedDrafts[conflict.chapterId]) continue;
+    mergedDrafts[conflict.chapterId] = conflict.savedFields;
+    const currentHash = currentBaselines[conflict.chapterId];
+    const preservedHash =
+      conflict.savedSourceHash && conflict.savedSourceHash !== currentHash
+        ? conflict.savedSourceHash
+        : "__stale_conflict__";
+    mergedBaselines[conflict.chapterId] = preservedHash;
+  }
+  return { drafts: mergedDrafts, chapterBaselines: mergedBaselines };
 }

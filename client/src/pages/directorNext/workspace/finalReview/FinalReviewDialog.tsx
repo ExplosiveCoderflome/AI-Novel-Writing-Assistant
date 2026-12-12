@@ -8,11 +8,13 @@ import { Dialog, AppDialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ReviewDiscussion } from "../editing/discussion/ReviewDiscussion";
 import { applyReviewSuggestions } from "../editing/discussion/draft";
+import { scopedBrowserKey } from "@/lib/demoSession";
 import {
   buildReviewDraftStorageKey,
   clearReviewDraftFromStorage,
   hasPendingReviewDraftContent,
   loadReviewDraftFromStorage,
+  mergeReviewDraftsForPersistence,
   reconcileSavedReviewDraft,
   saveReviewDraftToStorage,
   type StaleReviewDraftConflict,
@@ -58,7 +60,10 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
   useUiTranslation("directorNext");
   const [book] = useState(loaded);
   const cache = useQueryClient();
-  const storageKey = useMemo(() => buildReviewDraftStorageKey(novelId, "final_review"), [novelId]);
+  const storageKey = useMemo(
+    () => scopedBrowserKey(buildReviewDraftStorageKey(novelId, "final_review")),
+    [novelId],
+  );
   const chapterBaselines = useMemo(
     () =>
       book.chapters.map((c) => ({
@@ -100,11 +105,11 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
   const [staleConflicts, setStaleConflicts] = useState<StaleReviewDraftConflict[]>(
     () => initialReconciled?.staleConflicts ?? [],
   );
-  const [restoredCount, setRestoredCount] = useState<number>(
-    () => initialReconciled?.restoredChapterCount ?? 0,
+  const [restoredChapterIds, setRestoredChapterIds] = useState<string[]>(
+    () => Object.keys(initialReconciled?.compatibleDrafts ?? {}),
   );
   const [saveState, setSaveState] = useState<ReviewDraftSaveState>(() =>
-    initialReconciled && (initialReconciled.restoredChapterCount > 0 || Object.values(initialReconciled.messages).some((t) => t.trim()))
+    initialReconciled && (initialReconciled.restoredChapterCount > 0 || initialReconciled.staleConflicts.length > 0 || Object.values(initialReconciled.messages).some((t) => t.trim()))
       ? { status: "saved", savedAt: initialReconciled.savedAt }
       : { status: "idle" },
   );
@@ -134,6 +139,24 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
     () => Object.fromEntries(chapterBaselines.map((item) => [item.id, item.sourceHash])),
     [chapterBaselines],
   );
+  const persistDraftNow = () => {
+    const merged = mergeReviewDraftsForPersistence(drafts, staleConflicts, baselineHashMap);
+    return saveReviewDraftToStorage(
+      storageKey,
+      {
+        schemaVersion: 1,
+        novelId,
+        scope: "final_review",
+        savedAt: new Date().toISOString(),
+        selectedChapterId: selected,
+        selectedFinding: focus,
+        chapterBaselines: merged.chapterBaselines,
+        drafts: merged.drafts,
+        messages,
+      },
+      chapterBaselines,
+    );
+  };
   useEffect(() => {
     if (confirmed) {
       clearReviewDraftFromStorage(storageKey);
@@ -146,24 +169,9 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
       setSaveState({ status: "idle" });
       return;
     }
-    if (!hasContent) return;
     setSaveState({ status: "saving" });
     const timer = window.setTimeout(() => {
-      const result = saveReviewDraftToStorage(
-        storageKey,
-        {
-          schemaVersion: 1,
-          novelId,
-          scope: "final_review",
-          savedAt: new Date().toISOString(),
-          selectedChapterId: selected,
-          selectedFinding: focus,
-          chapterBaselines: baselineHashMap,
-          drafts,
-          messages,
-        },
-        chapterBaselines,
-      );
+      const result = persistDraftNow();
       if (result.ok) {
         setSaveState({ status: "saved", savedAt: result.savedAt });
       } else {
@@ -171,7 +179,7 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
       }
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [baselineHashMap, chapterBaselines, confirmed, drafts, focus, messages, novelId, selected, staleConflicts.length, storageKey]);
+  }, [baselineHashMap, chapterBaselines, confirmed, drafts, focus, messages, novelId, selected, staleConflicts, storageKey]);
   useEffect(() => {
     if (!pending || confirmed || saveState.status === "saved") return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -216,11 +224,23 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
   const busy = download.isPending;
   function close() {
     if (busy) return;
-    if (pending && !confirmed && saveState.status !== "saved") {
-      setDiscard(true);
-    } else {
-      onClose();
+    if (!confirmed && (pending || staleConflicts.length > 0)) {
+      if (saveState.status === "saving") {
+        const result = persistDraftNow();
+        if (result.ok) {
+          onClose();
+          return;
+        }
+        setSaveState({ status: "error", error: result.error, copyableText: result.copyableText });
+        setDiscard(true);
+        return;
+      }
+      if (saveState.status !== "saved") {
+        setDiscard(true);
+        return;
+      }
     }
+    onClose();
   }
   const otherIssues = book.chapters.filter((c) => c.id !== selected && reports[c.id]?.length);
   const nextIssue = otherIssues.find((c) => c.order > chapter.order) ?? otherIssues[0];
@@ -273,12 +293,13 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
           {!confirmed ? (
             <ReviewDraftStatusBanner
               saveState={saveState}
-              restoredCount={restoredCount}
+              restoredCount={restoredChapterIds.length}
               staleConflicts={staleConflicts}
               onKeepCurrentChapter={(chapterId) => {
                 setStaleConflicts((prev) => prev.filter((item) => item.chapterId !== chapterId));
               }}
               onReapplyStaleDraft={(conflict) => {
+                setRestoredChapterIds([]);
                 setDrafts((prev) => ({
                   ...prev,
                   [conflict.chapterId]: { ...conflict.currentFields, ...conflict.savedFields },
@@ -286,12 +307,13 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
                 setStaleConflicts((prev) => prev.filter((item) => item.chapterId !== conflict.chapterId));
               }}
               onClearRestoredDrafts={() => {
-                setDrafts({});
-                setMessages({});
-                setStaleConflicts([]);
-                setRestoredCount(0);
-                clearReviewDraftFromStorage(storageKey);
-                setSaveState({ status: "idle" });
+                const targetIds = new Set(restoredChapterIds);
+                setDrafts((prev) => {
+                  const nextDrafts = { ...prev };
+                  for (const id of targetIds) delete nextDrafts[id];
+                  return nextDrafts;
+                });
+                setRestoredChapterIds([]);
               }}
             />
           ) : null}
@@ -378,9 +400,10 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
                   variant="ghost"
                   size="sm"
                   disabled={busy}
-                  onClick={() =>
-                    setDrafts((prev) => ({ ...prev, [selected]: { ...prev[selected], [key]: form.fields[key] } }))
-                  }
+                  onClick={() => {
+                    setRestoredChapterIds([]);
+                    setDrafts((prev) => ({ ...prev, [selected]: { ...prev[selected], [key]: form.fields[key] } }));
+                  }}
                 ><UiText namespace="directorNext" messageKey="finalReviewUndoParagraph" values={{key: (key)}} /></Button>
               )}
             </div>
@@ -397,13 +420,17 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
             draft={draft}
             disabled={busy || discard}
             message={messages[issueKey] ?? ""}
-            onMessage={(value) => setMessages((prev) => ({ ...prev, [issueKey]: value }))}
-            onAccept={(changes) =>
+            onMessage={(value) => {
+              setRestoredChapterIds([]);
+              setMessages((prev) => ({ ...prev, [issueKey]: value }));
+            }}
+            onAccept={(changes) => {
+              setRestoredChapterIds([]);
               setDrafts((prev) => ({
                 ...prev,
                 [selected]: applyReviewSuggestions(prev[selected] ?? form.fields, form.fields, changes),
-              }))
-            }
+              }));
+            }}
           />
         ) : !confirmed ? (
           <p className="text-sm text-muted-foreground">{uiI18n.t("finalReviewDiscussAfterScan", {ns: "directorNext"})}</p>
