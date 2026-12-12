@@ -86,6 +86,29 @@ test("敏感词过滤拦截违规输入、非流式 JSON 以及跨 SSE 分片拆
   );
   const flushedText = Buffer.concat(flushed).toString("utf8");
   assert.equal(flushedText.includes("测试违"), false);
+
+  // Multi-byte UTF-8 character split across arbitrary byte boundaries stays intact (no U+FFFD)
+  const safeSse = createSseOutputFilter(filter);
+  const fullSafe = Buffer.from('data: {"choices":[{"delta":{"content":"月色照在青石板上"}}]}\n\n', "utf8");
+  const cut = fullSafe.indexOf(Buffer.from("青", "utf8")) + 1;
+  const safeOut = [
+    ...safeSse.push(fullSafe.subarray(0, cut)),
+    ...safeSse.push(fullSafe.subarray(cut)),
+    ...safeSse.flush(),
+  ];
+  const decodedSafe = Buffer.concat(safeOut).toString("utf8");
+  assert.equal(decodedSafe.includes("\uFFFD"), false);
+  assert.equal(decodedSafe, fullSafe.toString("utf8"));
+
+  // Blocked term split mid-character across byte boundaries is still caught
+  const splitBlockSse = createSseOutputFilter(filter);
+  const fullBlocked = Buffer.from('data: {"choices":[{"delta":{"content":"测试违禁短语"}}]}\n\n', "utf8");
+  const blockCut = fullBlocked.indexOf(Buffer.from("禁", "utf8")) + 1;
+  splitBlockSse.push(fullBlocked.subarray(0, blockCut));
+  assert.throws(
+    () => splitBlockSse.push(fullBlocked.subarray(blockCut)),
+    { code: "DEMO_CONTENT_BLOCKED" },
+  );
 });
 
 test("北京时间每晚清盘时间计算准确，过期清理与全量清盘会物理删除磁盘目录且保留策略", async () => {

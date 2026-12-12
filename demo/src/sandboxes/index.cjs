@@ -109,7 +109,7 @@ class SandboxManager {
           removedDirs += 1;
         }
       }
-      removedDirs += await purgeOrphanSandboxDirectories(this.config, new Set());
+      removedDirs += await purgeOrphanSandboxDirectories(this.config, this.registry.listVisitorIds?.() ?? new Set());
       this.lastWipeAt = new Date().toISOString();
       return {
         wipedVisitors: wiped.length,
@@ -174,6 +174,7 @@ class SandboxManager {
   }
 
   async provision(visitor) {
+    if (this.wiping) throw unavailable("正在清空体验数据，请稍后再试。");
     if (this.policyChanging) throw unavailable("正在保存容量设置，请稍后再试。");
     if (this.closed) return Promise.reject(unavailable("体验服务正在关闭。"));
     const saved = this.registry.getVisitor(visitor.id);
@@ -243,6 +244,7 @@ class SandboxManager {
   }
 
   async acquire(visitor) {
+    if (this.wiping) throw unavailable("正在清空体验数据，请稍后再试。");
     if (this.policyChanging) throw unavailable("正在保存容量设置，请稍后再试。");
     if (this.closed) throw unavailable("体验服务正在关闭。");
     const saved = this.readyVisitor(visitor.id);

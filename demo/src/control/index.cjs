@@ -109,6 +109,7 @@ function createGateway({ config, registry, manager, modelHandler, modelBrowserHa
     const compliance = {
       reportUrl: config.reportUrl || null,
       allowedProviderHosts: Array.isArray(config.allowedProviderHosts) ? config.allowedProviderHosts : [],
+      contentFilterEnabled: config.contentFilterEnabled !== false,
       nightlyWipeEnabled: wipe ? wipe.enabled : config.nightlyWipeEnabled !== false,
       nightlyWipeHourUtc8: wipe ? wipe.hourUtc8 : (config.nightlyWipeHourUtc8 ?? 4),
       nextWipeAt: wipe?.nextWipeAt ?? null,

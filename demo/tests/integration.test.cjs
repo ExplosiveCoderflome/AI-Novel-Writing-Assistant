@@ -311,7 +311,14 @@ test("SQLite growth limit rolls back oversized saves and leaves the manuscript e
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ai-novel-demo-budget-"));
   const defaults = loadConfig({});
   const maxSandboxBytes = fs.statSync(defaults.templatePath).size * 3 + 1024 ** 2;
-  const runtime = await startDemo({...defaults, dataDir, port: 0, maxSandboxBytes, adminToken: randomBytes(32).toString("hex")}, {
+  const runtime = await startDemo({
+    ...defaults,
+    dataDir,
+    port: 0,
+    maxSandboxBytes,
+    adminToken: randomBytes(32).toString("hex"),
+    allowedProviderHosts: ["writer.example"],
+  }, {
     modelNetwork: {resolveHost: async () => [{address: "8.8.8.8", family: 4}], transport: () => assert.fail("unexpected model call")},
   });
   t.after(() => runtime.close());

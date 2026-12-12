@@ -65,9 +65,14 @@ function loadConfig(env = process.env) {
     ? true
     : env.DEMO_NIGHTLY_WIPE_ENABLED === 'true';
   const nightlyWipeHourUtc8 = parseNightlyWipeHour(env.DEMO_NIGHTLY_WIPE_HOUR_UTC8);
-  const expiredPurgeIntervalMs = env.DEMO_EXPIRED_PURGE_INTERVAL_MS
-    ? Math.max(1000, Number(env.DEMO_EXPIRED_PURGE_INTERVAL_MS))
-    : 15 * 60 * 1000;
+  let expiredPurgeIntervalMs = 15 * 60 * 1000;
+  if (env.DEMO_EXPIRED_PURGE_INTERVAL_MS !== undefined && String(env.DEMO_EXPIRED_PURGE_INTERVAL_MS).trim() !== '') {
+    const parsedPurgeMs = Number(env.DEMO_EXPIRED_PURGE_INTERVAL_MS);
+    if (!Number.isInteger(parsedPurgeMs) || parsedPurgeMs < 1000) {
+      throw new Error('DEMO_EXPIRED_PURGE_INTERVAL_MS must be an integer >= 1000.');
+    }
+    expiredPurgeIntervalMs = parsedPurgeMs;
+  }
   const contentFilterEnabled = env.DEMO_CONTENT_FILTER_ENABLED === undefined
     ? true
     : env.DEMO_CONTENT_FILTER_ENABLED === 'true';

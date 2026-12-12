@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("node:fs");
+const { StringDecoder } = require("node:string_decoder");
 const { problem } = require("./endpoint.cjs");
 
 // High-confidence compliance baseline terms (illegal contraband, CSAM, terrorism, explicit abuse).
@@ -191,6 +192,7 @@ function extractJsonResponseText(rawJson) {
 // across adjacent chunks are caught BEFORE those chunks ever reach the client.
 function createSseOutputFilter(filter) {
   const windowCap = Math.max(64, (filter?.maxTermLength || 0) * 4);
+  const decoder = new StringDecoder("utf8");
   let lineTail = "";
   let rollingWindow = "";
   const queue = [];
@@ -198,7 +200,7 @@ function createSseOutputFilter(filter) {
 
   function push(chunkBuffer) {
     if (!filter?.enabled || filter.termCount === 0) return [chunkBuffer];
-    lineTail += Buffer.from(chunkBuffer).toString("utf8");
+    lineTail += decoder.write(Buffer.from(chunkBuffer));
     const lines = lineTail.split("\n");
     lineTail = lines.pop() ?? "";
     for (const line of lines) {
@@ -232,6 +234,8 @@ function createSseOutputFilter(filter) {
 
   function flush() {
     if (!filter?.enabled || filter.termCount === 0) return [];
+    const remaining = decoder.end();
+    if (remaining) lineTail += remaining;
     if (lineTail) {
       const delta = extractSseDeltaText(lineTail);
       const normDelta = normalizeForScan(delta);
