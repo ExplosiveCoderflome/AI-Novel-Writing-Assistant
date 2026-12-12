@@ -155,7 +155,7 @@ export function DirectorCharacterDialoguePanel({
       activateCharacterConversationInfluence(sessionId, request, {
         targetStartChapterOrder: effectiveStart,
         targetEndChapterOrder: effectiveEnd,
-        confirmSupersede: confirmSupersede || (scopeCheck?.conflictingInfluences.length ?? 0) === 0,
+        confirmSupersede,
       }),
     onSuccess: invalidateAll,
   });
@@ -199,7 +199,10 @@ export function DirectorCharacterDialoguePanel({
     session
     && isDraftInfluence
     && validRange
-    && scopeCheck?.readiness !== "window_passed"
+    && scopeCheck
+    && !scopeCheckQuery.isFetching
+    && !scopeCheckQuery.isError
+    && scopeCheck.readiness !== "window_passed"
     && !needsSupersedeConfirm
     && !activateMutation.isPending,
   );
@@ -380,10 +383,22 @@ export function DirectorCharacterDialoguePanel({
                   </label>
                 </div>
 
-                {scopeCheckQuery.isLoading ? (
+                {scopeCheckQuery.isLoading || scopeCheckQuery.isFetching ? (
                   <p className="text-xs text-muted-foreground">
                     {uiI18n.t("dialogueAndChanges.checkingScope", { ns: "directorNext" })}
                   </p>
+                ) : scopeCheckQuery.isError ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                    <span>{uiI18n.t("dialogueAndChanges.scopeCheckError", { ns: "directorNext" })}</span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() => scopeCheckQuery.refetch()}
+                    >
+                      {uiI18n.t("dialogueAndChanges.retryScopeCheckButton", { ns: "directorNext" })}
+                    </Button>
+                  </div>
                 ) : scopeCheck ? (
                   <div
                     className={`space-y-2 rounded-lg px-3 py-2.5 text-xs leading-5 ${

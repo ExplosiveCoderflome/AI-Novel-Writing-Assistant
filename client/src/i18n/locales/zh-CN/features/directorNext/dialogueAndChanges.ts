@@ -23,6 +23,8 @@ export default {
   emotionalGuidanceLabel: "情绪状态",
   relationTensionLabel: "关系变化",
   checkingScope: "正在核对目标章节出场与已有影响…",
+  scopeCheckError: "无法核对目标章节范围的出场与冲突，请重试后再应用。",
+  retryScopeCheckButton: "重新核对范围",
   conflictHeading: "将替换当前重叠范围内的已生效建议：",
   confirmSupersedeLabel: "我已知晓，替换重叠建议并应用新倾向",
   adjustWindowToNextAppearance: "改到第 {{start}}—{{end}} 章（下次出场）",

@@ -23,6 +23,8 @@ export default {
   emotionalGuidanceLabel: "Emotional stance",
   relationTensionLabel: "Relationship shift",
   checkingScope: "Checking chapter appearances and active guidance…",
+  scopeCheckError: "Could not check chapter appearances or overlapping guidance. Please retry before applying.",
+  retryScopeCheckButton: "Retry check",
   conflictHeading: "Confirming will replace overlapping active guidance:",
   confirmSupersedeLabel: "Replace overlapping guidance and apply this direction",
   adjustWindowToNextAppearance: "Move to Ch. {{start}}–{{end}} (next appearance)",

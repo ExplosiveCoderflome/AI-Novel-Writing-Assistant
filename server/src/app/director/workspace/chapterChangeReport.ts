@@ -162,15 +162,16 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
 
   const currentCheckpoints = input.checkpoints.filter((cp) => cp.contentHash === contentHash);
   const olderCheckpoints = input.checkpoints.filter((cp) => cp.contentHash !== contentHash);
-  const hasRunningCurrent = currentCheckpoints.some((cp) => cp.status === "running" || cp.status === "ready");
+  const hasRunningCurrent = currentCheckpoints.some((cp) => cp.status === "running" || cp.status === "ready" || cp.status === "pending");
   const hasFailedCurrent = currentCheckpoints.some((cp) => cp.status === "failed");
+  const hasOnlySupersededCurrent = currentCheckpoints.length > 0 && currentCheckpoints.every((cp) => cp.status === "superseded");
   const hasSucceededCurrent = currentCheckpoints.some((cp) => cp.status === "succeeded");
   const manualEditedAfterSync = Boolean(
     input.chapter.humanEditedAt
     && !currentCheckpoints.some((cp) => cp.artifactType === MANUAL_CHAPTER_SYNC_TYPE && cp.status === "succeeded")
     && (!input.snapshot || input.snapshot.updatedAt < input.chapter.humanEditedAt),
   );
-  const hasStaleVersionMismatch = currentCheckpoints.length === 0 && olderCheckpoints.length > 0;
+  const hasStaleVersionMismatch = (currentCheckpoints.length === 0 && olderCheckpoints.length > 0) || hasOnlySupersededCurrent;
 
   let syncStatus: ChapterChangeSyncStatus = "complete";
   let syncStatusMessage = "正文已保存，章节资料已同步。";
@@ -229,13 +230,21 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     .filter((item) => Boolean(item.summary));
 
   const foreshadowMap = new Map<string, ChapterChangeForeshadowItem>();
+  const classifyForeshadowKind = (
+    setupChapterId: string | null | undefined,
+    payoffChapterId: string | null | undefined,
+    status: string,
+  ): ChapterChangeForeshadowItem["kind"] => {
+    if (payoffChapterId === input.chapter.id) return "paid_off";
+    if (setupChapterId === input.chapter.id) return "setup";
+    if (!payoffChapterId && status === "paid_off") return "paid_off";
+    if (!setupChapterId && status === "setup") return "setup";
+    return "updated";
+  };
   for (const item of input.payoffItems) {
-    const kind: ChapterChangeForeshadowItem["kind"] = item.payoffChapterId === input.chapter.id || item.currentStatus === "paid_off"
-      ? "paid_off"
-      : item.setupChapterId === input.chapter.id || item.currentStatus === "setup"
-        ? "setup"
-        : "updated";
-    foreshadowMap.set(item.title, {
+    const kind = classifyForeshadowKind(item.setupChapterId, item.payoffChapterId, item.currentStatus);
+    const dedupeKey = item.title.trim().toLowerCase() || item.id;
+    foreshadowMap.set(dedupeKey, {
       id: item.id,
       title: item.title,
       summary: compact(item.summary),
@@ -245,13 +254,10 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     });
   }
   for (const item of input.snapshot?.foreshadowStates ?? []) {
-    if (foreshadowMap.has(item.title)) continue;
-    const kind: ChapterChangeForeshadowItem["kind"] = item.payoffChapterId === input.chapter.id || item.status === "paid_off"
-      ? "paid_off"
-      : item.setupChapterId === input.chapter.id || item.status === "setup"
-        ? "setup"
-        : "updated";
-    foreshadowMap.set(item.title, {
+    const dedupeKey = item.title.trim().toLowerCase() || item.id;
+    if (foreshadowMap.has(dedupeKey)) continue;
+    const kind = classifyForeshadowKind(item.setupChapterId, item.payoffChapterId, item.status);
+    foreshadowMap.set(dedupeKey, {
       id: item.id,
       title: item.title,
       summary: compact(item.summary) || item.title,
