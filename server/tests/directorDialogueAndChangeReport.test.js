@@ -188,3 +188,69 @@ test("buildChapterChangeReport projects applied dialogue influences and honestly
   assert.equal(staleAfterManualEdit.dialogueInfluences[0].appliedInThisChapter, false);
   assert.deepEqual(staleAfterManualEdit.dialogueInfluences[0].evidenceQuotes, []);
 });
+
+test("buildChapterChangeReport handles pending/superseded checkpoints and cross-chapter setup foreshadows", () => {
+  const now = new Date("2026-12-12T10:00:00.000Z");
+  const content = "林晚推开档案室的门，翻开了上一章留下的旧账册。";
+  const contentHash = buildChapterArtifactContentHash(content);
+
+  const pendingReport = buildChapterChangeReport({
+    novelId: "novel-1",
+    chapter: { id: "ch-38", order: 38, title: "旧账", content, humanEditedAt: null, updatedAt: now },
+    summaryText: "翻查旧账",
+    snapshot: null,
+    checkpoints: [
+      { contentHash, artifactType: "manual_chapter_sync@1", status: "pending", sourceStage: "manual_sync" },
+    ],
+    payoffItems: [],
+    resourceItems: [],
+    dialogueInfluences: [],
+  });
+  assert.equal(pendingReport.syncStatus, "syncing");
+
+  const supersededReport = buildChapterChangeReport({
+    novelId: "novel-1",
+    chapter: { id: "ch-38", order: 38, title: "旧账", content, humanEditedAt: null, updatedAt: now },
+    summaryText: "翻查旧账",
+    snapshot: null,
+    checkpoints: [
+      { contentHash, artifactType: "production_kernel@1:reconcile", status: "superseded", sourceStage: "reconcile" },
+    ],
+    payoffItems: [
+      {
+        id: "payoff-earlier",
+        title: "城东旧宅钥匙",
+        summary: "第 12 章埋下，本章再次触及",
+        currentStatus: "setup",
+        setupChapterId: "ch-12",
+        payoffChapterId: null,
+        lastTouchedChapterId: "ch-38",
+        evidenceJson: JSON.stringify(["翻开了上一章留下的旧账册"]),
+      },
+    ],
+    resourceItems: [],
+    dialogueInfluences: [
+      {
+        id: "inf-2",
+        characterId: "char-lin",
+        characterName: "林晚",
+        summary: "暗中查证账册",
+        behaviorGuidance: "不声张，私下翻查",
+        emotionalGuidance: null,
+        relationTension: null,
+        status: "applied",
+        targetStartChapterOrder: 38,
+        targetEndChapterOrder: 40,
+        resolvedChapterId: "ch-38",
+        resolutionEvidenceJson: JSON.stringify(["翻开了上一章留下的旧账册"]),
+      },
+    ],
+  });
+
+  assert.equal(supersededReport.syncStatus, "partial");
+  assert.equal(supersededReport.dialogueInfluences[0].appliedInThisChapter, false);
+  assert.deepEqual(supersededReport.dialogueInfluences[0].evidenceQuotes, []);
+  assert.equal(supersededReport.foreshadowChanges.length, 1);
+  assert.equal(supersededReport.foreshadowChanges[0].kind, "updated");
+  assert.equal(supersededReport.counts.newForeshadows, 0);
+});
