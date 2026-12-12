@@ -209,6 +209,7 @@ test("browser keys authorize each visitor's physical call and private manuscript
   t.after(() => upstream.close());
   const trap = randomBytes(32).toString("hex");
   const config = { ...loadConfig({}), dataDir, port: 0, host: "127.0.0.1", adminToken: randomBytes(32).toString("hex"),
+    allowedProviderHosts: ["a.example.com", "b.example.com", "api.deepseek.com"],
     keyWaitMs: 1500, modelPollMs: 250, idleMs: 600000,
     model: "unused-platform-model", modelApiKey: trap, modelContextWindow: 1024, modelBaseURL: upstream.localOrigin + "/platform-trap" };
   const template = verifyTemplate(config);
@@ -310,7 +311,14 @@ test("SQLite growth limit rolls back oversized saves and leaves the manuscript e
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ai-novel-demo-budget-"));
   const defaults = loadConfig({});
   const maxSandboxBytes = fs.statSync(defaults.templatePath).size * 3 + 1024 ** 2;
-  const runtime = await startDemo({...defaults, dataDir, port: 0, maxSandboxBytes, adminToken: randomBytes(32).toString("hex")}, {
+  const runtime = await startDemo({
+    ...defaults,
+    dataDir,
+    port: 0,
+    maxSandboxBytes,
+    adminToken: randomBytes(32).toString("hex"),
+    allowedProviderHosts: ["writer.example"],
+  }, {
     modelNetwork: {resolveHost: async () => [{address: "8.8.8.8", family: 4}], transport: () => assert.fail("unexpected model call")},
   });
   t.after(() => runtime.close());

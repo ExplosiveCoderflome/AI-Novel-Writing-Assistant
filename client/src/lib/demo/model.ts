@@ -19,7 +19,7 @@ export const defaultDemoModel: DemoModelProfile = {
 };
 
 export interface DemoModelPreset {
-  id: "deepseek" | "modelscope" | "openai" | "openrouter" | "siliconflow" | "custom";
+  id: "deepseek" | "modelscope" | "openai" | "openrouter" | "siliconflow";
   label: string;
   profile: DemoModelProfile;
 }
@@ -66,22 +66,24 @@ export const DEMO_MODEL_PRESETS: readonly DemoModelPreset[] = [
       contextWindow: 128_000,
     },
   },
-  {
-    id: "custom",
-    label: "Custom",
-    profile: { ...defaultDemoModel },
-  },
 ] as const;
+
+export const DEMO_ALLOWED_PROVIDER_HOSTS: readonly string[] = DEMO_MODEL_PRESETS.map(
+  (preset) => new URL(preset.profile.baseURL).hostname.toLowerCase(),
+);
 
 export function matchDemoModelPreset(baseURL: string): DemoModelPreset["id"] {
   const normalized = baseURL.trim().replace(/\/+$/, "").toLowerCase();
   const matched = DEMO_MODEL_PRESETS.find((preset) =>
-    preset.id !== "custom" && preset.profile.baseURL.toLowerCase() === normalized,
+    preset.profile.baseURL.toLowerCase() === normalized,
   );
-  return matched?.id ?? "custom";
+  return matched?.id ?? "deepseek";
 }
 
-export function normalizeDemoProfile(input: DemoModelProfile): DemoModelProfile {
+export function normalizeDemoProfile(
+  input: DemoModelProfile,
+  options?: { skipWhitelist?: boolean },
+): DemoModelProfile {
   let url: URL;
   try { url = new URL(input.baseURL); } catch { throw demoModelError("请输入完整的 HTTPS 接口地址。", "httpsRequired"); }
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
@@ -89,6 +91,9 @@ export function normalizeDemoProfile(input: DemoModelProfile): DemoModelProfile 
   }
   if (url.port) {
     throw demoModelError("仅支持标准 443 端口的公开 HTTPS 接口地址。", "standardPort");
+  }
+  if (!options?.skipWhitelist && !DEMO_ALLOWED_PROVIDER_HOSTS.includes(url.hostname.toLowerCase())) {
+    throw demoModelError("公开体验空间仅支持白名单内的官方模型服务商，暂不支持自定义接口地址。", "providerNotAllowed");
   }
   const model = input.model.trim();
   if (!model || model.length > 256 || /[\x00-\x1f\x7f]/.test(model)) throw demoModelError("请填写服务商提供的完整模型 ID。", "validModelId");

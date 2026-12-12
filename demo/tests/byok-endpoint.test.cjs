@@ -7,7 +7,7 @@ const {EventEmitter}=require("node:events");
 const {Readable}=require("node:stream");
 const {normalizeProfile,resolveEndpoint,publicAddress,sendPinned}=require("../src/models/endpoint.cjs");
 const {responseGuard}=require("../src/models/responseGuard.cjs");
-const profile=baseURL=>normalizeProfile({baseURL,model:"test-model",contextWindow:8192});
+const profile=baseURL=>normalizeProfile({baseURL,model:"test-model",contextWindow:8192},{allowedHosts:null});
 
 test("公网 HTTPS 接受普通 IPv4/IPv6，拒绝本机、保留地址和混合 DNS 结果",async()=>{
   assert.equal(profile("https://models.example.com/v1/").baseURL,"https://models.example.com/v1");

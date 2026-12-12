@@ -162,6 +162,40 @@ class Registry {
     return this.getVisitor(id);
   }
 
+  listVisitorIds() {
+    return new Set(this.db.prepare("SELECT id FROM visitors").all().map((row) => row.id));
+  }
+
+  purgeExpiredVisitors(now = Date.now()) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const expired = this.db.prepare(`SELECT ${visitorColumns} FROM visitors WHERE expiresAt <= ?`).all(now);
+      if (expired.length > 0) {
+        this.db.prepare("DELETE FROM unopened_spaces WHERE visitorId IN (SELECT id FROM visitors WHERE expiresAt <= ?)").run(now);
+        this.db.prepare("DELETE FROM visitors WHERE expiresAt <= ?").run(now);
+      }
+      this.db.exec("COMMIT");
+      return expired;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  wipeAllVisitors() {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const all = this.db.prepare(`SELECT ${visitorColumns} FROM visitors`).all();
+      this.db.prepare("DELETE FROM unopened_spaces").run();
+      this.db.prepare("DELETE FROM visitors").run();
+      this.db.exec("COMMIT");
+      return all;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   close() { this.db.close(); }
 }
 

@@ -8,9 +8,17 @@ import { ModelSettingsDialog } from "@/pages/settings/models/ModelSettingsDialog
 import { DemoModelContext, useDemoModelConnection } from "./useDemoModelConnection";
 import { requiresModelCorrection } from "@/lib/demo";
 
+export interface DemoComplianceInfo {
+  reportUrl: string | null;
+  nightlyWipeEnabled?: boolean;
+  nightlyWipeHourUtc8?: number;
+  nextWipeAt?: string | null;
+}
+
 export interface DemoSession {
   visitorId: string;
   expiresAt: string;
+  compliance?: DemoComplianceInfo;
 }
 const DemoContext = createContext<DemoSession | null>(null);
 export function useDemoSession() { return useContext(DemoContext); }
@@ -46,6 +54,9 @@ export function DemoRuntime({ session, children }: { session: DemoSession; child
     return () => window.removeEventListener("storage", changed);
   }, [session.visitorId]);
 const DESKTOP_RELEASES_URL = "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest";
+const DEFAULT_REPORT_URL = "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/new?labels=abuse-report&title=%5BDemo+%E8%BF%9D%E8%A7%84%E5%86%85%E5%AE%B9%E4%B8%BE%E6%8A%A5%5D";
+  const reportUrl = session.compliance?.reportUrl || DEFAULT_REPORT_URL;
+  const wipeHourLabel = String(session.compliance?.nightlyWipeHourUtc8 ?? 4).padStart(2, "0");
 
   const modelButtonLabel = model.phase === "loading"
     ? uiI18n.t("loadingModel", {ns: "demo"})
@@ -66,6 +77,18 @@ const DESKTOP_RELEASES_URL = "https://github.com/ExplosiveCoderflome/AI-Novel-Wr
       <div className="shrink-0 border-b border-border/50 bg-muted/45 px-4 py-1.5 text-xs text-muted-foreground backdrop-blur-sm">
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
           <span><UiText namespace="demo" messageKey="spaceRetention" values={{value1: (formatDateTime(session.expiresAt))}} /></span>
+          {session.compliance?.nightlyWipeEnabled !== false ? (
+            <span>{uiI18n.t("nightlyWipeNotice", { ns: "demo", hour: wipeHourLabel })}</span>
+          ) : null}
+          <span>{uiI18n.t("prohibitedContentNotice", { ns: "demo" })}</span>
+          <a
+            href={reportUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4 hover:text-foreground"
+          >
+            {uiI18n.t("reportAbuseAction", { ns: "demo" })}
+          </a>
           <Link className="underline underline-offset-4 hover:text-foreground" to="/novels">{uiI18n.t("readAndExport", {ns: "demo"})}</Link>
           <Button variant={model.phase === "ready" ? "ghost" : "secondary"} size="sm" className="h-7 px-2.5 text-xs" disabled={model.phase === "loading"} onClick={openSettingsDialog}>
             {modelButtonLabel}

@@ -13,7 +13,10 @@ async function startDemo(config = loadConfig(), {modelNetwork} = {}) {
   const models = createModelGateway(config,registry,modelNetwork);
   config.modelAccess=models.modelAccess;
   config.isModelBusy=models.isBusy;
+  config.clearVisitorModel=models.clearVisitor;
+  config.clearAllVisitorModels=models.clearAllVisitors;
   const manager=new SandboxManager({config,registry});
+  await manager.purgeExpired().catch(()=>{});
   config.assertModelStorage=visitor=>manager.assertStorage(visitor);
   config.beforeModelChange=(...args)=>manager.beforeModelChange(...args);
   const server=createGateway({config,registry,manager,modelHandler:models.handler,modelBrowserHandler:models.browserHandler,
@@ -40,7 +43,7 @@ async function startDemo(config = loadConfig(), {modelNetwork} = {}) {
 if(require.main===module) {
   startDemo().then(runtime=>{
     console.log(`[demo] public visitor gateway: ${runtime.url}`);
-    console.log('[demo] Qdrant disabled; visitor data is retained on disk. Capacity policy: /demo-admin');
+    console.log('[demo] Qdrant disabled; expired sandboxes are purged and nightly wipe is scheduled (UTC+8). Capacity policy: /demo-admin');
     let stopping=false;
     for(const signal of ['SIGINT','SIGTERM']) process.on(signal,()=>{
       if(stopping) return;stopping=true;

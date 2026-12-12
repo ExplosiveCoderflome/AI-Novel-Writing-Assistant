@@ -5,10 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DEMO_MODEL_PRESETS, matchDemoModelPreset, type DemoHostedSummary, type DemoModelMode, type DemoModelPreset } from "@/lib/demo";
 import { DemoTurnstileWidget } from "./DemoTurnstileWidget";
+import { useDemoSession } from "./DemoRuntime";
 import { useDemoModel } from "./useDemoModelConnection";
 
 const DESKTOP_RELEASES_URL = "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest";
 const GATEWAY_SOURCE_URL = "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/beta/demo/src/models/gateway.cjs";
+const DEFAULT_REPORT_URL = "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/new?labels=abuse-report&title=%5BDemo+%E8%BF%9D%E8%A7%84%E5%86%85%E5%AE%B9%E4%B8%BE%E6%8A%A5%5D";
 
 export function DemoModelForm({ onSaved }: { onSaved?: () => void }) {
   useUiTranslation("demo");
@@ -162,6 +164,9 @@ function HostedTrialPanel({
         <p className="text-xs leading-5 text-muted-foreground">
           {uiI18n.t("hostedQuotaHint", { ns: "demo" })}
         </p>
+        <p className="text-xs leading-5 text-muted-foreground">
+          {uiI18n.t("compliancePointProhibited", { ns: "demo" })}
+        </p>
       </div>
 
       {hosted.available ? (
@@ -225,24 +230,45 @@ function HostedTrialPanel({
 
 function ApiKeyPrivacyNotice() {
   useUiTranslation("demo");
+  const session = useDemoSession();
+  const reportUrl = session?.compliance?.reportUrl || DEFAULT_REPORT_URL;
   return (
-    <div className="space-y-2 rounded-xl bg-muted/35 p-3.5 text-xs leading-5 text-muted-foreground">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium text-foreground">{uiI18n.t("privacyTitle", { ns: "demo" })}</span>
-        <a
-          href={GATEWAY_SOURCE_URL}
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-4 hover:text-foreground"
-        >
-          {uiI18n.t("privacySourceLink", { ns: "demo" })}
-        </a>
+    <div className="space-y-3 rounded-xl bg-muted/35 p-3.5 text-xs leading-5 text-muted-foreground">
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium text-foreground">{uiI18n.t("privacyTitle", { ns: "demo" })}</span>
+          <a
+            href={GATEWAY_SOURCE_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4 hover:text-foreground"
+          >
+            {uiI18n.t("privacySourceLink", { ns: "demo" })}
+          </a>
+        </div>
+        <ul className="list-disc space-y-1 pl-4">
+          <li>{uiI18n.t("privacyPointTabOnly", { ns: "demo" })}</li>
+          <li>{uiI18n.t("privacyPointNoServerStore", { ns: "demo" })}</li>
+          <li>{uiI18n.t("privacyPointRevokeAnytime", { ns: "demo" })}</li>
+        </ul>
       </div>
-      <ul className="list-disc space-y-1 pl-4">
-        <li>{uiI18n.t("privacyPointTabOnly", { ns: "demo" })}</li>
-        <li>{uiI18n.t("privacyPointNoServerStore", { ns: "demo" })}</li>
-        <li>{uiI18n.t("privacyPointRevokeAnytime", { ns: "demo" })}</li>
-      </ul>
+      <div className="space-y-1.5 border-t border-border/50 pt-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium text-foreground">{uiI18n.t("complianceNoticeTitle", { ns: "demo" })}</span>
+          <a
+            href={reportUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4 hover:text-foreground"
+          >
+            {uiI18n.t("reportAbuseAction", { ns: "demo" })}
+          </a>
+        </div>
+        <ul className="list-disc space-y-1 pl-4">
+          <li>{uiI18n.t("compliancePointProhibited", { ns: "demo" })}</li>
+          <li>{uiI18n.t("compliancePointWipe", { ns: "demo" })}</li>
+        </ul>
+      </div>
     </div>
   );
 }
@@ -255,8 +281,9 @@ function ModelFields({ connection, onSaved }: {
   const { profile, canReuseKey, saving } = connection;
   const helpId = useId();
   const [presetId, setPresetId] = useState<DemoModelPreset["id"]>(() => matchDemoModelPreset(profile.baseURL));
-  const [baseURL, setBaseURL] = useState(profile.baseURL);
-  const [model, setModel] = useState(profile.model);
+  const initialPreset = DEMO_MODEL_PRESETS.find((preset) => preset.id === matchDemoModelPreset(profile.baseURL)) ?? DEMO_MODEL_PRESETS[0];
+  const [baseURL, setBaseURL] = useState(initialPreset.profile.baseURL);
+  const [model, setModel] = useState(profile.baseURL.toLowerCase().replace(/\/+$/, "") === initialPreset.profile.baseURL.toLowerCase() ? profile.model : initialPreset.profile.model);
   const [contextSize, setContextSize] = useState(String(profile.contextWindow));
   const [apiKey, setApiKey] = useState("");
   const [error, setError] = useState<UiFeedback>("");
@@ -268,11 +295,9 @@ function ModelFields({ connection, onSaved }: {
     setPresetId(preset.id);
     setTestNotice(null);
     setError("");
-    if (preset.id !== "custom") {
-      setBaseURL(preset.profile.baseURL);
-      setModel(preset.profile.model);
-      setContextSize(String(preset.profile.contextWindow));
-    }
+    setBaseURL(preset.profile.baseURL);
+    setModel(preset.profile.model);
+    setContextSize(String(preset.profile.contextWindow));
   }
 
   async function runConnectionTest() {
@@ -340,7 +365,7 @@ function ModelFields({ connection, onSaved }: {
             variant={presetId === preset.id ? "default" : "outline"}
             onClick={() => applyPreset(preset)}
           >
-            {preset.id === "custom" ? uiI18n.t("customProvider", {ns: "demo"}) : preset.label}
+            {preset.label}
           </Button>
         ))}
       </div>
@@ -355,13 +380,13 @@ function ModelFields({ connection, onSaved }: {
       </label>
       <p id={helpId} className="text-xs leading-5 text-muted-foreground">{uiI18n.t("keyStorage", {ns: "demo"})}</p>
     </div>
-    <details className="group" open={presetId === "custom" || undefined}>
+    <details className="group">
       <summary className="cursor-pointer rounded-sm text-sm font-medium leading-7 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
         {(uiI18n.t("endpointAndModel", {ns: "demo"}) + " ")}<span className="ml-1 break-all font-normal text-muted-foreground">{model}</span>
       </summary>
       <div className="mt-3 space-y-4">
-        <p className="text-sm leading-6 text-muted-foreground">{uiI18n.t("compatibleModel", {ns: "demo"})}</p>
-        <label className="block space-y-2 text-sm font-medium">{uiI18n.t("endpoint", {ns: "demo"})}<Input type="url" required value={baseURL} autoCapitalize="none" spellCheck={false} onChange={event => { setBaseURL(event.target.value); setPresetId(matchDemoModelPreset(event.target.value)); setTestNotice(null); }} />
+        <p className="text-xs leading-5 text-muted-foreground">{uiI18n.t("whitelistOnlyHint", {ns: "demo"})}</p>
+        <label className="block space-y-2 text-sm font-medium">{uiI18n.t("endpoint", {ns: "demo"})}<Input type="url" readOnly value={baseURL} className="bg-muted/40 text-muted-foreground" />
         </label>
         <label className="block space-y-2 text-sm font-medium">{uiI18n.t("modelId", {ns: "demo"})}<Input required value={model} autoCapitalize="none" spellCheck={false} onChange={event => { setModel(event.target.value); setTestNotice(null); }} />
         </label>

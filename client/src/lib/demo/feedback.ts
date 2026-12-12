@@ -7,7 +7,8 @@ export type DemoModelFailureCode =
   | "DEMO_HOSTED_PROVIDER_EXHAUSTED"
   | "DEMO_HOSTED_HOURLY_LIMIT"
   | "DEMO_HOSTED_DISABLED"
-  | "DEMO_HOSTED_UNAVAILABLE";
+  | "DEMO_HOSTED_UNAVAILABLE"
+  | "DEMO_CONTENT_BLOCKED";
 
 export interface DemoModelFeedback {
   profileVersion: string | number;
@@ -24,6 +25,7 @@ const messages: Record<DemoModelFailureCode, string> = {
   DEMO_HOSTED_HOURLY_LIMIT: "当前时段免费体验人数较多，请稍后重试，或切换到自己的 API Key 继续创作。",
   DEMO_HOSTED_DISABLED: "内置体验通道当前未开启，请填写自己的 API Key 继续创作。",
   DEMO_HOSTED_UNAVAILABLE: "内置体验模型暂时不可用，请稍后重试或切换到自己的 API Key。",
+  DEMO_CONTENT_BLOCKED: "内容触发公开体验空间安全合规过滤，已阻止生成或展示，请修改后重试。",
 };
 
 const messageKeys: Record<DemoModelFailureCode, string> = {
@@ -35,6 +37,7 @@ const messageKeys: Record<DemoModelFailureCode, string> = {
   DEMO_HOSTED_HOURLY_LIMIT: "hostedHourlyLimit",
   DEMO_HOSTED_DISABLED: "hostedDisabled",
   DEMO_HOSTED_UNAVAILABLE: "hostedUnavailable",
+  DEMO_CONTENT_BLOCKED: "contentBlocked",
 };
 
 /** Only expose known feedback for the exact profile authorized by this tab. */

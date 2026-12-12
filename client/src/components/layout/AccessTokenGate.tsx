@@ -6,11 +6,14 @@ import { Input } from "@/components/ui/input";
 import LanguageSelect from "@/components/i18n/LanguageSelect";
 import { useTranslation, createUiMessageError, presentUiFeedback, type UiFeedback } from "@/i18n";
 import { useQueryClient } from "@tanstack/react-query";
-import { DemoRuntime, type DemoSession } from "./demo/DemoRuntime";
+import { DemoRuntime, type DemoComplianceInfo, type DemoSession } from "./demo/DemoRuntime";
 import { setDemoVisitorNamespace } from "@/lib/demoSession";
 import { useLocation, useNavigate } from "react-router-dom";
 import AppLaunchScreen from "./AppLaunchScreen";
 import { preloadRouteForPath } from "@/router/preload";
+
+const DEFAULT_DEMO_REPORT_URL =
+  "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues/new?labels=abuse-report&title=%5BDemo+%E8%BF%9D%E8%A7%84%E5%86%85%E5%AE%B9%E4%B8%BE%E6%8A%A5%5D";
 
 interface HealthProbeResult {
   reachable: boolean;
@@ -28,6 +31,7 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
   const [demo, setDemo] = useState(false);
   const demoRef = useRef(false);
   const [demoSession, setDemoSession] = useState<DemoSession | null>(null);
+  const [demoCompliance, setDemoCompliance] = useState<DemoComplianceInfo | null>(null);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -66,6 +70,15 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
       if (!create && body.demo !== true) return false;
       setDemo(true);
       demoRef.current = true;
+      const compliance: DemoComplianceInfo | undefined = body.compliance && typeof body.compliance === "object"
+        ? {
+          reportUrl: typeof body.compliance.reportUrl === "string" ? body.compliance.reportUrl : DEFAULT_DEMO_REPORT_URL,
+          nightlyWipeEnabled: body.compliance.nightlyWipeEnabled !== false,
+          nightlyWipeHourUtc8: typeof body.compliance.nightlyWipeHourUtc8 === "number" ? body.compliance.nightlyWipeHourUtc8 : 4,
+          nextWipeAt: typeof body.compliance.nextWipeAt === "string" ? body.compliance.nextWipeAt : null,
+        }
+        : undefined;
+      if (compliance) setDemoCompliance(compliance);
       if (!response.ok) throw createUiMessageError(body.uiMessage ?? {key: "demo:spaceBusy", fallback: body.error ?? "体验空间暂时繁忙，请稍后重试。"});
       if (!body.hasSession && !body.visitorId) { setState("required"); return true; }
       const visitorId = body.visitorId ?? body.visitor?.id;
@@ -75,7 +88,7 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
       const ready = await fetch(`${API_BASE_URL}/runtime/capabilities`, { credentials: "include", cache: "no-store", signal });
       if (!ready.ok) throw createUiMessageError({key: "demo:capacityBusy", fallback: "当前体验人数较多，请稍后重试。你的作品仍保存在原空间。"});
       queryClient.clear();
-      setDemoSession({visitorId, expiresAt}); setState("ready"); setMessage(null);
+      setDemoSession({visitorId, expiresAt, compliance}); setState("ready"); setMessage(null);
       if (location.pathname === "/") navigate("/novels", { replace: true });
       return true;
     } catch (error) {
@@ -145,6 +158,7 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
         <li>{uiI18n.t("welcomeNoticeStorage", {ns: "demo"})}</li>
         <li>{uiI18n.t("welcomeNoticePrivacy", {ns: "demo"})}</li>
         <li>{uiI18n.t("welcomeNoticeUsage", {ns: "demo"})}</li>
+        <li>{uiI18n.t("welcomeNoticeCompliance", {ns: "demo"})}</li>
       </ul>
       {message ? <p role="alert" className="text-sm leading-6 text-destructive">{presentUiFeedback(message)}</p> : null}
       <div className="flex flex-wrap items-center gap-3">
@@ -152,6 +166,16 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
         <Button asChild size="lg" variant="outline" className="w-full sm:w-auto">
           <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest" target="_blank" rel="noreferrer">{uiI18n.t("downloadDesktop", {ns: "demo"})}</a>
         </Button>
+      </div>
+      <div className="flex justify-end">
+        <a
+          href={demoCompliance?.reportUrl || DEFAULT_DEMO_REPORT_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        >
+          {uiI18n.t("reportAbuseAction", { ns: "demo" })}
+        </a>
       </div>
     </div>
   </main>;

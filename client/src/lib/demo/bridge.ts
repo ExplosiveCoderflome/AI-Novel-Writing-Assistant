@@ -176,7 +176,7 @@ function registration(value: ProfileResponse): RegisteredModel | null {
   const mode = value.mode === "hosted" || value.mode === "byok" ? value.mode : undefined;
   return {
     ...(mode ? { mode } : {}),
-    profile: normalizeDemoProfile(value.profile),
+    profile: normalizeDemoProfile(value.profile, { skipWhitelist: mode === "hosted" }),
     profileVersion: value.profileVersion,
     ...(feedback ? { feedback } : {}),
   };
