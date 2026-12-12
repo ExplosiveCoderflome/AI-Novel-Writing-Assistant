@@ -14,6 +14,19 @@
 
 安装版适合长期使用；portable 版适合临时试用或放在独立目录中运行。
 
+### macOS 安装与首次启动
+
+macOS 用户可从 GitHub Releases 下载对应架构的 `.dmg` 安装包（Apple Silicon / M 系列芯片选择 `arm64`，Intel 芯片选择 `x64`），挂载后将 `Biz Novel Studio.app` 拖入「应用程序」。
+
+由于当前 macOS 安装包使用完整 ad-hoc 签名、尚未经过 Apple 公证，首次打开如遇到系统安全拦截（「无法验证开发者」），请任选以下一种方式放行：
+
+1. 先尝试打开一次应用，再前往 **系统设置 → 隐私与安全性**，在安全提示处点击 **仍要打开**。
+2. 或在终端执行一次去隔离属性命令后再双击打开：
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Biz Novel Studio.app"
+```
+
 ## 首次启动前准备
 
 你需要准备：
