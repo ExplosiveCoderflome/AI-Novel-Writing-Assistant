@@ -9,7 +9,16 @@ const {
   ChapterContentVersionConflictError,
   ChapterLifecycleService,
   isChapterContentPersistenceFailure,
+  isChapterContentVersionConflict,
 } = require("../dist/services/novel/runtime/lifecycle/ChapterLifecycleService.js");
+const {
+  DEFAULT_DIRECTOR_ISSUE_POLICY,
+  DIRECTOR_ISSUE_GOVERNANCE_VERSION,
+  resolveDirectorIssueDecision,
+} = require("../../shared/dist/types/directorIssue.js");
+const {
+  directorIssueService,
+} = require("../dist/services/novel/director/issues/index.js");
 const {
   NovelPipelineExecutor,
 } = require("../dist/services/novel/production/NovelPipelineExecutor.js");
@@ -41,13 +50,18 @@ test("saveWorkingContent exposes uncertain正文 persistence as a safety error",
   }
 });
 
-test("version conflicts count as chapter content persistence failures", () => {
-  assert.equal(isChapterContentPersistenceFailure(new ChapterContentVersionConflictError("chapter-1")), true);
-  assert.equal(isChapterContentPersistenceFailure(new ChapterContentPersistenceError("chapter-1", "正文保存失败")), true);
-  assert.equal(isChapterContentPersistenceFailure(new Error("provider unavailable")), false);
+test("version conflicts are classified separately from storage persistence failures", () => {
+  const conflict = new ChapterContentVersionConflictError("chapter-1");
+  const storageFailure = new ChapterContentPersistenceError("chapter-1", "正文保存失败");
+  const transient = new Error("provider unavailable");
+  assert.equal(isChapterContentVersionConflict(conflict), true);
+  assert.equal(isChapterContentVersionConflict(storageFailure), false);
+  assert.equal(isChapterContentPersistenceFailure(conflict), false);
+  assert.equal(isChapterContentPersistenceFailure(storageFailure), true);
+  assert.equal(isChapterContentPersistenceFailure(transient), false);
 });
 
-test("pipeline stops instead of retrying when a fenced save is rejected by a concurrent author edit", async (t) => {
+test("pipeline pauses for manual confirmation instead of retrying or failing when a fenced save detects a concurrent author edit", async (t) => {
   stubDatabaseMethod(t, prisma.chapterAutomaticAttempt, "findUnique", async () => null);
   stubDatabaseMethod(t, prisma.chapterAutomaticAttempt, "create", async () => {
     assert.fail("a rejected fenced save must not claim an automatic retry");
@@ -132,8 +146,135 @@ test("pipeline stops instead of retrying when a fenced save is rejected by a con
 
     assert.equal(generationCalls, 1, "the author's saved text must not be regenerated");
     const finalUpdate = updates.at(-1);
-    assert.equal(finalUpdate.data.status, "failed");
+    assert.equal(finalUpdate.data.status, "queued");
+    assert.equal(finalUpdate.data.pendingManualRecovery, true);
     assert.match(finalUpdate.data.error, /已被修改/);
+    assert.doesNotMatch(finalUpdate.data.error, /无法确认已保存/);
+  } finally {
+    prisma.generationJob.findUnique = originals.generationFindUnique;
+    prisma.generationJob.update = originals.generationUpdate;
+    prisma.novel.findUnique = originals.novelFindUnique;
+    prisma.chapter.findMany = originals.chapterFindMany;
+    novelEventBus.emit = originals.emit;
+  }
+});
+
+test("governed pipeline classifies concurrent author edit as runtime.protected_content pause_for_manual", async (t) => {
+  const issueEvents = [];
+  stubDatabaseMethod(t, prisma.chapterAutomaticAttempt, "findUnique", async () => null);
+  stubDatabaseMethod(t, prisma.chapterAutomaticAttempt, "create", async () => {
+    assert.fail("version conflict must not claim an automatic retry");
+  });
+  const originalReportIssue = directorIssueService.reportIssue;
+  directorIssueService.reportIssue = async (input) => {
+    const decision = resolveDirectorIssueDecision({
+      occurrence: {
+        issueCode: input.issueCode,
+        riskScore: 0,
+        attempt: input.attempt ?? 0,
+        maxAttempts: input.policy.maxAutomaticRetries,
+        hasUsableOutput: Boolean(input.hasUsableOutput),
+        runMode: input.runMode ?? "fast",
+      },
+      policy: input.policy,
+      policySource: input.policySource,
+    });
+    issueEvents.push({ issueCode: input.issueCode, summary: input.summary, action: decision.action });
+    await input.applyAction?.(decision);
+    return { decision };
+  };
+  t.after(() => { directorIssueService.reportIssue = originalReportIssue; });
+  const originals = {
+    generationFindUnique: prisma.generationJob.findUnique,
+    generationUpdate: prisma.generationJob.update,
+    novelFindUnique: prisma.novel.findUnique,
+    chapterFindMany: prisma.chapter.findMany,
+    emit: novelEventBus.emit,
+  };
+  const updates = [];
+  let generationCalls = 0;
+
+  prisma.generationJob.findUnique = async (input) => {
+    if (input.select?.startedAt) {
+      return {
+        startedAt: null,
+        completedCount: 0,
+        totalCount: 2,
+        retryCount: 0,
+        payload: JSON.stringify({
+          provider: "deepseek",
+          model: "deepseek-chat",
+          maxRetries: 1,
+          runMode: "fast",
+          autoReview: true,
+          autoRepair: true,
+          skipCompleted: true,
+          qualityThreshold: 75,
+          repairMode: "light_repair",
+          issueGovernanceVersion: DIRECTOR_ISSUE_GOVERNANCE_VERSION,
+          issuePolicySnapshot: DEFAULT_DIRECTOR_ISSUE_POLICY,
+          controlPolicy: { advanceMode: "full_book_autopilot" },
+        }),
+      };
+    }
+    if (input.select?.status) {
+      return { status: "running", cancelRequestedAt: null };
+    }
+    throw new Error(`Unexpected generationJob lookup: ${JSON.stringify(input)}`);
+  };
+  prisma.generationJob.update = async (input) => {
+    updates.push(input);
+    return input;
+  };
+  prisma.novel.findUnique = async () => ({
+    id: "novel-1",
+    title: "测试小说",
+    estimatedChapterCount: 2,
+  });
+  prisma.chapter.findMany = async () => [{
+    id: "chapter-1",
+    order: 1,
+    title: "第一章",
+    content: "作者刚保存的正文",
+    artifactSyncCheckpoints: [],
+  }];
+  novelEventBus.emit = async () => undefined;
+
+  const executor = new NovelPipelineExecutor({
+    async runPipelineChapter() {
+      generationCalls += 1;
+      throw new ChapterContentVersionConflictError("chapter-1");
+    },
+  });
+
+  try {
+    await executor.execute("job-governed-1", "novel-1", {
+      startOrder: 1,
+      endOrder: 2,
+      provider: "deepseek",
+      model: "deepseek-chat",
+      temperature: 0.7,
+      maxRetries: 1,
+      runMode: "fast",
+      autoReview: true,
+      autoRepair: true,
+      skipCompleted: true,
+      qualityThreshold: 75,
+      repairMode: "light_repair",
+      issueGovernanceVersion: DIRECTOR_ISSUE_GOVERNANCE_VERSION,
+      issuePolicySnapshot: DEFAULT_DIRECTOR_ISSUE_POLICY,
+      controlPolicy: { advanceMode: "full_book_autopilot" },
+    });
+
+    assert.equal(generationCalls, 1);
+    assert.equal(issueEvents.length, 1);
+    assert.equal(issueEvents[0].issueCode, "runtime.protected_content");
+    assert.equal(issueEvents[0].action, "pause_for_manual");
+    assert.match(issueEvents[0].summary, /已保留当前正文并暂停等待确认/);
+    assert.doesNotMatch(issueEvents[0].summary, /无法确认已保存/);
+    const finalUpdate = updates.at(-1);
+    assert.equal(finalUpdate.data.status, "queued");
+    assert.equal(finalUpdate.data.pendingManualRecovery, true);
   } finally {
     prisma.generationJob.findUnique = originals.generationFindUnique;
     prisma.generationJob.update = originals.generationUpdate;

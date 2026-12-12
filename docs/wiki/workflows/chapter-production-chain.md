@@ -402,10 +402,10 @@ Writer 和 Acceptance 的篇幅来源必须一致：优先当前 chapterWriteCon
 
 - 新增单章中间步骤或实验性路线必须通过实现 `ChapterStageModule` 与配置 `ChapterRouteProfile` 接入，不得重新在 `chapterRuntimePipeline.ts` 中堆砌大段过程分支。
 - 修改单章修文门槛、候选择优或质量债归因规则时，必须更新 `runtime/decision/` 并补充 `server/tests/chapterDecisionEngine.test.js` 的离线回放夹具。
-- 手动写章、手动修章与重新审校统一复用同一套决策口径与版本围栏（`ChapterRuntimeCoordinator.runManualChapterRoute` 及 `ChapterRepairStreamRuntime` 的 `evaluateChapterAcceptance` + `expectedContentHash`）。
+- 手动写章、手动修章与重新审校统一复用同一套决策口径与版本围栏（现有流式/审校入口共享 `evaluateChapterAcceptance` + `expectedContentHash`，同时在 `ChapterRuntimeCoordinator.runManualChapterRoute` 预留统一声明式手动路线入口）。
 - 章节独立时间线抽取（降级路径）默认收窄输入窗口为最近 12 条事件、8 个软钩子、6 个已部分承接钩子，减少长篇后期单章输入消耗。
 - 版本围栏拒绝写入时，章节状态必须回到 `pending_review`，不得停留在 `generating`；空正文重试同样携带基线哈希，避免重试写手覆盖并发人工改稿。
-- 批处理与问题治理必须把版本冲突与存储失败统一视为持久化失败（`isChapterContentPersistenceFailure`），不得作为可重试的生成错误继续自动重跑。
+- 批处理与问题治理必须区分版本冲突与真实存储失败：并发改稿（`ChapterContentVersionConflictError`）归类为 `runtime.protected_content` 并按 `pause_for_manual` 暂停等待人工确认（禁止自动重试，也不得误报成正文未保存）；真实落库失败（`ChapterContentPersistenceError`）归类为 `runtime.persistence_failed` 并终止任务。
 
 ### 失败模式
 

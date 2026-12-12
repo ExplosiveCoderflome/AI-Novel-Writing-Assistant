@@ -169,10 +169,19 @@ test("hosted trial activates without visitor API key, fails over on 429, and gua
   assert.equal(seenCalls[1].maxTokens, 16000);
   assert.equal(seenCalls[1].auth, "Bearer backup-secret-key");
   assert.ok(text.includes("备用通道正常输出开场段落"));
+  // A 429 from primary that fails over to backup must only charge 1 successful visitor request.
+  const statusAfterFailoverRes = await fetch(`${origin}/api/demo/model`, {
+    headers: { "x-test-visitor": visitor.id },
+  });
+  const statusAfterFailover = await statusAfterFailoverRes.json();
+  assert.equal(statusAfterFailover.hosted.visitorUsedRequests, 1);
+  assert.equal(statusAfterFailover.hosted.visitorRemainingRequests, 24);
 
   // 3. Response guard aborts delivery if upstream ever echoes the active provider's key.
   shouldEchoSecret = true;
-  await assert.rejects(async () => {
+  let leakAborted = false;
+  let leakedKey = false;
+  try {
     const leakRes = await fetch(`${access.baseURL}/chat/completions`, {
       method: "POST",
       headers: { authorization: `Bearer ${access.key}`, "content-type": "application/json" },
@@ -182,10 +191,12 @@ test("hosted trial activates without visitor API key, fails over on 429, and gua
       }),
     });
     const leakBody = await leakRes.text();
-    if (leakBody.includes("backup-secret-key")) {
-      throw new Error("should not contain key");
-    }
-  });
+    leakedKey = leakBody.includes("backup-secret-key");
+  } catch {
+    leakAborted = true;
+  }
+  assert.equal(leakAborted, true, "responseGuard must abort the stream when upstream echoes provider key");
+  assert.equal(leakedKey, false, "provider key must never be delivered to caller");
   shouldEchoSecret = false;
 
   // 4. Admin summary reports usage and cooldown without exposing any API key.

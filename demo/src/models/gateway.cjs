@@ -262,7 +262,7 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
         if (!upstream.ok) {
           await upstream.body?.cancel().catch(() => {});
           hostedPool.markFailure(provider.id, upstream.status);
-          ledger.settleHosted(chargedId, 0);
+          ledger.releaseHosted(chargedId);
           chargedId = undefined;
           const retryableFailover = (upstream.status === 429 || upstream.status >= 500 || upstream.status === 401 || upstream.status === 403)
             && attempt === 0

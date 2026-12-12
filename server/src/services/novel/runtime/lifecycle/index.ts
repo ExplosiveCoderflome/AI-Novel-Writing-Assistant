@@ -3,6 +3,7 @@ export {
   ChapterContentPersistenceError,
   ChapterContentVersionConflictError,
   isChapterContentPersistenceFailure,
+  isChapterContentVersionConflict,
   ChapterLifecycleService,
   chapterLifecycleService,
   type SaveWorkingContentInput,

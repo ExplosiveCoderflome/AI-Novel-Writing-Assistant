@@ -38,14 +38,21 @@ export class ChapterContentVersionConflictError extends AppError {
 }
 
 /**
- * True for every write that must be treated as a persistence failure by the
- * pipeline: storage errors and fenced writes rejected because the author's
- * newer text is already on disk. Both stop automatic regeneration instead of
- * retrying against the author's content.
+ * True when a fenced write was rejected because the author already saved newer
+ * prose on disk. Handled separately from storage failures so the pipeline
+ * pauses for confirmation without claiming the prose failed to save.
+ */
+export function isChapterContentVersionConflict(error: unknown): error is ChapterContentVersionConflictError {
+  return error instanceof ChapterContentVersionConflictError;
+}
+
+/**
+ * True only when persisting chapter content to storage failed or cannot be
+ * confirmed. Concurrent author edit conflicts are handled via
+ * `isChapterContentVersionConflict` instead.
  */
 export function isChapterContentPersistenceFailure(error: unknown): boolean {
-  return error instanceof ChapterContentPersistenceError
-    || error instanceof ChapterContentVersionConflictError;
+  return error instanceof ChapterContentPersistenceError;
 }
 
 export interface SaveWorkingContentInput {
@@ -122,7 +129,7 @@ export class ChapterLifecycleService {
         );
       }
     } catch (error) {
-      if (isChapterContentPersistenceFailure(error)) {
+      if (isChapterContentPersistenceFailure(error) || isChapterContentVersionConflict(error)) {
         throw error;
       }
       const detail = error instanceof Error ? error.message : String(error);

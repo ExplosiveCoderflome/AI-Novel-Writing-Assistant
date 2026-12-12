@@ -28,6 +28,7 @@ const { ChapterLifecycleService, hashChapterContent } = require("./dist/services
   const scope = "run-1";
   let writerCalls = 0;
   let acceptanceCalls = 0;
+  let failOnDraftSave = true;
   let failOnCommit = true;
   let currentMission = "初版任务单";
 
@@ -60,6 +61,7 @@ const { ChapterLifecycleService, hashChapterContent } = require("./dist/services
         return { content: "第一次写出的三千字初稿。" };
       },
       saveDraftAndArtifacts: async (n, c, content, state, options) => {
+        if (failOnDraftSave) throw new Error("simulated crash before saving draft");
         await lifecycle.saveWorkingContent({
           novelId: n,
           chapterId: c,
@@ -101,7 +103,23 @@ const { ChapterLifecycleService, hashChapterContent } = require("./dist/services
     };
   }
 
-  // Run 1: generates draft, passes initial acceptance, then crashes right before commit.
+  // Run 0: generates draft, persists draft checkpoint, then crashes before writing Chapter.content.
+  await assert.rejects(
+    () => runChapterStagePipeline({
+      deps: makeDeps(),
+      novelId: "n-ckpt",
+      chapterId: "c-ckpt",
+      options: { provider: "deepseek", model: "deepseek-chat" },
+    }),
+    /simulated crash before saving draft/,
+  );
+  assert.equal(writerCalls, 1);
+  assert.equal(acceptanceCalls, 0);
+  const afterCrash0 = await prisma.chapter.findUniqueOrThrow({ where: { id: "c-ckpt" } });
+  assert.equal(afterCrash0.content, "", "chapter content must still be empty so Run 1 genuinely executes draft stage");
+
+  // Run 1: chapter is still empty, hits draft checkpoint without re-calling writer, saves draft, runs acceptance, then crashes before commit.
+  failOnDraftSave = false;
   await assert.rejects(
     () => runChapterStagePipeline({
       deps: makeDeps(),
@@ -111,7 +129,7 @@ const { ChapterLifecycleService, hashChapterContent } = require("./dist/services
     }),
     /simulated crash before commit/,
   );
-  assert.equal(writerCalls, 1);
+  assert.equal(writerCalls, 1, "draft checkpoint must be reused while chapter content is still empty");
   assert.equal(acceptanceCalls, 1);
 
   // Run 2 (resume with same model & context): skips writer and reuses initial acceptance cache.
