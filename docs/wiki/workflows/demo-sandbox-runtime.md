@@ -27,6 +27,15 @@ Demo 模板不只包含空表结构，还写入系统写法模板、反 AI 规�
 
 `node --test demo/tests/image-staging.test.cjs` 直接执行 Dockerfile 的构建期拷贝脚本，以最小依赖目录覆盖硬链接、旧文件、缺失子目录和重复执行。它无需 Docker，但不能代替 CI 的完整镜像构建与启动检查。
 
+## 内置免费体验模型池与配额隔离
+
+- **双通道分离**：Demo 模型网关支持 `hosted`（部署者可选配置的免费体验模型池）与 `byok`（访客自备 API Key）两种显式模式，访客在模型设置中主动选择。未配置 `DEMO_HOSTED_PROVIDERS_JSON` 时仅展示自备 Key 通道，两种通道之间不会隐式互相回退。
+- **多源调度与冷却**：`demo/src/models/hostedPool.cjs` 解析公开 HTTPS 模型池配置并按 `priority` 排序。单次请求按优先级路由；上游返回 `429`、`401/403` 或连续 `5xx` 时自动进入冷却窗口并在响应头发出前无缝切换至下一可用源。所有面向浏览器和管理页的摘要接口均剔除 `apiKey`，实际流式转发仍通过 `responseGuard` 拦截意外回显的密钥。
+- **账本与额度边界**：`demo/src/models/ledger.cjs` 使用独立的 `HostedTrialReservation` 表记录内置体验用量，与自备通道的 `ModelReservation` 完全隔离，确保内置体验耗尽后不影响访客切换自备 API Key。内置体验按北京时间（UTC+8）自然日统计四层限额：单访客日限额、同网络哈希（复用 `creationIpHash`，不存明文 IP）日限额、每小时平滑释放上限（占模型池总日额的比例）及单源日限额；单次请求不额外截断 `max_tokens`，调用前按输入字节加 4096 Token 输出预留下限占额，并在响应完成后按上游实际 `total_tokens` 结算（缺失 usage 时保留该预留下限）。
+- **能力识别与思考参数透传**：子进程在 Demo 沙盒内固定经由本机 `127.0.0.1` 模型网关转发物理请求，但服务端 `resolveLLMClientOptions` 须使用公开上游元数据 `AI_NOVEL_DEMO_PROFILE_BASE_URL` 判定厂商能力与关思考策略（如 ModelScope 的 `enable_thinking: false`、DeepSeek 官方的 `thinking: { type: "disabled" }`），网关请求契约 `demo/src/models/contract.cjs` 同步放行 `enable_thinking`；`DEMO_HOSTED_PROVIDERS_JSON` 还支持按源配置可选 `defaultParams`（仅限 `enable_thinking` / `thinking` / `reasoning_effort`）兜底控制混合思考模型，并在跨主机故障切换至备用源时清理主源残留的思考参数后再应用备用源 `defaultParams`。体验空间内的失败恢复界面不展示修改服务端厂商/路由设置的按钮，改为提供从当前进度重试与打开体验模型设置入口。
+- **可选 Turnstile 验证**：仅当同时配置 `DEMO_TURNSTILE_SITE_KEY` 与 `DEMO_TURNSTILE_SECRET_KEY` 时生效。访客首次激活 `POST /api/demo/model/hosted` 前通过一次服务端 `siteverify` 校验并按 `visitorId` 缓存至会话结束；阅读示例书、导出正文与自备 API Key 均不触发验证，且前端在脚本加载超时时引导切换自备 Key 或桌面版。
+- **运行时运营控制**：`/demo-admin` 读取模型池当日请求/Token 用量与冷却状态，支持动态调整 `hostedTrialEnabled`、访客/网络日限额及小时比例，并提供 `POST /api/demo/admin/hosted/reset-cooldown` 手动解除冷却。
+
 ## 访客自备模型密钥
 
 访客 Key 只保存在按空间隔离的浏览器标签页会话存储，服务端没有 Key 表、配置项、跨请求内存租约或平台密钥兜底。模型地址、模型名、上下文窗口这些非秘密元数据也只在网关内存登记，重启后由原浏览器重新登记。Key 不出现在登记接口、URL、运行日志、模型调用账本或子进程环境中。

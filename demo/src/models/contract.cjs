@@ -14,6 +14,7 @@ function textRequest(input,responses,model,maxOutputTokens) {
   const fields=['temperature','top_p','frequency_penalty','presence_penalty','stop','seed','stream','response_format',
     'reasoning_effort','reasoning','thinking','text','tool_choice','parallel_tool_calls'];
   for(const field of fields) if(input[field]!==undefined) body[field]=input[field];
+  if(typeof input.enable_thinking==='boolean') body.enable_thinking=input.enable_thinking;
   if(responses) {
     if(typeof input.input==='string') body.input=input.input;
     else if(Array.isArray(input.input)) body.input=input.input.map(item=>{
@@ -51,10 +52,15 @@ function textRequest(input,responses,model,maxOutputTokens) {
   }
   if(input.previous_response_id || input.conversation || input.prompt || input.background || input.webhook)invalid('不支持供应商历史、后台任务或远程资源。');
   const requested=responses?input.max_output_tokens:input.max_completion_tokens??input.max_tokens;
-  const output=Number.isSafeInteger(requested)&&requested>0?Math.min(requested,maxOutputTokens):maxOutputTokens;
-  if(responses)body.max_output_tokens=output;
-  else if(input.max_completion_tokens!==undefined)body.max_completion_tokens=output;
-  else body.max_tokens=output;
+  const capped=Number.isSafeInteger(maxOutputTokens)&&maxOutputTokens>0;
+  const output=capped
+    ?(Number.isSafeInteger(requested)&&requested>0?Math.min(requested,maxOutputTokens):maxOutputTokens)
+    :(Number.isSafeInteger(requested)&&requested>0?requested:undefined);
+  if(output!==undefined) {
+    if(responses)body.max_output_tokens=output;
+    else if(input.max_completion_tokens!==undefined)body.max_completion_tokens=output;
+    else body.max_tokens=output;
+  }
   if(body.stream&&!responses)body.stream_options={include_usage:true};
   return {body,output};
 }

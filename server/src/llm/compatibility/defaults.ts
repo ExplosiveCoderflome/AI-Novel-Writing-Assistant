@@ -16,6 +16,9 @@ export function builtinCapability(input: ModelIdentity): ModelCapabilityProfile 
     family = "deepseek";
     structuredModes = ["json_object", "tool_calling", "prompt_only"];
     if (model === "deepseek-reasoner" || /^deepseek-(?:flash|pro)(?:$|[-_.:])/.test(model) || /^deepseek-v4(?:\.\d+)?-(?:flash|pro)(?:$|[-_.:])/.test(model)) { control = "thinking"; effort = true; }
+  } else if (/(?:^|\.)modelscope\.cn$/.test(host) && /^deepseek-(?:v3\.[1-9]|v4(?:\.\d+)?|flash|pro)(?:$|[-_.:])/.test(model)) {
+    family = "deepseek";
+    control = "enable_thinking";
   } else if (input.provider === "glm" || /open\.bigmodel\.cn$/.test(host)) {
     family = "glm";
     structuredModes = ["json_object", "tool_calling", "prompt_only"];

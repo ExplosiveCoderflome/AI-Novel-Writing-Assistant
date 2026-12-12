@@ -13,24 +13,28 @@ const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
   ".webp": "image/webp", ".avif": "image/avif", ".woff": "font/woff", ".woff2": "font/woff2",
   ".ttf": "font/ttf", ".txt": "text/plain; charset=utf-8", ".wasm": "application/wasm" };
 
-async function sendFile(req, res, filename) {
+async function sendFile(req, res, filename, { allowTurnstile = false } = {}) {
   const info = await stat(filename);
   if (!info.isFile()) throw new GatewayError(404, "NOT_FOUND", "文件不存在。");
   res.setHeader("Content-Type", types[path.extname(filename).toLowerCase()] ?? "application/octet-stream");
   if (path.extname(filename) === ".html") {
-    let policy = htmlPolicies.get(filename);
+    const cacheKey = `${filename}:${allowTurnstile ? "turnstile" : "strict"}`;
+    let policy = htmlPolicies.get(cacheKey);
     if (!policy || policy.mtime !== info.mtimeMs) {
       const html = await readFile(filename, "utf8");
       const hashes = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
         .filter(match => match[1].trim())
         .map(match => "'sha256-" + createHash("sha256").update(match[1].replace(/\r\n?/g, "\n")).digest("base64") + "'");
-      policy = {mtime: info.mtimeMs, header: [
+      const scriptSrc = ["'self'", ...(allowTurnstile ? ["https://challenges.cloudflare.com"] : []), ...hashes].join(" ");
+      const directives = [
         "default-src 'self'", "frame-ancestors 'none'", "base-uri 'self'", "object-src 'none'",
-        "script-src 'self' " + hashes.join(" "), "style-src 'self' 'unsafe-inline'",
+        "script-src " + scriptSrc, "style-src 'self' 'unsafe-inline'",
+        ...(allowTurnstile ? ["frame-src https://challenges.cloudflare.com"] : []),
         "img-src 'self' data: blob: https:", "font-src 'self' data:", "worker-src 'self' blob:",
         "form-action 'self'"
-      ].join("; ")};
-      htmlPolicies.set(filename, policy);
+      ];
+      policy = { mtime: info.mtimeMs, header: directives.join("; ") };
+      htmlPolicies.set(cacheKey, policy);
     }
     res.setHeader("Content-Security-Policy", policy.header);
   }
@@ -68,7 +72,11 @@ async function serveStatic(config, req, res, pathname) {
       file = await realpath(path.join(root, "index.html"));
     }
     if (!contains(file)) throw new GatewayError(404, "NOT_FOUND", "文件不存在。");
-    await sendFile(req, res, file);
+    const allowTurnstile = Boolean(
+      typeof config.turnstileSiteKey === "string" && config.turnstileSiteKey.trim()
+      && typeof config.turnstileSecretKey === "string" && config.turnstileSecretKey.trim(),
+    );
+    await sendFile(req, res, file, { allowTurnstile });
   } catch (error) {
     if (error.code === "ENOENT" || error.code === "ENOTDIR")
       throw new GatewayError(404, "NOT_FOUND", "页面或文件不存在。");

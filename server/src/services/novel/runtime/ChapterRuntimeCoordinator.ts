@@ -9,33 +9,17 @@ import { GenerationContextAssembler } from "./GenerationContextAssembler";
 import { ChapterAcceptanceAssessmentService } from "./ChapterAcceptanceAssessmentService";
 import { ChapterRuntimeReadinessService } from "./ChapterRuntimeReadinessService";
 import { chapterRuntimeRequestSchema, type ChapterRuntimeRequestInput } from "./chapterRuntimeSchema";
-import type {
-  PipelineRuntimeHooks,
-  PipelineRuntimeInput,
-  PipelineRuntimeResult,
-} from "./chapterRuntimePipeline";
+import type { PipelineRuntimeHooks, PipelineRuntimeInput, PipelineRuntimeResult } from "./chapterRuntimePipeline";
 import type { RepairOptions } from "../novelCoreShared";
 import { ChapterRepairStreamRuntime } from "./repair/ChapterRepairStreamRuntime";
 import { ChapterQualityGateService } from "./ChapterQualityGateService";
 import { ChapterContentFinalizationService } from "./ChapterContentFinalizationService";
 import { ChapterStreamGenerationOrchestrator } from "./ChapterStreamGenerationOrchestrator";
 import { ChapterPipelineRuntimeAdapter } from "./ChapterPipelineRuntimeAdapter";
-import {
-  chapterTimelineFinalizationService,
-  type ChapterTimelineFinalizationService,
-} from "./ChapterTimelineFinalizationService";
-import {
-  chapterLifecycleService,
-  type ChapterLifecycleService,
-} from "./lifecycle";
-import {
-  defaultChapterRuntimeAgent,
-  type ChapterRuntimeAgentPort,
-} from "./ChapterRuntimeDefaultDeps";
-import {
-  ChapterExecutionPreparationService,
-  createChapterExecutionPreparationService,
-} from "../production/preparation";
+import { chapterTimelineFinalizationService, type ChapterTimelineFinalizationService } from "./ChapterTimelineFinalizationService";
+import { chapterLifecycleService, type ChapterLifecycleService } from "./lifecycle";
+import { defaultChapterRuntimeAgent, type ChapterRuntimeAgentPort } from "./ChapterRuntimeDefaultDeps";
+import { ChapterExecutionPreparationService, createChapterExecutionPreparationService } from "../production/preparation";
 
 interface ChapterRuntimeCoordinatorDeps {
   assembler?: Pick<GenerationContextAssembler, "assemble">;
@@ -56,10 +40,7 @@ interface ChapterRuntimeCoordinatorDeps {
   validateRequest?: (input: ChapterRuntimeRequestInput) => ChapterRuntimeRequestInput;
   resolveAuditIssues?: (novelId: string, issueIds: string[]) => Promise<unknown>;
   timelineFinalizer?: Pick<ChapterTimelineFinalizationService, "finalizeCurrentContent">;
-  lifecycleService?: Pick<
-    ChapterLifecycleService,
-    "saveWorkingContent" | "markChapterStatus" | "markGenerationState"
-  >;
+  lifecycleService?: Pick<ChapterLifecycleService, "saveWorkingContent" | "markChapterStatus" | "markGenerationState">;
 }
 
 export class ChapterRuntimeCoordinator {
@@ -152,6 +133,27 @@ export class ChapterRuntimeCoordinator {
     hooks: PipelineRuntimeHooks = {},
   ): Promise<PipelineRuntimeResult> {
     return this.pipelineAdapter.runPipelineChapter(novelId, chapterId, options, hooks);
+  }
+
+  /**
+   * Non-streaming programmatic entry for running manual chapter routes through the
+   * pluggable Stage Pipeline. Interactive SSE editor endpoints continue using
+   * createChapterStream / createRepairStream, which share the same version fence
+   * and acceptance decision rules.
+   */
+  async runManualChapterRoute(
+    novelId: string,
+    chapterId: string,
+    operation: "manual_write" | "manual_repair" | "manual_review",
+    options: Omit<PipelineRuntimeInput, "routeId"> = {},
+    hooks: PipelineRuntimeHooks = {},
+  ): Promise<PipelineRuntimeResult> {
+    return this.pipelineAdapter.runPipelineChapter(
+      novelId,
+      chapterId,
+      { ...options, routeId: operation },
+      hooks,
+    );
   }
 
   private getAgentRuntime(agentRuntime?: ChapterRuntimeAgentPort): ChapterRuntimeAgentPort {

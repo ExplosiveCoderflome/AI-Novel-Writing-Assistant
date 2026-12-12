@@ -32,8 +32,8 @@ export const toolsExamples: Record<string, unknown> = {
     panelSummary: "〈分镜摘要〉",
     existingFacts: "〈已知事实〉",
   },
-  "creation.intent.interpret@v3": { idea: "〈故事想法〉" },
-  "creation.short_story.reference.extract@v2": {
+  "creation.intent.interpret@v4": { idea: "〈故事想法〉" },
+  "creation.short_story.reference.extract@v3": {
     idea: "〈故事想法〉",
     goal: "〈目标〉",
     conclusions: [{ sectionKey: "〈分节键名〉", title: "〈标题〉", content: "〈内容〉", evidence: "〈原文证据〉" }],

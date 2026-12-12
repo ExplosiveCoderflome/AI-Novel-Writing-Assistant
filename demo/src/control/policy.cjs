@@ -11,17 +11,27 @@ const maxima = Object.freeze({
   maxVisitorRequests: Number.MAX_SAFE_INTEGER, maxGlobalRequests: Number.MAX_SAFE_INTEGER,
   maxVisitorTokens: Number.MAX_SAFE_INTEGER, maxGlobalTokens: Number.MAX_SAFE_INTEGER,
   maxOutputTokens: Number.MAX_SAFE_INTEGER,
+  hostedVisitorDailyRequests: 100000,
+  hostedVisitorDailyTokens: Number.MAX_SAFE_INTEGER,
+  hostedNetworkDailyRequests: 100000,
+  hostedNetworkDailyTokens: Number.MAX_SAFE_INTEGER,
+  hostedHourlySharePercent: 100,
 });
+
+const booleanKeys = new Set(["hostedTrialEnabled"]);
 
 function validatePatch(patch) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch) || !Object.keys(patch).length) return false;
-  return Object.entries(patch).every(([key, value]) =>
-    Object.hasOwn(maxima, key) && Number.isSafeInteger(value) &&
-    value >= (key === "minFreeBytes" ? 0 : 1) && value <= maxima[key]);
+  return Object.entries(patch).every(([key, value]) => {
+    if (booleanKeys.has(key)) return typeof value === "boolean";
+    return Object.hasOwn(maxima, key) && Number.isSafeInteger(value) &&
+      value >= (key === "minFreeBytes" ? 0 : 1) && value <= maxima[key];
+  });
 }
 
 function configuredPolicy(config) {
-  return Object.fromEntries(Object.keys(maxima).filter(key => config[key] !== undefined).map(key => [key, config[key]]));
+  const keys = [...Object.keys(maxima), ...booleanKeys];
+  return Object.fromEntries(keys.filter((key) => config[key] !== undefined).map((key) => [key, config[key]]));
 }
 
 module.exports = { configuredPolicy, validatePatch };

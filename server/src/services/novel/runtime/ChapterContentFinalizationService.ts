@@ -27,7 +27,7 @@ export interface ChapterContentFinalizationAgentRuntime {
 
 export interface ChapterContentFinalizationServiceDeps {
   qualityGateService: Pick<ChapterQualityGateService, "runAcceptanceGate">
-    & Partial<Pick<ChapterQualityGateService, "persistAcceptanceResult">>;
+    & Partial<Pick<ChapterQualityGateService, "persistAcceptanceResult" | "buildAcceptanceFingerprint">>;
   artifactSyncService: Pick<ChapterArtifactSyncService, "syncChapterArtifacts">;
   plannerService: ChapterRuntimePlannerPort;
   agentRuntime: ChapterContentFinalizationAgentRuntime;
@@ -79,7 +79,7 @@ export interface CommitFinalizedChapterContentInput {
 
 export class ChapterContentFinalizationService {
   private readonly qualityGateService: Pick<ChapterQualityGateService, "runAcceptanceGate">
-    & Partial<Pick<ChapterQualityGateService, "persistAcceptanceResult">>;
+    & Partial<Pick<ChapterQualityGateService, "persistAcceptanceResult" | "buildAcceptanceFingerprint">>;
   private readonly artifactSyncService: Pick<ChapterArtifactSyncService, "syncChapterArtifacts">;
   private readonly plannerService: ChapterRuntimePlannerPort;
   private readonly agentRuntime: ChapterContentFinalizationAgentRuntime;
@@ -93,6 +93,28 @@ export class ChapterContentFinalizationService {
     this.agentRuntime = deps.agentRuntime;
     this.timelineFinalizer = deps.timelineFinalizer;
     this.lifecycleService = deps.lifecycleService;
+  }
+
+  /**
+   * Identity of the acceptance call this input would run, used to key the
+   * stage-level checkpoint. Null means the identity is unavailable and the
+   * checkpoint must not be reused.
+   */
+  async buildAcceptanceContextFingerprint(
+    input: Pick<
+      FinalizeChapterContentInput,
+      "novelId" | "chapterId" | "request" | "contextPackage" | "content" | "repairReviewBaseline" | "styleRewriteBaseline"
+    >,
+  ): Promise<string | null> {
+    return (await this.qualityGateService.buildAcceptanceFingerprint?.({
+      novelId: input.novelId,
+      chapterId: input.chapterId,
+      contextPackage: input.contextPackage,
+      content: input.content,
+      request: input.request,
+      repairReviewBaseline: input.repairReviewBaseline,
+      styleRewriteBaseline: input.styleRewriteBaseline,
+    })) ?? null;
   }
 
   async finalizeChapterContent(input: FinalizeChapterContentInput): Promise<FinalizeChapterContentResult> {

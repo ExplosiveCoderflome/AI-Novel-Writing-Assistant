@@ -1,13 +1,14 @@
 import type { UiFeedback } from "@/i18n";
 import { demoModelError } from "@/lib/demo/presentation";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/api/queryKeys";
 import { scopedBrowserKey } from "@/lib/demoSession";
 import {
-  authorizePendingCalls, clearModelProfile, defaultDemoModel, DemoModelError, getRegisteredModel,
-  normalizeDemoProfile, profileChanged, putModelProfile, readTabModel, resolveTabKey, restoreModelProfile,
-  requiresModelCorrection, storeTabModel, testDemoModelProfile, type DemoModelFeedback, type DemoModelProfile,
+  activateHostedModel, authorizePendingCalls, clearModelProfile, defaultDemoModel, DemoModelError,
+  getModelStatus, getRegisteredModel, normalizeDemoProfile, profileChanged, putModelProfile, readTabModel,
+  resolveTabKey, restoreModelProfile, requiresModelCorrection, storeTabModel, testDemoModelProfile,
+  watchHostedModel, type DemoHostedSummary, type DemoModelFeedback, type DemoModelMode, type DemoModelProfile,
 } from "@/lib/demo";
 import { useLLMStore } from "@/store/llmStore";
 
@@ -25,6 +26,8 @@ function waitForNetwork(signal: AbortSignal) {
 export function useDemoModelConnection(visitorId: string) {
   const queryClient = useQueryClient();
   const [phase, setPhase] = useState<"loading" | "setup" | "ready" | "error">("loading");
+  const [mode, setMode] = useState<DemoModelMode | null>(null);
+  const [hosted, setHosted] = useState<DemoHostedSummary | null>(null);
   const [profile, setProfile] = useState<DemoModelProfile>(defaultDemoModel);
   const [notice, setNotice] = useState<UiFeedback>("");
   const [saving, setSaving] = useState(false);
@@ -34,6 +37,16 @@ export function useDemoModelConnection(visitorId: string) {
   const active = useRef<AbortController | null>(null);
   const mutation = useRef<AbortController | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
+
+  const refreshStatus = useCallback(async () => {
+    const controller = new AbortController();
+    try {
+      const status = await getModelStatus(visitorId, controller.signal);
+      if (status.hosted) setHosted(status.hosted);
+    } catch {
+      // Ignore background refresh errors.
+    }
+  }, [visitorId]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
@@ -59,11 +72,64 @@ export function useDemoModelConnection(visitorId: string) {
       const setup = await restoreModelProfile(visitorId, tab, signal);
       if (signal.aborted) return;
       let registration = setup.remote;
+      if (setup.hosted) setHosted(setup.hosted);
+      const activeMode: DemoModelMode | null = registration ? (registration.mode ?? "byok") : null;
+      setMode(activeMode);
       setProfile(registration?.profile ?? tab?.profile ?? defaultDemoModel);
       setNotice(setup.messageUiMessage ?? setup.message);
       setCanReuseKey(false);
       setFeedback(registration?.feedback ?? null);
-      if (!setup.ready || !tab || !registration || requiresModelCorrection(registration.feedback ?? null)) {
+      if (!setup.ready || !registration || requiresModelCorrection(registration.feedback ?? null)) {
+        useLLMStore.getState().setSelection({ provider: "", model: "" });
+        setPhase("setup");
+        return;
+      }
+
+      if (activeMode === "hosted") {
+        useLLMStore.getState().setSelection({ provider: "openai", model: registration.profile.model });
+        setPhase("ready");
+        for (const key of modelQueries) void queryClient.invalidateQueries({ queryKey: key });
+        let lastSuccessAt = registration.feedback?.lastSuccessAt ?? null;
+        while (!signal.aborted) {
+          try {
+            const status = await watchHostedModel(visitorId, registration, signal, value => {
+              if (!signal.aborted) {
+                setFeedback(value);
+                if (value.lastSuccessAt !== lastSuccessAt || value.lastFailure) {
+                  lastSuccessAt = value.lastSuccessAt;
+                  void getModelStatus(visitorId, signal).then(next => {
+                    if (!signal.aborted && next.hosted) setHosted(next.hosted);
+                  }).catch(() => {});
+                }
+              }
+            });
+            if (signal.aborted) return;
+            if (status === "rejected" || status === "missing" || status === "changed") {
+              setPhase("setup");
+              useLLMStore.getState().setSelection({ provider: "", model: "" });
+              for (const key of modelQueries) void queryClient.invalidateQueries({ queryKey: key });
+              const next = await getModelStatus(visitorId, signal).catch(() => null);
+              if (next && !signal.aborted) {
+                if (next.hosted) setHosted(next.hosted);
+                setMode(next.remote ? (next.remote.mode ?? "byok") : null);
+                if (next.remote) setProfile(next.remote.profile);
+              }
+              return;
+            }
+            if (!signal.aborted) setNotice("");
+          } catch (error) {
+            if (signal.aborted) return;
+            if (error instanceof DemoModelError && error.status === 401) {
+              window.dispatchEvent(new Event("ai-novel:access-required"));
+              return;
+            }
+            await waitForNetwork(signal);
+          }
+        }
+        return;
+      }
+
+      if (!tab) {
         useLLMStore.getState().setSelection({ provider: "", model: "" });
         setPhase("setup");
         return;
@@ -141,9 +207,31 @@ export function useDemoModelConnection(visitorId: string) {
         controller.signal.throwIfAborted();
         storeTabModel(visitorId, null);
         setCanReuseKey(false);
+        setMode(null);
         setPhase("setup");
         channel.current?.postMessage("cleared");
       }
+    } finally {
+      mutation.current = null;
+      if (!controller.signal.aborted) {
+        setSaving(false);
+        setAttempt(n => n + 1);
+      }
+    }
+  }
+
+  async function activateHosted(turnstileToken?: string) {
+    if (mutation.current) throw demoModelError("正在保存模型设置，请稍候。", "savingSettings");
+    active.current?.abort();
+    const controller = new AbortController();
+    mutation.current = controller;
+    setSaving(true);
+    try {
+      const result = await activateHostedModel(visitorId, turnstileToken, controller.signal);
+      controller.signal.throwIfAborted();
+      if (result.hosted) setHosted(result.hosted);
+      setMode("hosted");
+      channel.current?.postMessage("saved");
     } finally {
       mutation.current = null;
       if (!controller.signal.aborted) {
@@ -161,7 +249,8 @@ export function useDemoModelConnection(visitorId: string) {
   }
 
   return {
-    phase, profile, notice, canReuseKey, feedback, saving, update, testConnection,
+    phase, mode, hosted, profile, notice, canReuseKey, feedback, saving,
+    update, activateHosted, testConnection, refreshStatus,
     retry: () => setAttempt(n => n + 1),
   };
 }

@@ -18,7 +18,10 @@ import { ChapterRuntimeCoordinator } from "../runtime/ChapterRuntimeCoordinator"
 import { createPersistedChapterReviewRetryBudget, withChapterReviewRetryBudget, ReviewRetryPersistenceError } from "../runtime/acceptance";
 import { CHAPTER_ARTIFACT_BOUNDARY_TYPE, ChapterArtifactSyncBoundaryError } from "../runtime/artifactSync";
 import { isChapterEmptyContentError } from "../runtime/chapterEmptyContentError";
-import { ChapterContentPersistenceError } from "../runtime/lifecycle";
+import {
+  isChapterContentPersistenceFailure,
+  isChapterContentVersionConflict,
+} from "../runtime/lifecycle";
 import {
   logPipelineError,
   logPipelineInfo,
@@ -765,21 +768,28 @@ export class NovelPipelineExecutor {
                   throw error;
                 }
                 const message = error instanceof Error ? error.message : `第${chapter.order}章运行失败。`;
-                const canOfferGovernedRetry = !(error instanceof ChapterContentPersistenceError)
+                const versionConflict = isChapterContentVersionConflict(error);
+                const persistenceFailure = isChapterContentPersistenceFailure(error);
+                const canOfferGovernedRetry = !persistenceFailure
+                  && !versionConflict
                   && isAutopilotMode
                   && chapterRetryCountUsed < chapterRetryBudget;
                 const action = await applyGovernedIssue({
-                  issueCode: error instanceof ChapterContentPersistenceError
-                    ? "runtime.persistence_failed"
-                    : isChapterEmptyContentError(error)
-                      ? "generation.empty_content"
-                      : resolvePipelineRuntimeIssueCode(error),
-                  stage: error instanceof ChapterContentPersistenceError
+                  issueCode: versionConflict
+                    ? "runtime.protected_content"
+                    : persistenceFailure
+                      ? "runtime.persistence_failed"
+                      : isChapterEmptyContentError(error)
+                        ? "generation.empty_content"
+                        : resolvePipelineRuntimeIssueCode(error),
+                  stage: persistenceFailure || versionConflict
                     ? "chapter_persistence"
                     : "chapter_generation",
-                  summary: error instanceof ChapterContentPersistenceError
-                    ? `第${chapter.order}章正文无法确认已保存，已停止自动重试。`
-                    : message,
+                  summary: versionConflict
+                    ? `第${chapter.order}章正文在生成期间已被修改，已保留当前正文并暂停等待确认。`
+                    : persistenceFailure
+                      ? `第${chapter.order}章正文无法确认已保存，已停止自动重试。`
+                      : message,
                   evidence: error instanceof Error ? error.stack : undefined,
                   chapterId: chapter.id,
                   chapterOrder: chapter.order,
@@ -807,7 +817,8 @@ export class NovelPipelineExecutor {
                 const canRetry = action === "auto_retry"
                   || (
                     !issueGovernance
-                    && !(error instanceof ChapterContentPersistenceError)
+                    && !persistenceFailure
+                    && !versionConflict
                     && isAutopilotMode
                     && chapterRetryCountUsed < chapterRetryBudget
                   );
@@ -1063,19 +1074,22 @@ export class NovelPipelineExecutor {
           rawContentLength: error.details.rawLength,
         });
       }
+      const versionConflict = isChapterContentVersionConflict(error);
       const governedAction = await applyGovernedIssue({
         issueCode: error instanceof PipelineIssueFailure
           ? error.issueCode
           : error instanceof ChapterArtifactSyncBoundaryError
             ? "runtime.data_integrity"
-          : error instanceof ChapterContentPersistenceError
+          : versionConflict
+            ? "runtime.protected_content"
+          : isChapterContentPersistenceFailure(error)
             ? "runtime.persistence_failed"
             : isChapterEmptyContentError(error)
               ? "generation.empty_content"
               : resolvePipelineRuntimeIssueCode(error),
         stage: error instanceof PipelineIssueFailure
           ? error.stage
-          : error instanceof ChapterContentPersistenceError
+          : versionConflict || isChapterContentPersistenceFailure(error)
             ? "chapter_persistence"
             : "chapter_execution",
         summary: message,
@@ -1097,6 +1111,31 @@ export class NovelPipelineExecutor {
             payload: { novelId, jobId, status: "failed" },
           }).catch(() => {});
         }
+        return;
+      }
+      if (versionConflict) {
+        await this.updateJobSafe(jobId, {
+          status: "queued",
+          pendingManualRecovery: true,
+          error: message,
+          heartbeatAt: null,
+          currentStage: "queued",
+          currentItemKey: null,
+          currentItemLabel: null,
+          cancelRequestedAt: null,
+          finishedAt: null,
+          payload: this.stringifyPipelinePayload({
+            ...runtimePayload,
+            qualityAlertDetails,
+            replanAlertDetails,
+            recoverableRepairDetails,
+          }),
+        });
+        logPipelineWarn("任务因并发改稿暂停等待确认", {
+          jobId,
+          novelId,
+          message,
+        });
         return;
       }
       await this.updateJobSafe(jobId, {

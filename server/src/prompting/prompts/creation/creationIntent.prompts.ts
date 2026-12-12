@@ -1,4 +1,6 @@
 import type { ShortStoryReferenceContract } from "@ai-novel/shared/types/shortStoryReference";
+import type { WritingLanguage } from "@ai-novel/shared/types/novel";
+import { getWritingLanguageScaleDefaults } from "@ai-novel/shared/types/writingLanguageDefaults";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import type {
@@ -10,6 +12,7 @@ import type { WritingPlatformPreference } from "@ai-novel/shared/types/writingPl
 import { supportsWritingPlatformForm } from "../../../modules/novel/writing-platform";
 
 export interface CreationIntentPromptInput {
+  writingLanguage?: WritingLanguage;
   reference?: ShortStoryReferenceContract;
   idea: string;
   preferredNarrativeForm?: NarrativeForm;
@@ -32,7 +35,7 @@ const directionSchema = z.object({
 const creationIntentSchema = z.object({
   understanding: z.string().min(10).max(1000),
   recommendedNarrativeForm: z.enum(["short_story", "long_novel"]),
-  recommendedTargetWordCount: z.number().int().min(3000).max(3_000_000),
+  recommendedTargetWordCount: z.number().int().min(1500).max(3_000_000),
   confidence: z.number().min(0).max(1),
   recommendationReason: z.string().min(10).max(800),
   recommendedWritingPlatform: z.enum(["fanqie_free", "qidian_male", "jinjiang_female", "zhihu_story"]),
@@ -47,14 +50,18 @@ function validateInterpretation(output: z.output<typeof creationIntentSchema>, i
   if (first.id === second.id || first.title === second.title || first.premise === second.premise) {
     throw new Error("两个创作方向必须具有不同标识、标题和故事前提。");
   }
+  const defaults = getWritingLanguageScaleDefaults(input.writingLanguage);
   if (
     output.recommendedNarrativeForm === "short_story"
-    && (output.recommendedTargetWordCount < 3000 || output.recommendedTargetWordCount > 30000)
+    && (output.recommendedTargetWordCount < defaults.shortStoryMinWords || output.recommendedTargetWordCount > defaults.shortStoryMaxWords)
   ) {
-    throw new Error("短篇推荐字数必须在 3000 到 30000 字之间。");
+    throw new Error(`短篇推荐字数必须在 ${defaults.shortStoryMinWords} 到 ${defaults.shortStoryMaxWords} 字之间。`);
   }
-  if (output.recommendedNarrativeForm === "long_novel" && output.recommendedTargetWordCount <= 30000) {
-    throw new Error("长篇推荐字数必须高于 30000 字。");
+  if (
+    output.recommendedNarrativeForm === "long_novel"
+    && (output.recommendedTargetWordCount < defaults.longNovelMinWords || output.recommendedTargetWordCount > defaults.longNovelMaxWords)
+  ) {
+    throw new Error(`长篇推荐字数必须在 ${defaults.longNovelMinWords} 到 ${defaults.longNovelMaxWords} 字之间。`);
   }
   if (!supportsWritingPlatformForm(output.recommendedWritingPlatform, output.recommendedNarrativeForm)) {
     throw new Error("推荐平台必须支持推荐的作品规模。");
@@ -68,7 +75,7 @@ export const creationIntentInterpretPrompt: PromptAsset<
   CreationIntentInterpretation
 > = {
   id: "creation.intent.interpret",
-  version: "v3",
+  version: "v4",
   taskType: "planner",
   mode: "structured",
   language: "zh",
@@ -76,12 +83,14 @@ export const creationIntentInterpretPrompt: PromptAsset<
   outputSchema: creationIntentSchema,
   repairPolicy: { maxAttempts: 1 },
   semanticRetryPolicy: { maxAttempts: 1 },
-  render: (input) => [
+  render: (input) => {
+    const defaults = getWritingLanguageScaleDefaults(input.writingLanguage);
+    return [
     new SystemMessage([
       "你是面向零写作经验用户的创作意图导演。",
       "你的任务是理解用户真正想写的体验，并推荐适合一次完成的短篇或适合长期发展的长篇。",
       "不得用关键词、题材名称或固定规则机械判断体量；要根据冲突容量、人物变化跨度、世界展开需要和结尾兑现成本综合判断。",
-      "短篇范围是 3000～30000 字；长篇必须高于 30000 字。",
+      `短篇范围是 ${defaults.shortStoryMinWords}～${defaults.shortStoryMaxWords} 字；长篇必须达到 ${defaults.longNovelMinWords} 字以上。`,
       "同时从番茄免费网文、起点男频、晋江女频、知乎短故事中推荐目标平台，并说明依据。番茄支持长短篇，起点和晋江只支持长篇，知乎短故事只支持短篇。",
       "本产品中的短篇默认指篇幅更短但完整收束的网络小说，不是散文、纯文学小品、剧本梗概或只有氛围的故事摘要。",
       "必须守住用户原始想法的核心体验、核心资源或核心困境。可以补足冲突和结局，但不得为了显得宏大而把“囤粮、交换、复仇、恋爱”等用户明确主题偷换成未铺垫的核战阴谋、救世任务或另一套故事。",
@@ -106,6 +115,7 @@ export const creationIntentInterpretPrompt: PromptAsset<
       "若用户明确调整了规模或字数，两个方向必须重新适配该选择，但 recommendationReason 仍应诚实说明取舍。",
       "若用户明确选择平台，recommendedWritingPlatform 必须采用该平台，并让两个方向匹配该平台；若该平台不支持作品规模，应在方向中按用户指定的作品规模重新给出相容推荐，不得静默硬套。",
     ].join("\n")),
-  ],
+  ];
+  },
   postValidate: validateInterpretation,
 };

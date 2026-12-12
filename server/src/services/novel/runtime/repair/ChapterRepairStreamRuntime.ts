@@ -8,10 +8,11 @@ import { withChapterRepairContext } from "../../../../prompting/prompts/novel/ch
 import { auditService } from "../../../audit/AuditService";
 import { ChapterPatchRepairFailedError } from "../../chapterPatchRepairService";
 import {
-  isPass,
   logPipelineError,
   type RepairOptions,
 } from "../../novelCoreShared";
+import { evaluateChapterAcceptance } from "../decision";
+import { hashChapterContent } from "../lifecycle";
 import type { ChapterArtifactSyncService } from "../ChapterArtifactSyncService";
 import type { ChapterContentFinalizationService } from "../ChapterContentFinalizationService";
 import type { GenerationContextAssembler } from "../GenerationContextAssembler";
@@ -116,6 +117,7 @@ export class ChapterRepairStreamRuntime {
       };
     }
 
+    const baselineContentHash = hashChapterContent(chapter.content ?? "");
     if (prepared.kind === "patched") {
       return {
         stream: createSingleChunkStream(prepared.content),
@@ -125,6 +127,7 @@ export class ChapterRepairStreamRuntime {
             chapterId,
             options,
             content: prepared.content.trim() || fullContent,
+            expectedContentHash: baselineContentHash,
             contextPackage: assembledContextPackage,
             helpers,
           });
@@ -142,6 +145,7 @@ export class ChapterRepairStreamRuntime {
           chapterId,
           options,
           content: completed.output.trim() || fullContent,
+          expectedContentHash: baselineContentHash,
           contextPackage: assembledContextPackage,
           helpers,
         });
@@ -194,6 +198,7 @@ export class ChapterRepairStreamRuntime {
     chapterId: string;
     options: RepairOptions;
     content: string;
+    expectedContentHash?: string;
     contextPackage: GenerationContextPackage;
     helpers: StreamDoneHelpers;
   }): Promise<void> {
@@ -216,6 +221,7 @@ export class ChapterRepairStreamRuntime {
       chapterId: input.chapterId,
       content: repairedContent,
       generationState: "repaired",
+      ...(input.expectedContentHash !== undefined ? { expectedContentHash: input.expectedContentHash } : {}),
     });
     const finalized = await this.deps.contentFinalizationService.finalizeChapterContent({
       novelId: input.novelId,
@@ -232,7 +238,12 @@ export class ChapterRepairStreamRuntime {
       deferArtifactBackgroundSync: true,
       scheduleDeferredArtifactBackgroundSync: false,
     });
-    const pass = !finalized.needsRepair && isPass(finalized.runtimePackage.audit.score);
+    const evaluation = evaluateChapterAcceptance({
+      content: repairedContent,
+      runtimePackage: finalized.runtimePackage,
+      qualityThreshold: 75,
+    });
+    const pass = !finalized.needsRepair && evaluation.pass;
     const artifactSyncResult = await this.deps.artifactSyncService.syncChapterArtifacts(
       input.novelId,
       input.chapterId,

@@ -249,3 +249,8 @@ AI 节点绑定注册提示词。工作台使用官方默认槽位、符号化�
 只读资产同样需要归入一个主题，并给每个注册版本提供可渲染的示例输入。注册测试只证明资产可被调用，工作台覆盖由 `promptAtlasTemplates.test.js` 对照实际注册目录和官方消息验证。
 
 新增资产时同步安排阅读主题和对应版本的示例输入；同资产新增版本时核对输入合同并验证实际输出。`promptAtlasTemplates.test.js` 对照注册表检查主题覆盖、版本覆盖、步骤入口和渲染后的完整消息。
+
+### 消息角色顺序约束
+
+- 所有 Prompt 资产渲染出的消息序列中，`SystemMessage` 只能出现在开头前缀；首条非 `system` 消息之后不得再插入 `SystemMessage`，否则严格校验 chat template 的本地或 OpenAI 兼容推理服务（如 vLLM Qwen 模板）会直接返回 HTTP 400。
+- 随调用或模式变化的补充提示（如 `novel.review.patch@v12` 的 `modeHint`）须并入末尾 `HumanMessage`，既满足角色顺序，又不破坏 `cacheBoundary`（`messageIndex: 0`）的稳定缓存前缀。该约束由 `promptCacheTemplateCompatibility.test.js` 持续回归锁定。

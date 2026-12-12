@@ -3,14 +3,248 @@ import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { DEMO_MODEL_PRESETS, matchDemoModelPreset, type DemoModelPreset } from "@/lib/demo";
+import { DEMO_MODEL_PRESETS, matchDemoModelPreset, type DemoHostedSummary, type DemoModelMode, type DemoModelPreset } from "@/lib/demo";
+import { DemoTurnstileWidget } from "./DemoTurnstileWidget";
 import { useDemoModel } from "./useDemoModelConnection";
+
+const DESKTOP_RELEASES_URL = "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest";
+const GATEWAY_SOURCE_URL = "https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/beta/demo/src/models/gateway.cjs";
 
 export function DemoModelForm({ onSaved }: { onSaved?: () => void }) {
   useUiTranslation("demo");
   const connection = useDemoModel();
   if (!connection) return null;
-  return <ModelFields key={JSON.stringify(connection.profile)} connection={connection} onSaved={onSaved} />;
+  const showHostedTab = Boolean(connection.hosted?.configured);
+  const initialTab: DemoModelMode = showHostedTab
+    && (connection.mode === "hosted" || (!connection.mode && connection.hosted?.available))
+    ? "hosted"
+    : "byok";
+  return (
+    <DemoModelFormContent
+      key={`${connection.mode ?? "none"}:${JSON.stringify(connection.profile)}`}
+      connection={connection}
+      showHostedTab={showHostedTab}
+      initialTab={initialTab}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function DemoModelFormContent({
+  connection,
+  showHostedTab,
+  initialTab,
+  onSaved,
+}: {
+  connection: NonNullable<ReturnType<typeof useDemoModel>>;
+  showHostedTab: boolean;
+  initialTab: DemoModelMode;
+  onSaved?: () => void;
+}) {
+  useUiTranslation("demo");
+  const [activeTab, setActiveTab] = useState<DemoModelMode>(initialTab);
+  const hosted = connection.hosted;
+
+  return (
+    <div className="space-y-5">
+      {showHostedTab ? (
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted/50 p-1" role="tablist">
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "hosted"}
+            size="sm"
+            variant={activeTab === "hosted" ? "default" : "ghost"}
+            className="w-full"
+            onClick={() => setActiveTab("hosted")}
+          >
+            {uiI18n.t("hostedTabLabel", { ns: "demo" })}
+          </Button>
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "byok"}
+            size="sm"
+            variant={activeTab === "byok" ? "default" : "ghost"}
+            className="w-full"
+            onClick={() => setActiveTab("byok")}
+          >
+            {uiI18n.t("byokTabLabel", { ns: "demo" })}
+          </Button>
+        </div>
+      ) : null}
+
+      {showHostedTab && activeTab === "hosted" && hosted ? (
+        <HostedTrialPanel
+          connection={connection}
+          hosted={hosted}
+          onSwitchToByok={() => setActiveTab("byok")}
+          onSaved={onSaved}
+        />
+      ) : (
+        <ModelFields connection={connection} onSaved={onSaved} />
+      )}
+    </div>
+  );
+}
+
+function hostedExhaustedMessage(reason: string | null): string {
+  switch (reason) {
+    case "hourly_limit":
+      return uiI18n.t("hostedExhaustedHourly", { ns: "demo" });
+    case "disabled":
+      return uiI18n.t("hostedExhaustedDisabled", { ns: "demo" });
+    case "network_daily_limit":
+      return uiI18n.t("hostedExhaustedNetwork", { ns: "demo" });
+    case "pool_daily_limit":
+      return uiI18n.t("hostedExhaustedPool", { ns: "demo" });
+    default:
+      return uiI18n.t("hostedExhaustedVisitor", { ns: "demo" });
+  }
+}
+
+function HostedTrialPanel({
+  connection,
+  hosted,
+  onSwitchToByok,
+  onSaved,
+}: {
+  connection: NonNullable<ReturnType<typeof useDemoModel>>;
+  hosted: DemoHostedSummary;
+  onSwitchToByok: () => void;
+  onSaved?: () => void;
+}) {
+  useUiTranslation("demo");
+  const { saving } = connection;
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [error, setError] = useState<UiFeedback>("");
+  const isCurrentHosted = connection.mode === "hosted" && connection.phase === "ready";
+  const needsTurnstile = hosted.available && hosted.turnstileRequired && Boolean(hosted.turnstileSiteKey);
+
+  async function enableHosted() {
+    setError("");
+    try {
+      await connection.activateHosted(turnstileToken || undefined);
+      onSaved?.();
+    } catch (activateError) {
+      setError(activateError instanceof Error ? activateError : { key: "demo:saveFailed" });
+    }
+  }
+
+  async function disconnectHosted() {
+    setError("");
+    try {
+      await connection.update(null);
+      onSaved?.();
+    } catch (disconnectError) {
+      setError(disconnectError instanceof Error ? disconnectError : { key: "demo:disconnectFailed" });
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-2.5 rounded-xl bg-muted/40 p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="text-sm font-medium">{uiI18n.t("hostedSummaryTitle", { ns: "demo" })}</div>
+          <span className="text-xs text-muted-foreground">
+            {uiI18n.t("hostedRemainingQuota", {
+              ns: "demo",
+              remaining: hosted.visitorRemainingRequests,
+              total: hosted.visitorDailyRequests,
+            })}
+          </span>
+        </div>
+        {hosted.providerLabel || hosted.model ? (
+          <p className="break-all text-xs text-muted-foreground">
+            {[hosted.providerLabel, hosted.model].filter(Boolean).join(" · ")}
+          </p>
+        ) : null}
+        <p className="text-xs leading-5 text-muted-foreground">
+          {uiI18n.t("hostedQuotaHint", { ns: "demo" })}
+        </p>
+      </div>
+
+      {hosted.available ? (
+        <div className="space-y-4">
+          {needsTurnstile && hosted.turnstileSiteKey ? (
+            <DemoTurnstileWidget siteKey={hosted.turnstileSiteKey} onToken={setTurnstileToken} />
+          ) : null}
+
+          {connection.feedback?.lastFailure ? (
+            <p role="alert" className="text-sm leading-6 text-destructive">
+              {localizeMessage(connection.feedback.lastFailure.uiMessage, connection.feedback.lastFailure.message)}
+            </p>
+          ) : null}
+          {error ? <p role="alert" className="text-sm leading-6 text-destructive">{presentUiFeedback(error)}</p> : null}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              disabled={saving || (needsTurnstile && !turnstileToken)}
+              onClick={() => void enableHosted()}
+            >
+              {saving
+                ? uiI18n.t("updating", { ns: "demo" })
+                : isCurrentHosted
+                  ? uiI18n.t("hostedContinueAction", { ns: "demo" })
+                  : uiI18n.t("hostedEnableAction", { ns: "demo" })}
+            </Button>
+            <Button type="button" variant="outline" disabled={saving} onClick={onSwitchToByok}>
+              {uiI18n.t("switchToByokAction", { ns: "demo" })}
+            </Button>
+            {isCurrentHosted && onSaved ? (
+              <Button type="button" variant="ghost" disabled={saving} onClick={() => void disconnectHosted()}>
+                {uiI18n.t("hostedDisconnectAction", { ns: "demo" })}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <p role="alert" className="text-sm leading-6 text-amber-700 dark:text-amber-400">
+            {hostedExhaustedMessage(hosted.exhaustedReason)}
+          </p>
+          <p className="text-xs leading-5 text-muted-foreground">
+            {uiI18n.t("hostedFallbackPrivacyHint", { ns: "demo" })}
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="button" onClick={onSwitchToByok}>
+              {uiI18n.t("switchToByokAction", { ns: "demo" })}
+            </Button>
+            <Button asChild variant="outline">
+              <a href={DESKTOP_RELEASES_URL} target="_blank" rel="noreferrer">
+                {uiI18n.t("downloadDesktop", { ns: "demo" })}
+              </a>
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ApiKeyPrivacyNotice() {
+  useUiTranslation("demo");
+  return (
+    <div className="space-y-2 rounded-xl bg-muted/35 p-3.5 text-xs leading-5 text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium text-foreground">{uiI18n.t("privacyTitle", { ns: "demo" })}</span>
+        <a
+          href={GATEWAY_SOURCE_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="underline underline-offset-4 hover:text-foreground"
+        >
+          {uiI18n.t("privacySourceLink", { ns: "demo" })}
+        </a>
+      </div>
+      <ul className="list-disc space-y-1 pl-4">
+        <li>{uiI18n.t("privacyPointTabOnly", { ns: "demo" })}</li>
+        <li>{uiI18n.t("privacyPointNoServerStore", { ns: "demo" })}</li>
+        <li>{uiI18n.t("privacyPointRevokeAnytime", { ns: "demo" })}</li>
+      </ul>
+    </div>
+  );
 }
 
 function ModelFields({ connection, onSaved }: {
@@ -94,6 +328,7 @@ function ModelFields({ connection, onSaved }: {
     }
   }
   return <form onSubmit={submit} className="space-y-5">
+    <ApiKeyPrivacyNotice />
     <div className="space-y-2">
       <div className="text-sm font-medium">{uiI18n.t("providerPreset", {ns: "demo"})}</div>
       <div className="flex flex-wrap gap-2">
@@ -118,8 +353,7 @@ function ModelFields({ connection, onSaved }: {
           required={!reuse} value={apiKey} onChange={event => { setApiKey(event.target.value); setTestNotice(null); }}
           placeholder={reuse ? uiI18n.t("reuseKey", {ns: "demo"}) : uiI18n.t("enterKey", {ns: "demo"})} />
       </label>
-      <p id={helpId} className="text-sm leading-6 text-muted-foreground">{uiI18n.t("keyStorage", {ns: "demo"})}</p>
-      <p className="text-sm leading-6 text-muted-foreground">{uiI18n.t("tabClosed", {ns: "demo"})}</p>
+      <p id={helpId} className="text-xs leading-5 text-muted-foreground">{uiI18n.t("keyStorage", {ns: "demo"})}</p>
     </div>
     <details className="group" open={presetId === "custom" || undefined}>
       <summary className="cursor-pointer rounded-sm text-sm font-medium leading-7 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">

@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setDemoVisitorNamespace } from "../demoSession.ts";
-import { authorizePendingCalls, clearModelProfile, defaultDemoModel, normalizeDemoProfile, putModelProfile,
-  readTabModel, resolveTabKey, restoreModelProfile, storeTabModel } from "./index.ts";
+import { activateHostedModel, authorizePendingCalls, clearModelProfile, DEMO_MODEL_PRESETS, defaultDemoModel,
+  matchDemoModelPreset, normalizeDemoProfile, putModelProfile, readTabModel, resolveTabKey, restoreModelProfile,
+  storeTabModel } from "./index.ts";
 import { readModelFeedback, requiresModelCorrection } from "./index.ts";
 
 const profile = { ...defaultDemoModel };
@@ -177,4 +178,62 @@ test("连接结果只采用匹配版本的已知类型，忽略服务器附加�
   assert.equal(requiresModelCorrection(parsed), true);
   assert.equal(JSON.stringify(parsed).includes(model.apiKey), false);
   assert.equal(readModelFeedback({ ...feedback, lastFailure: { code: "__proto__", at: 1 } }, "v1").lastFailure, null);
+});
+
+test("包含 ModelScope 预设且内置体验模式无需标签页密钥即可就绪", async t => {
+  assert.equal(matchDemoModelPreset("https://api-inference.modelscope.cn/v1"), "modelscope");
+  assert.ok(DEMO_MODEL_PRESETS.some(preset => preset.id === "modelscope"));
+  setDemoVisitorNamespace("v");
+  const hostedSummary = {
+    configured: true,
+    enabled: true,
+    available: true,
+    providerLabel: "ModelScope",
+    model: "Qwen/Qwen2.5-72B-Instruct",
+    contextWindow: 128000,
+    maxOutputTokens: null,
+    turnstileRequired: false,
+    turnstileSiteKey: null,
+    dailyResetAt: "2026-12-12T16:00:00.000Z",
+    visitorUsedRequests: 1,
+    visitorDailyRequests: 25,
+    visitorRemainingRequests: 24,
+    visitorUsedTokens: 1000,
+    visitorDailyTokens: 120000,
+    visitorRemainingTokens: 119000,
+    exhaustedReason: null,
+  };
+  const hostedProfile = {
+    baseURL: "https://api-inference.modelscope.cn/v1",
+    model: "Qwen/Qwen2.5-72B-Instruct",
+    contextWindow: 128000,
+  };
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    calls.push({ path, options });
+    return json({
+      configured: true,
+      mode: "hosted",
+      profile: hostedProfile,
+      profileVersion: "hv1",
+      hosted: hostedSummary,
+    });
+  });
+
+  const restored = await restoreModelProfile("v", null, signal());
+  assert.equal(restored.ready, true);
+  assert.equal(restored.remote.mode, "hosted");
+  assert.equal(restored.hosted.visitorRemainingRequests, 24);
+
+  const activated = await activateHostedModel("v", "cf-token", signal());
+  assert.equal(activated.remote.mode, "hosted");
+  assert.equal(calls[1].path, "/api/demo/model/hosted");
+  assert.deepEqual(JSON.parse(calls[1].options.body), { turnstileToken: "cf-token" });
+
+  const exhausted = readModelFeedback({
+    profileVersion: "hv1",
+    lastSuccessAt: null,
+    lastFailure: { code: "DEMO_HOSTED_QUOTA_EXHAUSTED", at: Date.now() },
+  }, "hv1");
+  assert.equal(requiresModelCorrection(exhausted), true);
 });

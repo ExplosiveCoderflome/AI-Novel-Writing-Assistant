@@ -98,9 +98,18 @@ export default function AccessTokenGate({ children }: { children: ReactNode }) {
     <div className="app-page-enter w-full max-w-md space-y-6 rounded-2xl bg-muted/25 p-8">
       <div className="flex items-center justify-between gap-3"><h1 className="text-3xl font-semibold tracking-tight">{uiI18n.t("welcome", {ns: "demo"})}</h1><LanguageSelect compact /></div>
       <p className="text-base leading-7 text-muted-foreground">{uiI18n.t("welcomeDescription", {ns: "demo"})}</p>
-      <p className="text-sm leading-6 text-muted-foreground">{uiI18n.t("retentionNotice", {ns: "demo"})}</p>
+      <ul className="list-disc space-y-1.5 rounded-xl bg-muted/45 py-3.5 pl-8 pr-4 text-xs leading-5 text-muted-foreground">
+        <li>{uiI18n.t("welcomeNoticeStorage", {ns: "demo"})}</li>
+        <li>{uiI18n.t("welcomeNoticePrivacy", {ns: "demo"})}</li>
+        <li>{uiI18n.t("welcomeNoticeUsage", {ns: "demo"})}</li>
+      </ul>
       {message ? <p role="alert" className="text-sm leading-6 text-destructive">{presentUiFeedback(message)}</p> : null}
-      <Button size="lg" className="w-full sm:w-auto" disabled={busy} onClick={() => void enterDemo(true)}>{busy ? uiI18n.t("preparingSpace", {ns: "demo"}) : uiI18n.t("enterSpace", {ns: "demo"})}</Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="lg" className="w-full sm:w-auto" disabled={busy} onClick={() => void enterDemo(true)}>{busy ? uiI18n.t("preparingSpace", {ns: "demo"}) : uiI18n.t("enterSpace", {ns: "demo"})}</Button>
+        <Button asChild size="lg" variant="outline" className="w-full sm:w-auto">
+          <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest" target="_blank" rel="noreferrer">{uiI18n.t("downloadDesktop", {ns: "demo"})}</a>
+        </Button>
+      </div>
     </div>
   </main>;
   return <main className="flex min-h-dvh items-center justify-center bg-background p-6">
