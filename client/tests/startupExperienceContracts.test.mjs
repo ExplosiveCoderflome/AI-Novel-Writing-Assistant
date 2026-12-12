@@ -11,6 +11,7 @@ test("index.html startup shell supports ink/paper/night themes, dark mode contra
   assert.match(html, /:root\[data-theme="paper"\]/);
   assert.match(html, /html\.dark/);
   assert.match(html, /html\.dark\[data-theme="paper"\]/);
+  assert.match(html, /html\.dark\[data-theme="night"\]/);
   assert.match(html, /prefers-reduced-motion: reduce/);
   assert.match(html, /data-i18n-bootstrap="startupTitle"/);
 });

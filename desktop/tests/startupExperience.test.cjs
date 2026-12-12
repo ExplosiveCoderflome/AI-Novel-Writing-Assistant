@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 const {
+  createDebouncedWindowStateSaver,
   createWindowStateStore,
   DEFAULT_WINDOW_HEIGHT,
   DEFAULT_WINDOW_WIDTH,
@@ -95,4 +96,26 @@ test("desktop server health polling uses progressive fast backoff instead of fix
   assert.equal(resolveHealthPollDelayMs(3), 250);
   assert.equal(resolveHealthPollDelayMs(4), 400);
   assert.equal(resolveHealthPollDelayMs(99), 400);
+});
+
+test("debounced window state saver coalesces rapid resize/move events and flushes immediately on close", async () => {
+  let writes = 0;
+  const saver = createDebouncedWindowStateSaver(() => {
+    writes += 1;
+  }, 40);
+
+  saver.schedule();
+  saver.schedule();
+  saver.schedule();
+  assert.equal(writes, 0);
+
+  await new Promise((resolve) => setTimeout(resolve, 70));
+  assert.equal(writes, 1);
+
+  saver.schedule();
+  saver.flush();
+  assert.equal(writes, 2);
+
+  await new Promise((resolve) => setTimeout(resolve, 70));
+  assert.equal(writes, 2);
 });

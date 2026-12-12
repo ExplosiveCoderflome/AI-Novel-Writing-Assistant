@@ -35,6 +35,7 @@ import { initializeDesktopUpdater, type DesktopUpdaterController } from "./runti
 import { createDesktopLogBundle } from "./runtime/logBundle";
 import { createOnboardingTipStore } from "./runtime/preferences/onboardingTips";
 import {
+  createDebouncedWindowStateSaver,
   createWindowStateStore,
   MIN_WINDOW_HEIGHT,
   MIN_WINDOW_WIDTH,
@@ -256,11 +257,12 @@ function createMainWindow(port: number): BrowserWindow {
     },
   });
 
-  window.on("resize", () => persistMainWindowState(window));
-  window.on("move", () => persistMainWindowState(window));
-  window.on("maximize", () => persistMainWindowState(window));
-  window.on("unmaximize", () => persistMainWindowState(window));
-  window.on("close", () => persistMainWindowState(window));
+  const windowStateSaver = createDebouncedWindowStateSaver(() => persistMainWindowState(window), 250);
+  window.on("resize", () => windowStateSaver.schedule());
+  window.on("move", () => windowStateSaver.schedule());
+  window.on("maximize", () => windowStateSaver.flush());
+  window.on("unmaximize", () => windowStateSaver.flush());
+  window.on("close", () => windowStateSaver.flush());
 
   if (runtimeConfig.accessToken) {
     window.webContents.session.webRequest.onBeforeSendHeaders({ urls: [`${runtimeConfig.apiBaseUrl}/*`] }, (details, callback) => {

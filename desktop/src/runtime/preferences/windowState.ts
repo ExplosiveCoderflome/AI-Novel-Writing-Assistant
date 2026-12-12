@@ -109,3 +109,32 @@ export function createWindowStateStore(filePath: string) {
 
   return { read, write };
 }
+
+export function createDebouncedWindowStateSaver(
+  persist: () => void,
+  delayMs = 250,
+) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const cancel = (): void => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const schedule = (): void => {
+    cancel();
+    timer = setTimeout(() => {
+      timer = null;
+      persist();
+    }, delayMs);
+  };
+
+  const flush = (): void => {
+    cancel();
+    persist();
+  };
+
+  return { schedule, flush, cancel };
+}
