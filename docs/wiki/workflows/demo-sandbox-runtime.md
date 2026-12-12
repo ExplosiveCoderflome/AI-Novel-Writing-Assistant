@@ -36,6 +36,15 @@ Demo 模板不只包含空表结构，还写入系统写法模板、反 AI 规�
 - **可选 Turnstile 验证**：仅当同时配置 `DEMO_TURNSTILE_SITE_KEY` 与 `DEMO_TURNSTILE_SECRET_KEY` 时生效。访客首次激活 `POST /api/demo/model/hosted` 前通过一次服务端 `siteverify` 校验并按 `visitorId` 缓存至会话结束；阅读示例书、导出正文与自备 API Key 均不触发验证，且前端在脚本加载超时时引导切换自备 Key 或桌面版。
 - **运行时运营控制**：`/demo-admin` 读取模型池当日请求/Token 用量与冷却状态，支持动态调整 `hostedTrialEnabled`、访客/网络日限额及小时比例，并提供 `POST /api/demo/admin/hosted/reset-cooldown` 手动解除冷却。
 
+## 公开体验合规加固（服务商白名单、内容过滤、每晚清盘与举报声明）
+
+为降低公开体验空间被滥用生成违规内容或用作通用代理的风险，Demo 网关默认启用四项合规边界：
+
+- **服务商白名单与禁用自定义地址**：访客自备 Key 通道仅允许连接白名单内的官方模型服务商（默认 `api.deepseek.com`、`api-inference.modelscope.cn`、`api.openai.com`、`openrouter.ai`、`api.siliconflow.cn`，可通过 `DEMO_ALLOWED_PROVIDER_HOSTS` 调整），前后端同时校验，体验页移除自定义接口入口；部署者配置的内置体验池 `DEMO_HOSTED_PROVIDERS_JSON` 继续受公网 HTTPS + DNS SSRF 校验，不受访客 BYOK 白名单限制。
+- **输入与输出内容过滤**：`demo/src/models/contentFilter.cjs` 在模型网关转发上游前校验请求文本，并在返回给客户端前校验非流式 JSON 与流式 SSE 增量文本。SSE 过滤器采用前缀匹配最小暂留窗口：正常文本零延迟直通，仅当尾部片段命中违禁词真前缀时暂留至下一分片确认，命中后直接返回 `422 / DEMO_CONTENT_BLOCKED`（流式中止），且不触发内置体验池故障切换。默认内置基础底线词库，并支持通过 `DEMO_SENSITIVE_WORDS`、`DEMO_SENSITIVE_WORDS_FILE` 扩展。
+- **每晚自动清盘与过期目录物理回收**：`SandboxManager` 默认按北京时间（UTC+8）每日凌晨 `04:00`（`DEMO_NIGHTLY_WIPE_ENABLED` / `DEMO_NIGHTLY_WIPE_HOUR_UTC8`）停止全部活跃子进程、清空内存模型登记、删除访客注册记录并物理清除 `sandboxes/` 目录，同时保留管理员容量与免费体验池运行策略；日常运行期间每 15 分钟（`DEMO_EXPIRED_PURGE_INTERVAL_MS`）自动物理清理已过期和孤立的沙盒目录；`/demo-admin` 提供 `POST /api/demo/admin/wipe` 立即清盘入口与下次清盘时间展示。
+- **违规声明与举报入口**：`/api/demo/status` 暴露合规声明状态（`nightlyWipeEnabled`、`nightlyWipeHourUtc8`、`allowedProviderHosts`、`reportUrl`、`contentFilterEnabled`），欢迎页、体验顶栏和模型设置弹窗统一展示禁止生成违规内容声明、每日定时清盘提示以及可配置举报链接（`DEMO_REPORT_URL`，默认指向项目 Issues，支持 `https://` 或 `mailto:`）。
+
 ## 访客自备模型密钥
 
 访客 Key 只保存在按空间隔离的浏览器标签页会话存储，服务端没有 Key 表、配置项、跨请求内存租约或平台密钥兜底。模型地址、模型名、上下文窗口这些非秘密元数据也只在网关内存登记，重启后由原浏览器重新登记。Key 不出现在登记接口、URL、运行日志、模型调用账本或子进程环境中。

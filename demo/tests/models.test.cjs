@@ -36,6 +36,7 @@ async function fixture(t, opts = {}) {
   });
   const origin = await listen(upstream);
   const config = { ...loadConfig({}), dataDir, modelBaseURL: origin + "/unused",
+    allowedProviderHosts: ["a.example.com", "b.example.com", "c.example.com", "new.example.com", "api.deepseek.com", "api.openai.com"],
     modelApiKey: "forbidden-platform-default", model: "fixture-text", maxOutputTokens: 16, maxModelQueue: 0,
     modelPollMs: 300, keyWaitMs: 3000, ...opts };
   const visitors = new Map(["A", "B"].map(id => [id, { id, status: "ready", expiresAt: Date.now() + 60000 }]));

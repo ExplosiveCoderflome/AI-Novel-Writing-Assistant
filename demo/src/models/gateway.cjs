@@ -7,6 +7,12 @@ const { ModelAdmission } = require("./admission.cjs");
 const { BrowserBroker, keyRequired } = require("./browserBroker.cjs");
 const { resolveEndpoint, sendPinned } = require("./endpoint.cjs");
 const { responseGuard } = require("./responseGuard.cjs");
+const {
+  createContentFilter,
+  assertRequestCompliant,
+  createSseOutputFilter,
+  assertJsonResponseCompliant,
+} = require("./contentFilter.cjs");
 const { HostedModelPool } = require("./hostedPool.cjs");
 const { TurnstileVerifier } = require("./turnstile.cjs");
 
@@ -45,6 +51,11 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
   const admission = new ModelAdmission(config);
   const hostedPool = new HostedModelPool(config);
   const turnstile = new TurnstileVerifier(config, { fetchImpl: turnstileFetch });
+  const contentFilter = createContentFilter({
+    enabled: config.contentFilterEnabled,
+    extraWords: config.sensitiveWords,
+    wordsFile: config.sensitiveWordsFile,
+  });
 
   async function testConnection(_visitor, profile, apiKey) {
     const startedAt = Date.now();
@@ -102,36 +113,107 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
     return broker.modelAccess(visitor, baseURL);
   }
 
+  async function writeChunk(res, chunk, controller) {
+    if (!chunk.length) return;
+    if (!res.write(chunk)) await new Promise((resolve, reject) => {
+      const cleanup = () => {
+        res.off("drain", drain);
+        res.off("close", closed);
+        controller.signal.removeEventListener("abort", closed);
+      };
+      const drain = () => { cleanup(); resolve(); };
+      const closed = () => { cleanup(); reject(new Error("Client closed.")); };
+      res.once("drain", drain);
+      res.once("close", closed);
+      controller.signal.addEventListener("abort", closed, { once: true });
+      if (controller.signal.aborted || res.destroyed) closed();
+    });
+  }
+
   async function pipeUpstream({ upstream, res, guard, controller, record, feedback, isHosted, providerId }) {
     let observed;
     let received = 0;
     let pending = "";
     const isStream = (upstream.headers.get("content-type") || "").includes("text/event-stream");
-    res.writeHead(upstream.status, {
-      "content-type": isStream ? "text/event-stream" : "application/json; charset=utf-8",
-      "cache-control": "no-store",
-      "x-accel-buffering": "no",
-    });
+
+    const guardPush = (raw) => {
+      try {
+        return guard.push(raw);
+      } catch (error) {
+        error.code = "DEMO_SECRET_LEAK";
+        res.destroy();
+        throw error;
+      }
+    };
+    const guardTail = () => {
+      try {
+        return guard.tail();
+      } catch (error) {
+        error.code = "DEMO_SECRET_LEAK";
+        res.destroy();
+        throw error;
+      }
+    };
+
+    if (!isStream) {
+      const safeChunks = [];
+      for await (const raw of upstream.body || []) {
+        received += raw.length;
+        if (received > config.maxResponseBytes) throw new Error("Model response limit exceeded.");
+        const chunk = guardPush(raw);
+        if (chunk.length) safeChunks.push(Buffer.from(chunk));
+      }
+      const tail = guardTail();
+      if (tail.length) safeChunks.push(Buffer.from(tail));
+      const fullBuffer = Buffer.concat(safeChunks);
+      const fullText = fullBuffer.toString("utf8");
+      try {
+        assertJsonResponseCompliant(fullText, contentFilter);
+      } catch (error) {
+        broker.recordOutcome(record, feedback, { status: 422, code: "DEMO_CONTENT_BLOCKED", message: error.message });
+        throw error;
+      }
+      try { observed = usageTokens(JSON.parse(fullText)); } catch {}
+      if (isHosted && providerId) hostedPool.markSuccess(providerId);
+      broker.recordOutcome(record, feedback, null);
+      res.writeHead(upstream.status, {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        "x-accel-buffering": "no",
+      });
+      res.end(fullBuffer);
+      return observed;
+    }
+
+    const sseFilter = createSseOutputFilter(contentFilter);
+    let headersWritten = false;
+    const ensureStreamHeaders = () => {
+      if (headersWritten) return;
+      headersWritten = true;
+      res.writeHead(upstream.status, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-store",
+        "x-accel-buffering": "no",
+      });
+    };
+
     for await (const raw of upstream.body || []) {
       received += raw.length;
       if (received > config.maxResponseBytes) throw new Error("Model response limit exceeded.");
-      const chunk = guard.push(raw);
+      const chunk = guardPush(raw);
       if (!chunk.length) continue;
-      if (!res.write(chunk)) await new Promise((resolve, reject) => {
-        const cleanup = () => {
-          res.off("drain", drain);
-          res.off("close", closed);
-          controller.signal.removeEventListener("abort", closed);
-        };
-        const drain = () => { cleanup(); resolve(); };
-        const closed = () => { cleanup(); reject(new Error("Client closed.")); };
-        res.once("drain", drain);
-        res.once("close", closed);
-        controller.signal.addEventListener("abort", closed, { once: true });
-        if (controller.signal.aborted || res.destroyed) closed();
-      });
-      pending += Buffer.from(chunk).toString("utf8");
-      if (isStream) {
+      let readyChunks;
+      try {
+        readyChunks = sseFilter.push(chunk);
+      } catch (error) {
+        await upstream.body?.cancel().catch(() => {});
+        broker.recordOutcome(record, feedback, { status: 422, code: "DEMO_CONTENT_BLOCKED", message: error.message });
+        throw error;
+      }
+      for (const out of readyChunks) {
+        ensureStreamHeaders();
+        await writeChunk(res, out, controller);
+        pending += out.toString("utf8");
         const lines = pending.split("\n");
         pending = lines.pop() || "";
         for (const line of lines) if (line.startsWith("data: ")) {
@@ -141,15 +223,33 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
           } catch {}
         }
         if (pending.length > 262144) pending = "";
-      } else if (pending.length > config.maxResponseBytes) throw new Error("Model response limit exceeded.");
+      }
     }
-    const tail = guard.tail();
-    if (!isStream) {
-      try { observed = usageTokens(JSON.parse(pending + tail.toString("utf8"))); } catch {}
+    const tail = guardTail();
+    let finalChunks = [];
+    try {
+      if (tail.length) finalChunks.push(...sseFilter.push(tail));
+      finalChunks.push(...sseFilter.flush());
+    } catch (error) {
+      broker.recordOutcome(record, feedback, { status: 422, code: "DEMO_CONTENT_BLOCKED", message: error.message });
+      throw error;
+    }
+    ensureStreamHeaders();
+    for (const out of finalChunks) {
+      await writeChunk(res, out, controller);
+      pending += out.toString("utf8");
+      const lines = pending.split("\n");
+      pending = lines.pop() || "";
+      for (const line of lines) if (line.startsWith("data: ")) {
+        try {
+          const value = JSON.parse(line.slice(6));
+          observed = usageTokens(value) ?? usageTokens(value.response) ?? observed;
+        } catch {}
+      }
     }
     if (isHosted && providerId) hostedPool.markSuccess(providerId);
     broker.recordOutcome(record, feedback, null);
-    res.end(Buffer.from(tail));
+    res.end();
     return observed;
   }
 
@@ -279,6 +379,7 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
         return;
       } catch (error) {
         if (chargedId) { ledger.settleHosted(chargedId, undefined); chargedId = undefined; }
+        if (error?.code === "DEMO_CONTENT_BLOCKED" || error?.code === "DEMO_SECRET_LEAK") throw error;
         const canFailover = attempt === 0 && !res.headersSent && !controller.signal.aborted
           && hostedPool.selectProvider(ledger, estimatedTokens, tried);
         if (canFailover) {
@@ -333,6 +434,13 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
       const responses = req.url.endsWith("/responses");
       const visitor = broker.current(visitorId);
       await config.assertModelStorage?.(visitor);
+      try {
+        assertRequestCompliant(input, contentFilter);
+      } catch (error) {
+        broker.recordOutcome(record, record.feedback, { status: 422, code: "DEMO_CONTENT_BLOCKED", message: error.message });
+        json(res, 422, error.message, "DEMO_CONTENT_BLOCKED");
+        return;
+      }
 
       if (record.mode === "hosted") {
         await handleHostedCall({ req, res, record, visitor, input, responses, controller, abort });
@@ -410,6 +518,8 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
     isBusy: (id) => admission.busy(id),
     hostedAdminSummary: () => hostedPool.adminSummary(ledger),
     resetHostedCooldown: (providerId) => hostedPool.resetCooldown(providerId),
+    clearVisitor: (id) => broker.clearVisitor(id),
+    clearAllVisitors: () => broker.clearAllVisitors(),
     setAddress: (origin) => { baseURL = origin + "/internal/model/v1"; },
     close,
   };
