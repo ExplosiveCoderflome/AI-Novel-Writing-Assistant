@@ -63,6 +63,7 @@
 - 生成或修文期间作者改过正文时，系统保留作者最新内容并让章节回到待审校，不再一直停留在生成中，也不会自动重跑覆盖这次修改。
 - 公开体验空间（含内置免费体验通道与自备 Key 通道）按真实上游地址正确识别并关闭混合思考模型，取消内置通道单次 4096 Token 输出截断限制，并将导演开书失败页的恢复按钮调整为体验空间可用的重试与切换模型入口。
 - 修复局部补丁修文在消息中段插入 `system` 角色导致部分严格校验对话模板的 OpenAI 兼容本地模型（如 vLLM Qwen）返回 HTTP 400 的问题。
+- 修复英文短篇（1500～2999 词）在短篇规划阶段因 Schema 下限写死 3000 导致校验失败的问题。
 
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 

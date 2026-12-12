@@ -63,7 +63,7 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/creation/shortStoryReference.prompts").shortStoryReferenceExtractPrompt as UnknownPromptAsset,
   },
   {
-    key: "novel.short_story.plan@v3",
+    key: "novel.short_story.plan@v5",
     load: () => require("../prompts/shortStory/shortStory.prompts").shortStoryPlanPrompt as UnknownPromptAsset,
   },
   {

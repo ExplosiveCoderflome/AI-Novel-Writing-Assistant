@@ -54,7 +54,7 @@ test("all creation and short story prompts are registered structured assets", ()
   const keys = [
     "creation.intent.interpret@v3",
     "creation.short_story.reference.extract@v2",
-    "novel.short_story.plan@v4",
+    "novel.short_story.plan@v5",
     "novel.short_story.segment.write@v7",
     "novel.short_story.full.audit@v6",
     "novel.short_story.patch.repair@v9",
@@ -76,7 +76,7 @@ test("all creation and short story prompts are registered structured assets", ()
 test("short-story and opening prompt declarations match their assets and workbench samples", () => {
   const {promptAssetLoaderEntries} = require("../dist/prompting/registry/promptAssetLoaderEntries");
   const {readCreationFlowTemplate} = require("../dist/prompting/workbench/creationFlow");
-  for (const key of ["creation.short_story.reference.extract@v2", "novel.short_story.patch.repair@v9", "novel.director.book_opening_agent@v2"]) {
+  for (const key of ["creation.short_story.reference.extract@v2", "novel.short_story.plan@v5", "novel.short_story.patch.repair@v9", "novel.director.book_opening_agent@v2"]) {
     const entry = promptAssetLoaderEntries.find(entry => entry.key === key);
     assert.ok(entry, `missing declared loader ${key}`);
     const asset = entry.load();
@@ -246,4 +246,93 @@ test("short story migrations exist for both database providers", () => {
     assert.ok(fs.existsSync(path.join(PRISMA_ROOT, "migrations", migrationName, "migration.sql")));
     assert.ok(fs.existsSync(path.join(PRISMA_ROOT, "migrations.sqlite", migrationName, "migration.sql")));
   }
+});
+
+test("short story plan schema and postValidate accept English 1500-2999 word short stories", () => {
+  const planAsset = listRegisteredPromptAssets().find((asset) => asset.id === "novel.short_story.plan");
+  assert.ok(planAsset);
+  assert.equal(planAsset.version, "v5");
+
+  for (const targetWordCount of [1500, 2000]) {
+    const seg1 = Math.floor(targetWordCount / 2);
+    const seg2 = targetWordCount - seg1;
+    const candidate = {
+      title: "The Midnight Receipt",
+      targetWordCount,
+      endingPromise: "The clerk uses the receipt timestamp to stop the robbery before midnight.",
+      segments: [
+        {
+          order: 1,
+          purpose: "Establish the midnight visitor and the future receipt anomaly.",
+          targetWordCount: seg1,
+          openingState: "Clerk alone on night shift at 23:55.",
+          openingHook: "A receipt prints with tomorrow's timestamp and an unpaid bandage.",
+          immediateGoal: "Verify whether the customer at the door matches the receipt.",
+          progressionBeats: [
+            "Clerk spots the stranger holding the exact items listed on the future receipt.",
+            "Clerk tests the prophecy by hiding the counter key before the stranger asks.",
+          ],
+          turningPoint: "The stranger warns that the back door lock is already cut.",
+          payoff: "Clerk confirms the note is real and discovers the cut lock in time.",
+          closingPull: "Headlights pull into the alley behind the store.",
+          closingState: "Clerk holds the receipt and prepares to trap the intruder.",
+        },
+        {
+          order: 2,
+          purpose: "Deliver the confrontation and fulfill the ending promise.",
+          targetWordCount: seg2,
+          openingState: "Intruder enters through the cut back door.",
+          openingHook: "The clerk triggers the register lock using the timestamp clue.",
+          immediateGoal: "Delay the intruder until patrol arrives at 00:02.",
+          progressionBeats: [
+            "Clerk lures the intruder toward the jammed storeroom latch.",
+            "Clerk uses the bandage box from the receipt to mark the escape route.",
+          ],
+          turningPoint: "Patrol sirens arrive as the clock hits 00:02.",
+          payoff: "The robbery fails and the future receipt fades to today's valid sale.",
+          closingPull: "The bell chimes as the stranger leaves a final thank-you note.",
+          closingState: "Store is safe and the midnight loop closes cleanly.",
+        },
+      ],
+      causalContract: {
+        protagonistGoal: "Prevent the midnight robbery without getting hurt.",
+        centralQuestion: "Can the clerk change the outcome predicted by tomorrow's receipt?",
+        fixedFacts: [
+          "The receipt printer outputs tomorrow's timestamp at 23:55.",
+          "The back storeroom latch jams from the outside.",
+          "The patrol car passes the street at 00:02.",
+        ],
+        causeEffectChain: [
+          "Because the future receipt lists a bandage, the clerk expects an injury.",
+          "Because the stranger reveals the cut lock, the clerk prepares the storeroom trap.",
+          "Because the intruder is stalled until 00:02, patrol arrives and stops the robbery.",
+        ],
+        setupPayoffs: [
+          {
+            setup: "Future receipt timestamp at 23:55",
+            setupSegmentOrder: 1,
+            payoff: "Used to time the 00:02 patrol arrival",
+            payoffSegmentOrder: 2,
+          },
+          {
+            setup: "Cut back door lock discovered in segment 1",
+            setupSegmentOrder: 1,
+            payoff: "Used to channel the intruder into the jammed storeroom",
+            payoffSegmentOrder: 2,
+          },
+        ],
+      },
+    };
+    const parsed = planAsset.outputSchema.parse(candidate);
+    const validated = planAsset.postValidate(parsed, {
+      originalIdea: "A night clerk gets tomorrow's receipt.",
+      understanding: "Short suspense loop set in a convenience store.",
+      direction: { id: "dir-1" },
+      targetWordCount,
+    });
+    assert.equal(validated.targetWordCount, targetWordCount);
+    assert.equal(validated.segments.length, 2);
+  }
+
+  assert.throws(() => planAsset.outputSchema.parse({ targetWordCount: 1499 }));
 });

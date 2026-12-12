@@ -105,7 +105,7 @@ export const novelExamples: Record<string, unknown> = {
   "novel.writing_platform.recommend@v1": {
     narrativeForm: "long_novel", title: "〈书名〉", description: "〈作品简介〉", targetAudience: "〈目标读者〉", bookSellingPoint: "〈核心卖点〉",
   },
-  "novel.short_story.plan@v4": {
+  "novel.short_story.plan@v5": {
     originalIdea: "〈原始想法〉",
     understanding: "〈理解结果〉",
     direction: novelShortStoryPlanExampleDirection,

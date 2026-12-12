@@ -26,7 +26,7 @@ const planSegmentSchema = z.object({
 
 const planSchema = z.object({
   title: z.string().min(1).max(100),
-  targetWordCount: z.number().int().min(3000).max(30000),
+  targetWordCount: z.number().int().min(1500).max(30000),
   endingPromise: z.string().min(4).max(500),
   segments: z.array(planSegmentSchema).min(2).max(8),
   causalContract: z.object({
@@ -174,7 +174,7 @@ export const shortStoryPlanPrompt: PromptAsset<
   ShortStoryPlanContract
 > = {
   id: "novel.short_story.plan",
-  version: "v4",
+  version: "v5",
   taskType: "planner",
   mode: "structured",
   language: "zh",
