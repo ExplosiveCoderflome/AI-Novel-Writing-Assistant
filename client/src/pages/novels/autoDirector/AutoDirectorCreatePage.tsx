@@ -551,6 +551,7 @@ function AutoDirectorCreatePage() {
       mode: "continuation" | "adaptation";
       closenessMode?: CreativeCarryoverClosenessMode;
       bookAnalysisId: string;
+      userIdea?: string;
       key: string;
     },
   ) => {
@@ -571,6 +572,7 @@ function AutoDirectorCreatePage() {
         mode: selection.mode,
         closenessMode: selection.mode === "adaptation" ? (selection.closenessMode ?? "same_genre_skeleton") : undefined,
         bookAnalysisId: selection.bookAnalysisId,
+        userIdea: selection.userIdea?.trim() || undefined,
         provider: llm.provider || undefined,
         model: llm.model || undefined,
         temperature: llm.temperature,
@@ -730,6 +732,7 @@ function AutoDirectorCreatePage() {
       mode: resolvedCarryoverMode,
       closenessMode: resolvedCarryoverMode === "adaptation" ? adaptationCloseness : undefined,
       bookAnalysisId: resolvedCarryoverAnalysisId,
+      userIdea: controller.idea.trim() || undefined,
       key: currentCarryoverKey,
     });
   };

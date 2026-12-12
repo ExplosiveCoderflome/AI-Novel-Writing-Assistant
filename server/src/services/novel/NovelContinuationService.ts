@@ -153,6 +153,13 @@ function compactStructuredValue(value: unknown): string[] {
   }
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
+    if (typeof record.clue === "string" && record.clue.trim()) {
+      if (record.status === "resolved") {
+        return [];
+      }
+      const planted = typeof record.plantedAt === "string" && record.plantedAt.trim() ? `（埋于${record.plantedAt.trim()}）` : "";
+      return [`${record.clue.trim()}${planted}`];
+    }
     const nodeLabel = typeof record.label === "string" ? record.label.trim() : "";
     if (nodeLabel) {
       const meta = [
@@ -242,7 +249,7 @@ function buildAnalysisHumanBlock(input: {
   });
   const factLines = selectAnalysisLines(sections, ["overview", "worldbuilding", "themes"], 6);
   const unresolvedLines = selectAnalysisLines(sections, ["plot_structure", "timeline", "market_highlights"], 6, {
-    preferFieldKeys: ["unresolvedThreads", "mainlineSummary", "phaseProgressions"],
+    preferFieldKeys: ["unresolvedThreads", "foreshadowingLedger", "mainlineSummary", "phaseProgressions"],
     tailArrayFields: ["timeNodes", "eventOrder", "stateChangeNodes"],
   });
 

@@ -15,13 +15,60 @@ export type BookAnalysisSectionKey =
   | "style_technique"
   | "market_highlights";
 export type BookAnalysisPreset = "quick" | "standard" | "adaptation" | "continuation" | "complete";
-export type BookAnalysisStructuredFieldType = "string" | "stringArray" | "timelineNodeArray";
+export type BookAnalysisStructuredFieldType =
+  | "string"
+  | "stringArray"
+  | "timelineNodeArray"
+  | "pacingBeatArray"
+  | "foreshadowingArray";
 
 export interface BookAnalysisTimelineNode {
   label: string;
   timeHint?: string;
   phase?: string;
   sourceRefs?: string[];
+}
+
+export interface BookAnalysisPacingBeat {
+  segmentLabel: string;
+  tensionScore: number;
+  emotionTone: string;
+  payoffType?: string;
+  summary: string;
+}
+
+export interface BookAnalysisForeshadowingItem {
+  clue: string;
+  status: "resolved" | "unresolved";
+  plantedAt?: string;
+  resolvedAt?: string;
+  note?: string;
+}
+
+export interface BookAnalysisChapterMicroScene {
+  sceneLabel: string;
+  goal: string;
+  conflict: string;
+  turnOrPayoff: string;
+  technique: string;
+}
+
+export interface BookAnalysisChapterMicroResult {
+  analysisId: string;
+  documentVersionId: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  charCount: number;
+  openingHook300: string;
+  conflictCycle: string[];
+  scenes: BookAnalysisChapterMicroScene[];
+  infoRevealCraft: string[];
+  dialogueAndSubtext: string[];
+  endingHookFormula: string;
+  reusableTakeaways: string[];
+  provider?: LLMProvider | null;
+  model?: string | null;
+  generatedAt: string;
 }
 
 export interface BookAnalysisStructuredFieldSpec {
@@ -98,6 +145,8 @@ export const BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS: Readonly<Record<string, stri
   structureHighlights: "结构亮点",
   reusablePatterns: "可复用套路",
   unresolvedThreads: "未完线索与伏笔",
+  pacingBeats: "节奏情绪曲线",
+  foreshadowingLedger: "伏笔账本",
   timeNodes: "关键时间节点",
   eventOrder: "事件先后关系",
   phaseDivisions: "主线阶段划分",
@@ -156,6 +205,8 @@ export const BOOK_ANALYSIS_STRUCTURED_FIELD_SPECS: Readonly<Record<BookAnalysisS
     { key: "structureHighlights", type: "stringArray" },
     { key: "reusablePatterns", type: "stringArray" },
     { key: "unresolvedThreads", type: "stringArray" },
+    { key: "pacingBeats", type: "pacingBeatArray" },
+    { key: "foreshadowingLedger", type: "foreshadowingArray" },
   ],
   timeline: [
     { key: "timeNodes", type: "timelineNodeArray" },

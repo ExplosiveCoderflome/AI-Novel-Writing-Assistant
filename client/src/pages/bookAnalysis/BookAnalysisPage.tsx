@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import ReferenceNovelStartDialog from "@/pages/novels/components/ReferenceNovelStartDialog";
 import BookAnalysisBudgetAdjustDialog from "./components/BookAnalysisBudgetAdjustDialog";
+import BookAnalysisChapterMicroPanel from "./components/BookAnalysisChapterMicroPanel";
 import BookAnalysisCharacterPanel from "./components/BookAnalysisCharacterPanel";
 import BookAnalysisCreateDialog from "./components/BookAnalysisCreateDialog";
 import BookAnalysisDiagnosisTipBanner from "./components/BookAnalysisDiagnosisTipBanner";
@@ -355,6 +356,12 @@ export default function BookAnalysisPage() {
                     getSectionDraft={workspace.getSectionDraft}
                   />
                 </div>
+              ) : activeView === "chapters" ? (
+                <BookAnalysisChapterMicroPanel
+                  analysisId={workspace.selectedAnalysis.id}
+                  chapters={workspace.documentChapters}
+                  disabled={workspace.selectedAnalysis.status === "archived"}
+                />
               ) : (
                 characterPanelNode
               )}

@@ -21,6 +21,7 @@ import { normalizeBookAnalysisStructuredData } from "../bookAnalysis/shared/book
 
 export type NovelReferenceStage =
   | "outline"
+  | "adaptation_candidate"
   | "structured_outline"
   | "bible"
   | "beats"
@@ -71,6 +72,28 @@ function clipText(source: string, maxChars: number): string {
   return `${normalized.slice(0, maxChars).trim()}\n...(truncated)`;
 }
 
+function formatStructuredArrayItem(item: unknown): string {
+  if (item === null || item === undefined) {
+    return "";
+  }
+  if (typeof item === "object") {
+    const record = item as Record<string, unknown>;
+    if (typeof record.clue === "string" && record.clue.trim()) {
+      const status = record.status === "resolved" ? "已回收" : "待回收";
+      return `${record.clue.trim()}（${status}）`;
+    }
+    if (typeof record.segmentLabel === "string" && typeof record.tensionScore === "number") {
+      const tone = typeof record.emotionTone === "string" && record.emotionTone.trim() ? `/${record.emotionTone.trim()}` : "";
+      return `${record.segmentLabel.trim()}：张力${record.tensionScore}/5${tone}`;
+    }
+    if (typeof record.label === "string" && record.label.trim()) {
+      return record.label.trim();
+    }
+    return "";
+  }
+  return String(item).trim();
+}
+
 function formatStructuredData(data: Record<string, unknown>): string {
   const lines: string[] = [];
   for (const [key, value] of Object.entries(data)) {
@@ -79,9 +102,9 @@ function formatStructuredData(data: Record<string, unknown>): string {
     }
     const label = BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS[key] ?? key;
     if (Array.isArray(value)) {
-      const items = value.filter((item) => item !== null && item !== undefined && String(item).trim());
+      const items = value.map(formatStructuredArrayItem).filter(Boolean);
       if (items.length > 0) {
-        lines.push(`- ${label}: ${items.map((item) => String(item)).join("; ")}`);
+        lines.push(`- ${label}: ${items.join("; ")}`);
       }
       continue;
     }
@@ -228,6 +251,7 @@ function toResolvedAnalysis(source: {
 
 const STAGE_SECTION_MAP: Record<NovelReferenceStage, BookAnalysisSectionKey[]> = {
   outline: ["plot_structure", "timeline", "worldbuilding", "overview"],
+  adaptation_candidate: ["plot_structure", "style_technique", "market_highlights"],
   structured_outline: ["plot_structure", "timeline", "character_system"],
   bible: ["character_system", "worldbuilding", "themes"],
   beats: ["plot_structure", "timeline", "market_highlights"],

@@ -27,6 +27,11 @@ export interface SourceNote {
   properNouns?: string[];
   openingHooks?: string[];
   endingStates?: string[];
+  tensionScore?: number;
+  emotionTone?: string;
+  payoffType?: string;
+  foreshadowingPlanted?: string[];
+  foreshadowingResolved?: string[];
   evidence: BookAnalysisEvidenceItem[];
 }
 

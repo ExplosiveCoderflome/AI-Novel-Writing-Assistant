@@ -4,6 +4,8 @@ import {
   BOOK_ANALYSIS_STRUCTURED_FIELD_SPECS,
   BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS,
   type BookAnalysisEvidenceItem,
+  type BookAnalysisForeshadowingItem,
+  type BookAnalysisPacingBeat,
   type BookAnalysisSection,
   type BookAnalysisTimelineNode,
 } from "@ai-novel/shared/types/bookAnalysis";
@@ -11,15 +13,22 @@ import {
   groupBookAnalysisTimelineNodesByPhase,
   normalizeBookAnalysisTimelineNodes,
 } from "@ai-novel/shared/utils/bookAnalysisTimeline";
+import {
+  normalizeBookAnalysisForeshadowingLedger,
+  normalizeBookAnalysisPacingBeats,
+} from "@ai-novel/shared/utils/bookAnalysisPacing";
 import { Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { BookAnalysisMode } from "../hooks/bookAnalysisWorkspace.types";
+import { BookAnalysisForeshadowingLedger, BookAnalysisPacingCurve } from "./BookAnalysisPacingAndLedgerPanel";
 
 interface SummaryRow {
   key: string;
   label: string;
   values: string[];
   timelineNodes: BookAnalysisTimelineNode[];
+  pacingBeats: BookAnalysisPacingBeat[];
+  foreshadowingItems: BookAnalysisForeshadowingItem[];
   evidence: BookAnalysisEvidenceItem[];
 }
 
@@ -54,17 +63,22 @@ function buildSummaryRows(section: BookAnalysisSection, evidenceItems?: BookAnal
 
   return Object.entries(structuredData)
     .map(([key, value]) => {
-      const isTimelineNodeArray = fieldSpecs.get(key) === "timelineNodeArray";
+      const fieldType = fieldSpecs.get(key);
+      const isTimelineNodeArray = fieldType === "timelineNodeArray";
+      const isPacingBeatArray = fieldType === "pacingBeatArray";
+      const isForeshadowingArray = fieldType === "foreshadowingArray";
       return {
         key,
         label: fieldLabel(key),
-        values: isTimelineNodeArray ? [] : normalizeStructuredValue(value),
+        values: isTimelineNodeArray || isPacingBeatArray || isForeshadowingArray ? [] : normalizeStructuredValue(value),
         timelineNodes: isTimelineNodeArray ? normalizeBookAnalysisTimelineNodes(value, 6) : [],
+        pacingBeats: isPacingBeatArray ? normalizeBookAnalysisPacingBeats(value) : [],
+        foreshadowingItems: isForeshadowingArray ? normalizeBookAnalysisForeshadowingLedger(value) : [],
         evidence: evidenceSource.filter((item) => item.fieldKey === key),
       };
     })
-    .filter((row) => row.values.length > 0 || row.timelineNodes.length > 0)
-    .slice(0, 8);
+    .filter((row) => row.values.length > 0 || row.timelineNodes.length > 0 || row.pacingBeats.length > 0 || row.foreshadowingItems.length > 0)
+    .slice(0, 12);
 }
 
 function formatEvidenceTooltip(evidence: BookAnalysisEvidenceItem[]): string {
@@ -154,7 +168,8 @@ export default function BookAnalysisStructuredSummary({
       ) : null}
       <div className="grid gap-x-8 gap-y-1 md:grid-cols-2">
         {rows.map((row) => {
-          const isHero = isHeroSummaryField(row.key) && row.values.length === 1;
+          const isVisualBlock = row.pacingBeats.length > 0 || row.foreshadowingItems.length > 0;
+          const isHero = (isHeroSummaryField(row.key) && row.values.length === 1) || isVisualBlock;
           const usePills = !isHero && shouldRenderAsCompactPills(row.key, row.values);
           return (
             <div
@@ -175,7 +190,11 @@ export default function BookAnalysisStructuredSummary({
                   <Badge variant="secondary">{uiI18n.t("thisChapter", {ns: "bookAnalysis"})}</Badge>
                 ) : null}
               </div>
-              {row.timelineNodes.length > 0 ? (
+              {row.pacingBeats.length > 0 ? (
+                <BookAnalysisPacingCurve beats={row.pacingBeats} />
+              ) : row.foreshadowingItems.length > 0 ? (
+                <BookAnalysisForeshadowingLedger items={row.foreshadowingItems} />
+              ) : row.timelineNodes.length > 0 ? (
                 <TimelineNodeList nodes={row.timelineNodes} />
               ) : isHero ? (
                 <p className="mt-1.5 text-sm leading-6 text-foreground">{row.values[0]}</p>

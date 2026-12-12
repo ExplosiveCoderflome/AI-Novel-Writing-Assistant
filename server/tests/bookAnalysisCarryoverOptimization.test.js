@@ -12,14 +12,21 @@ const {
   evaluateCarryoverCoverageWarning,
   formatBookAnalysisSourceCoverageForPrompt,
 } = require("../../shared/dist/utils/bookAnalysisCoverage.js");
+const {
+  normalizeBookAnalysisForeshadowingLedger,
+  normalizeBookAnalysisPacingBeats,
+} = require("../../shared/dist/utils/bookAnalysisPacing.js");
 const { prisma } = require("../dist/db/prisma.js");
 const { BookAnalysisCommandService } = require("../dist/services/bookAnalysis/application/BookAnalysisCommandService.js");
+const { BookAnalysisChapterMicroService } = require("../dist/services/bookAnalysis/application/BookAnalysisChapterMicroService.js");
 const {
   normalizeBookAnalysisStructuredDataWithWarnings,
   renderNotesForPrompt,
 } = require("../dist/services/bookAnalysis/shared/bookAnalysis.utils.js");
 const { CreativeCarryoverContractService } = require("../dist/services/novel/director/reference/CreativeCarryoverContractService.js");
+const { buildCandidateReferenceContext } = require("../dist/services/novel/director/reference/CandidateReferenceContext.js");
 const { NovelContinuationService } = require("../dist/services/novel/NovelContinuationService.js");
+const { novelReferenceService } = require("../dist/services/novel/NovelReferenceService.js");
 const promptRunner = require("../dist/prompting/core/promptRunner.js");
 const { buildAdaptationCarryover } = require("./fixtures/adaptationCarryover.cjs");
 const { stubDatabaseMethod } = require("./legacyDirector/databasePorts.js");
@@ -315,4 +322,188 @@ test("NovelContinuationService prioritizes endingCharacterStates, unresolvedThre
   assert.match(pack.humanBlock, /未完线索与伏笔: 北关地底密匣尚未开启/);
   assert.match(pack.humanBlock, /节点5封山闭关留书/);
   assert.doesNotMatch(pack.humanBlock, /节点1开篇入宗/, "ending summary takes tail timeline nodes rather than early head nodes");
+});
+
+test("pacingBeats and foreshadowingLedger normalize cleanly and unresolved clues flow into continuation", async (t) => {
+  const beats = normalizeBookAnalysisPacingBeats([
+    { segmentLabel: "第1-5章", tensionScore: 7, emotionTone: "开篇拉满", payoffType: "信息差反转", summary: "快速抛钩" },
+    { segmentLabel: "第6-10章", tensionScore: 2, emotionTone: "蓄力铺垫", summary: "展开支线" },
+  ]);
+  assert.equal(beats.length, 2);
+  assert.equal(beats[0].tensionScore, 5);
+  assert.equal(beats[0].payoffType, "信息差反转");
+
+  const ledger = normalizeBookAnalysisForeshadowingLedger([
+    { clue: "密信落款之谜", status: "unresolved", plantedAt: "第2章", note: "指向高层内鬼" },
+    { clue: "玉佩来历", status: "resolved", plantedAt: "第1章", resolvedAt: "第15章" },
+    "黑衣人真实身份",
+  ]);
+  assert.equal(ledger.length, 3);
+  assert.equal(ledger[0].status, "unresolved");
+  assert.equal(ledger[1].status, "resolved");
+  assert.equal(ledger[2].status, "unresolved");
+
+  const plot = normalizeBookAnalysisStructuredDataWithWarnings("plot_structure", {
+    pacingBeats: beats,
+    foreshadowingLedger: ledger,
+  });
+  assert.equal(plot.structuredData.pacingBeats.length, 2);
+  assert.equal(plot.structuredData.foreshadowingLedger.length, 3);
+
+  const rendered = renderNotesForPrompt([{
+    sourceLabel: "第1-3章",
+    summary: "开篇反杀",
+    plotPoints: ["遭遇试探"],
+    timelineEvents: [],
+    characters: [],
+    worldbuilding: [],
+    themes: [],
+    styleTechniques: [],
+    marketHighlights: [],
+    readerSignals: [],
+    weaknessSignals: [],
+    tensionScore: 4,
+    emotionTone: "悬念紧绷",
+    payoffType: "反手打脸",
+    foreshadowingPlanted: ["神秘铜钥"],
+    foreshadowingResolved: [],
+    evidence: [],
+  }], "plot_structure");
+  assert.match(rendered, /节奏与情绪：张力=4\/5；基调=悬念紧绷；爽点\/回报=反手打脸/);
+  assert.match(rendered, /埋设伏笔：神秘铜钥/);
+
+  stubDatabaseMethod(t, prisma.novel, "findUnique", async () => ({
+    id: "novel-ledger",
+    writingMode: "continuation",
+    sourceNovelId: null,
+    sourceKnowledgeDocumentId: "doc-1",
+    continuationBookAnalysisId: "analysis-ledger",
+    continuationBookAnalysisSections: JSON.stringify(["plot_structure"]),
+  }));
+  stubDatabaseMethod(t, prisma.bookAnalysis, "findFirst", async () => ({
+    id: "analysis-ledger",
+    title: "伏笔拆书",
+    document: { title: "前作" },
+    documentVersion: { versionNumber: 1 },
+    sections: [{
+      sectionKey: "plot_structure",
+      title: "剧情结构",
+      structuredDataJson: JSON.stringify({ foreshadowingLedger: ledger }),
+      aiContent: null,
+      editedContent: null,
+    }],
+  }));
+  const contPack = await new NovelContinuationService().buildChapterContextPack("novel-ledger");
+  assert.match(contPack.humanBlock, /密信落款之谜/);
+  assert.doesNotMatch(contPack.humanBlock, /玉佩来历/, "resolved foreshadowing is excluded from unfinished threads");
+});
+
+test("BookAnalysisChapterMicroService analyzes chapters, caches results, and respects batch limit", async (t) => {
+  const stored = new Map();
+  const chapterService = {
+    ensureChaptersForVersion: async () => ({
+      documentVersionId: "v-1",
+      splitter: "heading",
+      chapters: [
+        { id: "c1", chapterIndex: 0, title: "第一章 深夜来客", startOffset: 0, endOffset: 20, charCount: 20 },
+        { id: "c2", chapterIndex: 1, title: "第二章 纸条预言", startOffset: 20, endOffset: 40, charCount: 20 },
+      ],
+    }),
+  };
+  const service = new BookAnalysisChapterMicroService(chapterService);
+
+  stubDatabaseMethod(t, prisma.bookAnalysis, "findUnique", async () => ({
+    id: "analysis-micro",
+    documentId: "doc-1",
+    documentVersionId: "v-1",
+    status: "succeeded",
+    provider: "deepseek",
+    model: "deepseek-chat",
+    temperature: 0.3,
+    maxTokens: null,
+    budgetTokens: 200_000,
+    usedTokens: 0,
+    document: { id: "doc-1", title: "测试小说" },
+    documentVersion: { id: "v-1", content: "第一章正文内容测试文本一二三四五六七八九十第二章正文内容测试文本一二三四五六七八九十" },
+    sections: [],
+  }));
+  stubDatabaseMethod(t, prisma.bookAnalysisSourceCache, "findMany", async () => (
+    Array.from(stored.values()).map((notesJson) => ({ notesJson }))
+  ));
+  stubDatabaseMethod(t, prisma, "$transaction", async (fn) => fn({
+    bookAnalysisSourceCache: {
+      upsert: async ({ create }) => {
+        stored.set(create.sourceScopeKey, create.notesJson);
+        return create;
+      },
+    },
+    bookAnalysis: {
+      updateMany: async () => ({ count: 0 }),
+      update: async () => ({ budgetTokens: 200_000, usedTokens: 500 }),
+      findUnique: async () => ({ budgetTokens: 200_000, usedTokens: 500 }),
+    },
+  }));
+
+  let promptCalls = 0;
+  t.mock.method(promptRunner, "runStructuredPrompt", async () => {
+    promptCalls += 1;
+    return {
+      output: {
+        openingHook300: "开篇用异常顾客打破日常秩序",
+        conflictCycle: ["异象出现", "主角验证", "预言成真留钩"],
+        scenes: [{
+          sceneLabel: "场景1：深夜便利店",
+          goal: "守夜盘点",
+          conflict: "神秘顾客留下明日纸条",
+          turnOrPayoff: "纸条上写出主角秘密",
+          technique: "日常细节与反常事件并置",
+        }],
+        infoRevealCraft: ["通过收银台小票交代时间异常"],
+        dialogueAndSubtext: ["简短克制对白制造悬念"],
+        endingHookFormula: "章末纸条第一条立刻应验",
+        reusableTakeaways: ["先写可感知的日常秩序，再在前300字塞入一个可验证的反常点"],
+      },
+      meta: { tokenUsage: { promptTokens: 300, completionTokens: 200, totalTokens: 500 } },
+    };
+  });
+
+  await assert.rejects(
+    () => service.analyzeChapters("analysis-micro", { chapterIndices: [0, 1, 2, 3] }),
+    /最多精拆 3 个章节/,
+  );
+
+  const firstRun = await service.analyzeChapters("analysis-micro", { chapterIndices: [0] });
+  assert.equal(promptCalls, 1);
+  assert.equal(firstRun.length, 1);
+  assert.equal(firstRun[0].chapterIndex, 0);
+  assert.match(firstRun[0].openingHook300, /异常顾客/);
+
+  // Re-running without regenerate reuses cached result
+  const cachedRun = await service.analyzeChapters("analysis-micro", { chapterIndices: [0], regenerate: false });
+  assert.equal(promptCalls, 1);
+  assert.equal(cachedRun.length, 1);
+});
+
+test("CandidateReferenceContext isolates adaptation from worldbuilding/timeline and guides selling-point distillation", async (t) => {
+  const stages = [];
+  t.mock.method(novelReferenceService, "buildReferenceFromAnalysisId", async (_id, stage) => {
+    stages.push(stage);
+    return "## 商业化卖点\n- 读者爽点: 信息差反杀";
+  });
+
+  const adaptation = await buildCandidateReferenceContext({
+    writingMode: "original",
+    referenceBookAnalysisId: "analysis-1",
+    referenceClosenessMode: "same_genre_skeleton",
+  });
+  assert.deepEqual(stages, ["adaptation_candidate"]);
+  assert.match(adaptation.referenceAnalysisPrompt, /核心的 1 个卖点引擎/);
+  assert.match(adaptation.referenceAnalysisPrompt, /严禁机械换皮或拼盘缝合/);
+
+  const continuation = await buildCandidateReferenceContext({
+    writingMode: "continuation",
+    continuationBookAnalysisId: "analysis-1",
+  });
+  assert.deepEqual(stages, ["adaptation_candidate", "outline"]);
+  assert.match(continuation.referenceAnalysisPrompt, /续写来源约束/);
 });

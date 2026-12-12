@@ -26,6 +26,7 @@ import { AppError } from "../../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
 import { creativeCarryoverContractPrompt } from "../../../../prompting/prompts/novel/creativeCarryoverContract.prompts";
 import { normalizeBookAnalysisStructuredData } from "../../../bookAnalysis/shared/bookAnalysis.utils";
+import { BookAnalysisChapterMicroService } from "../../../bookAnalysis/application/BookAnalysisChapterMicroService";
 
 const SECTION_TITLE_BY_KEY = new Map(
   BOOK_ANALYSIS_SECTIONS.map((section) => [section.key, section.title] as const),
@@ -257,6 +258,7 @@ export class CreativeCarryoverContractService {
     mode: CreativeCarryoverMode;
     closenessMode?: CreativeCarryoverClosenessMode;
     bookAnalysisId: string;
+    userIdea?: string;
     provider?: LLMProvider | string;
     model?: string;
     temperature?: number;
@@ -287,6 +289,28 @@ export class CreativeCarryoverContractService {
       .map((section) => formatSectionForPrompt(section))
       .join("\n\n");
 
+    let openingMicroSummary = "";
+    if (input.mode === "adaptation") {
+      try {
+        const microList = await new BookAnalysisChapterMicroService().list(materials.analysis.id);
+        const openingMicros = microList.filter((item) => item.chapterIndex <= 2).slice(0, 3);
+        if (openingMicros.length > 0) {
+          openingMicroSummary = openingMicros
+            .map((item) => [
+              `第 ${item.chapterIndex + 1} 章（${item.chapterTitle}）：`,
+              `- 前300字切入：${clipText(item.openingHook300, 180)}`,
+              `- 章末留钩：${clipText(item.endingHookFormula, 160)}`,
+              item.reusableTakeaways.length > 0
+                ? `- 可迁移招式：${item.reusableTakeaways.slice(0, 3).join("；")}`
+                : "",
+            ].filter(Boolean).join("\n"))
+            .join("\n\n");
+        }
+      } catch {
+        openingMicroSummary = "";
+      }
+    }
+
     const result = await runStructuredPrompt({
       asset: creativeCarryoverContractPrompt,
       promptInput: {
@@ -296,6 +320,8 @@ export class CreativeCarryoverContractService {
         documentTitle: materials.analysis.documentTitle,
         documentVersionNumber: materials.analysis.documentVersionNumber,
         sourceCoverageText: formatBookAnalysisSourceCoverageForPrompt(materials.sourceCoverage),
+        userIdea: input.userIdea?.trim() || undefined,
+        openingMicroSummary: openingMicroSummary || undefined,
         sectionSummaries,
       },
       options: {

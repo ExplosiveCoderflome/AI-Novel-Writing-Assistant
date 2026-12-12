@@ -31,6 +31,7 @@ export async function generateCreativeCarryoverContract(input: {
   mode: CreativeCarryoverMode;
   closenessMode?: CreativeCarryoverClosenessMode;
   bookAnalysisId: string;
+  userIdea?: string;
   provider?: LLMProvider | string;
   model?: string;
   temperature?: number;

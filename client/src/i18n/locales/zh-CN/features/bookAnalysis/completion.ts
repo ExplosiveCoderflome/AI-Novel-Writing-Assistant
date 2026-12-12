@@ -93,6 +93,8 @@ export default {
     "structureHighlights": "结构亮点",
     "reusablePatterns": "可复用套路",
     "unresolvedThreads": "未完线索与伏笔",
+    "pacingBeats": "节奏情绪曲线",
+    "foreshadowingLedger": "伏笔账本",
     "timeNodes": "关键时间节点",
     "eventOrder": "事件先后关系",
     "phaseDivisions": "主线阶段划分",

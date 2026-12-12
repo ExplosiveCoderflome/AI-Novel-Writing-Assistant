@@ -1,6 +1,6 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { BookOpen, Users } from "lucide-react";
+import { BookOpen, Microscope, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { BookAnalysisActiveView } from "../hooks/useBookAnalysisActiveView";
@@ -25,6 +25,10 @@ export default function BookAnalysisWorkbenchViewTabs(props: BookAnalysisWorkben
         <TabsTrigger value="sections" className="gap-1.5 rounded-none border-b-2 border-transparent bg-transparent px-1 pb-3 pt-2 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
           <BookOpen className="h-3.5 w-3.5" />
           <span>{uiI18n.t("sectionAnalysis", {ns: "bookAnalysis"})}</span>
+        </TabsTrigger>
+        <TabsTrigger value="chapters" className="gap-1.5 rounded-none border-b-2 border-transparent bg-transparent px-1 pb-3 pt-2 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
+          <Microscope className="h-3.5 w-3.5" />
+          <span>{uiI18n.t("chapterMicroAnalysis", {ns: "bookAnalysis"})}</span>
         </TabsTrigger>
         <TabsTrigger value="characters" className="gap-1.5 rounded-none border-b-2 border-transparent bg-transparent px-1 pb-3 pt-2 shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none">
           <Users className="h-3.5 w-3.5" />

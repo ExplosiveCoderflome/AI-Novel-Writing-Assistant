@@ -1,10 +1,21 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import type { PromptAsset } from "../../core/promptTypes";
-import { bookAnalysisChapterSplitOutputSchema } from "../../../services/bookAnalysis/shared/bookAnalysisSchemas";
+import {
+  bookAnalysisChapterMicroOutputSchema,
+  bookAnalysisChapterSplitOutputSchema,
+} from "../../../services/bookAnalysis/shared/bookAnalysisSchemas";
 
 export interface BookAnalysisChapterSplitPromptInput {
   content: string;
+}
+
+export interface BookAnalysisChapterMicroPromptInput {
+  bookTitle: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  chapterContent: string;
+  overviewContextText?: string;
 }
 
 export const bookAnalysisChapterSplitPrompt: PromptAsset<
@@ -39,6 +50,55 @@ export const bookAnalysisChapterSplitPrompt: PromptAsset<
     new HumanMessage([
       "原文：",
       input.content,
+    ].join("\n")),
+  ],
+};
+
+export const bookAnalysisChapterMicroPrompt: PromptAsset<
+  BookAnalysisChapterMicroPromptInput,
+  z.infer<typeof bookAnalysisChapterMicroOutputSchema>
+> = {
+  id: "bookAnalysis.chapter.micro",
+  version: "v1",
+  taskType: "planner",
+  mode: "structured",
+  language: "zh",
+  contextPolicy: {
+    maxTokensBudget: 0,
+  },
+  semanticRetryPolicy: {
+    maxAttempts: 1,
+  },
+  outputSchema: bookAnalysisChapterMicroOutputSchema,
+  render: (input) => [
+    new SystemMessage([
+      "你是中文网文单章微距拆书教练，服务对象是想把好书技法直接用到自己落笔写作中的新手作者。",
+      "你的任务不是写抽象书评，而是把给定单章正文逐场拆成“可以直接模仿落笔的实操招式”。",
+      "",
+      "只输出严格 JSON，不要 Markdown、解释或额外文本。结构固定为：",
+      "{",
+      '  "openingHook300": "前300字如何切入、立人物/立处境并抛钩子",',
+      '  "conflictCycle": ["压迫/问题 -> 试探/应对 -> 反转/回报 -> 留钩"],',
+      '  "scenes": [{ "sceneLabel": "场景1：...", "goal": "...", "conflict": "...", "turnOrPayoff": "...", "technique": "..." }],',
+      '  "infoRevealCraft": ["设定或背景是如何藏在动作/对话里自然透出的"],',
+      '  "dialogueAndSubtext": ["对白推进冲突或制造人物反差的具体手法"],',
+      '  "endingHookFormula": "章末最后几段怎么断章留钩、驱动读者点下一章",',
+      '  "reusableTakeaways": ["新手写同类章节可直接套用的具体招式（不照搬原书人物与世界设定）"]',
+      "}",
+      "",
+      "硬规则：",
+      "1. 所有分析必须严格立足本章原文，禁止臆造本章没有发生的情节。",
+      "2. 拒绝“节奏紧凑”“张力十足”“人物生动”这类空话，必须写出具体怎么做的（先写什么、再写什么、用什么反差或动作呈现）。",
+      "3. scenes 按本章实际推进顺序拆出 2-6 个场景；每个字段简洁可执行（控制在 25-120 字）。",
+      "4. reusableTakeaways 必须剥离原书专名和具体设定，写成可迁移到任何新书的落笔招式。",
+    ].join("\n")),
+    new HumanMessage([
+      `作品：${input.bookTitle}`,
+      `目标章节：第 ${input.chapterIndex + 1} 章 · ${input.chapterTitle}`,
+      ...(input.overviewContextText?.trim() ? ["", input.overviewContextText.trim()] : []),
+      "",
+      "本章原文：",
+      input.chapterContent,
     ].join("\n")),
   ],
 };

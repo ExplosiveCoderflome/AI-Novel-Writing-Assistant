@@ -93,6 +93,8 @@ export default {
     "structureHighlights": "Structural strengths",
     "reusablePatterns": "Reusable patterns",
     "unresolvedThreads": "Unresolved threads",
+    "pacingBeats": "Pacing & tension curve",
+    "foreshadowingLedger": "Foreshadowing ledger",
     "timeNodes": "Key moments",
     "eventOrder": "Sequence of events",
     "phaseDivisions": "Main plot phases",
