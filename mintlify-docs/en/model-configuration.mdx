@@ -322,6 +322,24 @@ Quick setup makes one model handle all core tasks. To have different tasks use d
   />
 </Frame>
 
+### Provider Default Output Limit
+
+The top of **Model Routing Management** has a global switch, **Use provider’s default output limit**. It is off by default.
+
+When it is on, generation requests over the OpenAI-compatible protocol no longer send a per-request output limit, and the provider decides how much can be output based on the model and endpoint. The provider's default may be lower than the allowance the workbench would otherwise assign.
+
+These requests are not affected by the switch and still use an explicit limit:
+
+- Routes whose request protocol is Anthropic.
+- Connection checks and compatibility probes.
+- Tasks that reserve tokens, such as chapter writing tasks with a locked budget.
+
+While the switch is on, the output limits you entered in routes and model compatibility are kept but not used. Turn it off to return to the usual [order of precedence](#how-output-limits-take-effect). In the call details, the output budget source for these requests shows as **Provider default limit**.
+
+<Warning>
+  If body text or structured results are often truncated after you turn this on, the provider's default limit is too low. Turn the switch off and raise the route's **Max Output Length** as needed, or switch to another model.
+</Warning>
+
 ### Route Detection
 
 The top of the page shows the detection result (how many routes in total, how many healthy, how many failing) and when detection ran. **Re-detect** tests plain text and structured output for every route.
@@ -366,7 +384,7 @@ When you do not want to set each task one by one, use the **Quick Apply Model** 
 | Provider | Any added provider, including custom providers |
 | Model | Select from the list, or type it manually |
 | Temperature | 0 to 2, default 0.7. Higher is more divergent; 0.3 to 0.7 is recommended for structural planning |
-| Max Output Length | The token limit for a single output of this task. When left blank, it is auto-assigned, usually starting from 16,384; book-level plans and volume breakdowns adjust based on task scale; when filled, your setting takes precedence |
+| Max Output Length | The token limit for a single output of this task. When left blank, it is auto-assigned, usually starting from 16,384; book-level plans and volume breakdowns adjust based on task scale; when filled, your setting takes precedence. While [Provider Default Output Limit](#provider-default-output-limit) is on, OpenAI-compatible routes do not use this value |
 | Request Protocol | Auto / OpenAI-compatible / Anthropic. With Anthropic, the structured format is fixed to prompt-constrained JSON |
 | Structured Format | Auto / `json_schema` / `json_object` / Tool Calling / `prompt_json`. Usually keep Auto; set it manually only when a model is consistently incompatible with a method |
 
@@ -395,7 +413,9 @@ How many tokens a request can output is decided in this order:
 2. **Model Routing → Max Output Length**: the route setting for the task.
 3. When neither is set, the system auto-assigns, usually starting from 16,384 tokens.
 
-When long chapters or structured results get truncated, first check whether these two values are too small.
+When [Provider Default Output Limit](#provider-default-output-limit) is on, generation requests over the OpenAI-compatible protocol skip this order and the provider decides the limit.
+
+When long chapters or structured results get truncated, first check whether these two values are too small, or whether the provider default output limit is on.
 
 <Note>
   A model's single maximum output and Auto Director's single-chapter usage limit are two different things. For the single-chapter limit, see [AI Usage](/en/features/token-usage).

@@ -82,18 +82,18 @@ keywords:
 
 export const EN_RELEASES = [
   {
-    v: "v0.9.0",
-    d: "2026-12-05",
+    v: "v0.9.3",
+    d: "2026-12-12",
     items: [
-      { t: "About half the tokens per chapter", d: "The default pipeline uses roughly half the tokens per chapter, plus a new Fast Draft (token-saving) preset.", h: "/en/features/token-usage" },
-      { t: "World map rebuilt as a strategic map", d: "Faction territories, linked maps, and AI that fills in missing locations and routes. The character graph adds name search.", h: "/en/changelog" },
-      { t: "Online Demo space", d: "One complete sample novel in English and one in Chinese. Read, browse the setting, and export without an API key.", h: "https://demo.biznovelstudio.com" },
-      { t: "English starter assets and model proxy", d: "Native English starter assets. The desktop app can send model calls through an HTTP, HTTPS, or SOCKS5 proxy.", h: "/en/model-configuration" },
+      { t: "Breakdown goal presets", d: "New For adaptation and For continuation presets pick the sections you need. Missing sections can be filled in right from the book-opening dialog.", h: "/en/features/book-analysis#choosing-a-breakdown-type" },
+      { t: "Key-chapter breakdown", d: "Pick 1 to 3 key chapters to break down the opening 300 words, conflict rounds, dialogue subtext, and chapter-ending hooks.", h: "/en/features/book-analysis#key-chapter-breakdown" },
+      { t: "Pacing curve and foreshadowing ledger", d: "Plot Structure adds a pacing curve and a foreshadowing ledger. Unresolved threads flow into continuation context.", h: "/en/features/book-analysis#pacing-curve-and-foreshadowing-ledger" },
+      { t: "Smoother launch, macOS package fix", d: "Web and desktop share one startup screen, the desktop app remembers its window, and macOS installs no longer report the app as damaged.", h: "/en/installation" },
     ],
   },
-  { v: "v0.8.14", d: "2026-12-03", s: "Rename a character across the whole book: review old names, replace by chapter, and roll back." },
-  { v: "v0.8.13", d: "2026-11-27", s: "Edit text directly on the reading page, lock finalized text, and save selected passages to a per-book counterexample list." },
-  { v: "v0.8.12", d: "2026-11-22", s: "Story constellation for starting books, staged review in Director V2, and the full-book final check." },
+  { v: "v0.9.2", d: "2026-12-12", s: "Auto and manual chapter writing share the mainline prose pipeline, and edits you make during generation are kept. The demo space supports an optional built-in free trial model pool." },
+  { v: "v0.9.1", d: "2026-12-09", s: "A Use provider’s default output limit switch in model routing, and reference carryover plans that run through volumes, chapter outlines, and prose." },
+  { v: "v0.9.0", d: "2026-12-05", s: "About half the tokens per chapter, a rebuilt world map, the online Demo, and model proxy support." },
 ];
 
 export const EmStyle = () => (
@@ -374,7 +374,7 @@ export const EnMatrix = ({ theme }) => {
       { t: "Prompt Management", d: "Review and maintain task prompts with version rollback", h: "/en/features/prompt-management" },
     ] },
     { g: "Research and support", items: [
-      { t: "Book Breakdown Workbench", d: "Turn reference works into structured, evidence-backed notes", h: "/en/features/book-analysis" },
+      { t: "Book Breakdown Workbench", d: "Turn reference works into structured, evidence-backed notes, down to key chapters", h: "/en/features/book-analysis", n: true },
       { t: "Trending Genre Radar", d: "Checkable market signals from public rankings", h: "/en/features/market-radar" },
       { t: "Knowledge Base and RAG", d: "Long-term notes recalled automatically while planning and writing", h: "/en/features/knowledge-base" },
       { t: "Creative Hub", d: "One place to check status and diagnose problems", h: "/en/features/creative-hub" },
