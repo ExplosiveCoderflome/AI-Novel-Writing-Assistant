@@ -1,6 +1,7 @@
 import { Children, isValidElement, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
+import "highlight.js/styles/github.css";
 import { cn } from "@/lib/utils";
 import {
   buildMarkdownHeadingId,

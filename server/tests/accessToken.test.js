@@ -73,7 +73,15 @@ test("application entry protects routes even when a router has no auth middlewar
   for (const path of ["/api/novels", "/api/director-next/unknown", "/api/settings/api-keys", "/api/access/session"]) {
     assert.equal((await fetch(base + path)).status, 401, path);
   }
-  assert.equal((await fetch(base + "/api/health")).status, 200);
+  const healthDenied = await fetch(base + "/api/health");
+  assert.equal(healthDenied.status, 200);
+  assert.equal((await healthDenied.json()).data.accessAuthorized, false);
+
+  const healthAuthorized = await fetch(base + "/api/health", {
+    headers: { Authorization: "Bearer test-secret" },
+  });
+  assert.equal(healthAuthorized.status, 200);
+  assert.equal((await healthAuthorized.json()).data.accessAuthorized, true);
 });
 
 test("callbacks still reject invalid channel credentials using their own validator", async t => {

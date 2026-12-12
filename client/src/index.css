@@ -396,6 +396,18 @@ body {
   }
 }
 
+@keyframes app-launch-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  55% {
+    transform: translateX(135%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
 .app-page-enter {
   animation: app-page-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
@@ -435,13 +447,18 @@ body {
   animation: app-shimmer 1.6s ease-in-out infinite;
 }
 
+.app-launch-bar {
+  animation: app-launch-slide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .app-page-enter,
   .app-dialog-overlay,
   .app-dialog-content,
   .app-popover-content,
   .app-tab-content,
-  .app-shimmer {
+  .app-shimmer,
+  .app-launch-bar {
     animation: none !important;
   }
 }

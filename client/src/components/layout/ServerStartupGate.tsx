@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { LoaderCircle, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { API_BASE_URL, APP_RUNTIME } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/i18n";
 import LanguageSelect from "@/components/i18n/LanguageSelect";
+import AppLaunchScreen from "./AppLaunchScreen";
 
 interface ServerStartupGateProps {
   children: ReactNode;
@@ -39,26 +40,17 @@ function ServerStartupScreen(props: {
   const waiting = status === "waiting";
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-6">
-      <div className="w-full max-w-md text-center">
-        <div className="mx-auto flex size-12 items-center justify-center rounded-full border bg-muted/40">
-          <LoaderCircle className="size-5 animate-spin text-primary" aria-hidden="true" />
-        </div>
-        <h1 className="mt-5 text-xl font-semibold text-foreground">{t("connecting")}</h1>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          {t("connectingDescription")}
-        </p>
-        {waiting ? (
-          <div className="mt-6">
-            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-              <RefreshCw className="mr-2 size-4" aria-hidden="true" />
-              {t("common:recheck")}
-            </Button>
-          </div>
-        ) : null}
-        <div className="mt-5 flex justify-center"><LanguageSelect compact /></div>
-      </div>
-    </div>
+    <AppLaunchScreen
+      title={t("connecting")}
+      description={t("connectingDescription")}
+      topRight={waiting ? <LanguageSelect compact /> : undefined}
+      footer={waiting ? (
+        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+          <RefreshCw className="mr-2 size-4" aria-hidden="true" />
+          {t("common:recheck")}
+        </Button>
+      ) : undefined}
+    />
   );
 }
 

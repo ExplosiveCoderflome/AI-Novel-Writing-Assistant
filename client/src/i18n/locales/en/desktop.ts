@@ -36,4 +36,6 @@ export default {
   openLogs: "Open log folder",
   copyLogPath: "Copy log path",
   restart: "Restart application",
+  slowStartupNotice: "First launch or local data upgrades can take a few extra seconds. Please keep this window open.",
+  showDiagnostics: "View startup details and diagnostics",
 } as const;

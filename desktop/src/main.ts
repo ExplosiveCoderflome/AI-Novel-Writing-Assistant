@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 ExplosiveCoderflome and contributors
 // Additional terms under AGPL-3.0 section 7 apply. See NOTICE.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, screen, shell } from "electron";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -34,14 +34,43 @@ import {
 import { initializeDesktopUpdater, type DesktopUpdaterController } from "./runtime/updater";
 import { createDesktopLogBundle } from "./runtime/logBundle";
 import { createOnboardingTipStore } from "./runtime/preferences/onboardingTips";
+import {
+  createWindowStateStore,
+  MIN_WINDOW_HEIGHT,
+  MIN_WINDOW_WIDTH,
+} from "./runtime/preferences/windowState";
 import { createDesktopLocalePreference } from "./runtime/locale";
 
 const APP_USER_MODEL_ID = "com.ai-novel.desktop";
-const MAIN_WINDOW_BACKGROUND = "#08101f";
+const LIGHT_WINDOW_BACKGROUND = "#ffffff";
+const DARK_WINDOW_BACKGROUND = "#0f172a";
 const BOOTSTRAP_CHANNEL = "desktop:bootstrap-state-changed";
 const UPDATER_CHANNEL = "desktop:updater-state-changed";
 const desktopLocale = createDesktopLocalePreference(resolveDesktopAppDataDir());
 const nativeText = desktopLocale.text;
+const windowStateStore = createWindowStateStore(
+  path.join(resolveDesktopAppDataDir(), "preferences", "window-state.json"),
+);
+
+function isDarkSystemAppearance(): boolean {
+  try {
+    return Boolean(nativeTheme?.shouldUseDarkColors);
+  } catch {
+    return false;
+  }
+}
+
+function resolveWindowBackgroundColor(): string {
+  return isDarkSystemAppearance() ? DARK_WINDOW_BACKGROUND : LIGHT_WINDOW_BACKGROUND;
+}
+
+function readActiveDisplayWorkAreas() {
+  try {
+    return screen?.getAllDisplays?.().map((display) => display.workArea) ?? [];
+  } catch {
+    return [];
+  }
+}
 
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
@@ -51,6 +80,7 @@ let rendererReady = false;
 let appShellReady = false;
 let serverHealthy = false;
 let mainWindowShown = false;
+let mainWindowRestoreMaximized = false;
 let bootstrapFailed = false;
 let initialUpdateCheckScheduled = false;
 
@@ -148,7 +178,29 @@ function updateBootstrapProgress(): void {
     detail: nativeText("workspaceReadyDetail"),
     canRetry: false,
   }));
-  maybeScheduleUpdateCheck();
+  maybeScheduleUpdateCheck(4_000);
+}
+
+function persistMainWindowState(target: BrowserWindow | null): void {
+  if (!target || target.isDestroyed()) {
+    return;
+  }
+  const bounds = typeof target.getNormalBounds === "function"
+    ? target.getNormalBounds()
+    : typeof target.getBounds === "function"
+      ? target.getBounds()
+      : null;
+  if (!bounds) {
+    return;
+  }
+  const isMaximized = typeof target.isMaximized === "function" ? target.isMaximized() : false;
+  windowStateStore.write({
+    width: bounds.width,
+    height: bounds.height,
+    x: bounds.x,
+    y: bounds.y,
+    isMaximized,
+  });
 }
 
 function showMainWindowIfReady(): void {
@@ -156,6 +208,9 @@ function showMainWindowIfReady(): void {
     return;
   }
 
+  if (mainWindowRestoreMaximized && typeof mainWindow.maximize === "function") {
+    mainWindow.maximize();
+  }
   mainWindow.show();
   mainWindow.focus();
   mainWindowShown = true;
@@ -180,15 +235,19 @@ function createMainWindow(port: number): BrowserWindow {
   runtimeConfig.uiLocale = desktopLocale.get();
   process.env.AI_NOVEL_DESKTOP_RUNTIME = JSON.stringify(runtimeConfig);
   const windowIcon = resolveDesktopWindowIcon();
+  const savedWindowState = windowStateStore.read(readActiveDisplayWorkAreas());
+  mainWindowRestoreMaximized = savedWindowState.isMaximized;
 
   const window = new BrowserWindow({
-    width: 1440,
-    height: 960,
-    minWidth: 1100,
-    minHeight: 720,
+    width: savedWindowState.width,
+    height: savedWindowState.height,
+    ...(typeof savedWindowState.x === "number" ? { x: savedWindowState.x } : {}),
+    ...(typeof savedWindowState.y === "number" ? { y: savedWindowState.y } : {}),
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: MAIN_WINDOW_BACKGROUND,
+    backgroundColor: resolveWindowBackgroundColor(),
     icon: windowIcon,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -196,6 +255,12 @@ function createMainWindow(port: number): BrowserWindow {
       nodeIntegration: false,
     },
   });
+
+  window.on("resize", () => persistMainWindowState(window));
+  window.on("move", () => persistMainWindowState(window));
+  window.on("maximize", () => persistMainWindowState(window));
+  window.on("unmaximize", () => persistMainWindowState(window));
+  window.on("close", () => persistMainWindowState(window));
 
   if (runtimeConfig.accessToken) {
     window.webContents.session.webRequest.onBeforeSendHeaders({ urls: [`${runtimeConfig.apiBaseUrl}/*`] }, (details, callback) => {
@@ -219,9 +284,9 @@ function createMainWindow(port: number): BrowserWindow {
   return window;
 }
 
-function createSplashHtml(): string {
+function createSplashHtml(isDark: boolean): string {
   const brandMark = `
-    <svg width="96" height="96" viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <svg width="56" height="56" viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <defs>
         <linearGradient id="desktopBrandGradient" x1="14" y1="12" x2="82" y2="84" gradientUnits="userSpaceOnUse">
           <stop stop-color="#1A5F7A" />
@@ -239,6 +304,13 @@ function createSplashHtml(): string {
     </svg>
   `;
 
+  const bg = isDark ? DARK_WINDOW_BACKGROUND : LIGHT_WINDOW_BACKGROUND;
+  const fg = isDark ? "#f8fafc" : "#0f172a";
+  const muted = isDark ? "#94a3b8" : "#64748b";
+  const track = isDark ? "rgba(248, 250, 252, 0.14)" : "rgba(15, 23, 42, 0.1)";
+  const bar = isDark ? "#f8fafc" : "#0f172a";
+  const border = isDark ? "rgba(148, 163, 184, 0.16)" : "rgba(15, 23, 42, 0.08)";
+
   return `<!DOCTYPE html>
   <html lang="${desktopLocale.get()}">
     <head>
@@ -250,8 +322,8 @@ function createSplashHtml(): string {
       <title>${nativeText("appTitle")}</title>
       <style>
         :root {
-          color-scheme: dark;
-          font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+          color-scheme: ${isDark ? "dark" : "light"};
+          font-family: "IBM Plex Sans", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
         }
 
         body {
@@ -259,61 +331,64 @@ function createSplashHtml(): string {
           min-height: 100vh;
           display: grid;
           place-items: center;
-          background:
-            radial-gradient(circle at top left, rgba(59, 130, 246, 0.18), transparent 42%),
-            radial-gradient(circle at bottom right, rgba(245, 158, 11, 0.15), transparent 38%),
-            linear-gradient(145deg, #08101f 0%, #122033 55%, #101d2e 100%);
-          color: #f8fafc;
+          background: ${bg};
+          color: ${fg};
+          border: 1px solid ${border};
+          box-sizing: border-box;
         }
 
         .panel {
           width: 100%;
-          max-width: 420px;
-          padding: 28px 32px;
-          border-radius: 28px;
-          background: rgba(7, 12, 24, 0.72);
-          border: 1px solid rgba(148, 163, 184, 0.16);
-          box-shadow: 0 20px 80px rgba(2, 6, 23, 0.45);
+          max-width: 340px;
+          padding: 24px;
           text-align: center;
         }
 
         .title {
           margin: 18px 0 8px;
-          font-size: 24px;
-          font-weight: 700;
-          letter-spacing: 0.01em;
+          font-size: 18px;
+          font-weight: 600;
+          letter-spacing: -0.01em;
         }
 
         .subtitle {
           margin: 0;
-          color: rgba(226, 232, 240, 0.82);
-          font-size: 14px;
+          color: ${muted};
+          font-size: 13px;
           line-height: 1.6;
         }
 
         .meter {
-          margin-top: 24px;
-          height: 8px;
-          width: 100%;
+          margin: 22px auto 0;
+          height: 3px;
+          width: 180px;
           border-radius: 999px;
-          background: rgba(148, 163, 184, 0.18);
+          background: ${track};
           overflow: hidden;
         }
 
         .meter > span {
           display: block;
-          width: 44%;
+          width: 42%;
           height: 100%;
           border-radius: inherit;
-          background: linear-gradient(90deg, #76e5ff 0%, #f6b24c 100%);
-          animation: travel 1.4s ease-in-out infinite;
+          background: ${bar};
+          animation: travel 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
           transform-origin: left center;
         }
 
         @keyframes travel {
-          0% { transform: translateX(-85%); }
-          50% { transform: translateX(120%); }
-          100% { transform: translateX(230%); }
+          0% { transform: translateX(-100%); }
+          55% { transform: translateX(135%); }
+          100% { transform: translateX(260%); }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .meter > span {
+            animation: none;
+            width: 45%;
+            transform: translateX(60%);
+          }
         }
       </style>
     </head>
@@ -330,9 +405,10 @@ function createSplashHtml(): string {
 
 function createSplashWindow(): BrowserWindow {
   const windowIcon = resolveDesktopWindowIcon();
+  const isDark = isDarkSystemAppearance();
   const window = new BrowserWindow({
-    width: 500,
-    height: 360,
+    width: 420,
+    height: 280,
     show: true,
     resizable: false,
     minimizable: false,
@@ -341,11 +417,11 @@ function createSplashWindow(): BrowserWindow {
     frame: false,
     alwaysOnTop: true,
     title: "Biz Novel Studio",
-    backgroundColor: MAIN_WINDOW_BACKGROUND,
+    backgroundColor: resolveWindowBackgroundColor(),
     icon: windowIcon,
   });
 
-  const splashUrl = `data:text/html;charset=UTF-8,${encodeURIComponent(createSplashHtml())}`;
+  const splashUrl = `data:text/html;charset=UTF-8,${encodeURIComponent(createSplashHtml(isDark))}`;
   void window.loadURL(splashUrl);
   return window;
 }
@@ -371,7 +447,6 @@ async function bootstrapDesktopApp(): Promise<void> {
     canRetry: false,
   }));
   initializeDesktopUpdaterController();
-  maybeScheduleUpdateCheck(1_000);
 
   const pendingImportPath = extractPendingDatabaseImportPath(process.argv);
   if (pendingImportPath) {
