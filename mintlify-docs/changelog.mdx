@@ -12,6 +12,15 @@ keywords:
 
 以下汇总近期桌面版本的用户可见更新。如需查看完整历史，可前往源仓库的 [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) 或 GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) 页面。
 
+<Update label="2026-12-12" description="v0.9.2">
+
+- 公开体验空间支持可选内置免费体验模型池（兼容 ModelScope 魔搭等 OpenAI 兼容服务商），支持多源优先级切换、按北京时间自然日分级配额、可选 Turnstile 验证与管理面板实时开关，自备 API Key 表单新增 ModelScope 预设与隐私承诺说明。
+- 长篇自动写作与手动写章、修章统一使用主线正文流程，保留截断续写、省用量预设、仿写专名与时间线合并抽取，并在写入正文前校验章节版本，避免生成期间覆盖并发编辑的正文。
+- 自动批次中断恢复时可复用同章已完成的初稿与首次验收结果，减少重复调用；生成或修文期间作者改过正文时，系统保留作者最新内容并让章节回到待审校，不再一直停留在生成中。
+- 公开体验空间按真实上游地址正确识别并关闭混合思考模型，取消内置通道单次输出截断限制，导演开书失败页的恢复按钮调整为体验空间可用的重试与切换模型入口；同时修复局部补丁修文的消息角色顺序问题及英文短篇（1500～2999 词）规划字数校验下限冲突。
+
+</Update>
+
 <Update label="2026-12-09" description="v0.9.1">
 
 - 「模型路由管理」新增全局「使用服务商默认上限」开关，支持由服务商决定单次输出长度，并在调用明细中展示上限来源。

@@ -12,6 +12,15 @@ keywords:
 
 Below is a summary of recent desktop release updates. For the full history, visit the source repository's [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) or the GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) page.
 
+<Update label="2026-12-12" description="v0.9.2">
+
+- Added an optional built-in free trial model pool for the public demo space, compatible with OpenAI-compatible providers such as ModelScope, with priority-based multi-source failover, Beijing-time daily tiered quotas, optional Turnstile verification, and a live admin toggle; the bring-your-own-key form gained a ModelScope preset and a privacy notice.
+- Unified long-form auto writing, manual chapter writing, and chapter revision onto the mainline prose pipeline, keeping truncation continuation, token-saving presets, reference proper-noun handling, and merged timeline extraction, with chapter-version checks before writing prose so concurrent edits are never overwritten.
+- Interrupted auto batches can now reuse a chapter's finished draft and first acceptance result to avoid duplicate model calls; if the author edits prose during generation or revision, the latest author content is preserved and the chapter returns to pending review instead of staying stuck in generating.
+- The public demo space now correctly detects the real upstream and disables hybrid thinking models, removes the built-in channel's per-call output truncation limit, and offers working retry / switch-model recovery actions on the director opening failure page; also fixed the message-role ordering issue in local patch revisions and aligned short-story plan word-count validation for 1,500–2,999-word English short stories.
+
+</Update>
+
 <Update label="2026-12-09" description="v0.9.1">
 
 - Added a global "Use Provider Default Limit" toggle in Model Route Management so supported requests can use the provider's output-length limit, with the limit source shown in usage logs.
