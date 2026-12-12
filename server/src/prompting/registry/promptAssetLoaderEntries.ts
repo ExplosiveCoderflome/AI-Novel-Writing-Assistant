@@ -123,6 +123,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/bookAnalysis/bookAnalysisChapter.prompts").bookAnalysisChapterSplitPrompt as UnknownPromptAsset,
   },
   {
+    key: "bookAnalysis.chapter.micro@v1",
+    load: () => require("../prompts/bookAnalysis/bookAnalysisChapter.prompts").bookAnalysisChapterMicroPrompt as UnknownPromptAsset,
+  },
+  {
     key: "bookAnalysis.character.identify@v1",
     load: () => require("../prompts/bookAnalysis/bookAnalysisCharacter.prompts").bookAnalysisCharacterIdentifyPrompt as UnknownPromptAsset,
   },

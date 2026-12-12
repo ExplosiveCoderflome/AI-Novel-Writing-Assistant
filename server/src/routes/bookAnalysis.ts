@@ -92,6 +92,17 @@ const sectionRegenerateSchema = z.object({
   focusInstruction: z.string().nullable().optional(),
 });
 
+const sectionSupplementSchema = z.object({
+  sectionKeys: z.array(sectionKeySchema).min(1),
+});
+
+const chapterMicroCreateSchema = z.object({
+  chapterIndices: z.array(z.number().int().min(0)).min(1).max(3),
+  regenerate: z.boolean().optional().default(false),
+  provider: providerSchema.optional(),
+  model: z.string().trim().optional(),
+});
+
 const sectionOptimizePreviewSchema = z.object({
   currentDraft: z.string(),
   instruction: z.string().trim().min(1),
@@ -232,6 +243,62 @@ router.post(
         success: true,
         data,
         message: "Book analysis published to novel knowledge.",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
+  "/:id/chapter-micro",
+  validate({ params: analysisParamsSchema }),
+  async (req, res, next) => {
+    try {
+      const { id } = req.params as z.infer<typeof analysisParamsSchema>;
+      const data = await bookAnalysisService.listChapterMicroAnalyses(id);
+      res.status(200).json({
+        success: true,
+        data,
+        message: "Book analysis chapter micro analyses loaded.",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/:id/chapter-micro",
+  validate({ params: analysisParamsSchema, body: chapterMicroCreateSchema }),
+  async (req, res, next) => {
+    try {
+      const { id } = req.params as z.infer<typeof analysisParamsSchema>;
+      const body = req.body as z.infer<typeof chapterMicroCreateSchema>;
+      const data = await bookAnalysisService.analyzeChapterMicro(id, body);
+      res.status(200).json({
+        success: true,
+        data,
+        message: "Book analysis chapter micro analyses generated.",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  "/:id/sections/supplement",
+  validate({ params: analysisParamsSchema, body: sectionSupplementSchema }),
+  async (req, res, next) => {
+    try {
+      const { id } = req.params as z.infer<typeof analysisParamsSchema>;
+      const body = req.body as z.infer<typeof sectionSupplementSchema>;
+      const data = await bookAnalysisService.supplementSections(id, body.sectionKeys);
+      res.status(202).json({
+        success: true,
+        data,
+        message: "Book analysis section supplement queued.",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
       next(error);

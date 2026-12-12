@@ -146,3 +146,8 @@ test("book analysis compares generated and edited text before adoption through t
   assert.match(card, /"fillDraftSaveToApply"/);
   assert.match(card, /onClick=\{\(\) => onSave\(section\)\}/);
 });
+
+test("book analysis sidebar hidden action overlay disables pointer events until hover or focus", () => {
+  const sidebar = read("src/pages/bookAnalysis/components/BookAnalysisSidebar.tsx");
+  assert.match(sidebar, /pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100/);
+});

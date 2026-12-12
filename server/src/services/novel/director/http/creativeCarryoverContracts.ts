@@ -20,6 +20,7 @@ const generateBodySchema = z.object({
   mode: creativeCarryoverModeSchema,
   closenessMode: creativeCarryoverClosenessModeSchema.optional(),
   bookAnalysisId: z.string().trim().min(1),
+  userIdea: z.string().trim().max(2000).optional(),
   provider: llmProviderSchema.optional(),
   model: z.string().trim().optional(),
   temperature: z.number().min(0).max(2).optional(),

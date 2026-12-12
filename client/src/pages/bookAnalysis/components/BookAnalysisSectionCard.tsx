@@ -1,16 +1,18 @@
 import { presentLabel, presentationFallback } from "@/i18n/presentation/labels";
 import { bookAnalysisSectionTitle } from "../presentation/sectionTitle";
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
   BOOK_ANALYSIS_STRUCTURED_FIELD_LABELS,
   type BookAnalysisSection,
 } from "@ai-novel/shared/types/bookAnalysis";
 import { getManualBookAnalysisContent } from "@ai-novel/shared/utils/bookAnalysisContent";
 import type { DocumentChapter } from "@ai-novel/shared/types/knowledge";
-import { LocateFixed } from "lucide-react";
-import { useEffect, useState } from "react";
-import MarkdownViewer from "@/components/common/MarkdownViewer";
+import { ChevronDown, LocateFixed } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import MarkdownViewer, {
+  extractMarkdownH2Headings,
+} from "@/components/common/MarkdownViewer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -101,8 +103,25 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
   }, [aiContent, compareWithAi]);
   const unselectedSection = isUnselectedBookAnalysisSection(section) && !hasContent;
   const frozenChangePending = draft.frozen !== section.frozen;
+  const headingIdPrefix = `ba-heading-${section.sectionKey}`;
+  const manuscriptHeadings = useMemo(
+    () => (hasContent ? extractMarkdownH2Headings(draft.editedContent, headingIdPrefix) : []),
+    [draft.editedContent, hasContent, headingIdPrefix],
+  );
+  const manuscriptCharCount = useMemo(
+    () => draft.editedContent.replace(/\s+/g, "").length,
+    [draft.editedContent],
+  );
+  const scrollToHeading = (headingId: string) => {
+    const element = document.getElementById(headingId);
+    element?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const contentBlock = hasContent ? (
-    <MarkdownViewer content={draft.editedContent} />
+    <MarkdownViewer
+      content={draft.editedContent}
+      headingIdPrefix={headingIdPrefix}
+      className="w-full"
+    />
   ) : (
     <div className="text-sm text-muted-foreground">
       {unselectedSection
@@ -145,20 +164,22 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
         ) : null}
 
         {evidenceItems.length > 0 ? (
-          <div className="space-y-3 rounded-2xl bg-muted/20 p-4">
+          <div className="space-y-3 border-t border-border/45 pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-sm font-medium">{uiI18n.t("sectionEvidenceTitle", {ns: "bookAnalysis"})}</div>
-              <Badge variant="secondary" className="border-0 bg-background/70 font-normal"><UiText namespace="bookAnalysis" messageKey="evidenceCountBadge" values={{length: (evidenceItems.length)}} /></Badge>
+              <div className="text-sm font-medium text-foreground">{uiI18n.t("sectionEvidenceTitle", {ns: "bookAnalysis"})}</div>
+              <span className="text-xs tabular-nums text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="evidenceCountBadge" values={{length: (evidenceItems.length)}} /></span>
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {evidenceItems.map((item) => {
                 const selected = selectedEvidenceKey === item.evidenceKey;
                 return (
                   <button
                     key={item.evidenceKey}
                     type="button"
-                    className={`rounded-lg border-0 px-2.5 py-1.5 text-left text-xs leading-5 transition-colors ${
-                      selected ? "bg-primary/10 text-primary" : "bg-background/75 hover:bg-background"
+                    className={`rounded-lg px-2.5 py-1.5 text-left text-xs leading-5 transition-colors ${
+                      selected
+                        ? "bg-primary/10 text-primary ring-1 ring-primary/30"
+                        : "bg-muted/35 text-foreground hover:bg-muted/65"
                     }`}
                     onClick={() => onSelectEvidence(item.evidenceKey)}
                     title={item.excerpt}
@@ -175,7 +196,7 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
                       </span>
                     )}
                     {item.chapterIndex !== undefined && item.excerptOffsetRange ? (
-                      <span className="ml-2 inline-flex items-center gap-1 rounded border px-1 text-[11px] text-muted-foreground">
+                      <span className="ml-2 inline-flex items-center gap-0.5 text-[11px] text-primary/80">
                         <LocateFixed className="h-3 w-3" />
                         {uiI18n.t("sourceTextLabel", {ns: "bookAnalysis"})}</span>
                     ) : null}
@@ -184,10 +205,10 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
               })}
             </div>
             {selectedEvidence ? (
-              <div className="rounded-xl bg-background/85 p-4 text-sm shadow-[0_8px_24px_rgba(15,23,42,0.035)]">
+              <div className="rounded-xl bg-muted/25 p-4 text-sm">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <div className="font-medium">{selectedEvidence.label}</div>
+                    <div className="font-medium text-foreground">{selectedEvidence.label}</div>
                     <div className="mt-1 text-xs text-muted-foreground">
                       {selectedEvidence.fieldKey
                         ? `${formatEvidenceBinding(selectedEvidence)} | ${selectedEvidence.sourceLabel}`
@@ -198,7 +219,7 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
                     <Badge variant="outline"><UiText namespace="bookAnalysis" messageKey="chapterNumber" values={{value1: (selectedEvidence.chapterIndex + 1)}} /></Badge>
                   ) : null}
                 </div>
-                <div className="mt-2 whitespace-pre-wrap text-muted-foreground">{selectedEvidence.excerpt}</div>
+                <div className="mt-2 whitespace-pre-wrap leading-6 text-muted-foreground">{selectedEvidence.excerpt}</div>
                 {!isDualPane && selectedEvidenceChapter && selectedEvidence.excerptOffsetRange ? (
                   <div className="mt-3">
                     <div className="mb-2 text-xs font-medium text-muted-foreground"><UiText namespace="bookAnalysis" messageKey="sourceLocationTitle" values={{title: (selectedEvidenceChapter.title)}} /></div>
@@ -219,16 +240,51 @@ export default function BookAnalysisSectionCard(props: BookAnalysisSectionCardPr
         ) : null}
 
         {readingMode === "full" || manualContent || hasDraftChanges ? (
-          <div className="space-y-2">
-            <div className="text-sm font-medium">{hasDraftChanges ? uiI18n.t("manuscriptDraft", {ns: "bookAnalysis"}) : manualContent ? uiI18n.t("manuallyEditedManuscript", {ns: "bookAnalysis"}) : uiI18n.t("analysisManuscript", {ns: "bookAnalysis"})}</div>
-            <div className="min-h-[220px] rounded-2xl bg-muted/20 px-5 py-5 leading-7">
+          <div className="space-y-4 border-t border-border/45 pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium text-foreground">
+                  {hasDraftChanges ? uiI18n.t("manuscriptDraft", {ns: "bookAnalysis"}) : manualContent ? uiI18n.t("manuallyEditedManuscript", {ns: "bookAnalysis"}) : uiI18n.t("analysisManuscript", {ns: "bookAnalysis"})}
+                </span>
+                {hasContent ? (
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    <UiText namespace="bookAnalysis" messageKey="characterCountLabel" values={{ charCount: formatNumber(manuscriptCharCount) }} />
+                  </span>
+                ) : null}
+              </div>
+              {manuscriptHeadings.length >= 2 ? (
+                <nav className="flex flex-wrap items-center gap-1" aria-label={uiI18n.t("analysisManuscript", { ns: "bookAnalysis" })}>
+                  {manuscriptHeadings.map((heading) => (
+                    <button
+                      key={heading.id}
+                      type="button"
+                      className="rounded-md px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                      onClick={() => scrollToHeading(heading.id)}
+                    >
+                      {heading.text}
+                    </button>
+                  ))}
+                </nav>
+              ) : null}
+            </div>
+            <div className="min-h-[200px] px-0.5 py-1">
               {contentBlock}
             </div>
           </div>
         ) : (
-          <details className="rounded-2xl bg-muted/15 p-4">
-            <summary className="cursor-pointer text-sm font-medium">{uiI18n.t("viewFullManuscript", {ns: "bookAnalysis"})}</summary>
-            <div className="mt-3 min-h-[180px] rounded-xl bg-background/75 p-4">
+          <details className="group border-t border-border/45 pt-4">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center gap-2">
+                <span>{uiI18n.t("viewFullManuscript", {ns: "bookAnalysis"})}</span>
+                {hasContent ? (
+                  <span className="text-xs font-normal tabular-nums text-muted-foreground">
+                    <UiText namespace="bookAnalysis" messageKey="characterCountLabel" values={{ charCount: formatNumber(manuscriptCharCount) }} />
+                  </span>
+                ) : null}
+              </span>
+              <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+            </summary>
+            <div className="mt-4 min-h-[160px] px-0.5">
               {contentBlock}
             </div>
           </details>

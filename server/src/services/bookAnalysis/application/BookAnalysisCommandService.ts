@@ -520,6 +520,100 @@ export class BookAnalysisCommandService {
     return detail;
   }
 
+  async supplementSections(
+    analysisId: string,
+    sectionKeys: BookAnalysisSectionKey[],
+  ): Promise<BookAnalysisDetail> {
+    const requestedKeys = Array.from(new Set(sectionKeys));
+    if (requestedKeys.length === 0) {
+      throw new AppError("请选择至少一个需要补拆的小节。", 400);
+    }
+    await this.queryService.ensureAnalysisSections(analysisId);
+    const analysis = await prisma.bookAnalysis.findUnique({
+      where: { id: analysisId },
+      include: {
+        sections: true,
+      },
+    });
+    if (!analysis) {
+      throw new AppError("Book analysis not found.", 404);
+    }
+    if (analysis.status === "archived") {
+      throw new AppError("Archived book analysis cannot be supplemented.", 400);
+    }
+    if (analysis.status === "queued" || analysis.status === "running") {
+      throw new AppError("分析正在运行，请等待当前任务完成后再补拆小节。", 409);
+    }
+
+    const keysToRun = requestedKeys.filter((key) => {
+      const section = analysis.sections.find((item) => item.sectionKey === key);
+      if (!section) {
+        return false;
+      }
+      const hasReadableContent = Boolean(section.editedContent?.trim() || section.aiContent?.trim());
+      if (section.frozen && hasReadableContent) {
+        return false;
+      }
+      return section.frozen || section.status !== "succeeded" || isEmptySucceededBookAnalysisSection(section);
+    });
+
+    if (keysToRun.length === 0) {
+      const detail = await this.queryService.getAnalysisById(analysisId);
+      if (!detail) {
+        throw new AppError("Book analysis not found.", 404);
+      }
+      return detail;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const queued = await tx.bookAnalysis.updateMany({
+        where: { id: analysisId, status: analysis.status },
+        data: {
+          status: "queued",
+          pendingManualRecovery: false,
+          attemptCount: 0,
+          progress: 0,
+          lastError: null,
+          heartbeatAt: null,
+          currentStage: null,
+          currentItemKey: null,
+          currentItemLabel: null,
+          cancelRequestedAt: null,
+        },
+      });
+      if (queued.count !== 1) {
+        throw new AppError("分析状态已变化，请刷新后重试。", 409);
+      }
+      await tx.bookAnalysisSection.updateMany({
+        where: {
+          analysisId,
+          sectionKey: { in: keysToRun },
+          OR: [
+            { frozen: false },
+            {
+              frozen: true,
+              AND: [
+                { OR: [{ aiContent: null }, { aiContent: "" }] },
+                { OR: [{ editedContent: null }, { editedContent: "" }] },
+              ],
+            },
+          ],
+        },
+        data: {
+          frozen: false,
+          status: "idle",
+        },
+      });
+    });
+
+    this.enqueueTask({ analysisId, kind: "full" });
+    const detail = await this.queryService.getAnalysisById(analysisId);
+    if (!detail) {
+      throw new AppError("Book analysis not found after supplement.", 500);
+    }
+    return detail;
+  }
+
   async regenerateSection(
     analysisId: string,
     sectionKey: BookAnalysisSectionKey,

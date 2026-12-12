@@ -1,4 +1,5 @@
 import type { BookAnalysisDetail, BookAnalysisSection, BookAnalysisStatus } from "@ai-novel/shared/types/bookAnalysis";
+import type { BookAnalysisCharacter } from "@ai-novel/shared/types/bookAnalysisCharacter";
 import type { SectionDraft } from "./bookAnalysis.types";
 import { i18n, formatDateTime } from "../../i18n/index.ts";
 
@@ -49,6 +50,22 @@ export function formatDate(value?: string | null): string {
   return formatDateTime(value);
 }
 
+export function formatCompactDate(value?: string | null): string {
+  if (!value) {
+    return "";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return formatDate(value);
+  }
+  const now = new Date();
+  const sameYear = date.getFullYear() === now.getFullYear();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const monthDay = `${date.getMonth() + 1}/${date.getDate()}`;
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return sameYear ? `${monthDay} ${time}` : `${date.getFullYear()}/${monthDay}`;
+}
+
 export function syncDrafts(detail: BookAnalysisDetail): Record<string, SectionDraft> {
   return Object.fromEntries(detail.sections.map((section) => [section.id, buildSectionDraft(section)]));
 }
@@ -84,4 +101,21 @@ export function buildSectionUpdate(draft: SectionDraft, savedDraft: SectionDraft
     focusInstruction: draft.focusInstruction.trim() ? draft.focusInstruction : null,
     frozen: draft.frozen,
   };
+}
+
+export function availableChapterAnchors(
+  character: Pick<BookAnalysisCharacter, "evidence" | "profileSections" | "arcs" | "scenes" | "appearance">,
+): number[] {
+  const chapterIndexes = [
+    ...character.evidence.map((item) => item.chapterIndex),
+    ...character.profileSections.flatMap((section) => section.evidence.map((item) => item.chapterIndex)),
+    ...character.arcs.map((arc) => arc.chapterIndex),
+    ...character.scenes.flatMap((scene) => scene.evidence.map((item) => item.chapterIndex)),
+  ]
+    .filter((chapterIndex): chapterIndex is number => typeof chapterIndex === "number" && chapterIndex >= 0)
+    .map((chapterIndex) => chapterIndex + 1);
+  const appearanceChapterOrders = (character.appearance?.snapshots ?? [])
+    .filter((snapshot) => snapshot.chapterIndex >= 0 && snapshot.evidence.length > 0)
+    .map((snapshot) => snapshot.chapterIndex + 1);
+  return [...new Set([...chapterIndexes, ...appearanceChapterOrders])].sort((left, right) => left - right);
 }

@@ -1,6 +1,7 @@
 import type {
   BookAnalysis,
   BookAnalysisBudgetUpdateInput,
+  BookAnalysisChapterMicroResult,
   BookAnalysisDetail,
   BookAnalysisPublishResult,
   BookAnalysisResumeWithBudgetInput,
@@ -100,6 +101,40 @@ export async function regenerateBookAnalysisSection(
 ) {
   const { data } = await apiClient.post<ApiResponse<BookAnalysisDetail>>(
     `/book-analysis/${id}/sections/${sectionKey}/regenerate`,
+    payload,
+  );
+  return data;
+}
+
+export async function supplementBookAnalysisSections(
+  id: string,
+  sectionKeys: BookAnalysisSectionKey[],
+) {
+  const { data } = await apiClient.post<ApiResponse<BookAnalysisDetail>>(
+    `/book-analysis/${id}/sections/supplement`,
+    { sectionKeys },
+  );
+  return data;
+}
+
+export async function listBookAnalysisChapterMicro(id: string) {
+  const { data } = await apiClient.get<ApiResponse<BookAnalysisChapterMicroResult[]>>(
+    `/book-analysis/${id}/chapter-micro`,
+  );
+  return data;
+}
+
+export async function analyzeBookAnalysisChapterMicro(
+  id: string,
+  payload: {
+    chapterIndices: number[];
+    regenerate?: boolean;
+    provider?: LLMProvider;
+    model?: string;
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<BookAnalysisChapterMicroResult[]>>(
+    `/book-analysis/${id}/chapter-micro`,
     payload,
   );
   return data;

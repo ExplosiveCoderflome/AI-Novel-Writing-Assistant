@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import ReferenceNovelStartDialog from "@/pages/novels/components/ReferenceNovelStartDialog";
 import BookAnalysisBudgetAdjustDialog from "./components/BookAnalysisBudgetAdjustDialog";
+import BookAnalysisChapterMicroPanel from "./components/BookAnalysisChapterMicroPanel";
 import BookAnalysisCharacterPanel from "./components/BookAnalysisCharacterPanel";
 import BookAnalysisCreateDialog from "./components/BookAnalysisCreateDialog";
 import BookAnalysisDiagnosisTipBanner from "./components/BookAnalysisDiagnosisTipBanner";
@@ -185,7 +186,7 @@ export default function BookAnalysisPage() {
       ) : null}
       {!workspace.selectedAnalysisId ? (
         <WorkspaceHeader
-          className="rounded-[24px] border-b-0 bg-card px-5 py-6 shadow-[0_18px_55px_rgba(15,23,42,0.05)] sm:px-7"
+          className="rounded-2xl border-b-0 bg-muted/25 px-5 py-5 sm:px-6"
           title={uiI18n.t("bookAnalysisTitle", {ns: "bookAnalysis"})}
           description={uiI18n.t("bookAnalysisDescription", {ns: "bookAnalysis"})}
           actions={(
@@ -234,7 +235,7 @@ export default function BookAnalysisPage() {
         />
       ) : nextAction.tone !== "success" ? (
         <WorkspaceNextAction
-          className="rounded-2xl border-transparent px-5 py-4 shadow-[0_10px_30px_rgba(15,23,42,0.04)]"
+          className="rounded-xl border-transparent px-4 py-3.5"
           tone={nextAction.tone}
           icon={nextAction.action === "view_results" ? ListChecks : undefined}
           title={nextAction.title}
@@ -355,6 +356,12 @@ export default function BookAnalysisPage() {
                     getSectionDraft={workspace.getSectionDraft}
                   />
                 </div>
+              ) : activeView === "chapters" ? (
+                <BookAnalysisChapterMicroPanel
+                  analysisId={workspace.selectedAnalysis.id}
+                  chapters={workspace.documentChapters}
+                  disabled={workspace.selectedAnalysis.status === "archived"}
+                />
               ) : (
                 characterPanelNode
               )}

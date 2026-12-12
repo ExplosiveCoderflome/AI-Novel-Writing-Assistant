@@ -15,6 +15,9 @@ export interface CreativeCarryoverContractPromptInput {
   analysisTitle: string;
   documentTitle: string;
   documentVersionNumber: number;
+  sourceCoverageText?: string;
+  userIdea?: string;
+  openingMicroSummary?: string;
   sectionSummaries: string;
 }
 
@@ -79,21 +82,23 @@ export const creativeCarryoverContractPrompt: PromptAsset<
         "adaptationFocus 必须为 null。",
         "bookRealization 要说明本书如何承接这些事实继续写，而不是另起炉灶。",
       ].join("\n")
-      : closenessMode === "same_genre_skeleton"
-        ? [
-          "当前模式：参考创作新书（同题仿写）。",
-          "必须保持与原书相同的题材赛道、核心爽点机制、读者情绪体验和主线阶段骨架；同时将专名、角色姓名、具体世界观地名和具体事件替换为全新原创设定，形成独立可连载的新书。",
-          "adaptationFocus 必填：hooks、conflictLoops、payoffRhythm、conversionPlan（说明保留哪些同题卖点与主线骨架、替换哪些人物和设定）、targetGenreCue（用简洁题材/赛道词点明必须继承的题材方向）、mainlineSkeleton（3~5 条按前中后期排列的主线阶段骨架，与原书节奏对应但使用新设定表述）。",
-          "continuationFocus 必须为 null。",
-          "bookRealization 要逐条说明新书如何落实同题材卖点、冲突推进和主线骨架，确保不跑题、不变成完全无关的题材。",
-        ].join("\n")
-        : [
-          "当前模式：参考创作新书（结构借鉴）。",
-          "重点继承钩子、冲突循环、爽点节奏与结构方法；允许新书在题材与剧情上自由发挥，禁止沿用原作专名、角色、世界事实或具体剧情当新书正史。",
-          "adaptationFocus 必填：hooks、conflictLoops、payoffRhythm、conversionPlan（如何转成独立新书），并可按需填写 targetGenreCue（原书所属题材参考）与 mainlineSkeleton（可迁移的通用阶段骨架）。",
-          "continuationFocus 必须为 null。",
-          "bookRealization 要说明新书如何转化这些结构与阅读体验，并形成独立故事。",
-        ].join("\n");
+        : closenessMode === "same_genre_skeleton"
+          ? [
+            "当前模式：参考创作新书（同题仿写）。",
+            "核心原则——先提纯，再落地，严禁缝合怪：",
+            "1. 原书往往包含多个支线标签或跨界元素；必须先提炼原书最抓人的【1 个核心卖点引擎 + 1 套主冲突循环】，主动舍弃与新书主线不兼容的次要噱头，绝不能把原书所有元素机械换皮堆成不伦不类的拼盘。",
+            "2. 新书的题材赛道、主角身份、核心爽点、世界逻辑与前3章入局必须属于同一套自洽故事逻辑，写得像一本天生独立的爆款新书，禁止出现“把原书XX换成YY”的生硬套壳腔。",
+            "3. 若作者提供了自己的起始想法，必须以作者想法为新书载体，把原书的钩子和冲突节奏自然融进作者的新故事里。",
+            "4. adaptationFocus 必填：hooks、conflictLoops、payoffRhythm、conversionPlan（说明保留哪 1 个核心卖点引擎、主动舍弃哪些原书杂项、新书如何自洽落地）、targetGenreCue（简洁聚焦的单一主赛道词）、mainlineSkeleton（3~5 条按前中后期排列的自洽主线骨架）。",
+            "5. continuationFocus 必须为 null。",
+          ].join("\n")
+          : [
+            "当前模式：参考创作新书（结构借鉴）。",
+            "重点提炼原书最可迁移的钩子手法、冲突循环与爽点节奏，允许新书在题材与剧情上完全独立；禁止强行沿用原书题材元素、专名、角色、世界事实或把原书元素硬缝进新书。",
+            "若作者提供了自己的起始想法，必须围绕作者想法落地新书实现与前三章方向，确保卖点聚焦、逻辑自洽。",
+            "adaptationFocus 必填：hooks、conflictLoops、payoffRhythm、conversionPlan（说明只借哪些叙事机制、如何与新书独立题材自然结合），并可按需填写 targetGenreCue 与 mainlineSkeleton。",
+            "continuationFocus 必须为 null。",
+          ].join("\n");
 
     return [
       new SystemMessage([
@@ -109,9 +114,9 @@ export const creativeCarryoverContractPrompt: PromptAsset<
         ] : []),
         "",
         "通用要求：",
-        "1. sourceTraits：提炼原书可感知特点，短句，面向读者体验。",
-        "2. bookRealization：对应说明本书怎么实现，与 sourceTraits 一一可对照。",
-        "3. openingChapters：恰好 3 项，chapterNumber 为 1、2、3，写出可执行开篇方向。",
+        "1. sourceTraits：提炼原书最核心、最值得借鉴的 3-5 条读者体验特点，不要面面俱到堆砌杂项。",
+        "2. bookRealization：围绕统一的单一核心卖点说明新书如何自洽落地，聚焦核心引擎，不要逐条机械照搬原书所有次要元素。",
+        "3. openingChapters：恰好 3 项，chapterNumber 为 1、2、3，写出具体可落笔的开篇动作与钩子方向（如提供了开篇章节微距精拆，优先吸收其切入节奏与断章手法）。",
         "4. basis：每条依据写清 sectionKey、可用 fieldKeys 与一句话 summary，必须能在给定拆书材料里找到依据。",
         "5. 信息不足时保守归纳，禁止编造拆书里没有的关键事实。",
       ].join("\n")),
@@ -119,6 +124,9 @@ export const creativeCarryoverContractPrompt: PromptAsset<
         `模式：${isContinuation ? "续写原作" : closenessMode === "same_genre_skeleton" ? "参考创作新书（同题仿写）" : "参考创作新书（结构借鉴）"}`,
         `拆书标题：${input.analysisTitle}`,
         `来源文档：${input.documentTitle} v${input.documentVersionNumber}`,
+        ...(input.sourceCoverageText?.trim() ? [input.sourceCoverageText.trim()] : []),
+        ...(input.userIdea?.trim() ? ["", "作者当前的新书想法（请围绕它自洽落地，不要偏离）：", input.userIdea.trim()] : []),
+        ...(input.openingMicroSummary?.trim() ? ["", "原书开篇关键章微距技法参考：", input.openingMicroSummary.trim()] : []),
         "",
         "拆书材料：",
         input.sectionSummaries,

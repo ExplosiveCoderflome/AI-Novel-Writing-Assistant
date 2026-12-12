@@ -75,8 +75,8 @@ export default function BookAnalysisWorkspaceToolbar(props: BookAnalysisWorkspac
   const canRebuild = !pending.rebuild && !["queued", "running", "archived"].includes(selectedAnalysis.status);
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border/45 bg-card/70 shadow-[0_10px_32px_rgba(15,23,42,0.035)]">
-      <div className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="overflow-hidden rounded-2xl bg-muted/25">
+      <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm font-semibold tracking-normal text-foreground">{uiI18n.t("resultTools", {ns: "bookAnalysis"})}</h2>

@@ -1,9 +1,9 @@
 import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 
-export type BookAnalysisActiveView = "sections" | "characters";
+export type BookAnalysisActiveView = "sections" | "chapters" | "characters";
 
-const VIEW_VALUES: ReadonlySet<BookAnalysisActiveView> = new Set(["sections", "characters"]);
+const VIEW_VALUES: ReadonlySet<BookAnalysisActiveView> = new Set(["sections", "chapters", "characters"]);
 const DEFAULT_VIEW: BookAnalysisActiveView = "sections";
 
 function normalizeView(raw: string | null): BookAnalysisActiveView {

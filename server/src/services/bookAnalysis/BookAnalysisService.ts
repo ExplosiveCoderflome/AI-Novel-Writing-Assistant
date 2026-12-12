@@ -1,17 +1,20 @@
 import type {
   BookAnalysis,
+  BookAnalysisChapterMicroResult,
   BookAnalysisDetail,
   BookAnalysisPublishResult,
   BookAnalysisSectionKey,
   BookAnalysisStatus,
 } from "@ai-novel/shared/types/bookAnalysis";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import { BookAnalysisChapterMicroService } from "./application/BookAnalysisChapterMicroService";
 import { BookAnalysisCommandService } from "./application/BookAnalysisCommandService";
 import { BookAnalysisQueryService } from "./application/BookAnalysisQueryService";
 
 class BookAnalysisServiceFacade {
   private readonly queryService = new BookAnalysisQueryService();
   private readonly commandService = new BookAnalysisCommandService(this.queryService);
+  private readonly chapterMicroService = new BookAnalysisChapterMicroService();
 
   startWatchdog(): void {
     this.commandService.startWatchdog();
@@ -85,6 +88,13 @@ class BookAnalysisServiceFacade {
     return this.commandService.cancelAnalysis(analysisId);
   }
 
+  supplementSections(
+    analysisId: string,
+    sectionKeys: BookAnalysisSectionKey[],
+  ): Promise<BookAnalysisDetail> {
+    return this.commandService.supplementSections(analysisId, sectionKeys);
+  }
+
   regenerateSection(
     analysisId: string,
     sectionKey: BookAnalysisSectionKey,
@@ -123,6 +133,22 @@ class BookAnalysisServiceFacade {
 
   publishToNovelKnowledge(analysisId: string, novelId: string): Promise<BookAnalysisPublishResult> {
     return this.queryService.publishToNovelKnowledge(analysisId, novelId);
+  }
+
+  listChapterMicroAnalyses(analysisId: string): Promise<BookAnalysisChapterMicroResult[]> {
+    return this.chapterMicroService.list(analysisId);
+  }
+
+  analyzeChapterMicro(
+    analysisId: string,
+    input: {
+      chapterIndices: number[];
+      regenerate?: boolean;
+      provider?: LLMProvider;
+      model?: string;
+    },
+  ): Promise<BookAnalysisChapterMicroResult[]> {
+    return this.chapterMicroService.analyzeChapters(analysisId, input);
   }
 
   buildExportContent(

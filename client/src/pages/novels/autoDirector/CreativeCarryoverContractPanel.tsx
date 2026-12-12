@@ -3,11 +3,13 @@ import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextV
 import type { ReactNode } from "react";
 import { Check, ChevronDown, LoaderCircle, MessageSquare } from "lucide-react";
 import { Link } from "react-router-dom";
+import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
 import type {
   CreativeCarryoverClosenessMode,
   CreativeCarryoverContract,
 } from "@ai-novel/shared/types/creativeCarryoverContract";
 import { Button } from "@/components/ui/button";
+import { useCarryoverSupplement } from "./useCarryoverSupplement";
 
 export type CreativeCarryoverPanelState =
   | { kind: "idle" }
@@ -16,10 +18,12 @@ export type CreativeCarryoverPanelState =
     kind: "insufficient";
     bookAnalysisId: string;
     analysisTitle: string;
+    missingSectionKeys?: BookAnalysisSectionKey[];
     missingSectionTitles: string[];
+    sourceVersionReadable?: boolean;
   }
   | { kind: "error"; message: string; hasPrevious: boolean }
-  | { kind: "ready"; contract: CreativeCarryoverContract };
+  | { kind: "ready"; contract: CreativeCarryoverContract; coverageWarning?: string | null };
 
 interface CreativeCarryoverContractPanelProps {
   mode: "continuation" | "adaptation";
@@ -83,10 +87,14 @@ export default function CreativeCarryoverContractPanel({
   isAdopting,
 }: CreativeCarryoverContractPanelProps) {
   useUiTranslation("novelSetup");
+  const supplement = useCarryoverSupplement(bookAnalysisId, onRegenerate);
   const contract = state.kind === "ready" ? state.contract
     : state.kind === "error" ? previousContract : null;
   const title = referenceTitle || contract?.documentTitle || uiI18n.t("presentation.referenceWork", {ns: "novelSetup"});
-  const busy = isGenerating || isAdopting;
+  const busy = isGenerating || isAdopting || supplement.isSupplementing;
+  const canSupplementInPlace = state.kind === "insufficient"
+    && (state.missingSectionKeys?.length ?? 0) > 0
+    && state.sourceVersionReadable !== false;
 
   return (
     <section className="space-y-5" aria-label={uiI18n.t("creationCarryoverPlan", {ns: "novelSetup"})} aria-busy={busy}>
@@ -155,9 +163,57 @@ export default function CreativeCarryoverContractPanel({
         <div className="space-y-3 rounded-lg bg-warning/10 px-4 py-3 text-sm leading-6">
           <p className="font-medium text-foreground"><UiText namespace="novelSetup" messageKey="bookAnalysisMissing" values={{value1: (state.missingSectionTitles.join("、"))}} /></p>
           <p className="text-muted-foreground"><UiText namespace="novelSetup" messageKey="completeTheseFindingsSoAiCanPrepareAReliable" values={{title: (title)}} /></p>
-          <Button type="button" size="sm" variant="secondary" asChild>
-            <Link to={`/book-analysis?analysisId=${encodeURIComponent(state.bookAnalysisId)}`}>{uiI18n.t("completeTheBookAnalysis", {ns: "novelSetup"})}</Link>
-          </Button>
+          {supplement.isSupplementing ? (
+            <div className="space-y-1 text-xs text-muted-foreground">
+              <p className="inline-flex items-center gap-2 text-foreground">
+                <LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                <UiText namespace="novelSetup" messageKey="supplementProgressHint" values={{percent: supplement.progress}} />
+              </p>
+              {supplement.currentLabel ? (
+                <p><UiText namespace="novelSetup" messageKey="supplementCurrentItem" values={{label: supplement.currentLabel}} /></p>
+              ) : null}
+            </div>
+          ) : null}
+          {supplement.error ? (
+            <p role="alert" className="text-xs text-destructive">{supplement.error}</p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {canSupplementInPlace ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy}
+                onClick={() => void supplement.startSupplement(state.bookAnalysisId, state.missingSectionKeys ?? [])}
+              >
+                {supplement.isSupplementing
+                  ? uiI18n.t("supplementingMissingSections", { ns: "novelSetup" })
+                  : uiI18n.t("supplementMissingSectionsNow", { ns: "novelSetup" })}
+              </Button>
+            ) : null}
+            <Button type="button" size="sm" variant={canSupplementInPlace ? "ghost" : "secondary"} asChild>
+              <Link to={`/book-analysis?analysisId=${encodeURIComponent(state.bookAnalysisId)}`}>
+                {canSupplementInPlace
+                  ? uiI18n.t("openBookAnalysisPage", { ns: "novelSetup" })
+                  : uiI18n.t("completeTheBookAnalysis", { ns: "novelSetup" })}
+              </Link>
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {state.kind === "ready" && state.coverageWarning ? (
+        <div className="flex flex-col gap-2 rounded-lg bg-warning/10 px-4 py-3 text-xs leading-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-medium text-foreground">{uiI18n.t("coverageWarningTitle", { ns: "novelSetup" })}</p>
+            <p className="mt-0.5 text-muted-foreground">{state.coverageWarning}</p>
+          </div>
+          {bookAnalysisId ? (
+            <Button type="button" size="sm" variant="ghost" className="self-start sm:shrink-0" asChild>
+              <Link to={`/book-analysis?analysisId=${encodeURIComponent(bookAnalysisId)}`}>
+                {uiI18n.t("createTargetedBookAnalysis", { ns: "novelSetup" })}
+              </Link>
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
