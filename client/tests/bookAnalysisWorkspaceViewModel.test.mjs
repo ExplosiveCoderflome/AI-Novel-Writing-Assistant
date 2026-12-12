@@ -7,6 +7,7 @@ import {
   summarizeBookAnalysisSections,
 } from "../src/pages/bookAnalysis/bookAnalysisWorkspaceViewModel.ts";
 import { availableChapterAnchors, buildSectionDraft, buildSectionUpdate } from "../src/pages/bookAnalysis/bookAnalysis.utils.ts";
+import { buildMarkdownHeadingId, extractMarkdownH2Headings } from "../src/components/common/markdownHeadings.ts";
 
 function section(overrides = {}) {
   return {
@@ -240,4 +241,23 @@ test("availableChapterAnchors retains chapter 1 (index 0) across evidence, arcs,
     appearance: { snapshots: [{ chapterIndex: 4, evidence: [{ quote: "白发" }] }] },
   };
   assert.deepEqual(availableChapterAnchors(mixedSources), [1, 3, 5]);
+});
+
+test("extractMarkdownH2Headings normalizes links and formatting and assigns unique IDs for duplicate H2 titles", () => {
+  const markdown = [
+    "# 剧情结构",
+    "## [开篇定位](https://example.com/opening)",
+    "正文",
+    "## **节奏评估**",
+    "正文",
+    "## `节奏评估`",
+  ].join("\n");
+
+  const headings = extractMarkdownH2Headings(markdown, "ba-heading-plot");
+  assert.deepEqual(headings, [
+    { text: "开篇定位", id: buildMarkdownHeadingId("ba-heading-plot", "开篇定位", 1) },
+    { text: "节奏评估", id: buildMarkdownHeadingId("ba-heading-plot", "节奏评估", 1) },
+    { text: "节奏评估", id: buildMarkdownHeadingId("ba-heading-plot", "节奏评估", 2) },
+  ]);
+  assert.notEqual(headings[1].id, headings[2].id);
 });
