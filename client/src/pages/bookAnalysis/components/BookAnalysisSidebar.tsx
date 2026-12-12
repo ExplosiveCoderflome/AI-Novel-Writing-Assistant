@@ -142,7 +142,7 @@ export default function BookAnalysisSidebar(props: BookAnalysisSidebarProps) {
             <div key={item.id} className="group relative">
               <Link
                 to={{ pathname: "/book-analysis", search: itemSearchParams.toString() }}
-                className={`relative block w-full rounded-xl px-3 py-2.5 text-left transition-colors ${
+                className={`relative block w-full rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-primary/40 ${
                   isSelected
                     ? "bg-background text-foreground shadow-[inset_2px_0_0_hsl(var(--primary))]"
                     : "text-foreground/90 hover:bg-background/60"
