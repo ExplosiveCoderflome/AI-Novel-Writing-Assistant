@@ -80,9 +80,17 @@ export async function resolveDesktopServerPort(options: { isPackaged: boolean })
   return mode === "external" ? resolveExternalServerPort() : resolveManagedServerPort();
 }
 
+const HEALTH_POLL_DELAYS_MS = [80, 100, 150, 250, 400] as const;
+
+export function resolveHealthPollDelayMs(attempt: number): number {
+  const index = Math.max(0, Math.min(HEALTH_POLL_DELAYS_MS.length - 1, Math.floor(attempt)));
+  return HEALTH_POLL_DELAYS_MS[index];
+}
+
 async function waitForServerHealth(port: number, timeoutMs = 30_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   const healthUrl = `http://127.0.0.1:${port}/api/health`;
+  let attempt = 0;
 
   while (Date.now() < deadline) {
     try {
@@ -94,7 +102,9 @@ async function waitForServerHealth(port: number, timeoutMs = 30_000): Promise<vo
       // Retry until timeout.
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    const delayMs = resolveHealthPollDelayMs(attempt);
+    attempt += 1;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
 
   throw new Error(`Timed out waiting for server health at ${healthUrl}.`);

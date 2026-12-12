@@ -36,4 +36,6 @@ export default {
   openLogs: "打开日志目录",
   copyLogPath: "复制日志路径",
   restart: "重新启动",
+  slowStartupNotice: "首次启动或本地数据升级可能需要多等几秒，请保持窗口打开。",
+  showDiagnostics: "查看启动详情与排查",
 } as const;

@@ -15,16 +15,21 @@ function cookieToken(req: Request): string {
   try { return value ? decodeURIComponent(value.slice(COOKIE_NAME.length + 1)) : ""; } catch { return ""; }
 }
 
+export function isAccessAuthorized(req: Request): boolean {
+  const expected = process.env.AI_NOVEL_ACCESS_TOKEN?.trim();
+  // Access protection is opt-in: without a configured token the API keeps its previous open behavior.
+  if (!expected) { return true; }
+  const authorization = req.get("authorization");
+  const token = authorization ? /^Bearer (.+)$/i.exec(authorization)?.[1] ?? "" : cookieToken(req);
+  if (!token) { return false; }
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(token), digest(expected));
+}
+
 export function authMiddleware(req: Request, res: Response, next: NextFunction): void {
   const pathname = req.originalUrl.split("?")[0].replace(/\/$/, "");
   if (publicRequests.has(`${req.method} ${pathname}`)) { next(); return; }
-  const expected = process.env.AI_NOVEL_ACCESS_TOKEN?.trim();
-  // Access protection is opt-in: without a configured token the API keeps its previous open behavior.
-  if (!expected) { next(); return; }
-  const authorization = req.get("authorization");
-  const token = authorization ? /^Bearer (.+)$/i.exec(authorization)?.[1] ?? "" : cookieToken(req);
-  const digest = (value: string) => createHash("sha256").update(value).digest();
-  if (!token || !timingSafeEqual(digest(token), digest(expected))) {
+  if (!isAccessAuthorized(req)) {
     res.status(401).json({ success: false, code: "ACCESS_TOKEN_REQUIRED", error: "请输入有效的访问令牌。", uiMessage: {key: "errors:tokenRequired"} });
     return;
   }
