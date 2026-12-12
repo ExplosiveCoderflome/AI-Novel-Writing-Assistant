@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from "react";
 import {assetFieldLabel} from "./presentation";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
@@ -5,8 +6,11 @@ import {VolumeSummaryText} from "./reading/VolumeSummaryEmphasis";
 import type { Selection, WorkspaceBook } from "./model";
 import { buildStoryDirectory, beatSelection, chapterSelection } from "./planning";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import TensionCurvePanel from "@/components/tensionCurve/TensionCurvePanel";
 import { AssetSection, SavedFields } from "./assets/sections";
 import { ChapterContractPreview, ChapterTaskDescription } from "./assets/ChapterContractPreview";
+import { buildVolumeTensionCurveModel } from "./planning/volumeTensionCurve";
 import type { VolumeBeat, VolumeChapterPlan, VolumePlan } from "@ai-novel/shared/types/novel";
 import type { CharacterForwardPlanNotice } from "@ai-novel/shared/types/characterForwardAdjustment";
 
@@ -53,15 +57,40 @@ export function resolveChapterPlanningContext(book: WorkspaceBook, chapterId: st
 export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
   book:WorkspaceBook;selected:Selection;onSelect:(item:Selection)=>void;onOpenChapterReview?:()=>void;
 }) {
-  useUiTranslation("directorNext");
-  if (selected.kind === "chapter") {
+  const { i18n } = useUiTranslation("directorNext");
+  const [curveViewport, setCurveViewport] = useState<string>("all");
+  const [showRevealCurve, setShowRevealCurve] = useState<boolean>(false);
+  const tree = useMemo(() => buildStoryDirectory(book,book.planning), [book]);
+  const group = selected.kind === "chapter"
+    ? undefined
+    : tree.volumes.find(item => selected.kind === "volume" ? item.volume.id === selected.id
+      : selected.kind === "beat" ? item.volume.id === selected.volumeId
+      : item.chapters.some(row => selected.kind === "plan" && row.plan?.id === selected.id));
+  useEffect(() => {
+    if (selected.kind === "beat") {
+      setCurveViewport(selected.id);
+    } else if (selected.kind === "volume") {
+      setCurveViewport("all");
+    }
+  }, [selected]);
+  const volumeCurveModel = useMemo(() => {
+    if (!group) return null;
+    const plans = group.chapters.map((row) => row.plan).filter((plan): plan is VolumeChapterPlan => Boolean(plan));
+    if (!plans.length) return null;
+    return buildVolumeTensionCurveModel({
+      chapters: plans,
+      beats: group.beats.map((item) => item.beat),
+      includeRevealSeries: showRevealCurve,
+      labels: {
+        conflict: uiI18n.t("historyAndCurve.conflictSeriesLabel", { ns: "directorNext" }),
+        reveal: uiI18n.t("historyAndCurve.revealSeriesLabel", { ns: "directorNext" }),
+        wholeVolume: uiI18n.t("historyAndCurve.wholeVolumeScope", { ns: "directorNext" }),
+      },
+    });
+  }, [group, showRevealCurve, i18n.language]);
+  if (selected.kind === "chapter" || !group) {
     return null;
   }
-  const tree = buildStoryDirectory(book,book.planning);
-  const group = tree.volumes.find(group => selected.kind === "volume" ? group.volume.id === selected.id
-    : selected.kind === "beat" ? group.volume.id === selected.volumeId
-    : group.chapters.some(row => selected.kind === "plan" && row.plan?.id === selected.id));
-  if (!group) return null;
   const entry = group.chapters.find(row => selected.kind === "plan" && row.plan?.id === selected.id);
   const beatGroup = group.beats.find(row => selected.kind === "beat" ? row.beat.key === selected.id : row.beat.key === entry?.plan?.beatKey);
   const beat = beatGroup?.beat;
@@ -93,6 +122,39 @@ export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
       <SavedFields labelFor={assetFieldLabel} lead fields={[["assetsPlotDirection",beat?.summary],["assetsSuggestedChapterRange",beat?.chapterSpanHint]]}/>
       {beat?.mustDeliver.length ? <section className="py-3"><h3 className="mb-2 text-sm font-medium">{uiI18n.t("mustDeliver_e445de", {ns: "directorNext"})}</h3><ul className="list-disc space-y-2 pl-5">{beat.mustDeliver.map((item,index)=><li key={index} className="leading-7">{item}</li>)}</ul></section> : null}
     </> : <><p className="mb-3 text-sm text-muted-foreground">{uiI18n.t("chapterPlanPendingManuscript", {ns: "directorNext"})}</p>{goal}{targets?.taskSheet ? entry?.chapter ? <ChapterTaskDescription novelId={book.novel.id} chapterId={entry.chapter.id} revision={JSON.stringify([targets,entry.chapter.updatedAt])} text={targets.taskSheet}/> : <AssetSection title={uiI18n.t("taskDescription", {ns: "directorNext"})}><p className="whitespace-pre-wrap text-sm leading-7">{targets.taskSheet}</p></AssetSection> : null}</>}
+    {(selected.kind === "volume" || selected.kind === "beat") && volumeCurveModel ? (
+      <section className="mt-6 space-y-2.5">
+        {volumeCurveModel.hasConflictValues || volumeCurveModel.hasRevealValues ? (
+          <>
+            {volumeCurveModel.hasRevealValues ? (
+              <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
+                <span>{uiI18n.t("historyAndCurve.toggleRevealSeries", { ns: "directorNext" })}</span>
+                <Switch
+                  checked={showRevealCurve}
+                  onCheckedChange={setShowRevealCurve}
+                  aria-label={uiI18n.t("historyAndCurve.toggleRevealSeries", { ns: "directorNext" })}
+                  className="h-5 w-9"
+                />
+              </div>
+            ) : null}
+            <TensionCurvePanel
+              title={uiI18n.t("historyAndCurve.plannedCurveTitle", { ns: "directorNext" })}
+              subtitle={uiI18n.t("historyAndCurve.plannedCurveSubtitle", { ns: "directorNext" })}
+              series={volumeCurveModel.series}
+              viewportOptions={volumeCurveModel.viewportOptions}
+              selectedViewportKey={curveViewport}
+              onViewportChange={setCurveViewport}
+              readonly
+              compact
+            />
+          </>
+        ) : (
+          <p className="rounded-lg bg-muted/25 px-3.5 py-2.5 text-xs text-muted-foreground">
+            {uiI18n.t("historyAndCurve.noPlannedCurveData", { ns: "directorNext" })}
+          </p>
+        )}
+      </section>
+    ) : null}
     {selected.kind !== "plan" ? <section className="mt-5"><h3 className="text-sm font-medium">{uiI18n.t("belongingChapter", {ns: "directorNext"})}</h3>{chapters.map(row=><button key={row.plan?.id} onClick={()=>onSelect(chapterSelection(row))} className="flex w-full items-center justify-between gap-3 border-b border-border/30 py-3 text-left text-sm hover:text-primary"><span><UiText namespace="directorNext" messageKey="chapterOrderWithValue" values={{chapterOrder: (row.plan?.chapterOrder), value2: (row.chapter?.title ?? row.plan?.title)}} /></span><span className="shrink-0 text-xs text-muted-foreground">{row.chapter?.content?.trim() ? uiI18n.t("readable", {ns: "directorNext"}) : uiI18n.t("manuscriptPending", {ns: "directorNext"})}</span></button>)}{!chapters.length ? <p className="py-3 text-sm text-muted-foreground">{uiI18n.t("noChapterPlans", {ns: "directorNext"})}</p> : null}</section> : null}
     {entry?.chapter ? <ChapterContractPreview novelId={book.novel.id} chapterId={entry.chapter.id}
       revision={JSON.stringify([targets,entry.chapter.updatedAt])}/> : null}
