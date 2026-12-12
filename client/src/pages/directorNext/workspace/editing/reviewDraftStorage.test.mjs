@@ -1,0 +1,99 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildReviewDraftStorageKey,
+  loadReviewDraftFromStorage,
+  reconcileSavedReviewDraft,
+  saveReviewDraftToStorage,
+} from "./reviewDraftStorage.ts";
+
+function createMemoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => map.set(key, value),
+    removeItem: (key) => map.delete(key),
+  };
+}
+
+test("saves and restores multi-chapter review drafts while isolating baseline conflicts", () => {
+  const storage = createMemoryStorage();
+  const key = buildReviewDraftStorageKey("novel-1", "final_review");
+
+  const chaptersBefore = [
+    { id: "ch-1", order: 1, title: "第一章", sourceHash: "h1", fields: { p1: "原一段" } },
+    { id: "ch-2", order: 2, title: "第二章", sourceHash: "h2", fields: { p1: "原二段" } },
+    { id: "ch-3", order: 3, title: "第三章", sourceHash: "h3", fields: { p1: "原三段" } },
+  ];
+
+  const saveResult = saveReviewDraftToStorage(
+    key,
+    {
+      schemaVersion: 1,
+      novelId: "novel-1",
+      scope: "final_review",
+      savedAt: "2026-12-12T12:00:00.000Z",
+      selectedChapterId: "ch-2",
+      selectedFinding: 1,
+      chapterBaselines: { "ch-1": "h1", "ch-2": "h2", "ch-3": "h3" },
+      drafts: {
+        "ch-1": { p1: "改后一段" },
+        "ch-2": { p1: "改后二段" },
+        "ch-3": { p1: "改后三段" },
+      },
+      messages: { '["ch-2",1]': "请再收紧一下节奏" },
+    },
+    chaptersBefore,
+    storage,
+  );
+  assert.equal(saveResult.ok, true);
+
+  const loaded = loadReviewDraftFromStorage(key, storage);
+  assert.ok(loaded);
+
+  // Chapter 2 was updated externally in another window (hash h2 -> h2-updated)
+  const chaptersAfter = [
+    { id: "ch-1", order: 1, title: "第一章", sourceHash: "h1", fields: { p1: "原一段" } },
+    { id: "ch-2", order: 2, title: "第二章", sourceHash: "h2-updated", fields: { p1: "后台更新后的二段" } },
+    { id: "ch-3", order: 3, title: "第三章", sourceHash: "h3", fields: { p1: "原三段" } },
+  ];
+
+  const reconciled = reconcileSavedReviewDraft(loaded, chaptersAfter);
+  assert.equal(reconciled.restoredChapterCount, 2);
+  assert.equal(reconciled.compatibleDrafts["ch-1"]?.p1, "改后一段");
+  assert.equal(reconciled.compatibleDrafts["ch-3"]?.p1, "改后三段");
+  assert.equal(reconciled.compatibleDrafts["ch-2"], undefined);
+  assert.equal(reconciled.staleConflicts.length, 1);
+  assert.equal(reconciled.staleConflicts[0].chapterId, "ch-2");
+  assert.equal(reconciled.staleConflicts[0].currentFields.p1, "后台更新后的二段");
+  assert.equal(reconciled.staleConflicts[0].savedFields.p1, "改后二段");
+  assert.equal(reconciled.messages['["ch-2",1]'], "请再收紧一下节奏");
+});
+
+test("storage failure returns copyable text without losing edits", () => {
+  const failingStorage = {
+    getItem: () => null,
+    setItem: () => { throw new Error("QuotaExceededError"); },
+    removeItem: () => {},
+  };
+  const result = saveReviewDraftToStorage(
+    "k",
+    {
+      schemaVersion: 1,
+      novelId: "novel-1",
+      scope: "final_review",
+      savedAt: "2026-12-12T12:00:00.000Z",
+      selectedChapterId: "ch-1",
+      chapterBaselines: { "ch-1": "h1" },
+      drafts: { "ch-1": { p1: "重要修改内容" } },
+      messages: { m1: "未发送的讨论" },
+    },
+    [{ id: "ch-1", order: 1, title: "第一章", fields: { p1: "原文" } }],
+    failingStorage,
+  );
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.match(result.copyableText, /重要修改内容/);
+    assert.match(result.copyableText, /未发送的讨论/);
+  }
+});

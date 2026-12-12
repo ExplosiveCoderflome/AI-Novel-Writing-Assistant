@@ -8,6 +8,16 @@ import { Dialog, AppDialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { ReviewDiscussion } from "../editing/discussion/ReviewDiscussion";
 import { applyReviewSuggestions } from "../editing/discussion/draft";
+import {
+  buildReviewDraftStorageKey,
+  clearReviewDraftFromStorage,
+  hasPendingReviewDraftContent,
+  loadReviewDraftFromStorage,
+  reconcileSavedReviewDraft,
+  saveReviewDraftToStorage,
+  type StaleReviewDraftConflict,
+} from "../editing/reviewDraftStorage";
+import { ReviewDraftStatusBanner, type ReviewDraftSaveState } from "../editing/ReviewDraftStatusBanner";
 import { readFinalReview, inspectChapter, approveManuscript, downloadFinalManuscript } from "./api";
 
 interface Props {
@@ -48,19 +58,56 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
   useUiTranslation("directorNext");
   const [book] = useState(loaded);
   const cache = useQueryClient();
+  const storageKey = useMemo(() => buildReviewDraftStorageKey(novelId, "final_review"), [novelId]);
+  const chapterBaselines = useMemo(
+    () =>
+      book.chapters.map((c) => ({
+        id: c.id,
+        order: c.order,
+        title: c.title,
+        sourceHash: c.sourceHash,
+        fields: proseParagraphs(c.content).fields,
+      })),
+    [book],
+  );
+  const initialReconciled = useMemo(() => {
+    if (book.confirmedVersion) return null;
+    const saved = loadReviewDraftFromStorage(storageKey);
+    return saved ? reconcileSavedReviewDraft(saved, chapterBaselines) : null;
+  }, [book.confirmedVersion, chapterBaselines, storageKey]);
   const [reports, setReports] = useState<Record<string, FinalFinding[] | null>>(() =>
     Object.fromEntries(book.chapters.map((c) => [c.id, c.findings])),
   );
   const [selected, setSelected] = useState(
-    () => book.chapters.find((c) => c.findings?.length)?.id ?? book.chapters[0].id,
+    () =>
+      initialReconciled?.selectedChapterId
+      ?? book.chapters.find((c) => c.findings?.length)?.id
+      ?? book.chapters[0].id,
   );
-  const [focus, setFocus] = useState<number | "all">(0);
+  const [focus, setFocus] = useState<number | "all">(
+    () => initialReconciled?.selectedFinding ?? 0,
+  );
   const chapter = book.chapters.find((c) => c.id === selected)!;
   const report = reports[selected],
     finding = typeof focus === "number" && report?.[focus] ? focus : "all";
   const form = useMemo(() => proseParagraphs(chapter.content), [chapter.content]);
-  const [drafts, setDrafts] = useState<Record<string, Record<string, string>>>({});
-  const [messages, setMessages] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, Record<string, string>>>(
+    () => initialReconciled?.compatibleDrafts ?? {},
+  );
+  const [messages, setMessages] = useState<Record<string, string>>(
+    () => initialReconciled?.messages ?? {},
+  );
+  const [staleConflicts, setStaleConflicts] = useState<StaleReviewDraftConflict[]>(
+    () => initialReconciled?.staleConflicts ?? [],
+  );
+  const [restoredCount, setRestoredCount] = useState<number>(
+    () => initialReconciled?.restoredChapterCount ?? 0,
+  );
+  const [saveState, setSaveState] = useState<ReviewDraftSaveState>(() =>
+    initialReconciled && (initialReconciled.restoredChapterCount > 0 || Object.values(initialReconciled.messages).some((t) => t.trim()))
+      ? { status: "saved", savedAt: initialReconciled.savedAt }
+      : { status: "idle" },
+  );
   const [confirmed, setConfirmed] = useState(book.confirmedVersion);
   const [discard, setDiscard] = useState(false);
   const [checking, setChecking] = useState<number | null>(null);
@@ -83,15 +130,57 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
     [book, drafts],
   );
   const pending = edits.length > 0 || Object.values(messages).some((value) => value.trim());
+  const baselineHashMap = useMemo(
+    () => Object.fromEntries(chapterBaselines.map((item) => [item.id, item.sourceHash])),
+    [chapterBaselines],
+  );
   useEffect(() => {
-    if (!pending || confirmed) return;
+    if (confirmed) {
+      clearReviewDraftFromStorage(storageKey);
+      setSaveState({ status: "idle" });
+      return;
+    }
+    const hasContent = hasPendingReviewDraftContent(drafts, messages, chapterBaselines);
+    if (!hasContent && staleConflicts.length === 0) {
+      clearReviewDraftFromStorage(storageKey);
+      setSaveState({ status: "idle" });
+      return;
+    }
+    if (!hasContent) return;
+    setSaveState({ status: "saving" });
+    const timer = window.setTimeout(() => {
+      const result = saveReviewDraftToStorage(
+        storageKey,
+        {
+          schemaVersion: 1,
+          novelId,
+          scope: "final_review",
+          savedAt: new Date().toISOString(),
+          selectedChapterId: selected,
+          selectedFinding: focus,
+          chapterBaselines: baselineHashMap,
+          drafts,
+          messages,
+        },
+        chapterBaselines,
+      );
+      if (result.ok) {
+        setSaveState({ status: "saved", savedAt: result.savedAt });
+      } else {
+        setSaveState({ status: "error", error: result.error, copyableText: result.copyableText });
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [baselineHashMap, chapterBaselines, confirmed, drafts, focus, messages, novelId, selected, staleConflicts.length, storageKey]);
+  useEffect(() => {
+    if (!pending || confirmed || saveState.status === "saved") return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [pending, confirmed]);
+  }, [pending, confirmed, saveState.status]);
   const checked = Object.values(reports).filter(Boolean).length,
     complete = checked === book.chapters.length;
   const scan = useMutation({
@@ -117,6 +206,7 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
         const receipt = await approveManuscript(novelId, { version: book.version, edits });
         version = receipt.confirmedVersion;
         setConfirmed(version);
+        clearReviewDraftFromStorage(storageKey);
         void cache.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
       }
       await downloadFinalManuscript(novelId, version);
@@ -126,8 +216,11 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
   const busy = download.isPending;
   function close() {
     if (busy) return;
-    if (pending && !confirmed) setDiscard(true);
-    else onClose();
+    if (pending && !confirmed && saveState.status !== "saved") {
+      setDiscard(true);
+    } else {
+      onClose();
+    }
   }
   const otherIssues = book.chapters.filter((c) => c.id !== selected && reports[c.id]?.length);
   const nextIssue = otherIssues.find((c) => c.order > chapter.order) ?? otherIssues[0];
@@ -154,7 +247,7 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
               <>
                 <p className="mr-auto text-sm">{uiI18n.t("finalReviewDiscardQuestion", {ns: "directorNext"})}</p>
                 <Button variant="ghost" onClick={() => setDiscard(false)}>{uiI18n.t("finalReviewContinue", {ns: "directorNext"})}</Button>
-                <Button variant="outline" onClick={onClose}>{uiI18n.t("finalReviewDiscardClose", {ns: "directorNext"})}</Button>
+                <Button variant="outline" onClick={() => { clearReviewDraftFromStorage(storageKey); onClose(); }}>{uiI18n.t("finalReviewDiscardClose", {ns: "directorNext"})}</Button>
               </>
             ) : (
               <>
@@ -177,6 +270,31 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
         }
       >
         <section className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-3">
+          {!confirmed ? (
+            <ReviewDraftStatusBanner
+              saveState={saveState}
+              restoredCount={restoredCount}
+              staleConflicts={staleConflicts}
+              onKeepCurrentChapter={(chapterId) => {
+                setStaleConflicts((prev) => prev.filter((item) => item.chapterId !== chapterId));
+              }}
+              onReapplyStaleDraft={(conflict) => {
+                setDrafts((prev) => ({
+                  ...prev,
+                  [conflict.chapterId]: { ...conflict.currentFields, ...conflict.savedFields },
+                }));
+                setStaleConflicts((prev) => prev.filter((item) => item.chapterId !== conflict.chapterId));
+              }}
+              onClearRestoredDrafts={() => {
+                setDrafts({});
+                setMessages({});
+                setStaleConflicts([]);
+                setRestoredCount(0);
+                clearReviewDraftFromStorage(storageKey);
+                setSaveState({ status: "idle" });
+              }}
+            />
+          ) : null}
           <p role="status" className="text-sm text-muted-foreground">
             {confirmed
               ? uiI18n.t("finalReviewTotal", {ns: "directorNext", length: uiTextValue((book.chapters.length), "template")})

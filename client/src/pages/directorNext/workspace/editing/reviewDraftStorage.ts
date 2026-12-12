@@ -1,0 +1,228 @@
+export interface SavedReviewDraftRecord {
+  schemaVersion: 1;
+  novelId: string;
+  scope: string;
+  savedAt: string;
+  selectedChapterId: string | null;
+  selectedFinding?: number | "all";
+  chapterBaselines: Record<string, string>;
+  drafts: Record<string, Record<string, string>>;
+  messages: Record<string, string>;
+}
+
+export interface ReviewChapterBaseline {
+  id: string;
+  order: number;
+  title: string;
+  sourceHash: string;
+  fields: Record<string, string>;
+}
+
+export interface StaleReviewDraftConflict {
+  chapterId: string;
+  chapterOrder: number;
+  chapterTitle: string;
+  savedFields: Record<string, string>;
+  currentFields: Record<string, string>;
+  changedKeys: string[];
+}
+
+export interface ReconciledReviewDraft {
+  compatibleDrafts: Record<string, Record<string, string>>;
+  staleConflicts: StaleReviewDraftConflict[];
+  messages: Record<string, string>;
+  selectedChapterId: string | null;
+  selectedFinding?: number | "all";
+  savedAt: string;
+  restoredChapterCount: number;
+}
+
+export type SaveReviewDraftResult =
+  | { ok: true; savedAt: string }
+  | { ok: false; error: string; copyableText: string };
+
+export interface MinimalStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+function defaultStorage(): MinimalStorage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function buildReviewDraftStorageKey(novelId: string, scope: string): string {
+  return `director_review_draft:v1:${scope}:${novelId}`;
+}
+
+export function hasPendingReviewDraftContent(
+  drafts: Record<string, Record<string, string>>,
+  messages: Record<string, string>,
+  currentChapters: Array<{ id: string; fields: Record<string, string> }>,
+): boolean {
+  const fieldsById = new Map(currentChapters.map((item) => [item.id, item.fields]));
+  for (const [chapterId, edited] of Object.entries(drafts)) {
+    const base = fieldsById.get(chapterId);
+    if (!base) continue;
+    for (const [key, value] of Object.entries(edited)) {
+      if (base[key] !== value) return true;
+    }
+  }
+  return Object.values(messages).some((text) => text.trim().length > 0);
+}
+
+export function formatCopyableReviewDraft(
+  drafts: Record<string, Record<string, string>>,
+  messages: Record<string, string>,
+  chapters: Array<{ id: string; order: number; title: string; fields: Record<string, string> }>,
+): string {
+  const sections: string[] = [];
+  for (const chapter of chapters) {
+    const edited = drafts[chapter.id];
+    if (!edited) continue;
+    const changedParagraphs = Object.entries(edited)
+      .filter(([key, value]) => chapter.fields[key] !== value)
+      .map(([key, value]) => `[${key}]\n${value}`);
+    if (changedParagraphs.length > 0) {
+      sections.push(`# 第 ${chapter.order} 章 · ${chapter.title}\n${changedParagraphs.join("\n\n")}`);
+    }
+  }
+  const unsent = Object.values(messages)
+    .map((text) => text.trim())
+    .filter(Boolean);
+  if (unsent.length > 0) {
+    sections.push(`# 未发送讨论输入\n${unsent.join("\n---\n")}`);
+  }
+  return sections.join("\n\n");
+}
+
+export function saveReviewDraftToStorage(
+  key: string,
+  record: SavedReviewDraftRecord,
+  chapters: Array<{ id: string; order: number; title: string; fields: Record<string, string> }>,
+  storage: MinimalStorage | null = defaultStorage(),
+): SaveReviewDraftResult {
+  if (!storage) {
+    return {
+      ok: false,
+      error: "当前浏览器环境无法写入本地草稿存储。",
+      copyableText: formatCopyableReviewDraft(record.drafts, record.messages, chapters),
+    };
+  }
+  try {
+    storage.setItem(key, JSON.stringify(record));
+    return { ok: true, savedAt: record.savedAt };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "草稿写入本地存储失败。",
+      copyableText: formatCopyableReviewDraft(record.drafts, record.messages, chapters),
+    };
+  }
+}
+
+export function loadReviewDraftFromStorage(
+  key: string,
+  storage: MinimalStorage | null = defaultStorage(),
+): SavedReviewDraftRecord | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedReviewDraftRecord>;
+    if (
+      !parsed
+      || parsed.schemaVersion !== 1
+      || typeof parsed.novelId !== "string"
+      || typeof parsed.scope !== "string"
+      || typeof parsed.savedAt !== "string"
+      || typeof parsed.drafts !== "object"
+      || !parsed.drafts
+    ) {
+      return null;
+    }
+    return {
+      schemaVersion: 1,
+      novelId: parsed.novelId,
+      scope: parsed.scope,
+      savedAt: parsed.savedAt,
+      selectedChapterId: typeof parsed.selectedChapterId === "string" ? parsed.selectedChapterId : null,
+      selectedFinding:
+        parsed.selectedFinding === "all" || typeof parsed.selectedFinding === "number"
+          ? parsed.selectedFinding
+          : undefined,
+      chapterBaselines:
+        parsed.chapterBaselines && typeof parsed.chapterBaselines === "object"
+          ? parsed.chapterBaselines
+          : {},
+      drafts: parsed.drafts,
+      messages: parsed.messages && typeof parsed.messages === "object" ? parsed.messages : {},
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearReviewDraftFromStorage(
+  key: string,
+  storage: MinimalStorage | null = defaultStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(key);
+  } catch {
+    // Ignore storage cleanup errors.
+  }
+}
+
+export function reconcileSavedReviewDraft(
+  saved: SavedReviewDraftRecord,
+  currentChapters: ReviewChapterBaseline[],
+): ReconciledReviewDraft {
+  const byId = new Map(currentChapters.map((chapter) => [chapter.id, chapter]));
+  const compatibleDrafts: Record<string, Record<string, string>> = {};
+  const staleConflicts: StaleReviewDraftConflict[] = [];
+
+  for (const [chapterId, savedFields] of Object.entries(saved.drafts)) {
+    const current = byId.get(chapterId);
+    if (!current || !savedFields || typeof savedFields !== "object") continue;
+
+    const changedKeys = Object.keys(savedFields).filter(
+      (key) => typeof savedFields[key] === "string" && savedFields[key] !== current.fields[key],
+    );
+    if (changedKeys.length === 0) continue;
+
+    const savedHash = saved.chapterBaselines[chapterId];
+    if (savedHash && savedHash === current.sourceHash) {
+      compatibleDrafts[chapterId] = { ...current.fields, ...savedFields };
+    } else {
+      staleConflicts.push({
+        chapterId,
+        chapterOrder: current.order,
+        chapterTitle: current.title,
+        savedFields,
+        currentFields: current.fields,
+        changedKeys,
+      });
+    }
+  }
+
+  staleConflicts.sort((left, right) => left.chapterOrder - right.chapterOrder);
+  const selectedChapterId =
+    saved.selectedChapterId && byId.has(saved.selectedChapterId) ? saved.selectedChapterId : null;
+
+  return {
+    compatibleDrafts,
+    staleConflicts,
+    messages: saved.messages,
+    selectedChapterId,
+    selectedFinding: saved.selectedFinding,
+    savedAt: saved.savedAt,
+    restoredChapterCount: Object.keys(compatibleDrafts).length,
+  };
+}
