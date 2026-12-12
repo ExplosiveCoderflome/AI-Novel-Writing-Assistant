@@ -96,7 +96,6 @@ jobs:
       AI_NOVEL_RELEASE_CHANNEL: release
       AI_NOVEL_DATABASE_MODE: sqlite
       DATABASE_URL: file:./dev.db
-      CSC_IDENTITY_AUTO_DISCOVERY: "false"
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v6
@@ -118,6 +117,8 @@ jobs:
         run: node --test desktop/tests/*.test.cjs
       - name: Pack macOS DMG without uploading
         run: node desktop/scripts/run-electron-builder.cjs --mac dmg --${{ matrix.arch }} --publish never
+      - name: Verify macOS bundle code signature
+        run: node desktop/scripts/packaging/verify-mac-signature.cjs --dist desktop/build/dist --arch ${{ matrix.arch }}
       - name: Write macOS build manifest
         run: node scripts/desktop-release/write-build-manifest.cjs --platform mac-${{ matrix.arch }} --dist desktop/build/dist
       - uses: actions/upload-artifact@v6
@@ -276,3 +277,42 @@ jobs:
       - name: Verify Windows package without publishing
         run: node desktop/scripts/run-electron-builder.cjs --dir --win --x64 --publish never
       - run: node desktop/scripts/verify-desktop-package.cjs
+
+  verify-mac-package:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      AI_NOVEL_RELEASE_CHANNEL: release
+      AI_NOVEL_DATABASE_MODE: sqlite
+      DATABASE_URL: file:./dev.db
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.6.0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm stage:desktop
+      - name: Verify packaging contracts
+        run: node --test desktop/tests/*.test.cjs
+      - name: Pack macOS arm64 DMG without publishing
+        run: node desktop/scripts/run-electron-builder.cjs --mac dmg --arm64 --publish never
+      - name: Verify macOS bundle code signature
+        run: node desktop/scripts/packaging/verify-mac-signature.cjs --dist desktop/build/dist --arch arm64
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-verify-mac-arm64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            desktop/build/dist/*-mac-arm64.dmg
+          if-no-files-found: error
+          retention-days: 3
