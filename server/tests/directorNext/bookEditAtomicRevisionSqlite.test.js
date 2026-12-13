@@ -120,6 +120,92 @@ test("world edits accept SQLite CURRENT_TIMESTAMP rows, preserve other changes a
   assert.equal(saved.forces.filter(item => item.name === "船行").length, 1);
 });
 
+test("world scope edits atomically invalidate stale opening world slice and snapshot exposes cross-stage roadmap", async () => {
+  const {
+    loadBookEditSnapshot,
+    renderBookEditSnapshotText,
+  } = require("../../dist/app/director/bookEditAgent/snapshot.js");
+  const novelId = "world-cross-stage";
+  const worldId = "novel_world_world-cross-stage";
+  const staleSlice = JSON.stringify({
+    storyId: novelId,
+    worldId,
+    storyScopeBoundary: "故事应控制在宗门山门之内",
+    metadata: { sliceScope: "opening" },
+  });
+  await prisma.novel.create({
+    data: {
+      id: novelId,
+      title: "杂役不想飞升",
+      directorVersion: "v2",
+      storyWorldSliceJson: staleSlice,
+    },
+  });
+  await prisma.storyMacroPlan.create({
+    data: {
+      novelId,
+      storyInput: "测试",
+      decompositionJson: JSON.stringify({ ending_flavor: "守住初心仍嘴硬只想种田" }),
+      constraintEngineJson: JSON.stringify({
+        constraints: [],
+        engine: {
+          mechanics: {
+            mode: "custom",
+            domain: "修仙境界与灵田手艺",
+            ruleSummary: "修为有炼气筑基；种田手艺无等级只论代价。",
+          },
+          roadmap: {
+            stageScopeMode: "expanding",
+            bookBounds: "青云宗为起点，后续展开坊市与外宗。",
+            openingScope: "青云宗外门灵田",
+            futurePossibilities: ["山门外坊市"],
+            changeAxes: ["势力格局"],
+            stages: [],
+          },
+        },
+      }),
+    },
+  });
+  await prisma.novelWorld.create({
+    data: {
+      id: worldId,
+      novelId,
+      title: "青云宗灵田",
+      structuredDataJson: JSON.stringify({
+        profile: { summary: "青云宗一家独大", identity: "低阶宗门" },
+      }),
+      storySliceJson: staleSlice,
+      storySliceDigest: "stale-digest",
+    },
+  });
+
+  const snapshot = await loadBookEditSnapshot(novelId, prisma);
+  const snapshotText = renderBookEditSnapshotText(snapshot);
+  assert.match(snapshotText, /当前世界切片生效范围（?.*opening.*）?：故事应控制在宗门山门之内|当前世界切片生效范围 \(opening\)：故事应控制在宗门山门之内/);
+  assert.match(snapshotText, /修仙境界与灵田手艺/);
+  assert.match(snapshotText, /青云宗为起点，后续展开坊市与外宗/);
+
+  const request = await seedOperations(novelId, [{
+    id: "expand-summary",
+    targetType: "world",
+    worldId,
+    worldName: "青云宗灵田",
+    field: "summary",
+    label: "世界总览",
+    before: "青云宗一家独大",
+    after: "青云宗只是起步第一站，山门之外仍有外宗、坊市与魔道格局。",
+    reason: "放宽全书舞台",
+  }]);
+  const applied = await executeBookEditOperations(request);
+  assert.deepEqual(applied.appliedIds, ["expand-summary"]);
+
+  const updatedWorld = await prisma.novelWorld.findUniqueOrThrow({ where: { novelId } });
+  const updatedNovel = await prisma.novel.findUniqueOrThrow({ where: { id: novelId } });
+  assert.equal(updatedWorld.storySliceJson, null);
+  assert.equal(updatedWorld.storySliceDigest, null);
+  assert.equal(updatedNovel.storyWorldSliceJson, null);
+});
+
 test("a queued material edit applies once and saves both receipts", async () => {
   const novelId = "atomic-queue";
   await prisma.novel.create({ data: { id: novelId, title: "渡口", directorVersion: "v2" } });

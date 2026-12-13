@@ -21,7 +21,7 @@
 | `character` | 角色定位、性格、背景、目标、秘密、底线、口吻等档案字段 | 禁止在此改名（引导使用「修改姓名」安全流程）；走事务乐观锁、RAG 重建索引与 `character:changed` 事件。 |
 | `volume` | 分卷标题、摘要、主承诺、升级方式、成长、高潮、下卷钩子 | 走活动规划版本与 `VolumePlan` 乐观锁、`syncVolumeArc` 及派生大纲刷新。 |
 | `chapter_plan` | 单章的标题、摘要、作用、任务单和避坑要求 | 已写章必须先展示正文影响。确认时核对预览对应的正文版本。采纳只写章纲，正文由作者另行审阅。 |
-| `world` | 作品绑定世界观（`NovelWorld`，若仅绑定共享库世界 `World` 则自动派生为本书独立的 `NovelWorld` 副本，不改动共享库世界）的名称、概述、世界定位、基调氛围、核心冲突、核心规则 | 走字段级乐观校验、先解析 `structuredDataJson` 再 `normalizeWorldStructuredData` / `buildWorldBindingSupport` 同步更新，并清除旧切片摘要触发按需刷新。 |
+| `world` | 作品绑定世界观（`NovelWorld`，若仅绑定共享库世界 `World` 则自动派生为本书独立的 `NovelWorld` 副本，不改动共享库世界）的名称、概述、世界定位、基调氛围、核心冲突、核心规则 | 走字段级乐观校验与内容快照条件更新（兼容历史 SQLite `CURRENT_TIMESTAMP` 档案并保留真实 409 冲突保护）；先解析 `structuredDataJson` 再同步更新 `bindingContractJson`；当修改 `summary`/`identity`/`coreConflict`/`rulesSummary` 时，同事务原子清空 `NovelWorld.storySliceJson`、`storySliceDigest` 与 `Novel.storyWorldSliceJson`，防止旧开篇切片范围残留。 |
 | `world_force` | 在作品世界观中新增（`action: add`）或调整（`action: update`）势力/组织条目 | 直接写入 `structuredDataJson.forces` 并同步更新 `storySliceJson.activeForces` 与 `bindingContractJson`，世界设定页、势力图谱与写章上下文立即可见。 |
 | `character_create` | 新增角色档案（含姓名、定位、职能、性格、背景、目标、秘密、口吻） | 走同名冲突校验、事务落库、RAG 重建索引与 `character:changed` 事件，支持即时生效与安全边界排队。 |
 | `character_relation` | 新增（`action: add`）或调整（`action: update`）两位已有角色间的关系（表面关系、暗流张力、冲突根源、信息差、关系定位、下个转折） | 走双向配对查重与 `CharacterRelation` 乐观锁更新，落盘后触发角色变更事件，关系图谱与后续写章立即可见。 |
