@@ -1,6 +1,7 @@
-import type {
-  BookOpeningBrief,
-  SendBookOpeningMessageInput,
+import {
+  BOOK_OPENING_FIELD_LIMITS,
+  type BookOpeningBrief,
+  type SendBookOpeningMessageInput,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
 import { AppError } from "../../../middleware/errorHandler";
 import { novelReferenceService } from "../../../services/novel/NovelReferenceService";
@@ -34,9 +35,10 @@ export async function resolveOpeningReferenceBrief(
   const closenessMode = input.referenceClosenessMode
     ?? brief.referenceClosenessMode
     ?? "same_genre_skeleton";
+  const rawTitle = (meta.documentTitle || meta.title || "").trim();
   const binding: OpeningReferenceBinding = {
     analysisId: meta.id,
-    title: meta.documentTitle || meta.title,
+    title: rawTitle.slice(0, BOOK_OPENING_FIELD_LIMITS.referenceBookTitle).trimEnd(),
     closenessMode,
   };
   const sameSelection = brief.referenceBookAnalysisId === binding.analysisId

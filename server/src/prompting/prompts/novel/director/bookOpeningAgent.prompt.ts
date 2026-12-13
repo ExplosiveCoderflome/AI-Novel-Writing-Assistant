@@ -1,6 +1,7 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import {
+  BOOK_OPENING_FIELD_LIMITS,
   BOOK_OPENING_REFERENCE_CLOSENESS_MODES,
   BOOK_OPENING_RUN_MODES,
   BOOK_OPENING_WORLD_MODES,
@@ -14,36 +15,40 @@ const optStrArr = (maxItems: number, maxLen: number) =>
 
 export const bookOpeningBriefPatchSchema = z.object({
   narrativeForm: z.enum(["long_novel", "short_story"]).nullable().optional(),
-  workingTitle: optStr(120),
-  alternateTitles: optStrArr(5, 120),
-  logline: optStr(1000),
-  positioning: optStr(400),
-  sellingPoint: optStr(800),
-  coreConflict: optStr(800),
-  protagonistPath: optStr(800),
-  endingDirection: optStr(600),
-  hookStrategy: optStr(600),
-  progressionLoop: optStr(600),
-  first30ChapterPromise: optStr(800),
-  targetAudience: optStr(240),
-  toneKeywords: optStrArr(8, 40),
+  workingTitle: optStr(BOOK_OPENING_FIELD_LIMITS.workingTitle),
+  alternateTitles: optStrArr(BOOK_OPENING_FIELD_LIMITS.alternateTitlesMax, BOOK_OPENING_FIELD_LIMITS.alternateTitleItem),
+  logline: optStr(BOOK_OPENING_FIELD_LIMITS.logline),
+  positioning: optStr(BOOK_OPENING_FIELD_LIMITS.positioning),
+  sellingPoint: optStr(BOOK_OPENING_FIELD_LIMITS.sellingPoint),
+  coreConflict: optStr(BOOK_OPENING_FIELD_LIMITS.coreConflict),
+  protagonistPath: optStr(BOOK_OPENING_FIELD_LIMITS.protagonistPath),
+  endingDirection: optStr(BOOK_OPENING_FIELD_LIMITS.endingDirection),
+  hookStrategy: optStr(BOOK_OPENING_FIELD_LIMITS.hookStrategy),
+  progressionLoop: optStr(BOOK_OPENING_FIELD_LIMITS.progressionLoop),
+  first30ChapterPromise: optStr(BOOK_OPENING_FIELD_LIMITS.first30ChapterPromise),
+  targetAudience: optStr(BOOK_OPENING_FIELD_LIMITS.targetAudience),
+  toneKeywords: optStrArr(BOOK_OPENING_FIELD_LIMITS.toneKeywordsMax, BOOK_OPENING_FIELD_LIMITS.toneKeywordItem),
   estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(500).nullable().optional(),
-  genreId: optStr(160),
-  genreName: optStr(120),
-  primaryStoryModeId: optStr(160),
-  primaryStoryModeName: optStr(120),
+  genreId: optStr(BOOK_OPENING_FIELD_LIMITS.genreId),
+  genreName: optStr(BOOK_OPENING_FIELD_LIMITS.genreName),
+  primaryStoryModeId: optStr(BOOK_OPENING_FIELD_LIMITS.primaryStoryModeId),
+  primaryStoryModeName: optStr(BOOK_OPENING_FIELD_LIMITS.primaryStoryModeName),
   worldSetupMode: z.enum(BOOK_OPENING_WORLD_MODES).nullable().optional(),
   runMode: z.enum(BOOK_OPENING_RUN_MODES).nullable().optional(),
   referenceClosenessMode: z.enum(BOOK_OPENING_REFERENCE_CLOSENESS_MODES).nullable().optional(),
-  referenceCarryoverSummary: optStr(1200),
+  referenceCarryoverSummary: optStr(BOOK_OPENING_FIELD_LIMITS.referenceCarryoverSummary),
 });
 
 export const bookOpeningAgentOutputSchema = z.object({
   replyText: z.string().trim().min(1).max(3000),
-  quickReplies: z.array(z.string().trim().min(1).max(120)).max(4).default([]),
+  quickReplies: z.array(z.string().trim().min(1).max(BOOK_OPENING_FIELD_LIMITS.quickReplyItem))
+    .max(BOOK_OPENING_FIELD_LIMITS.quickRepliesMax)
+    .default([]),
   brief: bookOpeningBriefPatchSchema,
   readyToLaunch: z.boolean().default(false),
-  missingNotes: z.array(z.string().trim().min(1).max(200)).max(4).default([]),
+  missingNotes: z.array(z.string().trim().min(1).max(BOOK_OPENING_FIELD_LIMITS.missingNoteItem))
+    .max(BOOK_OPENING_FIELD_LIMITS.missingNotesMax)
+    .default([]),
 });
 
 export type BookOpeningAgentRawOutput = z.infer<typeof bookOpeningAgentOutputSchema>;
@@ -93,7 +98,7 @@ export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, Bo
           "9. Respect the author's selected reference closeness mode:",
           "   - `same_genre_skeleton` (Same-genre re-imagining): keep the same genre track, core reader promise, payoff rhythm, and stage-by-stage mainline skeleton as the reference book, while replacing characters, names, world details, and specific events into an independent original novel. Pick the matching genreId and primaryStoryModeId from the Catalog.",
           "   - `structure_only` (Structure reference): learn the hook, pacing, and conflict-loop craft while allowing the genre and plot to diverge freely.",
-          "10. Always populate `referenceCarryoverSummary` in plain language summarizing: (a) what core strengths/skeleton we inherit from the reference book, and (b) what new characters/setting/twist we re-imagine for this novel so the author immediately sees it fits without copying.",
+          "10. Always populate `referenceCarryoverSummary` concisely (within ~600 characters, never an essay) in plain language summarizing: (a) what core strengths/skeleton we inherit from the reference book, and (b) what new characters/setting/twist we re-imagine for this novel so the author immediately sees it fits without copying.",
           "11. If the author asks to make the story closer to or further from the reference book, update `referenceClosenessMode` and `referenceCarryoverSummary` accordingly.",
         ].join("\n")
         : [
@@ -102,7 +107,7 @@ export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, Bo
           "9. 严格遵循作者选定的参考贴近方式：",
           "   - `same_genre_skeleton`（同题仿写）：必须锁定与参考书一致的题材赛道（在可选题材库与推进模式库中优先匹配相同赛道 ID），继承参考书的核心卖点、爽点循环与主线阶段骨架，同时把人物姓名、世界观地名和具体事件替换成全新的独立故事，绝不能写成八竿子打不着的题材。",
           "   - `structure_only`（结构借鉴）：重点学习参考书的开篇钩子、冲突循环与节奏结构，题材和具体剧情可按作者想法自由创新，禁止照搬原作专名和具体事件。",
-          "10. 必须用通俗中文填写 `referenceCarryoverSummary`，清楚写明「保留了参考书哪些核心卖点与主线骨架」以及「本书换成了什么新人物、新背景和新看点」，让作者一眼看出既贴合原书赛道又是一本独立新书。",
+          "10. 必须用简练通俗的中文填写 `referenceCarryoverSummary`（控制在 300～700 字以内，避免写成冗长长文），清楚写明「保留了参考书哪些核心卖点与主线骨架」以及「本书换成了什么新人物、新背景和新看点」，让作者一眼看出既贴合原书赛道又是一本独立新书。",
           "11. 如果作者在聊天里要求“更贴近原书一点”或“只学节奏换个题材”，同步调整 `referenceClosenessMode` 与 `referenceCarryoverSummary` 并在回复里说明调整结果。",
         ].join("\n");
 

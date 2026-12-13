@@ -2,12 +2,15 @@ import type { PrismaClient } from "@prisma/client";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT } from "@ai-novel/shared/types/novelDirector";
 import {
+  BOOK_OPENING_FIELD_LIMITS,
   bookOpeningBriefSchema,
   bookOpeningTurnPayloadSchema,
   type BookOpeningBrief,
   type BookOpeningReferenceClosenessMode,
   type BookOpeningTurnPayload,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
+import { z } from "zod";
+import { AppError } from "../../../middleware/errorHandler";
 import type { BookOpeningAgentRawOutput } from "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt";
 
 export interface OpeningCatalogOption {
@@ -120,12 +123,56 @@ function cleanText(value: string | null | undefined): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function uniqueCleanList(values: Array<string | null | undefined> | null | undefined, max: number): string[] {
+function sliceUtf16Safe(text: string, maxLen: number): string {
+  if (maxLen <= 0) return "";
+  if (text.length <= maxLen) return text;
+  let end = maxLen;
+  const lastCode = text.charCodeAt(end - 1);
+  // Avoid splitting a UTF-16 surrogate pair when slicing by code units.
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    end -= 1;
+  }
+  return text.slice(0, end).trimEnd();
+}
+
+export function clampOpeningText(
+  value: string | null | undefined,
+  maxLen: number,
+  prose = false,
+): string {
+  const cleaned = cleanText(value);
+  if (!cleaned || cleaned.length <= maxLen) return cleaned;
+  if (prose && maxLen > 24) {
+    const windowText = sliceUtf16Safe(cleaned, maxLen);
+    const minBoundary = Math.floor(maxLen * 0.82);
+    let boundary = -1;
+    for (let i = windowText.length - 1; i >= minBoundary; i -= 1) {
+      if ("。！？.!?\n".includes(windowText[i])) {
+        boundary = i + 1;
+        break;
+      }
+    }
+    if (boundary > 0) {
+      return windowText.slice(0, boundary).trimEnd();
+    }
+    const truncated = sliceUtf16Safe(cleaned, maxLen - 1);
+    return truncated ? `${truncated}…` : "";
+  }
+  return sliceUtf16Safe(cleaned, maxLen);
+}
+
+function uniqueCleanList(
+  values: Array<string | null | undefined> | null | undefined,
+  max: number,
+  maxItemLen?: number,
+): string[] {
   if (!Array.isArray(values)) return [];
   const seen = new Set<string>();
   const result: string[] = [];
   for (const item of values) {
-    const cleaned = cleanText(item);
+    const cleaned = typeof maxItemLen === "number"
+      ? clampOpeningText(item, maxItemLen)
+      : cleanText(item);
     if (!cleaned || seen.has(cleaned)) continue;
     seen.add(cleaned);
     result.push(cleaned);
@@ -148,7 +195,12 @@ export function mergeBookOpeningBrief(
   referenceBinding?: OpeningReferenceBinding | null,
 ): BookOpeningBrief {
   const base = previous ?? createEmptyOpeningBrief(writingLanguage);
-  const pickStr = (next: string | null | undefined, fallback: string) => cleanText(next) || fallback;
+  const pickStr = (
+    next: string | null | undefined,
+    fallback: string,
+    maxLen: number,
+    prose = false,
+  ) => clampOpeningText(next, maxLen, prose) || clampOpeningText(fallback, maxLen, prose);
 
   const genreById = new Map(catalog.genres.map(g => [g.id, g]));
   const genreByName = new Map(catalog.genres.map(g => [g.name.toLowerCase(), g]));
@@ -156,7 +208,7 @@ export function mergeBookOpeningBrief(
   const modeByName = new Map(catalog.storyModes.map(m => [m.name.toLowerCase(), m]));
 
   const rawGenreId = cleanText(patch.genreId);
-  const rawGenreName = cleanText(patch.genreName);
+  const rawGenreName = clampOpeningText(patch.genreName, BOOK_OPENING_FIELD_LIMITS.genreName);
   const matchedGenre = (rawGenreId ? genreById.get(rawGenreId) : undefined)
     ?? (rawGenreName ? genreByName.get(rawGenreName.toLowerCase()) : undefined);
   const genrePivotedOffCatalog = Boolean(
@@ -164,15 +216,21 @@ export function mergeBookOpeningBrief(
     && rawGenreName
     && rawGenreName.toLowerCase() !== base.genreName.toLowerCase(),
   );
-  const genreId = matchedGenre
+  const resolvedGenreId = matchedGenre
     ? matchedGenre.id
     : genrePivotedOffCatalog
       ? null
       : (base.genreId && genreById.has(base.genreId) ? base.genreId : null);
-  const genreName = matchedGenre?.name || rawGenreName || base.genreName;
+  const genreId = resolvedGenreId && resolvedGenreId.length <= BOOK_OPENING_FIELD_LIMITS.genreId
+    ? resolvedGenreId
+    : null;
+  const genreName = clampOpeningText(
+    matchedGenre?.name || rawGenreName || base.genreName,
+    BOOK_OPENING_FIELD_LIMITS.genreName,
+  );
 
   const rawModeId = cleanText(patch.primaryStoryModeId);
-  const rawModeName = cleanText(patch.primaryStoryModeName);
+  const rawModeName = clampOpeningText(patch.primaryStoryModeName, BOOK_OPENING_FIELD_LIMITS.primaryStoryModeName);
   const matchedMode = (rawModeId ? modeById.get(rawModeId) : undefined)
     ?? (rawModeName ? modeByName.get(rawModeName.toLowerCase()) : undefined);
   const modePivotedOffCatalog = Boolean(
@@ -180,21 +238,45 @@ export function mergeBookOpeningBrief(
     && rawModeName
     && rawModeName.toLowerCase() !== base.primaryStoryModeName.toLowerCase(),
   );
-  const primaryStoryModeId = matchedMode
+  const resolvedModeId = matchedMode
     ? matchedMode.id
     : modePivotedOffCatalog
       ? null
       : (base.primaryStoryModeId && modeById.has(base.primaryStoryModeId) ? base.primaryStoryModeId : null);
-  const primaryStoryModeName = matchedMode?.name || rawModeName || base.primaryStoryModeName;
+  const primaryStoryModeId = resolvedModeId && resolvedModeId.length <= BOOK_OPENING_FIELD_LIMITS.primaryStoryModeId
+    ? resolvedModeId
+    : null;
+  const primaryStoryModeName = clampOpeningText(
+    matchedMode?.name || rawModeName || base.primaryStoryModeName,
+    BOOK_OPENING_FIELD_LIMITS.primaryStoryModeName,
+  );
 
-  const workingTitle = pickStr(patch.workingTitle, base.workingTitle);
-  const nextAltTitles = uniqueCleanList(patch.alternateTitles, 5).filter(t => t !== workingTitle);
+  const workingTitle = pickStr(patch.workingTitle, base.workingTitle, BOOK_OPENING_FIELD_LIMITS.workingTitle);
+  const nextAltTitles = uniqueCleanList(
+    patch.alternateTitles,
+    BOOK_OPENING_FIELD_LIMITS.alternateTitlesMax,
+    BOOK_OPENING_FIELD_LIMITS.alternateTitleItem,
+  ).filter(t => t !== workingTitle);
   const alternateTitles = nextAltTitles.length > 0
     ? nextAltTitles
-    : base.alternateTitles.filter(t => t !== workingTitle);
+    : uniqueCleanList(
+      base.alternateTitles.filter(t => t !== workingTitle),
+      BOOK_OPENING_FIELD_LIMITS.alternateTitlesMax,
+      BOOK_OPENING_FIELD_LIMITS.alternateTitleItem,
+    );
 
-  const nextTones = uniqueCleanList(patch.toneKeywords, 8);
-  const toneKeywords = nextTones.length > 0 ? nextTones : base.toneKeywords;
+  const nextTones = uniqueCleanList(
+    patch.toneKeywords,
+    BOOK_OPENING_FIELD_LIMITS.toneKeywordsMax,
+    BOOK_OPENING_FIELD_LIMITS.toneKeywordItem,
+  );
+  const toneKeywords = nextTones.length > 0
+    ? nextTones
+    : uniqueCleanList(
+      base.toneKeywords,
+      BOOK_OPENING_FIELD_LIMITS.toneKeywordsMax,
+      BOOK_OPENING_FIELD_LIMITS.toneKeywordItem,
+    );
 
   const rawChapters = patch.estimatedChapterCount;
   const narrativeForm = patch.narrativeForm ?? base.narrativeForm ?? "long_novel";
@@ -203,20 +285,29 @@ export function mergeBookOpeningBrief(
       ? Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, Math.min(500, Math.round(rawChapters)))
       : base.estimatedChapterCount ?? 80;
 
+  const rawRefId = referenceBinding === null
+    ? null
+    : (referenceBinding?.analysisId ?? base.referenceBookAnalysisId ?? null);
+  const referenceBookAnalysisId = rawRefId && rawRefId.trim().length <= BOOK_OPENING_FIELD_LIMITS.referenceBookAnalysisId
+    ? rawRefId.trim()
+    : null;
+
   return bookOpeningBriefSchema.parse({
     narrativeForm,
     workingTitle,
     alternateTitles,
-    logline: pickStr(patch.logline, base.logline),
-    positioning: pickStr(patch.positioning, base.positioning),
-    sellingPoint: pickStr(patch.sellingPoint, base.sellingPoint),
-    coreConflict: pickStr(patch.coreConflict, base.coreConflict),
-    protagonistPath: pickStr(patch.protagonistPath, base.protagonistPath),
-    endingDirection: pickStr(patch.endingDirection, base.endingDirection),
-    hookStrategy: pickStr(patch.hookStrategy, base.hookStrategy),
-    progressionLoop: pickStr(patch.progressionLoop, base.progressionLoop),
-    first30ChapterPromise: narrativeForm === "short_story" ? "" : pickStr(patch.first30ChapterPromise, base.first30ChapterPromise),
-    targetAudience: pickStr(patch.targetAudience, base.targetAudience),
+    logline: pickStr(patch.logline, base.logline, BOOK_OPENING_FIELD_LIMITS.logline, true),
+    positioning: pickStr(patch.positioning, base.positioning, BOOK_OPENING_FIELD_LIMITS.positioning, true),
+    sellingPoint: pickStr(patch.sellingPoint, base.sellingPoint, BOOK_OPENING_FIELD_LIMITS.sellingPoint, true),
+    coreConflict: pickStr(patch.coreConflict, base.coreConflict, BOOK_OPENING_FIELD_LIMITS.coreConflict, true),
+    protagonistPath: pickStr(patch.protagonistPath, base.protagonistPath, BOOK_OPENING_FIELD_LIMITS.protagonistPath, true),
+    endingDirection: pickStr(patch.endingDirection, base.endingDirection, BOOK_OPENING_FIELD_LIMITS.endingDirection, true),
+    hookStrategy: pickStr(patch.hookStrategy, base.hookStrategy, BOOK_OPENING_FIELD_LIMITS.hookStrategy, true),
+    progressionLoop: pickStr(patch.progressionLoop, base.progressionLoop, BOOK_OPENING_FIELD_LIMITS.progressionLoop, true),
+    first30ChapterPromise: narrativeForm === "short_story"
+      ? ""
+      : pickStr(patch.first30ChapterPromise, base.first30ChapterPromise, BOOK_OPENING_FIELD_LIMITS.first30ChapterPromise, true),
+    targetAudience: pickStr(patch.targetAudience, base.targetAudience, BOOK_OPENING_FIELD_LIMITS.targetAudience, true),
     toneKeywords,
     estimatedChapterCount,
     writingLanguage,
@@ -226,12 +317,10 @@ export function mergeBookOpeningBrief(
     primaryStoryModeName,
     worldSetupMode: patch.worldSetupMode ?? base.worldSetupMode,
     runMode: patch.runMode ?? base.runMode,
-    referenceBookAnalysisId: referenceBinding === null
-      ? null
-      : (referenceBinding?.analysisId ?? base.referenceBookAnalysisId ?? null),
+    referenceBookAnalysisId,
     referenceBookTitle: referenceBinding === null
       ? ""
-      : (referenceBinding?.title || base.referenceBookTitle),
+      : clampOpeningText(referenceBinding?.title || base.referenceBookTitle, BOOK_OPENING_FIELD_LIMITS.referenceBookTitle),
     referenceClosenessMode: referenceBinding === null
       ? null
       : referenceBinding
@@ -239,8 +328,101 @@ export function mergeBookOpeningBrief(
         : (patch.referenceClosenessMode ?? base.referenceClosenessMode ?? null),
     referenceCarryoverSummary: referenceBinding === null
       ? ""
-      : pickStr(patch.referenceCarryoverSummary, base.referenceCarryoverSummary),
+      : pickStr(
+        patch.referenceCarryoverSummary,
+        base.referenceCarryoverSummary,
+        BOOK_OPENING_FIELD_LIMITS.referenceCarryoverSummary,
+        true,
+      ),
   });
+}
+
+export function buildOpeningTurnPayload(input: {
+  brief: BookOpeningBrief;
+  quickReplies?: Array<string | null | undefined> | null;
+  readyToLaunch?: boolean;
+  missingNotes?: Array<string | null | undefined> | null;
+}): BookOpeningTurnPayload {
+  return bookOpeningTurnPayloadSchema.parse({
+    brief: input.brief,
+    quickReplies: uniqueCleanList(
+      input.quickReplies,
+      BOOK_OPENING_FIELD_LIMITS.quickRepliesMax,
+      BOOK_OPENING_FIELD_LIMITS.quickReplyItem,
+    ),
+    readyToLaunch: Boolean(input.readyToLaunch) && isOpeningBriefLaunchable(input.brief),
+    missingNotes: uniqueCleanList(
+      input.missingNotes,
+      BOOK_OPENING_FIELD_LIMITS.missingNotesMax,
+      BOOK_OPENING_FIELD_LIMITS.missingNoteItem,
+    ),
+  });
+}
+
+const BRIEF_FIELD_LABELS: Record<string, { zh: string; en: string }> = {
+  workingTitle: { zh: "暂定书名", en: "Working title" },
+  alternateTitles: { zh: "备选书名", en: "Alternate titles" },
+  logline: { zh: "一句话核心", en: "Logline" },
+  positioning: { zh: "故事定位", en: "Positioning" },
+  sellingPoint: { zh: "核心卖点", en: "Selling point" },
+  coreConflict: { zh: "核心冲突", en: "Core conflict" },
+  protagonistPath: { zh: "主角成长线", en: "Protagonist arc" },
+  endingDirection: { zh: "结局方向", en: "Ending direction" },
+  hookStrategy: { zh: "开篇钩子", en: "Opening hook" },
+  progressionLoop: { zh: "推进循环", en: "Progression loop" },
+  first30ChapterPromise: { zh: "前 30 章承诺", en: "First 30 chapters promise" },
+  targetAudience: { zh: "目标读者", en: "Target audience" },
+  toneKeywords: { zh: "气质标签", en: "Tone keywords" },
+  estimatedChapterCount: { zh: "预计章节数", en: "Estimated chapters" },
+  genreName: { zh: "题材名称", en: "Genre name" },
+  primaryStoryModeName: { zh: "推进模式名称", en: "Story mode name" },
+  referenceBookTitle: { zh: "参考作品名称", en: "Reference book title" },
+  referenceCarryoverSummary: { zh: "参考承接方案", en: "Reference carryover plan" },
+  quickReplies: { zh: "快捷回复选项", en: "Quick replies" },
+  missingNotes: { zh: "待补全提示", en: "Missing notes" },
+};
+
+export function formatBookOpeningTurnFailure(
+  error: unknown,
+  writingLanguage: WritingLanguage = "zh-CN",
+): string {
+  const isEn = writingLanguage === "en";
+  if (error instanceof AppError && error.message.trim()) {
+    return error.message.trim();
+  }
+  if (error instanceof z.ZodError) {
+    const first = error.issues[0];
+    const fieldKey = first?.path
+      .map(segment => String(segment))
+      .find(segment => Object.hasOwn(BRIEF_FIELD_LABELS, segment));
+    const fieldLabel = fieldKey
+      ? BRIEF_FIELD_LABELS[fieldKey][isEn ? "en" : "zh"]
+      : (isEn ? "Opening brief" : "开书方案");
+    const isTooBig = first?.code === "too_big";
+    if (isEn) {
+      return isTooBig
+        ? `This opening turn could not be saved because "${fieldLabel}" exceeded the length limit. Please try again.`
+        : `This opening turn could not be saved because "${fieldLabel}" did not match the expected format. Please try again.`;
+    }
+    return isTooBig
+      ? `本轮开书构思未能保存：${fieldLabel}超出长度上限，请重试。`
+      : `本轮开书构思未能保存：${fieldLabel}格式校验未通过，请重试。`;
+  }
+  if (error instanceof Error) {
+    const firstLine = error.message
+      .split(/\r?\n/)
+      .map(line => line.trim())
+      .find(Boolean);
+    if (firstLine) {
+      const detail = clampOpeningText(firstLine.replace(/\s+/g, " "), 220);
+      return isEn
+        ? `This opening turn did not finish: ${detail}. Please try again.`
+        : `本轮开书构思未完成：${detail}。可以调整后重试。`;
+    }
+  }
+  return isEn
+    ? "This opening turn did not finish. You can try sending that idea again."
+    : "本轮开书构思未完成，可以用这句话再试一次。";
 }
 
 export function isOpeningBriefLaunchable(brief: BookOpeningBrief | null): boolean {
