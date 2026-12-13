@@ -8,7 +8,7 @@
 
 ## 准备发布摘要
 
-发版前根据本次用户可见改动，准备 `docs/releases/mintlify/vX.Y.Z.json`，在合入 `main` 的发版候选中包含它。每条数组内容是一行 Markdown 列表正文，脚本会生成列表符号。
+发版前根据本次用户可见改动，准备 `docs/releases/mintlify/vX.Y.Z.json`，在合入 `main` 的发版候选中包含它。`zh` 和 `en` 都必须是非空数组，每项为单行 Markdown 列表正文，脚本会生成列表符号。
 
 ```json
 {
@@ -17,7 +17,7 @@
 }
 ```
 
-中英文应描述相同的改动，按新增、优化、修复顺序写有内容的条目。可以参考同一版本的 GitHub Release 正文或项目发版记录，核对实际提交范围。日期根据 GitHub Release 的 `published_at` 按北京时间生成，根目录 README 与总更新历史继续按日期维护。
+中英文应描述相同的改动，按新增、优化、修复顺序写有内容的条目。准备候选版时核对实际提交范围，补录已发布版本时必须核对对应的 GitHub Release 和标签。省略未经证实的变动、日期和下载声明。日期根据 GitHub Release 的 `published_at` 按北京时间生成，根目录 README 与总更新历史遵循[版本与日期规则](desktop-release-versioning.md)。
 
 ## 页面写入范围
 

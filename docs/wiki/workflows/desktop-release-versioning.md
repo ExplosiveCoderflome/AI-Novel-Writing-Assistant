@@ -8,7 +8,7 @@
 
 - `desktop/package.json` 的 `version` 是桌面客户端唯一版本源。
 - `docs/releases/release-notes.md` 是完整更新历史的唯一内容源；应用内说明按当前 package version 读取同版本日期条目。发版说明测试要求版本号有对应条目，版本升级不能只改 package version。
-- 项目仍使用日期作为更新标识；尚未正式发布的版本必须明确标为候选，不能让候选号看起来像可下载版本。
+- 日常更新合并到当天的 `### YYYY-MM-DD`。正式桌面版使用 `### YYYY-MM-DD · vX.Y.Z`，同日多次发版各保留独立条目，便于客户端按版本读取。后续日常更新不能混入已发布的版本。尚未正式发布的候选版须明确标注，不能宣称可下载。
 - 前端网页开发态从 Vite 注入的 `VITE_APP_VERSION` 读取该版本，桌面运行态优先读取 Electron runtime 提供的 `appVersion`。
 - 正式发布 tag 必须是 `vX.Y.Z`，并且 `X.Y.Z` 必须等于 `desktop/package.json` 的 `version`。
 - 不在 UI、README 或发布脚本中硬编码另一个客户端版本号。
@@ -20,9 +20,11 @@
 ## Release Steps
 
 1. 发新版桌面包前，先运行 `pnpm release:desktop:bump X.Y.Z` 更新 `desktop/package.json`。
-2. 更新用户可见 release notes 和 README 最新更新，说明该版本面向用户的变化。
+2. 审查本次发布范围，先更新完整历史，再将最新更新块和历史链接同步到 README。候选提交中同时包含 [Mintlify 双语摘要](mintlify-release-document-sync.md)。
 3. 合入 `main` 后运行 `node scripts/trigger-desktop-release.cjs --dry-run`，确认工作区、分支、tag、类型检查和测试都通过。dry-run 也执行检查，但不创建 tag 或 push。相同干净提交已有本地通过记录时会复用该记录；需要重新验证时添加 `--force-tests`。
 4. 只使用与 `desktop/package.json` 对齐的 `vX.Y.Z` tag 触发正式 GitHub Release。
+
+默认通过 GitHub 工作流打包。用户明确要求本地产物、执行本地打包验证或项目流程明确需要本地准备时才在本机打包。分支名、手动触发和非匹配标签均不能用于正式上传。触发后交付推送的引用与工作流链接，只有用户明确要求时才等待或监控。工作流启动只能证明触发成功，确认正式发布还需要对应版本的公开 Release 和安装资产。
 
 ## 发布检查与拒绝规则
 
