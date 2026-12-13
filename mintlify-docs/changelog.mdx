@@ -12,6 +12,13 @@ keywords:
 
 以下汇总近期桌面版本的用户可见更新。如需查看完整历史，可前往源仓库的 [release-notes.md](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/blob/main/docs/releases/release-notes.md) 或 GitHub [Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases) 页面。
 
+<Update label="2026-12-13" description="v0.9.4">
+
+- 修复「AI 对话开书」在模型生成较长的参考承接方案、故事定位或快捷回复选项时，收尾阶段校验失败导致整轮结果丢失且反复重试持续消耗额度的问题：方案合并与保存前会按字段上限平滑收束并正常落盘展示。
+- 修复「AI 对话开书」单轮失败时仅显示笼统提示且在页面上重复渲染两次的问题：记录并清晰展示真实失败原因，便于快速定位与调整重试。
+
+</Update>
+
 <Update label="2026-12-12" description="v0.9.3">
 
 - 升级「拆书 → 仿写 / 续写开书」闭环：新增「仿写准备」「续写准备」目标预设、长篇章节范围一键推荐、开书弹窗原地补齐缺失小节、原文覆盖范围感知，以及原作专名清单、开篇前三章结构、阶段终局人物状态与未完线索的结构化沉淀。
