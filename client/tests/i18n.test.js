@@ -193,3 +193,71 @@ test('display interpolation keeps nullable JSX values empty and refuses rich con
   assert.equal(toUiText('原有正文'),'原有正文');
   assert.throws(()=>toUiText({type:'p',content:'正文'}),/primitive/i);
 });
+
+test('first-launch system locale detection protects Chinese environments and prioritizes saved preferences', async t => {
+  const {resolveSystemLocale, readPreferredLocale} = await import('../src/i18n/locale.ts');
+  for (const list of [
+    ['zh-CN'],
+    ['zh-CN', 'en-US'],
+    ['zh-Hans-CN', 'en'],
+    ['zh-TW'],
+    ['zh-HK'],
+    ['zh_CN.UTF-8'],
+    ['ja-JP', 'zh-CN'],
+    [],
+    null,
+    ['C'],
+    ['POSIX'],
+    ['C.UTF-8'],
+  ]) {
+    assert.equal(resolveSystemLocale(list), 'zh-CN', JSON.stringify(list));
+  }
+  for (const list of [
+    ['en-US'],
+    ['en-GB', 'en'],
+    ['en_US.UTF-8'],
+    ['en-US', 'zh-CN'],
+    ['fr-FR'],
+    ['ja-JP'],
+    ['de-DE', 'en-US'],
+  ]) {
+    assert.equal(resolveSystemLocale(list), 'en', JSON.stringify(list));
+  }
+
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const browser = {
+    navigator: {languages: ['en-US', 'en'], language: 'en-US'},
+    localStorage: {getItem: () => null},
+  };
+  Object.defineProperty(globalThis, 'window', {configurable: true, value: browser});
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'window', previous);
+    else delete globalThis.window;
+  });
+
+  // First launch in English browser picks English automatically.
+  assert.equal(readPreferredLocale(), 'en');
+  // Explicit saved Chinese preference always overrides an English browser.
+  browser.localStorage.getItem = () => 'zh-CN';
+  assert.equal(readPreferredLocale(), 'zh-CN');
+  // First launch in Chinese browser (even with English secondary) stays Chinese.
+  browser.localStorage.getItem = () => null;
+  browser.navigator = {languages: ['zh-CN', 'en-US'], language: 'zh-CN'};
+  assert.equal(readPreferredLocale(), 'zh-CN');
+  browser.navigator = {languages: ['zh-TW'], language: 'zh-TW'};
+  assert.equal(readPreferredLocale(), 'zh-CN');
+});
+
+test('HTML startup detects browser language on first launch without overriding saved preferences', async () => {
+  const {createStartupLocaleScript} = await import('../src/i18n/bootstrap.ts');
+  const run = (env) => {
+    const document = {documentElement: {lang: ''}, title: '', querySelectorAll: () => []};
+    vm.runInNewContext(createStartupLocaleScript(), {document, ...env});
+    return document.documentElement.lang;
+  };
+  assert.equal(run({window: {navigator: {languages: ['en-US']}}, localStorage: {getItem: () => null}}), 'en');
+  assert.equal(run({window: {navigator: {languages: ['zh-CN', 'en-US']}}, localStorage: {getItem: () => null}}), 'zh-CN');
+  assert.equal(run({window: {navigator: {languages: ['zh-HK']}}, localStorage: {getItem: () => null}}), 'zh-CN');
+  assert.equal(run({window: {navigator: {languages: ['en-US']}}, localStorage: {getItem: () => 'zh-CN'}}), 'zh-CN');
+  assert.equal(run({window: {navigator: {languages: ['zh-CN']}}, localStorage: {getItem: () => 'en'}}), 'en');
+});

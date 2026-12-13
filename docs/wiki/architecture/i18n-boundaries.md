@@ -19,7 +19,7 @@ AI 内容遵循独立的作品创作语言合同。新书表单可按界面语�
 ### 客户端运行时入口
 
 - `client/src/i18n/index.ts` 是 UI 模块的公共入口，导出实例、语言切换、React hook 和格式化能力。使用 i18next 27 与 react-i18next 18，开发和 CI 基线为 Node 24；依赖要求 Node 22+，根版本范围与之保持一致。
-- 当前只支持 `zh-CN` 与 `en`。默认和缺译回退为 `zh-CN`，不根据浏览器语言自动切换；偏好保存到 `ai-novel.ui.locale`。存储不可用时仍允许当前界面切换。
+- 当前只支持 `zh-CN` 与 `en`，缺译和不可识别环境回退为 `zh-CN`。语言选择按「显式保存偏好 > 首次启动系统语言 > 默认 `zh-CN`」决策：Web / Demo 在首次启动且 `ai-novel.ui.locale` 未保存时读取 `window.navigator.languages` / `window.navigator.language`（HTML 启动内联脚本与 React 运行时保持同一逻辑，避免首屏闪烁）；Electron 桌面端在 `app.whenReady()` 后且 `ui-locale.json` 尚无已保存偏好时读取 `app.getPreferredSystemLanguages()` / `app.getLocale()`。任意中文语言标签（`zh`、`zh-CN`、`zh-Hans`、`zh-TW`、`zh-HK`、`zh-SG` 等）以及空/不可识别/POSIX（`C`/`POSIX`）环境一律落回 `zh-CN`，英文及其他已识别非中文语言落入 `en`；一旦用户手动切换（或已有 `ui-locale.json` / `ai-novel.ui.locale`），已保存偏好永久优先。存储不可用时仍允许当前界面切换。
 - `main.tsx` 在应用挂载前加载运行时，覆盖连接门禁、桌面启动页和通知入口。语言变化只更新展示及文档语言/标题，不刷新路由。
 - `locales/<locale>/<namespace>.ts` 和 `locales/<locale>/features/<feature>/` 保存带类型的内置资源。功能资源通过自己的 `index.ts` 聚合：`messages.ts` 放固定界面句子，`presentation.ts` 放状态、阶段与非组件展示函数所需的结构化文案。新增 namespace 时同时注册两种语言；词条名和插值参数由类型与资源测试约束。
 - Vite 将 bootstrap 词库生成内联脚本，HTML 用 `data-i18n-bootstrap` 标记启动文案；首屏与 React 使用同一来源，不引入外部词库请求。
