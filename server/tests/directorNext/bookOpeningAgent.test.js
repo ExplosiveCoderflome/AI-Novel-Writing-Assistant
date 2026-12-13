@@ -7,14 +7,21 @@ const {
 } = require("../../dist/prompting/prompts/novel/director/bookOpeningAgent.prompt");
 const {
   buildOpeningConfirmRequest,
+  buildOpeningTurnPayload,
   createEmptyOpeningBrief,
+  formatBookOpeningTurnFailure,
   isOpeningBriefLaunchable,
   mergeBookOpeningBrief,
   parseOpeningTurnPayload,
   renderCurrentBriefText,
   renderOpeningCatalogText,
 } = require("../../dist/app/director/bookOpeningAgent");
-const { launchBookOpeningSchema } = require("@ai-novel/shared/types/director/bookOpeningAgent");
+const {
+  BOOK_OPENING_FIELD_LIMITS,
+  bookOpeningBriefSchema,
+  launchBookOpeningSchema,
+} = require("@ai-novel/shared/types/director/bookOpeningAgent");
+const { AppError } = require("../../dist/middleware/errorHandler");
 
 const SAMPLE_CATALOG = {
   genres: [
@@ -336,4 +343,130 @@ test("creativeCarryoverContract supports closeness modes and formats structured 
   assert.match(block, /同题仿写/);
   assert.match(block, /古代悬疑探案/);
   assert.match(block, /小吏入局查账/);
+});
+
+test("mergeBookOpeningBrief clamps over-length fields and buildOpeningTurnPayload keeps payloads readable", () => {
+  const longCarryover = `${"保留原书层层反转与节奏推进骨架，重构全部人物与宗门背景。".repeat(60)}`;
+  assert.ok(longCarryover.length > BOOK_OPENING_FIELD_LIMITS.referenceCarryoverSummary);
+  const longPositioning = `${"悬疑权谋与小人物智斗长篇定位说明。".repeat(40)}`;
+  assert.ok(longPositioning.length > BOOK_OPENING_FIELD_LIMITS.positioning);
+  const emojiBoundaryTitle = `${"a".repeat(BOOK_OPENING_FIELD_LIMITS.workingTitle - 1)}🔥后续标题`;
+
+  const merged = mergeBookOpeningBrief(
+    null,
+    {
+      workingTitle: emojiBoundaryTitle,
+      alternateTitles: [
+        "备选".repeat(80),
+        "正常书名",
+        "   ",
+        "备选三",
+        "备选四",
+        "备选五",
+        "备选六",
+      ],
+      logline: "主线梗概。".repeat(260),
+      positioning: longPositioning,
+      sellingPoint: "核心卖点。".repeat(220),
+      coreConflict: "核心冲突。".repeat(220),
+      protagonistPath: "主角成长线。".repeat(220),
+      endingDirection: "结局方向。".repeat(160),
+      hookStrategy: "开篇钩子。".repeat(160),
+      progressionLoop: "推进循环。".repeat(160),
+      first30ChapterPromise: "前三十章承诺。".repeat(180),
+      targetAudience: "目标读者群。".repeat(80),
+      toneKeywords: ["超长气质标签".repeat(10), "悬疑", "", "紧凑", "a", "b", "c", "d", "e", "f"],
+      genreName: "题材".repeat(80),
+      primaryStoryModeName: "模式".repeat(80),
+      referenceCarryoverSummary: longCarryover,
+    },
+    SAMPLE_CATALOG,
+    "zh-CN",
+    {
+      analysisId: "analysis_long_title",
+      title: "超长参考书名".repeat(60),
+      closenessMode: "same_genre_skeleton",
+    },
+  );
+
+  assert.equal(bookOpeningBriefSchema.safeParse(merged).success, true);
+  assert.ok(merged.workingTitle.length <= BOOK_OPENING_FIELD_LIMITS.workingTitle);
+  assert.equal(/[\uD800-\uDBFF]$/.test(merged.workingTitle), false);
+  assert.ok(merged.referenceCarryoverSummary.length <= BOOK_OPENING_FIELD_LIMITS.referenceCarryoverSummary);
+  assert.ok(merged.referenceCarryoverSummary.endsWith("。"));
+  assert.ok(merged.positioning.length <= BOOK_OPENING_FIELD_LIMITS.positioning);
+  assert.ok(merged.referenceBookTitle.length <= BOOK_OPENING_FIELD_LIMITS.referenceBookTitle);
+  assert.ok(merged.alternateTitles.length <= BOOK_OPENING_FIELD_LIMITS.alternateTitlesMax);
+  assert.ok(merged.alternateTitles.every(item => item.length > 0 && item.length <= BOOK_OPENING_FIELD_LIMITS.alternateTitleItem));
+  assert.ok(merged.toneKeywords.length <= BOOK_OPENING_FIELD_LIMITS.toneKeywordsMax);
+  assert.ok(merged.toneKeywords.every(item => item.length > 0 && item.length <= BOOK_OPENING_FIELD_LIMITS.toneKeywordItem));
+
+  const payload = buildOpeningTurnPayload({
+    brief: merged,
+    quickReplies: ["   ", "帮我把开篇节奏再拉快一点".repeat(15), "换个更硬核的书名", "a", "b", "c"],
+    readyToLaunch: true,
+    missingNotes: ["", "可以再细化反派动机".repeat(30), "确认主角身份"],
+  });
+  assert.equal(payload.readyToLaunch, true);
+  assert.equal(payload.quickReplies.length, BOOK_OPENING_FIELD_LIMITS.quickRepliesMax);
+  assert.ok(payload.quickReplies.every(item => item.length > 0 && item.length <= BOOK_OPENING_FIELD_LIMITS.quickReplyItem));
+  assert.equal(payload.missingNotes.length, 2);
+  assert.ok(payload.missingNotes.every(item => item.length > 0 && item.length <= BOOK_OPENING_FIELD_LIMITS.missingNoteItem));
+
+  const restored = parseOpeningTurnPayload(JSON.stringify(payload));
+  assert.ok(restored);
+  assert.equal(restored.readyToLaunch, true);
+  assert.equal(restored.brief.referenceCarryoverSummary, merged.referenceCarryoverSummary);
+});
+
+test("bookOpeningAgentOutputSchema accepts extra list items so merge/payload can clamp them instead of failing", () => {
+  const parsed = bookOpeningAgentOutputSchema.parse({
+    replyText: "这里整理了多个方向供你挑选。",
+    quickReplies: ["选项一", "选项二", "选项三", "选项四", "选项五", "选项六"],
+    missingNotes: ["提示一", "提示二", "提示三", "提示四", "提示五"],
+    readyToLaunch: true,
+    brief: {
+      workingTitle: "青云旧账",
+      logline: "小账房借盐税旧案撬动州府暗网。",
+      alternateTitles: ["备选1", "备选2", "备选3", "备选4", "备选5", "备选6"],
+      toneKeywords: ["悬疑", "权谋", "古风", "智斗", "反转", "慢热", "群像", "写实", "高能"],
+    },
+  });
+  const merged = mergeBookOpeningBrief(null, parsed.brief, SAMPLE_CATALOG, "zh-CN");
+  const payload = buildOpeningTurnPayload({
+    brief: merged,
+    quickReplies: parsed.quickReplies,
+    readyToLaunch: parsed.readyToLaunch,
+    missingNotes: parsed.missingNotes,
+  });
+  assert.equal(merged.alternateTitles.length, BOOK_OPENING_FIELD_LIMITS.alternateTitlesMax);
+  assert.equal(merged.toneKeywords.length, BOOK_OPENING_FIELD_LIMITS.toneKeywordsMax);
+  assert.equal(payload.quickReplies.length, BOOK_OPENING_FIELD_LIMITS.quickRepliesMax);
+  assert.equal(payload.missingNotes.length, BOOK_OPENING_FIELD_LIMITS.missingNotesMax);
+});
+
+test("formatBookOpeningTurnFailure preserves concrete ZodError, AppError, model errors, and strips internal prompt prefixes", () => {
+  const zodRes = bookOpeningBriefSchema.safeParse({ referenceCarryoverSummary: "字".repeat(1300) });
+  assert.equal(zodRes.success, false);
+  const zhZod = formatBookOpeningTurnFailure(zodRes.error, "zh-CN");
+  assert.match(zhZod, /参考承接方案/);
+  assert.match(zhZod, /超出长度上限/);
+
+  const enZod = formatBookOpeningTurnFailure(zodRes.error, "en");
+  assert.match(enZod, /Reference carryover plan/);
+  assert.match(enZod, /length limit/);
+
+  assert.equal(formatBookOpeningTurnFailure(new AppError("所选参考拆书不可用", 400), "zh-CN"), "所选参考拆书不可用");
+  assert.match(formatBookOpeningTurnFailure(new Error("429 rate limit exceeded"), "zh-CN"), /请求过于频繁|429/);
+
+  const structuredErr = new Error("[novel.director.book_opening_agent@v2] LLM 输出经修复后仍未通过 Schema 校验。错误：invalid");
+  structuredErr.name = "StructuredOutputError";
+  const zhStructured = formatBookOpeningTurnFailure(structuredErr, "zh-CN");
+  assert.doesNotMatch(zhStructured, /book_opening_agent@v2/);
+  assert.match(zhStructured, /格式校验/);
+
+  const prefixedErr = new Error("[novel.director.book_opening_agent@v2] 数据库连接中断");
+  const zhPrefixed = formatBookOpeningTurnFailure(prefixedErr, "zh-CN");
+  assert.doesNotMatch(zhPrefixed, /book_opening_agent@v2/);
+  assert.match(zhPrefixed, /数据库连接中断/);
 });

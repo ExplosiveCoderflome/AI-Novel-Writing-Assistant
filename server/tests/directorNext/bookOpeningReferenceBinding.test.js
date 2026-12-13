@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { buildAdaptationCarryover } = require("../fixtures/adaptationCarryover.cjs");
 const { loadRuntimeSource } = require("../novelProduction/sourceHarness.cjs");
-const { createEmptyOpeningBrief, isOpeningBriefLaunchable } = require("../../dist/app/director/bookOpeningAgent/brief");
+const { clampOpeningText, createEmptyOpeningBrief, isOpeningBriefLaunchable } = require("../../dist/app/director/bookOpeningAgent/brief");
 const { launchBookOpeningSchema } = require("@ai-novel/shared/types/director/bookOpeningAgent");
 
 function harness({ generateCarryover = async input => ({ status: "ready", contract: buildAdaptationCarryover({
@@ -11,10 +11,15 @@ function harness({ generateCarryover = async input => ({ status: "ready", contra
   const launched = [], saved = [], reads = [], generationInputs = [];
   const errors = { AppError: class AppError extends Error {} };
   const reference = loadRuntimeSource("../../../app/director/bookOpeningAgent/reference.ts", {
+    "@ai-novel/shared/types/director/bookOpeningAgent": require("@ai-novel/shared/types/director/bookOpeningAgent"),
+    "./brief": { clampOpeningText },
     "../../../middleware/errorHandler": errors,
     "../../../services/novel/NovelReferenceService": { novelReferenceService: {
       getAnalysisSummaryMeta: async id => {
         reads.push(id);
+        if (id === "ref-emoji") {
+          return { id, documentTitle: `${"书".repeat(199)}🔥超长标题`, title: "Analysis" };
+        }
         return ["ref-A", "ref-B"].includes(id)
           ? { id, documentTitle: `Book ${id.slice(-1)}`, title: "Analysis" } : null;
       },
@@ -143,9 +148,13 @@ test("chat reference resolution clears a prior carryover summary when the bindin
   const detached = await h.resolveOpeningReferenceBrief(h.brief, { referenceBookAnalysisId: null });
   assert.equal(detached.binding, null);
   assert.equal(detached.brief.referenceCarryoverSummary, "");
+  const emojiRes = await h.resolveOpeningReferenceBrief(h.brief, { referenceBookAnalysisId: "ref-emoji" });
+  assert.ok(emojiRes.brief.referenceBookTitle.length <= 200);
+  assert.equal(/[\uD800-\uDBFF]$/.test(emojiRes.brief.referenceBookTitle), false);
 });
 
 test("the real conversation stream finishes only after a delayed brief commit or persisted failure", async t => {
+  t.mock.method(console, "error", () => {});
   for (const failCommit of [false, true]) await t.test(failCommit ? "failed commit" : "successful commit", async () => {
     const entered = Promise.withResolvers(), release = Promise.withResolvers(), terminal = Promise.withResolvers();
     const events = [];
@@ -196,6 +205,7 @@ test("the real conversation stream finishes only after a delayed brief commit or
     await terminal.promise;
     if (failCommit) {
       assert.equal(row.status, "failed");
+      assert.match(row.replyText, /injected commit failure/);
       assert.equal((await service.getSession("session")).brief, null);
       assert.deepEqual(events, ["done"]);
     } else {
@@ -205,4 +215,92 @@ test("the real conversation stream finishes only after a delayed brief commit or
       assert.equal(state.brief.workingTitle, "小店");
     }
   });
+});
+
+test("relaxed over-length model output completes and persists a clamped brief instead of failing the turn", async t => {
+  const errMock = t.mock.method(console, "error", () => {});
+  const terminal = Promise.withResolvers();
+  let row;
+  const errors = { AppError: class AppError extends Error {} };
+  const { agentReplyLive } = loadRuntimeSource("../../../modules/agentConversation/AgentReplyLive.ts", {
+    "@langchain/core/output_parsers": { parsePartialJson: JSON.parse },
+    "../../llm/reasoning": { ThinkTagStreamFilter: class {} },
+    "../../platform/llm/live/LlmLiveBroker": { COMPLETED_SESSION_RETENTION_MS: 1, llmLiveBroker: { subscribe: () => () => {} } },
+  });
+  const conversation = loadRuntimeSource("../../../modules/agentConversation/index.ts", {
+    "../../middleware/errorHandler": errors, "./AgentReplyLive": { agentReplyLive },
+    "./http/streamReply": {}, "./discussionHistory": { recentAgentDiscussion: () => [] },
+  });
+  const db = {
+    agentConversationTurn: {
+      findMany: async () => (row ? [{ ...row }] : []),
+      create: async ({ data }) => (row = { ...data, createdAt: new Date(), replyText: null, resultPayloadJson: null }),
+      updateMany: async ({ data }) => { Object.assign(row, data); return { count: 1 }; },
+    },
+    $transaction: async callback => {
+      await callback({ agentConversationTurn: { updateMany: async ({ data }) => { Object.assign(row, data); return { count: 1 }; } } });
+    },
+  };
+  const brief = require("../../dist/app/director/bookOpeningAgent/brief");
+  const { BOOK_OPENING_FIELD_LIMITS } = require("@ai-novel/shared/types/director/bookOpeningAgent");
+  const { BookOpeningAgentService } = loadRuntimeSource("../../../app/director/bookOpeningAgent/service.ts", {
+    zod: require("zod"), "../../../db/prisma": { prisma: db }, "../../../middleware/errorHandler": errors,
+    "../../../modules/agentConversation": conversation, "../../../modules/director": { artifactContentHash: () => "hash" },
+    "../../../llm/usageTracking": { runWithLlmUsageTracking: (_, run) => run() },
+    "../../../prompting/core/promptRunner": {
+      streamStructuredPrompt: async () => ({
+        stream: (async function* () {})(),
+        complete: Promise.resolve({
+          output: {
+            replyText: "开书方案已整理完成，右侧可直接查看并立项。",
+            brief: {
+              workingTitle: "青云旧账",
+              logline: "小账房借盐税旧案撬动州府暗网。",
+              positioning: "高反转悬疑权谋定位。".repeat(45),
+              referenceCarryoverSummary: "保留原书高密度悬念和层层反杀节奏，全面替换为架空漕运衙门与全新人物网。".repeat(55),
+            },
+            readyToLaunch: true,
+            quickReplies: ["", "继续把前三十章的节奏拉紧一点并补充反派布局".repeat(8)],
+            missingNotes: [""],
+          },
+        }),
+      }),
+    },
+    "../../../prompting/prompts/novel/director/bookOpeningAgent.prompt": { bookOpeningAgentPrompt: {} },
+    "../../../services/settings/LLMSelectionSettingsService": { getLLMSelectionSettings: async () => ({ provider: "deepseek", model: "test" }) },
+    "../../../services/novel/NovelReferenceService": {
+      novelReferenceService: {
+        buildFramingReferenceFromAnalysisId: async () => "参考书提要",
+      },
+    },
+    "./brief": { ...brief, loadOpeningCatalog: async () => ({ genres: [], storyModes: [] }) },
+    "./launch": {},
+    "./reference": {
+      resolveOpeningReferenceBrief: async value => ({
+        brief: value,
+        binding: { analysisId: "ref-A", title: "示例参考书", closenessMode: "same_genre_skeleton" },
+      }),
+    },
+  });
+
+  const service = new BookOpeningAgentService(db);
+  const receipt = await service.sendMessage("session-overflow", {
+    requestId: "turn-overflow",
+    requestText: "按参考书来一本漕运查案新书",
+    referenceBookAnalysisId: "ref-A",
+  });
+  agentReplyLive.subscribe(receipt.turnId, frame => { if (frame.done) terminal.resolve(); });
+  await terminal.promise;
+
+  assert.equal(errMock.mock.callCount(), 0);
+  assert.equal(row.status, "completed");
+  const state = await service.getSession("session-overflow");
+  assert.equal(state.readyToLaunch, true);
+  assert.ok(state.brief);
+  assert.equal(state.brief.workingTitle, "青云旧账");
+  assert.ok(state.brief.positioning.length <= BOOK_OPENING_FIELD_LIMITS.positioning);
+  assert.ok(state.brief.referenceCarryoverSummary.length <= BOOK_OPENING_FIELD_LIMITS.referenceCarryoverSummary);
+  assert.equal(state.quickReplies.length, 1);
+  assert.ok(state.quickReplies[0].length <= BOOK_OPENING_FIELD_LIMITS.quickReplyItem);
+  assert.deepEqual(state.missingNotes, []);
 });

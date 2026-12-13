@@ -71,7 +71,7 @@ function harness(options = {}) {
     },
     "@/components/agentConversation/useAgentReplyPreview": { useAgentReplyPreview: () => null },
     "@/components/agentConversation/AgentThinking": {},
-    "@/components/common/MarkdownViewer": {},
+    "@/components/common/MarkdownViewer": { default: "MarkdownViewer" },
     "@/components/onboarding/CreationSetupContext": { useCreationSetup: () => ({ requireCreationSetup: () => true }) },
     "@/components/ui/button": { Button: "Button" },
     "@/components/ui/toast": { toast: { success() {}, error() {} } },
@@ -109,10 +109,19 @@ function harness(options = {}) {
     }
     return null;
   }
+  function findAll(predicate, node = tree, out = []) {
+    if (!node || typeof node !== "object") return out;
+    if (predicate(node)) out.push(node);
+    for (const child of [node.props?.children ?? []].flat(Infinity)) {
+      if (!child || typeof child !== "object") continue;
+      findAll(predicate, child, out);
+    }
+    return out;
+  }
   const select = () => find(node => node.type === "select" && node.props["aria-label"] === "bookOpeningReferenceSelectLabel");
   const panel = () => find(node => node.type === "BriefPanel");
   render();
-  return { sent, launched, sessions, render, select, panel,
+  return { sent, launched, sessions, render, select, panel, findAll,
     get params() { return params; },
     finishSessionList() { listPending = false; render(); },
     choose(id) { select().props.onChange({ target: { value: id } }); render(); },
@@ -196,4 +205,18 @@ test("an empty current brief offers another conversation without borrowing its b
   assert.equal(h.panel().props.brief, null);
   assert.equal(h.panel().props.hasConversation, true);
   assert.equal(h.panel().props.otherSession.sessionId, "A");
+});
+
+test("failed turn displays its failure reason once in the destructive notice without duplicating in MarkdownViewer", () => {
+  const h = harness();
+  const reason = "本轮开书构思未能保存：参考承接方案超出长度上限，请重试。";
+  h.sessions.B = {
+    brief: null,
+    turns: [{ id: "turn-fail", requestText: "开始构思", replyText: reason, status: "failed", payload: null }],
+  };
+  h.switchSession("B");
+  assert.equal(h.findAll(node => node.type === "MarkdownViewer").length, 0);
+  const destructive = h.findAll(node => typeof node.props?.className === "string" && node.props.className.includes("text-destructive"));
+  assert.equal(destructive.length, 1);
+  assert.deepEqual(destructive[0].props.children, [reason]);
 });
