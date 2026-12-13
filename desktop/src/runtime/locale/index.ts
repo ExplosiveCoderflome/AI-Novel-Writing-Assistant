@@ -6,10 +6,6 @@ import english from "./en";
 export type DesktopUiLocale = "zh-CN" | "en";
 type MessageKey = keyof typeof chinese;
 
-export interface DesktopLocalePreferenceOptions {
-  systemLocales?: readonly unknown[] | null;
-}
-
 /**
  * Resolve the initial desktop UI locale from OS preferred languages on first launch.
  * Any Chinese variant (`zh`, `zh-CN`, `zh-Hans`, `zh-TW`, `zh-HK`, etc.) maps to `zh-CN`.
@@ -33,7 +29,7 @@ export function resolveDesktopSystemLocale(languages?: readonly unknown[] | null
 }
 
 /** The native process owns only its UI preference; writing data and server settings are separate. */
-export function createDesktopLocalePreference(directory: string, options: DesktopLocalePreferenceOptions = {}) {
+export function createDesktopLocalePreference(directory: string) {
   const file = path.join(directory, "ui-locale.json");
   const temporaryFile = `${file}.tmp`;
   let locale: DesktopUiLocale = "zh-CN";
@@ -49,13 +45,9 @@ export function createDesktopLocalePreference(directory: string, options: Deskto
   } catch {
     // A missing or unreadable UI preference must never prevent desktop startup.
   }
-  if (!hasSavedPreference && options.systemLocales) {
-    locale = resolveDesktopSystemLocale(options.systemLocales);
-  }
 
   return {
     get: (): DesktopUiLocale => locale,
-    hasSavedPreference: (): boolean => hasSavedPreference,
     applySystemLocalesIfUnset(systemLocales?: readonly unknown[] | null): DesktopUiLocale {
       if (!hasSavedPreference && systemLocales && systemLocales.length > 0) {
         locale = resolveDesktopSystemLocale(systemLocales);

@@ -18,6 +18,8 @@ test("creation maps, tours, readers and searches preserve their source identitie
   const client=fileURLToPath(new URL("..",import.meta.url)),output=path.join(client,"tests",`.creation-flow-i18n-${process.pid}.mjs`);
   const{JSDOM}=createRequire(new URL("../../site/package.json",import.meta.url))("jsdom");
   const dom=new JSDOM('<main></main>',{url:"http://localhost/"}),restore=[];
+  Object.defineProperty(dom.window.navigator,"language",{configurable:true,value:"zh-CN"});
+  Object.defineProperty(dom.window.navigator,"languages",{configurable:true,value:["zh-CN"]});
   dom.window.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
   const clipboard=[];Object.defineProperty(dom.window.navigator,"clipboard",{value:{writeText:async value=>clipboard.push(value)}});
   const globals={window:dom.window,document:dom.window.document,navigator:dom.window.navigator,localStorage:dom.window.localStorage,IS_REACT_ACT_ENVIRONMENT:true,

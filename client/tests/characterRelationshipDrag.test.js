@@ -8,6 +8,8 @@ import { nodeStyles } from "./support/nodeStyles.js";
 test("dragging keeps anchors stable and restores each book and view until its layout is reset", async t => {
   const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/", pretendToBeVisual: true });
+  Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
+  Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: ["zh-CN"] });
   t.after(() => dom.window.close());
   for (const [name, value] of Object.entries({
     window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement,

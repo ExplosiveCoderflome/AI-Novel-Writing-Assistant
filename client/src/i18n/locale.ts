@@ -47,10 +47,7 @@ export function readBrowserLanguages(nav?: { languages?: readonly string[]; lang
   return result;
 }
 
-export function readPreferredLocale(
-  storage?: Pick<Storage, "getItem">,
-  systemLanguages?: readonly string[] | null,
-): UiLocale {
+export function readPreferredLocale(storage?: Pick<Storage, "getItem">): UiLocale {
   let fallback: UiLocale = DEFAULT_LOCALE;
   let isDesktop = false;
   try {
@@ -59,15 +56,11 @@ export function readPreferredLocale(
       fallback = resolveLocale(window.__AI_NOVEL_RUNTIME__.uiLocale);
     }
   } catch { /* An unavailable native bridge uses the normal default. */ }
-  if (!isDesktop) {
-    if (systemLanguages !== undefined) {
-      fallback = resolveSystemLocale(systemLanguages);
-    } else if (!storage && typeof window !== "undefined") {
-      try {
-        fallback = resolveSystemLocale(readBrowserLanguages(window.navigator));
-      } catch {
-        fallback = DEFAULT_LOCALE;
-      }
+  if (!isDesktop && typeof window !== "undefined") {
+    try {
+      fallback = resolveSystemLocale(readBrowserLanguages(window.navigator));
+    } catch {
+      fallback = DEFAULT_LOCALE;
     }
   }
   try {

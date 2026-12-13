@@ -33,6 +33,8 @@ test("并排对照从每对方案继承同一组自适应行，窄栏使用自�
 test("开书候选共用右栏，同名方案跨轮切换时保留各自输入与开书范围", async t => {
   const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
   const dom = new JSDOM("<main></main>", { url: "http://localhost" });
+  Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
+  Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: ["zh-CN"] });
   t.after(() => dom.window.close());
   for (const [name, value] of Object.entries({
     window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage, IS_REACT_ACT_ENVIRONMENT: true,
