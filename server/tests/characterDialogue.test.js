@@ -191,7 +191,7 @@ test("two-stage dialogue injects verified AI-attributed spoken quotes, strips st
 
   await withPrismaMocks({
     chapter: {
-      findMany: async () => [{ order: 7, title: "钥匙", chapterStatus: "completed", generationState: "approved", content: "程秩冷声道：“钥匙在我手里，天亮前你把账算清。”" }],
+      findMany: async () => [{ order: 7, title: "雨夜码头", chapterStatus: "completed", generationState: "approved", content: "程秩站在码头边看着渡船靠岸，没有说话。" }],
     },
     characterDialogueSession: {
       findFirst: async (args) => {
@@ -212,7 +212,7 @@ test("two-stage dialogue injects verified AI-attributed spoken quotes, strips st
         emotionalStance: "戒备",
         confidence: 0.92,
         sourceChapter: {
-          order: 7,
+          order: 3,
           content: "程秩冷声道：“钥匙在我手里，天亮前你把账算清。”",
         },
       }],
@@ -307,8 +307,10 @@ test("two-stage dialogue injects verified AI-attributed spoken quotes, strips st
     assert.ok(replyCall && evalCall);
     assert.match(replyCall.text, /你先别告诉他真相/);
     assert.match(evalCall.text, /你先别告诉他真相/);
-    // Verified live quote is injected into roleplay voice block; edited/deleted quote is discarded.
-    assert.match(replyCall.text, /钥匙在我手里，天亮前你把账算清/);
+    // Verified live quote from Chapter 3 (not in recentChapters Chapter 7) is explicitly injected into the voice block.
+    assert.match(replyCall.text, /角色在正文中的已确认本人对白示例/);
+    assert.match(replyCall.text, /- 第3章（戒备）：「钥匙在我手里，天亮前你把账算清。」/);
+    assert.doesNotMatch(replyCall.text, /暂无可靠归属的本人正文对白样例/);
     assert.doesNotMatch(replyCall.text, /这句已被作者从正文中删掉了/);
     // Future turning points and mainline stay out of roleplay reply.
     assert.doesNotMatch(replyCall.text, /未来机密/);
@@ -656,5 +658,52 @@ test("atomic activate and dismiss enforce exact influenceId, version match, and 
     assert.equal(dismissed.id, draft2.id);
     assert.equal(dismissed.status, "dismissed");
     assert.equal(store.get(draft1.id).status, "active");
+  });
+});
+
+test("withdrawInfluenceById uses atomic status check so a concurrently applied influence cannot be overwritten (P1-2)", async () => {
+  const service = new CharacterDialogueService();
+  let rowState = influenceRow({
+    id: "inf-race",
+    status: "active",
+    resolvedChapterId: null,
+  });
+
+  await withPrismaMocks({
+    chapter: { findMany: async () => [{ order: 7, chapterStatus: "completed", content: "正文" }] },
+    characterDialogueInfluence: {
+      findFirst: async () => {
+        const snapshot = { ...rowState };
+        // Simulate auto-director completing the chapter and marking the influence applied right after findFirst.
+        if (rowState.status === "active") {
+          rowState = {
+            ...rowState,
+            status: "applied",
+            appliedAt: new Date(now.getTime() + 1000),
+            resolvedChapterId: "finished-chapter",
+          };
+        }
+        return snapshot;
+      },
+      updateMany: async ({ where, data }) => {
+        const allowed = Array.isArray(where.status?.in) ? where.status.in : [where.status];
+        if (where.id === rowState.id && allowed.includes(rowState.status)) {
+          rowState = { ...rowState, ...data };
+          return { count: 1 };
+        }
+        return { count: 0 };
+      },
+    },
+  }, async () => {
+    await assert.rejects(
+      () => service.withdrawInfluenceById("novel-1", "character-1", "inf-race"),
+      (error) => {
+        assert.equal(error.statusCode, 409);
+        assert.match(error.message, /已体现或已结束/);
+        return true;
+      },
+    );
+    assert.equal(rowState.status, "applied");
+    assert.equal(rowState.resolvedChapterId, "finished-chapter");
   });
 });

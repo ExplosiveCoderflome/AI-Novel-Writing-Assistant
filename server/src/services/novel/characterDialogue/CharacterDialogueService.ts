@@ -647,12 +647,26 @@ export class CharacterDialogueService {
       throw new AppError("没有找到对应的角色对话影响记录。", 404);
     }
     if (target.status !== "draft" && target.status !== "active") {
-      throw new AppError("该条影响已体现或已结束，不能撤回；已写正文不会受影响。", 409);
+      throw new AppError("该条影响已体现或已结束，不能撤回；已写正文不会受影响，请查看对应章节变化报告。", 409);
     }
-    const row = await prisma.characterDialogueInfluence.update({
-      where: { id: target.id },
+    const claimed = await prisma.characterDialogueInfluence.updateMany({
+      where: {
+        id: target.id,
+        novelId,
+        characterId,
+        status: { in: ["draft", "active"] },
+      },
       data: { status: "dismissed" },
     });
+    if (claimed.count !== 1) {
+      throw new AppError("该条影响已体现或已结束，不能撤回；已写正文不会受影响，请查看对应章节变化报告。", 409);
+    }
+    const row = await prisma.characterDialogueInfluence.findFirst({
+      where: { id: target.id, novelId, characterId },
+    });
+    if (!row) {
+      throw new AppError("没有找到对应的角色对话影响记录。", 404);
+    }
     return serializeInfluence(row as DialogueInfluenceRow);
   }
 
