@@ -56,6 +56,8 @@ export function toEditablePlan(plan: StoryMacroPlan | null | undefined): StoryMa
     expansion: normalizeExpansion(plan?.expansion ?? EMPTY_EXPANSION),
     decomposition: normalizeDecomposition(plan?.decomposition ?? EMPTY_DECOMPOSITION),
     constraints: normalizeConstraints(plan?.constraints ?? []),
+    mechanics: plan?.constraintEngine?.mechanics ?? null,
+    roadmap: plan?.constraintEngine?.roadmap ?? null,
   };
 }
 

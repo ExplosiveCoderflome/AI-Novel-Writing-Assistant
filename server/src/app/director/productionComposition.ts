@@ -12,6 +12,10 @@ import { createProductionStepRegistry, directorProductionPlan, createStoryMacroS
   createChapterRouteWindowStepHandler, createVolumeChapterListStepHandler, createChapterDetailBundleStepHandler, createExecutionContractSyncStepHandler, createChapterBatchStepHandler,
   resolveChapterQualityReports, PrismaEventLog, artifactContentHash, inferExistingAssets, type DirectorNextServiceOptions } from "../../modules/director";
 import { StoryMacroPlanService } from "../../services/novel/storyMacro/StoryMacroPlanService";
+import {
+  formatBookMechanicsSummary,
+  formatBookRoadmapSummary,
+} from "../../services/novel/storyMacro/storyMacroPlanSchema";
 import { BookContractGenerationService } from "../../services/novel/bookContract";
 import { BookContractService } from "../../services/novel/BookContractService";
 import { WorldContextGateway } from "../../services/novel/worldContext/WorldContextGateway";
@@ -75,9 +79,17 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
     story_macro: createStoryMacroStepHandler({storyMacroService: macro, inputProvider: async context => ({...modelOptions(context), storyInput: requireLaunch(context.contract).storyInput}), contentHash}),
     book_contract: createBookContractStepHandler({generationService: new BookContractGenerationService(), bookContractService: book,
       inputProvider: async context => ({novelId: context.contract.novelId, ...modelOptions(context), promptInput: await bookContractInput(context, macro)}), contentHash}),
-    world_setup: createWorldSetupStepHandler({worldService: new WorldContextGateway(), inputProvider: async context => ({...modelOptions(context),
-      storyInput: requireLaunch(context.contract).storyInput, worldMode: requireLaunch(context.contract).worldMode, openingOnly: true,
-      storyMacroContext: JSON.stringify(await macro.getPlan(context.contract.novelId)), bookContractContext: JSON.stringify(await book.getByNovelId(context.contract.novelId))}), contentHash}),
+    world_setup: createWorldSetupStepHandler({worldService: new WorldContextGateway(), inputProvider: async context => {
+      const macroPlan = await macro.getPlan(context.contract.novelId);
+      const unifiedContext = [
+        formatBookMechanicsSummary(macroPlan?.constraintEngine?.mechanics),
+        formatBookRoadmapSummary(macroPlan?.constraintEngine?.roadmap),
+        macroPlan ? JSON.stringify(macroPlan) : "",
+      ].filter(Boolean).join("\n\n");
+      return {...modelOptions(context),
+        storyInput: requireLaunch(context.contract).storyInput, worldMode: requireLaunch(context.contract).worldMode, openingOnly: true,
+        storyMacroContext: unifiedContext, bookContractContext: JSON.stringify(await book.getByNovelId(context.contract.novelId))};
+    }, contentHash}),
     character_setup: createCharacterSetupStepHandler({inputProvider: async context => ({...modelOptions(context), storyInput: requireLaunch(context.contract).storyInput,
       useWorldContext: requireLaunch(context.contract).worldMode !== "skip", taskId: context.runId, entrypoint: "director_next"}),
       characterService: {readCast: async novelId => ({characters: await prisma.character.findMany({where: {novelId}}), relations: await characters.listCharacterRelations(novelId)}),

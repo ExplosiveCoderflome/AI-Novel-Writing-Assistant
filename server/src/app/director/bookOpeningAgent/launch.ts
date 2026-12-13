@@ -19,10 +19,11 @@ export function buildOpeningConfirmRequest(input: {
   sessionId: string;
   brief: BookOpeningBrief;
   conversationSummary: string;
+  readyToLaunch?: boolean;
   overrides?: LaunchBookOpeningInput;
   creativeCarryoverContract?: CreativeCarryoverContract;
 }): DirectorConfirmRequest {
-  const { sessionId, brief, conversationSummary, overrides } = input;
+  const { sessionId, brief, conversationSummary, readyToLaunch, overrides } = input;
   if (brief.narrativeForm === "short_story") {
     throw new AppError("这是短篇方案，请从开书方案中的「转到短篇创作」继续。", 400);
   }
@@ -83,6 +84,15 @@ export function buildOpeningConfirmRequest(input: {
     brief.coreConflict ? `${writingLanguage === "en" ? "Core Conflict" : "核心冲突"}：${brief.coreConflict}` : null,
     brief.protagonistPath ? `${writingLanguage === "en" ? "Protagonist Arc" : "主角成长线"}：${brief.protagonistPath}` : null,
     brief.first30ChapterPromise ? `${writingLanguage === "en" ? "First 30 Chapters Promise" : "前 30 章承诺"}：${brief.first30ChapterPromise}` : null,
+    brief.mechanicsSummary ? `${writingLanguage === "en" ? "Operating Mechanics" : "全书适用运行机制"}：${brief.mechanicsSummary}` : null,
+    brief.aiAssumptions.length > 0
+      ? `${writingLanguage === "en" ? "Tentative AI Assumptions (adjustable, not hard locks)" : "AI 暂定假设（非作者硬锁定，不得扩写成全书禁令）"}：${brief.aiAssumptions.join("；")}`
+      : null,
+    readyToLaunch === false
+      ? (writingLanguage === "en"
+        ? "Confirmation Note: Launched early before all follow-up choices were finalized; treat AI-proposed chapter count, ending direction, and opening locale as adjustable defaults rather than hard book-wide ceilings."
+        : "确认范围提示：作者在开书讨论未全部收尾前即启动规划；方案中由 AI 暂定补全的篇幅、终局与开篇地点仅作可调整默认项，不得硬化为全书唯一舞台或不可突破的红线。")
+      : null,
     referenceBookAnalysisId && brief.referenceBookTitle
       ? `${writingLanguage === "en" ? "Reference Book" : "参考作品"}：${brief.referenceBookTitle}（${referenceClosenessMode === "structure_only" ? (writingLanguage === "en" ? "Structure reference" : "结构借鉴") : (writingLanguage === "en" ? "Same-genre re-imagining" : "同题仿写")}）`
       : null,
@@ -188,6 +198,7 @@ export async function launchBookFromOpeningSession(input: {
     sessionId,
     brief: referenceBrief,
     conversationSummary,
+    readyToLaunch: latestPayload.readyToLaunch,
     overrides,
     creativeCarryoverContract,
   });

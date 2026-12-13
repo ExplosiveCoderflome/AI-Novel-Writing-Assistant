@@ -43,6 +43,9 @@ export const BOOK_OPENING_FIELD_LIMITS = {
   quickRepliesMax: 4,
   missingNoteItem: 200,
   missingNotesMax: 4,
+  mechanicsSummary: 280,
+  aiAssumptionItem: 200,
+  aiAssumptionsMax: 4,
 } as const;
 
 export const bookOpeningBriefSchema = z.object({
@@ -76,6 +79,10 @@ export const bookOpeningBriefSchema = z.object({
   referenceBookTitle: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.referenceBookTitle).default(""),
   referenceClosenessMode: z.enum(BOOK_OPENING_REFERENCE_CLOSENESS_MODES).nullable().optional(),
   referenceCarryoverSummary: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.referenceCarryoverSummary).default(""),
+  mechanicsSummary: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.mechanicsSummary).default(""),
+  aiAssumptions: z.array(z.string().trim().min(1).max(BOOK_OPENING_FIELD_LIMITS.aiAssumptionItem))
+    .max(BOOK_OPENING_FIELD_LIMITS.aiAssumptionsMax)
+    .default([]),
 });
 
 export type BookOpeningBrief = z.infer<typeof bookOpeningBriefSchema>;

@@ -98,6 +98,10 @@ export function renderCurrentBriefText(
     brief.coreConflict ? `${isEn ? "Core Conflict" : "核心冲突"}: ${brief.coreConflict}` : null,
     brief.protagonistPath ? `${isEn ? "Protagonist Arc" : "主角成长线"}: ${brief.protagonistPath}` : null,
     brief.hookStrategy ? `${isEn ? "Opening Hook" : "开篇钩子"}: ${brief.hookStrategy}` : null,
+    brief.mechanicsSummary ? `${isEn ? "Operating Mechanics" : "适用运行机制"}: ${brief.mechanicsSummary}` : null,
+    brief.aiAssumptions.length > 0
+      ? `${isEn ? "Tentative AI Assumptions (not locked by author)" : "AI 暂定假设（非作者硬锁定）"}: ${brief.aiAssumptions.join("；")}`
+      : null,
     brief.progressionLoop ? `${isEn ? "Progression Loop" : "推进循环"}: ${brief.progressionLoop}` : null,
     brief.first30ChapterPromise ? `${isEn ? "First 30 Chapters Promise" : "前 30 章承诺"}: ${brief.first30ChapterPromise}` : null,
     brief.endingDirection ? `${isEn ? "Ending Direction" : "结局方向"}: ${brief.endingDirection}` : null,
@@ -335,6 +339,21 @@ export function mergeBookOpeningBrief(
         BOOK_OPENING_FIELD_LIMITS.referenceCarryoverSummary,
         true,
       ),
+    mechanicsSummary: pickStr(patch.mechanicsSummary, base.mechanicsSummary, BOOK_OPENING_FIELD_LIMITS.mechanicsSummary, true),
+    aiAssumptions: (() => {
+      const nextAssumptions = uniqueCleanList(
+        patch.aiAssumptions,
+        BOOK_OPENING_FIELD_LIMITS.aiAssumptionsMax,
+        BOOK_OPENING_FIELD_LIMITS.aiAssumptionItem,
+      );
+      return nextAssumptions.length > 0
+        ? nextAssumptions
+        : uniqueCleanList(
+          base.aiAssumptions,
+          BOOK_OPENING_FIELD_LIMITS.aiAssumptionsMax,
+          BOOK_OPENING_FIELD_LIMITS.aiAssumptionItem,
+        );
+    })(),
   });
 }
 

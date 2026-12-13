@@ -18,6 +18,7 @@ import {saveOpeningCast} from "./opening/saveOpeningCast";
 import { prisma } from "../../../db/prisma";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { buildCharacterCastContextBlocks } from "../../../prompting/prompts/novel/characterPreparation.contextBlocks";
+import { extractBookMechanicsFromConstraintEngineJson } from "../storyMacro/storyMacroPlanSchema";
 import {
   characterCastOptionNormalizePrompt,
   characterCastOptionPrompt,
@@ -360,6 +361,7 @@ export class CharacterPreparationService {
       corePromise: novel.bible?.mainPromise ?? null,
       coreSetting: novel.bible?.coreSetting ?? null,
       characterArcs: novel.bible?.characterArcs ?? null,
+      mechanicsDecisionText: extractBookMechanicsFromConstraintEngineJson(novel.storyMacroPlan?.constraintEngineJson),
       worldRules: worldContext?.worldRulesText ?? null,
       worldStage: worldContext?.worldStageText ?? null,
       worldFocusHints: options.useWorldContext === false ? null : options.worldFocusHints,
