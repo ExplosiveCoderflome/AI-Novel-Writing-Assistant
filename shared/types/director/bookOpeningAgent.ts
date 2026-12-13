@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { WRITING_LANGUAGES } from "../novel.js";
 import { CREATIVE_CARRYOVER_CLOSENESS_MODES } from "../creativeCarryoverContract.js";
-import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT } from "../novelDirector.js";
+import {
+  DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
+  DIRECTOR_MIN_TARGET_CHAPTER_COUNT,
+} from "../novelDirector.js";
 
 export const BOOK_OPENING_REFERENCE_CLOSENESS_MODES = CREATIVE_CARRYOVER_CLOSENESS_MODES;
 export type BookOpeningReferenceClosenessMode = typeof BOOK_OPENING_REFERENCE_CLOSENESS_MODES[number];
@@ -67,7 +70,7 @@ export const bookOpeningBriefSchema = z.object({
   toneKeywords: z.array(z.string().trim().min(1).max(BOOK_OPENING_FIELD_LIMITS.toneKeywordItem))
     .max(BOOK_OPENING_FIELD_LIMITS.toneKeywordsMax)
     .default([]),
-  estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(500).nullable().default(80),
+  estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(DIRECTOR_MAX_TARGET_CHAPTER_COUNT).nullable().default(80),
   writingLanguage: z.enum(WRITING_LANGUAGES).default("zh-CN"),
   genreId: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.genreId).nullable().optional(),
   genreName: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.genreName).default(""),
@@ -154,7 +157,7 @@ export type SendBookOpeningMessageInput = z.infer<typeof sendBookOpeningMessageS
 
 export const launchBookOpeningSchema = z.object({
   workingTitle: z.string().trim().min(1).max(120).optional(),
-  estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(500).optional(),
+  estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(DIRECTOR_MAX_TARGET_CHAPTER_COUNT).optional(),
   writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   worldSetupMode: z.enum(BOOK_OPENING_WORLD_MODES).optional(),
   runMode: z.enum(BOOK_OPENING_RUN_MODES).optional(),

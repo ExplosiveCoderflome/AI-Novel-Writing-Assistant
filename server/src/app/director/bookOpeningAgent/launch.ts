@@ -1,7 +1,12 @@
 import type { PrismaClient } from "@prisma/client";
 import type { CreativeCarryoverContract } from "@ai-novel/shared/types/creativeCarryoverContract";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
-import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT, type DirectorCandidate, type DirectorConfirmRequest } from "@ai-novel/shared/types/novelDirector";
+import {
+  DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
+  DIRECTOR_MIN_TARGET_CHAPTER_COUNT,
+  type DirectorCandidate,
+  type DirectorConfirmRequest,
+} from "@ai-novel/shared/types/novelDirector";
 import type {
   BookOpeningBrief,
   BookOpeningTurnPayload,
@@ -34,7 +39,10 @@ export function buildOpeningConfirmRequest(input: {
   }
 
   const writingLanguage = overrides?.writingLanguage ?? brief.writingLanguage;
-  const estimatedChapterCount = Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, overrides?.estimatedChapterCount ?? brief.estimatedChapterCount ?? 80);
+  const estimatedChapterCount = Math.min(
+    DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
+    Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, Math.round(overrides?.estimatedChapterCount ?? brief.estimatedChapterCount ?? 80)),
+  );
   const worldSetupMode = overrides?.worldSetupMode ?? brief.worldSetupMode;
   const runMode = overrides?.runMode ?? brief.runMode;
   const referenceBookAnalysisId = brief.referenceBookAnalysisId?.trim() || undefined;

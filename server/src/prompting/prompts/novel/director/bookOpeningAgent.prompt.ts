@@ -7,7 +7,10 @@ import {
   BOOK_OPENING_WORLD_MODES,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
 import type { PromptAsset } from "../../../core/promptTypes";
-import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT } from "@ai-novel/shared/types/novelDirector";
+import {
+  DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
+  DIRECTOR_MIN_TARGET_CHAPTER_COUNT,
+} from "@ai-novel/shared/types/novelDirector";
 
 const optStr = (maxLen: number) => z.string().trim().max(maxLen).nullable().optional();
 // Keep item-level constraints here while leaving array counts unconstrained at parse time;
@@ -30,7 +33,7 @@ export const bookOpeningBriefPatchSchema = z.object({
   first30ChapterPromise: optStr(BOOK_OPENING_FIELD_LIMITS.first30ChapterPromise),
   targetAudience: optStr(BOOK_OPENING_FIELD_LIMITS.targetAudience),
   toneKeywords: optStrArr(BOOK_OPENING_FIELD_LIMITS.toneKeywordItem),
-  estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(500).nullable().optional(),
+  estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(DIRECTOR_MAX_TARGET_CHAPTER_COUNT).nullable().optional(),
   genreId: optStr(BOOK_OPENING_FIELD_LIMITS.genreId),
   genreName: optStr(BOOK_OPENING_FIELD_LIMITS.genreName),
   primaryStoryModeId: optStr(BOOK_OPENING_FIELD_LIMITS.primaryStoryModeId),

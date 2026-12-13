@@ -1,7 +1,10 @@
 import type { PrismaClient } from "@prisma/client";
 import { formatModelError } from "@ai-novel/shared/errors";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
-import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT } from "@ai-novel/shared/types/novelDirector";
+import {
+  DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
+  DIRECTOR_MIN_TARGET_CHAPTER_COUNT,
+} from "@ai-novel/shared/types/novelDirector";
 import {
   BOOK_OPENING_FIELD_LIMITS,
   bookOpeningBriefSchema,
@@ -287,7 +290,7 @@ export function mergeBookOpeningBrief(
   const narrativeForm = patch.narrativeForm ?? base.narrativeForm ?? "long_novel";
   const estimatedChapterCount = narrativeForm === "short_story" ? null
     : typeof rawChapters === "number" && Number.isFinite(rawChapters)
-      ? Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, Math.min(500, Math.round(rawChapters)))
+      ? Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, Math.min(DIRECTOR_MAX_TARGET_CHAPTER_COUNT, Math.round(rawChapters)))
       : base.estimatedChapterCount ?? 80;
 
   const rawRefId = referenceBinding === null

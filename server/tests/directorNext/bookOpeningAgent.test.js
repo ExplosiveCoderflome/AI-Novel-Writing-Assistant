@@ -63,6 +63,13 @@ test("long-novel brief, launch input and legacy history use the same twelve-chap
   const legacy = parseOpeningTurnPayload(JSON.stringify({brief: {...brief, estimatedChapterCount: 11}, readyToLaunch: true}));
   assert.equal(legacy.brief.workingTitle, "小店");
   assert.equal(legacy.brief.estimatedChapterCount, 12);
+  // Upper bound aligns with DIRECTOR_MAX_TARGET_CHAPTER_COUNT (2000)
+  assert.equal(launchBookOpeningSchema.safeParse({estimatedChapterCount: 1000}).success, true);
+  assert.equal(launchBookOpeningSchema.safeParse({estimatedChapterCount: 2000}).success, true);
+  assert.equal(launchBookOpeningSchema.safeParse({estimatedChapterCount: 2001}).success, false);
+  const longSerial = mergeBookOpeningBrief(null, {workingTitle: "长生种田", logline: "千章长篇", estimatedChapterCount: 1200}, SAMPLE_CATALOG, "zh-CN");
+  assert.equal(longSerial.estimatedChapterCount, 1200);
+  assert.equal(buildOpeningConfirmRequest({sessionId: "long-serial", brief: longSerial, conversationSummary: ""}).estimatedChapterCount, 1200);
 });
 
 test("bookOpeningAgentOutputSchema serializes cleanly with zod toJSONSchema", () => {
@@ -135,7 +142,7 @@ test("mergeBookOpeningBrief preserves agreed fields and validates catalog IDs st
       workingTitle: null,
       logline: null,
       coreConflict: "仓场主事层层遮掩账目，限三日交差。",
-      estimatedChapterCount: 999,
+      estimatedChapterCount: 9999,
       genreId: "nonexistent_id",
     },
     SAMPLE_CATALOG,
@@ -145,7 +152,7 @@ test("mergeBookOpeningBrief preserves agreed fields and validates catalog IDs st
   assert.equal(turn2.workingTitle, "雨城粮账");
   assert.equal(turn2.logline, turn1.logline);
   assert.equal(turn2.coreConflict, "仓场主事层层遮掩账目，限三日交差。");
-  assert.equal(turn2.estimatedChapterCount, 500);
+  assert.equal(turn2.estimatedChapterCount, 2000);
   assert.equal(turn2.genreId, "genre_mystery");
 
   // Turn 3 pivots to an off-catalog genre/mode name: old IDs must be cleared so we never launch under stale IDs.
