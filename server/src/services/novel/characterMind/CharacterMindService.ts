@@ -8,6 +8,11 @@ import {
   characterMindSnapshotPrompt,
 } from "../../../prompting/prompts/novel/characterMind.prompts";
 import type { CharacterMindDelta, CharacterMindSnapshotItem } from "../../../prompting/prompts/novel/characterMind.promptSchemas";
+import {
+  cleanSpokenQuote,
+  encodeAttributedVoiceQuote,
+  isQuoteVerifiedInChapterContent,
+} from "../characterDialogue/voiceContext";
 import type {Prisma} from "@prisma/client";
 
 type MindGenerationOptions = {
@@ -100,6 +105,35 @@ function serialize(row: {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+function mergeVerifiedVoiceEvidence(
+  evidence: readonly string[],
+  spokenQuotes: readonly string[] | undefined,
+  expectedChapterContent: string | undefined,
+): string[] {
+  const merged: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of evidence) {
+    const text = compact(entry);
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    merged.push(text);
+  }
+  if (!spokenQuotes?.length || !expectedChapterContent?.trim()) {
+    return merged;
+  }
+  for (const rawQuote of spokenQuotes) {
+    const quote = cleanSpokenQuote(rawQuote);
+    if (!isQuoteVerifiedInChapterContent(quote, expectedChapterContent)) {
+      continue;
+    }
+    const encoded = encodeAttributedVoiceQuote(quote);
+    if (seen.has(encoded)) continue;
+    seen.add(encoded);
+    merged.push(encoded);
+  }
+  return merged;
 }
 
 function toOptional(value: string | null | undefined): string | null {
@@ -280,7 +314,13 @@ export class CharacterMindService {
             decisionTrigger: toOptional(item.snapshot.decisionTrigger),
             beliefsJson: JSON.stringify(item.snapshot.beliefs ?? []),
             misbeliefsJson: JSON.stringify(item.snapshot.misbeliefs ?? []),
-            evidenceJson: JSON.stringify(item.snapshot.evidence),
+            evidenceJson: JSON.stringify(
+              mergeVerifiedVoiceEvidence(
+                item.snapshot.evidence,
+                "spokenQuotes" in item.snapshot ? item.snapshot.spokenQuotes : undefined,
+                item.expectedChapterContent,
+              ),
+            ),
             confidence: item.snapshot.confidence,
             isCurrent: true,
           },

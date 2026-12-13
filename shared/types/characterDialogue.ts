@@ -40,6 +40,12 @@ export const characterDialogueInfluenceSchema = z.object({
   updatedAt: z.string(),
 });
 
+export const characterDialogueInfluenceAssessmentStatusSchema = z.enum([
+  "suggested",
+  "none",
+  "failed",
+]);
+
 export const characterDialogueSessionSchema = z.object({
   id: z.string(),
   novelId: z.string(),
@@ -48,6 +54,7 @@ export const characterDialogueSessionSchema = z.object({
   status: characterDialogueSessionStatusSchema,
   turns: z.array(characterDialogueTurnSchema),
   latestInfluence: characterDialogueInfluenceSchema.nullable().optional(),
+  pendingInfluences: z.array(characterDialogueInfluenceSchema).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -56,6 +63,9 @@ export const characterDialogueTurnResultSchema = z.object({
   session: characterDialogueSessionSchema,
   characterTurn: characterDialogueTurnSchema,
   influence: characterDialogueInfluenceSchema.nullable().optional(),
+  createdInfluenceId: z.string().nullable().optional(),
+  influenceAssessmentStatus: characterDialogueInfluenceAssessmentStatusSchema.optional(),
+  uncertainty: z.string().nullable().optional(),
 });
 
 export const characterDialogueInfluenceResolutionSchema = z.object({
@@ -94,13 +104,22 @@ export const characterDialogueInfluenceScopeCheckSchema = z.object({
 });
 
 export const characterDialogueInfluenceActivateInputSchema = z.object({
+  influenceId: z.string().trim().min(1).optional(),
+  expectedUpdatedAt: z.string().trim().min(1).optional(),
   targetStartChapterOrder: z.coerce.number().int().positive().optional(),
   targetEndChapterOrder: z.coerce.number().int().positive().optional(),
   confirmSupersede: z.boolean().optional(),
+  confirmedConflictIds: z.array(z.string().trim().min(1)).optional(),
+});
+
+export const characterDialogueInfluenceDismissInputSchema = z.object({
+  influenceId: z.string().trim().min(1).optional(),
+  expectedUpdatedAt: z.string().trim().min(1).optional(),
 });
 
 export type CharacterDialogueSessionStatus = z.infer<typeof characterDialogueSessionStatusSchema>;
 export type CharacterDialogueInfluenceStatus = z.infer<typeof characterDialogueInfluenceStatusSchema>;
+export type CharacterDialogueInfluenceAssessmentStatus = z.infer<typeof characterDialogueInfluenceAssessmentStatusSchema>;
 export type CharacterDialogueTurn = z.infer<typeof characterDialogueTurnSchema>;
 export type CharacterDialogueInfluence = z.infer<typeof characterDialogueInfluenceSchema>;
 export type CharacterDialogueSession = z.infer<typeof characterDialogueSessionSchema>;
@@ -109,3 +128,4 @@ export type CharacterDialogueInfluenceResolution = z.infer<typeof characterDialo
 export type CharacterDialogueInfluenceConflict = z.infer<typeof characterDialogueInfluenceConflictSchema>;
 export type CharacterDialogueInfluenceScopeCheck = z.infer<typeof characterDialogueInfluenceScopeCheckSchema>;
 export type CharacterDialogueInfluenceActivateInput = z.infer<typeof characterDialogueInfluenceActivateInputSchema>;
+export type CharacterDialogueInfluenceDismissInput = z.infer<typeof characterDialogueInfluenceDismissInputSchema>;

@@ -180,6 +180,8 @@ export const planningExamples: Record<string, unknown> = {
     protectedContentJson: "〈受保护内容〉",
   },
   "character.conversation.turn@v2": { interactionPolicy: "novel_influence" },
+  "character.conversation.reply@v1": { characterName: "〈角色名〉" },
+  "character.conversation.influence@v1": { characterName: "〈角色名〉" },
   "title.generation@v2": {
     context: {
       mode: "novel",

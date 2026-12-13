@@ -23,6 +23,7 @@ export const characterMindSnapshotResponseSchema = z.object({
 
 export const characterMindDeltaSchema = characterMindSnapshotItemSchema.extend({
   evidence: z.array(z.string().trim().min(1).max(220)).min(1).max(3),
+  spokenQuotes: z.array(z.string().trim().min(4).max(140)).max(2).optional().default([]),
 }).partial({
   privateIntent: true,
   activePlan: true,
