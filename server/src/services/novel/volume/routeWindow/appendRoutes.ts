@@ -46,3 +46,19 @@ export function appendMissingRoutePlans(current: VolumePlanDocument, generated: 
   }
   return buildVolumeWorkspaceDocument({...current, volumes, beatSheets});
 }
+
+export function findDuplicateChapterOrders(orders: readonly number[]): number[] {
+  const counts = new Map<number, number>();
+  for (const order of orders) {
+    counts.set(order, (counts.get(order) ?? 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .filter(([, count]) => count > 1)
+    .map(([order]) => order)
+    .sort((left, right) => left - right);
+}
+
+export function formatDuplicateChapterOrders(orders: readonly number[]): string {
+  const preview = orders.slice(0, 5).map((order) => `第 ${order} 章`).join("、");
+  return orders.length > 5 ? `${preview} 等 ${orders.length} 处` : preview;
+}

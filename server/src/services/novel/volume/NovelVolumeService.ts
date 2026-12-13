@@ -12,8 +12,10 @@ import type {
   VolumePlanVersionSummary,
   VolumeSyncPreview,
 } from "@ai-novel/shared/types/novel";
+import { DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE } from "../../../modules/director";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../../db/prisma";
+import { AppError } from "../../../middleware/errorHandler";
 import { novelEventBus } from "../../../events/publisher";
 import type { VolumeUpdateReason } from "../../../events/publisher";
 import { logMemoryUsage } from "../../../runtime/memoryTelemetry";
@@ -31,7 +33,12 @@ import {
 } from "./volumePlanUtils";
 import { generateVolumePlanDocument } from "./volumeGenerationOrchestrator";
 import { recoverMissingVolumeStrategy } from "./recovery/missingStrategy";
-import {appendMissingRoutePlans, mergeSavedRouteRows} from "./routeWindow";
+import {
+  appendMissingRoutePlans,
+  findDuplicateChapterOrders,
+  formatDuplicateChapterOrders,
+  mergeSavedRouteRows,
+} from "./routeWindow";
 import { VolumeChapterSyncService, type VolumeChapterSyncOptions } from "./VolumeChapterSyncService";
 import { getLegacyVolumeSource } from "./legacyVolumeSource";
 import {
@@ -432,8 +439,15 @@ export class NovelVolumeService {
         : buildVolumeWorkspaceDocument({novelId, volumes});
       const next = appendMissingRoutePlans(mergeSavedRouteRows(current, volumes), generated);
       const savedChapters = await tx.chapter.findMany({where: {novelId}, orderBy: {order: "asc"}});
+      const duplicateOrders = findDuplicateChapterOrders(savedChapters.map(chapter => chapter.order));
+      if (duplicateOrders.length > 0) {
+        throw new AppError(
+          `小说存在重复章序（${formatDuplicateChapterOrders(duplicateOrders)}），请先核对已保存正文并在本书「节奏 / 拆章」规划页清理重复章序后再继续。`,
+          422,
+          { code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE, duplicateOrders },
+        );
+      }
       const byOrder = new Map(savedChapters.map(chapter => [chapter.order, chapter]));
-      if (byOrder.size !== savedChapters.length) throw new Error("小说存在重复章序，请先核对已保存正文。");
       for (const volume of next.volumes) for (const plan of volume.chapters) {
         let chapter = byOrder.get(plan.chapterOrder);
         if (plan.chapterId && (!chapter || plan.chapterId !== chapter.id)) throw new Error("已保存章节与规划链接不一致，不能自动覆盖。");

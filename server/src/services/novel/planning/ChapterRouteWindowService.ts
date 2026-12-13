@@ -1,9 +1,15 @@
 import { currentOutlinePlanning } from "../../../modules/planning/outline/constraints";
 import { ensureOutlineRouteWindow } from "../volume/routeWindow/outlineSlots";
+import { findDuplicateChapterOrders, formatDuplicateChapterOrders } from "../volume/routeWindow";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { DirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
+import {
+  DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
+  DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
+} from "../../../modules/director";
 import type { VolumePlanDocument } from "@ai-novel/shared/types/novel";
 import { prisma } from "../../../db/prisma";
+import { AppError } from "../../../middleware/errorHandler";
 import { NovelVolumeService } from "../volume/NovelVolumeService";
 import {
   getBeatExpectedChapterCount,
@@ -107,7 +113,9 @@ export class ChapterRouteWindowService {
         });
         workspace = await this.volumeService.appendMissingRoutes(novelId, workspace);
         if (!workspace.beatSheets.some(sheet => sheet.volumeId === next.volumeId && sheet.beats.length)) {
-          throw new Error("未保存可用的节奏板，已保留原有规划，请从保存进度重试。");
+          throw new AppError("未保存可用的节奏板，已保留原有规划，请从保存进度重试。", 422, {
+            code: DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
+          });
         }
         availableRouteCount = await this.countAvailableRoute(novelId, fromChapterOrder, workspace);
         continue;
@@ -131,7 +139,11 @@ export class ChapterRouteWindowService {
       extended = true;
       const previousCount = availableRouteCount;
       availableRouteCount = await this.countAvailableRoute(novelId, fromChapterOrder, workspace);
-      if (availableRouteCount <= previousCount) throw new Error("未补出所需的连续章节路线，已保留原有规划，请从保存进度重试。");
+      if (availableRouteCount <= previousCount) {
+        throw new AppError("未补出所需的连续章节路线，已保留原有规划，请从保存进度重试。", 422, {
+          code: DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
+        });
+      }
     }
     return { availableRouteCount, extended };
   }
@@ -182,8 +194,15 @@ export class ChapterRouteWindowService {
       where: {novelId, order: {gte: fromChapterOrder}},
       orderBy: {order: "asc"}, select: {order: true},
     });
+    const duplicateOrders = findDuplicateChapterOrders(chapters.map(chapter => chapter.order));
+    if (duplicateOrders.length > 0) {
+      throw new AppError(
+        `小说存在重复章序（${formatDuplicateChapterOrders(duplicateOrders)}），不能自动补齐路线。请前往本书「节奏 / 拆章」规划页清理重复章序后再继续。`,
+        422,
+        { code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE, duplicateOrders },
+      );
+    }
     const orders = new Set(chapters.map(chapter => chapter.order));
-    if (orders.size !== chapters.length) throw new Error("小说存在重复章序，不能自动补齐路线。");
     return countPlannedRoutes(workspace, fromChapterOrder, orders);
   }
 

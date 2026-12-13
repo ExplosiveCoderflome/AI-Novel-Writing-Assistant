@@ -1,1 +1,6 @@
-export {appendMissingRoutePlans, mergeSavedRouteRows} from "./appendRoutes";
+export {
+  appendMissingRoutePlans,
+  findDuplicateChapterOrders,
+  formatDuplicateChapterOrders,
+  mergeSavedRouteRows,
+} from "./appendRoutes";

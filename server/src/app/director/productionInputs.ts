@@ -1,12 +1,25 @@
 import { currentOutlinePlanning } from "../../modules/planning/outline/constraints";
 import { prisma } from "../../db/prisma";
-import type { StepContext, RunContract } from "../../modules/director";
+import {
+  DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
+  DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
+  type StepContext,
+  type RunContract,
+} from "../../modules/director";
 import { StoryMacroPlanService } from "../../services/novel/storyMacro/StoryMacroPlanService";
 import type { DirectorBookContractPromptInput } from "../../prompting/prompts/novel/directorPlanning.prompts";
+import { buildDirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
 import type { VolumeChapterPlan, VolumePlanDocument } from "@ai-novel/shared/types/novel";
 import {directorChapterTokenLimitSchema} from "@ai-novel/shared/types/director/chapterBudget";
 import { AppError } from "../../middleware/errorHandler";
+import type { ChapterRouteWindowService } from "../../services/novel/planning/ChapterRouteWindowService";
+import type { NovelVolumeService } from "../../services/novel/volume/NovelVolumeService";
+import { formatDuplicateChapterOrders } from "../../services/novel/volume/routeWindow";
 import {directorVolumeChapterPlanFilter} from "./planning";
+
+export { DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE, DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE };
+export const AUTO_FILL_ROUTE_CHUNK_CHAPTERS = 30;
+export const MAX_AUTO_FILL_ROUTE_CHAPTERS = AUTO_FILL_ROUTE_CHUNK_CHAPTERS;
 
 export function requireLaunch(contract: RunContract) {
   const input = contract.launchInput;
@@ -64,16 +77,244 @@ export function targetVolume(context: Pick<StepContext,"contract">, workspace: V
   if (!target) throw new Error("授权章节尚未对应到卷，请先准备目标卷路线。");
   return target;
 }
-export function executionWindow(context: StepContext, workspace: VolumePlanDocument) {
+function formatChapterOrderRanges(orders: readonly number[]): string {
+  const sorted = [...new Set(orders)].sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let index = 0; index < sorted.length; ) {
+    const start = sorted[index];
+    let end = start;
+    while (index + 1 < sorted.length && sorted[index + 1] === end + 1) {
+      index += 1;
+      end = sorted[index];
+    }
+    parts.push(start === end ? `第 ${start} 章` : `第 ${start}—${end} 章`);
+    index += 1;
+  }
+  return parts.join("、");
+}
+
+function formatVolumeLabel(volume: { id: string; sortOrder?: number; title?: string | null }, fallbackIndex: number): string {
+  const order = typeof volume.sortOrder === "number" && Number.isFinite(volume.sortOrder)
+    ? volume.sortOrder
+    : fallbackIndex + 1;
+  const title = typeof volume.title === "string" ? volume.title.trim() : "";
+  return title ? `第 ${order} 卷《${title}》` : `第 ${order} 卷`;
+}
+
+export interface ExecutionWindowDuplicateConflict {
+  chapterOrder: number;
+  count: number;
+  volumes: string[];
+}
+
+export type ExecutionWindowInspection =
+  | {
+    status: "ready";
+    targets: Array<{ volumeId: string; chapterId: string }>;
+    executionRange: { startOrder: number; endOrder: number };
+  }
+  | {
+    status: "duplicate";
+    duplicates: ExecutionWindowDuplicateConflict[];
+    executionRange: { startOrder: number; endOrder: number };
+  }
+  | {
+    status: "missing";
+    missingOrders: number[];
+    maxPlannedOrder: number;
+    executionRange: { startOrder: number; endOrder: number };
+  };
+
+export function inspectExecutionWindow(context: StepContext, workspace: VolumePlanDocument): ExecutionWindowInspection {
   const range = context.contract.chapterRange;
   if (!range) throw new AppError("准备正文需要明确章节授权范围。", 400);
-  if (!Number.isSafeInteger(range.from) || !Number.isSafeInteger(range.to) || range.from < 1 || range.to < range.from) throw new AppError("章节授权范围无效。", 422);
-  const matches = workspace.volumes.flatMap(volume => volume.chapters.filter(chapter => chapter.chapterOrder >= range.from && chapter.chapterOrder <= range.to)
-    .map(chapter => ({volumeId: volume.id, chapterId: chapter.id, chapterOrder: chapter.chapterOrder})));
-  const expected = range.to - range.from + 1;
-  if (matches.length !== expected || new Set(matches.map(match => match.chapterOrder)).size !== expected) throw new AppError("授权范围缺少唯一的章节路线。", 422);
-  matches.sort((a, b) => a.chapterOrder - b.chapterOrder);
-  return {targets: matches.map(({volumeId, chapterId}) => ({volumeId, chapterId})), executionRange: {startOrder: range.from, endOrder: range.to}};
+  if (!Number.isSafeInteger(range.from) || !Number.isSafeInteger(range.to) || range.from < 1 || range.to < range.from) {
+    throw new AppError("章节授权范围无效。", 422);
+  }
+  const executionRange = { startOrder: range.from, endOrder: range.to };
+  const byOrder = new Map<number, Array<{ volumeId: string; volumeLabel: string; chapterId: string; chapterOrder: number }>>();
+  let maxPlannedOrder = 0;
+
+  workspace.volumes.forEach((volume, index) => {
+    const volumeLabel = formatVolumeLabel(volume, index);
+    for (const chapter of volume.chapters) {
+      if (chapter.chapterOrder > maxPlannedOrder) {
+        maxPlannedOrder = chapter.chapterOrder;
+      }
+      if (chapter.chapterOrder < range.from || chapter.chapterOrder > range.to) {
+        continue;
+      }
+      const list = byOrder.get(chapter.chapterOrder) ?? [];
+      list.push({
+        volumeId: volume.id,
+        volumeLabel,
+        chapterId: chapter.id,
+        chapterOrder: chapter.chapterOrder,
+      });
+      byOrder.set(chapter.chapterOrder, list);
+    }
+  });
+
+  const duplicates: ExecutionWindowDuplicateConflict[] = [];
+  const missingOrders: number[] = [];
+  const targets: Array<{ volumeId: string; chapterId: string }> = [];
+
+  for (let order = range.from; order <= range.to; order += 1) {
+    const entries = byOrder.get(order) ?? [];
+    if (entries.length === 0) {
+      missingOrders.push(order);
+    } else if (entries.length > 1) {
+      duplicates.push({
+        chapterOrder: order,
+        count: entries.length,
+        volumes: Array.from(new Set(entries.map((entry) => entry.volumeLabel))),
+      });
+    } else {
+      targets.push({ volumeId: entries[0].volumeId, chapterId: entries[0].chapterId });
+    }
+  }
+
+  if (duplicates.length > 0) {
+    return { status: "duplicate", duplicates, executionRange };
+  }
+  if (missingOrders.length > 0) {
+    return { status: "missing", missingOrders, maxPlannedOrder, executionRange };
+  }
+  return { status: "ready", targets, executionRange };
+}
+
+export function executionWindow(context: StepContext, workspace: VolumePlanDocument) {
+  const inspection = inspectExecutionWindow(context, workspace);
+  if (inspection.status === "duplicate") {
+    const summary = inspection.duplicates
+      .slice(0, 3)
+      .map((item) => (
+        item.volumes.length === 1
+          ? `第 ${item.chapterOrder} 章在「${item.volumes[0]}」中重复出现 ${item.count} 次`
+          : `第 ${item.chapterOrder} 章在「${item.volumes.join("、")}」中重复出现`
+      ))
+      .join("；");
+    const suffix = inspection.duplicates.length > 3 ? ` 等 ${inspection.duplicates.length} 处` : "";
+    throw new AppError(
+      `授权范围缺少唯一的章节路线：${summary}${suffix}。请前往本书「节奏 / 拆章」规划页清理重复章序后再继续，或取消本次创作并重新选择范围。`,
+      422,
+      {
+        code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
+        duplicates: inspection.duplicates,
+        executionRange: inspection.executionRange,
+      },
+    );
+  }
+  if (inspection.status === "missing") {
+    throw new AppError(
+      `授权范围缺少唯一的章节路线：${formatChapterOrderRanges(inspection.missingOrders)}尚未生成章节路线。请前往本书「节奏 / 拆章」规划页补齐对应章节路线后再继续，或取消本次创作并缩小本次写作范围。`,
+      422,
+      {
+        code: DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
+        missingOrders: inspection.missingOrders,
+        executionRange: inspection.executionRange,
+      },
+    );
+  }
+  return { targets: inspection.targets, executionRange: inspection.executionRange };
+}
+
+function readStructuredFailureCode(error: unknown): string | null {
+  if (typeof error !== "object" || error === null || !("details" in error)) {
+    return null;
+  }
+  const code = (error as { details?: { code?: unknown } }).details?.code;
+  return typeof code === "string" ? code : null;
+}
+
+function readDuplicateOrders(error: unknown): number[] {
+  if (typeof error !== "object" || error === null || !("details" in error)) {
+    return [];
+  }
+  const raw = (error as { details?: { duplicateOrders?: unknown } }).details?.duplicateOrders;
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return Array.from(new Set(raw.filter((item): item is number => Number.isSafeInteger(item) && item >= 1)))
+    .sort((left, right) => left - right);
+}
+
+export async function ensureExecutionWindowRoutes(
+  context: StepContext,
+  dependencies: {
+    volumes: Pick<NovelVolumeService, "getVolumes">;
+    routeService: Pick<ChapterRouteWindowService, "ensureRouteWindow">;
+  },
+) {
+  let workspace = await dependencies.volumes.getVolumes(context.contract.novelId, { hydrateCanonical: false });
+  let inspection = inspectExecutionWindow(context, workspace);
+  if (inspection.status === "ready") {
+    return { workspace, targets: inspection.targets, executionRange: inspection.executionRange };
+  }
+  if (inspection.status === "duplicate") {
+    return { workspace, ...executionWindow(context, workspace) };
+  }
+
+  const launch = requireLaunch(context.contract);
+  let needsRefresh = false;
+  while (inspection.status === "missing") {
+    const previousMissingCount = inspection.missingOrders.length;
+    const previousMaxPlannedOrder = inspection.maxPlannedOrder;
+    const cursor = Math.min(inspection.missingOrders[0], Math.max(1, inspection.maxPlannedOrder + 1));
+    const remaining = inspection.executionRange.endOrder - cursor + 1;
+    const chunk = Math.min(AUTO_FILL_ROUTE_CHUNK_CHAPTERS, remaining);
+    needsRefresh = true;
+    try {
+      await dependencies.routeService.ensureRouteWindow(context.contract.novelId, cursor, {
+        ...modelOptions(context),
+        min: chunk,
+        target: chunk,
+        taskId: context.runId,
+        completionProfile: buildDirectorCompletionProfile(launch.estimatedChapterCount),
+      });
+    } catch (error) {
+      const code = readStructuredFailureCode(error);
+      if (code === DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE) {
+        const duplicateOrders = readDuplicateOrders(error);
+        const fallbackDetail = duplicateOrders.length > 0
+          ? `小说存在重复章序（${formatDuplicateChapterOrders(duplicateOrders)}），请前往本书「节奏 / 拆章」规划页清理重复章序后再继续。`
+          : "小说存在重复章序，请前往本书「节奏 / 拆章」规划页清理重复章序后再继续。";
+        const rawDetail = error instanceof Error && error.message.trim()
+          ? error.message.trim()
+          : fallbackDetail;
+        const detail = duplicateOrders.length > 0 && !rawDetail.includes(`第 ${duplicateOrders[0]} 章`)
+          ? `${rawDetail}（冲突章号：${formatDuplicateChapterOrders(duplicateOrders)}）`
+          : rawDetail;
+        const message = detail.startsWith("授权范围缺少唯一的章节路线：")
+          ? detail
+          : `授权范围缺少唯一的章节路线：${detail}`;
+        throw new AppError(message, 422, {
+          code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
+          ...(duplicateOrders.length > 0 ? { duplicateOrders } : {}),
+          executionRange: inspection.executionRange,
+        });
+      }
+      if (code === DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE) {
+        break;
+      }
+      throw error;
+    }
+    workspace = await dependencies.volumes.getVolumes(context.contract.novelId, { hydrateCanonical: false });
+    needsRefresh = false;
+    inspection = inspectExecutionWindow(context, workspace);
+    if (inspection.status !== "missing") {
+      break;
+    }
+    const progressed = inspection.missingOrders.length < previousMissingCount
+      || inspection.maxPlannedOrder > previousMaxPlannedOrder;
+    if (!progressed) {
+      break;
+    }
+  }
+  if (needsRefresh) {
+    workspace = await dependencies.volumes.getVolumes(context.contract.novelId, { hydrateCanonical: false });
+  }
+  return { workspace, ...executionWindow(context, workspace) };
 }
 
 type SavedChapterPlanFields = Pick<VolumeChapterPlan, "id" | "volumeId" | "chapterOrder" | "taskSheet" | "sceneCards" | "targetWordCount" | "mustAvoid">;

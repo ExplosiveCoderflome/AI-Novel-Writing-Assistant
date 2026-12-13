@@ -230,6 +230,23 @@ flowchart TD
     When a specific stage is stuck, refer to [Recovery by Phase](/en/guides/recovery-by-phase) to find the recovery entry; for continue and takeover operations, see [Director Follow-up](/en/features/director-follow-up).
   </Accordion>
 
+  <Accordion title="Prompt says the authorized range lacks a unique chapter route (授权范围缺少唯一的章节路线)">
+    Full message: 「本阶段生成失败：授权范围缺少唯一的章节路线……自动重试已结束。」 (This stage failed because the authorized chapter range lacks a unique chapter route; automatic retries ended). It appears when Auto Director prepares chapter tasks and scenes right before writing prose.
+
+    **What it means**: The chapter routes saved under your volume plan do not uniquely match every chapter in the authorized writing range (for example, chapters 1–10). Existing settings and written chapters are not lost. There are two possible causes:
+
+    - **Missing chapter routes**: Volume chapter planning has not generated routes for every chapter in the range (or a chapter route in the middle was deleted). Auto Director automatically generates missing routes in batches up to the authorized range before preparing chapter details; if routes still remain missing, the error lists the exact missing chapter numbers.
+    - **Duplicate chapter numbers**: The same chapter number appears more than once across volumes, within a volume, or in saved chapters (for example, Chapter 3 appears in both Volume 1 and Volume 2), so the system stops instead of silently guessing and lists the conflicting chapter numbers and volume names.
+
+    **How to recover**:
+
+    1. In the book's director console, click **Open Rhythm & Chapter Planning** (打开节奏与拆章规划), or open the novel editor's **Rhythm / Chapters** (节奏 / 拆章) tab.
+    2. Fix the issue shown in the error:
+       - **Missing routes**: Generate or add the missing chapter routes and save; or cancel the current run in the director console and submit a smaller chapter range covering only planned chapters.
+       - **Duplicate chapter numbers**: Remove or renumber the duplicate chapter entries and save so each chapter number maps to a single route.
+    3. Return to the director console and click **Resume from saved progress** (从保存进度继续). Saved preparation and completed chapters are preserved.
+  </Accordion>
+
   <Accordion title="Prompt says the complete result for this stage cannot be located">
     Full message: 「无法定位完整的本阶段结果，请重新读取本书或返回导演台查看确认入口。」 (the complete result for this stage cannot be located; reload the book or return to the director console to find the confirm entry). It usually appears at stages that need your confirmation, such as **Chapter Tasks and Scenes** (章节任务与场景).
 
