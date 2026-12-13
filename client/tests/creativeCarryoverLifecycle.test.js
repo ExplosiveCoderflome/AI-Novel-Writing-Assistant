@@ -16,6 +16,8 @@ before(async () => {
   // Isolated React regression: no browser, real API, database or paid model call.
   const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
   dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
+  Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: ["zh-CN"] });
   for (const [name, value] of Object.entries({
     window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
     HTMLElement: dom.window.HTMLElement, Element: dom.window.Element,

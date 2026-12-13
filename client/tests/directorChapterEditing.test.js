@@ -14,6 +14,8 @@ before(async()=>{
   // Reuse the repository's existing DOM dependency; no real server, browser or AI call.
   const {JSDOM}=createRequire(new URL('../../site/package.json',import.meta.url))('jsdom');
   dom=new JSDOM('<div id="root"></div>',{url:'http://localhost/'});
+  Object.defineProperty(dom.window.navigator,'language',{configurable:true,value:'zh-CN'});
+  Object.defineProperty(dom.window.navigator,'languages',{configurable:true,value:['zh-CN']});
   for(const name of ['window','document','navigator','HTMLElement','HTMLInputElement','Element','Node','NodeFilter','Event','CustomEvent','MutationObserver','getComputedStyle','sessionStorage','localStorage']) {
     const descriptor=Object.getOwnPropertyDescriptor(globalThis,name);
     restore.push(()=>descriptor ? Object.defineProperty(globalThis,name,descriptor) : delete globalThis[name]);

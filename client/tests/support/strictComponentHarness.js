@@ -3,10 +3,12 @@ import { fileURLToPath } from "node:url";
 import { compileFunction } from "node:vm";
 import { nodeStyles } from "./nodeStyles.js";
 
-export async function mountEnvironment(t, url, entryPoints, { visual = false } = {}) {
+export async function mountEnvironment(t, url, entryPoints, { visual = false, languages = ["zh-CN"] } = {}) {
   const require = createRequire(import.meta.url);
   const { JSDOM } = createRequire(new URL("../../../site/package.json", import.meta.url))("jsdom");
   const dom = new JSDOM('<div id="root"></div>', { url, pretendToBeVisual: visual });
+  Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: languages[0] ?? "zh-CN" });
+  Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: [...languages] });
   const { document } = dom.window;
   const globals = {
     window: dom.window, document, navigator: dom.window.navigator,

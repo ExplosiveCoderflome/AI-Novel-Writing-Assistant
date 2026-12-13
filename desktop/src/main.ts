@@ -428,7 +428,27 @@ function createSplashWindow(): BrowserWindow {
   return window;
 }
 
+function readDesktopSystemLocales(): string[] {
+  const locales: string[] = [];
+  try {
+    const preferred = app.getPreferredSystemLanguages?.();
+    if (Array.isArray(preferred)) {
+      for (const item of preferred) {
+        if (typeof item === "string" && item.trim()) locales.push(item);
+      }
+    }
+  } catch { /* Unavailable before ready or on restricted environments. */ }
+  try {
+    const primary = app.getLocale?.();
+    if (typeof primary === "string" && primary.trim() && !locales.includes(primary)) {
+      locales.push(primary);
+    }
+  } catch { /* Unavailable before ready or on restricted environments. */ }
+  return locales;
+}
+
 async function bootstrapDesktopApp(): Promise<void> {
+  desktopLocale.applySystemLocalesIfUnset(readDesktopSystemLocales());
   appendBootstrapStage("app-ready", "Electron app reported ready.");
   cleanupDesktopLogs();
   setBootstrapSnapshot(createBootstrapSnapshot({

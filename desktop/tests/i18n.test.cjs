@@ -62,13 +62,27 @@ test("preload reads the current native language before startup and exposes only 
   assert.equal(JSON.stringify(calls), JSON.stringify([["desktop:set-ui-locale", "zh-CN"]]));
 });
 
-function loadMain(directory) {
+function loadMain(directory, systemLocaleOptions = {}) {
   const handles = new Map(), listeners = new Map(), messages = [], pickers = [], saves = [], windows = [];
   let bootstrap, failure;let updateSchedules = 0;let pickerCancelled = true;
   const processFixture = {env:{},argv:["desktop.exe"],platform:process.platform,arch:process.arch};
   const databasePath = path.join(directory, "中文桌面.db"), sourcePath = path.join(directory, "中文来源.db"), backupDirectory = path.join(directory, "中文备份");
   const electron = {
-    app: {isPackaged:true,getPath:()=>directory,setPath(){},setAppUserModelId(){},requestSingleInstanceLock:()=>true,on(){},whenReady:()=>({then(callback){bootstrap=callback;return {catch(callback){failure=callback;}};}}),getVersion:()=>"0.8.7",exit(){},quit(){},relaunch(){throw Error("Unexpected relaunch");}},
+    app: {
+      isPackaged:true,
+      getPath:()=>directory,
+      setPath(){},
+      setAppUserModelId(){},
+      requestSingleInstanceLock:()=>true,
+      on(){},
+      whenReady:()=>({then(callback){bootstrap=callback;return {catch(callback){failure=callback;}};}}),
+      getVersion:()=>"0.8.7",
+      ...(systemLocaleOptions.preferredLanguages ? { getPreferredSystemLanguages: () => systemLocaleOptions.preferredLanguages } : {}),
+      ...(systemLocaleOptions.locale ? { getLocale: () => systemLocaleOptions.locale } : {}),
+      exit(){},
+      quit(){},
+      relaunch(){throw Error("Unexpected relaunch");},
+    },
     ipcMain: {handle:(name,handler)=>handles.set(name,handler),on:(name,handler)=>listeners.set(name,handler)},
     dialog: {showOpenDialog:async options=>{pickers.push(options);return {canceled:pickerCancelled,filePaths:pickerCancelled?[]:[sourcePath]};},showMessageBox:async options=>{messages.push(options);return {response:1};},showSaveDialog:async options=>{saves.push(options);return {canceled:true};}},
     clipboard: {writeText(){}},shell:{openPath:async()=>""},
@@ -129,4 +143,36 @@ test("real native startup and dialogs follow the chosen language without changin
   assert.equal(main.messages.at(-1).title,"AI 小说创作工作台启动失败");
   assert.ok(main.messages.at(-1).detail.includes("中文原始诊断"));
   assert.equal(main.messages.at(-1).cancelId,2);
+});
+
+test("first-launch desktop startup follows OS language while keeping Chinese OS and saved preferences unaffected", async t => {
+  // 1. Fresh install on English OS starts splash & renderer runtime in English.
+  const enDir = temporaryDirectory(t);
+  const enMain = loadMain(enDir, { preferredLanguages: ["en-US"], locale: "en-US" });
+  await enMain.bootstrap();
+  assert.match(decodeURIComponent(enMain.windows[0].url), /<html lang="en">/);
+  assert.equal(JSON.parse(enMain.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiLocale, "en");
+  const enEvent = {}; enMain.listeners.get("desktop:get-ui-locale")(enEvent);
+  assert.equal(enEvent.returnValue, "en");
+
+  // 2. Fresh install on Chinese OS (even with English secondary) stays Chinese.
+  const zhDir = temporaryDirectory(t);
+  const zhMain = loadMain(zhDir, { preferredLanguages: ["zh-Hans-CN", "en-US"], locale: "zh-CN" });
+  await zhMain.bootstrap();
+  assert.match(decodeURIComponent(zhMain.windows[0].url), /<html lang="zh-CN">/);
+  assert.equal(JSON.parse(zhMain.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiLocale, "zh-CN");
+
+  // 3. Existing user with saved zh-CN preference on an English OS stays in Chinese.
+  const savedZhDir = temporaryDirectory(t);
+  createDesktopLocalePreference(savedZhDir).set("zh-CN");
+  const savedZhMain = loadMain(savedZhDir, { preferredLanguages: ["en-US"], locale: "en-US" });
+  await savedZhMain.bootstrap();
+  assert.match(decodeURIComponent(savedZhMain.windows[0].url), /<html lang="zh-CN">/);
+  assert.equal(JSON.parse(savedZhMain.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiLocale, "zh-CN");
+
+  // 4. Undetectable POSIX locale falls back safely to zh-CN.
+  const posixDir = temporaryDirectory(t);
+  const posixMain = loadMain(posixDir, { preferredLanguages: ["C"], locale: "POSIX" });
+  await posixMain.bootstrap();
+  assert.equal(JSON.parse(posixMain.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiLocale, "zh-CN");
 });

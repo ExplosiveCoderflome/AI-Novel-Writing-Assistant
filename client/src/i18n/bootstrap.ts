@@ -7,11 +7,42 @@ export function createStartupLocaleScript(): string {
   const bundled = JSON.stringify({"zh-CN": chinese, en: english}).replaceAll("<", "\\u003c");
   return `(() => {
     const resources = ${bundled};
-    let locale = ${JSON.stringify(DEFAULT_LOCALE)};
-    try { if (typeof window !== "undefined" && window.__AI_NOVEL_RUNTIME__?.mode === "desktop" && window.__AI_NOVEL_RUNTIME__.uiLocale === "en") locale = "en"; } catch {}
+    const defaultLocale = ${JSON.stringify(DEFAULT_LOCALE)};
+    const resolveSystem = (list) => {
+      if (!Array.isArray(list) || !list.length) return defaultLocale;
+      let sawOther = false;
+      for (const raw of list) {
+        if (typeof raw !== "string") continue;
+        const tag = raw.trim().split(".")[0].split("@")[0].toLowerCase().replaceAll("_", "-");
+        if (!tag || tag === "c" || tag === "posix") continue;
+        if (tag === "zh" || tag.startsWith("zh-")) return defaultLocale;
+        if (tag === "en" || tag.startsWith("en-")) return "en";
+        if (/^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$/.test(tag)) sawOther = true;
+      }
+      return sawOther ? "en" : defaultLocale;
+    };
+    let locale = defaultLocale;
+    let isDesktop = false;
+    try {
+      if (typeof window !== "undefined" && window.__AI_NOVEL_RUNTIME__?.mode === "desktop") {
+        isDesktop = true;
+        locale = window.__AI_NOVEL_RUNTIME__.uiLocale === "en" ? "en" : defaultLocale;
+      }
+    } catch {}
+    if (!isDesktop) {
+      try {
+        const nav = typeof window !== "undefined" ? window.navigator : (typeof navigator !== "undefined" ? navigator : null);
+        if (nav) {
+          const langs = [];
+          if (Array.isArray(nav.languages)) { for (const item of nav.languages) if (typeof item === "string" && item.trim()) langs.push(item); }
+          if (typeof nav.language === "string" && nav.language.trim() && !langs.includes(nav.language)) langs.push(nav.language);
+          locale = resolveSystem(langs);
+        }
+      } catch {}
+    }
     try {
       const stored = localStorage.getItem(${JSON.stringify(LOCALE_STORAGE_KEY)});
-      if (stored != null) locale = stored === "en" ? "en" : ${JSON.stringify(DEFAULT_LOCALE)};
+      if (stored != null) locale = stored === "en" ? "en" : defaultLocale;
     } catch {}
     const texts = resources[locale];
     document.documentElement.lang = locale;

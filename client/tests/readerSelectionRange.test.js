@@ -240,6 +240,8 @@ export async function runFeedbackAndSidebar() {
   });
 
   const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
+  Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: ["zh-CN"] });
   const restore = [];
   for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "Event"]) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
