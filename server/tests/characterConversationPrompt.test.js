@@ -14,7 +14,7 @@ const {
   characterConversationInfluenceEvalResponseSchema,
 } = require("../dist/prompting/prompts/character/characterConversation.promptSchemas.js");
 const {
-  extractCharacterDialogueSamples,
+  selectVerifiedCharacterDialogueSamples,
   buildCharacterVoiceContextBlock,
 } = require("../dist/services/novel/characterDialogue/voiceContext.js");
 
@@ -97,23 +97,37 @@ test("novel conversation can retain one evidenced soft influence", () => {
   assert.match(String(render("novel_influence")[0].content), /待作者确认的非正史软引导/);
 });
 
-test("two-stage novel dialogue separates pure in-character reply from strict influence evaluation", () => {
+test("two-stage novel dialogue separates pure in-character reply from strict influence evaluation and verified voice attribution", () => {
   const voiceBlock = buildCharacterVoiceContextBlock({
+    characterId: "char-lin",
     characterName: "林婉茹",
     identityLabel: "海商账房",
     personality: "精明克制、留有余地",
+    voiceTexture: "声线清冷，断句利落",
     genreName: "古代海商",
     worldSettingSummary: "海禁森严，商帮暗流涌动。",
-    recentChapters: [
+    attributedSamples: [
       {
-        order: 1,
-        title: "初入港口",
-        content: [
-          "林婉茹拨了两下算盘珠子，头也没抬：“这笔账不对，少算了三成损耗。”",
-          "陈三搓着手笑：“林姑娘火眼金睛。”",
-          "林婉茹合上账册，淡淡看他一眼。",
-          "“明天辰时把单据补齐，否则这单生意免谈。”",
-        ].join("\n"),
+        speakerCharacterId: "char-gu",
+        speakerName: "顾沉",
+        chapterOrder: 10,
+        quote: "钥匙在我这里，明早来取。",
+        confidence: 0.95,
+      },
+      {
+        speakerCharacterId: "char-lin",
+        speakerName: "林婉茹",
+        chapterOrder: 1,
+        quote: "这笔账不对，少算了三成损耗。",
+        emotion: "冷静",
+        confidence: 0.92,
+      },
+      {
+        speakerCharacterId: "char-lin",
+        speakerName: "林婉茹",
+        chapterOrder: 2,
+        quote: "低置信度不可采用。",
+        confidence: 0.4,
       },
     ],
     styleContext: {
@@ -128,18 +142,30 @@ test("two-stage novel dialogue separates pure in-character reply from strict inf
     },
   });
 
-  const samples = extractCharacterDialogueSamples("林婉茹", [
-    {
-      order: 1,
-      title: "初入港口",
-      content: "林婉茹拨了两下算盘珠子：“这笔账不对，少算了三成损耗。”\n陈三笑：“林姑娘好眼力。”",
-    },
-  ]);
-  assert.deepEqual(samples, [{ chapterOrder: 1, quote: "这笔账不对，少算了三成损耗。" }]);
+  const verifiedSamples = selectVerifiedCharacterDialogueSamples({
+    characterId: "char-lin",
+    characterName: "林晚",
+    samples: [
+      { speakerCharacterId: "char-gu", speakerName: "顾沉", chapterOrder: 10, quote: "钥匙在我这里，明早来取。", confidence: 0.96 },
+      { speakerCharacterId: "char-lin", speakerName: "林晚", chapterOrder: 10, quote: "我不急，天亮前你把账算清就行。", confidence: 0.91 },
+    ],
+  });
+  assert.deepEqual(verifiedSamples, [{ chapterOrder: 10, quote: "我不急，天亮前你把账算清就行。", emotion: null }]);
+  assert.doesNotMatch(voiceBlock, /钥匙在我这里/);
+  assert.doesNotMatch(voiceBlock, /低置信度不可采用/);
   assert.match(voiceBlock, /声线与作品语感/);
+  assert.match(voiceBlock, /声线清冷，断句利落/);
   assert.match(voiceBlock, /通过停顿与反问体现戒备/);
   assert.match(voiceBlock, /禁止总分总汇报体/);
-  assert.match(voiceBlock, /明天辰时把单据补齐/);
+  assert.match(voiceBlock, /这笔账不对，少算了三成损耗/);
+
+  const emptyVoiceBlock = buildCharacterVoiceContextBlock({
+    characterId: "char-lin",
+    characterName: "林晚",
+    personality: "克制敏锐",
+    genreName: "悬疑",
+  });
+  assert.match(emptyVoiceBlock, /暂无可靠归属的本人正文对白样例/);
 
   const replyBlocks = buildCharacterConversationContextBlocks({
     subject: "角色：林婉茹",
@@ -192,4 +218,26 @@ test("two-stage novel dialogue separates pure in-character reply from strict inf
   });
   assert.equal(parsedNoInfluence.shouldSuggest, false);
   assert.equal(parsedNoInfluence.influenceDraft, null);
+
+  assert.throws(
+    () => characterConversationInfluenceEvalResponseSchema.parse({
+      shouldSuggest: true,
+      reason: "需要建议却漏掉草稿",
+      influenceDraft: null,
+    }),
+    /influenceDraft/,
+  );
+  assert.throws(
+    () => characterConversationInfluenceEvalResponseSchema.parse({
+      shouldSuggest: false,
+      reason: "不需要建议却返回草稿",
+      influenceDraft: {
+        summary: "矛盾草稿",
+        behaviorGuidance: "不应出现",
+        evidence: ["矛盾测试"],
+        confidence: 0.7,
+      },
+    }),
+    /influenceDraft 必须为 null/,
+  );
 });

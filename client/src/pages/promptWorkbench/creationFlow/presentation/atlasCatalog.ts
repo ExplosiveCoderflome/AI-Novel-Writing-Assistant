@@ -246,6 +246,8 @@ const promptKeys:Record<string,string>={
   "novel.character.influence.options": "flowExploreCharacterInfluenceOptions",
   "novel.character.dialogue.turn": "flowSimulateDialogueBetweenTheNovelSCharacters",
   "character.conversation.turn": "flowTalkWithACharacter",
+  "character.conversation.reply": "flowRoleplayNovelCharacterReply",
+  "character.conversation.influence": "flowEvaluateCharacterDialogueInfluence",
   "style.profile.extract": "flowExtractAStyleProfileFromText",
   "style.profile.from_book_analysis": "flowExtractAWritingStyleFromBookAnalysis",
   "style.profile.from_brief": "flowDevelopAStyleFromABrief",

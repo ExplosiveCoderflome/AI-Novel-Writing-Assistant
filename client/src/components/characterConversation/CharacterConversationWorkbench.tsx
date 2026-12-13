@@ -14,6 +14,7 @@ import {
   getActiveCharacterConversationSession,
   getCharacterConversationContext,
   sendCharacterConversationTurn,
+  type CharacterConversationSessionView,
 } from "@/api/characterConversation";
 import FullscreenView from "@/components/common/FullscreenView";
 import { Button } from "@/components/ui/button";
@@ -53,7 +54,8 @@ export default function CharacterConversationWorkbench(props: CharacterConversat
     queryFn: () => getActiveCharacterConversationSession(request),
   });
   const projection = contextQuery.data?.data?.projection;
-  const session = sessionQuery.data?.data ?? contextQuery.data?.data?.activeSession ?? null;
+  const session: CharacterConversationSessionView | null =
+    sessionQuery.data?.data ?? (contextQuery.data?.data?.activeSession as CharacterConversationSessionView | null) ?? null;
   const policy = projection?.interactionPolicy ?? policyForSubject(props.subject.kind);
   const useCompactReadOnlyLayout = policy === "read_only" && !isFullscreen;
   const invalidateConversation = async () => {
@@ -74,11 +76,23 @@ export default function CharacterConversationWorkbench(props: CharacterConversat
     },
   });
   const activateMutation = useMutation({
-    mutationFn: (sessionId: string) => activateCharacterConversationInfluence(sessionId, request),
+    mutationFn: (sessionId: string) => activateCharacterConversationInfluence(
+      sessionId,
+      request,
+      session?.latestInfluence?.status === "draft"
+        ? { influenceId: session.latestInfluence.id, expectedUpdatedAt: session.latestInfluence.updatedAt }
+        : undefined,
+    ),
     onSuccess: invalidateConversation,
   });
   const dismissMutation = useMutation({
-    mutationFn: (sessionId: string) => dismissCharacterConversationInfluence(sessionId, request),
+    mutationFn: (sessionId: string) => dismissCharacterConversationInfluence(
+      sessionId,
+      request,
+      session?.latestInfluence?.status === "draft"
+        ? { influenceId: session.latestInfluence.id, expectedUpdatedAt: session.latestInfluence.updatedAt }
+        : undefined,
+    ),
     onSuccess: invalidateConversation,
   });
   const error = contextQuery.error ?? sessionQuery.error ?? createMutation.error ?? sendMutation.error ?? activateMutation.error ?? dismissMutation.error;

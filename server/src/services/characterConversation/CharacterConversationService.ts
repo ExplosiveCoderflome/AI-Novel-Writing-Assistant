@@ -9,6 +9,8 @@ import type {
 import type {
   CharacterDialogueInfluence,
   CharacterDialogueInfluenceActivateInput,
+  CharacterDialogueInfluenceAssessmentStatus,
+  CharacterDialogueInfluenceDismissInput,
 } from "@ai-novel/shared/types/characterDialogue";
 import { prisma } from "../../db/prisma";
 import { runStructuredPrompt } from "../../prompting/core/promptRunner";
@@ -17,7 +19,11 @@ import {
   characterConversationTurnPrompt,
 } from "../../prompting/prompts/character/characterConversation.prompts";
 import { serializeCharacter } from "../bookAnalysis/bookAnalysisCharacter/BookAnalysisCharacterSerializers";
-import { characterDialogueService } from "../novel/characterDialogue/CharacterDialogueService";
+import {
+  characterDialogueService,
+  formatRecentDialogueHistory,
+  sortDialogueTurnsChronologically,
+} from "../novel/characterDialogue/CharacterDialogueService";
 import {
   adaptCharacterSubject,
   baseCharacterSubjectAdapter,
@@ -85,20 +91,28 @@ function serializeInfluence(row: any): CharacterDialogueInfluence {
   };
 }
 
-function serializeSession(row: GenericSessionRow): CharacterConversationSession & { latestInfluence?: CharacterDialogueInfluence | null } {
+function serializeSession(
+  row: GenericSessionRow,
+): CharacterConversationSession & {
+  latestInfluence?: CharacterDialogueInfluence | null;
+  pendingInfluences?: CharacterDialogueInfluence[];
+} {
   const subject: CharacterSubjectRef = {
     kind: row.subjectKind as CharacterSubjectRef["kind"],
     id: row.subjectId,
     scopeKind: row.scopeKind as CharacterSubjectRef["scopeKind"],
     scopeId: row.scopeId,
   };
+  const orderedTurns = sortDialogueTurnsChronologically(row.turns);
+  const serializedInfluences = (row.influences ?? []).map(serializeInfluence);
+  const pendingInfluences = serializedInfluences.filter((item) => item.status === "draft");
   return {
     id: row.id,
     subject,
     interactionPolicy: row.interactionPolicy as CharacterConversationSession["interactionPolicy"],
     chapterAnchor: row.chapterAnchor,
     status: row.status as CharacterConversationSession["status"],
-    turns: row.turns.map((turn) => ({
+    turns: orderedTurns.map((turn) => ({
       id: turn.id,
       role: turn.role as CharacterConversationTurn["role"],
       content: turn.content,
@@ -109,7 +123,8 @@ function serializeSession(row: GenericSessionRow): CharacterConversationSession 
     legacyDialogueSessionId: row.legacyDialogueSessionId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
-    latestInfluence: row.influences?.[0] ? serializeInfluence(row.influences[0]) : null,
+    latestInfluence: serializedInfluences[0] ?? null,
+    pendingInfluences,
   };
 }
 
@@ -181,10 +196,17 @@ export class CharacterConversationService {
       const mirrored = await this.mirrorLegacySession(session.legacyDialogueSessionId);
       const characterTurn = mirrored.turns.at(-1);
       if (!characterTurn || characterTurn.role !== "character") throw new Error("角色回应没有成功保存，请稍后重试。");
-      return { session: mirrored, characterTurn, influence: mirrored.latestInfluence ?? null };
+      const assessmentStatus: CharacterDialogueInfluenceAssessmentStatus = legacyResult.influenceAssessmentStatus ?? (legacyResult.influence ? "suggested" : "none");
+      return {
+        session: mirrored,
+        characterTurn,
+        influence: legacyResult.influence ?? null,
+        createdInfluenceId: legacyResult.createdInfluenceId ?? legacyResult.influence?.id ?? null,
+        influenceAssessmentStatus: assessmentStatus,
+      };
     }
     const resolved = await this.resolveSubject({ ...request, chapterAnchor: session.chapterAnchor ?? request.chapterAnchor });
-    const history = session.turns.slice(-12).map((turn) => `${turn.role === "author" ? "对方" : resolved.projection.name}：${compact(turn.content)}`).join("\n");
+    const history = formatRecentDialogueHistory(session.turns, resolved.projection.name);
     const result = await runStructuredPrompt({
       asset: characterConversationTurnPrompt,
       promptInput: { interactionPolicy: resolved.projection.interactionPolicy },
@@ -202,11 +224,13 @@ export class CharacterConversationService {
     if (resolved.projection.interactionPolicy !== "novel_influence" && result.output.influenceDraft) {
       throw new Error("只读角色访谈不能生成后续创作影响，请重新开始这段谈话。");
     }
+    const authorCreatedAt = new Date();
+    const characterCreatedAt = new Date(authorCreatedAt.getTime() + 1);
     await prisma.$transaction(async (tx) => {
       await tx.characterConversationTurn.createMany({
         data: [
-          { sessionId, role: "author", content: authorMessage },
-          { sessionId, role: "character", content: result.output.characterReply, evidenceJson: JSON.stringify(result.output.evidence), uncertainty: result.output.uncertainty },
+          { sessionId, role: "author", content: authorMessage, createdAt: authorCreatedAt },
+          { sessionId, role: "character", content: result.output.characterReply, evidenceJson: JSON.stringify(result.output.evidence), uncertainty: result.output.uncertainty, createdAt: characterCreatedAt },
         ],
       });
       await tx.characterConversationSession.update({ where: { id: sessionId }, data: { updatedAt: new Date() } });
@@ -215,13 +239,19 @@ export class CharacterConversationService {
     const serialized = serializeSession(persisted as GenericSessionRow);
     const characterTurn = serialized.turns.at(-1);
     if (!characterTurn || characterTurn.role !== "character") throw new Error("角色回应没有成功保存，请稍后重试。");
-    return { session: serialized, characterTurn, influence: null };
+    return {
+      session: serialized,
+      characterTurn,
+      influence: null,
+      createdInfluenceId: null,
+      influenceAssessmentStatus: "none" as CharacterDialogueInfluenceAssessmentStatus,
+    };
   }
 
   async checkInfluenceScope(
     request: SubjectRequest,
     sessionId: string,
-    input: { targetStartChapterOrder?: number; targetEndChapterOrder?: number } = {},
+    input: { influenceId?: string; targetStartChapterOrder?: number; targetEndChapterOrder?: number } = {},
   ) {
     const session = await this.requireNovelLegacySession(request, sessionId);
     return characterDialogueService.checkInfluenceScope(
@@ -266,9 +296,18 @@ export class CharacterConversationService {
     return influence;
   }
 
-  async dismissInfluence(request: SubjectRequest, sessionId: string) {
+  async dismissInfluence(
+    request: SubjectRequest,
+    sessionId: string,
+    input: CharacterDialogueInfluenceDismissInput = {},
+  ) {
     const session = await this.requireNovelLegacySession(request, sessionId);
-    const influence = await characterDialogueService.dismissLatestDraftInfluence(request.scopeId!, request.id, session.legacyDialogueSessionId!);
+    const influence = await characterDialogueService.dismissLatestDraftInfluence(
+      request.scopeId!,
+      request.id,
+      session.legacyDialogueSessionId!,
+      input,
+    );
     await this.mirrorLegacySession(session.legacyDialogueSessionId!);
     return influence;
   }
@@ -295,8 +334,8 @@ export class CharacterConversationService {
 
   private sessionInclude() {
     return {
-      turns: { orderBy: { createdAt: "asc" as const } },
-      influences: { orderBy: { createdAt: "desc" as const }, take: 1 },
+      turns: { orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }] },
+      influences: { orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }], take: 12 },
     };
   }
 
@@ -313,7 +352,10 @@ export class CharacterConversationService {
   private async mirrorLegacySession(legacyDialogueSessionId: string) {
     const legacy = await prisma.characterDialogueSession.findUniqueOrThrow({
       where: { id: legacyDialogueSessionId },
-      include: { turns: { orderBy: { createdAt: "asc" } }, influences: { orderBy: { createdAt: "desc" }, take: 1 } },
+      include: {
+        turns: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+        influences: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 12 },
+      },
     });
     const generic = await prisma.$transaction(async (tx) => {
       const row = await tx.characterConversationSession.upsert({

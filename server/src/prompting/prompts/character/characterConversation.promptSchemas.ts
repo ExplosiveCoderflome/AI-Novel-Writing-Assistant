@@ -34,7 +34,22 @@ export const characterConversationReplyResponseSchema = z.object({
 export const characterConversationInfluenceEvalResponseSchema = z.object({
   shouldSuggest: z.boolean().default(false),
   reason: z.string().trim().max(260).optional().default(""),
-  influenceDraft: characterConversationInfluenceDraftSchema,
+  influenceDraft: characterConversationInfluenceDraftSchema.default(null),
+}).superRefine((value, ctx) => {
+  if (value.shouldSuggest && !value.influenceDraft) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["influenceDraft"],
+      message: "当 shouldSuggest 为 true 时必须提供完整的 influenceDraft。",
+    });
+  }
+  if (!value.shouldSuggest && value.influenceDraft !== null) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["influenceDraft"],
+      message: "当 shouldSuggest 为 false 时 influenceDraft 必须为 null。",
+    });
+  }
 });
 
 export type CharacterConversationInfluenceDraft = z.infer<typeof characterConversationInfluenceDraftSchema>;

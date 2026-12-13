@@ -524,6 +524,8 @@ export default {
   "flowExploreCharacterInfluenceOptions": "Explore character influence options",
   "flowSimulateDialogueBetweenTheNovelSCharacters": "Simulate dialogue between the novel's characters",
   "flowTalkWithACharacter": "Talk with a character",
+  "flowRoleplayNovelCharacterReply": "Roleplay novel character reply",
+  "flowEvaluateCharacterDialogueInfluence": "Evaluate dialogue story influence",
   "flowExtractAStyleProfileFromText": "Extract a style profile from text",
   "flowExtractAWritingStyleFromBookAnalysis": "Extract a writing style from book analysis",
   "flowDevelopAStyleFromABrief": "Develop a style from a brief",

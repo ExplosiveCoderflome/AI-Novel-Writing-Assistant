@@ -8,18 +8,23 @@ import type {
 import type {
   CharacterDialogueInfluence,
   CharacterDialogueInfluenceActivateInput,
+  CharacterDialogueInfluenceAssessmentStatus,
+  CharacterDialogueInfluenceDismissInput,
   CharacterDialogueInfluenceScopeCheck,
 } from "@ai-novel/shared/types/characterDialogue";
 import { apiClient } from "./client";
 
 export type CharacterConversationSessionView = CharacterConversationSession & {
   latestInfluence?: CharacterDialogueInfluence | null;
+  pendingInfluences?: CharacterDialogueInfluence[];
 };
 
 export interface CharacterConversationTurnResult {
   session: CharacterConversationSessionView;
   characterTurn: CharacterConversationTurn;
   influence?: CharacterDialogueInfluence | null;
+  createdInfluenceId?: string | null;
+  influenceAssessmentStatus?: CharacterDialogueInfluenceAssessmentStatus;
 }
 
 export interface CharacterConversationRequest extends CharacterSubjectRef {
@@ -94,7 +99,7 @@ export async function withdrawCharacterConversationInfluence(
 export async function checkCharacterConversationInfluenceScope(
   sessionId: string,
   request: CharacterConversationRequest,
-  input?: { targetStartChapterOrder?: number; targetEndChapterOrder?: number },
+  input?: { influenceId?: string; targetStartChapterOrder?: number; targetEndChapterOrder?: number },
 ) {
   const { data } = await apiClient.post<ApiResponse<CharacterDialogueInfluenceScopeCheck>>(
     `/character-conversations/sessions/${encodeURIComponent(sessionId)}/influence/scope-check`,
@@ -115,10 +120,14 @@ export async function activateCharacterConversationInfluence(
   return data;
 }
 
-export async function dismissCharacterConversationInfluence(sessionId: string, request: CharacterConversationRequest) {
+export async function dismissCharacterConversationInfluence(
+  sessionId: string,
+  request: CharacterConversationRequest,
+  input?: CharacterDialogueInfluenceDismissInput,
+) {
   const { data } = await apiClient.post<ApiResponse<CharacterDialogueInfluence>>(
     `/character-conversations/sessions/${encodeURIComponent(sessionId)}/influence/dismiss`,
-    toRequestParams(request),
+    { ...toRequestParams(request), ...(input ?? {}) },
   );
   return data;
 }

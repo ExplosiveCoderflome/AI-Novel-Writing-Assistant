@@ -25,9 +25,9 @@
 - 基础角色与拆书角色的会话历史可以保存，但对话本身不构成模板更新、角色同步或状态提案。
 - 小说角色沿用既有的影响确认、正文注入和 `artifact_delta` 承接链。其他主体不得生成 `influenceDraft`。
 - 小说内角色对话采用**两段式分离架构**（`CharacterDialogueService.sendTurn`）：
-  1. **纯角色扮演回复**（`character.conversation.reply@v1`，默认温度 `0.8`）：只输出 `{ characterReply, uncertainty }`，禁止在同一次生成里混入导演分析表或原始 `storyMacroPlan` JSON 策划案噪声；通过 `voiceContext.ts` 注入题材年代底色、本书 `StyleBindingService` 语感与去 AI 味规则、以及最近已写正文里该角色的真实原句对白，确保口语短节奏、有留白、去汇报腔。
-  2. **独立影响评估器**（`character.conversation.influence@v1`，低温 `0.25`）：独立审阅本轮问答，按 AI 结构化判断（`shouldSuggest` + `influenceDraft`）过滤纯寒暄、现状询问与既有设定复述，仅当本轮对话确实催生新的后续行为/情绪/关系转向时才生成 `draft` 建议；次级评估异常时降级跳过而不丢失角色回复。
-  3. 前端 `DirectorCharacterDialoguePanel` 将未确认的 `draft` 卡片保持为低权重中性提示（「未生效 · 待确认」），默认突出「只保留对话」，确保普通交谈不产生强制改书压迫感。
+  1. **纯角色扮演回复**（`character.conversation.reply@v1`，默认温度 `0.8`）：只输出 `{ characterReply, uncertainty }`，禁止在同一次生成里混入导演分析表、原始 `storyMacroPlan` JSON 或未来关系规划（`nextTurnPoint`、`relationshipMainline`）；对话历史按最新时间倒序取近期完整轮次再按确定性时间/角色顺序还原（避免长对话截断最新轮次）；通过 `voiceContext.ts` 注入题材年代底色、角色嗓音质感、本书 `StyleBindingService` 语感与去 AI 味规则，且**仅接受明确说话人归属的对白样例**（禁止按名字邻近正则从原文猜说话人）。
+  2. **先保存回复、再独立评估影响**（`character.conversation.influence@v1`，低温 `0.25`）：先落库本轮作者与角色消息（显式错开时间戳保证严格先后顺序），再由独立评估器用互斥 Schema（`shouldSuggest` 为真必带 `influenceDraft`、为假必为 `null`）给出三态结果 `influenceAssessmentStatus`（`suggested` / `none` / `failed`）。评估失败不丢失已保存回复，普通闲聊返回 `none` 且 `influence: null`，绝不把上一轮旧草稿冒充为本轮新建议。
+  3. **精确 ID 确认与忽略**：会话返回 `pendingInfluences`（所有待确认草稿），前端 `DirectorCharacterDialoguePanel` 仅在当前回合产生新建议或作者主动展开「此前待处理建议」时展示确认卡片；激活、范围预检与「只保留对话」忽略均绑定具体 `influenceId`、`expectedUpdatedAt` 及已确认冲突 ID 集合并在事务内复核，互不干扰其他窗口新建的草稿；忽略操作仅允许作用于 `draft`，已生效的 `active` 影响只能通过历史列表显式撤回。
 - V2 导演台角色抽屉将「角色档案 / 和角色聊聊 / 调整后续状态」收口为同一入口。小说角色尚未生成独立思路快照或尚未开写第 1 章时，允许按已确认设定与最新正史局面交谈；确认对话影响前必须执行作用域预检（`checkCharacterDialogueInfluenceScope`）：
   - 核对目标章节范围是否已过期、是否与已有 `active` 影响重叠（重叠时要求作者明确确认替换）；
   - 基于 `readChapterAppearancePlans` 核对目标章段是否安排了该角色出场：若未安排出场，明确提示并引导作者调整至下次出场窗口或转交 AI 改书助手调整章纲，避免因 `GenerationContextAssembler` 仅按参与角色注入而静默失效；
