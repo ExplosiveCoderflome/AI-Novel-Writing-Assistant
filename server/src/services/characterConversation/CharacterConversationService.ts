@@ -93,6 +93,7 @@ function serializeInfluence(row: any): CharacterDialogueInfluence {
 
 function serializeSession(
   row: GenericSessionRow,
+  pendingRows?: readonly any[],
 ): CharacterConversationSession & {
   latestInfluence?: CharacterDialogueInfluence | null;
   pendingInfluences?: CharacterDialogueInfluence[];
@@ -105,7 +106,9 @@ function serializeSession(
   };
   const orderedTurns = sortDialogueTurnsChronologically(row.turns);
   const serializedInfluences = (row.influences ?? []).map(serializeInfluence);
-  const pendingInfluences = serializedInfluences.filter((item) => item.status === "draft");
+  const pendingInfluences = (pendingRows ?? (row.influences ?? []).filter((item) => item.status === "draft"))
+    .filter((item) => item.status === "draft")
+    .map(serializeInfluence);
   return {
     id: row.id,
     subject,
@@ -144,7 +147,9 @@ export class CharacterConversationService {
       include: this.sessionInclude(),
       orderBy: { updatedAt: "desc" },
     });
-    return row ? serializeSession(row as GenericSessionRow) : null;
+    if (!row) return null;
+    const pendingRows = await this.loadPendingInfluences(row.id, row.legacyDialogueSessionId, row.influences ?? []);
+    return serializeSession(row as GenericSessionRow, pendingRows);
   }
 
   async startSession(request: SubjectRequest) {
@@ -186,22 +191,25 @@ export class CharacterConversationService {
     if (!session) throw new Error("没有找到可继续的角色对话，请重新开始一段谈话。");
     if (session.legacyDialogueSessionId) {
       const legacyResult = await characterDialogueService.sendTurn(request.scopeId!, request.id, session.legacyDialogueSessionId, authorMessage);
-      if (legacyResult.uncertainty && legacyResult.characterTurn?.id) {
-        await this.mirrorLegacySession(session.legacyDialogueSessionId);
-        await prisma.characterConversationTurn.updateMany({
-          where: { id: `legacy-${legacyResult.characterTurn.id}` },
-          data: { uncertainty: legacyResult.uncertainty },
-        });
-      }
-      const mirrored = await this.mirrorLegacySession(session.legacyDialogueSessionId);
-      const characterTurn = mirrored.turns.at(-1);
+      const expectedTurnId = `legacy-${legacyResult.characterTurn.id}`;
+      const mirrored = await this.mirrorLegacySession(
+        session.legacyDialogueSessionId,
+        legacyResult.uncertainty
+          ? { turnId: expectedTurnId, uncertainty: legacyResult.uncertainty }
+          : undefined,
+      );
+      const characterTurn = mirrored.turns.find((turn) => turn.id === expectedTurnId);
       if (!characterTurn || characterTurn.role !== "character") throw new Error("角色回应没有成功保存，请稍后重试。");
       const assessmentStatus: CharacterDialogueInfluenceAssessmentStatus = legacyResult.influenceAssessmentStatus ?? (legacyResult.influence ? "suggested" : "none");
+      const createdInfluenceId = legacyResult.createdInfluenceId ?? legacyResult.influence?.id ?? null;
+      const influence = createdInfluenceId
+        ? mirrored.pendingInfluences?.find((item) => item.id === createdInfluenceId) ?? legacyResult.influence ?? null
+        : null;
       return {
         session: mirrored,
         characterTurn,
-        influence: legacyResult.influence ?? null,
-        createdInfluenceId: legacyResult.createdInfluenceId ?? legacyResult.influence?.id ?? null,
+        influence,
+        createdInfluenceId,
         influenceAssessmentStatus: assessmentStatus,
       };
     }
@@ -226,18 +234,26 @@ export class CharacterConversationService {
     }
     const authorCreatedAt = new Date();
     const characterCreatedAt = new Date(authorCreatedAt.getTime() + 1);
-    await prisma.$transaction(async (tx) => {
-      await tx.characterConversationTurn.createMany({
-        data: [
-          { sessionId, role: "author", content: authorMessage, createdAt: authorCreatedAt },
-          { sessionId, role: "character", content: result.output.characterReply, evidenceJson: JSON.stringify(result.output.evidence), uncertainty: result.output.uncertainty, createdAt: characterCreatedAt },
-        ],
+    const createdCharacterTurn = await prisma.$transaction(async (tx) => {
+      await tx.characterConversationTurn.create({
+        data: { sessionId, role: "author", content: authorMessage, createdAt: authorCreatedAt },
+      });
+      const replyTurn = await tx.characterConversationTurn.create({
+        data: {
+          sessionId,
+          role: "character",
+          content: result.output.characterReply,
+          evidenceJson: JSON.stringify(result.output.evidence),
+          uncertainty: result.output.uncertainty,
+          createdAt: characterCreatedAt,
+        },
       });
       await tx.characterConversationSession.update({ where: { id: sessionId }, data: { updatedAt: new Date() } });
+      return replyTurn;
     });
     const persisted = await prisma.characterConversationSession.findUniqueOrThrow({ where: { id: sessionId }, include: this.sessionInclude() });
-    const serialized = serializeSession(persisted as GenericSessionRow);
-    const characterTurn = serialized.turns.at(-1);
+    const serialized = serializeSession(persisted as GenericSessionRow, []);
+    const characterTurn = serialized.turns.find((turn) => turn.id === createdCharacterTurn.id);
     if (!characterTurn || characterTurn.role !== "character") throw new Error("角色回应没有成功保存，请稍后重试。");
     return {
       session: serialized,
@@ -335,8 +351,31 @@ export class CharacterConversationService {
   private sessionInclude() {
     return {
       turns: { orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }] },
-      influences: { orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }], take: 12 },
+      influences: { orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }], take: 1 },
     };
+  }
+
+  private async loadPendingInfluences(
+    conversationSessionId: string,
+    legacyDialogueSessionId: string | null,
+    fallbackRows: readonly any[] = [],
+  ) {
+    if (typeof prisma.characterDialogueInfluence?.findMany !== "function") {
+      return fallbackRows.filter((item) => item.status === "draft");
+    }
+    const where = legacyDialogueSessionId
+      ? {
+          status: "draft",
+          OR: [
+            { conversationSessionId },
+            { sessionId: legacyDialogueSessionId },
+          ],
+        }
+      : { conversationSessionId, status: "draft" };
+    return prisma.characterDialogueInfluence.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
   }
 
   private async mirrorActiveLegacyNovelSession(request: SubjectRequest) {
@@ -349,40 +388,109 @@ export class CharacterConversationService {
     if (legacy) await this.mirrorLegacySession(legacy.id);
   }
 
-  private async mirrorLegacySession(legacyDialogueSessionId: string) {
+  private async mirrorLegacySession(
+    legacyDialogueSessionId: string,
+    turnUncertainty?: { turnId: string; uncertainty: string },
+  ) {
     const legacy = await prisma.characterDialogueSession.findUniqueOrThrow({
       where: { id: legacyDialogueSessionId },
       include: {
         turns: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
-        influences: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 12 },
       },
     });
-    const generic = await prisma.$transaction(async (tx) => {
-      const row = await tx.characterConversationSession.upsert({
-        where: { legacyDialogueSessionId },
-        create: {
-          subjectKind: "novel_character",
-          subjectId: legacy.characterId,
-          scopeKind: "novel",
-          scopeId: legacy.novelId,
-          interactionPolicy: "novel_influence",
-          sourceSnapshotJson: JSON.stringify({ sourceMindSnapshotId: legacy.sourceMindSnapshotId }),
-          legacyDialogueSessionId,
-          status: legacy.status,
-        },
-        update: { status: legacy.status, updatedAt: legacy.updatedAt },
-      });
-      for (const turn of legacy.turns) {
-        await tx.characterConversationTurn.upsert({
-          where: { id: `legacy-${turn.id}` },
-          create: { id: `legacy-${turn.id}`, sessionId: row.id, role: turn.role, content: turn.content, createdAt: turn.createdAt },
-          update: {},
-        });
-      }
-      await tx.characterDialogueInfluence.updateMany({ where: { sessionId: legacyDialogueSessionId }, data: { conversationSessionId: row.id } });
-      return tx.characterConversationSession.findUniqueOrThrow({ where: { id: row.id }, include: this.sessionInclude() });
+    const existing = await prisma.characterConversationSession.findUnique({
+      where: { legacyDialogueSessionId },
+      include: {
+        turns: { select: { id: true, uncertainty: true } },
+      },
     });
-    return serializeSession(generic as GenericSessionRow);
+    const existingTurnMap = new Map((existing?.turns ?? []).map((turn) => [turn.id, turn]));
+    const missingTurns = legacy.turns.filter((turn) => !existingTurnMap.has(`legacy-${turn.id}`));
+    const needsUncertaintyUpdate = Boolean(
+      turnUncertainty
+      && existingTurnMap.get(turnUncertainty.turnId)?.uncertainty !== turnUncertainty.uncertainty,
+    );
+    const unlinkedInfluenceCount = existing && typeof prisma.characterDialogueInfluence?.count === "function"
+      ? await prisma.characterDialogueInfluence.count({
+          where: {
+            sessionId: legacyDialogueSessionId,
+            OR: [
+              { conversationSessionId: null },
+              { conversationSessionId: { not: existing.id } },
+            ],
+          },
+        })
+      : (existing ? 1 : 1);
+    const needsSessionSync = !existing || existing.status !== legacy.status;
+
+    let conversationSessionId = existing?.id;
+    if (needsSessionSync || missingTurns.length > 0 || needsUncertaintyUpdate || unlinkedInfluenceCount > 0) {
+      conversationSessionId = await prisma.$transaction(async (tx) => {
+        const row = existing
+          ? (existing.status !== legacy.status
+              ? await tx.characterConversationSession.update({
+                  where: { id: existing.id },
+                  data: { status: legacy.status, updatedAt: legacy.updatedAt },
+                })
+              : existing)
+          : await tx.characterConversationSession.upsert({
+              where: { legacyDialogueSessionId },
+              create: {
+                subjectKind: "novel_character",
+                subjectId: legacy.characterId,
+                scopeKind: "novel",
+                scopeId: legacy.novelId,
+                interactionPolicy: "novel_influence",
+                sourceSnapshotJson: JSON.stringify({ sourceMindSnapshotId: legacy.sourceMindSnapshotId }),
+                legacyDialogueSessionId,
+                status: legacy.status,
+              },
+              update: { status: legacy.status, updatedAt: legacy.updatedAt },
+            });
+        for (const turn of missingTurns) {
+          const mirroredId = `legacy-${turn.id}`;
+          await tx.characterConversationTurn.upsert({
+            where: { id: mirroredId },
+            create: {
+              id: mirroredId,
+              sessionId: row.id,
+              role: turn.role,
+              content: turn.content,
+              uncertainty: turnUncertainty && turnUncertainty.turnId === mirroredId ? turnUncertainty.uncertainty : null,
+              createdAt: turn.createdAt,
+            },
+            update: {},
+          });
+        }
+        if (turnUncertainty && existingTurnMap.has(turnUncertainty.turnId)) {
+          await tx.characterConversationTurn.updateMany({
+            where: { id: turnUncertainty.turnId },
+            data: { uncertainty: turnUncertainty.uncertainty },
+          });
+        }
+        // Only link influences that are not yet bound to this conversation session so reads never bump updatedAt.
+        if (unlinkedInfluenceCount > 0) {
+          await tx.characterDialogueInfluence.updateMany({
+            where: {
+              sessionId: legacyDialogueSessionId,
+              OR: [
+                { conversationSessionId: null },
+                { conversationSessionId: { not: row.id } },
+              ],
+            },
+            data: { conversationSessionId: row.id },
+          });
+        }
+        return row.id;
+      });
+    }
+
+    const generic = await prisma.characterConversationSession.findUniqueOrThrow({
+      where: { id: conversationSessionId! },
+      include: this.sessionInclude(),
+    });
+    const pendingRows = await this.loadPendingInfluences(generic.id, legacyDialogueSessionId, generic.influences ?? []);
+    return serializeSession(generic as GenericSessionRow, pendingRows);
   }
 
   private async resolveSubject(request: SubjectRequest): Promise<{ projection: CharacterSubjectProjection; promptContext: string }> {

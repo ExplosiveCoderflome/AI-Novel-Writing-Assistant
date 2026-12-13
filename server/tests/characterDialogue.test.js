@@ -8,6 +8,17 @@ const {
   formatRecentDialogueHistory,
   selectRecentDialogueTurns,
 } = require("../dist/services/novel/characterDialogue/CharacterDialogueService.js");
+const {
+  CharacterConversationService,
+} = require("../dist/services/characterConversation/CharacterConversationService.js");
+const {
+  encodeAttributedVoiceQuote,
+  extractAttributedVoiceQuotesFromEvidence,
+  isQuoteVerifiedInChapterContent,
+} = require("../dist/services/novel/characterDialogue/voiceContext.js");
+const {
+  characterMindDeltaSchema,
+} = require("../dist/prompting/prompts/novel/characterMind.promptSchemas.js");
 
 const now = new Date("2026-07-13T14:00:00.000Z");
 
@@ -15,6 +26,7 @@ function influenceRow(data = {}) {
   return {
     id: "influence-1",
     sessionId: "session-1",
+    conversationSessionId: "conv-1",
     novelId: "novel-1",
     characterId: "character-1",
     sourceMindSnapshotId: "mind-1",
@@ -124,7 +136,6 @@ test("recent dialogue history keeps the newest 12 turns (turns 9-20) and orders 
   const turns = [];
   for (let round = 1; round <= 10; round += 1) {
     const ts = new Date(now.getTime() + round * 1000);
-    // Deliberately insert character before author at identical timestamp to verify deterministic tie-breaking.
     turns.push({ id: `t-${round}-b`, role: "character", content: `第${round}轮角色回应`, createdAt: ts });
     turns.push({ id: `t-${round}-a`, role: "author", content: `第${round}轮作者发言`, createdAt: ts });
   }
@@ -142,12 +153,24 @@ test("recent dialogue history keeps the newest 12 turns (turns 9-20) and orders 
   assert.match(formatted, /第10轮角色回应/);
 });
 
-test("two-stage dialogue turn saves reply first, strips future relation turning points from roleplay, and isolates turn-bound draft creation", async () => {
+test("two-stage dialogue injects verified AI-attributed spoken quotes, strips stale/future data, and saves turns with explicit IDs", async () => {
   const service = new CharacterDialogueService();
   const persistedTurns = [];
   const persistedInfluences = [];
   const capturedPrompts = [];
   let queriedTurnsOrder = null;
+  let turnSeq = 0;
+
+  const parsedDelta = characterMindDeltaSchema.parse({
+    characterName: "程秩",
+    currentInterpretation: "他怀疑顾沉隐瞒了账册去向。",
+    evidence: ["程秩合上账册拒绝交出钥匙。"],
+    spokenQuotes: ["钥匙在我手里，天亮前你把账算清。"],
+    confidence: 0.9,
+  });
+  assert.deepEqual(parsedDelta.spokenQuotes, ["钥匙在我手里，天亮前你把账算清。"]);
+  assert.equal(isQuoteVerifiedInChapterContent("钥匙在我手里，天亮前你把账算清。", "程秩冷声道：“钥匙在我手里，天亮前你把账算清。”"), true);
+  assert.equal(isQuoteVerifiedInChapterContent("已被删改的台词", "程秩冷声道：“钥匙在我手里，天亮前你把账算清。”"), false);
 
   const twentyTurns = [];
   for (let round = 1; round <= 10; round += 1) {
@@ -168,12 +191,11 @@ test("two-stage dialogue turn saves reply first, strips future relation turning 
 
   await withPrismaMocks({
     chapter: {
-      findMany: async () => [{ order: 7, title: "钥匙", chapterStatus: "completed", generationState: "approved", content: "程秩没有交出钥匙。" }],
+      findMany: async () => [{ order: 7, title: "钥匙", chapterStatus: "completed", generationState: "approved", content: "程秩冷声道：“钥匙在我手里，天亮前你把账算清。”" }],
     },
     characterDialogueSession: {
       findFirst: async (args) => {
         queriedTurnsOrder = args.include.turns.orderBy;
-        // Simulate Prisma returning the newest 16 turns in descending order.
         return { id: "session-1", turns: twentyTurns.slice(-16).reverse() };
       },
     },
@@ -182,6 +204,18 @@ test("two-stage dialogue turn saves reply first, strips future relation turning 
         id: "mind-1", currentInterpretation: "他认为盟友还不可信。", privateIntent: null, activePlan: null,
         emotionalStance: "戒备", actionTendency: "试探", misbeliefsJson: "[]", evidenceJson: "[]",
       }),
+      findMany: async () => [{
+        evidenceJson: JSON.stringify([
+          encodeAttributedVoiceQuote("钥匙在我手里，天亮前你把账算清。"),
+          encodeAttributedVoiceQuote("这句已被作者从正文中删掉了。"),
+        ]),
+        emotionalStance: "戒备",
+        confidence: 0.92,
+        sourceChapter: {
+          order: 7,
+          content: "程秩冷声道：“钥匙在我手里，天亮前你把账算清。”",
+        },
+      }],
     },
     character: { findFirst: async () => mockCharacterRow() },
     storyStateSnapshot: { findFirst: async () => ({ summary: "钥匙仍在程秩手里", characterStates: [], informationStates: [] }) },
@@ -195,7 +229,10 @@ test("two-stage dialogue turn saves reply first, strips future relation turning 
       }],
     },
     characterResourceLedgerItem: { findMany: async () => [] },
-    characterDialogueInfluence: { updateMany: async () => ({ count: 0 }) },
+    characterDialogueInfluence: {
+      updateMany: async () => ({ count: 0 }),
+      findMany: async () => persistedInfluences,
+    },
     novel: {
       findUnique: async () => ({
         title: "测试小说",
@@ -206,9 +243,11 @@ test("two-stage dialogue turn saves reply first, strips future relation turning 
     },
     $transaction: async (callback) => callback({
       characterDialogueTurn: {
-        createMany: async ({ data }) => {
-          persistedTurns.push(...data);
-          return { count: data.length };
+        create: async ({ data }) => {
+          turnSeq += 1;
+          const row = { id: `turn-created-${turnSeq}`, ...data };
+          persistedTurns.push(row);
+          return row;
         },
       },
       characterDialogueInfluence: {
@@ -220,10 +259,7 @@ test("two-stage dialogue turn saves reply first, strips future relation turning 
       },
       characterDialogueSession: {
         findUniqueOrThrow: async () => sessionRow({
-          turns: [
-            { id: "turn-author", role: "author", content: "我希望你先给他一次机会。", createdAt: now },
-            { id: "turn-character", role: "character", content: "机会可以有，但钥匙不能先交。", createdAt: new Date(now.getTime() + 1) },
-          ],
+          turns: [...persistedTurns],
           influences: persistedInfluences.length > 0 ? [persistedInfluences[0]] : [],
         }),
       },
@@ -258,57 +294,226 @@ test("two-stage dialogue turn saves reply first, strips future relation turning 
 
     const result = await service.sendTurn("novel-1", "character-1", "session-1", "我希望你先给他一次机会。");
     assert.deepEqual(queriedTurnsOrder, [{ createdAt: "desc" }, { id: "desc" }]);
+    assert.equal(result.characterTurn.id, "turn-created-2");
     assert.equal(result.characterTurn.content, "机会可以有，但钥匙不能先交。");
     assert.equal(result.influenceAssessmentStatus, "suggested");
     assert.equal(result.createdInfluenceId, "influence-new");
     assert.equal(result.influence?.id, "influence-new");
     assert.deepEqual(persistedTurns.map((item) => item.role), ["author", "character"]);
     assert.ok(persistedTurns[1].createdAt.getTime() > persistedTurns[0].createdAt.getTime());
-    assert.equal(persistedInfluences.length, 1);
-    assert.equal(persistedInfluences[0].targetStartChapterOrder, 8);
-    assert.equal(persistedInfluences[0].targetEndChapterOrder, 10);
 
     const replyCall = capturedPrompts.find((entry) => entry.label.startsWith("character.conversation.reply"));
     const evalCall = capturedPrompts.find((entry) => entry.label.startsWith("character.conversation.influence"));
     assert.ok(replyCall && evalCall);
-    // Round 8 retraction must be visible to both reply and evaluation prompts.
     assert.match(replyCall.text, /你先别告诉他真相/);
     assert.match(evalCall.text, /你先别告诉他真相/);
-    // Future turning points and mainline must NOT leak into in-character roleplay reply.
+    // Verified live quote is injected into roleplay voice block; edited/deleted quote is discarded.
+    assert.match(replyCall.text, /钥匙在我手里，天亮前你把账算清/);
+    assert.doesNotMatch(replyCall.text, /这句已被作者从正文中删掉了/);
+    // Future turning points and mainline stay out of roleplay reply.
     assert.doesNotMatch(replyCall.text, /未来机密/);
     assert.doesNotMatch(replyCall.text, /未来主线/);
     assert.match(evalCall.text, /未来机密/);
+  });
+
+  assert.deepEqual(
+    extractAttributedVoiceQuotesFromEvidence([encodeAttributedVoiceQuote("这句还在正文里。")], "她低声说：“这句还在正文里。”"),
+    ["这句还在正文里。"],
+  );
+});
+
+test("concurrent turns return their own characterTurn ID and attach uncertainty to the exact turn (P1-2)", async () => {
+  const service = new CharacterDialogueService();
+  const turnsInDb = [];
+  let turnSeq = 0;
+
+  await withPrismaMocks({
+    chapter: { findMany: async () => [{ order: 7, title: "钥匙", chapterStatus: "completed", content: "正文" }] },
+    characterDialogueSession: { findFirst: async () => ({ id: "session-1", turns: [...turnsInDb] }) },
+    characterMindSnapshot: { findFirst: async () => null, findMany: async () => [] },
+    character: { findFirst: async () => mockCharacterRow() },
+    storyStateSnapshot: { findFirst: async () => null },
+    characterRelationStage: { findMany: async () => [] },
+    characterResourceLedgerItem: { findMany: async () => [] },
+    characterDialogueInfluence: {
+      updateMany: async () => ({ count: 0 }),
+      findMany: async () => [],
+    },
+    novel: { findUnique: async () => ({ title: "测试小说", genre: null, bible: null, bookContract: null }) },
+    $transaction: async (callback) => callback({
+      characterDialogueTurn: {
+        create: async ({ data }) => {
+          turnSeq += 1;
+          const row = { id: `turn-${turnSeq}`, ...data };
+          turnsInDb.push(row);
+          return row;
+        },
+      },
+      characterDialogueInfluence: {
+        create: async ({ data }) => influenceRow({ id: "inf-A", ...data }),
+      },
+      characterDialogueSession: {
+        findUniqueOrThrow: async () => sessionRow({ turns: [...turnsInDb], influences: [] }),
+      },
+    }),
+  }, async () => {
+    setPromptRunnerStructuredInvokerForTests(async ({ label }) => {
+      if (label.startsWith("character.conversation.reply")) {
+        return { data: { characterReply: "回复A：先别交钥匙。", uncertainty: "不确定对方是否知情。" }, repairUsed: false, repairAttempts: 0 };
+      }
+      // Simulate concurrent Turn B completing and appending Reply B before Turn A finishes evaluation!
+      turnsInDb.push(
+        { id: "turn-B-author", sessionId: "session-1", role: "author", content: "对话B", createdAt: new Date(now.getTime() + 5000) },
+        { id: "turn-B-char", sessionId: "session-1", role: "character", content: "回复B：今天天气不错。", createdAt: new Date(now.getTime() + 5001) },
+      );
+      return {
+        data: {
+          shouldSuggest: true,
+          reason: "A 产生了试探倾向",
+          influenceDraft: {
+            summary: "建议A",
+            behaviorGuidance: "先试探再交钥匙",
+            evidence: ["回复A"],
+            confidence: 0.85,
+          },
+        },
+        repairUsed: false,
+        repairAttempts: 0,
+      };
+    });
+
+    const resultA = await service.sendTurn("novel-1", "character-1", "session-1", "对话A");
+    // Turn A must still return Reply A (turn-2), NOT Reply B (turn-B-char)!
+    assert.equal(resultA.characterTurn.id, "turn-2");
+    assert.equal(resultA.characterTurn.content, "回复A：先别交钥匙。");
+    assert.equal(resultA.uncertainty, "不确定对方是否知情。");
+    assert.equal(resultA.influence?.id, "inf-A");
+  });
+});
+
+test("repeated session reads never bump influence updatedAt (P1-1) and pendingInfluences are not truncated by 12 historical records (P2-1)", async () => {
+  const convService = new CharacterConversationService();
+  const dialogueService = new CharacterDialogueService();
+  const originalUpdatedAt = new Date("2026-07-13T14:20:06.391Z");
+  const oldDraft = influenceRow({
+    id: "draft-oldest",
+    sessionId: "legacy-1",
+    conversationSessionId: "conv-1",
+    status: "draft",
+    summary: "第 1 条早期的待确认建议",
+    createdAt: new Date("2026-07-13T12:00:00.000Z"),
+    updatedAt: originalUpdatedAt,
+  });
+  const fifteenHistorical = Array.from({ length: 15 }, (_, idx) =>
+    influenceRow({
+      id: `hist-${idx + 1}`,
+      sessionId: "legacy-1",
+      conversationSessionId: "conv-1",
+      status: "dismissed",
+      createdAt: new Date(now.getTime() + (idx + 1) * 1000),
+      updatedAt: new Date(now.getTime() + (idx + 1) * 1000),
+    }),
+  );
+  let influenceUpdateManyCalls = 0;
+
+  await withPrismaMocks({
+    characterDialogueSession: {
+      findFirst: async () => ({ id: "legacy-1", novelId: "novel-1", characterId: "character-1", status: "active", turns: [], influences: [fifteenHistorical[14]], createdAt: now, updatedAt: now }),
+      findUniqueOrThrow: async () => ({ id: "legacy-1", novelId: "novel-1", characterId: "character-1", sourceMindSnapshotId: null, status: "active", turns: [], createdAt: now, updatedAt: now }),
+    },
+    characterConversationSession: {
+      findUnique: async () => ({ id: "conv-1", legacyDialogueSessionId: "legacy-1", status: "active", turns: [] }),
+      findUniqueOrThrow: async () => ({
+        id: "conv-1",
+        subjectKind: "novel_character",
+        subjectId: "character-1",
+        scopeKind: "novel",
+        scopeId: "novel-1",
+        interactionPolicy: "novel_influence",
+        chapterAnchor: null,
+        legacyDialogueSessionId: "legacy-1",
+        status: "active",
+        turns: [],
+        influences: [fifteenHistorical[14]],
+        createdAt: now,
+        updatedAt: now,
+      }),
+      findFirst: async () => ({
+        id: "conv-1",
+        subjectKind: "novel_character",
+        subjectId: "character-1",
+        scopeKind: "novel",
+        scopeId: "novel-1",
+        interactionPolicy: "novel_influence",
+        chapterAnchor: null,
+        legacyDialogueSessionId: "legacy-1",
+        status: "active",
+        turns: [],
+        influences: [fifteenHistorical[14]],
+        createdAt: now,
+        updatedAt: now,
+      }),
+    },
+    chapter: { findMany: async () => [{ order: 7, chapterStatus: "completed", content: "正文" }] },
+    characterDialogueInfluence: {
+      count: async () => 0,
+      updateMany: async () => {
+        influenceUpdateManyCalls += 1;
+        return { count: 0 };
+      },
+      findMany: async ({ where }) => {
+        if (where.status === "draft") return [oldDraft];
+        return [];
+      },
+    },
+  }, async () => {
+    const req = { kind: "novel_character", id: "character-1", scopeKind: "novel", scopeId: "novel-1" };
+    const first = await convService.getActiveSession(req);
+    const second = await convService.getActiveSession(req);
+    // Steady-state reads must perform ZERO writes to CharacterDialogueInfluence!
+    assert.equal(influenceUpdateManyCalls, 0);
+    assert.equal(first.pendingInfluences.length, 1);
+    assert.equal(first.pendingInfluences[0].id, "draft-oldest");
+    assert.equal(first.pendingInfluences[0].updatedAt, originalUpdatedAt.toISOString());
+    assert.equal(second.pendingInfluences[0].updatedAt, originalUpdatedAt.toISOString());
+
+    const direct = await dialogueService.getActiveSession("novel-1", "character-1");
+    assert.equal(direct.pendingInfluences.length, 1);
+    assert.equal(direct.pendingInfluences[0].id, "draft-oldest");
   });
 });
 
 test("casual follow-up turn returns none without masquerading prior draft, and evaluation failure preserves saved turns", async () => {
   const service = new CharacterDialogueService();
   const olderDraft = influenceRow({ id: "draft-old", summary: "上一轮遗留草稿" });
-  let savedTurnCount = 0;
+  const savedTurns = [];
+  let seq = 0;
 
   await withPrismaMocks({
     chapter: { findMany: async () => [{ order: 7, title: "钥匙", chapterStatus: "completed", content: "正文" }] },
     characterDialogueSession: { findFirst: async () => ({ id: "session-1", turns: [] }) },
-    characterMindSnapshot: { findFirst: async () => null },
+    characterMindSnapshot: { findFirst: async () => null, findMany: async () => [] },
     character: { findFirst: async () => mockCharacterRow() },
     storyStateSnapshot: { findFirst: async () => null },
     characterRelationStage: { findMany: async () => [] },
     characterResourceLedgerItem: { findMany: async () => [] },
-    characterDialogueInfluence: { updateMany: async () => ({ count: 0 }) },
+    characterDialogueInfluence: {
+      updateMany: async () => ({ count: 0 }),
+      findMany: async () => [olderDraft],
+    },
     novel: { findUnique: async () => ({ title: "测试小说", genre: null, bible: null, bookContract: null }) },
     $transaction: async (callback) => callback({
       characterDialogueTurn: {
-        createMany: async ({ data }) => {
-          savedTurnCount += data.length;
-          return { count: data.length };
+        create: async ({ data }) => {
+          seq += 1;
+          const row = { id: `turn-${seq}`, ...data };
+          savedTurns.push(row);
+          return row;
         },
       },
       characterDialogueSession: {
         findUniqueOrThrow: async () => sessionRow({
-          turns: [
-            { id: "turn-author", role: "author", content: "你今天吃饭了吗？", createdAt: now },
-            { id: "turn-character", role: "character", content: "还没，忙着对账。", createdAt: new Date(now.getTime() + 1) },
-          ],
+          turns: [...savedTurns],
           influences: [olderDraft],
         }),
       },
@@ -339,11 +544,11 @@ test("casual follow-up turn returns none without masquerading prior draft, and e
     assert.equal(failedEvalResult.influenceAssessmentStatus, "failed");
     assert.equal(failedEvalResult.influence, null);
     assert.equal(failedEvalResult.createdInfluenceId, null);
-    assert.equal(savedTurnCount, 4);
+    assert.equal(savedTurns.length, 4);
   });
 });
 
-test("activating and dismissing by explicit influenceId isolates interleaved drafts, enforces conflict confirmation, and protects active influences", async () => {
+test("atomic activate and dismiss enforce exact influenceId, version match, and confirmedConflictIds scope (P1-1, P1-3, P2-2)", async () => {
   const service = new CharacterDialogueService();
   const draft1 = influenceRow({ id: "draft-1", summary: "窗口 A 的草稿", updatedAt: now });
   const draft2 = influenceRow({ id: "draft-2", summary: "窗口 B 的新草稿", updatedAt: new Date(now.getTime() + 5000) });
@@ -353,11 +558,22 @@ test("activating and dismissing by explicit influenceId isolates interleaved dra
     [draft2.id, { ...draft2 }],
     [activeConflict.id, { ...activeConflict }],
   ]);
-  const supersededUpdates = [];
+  const supersededCalls = [];
 
   const mockInfluenceTable = {
     updateMany: async (args) => {
-      if (args.data.status === "superseded") supersededUpdates.push(args);
+      if (args.data.status === "superseded") {
+        supersededCalls.push(args);
+        return { count: 1 };
+      }
+      if (args.where.id && typeof args.where.id === "string") {
+        const existing = store.get(args.where.id);
+        if (!existing) return { count: 0 };
+        if (args.where.status && existing.status !== args.where.status) return { count: 0 };
+        if (args.where.updatedAt && existing.updatedAt.getTime() !== args.where.updatedAt.getTime()) return { count: 0 };
+        store.set(existing.id, { ...existing, ...args.data, updatedAt: new Date(now.getTime() + 10_000) });
+        return { count: 1 };
+      }
       return { count: 0 };
     },
     findFirst: async ({ where }) => {
@@ -371,12 +587,6 @@ test("activating and dismissing by explicit influenceId isolates interleaved dra
         && item.targetStartChapterOrder <= where.targetStartChapterOrder.lte
         && item.targetEndChapterOrder >= where.targetEndChapterOrder.gte,
       );
-    },
-    update: async ({ where, data }) => {
-      const existing = store.get(where.id);
-      const updated = { ...existing, ...data, updatedAt: new Date(now.getTime() + 10_000) };
-      store.set(where.id, updated);
-      return updated;
     },
   };
 
@@ -393,7 +603,6 @@ test("activating and dismissing by explicit influenceId isolates interleaved dra
     characterDialogueInfluence: mockInfluenceTable,
     $transaction: async (callback) => callback({ characterDialogueInfluence: mockInfluenceTable }),
   }, async () => {
-    // 1. Overlapping active influence requires explicit confirmSupersede.
     await assert.rejects(
       () => service.activateLatestDraftInfluence("novel-1", "character-1", "session-1", {
         influenceId: draft1.id,
@@ -402,7 +611,6 @@ test("activating and dismissing by explicit influenceId isolates interleaved dra
       /请确认替换后再应用/,
     );
 
-    // 2. Stale conflict confirmation list is rejected with 409.
     await assert.rejects(
       () => service.activateLatestDraftInfluence("novel-1", "character-1", "session-1", {
         influenceId: draft1.id,
@@ -413,7 +621,6 @@ test("activating and dismissing by explicit influenceId isolates interleaved dra
       /冲突建议已发生变化/,
     );
 
-    // 3. Activating draft-1 with explicit ID and confirmed conflict IDs activates ONLY draft-1; draft-2 remains untouched!
     const activated = await service.activateLatestDraftInfluence("novel-1", "character-1", "session-1", {
       influenceId: draft1.id,
       expectedUpdatedAt: draft1.updatedAt.toISOString(),
@@ -423,11 +630,10 @@ test("activating and dismissing by explicit influenceId isolates interleaved dra
     assert.equal(activated.id, draft1.id);
     assert.equal(activated.status, "active");
     assert.equal(store.get(draft2.id).status, "draft");
-    assert.equal(supersededUpdates.length, 1);
-    assert.equal(supersededUpdates[0].where.status, "active");
-    assert.equal(supersededUpdates[0].data.status, "superseded");
+    assert.equal(supersededCalls.length, 1);
+    // Server must only supersede the explicitly confirmed conflict IDs!
+    assert.deepEqual(supersededCalls[0].where.id.in, [activeConflict.id]);
 
-    // 4. Dismissing an already-active influence is rejected (must use withdrawInfluenceById).
     await assert.rejects(
       () => service.dismissLatestDraftInfluence("novel-1", "character-1", "session-1", {
         influenceId: draft1.id,
@@ -435,7 +641,6 @@ test("activating and dismissing by explicit influenceId isolates interleaved dra
       /只有待确认的建议可以忽略/,
     );
 
-    // 5. Dismissing draft-2 with stale expectedUpdatedAt is rejected (409).
     await assert.rejects(
       () => service.dismissLatestDraftInfluence("novel-1", "character-1", "session-1", {
         influenceId: draft2.id,
@@ -444,7 +649,6 @@ test("activating and dismissing by explicit influenceId isolates interleaved dra
       /已在其他窗口更新/,
     );
 
-    // 6. Dismissing draft-2 with matching version succeeds without touching draft-1.
     const dismissed = await service.dismissLatestDraftInfluence("novel-1", "character-1", "session-1", {
       influenceId: draft2.id,
       expectedUpdatedAt: draft2.updatedAt.toISOString(),

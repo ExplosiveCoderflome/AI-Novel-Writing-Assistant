@@ -32,9 +32,57 @@ export interface CharacterVoiceContextInput {
 }
 
 const MIN_VERIFIED_SAMPLE_CONFIDENCE = 0.7;
+const ATTRIBUTED_VOICE_QUOTE_PATTERN = /^原句对白：[“「『"](.+)[”」』"]$/;
 
 function compact(value: string | null | undefined): string {
   return String(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function normalizeForProseMatch(value: string): string {
+  return value.replace(/\s+/g, "").trim();
+}
+
+export function cleanSpokenQuote(value: string | null | undefined): string {
+  return compact(value).replace(/^[“「『"']+|[”」』"']+$/g, "").trim();
+}
+
+export function isQuoteVerifiedInChapterContent(
+  quote: string | null | undefined,
+  chapterContent: string | null | undefined,
+): boolean {
+  const cleaned = cleanSpokenQuote(quote);
+  if (cleaned.length < 4 || cleaned.length > 140) {
+    return false;
+  }
+  const normalizedProse = normalizeForProseMatch(String(chapterContent ?? ""));
+  if (!normalizedProse) {
+    return false;
+  }
+  return normalizedProse.includes(normalizeForProseMatch(cleaned));
+}
+
+export function encodeAttributedVoiceQuote(quote: string): string {
+  return `原句对白：「${cleanSpokenQuote(quote)}」`;
+}
+
+export function extractAttributedVoiceQuotesFromEvidence(
+  evidenceList: readonly string[],
+  chapterContent?: string | null,
+): string[] {
+  const seen = new Set<string>();
+  const quotes: string[] = [];
+  for (const item of evidenceList) {
+    const match = ATTRIBUTED_VOICE_QUOTE_PATTERN.exec(compact(item));
+    if (!match) continue;
+    const cleaned = cleanSpokenQuote(match[1]);
+    if (cleaned.length < 4 || cleaned.length > 140 || seen.has(cleaned)) continue;
+    if (chapterContent !== undefined && !isQuoteVerifiedInChapterContent(cleaned, chapterContent)) {
+      continue;
+    }
+    seen.add(cleaned);
+    quotes.push(cleaned);
+  }
+  return quotes;
 }
 
 /**

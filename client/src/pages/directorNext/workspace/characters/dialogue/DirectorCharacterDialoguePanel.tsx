@@ -53,7 +53,7 @@ export function DirectorCharacterDialoguePanel({
   const [lastTurnEvalStatus, setLastTurnEvalStatus] = useState<CharacterDialogueInfluenceAssessmentStatus | null>(null);
   const [windowStart, setWindowStart] = useState<number | null>(null);
   const [windowEnd, setWindowEnd] = useState<number | null>(null);
-  const [confirmSupersede, setConfirmSupersede] = useState(false);
+  const [confirmedConflictIds, setConfirmedConflictIds] = useState<string[]>([]);
   const feedEndRef = useRef<HTMLDivElement>(null);
 
   const request = useMemo(
@@ -117,11 +117,11 @@ export function DirectorCharacterDialoguePanel({
     if (activeDraft) {
       setWindowStart(activeDraft.targetStartChapterOrder);
       setWindowEnd(activeDraft.targetEndChapterOrder);
-      setConfirmSupersede(false);
+      setConfirmedConflictIds([]);
     } else {
       setWindowStart(null);
       setWindowEnd(null);
-      setConfirmSupersede(false);
+      setConfirmedConflictIds([]);
     }
   }, [activeDraft?.id, activeDraft?.targetStartChapterOrder, activeDraft?.targetEndChapterOrder]);
 
@@ -150,6 +150,22 @@ export function DirectorCharacterDialoguePanel({
   });
 
   const scopeCheck: CharacterDialogueInfluenceScopeCheck | null = scopeCheckQuery.data?.data ?? null;
+  const currentConflictIds = useMemo(
+    () => (scopeCheck?.conflictingInfluences ?? []).map((item) => item.id).sort(),
+    [scopeCheck?.conflictingInfluences],
+  );
+  const currentConflictSignature = currentConflictIds.join(",");
+  const confirmedConflictSignature = useMemo(
+    () => [...confirmedConflictIds].sort().join(","),
+    [confirmedConflictIds],
+  );
+  const confirmSupersede = currentConflictIds.length > 0 && confirmedConflictSignature === currentConflictSignature;
+
+  useEffect(() => {
+    if (confirmedConflictIds.length > 0 && confirmedConflictSignature !== currentConflictSignature) {
+      setConfirmedConflictIds([]);
+    }
+  }, [confirmedConflictIds.length, confirmedConflictSignature, currentConflictSignature]);
 
   const invalidateAll = async () => {
     await Promise.all([
@@ -188,10 +204,11 @@ export function DirectorCharacterDialoguePanel({
         targetStartChapterOrder: effectiveStart,
         targetEndChapterOrder: effectiveEnd,
         confirmSupersede,
-        confirmedConflictIds: scopeCheck?.conflictingInfluences.map((item) => item.id) ?? [],
+        confirmedConflictIds: confirmSupersede ? confirmedConflictIds : [],
       }),
     onSuccess: async () => {
       setFocusedDraftId(null);
+      setConfirmedConflictIds([]);
       await invalidateAll();
     },
   });
@@ -412,7 +429,7 @@ export function DirectorCharacterDialoguePanel({
                         const nextStart = Math.max(1, Number(event.target.value) || 1);
                         setWindowStart(nextStart);
                         if (nextStart > effectiveEnd) setWindowEnd(nextStart);
-                        setConfirmSupersede(false);
+                        setConfirmedConflictIds([]);
                       }}
                       className="h-7 w-16 rounded border border-input bg-background px-2 text-xs tabular-nums"
                     />
@@ -430,7 +447,7 @@ export function DirectorCharacterDialoguePanel({
                       onChange={(event) => {
                         const nextEnd = Math.max(effectiveStart, Number(event.target.value) || effectiveStart);
                         setWindowEnd(nextEnd);
-                        setConfirmSupersede(false);
+                        setConfirmedConflictIds([]);
                       }}
                       className="h-7 w-16 rounded border border-input bg-background px-2 text-xs tabular-nums"
                     />
@@ -478,7 +495,7 @@ export function DirectorCharacterDialoguePanel({
                           onClick={() => {
                             setWindowStart(scopeCheck.suggestedWindow!.start);
                             setWindowEnd(scopeCheck.suggestedWindow!.end);
-                            setConfirmSupersede(false);
+                            setConfirmedConflictIds([]);
                           }}
                         >
                           {uiI18n.t("dialogueAndChanges.adjustWindowToNextAppearance", {
@@ -516,7 +533,7 @@ export function DirectorCharacterDialoguePanel({
                           <input
                             type="checkbox"
                             checked={confirmSupersede}
-                            onChange={(event) => setConfirmSupersede(event.target.checked)}
+                            onChange={(event) => setConfirmedConflictIds(event.target.checked ? currentConflictIds : [])}
                             className="size-3.5 accent-primary"
                           />
                           <span>{uiI18n.t("dialogueAndChanges.confirmSupersedeLabel", { ns: "directorNext" })}</span>
