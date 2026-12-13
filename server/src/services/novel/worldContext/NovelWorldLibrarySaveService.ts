@@ -84,6 +84,7 @@ export class NovelWorldLibrarySaveService {
         where: { id: input.novelId },
         data: { worldId: world.id },
       });
+      const now = new Date();
       await tx.$executeRaw`
         UPDATE "NovelWorld"
         SET
@@ -91,9 +92,9 @@ export class NovelWorldLibrarySaveService {
           "syncEnabled" = ${input.syncEnabled ?? true},
           "syncDirection" = ${(input.syncEnabled ?? true) ? "bidirectional" : "none"},
           "syncBaseVersion" = ${world.version},
-          "savedToLibraryAt" = CURRENT_TIMESTAMP,
+          "savedToLibraryAt" = ${now},
           "syncPendingChangesJson" = NULL,
-          "updatedAt" = CURRENT_TIMESTAMP
+          "updatedAt" = ${now}
         WHERE "id" = ${novelWorld.id}
       `;
       await tx.worldSnapshot.create({

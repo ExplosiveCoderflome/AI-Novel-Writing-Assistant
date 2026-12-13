@@ -20,7 +20,7 @@ import {
 } from "../../world/worldStructure";
 import { normalizeLayerStates } from "../../world/worldServiceShared";
 import { serializeNovelWorldAssetRows, type WorldAssetRow } from "./novelWorldAssets";
-import { buildNovelWorldHandbook, parseCommercialTags } from "./novelWorldProjection";
+import { buildNovelWorldHandbook, formatWorldTimestampIso, parseCommercialTags } from "./novelWorldProjection";
 import { parseSyncPendingChanges } from "./novelWorldSyncPending";
 import { listNovelWorldSyncRecords } from "./novelWorldSyncRecords";
 import { NovelWorldSyncService } from "./NovelWorldSyncService";
@@ -166,15 +166,15 @@ export class NovelWorldInstanceService {
         syncEnabled: row.syncEnabled,
         syncDirection: row.syncDirection,
         syncBaseVersion: row.syncBaseVersion,
-        lastSyncedAt: row.lastSyncedAt ? new Date(row.lastSyncedAt).toISOString() : null,
+        lastSyncedAt: formatWorldTimestampIso(row.lastSyncedAt),
         syncPendingChangeCount: syncPending.differenceCount,
         syncPendingSections: syncPending.sections,
         syncPendingSummary: syncPending.summary,
         hasStructuredData: Boolean(row.structuredDataJson?.trim()),
         hasStorySlice: Boolean(row.storySliceJson?.trim()),
-        storySliceBuiltAt: row.storySliceBuiltAt ? new Date(row.storySliceBuiltAt).toISOString() : null,
-        createdAt: new Date(row.createdAt).toISOString(),
-        updatedAt: new Date(row.updatedAt).toISOString(),
+        storySliceBuiltAt: formatWorldTimestampIso(row.storySliceBuiltAt),
+        createdAt: formatWorldTimestampIso(row.createdAt) ?? new Date(row.createdAt).toISOString(),
+        updatedAt: formatWorldTimestampIso(row.updatedAt) ?? new Date(row.updatedAt).toISOString(),
       },
       handbook: buildNovelWorldHandbook(row),
       assets,
@@ -377,6 +377,7 @@ export class NovelWorldInstanceService {
     const novelWorldId = `novel_world_${input.novelId}`;
     const syncEnabled = input.syncEnabled ?? false;
     const syncDirection = input.syncDirection ?? "none";
+    const now = new Date();
 
     await prisma.$transaction(async (tx) => {
       await tx.novel.update({
@@ -424,8 +425,8 @@ export class NovelWorldInstanceService {
           ${syncEnabled},
           ${syncDirection},
           ${world.version},
-          CURRENT_TIMESTAMP,
-          CURRENT_TIMESTAMP
+          ${now},
+          ${now}
         )
         ON CONFLICT ("novelId") DO UPDATE SET
           "sourceWorldId" = EXCLUDED."sourceWorldId",
@@ -441,7 +442,7 @@ export class NovelWorldInstanceService {
           "syncEnabled" = EXCLUDED."syncEnabled",
           "syncDirection" = EXCLUDED."syncDirection",
           "syncBaseVersion" = EXCLUDED."syncBaseVersion",
-          "updatedAt" = CURRENT_TIMESTAMP
+          "updatedAt" = ${now}
       `;
     });
 
@@ -664,8 +665,8 @@ export class NovelWorldInstanceService {
           ${generationPolicyJson},
           ${generatedFromThemeJson},
           ${savedToLibraryAt},
-          CURRENT_TIMESTAMP,
-          CURRENT_TIMESTAMP
+          ${savedToLibraryAt},
+          ${savedToLibraryAt}
         )
         ON CONFLICT ("novelId") DO UPDATE SET
           "sourceWorldId" = EXCLUDED."sourceWorldId",
@@ -684,7 +685,7 @@ export class NovelWorldInstanceService {
           "generationPolicyJson" = EXCLUDED."generationPolicyJson",
           "generatedFromThemeJson" = EXCLUDED."generatedFromThemeJson",
           "savedToLibraryAt" = EXCLUDED."savedToLibraryAt",
-          "updatedAt" = CURRENT_TIMESTAMP
+          "updatedAt" = ${savedToLibraryAt}
       `;
     });
 

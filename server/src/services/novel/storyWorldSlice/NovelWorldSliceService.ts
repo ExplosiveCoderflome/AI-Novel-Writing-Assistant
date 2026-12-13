@@ -22,6 +22,7 @@ import {
   STORY_WORLD_SLICE_SCHEMA_VERSION,
 } from "./storyWorldSlicePersistence";
 import { shouldGenerateStoryWorldSlice } from "./readScope";
+import { parseWorldTimestamp } from "../worldContext/novelWorldProjection";
 
 interface EnsureStoryWorldSliceOptions {
   storyInput?: string;
@@ -122,7 +123,7 @@ export class NovelWorldSliceService {
         bindingSupportJson: novelWorld.bindingContractJson,
         storySliceJson: novelWorld.storySliceJson,
         storySliceOverridesJson: novelWorld.storySliceOverridesJson,
-        updatedAt: new Date(novelWorld.updatedAt),
+        updatedAt: parseWorldTimestamp(novelWorld.updatedAt) ?? new Date(novelWorld.updatedAt),
       };
     }
     if (!novel.world) {

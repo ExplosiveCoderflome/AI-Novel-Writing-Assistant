@@ -645,7 +645,20 @@ async function applyWorldMutations(
   const bindingSupport = buildWorldBindingSupport(structured);
   if (localRow) {
     const updated = await tx.novelWorld.updateMany({
-      where: { id: localRow.id, novelId, updatedAt: localRow.updatedAt },
+      // SQLite CURRENT_TIMESTAMP and Prisma serialize the same instant differently.
+      // Compare the source and the exact snapshot this edit reads or replaces.
+      where: {
+        id: localRow.id,
+        novelId,
+        sourceWorldId: localRow.sourceWorldId,
+        sourceType: localRow.sourceType,
+        title: localRow.title,
+        coverSummary: localRow.coverSummary,
+        structuredDataJson: localRow.structuredDataJson,
+        bindingContractJson: localRow.bindingContractJson,
+        storySliceJson: localRow.storySliceJson,
+        storySliceDigest: localRow.storySliceDigest,
+      },
       data: {
         title: nextTitle || localRow.title,
         coverSummary: nextCoverSummary || null,
