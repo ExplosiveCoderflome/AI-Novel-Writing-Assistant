@@ -3,11 +3,20 @@ const assert = require("node:assert/strict");
 
 const {
   characterConversationTurnPrompt,
+  characterConversationReplyPrompt,
+  characterConversationInfluenceEvalPrompt,
   buildCharacterConversationContextBlocks,
+  buildCharacterInfluenceEvalContextBlocks,
 } = require("../dist/prompting/prompts/character/characterConversation.prompts.js");
 const {
   characterConversationTurnResponseSchema,
+  characterConversationReplyResponseSchema,
+  characterConversationInfluenceEvalResponseSchema,
 } = require("../dist/prompting/prompts/character/characterConversation.promptSchemas.js");
+const {
+  extractCharacterDialogueSamples,
+  buildCharacterVoiceContextBlock,
+} = require("../dist/services/novel/characterDialogue/voiceContext.js");
 
 function render(policy) {
   return characterConversationTurnPrompt.render({ interactionPolicy: policy }, {
@@ -86,4 +95,101 @@ test("novel conversation can retain one evidenced soft influence", () => {
   });
   assert.equal(parsed.influenceDraft.behaviorGuidance, "先提出可撤回的小交换，再决定是否合作。");
   assert.match(String(render("novel_influence")[0].content), /待作者确认的非正史软引导/);
+});
+
+test("two-stage novel dialogue separates pure in-character reply from strict influence evaluation", () => {
+  const voiceBlock = buildCharacterVoiceContextBlock({
+    characterName: "林婉茹",
+    identityLabel: "海商账房",
+    personality: "精明克制、留有余地",
+    genreName: "古代海商",
+    worldSettingSummary: "海禁森严，商帮暗流涌动。",
+    recentChapters: [
+      {
+        order: 1,
+        title: "初入港口",
+        content: [
+          "林婉茹拨了两下算盘珠子，头也没抬：“这笔账不对，少算了三成损耗。”",
+          "陈三搓着手笑：“林姑娘火眼金睛。”",
+          "林婉茹合上账册，淡淡看他一眼。",
+          "“明天辰时把单据补齐，否则这单生意免谈。”",
+        ].join("\n"),
+      },
+    ],
+    styleContext: {
+      compiledBlocks: {
+        contract: {
+          character: { hasContent: true, summary: "少直接解释心理", lines: ["通过停顿与反问体现戒备"] },
+          language: { hasContent: true, summary: "古朴利落", lines: ["短句为主，避免现代职场词汇"] },
+          rhythm: { hasContent: false, lines: [] },
+          antiAi: { hasContent: true, lines: ["禁止总分总汇报体"] },
+        },
+      },
+    },
+  });
+
+  const samples = extractCharacterDialogueSamples("林婉茹", [
+    {
+      order: 1,
+      title: "初入港口",
+      content: "林婉茹拨了两下算盘珠子：“这笔账不对，少算了三成损耗。”\n陈三笑：“林姑娘好眼力。”",
+    },
+  ]);
+  assert.deepEqual(samples, [{ chapterOrder: 1, quote: "这笔账不对，少算了三成损耗。" }]);
+  assert.match(voiceBlock, /声线与作品语感/);
+  assert.match(voiceBlock, /通过停顿与反问体现戒备/);
+  assert.match(voiceBlock, /禁止总分总汇报体/);
+  assert.match(voiceBlock, /明天辰时把单据补齐/);
+
+  const replyBlocks = buildCharacterConversationContextBlocks({
+    subject: "角色：林婉茹",
+    boundaries: "尚未开写正文",
+    voice: voiceBlock,
+    authorMessage: "你当前在做什么？",
+    authorPromptPrefix: "对方刚刚对你说：",
+  });
+  const replyMessages = characterConversationReplyPrompt.render({ characterName: "林婉茹" }, {
+    blocks: replyBlocks,
+    selectedBlockIds: replyBlocks.map((block) => block.id),
+    droppedBlockIds: [],
+    summarizedBlockIds: [],
+    estimatedInputTokens: 0,
+  });
+  const replySystem = String(replyMessages[0].content);
+  assert.match(replySystem, /严禁工作汇报体/);
+  assert.match(replySystem, /2～4 句/);
+  assert.doesNotMatch(replySystem, /influenceDraft/);
+  assert.match(String(replyMessages[1].content), /声线与作品语感/);
+
+  const parsedReply = characterConversationReplyResponseSchema.parse({
+    characterReply: "核对这几天的米粮账。七张嘴等着吃饭，手头那点碎银子怕撑不过月底。",
+    uncertainty: null,
+  });
+  assert.equal(parsedReply.uncertainty, null);
+
+  const evalBlocks = buildCharacterInfluenceEvalContextBlocks({
+    subject: "角色：林婉茹",
+    boundaries: "尚未开写正文",
+    authorMessage: "你当前在做什么？",
+    characterReply: parsedReply.characterReply,
+  });
+  const evalMessages = characterConversationInfluenceEvalPrompt.render({ characterName: "林婉茹" }, {
+    blocks: evalBlocks,
+    selectedBlockIds: evalBlocks.map((block) => block.id),
+    droppedBlockIds: [],
+    summarizedBlockIds: [],
+    estimatedInputTokens: 0,
+  });
+  const evalSystem = String(evalMessages[0].content);
+  assert.match(evalSystem, /宁缺毋滥/);
+  assert.match(evalSystem, /询问现状/);
+  assert.match(evalSystem, /shouldSuggest: false/);
+
+  const parsedNoInfluence = characterConversationInfluenceEvalResponseSchema.parse({
+    shouldSuggest: false,
+    reason: "仅询问现状，角色复述既有处境，未形成新的行为转向。",
+    influenceDraft: null,
+  });
+  assert.equal(parsedNoInfluence.shouldSuggest, false);
+  assert.equal(parsedNoInfluence.influenceDraft, null);
 });

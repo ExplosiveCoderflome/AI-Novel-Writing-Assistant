@@ -56,6 +56,7 @@ export const characterDialogueTurnResultSchema = z.object({
   session: characterDialogueSessionSchema,
   characterTurn: characterDialogueTurnSchema,
   influence: characterDialogueInfluenceSchema.nullable().optional(),
+  uncertainty: z.string().nullable().optional(),
 });
 
 export const characterDialogueInfluenceResolutionSchema = z.object({

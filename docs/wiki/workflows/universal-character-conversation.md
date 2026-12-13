@@ -24,6 +24,10 @@
 - 对话回合证据的 `chapterOrder` 只可使用来源中明确存在的正整数章节号。基础角色库等无章节来源必须使用 `null` 或省略该字段；结构修复会继承该 PromptAsset 的证据规则，不能把 `0` 修成虚构章节。
 - 基础角色与拆书角色的会话历史可以保存，但对话本身不构成模板更新、角色同步或状态提案。
 - 小说角色沿用既有的影响确认、正文注入和 `artifact_delta` 承接链。其他主体不得生成 `influenceDraft`。
+- 小说内角色对话采用**两段式分离架构**（`CharacterDialogueService.sendTurn`）：
+  1. **纯角色扮演回复**（`character.conversation.reply@v1`，默认温度 `0.8`）：只输出 `{ characterReply, uncertainty }`，禁止在同一次生成里混入导演分析表或原始 `storyMacroPlan` JSON 策划案噪声；通过 `voiceContext.ts` 注入题材年代底色、本书 `StyleBindingService` 语感与去 AI 味规则、以及最近已写正文里该角色的真实原句对白，确保口语短节奏、有留白、去汇报腔。
+  2. **独立影响评估器**（`character.conversation.influence@v1`，低温 `0.25`）：独立审阅本轮问答，按 AI 结构化判断（`shouldSuggest` + `influenceDraft`）过滤纯寒暄、现状询问与既有设定复述，仅当本轮对话确实催生新的后续行为/情绪/关系转向时才生成 `draft` 建议；次级评估异常时降级跳过而不丢失角色回复。
+  3. 前端 `DirectorCharacterDialoguePanel` 将未确认的 `draft` 卡片保持为低权重中性提示（「未生效 · 待确认」），默认突出「只保留对话」，确保普通交谈不产生强制改书压迫感。
 - V2 导演台角色抽屉将「角色档案 / 和角色聊聊 / 调整后续状态」收口为同一入口。小说角色尚未生成独立思路快照或尚未开写第 1 章时，允许按已确认设定与最新正史局面交谈；确认对话影响前必须执行作用域预检（`checkCharacterDialogueInfluenceScope`）：
   - 核对目标章节范围是否已过期、是否与已有 `active` 影响重叠（重叠时要求作者明确确认替换）；
   - 基于 `readChapterAppearancePlans` 核对目标章段是否安排了该角色出场：若未安排出场，明确提示并引导作者调整至下次出场窗口或转交 AI 改书助手调整章纲，避免因 `GenerationContextAssembler` 仅按参与角色注入而静默失效；

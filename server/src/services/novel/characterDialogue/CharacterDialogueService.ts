@@ -11,10 +11,14 @@ import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import {
   buildCharacterConversationContextBlocks,
-  characterConversationTurnPrompt,
+  buildCharacterInfluenceEvalContextBlocks,
+  characterConversationInfluenceEvalPrompt,
+  characterConversationReplyPrompt,
 } from "../../../prompting/prompts/character/characterConversation.prompts";
 import type { CharacterConversationInfluenceDraft } from "../../../prompting/prompts/character/characterConversation.promptSchemas";
+import { StyleBindingService } from "../../styleEngine/StyleBindingService";
 import { checkCharacterDialogueInfluenceScope } from "./influenceScope";
+import { buildCharacterVoiceContextBlock } from "./voiceContext";
 
 type DialogueOptions = {
   provider?: any;
@@ -191,32 +195,64 @@ export class CharacterDialogueService {
       throw new Error("没有找到可继续的角色对话，请重新开始一段谈话。");
     }
     const context = await this.loadPromptContext(novelId, characterId, session.turns);
-    const result = await runStructuredPrompt({
-      asset: characterConversationTurnPrompt,
-      promptInput: { interactionPolicy: "novel_influence" },
+    const replyResult = await runStructuredPrompt({
+      asset: characterConversationReplyPrompt,
+      promptInput: { characterName: context.characterName },
       contextBlocks: buildCharacterConversationContextBlocks({
         subject: `${context.target}\n${context.mind}`,
         boundaries: context.facts,
+        voice: context.voice,
         authorMessage,
+        authorPromptPrefix: "对方刚刚对你说：",
         situation: [context.relations, context.recentEvents].filter(Boolean).join("\n\n"),
         history: context.history,
       }),
       options: {
         provider: options.provider,
         model: options.model,
-        temperature: options.temperature ?? 0.55,
+        temperature: options.temperature ?? 0.8,
         novelId,
         stage: "character_dialogue",
-        entrypoint: "dialogue_turn",
+        entrypoint: "dialogue_reply",
       },
     });
+    const characterReply = replyResult.output.characterReply;
+    const uncertainty = optionalText(replyResult.output.uncertainty);
+
+    let evaluatedDraft: CharacterConversationInfluenceDraft = null;
+    try {
+      const evalResult = await runStructuredPrompt({
+        asset: characterConversationInfluenceEvalPrompt,
+        promptInput: { characterName: context.characterName },
+        contextBlocks: buildCharacterInfluenceEvalContextBlocks({
+          subject: `${context.target}\n${context.mind}`,
+          boundaries: context.directorBoundaries,
+          history: context.history,
+          authorMessage,
+          characterReply,
+        }),
+        options: {
+          provider: options.provider,
+          model: options.model,
+          temperature: 0.25,
+          novelId,
+          stage: "character_dialogue",
+          entrypoint: "dialogue_influence_eval",
+        },
+      });
+      evaluatedDraft = evalResult.output.shouldSuggest ? evalResult.output.influenceDraft : null;
+    } catch (error) {
+      console.warn("[characterDialogue] influence evaluation skipped:", error);
+      evaluatedDraft = null;
+    }
+
     const window = await this.resolveInfluenceWindow(novelId);
-    const influenceData = draftData(result.output.influenceDraft);
+    const influenceData = draftData(evaluatedDraft);
     const persisted = await prisma.$transaction(async (tx) => {
       await tx.characterDialogueTurn.createMany({
         data: [
           { sessionId, role: "author", content: authorMessage },
-          { sessionId, role: "character", content: result.output.characterReply },
+          { sessionId, role: "character", content: characterReply },
         ],
       });
       if (influenceData) {
@@ -247,7 +283,7 @@ export class CharacterDialogueService {
     if (!characterTurn || characterTurn.role !== "character") {
       throw new Error("角色回应没有成功保存，请稍后重试。");
     }
-    return { session: serialized, characterTurn, influence: serialized.latestInfluence };
+    return { session: serialized, characterTurn, influence: serialized.latestInfluence, uncertainty };
   }
 
   async listCharacterInfluences(novelId: string, characterId: string): Promise<CharacterDialogueInfluence[]> {
@@ -444,12 +480,14 @@ export class CharacterDialogueService {
     return { start, end: start + 2 };
   }
 
+  private readonly styleBindingService = new StyleBindingService();
+
   private async loadPromptContext(
     novelId: string,
     characterId: string,
     turns: Array<{ role: string; content: string }>,
   ) {
-    const [character, mindSnapshot, latestState, relations, resources, candidateChapters, novel] = await Promise.all([
+    const [character, mindSnapshot, latestState, relations, resources, candidateChapters, novel, styleContext] = await Promise.all([
       prisma.character.findFirst({
         where: { id: characterId, novelId },
         select: {
@@ -497,61 +535,82 @@ export class CharacterDialogueService {
         where: { id: novelId },
         select: {
           title: true,
+          genre: { select: { name: true } },
           bible: { select: { coreSetting: true, mainPromise: true } },
-          storyMacroPlan: { select: { decompositionJson: true, constraintEngineJson: true } },
           bookContract: { select: { coreSellingPoint: true, relationshipMainline: true } },
         },
       }),
+      this.styleBindingService.resolveForGeneration({ novelId }).catch(() => null),
     ]);
     if (!character || !novel) {
       throw new AppError("当前小说中没有找到这个角色。", 404);
     }
-    const recentChapters = candidateChapters
-      .filter((chapter) => Boolean(chapter.content?.trim()))
-      .slice(0, 2);
+    const writtenChapters = candidateChapters.filter((chapter) => Boolean(chapter.content?.trim()));
+    const recentChapters = writtenChapters.slice(0, 2);
     const state = latestState?.characterStates[0];
     const mind = mindSnapshot
       ? [
-          `他当前如何理解局面：${mindSnapshot.currentInterpretation}`,
-          `私下意图：${compact(mindSnapshot.privateIntent, "未明确")}`,
-          `行动计划：${compact(mindSnapshot.activePlan, "未明确")}`,
-          `情绪与行动倾向：${compact(mindSnapshot.emotionalStance, "未明确")}｜${compact(mindSnapshot.actionTendency, "未明确")}`,
+          `你当前对局面的理解：${mindSnapshot.currentInterpretation}`,
+          `私下打算：${compact(mindSnapshot.privateIntent, "未明确")}`,
+          `正在做的事：${compact(mindSnapshot.activePlan, "未明确")}`,
+          `眼下情绪与习惯反应：${compact(mindSnapshot.emotionalStance, "未明确")}｜${compact(mindSnapshot.actionTendency, "未明确")}`,
           `可能误判：${parseStringArray(mindSnapshot.misbeliefsJson).join("；") || "未明确"}`,
-          `推断依据：${parseStringArray(mindSnapshot.evidenceJson).join("；") || "未提供"}`,
         ].join("\n")
       : [
-          "当前尚未生成独立思路快照，请严格基于已确认的人物设定、目标、底线与已有章节处境回应作者。",
-          `当前目标：${compact(character.currentGoal || character.outerGoal, "未明确")}`,
-          `当前处境：${compact(character.currentState, "尚未开写正文或待推进")}`,
+          "当前尚未开写正文或尚未生成独立思路快照，请直接贴合你的人物底色与眼前处境回应，不必解释设定。",
+          `眼下目标：${compact(character.currentGoal || character.outerGoal, "未明确")}`,
+          `眼前处境：${compact(character.currentState, "待推进")}`,
         ].join("\n");
+    const voice = buildCharacterVoiceContextBlock({
+      characterName: character.name,
+      role: character.role,
+      identityLabel: character.identityLabel,
+      personality: character.personality,
+      stanceLabel: character.stanceLabel,
+      emotionalStance: mindSnapshot?.emotionalStance ?? state?.emotion ?? null,
+      genreName: novel.genre?.name ?? null,
+      worldSettingSummary: novel.bible?.coreSetting ?? null,
+      recentChapters: writtenChapters,
+      styleContext,
+    });
     const facts = [
-      `小说：${novel.title}`,
+      `小说：《${novel.title}》`,
       `角色：${character.name}（${character.role}）`,
       `身份/阵营/立场：${compact(character.identityLabel, "未指定")}｜${compact(character.factionLabel, "未指定")}｜${compact(character.stanceLabel, "未指定")}`,
-      `性格与经历：${compact(character.personality, "待补全")}｜${compact(character.background, "待补全")}｜${compact(character.development, "待补全")}`,
+      `性格与经历：${compact(character.personality, "待补全")}｜${compact(character.background, "待补全")}`,
       `目标与处境：${compact(character.currentGoal, "待明确")}｜${compact(character.currentState, "待明确")}`,
-      `内在约束：${compact(character.outerGoal, "未明确")}｜${compact(character.innerNeed, "未明确")}｜恐惧/伤口=${compact(character.fear || character.wound, "未明确")}｜底线=${compact(character.moralLine, "未明确")}`,
-      `既有秘密与误判：${compact(character.secret, "未明确")}｜${compact(character.misbelief, "未明确")}`,
-      `书级约束：${compact(novel.bookContract?.coreSellingPoint || novel.bible?.mainPromise, "待补全")}｜${compact(novel.storyMacroPlan?.decompositionJson || novel.storyMacroPlan?.constraintEngineJson, "待补全")}`,
-      `世界规则：${compact(novel.bible?.coreSetting, "待补全")}`,
-      latestState?.summary ? `最新正史状态：${compact(latestState.summary)}` : "",
-      state ? `角色正史状态：目标=${compact(state.currentGoal, "未更新")}｜情绪=${compact(state.emotion, "未更新")}｜摘要=${compact(state.summary, "未更新")}` : "",
+      `内在诉求与底线：${compact(character.outerGoal, "未明确")}｜${compact(character.innerNeed, "未明确")}｜恐惧/伤口=${compact(character.fear || character.wound, "未明确")}｜底线=${compact(character.moralLine, "未明确")}`,
+      `私密与误判：${compact(character.secret, "未明确")}｜${compact(character.misbelief, "未明确")}`,
+      novel.bible?.coreSetting ? `世界背景：${compact(novel.bible.coreSetting).slice(0, 260)}` : "",
+      latestState?.summary ? `最新正史局面：${compact(latestState.summary)}` : "",
+      state ? `角色最新状态：目标=${compact(state.currentGoal, "未更新")}｜情绪=${compact(state.emotion, "未更新")}｜摘要=${compact(state.summary, "未更新")}` : "",
       ...parseStringArray(state?.knownFactsJson).map((fact) => `角色已知：${fact}`),
       ...parseStringArray(state?.misbeliefsJson).map((fact) => `角色既有误判：${fact}`),
-      ...(latestState?.informationStates.map((item) => `${item.holderType}信息边界：${item.status}｜${item.fact}${item.summary ? `（${item.summary}）` : ""}`) ?? []),
-      ...resources.map((item) => `${item.holderCharacterName || item.ownerName || character.name}关联${item.name}（${item.status}）：${compact(item.summary)}；约束=${compact(item.constraintsJson, "无")}`),
+      ...(latestState?.informationStates
+        .filter((item) => item.holderType !== "reader")
+        .map((item) => `角色信息边界：${item.status}｜${item.fact}${item.summary ? `（${item.summary}）` : ""}`) ?? []),
+      ...resources.map((item) => `${item.holderCharacterName || item.ownerName || character.name}关联${item.name}（${item.status}）：${compact(item.summary)}`),
+    ].filter(Boolean).join("\n");
+    const directorBoundaries = [
+      facts,
+      novel.bookContract?.coreSellingPoint || novel.bible?.mainPromise
+        ? `书级主线承诺：${compact(novel.bookContract?.coreSellingPoint || novel.bible?.mainPromise)}`
+        : "",
     ].filter(Boolean).join("\n");
     return {
+      characterName: character.name,
       mindSnapshot,
-      target: `目标角色：${character.name}（${character.role}）\n请始终以这个角色的认知和立场回应作者。`,
+      target: `角色：${character.name}（${character.role}）`,
       mind,
+      voice,
       facts,
+      directorBoundaries,
       relations: [
         ...relations.map((relation) => `${relation.sourceCharacter.name} -> ${relation.targetCharacter.name}：${relation.stageLabel}；${relation.stageSummary}${relation.nextTurnPoint ? `；下一转折=${relation.nextTurnPoint}` : ""}`),
-        novel.bookContract?.relationshipMainline ? `书级关系主线：${novel.bookContract.relationshipMainline}` : "",
+        novel.bookContract?.relationshipMainline ? `关系主线：${novel.bookContract.relationshipMainline}` : "",
       ].filter(Boolean).join("\n"),
       recentEvents: recentChapters.map((chapter) => `第${chapter.order}章《${chapter.title}》：${compact(chapter.content).slice(0, 900)}`).join("\n\n"),
-      history: turns.slice(-12).map((turn) => `${turn.role === "author" ? "作者" : character.name}：${compact(turn.content)}`).join("\n"),
+      history: turns.slice(-12).map((turn) => `${turn.role === "author" ? "对方" : character.name}：${compact(turn.content)}`).join("\n"),
     };
   }
 }

@@ -26,5 +26,18 @@ export const characterConversationTurnResponseSchema = z.object({
   influenceDraft: characterConversationInfluenceDraftSchema,
 });
 
+export const characterConversationReplyResponseSchema = z.object({
+  characterReply: z.string().trim().min(1).max(1200),
+  uncertainty: z.string().trim().max(260).nullable().default(null),
+});
+
+export const characterConversationInfluenceEvalResponseSchema = z.object({
+  shouldSuggest: z.boolean().default(false),
+  reason: z.string().trim().max(260).optional().default(""),
+  influenceDraft: characterConversationInfluenceDraftSchema,
+});
+
 export type CharacterConversationInfluenceDraft = z.infer<typeof characterConversationInfluenceDraftSchema>;
 export type CharacterConversationTurnResponse = z.infer<typeof characterConversationTurnResponseSchema>;
+export type CharacterConversationReplyResponse = z.infer<typeof characterConversationReplyResponseSchema>;
+export type CharacterConversationInfluenceEvalResponse = z.infer<typeof characterConversationInfluenceEvalResponseSchema>;

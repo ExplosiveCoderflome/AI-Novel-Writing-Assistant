@@ -309,12 +309,17 @@ export function DirectorCharacterDialoguePanel({
             )}
 
             {isDraftInfluence && latestInfluence ? (
-              <section className="space-y-3 rounded-xl bg-primary/[0.05] p-4" aria-label={uiI18n.t("dialogueAndChanges.influenceHeading", { ns: "directorNext" })}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="text-sm font-semibold text-foreground">
-                    {uiI18n.t("dialogueAndChanges.influenceHeading", { ns: "directorNext" })}
-                  </h4>
-                  <span className="text-xs font-medium text-primary">{statusLabel(latestInfluence.status)}</span>
+              <section className="space-y-3 rounded-xl bg-muted/45 p-4" aria-label={uiI18n.t("dialogueAndChanges.influenceHeading", { ns: "directorNext" })}>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-medium text-foreground">
+                      {uiI18n.t("dialogueAndChanges.influenceHeading", { ns: "directorNext" })}
+                    </h4>
+                    <span className="text-xs text-muted-foreground">{statusLabel(latestInfluence.status)}</span>
+                  </div>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {uiI18n.t("dialogueAndChanges.influenceOptionalHint", { ns: "directorNext" })}
+                  </p>
                 </div>
                 <p className="text-sm leading-6 text-foreground/90">{latestInfluence.summary}</p>
                 <dl className="space-y-1.5 text-xs leading-5 text-muted-foreground">
@@ -473,24 +478,25 @@ export function DirectorCharacterDialoguePanel({
                 ) : null}
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <AiButton
-                    size="sm"
-                    disabled={!canActivate}
-                    onClick={() => activateMutation.mutate(session.id)}
-                  >
-                    {activateMutation.isPending
-                      ? uiI18n.t("dialogueAndChanges.applyingInfluenceButton", { ns: "directorNext" })
-                      : uiI18n.t("dialogueAndChanges.applyInfluenceButton", { ns: "directorNext" })}
-                  </AiButton>
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="secondary"
                     disabled={dismissMutation.isPending}
                     onClick={() => dismissMutation.mutate(session.id)}
                   >
                     {dismissMutation.isPending
                       ? uiI18n.t("dialogueAndChanges.dismissingInfluenceButton", { ns: "directorNext" })
                       : uiI18n.t("dialogueAndChanges.keepChatOnlyButton", { ns: "directorNext" })}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!canActivate}
+                    onClick={() => activateMutation.mutate(session.id)}
+                  >
+                    {activateMutation.isPending
+                      ? uiI18n.t("dialogueAndChanges.applyingInfluenceButton", { ns: "directorNext" })
+                      : uiI18n.t("dialogueAndChanges.applyInfluenceButton", { ns: "directorNext" })}
                   </Button>
                   {onHandoffToBookEdit ? (
                     <Button

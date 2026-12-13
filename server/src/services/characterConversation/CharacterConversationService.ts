@@ -170,14 +170,21 @@ export class CharacterConversationService {
     });
     if (!session) throw new Error("没有找到可继续的角色对话，请重新开始一段谈话。");
     if (session.legacyDialogueSessionId) {
-      await characterDialogueService.sendTurn(request.scopeId!, request.id, session.legacyDialogueSessionId, authorMessage);
+      const legacyResult = await characterDialogueService.sendTurn(request.scopeId!, request.id, session.legacyDialogueSessionId, authorMessage);
+      if (legacyResult.uncertainty && legacyResult.characterTurn?.id) {
+        await this.mirrorLegacySession(session.legacyDialogueSessionId);
+        await prisma.characterConversationTurn.updateMany({
+          where: { id: `legacy-${legacyResult.characterTurn.id}` },
+          data: { uncertainty: legacyResult.uncertainty },
+        });
+      }
       const mirrored = await this.mirrorLegacySession(session.legacyDialogueSessionId);
       const characterTurn = mirrored.turns.at(-1);
       if (!characterTurn || characterTurn.role !== "character") throw new Error("角色回应没有成功保存，请稍后重试。");
       return { session: mirrored, characterTurn, influence: mirrored.latestInfluence ?? null };
     }
     const resolved = await this.resolveSubject({ ...request, chapterAnchor: session.chapterAnchor ?? request.chapterAnchor });
-    const history = session.turns.slice(-12).map((turn) => `${turn.role === "author" ? "作者" : resolved.projection.name}：${compact(turn.content)}`).join("\n");
+    const history = session.turns.slice(-12).map((turn) => `${turn.role === "author" ? "对方" : resolved.projection.name}：${compact(turn.content)}`).join("\n");
     const result = await runStructuredPrompt({
       asset: characterConversationTurnPrompt,
       promptInput: { interactionPolicy: resolved.projection.interactionPolicy },
@@ -185,11 +192,12 @@ export class CharacterConversationService {
         subject: resolved.promptContext,
         boundaries: resolved.projection.hardBoundaries.join("\n"),
         authorMessage,
+        authorPromptPrefix: "对方刚刚对你说：",
         situation: `${resolved.projection.currentSituation}${resolved.projection.subjectiveState ? `\n${resolved.projection.subjectiveState}` : ""}`,
         evidence: resolved.projection.evidence.map((item) => `${item.chapterOrder ? `第${item.chapterOrder}章｜` : ""}${item.label}：${item.detail}`).join("\n"),
         history,
       }),
-      options: { temperature: 0.55, stage: "character_conversation", entrypoint: "character_conversation_turn" },
+      options: { temperature: 0.75, stage: "character_conversation", entrypoint: "character_conversation_turn" },
     });
     if (resolved.projection.interactionPolicy !== "novel_influence" && result.output.influenceDraft) {
       throw new Error("只读角色访谈不能生成后续创作影响，请重新开始这段谈话。");
