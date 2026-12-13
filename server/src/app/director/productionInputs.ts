@@ -1,6 +1,11 @@
 import { currentOutlinePlanning } from "../../modules/planning/outline/constraints";
 import { prisma } from "../../db/prisma";
-import type { StepContext, RunContract } from "../../modules/director";
+import {
+  DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
+  DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
+  type StepContext,
+  type RunContract,
+} from "../../modules/director";
 import { StoryMacroPlanService } from "../../services/novel/storyMacro/StoryMacroPlanService";
 import type { DirectorBookContractPromptInput } from "../../prompting/prompts/novel/directorPlanning.prompts";
 import { buildDirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
@@ -11,8 +16,8 @@ import type { ChapterRouteWindowService } from "../../services/novel/planning/Ch
 import type { NovelVolumeService } from "../../services/novel/volume/NovelVolumeService";
 import {directorVolumeChapterPlanFilter} from "./planning";
 
-export const DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE = "DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE";
-export const DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE = "DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE";
+export { DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE, DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE };
+export const MAX_AUTO_FILL_ROUTE_CHAPTERS = 30;
 
 export function requireLaunch(contract: RunContract) {
   const input = contract.launchInput;
@@ -212,9 +217,12 @@ export function executionWindow(context: StepContext, workspace: VolumePlanDocum
   return { targets: inspection.targets, executionRange: inspection.executionRange };
 }
 
-function isRouteWindowStallError(error: unknown): boolean {
-  return error instanceof Error
-    && (/未补出所需的连续章节路线/.test(error.message) || /未保存可用的节奏板/.test(error.message));
+function readStructuredFailureCode(error: unknown): string | null {
+  if (typeof error !== "object" || error === null || !("details" in error)) {
+    return null;
+  }
+  const code = (error as { details?: { code?: unknown } }).details?.code;
+  return typeof code === "string" ? code : null;
 }
 
 export async function ensureExecutionWindowRoutes(
@@ -236,6 +244,17 @@ export async function ensureExecutionWindowRoutes(
   const { startOrder, endOrder } = initial.executionRange;
   const ensureFrom = Math.min(startOrder, Math.max(1, initial.maxPlannedOrder + 1));
   const needed = endOrder - ensureFrom + 1;
+  if (needed > MAX_AUTO_FILL_ROUTE_CHAPTERS) {
+    throw new AppError(
+      `授权范围缺少唯一的章节路线：${formatChapterOrderRanges(initial.missingOrders)}尚未生成章节路线，单次自动补齐跨度（${needed} 章）超过安全上限（${MAX_AUTO_FILL_ROUTE_CHAPTERS} 章）。请先前往本书「节奏 / 拆章」规划页分段补齐路线后再继续，或取消本次创作并缩小本次写作范围。`,
+      422,
+      {
+        code: DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
+        missingOrders: initial.missingOrders,
+        executionRange: initial.executionRange,
+      },
+    );
+  }
   const launch = requireLaunch(context.contract);
   try {
     await dependencies.routeService.ensureRouteWindow(context.contract.novelId, ensureFrom, {
@@ -246,7 +265,7 @@ export async function ensureExecutionWindowRoutes(
       completionProfile: buildDirectorCompletionProfile(launch.estimatedChapterCount),
     });
   } catch (error) {
-    if (!isRouteWindowStallError(error)) {
+    if (readStructuredFailureCode(error) !== DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE) {
       throw error;
     }
   }

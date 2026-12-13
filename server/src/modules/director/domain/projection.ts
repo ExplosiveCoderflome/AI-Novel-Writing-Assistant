@@ -4,6 +4,10 @@ import type {VolumeChapterListProgress} from "@ai-novel/shared/types/volumePlann
 import type {DirectorChapterBudgetView} from "@ai-novel/shared/types/director/chapterBudget";
 import type {DirectorUnknownClaimsView} from "@ai-novel/shared/types/director/unknownClaims";
 import type {DirectorWorkerStatus} from "@ai-novel/shared/types/director/worker";
+import {
+  DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
+  DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
+} from "./types";
 import type {
   ArtifactType,
   ActionRejection,
@@ -242,8 +246,8 @@ export function project(input: ProjectionInput): DashboardView {
         },
         CANCEL_ACTION,
       ];
-      const isDuplicateRouteFailure = input.executionFailureCode === "DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE";
-      const isMissingRouteFailure = input.executionFailureCode === "DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE";
+      const isDuplicateRouteFailure = input.executionFailureCode === DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE;
+      const isMissingRouteFailure = input.executionFailureCode === DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE;
       if ((isDuplicateRouteFailure || isMissingRouteFailure) && control.pause?.reason === "execution_retry_budget_exhausted") {
         headline = isDuplicateRouteFailure
           ? "章节路线存在重复章序，需要清理后继续"

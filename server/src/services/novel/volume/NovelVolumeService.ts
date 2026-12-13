@@ -12,8 +12,10 @@ import type {
   VolumePlanVersionSummary,
   VolumeSyncPreview,
 } from "@ai-novel/shared/types/novel";
+import { DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE } from "../../../modules/director";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../../db/prisma";
+import { AppError } from "../../../middleware/errorHandler";
 import { novelEventBus } from "../../../events/publisher";
 import type { VolumeUpdateReason } from "../../../events/publisher";
 import { logMemoryUsage } from "../../../runtime/memoryTelemetry";
@@ -433,7 +435,13 @@ export class NovelVolumeService {
       const next = appendMissingRoutePlans(mergeSavedRouteRows(current, volumes), generated);
       const savedChapters = await tx.chapter.findMany({where: {novelId}, orderBy: {order: "asc"}});
       const byOrder = new Map(savedChapters.map(chapter => [chapter.order, chapter]));
-      if (byOrder.size !== savedChapters.length) throw new Error("小说存在重复章序，请先核对已保存正文。");
+      if (byOrder.size !== savedChapters.length) {
+        throw new AppError(
+          "授权范围缺少唯一的章节路线：小说存在重复章序，请先核对已保存正文并前往本书「节奏 / 拆章」规划页清理重复章序后再继续。",
+          422,
+          { code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE },
+        );
+      }
       for (const volume of next.volumes) for (const plan of volume.chapters) {
         let chapter = byOrder.get(plan.chapterOrder);
         if (plan.chapterId && (!chapter || plan.chapterId !== chapter.id)) throw new Error("已保存章节与规划链接不一致，不能自动覆盖。");

@@ -5,6 +5,13 @@ export type ArtifactType = string;
 
 export type ArtifactStatus = "draft" | "confirmed" | "user_edited" | "stale";
 
+export const DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE = "DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE";
+export const DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE = "DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE";
+
+export type DirectorExecutionWindowFailureCode =
+  | typeof DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE
+  | typeof DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE;
+
 /** Invalid persisted facts are a safety boundary, never a transient model failure. */
 export class FactIntegrityError extends Error {
   constructor(message: string) {

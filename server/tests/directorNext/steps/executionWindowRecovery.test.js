@@ -4,9 +4,11 @@ const { createDirectorProductionOptions } = require("../../../dist/app/director/
 const {
   DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
   DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
+  MAX_AUTO_FILL_ROUTE_CHAPTERS,
   ensureExecutionWindowRoutes,
   executionWindow,
 } = require("../../../dist/app/director/productionInputs");
+const { AppError } = require("../../../dist/middleware/errorHandler");
 const { domain, plan, artifactTypes, artifact, facts, contract: fixtureContract, runningControl } = require("../fixtures");
 const { DirectorWorker, FactsLoader } = require("../../../dist/modules/director/application");
 
@@ -109,7 +111,9 @@ test("ensureExecutionWindowRoutes reports exact missing chapter ranges and guida
       volumes: { getVolumes: async () => workspace },
       routeService: {
         ensureRouteWindow: async () => {
-          throw new Error("未补出所需的连续章节路线，已保留原有规划，请从保存进度重试。");
+          throw new AppError("未补出所需的连续章节路线，已保留原有规划，请从保存进度重试。", 422, {
+            code: DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
+          });
         },
       },
     }),
@@ -313,4 +317,61 @@ test("registered chapter_detail_bundle step triggers route auto-fill before buil
     NovelVolumeService.prototype.generateVolumes = originals.generateVolumes;
     ChapterRouteWindowService.prototype.ensureRouteWindow = originals.ensureRouteWindow;
   }
+});
+
+test("ensureExecutionWindowRoutes enforces the single-step auto-fill cap and propagates DB duplicate route codes", async () => {
+  const farContract = options.contractFactory({
+    runId: "run-far-gap",
+    novelId: "novel-1",
+    driver: "auto",
+    stepIdsInScope: null,
+    launchInput: { ...baseLaunch, estimatedChapterCount: 120, executionRange: { from: 100, to: 105 } },
+  });
+  const farContext = { runId: farContract.runId, contract: farContract, facts: { artifacts: [], debts: [], stopSignal: null } };
+  const smallWorkspace = {
+    novelId: "novel-1",
+    volumes: [{ id: "v1", sortOrder: 1, title: "起风", chapters: makeChapters([1, 2, 3]) }],
+  };
+  let autoFillCalls = 0;
+  await assert.rejects(
+    () => ensureExecutionWindowRoutes(farContext, {
+      volumes: { getVolumes: async () => smallWorkspace },
+      routeService: {
+        ensureRouteWindow: async () => {
+          autoFillCalls += 1;
+          return { availableRouteCount: 0, extended: false };
+        },
+      },
+    }),
+    (error) => {
+      assert.equal(error.statusCode, 422);
+      assert.equal(error.details?.code, DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE);
+      assert.match(error.message, new RegExp(`超过安全上限（${MAX_AUTO_FILL_ROUTE_CHAPTERS} 章）`));
+      assert.match(error.message, /节奏 \/ 拆章/);
+      return true;
+    },
+  );
+  assert.equal(autoFillCalls, 0);
+
+  const dupContext = makeContext({ from: 4, to: 6 });
+  await assert.rejects(
+    () => ensureExecutionWindowRoutes(dupContext, {
+      volumes: { getVolumes: async () => smallWorkspace },
+      routeService: {
+        ensureRouteWindow: async () => {
+          throw new AppError(
+            "授权范围缺少唯一的章节路线：小说存在重复章序，不能自动补齐路线。请前往本书「节奏 / 拆章」规划页清理重复章序后再继续，或取消本次创作后重新选择范围。",
+            422,
+            { code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE },
+          );
+        },
+      },
+    }),
+    (error) => {
+      assert.equal(error.statusCode, 422);
+      assert.equal(error.details?.code, DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE);
+      assert.match(error.message, /重复章序/);
+      return true;
+    },
+  );
 });
