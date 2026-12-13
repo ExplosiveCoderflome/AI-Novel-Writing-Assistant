@@ -5,7 +5,12 @@ import type {
 import type { DirectorIssuePolicy } from "@ai-novel/shared/types/directorIssue";
 import type {DirectorChapterBudgetSettings} from "@ai-novel/shared/types/director/chapterBudget";
 
-import type { LLMProvider, ProviderAuthMode, ReasoningEffort } from "@ai-novel/shared/types/llm";
+import type {
+  LLMProvider,
+  ProviderAuthMode,
+  ProviderRequestProtocol,
+  ReasoningEffort,
+} from "@ai-novel/shared/types/llm";
 import type {
   ModelRouteConfig,
   ModelRouteRequestProtocol,
@@ -41,6 +46,7 @@ export interface APIKeyStatus {
   currentImageModel: string | null;
   currentBaseURL: string;
   currentAuthMode: ProviderAuthMode;
+  requestProtocol: ProviderRequestProtocol;
   models: string[];
   imageModels: string[];
   defaultModel: string;
@@ -163,6 +169,7 @@ export interface ModelRoutesResponse {
     maxTokens: number | null;
     requestProtocol: ModelRouteRequestProtocol;
     structuredResponseFormat: ModelRouteStructuredResponseFormat;
+    reasoningEffort?: ReasoningEffort | null;
   }>;
 }
 
@@ -390,9 +397,10 @@ export async function saveAPIKeySetting(
     imageModel?: string;
     baseURL?: string;
     authMode?: ProviderAuthMode;
+    requestProtocol?: ProviderRequestProtocol;
     isActive?: boolean;
     reasoningEnabled?: boolean;
-    reasoningEffort?: ReasoningEffort;
+    reasoningEffort?: ReasoningEffort | null;
     hiddenModels?: string[];
     concurrencyLimit?: number;
     requestIntervalMs?: number;
@@ -405,6 +413,7 @@ export async function saveAPIKeySetting(
       model: string | null;
       imageModel: string | null;
       baseURL: string | null;
+      requestProtocol: ProviderRequestProtocol;
       isActive: boolean;
       reasoningEnabled: boolean;
       reasoningEffort: ReasoningEffort | null;
@@ -427,9 +436,10 @@ export async function createCustomProvider(payload: {
   imageModel?: string;
   baseURL: string;
   authMode?: ProviderAuthMode;
+  requestProtocol?: ProviderRequestProtocol;
   isActive?: boolean;
   reasoningEnabled?: boolean;
-  reasoningEffort?: ReasoningEffort;
+  reasoningEffort?: ReasoningEffort | null;
   concurrencyLimit?: number;
   requestIntervalMs?: number;
 }) {
@@ -440,6 +450,7 @@ export async function createCustomProvider(payload: {
       model: string | null;
       imageModel: string | null;
       baseURL: string | null;
+      requestProtocol: ProviderRequestProtocol;
       isActive: boolean;
       reasoningEnabled: boolean;
       reasoningEffort: ReasoningEffort | null;
@@ -594,6 +605,8 @@ export async function testLLMConnection(payload: {
   model?: string;
   baseURL?: string;
   authMode?: ProviderAuthMode;
+  requestProtocol?: ModelRouteRequestProtocol;
+  reasoningEffort?: ReasoningEffort | null;
   probeMode?: "plain" | "structured" | "both";
 }) {
   const { data } = await apiClient.post<

@@ -176,6 +176,14 @@ function resolveBuiltinStructuredOutputProfile(input: {
       preferredStructuredStrategy: "prompt_json",
     });
   }
+  if (input.requestProtocol === "openai_responses") {
+    return buildProfile({
+      family: "openai_responses",
+      nativeJsonSchema: true,
+      nativeJsonObject: true,
+      preferredStructuredStrategy: "json_schema",
+    });
+  }
   if (usesOfficialEndpoint("gemini", GEMINI_HOST_PATTERN)) {
     return buildProfile({
       family: "gemini",
@@ -417,6 +425,7 @@ export function classifyStructuredOutputFailure(input: {
 
   if (
     haystack.includes("response_format")
+    || haystack.includes("text.format")
     || haystack.includes("json_schema")
     || haystack.includes("json_object")
     || haystack.includes("unsupported response format")

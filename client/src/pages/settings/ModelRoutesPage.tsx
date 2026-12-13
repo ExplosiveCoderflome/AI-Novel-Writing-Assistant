@@ -202,6 +202,7 @@ export default function ModelRoutesPage() {
       maxTokens: route?.maxTokens != null ? String(route.maxTokens) : "",
       requestProtocol: route?.requestProtocol ?? "auto",
       structuredResponseFormat: route?.structuredResponseFormat ?? "auto",
+      reasoningEffort: route?.reasoningEffort ?? "",
     };
   }
 
@@ -216,6 +217,7 @@ export default function ModelRoutesPage() {
       maxTokens: "",
       requestProtocol: "auto",
       structuredResponseFormat: "auto",
+      reasoningEffort: "",
     };
   }
 
@@ -267,6 +269,7 @@ export default function ModelRoutesPage() {
       retryCount: structuredFallback != null ? String(structuredFallback.retryCount) : "1",
       requestProtocol: "auto",
       structuredResponseFormat: "auto",
+      reasoningEffort: "",
     };
   }
 

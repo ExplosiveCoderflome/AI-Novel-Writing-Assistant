@@ -57,7 +57,9 @@ export async function probeModel(input: ModelIdentity, options: { allowNetwork: 
   base.includeRawResponse = true;
   let observedReasoningField = previous.reasoningField;
   const toggle = { ...previous.thinkingToggle };
-  if (toggle.control !== "none") base.modelKwargs = { ...base.modelKwargs, ...thinkingControlKwargs({ ...toggle, supported: true }, false) };
+  if (base.requestProtocol !== "openai_responses" && toggle.control !== "none") {
+    base.modelKwargs = { ...base.modelKwargs, ...thinkingControlKwargs({ ...toggle, supported: true }, false) };
+  }
   const run = async (mode: StructuredMode, modelKwargs = base.modelKwargs) => {
     const strategy: StructuredOutputStrategy = mode === "prompt_only" ? "prompt_json" : mode;
     const llm = createLLMFromResolvedOptions({ ...base, modelKwargs });
@@ -126,7 +128,7 @@ export async function probeModel(input: ModelIdentity, options: { allowNetwork: 
   }
   const plain = await pacedRun("prompt_only");
   reasoningChars = Math.max(reasoningChars, plain.reasoningChars);
-  if (toggle.control === "none" && plain.reasoningChars > 2) {
+  if (base.requestProtocol !== "openai_responses" && toggle.control === "none" && plain.reasoningChars > 2) {
     for (const control of ["enable_thinking", "thinking", "thinking_boolean", "reasoning_effort"] as const) {
       try {
         const result = await pacedRun("prompt_only", { ...base.modelKwargs, ...thinkingControlKwargs({ supported: true, control, effort: false }, false) });

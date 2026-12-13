@@ -1,5 +1,10 @@
 import type { BaseMessageChunk } from "@langchain/core/messages";
-import { REASONING_EFFORTS, type LLMProvider, type ReasoningEffort } from "@ai-novel/shared/types/llm";
+import {
+  REASONING_EFFORTS,
+  type LLMProvider,
+  type ProviderRequestProtocol,
+  type ReasoningEffort,
+} from "@ai-novel/shared/types/llm";
 import { resolveCapability, thinkingControlKwargs } from "./compatibility";
 
 const THINK_OPEN_TAG = "<think>";
@@ -16,6 +21,35 @@ export function normalizeReasoningEffort(value: unknown): ReasoningEffort {
   return typeof value === "string" && (REASONING_EFFORTS as readonly string[]).includes(value)
     ? value as ReasoningEffort
     : "high";
+}
+
+export function normalizeOptionalReasoningEffort(value: unknown): ReasoningEffort | null {
+  return typeof value === "string" && (REASONING_EFFORTS as readonly string[]).includes(value)
+    ? value as ReasoningEffort
+    : null;
+}
+
+export function normalizeDeepSeekReasoningEffort(value: unknown): ReasoningEffort {
+  return value === "low" || value === "max" ? value : "high";
+}
+
+export function supportsProviderReasoningEffort(
+  provider: LLMProvider,
+  baseURL?: string,
+  model?: string,
+  requestProtocol?: ProviderRequestProtocol,
+): boolean {
+  if (requestProtocol === "anthropic" || provider === "anthropic") {
+    return false;
+  }
+  if (requestProtocol === "openai_responses") {
+    return true;
+  }
+  const profile = resolveCapability({ provider, baseURL, model });
+  if (profile.family === "ollama") {
+    return false;
+  }
+  return true;
 }
 
 export interface StreamFilterResult {
@@ -81,14 +115,62 @@ export function isGlmThinkingModeProvider(provider: LLMProvider, baseURL?: strin
   return profile.family === "glm" && profile.thinkingToggle.supported;
 }
 export function resolveProviderReasoningBehavior(input: {
-  provider: LLMProvider; baseURL: string; model: string; reasoningEnabled: boolean; reasoningEffort?: ReasoningEffort | null;
+  provider: LLMProvider;
+  baseURL: string;
+  model: string;
+  reasoningEnabled: boolean;
+  reasoningEffort?: ReasoningEffort | null;
   minimizeRequiredThinking?: boolean;
+  requestProtocol?: ProviderRequestProtocol;
 }): ProviderReasoningBehavior {
   const profile = resolveCapability(input);
   const toggle = profile.thinkingToggle;
   const enabled = input.reasoningEnabled;
-  const effort = normalizeReasoningEffort(input.reasoningEffort);
-  let modelKwargs = profile.family === "ollama" && enabled ? undefined : thinkingControlKwargs(toggle, enabled, effort);
+  const explicitEffort = normalizeOptionalReasoningEffort(input.reasoningEffort);
+  const protocol = input.requestProtocol ?? "openai_compatible";
+  const isDeepSeek = profile.family === "deepseek" && toggle.supported;
+  // Preserve DeepSeek default ("high") and limit DeepSeek to its documented low/high/max tiers.
+  // For generic OpenAI-compatible/Responses providers, only send effort when explicitly configured.
+  const deepSeekEffort: ReasoningEffort | null = isDeepSeek && toggle.effort
+    ? normalizeDeepSeekReasoningEffort(explicitEffort)
+    : null;
+  const effectiveEffort: ReasoningEffort | null = isDeepSeek ? deepSeekEffort : explicitEffort;
+
+  if (protocol === "anthropic") {
+    return {
+      reasoningEnabled: enabled,
+      reasoningEffort: null,
+      modelKwargs: undefined,
+      includeRawResponse: false,
+      usesAccumulatedStreamDeltas: false,
+    };
+  }
+
+  if (protocol === "openai_responses") {
+    const minimized = Boolean(input.minimizeRequiredThinking && !enabled && profile.reasoningRequired);
+    const responsesEffort = minimized
+      ? "low"
+      : enabled
+        ? effectiveEffort
+        : null;
+    const modelKwargs = responsesEffort ? { reasoning: { effort: responsesEffort } } : undefined;
+    return {
+      reasoningEnabled: enabled || minimized,
+      reasoningEffort: responsesEffort,
+      modelKwargs,
+      includeRawResponse: true,
+      usesAccumulatedStreamDeltas: false,
+    };
+  }
+
+  let modelKwargs = profile.family === "ollama" && enabled
+    ? undefined
+    : thinkingControlKwargs(toggle, enabled, effectiveEffort ?? "high");
+  // When toggle does not own reasoning_effort (e.g., custom OpenAI-compatible relay or OpenAI),
+  // forward explicit reasoning_effort only when the user explicitly selected a tier.
+  if (enabled && effectiveEffort && (!modelKwargs || !("reasoning_effort" in modelKwargs)) && profile.family !== "ollama") {
+    modelKwargs = { ...(modelKwargs ?? {}), reasoning_effort: effectiveEffort };
+  }
   const geminiStructuredThinking = input.minimizeRequiredThinking && profile.family === "gemini"
     && new URL(input.baseURL).hostname === "generativelanguage.googleapis.com";
   const minimized = geminiStructuredThinking && profile.reasoningRequired;
@@ -98,8 +180,13 @@ export function resolveProviderReasoningBehavior(input: {
   }
   const miniMax = profile.family === "minimax";
   if (miniMax) modelKwargs = { ...modelKwargs, reasoning_split: true };
-  return { reasoningEnabled: enabled || minimized === true, reasoningEffort: minimized ? "low" : toggle.effort && enabled ? effort : null,
-    modelKwargs, includeRawResponse: miniMax || profile.reasoningField !== "none", usesAccumulatedStreamDeltas: miniMax };
+  return {
+    reasoningEnabled: enabled || minimized === true,
+    reasoningEffort: minimized ? "low" : enabled ? effectiveEffort : null,
+    modelKwargs,
+    includeRawResponse: miniMax || profile.reasoningField !== "none",
+    usesAccumulatedStreamDeltas: miniMax,
+  };
 }
 
 function reasoningSources(chunk: BaseMessageChunk): Record<string, unknown>[] {

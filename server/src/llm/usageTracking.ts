@@ -20,7 +20,7 @@ export interface LlmUsageTrackingContext {
 export interface LlmUsageTrackingMeta {
     budgetTrace?: LlmOutputBudgetTrace;
     structuredMode?: string | null;
-    requestProtocol?: "anthropic" | "openai_compatible" | "openai-compatible" | "auto";
+    requestProtocol?: "anthropic" | "openai_compatible" | "openai_responses" | "openai-compatible" | "auto";
     provider?: LLMProvider | string | null;
     model?: string | null;
     taskType?: string | null;

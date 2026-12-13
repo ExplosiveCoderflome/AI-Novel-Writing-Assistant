@@ -17,8 +17,11 @@ export type LLMProvider = BuiltinLLMProvider | (string & {});
 /** Initial per-request output allowance. Saved task settings and explicit request values take precedence. */
 export const DEFAULT_MODEL_OUTPUT_TOKENS = 16_384;
 
-export const REASONING_EFFORTS = ["low", "high", "max"] as const;
+export const REASONING_EFFORTS = ["low", "medium", "high", "max"] as const;
 export type ReasoningEffort = typeof REASONING_EFFORTS[number];
+
+export const PROVIDER_REQUEST_PROTOCOLS = ["openai_compatible", "openai_responses", "anthropic"] as const;
+export type ProviderRequestProtocol = typeof PROVIDER_REQUEST_PROTOCOLS[number];
 
 export const PROVIDER_AUTH_MODES = ["bearer", "x-api-key", "none"] as const;
 export type ProviderAuthMode = typeof PROVIDER_AUTH_MODES[number];

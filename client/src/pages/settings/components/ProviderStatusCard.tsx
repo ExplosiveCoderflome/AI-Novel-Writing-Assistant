@@ -54,7 +54,7 @@ export default function ProviderStatusCard(props: {
   onTest: (provider: APIKeyStatus) => void;
   onRefreshModels: (provider: LLMProvider) => void;
   onRefreshBalance: (provider: LLMProvider) => void;
-  onSetReasoning: (provider: LLMProvider, reasoningEnabled: boolean, reasoningEffort?: ReasoningEffort) => void;
+  onSetReasoning: (provider: LLMProvider, reasoningEnabled: boolean, reasoningEffort?: ReasoningEffort | null) => void;
   onSetHiddenModels: (provider: LLMProvider, hiddenModels: string[], message: UiMessage) => void;
   onRemove: () => void;
   isRemoving: boolean;
@@ -96,6 +96,7 @@ export default function ProviderStatusCard(props: {
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <div className={`font-semibold ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>{provider.name}</div>
             {provider.kind === "custom" ? <Badge variant="outline">{uiI18n.t("customOption", {ns: "settingsPages"})}</Badge> : null}
+            {provider.requestProtocol === "openai_responses" ? <Badge variant="outline">Responses</Badge> : null}
           </div>
           <div className={`text-xs text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
             {canUseProvider ? uiI18n.t("readyForWritingTasks", {ns: "settingsPages"}) : uiI18n.t("completeSetupToUseThisProviderForWritingTasks", {ns: "settingsPages"})}
@@ -202,6 +203,19 @@ export default function ProviderStatusCard(props: {
             </Button>
           </div>
           <div className={`text-xs text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}><UiText namespace="settingsPages" messageKey="apiUrl2" values={{value1: (provider.currentBaseURL || "-")}} /></div>
+          <div className={`text-xs text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>
+            <UiText
+              namespace="settingsPages"
+              messageKey="requestProtocolLabelValue"
+              values={{
+                value1: provider.requestProtocol === "openai_responses"
+                  ? t("requestProtocolOpenaiResponsesOption")
+                  : provider.requestProtocol === "anthropic"
+                    ? "Anthropic"
+                    : t("requestProtocolOpenaiCompatibleOption"),
+              }}
+            />
+          </div>
           <ProviderRequestLimitSummary
             concurrencyLimit={provider.concurrencyLimit}
             requestIntervalMs={provider.requestIntervalMs}
@@ -220,18 +234,28 @@ export default function ProviderStatusCard(props: {
                 className="h-9 shrink-0 rounded-md border border-input bg-background px-3 text-sm"
                 aria-label={uiI18n.t("reasoningEffort", {ns: "settingsPages"})}
                 disabled={item.isReasoningUpdating}
-                value={provider.reasoningEnabled ? provider.reasoningEffort ?? "high" : "off"}
+                value={provider.reasoningEnabled ? (provider.reasoningEffort ?? (provider.provider === "deepseek" ? "high" : "default")) : "off"}
                 onChange={(event) => {
                   const value = event.target.value;
                   if (value === "off") {
                     onSetReasoning(provider.provider, false);
                     return;
                   }
+                  if (value === "default") {
+                    onSetReasoning(provider.provider, true, null);
+                    return;
+                  }
                   onSetReasoning(provider.provider, true, value as ReasoningEffort);
                 }}
               >
+                {provider.provider !== "deepseek" ? (
+                  <option value="default">{t("reasoningEffortDefault")}</option>
+                ) : null}
                 <option value="off">{t("modelManagement.off")}</option>
                 <option value="low">{uiI18n.t("low", {ns: "settingsPages"})}</option>
+                {provider.provider !== "deepseek" ? (
+                  <option value="medium">{uiI18n.t("medium", {ns: "settingsPages"})}</option>
+                ) : null}
                 <option value="high">{uiI18n.t("high", {ns: "settingsPages"})}</option>
                 <option value="max">{uiI18n.t("maximum", {ns: "settingsPages"})}</option>
               </select>

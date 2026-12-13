@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { probeIfEnabled } from "../llm/compatibility/probing";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
-import { PROVIDER_AUTH_MODES } from "@ai-novel/shared/types/llm";
+import { PROVIDER_AUTH_MODES, REASONING_EFFORTS } from "@ai-novel/shared/types/llm";
+import { MODEL_ROUTE_REQUEST_PROTOCOLS } from "@ai-novel/shared/types/novel";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
 import { llmConnectivityService } from "../llm/connectivity";
@@ -23,6 +24,8 @@ const llmTestSchema = z.object({
   model: z.string().trim().optional(),
   baseURL: z.string().trim().url("API URL 格式不正确。").optional(),
   authMode: z.enum(PROVIDER_AUTH_MODES).optional(),
+  requestProtocol: z.enum(MODEL_ROUTE_REQUEST_PROTOCOLS).optional(),
+  reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]).optional(),
   probeMode: z.enum(["plain", "structured", "both"]).optional(),
 });
 
@@ -185,8 +188,9 @@ const modelRouteUpsertSchema = z.object({
   model: z.string().trim().min(1),
   temperature: z.number().min(0).max(2).optional(),
   maxTokens: z.union([z.number().int().positive(), z.null()]).optional(),
-  requestProtocol: z.enum(["auto", "openai_compatible", "anthropic"]).optional(),
+  requestProtocol: z.enum(MODEL_ROUTE_REQUEST_PROTOCOLS).optional(),
   structuredResponseFormat: z.enum(["auto", "json_schema", "json_object", "tool_calling", "prompt_json"]).optional(),
+  reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]).optional(),
 });
 
 router.put(
@@ -202,6 +206,7 @@ router.put(
         maxTokens: body.maxTokens ?? null,
         requestProtocol: body.requestProtocol,
         structuredResponseFormat: body.structuredResponseFormat,
+        reasoningEffort: body.reasoningEffort,
       });
       void probeIfEnabled({ provider: body.provider, model: body.model, requestProtocol: body.requestProtocol }).catch(() => undefined);
       res.status(200).json({
@@ -219,8 +224,17 @@ router.post(
   validate({ body: llmTestSchema }),
   async (req, res, next) => {
     try {
-      const { provider, apiKey, model, baseURL, authMode, probeMode } = req.body as z.infer<typeof llmTestSchema>;
-      const result = await llmConnectivityService.testConnection({ provider, apiKey, model, baseURL, authMode, probeMode });
+      const { provider, apiKey, model, baseURL, authMode, requestProtocol, reasoningEffort, probeMode } = req.body as z.infer<typeof llmTestSchema>;
+      const result = await llmConnectivityService.testConnection({
+        provider,
+        apiKey,
+        model,
+        baseURL,
+        authMode,
+        requestProtocol,
+        reasoningEffort,
+        probeMode,
+      });
       const shouldFail =
         probeMode === "structured"
           ? result.structured?.ok === false

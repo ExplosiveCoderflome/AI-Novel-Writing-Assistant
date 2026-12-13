@@ -1,4 +1,4 @@
-import {DEFAULT_MODEL_OUTPUT_TOKENS, type LLMProvider} from "@ai-novel/shared/types/llm";
+import {DEFAULT_MODEL_OUTPUT_TOKENS, type LLMProvider, type ReasoningEffort} from "@ai-novel/shared/types/llm";
 import type {
   ModelRouteRequestProtocol,
   ModelRouteStructuredResponseFormat,
@@ -6,6 +6,12 @@ import type {
 } from "@ai-novel/shared/types/novel";
 import {demoModel, isDemoSandbox} from "../platform/deployment/demo/config";
 import { prisma } from "../db/prisma";
+import {
+  getModelRouteReasoningEffort,
+  listModelRouteReasoningEfforts,
+  normalizeOptionalReasoningEffortSetting,
+  saveModelRouteReasoningEffort,
+} from "../services/settings/ProviderProtocolSettingsService";
 import { PROVIDERS } from "./providers";
 import type { StructuredOutputStrategy } from "./structuredOutput";
 
@@ -50,6 +56,7 @@ export interface ResolvedModel {
   routeMaxTokens?: number;
   requestProtocol: ModelRouteRequestProtocol;
   structuredResponseFormat: ModelRouteStructuredResponseFormat;
+  reasoningEffort?: ReasoningEffort | null;
   routeKey: ModelRouteTaskType | "default";
   routeDegraded: boolean;
 }
@@ -167,7 +174,7 @@ function normalizeMaxTokens(maxTokens?: number): number | undefined {
 }
 
 export function normalizeRequestProtocol(value?: string | null): ModelRouteRequestProtocol {
-  if (value === "openai_compatible" || value === "anthropic") {
+  if (value === "openai_compatible" || value === "openai_responses" || value === "anthropic") {
     return value;
   }
   return "auto";
@@ -279,12 +286,14 @@ export async function resolveModel(
         requestProtocol: "requestProtocol" in row ? row.requestProtocol : null,
         structuredResponseFormat: "structuredResponseFormat" in row ? row.structuredResponseFormat : null,
       });
+      const routeEffort = await getModelRouteReasoningEffort(normalizedTaskType);
       const resolved: ResolvedModel = {
         provider,
         model: row.model,
         temperature: row.temperature,
         maxTokens: normalizeMaxTokens(row.maxTokens ?? undefined),
         ...routePreferences,
+        reasoningEffort: routeEffort,
         routeKey: normalizedTaskType,
         routeDegraded: false,
       };
@@ -310,11 +319,15 @@ export async function listModelRouteConfigs(): Promise<Array<{
   maxTokens: number | null;
   requestProtocol: ModelRouteRequestProtocol;
   structuredResponseFormat: ModelRouteStructuredResponseFormat;
+  reasoningEffort: ReasoningEffort | null;
 }>> {
   try {
-    const rows = await prisma.modelRouteConfig.findMany({
-      orderBy: { taskType: "asc" },
-    });
+    const [rows, effortMap] = await Promise.all([
+      prisma.modelRouteConfig.findMany({
+        orderBy: { taskType: "asc" },
+      }),
+      listModelRouteReasoningEfforts(),
+    ]);
     return rows.map((r) => {
       const provider = normalizeProviderId(r.provider);
       const routePreferences = normalizeRoutePreferences({
@@ -328,6 +341,7 @@ export async function listModelRouteConfigs(): Promise<Array<{
         temperature: r.temperature,
         maxTokens: normalizeMaxTokens(r.maxTokens ?? undefined) ?? null,
         ...routePreferences,
+        reasoningEffort: effortMap.get(r.taskType) ?? null,
       };
     });
   } catch {
@@ -344,6 +358,7 @@ export async function upsertModelRouteConfig(
     maxTokens?: number | null;
     requestProtocol?: string | null;
     structuredResponseFormat?: string | null;
+    reasoningEffort?: ReasoningEffort | null;
   },
 ): Promise<void> {
   const normalizedTaskType = normalizeTaskType(taskType as TaskType);
@@ -376,4 +391,10 @@ export async function upsertModelRouteConfig(
       structuredResponseFormat,
     },
   });
+  if (data.reasoningEffort !== undefined) {
+    await saveModelRouteReasoningEffort(
+      normalizedTaskType,
+      normalizeOptionalReasoningEffortSetting(data.reasoningEffort),
+    );
+  }
 }

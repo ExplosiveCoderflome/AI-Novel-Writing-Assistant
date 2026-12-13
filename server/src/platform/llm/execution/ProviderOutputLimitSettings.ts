@@ -21,10 +21,10 @@ export async function saveUseProviderDefaultOutputLimit(enabled: boolean): Promi
 
 export async function shouldUseProviderDefaultOutputLimit(input: {
   demo: boolean;
-  requestProtocol: "anthropic" | "openai_compatible";
+  requestProtocol: "anthropic" | "openai_compatible" | "openai_responses";
   frozenMaxTokens?: number;
 }): Promise<boolean> {
-  return !input.demo && input.requestProtocol === "openai_compatible"
+  return !input.demo && (input.requestProtocol === "openai_compatible" || input.requestProtocol === "openai_responses")
     && input.frozenMaxTokens == null && !explicitLimit.getStore()
     && await getUseProviderDefaultOutputLimit();
 }

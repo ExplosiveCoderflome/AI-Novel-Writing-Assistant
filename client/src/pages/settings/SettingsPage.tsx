@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiResponse, UiMessage } from "@ai-novel/shared/types/api";
-import type { LLMProvider, ProviderAuthMode, ReasoningEffort } from "@ai-novel/shared/types/llm";
+import type { LLMProvider, ProviderAuthMode, ProviderRequestProtocol, ReasoningEffort } from "@ai-novel/shared/types/llm";
 import {
   type APIKeyStatus,
   createCustomProvider,
@@ -34,6 +34,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     imageModel: "",
     baseURL: "",
     authMode: "bearer",
+    requestProtocol: "openai_compatible",
     concurrencyLimit: "0",
     requestIntervalMs: "0",
   });
@@ -72,6 +73,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       imageModel: "",
       baseURL: "",
       authMode: "bearer",
+      requestProtocol: "openai_compatible",
       concurrencyLimit: "0",
       requestIntervalMs: "0",
     });
@@ -124,6 +126,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       imageModel?: string;
       baseURL?: string;
       authMode?: ProviderAuthMode;
+      requestProtocol?: ProviderRequestProtocol;
       concurrencyLimit?: number;
       requestIntervalMs?: number;
     }) =>
@@ -134,6 +137,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         imageModel: payload.imageModel,
         baseURL: payload.baseURL,
         authMode: payload.authMode,
+        requestProtocol: payload.requestProtocol,
         concurrencyLimit: payload.concurrencyLimit,
         requestIntervalMs: payload.requestIntervalMs,
       }),
@@ -155,6 +159,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       imageModel?: string;
       baseURL: string;
       authMode?: ProviderAuthMode;
+      requestProtocol?: ProviderRequestProtocol;
       concurrencyLimit?: number;
       requestIntervalMs?: number;
     }) => createCustomProvider(payload),
@@ -237,7 +242,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     mutationFn: (payload: {
       provider: LLMProvider;
       reasoningEnabled?: boolean;
-      reasoningEffort?: ReasoningEffort;
+      reasoningEffort?: ReasoningEffort | null;
       hiddenModels?: string[];
       message: UiMessage;
     }) => saveAPIKeySetting(payload.provider, {
@@ -281,6 +286,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       imageModel: config.currentImageModel ?? config.defaultImageModel ?? "",
       baseURL: config.currentBaseURL,
       authMode: config.currentAuthMode,
+      requestProtocol: config.requestProtocol,
       concurrencyLimit: String(config.concurrencyLimit ?? 0),
       requestIntervalMs: String(config.requestIntervalMs ?? 0),
     });
@@ -300,6 +306,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       imageModel: "",
       baseURL: "",
       authMode: "bearer",
+      requestProtocol: "openai_compatible",
       concurrencyLimit: "0",
       requestIntervalMs: "0",
     });
@@ -332,6 +339,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         imageModel: form.imageModel.trim(),
         baseURL: form.baseURL.trim(),
         authMode: form.authMode,
+        requestProtocol: form.requestProtocol,
         concurrencyLimit: Number.parseInt(form.concurrencyLimit, 10) || 0,
         requestIntervalMs: Number.parseInt(form.requestIntervalMs, 10) || 0,
       });
@@ -340,6 +348,8 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
     if (!editingProvider) {
       return;
     }
+    const supportsProtocolSelection = isCustomDialog
+      || (editingProvider !== "anthropic" && editingProvider !== "ollama");
     saveMutation.mutate({
       provider: editingProvider,
       displayName: isCustomDialog ? form.displayName.trim() || undefined : undefined,
@@ -348,6 +358,7 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
       imageModel: form.imageModel.trim(),
       baseURL: form.baseURL,
       authMode: isCustomDialog ? form.authMode : undefined,
+      requestProtocol: supportsProtocolSelection ? form.requestProtocol : undefined,
       concurrencyLimit: Number.parseInt(form.concurrencyLimit, 10) || 0,
       requestIntervalMs: Number.parseInt(form.requestIntervalMs, 10) || 0,
     });
@@ -363,6 +374,8 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         provider: provider.provider,
         model: provider.currentModel || undefined,
         baseURL: provider.currentBaseURL || undefined,
+        requestProtocol: provider.requestProtocol,
+        reasoningEffort: provider.reasoningEnabled ? provider.reasoningEffort : undefined,
       },
       {
         onSuccess: (response) => {
@@ -382,6 +395,8 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
   };
 
   const handleTestProviderDialog = () => {
+    const supportsProtocolSelection = isCustomDialog
+      || (editingProvider !== "anthropic" && editingProvider !== "ollama");
     testMutation.mutate(
       {
         provider: editingProvider || "custom_preview",
@@ -389,6 +404,8 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
         model: form.model.trim() || undefined,
         baseURL: form.baseURL.trim() ? form.baseURL : undefined,
         authMode: isCustomDialog ? form.authMode : undefined,
+        requestProtocol: supportsProtocolSelection ? form.requestProtocol : undefined,
+        reasoningEffort: editingConfig?.reasoningEnabled ? editingConfig.reasoningEffort : undefined,
         probeMode: "both",
       },
       {
@@ -456,12 +473,24 @@ export default function SettingsPage({ embedded = false }: { embedded?: boolean 
           }}
           onSetReasoning={(provider, reasoningEnabled, reasoningEffort) => {
             setActionResult("");
-            const effortMessages = { low: "reasoningLow", high: "reasoningHigh", max: "reasoningMax" } as const;
+            const effortMessages = {
+              low: "reasoningLow",
+              medium: "reasoningMedium",
+              high: "reasoningHigh",
+              max: "reasoningMax",
+            } as const;
+            const messageKey = !reasoningEnabled
+              ? "reasoningOff"
+              : reasoningEffort === null
+                ? "reasoningDefault"
+                : reasoningEffort
+                  ? effortMessages[reasoningEffort]
+                  : "reasoningOn";
             modelControlsMutation.mutate({
               provider,
               reasoningEnabled,
               reasoningEffort,
-              message: modelMessage(reasoningEnabled ? (reasoningEffort ? effortMessages[reasoningEffort] : "reasoningOn") : "reasoningOff"),
+              message: modelMessage(messageKey),
             });
           }}
           onSetHiddenModels={(provider, hiddenModels, message) => {

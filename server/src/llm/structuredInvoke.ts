@@ -10,7 +10,7 @@ import { describeProviderDefaultTruncation, emptyResponseEvidence, observeStruct
 import type { ZodType } from "zod";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import type { BaseMessage } from "@langchain/core/messages";
-import type { LLMProvider, ProviderAuthMode } from "@ai-novel/shared/types/llm";
+import type { LLMProvider, ProviderAuthMode, ReasoningEffort } from "@ai-novel/shared/types/llm";
 import type { TaskType } from "./modelRouter";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
 import {
@@ -69,6 +69,7 @@ export interface StructuredInvokeInput<T> {
   authMode?: ProviderAuthMode;
   temperature?: number;
   reasoningEnabled?: boolean;
+  reasoningEffort?: ReasoningEffort | null;
   maxTokens?: number;
   automaticMaxTokens?: number;
   timeoutMs?: number;
@@ -93,6 +94,7 @@ interface StructuredAttemptTarget {
   authMode?: ProviderAuthMode;
   temperature: number;
   reasoningEnabled?: boolean;
+  reasoningEffort?: ReasoningEffort | null;
   maxTokens?: number;
   budgetTrace?: ResolvedLLMClientOptions["budgetTrace"];
   profile: StructuredOutputProfile;
@@ -174,6 +176,7 @@ async function resolveAttemptTarget(input: {
   authMode?: ProviderAuthMode;
   temperature?: number;
   reasoningEnabled?: boolean;
+  reasoningEffort?: ReasoningEffort | null;
   maxTokens?: number;
   automaticMaxTokens?: number;
   taskType?: TaskType;
@@ -197,6 +200,7 @@ async function resolveAttemptTarget(input: {
     model: input.model,
     temperature: input.temperature,
     reasoningEnabled: input.reasoningEnabled,
+    reasoningEffort: input.reasoningEffort,
     maxTokens: input.maxTokens,
     automaticMaxTokens: input.automaticMaxTokens,
     taskType: input.taskType ?? "planner",
@@ -217,6 +221,7 @@ async function resolveAttemptTarget(input: {
     authMode: resolved.authMode,
     temperature: resolved.temperature,
     reasoningEnabled: input.reasoningEnabled,
+    reasoningEffort: input.reasoningEffort,
     maxTokens: resolved.maxTokens,
     budgetTrace: resolved.budgetTrace,
     requestProtocol: resolved.requestProtocol,
@@ -248,6 +253,7 @@ async function invokeStructuredAttempt<T>(input: {
     model: input.target.model,
     temperature: attemptTemperature,
     reasoningEnabled: input.target.reasoningEnabled,
+    reasoningEffort: input.target.reasoningEffort,
     maxTokens: input.target.maxTokens,
     budgetOrigin: input.target.budgetTrace,
     timeoutMs: input.baseInput.timeoutMs,
@@ -609,6 +615,7 @@ async function invokeStructuredLlmInChain<T>(input: StructuredInvokeInput<T>): P
     authMode: input.authMode,
     temperature: input.temperature ?? 0.3,
     reasoningEnabled: input.reasoningEnabled,
+    reasoningEffort: input.reasoningEffort,
     maxTokens: input.maxTokens,
     automaticMaxTokens: input.automaticMaxTokens,
     taskType: input.taskType ?? "planner",
