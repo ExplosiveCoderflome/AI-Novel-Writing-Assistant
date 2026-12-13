@@ -29,6 +29,10 @@ export function normalizeOptionalReasoningEffort(value: unknown): ReasoningEffor
     : null;
 }
 
+export function normalizeDeepSeekReasoningEffort(value: unknown): ReasoningEffort {
+  return value === "low" || value === "max" ? value : "high";
+}
+
 export function supportsProviderReasoningEffort(
   provider: LLMProvider,
   baseURL?: string,
@@ -128,7 +132,7 @@ export function resolveProviderReasoningBehavior(input: {
   // Preserve DeepSeek default ("high") and limit DeepSeek to its documented low/high/max tiers.
   // For generic OpenAI-compatible/Responses providers, only send effort when explicitly configured.
   const deepSeekEffort: ReasoningEffort | null = isDeepSeek && toggle.effort
-    ? (explicitEffort === "low" || explicitEffort === "max" ? explicitEffort : "high")
+    ? normalizeDeepSeekReasoningEffort(explicitEffort)
     : null;
   const effectiveEffort: ReasoningEffort | null = isDeepSeek ? deepSeekEffort : explicitEffort;
 

@@ -28,8 +28,8 @@ import {
 import { llmProviderSchema } from "../llm/providerSchema";
 import {
   isDeepSeekThinkingModeProvider,
+  normalizeDeepSeekReasoningEffort,
   normalizeOptionalReasoningEffort,
-  normalizeReasoningEffort,
   supportsProviderReasoningEffort,
 } from "../llm/reasoning";
 import {
@@ -299,7 +299,7 @@ function buildBuiltInProviderStatus(
   const supportsReasoningEffort = supportsProviderReasoningEffort(provider, currentBaseURL, currentModel, requestProtocol);
   const reasoningEffort = supportsReasoningEffort
     ? (isDeepSeekThinkingModeProvider(provider, currentBaseURL, currentModel)
-      ? normalizeReasoningEffort(item?.reasoningEffort)
+      ? normalizeDeepSeekReasoningEffort(item?.reasoningEffort)
       : (explicitReasoningEffort ?? null))
     : null;
 
@@ -359,7 +359,7 @@ function buildCustomProviderStatus(item: {
   const supportsReasoningEffort = supportsProviderReasoningEffort(item.provider, currentBaseURL, currentModel, requestProtocol);
   const reasoningEffort = supportsReasoningEffort
     ? (isDeepSeekThinkingModeProvider(item.provider, currentBaseURL, currentModel)
-      ? normalizeReasoningEffort(item.reasoningEffort)
+      ? normalizeDeepSeekReasoningEffort(item.reasoningEffort)
       : (explicitReasoningEffort ?? null))
     : null;
   return {
@@ -711,9 +711,9 @@ router.put(
         ? body.reasoningEffort
         : existingExplicitEffort;
       const nextReasoningEffort = isDeepSeekProvider
-        ? (body.reasoningEffort !== undefined
-          ? (body.reasoningEffort === "low" || body.reasoningEffort === "max" ? body.reasoningEffort : "high")
-          : normalizeOptionalReasoningEffort(existingRecord?.reasoningEffort))
+        ? normalizeDeepSeekReasoningEffort(
+          body.reasoningEffort !== undefined ? body.reasoningEffort : existingRecord?.reasoningEffort,
+        )
         : nextExplicitEffort;
       const defaultRequestProtocol: ProviderRequestProtocol = provider === "anthropic" ? "anthropic" : "openai_compatible";
       const nextRequestProtocol = body.requestProtocol ?? existingRequestProtocol ?? defaultRequestProtocol;
@@ -864,7 +864,7 @@ router.put(
       );
       const responseReasoningEffort = supportsReasoningEffort
         ? (isDeepSeekThinkingModeProvider(provider, data.baseURL ?? undefined, data.model ?? undefined)
-          ? normalizeReasoningEffort(data.reasoningEffort)
+          ? normalizeDeepSeekReasoningEffort(data.reasoningEffort)
           : nextExplicitEffort)
         : null;
 
