@@ -196,7 +196,7 @@ export class ChapterRouteWindowService {
     const orders = new Set(chapters.map(chapter => chapter.order));
     if (orders.size !== chapters.length) {
       throw new AppError(
-        "授权范围缺少唯一的章节路线：小说存在重复章序，不能自动补齐路线。请前往本书「节奏 / 拆章」规划页清理重复章序后再继续，或取消本次创作后重新选择范围。",
+        "小说存在重复章序，不能自动补齐路线。请前往本书「节奏 / 拆章」规划页清理重复章序后再继续。",
         422,
         { code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE },
       );

@@ -265,7 +265,20 @@ export async function ensureExecutionWindowRoutes(
       completionProfile: buildDirectorCompletionProfile(launch.estimatedChapterCount),
     });
   } catch (error) {
-    if (readStructuredFailureCode(error) !== DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE) {
+    const code = readStructuredFailureCode(error);
+    if (code === DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE) {
+      const detail = error instanceof Error && error.message.trim()
+        ? error.message.trim()
+        : "小说存在重复章序，请前往本书「节奏 / 拆章」规划页清理重复章序后再继续。";
+      const message = detail.startsWith("授权范围缺少唯一的章节路线：")
+        ? detail
+        : `授权范围缺少唯一的章节路线：${detail}`;
+      throw new AppError(message, 422, {
+        code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
+        executionRange: initial.executionRange,
+      });
+    }
+    if (code !== DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE) {
       throw error;
     }
   }

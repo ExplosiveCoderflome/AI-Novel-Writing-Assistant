@@ -437,7 +437,7 @@ export class NovelVolumeService {
       const byOrder = new Map(savedChapters.map(chapter => [chapter.order, chapter]));
       if (byOrder.size !== savedChapters.length) {
         throw new AppError(
-          "授权范围缺少唯一的章节路线：小说存在重复章序，请先核对已保存正文并前往本书「节奏 / 拆章」规划页清理重复章序后再继续。",
+          "小说存在重复章序，请先核对已保存正文并在本书「节奏 / 拆章」规划页清理重复章序后再继续。",
           422,
           { code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE },
         );
