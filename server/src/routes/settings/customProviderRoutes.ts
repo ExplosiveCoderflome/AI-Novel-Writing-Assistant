@@ -29,7 +29,9 @@ import {
   saveProviderImageModel,
 } from "../../services/settings/ProviderImageSettingsService";
 import {
+  deleteProviderExplicitReasoningEffort,
   deleteProviderRequestProtocol,
+  saveProviderExplicitReasoningEffort,
   saveProviderRequestProtocol,
 } from "../../services/settings/ProviderProtocolSettingsService";
 import { getLLMSelectionSettings } from "../../services/settings/LLMSelectionSettingsService";
@@ -213,6 +215,9 @@ export function registerCustomProviderRoutes(router: Router): void {
           requestIntervalMs: body.requestIntervalMs ?? 0,
         }) as APIKeyRecordLike;
         await saveProviderRequestProtocol(provider, requestProtocol);
+        if (initialReasoningEffort) {
+          await saveProviderExplicitReasoningEffort(provider, initialReasoningEffort);
+        }
         setProviderSecretCache(provider, data.isActive ? {
           displayName: data.displayName ?? undefined,
           key: data.key ?? undefined,
@@ -330,6 +335,7 @@ export function registerCustomProviderRoutes(router: Router): void {
         await secretStore.deleteProvider(provider);
         await saveProviderImageModel(provider, null);
         await deleteProviderRequestProtocol(provider);
+        await deleteProviderExplicitReasoningEffort(provider);
         setProviderSecretCache(provider, null);
         evictSharedLimiters(provider);
         res.status(200).json({

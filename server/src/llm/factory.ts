@@ -17,7 +17,9 @@ import { modelFetch } from "../services/settings/modelProxy";
 import type { PromptInvocationMeta } from "../prompting/core/promptTypes";
 import { secretStore } from "../services/settings/secretStore";
 import {
+  getProviderExplicitReasoningEffort,
   getProviderRequestProtocol,
+  listProviderExplicitReasoningEfforts,
   listProviderRequestProtocols,
   normalizeProviderRequestProtocol,
 } from "../services/settings/ProviderProtocolSettingsService";
@@ -26,7 +28,11 @@ import { createAnthropicLLM } from "./anthropicClient";
 import { attachLLMDebugLogging } from "./debugLogging";
 import { attachLLMRequestLimiter } from "./requestLimiter";
 import { attachLLMRequestGuard } from "./requestGuard";
-import { normalizeOptionalReasoningEffort, resolveProviderReasoningBehavior } from "./reasoning";
+import {
+  isDeepSeekThinkingModeProvider,
+  normalizeOptionalReasoningEffort,
+  resolveProviderReasoningBehavior,
+} from "./reasoning";
 import {
   resolveStructuredOutputProfile,
   type StructuredExecutionMode,
@@ -191,17 +197,38 @@ function toProviderSecret(item: {
   });
 }
 
+function resolvePersistedProviderReasoningEffort(input: {
+  provider: LLMProvider;
+  baseURL?: string | null;
+  model?: string | null;
+  legacyReasoningEffort?: string | null;
+  explicitReasoningEffort?: ReasoningEffort | null;
+}): ReasoningEffort | null {
+  if (isDeepSeekThinkingModeProvider(input.provider, input.baseURL ?? undefined, input.model ?? undefined)) {
+    return normalizeOptionalReasoningEffort(input.legacyReasoningEffort);
+  }
+  return input.explicitReasoningEffort ?? null;
+}
+
 export async function loadProviderApiKeys(): Promise<void> {
   try {
-    const [keys, protocols] = await Promise.all([
+    const [keys, protocols, explicitEfforts] = await Promise.all([
       secretStore.listProviders({ onlyActive: true }),
       listProviderRequestProtocols(),
+      listProviderExplicitReasoningEfforts(),
     ]);
     providerSecrets.clear();
     for (const item of keys) {
       providerSecrets.set(item.provider as LLMProvider, toProviderSecret({
         ...item,
         requestProtocol: protocols.get(item.provider) ?? null,
+        reasoningEffort: resolvePersistedProviderReasoningEffort({
+          provider: item.provider as LLMProvider,
+          baseURL: item.baseURL,
+          model: item.model,
+          legacyReasoningEffort: item.reasoningEffort,
+          explicitReasoningEffort: explicitEfforts.get(item.provider) ?? null,
+        }),
       }));
     }
   } catch (error) {
@@ -226,14 +253,25 @@ async function resolveProviderSecret(provider: LLMProvider): Promise<ProviderSec
     return cached;
   }
   try {
-    const [secret, requestProtocol] = await Promise.all([
+    const [secret, requestProtocol, explicitReasoningEffort] = await Promise.all([
       secretStore.getProvider(provider),
       getProviderRequestProtocol(provider),
+      getProviderExplicitReasoningEffort(provider),
     ]);
     if (!secret || !secret.isActive) {
       return undefined;
     }
-    const value = toProviderSecret({ ...secret, requestProtocol });
+    const value = toProviderSecret({
+      ...secret,
+      requestProtocol,
+      reasoningEffort: resolvePersistedProviderReasoningEffort({
+        provider,
+        baseURL: secret.baseURL,
+        model: secret.model,
+        legacyReasoningEffort: secret.reasoningEffort,
+        explicitReasoningEffort,
+      }),
+    });
     providerSecrets.set(provider, value);
     return value;
   } catch (error) {
@@ -372,16 +410,23 @@ export async function resolveLLMClientOptions(
       requestProtocol,
     })
     : null;
-  const requestedReasoningEnabled = options.reasoningEnabled ?? (demo ? false : (dbSecret?.reasoningEnabled ?? true));
+  const explicitEffortOverride = options.reasoningEffort !== undefined
+    ? normalizeOptionalReasoningEffort(options.reasoningEffort)
+    : routeReasoningEffort;
+  const requestedReasoningEnabled = options.reasoningEnabled
+    ?? (explicitEffortOverride != null ? true : (demo ? false : (dbSecret?.reasoningEnabled ?? true)));
   const requestedReasoningEffort: ReasoningEffort | null = options.reasoningEffort !== undefined
     ? normalizeOptionalReasoningEffort(options.reasoningEffort)
     : routeReasoningEffort ?? normalizeOptionalReasoningEffort(dbSecret?.reasoningEffort);
   const shouldForceDisableReasoning = Boolean(
     structuredProfile
-      && structuredProfile.requiresNonThinkingForStructured,
+      && structuredProfile.requiresNonThinkingForStructured
+      && explicitEffortOverride == null,
   );
   const modernStructuredThinking = executionMode === "structured" && !useLegacyStructuredThinking();
-  const defaultStructuredThinkingOff = modernStructuredThinking && options.reasoningEnabled == null;
+  const defaultStructuredThinkingOff = modernStructuredThinking
+    && options.reasoningEnabled == null
+    && explicitEffortOverride == null;
   const reasoningEnabled = !shouldForceDisableReasoning && !defaultStructuredThinkingOff && requestedReasoningEnabled;
   resolvedMaxTokens ??= automaticMaxTokens;
   const origin = options.budgetOrigin ?? {

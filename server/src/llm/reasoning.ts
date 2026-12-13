@@ -125,10 +125,12 @@ export function resolveProviderReasoningBehavior(input: {
   const explicitEffort = normalizeOptionalReasoningEffort(input.reasoningEffort);
   const protocol = input.requestProtocol ?? "openai_compatible";
   const isDeepSeek = profile.family === "deepseek" && toggle.supported;
-  // Preserve DeepSeek default ("high") when enabled; for generic OpenAI-compatible/Responses
-  // providers, only send effort when explicitly configured so incompatible relays do not 400.
-  const effectiveEffort: ReasoningEffort | null = explicitEffort
-    ?? (isDeepSeek && toggle.effort ? "high" : null);
+  // Preserve DeepSeek default ("high") and limit DeepSeek to its documented low/high/max tiers.
+  // For generic OpenAI-compatible/Responses providers, only send effort when explicitly configured.
+  const deepSeekEffort: ReasoningEffort | null = isDeepSeek && toggle.effort
+    ? (explicitEffort === "low" || explicitEffort === "max" ? explicitEffort : "high")
+    : null;
+  const effectiveEffort: ReasoningEffort | null = isDeepSeek ? deepSeekEffort : explicitEffort;
 
   if (protocol === "anthropic") {
     return {
@@ -141,14 +143,15 @@ export function resolveProviderReasoningBehavior(input: {
   }
 
   if (protocol === "openai_responses") {
-    const responsesEffort = input.minimizeRequiredThinking && !enabled
+    const minimized = Boolean(input.minimizeRequiredThinking && !enabled && profile.reasoningRequired);
+    const responsesEffort = minimized
       ? "low"
       : enabled
         ? effectiveEffort
         : null;
     const modelKwargs = responsesEffort ? { reasoning: { effort: responsesEffort } } : undefined;
     return {
-      reasoningEnabled: enabled || Boolean(input.minimizeRequiredThinking && responsesEffort),
+      reasoningEnabled: enabled || minimized,
       reasoningEffort: responsesEffort,
       modelKwargs,
       includeRawResponse: true,
@@ -161,8 +164,8 @@ export function resolveProviderReasoningBehavior(input: {
     : thinkingControlKwargs(toggle, enabled, effectiveEffort ?? "high");
   // When toggle does not own reasoning_effort (e.g., custom OpenAI-compatible relay or OpenAI),
   // forward explicit reasoning_effort only when the user explicitly selected a tier.
-  if (enabled && explicitEffort && (!modelKwargs || !("reasoning_effort" in modelKwargs)) && profile.family !== "ollama") {
-    modelKwargs = { ...(modelKwargs ?? {}), reasoning_effort: explicitEffort };
+  if (enabled && effectiveEffort && (!modelKwargs || !("reasoning_effort" in modelKwargs)) && profile.family !== "ollama") {
+    modelKwargs = { ...(modelKwargs ?? {}), reasoning_effort: effectiveEffort };
   }
   const geminiStructuredThinking = input.minimizeRequiredThinking && profile.family === "gemini"
     && new URL(input.baseURL).hostname === "generativelanguage.googleapis.com";

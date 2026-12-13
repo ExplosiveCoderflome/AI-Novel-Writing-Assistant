@@ -55,8 +55,11 @@ import {
   saveProviderImageModel,
 } from "../services/settings/ProviderImageSettingsService";
 import {
+  getProviderExplicitReasoningEffort,
   getProviderRequestProtocol,
+  listProviderExplicitReasoningEfforts,
   listProviderRequestProtocols,
+  saveProviderExplicitReasoningEffort,
   saveProviderRequestProtocol,
 } from "../services/settings/ProviderProtocolSettingsService";
 import { getRagEmbeddingModelOptions } from "../services/settings/RagEmbeddingModelService";
@@ -273,6 +276,7 @@ function buildBuiltInProviderStatus(
   } | undefined,
   imageModel: string | undefined,
   savedRequestProtocol: ProviderRequestProtocol | undefined,
+  explicitReasoningEffort: ReasoningEffort | undefined,
 ): BuiltInProviderStatus {
   const savedKey = normalizeOptionalText(item?.key);
   const envKey = getProviderEnvApiKey(provider);
@@ -295,7 +299,7 @@ function buildBuiltInProviderStatus(
   const reasoningEffort = supportsReasoningEffort
     ? (isDeepSeekThinkingModeProvider(provider, currentBaseURL, currentModel)
       ? normalizeReasoningEffort(item?.reasoningEffort)
-      : normalizeOptionalReasoningEffort(item?.reasoningEffort))
+      : (explicitReasoningEffort ?? null))
     : null;
 
   return {
@@ -340,7 +344,7 @@ function buildCustomProviderStatus(item: {
   availableModels?: string | null;
   concurrencyLimit?: number | null;
   requestIntervalMs?: number | null;
-}, imageModel: string | undefined, savedRequestProtocol: ProviderRequestProtocol | undefined): CustomProviderStatus {
+}, imageModel: string | undefined, savedRequestProtocol: ProviderRequestProtocol | undefined, explicitReasoningEffort: ReasoningEffort | undefined): CustomProviderStatus {
   const currentModel = normalizeOptionalText(item.model) ?? "";
   const currentBaseURL = normalizeOptionalText(item.baseURL) ?? "";
   const currentAuthMode = normalizeProviderAuthMode(item.authMode);
@@ -355,7 +359,7 @@ function buildCustomProviderStatus(item: {
   const reasoningEffort = supportsReasoningEffort
     ? (isDeepSeekThinkingModeProvider(item.provider, currentBaseURL, currentModel)
       ? normalizeReasoningEffort(item.reasoningEffort)
-      : normalizeOptionalReasoningEffort(item.reasoningEffort))
+      : (explicitReasoningEffort ?? null))
     : null;
   return {
     provider: item.provider,
@@ -491,7 +495,17 @@ router.put(
             ?? (isBuiltInProvider(body.embeddingProvider) ? PROVIDERS[body.embeddingProvider].baseURL : null),
           isActive: true,
         });
-        const existingProtocol = await getProviderRequestProtocol(body.embeddingProvider);
+        const [existingProtocol, existingExplicitEffort] = await Promise.all([
+          getProviderRequestProtocol(body.embeddingProvider),
+          getProviderExplicitReasoningEffort(body.embeddingProvider),
+        ]);
+        const cachedRagEffort = isDeepSeekThinkingModeProvider(
+          body.embeddingProvider,
+          record.baseURL ?? undefined,
+          record.model ?? undefined,
+        )
+          ? normalizeOptionalReasoningEffort(record.reasoningEffort)
+          : existingExplicitEffort;
         setProviderSecretCache(body.embeddingProvider, record.isActive ? {
           displayName: record.displayName ?? undefined,
           key: record.key ?? undefined,
@@ -499,7 +513,7 @@ router.put(
           baseURL: record.baseURL ?? undefined,
           requestProtocol: existingProtocol,
           reasoningEnabled: record.reasoningEnabled ?? true,
-          reasoningEffort: normalizeOptionalReasoningEffort(record.reasoningEffort),
+          reasoningEffort: cachedRagEffort,
           concurrencyLimit: record.concurrencyLimit ?? 0,
           requestIntervalMs: record.requestIntervalMs ?? 0,
         } : null);
@@ -603,9 +617,10 @@ router.get("/api-keys", async (_req, res, next) => {
       ...SUPPORTED_PROVIDERS,
       ...keys.map((item) => item.provider),
     ]));
-    const [imageModelMap, requestProtocolMap] = await Promise.all([
+    const [imageModelMap, requestProtocolMap, explicitEffortMap] = await Promise.all([
       getProviderImageModelMap(allProviders),
       listProviderRequestProtocols(),
+      listProviderExplicitReasoningEfforts(),
     ]);
     const builtInProviders = SUPPORTED_PROVIDERS.map((provider) =>
       buildBuiltInProviderStatus(
@@ -613,6 +628,7 @@ router.get("/api-keys", async (_req, res, next) => {
         keyMap.get(provider),
         imageModelMap.get(provider),
         requestProtocolMap.get(provider),
+        explicitEffortMap.get(provider),
       ),
     );
     const customProviders = keys
@@ -621,6 +637,7 @@ router.get("/api-keys", async (_req, res, next) => {
         item,
         imageModelMap.get(item.provider),
         requestProtocolMap.get(item.provider),
+        explicitEffortMap.get(item.provider),
       ));
     const data = [...builtInProviders, ...customProviders];
     res.status(200).json({
@@ -680,10 +697,23 @@ router.put(
         ? normalizeOptionalText(body.displayName) ?? normalizeOptionalText(existingRecord?.displayName) ?? provider
         : undefined;
       const nextReasoningEnabled = body.reasoningEnabled ?? existingRecord?.reasoningEnabled ?? false;
-      const nextReasoningEffort = body.reasoningEffort !== undefined
+      const [existingRequestProtocol, existingExplicitEffort] = await Promise.all([
+        getProviderRequestProtocol(provider),
+        getProviderExplicitReasoningEffort(provider),
+      ]);
+      const isDeepSeekProvider = isDeepSeekThinkingModeProvider(
+        provider,
+        nextBaseURL ?? getProviderEnvBaseUrl(provider) ?? (isBuiltInProvider(provider) ? PROVIDERS[provider].baseURL : undefined),
+        nextModel ?? getProviderEnvModel(provider) ?? (isBuiltInProvider(provider) ? PROVIDERS[provider].defaultModel : undefined),
+      );
+      const nextExplicitEffort = body.reasoningEffort !== undefined
         ? body.reasoningEffort
-        : normalizeOptionalReasoningEffort(existingRecord?.reasoningEffort);
-      const existingRequestProtocol = await getProviderRequestProtocol(provider);
+        : existingExplicitEffort;
+      const nextReasoningEffort = isDeepSeekProvider
+        ? (body.reasoningEffort !== undefined
+          ? (body.reasoningEffort === "low" || body.reasoningEffort === "max" ? body.reasoningEffort : "high")
+          : normalizeOptionalReasoningEffort(existingRecord?.reasoningEffort))
+        : nextExplicitEffort;
       const defaultRequestProtocol: ProviderRequestProtocol = provider === "anthropic" ? "anthropic" : "openai_compatible";
       const nextRequestProtocol = body.requestProtocol ?? existingRequestProtocol ?? defaultRequestProtocol;
       const nextHiddenModels = body.hiddenModels ?? parseHiddenModels(existingRecord?.hiddenModels);
@@ -758,6 +788,9 @@ router.put(
       if (body.requestProtocol !== undefined) {
         await saveProviderRequestProtocol(provider, body.requestProtocol);
       }
+      if (!isDeepSeekProvider && body.reasoningEffort !== undefined) {
+        await saveProviderExplicitReasoningEffort(provider, body.reasoningEffort);
+      }
 
       const currentImageModel = body.imageModel !== undefined
         ? await saveProviderImageModel(provider, body.imageModel)
@@ -767,6 +800,10 @@ router.put(
         currentImageModel ?? "",
       ].filter(Boolean)));
 
+      const cachedReasoningEffort = isDeepSeekProvider
+        ? normalizeOptionalReasoningEffort(data.reasoningEffort)
+        : nextExplicitEffort;
+
       setProviderSecretCache(provider, data.isActive ? {
         displayName: data.displayName ?? undefined,
         key: data.key ?? undefined,
@@ -775,7 +812,7 @@ router.put(
         authMode: normalizeProviderAuthMode(data.authMode),
         requestProtocol: nextRequestProtocol,
         reasoningEnabled: data.reasoningEnabled ?? true,
-        reasoningEffort: normalizeOptionalReasoningEffort(data.reasoningEffort),
+        reasoningEffort: cachedReasoningEffort,
         concurrencyLimit: data.concurrencyLimit ?? 0,
         requestIntervalMs: data.requestIntervalMs ?? 0,
       } : null);
@@ -825,7 +862,7 @@ router.put(
       const responseReasoningEffort = supportsReasoningEffort
         ? (isDeepSeekThinkingModeProvider(provider, data.baseURL ?? undefined, data.model ?? undefined)
           ? normalizeReasoningEffort(data.reasoningEffort)
-          : normalizeOptionalReasoningEffort(data.reasoningEffort))
+          : nextExplicitEffort)
         : null;
 
       res.status(200).json({

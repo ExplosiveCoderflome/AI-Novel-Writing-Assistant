@@ -234,7 +234,7 @@ export default function ProviderStatusCard(props: {
                 className="h-9 shrink-0 rounded-md border border-input bg-background px-3 text-sm"
                 aria-label={uiI18n.t("reasoningEffort", {ns: "settingsPages"})}
                 disabled={item.isReasoningUpdating}
-                value={provider.reasoningEnabled ? (provider.reasoningEffort ?? "default") : "off"}
+                value={provider.reasoningEnabled ? (provider.reasoningEffort ?? (provider.provider === "deepseek" ? "high" : "default")) : "off"}
                 onChange={(event) => {
                   const value = event.target.value;
                   if (value === "off") {
@@ -248,10 +248,14 @@ export default function ProviderStatusCard(props: {
                   onSetReasoning(provider.provider, true, value as ReasoningEffort);
                 }}
               >
-                <option value="default">{t("reasoningEffortDefault")}</option>
+                {provider.provider !== "deepseek" ? (
+                  <option value="default">{t("reasoningEffortDefault")}</option>
+                ) : null}
                 <option value="off">{t("modelManagement.off")}</option>
                 <option value="low">{uiI18n.t("low", {ns: "settingsPages"})}</option>
-                <option value="medium">{uiI18n.t("medium", {ns: "settingsPages"})}</option>
+                {provider.provider !== "deepseek" ? (
+                  <option value="medium">{uiI18n.t("medium", {ns: "settingsPages"})}</option>
+                ) : null}
                 <option value="high">{uiI18n.t("high", {ns: "settingsPages"})}</option>
                 <option value="max">{uiI18n.t("maximum", {ns: "settingsPages"})}</option>
               </select>

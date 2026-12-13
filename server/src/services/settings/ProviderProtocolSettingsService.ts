@@ -8,6 +8,7 @@ import {
 import { prisma } from "../../db/prisma";
 
 const PROVIDER_PROTOCOL_PREFIX = "provider.requestProtocol.";
+const PROVIDER_REASONING_EFFORT_PREFIX = "provider.reasoningEffort.";
 const ROUTE_REASONING_EFFORT_PREFIX = "modelRoute.reasoningEffort.";
 
 function isMissingTableError(error: unknown): boolean {
@@ -93,6 +94,76 @@ export async function saveProviderRequestProtocol(
 
 export async function deleteProviderRequestProtocol(provider: LLMProvider): Promise<void> {
   const key = `${PROVIDER_PROTOCOL_PREFIX}${provider}`;
+  try {
+    await prisma.appSetting.deleteMany({ where: { key } });
+  } catch (error) {
+    if (!isMissingTableError(error)) {
+      throw error;
+    }
+  }
+}
+
+export async function getProviderExplicitReasoningEffort(provider: LLMProvider): Promise<ReasoningEffort | null> {
+  const key = `${PROVIDER_REASONING_EFFORT_PREFIX}${provider}`;
+  try {
+    const row = await prisma.appSetting.findUnique({ where: { key }, select: { value: true } });
+    return normalizeOptionalReasoningEffortSetting(row?.value);
+  } catch (error) {
+    if (isMissingTableError(error)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function listProviderExplicitReasoningEfforts(): Promise<Map<string, ReasoningEffort>> {
+  const map = new Map<string, ReasoningEffort>();
+  try {
+    const rows = await prisma.appSetting.findMany({
+      where: { key: { startsWith: PROVIDER_REASONING_EFFORT_PREFIX } },
+      select: { key: true, value: true },
+    });
+    for (const row of rows) {
+      const provider = row.key.slice(PROVIDER_REASONING_EFFORT_PREFIX.length).trim();
+      const effort = normalizeOptionalReasoningEffortSetting(row.value);
+      if (provider && effort) {
+        map.set(provider, effort);
+      }
+    }
+  } catch (error) {
+    if (!isMissingTableError(error)) {
+      throw error;
+    }
+  }
+  return map;
+}
+
+export async function saveProviderExplicitReasoningEffort(
+  provider: LLMProvider,
+  reasoningEffort: ReasoningEffort | null | undefined,
+): Promise<ReasoningEffort | null> {
+  const normalized = normalizeOptionalReasoningEffortSetting(reasoningEffort);
+  const key = `${PROVIDER_REASONING_EFFORT_PREFIX}${provider}`;
+  try {
+    if (!normalized) {
+      await prisma.appSetting.deleteMany({ where: { key } });
+    } else {
+      await prisma.appSetting.upsert({
+        where: { key },
+        create: { key, value: normalized },
+        update: { value: normalized },
+      });
+    }
+  } catch (error) {
+    if (!isMissingTableError(error)) {
+      throw error;
+    }
+  }
+  return normalized;
+}
+
+export async function deleteProviderExplicitReasoningEffort(provider: LLMProvider): Promise<void> {
+  const key = `${PROVIDER_REASONING_EFFORT_PREFIX}${provider}`;
   try {
     await prisma.appSetting.deleteMany({ where: { key } });
   } catch (error) {

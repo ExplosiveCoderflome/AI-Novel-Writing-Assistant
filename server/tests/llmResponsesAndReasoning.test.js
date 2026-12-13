@@ -22,9 +22,13 @@ const {
   getProviderRequestProtocol,
   saveProviderRequestProtocol,
   deleteProviderRequestProtocol,
+  getProviderExplicitReasoningEffort,
+  saveProviderExplicitReasoningEffort,
+  deleteProviderExplicitReasoningEffort,
   getModelRouteReasoningEffort,
   saveModelRouteReasoningEffort,
 } = require("../dist/services/settings/ProviderProtocolSettingsService.js");
+const { secretStore } = require("../dist/services/settings/secretStore");
 const { normalizeRequestProtocol } = require("../dist/llm/modelRouter.js");
 
 test("supportsProviderReasoningEffort allows OpenAI-compatible and Responses providers while excluding Anthropic and Ollama", () => {
@@ -60,7 +64,7 @@ test("resolveProviderReasoningBehavior maps effort by protocol and omits effort 
   assert.deepEqual(responsesMedium.modelKwargs, { reasoning: { effort: "medium" } });
   assert.equal("reasoning_effort" in (responsesMedium.modelKwargs ?? {}), false);
 
-  const responsesMinimal = resolveProviderReasoningBehavior({
+  const responsesOff = resolveProviderReasoningBehavior({
     provider: "custom_relay",
     baseURL: "https://relay.example.com/v1",
     model: "gpt-5",
@@ -68,7 +72,9 @@ test("resolveProviderReasoningBehavior maps effort by protocol and omits effort 
     reasoningEnabled: false,
     minimizeRequiredThinking: true,
   });
-  assert.deepEqual(responsesMinimal.modelKwargs, { reasoning: { effort: "low" } });
+  assert.equal(responsesOff.reasoningEnabled, false);
+  assert.equal(responsesOff.reasoningEffort, null);
+  assert.equal(responsesOff.modelKwargs, undefined);
 
   const chatDefault = resolveProviderReasoningBehavior({
     provider: "custom_relay",
@@ -101,6 +107,20 @@ test("resolveProviderReasoningBehavior maps effort by protocol and omits effort 
   });
   assert.equal(deepseekDefault.reasoningEffort, "high");
   assert.deepEqual(deepseekDefault.modelKwargs, {
+    thinking: { type: "enabled" },
+    reasoning_effort: "high",
+  });
+
+  const deepseekMediumCoerced = resolveProviderReasoningBehavior({
+    provider: "deepseek",
+    baseURL: "https://api.deepseek.com/v1",
+    model: "deepseek-flash",
+    requestProtocol: "openai_compatible",
+    reasoningEnabled: true,
+    reasoningEffort: "medium",
+  });
+  assert.equal(deepseekMediumCoerced.reasoningEffort, "high");
+  assert.deepEqual(deepseekMediumCoerced.modelKwargs, {
     thinking: { type: "enabled" },
     reasoning_effort: "high",
   });
@@ -277,4 +297,102 @@ test("ProviderProtocolSettingsService and /llm/model-routes persist openai_respo
   const plannerRoute = payload.data.routes.find((item) => item.taskType === "planner");
   assert.equal(plannerRoute.requestProtocol, "openai_responses");
   assert.equal(plannerRoute.reasoningEffort, "medium");
+});
+
+test("structured planner route honors explicit reasoningEffort on both Chat Completions and Responses API", async (t) => {
+  const originalFindUnique = prisma.modelRouteConfig.findUnique;
+  const originalGetProvider = secretStore.getProvider;
+  const providerId = "custom_structured_effort_test";
+  let activeProtocol = "openai_compatible";
+  prisma.modelRouteConfig.findUnique = async ({ where }) => {
+    if (where?.taskType !== "planner") return null;
+    return {
+      taskType: "planner",
+      provider: providerId,
+      model: "gpt-5",
+      temperature: 0.4,
+      maxTokens: 4096,
+      requestProtocol: activeProtocol,
+      structuredResponseFormat: "json_schema",
+    };
+  };
+  secretStore.getProvider = async (provider) => (provider === providerId ? {
+    provider: providerId,
+    displayName: "Test Relay",
+    key: "sk-test",
+    model: "gpt-5",
+    baseURL: "https://relay.example.com/v1",
+    authMode: "bearer",
+    isActive: true,
+    reasoningEnabled: false,
+    reasoningEffort: "high",
+  } : null);
+  t.after(async () => {
+    prisma.modelRouteConfig.findUnique = originalFindUnique;
+    secretStore.getProvider = originalGetProvider;
+    factory.setProviderSecretCache(providerId, null);
+    await saveModelRouteReasoningEffort("planner", null);
+    await deleteProviderExplicitReasoningEffort(providerId);
+  });
+
+  // 1. With planner route reasoningEffort = "high", structured calls enable thinking and forward effort.
+  await saveModelRouteReasoningEffort("planner", "high");
+  const chatResolved = await factory.resolveLLMClientOptions(providerId, {
+    taskType: "planner",
+    executionMode: "structured",
+  });
+  assert.equal(chatResolved.reasoningEnabled, true);
+  assert.equal(chatResolved.reasoningEffort, "high");
+  assert.equal(chatResolved.modelKwargs.reasoning_effort, "high");
+
+  activeProtocol = "openai_responses";
+  const responsesResolved = await factory.resolveLLMClientOptions(providerId, {
+    taskType: "planner",
+    executionMode: "structured",
+  });
+  assert.equal(responsesResolved.requestProtocol, "openai_responses");
+  assert.equal(responsesResolved.reasoningEnabled, true);
+  assert.equal(responsesResolved.reasoningEffort, "high");
+  assert.deepEqual(responsesResolved.modelKwargs.reasoning, { effort: "high" });
+  assert.equal("reasoning_effort" in responsesResolved.modelKwargs, false);
+
+  // 2. Without route reasoningEffort, structured calls default reasoning off and do NOT send reasoning params.
+  await saveModelRouteReasoningEffort("planner", null);
+  const unsetResponses = await factory.resolveLLMClientOptions(providerId, {
+    taskType: "planner",
+    executionMode: "structured",
+  });
+  assert.equal(unsetResponses.reasoningEnabled, false);
+  assert.equal(unsetResponses.reasoningEffort, null);
+  assert.equal(unsetResponses.modelKwargs, undefined);
+
+  // 3. Legacy APIKey.reasoningEffort = "high" on a non-DeepSeek provider is NOT forwarded until explicitly saved.
+  factory.setProviderSecretCache(providerId, null);
+  secretStore.getProvider = async (provider) => (provider === providerId ? {
+    provider: providerId,
+    displayName: "Legacy Relay",
+    key: "sk-test",
+    model: "gpt-5",
+    baseURL: "https://relay.example.com/v1",
+    authMode: "bearer",
+    isActive: true,
+    reasoningEnabled: true,
+    reasoningEffort: "high",
+  } : null);
+  const legacyPlain = await factory.resolveLLMClientOptions(providerId, {
+    executionMode: "plain",
+    requestProtocol: "openai_compatible",
+  });
+  assert.equal(legacyPlain.reasoningEffort, null);
+  assert.equal(legacyPlain.modelKwargs, undefined);
+
+  await saveProviderExplicitReasoningEffort(providerId, "medium");
+  assert.equal(await getProviderExplicitReasoningEffort(providerId), "medium");
+  factory.setProviderSecretCache(providerId, null);
+  const explicitPlain = await factory.resolveLLMClientOptions(providerId, {
+    executionMode: "plain",
+    requestProtocol: "openai_compatible",
+  });
+  assert.equal(explicitPlain.reasoningEffort, "medium");
+  assert.equal(explicitPlain.modelKwargs.reasoning_effort, "medium");
 });

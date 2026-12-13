@@ -60,6 +60,7 @@ export default function ModelRouteFields({
             onPatch({
               provider: value,
               model: nextModel || draft.model,
+              ...(value === "deepseek" && draft.reasoningEffort === "medium" ? { reasoningEffort: "high" } : {}),
             });
           }}
         >
@@ -192,7 +193,9 @@ export default function ModelRouteFields({
             <SelectContent>
               <SelectItem value="follow_provider">{uiI18n.t("followProviderDefault", {ns: "settingsPages"})}</SelectItem>
               <SelectItem value="low">{uiI18n.t("low", {ns: "settingsPages"})}</SelectItem>
-              <SelectItem value="medium">{uiI18n.t("medium", {ns: "settingsPages"})}</SelectItem>
+              {draft.provider !== "deepseek" ? (
+                <SelectItem value="medium">{uiI18n.t("medium", {ns: "settingsPages"})}</SelectItem>
+              ) : null}
               <SelectItem value="high">{uiI18n.t("high", {ns: "settingsPages"})}</SelectItem>
               <SelectItem value="max">{uiI18n.t("maximum", {ns: "settingsPages"})}</SelectItem>
             </SelectContent>
