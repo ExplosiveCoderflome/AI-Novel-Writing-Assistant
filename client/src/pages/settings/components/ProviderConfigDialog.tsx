@@ -2,7 +2,7 @@ import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextV
 import type { Dispatch, SetStateAction } from "react";
 import { Bot, Image, KeyRound, Link2, SlidersHorizontal } from "lucide-react";
 import type { APIKeyStatus } from "@/api/settings";
-import type { ProviderAuthMode } from "@ai-novel/shared/types/llm";
+import type { ProviderAuthMode, ProviderRequestProtocol } from "@ai-novel/shared/types/llm";
 import SearchableSelect from "@/components/common/SearchableSelect";
 import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
@@ -16,6 +16,7 @@ export interface ProviderFormState {
   imageModel: string;
   baseURL: string;
   authMode: ProviderAuthMode;
+  requestProtocol: ProviderRequestProtocol;
   concurrencyLimit: string;
   requestIntervalMs: string;
 }
@@ -72,6 +73,8 @@ export default function ProviderConfigDialog({
   const canSelectListedModels = selectableModels.length > 0;
   const imageModelOptions = editingConfig?.imageModels ?? [];
   const canSelectImageModels = imageModelOptions.length > 0;
+  const supportsProtocolSelection = isCustomDialog
+    || (editingConfig?.provider !== "anthropic" && editingConfig?.provider !== "ollama");
   const modelGuidance = editingConfig?.provider === "deepseek"
     ? t("completion.deepseekTip")
     : isCreatingCustomProvider
@@ -185,6 +188,25 @@ export default function ProviderConfigDialog({
                 : uiI18n.t("leaveBlankToUseTheDefaultUrlACommon", {ns: "settingsPages"})}
             </div>
           </div>
+
+          {supportsProtocolSelection ? (
+            <div className="space-y-1">
+              <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("requestProtocol", {ns: "settingsPages"})}</div>
+              <SearchableSelect
+                value={form.requestProtocol}
+                onValueChange={(value) => setForm((prev) => ({
+                  ...prev,
+                  requestProtocol: value as ProviderRequestProtocol,
+                }))}
+                options={[
+                  { value: "openai_compatible", label: t("requestProtocolOpenaiCompatibleOption") },
+                  { value: "openai_responses", label: t("requestProtocolOpenaiResponsesOption") },
+                ]}
+                placeholder={uiI18n.t("requestProtocol", {ns: "settingsPages"})}
+              />
+              <div className="text-xs text-muted-foreground">{t("requestProtocolHelp")}</div>
+            </div>
+          ) : null}
 
           {isCreatingCustomProvider ? (
             <div className="space-y-2">

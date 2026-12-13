@@ -7,6 +7,7 @@ import type { NarrativeForm } from "./creationStudio.js";
 import type { WritingPlatform } from "./writingPlatform.js";
 import type { DirectorRiskHistoryItem } from "./directorRisk.js";
 import type { ChapterQualityDebtDetails } from "./chapterQualityLoop.js";
+import type { ReasoningEffort } from "./llm.js";
 export type {
   BaseCharacter,
   Character,
@@ -1198,11 +1199,13 @@ export interface ModelRouteConfig {
   maxTokens?: number | null;
   requestProtocol?: ModelRouteRequestProtocol;
   structuredResponseFormat?: ModelRouteStructuredResponseFormat;
+  reasoningEffort?: ReasoningEffort | null;
 }
 
 export const MODEL_ROUTE_REQUEST_PROTOCOLS = [
   "auto",
   "openai_compatible",
+  "openai_responses",
   "anthropic",
 ] as const;
 

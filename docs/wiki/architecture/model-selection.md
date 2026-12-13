@@ -33,7 +33,11 @@
 - DeepSeek 的新配置推荐值是 `deepseek-flash`。旧名 `deepseek-v4-flash` / `deepseek-v4-pro` 仍按同一套思考开关和结构化能力处理，这个推荐只影响未保存模型时的配置引导与内置候选顺序，不覆盖已有厂商配置、顶部当前选择或任务级路由。
 - 隐藏模型属于候选目录维护：设置页、模型刷新和新选择入口不再展示隐藏项，但不会删除厂商资源，也不会改写历史任务或路由。
 - 当前使用模型不能隐藏。已有模型路由引用隐藏项时，该路由仍应显示并继续运行，直到用户主动切换。
-- 厂商级思考深度是普通请求的默认值。DeepSeek V4 使用低、高、最大三档，空值按高处理；关闭时不得继续发送深度参数。
+- 厂商级思考深度是普通请求的默认值。DeepSeek 思考模型（`deepseek-flash`、`deepseek-pro` 及旧的 V4 名称）空值仍按 `high` 处理；其余 OpenAI 兼容与 Responses 厂商支持「默认不传（`null`）、关闭、低、中、高、最大」，默认不传参数以避免未支持的中转接口返回 HTTP 400。关闭思考时不得继续发送深度参数。
+- 任务级模型路由支持独立覆盖 `reasoningEffort`（跟随厂商默认 / 低 / 中 / 高 / 最大），保存在 `AppSetting` 的 `modelRoute.reasoningEffort.<taskType>`。最终生效优先级为：单次调用显式参数 > 任务路由覆盖 > 厂商默认配置 > 空（不传）。
+- OpenAI 兼容与自定义厂商支持在厂商级和模型路由级选择 `openai_responses`（`/v1/responses`）请求协议，厂商级默认协议保存在 `AppSetting` 的 `provider.requestProtocol.<provider>`，模型路由选 `auto` 时继承厂商默认。API 地址保持 `/v1` 结尾，底层复用 `@langchain/openai` 的 `ChatOpenAI({ useResponsesApi: true })`，结构化输出由 LangChain 映射为 `text.format`。
+- 思考强度必须按实际请求协议映射：`openai_responses` 发送 `reasoning: { effort }`，禁止向 `/v1/responses` 发送 `reasoning_effort`；`openai_compatible` 在显式配置强度时发送 `reasoning_effort`。
+- 连通性测试必须复用当前表单或配置选中的请求协议与思考强度。显式选择 `openai_responses` 时不得静默回退到 Chat Completions 或 Anthropic；遇到 404 或思考参数 400 时给出面向用户的切换与排查提示。
 - 结构化任务的输出稳定性高于厂商级思考偏好。能力档案要求关闭思考时，运行时必须覆盖用户默认值，避免推理内容破坏结构化结果。
 - 顶部保存的 temperature 是用户偏好，不是绕过模型参数约束的最终请求值。正式调用必须先经过模型能力兼容层；例如 Kimi K3 的 temperature 固定为 `1.0`，即使经由自定义中转厂商调用、当前选择仍保存其他值，请求也必须按模型身份收敛到允许值。
 
@@ -95,6 +99,7 @@ Anthropic Messages 必须提供 `max_tokens`。连接与兼容性探针继续使
 ## 相关模块
 
 - `server/src/services/settings/LLMSelectionSettingsService.ts`
+- `server/src/services/settings/ProviderProtocolSettingsService.ts`
 - `server/src/services/settings/modelProxy/`
 - `server/src/services/settings/worldGeneration/timeoutSettings.ts`
 - `server/src/routes/settings/llmSelectionRoutes.ts`

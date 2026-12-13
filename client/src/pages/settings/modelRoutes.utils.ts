@@ -3,6 +3,7 @@ import type {
   ModelRouteConnectivityStatus,
   ModelRoutesResponse,
 } from "@/api/settings";
+import type { ReasoningEffort } from "@ai-novel/shared/types/llm";
 import type {
   ModelRouteRequestProtocol,
   ModelRouteStructuredResponseFormat,
@@ -16,6 +17,7 @@ export interface RouteDraft {
   maxTokens: string;
   requestProtocol: ModelRouteRequestProtocol;
   structuredResponseFormat: ModelRouteStructuredResponseFormat;
+  reasoningEffort: ReasoningEffort | "";
 }
 
 export interface StructuredFallbackDraft extends RouteDraft {
@@ -34,6 +36,7 @@ export interface RouteSavePayload {
   maxTokens?: number | null;
   requestProtocol: ModelRouteRequestProtocol;
   structuredResponseFormat: ModelRouteStructuredResponseFormat;
+  reasoningEffort?: ReasoningEffort | null;
 }
 
 export function getProviderConfig(providerConfigs: APIKeyStatus[], provider: string) {
@@ -94,6 +97,7 @@ export function buildRouteSavePayload(taskType: ModelRouteTaskType, draft: Route
     maxTokens: parseMaxTokens(draft.maxTokens),
     requestProtocol: draft.requestProtocol,
     structuredResponseFormat: draft.structuredResponseFormat,
+    reasoningEffort: draft.reasoningEffort || null,
   };
 }
 
@@ -106,7 +110,8 @@ export function isSameRouteDraft(draft: RouteDraft, route: SavedModelRoute | und
     && parseTemperature(draft.temperature, 0.7) === route.temperature
     && parseMaxTokens(draft.maxTokens) === route.maxTokens
     && draft.requestProtocol === route.requestProtocol
-    && draft.structuredResponseFormat === route.structuredResponseFormat;
+    && draft.structuredResponseFormat === route.structuredResponseFormat
+    && (draft.reasoningEffort || null) === (route.reasoningEffort ?? null);
 }
 
 export function resolveConnectivityState(

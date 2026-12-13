@@ -29,7 +29,7 @@ export default function ProviderSettingsSection(props: {
   onTest: (provider: APIKeyStatus) => void;
   onRefreshModels: (provider: LLMProvider) => void;
   onRefreshBalance: (provider: LLMProvider) => void;
-  onSetReasoning: (provider: LLMProvider, reasoningEnabled: boolean, reasoningEffort?: ReasoningEffort) => void;
+  onSetReasoning: (provider: LLMProvider, reasoningEnabled: boolean, reasoningEffort?: ReasoningEffort | null) => void;
   onSetHiddenModels: (provider: LLMProvider, hiddenModels: string[], message: UiMessage) => void;
   removingProvider?: string;
 }) {

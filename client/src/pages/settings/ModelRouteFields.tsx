@@ -1,7 +1,7 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber } from "@/i18n";
 import type { APIKeyStatus } from "@/api/settings";
-import {DEFAULT_MODEL_OUTPUT_TOKENS} from "@ai-novel/shared/types/llm";
+import { DEFAULT_MODEL_OUTPUT_TOKENS, type ReasoningEffort } from "@ai-novel/shared/types/llm";
 import SearchableSelect from "@/components/common/SearchableSelect";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -45,9 +45,12 @@ export default function ModelRouteFields({
 }: ModelRouteFieldsProps) {
   useUiTranslation("settingsPages");
   const modelOptions = getModelOptions(providerConfigs, draft.provider, draft.model);
+  const supportsRouteReasoningEffort = draft.requestProtocol !== "anthropic"
+    && draft.provider !== "anthropic"
+    && draft.provider !== "ollama";
 
   return (
-    <div className={`grid gap-3 ${showProtocolFields ? "md:grid-cols-6" : "md:grid-cols-4"}`}>
+    <div className={`grid gap-3 ${showProtocolFields ? "md:grid-cols-4 xl:grid-cols-7" : "md:grid-cols-4"}`}>
       <div className="space-y-1">
         <div className="text-xs text-muted-foreground">{uiI18n.t("provider", {ns: "settingsPages"})}</div>
         <Select
@@ -129,7 +132,10 @@ export default function ModelRouteFields({
               onPatch({
                 requestProtocol: nextProtocol,
                 ...(nextProtocol === "anthropic"
-                  ? { structuredResponseFormat: "prompt_json" as ModelRouteStructuredResponseFormat }
+                  ? {
+                    structuredResponseFormat: "prompt_json" as ModelRouteStructuredResponseFormat,
+                    reasoningEffort: "",
+                  }
                   : {}),
               });
             }}
@@ -140,6 +146,7 @@ export default function ModelRouteFields({
             <SelectContent>
               <SelectItem value="auto">{uiI18n.t("automatic", {ns: "settingsPages"})}</SelectItem>
               <SelectItem value="openai_compatible">{uiI18n.t("openaiCompatible", {ns: "settingsPages"})}</SelectItem>
+              <SelectItem value="openai_responses">{uiI18n.t("openaiResponses", {ns: "settingsPages"})}</SelectItem>
               <SelectItem value="anthropic">Anthropic</SelectItem>
             </SelectContent>
           </Select>
@@ -164,6 +171,30 @@ export default function ModelRouteFields({
                   {format === "auto" ? uiI18n.t("automatic", {ns: "settingsPages"}) : format === "tool_calling" ? uiI18n.t("toolCalling", {ns: "settingsPages"}) : format}
                 </SelectItem>
               ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : null}
+
+      {showProtocolFields ? (
+        <div className="space-y-1">
+          <div className="text-xs text-muted-foreground">{uiI18n.t("reasoningEffort", {ns: "settingsPages"})}</div>
+          <Select
+            value={supportsRouteReasoningEffort ? (draft.reasoningEffort || "follow_provider") : "follow_provider"}
+            disabled={!supportsRouteReasoningEffort}
+            onValueChange={(value) => onPatch({
+              reasoningEffort: value === "follow_provider" ? "" : (value as ReasoningEffort),
+            })}
+          >
+            <SelectTrigger aria-label={uiI18n.t("reasoningEffort", {ns: "settingsPages"})}>
+              <SelectValue placeholder={uiI18n.t("followProviderDefault", {ns: "settingsPages"})} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="follow_provider">{uiI18n.t("followProviderDefault", {ns: "settingsPages"})}</SelectItem>
+              <SelectItem value="low">{uiI18n.t("low", {ns: "settingsPages"})}</SelectItem>
+              <SelectItem value="medium">{uiI18n.t("medium", {ns: "settingsPages"})}</SelectItem>
+              <SelectItem value="high">{uiI18n.t("high", {ns: "settingsPages"})}</SelectItem>
+              <SelectItem value="max">{uiI18n.t("maximum", {ns: "settingsPages"})}</SelectItem>
             </SelectContent>
           </Select>
         </div>

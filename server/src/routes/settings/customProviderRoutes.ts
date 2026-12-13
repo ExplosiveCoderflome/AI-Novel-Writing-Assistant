@@ -3,8 +3,10 @@ import type { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import {
   PROVIDER_AUTH_MODES,
+  PROVIDER_REQUEST_PROTOCOLS,
   REASONING_EFFORTS,
   type ProviderAuthMode,
+  type ProviderRequestProtocol,
   type ReasoningEffort,
 } from "@ai-novel/shared/types/llm";
 import { z } from "zod";
@@ -12,7 +14,12 @@ import { prisma } from "../../db/prisma";
 import { setProviderSecretCache } from "../../llm/factory";
 import { evictSharedLimiters } from "../../llm/requestLimiter";
 import { refreshProviderModels, serializeModelList } from "../../llm/modelCatalog";
-import { isDeepSeekThinkingModeProvider, normalizeReasoningEffort } from "../../llm/reasoning";
+import {
+  isDeepSeekThinkingModeProvider,
+  normalizeOptionalReasoningEffort,
+  normalizeReasoningEffort,
+  supportsProviderReasoningEffort,
+} from "../../llm/reasoning";
 import { llmProviderSchema } from "../../llm/providerSchema";
 import { isBuiltInProvider } from "../../llm/providers";
 import { AppError } from "../../middleware/errorHandler";
@@ -21,6 +28,10 @@ import {
   getImageModelOptions,
   saveProviderImageModel,
 } from "../../services/settings/ProviderImageSettingsService";
+import {
+  deleteProviderRequestProtocol,
+  saveProviderRequestProtocol,
+} from "../../services/settings/ProviderProtocolSettingsService";
 import { getLLMSelectionSettings } from "../../services/settings/LLMSelectionSettingsService";
 import { getRagEmbeddingSettings } from "../../services/settings/RagSettingsService";
 import { getRagRuntimeSettings } from "../../services/settings/RagRuntimeSettingsService";
@@ -40,9 +51,10 @@ const createCustomProviderSchema = z.object({
   imageModel: z.string().trim().optional(),
   baseURL: z.string().trim().url("API URL 格式不正确。"),
   authMode: z.enum(PROVIDER_AUTH_MODES).optional(),
+  requestProtocol: z.enum(PROVIDER_REQUEST_PROTOCOLS).optional(),
   isActive: z.boolean().optional(),
   reasoningEnabled: z.boolean().optional(),
-  reasoningEffort: z.enum(REASONING_EFFORTS).optional(),
+  reasoningEffort: z.union([z.enum(REASONING_EFFORTS), z.null()]).optional(),
   concurrencyLimit: z.coerce.number().int().min(0).max(MAX_PROVIDER_CONCURRENCY_LIMIT).optional(),
   requestIntervalMs: z.coerce.number().int().min(0).max(MAX_PROVIDER_REQUEST_INTERVAL_MS).optional(),
 });
@@ -184,6 +196,8 @@ export function registerCustomProviderRoutes(router: Router): void {
           messageKey = "settingsPages:modelManagement.createdWithoutModels";
         }
 
+        const requestProtocol: ProviderRequestProtocol = body.requestProtocol ?? "openai_compatible";
+        const initialReasoningEffort = normalizeOptionalReasoningEffort(body.reasoningEffort);
         const data = await secretStore.createProvider(provider, {
           displayName: body.name.trim(),
           key: apiKey ?? null,
@@ -192,20 +206,22 @@ export function registerCustomProviderRoutes(router: Router): void {
           authMode,
           isActive: body.isActive ?? true,
           reasoningEnabled: body.reasoningEnabled ?? false,
-          reasoningEffort: normalizeReasoningEffort(body.reasoningEffort),
+          reasoningEffort: initialReasoningEffort,
           hiddenModels: "[]",
           availableModels: serializeModelList(models),
           concurrencyLimit: body.concurrencyLimit ?? 0,
           requestIntervalMs: body.requestIntervalMs ?? 0,
         }) as APIKeyRecordLike;
+        await saveProviderRequestProtocol(provider, requestProtocol);
         setProviderSecretCache(provider, data.isActive ? {
           displayName: data.displayName ?? undefined,
           key: data.key ?? undefined,
           model: data.model ?? undefined,
           baseURL: data.baseURL ?? undefined,
           authMode: data.authMode as ProviderAuthMode,
+          requestProtocol,
           reasoningEnabled: data.reasoningEnabled ?? true,
-          reasoningEffort: normalizeReasoningEffort(data.reasoningEffort),
+          reasoningEffort: normalizeOptionalReasoningEffort(data.reasoningEffort),
           concurrencyLimit: data.concurrencyLimit ?? 0,
           requestIntervalMs: data.requestIntervalMs ?? 0,
         } : null);
@@ -213,13 +229,28 @@ export function registerCustomProviderRoutes(router: Router): void {
         // can turn reasoning off from the first use. The per-provider switch in
         // the compatibility section can turn this back off.
         await setAutoProbe(provider, true).catch(() => undefined);
-        void probeIfEnabled({ provider, model: data.model ?? undefined, baseURL: data.baseURL ?? undefined }).catch(() => undefined);
+        void probeIfEnabled({
+          provider,
+          model: data.model ?? undefined,
+          baseURL: data.baseURL ?? undefined,
+          requestProtocol,
+        }).catch(() => undefined);
         const imageModel = await saveProviderImageModel(provider, body.imageModel);
         const imageModels = Array.from(new Set([
           ...getImageModelOptions(provider),
           imageModel ?? "",
         ].filter(Boolean)));
-        const supportsReasoningEffort = isDeepSeekThinkingModeProvider(provider, data.baseURL ?? undefined, data.model ?? undefined);
+        const supportsReasoningEffort = supportsProviderReasoningEffort(
+          provider,
+          data.baseURL ?? undefined,
+          data.model ?? undefined,
+          requestProtocol,
+        );
+        const responseReasoningEffort = supportsReasoningEffort
+          ? (isDeepSeekThinkingModeProvider(provider, data.baseURL ?? undefined, data.model ?? undefined)
+            ? normalizeReasoningEffort(data.reasoningEffort)
+            : normalizeOptionalReasoningEffort(data.reasoningEffort))
+          : null;
         res.status(201).json({
           success: true,
           data: {
@@ -229,9 +260,10 @@ export function registerCustomProviderRoutes(router: Router): void {
             imageModel: imageModel ?? null,
             baseURL: data.baseURL,
             authMode: data.authMode as ProviderAuthMode,
+            requestProtocol,
             isActive: data.isActive,
             reasoningEnabled: data.reasoningEnabled ?? true,
-            reasoningEffort: supportsReasoningEffort ? normalizeReasoningEffort(data.reasoningEffort) : null,
+            reasoningEffort: responseReasoningEffort,
             supportsReasoningEffort,
             hiddenModels: [],
             concurrencyLimit: normalizeProviderLimit(data.concurrencyLimit),
@@ -249,6 +281,7 @@ export function registerCustomProviderRoutes(router: Router): void {
           imageModel: string | null;
           baseURL: string | null;
           authMode: ProviderAuthMode;
+          requestProtocol: ProviderRequestProtocol;
           isActive: boolean;
           reasoningEnabled: boolean;
           reasoningEffort: ReasoningEffort | null;
@@ -296,6 +329,7 @@ export function registerCustomProviderRoutes(router: Router): void {
         }
         await secretStore.deleteProvider(provider);
         await saveProviderImageModel(provider, null);
+        await deleteProviderRequestProtocol(provider);
         setProviderSecretCache(provider, null);
         evictSharedLimiters(provider);
         res.status(200).json({
