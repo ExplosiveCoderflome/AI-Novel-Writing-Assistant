@@ -14,10 +14,12 @@ import {directorChapterTokenLimitSchema} from "@ai-novel/shared/types/director/c
 import { AppError } from "../../middleware/errorHandler";
 import type { ChapterRouteWindowService } from "../../services/novel/planning/ChapterRouteWindowService";
 import type { NovelVolumeService } from "../../services/novel/volume/NovelVolumeService";
+import { formatDuplicateChapterOrders } from "../../services/novel/volume/routeWindow";
 import {directorVolumeChapterPlanFilter} from "./planning";
 
 export { DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE, DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE };
-export const MAX_AUTO_FILL_ROUTE_CHAPTERS = 30;
+export const AUTO_FILL_ROUTE_CHUNK_CHAPTERS = 30;
+export const MAX_AUTO_FILL_ROUTE_CHAPTERS = AUTO_FILL_ROUTE_CHUNK_CHAPTERS;
 
 export function requireLaunch(contract: RunContract) {
   const input = contract.launchInput;
@@ -225,6 +227,18 @@ function readStructuredFailureCode(error: unknown): string | null {
   return typeof code === "string" ? code : null;
 }
 
+function readDuplicateOrders(error: unknown): number[] {
+  if (typeof error !== "object" || error === null || !("details" in error)) {
+    return [];
+  }
+  const raw = (error as { details?: { duplicateOrders?: unknown } }).details?.duplicateOrders;
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return Array.from(new Set(raw.filter((item): item is number => Number.isSafeInteger(item) && item >= 1)))
+    .sort((left, right) => left - right);
+}
+
 export async function ensureExecutionWindowRoutes(
   context: StepContext,
   dependencies: {
@@ -233,56 +247,73 @@ export async function ensureExecutionWindowRoutes(
   },
 ) {
   let workspace = await dependencies.volumes.getVolumes(context.contract.novelId, { hydrateCanonical: false });
-  const initial = inspectExecutionWindow(context, workspace);
-  if (initial.status === "ready") {
-    return { workspace, targets: initial.targets, executionRange: initial.executionRange };
+  let inspection = inspectExecutionWindow(context, workspace);
+  if (inspection.status === "ready") {
+    return { workspace, targets: inspection.targets, executionRange: inspection.executionRange };
   }
-  if (initial.status === "duplicate") {
+  if (inspection.status === "duplicate") {
     return { workspace, ...executionWindow(context, workspace) };
   }
 
-  const { startOrder, endOrder } = initial.executionRange;
-  const ensureFrom = Math.min(startOrder, Math.max(1, initial.maxPlannedOrder + 1));
-  const needed = endOrder - ensureFrom + 1;
-  if (needed > MAX_AUTO_FILL_ROUTE_CHAPTERS) {
-    throw new AppError(
-      `授权范围缺少唯一的章节路线：${formatChapterOrderRanges(initial.missingOrders)}尚未生成章节路线，单次自动补齐跨度（${needed} 章）超过安全上限（${MAX_AUTO_FILL_ROUTE_CHAPTERS} 章）。请先前往本书「节奏 / 拆章」规划页分段补齐路线后再继续，或取消本次创作并缩小本次写作范围。`,
-      422,
-      {
-        code: DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
-        missingOrders: initial.missingOrders,
-        executionRange: initial.executionRange,
-      },
-    );
-  }
   const launch = requireLaunch(context.contract);
-  try {
-    await dependencies.routeService.ensureRouteWindow(context.contract.novelId, ensureFrom, {
-      ...modelOptions(context),
-      min: needed,
-      target: needed,
-      taskId: context.runId,
-      completionProfile: buildDirectorCompletionProfile(launch.estimatedChapterCount),
-    });
-  } catch (error) {
-    const code = readStructuredFailureCode(error);
-    if (code === DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE) {
-      const detail = error instanceof Error && error.message.trim()
-        ? error.message.trim()
-        : "小说存在重复章序，请前往本书「节奏 / 拆章」规划页清理重复章序后再继续。";
-      const message = detail.startsWith("授权范围缺少唯一的章节路线：")
-        ? detail
-        : `授权范围缺少唯一的章节路线：${detail}`;
-      throw new AppError(message, 422, {
-        code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
-        executionRange: initial.executionRange,
+  let needsRefresh = false;
+  while (inspection.status === "missing") {
+    const previousMissingCount = inspection.missingOrders.length;
+    const previousMaxPlannedOrder = inspection.maxPlannedOrder;
+    const cursor = Math.min(inspection.missingOrders[0], Math.max(1, inspection.maxPlannedOrder + 1));
+    const remaining = inspection.executionRange.endOrder - cursor + 1;
+    const chunk = Math.min(AUTO_FILL_ROUTE_CHUNK_CHAPTERS, remaining);
+    needsRefresh = true;
+    try {
+      await dependencies.routeService.ensureRouteWindow(context.contract.novelId, cursor, {
+        ...modelOptions(context),
+        min: chunk,
+        target: chunk,
+        taskId: context.runId,
+        completionProfile: buildDirectorCompletionProfile(launch.estimatedChapterCount),
       });
-    }
-    if (code !== DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE) {
+    } catch (error) {
+      const code = readStructuredFailureCode(error);
+      if (code === DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE) {
+        const duplicateOrders = readDuplicateOrders(error);
+        const fallbackDetail = duplicateOrders.length > 0
+          ? `小说存在重复章序（${formatDuplicateChapterOrders(duplicateOrders)}），请前往本书「节奏 / 拆章」规划页清理重复章序后再继续。`
+          : "小说存在重复章序，请前往本书「节奏 / 拆章」规划页清理重复章序后再继续。";
+        const rawDetail = error instanceof Error && error.message.trim()
+          ? error.message.trim()
+          : fallbackDetail;
+        const detail = duplicateOrders.length > 0 && !rawDetail.includes(`第 ${duplicateOrders[0]} 章`)
+          ? `${rawDetail}（冲突章号：${formatDuplicateChapterOrders(duplicateOrders)}）`
+          : rawDetail;
+        const message = detail.startsWith("授权范围缺少唯一的章节路线：")
+          ? detail
+          : `授权范围缺少唯一的章节路线：${detail}`;
+        throw new AppError(message, 422, {
+          code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
+          ...(duplicateOrders.length > 0 ? { duplicateOrders } : {}),
+          executionRange: inspection.executionRange,
+        });
+      }
+      if (code === DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE) {
+        break;
+      }
       throw error;
     }
+    workspace = await dependencies.volumes.getVolumes(context.contract.novelId, { hydrateCanonical: false });
+    needsRefresh = false;
+    inspection = inspectExecutionWindow(context, workspace);
+    if (inspection.status !== "missing") {
+      break;
+    }
+    const progressed = inspection.missingOrders.length < previousMissingCount
+      || inspection.maxPlannedOrder > previousMaxPlannedOrder;
+    if (!progressed) {
+      break;
+    }
   }
-  workspace = await dependencies.volumes.getVolumes(context.contract.novelId, { hydrateCanonical: false });
+  if (needsRefresh) {
+    workspace = await dependencies.volumes.getVolumes(context.contract.novelId, { hydrateCanonical: false });
+  }
   return { workspace, ...executionWindow(context, workspace) };
 }
 

@@ -2,9 +2,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createDirectorProductionOptions } = require("../../../dist/app/director/productionComposition");
 const {
+  AUTO_FILL_ROUTE_CHUNK_CHAPTERS,
   DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
   DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
-  MAX_AUTO_FILL_ROUTE_CHAPTERS,
   ensureExecutionWindowRoutes,
   executionWindow,
 } = require("../../../dist/app/director/productionInputs");
@@ -68,7 +68,7 @@ test("ensureExecutionWindowRoutes auto-fills missing routes when authorized rang
   });
 
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0], { novelId: "novel-1", from: 1, min: 10, target: 10 });
+  assert.deepEqual(calls[0], { novelId: "novel-1", from: 6, min: 5, target: 5 });
   assert.equal(result.targets.length, 10);
   assert.deepEqual(result.executionRange, { startOrder: 1, endOrder: 10 });
 });
@@ -309,7 +309,7 @@ test("registered chapter_detail_bundle step triggers route auto-fill before buil
       /detail-step-reached/,
     );
     assert.equal(ensureCalls.length, 1);
-    assert.deepEqual(ensureCalls[0], { novelId: "novel-1", from: 1, min: 7, target: 7 });
+    assert.deepEqual(ensureCalls[0], { novelId: "novel-1", from: 6, min: 2, target: 2 });
     assert.equal(detailCalls.length, 1);
     assert.equal(detailCalls[0], "p-1-0");
   } finally {
@@ -319,26 +319,49 @@ test("registered chapter_detail_bundle step triggers route auto-fill before buil
   }
 });
 
-test("ensureExecutionWindowRoutes enforces the single-step auto-fill cap and propagates DB duplicate route codes", async () => {
-  const farContract = options.contractFactory({
-    runId: "run-far-gap",
+test("ensureExecutionWindowRoutes chunks long full-book route auto-fill, stops on no progress, and preserves DB duplicate chapter orders", async () => {
+  const fullBookContract = options.contractFactory({
+    runId: "run-full-book-80",
     novelId: "novel-1",
     driver: "auto",
     stepIdsInScope: null,
-    launchInput: { ...baseLaunch, estimatedChapterCount: 120, executionRange: { from: 100, to: 105 } },
+    launchInput: { ...baseLaunch, estimatedChapterCount: 80, executionRange: { from: 1, to: 80 } },
   });
-  const farContext = { runId: farContract.runId, contract: farContract, facts: { artifacts: [], debts: [], stopSignal: null } };
-  const smallWorkspace = {
+  const fullBookContext = { runId: fullBookContract.runId, contract: fullBookContract, facts: { artifacts: [], debts: [], stopSignal: null } };
+  let plannedCount = 5;
+  const makePlannedWorkspace = (count) => ({
     novelId: "novel-1",
-    volumes: [{ id: "v1", sortOrder: 1, title: "起风", chapters: makeChapters([1, 2, 3]) }],
-  };
-  let autoFillCalls = 0;
+    volumes: [{ id: "v1", sortOrder: 1, title: "起风", chapters: makeChapters(Array.from({ length: count }, (_, i) => i + 1)) }],
+  });
+  const chunkCalls = [];
+  const fullResult = await ensureExecutionWindowRoutes(fullBookContext, {
+    volumes: { getVolumes: async () => makePlannedWorkspace(plannedCount) },
+    routeService: {
+      ensureRouteWindow: async (novelId, from, opts) => {
+        chunkCalls.push({ novelId, from, min: opts.min, target: opts.target });
+        plannedCount = Math.min(80, from + opts.target - 1);
+        return { availableRouteCount: opts.target, extended: true };
+      },
+    },
+  });
+  assert.equal(AUTO_FILL_ROUTE_CHUNK_CHAPTERS, 30);
+  assert.deepEqual(chunkCalls, [
+    { novelId: "novel-1", from: 6, min: 30, target: 30 },
+    { novelId: "novel-1", from: 36, min: 30, target: 30 },
+    { novelId: "novel-1", from: 66, min: 15, target: 15 },
+  ]);
+  assert.equal(fullResult.targets.length, 80);
+  assert.deepEqual(fullResult.executionRange, { startOrder: 1, endOrder: 80 });
+
+  // No-progress chunk must stop immediately rather than looping forever.
+  const stalledWorkspace = makePlannedWorkspace(3);
+  let stalledCalls = 0;
   await assert.rejects(
-    () => ensureExecutionWindowRoutes(farContext, {
-      volumes: { getVolumes: async () => smallWorkspace },
+    () => ensureExecutionWindowRoutes(fullBookContext, {
+      volumes: { getVolumes: async () => stalledWorkspace },
       routeService: {
         ensureRouteWindow: async () => {
-          autoFillCalls += 1;
+          stalledCalls += 1;
           return { availableRouteCount: 0, extended: false };
         },
       },
@@ -346,23 +369,22 @@ test("ensureExecutionWindowRoutes enforces the single-step auto-fill cap and pro
     (error) => {
       assert.equal(error.statusCode, 422);
       assert.equal(error.details?.code, DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE);
-      assert.match(error.message, new RegExp(`超过安全上限（${MAX_AUTO_FILL_ROUTE_CHAPTERS} 章）`));
-      assert.match(error.message, /节奏 \/ 拆章/);
+      assert.match(error.message, /第 4—80 章/);
       return true;
     },
   );
-  assert.equal(autoFillCalls, 0);
+  assert.equal(stalledCalls, 1);
 
   const dupContext = makeContext({ from: 4, to: 6 });
   await assert.rejects(
     () => ensureExecutionWindowRoutes(dupContext, {
-      volumes: { getVolumes: async () => smallWorkspace },
+      volumes: { getVolumes: async () => stalledWorkspace },
       routeService: {
         ensureRouteWindow: async () => {
           throw new AppError(
-            "小说存在重复章序，不能自动补齐路线。请前往本书「节奏 / 拆章」规划页清理重复章序后再继续。",
+            "小说存在重复章序（第 3 章），不能自动补齐路线。请前往本书「节奏 / 拆章」规划页清理重复章序后再继续。",
             422,
-            { code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE },
+            { code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE, duplicateOrders: [3] },
           );
         },
       },
@@ -370,7 +392,9 @@ test("ensureExecutionWindowRoutes enforces the single-step auto-fill cap and pro
     (error) => {
       assert.equal(error.statusCode, 422);
       assert.equal(error.details?.code, DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE);
+      assert.deepEqual(error.details?.duplicateOrders, [3]);
       assert.match(error.message, /^授权范围缺少唯一的章节路线：/);
+      assert.match(error.message, /第 3 章/);
       assert.match(error.message, /重复章序/);
       return true;
     },

@@ -1,5 +1,6 @@
 import { currentOutlinePlanning } from "../../../modules/planning/outline/constraints";
 import { ensureOutlineRouteWindow } from "../volume/routeWindow/outlineSlots";
+import { findDuplicateChapterOrders, formatDuplicateChapterOrders } from "../volume/routeWindow";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { DirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
 import {
@@ -193,14 +194,15 @@ export class ChapterRouteWindowService {
       where: {novelId, order: {gte: fromChapterOrder}},
       orderBy: {order: "asc"}, select: {order: true},
     });
-    const orders = new Set(chapters.map(chapter => chapter.order));
-    if (orders.size !== chapters.length) {
+    const duplicateOrders = findDuplicateChapterOrders(chapters.map(chapter => chapter.order));
+    if (duplicateOrders.length > 0) {
       throw new AppError(
-        "小说存在重复章序，不能自动补齐路线。请前往本书「节奏 / 拆章」规划页清理重复章序后再继续。",
+        `小说存在重复章序（${formatDuplicateChapterOrders(duplicateOrders)}），不能自动补齐路线。请前往本书「节奏 / 拆章」规划页清理重复章序后再继续。`,
         422,
-        { code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE },
+        { code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE, duplicateOrders },
       );
     }
+    const orders = new Set(chapters.map(chapter => chapter.order));
     return countPlannedRoutes(workspace, fromChapterOrder, orders);
   }
 

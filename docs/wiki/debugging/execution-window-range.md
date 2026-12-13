@@ -17,8 +17,8 @@
 - `executionWindow` 返回授权范围内的全部章节：按卷规划匹配起止章之间的每一章，目标按章序排列，`executionRange` 取完整的起止章。
 - `volume_chapter_list` 仍保持有界开场路线窗口（`min = min(3, remaining)`，`target = min(5, remaining)`），避免在开书阶段一次性生成整卷全部章节。
 - 进入 `chapter_detail_bundle` 前，必须通过 `ensureExecutionWindowRoutes` 检查当前授权范围：
-  - 若范围内存在**缺失章节路线**（包括授权 > 5 章、或书内已有 3 章但授权 1—5 章、或起始章在已规划章节之后导致的零匹配），先按 `ensureFrom = min(range.from, max(1, maxPlannedOrder + 1))`、`needed = range.to - ensureFrom + 1` 检查单次自动补齐跨度上限（`MAX_AUTO_FILL_ROUTE_CHAPTERS = 30`）；在上限内自动调用 `ChapterRouteWindowService.ensureRouteWindow` 补齐连续路线，再重读卷规划进入细化；超过上限时直接抛 422（`DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE`）引导用户分段补齐或缩小范围，避免单步无进度长时间生成。
-  - 若存在**重复章序**（跨卷、同卷内或已保存章节表 `Chapter` 重复），禁止静默挑选其一，也不得在其上自动补齐，统一抛 422 并附共享错误码 `DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE`（定义在 `server/src/modules/director/domain/types.ts` 并通过 `server/src/modules/director/index.ts` 导出），明确列出冲突章号与涉及卷名。
+  - 若范围内存在**缺失章节路线**（包括授权 > 5 章、全书自动写作 `1..N`、或起始章在已规划章节之后导致的零匹配），以游标 `cursor = min(missingOrders[0], max(1, maxPlannedOrder + 1))` 按分片大小 `AUTO_FILL_ROUTE_CHUNK_CHAPTERS = 30` 循环调用 `ChapterRouteWindowService.ensureRouteWindow` 分批补齐连续路线并重读卷规划，直到覆盖全部授权范围；若某轮补齐未产生新进展或抛 `DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE`，立即停止循环并抛 422 列出剩余缺章与操作指引，既不打断默认全书自动写作，也避免单次调用无界膨胀或死循环。
+  - 若存在**重复章序**（跨卷、同卷内或已保存章节表 `Chapter` 重复），禁止静默挑选其一，也不得在其上自动补齐，统一抛 422 并附共享错误码 `DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE`（定义在 `server/src/modules/director/domain/types.ts` 并通过 `server/src/modules/director/index.ts` 导出），明确列出冲突章号（含 DB 级 `duplicateOrders`）与涉及卷名；共享卷服务本身保持中性文案，由导演层统一补齐「授权范围缺少唯一的章节路线：」前缀。
   - 若自动补齐因无法继续生成而抛 `DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE` 或补齐后仍缺章，重读卷规划并抛 422（`DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE`），明确列出缺失章号范围与下一步操作指引，不依赖中文错误串匹配。
 - `DirectorWorker` 在记录 `execution_failure` 事件时透传结构化错误码 `code`；`FactsLoader` 读取 `executionFailureCode` 后，`projection.ts` 在重试耗尽暂停态直接提供主导航按钮「打开节奏与拆章规划」（`/novels/:novelId/edit?stage=structured`），并保留「从保存进度继续」与「取消本次创作」，避免卡死无恢复入口。
 - 范围本身无效（起止章不是正整数、起始章小于 1、结束章小于起始章）时抛 422「章节授权范围无效。」
