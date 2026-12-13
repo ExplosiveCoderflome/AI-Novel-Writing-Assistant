@@ -119,7 +119,7 @@ class ModelLedger {
             : "今日免费体验额度已用完，请填入自己的 API Key 继续创作，或等待次日 00:00 重置。",
         );
         error.status = 429;
-        error.code = "DEMO_HOSTED_QUOTA_EXHAUSTED";
+        error.code = tokenLimited ? "DEMO_HOSTED_TOKEN_QUOTA_EXHAUSTED" : "DEMO_HOSTED_QUOTA_EXHAUSTED";
         throw error;
       }
 
@@ -127,9 +127,14 @@ class ModelLedger {
         COALESCE(SUM(COALESCE(settled,reserved)),0) AS tokens FROM HostedTrialReservation
         WHERE dayKey=? AND networkKey=? AND status != 'not_dispatched'`).get(window.dayKey, networkKey);
       if (networkUsage.requests >= networkDailyRequests || networkUsage.tokens + tokens > networkDailyTokens) {
-        const error = new Error("当前网络今日免费体验额度已达上限，请填入自己的 API Key 继续创作，或次日重试。");
+        const tokenLimited = networkUsage.requests < networkDailyRequests;
+        const error = new Error(
+          tokenLimited
+            ? "当前网络今日免费体验 Token 额度不足，请填入自己的 API Key 继续创作，或次日重试。"
+            : "当前网络今日免费体验额度已达上限，请填入自己的 API Key 继续创作，或次日重试。",
+        );
         error.status = 429;
-        error.code = "DEMO_HOSTED_QUOTA_EXHAUSTED";
+        error.code = tokenLimited ? "DEMO_HOSTED_TOKEN_QUOTA_EXHAUSTED" : "DEMO_HOSTED_QUOTA_EXHAUSTED";
         throw error;
       }
 

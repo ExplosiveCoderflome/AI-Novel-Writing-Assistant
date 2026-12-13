@@ -88,7 +88,7 @@ function extractSseOutputChars(value) {
 }
 
 function estimateCompletedHostedTokens(inputChars, outputChars) {
-  return Math.max(1, Math.ceil(Math.max(0, inputChars) * 0.55) + Math.ceil(Math.max(0, outputChars) * 0.65));
+  return Math.max(1, Math.ceil(Math.max(0, inputChars) * 0.7) + Math.ceil(Math.max(0, outputChars) * 0.85));
 }
 
 function createModelGateway(config, registry, { transport = sendPinned, resolveHost, turnstileFetch } = {}) {
@@ -330,7 +330,7 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
     // so long Chinese/JSON prompts are not blocked prematurely. Post-call settlement reconciles to
     // actual upstream total_tokens (or falls back to actual input + output text length on 200 OK).
     const estimateHostedTokens = (encodedJson, outputTokens) =>
-      Math.max(1, Math.ceil(encodedJson.length * 0.55)) + Math.min(outputTokens ?? 2048, 2048);
+      Math.max(1, Math.ceil(encodedJson.length * 0.65)) + Math.min(outputTokens ?? 2048, 2048);
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const probe = textRequest(input, responses, record.profile.model, null);

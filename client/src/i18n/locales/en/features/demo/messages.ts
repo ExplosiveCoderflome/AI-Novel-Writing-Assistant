@@ -89,6 +89,7 @@ export default {
   "hostedExhaustedDisabled": "The built-in free trial channel is currently unavailable. Connect your own API Key or download the free Desktop App to continue.",
   "hostedFallbackPrivacyHint": "Your own API Key stays in this browser tab only and is never stored on the server.",
   "hostedQuotaExhausted": "Today's free trial quota has been reached. Switch to your own API Key or download the free Desktop App.",
+  "hostedTokenQuotaExhausted": "Remaining free trial tokens are insufficient for this request (even though request count remains). Switch to your own API Key or wait for the 00:00 (UTC+8) reset.",
   "hostedHourlyLimit": "Free trial traffic is high right now. Try again shortly or switch to your own API Key.",
   "hostedDisabled": "The built-in free trial channel is unavailable. Connect your own API Key to continue.",
   "hostedUnavailable": "The built-in free trial model is temporarily unavailable. Try again shortly or switch to your own API Key.",

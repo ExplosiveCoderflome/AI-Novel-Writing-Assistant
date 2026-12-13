@@ -89,6 +89,7 @@ export default {
   "hostedExhaustedDisabled": "免费体验通道暂未开放，请填写自己的 API Key 继续创作，或下载免费桌面版。",
   "hostedFallbackPrivacyHint": "填写自己的 API Key 时，密钥仅留在当前标签页，绝不存储到服务器。",
   "hostedQuotaExhausted": "今日内置体验额度已用完，请切换到自己的 API Key 继续创作，或下载免费桌面版。",
+  "hostedTokenQuotaExhausted": "今日内置体验 Token 额度不足（次数虽有剩余），请切换到自己的 API Key 继续创作，或等待次日 00:00 重置。",
   "hostedHourlyLimit": "当前时段免费体验人数较多，请稍后重试，或切换到自己的 API Key 继续创作。",
   "hostedDisabled": "内置体验通道暂未开放，请填写自己的 API Key 继续创作。",
   "hostedUnavailable": "内置体验模型暂时不可用，请稍后重试或切换到自己的 API Key。",

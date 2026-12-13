@@ -718,6 +718,6 @@ test("hosted SSE settles trailing usage inside guard.tail, no-space data frames,
   });
   assert.equal(tokenBlocked.status, 429);
   const blockedPayload = await tokenBlocked.json();
-  assert.equal(blockedPayload.error.code, "DEMO_HOSTED_QUOTA_EXHAUSTED");
+  assert.equal(blockedPayload.error.code, "DEMO_HOSTED_TOKEN_QUOTA_EXHAUSTED");
   assert.match(blockedPayload.error.message, /Token/);
 });

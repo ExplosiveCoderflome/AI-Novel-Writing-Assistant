@@ -69,6 +69,10 @@ const KNOWN_ERROR_MESSAGES: Record<string, { message: string; key: string }> = {
     message: "今日内置体验额度已用完，请切换到自己的 API Key 继续创作，或下载免费桌面版。",
     key: "demo:hostedQuotaExhausted",
   },
+  DEMO_HOSTED_TOKEN_QUOTA_EXHAUSTED: {
+    message: "今日内置体验 Token 额度不足（次数虽有剩余），请切换到自己的 API Key 继续创作，或等待次日 00:00 重置。",
+    key: "demo:hostedTokenQuotaExhausted",
+  },
   DEMO_HOSTED_HOURLY_LIMIT: {
     message: "当前时段免费体验人数较多，请稍后重试，或切换到自己的 API Key 继续创作。",
     key: "demo:hostedHourlyLimit",
