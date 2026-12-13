@@ -52,6 +52,7 @@ flowchart LR
 
 - Learn a reference work's genre positioning, main plot progression, character system, worldbuilding, thematic expression, stylistic techniques, and commercial appeal.
 - From a successful breakdown, directly choose "Sequel Writing" or "Reference Creation for New Books" to turn the breakdown into a book creation basis.
+- Break down the opening three chapters or the ending chapter in detail to learn opening hooks, conflict rounds, and chapter-ending hooks.
 - Diagnose your own manuscript, checking pacing, characters, foreshadowing, themes, and whether reader expectations are clear.
 - Publish breakdown conclusions to the Knowledge Base so subsequent planning, sequel writing, and body text generation can continue using them.
 - Generate style assets from the "Style and Techniques" analysis, accumulating a reusable narrative style.
@@ -77,6 +78,13 @@ The longer the text, the higher the analysis time and token consumption usually 
 
 One breakdown can process up to 12 source segments of up to 16,000 characters each. If your selection is too long to cover in one run, choose a smaller chapter range or import and analyze the source in batches.
 
+When a long document exceeds the single-run limit, New Breakdown loads the chapter directory automatically and offers two recommended ranges:
+
+- **Use opening chapters**: analyzes the opening first, for reference creation of a new book.
+- **Use ending chapters**: analyzes the final stretch first, for sequel writing.
+
+One click applies the range, and you can see whether it still exceeds the limit before you submit.
+
 If you want to use capabilities such as publishing to the Knowledge Base, evidence jumping, and character image evolution, ensure the Knowledge Base and model configuration are available first.
 
 ## Creating a Breakdown Analysis
@@ -91,7 +99,7 @@ Click "New Breakdown" in the breakdown page on the left, then select in the foll
     Choose the analysis range: full text, chapter range, or word-count equivalent range.
   </Step>
   <Step title="Select Breakdown Type">
-    Choose Quick Breakdown, Standard Breakdown, or Full Breakdown.
+    Choose Quick Breakdown, Standard Breakdown, For adaptation, For continuation, or Full Breakdown. See [Choosing a Breakdown Type](#choosing-a-breakdown-type).
   </Step>
   <Step title="Fill in Focus Areas">
     For example, "focus on ensemble characters," "focus on opening hooks," or "focus on paid payoff points."
@@ -106,7 +114,9 @@ Click "New Breakdown" in the breakdown page on the left, then select in the foll
 
 Focus areas affect which content the system prioritizes for analysis, but do not change the evidence source. That is, breakdown conclusions should still come from the original text as much as possible, rather than being freely generated based on the focus areas.
 
-## How to Choose Among the Three Breakdown Types
+## Choosing a Breakdown Type
+
+The breakdown type decides which sections this run generates. Besides Quick, Standard, and Full Breakdown, which differ by depth, two goal presets are organized around how you plan to start the book: **For adaptation** and **For continuation**. They select only the minimum sections that book opening needs, so a quick breakdown is not sent back later for missing sections.
 
 <Tabs>
   <Tab title="Quick Breakdown">
@@ -115,12 +125,22 @@ Focus areas affect which content the system prioritizes for analysis, but do not
     Includes: Breakdown Overview, Plot Structure, Character System, Style and Techniques.
   </Tab>
   <Tab title="Standard Breakdown">
-    Covers most information needed for creative reuse. Does not generate a timeline by default. Suitable for most web novel reference analysis, and is the recommended choice for "Reference Creation for New Books."
+    Covers most information needed for creative reuse. Does not generate a timeline by default. Suitable for most web novel reference analysis.
 
     Includes: Breakdown Overview, Plot Structure, Character System, Worldbuilding and Setting, Thematic Expression, Style and Techniques, Commercial Appeal.
   </Tab>
+  <Tab title="For adaptation">
+    Focuses on hooks, plot structure, writing style, and commercial appeal so you can start a new book from this reference directly.
+
+    Includes: Breakdown Overview, Plot Structure, Style and Techniques, Commercial Appeal.
+  </Tab>
+  <Tab title="For continuation">
+    Focuses on characters, plot structure, and timeline to capture ending states and unresolved threads for sequel writing.
+
+    Includes: Breakdown Overview, Plot Structure, Story Timeline, Character System.
+  </Tab>
   <Tab title="Full Breakdown">
-    Generates all analysis sections, including the story timeline. Suitable for long-form sequel writing, imitation writing, or deep review. **Recommended for preparing to write a sequel to an original work.**
+    Generates all analysis sections, including the story timeline. Suitable for long-form sequel writing, imitation writing, or deep review.
 
     Includes: All sections from Standard Breakdown, plus Story Timeline.
   </Tab>
@@ -129,8 +149,9 @@ Focus areas affect which content the system prioritizes for analysis, but do not
 | Your Goal | Recommended Type | Reason |
 | --- | --- | --- |
 | Judge whether a book is worth studying | Quick Breakdown | Lowest cost; first look at positioning, structure, characters, and style |
-| Reference creation for new books | Standard Breakdown | Covers plot structure, style and techniques, commercial appeal, and other sections essential for book creation |
-| Sequel writing | Full Breakdown | The timeline is prioritized for continuing the predecessor's event order and final state |
+| Reference creation for new books | For adaptation | Covers exactly the three sections book opening requires: Plot Structure, Style and Techniques, and Commercial Appeal |
+| Sequel writing | For continuation | Includes Character System, Plot Structure, and Story Timeline to continue the predecessor's event order and final state |
+| Reference creation that also studies worldbuilding and themes | Standard Breakdown | Adds Worldbuilding and Setting and Thematic Expression on top of the required sections |
 | Deep review or imitation study | Full Breakdown | All sections available; most complete information |
 
 ## Eight Analysis Sections
@@ -140,7 +161,7 @@ Each section simultaneously generates readable body text and structured fields. 
 | Section | Structured Fields | Main Uses |
 | --- | --- | --- |
 | Breakdown Overview | One-sentence positioning, genre tags, appeal tags, target readers, overall strengths, overall weaknesses | Quickly judge work positioning; serves as overall reference for book creation and adaptation |
-| Plot Structure | Main plot summary, stage progression, conflict escalation, highlight design, pacing risks, structural highlights, reusable patterns | Learn how the main plot progresses; essential section for sequel and reference creation |
+| Plot Structure | Main plot summary, stage progression, conflict escalation, highlight design, pacing risks, structural highlights, reusable patterns, pacing & tension curve, foreshadowing ledger | Learn how the main plot progresses; essential section for sequel and reference creation |
 | Story Timeline | Key time nodes, event sequence, main plot stage division, state change nodes, timeline risks | Prioritized for reading during sequel writing; used to pick up the predecessor's event order and ending |
 | Character System | Protagonist positioning, supporting character functions, antagonist functions, relationship network, growth arcs, character highlights, distinctiveness risks | Understand character division of labor; used to pick up character states during sequel writing |
 | Worldbuilding and Setting | World framework, rule systems, setting highlights, plot support, setting risks | Learn how settings serve the plot; preserve world rules during sequel writing |
@@ -150,7 +171,7 @@ Each section simultaneously generates readable body text and structured fields. 
 
 ## Reading Breakdown Results
 
-The breakdown detail page is mainly divided into "Section Analysis" and "Character Profiles" views.
+The breakdown detail page has three views: "Section Analysis," "Key Chapters," and "Character Profiles." For Key Chapters, see [Key-Chapter Breakdown](#key-chapter-breakdown).
 
 In "Section Analysis," prioritize reading the key conclusions of each section. Key conclusions are suitable for quickly judging whether this breakdown is valuable; expand to read the full text when you need more complete explanations.
 
@@ -165,6 +186,45 @@ After regenerating an edited section, open **Compare AI Version** to read both v
 <Tip>
   Breakdown conclusions are read directly by subsequent workflows. When you find a conclusion inaccurate, fixing or redoing that section before using it for book creation or sequel writing is much less effort than correcting course after starting the book.
 </Tip>
+
+### Pacing Curve and Foreshadowing Ledger
+
+The "Plot Structure" section includes two visual blocks:
+
+- **Pacing & tension curve**: plots the book's tension by stage, with a tension score out of 5 on each beat. Click a beat to see its emotional tone and reader payoff.
+- **Foreshadowing ledger**: lists the setups planted in the original work, marked "Resolved" or "Unresolved," with where each was planted and paid off. During sequel writing, unresolved setups flow into the continuation context automatically.
+
+## Key-Chapter Breakdown
+
+"Key Chapters" lets you study the few chapters most worth learning from, such as the opening three chapters or the ending chapter. It does not replace the full-book breakdown. Instead, it turns a single chapter into writing moves you can imitate directly.
+
+<Steps>
+  <Step title="Pick Chapters">
+    Open the "Key Chapters" view in the breakdown detail. Click "Pick first 3 chapters" or "Pick ending chapter," or check any chapters manually, 1 to 3 per run.
+  </Step>
+  <Step title="Start the Analysis">
+    Click "Analyze selected chapters" and wait for it to finish.
+  </Step>
+  <Step title="Read the Results">
+    Each chapter is broken down into the items below. If you are not satisfied, re-run that chapter's breakdown.
+  </Step>
+</Steps>
+
+| Item | What It Shows |
+| --- | --- |
+| Opening 300-word hook | How the opening grabs the reader |
+| Chapter conflict cycle | How the conflict escalates round by round |
+| Scene-by-scene breakdown | Each scene's goal, conflict, turn or payoff, and technique |
+| Information reveal craft | How setting and backstory are fed in pieces |
+| Dialogue & subtext | What the dialogue says on the surface and what it actually pushes |
+| Chapter-ending hook formula | How the chapter ending keeps readers going |
+| Reusable writing takeaways | Moves you can carry into your own book |
+
+Breakdowns of opening chapters also feed into the carryover plan for reference creation automatically.
+
+<Note>
+  Key-chapter breakdown needs a source document with a recognized chapter directory. Without one, the view shows that chapters cannot be analyzed individually.
+</Note>
 
 ## Starting a Book from Breakdown Results
 
@@ -195,7 +255,12 @@ Successful breakdown results provide a "Write Like This Book" entry at the top. 
 
 ### Pre-Book Breakdown Check
 
-The two modes have different minimum requirements for breakdown sections. When required sections are missing, the continuation plan page will prompt "Breakdown is missing: ..." and provide a "Go Complete Breakdown" entry.
+The two modes have different minimum requirements for breakdown sections. When required sections are missing, the continuation plan page prompts "Book Analysis still missing: ..." and offers two entries:
+
+- **Generate missing sections here**: stays in the book-opening dialog, reuses the saved source notes in the background, and reruns only the missing sections. The page shows progress, then continues generating the carryover plan automatically.
+- **Complete the book analysis**: goes back to the breakdown page so you can handle it yourself.
+
+Book opening also checks which part of the source the breakdown covers (opening, middle, or ending). When sequel writing lacks the ending chapters, or reference creation lacks the opening chapters, a "Source range notice" appears. Click "Analyze another range" to break down that part, so the model has less unread content to guess at.
 
 | Mode | Required Sections | Optional but Recommended Sections |
 | --- | --- | --- |
@@ -221,7 +286,9 @@ Sequel mode requires the project to have exactly one upstream source: an in-site
 - **Predecessor core character states**: From the Character System.
 - **Predecessor final chapter summary**: From the Story Timeline, prioritized for placement in context during planning.
 - **Predecessor key facts**: From the Breakdown Overview, Worldbuilding and Setting, and Thematic Expression, used to maintain causality.
-- **Predecessor unresolved threads**: From Plot Structure, Timeline, and Commercial Appeal, which can be advanced but whose scenes must not be copied.
+- **Predecessor unresolved threads**: From Plot Structure, Timeline, and Commercial Appeal, which can be advanced but whose scenes must not be copied. "Unresolved" setups in the Plot Structure foreshadowing ledger are brought in too.
+
+The breakdown also records the ending character states and unresolved threads automatically, and the sequel context gives priority to the final stretch's ending states and open setups.
 
 The core rule for sequel writing is: **must continue the predecessor's causality and character arcs, but prohibits replicating the order of key scenes, iconic lines, and phrasing from the original work.**
 
@@ -245,6 +312,10 @@ The reference breakdown is read on demand at different creative stages, with eac
 
 You can also specify which breakdown sections to bring in through project settings.
 
+After each chapter is written, the AI checks whether it reused proper nouns from the original work and tries to fix them within the chapter, while keeping the new book's confirmed names. The breakdown records a list of the original work's proper nouns automatically, so this check works without extracting characters by hand first.
+
+When generating candidate directions, the system keeps the original book's worldbuilding and timeline facts separate, and focuses the carryover plan, book-level framing, and candidate directions on one core selling point while taking in the ideas you have already entered for the new book. This avoids reskinning the original setting into a mismatched mashup.
+
 <Tip>
   Style preparation does not block book creation. Reference style is prepared together with breakdown context. When style cannot be created temporarily, you can still enter the book creation page to continue confirming direction; you can supplement or rebind in the Style Engine later.
 </Tip>
@@ -256,7 +327,9 @@ You can also specify which breakdown sections to bring in through project settin
 - **Character System section**: Helps you quickly understand the book's character division of labor and relationship tension.
 - **Character Profiles**: Used for deep study of a single character's appearance, personality, goals, abilities, relationships, arc, and key scenes.
 
-Character profiles usually first identify candidate characters, then let you decide whether to generate a full profile. This way, you can first see which characters are worth studying, then spend budget on the ones that truly matter.
+Character profiles usually first identify candidate characters, then let you decide whether to generate a full profile. This way, you can first see which characters are worth studying, then spend budget on the ones that truly matter. When there are no characters yet, click "Identify key characters" in the empty state; the list of characters waiting to be generated expands automatically when identification finishes.
+
+With many characters, use the character switcher at the top to jump between them. Profile cards show the text and source evidence excerpts for each analysis dimension, and "Add to library" in the top-right corner promotes the character to the base Character Library.
 
 Character profiles support four depths: Brief, Standard, Deep, and Full. Brief and Standard are suitable for quick character understanding; Deep and Full place more emphasis on original text evidence, suitable for studying protagonists, antagonists, important supporting characters, or character designs you plan to borrow.
 
@@ -312,8 +385,8 @@ Continuing unfinished sections or expanding the budget preserves successful sect
       <Step title="Upload Reference Work">
         Upload a reference novel of the same type in the Knowledge Base.
       </Step>
-      <Step title="Standard Breakdown">
-        Create a new breakdown, select "Standard Breakdown," and in focus areas write "focus on opening hooks and payoff pacing."
+      <Step title="For adaptation">
+        Create a new breakdown, select "For adaptation," and in focus areas write "focus on opening hooks and payoff pacing." If a long book exceeds the limit, click "Use opening chapters." To also study worldbuilding and themes, choose "Standard Breakdown" instead.
       </Step>
       <Step title="Check Key Sections">
         Focus on checking the conclusions and evidence of Plot Structure, Style and Techniques, and Commercial Appeal.
@@ -331,8 +404,8 @@ Continuing unfinished sections or expanding the budget preserves successful sect
       <Step title="Upload Original Work">
         Upload the full original work in the Knowledge Base, or use an existing in-site novel.
       </Step>
-      <Step title="Full Breakdown">
-        Create a new breakdown, select "Full Breakdown," and ensure the story timeline is generated.
+      <Step title="For continuation">
+        Create a new breakdown, select "For continuation" or "Full Breakdown," and ensure the story timeline is generated. If a long book exceeds the limit, click "Use ending chapters."
       </Step>
       <Step title="Check Final State">
         Focus on checking Character System, Plot Structure, and Story Timeline, and confirm that the original ending's character states and unresolved threads are correct.
@@ -373,8 +446,8 @@ Continuing unfinished sections or expanding the budget preserves successful sect
     Choose "Sequel Writing" if you want the original work's characters and story to continue developing. Choose "Reference Creation for New Books" if you just like the book's structure, pacing, and style and want to write a completely new story. Short stories only support reference creation.
   </Accordion>
 
-  <Accordion title="What should I do when the continuation plan says 'Breakdown is missing'?">
-    This means the breakdown lacks sections required by the current mode. Click "Go Complete Breakdown" and rerun the missing sections; you do not need to rebuild the entire analysis. Sequel writing requires Character System and Plot Structure; reference creation requires Plot Structure, Style and Techniques, and Commercial Appeal.
+  <Accordion title="What should I do when the continuation plan says the breakdown is missing sections?">
+    This means the breakdown lacks sections required by the current mode. Click "Generate missing sections here" to rerun them from the book-opening dialog; the plan continues generating when they finish. You can also click "Complete the book analysis" to handle it on the breakdown page. Either way, you do not need to rebuild the entire analysis. Next time, start with "For continuation" or "For adaptation" to avoid missing sections. Sequel writing requires Character System and Plot Structure; reference creation requires Plot Structure, Style and Techniques, and Commercial Appeal.
   </Accordion>
 
   <Accordion title="Will sequel writing copy the original work?">

@@ -16,42 +16,79 @@ export const BOOK_OPENING_RUN_MODES = [
 ] as const;
 export type BookOpeningRunMode = typeof BOOK_OPENING_RUN_MODES[number];
 
+export const BOOK_OPENING_FIELD_LIMITS = {
+  workingTitle: 120,
+  alternateTitleItem: 120,
+  alternateTitlesMax: 5,
+  logline: 1000,
+  positioning: 400,
+  sellingPoint: 800,
+  coreConflict: 800,
+  protagonistPath: 800,
+  endingDirection: 600,
+  hookStrategy: 600,
+  progressionLoop: 600,
+  first30ChapterPromise: 800,
+  targetAudience: 240,
+  toneKeywordItem: 40,
+  toneKeywordsMax: 8,
+  genreId: 160,
+  genreName: 120,
+  primaryStoryModeId: 160,
+  primaryStoryModeName: 120,
+  referenceBookAnalysisId: 160,
+  referenceBookTitle: 200,
+  referenceCarryoverSummary: 1200,
+  quickReplyItem: 120,
+  quickRepliesMax: 4,
+  missingNoteItem: 200,
+  missingNotesMax: 4,
+} as const;
+
 export const bookOpeningBriefSchema = z.object({
   narrativeForm: z.enum(["long_novel", "short_story"]).nullable().optional(),
-  workingTitle: z.string().trim().max(120).default(""),
-  alternateTitles: z.array(z.string().trim().min(1).max(120)).max(5).default([]),
-  logline: z.string().trim().max(1000).default(""),
-  positioning: z.string().trim().max(400).default(""),
-  sellingPoint: z.string().trim().max(800).default(""),
-  coreConflict: z.string().trim().max(800).default(""),
-  protagonistPath: z.string().trim().max(800).default(""),
-  endingDirection: z.string().trim().max(600).default(""),
-  hookStrategy: z.string().trim().max(600).default(""),
-  progressionLoop: z.string().trim().max(600).default(""),
-  first30ChapterPromise: z.string().trim().max(800).default(""),
-  targetAudience: z.string().trim().max(240).default(""),
-  toneKeywords: z.array(z.string().trim().min(1).max(40)).max(8).default([]),
+  workingTitle: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.workingTitle).default(""),
+  alternateTitles: z.array(z.string().trim().min(1).max(BOOK_OPENING_FIELD_LIMITS.alternateTitleItem))
+    .max(BOOK_OPENING_FIELD_LIMITS.alternateTitlesMax)
+    .default([]),
+  logline: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.logline).default(""),
+  positioning: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.positioning).default(""),
+  sellingPoint: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.sellingPoint).default(""),
+  coreConflict: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.coreConflict).default(""),
+  protagonistPath: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.protagonistPath).default(""),
+  endingDirection: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.endingDirection).default(""),
+  hookStrategy: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.hookStrategy).default(""),
+  progressionLoop: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.progressionLoop).default(""),
+  first30ChapterPromise: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.first30ChapterPromise).default(""),
+  targetAudience: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.targetAudience).default(""),
+  toneKeywords: z.array(z.string().trim().min(1).max(BOOK_OPENING_FIELD_LIMITS.toneKeywordItem))
+    .max(BOOK_OPENING_FIELD_LIMITS.toneKeywordsMax)
+    .default([]),
   estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(500).nullable().default(80),
   writingLanguage: z.enum(WRITING_LANGUAGES).default("zh-CN"),
-  genreId: z.string().trim().max(160).nullable().optional(),
-  genreName: z.string().trim().max(120).default(""),
-  primaryStoryModeId: z.string().trim().max(160).nullable().optional(),
-  primaryStoryModeName: z.string().trim().max(120).default(""),
+  genreId: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.genreId).nullable().optional(),
+  genreName: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.genreName).default(""),
+  primaryStoryModeId: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.primaryStoryModeId).nullable().optional(),
+  primaryStoryModeName: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.primaryStoryModeName).default(""),
   worldSetupMode: z.enum(BOOK_OPENING_WORLD_MODES).default("auto_generate"),
   runMode: z.enum(BOOK_OPENING_RUN_MODES).default("stage_review"),
-  referenceBookAnalysisId: z.string().trim().max(160).nullable().optional(),
-  referenceBookTitle: z.string().trim().max(200).default(""),
+  referenceBookAnalysisId: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.referenceBookAnalysisId).nullable().optional(),
+  referenceBookTitle: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.referenceBookTitle).default(""),
   referenceClosenessMode: z.enum(BOOK_OPENING_REFERENCE_CLOSENESS_MODES).nullable().optional(),
-  referenceCarryoverSummary: z.string().trim().max(1200).default(""),
+  referenceCarryoverSummary: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.referenceCarryoverSummary).default(""),
 });
 
 export type BookOpeningBrief = z.infer<typeof bookOpeningBriefSchema>;
 
 export const bookOpeningTurnPayloadSchema = z.object({
   brief: bookOpeningBriefSchema,
-  quickReplies: z.array(z.string().trim().min(1).max(120)).max(4).default([]),
+  quickReplies: z.array(z.string().trim().min(1).max(BOOK_OPENING_FIELD_LIMITS.quickReplyItem))
+    .max(BOOK_OPENING_FIELD_LIMITS.quickRepliesMax)
+    .default([]),
   readyToLaunch: z.boolean().default(false),
-  missingNotes: z.array(z.string().trim().min(1).max(200)).max(4).default([]),
+  missingNotes: z.array(z.string().trim().min(1).max(BOOK_OPENING_FIELD_LIMITS.missingNoteItem))
+    .max(BOOK_OPENING_FIELD_LIMITS.missingNotesMax)
+    .default([]),
   launchedNovelId: z.string().trim().min(1).max(160).optional(),
   launchedTitle: z.string().trim().min(1).max(160).optional(),
 });

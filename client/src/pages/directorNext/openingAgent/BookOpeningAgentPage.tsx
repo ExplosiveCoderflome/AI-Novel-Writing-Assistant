@@ -457,7 +457,7 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
                   const liveText = isRunning ? preview?.text ?? "" : "";
                   const liveThinking = isRunning ? preview?.thinking : undefined;
                   const liveStage = isRunning ? preview?.stage ?? "" : "";
-                  const replyToRender = turn.replyText || liveText;
+                  const replyToRender = turn.status === "failed" ? "" : (turn.replyText || liveText);
                   const quickReplies = isLatest && !isRunning && !state?.launchedNovelId
                     ? (turn.payload?.quickReplies ?? [])
                     : [];

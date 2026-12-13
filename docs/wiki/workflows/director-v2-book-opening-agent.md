@@ -18,6 +18,8 @@
 - **短篇与长篇边界**：AI 通过结构化 `narrativeForm` 判断作品形态，不使用关键词兜底。短篇方案没有长篇章数和前 30 章承诺，由右侧入口携带故事方向、作者约束、创作语言与参考拆书转到短篇创作，服务端拒绝将其立项为 V2 长篇。长篇的方案、确认输入和最终请求统一使用至少 12 章；读取旧的 10/11 章会话时只规范章数，保留对话与方案。
 - **短篇参考方式承接**：分流链接显式传递 `referenceClosenessMode`，短篇入口将其保存为参考选择的 `closenessMode`，进入任务与确认后的参考快照。不能用未消费的 `referenceMode=adaptation` 代替贴近方式，也不能只靠故事摘要传递作者的明确选择。
 - **渐进合并与目录白名单校验**：`mergeBookOpeningBrief` 在每轮只覆盖模型新产出的非空字段，保留前几轮已敲定的内容；`genreId` 与 `primaryStoryModeId` 必须严格匹配数据库真实 `NovelGenre` / `NovelStoryMode` 目录（允许按名称回退匹配真实 ID，拒绝编造 ID）。
+- **宽松解析与严格落盘的收束边界**：`streamStructuredPrompt` 在结构化输出解析阶段通过 `relaxGeneratedContentSchema` 放宽字符串长度限制，因此模型可能合法返回超过 `BOOK_OPENING_FIELD_LIMITS` 的字段（尤其是参考承接方案 `referenceCarryoverSummary`、定位 `positioning` 或 `quickReplies` / `missingNotes`）。`mergeBookOpeningBrief` 与 `buildOpeningTurnPayload` 必须在调用严格 Schema 校验前按共享常量 `BOOK_OPENING_FIELD_LIMITS` 截断文本并清理空项，避免单字段超长导致整轮成功输出被判失败或落盘后无法被 `parseOpeningTurnPayload` 读取；不直接放宽共享 Schema 上限，防止超长文本流入下游导演立项输入。
+- **失败原因可定位**：对话轮次异常失败时，服务端必须记录日志并通过 `formatBookOpeningTurnFailure` 将真实原因（含字段超限/格式校验错误或运行时报错摘要）写入失败轮次的 `replyText`，前端在 `status === "failed"` 时只在错误提示区展示一次，不与正文区重复渲染。
 - **防重复立项**：成功立项后，`launchedNovelId` 与 `launchedTitle` 会写回最新已完成轮次的 `resultPayloadJson`；若再次触发同一会话的 `launch`，直接返回已创建小说路由 `/lab/director/:novelId`。
 - **立项重试补存承接合同**。小说已创建且合同字段为空时，重试可在首个导演任务启动前补存仍匹配拆书和贴近方式的已采用合同。启动时校验开书输入和小说使用同一份合同。已保存的合同和已创建的导演任务快照继续沿用。
 - **Prompt 契约**：`novel.director.book_opening_agent@v2` 必须保持纯 JSON-Schema 可序列化（可选字段统一 `.nullable().optional()`，禁止 `z.preprocess`），配置 `repairPolicy` 防止结构化修复清空 `brief` 或 `quickReplies`，并在 `promptAssetLoaderEntries.ts` 注册。
@@ -38,6 +40,7 @@
 - **方案尚缺核心字段时误触开书**：前后端双端校验 `workingTitle` 与 `logline` 非空后才允许启动立项。
 - **参考条与立项结果不一致**：先比较发送与立项请求中的显式参考字段，再检查已保存会话和 `reference.ts` 的解析结果；不要通过清空历史对话或重置数据库掩盖状态问题。
 - **切换参考方式后报启动契约不可变**：检查显式采用入口是否选择了候选参考更新选项、方案与贴近方式是否一起保存，以及任务是否确已确认。回归必须在同一任务上连续执行初始化、采用新方案和再次初始化，单独验证快照序列化无法覆盖这条路径。
+- **AI 实况显示完整 JSON 却反复判失败且右侧无方案（#401）**：属于结构化解析放宽长度后被本地严格 Schema 拒绝的典型症状；`mergeBookOpeningBrief` / `buildOpeningTurnPayload` 已统一按 `BOOK_OPENING_FIELD_LIMITS` 收束并在失败路径保留真实报错原因。
 
 ## Related Modules
 

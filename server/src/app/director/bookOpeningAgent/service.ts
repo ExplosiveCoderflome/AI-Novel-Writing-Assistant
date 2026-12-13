@@ -22,8 +22,9 @@ import { bookOpeningAgentPrompt } from "../../../prompting/prompts/novel/directo
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
 import { novelReferenceService } from "../../../services/novel/NovelReferenceService";
 import {
+  buildOpeningTurnPayload,
   createEmptyOpeningBrief,
-  isOpeningBriefLaunchable,
+  formatBookOpeningTurnFailure,
   loadOpeningCatalog,
   mergeBookOpeningBrief,
   parseOpeningTurnPayload,
@@ -264,24 +265,36 @@ export class BookOpeningAgentService {
               writingLanguage,
               referenceBinding,
             );
-            const payload: BookOpeningTurnPayload = {
+            const payload = buildOpeningTurnPayload({
               brief: mergedBrief,
               quickReplies: rawOutput.quickReplies,
-              readyToLaunch: rawOutput.readyToLaunch && isOpeningBriefLaunchable(mergedBrief),
+              readyToLaunch: rawOutput.readyToLaunch,
               missingNotes: rawOutput.missingNotes,
-            };
+            });
+            const replyText = rawOutput.replyText.trim() || (
+              writingLanguage === "en"
+                ? "I have updated the Book Opening Brief on the right."
+                : "已为你同步更新右侧的开书方案。"
+            );
 
             // The terminal SSE frame must follow the commit: it tells clients to read this brief.
             await this.db.$transaction(async tx => {
               await AgentConversationStore.complete(
                 tx, scopeKey, input.requestId, input.requestId,
-                rawOutput.replyText, JSON.stringify(payload),
+                replyText, JSON.stringify(payload),
               );
             });
           }),
         );
       },
-      error => (error instanceof AppError ? error.message : "本轮开书构思未完成，可以用这句话再试一次。"),
+      error => {
+        console.error("[book-opening-agent] turn failed", {
+          sessionId,
+          requestId: input.requestId,
+          error,
+        });
+        return formatBookOpeningTurnFailure(error, writingLanguage);
+      },
     );
   }
 
