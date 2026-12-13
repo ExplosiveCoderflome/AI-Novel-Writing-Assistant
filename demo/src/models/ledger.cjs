@@ -98,9 +98,9 @@ class ModelLedger {
     const limits = this.config;
     const window = utc8Window(now);
     const visitorDailyRequests = limits.hostedVisitorDailyRequests ?? 25;
-    const visitorDailyTokens = limits.hostedVisitorDailyTokens ?? 120000;
+    const visitorDailyTokens = limits.hostedVisitorDailyTokens ?? 300000;
     const networkDailyRequests = limits.hostedNetworkDailyRequests ?? 50;
-    const networkDailyTokens = limits.hostedNetworkDailyTokens ?? 240000;
+    const networkDailyTokens = limits.hostedNetworkDailyTokens ?? 600000;
     const sharePercent = limits.hostedHourlySharePercent ?? 20;
     const hourlyReqCap = hourlyCap(poolDailyRequests, sharePercent, 5);
     const hourlyTokCap = hourlyCap(poolDailyTokens, sharePercent, 20000);
@@ -111,9 +111,15 @@ class ModelLedger {
         COALESCE(SUM(COALESCE(settled,reserved)),0) AS tokens FROM HostedTrialReservation
         WHERE dayKey=? AND visitorId=? AND status != 'not_dispatched'`).get(window.dayKey, visitorId);
       if (visitorUsage.requests >= visitorDailyRequests || visitorUsage.tokens + tokens > visitorDailyTokens) {
-        const error = new Error("今日免费体验额度已用完，请填入自己的 API Key 继续创作，或等待次日 00:00 重置。");
+        const tokenLimited = visitorUsage.requests < visitorDailyRequests;
+        const remainingTokens = Math.max(0, visitorDailyTokens - visitorUsage.tokens);
+        const error = new Error(
+          tokenLimited
+            ? `今日免费体验 Token 额度不足（剩余约 ${remainingTokens} Token），请填入自己的 API Key 继续创作，或等待次日 00:00 重置。`
+            : "今日免费体验额度已用完，请填入自己的 API Key 继续创作，或等待次日 00:00 重置。",
+        );
         error.status = 429;
-        error.code = "DEMO_HOSTED_QUOTA_EXHAUSTED";
+        error.code = tokenLimited ? "DEMO_HOSTED_TOKEN_QUOTA_EXHAUSTED" : "DEMO_HOSTED_QUOTA_EXHAUSTED";
         throw error;
       }
 
@@ -121,9 +127,14 @@ class ModelLedger {
         COALESCE(SUM(COALESCE(settled,reserved)),0) AS tokens FROM HostedTrialReservation
         WHERE dayKey=? AND networkKey=? AND status != 'not_dispatched'`).get(window.dayKey, networkKey);
       if (networkUsage.requests >= networkDailyRequests || networkUsage.tokens + tokens > networkDailyTokens) {
-        const error = new Error("当前网络今日免费体验额度已达上限，请填入自己的 API Key 继续创作，或次日重试。");
+        const tokenLimited = networkUsage.requests < networkDailyRequests;
+        const error = new Error(
+          tokenLimited
+            ? "当前网络今日免费体验 Token 额度不足，请填入自己的 API Key 继续创作，或次日重试。"
+            : "当前网络今日免费体验额度已达上限，请填入自己的 API Key 继续创作，或次日重试。",
+        );
         error.status = 429;
-        error.code = "DEMO_HOSTED_QUOTA_EXHAUSTED";
+        error.code = tokenLimited ? "DEMO_HOSTED_TOKEN_QUOTA_EXHAUSTED" : "DEMO_HOSTED_QUOTA_EXHAUSTED";
         throw error;
       }
 
@@ -203,9 +214,9 @@ class ModelLedger {
     const limits = this.config;
     const window = utc8Window(now);
     const visitorDailyRequests = limits.hostedVisitorDailyRequests ?? 25;
-    const visitorDailyTokens = limits.hostedVisitorDailyTokens ?? 120000;
+    const visitorDailyTokens = limits.hostedVisitorDailyTokens ?? 300000;
     const networkDailyRequests = limits.hostedNetworkDailyRequests ?? 50;
-    const networkDailyTokens = limits.hostedNetworkDailyTokens ?? 240000;
+    const networkDailyTokens = limits.hostedNetworkDailyTokens ?? 600000;
     const visitorRow = visitorId
       ? this.db.prepare(`SELECT COUNT(*) AS requests,
           COALESCE(SUM(COALESCE(settled,reserved)),0) AS tokens FROM HostedTrialReservation

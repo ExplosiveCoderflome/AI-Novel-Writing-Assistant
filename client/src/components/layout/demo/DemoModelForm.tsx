@@ -3,7 +3,7 @@ import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { DEMO_MODEL_PRESETS, matchDemoModelPreset, type DemoHostedSummary, type DemoModelMode, type DemoModelPreset } from "@/lib/demo";
+import { DEMO_MODEL_PRESETS, formatDemoTokenBudget, matchDemoModelPreset, type DemoHostedSummary, type DemoModelMode, type DemoModelPreset } from "@/lib/demo";
 import { DemoTurnstileWidget } from "./DemoTurnstileWidget";
 import { useDemoSession } from "./DemoRuntime";
 import { useDemoModel } from "./useDemoModelConnection";
@@ -153,6 +153,8 @@ function HostedTrialPanel({
               ns: "demo",
               remaining: hosted.visitorRemainingRequests,
               total: hosted.visitorDailyRequests,
+              remainingTokens: formatDemoTokenBudget(hosted.visitorRemainingTokens, uiI18n.language),
+              totalTokens: formatDemoTokenBudget(hosted.visitorDailyTokens, uiI18n.language),
             })}
           </span>
         </div>

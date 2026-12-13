@@ -72,6 +72,22 @@ export const DEMO_ALLOWED_PROVIDER_HOSTS: readonly string[] = DEMO_MODEL_PRESETS
   (preset) => new URL(preset.profile.baseURL).hostname.toLowerCase(),
 );
 
+export function formatDemoTokenBudget(tokens: number, language = "zh-CN"): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(tokens) ? tokens : 0));
+  if (language.toLowerCase().startsWith("zh")) {
+    if (safe >= 10000) {
+      const wan = Math.floor(safe / 1000) / 10;
+      return `${wan.toFixed(1).replace(/\.0$/, "")} 万`;
+    }
+    return safe.toLocaleString("zh-CN");
+  }
+  if (safe >= 1000) {
+    const k = Math.floor(safe / 100) / 10;
+    return `${k.toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  return String(safe);
+}
+
 export function matchDemoModelPreset(baseURL: string): DemoModelPreset["id"] {
   const normalized = baseURL.trim().replace(/\/+$/, "").toLowerCase();
   const matched = DEMO_MODEL_PRESETS.find((preset) =>

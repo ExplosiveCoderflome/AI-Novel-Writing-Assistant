@@ -35,9 +35,9 @@ const DEFAULT_POLICY = Object.freeze({
   maxVisitorTokens: 2000000, maxGlobalTokens: 20000000, maxOutputTokens: 32768,
   hostedTrialEnabled: true,
   hostedVisitorDailyRequests: 25,
-  hostedVisitorDailyTokens: 120000,
+  hostedVisitorDailyTokens: 300000,
   hostedNetworkDailyRequests: 50,
-  hostedNetworkDailyTokens: 240000,
+  hostedNetworkDailyTokens: 600000,
   hostedHourlySharePercent: 20,
 });
 

@@ -1,6 +1,7 @@
 "use strict";
 
 const { randomUUID } = require("node:crypto");
+const { StringDecoder } = require("node:string_decoder");
 const { ModelLedger } = require("./ledger.cjs");
 const { textRequest } = require("./contract.cjs");
 const { ModelAdmission } = require("./admission.cjs");
@@ -42,8 +43,52 @@ function upstreamError(status, hosted = false) {
 
 function usageTokens(value) {
   const usage = value?.usage;
-  const count = usage?.total_tokens ?? (Number.isFinite(usage?.input_tokens) && Number.isFinite(usage?.output_tokens) ? usage.input_tokens + usage.output_tokens : undefined);
+  if (!usage || typeof usage !== "object") return undefined;
+  const count = usage.total_tokens
+    ?? (Number.isFinite(usage.input_tokens) && Number.isFinite(usage.output_tokens)
+      ? usage.input_tokens + usage.output_tokens
+      : undefined)
+    ?? (Number.isFinite(usage.prompt_tokens) && Number.isFinite(usage.completion_tokens)
+      ? usage.prompt_tokens + usage.completion_tokens
+      : undefined);
   return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+
+function parseSseDataPayload(line) {
+  const trimmed = line.trimStart();
+  if (!trimmed.startsWith("data:")) return null;
+  const payload = trimmed.slice(5).trim();
+  if (!payload || payload === "[DONE]") return null;
+  try {
+    return JSON.parse(payload);
+  } catch {
+    return null;
+  }
+}
+
+function extractSseOutputChars(value) {
+  if (!value || typeof value !== "object") return 0;
+  let chars = 0;
+  if (Array.isArray(value.choices)) {
+    for (const choice of value.choices) {
+      if (typeof choice?.delta?.content === "string") chars += choice.delta.content.length;
+      if (typeof choice?.delta?.reasoning_content === "string") chars += choice.delta.reasoning_content.length;
+      if (typeof choice?.message?.content === "string") chars += choice.message.content.length;
+      if (typeof choice?.text === "string") chars += choice.text.length;
+      if (Array.isArray(choice?.delta?.tool_calls)) {
+        for (const call of choice.delta.tool_calls) {
+          if (typeof call?.function?.arguments === "string") chars += call.function.arguments.length;
+        }
+      }
+    }
+  }
+  if (typeof value.delta === "string") chars += value.delta.length;
+  if (typeof value.output_text === "string") chars += value.output_text.length;
+  return chars;
+}
+
+function estimateCompletedHostedTokens(inputChars, outputChars) {
+  return Math.max(1, Math.ceil(Math.max(0, inputChars) * 0.7) + Math.ceil(Math.max(0, outputChars) * 0.85));
 }
 
 function createModelGateway(config, registry, { transport = sendPinned, resolveHost, turnstileFetch } = {}) {
@@ -130,11 +175,19 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
     });
   }
 
-  async function pipeUpstream({ upstream, res, guard, controller, record, feedback, isHosted, providerId }) {
+  async function pipeUpstream({ upstream, res, guard, controller, record, feedback, isHosted, providerId, inputChars = 0 }) {
     let observed;
     let received = 0;
+    let outputChars = 0;
     let pending = "";
     const isStream = (upstream.headers.get("content-type") || "").includes("text/event-stream");
+
+    const consumeSseLine = (line) => {
+      const value = parseSseDataPayload(line);
+      if (!value) return;
+      outputChars += extractSseOutputChars(value);
+      observed = usageTokens(value) ?? usageTokens(value.response) ?? observed;
+    };
 
     const guardPush = (raw) => {
       try {
@@ -173,7 +226,16 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
         broker.recordOutcome(record, feedback, { status: 422, code: "DEMO_CONTENT_BLOCKED", message: error.message });
         throw error;
       }
-      try { observed = usageTokens(JSON.parse(fullText)); } catch {}
+      try {
+        const parsed = JSON.parse(fullText);
+        observed = usageTokens(parsed) ?? usageTokens(parsed?.response);
+        outputChars = extractSseOutputChars(parsed) || fullText.length;
+      } catch {
+        outputChars = fullText.length;
+      }
+      if (observed === undefined && isHosted) {
+        observed = estimateCompletedHostedTokens(inputChars, outputChars);
+      }
       if (isHosted && providerId) hostedPool.markSuccess(providerId);
       broker.recordOutcome(record, feedback, null);
       res.writeHead(upstream.status, {
@@ -186,6 +248,7 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
     }
 
     const sseFilter = createSseOutputFilter(contentFilter);
+    const sseDecoder = new StringDecoder("utf8");
     let headersWritten = false;
     const ensureStreamHeaders = () => {
       if (headersWritten) return;
@@ -213,15 +276,10 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
       for (const out of readyChunks) {
         ensureStreamHeaders();
         await writeChunk(res, out, controller);
-        pending += out.toString("utf8");
+        pending += sseDecoder.write(Buffer.from(out));
         const lines = pending.split("\n");
         pending = lines.pop() || "";
-        for (const line of lines) if (line.startsWith("data: ")) {
-          try {
-            const value = JSON.parse(line.slice(6));
-            observed = usageTokens(value) ?? usageTokens(value.response) ?? observed;
-          } catch {}
-        }
+        for (const line of lines) consumeSseLine(line);
         if (pending.length > 262144) pending = "";
       }
     }
@@ -237,15 +295,19 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
     ensureStreamHeaders();
     for (const out of finalChunks) {
       await writeChunk(res, out, controller);
-      pending += out.toString("utf8");
+      pending += sseDecoder.write(Buffer.from(out));
       const lines = pending.split("\n");
       pending = lines.pop() || "";
-      for (const line of lines) if (line.startsWith("data: ")) {
-        try {
-          const value = JSON.parse(line.slice(6));
-          observed = usageTokens(value) ?? usageTokens(value.response) ?? observed;
-        } catch {}
-      }
+      for (const line of lines) consumeSseLine(line);
+    }
+    const decodedTail = sseDecoder.end();
+    if (decodedTail) pending += decodedTail;
+    if (pending.trim()) {
+      for (const line of pending.split("\n")) consumeSseLine(line);
+      pending = "";
+    }
+    if (observed === undefined && isHosted) {
+      observed = estimateCompletedHostedTokens(inputChars, outputChars);
     }
     if (isHosted && providerId) hostedPool.markSuccess(providerId);
     broker.recordOutcome(record, feedback, null);
@@ -264,11 +326,11 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
     const poolTotals = hostedPool.totals();
     const feedback = record.feedback;
 
-    // Pre-flight admission reserves input bytes plus a 4096-token output floor so high
-    // requested max_tokens do not prematurely block remaining daily quota. Post-call
-    // settlement reconciles to actual upstream total_tokens (or keeps this floor if usage is omitted).
+    // Pre-flight admission reserves an approximate input token count plus a 2048-token output floor
+    // so long Chinese/JSON prompts are not blocked prematurely. Post-call settlement reconciles to
+    // actual upstream total_tokens (or falls back to actual input + output text length on 200 OK).
     const estimateHostedTokens = (encodedJson, outputTokens) =>
-      Math.max(1, Math.ceil(encodedJson.length * 0.9)) + Math.min(outputTokens ?? 4096, 4096);
+      Math.max(1, Math.ceil(encodedJson.length * 0.65)) + Math.min(outputTokens ?? 2048, 2048);
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const probe = textRequest(input, responses, record.profile.model, null);
@@ -375,7 +437,17 @@ function createModelGateway(config, registry, { transport = sendPinned, resolveH
           json(res, failure.status, failure.message, failure.code);
           return;
         }
-        observed = await pipeUpstream({ upstream, res, guard, controller, record, feedback, isHosted: true, providerId: provider.id });
+        observed = await pipeUpstream({
+          upstream,
+          res,
+          guard,
+          controller,
+          record,
+          feedback,
+          isHosted: true,
+          providerId: provider.id,
+          inputChars: encoded.length,
+        });
         return;
       } catch (error) {
         if (chargedId) { ledger.settleHosted(chargedId, undefined); chargedId = undefined; }

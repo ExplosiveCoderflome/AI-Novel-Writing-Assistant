@@ -617,3 +617,107 @@ test("cross-origin hosted failover strips primary thinking controls and applies 
   assert.equal("enable_thinking" in seen[1].body, false);
   assert.deepEqual(seen[1].body.thinking, { type: "disabled" });
 });
+
+test("hosted SSE settles trailing usage inside guard.tail, no-space data frames, prompt+completion, and falls back to actual text when usage is omitted", async (t) => {
+  let callIndex = 0;
+  const config = createTempConfig({
+    hostedVisitorDailyRequests: 25,
+    hostedVisitorDailyTokens: 300000,
+    hostedNetworkDailyTokens: 600000,
+    hostedProviders: [
+      {
+        id: "modelscope-stream",
+        label: "ModelScope",
+        baseURL: "https://api-inference.modelscope.cn/v1",
+        model: "Qwen/Qwen2.5-72B-Instruct",
+        contextWindow: 128000,
+        // Long key ensures the trailing SSE usage frame lands inside responseGuard's tail buffer.
+        apiKey: "ms-very-long-secret-api-key-that-holds-trailing-sse-usage-bytes-1234567890",
+        dailyRequestLimit: 100,
+        dailyTokenLimit: 1000000,
+        priority: 1,
+      },
+    ],
+  });
+  const { origin, registry, gateway } = await startHarness(t, config, {
+    transport: async () => {
+      callIndex += 1;
+      if (callIndex === 1) {
+        // No space after "data:" and prompt_tokens + completion_tokens (no total_tokens), at tail without trailing newline.
+        const sse = [
+          'data:{"choices":[{"delta":{"content":"雨夜里的灯塔。"}}]}\n\n',
+          'data:{"choices":[],"usage":{"prompt_tokens":320,"completion_tokens":80}}',
+        ].join("");
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "text/event-stream" }),
+          body: (async function* () {
+            yield Buffer.from(sse, "utf8");
+          })(),
+        };
+      }
+      // Second call: completed 200 OK stream with NO usage field at all; should settle from actual input+output instead of inflated 2048 floor.
+      const sseNoUsage = 'data: {"choices":[{"delta":{"content":"简短回复"}}]}\n\ndata: [DONE]\n\n';
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "text/event-stream" }),
+        body: (async function* () {
+          yield Buffer.from(sseNoUsage, "utf8");
+        })(),
+      };
+    },
+  });
+
+  const { visitor } = registry.reserve("g".repeat(43), "198.51.100.77");
+  await fetch(`${origin}/api/demo/model/hosted`, {
+    method: "POST",
+    headers: { "x-test-visitor": visitor.id, "content-type": "application/json" },
+    body: "{}",
+  });
+  const access = gateway.modelAccess(visitor);
+
+  const res1 = await fetch(`${access.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${access.key}`, "content-type": "application/json" },
+    body: JSON.stringify({ model: access.model, stream: true, messages: [{ role: "user", content: "写一句开场" }] }),
+  });
+  assert.equal(res1.status, 200);
+  await res1.text();
+
+  const status1 = await (await fetch(`${origin}/api/demo/model`, {
+    headers: { "x-test-visitor": visitor.id },
+  })).json();
+  assert.equal(status1.hosted.visitorDailyTokens, 300000);
+  assert.equal(status1.hosted.visitorUsedTokens, 400);
+  assert.equal(status1.hosted.visitorRemainingTokens, 299600);
+
+  const res2 = await fetch(`${access.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${access.key}`, "content-type": "application/json" },
+    body: JSON.stringify({ model: access.model, stream: true, messages: [{ role: "user", content: "继续" }] }),
+  });
+  assert.equal(res2.status, 200);
+  await res2.text();
+
+  const status2 = await (await fetch(`${origin}/api/demo/model`, {
+    headers: { "x-test-visitor": visitor.id },
+  })).json();
+  assert.equal(status2.hosted.visitorUsedRequests, 2);
+  // Fallback settlement uses actual input + output text rather than keeping the 2048-token pre-reservation floor.
+  assert.ok(status2.hosted.visitorUsedTokens > 400 && status2.hosted.visitorUsedTokens < 1000,
+    `expected actual-text fallback settlement, got ${status2.hosted.visitorUsedTokens}`);
+
+  // When token quota runs out while requests remain, error explicitly cites insufficient Token quota.
+  registry.setPolicy({ hostedVisitorDailyTokens: status2.hosted.visitorUsedTokens + 50 });
+  const tokenBlocked = await fetch(`${access.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${access.key}`, "content-type": "application/json" },
+    body: JSON.stringify({ model: access.model, stream: true, messages: [{ role: "user", content: "再来一章" }] }),
+  });
+  assert.equal(tokenBlocked.status, 429);
+  const blockedPayload = await tokenBlocked.json();
+  assert.equal(blockedPayload.error.code, "DEMO_HOSTED_TOKEN_QUOTA_EXHAUSTED");
+  assert.match(blockedPayload.error.message, /Token/);
+});

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setDemoVisitorNamespace } from "../demoSession.ts";
 import { activateHostedModel, authorizePendingCalls, clearModelProfile, DEMO_MODEL_PRESETS, defaultDemoModel,
-  matchDemoModelPreset, normalizeDemoProfile, putModelProfile, readTabModel, resolveTabKey, restoreModelProfile,
+  formatDemoTokenBudget, matchDemoModelPreset, normalizeDemoProfile, putModelProfile, readTabModel, resolveTabKey, restoreModelProfile,
   storeTabModel } from "./index.ts";
 import { readModelFeedback, requiresModelCorrection } from "./index.ts";
 
@@ -249,4 +249,21 @@ test("包含 ModelScope 预设且内置体验模式无需标签页密钥即可�
   }, "hv1");
   assert.equal(blocked?.lastFailure?.code, "DEMO_CONTENT_BLOCKED");
   assert.equal(requiresModelCorrection(blocked), false);
+
+  assert.equal(formatDemoTokenBudget(300000, "zh-CN"), "30 万");
+  assert.equal(formatDemoTokenBudget(299600, "zh-CN"), "29.9 万");
+  assert.equal(formatDemoTokenBudget(185000, "zh-CN"), "18.5 万");
+  assert.equal(formatDemoTokenBudget(7400, "zh-CN"), "7,400");
+  assert.equal(formatDemoTokenBudget(300000, "en"), "300k");
+  assert.equal(formatDemoTokenBudget(299600, "en"), "299.6k");
+  assert.equal(formatDemoTokenBudget(7400, "en"), "7.4k");
+
+  const tokenExhausted = readModelFeedback({
+    profileVersion: "hv1",
+    lastSuccessAt: null,
+    lastFailure: { code: "DEMO_HOSTED_TOKEN_QUOTA_EXHAUSTED", at: Date.now() },
+  }, "hv1");
+  assert.equal(tokenExhausted?.lastFailure?.code, "DEMO_HOSTED_TOKEN_QUOTA_EXHAUSTED");
+  assert.equal(tokenExhausted?.lastFailure?.uiMessage?.key, "demo:hostedTokenQuotaExhausted");
+  assert.equal(requiresModelCorrection(tokenExhausted), true);
 });
