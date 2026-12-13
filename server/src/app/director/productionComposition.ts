@@ -23,7 +23,7 @@ import { generateAutoCharacterCastDraft, appendCharacterCastOptionsDraft } from 
 import { NovelCorePipelineService } from "../../services/novel/novelCorePipelineService";
 import {buildDirectorCompletionProfile} from "@ai-novel/shared/types/directorCompletion";
 import { DIRECTOR_ISSUE_CATALOG_BY_CODE, DIRECTOR_ISSUE_CODES, DIRECTOR_ISSUE_POLICY_PRESETS, directorIssuePolicySchema, type DirectorIssuePolicy } from "@ai-novel/shared/types/directorIssue";
-import { requireLaunch, modelOptions, bookContractInput, targetVolume, executionWindow, readExecutionWindow } from "./productionInputs";
+import { requireLaunch, modelOptions, bookContractInput, targetVolume, executionWindow, ensureExecutionWindowRoutes, readExecutionWindow } from "./productionInputs";
 import { readBatchOutcome } from "./batchOutcome";
 import {readEditedArtifact, resumeBusiness, cancelBusiness} from "./savedContent";
 import {confirmedCastForPlanning} from "./revisions/castDiscussion";
@@ -109,7 +109,8 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
     }, contentHash}),
     volume_chapter_list: context => context.contract.chapterRange ? productionRoutes(context) : fullVolumeRoutes(context),
     chapter_detail_bundle: createChapterDetailBundleStepHandler({volumeService: volumes, inputProvider: async context => {
-      const workspace = await volumes.getVolumes(context.contract.novelId, {hydrateCanonical:false});return {...modelOptions(context), workspace, targets: executionWindow(context, workspace).targets};
+      const {workspace, targets} = await ensureExecutionWindowRoutes(context, {volumes, routeService});
+      return {...modelOptions(context), workspace, targets};
     }, resolveIssues: async (_context, reports) => resolveChapterQualityReports(reports), contentHash}),
     execution_contract_sync: createExecutionContractSyncStepHandler({volumeService: {syncVolumeChaptersWithOptions:(novelId,input,options)=>volumes.syncVolumeChaptersWithOptions(novelId,input,{...options,hydrateCanonical:false})}, chapterService: new ChapterService(), inputProvider: async context => {
       const workspace = await volumes.getVolumes(context.contract.novelId, {hydrateCanonical:false});

@@ -30,7 +30,7 @@ export class ProjectionService {
   constructor(private readonly deps: ProjectionServiceDeps) {}
 
   async get(runId: string): Promise<DashboardView> {
-    const { contract, control, facts, executionFailure, actionRejection, chapterListProgress } = await this.deps.factsLoader.load(runId);
+    const { contract, control, facts, executionFailure, executionFailureCode, actionRejection, chapterListProgress } = await this.deps.factsLoader.load(runId);
     const plan = this.deps.planRegistry.get(contract.planVersion);
     if (!plan) {
       throw new UnknownPlanVersionError(contract.planVersion);
@@ -45,6 +45,7 @@ export class ProjectionService {
       plan,
       facts,
       executionFailure,
+      executionFailureCode,
       actionRejection,
       chapterListProgress,
       artifactTypes: Object.fromEntries(Object.entries(artifactTypes).map(([type,info]) => [type,{

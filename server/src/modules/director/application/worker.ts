@@ -156,10 +156,22 @@ export class DirectorWorker {
     }
     const stepId = control.cursorStepId ?? null;
     const failures = executionRecoveryFailures(events, stepId).length;
+    const errorCode = typeof error === "object"
+      && error !== null
+      && "details" in error
+      && typeof (error as { details?: { code?: unknown } }).details?.code === "string"
+      ? (error as { details: { code: string } }).details.code
+      : undefined;
     await this.deps.eventLog.append({
       runId,
       type: "execution_failure",
-      payload: { attempt: failures + 1, controlVersion: control.version, stepId, message: error instanceof Error ? error.message : "unknown execution failure" },
+      payload: {
+        attempt: failures + 1,
+        controlVersion: control.version,
+        stepId,
+        message: error instanceof Error ? error.message : "unknown execution failure",
+        ...(errorCode ? { code: errorCode } : {}),
+      },
     });
     const maxAttempts = Math.max(0, Math.floor(this.deps.recoveryPolicy.maxAttempts(contract)));
     if (failures + 1 <= maxAttempts) return;

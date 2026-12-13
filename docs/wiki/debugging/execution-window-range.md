@@ -15,15 +15,21 @@
 ## Current Rule
 
 - `executionWindow` 返回授权范围内的全部章节：按卷规划匹配起止章之间的每一章，目标按章序排列，`executionRange` 取完整的起止章。
-- 范围内的每一章都必须有且只有一条章节路线：缺章、重章、章序不连续时抛 422「授权范围缺少唯一的章节路线。」
+- `volume_chapter_list` 仍保持有界开场路线窗口（`min = min(3, remaining)`，`target = min(5, remaining)`），避免在开书阶段一次性生成整卷全部章节。
+- 进入 `chapter_detail_bundle` 前，必须通过 `ensureExecutionWindowRoutes` 检查当前授权范围：
+  - 若范围内存在**缺失章节路线**（包括授权 > 5 章、或书内已有 3 章但授权 1—5 章、或起始章在已规划章节之后导致的零匹配），先按 `ensureFrom = min(range.from, max(1, maxPlannedOrder + 1))`、`needed = range.to - ensureFrom + 1` 自动调用 `ChapterRouteWindowService.ensureRouteWindow` 补齐连续路线，再重读卷规划进入细化。
+  - 若存在**重复章序**（跨卷或同卷内重复），禁止静默挑选其一，也不得在其上自动补齐，直接抛 422 并附结构化错误码 `DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE`，明确列出冲突章号与涉及卷名。
+  - 若自动补齐后仍缺少章节路线，抛 422 并附结构化错误码 `DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE`，明确列出缺失章号范围与下一步操作指引。
+- `DirectorWorker` 在记录 `execution_failure` 事件时透传结构化错误码 `code`；`FactsLoader` 读取 `executionFailureCode` 后，`projection.ts` 在重试耗尽暂停态直接提供主导航按钮「打开节奏与拆章规划」（`/novels/:novelId/edit?stage=structured`），并保留「从保存进度继续」与「取消本次创作」，避免卡死无恢复入口。
 - 范围本身无效（起止章不是正整数、起始章小于 1、结束章小于起始章）时抛 422「章节授权范围无效。」
 - 未传范围时抛 400，与之前一致。
 - 大纲交接路径仍要求单章范围（`OUTLINE_SINGLE_CHAPTER_REQUIRED`），与大纲启动入口的单章约定对应。
 
 ## Failure Modes
 
-- 卷规划里缺了范围内的某一章：执行窗口抛 422，run 在正文准备前停下，不会写出半截范围。先补齐卷拆章列表再启动。
-- 同一章序在两卷各出现一次：路线不唯一，同样抛 422；先处理卷规划里的重复章序。
+- 授权超过 5 章或已有 3 章请求 4—5 章：上游 `volume_chapter_list` 只保底 3—5 章，若下游不做 `ensureExecutionWindowRoutes` 自动补齐，会 100% 在 `chapter_detail_bundle` 触发 422 并重试耗尽死循环。
+- 卷规划里缺了范围内的某一章且无法自动补齐（如缺少卷战略/中间空洞）：抛 422 并列出具体缺章号与操作指引，导演台暂停卡片提供「打开节奏与拆章规划」直达入口。
+- 同一章序在两卷或同卷重复出现：抛 422 并指明冲突章号及所在卷名，导演台暂停卡片提供「打开节奏与拆章规划」直达入口，由作者清理后再继续。
 - 大纲开书带多章范围：大纲交接在 open 时抛 `OUTLINE_SINGLE_CHAPTER_REQUIRED`，这是大纲路自己的规则，不是执行窗口的问题。
 
 ## Related Modules
