@@ -55,6 +55,7 @@ import {
   saveProviderImageModel,
 } from "../services/settings/ProviderImageSettingsService";
 import {
+  deleteProviderExplicitReasoningEffort,
   getProviderExplicitReasoningEffort,
   getProviderRequestProtocol,
   listProviderExplicitReasoningEfforts,
@@ -788,7 +789,9 @@ router.put(
       if (body.requestProtocol !== undefined) {
         await saveProviderRequestProtocol(provider, body.requestProtocol);
       }
-      if (!isDeepSeekProvider && body.reasoningEffort !== undefined) {
+      if (isDeepSeekProvider) {
+        await deleteProviderExplicitReasoningEffort(provider);
+      } else if (body.reasoningEffort !== undefined) {
         await saveProviderExplicitReasoningEffort(provider, body.reasoningEffort);
       }
 

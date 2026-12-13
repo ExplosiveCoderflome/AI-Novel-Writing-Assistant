@@ -395,4 +395,36 @@ test("structured planner route honors explicit reasoningEffort on both Chat Comp
   });
   assert.equal(explicitPlain.reasoningEffort, "medium");
   assert.equal(explicitPlain.modelKwargs.reasoning_effort, "medium");
+
+  // 4. Capability-enforced non-thinking structured models (e.g. official DeepSeek) stay disabled even with route effort.
+  await saveModelRouteReasoningEffort("planner", "high");
+  prisma.modelRouteConfig.findUnique = async ({ where }) => (where?.taskType === "planner" ? {
+    taskType: "planner",
+    provider: "deepseek",
+    model: "deepseek-flash",
+    temperature: 0.4,
+    maxTokens: 4096,
+    requestProtocol: "openai_compatible",
+    structuredResponseFormat: "json_object",
+  } : null);
+  secretStore.getProvider = async (provider) => (provider === "deepseek" ? {
+    provider: "deepseek",
+    displayName: "DeepSeek",
+    key: "sk-deepseek-test",
+    model: "deepseek-flash",
+    baseURL: "https://api.deepseek.com/v1",
+    authMode: "bearer",
+    isActive: true,
+    reasoningEnabled: true,
+    reasoningEffort: "high",
+  } : null);
+  factory.setProviderSecretCache("deepseek", null);
+  const deepseekStructured = await factory.resolveLLMClientOptions("deepseek", {
+    taskType: "planner",
+    executionMode: "structured",
+  });
+  assert.equal(deepseekStructured.reasoningEnabled, false);
+  assert.equal(deepseekStructured.reasoningForcedOff, true);
+  assert.deepEqual(deepseekStructured.modelKwargs, { thinking: { type: "disabled" } });
+  factory.setProviderSecretCache("deepseek", null);
 });

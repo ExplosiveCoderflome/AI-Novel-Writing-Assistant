@@ -421,7 +421,7 @@ export async function resolveLLMClientOptions(
   const shouldForceDisableReasoning = Boolean(
     structuredProfile
       && structuredProfile.requiresNonThinkingForStructured
-      && explicitEffortOverride == null,
+      && (structuredProfile.supportsReasoningToggle || explicitEffortOverride == null),
   );
   const modernStructuredThinking = executionMode === "structured" && !useLegacyStructuredThinking();
   const defaultStructuredThinkingOff = modernStructuredThinking
