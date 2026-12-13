@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { buildAdaptationCarryover } = require("../fixtures/adaptationCarryover.cjs");
 const { loadRuntimeSource } = require("../novelProduction/sourceHarness.cjs");
-const { createEmptyOpeningBrief, isOpeningBriefLaunchable } = require("../../dist/app/director/bookOpeningAgent/brief");
+const { clampOpeningText, createEmptyOpeningBrief, isOpeningBriefLaunchable } = require("../../dist/app/director/bookOpeningAgent/brief");
 const { launchBookOpeningSchema } = require("@ai-novel/shared/types/director/bookOpeningAgent");
 
 function harness({ generateCarryover = async input => ({ status: "ready", contract: buildAdaptationCarryover({
@@ -12,10 +12,14 @@ function harness({ generateCarryover = async input => ({ status: "ready", contra
   const errors = { AppError: class AppError extends Error {} };
   const reference = loadRuntimeSource("../../../app/director/bookOpeningAgent/reference.ts", {
     "@ai-novel/shared/types/director/bookOpeningAgent": require("@ai-novel/shared/types/director/bookOpeningAgent"),
+    "./brief": { clampOpeningText },
     "../../../middleware/errorHandler": errors,
     "../../../services/novel/NovelReferenceService": { novelReferenceService: {
       getAnalysisSummaryMeta: async id => {
         reads.push(id);
+        if (id === "ref-emoji") {
+          return { id, documentTitle: `${"书".repeat(199)}🔥超长标题`, title: "Analysis" };
+        }
         return ["ref-A", "ref-B"].includes(id)
           ? { id, documentTitle: `Book ${id.slice(-1)}`, title: "Analysis" } : null;
       },
@@ -144,6 +148,9 @@ test("chat reference resolution clears a prior carryover summary when the bindin
   const detached = await h.resolveOpeningReferenceBrief(h.brief, { referenceBookAnalysisId: null });
   assert.equal(detached.binding, null);
   assert.equal(detached.brief.referenceCarryoverSummary, "");
+  const emojiRes = await h.resolveOpeningReferenceBrief(h.brief, { referenceBookAnalysisId: "ref-emoji" });
+  assert.ok(emojiRes.brief.referenceBookTitle.length <= 200);
+  assert.equal(/[\uD800-\uDBFF]$/.test(emojiRes.brief.referenceBookTitle), false);
 });
 
 test("the real conversation stream finishes only after a delayed brief commit or persisted failure", async t => {

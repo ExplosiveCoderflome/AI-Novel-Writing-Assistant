@@ -10,13 +10,15 @@ import type { PromptAsset } from "../../../core/promptTypes";
 import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT } from "@ai-novel/shared/types/novelDirector";
 
 const optStr = (maxLen: number) => z.string().trim().max(maxLen).nullable().optional();
-const optStrArr = (maxItems: number, maxLen: number) =>
-  z.array(z.string().trim().min(1).max(maxLen)).max(maxItems).nullable().optional();
+// Keep item-level constraints here while leaving array counts unconstrained at parse time;
+// mergeBookOpeningBrief and buildOpeningTurnPayload clamp list counts to BOOK_OPENING_FIELD_LIMITS before persistence.
+const optStrArr = (maxLen: number) =>
+  z.array(z.string().trim().min(1).max(maxLen)).nullable().optional();
 
 export const bookOpeningBriefPatchSchema = z.object({
   narrativeForm: z.enum(["long_novel", "short_story"]).nullable().optional(),
   workingTitle: optStr(BOOK_OPENING_FIELD_LIMITS.workingTitle),
-  alternateTitles: optStrArr(BOOK_OPENING_FIELD_LIMITS.alternateTitlesMax, BOOK_OPENING_FIELD_LIMITS.alternateTitleItem),
+  alternateTitles: optStrArr(BOOK_OPENING_FIELD_LIMITS.alternateTitleItem),
   logline: optStr(BOOK_OPENING_FIELD_LIMITS.logline),
   positioning: optStr(BOOK_OPENING_FIELD_LIMITS.positioning),
   sellingPoint: optStr(BOOK_OPENING_FIELD_LIMITS.sellingPoint),
@@ -27,7 +29,7 @@ export const bookOpeningBriefPatchSchema = z.object({
   progressionLoop: optStr(BOOK_OPENING_FIELD_LIMITS.progressionLoop),
   first30ChapterPromise: optStr(BOOK_OPENING_FIELD_LIMITS.first30ChapterPromise),
   targetAudience: optStr(BOOK_OPENING_FIELD_LIMITS.targetAudience),
-  toneKeywords: optStrArr(BOOK_OPENING_FIELD_LIMITS.toneKeywordsMax, BOOK_OPENING_FIELD_LIMITS.toneKeywordItem),
+  toneKeywords: optStrArr(BOOK_OPENING_FIELD_LIMITS.toneKeywordItem),
   estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(500).nullable().optional(),
   genreId: optStr(BOOK_OPENING_FIELD_LIMITS.genreId),
   genreName: optStr(BOOK_OPENING_FIELD_LIMITS.genreName),
@@ -41,14 +43,10 @@ export const bookOpeningBriefPatchSchema = z.object({
 
 export const bookOpeningAgentOutputSchema = z.object({
   replyText: z.string().trim().min(1).max(3000),
-  quickReplies: z.array(z.string().trim().min(1).max(BOOK_OPENING_FIELD_LIMITS.quickReplyItem))
-    .max(BOOK_OPENING_FIELD_LIMITS.quickRepliesMax)
-    .default([]),
+  quickReplies: z.array(z.string().trim().min(1).max(BOOK_OPENING_FIELD_LIMITS.quickReplyItem)).default([]),
   brief: bookOpeningBriefPatchSchema,
   readyToLaunch: z.boolean().default(false),
-  missingNotes: z.array(z.string().trim().min(1).max(BOOK_OPENING_FIELD_LIMITS.missingNoteItem))
-    .max(BOOK_OPENING_FIELD_LIMITS.missingNotesMax)
-    .default([]),
+  missingNotes: z.array(z.string().trim().min(1).max(BOOK_OPENING_FIELD_LIMITS.missingNoteItem)).default([]),
 });
 
 export type BookOpeningAgentRawOutput = z.infer<typeof bookOpeningAgentOutputSchema>;

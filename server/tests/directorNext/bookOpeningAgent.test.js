@@ -419,7 +419,33 @@ test("mergeBookOpeningBrief clamps over-length fields and buildOpeningTurnPayloa
   assert.equal(restored.brief.referenceCarryoverSummary, merged.referenceCarryoverSummary);
 });
 
-test("formatBookOpeningTurnFailure preserves concrete ZodError, AppError, and runtime error details", () => {
+test("bookOpeningAgentOutputSchema accepts extra list items so merge/payload can clamp them instead of failing", () => {
+  const parsed = bookOpeningAgentOutputSchema.parse({
+    replyText: "这里整理了多个方向供你挑选。",
+    quickReplies: ["选项一", "选项二", "选项三", "选项四", "选项五", "选项六"],
+    missingNotes: ["提示一", "提示二", "提示三", "提示四", "提示五"],
+    readyToLaunch: true,
+    brief: {
+      workingTitle: "青云旧账",
+      logline: "小账房借盐税旧案撬动州府暗网。",
+      alternateTitles: ["备选1", "备选2", "备选3", "备选4", "备选5", "备选6"],
+      toneKeywords: ["悬疑", "权谋", "古风", "智斗", "反转", "慢热", "群像", "写实", "高能"],
+    },
+  });
+  const merged = mergeBookOpeningBrief(null, parsed.brief, SAMPLE_CATALOG, "zh-CN");
+  const payload = buildOpeningTurnPayload({
+    brief: merged,
+    quickReplies: parsed.quickReplies,
+    readyToLaunch: parsed.readyToLaunch,
+    missingNotes: parsed.missingNotes,
+  });
+  assert.equal(merged.alternateTitles.length, BOOK_OPENING_FIELD_LIMITS.alternateTitlesMax);
+  assert.equal(merged.toneKeywords.length, BOOK_OPENING_FIELD_LIMITS.toneKeywordsMax);
+  assert.equal(payload.quickReplies.length, BOOK_OPENING_FIELD_LIMITS.quickRepliesMax);
+  assert.equal(payload.missingNotes.length, BOOK_OPENING_FIELD_LIMITS.missingNotesMax);
+});
+
+test("formatBookOpeningTurnFailure preserves concrete ZodError, AppError, model errors, and strips internal prompt prefixes", () => {
   const zodRes = bookOpeningBriefSchema.safeParse({ referenceCarryoverSummary: "字".repeat(1300) });
   assert.equal(zodRes.success, false);
   const zhZod = formatBookOpeningTurnFailure(zodRes.error, "zh-CN");
@@ -431,5 +457,16 @@ test("formatBookOpeningTurnFailure preserves concrete ZodError, AppError, and ru
   assert.match(enZod, /length limit/);
 
   assert.equal(formatBookOpeningTurnFailure(new AppError("所选参考拆书不可用", 400), "zh-CN"), "所选参考拆书不可用");
-  assert.match(formatBookOpeningTurnFailure(new Error("429 rate limit exceeded"), "zh-CN"), /429 rate limit exceeded/);
+  assert.match(formatBookOpeningTurnFailure(new Error("429 rate limit exceeded"), "zh-CN"), /请求过于频繁|429/);
+
+  const structuredErr = new Error("[novel.director.book_opening_agent@v2] LLM 输出经修复后仍未通过 Schema 校验。错误：invalid");
+  structuredErr.name = "StructuredOutputError";
+  const zhStructured = formatBookOpeningTurnFailure(structuredErr, "zh-CN");
+  assert.doesNotMatch(zhStructured, /book_opening_agent@v2/);
+  assert.match(zhStructured, /格式校验/);
+
+  const prefixedErr = new Error("[novel.director.book_opening_agent@v2] 数据库连接中断");
+  const zhPrefixed = formatBookOpeningTurnFailure(prefixedErr, "zh-CN");
+  assert.doesNotMatch(zhPrefixed, /book_opening_agent@v2/);
+  assert.match(zhPrefixed, /数据库连接中断/);
 });

@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { formatModelError } from "@ai-novel/shared/errors";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT } from "@ai-novel/shared/types/novelDirector";
 import {
@@ -408,13 +409,25 @@ export function formatBookOpeningTurnFailure(
       ? `本轮开书构思未能保存：${fieldLabel}超出长度上限，请重试。`
       : `本轮开书构思未能保存：${fieldLabel}格式校验未通过，请重试。`;
   }
+  if (!isEn) {
+    const modelError = formatModelError(error);
+    if (modelError) {
+      return modelError;
+    }
+  }
   if (error instanceof Error) {
+    if (error.name === "StructuredOutputError") {
+      return isEn
+        ? "This opening turn did not finish because the model output did not match the expected structure. Please try again."
+        : "本轮开书构思未完成：模型返回的结构化内容未通过格式校验，可以简化要求或再试一次。";
+    }
     const firstLine = error.message
       .split(/\r?\n/)
       .map(line => line.trim())
       .find(Boolean);
     if (firstLine) {
-      const detail = clampOpeningText(firstLine.replace(/\s+/g, " "), 220);
+      const stripped = firstLine.replace(/^\[[^\]]+@v\d+[^\]]*\]\s*/i, "").trim();
+      const detail = clampOpeningText((stripped || firstLine).replace(/\s+/g, " "), 220);
       return isEn
         ? `This opening turn did not finish: ${detail}. Please try again.`
         : `本轮开书构思未完成：${detail}。可以调整后重试。`;
