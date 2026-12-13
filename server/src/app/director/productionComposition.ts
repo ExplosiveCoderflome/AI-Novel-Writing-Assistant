@@ -59,8 +59,10 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
   const contentHash = artifactContentHash;
   const fullVolumeRoutes = createVolumeChapterListStepHandler({volumeService: volumes, inputProvider: async context => {
     const workspace = await volumes.getVolumes(context.contract.novelId, {hydrateCanonical:false});
+    const launch = requireLaunch(context.contract);
     return {...modelOptions(context), workspace, targetVolumeId: targetVolume(context, workspace),
-      estimatedChapterCount: requireLaunch(context.contract).estimatedChapterCount};
+      estimatedChapterCount: launch.estimatedChapterCount,
+      ...(launch.polishChapterTitles ? {polishChapterTitles: true} : {})};
   }, contentHash, onProgress: (context, progress) => events.append({
     runId: context.runId, type: "chapter_list_progress",
     payload: {controlVersion: context.control.version, progress},
@@ -69,7 +71,9 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
   const productionRoutes = createChapterRouteWindowStepHandler({volumeService: volumes, routeService,
     inputProvider: async context => {
       const workspace = await volumes.getVolumes(context.contract.novelId, {hydrateCanonical:false});
-      return {...modelOptions(context), targetVolumeId: targetVolume(context, workspace)};
+      const launch = requireLaunch(context.contract);
+      return {...modelOptions(context), targetVolumeId: targetVolume(context, workspace),
+        ...(launch.polishChapterTitles ? {polishChapterTitles: true} : {})};
     }, contentHash});
   const stepRegistry = createProductionStepRegistry(withStepUsage(withOutlineOpeningSteps({
     story_macro: createStoryMacroStepHandler({storyMacroService: macro, inputProvider: async context => ({...modelOptions(context), storyInput: requireLaunch(context.contract).storyInput}), contentHash}),
@@ -99,9 +103,11 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
       const range = context.contract.chapterRange;
       if (range) {
         const remaining = range.to-range.from+1;
+        const launch = requireLaunch(context.contract);
         await routeService.ensureRouteWindow(context.contract.novelId, range.from, {
           ...modelOptions(context), min: Math.min(3, remaining), target: Math.min(5, remaining), taskId: context.runId,
-          completionProfile: buildDirectorCompletionProfile(requireLaunch(context.contract).estimatedChapterCount),
+          completionProfile: buildDirectorCompletionProfile(launch.estimatedChapterCount),
+          ...(launch.polishChapterTitles ? {polishChapterTitles: true} : {}),
         });
       }
       const workspace = await volumes.getVolumes(context.contract.novelId, {hydrateCanonical:false});

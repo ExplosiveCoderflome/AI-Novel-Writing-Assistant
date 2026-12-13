@@ -1,0 +1,176 @@
+import type { VolumePlan, VolumePlanDocument } from "@ai-novel/shared/types/novel";
+import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
+import { resolveNovelWritingLanguage } from "../../../../prompting/execution/writingLanguage";
+import { chapterTitlePolishPrompt } from "../../../../prompting/prompts/novel/volume/chapterTitlePolish.prompt";
+import type { VolumeGenerateOptions } from "../volumeModels";
+
+export interface PolishChapterTitlesNovelMeta {
+  title: string;
+  genreName?: string | null;
+  styleTone?: string | null;
+}
+
+export interface PolishVolumeChapterTitlesOptions extends VolumeGenerateOptions {
+  novelMeta?: PolishChapterTitlesNovelMeta;
+  targetChapterOrders?: number[];
+  draftedChapterIds?: ReadonlySet<string>;
+  nonBlocking?: boolean;
+}
+
+export interface PolishVolumeChapterTitlesResult {
+  document: VolumePlanDocument;
+  evaluatedCount: number;
+  polishedCount: number;
+  updatedOrders: number[];
+}
+
+export async function polishVolumeChapterTitles(
+  document: VolumePlanDocument,
+  volume: VolumePlan,
+  options: PolishVolumeChapterTitlesOptions,
+): Promise<PolishVolumeChapterTitlesResult> {
+  const writingLanguage = await resolveNovelWritingLanguage({
+    novelId: document.novelId,
+    taskId: options.taskId,
+    writingLanguage: options.writingLanguage,
+  });
+  const chapters = [...volume.chapters].sort((a, b) => a.chapterOrder - b.chapterOrder);
+  const targetOrderSet = options.targetChapterOrders?.length
+    ? new Set(options.targetChapterOrders)
+    : null;
+  const targets = chapters.filter((chapter) => {
+    const hasDraftedProse = options.draftedChapterIds
+      ? Boolean(chapter.chapterId && options.draftedChapterIds.has(chapter.chapterId))
+      : Boolean(chapter.chapterId);
+    return !hasDraftedProse && (!targetOrderSet || targetOrderSet.has(chapter.chapterOrder));
+  });
+  if (targets.length === 0) {
+    return {
+      document,
+      evaluatedCount: 0,
+      polishedCount: 0,
+      updatedOrders: [],
+    };
+  }
+
+  const allBookTitles = new Set(
+    document.volumes
+      .flatMap(item => item.chapters)
+      .filter(chapter => !targets.some(target => target.volumeId === chapter.volumeId && target.chapterOrder === chapter.chapterOrder))
+      .map(chapter => chapter.title.trim())
+      .filter(Boolean),
+  );
+
+  const replacements = new Map<number, string>();
+  const updatedOrders: number[] = [];
+
+  try {
+    for (let offset = 0; offset < targets.length; offset += 16) {
+      const batch = targets.slice(offset, offset + 16);
+      const batchOrderSet = new Set(batch.map(chapter => chapter.chapterOrder));
+      const reservedTitles = Array.from(new Set([
+        ...allBookTitles,
+        ...chapters
+          .filter(chapter => !batchOrderSet.has(chapter.chapterOrder))
+          .map(chapter => (replacements.get(chapter.chapterOrder) ?? chapter.title).trim())
+          .filter(Boolean),
+      ])).slice(0, 120);
+
+      const { output } = await runStructuredPrompt({
+        asset: chapterTitlePolishPrompt,
+        promptInput: {
+          novelTitle: options.novelMeta?.title || volume.title,
+          genreName: options.novelMeta?.genreName ?? null,
+          styleTone: options.novelMeta?.styleTone ?? null,
+          volumeTitle: volume.title,
+          guidance: options.guidance?.trim() || null,
+          chapters: batch.map(({ chapterOrder, title, summary }) => ({
+            chapterOrder,
+            title,
+            summary,
+          })),
+          reservedTitles,
+        },
+        options: {
+          writingLanguage,
+          provider: options.provider,
+          model: options.model,
+          temperature: options.temperature ?? 0.6,
+          automaticMaxTokens: 500 + batch.length * 100,
+          novelId: document.novelId,
+          volumeId: volume.id,
+          taskId: options.taskId,
+          stage: "structured_outline",
+          itemKey: "chapter_title_polish",
+          scope: "chapter_list",
+          entrypoint: options.entrypoint,
+          signal: options.signal,
+        },
+      });
+
+      const usedInBatch = new Set<string>(reservedTitles);
+      const originalByOrder = new Map(batch.map(chapter => [chapter.chapterOrder, chapter.title.trim()]));
+      const expectedOrders = new Set(batchOrderSet);
+
+      for (const item of output.chapters) {
+        if (!expectedOrders.delete(item.chapterOrder)) {
+          continue;
+        }
+        const originalTitle = originalByOrder.get(item.chapterOrder) ?? "";
+        const nextTitle = item.title.trim();
+        if (!item.needsPolish || !nextTitle || nextTitle === originalTitle || usedInBatch.has(nextTitle)) {
+          if (originalTitle) {
+            usedInBatch.add(originalTitle);
+          }
+          continue;
+        }
+        usedInBatch.add(nextTitle);
+        replacements.set(item.chapterOrder, nextTitle);
+        updatedOrders.push(item.chapterOrder);
+      }
+    }
+  } catch (error) {
+    if (options.nonBlocking) {
+      console.warn("[volume.chapter_title_polish] Optional chapter title polish skipped due to error", {
+        novelId: document.novelId,
+        volumeId: volume.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return {
+        document,
+        evaluatedCount: targets.length,
+        polishedCount: 0,
+        updatedOrders: [],
+      };
+    }
+    throw error;
+  }
+
+  if (replacements.size === 0) {
+    return {
+      document,
+      evaluatedCount: targets.length,
+      polishedCount: 0,
+      updatedOrders: [],
+    };
+  }
+
+  const nextDocument: VolumePlanDocument = {
+    ...document,
+    volumes: document.volumes.map(item => (item.id === volume.id
+      ? {
+        ...item,
+        chapters: item.chapters.map(chapter => (replacements.has(chapter.chapterOrder)
+          ? { ...chapter, title: replacements.get(chapter.chapterOrder)! }
+          : chapter)),
+      }
+      : item)),
+  };
+
+  return {
+    document: nextDocument,
+    evaluatedCount: targets.length,
+    polishedCount: replacements.size,
+    updatedOrders: updatedOrders.sort((a, b) => a - b),
+  };
+}

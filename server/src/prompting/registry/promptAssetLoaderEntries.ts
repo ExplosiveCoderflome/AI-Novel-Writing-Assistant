@@ -403,6 +403,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/volume/chapterTitleRepair.prompt").chapterTitleRepairPrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.volume.chapter_title_polish@v1",
+    load: () => require("../prompts/novel/volume/chapterTitlePolish.prompt").chapterTitlePolishPrompt as UnknownPromptAsset,
+  },
+  {
     key: "novel.volume.chapter_purpose@v3",
     load: () => require("../prompts/novel/volume/chapterDetail.prompts").volumeChapterPurposePrompt as UnknownPromptAsset,
   },

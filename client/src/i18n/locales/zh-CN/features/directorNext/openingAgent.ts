@@ -53,6 +53,8 @@ export default {
   "bookOpeningFieldWorld": "世界观准备",
   "bookOpeningWorldAuto": "自动生成世界观",
   "bookOpeningWorldSkip": "跳过独立世界观",
+  "bookOpeningPolishChapterTitles": "规划章节时自动润色章名",
+  "bookOpeningPolishChapterTitlesHint": "默认关闭，开启后会增加一次标题精修调用，可在提示词工作台自定义风格。",
   "bookOpeningCanRefineMore": "还可以再聊一两句补强：",
   "bookOpeningLaunchCta": "就按这个开书，进入导演台",
   "bookOpeningLaunching": "正在创建项目并启动导演台…",

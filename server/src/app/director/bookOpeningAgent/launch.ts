@@ -113,6 +113,7 @@ export function buildOpeningConfirmRequest(input: {
     ...(input.creativeCarryoverContract ? { creativeCarryoverContract: input.creativeCarryoverContract } : {}),
     worldSetupMode,
     runMode,
+    ...(overrides?.polishChapterTitles ? { polishChapterTitles: true } : {}),
     provider: overrides?.provider as LLMProvider | undefined,
     model: overrides?.model,
     candidate,

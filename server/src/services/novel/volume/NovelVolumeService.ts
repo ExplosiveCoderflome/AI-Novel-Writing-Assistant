@@ -32,6 +32,7 @@ import {
   buildVolumeImpactResult,
 } from "./volumePlanUtils";
 import { generateVolumePlanDocument } from "./volumeGenerationOrchestrator";
+import { polishVolumeChapterTitles } from "./chapterList/polishChapterTitles";
 import { recoverMissingVolumeStrategy } from "./recovery/missingStrategy";
 import {
   appendMissingRoutePlans,
@@ -842,6 +843,98 @@ export class NovelVolumeService {
       });
       return generatedDocument;
     });
+  }
+
+  async polishChapterTitles(
+    novelId: string,
+    volumeId: string,
+    options: Pick<VolumeGenerateOptions, "provider" | "model" | "temperature" | "guidance" | "writingLanguage"> & {
+      chapterOrders?: number[];
+    } = {},
+  ): Promise<{
+    workspace: VolumePlanDocument;
+    evaluatedCount: number;
+    polishedCount: number;
+    updatedOrders: number[];
+  }> {
+    const [workspace, novel, linkedChapters] = await Promise.all([
+      this.getVolumes(novelId, { hydrateCanonical: false }),
+      prisma.novel.findUnique({
+        where: { id: novelId },
+        select: {
+          title: true,
+          styleTone: true,
+          writingLanguage: true,
+          genre: { select: { name: true } },
+        },
+      }),
+      prisma.chapter.findMany({
+        where: { novelId },
+        select: { id: true, content: true },
+      }),
+    ]);
+    if (!novel) {
+      throw new AppError("小说不存在。", 404);
+    }
+    const targetVolume = workspace.volumes.find(item => item.id === volumeId);
+    if (!targetVolume) {
+      throw new AppError("目标分卷不存在。", 404);
+    }
+    const draftedChapterIds = new Set(
+      linkedChapters
+        .filter(item => Boolean(item.content?.trim()))
+        .map(item => item.id),
+    );
+    const result = await polishVolumeChapterTitles(workspace, targetVolume, {
+      provider: options.provider,
+      model: options.model,
+      temperature: options.temperature,
+      guidance: options.guidance,
+      writingLanguage: options.writingLanguage ?? (novel.writingLanguage as VolumeGenerateOptions["writingLanguage"]),
+      targetChapterOrders: options.chapterOrders,
+      draftedChapterIds,
+      entrypoint: "manual_chapter_title_polish",
+      nonBlocking: false,
+      novelMeta: {
+        title: novel.title,
+        genreName: novel.genre?.name ?? null,
+        styleTone: novel.styleTone ?? null,
+      },
+    });
+    if (result.polishedCount === 0) {
+      return {
+        workspace,
+        evaluatedCount: result.evaluatedCount,
+        polishedCount: 0,
+        updatedOrders: [],
+      };
+    }
+    const saved = await this.updateVolumesWithOptions(novelId, result.document, {
+      emitEvent: false,
+      syncPayoffLedger: false,
+      syncToChapterExecution: false,
+    });
+    const updatedOrderSet = new Set(result.updatedOrders);
+    const updatedVolume = saved.volumes.find(item => item.id === volumeId);
+    const linkedTitleUpdates = (updatedVolume?.chapters ?? []).filter(
+      chapter => updatedOrderSet.has(chapter.chapterOrder)
+        && chapter.chapterId
+        && !draftedChapterIds.has(chapter.chapterId),
+    );
+    if (linkedTitleUpdates.length > 0) {
+      await prisma.$transaction(
+        linkedTitleUpdates.map(chapter => prisma.chapter.updateMany({
+          where: { id: chapter.chapterId!, novelId },
+          data: { title: chapter.title },
+        })),
+      );
+    }
+    return {
+      workspace: saved,
+      evaluatedCount: result.evaluatedCount,
+      polishedCount: result.polishedCount,
+      updatedOrders: result.updatedOrders,
+    };
   }
 
   async listStorylineVersionsCompat(novelId: string): Promise<StorylineVersion[]> {

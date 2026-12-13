@@ -888,6 +888,8 @@ export default {
   "navigationAiTokenLimitPerChapter": "单章 AI 用量上限",
   "navigationWithTheSystemDefaultEachChapterCanReceive": "使用系统默认额度时，每章可按需自动追加一次。使用自定或已保存的全局额度时，追加前会请你确认。",
   "navigationQualityHandlingForThisRun": "本次质量处理",
+  "navigationPolishChapterTitles": "新增章名后顺手润色章节标题",
+  "navigationPolishChapterTitlesHint": "默认关闭。开启后，AI 规划出新章节标题时会多做一次精修，可前往提示词工作台自定义章节标题风格。",
   "navigationUseThisBookSIssuePolicy": "沿用本书问题管理",
   "navigationAskMeToReviewQualityIssues": "质量问题需我确认",
   "navigationRecordRemindersAndContinue": "记录提醒并继续",

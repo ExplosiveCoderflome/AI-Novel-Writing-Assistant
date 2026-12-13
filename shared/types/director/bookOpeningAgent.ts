@@ -151,6 +151,7 @@ export const launchBookOpeningSchema = z.object({
   writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   worldSetupMode: z.enum(BOOK_OPENING_WORLD_MODES).optional(),
   runMode: z.enum(BOOK_OPENING_RUN_MODES).optional(),
+  polishChapterTitles: z.boolean().optional(),
   referenceBookAnalysisId: z.string().trim().max(160).nullable().optional(),
   referenceClosenessMode: z.enum(BOOK_OPENING_REFERENCE_CLOSENESS_MODES).optional(),
   provider: z.string().trim().min(1).max(80).optional(),

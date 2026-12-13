@@ -57,6 +57,7 @@ export async function generateNovelVolumes(
     draftVolumes?: VolumePlan[];
     draftWorkspace?: Partial<VolumePlanDocument>;
     slimResponse?: boolean;
+    polishChapterTitles?: boolean;
   },
   onProgress?: (progress: VolumeChapterListProgress) => void,
 ) {
@@ -147,5 +148,30 @@ export async function syncNovelVolumeChapters(
 
 export async function migrateLegacyVolumes(id: string) {
   const { data } = await apiClient.post<ApiResponse<VolumePlanDocument>>(`/novels/${id}/volumes/migrate-legacy`, {});
+  return data;
+}
+
+export interface PolishVolumeChapterTitlesResult {
+  workspace: VolumePlanDocument;
+  evaluatedCount: number;
+  polishedCount: number;
+  updatedOrders: number[];
+}
+
+export async function polishNovelVolumeChapterTitles(
+  id: string,
+  volumeId: string,
+  payload?: {
+    provider?: LLMProvider;
+    model?: string;
+    temperature?: number;
+    guidance?: string;
+    chapterOrders?: number[];
+  },
+) {
+  const { data } = await apiClient.post<ApiResponse<PolishVolumeChapterTitlesResult>>(
+    `/novels/${encodeURIComponent(id)}/volumes/${encodeURIComponent(volumeId)}/polish-chapter-titles`,
+    payload ?? {},
+  );
   return data;
 }

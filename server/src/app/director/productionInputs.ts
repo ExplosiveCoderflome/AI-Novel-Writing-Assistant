@@ -271,6 +271,7 @@ export async function ensureExecutionWindowRoutes(
         target: chunk,
         taskId: context.runId,
         completionProfile: buildDirectorCompletionProfile(launch.estimatedChapterCount),
+        ...(launch.polishChapterTitles ? { polishChapterTitles: true } : {}),
       });
     } catch (error) {
       const code = readStructuredFailureCode(error);

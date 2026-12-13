@@ -209,6 +209,7 @@ const promptKeys:Record<string,string>={
   "novel.director.volume_dialogue": "flowDiscussTheCurrentVolumeOutline",
   "novel.volume.beat_sheet": "flowPlanVolumeBeats",
   "novel.volume.chapter_list": "flowCreateTheChapterList",
+  "novel.volume.chapter_title_polish": "flowPolishChapterTitles",
   "novel.volume.chapter_title_repair": "flowReviseSimilarChapterTitles",
   "novel.volume.rebalance.adjacent": "flowRebalanceNeighboringVolumes",
   "outline.initial_generate": "flowDraftAnOutline",

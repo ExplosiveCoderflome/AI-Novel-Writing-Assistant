@@ -38,6 +38,7 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
   const [assisted,setAssisted] = useState(initialDriver === "assisted");
   const scopeId = useId();
   const [issuePolicyMode, setIssuePolicyMode] = useState<"inherit" | "quality_first" | "completion_first">("inherit");
+  const [polishChapterTitles, setPolishChapterTitles] = useState(false);
   const [world,setWorld] = useState<"skip"|"reuse"|"generate">(worldId ? "reuse" : "skip");
   const model = useLLMStore(), queries = useQueryClient();
   const [chapterBudget, setChapterBudget] = useState("");
@@ -52,7 +53,7 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
     if (!validBudget) throw createUiMessageError({key:"directorNext:navigationTheChapterAiLimitMustBeAnInteger",fallback:"单章 AI 用量上限须为 16,001 至 10,000,000 之间的整数。"});
     return submitDirectorCommand({type:"open_run",novelId,driver:assisted ? "assisted" : "auto",stepIdsInScope:null,idempotencyKey:createDirectorCommandKey(),
       launchInput:{storyInput:story.trim(),estimatedChapterCount:count,...(volumeCount ? {userPreferredVolumeCount:Number(volumeCount)} : {}),worldMode:world,targetMode:"opening",provider:model.provider,model:model.model,temperature:model.temperature,
-        issuePolicyMode: issuePolicyMode === "inherit" ? undefined : issuePolicyMode,...(chapterBudget.trim() ? {chapterTokenLimit:Number(chapterBudget)} : {}),...(production ? {executionRange:{from,to}} : {})}});
+        issuePolicyMode: issuePolicyMode === "inherit" ? undefined : issuePolicyMode,...(polishChapterTitles ? {polishChapterTitles: true} : {}),...(chapterBudget.trim() ? {chapterTokenLimit:Number(chapterBudget)} : {}),...(production ? {executionRange:{from,to}} : {})}});
   },onSuccess: async()=>{await Promise.all([queries.invalidateQueries({queryKey:queryKeys.directorNext.summary(novelId)}),queries.invalidateQueries({queryKey:queryKeys.directorNext.detail(novelId)})]);}});
   const [cancellingConflict, setCancellingConflict] = useState(false);
   const [cancelConflictError, setCancelConflictError] = useState<string | null>(null);
@@ -170,6 +171,20 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
                 </SelectContent>
               </Select>
             </StartField>
+            <label className="flex min-h-11 cursor-pointer items-center justify-between gap-4 pt-1">
+              <span className="grid gap-1 text-sm font-medium">
+                {uiI18n.t("navigationPolishChapterTitles", {ns: "directorNext"})}
+                <span className="text-xs font-normal leading-5 text-muted-foreground">
+                  {uiI18n.t("navigationPolishChapterTitlesHint", {ns: "directorNext"})}
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                className="size-4 shrink-0 accent-primary"
+                checked={polishChapterTitles}
+                onChange={event => setPolishChapterTitles(event.target.checked)}
+              />
+            </label>
           </section>
         </div>
       </PanelDisclosure>

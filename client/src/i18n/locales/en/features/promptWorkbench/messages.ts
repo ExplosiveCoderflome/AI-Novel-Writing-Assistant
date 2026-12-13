@@ -285,6 +285,7 @@ export default {
   "flowTitlesMainActionsAndCharacterAppearancesForEach": "Titles, main actions, and character appearances for each chapter. Similar titles within a volume can be regenerated.",
   "flowCreateTheChapterList": "Create the chapter list",
   "flowReviseSimilarChapterTitles": "Revise similar chapter titles",
+  "flowPolishChapterTitles": "Polish chapter titles",
   "flowDiscussAVolumeOutline": "Discuss a volume outline",
   "flowVolumeChangesToAcceptIndividually": "Volume changes to accept individually",
   "flowTheCurrentVolumeDraftSurroundingVolumesAndThe": "The current volume draft, surrounding volumes, and the author's question.",

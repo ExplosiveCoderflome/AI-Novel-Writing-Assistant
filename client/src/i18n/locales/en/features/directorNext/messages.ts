@@ -888,6 +888,8 @@ export default {
   "navigationAiTokenLimitPerChapter": "AI token limit per chapter",
   "navigationWithTheSystemDefaultEachChapterCanReceive": "With the system default, each chapter can receive one automatic increase if needed. Custom limits and saved global limits require your confirmation before an increase.",
   "navigationQualityHandlingForThisRun": "Quality handling for this run",
+  "navigationPolishChapterTitles": "Polish newly planned chapter titles",
+  "navigationPolishChapterTitlesHint": "Off by default. Runs an extra AI pass to sharpen newly planned chapter titles using your customizable title style in Prompt Workbench.",
   "navigationUseThisBookSIssuePolicy": "Use this book's issue policy",
   "navigationAskMeToReviewQualityIssues": "Ask me to review quality issues",
   "navigationRecordRemindersAndContinue": "Record reminders and continue",
