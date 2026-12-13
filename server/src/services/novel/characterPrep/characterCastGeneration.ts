@@ -125,6 +125,7 @@ async function loadCastGenerationContext(
           chapter30Payoff: true,
           escalationLadder: true,
           relationshipMainline: true,
+          absoluteRedLinesJson: true,
         },
       },
       primaryStoryMode: {

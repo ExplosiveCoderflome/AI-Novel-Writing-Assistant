@@ -289,6 +289,7 @@ export class CharacterPreparationService {
             chapter30Payoff: true,
             escalationLadder: true,
             relationshipMainline: true,
+            absoluteRedLinesJson: true,
           },
         },
         primaryStoryMode: {

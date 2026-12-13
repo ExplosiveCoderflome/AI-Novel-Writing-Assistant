@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   StoryWorldSlice,
   StoryWorldSliceBuilderMode,
@@ -6,6 +7,7 @@ import type {
   StoryWorldSliceLocation,
   StoryWorldSliceOverrides,
   StoryWorldSliceRule,
+  StoryWorldSliceScope,
   StoryWorldSliceView,
 } from "@ai-novel/shared/types/storyWorldSlice";
 import {
@@ -18,6 +20,10 @@ import type {
 } from "@ai-novel/shared/types/world";
 
 export const STORY_WORLD_SLICE_SCHEMA_VERSION = 1;
+
+export function buildCanonicalStoryInputDigest(storyInput: string): string {
+  return createHash("sha256").update(storyInput.trim()).digest("hex");
+}
 
 function uniqueStrings(values: string[], limit: number): string[] {
   return Array.from(new Set(values.map((item) => item.trim()).filter(Boolean))).slice(0, limit);
@@ -221,10 +227,12 @@ export function normalizeStoryWorldSlice(input: {
   raw: unknown;
   storyId: string;
   worldId: string;
+  sourceWorldId?: string | null;
   sourceWorldUpdatedAt: string;
   storyInputDigest: string;
   builtFromStructuredData: boolean;
   builderMode: StoryWorldSliceBuilderMode;
+  sliceScope?: StoryWorldSliceScope;
   structure: WorldStructuredData;
   bindingSupport: WorldBindingSupport;
   overrides: StoryWorldSliceOverrides;
@@ -324,6 +332,8 @@ export function normalizeStoryWorldSlice(input: {
       storyInputDigest: input.storyInputDigest,
       builtFromStructuredData: input.builtFromStructuredData,
       builderMode: input.builderMode,
+      ...(input.sliceScope ? { sliceScope: input.sliceScope } : {}),
+      ...(input.sourceWorldId !== undefined ? { sourceWorldId: input.sourceWorldId } : {}),
     },
   };
 

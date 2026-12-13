@@ -49,6 +49,18 @@ function formatLocation(location: StoryWorldSliceLocation): string {
   ].filter(Boolean).join(" | ");
 }
 
+function resolveScopeBoundaryLabel(slice: StoryWorldSlice): string {
+  switch (slice.metadata.sliceScope) {
+    case "opening":
+      return "当前开篇阶段范围（非全书上限）";
+    case "stage":
+    case "volume":
+      return "当前阶段范围（非全书上限）";
+    default:
+      return "本书边界";
+  }
+}
+
 export function formatStoryWorldSlicePromptBlock(slice: StoryWorldSlice): string {
   return [
     "这本书会用到的世界设定：",
@@ -80,7 +92,7 @@ export function formatStoryWorldSlicePromptBlock(slice: StoryWorldSlice): string
     slice.forbiddenCombinations.length > 0
       ? `不要越界的搭配：\n${slice.forbiddenCombinations.map((item) => `- ${item}`).join("\n")}`
       : "",
-    slice.storyScopeBoundary ? `本书边界：${slice.storyScopeBoundary}` : "",
+    slice.storyScopeBoundary ? `${resolveScopeBoundaryLabel(slice)}：${slice.storyScopeBoundary}` : "",
   ].filter(Boolean).join("\n\n");
 }
 

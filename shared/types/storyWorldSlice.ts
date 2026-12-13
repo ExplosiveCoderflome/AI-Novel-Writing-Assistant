@@ -40,6 +40,13 @@ export const storyWorldSliceElementSchema = z.object({
   summary: z.string(),
 });
 
+export const storyWorldSliceScopeSchema = z.enum([
+  "opening",
+  "stage",
+  "volume",
+  "book",
+]);
+
 export const storyWorldSliceMetaSchema = z.object({
   schemaVersion: z.number().int().min(1),
   builtAt: z.string(),
@@ -47,6 +54,8 @@ export const storyWorldSliceMetaSchema = z.object({
   storyInputDigest: z.string(),
   builtFromStructuredData: z.boolean(),
   builderMode: storyWorldSliceBuilderModeSchema,
+  sliceScope: storyWorldSliceScopeSchema.optional(),
+  sourceWorldId: z.string().nullable().optional(),
 });
 
 export const storyWorldSliceSchema = z.object({
@@ -95,6 +104,7 @@ export const storyWorldSliceViewSchema = z.object({
 });
 
 export type StoryWorldSliceBuilderMode = z.infer<typeof storyWorldSliceBuilderModeSchema>;
+export type StoryWorldSliceScope = z.infer<typeof storyWorldSliceScopeSchema>;
 export type StoryWorldSliceRule = z.infer<typeof storyWorldSliceRuleSchema>;
 export type StoryWorldSliceForce = z.infer<typeof storyWorldSliceForceSchema>;
 export type StoryWorldSliceLocation = z.infer<typeof storyWorldSliceLocationSchema>;

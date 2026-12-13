@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
   StoryWorldSlice,
   StoryWorldSliceBuilderMode,
   StoryWorldSliceOverrides,
+  StoryWorldSliceScope,
   StoryWorldSliceView,
 } from "@ai-novel/shared/types/storyWorldSlice";
 import { prisma } from "../../../db/prisma";
@@ -15,6 +15,7 @@ import {
   parseWorldStructurePayload,
 } from "../../world/worldStructure";
 import {
+  buildCanonicalStoryInputDigest,
   buildStoryWorldSliceView,
   normalizeStoryWorldSlice,
   parseStoryWorldSlice,
@@ -27,6 +28,7 @@ import { parseWorldTimestamp } from "../worldContext/novelWorldProjection";
 interface EnsureStoryWorldSliceOptions {
   storyInput?: string;
   builderMode?: StoryWorldSliceBuilderMode;
+  sliceScope?: StoryWorldSliceScope;
   provider?: LLMProvider;
   model?: string;
   temperature?: number;
@@ -41,27 +43,46 @@ interface RefreshStoryWorldSliceOptions extends EnsureStoryWorldSliceOptions {
 
 interface ActiveWorldSource {
   id: string;
+  sourceWorldId: string | null;
   name: string;
   structureJson: string | null;
   bindingSupportJson: string | null;
   updatedAt: Date;
   storySliceJson: string | null;
   storySliceOverridesJson: string | null;
+  generationPolicyJson: string | null;
 }
 
 interface NovelWorldSliceRow {
   id: string;
+  sourceWorldId: string | null;
   title: string | null;
   coverSummary: string | null;
   structuredDataJson: string | null;
   bindingContractJson: string | null;
   storySliceJson: string | null;
   storySliceOverridesJson: string | null;
+  generationPolicyJson: string | null;
   updatedAt: Date | string;
 }
 
+function inferDefaultSliceScope(activeWorld: ActiveWorldSource): StoryWorldSliceScope {
+  const raw = activeWorld.generationPolicyJson?.trim();
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as { generationScope?: unknown };
+      if (parsed.generationScope === "opening_slice") {
+        return "opening";
+      }
+    } catch {
+      // Ignore invalid policy JSON and default to book scope.
+    }
+  }
+  return "book";
+}
+
 function buildStoryInputDigest(storyInput: string): string {
-  return createHash("sha256").update(storyInput.trim()).digest("hex");
+  return buildCanonicalStoryInputDigest(storyInput);
 }
 
 function normalizeOverrides(input: StoryWorldSliceOverrides): StoryWorldSliceOverrides {
@@ -97,12 +118,14 @@ export class NovelWorldSliceService {
     const rows = await prisma.$queryRaw<NovelWorldSliceRow[]>`
       SELECT
         "id",
+        "sourceWorldId",
         "title",
         "coverSummary",
         "structuredDataJson",
         "bindingContractJson",
         "storySliceJson",
         "storySliceOverridesJson",
+        "generationPolicyJson",
         "updatedAt"
       FROM "NovelWorld"
       WHERE "novelId" = ${novelId}
@@ -118,11 +141,13 @@ export class NovelWorldSliceService {
     if (novelWorld?.structuredDataJson?.trim()) {
       return {
         id: novelWorld.id,
+        sourceWorldId: novelWorld.sourceWorldId,
         name: novelWorld.title ?? novelWorld.coverSummary ?? "本书世界",
         structureJson: novelWorld.structuredDataJson,
         bindingSupportJson: novelWorld.bindingContractJson,
         storySliceJson: novelWorld.storySliceJson,
         storySliceOverridesJson: novelWorld.storySliceOverridesJson,
+        generationPolicyJson: novelWorld.generationPolicyJson,
         updatedAt: parseWorldTimestamp(novelWorld.updatedAt) ?? new Date(novelWorld.updatedAt),
       };
     }
@@ -131,11 +156,13 @@ export class NovelWorldSliceService {
     }
     return {
       id: novel.world.id,
+      sourceWorldId: novel.world.id,
       name: novel.world.name,
       structureJson: novel.world.structureJson,
       bindingSupportJson: novel.world.bindingSupportJson,
       storySliceJson: novel.storyWorldSliceJson,
       storySliceOverridesJson: novel.storyWorldSliceOverridesJson,
+      generationPolicyJson: null,
       updatedAt: novel.world.updatedAt,
     };
   }
@@ -180,6 +207,7 @@ export class NovelWorldSliceService {
     storyInput: string;
     overrides: StoryWorldSliceOverrides;
     builderMode: StoryWorldSliceBuilderMode;
+    sliceScope?: StoryWorldSliceScope;
   } & Pick<RefreshStoryWorldSliceOptions, "provider" | "model" | "temperature">): Promise<StoryWorldSlice> {
     const world = input.activeWorld;
     if (!world.structureJson?.trim()) {
@@ -196,6 +224,7 @@ export class NovelWorldSliceService {
       ? parsedPayload.bindingSupport
       : buildWorldBindingSupport(structure);
     const storyInputDigest = buildStoryInputDigest(input.storyInput);
+    const sliceScope = input.sliceScope ?? inferDefaultSliceScope(world);
     const result = await runStructuredPrompt({
       asset: storyWorldSlicePrompt,
       promptInput: {
@@ -205,6 +234,7 @@ export class NovelWorldSliceService {
         storyInput: input.storyInput,
         overrides: input.overrides,
         builderMode: input.builderMode,
+        sliceScope,
       },
       options: {
         novelId: input.novel.id,
@@ -219,10 +249,12 @@ export class NovelWorldSliceService {
       raw: parsed,
       storyId: input.novel.id,
       worldId: world.id,
+      sourceWorldId: world.sourceWorldId,
       sourceWorldUpdatedAt: world.updatedAt.toISOString(),
       storyInputDigest,
       builtFromStructuredData: parsedPayload.hasStructuredData,
       builderMode: input.builderMode,
+      sliceScope,
       structure,
       bindingSupport,
       overrides: input.overrides,
@@ -332,6 +364,7 @@ export class NovelWorldSliceService {
       storyInput,
       overrides,
       builderMode: options.builderMode ?? "runtime",
+      sliceScope: options.sliceScope,
       provider: options.provider,
       model: options.model,
       temperature: options.temperature,
@@ -369,6 +402,7 @@ export class NovelWorldSliceService {
       storyInput,
       overrides,
       builderMode: options.builderMode ?? "manual_refresh",
+      sliceScope: options.sliceScope,
       provider: options.provider,
       model: options.model,
       temperature: options.temperature,

@@ -139,13 +139,19 @@ export function buildWorldContextBlockFromSlice(input: {
     storyUse: location.storyUse,
   }));
 
+  const scopeBoundaryLabel = slice.metadata.sliceScope === "opening"
+    ? "当前开篇阶段范围（非全书上限）"
+    : slice.metadata.sliceScope === "stage" || slice.metadata.sliceScope === "volume"
+      ? "当前阶段范围（非全书上限）"
+      : "本书边界";
+
   const worldRulesText = [
     slice.coreWorldFrame ? `世界底色：${slice.coreWorldFrame}` : "",
     hardRules.length > 0 ? `硬规则：\n${compactList(hardRules)}` : "",
     slice.forbiddenCombinations.length > 0
       ? `禁止搭配：\n${compactList(slice.forbiddenCombinations)}`
       : "",
-    slice.storyScopeBoundary ? `本书边界：${slice.storyScopeBoundary}` : "",
+    slice.storyScopeBoundary ? `${scopeBoundaryLabel}：${slice.storyScopeBoundary}` : "",
   ].filter(Boolean).join("\n\n");
 
   const worldStageText = [
