@@ -405,82 +405,161 @@ export class CharacterDialogueService {
       };
     }
 
-    let evaluatedDraft: CharacterConversationInfluenceDraft = null;
-    let influenceAssessmentStatus: CharacterDialogueInfluenceAssessmentStatus = "none";
-    try {
-      const evalResult = await runStructuredPrompt({
-        asset: characterConversationInfluenceEvalPrompt,
-        promptInput: { characterName: context.characterName },
-        contextBlocks: buildCharacterInfluenceEvalContextBlocks({
-          subject: `${context.target}\n${context.mind}`,
-          boundaries: context.directorBoundaries,
-          history: context.history,
-          authorMessage,
-          characterReply,
-        }),
-        options: {
-          provider: options.provider,
-          model: options.model,
-          temperature: 0.25,
-          novelId,
-          stage: "character_dialogue",
-          entrypoint: "dialogue_influence_eval",
-        },
-      });
-      if (evalResult.output.shouldSuggest && evalResult.output.influenceDraft) {
-        evaluatedDraft = evalResult.output.influenceDraft;
-        influenceAssessmentStatus = "suggested";
-      }
-    } catch (error) {
-      console.warn("[characterDialogue] influence evaluation failed:", error);
-      evaluatedDraft = null;
-      influenceAssessmentStatus = "failed";
+    return this.evaluateAndPersistTurnInfluence({
+      novelId,
+      characterId,
+      sessionId,
+      sessionRow: savedReply.refreshed as DialogueSessionRow,
+      authorTurnId: savedReply.createdAuthorTurn.id,
+      characterTurnId: savedReply.createdCharacterTurn.id,
+      authorMessage,
+      characterReply,
+      fallbackCharacterTurn: savedCharacterTurn,
+      entrypoint: "dialogue_influence_eval",
+      uncertainty,
+      options,
+      loadContext: async () => context,
+    });
+  }
+
+  /**
+   * Shared in-flight coalesced & transactionally deduplicated influence evaluator
+   * used by both initial sendTurn evaluation and retryInfluenceEvaluation.
+   */
+  private async evaluateAndPersistTurnInfluence(params: {
+    novelId: string;
+    characterId: string;
+    sessionId: string;
+    sessionRow: DialogueSessionRow;
+    authorTurnId: string;
+    characterTurnId: string;
+    authorMessage: string;
+    characterReply: string;
+    fallbackCharacterTurn: CharacterDialogueTurn;
+    entrypoint: "dialogue_influence_eval" | "dialogue_influence_eval_retry";
+    uncertainty: string | null;
+    options: DialogueOptions;
+    loadContext: () => Promise<Awaited<ReturnType<CharacterDialogueService["loadPromptContext"]>>>;
+  }): Promise<CharacterDialogueTurnResult> {
+    const {
+      novelId,
+      characterId,
+      sessionId,
+      sessionRow,
+      authorTurnId,
+      characterTurnId,
+      authorMessage,
+      characterReply,
+      fallbackCharacterTurn,
+      entrypoint,
+      uncertainty,
+      options,
+      loadContext,
+    } = params;
+
+    const inFlightKey = `${sessionId}:${characterTurnId}`;
+    const existingInFlight = CharacterDialogueService.inFlightEvaluations.get(inFlightKey);
+    if (existingInFlight) {
+      return existingInFlight;
     }
 
-    let finalSessionRow: DialogueSessionRow = savedReply.refreshed as DialogueSessionRow;
-    let createdInfluence: CharacterDialogueInfluence | null = null;
-    const influenceData = draftData(evaluatedDraft, {
-      sourceAuthorTurnId: savedReply.createdAuthorTurn.id,
-      sourceCharacterTurnId: savedReply.createdCharacterTurn.id,
-      sourceAuthorQuote: authorMessage,
-      sourceCharacterQuote: characterReply,
-    });
-    if (influenceData) {
-      const window = await this.resolveInfluenceWindow(novelId);
-      const persisted = await prisma.$transaction(async (tx) => {
-        const created = await tx.characterDialogueInfluence.create({
-          data: {
+    const runEval = (async (): Promise<CharacterDialogueTurnResult> => {
+      const context = await loadContext();
+      let evaluatedDraft: CharacterConversationInfluenceDraft = null;
+      let influenceAssessmentStatus: CharacterDialogueInfluenceAssessmentStatus = "none";
+      try {
+        const evalResult = await runStructuredPrompt({
+          asset: characterConversationInfluenceEvalPrompt,
+          promptInput: { characterName: context.characterName },
+          contextBlocks: buildCharacterInfluenceEvalContextBlocks({
+            subject: `${context.target}\n${context.mind}`,
+            boundaries: context.directorBoundaries,
+            history: context.history,
+            authorMessage,
+            characterReply,
+          }),
+          options: {
+            provider: options.provider,
+            model: options.model,
+            temperature: 0.25,
             novelId,
-            characterId,
-            sessionId,
-            sourceMindSnapshotId: context.mindSnapshot?.id ?? null,
-            ...influenceData,
-            targetStartChapterOrder: window.start,
-            targetEndChapterOrder: window.end,
-            status: "draft",
+            stage: "character_dialogue",
+            entrypoint,
           },
         });
-        const refreshed = await tx.characterDialogueSession.findUniqueOrThrow({
-          where: { id: sessionId },
-          include: this.sessionInclude(),
-        });
-        return { created, refreshed };
-      });
-      createdInfluence = serializeInfluence(persisted.created as DialogueInfluenceRow);
-      finalSessionRow = persisted.refreshed as DialogueSessionRow;
-    }
+        if (evalResult.output.shouldSuggest && evalResult.output.influenceDraft) {
+          evaluatedDraft = evalResult.output.influenceDraft;
+          influenceAssessmentStatus = "suggested";
+        }
+      } catch (error) {
+        console.warn(`[characterDialogue] ${entrypoint} failed:`, error);
+        evaluatedDraft = null;
+        influenceAssessmentStatus = "failed";
+      }
 
-    const pendingRows = await this.loadPendingInfluences(sessionId, finalSessionRow.influences);
-    const serialized = serializeSession(finalSessionRow, pendingRows);
-    const characterTurn = serialized.turns.find((turn) => turn.id === savedCharacterTurn.id) ?? savedCharacterTurn;
-    return {
-      session: serialized,
-      characterTurn,
-      influence: createdInfluence,
-      createdInfluenceId: createdInfluence?.id ?? null,
-      influenceAssessmentStatus,
-      uncertainty,
-    };
+      let finalSessionRow: DialogueSessionRow = sessionRow;
+      let createdInfluence: CharacterDialogueInfluence | null = null;
+      const influenceData = draftData(evaluatedDraft, {
+        sourceAuthorTurnId: authorTurnId,
+        sourceCharacterTurnId: characterTurnId,
+        sourceAuthorQuote: authorMessage,
+        sourceCharacterQuote: characterReply,
+      });
+      if (influenceData) {
+        const window = await this.resolveInfluenceWindow(novelId);
+        const persisted = await prisma.$transaction(async (tx) => {
+          const alreadyCreated = await this.findExistingInfluenceForTurn(sessionId, characterTurnId, tx);
+          if (alreadyCreated) {
+            if (alreadyCreated.status !== "draft" && entrypoint === "dialogue_influence_eval_retry") {
+              throw new AppError("该轮对话已产生影响建议并已处理，无需重复评估。", 409);
+            }
+            const refreshed = await tx.characterDialogueSession.findUniqueOrThrow({
+              where: { id: sessionId },
+              include: this.sessionInclude(),
+            });
+            return { created: alreadyCreated, refreshed };
+          }
+          const created = await tx.characterDialogueInfluence.create({
+            data: {
+              novelId,
+              characterId,
+              sessionId,
+              sourceMindSnapshotId: context.mindSnapshot?.id ?? null,
+              ...influenceData,
+              targetStartChapterOrder: window.start,
+              targetEndChapterOrder: window.end,
+              status: "draft",
+            },
+          });
+          const refreshed = await tx.characterDialogueSession.findUniqueOrThrow({
+            where: { id: sessionId },
+            include: this.sessionInclude(),
+          });
+          return { created, refreshed };
+        });
+        createdInfluence = serializeInfluence(persisted.created as DialogueInfluenceRow);
+        finalSessionRow = persisted.refreshed as DialogueSessionRow;
+      }
+
+      const pendingRows = await this.loadPendingInfluences(sessionId, finalSessionRow.influences);
+      const serialized = serializeSession(finalSessionRow, pendingRows);
+      const characterTurn = serialized.turns.find((t) => t.id === characterTurnId) ?? fallbackCharacterTurn;
+      return {
+        session: serialized,
+        characterTurn,
+        influence: createdInfluence,
+        createdInfluenceId: createdInfluence?.id ?? null,
+        influenceAssessmentStatus,
+        uncertainty,
+      };
+    })();
+
+    CharacterDialogueService.inFlightEvaluations.set(inFlightKey, runEval);
+    try {
+      return await runEval;
+    } finally {
+      CharacterDialogueService.inFlightEvaluations.delete(inFlightKey);
+    }
   }
 
   /**
@@ -549,110 +628,22 @@ export class CharacterDialogueService {
       };
     }
 
-    const inFlightKey = `${sessionId}:${targetCharacterTurn.id}`;
-    const existingInFlight = CharacterDialogueService.inFlightEvaluations.get(inFlightKey);
-    if (existingInFlight) {
-      return existingInFlight;
-    }
-
-    const runEval = (async (): Promise<CharacterDialogueTurnResult> => {
-      const priorTurns = orderedTurns.slice(0, Math.max(0, targetCharIdx - 1));
-      const context = await this.loadPromptContext(novelId, characterId, priorTurns);
-      let evaluatedDraft: CharacterConversationInfluenceDraft = null;
-      let influenceAssessmentStatus: CharacterDialogueInfluenceAssessmentStatus = "none";
-      try {
-        const evalResult = await runStructuredPrompt({
-          asset: characterConversationInfluenceEvalPrompt,
-          promptInput: { characterName: context.characterName },
-          contextBlocks: buildCharacterInfluenceEvalContextBlocks({
-            subject: `${context.target}\n${context.mind}`,
-            boundaries: context.directorBoundaries,
-            history: context.history,
-            authorMessage: targetAuthorTurn.content,
-            characterReply: targetCharacterTurn.content,
-          }),
-          options: {
-            provider: options.provider,
-            model: options.model,
-            temperature: 0.25,
-            novelId,
-            stage: "character_dialogue",
-            entrypoint: "dialogue_influence_eval_retry",
-          },
-        });
-        if (evalResult.output.shouldSuggest && evalResult.output.influenceDraft) {
-          evaluatedDraft = evalResult.output.influenceDraft;
-          influenceAssessmentStatus = "suggested";
-        }
-      } catch (error) {
-        console.warn("[characterDialogue] retry influence evaluation failed:", error);
-        evaluatedDraft = null;
-        influenceAssessmentStatus = "failed";
-      }
-
-      let finalSessionRow: DialogueSessionRow = session as DialogueSessionRow;
-      let createdInfluence: CharacterDialogueInfluence | null = null;
-      const influenceData = draftData(evaluatedDraft, {
-        sourceAuthorTurnId: targetAuthorTurn.id,
-        sourceCharacterTurnId: targetCharacterTurn.id,
-        sourceAuthorQuote: targetAuthorTurn.content,
-        sourceCharacterQuote: targetCharacterTurn.content,
-      });
-      if (influenceData) {
-        const window = await this.resolveInfluenceWindow(novelId);
-        const persisted = await prisma.$transaction(async (tx) => {
-          const alreadyCreated = await this.findExistingInfluenceForTurn(sessionId, targetCharacterTurn.id, tx);
-          if (alreadyCreated) {
-            if (alreadyCreated.status !== "draft") {
-              throw new AppError("该轮对话已产生影响建议并已处理，无需重复评估。", 409);
-            }
-            const refreshed = await tx.characterDialogueSession.findUniqueOrThrow({
-              where: { id: sessionId },
-              include: this.sessionInclude(),
-            });
-            return { created: alreadyCreated, refreshed };
-          }
-          const created = await tx.characterDialogueInfluence.create({
-            data: {
-              novelId,
-              characterId,
-              sessionId,
-              sourceMindSnapshotId: context.mindSnapshot?.id ?? null,
-              ...influenceData,
-              targetStartChapterOrder: window.start,
-              targetEndChapterOrder: window.end,
-              status: "draft",
-            },
-          });
-          const refreshed = await tx.characterDialogueSession.findUniqueOrThrow({
-            where: { id: sessionId },
-            include: this.sessionInclude(),
-          });
-          return { created, refreshed };
-        });
-        createdInfluence = serializeInfluence(persisted.created as DialogueInfluenceRow);
-        finalSessionRow = persisted.refreshed as DialogueSessionRow;
-      }
-
-      const pendingRows = await this.loadPendingInfluences(sessionId, finalSessionRow.influences);
-      const serialized = serializeSession(finalSessionRow, pendingRows);
-      const characterTurn = serialized.turns.find((t) => t.id === targetCharacterTurn.id) ?? serializeTurn(targetCharacterTurn);
-      return {
-        session: serialized,
-        characterTurn,
-        influence: createdInfluence,
-        createdInfluenceId: createdInfluence?.id ?? null,
-        influenceAssessmentStatus,
-        uncertainty: null,
-      };
-    })();
-
-    CharacterDialogueService.inFlightEvaluations.set(inFlightKey, runEval);
-    try {
-      return await runEval;
-    } finally {
-      CharacterDialogueService.inFlightEvaluations.delete(inFlightKey);
-    }
+    const priorTurns = orderedTurns.slice(0, Math.max(0, targetCharIdx - 1));
+    return this.evaluateAndPersistTurnInfluence({
+      novelId,
+      characterId,
+      sessionId,
+      sessionRow: session as DialogueSessionRow,
+      authorTurnId: targetAuthorTurn.id,
+      characterTurnId: targetCharacterTurn.id,
+      authorMessage: targetAuthorTurn.content,
+      characterReply: targetCharacterTurn.content,
+      fallbackCharacterTurn: serializeTurn(targetCharacterTurn),
+      entrypoint: "dialogue_influence_eval_retry",
+      uncertainty: null,
+      options,
+      loadContext: () => this.loadPromptContext(novelId, characterId, priorTurns),
+    });
   }
 
   async listCharacterInfluences(novelId: string, characterId: string): Promise<CharacterDialogueInfluence[]> {

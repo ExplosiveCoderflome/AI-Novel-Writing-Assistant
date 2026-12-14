@@ -693,10 +693,9 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
   assert.equal(payoffSyncErrors, 0, `Tier ${chapterCount} must not trigger silent PAYOFF_SYNC_FAILED`);
 
   const ctxPkg = assembled.contextPackage;
-  const compressionLog = deps.buildCompressionLog(
-    ctxPkg.chapterWriteContext ? deps.getAllContextBlocks(ctxPkg) : [],
-    2600,
-  );
+  const allBlocks = ctxPkg.chapterWriteContext ? deps.getAllContextBlocks(ctxPkg) : [];
+  const compressionLog = deps.buildCompressionLog(allBlocks, 2600);
+  const tightCompressionLog = deps.buildCompressionLog(allBlocks, 320);
   budgetTelemetry = {
     usedTokens: Number(compressionLog.usedTokens ?? 0),
     budgetTokens: Number(compressionLog.budgetTokens ?? 2600),
@@ -704,6 +703,10 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
     summarizedCount: Array.isArray(compressionLog.summarized) ? compressionLog.summarized.length : 0,
     droppedIds: Array.isArray(compressionLog.dropped) ? compressionLog.dropped : [],
     summarizedIds: Array.isArray(compressionLog.summarized) ? compressionLog.summarized : [],
+    tightBudgetTokens: 320,
+    tightBudgetTrimmedCount: Array.isArray(tightCompressionLog.dropped)
+      ? tightCompressionLog.dropped.length + (Array.isArray(tightCompressionLog.summarized) ? tightCompressionLog.summarized.length : 0)
+      : 0,
   };
   const hasHardConstraint = (ctxPkg.bookContract?.hardConstraints ?? []).some((line) => line.includes(`硬约束-${chapterCount}章`));
   const hasWorldRule = (ctxPkg.storyWorldSlice?.appliedRules ?? []).some((r) => r.summary.includes(`世界铁律-${chapterCount}章`));
@@ -1012,13 +1015,19 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
   assert.equal(controlAfterPolling?.status, "paused");
   assert.equal(jobAfterPolling?.pendingManualRecovery, true);
 
-  // Explicit user resume clears pendingManualRecovery on job & transitions run paused -> running -> complete
+  // Explicit user resume transitions run paused -> running, clears pendingManualRecovery,
+  // and verifies DirectorWorker.tick() genuinely leases & invokes the resumed run once!
   const resumedControl = await runRepo.transition(runIdQuality, { type: "resume" }, controlAfterPolling.version);
-  await prisma.generationJob.update({ where: { id: qfJob.id }, data: { pendingManualRecovery: false, status: "succeeded" } });
+  await prisma.generationJob.update({ where: { id: qfJob.id }, data: { pendingManualRecovery: false, status: "running" } });
+  const workerLeasedAfterResume = await worker.tick();
+  assert.equal(workerLeasedAfterResume, true);
+  assert.equal(workerInvokedCount, 1);
+  await prisma.generationJob.update({ where: { id: qfJob.id }, data: { status: "succeeded" } });
   const jobAfterResume = await prisma.generationJob.findUnique({ where: { id: qfJob.id } });
+  const controlAfterResumeTick = await runRepo.getControl(runIdQuality);
   assert.equal(resumedControl.status, "running");
   assert.equal(jobAfterResume?.pendingManualRecovery, false);
-  await runRepo.transition(runIdQuality, { type: "complete" }, resumedControl.version);
+  await runRepo.transition(runIdQuality, { type: "complete" }, controlAfterResumeTick.version);
 
   // ---------------------------------------------------------------------------
   // 7. Sequence & Non-Empty Prose Count Audit
@@ -1053,6 +1062,8 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
   return {
     tierChapters: chapterCount,
     nonEmptyProseChapters,
+    seededProseChapters: chapterCount - 4,
+    serviceWrittenChapters: 3,
     volumeCount: config.volumeCount,
     stageCount: config.stageCount,
     seedMs,
@@ -1074,7 +1085,7 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
     stagesPreserved: stagesInSnapshot.length === config.stageCount,
     constraintsRetained: hasHardConstraint && hasWorldRule,
     completionFirstContinued: cfOutcome.stopSignal === undefined && cfOutcome.debts.length === 1,
-    qualityFirstPausedAndHeld: controlAfterPolling?.status === "paused" && workerInvokedCount === 0,
+    qualityFirstPausedAndHeld: controlAfterPolling?.status === "paused" && workerLeasedAfterResume && workerInvokedCount === 1,
     passed: true,
   };
 }

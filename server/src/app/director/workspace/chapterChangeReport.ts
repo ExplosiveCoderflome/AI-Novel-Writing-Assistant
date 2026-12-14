@@ -200,28 +200,34 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
   const dialogueInfluences: ChapterChangeDialogueInfluence[] = input.dialogueInfluences.map((item) => {
     const decodedEvidence = decodeInfluenceEvidencePayload(item.evidenceJson);
     const decodedResolution = decodeInfluenceResolutionPayload(item.resolutionEvidenceJson);
+    const hasPerChapterResolutions = (decodedResolution.chapterResolutions?.length ?? 0) > 0;
     const chapterResolution = findChapterResolutionInPayload(
       decodedResolution,
       input.chapter.id,
       input.chapter.order,
     );
+    const resolutionHashMismatch = Boolean(
+      chapterResolution?.contentHash
+      && chapterResolution.contentHash !== contentHash,
+    );
     const chapterQuotes = chapterResolution
-      ? chapterResolution.quotes
+      ? (resolutionHashMismatch ? [] : chapterResolution.quotes)
       : (item.resolvedChapterId === input.chapter.id ? decodedResolution.quotes : []);
     const evidenceQuotes = staleEvidence ? [] : chapterQuotes;
     const appliedInThisChapter = chapterResolution
-      ? (chapterResolution.status === "applied" && evidenceQuotes.length > 0)
-      : (item.status === "applied" && item.resolvedChapterId === input.chapter.id && evidenceQuotes.length > 0);
+      ? (chapterResolution.status === "applied" && !resolutionHashMismatch && evidenceQuotes.length > 0)
+      : (!hasPerChapterResolutions && item.status === "applied" && item.resolvedChapterId === input.chapter.id && evidenceQuotes.length > 0);
     const unappliedReason = !appliedInThisChapter && !staleEvidence
       ? (chapterResolution
-        ? (chapterResolution.status === "defer" ? (chapterResolution.unappliedReason ?? null) : null)
-        : (decodedResolution.deferredChapterOrder == null || decodedResolution.deferredChapterOrder === input.chapter.order
+        ? (chapterResolution.status === "defer" && !resolutionHashMismatch ? (chapterResolution.unappliedReason ?? null) : null)
+        : (!hasPerChapterResolutions
+          && (decodedResolution.deferredChapterOrder == null || decodedResolution.deferredChapterOrder === input.chapter.order)
           ? (decodedResolution.unappliedReason ?? null)
           : null))
       : null;
-    const deferredChapterOrder = chapterResolution?.status === "defer"
+    const deferredChapterOrder = chapterResolution?.status === "defer" && !resolutionHashMismatch
       ? chapterResolution.chapterOrder
-      : (!appliedInThisChapter ? decodedResolution.deferredChapterOrder : null);
+      : (!appliedInThisChapter && !hasPerChapterResolutions ? decodedResolution.deferredChapterOrder : null);
     return {
       id: item.id,
       characterId: item.characterId,

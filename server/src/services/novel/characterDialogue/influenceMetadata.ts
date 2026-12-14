@@ -243,10 +243,10 @@ export function upsertChapterInfluenceResolutionPayload(
 export function findChapterResolutionInPayload(
   decoded: StoredInfluenceResolutionPayload,
   chapterId: string,
-  chapterOrder: number,
+  _chapterOrder?: number,
 ): StoredChapterResolutionEntry | null {
   const entries = decoded.chapterResolutions ?? [];
-  return entries.find((item) => item.chapterId === chapterId)
-    ?? entries.find((item) => item.chapterOrder === chapterOrder)
-    ?? null;
+  // Match strictly by chapterId so reordering or swapping chapters never causes another
+  // chapter at the same order to inherit an old chapter's applied/deferred resolution.
+  return entries.find((item) => item.chapterId === chapterId) ?? null;
 }

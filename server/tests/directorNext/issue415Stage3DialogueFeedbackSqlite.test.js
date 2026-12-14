@@ -529,3 +529,108 @@ test("Stage 3 remediation (C1/C2/C3/C4): dedupes active/concurrent retries, pres
     assert.deepEqual(await readEvidence(), [second], "Unrelated edit must not drop surviving versioned quote");
   }
 });
+
+test("Stage 3 remediation round 2 (R6/R7): chapter reordering never leaks applied quotes across chapterIds and concurrent initial eval + retry produces at most 1 draft", async (t) => {
+  // R6: swapping chapter orders must not leak chapter 3's applied quote onto chapter 1 now at order 3
+  {
+    const book = await seedDialogueBook("r6-order-swap");
+    const service = new CharacterDialogueService();
+    const session = await service.startSession(book.novel.id, book.character.id);
+    t.mock.method(promptRunner, "runStructuredPrompt", async ({ asset }) => {
+      if (asset.id === "character.conversation.reply") {
+        return { output: { characterReply: "下次一定先查账。", uncertainty: null } };
+      }
+      return {
+        output: {
+          shouldSuggest: true,
+          reason: "后续主动查账",
+          influenceDraft: {
+            summary: "下次一定先查账",
+            behaviorGuidance: "查验账目",
+            evidence: ["先查账"],
+            confidence: 0.95,
+            impactTier: "short_term",
+          },
+        },
+      };
+    });
+    const turn = await service.sendTurn(book.novel.id, book.character.id, session.id, "以后还信掌柜吗？");
+    for (const c of book.chapters.slice(1)) {
+      await prisma.chapter.update({ where: { id: c.id }, data: { content: "" } });
+    }
+    const active = await service.activateLatestDraftInfluence(book.novel.id, book.character.id, session.id, {
+      influenceId: turn.createdInfluenceId,
+      targetStartChapterOrder: 2,
+      targetEndChapterOrder: 3,
+    });
+    const artifact = new ChapterArtifactDeltaService();
+    const record = async (order, content, resolution) => {
+      const chapterId = book.chapters[order - 1].id;
+      await prisma.chapter.update({ where: { id: chapterId }, data: { content } });
+      await artifact.applyCharacterDialogueInfluenceResolutions({
+        novelId: book.novel.id,
+        chapterId,
+        expectedChapterContent: content,
+        chapterOrder: order,
+        activeInfluences: [{ ...active, characterName: book.character.name }],
+        resolutions: [{ influenceId: active.id, confidence: 0.94, ...resolution }],
+      });
+    };
+    await record(2, "掌柜未到。", { status: "defer", evidence: [], unappliedReason: "掌柜未到。" });
+    await record(3, "程秩先查了账。", { status: "applied", evidence: ["程秩先查了账。"] });
+
+    // Swap chapter 1 (order 1) and chapter 3 (order 3)
+    const store = new ManualChapterStore();
+    await store.updateChapter(book.novel.id, book.chapters[2].id, { order: 4 });
+    await store.updateChapter(book.novel.id, book.chapters[0].id, { order: 3 });
+    await store.updateChapter(book.novel.id, book.chapters[2].id, { order: 1 });
+
+    const movedCh0Report = (await readChapterChangeReport(book.novel.id, book.chapters[0].id))
+      .dialogueInfluences.find((i) => i.id === active.id);
+    assert.notEqual(movedCh0Report?.appliedInThisChapter, true);
+    assert.deepEqual(movedCh0Report?.evidenceQuotes ?? [], []);
+    assert.equal(movedCh0Report?.unappliedReason ?? null, null);
+  }
+
+  // R7: calling retryInfluenceEvaluation while initial sendTurn evaluation is still in flight must produce exactly 1 draft
+  {
+    const book = await seedDialogueBook("r7-concurrent-eval-retry");
+    const service = new CharacterDialogueService();
+    const session = await service.startSession(book.novel.id, book.character.id);
+    let retryResult;
+    let evalCallCount = 0;
+    t.mock.method(promptRunner, "runStructuredPrompt", async ({ asset, options }) => {
+      if (asset.id === "character.conversation.reply") {
+        return { output: { characterReply: "下次一定先查账。", uncertainty: null } };
+      }
+      evalCallCount += 1;
+      if (options.entrypoint === "dialogue_influence_eval") {
+        await Promise.race([
+          service.retryInfluenceEvaluation(book.novel.id, book.character.id, session.id).then((r) => { retryResult = r; }),
+          new Promise((r) => setTimeout(r, 250)),
+        ]);
+      }
+      return {
+        output: {
+          shouldSuggest: true,
+          reason: "后续主动查账",
+          influenceDraft: {
+            summary: "下次一定先查账",
+            behaviorGuidance: "查验账目",
+            evidence: ["先查账"],
+            confidence: 0.95,
+            impactTier: "short_term",
+          },
+        },
+      };
+    });
+    const reply = await service.sendTurn(book.novel.id, book.character.id, session.id, "以后还信掌柜吗？");
+    // Give microtask queue a tick for coalesced retry promise to settle
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(evalCallCount, 1, "Coalesced retry must not launch a duplicate LLM evaluation");
+    assert.equal(retryResult?.characterTurn.id, reply.characterTurn.id);
+    assert.equal(retryResult?.createdInfluenceId, reply.createdInfluenceId);
+    const count = await prisma.characterDialogueInfluence.count({ where: { sessionId: session.id } });
+    assert.equal(count, 1);
+  }
+});
