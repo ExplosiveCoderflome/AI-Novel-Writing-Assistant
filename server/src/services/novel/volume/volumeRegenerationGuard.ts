@@ -183,6 +183,29 @@ function mergeChapterWithGuard(params: {
       }));
       return null;
     }
+    // W3: If the author created a new execution chapter at this order AFTER generation started,
+    // do not silently attach and overwrite it with an AI-generated chapter plan.
+    if (
+      liveExecChapter
+      && baselineExecChaptersById
+      && !baselineExecChaptersById.has(liveExecChapter.id)
+    ) {
+      outcomes.push(evaluateWriteGuard({
+        targetType: "chapter_plan",
+        targetId: generatedChapter.id,
+        field: "chapter",
+        label: `第 ${generatedChapter.chapterOrder} 章规划`,
+        sourceVersion: sourceVersionId,
+        currentVersion: currentVersionId,
+        expectedValue: "",
+        currentValue: liveExecChapter.title,
+        nextValue: generatedChapter.title,
+        relatedContextChanged: true,
+        relatedContextReason: `第 ${generatedChapter.chapterOrder} 章在生成期间已有作者新建章节《${liveExecChapter.title}》，未自动关联覆盖，请确认后再关联。`,
+        canRegenerate: true,
+      }));
+      return null;
+    }
     outcomes.push(evaluateWriteGuard({
       targetType: "chapter_plan",
       targetId: generatedChapter.id,

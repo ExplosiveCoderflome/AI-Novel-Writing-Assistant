@@ -762,6 +762,9 @@ export class NovelVolumeService {
       let effectiveBaselineWorkspace = structuredClone(workspace);
       const baselineActiveVersionId = persistedWorkspace.activeVersionId ?? null;
       const baselineExecChaptersById = await loadBaselineExecutionChapters(novelId);
+      const baselinePlanTitlesByPlanId = new Map<string, string>(
+        workspace.volumes.flatMap((volume) => volume.chapters.map((chapter) => [chapter.id, chapter.title] as const)),
+      );
       let lastPersistedDocument: VolumePlanDocument | undefined;
       let accumulatedWriteGuardSummary: WriteGuardSummary | undefined;
       logMemoryUsage({
@@ -864,7 +867,10 @@ export class NovelVolumeService {
       const versionSwitched = Boolean(
         accumulatedWriteGuardSummary?.items.some((item) => item.reason === "version_switched"),
       );
-      if (options.syncToChapterExecution && !versionSwitched) {
+      const scopedChapterFieldsByPlanId = extractAppliedChapterFieldsByPlanId(accumulatedWriteGuardSummary);
+      // W6: Skip post-generation chapter sync completely when zero chapter fields were applied,
+      // and disable derived outline writes during chapter-only sync so custom/restored outlines stay intact.
+      if (options.syncToChapterExecution && !versionSwitched && scopedChapterFieldsByPlanId.size > 0) {
         const latestBeforeSync = await this.getVolumes(novelId, { hydrateCanonical: false });
         if ((latestBeforeSync.activeVersionId ?? null) === (baselineActiveVersionId ?? null)) {
           const syncGuardOutcomes: WriteGuardItemOutcome[] = [];
@@ -876,9 +882,11 @@ export class NovelVolumeService {
             emitEvent: false,
             syncPayoffLedger: false,
             hydrateCanonical: false,
+            syncDerivedOutline: false,
             expectedActiveVersionId: baselineActiveVersionId,
             preserveConcurrentVolumeEdits: true,
-            scopedChapterFieldsByPlanId: extractAppliedChapterFieldsByPlanId(accumulatedWriteGuardSummary),
+            scopedChapterFieldsByPlanId,
+            baselinePlanTitlesByPlanId,
             baselineExecChaptersById,
             syncGuardOutcomes,
           });

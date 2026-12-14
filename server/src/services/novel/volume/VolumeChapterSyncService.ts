@@ -71,8 +71,10 @@ export interface VolumeChapterSyncOptions {
    */
   scopedChapterFieldsByPlanId?: ReadonlyMap<string, ReadonlySet<string>>;
   baselineChapterTitlesById?: ReadonlyMap<string, string>;
+  baselinePlanTitlesByPlanId?: ReadonlyMap<string, string>;
   baselineExecChaptersById?: ReadonlyMap<string, ExecutionChapterGuardSnapshot>;
   syncGuardOutcomes?: WriteGuardItemOutcome[];
+  syncDerivedOutline?: boolean;
 }
 
 export class VolumeChapterSyncService {
@@ -270,7 +272,9 @@ export class VolumeChapterSyncService {
         set.add(field);
       };
       const orderPreservedByChapterId = new Map<string, number>();
+      const lockedSkippedChapters: Array<{ order: number; title: string }> = [];
       let actualMoveCount = 0;
+      let actualUpdateCount = 0;
 
       // For normal (non-scoped) sync, resolve chapter order collisions across surviving chapters
       // (excluding chapters already deleted above so freed slots can be re-occupied without gaps),
@@ -305,6 +309,32 @@ export class VolumeChapterSyncService {
           const allowed = scopedFields.get(item.chapter.id);
           if (!allowed || allowed.size === 0) {
             // Chapter was not modified by this generation; never overwrite its execution row.
+            continue;
+          }
+          // W3 (Timing B defense): if the matched Chapter row was created AFTER generation started,
+          // do not auto-link or overwrite it with an AI-generated chapter plan.
+          if (
+            options.baselineExecChaptersById
+            && !options.baselineExecChaptersById.has(item.chapterId)
+          ) {
+            item.chapter.chapterId = undefined;
+            for (let idx = linkUpdates.length - 1; idx >= 0; idx -= 1) {
+              if (linkUpdates[idx].volumeChapterId === item.chapter.id && linkUpdates[idx].chapterId === item.chapterId) {
+                linkUpdates.splice(idx, 1);
+              }
+            }
+            options.syncGuardOutcomes?.push(evaluateWriteGuard({
+              targetType: "chapter_plan",
+              targetId: item.chapter.id,
+              field: "chapter",
+              label: `第 ${item.chapter.chapterOrder} 章规划`,
+              expectedValue: "",
+              currentValue: liveChapter?.title ?? "",
+              nextValue: item.chapter.title,
+              relatedContextChanged: true,
+              relatedContextReason: `第 ${item.chapter.chapterOrder} 章在生成期间已有作者新建章节，未自动关联覆盖，请确认后再关联。`,
+              canRegenerate: true,
+            }));
             continue;
           }
           const allowAll = allowed.has("chapter");
@@ -384,14 +414,17 @@ export class VolumeChapterSyncService {
           }
 
           const failedSpecs: ScopedFieldSpec[] = [];
+          const hasLiveProse = Boolean(liveChapter?.content && liveChapter.content.trim().length > 0);
           for (const spec of candidateSpecs) {
-            const fieldRes = isManualLocked
+            const isProseProtectedField = spec.planField === "title" || spec.planField === "summary";
+            const fieldRes = isManualLocked || (isProseProtectedField && hasLiveProse)
               ? { count: 0 }
               : await tx.chapter.updateMany({
                 where: {
                   id: item.chapterId,
                   novelId,
                   NOT: { authorProvenance: "human_locked" },
+                  ...(isProseProtectedField ? { OR: [{ content: null }, { content: "" }] } : {}),
                   ...(spec.expectedValue !== undefined ? { [spec.dbColumn]: spec.expectedValue } : {}),
                 },
                 data: { [spec.dbColumn]: spec.nextValue },
@@ -409,6 +442,7 @@ export class VolumeChapterSyncService {
               where: { id: item.chapterId },
               select: {
                 title: true,
+                content: true,
                 expectation: true,
                 targetWordCount: true,
                 conflictLevel: true,
@@ -420,7 +454,9 @@ export class VolumeChapterSyncService {
               },
             });
             const nowLocked = Boolean(latestRow && resolveChapterAuthorProvenance(latestRow) === "human_locked");
+            const nowDrafted = Boolean(latestRow?.content && latestRow.content.trim().length > 0);
             for (const spec of failedSpecs) {
+              const isProseProtectedField = spec.planField === "title" || spec.planField === "summary";
               const liveVal = latestRow ? latestRow[spec.dbColumn] : liveChapter?.[spec.dbColumn];
               const expectedStr = spec.expectedValue !== undefined && spec.expectedValue !== null
                 ? String(spec.expectedValue)
@@ -438,23 +474,34 @@ export class VolumeChapterSyncService {
                 nextValue: nextStr,
                 manualLock: nowLocked,
                 manualLockReason: `该章节已人工锁定，已保留作者的 ${spec.planField}。`,
-                relatedContextChanged: !nowLocked && valuesEqualAfterNorm,
+                proseProtected: isProseProtectedField && nowDrafted,
+                relatedContextChanged: !nowLocked && !(isProseProtectedField && nowDrafted) && valuesEqualAfterNorm,
                 relatedContextReason: `第 ${item.chapter.chapterOrder} 章的 ${spec.planField} 在同步期间已有新修改，已保留作者内容。`,
-                canRegenerate: !nowLocked,
+                canRegenerate: !nowLocked && !(isProseProtectedField && nowDrafted),
               }));
             }
           }
           continue;
         }
 
+        // W4: Ordinary sync shares the same manual-lock protection as AI regeneration —
+        // never overwrite title, order, summary/expectation, targetWordCount, or other execution fields of a locked chapter.
         const wantsOrderMove = Boolean(liveChapter && liveChapter.order !== item.chapter.chapterOrder);
-        const canMoveOrder = wantsOrderMove && !isManualLocked && !normalSyncBlockedOrderIds.has(item.chapterId);
+        if (isManualLocked && liveChapter) {
+          if (wantsOrderMove) {
+            orderPreservedByChapterId.set(item.chapterId, liveChapter.order);
+          }
+          lockedSkippedChapters.push({ order: liveChapter.order, title: liveChapter.title });
+          continue;
+        }
+
+        const canMoveOrder = wantsOrderMove && !normalSyncBlockedOrderIds.has(item.chapterId);
         if (wantsOrderMove && !canMoveOrder && liveChapter) {
           orderPreservedByChapterId.set(item.chapterId, liveChapter.order);
         }
 
         const updateData: Prisma.ChapterUpdateManyMutationInput = {
-          ...(!isManualLocked ? { title: item.chapter.title } : {}),
+          title: item.chapter.title,
           ...(canMoveOrder ? { order: item.chapter.chapterOrder } : {}),
           expectation: item.chapter.summary,
           targetWordCount: item.chapter.targetWordCount ?? null,
@@ -465,13 +512,13 @@ export class VolumeChapterSyncService {
             taskSheet: item.chapter.taskSheet?.trim() || null,
             sceneCards: item.chapter.sceneCards ?? null,
           } : {}),
-          ...(!item.preserveWorkflowState && !isManualLocked
+          ...(!item.preserveWorkflowState
             ? {
               generationState: "planned",
               chapterStatus: "unplanned",
             }
             : {}),
-          ...(item.clearContent && !isManualLocked ? { content: "" } : {}),
+          ...(item.clearContent ? { content: "" } : {}),
         };
         const updateRes = await tx.chapter.updateMany({
           where: {
@@ -485,7 +532,7 @@ export class VolumeChapterSyncService {
                 ...(liveChapter.updatedAt !== undefined ? { updatedAt: liveChapter.updatedAt } : {}),
               }
               : {}),
-            ...(isManualLocked && !item.clearContent ? {} : { NOT: { authorProvenance: "human_locked" } }),
+            NOT: { authorProvenance: "human_locked" },
           },
           data: updateData,
         });
@@ -498,9 +545,16 @@ export class VolumeChapterSyncService {
         }
         if (updateRes.count > 0) {
           updatedChapterIds.push(item.chapterId);
-          if (canMoveOrder) actualMoveCount += 1;
-        } else if (wantsOrderMove && liveChapter) {
-          orderPreservedByChapterId.set(item.chapterId, liveChapter.order);
+          if (canMoveOrder) {
+            actualMoveCount += 1;
+          } else {
+            actualUpdateCount += 1;
+          }
+        } else if (liveChapter) {
+          if (wantsOrderMove) {
+            orderPreservedByChapterId.set(item.chapterId, liveChapter.order);
+          }
+          lockedSkippedChapters.push({ order: liveChapter.order, title: liveChapter.title });
         }
       }
       if (!options.scopedChapterFieldsByPlanId) {
@@ -512,6 +566,7 @@ export class VolumeChapterSyncService {
           throw new AppError("章节顺序同步会造成重复章序，已自动中止以保护现有章节。", 409);
         }
         plan.preview.moveCount = actualMoveCount;
+        plan.preview.updateCount = actualUpdateCount;
       }
       if (updatedChapterIds.length > 0) {
         await tx.storyPlan.updateMany({
@@ -549,8 +604,39 @@ export class VolumeChapterSyncService {
               const allowed = options.scopedChapterFieldsByPlanId.get(chapter.id);
               const conflicts = conflictedPlanFieldsByPlanId.get(chapter.id);
               const titleWasGenerated = Boolean(allowed && (allowed.has("chapter") || allowed.has("title")));
-              if ((!titleWasGenerated || conflicts?.has("title")) && live.title !== nextChapter.title) {
-                nextChapter = { ...nextChapter, title: live.title };
+              const baselineExec = options.baselineExecChaptersById?.get(live.id);
+              const baselineExecTitle = baselineExec
+                ? baselineExec.title
+                : options.baselineChapterTitlesById?.get(live.id);
+              const baselinePlanTitle = options.baselinePlanTitlesByPlanId?.get(chapter.id);
+              const execTitleChanged = baselineExecTitle !== undefined
+                ? live.title.trim() !== baselineExecTitle.trim()
+                : true;
+              const planTitleChanged = baselinePlanTitle !== undefined
+                && nextChapter.title.trim() !== baselinePlanTitle.trim();
+              if (conflicts?.has("title")) {
+                if (live.title !== nextChapter.title) {
+                  nextChapter = { ...nextChapter, title: live.title };
+                }
+              } else if (!titleWasGenerated && live.title !== nextChapter.title) {
+                // W8: Compare planning and execution titles against their own baselines so a
+                // planning-only title save (`syncToChapterExecution: false`) is never rolled back.
+                if (execTitleChanged && !planTitleChanged) {
+                  nextChapter = { ...nextChapter, title: live.title };
+                } else if (execTitleChanged && planTitleChanged) {
+                  options.syncGuardOutcomes?.push(evaluateWriteGuard({
+                    targetType: "chapter_plan",
+                    targetId: chapter.id,
+                    field: "title",
+                    label: `第 ${chapter.chapterOrder} 章·title`,
+                    expectedValue: baselinePlanTitle,
+                    currentValue: nextChapter.title,
+                    nextValue: live.title,
+                    relatedContextChanged: true,
+                    relatedContextReason: `第 ${chapter.chapterOrder} 章标题在规划区和章节编辑器均被分别修改，已保留规划区标题。`,
+                    canRegenerate: true,
+                  }));
+                }
               }
               if (conflicts?.has("summary")) {
                 nextChapter = { ...nextChapter, summary: live.expectation ?? "" };
@@ -594,7 +680,9 @@ export class VolumeChapterSyncService {
           contentJson: serializeVolumeWorkspaceDocument(linkedDocument),
         },
       });
-      await persistActiveVolumeWorkspace(tx, novelId, linkedDocument, versionId);
+      await persistActiveVolumeWorkspace(tx, novelId, linkedDocument, versionId, {
+        syncDerivedOutline: options.syncDerivedOutline,
+      });
       for (const volume of linkedDocument.volumes) for (const chapter of volume.chapters) {
         const range = input.executionContractChapterRange;
         if (!range || (chapter.chapterOrder >= range.startOrder && chapter.chapterOrder <= range.endOrder)) {
@@ -602,9 +690,13 @@ export class VolumeChapterSyncService {
           await completePageContractSync(tx, novelId, chapter);
         }
       }
-      const warnings = linkedDocument.volumes.flatMap(volume => volume.chapters)
-        .filter(chapter => skippedPageContracts.has(chapter.id)).map(chapter =>
-          `第${chapter.chapterOrder}章《${chapter.title}》需依据新合同重新准备任务单和场景卡，本次跳过其执行文本同步；请重新准备后再同步或写作。`);
+      const warnings = [
+        ...linkedDocument.volumes.flatMap(volume => volume.chapters)
+          .filter(chapter => skippedPageContracts.has(chapter.id)).map(chapter =>
+            `第${chapter.chapterOrder}章《${chapter.title}》需依据新合同重新准备任务单和场景卡，本次跳过其执行文本同步；请重新准备后再同步或写作。`),
+        ...lockedSkippedChapters.map(chapter =>
+          `第${chapter.order}章《${chapter.title}》已人工锁定，本次跳过覆盖其标题、摘要、目标字数等执行字段。`),
+      ];
       if (warnings.length) plan.preview.warnings = warnings;
     });
 

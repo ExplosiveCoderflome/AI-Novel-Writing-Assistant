@@ -1516,3 +1516,169 @@ test("Stage 1 remediation round 6 batch 1 (W1/W1b/W2): destructive sync requires
     }
   }
 });
+
+test("Stage 1 remediation round 6 batch 2 (W3/W4/W5/W6/W6b/W8): new-chapter collision guard, locked ordinary sync, consistent prose protection, no-op outline preservation, and 3-way planning title preservation", async (t) => {
+  const app = new DefaultNovelApplicationServices();
+  const store = new ManualChapterStore();
+  const volSvc = new NovelVolumeService();
+  volSvc.syncPayoffLedger = () => {};
+  const { registerNovelVolumeRoutes } = require("../../dist/modules/novel/planning/http/novelVolumeRoutes");
+  const gen = require("../../dist/services/novel/volume/volumeGenerationOrchestrator");
+
+  async function requestGeneration(svc, novelId, options) {
+    let handler;
+    const router = {
+      get() {},
+      put() {},
+      patch() {},
+      delete() {},
+      post(url, ...handlers) {
+        if (url === "/:id/volumes/generate") handler = handlers.at(-1);
+      },
+    };
+    registerNovelVolumeRoutes({ router, novelService: svc });
+    const req = { params: { id: novelId }, body: { slimResponse: true, ...options }, get: () => "application/json" };
+    let response;
+    await handler(req, { status() { return this; }, json(data) { response = data; } }, (err) => { throw err; });
+    assert.equal(response.success, true);
+    return response.data;
+  }
+
+  // W3: AI new chapter plan must NOT silently attach to or overwrite a chapter created by the author after generation started
+  {
+    const { novel, volumeId } = await seedBookWithVolumes("w3-late-author-chapter");
+    let added;
+    t.mock.method(gen, "generateVolumePlanDocument", async ({ workspace, options }) => {
+      const generated = structuredClone(workspace);
+      generated.volumes[0].chapters.push({
+        id: "plan-ai-four",
+        volumeId,
+        chapterOrder: 4,
+        title: "AI TITLE",
+        summary: "AI SUMMARY",
+        targetWordCount: 4567,
+        payoffRefs: [],
+      });
+      added = await store.createChapter(novel.id, {
+        order: 4,
+        title: "AUTHOR TITLE",
+        expectation: "AUTHOR SUMMARY",
+        targetWordCount: 2345,
+        content: "AUTHOR PROSE",
+      });
+      await options.onIntermediateDocument({ document: generated, scope: "chapter_list", isFinal: true });
+      return generated;
+    });
+    const result = await requestGeneration(volSvc, novel.id, {
+      scope: "chapter_list",
+      generationMode: "full_volume",
+      targetVolumeId: volumeId,
+    });
+    const finalCh = await prisma.chapter.findUniqueOrThrow({ where: { id: added.id } });
+    const ws = await volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    assert.deepEqual([finalCh.title, finalCh.expectation, finalCh.targetWordCount], ["AUTHOR TITLE", "AUTHOR SUMMARY", 2345]);
+    assert.equal(ws.volumes[0].chapters.some((c) => c.chapterId === added.id), false);
+    assert.ok((result.writeGuardSummary?.skippedCount ?? 0) >= 1);
+  }
+
+  // W4: ordinary sync must protect ALL execution fields (title, summary/expectation, targetWordCount) of human_locked chapters
+  {
+    const { novel, chapters } = await seedBookWithVolumes("w4-locked-ordinary-sync");
+    const id = chapters[1].id;
+    const { volumes } = await volSvc.getVolumes(novel.id);
+    await store.updateChapter(novel.id, id, {
+      title: "AUTHOR TITLE",
+      expectation: "AUTHOR SUMMARY",
+      targetWordCount: 2345,
+    });
+    await store.setChapterProvenance(novel.id, id, { locked: true });
+    const preview = await volSvc.syncVolumeChapters(novel.id, { volumes, preserveContent: true, applyDeletes: false });
+    const row = await prisma.chapter.findUniqueOrThrow({ where: { id } });
+    assert.deepEqual([row.title, row.expectation, row.targetWordCount], ["AUTHOR TITLE", "AUTHOR SUMMARY", 2345]);
+    assert.equal(preview.updateCount, 0);
+    assert.ok(preview.warnings?.some((w) => w.includes("已人工锁定")));
+  }
+
+  // W5: prose started before OR after planning save (before sync) must consistently protect title & summary
+  for (const timing of ["before", "after"]) {
+    const { novel, chapters, volumeId } = await seedBookWithVolumes(`w5-prose-${timing}`);
+    const id = chapters[1].id;
+    t.mock.method(gen, "generateVolumePlanDocument", async ({ workspace, options }) => {
+      const generated = structuredClone(workspace);
+      Object.assign(generated.volumes[0].chapters[1], { title: "AI TITLE", summary: "AI SUMMARY" });
+      if (timing === "before") await store.updateChapter(novel.id, id, { content: "AUTHOR PROSE" });
+      await options.onIntermediateDocument({ document: generated, scope: "chapter_list", isFinal: true });
+      if (timing === "after") await store.updateChapter(novel.id, id, { content: "AUTHOR PROSE" });
+      return generated;
+    });
+    const result = await requestGeneration(volSvc, novel.id, {
+      scope: "chapter_list",
+      generationMode: "full_volume",
+      targetVolumeId: volumeId,
+    });
+    const row = await prisma.chapter.findUniqueOrThrow({ where: { id } });
+    const ws = await volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    assert.deepEqual([row.title, row.expectation], [chapters[1].title, chapters[1].expectation]);
+    assert.equal(ws.volumes[0].chapters[1].title, chapters[1].title);
+    assert.equal(result.writeGuardSummary?.skippedCount, 2);
+    assert.deepEqual(result.writeGuardSummary?.items.map((i) => i.reason), ["drafted_prose_protected", "drafted_prose_protected"]);
+  }
+
+  // W6 & W6b: all-skipped generation must NOT overwrite a concurrent custom outline or restored snapshot outline
+  for (const viaRestore of [false, true]) {
+    const { novel, volumeId } = await seedBookWithVolumes(viaRestore ? "w6b-noop-restore" : "w6-noop-edit");
+    const text = "AUTHOR SAVED THIS OUTLINE";
+    let snap;
+    if (viaRestore) {
+      await volSvc.getVolumes(novel.id);
+      await prisma.novel.update({ where: { id: novel.id }, data: { outline: text } });
+      snap = await app.createNovelSnapshot(novel.id, "manual", "before-generation");
+      await prisma.novel.update({ where: { id: novel.id }, data: { outline: "START OUTLINE" } });
+    }
+    t.mock.method(gen, "generateVolumePlanDocument", async ({ workspace, options }) => {
+      const generated = structuredClone(workspace);
+      generated.volumes[0].chapters[0].title = "AI TITLE FOR DRAFTED CHAPTER";
+      if (viaRestore) {
+        await app.restoreFromSnapshot(novel.id, snap.id, {});
+      } else {
+        await prisma.novel.update({ where: { id: novel.id }, data: { outline: text } });
+      }
+      await options.onIntermediateDocument({ document: generated, scope: "chapter_list", isFinal: true });
+      return generated;
+    });
+    const result = await requestGeneration(volSvc, novel.id, {
+      scope: "chapter_list",
+      generationMode: "full_volume",
+      targetVolumeId: volumeId,
+    });
+    assert.equal((await prisma.novel.findUniqueOrThrow({ where: { id: novel.id } })).outline, text);
+    assert.equal(result.writeGuardSummary?.appliedCount, 0);
+    assert.equal(result.writeGuardSummary?.skippedCount, 1);
+  }
+
+  // W8: summary-only generation must NOT roll back a concurrent planning-only title save
+  {
+    const { novel, chapters, volumeId } = await seedBookWithVolumes("w8-late-plan-title");
+    const volSvc2 = new NovelVolumeService();
+    volSvc2.syncPayoffLedger = () => {};
+    const title = "AUTHOR SAVED PLAN TITLE";
+    t.mock.method(gen, "generateVolumePlanDocument", async ({ workspace, options }) => {
+      const generated = structuredClone(workspace);
+      generated.volumes[0].chapters[1].summary = "AI SUMMARY";
+      await options.onIntermediateDocument({ document: generated, scope: "chapter_list", isFinal: true });
+      const doc = await volSvc2.getVolumes(novel.id, { hydrateCanonical: false });
+      doc.volumes[0].chapters[1].title = title;
+      await volSvc2.updateVolumes(novel.id, { volumes: doc.volumes, syncToChapterExecution: false });
+      return generated;
+    });
+    await requestGeneration(volSvc, novel.id, {
+      scope: "chapter_list",
+      generationMode: "full_volume",
+      targetVolumeId: volumeId,
+    });
+    const plan = (await volSvc2.getVolumes(novel.id, { hydrateCanonical: false })).volumes[0].chapters[1];
+    const exec = await prisma.chapter.findUniqueOrThrow({ where: { id: chapters[1].id } });
+    assert.equal(plan.title, title);
+    assert.equal(exec.expectation, "AI SUMMARY");
+  }
+});
