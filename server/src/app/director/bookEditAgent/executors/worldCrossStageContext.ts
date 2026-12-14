@@ -1,4 +1,5 @@
 import type { BookEditOperation, BookEditWorldField } from "@ai-novel/shared/types/director/bookEditAgent";
+import type { BookRoadmap, BookStageScopeMode } from "@ai-novel/shared/types/storyMacro";
 import {
   extractBookMechanicsFromConstraintEngineJson,
   extractBookRoadmapFromConstraintEngineJson,
@@ -14,6 +15,108 @@ export interface BookEditCrossStageContext {
   macroEndingFlavor: string | null;
   macroMechanicsSummary: string | null;
   macroRoadmapSummary: string | null;
+  macroRoadmap?: BookRoadmap | null;
+  currentPhaseIndex?: number | null;
+}
+
+function clipText(value: string | null | undefined, maxLength: number): string {
+  const normalized = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (!normalized) return "";
+  return normalized.length <= maxLength ? normalized : `${normalized.slice(0, Math.max(1, maxLength - 1))}…`;
+}
+
+function formatRoadmapScopeModeLabel(mode: BookStageScopeMode, isEn: boolean): string {
+  if (isEn) {
+    switch (mode) {
+      case "expanding":
+        return "expanding (opening locale is a starting stage, later stages widen scope)";
+      case "fixed_stage":
+        return "fixed_stage (author-locked single/enclosed stage across the book)";
+      case "episodic":
+        return "episodic (stable hub with escalating stage arcs)";
+      default:
+        return "flexible (expands naturally by plot causality)";
+    }
+  }
+  switch (mode) {
+    case "expanding":
+      return "开放递进舞台（开篇为起点，后续逐步展开更大格局）";
+    case "fixed_stage":
+      return "固定单舞台（作者明确锁定的长期固定空间）";
+    case "episodic":
+      return "单元循环舞台（核心舞台稳定，事件与关系递增）";
+    default:
+      return "弹性舞台（按剧情因果自然延展）";
+  }
+}
+
+export function formatBookRoadmapForBookEdit(
+  roadmap: BookRoadmap,
+  options: {
+    isEn: boolean;
+    currentPhaseIndex?: number | null;
+    focusStageIds?: ReadonlySet<string>;
+  },
+): string {
+  const { isEn, currentPhaseIndex, focusStageIds } = options;
+  const stageCount = roadmap.stages.length;
+  const lines: string[] = [
+    isEn
+      ? `Stage Scope Mode: ${formatRoadmapScopeModeLabel(roadmap.stageScopeMode, true)}`
+      : `舞台演进模式：${formatRoadmapScopeModeLabel(roadmap.stageScopeMode, false)}`,
+  ];
+  if (roadmap.bookBounds) {
+    lines.push(
+      isEn
+        ? `Book-Wide Bounds: ${clipText(roadmap.bookBounds, 120)}`
+        : `全书长期格局：${clipText(roadmap.bookBounds, 110)}`,
+    );
+  }
+  if (roadmap.openingScope) {
+    lines.push(
+      isEn
+        ? `Opening Scope: ${clipText(roadmap.openingScope, 90)}`
+        : `开篇起点：${clipText(roadmap.openingScope, 80)}`,
+    );
+  }
+  if (roadmap.futurePossibilities.length > 0) {
+    lines.push(
+      isEn
+        ? `Future Space: ${clipText(roadmap.futurePossibilities.join("; "), 96)}`
+        : `远期可展开空间：${clipText(roadmap.futurePossibilities.join("；"), 88)}`,
+    );
+  }
+  if (stageCount > 0) {
+    // Allocate guaranteed per-stage budget so every stage (including the final stage of a 6-stage roadmap)
+    // retains its name, core change, and exit evidence; expand details for current/focused stages.
+    const compactFocusBudget = stageCount >= 5 ? 46 : 64;
+    const compactExitBudget = stageCount >= 5 ? 46 : 64;
+    const stageLines = roadmap.stages.map((stage, index) => {
+      const isFocused = (currentPhaseIndex !== null && currentPhaseIndex !== undefined && index === currentPhaseIndex)
+        || Boolean(focusStageIds?.has(stage.stageId))
+        || stageCount <= 2;
+      const name = clipText(stage.name, 28);
+      const changeFocus = clipText(stage.changeFocus, isFocused ? 76 : compactFocusBudget);
+      const exitEvidence = clipText(stage.exitEvidence, isFocused ? 76 : compactExitBudget);
+      if (isFocused) {
+        const scope = clipText(stage.stageScope, 56);
+        const decision = clipText(stage.triggerAndDecision, 68);
+        const cost = clipText(stage.costAndConsequence, 64);
+        return isEn
+          ? `  ${index + 1}. [${stage.stageId}] ${name} | Scope: ${scope} | Change: ${changeFocus} | Decision: ${decision} | Cost: ${cost} | Exit: ${exitEvidence}`
+          : `  ${index + 1}. [${stage.stageId}] ${name}｜舞台：${scope}｜核心变化：${changeFocus}｜抉择：${decision}｜代价：${cost}｜完成依据：${exitEvidence}`;
+      }
+      return isEn
+        ? `  ${index + 1}. [${stage.stageId}] ${name} | Change: ${changeFocus} | Exit: ${exitEvidence}`
+        : `  ${index + 1}. [${stage.stageId}] ${name}｜核心变化：${changeFocus}｜完成依据：${exitEvidence}`;
+    });
+    lines.push(
+      isEn
+        ? `Stages (${stageCount}):\n${stageLines.join("\n")}`
+        : `阶段路线（共 ${stageCount} 阶段）：\n${stageLines.join("\n")}`,
+    );
+  }
+  return lines.join("\n");
 }
 
 const SLICE_INVALIDATING_WORLD_FIELDS = new Set<BookEditWorldField>([
@@ -33,6 +136,7 @@ export function extractBookEditCrossStageContext(input: {
   storyMacroPlan?: {
     decompositionJson?: string | null;
     constraintEngineJson?: string | null;
+    stateJson?: string | null;
   } | null;
 }): BookEditCrossStageContext {
   let worldSliceScope: string | null = null;
@@ -78,6 +182,17 @@ export function extractBookEditCrossStageContext(input: {
     input.storyMacroPlan?.constraintEngineJson,
   );
   const macroRoadmapSummary = roadmap ? formatBookRoadmapSummary(roadmap) : null;
+  let currentPhaseIndex: number | null = null;
+  if (input.storyMacroPlan?.stateJson?.trim()) {
+    try {
+      const parsedState = JSON.parse(input.storyMacroPlan.stateJson) as { currentPhase?: unknown };
+      if (typeof parsedState.currentPhase === "number" && Number.isInteger(parsedState.currentPhase) && parsedState.currentPhase >= 0) {
+        currentPhaseIndex = parsedState.currentPhase;
+      }
+    } catch {
+      // Ignore malformed state JSON
+    }
+  }
 
   return {
     worldSliceScope,
@@ -85,12 +200,15 @@ export function extractBookEditCrossStageContext(input: {
     macroEndingFlavor,
     macroMechanicsSummary,
     macroRoadmapSummary,
+    macroRoadmap: roadmap,
+    currentPhaseIndex,
   };
 }
 
 export function formatBookEditCrossStageLines(
   ctx: BookEditCrossStageContext | null | undefined,
   isEn: boolean,
+  options?: { focusStageIds?: ReadonlySet<string> },
 ): string[] {
   if (!ctx) return [];
   const lines: string[] = [];
@@ -109,7 +227,20 @@ export function formatBookEditCrossStageLines(
         : `全书统一运行机制：\n${ctx.macroMechanicsSummary.slice(0, 420)}`,
     );
   }
-  if (ctx.macroRoadmapSummary) {
+  if (ctx.macroRoadmap) {
+    const formattedRoadmap = formatBookRoadmapForBookEdit(ctx.macroRoadmap, {
+      isEn,
+      currentPhaseIndex: ctx.currentPhaseIndex,
+      focusStageIds: options?.focusStageIds,
+    });
+    if (formattedRoadmap) {
+      lines.push(
+        isEn
+          ? `Full-Book Stage Roadmap:\n${formattedRoadmap}`
+          : `全书发展路线与阶段边界：\n${formattedRoadmap}`,
+      );
+    }
+  } else if (ctx.macroRoadmapSummary) {
     lines.push(
       isEn
         ? `Full-Book Stage Roadmap:\n${ctx.macroRoadmapSummary.slice(0, 720)}`

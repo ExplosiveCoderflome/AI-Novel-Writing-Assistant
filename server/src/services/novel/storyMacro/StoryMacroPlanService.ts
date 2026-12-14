@@ -1,5 +1,7 @@
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
+  BookMechanicsDecision,
+  BookRoadmap,
   StoryDecomposition,
   StoryExpansion,
   StoryMacroField,
@@ -384,6 +386,10 @@ export class StoryMacroPlanService {
       };
       decomposition?: Partial<StoryDecomposition>;
       constraints?: string[];
+      mechanics?: BookMechanicsDecision | null;
+      roadmap?: (Omit<BookRoadmap, "stages"> & {
+        stages?: Array<Omit<BookRoadmap["stages"][number], "stageId"> & { stageId?: string }>;
+      }) | null;
       lockedFields?: StoryMacroLocks;
     },
   ): Promise<StoryMacroPlan> {
@@ -410,6 +416,12 @@ export class StoryMacroPlanService {
       constraints: input.constraints !== undefined
         ? normalizeConstraints(input.constraints)
         : (previousEditablePlan?.constraints ?? []),
+      mechanics: input.mechanics !== undefined
+        ? normalizeBookMechanics(input.mechanics)
+        : (previousEditablePlan?.mechanics ?? null),
+      roadmap: input.roadmap !== undefined
+        ? normalizeBookRoadmap(input.roadmap)
+        : (previousEditablePlan?.roadmap ?? null),
     };
     const nextExpansion = hasMeaningfulExpansion(nextEditablePlan.expansion) ? nextEditablePlan.expansion : null;
     const nextDecomposition = hasMeaningfulDecomposition(nextEditablePlan.decomposition) ? nextEditablePlan.decomposition : null;

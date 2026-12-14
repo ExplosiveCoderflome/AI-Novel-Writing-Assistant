@@ -246,7 +246,7 @@ export async function loadBookEditSnapshot(
     where: { id: novelId },
     include: {
       bookContract: true,
-      storyMacroPlan: { select: { decompositionJson: true, constraintEngineJson: true } },
+      storyMacroPlan: { select: { decompositionJson: true, constraintEngineJson: true, stateJson: true } },
       novelWorld: true,
       world: true,
       characters: { orderBy: { createdAt: "asc" } },

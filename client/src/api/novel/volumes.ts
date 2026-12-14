@@ -156,6 +156,11 @@ export interface PolishVolumeChapterTitlesResult {
   evaluatedCount: number;
   polishedCount: number;
   updatedOrders: number[];
+  skippedOrders?: Array<{
+    chapterOrder: number;
+    planId: string;
+    reason: string;
+  }>;
 }
 
 export async function polishNovelVolumeChapterTitles(

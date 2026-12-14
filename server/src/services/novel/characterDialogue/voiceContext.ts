@@ -32,7 +32,8 @@ export interface CharacterVoiceContextInput {
 }
 
 const MIN_VERIFIED_SAMPLE_CONFIDENCE = 0.7;
-const ATTRIBUTED_VOICE_QUOTE_PATTERN = /^原句对白：[“「『"](.+)[”」』"]$/;
+const ATTRIBUTED_VOICE_QUOTE_PATTERN = /^原句对白：[“「『"](.+)[”」』"](?:\[v:([0-9a-f]{12,64})\])?$/;
+const VOICE_QUOTE_VERSION_TAG_PATTERN = /\[v:[0-9a-f]{12,64}\]$/;
 
 function compact(value: string | null | undefined): string {
   return String(value ?? "").replace(/\s+/g, " ").trim();
@@ -42,8 +43,59 @@ function normalizeForProseMatch(value: string): string {
   return value.replace(/\s+/g, "").trim();
 }
 
+function hashNormalizedParagraph(normalizedParagraph: string): string {
+  // Deterministic 64-bit (two independent 32-bit FNV-1a lanes) fingerprint with no Node builtin dependency.
+  let h1 = 0x811c9dc5;
+  let h2 = 0x050c5d1f;
+  for (let i = 0; i < normalizedParagraph.length; i += 1) {
+    const code = normalizedParagraph.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+function findMatchingQuoteParagraphHashes(
+  quote: string,
+  chapterContent: string | null | undefined,
+): string[] {
+  const cleaned = cleanSpokenQuote(quote);
+  if (cleaned.length < 4 || cleaned.length > 140) {
+    return [];
+  }
+  const normalizedQuote = normalizeForProseMatch(cleaned);
+  if (!normalizedQuote) {
+    return [];
+  }
+  const paragraphs = String(chapterContent ?? "")
+    .split(/\r?\n+/)
+    .map((paragraph) => normalizeForProseMatch(paragraph))
+    .filter(Boolean);
+  const hashes: string[] = [];
+  for (const paragraph of paragraphs) {
+    if (paragraph.includes(normalizedQuote)) {
+      hashes.push(hashNormalizedParagraph(paragraph));
+    }
+  }
+  return hashes;
+}
+
+export function computeVoiceQuoteParagraphHash(
+  quote: string | null | undefined,
+  chapterContent: string | null | undefined,
+): string | null {
+  const hashes = findMatchingQuoteParagraphHashes(String(quote ?? ""), chapterContent);
+  return hashes[0] ?? null;
+}
+
 export function cleanSpokenQuote(value: string | null | undefined): string {
   return compact(value).replace(/^[“「『"']+|[”」』"']+$/g, "").trim();
+}
+
+export function stripAttributedVoiceQuoteVersionTag(entry: string): string {
+  return compact(entry).replace(VOICE_QUOTE_VERSION_TAG_PATTERN, "").trim();
 }
 
 export function isQuoteVerifiedInChapterContent(
@@ -61,13 +113,54 @@ export function isQuoteVerifiedInChapterContent(
   return normalizedProse.includes(normalizeForProseMatch(cleaned));
 }
 
-export function encodeAttributedVoiceQuote(quote: string): string {
-  return `原句对白：「${cleanSpokenQuote(quote)}」`;
+export function encodeAttributedVoiceQuote(
+  quote: string,
+  chapterContent?: string | null,
+): string {
+  const cleaned = cleanSpokenQuote(quote);
+  const base = `原句对白：「${cleaned}」`;
+  if (chapterContent !== undefined && chapterContent !== null) {
+    const versionHash = computeVoiceQuoteParagraphHash(cleaned, chapterContent);
+    if (versionHash) {
+      return `${base}[v:${versionHash}]`;
+    }
+  }
+  return base;
+}
+
+export function mergeVerifiedVoiceEvidence(
+  evidence: readonly string[],
+  spokenQuotes: readonly string[] | undefined,
+  chapterContent: string | null | undefined,
+): string[] {
+  const merged: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of evidence) {
+    const text = compact(entry);
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    merged.push(text);
+  }
+  if (!spokenQuotes?.length || !chapterContent?.trim()) {
+    return merged;
+  }
+  for (const rawQuote of spokenQuotes) {
+    const quote = cleanSpokenQuote(rawQuote);
+    if (!isQuoteVerifiedInChapterContent(quote, chapterContent)) {
+      continue;
+    }
+    const encoded = encodeAttributedVoiceQuote(quote, chapterContent);
+    if (seen.has(encoded)) continue;
+    seen.add(encoded);
+    merged.push(encoded);
+  }
+  return merged;
 }
 
 export function extractAttributedVoiceQuotesFromEvidence(
   evidenceList: readonly string[],
   chapterContent?: string | null,
+  options?: { rejectUnversioned?: boolean },
 ): string[] {
   const seen = new Set<string>();
   const quotes: string[] = [];
@@ -75,9 +168,20 @@ export function extractAttributedVoiceQuotesFromEvidence(
     const match = ATTRIBUTED_VOICE_QUOTE_PATTERN.exec(compact(item));
     if (!match) continue;
     const cleaned = cleanSpokenQuote(match[1]);
+    const versionHash = match[2] ?? null;
     if (cleaned.length < 4 || cleaned.length > 140 || seen.has(cleaned)) continue;
-    if (chapterContent !== undefined && !isQuoteVerifiedInChapterContent(cleaned, chapterContent)) {
-      continue;
+    if (chapterContent !== undefined) {
+      if (!isQuoteVerifiedInChapterContent(cleaned, chapterContent)) {
+        continue;
+      }
+      if (versionHash) {
+        const currentHashes = findMatchingQuoteParagraphHashes(cleaned, chapterContent);
+        if (!currentHashes.includes(versionHash)) {
+          continue;
+        }
+      } else if (options?.rejectUnversioned) {
+        continue;
+      }
     }
     seen.add(cleaned);
     quotes.push(cleaned);

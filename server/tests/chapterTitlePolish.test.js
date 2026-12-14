@@ -463,6 +463,7 @@ test("polishVolumeChapterTitles blocks in-batch collisions with retained or omit
 test("NovelVolumeService.polishChapterTitles protects drafted/preserved chapters, avoids loading prose content, and syncs unwritten Chapter.title", async (t) => {
   const { NovelVolumeService } = require("../dist/services/novel/volume/NovelVolumeService.js");
   const prismaModule = require("../dist/db/prisma.js");
+  const volumePersistence = require("../dist/services/novel/volume/volumeWorkspacePersistence.js");
   const { polishChapterTitlesBodySchema } = require("../dist/modules/novel/planning/http/novelVolumeRoutes.js");
 
   assert.equal(polishChapterTitlesBodySchema.safeParse({ provider: "   " }).success, false);
@@ -470,30 +471,33 @@ test("NovelVolumeService.polishChapterTitles protects drafted/preserved chapters
 
   const doc = buildSampleDocument();
   const volumeService = new NovelVolumeService();
-  let capturedFindManyArgs = null;
+  let capturedDraftedFindManyArgs = null;
   const chapterUpdateCalls = [];
 
   t.mock.method(volumeService, "getVolumes", async () => structuredClone(doc));
-  t.mock.method(volumeService, "updateVolumesWithOptions", async (_novelId, nextDoc) => nextDoc);
+  t.mock.method(volumeService, "ensureActiveVersionRecord", async () => ({ versionId: "ver-1", version: 1 }));
+  t.mock.method(volumePersistence, "getActiveVersionRow", async () => ({
+    id: "ver-1",
+    updatedAt: new Date("2026-12-14T00:00:00.000Z"),
+    contentJson: JSON.stringify(doc),
+  }));
+  t.mock.method(volumePersistence, "listActiveVolumeRows", async () => []);
+  t.mock.method(volumePersistence, "persistActiveVolumeWorkspace", async () => undefined);
 
   const originalPrisma = prismaModule.prisma;
-  prismaModule.prisma = {
-    novel: {
-      findUnique: async () => ({
-        title: "杂役不想飞升",
-        styleTone: "轻松反差",
-        writingLanguage: "zh-CN",
-        genre: { name: "仙侠修真" },
-      }),
-    },
+  const fakeTx = {
     chapter: {
       findMany: async (args) => {
-        capturedFindManyArgs = args;
-        return [{ id: "chap-drafted-1" }];
+        if (args.select?.id && !args.select?.content) {
+          return [{ id: "chap-drafted-1", order: 1 }];
+        }
+        return [
+          { id: "chap-empty-2", order: 2, title: "灵田的危机", content: "" },
+        ];
       },
-      updateMany: (args) => {
+      updateMany: async (args) => {
         chapterUpdateCalls.push(args);
-        return Promise.resolve({ count: 1 });
+        return { count: 1 };
       },
     },
     outlineBookBinding: {
@@ -508,7 +512,27 @@ test("NovelVolumeService.polishChapterTitles protects drafted/preserved chapters
         }),
       }),
     },
-    $transaction: async (ops) => Promise.all(ops),
+    volumePlanVersion: {
+      updateMany: async () => ({ count: 1 }),
+    },
+  };
+  prismaModule.prisma = {
+    novel: {
+      findUnique: async () => ({
+        title: "杂役不想飞升",
+        styleTone: "轻松反差",
+        writingLanguage: "zh-CN",
+        genre: { name: "仙侠修真" },
+      }),
+    },
+    chapter: {
+      findMany: async (args) => {
+        capturedDraftedFindManyArgs = args;
+        return [{ id: "chap-drafted-1" }];
+      },
+    },
+    outlineBookBinding: fakeTx.outlineBookBinding,
+    $transaction: async (callback) => (typeof callback === "function" ? callback(fakeTx) : Promise.all(callback)),
   };
   t.after(() => {
     prismaModule.prisma = originalPrisma;
@@ -531,12 +555,14 @@ test("NovelVolumeService.polishChapterTitles protects drafted/preserved chapters
     const result = await volumeService.polishChapterTitles(doc.novelId, "vol-1", {
       chapterOrders: [1, 2, 3],
     });
-    assert.deepEqual(capturedFindManyArgs.select, { id: true }, "must not load prose content into memory");
+    assert.deepEqual(capturedDraftedFindManyArgs.select, { id: true }, "must not load prose content into memory");
     assert.deepEqual(sentOrders, [2], "must skip drafted chapter 1 and preserved chapter 3");
     assert.equal(result.polishedCount, 1);
     assert.deepEqual(result.updatedOrders, [2]);
+    assert.deepEqual(result.skippedOrders, []);
     assert.equal(chapterUpdateCalls.length, 1);
     assert.equal(chapterUpdateCalls[0].where.id, "chap-empty-2");
+    assert.equal(chapterUpdateCalls[0].where.title, "灵田的危机");
     assert.deepEqual(chapterUpdateCalls[0].where.OR, [{ content: null }, { content: "" }]);
     assert.equal(chapterUpdateCalls[0].data.title, "三更账本压枯苗");
   } finally {

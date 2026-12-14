@@ -707,7 +707,8 @@ export class CharacterDialogueService {
         evidenceJson: true,
         emotionalStance: true,
         confidence: true,
-        sourceChapter: { select: { order: true, content: true } },
+        updatedAt: true,
+        sourceChapter: { select: { order: true, content: true, humanEditedAt: true } },
       },
     });
     const samples: AttributedCharacterDialogueSample[] = [];
@@ -715,9 +716,15 @@ export class CharacterDialogueService {
       if (!snapshot.sourceChapter?.order || !snapshot.sourceChapter.content?.trim()) {
         continue;
       }
+      const editedAfterSnapshot = Boolean(
+        snapshot.sourceChapter.humanEditedAt
+        && snapshot.updatedAt
+        && new Date(snapshot.sourceChapter.humanEditedAt).getTime() > new Date(snapshot.updatedAt).getTime(),
+      );
       const quotes = extractAttributedVoiceQuotesFromEvidence(
         parseStringArray(snapshot.evidenceJson),
         snapshot.sourceChapter.content,
+        { rejectUnversioned: editedAfterSnapshot },
       );
       for (const quote of quotes) {
         samples.push({

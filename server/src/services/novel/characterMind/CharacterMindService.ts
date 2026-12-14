@@ -9,9 +9,8 @@ import {
 } from "../../../prompting/prompts/novel/characterMind.prompts";
 import type { CharacterMindDelta, CharacterMindSnapshotItem } from "../../../prompting/prompts/novel/characterMind.promptSchemas";
 import {
-  cleanSpokenQuote,
-  encodeAttributedVoiceQuote,
-  isQuoteVerifiedInChapterContent,
+  mergeVerifiedVoiceEvidence,
+  stripAttributedVoiceQuoteVersionTag,
 } from "../characterDialogue/voiceContext";
 import type {Prisma} from "@prisma/client";
 
@@ -99,41 +98,12 @@ function serialize(row: {
     decisionTrigger: row.decisionTrigger,
     beliefs: parseStringArray(row.beliefsJson),
     misbeliefs: parseStringArray(row.misbeliefsJson),
-    evidence: parseStringArray(row.evidenceJson),
+    evidence: parseStringArray(row.evidenceJson).map(stripAttributedVoiceQuoteVersionTag),
     confidence: row.confidence,
     isCurrent: row.isCurrent,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
-}
-
-function mergeVerifiedVoiceEvidence(
-  evidence: readonly string[],
-  spokenQuotes: readonly string[] | undefined,
-  expectedChapterContent: string | undefined,
-): string[] {
-  const merged: string[] = [];
-  const seen = new Set<string>();
-  for (const entry of evidence) {
-    const text = compact(entry);
-    if (!text || seen.has(text)) continue;
-    seen.add(text);
-    merged.push(text);
-  }
-  if (!spokenQuotes?.length || !expectedChapterContent?.trim()) {
-    return merged;
-  }
-  for (const rawQuote of spokenQuotes) {
-    const quote = cleanSpokenQuote(rawQuote);
-    if (!isQuoteVerifiedInChapterContent(quote, expectedChapterContent)) {
-      continue;
-    }
-    const encoded = encodeAttributedVoiceQuote(quote);
-    if (seen.has(encoded)) continue;
-    seen.add(encoded);
-    merged.push(encoded);
-  }
-  return merged;
 }
 
 function toOptional(value: string | null | undefined): string | null {
