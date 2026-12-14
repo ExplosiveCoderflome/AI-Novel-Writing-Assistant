@@ -148,6 +148,7 @@ export function buildDynamicCharacterGuidance(
           shouldPreferAppearance,
           mindGuidance: buildMindGuidance(mindByCharacterId.get(item.characterId)),
           authorInfluenceGuidance: buildDialogueInfluenceGuidance(dialogueGuidanceByCharacterId.get(item.characterId)),
+          verifiedVoiceQuotes: mindByCharacterId.get(item.characterId)?.verifiedVoiceQuotes?.slice(0, 2) ?? [],
         },
       };
     })

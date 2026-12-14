@@ -15,13 +15,14 @@ import {
   getActiveCharacterConversationSession,
   getCharacterConversationContext,
   listCharacterConversationInfluences,
+  retryCharacterConversationInfluenceEvaluation,
   sendCharacterConversationTurn,
   withdrawCharacterConversationInfluence,
   type CharacterConversationSessionView,
 } from "@/api/characterConversation";
 import AiButton from "@/components/common/AiButton";
 import { Button } from "@/components/ui/button";
-import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 
 function statusLabel(status: CharacterDialogueInfluenceStatus): string {
   const map: Record<CharacterDialogueInfluenceStatus, string> = {
@@ -225,6 +226,20 @@ export function DirectorCharacterDialoguePanel({
     },
   });
 
+  const retryEvalMutation = useMutation({
+    mutationFn: ({ sessionId, turnId }: { sessionId: string; turnId?: string }) =>
+      retryCharacterConversationInfluenceEvaluation(sessionId, request, { turnId }),
+    onSuccess: async (res) => {
+      const result = res.data;
+      setLastTurnEvalStatus(result?.influenceAssessmentStatus ?? (result?.createdInfluenceId ? "suggested" : "none"));
+      setFocusedDraftId(result?.createdInfluenceId ?? null);
+      if (result?.session) {
+        queryClient.setQueryData([...baseKey, "session"], { success: true, data: result.session });
+      }
+      await invalidateAll();
+    },
+  });
+
   const withdrawMutation = useMutation({
     mutationFn: (influenceId: string) => withdrawCharacterConversationInfluence(influenceId, request),
     onSuccess: invalidateAll,
@@ -239,6 +254,7 @@ export function DirectorCharacterDialoguePanel({
     ?? sessionQuery.error
     ?? createMutation.error
     ?? sendMutation.error
+    ?? retryEvalMutation.error
     ?? activateMutation.error
     ?? dismissMutation.error
     ?? withdrawMutation.error;
@@ -250,9 +266,13 @@ export function DirectorCharacterDialoguePanel({
   };
 
   const buildPlotHandoffPrompt = (influence: CharacterDialogueInfluence) => {
+    if (influence.longTermBookEditPrompt?.trim()) {
+      return influence.longTermBookEditPrompt.trim();
+    }
     const rangeText = effectiveStart === effectiveEnd ? `第 ${effectiveStart} 章` : `第 ${effectiveStart}—${effectiveEnd} 章`;
     return `我刚和角色「${characterName}」进行了对话，希望在${rangeText}体现这一剧情变化：${influence.summary}（行为倾向：${influence.behaviorGuidance}）。请评估需要调整哪些章纲、伏笔或关系，并给出修改方案。`;
   };
+  const isEn = getLocale().startsWith("en");
 
   const needsSupersedeConfirm = (scopeCheck?.conflictingInfluences.length ?? 0) > 0 && !confirmSupersede;
   const canActivate = Boolean(
@@ -368,23 +388,50 @@ export function DirectorCharacterDialoguePanel({
               ))
             )}
 
-            {lastTurnEvalStatus === "failed" ? (
-              <p className="rounded-lg bg-muted/35 px-3.5 py-2 text-xs leading-5 text-muted-foreground">
-                {uiI18n.t("dialogueAndChanges.influenceEvalFailedNotice", { ns: "directorNext" })}
-              </p>
+            {lastTurnEvalStatus === "failed" && session ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/35 px-3.5 py-2 text-xs leading-5 text-muted-foreground">
+                <span>{uiI18n.t("dialogueAndChanges.influenceEvalFailedNotice", { ns: "directorNext" })}</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={retryEvalMutation.isPending}
+                  onClick={() => retryEvalMutation.mutate({ sessionId: session.id })}
+                >
+                  <RotateCcw className="mr-1 size-3" aria-hidden="true" />
+                  {retryEvalMutation.isPending
+                    ? (isEn ? "Retrying evaluation..." : "正在重新评估...")
+                    : (isEn ? "Retry impact evaluation" : "重新评估后文影响")}
+                </Button>
+              </div>
             ) : null}
 
             {isDraftInfluence && activeDraft ? (
               <section className="space-y-3 rounded-xl bg-muted/45 p-4" aria-label={uiI18n.t("dialogueAndChanges.influenceHeading", { ns: "directorNext" })}>
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-sm font-medium text-foreground">
-                      {uiI18n.t("dialogueAndChanges.influenceHeading", { ns: "directorNext" })}
-                    </h4>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="text-sm font-medium text-foreground">
+                        {uiI18n.t("dialogueAndChanges.influenceHeading", { ns: "directorNext" })}
+                      </h4>
+                      {activeDraft.impactTier ? (
+                        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+                          {activeDraft.impactTier === "long_term"
+                            ? (isEn ? "Long-term route" : "长期路线变更")
+                            : activeDraft.impactTier === "medium_term"
+                              ? (isEn ? "Mid-term arc & relation" : "中期关系与阶段目标")
+                              : (isEn ? "Short-term chapters" : "短期章节窗口")}
+                        </span>
+                      ) : null}
+                    </div>
                     <span className="text-xs text-muted-foreground">{statusLabel(activeDraft.status)}</span>
                   </div>
                   <p className="text-xs leading-5 text-muted-foreground">
-                    {uiI18n.t("dialogueAndChanges.influenceOptionalHint", { ns: "directorNext" })}
+                    {activeDraft.impactTier === "long_term"
+                      ? (isEn
+                        ? "This change affects long-term direction. Preview cross-stage impact in Book Edit Assistant before changing outline or arcs."
+                        : "这条变化牵动长期路线，建议先交给 AI 改书助手预览跨阶段影响，再决定是否调整章纲和后续规划。")
+                      : uiI18n.t("dialogueAndChanges.influenceOptionalHint", { ns: "directorNext" })}
                   </p>
                 </div>
                 <p className="text-sm leading-6 text-foreground/90">{activeDraft.summary}</p>
@@ -409,6 +456,30 @@ export function DirectorCharacterDialoguePanel({
                         {uiI18n.t("dialogueAndChanges.relationTensionLabel", { ns: "directorNext" })}：
                       </dt>
                       <dd className="inline">{activeDraft.relationTension}</dd>
+                    </div>
+                  ) : null}
+                  {activeDraft.mediumTermRelationFocus ? (
+                    <div>
+                      <dt className="inline font-medium text-foreground/80">
+                        {isEn ? "Relation focus" : "关联角色关系"}：
+                      </dt>
+                      <dd className="inline">{activeDraft.mediumTermRelationFocus}</dd>
+                    </div>
+                  ) : null}
+                  {activeDraft.mediumTermStageGoal ? (
+                    <div>
+                      <dt className="inline font-medium text-foreground/80">
+                        {isEn ? "Stage goal" : "关联阶段目标"}：
+                      </dt>
+                      <dd className="inline">{activeDraft.mediumTermStageGoal}</dd>
+                    </div>
+                  ) : null}
+                  {activeDraft.sourceAuthorQuote ? (
+                    <div className="border-t border-border/40 pt-1.5">
+                      <dt className="inline font-medium text-foreground/80">
+                        {isEn ? "Source turn quote" : "来源对话原句"}：
+                      </dt>
+                      <dd className="inline">“{activeDraft.sourceAuthorQuote}”</dd>
                     </div>
                   ) : null}
                 </dl>

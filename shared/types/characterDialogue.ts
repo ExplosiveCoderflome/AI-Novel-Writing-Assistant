@@ -17,6 +17,12 @@ export const characterDialogueTurnSchema = z.object({
   createdAt: z.string(),
 });
 
+export const characterDialogueInfluenceImpactTierSchema = z.enum([
+  "short_term",
+  "medium_term",
+  "long_term",
+]);
+
 export const characterDialogueInfluenceSchema = z.object({
   id: z.string(),
   sessionId: z.string(),
@@ -27,6 +33,14 @@ export const characterDialogueInfluenceSchema = z.object({
   behaviorGuidance: z.string(),
   emotionalGuidance: z.string().nullable().optional(),
   relationTension: z.string().nullable().optional(),
+  impactTier: characterDialogueInfluenceImpactTierSchema.optional(),
+  mediumTermRelationFocus: z.string().nullable().optional(),
+  mediumTermStageGoal: z.string().nullable().optional(),
+  longTermBookEditPrompt: z.string().nullable().optional(),
+  sourceAuthorTurnId: z.string().nullable().optional(),
+  sourceCharacterTurnId: z.string().nullable().optional(),
+  sourceAuthorQuote: z.string().nullable().optional(),
+  sourceCharacterQuote: z.string().nullable().optional(),
   evidence: z.array(z.string()),
   confidence: z.number().nullable().optional(),
   targetStartChapterOrder: z.number().int(),
@@ -36,6 +50,8 @@ export const characterDialogueInfluenceSchema = z.object({
   appliedAt: z.string().nullable().optional(),
   resolvedChapterId: z.string().nullable().optional(),
   resolutionEvidence: z.array(z.string()),
+  unappliedReason: z.string().nullable().optional(),
+  deferredChapterOrder: z.number().int().positive().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -72,6 +88,7 @@ export const characterDialogueInfluenceResolutionSchema = z.object({
   influenceId: z.string().trim().min(1),
   status: z.enum(["applied", "defer"]),
   evidence: z.array(z.string().trim().min(1).max(220)).max(3).default([]),
+  unappliedReason: z.string().trim().max(260).nullable().optional(),
   confidence: z.number().min(0).max(1),
 });
 
@@ -119,6 +136,7 @@ export const characterDialogueInfluenceDismissInputSchema = z.object({
 
 export type CharacterDialogueSessionStatus = z.infer<typeof characterDialogueSessionStatusSchema>;
 export type CharacterDialogueInfluenceStatus = z.infer<typeof characterDialogueInfluenceStatusSchema>;
+export type CharacterDialogueInfluenceImpactTier = z.infer<typeof characterDialogueInfluenceImpactTierSchema>;
 export type CharacterDialogueInfluenceAssessmentStatus = z.infer<typeof characterDialogueInfluenceAssessmentStatusSchema>;
 export type CharacterDialogueTurn = z.infer<typeof characterDialogueTurnSchema>;
 export type CharacterDialogueInfluence = z.infer<typeof characterDialogueInfluenceSchema>;

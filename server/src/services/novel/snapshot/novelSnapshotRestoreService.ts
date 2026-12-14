@@ -18,6 +18,8 @@ import { AppError } from "../../../middleware/errorHandler";
 import { readPreservedChapterFields } from "../../../modules/planning/outline/constraints";
 import { resolveChapterAuthorProvenance } from "../chapterEditor/domain/chapterProvenance";
 import { extractAttributedVoiceQuotesFromEvidence } from "../characterDialogue/voiceContext";
+import { reverifyChapterVoiceSamples } from "../characterDialogue/voiceReverification";
+import { queueManualChapterSync } from "../chapterEditor/synchronization/ManualChapterSyncStore";
 import { buildChapterArtifactContentHash } from "../runtime/artifactSync/ChapterArtifactContentVersion";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
 
@@ -710,6 +712,20 @@ export async function executeGuardedSnapshotRestore(params: {
           ...(contentChanged && snapChapter.content != null ? { content: snapChapter.content } : {}),
         },
       });
+      if (contentChanged) {
+        await reverifyChapterVoiceSamples({
+          novelId,
+          chapterId: current.id,
+          chapterContent: snapChapter.content ?? "",
+        }).catch(() => null);
+        const refreshedChapter = await prisma.chapter.findUnique({
+          where: { id: current.id },
+          select: { id: true, novelId: true, order: true, content: true, updatedAt: true },
+        });
+        if (refreshedChapter?.content?.trim()) {
+          await queueManualChapterSync(prisma, refreshedChapter).catch(() => null);
+        }
+      }
     }
   }
 

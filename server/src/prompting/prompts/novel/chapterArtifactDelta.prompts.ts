@@ -1024,7 +1024,7 @@ export const chapterArtifactDeltaPrompt: PromptAsset<
       "10. concreteFacts.category 只能使用 completed、revealed、state_changed；无明确硬事实时输出 []，不得把抽象目标或氛围描述写入 concreteFacts。",
       "11. characterKnowledgeStates 只在本章存在显著信息差时填写；knownFacts 写该角色本章后明确知道的事实，hiddenFacts 写该角色仍不知道、后续不能让其超前知情的事实，每组最多 5 条；无信息差输出 []。",
       "11a. characterMindDeltas 只在正文明确改变角色对局势的理解、情绪、意图、计划、误判或行动选择时填写，最多 4 条；它是可追溯的角色主观推断，不是客观事实，不得凭空补秘密。每条必须给 evidence；若该角色在本章亲自说出了能体现语气的原话，可在 spokenQuotes 中逐字摘录 0—2 句仅限该角色本人说出的原句（严禁把他人对该角色说的话或旁白转述写入 spokenQuotes），并优先使用 { quote, attributionExcerpt } 标明能证明说话人归属的逐字正文短句（如说话人独立成段时写该归属句或含说话人的原句片段）；没有明显变化输出 []。",
-      "11b. characterDialogueInfluenceResolutions 只评估下面提供的“当前有效角色对话影响”。它们是作者与角色对话后确认的软性行为倾向，不是客观事实或强制剧情。只有正文已经明确承接某个影响的行动、情绪或关系张力时，才输出 { influenceId, status: \"applied\", evidence, confidence }；尚未承接、仅有模糊铺垫或正文相反时可输出 defer，也可不输出。它不创造事实，不能凭计划或旁白推测标记 applied。applied 必须给正文证据。",
+      "11b. characterDialogueInfluenceResolutions 只评估下面提供的“当前有效角色对话影响”。它们是作者与角色对话后确认的软性行为倾向，不是客观事实或强制剧情。只有正文已经明确承接某个影响的行动、情绪或关系张力时，才输出 { influenceId, status: \"applied\", evidence, confidence }；尚未承接、仅有模糊铺垫或本章未安排相关对手戏时，输出 { influenceId, status: \"defer\", evidence: [], unappliedReason: \"简洁说明本章尚未体现的原因\", confidence }，局部未体现绝不阻断继续写作。它不创造事实，不能凭计划或旁白推测标记 applied。applied 必须给正文证据。",
       "12. payoffDeltas.currentStatus 只能使用 setup、hinted、pending_payoff、paid_off、failed、overdue；不要输出 active，已推进但未兑现统一用 pending_payoff。",
       "13. payoffDeltas.riskSignals 必须是对象数组，形如 { code, severity, summary }；没有风险就输出 []，不要输出字符串数组。",
       "14. relationDynamics 必须使用 sourceCharacterName、targetCharacterName、stageLabel、stageSummary；characterCandidates 必须使用 proposedName、proposedRole、summary。",

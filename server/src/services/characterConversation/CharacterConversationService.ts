@@ -24,6 +24,10 @@ import {
   formatRecentDialogueHistory,
   sortDialogueTurnsChronologically,
 } from "../novel/characterDialogue/CharacterDialogueService";
+import {
+  decodeInfluenceEvidencePayload,
+  decodeInfluenceResolutionPayload,
+} from "../novel/characterDialogue/influenceMetadata";
 import { filterVerifiedMindEvidence } from "../novel/characterDialogue/voiceContext";
 import {
   adaptCharacterSubject,
@@ -68,6 +72,8 @@ function parseEvidence(value: string | null | undefined): CharacterConversationE
 }
 
 function serializeInfluence(row: any): CharacterDialogueInfluence {
+  const decodedEvidence = decodeInfluenceEvidencePayload(row.evidenceJson);
+  const decodedResolution = decodeInfluenceResolutionPayload(row.resolutionEvidenceJson);
   return {
     id: row.id,
     sessionId: row.sessionId ?? row.conversationSessionId ?? "",
@@ -78,7 +84,15 @@ function serializeInfluence(row: any): CharacterDialogueInfluence {
     behaviorGuidance: row.behaviorGuidance,
     emotionalGuidance: row.emotionalGuidance,
     relationTension: row.relationTension,
-    evidence: parseJson<string[]>(row.evidenceJson, []),
+    ...(decodedEvidence.meta.impactTier ? { impactTier: decodedEvidence.meta.impactTier } : {}),
+    ...(decodedEvidence.meta.mediumTermRelationFocus ? { mediumTermRelationFocus: decodedEvidence.meta.mediumTermRelationFocus } : {}),
+    ...(decodedEvidence.meta.mediumTermStageGoal ? { mediumTermStageGoal: decodedEvidence.meta.mediumTermStageGoal } : {}),
+    ...(decodedEvidence.meta.longTermBookEditPrompt ? { longTermBookEditPrompt: decodedEvidence.meta.longTermBookEditPrompt } : {}),
+    ...(decodedEvidence.meta.sourceAuthorTurnId ? { sourceAuthorTurnId: decodedEvidence.meta.sourceAuthorTurnId } : {}),
+    ...(decodedEvidence.meta.sourceCharacterTurnId ? { sourceCharacterTurnId: decodedEvidence.meta.sourceCharacterTurnId } : {}),
+    ...(decodedEvidence.meta.sourceAuthorQuote ? { sourceAuthorQuote: decodedEvidence.meta.sourceAuthorQuote } : {}),
+    ...(decodedEvidence.meta.sourceCharacterQuote ? { sourceCharacterQuote: decodedEvidence.meta.sourceCharacterQuote } : {}),
+    evidence: decodedEvidence.evidence,
     confidence: row.confidence,
     targetStartChapterOrder: row.targetStartChapterOrder,
     targetEndChapterOrder: row.targetEndChapterOrder,
@@ -86,7 +100,9 @@ function serializeInfluence(row: any): CharacterDialogueInfluence {
     activatedAt: row.activatedAt?.toISOString() ?? null,
     appliedAt: row.appliedAt?.toISOString() ?? null,
     resolvedChapterId: row.resolvedChapterId,
-    resolutionEvidence: parseJson<string[]>(row.resolutionEvidenceJson, []),
+    resolutionEvidence: decodedResolution.quotes,
+    ...(decodedResolution.unappliedReason ? { unappliedReason: decodedResolution.unappliedReason } : {}),
+    ...(decodedResolution.deferredChapterOrder ? { deferredChapterOrder: decodedResolution.deferredChapterOrder } : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -277,6 +293,34 @@ export class CharacterConversationService {
       session.legacyDialogueSessionId!,
       input,
     );
+  }
+
+  async retryInfluenceEvaluation(
+    request: SubjectRequest,
+    sessionId: string,
+    input: { turnId?: string } = {},
+  ) {
+    const session = await this.requireNovelLegacySession(request, sessionId);
+    const legacyResult = await characterDialogueService.retryInfluenceEvaluation(
+      request.scopeId!,
+      request.id,
+      session.legacyDialogueSessionId!,
+      { turnId: input.turnId },
+    );
+    const mirrored = await this.mirrorLegacySession(session.legacyDialogueSessionId!);
+    const expectedTurnId = `legacy-${legacyResult.characterTurn.id}`;
+    const characterTurn = mirrored.turns.find((turn) => turn.id === expectedTurnId) ?? mirrored.turns[mirrored.turns.length - 1];
+    const createdInfluenceId = legacyResult.createdInfluenceId ?? legacyResult.influence?.id ?? null;
+    const influence = createdInfluenceId
+      ? mirrored.pendingInfluences?.find((item) => item.id === createdInfluenceId) ?? legacyResult.influence ?? null
+      : null;
+    return {
+      session: mirrored,
+      characterTurn,
+      influence,
+      createdInfluenceId,
+      influenceAssessmentStatus: legacyResult.influenceAssessmentStatus ?? (influence ? "suggested" : "none"),
+    };
   }
 
   async listCharacterInfluences(request: SubjectRequest) {

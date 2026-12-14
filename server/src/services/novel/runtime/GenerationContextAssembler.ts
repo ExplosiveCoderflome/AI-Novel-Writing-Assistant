@@ -32,7 +32,10 @@ import {
   buildPreviousChaptersSummary,
 } from "./runtimeContextBlocks";
 import { buildStoryModePromptBlock, normalizeStoryModeOutput } from "../../storyMode/storyModeProfile";
-import { filterVerifiedMindEvidence } from "../characterDialogue/voiceContext";
+import {
+  extractAttributedVoiceQuotesFromEvidence,
+  filterVerifiedMindEvidence,
+} from "../characterDialogue/voiceContext";
 import { mapRowToPlan } from "../storyMacro/storyMacroPlanPersistence";
 import {
   buildBookContractContext,
@@ -424,6 +427,17 @@ export class GenerationContextAssembler {
           snapshotUpdatedAt: item.updatedAt,
         },
       ),
+      verifiedVoiceQuotes: extractAttributedVoiceQuotesFromEvidence(
+        parseMindItems(item.evidenceJson),
+        item.sourceChapter?.content ?? null,
+        {
+          rejectUnversioned: Boolean(
+            item.sourceChapter?.humanEditedAt
+            && item.updatedAt
+            && new Date(item.sourceChapter.humanEditedAt).getTime() > new Date(item.updatedAt).getTime(),
+          ),
+        },
+      ).slice(0, 2),
       confidence: item.confidence,
       sourceChapterId: item.sourceChapterId,
     }));

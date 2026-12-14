@@ -24,19 +24,28 @@
 
 激活的影响默认从下一未完成章节起覆盖三章。相同角色的重叠有效影响只保留最新一条，旧影响标记为 `superseded`。正文未承接时保留到窗口结束，再标记为 `expired`；这些状态绝不阻塞章节、自动导演或全书重规划。
 
+### 回复与影响评估拆分、重试及分级路由
+
+- **回复优先落盘与独立重试**：`CharacterDialogueService.sendTurn` 先保存作者与角色回合，再执行独立的结构化影响评估（`character.conversation.influence`）。评估失败或超时不破坏已保存的对话记录；作者可通过 `POST /api/character-conversations/sessions/:sessionId/influence/retry` 对指定回合单独重试评估，不重复发送或改写原对话，同一角色回复回合按 `sourceCharacterTurnId` 去重。
+- **AI 结构化过滤与分级**：由 Prompt 语义判断日常闲聊、明确否定或意图模糊（返回 `shouldSuggest=false`），禁止用关键词规则替代。需要沉淀影响时输出 `impactTier`：
+  - `short_term`：短期章节窗口行为/情绪/张力软提示，按窗口激活并进入后续章节上下文；
+  - `medium_term`：附带中期关系重点（`mediumTermRelationFocus`）与阶段目标（`mediumTermStageGoal`），提示作者按需同步角色动态或分卷规划；
+  - `long_term`：涉及路线、世界观或结局转向时生成 `longTermBookEditPrompt`，引导转交 AI 改书助手先预览跨阶段影响再决定是否修改。
+- **回合溯源与未体现原因**：新建影响草稿在 `evidenceJson` 中向后兼容编码 `sourceAuthorTurnId`、`sourceCharacterTurnId`、`sourceAuthorQuote`、`sourceCharacterQuote` 与分级元信息（零数据库破坏性迁移）。章节后置回填若判定 `defer`（暂未体现），在 `resolutionEvidenceJson` 写入 `unappliedReason` 与 `deferredChapterOrder` 并保持 `status = "active"`，在「本章变化」面板如实展示来源摘录、激活时间与未体现原因，永不阻断生产或重规划。
+
 ## Chapter Contract
 
 `GenerationContextPackage.characterDialogueGuidances` 只注入同时满足以下条件的影响：已激活、章节序号在窗口内、目标角色真实参与本章。writer 必须把它理解为“作者与角色对话后确认的软性行为倾向”，而非客观事实或剧情命令。
 
-章节后置承接只归属 `novel.chapter.artifact_delta.extract@v1`。它输出 `characterDialogueInfluenceResolutions`，由 `ChapterArtifactDeltaService` 校验影响 ID、状态和窗口后标记 `applied` 并记录正文证据。不得为角色对话增加第二条章节后置 LLM 链路。
+章节后置承接只归属 `novel.chapter.artifact_delta.extract@v1`。它输出 `characterDialogueInfluenceResolutions`，由 `ChapterArtifactDeltaService` 校验影响 ID、状态和窗口后标记 `applied` 并记录正文证据；判定 `defer` 时记录 `unappliedReason` 供作者回看。不得为角色对话增加第二条章节后置 LLM 链路。
 
-### 原句对白校验与版本指纹边界
+### 原句对白校验、跨链路复用与版本指纹边界
 
 为了在不引入额外数据库迁移的前提下防止正文改稿（例如把说话人从角色 A 改成角色 B，含跨段说话人归属）导致角色声线样本张冠李戴，`CharacterMindSnapshot.evidenceJson` 中的已归属原句按以下契约持久化与消费：
 
 - **持久化格式**：`chapterArtifactDelta` 提取 `spokenQuotes` 时支持字符串及 `{ quote, attributionExcerpt }` 结构（由 AI 标明说话人归属所依据的逐字正文短句）；`voiceContext.encodeAttributedVoiceQuote` 编码为 `原句对白：「...」[v:<hash>]`（纯 JS 64 位 FNV-1a，无数据库迁移）。若 AI 提供了 `attributionExcerpt`，仅精确锚定该归属摘录实际命中的段落（同段 `[v:<h>]`、前段 `[v:<h>-p<prev>]`、后段 `[v:<h>-n<next>]` 或双向 `[v:<h>-b<prev>-<next>]`），未在正文相邻范围内核实到该摘录则 fail-closed 跳过；未提供 `attributionExcerpt` 时，含段内叙述/说话人的段落仅锚定本段，整段纯对白保守锚定紧邻前后段。
-- **失效策略（fail-closed）**：`CharacterDialogueService.loadVerifiedVoiceSamples` 仅采信与当前章节正文对应锚定指纹一致的原句；说话人归属段或对白改动后立即跳过并等待后续 AI 结构化重提归属（绝不用姓名邻近正则猜测说话人），修改未锚定的无关段落则保持有效。对历史无 `[v:...]` 标签的旧快照，若 `sourceChapter.humanEditedAt > snapshot.updatedAt` 同样保守跳过。
-- **消费端校验与剥离边界**：`[v:...]` 仅是内部校验标记。所有读消费端（`CharacterMindService`、`GenerationContextAssembler`、`CharacterInfluenceService`、`CharacterConversationService`）在读取 `CharacterMindSnapshot.evidenceJson` 供前端展示或注入 LLM 提示词前，都必须通过 `filterVerifiedMindEvidence` 统一处理——普通思路证据原样保留，已失效的归属原句直接过滤不透传，有效原句剥离 `[v:...]` 后输出。同章多处出现同一原句且无法唯一定位归属段时同样 fail-closed 暂不采纳。
+- **失效策略（fail-closed）与立即复验**：`CharacterDialogueService.loadVerifiedVoiceSamples` 仅采信与当前章节正文对应锚定指纹一致的原句；说话人归属段或对白改动后立即跳过并等待后续 AI 结构化重提归属（绝不用姓名邻近正则猜测说话人），修改未锚定的无关段落则保持有效。对历史无 `[v:...]` 标签的旧快照，若 `sourceChapter.humanEditedAt > snapshot.updatedAt` 同样保守跳过。此外，在手动编辑保存正文（`ManualChapterStore`）和版本快照恢复（`novelSnapshotRestoreService`）后会立即触发 `reverifyChapterVoiceSamples`，主动剔除已失效的声线原句（保留普通思路证据）并把受影响章节纳入同步提醒。
+- **跨链路复用与剥离边界**：`[v:...]` 仅是内部校验标记。所有读消费端（`CharacterMindService`、`GenerationContextAssembler`、`CharacterInfluenceService`、`CharacterConversationService`）在读取 `CharacterMindSnapshot.evidenceJson` 供前端展示或注入 LLM 提示词前，都必须通过 `filterVerifiedMindEvidence` 统一处理——普通思路证据原样保留，已失效的归属原句直接过滤不透传，有效原句剥离 `[v:...]` 后作为 `verifiedVoiceQuotes` 复用至角色对话、正文生成（`chapterLayeredContextShared`）与角色一致性审校（`audit.prompts`）上下文。同章多处出现同一原句且无法唯一定位归属段时同样 fail-closed 暂不采纳。
 
 ## Product Surface
 

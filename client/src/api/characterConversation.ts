@@ -120,6 +120,18 @@ export async function activateCharacterConversationInfluence(
   return data;
 }
 
+export async function retryCharacterConversationInfluenceEvaluation(
+  sessionId: string,
+  request: CharacterConversationRequest,
+  input?: { turnId?: string },
+) {
+  const { data } = await apiClient.post<ApiResponse<CharacterConversationTurnResult>>(
+    `/character-conversations/sessions/${encodeURIComponent(sessionId)}/influence/retry`,
+    { ...toRequestParams(request), ...(input ?? {}) },
+  );
+  return data;
+}
+
 export async function dismissCharacterConversationInfluence(
   sessionId: string,
   request: CharacterConversationRequest,

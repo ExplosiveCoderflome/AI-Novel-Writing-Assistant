@@ -12,6 +12,10 @@ import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { readActiveManuscriptChapters } from "../../../modules/novel/manuscript/application/ManuscriptIsolation";
 import { MANUAL_CHAPTER_SYNC_TYPE } from "../../../services/novel/chapterEditor/synchronization";
+import {
+  decodeInfluenceEvidencePayload,
+  decodeInfluenceResolutionPayload,
+} from "../../../services/novel/characterDialogue/influenceMetadata";
 import { buildChapterArtifactContentHash } from "../../../services/novel/runtime/artifactSync/contracts";
 
 function compact(value: string | null | undefined): string {
@@ -120,6 +124,8 @@ export interface ChapterChangeReportSourceInput {
     status: ChapterChangeDialogueInfluence["status"];
     targetStartChapterOrder: number;
     targetEndChapterOrder: number;
+    activatedAt?: Date | null;
+    evidenceJson?: string | null;
     resolvedChapterId: string | null;
     resolutionEvidenceJson: string | null;
   }>;
@@ -191,10 +197,15 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
   const staleEvidence = manualEditedAfterSync || hasStaleVersionMismatch;
 
   const dialogueInfluences: ChapterChangeDialogueInfluence[] = input.dialogueInfluences.map((item) => {
-    const evidenceQuotes = staleEvidence ? [] : parseEvidenceStrings(item.resolutionEvidenceJson);
+    const decodedEvidence = decodeInfluenceEvidencePayload(item.evidenceJson);
+    const decodedResolution = decodeInfluenceResolutionPayload(item.resolutionEvidenceJson);
+    const evidenceQuotes = staleEvidence ? [] : decodedResolution.quotes;
     const appliedInThisChapter = item.status === "applied"
       && item.resolvedChapterId === input.chapter.id
       && evidenceQuotes.length > 0;
+    const unappliedReason = !appliedInThisChapter && !staleEvidence
+      ? (decodedResolution.unappliedReason ?? null)
+      : null;
     return {
       id: item.id,
       characterId: item.characterId,
@@ -208,6 +219,14 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
       targetEndChapterOrder: item.targetEndChapterOrder,
       appliedInThisChapter,
       evidenceQuotes,
+      ...(decodedEvidence.meta.impactTier ? { impactTier: decodedEvidence.meta.impactTier } : {}),
+      ...(decodedEvidence.meta.sourceAuthorTurnId ? { sourceAuthorTurnId: decodedEvidence.meta.sourceAuthorTurnId } : {}),
+      ...(decodedEvidence.meta.sourceCharacterTurnId ? { sourceCharacterTurnId: decodedEvidence.meta.sourceCharacterTurnId } : {}),
+      ...(decodedEvidence.meta.sourceAuthorQuote ? { sourceAuthorQuote: decodedEvidence.meta.sourceAuthorQuote } : {}),
+      ...(decodedEvidence.meta.sourceCharacterQuote ? { sourceCharacterQuote: decodedEvidence.meta.sourceCharacterQuote } : {}),
+      ...(item.activatedAt ? { activatedAt: item.activatedAt.toISOString() } : {}),
+      ...(unappliedReason ? { unappliedReason } : {}),
+      ...(decodedResolution.deferredChapterOrder ? { deferredChapterOrder: decodedResolution.deferredChapterOrder } : {}),
     };
   });
 
@@ -496,6 +515,8 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
       status: row.status as ChapterChangeDialogueInfluence["status"],
       targetStartChapterOrder: row.targetStartChapterOrder,
       targetEndChapterOrder: row.targetEndChapterOrder,
+      activatedAt: row.activatedAt,
+      evidenceJson: row.evidenceJson,
       resolvedChapterId: row.resolvedChapterId,
       resolutionEvidenceJson: row.resolutionEvidenceJson,
     })),

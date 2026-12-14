@@ -5,6 +5,7 @@ import type {
 } from "@ai-novel/shared/types/canonicalState";
 import { prisma } from "../../../db/prisma";
 import type { WriteGuardItemOutcome, WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
+import { encodeInfluenceResolutionPayload } from "../characterDialogue/influenceMetadata";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
 import {characterAppearanceService} from "../characters/appearances";
 import { readChapterCharacterAdjustments } from "../characters/forwardAdjustments/chapterFields";
@@ -658,7 +659,12 @@ export class ChapterArtifactDeltaService {
       && resolution.evidence.length > 0
       && activeInfluenceIds.has(resolution.influenceId)
     ));
-    if (appliedResolutions.length === 0) {
+    const deferredResolutions = input.resolutions.filter((resolution) => (
+      resolution.status === "defer"
+      && Boolean(resolution.unappliedReason?.trim())
+      && activeInfluenceIds.has(resolution.influenceId)
+    ));
+    if (appliedResolutions.length === 0 && deferredResolutions.length === 0) {
       return 0;
     }
 
@@ -671,23 +677,45 @@ export class ChapterArtifactDeltaService {
           expectedChapterContent: string;
         });
       }
-      return Promise.all(appliedResolutions.map((resolution) => (
+      const appliedCounts = await Promise.all(appliedResolutions.map((resolution) => (
         tx.characterDialogueInfluence.updateMany({
-        where: {
-          id: resolution.influenceId,
-          novelId: input.novelId,
-          status: "active",
-          targetStartChapterOrder: { lte: input.chapterOrder },
-          targetEndChapterOrder: { gte: input.chapterOrder },
-        },
-        data: {
-          status: "applied",
-          appliedAt: resolvedAt,
-          resolvedChapterId: input.chapterId,
-          resolutionEvidenceJson: JSON.stringify(uniqueTextItems(resolution.evidence, 3)),
-        },
+          where: {
+            id: resolution.influenceId,
+            novelId: input.novelId,
+            status: "active",
+            targetStartChapterOrder: { lte: input.chapterOrder },
+            targetEndChapterOrder: { gte: input.chapterOrder },
+          },
+          data: {
+            status: "applied",
+            appliedAt: resolvedAt,
+            resolvedChapterId: input.chapterId,
+            resolutionEvidenceJson: encodeInfluenceResolutionPayload({
+              quotes: uniqueTextItems(resolution.evidence, 3),
+            }),
+          },
         })
       )));
+      // Recording unappliedReason for deferred influences keeps status=active and never blocks production.
+      await Promise.all(deferredResolutions.map((resolution) => (
+        tx.characterDialogueInfluence.updateMany({
+          where: {
+            id: resolution.influenceId,
+            novelId: input.novelId,
+            status: "active",
+            targetStartChapterOrder: { lte: input.chapterOrder },
+            targetEndChapterOrder: { gte: input.chapterOrder },
+          },
+          data: {
+            resolutionEvidenceJson: encodeInfluenceResolutionPayload({
+              quotes: [],
+              unappliedReason: resolution.unappliedReason?.trim() || null,
+              deferredChapterOrder: input.chapterOrder,
+            }),
+          },
+        })
+      )));
+      return appliedCounts;
     });
     return results.reduce((count, result) => count + result.count, 0);
   }

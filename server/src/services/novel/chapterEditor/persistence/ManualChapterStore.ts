@@ -8,6 +8,7 @@ import type { ChapterInput } from "../../novelCoreShared";
 import { canRemoveManualChapter } from "../domain/manualChapterPolicy";
 import { nextProvenanceAfterUnlock } from "../domain/chapterProvenance";
 import { buildChapterArtifactContentHash } from "../../runtime/artifactSync/ChapterArtifactContentVersion";
+import { reverifyChapterVoiceSamples } from "../../characterDialogue/voiceReverification";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../../writeGuard";
 import { MANUAL_CHAPTER_SYNC_TYPE, queueManualChapterSync } from "../synchronization/ManualChapterSyncStore";
 
@@ -19,7 +20,7 @@ export async function saveManualChapterContent(tx:Prisma.TransactionClient,exist
  const changed=content!==existing.content;
  const saved=await tx.chapter.update({where:{id:existing.id,novelId:existing.novelId,content:existing.content},data:{content,updatedAt:now,
   ...(changed?{humanEditedAt:now,authorProvenance:currentRow?.authorProvenance==="human_locked"?"human_locked":"human_edited"}:{})}});
- if(changed){await queueManualChapterSync(tx,saved,renameOperationId);await queueManualChapterTimeline(tx,saved,renameOperationId);}return saved;
+ if(changed){await reverifyChapterVoiceSamples({novelId:existing.novelId,chapterId:existing.id,chapterContent:content,db:tx});await queueManualChapterSync(tx,saved,renameOperationId);await queueManualChapterTimeline(tx,saved,renameOperationId);}return saved;
 }
 async function rejectManuscriptLegacyWrite(novelId:string){if(await prisma.manuscriptProject.findUnique({where:{novelId},select:{id:true}}))throw new AppError("请在原稿修订工作区预览并确认修改，旧章节接口不会覆盖修订副本。",409);}
 /** Owns editor CAS and both durable synchronization obligations in one transaction. */
@@ -147,6 +148,7 @@ export class ManualChapterStore {
         },
       });
       if (typeof input.content === "string" && input.content !== exists.content) {
+        await reverifyChapterVoiceSamples({ novelId, chapterId, chapterContent: input.content, db: tx });
         await queueManualChapterSync(tx, saved);
         await queueManualChapterTimeline(tx, saved);
       }

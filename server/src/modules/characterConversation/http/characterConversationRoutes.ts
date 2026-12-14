@@ -103,6 +103,13 @@ router.post("/sessions/:sessionId/influence/activate", validate({ params: z.obje
     res.json({ success: true, data } satisfies ApiResponse<typeof data>);
   } catch (error) { next(error); }
 });
+router.post("/sessions/:sessionId/influence/retry", validate({ params: z.object({ sessionId: z.string().trim().min(1) }), body: subjectSchema.extend({ turnId: z.string().trim().min(1).optional() }) }), async (req, res, next) => {
+  try {
+    const { turnId, ...subject } = req.body as z.infer<typeof subjectSchema> & { turnId?: string };
+    const data = await characterConversationService.retryInfluenceEvaluation(subject, String(req.params.sessionId), { turnId });
+    res.json({ success: true, data } satisfies ApiResponse<typeof data>);
+  } catch (error) { next(error); }
+});
 router.post("/sessions/:sessionId/influence/dismiss", validate({ params: z.object({ sessionId: z.string().trim().min(1) }), body: dismissBodySchema }), async (req, res, next) => {
   try {
     const { influenceId, expectedUpdatedAt, ...subject } = req.body as z.infer<typeof dismissBodySchema>;
