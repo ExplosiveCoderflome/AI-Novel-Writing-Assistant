@@ -4,6 +4,11 @@ import chinese from "./zh-CN";
 import english from "./en";
 
 export type DesktopUiLocale = "zh-CN" | "en";
+export type DesktopUiFontSize = "small" | "standard" | "large" | "extraLarge";
+
+function isFontSize(value: unknown): value is DesktopUiFontSize {
+  return value === "small" || value === "standard" || value === "large" || value === "extraLarge";
+}
 type MessageKey = keyof typeof chinese;
 
 /**
@@ -28,16 +33,18 @@ export function resolveDesktopSystemLocale(languages?: readonly unknown[] | null
   return sawRecognizedOther ? "en" : "zh-CN";
 }
 
-/** The native process owns only its UI preference; writing data and server settings are separate. */
+/** Keep device display preferences separate from writing data and server settings. */
 export function createDesktopLocalePreference(directory: string) {
   const file = path.join(directory, "ui-locale.json");
   const temporaryFile = `${file}.tmp`;
   let locale: DesktopUiLocale = "zh-CN";
+  let fontSize: DesktopUiFontSize = "standard";
   let hasSavedPreference = false;
   try {
     const preference: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (preference && typeof preference === "object" && "uiLocale" in preference) {
-      if (preference.uiLocale === "en" || preference.uiLocale === "zh-CN") {
+    if (preference && typeof preference === "object") {
+      if ("uiFontSize" in preference && isFontSize(preference.uiFontSize)) fontSize = preference.uiFontSize;
+      if ("uiLocale" in preference && (preference.uiLocale === "en" || preference.uiLocale === "zh-CN")) {
         locale = preference.uiLocale;
         hasSavedPreference = true;
       }
@@ -46,7 +53,26 @@ export function createDesktopLocalePreference(directory: string) {
     // A missing or unreadable UI preference must never prevent desktop startup.
   }
 
+  function save(): boolean {
+    const preference = { uiLocale: hasSavedPreference ? locale : undefined, uiFontSize: fontSize };
+    try {
+      fs.mkdirSync(directory, { recursive: true });
+      fs.writeFileSync(temporaryFile, JSON.stringify(preference) + "\n", { mode: 0o600 });
+      fs.renameSync(temporaryFile, file);
+      return true;
+    } catch {
+      try { fs.unlinkSync(temporaryFile); } catch { /* No temporary preference to remove. */ }
+      return false;
+    }
+  }
+
   return {
+    getFontSize: (): DesktopUiFontSize => fontSize,
+    setFontSize(value: unknown): boolean {
+      if (!isFontSize(value)) return false;
+      fontSize = value;
+      return save();
+    },
     get: (): DesktopUiLocale => locale,
     applySystemLocalesIfUnset(systemLocales?: readonly unknown[] | null): DesktopUiLocale {
       if (!hasSavedPreference && systemLocales && systemLocales.length > 0) {
@@ -58,15 +84,7 @@ export function createDesktopLocalePreference(directory: string) {
       if (value !== "en" && value !== "zh-CN") return false;
       locale = value;
       hasSavedPreference = true;
-      try {
-        fs.mkdirSync(directory, { recursive: true });
-        fs.writeFileSync(temporaryFile, JSON.stringify({ uiLocale: locale }) + "\n", { mode: 0o600 });
-        fs.renameSync(temporaryFile, file);
-        return true;
-      } catch {
-        try { fs.unlinkSync(temporaryFile); } catch { /* No temporary preference to remove. */ }
-        return false;
-      }
+      return save();
     },
     text(key: MessageKey, params: Record<string, string | number> = {}): string {
       const message: string = (locale === "en" ? english : chinese)[key];

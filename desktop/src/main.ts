@@ -234,6 +234,7 @@ function createMainWindow(port: number): BrowserWindow {
   });
   runtimeConfig.accessToken = configureDesktopAccessToken(app.isPackaged);
   runtimeConfig.uiLocale = desktopLocale.get();
+  runtimeConfig.uiFontSize = desktopLocale.getFontSize();
   process.env.AI_NOVEL_DESKTOP_RUNTIME = JSON.stringify(runtimeConfig);
   const windowIcon = resolveDesktopWindowIcon();
   const savedWindowState = windowStateStore.read(readActiveDisplayWorkAreas());
@@ -548,6 +549,10 @@ function registerDesktopIpcHandlers(): void {
     (event as { returnValue: unknown }).returnValue = desktopLocale.get();
   });
   ipcMain.handle("desktop:set-ui-locale", (_event, locale: unknown) => desktopLocale.set(locale));
+  ipcMain.on("desktop:get-ui-font-size", (event) => {
+    event.returnValue = desktopLocale.getFontSize();
+  });
+  ipcMain.handle("desktop:set-ui-font-size", (_event, size: unknown) => desktopLocale.setFontSize(size));
   ipcMain.handle("desktop:get-bootstrap-snapshot", () => desktopBootstrapStore.getSnapshot());
   ipcMain.handle("desktop:get-updater-snapshot", () => desktopUpdaterStore.getSnapshot());
   ipcMain.handle("desktop:get-data-import-snapshot", () => getDesktopDataImportSnapshot());

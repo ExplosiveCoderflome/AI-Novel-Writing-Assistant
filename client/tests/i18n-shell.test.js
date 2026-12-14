@@ -33,6 +33,7 @@ export async function render(locale) {
     const english = await render('en');
     assert.match(english.select, /role="combobox"[^>]*aria-label="Interface language"[\s\S]*>English</);
     assert.match(english.appearance, /Appearance and language/);
+    assert.match(english.appearance, /Interface text size/);
     assert.match(english.appearance, /does not change your novels/);
     assert.match(english.appearance, /href="\/settings\/models"/);
     assert.match(english.appearance, /href="\/settings\/model-routes"/);
@@ -49,6 +50,7 @@ export async function render(locale) {
     const chinese = await render('zh-CN');
     assert.match(chinese.select, /role="combobox"[^>]*aria-label="界面语言"[\s\S]*>简体中文</);
     assert.match(chinese.appearance, /外观与语言/);
+    assert.match(chinese.appearance, /界面文字大小/);
     assert.match(chinese.mobile, /手机导航/);
     assert.match(chinese.rich, /《<em>原有中文标题<\/em>》封面/);
   } finally {

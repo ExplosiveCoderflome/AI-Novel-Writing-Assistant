@@ -1,6 +1,8 @@
 export default {
   language: "Interface language",
   languageDescription: "New works start with the interface language. Changing it does not change your novels or their writing language. This preference is saved on this device.",
+  fontSize: "Interface text size",
+  fontSizes: { small: "Small", standard: "Standard", large: "Large", extraLarge: "Extra large" },
   overview: "Overview",
   models: "Models and providers",
   modelRoutes: "Model routing",
@@ -8,7 +10,7 @@ export default {
   knowledge: "Knowledge and styles",
   maintenance: "Desktop and maintenance",
   appearance: "Appearance and language",
-  appearanceDescription: "Choose the interface language, colors, and spacing that suit your writing sessions.",
+  appearanceDescription: "Choose the interface language, text size, colors, and spacing that suit your writing sessions.",
   appearanceTitle: "Appearance",
   appearanceHint: "Your theme is saved on this device and does not affect novel content or task status.",
   displayMode: "Display mode",

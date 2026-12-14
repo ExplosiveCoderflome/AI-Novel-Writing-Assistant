@@ -1,6 +1,8 @@
 export default {
   language: "界面语言",
   languageDescription: "此设置保存在当前设备。新作品默认使用界面语言创作，已有作品保留各自的创作语言。",
+  fontSize: "界面文字大小",
+  fontSizes: { small: "小", standard: "标准", large: "大", extraLarge: "特大" },
   overview: "设置总览",
   models: "模型与厂商",
   modelRoutes: "模型路由管理",
@@ -8,7 +10,7 @@ export default {
   knowledge: "知识库与写法",
   maintenance: "桌面与维护",
   appearance: "外观与语言",
-  appearanceDescription: "选择适合长时间创作的界面语言、颜色和显示密度。",
+  appearanceDescription: "选择适合长时间创作的界面语言、文字大小、颜色和显示密度。",
   appearanceTitle: "界面外观",
   appearanceHint: "主题只保存在当前设备，不会影响小说内容和任务状态。",
   displayMode: "显示模式",

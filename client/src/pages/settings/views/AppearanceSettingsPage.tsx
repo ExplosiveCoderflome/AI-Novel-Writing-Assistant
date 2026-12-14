@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SettingsShell } from "../components/SettingsShell";
 import { useTheme } from "@/components/theme/ThemeProvider";
+import { uiFontSizes, type UiFontSize } from "@/components/theme/uiFontSize";
 import LanguageSelect from "@/components/i18n/LanguageSelect";
 import { useTranslation } from "@/i18n";
 
@@ -11,12 +12,21 @@ const palettes = ["ink", "paper", "night"] as const;
 
 export default function AppearanceSettingsPage() {
   const { t } = useTranslation("settings");
-  const { mode, palette, density, setMode, setPalette, setDensity, reset } = useTheme();
+  const { mode, palette, density, fontSize, setFontSize, setMode, setPalette, setDensity, reset } = useTheme();
   return (
     <SettingsShell title={t("appearance")} description={t("appearanceDescription")}>
       <section className="space-y-3">
         <LanguageSelect />
         <p className="text-sm leading-6 text-muted-foreground">{t("languageDescription")}</p>
+      </section>
+      <section className="space-y-2 text-sm font-medium">
+        <label htmlFor="ui-font-size">{t("fontSize")}</label>
+        <Select value={fontSize} onValueChange={value => setFontSize(value as UiFontSize)}>
+          <SelectTrigger id="ui-font-size" className="h-10 font-normal"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {uiFontSizes.map(size => <SelectItem key={size} value={size}>{t(`fontSizes.${size}`)}</SelectItem>)}
+          </SelectContent>
+        </Select>
       </section>
       <Card>
         <CardHeader>
