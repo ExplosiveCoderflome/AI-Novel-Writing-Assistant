@@ -149,6 +149,7 @@ const PROMPT_TO_STEP_ID: Record<string, string> = {
   "novel.volume.beat_sheet": "beats",
   "novel.volume.chapter_list": "chapter-list",
   "novel.volume.chapter_title_repair": "chapter-list",
+  "novel.volume.chapter_title_polish": "chapter-list",
   "novel.volume.chapter_execution_contract": "mission",
   "novel.volume.chapter_task_sheet_quality": "check-mission",
   "novel.director.chapter_dialogue": "chapter-discussion",

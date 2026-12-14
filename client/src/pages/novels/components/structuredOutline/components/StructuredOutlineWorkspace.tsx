@@ -476,6 +476,7 @@ export default function StructuredOutlineWorkspace(props: StructuredTabViewProps
             onGenerateBeatSheet={onGenerateBeatSheet}
             chapterListPanel={(
               <StructuredChapterListCard
+                novelId={novelId}
                 selectedVolume={selectedVolume}
                 selectedBeat={selectedBeat}
                 selectedBeatKey={selectedBeatKey}

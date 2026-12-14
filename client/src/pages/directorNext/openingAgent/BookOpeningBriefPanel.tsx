@@ -78,6 +78,7 @@ export function BookOpeningBriefPanel({
   const [writingLanguage, setWritingLanguage] = useState<WritingLanguage>("zh-CN");
   const [worldSetupMode, setWorldSetupMode] = useState<BookOpeningWorldMode>("auto_generate");
   const [runMode, setRunMode] = useState<BookOpeningRunMode>("stage_review");
+  const [polishChapterTitles, setPolishChapterTitles] = useState(false);
 
   useEffect(() => {
     if (!brief) return;
@@ -354,6 +355,23 @@ export function BookOpeningBriefPanel({
                 </select>
               </label>
             </div>
+
+            <label className="flex cursor-pointer items-start justify-between gap-3 pt-1">
+              <span className="space-y-0.5">
+                <span className="block text-xs font-medium text-foreground">
+                  {uiI18n.t("bookOpeningPolishChapterTitles", { ns: "directorNext" })}
+                </span>
+                <span className="block text-[11px] leading-4 text-muted-foreground">
+                  {uiI18n.t("bookOpeningPolishChapterTitlesHint", { ns: "directorNext" })}
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0 accent-primary"
+                checked={polishChapterTitles}
+                onChange={event => setPolishChapterTitles(event.target.checked)}
+              />
+            </label>
           </div>
         ) : null}
 
@@ -409,6 +427,7 @@ export function BookOpeningBriefPanel({
                   writingLanguage,
                   worldSetupMode,
                   runMode,
+                  ...(polishChapterTitles ? { polishChapterTitles: true } : {}),
                 });
               }}
             >

@@ -12,6 +12,7 @@ import { createVolumeChapterListPrompt } from "../../../../prompting/prompts/nov
 import { buildVolumeChapterListContextBlocks } from "../../../../prompting/prompts/novel/volume/contextBlocks";
 import { assertOutlineReference, withOutlinePlanningState, type OutlinePlanningState } from "../../../../modules/planning/outline/constraints";
 import { OutlineOpenBookError } from "../../../../modules/planning/outline/openBook/domain/errors";
+import { polishVolumeChapterTitles } from "../chapterList/polishChapterTitles";
 
 export function findOutlineSlot(state: OutlinePlanningState, order: number) {
   return [...state.mapping.volumes, ...(state.mapping.runtimeVolumes ?? [])].find(s => order >= s.from && order <= s.to);
@@ -54,7 +55,19 @@ export async function ensureOutlineRouteWindow(novelId: string, from: number, op
       contextBlocks: buildVolumeChapterListContextBlocks(promptInput), options: {...options, writingLanguage: novel.writingLanguage, novelId, volumeId: volume.id, taskId: options.taskId, entrypoint: "director_next", scope: "outline_slot"}});
     await assertOutlineReference(prisma, novelId, state.ref);
     if (generated.output.chapters.length !== 1) throw new Error("章槽候选数量不一致。");
-    const next = appendOutlineSlot(workspace, volume.id, from, generated.output.chapters[0], state);
+    let next = appendOutlineSlot(workspace, volume.id, from, generated.output.chapters[0], state);
+    if (options.polishChapterTitles) {
+      const targetVol = next.volumes.find(v => v.id === volume.id);
+      if (targetVol) {
+        const polished = await polishVolumeChapterTitles(next, targetVol, {
+          provider: options.provider, model: options.model, temperature: options.temperature,
+          taskId: options.taskId, writingLanguage: novel.writingLanguage,
+          entrypoint: "director_next", targetChapterOrders: [from], nonBlocking: true,
+          novelMeta: { title: novel.title, genreName: novel.genre?.name ?? null },
+        });
+        next = polished.document;
+      }
+    }
     await service.appendMissingRoutes(novelId, next);
     return {availableRouteCount: 1, extended: true};
   });

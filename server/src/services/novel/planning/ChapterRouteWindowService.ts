@@ -23,6 +23,8 @@ export interface ChapterRouteWindowOptions {
   model?: string;
   temperature?: number;
   completionProfile?: DirectorCompletionProfile;
+  /** Optional post-outline chapter title polish step (default false). */
+  polishChapterTitles?: boolean;
   /** Keeps JIT planning owned by the same auto-director task as chapter execution. */
   taskId?: string;
 }
@@ -132,6 +134,7 @@ export class ChapterRouteWindowService {
         temperature: options.temperature,
         taskId: options.taskId,
         guidance: closingGuidance,
+        ...(options.polishChapterTitles ? { polishChapterTitles: true } : {}),
         entrypoint: "jit_route_window",
         persistIntermediateDocuments: false,
       });

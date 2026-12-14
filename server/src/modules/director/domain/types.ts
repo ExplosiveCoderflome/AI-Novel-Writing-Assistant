@@ -99,6 +99,7 @@ export interface RunLaunchInput {
   storyInput: string;
   estimatedChapterCount: number;
   userPreferredVolumeCount?: number;
+  polishChapterTitles?: boolean;
   chapterTokenLimit?: number;
   chapterBudgetAutomatic?: boolean;
   temperature?: number;

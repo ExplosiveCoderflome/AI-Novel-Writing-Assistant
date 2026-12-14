@@ -125,6 +125,8 @@ export interface VolumeGenerateOptions {
   detailMode?: "purpose" | "boundary" | "task_sheet";
   estimatedChapterCount?: number;
   userPreferredVolumeCount?: number;
+  /** Optional post-outline chapter title polish step (default false). */
+  polishChapterTitles?: boolean;
   respectExistingVolumeCount?: boolean;
   /** Used by rolling production to add future volume skeletons without touching completed volumes. */
   skeletonVolumeCount?: number;

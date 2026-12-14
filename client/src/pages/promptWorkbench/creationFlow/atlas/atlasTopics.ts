@@ -130,6 +130,7 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.director.volume_dialogue", "讨论当前卷纲"],
           ["novel.volume.beat_sheet", "安排卷内节奏"],
           ["novel.volume.chapter_list", "拆分章节列表"],
+          ["novel.volume.chapter_title_polish", "润色章节标题"],
           ["novel.volume.chapter_title_repair", "调整相似章名"],
           ["novel.volume.rebalance.adjacent", "调平相邻两卷", ["critique"]],
         ] },

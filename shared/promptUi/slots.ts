@@ -67,4 +67,12 @@ export const slotDisplay: Readonly<Record<string, SlotDisplayEntry>> = {
  "novel.chapter_editor.rewrite_candidates|chapterEditor.candidateStyle":{label:["候选改写风格","Rewrite candidate style"],description:["调整候选版本之间的差异化方向和表达偏向。","Sets how rewrite candidates differ in direction and expression."]},
  "novel.review.repair|repair.customConstraints":{label:["自定义修文补充要求","Custom revision requirements"],description:["追加对本次修文的额外约束，作为上下文块注入修文过程。留空则不追加。","Adds requirements to this revision. Leave blank to add none."],placeholderHint:["例如：修复时禁止改动对话内容；只允许压缩重复句式，不得引入新信息……","For example: Keep dialogue unchanged. Only shorten repetitive sentences and do not introduce new information..."]},
  "novel.review.patch|patch.customConstraints":{label:["自定义补丁补充要求","Custom local revision requirements"],description:["追加对局部补丁生成的额外约束，作为上下文块注入。留空则不追加。","Adds requirements to local revisions. Leave blank to add none."],placeholderHint:["例如：每个补丁块不得超过 3 句；优先修复节奏问题，结构问题标记但不修……","For example: Limit each patch to three sentences. Fix pacing first and flag structural issues for later..."]},
+  "novel.volume.chapter_title_polish|chapterTitle.polishStyle": {
+    label: ["标题风格与吸睛要求", "Title style and appeal"],
+    description: ["定制章节标题的命名风格、钩子感与表达偏向（支持全局或单本书覆盖）。", "Customize the naming style, hook quality, and expression preferences for chapter titles (globally or per novel)."],
+  },
+  "novel.volume.chapter_title_polish|chapterTitle.avoidPatterns": {
+    label: ["标题避坑与禁用套路", "Title patterns to avoid"],
+    description: ["定制需要避开的平淡词、重复句式、剧透禁忌或字数风格要求。", "Specify bland words, repetitive patterns, spoiler limits, or length preferences to avoid."],
+  },
 };

@@ -2,9 +2,24 @@ import { initSSE } from "../../../../llm/streaming";
 import type { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { z } from "zod";
+import { llmProviderSchema } from "../../../../llm/providerSchema";
 import { validate } from "../../../../middleware/validate";
 import type { NovelApplicationServices } from "../../../../services/novel/application/NovelApplicationContracts";
 import type { VolumePlanDocument } from "@ai-novel/shared/types/novel";
+import { NovelVolumeService } from "../../../../services/novel/volume/NovelVolumeService";
+
+const polishVolumeParamsSchema = z.object({
+  id: z.string().trim().min(1),
+  volumeId: z.string().trim().min(1),
+});
+
+export const polishChapterTitlesBodySchema = z.object({
+  provider: llmProviderSchema.optional(),
+  model: z.string().trim().min(1).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  guidance: z.string().trim().max(1000).optional(),
+  chapterOrders: z.array(z.number().int().positive()).max(60).optional(),
+});
 
 interface RegisterNovelVolumeRoutesInput {
   router: Router;
@@ -203,6 +218,34 @@ export function registerNovelVolumeRoutes(input: RegisterNovelVolumeRoutesInput)
         }
       } finally {
         disposeHeartbeat?.();
+      }
+    },
+  );
+
+  router.post(
+    "/:id/volumes/:volumeId/polish-chapter-titles",
+    validate({ params: polishVolumeParamsSchema, body: polishChapterTitlesBodySchema }),
+    async (req, res, next) => {
+      try {
+        const { id, volumeId } = req.params as z.infer<typeof polishVolumeParamsSchema>;
+        const body = req.body as z.infer<typeof polishChapterTitlesBodySchema>;
+        const volumeService = new NovelVolumeService();
+        const data = await volumeService.polishChapterTitles(id, volumeId, {
+          provider: body.provider,
+          model: body.model,
+          temperature: body.temperature,
+          guidance: body.guidance,
+          chapterOrders: body.chapterOrders,
+        });
+        res.status(200).json({
+          success: true,
+          data,
+          message: data.polishedCount > 0
+            ? `已润色 ${data.polishedCount} 个未写章节标题。`
+            : "当前未写章节标题已较清晰，无需改动。",
+        } satisfies ApiResponse<typeof data>);
+      } catch (error) {
+        next(error);
       }
     },
   );

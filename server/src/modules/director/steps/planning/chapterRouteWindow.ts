@@ -11,11 +11,12 @@ interface RouteInput<Provider extends string> {
   provider?: Provider;
   model?: string;
   temperature?: number;
+  polishChapterTitles?: boolean;
 }
 interface RouteWindowDependencies<Provider extends string, Chapter extends RouteChapter> {
   inputProvider: (context: StepContext) => Promise<RouteInput<Provider>>;
   routeService: {ensureRouteWindow(novelId: string, from: number, options: {
-    min: number; target: number; provider?: Provider; model?: string; temperature?: number; taskId: string;
+    min: number; target: number; provider?: Provider; model?: string; temperature?: number; polishChapterTitles?: boolean; taskId: string;
   }): Promise<{availableRouteCount: number; extended: boolean}>};
   volumeService: {getVolumes(novelId: string, options?: {hydrateCanonical?: boolean}): Promise<RouteWorkspace<Chapter>>};
   contentHash: (content: unknown) => string;
@@ -35,7 +36,8 @@ export function createChapterRouteWindowStepHandler<Provider extends string, Cha
     const remaining = range.to-range.from+1;
     const min = Math.min(3, remaining), target = Math.min(5, remaining);
     await dependencies.routeService.ensureRouteWindow(novelId, range.from, {
-      min, target, provider: input.provider, model: input.model, temperature: input.temperature, taskId: context.runId,
+      min, target, provider: input.provider, model: input.model, temperature: input.temperature,
+      ...(input.polishChapterTitles ? {polishChapterTitles: true} : {}), taskId: context.runId,
     });
     const saved = await dependencies.volumeService.getVolumes(novelId, {hydrateCanonical: false});
     if (saved.novelId !== novelId) throw new Error("已保存的章节路线不属于当前小说。");

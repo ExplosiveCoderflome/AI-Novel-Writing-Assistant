@@ -56,6 +56,8 @@ export default {
   "bookOpeningFieldWorld": "Worldbuilding",
   "bookOpeningWorldAuto": "Auto-generate world",
   "bookOpeningWorldSkip": "Skip standalone world",
+  "bookOpeningPolishChapterTitles": "Auto-polish planned chapter titles",
+  "bookOpeningPolishChapterTitlesHint": "Off by default. Adds one extra title polish pass; customize style in Prompt Workbench.",
   "bookOpeningCanRefineMore": "Worth clarifying in one more turn:",
   "bookOpeningLaunchCta": "Start this book in Director",
   "bookOpeningLaunching": "Creating novel & launching Director…",
