@@ -17,6 +17,7 @@ import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
 import {
   advanceRegenerationBaseline,
   assertExpectedActiveVolumeVersion,
+  extractAppliedChapterFieldsByPlanId,
   mergeWriteGuardSummaries,
   prepareGuardedRegenerationCommit,
 } from "./volumeRegenerationGuard";
@@ -245,6 +246,7 @@ export class NovelVolumeService {
       memoryTelemetry?: VolumeMemoryTelemetry;
       recoverReplan?: boolean;
       expectedActiveVersionId?: string | null;
+      expectedVolumeContentDigest?: string | null;
       regenerationBaseline?: {
         baselineWorkspace: VolumePlanDocument;
         baselineActiveVersionId: string | null;
@@ -286,8 +288,8 @@ export class NovelVolumeService {
         }
         targetDocument = guarded.workspace;
       }
-      if (options.expectedActiveVersionId !== undefined) {
-        await assertExpectedActiveVolumeVersion(tx, novelId, options.expectedActiveVersionId);
+      if (options.expectedActiveVersionId !== undefined || options.expectedVolumeContentDigest) {
+        await assertExpectedActiveVolumeVersion(tx, novelId, options.expectedActiveVersionId, options.expectedVolumeContentDigest);
       }
       if (options.recoverReplan) await captureWorkspaceReplanBaseline(tx, novelId, targetDocument);
       const { versionId } = await this.ensureActiveVersionRecord(tx, novelId, targetDocument);
@@ -436,10 +438,11 @@ export class NovelVolumeService {
   }
 
   async updateVolumes(novelId: string, input: unknown): Promise<VolumePlanDocument> {
-    const { workspaceInput, syncToChapterExecution, expectedActiveVersionId } = extractVolumeWorkspaceUpdateInput(input);
+    const { workspaceInput, syncToChapterExecution, expectedActiveVersionId, expectedVolumeContentDigest } = extractVolumeWorkspaceUpdateInput(input);
     return this.updateVolumesWithOptions(novelId, workspaceInput, {
       syncToChapterExecution,
       expectedActiveVersionId,
+      expectedVolumeContentDigest,
       recoverReplan: true,
     });
   }
@@ -499,6 +502,7 @@ export class NovelVolumeService {
       memoryTelemetry?: VolumeMemoryTelemetry;
       recoverReplan?: boolean;
       expectedActiveVersionId?: string | null;
+      expectedVolumeContentDigest?: string | null;
     } = {},
   ): Promise<VolumePlanDocument> {
     const currentDocument = options.memoryTelemetry?.entrypoint === "director_next"
@@ -512,6 +516,7 @@ export class NovelVolumeService {
       memoryTelemetry: options.memoryTelemetry,
       recoverReplan: options.recoverReplan,
       expectedActiveVersionId: options.expectedActiveVersionId,
+      expectedVolumeContentDigest: options.expectedVolumeContentDigest,
     });
     if (options.syncToChapterExecution) {
       try {
@@ -913,6 +918,7 @@ export class NovelVolumeService {
             hydrateCanonical: false,
             expectedActiveVersionId: baselineActiveVersionId,
             preserveConcurrentVolumeEdits: true,
+            scopedChapterFieldsByPlanId: extractAppliedChapterFieldsByPlanId(accumulatedWriteGuardSummary),
           });
           const synced = await this.getVolumes(novelId, { hydrateCanonical: false });
           finalDocument = syncPreview.warnings?.length ? { ...synced, warnings: syncPreview.warnings } : synced;

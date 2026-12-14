@@ -21,194 +21,35 @@ import { extractAttributedVoiceQuotesFromEvidence } from "../characterDialogue/v
 import { reverifyChapterVoiceSamples } from "../characterDialogue/voiceReverification";
 import { queueManualChapterSync } from "../chapterEditor/synchronization/ManualChapterSyncStore";
 import { buildChapterArtifactContentHash } from "../runtime/artifactSync/ChapterArtifactContentVersion";
-import { VOLUME_VERSION_SWITCHED_ERROR_CODE } from "../volume/volumeRegenerationGuard";
+import {
+  VOLUME_CONTENT_CONFLICT_ERROR_CODE,
+  VOLUME_VERSION_SWITCHED_ERROR_CODE,
+} from "../volume/volumeRegenerationGuard";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
+import {
+  computeVolumePlanContentDigest,
+  groupOrderSwapComponents,
+  resolveChapterOrderCollisions,
+} from "./snapshotRestoreGuards";
 
-export interface StoredNovelSnapshotChapter {
-  id: string;
-  title?: string;
-  order?: number;
-  content?: string | null;
-  contentHash?: string | null;
-  authorProvenance?: string | null;
-}
+import {
+  buildEnrichedSnapshotData,
+  normalizeSnapshotText as normalizeText,
+  parseSnapshotJsonSafe as parseJsonSafe,
+  parseStoredNovelSnapshot,
+  summarizeWorldSlice,
+  type SnapshotCreateMetaInput,
+  type StoredNovelSnapshotChapter,
+  type StoredNovelSnapshotPayload,
+} from "./novelSnapshotPayload";
 
-export interface StoredNovelSnapshotPayload {
-  meta?: Partial<NovelSnapshotMeta>;
-  outline?: string | null;
-  structuredOutline?: string | null;
-  chapters?: StoredNovelSnapshotChapter[];
-  volumes?: VolumePlan[];
-  activeVolumeVersionId?: string | null;
-  activeVolumeVersionNumber?: number | null;
-  outlineBinding?: {
-    projectId: string;
-    revisionId: string;
-    revisionVersion: number;
-  } | null;
-  worldSlice?: {
-    schemaVersion: number;
-    hash: string | null;
-    summary: string | null;
-  } | null;
-}
-
-export interface SnapshotCreateMetaInput {
-  source?: NovelSnapshotSource;
-  scopeSummary?: string | null;
-  changesSummary?: string | null;
-}
-
-function normalizeText(value: string | null | undefined): string {
-  return String(value ?? "").replace(/\r\n?/g, "\n");
-}
-
-function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
-  if (!raw) return fallback;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function inferDefaultSnapshotSource(triggerType: string, label?: string | null): NovelSnapshotSource {
-  if (label?.startsWith("before-restore-")) return "before_restore";
-  if (triggerType === "auto_milestone") return "auto_milestone";
-  if (triggerType === "before_pipeline") return "before_pipeline";
-  return "manual";
-}
-
-export function parseStoredNovelSnapshot(
-  snapshotData: string,
-  triggerType: string,
-  label?: string | null,
-): { payload: StoredNovelSnapshotPayload; meta: NovelSnapshotMeta } {
-  const payload = parseJsonSafe<StoredNovelSnapshotPayload>(snapshotData, {});
-  const source = payload.meta?.source ?? inferDefaultSnapshotSource(triggerType, label);
-  const schemaVersion: 1 | 2 = payload.meta?.schemaVersion === 2 ? 2 : 1;
-  const meta: NovelSnapshotMeta = {
-    schemaVersion,
-    source,
-    scopeSummary: payload.meta?.scopeSummary ?? null,
-    changesSummary: payload.meta?.changesSummary ?? null,
-    activeVolumeVersionId: payload.meta?.activeVolumeVersionId ?? payload.activeVolumeVersionId ?? null,
-    activeVolumeVersionNumber: payload.meta?.activeVolumeVersionNumber ?? payload.activeVolumeVersionNumber ?? null,
-    outlineProjectId: payload.meta?.outlineProjectId ?? payload.outlineBinding?.projectId ?? null,
-    outlineRevisionId: payload.meta?.outlineRevisionId ?? payload.outlineBinding?.revisionId ?? null,
-  };
-  return { payload, meta };
-}
-
-function summarizeWorldSlice(rawJson: string | null | undefined): { hash: string | null; summary: string | null; title: string } {
-  if (!rawJson?.trim()) {
-    return { hash: null, summary: null, title: "当前世界切片" };
-  }
-  const parsed = parseJsonSafe<Record<string, unknown>>(rawJson, {});
-  const title = typeof parsed.title === "string" && parsed.title.trim()
-    ? parsed.title.trim()
-    : typeof parsed.name === "string" && parsed.name.trim()
-      ? parsed.name.trim()
-      : "当前世界切片";
-  const summary = typeof parsed.summary === "string" && parsed.summary.trim()
-    ? parsed.summary.trim().slice(0, 160)
-    : null;
-  return {
-    hash: buildChapterArtifactContentHash(rawJson),
-    summary,
-    title,
-  };
-}
-
-export async function buildEnrichedSnapshotData(params: {
-  novelId: string;
-  basePayload: StoredNovelSnapshotPayload;
-  triggerType: string;
-  label?: string | null;
-  volumes?: VolumePlan[] | null;
-  activeVolumeVersionId?: string | null;
-  metaInput?: SnapshotCreateMetaInput;
-}): Promise<string> {
-  const { novelId, basePayload, triggerType, label, volumes, activeVolumeVersionId, metaInput } = params;
-  const [novelRow, activeVersionRow, outlineBindingRow, chapterMetaRows] = await Promise.all([
-    prisma.novel.findUnique({
-      where: { id: novelId },
-      select: { storyWorldSliceJson: true, storyWorldSliceSchemaVersion: true },
-    }),
-    typeof prisma.volumePlanVersion?.findFirst === "function"
-      ? prisma.volumePlanVersion.findFirst({
-        where: { novelId, status: "active" },
-        orderBy: [{ version: "desc" }],
-        select: { id: true, version: true },
-      })
-      : Promise.resolve(null),
-    typeof prisma.outlineBookBinding?.findUnique === "function"
-      ? prisma.outlineBookBinding.findUnique({
-        where: { novelId },
-        select: { projectId: true, revisionId: true, revisionVersion: true },
-      })
-      : Promise.resolve(null),
-    prisma.chapter.findMany({
-      where: { novelId },
-      select: { id: true, authorProvenance: true },
-    }),
-  ]);
-
-  const provenanceById = new Map(chapterMetaRows.map((row) => [row.id, row.authorProvenance]));
-  const enrichedChapters = (basePayload.chapters ?? []).map((chapter) => ({
-    ...chapter,
-    contentHash: chapter.content ? buildChapterArtifactContentHash(chapter.content) : null,
-    authorProvenance: provenanceById.get(chapter.id) ?? chapter.authorProvenance ?? null,
-  }));
-
-  const resolvedVersionId = activeVolumeVersionId ?? activeVersionRow?.id ?? null;
-  const resolvedVersionNumber = activeVersionRow && (!resolvedVersionId || activeVersionRow.id === resolvedVersionId)
-    ? activeVersionRow.version
-    : null;
-  const sliceInfo = summarizeWorldSlice(novelRow?.storyWorldSliceJson);
-  const resolvedSource = metaInput?.source ?? inferDefaultSnapshotSource(triggerType, label);
-  const volumeList = Array.isArray(volumes) ? volumes : basePayload.volumes;
-  const scopeParts = [
-    `${enrichedChapters.length} 章正文`,
-    Array.isArray(volumeList) && volumeList.length > 0 ? `${volumeList.length} 卷规划` : null,
-    outlineBindingRow ? "关联独立大纲" : null,
-    sliceInfo.hash ? "含世界切片" : null,
-  ].filter(Boolean);
-
-  const enriched: StoredNovelSnapshotPayload = {
-    ...basePayload,
-    chapters: enrichedChapters,
-    ...(Array.isArray(volumeList) ? { volumes: volumeList } : {}),
-    activeVolumeVersionId: resolvedVersionId,
-    activeVolumeVersionNumber: resolvedVersionNumber,
-    outlineBinding: outlineBindingRow
-      ? {
-        projectId: outlineBindingRow.projectId,
-        revisionId: outlineBindingRow.revisionId,
-        revisionVersion: outlineBindingRow.revisionVersion,
-      }
-      : null,
-    worldSlice: sliceInfo.hash
-      ? {
-        schemaVersion: novelRow?.storyWorldSliceSchemaVersion ?? 1,
-        hash: sliceInfo.hash,
-        summary: sliceInfo.summary,
-      }
-      : null,
-    meta: {
-      schemaVersion: 2,
-      source: resolvedSource,
-      scopeSummary: metaInput?.scopeSummary ?? scopeParts.join(" · "),
-      changesSummary: metaInput?.changesSummary ?? null,
-      activeVolumeVersionId: resolvedVersionId,
-      activeVolumeVersionNumber: resolvedVersionNumber,
-      outlineProjectId: outlineBindingRow?.projectId ?? null,
-      outlineRevisionId: outlineBindingRow?.revisionId ?? null,
-    },
-  };
-
-  return JSON.stringify(enriched);
-}
+export {
+  buildEnrichedSnapshotData,
+  parseStoredNovelSnapshot,
+  type SnapshotCreateMetaInput,
+  type StoredNovelSnapshotChapter,
+  type StoredNovelSnapshotPayload,
+};
 
 function resolveSelectedChapterSet(selectedChapterIds?: string[]): Set<string> | null {
   return Array.isArray(selectedChapterIds) ? new Set(selectedChapterIds) : null;
@@ -745,38 +586,19 @@ function isVolumeVersionSwitchedError(error: unknown): boolean {
   return details?.code === VOLUME_VERSION_SWITCHED_ERROR_CODE;
 }
 
-function resolveChapterOrderCollisions(params: {
-  allChapters: Array<{ id: string; order: number }>;
-  plannedCandidates: Array<{ chapterId: string; currentOrder: number; targetOrder: number }>;
-}): Set<string> {
-  const candidateById = new Map(params.plannedCandidates.map((item) => [item.chapterId, item]));
-  const reservedOrders = new Map<number, string>();
-  for (const chapter of params.allChapters) {
-    if (!candidateById.has(chapter.id)) {
-      reservedOrders.set(chapter.order, chapter.id);
-    }
+function isVolumeContentConflictError(error: unknown): boolean {
+  if (error instanceof AppError) {
+    const details = error.details as { code?: unknown } | undefined;
+    return details?.code === VOLUME_CONTENT_CONFLICT_ERROR_CODE;
   }
-  const activeIds = new Set(candidateById.keys());
-  const blockedIds = new Set<string>();
-  let changed = true;
-  while (changed) {
-    changed = false;
-    const targetCount = new Map<number, number>();
-    for (const id of activeIds) {
-      const candidate = candidateById.get(id)!;
-      targetCount.set(candidate.targetOrder, (targetCount.get(candidate.targetOrder) ?? 0) + 1);
-    }
-    for (const id of [...activeIds]) {
-      const candidate = candidateById.get(id)!;
-      if (reservedOrders.has(candidate.targetOrder) || (targetCount.get(candidate.targetOrder) ?? 0) > 1) {
-        activeIds.delete(id);
-        blockedIds.add(id);
-        reservedOrders.set(candidate.currentOrder, id);
-        changed = true;
-      }
-    }
+  const details = (error as { details?: { code?: unknown } } | null | undefined)?.details;
+  return details?.code === VOLUME_CONTENT_CONFLICT_ERROR_CODE;
+}
+
+class OrderSwapRollbackError extends Error {
+  constructor(public readonly failedChapterId: string | null) {
+    super("Order swap group rolled back due to concurrent chapter modification.");
   }
-  return blockedIds;
 }
 
 export async function executeGuardedSnapshotRestore(params: {
@@ -787,7 +609,10 @@ export async function executeGuardedSnapshotRestore(params: {
   restoreVolumes?: (
     novelId: string,
     volumes: VolumePlan[],
-    options?: { expectedActiveVersionId?: string | null },
+    options?: {
+      expectedActiveVersionId?: string | null;
+      expectedVolumeContentDigest?: string | null;
+    },
   ) => Promise<unknown>;
   loadNovelById: (novelId: string) => Promise<Record<string, unknown> | null>;
 }): Promise<NovelSnapshotRestoreResult> {
@@ -872,57 +697,87 @@ export async function executeGuardedSnapshotRestore(params: {
   );
 
   const outcomes: WriteGuardItemOutcome[] = [];
-  const novelUpdateData: { outline?: string | null; structuredOutline?: string | null } = {};
 
-  if (payload.outline !== undefined) {
-    const changed = normalizeText(payload.outline) !== normalizeText(currentNovel.outline);
-    const backedUpOutline = backedUpSnapshot?.payload.outline;
+  // Apply outline and structuredOutline via independent conditional CAS updateMany so concurrent
+  // saves right before final write are never overwritten and the two fields never block each other.
+  const applyGuardedNovelField = async (
+    field: "outline" | "structuredOutline",
+    label: string,
+    nextVal: string | null,
+    currentVal: string | null,
+    backedUpVal: string | null | undefined,
+  ): Promise<void> => {
+    const changed = normalizeText(nextVal) !== normalizeText(currentVal);
     const outcome = evaluateWriteGuard({
       targetType: "volume_plan",
       targetId: novelId,
-      field: "outline",
-      label: "作品大纲",
-      ...(backedUpOutline !== undefined ? { expectedValue: backedUpOutline ?? "" } : {}),
-      currentValue: currentNovel.outline ?? "",
-      nextValue: payload.outline ?? "",
+      field,
+      label,
+      ...(backedUpVal !== undefined ? { expectedValue: backedUpVal ?? "" } : {}),
+      currentValue: currentVal ?? "",
+      nextValue: nextVal ?? "",
       conflictMode: "conflict",
       duplicateOrNoop: skipUnchanged && !changed,
-      duplicateOrNoopReason: "作品大纲无变化，已跳过覆盖。",
+      duplicateOrNoopReason: `${label}无变化，已跳过覆盖。`,
       canRegenerate: false,
     });
-    outcomes.push(outcome);
-    if (outcome.decision === "apply") {
-      novelUpdateData.outline = payload.outline;
+    if (outcome.decision !== "apply") {
+      outcomes.push(outcome);
+      return;
     }
+    const casRes = typeof prisma.novel?.updateMany === "function"
+      ? await prisma.novel.updateMany({
+        where: field === "outline"
+          ? { id: novelId, outline: currentVal }
+          : { id: novelId, structuredOutline: currentVal },
+        data: field === "outline" ? { outline: nextVal } : { structuredOutline: nextVal },
+      })
+      : await prisma.novel.update({
+        where: { id: novelId },
+        data: field === "outline" ? { outline: nextVal } : { structuredOutline: nextVal },
+      }).then(() => ({ count: 1 }));
+    if (casRes.count === 1) {
+      outcomes.push(outcome);
+      return;
+    }
+    const latestNovel = await prisma.novel.findUnique({
+      where: { id: novelId },
+      select: { outline: true, structuredOutline: true },
+    });
+    const liveVal = (field === "outline" ? latestNovel?.outline : latestNovel?.structuredOutline) ?? "";
+    const beforeVal = currentVal ?? "";
+    const forceMismatch = normalizeText(beforeVal) === normalizeText(liveVal);
+    outcomes.push(evaluateWriteGuard({
+      targetType: "volume_plan",
+      targetId: novelId,
+      field,
+      label,
+      expectedValue: forceMismatch ? `${beforeVal} [before_cas]` : beforeVal,
+      currentValue: forceMismatch ? `${liveVal} [concurrent_update]` : liveVal,
+      nextValue: nextVal ?? "",
+      conflictMode: "conflict",
+      canRegenerate: false,
+    }));
+  };
+
+  if (payload.outline !== undefined) {
+    await applyGuardedNovelField(
+      "outline",
+      "作品大纲",
+      payload.outline,
+      currentNovel.outline,
+      backedUpSnapshot?.payload.outline,
+    );
   }
 
   if (payload.structuredOutline !== undefined) {
-    const changed = normalizeText(payload.structuredOutline) !== normalizeText(currentNovel.structuredOutline);
-    const backedUpStructuredOutline = backedUpSnapshot?.payload.structuredOutline;
-    const outcome = evaluateWriteGuard({
-      targetType: "volume_plan",
-      targetId: novelId,
-      field: "structuredOutline",
-      label: "结构化大纲",
-      ...(backedUpStructuredOutline !== undefined ? { expectedValue: backedUpStructuredOutline ?? "" } : {}),
-      currentValue: currentNovel.structuredOutline ?? "",
-      nextValue: payload.structuredOutline ?? "",
-      conflictMode: "conflict",
-      duplicateOrNoop: skipUnchanged && !changed,
-      duplicateOrNoopReason: "结构化大纲无变化，已跳过覆盖。",
-      canRegenerate: false,
-    });
-    outcomes.push(outcome);
-    if (outcome.decision === "apply") {
-      novelUpdateData.structuredOutline = payload.structuredOutline;
-    }
-  }
-
-  if (Object.keys(novelUpdateData).length > 0) {
-    await prisma.novel.update({
-      where: { id: novelId },
-      data: novelUpdateData,
-    });
+    await applyGuardedNovelField(
+      "structuredOutline",
+      "结构化大纲",
+      payload.structuredOutline,
+      currentNovel.structuredOutline,
+      backedUpSnapshot?.payload.structuredOutline,
+    );
   }
 
   const currentChaptersById = new Map(currentNovel.chapters.map((chapter) => [chapter.id, chapter]));
@@ -1025,6 +880,98 @@ export async function executeGuardedSnapshotRestore(params: {
     plannedCandidates: orderCandidates,
   });
 
+  const buildCasFailureOutcome = async (
+    current: (typeof currentNovel.chapters)[number],
+    evaluation: ReturnType<typeof evaluateChapterRestoreDecision>,
+  ): Promise<WriteGuardItemOutcome> => {
+    const latestChapter = await prisma.chapter.findUnique({
+      where: { id: current.id },
+      select: { title: true, order: true, content: true, authorProvenance: true, humanEditedAt: true },
+    });
+    if (!latestChapter) {
+      return evaluateWriteGuard({
+        targetType: "chapter_prose",
+        targetId: current.id,
+        field: evaluation.outcome.field,
+        label: `第 ${current.order} 章《${current.title}》`,
+        targetMissing: true,
+        canRegenerate: false,
+      });
+    }
+    const latestLocked = Boolean(
+      preserveManualLocked
+      && resolveChapterAuthorProvenance(latestChapter) === "human_locked",
+    );
+    if (latestLocked) {
+      return evaluateWriteGuard({
+        targetType: "chapter_prose",
+        targetId: current.id,
+        field: evaluation.outcome.field,
+        label: `第 ${current.order} 章《${current.title}》`,
+        currentValue: latestChapter.content ?? "",
+        nextValue: evaluation.outcome.proposedValue,
+        manualLock: true,
+        manualLockReason: "恢复写入瞬间该章节已被作者锁定，已保留最新正文。",
+        canRegenerate: false,
+      });
+    }
+    const changedField = normalizeText(latestChapter.content) !== normalizeText(current.content)
+      ? "content"
+      : normalizeText(latestChapter.title) !== normalizeText(current.title)
+        ? "title"
+        : latestChapter.order !== current.order
+          ? "order"
+          : evaluation.outcome.field;
+    const beforeCasVal = changedField === "title"
+      ? current.title
+      : changedField === "order"
+        ? String(current.order)
+        : (current.content ?? "");
+    const latestVal = changedField === "title"
+      ? latestChapter.title
+      : changedField === "order"
+        ? String(latestChapter.order)
+        : (latestChapter.content ?? "");
+    const forceMismatch = normalizeText(beforeCasVal) === normalizeText(latestVal);
+    return evaluateWriteGuard({
+      targetType: "chapter_prose",
+      targetId: current.id,
+      field: changedField,
+      label: `第 ${current.order} 章《${current.title}》`,
+      expectedValue: forceMismatch ? `${beforeCasVal} [before_cas]` : beforeCasVal,
+      currentValue: forceMismatch ? `${latestVal} [concurrent_update]` : latestVal,
+      nextValue: evaluation.outcome.proposedValue,
+      conflictMode: "conflict",
+      normalizeWhitespace: false,
+      canRegenerate: false,
+    });
+  };
+
+  const runPostContentApplyHooks = async (chapterId: string, restoredContent: string): Promise<void> => {
+    await reverifyChapterVoiceSamples({
+      novelId,
+      chapterId,
+      chapterContent: restoredContent,
+    }).catch(() => null);
+    const refreshedChapter = await prisma.chapter.findUnique({
+      where: { id: chapterId },
+      select: { id: true, novelId: true, order: true, content: true, updatedAt: true },
+    });
+    if (refreshedChapter?.content?.trim()) {
+      await queueManualChapterSync(prisma, refreshedChapter).catch(() => null);
+    }
+  };
+
+  // Partition steps into atomic order-swap components vs independent non-order chapter updates.
+  const orderMovingSteps: Array<{
+    step: (typeof plannedChapterSteps)[number];
+    chapterId: string;
+    currentOrder: number;
+    targetOrder: number;
+    applyTitle: boolean;
+    applyContent: boolean;
+  }> = [];
+
   for (const step of plannedChapterSteps) {
     const { snapChapter, current, evaluation, postBackupConflictOutcome } = step;
     if (postBackupConflictOutcome) {
@@ -1060,6 +1007,18 @@ export async function executeGuardedSnapshotRestore(params: {
       continue;
     }
 
+    if (applyOrder) {
+      orderMovingSteps.push({
+        step,
+        chapterId: current.id,
+        currentOrder: current.order,
+        targetOrder: snapChapter.order!,
+        applyTitle,
+        applyContent,
+      });
+      continue;
+    }
+
     const updateResult = await prisma.chapter.updateMany({
       where: {
         id: current.id,
@@ -1072,91 +1031,85 @@ export async function executeGuardedSnapshotRestore(params: {
       },
       data: {
         ...(applyTitle ? { title: snapChapter.title! } : {}),
-        ...(applyOrder ? { order: snapChapter.order! } : {}),
         ...(applyContent ? { content: snapChapter.content! } : {}),
       },
     });
 
     if (updateResult.count !== 1) {
-      const latestChapter = await prisma.chapter.findUnique({
-        where: { id: current.id },
-        select: { title: true, order: true, content: true, authorProvenance: true, humanEditedAt: true },
-      });
-      if (!latestChapter) {
-        outcomes.push(evaluateWriteGuard({
-          targetType: "chapter_prose",
-          targetId: current.id,
-          field: evaluation.outcome.field,
-          label: `第 ${current.order} 章《${current.title}》`,
-          targetMissing: true,
-          canRegenerate: false,
-        }));
-        continue;
-      }
-      const latestLocked = Boolean(
-        preserveManualLocked
-        && resolveChapterAuthorProvenance(latestChapter) === "human_locked",
-      );
-      if (latestLocked) {
-        outcomes.push(evaluateWriteGuard({
-          targetType: "chapter_prose",
-          targetId: current.id,
-          field: evaluation.outcome.field,
-          label: `第 ${current.order} 章《${current.title}》`,
-          currentValue: latestChapter.content ?? "",
-          nextValue: evaluation.outcome.proposedValue,
-          manualLock: true,
-          manualLockReason: "恢复写入瞬间该章节已被作者锁定，已保留最新正文。",
-          canRegenerate: false,
-        }));
-        continue;
-      }
-      const changedField = normalizeText(latestChapter.content) !== normalizeText(current.content)
-        ? "content"
-        : normalizeText(latestChapter.title) !== normalizeText(current.title)
-          ? "title"
-          : latestChapter.order !== current.order
-            ? "order"
-            : evaluation.outcome.field;
-      const beforeCasVal = changedField === "title"
-        ? current.title
-        : changedField === "order"
-          ? String(current.order)
-          : (current.content ?? "");
-      const latestVal = changedField === "title"
-        ? latestChapter.title
-        : changedField === "order"
-          ? String(latestChapter.order)
-          : (latestChapter.content ?? "");
-      const forceMismatch = normalizeText(beforeCasVal) === normalizeText(latestVal);
-      outcomes.push(evaluateWriteGuard({
-        targetType: "chapter_prose",
-        targetId: current.id,
-        field: changedField,
-        label: `第 ${current.order} 章《${current.title}》`,
-        expectedValue: forceMismatch ? `${beforeCasVal} [before_cas]` : beforeCasVal,
-        currentValue: forceMismatch ? `${latestVal} [concurrent_update]` : latestVal,
-        nextValue: evaluation.outcome.proposedValue,
-        conflictMode: "conflict",
-        normalizeWhitespace: false,
-        canRegenerate: false,
-      }));
+      outcomes.push(await buildCasFailureOutcome(current, evaluation));
       continue;
     }
 
     outcomes.push(evaluation.outcome);
     if (applyContent) {
-      await reverifyChapterVoiceSamples({
-        novelId,
-        chapterId: current.id,
-        chapterContent: snapChapter.content ?? "",
-      }).catch(() => null);
-      const refreshedChapter = await prisma.chapter.findUnique({
-        where: { id: current.id },
-        select: { id: true, novelId: true, order: true, content: true, updatedAt: true },
+      await runPostContentApplyHooks(current.id, snapChapter.content ?? "");
+    }
+  }
+
+  // Execute each connected order-swap/shift component inside a single atomic transaction
+  // with full-novel order uniqueness verification so a partial CAS failure rolls back the whole group.
+  const orderComponents = groupOrderSwapComponents(orderMovingSteps);
+  for (const component of orderComponents) {
+    try {
+      await prisma.$transaction(async (tx) => {
+        for (const item of component) {
+          const { current, snapChapter } = item.step;
+          const res = await tx.chapter.updateMany({
+            where: {
+              id: current.id,
+              novelId,
+              updatedAt: current.updatedAt,
+              title: current.title,
+              order: current.order,
+              content: current.content,
+              ...(preserveManualLocked ? { NOT: { authorProvenance: "human_locked" } } : {}),
+            },
+            data: {
+              ...(item.applyTitle ? { title: snapChapter.title! } : {}),
+              order: item.targetOrder,
+              ...(item.applyContent ? { content: snapChapter.content! } : {}),
+            },
+          });
+          if (res.count !== 1) {
+            throw new OrderSwapRollbackError(current.id);
+          }
+        }
+        const liveOrders = (await tx.chapter.findMany({
+          where: { novelId },
+          select: { order: true },
+        })).map((row) => row.order);
+        if (new Set(liveOrders).size !== liveOrders.length) {
+          throw new OrderSwapRollbackError(null);
+        }
       });
-      if (refreshedChapter?.content?.trim()) {
-        await queueManualChapterSync(prisma, refreshedChapter).catch(() => null);
+
+      for (const item of component) {
+        outcomes.push(item.step.evaluation.outcome);
+        if (item.applyContent) {
+          await runPostContentApplyHooks(item.chapterId, item.step.snapChapter.content ?? "");
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof OrderSwapRollbackError)) {
+        throw error;
+      }
+      for (const item of component) {
+        if (error.failedChapterId === item.chapterId) {
+          outcomes.push(await buildCasFailureOutcome(item.step.current, item.step.evaluation));
+        } else {
+          outcomes.push(evaluateWriteGuard({
+            targetType: "chapter_prose",
+            targetId: item.chapterId,
+            field: "order",
+            label: `第 ${item.currentOrder} 章《${item.step.current.title}》`,
+            expectedValue: String(item.targetOrder),
+            currentValue: String(item.currentOrder),
+            nextValue: String(item.targetOrder),
+            conflictMode: "conflict",
+            normalizeWhitespace: false,
+            canRegenerate: false,
+          }));
+        }
       }
     }
   }
@@ -1169,6 +1122,9 @@ export async function executeGuardedSnapshotRestore(params: {
       0,
     );
     const expectedActiveVersionId = backedUpSnapshot?.meta.activeVolumeVersionId ?? currentActiveVersion?.id ?? null;
+    const expectedVolumeContentDigest = Array.isArray(backedUpSnapshot?.payload.volumes)
+      ? computeVolumePlanContentDigest(backedUpSnapshot!.payload.volumes)
+      : null;
     const volumeDecision = evaluateVolumePlanRestoreDecision({
       novelId,
       hasSnapshotVolumePlan: true,
@@ -1198,7 +1154,10 @@ export async function executeGuardedSnapshotRestore(params: {
       }));
     } else {
       try {
-        await restoreVolumes(novelId, payload.volumes!, { expectedActiveVersionId });
+        await restoreVolumes(novelId, payload.volumes!, {
+          expectedActiveVersionId,
+          expectedVolumeContentDigest,
+        });
         restoredVolumePlan = true;
         outcomes.push(volumeDecision);
       } catch (error) {
@@ -1211,6 +1170,19 @@ export async function executeGuardedSnapshotRestore(params: {
             label: "分卷规划",
             sourceVersion: expectedActiveVersionId,
             currentVersion: details?.actualActiveVersionId ?? "switched",
+            canRegenerate: false,
+          }));
+        } else if (isVolumeContentConflictError(error)) {
+          const details = (error as { details?: { actualVolumeContentDigest?: string | null; activeVersionId?: string | null } }).details;
+          outcomes.push(evaluateWriteGuard({
+            targetType: "volume_plan",
+            targetId: details?.activeVersionId ?? currentActiveVersion?.id ?? novelId,
+            field: "volumes",
+            label: "分卷规划",
+            expectedValue: expectedVolumeContentDigest ?? "backup_volumes",
+            currentValue: details?.actualVolumeContentDigest ?? "live_volumes_modified",
+            nextValue: computeVolumePlanContentDigest(payload.volumes),
+            conflictMode: "conflict",
             canRegenerate: false,
           }));
         } else if (isOutlineProtectionError(error)) {

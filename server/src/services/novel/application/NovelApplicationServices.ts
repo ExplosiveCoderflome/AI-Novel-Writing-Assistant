@@ -253,6 +253,9 @@ export class DefaultNovelApplicationServices {
           ...(restoreOpts && "expectedActiveVersionId" in restoreOpts
             ? { expectedActiveVersionId: restoreOpts.expectedActiveVersionId }
             : {}),
+          ...(restoreOpts && "expectedVolumeContentDigest" in restoreOpts
+            ? { expectedVolumeContentDigest: restoreOpts.expectedVolumeContentDigest }
+            : {}),
         }),
       loadNovelById: async (targetNovelId) =>
         (await this.getNovelById(targetNovelId)) as Record<string, unknown> | null,

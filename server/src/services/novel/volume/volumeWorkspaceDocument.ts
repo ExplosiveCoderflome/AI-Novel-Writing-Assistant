@@ -31,6 +31,7 @@ export function extractVolumeWorkspaceUpdateInput(input: unknown): {
   workspaceInput: unknown;
   syncToChapterExecution: boolean;
   expectedActiveVersionId?: string | null;
+  expectedVolumeContentDigest?: string | null;
 } {
   if (!isRecord(input)) {
     return {
@@ -38,12 +39,15 @@ export function extractVolumeWorkspaceUpdateInput(input: unknown): {
       syncToChapterExecution: false,
     };
   }
-  const { syncToChapterExecution, expectedActiveVersionId, ...workspaceInput } = input;
+  const { syncToChapterExecution, expectedActiveVersionId, expectedVolumeContentDigest, ...workspaceInput } = input;
   return {
     workspaceInput,
     syncToChapterExecution: syncToChapterExecution === true,
     ...("expectedActiveVersionId" in input
       ? { expectedActiveVersionId: typeof expectedActiveVersionId === "string" ? expectedActiveVersionId : null }
+      : {}),
+    ...("expectedVolumeContentDigest" in input
+      ? { expectedVolumeContentDigest: typeof expectedVolumeContentDigest === "string" ? expectedVolumeContentDigest : null }
       : {}),
   };
 }

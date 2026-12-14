@@ -31,6 +31,7 @@ import {
 } from "./volumeWorkspacePersistence";
 import { mergeSavedRouteRows } from "./routeWindow";
 import { assertExpectedActiveVolumeVersion } from "./volumeRegenerationGuard";
+import { resolveChapterAuthorProvenance } from "../chapterEditor/domain/chapterProvenance";
 
 export interface VolumeChapterSyncServiceDeps {
   ensureVolumeWorkspace: (novelId: string) => Promise<VolumePlanDocument>;
@@ -51,6 +52,12 @@ export interface VolumeChapterSyncOptions {
   reviewedPlanVersionId?: string;
   expectedActiveVersionId?: string | null;
   preserveConcurrentVolumeEdits?: boolean;
+  /**
+   * When provided (e.g. post-generation sync), ONLY updates the exact Chapter columns
+   * corresponding to fields actually applied by the write guard for each chapter plan ID,
+   * leaving untouched chapters and fields (including concurrently renamed or human_locked titles) intact.
+   */
+  scopedChapterFieldsByPlanId?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 export class VolumeChapterSyncService {
@@ -93,6 +100,8 @@ export class VolumeChapterSyncService {
         content: true,
         generationState: true,
         chapterStatus: true,
+        authorProvenance: true,
+        humanEditedAt: true,
         expectation: true,
         targetWordCount: true,
         conflictLevel: true,
@@ -102,6 +111,7 @@ export class VolumeChapterSyncService {
         sceneCards: true,
       },
     });
+    const existingChapterById = new Map(existingChapters.map((chapter) => [chapter.id, chapter]));
     const plan = buildVolumeSyncPlan(
       mergedDocument.volumes,
       existingChapters as ExistingChapterRecord[],
@@ -187,35 +197,98 @@ export class VolumeChapterSyncService {
         item.chapter.chapterId = created.id;
         linkUpdates.push({ volumeChapterId: item.chapter.id, chapterId: created.id });
       }
+      const updatedChapterIds: string[] = [];
       for (const item of plan.updates) {
         item.chapter.chapterId = item.chapterId;
+        const liveChapter = existingChapterById.get(item.chapterId);
+        const isManualLocked = Boolean(
+          liveChapter && resolveChapterAuthorProvenance(liveChapter) === "human_locked",
+        );
+        const scopedFields = options.scopedChapterFieldsByPlanId;
+        if (scopedFields) {
+          const allowed = scopedFields.get(item.chapter.id);
+          if (!allowed || allowed.size === 0) {
+            // Chapter was not modified by this generation; never overwrite its execution row.
+            continue;
+          }
+          const allowAll = allowed.has("chapter");
+          const scopedData: Prisma.ChapterUpdateManyMutationInput = {};
+          if ((allowAll || allowed.has("title")) && !isManualLocked) {
+            scopedData.title = item.chapter.title;
+          }
+          if (allowAll || allowed.has("summary")) {
+            scopedData.expectation = item.chapter.summary;
+          }
+          if (allowAll || allowed.has("targetWordCount")) {
+            scopedData.targetWordCount = item.chapter.targetWordCount ?? null;
+          }
+          if (allowAll || allowed.has("conflictLevel")) {
+            scopedData.conflictLevel = item.chapter.conflictLevel ?? null;
+          }
+          if (allowAll || allowed.has("revealLevel")) {
+            scopedData.revealLevel = item.chapter.revealLevel ?? null;
+          }
+          if (allowAll || allowed.has("mustAvoid")) {
+            scopedData.mustAvoid = item.chapter.mustAvoid ?? null;
+          }
+          if (!skippedPageContracts.has(item.chapter.id)) {
+            if (allowAll || allowed.has("taskSheet")) {
+              scopedData.taskSheet = item.chapter.taskSheet?.trim() || null;
+            }
+            if (allowAll || allowed.has("sceneCards")) {
+              scopedData.sceneCards = item.chapter.sceneCards ?? null;
+            }
+          }
+          if (Object.keys(scopedData).length === 0) {
+            continue;
+          }
+          const writesTitle = "title" in scopedData;
+          const res = await tx.chapter.updateMany({
+            where: {
+              id: item.chapterId,
+              novelId,
+              ...(writesTitle ? { NOT: { authorProvenance: "human_locked" } } : {}),
+            },
+            data: scopedData,
+          });
+          if (res.count > 0) {
+            updatedChapterIds.push(item.chapterId);
+          }
+          continue;
+        }
+
+        const updateData: Prisma.ChapterUpdateManyMutationInput = {
+          ...(!isManualLocked ? { title: item.chapter.title, order: item.chapter.chapterOrder } : {}),
+          expectation: item.chapter.summary,
+          targetWordCount: item.chapter.targetWordCount ?? null,
+          conflictLevel: item.chapter.conflictLevel ?? null,
+          revealLevel: item.chapter.revealLevel ?? null,
+          mustAvoid: item.chapter.mustAvoid ?? null,
+          ...(!skippedPageContracts.has(item.chapter.id) ? {
+            taskSheet: item.chapter.taskSheet?.trim() || null,
+            sceneCards: item.chapter.sceneCards ?? null,
+          } : {}),
+          ...(!item.preserveWorkflowState && !isManualLocked
+            ? {
+              generationState: "planned",
+              chapterStatus: "unplanned",
+            }
+            : {}),
+          ...(item.clearContent && !isManualLocked ? { content: "" } : {}),
+        };
         await tx.chapter.updateMany({
-          where: { id: item.chapterId, novelId },
-          data: {
-            title: item.chapter.title,
-            order: item.chapter.chapterOrder,
-            expectation: item.chapter.summary,
-            targetWordCount: item.chapter.targetWordCount ?? null,
-            conflictLevel: item.chapter.conflictLevel ?? null,
-            revealLevel: item.chapter.revealLevel ?? null,
-            mustAvoid: item.chapter.mustAvoid ?? null,
-            ...(!skippedPageContracts.has(item.chapter.id) ? {
-              taskSheet: item.chapter.taskSheet?.trim() || null,
-              sceneCards: item.chapter.sceneCards ?? null,
-            } : {}),
-            ...(!item.preserveWorkflowState
-              ? {
-                generationState: "planned",
-                chapterStatus: "unplanned",
-              }
-              : {}),
-            ...(item.clearContent ? { content: "" } : {}),
+          where: {
+            id: item.chapterId,
+            novelId,
+            ...(isManualLocked ? {} : { NOT: { authorProvenance: "human_locked" } }),
           },
+          data: updateData,
         });
+        updatedChapterIds.push(item.chapterId);
       }
-      if (plan.updates.length > 0) {
+      if (updatedChapterIds.length > 0) {
         await tx.storyPlan.updateMany({
-          where: { novelId, level: "chapter", chapterId: { in: plan.updates.map((item) => item.chapterId) } },
+          where: { novelId, level: "chapter", chapterId: { in: updatedChapterIds } },
           data: { status: "stale" },
         });
       }
@@ -224,9 +297,31 @@ export class VolumeChapterSyncService {
           where: { id: item.chapterId, novelId },
         });
       }
+      // When syncing scoped generation output, mirror untouched chapters' live titles from Chapter rows
+      // so concurrently renamed or locked chapter titles remain visible in the workspace too.
+      let volumesWithLinks = this.applyChapterLinks(documentToPersist.volumes, linkUpdates);
+      if (options.scopedChapterFieldsByPlanId) {
+        const liveChaptersForTitles = await tx.chapter.findMany({
+          where: { novelId },
+          select: { id: true, title: true },
+        });
+        const liveTitleById = new Map(liveChaptersForTitles.map((row) => [row.id, row.title]));
+        volumesWithLinks = volumesWithLinks.map((volume) => ({
+          ...volume,
+          chapters: volume.chapters.map((chapter) => {
+            const allowed = options.scopedChapterFieldsByPlanId!.get(chapter.id);
+            const titleWasGenerated = Boolean(allowed && (allowed.has("chapter") || allowed.has("title")));
+            const liveTitle = chapter.chapterId ? liveTitleById.get(chapter.chapterId) : undefined;
+            if (!titleWasGenerated && liveTitle && liveTitle !== chapter.title) {
+              return { ...chapter, title: liveTitle };
+            }
+            return chapter;
+          }),
+        }));
+      }
       const linkedDocument = {
         ...documentToPersist,
-        volumes: this.applyChapterLinks(documentToPersist.volumes, linkUpdates),
+        volumes: volumesWithLinks,
         activeVersionId: versionId,
         source: "volume" as const,
       };

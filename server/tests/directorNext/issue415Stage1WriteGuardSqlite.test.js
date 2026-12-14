@@ -753,3 +753,181 @@ test("Stage 1 remediation round 2 (R3/R5): late author edit before sync is prese
     assert.deepEqual(picked, detail);
   }
 });
+
+test("Stage 1 remediation round 3 (T1/T2/T3/T4/T5): same-version volume digest CAS, outline field CAS, atomic swap rollback, numeric-only detail persistence, and scoped sync title protection", async (t) => {
+  const app = new DefaultNovelApplicationServices();
+  const store = new ManualChapterStore();
+  const volSvc = new NovelVolumeService();
+  volSvc.syncPayoffLedger = () => {};
+  const { registerNovelVolumeRoutes } = require("../../dist/modules/novel/planning/http/novelVolumeRoutes");
+  const gen = require("../../dist/services/novel/volume/volumeGenerationOrchestrator");
+  const { mergeChapterDetail } = require("../../dist/services/novel/volume/volumeGenerationHelpers");
+  const { createChapterBoundarySchema } = require("../../dist/services/novel/volume/chapterDetail/chapterDetailSchemas");
+
+  async function requestGeneration(svc, novelId, options) {
+    let handler;
+    const router = {
+      get() {},
+      put() {},
+      patch() {},
+      delete() {},
+      post(url, ...handlers) {
+        if (url === "/:id/volumes/generate") handler = handlers.at(-1);
+      },
+    };
+    registerNovelVolumeRoutes({ router, novelService: svc });
+    const req = { params: { id: novelId }, body: { slimResponse: true, ...options }, get: () => "application/json" };
+    let response;
+    await handler(req, { status() { return this; }, json(data) { response = data; } }, (err) => { throw err; });
+    assert.equal(response.success, true);
+    return response.data;
+  }
+
+  // T1: editing the SAME active volume version after backup must not be overwritten by restore
+  {
+    const { novel } = await seedBookWithVolumes("t1-same-version-vol");
+    const read = () => volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+    const origBackup = app.createNovelSnapshot.bind(app);
+    const versionId = (await read()).activeVersionId;
+    app.createNovelSnapshot = async (...args) => {
+      const created = await origBackup(...args);
+      const doc = await read();
+      doc.volumes[0].title = "AUTHOR AFTER BACKUP";
+      await volSvc.updateVolumes(novel.id, { volumes: doc.volumes, syncToChapterExecution: false });
+      return created;
+    };
+    let result;
+    try {
+      result = await app.restoreFromSnapshot(novel.id, snap.id);
+    } finally {
+      app.createNovelSnapshot = origBackup;
+    }
+    const after = await read();
+    assert.equal(after.activeVersionId, versionId);
+    assert.equal(result.restoredVolumePlan, false);
+    assert.equal(after.volumes[0].title, "AUTHOR AFTER BACKUP");
+  }
+
+  // T2: concurrent outline edit right at final CAS write must not be overwritten, while independent structuredOutline still applies
+  {
+    const novel = await prisma.novel.create({
+      data: { title: "独立大纲T2", outline: "HISTORICAL OUTLINE", structuredOutline: "HISTORICAL STRUCTURED" },
+    });
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+    await prisma.novel.update({
+      where: { id: novel.id },
+      data: { outline: "BEFORE BACKUP", structuredOutline: "BEFORE BACKUP STRUCTURED" },
+    });
+    const origUpdateMany = prisma.novel.updateMany;
+    let intercepted = false;
+    prisma.novel.updateMany = async function (params) {
+      if (params.where?.id === novel.id && params.data?.outline === "HISTORICAL OUTLINE" && !intercepted) {
+        intercepted = true;
+        await prisma.novel.update({ where: { id: novel.id }, data: { outline: "LATEST AUTHOR OUTLINE" } });
+      }
+      return origUpdateMany.call(prisma.novel, params);
+    };
+    try {
+      const res = await app.restoreFromSnapshot(novel.id, snap.id, { restoreVolumePlan: false });
+      const after = await prisma.novel.findUniqueOrThrow({ where: { id: novel.id } });
+      assert.equal(intercepted, true);
+      assert.equal(after.outline, "LATEST AUTHOR OUTLINE");
+      assert.equal(after.structuredOutline, "HISTORICAL STRUCTURED");
+      assert.equal(res.writeGuardSummary.items.find((i) => i.field === "outline")?.decision, "conflict");
+      assert.equal(res.writeGuardSummary.items.find((i) => i.field === "structuredOutline")?.decision, "apply");
+    } finally {
+      prisma.novel.updateMany = origUpdateMany;
+    }
+  }
+
+  // T3: concurrent edit on one chapter of a 2-chapter order swap rolls back the whole swap atomically (no [1, 1, 3])
+  {
+    const { novel, chapters } = await seedBookWithVolumes("t3-atomic-swap");
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+    await store.updateChapter(novel.id, chapters[0].id, { order: 4 });
+    await store.updateChapter(novel.id, chapters[1].id, { order: 1 });
+    await store.updateChapter(novel.id, chapters[0].id, { order: 2 });
+    const origTx = prisma.$transaction.bind(prisma);
+    let injected = false;
+    prisma.$transaction = async (fn, ...rest) => origTx(async (tx) => {
+      const origTxUpdateMany = tx.chapter.updateMany.bind(tx.chapter);
+      tx.chapter.updateMany = async (params) => {
+        if (params.where?.id === chapters[1].id && params.data?.order === 2 && !injected) {
+          injected = true;
+          // Simulate concurrent modification changing B's title right before B's CAS check inside the swap group.
+          await tx.chapter.update({ where: { id: chapters[1].id }, data: { title: "CONCURRENT B TITLE" } });
+        }
+        return origTxUpdateMany(params);
+      };
+      return fn(tx);
+    }, ...rest);
+    try {
+      const res = await app.restoreFromSnapshot(novel.id, snap.id, { restoreVolumePlan: false });
+      const rows = await prisma.chapter.findMany({ where: { novelId: novel.id }, orderBy: { order: "asc" } });
+      assert.equal(injected, true);
+      assert.deepEqual(rows.map((r) => r.order), [1, 2, 3], "Atomic rollback must keep orders unique [1,2,3]");
+      assert.ok(res.writeGuardSummary.conflictCount >= 2, "Both chapters in rolled-back swap group must report conflict");
+    } finally {
+      prisma.$transaction = origTx;
+    }
+  }
+
+  // T4: boundary detail generation changing ONLY targetWordCount (2200 -> 3000) must persist cleanly
+  {
+    const { novel, volumeId } = await seedBookWithVolumes("t4-wordcount-only");
+    const read = () => volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    const schema = createChapterBoundarySchema();
+    let detail = schema.parse({
+      exclusiveEvent: "打开唯一的地窖",
+      endingState: "账目暴露",
+      nextChapterEntryState: "账册被转移",
+      mustAvoid: "不可伤人",
+      targetWordCount: 2200,
+      conflictLevel: 55,
+      revealLevel: 20,
+      payoffRefs: [],
+    });
+    const params = { targetVolumeId: volumeId, targetChapterId: (await read()).volumes[0].chapters[1].id, detailMode: "boundary" };
+    const pick = (doc) => Object.fromEntries(Object.keys(detail).map((k) => [k, doc.volumes[0].chapters[1][k]]));
+    t.mock.method(gen, "generateVolumePlanDocument", async ({ workspace }) => (
+      mergeChapterDetail({ document: workspace, ...params, generatedDetail: detail })
+    ));
+    await requestGeneration(volSvc, novel.id, { scope: "chapter_detail", ...params });
+    assert.deepEqual(pick(await read()), detail);
+    detail = schema.parse({ ...detail, targetWordCount: 3000 });
+    await requestGeneration(volSvc, novel.id, { scope: "chapter_detail", ...params });
+    assert.deepEqual(pick(await read()), detail);
+  }
+
+  // T5: regenerating only chapter 2's summary must NOT overwrite chapter 1's newly edited & locked (or unlocked) title
+  for (const lockFirst of [true, false]) {
+    const { novel, chapters, volumeId } = await seedBookWithVolumes(lockFirst ? "t5-locked-title" : "t5-unlocked-title");
+    if (!lockFirst) {
+      await prisma.chapter.update({ where: { id: chapters[0].id }, data: { content: "" } });
+    }
+    const read = () => volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    t.mock.method(gen, "generateVolumePlanDocument", async ({ workspace, options }) => {
+      const generated = structuredClone(workspace);
+      generated.volumes[0].chapters[1].summary = "only chapter 2 summary regenerated";
+      await options.onIntermediateDocument({ document: generated, scope: "chapter_list", isFinal: true });
+      await store.updateChapter(novel.id, chapters[0].id, { title: "AUTHOR TITLED THIS CHAPTER" });
+      if (lockFirst) {
+        await store.setChapterProvenance(novel.id, chapters[0].id, { locked: true });
+      }
+      return generated;
+    });
+    await requestGeneration(volSvc, novel.id, {
+      scope: "chapter_list",
+      generationMode: "full_volume",
+      targetVolumeId: volumeId,
+    });
+    const ch1 = await prisma.chapter.findUniqueOrThrow({ where: { id: chapters[0].id } });
+    const ch2 = await prisma.chapter.findUniqueOrThrow({ where: { id: chapters[1].id } });
+    const reopened = await volSvc.getVolumes(novel.id);
+    assert.equal(ch1.title, "AUTHOR TITLED THIS CHAPTER");
+    assert.equal(ch2.expectation, "only chapter 2 summary regenerated");
+    assert.equal(reopened.volumes[0].chapters[0].title, "AUTHOR TITLED THIS CHAPTER");
+    assert.equal(reopened.volumes[0].chapters[1].summary, "only chapter 2 summary regenerated");
+  }
+});
