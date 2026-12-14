@@ -341,6 +341,25 @@ test("chapterTitlePolishPrompt postValidate enforces Chinese quality, collision,
     ),
     /章节标题结构过于集中/,
   );
+
+  // Retained unpolished chapters (e.g. legacy user-edited long or concentrated titles) must not fail the whole batch.
+  const retainedOnlyResult = chapterTitlePolishPrompt.postValidate(
+    {
+      chapters: [
+        { chapterOrder: 1, needsPolish: false, title: "我自己保留的超长测试标题不会误伤整批润色结果" },
+        { chapterOrder: 2, needsPolish: true, title: "三更账本压枯苗" },
+      ],
+    },
+    {
+      ...baseInput,
+      chapters: [
+        { chapterOrder: 1, title: "我自己保留的超长测试标题不会误伤整批润色结果", summary: "保留旧章名。" },
+        { chapterOrder: 2, title: "暗流涌动", summary: "润色本章。" },
+      ],
+    },
+    { writingLanguage: "zh-CN" },
+  );
+  assert.equal(retainedOnlyResult.chapters[1].title, "三更账本压枯苗");
 });
 
 test("polishVolumeChapterTitles blocks in-batch collisions with retained or omitted chapters and reverts severe whole-volume regressions", async () => {
@@ -417,6 +436,25 @@ test("polishVolumeChapterTitles blocks in-batch collisions with retained or omit
     assert.deepEqual(capturedOrders, [3]);
     assert.deepEqual(preservedResult.updatedOrders, [3]);
     assert.equal(preservedResult.document.volumes[0].chapters.find(c => c.chapterOrder === 2).title, "灵田的危机");
+
+    // Case 4: Fullwidth vs halfwidth punctuation collisions ("," vs "，" / ":" vs "：") are treated identically to chapterTitleDiversity.
+    const punctDoc = buildSampleDocument();
+    punctDoc.volumes[0].chapters[2].title = "半夜，三声锄头响";
+    promptRunner.runStructuredPrompt = async () => ({
+      output: {
+        chapters: [
+          { chapterOrder: 2, needsPolish: true, title: "半夜,三声锄头响" },
+          { chapterOrder: 3, needsPolish: false, title: "半夜，三声锄头响" },
+        ],
+      },
+    });
+    const punctResult = await polishVolumeChapterTitles(punctDoc, punctDoc.volumes[0], {
+      writingLanguage: "zh-CN",
+      draftedChapterIds: new Set(["chap-drafted-1"]),
+      targetChapterOrders: [2, 3],
+    });
+    assert.equal(punctResult.polishedCount, 0);
+    assert.equal(punctResult.document.volumes[0].chapters.find(c => c.chapterOrder === 2).title, "灵田的危机");
   } finally {
     promptRunner.runStructuredPrompt = originalRun;
   }

@@ -1,8 +1,8 @@
-import type { VolumePlan, VolumePlanDocument } from "@ai-novel/shared/types/novel";
+import type { VolumePlan, VolumePlanDocument, WritingLanguage } from "@ai-novel/shared/types/novel";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
 import { resolveNovelWritingLanguage } from "../../../../prompting/execution/writingLanguage";
 import { chapterTitlePolishPrompt } from "../../../../prompting/prompts/novel/volume/chapterTitlePolish.prompt";
-import { assessChapterTitleDiversity } from "../chapterTitleDiversity";
+import { assessChapterTitleDiversity, normalizeChapterTitle } from "../chapterTitleDiversity";
 import type { VolumeGenerateOptions } from "../volumeModels";
 
 export interface PolishChapterTitlesNovelMeta {
@@ -26,24 +26,30 @@ export interface PolishVolumeChapterTitlesResult {
   updatedOrders: number[];
 }
 
-function normalizeDedupKey(title: string): string {
-  return title
-    .replace(/^["'“”‘’《》〈〉「」『』【】]+|["'“”‘’《》〈〉「」『』【】]+$/gu, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
+function normalizeDedupKey(title: string, writingLanguage?: WritingLanguage): string {
+  return normalizeChapterTitle(title, writingLanguage).toLowerCase();
 }
 
-function addTitleOwner(owners: Map<string, Set<string>>, title: string, owner: string): void {
-  const key = normalizeDedupKey(title);
+function addTitleOwner(
+  owners: Map<string, Set<string>>,
+  title: string,
+  owner: string,
+  writingLanguage?: WritingLanguage,
+): void {
+  const key = normalizeDedupKey(title, writingLanguage);
   if (!key) return;
   const set = owners.get(key) ?? new Set<string>();
   set.add(owner);
   owners.set(key, set);
 }
 
-function removeTitleOwner(owners: Map<string, Set<string>>, title: string, owner: string): void {
-  const key = normalizeDedupKey(title);
+function removeTitleOwner(
+  owners: Map<string, Set<string>>,
+  title: string,
+  owner: string,
+  writingLanguage?: WritingLanguage,
+): void {
+  const key = normalizeDedupKey(title, writingLanguage);
   if (!key) return;
   const set = owners.get(key);
   if (!set) return;
@@ -53,8 +59,13 @@ function removeTitleOwner(owners: Map<string, Set<string>>, title: string, owner
   }
 }
 
-function hasOtherTitleOwner(owners: Map<string, Set<string>>, title: string, owner: string): boolean {
-  const key = normalizeDedupKey(title);
+function hasOtherTitleOwner(
+  owners: Map<string, Set<string>>,
+  title: string,
+  owner: string,
+  writingLanguage?: WritingLanguage,
+): boolean {
+  const key = normalizeDedupKey(title, writingLanguage);
   if (!key) return false;
   const set = owners.get(key);
   if (!set || set.size === 0) return false;
@@ -154,13 +165,13 @@ export async function polishVolumeChapterTitles(
 
       const titleOwners = new Map<string, Set<string>>();
       for (const title of allReservedTitles) {
-        addTitleOwner(titleOwners, title, "reserved");
+        addTitleOwner(titleOwners, title, "reserved", writingLanguage);
       }
       const originalByOrder = new Map<number, string>();
       for (const chapter of batch) {
         const originalTitle = chapter.title.trim();
         originalByOrder.set(chapter.chapterOrder, originalTitle);
-        addTitleOwner(titleOwners, originalTitle, `order:${chapter.chapterOrder}`);
+        addTitleOwner(titleOwners, originalTitle, `order:${chapter.chapterOrder}`, writingLanguage);
       }
       const expectedOrders = new Set(batchOrderSet);
 
@@ -174,15 +185,15 @@ export async function polishVolumeChapterTitles(
         if (!item.needsPolish || !nextTitle || nextTitle === originalTitle) {
           continue;
         }
-        if (hasOtherTitleOwner(titleOwners, nextTitle, owner)) {
+        if (hasOtherTitleOwner(titleOwners, nextTitle, owner, writingLanguage)) {
           continue;
         }
         const singleTitleAssessment = assessChapterTitleDiversity([nextTitle], writingLanguage);
         if (singleTitleAssessment?.severity === "blocking") {
           continue;
         }
-        removeTitleOwner(titleOwners, originalTitle, owner);
-        addTitleOwner(titleOwners, nextTitle, owner);
+        removeTitleOwner(titleOwners, originalTitle, owner, writingLanguage);
+        addTitleOwner(titleOwners, nextTitle, owner, writingLanguage);
         replacements.set(item.chapterOrder, nextTitle);
         updatedOrders.push(item.chapterOrder);
       }

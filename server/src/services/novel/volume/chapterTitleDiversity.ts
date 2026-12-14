@@ -22,7 +22,7 @@ const CHAPTER_TITLE_ENGLISH_SYNOPSIS_CONJUNCTION =
   /\b(?:because|therefore|so that|and then|meanwhile|however)\b/i;
 const CHAPTER_TITLE_HAN_PATTERN = /\p{Script=Han}/u;
 
-function normalizeChapterTitle(title: string, writingLanguage?: WritingLanguage): string {
+export function normalizeChapterTitle(title: string, writingLanguage?: WritingLanguage): string {
   const cleaned = title
     .replace(/^["'“”‘’《》〈〉「」『』【】]+|["'“”‘’《》〈〉「」『』【】]+$/gu, "")
     .replace(/\s+/g, " ")

@@ -105,22 +105,28 @@ export const chapterTitlePolishPrompt: PromptAsset<
   outputSchema: chapterTitlePolishOutputSchema,
   postValidate: (output, input, context) => {
     const writingLanguage = context?.writingLanguage;
-    const polishedTitles = output.chapters
-      .filter((chapter) => chapter.needsPolish)
+    const polishedChapters = output.chapters.filter((chapter) => chapter.needsPolish);
+    if (polishedChapters.length === 0) {
+      return output;
+    }
+    const polishedOrders = new Set(polishedChapters.map((chapter) => chapter.chapterOrder));
+    const polishedTitles = polishedChapters.map((chapter) => chapter.title);
+    const retainedTitles = input.chapters
+      .filter((chapter) => !polishedOrders.has(chapter.chapterOrder))
       .map((chapter) => chapter.title);
     const collisionIssue = getChapterTitleCollisionIssue(
-      input.reservedTitles,
+      [...input.reservedTitles, ...retainedTitles],
       polishedTitles,
       writingLanguage,
     );
     if (collisionIssue) {
       throw new Error(collisionIssue);
     }
-    const assessment = assessChapterTitleDiversity(
-      output.chapters.map((chapter) => chapter.title),
-      writingLanguage,
-    );
-    if (assessment && (assessment.severity === "blocking" || assessment.severity === "severe")) {
+    const assessment = assessChapterTitleDiversity(polishedTitles, writingLanguage);
+    if (
+      assessment
+      && (assessment.severity === "blocking" || (assessment.severity === "severe" && polishedTitles.length >= 4))
+    ) {
       throw new Error(assessment.issue);
     }
     return output;
