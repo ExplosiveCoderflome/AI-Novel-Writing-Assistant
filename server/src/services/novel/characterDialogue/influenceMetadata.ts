@@ -245,6 +245,27 @@ export function upsertChapterInfluenceResolutionPayload(
   });
 }
 
+export function filterQuotesPresentInProse(
+  quotes: readonly string[],
+  chapterContent: string | null | undefined,
+  maxItems = 3,
+): string[] {
+  const normalizedProse = String(chapterContent ?? "").replace(/\s+/g, "");
+  if (!normalizedProse) return [];
+  const seen = new Set<string>();
+  const verified: string[] = [];
+  for (const raw of quotes) {
+    const trimmed = String(raw ?? "").trim();
+    const compactQuote = trimmed.replace(/\s+/g, "");
+    if (!trimmed || !compactQuote || seen.has(trimmed)) continue;
+    if (!normalizedProse.includes(compactQuote)) continue;
+    seen.add(trimmed);
+    verified.push(trimmed);
+    if (verified.length >= maxItems) break;
+  }
+  return verified;
+}
+
 export function findChapterResolutionInPayload(
   decoded: StoredInfluenceResolutionPayload,
   chapterId: string,

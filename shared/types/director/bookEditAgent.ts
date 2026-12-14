@@ -493,6 +493,7 @@ export const queuedBookEditBatchSchema = z.object({
   operations: z.array(bookEditOperationSchema).min(1),
   status: z.enum(["queued", "applied", "failed", "cancelled"]),
   allowMissingDependencies: z.boolean().optional(),
+  acknowledgedMissingDependencies: z.record(opId, z.array(opId).max(10)).optional(),
   createdAt: z.string().trim().min(1),
   appliedAt: z.string().trim().min(1).nullable().optional(),
   error: z.string().trim().max(600).nullable().optional(),

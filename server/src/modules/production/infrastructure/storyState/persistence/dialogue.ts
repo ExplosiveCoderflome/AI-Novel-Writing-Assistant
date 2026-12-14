@@ -1,6 +1,9 @@
-import { upsertChapterInfluenceResolutionPayload } from "../../../../../services/novel/characterDialogue/influenceMetadata";
+import {
+  filterQuotesPresentInProse,
+  upsertChapterInfluenceResolutionPayload,
+} from "../../../../../services/novel/characterDialogue/influenceMetadata";
 import { buildChapterArtifactContentHash } from "../../../../../services/novel/runtime/artifactSync/ChapterArtifactContentVersion";
-import { compact, type ConsumerWriter } from "./types";
+import type { ConsumerWriter } from "./types";
 
 export const writeDialogue: ConsumerWriter = async ({ tx, context, output }) => {
   const { novelId, chapterId, order } = context.run.progress.unit;
@@ -32,7 +35,9 @@ export const writeDialogue: ConsumerWriter = async ({ tx, context, output }) => 
       }
       continue;
     }
-    if (update.status !== "applied" || !update.evidence.some(evidence => compact(context.content).includes(compact(evidence)))) continue;
+    if (update.status !== "applied") continue;
+    const verifiedQuotes = filterQuotesPresentInProse(update.evidence, context.content, 3);
+    if (verifiedQuotes.length === 0) continue;
     const current = await tx.characterDialogueInfluence.findFirst({
       where: { id: update.influenceId, novelId, status: "active", targetStartChapterOrder: { lte: order }, targetEndChapterOrder: { gte: order } },
       select: { id: true, resolutionEvidenceJson: true },
@@ -49,7 +54,7 @@ export const writeDialogue: ConsumerWriter = async ({ tx, context, output }) => 
           chapterOrder: order,
           contentHash,
           status: "applied",
-          quotes: [...new Set(update.evidence)].slice(0, 3),
+          quotes: verifiedQuotes,
         }),
       },
     });

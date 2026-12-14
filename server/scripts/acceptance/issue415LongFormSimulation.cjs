@@ -721,12 +721,15 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
     tightBudget: {
       budgetTokens: 320,
       usedTokens: Number(tightCompressionLog.usedTokens ?? 0),
+      overBudgetTokens: Math.max(0, Number(tightCompressionLog.usedTokens ?? 0) - 320),
+      requiredBlocksAllowedOverBudget: Number(tightCompressionLog.usedTokens ?? 0) > 320,
       droppedCount: tightDroppedIds.length,
       summarizedCount: tightSummarizedIds.length,
       droppedIds: tightDroppedIds,
       summarizedIds: tightSummarizedIds,
       requiredBlockIds,
       droppedRequiredBlockIds,
+      note: "必选核心约束块按预算策略允许超额保留；硬上限强制压缩未在本门禁单独验证。",
     },
   };
   const hasHardConstraint = (ctxPkg.bookContract?.hardConstraints ?? []).some((line) => line.includes(`硬约束-${chapterCount}章`));
@@ -1255,6 +1258,11 @@ async function runLongFormSimulation(options = {}) {
         id: "real_model_2000_chapter_sampling",
         status: "not_run",
         note: "真实模型 2000 章长篇采样与创作质量评估属于独立里程碑，未在本确定性仿真门禁中执行。",
+      },
+      {
+        id: "tight_budget_hard_cap_compression",
+        status: "not_run",
+        note: "320 tokens 紧预算验证了必选核心约束块保留与非必选块裁剪/摘要，但按现有策略必选块允许超额；强硬上限压缩属于独立策略边界，未在本门禁验证。",
       },
       {
         id: "manual_ui_multi_font_size_acceptance",

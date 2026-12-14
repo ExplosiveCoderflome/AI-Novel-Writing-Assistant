@@ -807,3 +807,68 @@ test("Stage 2 remediation round 3 (T6): second queued batch cannot bypass a fail
   assert.equal(liveDirectives.length, 0, "Dependent directive must NOT go live after prerequisite batch failed");
   assert.equal(drained.failedBatchIds.length, 2);
 });
+
+test("Stage 2 remediation round 4 (U5): acknowledging one missing dependency does not bypass a different dependency that fails later on dequeue", async () => {
+  const { drainQueuedBookEdits } = require("../../dist/app/director/bookEditAgent/applyPlan");
+  const { readBookSteeringDirectives } = require("../../dist/services/novel/steering/bookSteeringDirectives");
+
+  const tag = "u5-scoped-dep-ack";
+  const b = await seedNarrativeBook({
+    tag,
+    stageScopeMode: "expanding",
+    bookBounds: "从青云坊市到州域",
+    openingScope: "青云坊市",
+    endingFlavor: "长生",
+  });
+  const snap = await loadBookEditSnapshot(b.novel.id, prisma);
+  const plan = resolveRawOutputToBookEditPlan({
+    replyText: "同时修改目标、章纲与后续要求",
+    planSummary: "开铺与后续要求",
+    operations: [
+      { clientOpKey: "goalA", targetType: "character", characterId: b.character.id, field: "currentGoal", after: "决定在坊市开铺", reason: "作者要求" },
+      { clientOpKey: "planB", targetType: "chapter_plan", planId: b.plan2Id, field: "summary", after: "程秩盘下铺位。", reason: "承接开铺" },
+      { targetType: "steering_directive", action: "add", scope: "all_future", title: "开铺后续C", content: "每章写经营进度。", reason: "依赖 A 与 B", dependsOn: ["goalA", "planB"] },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [],
+  }, snap, tag);
+  assert.deepEqual(plan.operations[2].dependsOn, ["op_1", "op_2"]);
+
+  const scopeKey = JSON.stringify(["director-book-edit", b.novel.id]);
+  const turn = await prisma.agentConversationTurn.create({
+    data: {
+      id: `turn-${tag}`,
+      scopeKey,
+      contextVersion: "v1",
+      requestText: "开铺并写后续要求",
+      replyText: "影响预览",
+      status: "completed",
+      resultPayloadJson: JSON.stringify(plan),
+    },
+  });
+  await prisma.generationJob.create({
+    data: { id: `busy-${tag}`, novelId: b.novel.id, startOrder: 1, endOrder: 2, status: "running", payload: "{}" },
+  });
+
+  // 1) Queue A (op_1)
+  await executeBookEditOperations({ novelId: b.novel.id, turnId: turn.id, scopeKey, operationIds: ["op_1"], mode: "queue_if_busy" });
+  // 2) Submit [op_1, op_3] with allowMissingDependencies=true -> author ONLY acknowledged skipping unselected B (op_2), NOT A (op_1)!
+  const secondQueue = await executeBookEditOperations({
+    novelId: b.novel.id,
+    turnId: turn.id,
+    scopeKey,
+    operationIds: ["op_1", "op_3"],
+    mode: "queue_if_busy",
+    allowMissingDependencies: true,
+  });
+  assert.deepEqual(secondQueue.queuedBatch?.acknowledgedMissingDependencies, { op_3: ["op_2"] });
+
+  // 3) Finish running job, mutate A concurrently so Batch 1 fails -> Batch 2 (C) MUST be blocked because A (op_1) was NOT acknowledged!
+  await prisma.generationJob.update({ where: { id: `busy-${tag}` }, data: { status: "succeeded" } });
+  await prisma.character.update({ where: { id: b.character.id }, data: { currentGoal: "作者改回留在宗门" } });
+
+  const drained = await drainQueuedBookEdits(b.novel.id);
+  const liveDirectives = await readBookSteeringDirectives(b.novel.id, prisma);
+  assert.equal(liveDirectives.length, 0, "C must NOT go live when unacknowledged dependency A failed");
+  assert.equal(drained.failedBatchIds.length, 2);
+});

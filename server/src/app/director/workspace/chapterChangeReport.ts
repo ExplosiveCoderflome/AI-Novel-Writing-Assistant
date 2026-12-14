@@ -15,6 +15,7 @@ import { MANUAL_CHAPTER_SYNC_TYPE } from "../../../services/novel/chapterEditor/
 import {
   decodeInfluenceEvidencePayload,
   decodeInfluenceResolutionPayload,
+  filterQuotesPresentInProse,
   findChapterResolutionInPayload,
 } from "../../../services/novel/characterDialogue/influenceMetadata";
 import { buildChapterArtifactContentHash } from "../../../services/novel/runtime/artifactSync/contracts";
@@ -197,12 +198,6 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
 
   const staleEvidence = manualEditedAfterSync || hasStaleVersionMismatch;
 
-  const normalizedChapterContent = (input.chapter.content ?? "").replace(/\s+/g, "");
-  const filterQuotesStillInChapter = (quotes: readonly string[]): string[] => quotes.filter((quote) => {
-    const normalizedQuote = quote.replace(/\s+/g, "");
-    return Boolean(normalizedQuote) && normalizedChapterContent.includes(normalizedQuote);
-  });
-
   const dialogueInfluences: ChapterChangeDialogueInfluence[] = input.dialogueInfluences.map((item) => {
     const decodedEvidence = decodeInfluenceEvidencePayload(item.evidenceJson);
     const decodedResolution = decodeInfluenceResolutionPayload(item.resolutionEvidenceJson);
@@ -219,11 +214,9 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     const rawChapterQuotes = chapterResolution
       ? (resolutionHashMismatch ? [] : chapterResolution.quotes)
       : (item.resolvedChapterId === input.chapter.id ? decodedResolution.quotes : []);
-    // When a resolution lacks a verified contentHash (e.g. legacy bare-array payloads), confirm
-    // each quote still exists verbatim in the current chapter prose before claiming it is applied.
-    const chapterQuotes = chapterResolution?.contentHash
-      ? rawChapterQuotes
-      : filterQuotesStillInChapter(rawChapterQuotes);
+    // Always verify every quote individually against the current chapter prose so fabricated or
+    // partially mismatched quotes are never surfaced as applied evidence.
+    const chapterQuotes = filterQuotesPresentInProse(rawChapterQuotes, input.chapter.content, 3);
     const evidenceQuotes = staleEvidence ? [] : chapterQuotes;
     const appliedInThisChapter = chapterResolution
       ? (chapterResolution.status === "applied" && !resolutionHashMismatch && evidenceQuotes.length > 0)

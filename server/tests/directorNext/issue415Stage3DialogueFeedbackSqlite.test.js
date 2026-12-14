@@ -703,3 +703,86 @@ test("Stage 3 remediation round 3 (T7): directly applied quote is invalidated af
   assert.notEqual(afterSync?.appliedInThisChapter, true);
   assert.deepEqual(afterSync?.evidenceQuotes ?? [], []);
 });
+
+test("Stage 3 remediation round 4 (U6): writeDialogue and chapterChangeReport verify every quote individually and drop fabricated quotes", async (t) => {
+  const { writeDialogue } = require("../../dist/modules/production/infrastructure/storyState/persistence/dialogue");
+
+  const book = await seedDialogueBook("u6-per-quote-verify");
+  const service = new CharacterDialogueService();
+  const session = await service.startSession(book.novel.id, book.character.id);
+  t.mock.method(promptRunner, "runStructuredPrompt", async ({ asset }) => {
+    if (asset.id === "character.conversation.reply") {
+      return { output: { characterReply: "下次一定先查账。", uncertainty: null } };
+    }
+    return {
+      output: {
+        shouldSuggest: true,
+        reason: "后续主动查账",
+        influenceDraft: {
+          summary: "下次一定先查账",
+          behaviorGuidance: "查验账目",
+          evidence: ["先查账"],
+          confidence: 0.95,
+          impactTier: "short_term",
+        },
+      },
+    };
+  });
+  const turn = await service.sendTurn(book.novel.id, book.character.id, session.id, "以后还信掌柜吗？");
+  for (const c of book.chapters.slice(1)) {
+    await prisma.chapter.update({ where: { id: c.id }, data: { content: "" } });
+  }
+  const active = await service.activateLatestDraftInfluence(book.novel.id, book.character.id, session.id, {
+    influenceId: turn.createdInfluenceId,
+    targetStartChapterOrder: 2,
+    targetEndChapterOrder: 3,
+  });
+
+  const prose = "程秩先查了账。天已大亮。";
+  await prisma.chapter.update({ where: { id: book.chapters[1].id }, data: { content: prose } });
+  await prisma.$transaction(async (tx) => {
+    await writeDialogue({
+      tx,
+      context: {
+        content: prose,
+        run: { progress: { unit: { novelId: book.novel.id, chapterId: book.chapters[1].id, order: 2 } } },
+      },
+      output: {
+        characterDialogueInfluenceResolutions: [{
+          influenceId: active.id,
+          status: "applied",
+          evidence: ["程秩先查了账。", "掌柜当众认了错。"],
+          confidence: 0.92,
+        }],
+      },
+    });
+  });
+
+  const report = (await readChapterChangeReport(book.novel.id, book.chapters[1].id))
+    .dialogueInfluences.find((i) => i.id === active.id);
+  assert.equal(report?.appliedInThisChapter, true);
+  assert.deepEqual(report?.evidenceQuotes, ["程秩先查了账。"], "Fabricated second quote must be stripped");
+
+  // Also test read-time safety: if DB already contains a fabricated quote alongside matching contentHash, report strips it and sets appliedInThisChapter=false when none match!
+  const { buildChapterArtifactContentHash } = require("../../dist/services/novel/runtime/artifactSync/ChapterArtifactContentVersion");
+  await prisma.characterDialogueInfluence.update({
+    where: { id: active.id },
+    data: {
+      resolutionEvidenceJson: JSON.stringify({
+        quotes: ["掌柜当众认了错。"],
+        chapterResolutions: [{
+          chapterId: book.chapters[1].id,
+          chapterOrder: 2,
+          contentHash: buildChapterArtifactContentHash(prose),
+          status: "applied",
+          quotes: ["掌柜当众认了错。"],
+          recordedAt: new Date().toISOString(),
+        }],
+      }),
+    },
+  });
+  const reportNoneValid = (await readChapterChangeReport(book.novel.id, book.chapters[1].id))
+    .dialogueInfluences.find((i) => i.id === active.id);
+  assert.equal(reportNoneValid?.appliedInThisChapter, false);
+  assert.deepEqual(reportNoneValid?.evidenceQuotes ?? [], []);
+});

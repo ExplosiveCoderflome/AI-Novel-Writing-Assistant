@@ -825,18 +825,45 @@ async function applyOperationSet(params: {
       throw new AppError("这批排队修改已处理，请查看最新结果。", 409);
     }
 
-    const effectiveAllowMissingDependencies = allowMissingDependencies || Boolean(currentQueuedBatch?.allowMissingDependencies);
-    if (selected.length > 0 && !effectiveAllowMissingDependencies) {
-      const missingWarnings = reevaluateBookEditPlanDependencies(plan, {
+    const missingWarningsAll = selected.length > 0
+      ? reevaluateBookEditPlanDependencies(plan, {
         selectedOperationIds: new Set(selected.map(op => op.id)),
-      }).filter(warning => warning.status === "missing_upstream");
-      if (missingWarnings.length > 0) {
+      }).filter(warning => warning.status === "missing_upstream")
+      : [];
+    const acknowledgedMissingForSubmit: Record<string, string[]> = {};
+    if (!queuedBatchId && allowMissingDependencies) {
+      for (const warning of missingWarningsAll) {
+        if (warning.missingDependencyIds.length > 0) {
+          acknowledgedMissingForSubmit[warning.operationId] = [...warning.missingDependencyIds];
+        }
+      }
+    }
+
+    if (selected.length > 0) {
+      let unacknowledgedWarnings = missingWarningsAll;
+      if (queuedBatchId) {
+        const ackMap = currentQueuedBatch?.acknowledgedMissingDependencies;
+        if (ackMap) {
+          unacknowledgedWarnings = missingWarningsAll.flatMap((warning) => {
+            const ackedForOp = new Set(ackMap[warning.operationId] ?? []);
+            const remainingMissing = warning.missingDependencyIds.filter((depId) => !ackedForOp.has(depId));
+            if (remainingMissing.length === 0) return [];
+            return [{ ...warning, missingDependencyIds: remainingMissing }];
+          });
+        } else if (currentQueuedBatch?.allowMissingDependencies || allowMissingDependencies) {
+          unacknowledgedWarnings = [];
+        }
+      } else if (allowMissingDependencies) {
+        unacknowledgedWarnings = [];
+      }
+
+      if (unacknowledgedWarnings.length > 0) {
         throw new AppError(
           queuedBatchId
-            ? `前置依赖修改尚未生效，已暂停应用本批后续修改：${missingWarnings.map(item => item.message).join("；")}`
-            : `所选修改项依赖尚未采纳的前置项：${missingWarnings.map(item => item.message).join("；")} 请先补选前置项，或明确确认跳过前置依赖后再提交。`,
+            ? `前置依赖修改尚未生效，已暂停应用本批后续修改：${unacknowledgedWarnings.map(item => item.message).join("；")}`
+            : `所选修改项依赖尚未采纳的前置项：${unacknowledgedWarnings.map(item => item.message).join("；")} 请先补选前置项，或明确确认跳过前置依赖后再提交。`,
           409,
-          { dependencyWarnings: missingWarnings },
+          { dependencyWarnings: unacknowledgedWarnings },
         );
       }
     }
@@ -886,11 +913,18 @@ async function applyOperationSet(params: {
             .flatMap(batch => batch.operations.map(op => op.id)));
           const unqueued = opsToQueue.filter(op => !pendingOperations.has(op.id));
           if (unqueued.length > 0) {
+            const unqueuedIdSet = new Set(unqueued.map(op => op.id));
+            const scopedAck: Record<string, string[]> = {};
+            for (const [opId, depIds] of Object.entries(acknowledgedMissingForSubmit)) {
+              if (unqueuedIdSet.has(opId) && depIds.length > 0) {
+                scopedAck[opId] = depIds;
+              }
+            }
             const queued = await enqueueBookEditBatch(novelId, {
               turnId,
               summary: plan.summary,
               operations: unqueued,
-              allowMissingDependencies,
+              ...(Object.keys(scopedAck).length > 0 ? { acknowledgedMissingDependencies: scopedAck } : {}),
             }, tx);
             queuedBatch = queued.batch;
             queuedBatches = queued.batches;
@@ -1053,7 +1087,6 @@ export async function drainQueuedBookEdits(
       turnId: batch.turnId,
       scopeKey: JSON.stringify(["director-book-edit", novelId]),
       operationIds: batch.operations.map(op => op.id),
-      allowMissingDependencies: Boolean(batch.allowMissingDependencies),
       queuedBatchId: batch.id,
       allowActiveRunStepBoundary: options?.allowActiveRunStepBoundary,
     });

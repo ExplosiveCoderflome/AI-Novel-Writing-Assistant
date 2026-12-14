@@ -5,7 +5,10 @@ import type {
 } from "@ai-novel/shared/types/canonicalState";
 import { prisma } from "../../../db/prisma";
 import type { WriteGuardItemOutcome, WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
-import { upsertChapterInfluenceResolutionPayload } from "../characterDialogue/influenceMetadata";
+import {
+  filterQuotesPresentInProse,
+  upsertChapterInfluenceResolutionPayload,
+} from "../characterDialogue/influenceMetadata";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
 import {characterAppearanceService} from "../characters/appearances";
 import { readChapterCharacterAdjustments } from "../characters/forwardAdjustments/chapterFields";
@@ -662,11 +665,19 @@ export class ChapterArtifactDeltaService {
     resolutions: ChapterArtifactDialogueInfluenceResolution[];
   }): Promise<number> {
     const activeInfluenceIds = new Set(input.activeInfluences.map((influence) => influence.id));
-    const appliedResolutions = input.resolutions.filter((resolution) => (
-      resolution.status === "applied"
-      && resolution.evidence.length > 0
-      && activeInfluenceIds.has(resolution.influenceId)
-    ));
+    const appliedResolutions = input.resolutions
+      .filter((resolution) => (
+        resolution.status === "applied"
+        && resolution.evidence.length > 0
+        && activeInfluenceIds.has(resolution.influenceId)
+      ))
+      .map((resolution) => ({
+        ...resolution,
+        verifiedEvidence: input.expectedChapterContent !== undefined
+          ? filterQuotesPresentInProse(resolution.evidence, input.expectedChapterContent, 3)
+          : uniqueTextItems(resolution.evidence, 3),
+      }))
+      .filter((resolution) => resolution.verifiedEvidence.length > 0);
     const deferredResolutions = input.resolutions.filter((resolution) => (
       resolution.status === "defer"
       && Boolean(resolution.unappliedReason?.trim())
@@ -719,7 +730,7 @@ export class ChapterArtifactDeltaService {
                 chapterOrder: input.chapterOrder,
                 contentHash,
                 status: "applied",
-                quotes: uniqueTextItems(resolution.evidence, 3),
+                quotes: resolution.verifiedEvidence,
                 recordedAt: resolvedAt.toISOString(),
               },
             ),

@@ -56,16 +56,18 @@ test("Stage 4: deterministic long-form simulation passes across 30/100/300/1000/
     assert.ok(tier.bookEditPromptChars > 0);
     assert.ok(tier.chapterContextChars > 0);
     assert.ok(tier.contextBudget.usedTokens > 0);
+    assert.ok(tier.contextBudget.tightBudget && typeof tier.contextBudget.tightBudget.overBudgetTokens === "number");
     assert.ok(tier.peakRssMb > 0);
     assert.ok(tier.peakHeapUsedMb > 0);
   }
 
-  // Explicitly separates deterministic simulation from unverified real-model & manual UI milestones
+  // Explicitly separates deterministic simulation from unverified real-model, hard-cap compression & manual UI milestones
   assert.equal(report.verificationScope, "deterministic_simulation_gate");
-  assert.equal(report.unverifiedSeparateMilestones.length, 2);
+  assert.equal(report.unverifiedSeparateMilestones.length, 3);
   const markdown = formatSimulationMarkdown(report);
   assert.match(markdown, /2000/);
   assert.match(markdown, /real_model_2000_chapter_sampling/);
+  assert.match(markdown, /tight_budget_hard_cap_compression/);
   assert.match(markdown, /manual_ui_multi_font_size_acceptance/);
   console.log("\n" + markdown + "\n");
 });
