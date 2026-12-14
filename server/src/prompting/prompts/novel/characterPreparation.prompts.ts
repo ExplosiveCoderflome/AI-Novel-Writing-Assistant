@@ -202,14 +202,14 @@ export const characterCastOptionPrompt: PromptAsset<
   mode: "structured",
   language: "zh",
   contextPolicy: {
-    maxTokensBudget: 0,
-    requiredGroups: ["idea_seed", "protagonist_anchor", "output_policy"],
+    maxTokensBudget: 8000,
+    requiredGroups: ["idea_seed", "essential_constraints", "protagonist_anchor", "output_policy"],
     preferredGroups: [
       "hidden_identity_anchor",
-      "project_context",
-      "book_contract",
-      "macro_constraints",
       "world_stage",
+      "book_contract",
+      "project_context",
+      "macro_constraints",
       "forbidden_names",
     ],
   },
@@ -285,7 +285,9 @@ export const characterCastOptionRepairPrompt: PromptAsset<
   mode: "structured",
   language: "zh",
   contextPolicy: {
-    maxTokensBudget: 0,
+    maxTokensBudget: 6000,
+    requiredGroups: ["idea_seed", "essential_constraints", "protagonist_anchor", "output_policy"],
+    preferredGroups: ["world_stage", "book_contract", "project_context", "hidden_identity_anchor", "forbidden_names"],
   },
   outputSchema: characterCastOptionResponseSchema,
   render: (input, context) => [
@@ -373,14 +375,14 @@ export const characterCastAutoPrompt: PromptAsset<
   mode: "structured",
   language: "zh",
   contextPolicy: {
-    maxTokensBudget: 0,
-    requiredGroups: ["idea_seed", "protagonist_anchor", "output_policy"],
+    maxTokensBudget: 8000,
+    requiredGroups: ["idea_seed", "essential_constraints", "protagonist_anchor", "output_policy"],
     preferredGroups: [
       "hidden_identity_anchor",
-      "project_context",
-      "book_contract",
-      "macro_constraints",
       "world_stage",
+      "book_contract",
+      "project_context",
+      "macro_constraints",
       "forbidden_names",
     ],
   },
@@ -455,7 +457,9 @@ export const characterCastAutoRepairPrompt: PromptAsset<
   mode: "structured",
   language: "zh",
   contextPolicy: {
-    maxTokensBudget: 0,
+    maxTokensBudget: 6000,
+    requiredGroups: ["idea_seed", "essential_constraints", "protagonist_anchor", "output_policy"],
+    preferredGroups: ["world_stage", "book_contract", "project_context", "hidden_identity_anchor", "forbidden_names"],
   },
   outputSchema: characterCastAutoResponseSchema,
   render: (input, context) => [
@@ -543,7 +547,9 @@ export const supplementalCharacterPrompt: PromptAsset<
   mode: "structured",
   language: "zh",
   contextPolicy: {
-    maxTokensBudget: 0,
+    maxTokensBudget: 8000,
+    requiredGroups: ["idea_seed", "essential_constraints", "output_policy"],
+    preferredGroups: ["existing_cast", "world_stage", "project_context", "relation_context", "forbidden_names"],
   },
   outputSchema: supplementalCharacterGenerationResponseSchema,
   semanticRetryPolicy: {maxAttempts: 1},

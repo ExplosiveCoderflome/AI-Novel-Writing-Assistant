@@ -3,6 +3,7 @@ import { z } from "zod";
 import type {
   StoryWorldSliceBuilderMode,
   StoryWorldSliceOverrides,
+  StoryWorldSliceScope,
 } from "@ai-novel/shared/types/storyWorldSlice";
 import type {
   WorldBindingSupport,
@@ -10,6 +11,7 @@ import type {
 } from "@ai-novel/shared/types/world";
 import type { PromptAsset } from "../../core/promptTypes";
 import { buildBookFramingSummary } from "../../../services/novel/bookFraming";
+import { formatSliceScopeLabel } from "../../../services/novel/storyWorldSlice/storyWorldSlicePersistence";
 import { storyWorldSliceRawPayloadSchema } from "./storyWorldSlice.promptSchemas";
 
 export interface StoryWorldSlicePromptInput {
@@ -32,6 +34,7 @@ export interface StoryWorldSlicePromptInput {
   storyInput: string;
   overrides: StoryWorldSliceOverrides;
   builderMode: StoryWorldSliceBuilderMode;
+  sliceScope?: StoryWorldSliceScope;
 }
 
 function formatRules(structure: WorldStructuredData): string {
@@ -83,16 +86,22 @@ function formatLocations(structure: WorldStructuredData): string {
 }
 
 function buildStoryWorldSlicePrompt(input: StoryWorldSlicePromptInput): { system: string; user: string } {
-  const { novel, structure, bindingSupport, storyInput, overrides, builderMode } = input;
+  const { novel, structure, bindingSupport, storyInput, overrides, builderMode, sliceScope } = input;
   const bookFramingSummary = buildBookFramingSummary(novel);
+  const scopeLabel = formatSliceScopeLabel(sliceScope, "prompt");
   return {
     system: [
       "你是小说世界接入规划器。",
-      "你的任务不是复述整个世界百科，而是把上游世界设定裁剪成『这本书会真正用到的世界设定』。",
-      "必须优先保留：会实际影响这本书冲突、地点调度、规则约束、悬念来源和压力来源的部分。",
-      "裁剪时必须优先围绕目标读者、核心卖点、商业标签和前 30 章承诺决定保留什么世界内容。",
-      "不要把所有世界设定都塞进结果。必须主动删掉和当前故事无关的设定。",
+      "你的任务不是复述整个世界百科，而是把上游世界设定裁剪成『当前阶段/本书会真正用到的世界设定』。",
+      "必须优先保留：会实际影响当前冲突、地点调度、规则约束、悬念来源和压力来源的部分。",
+      "裁剪时必须优先围绕目标读者、核心卖点、商业标签和当前阶段目标决定保留什么世界内容。",
+      "不要把所有世界设定都塞进结果。必须主动删掉和当前阶段无关的设定。",
       "如果用户输入的故事想法与世界边界或禁止搭配明显冲突，必须在 storyScopeBoundary 和 forbiddenCombinations 中体现冲突风险。",
+      "【严格区分局部切片范围与全书上限（极其重要）】",
+      "1. 当切片作用域为 opening / stage / volume，或上游世界只展开了开篇局部地点与势力时，storyScopeBoundary 只能描述「当前阶段优先聚焦的舞台、规则与冲突」，并明确说明远期舞台、外部势力与更高格局留待后续阶段按剧情需要展开。",
+      "2. 严禁因为某外部地点、更高势力或能力体系暂未在开篇出场，就将开篇局部扩写成「全书禁止离开某地」「全书不得展开外部舞台」或「全书不存在某体系」的全局禁令。",
+      "3. 只有当作者明确要求全书固定封闭舞台（例如全程发生在同一间旅馆、病房或密室）时，才可以将该封闭舞台写成全书边界。",
+      "4. 暂未出现或未明确的内容属于「尚未展开/待定」，不能据此推断全书不存在，也不得写入 forbiddenCombinations。",
       "只允许输出严格 JSON，不要解释。",
       "activeElements 首期只允许提炼为可叙事使用的线索、规则片段、地点线索或势力线索，不要发明新的世界模型。",
       "activeForces、activeLocations、appliedRules 都必须引用现有的 id。",
@@ -109,9 +118,9 @@ function buildStoryWorldSlicePrompt(input: StoryWorldSlicePromptInput): { system
       "并在 forbiddenCombinations 中写出不应直接使用的原始世界专有词。",
       "JSON 结构必须是：",
       "{",
-      '  "coreWorldFrame": "这本书真正会用到的舞台概括",',
-      '  "appliedRules": [{"id":"rule-id","whyItMatters":"为什么这条规则会真实影响这本书"}],',
-      '  "activeForces": [{"id":"force-id","roleInStory":"在这本书中的作用","pressure":"这股力量会给主角/主线带来什么压力"}],',
+      '  "coreWorldFrame": "当前阶段真正会用到的舞台概括（并尊重全书长期格局，不把局部起点写成全书唯一舞台）",',
+      '  "appliedRules": [{"id":"rule-id","whyItMatters":"为什么这条规则会真实影响当前阶段"}],',
+      '  "activeForces": [{"id":"force-id","roleInStory":"在当前阶段的作用","pressure":"这股力量会给主角/主线带来什么压力"}],',
       '  "activeLocations": [{"id":"location-id","storyUse":"这个地点适合承载什么剧情","risk":"在这里会出什么问题"}],',
       '  "activeElements": [{"id":"element-id","label":"元素名","type":"rule|force|location|binding","summary":"一句话说明"}],',
       '  "conflictCandidates": ["可直接展开的冲突"],',
@@ -119,8 +128,8 @@ function buildStoryWorldSlicePrompt(input: StoryWorldSlicePromptInput): { system
       '  "mysterySources": ["适合持续吊读者的问题"],',
       '  "suggestedStoryAxes": ["建议重点推进的故事轴"],',
       '  "recommendedEntryPoints": ["适合开局的切入口"],',
-      '  "forbiddenCombinations": ["不应同时出现或会明显跑偏的搭配"],',
-      '  "storyScopeBoundary": "这本书应该把故事控制在什么边界内"',
+      '  "forbiddenCombinations": ["不应同时出现或会明显跑偏的搭配（不要把尚未展开的远期舞台当成禁配）"],',
+      '  "storyScopeBoundary": "当前切片的作用范围说明：写清本阶段聚焦的边界与留待后续展开的空间；仅当作者明确要求全书密闭时才限制全书舞台"',
       "}",
     ].join("\n"),
     user: [
@@ -129,6 +138,7 @@ function buildStoryWorldSlicePrompt(input: StoryWorldSlicePromptInput): { system
       bookFramingSummary ? `书级 framing：\n${bookFramingSummary}` : "",
       storyInput.trim() ? `当前故事想法：${storyInput.trim()}` : "当前故事想法：暂无，按小说已知简介和世界设定裁剪。",
       `当前用途：${builderMode}`,
+      `切片作用范围：${scopeLabel}`,
       novel.styleTone ? `风格倾向：${novel.styleTone}` : "",
       novel.narrativePov ? `叙事人称：${novel.narrativePov}` : "",
       novel.pacePreference ? `节奏偏好：${novel.pacePreference}` : "",

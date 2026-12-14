@@ -32,6 +32,7 @@ import {
   saveQueuedBookEditBatches,
   RetryableBookEditBoundaryError,
 } from "./deferredQueue";
+import { shouldInvalidateWorldSliceOnEdit } from "./executors/worldCrossStageContext";
 import {
   fingerprintBookEditProse,
   formatCharacterRelationBeforeSummary,
@@ -643,20 +644,42 @@ async function applyWorldMutations(
   }
 
   const bindingSupport = buildWorldBindingSupport(structured);
+  const invalidateSlice = shouldInvalidateWorldSliceOnEdit(worldOps);
   if (localRow) {
     const updated = await tx.novelWorld.updateMany({
-      where: { id: localRow.id, novelId, updatedAt: localRow.updatedAt },
+      // SQLite CURRENT_TIMESTAMP and Prisma serialize the same instant differently.
+      // Compare the source and the exact snapshot this edit reads or replaces.
+      where: {
+        id: localRow.id,
+        novelId,
+        sourceWorldId: localRow.sourceWorldId,
+        sourceType: localRow.sourceType,
+        title: localRow.title,
+        coverSummary: localRow.coverSummary,
+        structuredDataJson: localRow.structuredDataJson,
+        bindingContractJson: localRow.bindingContractJson,
+        storySliceJson: localRow.storySliceJson,
+        storySliceDigest: localRow.storySliceDigest,
+      },
       data: {
         title: nextTitle || localRow.title,
         coverSummary: nextCoverSummary || null,
         structuredDataJson: JSON.stringify(structured),
         bindingContractJson: JSON.stringify(bindingSupport),
-        ...(nextStorySliceJson !== localRow.storySliceJson ? { storySliceJson: nextStorySliceJson } : {}),
+        ...(invalidateSlice
+          ? { storySliceJson: null, storySliceBuiltAt: null }
+          : (nextStorySliceJson !== localRow.storySliceJson ? { storySliceJson: nextStorySliceJson } : {})),
         storySliceDigest: null,
       },
     });
     if (updated.count !== 1) {
       throw new AppError("世界观档案保存冲突，请重试。", 409);
+    }
+    if (invalidateSlice) {
+      await tx.novel.update({
+        where: { id: novelId },
+        data: { storyWorldSliceJson: null },
+      });
     }
   } else if (libraryRow) {
     // Fork into a book-local NovelWorld copy instead of mutating a library World that may be shared across novels.
@@ -677,6 +700,10 @@ async function applyWorldMutations(
         syncEnabled: false,
         syncDirection: "none",
       },
+    });
+    await tx.novel.update({
+      where: { id: novelId },
+      data: { storyWorldSliceJson: null },
     });
   }
 }

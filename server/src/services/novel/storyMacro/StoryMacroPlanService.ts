@@ -30,6 +30,8 @@ import {
   hasMeaningfulExpansion,
   isDecompositionComplete,
   mergeLockedFields,
+  normalizeBookMechanics,
+  normalizeBookRoadmap,
   normalizeConstraints,
   normalizeDecomposition,
   normalizeExpansion,
@@ -211,6 +213,8 @@ export class StoryMacroPlanService {
         expansion: normalizeExpansion(parsed.output.expansion),
         decomposition: normalizeDecomposition(parsed.output.decomposition),
         constraints: normalizeConstraints(parsed.output.constraints),
+        mechanics: normalizeBookMechanics(parsed.output.mechanics),
+        roadmap: normalizeBookRoadmap(parsed.output.roadmap),
       },
       issues: normalizeIssues(parsed.output.issues),
     };

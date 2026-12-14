@@ -8,12 +8,30 @@ import type {
   LaunchBookOpeningInput,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
-import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT } from "@ai-novel/shared/types/novelDirector";
+import {
+  DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
+  DIRECTOR_MIN_TARGET_CHAPTER_COUNT,
+} from "@ai-novel/shared/types/novelDirector";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 
-const CHAPTER_PRESETS = [DIRECTOR_MIN_TARGET_CHAPTER_COUNT, 30, 60, 80, 120] as const;
+const CHAPTER_PRESETS = [DIRECTOR_MIN_TARGET_CHAPTER_COUNT, 30, 60, 80, 120, 200, 300, 500] as const;
+
+function clampOpeningChapterCount(value: number): number {
+  if (!Number.isFinite(value)) return 80;
+  return Math.min(
+    DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
+    Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, Math.round(value)),
+  );
+}
+
+function parseOpeningChapterCount(raw: string, fallback: number): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return clampOpeningChapterCount(fallback);
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? clampOpeningChapterCount(parsed) : clampOpeningChapterCount(fallback);
+}
 
 export function buildShortStoryCreationHref(brief: BookOpeningBrief, title: string, authorNotes = ""): string {
   const idea = [title, brief.logline, brief.positioning, brief.sellingPoint, brief.coreConflict,
@@ -56,14 +74,17 @@ export function BookOpeningBriefPanel({
   useUiTranslation("directorNext");
   const [titleOverride, setTitleOverride] = useState("");
   const [chapterCount, setChapterCount] = useState<number>(80);
+  const [chapterCountInput, setChapterCountInput] = useState<string>("80");
   const [writingLanguage, setWritingLanguage] = useState<WritingLanguage>("zh-CN");
   const [worldSetupMode, setWorldSetupMode] = useState<BookOpeningWorldMode>("auto_generate");
   const [runMode, setRunMode] = useState<BookOpeningRunMode>("stage_review");
 
   useEffect(() => {
     if (!brief) return;
+    const nextChapters = clampOpeningChapterCount(brief.estimatedChapterCount ?? 80);
     setTitleOverride(brief.workingTitle);
-    setChapterCount(brief.estimatedChapterCount ?? 80);
+    setChapterCount(nextChapters);
+    setChapterCountInput(String(nextChapters));
     setWritingLanguage(brief.writingLanguage);
     setWorldSetupMode(brief.worldSetupMode);
     setRunMode(brief.runMode);
@@ -230,7 +251,10 @@ export function BookOpeningBriefPanel({
                   <button
                     key={count}
                     type="button"
-                    onClick={() => setChapterCount(count)}
+                    onClick={() => {
+                      setChapterCount(count);
+                      setChapterCountInput(String(count));
+                    }}
                     className={chapterCount === count
                       ? "rounded-md border border-primary bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
                       : "rounded-md bg-background/80 px-2.5 py-1 text-xs text-muted-foreground transition hover:bg-background hover:text-foreground"}
@@ -238,6 +262,41 @@ export function BookOpeningBriefPanel({
                     {uiI18n.t("bookOpeningChapterPreset", { ns: "directorNext", count })}
                   </button>
                 ))}
+              </div>
+              <div className="flex items-center gap-2 pt-0.5">
+                <span className="text-xs text-muted-foreground">
+                  {uiI18n.t("bookOpeningChapterCustomLabel", { ns: "directorNext" })}
+                </span>
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={DIRECTOR_MIN_TARGET_CHAPTER_COUNT}
+                  max={DIRECTOR_MAX_TARGET_CHAPTER_COUNT}
+                  step={10}
+                  value={chapterCountInput}
+                  aria-label={uiI18n.t("bookOpeningFieldChapters", { ns: "directorNext" })}
+                  onChange={event => {
+                    const nextRaw = event.target.value;
+                    setChapterCountInput(nextRaw);
+                    const parsed = Number(nextRaw);
+                    if (nextRaw.trim() && Number.isFinite(parsed)) {
+                      setChapterCount(clampOpeningChapterCount(parsed));
+                    }
+                  }}
+                  onBlur={() => {
+                    const normalized = parseOpeningChapterCount(chapterCountInput, chapterCount);
+                    setChapterCount(normalized);
+                    setChapterCountInput(String(normalized));
+                  }}
+                  className="h-8 w-24 bg-background text-xs tabular-nums"
+                />
+                <span className="text-[11px] text-muted-foreground">
+                  {uiI18n.t("bookOpeningChapterCustomUnit", {
+                    ns: "directorNext",
+                    min: DIRECTOR_MIN_TARGET_CHAPTER_COUNT,
+                    max: DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
+                  })}
+                </span>
               </div>
             </div>
 
@@ -340,13 +399,18 @@ export function BookOpeningBriefPanel({
               type="button"
               className="w-full"
               disabled={!canLaunch}
-              onClick={() => onLaunch({
-                workingTitle: effectiveTitle,
-                estimatedChapterCount: chapterCount,
-                writingLanguage,
-                worldSetupMode,
-                runMode,
-              })}
+              onClick={() => {
+                const effectiveChapterCount = parseOpeningChapterCount(chapterCountInput, chapterCount);
+                setChapterCount(effectiveChapterCount);
+                setChapterCountInput(String(effectiveChapterCount));
+                onLaunch({
+                  workingTitle: effectiveTitle,
+                  estimatedChapterCount: effectiveChapterCount,
+                  writingLanguage,
+                  worldSetupMode,
+                  runMode,
+                });
+              }}
             >
               {isLaunching ? (
                 <>

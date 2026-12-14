@@ -40,6 +40,8 @@ export default {
   "bookOpeningFieldPromise": "前 30 章承诺",
   "bookOpeningFieldChapters": "预计规模",
   "bookOpeningChapterPreset": "{{count}} 章",
+  "bookOpeningChapterCustomLabel": "自定义",
+  "bookOpeningChapterCustomUnit": "章（{{min}}–{{max}}）",
   "bookOpeningFieldRunMode": "进入导演台后的推进方式",
   "bookOpeningRunMode_stage_review": "分步确认（推荐新手）",
   "bookOpeningRunModeDesc_stage_review": "每完成一阶段规划请你确认后再继续，节奏最稳。",

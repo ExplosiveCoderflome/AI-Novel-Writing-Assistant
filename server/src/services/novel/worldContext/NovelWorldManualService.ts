@@ -73,6 +73,7 @@ export class NovelWorldManualService {
       structureSchemaVersion: WORLD_STRUCTURE_SCHEMA_VERSION,
     }, bindingSupport);
 
+    const now = new Date();
     await prisma.$transaction(async (tx) => {
       const world = await tx.world.create({
         data: {
@@ -145,8 +146,8 @@ export class NovelWorldManualService {
           ${true},
           ${"bidirectional"},
           ${1},
-          CURRENT_TIMESTAMP,
-          CURRENT_TIMESTAMP
+          ${now},
+          ${now}
         )
         ON CONFLICT ("novelId") DO UPDATE SET
           "sourceWorldId" = EXCLUDED."sourceWorldId",
@@ -162,7 +163,7 @@ export class NovelWorldManualService {
           "syncEnabled" = EXCLUDED."syncEnabled",
           "syncDirection" = EXCLUDED."syncDirection",
           "syncBaseVersion" = EXCLUDED."syncBaseVersion",
-          "updatedAt" = CURRENT_TIMESTAMP
+          "updatedAt" = ${now}
       `;
     });
 

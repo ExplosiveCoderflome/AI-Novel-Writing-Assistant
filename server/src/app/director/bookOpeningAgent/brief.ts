@@ -1,7 +1,10 @@
 import type { PrismaClient } from "@prisma/client";
 import { formatModelError } from "@ai-novel/shared/errors";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
-import { DIRECTOR_MIN_TARGET_CHAPTER_COUNT } from "@ai-novel/shared/types/novelDirector";
+import {
+  DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
+  DIRECTOR_MIN_TARGET_CHAPTER_COUNT,
+} from "@ai-novel/shared/types/novelDirector";
 import {
   BOOK_OPENING_FIELD_LIMITS,
   bookOpeningBriefSchema,
@@ -98,6 +101,10 @@ export function renderCurrentBriefText(
     brief.coreConflict ? `${isEn ? "Core Conflict" : "核心冲突"}: ${brief.coreConflict}` : null,
     brief.protagonistPath ? `${isEn ? "Protagonist Arc" : "主角成长线"}: ${brief.protagonistPath}` : null,
     brief.hookStrategy ? `${isEn ? "Opening Hook" : "开篇钩子"}: ${brief.hookStrategy}` : null,
+    brief.mechanicsSummary ? `${isEn ? "Operating Mechanics" : "适用运行机制"}: ${brief.mechanicsSummary}` : null,
+    brief.aiAssumptions.length > 0
+      ? `${isEn ? "Tentative AI Assumptions (not locked by author)" : "AI 暂定假设（非作者硬锁定）"}: ${brief.aiAssumptions.join("；")}`
+      : null,
     brief.progressionLoop ? `${isEn ? "Progression Loop" : "推进循环"}: ${brief.progressionLoop}` : null,
     brief.first30ChapterPromise ? `${isEn ? "First 30 Chapters Promise" : "前 30 章承诺"}: ${brief.first30ChapterPromise}` : null,
     brief.endingDirection ? `${isEn ? "Ending Direction" : "结局方向"}: ${brief.endingDirection}` : null,
@@ -283,7 +290,7 @@ export function mergeBookOpeningBrief(
   const narrativeForm = patch.narrativeForm ?? base.narrativeForm ?? "long_novel";
   const estimatedChapterCount = narrativeForm === "short_story" ? null
     : typeof rawChapters === "number" && Number.isFinite(rawChapters)
-      ? Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, Math.min(500, Math.round(rawChapters)))
+      ? Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, Math.min(DIRECTOR_MAX_TARGET_CHAPTER_COUNT, Math.round(rawChapters)))
       : base.estimatedChapterCount ?? 80;
 
   const rawRefId = referenceBinding === null
@@ -335,6 +342,21 @@ export function mergeBookOpeningBrief(
         BOOK_OPENING_FIELD_LIMITS.referenceCarryoverSummary,
         true,
       ),
+    mechanicsSummary: pickStr(patch.mechanicsSummary, base.mechanicsSummary, BOOK_OPENING_FIELD_LIMITS.mechanicsSummary, true),
+    aiAssumptions: (() => {
+      const nextAssumptions = uniqueCleanList(
+        patch.aiAssumptions,
+        BOOK_OPENING_FIELD_LIMITS.aiAssumptionsMax,
+        BOOK_OPENING_FIELD_LIMITS.aiAssumptionItem,
+      );
+      return nextAssumptions.length > 0
+        ? nextAssumptions
+        : uniqueCleanList(
+          base.aiAssumptions,
+          BOOK_OPENING_FIELD_LIMITS.aiAssumptionsMax,
+          BOOK_OPENING_FIELD_LIMITS.aiAssumptionItem,
+        );
+    })(),
   });
 }
 

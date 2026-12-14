@@ -20,6 +20,11 @@ import { readPreservedChapterFields } from "../../../modules/planning/outline/op
 import type { BookEditAgentRawOutput } from "../../../prompting/prompts/novel/director/bookEditAgent.prompt";
 import { normalizeVolumeWorkspaceDocument } from "../../../services/novel/volume/volumeWorkspaceDocument";
 import { normalizeWorldStructuredData } from "../../../services/world/worldStructure";
+import {
+  extractBookEditCrossStageContext,
+  formatBookEditCrossStageLines,
+  type BookEditCrossStageContext,
+} from "./executors/worldCrossStageContext";
 import { directorVolumeChapterPlanFilter } from "../planning";
 import {
   formatPayoffLedgerBeforeSummary,
@@ -119,6 +124,7 @@ export interface BookEditSnapshot {
   preservedChapterFields?: Record<string, string[]>;
   totalPayoffCount?: number;
   totalResourceCount?: number;
+  crossStageContext?: BookEditCrossStageContext;
 }
 
 const CONTRACT_FIELD_LABELS: Record<BookEditContractField, string> = {
@@ -240,6 +246,7 @@ export async function loadBookEditSnapshot(
     where: { id: novelId },
     include: {
       bookContract: true,
+      storyMacroPlan: { select: { decompositionJson: true, constraintEngineJson: true } },
       novelWorld: true,
       world: true,
       characters: { orderBy: { createdAt: "asc" } },
@@ -510,6 +517,11 @@ export async function loadBookEditSnapshot(
     preservedChapterFields,
     totalPayoffCount,
     totalResourceCount,
+    crossStageContext: extractBookEditCrossStageContext({
+      storySliceJson: novel.novelWorld ? novel.novelWorld.storySliceJson : novel.storyWorldSliceJson,
+      generationPolicyJson: novel.novelWorld?.generationPolicyJson,
+      storyMacroPlan: novel.storyMacroPlan,
+    }),
   };
 }
 
@@ -529,6 +541,10 @@ export function renderBookEditSnapshotText(snapshot: BookEditSnapshot): string {
         .filter(([, v]) => v.trim().length > 0)
         .map(([k, v]) => (isEn ? `- ${k}: ${clip(v, 220)}` : `- ${CONTRACT_FIELD_LABELS[k]}（${k}）：${clip(v, 220)}`)),
     );
+  }
+  const crossStageLines = formatBookEditCrossStageLines(snapshot.crossStageContext, isEn);
+  if (crossStageLines.length > 0) {
+    sections.push(...crossStageLines);
   }
 
   if (snapshot.world) {

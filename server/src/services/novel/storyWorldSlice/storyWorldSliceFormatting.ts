@@ -4,6 +4,10 @@ import type {
   StoryWorldSliceLocation,
   StoryWorldSliceRule,
 } from "@ai-novel/shared/types/storyWorldSlice";
+import {
+  formatSliceScopeLabel,
+  resolveEffectiveSliceScope,
+} from "./storyWorldSlicePersistence";
 
 export interface LegacyWorldContextSource {
   name: string;
@@ -49,7 +53,14 @@ function formatLocation(location: StoryWorldSliceLocation): string {
   ].filter(Boolean).join(" | ");
 }
 
-export function formatStoryWorldSlicePromptBlock(slice: StoryWorldSlice): string {
+export function formatStoryWorldSlicePromptBlock(
+  slice: StoryWorldSlice,
+  options?: { generationPolicyJson?: string | null },
+): string {
+  const scopeBoundaryLabel = formatSliceScopeLabel(
+    resolveEffectiveSliceScope(slice, options?.generationPolicyJson),
+    "boundary",
+  );
   return [
     "这本书会用到的世界设定：",
     slice.coreWorldFrame ? `核心舞台：${slice.coreWorldFrame}` : "",
@@ -80,7 +91,7 @@ export function formatStoryWorldSlicePromptBlock(slice: StoryWorldSlice): string
     slice.forbiddenCombinations.length > 0
       ? `不要越界的搭配：\n${slice.forbiddenCombinations.map((item) => `- ${item}`).join("\n")}`
       : "",
-    slice.storyScopeBoundary ? `本书边界：${slice.storyScopeBoundary}` : "",
+    slice.storyScopeBoundary ? `${scopeBoundaryLabel}：${slice.storyScopeBoundary}` : "",
   ].filter(Boolean).join("\n\n");
 }
 

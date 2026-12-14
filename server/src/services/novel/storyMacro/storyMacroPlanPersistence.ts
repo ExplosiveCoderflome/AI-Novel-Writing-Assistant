@@ -11,6 +11,8 @@ import {
   hasMeaningfulDecomposition,
   hasMeaningfulExpansion,
   isDecompositionComplete,
+  normalizeBookMechanics,
+  normalizeBookRoadmap,
   normalizeConstraints,
   normalizeDecomposition,
   normalizeExpansion,
@@ -114,11 +116,15 @@ function deriveConstraintEngine(
   constraints: string[],
   persistedEngine: unknown,
 ): StoryConstraintEngine | null {
+  const persistedMechanics = isRecord(persistedEngine) ? normalizeBookMechanics(persistedEngine.mechanics) : null;
+  const persistedRoadmap = isRecord(persistedEngine) ? normalizeBookRoadmap(persistedEngine.roadmap) : null;
   if (expansion && decomposition && isDecompositionComplete(decomposition)) {
     return buildConstraintEngine({
       expansion,
       decomposition,
       constraints,
+      mechanics: persistedMechanics,
+      roadmap: persistedRoadmap,
     });
   }
   if (!isRecord(persistedEngine)) {
@@ -156,6 +162,8 @@ function deriveConstraintEngine(
       must_have: pickStringArray(isRecord(persistedEngine.ending_constraints) ? persistedEngine.ending_constraints : null, "must_have"),
       must_not_have: pickStringArray(isRecord(persistedEngine.ending_constraints) ? persistedEngine.ending_constraints : null, "must_not_have"),
     },
+    ...(persistedMechanics ? { mechanics: persistedMechanics } : {}),
+    ...(persistedRoadmap ? { roadmap: persistedRoadmap } : {}),
   };
 }
 
