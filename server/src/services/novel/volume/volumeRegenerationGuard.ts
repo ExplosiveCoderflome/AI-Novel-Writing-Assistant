@@ -85,6 +85,55 @@ const GUARDED_CHAPTER_TEXT_FIELDS = [
   "styleContract",
 ] as const;
 
+export interface ExecutionChapterGuardSnapshot {
+  id: string;
+  order: number;
+  title: string;
+  expectation: string | null;
+  targetWordCount: number | null;
+  conflictLevel: number | null;
+  revealLevel: number | null;
+  mustAvoid: string | null;
+  taskSheet: string | null;
+  sceneCards: string | null;
+  authorProvenance: string | null;
+}
+
+const EXEC_CHAPTER_GUARD_SELECT = {
+  id: true,
+  order: true,
+  title: true,
+  expectation: true,
+  targetWordCount: true,
+  conflictLevel: true,
+  revealLevel: true,
+  mustAvoid: true,
+  taskSheet: true,
+  sceneCards: true,
+  authorProvenance: true,
+} as const;
+
+const SYNCED_EXEC_TEXT_FIELD_TO_COLUMN = {
+  title: "title",
+  summary: "expectation",
+  mustAvoid: "mustAvoid",
+  taskSheet: "taskSheet",
+  sceneCards: "sceneCards",
+} as const;
+
+type SyncedExecTextField = keyof typeof SYNCED_EXEC_TEXT_FIELD_TO_COLUMN;
+
+function isSyncedExecTextField(field: string): field is SyncedExecTextField {
+  return field in SYNCED_EXEC_TEXT_FIELD_TO_COLUMN;
+}
+
+function serializeMetaValue(value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return JSON.stringify(value);
+}
+
 function norm(value: string | null | undefined): string {
   return String(value ?? "").replace(/\r\n?/g, "\n").trim();
 }
@@ -97,7 +146,8 @@ function mergeChapterWithGuard(params: {
   draftedChapterOrders: ReadonlySet<number>;
   preservedFields: ReadonlySet<string> | undefined;
   baselineChapterTitlesById?: ReadonlyMap<string, string>;
-  liveExecChapter?: { id: string; title: string; authorProvenance: string | null } | undefined;
+  baselineExecChaptersById?: ReadonlyMap<string, ExecutionChapterGuardSnapshot>;
+  liveExecChapter?: ExecutionChapterGuardSnapshot | undefined;
   sourceVersionId: string | null;
   currentVersionId: string | null;
   outcomes: WriteGuardItemOutcome[];
@@ -110,6 +160,7 @@ function mergeChapterWithGuard(params: {
     draftedChapterOrders,
     preservedFields,
     baselineChapterTitlesById,
+    baselineExecChaptersById,
     liveExecChapter,
     sourceVersionId,
     currentVersionId,
@@ -152,25 +203,48 @@ function mergeChapterWithGuard(params: {
   const execChapterLocked = Boolean(
     liveExecChapter && resolveChapterAuthorProvenance(liveExecChapter) === "human_locked",
   );
-  const baselineExecTitle = liveExecChapter ? baselineChapterTitlesById?.get(liveExecChapter.id) : undefined;
-  const execTitleDrifted = Boolean(
-    liveExecChapter
-    && baselineExecTitle !== undefined
-    && norm(liveExecChapter.title) !== norm(baselineExecTitle),
-  );
+  const baselineExecChapter = liveExecChapter ? baselineExecChaptersById?.get(liveExecChapter.id) : undefined;
   const nextChapter: VolumeChapterPlan = { ...latestChapter };
-  if (execTitleDrifted && liveExecChapter) {
-    // Keep the concurrent chapter-editor title visible in the planning document too.
-    nextChapter.title = liveExecChapter.title;
+
+  // Mirror any concurrent chapter-editor text edits onto nextChapter so the planning document
+  // stays consistent with live Chapter execution rows even on unchanged fields.
+  const driftedExecTextFields = new Set<SyncedExecTextField>();
+  if (liveExecChapter) {
+    for (const planField of Object.keys(SYNCED_EXEC_TEXT_FIELD_TO_COLUMN) as SyncedExecTextField[]) {
+      const col = SYNCED_EXEC_TEXT_FIELD_TO_COLUMN[planField];
+      const baseExecVal = baselineExecChapter
+        ? baselineExecChapter[col]
+        : (planField === "title" ? baselineChapterTitlesById?.get(liveExecChapter.id) : undefined);
+      if (baseExecVal === undefined) continue;
+      const liveExecVal = liveExecChapter[col];
+      if (norm(liveExecVal) !== norm(baseExecVal)) {
+        driftedExecTextFields.add(planField);
+        if (planField === "title") {
+          nextChapter.title = liveExecChapter.title;
+        } else if (planField === "summary") {
+          nextChapter.summary = liveExecChapter.expectation ?? "";
+        } else {
+          nextChapter[planField] = liveExecVal ?? null;
+        }
+      }
+    }
   }
 
   for (const field of GUARDED_CHAPTER_TEXT_FIELDS) {
     const baseVal = baselineChapter ? (baselineChapter[field] ?? "") : "";
-    const latestVal = field === "title" && execTitleDrifted && liveExecChapter
-      ? liveExecChapter.title
+    const isSyncedText = isSyncedExecTextField(field);
+    const execFieldDrifted = Boolean(isSyncedText && driftedExecTextFields.has(field) && liveExecChapter);
+    const execCol = isSyncedText ? SYNCED_EXEC_TEXT_FIELD_TO_COLUMN[field] : null;
+    const baseExecVal = isSyncedText && liveExecChapter && execCol
+      ? (baselineExecChapter
+        ? (baselineExecChapter[execCol] ?? "")
+        : (field === "title" ? baselineChapterTitlesById?.get(liveExecChapter.id) : undefined))
+      : undefined;
+    const latestVal = execFieldDrifted && liveExecChapter && execCol
+      ? (liveExecChapter[execCol] ?? "")
       : (latestChapter[field] ?? "");
-    const expectedVal = field === "title" && execTitleDrifted && baselineExecTitle !== undefined
-      ? baselineExecTitle
+    const expectedVal = execFieldDrifted && baseExecVal !== undefined
+      ? baseExecVal
       : baseVal;
     const genVal = generatedChapter[field] ?? "";
     // Only evaluate fields that the generation actually changed relative to its baseline.
@@ -178,7 +252,7 @@ function mergeChapterWithGuard(params: {
       continue;
     }
     const isPreserved = Boolean(preservedFields?.has(field));
-    const isLockedTitle = field === "title" && execChapterLocked;
+    const isLockedExecField = isSyncedText && execChapterLocked;
     const outcome = evaluateWriteGuard({
       targetType: "chapter_plan",
       targetId: latestChapter.id,
@@ -186,17 +260,17 @@ function mergeChapterWithGuard(params: {
       label: `第 ${latestChapter.chapterOrder} 章·${field}`,
       sourceVersion: sourceVersionId,
       currentVersion: currentVersionId,
-      expectedValue: baselineChapter || execTitleDrifted ? expectedVal : undefined,
+      expectedValue: baselineChapter || execFieldDrifted ? expectedVal : undefined,
       currentValue: latestVal,
       nextValue: genVal,
-      manualLock: isPreserved || isLockedTitle,
-      manualLockReason: isLockedTitle
-        ? `第 ${latestChapter.chapterOrder} 章已人工锁定，已保留作者标题。`
+      manualLock: isPreserved || isLockedExecField,
+      manualLockReason: isLockedExecField
+        ? `第 ${latestChapter.chapterOrder} 章已人工锁定，已保留作者的 ${field}。`
         : isPreserved
           ? `第 ${latestChapter.chapterOrder} 章的 ${field} 已设为大纲保留字段，已保留原内容。`
           : undefined,
       proseProtected: isDrafted && (field === "title" || field === "summary"),
-      canRegenerate: !isPreserved && !isLockedTitle && !isDrafted,
+      canRegenerate: !isPreserved && !isLockedExecField && !isDrafted,
     });
     outcomes.push(outcome);
     if (outcome.decision === "apply") {
@@ -208,13 +282,6 @@ function mergeChapterWithGuard(params: {
     }
   }
 
-function serializeMetaValue(value: unknown): string {
-  if (value === undefined || value === null) return "";
-  if (typeof value === "string") return value.trim();
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  return JSON.stringify(value);
-}
-
   // Evaluate non-text metadata via evaluateWriteGuard so changes to targetWordCount, conflictLevel,
   // revealLevel, beatKey, payoffRefs, and plannedCharacterIds produce explicit outcomes and persist
   // even when no text field changed.
@@ -224,6 +291,8 @@ function serializeMetaValue(value: unknown): string {
       baseVal: VolumeChapterPlan[K];
       latestVal: VolumeChapterPlan[K];
       genVal: VolumeChapterPlan[K];
+      expectedOverride?: VolumeChapterPlan[K];
+      hasExpectedOverride?: boolean;
       manualLock?: boolean;
       manualLockReason?: string;
     },
@@ -234,6 +303,9 @@ function serializeMetaValue(value: unknown): string {
       return false;
     }
     const latestStr = serializeMetaValue(options.latestVal);
+    const expectedStr = options.hasExpectedOverride
+      ? serializeMetaValue(options.expectedOverride)
+      : baseStr;
     const isPreserved = Boolean(preservedFields?.has(field));
     const outcome = evaluateWriteGuard({
       targetType: "chapter_plan",
@@ -242,7 +314,7 @@ function serializeMetaValue(value: unknown): string {
       label: `第 ${latestChapter.chapterOrder} 章·${field}`,
       sourceVersion: sourceVersionId,
       currentVersion: currentVersionId,
-      expectedValue: baselineChapter ? baseStr : undefined,
+      expectedValue: baselineChapter || options.hasExpectedOverride ? expectedStr : undefined,
       currentValue: latestStr,
       nextValue: genStr,
       manualLock: Boolean(options.manualLock || isPreserved),
@@ -257,6 +329,31 @@ function serializeMetaValue(value: unknown): string {
     return outcome.decision === "apply";
   };
 
+  const resolveSyncedExecMeta = <K extends "conflictLevel" | "revealLevel" | "targetWordCount">(
+    field: K,
+  ): {
+    latestVal: number | null;
+    expectedOverride?: number | null;
+    hasExpectedOverride: boolean;
+  } => {
+    if (liveExecChapter && baselineExecChapter) {
+      const baseExec = baselineExecChapter[field] ?? null;
+      const liveExec = liveExecChapter[field] ?? null;
+      if (serializeMetaValue(liveExec) !== serializeMetaValue(baseExec)) {
+        nextChapter[field] = liveExec;
+        return {
+          latestVal: liveExec,
+          expectedOverride: baseExec,
+          hasExpectedOverride: true,
+        };
+      }
+    }
+    return {
+      latestVal: latestChapter[field] ?? null,
+      hasExpectedOverride: false,
+    };
+  };
+
   if (
     generatedChapter.beatKey !== undefined
     && evaluateChapterMetaField("beatKey", {
@@ -267,32 +364,47 @@ function serializeMetaValue(value: unknown): string {
   ) {
     nextChapter.beatKey = generatedChapter.beatKey;
   }
+  const conflictExec = resolveSyncedExecMeta("conflictLevel");
   if (
     evaluateChapterMetaField("conflictLevel", {
       baseVal: baselineChapter?.conflictLevel ?? null,
-      latestVal: latestChapter.conflictLevel ?? null,
+      latestVal: conflictExec.latestVal,
       genVal: generatedChapter.conflictLevel ?? null,
-      manualLock: latestChapter.conflictLevelSource === "user",
-      manualLockReason: `第 ${latestChapter.chapterOrder} 章的冲突强度由作者手动设定，已保留原值。`,
+      expectedOverride: conflictExec.expectedOverride,
+      hasExpectedOverride: conflictExec.hasExpectedOverride,
+      manualLock: latestChapter.conflictLevelSource === "user" || execChapterLocked,
+      manualLockReason: execChapterLocked
+        ? `第 ${latestChapter.chapterOrder} 章已人工锁定，已保留作者的冲突强度。`
+        : `第 ${latestChapter.chapterOrder} 章的冲突强度由作者手动设定，已保留原值。`,
     })
   ) {
     nextChapter.conflictLevel = generatedChapter.conflictLevel;
     nextChapter.conflictLevelSource = generatedChapter.conflictLevelSource;
   }
+  const revealExec = resolveSyncedExecMeta("revealLevel");
   if (
     evaluateChapterMetaField("revealLevel", {
       baseVal: baselineChapter?.revealLevel ?? null,
-      latestVal: latestChapter.revealLevel ?? null,
+      latestVal: revealExec.latestVal,
       genVal: generatedChapter.revealLevel ?? null,
+      expectedOverride: revealExec.expectedOverride,
+      hasExpectedOverride: revealExec.hasExpectedOverride,
+      manualLock: execChapterLocked,
+      manualLockReason: `第 ${latestChapter.chapterOrder} 章已人工锁定，已保留作者的揭秘强度。`,
     })
   ) {
     nextChapter.revealLevel = generatedChapter.revealLevel;
   }
+  const targetWordCountExec = resolveSyncedExecMeta("targetWordCount");
   if (
     evaluateChapterMetaField("targetWordCount", {
       baseVal: baselineChapter?.targetWordCount ?? null,
-      latestVal: latestChapter.targetWordCount ?? null,
+      latestVal: targetWordCountExec.latestVal,
       genVal: generatedChapter.targetWordCount ?? null,
+      expectedOverride: targetWordCountExec.expectedOverride,
+      hasExpectedOverride: targetWordCountExec.hasExpectedOverride,
+      manualLock: execChapterLocked,
+      manualLockReason: `第 ${latestChapter.chapterOrder} 章已人工锁定，已保留作者的目标字数。`,
     })
   ) {
     nextChapter.targetWordCount = generatedChapter.targetWordCount;
@@ -330,8 +442,9 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
   draftedChapterOrders: ReadonlySet<number>;
   preservedChapterFields: ReadonlyMap<string, ReadonlySet<string>>;
   baselineChapterTitlesById?: ReadonlyMap<string, string>;
-  liveExecChaptersById?: ReadonlyMap<string, { id: string; order: number; title: string; authorProvenance: string | null }>;
-  liveExecChaptersByOrder?: ReadonlyMap<number, { id: string; order: number; title: string; authorProvenance: string | null }>;
+  baselineExecChaptersById?: ReadonlyMap<string, ExecutionChapterGuardSnapshot>;
+  liveExecChaptersById?: ReadonlyMap<string, ExecutionChapterGuardSnapshot>;
+  liveExecChaptersByOrder?: ReadonlyMap<number, ExecutionChapterGuardSnapshot>;
 }): {
   workspace: VolumePlanDocument;
   versionSwitched: boolean;
@@ -348,6 +461,7 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
     draftedChapterOrders,
     preservedChapterFields,
     baselineChapterTitlesById,
+    baselineExecChaptersById,
     liveExecChaptersById,
     liveExecChaptersByOrder,
   } = params;
@@ -376,6 +490,7 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
   const generatedVolIds = new Set(generatedWorkspace.volumes.map((v) => v.id));
 
   const mergedVolumes: VolumePlan[] = [];
+  let volumeStatusChanged = false;
   for (const genVol of generatedWorkspace.volumes) {
     const baseVol = baselineVolById.get(genVol.id);
     const latestVol = latestVolById.get(genVol.id);
@@ -458,6 +573,15 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
       }
     }
 
+    // Preserve generator checkpoint status transitions (e.g. `active` <-> `chapter_list_partial:*`)
+    // so interrupted beat-chunked chapter generation can resume from persisted progress.
+    if (genVol.status && genVol.status !== (baseVol?.status ?? latestVol.status)) {
+      nextVol.status = genVol.status;
+      if (genVol.status !== latestVol.status) {
+        volumeStatusChanged = true;
+      }
+    }
+
     const baseChapById = new Map((baseVol?.chapters ?? []).map((c) => [c.id, c]));
     const latestChapById = new Map(latestVol.chapters.map((c) => [c.id, c]));
     const generatedChapIds = new Set(genVol.chapters.map((c) => c.id));
@@ -475,6 +599,7 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
         draftedChapterOrders,
         preservedFields: preservedChapterFields.get(genChap.id),
         baselineChapterTitlesById,
+        baselineExecChaptersById,
         liveExecChapter,
         sourceVersionId: baselineActiveVersionId,
         currentVersionId: latestActiveVersionId,
@@ -534,6 +659,7 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
   };
 
   const hasApplicableChanges = writeGuardSummary.appliedCount > 0
+    || volumeStatusChanged
     || nextBeatSheets !== latestWorkspace.beatSheets
     || nextStrategyPlan !== latestWorkspace.strategyPlan
     || nextCritiqueReport !== latestWorkspace.critiqueReport
@@ -588,6 +714,9 @@ export function advanceRegenerationBaseline(
 
     if (appliedKeys.has(`volume_plan:${mergedVol.id}:openPayoffs`)) {
       existingBaseVol.openPayoffs = structuredClone(mergedVol.openPayoffs);
+    }
+    if (mergedVol.status && mergedVol.status !== existingBaseVol.status) {
+      existingBaseVol.status = mergedVol.status;
     }
 
     const baseChapById = new Map(existingBaseVol.chapters.map((c) => [c.id, c]));
@@ -694,6 +823,16 @@ export async function loadBaselineChapterTitles(novelId: string): Promise<Map<st
   return new Map(rows.map((row) => [row.id, row.title]));
 }
 
+export async function loadBaselineExecutionChapters(
+  novelId: string,
+): Promise<Map<string, ExecutionChapterGuardSnapshot>> {
+  const rows = await prisma.chapter.findMany({
+    where: { novelId },
+    select: EXEC_CHAPTER_GUARD_SELECT,
+  });
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
 export function mergeSyncGuardOutcomes(
   previous: WriteGuardSummary | undefined,
   syncOutcomes: readonly WriteGuardItemOutcome[],
@@ -708,6 +847,7 @@ export async function prepareGuardedRegenerationCommit(params: {
   baselineWorkspace: VolumePlanDocument;
   baselineActiveVersionId: string | null;
   baselineChapterTitlesById?: ReadonlyMap<string, string>;
+  baselineExecChaptersById?: ReadonlyMap<string, ExecutionChapterGuardSnapshot>;
   generatedWorkspace: VolumePlanDocument;
 }): Promise<{
   workspace: VolumePlanDocument;
@@ -715,24 +855,66 @@ export async function prepareGuardedRegenerationCommit(params: {
   hasApplicableChanges: boolean;
   writeGuardSummary: WriteGuardSummary;
 }> {
-  const { tx, novelId, baselineWorkspace, baselineActiveVersionId, baselineChapterTitlesById, generatedWorkspace } = params;
-  const [activeVersion, activeVolumes, chapterRows, preservedChapterFields] = await Promise.all([
+  const {
+    tx,
+    novelId,
+    baselineWorkspace,
+    baselineActiveVersionId,
+    baselineChapterTitlesById,
+    baselineExecChaptersById,
+    generatedWorkspace,
+  } = params;
+  const [activeVersion, activeVolumes, preservedChapterFields] = await Promise.all([
     getActiveVersionRow(novelId, tx),
     listActiveVolumeRows(novelId, tx),
-    tx.chapter.findMany({
-      where: { novelId },
-      select: { id: true, order: true, title: true, content: true, authorProvenance: true },
-    }),
     readPreservedChapterFields(tx, novelId),
   ]);
 
-  const draftedRows = chapterRows.filter((row) => Boolean(row.content && row.content.trim().length > 0));
   const latestBase = activeVersion
     ? normalizeVolumeWorkspaceDocument(novelId, activeVersion.contentJson, { activeVersionId: activeVersion.id })
     : buildVolumeWorkspaceDocument({ novelId, volumes: activeVolumes });
   const latestWorkspace = activeVolumes.length > 0
     ? mergeSavedRouteRows(latestBase, activeVolumes)
     : latestBase;
+
+  // Never select `content` on Chapter rows inside the regeneration transaction:
+  // 2000-chapter novels carry tens of MB of prose. Instead filter non-empty prose
+  // on the database side (returning only `{ id, order }`) and fetch lightweight
+  // metadata columns scoped to chapters referenced by this workspace.
+  const candidateChapterIds = new Set<string>();
+  const candidateChapterOrders = new Set<number>();
+  for (const doc of [baselineWorkspace, latestWorkspace, generatedWorkspace]) {
+    for (const volume of doc.volumes) {
+      for (const chapter of volume.chapters) {
+        if (chapter.chapterId) candidateChapterIds.add(chapter.chapterId);
+        candidateChapterOrders.add(chapter.chapterOrder);
+      }
+    }
+  }
+  const hasCandidates = candidateChapterIds.size > 0 || candidateChapterOrders.size > 0;
+  const scopeFilters: Prisma.ChapterWhereInput[] = [];
+  if (candidateChapterIds.size > 0) scopeFilters.push({ id: { in: Array.from(candidateChapterIds) } });
+  if (candidateChapterOrders.size > 0) scopeFilters.push({ order: { in: Array.from(candidateChapterOrders) } });
+  const chapterScopeWhere: Prisma.ChapterWhereInput = hasCandidates
+    && candidateChapterIds.size + candidateChapterOrders.size <= 400
+    ? { novelId, OR: scopeFilters }
+    : { novelId };
+
+  const [draftedRows, chapterRows] = hasCandidates
+    ? await Promise.all([
+      tx.chapter.findMany({
+        where: {
+          ...chapterScopeWhere,
+          AND: [{ content: { not: null } }, { content: { not: "" } }],
+        },
+        select: { id: true, order: true },
+      }),
+      tx.chapter.findMany({
+        where: chapterScopeWhere,
+        select: EXEC_CHAPTER_GUARD_SELECT,
+      }),
+    ])
+    : [[], []];
 
   return mergeRegeneratedWorkspaceWithLatest({
     baselineWorkspace,
@@ -744,6 +926,7 @@ export async function prepareGuardedRegenerationCommit(params: {
     draftedChapterOrders: new Set(draftedRows.map((row) => row.order)),
     preservedChapterFields,
     baselineChapterTitlesById,
+    baselineExecChaptersById,
     liveExecChaptersById: new Map(chapterRows.map((row) => [row.id, row])),
     liveExecChaptersByOrder: new Map(chapterRows.map((row) => [row.order, row])),
   });

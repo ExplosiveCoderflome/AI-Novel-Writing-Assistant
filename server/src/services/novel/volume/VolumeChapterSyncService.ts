@@ -34,7 +34,10 @@ import {
   runVolumeWorkspaceTransaction,
 } from "./volumeWorkspacePersistence";
 import { mergeSavedRouteRows } from "./routeWindow";
-import { assertExpectedActiveVolumeVersion } from "./volumeRegenerationGuard";
+import {
+  assertExpectedActiveVolumeVersion,
+  type ExecutionChapterGuardSnapshot,
+} from "./volumeRegenerationGuard";
 import { resolveChapterAuthorProvenance } from "../chapterEditor/domain/chapterProvenance";
 
 export interface VolumeChapterSyncServiceDeps {
@@ -59,10 +62,11 @@ export interface VolumeChapterSyncOptions {
   /**
    * When provided (e.g. post-generation sync), ONLY updates the exact Chapter columns
    * corresponding to fields actually applied by the write guard for each chapter plan ID,
-   * leaving untouched chapters and fields (including concurrently renamed or human_locked titles) intact.
+   * leaving untouched chapters and fields (including concurrently edited or human_locked fields) intact.
    */
   scopedChapterFieldsByPlanId?: ReadonlyMap<string, ReadonlySet<string>>;
   baselineChapterTitlesById?: ReadonlyMap<string, string>;
+  baselineExecChaptersById?: ReadonlyMap<string, ExecutionChapterGuardSnapshot>;
   syncGuardOutcomes?: WriteGuardItemOutcome[];
 }
 
@@ -108,6 +112,7 @@ export class VolumeChapterSyncService {
         chapterStatus: true,
         authorProvenance: true,
         humanEditedAt: true,
+        updatedAt: true,
         expectation: true,
         targetWordCount: true,
         conflictLevel: true,
@@ -182,6 +187,40 @@ export class VolumeChapterSyncService {
       if (!input.allowIncompleteExecutionContracts) {
         this.assertSyncableChapterExecutionContracts(mergedDocument, input.executionContractChapterRange, skippedPageContracts);
       }
+
+      // Execute deletions FIRST inside the transaction with strict CAS on content, order,
+      // lock state, and timestamps. If any chapter slated for deletion was concurrently written
+      // or locked by the author, abort the whole transaction (409) so no prose or order shift leaks.
+      const deletedChapterIds = new Set<string>();
+      for (const item of plan.deletes) {
+        const live = existingChapterById.get(item.chapterId);
+        if (!live) {
+          continue;
+        }
+        if (resolveChapterAuthorProvenance(live) === "human_locked") {
+          throw new AppError("待删除章节已人工锁定，已中止本次同步以保护正文。", 409);
+        }
+        const deleteWhere: Prisma.ChapterWhereInput = {
+          id: item.chapterId,
+          novelId,
+          order: live.order,
+          content: live.content,
+          NOT: { authorProvenance: "human_locked" },
+          ...(live.humanEditedAt !== undefined ? { humanEditedAt: live.humanEditedAt } : {}),
+          ...(live.updatedAt !== undefined ? { updatedAt: live.updatedAt } : {}),
+        };
+        const deleted = await tx.chapter.deleteMany({
+          where: deleteWhere,
+        });
+        if (deleted.count !== 1) {
+          throw new AppError(
+            "待删除章节在同步期间已被修改或锁定，已中止本次同步以保护正文，请重新预览。",
+            409,
+          );
+        }
+        deletedChapterIds.add(item.chapterId);
+      }
+
       for (const item of plan.creates) {
         const created = await tx.chapter.create({
           data: {
@@ -204,18 +243,29 @@ export class VolumeChapterSyncService {
         linkUpdates.push({ volumeChapterId: item.chapter.id, chapterId: created.id });
       }
       const updatedChapterIds: string[] = [];
-      const titleConflictPlanIds = new Set<string>();
+      const conflictedPlanFieldsByPlanId = new Map<string, Set<string>>();
+      const recordConflictedPlanField = (planId: string, field: string) => {
+        let set = conflictedPlanFieldsByPlanId.get(planId);
+        if (!set) {
+          set = new Set<string>();
+          conflictedPlanFieldsByPlanId.set(planId, set);
+        }
+        set.add(field);
+      };
       const orderPreservedByChapterId = new Map<string, number>();
       let actualMoveCount = 0;
 
-      // For normal (non-scoped) sync, resolve chapter order collisions across ALL novel chapters
-      // so a human_locked chapter's reserved slot blocks the other half of a swap from creating duplicate orders.
+      // For normal (non-scoped) sync, resolve chapter order collisions across surviving chapters
+      // (excluding chapters already deleted above so freed slots can be re-occupied without gaps),
+      // while still reserving human_locked chapters' slots so swaps cannot create duplicate orders.
+      const remainingExistingChapters = existingChapters.filter((c) => !deletedChapterIds.has(c.id));
       const normalSyncBlockedOrderIds = options.scopedChapterFieldsByPlanId
         ? new Set<string>()
         : resolveChapterOrderCollisions({
-          allChapters: existingChapters.map((c) => ({ id: c.id, order: c.order })),
+          allChapters: remainingExistingChapters.map((c) => ({ id: c.id, order: c.order })),
           plannedCandidates: plan.updates
             .filter((item) => {
+              if (deletedChapterIds.has(item.chapterId)) return false;
               const live = existingChapterById.get(item.chapterId);
               if (!live || live.order === item.chapter.chapterOrder) return false;
               return resolveChapterAuthorProvenance(live) !== "human_locked";
@@ -241,70 +291,138 @@ export class VolumeChapterSyncService {
             continue;
           }
           const allowAll = allowed.has("chapter");
-          const nonTitleData: Prisma.ChapterUpdateManyMutationInput = {};
+          const baselineExec = options.baselineExecChaptersById?.get(item.chapterId);
+          type ScopedFieldSpec = {
+            planField: "title" | "summary" | "targetWordCount" | "conflictLevel" | "revealLevel" | "mustAvoid" | "taskSheet" | "sceneCards";
+            dbColumn: "title" | "expectation" | "targetWordCount" | "conflictLevel" | "revealLevel" | "mustAvoid" | "taskSheet" | "sceneCards";
+            nextValue: string | number | null;
+            expectedValue: string | number | null | undefined;
+          };
+          const candidateSpecs: ScopedFieldSpec[] = [];
+          if (allowAll || allowed.has("title")) {
+            candidateSpecs.push({
+              planField: "title",
+              dbColumn: "title",
+              nextValue: item.chapter.title,
+              expectedValue: baselineExec ? baselineExec.title : options.baselineChapterTitlesById?.get(item.chapterId),
+            });
+          }
           if (allowAll || allowed.has("summary")) {
-            nonTitleData.expectation = item.chapter.summary;
+            candidateSpecs.push({
+              planField: "summary",
+              dbColumn: "expectation",
+              nextValue: item.chapter.summary,
+              expectedValue: baselineExec?.expectation,
+            });
           }
           if (allowAll || allowed.has("targetWordCount")) {
-            nonTitleData.targetWordCount = item.chapter.targetWordCount ?? null;
+            candidateSpecs.push({
+              planField: "targetWordCount",
+              dbColumn: "targetWordCount",
+              nextValue: item.chapter.targetWordCount ?? null,
+              expectedValue: baselineExec?.targetWordCount,
+            });
           }
           if (allowAll || allowed.has("conflictLevel")) {
-            nonTitleData.conflictLevel = item.chapter.conflictLevel ?? null;
+            candidateSpecs.push({
+              planField: "conflictLevel",
+              dbColumn: "conflictLevel",
+              nextValue: item.chapter.conflictLevel ?? null,
+              expectedValue: baselineExec?.conflictLevel,
+            });
           }
           if (allowAll || allowed.has("revealLevel")) {
-            nonTitleData.revealLevel = item.chapter.revealLevel ?? null;
+            candidateSpecs.push({
+              planField: "revealLevel",
+              dbColumn: "revealLevel",
+              nextValue: item.chapter.revealLevel ?? null,
+              expectedValue: baselineExec?.revealLevel,
+            });
           }
           if (allowAll || allowed.has("mustAvoid")) {
-            nonTitleData.mustAvoid = item.chapter.mustAvoid ?? null;
+            candidateSpecs.push({
+              planField: "mustAvoid",
+              dbColumn: "mustAvoid",
+              nextValue: item.chapter.mustAvoid ?? null,
+              expectedValue: baselineExec?.mustAvoid,
+            });
           }
           if (!skippedPageContracts.has(item.chapter.id)) {
             if (allowAll || allowed.has("taskSheet")) {
-              nonTitleData.taskSheet = item.chapter.taskSheet?.trim() || null;
+              candidateSpecs.push({
+                planField: "taskSheet",
+                dbColumn: "taskSheet",
+                nextValue: item.chapter.taskSheet?.trim() || null,
+                expectedValue: baselineExec?.taskSheet,
+              });
             }
             if (allowAll || allowed.has("sceneCards")) {
-              nonTitleData.sceneCards = item.chapter.sceneCards ?? null;
+              candidateSpecs.push({
+                planField: "sceneCards",
+                dbColumn: "sceneCards",
+                nextValue: item.chapter.sceneCards ?? null,
+                expectedValue: baselineExec?.sceneCards,
+              });
             }
           }
-          if (Object.keys(nonTitleData).length > 0) {
-            const res = await tx.chapter.updateMany({
-              where: { id: item.chapterId, novelId },
-              data: nonTitleData,
-            });
-            if (res.count > 0) updatedChapterIds.push(item.chapterId);
-          }
 
-          if (allowAll || allowed.has("title")) {
-            const expectedExecTitle = options.baselineChapterTitlesById?.get(item.chapterId);
-            const titleRes = isManualLocked
+          const failedSpecs: ScopedFieldSpec[] = [];
+          for (const spec of candidateSpecs) {
+            const fieldRes = isManualLocked
               ? { count: 0 }
               : await tx.chapter.updateMany({
                 where: {
                   id: item.chapterId,
                   novelId,
                   NOT: { authorProvenance: "human_locked" },
-                  ...(expectedExecTitle !== undefined ? { title: expectedExecTitle } : {}),
+                  ...(spec.expectedValue !== undefined ? { [spec.dbColumn]: spec.expectedValue } : {}),
                 },
-                data: { title: item.chapter.title },
+                data: { [spec.dbColumn]: spec.nextValue },
               });
-            if (titleRes.count === 1) {
+            if (fieldRes.count === 1) {
               if (!updatedChapterIds.includes(item.chapterId)) updatedChapterIds.push(item.chapterId);
             } else {
-              titleConflictPlanIds.add(item.chapter.id);
-              const latestRow = await tx.chapter.findUnique({
-                where: { id: item.chapterId },
-                select: { title: true, authorProvenance: true },
-              });
-              const nowLocked = Boolean(latestRow && resolveChapterAuthorProvenance(latestRow) === "human_locked");
-              options.syncGuardOutcomes?.push(evaluateWriteGuard({
+              recordConflictedPlanField(item.chapter.id, spec.planField);
+              failedSpecs.push(spec);
+            }
+          }
+
+          if (failedSpecs.length > 0 && options.syncGuardOutcomes) {
+            const latestRow = await tx.chapter.findUnique({
+              where: { id: item.chapterId },
+              select: {
+                title: true,
+                expectation: true,
+                targetWordCount: true,
+                conflictLevel: true,
+                revealLevel: true,
+                mustAvoid: true,
+                taskSheet: true,
+                sceneCards: true,
+                authorProvenance: true,
+              },
+            });
+            const nowLocked = Boolean(latestRow && resolveChapterAuthorProvenance(latestRow) === "human_locked");
+            for (const spec of failedSpecs) {
+              const liveVal = latestRow ? latestRow[spec.dbColumn] : liveChapter?.[spec.dbColumn];
+              const expectedStr = spec.expectedValue !== undefined && spec.expectedValue !== null
+                ? String(spec.expectedValue)
+                : "";
+              const currentStr = liveVal !== undefined && liveVal !== null ? String(liveVal) : "";
+              const nextStr = spec.nextValue !== undefined && spec.nextValue !== null ? String(spec.nextValue) : "";
+              const valuesEqualAfterNorm = expectedStr.trim() === currentStr.trim();
+              options.syncGuardOutcomes.push(evaluateWriteGuard({
                 targetType: "chapter_plan",
                 targetId: item.chapter.id,
-                field: "title",
-                label: `第 ${item.chapter.chapterOrder} 章·title`,
-                expectedValue: expectedExecTitle ?? item.chapter.title,
-                currentValue: latestRow?.title ?? liveChapter?.title ?? "",
-                nextValue: item.chapter.title,
+                field: spec.planField,
+                label: `第 ${item.chapter.chapterOrder} 章·${spec.planField}`,
+                expectedValue: expectedStr,
+                currentValue: currentStr,
+                nextValue: nextStr,
                 manualLock: nowLocked,
-                manualLockReason: "该章节标题已人工锁定，已保留作者标题。",
+                manualLockReason: `该章节已人工锁定，已保留作者的 ${spec.planField}。`,
+                relatedContextChanged: !nowLocked && valuesEqualAfterNorm,
+                relatedContextReason: `第 ${item.chapter.chapterOrder} 章的 ${spec.planField} 在同步期间已有新修改，已保留作者内容。`,
                 canRegenerate: !nowLocked,
               }));
             }
@@ -370,18 +488,24 @@ export class VolumeChapterSyncService {
           data: { status: "stale" },
         });
       }
-      for (const item of plan.deletes) {
-        await tx.chapter.deleteMany({
-          where: { id: item.chapterId, novelId },
-        });
-      }
-      // Mirror untouched or conflicted live Chapter titles (and preserved orders on locked/colliding swaps)
+      // Mirror untouched or conflicted live Chapter fields (and preserved orders on locked/colliding swaps)
       // back into the workspace so reopening the planning page stays consistent with Chapter rows.
       let volumesWithLinks = this.applyChapterLinks(documentToPersist.volumes, linkUpdates);
       if (options.scopedChapterFieldsByPlanId || orderPreservedByChapterId.size > 0) {
         const liveChaptersForMirror = await tx.chapter.findMany({
           where: { novelId },
-          select: { id: true, title: true, order: true },
+          select: {
+            id: true,
+            title: true,
+            order: true,
+            expectation: true,
+            targetWordCount: true,
+            conflictLevel: true,
+            revealLevel: true,
+            mustAvoid: true,
+            taskSheet: true,
+            sceneCards: true,
+          },
         });
         const liveById = new Map(liveChaptersForMirror.map((row) => [row.id, row]));
         volumesWithLinks = volumesWithLinks.map((volume) => ({
@@ -392,9 +516,31 @@ export class VolumeChapterSyncService {
             let nextChapter = chapter;
             if (options.scopedChapterFieldsByPlanId) {
               const allowed = options.scopedChapterFieldsByPlanId.get(chapter.id);
+              const conflicts = conflictedPlanFieldsByPlanId.get(chapter.id);
               const titleWasGenerated = Boolean(allowed && (allowed.has("chapter") || allowed.has("title")));
-              if ((!titleWasGenerated || titleConflictPlanIds.has(chapter.id)) && live.title !== chapter.title) {
+              if ((!titleWasGenerated || conflicts?.has("title")) && live.title !== nextChapter.title) {
                 nextChapter = { ...nextChapter, title: live.title };
+              }
+              if (conflicts?.has("summary")) {
+                nextChapter = { ...nextChapter, summary: live.expectation ?? "" };
+              }
+              if (conflicts?.has("targetWordCount")) {
+                nextChapter = { ...nextChapter, targetWordCount: live.targetWordCount };
+              }
+              if (conflicts?.has("conflictLevel")) {
+                nextChapter = { ...nextChapter, conflictLevel: live.conflictLevel };
+              }
+              if (conflicts?.has("revealLevel")) {
+                nextChapter = { ...nextChapter, revealLevel: live.revealLevel };
+              }
+              if (conflicts?.has("mustAvoid")) {
+                nextChapter = { ...nextChapter, mustAvoid: live.mustAvoid };
+              }
+              if (conflicts?.has("taskSheet")) {
+                nextChapter = { ...nextChapter, taskSheet: live.taskSheet };
+              }
+              if (conflicts?.has("sceneCards")) {
+                nextChapter = { ...nextChapter, sceneCards: live.sceneCards };
               }
             }
             const preservedOrder = orderPreservedByChapterId.get(live.id);

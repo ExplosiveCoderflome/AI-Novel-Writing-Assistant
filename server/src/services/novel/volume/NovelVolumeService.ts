@@ -20,10 +20,11 @@ import {
   advanceRegenerationBaseline,
   assertExpectedActiveVolumeVersion,
   extractAppliedChapterFieldsByPlanId,
-  loadBaselineChapterTitles,
+  loadBaselineExecutionChapters,
   mergeSyncGuardOutcomes,
   mergeWriteGuardSummaries,
   prepareGuardedRegenerationCommit,
+  type ExecutionChapterGuardSnapshot,
 } from "./volumeRegenerationGuard";
 import { DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE } from "../../../modules/director";
 import type { Prisma } from "@prisma/client";
@@ -189,6 +190,7 @@ export class NovelVolumeService {
         baselineWorkspace: VolumePlanDocument;
         baselineActiveVersionId: string | null;
         baselineChapterTitlesById?: ReadonlyMap<string, string>;
+        baselineExecChaptersById?: ReadonlyMap<string, ExecutionChapterGuardSnapshot>;
       };
     } = {},
   ): Promise<VolumePlanDocument> {
@@ -217,6 +219,7 @@ export class NovelVolumeService {
           baselineWorkspace: options.regenerationBaseline.baselineWorkspace,
           baselineActiveVersionId: options.regenerationBaseline.baselineActiveVersionId,
           baselineChapterTitlesById: options.regenerationBaseline.baselineChapterTitlesById,
+          baselineExecChaptersById: options.regenerationBaseline.baselineExecChaptersById,
           generatedWorkspace: document,
         });
         regenerationSummary = guarded.writeGuardSummary;
@@ -381,9 +384,16 @@ export class NovelVolumeService {
   }
 
   async updateVolumes(novelId: string, input: unknown): Promise<VolumePlanDocument> {
-    const { workspaceInput, syncToChapterExecution, expectedActiveVersionId, expectedVolumeContentDigest } = extractVolumeWorkspaceUpdateInput(input);
+    const {
+      workspaceInput,
+      syncToChapterExecution,
+      syncDerivedOutline,
+      expectedActiveVersionId,
+      expectedVolumeContentDigest,
+    } = extractVolumeWorkspaceUpdateInput(input);
     return this.updateVolumesWithOptions(novelId, workspaceInput, {
       syncToChapterExecution,
+      syncDerivedOutline,
       expectedActiveVersionId,
       expectedVolumeContentDigest,
       recoverReplan: true,
@@ -441,6 +451,7 @@ export class NovelVolumeService {
       volumeUpdateReason?: VolumeUpdateReason;
       syncPayoffLedger?: boolean;
       syncToChapterExecution?: boolean;
+      syncDerivedOutline?: boolean;
       emitEvent?: boolean;
       memoryTelemetry?: VolumeMemoryTelemetry;
       recoverReplan?: boolean;
@@ -457,6 +468,7 @@ export class NovelVolumeService {
       emitEvent: options.emitEvent,
       syncPayoffLedger: options.syncPayoffLedger
         ?? hasPayoffLedgerRelevantPlanChanges(currentDocument.volumes, mergedDocument.volumes),
+      syncDerivedOutline: options.syncDerivedOutline,
       memoryTelemetry: options.memoryTelemetry,
       recoverReplan: options.recoverReplan,
       expectedActiveVersionId: options.expectedActiveVersionId,
@@ -749,7 +761,7 @@ export class NovelVolumeService {
           : persistedWorkspace;
       let effectiveBaselineWorkspace = structuredClone(workspace);
       const baselineActiveVersionId = persistedWorkspace.activeVersionId ?? null;
-      const baselineChapterTitlesById = await loadBaselineChapterTitles(novelId);
+      const baselineExecChaptersById = await loadBaselineExecutionChapters(novelId);
       let lastPersistedDocument: VolumePlanDocument | undefined;
       let accumulatedWriteGuardSummary: WriteGuardSummary | undefined;
       logMemoryUsage({
@@ -787,7 +799,7 @@ export class NovelVolumeService {
                   regenerationBaseline: {
                     baselineWorkspace: effectiveBaselineWorkspace,
                     baselineActiveVersionId,
-                    baselineChapterTitlesById,
+                    baselineExecChaptersById,
                   },
                   memoryTelemetry: {
                     taskId: options.taskId,
@@ -829,7 +841,7 @@ export class NovelVolumeService {
           regenerationBaseline: {
             baselineWorkspace: effectiveBaselineWorkspace,
             baselineActiveVersionId,
-            baselineChapterTitlesById,
+            baselineExecChaptersById,
           },
           memoryTelemetry: {
             taskId: options.taskId,
@@ -867,7 +879,7 @@ export class NovelVolumeService {
             expectedActiveVersionId: baselineActiveVersionId,
             preserveConcurrentVolumeEdits: true,
             scopedChapterFieldsByPlanId: extractAppliedChapterFieldsByPlanId(accumulatedWriteGuardSummary),
-            baselineChapterTitlesById,
+            baselineExecChaptersById,
             syncGuardOutcomes,
           });
           accumulatedWriteGuardSummary = mergeSyncGuardOutcomes(accumulatedWriteGuardSummary, syncGuardOutcomes);
@@ -890,9 +902,16 @@ export class NovelVolumeService {
         chapterCount: finalDocument.volumes.reduce((sum, volume) => sum + volume.chapters.length, 0),
         beatSheetCount: finalDocument.beatSheets.length,
       });
-      return accumulatedWriteGuardSummary
+      const resultDocument = accumulatedWriteGuardSummary
         ? { ...finalDocument, writeGuardSummary: accumulatedWriteGuardSummary }
         : finalDocument;
+      if (options.persistBeforeReturn || lastPersistedDocument) {
+        Object.defineProperty(resultDocument, Symbol.for("ai-novel.volumeGenerateAlreadyPersisted"), {
+          value: true,
+          enumerable: false,
+        });
+      }
+      return resultDocument;
     });
   }
 

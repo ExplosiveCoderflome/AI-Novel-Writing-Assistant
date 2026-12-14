@@ -177,11 +177,27 @@ function toVolumePlanUpdateData(
   return data;
 }
 
+function resolveIncomingConflictLevelSource(
+  chapter: VolumeChapterPlan,
+  hasConflictLevel: boolean,
+  hasConflictLevelSource: boolean,
+): VolumeChapterPlan["conflictLevelSource"] {
+  if (!hasConflictLevel) {
+    return chapter.conflictLevelSource ?? null;
+  }
+  if (chapter.conflictLevelSource !== undefined && chapter.conflictLevelSource !== null) {
+    return chapter.conflictLevelSource;
+  }
+  if (hasConflictLevelSource && chapter.conflictLevel === null) {
+    return null;
+  }
+  return "ai";
+}
+
 function toVolumeChapterPlanData(volumeId: string, chapter: VolumeChapterPlan): Prisma.VolumeChapterPlanUncheckedCreateInput {
   const hasConflictLevel = Object.prototype.hasOwnProperty.call(chapter, "conflictLevel");
-  const conflictLevelSource = hasConflictLevel
-    ? chapter.conflictLevelSource ?? "ai"
-    : chapter.conflictLevelSource ?? null;
+  const hasConflictLevelSource = Object.prototype.hasOwnProperty.call(chapter, "conflictLevelSource");
+  const conflictLevelSource = resolveIncomingConflictLevelSource(chapter, hasConflictLevel, hasConflictLevelSource);
   return {
     id: chapter.id,
     volumeId,
@@ -238,7 +254,7 @@ function toVolumeChapterPlanUpdateData(
   const data: Prisma.VolumeChapterPlanUncheckedUpdateInput = baseData;
   const hasConflictLevel = Object.prototype.hasOwnProperty.call(chapter, "conflictLevel");
   const hasConflictLevelSource = Object.prototype.hasOwnProperty.call(chapter, "conflictLevelSource");
-  const incomingSource = hasConflictLevel ? chapter.conflictLevelSource ?? "ai" : chapter.conflictLevelSource ?? null;
+  const incomingSource = resolveIncomingConflictLevelSource(chapter, hasConflictLevel, hasConflictLevelSource);
   const preserveUserConflictLevel = shouldPreserveUserConflictLevel({
     existingSource: existingChapter?.conflictLevelSource,
     existingValue: existingChapter?.conflictLevel,
@@ -327,7 +343,7 @@ function isChapterRowCurrent(
 ): boolean {
   const hasConflictLevel = Object.prototype.hasOwnProperty.call(chapter, "conflictLevel");
   const hasConflictLevelSource = Object.prototype.hasOwnProperty.call(chapter, "conflictLevelSource");
-  const incomingSource = hasConflictLevel ? chapter.conflictLevelSource ?? "ai" : chapter.conflictLevelSource ?? null;
+  const incomingSource = resolveIncomingConflictLevelSource(chapter, hasConflictLevel, hasConflictLevelSource);
   const preserveUserConflictLevel = shouldPreserveUserConflictLevel({
     existingSource: row.conflictLevelSource,
     existingValue: row.conflictLevel,

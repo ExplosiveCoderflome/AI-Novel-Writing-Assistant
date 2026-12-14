@@ -197,9 +197,18 @@ export function registerNovelVolumeRoutes(input: RegisterNovelVolumeRoutesInput)
             res.write(`data: ${JSON.stringify({ type: "progress", event })}\n\n`);
           } } : {}),
         });
-        const responseData = useSlim
-          ? buildSlimVolumeGenerationResponse(data)
+        const alreadyPersisted = Boolean(
+          data && (data as unknown as Record<symbol, unknown>)[Symbol.for("ai-novel.volumeGenerateAlreadyPersisted")],
+        );
+        const persistedData = persistForSlim && !alreadyPersisted
+          ? await novelService.updateVolumes(id, {
+            ...data,
+            syncToChapterExecution: syncForSlim,
+          })
           : data;
+        const responseData = useSlim
+          ? buildSlimVolumeGenerationResponse(persistedData)
+          : persistedData;
         const response = {
           success: true,
           data: responseData,

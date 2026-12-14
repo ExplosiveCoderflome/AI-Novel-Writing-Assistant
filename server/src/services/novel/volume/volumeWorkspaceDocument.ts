@@ -30,6 +30,7 @@ function isRecord(value: unknown): value is JsonRecord {
 export function extractVolumeWorkspaceUpdateInput(input: unknown): {
   workspaceInput: unknown;
   syncToChapterExecution: boolean;
+  syncDerivedOutline?: boolean;
   expectedActiveVersionId?: string | null;
   expectedVolumeContentDigest?: string | null;
 } {
@@ -39,10 +40,19 @@ export function extractVolumeWorkspaceUpdateInput(input: unknown): {
       syncToChapterExecution: false,
     };
   }
-  const { syncToChapterExecution, expectedActiveVersionId, expectedVolumeContentDigest, ...workspaceInput } = input;
+  const {
+    syncToChapterExecution,
+    syncDerivedOutline,
+    expectedActiveVersionId,
+    expectedVolumeContentDigest,
+    ...workspaceInput
+  } = input;
   return {
     workspaceInput,
     syncToChapterExecution: syncToChapterExecution === true,
+    ...("syncDerivedOutline" in input && typeof syncDerivedOutline === "boolean"
+      ? { syncDerivedOutline }
+      : {}),
     ...("expectedActiveVersionId" in input
       ? { expectedActiveVersionId: typeof expectedActiveVersionId === "string" ? expectedActiveVersionId : null }
       : {}),

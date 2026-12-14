@@ -259,6 +259,7 @@ export class DefaultNovelApplicationServices {
       restoreVolumes: (targetNovelId, volumes, restoreOpts) =>
         this.volumeService.updateVolumes(targetNovelId, {
           volumes,
+          syncDerivedOutline: false,
           ...(restoreOpts && "expectedActiveVersionId" in restoreOpts
             ? { expectedActiveVersionId: restoreOpts.expectedActiveVersionId }
             : {}),
