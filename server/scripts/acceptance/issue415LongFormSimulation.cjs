@@ -199,6 +199,8 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
     readBatchOutcome,
     resolveDirectorIssueDecision,
     PrismaRunRepository,
+    PrismaCommandRepository,
+    resumeBusiness,
     DirectorWorker,
   } = deps;
 
@@ -696,6 +698,19 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
   const allBlocks = ctxPkg.chapterWriteContext ? deps.getAllContextBlocks(ctxPkg) : [];
   const compressionLog = deps.buildCompressionLog(allBlocks, 2600);
   const tightCompressionLog = deps.buildCompressionLog(allBlocks, 320);
+  const requiredBlockIds = allBlocks.filter((block) => block.required).map((block) => block.id);
+  const tightDroppedIds = Array.isArray(tightCompressionLog.dropped) ? tightCompressionLog.dropped : [];
+  const tightSummarizedIds = Array.isArray(tightCompressionLog.summarized) ? tightCompressionLog.summarized : [];
+  const droppedRequiredBlockIds = requiredBlockIds.filter((id) => tightDroppedIds.includes(id));
+  assert.deepEqual(
+    droppedRequiredBlockIds,
+    [],
+    `Tier ${chapterCount} tight 320-token budget must NEVER drop required core constraint blocks`,
+  );
+  assert.ok(
+    tightDroppedIds.length + tightSummarizedIds.length > 0,
+    `Tier ${chapterCount} tight 320-token budget should exercise budget compression`,
+  );
   budgetTelemetry = {
     usedTokens: Number(compressionLog.usedTokens ?? 0),
     budgetTokens: Number(compressionLog.budgetTokens ?? 2600),
@@ -703,10 +718,16 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
     summarizedCount: Array.isArray(compressionLog.summarized) ? compressionLog.summarized.length : 0,
     droppedIds: Array.isArray(compressionLog.dropped) ? compressionLog.dropped : [],
     summarizedIds: Array.isArray(compressionLog.summarized) ? compressionLog.summarized : [],
-    tightBudgetTokens: 320,
-    tightBudgetTrimmedCount: Array.isArray(tightCompressionLog.dropped)
-      ? tightCompressionLog.dropped.length + (Array.isArray(tightCompressionLog.summarized) ? tightCompressionLog.summarized.length : 0)
-      : 0,
+    tightBudget: {
+      budgetTokens: 320,
+      usedTokens: Number(tightCompressionLog.usedTokens ?? 0),
+      droppedCount: tightDroppedIds.length,
+      summarizedCount: tightSummarizedIds.length,
+      droppedIds: tightDroppedIds,
+      summarizedIds: tightSummarizedIds,
+      requiredBlockIds,
+      droppedRequiredBlockIds,
+    },
   };
   const hasHardConstraint = (ctxPkg.bookContract?.hardConstraints ?? []).some((line) => line.includes(`硬约束-${chapterCount}章`));
   const hasWorldRule = (ctxPkg.storyWorldSlice?.appliedRules ?? []).some((r) => r.summary.includes(`世界铁律-${chapterCount}章`));
@@ -907,29 +928,17 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
   assert.equal(cfOutcome.chapters[2].closed, false);
   assert.equal(cfOutcome.chapters[3].closed, false);
 
-  // Resume chapter N-1 through real ManualChapterStore + ChapterPipelineFinalizationStore, then inject
-  // post-write / pre-ack interruption & replay: receipt load hits cache (0 duplicate prose writes) & stale save rejects!
-  const resumeTarget = batchChapters[2];
-  const resumedProse = `第${resumeTarget.order}章中断恢复实写正文：承接第${resumeTarget.order - 1}章完成落盘。`;
-  await manualStore.updateChapter(novel.id, resumeTarget.id, { content: resumedProse, chapterStatus: "completed" });
-  realServiceWrites += 1;
-  await finalizationStore.save(novel.id, resumeTarget.id, `batch-${chapterCount}`, resumedProse, buildDeterministicFinalizationResult(true));
-  // Simulated retry/replay after crash between save and caller acknowledgement:
-  const loadedReceipt = await finalizationStore.load(novel.id, resumeTarget.id, `batch-${chapterCount}`);
-  assert.ok(loadedReceipt && loadedReceipt.content === resumedProse && loadedReceipt.result.pass === true);
-  // Replaying same receipt save stays idempotent (1 row) while stale-content receipt save MUST reject!
-  await finalizationStore.save(novel.id, resumeTarget.id, `batch-${chapterCount}`, resumedProse, buildDeterministicFinalizationResult(true));
-  await assert.rejects(
-    () => finalizationStore.save(novel.id, resumeTarget.id, `batch-${chapterCount}`, "过期旧稿内容", buildDeterministicFinalizationResult(true)),
-    (err) => err.name === "ChapterArtifactSyncBoundaryError",
-  );
-  const receiptCount = await prisma.chapterArtifactSyncCheckpoint.count({
-    where: { novelId: novel.id, chapterId: resumeTarget.id, artifactType: "chapter_pipeline_finalization:v1" },
+  // Snapshot closed chapters' timestamps so we can prove resumed execution NEVER rewrites closed chapters.
+  const closedChaptersBeforeResume = await prisma.chapter.findMany({
+    where: { id: { in: [batchChapters[0].id, batchChapters[1].id] } },
+    select: { id: true, updatedAt: true, content: true },
   });
-  if (receiptCount !== 1) duplicateWriteViolations += 1;
-  assert.equal(receiptCount, 1);
+  const closedSnapshotById = new Map(closedChaptersBeforeResume.map((row) => [row.id, row]));
 
-  // Quality-first: decision -> paused job + paused run -> 3 worker polls keep pause -> explicit resume syncs both!
+  // Quality-first: pause at chapter N-2 boundary -> 3 worker polls keep pause -> real resume command
+  // (PrismaCommandRepository + resumeBusiness) clears pendingManualRecovery -> worker leases & writes
+  // ONLY next unclosed chapter (N-1) via real ManualChapterStore + ChapterPipelineFinalizationStore!
+  const resumeTarget = batchChapters[2];
   const runIdQuality = `run-qf-${chapterCount}-${randomUUID().slice(0, 8)}`;
   const qfDecision = resolveDirectorIssueDecision({
     occurrence: {
@@ -937,7 +946,7 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
       issueCode: "quality.chapter_below_threshold",
       stage: "chapter_review",
       summary: "质量优先模式下章节未达标，需在已保存边界暂停等待作者恢复",
-      chapterOrder: resumeTarget.order,
+      chapterOrder: batchChapters[1].order,
       attempt: 1,
       maxAttempts: 1,
       hasUsableOutput: true,
@@ -956,12 +965,12 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
       endOrder: batchEndOrder,
       status: "queued",
       pendingManualRecovery: true,
-      error: `质量优先暂停：请确认第${resumeTarget.order}章后再恢复。`,
+      error: `质量优先暂停：请确认第${batchChapters[1].order}章后再恢复。`,
       payload: JSON.stringify({
         directorNext: {
           runId: runIdQuality,
           resolvedDecisionCount: 0,
-          decisions: [{ ...qfDecision, chapterOrder: resumeTarget.order }],
+          decisions: [{ ...qfDecision, chapterOrder: batchChapters[1].order }],
         },
       }),
     },
@@ -982,6 +991,15 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
     planVersion: "v1",
     issuePolicy: { mode: "quality_first" },
   });
+  await prisma.directorNextEvent.create({
+    data: {
+      id: `${runIdQuality}:1`,
+      runId: runIdQuality,
+      seq: 1,
+      type: "chapter_batch_job",
+      payloadJson: JSON.stringify({ jobId: qfJob.id }),
+    },
+  });
   control = await runRepo.transition(runIdQuality, { type: "start" }, control.version);
   control = await runRepo.transition(
     runIdQuality,
@@ -990,11 +1008,32 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
   );
 
   let workerInvokedCount = 0;
+  const resumedExecutedOrders = [];
   const worker = new DirectorWorker({
     runRepository: runRepo,
     executor: {
       async runOnce() {
         workerInvokedCount += 1;
+        // Real post-resume boundary inspection: find the next unclosed chapter and write ONLY it.
+        const liveOutcome = await readBatchOutcome(
+          { id: qfJob.id },
+          { runId: runIdQuality, contract: { novelId: novel.id, issuePolicy: { mode: "quality_first" } } },
+        );
+        const nextUnclosed = liveOutcome.chapters.find((c) => !c.closed);
+        assert.ok(nextUnclosed && nextUnclosed.order === resumeTarget.order, "Resumed run must continue at first unclosed chapter");
+        const resumedProse = `第${resumeTarget.order}章中断恢复实写正文：承接第${resumeTarget.order - 1}章完成落盘。`;
+        await manualStore.updateChapter(novel.id, resumeTarget.id, { content: resumedProse, chapterStatus: "completed" });
+        realServiceWrites += 1;
+        await finalizationStore.save(novel.id, resumeTarget.id, `batch-${chapterCount}`, resumedProse, buildDeterministicFinalizationResult(true));
+        // Simulate crash between save and caller acknowledgement -> receipt replay stays idempotent & stale save rejects!
+        const loadedReceipt = await finalizationStore.load(novel.id, resumeTarget.id, `batch-${chapterCount}`);
+        assert.ok(loadedReceipt && loadedReceipt.content === resumedProse && loadedReceipt.result.pass === true);
+        await finalizationStore.save(novel.id, resumeTarget.id, `batch-${chapterCount}`, resumedProse, buildDeterministicFinalizationResult(true));
+        await assert.rejects(
+          () => finalizationStore.save(novel.id, resumeTarget.id, `batch-${chapterCount}`, "过期旧稿内容", buildDeterministicFinalizationResult(true)),
+          (err) => err.name === "ChapterArtifactSyncBoundaryError",
+        );
+        resumedExecutedOrders.push(nextUnclosed.order);
       },
     },
     runtime: {
@@ -1014,19 +1053,45 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
   const jobAfterPolling = await prisma.generationJob.findUnique({ where: { id: qfJob.id } });
   assert.equal(controlAfterPolling?.status, "paused");
   assert.equal(jobAfterPolling?.pendingManualRecovery, true);
+  assert.equal(((await prisma.chapter.findUniqueOrThrow({ where: { id: resumeTarget.id } })).content ?? "").trim(), "");
 
-  // Explicit user resume transitions run paused -> running, clears pendingManualRecovery,
-  // and verifies DirectorWorker.tick() genuinely leases & invokes the resumed run once!
-  const resumedControl = await runRepo.transition(runIdQuality, { type: "resume" }, controlAfterPolling.version);
-  await prisma.generationJob.update({ where: { id: qfJob.id }, data: { pendingManualRecovery: false, status: "running" } });
+  // Explicit user resume via REAL PrismaCommandRepository + resumeBusiness (clears pendingManualRecovery in tx!)
+  const commandRepo = new PrismaCommandRepository(prisma, { resumeBusiness });
+  const resumedCommand = await commandRepo.transition({
+    id: `cmd-resume-${chapterCount}-${randomUUID().slice(0, 8)}`,
+    idempotencyKey: `idem-resume-${runIdQuality}`,
+    runId: runIdQuality,
+    type: "resume",
+    expectedVersion: controlAfterPolling.version,
+    event: { type: "resume" },
+    payload: { reason: "author_confirmed_boundary" },
+  });
+  const jobAfterResumeCommand = await prisma.generationJob.findUnique({ where: { id: qfJob.id } });
+  assert.equal(resumedCommand.control.status, "running");
+  assert.equal(jobAfterResumeCommand?.pendingManualRecovery, false, "Real resumeBusiness command must clear pendingManualRecovery");
+
+  // Worker now leases & executes ONLY the next unclosed chapter (N-1), leaving closed chapters untouched!
   const workerLeasedAfterResume = await worker.tick();
   assert.equal(workerLeasedAfterResume, true);
   assert.equal(workerInvokedCount, 1);
-  await prisma.generationJob.update({ where: { id: qfJob.id }, data: { status: "succeeded" } });
-  const jobAfterResume = await prisma.generationJob.findUnique({ where: { id: qfJob.id } });
+  assert.deepEqual(resumedExecutedOrders, [resumeTarget.order]);
+
+  const closedChaptersAfterResume = await prisma.chapter.findMany({
+    where: { id: { in: [batchChapters[0].id, batchChapters[1].id] } },
+    select: { id: true, updatedAt: true, content: true },
+  });
+  for (const row of closedChaptersAfterResume) {
+    const before = closedSnapshotById.get(row.id);
+    assert.equal(row.updatedAt.getTime(), before.updatedAt.getTime(), "Closed chapter must not be rewritten on resume");
+    assert.equal(row.content, before.content);
+  }
+  const receiptCount = await prisma.chapterArtifactSyncCheckpoint.count({
+    where: { novelId: novel.id, chapterId: resumeTarget.id, artifactType: "chapter_pipeline_finalization:v1" },
+  });
+  if (receiptCount !== 1) duplicateWriteViolations += 1;
+  assert.equal(receiptCount, 1);
+
   const controlAfterResumeTick = await runRepo.getControl(runIdQuality);
-  assert.equal(resumedControl.status, "running");
-  assert.equal(jobAfterResume?.pendingManualRecovery, false);
   await runRepo.transition(runIdQuality, { type: "complete" }, controlAfterResumeTick.version);
 
   // ---------------------------------------------------------------------------
@@ -1086,6 +1151,7 @@ async function runSingleTierSimulation({ chapterCount, deps }) {
     constraintsRetained: hasHardConstraint && hasWorldRule,
     completionFirstContinued: cfOutcome.stopSignal === undefined && cfOutcome.debts.length === 1,
     qualityFirstPausedAndHeld: controlAfterPolling?.status === "paused" && workerLeasedAfterResume && workerInvokedCount === 1,
+    resumedExecutedOrders,
     passed: true,
   };
 }
@@ -1128,6 +1194,8 @@ function loadProductionDeps() {
   const { readBatchOutcome } = require("../../dist/app/director/batchOutcome");
   const { resolveDirectorIssueDecision } = require("@ai-novel/shared/types/directorIssue");
   const { PrismaRunRepository } = require("../../dist/modules/director/infrastructure/prismaRunRepository");
+  const { PrismaCommandRepository } = require("../../dist/modules/director/infrastructure/prismaCommandRepository");
+  const { resumeBusiness } = require("../../dist/app/director/savedContent");
   const { DirectorWorker } = require("../../dist/modules/director/application/worker");
 
   return {
@@ -1158,6 +1226,8 @@ function loadProductionDeps() {
     readBatchOutcome,
     resolveDirectorIssueDecision,
     PrismaRunRepository,
+    PrismaCommandRepository,
+    resumeBusiness,
     DirectorWorker,
   };
 }
