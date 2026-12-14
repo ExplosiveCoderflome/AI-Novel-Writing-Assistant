@@ -22,6 +22,25 @@
         } catch {
           // 启动阶段使用默认浅色主题，React 挂载后会继续校正偏好。
         }
+        try {
+          const fontScales = { small: "0.9", standard: "1", large: "1.1", extraLarge: "1.25" };
+          const runtime = window.__AI_NOVEL_RUNTIME__;
+          const nativeSize = runtime && runtime.mode === "desktop" ? runtime.uiFontSize : undefined;
+          let storedSize = null;
+          try {
+            storedSize = localStorage.getItem("ai-novel.ui.fontSize");
+          } catch {
+            // 受限存储时继续使用原生桌面偏好或默认档位。
+          }
+          const resolvedFontSize = Object.prototype.hasOwnProperty.call(fontScales, nativeSize)
+            ? nativeSize
+            : (Object.prototype.hasOwnProperty.call(fontScales, storedSize) ? storedSize : "standard");
+          if (resolvedFontSize !== "standard") {
+            document.documentElement.style.setProperty("--ui-font-scale", fontScales[resolvedFontSize]);
+          }
+        } catch {
+          // 启动阶段使用默认字号档位，React 挂载后会继续校正偏好。
+        }
       })();
     </script>
     <style>

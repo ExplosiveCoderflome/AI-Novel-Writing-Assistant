@@ -22,7 +22,7 @@ export default function AppearanceSettingsPage() {
       <section className="space-y-2 text-sm font-medium">
         <label htmlFor="ui-font-size">{t("fontSize")}</label>
         <Select value={fontSize} onValueChange={value => setFontSize(value as UiFontSize)}>
-          <SelectTrigger id="ui-font-size" className="h-10 font-normal"><SelectValue /></SelectTrigger>
+          <SelectTrigger id="ui-font-size" className="min-h-10 h-auto font-normal"><SelectValue /></SelectTrigger>
           <SelectContent>
             {uiFontSizes.map(size => <SelectItem key={size} value={size}>{t(`fontSizes.${size}`)}</SelectItem>)}
           </SelectContent>
