@@ -19,6 +19,8 @@ export default {
   "polishBeatUnwrittenTitles": "Polish beat titles",
   "polishingChapterTitles": "Polishing titles…",
   "polishChapterTitlesDone": "Polished {{count}} unwritten chapter title(s).",
+  "polishChapterTitlesPartial": "Polished {{count}} unwritten chapter title(s); skipped {{skipped}} changed during polishing.",
+  "polishChapterTitlesSkippedAll": "Target chapters changed, gained prose, or switched version during polishing—kept the latest saved content.",
   "polishChapterTitlesUnchanged": "Unwritten chapter titles already look solid—no changes needed.",
   "polishChapterTitlesFailed": "Could not polish chapter titles. Please try again.",
   "allBeats": "All beats",

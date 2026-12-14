@@ -1,5 +1,6 @@
 import { exactCharacter } from "./ownership";
 import { compact, nullable, type ConsumerWriter } from "./types";
+import { mergeVerifiedVoiceEvidence } from "../../../../../services/novel/characterDialogue/voiceContext";
 
 export const writeKnowledge: ConsumerWriter = async ({ tx, context, output }) => {
   const novelId = context.run.progress.unit.novelId;
@@ -31,7 +32,8 @@ export const writeMind: ConsumerWriter = async ({ tx, context, output }) => {
     await tx.characterMindSnapshot.create({ data: { novelId, characterId, sourceChapterId: chapterId, sourceType: "artifact_delta",
       currentInterpretation: compact(update.currentInterpretation), privateIntent: nullable(update.privateIntent), activePlan: nullable(update.activePlan),
       emotionalStance: nullable(update.emotionalStance), actionTendency: nullable(update.actionTendency), decisionTrigger: nullable(update.decisionTrigger),
-      beliefsJson: JSON.stringify(update.beliefs), misbeliefsJson: JSON.stringify(update.misbeliefs), evidenceJson: JSON.stringify(update.evidence),
+      beliefsJson: JSON.stringify(update.beliefs), misbeliefsJson: JSON.stringify(update.misbeliefs),
+      evidenceJson: JSON.stringify(mergeVerifiedVoiceEvidence(update.evidence, update.spokenQuotes, context.content)),
       confidence: update.confidence ?? null, isCurrent: true } }); count++;
   }
   return { characterMindSnapshotCount: count, unresolvedIdentityCount };

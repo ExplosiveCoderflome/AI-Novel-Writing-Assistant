@@ -9,9 +9,8 @@ import {
 } from "../../../prompting/prompts/novel/characterMind.prompts";
 import type { CharacterMindDelta, CharacterMindSnapshotItem } from "../../../prompting/prompts/novel/characterMind.promptSchemas";
 import {
-  cleanSpokenQuote,
-  encodeAttributedVoiceQuote,
-  isQuoteVerifiedInChapterContent,
+  filterVerifiedMindEvidence,
+  mergeVerifiedVoiceEvidence,
 } from "../characterDialogue/voiceContext";
 import type {Prisma} from "@prisma/client";
 
@@ -67,7 +66,7 @@ function serialize(row: {
   novelId: string;
   characterId: string;
   sourceChapterId: string | null;
-  sourceChapter?: { order: number; title: string } | null;
+  sourceChapter?: { order: number; title: string; content?: string | null; humanEditedAt?: Date | null } | null;
   sourceType: string;
   currentInterpretation: string;
   privateIntent: string | null;
@@ -99,41 +98,21 @@ function serialize(row: {
     decisionTrigger: row.decisionTrigger,
     beliefs: parseStringArray(row.beliefsJson),
     misbeliefs: parseStringArray(row.misbeliefsJson),
-    evidence: parseStringArray(row.evidenceJson),
+    evidence: filterVerifiedMindEvidence(
+      parseStringArray(row.evidenceJson),
+      row.sourceChapter !== undefined
+        ? {
+            sourceChapterContent: row.sourceChapter?.content ?? null,
+            sourceChapterHumanEditedAt: row.sourceChapter?.humanEditedAt ?? null,
+            snapshotUpdatedAt: row.updatedAt,
+          }
+        : undefined,
+    ),
     confidence: row.confidence,
     isCurrent: row.isCurrent,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
-}
-
-function mergeVerifiedVoiceEvidence(
-  evidence: readonly string[],
-  spokenQuotes: readonly string[] | undefined,
-  expectedChapterContent: string | undefined,
-): string[] {
-  const merged: string[] = [];
-  const seen = new Set<string>();
-  for (const entry of evidence) {
-    const text = compact(entry);
-    if (!text || seen.has(text)) continue;
-    seen.add(text);
-    merged.push(text);
-  }
-  if (!spokenQuotes?.length || !expectedChapterContent?.trim()) {
-    return merged;
-  }
-  for (const rawQuote of spokenQuotes) {
-    const quote = cleanSpokenQuote(rawQuote);
-    if (!isQuoteVerifiedInChapterContent(quote, expectedChapterContent)) {
-      continue;
-    }
-    const encoded = encodeAttributedVoiceQuote(quote);
-    if (seen.has(encoded)) continue;
-    seen.add(encoded);
-    merged.push(encoded);
-  }
-  return merged;
 }
 
 function toOptional(value: string | null | undefined): string | null {
@@ -146,7 +125,7 @@ export class CharacterMindService {
     const row = await prisma.characterMindSnapshot.findFirst({
       where: { novelId, characterId, isCurrent: true },
       orderBy: { updatedAt: "desc" },
-      include: { sourceChapter: { select: { order: true, title: true } } },
+      include: { sourceChapter: { select: { order: true, title: true, content: true, humanEditedAt: true } } },
     });
     return row ? serialize(row) : null;
   }

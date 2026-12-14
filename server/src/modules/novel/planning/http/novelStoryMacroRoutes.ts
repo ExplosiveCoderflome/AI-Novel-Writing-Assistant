@@ -4,6 +4,10 @@ import { z } from "zod";
 import { llmProviderSchema } from "../../../../llm/providerSchema";
 import { validate } from "../../../../middleware/validate";
 import { StoryMacroPlanService } from "../../../../services/novel/storyMacro/StoryMacroPlanService";
+import {
+  bookMechanicsDecisionSchema,
+  bookRoadmapSchema,
+} from "../../../../services/novel/storyMacro/storyMacroPlanSchema";
 import { ArtifactWriter } from "../../../../services/novel/director/runtime/DirectorArtifactGateway";
 
 const llmGenerateSchema = z.object({
@@ -42,7 +46,7 @@ const storyMacroDecomposeSchema = llmGenerateSchema.extend({
 
 const storyMacroBuildSchema = llmGenerateSchema;
 
-const storyMacroUpdateSchema = z.object({
+export const storyMacroUpdateSchema = z.object({
   storyInput: z.string().trim().nullable().optional(),
   expansion: z.object({
     expanded_premise: z.string().trim().optional(),
@@ -68,6 +72,8 @@ const storyMacroUpdateSchema = z.object({
     ending_flavor: z.string().trim().optional(),
   }).optional(),
   constraints: z.array(z.string().trim().min(1)).min(1).max(8).optional(),
+  mechanics: bookMechanicsDecisionSchema.nullable().optional(),
+  roadmap: bookRoadmapSchema.nullable().optional(),
   lockedFields: z.object({
     expanded_premise: z.boolean().optional(),
     protagonist_core: z.boolean().optional(),

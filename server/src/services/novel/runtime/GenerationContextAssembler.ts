@@ -32,6 +32,7 @@ import {
   buildPreviousChaptersSummary,
 } from "./runtimeContextBlocks";
 import { buildStoryModePromptBlock, normalizeStoryModeOutput } from "../../storyMode/storyModeProfile";
+import { filterVerifiedMindEvidence } from "../characterDialogue/voiceContext";
 import { mapRowToPlan } from "../storyMacro/storyMacroPlanPersistence";
 import {
   buildBookContractContext,
@@ -209,8 +210,8 @@ export class GenerationContextAssembler {
         select: {
           characterId: true, currentInterpretation: true, privateIntent: true, activePlan: true,
           emotionalStance: true, actionTendency: true, decisionTrigger: true, beliefsJson: true,
-          misbeliefsJson: true, evidenceJson: true, confidence: true, sourceChapterId: true,
-          sourceChapter: { select: { order: true } },
+          misbeliefsJson: true, evidenceJson: true, confidence: true, sourceChapterId: true, updatedAt: true,
+          sourceChapter: { select: { order: true, content: true, humanEditedAt: true } },
         },
         orderBy: { updatedAt: "desc" },
       }),
@@ -415,7 +416,14 @@ export class GenerationContextAssembler {
       decisionTrigger: item.decisionTrigger,
       beliefs: parseMindItems(item.beliefsJson),
       misbeliefs: parseMindItems(item.misbeliefsJson),
-      evidence: parseMindItems(item.evidenceJson),
+      evidence: filterVerifiedMindEvidence(
+        parseMindItems(item.evidenceJson),
+        {
+          sourceChapterContent: item.sourceChapter?.content ?? null,
+          sourceChapterHumanEditedAt: item.sourceChapter?.humanEditedAt ?? null,
+          snapshotUpdatedAt: item.updatedAt,
+        },
+      ),
       confidence: item.confidence,
       sourceChapterId: item.sourceChapterId,
     }));

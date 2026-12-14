@@ -26,6 +26,44 @@ export interface PolishVolumeChapterTitlesResult {
   updatedOrders: number[];
 }
 
+export type PolishChapterTitleSkipReason =
+  | "version_switched"
+  | "volume_missing"
+  | "chapter_missing"
+  | "modified_concurrently"
+  | "summary_modified_concurrently"
+  | "preserved"
+  | "drafted_concurrently"
+  | "chapter_title_modified_concurrently"
+  | "duplicate_title"
+  | "diversity_gate_reverted";
+
+export interface PolishChapterTitleSkipDetail {
+  chapterOrder: number;
+  planId: string;
+  reason: PolishChapterTitleSkipReason;
+}
+
+export interface ChapterTitlePolishPatch {
+  planId: string;
+  chapterOrder: number;
+  originalTitle: string;
+  originalSummary: string;
+  nextTitle: string;
+}
+
+export interface AppliedChapterTitlePolishPatch extends ChapterTitlePolishPatch {
+  linkedChapterId: string | null;
+  linkedChapterOriginalTitle: string | null;
+}
+
+export interface LinkedChapterSnapshot {
+  id: string;
+  order: number;
+  title: string;
+  content: string | null;
+}
+
 function normalizeDedupKey(title: string, writingLanguage?: WritingLanguage): string {
   return normalizeChapterTitle(title, writingLanguage).toLowerCase();
 }
@@ -267,5 +305,203 @@ export async function polishVolumeChapterTitles(
     evaluatedCount: targets.length,
     polishedCount: replacements.size,
     updatedOrders: updatedOrders.sort((a, b) => a - b),
+  };
+}
+
+export function applyChapterTitlePatchesToLatestWorkspace(params: {
+  latestWorkspace: VolumePlanDocument;
+  volumeId: string;
+  patches: readonly ChapterTitlePolishPatch[];
+  latestDraftedChapterIds: ReadonlySet<string>;
+  latestDraftedChapterOrders: ReadonlySet<number>;
+  latestPreservedPlanIds: ReadonlySet<string>;
+  latestChaptersById: ReadonlyMap<string, LinkedChapterSnapshot>;
+  latestChaptersByOrder: ReadonlyMap<number, LinkedChapterSnapshot>;
+  writingLanguage?: WritingLanguage;
+}): {
+  workspace: VolumePlanDocument;
+  appliedPatches: AppliedChapterTitlePolishPatch[];
+  skippedOrders: PolishChapterTitleSkipDetail[];
+} {
+  const {
+    latestWorkspace,
+    volumeId,
+    patches,
+    latestDraftedChapterIds,
+    latestDraftedChapterOrders,
+    latestPreservedPlanIds,
+    latestChaptersById,
+    latestChaptersByOrder,
+    writingLanguage,
+  } = params;
+
+  const skippedOrders: PolishChapterTitleSkipDetail[] = [];
+  const latestVolume = latestWorkspace.volumes.find((item) => item.id === volumeId);
+  if (!latestVolume) {
+    return {
+      workspace: latestWorkspace,
+      appliedPatches: [],
+      skippedOrders: patches.map((patch) => ({
+        chapterOrder: patch.chapterOrder,
+        planId: patch.planId,
+        reason: "volume_missing",
+      })),
+    };
+  }
+
+  const titleOwners = new Map<string, Set<string>>();
+  for (const volume of latestWorkspace.volumes) {
+    for (const chapter of volume.chapters) {
+      addTitleOwner(titleOwners, chapter.title, `plan:${chapter.id}`, writingLanguage);
+    }
+  }
+
+  const latestByPlanId = new Map(latestVolume.chapters.map((chapter) => [chapter.id, chapter]));
+  const accepted: AppliedChapterTitlePolishPatch[] = [];
+
+  for (const patch of patches) {
+    const latestChapter = latestByPlanId.get(patch.planId);
+    if (!latestChapter) {
+      skippedOrders.push({
+        chapterOrder: patch.chapterOrder,
+        planId: patch.planId,
+        reason: "chapter_missing",
+      });
+      continue;
+    }
+    if (latestChapter.title.trim() !== patch.originalTitle.trim()) {
+      skippedOrders.push({
+        chapterOrder: latestChapter.chapterOrder,
+        planId: latestChapter.id,
+        reason: "modified_concurrently",
+      });
+      continue;
+    }
+    if ((latestChapter.summary ?? "").trim() !== patch.originalSummary.trim()) {
+      skippedOrders.push({
+        chapterOrder: latestChapter.chapterOrder,
+        planId: latestChapter.id,
+        reason: "summary_modified_concurrently",
+      });
+      continue;
+    }
+    if (latestPreservedPlanIds.has(latestChapter.id)) {
+      skippedOrders.push({
+        chapterOrder: latestChapter.chapterOrder,
+        planId: latestChapter.id,
+        reason: "preserved",
+      });
+      continue;
+    }
+    const linkedRow = (latestChapter.chapterId ? latestChaptersById.get(latestChapter.chapterId) : undefined)
+      ?? latestChaptersByOrder.get(latestChapter.chapterOrder)
+      ?? null;
+    const isDrafted = Boolean(
+      (latestChapter.chapterId && latestDraftedChapterIds.has(latestChapter.chapterId))
+      || latestDraftedChapterOrders.has(latestChapter.chapterOrder)
+      || (linkedRow?.content?.trim()),
+    );
+    if (isDrafted) {
+      skippedOrders.push({
+        chapterOrder: latestChapter.chapterOrder,
+        planId: latestChapter.id,
+        reason: "drafted_concurrently",
+      });
+      continue;
+    }
+    if (linkedRow && linkedRow.title.trim() !== patch.originalTitle.trim()) {
+      skippedOrders.push({
+        chapterOrder: latestChapter.chapterOrder,
+        planId: latestChapter.id,
+        reason: "chapter_title_modified_concurrently",
+      });
+      continue;
+    }
+    const owner = `plan:${latestChapter.id}`;
+    if (hasOtherTitleOwner(titleOwners, patch.nextTitle, owner, writingLanguage)) {
+      skippedOrders.push({
+        chapterOrder: latestChapter.chapterOrder,
+        planId: latestChapter.id,
+        reason: "duplicate_title",
+      });
+      continue;
+    }
+    const singleAssessment = assessChapterTitleDiversity([patch.nextTitle], writingLanguage);
+    if (singleAssessment?.severity === "blocking") {
+      skippedOrders.push({
+        chapterOrder: latestChapter.chapterOrder,
+        planId: latestChapter.id,
+        reason: "diversity_gate_reverted",
+      });
+      continue;
+    }
+
+    removeTitleOwner(titleOwners, latestChapter.title, owner, writingLanguage);
+    addTitleOwner(titleOwners, patch.nextTitle, owner, writingLanguage);
+    accepted.push({
+      planId: latestChapter.id,
+      chapterOrder: latestChapter.chapterOrder,
+      originalTitle: latestChapter.title,
+      originalSummary: patch.originalSummary,
+      nextTitle: patch.nextTitle,
+      linkedChapterId: linkedRow?.id ?? null,
+      linkedChapterOriginalTitle: linkedRow?.title ?? null,
+    });
+  }
+
+  const sortedLatestChapters = [...latestVolume.chapters].sort((a, b) => a.chapterOrder - b.chapterOrder);
+  while (accepted.length > 0) {
+    const acceptedByPlanId = new Map(accepted.map((item) => [item.planId, item.nextTitle]));
+    const candidateTitles = sortedLatestChapters.map(
+      (chapter) => acceptedByPlanId.get(chapter.id) ?? chapter.title,
+    );
+    const assessment = assessChapterTitleDiversity(candidateTitles, writingLanguage);
+    if (!assessment || (assessment.severity !== "blocking" && assessment.severity !== "severe")) {
+      break;
+    }
+    const offendingSet = new Set(assessment.offendingTitles);
+    let revertedIdx = -1;
+    for (let idx = accepted.length - 1; idx >= 0; idx -= 1) {
+      if (offendingSet.has(accepted[idx].nextTitle)) {
+        revertedIdx = idx;
+        break;
+      }
+    }
+    if (revertedIdx < 0) {
+      break;
+    }
+    const [reverted] = accepted.splice(revertedIdx, 1);
+    skippedOrders.push({
+      chapterOrder: reverted.chapterOrder,
+      planId: reverted.planId,
+      reason: "diversity_gate_reverted",
+    });
+  }
+
+  if (accepted.length === 0) {
+    return {
+      workspace: latestWorkspace,
+      appliedPatches: [],
+      skippedOrders: skippedOrders.sort((a, b) => a.chapterOrder - b.chapterOrder),
+    };
+  }
+
+  const titleByPlanId = new Map(accepted.map((item) => [item.planId, item.nextTitle]));
+  const nextWorkspace: VolumePlanDocument = {
+    ...latestWorkspace,
+    volumes: latestWorkspace.volumes.map((item) => (item.id === volumeId
+      ? {
+        ...item,
+        chapters: item.chapters.map((chapter) => (titleByPlanId.has(chapter.id)
+          ? { ...chapter, title: titleByPlanId.get(chapter.id)! }
+          : chapter)),
+      }
+      : item)),
+  };
+
+  return {
+    workspace: nextWorkspace,
+    appliedPatches: accepted.sort((a, b) => a.chapterOrder - b.chapterOrder),
+    skippedOrders: skippedOrders.sort((a, b) => a.chapterOrder - b.chapterOrder),
   };
 }

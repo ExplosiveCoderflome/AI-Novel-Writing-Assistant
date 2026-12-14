@@ -241,8 +241,14 @@ export function registerNovelVolumeRoutes(input: RegisterNovelVolumeRoutesInput)
           success: true,
           data,
           message: data.polishedCount > 0
-            ? `已润色 ${data.polishedCount} 个未写章节标题。`
-            : "当前未写章节标题已较清晰，无需改动。",
+            ? (data.skippedOrders.length > 0
+              ? `已润色 ${data.polishedCount} 个未写章节标题，另有 ${data.skippedOrders.length} 章因期间变动已自动跳过。`
+              : `已润色 ${data.polishedCount} 个未写章节标题。`)
+            : (data.skippedOrders.some((item) => item.reason === "version_switched")
+              ? "润色期间分卷版本已切换，已自动放弃旧版本润色结果。"
+              : (data.skippedOrders.length > 0
+                ? "润色期间目标章节已有新修改、摘要变动或已写正文，已自动保留最新内容。"
+                : "当前未写章节标题已较清晰，无需改动。")),
         } satisfies ApiResponse<typeof data>);
       } catch (error) {
         next(error);

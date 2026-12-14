@@ -92,7 +92,7 @@ const conflictLayersSchema = z.object({
   relational: z.string().trim().min(1).max(280),
 });
 
-const bookMechanicsDecisionSchema = z.object({
+export const bookMechanicsDecisionSchema = z.object({
   mode: z.enum(["none", "soft", "ranked", "custom"]),
   domain: z.string().trim().min(1).max(160),
   ruleSummary: z.string().trim().min(1).max(320),
@@ -110,7 +110,7 @@ const bookStagePlanItemSchema = z.object({
   exitEvidence: z.string().trim().min(1).max(220),
 });
 
-const bookRoadmapSchema = z.object({
+export const bookRoadmapSchema = z.object({
   stageScopeMode: z.enum(["expanding", "fixed_stage", "episodic", "flexible"]),
   bookBounds: z.string().trim().min(1).max(320),
   openingScope: z.string().trim().min(1).max(240),

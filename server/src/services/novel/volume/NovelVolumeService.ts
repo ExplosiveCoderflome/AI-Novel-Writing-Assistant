@@ -32,7 +32,12 @@ import {
   buildVolumeImpactResult,
 } from "./volumePlanUtils";
 import { generateVolumePlanDocument } from "./volumeGenerationOrchestrator";
-import { polishVolumeChapterTitles } from "./chapterList/polishChapterTitles";
+import {
+  applyChapterTitlePatchesToLatestWorkspace,
+  polishVolumeChapterTitles,
+  type ChapterTitlePolishPatch,
+  type PolishChapterTitleSkipDetail,
+} from "./chapterList/polishChapterTitles";
 import { recoverMissingVolumeStrategy } from "./recovery/missingStrategy";
 import {
   appendMissingRoutePlans,
@@ -856,6 +861,7 @@ export class NovelVolumeService {
     evaluatedCount: number;
     polishedCount: number;
     updatedOrders: number[];
+    skippedOrders: PolishChapterTitleSkipDetail[];
   }> {
     const [workspace, novel, draftedChapters, preservedFields] = await Promise.all([
       this.getVolumes(novelId, { hydrateCanonical: false }),
@@ -884,6 +890,8 @@ export class NovelVolumeService {
     if (!targetVolume) {
       throw new AppError("目标分卷不存在。", 404);
     }
+    const writingLanguage = options.writingLanguage
+      ?? (novel.writingLanguage as VolumeGenerateOptions["writingLanguage"]);
     const draftedChapterIds = new Set(draftedChapters.map(item => item.id));
     const preservedChapterPlanIds = new Set<string>();
     for (const [planId, fields] of preservedFields.entries()) {
@@ -891,12 +899,24 @@ export class NovelVolumeService {
         preservedChapterPlanIds.add(planId);
       }
     }
+    const baselineActiveVersionId = workspace.activeVersionId ?? null;
+    const baselineByOrder = new Map(
+      targetVolume.chapters.map((chapter) => [
+        chapter.chapterOrder,
+        {
+          planId: chapter.id,
+          originalTitle: chapter.title,
+          originalSummary: chapter.summary ?? "",
+        },
+      ]),
+    );
+
     const result = await polishVolumeChapterTitles(workspace, targetVolume, {
       provider: options.provider,
       model: options.model,
       temperature: options.temperature,
       guidance: options.guidance,
-      writingLanguage: options.writingLanguage ?? (novel.writingLanguage as VolumeGenerateOptions["writingLanguage"]),
+      writingLanguage,
       targetChapterOrders: options.chapterOrders,
       draftedChapterIds,
       preservedChapterPlanIds,
@@ -914,37 +934,181 @@ export class NovelVolumeService {
         evaluatedCount: result.evaluatedCount,
         polishedCount: 0,
         updatedOrders: [],
+        skippedOrders: [],
       };
     }
-    const saved = await this.updateVolumesWithOptions(novelId, result.document, {
-      emitEvent: false,
-      syncPayoffLedger: false,
-      syncToChapterExecution: false,
-    });
+
+    const polishedVolume = result.document.volumes.find((item) => item.id === volumeId);
     const updatedOrderSet = new Set(result.updatedOrders);
-    const updatedVolume = saved.volumes.find(item => item.id === volumeId);
-    const linkedTitleUpdates = (updatedVolume?.chapters ?? []).filter(
-      chapter => updatedOrderSet.has(chapter.chapterOrder)
-        && chapter.chapterId
-        && !draftedChapterIds.has(chapter.chapterId),
-    );
-    if (linkedTitleUpdates.length > 0) {
-      await prisma.$transaction(
-        linkedTitleUpdates.map(chapter => prisma.chapter.updateMany({
+    const proposedPatches: ChapterTitlePolishPatch[] = [];
+    for (const chapter of polishedVolume?.chapters ?? []) {
+      if (!updatedOrderSet.has(chapter.chapterOrder)) {
+        continue;
+      }
+      const baseline = baselineByOrder.get(chapter.chapterOrder);
+      if (!baseline || baseline.originalTitle === chapter.title) {
+        continue;
+      }
+      proposedPatches.push({
+        planId: baseline.planId,
+        chapterOrder: chapter.chapterOrder,
+        originalTitle: baseline.originalTitle,
+        originalSummary: baseline.originalSummary,
+        nextTitle: chapter.title,
+      });
+    }
+
+    if (proposedPatches.length === 0) {
+      return {
+        workspace,
+        evaluatedCount: result.evaluatedCount,
+        polishedCount: 0,
+        updatedOrders: [],
+        skippedOrders: [],
+      };
+    }
+
+    const committed = await runVolumeWorkspaceTransaction(async (tx) => {
+      const [activeVersion, activeVolumes, latestDraftedRows, latestPreservedFields] = await Promise.all([
+        getActiveVersionRow(novelId, tx),
+        listActiveVolumeRows(novelId, tx),
+        tx.chapter.findMany({
           where: {
-            id: chapter.chapterId!,
             novelId,
+            AND: [{ content: { not: null } }, { content: { not: "" } }],
+          },
+          select: { id: true, order: true },
+        }),
+        readPreservedChapterFields(tx, novelId),
+      ]);
+
+      const latestBase = activeVersion
+        ? normalizeVolumeWorkspaceDocument(novelId, activeVersion.contentJson, { activeVersionId: activeVersion.id })
+        : buildVolumeWorkspaceDocument({ novelId, volumes: activeVolumes });
+      const latestWorkspace = activeVolumes.length > 0
+        ? mergeSavedRouteRows(latestBase, activeVolumes)
+        : latestBase;
+
+      if ((activeVersion?.id ?? null) !== baselineActiveVersionId) {
+        return {
+          workspace: latestWorkspace,
+          appliedPatches: [],
+          skippedOrders: proposedPatches
+            .map((patch) => ({
+              chapterOrder: patch.chapterOrder,
+              planId: patch.planId,
+              reason: "version_switched" as const,
+            }))
+            .sort((a, b) => a.chapterOrder - b.chapterOrder),
+        };
+      }
+
+      const latestVolume = latestWorkspace.volumes.find((item) => item.id === volumeId);
+      const candidatePlanIds = new Set(proposedPatches.map((patch) => patch.planId));
+      const candidateChapterIds = Array.from(new Set(
+        (latestVolume?.chapters ?? [])
+          .filter((chapter) => candidatePlanIds.has(chapter.id) && chapter.chapterId)
+          .map((chapter) => chapter.chapterId!),
+      ));
+      const candidateOrders = Array.from(new Set([
+        ...proposedPatches.map((patch) => patch.chapterOrder),
+        ...(latestVolume?.chapters ?? [])
+          .filter((chapter) => candidatePlanIds.has(chapter.id))
+          .map((chapter) => chapter.chapterOrder),
+      ]));
+      const latestLinkedChapters = (candidateChapterIds.length > 0 || candidateOrders.length > 0)
+        ? await tx.chapter.findMany({
+          where: {
+            novelId,
+            OR: [
+              ...(candidateChapterIds.length > 0 ? [{ id: { in: candidateChapterIds } }] : []),
+              ...(candidateOrders.length > 0 ? [{ order: { in: candidateOrders } }] : []),
+            ],
+          },
+          select: { id: true, order: true, title: true, content: true },
+        })
+        : [];
+
+      const latestPreservedPlanIds = new Set<string>();
+      for (const [planId, fields] of latestPreservedFields.entries()) {
+        if (fields.has("title")) {
+          latestPreservedPlanIds.add(planId);
+        }
+      }
+
+      const patched = applyChapterTitlePatchesToLatestWorkspace({
+        latestWorkspace,
+        volumeId,
+        patches: proposedPatches,
+        latestDraftedChapterIds: new Set(latestDraftedRows.map((row) => row.id)),
+        latestDraftedChapterOrders: new Set(latestDraftedRows.map((row) => row.order)),
+        latestPreservedPlanIds,
+        latestChaptersById: new Map(latestLinkedChapters.map((row) => [row.id, row])),
+        latestChaptersByOrder: new Map(latestLinkedChapters.map((row) => [row.order, row])),
+        writingLanguage,
+      });
+
+      if (patched.appliedPatches.length === 0) {
+        return {
+          workspace: latestWorkspace,
+          appliedPatches: patched.appliedPatches,
+          skippedOrders: patched.skippedOrders,
+        };
+      }
+
+      if (activeVersion) {
+        const claimed = await tx.volumePlanVersion.updateMany({
+          where: {
+            id: activeVersion.id,
+            updatedAt: activeVersion.updatedAt,
+            contentJson: activeVersion.contentJson,
+          },
+          data: { updatedAt: new Date() },
+        });
+        if (claimed.count !== 1) {
+          throw new AppError("分卷规划在润色保存期间有新修改，请重试。", 409);
+        }
+      }
+
+      const { versionId } = await this.ensureActiveVersionRecord(tx, novelId, patched.workspace);
+      const persistedWorkspace: VolumePlanDocument = {
+        ...patched.workspace,
+        activeVersionId: versionId,
+        source: "volume",
+      };
+      await persistActiveVolumeWorkspace(tx, novelId, persistedWorkspace, versionId);
+
+      for (const patch of patched.appliedPatches) {
+        if (!patch.linkedChapterId || patch.linkedChapterOriginalTitle === null) {
+          continue;
+        }
+        const updated = await tx.chapter.updateMany({
+          where: {
+            id: patch.linkedChapterId,
+            novelId,
+            title: patch.linkedChapterOriginalTitle,
             OR: [{ content: null }, { content: "" }],
           },
-          data: { title: chapter.title },
-        })),
-      );
-    }
+          data: { title: patch.nextTitle },
+        });
+        if (updated.count !== 1) {
+          throw new AppError("目标章节在润色提交瞬间已写入正文或被修改，已自动保留最新内容。", 409);
+        }
+      }
+
+      return {
+        workspace: persistedWorkspace,
+        appliedPatches: patched.appliedPatches,
+        skippedOrders: patched.skippedOrders,
+      };
+    });
+
     return {
-      workspace: saved,
+      workspace: committed.workspace,
       evaluatedCount: result.evaluatedCount,
-      polishedCount: result.polishedCount,
-      updatedOrders: result.updatedOrders,
+      polishedCount: committed.appliedPatches.length,
+      updatedOrders: committed.appliedPatches.map((item) => item.chapterOrder),
+      skippedOrders: committed.skippedOrders,
     };
   }
 
