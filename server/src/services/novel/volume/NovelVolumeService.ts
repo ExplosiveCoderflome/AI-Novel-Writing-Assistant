@@ -989,7 +989,7 @@ export class NovelVolumeService {
         ? mergeSavedRouteRows(latestBase, activeVolumes)
         : latestBase;
 
-      if (baselineActiveVersionId !== null && (activeVersion?.id ?? null) !== baselineActiveVersionId) {
+      if ((activeVersion?.id ?? null) !== baselineActiveVersionId) {
         return {
           workspace: latestWorkspace,
           appliedPatches: [],

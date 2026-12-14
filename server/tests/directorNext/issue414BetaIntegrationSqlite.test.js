@@ -34,6 +34,7 @@ const {
 } = require("../../dist/services/novel/characterDialogue/voiceContext");
 const { CharacterDialogueService } = require("../../dist/services/novel/characterDialogue/CharacterDialogueService");
 const { CharacterConversationService } = require("../../dist/services/characterConversation/CharacterConversationService");
+const { characterMindDeltaSchema } = require("../../dist/prompting/prompts/novel/characterMind.promptSchemas");
 const { AppError } = require("../../dist/middleware/errorHandler");
 
 test.after(async () => {
@@ -206,6 +207,32 @@ test("P1-1: StoryMacroPlanService.updatePlan preserves mechanics and roadmap acr
     (err) => err instanceof AppError && err.statusCode === 400,
     "saving roadmap before decomposition is complete must fail loudly with 400",
   );
+
+  // 7. Existing two-stage plan becomes incomplete (ending_flavor cleared): replacing OR clearing roadmap must be rejected with 400
+  // so roadmap and phase_model never diverge into a split-brain state.
+  await service.updatePlan(novelId, { decomposition: { ending_flavor: "" } });
+  await assert.rejects(
+    () => service.updatePlan(novelId, {
+      roadmap: {
+        ...fixture.roadmap,
+        stages: [fixture.roadmap.stages[0]],
+      },
+    }),
+    (err) => err instanceof AppError && err.statusCode === 400,
+    "replacing roadmap when decomposition is incomplete must be rejected",
+  );
+  const afterReplaceAttempt = await service.getPlan(novelId);
+  assert.equal(afterReplaceAttempt?.constraintEngine?.roadmap?.stages.length, 2);
+  assert.equal(afterReplaceAttempt?.constraintEngine?.phase_model.length, 2);
+
+  await assert.rejects(
+    () => service.updatePlan(novelId, { roadmap: null }),
+    (err) => err instanceof AppError && err.statusCode === 400,
+    "clearing roadmap when decomposition is incomplete must be rejected",
+  );
+  const afterClearAttempt = await service.getPlan(novelId);
+  assert.equal(afterClearAttempt?.constraintEngine?.roadmap?.stages.length, 2);
+  assert.equal(afterClearAttempt?.constraintEngine?.phase_model.length, 2);
 });
 
 async function seedPolishNovel(novelId) {
@@ -490,6 +517,75 @@ test("P1-2: polishChapterTitles preserves concurrent chapter edits and prevents 
     assert.equal(chap2D.title, "灵田的危机");
     const chap4D = await prisma.chapter.findUniqueOrThrow({ where: { id: `chap-${novelD}-4` } });
     assert.equal(chap4D.title, "枯井夜鸣起暗潮");
+
+    // Interleaved Scenario E (null -> B): Current version A is frozen (activeVersionId = null), polish starts,
+    // draft B (different volume title, same chapter 2 planId/title/summary) is activated while LLM is in-flight.
+    const novelE = "issue414-polish-frozen-null-to-b";
+    const { volumeId: volE, versionId: verEA } = await seedPolishNovel(novelE);
+    const currentWorkspaceE = await volumeService.getVolumes(novelE, { hydrateCanonical: false });
+    const verEB = `ver-${novelE}-b`;
+    const workspaceEB = buildVolumeWorkspaceDocument({
+      novelId: novelE,
+      activeVersionId: verEB,
+      source: "volume",
+      volumes: currentWorkspaceE.volumes.map((v) => ({
+        ...v,
+        title: "第一卷 风雪夜新卷名",
+      })),
+    });
+    await prisma.$transaction(async (tx) => {
+      await tx.volumePlanVersion.create({
+        data: { id: verEB, novelId: novelE, version: 2, status: "draft", contentJson: JSON.stringify(workspaceEB) },
+      });
+      await tx.volumePlanVersion.update({
+        where: { id: verEA },
+        data: { status: "frozen" },
+      });
+    });
+
+    let releaseLlmE;
+    let enteredLlmE;
+    const llmStartedE = new Promise((resolve) => { enteredLlmE = resolve; });
+    const llmGateE = new Promise((resolve) => { releaseLlmE = resolve; });
+
+    promptRunner.runStructuredPrompt = async () => {
+      enteredLlmE();
+      await llmGateE;
+      return {
+        output: {
+          chapters: [
+            { chapterOrder: 2, needsPolish: true, title: "灵田雨夜惊雷" },
+          ],
+        },
+      };
+    };
+
+    const polishPromiseE = volumeService.polishChapterTitles(novelE, volE, { chapterOrders: [2] });
+    await llmStartedE;
+
+    // Activate version B while polish (started with activeVersionId=null) is waiting for LLM:
+    await prisma.$transaction(async (tx) => {
+      await tx.volumePlanVersion.update({
+        where: { id: verEB },
+        data: { status: "active" },
+      });
+      await persistActiveVolumeWorkspace(tx, novelE, workspaceEB, verEB);
+    });
+
+    releaseLlmE();
+    const resE = await polishPromiseE;
+    assert.equal(resE.polishedCount, 0);
+    assert.deepEqual(resE.updatedOrders, []);
+    assert.equal(resE.skippedOrders.length, 1);
+    assert.equal(resE.skippedOrders[0].chapterOrder, 2);
+    assert.equal(resE.skippedOrders[0].reason, "version_switched");
+
+    const latestE = await volumeService.getVolumes(novelE, { hydrateCanonical: false });
+    assert.equal(latestE.activeVersionId, verEB);
+    assert.equal(latestE.volumes[0].title, "第一卷 风雪夜新卷名");
+    assert.equal(latestE.volumes[0].chapters.find((c) => c.chapterOrder === 2).title, "灵田的危机");
+    const chap2E = await prisma.chapter.findUniqueOrThrow({ where: { id: `chap-${novelE}-2` } });
+    assert.equal(chap2E.title, "灵田的危机");
   } finally {
     promptRunner.runStructuredPrompt = originalRun;
   }
@@ -640,18 +736,78 @@ test("P2-2: Voice quote verification detects speaker replacement, deletes stale 
     [],
   );
 
-  // Cross-paragraph speaker attribution ("程秩说：\n\n“……”"): swapping speaker in preceding paragraph invalidates quote,
-  // while editing a later unrelated paragraph keeps it valid; stripping handles composite [v:<h1-h2>] tags cleanly.
-  const crossParaOriginal = "程秩说：\n\n“这把钥匙我不会交给任何人。”\n\n窗外雨声渐大，巷口灯火晃动。";
-  const crossParaSpeakerSwapped = "顾沉说：\n\n“这把钥匙我不会交给任何人。”\n\n窗外雨声渐大，巷口灯火晃动。";
-  const crossParaUnrelatedEdit = "程秩说：\n\n“这把钥匙我不会交给任何人。”\n\n窗外暴雨倾盆，屋檐积水不断滴落。";
-  const crossParaEvidence = mergeVerifiedVoiceEvidence([], [quote], crossParaOriginal);
+  // Cross-paragraph speaker attribution ("程秩说：\n\n“……”") with AI attributionExcerpt:
+  // anchors only the cited preceding speaker paragraph, so swapping speaker invalidates while editing unrelated paragraphs keeps it valid.
+  const crossParaOriginal = "巷口灯火昏暗。\n\n程秩说：\n\n“这把钥匙我不会交给任何人。”\n\n窗外雨声渐大，巷口灯火晃动。";
+  const crossParaSpeakerSwapped = "巷口灯火昏暗。\n\n顾沉说：\n\n“这把钥匙我不会交给任何人。”\n\n窗外雨声渐大，巷口灯火晃动。";
+  const crossParaUnrelatedEdit = "巷口风雪渐紧。\n\n程秩说：\n\n“这把钥匙我不会交给任何人。”\n\n窗外暴雨倾盆，屋檐积水不断滴落。";
+  const crossParaEvidence = mergeVerifiedVoiceEvidence(
+    [],
+    [{ quote, attributionExcerpt: "程秩说：" }],
+    crossParaOriginal,
+  );
   assert.equal(crossParaEvidence.length, 1);
-  assert.match(crossParaEvidence[0], /\[v:[0-9a-f]{16}-[0-9a-f]{16}\]$/);
+  assert.match(crossParaEvidence[0], /\[v:[0-9a-f]{16}-p[0-9a-f]{16}\]$/);
   assert.equal(stripAttributedVoiceQuoteVersionTag(crossParaEvidence[0]), `原句对白：「${quote}」`);
   assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(crossParaEvidence, crossParaOriginal), [quote]);
   assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(crossParaEvidence, crossParaSpeakerSwapped), []);
   assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(crossParaEvidence, crossParaUnrelatedEdit), [quote]);
+
+  // Post-quote next-paragraph speaker attribution ("“……”\n\n程秩说。"):
+  // works BOTH with AI attributionExcerpt (precise next-paragraph anchor, unaffected by preceding weather edit)
+  // and plain string fallback (conservatively invalidates on next-paragraph speaker swap).
+  const postQuote = "钥匙在我手里，天亮前你把账算清。";
+  const nextSpeakerOriginal = "窗外下着冷雨。\n\n“钥匙在我手里，天亮前你把账算清。”\n\n程秩说。\n\n楼下传来脚步声。";
+  const nextSpeakerSwapped = "窗外下着冷雨。\n\n“钥匙在我手里，天亮前你把账算清。”\n\n顾沉说。\n\n楼下传来脚步声。";
+  const nextSpeakerWeatherEdited = "窗外大雪纷飞。\n\n“钥匙在我手里，天亮前你把账算清。”\n\n程秩说。\n\n楼下静得听不见声响。";
+  const nextSpeakerAiEvidence = mergeVerifiedVoiceEvidence(
+    [],
+    [{ quote: postQuote, attributionExcerpt: "程秩说。" }],
+    nextSpeakerOriginal,
+  );
+  assert.equal(nextSpeakerAiEvidence.length, 1);
+  assert.match(nextSpeakerAiEvidence[0], /\[v:[0-9a-f]{16}-n[0-9a-f]{16}\]$/);
+  assert.equal(stripAttributedVoiceQuoteVersionTag(nextSpeakerAiEvidence[0]), `原句对白：「${postQuote}」`);
+  assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(nextSpeakerAiEvidence, nextSpeakerOriginal), [postQuote]);
+  assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(nextSpeakerAiEvidence, nextSpeakerSwapped), []);
+  assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(nextSpeakerAiEvidence, nextSpeakerWeatherEdited), [postQuote]);
+
+  const nextSpeakerFallbackEvidence = mergeVerifiedVoiceEvidence([], [postQuote], nextSpeakerOriginal);
+  assert.equal(nextSpeakerFallbackEvidence.length, 1);
+  assert.match(nextSpeakerFallbackEvidence[0], /\[v:[0-9a-f]{16}-b[0-9a-f]{16}-[0-9a-f]{16}\]$/);
+  assert.equal(stripAttributedVoiceQuoteVersionTag(nextSpeakerFallbackEvidence[0]), `原句对白：「${postQuote}」`);
+  assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(nextSpeakerFallbackEvidence, nextSpeakerSwapped), []);
+
+  // Same-paragraph post-quote speaker ("“……”程秩说。"): editing preceding weather paragraph must NOT invalidate valid sample.
+  const inlinePostOriginal = "窗外下着冷雨。\n\n“钥匙在我手里，天亮前你把账算清。”程秩说。\n\n楼下传来脚步声。";
+  const inlinePostWeatherEdited = "窗外狂风大作。\n\n“钥匙在我手里，天亮前你把账算清。”程秩说。\n\n楼下传来脚步声。";
+  const inlinePostSpeakerSwapped = "窗外下着冷雨。\n\n“钥匙在我手里，天亮前你把账算清。”顾沉说。\n\n楼下传来脚步声。";
+  const inlinePostEvidence = mergeVerifiedVoiceEvidence([], [postQuote], inlinePostOriginal);
+  assert.equal(inlinePostEvidence.length, 1);
+  assert.match(inlinePostEvidence[0], /\[v:[0-9a-f]{16}\]$/);
+  assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(inlinePostEvidence, inlinePostWeatherEdited), [postQuote]);
+  assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(inlinePostEvidence, inlinePostSpeakerSwapped), []);
+
+  // Hallucinated attributionExcerpt not found adjacent to quote fails closed.
+  const hallucinatedEvidence = mergeVerifiedVoiceEvidence(
+    [],
+    [{ quote: postQuote, attributionExcerpt: "不存在的旁白归属" }],
+    nextSpeakerOriginal,
+  );
+  assert.deepEqual(hallucinatedEvidence, []);
+
+  // Schema accepts both legacy string and structured { quote, attributionExcerpt } entries.
+  const parsedDelta = characterMindDeltaSchema.parse({
+    characterName: "程秩",
+    currentInterpretation: "掌握主动权",
+    evidence: ["程秩握住钥匙"],
+    spokenQuotes: [
+      quote,
+      { quote: postQuote, attributionExcerpt: "程秩说。" },
+    ],
+    confidence: 0.9,
+  });
+  assert.equal(parsedDelta.spokenQuotes.length, 2);
 
   // Non-verification evidence readers (e.g. CharacterConversationService) must never leak internal [v:...] tags.
   const conversationService = new CharacterConversationService();
@@ -663,6 +819,6 @@ test("P2-2: Voice quote verification detects speaker replacement, deletes stale 
   });
   assert.ok(convContext.projection.evidence.length > 0);
   for (const item of convContext.projection.evidence) {
-    assert.doesNotMatch(item.detail, /\[v:[0-9a-f-]+]/, "conversation evidence must strip internal [v:...] fingerprint");
+    assert.doesNotMatch(item.detail, /\[v:[0-9a-fpnb-]+]/, "conversation evidence must strip internal [v:...] fingerprint");
   }
 });

@@ -120,7 +120,7 @@ function buildSampleDocument() {
     derivedOutline: "",
     derivedStructuredOutline: "",
     source: "volume",
-    activeVersionId: null,
+    activeVersionId: "ver-1",
   };
 }
 

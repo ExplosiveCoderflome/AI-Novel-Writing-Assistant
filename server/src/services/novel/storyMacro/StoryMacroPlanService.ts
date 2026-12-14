@@ -424,31 +424,15 @@ export class StoryMacroPlanService {
         ? normalizeBookRoadmap(input.roadmap)
         : (previousEditablePlan?.roadmap ?? null),
     };
-    const hasExplicitMechanicsOrRoadmap =
-      (input.mechanics !== undefined && input.mechanics !== null)
-      || (input.roadmap !== undefined && input.roadmap !== null);
+    const hasExplicitMechanicsOrRoadmapChange = input.mechanics !== undefined || input.roadmap !== undefined;
     const nextExpansion = hasMeaningfulExpansion(nextEditablePlan.expansion) ? nextEditablePlan.expansion : null;
     const nextDecomposition = hasMeaningfulDecomposition(nextEditablePlan.decomposition) ? nextEditablePlan.decomposition : null;
     const canBuildConstraintEngine = Boolean(nextDecomposition && isDecompositionComplete(nextDecomposition) && nextExpansion);
     let nextConstraintEngine = previousPlan?.constraintEngine ?? null;
     if (canBuildConstraintEngine) {
       nextConstraintEngine = buildStoryConstraintEngine(nextEditablePlan);
-    } else if (hasExplicitMechanicsOrRoadmap) {
-      if (previousPlan?.constraintEngine) {
-        nextConstraintEngine = {
-          ...previousPlan.constraintEngine,
-          ...(input.mechanics !== undefined ? { mechanics: nextEditablePlan.mechanics ?? null } : {}),
-          ...(input.roadmap !== undefined ? { roadmap: nextEditablePlan.roadmap ?? null } : {}),
-        };
-      } else {
-        throw new AppError("请先完成故事引擎拆解，再单独保存全书运行机制或阶段发展路线。", 400);
-      }
-    } else if (previousPlan?.constraintEngine && (input.mechanics === null || input.roadmap === null)) {
-      nextConstraintEngine = {
-        ...previousPlan.constraintEngine,
-        ...(input.mechanics === null ? { mechanics: null } : {}),
-        ...(input.roadmap === null ? { roadmap: null } : {}),
-      };
+    } else if (hasExplicitMechanicsOrRoadmapChange) {
+      throw new AppError("请先完成故事引擎拆解，再修改或清空全书运行机制或阶段发展路线。", 400);
     }
 
     return this.savePlan(novelId, {

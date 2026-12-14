@@ -21,9 +21,17 @@ export const characterMindSnapshotResponseSchema = z.object({
   snapshots: z.array(characterMindSnapshotItemSchema).min(1).max(6),
 });
 
+export const characterSpokenQuoteInputSchema = z.union([
+  z.string().trim().min(4).max(140),
+  z.object({
+    quote: z.string().trim().min(4).max(140),
+    attributionExcerpt: z.string().trim().min(2).max(240).optional(),
+  }),
+]);
+
 export const characterMindDeltaSchema = characterMindSnapshotItemSchema.extend({
   evidence: z.array(z.string().trim().min(1).max(220)).min(1).max(3),
-  spokenQuotes: z.array(z.string().trim().min(4).max(140)).max(2).optional().default([]),
+  spokenQuotes: z.array(characterSpokenQuoteInputSchema).max(2).optional().default([]),
 }).partial({
   privateIntent: true,
   activePlan: true,
@@ -40,4 +48,5 @@ export const characterMindDeltaSchema = characterMindSnapshotItemSchema.extend({
 
 export type CharacterMindSnapshotItem = z.infer<typeof characterMindSnapshotItemSchema>;
 export type CharacterMindSnapshotResponse = z.infer<typeof characterMindSnapshotResponseSchema>;
+export type CharacterSpokenQuoteInput = z.infer<typeof characterSpokenQuoteInputSchema>;
 export type CharacterMindDelta = z.infer<typeof characterMindDeltaSchema>;

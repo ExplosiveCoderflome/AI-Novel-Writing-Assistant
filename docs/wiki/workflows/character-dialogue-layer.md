@@ -34,8 +34,8 @@
 
 为了在不引入额外数据库迁移的前提下防止正文改稿（例如把说话人从角色 A 改成角色 B，含跨段说话人归属）导致角色声线样本张冠李戴，`CharacterMindSnapshot.evidenceJson` 中的已归属原句按以下契约持久化与消费：
 
-- **持久化格式**：`voiceContext.encodeAttributedVoiceQuote` 将经 AI 结构化归属的原句编码为 `原句对白：「...」[v:<hash>]`。同段归属使用该段落的 64 位纯 JS FNV-1a 指纹；若对白段落以引号开头且存在紧邻前段，则使用 `<quoteParagraphHash>-<prevParagraphHash>` 复合指纹，以同时锚定跨段说话人行而不影响无关段落编辑。
-- **失效策略（fail-closed）**：`CharacterDialogueService.loadVerifiedVoiceSamples` 仅采信与当前章节正文指纹一致的原句；若说话人行或对白被改动则直接跳过（等待后续 AI 结构化重提归属，绝不用姓名邻近正则猜测说话人）。对历史无 `[v:...]` 标签的旧快照，若 `sourceChapter.humanEditedAt > snapshot.updatedAt` 同样保守跳过。
+- **持久化格式**：`chapterArtifactDelta` 提取 `spokenQuotes` 时支持字符串及 `{ quote, attributionExcerpt }` 结构（由 AI 标明说话人归属所依据的逐字正文短句）；`voiceContext.encodeAttributedVoiceQuote` 编码为 `原句对白：「...」[v:<hash>]`（纯 JS 64 位 FNV-1a，无数据库迁移）。若 AI 提供了 `attributionExcerpt`，仅精确锚定该归属摘录实际命中的段落（同段 `[v:<h>]`、前段 `[v:<h>-p<prev>]`、后段 `[v:<h>-n<next>]` 或双向 `[v:<h>-b<prev>-<next>]`），未在正文相邻范围内核实到该摘录则 fail-closed 跳过；未提供 `attributionExcerpt` 时，含段内叙述/说话人的段落仅锚定本段，整段纯对白保守锚定紧邻前后段。
+- **失效策略（fail-closed）**：`CharacterDialogueService.loadVerifiedVoiceSamples` 仅采信与当前章节正文对应锚定指纹一致的原句；说话人归属段或对白改动后立即跳过并等待后续 AI 结构化重提归属（绝不用姓名邻近正则猜测说话人），修改未锚定的无关段落则保持有效。对历史无 `[v:...]` 标签的旧快照，若 `sourceChapter.humanEditedAt > snapshot.updatedAt` 同样保守跳过。
 - **消费端剥离边界**：`[v:...]` 仅是内部校验标记。所有非校验消费端（`CharacterMindService`、`GenerationContextAssembler`、`CharacterInfluenceService`、`CharacterConversationService`）在读取 `CharacterMindSnapshot.evidenceJson` 供前端展示或注入 LLM 提示词前，都必须通过 `stripAttributedVoiceQuoteVersionTag` 剥离该后缀。
 
 ## Product Surface
