@@ -1,0 +1,465 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { mkdtempSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const Sqlite = require("better-sqlite3");
+const { fullSchemaSql } = require("../production/persistence/sqliteFixture.cjs");
+
+const database = join(mkdtempSync(join(tmpdir(), "issue-415-stage2-")), "isolated.sqlite");
+const sqlite = new Sqlite(database);
+sqlite.exec(fullSchemaSql());
+sqlite.close();
+process.env.DATABASE_URL = `file:${database}`;
+process.env.AI_NOVEL_DATABASE_MODE = "sqlite";
+
+const { prisma } = require("../../dist/db/prisma");
+const {
+  loadBookEditSnapshot,
+  renderBookEditSnapshotText,
+  resolveRawOutputToBookEditPlan,
+} = require("../../dist/app/director/bookEditAgent/snapshot");
+const { executeBookEditOperations } = require("../../dist/app/director/bookEditAgent/applyPlan");
+const {
+  reevaluateBookEditPlanDependencies,
+} = require("../../dist/app/director/bookEditAgent/planImpactResolver");
+const { bookEditAgentPrompt } = require("../../dist/prompting/prompts/novel/director/bookEditAgent.prompt");
+const { buildVolumeWorkspaceDocument } = require("../../dist/services/novel/volume/volumeWorkspaceDocument");
+const { persistActiveVolumeWorkspace } = require("../../dist/services/novel/volume/volumeWorkspacePersistence");
+
+test.after(async () => {
+  await prisma.$disconnect();
+});
+
+async function seedNarrativeBook({ tag, stageScopeMode, bookBounds, openingScope, endingFlavor }) {
+  const novel = await prisma.novel.create({
+    data: {
+      title: `阶段2测试-${tag}`,
+      directorVersion: "v2",
+      outline: "原始大纲",
+    },
+  });
+
+  const world = await prisma.novelWorld.create({
+    data: {
+      novelId: novel.id,
+      title: `${tag}-世界`,
+      coverSummary: "灵植修真界",
+      structuredDataJson: JSON.stringify({
+        profile: {
+          summary: "灵植修真界",
+          identity: openingScope,
+          tone: "写实经营",
+          coreConflict: "灵植资源垄断与小人物破局",
+        },
+        rules: {
+          summary: "灵植培育需付出寿元与灵石代价",
+        },
+        forces: [
+          {
+            id: `force-${tag}-1`,
+            name: "青云宗执法堂",
+            type: "宗门机构",
+            summary: "管辖外门弟子与灵田税收",
+            baseOfPower: "青云宗",
+            currentObjective: "收取外门贡品",
+            pressure: "强压杂役入宗签契",
+            narrativeRole: "前期压力源",
+          },
+        ],
+      }),
+    },
+  });
+
+  const character = await prisma.character.create({
+    data: {
+      novelId: novel.id,
+      name: "程秩",
+      role: "主角",
+      currentGoal: "通过外门考核加入青云宗",
+      outerGoal: "以灵植之道问鼎长生",
+    },
+  });
+
+  await prisma.bookContract.create({
+    data: {
+      novelId: novel.id,
+      readingPromise: "靠灵植经营与算计步步破局",
+      protagonistFantasy: "从低微灵植夫成长为幕后大掌柜",
+      coreSellingPoint: "种田经营反差",
+      chapter3Payoff: "卖掉第一批变异灵谷",
+      chapter10Payoff: "站稳脚跟反制压榨",
+      chapter30Payoff: "建立稳定货源",
+      escalationLadder: "青云坊市 -> 郡城商盟 -> 州域大宗博弈",
+      relationshipMainline: "与旧识亦敌亦友的利益共生",
+      absoluteRedLinesJson: JSON.stringify(["不写无代价白嫖外挂"]),
+    },
+  });
+
+  const constraintEngine = {
+    mechanics: {
+      mode: "custom",
+      ruleSummary: "灵植培育遵循等价代价与周期法则",
+      costAndLimits: ["培育变异灵植必须投入对应灵气与时间成本"],
+      prohibitedShortcuts: ["禁止无代价白嫖外挂"],
+    },
+    roadmap: {
+      stageScopeMode,
+      bookBounds,
+      openingScope,
+      futurePossibilities: stageScopeMode === "expanding" ? ["郡城商盟", "跨州灵脉"] : [],
+      stages: [
+        {
+          stageId: "stage_1",
+          name: "开篇立身",
+          stageScope: openingScope,
+          changeFocus: "从被动受压转向自主立足",
+          triggerAndDecision: "决定是否依附宗门",
+          costAndConsequence: "失去宗门庇护但换取经营自主权",
+          exitEvidence: "站稳开篇立身脚跟并还清旧债",
+        },
+        {
+          stageId: "stage_2",
+          name: "终局兑现",
+          stageScope: bookBounds,
+          changeFocus: "以灵植网络定立新秩序",
+          triggerAndDecision: "拒绝垄断联盟并公开育种法",
+          costAndConsequence: "承受全线反扑",
+          exitEvidence: endingFlavor,
+        },
+      ],
+    },
+  };
+
+  await prisma.storyMacroPlan.create({
+    data: {
+      novelId: novel.id,
+      storyInput: "灵植经营长篇",
+      decompositionJson: JSON.stringify({
+        selling_point: "种田经营反差",
+        core_conflict: "小人物破局",
+        ending_flavor: endingFlavor,
+      }),
+      constraintEngineJson: JSON.stringify({ engine: constraintEngine }),
+      stateJson: JSON.stringify({ currentPhase: 0 }),
+    },
+  });
+
+  const c1 = await prisma.chapter.create({
+    data: {
+      novelId: novel.id,
+      order: 1,
+      title: "第一章 入宗通知",
+      content: "程秩攥着外门考核名帖，望着山门外的雨幕，心里盘算着入宗后的日子。",
+      expectation: "程秩拿到青云宗考核名帖",
+    },
+  });
+  const c2 = await prisma.chapter.create({
+    data: {
+      novelId: novel.id,
+      order: 2,
+      title: "第二章 报到外门",
+      content: "",
+      expectation: "程秩前往青云宗外门报到并遭遇执事刁难",
+    },
+  });
+
+  const volumeId = `vol-${tag}`;
+  const doc = buildVolumeWorkspaceDocument({
+    novelId: novel.id,
+    volumes: [
+      {
+        id: volumeId,
+        novelId: novel.id,
+        sortOrder: 1,
+        title: "第一卷 灵田起步",
+        summary: "入宗外门并熬过第一轮盘剥",
+        openPayoffs: [],
+        status: "active",
+        chapters: [
+          {
+            id: `plan-${tag}-1`,
+            volumeId,
+            chapterId: c1.id,
+            chapterOrder: 1,
+            title: c1.title,
+            summary: c1.expectation,
+            payoffRefs: [],
+          },
+          {
+            id: `plan-${tag}-2`,
+            volumeId,
+            chapterId: c2.id,
+            chapterOrder: 2,
+            title: c2.title,
+            summary: c2.expectation,
+            payoffRefs: [],
+          },
+        ],
+      },
+    ],
+  });
+  const version = await prisma.volumePlanVersion.create({
+    data: {
+      novelId: novel.id,
+      version: 1,
+      status: "active",
+      contentJson: JSON.stringify(doc),
+    },
+  });
+  const syncedDoc = { ...doc, activeVersionId: version.id };
+  await prisma.volumePlanVersion.update({
+    where: { id: version.id },
+    data: { contentJson: JSON.stringify(syncedDoc) },
+  });
+  await prisma.$transaction(async (tx) => {
+    await persistActiveVolumeWorkspace(tx, novel.id, syncedDoc, version.id);
+  });
+
+  return { novel, world, character, chapters: [c1, c2], plan2Id: `plan-${tag}-2` };
+}
+
+test("Stage 2: covers expanding, fixed_stage, and episodic narrative boundaries without mutating assets on preview", async () => {
+  // 1. Expanding mode: opening locale is not treated as whole-book restriction; cyclic/invalid deps are cleaned.
+  const expanding = await seedNarrativeBook({
+    tag: "expanding",
+    stageScopeMode: "expanding",
+    bookBounds: "九州灵植商道与宗门秩序",
+    openingScope: "青云坊市灵植摊",
+    endingFlavor: "建立跨州灵植行会，实现长生与秩序双兑现",
+  });
+  const expSnapshot = await loadBookEditSnapshot(expanding.novel.id, prisma);
+  const expText = renderBookEditSnapshotText(expSnapshot);
+  assert.match(expText, /开放递进舞台/);
+  assert.match(expText, /青云坊市灵植摊/);
+
+  const expPlan = resolveRawOutputToBookEditPlan({
+    replyText: "已为你拆解跨阶段影响。",
+    planSummary: "调整开篇起点并联动坊市势力",
+    preservedSummary: [
+      {
+        scope: "全书机制与结局",
+        items: ["保留灵植等价代价法则", "保留跨州灵植行会终局方向"],
+        basis: "作者明确要求仅调整开篇起点",
+      },
+    ],
+    operations: [
+      {
+        clientOpKey: "goal",
+        targetType: "character",
+        characterId: expanding.character.id,
+        field: "currentGoal",
+        after: "在青云坊市独自经营灵植铺",
+        reason: "将入宗改为开铺",
+        scopeClass: "author_explicit",
+        recommendedAction: "apply",
+        impactBasis: "作者明确修改开篇路线",
+        preservedItems: ["保留以灵植问道长生的终极目标"],
+        dependsOn: ["non_existent_key", "goal"], // invalid + self-dep must be stripped
+      },
+      {
+        clientOpKey: "force",
+        targetType: "world_force",
+        action: "add",
+        worldId: expanding.world.id,
+        name: "青云坊市管事会",
+        forceType: "坊市商会",
+        summary: "掌管铺位租约与灵谷抽成",
+        reason: "承接离开宗门后的新阶段阻力",
+        scopeClass: "ai_provisional",
+        recommendedAction: "optional",
+        impactBasis: "离开宗门后需要新的坊市利益冲突源",
+        dependsOn: ["goal"],
+      },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [],
+  }, expSnapshot, "plan-exp");
+
+  assert.equal(expPlan.stageScopeMode, "expanding");
+  assert.equal(expPlan.operations[0].scopeClass, "author_explicit");
+  assert.equal(expPlan.operations[0].dependsOn, undefined);
+  assert.equal(expPlan.operations[1].scopeClass, "ai_provisional");
+  assert.deepEqual(expPlan.operations[1].dependsOn, [expPlan.operations[0].id]);
+  assert.equal(expPlan.operations[1].recommendedAction, "optional");
+
+  // Preview/cancel must not mutate any database asset.
+  const unchangedChar = await prisma.character.findUnique({ where: { id: expanding.character.id } });
+  assert.equal(unchangedChar.currentGoal, "通过外门考核加入青云宗");
+
+  // 2. Fixed single-stage mode: preservedSummary automatically protects fixed single-stage boundary.
+  const fixed = await seedNarrativeBook({
+    tag: "fixed",
+    stageScopeMode: "fixed_stage",
+    bookBounds: "仅限孤岛灯塔客栈内部与周边礁石",
+    openingScope: "孤岛灯塔客栈",
+    endingFlavor: "守住客栈秘密并送走最后一位滞留旅人",
+  });
+  const fixedSnapshot = await loadBookEditSnapshot(fixed.novel.id, prisma);
+  const fixedPlan = resolveRawOutputToBookEditPlan({
+    replyText: "只微调第二章客栈内的冲突，不扩展外部地图。",
+    planSummary: "调整客栈内部第二章章纲",
+    preservedSummary: [],
+    operations: [
+      {
+        targetType: "chapter_plan",
+        planId: fixed.plan2Id,
+        field: "summary",
+        after: "程秩在客栈账房盘查失窃账簿，与住客正面交锋",
+        reason: "强化孤岛单舞台内部悬念",
+        scopeClass: "opening_local",
+        recommendedAction: "apply",
+      },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [],
+  }, fixedSnapshot, "plan-fixed");
+  assert.equal(fixedPlan.stageScopeMode, "fixed_stage");
+  assert.ok(
+    fixedPlan.preservedSummary.some((item) => item.scope.includes("固定单舞台")),
+    "Fixed-stage book must surface fixed single-stage boundary preservation",
+  );
+
+  // 3. Episodic mode: prompt includes stage scope mode guard and plan preserves stageScopeMode.
+  const episodic = await seedNarrativeBook({
+    tag: "episodic",
+    stageScopeMode: "episodic",
+    bookBounds: "以青云灵植铺为主舞台展开各个委托单元",
+    openingScope: "青云灵植铺",
+    endingFlavor: "灵植铺成为百业信赖的公道行号",
+  });
+  const epiSnapshot = await loadBookEditSnapshot(episodic.novel.id, prisma);
+  const epiPromptMessages = bookEditAgentPrompt.render({
+    snapshotText: renderBookEditSnapshotText(epiSnapshot),
+    history: [],
+    requestText: "第二章改成帮隔壁丹师修复枯萎药圃的单元事件",
+  }, { writingLanguage: "zh-CN" });
+  assert.match(String(epiPromptMessages[0].content), /fixed_stage/);
+  assert.match(String(epiPromptMessages[0].content), /episodic/);
+  assert.match(String(epiPromptMessages[1].content), /单元循环舞台/);
+});
+
+test("Stage 2: 'revise early arc, keep ending intact' protects written prose and re-evaluates dependencies after partial apply", async () => {
+  const book = await seedNarrativeBook({
+    tag: "partial-apply",
+    stageScopeMode: "expanding",
+    bookBounds: "青云坊市起步，后期走向州域灵植商盟",
+    openingScope: "青云坊市",
+    endingFlavor: "建立跨州灵植行会，实现长生与秩序双兑现",
+  });
+  const snapshot = await loadBookEditSnapshot(book.novel.id, prisma);
+
+  const plan = resolveRawOutputToBookEditPlan({
+    replyText: "已为你将前期入宗改为独自开灵植铺，保留原有成长方向与结局，并保护已写第 1 章正文。",
+    planSummary: "前期改为经营灵植铺，保留终局与已写正文",
+    preservedSummary: [
+      {
+        scope: "全书机制与结局",
+        items: ["保留灵植培育等价代价机制", "保留最终成长方向与跨州灵植行会结局"],
+        basis: "作者明确要求只改前期、结局不动",
+      },
+    ],
+    operations: [
+      {
+        clientOpKey: "char_goal",
+        targetType: "character",
+        characterId: book.character.id,
+        field: "currentGoal",
+        after: "放弃入宗，在青云坊市独自经营灵植铺",
+        reason: "落实作者对前期主线的修改",
+        scopeClass: "author_explicit",
+        recommendedAction: "apply",
+        impactBasis: "作者明确要求放弃加入宗门",
+        preservedItems: ["保留长生问道与终局方向"],
+      },
+      {
+        clientOpKey: "market_force",
+        targetType: "world_force",
+        action: "add",
+        worldId: book.world.id,
+        name: "青云坊市铺主会",
+        forceType: "坊市势力",
+        summary: "把持坊市灵田铺位租金与摊派规则",
+        reason: "将宗门压力转为坊市利益冲突",
+        scopeClass: "opening_local",
+        recommendedAction: "apply",
+        impactBasis: "开铺后前期阻力由宗门执事转为坊市势力",
+        dependsOn: ["char_goal"],
+      },
+      {
+        clientOpKey: "ch2_plan",
+        targetType: "chapter_plan",
+        planId: book.plan2Id,
+        field: "summary",
+        after: "程秩盘下坊市角落破铺，首日便遭遇铺主会加租刁难",
+        reason: "联动更新未写第 2 章章纲",
+        scopeClass: "opening_local",
+        recommendedAction: "apply",
+        impactBasis: "承接开铺设定与坊市势力冲突",
+        dependsOn: ["char_goal", "market_force"],
+      },
+    ],
+    writtenChapterImpacts: [
+      {
+        chapterId: book.chapters[0].id,
+        reason: "第 1 章提到外门考核名帖，建议后续人工决定改为退帖开铺或保留作伏笔。",
+      },
+    ],
+    suggestedActions: [],
+  }, snapshot, "plan-early-only");
+
+  // Written chapter protection is automatically surfaced in preservedSummary.
+  assert.ok(plan.preservedSummary.some((item) => item.scope === "已写正文"));
+  assert.equal(plan.writtenChapterImpacts.length, 1);
+
+  // Interactive selection check: selecting ch2_plan without char_goal/market_force flags missing upstream.
+  const interactiveWarnings = reevaluateBookEditPlanDependencies(plan, {
+    selectedOperationIds: new Set(["op_3"]),
+  });
+  assert.equal(interactiveWarnings.length, 1);
+  assert.deepEqual(interactiveWarnings[0].missingDependencyIds, ["op_1", "op_2"]);
+
+  // Persist turn and perform PARTIAL APPLY (only op_1).
+  const scopeKey = JSON.stringify(["director-book-edit", book.novel.id]);
+  const turn = await prisma.agentConversationTurn.create({
+    data: {
+      id: "turn-stage2-partial",
+      scopeKey,
+      contextVersion: "v1",
+      requestText: "主角不再加入宗门，改成独自经营灵植铺，但保留原来的成长方向和结局",
+      replyText: "已整理影响预览",
+      status: "completed",
+      resultPayloadJson: JSON.stringify(plan),
+    },
+  });
+
+  const partial1 = await executeBookEditOperations({
+    novelId: book.novel.id,
+    turnId: turn.id,
+    scopeKey,
+    operationIds: ["op_1"],
+  });
+  assert.equal(partial1.plan.status, "partially_applied");
+  assert.deepEqual(partial1.appliedIds, ["op_1"]);
+
+  // After applying op_1, op_2 becomes ready_after_partial_apply while op_3 still depends on op_2.
+  const op2Warning = partial1.plan.dependencyWarnings.find((w) => w.operationId === "op_2");
+  const op3Warning = partial1.plan.dependencyWarnings.find((w) => w.operationId === "op_3");
+  assert.equal(op2Warning?.status, "ready_after_partial_apply");
+  assert.equal(op3Warning?.status, "missing_upstream");
+  assert.deepEqual(op3Warning?.missingDependencyIds, ["op_2"]);
+
+  // Written chapter 1 prose must remain completely untouched!
+  const ch1After = await prisma.chapter.findUnique({ where: { id: book.chapters[0].id } });
+  assert.equal(ch1After.content, book.chapters[0].content);
+
+  // Apply op_2 next: op_3 should now become ready_after_partial_apply.
+  const partial2 = await executeBookEditOperations({
+    novelId: book.novel.id,
+    turnId: turn.id,
+    scopeKey,
+    operationIds: ["op_2"],
+  });
+  const op3AfterOp2 = partial2.plan.dependencyWarnings.find((w) => w.operationId === "op_3");
+  assert.equal(op3AfterOp2?.status, "ready_after_partial_apply");
+});

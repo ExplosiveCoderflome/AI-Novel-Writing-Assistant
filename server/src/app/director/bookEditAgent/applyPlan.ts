@@ -56,6 +56,7 @@ import {
   removeBookSteeringDirective,
 } from "./steeringDirectives";
 import { assertBookEditFieldGuard, buildBookEditWriteGuardSummary } from "./writeGuardAdapter";
+import { reevaluateBookEditPlanDependencies } from "./planImpactResolver";
 
 type BookContractOp = Extract<BookEditOperation, { targetType: "book_contract" }>;
 type CharacterOp = Extract<BookEditOperation, { targetType: "character" }>;
@@ -896,10 +897,16 @@ async function applyOperationSet(params: {
     let nextPlan = plan;
     if (appliedIds.length) {
       const appliedOperationIds = Array.from(new Set([...plan.appliedOperationIds, ...appliedIds]));
+      const nextStatus = appliedOperationIds.length >= plan.operations.length ? "applied" : "partially_applied";
+      const remainingDependencies = reevaluateBookEditPlanDependencies({
+        operations: plan.operations,
+        appliedOperationIds,
+      });
       nextPlan = {
         ...plan,
         appliedOperationIds,
-        status: appliedOperationIds.length >= plan.operations.length ? "applied" : "partially_applied",
+        status: nextStatus,
+        dependencyWarnings: remainingDependencies.length > 0 ? remainingDependencies : undefined,
       };
       const written = await tx.agentConversationTurn.updateMany({
         where: { id: turnId, scopeKey, status: "completed", resultPayloadJson: turn.resultPayloadJson },
