@@ -7,6 +7,7 @@ import {
   characterInfluenceOptionsPrompt,
 } from "../../../prompting/prompts/novel/characterInfluence.prompts";
 import type { CharacterInfluenceOption } from "../../../prompting/prompts/novel/characterInfluence.promptSchemas";
+import { stripAttributedVoiceQuoteVersionTag } from "../characterDialogue/voiceContext";
 
 type InfluenceGenerationOptions = {
   provider?: any;
@@ -393,7 +394,7 @@ export class CharacterInfluenceService {
       `行动计划：${compact(mind.activePlan, "未明确")}`,
       `情绪与行动倾向：${compact(mind.emotionalStance, "未明确")}｜${compact(mind.actionTendency, "未明确")}`,
       `可能误判：${parseStringArray(mind.misbeliefsJson).join("；") || "未明确"}`,
-      `推断依据：${parseStringArray(mind.evidenceJson).join("；") || "未提供"}`,
+      `推断依据：${parseStringArray(mind.evidenceJson).map(stripAttributedVoiceQuoteVersionTag).join("；") || "未提供"}`,
     ].join("\n") : "";
     const facts = [
       `小说：${novel.title}`,

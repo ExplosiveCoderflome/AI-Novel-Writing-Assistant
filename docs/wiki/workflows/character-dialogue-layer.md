@@ -30,6 +30,14 @@
 
 章节后置承接只归属 `novel.chapter.artifact_delta.extract@v1`。它输出 `characterDialogueInfluenceResolutions`，由 `ChapterArtifactDeltaService` 校验影响 ID、状态和窗口后标记 `applied` 并记录正文证据。不得为角色对话增加第二条章节后置 LLM 链路。
 
+### 原句对白校验与版本指纹边界
+
+为了在不引入额外数据库迁移的前提下防止正文改稿（例如把说话人从角色 A 改成角色 B，含跨段说话人归属）导致角色声线样本张冠李戴，`CharacterMindSnapshot.evidenceJson` 中的已归属原句按以下契约持久化与消费：
+
+- **持久化格式**：`voiceContext.encodeAttributedVoiceQuote` 将经 AI 结构化归属的原句编码为 `原句对白：「...」[v:<hash>]`。同段归属使用该段落的 64 位纯 JS FNV-1a 指纹；若对白段落以引号开头且存在紧邻前段，则使用 `<quoteParagraphHash>-<prevParagraphHash>` 复合指纹，以同时锚定跨段说话人行而不影响无关段落编辑。
+- **失效策略（fail-closed）**：`CharacterDialogueService.loadVerifiedVoiceSamples` 仅采信与当前章节正文指纹一致的原句；若说话人行或对白被改动则直接跳过（等待后续 AI 结构化重提归属，绝不用姓名邻近正则猜测说话人）。对历史无 `[v:...]` 标签的旧快照，若 `sourceChapter.humanEditedAt > snapshot.updatedAt` 同样保守跳过。
+- **消费端剥离边界**：`[v:...]` 仅是内部校验标记。所有非校验消费端（`CharacterMindService`、`GenerationContextAssembler`、`CharacterInfluenceService`、`CharacterConversationService`）在读取 `CharacterMindSnapshot.evidenceJson` 供前端展示或注入 LLM 提示词前，都必须通过 `stripAttributedVoiceQuoteVersionTag` 剥离该后缀。
+
 ## Product Surface
 
 角色页的智能层以“对话主舞台 + 角色场景分析器”组织，不应把思路线、证据、信念和误判按表单顺序全部铺开。

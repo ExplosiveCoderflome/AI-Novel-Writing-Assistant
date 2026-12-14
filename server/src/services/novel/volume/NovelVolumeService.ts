@@ -899,12 +899,14 @@ export class NovelVolumeService {
         preservedChapterPlanIds.add(planId);
       }
     }
+    const baselineActiveVersionId = workspace.activeVersionId ?? null;
     const baselineByOrder = new Map(
       targetVolume.chapters.map((chapter) => [
         chapter.chapterOrder,
         {
           planId: chapter.id,
           originalTitle: chapter.title,
+          originalSummary: chapter.summary ?? "",
         },
       ]),
     );
@@ -951,6 +953,7 @@ export class NovelVolumeService {
         planId: baseline.planId,
         chapterOrder: chapter.chapterOrder,
         originalTitle: baseline.originalTitle,
+        originalSummary: baseline.originalSummary,
         nextTitle: chapter.title,
       });
     }
@@ -985,6 +988,20 @@ export class NovelVolumeService {
       const latestWorkspace = activeVolumes.length > 0
         ? mergeSavedRouteRows(latestBase, activeVolumes)
         : latestBase;
+
+      if (baselineActiveVersionId !== null && (activeVersion?.id ?? null) !== baselineActiveVersionId) {
+        return {
+          workspace: latestWorkspace,
+          appliedPatches: [],
+          skippedOrders: proposedPatches
+            .map((patch) => ({
+              chapterOrder: patch.chapterOrder,
+              planId: patch.planId,
+              reason: "version_switched" as const,
+            }))
+            .sort((a, b) => a.chapterOrder - b.chapterOrder),
+        };
+      }
 
       const latestVolume = latestWorkspace.volumes.find((item) => item.id === volumeId);
       const candidatePlanIds = new Set(proposedPatches.map((patch) => patch.planId));

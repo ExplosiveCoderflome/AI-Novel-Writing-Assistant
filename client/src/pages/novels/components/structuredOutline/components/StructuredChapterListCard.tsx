@@ -130,7 +130,8 @@ export default function StructuredChapterListCard(props: StructuredChapterListCa
       return response.data;
     },
     onSuccess: async (result) => {
-      if (novelId && result.polishedCount > 0) {
+      const skippedCount = result.skippedOrders?.length ?? 0;
+      if (novelId && (result.polishedCount > 0 || skippedCount > 0)) {
         queryClient.setQueryData(queryKeys.novels.volumeWorkspace(novelId), {
           success: true,
           message: "Volume workspace updated.",
@@ -143,8 +144,16 @@ export default function StructuredChapterListCard(props: StructuredChapterListCa
       }
       toast.success(
         result.polishedCount > 0
-          ? uiI18n.t("polishChapterTitlesDone", { ns: "novelStructuredChapterListCard", count: result.polishedCount })
-          : uiI18n.t("polishChapterTitlesUnchanged", { ns: "novelStructuredChapterListCard" }),
+          ? (skippedCount > 0
+            ? uiI18n.t("polishChapterTitlesPartial", {
+              ns: "novelStructuredChapterListCard",
+              count: result.polishedCount,
+              skipped: skippedCount,
+            })
+            : uiI18n.t("polishChapterTitlesDone", { ns: "novelStructuredChapterListCard", count: result.polishedCount }))
+          : (skippedCount > 0
+            ? uiI18n.t("polishChapterTitlesSkippedAll", { ns: "novelStructuredChapterListCard" })
+            : uiI18n.t("polishChapterTitlesUnchanged", { ns: "novelStructuredChapterListCard" })),
       );
     },
     onError: (error) => {

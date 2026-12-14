@@ -32,6 +32,7 @@ import {
   buildPreviousChaptersSummary,
 } from "./runtimeContextBlocks";
 import { buildStoryModePromptBlock, normalizeStoryModeOutput } from "../../storyMode/storyModeProfile";
+import { stripAttributedVoiceQuoteVersionTag } from "../characterDialogue/voiceContext";
 import { mapRowToPlan } from "../storyMacro/storyMacroPlanPersistence";
 import {
   buildBookContractContext,
@@ -415,7 +416,7 @@ export class GenerationContextAssembler {
       decisionTrigger: item.decisionTrigger,
       beliefs: parseMindItems(item.beliefsJson),
       misbeliefs: parseMindItems(item.misbeliefsJson),
-      evidence: parseMindItems(item.evidenceJson),
+      evidence: parseMindItems(item.evidenceJson).map(stripAttributedVoiceQuoteVersionTag),
       confidence: item.confidence,
       sourceChapterId: item.sourceChapterId,
     }));

@@ -55,10 +55,9 @@ export function formatBookRoadmapForBookEdit(
   options: {
     isEn: boolean;
     currentPhaseIndex?: number | null;
-    focusStageIds?: ReadonlySet<string>;
   },
 ): string {
-  const { isEn, currentPhaseIndex, focusStageIds } = options;
+  const { isEn, currentPhaseIndex } = options;
   const stageCount = roadmap.stages.length;
   const lines: string[] = [
     isEn
@@ -88,27 +87,34 @@ export function formatBookRoadmapForBookEdit(
   }
   if (stageCount > 0) {
     // Allocate guaranteed per-stage budget so every stage (including the final stage of a 6-stage roadmap)
-    // retains its name, core change, and exit evidence; expand details for current/focused stages.
-    const compactFocusBudget = stageCount >= 5 ? 46 : 64;
-    const compactExitBudget = stageCount >= 5 ? 46 : 64;
+    // retains its name, core change, decision, cost, and exit evidence; expand details for the current stage.
+    const compactFocusBudget = stageCount >= 5 ? 42 : 60;
+    const compactDecisionBudget = stageCount >= 5 ? 40 : 56;
+    const compactCostBudget = stageCount >= 5 ? 36 : 52;
+    const compactExitBudget = stageCount >= 5 ? 42 : 60;
     const stageLines = roadmap.stages.map((stage, index) => {
       const isFocused = (currentPhaseIndex !== null && currentPhaseIndex !== undefined && index === currentPhaseIndex)
-        || Boolean(focusStageIds?.has(stage.stageId))
         || stageCount <= 2;
       const name = clipText(stage.name, 28);
       const changeFocus = clipText(stage.changeFocus, isFocused ? 76 : compactFocusBudget);
+      const decision = clipText(stage.triggerAndDecision, isFocused ? 68 : compactDecisionBudget);
+      const cost = clipText(stage.costAndConsequence, isFocused ? 64 : compactCostBudget);
       const exitEvidence = clipText(stage.exitEvidence, isFocused ? 76 : compactExitBudget);
       if (isFocused) {
         const scope = clipText(stage.stageScope, 56);
-        const decision = clipText(stage.triggerAndDecision, 68);
-        const cost = clipText(stage.costAndConsequence, 64);
         return isEn
           ? `  ${index + 1}. [${stage.stageId}] ${name} | Scope: ${scope} | Change: ${changeFocus} | Decision: ${decision} | Cost: ${cost} | Exit: ${exitEvidence}`
           : `  ${index + 1}. [${stage.stageId}] ${name}｜舞台：${scope}｜核心变化：${changeFocus}｜抉择：${decision}｜代价：${cost}｜完成依据：${exitEvidence}`;
       }
+      const compactParts = [
+        isEn ? `Change: ${changeFocus}` : `核心变化：${changeFocus}`,
+        decision ? (isEn ? `Decision: ${decision}` : `抉择：${decision}`) : "",
+        cost ? (isEn ? `Cost: ${cost}` : `代价：${cost}`) : "",
+        isEn ? `Exit: ${exitEvidence}` : `完成依据：${exitEvidence}`,
+      ].filter(Boolean);
       return isEn
-        ? `  ${index + 1}. [${stage.stageId}] ${name} | Change: ${changeFocus} | Exit: ${exitEvidence}`
-        : `  ${index + 1}. [${stage.stageId}] ${name}｜核心变化：${changeFocus}｜完成依据：${exitEvidence}`;
+        ? `  ${index + 1}. [${stage.stageId}] ${name} | ${compactParts.join(" | ")}`
+        : `  ${index + 1}. [${stage.stageId}] ${name}｜${compactParts.join("｜")}`;
     });
     lines.push(
       isEn
@@ -208,7 +214,6 @@ export function extractBookEditCrossStageContext(input: {
 export function formatBookEditCrossStageLines(
   ctx: BookEditCrossStageContext | null | undefined,
   isEn: boolean,
-  options?: { focusStageIds?: ReadonlySet<string> },
 ): string[] {
   if (!ctx) return [];
   const lines: string[] = [];
@@ -231,7 +236,6 @@ export function formatBookEditCrossStageLines(
     const formattedRoadmap = formatBookRoadmapForBookEdit(ctx.macroRoadmap, {
       isEn,
       currentPhaseIndex: ctx.currentPhaseIndex,
-      focusStageIds: options?.focusStageIds,
     });
     if (formattedRoadmap) {
       lines.push(

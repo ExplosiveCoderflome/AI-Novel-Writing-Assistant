@@ -32,8 +32,9 @@ export interface CharacterVoiceContextInput {
 }
 
 const MIN_VERIFIED_SAMPLE_CONFIDENCE = 0.7;
-const ATTRIBUTED_VOICE_QUOTE_PATTERN = /^原句对白：[“「『"](.+)[”」』"](?:\[v:([0-9a-f]{12,64})\])?$/;
-const VOICE_QUOTE_VERSION_TAG_PATTERN = /\[v:[0-9a-f]{12,64}\]$/;
+const ATTRIBUTED_VOICE_QUOTE_PATTERN = /^原句对白：[“「『"](.+)[”」』"](?:\[v:([0-9a-f]{12,64}(?:-[0-9a-f]{12,64})?)\])?$/;
+const VOICE_QUOTE_VERSION_TAG_PATTERN = /\[v:[0-9a-f]{12,64}(?:-[0-9a-f]{12,64})?\]$/;
+const OPENING_QUOTE_PREFIX_PATTERN = /^[“「『"']/;
 
 function compact(value: string | null | undefined): string {
   return String(value ?? "").replace(/\s+/g, " ").trim();
@@ -74,9 +75,16 @@ function findMatchingQuoteParagraphHashes(
     .map((paragraph) => normalizeForProseMatch(paragraph))
     .filter(Boolean);
   const hashes: string[] = [];
-  for (const paragraph of paragraphs) {
-    if (paragraph.includes(normalizedQuote)) {
-      hashes.push(hashNormalizedParagraph(paragraph));
+  for (let i = 0; i < paragraphs.length; i += 1) {
+    const paragraph = paragraphs[i];
+    if (!paragraph.includes(normalizedQuote)) {
+      continue;
+    }
+    const quoteHash = hashNormalizedParagraph(paragraph);
+    if (OPENING_QUOTE_PREFIX_PATTERN.test(paragraph) && i > 0) {
+      hashes.push(`${quoteHash}-${hashNormalizedParagraph(paragraphs[i - 1])}`);
+    } else {
+      hashes.push(quoteHash);
     }
   }
   return hashes;

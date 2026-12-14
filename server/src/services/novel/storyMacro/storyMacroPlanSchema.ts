@@ -100,7 +100,7 @@ export const bookMechanicsDecisionSchema = z.object({
   rationale: z.string().trim().max(240).optional(),
 });
 
-export const bookStagePlanItemSchema = z.object({
+const bookStagePlanItemSchema = z.object({
   stageId: z.string().trim().min(1).max(40).optional(),
   name: z.string().trim().min(1).max(100),
   stageScope: z.string().trim().min(1).max(200),

@@ -19,6 +19,8 @@ export default {
   "polishBeatUnwrittenTitles": "润色本段未写章名",
   "polishingChapterTitles": "润色章名中…",
   "polishChapterTitlesDone": "已润色 {{count}} 个未写章节标题。",
+  "polishChapterTitlesPartial": "已润色 {{count}} 个未写章节标题，另有 {{skipped}} 章因期间变动已自动跳过。",
+  "polishChapterTitlesSkippedAll": "润色期间目标章节已有新修改、摘要变动或分卷版本已切换，已自动保留最新内容。",
   "polishChapterTitlesUnchanged": "当前未写章节标题已较清晰，无需改动。",
   "polishChapterTitlesFailed": "章节标题润色未能完成，请稍后重试。",
   "allBeats": "全部节奏",

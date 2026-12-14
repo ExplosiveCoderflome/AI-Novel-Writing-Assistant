@@ -228,7 +228,10 @@ V2 的整卷拆章步骤将同一通知写入本次 Run 的 `chapter_list_progre
 - **可编辑槽位**：在提示词工作台开放 `chapterTitle.polishStyle`（标题风格与吸睛要求）与 `chapterTitle.avoidPatterns`（避坑与禁用套路），支持全局或单书覆盖，中英文自动切换默认规则。
 - **AI 自主判断**：由模型按每章既定摘要输出 `needsPolish`，已有张力与区分度的章名原样保留，仅润色平淡或重复章名；严禁在服务层用硬编码关键词表覆盖模型决定。
 - **默认关闭与非阻断**：`polishChapterTitles` 在对话开书与 V2 导演台启动项均默认关闭（不额外增加默认模型调用）；开启后同时覆盖整卷拆章与 JIT 章节路线窗口，仅润色本次新生成的未写章名，若润色调用失败则记录警告并回退原章名，绝不阻断自动导演。
-- **手动触发保护边界**：卷规划工作台提供「润色未写章名 / 润色本段未写章名」手动入口（`POST /api/novels/:id/volumes/:volumeId/polish-chapter-titles`），后端查询实际已有正文的章节并跳过，仅润色未写章节并同步更新已关联但未写正文的章节标题。
+- **手动触发保护边界**：卷规划工作台提供「润色未写章名 / 润色本段未写章名」手动入口（`POST /api/novels/:id/volumes/:volumeId/polish-chapter-titles`），执行以下并发与一致性契约：
+  - LLM 润色调用前记录基线 `activeVersionId` 及目标章节的 `title` / `summary`，仅对未写正文的章节发起模型请求。
+  - 模型返回后进入单次卷工作区事务重读最新激活版本与 `Chapter` 行：若激活版本已切换（`version_switched`），整批放弃落盘并原样保留新激活版本；逐章校验若目标章在等待期间已写入正文（`drafted_concurrently`）、标题已改动（`modified_concurrently`）或摘要已改动（`summary_modified_concurrently`），跳过该章并记入 `skippedOrders`，不覆盖其他章节的并发编辑。
+  - 仅在有实际生效补丁时，于同一事务内同步更新卷工作区与未写正文的 `Chapter.title`（任一步失败整事务回滚，避免大纲与正文标题分裂）；前端结合 `polishedCount` 与 `skippedOrders` 区分全部完成、部分跳过、全部跳过和无需改动，并在存在跳过时刷新工作区状态。
 
 ### Auto-Director Readiness Projection
 

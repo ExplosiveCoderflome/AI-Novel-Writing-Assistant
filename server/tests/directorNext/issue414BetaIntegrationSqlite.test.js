@@ -33,6 +33,8 @@ const {
   stripAttributedVoiceQuoteVersionTag,
 } = require("../../dist/services/novel/characterDialogue/voiceContext");
 const { CharacterDialogueService } = require("../../dist/services/novel/characterDialogue/CharacterDialogueService");
+const { CharacterConversationService } = require("../../dist/services/characterConversation/CharacterConversationService");
+const { AppError } = require("../../dist/middleware/errorHandler");
 
 test.after(async () => {
   await prisma.$disconnect();
@@ -190,6 +192,20 @@ test("P1-1: StoryMacroPlanService.updatePlan preserves mechanics and roadmap acr
   assert.equal(legacySaved.constraintEngine?.mechanics, undefined);
   assert.equal(legacySaved.constraintEngine?.roadmap, undefined);
   assert.equal(legacySaved.constraintEngine?.phase_model.length, 5);
+
+  // 6. Incomplete macro plan rejects explicit mechanics/roadmap save with 400 AppError instead of silently dropping them.
+  const incompleteNovelId = "issue414-macro-incomplete";
+  await prisma.novel.create({ data: { id: incompleteNovelId, title: "未拆解新书", directorVersion: "v2" } });
+  await assert.rejects(
+    () => service.updatePlan(incompleteNovelId, { mechanics: fixture.mechanics }),
+    (err) => err instanceof AppError && err.statusCode === 400,
+    "saving mechanics before decomposition is complete must fail loudly with 400",
+  );
+  await assert.rejects(
+    () => service.updatePlan(incompleteNovelId, { roadmap: fixture.roadmap }),
+    (err) => err instanceof AppError && err.statusCode === 400,
+    "saving roadmap before decomposition is complete must fail loudly with 400",
+  );
 });
 
 async function seedPolishNovel(novelId) {
@@ -358,6 +374,122 @@ test("P1-2: polishChapterTitles preserves concurrent chapter edits and prevents 
     assert.equal(chap2B.title, "作者二章正文标题");
     const chap4B = await prisma.chapter.findUniqueOrThrow({ where: { id: `chap-${novelB}-4` } });
     assert.equal(chap4B.title, "石碑暗裂惊山门");
+
+    // Interleaved Scenario C: Active version switches to Version B (same planId/title, different summary) while polish on Version A is in-flight.
+    const novelC = "issue414-polish-version-switch";
+    const { volumeId: volC, versionId: verCA } = await seedPolishNovel(novelC);
+
+    let releaseLlmC;
+    let enteredLlmC;
+    const llmStartedC = new Promise((resolve) => { enteredLlmC = resolve; });
+    const llmGateC = new Promise((resolve) => { releaseLlmC = resolve; });
+
+    promptRunner.runStructuredPrompt = async () => {
+      enteredLlmC();
+      await llmGateC;
+      return {
+        output: {
+          chapters: [
+            { chapterOrder: 2, needsPolish: true, title: "旧版A润色标题不应污染新版B" },
+          ],
+        },
+      };
+    };
+
+    const polishPromiseC = volumeService.polishChapterTitles(novelC, volC, { chapterOrders: [2] });
+    await llmStartedC;
+
+    // Switch active volume version to B with different summary for chapter 2 but same planId & title:
+    const currentWorkspaceC = await volumeService.getVolumes(novelC, { hydrateCanonical: false });
+    const verCB = `ver-${novelC}-b`;
+    const workspaceCB = buildVolumeWorkspaceDocument({
+      novelId: novelC,
+      activeVersionId: verCB,
+      source: "volume",
+      volumes: currentWorkspaceC.volumes.map((v) => ({
+        ...v,
+        chapters: v.chapters.map((c) => (
+          c.chapterOrder === 2 ? { ...c, summary: "新版B重构后的第二章剧情摘要" } : c
+        )),
+      })),
+    });
+    await prisma.$transaction(async (tx) => {
+      await tx.volumePlanVersion.update({
+        where: { id: verCA },
+        data: { status: "frozen" },
+      });
+      await tx.volumePlanVersion.create({
+        data: { id: verCB, novelId: novelC, version: 2, status: "active", contentJson: JSON.stringify(workspaceCB) },
+      });
+      await persistActiveVolumeWorkspace(tx, novelC, workspaceCB, verCB);
+    });
+
+    releaseLlmC();
+    const resC = await polishPromiseC;
+    assert.equal(resC.polishedCount, 0);
+    assert.deepEqual(resC.updatedOrders, []);
+    assert.equal(resC.skippedOrders.length, 1);
+    assert.equal(resC.skippedOrders[0].chapterOrder, 2);
+    assert.equal(resC.skippedOrders[0].reason, "version_switched");
+
+    const latestC = await volumeService.getVolumes(novelC, { hydrateCanonical: false });
+    assert.equal(latestC.activeVersionId, verCB);
+    assert.equal(latestC.volumes[0].chapters.find((c) => c.chapterOrder === 2).title, "灵田的危机");
+    assert.equal(latestC.volumes[0].chapters.find((c) => c.chapterOrder === 2).summary, "新版B重构后的第二章剧情摘要");
+    const chap2C = await prisma.chapter.findUniqueOrThrow({ where: { id: `chap-${novelC}-2` } });
+    assert.equal(chap2C.title, "灵田的危机");
+
+    // Interleaved Scenario D: Target chapter 2 summary is edited while batch polish for chapters 2 & 4 is in-flight.
+    const novelD = "issue414-polish-summary-change";
+    const { volumeId: volD } = await seedPolishNovel(novelD);
+
+    let releaseLlmD;
+    let enteredLlmD;
+    const llmStartedD = new Promise((resolve) => { enteredLlmD = resolve; });
+    const llmGateD = new Promise((resolve) => { releaseLlmD = resolve; });
+
+    promptRunner.runStructuredPrompt = async () => {
+      enteredLlmD();
+      await llmGateD;
+      return {
+        output: {
+          chapters: [
+            { chapterOrder: 2, needsPolish: true, title: "基于旧摘要的二章标题不应落盘" },
+            { chapterOrder: 4, needsPolish: true, title: "枯井夜鸣起暗潮" },
+          ],
+        },
+      };
+    };
+
+    const polishPromiseD = volumeService.polishChapterTitles(novelD, volD, { chapterOrders: [2, 4] });
+    await llmStartedD;
+
+    const currentWorkspaceD = await volumeService.getVolumes(novelD, { hydrateCanonical: false });
+    currentWorkspaceD.volumes[0].chapters.find((c) => c.chapterOrder === 2).summary = "作者刚改写的第二章全新剧情摘要";
+    currentWorkspaceD.volumes[0].chapters.find((c) => c.chapterOrder === 3).summary = "作者同步更新的第三章摘要";
+    await volumeService.updateVolumesWithOptions(novelD, currentWorkspaceD, {
+      emitEvent: false,
+      syncPayoffLedger: false,
+      syncToChapterExecution: false,
+    });
+
+    releaseLlmD();
+    const resD = await polishPromiseD;
+    assert.equal(resD.polishedCount, 1);
+    assert.deepEqual(resD.updatedOrders, [4]);
+    assert.equal(resD.skippedOrders.length, 1);
+    assert.equal(resD.skippedOrders[0].chapterOrder, 2);
+    assert.equal(resD.skippedOrders[0].reason, "summary_modified_concurrently");
+
+    const latestD = await volumeService.getVolumes(novelD, { hydrateCanonical: false });
+    assert.equal(latestD.volumes[0].chapters.find((c) => c.chapterOrder === 2).title, "灵田的危机");
+    assert.equal(latestD.volumes[0].chapters.find((c) => c.chapterOrder === 2).summary, "作者刚改写的第二章全新剧情摘要");
+    assert.equal(latestD.volumes[0].chapters.find((c) => c.chapterOrder === 3).summary, "作者同步更新的第三章摘要");
+    assert.equal(latestD.volumes[0].chapters.find((c) => c.chapterOrder === 4).title, "枯井夜鸣起暗潮");
+    const chap2D = await prisma.chapter.findUniqueOrThrow({ where: { id: `chap-${novelD}-2` } });
+    assert.equal(chap2D.title, "灵田的危机");
+    const chap4D = await prisma.chapter.findUniqueOrThrow({ where: { id: `chap-${novelD}-4` } });
+    assert.equal(chap4D.title, "枯井夜鸣起暗潮");
   } finally {
     promptRunner.runStructuredPrompt = originalRun;
   }
@@ -403,6 +535,22 @@ test("P2-1: Book edit cross-stage roadmap allocates per-stage budget so all 6 st
   assert.match(enBlock, /\[s6\]/);
   assert.match(enBlock, /终局定脉/);
   assert.match(enBlock, /九州灵脉重归平衡且主角守住初心/);
+
+  // Even when currentPhase is Stage 1 (index 0), far-future Stage 6 still retains Decision and Cost in both ZH & EN.
+  const ctxStage1 = extractBookEditCrossStageContext({
+    storyMacroPlan: {
+      constraintEngineJson: JSON.stringify({ engine: { roadmap: sixStageRoadmap } }),
+      stateJson: JSON.stringify({ currentPhase: 0 }),
+    },
+  });
+  const zhStage1Block = formatBookEditCrossStageLines(ctxStage1, false).join("\n");
+  assert.match(zhStage1Block, /\[s6\]/);
+  assert.match(zhStage1Block, /在仙盟大会当场毁掉垄断契约/, "stage 6 decision must survive even when currentPhase=0 (ZH)");
+  assert.match(zhStage1Block, /放弃最高仙位回归凡尘灵田/, "stage 6 cost must survive even when currentPhase=0 (ZH)");
+  const enStage1Block = formatBookEditCrossStageLines(ctxStage1, true).join("\n");
+  assert.match(enStage1Block, /\[s6\]/);
+  assert.match(enStage1Block, /Decision: 在仙盟大会当场毁掉垄断契约/, "stage 6 decision must survive even when currentPhase=0 (EN)");
+  assert.match(enStage1Block, /Cost: 放弃最高仙位回归凡尘灵田/, "stage 6 cost must survive even when currentPhase=0 (EN)");
 });
 
 test("P2-2: Voice quote verification detects speaker replacement, deletes stale quotes, keeps unrelated paragraph edits, and re-attributes cleanly", async () => {
@@ -491,4 +639,30 @@ test("P2-2: Voice quote verification detects speaker replacement, deletes stale 
     extractAttributedVoiceQuotesFromEvidence(legacyEvidence, speakerSwappedProse, { rejectUnversioned: true }),
     [],
   );
+
+  // Cross-paragraph speaker attribution ("程秩说：\n\n“……”"): swapping speaker in preceding paragraph invalidates quote,
+  // while editing a later unrelated paragraph keeps it valid; stripping handles composite [v:<h1-h2>] tags cleanly.
+  const crossParaOriginal = "程秩说：\n\n“这把钥匙我不会交给任何人。”\n\n窗外雨声渐大，巷口灯火晃动。";
+  const crossParaSpeakerSwapped = "顾沉说：\n\n“这把钥匙我不会交给任何人。”\n\n窗外雨声渐大，巷口灯火晃动。";
+  const crossParaUnrelatedEdit = "程秩说：\n\n“这把钥匙我不会交给任何人。”\n\n窗外暴雨倾盆，屋檐积水不断滴落。";
+  const crossParaEvidence = mergeVerifiedVoiceEvidence([], [quote], crossParaOriginal);
+  assert.equal(crossParaEvidence.length, 1);
+  assert.match(crossParaEvidence[0], /\[v:[0-9a-f]{16}-[0-9a-f]{16}\]$/);
+  assert.equal(stripAttributedVoiceQuoteVersionTag(crossParaEvidence[0]), `原句对白：「${quote}」`);
+  assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(crossParaEvidence, crossParaOriginal), [quote]);
+  assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(crossParaEvidence, crossParaSpeakerSwapped), []);
+  assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(crossParaEvidence, crossParaUnrelatedEdit), [quote]);
+
+  // Non-verification evidence readers (e.g. CharacterConversationService) must never leak internal [v:...] tags.
+  const conversationService = new CharacterConversationService();
+  const convContext = await conversationService.getContext({
+    kind: "novel_character",
+    id: guId,
+    scopeKind: "novel",
+    scopeId: novelId,
+  });
+  assert.ok(convContext.projection.evidence.length > 0);
+  for (const item of convContext.projection.evidence) {
+    assert.doesNotMatch(item.detail, /\[v:[0-9a-f-]+]/, "conversation evidence must strip internal [v:...] fingerprint");
+  }
 });

@@ -27,9 +27,11 @@ export interface PolishVolumeChapterTitlesResult {
 }
 
 export type PolishChapterTitleSkipReason =
+  | "version_switched"
   | "volume_missing"
   | "chapter_missing"
   | "modified_concurrently"
+  | "summary_modified_concurrently"
   | "preserved"
   | "drafted_concurrently"
   | "chapter_title_modified_concurrently"
@@ -46,6 +48,7 @@ export interface ChapterTitlePolishPatch {
   planId: string;
   chapterOrder: number;
   originalTitle: string;
+  originalSummary: string;
   nextTitle: string;
 }
 
@@ -374,6 +377,14 @@ export function applyChapterTitlePatchesToLatestWorkspace(params: {
       });
       continue;
     }
+    if ((latestChapter.summary ?? "").trim() !== patch.originalSummary.trim()) {
+      skippedOrders.push({
+        chapterOrder: latestChapter.chapterOrder,
+        planId: latestChapter.id,
+        reason: "summary_modified_concurrently",
+      });
+      continue;
+    }
     if (latestPreservedPlanIds.has(latestChapter.id)) {
       skippedOrders.push({
         chapterOrder: latestChapter.chapterOrder,
@@ -431,6 +442,7 @@ export function applyChapterTitlePatchesToLatestWorkspace(params: {
       planId: latestChapter.id,
       chapterOrder: latestChapter.chapterOrder,
       originalTitle: latestChapter.title,
+      originalSummary: patch.originalSummary,
       nextTitle: patch.nextTitle,
       linkedChapterId: linkedRow?.id ?? null,
       linkedChapterOriginalTitle: linkedRow?.title ?? null,

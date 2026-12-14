@@ -24,6 +24,7 @@ import {
   formatRecentDialogueHistory,
   sortDialogueTurnsChronologically,
 } from "../novel/characterDialogue/CharacterDialogueService";
+import { stripAttributedVoiceQuoteVersionTag } from "../novel/characterDialogue/voiceContext";
 import {
   adaptCharacterSubject,
   baseCharacterSubjectAdapter,
@@ -555,7 +556,7 @@ export class CharacterConversationService {
           ? `角色如何理解局面：${mind.currentInterpretation}\n私下意图：${compact(mind.privateIntent, "未明确")}\n行动倾向：${compact(mind.actionTendency, "未明确")}`
           : null,
         evidence: mind
-          ? parseJson<string[]>(mind.evidenceJson, []).slice(0, 4).map((detail, index) => ({ label: `思路线依据 ${index + 1}`, detail, sourceType: "character_mind", sourceRef: mind.id, chapterOrder: null }))
+          ? parseJson<string[]>(mind.evidenceJson, []).slice(0, 4).map((detail, index) => ({ label: `思路线依据 ${index + 1}`, detail: stripAttributedVoiceQuoteVersionTag(detail), sourceType: "character_mind", sourceRef: mind.id, chapterOrder: null }))
           : [],
         chapterAnchor: latestWrittenOrder,
         chapterAnchorLabel: latestWrittenOrder
