@@ -41,17 +41,21 @@ test("Stage 4: deterministic long-form simulation passes across 30/100/300/1000/
   for (const tier of report.tiers) {
     assert.equal(tier.passed, true, `Tier ${tier.tierChapters} failed`);
     assert.equal(tier.persistedChapters, tier.tierChapters);
+    assert.equal(tier.nonEmptyProseChapters, tier.tierChapters - 1);
     assert.equal(tier.missingChapterOrders, 0);
     assert.equal(tier.duplicateChapterOrders, 0);
     assert.equal(tier.duplicateWriteViolations, 0);
     assert.equal(tier.protectedOverwrites, 0);
     assert.equal(tier.crossVolumeTitleCollisions, 0);
+    assert.equal(tier.payoffSyncErrors, 0);
+    assert.ok(tier.realServiceWrites >= 6);
     assert.equal(tier.stagesPreserved, true);
     assert.equal(tier.constraintsRetained, true);
     assert.equal(tier.completionFirstContinued, true);
     assert.equal(tier.qualityFirstPausedAndHeld, true);
     assert.ok(tier.bookEditPromptChars > 0);
     assert.ok(tier.chapterContextChars > 0);
+    assert.ok(tier.contextBudget.usedTokens > 0);
     assert.ok(tier.peakRssMb > 0);
     assert.ok(tier.peakHeapUsedMb > 0);
   }

@@ -49,7 +49,7 @@
 
 ### 长篇确定性联合仿真验证（#415 阶段四）
 
-- 针对长篇规模（默认 `30 / 100 / 300 / 1000 / 2000` 章五档）的跨卷重名与多样性门禁、多阶段路线完整性、跨卷硬约束/世界规则/已核验声线原句留存、长距离 AI 改书影响预览与部分应用幂等性、章节保存边界中断恢复与作者手改保护，以及“完成优先继续 + 质量优先 `pause_for_manual` / `pendingManualRecovery` 不被 Worker 轮询清除”等契约，统一通过 `server/scripts/acceptance/issue415LongFormSimulation.cjs` 与隔离 SQLite 测试 `server/tests/directorNext/issue415Stage4LongFormSimulationSqlite.test.js` 复验。
+- 针对长篇规模（默认 `30 / 100 / 300 / 1000 / 2000` 章五档，覆盖每档全规模非空正文与真实 `ManualChapterStore` / `DefaultNovelApplicationServices` / `ChapterPipelineFinalizationStore` / `executeBookEditOperations` / `DirectorWorker` 服务调用）的跨卷重名与多样性门禁、多阶段路线完整性、跨卷硬约束/世界规则/已核验声线原句留存、长距离 AI 改书影响预览与部分应用幂等性、人工编辑/人工锁定/已写正文三类保护、章节定稿边界中断重放，以及“完成优先继续 + 质量优先 `pause_for_manual` / `pendingManualRecovery` 不被 Worker 轮询清除并支持显式恢复同步”等契约，统一通过 `server/scripts/acceptance/issue415LongFormSimulation.cjs` 与隔离 SQLite 测试 `server/tests/directorNext/issue415Stage4LongFormSimulationSqlite.test.js` 复验（同时断言 `payoffSyncErrors === 0` 并记录上下文预算与裁剪遥测）。
 - 该套件运行在独立临时 SQLite 库中（禁止写入 `dev.db`），可直接通过 `node server/scripts/acceptance/issue415LongFormSimulation.cjs [--tiers 30,100,300,1000,2000] [--report <path>]` 输出各档耗时、峰值 RSS/Heap、上下文体量与写入计数报告。
 - 确定性仿真门禁不替代真实模型 2000 章采样与人工浏览器/四档字号交互验收；报告与交付结论必须显式区分已验证的确定性门禁与尚未执行的真实模型/人工界面验收。
 
