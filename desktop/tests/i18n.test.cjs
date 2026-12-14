@@ -36,6 +36,23 @@ test("native locale survives restart, rejects unsupported inputs and tolerates u
   assert.equal(createDesktopLocalePreference(directory).get(), "zh-CN");
 });
 
+test("text size survives restart without freezing the system language or losing a saved language", t => {
+  const directory = temporaryDirectory(t);
+  const initial = createDesktopLocalePreference(directory);
+  assert.equal(initial.getFontSize(), "standard");
+  assert.equal(initial.setFontSize("extraLarge"), true);
+  const reopened = createDesktopLocalePreference(directory);
+  assert.equal(reopened.applySystemLocalesIfUnset(["en-US"]), "en");
+  assert.equal(reopened.getFontSize(), "extraLarge");
+  assert.equal(reopened.set("zh-CN"), true);
+  assert.equal(createDesktopLocalePreference(directory).getFontSize(), "extraLarge");
+  assert.equal(reopened.setFontSize("small"), true);
+  assert.equal(reopened.setFontSize("huge"), false);
+  const saved = createDesktopLocalePreference(directory);
+  assert.equal(saved.getFontSize(), "small");
+  assert.equal(saved.applySystemLocalesIfUnset(["en-US"]), "zh-CN");
+});
+
 test("native dictionaries have matching interpolation names", () => {
   const chinese = require("../dist/runtime/locale/zh-CN").default;
   const english = require("../dist/runtime/locale/en").default;
@@ -44,7 +61,7 @@ test("native dictionaries have matching interpolation names", () => {
   for (const key of Object.keys(chinese)) assert.deepEqual(params(english[key]), params(chinese[key]), key);
 });
 
-test("preload reads the current native language before startup and exposes only the locale IPC action", async () => {
+test("preload reads current display preferences and exposes their setters", async () => {
   const exposed = {}, calls = [];
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../dist/preload.js"), "utf8"), {
     exports: {}, process: { env: { AI_NOVEL_DESKTOP_RUNTIME: JSON.stringify({ mode: "desktop", uiLocale: "zh-CN", appVersion: "0.8.7" }) } },
@@ -52,14 +69,16 @@ test("preload reads the current native language before startup and exposes only 
       assert.equal(name, "electron");
       return {
         contextBridge: { exposeInMainWorld: (key, value) => exposed[key] = value },
-        ipcRenderer: { sendSync: channel => { assert.equal(channel, "desktop:get-ui-locale");return "en"; }, invoke: async (...args) => { calls.push(args);return true; } },
+        ipcRenderer: { sendSync: channel => ({"desktop:get-ui-locale": "en", "desktop:get-ui-font-size": "large"})[channel], invoke: async (...args) => { calls.push(args);return true; } },
       };
     },
   });
   assert.equal(exposed.__AI_NOVEL_RUNTIME__.uiLocale, "en");
   assert.equal(exposed.__AI_NOVEL_RUNTIME__.appVersion, "0.8.7");
   assert.equal(await exposed.__AI_NOVEL_DESKTOP__.setUiLocale("zh-CN"), true);
-  assert.equal(JSON.stringify(calls), JSON.stringify([["desktop:set-ui-locale", "zh-CN"]]));
+  assert.equal(exposed.__AI_NOVEL_RUNTIME__.uiFontSize, "large");
+  assert.equal(await exposed.__AI_NOVEL_DESKTOP__.setUiFontSize("small"), true);
+  assert.deepEqual(calls, [["desktop:set-ui-locale", "zh-CN"], ["desktop:set-ui-font-size", "small"]]);
 });
 
 function loadMain(directory, systemLocaleOptions = {}) {
@@ -112,6 +131,19 @@ function loadMain(directory, systemLocaleOptions = {}) {
   });
   return {handles,listeners,messages,pickers,saves,windows,sourcePath,databasePath,backupDirectory,bootstrap:()=>bootstrap(),failure:error=>failure(error),allowSelection:()=>{pickerCancelled=false;},updateSchedules:()=>updateSchedules,processFixture};
 }
+
+test("desktop startup and renderer reload pick up the latest text size", async t => {
+  const directory = temporaryDirectory(t);
+  const main = loadMain(directory);
+  await main.bootstrap();
+  assert.equal(main.handles.get("desktop:set-ui-font-size")(null, "large"), true);
+  const event = {};
+  main.listeners.get("desktop:get-ui-font-size")(event);
+  assert.equal(event.returnValue, "large");
+  const restarted = loadMain(directory);
+  await restarted.bootstrap();
+  assert.equal(JSON.parse(restarted.processFixture.env.AI_NOVEL_DESKTOP_RUNTIME).uiFontSize, "large");
+});
 
 test("real native startup and dialogs follow the chosen language without changing import paths, cancel behavior or updater activity", async t => {
   const directory=temporaryDirectory(t);createDesktopLocalePreference(directory).set("en");

@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { applyUiFontSize, persistUiFontSize, readUiFontSize, type UiFontSize } from "./uiFontSize";
 
 export type ThemeMode = "light" | "dark" | "system";
 export type ThemePalette = "ink" | "paper" | "night";
@@ -18,6 +19,8 @@ const DEFAULT_PREFERENCE: ThemePreference = {
 };
 
 interface ThemeContextValue extends ThemePreference {
+  fontSize: UiFontSize;
+  setFontSize: (size: UiFontSize) => void;
   setMode: (mode: ThemeMode) => void;
   setPalette: (palette: ThemePalette) => void;
   setDensity: (density: ThemeDensity) => void;
@@ -47,11 +50,15 @@ function getSystemMode(): "light" | "dark" {
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [preference, setPreference] = useState<ThemePreference>(readPreference);
+  const [fontSize, setFontSize] = useState(readUiFontSize);
+  useLayoutEffect(() => applyUiFontSize(fontSize), [fontSize]);
   const [systemMode, setSystemMode] = useState<"light" | "dark">(getSystemMode);
   const resolvedMode = preference.mode === "system" ? systemMode : preference.mode;
 
   useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(preference));
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(preference));
+    } catch { /* Restricted storage must not prevent applying display preferences. */ }
   }, [preference]);
 
   useEffect(() => {
@@ -72,12 +79,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<ThemeContextValue>(() => ({
     ...preference,
+    fontSize,
+    setFontSize: (size) => {
+      setFontSize(size);
+      void persistUiFontSize(size);
+    },
     resolvedMode,
     setMode: (mode) => setPreference((current) => ({ ...current, mode })),
     setPalette: (palette) => setPreference((current) => ({ ...current, palette })),
     setDensity: (density) => setPreference((current) => ({ ...current, density })),
     reset: () => setPreference(DEFAULT_PREFERENCE),
-  }), [preference, resolvedMode]);
+  }), [preference, resolvedMode, fontSize]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

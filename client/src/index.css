@@ -310,6 +310,7 @@
 
 body {
   @apply bg-background text-foreground antialiased;
+  font-size: 1rem;
   font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
   text-rendering: optimizeLegibility;
 }
@@ -701,7 +702,7 @@ body {
   .mobile-site-main input,
   .mobile-site-main textarea,
   .mobile-site-main select {
-    font-size: 16px;
+    font-size: max(16px, calc(16px * var(--ui-font-scale, 1)));
   }
 
   .mobile-site-main [role="tablist"] {

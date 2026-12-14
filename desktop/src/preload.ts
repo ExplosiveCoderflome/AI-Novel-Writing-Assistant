@@ -13,9 +13,14 @@ function readRuntimeConfig(): unknown {
     const config: unknown = JSON.parse(rawConfig);
     if (config && typeof config === "object" && "mode" in config && config.mode === "desktop") {
       try {
-        // The handler reads one in-memory value; no disk or service work blocks preload.
+        // Both handlers read in-memory preferences only, including on renderer reload.
         const uiLocale: unknown = ipcRenderer.sendSync("desktop:get-ui-locale");
-        if (uiLocale === "en" || uiLocale === "zh-CN") return { ...config, uiLocale };
+        const uiFontSize: unknown = ipcRenderer.sendSync("desktop:get-ui-font-size");
+        return {
+          ...config,
+          ...(uiLocale === "en" || uiLocale === "zh-CN" ? { uiLocale } : {}),
+          uiFontSize,
+        };
       } catch { /* Keep the initial runtime preference if native IPC is unavailable. */ }
     }
     return config;
@@ -29,6 +34,7 @@ contextBridge.exposeInMainWorld("__AI_NOVEL_DESKTOP__", {
   getDismissedOnboardingTips: (): Promise<string[]> => ipcRenderer.invoke("desktop:get-dismissed-onboarding-tips"),
   dismissOnboardingTip: (storageKey: string): Promise<string[]> => ipcRenderer.invoke("desktop:dismiss-onboarding-tip", storageKey),
   setUiLocale: (locale: "zh-CN" | "en") => ipcRenderer.invoke("desktop:set-ui-locale", locale),
+  setUiFontSize: (size: import("./runtime/locale").DesktopUiFontSize) => ipcRenderer.invoke("desktop:set-ui-font-size", size),
   getBootstrapSnapshot: () => ipcRenderer.invoke("desktop:get-bootstrap-snapshot"),
   getDataImportSnapshot: () => ipcRenderer.invoke("desktop:get-data-import-snapshot"),
   subscribeBootstrapState: (listener: (snapshot: unknown) => void) => {

@@ -278,7 +278,7 @@ export default function LLMSelector({
           onValueChange={onProviderChange}
           disabled={!hasRunnableProviders}
         >
-          <SelectTrigger className={cn(compact ? "h-9 w-[148px] lg:w-[164px]" : "w-full sm:w-[180px]")}>
+          <SelectTrigger className={cn(compact ? "min-h-9 h-auto w-[148px] py-1.5 lg:w-[164px]" : "min-h-10 h-auto w-full sm:w-[180px]")}>
             <SelectValue placeholder={hasRunnableProviders ? uiI18n.t("selectProvider", {ns: "commonControls"}) : uiI18n.t("configureProviderFirst", {ns: "commonControls"})} />
           </SelectTrigger>
           <SelectContent>
@@ -302,17 +302,17 @@ export default function LLMSelector({
             searchPlaceholder="搜索模型"
             emptyText={uiI18n.t("noModelsAvailableEmpty", {ns: "commonControls"})}
             className={cn(compact ? "w-[184px] lg:w-[220px]" : "w-full sm:w-[240px]")}
-            triggerClassName={compact ? "h-9 px-2.5" : undefined}
+            triggerClassName={compact ? "min-h-9 h-auto px-2.5 py-1.5" : "min-h-10 h-auto"}
             disabled={!hasRunnableProviders}
           />
         ) : null}
 
         {showCompactTemperature ? (
           <label
-            className="flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-input bg-background px-2 text-xs text-muted-foreground transition-colors duration-150 hover:border-foreground/25"
+            className="flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-input bg-background px-2 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:border-foreground/25"
             title={uiI18n.t("temperatureTooltip", {ns: "commonControls"})}
           >
-            <span>{uiI18n.t("temperature", {ns: "commonControls"})}</span>
+            <span className="whitespace-nowrap">{uiI18n.t("temperature", {ns: "commonControls"})}</span>
             <Input
               aria-label={uiI18n.t("modelTemperature", {ns: "commonControls"})}
               type="number"
@@ -320,7 +320,7 @@ export default function LLMSelector({
               min={0}
               max={2}
               value={resolvedTemperature}
-              className="h-7 w-14 border-0 bg-transparent px-1 text-center text-xs text-foreground shadow-none focus-visible:ring-1"
+              className="h-7 min-w-[3.5rem] w-14 border-0 bg-transparent px-1 text-center text-xs text-foreground shadow-none focus-visible:ring-1"
               onChange={(event) => {
                 const parsed = Number(event.target.value);
                 if (!Number.isFinite(parsed)) {
