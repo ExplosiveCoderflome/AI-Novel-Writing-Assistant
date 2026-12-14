@@ -21,6 +21,7 @@ import { extractAttributedVoiceQuotesFromEvidence } from "../characterDialogue/v
 import { reverifyChapterVoiceSamples } from "../characterDialogue/voiceReverification";
 import { queueManualChapterSync } from "../chapterEditor/synchronization/ManualChapterSyncStore";
 import { buildChapterArtifactContentHash } from "../runtime/artifactSync/ChapterArtifactContentVersion";
+import { VOLUME_VERSION_SWITCHED_ERROR_CODE } from "../volume/volumeRegenerationGuard";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
 
 export interface StoredNovelSnapshotChapter {
@@ -491,6 +492,11 @@ export async function previewRestoreFromSnapshot(
 
   const chapterImpacts: NovelSnapshotChapterImpact[] = [];
   const affectedChapterIds = new Set<string>();
+  const previewEvaluations: Array<{
+    snapChapter: StoredNovelSnapshotChapter;
+    current: (typeof novel.chapters)[number];
+    evaluation: ReturnType<typeof evaluateChapterRestoreDecision>;
+  }> = [];
 
   for (const snapChapter of payload.chapters ?? []) {
     if (!snapChapter.id) continue;
@@ -504,7 +510,21 @@ export async function previewRestoreFromSnapshot(
       skipUnchanged,
       isPreview: true,
     });
+    previewEvaluations.push({ snapChapter, current, evaluation });
+  }
 
+  const previewBlockedOrderIds = resolveChapterOrderCollisions({
+    allChapters: novel.chapters,
+    plannedCandidates: previewEvaluations
+      .filter((item) => item.evaluation.outcome.decision === "apply" && item.evaluation.orderChanged && item.snapChapter.order != null)
+      .map((item) => ({
+        chapterId: item.current.id,
+        currentOrder: item.current.order,
+        targetOrder: item.snapChapter.order!,
+      })),
+  });
+
+  for (const { snapChapter, current, evaluation } of previewEvaluations) {
     if (evaluation.manualLocked) {
       manualLockedItems.push({
         targetType: "chapter_prose",
@@ -513,6 +533,10 @@ export async function previewRestoreFromSnapshot(
         reason: "该章节已人工锁定，默认恢复时会保留当前正文。",
       });
     }
+
+    const orderBlocked = evaluation.outcome.decision === "apply"
+      && evaluation.orderChanged
+      && previewBlockedOrderIds.has(current.id);
 
     chapterImpacts.push({
       chapterId: current.id,
@@ -532,7 +556,36 @@ export async function previewRestoreFromSnapshot(
       defaultAction: evaluation.defaultAction,
     });
 
-    guardOutcomes.push(evaluation.outcome);
+    if (orderBlocked && !evaluation.titleChanged && !evaluation.contentChanged) {
+      guardOutcomes.push(evaluateWriteGuard({
+        targetType: "chapter_prose",
+        targetId: current.id,
+        field: "order",
+        label: `第 ${current.order} 章《${current.title}》`,
+        expectedValue: String(snapChapter.order ?? current.order),
+        currentValue: String(current.order),
+        nextValue: String(snapChapter.order ?? current.order),
+        conflictMode: "conflict",
+        normalizeWhitespace: false,
+        canRegenerate: false,
+      }));
+    } else {
+      guardOutcomes.push(evaluation.outcome);
+      if (orderBlocked) {
+        guardOutcomes.push(evaluateWriteGuard({
+          targetType: "chapter_prose",
+          targetId: current.id,
+          field: "order",
+          label: `第 ${current.order} 章《${current.title}》`,
+          expectedValue: String(snapChapter.order ?? current.order),
+          currentValue: String(current.order),
+          nextValue: String(snapChapter.order ?? current.order),
+          conflictMode: "conflict",
+          normalizeWhitespace: false,
+          canRegenerate: false,
+        }));
+      }
+    }
     if (evaluation.outcome.decision === "apply" && evaluation.contentChanged) {
       affectedChapterIds.add(current.id);
     }
@@ -683,12 +736,59 @@ export async function previewRestoreFromSnapshot(
   };
 }
 
+function isVolumeVersionSwitchedError(error: unknown): boolean {
+  if (error instanceof AppError) {
+    const details = error.details as { code?: unknown } | undefined;
+    return details?.code === VOLUME_VERSION_SWITCHED_ERROR_CODE;
+  }
+  const details = (error as { details?: { code?: unknown } } | null | undefined)?.details;
+  return details?.code === VOLUME_VERSION_SWITCHED_ERROR_CODE;
+}
+
+function resolveChapterOrderCollisions(params: {
+  allChapters: Array<{ id: string; order: number }>;
+  plannedCandidates: Array<{ chapterId: string; currentOrder: number; targetOrder: number }>;
+}): Set<string> {
+  const candidateById = new Map(params.plannedCandidates.map((item) => [item.chapterId, item]));
+  const reservedOrders = new Map<number, string>();
+  for (const chapter of params.allChapters) {
+    if (!candidateById.has(chapter.id)) {
+      reservedOrders.set(chapter.order, chapter.id);
+    }
+  }
+  const activeIds = new Set(candidateById.keys());
+  const blockedIds = new Set<string>();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const targetCount = new Map<number, number>();
+    for (const id of activeIds) {
+      const candidate = candidateById.get(id)!;
+      targetCount.set(candidate.targetOrder, (targetCount.get(candidate.targetOrder) ?? 0) + 1);
+    }
+    for (const id of [...activeIds]) {
+      const candidate = candidateById.get(id)!;
+      if (reservedOrders.has(candidate.targetOrder) || (targetCount.get(candidate.targetOrder) ?? 0) > 1) {
+        activeIds.delete(id);
+        blockedIds.add(id);
+        reservedOrders.set(candidate.currentOrder, id);
+        changed = true;
+      }
+    }
+  }
+  return blockedIds;
+}
+
 export async function executeGuardedSnapshotRestore(params: {
   novelId: string;
   snapshotId: string;
   options?: NovelSnapshotRestoreOptions;
   createBackupSnapshot: (novelId: string, label: string, meta: SnapshotCreateMetaInput) => Promise<{ id: string }>;
-  restoreVolumes?: (novelId: string, volumes: VolumePlan[]) => Promise<unknown>;
+  restoreVolumes?: (
+    novelId: string,
+    volumes: VolumePlan[],
+    options?: { expectedActiveVersionId?: string | null },
+  ) => Promise<unknown>;
   loadNovelById: (novelId: string) => Promise<Record<string, unknown> | null>;
 }): Promise<NovelSnapshotRestoreResult> {
   const { novelId, snapshotId, options = {}, createBackupSnapshot, restoreVolumes, loadNovelById } = params;
@@ -716,7 +816,7 @@ export async function executeGuardedSnapshotRestore(params: {
   const { payload, meta } = parseStoredNovelSnapshot(snapshot.snapshotData, snapshot.triggerType, snapshot.label);
 
   // Create pre-restore backup BEFORE reading the authoritative execution state so any author edits/locks
-  // saved during backup are freshly re-verified and protected by conditional CAS writes.
+  // saved after backup are detected against the backup payload and never overwritten without a backup.
   const backup = await createBackupSnapshot(
     novelId,
     `before-restore-${snapshotId.slice(0, 8)}`,
@@ -727,7 +827,10 @@ export async function executeGuardedSnapshotRestore(params: {
     },
   );
 
-  const [currentNovel, currentActiveVersion] = await Promise.all([
+  const [backupRow, currentNovel, currentActiveVersion] = await Promise.all([
+    typeof prisma.novelSnapshot?.findUnique === "function"
+      ? prisma.novelSnapshot.findUnique({ where: { id: backup.id } })
+      : Promise.resolve(null),
     prisma.novel.findUnique({
       where: { id: novelId },
       select: {
@@ -759,18 +862,30 @@ export async function executeGuardedSnapshotRestore(params: {
     throw new AppError("Novel not found.", 404);
   }
 
+  const backedUpSnapshot = backupRow
+    ? parseStoredNovelSnapshot(backupRow.snapshotData, backupRow.triggerType, backupRow.label)
+    : null;
+  const backedUpChaptersById = new Map(
+    (backedUpSnapshot?.payload.chapters ?? [])
+      .filter((chapter): chapter is NonNullable<typeof chapter> & { id: string } => Boolean(chapter.id))
+      .map((chapter) => [chapter.id, chapter]),
+  );
+
   const outcomes: WriteGuardItemOutcome[] = [];
   const novelUpdateData: { outline?: string | null; structuredOutline?: string | null } = {};
 
   if (payload.outline !== undefined) {
     const changed = normalizeText(payload.outline) !== normalizeText(currentNovel.outline);
+    const backedUpOutline = backedUpSnapshot?.payload.outline;
     const outcome = evaluateWriteGuard({
       targetType: "volume_plan",
       targetId: novelId,
       field: "outline",
       label: "作品大纲",
+      ...(backedUpOutline !== undefined ? { expectedValue: backedUpOutline ?? "" } : {}),
       currentValue: currentNovel.outline ?? "",
       nextValue: payload.outline ?? "",
+      conflictMode: "conflict",
       duplicateOrNoop: skipUnchanged && !changed,
       duplicateOrNoopReason: "作品大纲无变化，已跳过覆盖。",
       canRegenerate: false,
@@ -783,13 +898,16 @@ export async function executeGuardedSnapshotRestore(params: {
 
   if (payload.structuredOutline !== undefined) {
     const changed = normalizeText(payload.structuredOutline) !== normalizeText(currentNovel.structuredOutline);
+    const backedUpStructuredOutline = backedUpSnapshot?.payload.structuredOutline;
     const outcome = evaluateWriteGuard({
       targetType: "volume_plan",
       targetId: novelId,
       field: "structuredOutline",
       label: "结构化大纲",
+      ...(backedUpStructuredOutline !== undefined ? { expectedValue: backedUpStructuredOutline ?? "" } : {}),
       currentValue: currentNovel.structuredOutline ?? "",
       nextValue: payload.structuredOutline ?? "",
+      conflictMode: "conflict",
       duplicateOrNoop: skipUnchanged && !changed,
       duplicateOrNoopReason: "结构化大纲无变化，已跳过覆盖。",
       canRegenerate: false,
@@ -808,6 +926,13 @@ export async function executeGuardedSnapshotRestore(params: {
   }
 
   const currentChaptersById = new Map(currentNovel.chapters.map((chapter) => [chapter.id, chapter]));
+  const plannedChapterSteps: Array<{
+    snapChapter: StoredNovelSnapshotChapter;
+    current: (typeof currentNovel.chapters)[number];
+    evaluation: ReturnType<typeof evaluateChapterRestoreDecision>;
+    postBackupConflictOutcome: WriteGuardItemOutcome | null;
+  }> = [];
+
   for (const snapChapter of payload.chapters ?? []) {
     if (!snapChapter.id) continue;
     const current = currentChaptersById.get(snapChapter.id);
@@ -832,8 +957,106 @@ export async function executeGuardedSnapshotRestore(params: {
       isPreview: false,
     });
 
+    let postBackupConflictOutcome: WriteGuardItemOutcome | null = null;
+    if (evaluation.outcome.decision === "apply") {
+      const backedUp = backedUpChaptersById.get(current.id);
+      if (backedUp) {
+        const contentDrifted = backedUp.content !== undefined
+          && normalizeText(backedUp.content) !== normalizeText(current.content);
+        const titleDrifted = backedUp.title !== undefined
+          && normalizeText(backedUp.title) !== normalizeText(current.title);
+        const orderDrifted = backedUp.order !== undefined && backedUp.order !== current.order;
+        if (contentDrifted || titleDrifted || orderDrifted) {
+          const driftedField = contentDrifted ? "content" : titleDrifted ? "title" : "order";
+          const expectedVal = driftedField === "content"
+            ? (backedUp.content ?? "")
+            : driftedField === "title"
+              ? (backedUp.title ?? "")
+              : String(backedUp.order ?? current.order);
+          const liveVal = driftedField === "content"
+            ? (current.content ?? "")
+            : driftedField === "title"
+              ? current.title
+              : String(current.order);
+          const nextVal = driftedField === "content"
+            ? (snapChapter.content ?? current.content ?? "")
+            : driftedField === "title"
+              ? (snapChapter.title ?? current.title)
+              : String(snapChapter.order ?? current.order);
+          postBackupConflictOutcome = evaluateWriteGuard({
+            targetType: "chapter_prose",
+            targetId: current.id,
+            field: driftedField,
+            label: `第 ${current.order} 章《${current.title}》`,
+            expectedValue: expectedVal,
+            currentValue: liveVal,
+            nextValue: nextVal,
+            conflictMode: "conflict",
+            normalizeWhitespace: false,
+            canRegenerate: false,
+          });
+        }
+      }
+    }
+
+    plannedChapterSteps.push({
+      snapChapter,
+      current,
+      evaluation,
+      postBackupConflictOutcome,
+    });
+  }
+
+  const orderCandidates = plannedChapterSteps
+    .filter((step) => (
+      !step.postBackupConflictOutcome
+      && step.evaluation.outcome.decision === "apply"
+      && step.evaluation.orderChanged
+      && step.snapChapter.order != null
+    ))
+    .map((step) => ({
+      chapterId: step.current.id,
+      currentOrder: step.current.order,
+      targetOrder: step.snapChapter.order!,
+    }));
+
+  const blockedOrderChapterIds = resolveChapterOrderCollisions({
+    allChapters: currentNovel.chapters,
+    plannedCandidates: orderCandidates,
+  });
+
+  for (const step of plannedChapterSteps) {
+    const { snapChapter, current, evaluation, postBackupConflictOutcome } = step;
+    if (postBackupConflictOutcome) {
+      outcomes.push(postBackupConflictOutcome);
+      continue;
+    }
     if (evaluation.outcome.decision !== "apply") {
       outcomes.push(evaluation.outcome);
+      continue;
+    }
+
+    const orderBlocked = evaluation.orderChanged && blockedOrderChapterIds.has(current.id);
+    const applyTitle = evaluation.titleChanged && snapChapter.title != null;
+    const applyOrder = evaluation.orderChanged && !orderBlocked && snapChapter.order != null;
+    const applyContent = evaluation.contentChanged && snapChapter.content != null;
+
+    if (orderBlocked) {
+      outcomes.push(evaluateWriteGuard({
+        targetType: "chapter_prose",
+        targetId: current.id,
+        field: "order",
+        label: `第 ${current.order} 章《${current.title}》`,
+        expectedValue: String(snapChapter.order ?? current.order),
+        currentValue: String(current.order),
+        nextValue: String(snapChapter.order ?? current.order),
+        conflictMode: "conflict",
+        normalizeWhitespace: false,
+        canRegenerate: false,
+      }));
+    }
+
+    if (!applyTitle && !applyOrder && !applyContent) {
       continue;
     }
 
@@ -848,40 +1071,81 @@ export async function executeGuardedSnapshotRestore(params: {
         ...(preserveManualLocked ? { NOT: { authorProvenance: "human_locked" } } : {}),
       },
       data: {
-        ...(evaluation.titleChanged && snapChapter.title != null ? { title: snapChapter.title } : {}),
-        ...(evaluation.orderChanged && snapChapter.order != null ? { order: snapChapter.order } : {}),
-        ...(evaluation.contentChanged && snapChapter.content != null ? { content: snapChapter.content } : {}),
+        ...(applyTitle ? { title: snapChapter.title! } : {}),
+        ...(applyOrder ? { order: snapChapter.order! } : {}),
+        ...(applyContent ? { content: snapChapter.content! } : {}),
       },
     });
 
     if (updateResult.count !== 1) {
       const latestChapter = await prisma.chapter.findUnique({
         where: { id: current.id },
-        select: { title: true, content: true, authorProvenance: true, humanEditedAt: true },
+        select: { title: true, order: true, content: true, authorProvenance: true, humanEditedAt: true },
       });
+      if (!latestChapter) {
+        outcomes.push(evaluateWriteGuard({
+          targetType: "chapter_prose",
+          targetId: current.id,
+          field: evaluation.outcome.field,
+          label: `第 ${current.order} 章《${current.title}》`,
+          targetMissing: true,
+          canRegenerate: false,
+        }));
+        continue;
+      }
       const latestLocked = Boolean(
-        latestChapter
-        && preserveManualLocked
+        preserveManualLocked
         && resolveChapterAuthorProvenance(latestChapter) === "human_locked",
       );
+      if (latestLocked) {
+        outcomes.push(evaluateWriteGuard({
+          targetType: "chapter_prose",
+          targetId: current.id,
+          field: evaluation.outcome.field,
+          label: `第 ${current.order} 章《${current.title}》`,
+          currentValue: latestChapter.content ?? "",
+          nextValue: evaluation.outcome.proposedValue,
+          manualLock: true,
+          manualLockReason: "恢复写入瞬间该章节已被作者锁定，已保留最新正文。",
+          canRegenerate: false,
+        }));
+        continue;
+      }
+      const changedField = normalizeText(latestChapter.content) !== normalizeText(current.content)
+        ? "content"
+        : normalizeText(latestChapter.title) !== normalizeText(current.title)
+          ? "title"
+          : latestChapter.order !== current.order
+            ? "order"
+            : evaluation.outcome.field;
+      const beforeCasVal = changedField === "title"
+        ? current.title
+        : changedField === "order"
+          ? String(current.order)
+          : (current.content ?? "");
+      const latestVal = changedField === "title"
+        ? latestChapter.title
+        : changedField === "order"
+          ? String(latestChapter.order)
+          : (latestChapter.content ?? "");
+      const forceMismatch = normalizeText(beforeCasVal) === normalizeText(latestVal);
       outcomes.push(evaluateWriteGuard({
         targetType: "chapter_prose",
         targetId: current.id,
-        field: evaluation.outcome.field,
+        field: changedField,
         label: `第 ${current.order} 章《${current.title}》`,
-        expectedValue: evaluation.outcome.currentValue,
-        currentValue: latestChapter?.content ?? current.content ?? "",
+        expectedValue: forceMismatch ? `${beforeCasVal} [before_cas]` : beforeCasVal,
+        currentValue: forceMismatch ? `${latestVal} [concurrent_update]` : latestVal,
         nextValue: evaluation.outcome.proposedValue,
-        manualLock: latestLocked,
-        manualLockReason: "恢复写入瞬间该章节已被作者锁定，已保留最新正文。",
         conflictMode: "conflict",
+        normalizeWhitespace: false,
         canRegenerate: false,
       }));
       continue;
     }
 
     outcomes.push(evaluation.outcome);
-    if (evaluation.contentChanged) {
+    if (applyContent) {
       await reverifyChapterVoiceSamples({
         novelId,
         chapterId: current.id,
@@ -904,6 +1168,7 @@ export async function executeGuardedSnapshotRestore(params: {
       (sum, vol) => sum + (Array.isArray(vol.chapters) ? vol.chapters.length : 0),
       0,
     );
+    const expectedActiveVersionId = backedUpSnapshot?.meta.activeVolumeVersionId ?? currentActiveVersion?.id ?? null;
     const volumeDecision = evaluateVolumePlanRestoreDecision({
       novelId,
       hasSnapshotVolumePlan: true,
@@ -917,25 +1182,51 @@ export async function executeGuardedSnapshotRestore(params: {
     });
     if (!volumeDecision || volumeDecision.decision !== "apply") {
       if (volumeDecision) outcomes.push(volumeDecision);
+    } else if (
+      backedUpSnapshot?.meta.activeVolumeVersionId
+      && currentActiveVersion?.id
+      && backedUpSnapshot.meta.activeVolumeVersionId !== currentActiveVersion.id
+    ) {
+      outcomes.push(evaluateWriteGuard({
+        targetType: "volume_plan",
+        targetId: currentActiveVersion.id,
+        field: "volumes",
+        label: "分卷规划",
+        sourceVersion: backedUpSnapshot.meta.activeVolumeVersionId,
+        currentVersion: currentActiveVersion.id,
+        canRegenerate: false,
+      }));
     } else {
       try {
-        await restoreVolumes(novelId, payload.volumes!);
+        await restoreVolumes(novelId, payload.volumes!, { expectedActiveVersionId });
         restoredVolumePlan = true;
         outcomes.push(volumeDecision);
       } catch (error) {
-        if (!isOutlineProtectionError(error)) {
+        if (isVolumeVersionSwitchedError(error)) {
+          const details = (error as { details?: { actualActiveVersionId?: string | null } }).details;
+          outcomes.push(evaluateWriteGuard({
+            targetType: "volume_plan",
+            targetId: details?.actualActiveVersionId ?? currentActiveVersion?.id ?? novelId,
+            field: "volumes",
+            label: "分卷规划",
+            sourceVersion: expectedActiveVersionId,
+            currentVersion: details?.actualActiveVersionId ?? "switched",
+            canRegenerate: false,
+          }));
+        } else if (isOutlineProtectionError(error)) {
+          const reason = error instanceof Error ? error.message : "分卷规划受独立大纲保留规则保护，未能直接覆盖。";
+          outcomes.push(evaluateWriteGuard({
+            targetType: "volume_plan",
+            targetId: currentActiveVersion?.id ?? novelId,
+            field: "volumes",
+            label: "分卷规划",
+            manualLock: true,
+            manualLockReason: reason,
+            canRegenerate: false,
+          }));
+        } else {
           throw error;
         }
-        const reason = error instanceof Error ? error.message : "分卷规划受独立大纲保留规则保护，未能直接覆盖。";
-        outcomes.push(evaluateWriteGuard({
-          targetType: "volume_plan",
-          targetId: currentActiveVersion?.id ?? novelId,
-          field: "volumes",
-          label: "分卷规划",
-          manualLock: true,
-          manualLockReason: reason,
-          canRegenerate: false,
-        }));
       }
     }
   }

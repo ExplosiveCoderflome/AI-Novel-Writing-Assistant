@@ -247,8 +247,13 @@ export class DefaultNovelApplicationServices {
       options,
       createBackupSnapshot: (targetNovelId, label, meta) =>
         this.createNovelSnapshot(targetNovelId, "manual", label, meta),
-      restoreVolumes: (targetNovelId, volumes) =>
-        this.volumeService.updateVolumes(targetNovelId, { volumes }),
+      restoreVolumes: (targetNovelId, volumes, restoreOpts) =>
+        this.volumeService.updateVolumes(targetNovelId, {
+          volumes,
+          ...(restoreOpts && "expectedActiveVersionId" in restoreOpts
+            ? { expectedActiveVersionId: restoreOpts.expectedActiveVersionId }
+            : {}),
+        }),
       loadNovelById: async (targetNovelId) =>
         (await this.getNovelById(targetNovelId)) as Record<string, unknown> | null,
     });

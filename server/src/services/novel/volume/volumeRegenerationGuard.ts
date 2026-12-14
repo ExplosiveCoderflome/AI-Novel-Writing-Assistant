@@ -1,11 +1,35 @@
 import type { Prisma } from "@prisma/client";
 import type { VolumeChapterPlan, VolumePlan, VolumePlanDocument } from "@ai-novel/shared/types/novel";
 import type { WriteGuardItemOutcome, WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
+import { AppError } from "../../../middleware/errorHandler";
 import { readPreservedChapterFields } from "../../../modules/planning/outline/constraints";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
 import { mergeSavedRouteRows } from "./routeWindow";
 import { buildVolumeWorkspaceDocument, normalizeVolumeWorkspaceDocument } from "./volumeWorkspaceDocument";
 import { getActiveVersionRow, listActiveVolumeRows } from "./volumeWorkspacePersistence";
+
+export const VOLUME_VERSION_SWITCHED_ERROR_CODE = "VOLUME_VERSION_SWITCHED";
+
+export async function assertExpectedActiveVolumeVersion(
+  tx: Prisma.TransactionClient,
+  novelId: string,
+  expectedActiveVersionId: string | null | undefined,
+): Promise<void> {
+  if (expectedActiveVersionId === undefined) return;
+  const activeVersion = await getActiveVersionRow(novelId, tx);
+  const actualActiveVersionId = activeVersion?.id ?? null;
+  if (actualActiveVersionId !== (expectedActiveVersionId ?? null)) {
+    throw new AppError(
+      "当前分卷规划版本在保存期间已切换，为避免覆盖新版本，已停止本次写入。",
+      409,
+      {
+        code: VOLUME_VERSION_SWITCHED_ERROR_CODE,
+        expectedActiveVersionId: expectedActiveVersionId ?? null,
+        actualActiveVersionId,
+      },
+    );
+  }
+}
 
 const GUARDED_VOLUME_TEXT_FIELDS = [
   "title",
@@ -27,9 +51,13 @@ const GUARDED_CHAPTER_TEXT_FIELDS = [
   "title",
   "summary",
   "purpose",
+  "exclusiveEvent",
+  "endingState",
+  "nextChapterEntryState",
   "mustAvoid",
   "taskSheet",
   "sceneCards",
+  "styleContract",
 ] as const;
 
 function norm(value: string | null | undefined): string {
@@ -115,27 +143,35 @@ function mergeChapterWithGuard(params: {
     }
   }
 
-  // Merge non-text metadata only when the chapter is not drafted and not manually locked on conflict level.
-  if (!isDrafted) {
-    if (generatedChapter.beatKey !== undefined && generatedChapter.beatKey !== baselineChapter?.beatKey) {
-      if (latestChapter.beatKey === baselineChapter?.beatKey) {
-        nextChapter.beatKey = generatedChapter.beatKey;
-      }
+  // Merge non-text metadata whenever it changed relative to baseline and the author has not modified it concurrently.
+  if (generatedChapter.beatKey !== undefined && generatedChapter.beatKey !== baselineChapter?.beatKey) {
+    if (latestChapter.beatKey === baselineChapter?.beatKey) {
+      nextChapter.beatKey = generatedChapter.beatKey;
     }
-    if (generatedChapter.conflictLevel !== baselineChapter?.conflictLevel && latestChapter.conflictLevelSource !== "user") {
+  }
+  if (generatedChapter.conflictLevel !== baselineChapter?.conflictLevel && latestChapter.conflictLevelSource !== "user") {
+    if (latestChapter.conflictLevel === baselineChapter?.conflictLevel) {
       nextChapter.conflictLevel = generatedChapter.conflictLevel;
       nextChapter.conflictLevelSource = generatedChapter.conflictLevelSource;
     }
-    if (generatedChapter.revealLevel !== baselineChapter?.revealLevel && latestChapter.revealLevel === baselineChapter?.revealLevel) {
-      nextChapter.revealLevel = generatedChapter.revealLevel;
+  }
+  if (generatedChapter.revealLevel !== baselineChapter?.revealLevel && latestChapter.revealLevel === baselineChapter?.revealLevel) {
+    nextChapter.revealLevel = generatedChapter.revealLevel;
+  }
+  if (generatedChapter.targetWordCount !== baselineChapter?.targetWordCount && latestChapter.targetWordCount === baselineChapter?.targetWordCount) {
+    nextChapter.targetWordCount = generatedChapter.targetWordCount;
+  }
+  if (JSON.stringify(generatedChapter.payoffRefs) !== JSON.stringify(baselineChapter?.payoffRefs ?? [])) {
+    if (JSON.stringify(latestChapter.payoffRefs) === JSON.stringify(baselineChapter?.payoffRefs ?? [])) {
+      nextChapter.payoffRefs = generatedChapter.payoffRefs;
     }
-    if (generatedChapter.targetWordCount !== baselineChapter?.targetWordCount && latestChapter.targetWordCount === baselineChapter?.targetWordCount) {
-      nextChapter.targetWordCount = generatedChapter.targetWordCount;
-    }
-    if (JSON.stringify(generatedChapter.payoffRefs) !== JSON.stringify(baselineChapter?.payoffRefs ?? [])) {
-      if (JSON.stringify(latestChapter.payoffRefs) === JSON.stringify(baselineChapter?.payoffRefs ?? [])) {
-        nextChapter.payoffRefs = generatedChapter.payoffRefs;
-      }
+  }
+  if (
+    generatedChapter.plannedCharacterIds !== undefined
+    && JSON.stringify(generatedChapter.plannedCharacterIds) !== JSON.stringify(baselineChapter?.plannedCharacterIds)
+  ) {
+    if (JSON.stringify(latestChapter.plannedCharacterIds) === JSON.stringify(baselineChapter?.plannedCharacterIds)) {
+      nextChapter.plannedCharacterIds = generatedChapter.plannedCharacterIds;
     }
   }
 
@@ -235,6 +271,12 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
         } else {
           nextVol[field] = genVal.trim() ? genVal : null;
         }
+      }
+    }
+
+    if (JSON.stringify(genVol.openPayoffs) !== JSON.stringify(baseVol?.openPayoffs ?? [])) {
+      if (JSON.stringify(latestVol.openPayoffs) === JSON.stringify(baseVol?.openPayoffs ?? [])) {
+        nextVol.openPayoffs = genVol.openPayoffs;
       }
     }
 

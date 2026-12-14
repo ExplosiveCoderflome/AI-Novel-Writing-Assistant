@@ -580,3 +580,176 @@ test("Stage 1 remediation: artifact backfill writeGuardSummary reflects real wri
   assert.equal(result.writeGuardSummary.skippedCount, 2);
   assert.equal(result.writeGuardSummary.items[0].targetId, "chapter-real-id");
 });
+
+test("Stage 1 remediation round 2 (R1/R2/R4/R9): post-backup edit conflict, mid-restore version switch, order collision guard, and 0-row CAS conflict", async (t) => {
+  const app = new DefaultNovelApplicationServices();
+  const store = new ManualChapterStore();
+  const volSvc = new NovelVolumeService();
+  volSvc.syncPayoffLedger = () => {};
+
+  // R1: unlocked edit saved after backup must not be lost
+  {
+    const { novel, chapters } = await seedBookWithVolumes("r1-post-backup-unlocked");
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+    const id = chapters[0].id;
+    await store.updateChapter(novel.id, id, { content: "BEFORE BACKUP" });
+    const origBackup = app.createNovelSnapshot.bind(app);
+    app.createNovelSnapshot = async (...args) => {
+      const created = await origBackup(...args);
+      await store.updateChapter(novel.id, id, { content: "AFTER BACKUP" });
+      return created;
+    };
+    let result;
+    try {
+      result = await app.restoreFromSnapshot(novel.id, snap.id, { restoreVolumePlan: false, preserveManualLocked: true });
+    } finally {
+      app.createNovelSnapshot = origBackup;
+    }
+    const row = await prisma.chapter.findUniqueOrThrow({ where: { id } });
+    assert.equal(row.content, "AFTER BACKUP");
+    const outcome = result.writeGuardSummary.items.find((i) => i.targetId === id);
+    assert.equal(outcome?.decision, "conflict");
+  }
+
+  // R2: activating a new volume version during restore must preserve the new version
+  {
+    const { novel } = await seedBookWithVolumes("r2-mid-restore-switch");
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+    const read = () => volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    const previous = await read();
+    previous.volumes[0].title = "AUTHOR VERSION 2";
+    const draft = await volSvc.createVolumeDraft(novel.id, { volumes: previous.volumes, baseVersion: 1 });
+    const origUpdate = NovelVolumeService.prototype.updateVolumes;
+    let intervened = false;
+    t.mock.method(NovelVolumeService.prototype, "updateVolumes", async function (...args) {
+      if (!intervened) {
+        intervened = true;
+        await volSvc.activateVolumeVersion(novel.id, draft.id);
+      }
+      return origUpdate.apply(this, args);
+    });
+    const res = await app.restoreFromSnapshot(novel.id, snap.id);
+    const actual = await read();
+    assert.equal(intervened, true);
+    assert.equal(res.restoredVolumePlan, false);
+    assert.equal(actual.activeVersionId, draft.id);
+    assert.equal(actual.volumes[0].title, "AUTHOR VERSION 2");
+  }
+
+  // R4: selective/locked order restore must not create duplicate chapter orders
+  {
+    const { novel, chapters } = await seedBookWithVolumes("r4-order-collision");
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+    await store.updateChapter(novel.id, chapters[0].id, { order: 4 });
+    await store.updateChapter(novel.id, chapters[1].id, { order: 1 });
+    await store.updateChapter(novel.id, chapters[0].id, { order: 2 });
+    await store.setChapterProvenance(novel.id, chapters[1].id, { locked: true });
+    const preview = await app.previewRestoreFromSnapshot(novel.id, snap.id, { preserveManualLocked: true, restoreVolumePlan: false });
+    assert.ok(preview.writeGuardSummary.conflictCount >= 1);
+    await app.restoreFromSnapshot(novel.id, snap.id, { preserveManualLocked: true, restoreVolumePlan: false });
+    const orders = (await prisma.chapter.findMany({ where: { novelId: novel.id }, orderBy: { order: "asc" } })).map((c) => c.order);
+    assert.equal(new Set(orders).size, 3);
+  }
+
+  // R9: 0-row CAS updateMany must never report decision "apply"
+  {
+    const { novel, chapters } = await seedBookWithVolumes("r9-zero-row-cas");
+    const id = chapters[0].id;
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+    await store.updateChapter(novel.id, id, { content: "PRESENT BODY" });
+    const origUpdateMany = prisma.chapter.updateMany;
+    let zeroRowHit = false;
+    prisma.chapter.updateMany = async function (params) {
+      if (params.where.id === id && params.data.content && !zeroRowHit) {
+        zeroRowHit = true;
+        await prisma.chapter.update({ where: { id }, data: { title: "CONCURRENT TITLE" } });
+        return origUpdateMany.call(prisma.chapter, params);
+      }
+      return origUpdateMany.call(prisma.chapter, params);
+    };
+    try {
+      const result = await app.restoreFromSnapshot(novel.id, snap.id, { restoreVolumePlan: false });
+      const outcome = result.writeGuardSummary.items.find((i) => i.targetId === id);
+      const row = await prisma.chapter.findUniqueOrThrow({ where: { id } });
+      assert.equal(zeroRowHit, true);
+      assert.equal(row.title, "CONCURRENT TITLE");
+      assert.equal(row.content, "PRESENT BODY");
+      assert.notEqual(outcome?.decision, "apply");
+    } finally {
+      prisma.chapter.updateMany = origUpdateMany;
+    }
+  }
+});
+
+test("Stage 1 remediation round 2 (R3/R5): late author edit before sync is preserved and boundary chapter detail persists all fields", async (t) => {
+  const { registerNovelVolumeRoutes } = require("../../dist/modules/novel/planning/http/novelVolumeRoutes");
+  const gen = require("../../dist/services/novel/volume/volumeGenerationOrchestrator");
+  const { mergeChapterDetail } = require("../../dist/services/novel/volume/volumeGenerationHelpers");
+
+  async function requestGeneration(svc, novelId, options) {
+    let handler;
+    const router = {
+      get() {},
+      put() {},
+      patch() {},
+      delete() {},
+      post(url, ...handlers) {
+        if (url === "/:id/volumes/generate") handler = handlers.at(-1);
+      },
+    };
+    registerNovelVolumeRoutes({ router, novelService: svc });
+    const req = { params: { id: novelId }, body: { slimResponse: true, ...options }, get: () => "application/json" };
+    let response;
+    await handler(req, { status() { return this; }, json(data) { response = data; } }, (err) => { throw err; });
+    assert.equal(response.success, true);
+    return response.data;
+  }
+
+  // R3: late author edit after final save before syncToChapterExecution must not be overwritten
+  {
+    const { novel } = await seedBookWithVolumes("r3-late-sync");
+    const svc = new NovelVolumeService();
+    svc.syncPayoffLedger = () => {};
+    const read = () => svc.getVolumes(novel.id, { hydrateCanonical: false });
+    t.mock.method(gen, "generateVolumePlanDocument", async ({ workspace, options }) => {
+      const generated = structuredClone(workspace);
+      generated.volumes[0].summary = "AI SUMMARY";
+      await options.onIntermediateDocument({ document: generated, scope: "chapter_list", isFinal: true });
+      const author = await read();
+      author.volumes[0].title = "LATE AUTHOR TITLE";
+      await svc.updateVolumes(novel.id, { volumes: author.volumes, syncToChapterExecution: false });
+      return generated;
+    });
+    await requestGeneration(svc, novel.id, {
+      scope: "chapter_list",
+      generationMode: "full_volume",
+      targetVolumeId: (await read()).volumes[0].id,
+    });
+    const after = await read();
+    assert.equal(after.volumes[0].title, "LATE AUTHOR TITLE");
+  }
+
+  // R5: ordinary boundary generation must persist exclusiveEvent/endingState/nextChapterEntryState
+  {
+    const { novel, volumeId } = await seedBookWithVolumes("r5-boundary-detail");
+    const svc = new NovelVolumeService();
+    svc.syncPayoffLedger = () => {};
+    const read = () => svc.getVolumes(novel.id, { hydrateCanonical: false });
+    const detail = {
+      exclusiveEvent: "打开唯一的地窖",
+      endingState: "账目暴露",
+      nextChapterEntryState: "账册被转移",
+      mustAvoid: "不可伤人",
+      targetWordCount: 3000,
+    };
+    const targetChapterId = (await read()).volumes[0].chapters[1].id;
+    const params = { targetVolumeId: volumeId, targetChapterId, detailMode: "boundary" };
+    t.mock.method(gen, "generateVolumePlanDocument", async ({ workspace }) => (
+      mergeChapterDetail({ document: workspace, ...params, generatedDetail: detail })
+    ));
+    await requestGeneration(svc, novel.id, { scope: "chapter_detail", ...params });
+    const saved = await read();
+    const picked = Object.fromEntries(Object.keys(detail).map((k) => [k, saved.volumes[0].chapters[1][k]]));
+    assert.deepEqual(picked, detail);
+  }
+});

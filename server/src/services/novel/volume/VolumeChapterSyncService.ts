@@ -18,13 +18,19 @@ import {
 import type { VolumeSyncInput } from "./volumeModels";
 import { completePageContractSync, shouldSkipStalePageContractSync } from "./pageContract";
 import {
+  buildVolumeWorkspaceDocument,
   mergeVolumeWorkspaceInput,
+  normalizeVolumeWorkspaceDocument,
   serializeVolumeWorkspaceDocument,
 } from "./volumeWorkspaceDocument";
 import {
+  getActiveVersionRow,
+  listActiveVolumeRows,
   persistActiveVolumeWorkspace,
   runVolumeWorkspaceTransaction,
 } from "./volumeWorkspacePersistence";
+import { mergeSavedRouteRows } from "./routeWindow";
+import { assertExpectedActiveVolumeVersion } from "./volumeRegenerationGuard";
 
 export interface VolumeChapterSyncServiceDeps {
   ensureVolumeWorkspace: (novelId: string) => Promise<VolumePlanDocument>;
@@ -43,6 +49,8 @@ export interface VolumeChapterSyncOptions {
   syncPayoffLedger?: boolean;
   volumeUpdateReason?: VolumeUpdateReason;
   reviewedPlanVersionId?: string;
+  expectedActiveVersionId?: string | null;
+  preserveConcurrentVolumeEdits?: boolean;
 }
 
 export class VolumeChapterSyncService {
@@ -104,6 +112,9 @@ export class VolumeChapterSyncService {
     );
 
     await runVolumeWorkspaceTransaction(async (tx) => {
+      if (options.expectedActiveVersionId !== undefined) {
+        await assertExpectedActiveVolumeVersion(tx, novelId, options.expectedActiveVersionId);
+      }
       if (options.reviewedPlanVersionId) {
         const range = input.executionContractChapterRange;
         if (!range) throw new Error("缺少已确认的章节范围。");
@@ -129,7 +140,19 @@ export class VolumeChapterSyncService {
           if (locked.count !== 1) throw new Error("章节要求在同步时有变化，请按最新规划继续。");
         }
       }
-      const { versionId } = await this.deps.ensureActiveVersionRecord(tx, novelId, mergedDocument);
+      const documentToPersist = options.preserveConcurrentVolumeEdits
+        ? await (async () => {
+          const [latestVersion, latestVolumes] = await Promise.all([
+            getActiveVersionRow(novelId, tx),
+            listActiveVolumeRows(novelId, tx),
+          ]);
+          const baseDoc = latestVersion
+            ? normalizeVolumeWorkspaceDocument(novelId, latestVersion.contentJson, { activeVersionId: latestVersion.id })
+            : buildVolumeWorkspaceDocument({ novelId, volumes: latestVolumes });
+          return latestVolumes.length > 0 ? mergeSavedRouteRows(baseDoc, latestVolumes) : baseDoc;
+        })()
+        : mergedDocument;
+      const { versionId } = await this.deps.ensureActiveVersionRecord(tx, novelId, documentToPersist);
       if (options.reviewedPlanVersionId && versionId !== options.reviewedPlanVersionId) throw new Error("卷规划在同步时有变化，请按最新规划继续。");
       const linkUpdates: Array<{ volumeChapterId: string; chapterId: string }> = [...plan.links];
       const skippedPageContracts = new Set<string>();
@@ -202,8 +225,8 @@ export class VolumeChapterSyncService {
         });
       }
       const linkedDocument = {
-        ...mergedDocument,
-        volumes: this.applyChapterLinks(mergedDocument.volumes, linkUpdates),
+        ...documentToPersist,
+        volumes: this.applyChapterLinks(documentToPersist.volumes, linkUpdates),
         activeVersionId: versionId,
         source: "volume" as const,
       };

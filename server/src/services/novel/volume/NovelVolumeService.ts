@@ -16,6 +16,7 @@ import type {
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
 import {
   advanceRegenerationBaseline,
+  assertExpectedActiveVolumeVersion,
   mergeWriteGuardSummaries,
   prepareGuardedRegenerationCommit,
 } from "./volumeRegenerationGuard";
@@ -72,6 +73,7 @@ import {
 } from "./volumeStorylineCompat";
 import {
   buildVolumeWorkspaceDocument,
+  extractVolumeWorkspaceUpdateInput,
   mergeVolumeWorkspaceInput,
   normalizeVolumeWorkspaceDocument,
   serializeVolumeWorkspaceDocument,
@@ -90,27 +92,6 @@ import {
   type VolumeMemoryTelemetry,
   withHighMemoryVolumeGenerationGuard,
 } from "./volumeGenerationTelemetry";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function extractVolumeWorkspaceUpdateInput(input: unknown): {
-  workspaceInput: unknown;
-  syncToChapterExecution: boolean;
-} {
-  if (!isRecord(input)) {
-    return {
-      workspaceInput: input,
-      syncToChapterExecution: false,
-    };
-  }
-  const { syncToChapterExecution, ...workspaceInput } = input;
-  return {
-    workspaceInput,
-    syncToChapterExecution: syncToChapterExecution === true,
-  };
-}
 
 export class NovelVolumeService {
   private readonly storyMacroPlanService = new StoryMacroPlanService();
@@ -263,6 +244,7 @@ export class NovelVolumeService {
       volumeUpdateReason?: VolumeUpdateReason;
       memoryTelemetry?: VolumeMemoryTelemetry;
       recoverReplan?: boolean;
+      expectedActiveVersionId?: string | null;
       regenerationBaseline?: {
         baselineWorkspace: VolumePlanDocument;
         baselineActiveVersionId: string | null;
@@ -303,6 +285,9 @@ export class NovelVolumeService {
           };
         }
         targetDocument = guarded.workspace;
+      }
+      if (options.expectedActiveVersionId !== undefined) {
+        await assertExpectedActiveVolumeVersion(tx, novelId, options.expectedActiveVersionId);
       }
       if (options.recoverReplan) await captureWorkspaceReplanBaseline(tx, novelId, targetDocument);
       const { versionId } = await this.ensureActiveVersionRecord(tx, novelId, targetDocument);
@@ -451,9 +436,10 @@ export class NovelVolumeService {
   }
 
   async updateVolumes(novelId: string, input: unknown): Promise<VolumePlanDocument> {
-    const { workspaceInput, syncToChapterExecution } = extractVolumeWorkspaceUpdateInput(input);
+    const { workspaceInput, syncToChapterExecution, expectedActiveVersionId } = extractVolumeWorkspaceUpdateInput(input);
     return this.updateVolumesWithOptions(novelId, workspaceInput, {
       syncToChapterExecution,
+      expectedActiveVersionId,
       recoverReplan: true,
     });
   }
@@ -512,6 +498,7 @@ export class NovelVolumeService {
       emitEvent?: boolean;
       memoryTelemetry?: VolumeMemoryTelemetry;
       recoverReplan?: boolean;
+      expectedActiveVersionId?: string | null;
     } = {},
   ): Promise<VolumePlanDocument> {
     const currentDocument = options.memoryTelemetry?.entrypoint === "director_next"
@@ -524,6 +511,7 @@ export class NovelVolumeService {
         ?? hasPayoffLedgerRelevantPlanChanges(currentDocument.volumes, mergedDocument.volumes),
       memoryTelemetry: options.memoryTelemetry,
       recoverReplan: options.recoverReplan,
+      expectedActiveVersionId: options.expectedActiveVersionId,
     });
     if (options.syncToChapterExecution) {
       try {
@@ -913,18 +901,22 @@ export class NovelVolumeService {
         accumulatedWriteGuardSummary?.items.some((item) => item.reason === "version_switched"),
       );
       if (options.syncToChapterExecution && !versionSwitched) {
-        const syncPreview = await this.syncVolumeChaptersWithOptions(novelId, {
-          volumes: finalDocument.volumes,
-          preserveContent: true,
-          applyDeletes: false,
-        }, {
-          emitEvent: false,
-          syncPayoffLedger: false,
-        });
-        const synced = await this.getVolumes(novelId, { hydrateCanonical: false });
-        finalDocument = syncPreview.warnings?.length
-          ? { ...synced, warnings: syncPreview.warnings }
-          : synced;
+        const latestBeforeSync = await this.getVolumes(novelId, { hydrateCanonical: false });
+        if ((latestBeforeSync.activeVersionId ?? null) === (baselineActiveVersionId ?? null)) {
+          const syncPreview = await this.syncVolumeChaptersWithOptions(novelId, {
+            volumes: latestBeforeSync.volumes,
+            preserveContent: true,
+            applyDeletes: false,
+          }, {
+            emitEvent: false,
+            syncPayoffLedger: false,
+            hydrateCanonical: false,
+            expectedActiveVersionId: baselineActiveVersionId,
+            preserveConcurrentVolumeEdits: true,
+          });
+          const synced = await this.getVolumes(novelId, { hydrateCanonical: false });
+          finalDocument = syncPreview.warnings?.length ? { ...synced, warnings: syncPreview.warnings } : synced;
+        }
       }
       logMemoryUsage({
         event: "before_return",
