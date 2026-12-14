@@ -47,10 +47,18 @@
 
 新导演套件通过只证明其覆盖的契约；服务端全套失败、超时或真实正文链路未验收时，仍须明确保留整体验收缺口。测试基础设施改动未触及生产源码时，可以复用同一提交下的已有构建，不必重复构建。
 
+### 长篇确定性联合仿真验证（#415 阶段四）
+
+- 针对长篇规模（默认 `30 / 100 / 300 / 1000 / 2000` 章五档）的跨卷重名与多样性门禁、多阶段路线完整性、跨卷硬约束/世界规则/已核验声线原句留存、长距离 AI 改书影响预览与部分应用幂等性、章节保存边界中断恢复与作者手改保护，以及“完成优先继续 + 质量优先 `pause_for_manual` / `pendingManualRecovery` 不被 Worker 轮询清除”等契约，统一通过 `server/scripts/acceptance/issue415LongFormSimulation.cjs` 与隔离 SQLite 测试 `server/tests/directorNext/issue415Stage4LongFormSimulationSqlite.test.js` 复验。
+- 该套件运行在独立临时 SQLite 库中（禁止写入 `dev.db`），可直接通过 `node server/scripts/acceptance/issue415LongFormSimulation.cjs [--tiers 30,100,300,1000,2000] [--report <path>]` 输出各档耗时、峰值 RSS/Heap、上下文体量与写入计数报告。
+- 确定性仿真门禁不替代真实模型 2000 章采样与人工浏览器/四档字号交互验收；报告与交付结论必须显式区分已验证的确定性门禁与尚未执行的真实模型/人工界面验收。
+
 ## 相关模块
 
 - `server/scripts/run-tests.cjs`
 - `server/scripts/test-batches.json`
+- `server/scripts/acceptance/issue415LongFormSimulation.cjs`
+- `server/tests/directorNext/issue415Stage4LongFormSimulationSqlite.test.js`
 - `server/tests/testInfrastructure/runnerIsolation.test.js`
 - `server/tests/directorNext/steps/characterPersistence.test.js`
 - [章节可靠性隔离验证](./chapter-reliability-isolated-tests.md)

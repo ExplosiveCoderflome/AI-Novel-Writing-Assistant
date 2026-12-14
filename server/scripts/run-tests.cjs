@@ -98,6 +98,7 @@ const integrationTests = new Set([
   "issue415Stage1WriteGuardSqlite.test.js",
   "issue415Stage2CrossStageImpactSqlite.test.js",
   "issue415Stage3DialogueFeedbackSqlite.test.js",
+  "issue415Stage4LongFormSimulationSqlite.test.js",
 ]);
 
 function listTestFiles(directory) {
