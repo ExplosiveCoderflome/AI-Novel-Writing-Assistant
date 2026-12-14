@@ -1154,3 +1154,213 @@ test("Stage 1 remediation round 4 (U1/U2/U3/U4/PF3): concurrent unlocked title p
     }
   }
 });
+
+test("Stage 1 remediation round 5 (V1-V6): default restore outline preservation, full-field regeneration CAS, deletion+shift sync, guarded deletion rollback, concurrent snapshot meta index, and prose-free regeneration guard", async (t) => {
+  const app = new DefaultNovelApplicationServices();
+  const store = new ManualChapterStore();
+  const volSvc = new NovelVolumeService();
+  volSvc.syncPayoffLedger = () => {};
+  const { registerNovelVolumeRoutes } = require("../../dist/modules/novel/planning/http/novelVolumeRoutes");
+  const gen = require("../../dist/services/novel/volume/volumeGenerationOrchestrator");
+  const regGuard = require("../../dist/services/novel/volume/volumeRegenerationGuard");
+
+  async function requestGeneration(svc, novelId, options) {
+    let handler;
+    const router = {
+      get() {},
+      put() {},
+      patch() {},
+      delete() {},
+      post(url, ...handlers) {
+        if (url === "/:id/volumes/generate") handler = handlers.at(-1);
+      },
+    };
+    registerNovelVolumeRoutes({ router, novelService: svc });
+    const req = { params: { id: novelId }, body: { slimResponse: true, ...options }, get: () => "application/json" };
+    let response;
+    await handler(req, { status() { return this; }, json(data) { response = data; } }, (err) => { throw err; });
+    assert.equal(response.success, true);
+    return response.data;
+  }
+
+  // V1 & V1b: default restore (restoreVolumePlan=true) must NOT overwrite novel.outline with volume-derived outline
+  {
+    const { novel, chapters } = await seedBookWithVolumes("v1-default-restore-outline");
+    await volSvc.getVolumes(novel.id);
+    await prisma.novel.update({ where: { id: novel.id }, data: { outline: "HISTORICAL OUTLINE" } });
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+    await store.updateChapter(novel.id, chapters[1].id, { title: "NEWER TITLE" });
+    await volSvc.getVolumes(novel.id);
+    await prisma.novel.update({ where: { id: novel.id }, data: { outline: "BEFORE BACKUP" } });
+
+    // V1: concurrent outline edit during default restore must survive
+    const origUpdateMany = prisma.novel.updateMany;
+    let edited = false;
+    prisma.novel.updateMany = async function (params) {
+      if (params.data?.outline === "HISTORICAL OUTLINE" && !edited) {
+        edited = true;
+        await prisma.novel.update({ where: { id: novel.id }, data: { outline: "LATEST AUTHOR OUTLINE" } });
+      }
+      return origUpdateMany.call(prisma.novel, params);
+    };
+    try {
+      const r1 = await app.restoreFromSnapshot(novel.id, snap.id, {});
+      assert.equal(edited, true);
+      assert.equal(r1.restoredVolumePlan, true);
+      assert.equal((await prisma.novel.findUniqueOrThrow({ where: { id: novel.id } })).outline, "LATEST AUTHOR OUTLINE");
+    } finally {
+      prisma.novel.updateMany = origUpdateMany;
+    }
+
+    // V1b: non-concurrent default restore must preserve the snapshot's historical outline
+    const r2 = await app.restoreFromSnapshot(novel.id, snap.id, {});
+    assert.equal(r2.restoredVolumePlan, true);
+    assert.equal((await prisma.novel.findUniqueOrThrow({ where: { id: novel.id } })).outline, "HISTORICAL OUTLINE");
+  }
+
+  // V2 & V2b: late unlocked/locked chapter summary and targetWordCount must survive regeneration sync
+  for (const locked of [false, true]) {
+    const { novel, chapters, volumeId } = await seedBookWithVolumes(locked ? "v2b-locked" : "v2-unlocked");
+    t.mock.method(gen, "generateVolumePlanDocument", async ({ workspace, options }) => {
+      const generated = structuredClone(workspace);
+      generated.volumes[0].chapters[1].summary = "AI SUMMARY";
+      generated.volumes[0].chapters[1].targetWordCount = 4567;
+      await options.onIntermediateDocument({ document: generated, scope: "chapter_list", isFinal: true });
+      await store.updateChapter(novel.id, chapters[1].id, { expectation: "AUTHOR SUMMARY", targetWordCount: 2345 });
+      if (locked) {
+        await store.setChapterProvenance(novel.id, chapters[1].id, { locked: true });
+      }
+      return generated;
+    });
+    const res = await requestGeneration(volSvc, novel.id, {
+      scope: "chapter_list",
+      generationMode: "full_volume",
+      targetVolumeId: volumeId,
+    });
+    const ch2 = await prisma.chapter.findUniqueOrThrow({ where: { id: chapters[1].id } });
+    const plan = await volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    assert.equal(ch2.expectation, "AUTHOR SUMMARY");
+    assert.equal(ch2.targetWordCount, 2345);
+    assert.equal(plan.volumes[0].chapters[1].summary, "AUTHOR SUMMARY");
+    assert.equal(plan.volumes[0].chapters[1].targetWordCount, 2345);
+    assert.ok((res.writeGuardSummary?.skippedCount ?? 0) >= 2);
+  }
+
+  // V3: deleting middle chapter 2 while moving chapter 3 -> 2 must leave contiguous [1, 2]
+  {
+    const { novel } = await seedBookWithVolumes("v3-delete-and-shift");
+    const { volumes } = await volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    const [a, , c] = volumes[0].chapters;
+    c.chapterOrder = 2;
+    volumes[0].chapters = [a, c];
+    const preview = await volSvc.syncVolumeChapters(novel.id, { volumes, preserveContent: true, applyDeletes: true });
+    const orders = (await prisma.chapter.findMany({ where: { novelId: novel.id }, orderBy: { order: "asc" } })).map((r) => r.order);
+    assert.deepEqual(orders, [1, 2]);
+    assert.equal(preview.moveCount, 1);
+    assert.equal(preview.deleteCount, 1);
+  }
+
+  // V4: concurrent author prose + lock after sync candidate read must abort delete with 409 and preserve prose
+  {
+    const { novel, chapters } = await seedBookWithVolumes("v4-guarded-delete");
+    const targetId = chapters[2].id;
+    await prisma.chapter.update({ where: { id: targetId }, data: { content: "" } });
+    const { volumes } = await volSvc.getVolumes(novel.id);
+    volumes[0].chapters.pop();
+    const origFindMany = prisma.chapter.findMany;
+    let injected = false;
+    prisma.chapter.findMany = async function (args) {
+      const result = await origFindMany.call(prisma.chapter, args);
+      if (!injected && args.select?.generationState && args.select?.humanEditedAt && args.select?.expectation) {
+        injected = true;
+        await store.updateChapter(novel.id, targetId, { content: "AUTHOR LATE PROSE" });
+        await store.setChapterProvenance(novel.id, targetId, { locked: true });
+      }
+      return result;
+    };
+    try {
+      await assert.rejects(
+        () => volSvc.syncVolumeChapters(novel.id, { volumes, preserveContent: true, applyDeletes: true }),
+        (err) => err?.statusCode === 409,
+      );
+      const saved = await prisma.chapter.findUnique({ where: { id: targetId } });
+      assert.equal(injected, true);
+      assert.equal(saved?.content, "AUTHOR LATE PROSE");
+      assert.equal(saved?.authorProvenance, "human_locked");
+    } finally {
+      prisma.chapter.findMany = origFindMany;
+    }
+  }
+
+  // V5: concurrent snapshot creation must preserve both changesSummary entries in listNovelSnapshots
+  {
+    const { novel } = await seedBookWithVolumes("v5-concurrent-meta-index");
+    const origUpsert = prisma.directorNextArtifact.upsert;
+    let snapB;
+    let injected = false;
+    prisma.directorNextArtifact.upsert = async function (args) {
+      if (!injected && args.update?.contentRef?.includes("SUMMARY_A")) {
+        injected = true;
+        snapB = await app.createNovelSnapshot(novel.id, "manual", "B", { changesSummary: "SUMMARY_B" });
+      }
+      return origUpsert.call(prisma.directorNextArtifact, args);
+    };
+    try {
+      const snapA = await app.createNovelSnapshot(novel.id, "manual", "A", { changesSummary: "SUMMARY_A" });
+      const list = await app.listNovelSnapshots(novel.id);
+      assert.equal(injected, true);
+      assert.equal(list.find((item) => item.id === snapA.id)?.meta?.changesSummary, "SUMMARY_A");
+      assert.equal(list.find((item) => item.id === snapB.id)?.meta?.changesSummary, "SUMMARY_B");
+    } finally {
+      prisma.directorNextArtifact.upsert = origUpsert;
+    }
+  }
+
+  // V6: prepareGuardedRegenerationCommit must fetch 0 bytes of chapter prose even with many drafted chapters
+  {
+    const { novel } = await seedBookWithVolumes("v6-prose-free-guard");
+    const baselineWorkspace = await volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    const generatedWorkspace = structuredClone(baselineWorkspace);
+    generatedWorkspace.volumes[0].summary = "CANDIDATE";
+    const heavyProse = "章".repeat(1500);
+    const extra = Array.from({ length: 100 }, (_, i) => ({
+      novelId: novel.id,
+      order: 4 + i,
+      title: `第${4 + i}章`,
+      content: heavyProse,
+    }));
+    await prisma.chapter.createMany({ data: extra });
+    await prisma.chapter.updateMany({ where: { novelId: novel.id }, data: { content: heavyProse } });
+    const baselineExecChaptersById = await regGuard.loadBaselineExecutionChapters(novel.id);
+    let rowsWithBody = 0;
+    let fetchedBytes = 0;
+    await prisma.$transaction(async (tx) => {
+      const chaptersProxy = new Proxy(tx.chapter, {
+        get(target, prop) {
+          if (prop !== "findMany") return target[prop];
+          return async (args) => {
+            const rows = await target.findMany(args);
+            for (const row of rows) {
+              if (typeof row.content === "string") {
+                rowsWithBody += 1;
+                fetchedBytes += Buffer.byteLength(row.content, "utf8");
+              }
+            }
+            return rows;
+          };
+        },
+      });
+      const monitoredTx = new Proxy(tx, { get(t, k) { return k === "chapter" ? chaptersProxy : t[k]; } });
+      await regGuard.prepareGuardedRegenerationCommit({
+        tx: monitoredTx,
+        novelId: novel.id,
+        baselineWorkspace,
+        baselineActiveVersionId: baselineWorkspace.activeVersionId ?? null,
+        baselineExecChaptersById,
+        generatedWorkspace,
+      });
+    });
+    assert.equal(rowsWithBody, 0);
+    assert.equal(fetchedBytes, 0);
+  }
+});

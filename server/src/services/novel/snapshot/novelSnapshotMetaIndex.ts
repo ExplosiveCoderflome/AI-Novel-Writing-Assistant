@@ -2,12 +2,15 @@ import { createHash } from "node:crypto";
 import type { NovelSnapshotMeta, NovelSnapshotSource } from "@ai-novel/shared/types/novelSnapshot";
 import { prisma } from "../../../db/prisma";
 
-const SNAPSHOT_META_INDEX_TYPE = "novel_snapshot_meta_index";
-const SNAPSHOT_META_INDEX_SCOPE = "book";
-const MAX_INDEXED_SNAPSHOTS = 100;
+const SNAPSHOT_META_ENTRY_TYPE = "novel_snapshot_meta";
+const LEGACY_SNAPSHOT_META_INDEX_TYPE = "novel_snapshot_meta_index";
 
-function indexRowId(novelId: string): string {
-  return `${novelId}:${SNAPSHOT_META_INDEX_TYPE}:1`;
+function entryRowId(novelId: string, snapshotId: string): string {
+  return `${novelId}:${SNAPSHOT_META_ENTRY_TYPE}:${snapshotId}`;
+}
+
+function legacyIndexRowId(novelId: string): string {
+  return `${novelId}:${LEGACY_SNAPSHOT_META_INDEX_TYPE}:1`;
 }
 
 function inferSourceFromColumns(triggerType: string, label?: string | null): NovelSnapshotSource {
@@ -30,7 +33,20 @@ export function buildFallbackSnapshotMeta(triggerType: string, label?: string | 
   };
 }
 
-function parseMetaIndex(raw: string | null | undefined): Record<string, NovelSnapshotMeta> {
+function parseMetaEntry(raw: string | null | undefined): NovelSnapshotMeta | null {
+  if (!raw?.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as NovelSnapshotMeta;
+    }
+  } catch {
+    // Ignore malformed metadata row and fall back to column-derived metadata
+  }
+  return null;
+}
+
+function parseLegacyMetaIndex(raw: string | null | undefined): Record<string, NovelSnapshotMeta> {
   if (!raw?.trim()) return {};
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -38,32 +54,67 @@ function parseMetaIndex(raw: string | null | undefined): Record<string, NovelSna
       return parsed as Record<string, NovelSnapshotMeta>;
     }
   } catch {
-    // Ignore malformed index and fall back to column-derived metadata
+    // Ignore malformed legacy index
   }
   return {};
 }
 
-function trimMetaIndex(index: Record<string, NovelSnapshotMeta>): Record<string, NovelSnapshotMeta> {
-  const entries = Object.entries(index);
-  if (entries.length <= MAX_INDEXED_SNAPSHOTS) return index;
-  return Object.fromEntries(entries.slice(-MAX_INDEXED_SNAPSHOTS));
-}
-
-export async function readSnapshotMetaIndex(novelId: string): Promise<Record<string, NovelSnapshotMeta>> {
-  if (typeof prisma.directorNextArtifact?.findUnique !== "function") {
+export async function readSnapshotMetaIndex(
+  novelId: string,
+  snapshotIds?: readonly string[],
+): Promise<Record<string, NovelSnapshotMeta>> {
+  if (snapshotIds && snapshotIds.length === 0) {
     return {};
   }
-  try {
-    const row = await prisma.directorNextArtifact.findUnique({
-      where: { id: indexRowId(novelId) },
-      select: { contentRef: true },
-    });
-    return parseMetaIndex(row?.contentRef);
-  } catch {
-    return {};
+  const result: Record<string, NovelSnapshotMeta> = {};
+  if (typeof prisma.directorNextArtifact?.findMany === "function") {
+    try {
+      const rows = await prisma.directorNextArtifact.findMany({
+        where: {
+          novelId,
+          type: SNAPSHOT_META_ENTRY_TYPE,
+          ...(snapshotIds ? { scope: { in: [...snapshotIds] } } : {}),
+        },
+        select: { scope: true, contentRef: true },
+      });
+      for (const row of rows) {
+        const parsed = parseMetaEntry(row.contentRef);
+        if (parsed) {
+          result[row.scope] = parsed;
+        }
+      }
+    } catch {
+      // Best-effort read
+    }
   }
+
+  // Backward-compatibility fallback for books that still have entries in the legacy
+  // single-row index created before per-snapshot rows were introduced.
+  const hasMissingRequested = !snapshotIds || snapshotIds.some((id) => !(id in result));
+  if (hasMissingRequested && typeof prisma.directorNextArtifact?.findUnique === "function") {
+    try {
+      const legacyRow = await prisma.directorNextArtifact.findUnique({
+        where: { id: legacyIndexRowId(novelId) },
+        select: { contentRef: true },
+      });
+      const legacyMap = parseLegacyMetaIndex(legacyRow?.contentRef);
+      for (const [id, meta] of Object.entries(legacyMap)) {
+        if (!(id in result) && (!snapshotIds || snapshotIds.includes(id))) {
+          result[id] = meta;
+        }
+      }
+    } catch {
+      // Ignore legacy fallback failure
+    }
+  }
+
+  return result;
 }
 
+/**
+ * Stores one lightweight DirectorNextArtifact row per snapshot (`scope = snapshotId`)
+ * so concurrent snapshot creations never contend on or overwrite each other's metadata.
+ */
 export async function upsertSnapshotMetaIndexEntry(
   novelId: string,
   snapshotId: string,
@@ -73,20 +124,15 @@ export async function upsertSnapshotMetaIndexEntry(
     return;
   }
   try {
-    const existing = await readSnapshotMetaIndex(novelId);
-    const next = trimMetaIndex({
-      ...existing,
-      [snapshotId]: meta,
-    });
-    const contentRef = JSON.stringify(next);
+    const contentRef = JSON.stringify(meta);
     const contentHash = createHash("sha256").update(contentRef).digest("hex").slice(0, 24);
     await prisma.directorNextArtifact.upsert({
-      where: { id: indexRowId(novelId) },
+      where: { id: entryRowId(novelId, snapshotId) },
       create: {
-        id: indexRowId(novelId),
+        id: entryRowId(novelId, snapshotId),
         novelId,
-        type: SNAPSHOT_META_INDEX_TYPE,
-        scope: SNAPSHOT_META_INDEX_SCOPE,
+        type: SNAPSHOT_META_ENTRY_TYPE,
+        scope: snapshotId,
         version: 1,
         status: "confirmed",
         protectedUserContent: false,
@@ -107,37 +153,15 @@ export async function pruneSnapshotMetaIndexEntries(
   novelId: string,
   removedSnapshotIds: readonly string[],
 ): Promise<void> {
-  if (removedSnapshotIds.length === 0 || typeof prisma.directorNextArtifact?.upsert !== "function") {
+  if (removedSnapshotIds.length === 0 || typeof prisma.directorNextArtifact?.deleteMany !== "function") {
     return;
   }
   try {
-    const existing = await readSnapshotMetaIndex(novelId);
-    let changed = false;
-    for (const id of removedSnapshotIds) {
-      if (id in existing) {
-        delete existing[id];
-        changed = true;
-      }
-    }
-    if (!changed) return;
-    const contentRef = JSON.stringify(existing);
-    const contentHash = createHash("sha256").update(contentRef).digest("hex").slice(0, 24);
-    await prisma.directorNextArtifact.upsert({
-      where: { id: indexRowId(novelId) },
-      create: {
-        id: indexRowId(novelId),
+    await prisma.directorNextArtifact.deleteMany({
+      where: {
         novelId,
-        type: SNAPSHOT_META_INDEX_TYPE,
-        scope: SNAPSHOT_META_INDEX_SCOPE,
-        version: 1,
-        status: "confirmed",
-        protectedUserContent: false,
-        contentRef,
-        contentHash,
-      },
-      update: {
-        contentRef,
-        contentHash,
+        type: SNAPSHOT_META_ENTRY_TYPE,
+        scope: { in: [...removedSnapshotIds] },
       },
     });
   } catch {

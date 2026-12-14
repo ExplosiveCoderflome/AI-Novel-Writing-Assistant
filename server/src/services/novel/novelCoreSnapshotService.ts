@@ -166,21 +166,22 @@ export class NovelCoreSnapshotService {
   async listNovelSnapshots(novelId: string) {
     // Select metadata columns only; never load or JSON.parse full-book snapshotData
     // (which can be tens of MB per snapshot on 2000-chapter novels) when listing version history.
-    const [rows, metaIndex] = await Promise.all([
-      prisma.novelSnapshot.findMany({
-        where: { novelId },
-        select: {
-          id: true,
-          novelId: true,
-          label: true,
-          triggerType: true,
-          createdAt: true,
-        },
-        orderBy: { createdAt: "desc" },
-        take: 50,
-      }),
-      readSnapshotMetaIndex(novelId),
-    ]);
+    const rows = await prisma.novelSnapshot.findMany({
+      where: { novelId },
+      select: {
+        id: true,
+        novelId: true,
+        label: true,
+        triggerType: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
+    if (rows.length === 0) {
+      return [];
+    }
+    const metaIndex = await readSnapshotMetaIndex(novelId, rows.map((row) => row.id));
     return rows.map((row) => ({
       id: row.id,
       novelId: row.novelId,
