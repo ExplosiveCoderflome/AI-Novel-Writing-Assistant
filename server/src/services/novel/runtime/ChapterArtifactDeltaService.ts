@@ -5,7 +5,7 @@ import type {
 } from "@ai-novel/shared/types/canonicalState";
 import { prisma } from "../../../db/prisma";
 import type { WriteGuardItemOutcome, WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
-import { encodeInfluenceResolutionPayload } from "../characterDialogue/influenceMetadata";
+import { upsertChapterInfluenceResolutionPayload } from "../characterDialogue/influenceMetadata";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
 import {characterAppearanceService} from "../characters/appearances";
 import { readChapterCharacterAdjustments } from "../characters/forwardAdjustments/chapterFields";
@@ -685,6 +685,20 @@ export class ChapterArtifactDeltaService {
           expectedChapterContent: string;
         });
       }
+      const contentHash = input.expectedChapterContent !== undefined
+        ? buildContentHash(input.expectedChapterContent)
+        : null;
+      const targetIds = Array.from(new Set([
+        ...appliedResolutions.map((r) => r.influenceId),
+        ...deferredResolutions.map((r) => r.influenceId),
+      ]));
+      const existingRows = typeof tx.characterDialogueInfluence?.findMany === "function"
+        ? await tx.characterDialogueInfluence.findMany({
+          where: { id: { in: targetIds }, novelId: input.novelId },
+          select: { id: true, resolutionEvidenceJson: true },
+        })
+        : [];
+      const existingById = new Map(existingRows.map((row) => [row.id, row.resolutionEvidenceJson]));
       const appliedCounts = await Promise.all(appliedResolutions.map((resolution) => (
         tx.characterDialogueInfluence.updateMany({
           where: {
@@ -698,9 +712,17 @@ export class ChapterArtifactDeltaService {
             status: "applied",
             appliedAt: resolvedAt,
             resolvedChapterId: input.chapterId,
-            resolutionEvidenceJson: encodeInfluenceResolutionPayload({
-              quotes: uniqueTextItems(resolution.evidence, 3),
-            }),
+            resolutionEvidenceJson: upsertChapterInfluenceResolutionPayload(
+              existingById.get(resolution.influenceId),
+              {
+                chapterId: input.chapterId,
+                chapterOrder: input.chapterOrder,
+                contentHash,
+                status: "applied",
+                quotes: uniqueTextItems(resolution.evidence, 3),
+                recordedAt: resolvedAt.toISOString(),
+              },
+            ),
           },
         })
       )));
@@ -715,11 +737,18 @@ export class ChapterArtifactDeltaService {
             targetEndChapterOrder: { gte: input.chapterOrder },
           },
           data: {
-            resolutionEvidenceJson: encodeInfluenceResolutionPayload({
-              quotes: [],
-              unappliedReason: resolution.unappliedReason?.trim() || null,
-              deferredChapterOrder: input.chapterOrder,
-            }),
+            resolutionEvidenceJson: upsertChapterInfluenceResolutionPayload(
+              existingById.get(resolution.influenceId),
+              {
+                chapterId: input.chapterId,
+                chapterOrder: input.chapterOrder,
+                contentHash,
+                status: "defer",
+                quotes: [],
+                unappliedReason: resolution.unappliedReason?.trim() || null,
+                recordedAt: resolvedAt.toISOString(),
+              },
+            ),
           },
         })
       )));

@@ -55,6 +55,7 @@ export function DirectorCharacterDialoguePanel({
   const [windowStart, setWindowStart] = useState<number | null>(null);
   const [windowEnd, setWindowEnd] = useState<number | null>(null);
   const [confirmedConflictIds, setConfirmedConflictIds] = useState<string[]>([]);
+  const [lastEvalTurnId, setLastEvalTurnId] = useState<string | null>(null);
   const feedEndRef = useRef<HTMLDivElement>(null);
 
   const request = useMemo(
@@ -112,6 +113,7 @@ export function DirectorCharacterDialoguePanel({
   useEffect(() => {
     setFocusedDraftId(null);
     setLastTurnEvalStatus(null);
+    setLastEvalTurnId(null);
   }, [session?.id, characterId]);
 
   useEffect(() => {
@@ -186,14 +188,25 @@ export function DirectorCharacterDialoguePanel({
 
   const sendMutation = useMutation({
     mutationFn: ({ sessionId, content }: { sessionId: string; content: string }) =>
-      sendCharacterConversationTurn(sessionId, request, { message: content }),
-    onSuccess: async (result) => {
+      sendCharacterConversationTurn(sessionId, request, {
+        message: content,
+        deferInfluenceEvaluation: true,
+      }),
+    onSuccess: async (result, variables) => {
       setMessage("");
       const createdId = result.data?.createdInfluenceId ?? result.data?.influence?.id ?? null;
       const evalStatus = result.data?.influenceAssessmentStatus ?? (createdId ? "suggested" : "none");
+      const savedTurnId = result.data?.characterTurn?.id ?? null;
       setLastTurnEvalStatus(evalStatus);
+      setLastEvalTurnId(savedTurnId);
       setFocusedDraftId(createdId);
+      if (result.data?.session) {
+        queryClient.setQueryData([...baseKey, "session"], { success: true, data: result.data.session });
+      }
       await invalidateAll();
+      if (evalStatus === "pending" && savedTurnId) {
+        retryEvalMutation.mutate({ sessionId: variables.sessionId, turnId: savedTurnId });
+      }
     },
   });
 
@@ -388,6 +401,14 @@ export function DirectorCharacterDialoguePanel({
               ))
             )}
 
+            {lastTurnEvalStatus === "pending" && session ? (
+              <div className="rounded-lg bg-muted/30 px-3.5 py-2 text-xs leading-5 text-muted-foreground">
+                {isEn
+                  ? "Reply saved. Evaluating whether this turn suggests a follow-up story cue..."
+                  : "角色回复已保存，正在后台评估是否需要沉淀为后续创作参考…"}
+              </div>
+            ) : null}
+
             {lastTurnEvalStatus === "failed" && session ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/35 px-3.5 py-2 text-xs leading-5 text-muted-foreground">
                 <span>{uiI18n.t("dialogueAndChanges.influenceEvalFailedNotice", { ns: "directorNext" })}</span>
@@ -396,7 +417,13 @@ export function DirectorCharacterDialoguePanel({
                   variant="outline"
                   className="h-7 px-2.5 text-xs"
                   disabled={retryEvalMutation.isPending}
-                  onClick={() => retryEvalMutation.mutate({ sessionId: session.id })}
+                  onClick={() => {
+                    const fallbackCharTurnId = [...session.turns].reverse().find((t) => t.role === "character")?.id;
+                    retryEvalMutation.mutate({
+                      sessionId: session.id,
+                      turnId: lastEvalTurnId ?? fallbackCharTurnId,
+                    });
+                  }}
                 >
                   <RotateCcw className="mr-1 size-3" aria-hidden="true" />
                   {retryEvalMutation.isPending
@@ -625,25 +652,29 @@ export function DirectorCharacterDialoguePanel({
                       ? uiI18n.t("dialogueAndChanges.dismissingInfluenceButton", { ns: "directorNext" })
                       : uiI18n.t("dialogueAndChanges.keepChatOnlyButton", { ns: "directorNext" })}
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!canActivate}
-                    onClick={() => activateMutation.mutate({ sessionId: session.id, draft: activeDraft })}
-                  >
-                    {activateMutation.isPending
-                      ? uiI18n.t("dialogueAndChanges.applyingInfluenceButton", { ns: "directorNext" })
-                      : uiI18n.t("dialogueAndChanges.applyInfluenceButton", { ns: "directorNext" })}
-                  </Button>
+                  {activeDraft.impactTier !== "long_term" ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!canActivate}
+                      onClick={() => activateMutation.mutate({ sessionId: session.id, draft: activeDraft })}
+                    >
+                      {activateMutation.isPending
+                        ? uiI18n.t("dialogueAndChanges.applyingInfluenceButton", { ns: "directorNext" })
+                        : uiI18n.t("dialogueAndChanges.applyInfluenceButton", { ns: "directorNext" })}
+                    </Button>
+                  ) : null}
                   {onHandoffToBookEdit ? (
                     <Button
                       size="sm"
-                      variant="ghost"
-                      className="text-xs text-muted-foreground"
+                      variant={activeDraft.impactTier === "long_term" ? "default" : "ghost"}
+                      className={activeDraft.impactTier === "long_term" ? "text-xs" : "text-xs text-muted-foreground"}
                       onClick={() => onHandoffToBookEdit(buildPlotHandoffPrompt(activeDraft))}
                     >
                       <Sparkles className="mr-1 size-3" aria-hidden="true" />
-                      {uiI18n.t("dialogueAndChanges.handoffBookEditForPlot", { ns: "directorNext" })}
+                      {activeDraft.impactTier === "long_term"
+                        ? (isEn ? "Preview cross-stage impact in Book Edit" : "转交 AI 改书（先预览跨阶段影响）")
+                        : uiI18n.t("dialogueAndChanges.handoffBookEditForPlot", { ns: "directorNext" })}
                     </Button>
                   ) : null}
                 </div>

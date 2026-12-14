@@ -11,10 +11,21 @@ export interface StoredInfluenceEvidenceMetadata {
   sourceCharacterQuote?: string | null;
 }
 
+export interface StoredChapterResolutionEntry {
+  chapterId: string;
+  chapterOrder: number;
+  contentHash?: string | null;
+  status: "applied" | "defer";
+  quotes: string[];
+  unappliedReason?: string | null;
+  recordedAt: string;
+}
+
 export interface StoredInfluenceResolutionPayload {
   quotes: string[];
   unappliedReason?: string | null;
   deferredChapterOrder?: number | null;
+  chapterResolutions?: StoredChapterResolutionEntry[];
 }
 
 function compact(value: string | null | undefined, maxLen = 280): string | null {
@@ -103,25 +114,60 @@ export function decodeInfluenceEvidencePayload(raw: string | null | undefined): 
   return { evidence: [], meta: {} };
 }
 
+function normalizeChapterResolutions(raw: unknown): StoredChapterResolutionEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: StoredChapterResolutionEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const chapterId = compact(typeof record.chapterId === "string" ? record.chapterId : null, 120);
+    const chapterOrder = typeof record.chapterOrder === "number" && Number.isInteger(record.chapterOrder) && record.chapterOrder > 0
+      ? record.chapterOrder
+      : null;
+    const status = record.status === "applied" || record.status === "defer" ? record.status : null;
+    if (!chapterId || !chapterOrder || !status) continue;
+    entries.push({
+      chapterId,
+      chapterOrder,
+      ...(compact(typeof record.contentHash === "string" ? record.contentHash : null, 120)
+        ? { contentHash: compact(String(record.contentHash), 120) }
+        : {}),
+      status,
+      quotes: normalizeStringList(record.quotes, 3),
+      ...(compact(typeof record.unappliedReason === "string" ? record.unappliedReason : null, 260)
+        ? { unappliedReason: compact(String(record.unappliedReason), 260) }
+        : {}),
+      recordedAt: compact(typeof record.recordedAt === "string" ? record.recordedAt : null, 60) ?? new Date(0).toISOString(),
+    });
+  }
+  return entries.slice(-24);
+}
+
 export function encodeInfluenceResolutionPayload(payload: StoredInfluenceResolutionPayload): string {
   const quotes = normalizeStringList(payload.quotes, 3);
   const unappliedReason = compact(payload.unappliedReason, 260);
   const deferredChapterOrder = typeof payload.deferredChapterOrder === "number" && Number.isInteger(payload.deferredChapterOrder) && payload.deferredChapterOrder > 0
     ? payload.deferredChapterOrder
     : null;
-  if (!unappliedReason && !deferredChapterOrder) {
+  const chapterResolutions = normalizeChapterResolutions(payload.chapterResolutions);
+  const isSingleDirectApplied = !unappliedReason
+    && !deferredChapterOrder
+    && (chapterResolutions.length === 0
+      || (chapterResolutions.length === 1 && chapterResolutions[0].status === "applied"));
+  if (isSingleDirectApplied) {
     return JSON.stringify(quotes);
   }
   return JSON.stringify({
     quotes,
     ...(unappliedReason ? { unappliedReason } : {}),
     ...(deferredChapterOrder ? { deferredChapterOrder } : {}),
+    ...(chapterResolutions.length > 0 ? { chapterResolutions } : {}),
   });
 }
 
 export function decodeInfluenceResolutionPayload(raw: string | null | undefined): StoredInfluenceResolutionPayload {
   if (!raw?.trim()) {
-    return { quotes: [], unappliedReason: null, deferredChapterOrder: null };
+    return { quotes: [], unappliedReason: null, deferredChapterOrder: null, chapterResolutions: [] };
   }
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -130,20 +176,77 @@ export function decodeInfluenceResolutionPayload(raw: string | null | undefined)
         quotes: normalizeStringList(parsed, 3),
         unappliedReason: null,
         deferredChapterOrder: null,
+        chapterResolutions: [],
       };
     }
     if (parsed && typeof parsed === "object") {
-      const record = parsed as { quotes?: unknown; unappliedReason?: unknown; deferredChapterOrder?: unknown };
+      const record = parsed as {
+        quotes?: unknown;
+        unappliedReason?: unknown;
+        deferredChapterOrder?: unknown;
+        chapterResolutions?: unknown;
+      };
       return {
         quotes: normalizeStringList(record.quotes, 3),
         unappliedReason: compact(typeof record.unappliedReason === "string" ? record.unappliedReason : null, 260),
         deferredChapterOrder: typeof record.deferredChapterOrder === "number" && Number.isInteger(record.deferredChapterOrder) && record.deferredChapterOrder > 0
           ? record.deferredChapterOrder
           : null,
+        chapterResolutions: normalizeChapterResolutions(record.chapterResolutions),
       };
     }
   } catch {
     // Fallback to empty
   }
-  return { quotes: [], unappliedReason: null, deferredChapterOrder: null };
+  return { quotes: [], unappliedReason: null, deferredChapterOrder: null, chapterResolutions: [] };
+}
+
+/**
+ * Upserts a chapter-scoped resolution entry (applied or defer) into an influence's
+ * resolutionEvidenceJson without erasing earlier chapters' defer/applied history.
+ */
+export function upsertChapterInfluenceResolutionPayload(
+  existingRaw: string | null | undefined,
+  entry: {
+    chapterId: string;
+    chapterOrder: number;
+    contentHash?: string | null;
+    status: "applied" | "defer";
+    quotes: readonly string[];
+    unappliedReason?: string | null;
+    recordedAt?: string;
+  },
+): string {
+  const existing = decodeInfluenceResolutionPayload(existingRaw);
+  const nextEntry: StoredChapterResolutionEntry = {
+    chapterId: entry.chapterId,
+    chapterOrder: entry.chapterOrder,
+    ...(entry.contentHash ? { contentHash: entry.contentHash } : {}),
+    status: entry.status,
+    quotes: normalizeStringList(entry.quotes, 3),
+    ...(compact(entry.unappliedReason, 260) ? { unappliedReason: compact(entry.unappliedReason, 260) } : {}),
+    recordedAt: entry.recordedAt ?? new Date().toISOString(),
+  };
+  const merged = [
+    ...(existing.chapterResolutions ?? []).filter((item) => item.chapterId !== entry.chapterId),
+    nextEntry,
+  ].sort((a, b) => a.chapterOrder - b.chapterOrder);
+
+  return encodeInfluenceResolutionPayload({
+    quotes: entry.status === "applied" ? nextEntry.quotes : existing.quotes,
+    unappliedReason: entry.status === "defer" ? (nextEntry.unappliedReason ?? null) : existing.unappliedReason,
+    deferredChapterOrder: entry.status === "defer" ? entry.chapterOrder : existing.deferredChapterOrder,
+    chapterResolutions: merged,
+  });
+}
+
+export function findChapterResolutionInPayload(
+  decoded: StoredInfluenceResolutionPayload,
+  chapterId: string,
+  chapterOrder: number,
+): StoredChapterResolutionEntry | null {
+  const entries = decoded.chapterResolutions ?? [];
+  return entries.find((item) => item.chapterId === chapterId)
+    ?? entries.find((item) => item.chapterOrder === chapterOrder)
+    ?? null;
 }

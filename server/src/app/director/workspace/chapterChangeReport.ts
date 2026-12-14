@@ -15,6 +15,7 @@ import { MANUAL_CHAPTER_SYNC_TYPE } from "../../../services/novel/chapterEditor/
 import {
   decodeInfluenceEvidencePayload,
   decodeInfluenceResolutionPayload,
+  findChapterResolutionInPayload,
 } from "../../../services/novel/characterDialogue/influenceMetadata";
 import { buildChapterArtifactContentHash } from "../../../services/novel/runtime/artifactSync/contracts";
 
@@ -199,13 +200,28 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
   const dialogueInfluences: ChapterChangeDialogueInfluence[] = input.dialogueInfluences.map((item) => {
     const decodedEvidence = decodeInfluenceEvidencePayload(item.evidenceJson);
     const decodedResolution = decodeInfluenceResolutionPayload(item.resolutionEvidenceJson);
-    const evidenceQuotes = staleEvidence ? [] : decodedResolution.quotes;
-    const appliedInThisChapter = item.status === "applied"
-      && item.resolvedChapterId === input.chapter.id
-      && evidenceQuotes.length > 0;
+    const chapterResolution = findChapterResolutionInPayload(
+      decodedResolution,
+      input.chapter.id,
+      input.chapter.order,
+    );
+    const chapterQuotes = chapterResolution
+      ? chapterResolution.quotes
+      : (item.resolvedChapterId === input.chapter.id ? decodedResolution.quotes : []);
+    const evidenceQuotes = staleEvidence ? [] : chapterQuotes;
+    const appliedInThisChapter = chapterResolution
+      ? (chapterResolution.status === "applied" && evidenceQuotes.length > 0)
+      : (item.status === "applied" && item.resolvedChapterId === input.chapter.id && evidenceQuotes.length > 0);
     const unappliedReason = !appliedInThisChapter && !staleEvidence
-      ? (decodedResolution.unappliedReason ?? null)
+      ? (chapterResolution
+        ? (chapterResolution.status === "defer" ? (chapterResolution.unappliedReason ?? null) : null)
+        : (decodedResolution.deferredChapterOrder == null || decodedResolution.deferredChapterOrder === input.chapter.order
+          ? (decodedResolution.unappliedReason ?? null)
+          : null))
       : null;
+    const deferredChapterOrder = chapterResolution?.status === "defer"
+      ? chapterResolution.chapterOrder
+      : (!appliedInThisChapter ? decodedResolution.deferredChapterOrder : null);
     return {
       id: item.id,
       characterId: item.characterId,
@@ -226,7 +242,7 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
       ...(decodedEvidence.meta.sourceCharacterQuote ? { sourceCharacterQuote: decodedEvidence.meta.sourceCharacterQuote } : {}),
       ...(item.activatedAt ? { activatedAt: item.activatedAt.toISOString() } : {}),
       ...(unappliedReason ? { unappliedReason } : {}),
-      ...(decodedResolution.deferredChapterOrder ? { deferredChapterOrder: decodedResolution.deferredChapterOrder } : {}),
+      ...(deferredChapterOrder ? { deferredChapterOrder } : {}),
     };
   });
 
@@ -459,7 +475,7 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
         OR: [
           { resolvedChapterId: chapterId },
           {
-            status: { in: ["active", "expired"] },
+            status: { in: ["active", "applied", "expired", "superseded"] },
             targetStartChapterOrder: { lte: chapter.order },
             targetEndChapterOrder: { gte: chapter.order },
           },

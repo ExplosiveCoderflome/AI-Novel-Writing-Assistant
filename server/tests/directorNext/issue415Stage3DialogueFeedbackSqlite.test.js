@@ -377,3 +377,155 @@ test("Stage 3: verified voice samples flow into prose generation & audit context
   });
   assert.deepEqual(JSON.parse(afterRestoreMind.evidenceJson), [], "Post-edit speaker quote must be invalidated after restoring pre-edit prose");
 });
+
+test("Stage 3 remediation (C1/C2/C3/C4): dedupes active/concurrent retries, preserves per-chapter defer history, keeps [v:...] tag on surviving quotes, supports deferred eval and blocks direct long_term activation", async (t) => {
+  // C1 & C2 + deferred immediate reply + long_term direct activation guard
+  {
+    const book = await seedDialogueBook("c1-c2-dedup");
+    const service = new CharacterDialogueService();
+    const session = await service.startSession(book.novel.id, book.character.id);
+    let mode = "failed";
+    let evalCalls = 0;
+    t.mock.method(promptRunner, "runStructuredPrompt", async ({ asset }) => {
+      if (asset.id === "character.conversation.reply") {
+        return { output: { characterReply: "下次一定先查账。", uncertainty: null } };
+      }
+      evalCalls += 1;
+      if (mode === "failed") throw new Error("intentional timeout");
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      if (mode === "long_term") {
+        return {
+          output: {
+            shouldSuggest: true,
+            reason: "全书长期转向",
+            influenceDraft: {
+              summary: "彻底放弃宗门线改走独立商盟",
+              behaviorGuidance: "全书长期路线变更",
+              impactTier: "long_term",
+              longTermBookEditPrompt: "改走独立商盟路线，请先预览跨阶段影响。",
+              evidence: ["下次一定先查账"],
+              confidence: 0.92,
+            },
+          },
+        };
+      }
+      return {
+        output: {
+          shouldSuggest: true,
+          reason: "后续主动查账",
+          influenceDraft: {
+            summary: "下次一定先查账",
+            behaviorGuidance: "查验账目",
+            evidence: ["先查账"],
+            confidence: 0.95,
+            impactTier: "short_term",
+          },
+        },
+      };
+    });
+
+    // Immediate reply mode returns saved character turn with status=pending without invoking eval.
+    const deferred = await service.sendTurn(book.novel.id, book.character.id, session.id, "以后还信掌柜吗？", {
+      deferInfluenceEvaluation: true,
+    });
+    assert.equal(deferred.influenceAssessmentStatus, "pending");
+    assert.equal(evalCalls, 0, "deferInfluenceEvaluation must return saved reply immediately before eval");
+
+    // C2: Parallel retries on the exact same turn coalesce into a single eval and single DB row!
+    mode = "short_term";
+    const [r1, r2] = await Promise.all([
+      service.retryInfluenceEvaluation(book.novel.id, book.character.id, session.id, { turnId: deferred.characterTurn.id }),
+      service.retryInfluenceEvaluation(book.novel.id, book.character.id, session.id, { turnId: deferred.characterTurn.id }),
+    ]);
+    assert.equal(r1.createdInfluenceId, r2.createdInfluenceId);
+    assert.equal(await prisma.characterDialogueInfluence.count({ where: { sessionId: session.id } }), 1);
+
+    // C1: Activate that suggestion -> retrying the same turn rejects with 409 and creates NO second draft!
+    for (const c of book.chapters.slice(1)) {
+      await prisma.chapter.update({ where: { id: c.id }, data: { content: "" } });
+    }
+    const activated = await service.activateLatestDraftInfluence(book.novel.id, book.character.id, session.id, {
+      influenceId: r1.createdInfluenceId,
+      targetStartChapterOrder: 2,
+      targetEndChapterOrder: 3,
+    });
+    assert.equal(activated.status, "active");
+    await assert.rejects(
+      () => service.retryInfluenceEvaluation(book.novel.id, book.character.id, session.id, { turnId: deferred.characterTurn.id }),
+      (err) => err.statusCode === 409,
+    );
+    assert.equal(await prisma.characterDialogueInfluence.count({ where: { sessionId: session.id } }), 1);
+
+    // C3: Ch2 defer unappliedReason survives after Ch3 marks the same influence applied!
+    const artifact = new ChapterArtifactDeltaService();
+    const ch2Text = "掌柜未到。";
+    await prisma.chapter.update({ where: { id: book.chapters[1].id }, data: { content: ch2Text } });
+    await artifact.applyCharacterDialogueInfluenceResolutions({
+      novelId: book.novel.id,
+      chapterId: book.chapters[1].id,
+      expectedChapterContent: ch2Text,
+      chapterOrder: 2,
+      activeInfluences: [{ ...activated, characterName: book.character.name }],
+      resolutions: [{ influenceId: activated.id, status: "defer", evidence: [], unappliedReason: "掌柜未到。", confidence: 0.94 }],
+    });
+    const ch3Text = "程秩先查了账。";
+    await prisma.chapter.update({ where: { id: book.chapters[2].id }, data: { content: ch3Text } });
+    await artifact.applyCharacterDialogueInfluenceResolutions({
+      novelId: book.novel.id,
+      chapterId: book.chapters[2].id,
+      expectedChapterContent: ch3Text,
+      chapterOrder: 3,
+      activeInfluences: [{ ...activated, characterName: book.character.name }],
+      resolutions: [{ influenceId: activated.id, status: "applied", evidence: ["程秩先查了账。"], confidence: 0.96 }],
+    });
+    const ch2ReportAfterCh3 = await readChapterChangeReport(book.novel.id, book.chapters[1].id);
+    const ch2Item = ch2ReportAfterCh3.dialogueInfluences.find((item) => item.id === activated.id);
+    assert.equal(ch2Item?.appliedInThisChapter, false);
+    assert.equal(ch2Item?.unappliedReason, "掌柜未到。");
+    const ch3Report = await readChapterChangeReport(book.novel.id, book.chapters[2].id);
+    const ch3Item = ch3Report.dialogueInfluences.find((item) => item.id === activated.id);
+    assert.equal(ch3Item?.appliedInThisChapter, true);
+    assert.deepEqual(ch3Item?.evidenceQuotes, ["程秩先查了账。"]);
+
+    // long_term influence cannot be directly activated as a 3-chapter short-term cue
+    mode = "long_term";
+    const ltTurn = await service.sendTurn(book.novel.id, book.character.id, session.id, "咱们彻底改路线吧");
+    assert.equal(ltTurn.influence?.impactTier, "long_term");
+    await assert.rejects(
+      () => service.activateLatestDraftInfluence(book.novel.id, book.character.id, session.id, {
+        influenceId: ltTurn.influence.id,
+        targetStartChapterOrder: 2,
+        targetEndChapterOrder: 3,
+      }),
+      (err) => err.statusCode === 409,
+    );
+  }
+
+  // C4: Deleting one quote preserves the surviving quote's [v:...] tag across subsequent unrelated edits
+  {
+    const { novel, character, chapters } = await seedDialogueBook("c4-voice-tag-preserve");
+    const store = new ManualChapterStore();
+    const lines = ["程秩低声说：“今天我绝不认账。”", "程秩大声说：“账本是我亲手写的。”"];
+    const prose = lines.join("\n");
+    await store.updateChapter(novel.id, chapters[0].id, { content: prose });
+    const first = encodeAttributedVoiceQuote("今天我绝不认账。", prose, "程秩低声说");
+    const second = encodeAttributedVoiceQuote("账本是我亲手写的。", prose, "程秩大声说");
+    const row = await prisma.characterMindSnapshot.create({
+      data: {
+        novelId: novel.id,
+        characterId: character.id,
+        sourceChapterId: chapters[0].id,
+        sourceType: "chapter_artifact",
+        currentInterpretation: "核验",
+        evidenceJson: JSON.stringify([first, second]),
+        isCurrent: true,
+      },
+    });
+    const readEvidence = async () => JSON.parse((await prisma.characterMindSnapshot.findUniqueOrThrow({ where: { id: row.id } })).evidenceJson);
+    await store.updateChapter(novel.id, chapters[0].id, { content: lines[1] });
+    assert.deepEqual(await readEvidence(), [second], "Surviving quote must retain its [v:...] anchor tag");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await store.updateChapter(novel.id, chapters[0].id, { content: `${lines[1]}\n大雨终于停了。` });
+    assert.deepEqual(await readEvidence(), [second], "Unrelated edit must not drop surviving versioned quote");
+  }
+});

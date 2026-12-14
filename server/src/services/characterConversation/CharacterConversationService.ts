@@ -196,7 +196,12 @@ export class CharacterConversationService {
     return serializeSession(row as GenericSessionRow);
   }
 
-  async sendTurn(request: SubjectRequest, sessionId: string, message: string) {
+  async sendTurn(
+    request: SubjectRequest,
+    sessionId: string,
+    message: string,
+    options: { deferInfluenceEvaluation?: boolean } = {},
+  ) {
     const authorMessage = compact(message);
     if (!authorMessage || authorMessage.length > 800) {
       throw new Error("每次想对角色说的话请控制在 800 字以内。");
@@ -207,7 +212,13 @@ export class CharacterConversationService {
     });
     if (!session) throw new Error("没有找到可继续的角色对话，请重新开始一段谈话。");
     if (session.legacyDialogueSessionId) {
-      const legacyResult = await characterDialogueService.sendTurn(request.scopeId!, request.id, session.legacyDialogueSessionId, authorMessage);
+      const legacyResult = await characterDialogueService.sendTurn(
+        request.scopeId!,
+        request.id,
+        session.legacyDialogueSessionId,
+        authorMessage,
+        { deferInfluenceEvaluation: options.deferInfluenceEvaluation },
+      );
       const expectedTurnId = `legacy-${legacyResult.characterTurn.id}`;
       const mirrored = await this.mirrorLegacySession(
         session.legacyDialogueSessionId,

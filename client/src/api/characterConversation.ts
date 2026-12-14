@@ -68,7 +68,7 @@ export async function createCharacterConversationSession(request: CharacterConve
 export async function sendCharacterConversationTurn(
   sessionId: string,
   request: CharacterConversationRequest,
-  payload: { message: string },
+  payload: { message: string; deferInfluenceEvaluation?: boolean },
 ) {
   const { data } = await apiClient.post<ApiResponse<CharacterConversationTurnResult>>(
     `/character-conversations/sessions/${sessionId}/turns`,

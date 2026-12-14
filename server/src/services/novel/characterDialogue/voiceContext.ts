@@ -257,13 +257,14 @@ export function stripAttributedVoiceQuoteVersionTag(entry: string): string {
   return compact(entry).replace(VOICE_QUOTE_VERSION_TAG_PATTERN, "").trim();
 }
 
-export function filterVerifiedMindEvidence(
+function verifyMindEvidenceEntries(
   evidenceList: readonly string[],
-  options?: {
+  options: {
     sourceChapterContent?: string | null;
     sourceChapterHumanEditedAt?: Date | string | null;
     snapshotUpdatedAt?: Date | string | null;
-  },
+  } | undefined,
+  stripVersionTag: boolean,
 ): string[] {
   const editedAtMs = options?.sourceChapterHumanEditedAt
     ? new Date(options.sourceChapterHumanEditedAt).getTime()
@@ -301,9 +302,35 @@ export function filterVerifiedMindEvidence(
         continue;
       }
     }
-    filtered.push(stripAttributedVoiceQuoteVersionTag(text));
+    filtered.push(stripVersionTag ? stripAttributedVoiceQuoteVersionTag(text) : text);
   }
   return filtered;
+}
+
+export function filterVerifiedMindEvidence(
+  evidenceList: readonly string[],
+  options?: {
+    sourceChapterContent?: string | null;
+    sourceChapterHumanEditedAt?: Date | string | null;
+    snapshotUpdatedAt?: Date | string | null;
+  },
+): string[] {
+  return verifyMindEvidenceEntries(evidenceList, options, true);
+}
+
+/**
+ * Verifies mind evidence entries against current prose while preserving the internal `[v:...]`
+ * anchor tag on valid voice quotes so persistence re-verification does not strip tags.
+ */
+export function retainVerifiedRawMindEvidence(
+  evidenceList: readonly string[],
+  options?: {
+    sourceChapterContent?: string | null;
+    sourceChapterHumanEditedAt?: Date | string | null;
+    snapshotUpdatedAt?: Date | string | null;
+  },
+): string[] {
+  return verifyMindEvidenceEntries(evidenceList, options, false);
 }
 
 export function isQuoteVerifiedInChapterContent(

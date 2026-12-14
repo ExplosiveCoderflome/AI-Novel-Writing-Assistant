@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "../../../db/prisma";
-import { filterVerifiedMindEvidence } from "./voiceContext";
+import { retainVerifiedRawMindEvidence } from "./voiceContext";
 
 function parseJsonArray(raw: string | null | undefined): string[] {
   if (!raw?.trim()) return [];
@@ -47,7 +47,7 @@ export async function reverifyChapterVoiceSamples(params: {
   for (const snapshot of snapshots) {
     const originalItems = parseJsonArray(snapshot.evidenceJson);
     if (originalItems.length === 0) continue;
-    const verifiedItems = filterVerifiedMindEvidence(originalItems, {
+    const verifiedItems = retainVerifiedRawMindEvidence(originalItems, {
       sourceChapterContent: params.chapterContent ?? "",
       sourceChapterHumanEditedAt: now,
       snapshotUpdatedAt: snapshot.updatedAt,

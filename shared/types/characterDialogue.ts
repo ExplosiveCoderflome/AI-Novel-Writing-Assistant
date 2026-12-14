@@ -60,6 +60,7 @@ export const characterDialogueInfluenceAssessmentStatusSchema = z.enum([
   "suggested",
   "none",
   "failed",
+  "pending",
 ]);
 
 export const characterDialogueSessionSchema = z.object({

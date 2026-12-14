@@ -51,10 +51,16 @@ router.post("/sessions", validate({ body: subjectSchema }), async (req, res, nex
     res.status(201).json({ success: true, data } satisfies ApiResponse<typeof data>);
   } catch (error) { next(error); }
 });
-router.post("/sessions/:sessionId/turns", validate({ params: z.object({ sessionId: z.string().trim().min(1) }), body: subjectSchema.extend({ message: z.string().trim().min(1).max(800) }) }), async (req, res, next) => {
+const turnBodySchema = subjectSchema.extend({
+  message: z.string().trim().min(1).max(800),
+  deferInfluenceEvaluation: z.boolean().optional(),
+});
+router.post("/sessions/:sessionId/turns", validate({ params: z.object({ sessionId: z.string().trim().min(1) }), body: turnBodySchema }), async (req, res, next) => {
   try {
-    const { message, ...subject } = req.body as z.infer<typeof turnSchema>;
-    const data = await characterConversationService.sendTurn(subject, String(req.params.sessionId), message);
+    const { message, deferInfluenceEvaluation, ...subject } = req.body as z.infer<typeof turnBodySchema>;
+    const data = await characterConversationService.sendTurn(subject, String(req.params.sessionId), message, {
+      deferInfluenceEvaluation,
+    });
     res.json({ success: true, data } satisfies ApiResponse<typeof data>);
   } catch (error) { next(error); }
 });
