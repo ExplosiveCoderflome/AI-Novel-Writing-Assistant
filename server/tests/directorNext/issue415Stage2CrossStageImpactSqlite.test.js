@@ -463,3 +463,143 @@ test("Stage 2: 'revise early arc, keep ending intact' protects written prose and
   const op3AfterOp2 = partial2.plan.dependencyWarnings.find((w) => w.operationId === "op_3");
   assert.equal(op3AfterOp2?.status, "ready_after_partial_apply");
 });
+
+test("Stage 2 remediation (B1/B2/B3): blocks cross-version writes, enforces missing-dependency confirmation, validates 260-320 char fixed_stage bounds, and uses conservative scopeClass defaults", async () => {
+  const { NovelVolumeService } = require("../../dist/services/novel/volume/NovelVolumeService");
+  const { bookEditPlanSchema } = require("@ai-novel/shared/types/director/bookEditAgent");
+
+  // B1: Proposal generated against version 1 MUST be rejected with 409 after version 2 activates.
+  {
+    const book = await seedNarrativeBook({
+      tag: "b1-cross-version",
+      stageScopeMode: "expanding",
+      bookBounds: "从青云坊市到州域",
+      openingScope: "青云坊市",
+      endingFlavor: "长生",
+    });
+    const snap = await loadBookEditSnapshot(book.novel.id, prisma);
+    assert.ok(snap.activeVolumeVersionId);
+    const plan = resolveRawOutputToBookEditPlan({
+      replyText: "修改角色目标和对应章纲",
+      planSummary: "开铺",
+      operations: [
+        { clientOpKey: "goal", targetType: "character", characterId: book.character.id, field: "currentGoal", after: "决定在坊市开铺", reason: "作者要求" },
+        { targetType: "chapter_plan", planId: book.plan2Id, field: "summary", after: "程秩在坊市盘下店铺。", reason: "承接开铺的目标", dependsOn: ["goal"] },
+      ],
+      writtenChapterImpacts: [],
+      suggestedActions: [],
+    }, snap, "b1-plan");
+    assert.equal(plan.sourceVolumeVersionId, snap.activeVolumeVersionId);
+    // Conservative default scopeClass: omitted metadata should NOT claim author_explicit or opening_local.
+    assert.equal(plan.operations[0].scopeClass, "ai_provisional");
+    assert.equal(plan.operations[1].scopeClass, "ai_provisional");
+
+    const scopeKey = JSON.stringify(["director-book-edit", book.novel.id]);
+    const turn = await prisma.agentConversationTurn.create({
+      data: {
+        id: "turn-b1-cross-version",
+        scopeKey,
+        contextVersion: "v1",
+        requestText: "不入宗，开铺",
+        replyText: "影响预览",
+        status: "completed",
+        resultPayloadJson: JSON.stringify(plan),
+      },
+    });
+    const svc = new NovelVolumeService();
+    const prev = await svc.getVolumes(book.novel.id, { hydrateCanonical: false });
+    prev.volumes[0].title = "AUTHOR NEW VERSION";
+    const draft = await svc.createVolumeDraft(book.novel.id, { volumes: prev.volumes, baseVersion: 1 });
+    await svc.activateVolumeVersion(book.novel.id, draft.id);
+
+    const beforeSummary = (await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: book.plan2Id } })).summary;
+    await assert.rejects(
+      () => executeBookEditOperations({
+        novelId: book.novel.id,
+        turnId: turn.id,
+        scopeKey,
+        operationIds: ["op_1", "op_2"],
+      }),
+      (err) => err.statusCode === 409 && err.details?.writeGuardSummary?.items?.[0]?.reason === "version_switched",
+    );
+    assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: book.plan2Id } })).summary, beforeSummary);
+  }
+
+  // B2: Applying a dependent op alone without allowMissingDependencies rejects with 409; explicit opt-in succeeds.
+  {
+    const book = await seedNarrativeBook({
+      tag: "b2-missing-dep",
+      stageScopeMode: "expanding",
+      bookBounds: "从青云坊市到州域",
+      openingScope: "青云坊市",
+      endingFlavor: "长生",
+    });
+    const snap = await loadBookEditSnapshot(book.novel.id, prisma);
+    const plan = resolveRawOutputToBookEditPlan({
+      replyText: "修改角色目标和对应章纲",
+      planSummary: "开铺",
+      operations: [
+        { clientOpKey: "goal", targetType: "character", characterId: book.character.id, field: "currentGoal", after: "决定在坊市开铺", reason: "作者要求" },
+        { targetType: "chapter_plan", planId: book.plan2Id, field: "summary", after: "程秩在坊市盘下店铺。", reason: "承接开铺的目标", dependsOn: ["goal"] },
+      ],
+      writtenChapterImpacts: [],
+      suggestedActions: [],
+    }, snap, "b2-plan");
+    const scopeKey = JSON.stringify(["director-book-edit", book.novel.id]);
+    const turn = await prisma.agentConversationTurn.create({
+      data: {
+        id: "turn-b2-missing-dep",
+        scopeKey,
+        contextVersion: "v1",
+        requestText: "不入宗，开铺",
+        replyText: "影响预览",
+        status: "completed",
+        resultPayloadJson: JSON.stringify(plan),
+      },
+    });
+    const beforeSummary = (await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: book.plan2Id } })).summary;
+    await assert.rejects(
+      () => executeBookEditOperations({
+        novelId: book.novel.id,
+        turnId: turn.id,
+        scopeKey,
+        operationIds: ["op_2"],
+      }),
+      (err) => err.statusCode === 409 && Array.isArray(err.details?.dependencyWarnings) && err.details.dependencyWarnings.length === 1,
+    );
+    assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: book.plan2Id } })).summary, beforeSummary);
+
+    // Explicit author confirmation allows applying the dependent op intentionally.
+    const confirmed = await executeBookEditOperations({
+      novelId: book.novel.id,
+      turnId: turn.id,
+      scopeKey,
+      operationIds: ["op_2"],
+      allowMissingDependencies: true,
+    });
+    assert.deepEqual(confirmed.appliedIds, ["op_2"]);
+  }
+
+  // B3: fixed_stage bounds of 240, 260, and 320 chars all parse cleanly against bookEditPlanSchema.
+  for (const repeat of [24, 26, 32]) {
+    const book = await seedNarrativeBook({
+      tag: `b3-fixed-${repeat * 10}`,
+      stageScopeMode: "fixed_stage",
+      bookBounds: "只在一个坊市内活动。".repeat(repeat),
+      openingScope: "青云坊市",
+      endingFlavor: "长生",
+    });
+    const snap = await loadBookEditSnapshot(book.novel.id, prisma);
+    const plan = resolveRawOutputToBookEditPlan({
+      replyText: "微调章纲",
+      planSummary: "微调章纲",
+      operations: [
+        { targetType: "chapter_plan", planId: book.plan2Id, field: "summary", after: "程秩在坊市内化解涨租危机。", reason: "局部调整" },
+      ],
+      writtenChapterImpacts: [],
+      suggestedActions: [],
+    }, snap, `b3-plan-${repeat}`);
+    const parsed = bookEditPlanSchema.safeParse(plan);
+    assert.equal(parsed.success, true, `bookBounds len=${repeat * 10} failed: ${JSON.stringify(parsed.error?.issues)}`);
+  }
+});

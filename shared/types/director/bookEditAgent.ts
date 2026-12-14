@@ -442,7 +442,7 @@ export type BookEditSuggestedAction = z.infer<typeof bookEditSuggestedActionSche
 
 export const bookEditPreservedSummaryItemSchema = z.object({
   scope: z.string().trim().min(1).max(120),
-  items: z.array(z.string().trim().min(1).max(240)).min(1).max(8),
+  items: z.array(z.string().trim().min(1).max(360)).min(1).max(8),
   basis: z.string().trim().min(1).max(300).optional(),
 });
 
@@ -470,6 +470,7 @@ export const bookEditPlanSchema = z.object({
   stageScopeMode: z.enum(BOOK_EDIT_STAGE_SCOPE_MODES).optional(),
   preservedSummary: z.array(bookEditPreservedSummaryItemSchema).optional(),
   dependencyWarnings: z.array(bookEditDependencyWarningSchema).optional(),
+  sourceVolumeVersionId: opId.nullable().optional(),
 });
 
 export type BookEditPlan = z.infer<typeof bookEditPlanSchema>;
@@ -522,6 +523,7 @@ export const applyBookEditPlanSchema = z.object({
   turnId: z.string().trim().min(1).max(160),
   operationIds: z.array(opId).min(1).max(40),
   mode: z.enum(["immediate", "queue_if_busy"]).optional(),
+  allowMissingDependencies: z.boolean().optional(),
 });
 
 export type ApplyBookEditPlanInput = z.infer<typeof applyBookEditPlanSchema>;

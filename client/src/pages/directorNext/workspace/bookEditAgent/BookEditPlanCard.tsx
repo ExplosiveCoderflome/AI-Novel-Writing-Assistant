@@ -159,7 +159,12 @@ export function BookEditPlanCard({
   applying: boolean;
   preparingProseReview?: boolean;
   runningSuggestedAction?: boolean;
-  onApply: (turnId: string, operationIds: string[], mode: "immediate" | "queue_if_busy") => void;
+  onApply: (
+    turnId: string,
+    operationIds: string[],
+    mode: "immediate" | "queue_if_busy",
+    allowMissingDependencies?: boolean,
+  ) => void;
   onInspectChapter?: (chapterId: string) => void;
   onStartProseReview?: (impacts: BookEditWrittenChapterImpact[]) => void;
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => void;
@@ -173,13 +178,14 @@ export function BookEditPlanCard({
     : plan.operations;
   const recommendedSelectableIds = useMemo(
     () => operations
-      .filter(op => !appliedSet.has(op.id) && op.recommendedAction !== "preserve" && op.recommendedAction !== "review_prose")
+      .filter(op => !appliedSet.has(op.id) && (!op.recommendedAction || op.recommendedAction === "apply"))
       .map(op => op.id),
     [operations, appliedSet],
   );
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(recommendedSelectableIds),
   );
+  const [confirmMissingDeps, setConfirmMissingDeps] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
   const inspectedSources = plan.inspectedSources ?? [];
@@ -213,6 +219,7 @@ export function BookEditPlanCard({
   );
 
   function toggleOp(id: string) {
+    setConfirmMissingDeps(false);
     setSelectedIds(prev => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -222,6 +229,7 @@ export function BookEditPlanCard({
   }
 
   function includeMissingDependencies() {
+    setConfirmMissingDeps(false);
     setSelectedIds(prev => {
       const next = new Set(prev);
       for (const gap of selectionDependencyGaps) {
@@ -587,6 +595,19 @@ export function BookEditPlanCard({
                   </li>
                 ))}
               </ul>
+              <label className="mt-1.5 flex items-center gap-2 border-t border-amber-500/20 pt-1.5 text-[11.5px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={confirmMissingDeps}
+                  onChange={(event) => setConfirmMissingDeps(event.target.checked)}
+                  className="rounded border-amber-500/50"
+                />
+                <span>
+                  {isEn
+                    ? "I understand upstream edits are excluded and still want to apply only the selected items."
+                    : "我已知晓缺少前置项，仍仅应用当前勾选项。"}
+                </span>
+              </label>
             </div>
           ) : null}
 
@@ -617,12 +638,17 @@ export function BookEditPlanCard({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={applying || checkedOps.length === 0}
+                  disabled={
+                    applying
+                    || checkedOps.length === 0
+                    || (selectionDependencyGaps.length > 0 && !confirmMissingDeps)
+                  }
                   onClick={() =>
                     onApply(
                       turnId,
                       checkedOps.map(op => op.id),
                       hasBlockedStructuralSelection ? "queue_if_busy" : "immediate",
+                      selectionDependencyGaps.length > 0 && confirmMissingDeps,
                     )
                   }
                 >

@@ -40,6 +40,7 @@ export interface BookEditSnapshot {
   description: string;
   writingLanguage: WritingLanguage;
   estimatedChapterCount: number | null;
+  activeVolumeVersionId?: string | null;
   bookContract: Record<BookEditContractField, string> | null;
   world: {
     id: string;
@@ -270,7 +271,7 @@ export async function loadBookEditSnapshot(
     db.volumePlanVersion.findFirst({
       where: { novelId, status: "active" },
       orderBy: { version: "desc" },
-      select: { contentJson: true },
+      select: { id: true, contentJson: true },
     }),
     readBookSteeringDirectives(novelId, db),
     db.characterRelation.findMany({
@@ -504,6 +505,7 @@ export async function loadBookEditSnapshot(
     description: novel.description ?? "",
     writingLanguage: normalizeWritingLanguage(novel.writingLanguage),
     estimatedChapterCount: novel.estimatedChapterCount ?? null,
+    activeVolumeVersionId: version?.id ?? null,
     bookContract,
     world,
     directives,
@@ -1283,6 +1285,7 @@ export function resolveRawOutputToBookEditPlan(
     writtenChapterImpacts,
     appliedOperationIds: [],
     status: "proposed",
+    ...(snapshot.activeVolumeVersionId ? { sourceVolumeVersionId: snapshot.activeVolumeVersionId } : {}),
     ...(inspectedSources.length > 0 ? { inspectedSources } : {}),
     ...(suggestedActions.length > 0 ? { suggestedActions } : {}),
   };

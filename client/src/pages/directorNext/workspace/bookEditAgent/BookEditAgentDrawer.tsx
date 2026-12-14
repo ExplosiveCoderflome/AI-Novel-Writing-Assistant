@@ -192,12 +192,19 @@ export function BookEditAgentDrawer({
       turnId,
       operationIds,
       mode,
+      allowMissingDependencies,
     }: {
       turnId: string;
       operationIds: string[];
       mode: "immediate" | "queue_if_busy";
+      allowMissingDependencies?: boolean;
     }) => {
-      const response = await applyBookEditPlan(novelId, { turnId, operationIds, mode });
+      const response = await applyBookEditPlan(novelId, {
+        turnId,
+        operationIds,
+        mode,
+        ...(allowMissingDependencies ? { allowMissingDependencies: true } : {}),
+      });
       if (!response.success || !response.data) {
         throw new Error(response.error || uiI18n.t("bookEditApplyFailed", { ns: "directorNext" }));
       }
@@ -691,8 +698,8 @@ export function BookEditAgentDrawer({
                       applying={applyMutation.isPending}
                       preparingProseReview={proseReviewMutation.isPending}
                       runningSuggestedAction={suggestedActionMutation.isPending}
-                      onApply={(targetTurnId, operationIds, mode) =>
-                        applyMutation.mutate({ turnId: targetTurnId, operationIds, mode })
+                      onApply={(targetTurnId, operationIds, mode, allowMissingDependencies) =>
+                        applyMutation.mutate({ turnId: targetTurnId, operationIds, mode, allowMissingDependencies })
                       }
                       onInspectChapter={onInspectChapter ? (chapterId) => { onClose(); onInspectChapter(chapterId); } : undefined}
                       onStartProseReview={onStartProseReview ? (impacts) => proseReviewMutation.mutate(impacts) : undefined}

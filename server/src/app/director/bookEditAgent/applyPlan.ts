@@ -21,6 +21,7 @@ import { lockNovelForCharacterEdit, readCharacterEditBoundary } from "../../../s
 import { invalidateChangedPageContracts } from "../../../services/novel/volume/pageContract";
 import { normalizeVolumeWorkspaceDocument } from "../../../services/novel/volume/volumeWorkspaceDocument";
 import { getActiveVersionRow, syncVolumeArc } from "../../../services/novel/volume/volumeWorkspacePersistence";
+import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../../../services/novel/writeGuard";
 import { buildWorldBindingSupport, normalizeWorldStructuredData } from "../../../services/world/worldStructure";
 import { DIRECTOR_PLANNED_VOLUME_STATUSES } from "../planning";
 import { readLegacyReplanEditBoundary } from "../recovery/legacyReplan";
@@ -776,10 +777,19 @@ async function applyOperationSet(params: {
   scopeKey: string;
   operationIds: string[];
   mode?: "immediate" | "queue_if_busy";
+  allowMissingDependencies?: boolean;
   queuedBatchId?: string;
   allowActiveRunStepBoundary?: boolean;
 }): Promise<ApplyBookEditPlanResult> {
-  const { novelId, turnId, scopeKey, operationIds, mode = "immediate", queuedBatchId } = params;
+  const {
+    novelId,
+    turnId,
+    scopeKey,
+    operationIds,
+    mode = "immediate",
+    allowMissingDependencies = false,
+    queuedBatchId,
+  } = params;
   const saved = await withSqliteRetry(() => prisma.$transaction(async tx => {
     await lockNovelForCharacterEdit(tx, novelId);
     const turn = await tx.agentConversationTurn.findFirst({
@@ -804,6 +814,19 @@ async function applyOperationSet(params: {
         skippedOps.push(operation);
       } else {
         selected.push(operation);
+      }
+    }
+
+    if (selected.length > 0 && !allowMissingDependencies && !queuedBatchId) {
+      const missingWarnings = reevaluateBookEditPlanDependencies(plan, {
+        selectedOperationIds: new Set(selected.map(op => op.id)),
+      }).filter(warning => warning.status === "missing_upstream");
+      if (missingWarnings.length > 0) {
+        throw new AppError(
+          `所选修改项依赖尚未采纳的前置项：${missingWarnings.map(item => item.message).join("；")} 请先补选前置项，或明确确认跳过前置依赖后再提交。`,
+          409,
+          { dependencyWarnings: missingWarnings },
+        );
       }
     }
 
@@ -851,6 +874,33 @@ async function applyOperationSet(params: {
           warnings.push("所选资料修改已加入安全边界队列。");
           materials = [];
         }
+      }
+    }
+
+    const touchesVolumePlanning = materials.some(
+      op => op.targetType === "volume"
+        || op.targetType === "chapter_plan"
+        || op.targetType === "chapter_plan_structure"
+        || op.targetType === "outline_range_replan",
+    );
+    if (touchesVolumePlanning && plan.sourceVolumeVersionId) {
+      const currentActiveVersion = await getActiveVersionRow(novelId, tx);
+      if (!currentActiveVersion || currentActiveVersion.id !== plan.sourceVolumeVersionId) {
+        const versionOutcome = evaluateWriteGuard({
+          targetType: "volume_plan",
+          targetId: novelId,
+          field: "activeVersionId",
+          label: "分卷规划版本",
+          sourceVersion: plan.sourceVolumeVersionId,
+          currentVersion: currentActiveVersion?.id ?? null,
+          conflictMode: "conflict",
+          canRegenerate: true,
+        });
+        throw new AppError(
+          "当前激活的分卷规划版本已切换，该改书方案基于旧版本生成，请重新预览后再应用。",
+          409,
+          { writeGuardSummary: summarizeWriteGuardOutcomes("book_edit", [versionOutcome]) },
+        );
       }
     }
 
@@ -951,6 +1001,7 @@ export async function executeBookEditOperations(params: {
   scopeKey: string;
   operationIds: string[];
   mode?: "immediate" | "queue_if_busy";
+  allowMissingDependencies?: boolean;
 }): Promise<ApplyBookEditPlanResult> {
   return applyOperationSet(params);
 }

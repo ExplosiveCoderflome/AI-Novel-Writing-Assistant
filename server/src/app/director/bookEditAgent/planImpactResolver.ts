@@ -50,12 +50,10 @@ function defaultScopeClassForOperation(op: BookEditOperation): BookEditScopeClas
     case "book_contract":
     case "world":
       return "book_boundary";
-    case "chapter_plan":
-    case "chapter_plan_structure":
-    case "outline_range_replan":
-      return "opening_local";
     default:
-      return "author_explicit";
+      // Conservative default: when the model omits scopeClass, treat as AI provisional suggestion
+      // rather than falsely claiming author-explicit intent or opening-local scope.
+      return "ai_provisional";
   }
 }
 
@@ -163,7 +161,7 @@ export function buildAuthoritativePreservedSummary(params: {
 
   for (const raw of rawPreservedSummary ?? []) {
     const scope = cleanText(raw.scope, 120);
-    const items = cleanList(raw.items, 8, 240);
+    const items = cleanList(raw.items, 8, 360);
     if (!scope || !items) continue;
     seenScopes.add(scope.toLowerCase());
     const basis = cleanText(raw.basis, 300);
@@ -195,7 +193,7 @@ export function buildAuthoritativePreservedSummary(params: {
       result.push({
         scope: fixedScope,
         items: [
-          crossStageContext?.macroRoadmap?.bookBounds
+          cleanText(crossStageContext?.macroRoadmap?.bookBounds, 360)
             || (isEn ? "Keep the story anchored to its author-locked single stage without unrequested map expansion." : "保持作者锁定的单舞台空间，不擅自扩展额外大地图。"),
         ],
         basis: isEn ? "Author-locked stage scope mode: fixed_stage" : "依据本书已确认的固定单舞台模式",
@@ -213,14 +211,16 @@ export function buildAuthoritativePreservedSummary(params: {
     && result.length < 8
     && !Array.from(seenScopes).some((s) => s.includes("结局") || s.includes("终局") || s.includes("ending"))
   ) {
-    result.push({
-      scope: isEn ? "Book-wide mechanics & ending" : "全书机制与结局方向",
-      items: [
-        crossStageContext.macroEndingFlavor,
-        ...(crossStageContext.macroMechanicsSummary ? [cleanText(crossStageContext.macroMechanicsSummary, 200)!] : []),
-      ],
-      basis: isEn ? "Unmodified in this revision plan" : "本次修改未触动终局方向与核心机制",
-    });
+    const endingItem = cleanText(crossStageContext.macroEndingFlavor, 360);
+    const mechanicsItem = cleanText(crossStageContext.macroMechanicsSummary, 360);
+    const items = [endingItem, mechanicsItem].filter((item): item is string => Boolean(item));
+    if (items.length > 0) {
+      result.push({
+        scope: isEn ? "Book-wide mechanics & ending" : "全书机制与结局方向",
+        items,
+        basis: isEn ? "Unmodified in this revision plan" : "本次修改未触动终局方向与核心机制",
+      });
+    }
   }
 
   return result.slice(0, 8);
