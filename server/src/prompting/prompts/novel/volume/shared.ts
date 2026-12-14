@@ -8,6 +8,10 @@ import type {
 import { parseChapterScenePlan } from "@ai-novel/shared/types/chapterLengthControl";
 import { formatCreativeCarryoverForVolumePlanning } from "@ai-novel/shared/types/creativeCarryoverContract";
 import type { StoryMacroPlan } from "@ai-novel/shared/types/storyMacro";
+import {
+  formatBookMechanicsSummary,
+  formatBookRoadmapSummary,
+} from "../../../../services/novel/storyMacro/storyMacroPlanSchema";
 import type {
   ChapterDetailMode,
   VolumeGenerationNovel,
@@ -273,6 +277,8 @@ export function buildStoryMacroContext(storyMacroPlan: StoryMacroPlan | null): s
     storyMacroPlan.decomposition?.growth_path ? `growth path: ${storyMacroPlan.decomposition.growth_path}` : "",
     storyMacroPlan.decomposition?.ending_flavor ? `ending flavor: ${storyMacroPlan.decomposition.ending_flavor}` : "",
     storyMacroPlan.constraints.length > 0 ? `constraints: ${storyMacroPlan.constraints.join(" | ")}` : "",
+    formatBookMechanicsSummary(storyMacroPlan.constraintEngine?.mechanics),
+    formatBookRoadmapSummary(storyMacroPlan.constraintEngine?.roadmap),
   ].filter(Boolean).join("\n");
 }
 

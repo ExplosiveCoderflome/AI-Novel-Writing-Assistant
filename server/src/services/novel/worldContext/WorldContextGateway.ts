@@ -7,6 +7,7 @@ import type {
   StoryWorldSliceLocation,
 } from "@ai-novel/shared/types/storyWorldSlice";
 import { NovelWorldSliceService } from "../storyWorldSlice/NovelWorldSliceService";
+import { formatSliceScopeLabel } from "../storyWorldSlice/storyWorldSlicePersistence";
 import { NovelWorldInstanceService } from "./NovelWorldInstanceService";
 
 export type WorldContextPurpose = "outline" | "character" | "chapter" | "bible" | "optimize";
@@ -139,13 +140,15 @@ export function buildWorldContextBlockFromSlice(input: {
     storyUse: location.storyUse,
   }));
 
+  const scopeBoundaryLabel = formatSliceScopeLabel(slice.metadata.sliceScope, "boundary");
+
   const worldRulesText = [
     slice.coreWorldFrame ? `世界底色：${slice.coreWorldFrame}` : "",
     hardRules.length > 0 ? `硬规则：\n${compactList(hardRules)}` : "",
     slice.forbiddenCombinations.length > 0
       ? `禁止搭配：\n${compactList(slice.forbiddenCombinations)}`
       : "",
-    slice.storyScopeBoundary ? `本书边界：${slice.storyScopeBoundary}` : "",
+    slice.storyScopeBoundary ? `${scopeBoundaryLabel}：${slice.storyScopeBoundary}` : "",
   ].filter(Boolean).join("\n\n");
 
   const worldStageText = [

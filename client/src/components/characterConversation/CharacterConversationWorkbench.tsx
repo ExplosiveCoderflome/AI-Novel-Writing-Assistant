@@ -7,6 +7,7 @@ import type {
   CharacterSubjectProjection,
   CharacterSubjectRef,
 } from "@ai-novel/shared/types/characterConversation";
+import type { CharacterDialogueInfluence } from "@ai-novel/shared/types/characterDialogue";
 import {
   activateCharacterConversationInfluence,
   createCharacterConversationSession,
@@ -14,6 +15,8 @@ import {
   getActiveCharacterConversationSession,
   getCharacterConversationContext,
   sendCharacterConversationTurn,
+  withdrawCharacterConversationInfluence,
+  type CharacterConversationSessionView,
 } from "@/api/characterConversation";
 import FullscreenView from "@/components/common/FullscreenView";
 import { Button } from "@/components/ui/button";
@@ -53,7 +56,8 @@ export default function CharacterConversationWorkbench(props: CharacterConversat
     queryFn: () => getActiveCharacterConversationSession(request),
   });
   const projection = contextQuery.data?.data?.projection;
-  const session = sessionQuery.data?.data ?? contextQuery.data?.data?.activeSession ?? null;
+  const session: CharacterConversationSessionView | null =
+    sessionQuery.data?.data ?? (contextQuery.data?.data?.activeSession as CharacterConversationSessionView | null) ?? null;
   const policy = projection?.interactionPolicy ?? policyForSubject(props.subject.kind);
   const useCompactReadOnlyLayout = policy === "read_only" && !isFullscreen;
   const invalidateConversation = async () => {
@@ -74,14 +78,26 @@ export default function CharacterConversationWorkbench(props: CharacterConversat
     },
   });
   const activateMutation = useMutation({
-    mutationFn: (sessionId: string) => activateCharacterConversationInfluence(sessionId, request),
+    mutationFn: ({ sessionId, influence }: { sessionId: string; influence: CharacterDialogueInfluence }) =>
+      activateCharacterConversationInfluence(sessionId, request, {
+        influenceId: influence.id,
+        expectedUpdatedAt: influence.updatedAt,
+      }),
     onSuccess: invalidateConversation,
   });
   const dismissMutation = useMutation({
-    mutationFn: (sessionId: string) => dismissCharacterConversationInfluence(sessionId, request),
+    mutationFn: ({ sessionId, influence }: { sessionId: string; influence: CharacterDialogueInfluence }) =>
+      dismissCharacterConversationInfluence(sessionId, request, {
+        influenceId: influence.id,
+        expectedUpdatedAt: influence.updatedAt,
+      }),
     onSuccess: invalidateConversation,
   });
-  const error = contextQuery.error ?? sessionQuery.error ?? createMutation.error ?? sendMutation.error ?? activateMutation.error ?? dismissMutation.error;
+  const withdrawMutation = useMutation({
+    mutationFn: (influenceId: string) => withdrawCharacterConversationInfluence(influenceId, request),
+    onSuccess: invalidateConversation,
+  });
+  const error = contextQuery.error ?? sessionQuery.error ?? createMutation.error ?? sendMutation.error ?? activateMutation.error ?? dismissMutation.error ?? withdrawMutation.error;
   const displayName = projection?.name || props.characterName;
   const sidePanel = props.sidePanel ?? <ConversationContextPanel projection={projection} />;
   const handleFullscreenChange = (next: boolean) => {
@@ -127,12 +143,14 @@ export default function CharacterConversationWorkbench(props: CharacterConversat
           isSending={sendMutation.isPending}
           isActivating={activateMutation.isPending}
           isDismissing={dismissMutation.isPending}
+          isWithdrawing={withdrawMutation.isPending}
           message={message}
           onMessageChange={setMessage}
           onCreate={() => createMutation.mutate()}
           onSend={(sessionId) => sendMutation.mutate({ sessionId, content: message.trim() })}
-          onActivate={(sessionId) => activateMutation.mutate(sessionId)}
-          onDismiss={(sessionId) => dismissMutation.mutate(sessionId)}
+          onActivate={(sessionId, influence) => activateMutation.mutate({ sessionId, influence })}
+          onDismiss={(sessionId, influence) => dismissMutation.mutate({ sessionId, influence })}
+          onWithdraw={(influenceId) => withdrawMutation.mutate(influenceId)}
           error={error}
         />
       </div>

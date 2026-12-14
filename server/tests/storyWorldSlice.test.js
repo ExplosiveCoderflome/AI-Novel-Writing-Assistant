@@ -160,3 +160,135 @@ test("buildStoryWorldSliceView exposes available options from structure", () => 
   assert.equal(view.availableLocations[0].id, "location-office");
   assert.equal(view.isStale, true);
 });
+
+test("opening-scoped world slice marks boundary as stage-local and preserves canonical digest + UTC timestamp", () => {
+  const {
+    buildCanonicalStoryInputDigest,
+  } = require("../dist/services/novel/storyWorldSlice/storyWorldSlicePersistence.js");
+  const { formatStoryWorldSlicePromptBlock } = require("../dist/services/novel/storyWorldSlice/storyWorldSliceFormatting.js");
+  const { buildWorldContextBlockFromSlice } = require("../dist/services/novel/worldContext/WorldContextGateway.js");
+  const { parseWorldTimestamp } = require("../dist/services/novel/worldContext/novelWorldProjection.js");
+  const { storyWorldSlicePrompt } = require("../dist/prompting/prompts/storyWorldSlice/storyWorldSlice.prompts.js");
+
+  const structure = buildStructuredWorld();
+  const bindingSupport = buildWorldBindingSupport(structure);
+  const digestA = buildCanonicalStoryInputDigest("  青云宗是主角起步的第一站  ");
+  const digestB = buildCanonicalStoryInputDigest("青云宗是主角起步的第一站");
+  assert.equal(digestA, digestB);
+
+  const parsedUtc = parseWorldTimestamp("2026-12-13 14:57:22");
+  assert.equal(parsedUtc.toISOString(), "2026-12-13T14:57:22.000Z");
+
+  const slice = normalizeStoryWorldSlice({
+    raw: {
+      coreWorldFrame: "宗门外门是开篇起点，山门外仍有更广阔势力格局。",
+      appliedRules: [],
+      activeForces: [],
+      activeLocations: [],
+      activeElements: [],
+      conflictCandidates: [],
+      pressureSources: [],
+      mysterySources: [],
+      suggestedStoryAxes: [],
+      recommendedEntryPoints: [],
+      forbiddenCombinations: [],
+      storyScopeBoundary: "开篇先聚焦宗门灵田冲突，远期外部势力随后续阶段展开。",
+    },
+    storyId: "novel-1",
+    worldId: "novel_world_novel-1",
+    sourceWorldId: "world-lib-1",
+    sourceWorldUpdatedAt: "2026-12-13T14:57:22.000Z",
+    storyInputDigest: digestA,
+    builtFromStructuredData: true,
+    builderMode: "story_macro",
+    sliceScope: "opening",
+    structure,
+    bindingSupport,
+    overrides: {},
+  });
+
+  assert.equal(slice.metadata.sliceScope, "opening");
+  assert.equal(slice.metadata.sourceWorldId, "world-lib-1");
+  const formatted = formatStoryWorldSlicePromptBlock(slice);
+  assert.match(formatted, /当前开篇阶段范围（非全书上限）/);
+  const block = buildWorldContextBlockFromSlice({ slice, purpose: "character" });
+  assert.match(block.worldRulesText, /当前开篇阶段范围（非全书上限）/);
+
+  const messages = storyWorldSlicePrompt.render({
+    novel: { id: "novel-1", title: "杂役不想飞升" },
+    structure,
+    bindingSupport,
+    storyInput: "主角从宗门杂役起步",
+    overrides: {},
+    builderMode: "runtime",
+    sliceScope: "opening",
+  });
+  const sysText = String(messages[0].content);
+  assert.match(sysText, /严禁因为某外部地点、更高势力或能力体系暂未在开篇出场/);
+  assert.match(sysText, /同一间旅馆/);
+});
+
+test("legacy world slice without metadata.sliceScope infers opening scope from generationPolicyJson and shares unified scope labels", () => {
+  const {
+    formatSliceScopeLabel,
+    inferSliceScopeFromGenerationPolicy,
+    resolveEffectiveSliceScope,
+  } = require("../dist/services/novel/storyWorldSlice/storyWorldSlicePersistence.js");
+  const { formatStoryWorldSlicePromptBlock } = require("../dist/services/novel/storyWorldSlice/storyWorldSliceFormatting.js");
+
+  assert.equal(formatSliceScopeLabel("opening", "boundary"), "当前开篇阶段范围（非全书上限）");
+  assert.equal(formatSliceScopeLabel("stage", "boundary"), "当前阶段范围（非全书上限）");
+  assert.equal(formatSliceScopeLabel("book", "boundary"), "本书边界");
+  assert.equal(formatSliceScopeLabel("opening", "prompt"), "开篇阶段切片（仅约束开篇聚焦，不是全书上限）");
+  assert.equal(inferSliceScopeFromGenerationPolicy(JSON.stringify({ generationScope: "opening_slice" })), "opening");
+  assert.equal(inferSliceScopeFromGenerationPolicy(JSON.stringify({ generationScope: "book_world" })), "book");
+
+  const structure = buildStructuredWorld();
+  const bindingSupport = buildWorldBindingSupport(structure);
+  const legacySlice = normalizeStoryWorldSlice({
+    raw: {
+      coreWorldFrame: "宗门外门灵田是开篇舞台。",
+      appliedRules: [],
+      activeForces: [],
+      activeLocations: [],
+      activeElements: [],
+      conflictCandidates: [],
+      pressureSources: [],
+      mysterySources: [],
+      suggestedStoryAxes: [],
+      recommendedEntryPoints: [],
+      forbiddenCombinations: [],
+      storyScopeBoundary: "开篇先聚焦宗门外门灵田，后续可走出山门。",
+    },
+    storyId: "novel-legacy",
+    worldId: "novel_world_novel-legacy",
+    sourceWorldUpdatedAt: "2026-12-13T14:57:22.000Z",
+    storyInputDigest: "legacy-digest",
+    builtFromStructuredData: true,
+    builderMode: "story_macro",
+    structure,
+    bindingSupport,
+    overrides: {},
+  });
+  assert.equal(legacySlice.metadata.sliceScope, undefined);
+  assert.equal(
+    resolveEffectiveSliceScope(legacySlice, JSON.stringify({ generationScope: "opening_slice" })),
+    "opening",
+  );
+  const formatted = formatStoryWorldSlicePromptBlock(legacySlice, {
+    generationPolicyJson: JSON.stringify({ generationScope: "opening_slice" }),
+  });
+  assert.match(formatted, /当前开篇阶段范围（非全书上限）：开篇先聚焦宗门外门灵田/);
+
+  const { summarizeWorldRules } = require("../dist/prompting/prompts/novel/chapterLayeredContextShared.js");
+  const openingRules = summarizeWorldRules({
+    storyWorldSlice: {
+      ...legacySlice,
+      metadata: { ...legacySlice.metadata, sliceScope: "opening" },
+    },
+  });
+  assert.ok(
+    openingRules.some((line) => line.includes("当前开篇阶段范围（非全书上限）：开篇先聚焦宗门外门灵田")),
+    `Expected chapter world rules summary to include opening scope label, got: ${JSON.stringify(openingRules)}`,
+  );
+});

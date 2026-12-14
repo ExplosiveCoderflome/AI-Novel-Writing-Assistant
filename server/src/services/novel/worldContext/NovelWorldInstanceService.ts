@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import type { StoryWorldSlice } from "@ai-novel/shared/types/storyWorldSlice";
+import type { StoryWorldSlice, StoryWorldSliceScope } from "@ai-novel/shared/types/storyWorldSlice";
 import type { WorldBindingSupport, WorldStructuredData } from "@ai-novel/shared/types/world";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type {
@@ -20,51 +19,61 @@ import {
 } from "../../world/worldStructure";
 import { normalizeLayerStates } from "../../world/worldServiceShared";
 import { serializeNovelWorldAssetRows, type WorldAssetRow } from "./novelWorldAssets";
-import { buildNovelWorldHandbook, parseCommercialTags } from "./novelWorldProjection";
+import { buildNovelWorldHandbook, formatWorldTimestampIso, parseCommercialTags } from "./novelWorldProjection";
 import { parseSyncPendingChanges } from "./novelWorldSyncPending";
 import { listNovelWorldSyncRecords } from "./novelWorldSyncRecords";
 import { NovelWorldSyncService } from "./NovelWorldSyncService";
-import { normalizeStoryWorldSlice } from "../storyWorldSlice/storyWorldSlicePersistence";
+import {
+  buildCanonicalStoryInputDigest,
+  normalizeStoryWorldSlice,
+} from "../storyWorldSlice/storyWorldSlicePersistence";
 import { runNovelThemeWorldGeneration } from "./novelThemeWorldGeneration";
 
 function buildGeneratedOpeningWorldSlice(input: {
   novelId: string;
   worldId: string;
+  sourceWorldId?: string | null;
   worldUpdatedAt: string;
   storyInput: string;
+  sliceScope?: StoryWorldSliceScope;
   structure: WorldStructuredData;
   bindingSupport: WorldBindingSupport;
 }): StoryWorldSlice {
-  const storyInputDigest = createHash("sha256").update(input.storyInput).digest("hex");
+  const storyInputDigest = buildCanonicalStoryInputDigest(input.storyInput);
+  const sliceScope = input.sliceScope ?? "opening";
   return normalizeStoryWorldSlice({
     raw: {
       coreWorldFrame: input.structure.profile.summary || input.structure.profile.identity,
       appliedRules: input.structure.rules.axioms.slice(0, 4).map((item) => ({
         id: item.id,
-        whyItMatters: "这是开篇人物行动必须遵守的世界规则。",
+        whyItMatters: "这是当前阶段人物行动需要遵守的世界规则。",
       })),
       activeForces: input.structure.forces.slice(0, 4).map((item) => ({
         id: item.id,
-        roleInStory: "这是开篇会直接施加行动压力的势力。",
+        roleInStory: "这是当前阶段会直接施加行动压力的势力。",
         pressure: item.pressure,
       })),
       activeLocations: input.structure.locations.slice(0, 4).map((item, index) => ({
         id: item.id,
-        storyUse: index === 0 ? "开篇主要故事舞台。" : "开篇可进入或产生冲突的地点。",
+        storyUse: index === 0 ? "当前阶段主要故事舞台。" : "当前阶段可进入或产生冲突的地点。",
         risk: item.risk,
       })),
       conflictCandidates: input.bindingSupport.compatibleConflicts.slice(0, 4),
       pressureSources: input.bindingSupport.highPressureForces.slice(0, 4),
       recommendedEntryPoints: input.bindingSupport.recommendedEntryPoints.slice(0, 4),
       forbiddenCombinations: input.bindingSupport.forbiddenCombinations,
-      storyScopeBoundary: "开篇只使用当前切片中的规则、势力和地点；远期世界细节按正文需要再补齐。",
+      storyScopeBoundary: sliceScope === "opening"
+        ? "当前为开篇阶段切片：先聚焦眼前核心舞台、势力与规则，不把暂未展开的外部势力、远期舞台或更高格局当作全书禁令；远期世界细节按后续阶段需要再补齐。"
+        : "按全书世界框架约束当前冲突与规则，远期细节按阶段演进逐步展开。",
     },
     storyId: input.novelId,
     worldId: input.worldId,
+    sourceWorldId: input.sourceWorldId ?? null,
     sourceWorldUpdatedAt: input.worldUpdatedAt,
     storyInputDigest,
     builtFromStructuredData: true,
     builderMode: "story_macro",
+    sliceScope,
     structure: input.structure,
     bindingSupport: input.bindingSupport,
     overrides: {},
@@ -166,15 +175,15 @@ export class NovelWorldInstanceService {
         syncEnabled: row.syncEnabled,
         syncDirection: row.syncDirection,
         syncBaseVersion: row.syncBaseVersion,
-        lastSyncedAt: row.lastSyncedAt ? new Date(row.lastSyncedAt).toISOString() : null,
+        lastSyncedAt: formatWorldTimestampIso(row.lastSyncedAt),
         syncPendingChangeCount: syncPending.differenceCount,
         syncPendingSections: syncPending.sections,
         syncPendingSummary: syncPending.summary,
         hasStructuredData: Boolean(row.structuredDataJson?.trim()),
         hasStorySlice: Boolean(row.storySliceJson?.trim()),
-        storySliceBuiltAt: row.storySliceBuiltAt ? new Date(row.storySliceBuiltAt).toISOString() : null,
-        createdAt: new Date(row.createdAt).toISOString(),
-        updatedAt: new Date(row.updatedAt).toISOString(),
+        storySliceBuiltAt: formatWorldTimestampIso(row.storySliceBuiltAt),
+        createdAt: formatWorldTimestampIso(row.createdAt) ?? new Date(row.createdAt).toISOString(),
+        updatedAt: formatWorldTimestampIso(row.updatedAt) ?? new Date(row.updatedAt).toISOString(),
       },
       handbook: buildNovelWorldHandbook(row),
       assets,
@@ -377,6 +386,7 @@ export class NovelWorldInstanceService {
     const novelWorldId = `novel_world_${input.novelId}`;
     const syncEnabled = input.syncEnabled ?? false;
     const syncDirection = input.syncDirection ?? "none";
+    const now = new Date();
 
     await prisma.$transaction(async (tx) => {
       await tx.novel.update({
@@ -424,8 +434,8 @@ export class NovelWorldInstanceService {
           ${syncEnabled},
           ${syncDirection},
           ${world.version},
-          CURRENT_TIMESTAMP,
-          CURRENT_TIMESTAMP
+          ${now},
+          ${now}
         )
         ON CONFLICT ("novelId") DO UPDATE SET
           "sourceWorldId" = EXCLUDED."sourceWorldId",
@@ -441,7 +451,7 @@ export class NovelWorldInstanceService {
           "syncEnabled" = EXCLUDED."syncEnabled",
           "syncDirection" = EXCLUDED."syncDirection",
           "syncBaseVersion" = EXCLUDED."syncBaseVersion",
-          "updatedAt" = CURRENT_TIMESTAMP
+          "updatedAt" = ${now}
       `;
     });
 
@@ -475,6 +485,7 @@ export class NovelWorldInstanceService {
         genre: { select: { name: true } },
         primaryStoryMode: { select: { name: true } },
         secondaryStoryMode: { select: { name: true } },
+        storyMacroPlan: { select: { storyInput: true } },
       },
     });
     if (!novel) {
@@ -590,16 +601,16 @@ export class NovelWorldInstanceService {
       });
       const sourceWorldId = world.id;
       const savedToLibraryAt = new Date();
-      const openingStoryInput = [
-        novel.description ?? "",
-        input.storyMacroContext ?? "",
-        input.bookContractContext ?? "",
-      ].filter(Boolean).join("\n");
+      const canonicalStoryInput = novel.storyMacroPlan?.storyInput?.trim()
+        || novel.description?.trim()
+        || "";
       const openingSlice = buildGeneratedOpeningWorldSlice({
         novelId: input.novelId,
-        worldId: sourceWorldId,
-        worldUpdatedAt: world.updatedAt.toISOString(),
-        storyInput: openingStoryInput,
+        worldId: novelWorldId,
+        sourceWorldId,
+        worldUpdatedAt: savedToLibraryAt.toISOString(),
+        storyInput: canonicalStoryInput,
+        sliceScope: input.openingOnly ? "opening" : "book",
         structure: structuredData,
         bindingSupport,
       });
@@ -664,8 +675,8 @@ export class NovelWorldInstanceService {
           ${generationPolicyJson},
           ${generatedFromThemeJson},
           ${savedToLibraryAt},
-          CURRENT_TIMESTAMP,
-          CURRENT_TIMESTAMP
+          ${savedToLibraryAt},
+          ${savedToLibraryAt}
         )
         ON CONFLICT ("novelId") DO UPDATE SET
           "sourceWorldId" = EXCLUDED."sourceWorldId",
@@ -684,7 +695,7 @@ export class NovelWorldInstanceService {
           "generationPolicyJson" = EXCLUDED."generationPolicyJson",
           "generatedFromThemeJson" = EXCLUDED."generatedFromThemeJson",
           "savedToLibraryAt" = EXCLUDED."savedToLibraryAt",
-          "updatedAt" = CURRENT_TIMESTAMP
+          "updatedAt" = ${savedToLibraryAt}
       `;
     });
 

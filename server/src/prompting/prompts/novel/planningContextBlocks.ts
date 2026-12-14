@@ -5,6 +5,10 @@ import type {
 } from "@ai-novel/shared/types/novelDirector";
 import type { StoryMacroPlan } from "@ai-novel/shared/types/storyMacro";
 import { createContextBlock } from "../../core/contextBudget";
+import {
+  formatBookMechanicsSummary,
+  formatBookRoadmapSummary,
+} from "../../../services/novel/storyMacro/storyMacroPlanSchema";
 import type { PromptContextBlock } from "../../core/promptTypes";
 import { buildDirectorCompletionProfile } from "@ai-novel/shared/types/directorCompletion";
 
@@ -131,6 +135,8 @@ function formatStoryMacroSummary(plan: StoryMacroPlan | null | undefined): strin
     plan.decomposition?.growth_path ? `growth path: ${plan.decomposition.growth_path}` : "",
     plan.decomposition?.ending_flavor ? `ending flavor: ${plan.decomposition.ending_flavor}` : "",
     plan.constraints.length > 0 ? `constraints: ${plan.constraints.join(" | ")}` : "",
+    formatBookMechanicsSummary(plan.constraintEngine?.mechanics),
+    formatBookRoadmapSummary(plan.constraintEngine?.roadmap),
   ].filter(Boolean).join("\n");
 }
 

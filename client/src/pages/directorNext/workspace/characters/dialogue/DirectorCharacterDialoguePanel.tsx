@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, MessageCircle, RotateCcw, Send, Sparkles, Undo2 } from "lucide-react";
 import type {
   CharacterDialogueInfluence,
+  CharacterDialogueInfluenceAssessmentStatus,
   CharacterDialogueInfluenceScopeCheck,
   CharacterDialogueInfluenceStatus,
 } from "@ai-novel/shared/types/characterDialogue";
@@ -48,9 +49,11 @@ export function DirectorCharacterDialoguePanel({
   useUiTranslation("directorNext");
   const queryClient = useQueryClient();
   const [message, setMessage] = useState("");
+  const [focusedDraftId, setFocusedDraftId] = useState<string | null>(null);
+  const [lastTurnEvalStatus, setLastTurnEvalStatus] = useState<CharacterDialogueInfluenceAssessmentStatus | null>(null);
   const [windowStart, setWindowStart] = useState<number | null>(null);
   const [windowEnd, setWindowEnd] = useState<number | null>(null);
-  const [confirmSupersede, setConfirmSupersede] = useState(false);
+  const [confirmedConflictIds, setConfirmedConflictIds] = useState<string[]>([]);
   const feedEndRef = useRef<HTMLDivElement>(null);
 
   const request = useMemo(
@@ -89,27 +92,45 @@ export function DirectorCharacterDialoguePanel({
   const projection = contextQuery.data?.data?.projection;
   const session: CharacterConversationSessionView | null =
     sessionQuery.data?.data ?? (contextQuery.data?.data?.activeSession as CharacterConversationSessionView | null) ?? null;
-  const latestInfluence = session?.latestInfluence ?? null;
-  const isDraftInfluence = latestInfluence?.status === "draft";
+  const pendingInfluences = useMemo(() => {
+    if (session?.pendingInfluences) {
+      return session.pendingInfluences.filter((item) => item.status === "draft");
+    }
+    return session?.latestInfluence?.status === "draft" ? [session.latestInfluence] : [];
+  }, [session?.pendingInfluences, session?.latestInfluence]);
+  const activeDraft = useMemo(
+    () => (focusedDraftId ? pendingInfluences.find((item) => item.id === focusedDraftId) ?? null : null),
+    [focusedDraftId, pendingInfluences],
+  );
+  const otherPendingInfluences = useMemo(
+    () => pendingInfluences.filter((item) => item.id !== activeDraft?.id),
+    [pendingInfluences, activeDraft?.id],
+  );
+  const isDraftInfluence = Boolean(activeDraft);
 
   useEffect(() => {
-    if (latestInfluence) {
-      setWindowStart(latestInfluence.targetStartChapterOrder);
-      setWindowEnd(latestInfluence.targetEndChapterOrder);
-      setConfirmSupersede(false);
+    setFocusedDraftId(null);
+    setLastTurnEvalStatus(null);
+  }, [session?.id, characterId]);
+
+  useEffect(() => {
+    if (activeDraft) {
+      setWindowStart(activeDraft.targetStartChapterOrder);
+      setWindowEnd(activeDraft.targetEndChapterOrder);
+      setConfirmedConflictIds([]);
     } else {
       setWindowStart(null);
       setWindowEnd(null);
-      setConfirmSupersede(false);
+      setConfirmedConflictIds([]);
     }
-  }, [latestInfluence?.id, latestInfluence?.targetStartChapterOrder, latestInfluence?.targetEndChapterOrder]);
+  }, [activeDraft?.id, activeDraft?.targetStartChapterOrder, activeDraft?.targetEndChapterOrder]);
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [session?.turns.length]);
 
-  const effectiveStart = windowStart ?? latestInfluence?.targetStartChapterOrder ?? 1;
-  const effectiveEnd = Math.max(effectiveStart, windowEnd ?? latestInfluence?.targetEndChapterOrder ?? effectiveStart + 2);
+  const effectiveStart = windowStart ?? activeDraft?.targetStartChapterOrder ?? 1;
+  const effectiveEnd = Math.max(effectiveStart, windowEnd ?? activeDraft?.targetEndChapterOrder ?? effectiveStart + 2);
   const validRange = Number.isInteger(effectiveStart)
     && Number.isInteger(effectiveEnd)
     && effectiveStart >= 1
@@ -117,17 +138,34 @@ export function DirectorCharacterDialoguePanel({
     && effectiveEnd - effectiveStart <= 10;
 
   const scopeCheckQuery = useQuery({
-    queryKey: [...baseKey, "scope-check", session?.id ?? "", latestInfluence?.id ?? "", effectiveStart, effectiveEnd],
+    queryKey: [...baseKey, "scope-check", session?.id ?? "", activeDraft?.id ?? "", effectiveStart, effectiveEnd],
     queryFn: () =>
       checkCharacterConversationInfluenceScope(session!.id, request, {
+        influenceId: activeDraft?.id,
         targetStartChapterOrder: effectiveStart,
         targetEndChapterOrder: effectiveEnd,
       }),
-    enabled: Boolean(session?.id && isDraftInfluence && validRange),
+    enabled: Boolean(session?.id && activeDraft && validRange),
     retry: false,
   });
 
   const scopeCheck: CharacterDialogueInfluenceScopeCheck | null = scopeCheckQuery.data?.data ?? null;
+  const currentConflictIds = useMemo(
+    () => (scopeCheck?.conflictingInfluences ?? []).map((item) => item.id).sort(),
+    [scopeCheck?.conflictingInfluences],
+  );
+  const currentConflictSignature = currentConflictIds.join(",");
+  const confirmedConflictSignature = useMemo(
+    () => [...confirmedConflictIds].sort().join(","),
+    [confirmedConflictIds],
+  );
+  const confirmSupersede = currentConflictIds.length > 0 && confirmedConflictSignature === currentConflictSignature;
+
+  useEffect(() => {
+    if (confirmedConflictIds.length > 0 && confirmedConflictSignature !== currentConflictSignature) {
+      setConfirmedConflictIds([]);
+    }
+  }, [confirmedConflictIds.length, confirmedConflictSignature, currentConflictSignature]);
 
   const invalidateAll = async () => {
     await Promise.all([
@@ -138,31 +176,53 @@ export function DirectorCharacterDialoguePanel({
 
   const createMutation = useMutation({
     mutationFn: () => createCharacterConversationSession(request),
-    onSuccess: invalidateAll,
+    onSuccess: async () => {
+      setFocusedDraftId(null);
+      setLastTurnEvalStatus(null);
+      await invalidateAll();
+    },
   });
 
   const sendMutation = useMutation({
     mutationFn: ({ sessionId, content }: { sessionId: string; content: string }) =>
       sendCharacterConversationTurn(sessionId, request, { message: content }),
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       setMessage("");
+      const createdId = result.data?.createdInfluenceId ?? result.data?.influence?.id ?? null;
+      const evalStatus = result.data?.influenceAssessmentStatus ?? (createdId ? "suggested" : "none");
+      setLastTurnEvalStatus(evalStatus);
+      setFocusedDraftId(createdId);
       await invalidateAll();
     },
   });
 
   const activateMutation = useMutation({
-    mutationFn: (sessionId: string) =>
+    mutationFn: ({ sessionId, draft }: { sessionId: string; draft: CharacterDialogueInfluence }) =>
       activateCharacterConversationInfluence(sessionId, request, {
+        influenceId: draft.id,
+        expectedUpdatedAt: draft.updatedAt,
         targetStartChapterOrder: effectiveStart,
         targetEndChapterOrder: effectiveEnd,
         confirmSupersede,
+        confirmedConflictIds: confirmSupersede ? confirmedConflictIds : [],
       }),
-    onSuccess: invalidateAll,
+    onSuccess: async () => {
+      setFocusedDraftId(null);
+      setConfirmedConflictIds([]);
+      await invalidateAll();
+    },
   });
 
   const dismissMutation = useMutation({
-    mutationFn: (sessionId: string) => dismissCharacterConversationInfluence(sessionId, request),
-    onSuccess: invalidateAll,
+    mutationFn: ({ sessionId, draft }: { sessionId: string; draft: CharacterDialogueInfluence }) =>
+      dismissCharacterConversationInfluence(sessionId, request, {
+        influenceId: draft.id,
+        expectedUpdatedAt: draft.updatedAt,
+      }),
+    onSuccess: async () => {
+      setFocusedDraftId(null);
+      await invalidateAll();
+    },
   });
 
   const withdrawMutation = useMutation({
@@ -308,36 +368,47 @@ export function DirectorCharacterDialoguePanel({
               ))
             )}
 
-            {isDraftInfluence && latestInfluence ? (
-              <section className="space-y-3 rounded-xl bg-primary/[0.05] p-4" aria-label={uiI18n.t("dialogueAndChanges.influenceHeading", { ns: "directorNext" })}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="text-sm font-semibold text-foreground">
-                    {uiI18n.t("dialogueAndChanges.influenceHeading", { ns: "directorNext" })}
-                  </h4>
-                  <span className="text-xs font-medium text-primary">{statusLabel(latestInfluence.status)}</span>
+            {lastTurnEvalStatus === "failed" ? (
+              <p className="rounded-lg bg-muted/35 px-3.5 py-2 text-xs leading-5 text-muted-foreground">
+                {uiI18n.t("dialogueAndChanges.influenceEvalFailedNotice", { ns: "directorNext" })}
+              </p>
+            ) : null}
+
+            {isDraftInfluence && activeDraft ? (
+              <section className="space-y-3 rounded-xl bg-muted/45 p-4" aria-label={uiI18n.t("dialogueAndChanges.influenceHeading", { ns: "directorNext" })}>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-medium text-foreground">
+                      {uiI18n.t("dialogueAndChanges.influenceHeading", { ns: "directorNext" })}
+                    </h4>
+                    <span className="text-xs text-muted-foreground">{statusLabel(activeDraft.status)}</span>
+                  </div>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {uiI18n.t("dialogueAndChanges.influenceOptionalHint", { ns: "directorNext" })}
+                  </p>
                 </div>
-                <p className="text-sm leading-6 text-foreground/90">{latestInfluence.summary}</p>
+                <p className="text-sm leading-6 text-foreground/90">{activeDraft.summary}</p>
                 <dl className="space-y-1.5 text-xs leading-5 text-muted-foreground">
                   <div>
                     <dt className="inline font-medium text-foreground/80">
                       {uiI18n.t("dialogueAndChanges.behaviorGuidanceLabel", { ns: "directorNext" })}：
                     </dt>
-                    <dd className="inline">{latestInfluence.behaviorGuidance}</dd>
+                    <dd className="inline">{activeDraft.behaviorGuidance}</dd>
                   </div>
-                  {latestInfluence.emotionalGuidance ? (
+                  {activeDraft.emotionalGuidance ? (
                     <div>
                       <dt className="inline font-medium text-foreground/80">
                         {uiI18n.t("dialogueAndChanges.emotionalGuidanceLabel", { ns: "directorNext" })}：
                       </dt>
-                      <dd className="inline">{latestInfluence.emotionalGuidance}</dd>
+                      <dd className="inline">{activeDraft.emotionalGuidance}</dd>
                     </div>
                   ) : null}
-                  {latestInfluence.relationTension ? (
+                  {activeDraft.relationTension ? (
                     <div>
                       <dt className="inline font-medium text-foreground/80">
                         {uiI18n.t("dialogueAndChanges.relationTensionLabel", { ns: "directorNext" })}：
                       </dt>
-                      <dd className="inline">{latestInfluence.relationTension}</dd>
+                      <dd className="inline">{activeDraft.relationTension}</dd>
                     </div>
                   ) : null}
                 </dl>
@@ -358,7 +429,7 @@ export function DirectorCharacterDialoguePanel({
                         const nextStart = Math.max(1, Number(event.target.value) || 1);
                         setWindowStart(nextStart);
                         if (nextStart > effectiveEnd) setWindowEnd(nextStart);
-                        setConfirmSupersede(false);
+                        setConfirmedConflictIds([]);
                       }}
                       className="h-7 w-16 rounded border border-input bg-background px-2 text-xs tabular-nums"
                     />
@@ -376,7 +447,7 @@ export function DirectorCharacterDialoguePanel({
                       onChange={(event) => {
                         const nextEnd = Math.max(effectiveStart, Number(event.target.value) || effectiveStart);
                         setWindowEnd(nextEnd);
-                        setConfirmSupersede(false);
+                        setConfirmedConflictIds([]);
                       }}
                       className="h-7 w-16 rounded border border-input bg-background px-2 text-xs tabular-nums"
                     />
@@ -424,7 +495,7 @@ export function DirectorCharacterDialoguePanel({
                           onClick={() => {
                             setWindowStart(scopeCheck.suggestedWindow!.start);
                             setWindowEnd(scopeCheck.suggestedWindow!.end);
-                            setConfirmSupersede(false);
+                            setConfirmedConflictIds([]);
                           }}
                         >
                           {uiI18n.t("dialogueAndChanges.adjustWindowToNextAppearance", {
@@ -462,7 +533,7 @@ export function DirectorCharacterDialoguePanel({
                           <input
                             type="checkbox"
                             checked={confirmSupersede}
-                            onChange={(event) => setConfirmSupersede(event.target.checked)}
+                            onChange={(event) => setConfirmedConflictIds(event.target.checked ? currentConflictIds : [])}
                             className="size-3.5 accent-primary"
                           />
                           <span>{uiI18n.t("dialogueAndChanges.confirmSupersedeLabel", { ns: "directorNext" })}</span>
@@ -473,31 +544,32 @@ export function DirectorCharacterDialoguePanel({
                 ) : null}
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <AiButton
-                    size="sm"
-                    disabled={!canActivate}
-                    onClick={() => activateMutation.mutate(session.id)}
-                  >
-                    {activateMutation.isPending
-                      ? uiI18n.t("dialogueAndChanges.applyingInfluenceButton", { ns: "directorNext" })
-                      : uiI18n.t("dialogueAndChanges.applyInfluenceButton", { ns: "directorNext" })}
-                  </AiButton>
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="secondary"
                     disabled={dismissMutation.isPending}
-                    onClick={() => dismissMutation.mutate(session.id)}
+                    onClick={() => dismissMutation.mutate({ sessionId: session.id, draft: activeDraft })}
                   >
                     {dismissMutation.isPending
                       ? uiI18n.t("dialogueAndChanges.dismissingInfluenceButton", { ns: "directorNext" })
                       : uiI18n.t("dialogueAndChanges.keepChatOnlyButton", { ns: "directorNext" })}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!canActivate}
+                    onClick={() => activateMutation.mutate({ sessionId: session.id, draft: activeDraft })}
+                  >
+                    {activateMutation.isPending
+                      ? uiI18n.t("dialogueAndChanges.applyingInfluenceButton", { ns: "directorNext" })
+                      : uiI18n.t("dialogueAndChanges.applyInfluenceButton", { ns: "directorNext" })}
                   </Button>
                   {onHandoffToBookEdit ? (
                     <Button
                       size="sm"
                       variant="ghost"
                       className="text-xs text-muted-foreground"
-                      onClick={() => onHandoffToBookEdit(buildPlotHandoffPrompt(latestInfluence))}
+                      onClick={() => onHandoffToBookEdit(buildPlotHandoffPrompt(activeDraft))}
                     >
                       <Sparkles className="mr-1 size-3" aria-hidden="true" />
                       {uiI18n.t("dialogueAndChanges.handoffBookEditForPlot", { ns: "directorNext" })}
@@ -505,6 +577,52 @@ export function DirectorCharacterDialoguePanel({
                   ) : null}
                 </div>
               </section>
+            ) : null}
+
+            {otherPendingInfluences.length > 0 ? (
+              <details className="rounded-lg bg-muted/30 px-3.5 py-2.5 text-xs">
+                <summary className="cursor-pointer font-medium text-muted-foreground">
+                  {uiI18n.t("dialogueAndChanges.pendingInfluencesSummary", {
+                    ns: "directorNext",
+                    count: otherPendingInfluences.length,
+                  })}
+                </summary>
+                <ul className="mt-2.5 space-y-2.5">
+                  {otherPendingInfluences.map((item) => (
+                    <li key={item.id} className="space-y-1.5 border-t border-border/40 pt-2.5 first:border-t-0 first:pt-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium text-foreground">
+                          {uiI18n.t("dialogueAndChanges.influenceWindowBadge", {
+                            ns: "directorNext",
+                            start: item.targetStartChapterOrder,
+                            end: item.targetEndChapterOrder,
+                          })}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 px-2 text-xs"
+                            onClick={() => setFocusedDraftId(item.id)}
+                          >
+                            {uiI18n.t("dialogueAndChanges.reviewPendingInfluenceButton", { ns: "directorNext" })}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-2 text-xs text-muted-foreground"
+                            disabled={dismissMutation.isPending}
+                            onClick={() => dismissMutation.mutate({ sessionId: session.id, draft: item })}
+                          >
+                            {uiI18n.t("dialogueAndChanges.keepChatOnlyButton", { ns: "directorNext" })}
+                          </Button>
+                        </div>
+                      </div>
+                      <p className="leading-5 text-foreground/85">{item.summary}</p>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             ) : null}
 
             <div ref={feedEndRef} />

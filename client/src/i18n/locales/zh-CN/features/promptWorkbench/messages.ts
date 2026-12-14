@@ -525,6 +525,8 @@ export default {
   "flowExploreCharacterInfluenceOptions": "探索人物影响选项",
   "flowSimulateDialogueBetweenTheNovelSCharacters": "推演本书人物对话",
   "flowTalkWithACharacter": "与角色开展对话",
+  "flowRoleplayNovelCharacterReply": "扮演本书角色回应",
+  "flowEvaluateCharacterDialogueInfluence": "评估角色对话后文影响",
   "flowExtractAStyleProfileFromText": "从文本提取风格档案",
   "flowExtractAWritingStyleFromBookAnalysis": "从拆书结果提取写法",
   "flowDevelopAStyleFromABrief": "从简报定写法",

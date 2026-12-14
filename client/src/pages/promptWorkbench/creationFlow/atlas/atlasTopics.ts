@@ -187,6 +187,8 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.character.influence.options", "探索人物影响选项"],
           ["novel.character.dialogue.turn", "推演本书人物对话"],
           ["character.conversation.turn", "与角色开展对话"],
+          ["character.conversation.reply", "扮演本书角色回应"],
+          ["character.conversation.influence", "评估角色对话后文影响"],
         ] },
       { id: "style-profile", title: "准备本书的写法", description: "从正文、拆书结果或创作简报提取写法，整理出生成时可用的风格约束。", steps: [],
         prompts: [

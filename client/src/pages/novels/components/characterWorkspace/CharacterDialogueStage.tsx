@@ -20,13 +20,15 @@ interface CharacterDialogueStageProps {
   isSending: boolean;
   isActivating: boolean;
   isDismissing: boolean;
+  isWithdrawing?: boolean;
   error: unknown;
   message: string;
   onMessageChange: (value: string) => void;
   onCreate: () => void;
   onSend: (sessionId: string) => void;
-  onActivate: (sessionId: string) => void;
-  onDismiss: (sessionId: string) => void;
+  onActivate: (sessionId: string, influence: CharacterDialogueInfluence) => void;
+  onDismiss: (sessionId: string, influence: CharacterDialogueInfluence) => void;
+  onWithdraw?: (influenceId: string) => void;
 }
 
 const POLICY_DESCRIPTION: Record<CharacterConversationPolicy, string> = {
@@ -80,7 +82,17 @@ export default function CharacterDialogueStage(props: CharacterDialogueStageProp
               </article>
             )) : <div className="flex h-full items-center justify-center text-sm text-muted-foreground"><UiText namespace="novelCharacterWorkspace" messageKey="shareWhatYouWantToDiscussWithCharactername" values={{characterName: (props.characterName)}} /></div>}
           </div>
-          {influence ? <DialogueInfluenceNotice influence={influence} isActivating={props.isActivating} isDismissing={props.isDismissing} onActivate={() => props.onActivate(props.session!.id)} onDismiss={() => props.onDismiss(props.session!.id)} /> : null}
+          {influence ? (
+            <DialogueInfluenceNotice
+              influence={influence}
+              isActivating={props.isActivating}
+              isDismissing={props.isDismissing}
+              isWithdrawing={props.isWithdrawing ?? false}
+              onActivate={() => props.onActivate(props.session!.id, influence)}
+              onDismiss={() => props.onDismiss(props.session!.id, influence)}
+              onWithdraw={props.onWithdraw ? () => props.onWithdraw!(influence.id) : undefined}
+            />
+          ) : null}
           <form className="border-t border-border/60 bg-background pt-4" onSubmit={submitMessage}>
             <label className="sr-only" htmlFor="character-dialogue-message">{uiI18n.t("yourMessageToTheCharacter", {ns: "novelCharacterWorkspace"})}</label>
             <textarea
@@ -111,12 +123,14 @@ function DialogueInfluenceNotice(props: {
   influence: CharacterDialogueInfluence;
   isActivating: boolean;
   isDismissing: boolean;
+  isWithdrawing: boolean;
   onActivate: () => void;
   onDismiss: () => void;
+  onWithdraw?: () => void;
 }) {
   useUiTranslation("novelCharacterWorkspace");
   const canDecide = props.influence.status === "draft";
-  const canDismiss = props.influence.status === "draft" || props.influence.status === "active";
+  const canWithdraw = props.influence.status === "active" && Boolean(props.onWithdraw);
   return (
     <aside className="border-t border-primary/20 bg-primary/[0.045] px-1 py-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -127,7 +141,7 @@ function DialogueInfluenceNotice(props: {
         <Badge variant="outline">{influenceStatusLabel(props.influence.status)}</Badge>
       </div>
       {canDecide ? <div className="mt-3 flex flex-wrap gap-2"><AiButton size="sm" onClick={props.onActivate} disabled={props.isActivating}>{props.isActivating ? uiI18n.t("applyingToFutureWriting", {ns: "novelCharacterWorkspace"}) : uiI18n.t("useInFutureWriting", {ns: "novelCharacterWorkspace"})}</AiButton><Button size="sm" variant="ghost" onClick={props.onDismiss} disabled={props.isDismissing}>{props.isDismissing ? uiI18n.t("processing", {ns: "novelCharacterWorkspace"}) : uiI18n.t("leaveOutThisTime", {ns: "novelCharacterWorkspace"})}</Button></div> : null}
-      {!canDecide && canDismiss ? <Button className="mt-3" size="sm" variant="ghost" onClick={props.onDismiss} disabled={props.isDismissing}>{props.isDismissing ? uiI18n.t("processing", {ns: "novelCharacterWorkspace"}) : uiI18n.t("leaveOutThisTime", {ns: "novelCharacterWorkspace"})}</Button> : null}
+      {!canDecide && canWithdraw ? <Button className="mt-3" size="sm" variant="ghost" onClick={props.onWithdraw} disabled={props.isWithdrawing}>{props.isWithdrawing ? uiI18n.t("processing", {ns: "novelCharacterWorkspace"}) : uiI18n.t("leaveOutThisTime", {ns: "novelCharacterWorkspace"})}</Button> : null}
     </aside>
   );
 }

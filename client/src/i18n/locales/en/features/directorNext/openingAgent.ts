@@ -41,6 +41,8 @@ export default {
   "bookOpeningFieldPromise": "First 30 chapters promise",
   "bookOpeningFieldChapters": "Planned length",
   "bookOpeningChapterPreset": "{{count}} chapters",
+  "bookOpeningChapterCustomLabel": "Custom",
+  "bookOpeningChapterCustomUnit": "chapters ({{min}}–{{max}})",
   "bookOpeningFieldRunMode": "Director pace after launch",
   "bookOpeningRunMode_stage_review": "Review each stage (Recommended)",
   "bookOpeningRunModeDesc_stage_review": "Pause after each planning milestone so you can review and approve.",

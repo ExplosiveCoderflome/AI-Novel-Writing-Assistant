@@ -371,6 +371,14 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/character/characterConversation.prompts").characterConversationTurnPrompt as UnknownPromptAsset,
   },
   {
+    key: "character.conversation.reply@v1",
+    load: () => require("../prompts/character/characterConversation.prompts").characterConversationReplyPrompt as UnknownPromptAsset,
+  },
+  {
+    key: "character.conversation.influence@v1",
+    load: () => require("../prompts/character/characterConversation.prompts").characterConversationInfluenceEvalPrompt as UnknownPromptAsset,
+  },
+  {
     key: "title.generation@v2",
     load: () => require("../prompts/helper/titleGeneration.prompt").titleGenerationPrompt as UnknownPromptAsset,
   },

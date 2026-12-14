@@ -1,4 +1,9 @@
 import type {
+  BookMechanicsDecision,
+  BookMechanicsMode,
+  BookRoadmap,
+  BookStagePlanItem,
+  BookStageScopeMode,
   StoryConflictLayers,
   StoryDecomposition,
   StoryExpansion,
@@ -87,6 +92,33 @@ const conflictLayersSchema = z.object({
   relational: z.string().trim().min(1).max(280),
 });
 
+const bookMechanicsDecisionSchema = z.object({
+  mode: z.enum(["none", "soft", "ranked", "custom"]),
+  domain: z.string().trim().min(1).max(160),
+  ruleSummary: z.string().trim().min(1).max(320),
+  appliesTo: z.string().trim().max(240).optional(),
+  rationale: z.string().trim().max(240).optional(),
+});
+
+const bookStagePlanItemSchema = z.object({
+  stageId: z.string().trim().min(1).max(40).optional(),
+  name: z.string().trim().min(1).max(100),
+  stageScope: z.string().trim().min(1).max(200),
+  changeFocus: z.string().trim().min(1).max(220),
+  triggerAndDecision: z.string().trim().min(1).max(240),
+  costAndConsequence: z.string().trim().min(1).max(240),
+  exitEvidence: z.string().trim().min(1).max(220),
+});
+
+const bookRoadmapSchema = z.object({
+  stageScopeMode: z.enum(["expanding", "fixed_stage", "episodic", "flexible"]),
+  bookBounds: z.string().trim().min(1).max(320),
+  openingScope: z.string().trim().min(1).max(240),
+  futurePossibilities: z.array(z.string().trim().min(1).max(160)).max(6).default([]),
+  changeAxes: z.array(z.string().trim().min(1).max(80)).max(6).default([]),
+  stages: z.array(bookStagePlanItemSchema).max(6).default([]),
+});
+
 export const STORY_MACRO_RESPONSE_SCHEMA = z.object({
   expansion: z.object({
     expanded_premise: z.string().trim().min(1).max(900),
@@ -108,6 +140,8 @@ export const STORY_MACRO_RESPONSE_SCHEMA = z.object({
     ending_flavor: z.string().trim().min(1).max(220),
   }),
   constraints: z.array(z.string().trim().min(1).max(240)).min(2).max(8),
+  mechanics: bookMechanicsDecisionSchema.nullable().optional(),
+  roadmap: bookRoadmapSchema.nullable().optional(),
   issues: z.array(z.object({
     type: z.string().trim().min(1).max(40),
     field: z.string().trim().min(1).max(60),
@@ -283,4 +317,153 @@ export function normalizeIssues(value: Array<{ type: string; field: string; mess
     field: STORY_MACRO_FIELD_SET.has(item.field) ? (item.field as StoryMacroIssue["field"]) : "global",
     message: item.message.trim(),
   }));
+}
+
+const VALID_MECHANICS_MODES = new Set<BookMechanicsMode>(["none", "soft", "ranked", "custom"]);
+const VALID_STAGE_SCOPE_MODES = new Set<BookStageScopeMode>(["expanding", "fixed_stage", "episodic", "flexible"]);
+
+export function normalizeBookMechanics(value: unknown): BookMechanicsDecision | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const modeRaw = normalizeText(value.mode);
+  const mode: BookMechanicsMode = VALID_MECHANICS_MODES.has(modeRaw as BookMechanicsMode)
+    ? (modeRaw as BookMechanicsMode)
+    : "custom";
+  const domain = normalizeText(value.domain);
+  const ruleSummary = normalizeText(value.ruleSummary);
+  if (!domain && !ruleSummary) {
+    return null;
+  }
+  const appliesTo = normalizeText(value.appliesTo);
+  const rationale = normalizeText(value.rationale);
+  return {
+    mode,
+    domain: domain || "全书运行规则",
+    ruleSummary: ruleSummary || domain,
+    ...(appliesTo ? { appliesTo } : {}),
+    ...(rationale ? { rationale } : {}),
+  };
+}
+
+export function normalizeBookRoadmap(value: unknown): BookRoadmap | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const scopeRaw = normalizeText(value.stageScopeMode);
+  const stageScopeMode: BookStageScopeMode = VALID_STAGE_SCOPE_MODES.has(scopeRaw as BookStageScopeMode)
+    ? (scopeRaw as BookStageScopeMode)
+    : "flexible";
+  const bookBounds = normalizeText(value.bookBounds);
+  const openingScope = normalizeText(value.openingScope);
+  const futurePossibilities = normalizeStringArray(value.futurePossibilities, 6);
+  const changeAxes = normalizeStringArray(value.changeAxes, 6);
+  const stages: BookStagePlanItem[] = Array.isArray(value.stages)
+    ? value.stages
+      .map((item, index): BookStagePlanItem | null => {
+        if (!isRecord(item)) {
+          return null;
+        }
+        const name = normalizeText(item.name);
+        const stageScope = normalizeText(item.stageScope);
+        const changeFocus = normalizeText(item.changeFocus);
+        const triggerAndDecision = normalizeText(item.triggerAndDecision);
+        const costAndConsequence = normalizeText(item.costAndConsequence);
+        const exitEvidence = normalizeText(item.exitEvidence);
+        if (!name || (!changeFocus && !stageScope && !triggerAndDecision)) {
+          return null;
+        }
+        return {
+          stageId: normalizeText(item.stageId) || `stage-${index + 1}`,
+          name,
+          stageScope: stageScope || openingScope || bookBounds || "承接上一阶段舞台",
+          changeFocus: changeFocus || name,
+          triggerAndDecision: triggerAndDecision || "由上一阶段后果触发关键抉择",
+          costAndConsequence: costAndConsequence || "付出明确代价并改变局势",
+          exitEvidence: exitEvidence || "完成本阶段核心转折",
+        };
+      })
+      .filter((item): item is BookStagePlanItem => Boolean(item))
+      .slice(0, 6)
+    : [];
+
+  if (!bookBounds && !openingScope && stages.length === 0) {
+    return null;
+  }
+  return {
+    stageScopeMode,
+    bookBounds: bookBounds || openingScope,
+    openingScope: openingScope || bookBounds,
+    futurePossibilities,
+    changeAxes,
+    stages,
+  };
+}
+
+export function formatBookMechanicsSummary(mechanics: BookMechanicsDecision | null | undefined): string {
+  if (!mechanics) {
+    return "";
+  }
+  const modeLabel: Record<BookMechanicsMode, string> = {
+    none: "none（不设战力等级，遵循现实/制度/关系/资源等规则）",
+    soft: "soft（定性强弱、代价与克制，不命名等级）",
+    ranked: "ranked（存在有序能力/职级/境界等级及跨级边界）",
+    custom: "custom（按对象分设运行规则）",
+  };
+  return [
+    `运行机制/战力体系决策：${modeLabel[mechanics.mode]}`,
+    mechanics.domain ? `适用领域：${mechanics.domain}` : "",
+    mechanics.ruleSummary ? `核心规则：${mechanics.ruleSummary}` : "",
+    mechanics.appliesTo ? `适用对象边界：${mechanics.appliesTo}` : "",
+    mechanics.rationale ? `判断依据：${mechanics.rationale}` : "",
+  ].filter(Boolean).join("\n");
+}
+
+export function formatBookRoadmapSummary(roadmap: BookRoadmap | null | undefined): string {
+  if (!roadmap) {
+    return "";
+  }
+  const scopeLabel: Record<BookStageScopeMode, string> = {
+    expanding: "开放递进舞台（开篇地点只是起点，随阶段逐步展开更大格局）",
+    fixed_stage: "固定单舞台/密闭舞台（作者明确锁定的长期固定空间）",
+    episodic: "单元循环舞台（核心身份/日常舞台可稳定，每阶段事件与情感递增）",
+    flexible: "弹性舞台（按剧情因果自然延展，不预设扩图或禁出）",
+  };
+  const stageLines = roadmap.stages.map((stage, index) => (
+    `  ${index + 1}. [${stage.stageId}] ${stage.name}｜舞台：${stage.stageScope}｜核心变化：${stage.changeFocus}｜触发与抉择：${stage.triggerAndDecision}｜代价与后果：${stage.costAndConsequence}｜完成依据：${stage.exitEvidence}`
+  ));
+  return [
+    `全书发展路线与舞台边界：${scopeLabel[roadmap.stageScopeMode]}`,
+    roadmap.bookBounds ? `全书长期舞台格局：${roadmap.bookBounds}` : "",
+    roadmap.openingScope ? `开篇起点范围：${roadmap.openingScope}` : "",
+    roadmap.futurePossibilities.length > 0 ? `远期可展开空间：${roadmap.futurePossibilities.join("；")}` : "",
+    roadmap.changeAxes.length > 0 ? `主要变化维度：${roadmap.changeAxes.join("、")}` : "",
+    stageLines.length > 0 ? `阶段路线：\n${stageLines.join("\n")}` : "",
+  ].filter(Boolean).join("\n");
+}
+
+export function extractBookMechanicsFromConstraintEngineJson(raw: string | null | undefined): string | null {
+  if (!raw?.trim()) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as { engine?: { mechanics?: unknown }; mechanics?: unknown };
+    const mechanics = normalizeBookMechanics(parsed?.engine?.mechanics ?? parsed?.mechanics);
+    const formatted = formatBookMechanicsSummary(mechanics);
+    return formatted || null;
+  } catch {
+    return null;
+  }
+}
+
+export function extractBookRoadmapFromConstraintEngineJson(raw: string | null | undefined): BookRoadmap | null {
+  if (!raw?.trim()) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as { engine?: { roadmap?: unknown }; roadmap?: unknown };
+    return normalizeBookRoadmap(parsed?.engine?.roadmap ?? parsed?.roadmap);
+  } catch {
+    return null;
+  }
 }
