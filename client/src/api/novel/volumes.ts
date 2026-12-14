@@ -13,6 +13,7 @@ import type {
   VolumePlanVersion,
   VolumePlanVersionSummary,
   VolumeSyncPreview,
+  WriteGuardSummary,
 } from "@ai-novel/shared/types/novel";
 import { apiClient } from "../client";
 
@@ -161,6 +162,7 @@ export interface PolishVolumeChapterTitlesResult {
     planId: string;
     reason: string;
   }>;
+  writeGuardSummary?: WriteGuardSummary;
 }
 
 export async function polishNovelVolumeChapterTitles(

@@ -1,0 +1,363 @@
+import type { Prisma } from "@prisma/client";
+import type { VolumeChapterPlan, VolumePlan, VolumePlanDocument } from "@ai-novel/shared/types/novel";
+import type { WriteGuardItemOutcome, WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
+import { readPreservedChapterFields } from "../../../modules/planning/outline/constraints";
+import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
+import { mergeSavedRouteRows } from "./routeWindow";
+import { buildVolumeWorkspaceDocument, normalizeVolumeWorkspaceDocument } from "./volumeWorkspaceDocument";
+import { getActiveVersionRow, listActiveVolumeRows } from "./volumeWorkspacePersistence";
+
+const GUARDED_VOLUME_TEXT_FIELDS = [
+  "title",
+  "summary",
+  "openingHook",
+  "mainPromise",
+  "primaryPressureSource",
+  "coreSellingPoint",
+  "escalationMode",
+  "protagonistChange",
+  "midVolumeRisk",
+  "climax",
+  "payoffType",
+  "nextVolumeHook",
+  "resetPoint",
+] as const;
+
+const GUARDED_CHAPTER_TEXT_FIELDS = [
+  "title",
+  "summary",
+  "purpose",
+  "mustAvoid",
+  "taskSheet",
+  "sceneCards",
+] as const;
+
+function norm(value: string | null | undefined): string {
+  return String(value ?? "").replace(/\r\n?/g, "\n").trim();
+}
+
+function mergeChapterWithGuard(params: {
+  baselineChapter: VolumeChapterPlan | undefined;
+  latestChapter: VolumeChapterPlan | undefined;
+  generatedChapter: VolumeChapterPlan;
+  draftedChapterIds: ReadonlySet<string>;
+  draftedChapterOrders: ReadonlySet<number>;
+  preservedFields: ReadonlySet<string> | undefined;
+  sourceVersionId: string | null;
+  currentVersionId: string | null;
+  outcomes: WriteGuardItemOutcome[];
+}): VolumeChapterPlan {
+  const {
+    baselineChapter,
+    latestChapter,
+    generatedChapter,
+    draftedChapterIds,
+    draftedChapterOrders,
+    preservedFields,
+    sourceVersionId,
+    currentVersionId,
+    outcomes,
+  } = params;
+
+  if (!latestChapter) {
+    outcomes.push(evaluateWriteGuard({
+      targetType: "chapter_plan",
+      targetId: generatedChapter.id,
+      field: "chapter",
+      label: `第 ${generatedChapter.chapterOrder} 章规划`,
+      sourceVersion: sourceVersionId,
+      currentVersion: currentVersionId,
+      nextValue: generatedChapter.title,
+      canRegenerate: false,
+    }));
+    return generatedChapter;
+  }
+
+  const isDrafted = Boolean(
+    (latestChapter.chapterId && draftedChapterIds.has(latestChapter.chapterId))
+    || draftedChapterOrders.has(latestChapter.chapterOrder),
+  );
+  const nextChapter: VolumeChapterPlan = { ...latestChapter };
+
+  for (const field of GUARDED_CHAPTER_TEXT_FIELDS) {
+    const baseVal = baselineChapter ? (baselineChapter[field] ?? "") : "";
+    const latestVal = latestChapter[field] ?? "";
+    const genVal = generatedChapter[field] ?? "";
+    // Only evaluate fields that the generation actually changed relative to its baseline.
+    if (norm(genVal) === norm(baseVal)) {
+      continue;
+    }
+    const isPreserved = Boolean(preservedFields?.has(field));
+    const outcome = evaluateWriteGuard({
+      targetType: "chapter_plan",
+      targetId: latestChapter.id,
+      field,
+      label: `第 ${latestChapter.chapterOrder} 章·${field}`,
+      sourceVersion: sourceVersionId,
+      currentVersion: currentVersionId,
+      expectedValue: baselineChapter ? baseVal : undefined,
+      currentValue: latestVal,
+      nextValue: genVal,
+      manualLock: isPreserved,
+      manualLockReason: isPreserved
+        ? `第 ${latestChapter.chapterOrder} 章的 ${field} 已设为大纲保留字段，已保留原内容。`
+        : undefined,
+      proseProtected: isDrafted && (field === "title" || field === "summary"),
+      canRegenerate: !isPreserved && !isDrafted,
+    });
+    outcomes.push(outcome);
+    if (outcome.decision === "apply") {
+      if (field === "title" || field === "summary") {
+        nextChapter[field] = genVal;
+      } else {
+        nextChapter[field] = genVal.trim() ? genVal : null;
+      }
+    }
+  }
+
+  // Merge non-text metadata only when the chapter is not drafted and not manually locked on conflict level.
+  if (!isDrafted) {
+    if (generatedChapter.beatKey !== undefined && generatedChapter.beatKey !== baselineChapter?.beatKey) {
+      if (latestChapter.beatKey === baselineChapter?.beatKey) {
+        nextChapter.beatKey = generatedChapter.beatKey;
+      }
+    }
+    if (generatedChapter.conflictLevel !== baselineChapter?.conflictLevel && latestChapter.conflictLevelSource !== "user") {
+      nextChapter.conflictLevel = generatedChapter.conflictLevel;
+      nextChapter.conflictLevelSource = generatedChapter.conflictLevelSource;
+    }
+    if (generatedChapter.revealLevel !== baselineChapter?.revealLevel && latestChapter.revealLevel === baselineChapter?.revealLevel) {
+      nextChapter.revealLevel = generatedChapter.revealLevel;
+    }
+    if (generatedChapter.targetWordCount !== baselineChapter?.targetWordCount && latestChapter.targetWordCount === baselineChapter?.targetWordCount) {
+      nextChapter.targetWordCount = generatedChapter.targetWordCount;
+    }
+    if (JSON.stringify(generatedChapter.payoffRefs) !== JSON.stringify(baselineChapter?.payoffRefs ?? [])) {
+      if (JSON.stringify(latestChapter.payoffRefs) === JSON.stringify(baselineChapter?.payoffRefs ?? [])) {
+        nextChapter.payoffRefs = generatedChapter.payoffRefs;
+      }
+    }
+  }
+
+  return nextChapter;
+}
+
+export function mergeRegeneratedWorkspaceWithLatest(params: {
+  baselineWorkspace: VolumePlanDocument;
+  latestWorkspace: VolumePlanDocument;
+  generatedWorkspace: VolumePlanDocument;
+  baselineActiveVersionId: string | null;
+  latestActiveVersionId: string | null;
+  draftedChapterIds: ReadonlySet<string>;
+  draftedChapterOrders: ReadonlySet<number>;
+  preservedChapterFields: ReadonlyMap<string, ReadonlySet<string>>;
+}): {
+  workspace: VolumePlanDocument;
+  versionSwitched: boolean;
+  hasApplicableChanges: boolean;
+  writeGuardSummary: WriteGuardSummary;
+} {
+  const {
+    baselineWorkspace,
+    latestWorkspace,
+    generatedWorkspace,
+    baselineActiveVersionId,
+    latestActiveVersionId,
+    draftedChapterIds,
+    draftedChapterOrders,
+    preservedChapterFields,
+  } = params;
+
+  if ((latestActiveVersionId ?? null) !== (baselineActiveVersionId ?? null)) {
+    const outcome = evaluateWriteGuard({
+      targetType: "volume_plan",
+      targetId: latestWorkspace.novelId,
+      field: "activeVersionId",
+      label: "分卷规划版本",
+      sourceVersion: baselineActiveVersionId,
+      currentVersion: latestActiveVersionId,
+      canRegenerate: true,
+    });
+    return {
+      workspace: latestWorkspace,
+      versionSwitched: true,
+      hasApplicableChanges: false,
+      writeGuardSummary: summarizeWriteGuardOutcomes("volume_regenerate", [outcome]),
+    };
+  }
+
+  const outcomes: WriteGuardItemOutcome[] = [];
+  const baselineVolById = new Map(baselineWorkspace.volumes.map((v) => [v.id, v]));
+  const latestVolById = new Map(latestWorkspace.volumes.map((v) => [v.id, v]));
+  const generatedVolIds = new Set(generatedWorkspace.volumes.map((v) => v.id));
+
+  const mergedVolumes: VolumePlan[] = generatedWorkspace.volumes.map((genVol) => {
+    const baseVol = baselineVolById.get(genVol.id);
+    const latestVol = latestVolById.get(genVol.id);
+    if (!latestVol) {
+      outcomes.push(evaluateWriteGuard({
+        targetType: "volume_plan",
+        targetId: genVol.id,
+        field: "volume",
+        label: `第 ${genVol.sortOrder} 卷《${genVol.title}》`,
+        sourceVersion: baselineActiveVersionId,
+        currentVersion: latestActiveVersionId,
+        nextValue: genVol.title,
+        canRegenerate: false,
+      }));
+      return genVol;
+    }
+
+    const nextVol: VolumePlan = { ...latestVol };
+    for (const field of GUARDED_VOLUME_TEXT_FIELDS) {
+      const baseVal = baseVol ? (baseVol[field] ?? "") : "";
+      const latestVal = latestVol[field] ?? "";
+      const genVal = genVol[field] ?? "";
+      if (norm(genVal) === norm(baseVal)) {
+        continue;
+      }
+      const outcome = evaluateWriteGuard({
+        targetType: "volume_plan",
+        targetId: latestVol.id,
+        field,
+        label: `第 ${latestVol.sortOrder} 卷·${field}`,
+        sourceVersion: baselineActiveVersionId,
+        currentVersion: latestActiveVersionId,
+        expectedValue: baseVol ? baseVal : undefined,
+        currentValue: latestVal,
+        nextValue: genVal,
+        canRegenerate: true,
+      });
+      outcomes.push(outcome);
+      if (outcome.decision === "apply") {
+        if (field === "title") {
+          nextVol.title = genVal;
+        } else {
+          nextVol[field] = genVal.trim() ? genVal : null;
+        }
+      }
+    }
+
+    const baseChapById = new Map((baseVol?.chapters ?? []).map((c) => [c.id, c]));
+    const latestChapById = new Map(latestVol.chapters.map((c) => [c.id, c]));
+    const generatedChapIds = new Set(genVol.chapters.map((c) => c.id));
+    const mergedChapters: VolumeChapterPlan[] = genVol.chapters.map((genChap) => (
+      mergeChapterWithGuard({
+        baselineChapter: baseChapById.get(genChap.id),
+        latestChapter: latestChapById.get(genChap.id),
+        generatedChapter: genChap,
+        draftedChapterIds,
+        draftedChapterOrders,
+        preservedFields: preservedChapterFields.get(genChap.id),
+        sourceVersionId: baselineActiveVersionId,
+        currentVersionId: latestActiveVersionId,
+        outcomes,
+      })
+    ));
+
+    // Preserve any chapters added concurrently by the author while regeneration was in flight.
+    for (const latestChap of latestVol.chapters) {
+      if (!generatedChapIds.has(latestChap.id) && !baseChapById.has(latestChap.id)) {
+        mergedChapters.push(latestChap);
+      }
+    }
+
+    mergedChapters.sort((a, b) => a.chapterOrder - b.chapterOrder);
+    nextVol.chapters = mergedChapters;
+    return nextVol;
+  });
+
+  // Preserve any brand-new volumes added concurrently by the author while regeneration was in flight.
+  for (const latestVol of latestWorkspace.volumes) {
+    if (!generatedVolIds.has(latestVol.id) && !baselineVolById.has(latestVol.id)) {
+      mergedVolumes.push(latestVol);
+    }
+  }
+  mergedVolumes.sort((a, b) => a.sortOrder - b.sortOrder);
+
+  // Merge beatSheets and strategy/critique only when generated changed relative to baseline.
+  const nextBeatSheets = JSON.stringify(generatedWorkspace.beatSheets) !== JSON.stringify(baselineWorkspace.beatSheets)
+    ? generatedWorkspace.beatSheets
+    : latestWorkspace.beatSheets;
+  const nextStrategyPlan = JSON.stringify(generatedWorkspace.strategyPlan) !== JSON.stringify(baselineWorkspace.strategyPlan)
+    ? generatedWorkspace.strategyPlan
+    : latestWorkspace.strategyPlan;
+  const nextCritiqueReport = JSON.stringify(generatedWorkspace.critiqueReport) !== JSON.stringify(baselineWorkspace.critiqueReport)
+    ? generatedWorkspace.critiqueReport
+    : latestWorkspace.critiqueReport;
+  const nextRebalanceDecisions = JSON.stringify(generatedWorkspace.rebalanceDecisions) !== JSON.stringify(baselineWorkspace.rebalanceDecisions)
+    ? generatedWorkspace.rebalanceDecisions
+    : latestWorkspace.rebalanceDecisions;
+
+  const writeGuardSummary = summarizeWriteGuardOutcomes("volume_regenerate", outcomes);
+  const nextWorkspace: VolumePlanDocument = {
+    ...latestWorkspace,
+    volumes: mergedVolumes,
+    beatSheets: nextBeatSheets,
+    strategyPlan: nextStrategyPlan,
+    critiqueReport: nextCritiqueReport,
+    rebalanceDecisions: nextRebalanceDecisions,
+    readiness: generatedWorkspace.readiness,
+    derivedOutline: generatedWorkspace.derivedOutline,
+    derivedStructuredOutline: generatedWorkspace.derivedStructuredOutline,
+    writeGuardSummary,
+  };
+
+  const hasApplicableChanges = writeGuardSummary.appliedCount > 0
+    || nextBeatSheets !== latestWorkspace.beatSheets
+    || nextStrategyPlan !== latestWorkspace.strategyPlan
+    || nextCritiqueReport !== latestWorkspace.critiqueReport
+    || nextRebalanceDecisions !== latestWorkspace.rebalanceDecisions;
+
+  return {
+    workspace: nextWorkspace,
+    versionSwitched: false,
+    hasApplicableChanges,
+    writeGuardSummary,
+  };
+}
+
+export async function prepareGuardedRegenerationCommit(params: {
+  tx: Prisma.TransactionClient;
+  novelId: string;
+  baselineWorkspace: VolumePlanDocument;
+  baselineActiveVersionId: string | null;
+  generatedWorkspace: VolumePlanDocument;
+}): Promise<{
+  workspace: VolumePlanDocument;
+  versionSwitched: boolean;
+  hasApplicableChanges: boolean;
+  writeGuardSummary: WriteGuardSummary;
+}> {
+  const { tx, novelId, baselineWorkspace, baselineActiveVersionId, generatedWorkspace } = params;
+  const [activeVersion, activeVolumes, draftedRows, preservedChapterFields] = await Promise.all([
+    getActiveVersionRow(novelId, tx),
+    listActiveVolumeRows(novelId, tx),
+    tx.chapter.findMany({
+      where: {
+        novelId,
+        AND: [{ content: { not: null } }, { content: { not: "" } }],
+      },
+      select: { id: true, order: true },
+    }),
+    readPreservedChapterFields(tx, novelId),
+  ]);
+
+  const latestBase = activeVersion
+    ? normalizeVolumeWorkspaceDocument(novelId, activeVersion.contentJson, { activeVersionId: activeVersion.id })
+    : buildVolumeWorkspaceDocument({ novelId, volumes: activeVolumes });
+  const latestWorkspace = activeVolumes.length > 0
+    ? mergeSavedRouteRows(latestBase, activeVolumes)
+    : latestBase;
+
+  return mergeRegeneratedWorkspaceWithLatest({
+    baselineWorkspace,
+    latestWorkspace,
+    generatedWorkspace,
+    baselineActiveVersionId,
+    latestActiveVersionId: activeVersion?.id ?? null,
+    draftedChapterIds: new Set(draftedRows.map((row) => row.id)),
+    draftedChapterOrders: new Set(draftedRows.map((row) => row.order)),
+    preservedChapterFields,
+  });
+}

@@ -221,6 +221,7 @@ export const chapterSchema = z.object({
 export const updateChapterSchema = z.object({
   expectedUpdatedAt: z.iso.datetime().optional(),
   expectedContent: z.string().nullable().optional(),
+  expectedContentHash: z.string().trim().min(8).max(128).nullable().optional(),
   title: z.string().trim().min(1).optional(),
   order: z.number().int().nonnegative().optional(),
   content: z.string().optional(),

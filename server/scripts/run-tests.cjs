@@ -94,6 +94,8 @@ const integrationTests = new Set([
   "promptWorkbench.test.js",
   "ragCompatibilityBootstrap.test.js",
   "runtimeMigrations.test.js",
+  "issue414BetaIntegrationSqlite.test.js",
+  "issue415Stage1WriteGuardSqlite.test.js",
 ]);
 
 function listTestFiles(directory) {

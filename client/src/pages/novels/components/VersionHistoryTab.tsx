@@ -1,10 +1,19 @@
-import { getLocale } from "@/i18n";
-import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createNovelSnapshot, listNovelSnapshots, restoreNovelSnapshot } from "@/api/novel";
+import type { WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
+import {
+  createNovelSnapshot,
+  listNovelSnapshots,
+  previewNovelSnapshotRestore,
+  restoreNovelSnapshot,
+} from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
+import { WriteGuardSummaryNotice } from "@/components/common/WriteGuardSummaryNotice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { AppDialogContent, Dialog } from "@/components/ui/dialog";
+import { toast } from "@/components/ui/toast";
+import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 
 interface VersionHistoryTabProps {
   novelId: string;
@@ -12,68 +21,119 @@ interface VersionHistoryTabProps {
 
 function formatSnapshotTrigger(triggerType: string): string {
   if (triggerType === "manual") {
-    return uiI18n.t("presentation.manualSave", {ns: "novelVersionHistoryTab"});
+    return uiI18n.t("presentation.manualSave", { ns: "novelVersionHistoryTab" });
   }
   if (triggerType === "auto_milestone") {
-    return uiI18n.t("presentation.automaticMilestone", {ns: "novelVersionHistoryTab"});
+    return uiI18n.t("presentation.automaticMilestone", { ns: "novelVersionHistoryTab" });
   }
   if (triggerType === "before_pipeline") {
-    return uiI18n.t("presentation.beforeBatchProcessing", {ns: "novelVersionHistoryTab"});
+    return uiI18n.t("presentation.beforeBatchProcessing", { ns: "novelVersionHistoryTab" });
   }
-  return uiI18n.t("presentation.versionSnapshot", {ns: "novelVersionHistoryTab"});
+  return uiI18n.t("presentation.versionSnapshot", { ns: "novelVersionHistoryTab" });
 }
 
 export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
   useUiTranslation("novelVersionHistoryTab");
   const queryClient = useQueryClient();
+  const [previewSnapshotId, setPreviewSnapshotId] = useState<string | null>(null);
+  const [preserveManualLocked, setPreserveManualLocked] = useState(true);
+  const [restoreVolumePlan, setRestoreVolumePlan] = useState(true);
+  const [lastRestoreSummary, setLastRestoreSummary] = useState<WriteGuardSummary | null>(null);
+
   const snapshotsQuery = useQuery({
     queryKey: queryKeys.novels.snapshots(novelId),
     queryFn: () => listNovelSnapshots(novelId),
     enabled: Boolean(novelId),
   });
 
+  const previewQuery = useQuery({
+    queryKey: ["novel-snapshot-restore-preview", novelId, previewSnapshotId, preserveManualLocked, restoreVolumePlan],
+    queryFn: () =>
+      previewNovelSnapshotRestore(novelId, previewSnapshotId!, {
+        preserveManualLocked,
+        restoreVolumePlan,
+      }),
+    enabled: Boolean(novelId && previewSnapshotId),
+    retry: false,
+  });
+
   const createMutation = useMutation({
-    mutationFn: () => createNovelSnapshot(novelId, {
-      triggerType: "manual",
-      label: `manual-${new Date().toLocaleString()}`,
-    }),
+    mutationFn: () =>
+      createNovelSnapshot(novelId, {
+        triggerType: "manual",
+        label: `manual-${new Date().toLocaleString()}`,
+      }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.novels.snapshots(novelId) });
     },
   });
 
   const restoreMutation = useMutation({
-    mutationFn: (snapshotId: string) => restoreNovelSnapshot(novelId, snapshotId),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.novels.detail(novelId) });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.novels.snapshots(novelId) });
+    mutationFn: (snapshotId: string) =>
+      restoreNovelSnapshot(novelId, snapshotId, {
+        preserveManualLocked,
+        restoreVolumePlan,
+        skipUnchanged: true,
+      }),
+    onSuccess: async (response) => {
+      setPreviewSnapshotId(null);
+      if (response.data?.writeGuardSummary) {
+        setLastRestoreSummary(response.data.writeGuardSummary);
+      }
+      toast.success(uiI18n.t("restoreCompletedNotice", { ns: "novelVersionHistoryTab" }));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.novels.detail(novelId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.novels.snapshots(novelId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.novels.chapters(novelId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.novels.volumeWorkspace(novelId) }),
+      ]);
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : uiI18n.t("previewLoadFailed", { ns: "novelVersionHistoryTab" }));
     },
   });
 
   const snapshots = snapshotsQuery.data?.data ?? [];
+  const preview = previewQuery.data?.data ?? null;
+  const changedChapterCount = preview?.chapterImpacts.filter((item) => item.changed && item.defaultAction === "restore").length ?? 0;
+  const unchangedChapterCount = preview?.chapterImpacts.filter((item) => !item.changed).length ?? 0;
+  const lockedChapterCount = preview?.chapterImpacts.filter((item) => item.manualLocked).length ?? 0;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-muted/15 p-4 md:flex-row md:items-center md:justify-between">
+      <div className="flex flex-col gap-3 rounded-2xl bg-muted/25 p-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <div className="font-medium">{uiI18n.t("versionHistory", {ns: "novelVersionHistoryTab"})}</div>
-          <div className="text-sm text-muted-foreground">{uiI18n.t("findARecentStableVersionTheCurrentStateIs", {ns: "novelVersionHistoryTab"})}</div>
+          <div className="font-medium">{uiI18n.t("versionHistory", { ns: "novelVersionHistoryTab" })}</div>
+          <div className="text-sm text-muted-foreground">
+            {uiI18n.t("findARecentStableVersionTheCurrentStateIs", { ns: "novelVersionHistoryTab" })}
+          </div>
         </div>
         <Button onClick={() => createMutation.mutate()} disabled={createMutation.isPending}>
-          {createMutation.isPending ? uiI18n.t("savingEllipsis", {ns: "novelVersionHistoryTab"}) : uiI18n.t("saveCurrentVersion", {ns: "novelVersionHistoryTab"})}
+          {createMutation.isPending
+            ? uiI18n.t("savingEllipsis", { ns: "novelVersionHistoryTab" })
+            : uiI18n.t("saveCurrentVersion", { ns: "novelVersionHistoryTab" })}
         </Button>
       </div>
 
-      <div className="space-y-3">
+      {lastRestoreSummary ? (
+        <WriteGuardSummaryNotice
+          summary={lastRestoreSummary}
+          onDismiss={() => setLastRestoreSummary(null)}
+        />
+      ) : null}
+
+      <div className="divide-y divide-border/60 rounded-2xl border border-border/60 bg-background">
         {snapshots.map((snapshot) => {
           const isRestoringCurrent = restoreMutation.isPending && restoreMutation.variables === snapshot.id;
 
           return (
-            <div key={snapshot.id} className="rounded-2xl border border-border/70 bg-background p-4 shadow-sm">
+            <div key={snapshot.id} className="p-4">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div className="space-y-3">
+                <div className="space-y-2">
                   <div className="space-y-1">
-                    <div className="font-medium">{snapshot.label || uiI18n.t("untitledVersion", {ns: "novelVersionHistoryTab"})}</div>
+                    <div className="font-medium">
+                      {snapshot.label || uiI18n.t("untitledVersion", { ns: "novelVersionHistoryTab" })}
+                    </div>
                     <div className="text-xs text-muted-foreground">
                       {formatSnapshotTrigger(snapshot.triggerType)} · {new Date(snapshot.createdAt).toLocaleString(getLocale())}
                     </div>
@@ -83,33 +143,210 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
                     <Badge variant={snapshot.triggerType === "manual" ? "secondary" : "outline"}>
                       {formatSnapshotTrigger(snapshot.triggerType)}
                     </Badge>
-                    <Badge variant="outline">{new Date(snapshot.createdAt).toLocaleDateString(getLocale())}</Badge>
+                    {snapshot.meta?.scopeSummary ? (
+                      <Badge variant="outline">{snapshot.meta.scopeSummary}</Badge>
+                    ) : (
+                      <Badge variant="outline">{new Date(snapshot.createdAt).toLocaleDateString(getLocale())}</Badge>
+                    )}
                   </div>
 
-                  <div className="text-sm leading-6 text-muted-foreground">{uiI18n.t("restoreThisVersionToReturnToAnEarlierMore", {ns: "novelVersionHistoryTab"})}</div>
+                  <div className="text-sm leading-6 text-muted-foreground">
+                    {snapshot.meta?.changesSummary
+                      || uiI18n.t("restoreThisVersionToReturnToAnEarlierMore", { ns: "novelVersionHistoryTab" })}
+                  </div>
                 </div>
 
                 <Button
                   variant="secondary"
                   size="sm"
                   onClick={() => {
-                    const confirmed = window.confirm(uiI18n.t("presentation.theCurrentStateWillBeBackedUpAutomaticallyBefore", {ns: "novelVersionHistoryTab"}));
-                    if (confirmed) {
-                      restoreMutation.mutate(snapshot.id);
-                    }
+                    setPreserveManualLocked(true);
+                    setRestoreVolumePlan(true);
+                    setPreviewSnapshotId(snapshot.id);
                   }}
                   disabled={restoreMutation.isPending}
                 >
-                  {isRestoringCurrent ? uiI18n.t("restoringEllipsis", {ns: "novelVersionHistoryTab"}) : uiI18n.t("restoreThisVersion", {ns: "novelVersionHistoryTab"})}
+                  {isRestoringCurrent
+                    ? uiI18n.t("restoringEllipsis", { ns: "novelVersionHistoryTab" })
+                    : uiI18n.t("previewRestoreButton", { ns: "novelVersionHistoryTab" })}
                 </Button>
               </div>
             </div>
           );
         })}
         {snapshots.length === 0 ? (
-          <div className="rounded-2xl border border-dashed p-6 text-sm text-muted-foreground">{uiI18n.t("noVersionsSavedYetSaveAVersionBeforeMajor", {ns: "novelVersionHistoryTab"})}</div>
+          <div className="p-6 text-sm text-muted-foreground">
+            {uiI18n.t("noVersionsSavedYetSaveAVersionBeforeMajor", { ns: "novelVersionHistoryTab" })}
+          </div>
         ) : null}
       </div>
+
+      <Dialog
+        open={Boolean(previewSnapshotId)}
+        onOpenChange={(open) => {
+          if (!open && !restoreMutation.isPending) {
+            setPreviewSnapshotId(null);
+          }
+        }}
+      >
+        <AppDialogContent
+          title={uiI18n.t("previewDialogTitle", { ns: "novelVersionHistoryTab" })}
+          description={uiI18n.t("previewDialogDescription", { ns: "novelVersionHistoryTab" })}
+          className="lg:max-w-2xl"
+          bodyClassName="space-y-4 overflow-y-auto max-h-[70dvh]"
+          footer={
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={restoreMutation.isPending}
+                onClick={() => setPreviewSnapshotId(null)}
+              >
+                {uiI18n.t("previewCancel", { ns: "novelVersionHistoryTab" })}
+              </Button>
+              <Button
+                size="sm"
+                disabled={!preview || previewQuery.isLoading || restoreMutation.isPending}
+                onClick={() => {
+                  if (previewSnapshotId) {
+                    restoreMutation.mutate(previewSnapshotId);
+                  }
+                }}
+              >
+                {restoreMutation.isPending
+                  ? uiI18n.t("restoringEllipsis", { ns: "novelVersionHistoryTab" })
+                  : uiI18n.t("previewConfirmRestore", { ns: "novelVersionHistoryTab" })}
+              </Button>
+            </>
+          }
+        >
+          {previewQuery.isLoading ? (
+            <div className="py-8 text-center text-sm text-muted-foreground">
+              {uiI18n.t("previewLoading", { ns: "novelVersionHistoryTab" })}
+            </div>
+          ) : previewQuery.isError || !preview ? (
+            <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+              {previewQuery.error instanceof Error
+                ? previewQuery.error.message
+                : uiI18n.t("previewLoadFailed", { ns: "novelVersionHistoryTab" })}
+            </div>
+          ) : (
+            <div className="space-y-4 text-sm">
+              <div className="rounded-xl bg-muted/35 p-3.5 space-y-1.5">
+                <div className="font-medium">
+                  {preview.snapshot.label || uiI18n.t("untitledVersion", { ns: "novelVersionHistoryTab" })}
+                </div>
+                {preview.snapshot.meta.scopeSummary ? (
+                  <div className="text-xs text-muted-foreground">
+                    {uiI18n.t("previewScopeSummary", { ns: "novelVersionHistoryTab" })}：{preview.snapshot.meta.scopeSummary}
+                  </div>
+                ) : null}
+                <div className="flex flex-wrap gap-2 pt-1 text-xs">
+                  <Badge variant="secondary">
+                    {uiI18n.t("previewChangedChapters", { ns: "novelVersionHistoryTab", count: changedChapterCount })}
+                  </Badge>
+                  {unchangedChapterCount > 0 ? (
+                    <Badge variant="outline">
+                      {uiI18n.t("previewUnchangedChapters", { ns: "novelVersionHistoryTab", count: unchangedChapterCount })}
+                    </Badge>
+                  ) : null}
+                  {lockedChapterCount > 0 ? (
+                    <Badge variant="outline">
+                      {uiI18n.t("previewLockedChapters", { ns: "novelVersionHistoryTab", count: lockedChapterCount })}
+                    </Badge>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={preserveManualLocked}
+                    onChange={(event) => setPreserveManualLocked(event.target.checked)}
+                    className="rounded border-border"
+                  />
+                  <span>{uiI18n.t("previewKeepLockedOption", { ns: "novelVersionHistoryTab" })}</span>
+                </label>
+                {preview.volumePlanImpact.hasSnapshotVolumePlan ? (
+                  <label className="flex items-center gap-2 text-sm cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={restoreVolumePlan}
+                      onChange={(event) => setRestoreVolumePlan(event.target.checked)}
+                      className="rounded border-border"
+                    />
+                    <span>{uiI18n.t("previewRestoreVolumeOption", { ns: "novelVersionHistoryTab" })}</span>
+                  </label>
+                ) : null}
+              </div>
+
+              {preview.volumePlanImpact.warning ? (
+                <div className="space-y-1 border-t border-border/50 pt-3">
+                  <div className="text-xs font-medium text-muted-foreground">
+                    {uiI18n.t("previewVolumePlanHeading", { ns: "novelVersionHistoryTab" })}
+                  </div>
+                  <p className="text-xs text-amber-700 dark:text-amber-300">{preview.volumePlanImpact.warning}</p>
+                </div>
+              ) : null}
+
+              {preview.outlineBindingImpact.warning ? (
+                <div className="space-y-1 border-t border-border/50 pt-3">
+                  <div className="text-xs font-medium text-muted-foreground">
+                    {uiI18n.t("previewOutlineBindingHeading", { ns: "novelVersionHistoryTab" })}
+                  </div>
+                  <p className="text-xs text-amber-700 dark:text-amber-300">{preview.outlineBindingImpact.warning}</p>
+                </div>
+              ) : null}
+
+              {preview.worldSliceImpacts.length > 0 ? (
+                <div className="space-y-1 border-t border-border/50 pt-3">
+                  <div className="text-xs font-medium text-muted-foreground">
+                    {uiI18n.t("previewWorldSliceHeading", { ns: "novelVersionHistoryTab" })}
+                  </div>
+                  {preview.worldSliceImpacts.map((slice) => (
+                    <p key={slice.sliceId} className="text-xs text-muted-foreground">
+                      {slice.title}：{slice.reason}
+                    </p>
+                  ))}
+                </div>
+              ) : null}
+
+              {preview.characterVoiceSampleImpacts.length > 0 ? (
+                <div className="space-y-1 border-t border-border/50 pt-3">
+                  <div className="text-xs font-medium text-muted-foreground">
+                    {uiI18n.t("previewVoiceSampleHeading", { ns: "novelVersionHistoryTab" })}
+                  </div>
+                  <ul className="space-y-1 text-xs text-muted-foreground">
+                    {preview.characterVoiceSampleImpacts.map((impact) => (
+                      <li key={impact.characterId}>
+                        <span className="font-medium text-foreground">{impact.characterName}</span>：{impact.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {preview.manualLockedItems.length > 0 ? (
+                <div className="space-y-1 border-t border-border/50 pt-3">
+                  <div className="text-xs font-medium text-muted-foreground">
+                    {uiI18n.t("previewManualLocksHeading", { ns: "novelVersionHistoryTab" })}
+                  </div>
+                  <ul className="space-y-1 text-xs text-muted-foreground">
+                    {preview.manualLockedItems.slice(0, 8).map((item) => (
+                      <li key={`${item.targetType}:${item.targetId}`}>
+                        <span className="font-medium text-foreground">{item.label}</span>：{item.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              <WriteGuardSummaryNotice summary={preview.writeGuardSummary} />
+            </div>
+          )}
+        </AppDialogContent>
+      </Dialog>
     </div>
   );
 }

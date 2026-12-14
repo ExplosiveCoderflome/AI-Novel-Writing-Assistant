@@ -109,6 +109,8 @@ export interface ChapterInput {
   expectedUpdatedAt?: string;
   /** Exact saved body, so derived metadata updates do not conflict with prose edits. */
   expectedContent?: string | null;
+  /** Content hash captured before partial rewrite / AI revision, verified against persisted prose. */
+  expectedContentHash?: string | null;
   title: string;
   order: number;
   content?: string;

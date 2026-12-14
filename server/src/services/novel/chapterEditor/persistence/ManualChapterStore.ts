@@ -7,6 +7,8 @@ import { queueManualChapterTimeline } from "../../../../modules/timeline";
 import type { ChapterInput } from "../../novelCoreShared";
 import { canRemoveManualChapter } from "../domain/manualChapterPolicy";
 import { nextProvenanceAfterUnlock } from "../domain/chapterProvenance";
+import { buildChapterArtifactContentHash } from "../../runtime/artifactSync/ChapterArtifactContentVersion";
+import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../../writeGuard";
 import { MANUAL_CHAPTER_SYNC_TYPE, queueManualChapterSync } from "../synchronization/ManualChapterSyncStore";
 
 /** Shared body-only CAS used by legacy manual editing and manuscript adoption. */
@@ -67,13 +69,51 @@ export class ManualChapterStore {
       throw new Error("章节不存在");
     }
     if (exists.authorProvenance === "human_locked" && typeof input.content === "string" && input.content !== exists.content) {
-      throw new AppError("本章已人工锁定，请先解除锁定后再修改正文。", 409);
+      const outcome = evaluateWriteGuard({
+        targetType: "chapter_prose",
+        targetId: chapterId,
+        field: "content",
+        label: "章节正文",
+        manualLock: true,
+        manualLockReason: "本章已人工锁定，请先解除锁定后再修改正文。",
+        currentValue: exists.content ?? "",
+        nextValue: input.content,
+        conflictMode: "conflict",
+        canRegenerate: false,
+      });
+      throw new AppError("本章已人工锁定，请先解除锁定后再修改正文。", 409, {
+        writeGuardSummary: summarizeWriteGuardOutcomes("partial_rewrite", [outcome]),
+      });
     }
-    const bodyOnly = typeof input.content === "string" && input.expectedContent !== undefined
-      && Object.keys(input).every(key => ["content", "expectedContent", "expectedUpdatedAt"].includes(key));
-    const sameBody = (exists.content ?? "").replace(/\r\n?/g, "\n") === (input.expectedContent ?? "").replace(/\r\n?/g, "\n");
-    if ((bodyOnly && !sameBody) || (!bodyOnly && input.expectedUpdatedAt && exists.updatedAt.getTime() !== new Date(input.expectedUpdatedAt).getTime())) {
-      throw new AppError("本章保存版本已变化。请先查看新内容，再合并你的修改。", 409);
+    const currentContentHash = buildChapterArtifactContentHash(exists.content ?? "");
+    const hasExpectedHash = typeof input.expectedContentHash === "string" && input.expectedContentHash.trim().length > 0;
+    const hashMismatch = hasExpectedHash && input.expectedContentHash!.trim() !== currentContentHash;
+    const bodyOnly = typeof input.content === "string" && (input.expectedContent !== undefined || hasExpectedHash)
+      && Object.keys(input).every(key => ["content", "expectedContent", "expectedContentHash", "expectedUpdatedAt"].includes(key));
+    const sameBody = input.expectedContent === undefined
+      ? !hashMismatch
+      : (exists.content ?? "").replace(/\r\n?/g, "\n") === (input.expectedContent ?? "").replace(/\r\n?/g, "\n");
+    const updatedAtMismatch = Boolean(
+      !bodyOnly && input.expectedUpdatedAt && exists.updatedAt.getTime() !== new Date(input.expectedUpdatedAt).getTime(),
+    );
+    if ((bodyOnly && (!sameBody || hashMismatch)) || hashMismatch || updatedAtMismatch) {
+      const outcome = evaluateWriteGuard({
+        targetType: "chapter_prose",
+        targetId: chapterId,
+        field: "content",
+        label: "章节正文",
+        sourceVersion: hasExpectedHash ? input.expectedContentHash!.trim() : (input.expectedUpdatedAt ?? null),
+        currentVersion: hasExpectedHash ? currentContentHash : exists.updatedAt.toISOString(),
+        expectedValue: input.expectedContent ?? undefined,
+        currentValue: exists.content ?? "",
+        nextValue: typeof input.content === "string" ? input.content : undefined,
+        conflictMode: "conflict",
+        canRegenerate: true,
+        normalizeWhitespace: false,
+      });
+      throw new AppError("本章保存版本已变化。请先查看新内容，再合并你的修改。", 409, {
+        writeGuardSummary: summarizeWriteGuardOutcomes("partial_rewrite", [outcome]),
+      });
     }
 
     const chapter = await prisma.$transaction(async (tx) => {

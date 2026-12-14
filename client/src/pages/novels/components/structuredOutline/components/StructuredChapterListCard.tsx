@@ -1,6 +1,9 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
+import { WriteGuardSummaryNotice } from "@/components/common/WriteGuardSummaryNotice";
 import { polishNovelVolumeChapterTitles } from "@/api/novel/volumes";
 import { queryKeys } from "@/api/queryKeys";
 import AiButton from "@/components/common/AiButton";
@@ -109,10 +112,11 @@ export default function StructuredChapterListCard(props: StructuredChapterListCa
 
   const queryClient = useQueryClient();
   const llm = useLLMStore();
+  const [polishGuardSummary, setPolishGuardSummary] = useState<WriteGuardSummary | null>(null);
   const polishableChapters = (selectedBeatKey === "all" ? selectedVolumeChapters : visibleChapters)
     .filter((chapter) => !chapterHasDraftContent(chapter, draftedChapterIds));
   const polishTitlesMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (overrideChapterOrders?: number[]) => {
       if (!novelId) {
         throw new Error(uiI18n.t("polishChapterTitlesFailed", { ns: "novelStructuredChapterListCard" }));
       }
@@ -120,9 +124,9 @@ export default function StructuredChapterListCard(props: StructuredChapterListCa
         provider: llm.provider || undefined,
         model: llm.model || undefined,
         temperature: llm.temperature,
-        chapterOrders: selectedBeatKey === "all"
+        chapterOrders: overrideChapterOrders ?? (selectedBeatKey === "all"
           ? undefined
-          : polishableChapters.map((chapter) => chapter.chapterOrder),
+          : polishableChapters.map((chapter) => chapter.chapterOrder)),
       });
       if (!response.success || !response.data) {
         throw new Error(response.error || uiI18n.t("polishChapterTitlesFailed", { ns: "novelStructuredChapterListCard" }));
@@ -131,6 +135,11 @@ export default function StructuredChapterListCard(props: StructuredChapterListCa
     },
     onSuccess: async (result) => {
       const skippedCount = result.skippedOrders?.length ?? 0;
+      if (result.writeGuardSummary && result.writeGuardSummary.items.length > 0) {
+        setPolishGuardSummary(result.writeGuardSummary);
+      } else {
+        setPolishGuardSummary(null);
+      }
       if (novelId && (result.polishedCount > 0 || skippedCount > 0)) {
         queryClient.setQueryData(queryKeys.novels.volumeWorkspace(novelId), {
           success: true,
@@ -256,7 +265,7 @@ export default function StructuredChapterListCard(props: StructuredChapterListCa
               {novelId && selectedVolumeChapters.length > 0 ? (
                 <AiButton
                   variant="outline"
-                  onClick={() => polishTitlesMutation.mutate()}
+                  onClick={() => polishTitlesMutation.mutate(undefined)}
                   disabled={isGeneratingChapterList || polishTitlesMutation.isPending || locked || polishableChapters.length === 0}
                 >
                   {polishTitlesMutation.isPending
@@ -284,6 +293,22 @@ export default function StructuredChapterListCard(props: StructuredChapterListCa
         </div>
       </CardHeader>
       <CardContent className="space-y-3 pt-0">
+        {polishGuardSummary ? (
+          <WriteGuardSummaryNotice
+            summary={polishGuardSummary}
+            regenerating={polishTitlesMutation.isPending}
+            onRegenerate={(items) => {
+              const targetIds = new Set(items.map((item) => item.targetId));
+              const retryOrders = selectedVolumeChapters
+                .filter((chapter) => targetIds.has(chapter.id) && !chapterHasDraftContent(chapter, draftedChapterIds))
+                .map((chapter) => chapter.chapterOrder);
+              if (retryOrders.length > 0) {
+                polishTitlesMutation.mutate(retryOrders);
+              }
+            }}
+            onDismiss={() => setPolishGuardSummary(null)}
+          />
+        ) : null}
         {isGeneratingCurrentVolume ? (
           <div className="space-y-2 text-sm" role="status" aria-live="polite">
             <div>{chapterListProgress?.label ?? uiI18n.t("preparingChapterPlanningContext", {ns: "novelStructuredChapterListCard"})}</div>

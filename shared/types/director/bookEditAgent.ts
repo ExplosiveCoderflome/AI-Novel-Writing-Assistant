@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { WriteGuardSummary } from "../writeGuard.js";
 
 export const BOOK_EDIT_CONTRACT_FIELDS = [
   "readingPromise",
@@ -464,6 +465,7 @@ export interface ApplyBookEditPlanResult {
   directives: BookSteeringDirective[];
   queuedBatches: QueuedBookEditBatch[];
   plan: BookEditPlan;
+  writeGuardSummary?: WriteGuardSummary;
 }
 
 export const prepareBookEditProseReviewSchema = z.object({

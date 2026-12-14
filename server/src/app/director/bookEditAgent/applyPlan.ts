@@ -55,6 +55,7 @@ import {
   readBookSteeringDirectives,
   removeBookSteeringDirective,
 } from "./steeringDirectives";
+import { assertBookEditFieldGuard, buildBookEditWriteGuardSummary } from "./writeGuardAdapter";
 
 type BookContractOp = Extract<BookEditOperation, { targetType: "book_contract" }>;
 type CharacterOp = Extract<BookEditOperation, { targetType: "character" }>;
@@ -95,14 +96,18 @@ async function applyBookContractOps(novelId: string, ops: BookContractOp[], tx: 
   for (const op of ops) {
     if (op.field === "absoluteRedLines") {
       const currentText = current.absoluteRedLines.join("\n").trim();
-      if (currentText !== op.before.trim()) {
-        throw new AppError("书级创作红线在生成方案后已变化，请重新生成方案后再应用。", 409);
-      }
+      assertBookEditFieldGuard({
+        op,
+        currentValue: currentText,
+        message: "书级创作红线在生成方案后已变化，请重新生成方案后再应用。",
+      });
       next.absoluteRedLines = normalizeLineList(op.after);
     } else {
-      if ((current[op.field] ?? "").trim() !== op.before.trim()) {
-        throw new AppError(`书级创作约定「${op.label}」已变化，请重新生成方案后再应用。`, 409);
-      }
+      assertBookEditFieldGuard({
+        op,
+        currentValue: current[op.field] ?? "",
+        message: `书级创作约定「${op.label}」已变化，请重新生成方案后再应用。`,
+      });
       next[op.field] = op.after.trim();
     }
   }
@@ -130,9 +135,11 @@ async function applyCharacterOps(
     const data: Record<string, unknown> = {};
     for (const op of charOps) {
       const currentValue = (row[op.field] ?? "").trim();
-      if (currentValue !== op.before.trim()) {
-        throw new AppError(`角色「${op.characterName}」的「${op.label}」已变化，请重新生成方案后再应用。`, 409);
-      }
+      assertBookEditFieldGuard({
+        op,
+        currentValue,
+        message: `角色「${op.characterName}」的「${op.label}」已变化，请重新生成方案后再应用。`,
+      });
       const nextVal = op.after.trim();
       if (op.field === "role" && !nextVal) {
         throw new AppError(`角色「${op.characterName}」的角色定位不能为空，请重新生成方案后再应用。`, 400);
@@ -181,9 +188,14 @@ async function applyVolumeOps(
 
   for (const op of ops) {
     const matches = snapshot.volumes.filter(vol => vol.id === op.volumeId);
-    if (matches.length !== 1 || (matches[0][op.field]?.trim() ?? "") !== op.before.trim()) {
+    if (matches.length !== 1) {
       throw new AppError(`第 ${op.volumeOrder} 卷的「${op.label}」已变化，请重新生成方案后再应用。`, 409);
     }
+    assertBookEditFieldGuard({
+      op,
+      currentValue: matches[0][op.field] ?? "",
+      message: `第 ${op.volumeOrder} 卷的「${op.label}」已变化，请重新生成方案后再应用。`,
+    });
     const nextVal = op.after.trim();
     if (op.field === "title") {
       matches[0].title = nextVal;
@@ -299,9 +311,11 @@ async function applyChapterPlanOps(
 
     for (const op of planOps) {
       const currentVal = (dbRow?.[op.field] ?? targetPlan[op.field] ?? "").trim();
-      if (currentVal !== op.before.trim()) {
-        throw new AppError(`第 ${op.chapterOrder} 章的「${op.label}」已变化，请重新生成方案后再应用。`, 409);
-      }
+      assertBookEditFieldGuard({
+        op,
+        currentValue: currentVal,
+        message: `第 ${op.chapterOrder} 章的「${op.label}」已变化，请重新生成方案后再应用。`,
+      });
       const nextVal = op.after.trim();
       if (op.field === "title" || op.field === "summary") {
         targetPlan[op.field] = nextVal;
@@ -779,12 +793,17 @@ async function applyOperationSet(params: {
     const plan: BookEditPlan = parsed.data;
     const alreadyApplied = new Set(plan.appliedOperationIds);
     const selected: BookEditOperation[] = [];
+    const skippedOps: BookEditOperation[] = [];
     const skippedIds: string[] = [];
     for (const opId of new Set(operationIds)) {
       const operation = plan.operations.find(item => item.id === opId);
       if (!operation) throw new AppError(`找不到修改项 ${opId}。`, 400);
-      if (alreadyApplied.has(opId)) skippedIds.push(opId);
-      else selected.push(operation);
+      if (alreadyApplied.has(opId)) {
+        skippedIds.push(opId);
+        skippedOps.push(operation);
+      } else {
+        selected.push(operation);
+      }
     }
 
     let queuedBatches = await readQueuedBookEditBatches(novelId, tx);
@@ -792,6 +811,7 @@ async function applyOperationSet(params: {
       throw new AppError("这批排队修改已处理，请查看最新结果。", 409);
     }
     let queuedBatch: QueuedBookEditBatch | null = null;
+    const queuedOps: BookEditOperation[] = [];
     const queuedIds: string[] = [];
     const warnings: string[] = [];
     const directivesToApply = selected.filter((op): op is DirectiveOp => op.targetType === "steering_directive");
@@ -825,6 +845,7 @@ async function applyOperationSet(params: {
           } else {
             queuedBatch = queuedBatches.find(batch => batch.turnId === turnId && batch.status === "queued") ?? null;
           }
+          queuedOps.push(...materials);
           queuedIds.push(...materials.map(op => op.id));
           warnings.push("所选资料修改已加入安全边界队列。");
           materials = [];
@@ -865,7 +886,13 @@ async function applyOperationSet(params: {
       }
     }
 
-    const appliedIds = [...materials, ...directivesToApply].map(op => op.id);
+    const appliedOps = [...materials, ...directivesToApply];
+    const appliedIds = appliedOps.map(op => op.id);
+    const writeGuardSummary = buildBookEditWriteGuardSummary({
+      appliedOps,
+      skippedOps,
+      queuedOps,
+    });
     let nextPlan = plan;
     if (appliedIds.length) {
       const appliedOperationIds = Array.from(new Set([...plan.appliedOperationIds, ...appliedIds]));
@@ -890,7 +917,17 @@ async function applyOperationSet(params: {
     return {
       contract,
       characterIds: Array.from(new Set([...edited, ...created, ...related])),
-      result: { appliedIds, skippedIds, queuedIds, queuedBatch, warnings, directives, queuedBatches, plan: nextPlan },
+      result: {
+        appliedIds,
+        skippedIds,
+        queuedIds,
+        queuedBatch,
+        warnings,
+        directives,
+        queuedBatches,
+        plan: nextPlan,
+        writeGuardSummary,
+      },
     };
   }, { isolationLevel: "Serializable" }), { label: "director.book_edit_agent.apply" });
 
