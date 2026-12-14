@@ -6,15 +6,26 @@ import { getLocale } from "@/i18n";
 
 interface WriteGuardSummaryNoticeProps {
   summary: WriteGuardSummary;
+  mode?: "result" | "preview";
   onRegenerate?: (items: WriteGuardItemOutcome[]) => void;
   regenerating?: boolean;
   regenerateLabel?: string;
   onDismiss?: () => void;
 }
 
-function decisionLabel(decision: WriteGuardItemOutcome["decision"], isEn: boolean): string {
-  if (decision === "apply") return isEn ? "Applied" : "已应用";
-  if (decision === "skip") return isEn ? "Kept existing" : "已跳过";
+function decisionLabel(
+  decision: WriteGuardItemOutcome["decision"],
+  isEn: boolean,
+  isPreview: boolean,
+): string {
+  if (decision === "apply") {
+    if (isPreview) return isEn ? "Will apply" : "将恢复/应用";
+    return isEn ? "Applied" : "已应用";
+  }
+  if (decision === "skip") {
+    if (isPreview) return isEn ? "Will keep" : "将保留现有";
+    return isEn ? "Kept existing" : "已跳过";
+  }
   if (decision === "conflict") return isEn ? "Needs review" : "有新变动";
   return isEn ? "Pending" : "待确认";
 }
@@ -27,12 +38,14 @@ function compactPreview(value: string | null | undefined, max = 90): string {
 
 export function WriteGuardSummaryNotice({
   summary,
+  mode = "result",
   onRegenerate,
   regenerating = false,
   regenerateLabel,
   onDismiss,
 }: WriteGuardSummaryNoticeProps) {
   const isEn = getLocale().startsWith("en");
+  const isPreview = mode === "preview";
   const attentionItems = summary.items.filter((item) => item.decision !== "apply");
   const regeneratableItems = attentionItems.filter((item) => item.canRegenerate);
   const [expanded, setExpanded] = useState(attentionItems.length > 0 && attentionItems.length <= 5);
@@ -44,10 +57,18 @@ export function WriteGuardSummaryNotice({
   const hasWarning = summary.skippedCount > 0 || summary.conflictCount > 0 || summary.pendingCount > 0;
   const parts: string[] = [];
   if (summary.appliedCount > 0) {
-    parts.push(isEn ? `Applied ${summary.appliedCount}` : `已应用 ${summary.appliedCount} 项`);
+    parts.push(
+      isPreview
+        ? (isEn ? `Will apply ${summary.appliedCount}` : `将恢复 ${summary.appliedCount} 项`)
+        : (isEn ? `Applied ${summary.appliedCount}` : `已应用 ${summary.appliedCount} 项`),
+    );
   }
   if (summary.skippedCount > 0) {
-    parts.push(isEn ? `Skipped ${summary.skippedCount}` : `已跳过 ${summary.skippedCount} 项`);
+    parts.push(
+      isPreview
+        ? (isEn ? `Will skip ${summary.skippedCount}` : `将保留跳过 ${summary.skippedCount} 项`)
+        : (isEn ? `Skipped ${summary.skippedCount}` : `已跳过 ${summary.skippedCount} 项`),
+    );
   }
   if (summary.conflictCount > 0) {
     parts.push(isEn ? `Needs update ${summary.conflictCount}` : `有新变动 ${summary.conflictCount} 项`);
@@ -122,7 +143,7 @@ export function WriteGuardSummaryNotice({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{item.label || `${item.targetType} · ${item.field}`}</span>
                   <span className="rounded bg-background/70 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                    {decisionLabel(item.decision, isEn)}
+                    {decisionLabel(item.decision, isEn, isPreview)}
                   </span>
                 </div>
                 {item.message ? <div className="text-muted-foreground">{item.message}</div> : null}

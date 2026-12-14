@@ -27,6 +27,7 @@ const snapshotRestoreSchema = z.object({
   snapshotId: z.string().trim().min(1),
   preserveManualLocked: z.boolean().optional(),
   restoreVolumePlan: z.boolean().optional(),
+  forceRestoreVolumePlan: z.boolean().optional(),
   skipUnchanged: z.boolean().optional(),
   selectedChapterIds: z.array(z.string().trim().min(1)).max(2500).optional(),
 });
@@ -141,11 +142,18 @@ export function registerNovelSnapshotCharacterRoutes(
     async (req, res, next) => {
       try {
         const { id } = req.params as z.infer<typeof idParamsSchema>;
-        const { snapshotId, preserveManualLocked, restoreVolumePlan, skipUnchanged, selectedChapterIds } =
-          req.body as z.infer<typeof snapshotRestoreSchema>;
+        const {
+          snapshotId,
+          preserveManualLocked,
+          restoreVolumePlan,
+          forceRestoreVolumePlan,
+          skipUnchanged,
+          selectedChapterIds,
+        } = req.body as z.infer<typeof snapshotRestoreSchema>;
         const data = await novelService.restoreFromSnapshot(id, snapshotId, {
           preserveManualLocked,
           restoreVolumePlan,
+          forceRestoreVolumePlan,
           skipUnchanged,
           selectedChapterIds,
         });

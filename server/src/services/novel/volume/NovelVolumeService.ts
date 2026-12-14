@@ -14,7 +14,11 @@ import type {
   WriteGuardSummary,
 } from "@ai-novel/shared/types/novel";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
-import { prepareGuardedRegenerationCommit } from "./volumeRegenerationGuard";
+import {
+  advanceRegenerationBaseline,
+  mergeWriteGuardSummaries,
+  prepareGuardedRegenerationCommit,
+} from "./volumeRegenerationGuard";
 import { DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE } from "../../../modules/director";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../../db/prisma";
@@ -806,9 +810,10 @@ export class NovelVolumeService {
         : options.draftVolumes
           ? mergeVolumeWorkspaceInput(novelId, persistedWorkspace, { volumes: options.draftVolumes })
           : persistedWorkspace;
-      let rollingBaselineWorkspace = workspace;
+      let effectiveBaselineWorkspace = structuredClone(workspace);
       const baselineActiveVersionId = persistedWorkspace.activeVersionId ?? null;
-      let lastWriteGuardSummary: WriteGuardSummary | undefined;
+      let lastPersistedDocument: VolumePlanDocument | undefined;
+      let accumulatedWriteGuardSummary: WriteGuardSummary | undefined;
       logMemoryUsage({
         event: "before_generate",
         component: "generateVolumes",
@@ -842,7 +847,7 @@ export class NovelVolumeService {
                   emitEvent: false,
                   syncPayoffLedger: false,
                   regenerationBaseline: {
-                    baselineWorkspace: rollingBaselineWorkspace,
+                    baselineWorkspace: effectiveBaselineWorkspace,
                     baselineActiveVersionId,
                   },
                   memoryTelemetry: {
@@ -857,9 +862,17 @@ export class NovelVolumeService {
                 })
                 : event.document;
               if (shouldPersistIntermediate) {
-                rollingBaselineWorkspace = persistedDocument;
+                lastPersistedDocument = persistedDocument;
                 if (persistedDocument.writeGuardSummary) {
-                  lastWriteGuardSummary = persistedDocument.writeGuardSummary;
+                  effectiveBaselineWorkspace = advanceRegenerationBaseline(
+                    effectiveBaselineWorkspace,
+                    persistedDocument,
+                    persistedDocument.writeGuardSummary,
+                  );
+                  accumulatedWriteGuardSummary = mergeWriteGuardSummaries(
+                    accumulatedWriteGuardSummary,
+                    persistedDocument.writeGuardSummary,
+                  );
                 }
               }
               await options.onIntermediateDocument?.({
@@ -871,6 +884,48 @@ export class NovelVolumeService {
         },
         storyMacroPlanService: this.storyMacroPlanService,
       });
+      let finalDocument: VolumePlanDocument = lastPersistedDocument ?? generatedDocument;
+      if (options.persistBeforeReturn && !lastPersistedDocument) {
+        const persisted = await this.persistWorkspaceDocument(novelId, generatedDocument, {
+          regenerationBaseline: {
+            baselineWorkspace: effectiveBaselineWorkspace,
+            baselineActiveVersionId,
+          },
+          memoryTelemetry: {
+            taskId: options.taskId,
+            stage: resolveVolumeGenerationTelemetryStage(options),
+            itemKey: resolveVolumeGenerationTelemetryItemKey(options),
+            scope: options.scope ?? "strategy",
+            entrypoint: options.entrypoint,
+            volumeId: options.targetVolumeId,
+            chapterId: options.targetChapterId,
+          },
+        });
+        finalDocument = persisted;
+        if (persisted.writeGuardSummary) {
+          accumulatedWriteGuardSummary = mergeWriteGuardSummaries(
+            accumulatedWriteGuardSummary,
+            persisted.writeGuardSummary,
+          );
+        }
+      }
+      const versionSwitched = Boolean(
+        accumulatedWriteGuardSummary?.items.some((item) => item.reason === "version_switched"),
+      );
+      if (options.syncToChapterExecution && !versionSwitched) {
+        const syncPreview = await this.syncVolumeChaptersWithOptions(novelId, {
+          volumes: finalDocument.volumes,
+          preserveContent: true,
+          applyDeletes: false,
+        }, {
+          emitEvent: false,
+          syncPayoffLedger: false,
+        });
+        const synced = await this.getVolumes(novelId, { hydrateCanonical: false });
+        finalDocument = syncPreview.warnings?.length
+          ? { ...synced, warnings: syncPreview.warnings }
+          : synced;
+      }
       logMemoryUsage({
         event: "before_return",
         component: "generateVolumes",
@@ -882,13 +937,13 @@ export class NovelVolumeService {
         entrypoint: options.entrypoint,
         volumeId: options.targetVolumeId,
         chapterId: options.targetChapterId,
-        volumeCount: generatedDocument.volumes.length,
-        chapterCount: generatedDocument.volumes.reduce((sum, volume) => sum + volume.chapters.length, 0),
-        beatSheetCount: generatedDocument.beatSheets.length,
+        volumeCount: finalDocument.volumes.length,
+        chapterCount: finalDocument.volumes.reduce((sum, volume) => sum + volume.chapters.length, 0),
+        beatSheetCount: finalDocument.beatSheets.length,
       });
-      return lastWriteGuardSummary
-        ? { ...generatedDocument, writeGuardSummary: lastWriteGuardSummary }
-        : generatedDocument;
+      return accumulatedWriteGuardSummary
+        ? { ...finalDocument, writeGuardSummary: accumulatedWriteGuardSummary }
+        : finalDocument;
     });
   }
 

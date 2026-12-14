@@ -174,7 +174,7 @@ export class ChapterArtifactDeltaService {
         stateSnapshotId: aggregate.stateSnapshotId ?? null,
       }));
     }
-    return this.toSyncResult(extraction, aggregate);
+    return this.toSyncResult(extraction, aggregate, input.chapterId);
   }
 
   async extractChapterArtifacts(input: ChapterArtifactDeltaSyncInput): Promise<ChapterArtifactExtractionResult> {
@@ -467,12 +467,16 @@ export class ChapterArtifactDeltaService {
   toSyncResult(
     extraction: ChapterArtifactExtractionResult,
     aggregate: ChapterArtifactConsumerResult,
+    chapterId?: string,
   ): ChapterArtifactDeltaSyncResult {
     const syncPlan = extraction.output.syncPlan;
+    const targetId = chapterId ?? extraction.contentHash;
+    const payoffWritten = (aggregate.payoffDeltaCount ?? 0) > 0;
+    const dynamicsWritten = (aggregate.characterDynamicsCount ?? 0) > 0;
     const outcomes: WriteGuardItemOutcome[] = [
       evaluateWriteGuard({
         targetType: "artifact_sync",
-        targetId: extraction.contentHash,
+        targetId,
         field: "state_snapshot",
         label: "章节状态快照",
         sourceVersion: extraction.contentHash,
@@ -482,23 +486,27 @@ export class ChapterArtifactDeltaService {
       }),
       evaluateWriteGuard({
         targetType: "artifact_sync",
-        targetId: extraction.contentHash,
+        targetId,
         field: "payoff_ledger",
         label: "伏笔账本",
         sourceVersion: extraction.contentHash,
         currentVersion: extraction.contentHash,
-        duplicateOrNoop: syncPlan.payoffLedger === "skip",
-        duplicateOrNoopReason: "本章无伏笔变化，已跳过账本写入。",
+        duplicateOrNoop: syncPlan.payoffLedger === "skip" || !payoffWritten,
+        duplicateOrNoopReason: syncPlan.payoffLedger === "skip"
+          ? "本章无伏笔变化，已跳过账本写入。"
+          : "本章实际未写入新的伏笔变动。",
       }),
       evaluateWriteGuard({
         targetType: "artifact_sync",
-        targetId: extraction.contentHash,
+        targetId,
         field: "character_dynamics",
         label: "角色动态",
         sourceVersion: extraction.contentHash,
         currentVersion: extraction.contentHash,
-        duplicateOrNoop: syncPlan.characterDynamics === "skip",
-        duplicateOrNoopReason: "本章无角色关系变化，已跳过更新。",
+        duplicateOrNoop: syncPlan.characterDynamics === "skip" || !dynamicsWritten,
+        duplicateOrNoopReason: syncPlan.characterDynamics === "skip"
+          ? "本章无角色关系变化，已跳过更新。"
+          : "本章实际未写入新的角色动态。",
       }),
     ];
     return {

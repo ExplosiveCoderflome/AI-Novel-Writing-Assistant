@@ -421,3 +421,162 @@ test("Stage 1: snapshot preview is read-only and guarded restore protects manual
   assert.equal(finalCh2.content, "程秩淡淡道：“账本上的灵石一分都不能少。”", "Unlocked changed chapter must be restored");
   assert.equal(finalCh3.content, "第三章保持不变的正文。", "Unchanged chapter must stay untouched");
 });
+
+test("Stage 1 remediation (A1/A2): multi-batch volume regeneration and slimResponse preserve concurrent author edits and return writeGuardSummary", async (t) => {
+  const { registerNovelVolumeRoutes } = require("../../dist/modules/novel/planning/http/novelVolumeRoutes");
+  const gen = require("../../dist/services/novel/volume/volumeGenerationOrchestrator");
+
+  for (const multiple of [false, true]) {
+    const { novel } = await seedBookWithVolumes(multiple ? "regen-multi-chunk" : "regen-slim-single");
+    const svc = new NovelVolumeService();
+    svc.syncPayoffLedger = () => {};
+    const read = () => svc.getVolumes(novel.id, { hydrateCanonical: false });
+    let afterFirstChunk;
+    let afterSecondChunk;
+
+    t.mock.method(gen, "generateVolumePlanDocument", async ({ workspace, options }) => {
+      const generated = structuredClone(workspace);
+      const author = structuredClone(workspace);
+      generated.volumes[0].title = "AI TITLE";
+      generated.volumes[0].summary = "NEW SUMMARY";
+      author.volumes[0].title = "AUTHOR TITLE";
+      await svc.updateVolumes(novel.id, { volumes: author.volumes, syncToChapterExecution: false });
+      await options.onIntermediateDocument({ document: generated, scope: "chapter_list", isFinal: !multiple });
+      afterFirstChunk = (await read()).volumes[0].title;
+      if (multiple) {
+        const finalDoc = structuredClone(generated);
+        finalDoc.volumes[0].summary = "FINAL SUMMARY";
+        await options.onIntermediateDocument({ document: finalDoc, scope: "chapter_list", isFinal: true });
+        afterSecondChunk = (await read()).volumes[0].title;
+        return finalDoc;
+      }
+      return generated;
+    });
+
+    let handler;
+    const router = {
+      get() {},
+      put() {},
+      patch() {},
+      delete() {},
+      post(url, ...handlers) {
+        if (url === "/:id/volumes/generate") handler = handlers.at(-1);
+      },
+    };
+    registerNovelVolumeRoutes({ router, novelService: svc });
+    const req = {
+      params: { id: novel.id },
+      body: {
+        scope: "chapter_list",
+        slimResponse: true,
+        generationMode: "full_volume",
+        targetVolumeId: (await read()).volumes[0].id,
+      },
+      get: () => "application/json",
+    };
+    let response;
+    await handler(req, { status() { return this; }, json(data) { response = data; } }, (err) => { throw err; });
+    assert.equal(response.success, true);
+    assert.ok(response.data.writeGuardSummary, "Slim response must retain writeGuardSummary");
+    assert.ok(response.data.writeGuardSummary.skippedCount >= 1);
+    const finalDoc = await read();
+    assert.equal(afterFirstChunk, "AUTHOR TITLE");
+    if (multiple) {
+      assert.equal(afterSecondChunk, "AUTHOR TITLE");
+      assert.equal(finalDoc.volumes[0].summary, "FINAL SUMMARY");
+    } else {
+      assert.equal(finalDoc.volumes[0].summary, "NEW SUMMARY");
+    }
+    assert.equal(finalDoc.volumes[0].title, "AUTHOR TITLE");
+  }
+});
+
+test("Stage 1 remediation (A3/A4/A5/A6): post-backup lock protection, version_switched consistency, empty selection, and title-only restore", async () => {
+  const app = new DefaultNovelApplicationServices();
+  const store = new ManualChapterStore();
+  const volSvc = new NovelVolumeService();
+
+  // A3: Chapter edited & locked AFTER pre-restore backup starts MUST NOT be overwritten
+  {
+    const { novel, chapters } = await seedBookWithVolumes("a3-post-backup-lock");
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+    const id = chapters[0].id;
+    await store.updateChapter(novel.id, id, { content: "author revision" });
+    const origBackup = app.createNovelSnapshot.bind(app);
+    app.createNovelSnapshot = async (...args) => {
+      const created = await origBackup(...args);
+      await store.updateChapter(novel.id, id, { content: "FINAL AUTHOR LOCK" });
+      await store.setChapterProvenance(novel.id, id, { locked: true });
+      return created;
+    };
+    try {
+      await app.restoreFromSnapshot(novel.id, snap.id, { restoreVolumePlan: false, preserveManualLocked: true });
+    } finally {
+      app.createNovelSnapshot = origBackup;
+    }
+    const row = await prisma.chapter.findUniqueOrThrow({ where: { id } });
+    assert.equal(row.authorProvenance, "human_locked");
+    assert.equal(row.content, "FINAL AUTHOR LOCK");
+  }
+
+  // A4: version_switched in preview MUST also skip in restore
+  {
+    const { novel } = await seedBookWithVolumes("a4-version-switched");
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+    const read = () => volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    const previous = await read();
+    previous.volumes[0].title = "AUTHOR VERSION 2";
+    const draft = await volSvc.createVolumeDraft(novel.id, { volumes: previous.volumes, baseVersion: 1 });
+    await volSvc.activateVolumeVersion(novel.id, draft.id);
+    const preview = await app.previewRestoreFromSnapshot(novel.id, snap.id);
+    const item = preview.writeGuardSummary.items.find((i) => i.field === "volumes");
+    assert.equal(item?.decision, "skip");
+    assert.equal(item?.reason, "version_switched");
+    const result = await app.restoreFromSnapshot(novel.id, snap.id);
+    assert.equal(result.restoredVolumePlan, false);
+    assert.equal((await read()).volumes[0].title, "AUTHOR VERSION 2");
+  }
+
+  // A5: explicit selectedChapterIds: [] MUST restore 0 chapters
+  {
+    const { novel, chapters } = await seedBookWithVolumes("a5-empty-selection");
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+    await store.updateChapter(novel.id, chapters[1].id, { content: "KEEP MY NEW PROSE" });
+    await app.restoreFromSnapshot(novel.id, snap.id, { restoreVolumePlan: false, selectedChapterIds: [] });
+    assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: chapters[1].id } })).content, "KEEP MY NEW PROSE");
+  }
+
+  // A6: title-only change MUST be restorable and match preview
+  {
+    const { novel, chapters } = await seedBookWithVolumes("a6-title-only");
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+    await prisma.chapter.update({ where: { id: chapters[2].id }, data: { title: "TITLE ONLY" } });
+    const preview = await app.previewRestoreFromSnapshot(novel.id, snap.id, { restoreVolumePlan: false });
+    assert.equal(preview.chapterImpacts[2].defaultAction, "restore");
+    await app.restoreFromSnapshot(novel.id, snap.id, { restoreVolumePlan: false });
+    assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: chapters[2].id } })).title, chapters[2].title);
+  }
+});
+
+test("Stage 1 remediation: artifact backfill writeGuardSummary reflects real write counts and chapterId", () => {
+  const { ChapterArtifactDeltaService } = require("../../dist/services/novel/runtime/ChapterArtifactDeltaService");
+  const svc = new ChapterArtifactDeltaService();
+  const result = svc.toSyncResult(
+    {
+      contentHash: "hash-abc",
+      output: {
+        syncPlan: { payoffLedger: "incremental", characterDynamics: "incremental" },
+        requiresFullReconcile: false,
+      },
+    },
+    {
+      stateSnapshotId: "snap-1",
+      payoffDeltaCount: 0,
+      characterDynamicsCount: 0,
+    },
+    "chapter-real-id",
+  );
+  assert.equal(result.writeGuardSummary.appliedCount, 1);
+  assert.equal(result.writeGuardSummary.skippedCount, 2);
+  assert.equal(result.writeGuardSummary.items[0].targetId, "chapter-real-id");
+});

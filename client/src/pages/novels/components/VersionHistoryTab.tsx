@@ -258,6 +258,60 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
                 </div>
               </div>
 
+              {preview.chapterImpacts.some((item) => item.changed) ? (
+                <div className="space-y-1.5 border-t border-border/50 pt-3">
+                  <div className="text-xs font-medium text-muted-foreground">
+                    将受影响的章节明细
+                  </div>
+                  <ul className="max-h-44 space-y-1.5 overflow-y-auto pr-1 text-xs">
+                    {preview.chapterImpacts
+                      .filter((item) => item.changed)
+                      .slice(0, 20)
+                      .map((item) => {
+                        const lengthDelta = item.snapshotLength - item.currentLength;
+                        const deltaText = lengthDelta === 0
+                          ? "字数不变"
+                          : lengthDelta > 0
+                            ? `+${lengthDelta} 字`
+                            : `${lengthDelta} 字`;
+                        return (
+                          <li
+                            key={item.chapterId}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/35 px-2.5 py-1.5"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-medium">
+                                第 {item.chapterOrder} 章《{item.title}》
+                              </span>
+                              {item.titleChanged && item.snapshotTitle !== item.title ? (
+                                <span className="ml-1.5 text-muted-foreground">
+                                  → 《{item.snapshotTitle}》
+                                </span>
+                              ) : null}
+                              <span className="ml-2 text-muted-foreground">
+                                {item.contentChanged ? `${item.currentLength} → ${item.snapshotLength} 字（${deltaText}）` : "仅标题/章序变更"}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {item.manualLocked ? (
+                                <Badge variant="outline" className="text-[11px]">已人工锁定</Badge>
+                              ) : item.humanEdited ? (
+                                <Badge variant="outline" className="text-[11px]">含手改记录</Badge>
+                              ) : null}
+                              <Badge
+                                variant={item.defaultAction === "restore" ? "secondary" : "outline"}
+                                className="text-[11px]"
+                              >
+                                {item.defaultAction === "restore" ? "将恢复" : "将保留现有"}
+                              </Badge>
+                            </div>
+                          </li>
+                        );
+                      })}
+                  </ul>
+                </div>
+              ) : null}
+
               <div className="space-y-2">
                 <label className="flex items-center gap-2 text-sm cursor-pointer">
                   <input
@@ -342,7 +396,7 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
                 </div>
               ) : null}
 
-              <WriteGuardSummaryNotice summary={preview.writeGuardSummary} />
+              <WriteGuardSummaryNotice summary={preview.writeGuardSummary} mode="preview" />
             </div>
           )}
         </AppDialogContent>

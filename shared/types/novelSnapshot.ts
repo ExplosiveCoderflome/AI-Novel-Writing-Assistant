@@ -23,6 +23,7 @@ export interface NovelSnapshotMeta {
 export interface NovelSnapshotRestoreOptions {
   preserveManualLocked?: boolean;
   restoreVolumePlan?: boolean;
+  forceRestoreVolumePlan?: boolean;
   skipUnchanged?: boolean;
   selectedChapterIds?: string[];
 }
@@ -30,10 +31,12 @@ export interface NovelSnapshotRestoreOptions {
 export interface NovelSnapshotChapterImpact {
   chapterId: string;
   chapterOrder: number;
+  snapshotOrder?: number;
   title: string;
   snapshotTitle: string;
   changed: boolean;
   titleChanged: boolean;
+  orderChanged?: boolean;
   contentChanged: boolean;
   currentLength: number;
   snapshotLength: number;

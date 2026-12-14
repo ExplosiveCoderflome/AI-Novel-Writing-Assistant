@@ -317,6 +317,106 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
   };
 }
 
+/**
+ * Advances the regeneration baseline ONLY for fields/sections that were actually applied
+ * by the guarded merge. Skipped or conflicted fields keep their pre-generation baseline so
+ * subsequent chunks from the same generator cannot overwrite concurrent author edits.
+ */
+export function advanceRegenerationBaseline(
+  previousBaseline: VolumePlanDocument,
+  mergedWorkspace: VolumePlanDocument,
+  writeGuardSummary: WriteGuardSummary,
+): VolumePlanDocument {
+  const nextBaseline = structuredClone(previousBaseline);
+  const appliedKeys = new Set(
+    writeGuardSummary.items
+      .filter((item) => item.decision === "apply")
+      .map((item) => `${item.targetType}:${item.targetId}:${item.field}`),
+  );
+  const baseVolById = new Map(nextBaseline.volumes.map((v) => [v.id, v]));
+
+  for (const mergedVol of mergedWorkspace.volumes) {
+    const existingBaseVol = baseVolById.get(mergedVol.id);
+    if (!existingBaseVol) {
+      if (appliedKeys.has(`volume_plan:${mergedVol.id}:volume`)) {
+        const cloned = structuredClone(mergedVol);
+        nextBaseline.volumes.push(cloned);
+        baseVolById.set(cloned.id, cloned);
+      }
+      continue;
+    }
+
+    for (const field of GUARDED_VOLUME_TEXT_FIELDS) {
+      if (appliedKeys.has(`volume_plan:${mergedVol.id}:${field}`)) {
+        if (field === "title") {
+          existingBaseVol.title = mergedVol.title;
+        } else {
+          existingBaseVol[field] = mergedVol[field];
+        }
+      }
+    }
+
+    const baseChapById = new Map(existingBaseVol.chapters.map((c) => [c.id, c]));
+    for (const mergedChap of mergedVol.chapters) {
+      const existingBaseChap = baseChapById.get(mergedChap.id);
+      if (!existingBaseChap) {
+        if (appliedKeys.has(`chapter_plan:${mergedChap.id}:chapter`)) {
+          const clonedChap = structuredClone(mergedChap);
+          existingBaseVol.chapters.push(clonedChap);
+          baseChapById.set(clonedChap.id, clonedChap);
+        }
+        continue;
+      }
+      for (const field of GUARDED_CHAPTER_TEXT_FIELDS) {
+        if (appliedKeys.has(`chapter_plan:${mergedChap.id}:${field}`)) {
+          if (field === "title" || field === "summary") {
+            existingBaseChap[field] = mergedChap[field];
+          } else {
+            existingBaseChap[field] = mergedChap[field];
+          }
+        }
+      }
+    }
+    existingBaseVol.chapters.sort((a, b) => a.chapterOrder - b.chapterOrder);
+  }
+  nextBaseline.volumes.sort((a, b) => a.sortOrder - b.sortOrder);
+
+  if (JSON.stringify(mergedWorkspace.beatSheets) !== JSON.stringify(previousBaseline.beatSheets)) {
+    nextBaseline.beatSheets = structuredClone(mergedWorkspace.beatSheets);
+  }
+  if (JSON.stringify(mergedWorkspace.strategyPlan) !== JSON.stringify(previousBaseline.strategyPlan)) {
+    nextBaseline.strategyPlan = structuredClone(mergedWorkspace.strategyPlan);
+  }
+  if (JSON.stringify(mergedWorkspace.critiqueReport) !== JSON.stringify(previousBaseline.critiqueReport)) {
+    nextBaseline.critiqueReport = structuredClone(mergedWorkspace.critiqueReport);
+  }
+  if (JSON.stringify(mergedWorkspace.rebalanceDecisions) !== JSON.stringify(previousBaseline.rebalanceDecisions)) {
+    nextBaseline.rebalanceDecisions = structuredClone(mergedWorkspace.rebalanceDecisions);
+  }
+
+  return nextBaseline;
+}
+
+/**
+ * Merges WriteGuardSummary items across multiple intermediate generation chunks,
+ * preserving earlier conflicts/skips while replacing repeated outcomes for the same field.
+ */
+export function mergeWriteGuardSummaries(
+  previous: WriteGuardSummary | undefined,
+  next: WriteGuardSummary | undefined,
+): WriteGuardSummary | undefined {
+  if (!previous) return next;
+  if (!next) return previous;
+  const byKey = new Map<string, WriteGuardItemOutcome>();
+  for (const item of previous.items) {
+    byKey.set(`${item.targetType}:${item.targetId}:${item.field}`, item);
+  }
+  for (const item of next.items) {
+    byKey.set(`${item.targetType}:${item.targetId}:${item.field}`, item);
+  }
+  return summarizeWriteGuardOutcomes(next.source, Array.from(byKey.values()));
+}
+
 export async function prepareGuardedRegenerationCommit(params: {
   tx: Prisma.TransactionClient;
   novelId: string;
