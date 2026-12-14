@@ -1,7 +1,10 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { z } from "zod";
 import type { PromptAsset } from "../../../core/promptTypes";
-import { getChapterTitleDiversityIssue } from "../../../../services/novel/volume/chapterTitleDiversity";
+import {
+  assessChapterTitleDiversity,
+  getChapterTitleCollisionIssue,
+} from "../../../../services/novel/volume/chapterTitleDiversity";
 
 const DEFAULT_POLISH_STYLE_ZH = [
   "优先提炼每章最具画面感、冲突反差或情绪张力的具体细节做章名，让读者扫一眼就想知道发生了什么。",
@@ -100,15 +103,25 @@ export const chapterTitlePolishPrompt: PromptAsset<
   ],
   contextPolicy: { maxTokensBudget: 12000 },
   outputSchema: chapterTitlePolishOutputSchema,
-  postValidate: (output, _input, context) => {
-    if (context?.writingLanguage === "en") {
-      const issue = getChapterTitleDiversityIssue(
-        output.chapters.map((chapter) => chapter.title),
-        "en",
-      );
-      if (issue) {
-        throw new Error(issue);
-      }
+  postValidate: (output, input, context) => {
+    const writingLanguage = context?.writingLanguage;
+    const polishedTitles = output.chapters
+      .filter((chapter) => chapter.needsPolish)
+      .map((chapter) => chapter.title);
+    const collisionIssue = getChapterTitleCollisionIssue(
+      input.reservedTitles,
+      polishedTitles,
+      writingLanguage,
+    );
+    if (collisionIssue) {
+      throw new Error(collisionIssue);
+    }
+    const assessment = assessChapterTitleDiversity(
+      output.chapters.map((chapter) => chapter.title),
+      writingLanguage,
+    );
+    if (assessment && (assessment.severity === "blocking" || assessment.severity === "severe")) {
+      throw new Error(assessment.issue);
     }
     return output;
   },

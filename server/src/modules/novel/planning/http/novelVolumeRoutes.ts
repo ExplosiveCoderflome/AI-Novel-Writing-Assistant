@@ -2,6 +2,7 @@ import { initSSE } from "../../../../llm/streaming";
 import type { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
 import { z } from "zod";
+import { llmProviderSchema } from "../../../../llm/providerSchema";
 import { validate } from "../../../../middleware/validate";
 import type { NovelApplicationServices } from "../../../../services/novel/application/NovelApplicationContracts";
 import type { VolumePlanDocument } from "@ai-novel/shared/types/novel";
@@ -12,8 +13,8 @@ const polishVolumeParamsSchema = z.object({
   volumeId: z.string().trim().min(1),
 });
 
-const polishChapterTitlesBodySchema = z.object({
-  provider: z.string().trim().min(1).optional(),
+export const polishChapterTitlesBodySchema = z.object({
+  provider: llmProviderSchema.optional(),
   model: z.string().trim().min(1).optional(),
   temperature: z.number().min(0).max(2).optional(),
   guidance: z.string().trim().max(1000).optional(),
@@ -230,7 +231,7 @@ export function registerNovelVolumeRoutes(input: RegisterNovelVolumeRoutesInput)
         const body = req.body as z.infer<typeof polishChapterTitlesBodySchema>;
         const volumeService = new NovelVolumeService();
         const data = await volumeService.polishChapterTitles(id, volumeId, {
-          provider: body.provider as never,
+          provider: body.provider,
           model: body.model,
           temperature: body.temperature,
           guidance: body.guidance,

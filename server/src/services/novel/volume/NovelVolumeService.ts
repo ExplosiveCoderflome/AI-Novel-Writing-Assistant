@@ -857,7 +857,7 @@ export class NovelVolumeService {
     polishedCount: number;
     updatedOrders: number[];
   }> {
-    const [workspace, novel, linkedChapters] = await Promise.all([
+    const [workspace, novel, draftedChapters, preservedFields] = await Promise.all([
       this.getVolumes(novelId, { hydrateCanonical: false }),
       prisma.novel.findUnique({
         where: { id: novelId },
@@ -869,9 +869,13 @@ export class NovelVolumeService {
         },
       }),
       prisma.chapter.findMany({
-        where: { novelId },
-        select: { id: true, content: true },
+        where: {
+          novelId,
+          AND: [{ content: { not: null } }, { content: { not: "" } }],
+        },
+        select: { id: true },
       }),
+      readPreservedChapterFields(prisma, novelId),
     ]);
     if (!novel) {
       throw new AppError("小说不存在。", 404);
@@ -880,11 +884,13 @@ export class NovelVolumeService {
     if (!targetVolume) {
       throw new AppError("目标分卷不存在。", 404);
     }
-    const draftedChapterIds = new Set(
-      linkedChapters
-        .filter(item => Boolean(item.content?.trim()))
-        .map(item => item.id),
-    );
+    const draftedChapterIds = new Set(draftedChapters.map(item => item.id));
+    const preservedChapterPlanIds = new Set<string>();
+    for (const [planId, fields] of preservedFields.entries()) {
+      if (fields.has("title")) {
+        preservedChapterPlanIds.add(planId);
+      }
+    }
     const result = await polishVolumeChapterTitles(workspace, targetVolume, {
       provider: options.provider,
       model: options.model,
@@ -893,6 +899,7 @@ export class NovelVolumeService {
       writingLanguage: options.writingLanguage ?? (novel.writingLanguage as VolumeGenerateOptions["writingLanguage"]),
       targetChapterOrders: options.chapterOrders,
       draftedChapterIds,
+      preservedChapterPlanIds,
       entrypoint: "manual_chapter_title_polish",
       nonBlocking: false,
       novelMeta: {
@@ -924,7 +931,11 @@ export class NovelVolumeService {
     if (linkedTitleUpdates.length > 0) {
       await prisma.$transaction(
         linkedTitleUpdates.map(chapter => prisma.chapter.updateMany({
-          where: { id: chapter.chapterId!, novelId },
+          where: {
+            id: chapter.chapterId!,
+            novelId,
+            OR: [{ content: null }, { content: "" }],
+          },
           data: { title: chapter.title },
         })),
       );

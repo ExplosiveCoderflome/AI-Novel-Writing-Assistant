@@ -2,6 +2,7 @@ import type { VolumePlan, VolumePlanDocument } from "@ai-novel/shared/types/nove
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
 import { resolveNovelWritingLanguage } from "../../../../prompting/execution/writingLanguage";
 import { chapterTitlePolishPrompt } from "../../../../prompting/prompts/novel/volume/chapterTitlePolish.prompt";
+import { assessChapterTitleDiversity } from "../chapterTitleDiversity";
 import type { VolumeGenerateOptions } from "../volumeModels";
 
 export interface PolishChapterTitlesNovelMeta {
@@ -14,6 +15,7 @@ export interface PolishVolumeChapterTitlesOptions extends VolumeGenerateOptions 
   novelMeta?: PolishChapterTitlesNovelMeta;
   targetChapterOrders?: number[];
   draftedChapterIds?: ReadonlySet<string>;
+  preservedChapterPlanIds?: ReadonlySet<string>;
   nonBlocking?: boolean;
 }
 
@@ -22,6 +24,46 @@ export interface PolishVolumeChapterTitlesResult {
   evaluatedCount: number;
   polishedCount: number;
   updatedOrders: number[];
+}
+
+function normalizeDedupKey(title: string): string {
+  return title
+    .replace(/^["'“”‘’《》〈〉「」『』【】]+|["'“”‘’《》〈〉「」『』【】]+$/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function addTitleOwner(owners: Map<string, Set<string>>, title: string, owner: string): void {
+  const key = normalizeDedupKey(title);
+  if (!key) return;
+  const set = owners.get(key) ?? new Set<string>();
+  set.add(owner);
+  owners.set(key, set);
+}
+
+function removeTitleOwner(owners: Map<string, Set<string>>, title: string, owner: string): void {
+  const key = normalizeDedupKey(title);
+  if (!key) return;
+  const set = owners.get(key);
+  if (!set) return;
+  set.delete(owner);
+  if (set.size === 0) {
+    owners.delete(key);
+  }
+}
+
+function hasOtherTitleOwner(owners: Map<string, Set<string>>, title: string, owner: string): boolean {
+  const key = normalizeDedupKey(title);
+  if (!key) return false;
+  const set = owners.get(key);
+  if (!set || set.size === 0) return false;
+  for (const existingOwner of set) {
+    if (existingOwner !== owner) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export async function polishVolumeChapterTitles(
@@ -42,7 +84,8 @@ export async function polishVolumeChapterTitles(
     const hasDraftedProse = options.draftedChapterIds
       ? Boolean(chapter.chapterId && options.draftedChapterIds.has(chapter.chapterId))
       : Boolean(chapter.chapterId);
-    return !hasDraftedProse && (!targetOrderSet || targetOrderSet.has(chapter.chapterOrder));
+    const hasPreservedTitle = Boolean(options.preservedChapterPlanIds?.has(chapter.id));
+    return !hasDraftedProse && !hasPreservedTitle && (!targetOrderSet || targetOrderSet.has(chapter.chapterOrder));
   });
   if (targets.length === 0) {
     return {
@@ -68,13 +111,14 @@ export async function polishVolumeChapterTitles(
     for (let offset = 0; offset < targets.length; offset += 16) {
       const batch = targets.slice(offset, offset + 16);
       const batchOrderSet = new Set(batch.map(chapter => chapter.chapterOrder));
-      const reservedTitles = Array.from(new Set([
+      const allReservedTitles = Array.from(new Set([
         ...allBookTitles,
         ...chapters
           .filter(chapter => !batchOrderSet.has(chapter.chapterOrder))
           .map(chapter => (replacements.get(chapter.chapterOrder) ?? chapter.title).trim())
           .filter(Boolean),
-      ])).slice(0, 120);
+      ]));
+      const reservedTitles = allReservedTitles.slice(0, 120);
 
       const { output } = await runStructuredPrompt({
         asset: chapterTitlePolishPrompt,
@@ -108,23 +152,37 @@ export async function polishVolumeChapterTitles(
         },
       });
 
-      const usedInBatch = new Set<string>(reservedTitles);
-      const originalByOrder = new Map(batch.map(chapter => [chapter.chapterOrder, chapter.title.trim()]));
+      const titleOwners = new Map<string, Set<string>>();
+      for (const title of allReservedTitles) {
+        addTitleOwner(titleOwners, title, "reserved");
+      }
+      const originalByOrder = new Map<number, string>();
+      for (const chapter of batch) {
+        const originalTitle = chapter.title.trim();
+        originalByOrder.set(chapter.chapterOrder, originalTitle);
+        addTitleOwner(titleOwners, originalTitle, `order:${chapter.chapterOrder}`);
+      }
       const expectedOrders = new Set(batchOrderSet);
 
       for (const item of output.chapters) {
         if (!expectedOrders.delete(item.chapterOrder)) {
           continue;
         }
+        const owner = `order:${item.chapterOrder}`;
         const originalTitle = originalByOrder.get(item.chapterOrder) ?? "";
         const nextTitle = item.title.trim();
-        if (!item.needsPolish || !nextTitle || nextTitle === originalTitle || usedInBatch.has(nextTitle)) {
-          if (originalTitle) {
-            usedInBatch.add(originalTitle);
-          }
+        if (!item.needsPolish || !nextTitle || nextTitle === originalTitle) {
           continue;
         }
-        usedInBatch.add(nextTitle);
+        if (hasOtherTitleOwner(titleOwners, nextTitle, owner)) {
+          continue;
+        }
+        const singleTitleAssessment = assessChapterTitleDiversity([nextTitle], writingLanguage);
+        if (singleTitleAssessment?.severity === "blocking") {
+          continue;
+        }
+        removeTitleOwner(titleOwners, originalTitle, owner);
+        addTitleOwner(titleOwners, nextTitle, owner);
         replacements.set(item.chapterOrder, nextTitle);
         updatedOrders.push(item.chapterOrder);
       }
@@ -144,6 +202,32 @@ export async function polishVolumeChapterTitles(
       };
     }
     throw error;
+  }
+
+  // Ensure accepted polished titles never push the whole volume into a blocking or severe gate failure.
+  while (replacements.size > 0) {
+    const candidateTitles = chapters.map(
+      (chapter) => replacements.get(chapter.chapterOrder) ?? chapter.title,
+    );
+    const assessment = assessChapterTitleDiversity(candidateTitles, writingLanguage);
+    if (!assessment || (assessment.severity !== "blocking" && assessment.severity !== "severe")) {
+      break;
+    }
+    const offendingSet = new Set(assessment.offendingTitles);
+    let revertedOrder: number | null = null;
+    for (let idx = updatedOrders.length - 1; idx >= 0; idx -= 1) {
+      const order = updatedOrders[idx];
+      const replacedTitle = replacements.get(order);
+      if (replacedTitle && offendingSet.has(replacedTitle)) {
+        revertedOrder = order;
+        updatedOrders.splice(idx, 1);
+        replacements.delete(order);
+        break;
+      }
+    }
+    if (revertedOrder === null) {
+      break;
+    }
   }
 
   if (replacements.size === 0) {
