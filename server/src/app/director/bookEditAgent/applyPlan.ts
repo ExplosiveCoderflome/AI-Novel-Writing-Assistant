@@ -838,7 +838,7 @@ async function applyOperationSet(params: {
     const queuedOps: BookEditOperation[] = [];
     const queuedIds: string[] = [];
     const warnings: string[] = [];
-    const directivesToApply = selected.filter((op): op is DirectiveOp => op.targetType === "steering_directive");
+    let directivesToApply = selected.filter((op): op is DirectiveOp => op.targetType === "steering_directive");
     let materials = selected.filter(op => op.targetType !== "steering_directive");
     if (materials.length > 0) {
       if (params.allowActiveRunStepBoundary) {
@@ -858,10 +858,27 @@ async function applyOperationSet(params: {
           if (mode !== "queue_if_busy") {
             throw new AppError(`${boundary.reason}（可选择“加入安全边界队列”，或先单独应用后续创作要求。）`, 409);
           }
+          // Any steering_directive that transitively depends on queued material operations MUST be
+          // queued in the same batch so it cannot go live before its prerequisite material changes.
+          const queuedIdSet = new Set(materials.map(op => op.id));
+          let addedDependentDirective = true;
+          while (addedDependentDirective) {
+            addedDependentDirective = false;
+            for (const dirOp of directivesToApply) {
+              if (queuedIdSet.has(dirOp.id)) continue;
+              if ((dirOp.dependsOn ?? []).some(depId => queuedIdSet.has(depId))) {
+                queuedIdSet.add(dirOp.id);
+                addedDependentDirective = true;
+              }
+            }
+          }
+          const dependentDirectives = directivesToApply.filter(op => queuedIdSet.has(op.id));
+          directivesToApply = directivesToApply.filter(op => !queuedIdSet.has(op.id));
+          const opsToQueue: BookEditOperation[] = [...materials, ...dependentDirectives];
           const pendingOperations = new Set(queuedBatches
             .filter(batch => batch.turnId === turnId && batch.status === "queued")
             .flatMap(batch => batch.operations.map(op => op.id)));
-          const unqueued = materials.filter(op => !pendingOperations.has(op.id));
+          const unqueued = opsToQueue.filter(op => !pendingOperations.has(op.id));
           if (unqueued.length > 0) {
             const queued = await enqueueBookEditBatch(novelId, { turnId, summary: plan.summary, operations: unqueued }, tx);
             queuedBatch = queued.batch;
@@ -869,9 +886,13 @@ async function applyOperationSet(params: {
           } else {
             queuedBatch = queuedBatches.find(batch => batch.turnId === turnId && batch.status === "queued") ?? null;
           }
-          queuedOps.push(...materials);
-          queuedIds.push(...materials.map(op => op.id));
-          warnings.push("所选资料修改已加入安全边界队列。");
+          queuedOps.push(...opsToQueue);
+          queuedIds.push(...opsToQueue.map(op => op.id));
+          warnings.push(
+            dependentDirectives.length > 0
+              ? "所选资料修改及其依赖的后续创作要求已一并加入安全边界队列。"
+              : "所选资料修改已加入安全边界队列。",
+          );
           materials = [];
         }
       }
@@ -952,12 +973,12 @@ async function applyOperationSet(params: {
         operations: plan.operations,
         appliedOperationIds,
       });
-      nextPlan = {
+      nextPlan = bookEditPlanSchema.parse({
         ...plan,
         appliedOperationIds,
         status: nextStatus,
         dependencyWarnings: remainingDependencies.length > 0 ? remainingDependencies : undefined,
-      };
+      });
       const written = await tx.agentConversationTurn.updateMany({
         where: { id: turnId, scopeKey, status: "completed", resultPayloadJson: turn.resultPayloadJson },
         data: { resultPayloadJson: JSON.stringify(nextPlan) },

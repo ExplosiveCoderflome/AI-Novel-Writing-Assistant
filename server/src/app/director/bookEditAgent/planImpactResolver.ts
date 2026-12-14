@@ -257,6 +257,18 @@ function shortOperationTitle(op: BookEditOperation): string {
   }
 }
 
+function summarizeOperationNames(ops: readonly BookEditOperation[], isEn: boolean): string {
+  const MAX_SHOWN = 3;
+  const shown = ops
+    .slice(0, MAX_SHOWN)
+    .map((item) => cleanText(shortOperationTitle(item), 24) ?? item.id)
+    .join(isEn ? ", " : "、");
+  if (ops.length <= MAX_SHOWN) {
+    return shown;
+  }
+  return isEn ? `${shown} and ${ops.length - MAX_SHOWN} more` : `${shown} 等 ${ops.length} 项`;
+}
+
 /**
  * Deterministically evaluates remaining operation dependencies for initial preview,
  * interactive partial selection, and post-partial-apply re-evaluation.
@@ -283,6 +295,7 @@ export function reevaluateBookEditPlanDependencies(
       continue;
     }
 
+    const opTitle = cleanText(shortOperationTitle(op), 36) ?? op.id;
     const satisfiedAfterPartial = deps.filter((depId) => appliedSet.has(depId));
     const missingUnapplied = deps.filter((depId) => !appliedSet.has(depId));
 
@@ -292,17 +305,23 @@ export function reevaluateBookEditPlanDependencies(
       }
       const missingInSelection = missingUnapplied.filter((depId) => !selectedSet.has(depId));
       if (missingInSelection.length > 0) {
-        const names = missingInSelection.map((depId) => shortOperationTitle(opById.get(depId)!)).join(isEn ? ", " : "、");
+        const names = summarizeOperationNames(missingInSelection.map((depId) => opById.get(depId)!), isEn);
         warnings.push({
           operationId: op.id,
-          missingDependencyIds: missingInSelection,
+          missingDependencyIds: missingInSelection.slice(0, 10),
           status: "missing_upstream",
-          message: isEn
-            ? `“${shortOperationTitle(op)}” depends on unselected upstream change(s): ${names}.`
-            : `「${shortOperationTitle(op)}」依赖尚未勾选的前置修改：${names}。`,
-          suggestedFix: isEn
-            ? "Include the upstream change(s) together, or uncheck this dependent item."
-            : "建议同时勾选前置修改，或先取消勾选此项以免产生设定矛盾。",
+          message: cleanText(
+            isEn
+              ? `“${opTitle}” depends on unselected upstream change(s): ${names}.`
+              : `「${opTitle}」依赖尚未勾选的前置修改：${names}。`,
+            390,
+          )!,
+          suggestedFix: cleanText(
+            isEn
+              ? "Include the upstream change(s) together, or uncheck this dependent item."
+              : "建议同时勾选前置修改，或先取消勾选此项以免产生设定矛盾。",
+            230,
+          ),
         });
       }
       continue;
@@ -312,41 +331,56 @@ export function reevaluateBookEditPlanDependencies(
       const upstreamPreserve = missingUnapplied.filter(
         (depId) => opById.get(depId)?.recommendedAction === "preserve",
       );
-      const names = missingUnapplied.map((depId) => shortOperationTitle(opById.get(depId)!)).join(isEn ? ", " : "、");
+      const names = summarizeOperationNames(missingUnapplied.map((depId) => opById.get(depId)!), isEn);
       if (upstreamPreserve.length > 0) {
         warnings.push({
           operationId: op.id,
-          missingDependencyIds: missingUnapplied,
+          missingDependencyIds: missingUnapplied.slice(0, 10),
           status: "upstream_not_recommended",
-          message: isEn
-            ? `“${shortOperationTitle(op)}” relies on “${names}”, which is currently marked to preserve.`
-            : `「${shortOperationTitle(op)}」依赖「${names}」，但前置项当前建议保留。`,
-          suggestedFix: isEn
-            ? "Confirm whether you want to revise the upstream item or skip this dependent update."
-            : "请确认是否一并放开前置项，或保留当前设定不应用此项。",
+          message: cleanText(
+            isEn
+              ? `“${opTitle}” relies on “${names}”, which is currently marked to preserve.`
+              : `「${opTitle}」依赖「${names}」，但前置项当前建议保留。`,
+            390,
+          )!,
+          suggestedFix: cleanText(
+            isEn
+              ? "Confirm whether you want to revise the upstream item or skip this dependent update."
+              : "请确认是否一并放开前置项，或保留当前设定不应用此项。",
+            230,
+          ),
         });
       } else if (appliedSet.size > 0) {
         warnings.push({
           operationId: op.id,
-          missingDependencyIds: missingUnapplied,
+          missingDependencyIds: missingUnapplied.slice(0, 10),
           status: "missing_upstream",
-          message: isEn
-            ? `After partial adoption, “${shortOperationTitle(op)}” still needs upstream change(s): ${names}.`
-            : `部分采纳后，「${shortOperationTitle(op)}」仍依赖未生效的前置项：${names}。`,
-          suggestedFix: isEn
-            ? "Apply the remaining upstream item(s) together with this change."
-            : "建议在下一轮将前置项与此项一并勾选应用。",
+          message: cleanText(
+            isEn
+              ? `After partial adoption, “${opTitle}” still needs upstream change(s): ${names}.`
+              : `部分采纳后，「${opTitle}」仍依赖未生效的前置项：${names}。`,
+            390,
+          )!,
+          suggestedFix: cleanText(
+            isEn
+              ? "Apply the remaining upstream item(s) together with this change."
+              : "建议在下一轮将前置项与此项一并勾选应用。",
+            230,
+          ),
         });
       }
     } else if (appliedSet.size > 0 && satisfiedAfterPartial.length === deps.length) {
-      const names = satisfiedAfterPartial.map((depId) => shortOperationTitle(opById.get(depId)!)).join(isEn ? ", " : "、");
+      const names = summarizeOperationNames(satisfiedAfterPartial.map((depId) => opById.get(depId)!), isEn);
       warnings.push({
         operationId: op.id,
         missingDependencyIds: [],
         status: "ready_after_partial_apply",
-        message: isEn
-          ? `Upstream change(s) (${names}) are already applied; “${shortOperationTitle(op)}” can now be applied safely.`
-          : `前置修改（${names}）已生效，现在可以安全采纳「${shortOperationTitle(op)}」。`,
+        message: cleanText(
+          isEn
+            ? `Upstream change(s) (${names}) are already applied; “${opTitle}” can now be applied safely.`
+            : `前置修改（${names}）已生效，现在可以安全采纳「${opTitle}」。`,
+          390,
+        )!,
       });
     }
   }

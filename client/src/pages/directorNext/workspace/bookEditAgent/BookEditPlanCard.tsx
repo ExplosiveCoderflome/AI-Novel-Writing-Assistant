@@ -185,7 +185,7 @@ export function BookEditPlanCard({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(recommendedSelectableIds),
   );
-  const [confirmMissingDeps, setConfirmMissingDeps] = useState(false);
+  const [confirmedGapSignature, setConfirmedGapSignature] = useState<string | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
   const inspectedSources = plan.inspectedSources ?? [];
@@ -214,12 +214,20 @@ export function BookEditPlanCard({
     }
     return gaps;
   }, [checkedOps, appliedSet, selectedIds, opById]);
+  const currentGapSignature = useMemo(() => {
+    if (selectionDependencyGaps.length === 0) return "";
+    return selectionDependencyGaps
+      .map(({ op, missingOps }) => `${op.id}:${missingOps.map(m => m.id).sort().join(",")}`)
+      .sort()
+      .join("|");
+  }, [selectionDependencyGaps]);
+  const confirmMissingDeps = Boolean(currentGapSignature) && confirmedGapSignature === currentGapSignature;
   const hasBlockedStructuralSelection = Boolean(editBlockedReason) && checkedOps.some(op =>
     op.targetType !== "steering_directive" && (op.targetType !== "chapter_plan" || op.planId !== replanPlanId),
   );
 
   function toggleOp(id: string) {
-    setConfirmMissingDeps(false);
+    setConfirmedGapSignature(null);
     setSelectedIds(prev => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -229,7 +237,7 @@ export function BookEditPlanCard({
   }
 
   function includeMissingDependencies() {
-    setConfirmMissingDeps(false);
+    setConfirmedGapSignature(null);
     setSelectedIds(prev => {
       const next = new Set(prev);
       for (const gap of selectionDependencyGaps) {
@@ -599,7 +607,7 @@ export function BookEditPlanCard({
                 <input
                   type="checkbox"
                   checked={confirmMissingDeps}
-                  onChange={(event) => setConfirmMissingDeps(event.target.checked)}
+                  onChange={(event) => setConfirmedGapSignature(event.target.checked ? currentGapSignature : null)}
                   className="rounded border-amber-500/50"
                 />
                 <span>
