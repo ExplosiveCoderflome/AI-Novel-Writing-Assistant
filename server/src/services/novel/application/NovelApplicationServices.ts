@@ -36,6 +36,7 @@ import {
   type SnapshotCreateMetaInput,
   type StoredNovelSnapshotPayload,
 } from "../snapshot/novelSnapshotRestoreService";
+import { upsertSnapshotMetaIndexEntry } from "../snapshot/novelSnapshotMetaIndex";
 
 function toNovelSnapshotListItem(snapshot: {
   id: string;
@@ -215,6 +216,12 @@ export class DefaultNovelApplicationServices {
         snapshotData: enrichedSnapshotData,
       },
     });
+    const parsedMeta = parseStoredNovelSnapshot(
+      updatedSnapshot.snapshotData,
+      updatedSnapshot.triggerType,
+      updatedSnapshot.label,
+    ).meta;
+    await upsertSnapshotMetaIndexEntry(novelId, updatedSnapshot.id, parsedMeta);
     return toNovelSnapshotListItem(updatedSnapshot);
   }
 

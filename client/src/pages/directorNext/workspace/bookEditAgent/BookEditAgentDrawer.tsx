@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { ApiHttpError } from "@/api/client";
 import type { WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
 import { WriteGuardSummaryNotice } from "@/components/common/WriteGuardSummaryNotice";
 import { createPortal } from "react-dom";
@@ -245,9 +246,10 @@ export function BookEditAgentDrawer({
       ]);
     },
     onError: error => {
-      const responseDetails = (error as { response?: { data?: { details?: { writeGuardSummary?: WriteGuardSummary } } } })
-        ?.response?.data?.details?.writeGuardSummary;
-      setApplyGuardSummary(responseDetails ?? null);
+      const httpDetails = (error as ApiHttpError | undefined)?.details as
+        | { writeGuardSummary?: WriteGuardSummary; details?: { writeGuardSummary?: WriteGuardSummary } }
+        | undefined;
+      setApplyGuardSummary(httpDetails?.writeGuardSummary ?? httpDetails?.details?.writeGuardSummary ?? null);
       setFeedbackBanner({
         kind: "error",
         text: error instanceof Error ? error.message : uiI18n.t("bookEditApplyFailed", { ns: "directorNext" }),

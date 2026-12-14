@@ -23,8 +23,20 @@ function joinErrorParts(parts: Array<string | undefined>): string {
 }
 
 const RESERVED_ERROR_KEYS = new Set(["success", "error", "message", "code", "requestId"]);
-/** Only workflow-recovery fields already consumed by the client may join the public envelope. */
-const PUBLIC_ERROR_DETAIL_KEYS = new Set(["runId", "pauseKind", "pause", "unknownClaims", "sourceRoute", "sourceActionLabel", "uiMessage", "uiDetails", "sourceActionUiMessage"]);
+/** Only workflow-recovery and write-guard fields consumed by the client may join the public envelope. */
+const PUBLIC_ERROR_DETAIL_KEYS = new Set([
+  "runId",
+  "pauseKind",
+  "pause",
+  "unknownClaims",
+  "sourceRoute",
+  "sourceActionLabel",
+  "uiMessage",
+  "uiDetails",
+  "sourceActionUiMessage",
+  "writeGuardSummary",
+  "dependencyWarnings",
+]);
 
 /** Only explicit structured details from an AppError may join the public envelope. */
 function structuredErrorDetails(details: unknown): Record<string, unknown> {
@@ -106,6 +118,19 @@ export function errorHandler(
       message: detail,
       ...("code" in error && typeof error.code === "string" ? {code: error.code} : {}),
       ...structuredErrorDetails(error.details),
+      requestId,
+    });
+    return;
+  }
+
+  if (error instanceof Error && error.name === "ChapterArtifactContentVersionError") {
+    const guardSummary = (error as Error & { writeGuardSummary?: unknown }).writeGuardSummary;
+    setRequestErrorMessage(res, error.message);
+    res.status(409).json({
+      success: false,
+      error: error.message,
+      code: "CHAPTER_CONTENT_VERSION_CONFLICT",
+      ...(guardSummary !== undefined ? { writeGuardSummary: guardSummary } : {}),
       requestId,
     });
     return;

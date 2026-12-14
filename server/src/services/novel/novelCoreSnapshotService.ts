@@ -1,8 +1,13 @@
 import { prisma } from "../../db/prisma";
 import { normalizeNovelOutput } from "./novelCoreShared";
 import {
+  buildFallbackSnapshotMeta,
+  pruneSnapshotMetaIndexEntries,
+  readSnapshotMetaIndex,
+  upsertSnapshotMetaIndexEntry,
+} from "./snapshot/novelSnapshotMetaIndex";
+import {
   executeGuardedSnapshotRestore,
-  parseStoredNovelSnapshot,
   previewRestoreFromSnapshot as previewNovelSnapshotRestore,
 } from "./snapshot/novelSnapshotRestoreService";
 import type {
@@ -106,6 +111,7 @@ export class NovelCoreSnapshotService {
         id: { in: prunableIds },
       },
     });
+    await pruneSnapshotMetaIndexEntries(novelId, prunableIds);
   }
 
   async createNovelSnapshot(
@@ -137,6 +143,10 @@ export class NovelCoreSnapshotService {
     const snapshot = await prisma.novelSnapshot.create({
       data: { novelId, label: label ?? null, snapshotData, triggerType },
     });
+    await upsertSnapshotMetaIndexEntry(novelId, snapshot.id, {
+      ...buildFallbackSnapshotMeta(triggerType, label),
+      scopeSummary: `${novel.chapters.length} 章正文`,
+    });
 
     if (isAutomaticSnapshotTrigger(triggerType)) {
       try {
@@ -154,26 +164,30 @@ export class NovelCoreSnapshotService {
   }
 
   async listNovelSnapshots(novelId: string) {
-    const rows = await prisma.novelSnapshot.findMany({
-      where: { novelId },
-      select: {
-        id: true,
-        novelId: true,
-        label: true,
-        triggerType: true,
-        createdAt: true,
-        snapshotData: true,
-      },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    });
+    // Select metadata columns only; never load or JSON.parse full-book snapshotData
+    // (which can be tens of MB per snapshot on 2000-chapter novels) when listing version history.
+    const [rows, metaIndex] = await Promise.all([
+      prisma.novelSnapshot.findMany({
+        where: { novelId },
+        select: {
+          id: true,
+          novelId: true,
+          label: true,
+          triggerType: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      }),
+      readSnapshotMetaIndex(novelId),
+    ]);
     return rows.map((row) => ({
       id: row.id,
       novelId: row.novelId,
       label: row.label,
       triggerType: row.triggerType,
       createdAt: row.createdAt,
-      meta: parseStoredNovelSnapshot(row.snapshotData, row.triggerType, row.label).meta,
+      meta: metaIndex[row.id] ?? buildFallbackSnapshotMeta(row.triggerType, row.label),
     }));
   }
 

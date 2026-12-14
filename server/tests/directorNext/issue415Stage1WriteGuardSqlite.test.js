@@ -1083,4 +1083,74 @@ test("Stage 1 remediation round 4 (U1/U2/U3/U4/PF3): concurrent unlocked title p
     assert.equal(merged.workspace.volumes[0].chapters.length, 2, "Deleted chapter must stay deleted");
     assert.equal(merged.writeGuardSummary.items.some((i) => i.reason === "target_missing"), true);
   }
+
+  // PF1: HTTP errorHandler must preserve writeGuardSummary and dependencyWarnings on 409 responses
+  {
+    const { AppError, errorHandler } = require("../../dist/middleware/errorHandler");
+    const { summarizeWriteGuardOutcomes, evaluateWriteGuard } = require("../../dist/services/novel/writeGuard");
+    const { ChapterArtifactContentVersionError } = require("../../dist/services/novel/runtime/artifactSync/ChapterArtifactSyncResult");
+
+    const sampleSummary = summarizeWriteGuardOutcomes("book_edit", [
+      evaluateWriteGuard({
+        targetType: "chapter_prose",
+        targetId: "ch-1",
+        field: "content",
+        label: "第 1 章",
+        expectedValue: "old",
+        currentValue: "new",
+        nextValue: "ai",
+        conflictMode: "conflict",
+        canRegenerate: true,
+      }),
+    ]);
+    const invokeErrorHandler = (err) => {
+      let statusCode = 0;
+      let payload = null;
+      const res = {
+        locals: {},
+        setHeader() {},
+        status(code) { statusCode = code; return this; },
+        json(body) { payload = body; return this; },
+      };
+      errorHandler(err, { method: "POST", originalUrl: "/api/test" }, res, () => {});
+      return { statusCode, payload };
+    };
+
+    const appErrRes = invokeErrorHandler(new AppError("版本冲突", 409, {
+      writeGuardSummary: sampleSummary,
+      dependencyWarnings: [{ operationId: "op_2", missingDependencyIds: ["op_1"], status: "missing_upstream", message: "缺前置项" }],
+    }));
+    assert.equal(appErrRes.statusCode, 409);
+    assert.equal(appErrRes.payload.writeGuardSummary?.conflictCount, 1);
+    assert.equal(appErrRes.payload.dependencyWarnings?.length, 1);
+
+    const versionErr = new ChapterArtifactContentVersionError("正文已更新");
+    versionErr.writeGuardSummary = sampleSummary;
+    const versionErrRes = invokeErrorHandler(versionErr);
+    assert.equal(versionErrRes.statusCode, 409);
+    assert.equal(versionErrRes.payload.writeGuardSummary?.conflictCount, 1);
+  }
+
+  // PF2: listNovelSnapshots returns enriched meta via lightweight index WITHOUT selecting snapshotData
+  {
+    const { novel } = await seedBookWithVolumes("pf2-lightweight-list");
+    const created = await app.createNovelSnapshot(novel.id, "manual", "轻索引快照");
+    const origFindMany = prisma.novelSnapshot.findMany;
+    let selectedSnapshotData = false;
+    prisma.novelSnapshot.findMany = async function (args) {
+      if (args?.select?.snapshotData) {
+        selectedSnapshotData = true;
+      }
+      return origFindMany.call(prisma.novelSnapshot, args);
+    };
+    try {
+      const list = await app.listNovelSnapshots(novel.id);
+      assert.equal(selectedSnapshotData, false, "listNovelSnapshots must NOT select full-book snapshotData");
+      const entry = list.find((item) => item.id === created.id);
+      assert.ok(entry?.meta?.scopeSummary, "Enriched meta.scopeSummary must still be returned from lightweight index");
+      assert.equal(entry.meta.schemaVersion, 2);
+    } finally {
+      prisma.novelSnapshot.findMany = origFindMany;
+    }
+  }
 });

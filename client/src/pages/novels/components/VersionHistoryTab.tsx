@@ -261,7 +261,7 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
               {preview.chapterImpacts.some((item) => item.changed) ? (
                 <div className="space-y-1.5 border-t border-border/50 pt-3">
                   <div className="text-xs font-medium text-muted-foreground">
-                    将受影响的章节明细
+                    {uiI18n.t("previewChapterDetailsHeading", { ns: "novelVersionHistoryTab" })}
                   </div>
                   <ul className="max-h-44 space-y-1.5 overflow-y-auto pr-1 text-xs">
                     {preview.chapterImpacts
@@ -270,10 +270,10 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
                       .map((item) => {
                         const lengthDelta = item.snapshotLength - item.currentLength;
                         const deltaText = lengthDelta === 0
-                          ? "字数不变"
+                          ? uiI18n.t("previewLengthUnchanged", { ns: "novelVersionHistoryTab" })
                           : lengthDelta > 0
-                            ? `+${lengthDelta} 字`
-                            : `${lengthDelta} 字`;
+                            ? uiI18n.t("previewLengthDeltaPositive", { ns: "novelVersionHistoryTab", count: lengthDelta })
+                            : uiI18n.t("previewLengthDeltaNegative", { ns: "novelVersionHistoryTab", count: lengthDelta });
                         return (
                           <li
                             key={item.chapterId}
@@ -281,28 +281,45 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
                           >
                             <div className="min-w-0">
                               <span className="font-medium">
-                                第 {item.chapterOrder} 章《{item.title}》
+                                {uiI18n.t("previewChapterTitleLabel", {
+                                  ns: "novelVersionHistoryTab",
+                                  order: item.chapterOrder,
+                                  title: item.title,
+                                })}
                               </span>
                               {item.titleChanged && item.snapshotTitle !== item.title ? (
                                 <span className="ml-1.5 text-muted-foreground">
-                                  → 《{item.snapshotTitle}》
+                                  → {item.snapshotTitle}
                                 </span>
                               ) : null}
                               <span className="ml-2 text-muted-foreground">
-                                {item.contentChanged ? `${item.currentLength} → ${item.snapshotLength} 字（${deltaText}）` : "仅标题/章序变更"}
+                                {item.contentChanged
+                                  ? uiI18n.t("previewLengthComparison", {
+                                    ns: "novelVersionHistoryTab",
+                                    current: item.currentLength,
+                                    snapshot: item.snapshotLength,
+                                    delta: deltaText,
+                                  })
+                                  : uiI18n.t("previewTitleOrOrderOnly", { ns: "novelVersionHistoryTab" })}
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5">
                               {item.manualLocked ? (
-                                <Badge variant="outline" className="text-[11px]">已人工锁定</Badge>
+                                <Badge variant="outline" className="text-[11px]">
+                                  {uiI18n.t("previewBadgeManualLocked", { ns: "novelVersionHistoryTab" })}
+                                </Badge>
                               ) : item.humanEdited ? (
-                                <Badge variant="outline" className="text-[11px]">含手改记录</Badge>
+                                <Badge variant="outline" className="text-[11px]">
+                                  {uiI18n.t("previewBadgeHumanEdited", { ns: "novelVersionHistoryTab" })}
+                                </Badge>
                               ) : null}
                               <Badge
                                 variant={item.defaultAction === "restore" ? "secondary" : "outline"}
                                 className="text-[11px]"
                               >
-                                {item.defaultAction === "restore" ? "将恢复" : "将保留现有"}
+                                {item.defaultAction === "restore"
+                                  ? uiI18n.t("previewBadgeWillRestore", { ns: "novelVersionHistoryTab" })
+                                  : uiI18n.t("previewBadgeWillKeep", { ns: "novelVersionHistoryTab" })}
                               </Badge>
                             </div>
                           </li>
