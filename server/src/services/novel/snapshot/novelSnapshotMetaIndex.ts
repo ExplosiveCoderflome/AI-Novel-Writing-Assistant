@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import type { NovelSnapshotMeta, NovelSnapshotSource } from "@ai-novel/shared/types/novelSnapshot";
 import { prisma } from "../../../db/prisma";
 
@@ -114,6 +115,8 @@ export async function readSnapshotMetaIndex(
 /**
  * Stores one lightweight DirectorNextArtifact row per snapshot (`scope = snapshotId`)
  * so concurrent snapshot creations never contend on or overwrite each other's metadata.
+ * Reconciles against snapshot existence before and after upsert so a delayed write
+ * cannot resurrect metadata for a snapshot removed by concurrent automatic retention.
  */
 export async function upsertSnapshotMetaIndexEntry(
   novelId: string,
@@ -124,12 +127,25 @@ export async function upsertSnapshotMetaIndexEntry(
     return;
   }
   try {
+    const id = entryRowId(novelId, snapshotId);
+    if (typeof prisma.novelSnapshot?.findFirst === "function") {
+      const existsBefore = await prisma.novelSnapshot.findFirst({
+        where: { id: snapshotId, novelId },
+        select: { id: true },
+      });
+      if (!existsBefore) {
+        if (typeof prisma.directorNextArtifact?.deleteMany === "function") {
+          await prisma.directorNextArtifact.deleteMany({ where: { id } });
+        }
+        return;
+      }
+    }
     const contentRef = JSON.stringify(meta);
     const contentHash = createHash("sha256").update(contentRef).digest("hex").slice(0, 24);
     await prisma.directorNextArtifact.upsert({
-      where: { id: entryRowId(novelId, snapshotId) },
+      where: { id },
       create: {
-        id: entryRowId(novelId, snapshotId),
+        id,
         novelId,
         type: SNAPSHOT_META_ENTRY_TYPE,
         scope: snapshotId,
@@ -144,9 +160,46 @@ export async function upsertSnapshotMetaIndexEntry(
         contentHash,
       },
     });
+    // W7: Reconcile atomically in case automatic pruning deleted this snapshot while upsert was in flight.
+    if (typeof prisma.$transaction === "function") {
+      await prisma.$transaction(async (tx) => {
+        const stillExists = await tx.novelSnapshot.findFirst({
+          where: { id: snapshotId, novelId },
+          select: { id: true },
+        });
+        if (!stillExists) {
+          await tx.directorNextArtifact.deleteMany({ where: { id } });
+        }
+      });
+    } else if (typeof prisma.novelSnapshot?.findFirst === "function" && typeof prisma.directorNextArtifact?.deleteMany === "function") {
+      const stillExists = await prisma.novelSnapshot.findFirst({
+        where: { id: snapshotId, novelId },
+        select: { id: true },
+      });
+      if (!stillExists) {
+        await prisma.directorNextArtifact.deleteMany({ where: { id } });
+      }
+    }
   } catch {
     // Index write is best-effort and must never fail snapshot creation
   }
+}
+
+export async function deleteSnapshotMetaIndexEntriesInTx(
+  tx: Prisma.TransactionClient,
+  novelId: string,
+  removedSnapshotIds: readonly string[],
+): Promise<void> {
+  if (removedSnapshotIds.length === 0 || typeof tx.directorNextArtifact?.deleteMany !== "function") {
+    return;
+  }
+  await tx.directorNextArtifact.deleteMany({
+    where: {
+      novelId,
+      type: SNAPSHOT_META_ENTRY_TYPE,
+      scope: { in: [...removedSnapshotIds] },
+    },
+  });
 }
 
 export async function pruneSnapshotMetaIndexEntries(

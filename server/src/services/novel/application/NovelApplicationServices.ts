@@ -210,18 +210,24 @@ export class DefaultNovelApplicationServices {
       activeVolumeVersionId: volumeWorkspace?.activeVersionId ?? null,
       metaInput,
     });
-    const updatedSnapshot = await prisma.novelSnapshot.update({
-      where: { id: snapshot.id },
+    const updatedCount = await prisma.novelSnapshot.updateMany({
+      where: { id: snapshot.id, novelId },
       data: {
         snapshotData: enrichedSnapshotData,
       },
     });
+    const updatedSnapshot = {
+      ...snapshot,
+      snapshotData: enrichedSnapshotData,
+    };
     const parsedMeta = parseStoredNovelSnapshot(
       updatedSnapshot.snapshotData,
       updatedSnapshot.triggerType,
       updatedSnapshot.label,
     ).meta;
-    await upsertSnapshotMetaIndexEntry(novelId, updatedSnapshot.id, parsedMeta);
+    if (updatedCount.count === 1) {
+      await upsertSnapshotMetaIndexEntry(novelId, updatedSnapshot.id, parsedMeta);
+    }
     return toNovelSnapshotListItem(updatedSnapshot);
   }
 

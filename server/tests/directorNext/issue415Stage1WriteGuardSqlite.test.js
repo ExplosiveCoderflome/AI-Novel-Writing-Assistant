@@ -1682,3 +1682,38 @@ test("Stage 1 remediation round 6 batch 2 (W3/W4/W5/W6/W6b/W8): new-chapter coll
     assert.equal(exec.expectation, "AI SUMMARY");
   }
 });
+
+test("Stage 1 remediation round 6 batch 3 (W7): delayed snapshot metadata upsert must not resurrect pruned automatic snapshot metadata", async () => {
+  const app = new DefaultNovelApplicationServices();
+  const { novel } = await seedBookWithVolumes("w7-auto-prune-meta");
+  const prevRetention = process.env.NOVEL_SNAPSHOT_RETENTION_COUNT;
+  process.env.NOVEL_SNAPSHOT_RETENTION_COUNT = "1";
+  const origUpsert = prisma.directorNextArtifact.upsert;
+  let snapB;
+  let injected = false;
+  prisma.directorNextArtifact.upsert = async function (args) {
+    if (!injected && args.update?.contentRef?.includes("SUMMARY_A")) {
+      injected = true;
+      snapB = await app.createNovelSnapshot(novel.id, "auto_milestone", "B", { changesSummary: "SUMMARY_B" });
+    }
+    return origUpsert.call(prisma.directorNextArtifact, args);
+  };
+  try {
+    await app.createNovelSnapshot(novel.id, "before_pipeline", "A", { changesSummary: "SUMMARY_A" });
+    assert.equal(injected, true);
+    const snapshots = await prisma.novelSnapshot.findMany({ where: { novelId: novel.id }, select: { id: true } });
+    const metaRows = await prisma.directorNextArtifact.findMany({
+      where: { novelId: novel.id, type: "novel_snapshot_meta" },
+      select: { scope: true },
+    });
+    assert.deepEqual(snapshots.map((s) => s.id), [snapB.id]);
+    assert.deepEqual(metaRows.map((m) => m.scope), [snapB.id]);
+  } finally {
+    prisma.directorNextArtifact.upsert = origUpsert;
+    if (prevRetention === undefined) {
+      delete process.env.NOVEL_SNAPSHOT_RETENTION_COUNT;
+    } else {
+      process.env.NOVEL_SNAPSHOT_RETENTION_COUNT = prevRetention;
+    }
+  }
+});

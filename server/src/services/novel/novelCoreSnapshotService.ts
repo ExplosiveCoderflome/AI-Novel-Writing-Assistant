@@ -2,6 +2,7 @@ import { prisma } from "../../db/prisma";
 import { normalizeNovelOutput } from "./novelCoreShared";
 import {
   buildFallbackSnapshotMeta,
+  deleteSnapshotMetaIndexEntriesInTx,
   pruneSnapshotMetaIndexEntries,
   readSnapshotMetaIndex,
   upsertSnapshotMetaIndexEntry,
@@ -105,13 +106,25 @@ export class NovelCoreSnapshotService {
       return;
     }
 
-    await prisma.novelSnapshot.deleteMany({
-      where: {
-        novelId,
-        id: { in: prunableIds },
-      },
-    });
-    await pruneSnapshotMetaIndexEntries(novelId, prunableIds);
+    if (typeof prisma.$transaction === "function") {
+      await prisma.$transaction(async (tx) => {
+        await tx.novelSnapshot.deleteMany({
+          where: {
+            novelId,
+            id: { in: prunableIds },
+          },
+        });
+        await deleteSnapshotMetaIndexEntriesInTx(tx, novelId, prunableIds);
+      });
+    } else {
+      await prisma.novelSnapshot.deleteMany({
+        where: {
+          novelId,
+          id: { in: prunableIds },
+        },
+      });
+      await pruneSnapshotMetaIndexEntries(novelId, prunableIds);
+    }
   }
 
   async createNovelSnapshot(

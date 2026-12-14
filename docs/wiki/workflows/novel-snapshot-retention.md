@@ -14,7 +14,7 @@
 - 每本小说默认保留最近 10 份自动快照，可通过 `NOVEL_SNAPSHOT_RETENTION_COUNT` 调整。
 - `manual` 快照不参与自动裁剪，恢复前自动创建的手动备份也必须保留。
 - 创建自动快照后立即尝试裁剪旧自动快照；裁剪失败只记录警告，不阻断章节生产链。
-- `GET /novels/:id/snapshots` 只返回元数据列与 `meta`，严禁查询或解析 `snapshotData`。每份快照的轻量元数据独立写入一条 `DirectorNextArtifact`（`type = "novel_snapshot_meta"`，`scope = snapshotId`），避免并发创建快照覆盖彼此摘要；裁剪自动快照时按 `scope` 批量删除对应索引行。
+- `GET /novels/:id/snapshots` 只返回元数据列与 `meta`，严禁查询或解析 `snapshotData`。每份快照的轻量元数据独立写入一条 `DirectorNextArtifact`（`type = "novel_snapshot_meta"`，`scope = snapshotId`），避免并发创建快照覆盖彼此摘要；自动裁剪在同一事务内同步删除快照与对应索引行，且延迟摘要写入前后均核对快照是否仍存在，避免复活已裁剪索引。
 - 执行快照恢复时，分卷工作台写回必须透传 `syncDerivedOutline: false`，确保卷纲恢复不会反向覆盖 `novel.outline` / `structuredOutline`（大纲字段严格服从独立的 CAS 恢复结果）。
 - 一次性存量治理使用 `server/scripts/prune-snapshots.cjs`，默认 dry-run；执行删除前必须创建已校验的 SQLite 备份，并在删除后执行 `VACUUM` 回收磁盘空间。
 
