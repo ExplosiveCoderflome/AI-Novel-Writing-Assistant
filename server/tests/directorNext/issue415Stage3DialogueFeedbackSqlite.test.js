@@ -634,3 +634,72 @@ test("Stage 3 remediation round 2 (R6/R7): chapter reordering never leaks applie
     assert.equal(count, 1);
   }
 });
+
+test("Stage 3 remediation round 3 (T7): directly applied quote is invalidated after chapter rewrite and resynchronization", async (t) => {
+  const { ManualChapterSyncService, readManualChapterSync } = require("../../dist/services/novel/chapterEditor/synchronization");
+  const { chapterArtifactBackgroundSyncService } = require("../../dist/services/novel/runtime/ChapterArtifactBackgroundSyncService");
+
+  const book = await seedDialogueBook("t7-direct-apply-rewrite");
+  const service = new CharacterDialogueService();
+  const session = await service.startSession(book.novel.id, book.character.id);
+  t.mock.method(promptRunner, "runStructuredPrompt", async ({ asset }) => {
+    if (asset.id === "character.conversation.reply") {
+      return { output: { characterReply: "下次一定先查账。", uncertainty: null } };
+    }
+    return {
+      output: {
+        shouldSuggest: true,
+        reason: "后续主动查账",
+        influenceDraft: {
+          summary: "下次一定先查账",
+          behaviorGuidance: "查验账目",
+          evidence: ["先查账"],
+          confidence: 0.95,
+          impactTier: "short_term",
+        },
+      },
+    };
+  });
+  const turn = await service.sendTurn(book.novel.id, book.character.id, session.id, "以后还信掌柜吗？");
+  for (const c of book.chapters.slice(1)) {
+    await prisma.chapter.update({ where: { id: c.id }, data: { content: "" } });
+  }
+  const active = await service.activateLatestDraftInfluence(book.novel.id, book.character.id, session.id, {
+    influenceId: turn.createdInfluenceId,
+    targetStartChapterOrder: 2,
+    targetEndChapterOrder: 3,
+  });
+  const artifact = new ChapterArtifactDeltaService();
+  const quote = "程秩先查了账。";
+  await prisma.chapter.update({ where: { id: book.chapters[1].id }, data: { content: quote } });
+  await artifact.applyCharacterDialogueInfluenceResolutions({
+    novelId: book.novel.id,
+    chapterId: book.chapters[1].id,
+    expectedChapterContent: quote,
+    chapterOrder: 2,
+    activeInfluences: [{ ...active, characterName: book.character.name }],
+    resolutions: [{ influenceId: active.id, status: "applied", evidence: [quote], confidence: 0.94 }],
+  });
+  const beforeRewrite = (await readChapterChangeReport(book.novel.id, book.chapters[1].id))
+    .dialogueInfluences.find((i) => i.id === active.id);
+  assert.equal(beforeRewrite?.appliedInThisChapter, true);
+
+  // Author rewrites chapter removing the quote, then manual chapter sync completes.
+  const rewritten = "程秩没有查账，转身离开了店铺。";
+  await new ManualChapterStore().updateChapter(book.novel.id, book.chapters[1].id, { content: rewritten });
+  const marker = await readManualChapterSync(book.novel.id, book.chapters[1].id, rewritten);
+  assert.equal(marker.status, "pending");
+  const payload = JSON.parse(marker.metadataJson);
+  t.mock.method(chapterArtifactBackgroundSyncService, "runChapterSyncNow", async () => ({
+    status: "completed",
+    completedArtifacts: ["artifact_delta"],
+    contentHash: payload.contentHash,
+  }));
+  await new ManualChapterSyncService().run(payload);
+  assert.equal((await readManualChapterSync(book.novel.id, book.chapters[1].id, rewritten)).status, "succeeded");
+
+  const afterSync = (await readChapterChangeReport(book.novel.id, book.chapters[1].id))
+    .dialogueInfluences.find((i) => i.id === active.id);
+  assert.notEqual(afterSync?.appliedInThisChapter, true);
+  assert.deepEqual(afterSync?.evidenceQuotes ?? [], []);
+});

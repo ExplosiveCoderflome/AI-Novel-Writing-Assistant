@@ -131,6 +131,7 @@ export async function enqueueBookEditBatch(
     turnId: string;
     summary: string;
     operations: BookEditOperation[];
+    allowMissingDependencies?: boolean;
   },
   db: ArtifactDb = prisma,
 ): Promise<{ batch: QueuedBookEditBatch; batches: QueuedBookEditBatch[] }> {
@@ -149,6 +150,7 @@ export async function enqueueBookEditBatch(
       summary: input.summary.trim().slice(0, 600) || "待生效的结构修改",
       operations: input.operations,
       status: "queued",
+      ...(input.allowMissingDependencies ? { allowMissingDependencies: true } : {}),
       createdAt: new Date().toISOString(),
       appliedAt: null,
       error: null,

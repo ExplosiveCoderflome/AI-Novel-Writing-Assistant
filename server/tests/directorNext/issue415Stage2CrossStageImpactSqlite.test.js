@@ -754,3 +754,56 @@ test("Stage 2 remediation round 2 (R8/R10): long dependency warnings stay schema
     assert.equal(result.directives.some((d) => d.title === "独立文风要求"), true);
   }
 });
+
+test("Stage 2 remediation round 3 (T6): second queued batch cannot bypass a failed prerequisite during drain while independent batches still succeed", async () => {
+  const { drainQueuedBookEdits } = require("../../dist/app/director/bookEditAgent/applyPlan");
+  const { readBookSteeringDirectives } = require("../../dist/services/novel/steering/bookSteeringDirectives");
+
+  const tag = "t6-two-batch-queue-dep";
+  const b = await seedNarrativeBook({
+    tag,
+    stageScopeMode: "expanding",
+    bookBounds: "从青云坊市到州域",
+    openingScope: "青云坊市",
+    endingFlavor: "长生",
+  });
+  const snap = await loadBookEditSnapshot(b.novel.id, prisma);
+  const plan = resolveRawOutputToBookEditPlan({
+    replyText: "修改角色目标和后续要求",
+    planSummary: "开铺",
+    operations: [
+      { clientOpKey: "goal", targetType: "character", characterId: b.character.id, field: "currentGoal", after: "决定在坊市开铺", reason: "作者要求" },
+      { targetType: "steering_directive", action: "add", scope: "all_future", title: "开铺后续", content: "开铺后每章呈现经营进度。", reason: "需要开铺目标", dependsOn: ["goal"] },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [],
+  }, snap, tag);
+  const scopeKey = JSON.stringify(["director-book-edit", b.novel.id]);
+  const turn = await prisma.agentConversationTurn.create({
+    data: {
+      id: `turn-${tag}`,
+      scopeKey,
+      contextVersion: "v1",
+      requestText: "不入宗，开铺",
+      replyText: "影响预览",
+      status: "completed",
+      resultPayloadJson: JSON.stringify(plan),
+    },
+  });
+  await prisma.generationJob.create({
+    data: { id: `busy-${tag}`, novelId: b.novel.id, startOrder: 1, endOrder: 2, status: "running", payload: "{}" },
+  });
+
+  // Batch 1 queues op_1; Batch 2 submits [op_1, op_2] so op_2 is queued separately without allowMissingDependencies.
+  await executeBookEditOperations({ novelId: b.novel.id, turnId: turn.id, scopeKey, operationIds: ["op_1"], mode: "queue_if_busy" });
+  await executeBookEditOperations({ novelId: b.novel.id, turnId: turn.id, scopeKey, operationIds: ["op_1", "op_2"], mode: "queue_if_busy" });
+
+  // Finish running job and mutate character goal concurrently so Batch 1 fails.
+  await prisma.generationJob.update({ where: { id: `busy-${tag}` }, data: { status: "succeeded" } });
+  await prisma.character.update({ where: { id: b.character.id }, data: { currentGoal: "作者决定留在宗门" } });
+
+  const drained = await drainQueuedBookEdits(b.novel.id);
+  const liveDirectives = await readBookSteeringDirectives(b.novel.id, prisma);
+  assert.equal(liveDirectives.length, 0, "Dependent directive must NOT go live after prerequisite batch failed");
+  assert.equal(drained.failedBatchIds.length, 2);
+});

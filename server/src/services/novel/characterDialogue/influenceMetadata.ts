@@ -150,10 +150,15 @@ export function encodeInfluenceResolutionPayload(payload: StoredInfluenceResolut
     ? payload.deferredChapterOrder
     : null;
   const chapterResolutions = normalizeChapterResolutions(payload.chapterResolutions);
+  // Only compact to a bare quote array when no chapter contentHash is present (legacy unit mocks);
+  // whenever contentHash is recorded, preserve chapterResolutions so subsequent prose rewrites
+  // immediately invalidate stale quotes on resync.
   const isSingleDirectApplied = !unappliedReason
     && !deferredChapterOrder
     && (chapterResolutions.length === 0
-      || (chapterResolutions.length === 1 && chapterResolutions[0].status === "applied"));
+      || (chapterResolutions.length === 1
+        && chapterResolutions[0].status === "applied"
+        && !chapterResolutions[0].contentHash));
   if (isSingleDirectApplied) {
     return JSON.stringify(quotes);
   }

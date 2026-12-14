@@ -226,6 +226,11 @@ export function BookEditPlanCard({
     op.targetType !== "steering_directive" && (op.targetType !== "chapter_plan" || op.planId !== replanPlanId),
   );
 
+  function replaceSelection(next: Set<string>) {
+    setConfirmedGapSignature(null);
+    setSelectedIds(next);
+  }
+
   function toggleOp(id: string) {
     setConfirmedGapSignature(null);
     setSelectedIds(prev => {
@@ -319,7 +324,7 @@ export function BookEditPlanCard({
                   <button
                     type="button"
                     disabled={applying}
-                    onClick={() => setSelectedIds(new Set(recommendedSelectableIds))}
+                    onClick={() => replaceSelection(new Set(recommendedSelectableIds))}
                     className="rounded-md px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10"
                   >
                     {isEn ? "Recommended" : "采用推荐方案"}
@@ -327,7 +332,7 @@ export function BookEditPlanCard({
                   <button
                     type="button"
                     disabled={applying}
-                    onClick={() => setSelectedIds(new Set(selectableOps.map(op => op.id)))}
+                    onClick={() => replaceSelection(new Set(selectableOps.map(op => op.id)))}
                     className="rounded-md px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-background/70 hover:text-foreground"
                   >
                     {isEn ? "Select all" : "全选"}
@@ -335,7 +340,7 @@ export function BookEditPlanCard({
                   <button
                     type="button"
                     disabled={applying}
-                    onClick={() => setSelectedIds(new Set())}
+                    onClick={() => replaceSelection(new Set())}
                     className="rounded-md px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-background/70 hover:text-foreground"
                   >
                     {isEn ? "Clear" : "取消勾选"}

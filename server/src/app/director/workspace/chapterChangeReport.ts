@@ -197,6 +197,12 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
 
   const staleEvidence = manualEditedAfterSync || hasStaleVersionMismatch;
 
+  const normalizedChapterContent = (input.chapter.content ?? "").replace(/\s+/g, "");
+  const filterQuotesStillInChapter = (quotes: readonly string[]): string[] => quotes.filter((quote) => {
+    const normalizedQuote = quote.replace(/\s+/g, "");
+    return Boolean(normalizedQuote) && normalizedChapterContent.includes(normalizedQuote);
+  });
+
   const dialogueInfluences: ChapterChangeDialogueInfluence[] = input.dialogueInfluences.map((item) => {
     const decodedEvidence = decodeInfluenceEvidencePayload(item.evidenceJson);
     const decodedResolution = decodeInfluenceResolutionPayload(item.resolutionEvidenceJson);
@@ -210,9 +216,14 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
       chapterResolution?.contentHash
       && chapterResolution.contentHash !== contentHash,
     );
-    const chapterQuotes = chapterResolution
+    const rawChapterQuotes = chapterResolution
       ? (resolutionHashMismatch ? [] : chapterResolution.quotes)
       : (item.resolvedChapterId === input.chapter.id ? decodedResolution.quotes : []);
+    // When a resolution lacks a verified contentHash (e.g. legacy bare-array payloads), confirm
+    // each quote still exists verbatim in the current chapter prose before claiming it is applied.
+    const chapterQuotes = chapterResolution?.contentHash
+      ? rawChapterQuotes
+      : filterQuotesStillInChapter(rawChapterQuotes);
     const evidenceQuotes = staleEvidence ? [] : chapterQuotes;
     const appliedInThisChapter = chapterResolution
       ? (chapterResolution.status === "applied" && !resolutionHashMismatch && evidenceQuotes.length > 0)

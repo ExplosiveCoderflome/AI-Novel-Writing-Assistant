@@ -817,22 +817,28 @@ async function applyOperationSet(params: {
       }
     }
 
-    if (selected.length > 0 && !allowMissingDependencies && !queuedBatchId) {
+    let queuedBatches = await readQueuedBookEditBatches(novelId, tx);
+    const currentQueuedBatch = queuedBatchId
+      ? queuedBatches.find(item => item.id === queuedBatchId && item.status === "queued") ?? null
+      : null;
+    if (queuedBatchId && !currentQueuedBatch) {
+      throw new AppError("这批排队修改已处理，请查看最新结果。", 409);
+    }
+
+    const effectiveAllowMissingDependencies = allowMissingDependencies || Boolean(currentQueuedBatch?.allowMissingDependencies);
+    if (selected.length > 0 && !effectiveAllowMissingDependencies) {
       const missingWarnings = reevaluateBookEditPlanDependencies(plan, {
         selectedOperationIds: new Set(selected.map(op => op.id)),
       }).filter(warning => warning.status === "missing_upstream");
       if (missingWarnings.length > 0) {
         throw new AppError(
-          `所选修改项依赖尚未采纳的前置项：${missingWarnings.map(item => item.message).join("；")} 请先补选前置项，或明确确认跳过前置依赖后再提交。`,
+          queuedBatchId
+            ? `前置依赖修改尚未生效，已暂停应用本批后续修改：${missingWarnings.map(item => item.message).join("；")}`
+            : `所选修改项依赖尚未采纳的前置项：${missingWarnings.map(item => item.message).join("；")} 请先补选前置项，或明确确认跳过前置依赖后再提交。`,
           409,
           { dependencyWarnings: missingWarnings },
         );
       }
-    }
-
-    let queuedBatches = await readQueuedBookEditBatches(novelId, tx);
-    if (queuedBatchId && !queuedBatches.some(item => item.id === queuedBatchId && item.status === "queued")) {
-      throw new AppError("这批排队修改已处理，请查看最新结果。", 409);
     }
     let queuedBatch: QueuedBookEditBatch | null = null;
     const queuedOps: BookEditOperation[] = [];
@@ -880,7 +886,12 @@ async function applyOperationSet(params: {
             .flatMap(batch => batch.operations.map(op => op.id)));
           const unqueued = opsToQueue.filter(op => !pendingOperations.has(op.id));
           if (unqueued.length > 0) {
-            const queued = await enqueueBookEditBatch(novelId, { turnId, summary: plan.summary, operations: unqueued }, tx);
+            const queued = await enqueueBookEditBatch(novelId, {
+              turnId,
+              summary: plan.summary,
+              operations: unqueued,
+              allowMissingDependencies,
+            }, tx);
             queuedBatch = queued.batch;
             queuedBatches = queued.batches;
           } else {
@@ -1042,6 +1053,7 @@ export async function drainQueuedBookEdits(
       turnId: batch.turnId,
       scopeKey: JSON.stringify(["director-book-edit", novelId]),
       operationIds: batch.operations.map(op => op.id),
+      allowMissingDependencies: Boolean(batch.allowMissingDependencies),
       queuedBatchId: batch.id,
       allowActiveRunStepBoundary: options?.allowActiveRunStepBoundary,
     });
