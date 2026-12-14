@@ -5,6 +5,7 @@ import type {
   MacroConstraintContext,
 } from "@ai-novel/shared/types/chapterRuntime";
 import { resolveLengthBudgetContract } from "@ai-novel/shared/types/chapterLengthControl";
+import { formatSliceScopeLabel } from "../../../services/novel/storyWorldSlice/storyWorldSlicePersistence";
 import { buildPlannerStyleContractSummaryText } from "../../../services/styleEngine/styleContractText";
 
 export function compactText(value: string | null | undefined, fallback = ""): string {
@@ -207,11 +208,12 @@ export function summarizeOpenConflicts(contextPackage: GenerationContextPackage)
 export function summarizeWorldRules(contextPackage: GenerationContextPackage): string[] {
   const worldSlice = contextPackage.storyWorldSlice;
   if (worldSlice) {
+    const scopeBoundaryLabel = formatSliceScopeLabel(worldSlice.metadata?.sliceScope, "boundary");
     return takeUnique([
       worldSlice.coreWorldFrame,
       ...worldSlice.appliedRules.slice(0, 3).map((rule) => `${rule.name}: ${rule.summary}`),
       ...worldSlice.forbiddenCombinations.slice(0, 2),
-      worldSlice.storyScopeBoundary,
+      worldSlice.storyScopeBoundary ? `${scopeBoundaryLabel}：${worldSlice.storyScopeBoundary}` : "",
     ], 6);
   }
 

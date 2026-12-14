@@ -279,4 +279,16 @@ test("legacy world slice without metadata.sliceScope infers opening scope from g
     generationPolicyJson: JSON.stringify({ generationScope: "opening_slice" }),
   });
   assert.match(formatted, /当前开篇阶段范围（非全书上限）：开篇先聚焦宗门外门灵田/);
+
+  const { summarizeWorldRules } = require("../dist/prompting/prompts/novel/chapterLayeredContextShared.js");
+  const openingRules = summarizeWorldRules({
+    storyWorldSlice: {
+      ...legacySlice,
+      metadata: { ...legacySlice.metadata, sliceScope: "opening" },
+    },
+  });
+  assert.ok(
+    openingRules.some((line) => line.includes("当前开篇阶段范围（非全书上限）：开篇先聚焦宗门外门灵田")),
+    `Expected chapter world rules summary to include opening scope label, got: ${JSON.stringify(openingRules)}`,
+  );
 });
