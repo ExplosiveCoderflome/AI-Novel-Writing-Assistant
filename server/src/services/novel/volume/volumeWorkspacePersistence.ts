@@ -433,6 +433,7 @@ export async function persistActiveVolumeWorkspace(
   novelId: string,
   document: VolumePlanDocument,
   sourceVersionId: string | null,
+  options: { syncDerivedOutline?: boolean } = {},
 ): Promise<void> {
   assertUniqueWorkspaceOrders(document);
   await assertOutlineWorkspaceWrite(tx, novelId, document);
@@ -532,15 +533,17 @@ export async function persistActiveVolumeWorkspace(
     });
   }
 
-  await tx.novel.update({
-    where: { id: novelId },
-    data: {
-      outline: document.derivedOutline,
-      structuredOutline: document.derivedStructuredOutline,
-      storylineStatus: document.volumes.length > 0 ? "in_progress" : undefined,
-      outlineStatus: document.volumes.length > 0 ? "in_progress" : undefined,
-    },
-  });
+  if (options.syncDerivedOutline !== false) {
+    await tx.novel.update({
+      where: { id: novelId },
+      data: {
+        outline: document.derivedOutline,
+        structuredOutline: document.derivedStructuredOutline,
+        storylineStatus: document.volumes.length > 0 ? "in_progress" : undefined,
+        outlineStatus: document.volumes.length > 0 ? "in_progress" : undefined,
+      },
+    });
+  }
   await syncArcCompatibility(tx, novelId, document.volumes);
 }
 

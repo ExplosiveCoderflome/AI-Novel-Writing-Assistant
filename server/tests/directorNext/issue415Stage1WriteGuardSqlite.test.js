@@ -931,3 +931,156 @@ test("Stage 1 remediation round 3 (T1/T2/T3/T4/T5): same-version volume digest C
     assert.equal(reopened.volumes[0].chapters[1].summary, "only chapter 2 summary regenerated");
   }
 });
+
+test("Stage 1 remediation round 4 (U1/U2/U3/U4/PF3): concurrent unlocked title protection, locked normal-sync swap guard, post-restore outline preservation on reopen, simultaneous volume+chapter restore, and deleted-chapter non-resurrection", async (t) => {
+  const app = new DefaultNovelApplicationServices();
+  const store = new ManualChapterStore();
+  const volSvc = new NovelVolumeService();
+  volSvc.syncPayoffLedger = () => {};
+  const { registerNovelVolumeRoutes } = require("../../dist/modules/novel/planning/http/novelVolumeRoutes");
+  const gen = require("../../dist/services/novel/volume/volumeGenerationOrchestrator");
+
+  async function requestGeneration(svc, novelId, options) {
+    let handler;
+    const router = {
+      get() {},
+      put() {},
+      patch() {},
+      delete() {},
+      post(url, ...handlers) {
+        if (url === "/:id/volumes/generate") handler = handlers.at(-1);
+      },
+    };
+    registerNovelVolumeRoutes({ router, novelService: svc });
+    const req = { params: { id: novelId }, body: { slimResponse: true, ...options }, get: () => "application/json" };
+    let response;
+    await handler(req, { status() { return this; }, json(data) { response = data; } }, (err) => { throw err; });
+    assert.equal(response.success, true);
+    return response.data;
+  }
+
+  // U3: restore with restoreVolumePlan=false + outline conflict must keep author outline in response, DB, AND after reopen!
+  {
+    const { novel, chapters } = await seedBookWithVolumes("u3-reopen-outline");
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+    await store.updateChapter(novel.id, chapters[0].id, { title: "RENAMED CH1" });
+    await volSvc.getVolumes(novel.id); // sync chapter title into workspace
+    await prisma.novel.update({ where: { id: novel.id }, data: { outline: "BEFORE BACKUP OUTLINE" } });
+    const origUpdateMany = prisma.novel.updateMany;
+    let intercepted = false;
+    prisma.novel.updateMany = async function (params) {
+      if (params.where?.id === novel.id && params.data?.outline !== undefined && !intercepted) {
+        intercepted = true;
+        await prisma.novel.update({ where: { id: novel.id }, data: { outline: "AUTHOR LATEST OUTLINE" } });
+      }
+      return origUpdateMany.call(prisma.novel, params);
+    };
+    let result;
+    try {
+      result = await app.restoreFromSnapshot(novel.id, snap.id, { restoreVolumePlan: false });
+    } finally {
+      prisma.novel.updateMany = origUpdateMany;
+    }
+    assert.equal(intercepted, true);
+    assert.equal(result.writeGuardSummary.items.find((i) => i.field === "outline")?.decision, "conflict");
+    assert.equal(result.novel.outline, "AUTHOR LATEST OUTLINE");
+    assert.equal((await prisma.novel.findUniqueOrThrow({ where: { id: novel.id } })).outline, "AUTHOR LATEST OUTLINE");
+    const reopened = await app.getNovelById(novel.id);
+    assert.equal(reopened.outline, "AUTHOR LATEST OUTLINE");
+    assert.equal((await prisma.novel.findUniqueOrThrow({ where: { id: novel.id } })).outline, "AUTHOR LATEST OUTLINE");
+  }
+
+  // U4: restoring BOTH volume title and chapter title simultaneously must succeed without false self-conflict!
+  {
+    const { novel, chapters } = await seedBookWithVolumes("u4-simultaneous-restore");
+    const read = () => volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    const origVolTitle = (await read()).volumes[0].title;
+    const origCh2Title = chapters[1].title;
+    const snap = await app.createNovelSnapshot(novel.id, "manual", "base");
+
+    const edited = await read();
+    edited.volumes[0].title = "UPDATED VOL TITLE";
+    edited.volumes[0].chapters[1].title = "UPDATED CH2 TITLE";
+    await volSvc.updateVolumes(novel.id, { volumes: edited.volumes, syncToChapterExecution: true });
+    assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: chapters[1].id } })).title, "UPDATED CH2 TITLE");
+
+    const restored = await app.restoreFromSnapshot(novel.id, snap.id, { restoreVolumePlan: true });
+    assert.equal(restored.restoredVolumePlan, true, "Simultaneous volume+chapter restore must not self-conflict");
+    assert.equal((await read()).volumes[0].title, origVolTitle);
+    assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: chapters[1].id } })).title, origCh2Title);
+  }
+
+  // U1: author & AI concurrently edit the SAME chapter's title (unlocked) at both timings (before plan save & before sync)
+  for (const timing of ["before_plan_save", "before_exec_sync"]) {
+    const { novel, chapters, volumeId } = await seedBookWithVolumes(`u1-${timing}`);
+    // Clear prose on ch2 so prose protection doesn't mask the title concurrency check
+    await prisma.chapter.update({ where: { id: chapters[1].id }, data: { content: "" } });
+    const read = () => volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    t.mock.method(gen, "generateVolumePlanDocument", async ({ workspace, options }) => {
+      const generated = structuredClone(workspace);
+      generated.volumes[0].chapters[1].title = "AI GENERATED TITLE";
+      generated.volumes[0].chapters[1].summary = "AI GENERATED SUMMARY";
+      if (timing === "before_plan_save") {
+        await store.updateChapter(novel.id, chapters[1].id, { title: "AUTHOR UNLOCKED TITLE" });
+        await options.onIntermediateDocument({ document: generated, scope: "chapter_list", isFinal: true });
+      } else {
+        await options.onIntermediateDocument({ document: generated, scope: "chapter_list", isFinal: true });
+        await store.updateChapter(novel.id, chapters[1].id, { title: "AUTHOR UNLOCKED TITLE" });
+      }
+      return generated;
+    });
+    const res = await requestGeneration(volSvc, novel.id, {
+      scope: "chapter_list",
+      generationMode: "full_volume",
+      targetVolumeId: volumeId,
+    });
+    const ch2 = await prisma.chapter.findUniqueOrThrow({ where: { id: chapters[1].id } });
+    const ws = await read();
+    assert.equal(ch2.title, "AUTHOR UNLOCKED TITLE", `U1 (${timing}) must keep author unlocked title`);
+    assert.equal(ch2.expectation, "AI GENERATED SUMMARY", `U1 (${timing}) must still apply non-conflicting summary`);
+    assert.equal(ws.volumes[0].chapters[1].title, "AUTHOR UNLOCKED TITLE", `U1 (${timing}) workspace must reflect author title`);
+    assert.ok((res.writeGuardSummary?.skippedCount ?? 0) + (res.writeGuardSummary?.conflictCount ?? 0) >= 1);
+  }
+
+  // U2: normal volume sync swapping locked ch1 & unlocked ch2 must keep orders unique [1,2,3] and moveCount === 0
+  {
+    const { novel, chapters } = await seedBookWithVolumes("u2-normal-sync-swap");
+    await store.setChapterProvenance(novel.id, chapters[0].id, { locked: true });
+    const doc = await volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    const swapped = structuredClone(doc.volumes);
+    swapped[0].chapters[0].chapterOrder = 2;
+    swapped[0].chapters[1].chapterOrder = 1;
+    swapped[0].chapters.sort((a, b) => a.chapterOrder - b.chapterOrder);
+    const preview = await volSvc.syncVolumeChapters(novel.id, {
+      volumes: swapped,
+      preserveContent: true,
+      applyDeletes: false,
+    });
+    const orders = (await prisma.chapter.findMany({ where: { novelId: novel.id }, orderBy: { order: "asc" } })).map((c) => c.order);
+    assert.deepEqual(orders, [1, 2, 3], "Normal sync must not produce duplicate chapter orders when one chapter in swap is locked");
+    assert.equal(preview.moveCount, 0);
+  }
+
+  // PF3: volume regeneration must not resurrect a chapter deleted by the author during generation
+  {
+    const { mergeRegeneratedWorkspaceWithLatest } = require("../../dist/services/novel/volume/volumeRegenerationGuard");
+    const { novel } = await seedBookWithVolumes("pf3-no-resurrect");
+    const baseline = await volSvc.getVolumes(novel.id, { hydrateCanonical: false });
+    const latest = structuredClone(baseline);
+    latest.volumes[0].chapters = latest.volumes[0].chapters.filter((_, idx) => idx !== 2); // author deleted ch3
+    const generated = structuredClone(baseline);
+    generated.volumes[0].chapters[2].summary = "AI updated deleted ch3";
+    const merged = mergeRegeneratedWorkspaceWithLatest({
+      baselineWorkspace: baseline,
+      latestWorkspace: latest,
+      generatedWorkspace: generated,
+      baselineActiveVersionId: baseline.activeVersionId,
+      latestActiveVersionId: baseline.activeVersionId,
+      draftedChapterIds: new Set(),
+      draftedChapterOrders: new Set(),
+      preservedChapterFields: new Map(),
+    });
+    assert.equal(merged.workspace.volumes[0].chapters.length, 2, "Deleted chapter must stay deleted");
+    assert.equal(merged.writeGuardSummary.items.some((i) => i.reason === "target_missing"), true);
+  }
+});

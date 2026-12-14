@@ -1,4 +1,5 @@
 import {currentOutlinePlanning, readPreservedChapterFields} from "../../../modules/planning/outline/constraints";
+import { hydrateCanonicalChapterFields } from "./volumeCanonicalHydration";
 import { captureWorkspaceReplanBaseline } from "../../../app/director/recovery/workspaceReplan";
 import type {
   StorylineDiff,
@@ -13,11 +14,14 @@ import type {
   VolumeSyncPreview,
   WriteGuardSummary,
 } from "@ai-novel/shared/types/novel";
+import type { WriteGuardItemOutcome } from "@ai-novel/shared/types/writeGuard";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
 import {
   advanceRegenerationBaseline,
   assertExpectedActiveVolumeVersion,
   extractAppliedChapterFieldsByPlanId,
+  loadBaselineChapterTitles,
+  mergeSyncGuardOutcomes,
   mergeWriteGuardSummaries,
   prepareGuardedRegenerationCommit,
 } from "./volumeRegenerationGuard";
@@ -97,73 +101,6 @@ import {
 export class NovelVolumeService {
   private readonly storyMacroPlanService = new StoryMacroPlanService();
   private readonly styleBindingService = new StyleBindingService();
-
-  private async hydrateCanonicalChapterFields(
-    novelId: string,
-    document: VolumePlanDocument,
-  ): Promise<{ document: VolumePlanDocument; changed: boolean }> {
-    const chapterRows = await prisma.chapter.findMany({
-      where: { novelId },
-      orderBy: { order: "asc" },
-      select: {
-        id: true,
-        order: true,
-        title: true,
-        expectation: true,
-        targetWordCount: true,
-        conflictLevel: true,
-        revealLevel: true,
-        mustAvoid: true,
-        taskSheet: true,
-        sceneCards: true,
-      },
-    });
-    if (chapterRows.length === 0) {
-      return { document, changed: false };
-    }
-
-    const chapterById = new Map(chapterRows.map((row) => [row.id, row] as const));
-    const chapterByOrder = new Map(chapterRows.map((row) => [row.order, row] as const));
-    const preserved = await readPreservedChapterFields(prisma, novelId);
-    const confirmedPage = await readPageChapterConfirmation(prisma, novelId);
-    const pageOwned = new Set(document.volumes.flatMap(v => v.chapters).filter(confirmedPage).map(plan => plan.id));
-    let changed = false;
-    const volumes = document.volumes.map((volume) => {
-      const chapters = volume.chapters.map((chapter) => {
-        const row = chapter.chapterId
-          ? chapterById.get(chapter.chapterId) ?? chapterByOrder.get(chapter.chapterOrder)
-          : chapterByOrder.get(chapter.chapterOrder);
-        if (!row) {
-          return chapter;
-        }
-        const conflictLevelSource: VolumeChapterPlan["conflictLevelSource"] = chapter.conflictLevelSource === "user" ? "user" : "ai";
-        const skip = preserved.get(chapter.id);
-        const nextChapter = {
-          ...chapter,
-          chapterId: row.id,
-          chapterOrder: row.order,
-          title: skip?.has("title") ? chapter.title : row.title,
-          summary: pageOwned.has(chapter.id) || skip?.has("summary") ? chapter.summary : row.expectation?.trim() || chapter.summary,
-          targetWordCount: row.targetWordCount ?? null,
-          conflictLevel: chapter.conflictLevelSource === "user"
-            ? chapter.conflictLevel ?? null
-            : row.conflictLevel ?? null,
-          conflictLevelSource,
-          revealLevel: row.revealLevel ?? null,
-          mustAvoid: row.mustAvoid ?? null,
-          taskSheet: pageOwned.has(chapter.id) ? chapter.taskSheet : row.taskSheet ?? chapter.taskSheet ?? null,
-          sceneCards: pageOwned.has(chapter.id) ? chapter.sceneCards : row.sceneCards ?? chapter.sceneCards ?? null,
-        };
-        if (JSON.stringify(nextChapter) !== JSON.stringify(chapter)) {
-          changed = true;
-        }
-        return nextChapter;
-      });
-      return changed ? { ...volume, chapters } : volume;
-    });
-
-    return { document: changed ? { ...document, volumes } : document, changed };
-  }
 
   async mirrorChapterIntoWorkspace(
     novelId: string,
@@ -245,11 +182,13 @@ export class NovelVolumeService {
       volumeUpdateReason?: VolumeUpdateReason;
       memoryTelemetry?: VolumeMemoryTelemetry;
       recoverReplan?: boolean;
+      syncDerivedOutline?: boolean;
       expectedActiveVersionId?: string | null;
       expectedVolumeContentDigest?: string | null;
       regenerationBaseline?: {
         baselineWorkspace: VolumePlanDocument;
         baselineActiveVersionId: string | null;
+        baselineChapterTitlesById?: ReadonlyMap<string, string>;
       };
     } = {},
   ): Promise<VolumePlanDocument> {
@@ -277,6 +216,7 @@ export class NovelVolumeService {
           novelId,
           baselineWorkspace: options.regenerationBaseline.baselineWorkspace,
           baselineActiveVersionId: options.regenerationBaseline.baselineActiveVersionId,
+          baselineChapterTitlesById: options.regenerationBaseline.baselineChapterTitlesById,
           generatedWorkspace: document,
         });
         regenerationSummary = guarded.writeGuardSummary;
@@ -299,7 +239,9 @@ export class NovelVolumeService {
         source: "volume" as const,
         ...(regenerationSummary ? { writeGuardSummary: regenerationSummary } : {}),
       };
-      await persistActiveVolumeWorkspace(tx, novelId, nextDocument, versionId);
+      await persistActiveVolumeWorkspace(tx, novelId, nextDocument, versionId, {
+        syncDerivedOutline: options.syncDerivedOutline,
+      });
       return nextDocument;
     });
     logMemoryUsage({
@@ -345,13 +287,14 @@ export class NovelVolumeService {
     });
     // A2 preparation owns only its authorized chapter; read paths must not backfill every other chapter.
     if (currentOutlinePlanning()?.novelId === novelId) return document;
-    const hydrated = await this.hydrateCanonicalChapterFields(novelId, document);
+    const hydrated = await hydrateCanonicalChapterFields(novelId, document);
     if (!hydrated.changed) {
       return hydrated.document;
     }
     return this.persistWorkspaceDocument(novelId, hydrated.document, {
       emitEvent: false,
       syncPayoffLedger: false,
+      syncDerivedOutline: false,
       volumeUpdateReason: "chapter_sync",
     });
   }
@@ -506,7 +449,8 @@ export class NovelVolumeService {
     } = {},
   ): Promise<VolumePlanDocument> {
     const currentDocument = options.memoryTelemetry?.entrypoint === "director_next"
-      ? await this.getVolumes(novelId,{hydrateCanonical:false}) : await this.ensureVolumeWorkspace(novelId);
+      || options.expectedVolumeContentDigest !== undefined
+      ? await this.getVolumes(novelId, { hydrateCanonical: false }) : await this.ensureVolumeWorkspace(novelId);
     const mergedDocument = mergeVolumeWorkspaceInput(novelId, currentDocument, input);
     const persistedDocument = await this.persistWorkspaceDocument(novelId, mergedDocument, {
       volumeUpdateReason: options.volumeUpdateReason,
@@ -805,6 +749,7 @@ export class NovelVolumeService {
           : persistedWorkspace;
       let effectiveBaselineWorkspace = structuredClone(workspace);
       const baselineActiveVersionId = persistedWorkspace.activeVersionId ?? null;
+      const baselineChapterTitlesById = await loadBaselineChapterTitles(novelId);
       let lastPersistedDocument: VolumePlanDocument | undefined;
       let accumulatedWriteGuardSummary: WriteGuardSummary | undefined;
       logMemoryUsage({
@@ -842,6 +787,7 @@ export class NovelVolumeService {
                   regenerationBaseline: {
                     baselineWorkspace: effectiveBaselineWorkspace,
                     baselineActiveVersionId,
+                    baselineChapterTitlesById,
                   },
                   memoryTelemetry: {
                     taskId: options.taskId,
@@ -883,6 +829,7 @@ export class NovelVolumeService {
           regenerationBaseline: {
             baselineWorkspace: effectiveBaselineWorkspace,
             baselineActiveVersionId,
+            baselineChapterTitlesById,
           },
           memoryTelemetry: {
             taskId: options.taskId,
@@ -908,6 +855,7 @@ export class NovelVolumeService {
       if (options.syncToChapterExecution && !versionSwitched) {
         const latestBeforeSync = await this.getVolumes(novelId, { hydrateCanonical: false });
         if ((latestBeforeSync.activeVersionId ?? null) === (baselineActiveVersionId ?? null)) {
+          const syncGuardOutcomes: WriteGuardItemOutcome[] = [];
           const syncPreview = await this.syncVolumeChaptersWithOptions(novelId, {
             volumes: latestBeforeSync.volumes,
             preserveContent: true,
@@ -919,7 +867,10 @@ export class NovelVolumeService {
             expectedActiveVersionId: baselineActiveVersionId,
             preserveConcurrentVolumeEdits: true,
             scopedChapterFieldsByPlanId: extractAppliedChapterFieldsByPlanId(accumulatedWriteGuardSummary),
+            baselineChapterTitlesById,
+            syncGuardOutcomes,
           });
+          accumulatedWriteGuardSummary = mergeSyncGuardOutcomes(accumulatedWriteGuardSummary, syncGuardOutcomes);
           const synced = await this.getVolumes(novelId, { hydrateCanonical: false });
           finalDocument = syncPreview.warnings?.length ? { ...synced, warnings: syncPreview.warnings } : synced;
         }

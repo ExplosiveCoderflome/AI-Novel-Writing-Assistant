@@ -100,12 +100,14 @@ export class DefaultNovelApplicationServices {
     return this.core.createNovel(...args);
   }
 
-  async getNovelById(id: string) {
+  async getNovelById(id: string, options: { hydrateVolumes?: boolean } = {}) {
     const novel = await this.core.getNovelById(id);
     if (!novel) {
       return null;
     }
-    const volumeWorkspace = await this.volumeService.getVolumes(id).catch(() => null);
+    const volumeWorkspace = await this.volumeService
+      .getVolumes(id, options.hydrateVolumes === false ? { hydrateCanonical: false } : {})
+      .catch(() => null);
     if (!volumeWorkspace) {
       return novel;
     }
@@ -258,7 +260,7 @@ export class DefaultNovelApplicationServices {
             : {}),
         }),
       loadNovelById: async (targetNovelId) =>
-        (await this.getNovelById(targetNovelId)) as Record<string, unknown> | null,
+        (await this.getNovelById(targetNovelId, { hydrateVolumes: false })) as Record<string, unknown> | null,
     });
     return {
       ...result.novel,

@@ -1,8 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import type { VolumeChapterPlan, VolumePlan, VolumePlanDocument } from "@ai-novel/shared/types/novel";
 import type { WriteGuardItemOutcome, WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
+import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { readPreservedChapterFields } from "../../../modules/planning/outline/constraints";
+import { resolveChapterAuthorProvenance } from "../chapterEditor/domain/chapterProvenance";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
 import { computeVolumePlanContentDigest } from "../snapshot/snapshotRestoreGuards";
 import { mergeSavedRouteRows } from "./routeWindow";
@@ -94,10 +96,12 @@ function mergeChapterWithGuard(params: {
   draftedChapterIds: ReadonlySet<string>;
   draftedChapterOrders: ReadonlySet<number>;
   preservedFields: ReadonlySet<string> | undefined;
+  baselineChapterTitlesById?: ReadonlyMap<string, string>;
+  liveExecChapter?: { id: string; title: string; authorProvenance: string | null } | undefined;
   sourceVersionId: string | null;
   currentVersionId: string | null;
   outcomes: WriteGuardItemOutcome[];
-}): VolumeChapterPlan {
+}): VolumeChapterPlan | null {
   const {
     baselineChapter,
     latestChapter,
@@ -105,12 +109,29 @@ function mergeChapterWithGuard(params: {
     draftedChapterIds,
     draftedChapterOrders,
     preservedFields,
+    baselineChapterTitlesById,
+    liveExecChapter,
     sourceVersionId,
     currentVersionId,
     outcomes,
   } = params;
 
   if (!latestChapter) {
+    if (baselineChapter) {
+      // Existed at regeneration baseline but was deleted by the author while AI was running:
+      // preserve the deletion instead of resurrecting it.
+      outcomes.push(evaluateWriteGuard({
+        targetType: "chapter_plan",
+        targetId: baselineChapter.id,
+        field: "chapter",
+        label: `第 ${baselineChapter.chapterOrder} 章规划`,
+        sourceVersion: sourceVersionId,
+        currentVersion: currentVersionId,
+        targetMissing: true,
+        canRegenerate: false,
+      }));
+      return null;
+    }
     outcomes.push(evaluateWriteGuard({
       targetType: "chapter_plan",
       targetId: generatedChapter.id,
@@ -128,17 +149,36 @@ function mergeChapterWithGuard(params: {
     (latestChapter.chapterId && draftedChapterIds.has(latestChapter.chapterId))
     || draftedChapterOrders.has(latestChapter.chapterOrder),
   );
+  const execChapterLocked = Boolean(
+    liveExecChapter && resolveChapterAuthorProvenance(liveExecChapter) === "human_locked",
+  );
+  const baselineExecTitle = liveExecChapter ? baselineChapterTitlesById?.get(liveExecChapter.id) : undefined;
+  const execTitleDrifted = Boolean(
+    liveExecChapter
+    && baselineExecTitle !== undefined
+    && norm(liveExecChapter.title) !== norm(baselineExecTitle),
+  );
   const nextChapter: VolumeChapterPlan = { ...latestChapter };
+  if (execTitleDrifted && liveExecChapter) {
+    // Keep the concurrent chapter-editor title visible in the planning document too.
+    nextChapter.title = liveExecChapter.title;
+  }
 
   for (const field of GUARDED_CHAPTER_TEXT_FIELDS) {
     const baseVal = baselineChapter ? (baselineChapter[field] ?? "") : "";
-    const latestVal = latestChapter[field] ?? "";
+    const latestVal = field === "title" && execTitleDrifted && liveExecChapter
+      ? liveExecChapter.title
+      : (latestChapter[field] ?? "");
+    const expectedVal = field === "title" && execTitleDrifted && baselineExecTitle !== undefined
+      ? baselineExecTitle
+      : baseVal;
     const genVal = generatedChapter[field] ?? "";
     // Only evaluate fields that the generation actually changed relative to its baseline.
     if (norm(genVal) === norm(baseVal)) {
       continue;
     }
     const isPreserved = Boolean(preservedFields?.has(field));
+    const isLockedTitle = field === "title" && execChapterLocked;
     const outcome = evaluateWriteGuard({
       targetType: "chapter_plan",
       targetId: latestChapter.id,
@@ -146,15 +186,17 @@ function mergeChapterWithGuard(params: {
       label: `第 ${latestChapter.chapterOrder} 章·${field}`,
       sourceVersion: sourceVersionId,
       currentVersion: currentVersionId,
-      expectedValue: baselineChapter ? baseVal : undefined,
+      expectedValue: baselineChapter || execTitleDrifted ? expectedVal : undefined,
       currentValue: latestVal,
       nextValue: genVal,
-      manualLock: isPreserved,
-      manualLockReason: isPreserved
-        ? `第 ${latestChapter.chapterOrder} 章的 ${field} 已设为大纲保留字段，已保留原内容。`
-        : undefined,
+      manualLock: isPreserved || isLockedTitle,
+      manualLockReason: isLockedTitle
+        ? `第 ${latestChapter.chapterOrder} 章已人工锁定，已保留作者标题。`
+        : isPreserved
+          ? `第 ${latestChapter.chapterOrder} 章的 ${field} 已设为大纲保留字段，已保留原内容。`
+          : undefined,
       proseProtected: isDrafted && (field === "title" || field === "summary"),
-      canRegenerate: !isPreserved && !isDrafted,
+      canRegenerate: !isPreserved && !isLockedTitle && !isDrafted,
     });
     outcomes.push(outcome);
     if (outcome.decision === "apply") {
@@ -287,6 +329,9 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
   draftedChapterIds: ReadonlySet<string>;
   draftedChapterOrders: ReadonlySet<number>;
   preservedChapterFields: ReadonlyMap<string, ReadonlySet<string>>;
+  baselineChapterTitlesById?: ReadonlyMap<string, string>;
+  liveExecChaptersById?: ReadonlyMap<string, { id: string; order: number; title: string; authorProvenance: string | null }>;
+  liveExecChaptersByOrder?: ReadonlyMap<number, { id: string; order: number; title: string; authorProvenance: string | null }>;
 }): {
   workspace: VolumePlanDocument;
   versionSwitched: boolean;
@@ -302,6 +347,9 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
     draftedChapterIds,
     draftedChapterOrders,
     preservedChapterFields,
+    baselineChapterTitlesById,
+    liveExecChaptersById,
+    liveExecChaptersByOrder,
   } = params;
 
   if ((latestActiveVersionId ?? null) !== (baselineActiveVersionId ?? null)) {
@@ -327,10 +375,26 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
   const latestVolById = new Map(latestWorkspace.volumes.map((v) => [v.id, v]));
   const generatedVolIds = new Set(generatedWorkspace.volumes.map((v) => v.id));
 
-  const mergedVolumes: VolumePlan[] = generatedWorkspace.volumes.map((genVol) => {
+  const mergedVolumes: VolumePlan[] = [];
+  for (const genVol of generatedWorkspace.volumes) {
     const baseVol = baselineVolById.get(genVol.id);
     const latestVol = latestVolById.get(genVol.id);
     if (!latestVol) {
+      if (baseVol) {
+        // Volume existed at baseline but was deleted by the author while AI was running:
+        // preserve the deletion instead of resurrecting it.
+        outcomes.push(evaluateWriteGuard({
+          targetType: "volume_plan",
+          targetId: baseVol.id,
+          field: "volume",
+          label: `第 ${baseVol.sortOrder} 卷《${baseVol.title}》`,
+          sourceVersion: baselineActiveVersionId,
+          currentVersion: latestActiveVersionId,
+          targetMissing: true,
+          canRegenerate: false,
+        }));
+        continue;
+      }
       outcomes.push(evaluateWriteGuard({
         targetType: "volume_plan",
         targetId: genVol.id,
@@ -341,7 +405,8 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
         nextValue: genVol.title,
         canRegenerate: false,
       }));
-      return genVol;
+      mergedVolumes.push(genVol);
+      continue;
     }
 
     const nextVol: VolumePlan = { ...latestVol };
@@ -396,19 +461,29 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
     const baseChapById = new Map((baseVol?.chapters ?? []).map((c) => [c.id, c]));
     const latestChapById = new Map(latestVol.chapters.map((c) => [c.id, c]));
     const generatedChapIds = new Set(genVol.chapters.map((c) => c.id));
-    const mergedChapters: VolumeChapterPlan[] = genVol.chapters.map((genChap) => (
-      mergeChapterWithGuard({
+    const mergedChapters: VolumeChapterPlan[] = [];
+    for (const genChap of genVol.chapters) {
+      const latestChap = latestChapById.get(genChap.id);
+      const liveExecChapter = latestChap?.chapterId
+        ? liveExecChaptersById?.get(latestChap.chapterId)
+        : liveExecChaptersByOrder?.get(latestChap?.chapterOrder ?? genChap.chapterOrder);
+      const mergedChap = mergeChapterWithGuard({
         baselineChapter: baseChapById.get(genChap.id),
-        latestChapter: latestChapById.get(genChap.id),
+        latestChapter: latestChap,
         generatedChapter: genChap,
         draftedChapterIds,
         draftedChapterOrders,
         preservedFields: preservedChapterFields.get(genChap.id),
+        baselineChapterTitlesById,
+        liveExecChapter,
         sourceVersionId: baselineActiveVersionId,
         currentVersionId: latestActiveVersionId,
         outcomes,
-      })
-    ));
+      });
+      if (mergedChap) {
+        mergedChapters.push(mergedChap);
+      }
+    }
 
     // Preserve any chapters added concurrently by the author while regeneration was in flight.
     for (const latestChap of latestVol.chapters) {
@@ -419,8 +494,8 @@ export function mergeRegeneratedWorkspaceWithLatest(params: {
 
     mergedChapters.sort((a, b) => a.chapterOrder - b.chapterOrder);
     nextVol.chapters = mergedChapters;
-    return nextVol;
-  });
+    mergedVolumes.push(nextVol);
+  }
 
   // Preserve any brand-new volumes added concurrently by the author while regeneration was in flight.
   for (const latestVol of latestWorkspace.volumes) {
@@ -611,11 +686,28 @@ export function extractAppliedChapterFieldsByPlanId(
   return byPlanId;
 }
 
+export async function loadBaselineChapterTitles(novelId: string): Promise<Map<string, string>> {
+  const rows = await prisma.chapter.findMany({
+    where: { novelId },
+    select: { id: true, title: true },
+  });
+  return new Map(rows.map((row) => [row.id, row.title]));
+}
+
+export function mergeSyncGuardOutcomes(
+  previous: WriteGuardSummary | undefined,
+  syncOutcomes: readonly WriteGuardItemOutcome[],
+): WriteGuardSummary | undefined {
+  if (syncOutcomes.length === 0) return previous;
+  return mergeWriteGuardSummaries(previous, summarizeWriteGuardOutcomes("volume_regenerate", [...syncOutcomes]));
+}
+
 export async function prepareGuardedRegenerationCommit(params: {
   tx: Prisma.TransactionClient;
   novelId: string;
   baselineWorkspace: VolumePlanDocument;
   baselineActiveVersionId: string | null;
+  baselineChapterTitlesById?: ReadonlyMap<string, string>;
   generatedWorkspace: VolumePlanDocument;
 }): Promise<{
   workspace: VolumePlanDocument;
@@ -623,20 +715,18 @@ export async function prepareGuardedRegenerationCommit(params: {
   hasApplicableChanges: boolean;
   writeGuardSummary: WriteGuardSummary;
 }> {
-  const { tx, novelId, baselineWorkspace, baselineActiveVersionId, generatedWorkspace } = params;
-  const [activeVersion, activeVolumes, draftedRows, preservedChapterFields] = await Promise.all([
+  const { tx, novelId, baselineWorkspace, baselineActiveVersionId, baselineChapterTitlesById, generatedWorkspace } = params;
+  const [activeVersion, activeVolumes, chapterRows, preservedChapterFields] = await Promise.all([
     getActiveVersionRow(novelId, tx),
     listActiveVolumeRows(novelId, tx),
     tx.chapter.findMany({
-      where: {
-        novelId,
-        AND: [{ content: { not: null } }, { content: { not: "" } }],
-      },
-      select: { id: true, order: true },
+      where: { novelId },
+      select: { id: true, order: true, title: true, content: true, authorProvenance: true },
     }),
     readPreservedChapterFields(tx, novelId),
   ]);
 
+  const draftedRows = chapterRows.filter((row) => Boolean(row.content && row.content.trim().length > 0));
   const latestBase = activeVersion
     ? normalizeVolumeWorkspaceDocument(novelId, activeVersion.contentJson, { activeVersionId: activeVersion.id })
     : buildVolumeWorkspaceDocument({ novelId, volumes: activeVolumes });
@@ -653,5 +743,8 @@ export async function prepareGuardedRegenerationCommit(params: {
     draftedChapterIds: new Set(draftedRows.map((row) => row.id)),
     draftedChapterOrders: new Set(draftedRows.map((row) => row.order)),
     preservedChapterFields,
+    baselineChapterTitlesById,
+    liveExecChaptersById: new Map(chapterRows.map((row) => [row.id, row])),
+    liveExecChaptersByOrder: new Map(chapterRows.map((row) => [row.order, row])),
   });
 }
