@@ -12,6 +12,7 @@ import type {
   VolumePlanDocument,
   VolumePlanVersion,
   VolumePlanVersionSummary,
+  VolumeSyncDestructiveTargetConfirmation,
   VolumeSyncPreview,
   WriteGuardSummary,
 } from "@ai-novel/shared/types/novel";
@@ -141,6 +142,7 @@ export async function syncNovelVolumeChapters(
     volumes: VolumePlan[];
     preserveContent?: boolean;
     applyDeletes?: boolean;
+    confirmedDestructiveTargets?: VolumeSyncDestructiveTargetConfirmation[];
   },
 ) {
   const { data } = await apiClient.post<ApiResponse<VolumeSyncPreview>>(`/novels/${id}/volumes/sync-chapters`, payload);

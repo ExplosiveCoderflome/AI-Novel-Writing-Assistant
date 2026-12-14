@@ -17,6 +17,7 @@ import type {
   VolumeStrategyPlan,
   VolumePlanVersion,
   VolumePlanVersionSummary,
+  VolumeSyncDestructiveTargetConfirmation,
   WritingLanguage,
 } from "@ai-novel/shared/types/novel";
 import type { Prisma } from "@prisma/client";
@@ -165,6 +166,7 @@ export interface VolumeSyncInput {
   volumes: unknown;
   preserveContent?: boolean;
   applyDeletes?: boolean;
+  confirmedDestructiveTargets?: VolumeSyncDestructiveTargetConfirmation[];
   allowIncompleteExecutionContracts?: boolean;
   executionContractChapterRange?: {
     startOrder: number;

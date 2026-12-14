@@ -5,8 +5,13 @@ import type {
   VolumePlan,
   VolumePlanningReadiness,
   VolumeStrategyPlan,
+  VolumeSyncDestructiveTargetConfirmation,
   VolumeSyncPreview,
 } from "@ai-novel/shared/types/novel";
+import {
+  computeChapterContentDigest,
+  normalizeSyncTimestamp,
+} from "@ai-novel/shared/utils/chapterContentDigest";
 
 export interface ExistingOutlineChapter {
   id: string;
@@ -19,6 +24,7 @@ export interface ExistingOutlineChapter {
   revealLevel?: number | null;
   mustAvoid?: string | null;
   taskSheet?: string | null;
+  updatedAt?: string | Date | null;
 }
 
 export interface VolumeSyncOptions {
@@ -279,6 +285,7 @@ export function buildVolumeSyncPreview(
   const existingByTitle = new Map(existingChapters.map((chapter) => [chapter.title.trim().toLowerCase(), chapter]));
   const matchedChapterIds = new Set<string>();
   const items: VolumeSyncPreview["items"] = [];
+  const destructiveTargets: VolumeSyncDestructiveTargetConfirmation[] = [];
   let createCount = 0;
   let updateCount = 0;
   let keepCount = 0;
@@ -326,16 +333,21 @@ export function buildVolumeSyncPreview(
     const action = existing.order === entry.chapter.chapterOrder ? "update" : "move";
     const changedFields = getChangedFields(existing, entry.chapter, action);
     const hasContent = Boolean(existing.content?.trim());
+    const expectedUpdatedAt = normalizeSyncTimestamp(existing.updatedAt);
+    const expectedContentHash = computeChapterContentDigest(existing.content);
     if (changedFields.length === 0) {
       keepCount += 1;
       items.push({
         action: "keep",
+        chapterId: existing.id,
         volumeTitle: entry.volume.title,
         chapterOrder: entry.chapter.chapterOrder,
         nextTitle: entry.chapter.title,
         previousTitle: existing.title,
         hasContent,
         changedFields: [],
+        expectedUpdatedAt,
+        expectedContentHash,
       });
       continue;
     }
@@ -349,16 +361,27 @@ export function buildVolumeSyncPreview(
       affectedGeneratedCount += 1;
       if (!options.preserveContent) {
         clearContentCount += 1;
+        destructiveTargets.push({
+          chapterId: existing.id,
+          action: "clear_content",
+          expectedOrder: existing.order,
+          expectedUpdatedAt,
+          expectedContentHash,
+          expectedHasContent: true,
+        });
       }
     }
     items.push({
       action,
+      chapterId: existing.id,
       volumeTitle: entry.volume.title,
       chapterOrder: entry.chapter.chapterOrder,
       nextTitle: entry.chapter.title,
       previousTitle: existing.title,
       hasContent,
       changedFields,
+      expectedUpdatedAt,
+      expectedContentHash,
     });
   }
 
@@ -367,27 +390,43 @@ export function buildVolumeSyncPreview(
       continue;
     }
     const hasContent = Boolean(chapter.content?.trim());
+    const expectedUpdatedAt = normalizeSyncTimestamp(chapter.updatedAt);
+    const expectedContentHash = computeChapterContentDigest(chapter.content);
     if (options.applyDeletes) {
       deleteCount += 1;
+      destructiveTargets.push({
+        chapterId: chapter.id,
+        action: "delete",
+        expectedOrder: chapter.order,
+        expectedUpdatedAt,
+        expectedContentHash,
+        expectedHasContent: hasContent,
+      });
       items.push({
         action: "delete",
+        chapterId: chapter.id,
         volumeTitle: "未匹配",
         chapterOrder: chapter.order,
         nextTitle: chapter.title,
         previousTitle: chapter.title,
         hasContent,
         changedFields: ["从卷纲移除"],
+        expectedUpdatedAt,
+        expectedContentHash,
       });
     } else {
       deleteCandidateCount += 1;
       items.push({
         action: "delete_candidate",
+        chapterId: chapter.id,
         volumeTitle: "未匹配",
         chapterOrder: chapter.order,
         nextTitle: chapter.title,
         previousTitle: chapter.title,
         hasContent,
         changedFields: ["待确认删除"],
+        expectedUpdatedAt,
+        expectedContentHash,
       });
     }
   }
@@ -403,5 +442,6 @@ export function buildVolumeSyncPreview(
     clearContentCount,
     affectedVolumeCount: new Set(items.filter((item) => item.action !== "keep").map((item) => item.volumeTitle)).size,
     items,
+    destructiveTargets,
   };
 }

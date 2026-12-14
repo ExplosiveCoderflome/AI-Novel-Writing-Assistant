@@ -2,8 +2,13 @@ import type { Prisma } from "@prisma/client";
 import type {
   VolumePlanDocument,
   VolumePlan,
+  VolumeSyncDestructiveTargetConfirmation,
   VolumeSyncPreview,
 } from "@ai-novel/shared/types/novel";
+import {
+  computeChapterContentDigest,
+  normalizeSyncTimestamp,
+} from "@ai-novel/shared/utils/chapterContentDigest";
 import type { WriteGuardItemOutcome } from "@ai-novel/shared/types/writeGuard";
 import {
   assessChapterExecutionContractShape,
@@ -131,6 +136,18 @@ export class VolumeChapterSyncService {
         applyDeletes: input.applyDeletes === true,
       },
     );
+
+    // W1/W2: Any destructive sync (chapter deletion or prose clearing) MUST match an explicit
+    // preview confirmation manifest bound to exact chapter IDs, content digests, and timestamps.
+    const clearContentUpdates = plan.updates.filter((item) => item.clearContent);
+    if (plan.deletes.length > 0 || clearContentUpdates.length > 0) {
+      this.assertDestructiveSyncConfirmation(
+        plan.deletes.map((item) => item.chapterId),
+        clearContentUpdates.map((item) => item.chapterId),
+        existingChapterById,
+        input.confirmedDestructiveTargets,
+      );
+    }
 
     await runVolumeWorkspaceTransaction(async (tx) => {
       if (options.expectedActiveVersionId !== undefined) {
@@ -461,10 +478,24 @@ export class VolumeChapterSyncService {
             id: item.chapterId,
             novelId,
             ...(canMoveOrder && liveChapter ? { order: liveChapter.order } : {}),
-            ...(isManualLocked ? {} : { NOT: { authorProvenance: "human_locked" } }),
+            ...(item.clearContent && liveChapter
+              ? {
+                content: liveChapter.content,
+                ...(liveChapter.humanEditedAt !== undefined ? { humanEditedAt: liveChapter.humanEditedAt } : {}),
+                ...(liveChapter.updatedAt !== undefined ? { updatedAt: liveChapter.updatedAt } : {}),
+              }
+              : {}),
+            ...(isManualLocked && !item.clearContent ? {} : { NOT: { authorProvenance: "human_locked" } }),
           },
           data: updateData,
         });
+        if (item.clearContent && updateRes.count !== 1) {
+          throw new AppError(
+            "待清空正文的章节在同步期间已被修改或锁定，已中止本次同步以保护正文，请重新预览。",
+            409,
+            { code: "SYNC_CLEAR_CONTENT_CONFLICT" },
+          );
+        }
         if (updateRes.count > 0) {
           updatedChapterIds.push(item.chapterId);
           if (canMoveOrder) actualMoveCount += 1;
@@ -627,6 +658,118 @@ export class VolumeChapterSyncService {
           throw new Error(`第 ${chapter.chapterOrder} 章执行合同未通过质量门禁，不能连接到章节执行区。${formatChapterTaskSheetQualityFailure(result)}`);
         }
       }
+    }
+  }
+
+  private assertDestructiveSyncConfirmation(
+    plannedDeleteIds: readonly string[],
+    plannedClearIds: readonly string[],
+    existingChapterById: ReadonlyMap<string, {
+      id: string;
+      order: number;
+      content: string | null;
+      authorProvenance?: string | null;
+      updatedAt?: Date;
+    }>,
+    confirmedTargets: readonly VolumeSyncDestructiveTargetConfirmation[] | undefined,
+  ): void {
+    if (!confirmedTargets) {
+      throw new AppError(
+        "执行删除章节或清空正文前，必须附带预览确认清单；请先重新预览并确认受影响章节。",
+        409,
+        { code: "SYNC_PREVIEW_CONFIRMATION_REQUIRED" },
+      );
+    }
+
+    const confirmedDeletes = new Map<string, VolumeSyncDestructiveTargetConfirmation>();
+    const confirmedClears = new Map<string, VolumeSyncDestructiveTargetConfirmation>();
+    for (const target of confirmedTargets) {
+      if (target.action === "delete") {
+        confirmedDeletes.set(target.chapterId, target);
+      } else if (target.action === "clear_content") {
+        confirmedClears.set(target.chapterId, target);
+      }
+    }
+
+    const verifyTarget = (
+      chapterId: string,
+      expected: VolumeSyncDestructiveTargetConfirmation | undefined,
+      label: string,
+    ) => {
+      const live = existingChapterById.get(chapterId);
+      if (!expected || !live) {
+        throw new AppError(
+          `${label}不在预览确认清单中，已中止同步以保护未确认内容，请重新预览。`,
+          409,
+          { code: "SYNC_PREVIEW_SCOPE_MISMATCH" },
+        );
+      }
+      if (resolveChapterAuthorProvenance(live) === "human_locked") {
+        throw new AppError(
+          `${label}已人工锁定，无法执行删除或清空，请先解锁或重新预览。`,
+          409,
+          { code: "SYNC_PREVIEW_TARGET_LOCKED" },
+        );
+      }
+      if (expected.expectedOrder !== undefined && live.order !== expected.expectedOrder) {
+        throw new AppError(
+          `${label}的章序在预览后已变化，已中止同步，请重新预览。`,
+          409,
+          { code: "SYNC_PREVIEW_TARGET_CHANGED" },
+        );
+      }
+      const liveHasContent = Boolean(live.content?.trim());
+      if (expected.expectedHasContent !== undefined && liveHasContent !== expected.expectedHasContent) {
+        throw new AppError(
+          `${label}在预览后已新增或修改正文，已中止同步以保护正文，请重新预览。`,
+          409,
+          { code: "SYNC_PREVIEW_TARGET_CHANGED" },
+        );
+      }
+      if (
+        expected.expectedContentHash !== undefined
+        && computeChapterContentDigest(live.content) !== expected.expectedContentHash
+      ) {
+        throw new AppError(
+          `${label}的正文在预览后已更新，已中止同步以保护最新稿件，请重新预览。`,
+          409,
+          { code: "SYNC_PREVIEW_TARGET_CHANGED" },
+        );
+      }
+      if (
+        expected.expectedUpdatedAt !== undefined
+        && expected.expectedUpdatedAt !== null
+        && live.updatedAt
+        && normalizeSyncTimestamp(live.updatedAt) !== normalizeSyncTimestamp(expected.expectedUpdatedAt)
+      ) {
+        throw new AppError(
+          `${label}在预览后已有新改动，已中止同步，请重新预览。`,
+          409,
+          { code: "SYNC_PREVIEW_TARGET_CHANGED" },
+        );
+      }
+    };
+
+    if (confirmedDeletes.size !== plannedDeleteIds.length) {
+      throw new AppError(
+        "待删除章节范围与预览确认清单不一致（可能新增或删除了章节），已中止同步，请重新预览。",
+        409,
+        { code: "SYNC_PREVIEW_SCOPE_MISMATCH" },
+      );
+    }
+    for (const chapterId of plannedDeleteIds) {
+      verifyTarget(chapterId, confirmedDeletes.get(chapterId), "待删除章节");
+    }
+
+    if (confirmedClears.size !== plannedClearIds.length) {
+      throw new AppError(
+        "待清空正文范围与预览确认清单不一致，已中止同步，请重新预览。",
+        409,
+        { code: "SYNC_PREVIEW_SCOPE_MISMATCH" },
+      );
+    }
+    for (const chapterId of plannedClearIds) {
+      verifyTarget(chapterId, confirmedClears.get(chapterId), "待清空正文的章节");
     }
   }
 }

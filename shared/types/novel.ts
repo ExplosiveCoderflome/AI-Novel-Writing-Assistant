@@ -1139,14 +1139,26 @@ export interface VolumeImpactResult {
   recommendedActions: string[];
 }
 
+export interface VolumeSyncDestructiveTargetConfirmation {
+  chapterId: string;
+  action: "delete" | "clear_content";
+  expectedOrder?: number;
+  expectedUpdatedAt?: string | null;
+  expectedContentHash?: string;
+  expectedHasContent?: boolean;
+}
+
 export interface VolumeSyncPreviewItem {
   action: "create" | "update" | "keep" | "delete" | "delete_candidate" | "move";
+  chapterId?: string;
   volumeTitle: string;
   chapterOrder: number;
   nextTitle: string;
   previousTitle?: string | null;
   hasContent: boolean;
   changedFields: string[];
+  expectedUpdatedAt?: string | null;
+  expectedContentHash?: string;
 }
 
 export interface VolumeSyncPreview {
@@ -1160,6 +1172,7 @@ export interface VolumeSyncPreview {
   clearContentCount: number;
   affectedVolumeCount: number;
   items: VolumeSyncPreviewItem[];
+  destructiveTargets?: VolumeSyncDestructiveTargetConfirmation[];
   warnings?: string[];
 }
 

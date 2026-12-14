@@ -354,6 +354,7 @@ export function useNovelEditorContext() {
       revealLevel: chapter.revealLevel ?? null,
       mustAvoid: chapter.mustAvoid ?? null,
       taskSheet: chapter.taskSheet ?? null,
+      updatedAt: chapter.updatedAt ?? null,
     })),
     [chapters],
   );

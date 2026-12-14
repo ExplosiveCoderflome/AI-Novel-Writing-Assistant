@@ -1248,12 +1248,25 @@ test("Stage 1 remediation round 5 (V1-V6): default restore outline preservation,
 
   // V3: deleting middle chapter 2 while moving chapter 3 -> 2 must leave contiguous [1, 2]
   {
-    const { novel } = await seedBookWithVolumes("v3-delete-and-shift");
+    const { novel, chapters } = await seedBookWithVolumes("v3-delete-and-shift");
     const { volumes } = await volSvc.getVolumes(novel.id, { hydrateCanonical: false });
     const [a, , c] = volumes[0].chapters;
     c.chapterOrder = 2;
     volumes[0].chapters = [a, c];
-    const preview = await volSvc.syncVolumeChapters(novel.id, { volumes, preserveContent: true, applyDeletes: true });
+    const ch2Live = await prisma.chapter.findUniqueOrThrow({ where: { id: chapters[1].id } });
+    const { buildVolumeSyncPreview } = require("../../../client/src/pages/novels/volumePlan.utils.ts");
+    const syncPreview = buildVolumeSyncPreview(volumes, await prisma.chapter.findMany({ where: { novelId: novel.id } }), {
+      preserveContent: true,
+      applyDeletes: true,
+    });
+    assert.equal(syncPreview.destructiveTargets?.length, 1);
+    assert.equal(syncPreview.destructiveTargets[0].chapterId, ch2Live.id);
+    const preview = await volSvc.syncVolumeChapters(novel.id, {
+      volumes,
+      preserveContent: true,
+      applyDeletes: true,
+      confirmedDestructiveTargets: syncPreview.destructiveTargets,
+    });
     const orders = (await prisma.chapter.findMany({ where: { novelId: novel.id }, orderBy: { order: "asc" } })).map((r) => r.order);
     assert.deepEqual(orders, [1, 2]);
     assert.equal(preview.moveCount, 1);
@@ -1267,6 +1280,11 @@ test("Stage 1 remediation round 5 (V1-V6): default restore outline preservation,
     await prisma.chapter.update({ where: { id: targetId }, data: { content: "" } });
     const { volumes } = await volSvc.getVolumes(novel.id);
     volumes[0].chapters.pop();
+    const { buildVolumeSyncPreview } = require("../../../client/src/pages/novels/volumePlan.utils.ts");
+    const syncPreview = buildVolumeSyncPreview(volumes, await prisma.chapter.findMany({ where: { novelId: novel.id } }), {
+      preserveContent: true,
+      applyDeletes: true,
+    });
     const origFindMany = prisma.chapter.findMany;
     let injected = false;
     prisma.chapter.findMany = async function (args) {
@@ -1280,7 +1298,12 @@ test("Stage 1 remediation round 5 (V1-V6): default restore outline preservation,
     };
     try {
       await assert.rejects(
-        () => volSvc.syncVolumeChapters(novel.id, { volumes, preserveContent: true, applyDeletes: true }),
+        () => volSvc.syncVolumeChapters(novel.id, {
+          volumes,
+          preserveContent: true,
+          applyDeletes: true,
+          confirmedDestructiveTargets: syncPreview.destructiveTargets,
+        }),
         (err) => err?.statusCode === 409,
       );
       const saved = await prisma.chapter.findUnique({ where: { id: targetId } });
@@ -1362,5 +1385,134 @@ test("Stage 1 remediation round 5 (V1-V6): default restore outline preservation,
     });
     assert.equal(rowsWithBody, 0);
     assert.equal(fetchedBytes, 0);
+  }
+});
+
+test("Stage 1 remediation round 6 batch 1 (W1/W1b/W2): destructive sync requires preview confirmation manifest and rejects scope drift, post-preview prose, or late edits before clear", async () => {
+  const store = new ManualChapterStore();
+  const volSvc = new NovelVolumeService();
+  volSvc.syncPayoffLedger = () => {};
+  const { buildVolumeSyncPreview } = require("../../../client/src/pages/novels/volumePlan.utils.ts");
+  const { volumeSyncSchema } = require("../../dist/modules/novel/http/novelHttpSchemas");
+  const parseSync = (input) => volumeSyncSchema.parse(JSON.parse(JSON.stringify(input)));
+
+  // Control: unchanged preview-confirmed delete and clear succeed cleanly
+  {
+    const { novel, chapters } = await seedBookWithVolumes("w1w2-control");
+    const { volumes } = await volSvc.getVolumes(novel.id);
+    volumes[0].chapters.splice(1, 1);
+    volumes[0].chapters[1].chapterOrder = 2;
+    const liveBeforeDelete = await prisma.chapter.findMany({ where: { novelId: novel.id }, orderBy: { order: "asc" } });
+    const delPreview = buildVolumeSyncPreview(volumes, liveBeforeDelete, { preserveContent: true, applyDeletes: true });
+    assert.equal(delPreview.deleteCount, 1);
+    // Omitting confirmedDestructiveTargets must be rejected with 409
+    await assert.rejects(
+      () => volSvc.syncVolumeChapters(novel.id, parseSync({ volumes, preserveContent: true, applyDeletes: true })),
+      (err) => err?.statusCode === 409 && err?.details?.code === "SYNC_PREVIEW_CONFIRMATION_REQUIRED",
+    );
+    const delResult = await volSvc.syncVolumeChapters(novel.id, parseSync({
+      volumes,
+      preserveContent: true,
+      applyDeletes: true,
+      confirmedDestructiveTargets: delPreview.destructiveTargets,
+    }));
+    assert.equal(delResult.deleteCount, 1);
+    assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: chapters[2].id } })).order, 2);
+
+    const refreshed = await volSvc.getVolumes(novel.id);
+    refreshed.volumes[0].chapters[0].summary = "REVISED SUMMARY";
+    const liveBeforeClear = await prisma.chapter.findMany({ where: { novelId: novel.id }, orderBy: { order: "asc" } });
+    const clearPreview = buildVolumeSyncPreview(refreshed.volumes, liveBeforeClear, { preserveContent: false, applyDeletes: false });
+    assert.equal(clearPreview.clearContentCount, 1);
+    // Omitting confirmedDestructiveTargets on clear_content must also be rejected with 409
+    await assert.rejects(
+      () => volSvc.syncVolumeChapters(novel.id, parseSync({ volumes: refreshed.volumes, preserveContent: false, applyDeletes: false })),
+      (err) => err?.statusCode === 409 && err?.details?.code === "SYNC_PREVIEW_CONFIRMATION_REQUIRED",
+    );
+    const clearResult = await volSvc.syncVolumeChapters(novel.id, parseSync({
+      volumes: refreshed.volumes,
+      preserveContent: false,
+      applyDeletes: false,
+      confirmedDestructiveTargets: clearPreview.destructiveTargets,
+    }));
+    assert.equal(clearResult.clearContentCount, 1);
+    assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id: chapters[0].id } })).content, "");
+  }
+
+  // W1: chapter created after preview must NOT be deleted (returns 409 scope mismatch)
+  {
+    const { novel } = await seedBookWithVolumes("w1-extra-chapter");
+    const { volumes } = await volSvc.getVolumes(novel.id);
+    volumes[0].chapters.splice(1, 1);
+    volumes[0].chapters[1].chapterOrder = 2;
+    const liveBefore = await prisma.chapter.findMany({ where: { novelId: novel.id }, orderBy: { order: "asc" } });
+    const preview = buildVolumeSyncPreview(volumes, liveBefore, { preserveContent: true, applyDeletes: true });
+    const added = await store.createChapter(novel.id, { title: "NEW AUTHOR CHAPTER", order: 4, content: "UNREVIEWED PROSE" });
+    await assert.rejects(
+      () => volSvc.syncVolumeChapters(novel.id, parseSync({
+        volumes,
+        preserveContent: true,
+        applyDeletes: true,
+        confirmedDestructiveTargets: preview.destructiveTargets,
+      })),
+      (err) => err?.statusCode === 409 && err?.details?.code === "SYNC_PREVIEW_SCOPE_MISMATCH",
+    );
+    assert.equal((await prisma.chapter.findUnique({ where: { id: added.id } }))?.content, "UNREVIEWED PROSE");
+  }
+
+  // W1b: empty chapter acquiring prose after preview must NOT be deleted (returns 409 target changed)
+  {
+    const { novel, chapters } = await seedBookWithVolumes("w1b-acquired-prose");
+    const { volumes } = await volSvc.getVolumes(novel.id);
+    volumes[0].chapters.splice(1, 1);
+    volumes[0].chapters[1].chapterOrder = 2;
+    const liveBefore = await prisma.chapter.findMany({ where: { novelId: novel.id }, orderBy: { order: "asc" } });
+    const preview = buildVolumeSyncPreview(volumes, liveBefore, { preserveContent: true, applyDeletes: true });
+    await store.updateChapter(novel.id, chapters[1].id, { content: "UNREVIEWED PROSE" });
+    await assert.rejects(
+      () => volSvc.syncVolumeChapters(novel.id, parseSync({
+        volumes,
+        preserveContent: true,
+        applyDeletes: true,
+        confirmedDestructiveTargets: preview.destructiveTargets,
+      })),
+      (err) => err?.statusCode === 409 && err?.details?.code === "SYNC_PREVIEW_TARGET_CHANGED",
+    );
+    assert.equal((await prisma.chapter.findUnique({ where: { id: chapters[1].id } }))?.content, "UNREVIEWED PROSE");
+  }
+
+  // W2: prose updated between server read and tx write during clear_content must roll back with 409
+  {
+    const { novel, chapters } = await seedBookWithVolumes("w2-clear-race");
+    const id = chapters[0].id;
+    const { volumes } = await volSvc.getVolumes(novel.id);
+    volumes[0].chapters[0].summary = "REVISED SUMMARY";
+    const liveBefore = await prisma.chapter.findMany({ where: { novelId: novel.id }, orderBy: { order: "asc" } });
+    const preview = buildVolumeSyncPreview(volumes, liveBefore, { preserveContent: false, applyDeletes: false });
+    const origFindMany = prisma.chapter.findMany;
+    let injected = false;
+    prisma.chapter.findMany = async function (args) {
+      const result = await origFindMany.call(prisma.chapter, args);
+      if (!injected && args.select?.generationState && args.select?.humanEditedAt && args.select?.expectation) {
+        injected = true;
+        await store.updateChapter(novel.id, id, { content: "AUTHOR NEWER PROSE" });
+      }
+      return result;
+    };
+    try {
+      await assert.rejects(
+        () => volSvc.syncVolumeChapters(novel.id, parseSync({
+          volumes,
+          preserveContent: false,
+          applyDeletes: false,
+          confirmedDestructiveTargets: preview.destructiveTargets,
+        })),
+        (err) => err?.statusCode === 409 && err?.details?.code === "SYNC_CLEAR_CONTENT_CONFLICT",
+      );
+      assert.equal(injected, true);
+      assert.equal((await prisma.chapter.findUniqueOrThrow({ where: { id } })).content, "AUTHOR NEWER PROSE");
+    } finally {
+      prisma.chapter.findMany = origFindMany;
+    }
   }
 });
