@@ -29,6 +29,10 @@
 - **所有 `NovelWorld` 写入必须使用 UTC `Date`/ISO 时间**：禁止在 raw SQL 中再写入 SQLite 无时区 `CURRENT_TIMESTAMP`；历史旧档读取统一经 `parseWorldTimestamp` 转为 UTC，保存冲突校验在 `applyPlan.ts` 通过内容快照条件更新兼容旧档且保持真实并发 409 拦截。
 - **角色生成提示词不得将 `maxTokensBudget` 设为 `0`**：凡声明了 `preferredGroups` 或调用 `renderSelectedContextBlocks` 的提示词资产，必须配置正数预算并将关键规则沉淀到 `essential_constraints`。
 - **向后兼容旧书**：未包含 `mechanics`、`roadmap` 或 `sliceScope` 的历史小说保持只读兼容，打开页面不触发批量重算或自动改写。
+- **宏观规划持久化与阶段索引契约**：
+  - `StoryMacroPlan.constraintEngineJson` 是 `mechanics` 与 `roadmap` 的唯一持久化落点（无单独数据库列）；`StoryMacroPlanService.updatePlan` 未显式提交这两项时必须继承既有值，避免普通编辑或锁定/解锁字段意外清空。
+  - 当故事引擎拆解不完整、无法同步重建约束引擎与 `phase_model` 时：`updatePlan` 对显式修改或清空 `mechanics`/`roadmap` 一律返回 400 `AppError`，防止新路线与旧阶段模型脱节；`decompose` 与 `regenerateField` 同步沿用既有 `constraintEngine` 而非覆写为 `null`。
+  - 更新阶段路线导致阶段增删或重排时，`reconcileStateForConstraintEngine` 按旧 `currentPhase` 对应的 `stageId` 重映射索引（原阶段被移除时钳制到有效区间），同时 `formatBookRoadmapForBookEdit` 在展示端做防御性索引钳制并按阶段分配预算，确保远期阶段（含 6 阶段终局）的抉择、代价与完成依据不被截断。
 
 ## 常见故障模式
 

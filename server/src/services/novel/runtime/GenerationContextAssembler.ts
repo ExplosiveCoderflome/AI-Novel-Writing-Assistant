@@ -418,13 +418,11 @@ export class GenerationContextAssembler {
       misbeliefs: parseMindItems(item.misbeliefsJson),
       evidence: filterVerifiedMindEvidence(
         parseMindItems(item.evidenceJson),
-        item.sourceChapter
-          ? {
-              sourceChapterContent: item.sourceChapter.content,
-              sourceChapterHumanEditedAt: item.sourceChapter.humanEditedAt,
-              snapshotUpdatedAt: item.updatedAt,
-            }
-          : undefined,
+        {
+          sourceChapterContent: item.sourceChapter?.content ?? null,
+          sourceChapterHumanEditedAt: item.sourceChapter?.humanEditedAt ?? null,
+          snapshotUpdatedAt: item.updatedAt,
+        },
       ),
       confidence: item.confidence,
       sourceChapterId: item.sourceChapterId,

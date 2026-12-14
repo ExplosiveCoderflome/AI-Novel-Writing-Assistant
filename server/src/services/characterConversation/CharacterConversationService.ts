@@ -562,13 +562,11 @@ export class CharacterConversationService {
         evidence: mind
           ? filterVerifiedMindEvidence(
             parseJson<string[]>(mind.evidenceJson, []),
-            mind.sourceChapter
-              ? {
-                  sourceChapterContent: mind.sourceChapter.content,
-                  sourceChapterHumanEditedAt: mind.sourceChapter.humanEditedAt,
-                  snapshotUpdatedAt: mind.updatedAt,
-                }
-              : undefined,
+            {
+              sourceChapterContent: mind.sourceChapter?.content ?? null,
+              sourceChapterHumanEditedAt: mind.sourceChapter?.humanEditedAt ?? null,
+              snapshotUpdatedAt: mind.updatedAt,
+            },
           ).slice(0, 4).map((detail, index) => ({ label: `思路线依据 ${index + 1}`, detail, sourceType: "character_mind", sourceRef: mind.id, chapterOrder: null }))
           : [],
         chapterAnchor: latestWrittenOrder,

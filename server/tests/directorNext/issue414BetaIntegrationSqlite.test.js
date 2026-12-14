@@ -927,4 +927,38 @@ test("P2-2: Voice quote verification detects speaker replacement, deletes stale 
   assert.equal(chengUniqueDupEvidence.length, 1);
   assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(chengUniqueDupEvidence, duplicateQuoteProse), [sharedQuote]);
   assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(chengUniqueDupEvidence, duplicateQuoteSecondSwapped), []);
+
+  // Missing sourceChapter (sourceChapterId = null, e.g. chapter deleted): voice samples AND all mind evidence readers
+  // must filter out attributed voice quotes while preserving ordinary mind evidence.
+  const orphanNovelId = "issue414-voice-orphan-snapshot";
+  const orphanCharId = "char-orphan";
+  await prisma.novel.create({ data: { id: orphanNovelId, title: "缺失来源章测试", directorVersion: "v2" } });
+  await prisma.character.create({ data: { id: orphanCharId, novelId: orphanNovelId, name: "林陌", role: "配角" } });
+  await prisma.characterMindSnapshot.create({
+    data: {
+      novelId: orphanNovelId,
+      characterId: orphanCharId,
+      sourceChapterId: null,
+      sourceType: "artifact_delta",
+      currentInterpretation: "暂时按兵不动",
+      emotionalStance: "谨慎",
+      evidenceJson: JSON.stringify(["林陌在城门处暂缓行动", ...chengEvidence.slice(1)]),
+      confidence: 0.85,
+      isCurrent: true,
+    },
+  });
+  assert.deepEqual(await dialogueService.loadVerifiedVoiceSamples(orphanNovelId, orphanCharId, "林陌"), []);
+  const orphanConv = await conversationService.getContext({
+    kind: "novel_character",
+    id: orphanCharId,
+    scopeKind: "novel",
+    scopeId: orphanNovelId,
+  });
+  assert.ok(orphanConv.projection.evidence.some((item) => item.detail.includes("林陌在城门处暂缓行动")));
+  assert.ok(orphanConv.projection.evidence.every((item) => !item.detail.includes(quote)));
+  const orphanMind = await mindService.getCurrentMindState(orphanNovelId, orphanCharId);
+  assert.deepEqual(orphanMind?.evidence, ["林陌在城门处暂缓行动"]);
+  const orphanInfluence = await influenceService.loadPromptContext(orphanNovelId, orphanCharId);
+  assert.match(orphanInfluence.mind, /林陌在城门处暂缓行动/);
+  assert.doesNotMatch(orphanInfluence.mind, new RegExp(quote));
 });

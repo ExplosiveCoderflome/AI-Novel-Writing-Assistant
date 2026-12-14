@@ -397,13 +397,11 @@ export class CharacterInfluenceService {
       `可能误判：${parseStringArray(mind.misbeliefsJson).join("；") || "未明确"}`,
       `推断依据：${filterVerifiedMindEvidence(
         parseStringArray(mind.evidenceJson),
-        mind.sourceChapter
-          ? {
-              sourceChapterContent: mind.sourceChapter.content,
-              sourceChapterHumanEditedAt: mind.sourceChapter.humanEditedAt,
-              snapshotUpdatedAt: mind.updatedAt,
-            }
-          : undefined,
+        {
+          sourceChapterContent: mind.sourceChapter?.content ?? null,
+          sourceChapterHumanEditedAt: mind.sourceChapter?.humanEditedAt ?? null,
+          snapshotUpdatedAt: mind.updatedAt,
+        },
       ).join("；") || "未提供"}`,
     ].join("\n") : "";
     const facts = [

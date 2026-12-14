@@ -100,10 +100,10 @@ function serialize(row: {
     misbeliefs: parseStringArray(row.misbeliefsJson),
     evidence: filterVerifiedMindEvidence(
       parseStringArray(row.evidenceJson),
-      row.sourceChapter && row.sourceChapter.content !== undefined
+      row.sourceChapter !== undefined
         ? {
-            sourceChapterContent: row.sourceChapter.content,
-            sourceChapterHumanEditedAt: row.sourceChapter.humanEditedAt,
+            sourceChapterContent: row.sourceChapter?.content ?? null,
+            sourceChapterHumanEditedAt: row.sourceChapter?.humanEditedAt ?? null,
             snapshotUpdatedAt: row.updatedAt,
           }
         : undefined,
