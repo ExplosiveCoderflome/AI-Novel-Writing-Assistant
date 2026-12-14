@@ -195,10 +195,10 @@ export const volumeImpactSchema = z.object({
 export const volumeSyncDestructiveTargetSchema = z.object({
   chapterId: z.string().trim().min(1),
   action: z.enum(["delete", "clear_content"]),
-  expectedOrder: z.number().int().nonnegative().optional(),
+  expectedOrder: z.number().int().nonnegative(),
   expectedUpdatedAt: z.string().nullable().optional(),
-  expectedContentHash: z.string().optional(),
-  expectedHasContent: z.boolean().optional(),
+  expectedContentHash: z.string().trim().min(1),
+  expectedHasContent: z.boolean(),
 });
 
 export const volumeSyncSchema = z.object({

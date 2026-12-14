@@ -26,7 +26,7 @@ export async function readVolumeWorkspace(novelId: string) {
     const parsed = normalizeVolumeWorkspaceDocument(novelId, latestVersion.contentJson, {
       source: "volume", activeVersionId: latestVersion.id,
     });
-    if (parsed.volumes.length > 0) return parsed;
+    if (parsed.volumes.length > 0) return parsed.activeVersionId ? { ...parsed, activeVersionId: null } : parsed;
   }
   const source = await getLegacyVolumeSource(novelId);
   const legacyVolumes = buildFallbackVolumesFromLegacy(novelId, source);

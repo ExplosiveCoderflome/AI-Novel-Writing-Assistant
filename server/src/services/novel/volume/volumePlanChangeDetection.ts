@@ -1,3 +1,4 @@
+import { getSyncedChapterChangedFields, normalizeSyncValue, syncedChapterFields } from "@ai-novel/shared/utils/volumeSyncDiff";
 import type {
   Chapter,
   VolumeChapterPlan,
@@ -58,10 +59,6 @@ export interface VolumeSyncPlan {
 
 function compareText(a: string | null | undefined, b: string | null | undefined): boolean {
   return (a ?? "").trim() === (b ?? "").trim();
-}
-
-function compareNumber(a: number | null | undefined, b: number | null | undefined): boolean {
-  return (typeof a === "number" ? a : null) === (typeof b === "number" ? b : null);
 }
 
 function compareStringArray(a: string[], b: string[]): boolean {
@@ -135,20 +132,15 @@ function resolveChapterBeatKey(input: {
   return matchedBeat?.key ?? null;
 }
 
-function getChapterChangedFields(existing: ExistingChapterRecord, chapter: VolumeChapterPlan, action: "update" | "move"): string[] {
-  const changed: string[] = action === "move" ? ["章节顺序"] : [];
-  if (!compareText(existing.title, chapter.title)) changed.push("标题");
-  if (!compareText(existing.expectation, chapter.summary)) changed.push("摘要");
-  if (!compareText(existing.exclusiveEvent, chapter.exclusiveEvent)) changed.push("独占事件");
-  if (!compareText(existing.endingState, chapter.endingState)) changed.push("章末状态");
-  if (!compareText(existing.nextChapterEntryState, chapter.nextChapterEntryState)) changed.push("下章起始状态");
-  if (!compareNumber(existing.targetWordCount, chapter.targetWordCount)) changed.push("目标字数");
-  if (!compareNumber(existing.conflictLevel, chapter.conflictLevel)) changed.push("冲突等级");
-  if (!compareNumber(existing.revealLevel, chapter.revealLevel)) changed.push("揭露等级");
-  if (!compareText(existing.mustAvoid, chapter.mustAvoid)) changed.push("禁止事项");
-  if (!compareText(existing.taskSheet, chapter.taskSheet)) changed.push("任务单");
-  if (!compareText(existing.sceneCards, chapter.sceneCards)) changed.push("场景预算");
-  return changed;
+// Version comparisons include planning-only fields, even though they never trigger prose clearing.
+function chapterPlanChanged(before: VolumeChapterPlan, after: VolumeChapterPlan): boolean {
+  return syncedChapterFields.some(({ planField }) =>
+    normalizeSyncValue(before[planField]) !== normalizeSyncValue(after[planField]))
+    || !compareText(before.purpose, after.purpose)
+    || !compareText(before.exclusiveEvent, after.exclusiveEvent)
+    || !compareText(before.endingState, after.endingState)
+    || !compareText(before.nextChapterEntryState, after.nextChapterEntryState)
+    || !compareText(before.styleContract, after.styleContract);
 }
 
 function buildVolumeOutlineSnapshot(volumes: VolumePlan[]): string {
@@ -305,7 +297,7 @@ export function buildVolumeSyncPlan(
       chapterId: existing.id,
     });
     const action = existing.order === chapter.chapterOrder ? "update" : "move";
-    const changedFields = getChapterChangedFields(existing, chapter, action);
+    const changedFields = getSyncedChapterChangedFields(existing, chapter, action);
     const hasContent = hasGeneratedContent(existing.content);
 
     if (changedFields.length === 0) {
@@ -453,21 +445,7 @@ function collectVolumeChangedFields(beforeVolume: VolumePlan | undefined, afterV
     if (!beforeChapter) {
       return true;
     }
-    return getChapterChangedFields({
-      id: beforeChapter.id,
-      order: beforeChapter.chapterOrder,
-      title: beforeChapter.title,
-      expectation: beforeChapter.summary,
-      exclusiveEvent: beforeChapter.exclusiveEvent,
-      endingState: beforeChapter.endingState,
-      nextChapterEntryState: beforeChapter.nextChapterEntryState,
-      targetWordCount: beforeChapter.targetWordCount,
-      conflictLevel: beforeChapter.conflictLevel,
-      revealLevel: beforeChapter.revealLevel,
-      mustAvoid: beforeChapter.mustAvoid,
-      taskSheet: beforeChapter.taskSheet,
-      sceneCards: beforeChapter.sceneCards,
-    }, chapter, "update").length > 0;
+    return chapterPlanChanged(beforeChapter, chapter);
   });
   if (chapterChanged) changed.push("章节规划");
   return changed;
@@ -507,21 +485,7 @@ export function buildVolumeDiff(
           if (!beforeChapter) {
             return true;
           }
-          return getChapterChangedFields({
-            id: beforeChapter.id,
-            order: beforeChapter.chapterOrder,
-            title: beforeChapter.title,
-            expectation: beforeChapter.summary,
-            exclusiveEvent: beforeChapter.exclusiveEvent,
-            endingState: beforeChapter.endingState,
-            nextChapterEntryState: beforeChapter.nextChapterEntryState,
-            targetWordCount: beforeChapter.targetWordCount,
-            conflictLevel: beforeChapter.conflictLevel,
-            revealLevel: beforeChapter.revealLevel,
-            mustAvoid: beforeChapter.mustAvoid,
-            taskSheet: beforeChapter.taskSheet,
-            sceneCards: beforeChapter.sceneCards,
-          }, chapter, "update").length > 0;
+          return chapterPlanChanged(beforeChapter, chapter);
         })
         .map((chapter) => chapter.chapterOrder);
       return {

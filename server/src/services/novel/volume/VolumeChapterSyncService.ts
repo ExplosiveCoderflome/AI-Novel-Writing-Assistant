@@ -9,6 +9,7 @@ import {
   computeChapterContentDigest,
   normalizeSyncTimestamp,
 } from "@ai-novel/shared/utils/chapterContentDigest";
+import { chapterSyncFields, syncedChapterFields, type SyncedPlanField } from "@ai-novel/shared/utils/volumeSyncDiff";
 import type { WriteGuardItemOutcome } from "@ai-novel/shared/types/writeGuard";
 import {
   assessChapterExecutionContractShape,
@@ -43,6 +44,7 @@ import {
   assertExpectedActiveVolumeVersion,
   type ExecutionChapterGuardSnapshot,
 } from "./volumeRegenerationGuard";
+import { recordUnsyncedPlanExecBaselines } from "./volumeCanonicalHydration";
 import { resolveChapterAuthorProvenance } from "../chapterEditor/domain/chapterProvenance";
 
 export interface VolumeChapterSyncServiceDeps {
@@ -142,7 +144,7 @@ export class VolumeChapterSyncService {
     // W1/W2: Any destructive sync (chapter deletion or prose clearing) MUST match an explicit
     // preview confirmation manifest bound to exact chapter IDs, content digests, and timestamps.
     const clearContentUpdates = plan.updates.filter((item) => item.clearContent);
-    if (plan.deletes.length > 0 || clearContentUpdates.length > 0) {
+    if (plan.deletes.length > 0 || clearContentUpdates.length > 0 || input.confirmedDestructiveTargets?.length) {
       this.assertDestructiveSyncConfirmation(
         plan.deletes.map((item) => item.chapterId),
         clearContentUpdates.map((item) => item.chapterId),
@@ -180,25 +182,47 @@ export class VolumeChapterSyncService {
           if (locked.count !== 1) throw new Error("章节要求在同步时有变化，请按最新规划继续。");
         }
       }
+      const activeBeforeSync = typeof tx.volumePlanVersion?.findFirst === "function"
+        ? await getActiveVersionRow(novelId, tx)
+        : null;
+      const previousVersionDoc = activeBeforeSync
+        ? normalizeVolumeWorkspaceDocument(novelId, activeBeforeSync.contentJson, { activeVersionId: activeBeforeSync.id })
+        : null;
       const documentToPersist = options.preserveConcurrentVolumeEdits
         ? await (async () => {
-          const [latestVersion, latestVolumes] = await Promise.all([
-            getActiveVersionRow(novelId, tx),
-            listActiveVolumeRows(novelId, tx),
-          ]);
-          const baseDoc = latestVersion
-            ? normalizeVolumeWorkspaceDocument(novelId, latestVersion.contentJson, { activeVersionId: latestVersion.id })
-            : buildVolumeWorkspaceDocument({ novelId, volumes: latestVolumes });
+          const latestVolumes = await listActiveVolumeRows(novelId, tx);
+          const baseDoc = previousVersionDoc ?? buildVolumeWorkspaceDocument({ novelId, volumes: latestVolumes });
           return latestVolumes.length > 0 ? mergeSavedRouteRows(baseDoc, latestVolumes) : baseDoc;
         })()
         : mergedDocument;
       const { versionId } = await this.deps.ensureActiveVersionRecord(tx, novelId, documentToPersist);
       if (options.reviewedPlanVersionId && versionId !== options.reviewedPlanVersionId) throw new Error("卷规划在同步时有变化，请按最新规划继续。");
-      const linkUpdates: Array<{ volumeChapterId: string; chapterId: string }> = [...plan.links];
+      // Check every proposed link, including "keep" rows without an execution update.
+      const lateChapterIds = new Set(plan.links
+        .filter(({ chapterId }) => options.scopedChapterFieldsByPlanId && options.baselineExecChaptersById
+          && !options.baselineExecChaptersById.has(chapterId))
+        .map(({ chapterId }) => chapterId));
+      const linkUpdates = plan.links.filter(({ chapterId }) => !lateChapterIds.has(chapterId));
       const skippedPageContracts = new Set<string>();
       const chapterIdByPlanId = new Map(plan.links.map(link => [link.volumeChapterId, link.chapterId]));
       for (const volume of mergedDocument.volumes) for (const chapter of volume.chapters) {
-        chapter.chapterId ??= chapterIdByPlanId.get(chapter.id);
+        const linkedId = chapterIdByPlanId.get(chapter.id);
+        if (linkedId && lateChapterIds.has(linkedId)) {
+          options.syncGuardOutcomes?.push(evaluateWriteGuard({
+            targetType: "chapter_plan",
+            targetId: chapter.id,
+            field: "chapter",
+            label: `第 ${chapter.chapterOrder} 章规划`,
+            expectedValue: "",
+            currentValue: existingChapterById.get(linkedId)?.title ?? "",
+            nextValue: chapter.title,
+            relatedContextChanged: true,
+            relatedContextReason: `第 ${chapter.chapterOrder} 章在生成期间已有作者新建章节，未自动关联覆盖，请确认后再关联。`,
+            canRegenerate: true,
+          }));
+          continue;
+        }
+        chapter.chapterId ??= linkedId;
         if (chapter.chapterId && await shouldSkipStalePageContractSync(tx, novelId, chapter)) {
           skippedPageContracts.add(chapter.id);
         }
@@ -273,6 +297,8 @@ export class VolumeChapterSyncService {
       };
       const orderPreservedByChapterId = new Map<string, number>();
       const lockedSkippedChapters: Array<{ order: number; title: string }> = [];
+      const concurrentFieldWarnings: string[] = [];
+      const ordinaryAppliedFieldsByPlanId = new Map<string, Set<string>>();
       let actualMoveCount = 0;
       let actualUpdateCount = 0;
 
@@ -299,11 +325,14 @@ export class VolumeChapterSyncService {
         });
 
       for (const item of plan.updates) {
+        if (lateChapterIds.has(item.chapterId)) continue;
         item.chapter.chapterId = item.chapterId;
         const liveChapter = existingChapterById.get(item.chapterId);
         const isManualLocked = Boolean(
           liveChapter && resolveChapterAuthorProvenance(liveChapter) === "human_locked",
         );
+        const canSyncField = (field: SyncedPlanField) =>
+          (field !== "taskSheet" && field !== "sceneCards") || !skippedPageContracts.has(item.chapter.id);
         const scopedFields = options.scopedChapterFieldsByPlanId;
         if (scopedFields) {
           const allowed = scopedFields.get(item.chapter.id);
@@ -311,111 +340,16 @@ export class VolumeChapterSyncService {
             // Chapter was not modified by this generation; never overwrite its execution row.
             continue;
           }
-          // W3 (Timing B defense): if the matched Chapter row was created AFTER generation started,
-          // do not auto-link or overwrite it with an AI-generated chapter plan.
-          if (
-            options.baselineExecChaptersById
-            && !options.baselineExecChaptersById.has(item.chapterId)
-          ) {
-            item.chapter.chapterId = undefined;
-            for (let idx = linkUpdates.length - 1; idx >= 0; idx -= 1) {
-              if (linkUpdates[idx].volumeChapterId === item.chapter.id && linkUpdates[idx].chapterId === item.chapterId) {
-                linkUpdates.splice(idx, 1);
-              }
-            }
-            options.syncGuardOutcomes?.push(evaluateWriteGuard({
-              targetType: "chapter_plan",
-              targetId: item.chapter.id,
-              field: "chapter",
-              label: `第 ${item.chapter.chapterOrder} 章规划`,
-              expectedValue: "",
-              currentValue: liveChapter?.title ?? "",
-              nextValue: item.chapter.title,
-              relatedContextChanged: true,
-              relatedContextReason: `第 ${item.chapter.chapterOrder} 章在生成期间已有作者新建章节，未自动关联覆盖，请确认后再关联。`,
-              canRegenerate: true,
-            }));
-            continue;
-          }
           const allowAll = allowed.has("chapter");
           const baselineExec = options.baselineExecChaptersById?.get(item.chapterId);
-          type ScopedFieldSpec = {
-            planField: "title" | "summary" | "targetWordCount" | "conflictLevel" | "revealLevel" | "mustAvoid" | "taskSheet" | "sceneCards";
-            dbColumn: "title" | "expectation" | "targetWordCount" | "conflictLevel" | "revealLevel" | "mustAvoid" | "taskSheet" | "sceneCards";
-            nextValue: string | number | null;
-            expectedValue: string | number | null | undefined;
-          };
-          const candidateSpecs: ScopedFieldSpec[] = [];
-          if (allowAll || allowed.has("title")) {
-            candidateSpecs.push({
-              planField: "title",
-              dbColumn: "title",
-              nextValue: item.chapter.title,
-              expectedValue: baselineExec ? baselineExec.title : options.baselineChapterTitlesById?.get(item.chapterId),
-            });
-          }
-          if (allowAll || allowed.has("summary")) {
-            candidateSpecs.push({
-              planField: "summary",
-              dbColumn: "expectation",
-              nextValue: item.chapter.summary,
-              expectedValue: baselineExec?.expectation,
-            });
-          }
-          if (allowAll || allowed.has("targetWordCount")) {
-            candidateSpecs.push({
-              planField: "targetWordCount",
-              dbColumn: "targetWordCount",
-              nextValue: item.chapter.targetWordCount ?? null,
-              expectedValue: baselineExec?.targetWordCount,
-            });
-          }
-          if (allowAll || allowed.has("conflictLevel")) {
-            candidateSpecs.push({
-              planField: "conflictLevel",
-              dbColumn: "conflictLevel",
-              nextValue: item.chapter.conflictLevel ?? null,
-              expectedValue: baselineExec?.conflictLevel,
-            });
-          }
-          if (allowAll || allowed.has("revealLevel")) {
-            candidateSpecs.push({
-              planField: "revealLevel",
-              dbColumn: "revealLevel",
-              nextValue: item.chapter.revealLevel ?? null,
-              expectedValue: baselineExec?.revealLevel,
-            });
-          }
-          if (allowAll || allowed.has("mustAvoid")) {
-            candidateSpecs.push({
-              planField: "mustAvoid",
-              dbColumn: "mustAvoid",
-              nextValue: item.chapter.mustAvoid ?? null,
-              expectedValue: baselineExec?.mustAvoid,
-            });
-          }
-          if (!skippedPageContracts.has(item.chapter.id)) {
-            if (allowAll || allowed.has("taskSheet")) {
-              candidateSpecs.push({
-                planField: "taskSheet",
-                dbColumn: "taskSheet",
-                nextValue: item.chapter.taskSheet?.trim() || null,
-                expectedValue: baselineExec?.taskSheet,
-              });
-            }
-            if (allowAll || allowed.has("sceneCards")) {
-              candidateSpecs.push({
-                planField: "sceneCards",
-                dbColumn: "sceneCards",
-                nextValue: item.chapter.sceneCards ?? null,
-                expectedValue: baselineExec?.sceneCards,
-              });
-            }
-          }
-
-          const failedSpecs: ScopedFieldSpec[] = [];
+          const candidateSpecs = chapterSyncFields(item.chapter, baselineExec)
+            .filter(({ planField }) => (allowAll || allowed.has(planField)) && canSyncField(planField));
+          const failedSpecs: typeof candidateSpecs = [];
           const hasLiveProse = Boolean(liveChapter?.content && liveChapter.content.trim().length > 0);
           for (const spec of candidateSpecs) {
+            if (spec.planField === "title" && !baselineExec) {
+              spec.expectedValue = options.baselineChapterTitlesById?.get(item.chapterId);
+            }
             const isProseProtectedField = spec.planField === "title" || spec.planField === "summary";
             const fieldRes = isManualLocked || (isProseProtectedField && hasLiveProse)
               ? { count: 0 }
@@ -484,8 +418,7 @@ export class VolumeChapterSyncService {
           continue;
         }
 
-        // W4: Ordinary sync shares the same manual-lock protection as AI regeneration —
-        // never overwrite title, order, summary/expectation, targetWordCount, or other execution fields of a locked chapter.
+        // Ordinary sync compares each changed column with its own pre-transaction value.
         const wantsOrderMove = Boolean(liveChapter && liveChapter.order !== item.chapter.chapterOrder);
         if (isManualLocked && liveChapter) {
           if (wantsOrderMove) {
@@ -500,61 +433,94 @@ export class VolumeChapterSyncService {
           orderPreservedByChapterId.set(item.chapterId, liveChapter.order);
         }
 
-        const updateData: Prisma.ChapterUpdateManyMutationInput = {
-          title: item.chapter.title,
-          ...(canMoveOrder ? { order: item.chapter.chapterOrder } : {}),
-          expectation: item.chapter.summary,
-          targetWordCount: item.chapter.targetWordCount ?? null,
-          conflictLevel: item.chapter.conflictLevel ?? null,
-          revealLevel: item.chapter.revealLevel ?? null,
-          mustAvoid: item.chapter.mustAvoid ?? null,
-          ...(!skippedPageContracts.has(item.chapter.id) ? {
-            taskSheet: item.chapter.taskSheet?.trim() || null,
-            sceneCards: item.chapter.sceneCards ?? null,
-          } : {}),
-          ...(!item.preserveWorkflowState
-            ? {
-              generationState: "planned",
-              chapterStatus: "unplanned",
-            }
-            : {}),
-          ...(item.clearContent ? { content: "" } : {}),
-        };
-        const updateRes = await tx.chapter.updateMany({
-          where: {
-            id: item.chapterId,
-            novelId,
-            ...(canMoveOrder && liveChapter ? { order: liveChapter.order } : {}),
-            ...(item.clearContent && liveChapter
+        let chapterTouched = false;
+        let moveApplied = false;
+
+        const resetWorkflow = !item.preserveWorkflowState && liveChapter
+          && (liveChapter.generationState !== "planned" || liveChapter.chapterStatus !== "unplanned");
+        if (item.clearContent || canMoveOrder || resetWorkflow) {
+          const structuralData: Prisma.ChapterUpdateManyMutationInput = {
+            ...(canMoveOrder ? { order: item.chapter.chapterOrder } : {}),
+            ...(resetWorkflow
               ? {
-                content: liveChapter.content,
-                ...(liveChapter.humanEditedAt !== undefined ? { humanEditedAt: liveChapter.humanEditedAt } : {}),
-                ...(liveChapter.updatedAt !== undefined ? { updatedAt: liveChapter.updatedAt } : {}),
+                generationState: "planned",
+                chapterStatus: "unplanned",
               }
               : {}),
-            NOT: { authorProvenance: "human_locked" },
-          },
-          data: updateData,
-        });
-        if (item.clearContent && updateRes.count !== 1) {
-          throw new AppError(
-            "待清空正文的章节在同步期间已被修改或锁定，已中止本次同步以保护正文，请重新预览。",
-            409,
-            { code: "SYNC_CLEAR_CONTENT_CONFLICT" },
-          );
+            ...(item.clearContent ? { content: "" } : {}),
+          };
+          const structuralRes = await tx.chapter.updateMany({
+            where: {
+              id: item.chapterId,
+              novelId,
+              ...(canMoveOrder && liveChapter ? { order: liveChapter.order } : {}),
+              ...(resetWorkflow && liveChapter ? {
+                generationState: liveChapter.generationState,
+                chapterStatus: liveChapter.chapterStatus,
+                content: liveChapter.content,
+              } : {}),
+              ...(item.clearContent && liveChapter
+                ? {
+                  content: liveChapter.content,
+                  ...(liveChapter.humanEditedAt !== undefined ? { humanEditedAt: liveChapter.humanEditedAt } : {}),
+                  ...(liveChapter.updatedAt !== undefined ? { updatedAt: liveChapter.updatedAt } : {}),
+                }
+                : {}),
+              NOT: { authorProvenance: "human_locked" },
+            },
+            data: structuralData,
+          });
+          if (item.clearContent && structuralRes.count !== 1) {
+            throw new AppError(
+              "待清空正文的章节在同步期间已被修改或锁定，已中止本次同步以保护正文，请重新预览。",
+              409,
+              { code: "SYNC_CLEAR_CONTENT_CONFLICT" },
+            );
+          }
+          if (structuralRes.count > 0) {
+            chapterTouched = true;
+            if (canMoveOrder) moveApplied = true;
+          } else if (liveChapter) {
+            if (wantsOrderMove) {
+              orderPreservedByChapterId.set(item.chapterId, liveChapter.order);
+            }
+            concurrentFieldWarnings.push(`第${liveChapter.order}章《${liveChapter.title}》的章序或写作状态已变化，本次跳过同步。`);
+            continue;
+          }
         }
-        if (updateRes.count > 0) {
+
+        const changedSpecs = chapterSyncFields(item.chapter, liveChapter)
+          .filter(({ changed, planField }) => changed && canSyncField(planField));
+        const appliedSet = new Set<string>();
+        ordinaryAppliedFieldsByPlanId.set(item.chapter.id, appliedSet);
+        for (const spec of changedSpecs) {
+          const fieldRes = await tx.chapter.updateMany({
+            where: {
+              id: item.chapterId,
+              novelId,
+              NOT: { authorProvenance: "human_locked" },
+              ...(spec.expectedValue !== undefined ? { [spec.dbColumn]: spec.expectedValue } : {}),
+            },
+            data: { [spec.dbColumn]: spec.nextValue },
+          });
+          if (fieldRes.count > 0) {
+            chapterTouched = true;
+            appliedSet.add(spec.planField);
+          } else {
+            recordConflictedPlanField(item.chapter.id, spec.planField);
+            concurrentFieldWarnings.push(
+              `第${item.chapter.chapterOrder}章《${item.chapter.title}》的「${spec.label}」在同步期间已被修改或锁定，已自动保留最新内容。`,
+            );
+          }
+        }
+
+        if (chapterTouched) {
           updatedChapterIds.push(item.chapterId);
-          if (canMoveOrder) {
+          if (moveApplied) {
             actualMoveCount += 1;
           } else {
             actualUpdateCount += 1;
           }
-        } else if (liveChapter) {
-          if (wantsOrderMove) {
-            orderPreservedByChapterId.set(item.chapterId, liveChapter.order);
-          }
-          lockedSkippedChapters.push({ order: liveChapter.order, title: liveChapter.title });
         }
       }
       if (!options.scopedChapterFieldsByPlanId) {
@@ -577,7 +543,12 @@ export class VolumeChapterSyncService {
       // Mirror untouched or conflicted live Chapter fields (and preserved orders on locked/colliding swaps)
       // back into the workspace so reopening the planning page stays consistent with Chapter rows.
       let volumesWithLinks = this.applyChapterLinks(documentToPersist.volumes, linkUpdates);
-      if (options.scopedChapterFieldsByPlanId || orderPreservedByChapterId.size > 0) {
+      if (
+        options.scopedChapterFieldsByPlanId
+        || orderPreservedByChapterId.size > 0
+        || conflictedPlanFieldsByPlanId.size > 0
+        || ordinaryAppliedFieldsByPlanId.size > 0
+      ) {
         const liveChaptersForMirror = await tx.chapter.findMany({
           where: { novelId },
           select: {
@@ -600,9 +571,9 @@ export class VolumeChapterSyncService {
             const live = chapter.chapterId ? liveById.get(chapter.chapterId) : undefined;
             if (!live) return chapter;
             let nextChapter = chapter;
+            const conflicts = conflictedPlanFieldsByPlanId.get(chapter.id);
             if (options.scopedChapterFieldsByPlanId) {
               const allowed = options.scopedChapterFieldsByPlanId.get(chapter.id);
-              const conflicts = conflictedPlanFieldsByPlanId.get(chapter.id);
               const titleWasGenerated = Boolean(allowed && (allowed.has("chapter") || allowed.has("title")));
               const baselineExec = options.baselineExecChaptersById?.get(live.id);
               const baselineExecTitle = baselineExec
@@ -615,10 +586,10 @@ export class VolumeChapterSyncService {
               const planTitleChanged = baselinePlanTitle !== undefined
                 && nextChapter.title.trim() !== baselinePlanTitle.trim();
               if (conflicts?.has("title")) {
-                if (live.title !== nextChapter.title) {
+                if (typeof live.title === "string" && live.title !== nextChapter.title) {
                   nextChapter = { ...nextChapter, title: live.title };
                 }
-              } else if (!titleWasGenerated && live.title !== nextChapter.title) {
+              } else if (!titleWasGenerated && typeof live.title === "string" && live.title !== nextChapter.title) {
                 // W8: Compare planning and execution titles against their own baselines so a
                 // planning-only title save (`syncToChapterExecution: false`) is never rolled back.
                 if (execTitleChanged && !planTitleChanged) {
@@ -638,27 +609,24 @@ export class VolumeChapterSyncService {
                   }));
                 }
               }
-              if (conflicts?.has("summary")) {
-                nextChapter = { ...nextChapter, summary: live.expectation ?? "" };
+            }
+            // Mirror real concurrent edits only. Converting an omitted conflictLevel to null
+            // would implicitly set conflictLevelSource to "ai" on an unrelated title save.
+            const applied = ordinaryAppliedFieldsByPlanId.get(chapter.id);
+            const original = existingChapterById.get(live.id);
+            for (const { planField, dbColumn } of syncedChapterFields) {
+              if (options.scopedChapterFieldsByPlanId && planField === "title") continue;
+              if (!conflicts?.has(planField)) {
+                if (!applied || applied.has(planField) || !original || original[dbColumn] === live[dbColumn]) continue;
+                if (planField === "conflictLevel" && nextChapter.conflictLevelSource === "user") continue;
+                if ((planField === "taskSheet" || planField === "sceneCards") && skippedPageContracts.has(chapter.id)) continue;
               }
-              if (conflicts?.has("targetWordCount")) {
-                nextChapter = { ...nextChapter, targetWordCount: live.targetWordCount };
-              }
-              if (conflicts?.has("conflictLevel")) {
-                nextChapter = { ...nextChapter, conflictLevel: live.conflictLevel };
-              }
-              if (conflicts?.has("revealLevel")) {
-                nextChapter = { ...nextChapter, revealLevel: live.revealLevel };
-              }
-              if (conflicts?.has("mustAvoid")) {
-                nextChapter = { ...nextChapter, mustAvoid: live.mustAvoid };
-              }
-              if (conflicts?.has("taskSheet")) {
-                nextChapter = { ...nextChapter, taskSheet: live.taskSheet };
-              }
-              if (conflicts?.has("sceneCards")) {
-                nextChapter = { ...nextChapter, sceneCards: live.sceneCards };
-              }
+              const value = live[dbColumn];
+              if (value === undefined) continue;
+              nextChapter = {
+                ...nextChapter,
+                [planField]: planField === "summary" ? live.expectation?.trim() || chapter.summary : value,
+              };
             }
             const preservedOrder = orderPreservedByChapterId.get(live.id);
             if (preservedOrder !== undefined && nextChapter.chapterOrder !== preservedOrder) {
@@ -682,7 +650,10 @@ export class VolumeChapterSyncService {
       });
       await persistActiveVolumeWorkspace(tx, novelId, linkedDocument, versionId, {
         syncDerivedOutline: options.syncDerivedOutline,
+        previousDerivedOutline: previousVersionDoc?.derivedOutline ?? "",
+        previousDerivedStructuredOutline: previousVersionDoc?.derivedStructuredOutline ?? "",
       });
+      await recordUnsyncedPlanExecBaselines(tx, novelId, previousVersionDoc, linkedDocument);
       for (const volume of linkedDocument.volumes) for (const chapter of volume.chapters) {
         const range = input.executionContractChapterRange;
         if (!range || (chapter.chapterOrder >= range.startOrder && chapter.chapterOrder <= range.endOrder)) {
@@ -696,6 +667,7 @@ export class VolumeChapterSyncService {
             `第${chapter.chapterOrder}章《${chapter.title}》需依据新合同重新准备任务单和场景卡，本次跳过其执行文本同步；请重新准备后再同步或写作。`),
         ...lockedSkippedChapters.map(chapter =>
           `第${chapter.order}章《${chapter.title}》已人工锁定，本次跳过覆盖其标题、摘要、目标字数等执行字段。`),
+        ...concurrentFieldWarnings,
       ];
       if (warnings.length) plan.preview.warnings = warnings;
     });
@@ -765,9 +737,10 @@ export class VolumeChapterSyncService {
     }>,
     confirmedTargets: readonly VolumeSyncDestructiveTargetConfirmation[] | undefined,
   ): void {
-    if (!confirmedTargets) {
+    if (!confirmedTargets
+      || new Set(confirmedTargets.map((target) => target.chapterId)).size !== confirmedTargets.length) {
       throw new AppError(
-        "执行删除章节或清空正文前，必须附带预览确认清单；请先重新预览并确认受影响章节。",
+        "删除章节或清空正文需要完整且无重复的确认清单，请重新预览并确认受影响章节。",
         409,
         { code: "SYNC_PREVIEW_CONFIRMATION_REQUIRED" },
       );
@@ -796,6 +769,18 @@ export class VolumeChapterSyncService {
           { code: "SYNC_PREVIEW_SCOPE_MISMATCH" },
         );
       }
+      if (
+        typeof expected.expectedOrder !== "number"
+        || typeof expected.expectedContentHash !== "string"
+        || expected.expectedContentHash.trim().length === 0
+        || typeof expected.expectedHasContent !== "boolean"
+      ) {
+        throw new AppError(
+          `${label}的预览确认清单缺少章节版本或正文摘要依据，已拒绝执行，请重新预览。`,
+          409,
+          { code: "SYNC_PREVIEW_CONFIRMATION_INCOMPLETE" },
+        );
+      }
       if (resolveChapterAuthorProvenance(live) === "human_locked") {
         throw new AppError(
           `${label}已人工锁定，无法执行删除或清空，请先解锁或重新预览。`,
@@ -803,7 +788,7 @@ export class VolumeChapterSyncService {
           { code: "SYNC_PREVIEW_TARGET_LOCKED" },
         );
       }
-      if (expected.expectedOrder !== undefined && live.order !== expected.expectedOrder) {
+      if (live.order !== expected.expectedOrder) {
         throw new AppError(
           `${label}的章序在预览后已变化，已中止同步，请重新预览。`,
           409,
@@ -811,17 +796,14 @@ export class VolumeChapterSyncService {
         );
       }
       const liveHasContent = Boolean(live.content?.trim());
-      if (expected.expectedHasContent !== undefined && liveHasContent !== expected.expectedHasContent) {
+      if (liveHasContent !== expected.expectedHasContent) {
         throw new AppError(
           `${label}在预览后已新增或修改正文，已中止同步以保护正文，请重新预览。`,
           409,
           { code: "SYNC_PREVIEW_TARGET_CHANGED" },
         );
       }
-      if (
-        expected.expectedContentHash !== undefined
-        && computeChapterContentDigest(live.content) !== expected.expectedContentHash
-      ) {
+      if (computeChapterContentDigest(live.content) !== expected.expectedContentHash) {
         throw new AppError(
           `${label}的正文在预览后已更新，已中止同步以保护最新稿件，请重新预览。`,
           409,

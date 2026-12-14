@@ -48,4 +48,11 @@ export default {
   "fieldsValue1": "字段：{{value1}}",
   "none": "无",
   "chooseAndRefineChaptersAboveExpandDiagnosticsForBatch": "在上方选章并细化。展开诊断可批量补任务单，或查看连接差异与 JSON。",
+  "destructiveSyncReviewTitle": "请确认将要删除或清空正文的章节（共 {{count}} 章）",
+  "destructiveSyncStaleNotice": "待删除或清空的章节范围在预览后已发生变化，请核对最新清单后重新勾选确认。",
+  "destructiveSyncActionDelete": "删除章节",
+  "destructiveSyncActionClear": "清空正文",
+  "destructiveSyncHasDraftBadge": "含已有正文",
+  "destructiveSyncEmptyDraftBadge": "空白章节",
+  "destructiveSyncConfirmCheckbox": "我已核对以上章节，确认执行本次删除或清空正文操作",
 } as const;

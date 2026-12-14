@@ -449,7 +449,11 @@ export async function persistActiveVolumeWorkspace(
   novelId: string,
   document: VolumePlanDocument,
   sourceVersionId: string | null,
-  options: { syncDerivedOutline?: boolean } = {},
+  options: {
+    syncDerivedOutline?: boolean;
+    previousDerivedOutline?: string | null;
+    previousDerivedStructuredOutline?: string | null;
+  } = {},
 ): Promise<void> {
   assertUniqueWorkspaceOrders(document);
   await assertOutlineWorkspaceWrite(tx, novelId, document);
@@ -550,15 +554,26 @@ export async function persistActiveVolumeWorkspace(
   }
 
   if (options.syncDerivedOutline !== false) {
-    await tx.novel.update({
-      where: { id: novelId },
-      data: {
-        outline: document.derivedOutline,
-        structuredOutline: document.derivedStructuredOutline,
-        storylineStatus: document.volumes.length > 0 ? "in_progress" : undefined,
-        outlineStatus: document.volumes.length > 0 ? "in_progress" : undefined,
-      },
-    });
+    // Compare at write time. Either outline can be independently restored or edited.
+    for (const [field, previous] of [
+      ["outline", options.previousDerivedOutline],
+      ["structuredOutline", options.previousDerivedStructuredOutline],
+    ] as const) {
+      const next = field === "outline" ? document.derivedOutline : document.derivedStructuredOutline;
+      await tx.novel.updateMany({
+        where: {
+          id: novelId,
+          OR: [{ [field]: null }, { [field]: "" }, ...(previous ? [{ [field]: previous }] : [])],
+        },
+        data: { [field]: next },
+      });
+    }
+    if (document.volumes.length > 0) {
+      await tx.novel.update({
+        where: { id: novelId },
+        data: { storylineStatus: "in_progress", outlineStatus: "in_progress" },
+      });
+    }
   }
   await syncArcCompatibility(tx, novelId, document.volumes);
 }
@@ -644,7 +659,7 @@ export async function ensureVolumeWorkspaceDocument(params: {
   const versionNumber = (latestVersion?.version ?? 0) + 1;
   const document = { ...legacyDocument, activeVersionId: versionId };
   const created = await runVolumeWorkspaceTransaction(async (tx) => {
-    // Concurrent first reads may generate different legacy volume IDs. Only the winner installs its rows.
+    // Concurrent migrations may both see an empty workspace. Only the winner installs its rows.
     const count = await tx.$executeRaw`
       INSERT INTO "VolumePlanVersion" ("id", "novelId", "version", "status", "contentJson", "diffSummary", "updatedAt")
       VALUES (${versionId}, ${novelId}, ${versionNumber}, 'active', ${serializeVolumeWorkspaceDocument(document)},

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type {
   Chapter,
@@ -35,7 +35,7 @@ export interface LegacyVolumeSource {
   outline?: string | null;
   structuredOutline?: string | null;
   estimatedChapterCount?: number | null;
-  chapters?: Array<Pick<Chapter, "order" | "title" | "expectation" | "targetWordCount" | "conflictLevel" | "revealLevel" | "mustAvoid" | "taskSheet" | "sceneCards" | "styleContract">>;
+  chapters?: Array<{ id?: string } & Pick<Chapter, "order" | "title" | "expectation" | "targetWordCount" | "conflictLevel" | "revealLevel" | "mustAvoid" | "taskSheet" | "sceneCards" | "styleContract">>;
   arcPlans?: LegacyArcSignal[];
 }
 
@@ -349,7 +349,7 @@ function normalizeLegacyChapter(raw: unknown, index: number): VolumeChapterPlan 
   }
   const chapterOrder = parsePositiveInteger(raw.chapterOrder ?? raw.order ?? raw.chapter ?? raw.chapterNo ?? raw.index) ?? index + 1;
   const title = pickFirstString(raw, ["title", "chapterTitle", "name", "chapterName"]) ?? `第${chapterOrder}章`;
-  const summary = pickFirstString(raw, ["summary", "outline", "description", "content"]) ?? "";
+  const summary = pickFirstString(raw, ["summary", "outline", "description", "content"]) ?? title;
   const beatKey = pickFirstString(raw, ["beatKey", "beat_key"]);
   const purpose = pickFirstString(raw, ["purpose", "goal", "chapterGoal"]);
   const exclusiveEvent = pickFirstString(raw, ["exclusiveEvent", "exclusive_event", "chapterExclusiveEvent", "独占事件"]);
@@ -555,10 +555,11 @@ function buildFallbackVolumeSkeleton(source: LegacyVolumeSource): VolumePlan[] {
       chapters: chunk.map((chapter) => ({
         id: createLocalId("legacy-chapter"),
         volumeId,
+        chapterId: chapter.id,
         chapterOrder: chapter.order,
         beatKey: null,
         title: chapter.title,
-        summary: chapter.expectation?.trim() || "",
+        summary: chapter.expectation?.trim() || chapter.title,
         purpose: chapter.expectation?.trim() || null,
         exclusiveEvent: null,
         endingState: null,
@@ -615,7 +616,20 @@ export function buildFallbackVolumesFromLegacy(novelId: string, source: LegacyVo
     volumes = mergeArcSignals(volumes, source.arcPlans);
   }
 
-  return normalizeVolumeDraftInput(novelId, volumes);
+  // A read-only legacy preview and its subsequent migration must refer to the same plans.
+  const prefix = createHash("sha256").update(novelId).digest("hex").slice(0, 24);
+  return normalizeVolumeDraftInput(novelId, volumes).map((volume) => {
+    const id = `legacy-volume-${prefix}-${volume.sortOrder}`;
+    return {
+      ...volume,
+      id,
+      chapters: volume.chapters.map((chapter) => ({
+        ...chapter,
+        id: `legacy-chapter-${prefix}-${volume.sortOrder}-${chapter.chapterOrder}`,
+        volumeId: id,
+      })),
+    };
+  });
 }
 
 export function buildDerivedOutlineFromVolumes(volumes: VolumePlan[]): string {

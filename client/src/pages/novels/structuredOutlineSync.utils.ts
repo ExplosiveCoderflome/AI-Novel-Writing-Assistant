@@ -1,3 +1,4 @@
+import type { VolumeSyncDestructiveTargetConfirmation } from "@ai-novel/shared/types/novel";
 import type { StructuredChapter, StructuredVolume } from "./structuredOutline.utils";
 
 export interface OutlineSyncChapter {
@@ -16,6 +17,7 @@ export interface OutlineSyncChapter {
 export interface StructuredSyncOptions {
   preserveContent: boolean;
   applyDeletes: boolean;
+  confirmedDestructiveTargets?: VolumeSyncDestructiveTargetConfirmation[];
 }
 
 export interface StructuredSyncPreviewItem {

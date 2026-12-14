@@ -4,7 +4,6 @@ import type {
   PipelineRepairMode,
   PipelineRunMode,
   VolumePlanDocument,
-  VolumeSyncDestructiveTargetConfirmation,
 } from "@ai-novel/shared/types/novel";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import {
@@ -25,7 +24,6 @@ import { queryKeys } from "@/api/queryKeys";
 import { buildNovelUpdatePayload, type NovelBasicFormState } from "../novelBasicInfo.shared";
 import type { ChapterReviewResult } from "../chapterPlanning.shared";
 import type { StructuredSyncOptions } from "../novelEdit.utils";
-import { buildVolumeSyncPreview } from "../volumePlan.utils";
 import { syncNovelWorkflowStageSilently } from "../novelWorkflow.client";
 
 interface LlmSettings {
@@ -198,16 +196,15 @@ export function useNovelEditMutations({
   });
 
   const syncStructuredChaptersMutation = useMutation({
-    mutationFn: (options: StructuredSyncOptions & { confirmedDestructiveTargets?: VolumeSyncDestructiveTargetConfirmation[] }) => {
-      const confirmedDestructiveTargets = options.confirmedDestructiveTargets
-        ?? buildVolumeSyncPreview(volumeDocument.volumes, chapters, options).destructiveTargets;
-      return syncNovelVolumeChapters(id, {
+    mutationFn: (options: StructuredSyncOptions) =>
+      syncNovelVolumeChapters(id, {
         volumes: volumeDocument.volumes,
         preserveContent: options.preserveContent,
         applyDeletes: options.applyDeletes,
-        confirmedDestructiveTargets,
-      });
-    },
+        ...(options.confirmedDestructiveTargets !== undefined
+          ? { confirmedDestructiveTargets: options.confirmedDestructiveTargets }
+          : {}),
+      }),
     onSuccess: async (response) => {
       const preview = response.data;
       setStructuredMessage(

@@ -843,7 +843,6 @@ export default function NovelEdit() {
     onSyncOptionsChange: (patch) => setVolumeSyncOptions((prev) => ({ ...prev, ...patch })),
     onApplySync: (options) => syncStructuredChaptersMutation.mutate({
       ...options,
-      confirmedDestructiveTargets: volumeSyncPreview.destructiveTargets,
     }),
     isApplyingSync: syncStructuredChaptersMutation.isPending,
     syncMessage: structuredMessage,

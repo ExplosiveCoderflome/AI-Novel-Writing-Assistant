@@ -1142,10 +1142,10 @@ export interface VolumeImpactResult {
 export interface VolumeSyncDestructiveTargetConfirmation {
   chapterId: string;
   action: "delete" | "clear_content";
-  expectedOrder?: number;
+  expectedOrder: number;
   expectedUpdatedAt?: string | null;
-  expectedContentHash?: string;
-  expectedHasContent?: boolean;
+  expectedContentHash: string;
+  expectedHasContent: boolean;
 }
 
 export interface VolumeSyncPreviewItem {

@@ -1,3 +1,5 @@
+import type { VolumeSyncDestructiveTargetConfirmation } from "../types/novel";
+
 /**
  * Pure deterministic 64-bit FNV-1a digest for chapter prose strings.
  * Safe in both browser and Node environments without requiring node:crypto.
@@ -27,4 +29,13 @@ export function normalizeSyncTimestamp(value: string | Date | null | undefined):
   if (!trimmed) return null;
   const parsed = Date.parse(trimmed);
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : trimmed;
+}
+
+export function computeDestructiveTargetsSignature(
+  targets: readonly VolumeSyncDestructiveTargetConfirmation[] | undefined,
+): string {
+  return JSON.stringify((targets ?? []).map((target) => JSON.stringify([
+    target.action, target.chapterId, target.expectedOrder, target.expectedHasContent,
+    target.expectedContentHash, normalizeSyncTimestamp(target.expectedUpdatedAt),
+  ])).sort());
 }

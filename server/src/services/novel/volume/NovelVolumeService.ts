@@ -1,11 +1,13 @@
 import {currentOutlinePlanning, readPreservedChapterFields} from "../../../modules/planning/outline/constraints";
-import { hydrateCanonicalChapterFields } from "./volumeCanonicalHydration";
+import {
+  hydrateCanonicalChapterFields,
+  recordUnsyncedPlanExecBaselines,
+} from "./volumeCanonicalHydration";
 import { captureWorkspaceReplanBaseline } from "../../../app/director/recovery/workspaceReplan";
 import type {
   StorylineDiff,
   StorylineVersion,
   VolumeImpactResult,
-  VolumeChapterPlan,
   VolumePlan,
   VolumePlanDiff,
   VolumePlanDocument,
@@ -37,7 +39,7 @@ import { payoffLedgerSyncService } from "../../payoff/PayoffLedgerSyncService";
 import { StoryMacroPlanService } from "../storyMacro/StoryMacroPlanService";
 import { StyleBindingService } from "../../styleEngine/StyleBindingService";
 import { ChapterExecutionContractService } from "./ChapterExecutionContractService";
-import { invalidateChangedPageContracts, readPageChapterConfirmation } from "./pageContract";
+import { invalidateChangedPageContracts } from "./pageContract";
 import {
   hasPayoffLedgerRelevantPlanChanges,
   hasPayoffLedgerSourceSignals,
@@ -60,6 +62,7 @@ import {
   mergeSavedRouteRows,
 } from "./routeWindow";
 import { VolumeChapterSyncService, type VolumeChapterSyncOptions } from "./VolumeChapterSyncService";
+import { readVolumeWorkspace } from "./read-model";
 import { getLegacyVolumeSource } from "./legacyVolumeSource";
 import {
   type VolumeDraftInput,
@@ -119,45 +122,14 @@ export class NovelVolumeService {
     },
   ): Promise<void> {
     const document = await this.ensureVolumeWorkspace(novelId);
-    const confirmedPage = await readPageChapterConfirmation(prisma, novelId);
-    const pageOwned = new Set(document.volumes.flatMap(v => v.chapters).filter(confirmedPage).map(plan => plan.id));
-    let changed = false;
-    const nextVolumes = document.volumes.map((volume) => {
-      const chapters = volume.chapters.map((item) => {
-        const matchesChapter = chapter.id
-          ? item.chapterId === chapter.id || item.chapterOrder === chapter.order
-          : item.chapterOrder === chapter.order;
-        if (!matchesChapter) {
-          return item;
-        }
-        changed = true;
-        const conflictLevelSource: VolumeChapterPlan["conflictLevelSource"] = item.conflictLevelSource === "user" ? "user" : "ai";
-        return {
-          ...item,
-          chapterId: chapter.id ?? item.chapterId ?? null,
-          chapterOrder: chapter.order,
-          title: chapter.title,
-          summary: pageOwned.has(item.id) ? item.summary : chapter.expectation?.trim() || item.summary,
-          targetWordCount: chapter.targetWordCount ?? null,
-          conflictLevel: item.conflictLevelSource === "user"
-            ? item.conflictLevel ?? null
-            : chapter.conflictLevel ?? null,
-          conflictLevelSource,
-          revealLevel: chapter.revealLevel ?? null,
-          mustAvoid: chapter.mustAvoid ?? null,
-          taskSheet: pageOwned.has(item.id) ? item.taskSheet : chapter.taskSheet ?? item.taskSheet ?? null,
-          sceneCards: pageOwned.has(item.id) ? item.sceneCards : chapter.sceneCards ?? item.sceneCards ?? null,
-        };
-      });
-      return changed ? { ...volume, chapters } : volume;
-    });
-    if (!changed) {
+    // ensureVolumeWorkspace already projected the saved Chapter against planning baselines.
+    // Copying the entire editor row here would undo planning-only edits on a prose save.
+    if (!chapter.id || !document.volumes.some((volume) => volume.chapters.some((plan) => plan.chapterId === chapter.id))) {
       return;
     }
-    await this.persistWorkspaceDocument(novelId, {
-      ...document,
-      volumes: nextVolumes,
-    }, {
+    const updated = mergeVolumeWorkspaceInput(novelId, document, { volumes: document.volumes });
+    await this.persistWorkspaceDocument(novelId, updated, {
+      expectedActiveVersionId: document.activeVersionId,
       emitEvent: false,
       syncPayoffLedger: false,
     });
@@ -234,6 +206,10 @@ export class NovelVolumeService {
       if (options.expectedActiveVersionId !== undefined || options.expectedVolumeContentDigest) {
         await assertExpectedActiveVolumeVersion(tx, novelId, options.expectedActiveVersionId, options.expectedVolumeContentDigest);
       }
+      const activeBeforeWrite = await getActiveVersionRow(novelId, tx);
+      const previousVersionDoc = activeBeforeWrite
+        ? this.parseVersionDocument(novelId, activeBeforeWrite.contentJson)
+        : null;
       if (options.recoverReplan) await captureWorkspaceReplanBaseline(tx, novelId, targetDocument);
       const { versionId } = await this.ensureActiveVersionRecord(tx, novelId, targetDocument);
       const nextDocument = {
@@ -244,7 +220,10 @@ export class NovelVolumeService {
       };
       await persistActiveVolumeWorkspace(tx, novelId, nextDocument, versionId, {
         syncDerivedOutline: options.syncDerivedOutline,
+        previousDerivedOutline: previousVersionDoc?.derivedOutline ?? "",
+        previousDerivedStructuredOutline: previousVersionDoc?.derivedStructuredOutline ?? "",
       });
+      await recordUnsyncedPlanExecBaselines(tx, novelId, previousVersionDoc, nextDocument);
       return nextDocument;
     });
     logMemoryUsage({
@@ -283,23 +262,20 @@ export class NovelVolumeService {
     return this.parseVersionDocument(novelId, contentJson).volumes;
   }
 
+  hydrateCanonicalChapterFields(
+    novelId: string,
+    document: VolumePlanDocument,
+  ): Promise<{ document: VolumePlanDocument; changed: boolean }> {
+    return hydrateCanonicalChapterFields(novelId, document);
+  }
+
   private async ensureVolumeWorkspace(novelId: string): Promise<VolumePlanDocument> {
     const document = await ensureVolumeWorkspaceDocument({
       novelId,
       getLegacySource: () => getLegacyVolumeSource(novelId),
     });
-    // A2 preparation owns only its authorized chapter; read paths must not backfill every other chapter.
     if (currentOutlinePlanning()?.novelId === novelId) return document;
-    const hydrated = await hydrateCanonicalChapterFields(novelId, document);
-    if (!hydrated.changed) {
-      return hydrated.document;
-    }
-    return this.persistWorkspaceDocument(novelId, hydrated.document, {
-      emitEvent: false,
-      syncPayoffLedger: false,
-      syncDerivedOutline: false,
-      volumeUpdateReason: "chapter_sync",
-    });
+    return (await hydrateCanonicalChapterFields(novelId, document)).document;
   }
 
   private findVolumeChapterMatch(
@@ -377,10 +353,10 @@ export class NovelVolumeService {
     };
   }
 
-  async getVolumes(novelId: string, options: {hydrateCanonical?:boolean} = {}): Promise<VolumePlanDocument> {
-    // Planning owns prepared contracts until explicit synchronization to execution.
-    if (options.hydrateCanonical === false) return ensureVolumeWorkspaceDocument({novelId,getLegacySource:()=>getLegacyVolumeSource(novelId)});
-    return this.ensureVolumeWorkspace(novelId);
+  async getVolumes(novelId: string, options: { hydrateCanonical?: boolean } = {}): Promise<VolumePlanDocument> {
+    const document = await readVolumeWorkspace(novelId);
+    if (options.hydrateCanonical === false || currentOutlinePlanning()?.novelId === novelId) return document;
+    return (await hydrateCanonicalChapterFields(novelId, document)).document;
   }
 
   async updateVolumes(novelId: string, input: unknown): Promise<VolumePlanDocument> {
@@ -439,7 +415,10 @@ export class NovelVolumeService {
       }
       const {versionId} = await this.ensureActiveVersionRecord(tx, novelId, next);
       const saved = {...next, activeVersionId: versionId, source: "volume" as const};
-      await persistActiveVolumeWorkspace(tx, novelId, saved, versionId);
+      await persistActiveVolumeWorkspace(tx, novelId, saved, versionId, {
+        previousDerivedOutline: current.derivedOutline,
+        previousDerivedStructuredOutline: current.derivedStructuredOutline,
+      });
       return saved;
     });
   }
@@ -495,7 +474,6 @@ export class NovelVolumeService {
   }
 
   async listVolumeVersions(novelId: string): Promise<VolumePlanVersionSummary[]> {
-    await this.ensureVolumeWorkspace(novelId);
     const rows = await prisma.volumePlanVersion.findMany({
       where: { novelId },
       select: {
@@ -513,7 +491,6 @@ export class NovelVolumeService {
   }
 
   private async listVolumeVersionsWithContent(novelId: string): Promise<VolumePlanVersion[]> {
-    await this.ensureVolumeWorkspace(novelId);
     const rows = await prisma.volumePlanVersion.findMany({
       where: { novelId },
       orderBy: [{ version: "desc" }],
@@ -522,7 +499,6 @@ export class NovelVolumeService {
   }
 
   async getVolumeVersion(novelId: string, versionId: string): Promise<VolumePlanVersion> {
-    await this.ensureVolumeWorkspace(novelId);
     const row = await prisma.volumePlanVersion.findFirst({
       where: { id: versionId, novelId },
     });
@@ -597,7 +573,11 @@ export class NovelVolumeService {
           contentJson: serializeVolumeWorkspaceDocument(activatedDocument),
         },
       });
-      await persistActiveVolumeWorkspace(tx, novelId, activatedDocument, target.id);
+      await persistActiveVolumeWorkspace(tx, novelId, activatedDocument, target.id, {
+        previousDerivedOutline: currentDocument.derivedOutline,
+        previousDerivedStructuredOutline: currentDocument.derivedStructuredOutline,
+      });
+      await recordUnsyncedPlanExecBaselines(tx, novelId, null, activatedDocument);
     });
     const refreshed = await prisma.volumePlanVersion.findUnique({ where: { id: target.id } });
     if (!refreshed) {
@@ -627,7 +607,6 @@ export class NovelVolumeService {
   }
 
   async getVolumeDiff(novelId: string, versionId: string, compareVersion?: number): Promise<VolumePlanDiff> {
-    await this.ensureVolumeWorkspace(novelId);
     const target = await prisma.volumePlanVersion.findFirst({
       where: { id: versionId, novelId },
     });
@@ -799,6 +778,9 @@ export class NovelVolumeService {
                 ? await this.persistWorkspaceDocument(novelId, event.document, {
                   emitEvent: false,
                   syncPayoffLedger: false,
+                  ...(options.scope === "chapter_list" || options.scope === "chapter_detail"
+                    ? { syncDerivedOutline: false }
+                    : {}),
                   regenerationBaseline: {
                     baselineWorkspace: effectiveBaselineWorkspace,
                     baselineActiveVersionId,
@@ -841,6 +823,9 @@ export class NovelVolumeService {
       let finalDocument: VolumePlanDocument = lastPersistedDocument ?? generatedDocument;
       if (options.persistBeforeReturn && !lastPersistedDocument) {
         const persisted = await this.persistWorkspaceDocument(novelId, generatedDocument, {
+          ...(options.scope === "chapter_list" || options.scope === "chapter_detail"
+            ? { syncDerivedOutline: false }
+            : {}),
           regenerationBaseline: {
             baselineWorkspace: effectiveBaselineWorkspace,
             baselineActiveVersionId,
@@ -1168,7 +1153,10 @@ export class NovelVolumeService {
         activeVersionId: versionId,
         source: "volume",
       };
-      await persistActiveVolumeWorkspace(tx, novelId, persistedWorkspace, versionId);
+      await persistActiveVolumeWorkspace(tx, novelId, persistedWorkspace, versionId, {
+        previousDerivedOutline: latestWorkspace.derivedOutline,
+        previousDerivedStructuredOutline: latestWorkspace.derivedStructuredOutline,
+      });
 
       for (const patch of patched.appliedPatches) {
         if (!patch.linkedChapterId || patch.linkedChapterOriginalTitle === null) {

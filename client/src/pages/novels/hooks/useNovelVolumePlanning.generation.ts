@@ -101,8 +101,6 @@ function mergeSavedVolumeDocumentIntoNovelDetail(
     ...previous,
     data: {
       ...previous.data,
-      outline: document.derivedOutline,
-      structuredOutline: document.derivedStructuredOutline,
       volumes: document.volumes,
       volumeSource: document.source,
       activeVolumeVersionId: document.activeVersionId,
@@ -259,12 +257,13 @@ export function useVolumeGenerationMutation({
       if (result.persistedResponse.data) {
         syncSavedVolumeDocumentToCache(result.persistedResponse.data);
       }
-      if (result.autoSyncedToChapterExecution) {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: queryKeys.novels.detail(novelId) }),
-          queryClient.invalidateQueries({ queryKey: queryKeys.novels.chapters(novelId) }),
-        ]);
-      }
+      // The server preserves custom outlines independently of the generated volume document.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.novels.detail(novelId) }),
+        ...(result.autoSyncedToChapterExecution
+          ? [queryClient.invalidateQueries({ queryKey: queryKeys.novels.chapters(novelId) })]
+          : []),
+      ]);
 
       void syncNovelWorkflowStageSilently({
         novelId,
