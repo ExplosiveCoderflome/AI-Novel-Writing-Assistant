@@ -24,7 +24,7 @@ import {
   formatRecentDialogueHistory,
   sortDialogueTurnsChronologically,
 } from "../novel/characterDialogue/CharacterDialogueService";
-import { stripAttributedVoiceQuoteVersionTag } from "../novel/characterDialogue/voiceContext";
+import { filterVerifiedMindEvidence } from "../novel/characterDialogue/voiceContext";
 import {
   adaptCharacterSubject,
   baseCharacterSubjectAdapter,
@@ -531,7 +531,11 @@ export class CharacterConversationService {
     if (request.kind === "novel_character" && request.scopeKind === "novel" && request.scopeId) {
       const [character, mind, state, writtenChapters] = await Promise.all([
         prisma.character.findFirst({ where: { id: request.id, novelId: request.scopeId } }),
-        prisma.characterMindSnapshot.findFirst({ where: { novelId: request.scopeId, characterId: request.id, isCurrent: true }, orderBy: { updatedAt: "desc" } }),
+        prisma.characterMindSnapshot.findFirst({
+          where: { novelId: request.scopeId, characterId: request.id, isCurrent: true },
+          orderBy: { updatedAt: "desc" },
+          include: { sourceChapter: { select: { content: true, humanEditedAt: true } } },
+        }),
         prisma.storyStateSnapshot.findFirst({ where: { novelId: request.scopeId }, orderBy: { updatedAt: "desc" }, select: { summary: true } }),
         prisma.chapter.findMany({
           where: { novelId: request.scopeId, content: { not: null } },
@@ -556,7 +560,16 @@ export class CharacterConversationService {
           ? `角色如何理解局面：${mind.currentInterpretation}\n私下意图：${compact(mind.privateIntent, "未明确")}\n行动倾向：${compact(mind.actionTendency, "未明确")}`
           : null,
         evidence: mind
-          ? parseJson<string[]>(mind.evidenceJson, []).slice(0, 4).map((detail, index) => ({ label: `思路线依据 ${index + 1}`, detail: stripAttributedVoiceQuoteVersionTag(detail), sourceType: "character_mind", sourceRef: mind.id, chapterOrder: null }))
+          ? filterVerifiedMindEvidence(
+            parseJson<string[]>(mind.evidenceJson, []),
+            mind.sourceChapter
+              ? {
+                  sourceChapterContent: mind.sourceChapter.content,
+                  sourceChapterHumanEditedAt: mind.sourceChapter.humanEditedAt,
+                  snapshotUpdatedAt: mind.updatedAt,
+                }
+              : undefined,
+          ).slice(0, 4).map((detail, index) => ({ label: `思路线依据 ${index + 1}`, detail, sourceType: "character_mind", sourceRef: mind.id, chapterOrder: null }))
           : [],
         chapterAnchor: latestWrittenOrder,
         chapterAnchorLabel: latestWrittenOrder

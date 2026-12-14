@@ -34,6 +34,8 @@ const {
 } = require("../../dist/services/novel/characterDialogue/voiceContext");
 const { CharacterDialogueService } = require("../../dist/services/novel/characterDialogue/CharacterDialogueService");
 const { CharacterConversationService } = require("../../dist/services/characterConversation/CharacterConversationService");
+const { CharacterInfluenceService } = require("../../dist/services/novel/characterInfluence/CharacterInfluenceService");
+const { CharacterMindService } = require("../../dist/services/novel/characterMind/CharacterMindService");
 const { characterMindDeltaSchema } = require("../../dist/prompting/prompts/novel/characterMind.promptSchemas");
 const { AppError } = require("../../dist/middleware/errorHandler");
 
@@ -233,6 +235,69 @@ test("P1-1: StoryMacroPlanService.updatePlan preserves mechanics and roadmap acr
   const afterClearAttempt = await service.getPlan(novelId);
   assert.equal(afterClearAttempt?.constraintEngine?.roadmap?.stages.length, 2);
   assert.equal(afterClearAttempt?.constraintEngine?.phase_model.length, 2);
+
+  // 8. regenerateField when decomposition is incomplete preserves existing constraintEngine instead of wiping it to null.
+  const originalRun = promptRunner.runStructuredPrompt;
+  try {
+    promptRunner.runStructuredPrompt = async () => ({
+      output: { value: "重新生成的卖点但拆解仍缺终局余味" },
+    });
+    const regenerated = await service.regenerateField(novelId, "selling_point");
+    assert.deepEqual(regenerated.constraintEngine?.mechanics?.ruleSummary, "修为与灵田经营并行，代价皆可量化。");
+    assert.equal(regenerated.constraintEngine?.roadmap?.stages.length, 2);
+  } finally {
+    promptRunner.runStructuredPrompt = originalRun;
+  }
+
+  // 9. Deleting/reordering stages reconciles currentPhase by stageId (or clamps if deleted) so book edit expands the right stage.
+  const fourStageNovelId = "issue414-macro-stage-reconcile";
+  await prisma.novel.create({ data: { id: fourStageNovelId, title: "四阶段重排测试", directorVersion: "v2" } });
+  const fourStages = [
+    { stageId: "st-1", name: "阶段一", stageScope: "外门杂役院", changeFocus: "站稳脚跟", triggerAndDecision: "接下账本", costAndConsequence: "暴露手艺", exitEvidence: "拿到腰牌" },
+    { stageId: "st-2", name: "阶段二", stageScope: "山麓坊市", changeFocus: "打开销路", triggerAndDecision: "公开竞拍", costAndConsequence: "引来觊觎", exitEvidence: "掌控商路" },
+    { stageId: "st-3", name: "阶段三", stageScope: "内门主峰", changeFocus: "揭开旧案", triggerAndDecision: "当众举证", costAndConsequence: "与长老决裂", exitEvidence: "宗主彻查" },
+    { stageId: "st-4", name: "阶段四", stageScope: "九州灵脉中枢", changeFocus: "重定规矩", triggerAndDecision: "毁掉垄断契约", costAndConsequence: "放弃仙位", exitEvidence: "灵脉重归平衡" },
+  ];
+  const fourStageRoadmap = { ...fixture.roadmap, stages: fourStages };
+  const fourStageEngine = buildConstraintEngine({ ...fixture, roadmap: fourStageRoadmap });
+  await prisma.storyMacroPlan.create({
+    data: {
+      novelId: fourStageNovelId,
+      storyInput: "四阶段演进故事",
+      expansionJson: JSON.stringify(fixture.expansion),
+      decompositionJson: JSON.stringify(fixture.decomposition),
+      constraintEngineJson: serializeConstraintPayload({ constraints: fixture.constraints, constraintEngine: fourStageEngine }),
+      lockedFieldsJson: JSON.stringify({}),
+      issuesJson: JSON.stringify([]),
+      stateJson: JSON.stringify({ currentPhase: 3, progress: 80, protagonistState: "直面灵脉中枢" }),
+    },
+  });
+  // Delete stage 1 while currentPhase=3 (st-4) -> remaining 3 stages, currentPhase must remap from 3 to 2 (still st-4).
+  const afterDeleteFirst = await service.updatePlan(fourStageNovelId, {
+    roadmap: { ...fourStageRoadmap, stages: fourStages.slice(1) },
+  });
+  assert.equal(afterDeleteFirst.constraintEngine?.roadmap?.stages.length, 3);
+  assert.equal(afterDeleteFirst.state.currentPhase, 2);
+  const ctxAfterDelete = extractBookEditCrossStageContext({
+    storyMacroPlan: {
+      constraintEngineJson: serializeConstraintPayload({ constraints: fixture.constraints, constraintEngine: afterDeleteFirst.constraintEngine }),
+      stateJson: JSON.stringify(afterDeleteFirst.state),
+    },
+  });
+  const zhAfterDelete = formatBookEditCrossStageLines(ctxAfterDelete, false).join("\n");
+  assert.match(zhAfterDelete, /\[st-4\].*舞台：九州灵脉中枢/, "remapped stage st-4 must stay expanded with stageScope");
+
+  // Reorder so st-4 moves to index 0 -> currentPhase tracks st-4 at index 0.
+  const afterReorder = await service.updatePlan(fourStageNovelId, {
+    roadmap: { ...fourStageRoadmap, stages: [fourStages[3], fourStages[1], fourStages[2]] },
+  });
+  assert.equal(afterReorder.state.currentPhase, 0);
+
+  // Delete current stage st-4 -> currentPhase clamps within valid bounds (0..1).
+  const afterDeleteCurrent = await service.updatePlan(fourStageNovelId, {
+    roadmap: { ...fourStageRoadmap, stages: [fourStages[1], fourStages[2]] },
+  });
+  assert.equal(afterDeleteCurrent.state.currentPhase, 0);
 });
 
 async function seedPolishNovel(novelId) {
@@ -809,16 +874,57 @@ test("P2-2: Voice quote verification detects speaker replacement, deletes stale 
   });
   assert.equal(parsedDelta.spokenQuotes.length, 2);
 
-  // Non-verification evidence readers (e.g. CharacterConversationService) must never leak internal [v:...] tags.
+  // Non-verification / downstream mind evidence readers (CharacterConversationService, CharacterInfluenceService, CharacterMindService)
+  // must BOTH strip internal [v:...] tags AND filter out invalidated quotes after speaker replacement, while preserving ordinary evidence.
   const conversationService = new CharacterConversationService();
-  const convContext = await conversationService.getContext({
+  const guConvContext = await conversationService.getContext({
     kind: "novel_character",
     id: guId,
     scopeKind: "novel",
     scopeId: novelId,
   });
-  assert.ok(convContext.projection.evidence.length > 0);
-  for (const item of convContext.projection.evidence) {
+  assert.ok(guConvContext.projection.evidence.length > 0);
+  for (const item of guConvContext.projection.evidence) {
     assert.doesNotMatch(item.detail, /\[v:[0-9a-fpnb-]+]/, "conversation evidence must strip internal [v:...] fingerprint");
   }
+  assert.ok(guConvContext.projection.evidence.some((item) => item.detail.includes(quote)), "Gu's valid quote must stay in conversation evidence");
+
+  const chengConvContext = await conversationService.getContext({
+    kind: "novel_character",
+    id: chengId,
+    scopeKind: "novel",
+    scopeId: novelId,
+  });
+  assert.ok(chengConvContext.projection.evidence.some((item) => item.detail.includes("程秩在密室表明底线")), "ordinary mind evidence must stay");
+  assert.ok(chengConvContext.projection.evidence.every((item) => !item.detail.includes(quote)), "stale speaker-swapped quote must be filtered from conversation evidence");
+
+  const mindService = new CharacterMindService();
+  const chengMind = await mindService.getCurrentMindState(novelId, chengId);
+  assert.ok(chengMind?.evidence.includes("程秩在密室表明底线"));
+  assert.ok(chengMind?.evidence.every((item) => !item.includes(quote)), "stale speaker-swapped quote must be filtered from CharacterMindService");
+
+  const influenceService = new CharacterInfluenceService();
+  const chengInfluenceCtx = await influenceService.loadPromptContext(novelId, chengId);
+  assert.match(chengInfluenceCtx.mind, /程秩在密室表明底线/);
+  assert.doesNotMatch(chengInfluenceCtx.mind, new RegExp(quote), "stale speaker-swapped quote must not enter CharacterInfluenceService prompt context");
+
+  // Duplicate quote spoken by two characters in the same chapter:
+  // plain string spokenQuotes without attributionExcerpt must fail closed instead of binding to the first speaker's paragraph;
+  // providing attributionExcerpt uniquely binds to the exact speaker and invalidates when that speaker changes.
+  const sharedQuote = "我会回来的。";
+  const duplicateQuoteProse = "顾沉说：“我会回来的。”\n\n窗外起风了。\n\n程秩说：“我会回来的。”";
+  const duplicateQuoteSecondSwapped = "顾沉说：“我会回来的。”\n\n窗外起风了。\n\n林陌说：“我会回来的。”";
+  assert.deepEqual(
+    mergeVerifiedVoiceEvidence([], [sharedQuote], duplicateQuoteProse),
+    [],
+    "ambiguous duplicate quote without attributionExcerpt must fail closed",
+  );
+  const chengUniqueDupEvidence = mergeVerifiedVoiceEvidence(
+    [],
+    [{ quote: sharedQuote, attributionExcerpt: "程秩说" }],
+    duplicateQuoteProse,
+  );
+  assert.equal(chengUniqueDupEvidence.length, 1);
+  assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(chengUniqueDupEvidence, duplicateQuoteProse), [sharedQuote]);
+  assert.deepEqual(extractAttributedVoiceQuotesFromEvidence(chengUniqueDupEvidence, duplicateQuoteSecondSwapped), []);
 });

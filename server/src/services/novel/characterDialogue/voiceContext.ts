@@ -187,6 +187,7 @@ export function computeVoiceQuoteParagraphHash(
     .filter((segment) => segment.length >= 2);
 
   if (attributionSegments.length > 0) {
+    const matchedTags: string[] = [];
     for (const i of matchingIndices) {
       let allMatched = true;
       let includePrev = false;
@@ -225,12 +226,19 @@ export function computeVoiceQuoteParagraphHash(
       }
       if (allMatched) {
         if (isStandaloneDialogueParagraph(paragraphs[i]) && !includePrev && !includeNext) {
-          return buildVersionTagForAnchor(paragraphs, i, i > 0, i + 1 < paragraphs.length);
+          matchedTags.push(buildVersionTagForAnchor(paragraphs, i, i > 0, i + 1 < paragraphs.length));
+        } else {
+          matchedTags.push(buildVersionTagForAnchor(paragraphs, i, includePrev, includeNext));
         }
-        return buildVersionTagForAnchor(paragraphs, i, includePrev, includeNext);
       }
     }
-    // Fail closed if AI supplied an attributionExcerpt that cannot be verified adjacent to the quote in chapter prose.
+    // Fail closed if attributionExcerpt matches zero or multiple ambiguous paragraphs in chapter prose.
+    return matchedTags.length === 1 ? matchedTags[0] : null;
+  }
+
+  // Fail closed when the same quote appears multiple times in the chapter without an attributionExcerpt
+  // to uniquely identify the speaker's paragraph.
+  if (matchingIndices.length > 1) {
     return null;
   }
 
@@ -247,6 +255,55 @@ export function cleanSpokenQuote(value: string | null | undefined): string {
 
 export function stripAttributedVoiceQuoteVersionTag(entry: string): string {
   return compact(entry).replace(VOICE_QUOTE_VERSION_TAG_PATTERN, "").trim();
+}
+
+export function filterVerifiedMindEvidence(
+  evidenceList: readonly string[],
+  options?: {
+    sourceChapterContent?: string | null;
+    sourceChapterHumanEditedAt?: Date | string | null;
+    snapshotUpdatedAt?: Date | string | null;
+  },
+): string[] {
+  const editedAtMs = options?.sourceChapterHumanEditedAt
+    ? new Date(options.sourceChapterHumanEditedAt).getTime()
+    : Number.NaN;
+  const snapshotUpdatedAtMs = options?.snapshotUpdatedAt
+    ? new Date(options.snapshotUpdatedAt).getTime()
+    : Number.NaN;
+  const rejectUnversioned = Number.isFinite(editedAtMs)
+    && (!Number.isFinite(snapshotUpdatedAtMs) || editedAtMs > snapshotUpdatedAtMs);
+  const hasChapterContent = options?.sourceChapterContent !== undefined;
+  const filtered: string[] = [];
+
+  for (const rawEntry of evidenceList) {
+    const text = compact(rawEntry);
+    if (!text) continue;
+    const match = ATTRIBUTED_VOICE_QUOTE_PATTERN.exec(text);
+    if (!match) {
+      filtered.push(text);
+      continue;
+    }
+    const cleaned = cleanSpokenQuote(match[1]);
+    const versionHash = match[2] ?? null;
+    if (cleaned.length < 4 || cleaned.length > 140) {
+      continue;
+    }
+    if (hasChapterContent) {
+      if (!isQuoteVerifiedInChapterContent(cleaned, options?.sourceChapterContent)) {
+        continue;
+      }
+      if (versionHash) {
+        if (!verifyVoiceQuoteVersionTag(cleaned, versionHash, options?.sourceChapterContent)) {
+          continue;
+        }
+      } else if (rejectUnversioned) {
+        continue;
+      }
+    }
+    filtered.push(stripAttributedVoiceQuoteVersionTag(text));
+  }
+  return filtered;
 }
 
 export function isQuoteVerifiedInChapterContent(

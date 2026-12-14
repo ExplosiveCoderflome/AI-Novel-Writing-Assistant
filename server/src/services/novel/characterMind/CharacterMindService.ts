@@ -9,8 +9,8 @@ import {
 } from "../../../prompting/prompts/novel/characterMind.prompts";
 import type { CharacterMindDelta, CharacterMindSnapshotItem } from "../../../prompting/prompts/novel/characterMind.promptSchemas";
 import {
+  filterVerifiedMindEvidence,
   mergeVerifiedVoiceEvidence,
-  stripAttributedVoiceQuoteVersionTag,
 } from "../characterDialogue/voiceContext";
 import type {Prisma} from "@prisma/client";
 
@@ -66,7 +66,7 @@ function serialize(row: {
   novelId: string;
   characterId: string;
   sourceChapterId: string | null;
-  sourceChapter?: { order: number; title: string } | null;
+  sourceChapter?: { order: number; title: string; content?: string | null; humanEditedAt?: Date | null } | null;
   sourceType: string;
   currentInterpretation: string;
   privateIntent: string | null;
@@ -98,7 +98,16 @@ function serialize(row: {
     decisionTrigger: row.decisionTrigger,
     beliefs: parseStringArray(row.beliefsJson),
     misbeliefs: parseStringArray(row.misbeliefsJson),
-    evidence: parseStringArray(row.evidenceJson).map(stripAttributedVoiceQuoteVersionTag),
+    evidence: filterVerifiedMindEvidence(
+      parseStringArray(row.evidenceJson),
+      row.sourceChapter && row.sourceChapter.content !== undefined
+        ? {
+            sourceChapterContent: row.sourceChapter.content,
+            sourceChapterHumanEditedAt: row.sourceChapter.humanEditedAt,
+            snapshotUpdatedAt: row.updatedAt,
+          }
+        : undefined,
+    ),
     confidence: row.confidence,
     isCurrent: row.isCurrent,
     createdAt: row.createdAt.toISOString(),
@@ -116,7 +125,7 @@ export class CharacterMindService {
     const row = await prisma.characterMindSnapshot.findFirst({
       where: { novelId, characterId, isCurrent: true },
       orderBy: { updatedAt: "desc" },
-      include: { sourceChapter: { select: { order: true, title: true } } },
+      include: { sourceChapter: { select: { order: true, title: true, content: true, humanEditedAt: true } } },
     });
     return row ? serialize(row) : null;
   }

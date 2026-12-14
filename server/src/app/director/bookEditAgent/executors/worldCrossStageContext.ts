@@ -92,8 +92,11 @@ export function formatBookRoadmapForBookEdit(
     const compactDecisionBudget = stageCount >= 5 ? 40 : 56;
     const compactCostBudget = stageCount >= 5 ? 36 : 52;
     const compactExitBudget = stageCount >= 5 ? 42 : 60;
+    const clampedPhaseIndex = currentPhaseIndex !== null && currentPhaseIndex !== undefined
+      ? Math.max(0, Math.min(stageCount - 1, currentPhaseIndex))
+      : null;
     const stageLines = roadmap.stages.map((stage, index) => {
-      const isFocused = (currentPhaseIndex !== null && currentPhaseIndex !== undefined && index === currentPhaseIndex)
+      const isFocused = (clampedPhaseIndex !== null && index === clampedPhaseIndex)
         || stageCount <= 2;
       const name = clipText(stage.name, 28);
       const changeFocus = clipText(stage.changeFocus, isFocused ? 76 : compactFocusBudget);
