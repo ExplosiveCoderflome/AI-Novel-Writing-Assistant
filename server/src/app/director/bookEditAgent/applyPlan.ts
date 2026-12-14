@@ -701,6 +701,10 @@ async function applyWorldMutations(
         syncDirection: "none",
       },
     });
+    await tx.novel.update({
+      where: { id: novelId },
+      data: { storyWorldSliceJson: null },
+    });
   }
 }
 

@@ -4,6 +4,10 @@ import type {
   StoryWorldSliceLocation,
   StoryWorldSliceRule,
 } from "@ai-novel/shared/types/storyWorldSlice";
+import {
+  formatSliceScopeLabel,
+  resolveEffectiveSliceScope,
+} from "./storyWorldSlicePersistence";
 
 export interface LegacyWorldContextSource {
   name: string;
@@ -49,19 +53,14 @@ function formatLocation(location: StoryWorldSliceLocation): string {
   ].filter(Boolean).join(" | ");
 }
 
-function resolveScopeBoundaryLabel(slice: StoryWorldSlice): string {
-  switch (slice.metadata.sliceScope) {
-    case "opening":
-      return "当前开篇阶段范围（非全书上限）";
-    case "stage":
-    case "volume":
-      return "当前阶段范围（非全书上限）";
-    default:
-      return "本书边界";
-  }
-}
-
-export function formatStoryWorldSlicePromptBlock(slice: StoryWorldSlice): string {
+export function formatStoryWorldSlicePromptBlock(
+  slice: StoryWorldSlice,
+  options?: { generationPolicyJson?: string | null },
+): string {
+  const scopeBoundaryLabel = formatSliceScopeLabel(
+    resolveEffectiveSliceScope(slice, options?.generationPolicyJson),
+    "boundary",
+  );
   return [
     "这本书会用到的世界设定：",
     slice.coreWorldFrame ? `核心舞台：${slice.coreWorldFrame}` : "",
@@ -92,7 +91,7 @@ export function formatStoryWorldSlicePromptBlock(slice: StoryWorldSlice): string
     slice.forbiddenCombinations.length > 0
       ? `不要越界的搭配：\n${slice.forbiddenCombinations.map((item) => `- ${item}`).join("\n")}`
       : "",
-    slice.storyScopeBoundary ? `${resolveScopeBoundaryLabel(slice)}：${slice.storyScopeBoundary}` : "",
+    slice.storyScopeBoundary ? `${scopeBoundaryLabel}：${slice.storyScopeBoundary}` : "",
   ].filter(Boolean).join("\n\n");
 }
 

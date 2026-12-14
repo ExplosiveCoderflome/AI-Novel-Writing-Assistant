@@ -11,6 +11,7 @@ import type {
 } from "@ai-novel/shared/types/world";
 import type { PromptAsset } from "../../core/promptTypes";
 import { buildBookFramingSummary } from "../../../services/novel/bookFraming";
+import { formatSliceScopeLabel } from "../../../services/novel/storyWorldSlice/storyWorldSlicePersistence";
 import { storyWorldSliceRawPayloadSchema } from "./storyWorldSlice.promptSchemas";
 
 export interface StoryWorldSlicePromptInput {
@@ -87,12 +88,7 @@ function formatLocations(structure: WorldStructuredData): string {
 function buildStoryWorldSlicePrompt(input: StoryWorldSlicePromptInput): { system: string; user: string } {
   const { novel, structure, bindingSupport, storyInput, overrides, builderMode, sliceScope } = input;
   const bookFramingSummary = buildBookFramingSummary(novel);
-  const effectiveScope = sliceScope ?? "book";
-  const scopeLabel = effectiveScope === "opening"
-    ? "开篇阶段切片（仅约束开篇聚焦，不是全书上限）"
-    : effectiveScope === "stage" || effectiveScope === "volume"
-      ? "当前阶段/分卷切片（仅约束当前阶段聚焦，不是全书上限）"
-      : "本书世界切片";
+  const scopeLabel = formatSliceScopeLabel(sliceScope, "prompt");
   return {
     system: [
       "你是小说世界接入规划器。",

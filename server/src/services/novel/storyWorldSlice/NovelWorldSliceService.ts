@@ -17,6 +17,7 @@ import {
 import {
   buildCanonicalStoryInputDigest,
   buildStoryWorldSliceView,
+  inferSliceScopeFromGenerationPolicy,
   normalizeStoryWorldSlice,
   parseStoryWorldSlice,
   parseStoryWorldSliceOverrides,
@@ -67,18 +68,27 @@ interface NovelWorldSliceRow {
 }
 
 function inferDefaultSliceScope(activeWorld: ActiveWorldSource): StoryWorldSliceScope {
-  const raw = activeWorld.generationPolicyJson?.trim();
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw) as { generationScope?: unknown };
-      if (parsed.generationScope === "opening_slice") {
-        return "opening";
-      }
-    } catch {
-      // Ignore invalid policy JSON and default to book scope.
-    }
+  return inferSliceScopeFromGenerationPolicy(activeWorld.generationPolicyJson);
+}
+
+function hydrateLegacySliceScope(
+  slice: StoryWorldSlice | null,
+  generationPolicyJson: string | null | undefined,
+): StoryWorldSlice | null {
+  if (!slice || slice.metadata.sliceScope) {
+    return slice;
   }
-  return "book";
+  const inferredScope = inferSliceScopeFromGenerationPolicy(generationPolicyJson);
+  if (inferredScope === "book") {
+    return slice;
+  }
+  return {
+    ...slice,
+    metadata: {
+      ...slice.metadata,
+      sliceScope: inferredScope,
+    },
+  };
 }
 
 function buildStoryInputDigest(storyInput: string): string {
@@ -299,7 +309,10 @@ export class NovelWorldSliceService {
     ));
     const { storyInput, source } = this.resolveStoryInput(novel);
     const digest = buildStoryInputDigest(storyInput);
-    const slice = parseStoryWorldSlice(activeWorld?.storySliceJson ?? novel.storyWorldSliceJson);
+    const slice = hydrateLegacySliceScope(
+      parseStoryWorldSlice(activeWorld?.storySliceJson ?? novel.storyWorldSliceJson),
+      activeWorld?.generationPolicyJson,
+    );
     const parsedPayload = activeWorld
       ? parseWorldStructurePayload(activeWorld.structureJson, activeWorld.bindingSupportJson)
       : null;
@@ -342,7 +355,10 @@ export class NovelWorldSliceService {
     ));
     const { storyInput } = this.resolveStoryInput(novel, options.storyInput);
     const digest = buildStoryInputDigest(storyInput);
-    const currentSlice = parseStoryWorldSlice(activeWorld.storySliceJson ?? novel.storyWorldSliceJson);
+    const currentSlice = hydrateLegacySliceScope(
+      parseStoryWorldSlice(activeWorld.storySliceJson ?? novel.storyWorldSliceJson),
+      activeWorld.generationPolicyJson,
+    );
     const stale = this.isSliceStale({
       slice: currentSlice,
       worldId: activeWorld.id,

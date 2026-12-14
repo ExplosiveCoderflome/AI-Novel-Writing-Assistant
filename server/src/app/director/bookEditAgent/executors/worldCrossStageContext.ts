@@ -4,6 +4,7 @@ import {
   extractBookRoadmapFromConstraintEngineJson,
   formatBookRoadmapSummary,
 } from "../../../../services/novel/storyMacro/storyMacroPlanSchema";
+import { inferSliceScopeFromGenerationPolicy } from "../../../../services/novel/storyWorldSlice/storyWorldSlicePersistence";
 
 type BookEditWorldOp = Extract<BookEditOperation, { targetType: "world" }>;
 
@@ -28,6 +29,7 @@ export function shouldInvalidateWorldSliceOnEdit(worldOps: BookEditWorldOp[]): b
 
 export function extractBookEditCrossStageContext(input: {
   storySliceJson?: string | null;
+  generationPolicyJson?: string | null;
   storyMacroPlan?: {
     decompositionJson?: string | null;
     constraintEngineJson?: string | null;
@@ -43,6 +45,11 @@ export function extractBookEditCrossStageContext(input: {
       };
       if (typeof parsed.metadata?.sliceScope === "string" && parsed.metadata.sliceScope.trim()) {
         worldSliceScope = parsed.metadata.sliceScope.trim();
+      } else {
+        const inferredScope = inferSliceScopeFromGenerationPolicy(input.generationPolicyJson);
+        if (inferredScope !== "book") {
+          worldSliceScope = inferredScope;
+        }
       }
       if (typeof parsed.storyScopeBoundary === "string" && parsed.storyScopeBoundary.trim()) {
         worldSliceBoundary = parsed.storyScopeBoundary.trim();
