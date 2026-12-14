@@ -359,6 +359,7 @@ export const volumeGenerateSchema = llmGenerateSchema.extend({
   draftVolumes: z.array(z.unknown()).optional(),
   draftWorkspace: volumeDocumentSchema.optional(),
   slimResponse: z.boolean().optional(),
+  polishChapterTitles: z.boolean().optional(),
 }).superRefine((value, ctx) => {
   if ((value.scope === "volume" || value.scope === "beat_sheet" || value.scope === "chapter_list" || value.scope === "rebalance") && !value.targetVolumeId) {
     ctx.addIssue({

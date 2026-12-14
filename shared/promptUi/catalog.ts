@@ -3,6 +3,7 @@ export type DisplayPair = readonly [zh: string, en: string];
 export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.volume.summary_emphasis":["标出卷纲冲突与转折","Highlight volume conflicts and turning points"],
   "novel.volume.chapter_title_repair":["调整同卷中过于相似的章名","Revise similar chapter titles within a volume"],
+  "novel.volume.chapter_title_polish":["润色章节标题","Polish chapter titles"],
   "novel.director.cast_dialogue":["导演角色阵容讨论","Discuss the director's character cast"],
   "novel.director.character_profile_dialogue":["角色资料编辑","Edit character profiles"],
   "novel.director.character_profile_impact":["角色资料改动影响分析","Assess character profile changes"],

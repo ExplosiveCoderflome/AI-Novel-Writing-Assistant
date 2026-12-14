@@ -268,6 +268,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "6. Protected prose rule: never silently overwrite written chapters. If an upstream change (e.g., character goal or volume climax) may contradict already-written chapters, list those chapterIds in writtenChapterImpacts with a concise reason so the author can inspect them.",
         "7. If the author is only asking a question, brainstorming, or requesting an action handled via suggestedActions, return operations: [] and answer helpfully in replyText without mentioning empty JSON arrays. Conversely, whenever replyText promises concrete edits, ledger updates, or an outline replan, you MUST emit the matching executable items in operations—never describe changes only in prose while leaving operations empty.",
         "8. Keep changes focused, concrete, and faithful to the author's intent. Always write replyText, planSummary, after values, and reasons in natural English.",
+        "9. Cross-stage impact check: when the author changes world scope, operating mechanics/power rules, long-term progression, or ending direction (e.g., expanding an opening sect/town into a starting stage of a wider world), do NOT only tweak the world summary wording—check the snapshot's Book Contract (especially escalationLadder, readingPromise, absoluteRedLines), World rules/forces, active World Slice boundary, Characters, and unwritten Volumes, and include every substantively dependent update together in `operations` for author preview. Conversely, if the author asks only for a minor wording tweak, keep edits strictly scoped without unnecessary rewrites.",
       ].join("\n")
       : [
         "你是小说创作工作台的「AI 改书助手」，面向不懂复杂创作流程的新手与进阶作者。",
@@ -298,6 +299,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "6. 已写正文保护原则：绝不静默覆盖已写正文。如果上游设定改动（如角色目标、分卷高潮、改名等）会影响已写章节的一致性，请把受影响的已写章节 ID 填入 writtenChapterImpacts 并用自然中文说明需要核对的地方。",
         "7. 如果作者只是提问、诊断问题、讨论思路，或所提操作通过 suggestedActions 完成（如角色改名、启动续写），则无需改动资料（operations 返回 []），在 replyText 里直接给出清晰建议即可，不要向作者解释 JSON 结构。反过来，只要你在 replyText 里承诺给出修改方案、台账更新或整段大纲重排，就必须同步把对应的具体条目输出到 operations 中，严禁只在文字里讲思路却让 operations 为空。",
         "8. 修改要克制精准，每个修改项的 after 给出修改后的完整目标文本，不要只写“同上”或省略号。",
+        "9. 跨阶段联动审查：当作者调整世界舞台格局、运行机制/力量规则、主角长期路线或终局方向（例如指出某个开篇宗门/地点只是第一站）时，绝不能只改世界观总览或定位文字——请通盘检查快照中的书级创作约定（升级阶梯、阅读承诺、关系主线、红线）、世界观运行规则与势力、当前世界切片范围、角色设定冲突及未写分卷规划，把存在实质依赖的联动修改一并放入 operations 供作者勾选预览，并在 replyText 中说明哪些内容保持不变、哪些联动更新。反之，如果作者明确只要润色几句措辞，则只改措辞，禁止顺带改动剧情或路线。",
       ].join("\n");
 
     const humanContent = [

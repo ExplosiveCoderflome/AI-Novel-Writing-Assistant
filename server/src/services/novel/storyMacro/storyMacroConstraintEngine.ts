@@ -1,4 +1,6 @@
 import type {
+  BookMechanicsDecision,
+  BookRoadmap,
   StoryConstraintEngine,
   StoryDecomposition,
   StoryExpansion,
@@ -9,6 +11,8 @@ import type {
   StoryMacroTurningPoint,
 } from "@ai-novel/shared/types/storyMacro";
 import {
+  normalizeBookMechanics,
+  normalizeBookRoadmap,
   normalizeConflictLayers,
   normalizeConstraints,
   normalizeDecomposition,
@@ -20,6 +24,8 @@ export interface StoryMacroEditablePlan {
   expansion: StoryExpansion;
   decomposition: StoryDecomposition;
   constraints: string[];
+  mechanics?: BookMechanicsDecision | null;
+  roadmap?: BookRoadmap | null;
 }
 
 function mergeUnique(items: string[], maxItems: number): string[] {
@@ -63,6 +69,12 @@ const DEFAULT_PHASE_NAMES = [
 ] as const;
 
 function buildPhaseModel(plan: StoryMacroEditablePlan): StoryMacroPhase[] {
+  if (plan.roadmap?.stages && plan.roadmap.stages.length > 0) {
+    return plan.roadmap.stages.map((stage) => ({
+      name: stage.name,
+      goal: `舞台：${stage.stageScope}｜核心变化：${stage.changeFocus}｜触发与抉择：${stage.triggerAndDecision}｜代价与后果：${stage.costAndConsequence}｜完成依据：${stage.exitEvidence}`,
+    }));
+  }
   const { expansion, decomposition } = plan;
   return [
     {
@@ -133,6 +145,8 @@ export function buildConstraintEngine(plan: StoryMacroEditablePlan): StoryConstr
       ], 4),
       must_not_have: mustNotHave,
     },
+    ...(plan.mechanics ? { mechanics: normalizeBookMechanics(plan.mechanics) } : {}),
+    ...(plan.roadmap ? { roadmap: normalizeBookRoadmap(plan.roadmap) } : {}),
   };
 }
 
@@ -172,6 +186,8 @@ export function setEditablePlanFieldValue(
     expansion: normalizeExpansion(plan.expansion),
     decomposition: normalizeDecomposition(plan.decomposition),
     constraints: normalizeConstraints(plan.constraints),
+    mechanics: plan.mechanics ?? null,
+    roadmap: plan.roadmap ?? null,
   };
   switch (field) {
     case "expanded_premise":
@@ -228,10 +244,12 @@ export function mergeLockedFields(
   if (!previousPlan) {
     return nextPlan;
   }
-  let merged = {
+  let merged: StoryMacroEditablePlan = {
     expansion: normalizeExpansion(nextPlan.expansion),
     decomposition: normalizeDecomposition(nextPlan.decomposition),
     constraints: normalizeConstraints(nextPlan.constraints),
+    mechanics: nextPlan.mechanics ?? previousPlan.mechanics ?? null,
+    roadmap: nextPlan.roadmap ?? previousPlan.roadmap ?? null,
   };
   for (const field of STORY_MACRO_FIELDS) {
     if (!locks[field]) {

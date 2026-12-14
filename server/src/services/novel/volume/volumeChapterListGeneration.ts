@@ -33,6 +33,7 @@ import {
 } from "./volumeGenerationHelpers";
 import { assessChapterTitleDiversity } from "./chapterTitleDiversity";
 import { repairSavedChapterTitles } from "./chapterList/repairSavedChapterTitles";
+import { polishVolumeChapterTitles } from "./chapterList/polishChapterTitles";
 import type {
   VolumeGenerateOptions,
   VolumeGenerationNovel,
@@ -678,6 +679,26 @@ export async function generateBeatChunkedChapterList(params: {
         markAsPartial: false,
       },
     );
+    if (options.polishChapterTitles) {
+      const mergedForPolish = rawMergedDocument.volumes.find((volume) => volume.id === targetVolume.id);
+      const generatedBeatKeys = new Set(generatedBlocks.map((block) => block.beatKey));
+      const generatedOrders = (mergedForPolish?.chapters ?? [])
+        .filter((chapter) => chapter.beatKey && generatedBeatKeys.has(chapter.beatKey))
+        .map((chapter) => chapter.chapterOrder);
+      if (mergedForPolish && generatedOrders.length > 0) {
+        const polished = await polishVolumeChapterTitles(rawMergedDocument, mergedForPolish, {
+          ...options,
+          writingLanguage,
+          targetChapterOrders: generatedOrders,
+          nonBlocking: options.entrypoint === "director_next" || options.entrypoint === "jit_route_window",
+          novelMeta: {
+            title: novel.title,
+            genreName: novel.genre?.name ?? null,
+          },
+        });
+        rawMergedDocument = polished.document;
+      }
+    }
   } else if (options.entrypoint === "director_next" && fullVolumeResumeState?.isAlreadyComplete) {
     rawMergedDocument = await repairSavedChapterTitles(chapterListDocument, targetVolume, {
       ...options,

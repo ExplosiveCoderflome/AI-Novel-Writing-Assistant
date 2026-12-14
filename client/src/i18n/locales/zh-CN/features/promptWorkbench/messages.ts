@@ -285,6 +285,7 @@ export default {
   "flowTitlesMainActionsAndCharacterAppearancesForEach": "各章的标题、主要行动与出场安排。同卷章名过于相似时，可重新拟名。",
   "flowCreateTheChapterList": "拆分章节列表",
   "flowReviseSimilarChapterTitles": "调整相似章名",
+  "flowPolishChapterTitles": "润色章节标题",
   "flowDiscussAVolumeOutline": "讨论一卷的卷纲",
   "flowVolumeChangesToAcceptIndividually": "可逐项采纳的卷纲修改",
   "flowTheCurrentVolumeDraftSurroundingVolumesAndThe": "当前卷的编辑稿、前后卷安排和作者的问题。",

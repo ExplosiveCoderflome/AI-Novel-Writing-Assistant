@@ -659,6 +659,7 @@ export interface DirectorProjectContextInput {
   defaultChapterLength?: number;
   estimatedChapterCount?: number;
   userPreferredVolumeCount?: number;
+  polishChapterTitles?: boolean;
   projectStatus?: ProjectProgressStatus;
   storylineStatus?: ProjectProgressStatus;
   outlineStatus?: ProjectProgressStatus;

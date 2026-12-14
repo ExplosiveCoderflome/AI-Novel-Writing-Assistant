@@ -246,6 +246,7 @@ export class NovelWorldSyncService {
       throw new Error("本书世界还没有关联世界库样本。");
     }
     if (input.direction === "none") {
+      const now = new Date();
       await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`
           UPDATE "NovelWorld"
@@ -253,7 +254,7 @@ export class NovelWorldSyncService {
             "syncEnabled" = ${false},
             "syncDirection" = ${"none"},
             "syncPendingChangesJson" = NULL,
-            "updatedAt" = CURRENT_TIMESTAMP
+            "updatedAt" = ${now}
           WHERE "id" = ${novelWorld.id}
         `;
         await tx.$executeRaw`
@@ -274,7 +275,7 @@ export class NovelWorldSyncService {
             ${JSON.stringify([])},
             ${"关闭同步：本书世界保留为独立副本。"},
             ${"user"},
-            CURRENT_TIMESTAMP
+            ${now}
           )
         `;
       });
@@ -344,6 +345,7 @@ export class NovelWorldSyncService {
       nextBindingSupport,
     );
 
+    const syncedAt = new Date();
     await prisma.$transaction(async (tx) => {
       if (input.direction === "push") {
         const updatedWorld = await tx.world.update({
@@ -359,8 +361,8 @@ export class NovelWorldSyncService {
             "syncEnabled" = ${true},
             "syncDirection" = CASE WHEN "syncDirection" = 'none' THEN ${"bidirectional"} ELSE "syncDirection" END,
             "syncBaseVersion" = ${updatedWorld.version},
-            "lastSyncedAt" = CURRENT_TIMESTAMP,
-            "updatedAt" = CURRENT_TIMESTAMP
+            "lastSyncedAt" = ${syncedAt},
+            "updatedAt" = ${syncedAt}
           WHERE "id" = ${novelWorld.id}
         `;
       } else {
@@ -378,8 +380,8 @@ export class NovelWorldSyncService {
             "syncEnabled" = ${true},
             "syncDirection" = CASE WHEN "syncDirection" = 'none' THEN ${"bidirectional"} ELSE "syncDirection" END,
             "syncBaseVersion" = ${sourceWorld.version},
-            "lastSyncedAt" = CURRENT_TIMESTAMP,
-            "updatedAt" = CURRENT_TIMESTAMP
+            "lastSyncedAt" = ${syncedAt},
+            "updatedAt" = ${syncedAt}
           WHERE "id" = ${novelWorld.id}
         `;
       }
@@ -401,7 +403,7 @@ export class NovelWorldSyncService {
           ${JSON.stringify(selectedSections)},
           ${`${input.direction === "push" ? "推送" : "拉取"}：${selectedSections.map((section) => SYNC_SECTION_LABELS[section]).join("、")}`},
           ${"user"},
-          CURRENT_TIMESTAMP
+          ${syncedAt}
         )
       `;
     });

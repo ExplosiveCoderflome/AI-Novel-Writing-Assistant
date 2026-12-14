@@ -7,6 +7,30 @@ export interface NovelWorldHandbookSource {
   structuredDataJson: string | null;
 }
 
+const SQLITE_UTC_DATETIME_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
+
+export function parseWorldTimestamp(value: Date | string | null | undefined): Date | null {
+  if (!value) {
+    return null;
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const normalized = SQLITE_UTC_DATETIME_RE.test(trimmed)
+    ? `${trimmed.replace(" ", "T")}Z`
+    : trimmed;
+  const parsed = new Date(normalized);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function formatWorldTimestampIso(value: Date | string | null | undefined): string | null {
+  return parseWorldTimestamp(value)?.toISOString() ?? null;
+}
+
 export function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw?.trim()) {
     return fallback;

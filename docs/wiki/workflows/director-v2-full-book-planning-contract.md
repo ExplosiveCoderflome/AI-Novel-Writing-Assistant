@@ -1,0 +1,47 @@
+# V2 导演台全书规划契约、三层世界边界与统一运行机制
+
+## 背景
+
+在 V2 长篇自动创作链路（`bookOpeningAgent` → `story_macro` → `book_contract` → `world_setup` → `character_setup` → `volume_strategy` → `book_edit_agent`）中，曾出现五类级联故障：
+
+1. **首轮 AI 推测被硬化为全书定案**：作者在开书向导只聊 1 轮就启动规划时，模型自动补全的篇幅、开篇地点与终局方向被无差别当成作者硬要求传给下游。
+2. **开篇世界切片被扩写成全书禁令**：世界准备默认 `openingOnly: true`，只生成前 3–5 章的局部势力与地点；而旧版 `NovelWorldInstanceService` 与 `NovelWorldSliceService` 存在 `worldId`（`World.id` vs `NovelWorld.id`）、`updatedAt`（SQLite `CURRENT_TIMESTAMP` 本地时区解析 vs ISO UTC）和 `storyInputDigest` 三重失配，导致生成后立即触发重算，模型用 3–5 章局部世界回答“本书边界”，把开篇起点写成了“全书禁止离开”的全局禁令。
+3. **跨环节运行机制分裂**：开书与宏观规划缺少统一的运行机制决策（`mechanics`），世界生成自行声明“不设战力等级”，而角色生成因上下文预算为 `0` 丢弃全部 `preferredGroups`（包含 `world_stage`、`book_contract`、`macro_constraints`），全员写出炼气/筑基境界，导致世界观与角色卡自相矛盾。
+4. **局部满足感透支全书**：缺少跨阶段变化维度与阶段路线（`roadmap`），第一阶段目标与全书终局简单重复。
+5. **AI 改书无法跨阶段联动且过期切片残留**：改书快照缺少全书路线、统一机制与切片范围，改书后只改世界总览文本，既不提示书级约定与角色联动，也不清理旧的 `storyScopeBoundary` 缓存。
+
+## 决策
+
+围绕“**变化有依据、推进有差异、结局有兑现，且全书规则单一真相源**”建立 V2 全书规划契约，同时严格坚持 **AI-First（禁止按题材关键词硬编码扩图或升级模板）** 与 **零破坏性表结构迁移（兼容所有旧书）**：
+
+1. **区分作者明确指定与 AI 暂定假设**：在 `BookOpeningBrief` 扩展 `mechanicsSummary` 与 `aiAssumptions`；当 `readyToLaunch === false` 提前开书时，`launch.ts` 显式标注 AI 暂定项为可调整默认项，禁止下游将其硬化为封闭舞台禁令或不可突破的红线。
+2. **全书统一运行机制与阶段发展路线（Single Source of Truth）**：在 `StoryConstraintEngine` 内以版本兼容方式沉淀 `mechanics`（`mode: none | soft | ranked | custom`、`domain`、`ruleSummary`、`appliesTo`）与 `roadmap`（`stageScopeMode: expanding | fixed_stage | episodic | flexible`、`bookBounds`、`openingScope`、`futurePossibilities`、`changeAxes`、`stages`），由 `StoryMacroPlan` 产出并统一透传至 `BookContract`、`world_setup`、`CharacterPreparation` 与全部 `volume` 规划提示词。
+3. **三层世界边界与切片缓存一致性**：
+   - `novel.world.generate_from_theme` 保持快速开书（开篇只生成精简势力/地点/规则），但要求 `profile.summary` / `profile.identity` 保留全书长期骨架（除非作者明确锁定固定单舞台，如同一间旅馆/密室）。
+   - `StoryWorldSlice.metadata` 显式携带 `sliceScope`（`opening | stage | volume | book`）与 `sourceWorldId`；`NovelWorldInstanceService` 与 `NovelWorldSliceService` 统一使用 `novelWorldId`、UTC ISO 时间戳（含 `parseWorldTimestamp` 兼容历史 SQLite `CURRENT_TIMESTAMP`）及 `buildCanonicalStoryInputDigest`。
+   - 开篇/阶段切片在提示词和格式化输出中明确标注为“当前阶段范围（非全书上限）”，禁止因暂未出场推断全书不存在。
+4. **角色生成分层上下文预算与必需硬约束块**：所有使用上下文块的角色生成与修复提示词恢复正预算（6,000–8,000 tokens），并在 `characterPreparation.contextBlocks.ts` 中新增精简必选块 `essential_constraints`，保证运行机制、当前生效世界硬规则、世界舞台要点、书级红线与禁止复用人名即使在紧预算下也不会被静默丢弃。
+5. **AI 改书跨阶段快照与原子切片失效**：`BookEditSnapshot` 透传全书路线、统一运行机制与当前世界切片范围；当改书修改 `world` 的 `summary`、`identity`、`coreConflict` 或 `rulesSummary` 时，在同一事务内原子清空 `NovelWorld.storySliceJson`、`storySliceDigest` 与 `Novel.storyWorldSliceJson`，避免旧的开篇限制在改书后继续生效。
+
+## 当前规则
+
+- **禁止按题材关键词写死叙事形态**：开放递进（`expanding`）、固定单舞台（`fixed_stage`，如全程一间旅馆的悬疑）、日常单元（`episodic`）与弹性舞台（`flexible`）均由 AI 结合故事语义自主判定，测试必须同时覆盖开放舞台与固定单舞台反例。
+- **所有 `NovelWorld` 写入必须使用 UTC `Date`/ISO 时间**：禁止在 raw SQL 中再写入 SQLite 无时区 `CURRENT_TIMESTAMP`；历史旧档读取统一经 `parseWorldTimestamp` 转为 UTC，保存冲突校验在 `applyPlan.ts` 通过内容快照条件更新兼容旧档且保持真实并发 409 拦截。
+- **角色生成提示词不得将 `maxTokensBudget` 设为 `0`**：凡声明了 `preferredGroups` 或调用 `renderSelectedContextBlocks` 的提示词资产，必须配置正数预算并将关键规则沉淀到 `essential_constraints`。
+- **向后兼容旧书**：未包含 `mechanics`、`roadmap` 或 `sliceScope` 的历史小说保持只读兼容，打开页面不触发批量重算或自动改写。
+
+## 常见故障模式
+
+- **角色境界/能力与世界规则打架**：首先检查 `llm.jsonl` 中 `novel.character.castAuto` 的 `droppedContextBlockIds` 和 `essential_constraints` 内容，再核对 `StoryMacroPlan.constraintEngineJson` 中的 `mechanics` 是否已正确传入。
+- **世界刚生成就重复调用 `storyWorldSlice.generate`**：检查 `NovelWorld.id` vs `slice.worldId`、`NovelWorld.updatedAt`（是否存在无 `Z` 本地时区漂移）以及 `storyInputDigest` 是否均通过 `buildCanonicalStoryInputDigest` 计算。
+- **AI 改书保存世界观报 409**：区分真实并发修改与旧档时间格式差异；确认 `applyPlan.ts` 是否命中字段快照条件更新且同事务内无外部并发改写。
+
+## 相关模块
+
+- `shared/types/storyMacro.ts`、`shared/types/storyWorldSlice.ts`、`shared/types/director/bookOpeningAgent.ts`
+- `server/src/app/director/bookOpeningAgent/`（`brief.ts`、`launch.ts`）
+- `server/src/services/novel/storyMacro/`（`storyMacroPlanSchema.ts`、`storyMacroConstraintEngine.ts`、`storyMacroPlanPersistence.ts`、`StoryMacroPlanService.ts`）
+- `server/src/services/novel/worldContext/`（`NovelWorldInstanceService.ts`、`WorldContextGateway.ts`、`novelWorldProjection.ts`）
+- `server/src/services/novel/storyWorldSlice/`（`NovelWorldSliceService.ts`、`storyWorldSlicePersistence.ts`、`storyWorldSliceFormatting.ts`）
+- `server/src/prompting/prompts/novel/characterPreparation.prompts.ts`、`characterPreparation.autoFallback.prompts.ts`、`characterPreparation.contextBlocks.ts`
+- `server/src/app/director/bookEditAgent/`（`snapshot.ts`、`applyPlan.ts`、`executors/worldCrossStageContext.ts`）

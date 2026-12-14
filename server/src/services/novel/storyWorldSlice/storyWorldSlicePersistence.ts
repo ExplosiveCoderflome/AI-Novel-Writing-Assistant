@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   StoryWorldSlice,
   StoryWorldSliceBuilderMode,
@@ -6,6 +7,7 @@ import type {
   StoryWorldSliceLocation,
   StoryWorldSliceOverrides,
   StoryWorldSliceRule,
+  StoryWorldSliceScope,
   StoryWorldSliceView,
 } from "@ai-novel/shared/types/storyWorldSlice";
 import {
@@ -18,6 +20,60 @@ import type {
 } from "@ai-novel/shared/types/world";
 
 export const STORY_WORLD_SLICE_SCHEMA_VERSION = 1;
+
+export function inferSliceScopeFromGenerationPolicy(
+  generationPolicyJson?: string | null,
+): StoryWorldSliceScope {
+  const raw = generationPolicyJson?.trim();
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as { generationScope?: unknown };
+      if (parsed.generationScope === "opening_slice") {
+        return "opening";
+      }
+    } catch {
+      // Ignore invalid policy JSON and default to book scope.
+    }
+  }
+  return "book";
+}
+
+export function resolveEffectiveSliceScope(
+  slice: Pick<StoryWorldSlice, "metadata">,
+  generationPolicyJson?: string | null,
+): StoryWorldSliceScope {
+  return slice.metadata.sliceScope ?? inferSliceScopeFromGenerationPolicy(generationPolicyJson);
+}
+
+export function formatSliceScopeLabel(
+  scope: StoryWorldSliceScope | undefined,
+  style: "boundary" | "prompt" = "boundary",
+): string {
+  if (style === "prompt") {
+    switch (scope) {
+      case "opening":
+        return "开篇阶段切片（仅约束开篇聚焦，不是全书上限）";
+      case "stage":
+      case "volume":
+        return "当前阶段/分卷切片（仅约束当前阶段聚焦，不是全书上限）";
+      default:
+        return "本书世界切片";
+    }
+  }
+  switch (scope) {
+    case "opening":
+      return "当前开篇阶段范围（非全书上限）";
+    case "stage":
+    case "volume":
+      return "当前阶段范围（非全书上限）";
+    default:
+      return "本书边界";
+  }
+}
+
+export function buildCanonicalStoryInputDigest(storyInput: string): string {
+  return createHash("sha256").update(storyInput.trim()).digest("hex");
+}
 
 function uniqueStrings(values: string[], limit: number): string[] {
   return Array.from(new Set(values.map((item) => item.trim()).filter(Boolean))).slice(0, limit);
@@ -221,10 +277,12 @@ export function normalizeStoryWorldSlice(input: {
   raw: unknown;
   storyId: string;
   worldId: string;
+  sourceWorldId?: string | null;
   sourceWorldUpdatedAt: string;
   storyInputDigest: string;
   builtFromStructuredData: boolean;
   builderMode: StoryWorldSliceBuilderMode;
+  sliceScope?: StoryWorldSliceScope;
   structure: WorldStructuredData;
   bindingSupport: WorldBindingSupport;
   overrides: StoryWorldSliceOverrides;
@@ -324,6 +382,8 @@ export function normalizeStoryWorldSlice(input: {
       storyInputDigest: input.storyInputDigest,
       builtFromStructuredData: input.builtFromStructuredData,
       builderMode: input.builderMode,
+      ...(input.sliceScope ? { sliceScope: input.sliceScope } : {}),
+      ...(input.sourceWorldId !== undefined ? { sourceWorldId: input.sourceWorldId } : {}),
     },
   };
 

@@ -64,6 +64,37 @@ export interface StoryMacroTurningPoint {
   phase: string;
 }
 
+export type BookMechanicsMode = "none" | "soft" | "ranked" | "custom";
+
+export interface BookMechanicsDecision {
+  mode: BookMechanicsMode;
+  domain: string;
+  ruleSummary: string;
+  appliesTo?: string;
+  rationale?: string;
+}
+
+export type BookStageScopeMode = "expanding" | "fixed_stage" | "episodic" | "flexible";
+
+export interface BookStagePlanItem {
+  stageId: string;
+  name: string;
+  stageScope: string;
+  changeFocus: string;
+  triggerAndDecision: string;
+  costAndConsequence: string;
+  exitEvidence: string;
+}
+
+export interface BookRoadmap {
+  stageScopeMode: BookStageScopeMode;
+  bookBounds: string;
+  openingScope: string;
+  futurePossibilities: string[];
+  changeAxes: string[];
+  stages: BookStagePlanItem[];
+}
+
 export interface StoryConstraintEngine {
   premise: string;
   conflict_axis: string;
@@ -77,6 +108,8 @@ export interface StoryConstraintEngine {
     must_have: string[];
     must_not_have: string[];
   };
+  mechanics?: BookMechanicsDecision | null;
+  roadmap?: BookRoadmap | null;
 }
 
 export interface StoryMacroState {

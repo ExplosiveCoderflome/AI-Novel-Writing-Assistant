@@ -302,6 +302,7 @@ const templateKeys:Record<string,Record<string,string>>={
   },
   "chapter-list": {
     "novel.volume.chapter_list": "flowCreateTheChapterList",
+    "novel.volume.chapter_title_polish": "flowPolishChapterTitles",
     "novel.volume.chapter_title_repair": "flowReviseSimilarChapterTitles"
   },
   "volume-discussion": {
