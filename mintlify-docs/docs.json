@@ -144,10 +144,14 @@
               "index",
               "introduction",
               "installation",
-              "onboarding",
               "quickstart",
-              "creation-flow",
-              "first-ten-chapters",
+              "onboarding",
+              "creation-flow"
+            ]
+          },
+          {
+            "group": "模型与设置",
+            "pages": [
               "model-configuration",
               "system-settings"
             ]
@@ -156,6 +160,7 @@
             "group": "实战手册",
             "pages": [
               "guides/first-novel-walkthrough",
+              "first-ten-chapters",
               "guides/recovery-by-phase"
             ]
           },
@@ -328,10 +333,14 @@
               "en/index",
               "en/introduction",
               "en/installation",
-              "en/onboarding",
               "en/quickstart",
-              "en/creation-flow",
-              "en/first-ten-chapters",
+              "en/onboarding",
+              "en/creation-flow"
+            ]
+          },
+          {
+            "group": "Models and settings",
+            "pages": [
               "en/model-configuration",
               "en/system-settings"
             ]
@@ -340,6 +349,7 @@
             "group": "Playbooks",
             "pages": [
               "en/guides/first-novel-walkthrough",
+              "en/first-ten-chapters",
               "en/guides/recovery-by-phase"
             ]
           },
