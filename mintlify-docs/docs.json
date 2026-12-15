@@ -142,6 +142,7 @@
             "group": "开始使用",
             "pages": [
               "index",
+              "whats-new",
               "introduction",
               "installation",
               "quickstart",
