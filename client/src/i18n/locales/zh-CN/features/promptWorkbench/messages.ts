@@ -199,6 +199,7 @@ export default {
   "flowAGenreACharacterOrASceneYou": "想写的题材、人物，或一个挥之不去的场景。",
   "flowTheStartingIdeaSharedByBothCandidateDirections": "作为两套候选方向共同起点的开书想法。",
   "flowExploreTwoDirections": "构思两条方向",
+  "flowAuditDirectionContrast": "复核两条方向差异",
   "flowTwoDirectionsToCompare": "两条可比较的路线",
   "flowTheStoryIdeaAndTheDetailsTheAuthor": "故事想法与作者希望保留的设定。",
   "flowTwoChoicesThatLeadTheNovelInDifferent": "两种会改变整本书走向的选择，各有自己的推进方式。",

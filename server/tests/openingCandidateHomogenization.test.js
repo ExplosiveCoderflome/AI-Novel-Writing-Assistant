@@ -7,6 +7,7 @@ const {
   buildDirectorCandidateContextBlocks,
 } = require("../dist/prompting/prompts/novel/planningContextBlocks");
 const {
+  directorCandidatePatchPrompt,
   directorCandidatePrompt,
   directorDirectionContrastAuditPrompt,
   directorDirectionPairPrompt,
@@ -193,6 +194,28 @@ test("BUG-06 budget dropOrder: dropped latest_batch stays dropped and never leak
   const rendered = renderHumanText(directorDirectionPairPrompt, promptInput, blocks, 400);
   assert.equal(rendered.includes("旧书名甲"), false, "Dropped latest_batch must not leak back");
   assert.equal(rendered.includes("主角必须隐瞒领地复苏"), true, "Required idea_seed must remain");
+
+  // Sibling path: directorCandidatePatchPrompt must also render context once and never leak dropped latest_batch
+  const patchInput = {
+    ...promptInput,
+    context: { description: promptInput.idea, targetAudience: "西幻读者" },
+    presets: ["stronger_conflict"],
+    candidate: {
+      ...latestBatch.candidates[0],
+      workingTitle: "当前选中方案书名",
+    },
+  };
+  const patchBlocks = buildDirectorCandidateContextBlocks({ ...patchInput, latestBatch });
+  const patchRenderedFull = renderHumanText(directorCandidatePatchPrompt, patchInput, patchBlocks);
+  assert.equal(countOccurrences(patchRenderedFull, promptInput.idea), 1, "Patch prompt must render idea once without duplicate description");
+  assert.equal(countOccurrences(patchRenderedFull, "不要再写领地公开招人。"), 1, "Patch prompt must render feedback once");
+  assert.equal(countOccurrences(patchRenderedFull, "冲突更强"), 1, "Patch prompt must render preset hint once");
+  assert.equal(countOccurrences(patchRenderedFull, "【项目上下文补充】"), 0, "Patch prompt must not duplicate project context");
+  assert.equal(countOccurrences(patchRenderedFull, "当前选中方案书名"), 1, "Patch prompt must keep selected candidate digest");
+
+  const patchRenderedTight = renderHumanText(directorCandidatePatchPrompt, patchInput, patchBlocks, 400);
+  assert.equal(patchRenderedTight.includes("旧书名甲"), false, "Dropped latest_batch must not leak back in patch prompt");
+  assert.equal(patchRenderedTight.includes("当前选中方案书名"), true, "Selected candidate must remain in patch prompt");
 });
 
 test("Creative stage temperatures respect user preference without silent 0.45 truncation", () => {

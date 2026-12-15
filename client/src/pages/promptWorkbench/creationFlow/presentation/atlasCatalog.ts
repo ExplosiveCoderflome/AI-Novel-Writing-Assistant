@@ -141,6 +141,7 @@ const promptKeys:Record<string,string>={
   "novel.director.idea_constellation_compose": "flowCombineElementsIntoAStory",
   "novel.framing.suggest": "flowDefineTheBookSPositioning",
   "novel.director.direction_pair": "flowExploreTwoDirections",
+  "novel.director.direction_contrast_audit": "flowAuditDirectionContrast",
   "novel.director.candidates": "flowDevelopCandidateStories",
   "novel.director.candidate_titles": "flowTitleACandidate",
   "novel.director.candidate_dialogue": "flowDiscussACandidate",

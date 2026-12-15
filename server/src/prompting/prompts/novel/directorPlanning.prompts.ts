@@ -116,7 +116,10 @@ function formatLatestBatchDigest(batches: DirectorCandidateBatch[]): string {
   ].join("\n\n");
 }
 
-function candidateInputs(input: DirectorCandidatePromptInput, context: PromptRenderContext) {
+function candidateInputs(
+  input: Pick<DirectorCandidatePromptInput, "idea" | "context" | "batches" | "presets" | "feedback">,
+  context: PromptRenderContext,
+) {
   // Single source of truth (BUG-06): when context blocks are supplied and selected via contextPolicy,
   // render them once without re-appending raw projectContext / latestBatch / presets / feedback.
   if (context.blocks.length > 0) {
@@ -385,23 +388,10 @@ export const directorCandidatePatchPrompt: PromptAsset<
     new HumanMessage([
       "请基于以下上下文，对选中方案做定向修正。",
       "",
-      "【分层上下文】",
-      renderSelectedContextBlocks(context),
-      "",
-      "【项目上下文补充】",
-      formatProjectContext(input.context) || "none",
+      candidateInputs(input, context),
       "",
       "【当前选中方案】",
       formatCandidateDigest(input.candidate, 0),
-      "",
-      "【上一轮候选】",
-      formatLatestBatchDigest(input.batches),
-      "",
-      "【预设修正】",
-      formatPresetHints(input.presets),
-      "",
-      "【用户反馈】",
-      input.feedback.trim(),
       "",
       "【输出要求】",
       "- 只输出 1 套修正后的完整候选 JSON",
