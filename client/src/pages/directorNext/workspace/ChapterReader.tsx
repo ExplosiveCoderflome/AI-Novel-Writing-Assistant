@@ -127,6 +127,7 @@ export function ChapterReader({
   const [showSelectionHint, setShowSelectionHint] = useState(false);
   const [highlightedParagraphIndex, setHighlightedParagraphIndex] = useState<number | null>(null);
   const [locateNotice, setLocateNotice] = useState<string | null>(null);
+  const [ambiguousLocate, setAmbiguousLocate] = useState<{ indices: number[]; cursor: number } | null>(null);
   const [showVersionsDialog, setShowVersionsDialog] = useState(false);
   const [restoredCursor, setRestoredCursor] = useState<{ start: number; end: number } | null>(null);
   const proseContainerRef = useRef<HTMLDivElement>(null);
@@ -153,6 +154,8 @@ export function ChapterReader({
     setEdition(chapter);
     setDraftTitle(chapter.title);
     setDraftContent(chapter.content ?? "");
+    setAmbiguousLocate(null);
+    setLocateNotice(null);
   }, [chapter, edition, followGeneration, isEditing]);
 
   useEffect(() => {
@@ -1025,8 +1028,36 @@ export function ChapterReader({
       </div>
     )}
     <div ref={tail}/>
-    {locateNotice ? (
-      <p role="status" className="mt-4 text-xs text-muted-foreground">{locateNotice}</p>
+    {locateNotice || ambiguousLocate ? (
+      <div role="status" className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span>
+          {ambiguousLocate
+            ? uiI18n.t("dialogueAndChanges.locateProseAmbiguous", {
+              ns: "directorNext",
+              current: ambiguousLocate.cursor + 1,
+              total: ambiguousLocate.indices.length,
+            })
+            : locateNotice}
+        </span>
+        {ambiguousLocate && ambiguousLocate.indices.length > 1 ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 px-2 text-xs text-primary"
+            onClick={() => {
+              const nextCursor = (ambiguousLocate.cursor + 1) % ambiguousLocate.indices.length;
+              const nextParagraphIndex = ambiguousLocate.indices[nextCursor];
+              setAmbiguousLocate({ indices: ambiguousLocate.indices, cursor: nextCursor });
+              setHighlightedParagraphIndex(nextParagraphIndex);
+              const element = proseRef.current?.querySelector<HTMLElement>(`[data-paragraph-index="${nextParagraphIndex}"]`);
+              element?.scrollIntoView({ behavior: "smooth", block: "center" });
+            }}
+          >
+            {uiI18n.t("dialogueAndChanges.locateProseNextMatch", { ns: "directorNext" })}
+          </Button>
+        ) : null}
+      </div>
     ) : null}
     {!isEditing && !isWriting && !isPreview && edition.content?.trim() ? (
       <ChapterChangeReportPanel
@@ -1037,10 +1068,16 @@ export function ChapterReader({
         onLocateEvidence={(quotes) => {
           const located = locateEvidenceParagraph(paragraphs, quotes);
           if (!located) {
+            setAmbiguousLocate(null);
             setLocateNotice(uiI18n.t("dialogueAndChanges.locateProseNotFound", { ns: "directorNext" }));
             return;
           }
           setLocateNotice(null);
+          if (located.ambiguous && located.candidateParagraphIndices.length > 1) {
+            setAmbiguousLocate({ indices: located.candidateParagraphIndices, cursor: 0 });
+          } else {
+            setAmbiguousLocate(null);
+          }
           setHighlightedParagraphIndex(located.paragraphIndex);
           const element = proseRef.current?.querySelector<HTMLElement>(`[data-paragraph-index="${located.paragraphIndex}"]`);
           element?.scrollIntoView({ behavior: "smooth", block: "center" });
