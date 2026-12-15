@@ -154,6 +154,14 @@ const directionBrief = z.object({
 });
 
 export const directorDirectionPairSchema = z.strictObject({ A: directionBrief, B: directionBrief });
+export const directorDirectionContrastAuditSchema = z.object({
+  distinctEnough: z.boolean(),
+  mergeableIntoOneBook: z.boolean(),
+  overlapSummary: nonEmptyString.max(300),
+  mutualExclusionAxis: nonEmptyString.max(200),
+  regenerateTarget: z.enum(["none", "B", "both"]),
+  rewriteInstruction: z.string().trim().max(400).optional().default(""),
+});
 export const directorPlannedCandidatesSchema = z.strictObject({
   A: generatedCandidateSchema,
   B: generatedCandidateSchema,

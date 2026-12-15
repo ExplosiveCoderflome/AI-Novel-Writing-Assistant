@@ -19,6 +19,14 @@ export const creationTemplateInputs = {
   "novel.director.idea_constellation_options": { contextSummary: "〈开书设定〉" },
   "novel.director.idea_constellation_compose": { contextSummary: "〈开书设定〉", selectedSummary: "〈选中的故事元素〉" },
   "novel.director.direction_pair": opening,
+  "novel.director.direction_contrast_audit": {
+    idea: opening.idea,
+    context: opening.context,
+    directions: {
+      A: { choice: "〈第一条方向〉", engine: "〈方向一的推进方式〉" },
+      B: { choice: "〈第二条方向〉", engine: "〈方向二的推进方式〉" },
+    },
+  },
   "next-direction-pair": { ...opening, feedback: "〈换一批的要求〉",
     batches: [{ roundLabel: "〈上一轮〉", refinementSummary: "〈上一轮修改摘要〉", candidates: [candidate] }] },
   "novel.director.candidates": { ...opening, directions: {

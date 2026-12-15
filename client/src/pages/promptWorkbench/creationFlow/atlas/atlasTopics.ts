@@ -27,6 +27,7 @@ export const atlasScopes: AtlasScope[] = [
       { id: "pitches", title: "比较与打磨开书方案", description: "从两条路线展开候选，给方案起名，讨论并采纳修改。", steps: ["directions", "new-directions", "candidates", "titles", "discuss", "retitle", "choose"],
         prompts: [
           ["novel.director.direction_pair", "构思两条方向"],
+          ["novel.director.direction_contrast_audit", "复核两条方向差异", ["directions", "new-directions"]],
           ["novel.director.candidates", "展开候选方案"],
           ["novel.director.candidate_titles", "为候选取书名"],
           ["novel.director.candidate_dialogue", "讨论候选方案"],

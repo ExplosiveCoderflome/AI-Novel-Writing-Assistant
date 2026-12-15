@@ -127,6 +127,7 @@ const tests = [
   "tests/directorNext/v2WorkbenchBugs20261215Sqlite.test.js",
   "tests/directorNext/candidateReferenceContext.test.js",
   "tests/novelDirectorCandidateRuntime.test.js",
+  "tests/openingCandidateHomogenization.test.js",
   "tests/characterWorldFocusHints.test.js",
   "tests/storyWorldSlice.test.js",
   "tests/creativeCarryoverContract.test.js",

@@ -271,6 +271,10 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/directorPlanning.prompts").directorDirectionPairPrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.director.direction_contrast_audit@v1",
+    load: () => require("../prompts/novel/directorPlanning.prompts").directorDirectionContrastAuditPrompt as UnknownPromptAsset,
+  },
+  {
     key: "novel.director.candidates@v3",
     load: () => require("../prompts/novel/directorPlanning.prompts").directorCandidatePrompt as UnknownPromptAsset,
   },
