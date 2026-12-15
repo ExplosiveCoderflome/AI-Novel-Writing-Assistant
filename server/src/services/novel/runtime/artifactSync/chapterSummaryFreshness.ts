@@ -2,6 +2,16 @@ import { prisma } from "../../../../db/prisma";
 import { MANUAL_CHAPTER_SYNC_TYPE } from "../../chapterEditor/synchronization/ManualChapterSyncStore";
 import { listPendingPostRestoreFollowUps } from "../../snapshot/snapshotPostRestoreFollowUp";
 import { buildChapterArtifactContentHash } from "./ChapterArtifactContentVersion";
+import { CHAPTER_ARTIFACT_BOUNDARY_TYPE } from "./ChapterArtifactSyncBoundary";
+
+export const CHAPTER_SUMMARY_SYNC_ARTIFACT_TYPES = [
+  MANUAL_CHAPTER_SYNC_TYPE,
+  CHAPTER_ARTIFACT_BOUNDARY_TYPE,
+  "artifact_delta_apply:v1:summary_facts",
+  "artifact_delta_recoverable:v1",
+] as const;
+
+const CHAPTER_SUMMARY_SYNC_ARTIFACT_TYPE_SET = new Set<string>(CHAPTER_SUMMARY_SYNC_ARTIFACT_TYPES);
 
 export interface ChapterSummaryFreshnessCheckpoint {
   chapterId: string;
@@ -33,8 +43,9 @@ export function isChapterSummaryFreshForProse(params: {
   }
 
   const contentHash = buildChapterArtifactContentHash(chapterContent);
-  const currentCheckpoints = checkpoints.filter((cp) => cp.contentHash === contentHash);
-  const olderCheckpoints = checkpoints.filter((cp) => cp.contentHash !== contentHash);
+  const summaryCheckpoints = checkpoints.filter((cp) => CHAPTER_SUMMARY_SYNC_ARTIFACT_TYPE_SET.has(cp.artifactType));
+  const currentCheckpoints = summaryCheckpoints.filter((cp) => cp.contentHash === contentHash);
+  const olderCheckpoints = summaryCheckpoints.filter((cp) => cp.contentHash !== contentHash);
   const hasRunningCurrent = currentCheckpoints.some(
     (cp) => cp.status === "running" || cp.status === "ready" || cp.status === "pending",
   );
@@ -58,7 +69,7 @@ export function isChapterSummaryFreshForProse(params: {
   ) {
     return false;
   }
-  if (checkpoints.length > 0 && !hasSucceededCurrent) {
+  if (summaryCheckpoints.length > 0 && !hasSucceededCurrent) {
     return false;
   }
 
@@ -83,7 +94,11 @@ export async function filterFreshChapterSummaries<
   const [checkpoints, pendingFollowUps] = await Promise.all([
     typeof prisma.chapterArtifactSyncCheckpoint?.findMany === "function"
       ? prisma.chapterArtifactSyncCheckpoint.findMany({
-        where: { novelId, chapterId: { in: chapterIds } },
+        where: {
+          novelId,
+          chapterId: { in: chapterIds },
+          artifactType: { in: [...CHAPTER_SUMMARY_SYNC_ARTIFACT_TYPES] },
+        },
         select: { chapterId: true, contentHash: true, artifactType: true, status: true },
       })
       : Promise.resolve([]),

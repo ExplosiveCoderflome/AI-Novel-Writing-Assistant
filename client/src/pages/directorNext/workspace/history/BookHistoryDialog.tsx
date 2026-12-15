@@ -20,6 +20,48 @@ function formatTime(iso: string): string {
   return date.toLocaleString();
 }
 
+function formatHistoryScopeSummary(snapshot: DirectorBookHistorySnapshot): string | null {
+  if (typeof snapshot.chapterEntryCount !== "number") {
+    return null;
+  }
+  const writtenCount = snapshot.writtenChapterCount ?? snapshot.coveredChapterCount;
+  const chapterPart = snapshot.chapterEntryCount === 0
+    ? uiI18n.t("historyAndCurve.snapshotCoverageChaptersEmpty", { ns: "directorNext" })
+    : uiI18n.t("historyAndCurve.snapshotCoverageChapters", {
+      ns: "directorNext",
+      entries: snapshot.chapterEntryCount,
+      written: writtenCount,
+    });
+  const parts = [
+    chapterPart,
+    snapshot.hasOutlineData ? uiI18n.t("historyAndCurve.snapshotCoverageOutline", { ns: "directorNext" }) : null,
+    snapshot.hasVolumePlan ? uiI18n.t("historyAndCurve.snapshotCoverageVolumePlan", { ns: "directorNext" }) : null,
+    snapshot.hasOutlineBinding ? uiI18n.t("historyAndCurve.snapshotCoverageOutlineBinding", { ns: "directorNext" }) : null,
+    snapshot.hasWorldSliceChecksum ? uiI18n.t("historyAndCurve.snapshotCoverageWorldSliceChecksum", { ns: "directorNext" }) : null,
+  ].filter(Boolean);
+  return parts.join(" · ");
+}
+
+function formatHistoryScopeNote(snapshot: DirectorBookHistorySnapshot): string {
+  if (typeof snapshot.chapterEntryCount !== "number") {
+    return snapshot.scopeNote;
+  }
+  const writtenCount = snapshot.writtenChapterCount ?? snapshot.coveredChapterCount;
+  const emptyCount = snapshot.emptyChapterCount ?? Math.max(0, snapshot.chapterEntryCount - writtenCount);
+  const parts = [
+    uiI18n.t("historyAndCurve.snapshotCoverageNoteBase", {
+      ns: "directorNext",
+      entries: snapshot.chapterEntryCount,
+      written: writtenCount,
+      empty: emptyCount,
+    }),
+    snapshot.hasVolumePlan ? uiI18n.t("historyAndCurve.snapshotCoverageNoteVolumeIncluded", { ns: "directorNext" }) : null,
+    snapshot.hasOutlineBinding ? uiI18n.t("historyAndCurve.snapshotCoverageNoteOutlineBinding", { ns: "directorNext" }) : null,
+    snapshot.hasWorldSliceChecksum ? uiI18n.t("historyAndCurve.snapshotCoverageNoteWorldChecksum", { ns: "directorNext" }) : null,
+  ].filter(Boolean);
+  return parts.join(" ");
+}
+
 export function BookHistoryDialog({
   novelId,
   currentChapters,
@@ -40,7 +82,9 @@ export function BookHistoryDialog({
     queryKey: ["director-book-history", novelId],
     queryFn: async () => {
       const response = await getDirectorBookHistory(novelId);
-      if (!response.data) throw new Error(response.error || "加载作品创作历史失败。");
+      if (!response.data) {
+        throw new Error(response.error || uiI18n.t("historyAndCurve.loadBookHistoryFailed", { ns: "directorNext" }));
+      }
       return response.data;
     },
     retry: false,
@@ -111,7 +155,11 @@ export function BookHistoryDialog({
           </p>
         ) : historyQuery.isError ? (
           <div role="alert" className="space-y-2 py-8 text-center text-sm text-destructive">
-            <p>{historyQuery.error instanceof Error ? historyQuery.error.message : "加载失败"}</p>
+            <p>
+              {historyQuery.error instanceof Error
+                ? historyQuery.error.message
+                : uiI18n.t("historyAndCurve.loadBookHistoryFailed", { ns: "directorNext" })}
+            </p>
             <Button size="sm" variant="outline" onClick={() => void historyQuery.refetch()}>
               {uiI18n.t("historyAndCurve.reloadVersions", { ns: "directorNext" })}
             </Button>
@@ -146,13 +194,20 @@ export function BookHistoryDialog({
                         </div>
                         <div className="mt-1 text-[11px] text-muted-foreground">{formatTime(snapshot.createdAt)}</div>
                         <div className="mt-1 text-[11px] tabular-nums text-muted-foreground">
-                          {snapshot.scopeSummary
-                            ? `${snapshot.scopeSummary} · ${snapshot.changedChapterCount} 章与当前不同`
-                            : uiI18n.t("historyAndCurve.snapshotCoverageSummary", {
-                              ns: "directorNext",
-                              count: snapshot.coveredChapterCount,
-                              changed: snapshot.changedChapterCount,
-                            })}
+                          {(() => {
+                            const localizedSummary = formatHistoryScopeSummary(snapshot);
+                            return localizedSummary
+                              ? uiI18n.t("historyAndCurve.snapshotCoverageWithChanged", {
+                                ns: "directorNext",
+                                summary: localizedSummary,
+                                changed: snapshot.changedChapterCount,
+                              })
+                              : uiI18n.t("historyAndCurve.snapshotCoverageSummary", {
+                                ns: "directorNext",
+                                count: snapshot.coveredChapterCount,
+                                changed: snapshot.changedChapterCount,
+                              });
+                          })()}
                         </div>
                       </button>
                     </li>
@@ -178,10 +233,13 @@ export function BookHistoryDialog({
                       </span>
                     ) : null}
                   </div>
-                  {selectedSnapshot.scopeSummary ? (
-                    <p className="font-medium text-foreground/85">{selectedSnapshot.scopeSummary}</p>
-                  ) : null}
-                  <p className="leading-5 text-muted-foreground">{selectedSnapshot.scopeNote}</p>
+                  {(() => {
+                    const localizedSummary = formatHistoryScopeSummary(selectedSnapshot) ?? selectedSnapshot.scopeSummary;
+                    return localizedSummary ? (
+                      <p className="font-medium text-foreground/85">{localizedSummary}</p>
+                    ) : null;
+                  })()}
+                  <p className="leading-5 text-muted-foreground">{formatHistoryScopeNote(selectedSnapshot)}</p>
                   {selectedSnapshot.missingCurrentChapterCount > 0 ? (
                     <p className="text-warning">
                       {uiI18n.t("historyAndCurve.snapshotMissingNotice", {
@@ -197,10 +255,17 @@ export function BookHistoryDialog({
                     <li key={chapter.chapterId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                       <div className="min-w-0 flex-1">
                         <span className="font-medium text-foreground">
-                          第 {chapter.chapterOrder} 章 · {chapter.title}
+                          {uiI18n.t("historyAndCurve.chapterRowTitle", {
+                            ns: "directorNext",
+                            order: chapter.chapterOrder,
+                            title: chapter.title,
+                          })}
                         </span>
                         <span className="ml-2 tabular-nums text-muted-foreground">
-                          {formatNumber(chapter.snapshotLength)} 字
+                          {uiI18n.t("historyAndCurve.chapterRowLength", {
+                            ns: "directorNext",
+                            length: formatNumber(chapter.snapshotLength),
+                          })}
                         </span>
                         <span
                           className={`ml-2 font-medium ${

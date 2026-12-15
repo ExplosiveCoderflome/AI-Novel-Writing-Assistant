@@ -37,7 +37,10 @@ import {
   type StoredNovelSnapshotPayload,
 } from "../snapshot/novelSnapshotRestoreService";
 import { upsertSnapshotMetaIndexEntry } from "../snapshot/novelSnapshotMetaIndex";
-import { retryPostRestoreFollowUps } from "../snapshot/snapshotPostRestoreFollowUp";
+import {
+  listPendingPostRestoreFollowUpItems,
+  retryPostRestoreFollowUps,
+} from "../snapshot/snapshotPostRestoreFollowUp";
 
 function toNovelSnapshotListItem(snapshot: {
   id: string;
@@ -281,6 +284,10 @@ export class DefaultNovelApplicationServices {
       ...result.novel,
       ...result,
     };
+  }
+
+  listPendingSnapshotRestoreFollowUps(novelId: string, chapterIds?: string[]) {
+    return listPendingPostRestoreFollowUpItems(novelId, chapterIds);
   }
 
   retrySnapshotRestoreFollowUps(novelId: string, chapterIds?: string[]) {

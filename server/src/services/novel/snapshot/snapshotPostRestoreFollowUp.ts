@@ -328,6 +328,51 @@ export async function runChapterPostRestoreFollowUps(params: {
   return results;
 }
 
+export async function listPendingPostRestoreFollowUpItems(
+  novelId: string,
+  chapterIds?: readonly string[],
+): Promise<NovelSnapshotPostRestoreFollowUpItem[]> {
+  const novel = await prisma.novel.findUnique({
+    where: { id: novelId },
+    select: { id: true },
+  });
+  if (!novel) {
+    throw new AppError("小说不存在。", 404);
+  }
+  const records = await listPendingPostRestoreFollowUps(novelId, chapterIds);
+  if (records.length === 0) {
+    return [];
+  }
+  const liveChapters = await prisma.chapter.findMany({
+    where: { novelId, id: { in: records.map((record) => record.chapterId) } },
+    select: { id: true, order: true, title: true },
+  });
+  const liveById = new Map(liveChapters.map((chapter) => [chapter.id, chapter]));
+  const items: NovelSnapshotPostRestoreFollowUpItem[] = [];
+  for (const record of records) {
+    const live = liveById.get(record.chapterId);
+    if (!live) {
+      await clearPendingFollowUpRecord(novelId, record.chapterId);
+      continue;
+    }
+    for (const failed of record.failedTasks) {
+      items.push({
+        chapterId: record.chapterId,
+        chapterOrder: live.order,
+        chapterTitle: live.title || record.chapterTitle,
+        task: failed.task,
+        status: "failed",
+        contentHash: record.contentHash,
+        retryable: true,
+        error: failed.error,
+      });
+    }
+  }
+  return items.sort(
+    (left, right) => left.chapterOrder - right.chapterOrder || left.task.localeCompare(right.task),
+  );
+}
+
 /**
  * Safely retries only the missing/failed post-restore follow-up tasks for the current live chapter
  * content version without touching chapter prose or duplicating already-queued sync jobs.

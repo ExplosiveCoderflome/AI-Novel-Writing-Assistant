@@ -88,6 +88,7 @@ interface RegisterNovelSnapshotCharacterRoutesInput {
     | "listNovelSnapshots"
     | "previewRestoreFromSnapshot"
     | "restoreFromSnapshot"
+    | "listPendingSnapshotRestoreFollowUps"
     | "retrySnapshotRestoreFollowUps"
   >;
   idParamsSchema: z.ZodType<{ id: string }>;
@@ -204,6 +205,27 @@ export function registerNovelSnapshotCharacterRoutes(
           success: true,
           data,
           message: "Snapshot restored.",
+        } satisfies ApiResponse<typeof data>);
+      } catch (error) {
+        if (forwardBusinessError(error, next)) {
+          return;
+        }
+        next(error);
+      }
+    },
+  );
+
+  router.get(
+    "/:id/snapshots/pending-followups",
+    validate({ params: idParamsSchema }),
+    async (req, res, next) => {
+      try {
+        const { id } = req.params as z.infer<typeof idParamsSchema>;
+        const data = await novelService.listPendingSnapshotRestoreFollowUps(id);
+        res.status(200).json({
+          success: true,
+          data,
+          message: "Pending post-restore follow-ups loaded.",
         } satisfies ApiResponse<typeof data>);
       } catch (error) {
         if (forwardBusinessError(error, next)) {

@@ -7,6 +7,7 @@ import type {
   NovelChapterSnapshot,
   NovelChapterSnapshotListItem,
   NovelSnapshotListItem,
+  NovelSnapshotPostRestoreFollowUpItem,
   NovelSnapshotRestoreOptions,
   NovelSnapshotRestorePreview,
   NovelSnapshotRestoreResult,
@@ -98,6 +99,14 @@ export async function restoreNovelSnapshot(
   const { data } = await apiClient.post<ApiResponse<Novel & Partial<NovelSnapshotRestoreResult>>>(
     `/novels/${id}/snapshots/restore`,
     { snapshotId, ...options },
+    { silentErrorStatuses: [409] },
+  );
+  return data;
+}
+
+export async function listPendingNovelSnapshotRestoreFollowUps(id: string) {
+  const { data } = await apiClient.get<ApiResponse<NovelSnapshotPostRestoreFollowUpItem[]>>(
+    `/novels/${id}/snapshots/pending-followups`,
   );
   return data;
 }

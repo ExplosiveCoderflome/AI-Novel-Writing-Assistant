@@ -36,6 +36,8 @@ const PUBLIC_ERROR_DETAIL_KEYS = new Set([
   "sourceActionUiMessage",
   "writeGuardSummary",
   "dependencyWarnings",
+  "driftDetails",
+  "latestPreview",
 ]);
 
 /** Only explicit structured details from an AppError may join the public envelope. */
@@ -108,6 +110,15 @@ export function errorHandler(
 
   if (error instanceof AppError) {
     const detail = typeof error.details === "string" ? error.details : undefined;
+    const detailCode =
+      error.details && typeof error.details === "object" && !Array.isArray(error.details)
+      && typeof (error.details as { code?: unknown }).code === "string"
+        ? (error.details as { code: string }).code
+        : undefined;
+    const errorCode =
+      "code" in error && typeof error.code === "string"
+        ? error.code
+        : detailCode;
     setRequestErrorMessage(res, error.message, detail);
     if (error.statusCode >= 500) {
       logServerError(req, error);
@@ -116,7 +127,7 @@ export function errorHandler(
       success: false,
       error: error.message,
       message: detail,
-      ...("code" in error && typeof error.code === "string" ? {code: error.code} : {}),
+      ...(errorCode ? { code: errorCode } : {}),
       ...structuredErrorDetails(error.details),
       requestId,
     });

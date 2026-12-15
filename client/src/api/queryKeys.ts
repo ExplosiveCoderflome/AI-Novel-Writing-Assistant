@@ -40,6 +40,7 @@ export const queryKeys = {
     novelWorldSyncDiff: (id: string) => ["novels", "novel-world", id, "sync-diff"] as const,
     worldSlice: (id: string) => ["novels", "world-slice", id] as const,
     snapshots: (id: string) => ["novels", "snapshots", id] as const,
+    pendingSnapshotFollowUps: (id: string) => ["novels", "snapshots", id, "pending-followups"] as const,
   },
   worlds: {
     all: ["worlds"] as const,

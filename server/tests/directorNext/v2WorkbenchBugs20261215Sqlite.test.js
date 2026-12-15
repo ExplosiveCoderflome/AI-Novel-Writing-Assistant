@@ -1,8 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { once } = require("node:events");
 const { mkdtempSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
+const express = require("express");
+const { z } = require("zod");
 const Sqlite = require("better-sqlite3");
 const { fullSchemaSql } = require("../production/persistence/sqliteFixture.cjs");
 
@@ -14,11 +17,14 @@ process.env.DATABASE_URL = `file:${database}`;
 process.env.AI_NOVEL_DATABASE_MODE = "sqlite";
 
 const { prisma } = require("../../dist/db/prisma");
-const { AppError } = require("../../dist/middleware/errorHandler");
+const { AppError, errorHandler } = require("../../dist/middleware/errorHandler");
+const { registerNovelSnapshotCharacterRoutes } = require("../../dist/modules/novel/characters/http/novelSnapshotCharacterRoutes");
 const { ManualChapterStore } = require("../../dist/services/novel/chapterEditor/persistence/ManualChapterStore");
 const { MANUAL_CHAPTER_SYNC_TYPE } = require("../../dist/services/novel/chapterEditor/synchronization/ManualChapterSyncStore");
 const { DefaultNovelApplicationServices } = require("../../dist/services/novel/application/NovelApplicationServices");
+const { NovelService } = require("../../dist/services/novel/NovelService");
 const { buildChapterArtifactContentHash } = require("../../dist/services/novel/runtime/artifactSync/ChapterArtifactContentVersion");
+const { CHAPTER_ARTIFACT_BOUNDARY_TYPE } = require("../../dist/services/novel/runtime/artifactSync/ChapterArtifactSyncBoundary");
 const { filterFreshChapterSummaries } = require("../../dist/services/novel/runtime/artifactSync/chapterSummaryFreshness");
 const { findRecentNonEmptyChapters } = require("../../dist/services/novel/runtime/nonEmptyChapterQuery");
 const { listPendingPostRestoreFollowUps } = require("../../dist/services/novel/snapshot/snapshotPostRestoreFollowUp");
@@ -609,4 +615,231 @@ test("BUG-05: snapshot list, restore preview, and book history report consistent
   assert.equal(legacyDirOnly.snapshots[0].hasVolumePlan, false);
   assert.match(legacyDirOnly.snapshots[0].scopeNote, /均无正文/);
   assert.match(legacyDirOnly.snapshots[0].scopeNote, /分卷与章纲规划/);
+});
+
+async function withSnapshotRoutesServer(novelService, run) {
+  const app = express();
+  app.use(express.json());
+  const router = express.Router();
+  registerNovelSnapshotCharacterRoutes({
+    router,
+    novelService,
+    idParamsSchema: z.object({ id: z.string().trim().min(1) }),
+    characterParamsSchema: z.object({ id: z.string().trim().min(1), charId: z.string().trim().min(1) }),
+    characterSchema: z.any(),
+    updateCharacterSchema: z.any(),
+    characterTimelineSyncSchema: z.any(),
+    llmGenerateSchema: z.any(),
+    forwardBusinessError: () => false,
+  });
+  app.use("/api/novels", router);
+  app.use(errorHandler);
+  const server = app.listen(0);
+  await once(server, "listening");
+  try {
+    return await run(`http://127.0.0.1:${server.address().port}`);
+  } finally {
+    server.close();
+    await once(server, "close");
+  }
+}
+
+test("PR #420 review: HTTP 409 restore responses preserve code, driftDetails, and latestPreview, and pending follow-ups are queryable via HTTP & NovelService facade", async () => {
+  const facade = new NovelService(new DefaultNovelApplicationServices());
+  assert.equal(typeof facade.listPendingSnapshotRestoreFollowUps, "function");
+  assert.equal(typeof facade.retrySnapshotRestoreFollowUps, "function");
+  const store = new ManualChapterStore();
+
+  await withSnapshotRoutesServer(facade, async (base) => {
+    const { novel, chapters } = await seedBookWithVolumes("pr420-http-409");
+    const snap = await facade.createNovelSnapshot(novel.id, "manual", "http-base");
+    await store.updateChapter(novel.id, chapters[0].id, { content: "HTTP 测试第一章改稿。" });
+
+    const previewRes = await fetch(`${base}/api/novels/${novel.id}/snapshots/${snap.id}/restore-preview?preserveManualLocked=true&restoreVolumePlan=false`);
+    assert.equal(previewRes.status, 200);
+    const previewJson = await previewRes.json();
+    const manifest = previewJson.data.confirmationManifest;
+    assert.equal(manifest.targets.length, 1);
+
+    // Mutate chapter 3 after preview -> HTTP 409 must include top-level code, driftDetails, and latestPreview
+    await store.updateChapter(novel.id, chapters[2].id, { content: "HTTP 预览后新增第三章内容。" });
+    const staleRes = await fetch(`${base}/api/novels/${novel.id}/snapshots/restore`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        snapshotId: snap.id,
+        preserveManualLocked: true,
+        restoreVolumePlan: false,
+        skipUnchanged: true,
+        confirmationManifest: manifest,
+      }),
+    });
+    assert.equal(staleRes.status, 409);
+    const staleBody = await staleRes.json();
+    assert.equal(staleBody.success, false);
+    assert.equal(staleBody.code, "SNAPSHOT_RESTORE_PREVIEW_STALE");
+    assert.ok(Array.isArray(staleBody.driftDetails) && staleBody.driftDetails.length > 0);
+    assert.ok(staleBody.latestPreview?.confirmationManifest);
+    assert.equal(staleBody.latestPreview.confirmationManifest.targets.length, 2);
+
+    // Apply with latestPreview manifest -> 200 OK
+    const freshManifest = staleBody.latestPreview.confirmationManifest;
+    const restoreRes = await fetch(`${base}/api/novels/${novel.id}/snapshots/restore`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        snapshotId: snap.id,
+        preserveManualLocked: true,
+        restoreVolumePlan: false,
+        skipUnchanged: true,
+        confirmationManifest: freshManifest,
+      }),
+    });
+    assert.equal(restoreRes.status, 200);
+
+    // Replaying the consumed manifest -> HTTP 409 with top-level SNAPSHOT_RESTORE_MANIFEST_REPLAYED
+    const replayRes = await fetch(`${base}/api/novels/${novel.id}/snapshots/restore`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        snapshotId: snap.id,
+        preserveManualLocked: true,
+        restoreVolumePlan: false,
+        skipUnchanged: true,
+        confirmationManifest: freshManifest,
+      }),
+    });
+    assert.equal(replayRes.status, 409);
+    const replayBody = await replayRes.json();
+    assert.equal(replayBody.code, "SNAPSHOT_RESTORE_MANIFEST_REPLAYED");
+
+    // Simulate a persisted post-restore follow-up failure and verify reloadable GET + retry POST
+    const { novel: novel2, chapters: chapters2 } = await seedBookWithVolumes("pr420-http-pending-followups");
+    const snap2 = await facade.createNovelSnapshot(novel2.id, "manual", "followup-base");
+    await store.updateChapter(novel2.id, chapters2[2].id, { content: "待触发失败补做的第三章改稿。" });
+    const preview2 = await facade.previewRestoreFromSnapshot(novel2.id, snap2.id, {
+      preserveManualLocked: true,
+      restoreVolumePlan: false,
+    });
+
+    const originalUpsert = prisma.chapterArtifactSyncCheckpoint.upsert;
+    prisma.chapterArtifactSyncCheckpoint.upsert = async (args) => {
+      if (args?.where?.novelId_chapterId_contentHash_artifactType_syncMode?.chapterId === chapters2[2].id) {
+        throw new Error("simulated pending followup write error");
+      }
+      return originalUpsert.call(prisma.chapterArtifactSyncCheckpoint, args);
+    };
+    try {
+      const restore2 = await facade.restoreFromSnapshot(novel2.id, snap2.id, {
+        preserveManualLocked: true,
+        restoreVolumePlan: false,
+        confirmationManifest: preview2.confirmationManifest,
+        requireConfirmationManifest: true,
+      });
+      assert.equal(restore2.hasPostRestoreFailures, true);
+    } finally {
+      prisma.chapterArtifactSyncCheckpoint.upsert = originalUpsert;
+    }
+
+    const pendingRes = await fetch(`${base}/api/novels/${novel2.id}/snapshots/pending-followups`);
+    assert.equal(pendingRes.status, 200);
+    const pendingJson = await pendingRes.json();
+    assert.equal(pendingJson.data.length, 1);
+    assert.equal(pendingJson.data[0].chapterId, chapters2[2].id);
+    assert.equal(pendingJson.data[0].task, "chapter_artifact_sync");
+    assert.equal(pendingJson.data[0].status, "failed");
+
+    const retryRes = await fetch(`${base}/api/novels/${novel2.id}/snapshots/retry-followups`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chapterIds: [chapters2[2].id] }),
+    });
+    assert.equal(retryRes.status, 200);
+    const retryJson = await retryRes.json();
+    assert.equal(retryJson.data.remainingPendingCount, 0);
+
+    const pendingAfter = await fetch(`${base}/api/novels/${novel2.id}/snapshots/pending-followups`);
+    assert.equal(pendingAfter.status, 200);
+    const pendingAfterJson = await pendingAfter.json();
+    assert.deepEqual(pendingAfterJson.data, []);
+  });
+});
+
+test("PR #420 review: chapter summary freshness ignores non-summary checkpoints like quality_gate_acceptance", async () => {
+  const { novel, chapters } = await seedBookWithVolumes("pr420-summary-freshness-filter");
+  const chapter = chapters[0];
+  const oldProse = "旧正文：钥匙还在抽屉里。";
+  const newProse = "新正文：钥匙已经在雨夜丢失。";
+  await prisma.chapter.update({
+    where: { id: chapter.id },
+    data: { content: newProse },
+  });
+  const summary = await prisma.chapterSummary.create({
+    data: {
+      novelId: novel.id,
+      chapterId: chapter.id,
+      summary: "旧摘要：钥匙还在抽屉里。",
+      keyEvents: "[]",
+      characterStates: "[]",
+    },
+  });
+
+  // Old manual sync succeeded for oldProse; only non-summary checkpoints succeeded for newProse
+  await prisma.chapterArtifactSyncCheckpoint.createMany({
+    data: [
+      {
+        novelId: novel.id,
+        chapterId: chapter.id,
+        contentHash: buildChapterArtifactContentHash(oldProse),
+        artifactType: MANUAL_CHAPTER_SYNC_TYPE,
+        syncMode: "manual",
+        status: "succeeded",
+      },
+      {
+        novelId: novel.id,
+        chapterId: chapter.id,
+        contentHash: buildChapterArtifactContentHash(newProse),
+        artifactType: "quality_gate_acceptance",
+        syncMode: "request_v2_test",
+        status: "succeeded",
+      },
+      {
+        novelId: novel.id,
+        chapterId: chapter.id,
+        contentHash: buildChapterArtifactContentHash(newProse),
+        artifactType: "chapter_execution_continuity:v1",
+        syncMode: "review",
+        status: "succeeded",
+      },
+    ],
+  });
+
+  const beforeBoundary = await filterFreshChapterSummaries(novel.id, [
+    {
+      chapterId: chapter.id,
+      updatedAt: summary.updatedAt,
+      chapter: { id: chapter.id, content: newProse, humanEditedAt: null },
+    },
+  ]);
+  assert.equal(beforeBoundary.length, 0, "Non-summary checkpoints must not mark stale chapter summary as fresh");
+
+  // Once a real summary/boundary checkpoint succeeds for newProse, freshness passes
+  await prisma.chapterArtifactSyncCheckpoint.create({
+    data: {
+      novelId: novel.id,
+      chapterId: chapter.id,
+      contentHash: buildChapterArtifactContentHash(newProse),
+      artifactType: CHAPTER_ARTIFACT_BOUNDARY_TYPE,
+      syncMode: "adaptive",
+      status: "succeeded",
+    },
+  });
+  const afterBoundary = await filterFreshChapterSummaries(novel.id, [
+    {
+      chapterId: chapter.id,
+      updatedAt: summary.updatedAt,
+      chapter: { id: chapter.id, content: newProse, humanEditedAt: null },
+    },
+  ]);
+  assert.equal(afterBoundary.length, 1, "Boundary sync checkpoint for current prose must mark summary fresh");
 });
