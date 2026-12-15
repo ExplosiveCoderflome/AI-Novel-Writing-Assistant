@@ -92,7 +92,7 @@ export async function generateChapterTaskSheetDetail(params: {
   pageContract?: {stale: boolean; approvedTaskSheet?: string};
 }): Promise<ContractResult> {
   const existingChapter = params.promptInput.targetChapter;
-  const bookDefaultChapterLength = params.options.defaultChapterLength ?? params.promptInput.novel.defaultChapterLength ?? null;
+  const bookDefaultChapterLength = params.options.defaultChapterLength ?? params.promptInput.novel?.defaultChapterLength ?? null;
   const chapterLengthAnchor = existingChapter.targetWordCount ?? bookDefaultChapterLength;
   const approvedTaskSheet = params.pageContract?.approvedTaskSheet;
   const retained = retainedOutlineChapterFields(existingChapter.id);
@@ -162,7 +162,9 @@ export async function generateChapterTaskSheetDetail(params: {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     params.options.signal?.throwIfAborted();
     try {
-      const basePromptInput = bookDefaultChapterLength != null && params.promptInput.novel.defaultChapterLength !== bookDefaultChapterLength
+      const basePromptInput = bookDefaultChapterLength != null
+        && params.promptInput.novel
+        && params.promptInput.novel.defaultChapterLength !== bookDefaultChapterLength
         ? {
           ...params.promptInput,
           novel: {

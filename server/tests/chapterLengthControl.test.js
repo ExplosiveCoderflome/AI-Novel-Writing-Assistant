@@ -232,6 +232,11 @@ test("#425: book defaultChapterLength clamps runaway targets and propagates thro
   assert.equal(constrainChapterTargetWordCount(2150, 2000), 2150);
   assert.equal(constrainChapterTargetWordCount(null, 2000), 2000);
   assert.equal(constrainChapterTargetWordCount(4200, null), 4200);
+  // Single-chapter overrides outside book defaults (500-10000) still honor the full chapter range (200-20000).
+  assert.equal(constrainChapterTargetWordCount(2200, 12000), 10200);
+  assert.equal(constrainChapterTargetWordCount(15000, 12000), 13800);
+  assert.equal(constrainChapterTargetWordCount(2200, 300), 345);
+  assert.equal(constrainChapterTargetWordCount(100, 300), 255);
 
   const emptyCatalog = { genres: [], storyModes: [] };
   const brief = mergeBookOpeningBrief(

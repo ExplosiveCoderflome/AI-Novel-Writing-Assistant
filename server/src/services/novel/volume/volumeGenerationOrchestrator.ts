@@ -491,7 +491,7 @@ async function generateChapterDetail(params: {
       ...rawDetail,
       targetWordCount: constrainChapterTargetWordCount(
         typeof rawDetail.targetWordCount === "number" ? rawDetail.targetWordCount : null,
-        targetChapter.targetWordCount ?? options.defaultChapterLength ?? promptInput.novel.defaultChapterLength ?? null,
+        targetChapter.targetWordCount ?? options.defaultChapterLength ?? promptInput.novel?.defaultChapterLength ?? null,
       ) ?? rawDetail.targetWordCount,
     }
     : rawDetail;

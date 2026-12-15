@@ -12,6 +12,8 @@ const SCENE_COUNT_MAX = 8;
 
 export const MIN_BOOK_DEFAULT_CHAPTER_LENGTH = 500;
 export const MAX_BOOK_DEFAULT_CHAPTER_LENGTH = 10000;
+export const MIN_CHAPTER_TARGET_WORD_COUNT = 200;
+export const MAX_CHAPTER_TARGET_WORD_COUNT = 20000;
 export const BOOK_CHAPTER_LENGTH_PRESETS_ZH = [2000, 3000, 4000, 5000] as const;
 export const BOOK_CHAPTER_LENGTH_PRESETS_EN = [1500, 2000, 3000, 4000] as const;
 
@@ -36,7 +38,10 @@ export function constrainChapterTargetWordCount(
   if (typeof anchorWordCount !== "number" || !Number.isFinite(anchorWordCount) || anchorWordCount <= 0) {
     return validCandidate;
   }
-  const normalizedAnchor = clampBookDefaultChapterLength(anchorWordCount);
+  const normalizedAnchor = Math.max(
+    MIN_CHAPTER_TARGET_WORD_COUNT,
+    Math.min(MAX_CHAPTER_TARGET_WORD_COUNT, Math.round(anchorWordCount)),
+  );
   const budget = resolveLengthBudgetContract(normalizedAnchor);
   if (!budget) {
     return validCandidate ?? normalizedAnchor;
@@ -44,7 +49,9 @@ export function constrainChapterTargetWordCount(
   if (validCandidate === null) {
     return budget.targetWordCount;
   }
-  return Math.max(budget.softMinWordCount, Math.min(budget.softMaxWordCount, validCandidate));
+  const softMin = Math.max(MIN_CHAPTER_TARGET_WORD_COUNT, budget.softMinWordCount);
+  const softMax = Math.min(MAX_CHAPTER_TARGET_WORD_COUNT, budget.softMaxWordCount);
+  return Math.max(softMin, Math.min(softMax, validCandidate));
 }
 
 export type ChapterScenePlanNormalizationFailureCode =
