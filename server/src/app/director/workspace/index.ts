@@ -4,3 +4,11 @@ export {readDirectorProductionFlow, projectDirectorProductionFlow} from "./produ
 export {readChapterChangeReport, buildChapterChangeReport} from "./chapterChangeReport";
 export {readDirectorBookHistory, buildDirectorBookHistory} from "./bookHistory";
 export {buildChapterContentVersion, readDirectorWorkspaceStatus} from "./workspaceStatus";
+export {
+  MAX_INLINE_WORKSPACE_CHAPTER_IDS,
+  MAX_WORKSPACE_CHAPTER_BATCH_SIZE,
+  projectDirectorWorkspaceChapter,
+  readDirectorWorkspaceChapter,
+  readDirectorWorkspaceChaptersBatch,
+  readDirectorWorkspaceSummaryChapters,
+} from "./chapterProse";

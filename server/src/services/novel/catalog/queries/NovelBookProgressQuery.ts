@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { NovelBookProgress } from "@ai-novel/shared/types/director/bookProgress";
 import { prisma } from "../../../../db/prisma";
+import { buildSqlHasNonWhitespaceExpr } from "../../../../db/sqlWhitespace";
 import { readRunExecutionEpoch } from "../../../../modules/novel/director-routing";
 
 type Book = {
@@ -119,6 +120,7 @@ export async function readNovelBookProgress(
   const latestOrderByNovelId = new Map<string, number>();
   const latestChapterIdByNovelId = new Map<string, string>();
 
+  const hasProseSql = buildSqlHasNonWhitespaceExpr(Prisma.raw('"content"'));
   const bookIds = books.map((book) => book.id);
   for (const chunk of chunkArray(bookIds, 300)) {
     const counts = await prisma.$queryRaw<Array<{
@@ -128,7 +130,7 @@ export async function readNovelBookProgress(
     }>>(Prisma.sql`
       SELECT "novelId", COUNT(DISTINCT "order") AS "written", MAX("order") AS "latestOrder" FROM "Chapter"
       WHERE "novelId" IN (${Prisma.join(chunk)})
-        AND LENGTH(TRIM(REPLACE(REPLACE(REPLACE(COALESCE("content", ''), ${"\n"}, ''), ${"\r"}, ''), ${"\t"}, ''))) > 0
+        AND ${hasProseSql}
         AND (NOT EXISTS (SELECT 1 FROM "ManuscriptProject" p WHERE p."novelId" = "Chapter"."novelId")
           OR EXISTS (SELECT 1 FROM "ManuscriptUnit" u JOIN "ManuscriptProject" p ON p."id" = u."projectId"
             WHERE p."novelId" = "Chapter"."novelId" AND u."chapterId" = "Chapter"."id" AND u."status" = 'active'))
@@ -152,7 +154,7 @@ export async function readNovelBookProgress(
         const latestRows = await prisma.$queryRaw<Array<{ id: string; novelId: string }>>(Prisma.sql`
           SELECT "id", "novelId" FROM "Chapter"
           WHERE (${Prisma.join(pairPredicates, " OR ")})
-            AND LENGTH(TRIM(REPLACE(REPLACE(REPLACE(COALESCE("content", ''), ${"\n"}, ''), ${"\r"}, ''), ${"\t"}, ''))) > 0
+            AND ${hasProseSql}
             AND (NOT EXISTS (SELECT 1 FROM "ManuscriptProject" p WHERE p."novelId" = "Chapter"."novelId")
               OR EXISTS (SELECT 1 FROM "ManuscriptUnit" u JOIN "ManuscriptProject" p ON p."id" = u."projectId"
                 WHERE p."novelId" = "Chapter"."novelId" AND u."chapterId" = "Chapter"."id" AND u."status" = 'active'))

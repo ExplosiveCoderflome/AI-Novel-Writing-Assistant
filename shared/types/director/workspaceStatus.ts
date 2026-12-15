@@ -1,5 +1,8 @@
+import type { ChapterQualityDebtDetails } from "../chapterQualityLoop";
+import type { ChapterAuthorProvenance } from "../novel";
+
 /**
- * Unified chapter prose availability & workspace revision contracts (T02 / T03).
+ * Unified chapter prose availability & workspace revision contracts (T02 / T03 / T06).
  *
  * Explicitly separates:
  * - "loaded": prose is present in the DTO (`hasContent === true`, `content` populated)
@@ -8,6 +11,8 @@
  */
 export type ChapterContentAvailability = "loaded" | "unloaded" | "empty";
 
+export type DirectorWorkspaceProseMode = "full" | "summary";
+
 export interface ChapterProseStatusFields {
   hasContent?: boolean;
   contentAvailability?: ChapterContentAvailability;
@@ -15,6 +20,44 @@ export interface ChapterProseStatusFields {
   contentVersion?: string;
   content?: string | null;
   wordCount?: number;
+}
+
+export type DirectorWorkspaceChapterStatus =
+  | "waiting_planning"
+  | "waiting_writing"
+  | "generating"
+  | "reviewing"
+  | "completed"
+  | "quality_debt"
+  | "replan_required";
+
+export interface DirectorWorkspaceChapterProse {
+  id: string;
+  order: number;
+  title: string;
+  content: string | null;
+  hasContent: boolean;
+  contentAvailability: ChapterContentAvailability;
+  contentHash: string | null;
+  contentVersion: string;
+  status: DirectorWorkspaceChapterStatus;
+  qualityDebt: ChapterQualityDebtDetails | null;
+  wordCount: number;
+  updatedAt: string;
+  authorProvenance: ChapterAuthorProvenance;
+  humanEditedAt: string | null;
+  activeManuscriptProjectId: string | null;
+  executionPlan?: {
+    taskSheet: string | null;
+    sceneCards: string | null;
+    targetWordCount: number | null;
+    mustAvoid: string | null;
+  };
+}
+
+export interface DirectorWorkspaceChaptersBatchResponse {
+  activeManuscriptProjectId: string | null;
+  chapters: DirectorWorkspaceChapterProse[];
 }
 
 export interface DirectorWorkspaceRevisionSummary {

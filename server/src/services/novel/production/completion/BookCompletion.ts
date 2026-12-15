@@ -7,7 +7,8 @@ import type { NovelBookCompletion } from "@ai-novel/shared/types/director/bookPr
 interface DeliveryChapter {
   id: string;
   order: number;
-  content: string | null;
+  content?: string | null;
+  hasContent?: boolean;
   chapterStatus: string | null;
   generationState: string | null;
   riskFlags: string | null;
@@ -30,7 +31,10 @@ export function projectBookCompletion(input: {
       needsAttention = true;
       continue;
     }
-    if (chapter.order < 1 || chapter.order > targetChapters || !chapter.content?.trim()) continue;
+    const hasProse = typeof chapter.hasContent === "boolean"
+      ? chapter.hasContent
+      : Boolean(chapter.content?.trim());
+    if (chapter.order < 1 || chapter.order > targetChapters || !hasProse) continue;
     if (chapter.chapterStatus === "completed" || chapter.generationState === "approved"
       || chapter.generationState === "published" || readChapterQualityDebtDetails(chapter.riskFlags)) {
       closedOrders.add(chapter.order);

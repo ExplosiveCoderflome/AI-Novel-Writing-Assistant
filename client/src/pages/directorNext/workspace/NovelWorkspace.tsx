@@ -36,12 +36,13 @@ import {
   type SavedBookSessionRecord,
   type SavedProseSelectionAnchor,
 } from "./session";
+import { useWorkspaceChapterProse } from "./useWorkspaceChapterProse";
 const WorldMapView = lazy(()=>import("./visualizations").then(module=>({default:module.WorldMapView})));
 const CharacterGraphView = lazy(()=>import("./visualizations").then(module=>({default:module.CharacterGraphView})));
 const ProductionFlowView = lazy(()=>import("./visualizations").then(module=>({default:module.ProductionFlowView})));
 const CHAPTER_REFERENCE_DOCK_MIN_WIDTH = 896;
 
-export function NovelWorkspace({ book, preview = false, review, initialChapterId = null, returnOrigin = null, onLeaveReview, onOpenChapterReview, replanTarget, followGeneration = false, generation = null, activity, onEditChapter, editedChapter, onInlineChapterSaved, onInlineEditingChange, onAdjustingCharacter, onOpenProseReview, openCharacterRequest, onFocusContextChange, onHandoffToBookEdit }: { book: WorkspaceBook; preview?: boolean; review?:URLSearchParams; initialChapterId?: string | null; returnOrigin?: EditorReturnOrigin | null; onLeaveReview?:()=>void; onOpenChapterReview?:()=>void; replanTarget?:{chapterId:string;planId:string|null}; followGeneration?:boolean; generation?:DirectorGenerationSnapshot|null; activity?:DirectorWorkspaceActivity; onEditChapter?:(chapterId:string)=>void; editedChapter?:{id:string;revision:number}|null; onInlineChapterSaved?:(chapterId:string)=>Promise<void>|void; onInlineEditingChange?:(active:boolean)=>void; onAdjustingCharacter?:(active:boolean)=>void; onOpenProseReview?:(suggestions:CharacterProfileImpactSuggestion[])=>void; openCharacterRequest?:{characterId:string;nonce:number}|null; onFocusContextChange?:(focus:WorkspaceFocusContext|null)=>void; onHandoffToBookEdit?:(prompt:string)=>void }) {
+export function NovelWorkspace({ book, preview = false, review, initialChapterId = null, returnOrigin = null, onLeaveReview, onOpenChapterReview, replanTarget, followGeneration = false, generation = null, activity, onEditChapter, editedChapter, onInlineChapterSaved, onInlineEditingChange, onActiveChapterChange, onAdjustingCharacter, onOpenProseReview, openCharacterRequest, onFocusContextChange, onHandoffToBookEdit }: { book: WorkspaceBook; preview?: boolean; review?:URLSearchParams; initialChapterId?: string | null; returnOrigin?: EditorReturnOrigin | null; onLeaveReview?:()=>void; onOpenChapterReview?:()=>void; replanTarget?:{chapterId:string;planId:string|null}; followGeneration?:boolean; generation?:DirectorGenerationSnapshot|null; activity?:DirectorWorkspaceActivity; onEditChapter?:(chapterId:string)=>void; editedChapter?:{id:string;revision:number}|null; onInlineChapterSaved?:(chapterId:string)=>Promise<void>|void; onInlineEditingChange?:(active:boolean)=>void; onActiveChapterChange?:(chapterId:string | null)=>void; onAdjustingCharacter?:(active:boolean)=>void; onOpenProseReview?:(suggestions:CharacterProfileImpactSuggestion[])=>void; openCharacterRequest?:{characterId:string;nonce:number}|null; onFocusContextChange?:(focus:WorkspaceFocusContext|null)=>void; onHandoffToBookEdit?:(prompt:string)=>void }) {
   useUiTranslation("directorNext");
   const {preferences: readingDisplay, updatePreferences: onReadingDisplayChange} = useReadingDisplayPreferences();
   const [characterAdjustment, setCharacterAdjustment] = useState<CharacterForwardPreview | null>(null);
@@ -140,6 +141,15 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
   const directorySelected:Selection=savedReview?.plan ? {kind:"plan",id:savedReview.plan.id}
     : reviewChapterId ? {kind:"chapter",id:reviewChapterId} : selected;
   const chapter = selected.kind === "chapter" ? displayBook.chapters.find(row => row.id === selected.id) : null;
+  const chapterProse = useWorkspaceChapterProse({
+    novelId: book.novel.id,
+    activeManuscriptProjectId: activeManuscriptId,
+    chapter: chapter ?? null,
+    preview,
+  });
+  useEffect(() => {
+    onActiveChapterChange?.(chapter?.id ?? null);
+  }, [chapter?.id, onActiveChapterChange]);
   const editChapter = !preview && onEditChapter ? onEditChapter : undefined;
   const canEditChapter = chapter && book.chapters.some(row=>row.id===chapter.id);
   const contentViewport = useRef<HTMLElement | null>(null);
@@ -293,6 +303,9 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
             onReadingDisplayChange={onReadingDisplayChange}
             onEdit={canEditChapter ? editChapter : undefined}
             canInlineEdit={!preview && Boolean(canEditChapter)}
+            proseLoading={chapterProse.loading}
+            proseLoadError={chapterProse.error}
+            onRetryLoadProse={preview ? undefined : () => { void chapterProse.reloadChapterProse(chapter.id); }}
             onInlineSaved={onInlineChapterSaved}
             onInlineEditingChange={onInlineEditingChange}
             initialSelectionAnchor={bookSessionRef.current?.selectionRangeByChapter?.[chapter.id] ?? null}

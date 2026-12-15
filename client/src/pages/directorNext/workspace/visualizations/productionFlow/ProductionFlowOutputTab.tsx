@@ -1,10 +1,12 @@
+import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, AlertTriangle } from "lucide-react";
 import type {
   ProductionFlowChapterOption,
   ProductionFlowNodeState,
 } from "@ai-novel/shared/types/director/productionFlow";
 import { parseChapterScenePlan } from "@ai-novel/shared/types/chapterLengthControl";
-import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
+import { hasChapterProse, isChapterContentUnloaded } from "@ai-novel/shared/types/director/workspaceStatus";
+import { getDirectorWorkspaceChapter } from "@/api/directorNext";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import type { Selection, WorkspaceBook } from "../../model";
@@ -39,14 +41,34 @@ export function ProductionFlowOutputTab({
   const chapter = selectedChapter?.chapterId
     ? book.chapters.find(row => row.id === selectedChapter.chapterId) ?? null
     : null;
+  const chapterNeedsProse = Boolean(
+    chapter
+    && isChapterContentUnloaded(chapter)
+    && book.novel.id
+    && book.novel.id !== "preview",
+  );
+  const chapterProseQuery = useQuery({
+    queryKey: ["director-workspace-chapter-prose", book.novel.id, chapter?.id ?? ""],
+    queryFn: ({ signal }) => getDirectorWorkspaceChapter(book.novel.id, chapter!.id, signal),
+    enabled: chapterNeedsProse,
+    retry: false,
+  });
   const plan = selectedChapter
     ? planning?.volumes.flatMap(vol => vol.chapters).find(item =>
       (selectedChapter.planId && item.id === selectedChapter.planId) || item.chapterOrder === selectedChapter.order,
     ) ?? null
     : null;
-  const execution = chapter
+  const executionFromWorkspace = chapter
     ? book.executionPlans?.find(item => item.id === chapter.id) ?? null
     : null;
+  const execution = executionFromWorkspace ?? (chapter && chapterProseQuery.data?.data?.executionPlan
+    ? {
+      id: chapter.id,
+      order: chapter.order,
+      title: chapter.title,
+      ...chapterProseQuery.data.data.executionPlan,
+    }
+    : null);
 
   // Stage 1: Opening
   if (["idea", "inspiration", "directions", "new-directions", "candidates", "titles", "discuss", "retitle", "choose"].includes(stepId)) {
@@ -329,10 +351,12 @@ export function ProductionFlowOutputTab({
   }
 
   // Chapter prose & quality steps
-  if (!chapter?.content?.trim()) {
+  if (!chapter || !hasChapterProse(chapter)) {
     return <p className="text-sm text-muted-foreground">{uiI18n.t("productionFlowNoChapterProseYet", { ns: "directorNext" })}</p>;
   }
-  const snippet = chapter.content.trim().slice(0, 420);
+  const resolvedContent = chapter.content ?? chapterProseQuery.data?.data?.content ?? null;
+  const trimmedContent = resolvedContent?.trim() ?? "";
+  const snippet = trimmedContent.slice(0, 420);
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -352,7 +376,9 @@ export function ProductionFlowOutputTab({
       ) : null}
       <div className="rounded-lg bg-muted/30 px-3.5 py-3">
         <p className="whitespace-pre-wrap break-words text-sm leading-7 text-foreground/90">
-          {snippet}{chapter.content.trim().length > 420 ? "…" : ""}
+          {trimmedContent
+            ? `${snippet}${trimmedContent.length > 420 ? "…" : ""}`
+            : uiI18n.t("editorSession.loadingChapterProse", { ns: "directorNext" })}
         </p>
       </div>
       <div className="flex flex-wrap gap-2">

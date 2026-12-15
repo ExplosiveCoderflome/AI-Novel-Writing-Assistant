@@ -5,7 +5,10 @@ import type {SimpleCreationShelfProjection,VolumePlanDocument} from "@ai-novel/s
 import {getSimpleCreationShelf,getNovelVolumeWorkspace} from "./novel";
 import type {DirectorWorkspaceMaterials,DirectorWorkspaceLedgers} from "@ai-novel/shared/types/director/workspace";
 import type {
+  DirectorWorkspaceChapterProse,
+  DirectorWorkspaceChaptersBatchResponse,
   DirectorWorkspaceDeltaResponse,
+  DirectorWorkspaceProseMode,
   DirectorWorkspaceRevisionSummary,
 } from "@ai-novel/shared/types/director/workspaceStatus";
 import type {DirectorRuntimeStatus, DirectorRecordWarning} from "@ai-novel/shared/types/director/runtimeStatus";
@@ -19,6 +22,7 @@ export interface DirectorReviewContext {
   chapterPlans?: {id:string;volumeId:string;chapterOrder:number}[];
 }
 export type DirectorWorkspace = Pick<SimpleCreationShelfProjection,"novel"|"chapters"|"bookCompletion"> & {
+  proseMode?: DirectorWorkspaceProseMode;
   revision?: DirectorWorkspaceRevisionSummary;
   continuationStoryInput?:string|null;
   outlineBinding?:import("@ai-novel/shared/types/outlineOpenBook").OutlineBookBindingView;
@@ -32,13 +36,50 @@ export type DirectorWorkspace = Pick<SimpleCreationShelfProjection,"novel"|"chap
   characterForwardPlanNotices?: CharacterForwardPlanNotice[];
   executionPlans?: {id:string;order:number;title:string;taskSheet:string|null;sceneCards:string|null;targetWordCount:number|null;mustAvoid:string|null}[];
 };
-export async function getDirectorWorkspace(novelId:string): Promise<ApiResponse<DirectorWorkspace>> {
-  try {return (await apiClient.get(`/director-next/novels/${encodeURIComponent(novelId)}/workspace`,{silentErrorStatuses:[404],errorPresentation:"inline"})).data;}
-  catch(error) {
+
+export interface DirectorWorkspaceReadOptions {
+  proseMode?: DirectorWorkspaceProseMode;
+  includeChapterIds?: string[];
+  includeLatestWritten?: boolean;
+}
+
+function buildWorkspaceReadParams(
+  options?: DirectorWorkspaceReadOptions & { knownRevision?: string | null },
+): Record<string, string> | undefined {
+  const params: Record<string, string> = {};
+  if (options?.knownRevision) {
+    params.knownRevision = options.knownRevision;
+  }
+  if (options?.proseMode) {
+    params.proseMode = options.proseMode;
+  }
+  if (options?.includeChapterIds?.length) {
+    const ids = options.includeChapterIds.map((id) => id.trim()).filter(Boolean);
+    if (ids.length) {
+      params.includeChapterIds = ids.join(",");
+    }
+  }
+  if (typeof options?.includeLatestWritten === "boolean") {
+    params.includeLatestWritten = options.includeLatestWritten ? "1" : "0";
+  }
+  return Object.keys(params).length ? params : undefined;
+}
+
+export async function getDirectorWorkspace(
+  novelId: string,
+  options?: DirectorWorkspaceReadOptions,
+): Promise<ApiResponse<DirectorWorkspace>> {
+  try {
+    return (await apiClient.get(`/director-next/novels/${encodeURIComponent(novelId)}/workspace`, {
+      params: buildWorkspaceReadParams(options),
+      silentErrorStatuses: [404],
+      errorPresentation: "inline",
+    })).data;
+  } catch (error) {
     if ((error as ApiHttpError).status !== 404) throw error;
-    const [shelf,planning]=await Promise.all([getSimpleCreationShelf(novelId),getNovelVolumeWorkspace(novelId)]);
+    const [shelf, planning] = await Promise.all([getSimpleCreationShelf(novelId), getNovelVolumeWorkspace(novelId)]);
     if (!shelf.data) return shelf;
-    return {...shelf,data:{...shelf.data,planning:planning.data}};
+    return { ...shelf, data: { ...shelf.data, planning: planning.data } };
   }
 }
 
@@ -52,19 +93,20 @@ export async function getDirectorWorkspaceStatus(novelId: string): Promise<ApiRe
 export async function getDirectorWorkspaceDelta(
   novelId: string,
   knownRevision?: string | null,
+  options?: DirectorWorkspaceReadOptions,
 ): Promise<ApiResponse<DirectorWorkspaceDeltaResponse<DirectorWorkspace>>> {
   try {
     return (await apiClient.get<ApiResponse<DirectorWorkspaceDeltaResponse<DirectorWorkspace>>>(
       `/director-next/novels/${encodeURIComponent(novelId)}/workspace/delta`,
       {
-        params: knownRevision ? { knownRevision } : undefined,
+        params: buildWorkspaceReadParams({ ...options, knownRevision }),
         silentErrorStatuses: [404],
         errorPresentation: "inline",
       },
     )).data;
   } catch (error) {
     if ((error as ApiHttpError).status !== 404) throw error;
-    const fallback = await getDirectorWorkspace(novelId);
+    const fallback = await getDirectorWorkspace(novelId, options);
     if (!fallback.data) {
       return { success: false, error: fallback.error };
     }
@@ -93,6 +135,36 @@ export async function getDirectorWorkspaceDelta(
       },
     };
   }
+}
+
+export async function getDirectorWorkspaceChapter(
+  novelId: string,
+  chapterId: string,
+  signal?: AbortSignal,
+): Promise<ApiResponse<DirectorWorkspaceChapterProse>> {
+  return (await apiClient.get<ApiResponse<DirectorWorkspaceChapterProse>>(
+    `/director-next/novels/${encodeURIComponent(novelId)}/workspace/chapters/${encodeURIComponent(chapterId)}`,
+    { signal, errorPresentation: "inline" },
+  )).data;
+}
+
+export async function getDirectorWorkspaceChapters(
+  novelId: string,
+  query: { ids?: string[]; from?: number; to?: number },
+  signal?: AbortSignal,
+): Promise<ApiResponse<DirectorWorkspaceChaptersBatchResponse>> {
+  const params: Record<string, string | number> = {};
+  if (query.ids?.length) {
+    params.ids = query.ids.join(",");
+  }
+  if (typeof query.from === "number" && typeof query.to === "number") {
+    params.from = query.from;
+    params.to = query.to;
+  }
+  return (await apiClient.get<ApiResponse<DirectorWorkspaceChaptersBatchResponse>>(
+    `/director-next/novels/${encodeURIComponent(novelId)}/workspace/chapters`,
+    { params, signal, errorPresentation: "inline" },
+  )).data;
 }
 
 export async function getChapterContractPreview(novelId:string,chapterId:string) {

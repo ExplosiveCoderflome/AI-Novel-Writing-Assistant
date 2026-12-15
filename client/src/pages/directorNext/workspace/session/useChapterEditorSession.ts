@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isChapterContentUnloaded } from "@ai-novel/shared/types/director/workspaceStatus";
 import type { WorkspaceChapter } from "../model";
 import {
   buildChapterDraftStorageKey,
@@ -96,6 +97,7 @@ export function useChapterEditorSession(input: {
     const state = latestStateRef.current;
     if (state.isPreview || !state.novelId) return;
     const currentEdition = snapshot?.edition ?? state.edition;
+    if (isChapterContentUnloaded(currentEdition)) return;
     const nextTitle = snapshot?.title ?? state.draftTitle;
     const nextContent = snapshot?.content ?? state.draftContent;
     const isDirtyNow = nextTitle.trim() !== currentEdition.title.trim() || nextContent !== (currentEdition.content ?? "");
@@ -150,7 +152,7 @@ export function useChapterEditorSession(input: {
   // Restore saved local draft on chapter mount or once editing becomes available (e.g. after live streaming finishes).
   const hydratedChapterRef = useRef<string | null>(null);
   useEffect(() => {
-    if (isPreview || !novelId || !edition.id) return;
+    if (isPreview || !novelId || !edition.id || isChapterContentUnloaded(edition)) return;
     const chapterKey = `${novelId}:${activeManuscriptId ?? "default"}:${edition.id}`;
     if (hydratedChapterRef.current === chapterKey) return;
 

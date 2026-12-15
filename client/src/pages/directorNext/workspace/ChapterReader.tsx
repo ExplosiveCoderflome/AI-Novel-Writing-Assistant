@@ -4,6 +4,7 @@ import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextV
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, BookMarked, BookOpenCheck, CircleHelp, History, Lock, LockOpen, Pencil, Sparkles, Users } from "lucide-react";
+import { isChapterContentUnloaded } from "@ai-novel/shared/types/director/workspaceStatus";
 import type { ChapterEditorCandidate } from "@ai-novel/shared/types/novel";
 import type { ChapterContractPreview } from "@ai-novel/shared/types/director/chapterContract/preview";
 import type { HumanStyleIssueTag } from "@ai-novel/shared/types/styleEngine";
@@ -34,6 +35,7 @@ import {
   type SavedChapterDraftRecord,
   type SavedProseSelectionAnchor,
 } from "./session";
+import { shouldHydrateChapterEdition } from "./chapterProseLoader";
 import {
   buildHumanFeedbackInstruction,
   buildHumanFeedbackRepairBrief,
@@ -64,6 +66,9 @@ export function ChapterReader({
   onReadingDisplayChange,
   onEdit,
   canInlineEdit = false,
+  proseLoading = false,
+  proseLoadError = null,
+  onRetryLoadProse,
   onInlineSaved,
   onInlineEditingChange,
   initialSelectionAnchor = null,
@@ -89,6 +94,9 @@ export function ChapterReader({
   onReadingDisplayChange: (next: ReadingDisplayPreferences) => void;
   onEdit?: (chapterId: string) => void;
   canInlineEdit?: boolean;
+  proseLoading?: boolean;
+  proseLoadError?: string | null;
+  onRetryLoadProse?: () => void;
   onInlineSaved?: (chapterId: string) => Promise<void> | void;
   onInlineEditingChange?: (active: boolean) => void;
   initialSelectionAnchor?: SavedProseSelectionAnchor | null;
@@ -135,8 +143,17 @@ export function ChapterReader({
   });
 
   useEffect(() => {
-    if (followGeneration && !isEditing) setEdition(chapter);
-  }, [chapter, followGeneration, isEditing]);
+    const decision = shouldHydrateChapterEdition({
+      currentEdition: edition,
+      incomingChapter: chapter,
+      isEditing,
+      followGeneration,
+    });
+    if (!decision.hydrate) return;
+    setEdition(chapter);
+    setDraftTitle(chapter.title);
+    setDraftContent(chapter.content ?? "");
+  }, [chapter, edition, followGeneration, isEditing]);
 
   useEffect(() => {
     onInlineEditingChange?.(isEditing);
@@ -147,9 +164,13 @@ export function ChapterReader({
 
   const live = followGeneration && generation?.chapterId === chapter.id ? generation : null;
   const isWriting = live?.state === "writing";
+  const proseUnloaded = isChapterContentUnloaded(edition);
   const content = live?.content ?? edition.content;
   const paragraphs = useMemo(() => (content ? splitParagraphRanges(content) : []), [content]);
-  const changed = !followGeneration && (edition.updatedAt !== chapter.updatedAt || edition.content !== chapter.content);
+  const changed = !followGeneration
+    && !proseUnloaded
+    && (edition.updatedAt !== chapter.updatedAt
+      || (!isChapterContentUnloaded(chapter) && edition.content !== chapter.content));
   const provenance = resolveWorkspaceChapterProvenance(edition);
   const provenanceText = provenanceLabel(provenance);
   const isLocked = provenance === "human_locked";
@@ -516,7 +537,7 @@ export function ChapterReader({
   ]);
 
   function startInlineEdit() {
-    if (!canInlineEdit || isWriting || isLocked) return;
+    if (!canInlineEdit || isWriting || isLocked || proseUnloaded) return;
     clearSelectionFeedback();
     setDraftTitle(edition.title);
     setDraftContent(edition.content ?? "");
@@ -644,7 +665,7 @@ export function ChapterReader({
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={isWriting || isLocked || lockMutation.isPending}
+                    disabled={isWriting || isLocked || proseUnloaded || lockMutation.isPending}
                     title={isLocked ? uiI18n.t("proseUnlockThisFinalizedChapterBeforeEditing", {ns: "directorNext"}) : uiI18n.t("proseEditTheTitleAndManuscriptInTheReader", {ns: "directorNext"})}
                     onClick={startInlineEdit}
                   >
@@ -816,7 +837,21 @@ export function ChapterReader({
       {changed ? (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status">
           {isEditing ? uiI18n.t("proseANewerVersionWasSavedInTheBackground", {ns: "directorNext"}) : uiI18n.t("newSavedContentInChapter", {ns: "directorNext"})}
-          {!isEditing ? <Button size="sm" variant="outline" onClick={() => { setEdition(chapter); setSavedNotice(null); }}>{uiI18n.t("viewNewContent", {ns: "directorNext"})}</Button> : null}
+          {!isEditing ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setEdition(chapter);
+                setSavedNotice(null);
+                if (isChapterContentUnloaded(chapter)) {
+                  onRetryLoadProse?.();
+                }
+              }}
+            >
+              {uiI18n.t("viewNewContent", {ns: "directorNext"})}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </header>
@@ -936,6 +971,27 @@ export function ChapterReader({
       </div>
     ) : isWriting ? (
       <p className="py-16 text-center text-sm text-muted-foreground">{uiI18n.t("preparingManuscriptOutput", {ns: "directorNext"})}</p>
+    ) : proseUnloaded ? (
+      <div className="space-y-3 py-16 text-center" role={proseLoadError ? "alert" : "status"}>
+        {proseLoadError ? (
+          <>
+            <p className="text-sm text-destructive">
+              {uiI18n.t("editorSession.chapterProseLoadFailed", { ns: "directorNext", reason: proseLoadError })}
+            </p>
+            {onRetryLoadProse ? (
+              <Button size="sm" variant="outline" onClick={onRetryLoadProse}>
+                {uiI18n.t("editorSession.retryLoadChapterProse", { ns: "directorNext" })}
+              </Button>
+            ) : null}
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {proseLoading
+              ? uiI18n.t("editorSession.loadingChapterProse", { ns: "directorNext" })
+              : uiI18n.t("editorSession.loadingChapterProse", { ns: "directorNext" })}
+          </p>
+        )}
+      </div>
     ) : (
       <div className="space-y-5 py-10">
         {(emptyChapterObjective || emptyChapterSummary) ? (

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, History, Save } from "lucide-react";
 import type { DirectorBookHistorySnapshot } from "@ai-novel/shared/types/director/bookHistory";
-import { getDirectorBookHistory } from "@/api/directorNext";
+import { isChapterContentUnloaded, type ChapterContentAvailability } from "@ai-novel/shared/types/director/workspaceStatus";
+import { getDirectorBookHistory, getDirectorWorkspaceChapter } from "@/api/directorNext";
 import { createNovelSnapshot, getNovelChapterSnapshot } from "@/api/novel/production";
 import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
@@ -69,7 +70,14 @@ export function BookHistoryDialog({
   onClose,
 }: {
   novelId: string;
-  currentChapters: Array<{ id: string; order: number; title: string; content: string | null }>;
+  currentChapters: Array<{
+    id: string;
+    order: number;
+    title: string;
+    content: string | null;
+    hasContent?: boolean;
+    contentAvailability?: ChapterContentAvailability;
+  }>;
   onOpenChapter?: (chapterId: string) => void;
   onClose: () => void;
 }) {
@@ -104,6 +112,19 @@ export function BookHistoryDialog({
   }, [snapshots, selectedSnapshotId]);
 
   const selectedSnapshot = snapshots.find((item) => item.id === selectedSnapshotId) ?? null;
+
+  const currentChapterForCompare = comparingChapterId
+    ? currentChapters.find((item) => item.id === comparingChapterId) ?? null
+    : null;
+  const currentChapterNeedsLoad = Boolean(
+    comparingChapterId && currentChapterForCompare && isChapterContentUnloaded(currentChapterForCompare),
+  );
+  const currentChapterProseQuery = useQuery({
+    queryKey: ["director-workspace-chapter-prose", novelId, comparingChapterId ?? ""],
+    queryFn: ({ signal }) => getDirectorWorkspaceChapter(novelId, comparingChapterId!, signal),
+    enabled: currentChapterNeedsLoad,
+    retry: false,
+  });
 
   const chapterDetailQuery = useQuery({
     queryKey: ["director-chapter-snapshot-detail", novelId, comparingChapterId ?? "", selectedSnapshotId ?? ""],
@@ -322,7 +343,9 @@ export function BookHistoryDialog({
                         {uiI18n.t("historyAndCurve.currentSavedLabel", { ns: "directorNext" })}
                       </h4>
                       <div className="max-h-60 overflow-y-auto whitespace-pre-wrap text-xs leading-6 text-foreground/90">
-                        {currentChapter?.content || "—"}
+                        {currentChapterNeedsLoad && currentChapterProseQuery.isLoading
+                          ? uiI18n.t("editorSession.loadingChapterProse", { ns: "directorNext" })
+                          : (currentChapter?.content ?? currentChapterProseQuery.data?.data?.content) || "—"}
                       </div>
                     </section>
                     <section className="space-y-1.5 rounded-xl bg-primary/[0.04] p-3.5">

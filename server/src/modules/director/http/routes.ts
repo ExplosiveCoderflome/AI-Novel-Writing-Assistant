@@ -18,9 +18,11 @@ export interface DirectorNextHttpDeps {
   validateUsageCursor?: (runId: string, cursor: string) => void;
   readNovelInvocation?: (novelId: string, invocationId: string) => Promise<unknown>;
   readNovelUsage?: (novelId: string, query: {limit?: number; cursor?: string; chapterId?: string; stage?: string; provider?: string; model?: string; status?: "completed" | "partial" | "failed"}) => Promise<unknown>;
-  readWorkspace?: (novelId: string) => Promise<unknown>;
+  readWorkspace?: (novelId: string, options?: { proseMode?: "full" | "summary"; includeChapterIds?: string[]; includeLatestWritten?: boolean }) => Promise<unknown>;
   readWorkspaceStatus?: (novelId: string) => Promise<unknown>;
-  readWorkspaceDelta?: (novelId: string, options?: { knownRevision?: string | null }) => Promise<unknown>;
+  readWorkspaceDelta?: (novelId: string, options?: { knownRevision?: string | null; proseMode?: "full" | "summary"; includeChapterIds?: string[]; includeLatestWritten?: boolean }) => Promise<unknown>;
+  readWorkspaceChapter?: (novelId: string, chapterId: string) => Promise<unknown>;
+  readWorkspaceChaptersBatch?: (novelId: string, options: { ids?: string[]; from?: number; to?: number }) => Promise<unknown>;
   readProductionFlow?: (novelId: string, options?: { chapterId?: string; locale?: "zh-CN" | "en" }) => Promise<unknown>;
   readChapterContractPreview?: (novelId: string, chapterId: string) => Promise<unknown>;
   readChapterChangeReport?: (novelId: string, chapterId: string) => Promise<unknown>;
@@ -209,25 +211,109 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     }, 15_000);
     res.on("close", () => { clearInterval(flush); clearInterval(heartbeat); unsubscribe(); });
   });
+  const parseCommaIds = (raw: unknown): string[] | undefined => {
+    if (typeof raw !== "string") return undefined;
+    const ids = raw.split(",").map((part) => part.trim()).filter(Boolean);
+    return ids.length ? ids : undefined;
+  };
+  const optionalBoolFlag = z.preprocess(
+    (value) => (value === "1" || value === "true" ? true : value === "0" || value === "false" ? false : value),
+    z.boolean().optional(),
+  );
+  const workspaceProseQuerySchema = z.object({
+    proseMode: z.enum(["full", "summary"]).optional(),
+    includeChapterIds: z.string().max(4000).optional(),
+    includeLatestWritten: optionalBoolFlag,
+  });
+
   router.get("/novels/:novelId/workspace",asyncRoute(async(req,res)=>{
     const id=nonEmpty.safeParse(req.params.novelId);
+    const query=workspaceProseQuerySchema.safeParse(req.query);
     if (!id.success) {sendValidationError(res,id.error);return;}
+    if (!query.success) {sendValidationError(res,query.error);return;}
     if (!deps.readWorkspace) {res.status(404).json({success:false,error:"小说内容入口未配置。"});return;}
-    res.json({success:true,data:await deps.readWorkspace(id.data)});
+    const includeChapterIds = parseCommaIds(query.data.includeChapterIds);
+    if (includeChapterIds && includeChapterIds.length > 20) {
+      res.status(400).json({success:false,error:"单次内联读取章节数超过上限。"});
+      return;
+    }
+    try {
+      res.json({success:true,data:await deps.readWorkspace(id.data,{
+        proseMode: query.data.proseMode,
+        includeChapterIds,
+        includeLatestWritten: query.data.includeLatestWritten,
+      })});
+    } catch (error) { if (!sendKnownError(res,error)) throw error; }
   }));
   router.get("/novels/:novelId/workspace/status",asyncRoute(async(req,res)=>{
     const id=nonEmpty.safeParse(req.params.novelId);
     if (!id.success) {sendValidationError(res,id.error);return;}
     if (!deps.readWorkspaceStatus) {res.status(404).json({success:false,error:"工作台状态入口未配置。"});return;}
-    res.json({success:true,data:await deps.readWorkspaceStatus(id.data)});
+    try {
+      res.json({success:true,data:await deps.readWorkspaceStatus(id.data)});
+    } catch (error) { if (!sendKnownError(res,error)) throw error; }
   }));
   router.get("/novels/:novelId/workspace/delta",asyncRoute(async(req,res)=>{
     const id=nonEmpty.safeParse(req.params.novelId);
-    const query=z.object({knownRevision:z.string().trim().min(1).max(128).optional()}).safeParse(req.query);
+    const query=workspaceProseQuerySchema.extend({
+      knownRevision: z.string().trim().min(1).max(128).optional(),
+    }).safeParse(req.query);
     if (!id.success) {sendValidationError(res,id.error);return;}
     if (!query.success) {sendValidationError(res,query.error);return;}
     if (!deps.readWorkspaceDelta) {res.status(404).json({success:false,error:"工作台增量刷新入口未配置。"});return;}
-    res.json({success:true,data:await deps.readWorkspaceDelta(id.data,{knownRevision:query.data.knownRevision ?? null})});
+    const includeChapterIds = parseCommaIds(query.data.includeChapterIds);
+    if (includeChapterIds && includeChapterIds.length > 20) {
+      res.status(400).json({success:false,error:"单次内联读取章节数超过上限。"});
+      return;
+    }
+    try {
+      res.json({success:true,data:await deps.readWorkspaceDelta(id.data,{
+        knownRevision: query.data.knownRevision ?? null,
+        proseMode: query.data.proseMode,
+        includeChapterIds,
+        includeLatestWritten: query.data.includeLatestWritten,
+      })});
+    } catch (error) { if (!sendKnownError(res,error)) throw error; }
+  }));
+  router.get("/novels/:novelId/workspace/chapters",asyncRoute(async(req,res)=>{
+    const id=nonEmpty.safeParse(req.params.novelId);
+    const query=z.object({
+      ids: z.string().max(8000).optional(),
+      from: z.coerce.number().int().positive().optional(),
+      to: z.coerce.number().int().positive().optional(),
+    }).safeParse(req.query);
+    if (!id.success) {sendValidationError(res,id.error);return;}
+    if (!query.success) {sendValidationError(res,query.error);return;}
+    if (!deps.readWorkspaceChaptersBatch) {res.status(404).json({success:false,error:"批量章节正文读取入口未配置。"});return;}
+    const ids = parseCommaIds(query.data.ids);
+    const hasRange = typeof query.data.from === "number" && typeof query.data.to === "number";
+    if (!ids?.length && !hasRange) {
+      res.status(400).json({success:false,error:"请提供章节 ID 或章节范围。"});
+      return;
+    }
+    if ((typeof query.data.from === "number") !== (typeof query.data.to === "number")) {
+      res.status(400).json({success:false,error:"章节范围参数不完整。"});
+      return;
+    }
+    if (ids && ids.length > 50) {
+      res.status(400).json({success:false,error:"单次最多读取 50 章正文。"});
+      return;
+    }
+    if (hasRange && (query.data.to! < query.data.from! || query.data.to! - query.data.from! + 1 > 50)) {
+      res.status(400).json({success:false,error:"单次最多读取 50 章正文。"});
+      return;
+    }
+    try {
+      res.json({success:true,data:await deps.readWorkspaceChaptersBatch(id.data,{ids,from:query.data.from,to:query.data.to})});
+    } catch (error) { if (!sendKnownError(res,error)) throw error; }
+  }));
+  router.get("/novels/:novelId/workspace/chapters/:chapterId",asyncRoute(async(req,res)=>{
+    const params=z.object({novelId:nonEmpty,chapterId:nonEmpty}).safeParse(req.params);
+    if (!params.success) {sendValidationError(res,params.error);return;}
+    if (!deps.readWorkspaceChapter) {res.status(404).json({success:false,error:"单章正文读取入口未配置。"});return;}
+    try {
+      res.json({success:true,data:await deps.readWorkspaceChapter(params.data.novelId,params.data.chapterId)});
+    } catch (error) { if (!sendKnownError(res,error)) throw error; }
   }));
   router.get("/novels/:novelId/production-flow",asyncRoute(async(req,res)=>{
     const id=nonEmpty.safeParse(req.params.novelId);

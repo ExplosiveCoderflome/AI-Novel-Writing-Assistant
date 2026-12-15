@@ -3,6 +3,7 @@ import {assetFieldLabel} from "./presentation";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {VolumeSummaryText} from "./reading/VolumeSummaryEmphasis";
+import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
 import type { Selection, WorkspaceBook } from "./model";
 import { buildStoryDirectory, beatSelection, chapterSelection } from "./planning";
 import { Button } from "@/components/ui/button";
@@ -116,7 +117,7 @@ export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
       <SavedFields labelFor={assetFieldLabel} lead fields={[["discussionVolumeSummary",volume.summary,<VolumeSummaryText id={volume.id} text={volume.summary}/>],["discussionReaderPromise",volume.mainPromise],["primaryPressure",volume.primaryPressureSource]]}/>
       {volume.climax || volume.payoffType ? <AssetSection title={uiI18n.t("assetsVolumeClimaxAndResolution", {ns: "directorNext"})}><SavedFields labelFor={assetFieldLabel} fields={[["discussionVolumeClimax",volume.climax],["volumePayoff",volume.payoffType]]}/></AssetSection> : null}
       <h3 className="mt-5 text-sm font-medium"><UiText namespace="directorNext" messageKey="beatCount" values={{length: (group.beats.length)}} /></h3>
-      {group.beats.map(({beat,chapters})=><button key={beat.key} onClick={()=>onSelect(beatSelection(volume.id,beat))} className="flex w-full justify-between gap-3 border-b border-border/30 py-3 text-left text-sm hover:text-primary"><span>{beat.title || beat.label}</span><span className="text-xs text-muted-foreground"><UiText namespace="directorNext" messageKey="readableChapters" values={{length: (chapters.filter(row=>row.chapter?.content?.trim()).length), length2: (chapters.length)}} /></span></button>)}
+      {group.beats.map(({beat,chapters})=><button key={beat.key} onClick={()=>onSelect(beatSelection(volume.id,beat))} className="flex w-full justify-between gap-3 border-b border-border/30 py-3 text-left text-sm hover:text-primary"><span>{beat.title || beat.label}</span><span className="text-xs text-muted-foreground"><UiText namespace="directorNext" messageKey="readableChapters" values={{length: (chapters.filter(row=>hasChapterProse(row.chapter)).length), length2: (chapters.length)}} /></span></button>)}
       {!group.beats.length ? <p className="py-3 text-sm text-muted-foreground">{uiI18n.t("beatsPendingPlanning", {ns: "directorNext"})}</p> : null}
     </> : selected.kind === "beat" ? <>
       <SavedFields labelFor={assetFieldLabel} lead fields={[["assetsPlotDirection",beat?.summary],["assetsSuggestedChapterRange",beat?.chapterSpanHint]]}/>
@@ -155,7 +156,7 @@ export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
         )}
       </section>
     ) : null}
-    {selected.kind !== "plan" ? <section className="mt-5"><h3 className="text-sm font-medium">{uiI18n.t("belongingChapter", {ns: "directorNext"})}</h3>{chapters.map(row=><button key={row.plan?.id} onClick={()=>onSelect(chapterSelection(row))} className="flex w-full items-center justify-between gap-3 border-b border-border/30 py-3 text-left text-sm hover:text-primary"><span><UiText namespace="directorNext" messageKey="chapterOrderWithValue" values={{chapterOrder: (row.plan?.chapterOrder), value2: (row.chapter?.title ?? row.plan?.title)}} /></span><span className="shrink-0 text-xs text-muted-foreground">{row.chapter?.content?.trim() ? uiI18n.t("readable", {ns: "directorNext"}) : uiI18n.t("manuscriptPending", {ns: "directorNext"})}</span></button>)}{!chapters.length ? <p className="py-3 text-sm text-muted-foreground">{uiI18n.t("noChapterPlans", {ns: "directorNext"})}</p> : null}</section> : null}
+    {selected.kind !== "plan" ? <section className="mt-5"><h3 className="text-sm font-medium">{uiI18n.t("belongingChapter", {ns: "directorNext"})}</h3>{chapters.map(row=><button key={row.plan?.id} onClick={()=>onSelect(chapterSelection(row))} className="flex w-full items-center justify-between gap-3 border-b border-border/30 py-3 text-left text-sm hover:text-primary"><span><UiText namespace="directorNext" messageKey="chapterOrderWithValue" values={{chapterOrder: (row.plan?.chapterOrder), value2: (row.chapter?.title ?? row.plan?.title)}} /></span><span className="shrink-0 text-xs text-muted-foreground">{hasChapterProse(row.chapter) ? uiI18n.t("readable", {ns: "directorNext"}) : uiI18n.t("manuscriptPending", {ns: "directorNext"})}</span></button>)}{!chapters.length ? <p className="py-3 text-sm text-muted-foreground">{uiI18n.t("noChapterPlans", {ns: "directorNext"})}</p> : null}</section> : null}
     {entry?.chapter ? <ChapterContractPreview novelId={book.novel.id} chapterId={entry.chapter.id}
       revision={JSON.stringify([targets,entry.chapter.updatedAt])}/> : null}
   </div>;
