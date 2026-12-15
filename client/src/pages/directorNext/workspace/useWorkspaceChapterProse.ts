@@ -27,8 +27,15 @@ export function useWorkspaceChapterProse(input: {
   activeManuscriptProjectId: string | null;
   chapter: WorkspaceChapter | null;
   preview: boolean;
+  loadChapterProse?: typeof getDirectorWorkspaceChapter;
 }): WorkspaceChapterProseState {
-  const { novelId, activeManuscriptProjectId, chapter, preview } = input;
+  const {
+    novelId,
+    activeManuscriptProjectId,
+    chapter,
+    preview,
+    loadChapterProse = getDirectorWorkspaceChapter,
+  } = input;
   const queryClient = useQueryClient();
   const [loadingChapterId, setLoadingChapterId] = useState<string | null>(null);
   const [errorState, setErrorState] = useState<{ chapterId: string; message: string } | null>(null);
@@ -72,7 +79,7 @@ export function useWorkspaceChapterProse(input: {
     setErrorState((prev) => (prev?.chapterId === targetChapterId ? null : prev));
 
     try {
-      const response = await getDirectorWorkspaceChapter(novelId, targetChapterId, controller.signal);
+      const response = await loadChapterProse(novelId, targetChapterId, controller.signal);
       const loaded = response.data;
       if (!loaded) {
         throw new Error(response.error || "章节正文加载失败。");
@@ -101,6 +108,19 @@ export function useWorkspaceChapterProse(input: {
       );
 
       if (!decision.applyToCache) {
+        const isStillActiveRequest = requestSeqRef.current === requestSeq
+          && guardRef.current.novelId === novelId
+          && guardRef.current.selectedChapterId === targetChapterId
+          && (guardRef.current.activeManuscriptProjectId ?? null) === (expectedManuscriptProjectId ?? null);
+        if (isStillActiveRequest && (decision.reason === "stale_version" || decision.reason === "manuscript_changed")) {
+          setLoadingChapterId((current) => (current === targetChapterId ? null : current));
+          setErrorState({
+            chapterId: targetChapterId,
+            message: decision.reason === "stale_version"
+              ? "返回的正文内容不是最新版本，请重试加载。"
+              : "作品稿本版本已更新，请重试加载最新正文。",
+          });
+        }
         return null;
       }
 
@@ -129,7 +149,7 @@ export function useWorkspaceChapterProse(input: {
       setErrorState({ chapterId: targetChapterId, message });
       return null;
     }
-  }, [novelId, preview, queryClient]);
+  }, [loadChapterProse, novelId, preview, queryClient]);
 
   useEffect(() => {
     if (!needsLoad || !chapterId) {

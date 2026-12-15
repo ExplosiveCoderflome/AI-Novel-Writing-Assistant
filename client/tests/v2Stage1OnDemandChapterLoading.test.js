@@ -35,6 +35,7 @@ export {
   resolveSelection,
 } from './src/pages/directorNext/workspace/model';
 export { resolveWorkspaceChapterProvenance } from './src/pages/directorNext/workspace/chapterProvenance';
+export { useWorkspaceChapterProse } from './src/pages/directorNext/workspace/useWorkspaceChapterProse';
 `,
     },
     bundle: true,
@@ -456,4 +457,175 @@ test("T06 workspace helpers never misclassify unloaded written chapters as empty
 
   const ws = makeWorkspace([emptyCh, unloadedWrittenCh]);
   assert.deepEqual(resolveSelection(null, ws), { kind: "chapter", id: "ch-2" });
+});
+
+test("T06 hook regression (#426 P2): stale_version on active request ends loading with retry error while delayed stale response never clears newer request loading", async () => {
+  const { useWorkspaceChapterProse } = mod;
+  const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
+  const React = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+
+  const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", { url: "http://localhost/" });
+  const prev = {
+    window: globalThis.window,
+    document: globalThis.document,
+    navigator: globalThis.navigator,
+    IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  };
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+  const newerSummaryChapter = makeChapter({
+    id: "ch-stale-repro",
+    order: 12,
+    title: "第十二章",
+    content: null,
+    contentAvailability: "unloaded",
+    updatedAt: "2026-12-15T10:05:00.000Z",
+    wordCount: 3400,
+    contentVersion: "ver-12-new",
+  });
+  const olderStalePayload = {
+    ...makeChapter({
+      id: "ch-stale-repro",
+      order: 12,
+      title: "第十二章",
+      content: "旧版本正文，绝不能写入缓存。",
+      contentAvailability: "loaded",
+      updatedAt: "2026-12-15T10:00:00.000Z",
+      wordCount: 3000,
+      contentVersion: "ver-12-old",
+    }),
+    activeManuscriptProjectId: null,
+  };
+  const freshPayload = {
+    ...makeChapter({
+      id: "ch-stale-repro",
+      order: 12,
+      title: "第十二章",
+      content: "最新版本的完整正文。",
+      contentAvailability: "loaded",
+      updatedAt: "2026-12-15T10:05:00.000Z",
+      wordCount: 3400,
+      contentVersion: "ver-12-new",
+    }),
+    activeManuscriptProjectId: null,
+  };
+
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(["directorBookWorkspace", "novel-1"], {
+    success: true,
+    data: makeWorkspace([newerSummaryChapter]),
+  });
+
+  const pendingResolvers = [];
+  let callCount = 0;
+  const loadChapterProse = (_novelId, _chapterId, _signal) => {
+    callCount += 1;
+    return new Promise((resolve) => {
+      pendingResolvers.push(resolve);
+    });
+  };
+
+  let latestState = null;
+  function Harness(props) {
+    latestState = useWorkspaceChapterProse({
+      novelId: "novel-1",
+      activeManuscriptProjectId: null,
+      chapter: props.chapter,
+      preview: false,
+      loadChapterProse,
+    });
+    return null;
+  }
+
+  const root = createRoot(dom.window.document.getElementById("root"));
+  try {
+    // 1. Mount with unloaded newer-version chapter -> triggers 1st request
+    await React.act(async () => {
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(Harness, { chapter: newerSummaryChapter }),
+        ),
+      );
+    });
+    assert.equal(callCount, 1);
+    assert.equal(latestState.loading, true);
+    assert.equal(latestState.error, null);
+
+    // 2. 1st request returns an older updatedAt -> rejected as stale_version
+    // Must NOT write stale prose to cache, MUST stop loading, and MUST expose retryable error
+    await React.act(async () => {
+      pendingResolvers.shift()({ success: true, data: olderStalePayload });
+    });
+    assert.equal(latestState.loading, false, "Active request rejected as stale_version must stop loading");
+    assert.ok(latestState.error, "Active request rejected as stale_version must surface an error for retry UI");
+    const cachedAfterStale = queryClient.getQueryData(["directorBookWorkspace", "novel-1"]);
+    assert.equal(cachedAfterStale.data.chapters[0].content, null, "Stale prose must never be written to cache");
+    assert.equal(cachedAfterStale.data.chapters[0].contentAvailability, "unloaded");
+
+    // 3. Re-rendering with the same chapter version does not get stuck in loading=true
+    await React.act(async () => {
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(Harness, { chapter: { ...newerSummaryChapter } }),
+        ),
+      );
+    });
+    assert.equal(latestState.loading, false);
+    assert.ok(latestState.error);
+
+    // 4. Author triggers retry (req #2), then immediately triggers another retry (req #3).
+    // If delayed req #2 resolves late with stale_version, it MUST NOT clear req #3's loading state!
+    let retry2Promise;
+    let retry3Promise;
+    await React.act(async () => {
+      retry2Promise = latestState.reloadChapterProse("ch-stale-repro");
+    });
+    assert.equal(callCount, 2);
+    assert.equal(latestState.loading, true);
+    assert.equal(latestState.error, null);
+
+    await React.act(async () => {
+      retry3Promise = latestState.reloadChapterProse("ch-stale-repro");
+    });
+    assert.equal(callCount, 3);
+    assert.equal(latestState.loading, true);
+
+    const resolveReq2 = pendingResolvers.shift();
+    const resolveReq3 = pendingResolvers.shift();
+    await React.act(async () => {
+      resolveReq2({ success: true, data: olderStalePayload });
+      await retry2Promise;
+    });
+    assert.equal(latestState.loading, true, "Superseded late response must never clear newer request loading state");
+    assert.equal(latestState.error, null, "Superseded late response must not set an error over an active retry");
+
+    // 5. Latest retry (req #3) resolves with fresh prose -> writes cache and ends loading cleanly
+    await React.act(async () => {
+      resolveReq3({ success: true, data: freshPayload });
+      await retry3Promise;
+    });
+    assert.equal(latestState.loading, false);
+    assert.equal(latestState.error, null);
+    const cachedAfterFresh = queryClient.getQueryData(["directorBookWorkspace", "novel-1"]);
+    assert.equal(cachedAfterFresh.data.chapters[0].content, "最新版本的完整正文。");
+    assert.equal(cachedAfterFresh.data.chapters[0].contentAvailability, "loaded");
+  } finally {
+    await React.act(async () => {
+      root.unmount();
+    });
+    queryClient.clear();
+    globalThis.window = prev.window;
+    globalThis.document = prev.document;
+    Object.defineProperty(globalThis, "navigator", { value: prev.navigator, configurable: true });
+    globalThis.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
+  }
 });
