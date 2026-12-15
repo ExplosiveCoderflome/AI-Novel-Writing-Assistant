@@ -25,5 +25,8 @@ export default {
   selectionRestoredNotice: "已定位到上次选中的正文片段",
   loadingChapterProse: "正在加载本章正文…",
   chapterProseLoadFailed: "本章正文加载失败：{{reason}}",
+  chapterProseLoadDefaultError: "暂时无法读取本章正文，请重试。",
+  chapterProseStaleVersion: "返回的正文内容不是最新版本，请重试加载。",
+  chapterProseManuscriptChanged: "作品稿本版本已更新，请重试加载最新正文。",
   retryLoadChapterProse: "重新加载正文",
 } as const;

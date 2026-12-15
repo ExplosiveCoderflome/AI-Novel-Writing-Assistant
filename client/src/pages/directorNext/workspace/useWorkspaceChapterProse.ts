@@ -6,11 +6,24 @@ import {
   getDirectorWorkspaceChapter,
   type DirectorWorkspace,
 } from "@/api/directorNext";
+import { i18n as uiI18n } from "@/i18n";
 import type { WorkspaceChapter } from "./model";
 import {
   mergeLoadedChapterIntoWorkspace,
   shouldApplyChapterProseResponse,
 } from "./chapterProseLoader";
+
+type ChapterProseErrorState =
+  | {
+    chapterId: string;
+    kind: "key";
+    key: "chapterProseLoadDefaultError" | "chapterProseStaleVersion" | "chapterProseManuscriptChanged";
+  }
+  | {
+    chapterId: string;
+    kind: "raw";
+    message: string;
+  };
 
 export interface WorkspaceChapterProseState {
   loading: boolean;
@@ -38,7 +51,7 @@ export function useWorkspaceChapterProse(input: {
   } = input;
   const queryClient = useQueryClient();
   const [loadingChapterId, setLoadingChapterId] = useState<string | null>(null);
-  const [errorState, setErrorState] = useState<{ chapterId: string; message: string } | null>(null);
+  const [errorState, setErrorState] = useState<ChapterProseErrorState | null>(null);
 
   const requestSeqRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -82,7 +95,16 @@ export function useWorkspaceChapterProse(input: {
       const response = await loadChapterProse(novelId, targetChapterId, controller.signal);
       const loaded = response.data;
       if (!loaded) {
-        throw new Error(response.error || "章节正文加载失败。");
+        if (response.error?.trim()) {
+          throw new Error(response.error.trim());
+        }
+        setLoadingChapterId((current) => (current === targetChapterId ? null : current));
+        setErrorState({
+          chapterId: targetChapterId,
+          kind: "key",
+          key: "chapterProseLoadDefaultError",
+        });
+        return null;
       }
 
       const decision = shouldApplyChapterProseResponse(
@@ -116,9 +138,10 @@ export function useWorkspaceChapterProse(input: {
           setLoadingChapterId((current) => (current === targetChapterId ? null : current));
           setErrorState({
             chapterId: targetChapterId,
-            message: decision.reason === "stale_version"
-              ? "返回的正文内容不是最新版本，请重试加载。"
-              : "作品稿本版本已更新，请重试加载最新正文。",
+            kind: "key",
+            key: decision.reason === "stale_version"
+              ? "chapterProseStaleVersion"
+              : "chapterProseManuscriptChanged",
           });
         }
         return null;
@@ -144,9 +167,12 @@ export function useWorkspaceChapterProse(input: {
       if (controller.signal.aborted || requestSeqRef.current !== requestSeq) {
         return null;
       }
-      const message = error instanceof Error ? error.message : "章节正文加载失败。";
       setLoadingChapterId((current) => (current === targetChapterId ? null : current));
-      setErrorState({ chapterId: targetChapterId, message });
+      setErrorState(
+        error instanceof Error && error.message.trim()
+          ? { chapterId: targetChapterId, kind: "raw", message: error.message }
+          : { chapterId: targetChapterId, kind: "key", key: "chapterProseLoadDefaultError" },
+      );
       return null;
     }
   }, [loadChapterProse, novelId, preview, queryClient]);
@@ -171,9 +197,15 @@ export function useWorkspaceChapterProse(input: {
     return fetchChapter(id);
   }, [fetchChapter]);
 
+  const error = chapterId && errorState?.chapterId === chapterId
+    ? errorState.kind === "key"
+      ? uiI18n.t(`editorSession.${errorState.key}`, { ns: "directorNext" })
+      : errorState.message
+    : null;
+
   return {
     loading: Boolean(chapterId && loadingChapterId === chapterId),
-    error: chapterId && errorState?.chapterId === chapterId ? errorState.message : null,
+    error,
     reloadChapterProse,
   };
 }

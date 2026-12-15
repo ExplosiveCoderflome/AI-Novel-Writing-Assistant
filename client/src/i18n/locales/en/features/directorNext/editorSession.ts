@@ -25,5 +25,8 @@ export default {
   selectionRestoredNotice: "Returned to your last selected passage",
   loadingChapterProse: "Loading chapter prose…",
   chapterProseLoadFailed: "Failed to load chapter prose: {{reason}}",
+  chapterProseLoadDefaultError: "Unable to load chapter prose. Please retry.",
+  chapterProseStaleVersion: "The returned prose is outdated. Retry to load the latest version.",
+  chapterProseManuscriptChanged: "The active manuscript changed. Retry to load the latest prose.",
   retryLoadChapterProse: "Retry loading prose",
 } as const;
