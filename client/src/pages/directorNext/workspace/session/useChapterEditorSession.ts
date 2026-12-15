@@ -2,12 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WorkspaceChapter } from "../model";
 import {
   buildChapterDraftStorageKey,
+  clearChapterDraftConflictsFromStorage,
   clearChapterDraftFromStorage,
   getOrCreateEditorDeviceIdentity,
   hashChapterProse,
+  loadChapterDraftConflictsFromStorage,
   loadChapterDraftFromStorage,
   parseSavedChapterDraft,
   reconcileChapterDraft,
+  saveChapterDraftConflictBackup,
   saveChapterDraftToStorage,
   type ChapterDraftConflictKind,
   type SavedChapterDraftRecord,
@@ -89,7 +92,7 @@ export function useChapterEditorSession(input: {
     title: string;
     content: string;
     edition: WorkspaceChapter;
-  }) => {
+  }, options?: { allowOverwriteOtherTab?: boolean }) => {
     const state = latestStateRef.current;
     if (state.isPreview || !state.novelId) return;
     const currentEdition = snapshot?.edition ?? state.edition;
@@ -120,6 +123,7 @@ export function useChapterEditorSession(input: {
     };
     const result = saveChapterDraftToStorage(record, {
       lastKnownStoredSavedAt: lastKnownStoredSavedAtRef.current,
+      allowOverwriteOtherTab: options?.allowOverwriteOtherTab,
     });
     if (result.ok) {
       lastKnownStoredSavedAtRef.current = result.savedAt;
@@ -151,15 +155,31 @@ export function useChapterEditorSession(input: {
     if (hydratedChapterRef.current === chapterKey) return;
 
     const saved = loadChapterDraftFromStorage(novelId, edition.id, activeManuscriptId);
-    if (!saved) {
+    const preservedConflicts = loadChapterDraftConflictsFromStorage(novelId, edition.id, activeManuscriptId);
+    if (!saved && preservedConflicts.length === 0) {
       hydratedChapterRef.current = chapterKey;
       return;
     }
-    lastKnownStoredSavedAtRef.current = saved.savedAt;
+    if (saved) {
+      lastKnownStoredSavedAtRef.current = saved.savedAt;
+    }
 
-    const reconciled = reconcileChapterDraft(saved, edition, activeManuscriptId);
+    const reconciled = saved
+      ? reconcileChapterDraft(saved, edition, activeManuscriptId)
+      : { status: "none" as const };
+    const distinctOtherTabDraft = preservedConflicts.find((candidate) => (
+      (!saved || candidate.title !== saved.title || candidate.content !== saved.content)
+      && (candidate.title.trim() !== edition.title.trim() || candidate.content !== (edition.content ?? ""))
+    )) ?? null;
+
     if (reconciled.status === "none") {
       hydratedChapterRef.current = chapterKey;
+      if (distinctOtherTabDraft) {
+        setConflict({
+          kind: "other_tab_updated",
+          draft: distinctOtherTabDraft,
+        });
+      }
       return;
     }
     if (reconciled.status === "restorable") {
@@ -173,7 +193,7 @@ export function useChapterEditorSession(input: {
         savedAt: reconciled.draft.savedAt,
         restored: true,
       });
-      setConflict(null);
+      setConflict(distinctOtherTabDraft ? { kind: "other_tab_updated", draft: distinctOtherTabDraft } : null);
       onRestoreDraft(reconciled.draft);
       return;
     }
@@ -186,14 +206,23 @@ export function useChapterEditorSession(input: {
     }
   }, [activeManuscriptId, canInlineEdit, edition, isLocked, isPreview, isWriting, novelId, onRestoreDraft]);
 
-  // Debounced auto-save while editing.
+  // Debounced auto-save while editing; if author undoes all edits back to server baseline,
+  // remove this tab's stale local draft so exiting & reopening does not resurrect undone text.
   useEffect(() => {
-    if (isPreview || !isEditing || !dirty) return;
+    if (isPreview || !isEditing) return;
+    if (!dirty) {
+      clearChapterDraftFromStorage(novelId, edition.id, activeManuscriptId, undefined, {
+        onlyIfOwnedByTabId: identity.tabId,
+        keepConflicts: true,
+      });
+      setSavedMeta(null);
+      return;
+    }
     const timer = window.setTimeout(() => {
       persistDraftNow();
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [dirty, draftContent, draftTitle, isEditing, isPreview, persistDraftNow]);
+  }, [activeManuscriptId, dirty, draftContent, draftTitle, edition.id, identity.tabId, isEditing, isPreview, novelId, persistDraftNow]);
 
   // Flush unsaved edits synchronously when switching chapters or unmounting.
   useEffect(() => () => {
@@ -211,9 +240,11 @@ export function useChapterEditorSession(input: {
       if (event.key !== watchedKey || !event.newValue) return;
       const incoming = parseSavedChapterDraft(event.newValue);
       if (!incoming || incoming.tabId === identity.tabId) return;
-      lastKnownStoredSavedAtRef.current = incoming.savedAt;
       const state = latestStateRef.current;
       if (incoming.title === state.draftTitle && incoming.content === state.draftContent) return;
+      // Preserve both the incoming other-tab draft and our own local edits separately so
+      // neither window's auto-save or a browser refresh can discard the other version.
+      saveChapterDraftConflictBackup(incoming);
       setConflict({
         kind: "other_tab_updated",
         draft: incoming,
@@ -247,8 +278,12 @@ export function useChapterEditorSession(input: {
     if (clearFallbackManuscriptDraft && conflict?.kind === "manuscript_changed") {
       clearChapterDraftFromStorage(novelId, edition.id, conflict.draft.activeManuscriptId);
     }
+    if (conflict?.kind === "other_tab_updated") {
+      clearChapterDraftConflictsFromStorage(novelId, edition.id, activeManuscriptId);
+      lastKnownStoredSavedAtRef.current = conflict.draft.savedAt;
+    }
     setConflict(null);
-  }, [conflict, edition.id, novelId]);
+  }, [activeManuscriptId, conflict, edition.id, novelId]);
 
   const updateCursor = useCallback((start: number | null, end: number | null) => {
     cursorRef.current = { start, end };

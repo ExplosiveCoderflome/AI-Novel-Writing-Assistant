@@ -541,6 +541,9 @@ export function ChapterReader({
       setConfirmCancel(true);
       return;
     }
+    if (!editorSession.conflict) {
+      editorSession.clearSavedDraft();
+    }
     setConfirmCancel(false);
     setSaveError(null);
     setIsEditing(false);
@@ -836,7 +839,7 @@ export function ChapterReader({
         }}
         onKeepCurrentAndDismissOtherTab={() => {
           editorSession.dismissConflictKeepingCurrent();
-          editorSession.persistDraftNow();
+          editorSession.persistDraftNow(undefined, { allowOverwriteOtherTab: true });
         }}
       />
     ) : null}

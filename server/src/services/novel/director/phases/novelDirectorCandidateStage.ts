@@ -98,6 +98,17 @@ export interface DirectionContrastGuardResult {
  * mergeable into one book or merely paraphrased variants, performs at most 1 targeted
  * regeneration (keeping A intact when regenerateTarget === "B").
  */
+function normalizeDirectionField(value: string): string {
+  return value.trim().replace(/\s+/g, " ");
+}
+
+function hasDuplicateDirectionFields(pair: DirectionPairOutput): boolean {
+  return (
+    normalizeDirectionField(pair.A.choice) === normalizeDirectionField(pair.B.choice)
+    || normalizeDirectionField(pair.A.engine) === normalizeDirectionField(pair.B.engine)
+  );
+}
+
 export async function runDirectionPairWithSemanticContrastGuard(params: {
   promptInput: DirectorCandidatePromptInput;
   contextBlocks: ReturnType<typeof buildDirectorCandidateContextBlocks>;
@@ -150,6 +161,9 @@ export async function runDirectionPairWithSemanticContrastGuard(params: {
     (!contrastAudit.distinctEnough || contrastAudit.mergeableIntoOneBook)
     && contrastAudit.regenerateTarget !== "none";
   if (!needsRegeneration) {
+    if (hasDuplicateDirectionFields(initialDirections)) {
+      throw new Error("两条路线的选择句或推进方式重复，请重新生成候选方向。");
+    }
     return {
       directions: initialDirections,
       regenerated: false,
@@ -179,9 +193,38 @@ export async function runDirectionPairWithSemanticContrastGuard(params: {
     },
   });
 
-  const finalDirections: DirectionPairOutput = target === "B"
+  let finalDirections: DirectionPairOutput = target === "B"
     ? { A: initialDirections.A, B: regeneratedPair.B }
     : regeneratedPair;
+
+  // Re-validate the recombined pair: when target === "B", the model may have swapped A/B or
+  // echoed locked A inside B so `postValidate` on `regeneratedPair` alone cannot catch it.
+  if (hasDuplicateDirectionFields(finalDirections)) {
+    const { output: fallbackPair } = await invoke({
+      asset: directorDirectionPairPrompt,
+      promptInput: {
+        ...params.promptInput,
+        contrastRegeneration: {
+          regenerateTarget: "both",
+          overlapSummary: `${contrastAudit.overlapSummary}（上一轮重做重组后 A、B 仍出现重复字段）`,
+          rewriteInstruction: contrastAudit.rewriteInstruction
+            || "请重新生成两条在核心矛盾、主要对手与推进引擎上完全互斥的方向，严禁复用相同选择句或推进方式。",
+        },
+      },
+      contextBlocks: params.contextBlocks,
+      options: {
+        ...params.baseOptions,
+        itemKey: "candidate_direction_contrast_regen_fallback",
+        temperature: params.temperatures.directionPair,
+        reasoningEnabled: false,
+        automaticMaxTokens: 1500,
+      },
+    });
+    finalDirections = fallbackPair;
+    if (hasDuplicateDirectionFields(finalDirections)) {
+      throw new Error("定向重做后两条方向仍存在重复，请重新生成候选方向。");
+    }
+  }
 
   return {
     directions: finalDirections,

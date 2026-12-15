@@ -28,13 +28,16 @@ export {
 export { findLatestReadableChapter } from './src/pages/directorNext/workspace/model';
 export {
   buildChapterDraftConflictStorageKey,
+  clearChapterDraftConflictsFromStorage,
   clearChapterDraftFromStorage,
   hashChapterProse,
   loadBookSessionFromStorage,
+  loadChapterDraftConflictsFromStorage,
   loadChapterDraftFromStorage,
   reconcileChapterDraft,
   resolveInitialWorkspaceSelection,
   saveBookSessionToStorage,
+  saveChapterDraftConflictBackup,
   saveChapterDraftToStorage,
 } from './src/pages/directorNext/workspace/session/editorSessionStorage';
 `,
@@ -435,4 +438,66 @@ test("T05: preserves separate versions on book switch, manuscript switch, baseli
   assert.match(failedSave.error, /QuotaExceededError/);
   assert.match(failedSave.copyableText, /第 10 章/);
   assert.match(failedSave.copyableText, /配额满了也绝不丢的文字/);
+});
+
+test("T05 regression (#423): dual-tab auto-save never discards the other tab's draft on refresh, and undo-all clears own draft cleanly", () => {
+  const {
+    clearChapterDraftFromStorage,
+    hashChapterProse,
+    loadChapterDraftConflictsFromStorage,
+    loadChapterDraftFromStorage,
+    saveChapterDraftToStorage,
+  } = mod;
+
+  const storage = createMemoryStorage();
+  const base = {
+    schemaVersion: 1,
+    novelId: "book-dual",
+    chapterId: "ch-20",
+    chapterOrder: 20,
+    activeManuscriptId: null,
+    title: "第二十章",
+    cursorStart: 5,
+    cursorEnd: 5,
+    scrollTop: 0,
+    baseUpdatedAt: "2026-12-15T10:00:00.000Z",
+    baseContentVersion: "ver-20",
+    baseContentHash: hashChapterProse("原始正文。"),
+    deviceId: "dev-1",
+    deviceLabel: "Chrome",
+  };
+
+  // 1. Tab A saves, then Tab B saves, then Tab A auto-saves AGAIN even with lastKnownStoredSavedAt === Tab B's savedAt
+  saveChapterDraftToStorage({ ...base, tabId: "tab-a", content: "Tab A 第一版。", savedAt: "2026-12-15T10:01:00.000Z" }, { storage });
+  saveChapterDraftToStorage({ ...base, tabId: "tab-b", content: "Tab B 珍贵改动。", savedAt: "2026-12-15T10:02:00.000Z" }, { storage });
+  const tabAAutoSave = saveChapterDraftToStorage(
+    { ...base, tabId: "tab-a", content: "Tab A 继续输入。", savedAt: "2026-12-15T10:03:00.000Z" },
+    { lastKnownStoredSavedAt: "2026-12-15T10:02:00.000Z", storage },
+  );
+  assert.equal(tabAAutoSave.ok, true);
+  assert.equal(tabAAutoSave.conflictFromOtherTab?.tabId, "tab-b");
+  assert.equal(tabAAutoSave.conflictFromOtherTab?.content, "Tab B 珍贵改动。");
+
+  // Simulate full page refresh: BOTH Tab A's primary draft AND Tab B's preserved conflict draft are recoverable!
+  const reloadedPrimary = loadChapterDraftFromStorage("book-dual", "ch-20", null, storage);
+  const reloadedConflicts = loadChapterDraftConflictsFromStorage("book-dual", "ch-20", null, storage);
+  assert.equal(reloadedPrimary?.content, "Tab A 继续输入。");
+  assert.ok(reloadedConflicts.some((item) => item.tabId === "tab-b" && item.content === "Tab B 珍贵改动。"));
+
+  // Undo-all in Tab A clears ONLY Tab A's own draft while preserving Tab B's conflict backup
+  clearChapterDraftFromStorage("book-dual", "ch-20", null, storage, {
+    onlyIfOwnedByTabId: "tab-a",
+    keepConflicts: true,
+  });
+  assert.equal(loadChapterDraftFromStorage("book-dual", "ch-20", null, storage), null);
+  assert.equal(loadChapterDraftConflictsFromStorage("book-dual", "ch-20", null, storage).length, 1);
+
+  // Explicit resolution (allowOverwriteOtherTab: true) clears conflicts once user chooses their version
+  const resolvedSave = saveChapterDraftToStorage(
+    { ...base, tabId: "tab-a", content: "Tab A 最终确认版。", savedAt: "2026-12-15T10:04:00.000Z" },
+    { allowOverwriteOtherTab: true, storage },
+  );
+  assert.equal(resolvedSave.ok, true);
+  assert.equal(resolvedSave.conflictFromOtherTab, null);
+  assert.equal(loadChapterDraftConflictsFromStorage("book-dual", "ch-20", null, storage).length, 0);
 });
