@@ -45,6 +45,7 @@ export interface AnalysisRowForSerialize {
   documentVersion: {
     id: string;
     versionNumber: number;
+    charCount?: number | null;
   };
 }
 
@@ -67,6 +68,18 @@ export interface SectionRowForSerialize {
 }
 
 export function serializeAnalysisRow(row: AnalysisRowForSerialize): BookAnalysis {
+  const rangedCharCount = (
+    typeof row.sourceStartOffset === "number"
+    && typeof row.sourceEndOffset === "number"
+    && row.sourceEndOffset > row.sourceStartOffset
+  )
+    ? row.sourceEndOffset - row.sourceStartOffset
+    : null;
+  const versionCharCount = typeof row.documentVersion.charCount === "number" && row.documentVersion.charCount > 0
+    ? row.documentVersion.charCount
+    : null;
+  const sourceCharCount = rangedCharCount ?? versionCharCount;
+
   return {
     id: row.id,
     documentId: row.documentId,
@@ -100,6 +113,7 @@ export function serializeAnalysisRow(row: AnalysisRowForSerialize): BookAnalysis
           label: row.sourceScopeLabel,
         }
       : null,
+    sourceCharCount,
     progress: row.progress,
     heartbeatAt: row.heartbeatAt?.toISOString() ?? null,
     currentStage: row.currentStage,

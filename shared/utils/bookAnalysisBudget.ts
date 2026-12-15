@@ -59,10 +59,10 @@ function roundBudgetUp(tokens: number): number {
 export function estimateBookAnalysisSegmentCount(sourceCharCount: number): number {
   const chars = Math.max(0, Math.floor(sourceCharCount));
   if (chars <= 0) return 0;
-  const targetChars = chars > BOOK_ANALYSIS_DIRECT_RUN_CHARS
-    ? LONG_TARGET_SEGMENT_CHARS
-    : SHORT_TARGET_SEGMENT_CHARS;
-  return Math.min(MAX_TOTAL_SEGMENTS, Math.max(1, Math.ceil(chars / targetChars)));
+  if (chars <= BOOK_ANALYSIS_DIRECT_RUN_CHARS) {
+    return Math.min(DIRECT_MAX_SEGMENTS, Math.max(1, Math.ceil(chars / SHORT_TARGET_SEGMENT_CHARS)));
+  }
+  return Math.min(MAX_TOTAL_SEGMENTS, Math.max(DIRECT_MAX_SEGMENTS + 1, Math.ceil(chars / LONG_TARGET_SEGMENT_CHARS)));
 }
 
 export function estimateBookAnalysisReduceCalls(segmentCount: number): number {

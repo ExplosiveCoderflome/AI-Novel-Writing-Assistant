@@ -42,13 +42,15 @@ function buildRecommendedResumeBudget(analysis: BookAnalysisDetail): number {
   const completedCount = analysis.sections.filter((section) => !section.frozen).length - remainingCount;
   const startOffset = analysis.sourceRange?.startOffset;
   const endOffset = analysis.sourceRange?.endOffset;
-  const effectiveChars = (
-    typeof startOffset === "number"
-    && typeof endOffset === "number"
-    && endOffset > startOffset
-  )
-    ? endOffset - startOffset
-    : null;
+  const effectiveChars = typeof analysis.sourceCharCount === "number" && analysis.sourceCharCount > 0
+    ? analysis.sourceCharCount
+    : (
+      typeof startOffset === "number"
+      && typeof endOffset === "number"
+      && endOffset > startOffset
+    )
+      ? endOffset - startOffset
+      : null;
   return estimateBookAnalysisResumeBudget({
     usedTokens,
     remainingSectionCount: remainingCount,

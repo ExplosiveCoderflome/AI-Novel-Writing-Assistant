@@ -12,6 +12,7 @@ const { prisma } = require("../dist/db/prisma.js");
 const { BookAnalysisSourceCacheService } = require("../dist/services/bookAnalysis/caching/bookAnalysis.cache.js");
 const { BookAnalysisCommandService } = require("../dist/services/bookAnalysis/application/BookAnalysisCommandService.js");
 const { BookAnalysisTaskQueue } = require("../dist/services/bookAnalysis/infrastructure/bookAnalysis.queue.js");
+const { serializeAnalysisRow } = require("../dist/services/bookAnalysis/infrastructure/bookAnalysis.serialization.js");
 const {
   buildSourceSegments,
   partitionNotesForHierarchicalMerge,
@@ -173,12 +174,63 @@ test("dynamic usage estimator and resume budget calculation scale realistically 
   assert.equal(shortQuick.usesHierarchicalMerge, false);
   assert.ok(shortQuick.recommendedBudgetTokens >= 100_000 && shortQuick.recommendedBudgetTokens <= 250_000);
 
+  // Direct-path books (120k-187,600 chars) stay <=12 segments and never report hierarchical merge
+  assert.equal(mediumFull.estimatedSegmentCount, 12);
+  assert.equal(mediumFull.estimatedReduceCalls, 0);
+  assert.equal(mediumFull.usesHierarchicalMerge, false);
   // 180k + 8 sections previously crashed at 200k default; dynamic recommendation should comfortably clear real cost
   assert.ok(mediumFull.recommendedBudgetTokens >= 500_000);
   assert.ok(longFull.usesHierarchicalMerge);
   assert.ok(longFull.recommendedBudgetTokens > mediumFull.recommendedBudgetTokens);
   assert.ok(epicFull.recommendedBudgetTokens > longFull.recommendedBudgetTokens);
   assert.ok(epicFull.recommendedBudgetTokens <= BOOK_ANALYSIS_MAX_BUDGET_TOKENS);
+
+  // Full-book serialized detail exposes documentVersion.charCount so resume budget does not under-estimate
+  const serializedFullBook = serializeAnalysisRow({
+    id: "analysis-full-600k",
+    documentId: "doc-600k",
+    documentVersionId: "ver-600k",
+    title: "六十万字全文拆书",
+    status: "failed",
+    summary: null,
+    provider: "deepseek",
+    model: "deepseek-chat",
+    temperature: 0.3,
+    maxTokens: null,
+    budgetTokens: 200_000,
+    usedTokens: 205_000,
+    userFocusInstruction: null,
+    sourceStartChapterIndex: null,
+    sourceEndChapterIndex: null,
+    sourceStartOffset: null,
+    sourceEndOffset: null,
+    sourceScopeLabel: null,
+    progress: 0.2,
+    heartbeatAt: null,
+    currentStage: "preparing_notes",
+    currentItemKey: null,
+    currentItemLabel: null,
+    cancelRequestedAt: null,
+    attemptCount: 1,
+    maxAttempts: 1,
+    lastError: "budget_exceeded",
+    lastRunAt: new Date("2026-12-15T00:00:00Z"),
+    publishedDocumentId: null,
+    createdAt: new Date("2026-12-15T00:00:00Z"),
+    updatedAt: new Date("2026-12-15T00:00:00Z"),
+    document: { id: "doc-600k", title: "长篇", fileName: "book.txt", activeVersionId: "ver-600k", activeVersionNumber: 1 },
+    documentVersion: { id: "ver-600k", versionNumber: 1, charCount: 600_000 },
+  });
+  assert.equal(serializedFullBook.sourceCharCount, 600_000);
+  const fullBookResumeBudget = estimateBookAnalysisResumeBudget({
+    usedTokens: serializedFullBook.usedTokens ?? 0,
+    remainingSectionCount: 8,
+    completedSectionCount: 0,
+    sourceCharCount: serializedFullBook.sourceCharCount,
+    currentStage: serializedFullBook.currentStage,
+    progress: serializedFullBook.progress,
+  });
+  assert.ok(fullBookResumeBudget >= 900_000, `expected 600k full-book resume budget >= 900k, got ${fullBookResumeBudget}`);
 
   // Resume bug fix 1: paused after notes + 1/8 sections (used=205k) must NOT multiply 205k by 7 remaining sections (~1.9M)
   const resumeAfter1Section = estimateBookAnalysisResumeBudget({

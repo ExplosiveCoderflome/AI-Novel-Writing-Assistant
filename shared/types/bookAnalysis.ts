@@ -325,6 +325,8 @@ export interface BookAnalysis {
   usedTokens?: number | null;
   userFocusInstruction?: string | null;
   sourceRange?: BookAnalysisSourceRange | null;
+  /** Effective character count of the analyzed scope (selected range or full document version). */
+  sourceCharCount?: number | null;
   progress: number;
   heartbeatAt?: string | null;
   currentStage?: string | null;
