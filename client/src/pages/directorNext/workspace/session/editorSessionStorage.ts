@@ -555,15 +555,17 @@ export function clearChapterDraftFromStorage(
   if (!storage || !novelId || !chapterId) return;
   try {
     const primaryKey = buildChapterDraftStorageKey(novelId, chapterId, activeManuscriptId);
-    if (options?.onlyIfOwnedByTabId) {
-      const existing = parseSavedChapterDraft(storage.getItem(primaryKey));
-      if (existing && existing.tabId !== options.onlyIfOwnedByTabId) {
-        return;
+    const existing = options?.onlyIfOwnedByTabId
+      ? parseSavedChapterDraft(storage.getItem(primaryKey))
+      : null;
+    const canClearPrimary = !options?.onlyIfOwnedByTabId
+      || !existing
+      || existing.tabId === options.onlyIfOwnedByTabId;
+    if (canClearPrimary) {
+      storage.removeItem(primaryKey);
+      if (options?.clearFallbackDefault && activeManuscriptId) {
+        storage.removeItem(buildChapterDraftStorageKey(novelId, chapterId, null));
       }
-    }
-    storage.removeItem(primaryKey);
-    if (options?.clearFallbackDefault && activeManuscriptId) {
-      storage.removeItem(buildChapterDraftStorageKey(novelId, chapterId, null));
     }
     if (options?.onlyIfOwnedByTabId) {
       removeChapterDraftConflictForTab(novelId, chapterId, options.onlyIfOwnedByTabId, activeManuscriptId, storage);

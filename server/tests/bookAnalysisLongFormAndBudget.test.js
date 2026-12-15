@@ -292,6 +292,8 @@ test("regression (#424): markFailed preserves progress & currentStage and 96 sho
     assert.equal(capturedUpdateData.lastError, "Token budget exceeded");
     assert.equal("progress" in capturedUpdateData, false, "markFailed must preserve persisted progress");
     assert.equal("currentStage" in capturedUpdateData, false, "markFailed must preserve persisted currentStage");
+    assert.equal(capturedUpdateData.currentItemKey, null, "markFailed clears active item key");
+    assert.equal(capturedUpdateData.currentItemLabel, null, "markFailed clears active item label");
   } finally {
     prisma.bookAnalysis.update = originalUpdate;
   }

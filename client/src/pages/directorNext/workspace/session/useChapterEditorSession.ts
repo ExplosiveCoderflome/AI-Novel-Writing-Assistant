@@ -254,25 +254,41 @@ export function useChapterEditorSession(input: {
     return () => window.removeEventListener("storage", handleStorage);
   }, [activeManuscriptId, edition.id, identity.tabId, isPreview, novelId]);
 
-  const clearSavedDraft = useCallback((resolvedConflictDraft?: SavedChapterDraftRecord | null) => {
-    const clearFallbackDefault = Boolean(
-      resolvedConflictDraft
-        && activeManuscriptId
-        && (resolvedConflictDraft.activeManuscriptId ?? null) !== activeManuscriptId,
-    );
-    clearChapterDraftFromStorage(novelId, edition.id, activeManuscriptId, undefined, {
-      clearFallbackDefault: clearFallbackDefault || Boolean(conflict?.kind === "manuscript_changed"),
-    });
-    if (resolvedConflictDraft && (resolvedConflictDraft.activeManuscriptId ?? null) !== (activeManuscriptId ?? null)) {
-      clearChapterDraftFromStorage(novelId, edition.id, resolvedConflictDraft.activeManuscriptId);
-    } else if (conflict?.kind === "manuscript_changed") {
-      clearChapterDraftFromStorage(novelId, edition.id, conflict.draft.activeManuscriptId);
+  const clearSavedDraft = useCallback((
+    resolvedConflictDraft?: SavedChapterDraftRecord | null,
+    options?: { clearOtherTabConflicts?: boolean },
+  ) => {
+    const clearAllConflicts = Boolean(options?.clearOtherTabConflicts || resolvedConflictDraft);
+    if (clearAllConflicts) {
+      const clearFallbackDefault = Boolean(
+        resolvedConflictDraft
+          && activeManuscriptId
+          && (resolvedConflictDraft.activeManuscriptId ?? null) !== activeManuscriptId,
+      );
+      clearChapterDraftFromStorage(novelId, edition.id, activeManuscriptId, undefined, {
+        clearFallbackDefault: clearFallbackDefault || Boolean(conflict?.kind === "manuscript_changed"),
+      });
+      if (resolvedConflictDraft && (resolvedConflictDraft.activeManuscriptId ?? null) !== (activeManuscriptId ?? null)) {
+        clearChapterDraftFromStorage(novelId, edition.id, resolvedConflictDraft.activeManuscriptId);
+      } else if (conflict?.kind === "manuscript_changed") {
+        clearChapterDraftFromStorage(novelId, edition.id, conflict.draft.activeManuscriptId);
+      }
+      lastKnownStoredSavedAtRef.current = null;
+      setConflict(null);
+      setStorageError(null);
+      setSavedMeta(null);
+      return;
     }
+
+    clearChapterDraftFromStorage(novelId, edition.id, activeManuscriptId, undefined, {
+      onlyIfOwnedByTabId: identity.tabId,
+      keepConflicts: true,
+    });
     lastKnownStoredSavedAtRef.current = null;
-    setConflict(null);
+    setConflict((prev) => (prev?.kind === "other_tab_updated" ? prev : null));
     setStorageError(null);
     setSavedMeta(null);
-  }, [activeManuscriptId, conflict, edition.id, novelId]);
+  }, [activeManuscriptId, conflict, edition.id, identity.tabId, novelId]);
 
   const dismissConflictKeepingCurrent = useCallback((clearFallbackManuscriptDraft = false) => {
     if (clearFallbackManuscriptDraft && conflict?.kind === "manuscript_changed") {

@@ -831,7 +831,7 @@ export function ChapterReader({
           editorSession.dismissConflictKeepingCurrent(true);
         }}
         onDiscardConflictDraft={() => {
-          editorSession.clearSavedDraft(editorSession.conflict?.draft ?? null);
+          editorSession.clearSavedDraft(editorSession.conflict?.draft ?? null, { clearOtherTabConflicts: true });
           setRestoredCursor(null);
           setDraftTitle(edition.title);
           setDraftContent(edition.content ?? "");

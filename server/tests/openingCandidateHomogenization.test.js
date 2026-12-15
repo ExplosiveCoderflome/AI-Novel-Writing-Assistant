@@ -338,61 +338,10 @@ test("Registered semantic contrast audit triggers targeted B-only regeneration o
   assert.deepEqual(cleanCalls, ["novel.director.direction_pair", "novel.director.direction_contrast_audit"]);
   assert.equal(distinctResult.regenerated, false);
 
-  // Case 3 (#422 regression): Targeted B-only regen echoes locked A into B (swapped/duplicated on recombination)
-  // -> must re-verify recombined {A, B}, trigger fallback "both" regen, and never return identical A & B!
+  // Case 3 (#422 / #427 P2 regression): Targeted B-only regen echoes locked A into B (swapped/duplicated on recombination)
+  // -> must keep locked A intact, enforce the 1-regeneration cap (3 total calls, no second "both" rewrite),
+  // and fail explicitly so the author can retry rather than silently returning duplicate directions or overwriting A.
   const dupCalls = [];
-  const recoveredResult = await runDirectionPairWithSemanticContrastGuard({
-    promptInput,
-    contextBlocks,
-    baseOptions,
-    temperatures,
-    invokeStructuredPrompt: async (req) => {
-      dupCalls.push({ assetId: req.asset.id, itemKey: req.options?.itemKey, target: req.promptInput?.contrastRegeneration?.regenerateTarget });
-      if (req.asset.id === "novel.director.direction_pair" && !req.promptInput.contrastRegeneration) {
-        return {
-          output: {
-            A: { choice: "救人后结契共享天赋建设领地", engine: "找到需求、签约、获得能力、建设防御" },
-            B: { choice: "救人再签约借用天赋发展团队", engine: "找到伙伴、解决危机、签约、招募下一人" },
-          },
-        };
-      }
-      if (req.asset.id === "novel.director.direction_contrast_audit") {
-        return {
-          output: {
-            distinctEnough: false,
-            mergeableIntoOneBook: true,
-            overlapSummary: "两条方向可合并。",
-            mutualExclusionAxis: "公开建城 vs 暗线追凶",
-            regenerateTarget: "B",
-            rewriteInstruction: "重写 B 为悬疑权谋。",
-          },
-        };
-      }
-      if (req.options?.itemKey === "candidate_direction_contrast_regen") {
-        // Model swapped slots: B equals locked initial A!
-        return {
-          output: {
-            A: { choice: "模型擅自改动后的A", engine: "模型新引擎" },
-            B: { choice: "救人后结契共享天赋建设领地", engine: "找到需求、签约、获得能力、建设防御" },
-          },
-        };
-      }
-      // Fallback "both" regeneration returns genuinely distinct pair
-      return {
-        output: {
-          A: { choice: "让渡领主特权，与流民共建自由自治城邦", engine: "公开分权、产业升级、制度博弈" },
-          B: { choice: "伪造荒地破败假象，借契约视野暗查帝国清算阴谋", engine: "隐匿实力、伪造账目、追查内鬼、反杀清算" },
-        },
-      };
-    },
-  });
-  assert.equal(dupCalls.length, 4, "Must run fallback regen when recombined {A, B} duplicates choice/engine");
-  assert.equal(dupCalls[3].itemKey, "candidate_direction_contrast_regen_fallback");
-  assert.equal(dupCalls[3].target, "both");
-  assert.notEqual(recoveredResult.directions.A.choice, recoveredResult.directions.B.choice);
-  assert.notEqual(recoveredResult.directions.A.engine, recoveredResult.directions.B.engine);
-
-  // If even fallback returns duplicate A & B, must throw instead of silently returning identical directions
   await assert.rejects(
     () => runDirectionPairWithSemanticContrastGuard({
       promptInput,
@@ -400,26 +349,38 @@ test("Registered semantic contrast audit triggers targeted B-only regeneration o
       baseOptions,
       temperatures,
       invokeStructuredPrompt: async (req) => {
+        dupCalls.push({ assetId: req.asset.id, itemKey: req.options?.itemKey, target: req.promptInput?.contrastRegeneration?.regenerateTarget });
+        if (req.asset.id === "novel.director.direction_pair" && !req.promptInput.contrastRegeneration) {
+          return {
+            output: {
+              A: { choice: "救人后结契共享天赋建设领地", engine: "找到需求、签约、获得能力、建设防御" },
+              B: { choice: "救人再签约借用天赋发展团队", engine: "找到伙伴、解决危机、签约、招募下一人" },
+            },
+          };
+        }
         if (req.asset.id === "novel.director.direction_contrast_audit") {
           return {
             output: {
               distinctEnough: false,
               mergeableIntoOneBook: true,
-              overlapSummary: "重复",
-              mutualExclusionAxis: "公开 vs 隐匿",
+              overlapSummary: "两条方向可合并。",
+              mutualExclusionAxis: "公开建城 vs 暗线追凶",
               regenerateTarget: "B",
-              rewriteInstruction: "重写 B",
+              rewriteInstruction: "重写 B 为悬疑权谋。",
             },
           };
         }
+        // Model swapped slots: B equals locked initial A!
         return {
           output: {
-            A: { choice: "相同方向", engine: "相同引擎" },
-            B: { choice: "相同方向", engine: "相同引擎" },
+            A: { choice: "模型擅自改动后的A", engine: "模型新引擎" },
+            B: { choice: "救人后结契共享天赋建设领地", engine: "找到需求、签约、获得能力、建设防御" },
           },
         };
       },
     }),
-    /重复/,
+    /定向重做后两条方向仍存在重复/,
   );
+  assert.equal(dupCalls.length, 3, "Must cap regeneration at 1 call (pair -> audit -> single targeted regen) without a second `both` call");
+  assert.equal(dupCalls[2].target, "B");
 });
