@@ -181,4 +181,34 @@ test("findingResolutions persist across reopen and drop stale resolutions when c
   ]);
   assert.equal(reconciled.findingResolutions["ch-1:0"]?.status, "kept");
   assert.equal(reconciled.findingResolutions["ch-2:0"], undefined);
+
+  // Storage failure with only findingResolutions still exports copyable backup text
+  const failingStorage = {
+    getItem: () => null,
+    setItem: () => { throw new Error("QuotaExceededError"); },
+    removeItem: () => {},
+  };
+  const failedSave = saveReviewDraftToStorage(
+    key,
+    {
+      schemaVersion: 1,
+      novelId: "novel-2",
+      scope: "final_review",
+      savedAt: "2026-12-15T12:00:00.000Z",
+      selectedChapterId: "ch-1",
+      chapterBaselines: { "ch-1": "h1" },
+      drafts: {},
+      messages: {},
+      findingResolutions: {
+        "ch-1:0": { status: "kept", updatedAt: "2026-12-15T12:00:00.000Z", sourceHash: "h1" },
+      },
+    },
+    chaptersBefore,
+    failingStorage,
+  );
+  assert.equal(failedSave.ok, false);
+  if (!failedSave.ok) {
+    assert.match(failedSave.copyableText, /问题处理状态/);
+    assert.match(failedSave.copyableText, /保留原文/);
+  }
 });

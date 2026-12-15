@@ -64,7 +64,14 @@ export async function mount(){await setLocale('zh-CN');const before=JSON.stringi
     assert.equal(discussion.value, "用户中文未保存问题\n保留原句");
     for (const text of ["Review the completed manuscript", "Chapter 1,000", "Paragraph 1", "模型中文问题", "模型中文修订段", "用户中文第二段"]) assert.ok(doc.body.textContent.includes(text), text);
     assert.deepEqual(harness.calls, [["read", "novel-stable"]]);
-    await harness.flush(() => button("Back").click());
+    // Simulate unavailable localStorage so Back triggers the localized discard confirmation instead of silent draft persistence.
+    const originalSetItem = dom.window.Storage.prototype.setItem;
+    dom.window.Storage.prototype.setItem = () => { throw new Error("QuotaExceededError"); };
+    try {
+      await harness.flush(() => button("Back").click());
+    } finally {
+      dom.window.Storage.prototype.setItem = originalSetItem;
+    }
     assert.ok(doc.body.textContent.includes("Discard unconfirmed paragraph changes and your input?"));
     await harness.flush(() => button("Continue reviewing").click());
     await harness.locale("zh-CN");

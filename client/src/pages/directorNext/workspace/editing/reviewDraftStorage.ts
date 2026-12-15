@@ -95,8 +95,10 @@ export function formatCopyableReviewDraft(
   drafts: Record<string, Record<string, string>>,
   messages: Record<string, string>,
   chapters: Array<{ id: string; order: number; title: string; fields: Record<string, string> }>,
+  findingResolutions?: Record<string, SavedFindingResolution>,
 ): string {
   const sections: string[] = [];
+  const chapterById = new Map(chapters.map((chapter) => [chapter.id, chapter]));
   for (const chapter of chapters) {
     const edited = drafts[chapter.id];
     if (!edited) continue;
@@ -106,6 +108,23 @@ export function formatCopyableReviewDraft(
     if (changedParagraphs.length > 0) {
       sections.push(`# 第 ${chapter.order} 章 · ${chapter.title}\n${changedParagraphs.join("\n\n")}`);
     }
+  }
+  if (findingResolutions && Object.keys(findingResolutions).length > 0) {
+    const statusLabels: Record<ReviewFindingResolutionStatus, string> = {
+      accepted: "已采纳修改",
+      kept: "保留原文",
+      deferred: "稍后处理",
+    };
+    const lines = Object.entries(findingResolutions).map(([key, entry]) => {
+      const sep = key.lastIndexOf(":");
+      const chapterId = sep > 0 ? key.slice(0, sep) : key;
+      const idx = sep > 0 ? Number(key.slice(sep + 1)) : NaN;
+      const chapter = chapterById.get(chapterId);
+      const chapterLabel = chapter ? `第 ${chapter.order} 章 · ${chapter.title}` : chapterId;
+      const issueLabel = Number.isFinite(idx) ? `第 ${idx + 1} 项问题` : key;
+      return `- ${chapterLabel} / ${issueLabel}：${statusLabels[entry.status] ?? entry.status}`;
+    });
+    sections.push(`# 问题处理状态\n${lines.join("\n")}`);
   }
   const unsent = Object.values(messages)
     .map((text) => text.trim())
@@ -126,7 +145,7 @@ export function saveReviewDraftToStorage(
     return {
       ok: false,
       error: "当前浏览器环境无法写入本地草稿存储。",
-      copyableText: formatCopyableReviewDraft(record.drafts, record.messages, chapters),
+      copyableText: formatCopyableReviewDraft(record.drafts, record.messages, chapters, record.findingResolutions),
     };
   }
   try {
@@ -136,7 +155,7 @@ export function saveReviewDraftToStorage(
     return {
       ok: false,
       error: error instanceof Error ? error.message : "草稿写入本地存储失败。",
-      copyableText: formatCopyableReviewDraft(record.drafts, record.messages, chapters),
+      copyableText: formatCopyableReviewDraft(record.drafts, record.messages, chapters, record.findingResolutions),
     };
   }
 }

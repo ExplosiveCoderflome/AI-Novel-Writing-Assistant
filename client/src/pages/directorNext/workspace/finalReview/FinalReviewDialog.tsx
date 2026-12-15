@@ -511,6 +511,7 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
               onChange={(e) => {
                 setSelected(e.target.value);
                 setFocus(0);
+                setHighlightedParagraphKey(null);
               }}
             >
               {book.chapters.map((c) => (
@@ -532,6 +533,7 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
               onClick={() => {
                 setSelected(nextIssue.id);
                 setFocus(0);
+                setHighlightedParagraphKey(null);
               }}
             ><UiText namespace="directorNext" messageKey="finalReviewNextIssues" values={{order: (nextIssue.order)}} /></Button>
           )}
@@ -596,10 +598,14 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
                   <div className="flex flex-wrap items-center gap-1.5" data-margin-annotations={key}>
                     <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                       <MessageSquareText className="size-3" aria-hidden="true" />
-                      {uiI18n.t("finalReviewMarginAnnotationCount", {
-                        ns: "directorNext",
-                        length: notes.length,
-                      })}
+                      <span>{uiI18n.t("discussionParagraphLabel", { ns: "directorNext", paragraph: key })}</span>
+                      <span>·</span>
+                      <span>
+                        {uiI18n.t("finalReviewMarginAnnotationCount", {
+                          ns: "directorNext",
+                          length: notes.length,
+                        })}
+                      </span>
                     </span>
                     {notes.map((note) => {
                       const active = note.findingIndex === finding;
@@ -636,14 +642,37 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
                       setRestoredChapterIds([]);
                       const currentChapterDraft = drafts[selected] ?? form.fields;
                       const nextChapterDraft = { ...currentChapterDraft, [key]: form.fields[key] };
+                      const previousResolutions: Record<string, SavedFindingResolution | null> = {};
+                      const keysToReopen: string[] = [];
+                      if (report) {
+                        for (let idx = 0; idx < report.length; idx += 1) {
+                          if (String(report[idx].paragraph) !== key) continue;
+                          const resolutionKey = buildFindingResolutionKey(selected, idx);
+                          const existingResolution = findingResolutions[resolutionKey];
+                          if (existingResolution?.status === "accepted") {
+                            previousResolutions[resolutionKey] = existingResolution;
+                            keysToReopen.push(resolutionKey);
+                          }
+                        }
+                      }
                       const undoEntry = createReviewUndoEntry({
                         chapterId: selected,
                         currentFields: currentChapterDraft,
                         nextFields: nextChapterDraft,
                         kind: "undo_paragraph",
+                        ...(keysToReopen.length > 0 ? { previousFindingResolutions: previousResolutions } : {}),
                       });
                       setUndoStack((prev) => pushReviewUndoEntry(prev, undoEntry));
                       setDrafts((prev) => ({ ...prev, [selected]: nextChapterDraft }));
+                      if (keysToReopen.length > 0) {
+                        setFindingResolutions((prev) => {
+                          const updated = { ...prev };
+                          for (const resolutionKey of keysToReopen) {
+                            delete updated[resolutionKey];
+                          }
+                          return updated;
+                        });
+                      }
                     }}
                   ><UiText namespace="directorNext" messageKey="finalReviewUndoParagraph" values={{key: (key)}} /></Button>
                 )}

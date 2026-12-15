@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, Link2, MapPin } from "lucide-react";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { Button } from "@/components/ui/button";
@@ -88,6 +88,11 @@ export function FinalReviewAnnotationsPanel({
   const [showResolved, setShowResolved] = useState(false);
 
   const { activeItems, resolvedItems } = partitionFindingsForCollapse(filteredItems);
+  useEffect(() => {
+    if (resolvedItems.length === 0 && showResolved) {
+      setShowResolved(false);
+    }
+  }, [resolvedItems.length, showResolved]);
   const resolvedVisible = filters.status === "resolved" || showResolved;
   const hasActiveFilter =
     filters.category !== "all"

@@ -261,9 +261,10 @@ export async function mountFinalReview() {
       mutations: { retry: false, gcTime: 0 },
     },
   });
-  const root = createRoot(document.getElementById("root"));
-  const render = () => root.render(
-    <QueryClientProvider client={cache}>
+  let root = createRoot(document.getElementById("root"));
+  let activeCache = cache;
+  const render = (targetRoot = root, targetCache = activeCache) => targetRoot.render(
+    <QueryClientProvider client={targetCache}>
       <FinalReviewDialog novelId="novel-review-ui" onClose={() => {}} />
     </QueryClientProvider>,
   );
@@ -271,29 +272,27 @@ export async function mountFinalReview() {
     await fn?.();
     await new Promise((resolve) => setTimeout(resolve, 40));
   });
-  await flush(render);
+  await flush(() => render());
   await flush();
   return {
     flush,
     remount: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 420));
       await flush(() => root.unmount());
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      const nextCache = new QueryClient({
+      activeCache.clear();
+      activeCache = new QueryClient({
         defaultOptions: {
           queries: { retry: false, staleTime: Infinity, gcTime: Infinity },
           mutations: { retry: false, gcTime: 0 },
         },
       });
-      await flush(() => root.render(
-        <QueryClientProvider client={nextCache}>
-          <FinalReviewDialog novelId="novel-review-ui" onClose={() => {}} />
-        </QueryClientProvider>,
-      ));
+      root = createRoot(document.getElementById("root"));
+      await flush(() => render(root, activeCache));
       await flush();
     },
     cleanup: async () => {
       await flush(() => root.unmount());
-      cache.clear();
+      activeCache.clear();
     },
   };
 }
@@ -461,11 +460,11 @@ export function ReviewDiscussion({ draft, onAccept }) {
     const ch1Finding1 = doc.querySelector('[data-finding-key="ch-1:1"]');
     const keepBtn = [...ch1Finding1.querySelectorAll("button")].find((el) => el.textContent?.trim() === "保留原文");
     await handle.flush(() => keepBtn.click());
-    assert.equal(doc.querySelector('[data-finding-key="ch-1:1"]'), null, "Resolved finding should collapse by default");
+    assert.equal(Boolean(doc.querySelector('[data-finding-key="ch-1:1"]')), false, "Resolved finding should collapse by default");
     const collapseToggle = findButtonContaining("已处理问题（1）");
     assert.ok(collapseToggle, "Expected collapsed resolved toggle");
     await handle.flush(() => collapseToggle.click());
-    assert.ok(doc.querySelector('[data-finding-key="ch-1:1"]'), "Expanded resolved section should show ch-1:1");
+    assert.equal(Boolean(doc.querySelector('[data-finding-key="ch-1:1"]')), true, "Expanded resolved section should show ch-1:1");
 
     // Reopen ch-1:1
     const reopenBtn = [...doc.querySelector('[data-finding-key="ch-1:1"]').querySelectorAll("button")]
@@ -492,9 +491,9 @@ export function ReviewDiscussion({ draft, onAccept }) {
       charSelect.value = "林晚";
       charSelect.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
     });
-    assert.ok(doc.querySelector('[data-finding-key="ch-1:0"]'));
-    assert.ok(doc.querySelector('[data-finding-key="ch-2:0"]'));
-    assert.equal(doc.querySelector('[data-finding-key="ch-1:1"]'), null);
+    assert.equal(Boolean(doc.querySelector('[data-finding-key="ch-1:0"]')), true);
+    assert.equal(Boolean(doc.querySelector('[data-finding-key="ch-2:0"]')), true);
+    assert.equal(Boolean(doc.querySelector('[data-finding-key="ch-1:1"]')), false);
     await handle.flush(() => findButton("清除筛选").click());
     await handle.flush(() => findButton("本章问题").click());
 
@@ -516,6 +515,25 @@ export function ReviewDiscussion({ draft, onAccept }) {
     assert.ok(doc.querySelector('[data-paragraph-key="2"]').textContent.includes("林晚把铜钥丢进了深井。"));
     assert.equal(findButtonContaining("撤销上一步"), undefined);
     assert.equal(doc.querySelector('[data-finding-key="ch-1:0"]')?.getAttribute("data-finding-status"), "open");
+
+    // 7. Regression: accept suggestion -> finding collapses as accepted -> single-paragraph undo ("撤回第 2 段修改") reopens finding and persists cleanly across reopen
+    await handle.flush(() => doc.querySelector('[data-accept-round="1"]').click());
+    assert.equal(Boolean(doc.querySelector('[data-finding-key="ch-1:0"]')), false, "Accepted finding should collapse by default");
+    const singleUndoBtn = findButton("撤回第 2 段修改");
+    assert.ok(singleUndoBtn, "Expected single-paragraph undo button for paragraph 2");
+    await handle.flush(() => singleUndoBtn.click());
+    assert.ok(doc.querySelector('[data-paragraph-key="2"]').textContent.includes("林晚把铜钥丢进了深井。"));
+    assert.equal(
+      doc.querySelector('[data-finding-key="ch-1:0"]')?.getAttribute("data-finding-status"),
+      "open",
+      "Single-paragraph undo must reopen auto-accepted finding on that paragraph",
+    );
+    await handle.remount();
+    assert.equal(
+      doc.querySelector('[data-finding-key="ch-1:0"]')?.getAttribute("data-finding-status"),
+      "open",
+      "Reopening after single-paragraph undo must not revive stale accepted resolution",
+    );
   } finally {
     if (handle) await handle.cleanup();
     restore.reverse().forEach((reset) => reset());

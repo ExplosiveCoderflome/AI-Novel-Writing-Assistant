@@ -27,7 +27,7 @@ export interface InspectionInput {
 }
 export const finalInspectionPrompt: PromptAsset<InspectionInput, z.infer<typeof chapterInspection>> = {
   id: "novel.director.final_inspection",
-  version: "v1",
+  version: "v2",
   taskType: "review",
   mode: "structured",
   language: "zh",
