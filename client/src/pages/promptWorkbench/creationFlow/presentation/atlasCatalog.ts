@@ -299,6 +299,7 @@ const promptKeys:Record<string,string>={
   "bookAnalysis.chapter.split": "flowDivideAReferenceBookIntoChapters",
   "bookAnalysis.chapter.micro": "flowMicroAnalyzeKeyReferenceChapters",
   "bookAnalysis.source.note": "flowOrganizeSourceNotes",
+  "bookAnalysis.source.merge": "flowMergeLongFormStageNotes",
   "bookAnalysis.section.generate": "flowWriteABookAnalysisSection",
   "bookAnalysis.section.optimize": "flowRefineABookAnalysisSection",
   "bookAnalysis.character.identify": "flowIdentifySourceCharacters",

@@ -5,6 +5,7 @@ import type {
 } from "@ai-novel/shared/types/bookAnalysis";
 import { abortAnalysis } from "../generation/lifecycle";
 import { BOOK_ANALYSIS_SECTIONS } from "@ai-novel/shared/types/bookAnalysis";
+import { estimateBookAnalysisUsage } from "@ai-novel/shared/utils/bookAnalysisBudget";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import { getManualBookAnalysisContent } from "@ai-novel/shared/utils/bookAnalysisContent";
 import { prisma } from "../../../db/prisma";
@@ -15,7 +16,10 @@ import {
   BOOK_ANALYSIS_BUDGET_EXCEEDED_CODE,
   normalizeBookAnalysisBudgetTokens,
 } from "../caching/bookAnalysis.budget";
-import { getBookAnalysisDefaultBudgetTokens, getBookAnalysisMaxConcurrentTasks } from "../shared/bookAnalysis.config";
+import {
+  getBookAnalysisConfiguredBudgetTokens,
+  getBookAnalysisMaxConcurrentTasks,
+} from "../shared/bookAnalysis.config";
 import {
   isEmptySucceededBookAnalysisSection,
   reconcileBookAnalysisResultStatus,
@@ -157,7 +161,6 @@ export class BookAnalysisCommandService {
   }): Promise<BookAnalysisDetail> {
     const temperature = normalizeTemperature(input.temperature);
     const maxTokens = normalizeMaxTokens(input.maxTokens);
-    const budgetTokens = normalizeBookAnalysisBudgetTokens(input.budgetTokens) ?? getBookAnalysisDefaultBudgetTokens();
     const enabledSectionKeySet = buildEnabledSectionKeySet(input);
     const document = await prisma.knowledgeDocument.findUnique({
       where: { id: input.documentId },
@@ -201,6 +204,19 @@ export class BookAnalysisCommandService {
     if (buildSourceSegments(content).length === 0) {
       throw new AppError("所选范围没有可分析的原文。", 400);
     }
+    const activeSectionCount = enabledSectionKeySet
+      ? enabledSectionKeySet.size
+      : BOOK_ANALYSIS_SECTIONS.filter((section) => input.includeTimeline || section.key !== "timeline").length;
+    const budgetTokens = input.budgetTokens === null
+      ? null
+      : (
+        normalizeBookAnalysisBudgetTokens(input.budgetTokens)
+        ?? getBookAnalysisConfiguredBudgetTokens()
+        ?? estimateBookAnalysisUsage({
+          sourceCharCount: content.length,
+          sectionCount: activeSectionCount,
+        }).recommendedBudgetTokens
+      );
 
     const analysisId = await prisma.$transaction(async (tx) => {
       const analysis = await tx.bookAnalysis.create({

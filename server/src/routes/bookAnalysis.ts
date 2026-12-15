@@ -1,5 +1,9 @@
 import { Router } from "express";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
+import {
+  BOOK_ANALYSIS_MAX_BUDGET_TOKENS,
+  BOOK_ANALYSIS_MIN_BUDGET_TOKENS,
+} from "@ai-novel/shared/types/bookAnalysis";
 import { z } from "zod";
 import { llmProviderSchema } from "../llm/providerSchema";
 import { authMiddleware } from "../middleware/auth";
@@ -44,6 +48,8 @@ const sourceRangeSchema = z.object({
 }).refine((value) => value.endChapterIndex >= value.startChapterIndex, {
   message: "End chapter must be greater than or equal to start chapter.",
 });
+const budgetTokensFieldSchema = z.number().int().min(BOOK_ANALYSIS_MIN_BUDGET_TOKENS).max(BOOK_ANALYSIS_MAX_BUDGET_TOKENS);
+
 const createSchema = z.object({
   documentId: z.string().trim().min(1),
   versionId: z.string().trim().optional(),
@@ -51,7 +57,7 @@ const createSchema = z.object({
   model: z.string().trim().optional(),
   temperature: z.number().min(0).max(2).optional(),
   maxTokens: z.number().int().min(256).max(32768).optional(),
-  budgetTokens: z.number().int().min(1_000).max(10_000_000).nullable().optional(),
+  budgetTokens: budgetTokensFieldSchema.nullable().optional(),
   userFocusInstruction: z.string().trim().optional(),
   sourceRange: sourceRangeSchema.nullable().optional(),
   includeTimeline: z.boolean().optional().default(false),
@@ -63,11 +69,11 @@ const publishSchema = z.object({
 });
 
 const budgetUpdateSchema = z.object({
-  budgetTokens: z.number().int().min(1_000).max(10_000_000).nullable(),
+  budgetTokens: budgetTokensFieldSchema.nullable(),
 });
 
 const budgetResumeSchema = z.object({
-  budgetTokens: z.number().int().min(1_000).max(10_000_000),
+  budgetTokens: budgetTokensFieldSchema,
 });
 
 const rebuildSchema = z.object({ regenerateCompleted: z.boolean().optional() }).optional();

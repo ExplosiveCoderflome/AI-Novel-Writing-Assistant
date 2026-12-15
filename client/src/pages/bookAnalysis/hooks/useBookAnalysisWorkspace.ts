@@ -62,7 +62,7 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
   const [selectedDiagnosisNovelId, setSelectedDiagnosisNovelId] = useState("");
   const [userFocusInstruction, setUserFocusInstruction] = useState("");
   const [selectedSourceRange, setSelectedSourceRange] = useState<BookAnalysisSourceRangeDraft>(null);
-  const [budgetTokens, setBudgetTokens] = useState<number | null>(null);
+  const [budgetTokens, setBudgetTokens] = useState<number | null | undefined>(undefined);
   const [sourceChaptersRequested, setSourceChaptersRequested] = useState(false);
   const [analysisPreset, setAnalysisPreset] = useState<BookAnalysisPreset>("standard");
   const [llmConfig, setLlmConfig] = useState<LLMConfigState>({
@@ -280,7 +280,7 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
         model: llmConfig.model || undefined,
         temperature: llmConfig.temperature,
         maxTokens: llmConfig.maxTokens,
-        budgetTokens: budgetTokens ?? undefined,
+        ...(budgetTokens !== undefined ? { budgetTokens } : {}),
         userFocusInstruction: userFocusInstruction.trim() || DIAGNOSIS_FOCUS_INSTRUCTION,
         includeTimeline,
         enabledSectionKeys: selectedPreset.sectionKeys,
@@ -475,7 +475,7 @@ export function useBookAnalysisWorkspace(): BookAnalysisWorkspace {
       model: llmConfig.model || undefined,
       temperature: llmConfig.temperature,
       maxTokens: llmConfig.maxTokens,
-      budgetTokens: budgetTokens ?? undefined,
+      ...(budgetTokens !== undefined ? { budgetTokens } : {}),
       userFocusInstruction: userFocusInstruction.trim() || undefined,
       sourceRange: selectedSourceRange ?? undefined,
       includeTimeline,

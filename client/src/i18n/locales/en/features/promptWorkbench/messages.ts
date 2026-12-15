@@ -574,6 +574,7 @@ export default {
   "flowDivideAReferenceBookIntoChapters": "Divide a reference book into chapters",
   "flowMicroAnalyzeKeyReferenceChapters": "Micro-analyze key reference chapters",
   "flowOrganizeSourceNotes": "Organize source notes",
+  "flowMergeLongFormStageNotes": "Merge long-form stage notes",
   "flowWriteABookAnalysisSection": "Write a book analysis section",
   "flowRefineABookAnalysisSection": "Refine a book analysis section",
   "flowIdentifySourceCharacters": "Identify source characters",

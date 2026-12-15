@@ -44,6 +44,7 @@ export const toolsExamples: Record<string, unknown> = {
   "audit.chapter.full@v2": auditChapterFullExample,
   "audit.chapter.light@v1": auditChapterFullExample,
   "bookAnalysis.source.note@v1": { segmentLabel: "〈片段名称〉", segmentContent: "〈片段正文〉" },
+  "bookAnalysis.source.merge@v1": { stageLabel: "〈阶段名称〉", notesText: "〈待归并片段笔记〉" },
   "bookAnalysis.section.generate@v1": { sectionKey: "worldbuilding", sectionTitle: "〈分节标题〉", promptFocus: "〈提示词重点〉", notesText: "〈笔记内容〉" },
   "bookAnalysis.section.optimize@v1": {
     sectionKey: "worldbuilding",

@@ -574,6 +574,7 @@ export default {
   "flowDivideAReferenceBookIntoChapters": "划分参考书章节",
   "flowMicroAnalyzeKeyReferenceChapters": "精拆参考书关键章节",
   "flowOrganizeSourceNotes": "整理来源笔记",
+  "flowMergeLongFormStageNotes": "归并长篇阶段笔记",
   "flowWriteABookAnalysisSection": "撰写拆书报告分节",
   "flowRefineABookAnalysisSection": "优化拆书报告分节",
   "flowIdentifySourceCharacters": "识别原著人物",

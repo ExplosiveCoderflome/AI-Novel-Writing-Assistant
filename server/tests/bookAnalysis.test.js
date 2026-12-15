@@ -211,8 +211,12 @@ test("buildSourceSegments splits oversized chapters without dropping their tail"
   assert.ok(segments.at(-1).content.endsWith("全书末尾"));
 });
 
-test("buildSourceSegments rejects input beyond one run instead of treating a prefix as the whole source", () => {
-  assert.throws(() => buildSourceSegments("正文".repeat(100_000)), {
+test("buildSourceSegments supports 200k-char long-form input and rejects input beyond the 1.5M single-run ceiling", () => {
+  const mediumLong = buildSourceSegments("正文".repeat(100_000));
+  assert.ok(mediumLong.length > 12 && mediumLong.length <= 96);
+  assert.ok(mediumLong.every(({ content }) => content.length <= 16_000));
+
+  assert.throws(() => buildSourceSegments("正文".repeat(800_000)), {
     statusCode: 400,
     message: /缩小.*范围/,
   });
@@ -2829,7 +2833,7 @@ test("BookAnalysisCommandService rejects an oversized source before creating a t
     activeVersionId: "version-1",
     versions: [{ id: "version-1", versionNumber: 1 }],
   });
-  prisma.knowledgeDocumentVersion.findUnique = async () => ({ content: "正文".repeat(100_000) });
+  prisma.knowledgeDocumentVersion.findUnique = async () => ({ content: "正文".repeat(800_000) });
   const transaction = t.mock.fn(async () => "unexpected-analysis");
   prisma.$transaction = transaction;
   const enqueue = t.mock.method(BookAnalysisTaskQueue.prototype, "enqueue", () => {});

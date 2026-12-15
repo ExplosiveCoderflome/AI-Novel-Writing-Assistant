@@ -6,17 +6,23 @@ import { isBuiltInProvider, PROVIDERS } from "../../../llm/providers";
 import type { LlmTokenUsageSnapshot } from "../../../llm/usageTracking";
 import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
-import { bookAnalysisSourceNotePrompt } from "../../../prompting/prompts/bookAnalysis/bookAnalysis.prompts";
+import {
+  bookAnalysisSourceNoteMergePrompt,
+  bookAnalysisSourceNotePrompt,
+} from "../../../prompting/prompts/bookAnalysis/bookAnalysis.prompts";
 import { BookAnalysisBudgetGuard } from "./bookAnalysis.budget";
 import { getBookAnalysisCacheSegmentVersion, getBookAnalysisNotesConcurrency } from "../shared/bookAnalysis.config";
+import { DIRECT_MAX_SEGMENT_COUNT } from "../shared/bookAnalysis.constants";
 import { runWithConcurrency } from "../infrastructure/bookAnalysis.concurrent";
 import {
   formatCacheHitLabel,
   formatCacheLookupLabel,
+  formatReduceProgressLabel,
   formatSegmentProgressLabel,
   getCacheHitProgress,
   getLoadingCacheProgress,
   getNotesStageProgress,
+  getReduceStageProgress,
 } from "../infrastructure/bookAnalysis.progress";
 import type { BookAnalysisProgressUpdate, SourceNote, SourceNotesResult } from "../shared/bookAnalysis.types";
 import {
@@ -26,6 +32,8 @@ import {
   getNotesMaxTokens,
   normalizeMaxTokens,
   normalizeTemperature,
+  partitionNotesForHierarchicalMerge,
+  renderNotesForPrompt,
   safeParseJSON,
   toEvidenceList,
   toStringList,
@@ -85,28 +93,50 @@ export class BookAnalysisSourceCacheService {
     });
     const missing = segments.flatMap((segment, index) => notes[index] ? [] : [{ segment, index }]);
 
+    const willReduce = segments.length > DIRECT_MAX_SEGMENT_COUNT;
+    const budget = input.analysisId ? new BookAnalysisBudgetGuard(input.analysisId) : null;
+
     if (missing.length === 0) {
-      await input.onProgress?.({
-        stage: "preparing_notes",
-        progress: getCacheHitProgress(),
-        itemKey: "source-notes-cache-hit",
-        itemLabel: formatCacheHitLabel(segments.length),
+      const rawNotes = notes.filter((note): note is SourceNote => note !== null);
+      if (!willReduce) {
+        await input.onProgress?.({
+          stage: "preparing_notes",
+          progress: getCacheHitProgress(),
+          itemKey: "source-notes-cache-hit",
+          itemLabel: formatCacheHitLabel(segments.length),
+        });
+        return {
+          notes: rawNotes,
+          segmentCount: segments.length,
+          cacheHit: true,
+        };
+      }
+      const reduced = await this.reduceSourceNotes({
+        identity,
+        sourceScopeKey,
+        rawNotes,
+        provider: input.provider,
+        model: input.model,
+        temperature: cacheIdentity.temperature,
+        maxTokens: requestMaxTokens,
+        budget,
+        ensureNotCancelled: input.ensureNotCancelled,
+        onProgress: input.onProgress,
       });
       return {
-        notes: notes.filter((note): note is SourceNote => note !== null),
+        notes: reduced.notes,
         segmentCount: segments.length,
-        cacheHit: true,
+        cacheHit: reduced.allCacheHit,
       };
     }
 
     let completedCount = segments.length - missing.length;
-    const budget = input.analysisId ? new BookAnalysisBudgetGuard(input.analysisId) : null;
 
     await runWithConcurrency(missing, getBookAnalysisNotesConcurrency(), async ({ segment, index }) => {
       await input.ensureNotCancelled?.();
       await input.onProgress?.({
         stage: "preparing_notes",
-        progress: getNotesStageProgress(completedCount, segments.length),
+        progress: getNotesStageProgress(completedCount, segments.length, willReduce),
         itemKey: `segment-${index + 1}`,
         itemLabel: formatSegmentProgressLabel(index + 1, segments.length, segment.label),
       });
@@ -145,16 +175,163 @@ export class BookAnalysisSourceCacheService {
       completedCount += 1;
       await input.onProgress?.({
         stage: "preparing_notes",
-        progress: getNotesStageProgress(completedCount, segments.length),
+        progress: getNotesStageProgress(completedCount, segments.length, willReduce),
         itemKey: `segment-${index + 1}`,
         itemLabel: formatSegmentProgressLabel(index + 1, segments.length, segment.label),
       });
     });
 
+    const rawNotes = notes.filter((note): note is SourceNote => note !== null);
+    if (willReduce) {
+      const reduced = await this.reduceSourceNotes({
+        identity,
+        sourceScopeKey,
+        rawNotes,
+        provider: input.provider,
+        model: input.model,
+        temperature: cacheIdentity.temperature,
+        maxTokens: requestMaxTokens,
+        budget,
+        ensureNotCancelled: input.ensureNotCancelled,
+        onProgress: input.onProgress,
+      });
+      return {
+        notes: reduced.notes,
+        segmentCount: segments.length,
+        cacheHit: false,
+      };
+    }
+
     return {
-      notes: notes.filter((note): note is SourceNote => note !== null),
+      notes: rawNotes,
       segmentCount: segments.length,
       cacheHit: false,
+    };
+  }
+
+  private async reduceSourceNotes(input: {
+    identity: {
+      documentVersionId: string;
+      provider: LLMProvider;
+      model: string;
+      temperature: number;
+      notesMaxTokens: number;
+      segmentVersion: number;
+    };
+    sourceScopeKey: string;
+    rawNotes: SourceNote[];
+    provider: LLMProvider;
+    model?: string;
+    temperature: number;
+    maxTokens?: number;
+    budget: BookAnalysisBudgetGuard | null;
+    ensureNotCancelled?: () => Promise<void>;
+    onProgress?: (update: BookAnalysisProgressUpdate) => Promise<void>;
+  }): Promise<{ notes: SourceNote[]; allCacheHit: boolean }> {
+    const partitioned = partitionNotesForHierarchicalMerge(input.rawNotes);
+    if (!partitioned) {
+      return { notes: input.rawNotes, allCacheHit: true };
+    }
+    const { first, middleGroups, last } = partitioned;
+    const reduceKeys = middleGroups.map(
+      (_, index) => `${input.sourceScopeKey}:reduce:l1:${middleGroups.length}:${index + 1}`,
+    );
+    const multiNoteGroupIndices = middleGroups
+      .map((group, index) => (group.notes.length > 1 ? index : -1))
+      .filter((index) => index >= 0);
+
+    const cachedRows = multiNoteGroupIndices.length > 0
+      ? await prisma.bookAnalysisSourceCache.findMany({
+        where: {
+          ...input.identity,
+          sourceScopeKey: { in: multiNoteGroupIndices.map((index) => reduceKeys[index]) },
+        },
+        select: { sourceScopeKey: true, notesJson: true },
+      })
+      : [];
+    const cachedByScope = new Map(cachedRows.map((row) => [row.sourceScopeKey, row.notesJson]));
+
+    const resolvedMiddle: Array<SourceNote | null> = middleGroups.map((group, index) => {
+      if (group.notes.length === 1) {
+        return group.notes[0];
+      }
+      const [cached] = this.parseCachedNotes(cachedByScope.get(reduceKeys[index]));
+      return cached?.sourceLabel === group.stageLabel ? cached : null;
+    });
+
+    const missingGroups = middleGroups.flatMap((group, index) =>
+      resolvedMiddle[index] ? [] : [{ group, index }],
+    );
+
+    if (missingGroups.length === 0) {
+      await input.onProgress?.({
+        stage: "reducing_notes",
+        progress: getCacheHitProgress(),
+        itemKey: "source-notes-reduce-cache-hit",
+        itemLabel: formatCacheHitLabel(input.rawNotes.length),
+      });
+      return {
+        notes: [first, ...resolvedMiddle.filter((note): note is SourceNote => note !== null), last],
+        allCacheHit: true,
+      };
+    }
+
+    const totalReduceTasks = multiNoteGroupIndices.length;
+    let completedReduceCount = totalReduceTasks - missingGroups.length;
+
+    await runWithConcurrency(missingGroups, getBookAnalysisNotesConcurrency(), async ({ group, index }) => {
+      await input.ensureNotCancelled?.();
+      await input.onProgress?.({
+        stage: "reducing_notes",
+        progress: getReduceStageProgress(completedReduceCount, totalReduceTasks),
+        itemKey: `reduce-${index + 1}`,
+        itemLabel: formatReduceProgressLabel(completedReduceCount + 1, totalReduceTasks, group.stageLabel),
+      });
+
+      await input.budget?.assertCanDispatch();
+      const { note, tokenUsage } = await this.buildMergedStageNote({
+        provider: input.provider,
+        model: input.model,
+        temperature: input.temperature,
+        maxTokens: input.maxTokens,
+        stageLabel: group.stageLabel,
+        notes: group.notes,
+      });
+      if (!note) {
+        await input.budget?.onSectionFinished(tokenUsage);
+        throw new AppError("AI 未返回可用的阶段归并笔记，请检查模型配置后重试。", 502);
+      }
+
+      const key = { ...input.identity, sourceScopeKey: reduceKeys[index] };
+      const notesJson = JSON.stringify([note]);
+      const save = (db: Pick<typeof prisma, "bookAnalysisSourceCache">) => db.bookAnalysisSourceCache.upsert({
+        where: { documentVersionId_sourceScopeKey_provider_model_temperature_notesMaxTokens_segmentVersion: key },
+        create: { ...key, segmentCount: group.notes.length, notesJson },
+        update: { segmentCount: group.notes.length, notesJson },
+      });
+      if (input.budget) {
+        const recorded = await withSqliteRetry(() => prisma.$transaction(async (tx) => {
+          await save(tx);
+          return input.budget!.recordUsage(tokenUsage, tx);
+        }), { label: "book-analysis-stage-note-merge" });
+        input.budget.assertWithinBudget(recorded);
+      } else {
+        await save(prisma);
+      }
+
+      resolvedMiddle[index] = note;
+      completedReduceCount += 1;
+      await input.onProgress?.({
+        stage: "reducing_notes",
+        progress: getReduceStageProgress(completedReduceCount, totalReduceTasks),
+        itemKey: `reduce-${index + 1}`,
+        itemLabel: formatReduceProgressLabel(completedReduceCount, totalReduceTasks, group.stageLabel),
+      });
+    });
+
+    return {
+      notes: [first, ...resolvedMiddle.filter((note): note is SourceNote => note !== null), last],
+      allCacheHit: false,
     };
   }
 
@@ -217,6 +394,44 @@ export class BookAnalysisSourceCacheService {
     });
   }
 
+  private parseStructuredNoteOutput(
+    record: Record<string, unknown>,
+    sourceLabel: string,
+  ): SourceNote | null {
+    const summary = typeof record.summary === "string" ? record.summary.trim() : "";
+    if (!summary) {
+      return null;
+    }
+    return {
+      sourceLabel,
+      summary,
+      plotPoints: toStringList(record.plotPoints),
+      timelineEvents: toStringList(record.timelineEvents),
+      characters: toStringList(record.characters),
+      worldbuilding: toStringList(record.worldbuilding),
+      themes: toStringList(record.themes),
+      styleTechniques: toStringList(record.styleTechniques),
+      marketHighlights: toStringList(record.marketHighlights),
+      readerSignals: toStringList(record.readerSignals),
+      weaknessSignals: toStringList(record.weaknessSignals),
+      properNouns: toStringList(record.properNouns),
+      openingHooks: toStringList(record.openingHooks),
+      endingStates: toStringList(record.endingStates),
+      ...(typeof record.tensionScore === "number" && Number.isFinite(record.tensionScore)
+        ? { tensionScore: Math.max(1, Math.min(5, Math.round(record.tensionScore))) }
+        : {}),
+      ...(typeof record.emotionTone === "string" && record.emotionTone.trim()
+        ? { emotionTone: record.emotionTone.trim() }
+        : {}),
+      ...(typeof record.payoffType === "string" && record.payoffType.trim()
+        ? { payoffType: record.payoffType.trim() }
+        : {}),
+      foreshadowingPlanted: toStringList(record.foreshadowingPlanted),
+      foreshadowingResolved: toStringList(record.foreshadowingResolved),
+      evidence: toEvidenceList(record.evidence, sourceLabel),
+    };
+  }
+
   private async buildSingleSourceNote(input: {
     provider: LLMProvider;
     model?: string;
@@ -238,42 +453,41 @@ export class BookAnalysisSourceCacheService {
         maxTokens: input.maxTokens,
       },
     });
-    const record = result.output as Record<string, unknown>;
-    const summary = typeof record.summary === "string" ? record.summary.trim() : "";
     const tokenUsage = result.meta?.tokenUsage;
-    if (!summary) {
-      return { note: null, tokenUsage };
-    }
-    return {
-      tokenUsage,
-      note: {
-        sourceLabel: input.segment.label,
-        summary,
-        plotPoints: toStringList(record.plotPoints),
-        timelineEvents: toStringList(record.timelineEvents),
-        characters: toStringList(record.characters),
-        worldbuilding: toStringList(record.worldbuilding),
-        themes: toStringList(record.themes),
-        styleTechniques: toStringList(record.styleTechniques),
-        marketHighlights: toStringList(record.marketHighlights),
-        readerSignals: toStringList(record.readerSignals),
-        weaknessSignals: toStringList(record.weaknessSignals),
-        properNouns: toStringList(record.properNouns),
-        openingHooks: toStringList(record.openingHooks),
-        endingStates: toStringList(record.endingStates),
-        ...(typeof record.tensionScore === "number" && Number.isFinite(record.tensionScore)
-          ? { tensionScore: Math.max(1, Math.min(5, Math.round(record.tensionScore))) }
-          : {}),
-        ...(typeof record.emotionTone === "string" && record.emotionTone.trim()
-          ? { emotionTone: record.emotionTone.trim() }
-          : {}),
-        ...(typeof record.payoffType === "string" && record.payoffType.trim()
-          ? { payoffType: record.payoffType.trim() }
-          : {}),
-        foreshadowingPlanted: toStringList(record.foreshadowingPlanted),
-        foreshadowingResolved: toStringList(record.foreshadowingResolved),
-        evidence: toEvidenceList(record.evidence, input.segment.label),
+    const note = this.parseStructuredNoteOutput(
+      result.output as Record<string, unknown>,
+      input.segment.label,
+    );
+    return { note, tokenUsage };
+  }
+
+  private async buildMergedStageNote(input: {
+    provider: LLMProvider;
+    model?: string;
+    temperature: number;
+    maxTokens?: number;
+    stageLabel: string;
+    notes: SourceNote[];
+  }): Promise<{ note: SourceNote | null; tokenUsage?: LlmTokenUsageSnapshot | null }> {
+    const result = await runStructuredPrompt({
+      asset: bookAnalysisSourceNoteMergePrompt,
+      promptInput: {
+        stageLabel: input.stageLabel,
+        notesText: renderNotesForPrompt(input.notes),
       },
-    };
+      options: {
+        signal: analysisSignal(),
+        provider: input.provider,
+        model: input.model,
+        temperature: input.temperature,
+        maxTokens: input.maxTokens,
+      },
+    });
+    const tokenUsage = result.meta?.tokenUsage;
+    const note = this.parseStructuredNoteOutput(
+      result.output as Record<string, unknown>,
+      input.stageLabel,
+    );
+    return { note, tokenUsage };
   }
 }

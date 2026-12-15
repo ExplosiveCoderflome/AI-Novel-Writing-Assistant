@@ -32,6 +32,8 @@ export function formatStage(stage?: string | null): string {
       return i18n.t("presentation.stages.loading_cache", {ns:"bookAnalysis"});
     case "preparing_notes":
       return i18n.t("presentation.stages.preparing_notes", {ns:"bookAnalysis"});
+    case "reducing_notes":
+      return i18n.t("presentation.stages.reducing_notes", {ns:"bookAnalysis"});
     case "generating_overview":
       return i18n.t("presentation.stages.generating_overview", {ns:"bookAnalysis"});
     case "generating_sections":

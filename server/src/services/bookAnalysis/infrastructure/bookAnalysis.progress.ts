@@ -12,11 +12,22 @@ export function getCacheHitProgress(): number {
   return NOTES_PROGRESS_SHARE;
 }
 
-export function getNotesStageProgress(completed: number, total: number): number {
+const REDUCE_PROGRESS_START = 0.36;
+
+export function getNotesStageProgress(completed: number, total: number, willReduce = false): number {
+  const share = willReduce ? REDUCE_PROGRESS_START : NOTES_PROGRESS_SHARE;
+  if (total <= 0) {
+    return share;
+  }
+  return Number((share * (completed / total)).toFixed(4));
+}
+
+export function getReduceStageProgress(completed: number, total: number): number {
   if (total <= 0) {
     return NOTES_PROGRESS_SHARE;
   }
-  return Number((NOTES_PROGRESS_SHARE * (completed / total)).toFixed(4));
+  const span = NOTES_PROGRESS_SHARE - REDUCE_PROGRESS_START;
+  return Number((REDUCE_PROGRESS_START + span * (completed / total)).toFixed(4));
 }
 
 export function getSectionStageProgress(completed: number, total: number): number {
@@ -36,6 +47,10 @@ export function formatCacheHitLabel(segmentCount: number): string {
 
 export function formatSegmentProgressLabel(index: number, total: number, label: string): string {
   return `片段 ${index}/${total} · ${label}`;
+}
+
+export function formatReduceProgressLabel(index: number, total: number, label: string): string {
+  return `阶段归并 ${index}/${total} · ${label}`;
 }
 
 export function formatSectionProgressLabel(index: number, total: number, label: string): string {

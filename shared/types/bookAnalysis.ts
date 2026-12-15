@@ -1,7 +1,14 @@
 import type { LLMProvider } from "./llm.js";
 
-export const DEFAULT_BOOK_ANALYSIS_BUDGET_TOKENS = 200_000;
-export const BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS = 187_600;
+export const DEFAULT_BOOK_ANALYSIS_BUDGET_TOKENS = 400_000;
+export const BOOK_ANALYSIS_MIN_BUDGET_TOKENS = 1_000;
+export const BOOK_ANALYSIS_MAX_BUDGET_TOKENS = 20_000_000;
+/** Direct Map→Section upper bound without stage-level note merging (12 × 16,000 - 11 × 400). */
+export const BOOK_ANALYSIS_DIRECT_RUN_CHARS = 187_600;
+/** Single-run sliding-window upper bound with hierarchical note merging (96 × 16,000 - 95 × 400). */
+export const BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS = 1_498_000;
+/** Chapter-merged single-run hard upper bound (96 × 16,000). */
+export const BOOK_ANALYSIS_HARD_SINGLE_RUN_CHARS = 1_536_000;
 
 export type BookAnalysisStatus = "draft" | "queued" | "running" | "succeeded" | "failed" | "cancelled" | "archived";
 export type BookAnalysisSectionStatus = "idle" | "running" | "succeeded" | "failed";

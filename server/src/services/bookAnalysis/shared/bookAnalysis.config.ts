@@ -1,4 +1,8 @@
-import { DEFAULT_BOOK_ANALYSIS_BUDGET_TOKENS } from "@ai-novel/shared/types/bookAnalysis";
+import {
+  BOOK_ANALYSIS_MAX_BUDGET_TOKENS,
+  BOOK_ANALYSIS_MIN_BUDGET_TOKENS,
+  DEFAULT_BOOK_ANALYSIS_BUDGET_TOKENS,
+} from "@ai-novel/shared/types/bookAnalysis";
 
 function readInt(rawValue: string | undefined, fallback: number, min: number, max: number): number {
   const parsed = Number(rawValue ?? "");
@@ -33,8 +37,28 @@ export function getBookAnalysisAppearanceChapterConcurrency(): number {
   return readInt(process.env.BOOK_ANALYSIS_APPEARANCE_CHAPTER_CONCURRENCY, 6, 1, 8);
 }
 
+export function getBookAnalysisConfiguredBudgetTokens(): number | null {
+  const rawValue = process.env.BOOK_ANALYSIS_BUDGET_TOKENS;
+  if (!rawValue?.trim()) {
+    return null;
+  }
+  const parsed = Number(rawValue);
+  if (!Number.isFinite(parsed)) {
+    return null;
+  }
+  return Math.max(
+    BOOK_ANALYSIS_MIN_BUDGET_TOKENS,
+    Math.min(BOOK_ANALYSIS_MAX_BUDGET_TOKENS, Math.floor(parsed)),
+  );
+}
+
 export function getBookAnalysisDefaultBudgetTokens(): number {
-  return readInt(process.env.BOOK_ANALYSIS_BUDGET_TOKENS, DEFAULT_BOOK_ANALYSIS_BUDGET_TOKENS, 1_000, 10_000_000);
+  return readInt(
+    process.env.BOOK_ANALYSIS_BUDGET_TOKENS,
+    DEFAULT_BOOK_ANALYSIS_BUDGET_TOKENS,
+    BOOK_ANALYSIS_MIN_BUDGET_TOKENS,
+    BOOK_ANALYSIS_MAX_BUDGET_TOKENS,
+  );
 }
 
 export function getBookAnalysisCacheSegmentVersion(): number {
