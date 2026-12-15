@@ -95,6 +95,9 @@ export function useWorkspaceChapterProse(input: {
       const response = await loadChapterProse(novelId, targetChapterId, controller.signal);
       const loaded = response.data;
       if (!loaded) {
+        if (controller.signal.aborted || requestSeqRef.current !== requestSeq) {
+          return null;
+        }
         if (response.error?.trim()) {
           throw new Error(response.error.trim());
         }
