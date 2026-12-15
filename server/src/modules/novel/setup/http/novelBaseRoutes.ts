@@ -20,7 +20,7 @@ import { KnowledgeService } from "../../../../services/knowledge/KnowledgeServic
 import { novelCreateResourceRecommendationService } from "../../../../services/novel/NovelCreateResourceRecommendationService";
 import type { NovelApplicationServices } from "../../../../services/novel/application/NovelApplicationContracts";
 import { resolveCurrentDirectorTask } from "../../../../services/novel/director/state";
-import { readNovelBookDirector } from "../../../../services/novel/catalog";
+import { readNovelBookDirector, readNovelHomeOverview } from "../../../../services/novel/catalog";
 import { projectBookCompletion, readBookCompletionActivity } from "../../../../services/novel/production/completion";
 import { readActiveManuscriptChapters } from "../../manuscript/application/ManuscriptIsolation";
 
@@ -261,6 +261,19 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
         success: true,
         data,
         message: "AI 已生成开书资源推荐。",
+      } satisfies ApiResponse<typeof data>);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/home-overview", async (_req, res, next) => {
+    try {
+      const data = await readNovelHomeOverview();
+      res.status(200).json({
+        success: true,
+        data,
+        message: "获取首页创作概览成功。",
       } satisfies ApiResponse<typeof data>);
     } catch (error) {
       next(error);

@@ -13,6 +13,24 @@ export function readableChapter(chapter: ChapterProseStatusFields) {
   return hasChapterProse(chapter);
 }
 
+export function findLatestReadableChapter<T extends ChapterProseStatusFields & { id: string; order?: number }>(
+  chapters: readonly T[],
+): T | null {
+  let latest: T | null = null;
+  let latestOrder = -Infinity;
+  for (const chapter of chapters) {
+    if (!readableChapter(chapter)) continue;
+    const order = typeof chapter.order === "number" && Number.isFinite(chapter.order)
+      ? chapter.order
+      : 0;
+    if (!latest || order >= latestOrder) {
+      latest = chapter;
+      latestOrder = order;
+    }
+  }
+  return latest;
+}
+
 export function resolveSelection(selection: Selection | null, book: WorkspaceBook): Selection {
   if (selection) {
     if (selection.kind === "story" || selection.kind === "world" || selection.kind === "world_map" || selection.kind === "character_graph" || selection.kind === "character_timeline" || selection.kind === "production_flow" || selection.kind === "characters" || selection.kind === "volumes" || selection.kind === "foreshadowing" || selection.kind === "resources") return selection;

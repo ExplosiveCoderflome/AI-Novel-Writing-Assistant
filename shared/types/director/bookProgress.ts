@@ -5,9 +5,14 @@ export interface NovelBookProgress {
   writtenWords?: number;
   shortStoryCompleted?: boolean;
   targetChapters: number | null;
+  /** Latest chapter with saved non-empty prose (highest order in active manuscript/book). */
+  latestWrittenChapterId?: string | null;
+  latestWrittenChapterOrder?: number | null;
   director: {
     runId: string;
     status: "queued" | "running" | "waiting_gate" | "paused" | "completed" | "failed" | "cancelled";
+    pauseKind?: "manual_recovery" | "replan" | "safety" | null;
+    pauseReason?: string | null;
   } | null;
 }
 
