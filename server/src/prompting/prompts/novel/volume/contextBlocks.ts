@@ -389,7 +389,7 @@ export function buildVolumeChapterDetailContextBlocks(input: VolumeChapterDetail
       group: "chapter_detail_draft",
       priority: 96,
       required: true,
-      content: `Existing draft:\n${buildChapterDetailDraft(input.targetChapter, input.detailMode)}`,
+      content: `Existing draft:\n${buildChapterDetailDraft(input.targetChapter, input.detailMode, input.novel.defaultChapterLength)}`,
     }),
     ...(input.targetChapter.plannedCharacterIds !== undefined ? [createContextBlock({
       id:"character_initial_schedule",group:"character_initial_schedule",priority:98,required:true,

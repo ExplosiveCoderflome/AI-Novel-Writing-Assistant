@@ -5,6 +5,7 @@ import {
   DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
   DIRECTOR_MIN_TARGET_CHAPTER_COUNT,
 } from "@ai-novel/shared/types/novelDirector";
+import { clampBookDefaultChapterLength } from "@ai-novel/shared/types/chapterLengthControl";
 import {
   BOOK_OPENING_FIELD_LIMITS,
   bookOpeningBriefSchema,
@@ -111,6 +112,9 @@ export function renderCurrentBriefText(
     brief.targetAudience ? `${isEn ? "Target Audience" : "目标读者"}: ${brief.targetAudience}` : null,
     brief.toneKeywords.length > 0 ? `${isEn ? "Tone Keywords" : "气质标签"}: ${brief.toneKeywords.join("、")}` : null,
     brief.narrativeForm !== "short_story" ? `${isEn ? "Estimated Chapters" : "预计章节数"}: ${brief.estimatedChapterCount}` : null,
+    brief.narrativeForm !== "short_story" && typeof brief.defaultChapterLength === "number"
+      ? `${isEn ? "Default Chapter Length" : "每章目标字数"}: ${brief.defaultChapterLength}`
+      : null,
     brief.genreName ? `${isEn ? "Genre" : "题材"}: ${brief.genreName}${brief.genreId ? ` (${brief.genreId})` : ""}` : null,
     brief.primaryStoryModeName
       ? `${isEn ? "Story Mode" : "推进模式"}: ${brief.primaryStoryModeName}${brief.primaryStoryModeId ? ` (${brief.primaryStoryModeId})` : ""}`
@@ -292,6 +296,11 @@ export function mergeBookOpeningBrief(
     : typeof rawChapters === "number" && Number.isFinite(rawChapters)
       ? Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, Math.min(DIRECTOR_MAX_TARGET_CHAPTER_COUNT, Math.round(rawChapters)))
       : base.estimatedChapterCount ?? 80;
+  const rawChapterLength = patch.defaultChapterLength;
+  const defaultChapterLength = narrativeForm === "short_story" ? null
+    : typeof rawChapterLength === "number" && Number.isFinite(rawChapterLength)
+      ? clampBookDefaultChapterLength(rawChapterLength)
+      : base.defaultChapterLength ?? null;
 
   const rawRefId = referenceBinding === null
     ? null
@@ -318,6 +327,7 @@ export function mergeBookOpeningBrief(
     targetAudience: pickStr(patch.targetAudience, base.targetAudience, BOOK_OPENING_FIELD_LIMITS.targetAudience, true),
     toneKeywords,
     estimatedChapterCount,
+    defaultChapterLength,
     writingLanguage,
     genreId,
     genreName,
@@ -397,6 +407,7 @@ const BRIEF_FIELD_LABELS: Record<string, { zh: string; en: string }> = {
   targetAudience: { zh: "目标读者", en: "Target audience" },
   toneKeywords: { zh: "气质标签", en: "Tone keywords" },
   estimatedChapterCount: { zh: "预计章节数", en: "Estimated chapters" },
+  defaultChapterLength: { zh: "每章目标字数", en: "Default chapter length" },
   genreName: { zh: "题材名称", en: "Genre name" },
   primaryStoryModeName: { zh: "推进模式名称", en: "Story mode name" },
   referenceBookTitle: { zh: "参考作品名称", en: "Reference book title" },

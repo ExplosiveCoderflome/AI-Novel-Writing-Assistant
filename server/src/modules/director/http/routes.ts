@@ -52,6 +52,7 @@ const commandBodySchema = z.discriminatedUnion("type", [
       outlineBinding: z.object({bindingId: nonEmpty, revisionId: nonEmpty, sourceDocumentHash: nonEmpty, policyVersion: z.number().int().positive()}).optional(),
       storyInput: nonEmpty,
       estimatedChapterCount: z.number().int().positive(),
+      defaultChapterLength: z.number().int().min(500).max(10000).optional(),
       userPreferredVolumeCount: z.number().int().min(1).max(24).optional(),
       polishChapterTitles: z.boolean().optional(),
       chapterTokenLimit: directorChapterTokenLimitSchema.optional(),

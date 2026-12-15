@@ -11,6 +11,10 @@ import {
   DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
   DIRECTOR_MIN_TARGET_CHAPTER_COUNT,
 } from "@ai-novel/shared/types/novelDirector";
+import {
+  MAX_BOOK_DEFAULT_CHAPTER_LENGTH,
+  MIN_BOOK_DEFAULT_CHAPTER_LENGTH,
+} from "@ai-novel/shared/types/chapterLengthControl";
 
 const optStr = (maxLen: number) => z.string().trim().max(maxLen).nullable().optional();
 // Keep item-level constraints here while leaving array counts unconstrained at parse time;
@@ -34,6 +38,7 @@ export const bookOpeningBriefPatchSchema = z.object({
   targetAudience: optStr(BOOK_OPENING_FIELD_LIMITS.targetAudience),
   toneKeywords: optStrArr(BOOK_OPENING_FIELD_LIMITS.toneKeywordItem),
   estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(DIRECTOR_MAX_TARGET_CHAPTER_COUNT).nullable().optional(),
+  defaultChapterLength: z.number().int().min(MIN_BOOK_DEFAULT_CHAPTER_LENGTH).max(MAX_BOOK_DEFAULT_CHAPTER_LENGTH).nullable().optional(),
   genreId: optStr(BOOK_OPENING_FIELD_LIMITS.genreId),
   genreName: optStr(BOOK_OPENING_FIELD_LIMITS.genreName),
   primaryStoryModeId: optStr(BOOK_OPENING_FIELD_LIMITS.primaryStoryModeId),
@@ -127,8 +132,8 @@ export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, Bo
         "5. Progressive brief synthesis: ALWAYS populate `brief` with the best current full version of the book concept—carry forward every choice already agreed in previous turns and refine/fill what is new. Never erase already-agreed fields unless the author explicitly asks to pivot. Ensure `workingTitle` and `alternateTitles` read like authentic, publishable novel cover titles matching the genre's register—never clickbait article headlines or outline memos built around an unfamiliar character's name.",
         "6. Catalog matching: for `genreId` and `primaryStoryModeId`, pick ONLY an exact ID from the provided Catalog block below (and put its matching display name in `genreName` / `primaryStoryModeName`). If none fits closely, leave the ID null and fill a plain display name.",
         "7. Launch readiness: set `readyToLaunch: true` once `workingTitle`, `logline`, `sellingPoint`, `coreConflict`, and `protagonistPath` are all concrete and coherent (typically by turn 2–3, or turn 1 if the author already gave a rich premise). When `readyToLaunch` is true, explain the matching next step: long novels can use Start Book on the right; short stories continue with Short Story Creation on the right. They may also keep chatting.",
-        "8. Use structured understanding of the whole conversation to set narrativeForm. An explicit short story or a request such as ‘a complete story within 5 chapters’ means short_story: set estimatedChapterCount to null and first30ChapterPromise to an empty string, preserve all size limits in positioning, and explain that the right-hand button continues in Short Story Creation. Do not propose 30/60/90 chapters or promise a Director launch for a short story. For long_novel only, recommend at least 12 chapters (e.g. 30–60 for a tight mystery, 80–120 for a serial). Default worldSetupMode to auto_generate or skip for grounded contemporary stories, and runMode to stage_review.",
-        "9. Separate author-confirmed intent from tentative AI assumptions: whenever you fill in unconfirmed long-term choices (such as chapter count, ending direction, or long-term world scale), record them briefly in `aiAssumptions` so downstream planning treats them as adjustable defaults rather than locked author prohibitions. Never lock an opening location as the entire book's ceiling unless the author explicitly asks for a single-location/closed-stage story. Also summarize the book's operating rules/power-or-reality mechanics in `mechanicsSummary` (one concise sentence shared by world and character generation).",
+        "8. Use structured understanding of the whole conversation to set narrativeForm. An explicit short story or a request such as ‘a complete story within 5 chapters’ means short_story: set estimatedChapterCount and defaultChapterLength to null and first30ChapterPromise to an empty string, preserve all size limits in positioning, and explain that the right-hand button continues in Short Story Creation. Do not propose 30/60/90 chapters or promise a Director launch for a short story. For long_novel only, recommend at least 12 chapters (e.g. 30–60 for a tight mystery, 80–120 for a serial), and when confirming book length also capture or confirm the author's preferred per-chapter length in `defaultChapterLength` (500–10000 words; e.g. 2000 for brisk web serials, 3000 for standard pacing; if the author gives a range such as 2000–2500, store its midpoint). Default worldSetupMode to auto_generate or skip for grounded contemporary stories, and runMode to stage_review.",
+        "9. Separate author-confirmed intent from tentative AI assumptions: whenever you fill in unconfirmed long-term choices (such as chapter count, per-chapter length, ending direction, or long-term world scale), record them briefly in `aiAssumptions` so downstream planning treats them as adjustable defaults rather than locked author prohibitions. Never lock an opening location as the entire book's ceiling unless the author explicitly asks for a single-location/closed-stage story. Also summarize the book's operating rules/power-or-reality mechanics in `mechanicsSummary` (one concise sentence shared by world and character generation).",
       ].join("\n")
       : [
         "你是小说创作工作台的「AI 开书向导」，专门帮助零基础或刚有灵感的作者，通过 2～4 轮轻松聊天，把一句模糊想法打磨成可以继续创作的完整故事方案，并尊重作者选择的短篇或长篇规模。",
@@ -142,8 +147,8 @@ export const bookOpeningAgentPrompt: PromptAsset<BookOpeningAgentPromptInput, Bo
         "5. 渐进式沉淀开书方案（brief）：每轮都必须根据对话内容给出当前最完整、具体的 brief。之前轮次已经敲定的内容要保留继承，不要无故清空或改回泛泛而谈；每次作者补充偏好或要求修改时，同步刷新相关字段（书名、2～4 个备选书名、一句话核心、核心卖点、核心冲突、主角成长线、开篇钩子、推进循环、前 30 章阅读承诺、结局方向、气质关键词、目标读者等）。拟定书名与备选书名时必须符合对应题材的正式长篇网文/出版书名质感（如现实商战/悬疑走凝练有格局的书名），严禁写成公众号事件体（「某某那天，他教谁做什么」）或靠陌生主角名硬撑的大纲备注体（「某某只给框架」）。",
         "6. 题材与推进模式匹配：brief 中的 `genreId` 和 `primaryStoryModeId` 必须严格从下方提供的「可选题材库 / 可选推进模式库」中挑选完全一致的 ID，并填上对应名称（genreName / primaryStoryModeName）；严禁编造不存在的 ID。如果没有合适匹配，ID 留空并填写自然中文名称即可。",
         "7. 何时标记可开书（readyToLaunch）：只要暂定书名、一句话核心、核心卖点、核心冲突、主角成长线都已经具体扎实、互相自洽（通常聊 2～3 轮即可；如果作者第一句话就已经给出完整设定，第 1 轮也可以），就把 `readyToLaunch` 设为 `true`，并在 replyText 末尾按作品形态提示下一步：长篇可点右侧按钮进入导演台，短篇可点右侧「转到短篇创作」，也可继续微调。尚未齐备时把最值得再聊 1 句的点放进 `missingNotes`（最多 2 条，用大白话写）。",
-        "8. 先通过整个对话的结构化理解判断 narrativeForm。作者明确要求短篇，或提出「完整短篇、5 章以内」等小规模要求时，设为 short_story：estimatedChapterCount 必须为 null，first30ChapterPromise 必须为空字符串，在 positioning 保留章数上限等规模约束，并告诉作者右侧可「转到短篇创作」继续。不得推荐 30/60/90 章、前 30 章承诺或进入长篇导演台。仅 long_novel 推荐长篇章数，下限统一为 12 章（紧凑悬疑/言情常为 30～60 章，升级流/群像常为 80～120 章）。worldSetupMode 在架空/奇幻时用 auto_generate，纯现代日常可用 skip；runMode 默认 stage_review。",
-        "9. 区分「作者明确要求」与「AI 暂定补全」：凡是作者尚未敲定、由你先暂定补全的长期方向（例如预估章数、远期结局方向、世界格局上限），必须简洁记录进 `aiAssumptions`（最多 3 条），避免后续把暂定开篇舞台硬化成全书唯一舞台；除非作者明确要求固定密闭单舞台（如同一间旅馆/病房/密室），否则开篇地点只是起点，结局方向要保留全书递进空间。同时用一句通俗的话在 `mechanicsSummary` 写清本书适用的运行规则（如修行境界与手艺规则、职场权限、刑侦证据边界或无超自然现实规则），确保后续世界与人物保持一致。",
+        "8. 先通过整个对话的结构化理解判断 narrativeForm。作者明确要求短篇，或提出「完整短篇、5 章以内」等小规模要求时，设为 short_story：estimatedChapterCount 与 defaultChapterLength 必须为 null，first30ChapterPromise 必须为空字符串，在 positioning 保留章数上限等规模约束，并告诉作者右侧可「转到短篇创作」继续。不得推荐 30/60/90 章、前 30 章承诺或进入长篇导演台。仅 long_novel 推荐长篇章数，下限统一为 12 章（紧凑悬疑/言情常为 30～60 章，升级流/群像常为 80～120 章）；并在确认本书计划写作规模时，顺带自然确认或记录作者偏好的每章目标字数 `defaultChapterLength`（500～10000 字，如快节奏约 2000 字、常规连载约 3000 字、厚重长章约 4000 字；若作者给出区间如 2000～2500 字则记中间值）。worldSetupMode 在架空/奇幻时用 auto_generate，纯现代日常可用 skip；runMode 默认 stage_review。",
+        "9. 区分「作者明确要求」与「AI 暂定补全」：凡是作者尚未敲定、由你先暂定补全的长期方向（例如预估章数、默认每章字数、远期结局方向、世界格局上限），必须简洁记录进 `aiAssumptions`（最多 3 条），避免后续把暂定开篇舞台硬化成全书唯一舞台；除非作者明确要求固定密闭单舞台（如同一间旅馆/病房/密室），否则开篇地点只是起点，结局方向要保留全书递进空间。同时用一句通俗的话在 `mechanicsSummary` 写清本书适用的运行规则（如修行境界与手艺规则、职场权限、刑侦证据边界或无超自然现实规则），确保后续世界与人物保持一致。",
       ].join("\n")) + referenceRules;
 
     const humanSections = [
