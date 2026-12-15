@@ -23,6 +23,7 @@ export {
 } from '@ai-novel/shared/types/director/workspaceStatus';
 export {
   hasChapterSummaryMetadataChanged,
+  isChapterProseResponseStaleForVersion,
   mergeLoadedChapterIntoWorkspace,
   mergeWorkspaceWithCachedProse,
   shouldApplyChapterProseResponse,
@@ -202,6 +203,80 @@ test("T06 race guard blocks delayed responses after chapter switch, book switch,
   assert.equal(untouched.chapters[0].content, null);
 });
 
+test("T06 same-chapter version guard blocks delayed older prose from overwriting a newer cached chapter version", () => {
+  const { shouldApplyChapterProseResponse, mergeLoadedChapterIntoWorkspace } = mod;
+
+  // Scenario:
+  // 1. Client started fetching Ch 1 (T1 = 06:00:00Z).
+  // 2. Background update landed; workspace delta updated Ch 1 slot to T2 = 06:05:00Z (unloaded, 3400 chars).
+  // 3. Delayed T1 prose response arrives.
+  const guardDecision = shouldApplyChapterProseResponse(
+    {
+      activeRequestSeq: 1,
+      novelId: "novel-1",
+      activeManuscriptProjectId: null,
+      selectedChapterId: "ch-1",
+      selectedChapterUpdatedAt: "2026-12-15T06:05:00.000Z",
+      selectedChapterWordCount: 3400,
+    },
+    {
+      requestSeq: 1,
+      novelId: "novel-1",
+      expectedManuscriptProjectId: null,
+      chapterId: "ch-1",
+      responseManuscriptProjectId: null,
+      responseUpdatedAt: "2026-12-15T06:00:00.000Z",
+      responseWordCount: 3000,
+    },
+  );
+  assert.deepEqual(guardDecision, { applyToCache: false, reason: "stale_version" });
+
+  // Cache merge itself also refuses to overwrite a newer chapter slot with older prose
+  const wsWithNewerSummary = makeWorkspace([
+    makeChapter({
+      id: "ch-1",
+      order: 1,
+      content: null,
+      contentAvailability: "unloaded",
+      updatedAt: "2026-12-15T06:05:00.000Z",
+      wordCount: 3400,
+      contentVersion: "ver-2",
+    }),
+  ]);
+  const afterStaleResponse = mergeLoadedChapterIntoWorkspace(wsWithNewerSummary, {
+    ...makeChapter({
+      id: "ch-1",
+      order: 1,
+      content: "旧版本 T1 正文，绝不能回写！",
+      contentAvailability: "loaded",
+      updatedAt: "2026-12-15T06:00:00.000Z",
+      wordCount: 3000,
+      contentVersion: "ver-1",
+    }),
+    activeManuscriptProjectId: null,
+  });
+  assert.equal(afterStaleResponse, wsWithNewerSummary);
+  assert.equal(afterStaleResponse.chapters[0].content, null);
+  assert.equal(afterStaleResponse.chapters[0].contentAvailability, "unloaded");
+  assert.equal(afterStaleResponse.chapters[0].updatedAt, "2026-12-15T06:05:00.000Z");
+
+  // Fresh T2 prose response IS accepted cleanly
+  const afterFreshResponse = mergeLoadedChapterIntoWorkspace(wsWithNewerSummary, {
+    ...makeChapter({
+      id: "ch-1",
+      order: 1,
+      content: "最新版本 T2 正文。",
+      contentAvailability: "loaded",
+      updatedAt: "2026-12-15T06:05:00.000Z",
+      wordCount: 3400,
+      contentVersion: "ver-2",
+    }),
+    activeManuscriptProjectId: null,
+  });
+  assert.equal(afterFreshResponse.chapters[0].content, "最新版本 T2 正文。");
+  assert.equal(afterFreshResponse.chapters[0].contentAvailability, "loaded");
+});
+
 test("T06 edition hydration protects active inline edits and silently hydrates unloaded chapters", () => {
   const { shouldHydrateChapterEdition } = mod;
 
@@ -269,25 +344,54 @@ test("T06 delta cache merge preserves unchanged loaded prose and invalidates cha
     contentVersion: "cv-2",
   });
 
-  const previous = makeWorkspace([ch1Loaded, ch2Loaded]);
+  const previous = {
+    ...makeWorkspace([ch1Loaded, ch2Loaded]),
+    executionPlans: [
+      {
+        id: "ch-1",
+        order: 1,
+        title: "第一章",
+        taskSheet: "第一章执行任务单",
+        sceneCards: "场景一",
+        targetWordCount: 3000,
+        mustAvoid: null,
+      },
+      {
+        id: "ch-2",
+        order: 2,
+        title: "第二章",
+        taskSheet: "第二章旧任务单",
+        sceneCards: null,
+        targetWordCount: 3000,
+        mustAvoid: null,
+      },
+    ],
+  };
 
   // Delta refresh arrives in summary mode: ch1 unchanged, ch2 updatedAt changed, ch3 newly written
-  const incoming = makeWorkspace([
-    makeChapter({ id: "ch-1", order: 1, content: null, contentAvailability: "unloaded" }),
-    makeChapter({
-      id: "ch-2",
-      order: 2,
-      content: null,
-      contentAvailability: "unloaded",
-      updatedAt: "2026-12-15T06:10:00.000Z",
-      wordCount: 3450,
-    }),
-    makeChapter({ id: "ch-3", order: 3, content: null, contentAvailability: "unloaded" }),
-  ]);
+  const incoming = {
+    ...makeWorkspace([
+      makeChapter({ id: "ch-1", order: 1, content: null, contentAvailability: "unloaded" }),
+      makeChapter({
+        id: "ch-2",
+        order: 2,
+        content: null,
+        contentAvailability: "unloaded",
+        updatedAt: "2026-12-15T06:10:00.000Z",
+        wordCount: 3450,
+      }),
+      makeChapter({ id: "ch-3", order: 3, content: null, contentAvailability: "unloaded" }),
+    ]),
+    executionPlans: [],
+  };
 
   const merged = mergeWorkspaceWithCachedProse(previous, incoming);
   assert.equal(merged.chapters[0].contentAvailability, "loaded");
   assert.equal(merged.chapters[0].content, "第一章已缓存正文。");
+  assert.deepEqual(
+    merged.executionPlans?.map((item) => item.id),
+    ["ch-1"],
+  );
   assert.equal(merged.chapters[1].contentAvailability, "unloaded");
   assert.equal(merged.chapters[1].content, null);
   assert.equal(merged.chapters[2].contentAvailability, "unloaded");

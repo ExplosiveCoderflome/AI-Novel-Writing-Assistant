@@ -26,6 +26,13 @@ const {
   readDirectorWorkspaceDelta,
   readDirectorWorkspaceStatus,
 } = require("../../dist/app/director/workspace");
+const { readNovelBookProgress } = require("../../dist/services/novel/catalog/queries/NovelBookProgressQuery");
+const {
+  ECMASCRIPT_WHITESPACE_CHARS,
+  buildSqlHasNonWhitespaceExpr,
+  buildSqlTrimmedLengthExpr,
+} = require("../../dist/db/sqlWhitespace");
+const { Prisma } = require("@prisma/client");
 const { seedBookWithVolumes } = require("./issue415VolumeFixture.cjs");
 
 test.after(async () => {
@@ -173,6 +180,60 @@ test("T06 parity: summary mode matches full mode across written, blank, whitespa
   // Fallback latest written loads only ch5 (highest written order)
   const fallbackLoaded = summaryFallbackLatest.chapters.filter((row) => row.contentAvailability === "loaded");
   assert.deepEqual(fallbackLoaded.map((row) => row.id), [ch5.id]);
+});
+
+test("T06 SQL dialect & Unicode whitespace parity: PostgreSQL uses CHAR_LENGTH/BTRIM without char(), and full/summary/home agree on special whitespace", async () => {
+  // 1. Verify PostgreSQL SQL generation emits valid PG syntax without SQLite-only char()
+  const pgLenSql = buildSqlTrimmedLengthExpr(Prisma.raw('"content"'), "postgresql");
+  assert.match(pgLenSql.strings.join("?"), /CHAR_LENGTH\(BTRIM\(COALESCE\("content", ''\), \?\)\)/);
+  assert.doesNotMatch(pgLenSql.strings.join("?"), /\bchar\(/i);
+  assert.equal(pgLenSql.values[0], ECMASCRIPT_WHITESPACE_CHARS);
+
+  const pgHasSql = buildSqlHasNonWhitespaceExpr(Prisma.raw('"content"'), "postgresql");
+  assert.match(pgHasSql.strings.join("?"), /CHAR_LENGTH\(BTRIM\(COALESCE\("content", ''\), \?\)\) > 0/);
+
+  const sqliteLenSql = buildSqlTrimmedLengthExpr(Prisma.raw('"content"'), "sqlite");
+  assert.match(sqliteLenSql.strings.join("?"), /LENGTH\(TRIM\(COALESCE\("content", ''\), \?\)\)/);
+  assert.doesNotMatch(sqliteLenSql.strings.join("?"), /\bchar\(/i);
+
+  // 2. Special Unicode whitespace parity across full workspace, summary workspace, and home progress
+  const { novel, chapters } = await seedBookWithVolumes("t06-unicode-ws");
+  await prisma.chapter.update({
+    where: { id: chapters[0].id },
+    data: { content: "\ufeff\u2003真实正文首章\u3000" },
+  });
+  await prisma.chapter.update({
+    where: { id: chapters[1].id },
+    data: { content: "\u00a0\u3000\u2003\u2028\u2029\ufeff" },
+  });
+  await prisma.chapter.update({
+    where: { id: chapters[2].id },
+    data: { content: " \t\n\r\u1680\u202f\u205f " },
+  });
+
+  const [full, summary, progressMap] = await Promise.all([
+    readDirectorWorkspace(novel.id),
+    readDirectorWorkspace(novel.id, { proseMode: "summary", includeLatestWritten: false }),
+    readNovelBookProgress([{
+      id: novel.id,
+      directorVersion: "v2",
+      directorEpoch: 0,
+      narrativeForm: "long_novel",
+      estimatedChapterCount: 30,
+    }], { includeLatestWrittenChapter: true }),
+  ]);
+
+  const homeProgress = progressMap.get(novel.id);
+  assert.equal(full.revision.writtenChapterCount, 1);
+  assert.equal(summary.revision.writtenChapterCount, 1);
+  assert.equal(homeProgress.writtenChapters, 1);
+  assert.equal(homeProgress.latestWrittenChapterId, chapters[0].id);
+  assert.equal(summary.chapters[0].wordCount, full.chapters[0].wordCount);
+  assert.equal(summary.chapters[0].wordCount, 6);
+  assert.equal(summary.chapters[1].hasContent, false);
+  assert.equal(summary.chapters[1].contentAvailability, "empty");
+  assert.equal(summary.chapters[2].hasContent, false);
+  assert.equal(summary.chapters[2].contentAvailability, "empty");
 });
 
 test("T06 HTTP endpoints: single-chapter, batch-range, manuscript isolation, cross-book 404, and validation limits", async () => {

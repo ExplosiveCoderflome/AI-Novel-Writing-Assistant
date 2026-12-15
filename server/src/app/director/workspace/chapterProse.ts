@@ -10,6 +10,7 @@ import type {
   DirectorWorkspaceChapterStatus,
 } from "@ai-novel/shared/types/director/workspaceStatus";
 import { prisma } from "../../../db/prisma";
+import { buildSqlTrimmedLengthExpr } from "../../../db/sqlWhitespace";
 import { AppError } from "../../../middleware/errorHandler";
 import { hashProductionContent } from "../../../modules/production";
 import { MANUAL_CHAPTER_SYNC_TYPE } from "../../../services/novel/chapterEditor/synchronization";
@@ -142,13 +143,13 @@ export function projectDirectorWorkspaceChapter(
 }
 
 /**
- * Computes whitespace-trimmed Unicode character lengths inside SQLite without transferring
- * full chapter prose strings over the DB driver boundary.
+ * Computes whitespace-trimmed Unicode character lengths inside the database (compatible with
+ * both SQLite and PostgreSQL) without transferring full chapter prose strings into Node.js.
  */
 async function readChapterTrimmedLengths(novelId: string): Promise<Map<string, number>> {
+  const trimmedLenExpr = buildSqlTrimmedLengthExpr(Prisma.raw('"content"'));
   const rows = await prisma.$queryRaw<Array<{ id: string; trimmedLen: bigint | number | null }>>(Prisma.sql`
-    SELECT "id",
-           LENGTH(TRIM(COALESCE("content", ''), ' ' || char(9) || char(10) || char(13) || char(11) || char(12) || char(160) || char(12288))) AS "trimmedLen"
+    SELECT "id", ${trimmedLenExpr} AS "trimmedLen"
     FROM "Chapter"
     WHERE "novelId" = ${novelId}
   `);
@@ -156,9 +157,9 @@ async function readChapterTrimmedLengths(novelId: string): Promise<Map<string, n
 }
 
 async function readShortStorySegmentTrimmedLengths(novelId: string): Promise<Map<string, number>> {
+  const trimmedLenExpr = buildSqlTrimmedLengthExpr(Prisma.raw('"content"'));
   const rows = await prisma.$queryRaw<Array<{ id: string; trimmedLen: bigint | number | null }>>(Prisma.sql`
-    SELECT "id",
-           LENGTH(TRIM(COALESCE("content", ''), ' ' || char(9) || char(10) || char(13) || char(11) || char(12) || char(160) || char(12288))) AS "trimmedLen"
+    SELECT "id", ${trimmedLenExpr} AS "trimmedLen"
     FROM "ShortStorySegment"
     WHERE "novelId" = ${novelId}
   `);

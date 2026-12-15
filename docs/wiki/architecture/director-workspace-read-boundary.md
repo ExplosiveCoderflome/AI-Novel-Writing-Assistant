@@ -1,0 +1,30 @@
+# V2 创作工作台只读聚合、增量刷新与按章正文边界
+
+## 背景
+
+V2 创作工作台需要承载从几十章短长篇到两千章以上超长篇的持续阅读、编辑与导演协作。早期 `/director-next/novels/:novelId/workspace` 每次打开与轮询都会读取并序列化整本书全部 `Chapter.content` 与执行计划，在千章规模下带来近 10 MB 单次响应、全表大文本扫描和切章卡顿。
+
+## 决策与运行契约
+
+1. **三层只读接口分工**：
+   - `GET /workspace/status` 与 `GET /workspace/delta`：先以纯元数据探针计算 `workspaceRevision`（严格不扫描 `Chapter.content`、`ShortStorySegment.content`、`VolumePlanVersion.contentJson`）。若 `knownRevision` 一致，直接返回 `{ changed: false, revision }`。
+   - `GET /workspace` 与 `/workspace/delta`（可选 `proseMode=summary`、`includeChapterIds` 上限 20、`includeLatestWritten`）：未传 `proseMode` 时默认 `full` 以兼容旧客户端；`summary` 模式下全书目录仅查元数据与数据库侧去空白字符长度，仅内联当前章（缺省回退最新已写章）、待审批次正文（`chapter_batch_closed`）与待审执行合同（`chapter_execution_contract`）。
+   - `GET /workspace/chapters/:chapterId` 与 `GET /workspace/chapters`（按 `ids` 或 `from..to`，上限 50）：按需读取单章或小范围正文及执行计划，严格遵守 `ManuscriptProject` 活跃单元隔离与跨书 404 校验。
+2. **双库一致的空白正文判定**：
+   - 统一通过 `server/src/db/sqlWhitespace.ts` 依据当前数据库方言生成 SQL（PostgreSQL 使用 `CHAR_LENGTH(BTRIM(COALESCE(col, ''), $1))`，SQLite 使用 `LENGTH(TRIM(COALESCE(col, ''), ?))`），参数覆盖全部 25 个 ECMAScript 空白与行结束字符，确保全量工作台、摘要工作台与首页进度统计口径完全一致。
+3. **版本先后一致性（防止旧数据配新版本）**：
+   - `readDirectorWorkspace` 必须在查询小说与章节表**之前**取得 `revision`（或复用调用方预读的 `precomputedRevision`），保证并发写入发生时返回的 `workspaceRevision` 绝不新于快照内容，下一次 `/workspace/delta` 必然能检测到变化并补齐最新数据。
+4. **前端过期响应与缓存保护**：
+   - `chapterProseLoader.ts` 与 `useWorkspaceChapterProse.ts` 通过单调请求序号、`AbortController`、书/稿本/章节 ID 及 `updatedAt`/字数/哈希版本比较，阻止快切或后台更新后的旧正文响应覆盖新章节或新版本缓存。
+   - 增量刷新合并时，元数据未变化的已加载章节同时保留其缓存正文与 `executionPlans`；行内编辑未保存期间永不静默覆盖当前编辑草稿。
+
+## 相关模块
+
+- `shared/types/director/workspaceStatus.ts`
+- `server/src/db/sqlWhitespace.ts`
+- `server/src/app/director/workspace.ts`
+- `server/src/app/director/workspace/workspaceStatus.ts`
+- `server/src/app/director/workspace/chapterProse.ts`
+- `server/src/services/novel/catalog/queries/NovelBookProgressQuery.ts`
+- `client/src/pages/directorNext/workspace/chapterProseLoader.ts`
+- `client/src/pages/directorNext/workspace/useWorkspaceChapterProse.ts`

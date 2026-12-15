@@ -52,6 +52,10 @@ export async function readDirectorWorkspace(
   options?: ReadDirectorWorkspaceOptions,
 ) {
   const proseMode: DirectorWorkspaceProseMode = options?.proseMode === "summary" ? "summary" : "full";
+  // Read revision BEFORE querying snapshot tables so concurrent writes during initial load
+  // can never pair stale chapter/planning rows with a newer `workspaceRevision` (preventing
+  // subsequent `/workspace/delta` polls from falsely treating stale data as up to date).
+  const revision = options?.precomputedRevision ?? await readDirectorWorkspaceStatus(novelId);
   const manuscriptProject = await prisma.manuscriptProject.findUnique({
     where: { novelId },
     select: { id: true },
@@ -86,13 +90,10 @@ export async function readDirectorWorkspace(
     },
   });
   if (!novel) throw new AppError("小说不存在。",404);
-  const [activeChapters, bookDirector, characterForwardPlanNotices, revision] = await Promise.all([
+  const [activeChapters, bookDirector, characterForwardPlanNotices] = await Promise.all([
     proseMode === "full" && manuscriptProject ? readActiveManuscriptChapters(prisma, novelId) : null,
     novel.estimatedChapterCount ? readNovelBookDirector(novel) : null,
     readCharacterForwardPlanNotices(prisma, novelId),
-    options?.precomputedRevision
-      ? Promise.resolve(options.precomputedRevision)
-      : readDirectorWorkspaceStatus(novelId),
   ]);
   const bindingRow=await prisma.outlineBookBinding.findUnique({where:{novelId},select:{projectId:true}});
   const outlineBinding=bindingRow ? await outlineOpenBookService.getBinding(bindingRow.projectId) : null;

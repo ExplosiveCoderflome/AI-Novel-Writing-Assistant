@@ -39,14 +39,23 @@ export function useWorkspaceChapterProse(input: {
     novelId,
     activeManuscriptProjectId,
     selectedChapterId: chapter?.id ?? null,
+    selectedChapterUpdatedAt: chapter?.updatedAt ?? null,
+    selectedChapterWordCount: chapter?.wordCount ?? null,
+    selectedChapterContentHash: chapter?.contentHash ?? null,
   });
   guardRef.current = {
     novelId,
     activeManuscriptProjectId,
     selectedChapterId: chapter?.id ?? null,
+    selectedChapterUpdatedAt: chapter?.updatedAt ?? null,
+    selectedChapterWordCount: chapter?.wordCount ?? null,
+    selectedChapterContentHash: chapter?.contentHash ?? null,
   };
 
   const chapterId = chapter?.id ?? null;
+  const chapterVersionKey = chapter
+    ? `${chapter.updatedAt}:${chapter.wordCount}:${chapter.contentVersion ?? ""}`
+    : "";
   const needsLoad = !preview && Boolean(novelId && chapter && isChapterContentUnloaded(chapter));
 
   const fetchChapter = useCallback(async (targetChapterId: string): Promise<WorkspaceChapter | null> => {
@@ -75,6 +84,9 @@ export function useWorkspaceChapterProse(input: {
           novelId: guardRef.current.novelId,
           activeManuscriptProjectId: guardRef.current.activeManuscriptProjectId,
           selectedChapterId: guardRef.current.selectedChapterId,
+          selectedChapterUpdatedAt: guardRef.current.selectedChapterUpdatedAt,
+          selectedChapterWordCount: guardRef.current.selectedChapterWordCount,
+          selectedChapterContentHash: guardRef.current.selectedChapterContentHash,
         },
         {
           requestSeq,
@@ -82,6 +94,9 @@ export function useWorkspaceChapterProse(input: {
           expectedManuscriptProjectId,
           chapterId: targetChapterId,
           responseManuscriptProjectId: loaded.activeManuscriptProjectId ?? null,
+          responseUpdatedAt: loaded.updatedAt,
+          responseWordCount: loaded.wordCount,
+          responseContentHash: loaded.contentHash,
         },
       );
 
@@ -128,7 +143,7 @@ export function useWorkspaceChapterProse(input: {
       abortControllerRef.current?.abort();
       abortControllerRef.current = null;
     };
-  }, [chapterId, needsLoad, activeManuscriptProjectId, fetchChapter]);
+  }, [chapterId, chapterVersionKey, needsLoad, activeManuscriptProjectId, fetchChapter]);
 
   const reloadChapterProse = useCallback(async (targetChapterId?: string) => {
     const id = targetChapterId ?? guardRef.current.selectedChapterId;

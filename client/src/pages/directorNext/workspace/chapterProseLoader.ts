@@ -10,6 +10,9 @@ export interface ChapterProseGuardState {
   novelId: string;
   activeManuscriptProjectId: string | null;
   selectedChapterId: string | null;
+  selectedChapterUpdatedAt?: string | null;
+  selectedChapterWordCount?: number | null;
+  selectedChapterContentHash?: string | null;
 }
 
 export interface ChapterProseResponseContext {
@@ -18,16 +21,68 @@ export interface ChapterProseResponseContext {
   expectedManuscriptProjectId: string | null;
   chapterId: string;
   responseManuscriptProjectId: string | null;
+  responseUpdatedAt?: string | null;
+  responseWordCount?: number | null;
+  responseContentHash?: string | null;
 }
 
 export interface ChapterProseGuardDecision {
   applyToCache: boolean;
-  reason: "ok" | "novel_changed" | "manuscript_changed" | "stale_request" | "chapter_changed";
+  reason: "ok" | "novel_changed" | "manuscript_changed" | "stale_request" | "chapter_changed" | "stale_version";
+}
+
+function isTimestampOlder(candidateIso: string | null | undefined, currentIso: string | null | undefined): boolean {
+  if (!candidateIso || !currentIso || candidateIso === currentIso) return false;
+  const candidateMs = Date.parse(candidateIso);
+  const currentMs = Date.parse(currentIso);
+  if (Number.isFinite(candidateMs) && Number.isFinite(currentMs)) {
+    return candidateMs < currentMs;
+  }
+  return candidateIso < currentIso;
+}
+
+/**
+ * Checks whether an incoming chapter prose payload is stale compared to the latest known
+ * metadata for the same chapter (e.g., a delayed fetch from an older version landing after
+ * a background delta already updated the chapter slot to a newer `updatedAt` or hash).
+ */
+export function isChapterProseResponseStaleForVersion(
+  known: {
+    updatedAt?: string | null;
+    wordCount?: number | null;
+    contentHash?: string | null;
+  },
+  incoming: {
+    updatedAt?: string | null;
+    wordCount?: number | null;
+    contentHash?: string | null;
+  },
+): boolean {
+  if (isTimestampOlder(incoming.updatedAt, known.updatedAt)) {
+    return true;
+  }
+  if (
+    known.updatedAt
+    && incoming.updatedAt
+    && known.updatedAt === incoming.updatedAt
+  ) {
+    if (known.contentHash && incoming.contentHash && known.contentHash !== incoming.contentHash) {
+      return true;
+    }
+    if (
+      typeof known.wordCount === "number"
+      && typeof incoming.wordCount === "number"
+      && known.wordCount !== incoming.wordCount
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
  * Prevents delayed or out-of-order single-chapter prose responses from overwriting
- * another chapter, another book, or another manuscript version.
+ * another chapter, another book, another manuscript version, or a newer version of the same chapter.
  */
 export function shouldApplyChapterProseResponse(
   guard: ChapterProseGuardState,
@@ -47,6 +102,22 @@ export function shouldApplyChapterProseResponse(
   }
   if (guard.selectedChapterId !== response.chapterId) {
     return { applyToCache: false, reason: "chapter_changed" };
+  }
+  if (
+    isChapterProseResponseStaleForVersion(
+      {
+        updatedAt: guard.selectedChapterUpdatedAt,
+        wordCount: guard.selectedChapterWordCount,
+        contentHash: guard.selectedChapterContentHash,
+      },
+      {
+        updatedAt: response.responseUpdatedAt,
+        wordCount: response.responseWordCount,
+        contentHash: response.responseContentHash,
+      },
+    )
+  ) {
+    return { applyToCache: false, reason: "stale_version" };
   }
   return { applyToCache: true, reason: "ok" };
 }
@@ -90,7 +161,7 @@ export function mergeWorkspaceWithCachedProse(
   if (prevManuscript !== nextManuscript) return incoming;
 
   const prevById = new Map(previous.chapters.map((chapter) => [chapter.id, chapter]));
-  let reusedAny = false;
+  const reusedChapterIds = new Set<string>();
   const mergedChapters = incoming.chapters.map((chapter) => {
     if (!isChapterContentUnloaded(chapter)) {
       return chapter;
@@ -102,7 +173,7 @@ export function mergeWorkspaceWithCachedProse(
       && typeof cached.content === "string"
       && !hasChapterSummaryMetadataChanged(cached, chapter)
     ) {
-      reusedAny = true;
+      reusedChapterIds.add(chapter.id);
       return {
         ...chapter,
         content: cached.content,
@@ -115,16 +186,31 @@ export function mergeWorkspaceWithCachedProse(
     return chapter;
   });
 
-  if (!reusedAny) return incoming;
+  if (reusedChapterIds.size === 0) return incoming;
+
+  // Preserve cached executionPlans for unchanged loaded chapters that were omitted from summary payload.
+  let nextExecutionPlans = incoming.executionPlans;
+  if (previous.executionPlans?.length) {
+    const incomingPlanIds = new Set((incoming.executionPlans ?? []).map((item) => item.id));
+    const carriedPlans = previous.executionPlans.filter(
+      (item) => reusedChapterIds.has(item.id) && !incomingPlanIds.has(item.id),
+    );
+    if (carriedPlans.length > 0) {
+      nextExecutionPlans = [...(incoming.executionPlans ?? []), ...carriedPlans];
+    }
+  }
+
   return {
     ...incoming,
     chapters: mergedChapters,
+    ...(nextExecutionPlans ? { executionPlans: nextExecutionPlans } : {}),
   };
 }
 
 /**
  * Merges a single on-demand chapter prose response into the cached workspace without touching
- * any other chapter. Refuses to merge across manuscript boundaries.
+ * any other chapter. Refuses to merge across manuscript boundaries or overwrite a newer chapter
+ * version with an older delayed response.
  */
 export function mergeLoadedChapterIntoWorkspace(
   workspace: DirectorWorkspace,
@@ -136,6 +222,24 @@ export function mergeLoadedChapterIntoWorkspace(
   }
   const index = workspace.chapters.findIndex((chapter) => chapter.id === loaded.id);
   if (index < 0) {
+    return workspace;
+  }
+
+  const existing = workspace.chapters[index];
+  if (
+    isChapterProseResponseStaleForVersion(
+      {
+        updatedAt: existing.updatedAt,
+        wordCount: existing.wordCount,
+        contentHash: existing.contentHash,
+      },
+      {
+        updatedAt: loaded.updatedAt,
+        wordCount: loaded.wordCount,
+        contentHash: loaded.contentHash,
+      },
+    )
+  ) {
     return workspace;
   }
 
