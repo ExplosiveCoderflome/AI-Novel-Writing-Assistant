@@ -64,6 +64,8 @@ export default {
   appliedSuggestionBadge: "你的创作建议已体现",
   locateProseButton: "查看对应原文",
   locateProseNotFound: "正文内容可能已修改，未能自动定位到原句。",
+  locateProseAmbiguous: "本章有 {{total}} 处包含该引句（当前第 {{current}}/{{total}} 处），可切换核对。",
+  locateProseNextMatch: "下一处",
   viewAllChangesButton: "查看全部变化",
   hideAllChangesButton: "收起全部变化",
   countCharacters: "人物状态变化 {{count}} 项",

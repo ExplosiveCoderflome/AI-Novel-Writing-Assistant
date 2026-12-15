@@ -257,6 +257,7 @@ export async function readDirectorWorkspace(
       title: novel.title,
       creationExperience: novel.creationExperience,
       estimatedChapterCount: novel.estimatedChapterCount,
+      defaultChapterLength: novel.defaultChapterLength ?? null,
       directorVersion: novel.directorVersion === "v1" ? "v1" as const : "v2" as const,
       directorEpoch: novel.directorEpoch ?? 0,
       activeManuscriptProjectId: manuscriptProject?.id ?? null,

@@ -7,6 +7,7 @@ import type {
 import { assessChapterExecutionContractShape } from "@ai-novel/shared/types/chapterTaskSheetQuality";
 import {
   ChapterScenePlanNormalizationError,
+  constrainChapterTargetWordCount,
   normalizeChapterScenePlan,
   serializeChapterScenePlan,
 } from "@ai-novel/shared/types/chapterLengthControl";
@@ -91,6 +92,8 @@ export async function generateChapterTaskSheetDetail(params: {
   pageContract?: {stale: boolean; approvedTaskSheet?: string};
 }): Promise<ContractResult> {
   const existingChapter = params.promptInput.targetChapter;
+  const bookDefaultChapterLength = params.options.defaultChapterLength ?? params.promptInput.novel?.defaultChapterLength ?? null;
+  const chapterLengthAnchor = existingChapter.targetWordCount ?? bookDefaultChapterLength;
   const approvedTaskSheet = params.pageContract?.approvedTaskSheet;
   const retained = retainedOutlineChapterFields(existingChapter.id);
   if (
@@ -103,9 +106,10 @@ export async function generateChapterTaskSheetDetail(params: {
       chapter: existingChapter,
     })
   ) {
+    const reusedTargetWordCount = existingChapter.targetWordCount ?? bookDefaultChapterLength ?? 2200;
     const scenePlan = normalizeChapterScenePlan(
       JSON.parse(existingChapter.sceneCards ?? "{}"),
-      existingChapter.targetWordCount,
+      reusedTargetWordCount,
     );
     return {
       purpose: existingChapter.purpose?.trim() || existingChapter.summary.trim(),
@@ -114,7 +118,7 @@ export async function generateChapterTaskSheetDetail(params: {
       nextChapterEntryState: existingChapter.nextChapterEntryState?.trim() || existingChapter.endingState?.trim() || "下一章承接本章结果继续推进。",
       conflictLevel: existingChapter.conflictLevel ?? 3,
       revealLevel: existingChapter.revealLevel ?? 2,
-      targetWordCount: existingChapter.targetWordCount ?? 2200,
+      targetWordCount: reusedTargetWordCount,
       mustAvoid: existingChapter.mustAvoid?.trim() || "避免偏离本章任务单和卷节奏。",
       payoffRefs: existingChapter.payoffRefs,
       taskSheet: existingChapter.taskSheet?.trim() ?? "",
@@ -158,16 +162,27 @@ export async function generateChapterTaskSheetDetail(params: {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     params.options.signal?.throwIfAborted();
     try {
-      const promptInput = qualityFeedback || approvedTaskSheet
+      const basePromptInput = bookDefaultChapterLength != null
+        && params.promptInput.novel
+        && params.promptInput.novel.defaultChapterLength !== bookDefaultChapterLength
         ? {
           ...params.promptInput,
+          novel: {
+            ...params.promptInput.novel,
+            defaultChapterLength: bookDefaultChapterLength,
+          },
+        }
+        : params.promptInput;
+      const promptInput = qualityFeedback || approvedTaskSheet
+        ? {
+          ...basePromptInput,
           guidance: [
-            params.promptInput.guidance?.trim(),
+            basePromptInput.guidance?.trim(),
             approvedTaskSheet && `按作者本次采纳的任务单重新准备场景卡，原样保留该任务单：\n${approvedTaskSheet}`,
             qualityFeedback && `上一版章节执行合同未通过质量门禁：${qualityFeedback}`,
           ].filter(Boolean).join("\n"),
         }
-        : params.promptInput;
+        : basePromptInput;
       const generated = await (params.options.chapterContractPorts?.invokePrompt ?? runStructuredPrompt)({
         asset: volumeChapterExecutionContractPrompt,
         promptInput,
@@ -191,12 +206,16 @@ export async function generateChapterTaskSheetDetail(params: {
       const purpose = retained?.purpose ?? generated.output.purpose;
       const payoffRefs = retained ? [...new Set([...retained.payoffRefs, ...generated.output.payoffRefs])] : generated.output.payoffRefs;
       const taskSheet = approvedTaskSheet ?? generated.output.taskSheet.trim();
+      const effectiveTargetWordCount = constrainChapterTargetWordCount(
+        generated.output.targetWordCount,
+        chapterLengthAnchor,
+      ) ?? generated.output.targetWordCount;
       const scenePlan = normalizeChapterScenePlan(
         {
           scenes: generated.output.sceneCards,
           readerExperience: generated.output.readerExperience,
         },
-        generated.output.targetWordCount ?? promptInput.targetChapter.targetWordCount,
+        effectiveTargetWordCount,
       );
       let assessment: QualityEvent["assessment"];
       const qualityCandidate = {
@@ -213,7 +232,7 @@ export async function generateChapterTaskSheetDetail(params: {
         nextChapterEntryState: generated.output.nextChapterEntryState,
         conflictLevel: generated.output.conflictLevel,
         revealLevel: generated.output.revealLevel,
-        targetWordCount: generated.output.targetWordCount,
+        targetWordCount: effectiveTargetWordCount,
         mustAvoid: generated.output.mustAvoid,
         payoffRefs,
         taskSheet,
@@ -237,7 +256,7 @@ export async function generateChapterTaskSheetDetail(params: {
         nextChapterEntryState: generated.output.nextChapterEntryState.trim(),
         conflictLevel: generated.output.conflictLevel,
         revealLevel: generated.output.revealLevel,
-        targetWordCount: generated.output.targetWordCount,
+        targetWordCount: effectiveTargetWordCount,
         mustAvoid: generated.output.mustAvoid.trim(),
         payoffRefs,
         // Detailed review guidance remains in the published quality report.

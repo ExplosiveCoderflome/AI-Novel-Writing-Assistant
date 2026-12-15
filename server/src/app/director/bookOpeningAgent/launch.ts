@@ -7,6 +7,11 @@ import {
   type DirectorCandidate,
   type DirectorConfirmRequest,
 } from "@ai-novel/shared/types/novelDirector";
+import {
+  clampBookDefaultChapterLength,
+  resolveLengthBudgetContract,
+} from "@ai-novel/shared/types/chapterLengthControl";
+import { getWritingLanguageScaleDefaults } from "@ai-novel/shared/types/writingLanguageDefaults";
 import type {
   BookOpeningBrief,
   BookOpeningTurnPayload,
@@ -43,6 +48,11 @@ export function buildOpeningConfirmRequest(input: {
     DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
     Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, Math.round(overrides?.estimatedChapterCount ?? brief.estimatedChapterCount ?? 80)),
   );
+  const rawDefaultChapterLength = overrides?.defaultChapterLength
+    ?? brief.defaultChapterLength
+    ?? getWritingLanguageScaleDefaults(writingLanguage).defaultChapterLength;
+  const defaultChapterLength = clampBookDefaultChapterLength(rawDefaultChapterLength);
+  const chapterLengthBudget = resolveLengthBudgetContract(defaultChapterLength);
   const worldSetupMode = overrides?.worldSetupMode ?? brief.worldSetupMode;
   const runMode = overrides?.runMode ?? brief.runMode;
   const referenceBookAnalysisId = brief.referenceBookAnalysisId?.trim() || undefined;
@@ -93,6 +103,11 @@ export function buildOpeningConfirmRequest(input: {
     brief.protagonistPath ? `${writingLanguage === "en" ? "Protagonist Arc" : "主角成长线"}：${brief.protagonistPath}` : null,
     brief.first30ChapterPromise ? `${writingLanguage === "en" ? "First 30 Chapters Promise" : "前 30 章承诺"}：${brief.first30ChapterPromise}` : null,
     brief.mechanicsSummary ? `${writingLanguage === "en" ? "Operating Mechanics" : "全书适用运行机制"}：${brief.mechanicsSummary}` : null,
+    chapterLengthBudget
+      ? (writingLanguage === "en"
+        ? `Target Chapter Length: ~${chapterLengthBudget.targetWordCount} words (acceptable range: ${chapterLengthBudget.softMinWordCount}-${chapterLengthBudget.softMaxWordCount})`
+        : `每章目标字数：约 ${chapterLengthBudget.targetWordCount} 字（可接受区间 ${chapterLengthBudget.softMinWordCount}-${chapterLengthBudget.softMaxWordCount} 字）`)
+      : null,
     brief.aiAssumptions.length > 0
       ? `${writingLanguage === "en" ? "Tentative AI Assumptions (adjustable, not hard locks)" : "AI 暂定假设（非作者硬锁定，不得扩写成全书禁令）"}：${brief.aiAssumptions.join("；")}`
       : null,
@@ -119,6 +134,7 @@ export function buildOpeningConfirmRequest(input: {
     bookSellingPoint: brief.sellingPoint || undefined,
     styleTone: brief.toneKeywords.length > 0 ? brief.toneKeywords.join("、") : undefined,
     estimatedChapterCount,
+    defaultChapterLength,
     genreId: brief.genreId || undefined,
     primaryStoryModeId: brief.primaryStoryModeId || undefined,
     targetAudience: brief.targetAudience || undefined,
@@ -219,6 +235,7 @@ export async function launchBookFromOpeningSession(input: {
       ...referenceBrief,
       workingTitle: confirmRequest.title ?? latestPayload.brief.workingTitle,
       estimatedChapterCount: confirmRequest.estimatedChapterCount ?? latestPayload.brief.estimatedChapterCount,
+      defaultChapterLength: confirmRequest.defaultChapterLength ?? latestPayload.brief.defaultChapterLength ?? null,
       writingLanguage: confirmRequest.writingLanguage ?? latestPayload.brief.writingLanguage,
       worldSetupMode: confirmRequest.worldSetupMode ?? latestPayload.brief.worldSetupMode,
       runMode: (confirmRequest.runMode as BookOpeningBrief["runMode"] | undefined) ?? latestPayload.brief.runMode,

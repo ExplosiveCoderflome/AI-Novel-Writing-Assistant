@@ -98,6 +98,7 @@ export interface RunLaunchInput {
   outlineBinding?: OutlineBindingRef;
   storyInput: string;
   estimatedChapterCount: number;
+  defaultChapterLength?: number;
   userPreferredVolumeCount?: number;
   polishChapterTitles?: boolean;
   chapterTokenLimit?: number;

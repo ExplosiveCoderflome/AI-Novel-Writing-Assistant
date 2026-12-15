@@ -114,6 +114,7 @@ const tests = [
   "tests/chapterRepairVerification.test.js",
   "tests/promptCacheTemplateCompatibility.test.js",
   "tests/chapterTaskSheetQualityGate.test.js",
+  "tests/chapterLengthControl.test.js",
   "tests/directorNext/steps/newBookChapterCount.test.js",
   "tests/directorNext/bookOpeningAgent.test.js",
   "tests/directorNext/bookOpeningReferenceBinding.test.js",

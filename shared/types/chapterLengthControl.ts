@@ -10,6 +10,50 @@ import {
 const SCENE_COUNT_MIN = 3;
 const SCENE_COUNT_MAX = 8;
 
+export const MIN_BOOK_DEFAULT_CHAPTER_LENGTH = 500;
+export const MAX_BOOK_DEFAULT_CHAPTER_LENGTH = 10000;
+export const MIN_CHAPTER_TARGET_WORD_COUNT = 200;
+export const MAX_CHAPTER_TARGET_WORD_COUNT = 20000;
+export const BOOK_CHAPTER_LENGTH_PRESETS_ZH = [2000, 3000, 4000, 5000] as const;
+export const BOOK_CHAPTER_LENGTH_PRESETS_EN = [1500, 2000, 3000, 4000] as const;
+
+export function clampBookDefaultChapterLength(value: number): number {
+  return Math.max(
+    MIN_BOOK_DEFAULT_CHAPTER_LENGTH,
+    Math.min(MAX_BOOK_DEFAULT_CHAPTER_LENGTH, Math.round(value)),
+  );
+}
+
+/**
+ * Keeps an AI-generated or planned chapter targetWordCount aligned with the author's
+ * chosen book-level or chapter-level word-count target (±15% natural pacing window).
+ */
+export function constrainChapterTargetWordCount(
+  candidate: number | null | undefined,
+  anchorWordCount: number | null | undefined,
+): number | null {
+  const validCandidate = typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0
+    ? Math.round(candidate)
+    : null;
+  if (typeof anchorWordCount !== "number" || !Number.isFinite(anchorWordCount) || anchorWordCount <= 0) {
+    return validCandidate;
+  }
+  const normalizedAnchor = Math.max(
+    MIN_CHAPTER_TARGET_WORD_COUNT,
+    Math.min(MAX_CHAPTER_TARGET_WORD_COUNT, Math.round(anchorWordCount)),
+  );
+  const budget = resolveLengthBudgetContract(normalizedAnchor);
+  if (!budget) {
+    return validCandidate ?? normalizedAnchor;
+  }
+  if (validCandidate === null) {
+    return budget.targetWordCount;
+  }
+  const softMin = Math.max(MIN_CHAPTER_TARGET_WORD_COUNT, budget.softMinWordCount);
+  const softMax = Math.min(MAX_CHAPTER_TARGET_WORD_COUNT, budget.softMaxWordCount);
+  return Math.max(softMin, Math.min(softMax, validCandidate));
+}
+
 export type ChapterScenePlanNormalizationFailureCode =
   | "target_word_count_missing"
   | "scene_count_below_minimum"

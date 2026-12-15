@@ -111,6 +111,7 @@ export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourc
   const storyInput = referenceBlock ? `${baseStoryInput}\n\n${referenceBlock}` : baseStoryInput;
   const result = await getDirectorProductionServices().http.commandService.execute({type:"open_run",novelId:novel.id,driver:source === "original_opening" && input.runMode !== "stage_review" ? "auto" : "assisted",stepIdsInScope:null,
     idempotencyKey:`${source === "creation_studio" ? "creation-studio" : source}:${sourceTaskId}:director`,launchInput:{storyInput,estimatedChapterCount:chapterCount,userPreferredVolumeCount:input.userPreferredVolumeCount,
+      ...(typeof input.defaultChapterLength === "number" ? {defaultChapterLength: input.defaultChapterLength} : {}),
       ...(input.polishChapterTitles ? {polishChapterTitles: true} : {}),
       openingIssuePolicy: input.issuePolicy,
       ...(isOriginalOpening ? {openingCarryoverContractHash: artifactContentHash(novel.creativeCarryoverContractJson)} : {}),

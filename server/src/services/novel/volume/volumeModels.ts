@@ -69,6 +69,7 @@ export interface VolumeGenerationNovel {
   first30ChapterPromise: string | null;
   commercialTagsJson: string | null;
   estimatedChapterCount: number | null;
+  defaultChapterLength?: number | null;
   completionProfile?: DirectorCompletionProfile;
   narrativePov: string | null;
   pacePreference: string | null;
@@ -125,6 +126,7 @@ export interface VolumeGenerateOptions {
   targetChapterId?: string;
   detailMode?: "purpose" | "boundary" | "task_sheet";
   estimatedChapterCount?: number;
+  defaultChapterLength?: number;
   userPreferredVolumeCount?: number;
   /** Optional post-outline chapter title polish step (default false). */
   polishChapterTitles?: boolean;

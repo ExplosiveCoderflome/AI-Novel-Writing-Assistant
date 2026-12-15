@@ -45,11 +45,41 @@ return {href,panel:wrap(<BookOpeningBriefPanel {...props}/>),
       assert.match(result.creation, /参考书/);
       assert.ok(!result.creation.includes(result.unavailable), "an analysis-only handoff resolves its document from the loaded analysis");
       assert.ok(result.mismatch.includes(result.unavailable), "an explicit mismatched document remains invalid");
-      assert.doesNotMatch(result.panel, /不应显示的长篇承诺|30 chapters|30 章|进入导演台|Start Book/);
+      assert.doesNotMatch(result.panel, /不应显示的长篇承诺|30 chapters|30 章|进入导演台|Start Book|每章目标字数|Target chapter length/);
       assert.match(result.panel, locale === "en" ? /Continue in Short Story Creation/ : /转到短篇创作/);
       assert.match(result.empty, /opening-chat\?sessionId=other/);
       assert.doesNotMatch(result.detached, /bookAnalysisId|referenceClosenessMode|referenceMode/);
     }
+  } finally {
+    if (fs.existsSync(output)) fs.unlinkSync(output);
+  }
+});
+
+test("#425: long-novel BookOpeningBriefPanel renders target chapter length controls and range hint in zh-CN and en", async () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const output = path.join(root, "tests", `.book-opening-length-${process.pid}.mjs`);
+  const {build} = createRequire(import.meta.resolve("vite"))("esbuild");
+  try {
+    await build({stdin: {resolveDir: root, loader: "tsx", contents: `
+import React from 'react';import {renderToStaticMarkup} from 'react-dom/server';
+import {MemoryRouter} from 'react-router-dom';
+import {setLocale} from './src/i18n';
+import {BookOpeningBriefPanel} from './src/pages/directorNext/openingAgent/BookOpeningBriefPanel';
+const brief={narrativeForm:'long_novel',workingTitle:'青云杂役录',alternateTitles:[],logline:'杂役凭残账逆袭',positioning:'玄幻智斗',sellingPoint:'反压爽感',coreConflict:'外门黑账',protagonistPath:'查账破局',endingDirection:'执掌宗门',hookStrategy:'月例被克',first30ChapterPromise:'三十章掀翻黑账',toneKeywords:['智斗'],estimatedChapterCount:100,defaultChapterLength:2000,writingLanguage:'zh-CN',worldSetupMode:'auto_generate',runMode:'stage_review',referenceBookAnalysisId:null,referenceBookTitle:'',referenceClosenessMode:null,referenceCarryoverSummary:'',mechanicsSummary:'',aiAssumptions:[]};
+export async function renderLong(locale){await setLocale(locale);return renderToStaticMarkup(<MemoryRouter><BookOpeningBriefPanel brief={{...brief,writingLanguage:locale}} readyToLaunch missingNotes={[]} launchedNovelId={null} launchedTitle={null} isBusy={false} isLaunching={false} onLaunch={()=>{}}/></MemoryRouter>);}
+`}, bundle: true, platform: "node", format: "esm", packages: "external", jsx: "automatic",
+      alias: {"@": path.join(root, "src")}, define: {"import.meta.env": "{}"},
+      loader: {".webp": "dataurl", ".css": "empty"}, outfile: output, logLevel: "silent"});
+    const {renderLong} = await import(pathToFileURL(output).href);
+    const zhHtml = await renderLong("zh-CN");
+    assert.match(zhHtml, /每章目标字数/);
+    assert.match(zhHtml, /2,000 字/);
+    assert.match(zhHtml, /1,700–2,300/);
+
+    const enHtml = await renderLong("en");
+    assert.match(enHtml, /Target chapter length/);
+    assert.match(enHtml, /2,000 words/);
+    assert.match(enHtml, /1,700–2,300/);
   } finally {
     if (fs.existsSync(output)) fs.unlinkSync(output);
   }

@@ -11,10 +11,73 @@ test("locateEvidenceParagraph matches exact, punctuation-normalized, and clause 
 
   const exact = locateEvidenceParagraph(paragraphs, ["没有当场拆穿他的谎言"]);
   assert.equal(exact?.paragraphIndex, 1);
+  assert.equal(exact?.ambiguous, false);
+  assert.deepEqual(exact?.candidateParagraphIndices, [1]);
 
   const normalized = locateEvidenceParagraph(paragraphs, ["「顾沉指尖微顿，面上却仍维持着温和的笑意！」"]);
   assert.equal(normalized?.paragraphIndex, 2);
+  assert.equal(normalized?.ambiguous, false);
+  assert.deepEqual(normalized?.candidateParagraphIndices, [2]);
 
   const missing = locateEvidenceParagraph(paragraphs, ["完全不存在的剧情句子"]);
   assert.equal(missing, null);
+});
+
+test("locateEvidenceParagraph disambiguates repeated quotes using longer/unique quotes, normalized quotes, and intersection, and flags true ambiguity", () => {
+  const paragraphs = [
+    { index: 0, text: "顾沉说：“我会回来的。”说完便转身走入雨幕。" },
+    { index: 1, text: "厅内只剩烛火轻轻摇曳。" },
+    { index: 2, text: "林晚收起铜钥，低声道：“我会回来的。”" },
+    { index: 3, text: "林晚独自站在廊下擦拭铜钥。" },
+  ];
+
+  // 1. Short ambiguous quote passed BEFORE full unique quote -> must resolve uniquely to 林晚 (paragraph 2), NOT 顾沉 (paragraph 0)
+  const shortBeforeFull = locateEvidenceParagraph(paragraphs, ["我会回来的。", "林晚收起铜钥，低声道：“我会回来的。”"]);
+  assert.equal(shortBeforeFull?.paragraphIndex, 2);
+  assert.equal(shortBeforeFull?.ambiguous, false);
+  assert.deepEqual(shortBeforeFull?.candidateParagraphIndices, [2]);
+
+  // 2. Short ambiguous exact quote + punctuation-variant unique quote -> normalized tier resolves uniquely to 林晚
+  const exactAmbiguousPlusNormalizedUnique = locateEvidenceParagraph(paragraphs, ["我会回来的。", "「林晚收起铜钥低声道我会回来的」"]);
+  assert.equal(exactAmbiguousPlusNormalizedUnique?.paragraphIndex, 2);
+  assert.equal(exactAmbiguousPlusNormalizedUnique?.ambiguous, false);
+  assert.deepEqual(exactAmbiguousPlusNormalizedUnique?.candidateParagraphIndices, [2]);
+
+  // 3. Two individually ambiguous quotes whose intersection uniquely identifies paragraph 2
+  const intersected = locateEvidenceParagraph(paragraphs, ["我会回来的。", "铜钥"]);
+  assert.equal(intersected?.paragraphIndex, 2);
+  assert.equal(intersected?.ambiguous, false);
+  assert.deepEqual(intersected?.candidateParagraphIndices, [2]);
+
+  // 4. Only the repeated quote -> explicitly reports ambiguous=true with ALL candidate indices [0, 2]
+  const ambiguousOnly = locateEvidenceParagraph(paragraphs, ["我会回来的。"]);
+  assert.equal(ambiguousOnly?.paragraphIndex, 0);
+  assert.equal(ambiguousOnly?.ambiguous, true);
+  assert.deepEqual(ambiguousOnly?.candidateParagraphIndices, [0, 2]);
+
+  // 5. Longer ambiguous exact quote + shorter disjoint unique quote -> flags ambiguity covering both instead of silently jumping only to the short disjoint match
+  const disjointParagraphs = [
+    { index: 0, text: "顾沉沉声道：“账册今晚必须交出来。”" },
+    { index: 1, text: "檐角滴水不止。" },
+    { index: 2, text: "林晚冷声道：“账册今晚必须交出来。”" },
+    { index: 3, text: "门外挂着一枚旧铁牌。" },
+  ];
+  const disjoint = locateEvidenceParagraph(disjointParagraphs, ["账册今晚必须交出来。", "旧铁牌"]);
+  assert.equal(disjoint?.ambiguous, true);
+  assert.deepEqual(disjoint?.candidateParagraphIndices, [0, 2, 3]);
+});
+
+test("locateEvidenceParagraph flags tied 4-gram fuzzy candidates as ambiguous with all tied indices", () => {
+  const paragraphs = [
+    { index: 0, text: "顾沉推开祠堂木门，沿着青石台阶走入雨夜，手里攥着那半截焦黑账页。" },
+    { index: 1, text: "窗外雷声滚过屋脊，院里一片寂静。" },
+    { index: 2, text: "林晚推开祠堂木门，沿着青石台阶走入雨夜，袖中藏着那半截焦黑账页。" },
+  ];
+
+  // Paraphrased quote that misses exact/normalized matching but hits the same 4-gram ratio in paragraphs 0 and 2
+  const fuzzyTie = locateEvidenceParagraph(paragraphs, ["推开祠堂木门沿着青石台阶走入雨夜寻找那半截焦黑账页"]);
+  assert.equal(fuzzyTie?.matchMode, "fuzzy");
+  assert.equal(fuzzyTie?.ambiguous, true);
+  assert.equal(fuzzyTie?.paragraphIndex, 0);
+  assert.deepEqual(fuzzyTie?.candidateParagraphIndices, [0, 2]);
 });

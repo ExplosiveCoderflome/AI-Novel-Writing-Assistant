@@ -289,7 +289,7 @@ function createExecutionContractSystemPrompt(): string {
     "如果最近章节已经连续使用相同开场、相同推进路数或同类钩子，本章必须通过 sceneCards 主动做出差异化。",
     "purpose、边界字段和 readerExperience 各字段只写 1 句，单字段不超过 120 个字符；taskSheet 不超过 300 个字符。",
     "每个 sceneCard 的文本字段只写执行所需信息，单字段不超过 120 个字符；不得扩写正文或对白。",
-    "targetWordCount 必须沿用当前目标章节的字数预算，范围只能是 200-20000，不能误用全书或全卷字数。",
+    "targetWordCount 必须严格落在当前章节或本书设置的字数预算与可接受区间内（未设置时才按合理单章篇幅输出，范围 200-20000，禁止误用全书或全卷字数）；sceneCards 数量与每场字数须与该篇幅匹配（如 1500-2500 字章节用 3-4 个紧凑场景，避免塞入过多场景导致正文超长）。",
     "完成最后一个 sceneCard 后立即结束 JSON，禁止续写解释、复读或自我修正。",
   ].join("\n");
 }

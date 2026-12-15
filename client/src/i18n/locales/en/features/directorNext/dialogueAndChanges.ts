@@ -64,6 +64,8 @@ export default {
   appliedSuggestionBadge: "Your guidance is reflected",
   locateProseButton: "Jump to prose",
   locateProseNotFound: "Could not locate the exact quote because the prose may have been edited.",
+  locateProseAmbiguous: "Found {{total}} matching passages in this chapter ({{current}}/{{total}}). Cycle to verify the exact line.",
+  locateProseNextMatch: "Next match",
   viewAllChangesButton: "View all changes",
   hideAllChangesButton: "Hide details",
   countCharacters: "{{count}} character updates",
