@@ -54,4 +54,30 @@ test("locateEvidenceParagraph disambiguates repeated quotes using longer/unique 
   assert.equal(ambiguousOnly?.paragraphIndex, 0);
   assert.equal(ambiguousOnly?.ambiguous, true);
   assert.deepEqual(ambiguousOnly?.candidateParagraphIndices, [0, 2]);
+
+  // 5. Longer ambiguous exact quote + shorter disjoint unique quote -> flags ambiguity covering both instead of silently jumping only to the short disjoint match
+  const disjointParagraphs = [
+    { index: 0, text: "顾沉沉声道：“账册今晚必须交出来。”" },
+    { index: 1, text: "檐角滴水不止。" },
+    { index: 2, text: "林晚冷声道：“账册今晚必须交出来。”" },
+    { index: 3, text: "门外挂着一枚旧铁牌。" },
+  ];
+  const disjoint = locateEvidenceParagraph(disjointParagraphs, ["账册今晚必须交出来。", "旧铁牌"]);
+  assert.equal(disjoint?.ambiguous, true);
+  assert.deepEqual(disjoint?.candidateParagraphIndices, [0, 2, 3]);
+});
+
+test("locateEvidenceParagraph flags tied 4-gram fuzzy candidates as ambiguous with all tied indices", () => {
+  const paragraphs = [
+    { index: 0, text: "顾沉推开祠堂木门，沿着青石台阶走入雨夜，手里攥着那半截焦黑账页。" },
+    { index: 1, text: "窗外雷声滚过屋脊，院里一片寂静。" },
+    { index: 2, text: "林晚推开祠堂木门，沿着青石台阶走入雨夜，袖中藏着那半截焦黑账页。" },
+  ];
+
+  // Paraphrased quote that misses exact/normalized matching but hits the same 4-gram ratio in paragraphs 0 and 2
+  const fuzzyTie = locateEvidenceParagraph(paragraphs, ["推开祠堂木门沿着青石台阶走入雨夜寻找那半截焦黑账页"]);
+  assert.equal(fuzzyTie?.matchMode, "fuzzy");
+  assert.equal(fuzzyTie?.ambiguous, true);
+  assert.equal(fuzzyTie?.paragraphIndex, 0);
+  assert.deepEqual(fuzzyTie?.candidateParagraphIndices, [0, 2]);
 });

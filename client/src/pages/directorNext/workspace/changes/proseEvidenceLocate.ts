@@ -113,11 +113,27 @@ export function locateEvidenceParagraph(
       .filter((paragraph) => paragraph.text.includes(trimmed))
       .map((paragraph) => paragraph.index);
     if (matched.length === 1) {
+      const targetIndex = matched[0];
+      const compatibleWithLonger = exactMatchSets.length === 0
+        || exactMatchSets.some((set) => set.indices.includes(targetIndex));
+      if (compatibleWithLonger) {
+        return {
+          paragraphIndex: targetIndex,
+          matchedQuote: trimmed,
+          ambiguous: false,
+          candidateParagraphIndices: matched,
+          matchMode: "exact",
+        };
+      }
+      const combinedIndices = [...new Set([
+        ...exactMatchSets[0].indices,
+        targetIndex,
+      ])].sort((a, b) => a - b);
       return {
-        paragraphIndex: matched[0],
-        matchedQuote: trimmed,
-        ambiguous: false,
-        candidateParagraphIndices: matched,
+        paragraphIndex: combinedIndices[0],
+        matchedQuote: exactMatchSets[0].quote,
+        ambiguous: true,
+        candidateParagraphIndices: combinedIndices,
         matchMode: "exact",
       };
     }

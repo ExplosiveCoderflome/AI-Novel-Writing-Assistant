@@ -143,6 +143,12 @@ export function ChapterReader({
     retry: false,
   });
 
+  const clearLocateState = useCallback(() => {
+    setAmbiguousLocate(null);
+    setLocateNotice(null);
+    setHighlightedParagraphIndex(null);
+  }, []);
+
   useEffect(() => {
     const decision = shouldHydrateChapterEdition({
       currentEdition: edition,
@@ -154,9 +160,8 @@ export function ChapterReader({
     setEdition(chapter);
     setDraftTitle(chapter.title);
     setDraftContent(chapter.content ?? "");
-    setAmbiguousLocate(null);
-    setLocateNotice(null);
-  }, [chapter, edition, followGeneration, isEditing]);
+    clearLocateState();
+  }, [chapter, clearLocateState, edition, followGeneration, isEditing]);
 
   useEffect(() => {
     onInlineEditingChange?.(isEditing);
@@ -180,6 +185,7 @@ export function ChapterReader({
   const dirty = isEditing && (draftTitle.trim() !== edition.title.trim() || draftContent !== (edition.content ?? ""));
 
   const handleRestoreLocalDraft = useCallback((draft: SavedChapterDraftRecord) => {
+    clearLocateState();
     setDraftTitle(draft.title);
     setDraftContent(draft.content);
     setRestoredCursor(
@@ -190,7 +196,7 @@ export function ChapterReader({
     setSaveError(null);
     setConfirmCancel(false);
     setIsEditing(true);
-  }, []);
+  }, [clearLocateState]);
 
   const editorSession = useChapterEditorSession({
     novelId,
@@ -417,6 +423,7 @@ export function ChapterReader({
     onSuccess: async (response) => {
       const count = response.data?.contrastPairs.length ?? 0;
       clearSelectionFeedback();
+      clearLocateState();
       setSavedNotice(createUiFeedback("directorNext:proseExampleSavedInTotalFutureWritingAndRevisions", "已记入本书写法反例库（当前共 {{count}} 条），后续创作与修文会自动避开这类写法。", {count}));
       await queryClient.invalidateQueries({ queryKey: ["directorBookHumanFeedback", novelId] });
     },
@@ -465,6 +472,7 @@ export function ChapterReader({
         }));
       }
       clearSelectionFeedback();
+      clearLocateState();
       setSavedNotice(
         recordedCount != null
           ? createUiFeedback("directorNext:proseSelectedPassageReplacedAndMarkedAsManuallyEdited", "已替换选中片段为“人工修订”，并同步记入本书写法对照（当前共 {{recordedCount}} 条）。", {recordedCount})
@@ -542,6 +550,7 @@ export function ChapterReader({
   function startInlineEdit() {
     if (!canInlineEdit || isWriting || isLocked || proseUnloaded) return;
     clearSelectionFeedback();
+    clearLocateState();
     setDraftTitle(edition.title);
     setDraftContent(edition.content ?? "");
     setSaveError(null);
@@ -847,6 +856,7 @@ export function ChapterReader({
               onClick={() => {
                 setEdition(chapter);
                 setSavedNotice(null);
+                clearLocateState();
                 if (isChapterContentUnloaded(chapter)) {
                   onRetryLoadProse?.();
                 }
@@ -1028,7 +1038,7 @@ export function ChapterReader({
       </div>
     )}
     <div ref={tail}/>
-    {locateNotice || ambiguousLocate ? (
+    {!isEditing && !isWriting && (locateNotice || ambiguousLocate) ? (
       <div role="status" className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>
           {ambiguousLocate
@@ -1103,6 +1113,7 @@ export function ChapterReader({
           setSaveError(null);
           setSavedNotice(null);
           clearSelectionFeedback();
+          clearLocateState();
           setIsEditing(true);
         } : undefined}
         onClose={() => setShowVersionsDialog(false)}
