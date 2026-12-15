@@ -629,6 +629,8 @@ export interface DirectorProjectContextInput {
   marketBriefId?: string;
   /** 服务端根据 marketBriefId 解析，不接受客户端直接注入。 */
   marketBriefPrompt?: string;
+  /** 服务端根据作者改动与雷达种子对比生成的约束优先级说明（作者手改优先于雷达建议）。 */
+  openingConstraintGuidance?: string;
   title?: string;
   description?: string;
   targetAudience?: string;

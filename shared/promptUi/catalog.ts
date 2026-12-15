@@ -54,6 +54,7 @@ export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.director.manual_edit_impact":["手动改动影响评估","Manual edit impact assessment"],
   "novel.director.candidates":["开书方案展开","Develop book proposals"],
   "novel.director.direction_pair":["开书方向构思","Explore book directions"],
+  "novel.director.direction_contrast_audit":["开书方向差异复核","Audit direction contrast"],
   "novel.director.candidate_titles":["开书候选书名","Suggest book titles"],
   "novel.story_macro.decomposition":["规划全书主线","Plan the book's central storyline"],
   "novel.director.book_contract":["确定全书创作约定","Define the book's writing agreement"],
@@ -79,6 +80,7 @@ export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
 
 export const descriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.director.direction_pair":["从同一个开书想法拟定两条故事路线，调整它们在哪些地方拉开差异，以及怎样一句话说清选择。","Develops two story directions from one idea, clarifies their differences and explains each choice in one sentence."],
+  "novel.director.direction_contrast_audit":["独立判断两条开书方向是否只是近义改写或可合并成同一本书，并在过度相似时给出定向重写指令。","Audits whether two opening directions are merely paraphrases or mergeable into one book, and returns targeted rewrite instructions when they overlap."],
   "novel.director.candidates":["把两条已定方向分别展开成完整方案，调整主角选择、核心冲突、开篇和后续推进的差别。","Develops two chosen directions into full proposals, with distinct protagonist choices, central conflicts, openings and story progression."],
   "novel.director.candidate_titles":["调整自动导演为开书候选取名的方法、书名风格示例和首选标准，用于首次起名和重做标题组。","Sets the director's naming approach, title style examples and selection criteria for initial and regenerated title suggestions."],
   "novel.chapter.writer":["根据章节任务、角色状态、世界规则和风格约束生成章节正文。","Writes a chapter using its task, character states, world rules and style constraints."],

@@ -23,7 +23,9 @@ import {
   buildDirectorCandidateContextBlocks,
   directorCandidatePatchPrompt,
   directorCandidatePrompt,
+  directorDirectionContrastAuditPrompt,
   directorDirectionPairPrompt,
+  type DirectorCandidatePromptInput,
 } from "../../../../prompting/prompts/novel/directorPlanning.prompts";
 import { titleGenerationService } from "../../../title/TitleGenerationService";
 import type { NovelWorkflowService } from "../../workflow/NovelWorkflowService";
@@ -44,6 +46,148 @@ type WorkflowDependency = Pick<NovelWorkflowService, "bootstrapTask" | "markTask
 
 function clampTemperature(value: number | undefined, ceiling: number): number {
   return Math.min(value ?? ceiling, ceiling);
+}
+
+const DIRECTION_PAIR_DEFAULT_TEMPERATURE = 0.65;
+const DIRECTION_PAIR_TEMPERATURE_CEILING = 0.75;
+const CONTRAST_AUDIT_TEMPERATURE = 0.2;
+const CANDIDATE_EXPANSION_DEFAULT_TEMPERATURE = 0.55;
+const CANDIDATE_EXPANSION_TEMPERATURE_CEILING = 0.65;
+
+export interface CandidateStageTemperatures {
+  directionPair: number;
+  contrastAudit: number;
+  candidateExpansion: number;
+}
+
+/**
+ * Resolves stage-specific temperatures for candidate generation:
+ * - Direction brainstorming allows higher creative divergence (up to 0.75 instead of hard 0.45 cap)
+ * - Semantic contrast audit stays analytical & stable (0.2)
+ * - Card expansion balances creative separation with strict JSON schema reliability (up to 0.65)
+ */
+export function resolveCandidateStageTemperatures(requestedTemperature?: number): CandidateStageTemperatures {
+  return {
+    directionPair: clampTemperature(requestedTemperature ?? DIRECTION_PAIR_DEFAULT_TEMPERATURE, DIRECTION_PAIR_TEMPERATURE_CEILING),
+    contrastAudit: CONTRAST_AUDIT_TEMPERATURE,
+    candidateExpansion: clampTemperature(requestedTemperature ?? CANDIDATE_EXPANSION_DEFAULT_TEMPERATURE, CANDIDATE_EXPANSION_TEMPERATURE_CEILING),
+  };
+}
+
+type DirectionPairOutput = {
+  A: { choice: string; engine: string };
+  B: { choice: string; engine: string };
+};
+
+export interface DirectionContrastGuardResult {
+  directions: DirectionPairOutput;
+  regenerated: boolean;
+  contrastAudit: {
+    distinctEnough: boolean;
+    mergeableIntoOneBook: boolean;
+    overlapSummary: string;
+    mutualExclusionAxis: string;
+    regenerateTarget: "none" | "B" | "both";
+    rewriteInstruction: string;
+  };
+}
+
+/**
+ * Generates two opening directions and runs an independent registered structured AI semantic
+ * contrast audit before spending tokens on full card expansion. When A and B are judged
+ * mergeable into one book or merely paraphrased variants, performs at most 1 targeted
+ * regeneration (keeping A intact when regenerateTarget === "B").
+ */
+export async function runDirectionPairWithSemanticContrastGuard(params: {
+  promptInput: DirectorCandidatePromptInput;
+  contextBlocks: ReturnType<typeof buildDirectorCandidateContextBlocks>;
+  baseOptions: {
+    writingLanguage?: DirectorCandidatePromptInput["context"]["writingLanguage"];
+    provider?: CandidateGenerationContext["options"]["provider"];
+    model?: CandidateGenerationContext["options"]["model"];
+    taskId?: string;
+    stage: string;
+    itemKey: string;
+    entrypoint: string;
+  };
+  temperatures: CandidateStageTemperatures;
+  invokeStructuredPrompt?: typeof runStructuredPrompt;
+}): Promise<DirectionContrastGuardResult> {
+  const invoke = params.invokeStructuredPrompt ?? runStructuredPrompt;
+  const { output: initialDirections } = await invoke({
+    asset: directorDirectionPairPrompt,
+    promptInput: params.promptInput,
+    contextBlocks: params.contextBlocks,
+    options: {
+      ...params.baseOptions,
+      temperature: params.temperatures.directionPair,
+      reasoningEnabled: false,
+      automaticMaxTokens: 1500,
+    },
+  });
+
+  const auditContextBlocks = params.contextBlocks.filter(
+    (block) => block.group === "idea_seed" || block.group === "project_context",
+  );
+  const { output: contrastAudit } = await invoke({
+    asset: directorDirectionContrastAuditPrompt,
+    promptInput: {
+      idea: params.promptInput.idea,
+      context: params.promptInput.context,
+      directions: initialDirections,
+    },
+    contextBlocks: auditContextBlocks,
+    options: {
+      ...params.baseOptions,
+      itemKey: "candidate_direction_contrast_audit",
+      temperature: params.temperatures.contrastAudit,
+      reasoningEnabled: false,
+      automaticMaxTokens: 800,
+    },
+  });
+
+  const needsRegeneration =
+    (!contrastAudit.distinctEnough || contrastAudit.mergeableIntoOneBook)
+    && contrastAudit.regenerateTarget !== "none";
+  if (!needsRegeneration) {
+    return {
+      directions: initialDirections,
+      regenerated: false,
+      contrastAudit,
+    };
+  }
+
+  const target: "B" | "both" = contrastAudit.regenerateTarget === "both" ? "both" : "B";
+  const { output: regeneratedPair } = await invoke({
+    asset: directorDirectionPairPrompt,
+    promptInput: {
+      ...params.promptInput,
+      contrastRegeneration: {
+        regenerateTarget: target,
+        keepA: target === "B" ? initialDirections.A : undefined,
+        overlapSummary: contrastAudit.overlapSummary,
+        rewriteInstruction: contrastAudit.rewriteInstruction,
+      },
+    },
+    contextBlocks: params.contextBlocks,
+    options: {
+      ...params.baseOptions,
+      itemKey: "candidate_direction_contrast_regen",
+      temperature: params.temperatures.directionPair,
+      reasoningEnabled: false,
+      automaticMaxTokens: 1500,
+    },
+  });
+
+  const finalDirections: DirectionPairOutput = target === "B"
+    ? { A: initialDirections.A, B: regeneratedPair.B }
+    : regeneratedPair;
+
+  return {
+    directions: finalDirections,
+    regenerated: true,
+    contrastAudit,
+  };
 }
 
 function findTargetBatch(previousBatches: DirectorCandidateBatch[], batchId: string): DirectorCandidateBatch {
@@ -131,20 +275,30 @@ export class NovelDirectorCandidateStageService {
       presets: context.presets, feedback: context.feedback,
     };
     const contextBlocks = buildDirectorCandidateContextBlocks({ ...promptInput, latestBatch });
-    const options = {
+    const temperatures = resolveCandidateStageTemperatures(context.options.temperature);
+    const baseOptions = {
       writingLanguage: context.request.writingLanguage,
-      provider: context.options.provider, model: context.options.model,
-      temperature: clampTemperature(context.options.temperature, 0.45),
-      taskId: context.workflowTaskId, stage: "auto_director", itemKey: "candidate_direction_batch", entrypoint: "auto_director_create",
+      provider: context.options.provider,
+      model: context.options.model,
+      taskId: context.workflowTaskId,
+      stage: "auto_director",
+      itemKey: "candidate_direction_batch",
+      entrypoint: "auto_director_create",
     };
-    const { output: directions } = await runStructuredPrompt({
-      asset: directorDirectionPairPrompt, promptInput, contextBlocks,
-      options: { ...options, reasoningEnabled: false, automaticMaxTokens: 1500 },
+    const { directions } = await runDirectionPairWithSemanticContrastGuard({
+      promptInput,
+      contextBlocks,
+      baseOptions,
+      temperatures,
     });
     await this.markCandidateProgress(context.workflowTaskId, "candidate_direction_batch",
       "正在分别展开两条方向的冲突、人物和故事走向", DIRECTOR_PROGRESS.candidateDirectionBatch);
     const { output: cards } = await runCandidateStructuredCall({
-      asset: directorCandidatePrompt, promptInput: { ...promptInput, directions }, contextBlocks, options, candidateCount: context.count,
+      asset: directorCandidatePrompt,
+      promptInput: { ...promptInput, directions },
+      contextBlocks,
+      options: { ...baseOptions, temperature: temperatures.candidateExpansion },
+      candidateCount: context.count,
     });
     const normalizedCandidates = (["A", "B"] as const).map((key, index) => ({
       ...normalizeCandidate(cards[key], index),
@@ -196,7 +350,12 @@ export class NovelDirectorCandidateStageService {
   }
 
   async generateCandidates(input: DirectorCandidatesRequest): Promise<DirectorCandidatesResponse> {
-    const marketBriefPrompt = await marketRadarService.getBriefPromptBlock(input.marketBriefId);
+    const resolvedBrief = await marketRadarService.getBriefForCandidateInput(input.marketBriefId, {
+      idea: input.idea,
+      bookSellingPoint: input.bookSellingPoint,
+      first30ChapterPromise: input.first30ChapterPromise,
+    });
+    const marketBriefPrompt = resolvedBrief.marketBriefPrompt;
     const referenceContext = await buildCandidateReferenceContext(input);
     const foundation = await novelCreateResourceRecommendationService.resolveRequired({
       marketBriefPrompt,
@@ -228,6 +387,7 @@ export class NovelDirectorCandidateStageService {
     const resolvedInput: DirectorCandidatesRequest = {
       ...input,
       marketBriefPrompt,
+      openingConstraintGuidance: resolvedBrief.openingConstraintGuidance || undefined,
       genreId: foundation.genreId,
       primaryStoryModeId: foundation.primaryStoryModeId,
       secondaryStoryModeId: foundation.secondaryStoryModeId,
@@ -328,15 +488,25 @@ export class NovelDirectorCandidateStageService {
       DIRECTOR_PROGRESS.candidateProjectFraming,
     );
 
-    const result = await this.generateBatch({
+    const resolvedBrief = await marketRadarService.getBriefForCandidateInput(input.marketBriefId, {
       idea: input.idea,
+      bookSellingPoint: input.bookSellingPoint,
+      first30ChapterPromise: input.first30ChapterPromise,
+    });
+    const resolvedRefineInput: DirectorRefinementRequest = {
+      ...input,
+      marketBriefPrompt: resolvedBrief.marketBriefPrompt || undefined,
+      openingConstraintGuidance: resolvedBrief.openingConstraintGuidance || undefined,
+    };
+    const result = await this.generateBatch({
+      idea: resolvedRefineInput.idea,
       count: 2,
-      batches: input.previousBatches,
-      presets: input.presets ?? [],
-      feedback: input.feedback,
-      request: input,
-      options: input,
-      workflowTaskId: input.workflowTaskId,
+      batches: resolvedRefineInput.previousBatches,
+      presets: resolvedRefineInput.presets ?? [],
+      feedback: resolvedRefineInput.feedback,
+      request: resolvedRefineInput,
+      options: resolvedRefineInput,
+      workflowTaskId: resolvedRefineInput.workflowTaskId,
     });
     if (!input.workflowTaskId?.trim()) {
       return result;
