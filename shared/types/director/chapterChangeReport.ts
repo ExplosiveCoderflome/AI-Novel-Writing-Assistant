@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { characterDialogueInfluenceStatusSchema } from "../characterDialogue";
+import {
+  characterDialogueInfluenceImpactTierSchema,
+  characterDialogueInfluenceStatusSchema,
+} from "../characterDialogue";
 
 export const chapterChangeSyncStatusSchema = z.enum([
   "not_saved",
@@ -30,6 +33,14 @@ export const chapterChangeDialogueInfluenceSchema = z.object({
   targetEndChapterOrder: z.number().int(),
   appliedInThisChapter: z.boolean(),
   evidenceQuotes: z.array(z.string()).default([]),
+  impactTier: characterDialogueInfluenceImpactTierSchema.optional(),
+  sourceAuthorTurnId: z.string().nullable().optional(),
+  sourceCharacterTurnId: z.string().nullable().optional(),
+  sourceAuthorQuote: z.string().nullable().optional(),
+  sourceCharacterQuote: z.string().nullable().optional(),
+  activatedAt: z.string().nullable().optional(),
+  unappliedReason: z.string().nullable().optional(),
+  deferredChapterOrder: z.number().int().positive().nullable().optional(),
 });
 
 export const chapterChangeCharacterItemSchema = z.object({

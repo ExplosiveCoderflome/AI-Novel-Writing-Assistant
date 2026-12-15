@@ -8,10 +8,28 @@ import type { NovelApplicationServices } from "../../../../services/novel/applic
 const snapshotCreateSchema = z.object({
   triggerType: z.enum(["manual", "auto_milestone", "before_pipeline"]),
   label: z.string().trim().max(200).optional(),
+  source: z.enum(["manual", "auto_milestone", "before_pipeline", "before_restore", "book_edit", "volume_regenerate", "title_polish"]).optional(),
+  scopeSummary: z.string().trim().max(300).optional(),
+  changesSummary: z.string().trim().max(500).optional(),
+});
+
+const snapshotPreviewParamsSchema = z.object({
+  id: z.string().trim().min(1),
+  snapshotId: z.string().trim().min(1),
+});
+
+const snapshotPreviewQuerySchema = z.object({
+  preserveManualLocked: z.enum(["true", "false"]).optional(),
+  restoreVolumePlan: z.enum(["true", "false"]).optional(),
 });
 
 const snapshotRestoreSchema = z.object({
   snapshotId: z.string().trim().min(1),
+  preserveManualLocked: z.boolean().optional(),
+  restoreVolumePlan: z.boolean().optional(),
+  forceRestoreVolumePlan: z.boolean().optional(),
+  skipUnchanged: z.boolean().optional(),
+  selectedChapterIds: z.array(z.string().trim().min(1)).max(2500).optional(),
 });
 
 interface RegisterNovelSnapshotCharacterRoutesInput {
@@ -29,6 +47,7 @@ interface RegisterNovelSnapshotCharacterRoutesInput {
     | "createBibleStream"
     | "createNovelSnapshot"
     | "listNovelSnapshots"
+    | "previewRestoreFromSnapshot"
     | "restoreFromSnapshot"
   >;
   idParamsSchema: z.ZodType<{ id: string }>;
@@ -76,7 +95,11 @@ export function registerNovelSnapshotCharacterRoutes(
       try {
         const { id } = req.params as z.infer<typeof idParamsSchema>;
         const body = req.body as z.infer<typeof snapshotCreateSchema>;
-        const data = await novelService.createNovelSnapshot(id, body.triggerType, body.label);
+        const data = await novelService.createNovelSnapshot(id, body.triggerType, body.label, {
+          source: body.source,
+          scopeSummary: body.scopeSummary,
+          changesSummary: body.changesSummary,
+        });
         res.status(201).json({
           success: true,
           data,
@@ -88,20 +111,61 @@ export function registerNovelSnapshotCharacterRoutes(
     },
   );
 
+  router.get(
+    "/:id/snapshots/:snapshotId/restore-preview",
+    validate({ params: snapshotPreviewParamsSchema, query: snapshotPreviewQuerySchema }),
+    async (req, res, next) => {
+      try {
+        const { id, snapshotId } = req.params as z.infer<typeof snapshotPreviewParamsSchema>;
+        const query = req.query as z.infer<typeof snapshotPreviewQuerySchema>;
+        const data = await novelService.previewRestoreFromSnapshot(id, snapshotId, {
+          preserveManualLocked: query.preserveManualLocked !== "false",
+          restoreVolumePlan: query.restoreVolumePlan !== "false",
+        });
+        res.status(200).json({
+          success: true,
+          data,
+          message: "Snapshot restore preview loaded.",
+        } satisfies ApiResponse<typeof data>);
+      } catch (error) {
+        if (forwardBusinessError(error, next)) {
+          return;
+        }
+        next(error);
+      }
+    },
+  );
+
   router.post(
     "/:id/snapshots/restore",
     validate({ params: idParamsSchema, body: snapshotRestoreSchema }),
     async (req, res, next) => {
       try {
         const { id } = req.params as z.infer<typeof idParamsSchema>;
-        const { snapshotId } = req.body as z.infer<typeof snapshotRestoreSchema>;
-        const data = await novelService.restoreFromSnapshot(id, snapshotId);
+        const {
+          snapshotId,
+          preserveManualLocked,
+          restoreVolumePlan,
+          forceRestoreVolumePlan,
+          skipUnchanged,
+          selectedChapterIds,
+        } = req.body as z.infer<typeof snapshotRestoreSchema>;
+        const data = await novelService.restoreFromSnapshot(id, snapshotId, {
+          preserveManualLocked,
+          restoreVolumePlan,
+          forceRestoreVolumePlan,
+          skipUnchanged,
+          selectedChapterIds,
+        });
         res.status(200).json({
           success: true,
           data,
           message: "Snapshot restored.",
         } satisfies ApiResponse<typeof data>);
       } catch (error) {
+        if (forwardBusinessError(error, next)) {
+          return;
+        }
         next(error);
       }
     },

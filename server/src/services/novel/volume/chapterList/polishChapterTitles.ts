@@ -1,4 +1,6 @@
 import type { VolumePlan, VolumePlanDocument, WritingLanguage } from "@ai-novel/shared/types/novel";
+import type { WriteGuardItemOutcome, WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
+import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../../writeGuard";
 import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
 import { resolveNovelWritingLanguage } from "../../../../prompting/execution/writingLanguage";
 import { chapterTitlePolishPrompt } from "../../../../prompting/prompts/novel/volume/chapterTitlePolish.prompt";
@@ -317,11 +319,14 @@ export function applyChapterTitlePatchesToLatestWorkspace(params: {
   latestPreservedPlanIds: ReadonlySet<string>;
   latestChaptersById: ReadonlyMap<string, LinkedChapterSnapshot>;
   latestChaptersByOrder: ReadonlyMap<number, LinkedChapterSnapshot>;
+  sourceVersionId?: string | null;
+  currentVersionId?: string | null;
   writingLanguage?: WritingLanguage;
 }): {
   workspace: VolumePlanDocument;
   appliedPatches: AppliedChapterTitlePolishPatch[];
   skippedOrders: PolishChapterTitleSkipDetail[];
+  writeGuardSummary: WriteGuardSummary;
 } {
   const {
     latestWorkspace,
@@ -332,20 +337,39 @@ export function applyChapterTitlePatchesToLatestWorkspace(params: {
     latestPreservedPlanIds,
     latestChaptersById,
     latestChaptersByOrder,
+    sourceVersionId,
+    currentVersionId,
     writingLanguage,
   } = params;
 
   const skippedOrders: PolishChapterTitleSkipDetail[] = [];
+  const guardOutcomes: WriteGuardItemOutcome[] = [];
   const latestVolume = latestWorkspace.volumes.find((item) => item.id === volumeId);
   if (!latestVolume) {
-    return {
-      workspace: latestWorkspace,
-      appliedPatches: [],
-      skippedOrders: patches.map((patch) => ({
+    for (const patch of patches) {
+      skippedOrders.push({
         chapterOrder: patch.chapterOrder,
         planId: patch.planId,
         reason: "volume_missing",
-      })),
+      });
+      guardOutcomes.push(evaluateWriteGuard({
+        targetType: "chapter_plan",
+        targetId: patch.planId,
+        field: "title",
+        label: `第 ${patch.chapterOrder} 章标题`,
+        sourceVersion: sourceVersionId,
+        currentVersion: currentVersionId,
+        expectedValue: patch.originalTitle,
+        nextValue: patch.nextTitle,
+        targetMissing: true,
+        canRegenerate: false,
+      }));
+    }
+    return {
+      workspace: latestWorkspace,
+      appliedPatches: [],
+      skippedOrders,
+      writeGuardSummary: summarizeWriteGuardOutcomes("title_polish", guardOutcomes),
     };
   }
 
@@ -358,41 +382,32 @@ export function applyChapterTitlePatchesToLatestWorkspace(params: {
 
   const latestByPlanId = new Map(latestVolume.chapters.map((chapter) => [chapter.id, chapter]));
   const accepted: AppliedChapterTitlePolishPatch[] = [];
+  const acceptedOutcomeIndexByPlanId = new Map<string, number>();
 
   for (const patch of patches) {
     const latestChapter = latestByPlanId.get(patch.planId);
+    const label = `第 ${latestChapter?.chapterOrder ?? patch.chapterOrder} 章标题`;
     if (!latestChapter) {
       skippedOrders.push({
         chapterOrder: patch.chapterOrder,
         planId: patch.planId,
         reason: "chapter_missing",
       });
+      guardOutcomes.push(evaluateWriteGuard({
+        targetType: "chapter_plan",
+        targetId: patch.planId,
+        field: "title",
+        label,
+        sourceVersion: sourceVersionId,
+        currentVersion: currentVersionId,
+        expectedValue: patch.originalTitle,
+        nextValue: patch.nextTitle,
+        targetMissing: true,
+        canRegenerate: false,
+      }));
       continue;
     }
-    if (latestChapter.title.trim() !== patch.originalTitle.trim()) {
-      skippedOrders.push({
-        chapterOrder: latestChapter.chapterOrder,
-        planId: latestChapter.id,
-        reason: "modified_concurrently",
-      });
-      continue;
-    }
-    if ((latestChapter.summary ?? "").trim() !== patch.originalSummary.trim()) {
-      skippedOrders.push({
-        chapterOrder: latestChapter.chapterOrder,
-        planId: latestChapter.id,
-        reason: "summary_modified_concurrently",
-      });
-      continue;
-    }
-    if (latestPreservedPlanIds.has(latestChapter.id)) {
-      skippedOrders.push({
-        chapterOrder: latestChapter.chapterOrder,
-        planId: latestChapter.id,
-        reason: "preserved",
-      });
-      continue;
-    }
+
     const linkedRow = (latestChapter.chapterId ? latestChaptersById.get(latestChapter.chapterId) : undefined)
       ?? latestChaptersByOrder.get(latestChapter.chapterOrder)
       ?? null;
@@ -401,43 +416,153 @@ export function applyChapterTitlePatchesToLatestWorkspace(params: {
       || latestDraftedChapterOrders.has(latestChapter.chapterOrder)
       || (linkedRow?.content?.trim()),
     );
-    if (isDrafted) {
-      skippedOrders.push({
-        chapterOrder: latestChapter.chapterOrder,
-        planId: latestChapter.id,
-        reason: "drafted_concurrently",
-      });
-      continue;
-    }
-    if (linkedRow && linkedRow.title.trim() !== patch.originalTitle.trim()) {
-      skippedOrders.push({
-        chapterOrder: latestChapter.chapterOrder,
-        planId: latestChapter.id,
-        reason: "chapter_title_modified_concurrently",
-      });
-      continue;
-    }
+    const titleModifiedConcurrently = latestChapter.title.trim() !== patch.originalTitle.trim();
+    const summaryModifiedConcurrently = (latestChapter.summary ?? "").trim() !== patch.originalSummary.trim();
+    const isPreserved = latestPreservedPlanIds.has(latestChapter.id);
+    const linkedTitleModified = Boolean(linkedRow && linkedRow.title.trim() !== patch.originalTitle.trim());
     const owner = `plan:${latestChapter.id}`;
-    if (hasOtherTitleOwner(titleOwners, patch.nextTitle, owner, writingLanguage)) {
-      skippedOrders.push({
-        chapterOrder: latestChapter.chapterOrder,
-        planId: latestChapter.id,
-        reason: "duplicate_title",
-      });
-      continue;
-    }
+    const isDuplicateTitle = hasOtherTitleOwner(titleOwners, patch.nextTitle, owner, writingLanguage);
     const singleAssessment = assessChapterTitleDiversity([patch.nextTitle], writingLanguage);
-    if (singleAssessment?.severity === "blocking") {
+    const isBlockingDiversity = singleAssessment?.severity === "blocking";
+
+    // Preserve exact legacy skip priority while evaluating through the shared write guard.
+    let skipReason: PolishChapterTitleSkipReason | null = null;
+    let outcome: WriteGuardItemOutcome;
+    if (titleModifiedConcurrently) {
+      skipReason = "modified_concurrently";
+      outcome = evaluateWriteGuard({
+        targetType: "chapter_plan",
+        targetId: latestChapter.id,
+        field: "title",
+        label,
+        sourceVersion: sourceVersionId,
+        currentVersion: currentVersionId,
+        expectedValue: patch.originalTitle,
+        currentValue: latestChapter.title,
+        nextValue: patch.nextTitle,
+        canRegenerate: true,
+      });
+    } else if (summaryModifiedConcurrently) {
+      skipReason = "summary_modified_concurrently";
+      outcome = evaluateWriteGuard({
+        targetType: "chapter_plan",
+        targetId: latestChapter.id,
+        field: "title",
+        label,
+        sourceVersion: sourceVersionId,
+        currentVersion: currentVersionId,
+        expectedValue: patch.originalTitle,
+        currentValue: latestChapter.title,
+        nextValue: patch.nextTitle,
+        relatedContextChanged: true,
+        relatedContextReason: `「${label}」的章节摘要在润色期间已有新修改，已保留当前标题。`,
+        canRegenerate: true,
+      });
+    } else if (isPreserved) {
+      skipReason = "preserved";
+      outcome = evaluateWriteGuard({
+        targetType: "chapter_plan",
+        targetId: latestChapter.id,
+        field: "title",
+        label,
+        sourceVersion: sourceVersionId,
+        currentVersion: currentVersionId,
+        expectedValue: patch.originalTitle,
+        currentValue: latestChapter.title,
+        nextValue: patch.nextTitle,
+        manualLock: true,
+        manualLockReason: `「${label}」已设为大纲保留字段，已自动保留作者标题。`,
+        canRegenerate: false,
+      });
+    } else if (isDrafted) {
+      skipReason = "drafted_concurrently";
+      outcome = evaluateWriteGuard({
+        targetType: "chapter_plan",
+        targetId: latestChapter.id,
+        field: "title",
+        label,
+        sourceVersion: sourceVersionId,
+        currentVersion: currentVersionId,
+        expectedValue: patch.originalTitle,
+        currentValue: latestChapter.title,
+        nextValue: patch.nextTitle,
+        proseProtected: true,
+        canRegenerate: false,
+      });
+    } else if (linkedTitleModified) {
+      skipReason = "chapter_title_modified_concurrently";
+      outcome = evaluateWriteGuard({
+        targetType: "chapter_plan",
+        targetId: latestChapter.id,
+        field: "title",
+        label,
+        sourceVersion: sourceVersionId,
+        currentVersion: currentVersionId,
+        expectedValue: patch.originalTitle,
+        currentValue: linkedRow!.title,
+        nextValue: patch.nextTitle,
+        canRegenerate: true,
+      });
+    } else if (isDuplicateTitle) {
+      skipReason = "duplicate_title";
+      outcome = evaluateWriteGuard({
+        targetType: "chapter_plan",
+        targetId: latestChapter.id,
+        field: "title",
+        label,
+        sourceVersion: sourceVersionId,
+        currentVersion: currentVersionId,
+        expectedValue: patch.originalTitle,
+        currentValue: latestChapter.title,
+        nextValue: patch.nextTitle,
+        duplicateOrNoop: true,
+        duplicateOrNoopReason: `候选标题「${patch.nextTitle}」与全书其他章节重名，已保留原标题。`,
+        canRegenerate: true,
+      });
+    } else if (isBlockingDiversity) {
+      skipReason = "diversity_gate_reverted";
+      outcome = evaluateWriteGuard({
+        targetType: "chapter_plan",
+        targetId: latestChapter.id,
+        field: "title",
+        label,
+        sourceVersion: sourceVersionId,
+        currentVersion: currentVersionId,
+        expectedValue: patch.originalTitle,
+        currentValue: latestChapter.title,
+        nextValue: patch.nextTitle,
+        policyRejected: true,
+        policyRejectedReason: `候选标题「${patch.nextTitle}」未通过章名多样性检查，已保留原标题。`,
+        canRegenerate: true,
+      });
+    } else {
+      outcome = evaluateWriteGuard({
+        targetType: "chapter_plan",
+        targetId: latestChapter.id,
+        field: "title",
+        label,
+        sourceVersion: sourceVersionId,
+        currentVersion: currentVersionId,
+        expectedValue: patch.originalTitle,
+        currentValue: latestChapter.title,
+        nextValue: patch.nextTitle,
+      });
+    }
+
+    if (skipReason || outcome.decision !== "apply") {
       skippedOrders.push({
         chapterOrder: latestChapter.chapterOrder,
         planId: latestChapter.id,
-        reason: "diversity_gate_reverted",
+        reason: skipReason ?? "modified_concurrently",
       });
+      guardOutcomes.push(outcome);
       continue;
     }
 
     removeTitleOwner(titleOwners, latestChapter.title, owner, writingLanguage);
     addTitleOwner(titleOwners, patch.nextTitle, owner, writingLanguage);
+    acceptedOutcomeIndexByPlanId.set(latestChapter.id, guardOutcomes.length);
+    guardOutcomes.push(outcome);
     accepted.push({
       planId: latestChapter.id,
       chapterOrder: latestChapter.chapterOrder,
@@ -476,13 +601,33 @@ export function applyChapterTitlePatchesToLatestWorkspace(params: {
       planId: reverted.planId,
       reason: "diversity_gate_reverted",
     });
+    const outcomeIdx = acceptedOutcomeIndexByPlanId.get(reverted.planId);
+    if (outcomeIdx !== undefined) {
+      guardOutcomes[outcomeIdx] = evaluateWriteGuard({
+        targetType: "chapter_plan",
+        targetId: reverted.planId,
+        field: "title",
+        label: `第 ${reverted.chapterOrder} 章标题`,
+        sourceVersion: sourceVersionId,
+        currentVersion: currentVersionId,
+        expectedValue: reverted.originalTitle,
+        currentValue: reverted.originalTitle,
+        nextValue: reverted.nextTitle,
+        policyRejected: true,
+        policyRejectedReason: `候选标题「${reverted.nextTitle}」会导致卷内章名句式重复，已保留原标题。`,
+        canRegenerate: true,
+      });
+    }
   }
+
+  const writeGuardSummary = summarizeWriteGuardOutcomes("title_polish", guardOutcomes);
 
   if (accepted.length === 0) {
     return {
       workspace: latestWorkspace,
       appliedPatches: [],
       skippedOrders: skippedOrders.sort((a, b) => a.chapterOrder - b.chapterOrder),
+      writeGuardSummary,
     };
   }
 
@@ -503,5 +648,6 @@ export function applyChapterTitlePatchesToLatestWorkspace(params: {
     workspace: nextWorkspace,
     appliedPatches: accepted.sort((a, b) => a.chapterOrder - b.chapterOrder),
     skippedOrders: skippedOrders.sort((a, b) => a.chapterOrder - b.chapterOrder),
+    writeGuardSummary,
   };
 }

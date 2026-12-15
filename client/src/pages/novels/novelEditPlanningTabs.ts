@@ -4,6 +4,7 @@ import type {
   StructuredTabViewProps,
 } from "./components/NovelEditView.types";
 import type { NovelBasicFormState } from "./novelBasicInfo.shared";
+import type { StructuredSyncOptions } from "./structuredOutlineSync.utils";
 import type { VolumeSyncOptions } from "./volumePlan.utils";
 import type {
   VolumeBeatSheet,
@@ -145,7 +146,7 @@ interface BuildNovelEditPlanningTabsInput {
   syncPreview: VolumeSyncPreview;
   syncOptions: VolumeSyncOptions;
   onSyncOptionsChange: (patch: Partial<VolumeSyncOptions>) => void;
-  onApplySync: (options: { preserveContent: boolean; applyDeletes: boolean }) => void;
+  onApplySync: (options: StructuredSyncOptions) => void;
   isApplyingSync: boolean;
   syncMessage: string;
   chapters: ExistingOutlineChapter[];

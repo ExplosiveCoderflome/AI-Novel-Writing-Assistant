@@ -27,6 +27,41 @@ function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export function extractVolumeWorkspaceUpdateInput(input: unknown): {
+  workspaceInput: unknown;
+  syncToChapterExecution: boolean;
+  syncDerivedOutline?: boolean;
+  expectedActiveVersionId?: string | null;
+  expectedVolumeContentDigest?: string | null;
+} {
+  if (!isRecord(input)) {
+    return {
+      workspaceInput: input,
+      syncToChapterExecution: false,
+    };
+  }
+  const {
+    syncToChapterExecution,
+    syncDerivedOutline,
+    expectedActiveVersionId,
+    expectedVolumeContentDigest,
+    ...workspaceInput
+  } = input;
+  return {
+    workspaceInput,
+    syncToChapterExecution: syncToChapterExecution === true,
+    ...("syncDerivedOutline" in input && typeof syncDerivedOutline === "boolean"
+      ? { syncDerivedOutline }
+      : {}),
+    ...("expectedActiveVersionId" in input
+      ? { expectedActiveVersionId: typeof expectedActiveVersionId === "string" ? expectedActiveVersionId : null }
+      : {}),
+    ...("expectedVolumeContentDigest" in input
+      ? { expectedVolumeContentDigest: typeof expectedVolumeContentDigest === "string" ? expectedVolumeContentDigest : null }
+      : {}),
+  };
+}
+
 function normalizeText(value: unknown): string | null {
   if (typeof value === "number" && Number.isFinite(value)) {
     return String(Math.round(value));

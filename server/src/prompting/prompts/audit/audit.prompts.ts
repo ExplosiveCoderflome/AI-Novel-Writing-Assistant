@@ -254,6 +254,7 @@ export const auditChapterPrompt: PromptAsset<AuditChapterPromptInput, z.infer<ty
       "2. " + reportStyle,
       "3. score、issues、auditReports 三部分必须彼此一致，不能互相矛盾。",
       "4. requestedTypes 中要求的类型必须全部覆盖；即使问题不明显，也要给出简短结论。",
+      "5. 人物一致性审查（character / voice）须结合角色档案声线与「已核验声线原句」，检查角色对白口吻、句式节奏与称谓是否保持区分度，避免不同角色台词趋同或背离既有说话习惯。",
       "",
       "评分维度：",
       "1. coherence：连贯性、因果与信息自洽。",

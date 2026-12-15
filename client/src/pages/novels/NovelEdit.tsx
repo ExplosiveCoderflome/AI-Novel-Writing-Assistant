@@ -841,7 +841,9 @@ export default function NovelEdit() {
     syncPreview: volumeSyncPreview,
     syncOptions: volumeSyncOptions,
     onSyncOptionsChange: (patch) => setVolumeSyncOptions((prev) => ({ ...prev, ...patch })),
-    onApplySync: (options) => syncStructuredChaptersMutation.mutate(options),
+    onApplySync: (options) => syncStructuredChaptersMutation.mutate({
+      ...options,
+    }),
     isApplyingSync: syncStructuredChaptersMutation.isPending,
     syncMessage: structuredMessage,
     chapters: outlineSyncChapters,

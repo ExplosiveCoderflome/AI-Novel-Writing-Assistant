@@ -15,6 +15,10 @@ export const characterConversationInfluenceDraftSchema = z.object({
   behaviorGuidance: shortText,
   emotionalGuidance: z.string().trim().max(220).optional().default(""),
   relationTension: z.string().trim().max(220).optional().default(""),
+  impactTier: z.enum(["short_term", "medium_term", "long_term"]).optional().default("short_term"),
+  mediumTermRelationFocus: z.string().trim().max(240).optional().default(""),
+  mediumTermStageGoal: z.string().trim().max(240).optional().default(""),
+  longTermBookEditPrompt: z.string().trim().max(420).optional().default(""),
   evidence: z.array(z.string().trim().min(1).max(220)).min(1).max(3),
   confidence: z.number().min(0).max(1),
 }).nullable();

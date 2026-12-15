@@ -26,6 +26,7 @@ import {
   chapterEditorContinuationPreviewPrompt,
   type ChapterEditorContinuationPromptInput,
 } from "../../../prompting/prompts/novel/chapterEditor/continuePreview.prompts";
+import { buildChapterArtifactContentHash } from "../runtime/artifactSync/ChapterArtifactContentVersion";
 import { buildChapterEditorDiffChunks } from "./chapterEditorDiff";
 import { ChapterEditorWorkspaceService } from "./ChapterEditorWorkspaceService";
 import {
@@ -201,6 +202,20 @@ export class NovelChapterEditorService {
       throw new Error("AI 未返回足够的候选版本，请重试。");
     }
 
+    const persistedChapter = context.chapter as typeof context.chapter & {
+      updatedAt?: Date | string | null;
+      authorProvenance?: string | null;
+    };
+    const sourceVersion = {
+      contentHash: buildChapterArtifactContentHash(context.chapter.content ?? rawContent),
+      updatedAt: persistedChapter.updatedAt instanceof Date
+        ? persistedChapter.updatedAt.toISOString()
+        : typeof persistedChapter.updatedAt === "string"
+          ? persistedChapter.updatedAt
+          : null,
+      manualLocked: persistedChapter.authorProvenance === "human_locked",
+    };
+
     return {
       sessionId: randomUUID(),
       scope: input.scope,
@@ -209,6 +224,7 @@ export class NovelChapterEditorService {
       macroAlignmentNote: result.output.macroAlignmentNote?.trim() || null,
       candidates,
       activeCandidateId: candidates[0]?.id ?? null,
+      sourceVersion,
     };
   }
 
@@ -237,6 +253,7 @@ export class NovelChapterEditorService {
       targetRange: response.targetRange,
       candidates: response.candidates,
       activeCandidateId: response.activeCandidateId,
+      sourceVersion: response.sourceVersion,
     };
   }
 
@@ -298,6 +315,20 @@ export class NovelChapterEditorService {
       throw new Error("AI 未返回足够的续写候选版本，请重试。");
     }
 
+    const persistedChapter = context.chapter as typeof context.chapter & {
+      updatedAt?: Date | string | null;
+      authorProvenance?: string | null;
+    };
+    const sourceVersion = {
+      contentHash: buildChapterArtifactContentHash(context.chapter.content ?? input.contentSnapshot ?? ""),
+      updatedAt: persistedChapter.updatedAt instanceof Date
+        ? persistedChapter.updatedAt.toISOString()
+        : typeof persistedChapter.updatedAt === "string"
+          ? persistedChapter.updatedAt
+          : null,
+      manualLocked: persistedChapter.authorProvenance === "human_locked",
+    };
+
     return {
       sessionId: randomUUID(),
       operation: input.operation,
@@ -305,6 +336,7 @@ export class NovelChapterEditorService {
       macroAlignmentNote: result.output.macroAlignmentNote?.trim() || null,
       candidates,
       activeCandidateId: candidates[0]?.id ?? null,
+      sourceVersion,
     };
   }
 

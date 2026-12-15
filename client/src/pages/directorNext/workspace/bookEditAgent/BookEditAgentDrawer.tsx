@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import type { ApiHttpError } from "@/api/client";
+import type { WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
+import { WriteGuardSummaryNotice } from "@/components/common/WriteGuardSummaryNotice";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, Brain, ChevronDown, ChevronRight, Clock, Sparkles, Square, Trash2, X } from "lucide-react";
@@ -102,6 +105,7 @@ export function BookEditAgentDrawer({
   const [directivesOpen, setDirectivesOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [applyGuardSummary, setApplyGuardSummary] = useState<WriteGuardSummary | null>(null);
   const [drawerWidth, setDrawerWidth] = useState<number>(readSavedDrawerWidth);
   const [reasoningEnabled, setReasoningEnabled] = useState<boolean>(readSavedReasoningEnabled);
   const [dismissedFocusContext, setDismissedFocusContext] = useState<string | null>(null);
@@ -189,18 +193,26 @@ export function BookEditAgentDrawer({
       turnId,
       operationIds,
       mode,
+      allowMissingDependencies,
     }: {
       turnId: string;
       operationIds: string[];
       mode: "immediate" | "queue_if_busy";
+      allowMissingDependencies?: boolean;
     }) => {
-      const response = await applyBookEditPlan(novelId, { turnId, operationIds, mode });
+      const response = await applyBookEditPlan(novelId, {
+        turnId,
+        operationIds,
+        mode,
+        ...(allowMissingDependencies ? { allowMissingDependencies: true } : {}),
+      });
       if (!response.success || !response.data) {
         throw new Error(response.error || uiI18n.t("bookEditApplyFailed", { ns: "directorNext" }));
       }
       return response.data;
     },
     onSuccess: data => {
+      setApplyGuardSummary(data.writeGuardSummary ?? null);
       if (data.queuedIds.length > 0 && data.appliedIds.length === 0) {
         setFeedbackBanner({
           kind: "ok",
@@ -234,6 +246,10 @@ export function BookEditAgentDrawer({
       ]);
     },
     onError: error => {
+      const httpDetails = (error as ApiHttpError | undefined)?.details as
+        | { writeGuardSummary?: WriteGuardSummary; details?: { writeGuardSummary?: WriteGuardSummary } }
+        | undefined;
+      setApplyGuardSummary(httpDetails?.writeGuardSummary ?? httpDetails?.details?.writeGuardSummary ?? null);
       setFeedbackBanner({
         kind: "error",
         text: error instanceof Error ? error.message : uiI18n.t("bookEditApplyFailed", { ns: "directorNext" }),
@@ -590,6 +606,15 @@ export function BookEditAgentDrawer({
           </div>
         ) : null}
 
+        {applyGuardSummary && applyGuardSummary.items.length > 0 ? (
+          <div className="shrink-0 px-5 py-2">
+            <WriteGuardSummaryNotice
+              summary={applyGuardSummary}
+              onDismiss={() => setApplyGuardSummary(null)}
+            />
+          </div>
+        ) : null}
+
         {/* Conversation timeline */}
         <div
           ref={feedRef}
@@ -675,8 +700,8 @@ export function BookEditAgentDrawer({
                       applying={applyMutation.isPending}
                       preparingProseReview={proseReviewMutation.isPending}
                       runningSuggestedAction={suggestedActionMutation.isPending}
-                      onApply={(targetTurnId, operationIds, mode) =>
-                        applyMutation.mutate({ turnId: targetTurnId, operationIds, mode })
+                      onApply={(targetTurnId, operationIds, mode, allowMissingDependencies) =>
+                        applyMutation.mutate({ turnId: targetTurnId, operationIds, mode, allowMissingDependencies })
                       }
                       onInspectChapter={onInspectChapter ? (chapterId) => { onClose(); onInspectChapter(chapterId); } : undefined}
                       onStartProseReview={onStartProseReview ? (impacts) => proseReviewMutation.mutate(impacts) : undefined}

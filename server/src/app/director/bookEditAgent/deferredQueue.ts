@@ -131,6 +131,8 @@ export async function enqueueBookEditBatch(
     turnId: string;
     summary: string;
     operations: BookEditOperation[];
+    allowMissingDependencies?: boolean;
+    acknowledgedMissingDependencies?: Record<string, string[]>;
   },
   db: ArtifactDb = prisma,
 ): Promise<{ batch: QueuedBookEditBatch; batches: QueuedBookEditBatch[] }> {
@@ -143,12 +145,21 @@ export async function enqueueBookEditBatch(
     if (activeCount >= MAX_ACTIVE_QUEUED) {
       throw new AppError(`待生效队列最多排队 ${MAX_ACTIVE_QUEUED} 批修改，请等待当前步骤完成或先取消旧队列。`, 400);
     }
+    const hasScopedAck = Boolean(
+      input.acknowledgedMissingDependencies
+      && Object.keys(input.acknowledgedMissingDependencies).length > 0,
+    );
     const batch: QueuedBookEditBatch = {
       id: `qedit_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
       turnId: input.turnId,
       summary: input.summary.trim().slice(0, 600) || "待生效的结构修改",
       operations: input.operations,
       status: "queued",
+      ...(hasScopedAck
+        ? { acknowledgedMissingDependencies: input.acknowledgedMissingDependencies }
+        : input.allowMissingDependencies
+          ? { allowMissingDependencies: true }
+          : {}),
       createdAt: new Date().toISOString(),
       appliedAt: null,
       error: null,

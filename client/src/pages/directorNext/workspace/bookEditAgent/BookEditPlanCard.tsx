@@ -1,13 +1,41 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Clock, Compass, ExternalLink, FileEdit, Pause, Play, UserPen } from "lucide-react";
+import { AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Clock, Compass, ExternalLink, FileEdit, Link2, Pause, Play, ShieldCheck, UserPen } from "lucide-react";
 import type {
   BookEditOperation,
   BookEditPlan,
+  BookEditRecommendedAction,
+  BookEditScopeClass,
   BookEditSuggestedAction,
   BookEditWrittenChapterImpact,
 } from "@ai-novel/shared/types/director/bookEditAgent";
-import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { getLocale, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { Button } from "@/components/ui/button";
+
+function scopeClassLabel(scopeClass: BookEditScopeClass, isEn: boolean): string {
+  switch (scopeClass) {
+    case "author_explicit":
+      return isEn ? "Your request" : "作者明确要求";
+    case "ai_provisional":
+      return isEn ? "AI suggestion" : "AI 暂定衔接";
+    case "opening_local":
+      return isEn ? "Opening / local" : "开篇局部";
+    case "book_boundary":
+      return isEn ? "Book boundary" : "全书边界";
+  }
+}
+
+function recommendedActionLabel(action: BookEditRecommendedAction, isEn: boolean): string {
+  switch (action) {
+    case "apply":
+      return isEn ? "Recommended" : "推荐采纳";
+    case "optional":
+      return isEn ? "Optional" : "可选调整";
+    case "preserve":
+      return isEn ? "Keep as is" : "建议保留";
+    case "review_prose":
+      return isEn ? "Review prose" : "仅核对正文";
+  }
+}
 
 function operationHeading(op: BookEditOperation): { badge: string; title: string } {
   switch (op.targetType) {
@@ -131,41 +159,97 @@ export function BookEditPlanCard({
   applying: boolean;
   preparingProseReview?: boolean;
   runningSuggestedAction?: boolean;
-  onApply: (turnId: string, operationIds: string[], mode: "immediate" | "queue_if_busy") => void;
+  onApply: (
+    turnId: string,
+    operationIds: string[],
+    mode: "immediate" | "queue_if_busy",
+    allowMissingDependencies?: boolean,
+  ) => void;
   onInspectChapter?: (chapterId: string) => void;
   onStartProseReview?: (impacts: BookEditWrittenChapterImpact[]) => void;
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => void;
   canUseSuggestedAction?: (action: BookEditSuggestedAction) => boolean;
 }) {
   useUiTranslation("directorNext");
+  const isEn = getLocale().startsWith("en");
   const appliedSet = useMemo(() => new Set(plan.appliedOperationIds), [plan.appliedOperationIds]);
   const operations = restrictToReplan && replanPlanId
     ? plan.operations.filter(op => op.targetType === "chapter_plan" && op.planId === replanPlanId)
     : plan.operations;
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(
-    () => new Set(plan.operations.filter(op => !appliedSet.has(op.id)).map(op => op.id)),
+  const recommendedSelectableIds = useMemo(
+    () => operations
+      .filter(op => !appliedSet.has(op.id) && (!op.recommendedAction || op.recommendedAction === "apply"))
+      .map(op => op.id),
+    [operations, appliedSet],
   );
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(
+    () => new Set(recommendedSelectableIds),
+  );
+  const [confirmedGapSignature, setConfirmedGapSignature] = useState<string | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
   const inspectedSources = plan.inspectedSources ?? [];
+  const preservedSummary = plan.preservedSummary ?? [];
   const suggestedActions = (plan.suggestedActions ?? []).filter(action => canUseSuggestedAction?.(action) ?? true);
   const hasOperations = operations.length > 0;
   const hasImpacts = plan.writtenChapterImpacts.length > 0;
   const hasSources = inspectedSources.length > 0;
+  const hasPreserved = preservedSummary.length > 0;
   const hasSuggestedActions = suggestedActions.length > 0;
-  if (!hasOperations && !hasImpacts && !hasSources && !hasSuggestedActions) return null;
+  if (!hasOperations && !hasImpacts && !hasSources && !hasSuggestedActions && !hasPreserved) return null;
 
   const selectableOps = operations.filter(op => !appliedSet.has(op.id));
   const checkedOps = selectableOps.filter(op => selectedIds.has(op.id));
+  const opById = useMemo(() => new Map(operations.map(op => [op.id, op])), [operations]);
+  const selectionDependencyGaps = useMemo(() => {
+    const gaps: Array<{ op: BookEditOperation; missingOps: BookEditOperation[] }> = [];
+    for (const op of checkedOps) {
+      const missingOps = (op.dependsOn ?? [])
+        .filter(depId => !appliedSet.has(depId) && !selectedIds.has(depId))
+        .map(depId => opById.get(depId))
+        .filter((item): item is BookEditOperation => Boolean(item));
+      if (missingOps.length > 0) {
+        gaps.push({ op, missingOps });
+      }
+    }
+    return gaps;
+  }, [checkedOps, appliedSet, selectedIds, opById]);
+  const currentGapSignature = useMemo(() => {
+    if (selectionDependencyGaps.length === 0) return "";
+    return selectionDependencyGaps
+      .map(({ op, missingOps }) => `${op.id}:${missingOps.map(m => m.id).sort().join(",")}`)
+      .sort()
+      .join("|");
+  }, [selectionDependencyGaps]);
+  const confirmMissingDeps = Boolean(currentGapSignature) && confirmedGapSignature === currentGapSignature;
   const hasBlockedStructuralSelection = Boolean(editBlockedReason) && checkedOps.some(op =>
     op.targetType !== "steering_directive" && (op.targetType !== "chapter_plan" || op.planId !== replanPlanId),
   );
 
+  function replaceSelection(next: Set<string>) {
+    setConfirmedGapSignature(null);
+    setSelectedIds(next);
+  }
+
   function toggleOp(id: string) {
+    setConfirmedGapSignature(null);
     setSelectedIds(prev => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
+      return next;
+    });
+  }
+
+  function includeMissingDependencies() {
+    setConfirmedGapSignature(null);
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      for (const gap of selectionDependencyGaps) {
+        for (const dep of gap.missingOps) {
+          next.add(dep.id);
+        }
+      }
       return next;
     });
   }
@@ -209,19 +293,67 @@ export function BookEditPlanCard({
         </section>
       ) : null}
 
+      {hasPreserved ? (
+        <section className="space-y-2 rounded-lg bg-emerald-500/[0.06] px-4 py-3 text-xs">
+          <div className="flex items-center gap-1.5 font-medium text-emerald-900 dark:text-emerald-200">
+            <ShieldCheck className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <span>{isEn ? "Kept unchanged in this plan" : "本次保留不变的内容"}</span>
+          </div>
+          <ul className="space-y-1.5 text-muted-foreground">
+            {preservedSummary.map((entry, idx) => (
+              <li key={`${entry.scope}-${idx}`} className="leading-5">
+                <span className="font-medium text-foreground">{entry.scope}：</span>
+                <span>{entry.items.join(isEn ? "; " : "；")}</span>
+                {entry.basis ? <span className="ml-1 text-[11px] opacity-80">（{entry.basis}）</span> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {hasOperations ? (
         <section className="space-y-3 rounded-lg bg-muted/35 px-4 py-3.5 text-[13px]">
-          <div className="flex items-start justify-between gap-3 border-b border-border/50 pb-2.5">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/50 pb-2.5">
             <div className="flex min-w-0 items-start gap-2 font-medium leading-5 text-foreground">
               <Compass className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
               <span>{plan.summary}</span>
             </div>
-            {plan.status === "applied" ? (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                <Check className="size-3 shrink-0" aria-hidden="true" />
-                {uiI18n.t("bookEditPlanApplied", { ns: "directorNext" })}
-              </span>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {selectableOps.length > 1 ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={applying}
+                    onClick={() => replaceSelection(new Set(recommendedSelectableIds))}
+                    className="rounded-md px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10"
+                  >
+                    {isEn ? "Recommended" : "采用推荐方案"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={applying}
+                    onClick={() => replaceSelection(new Set(selectableOps.map(op => op.id)))}
+                    className="rounded-md px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-background/70 hover:text-foreground"
+                  >
+                    {isEn ? "Select all" : "全选"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={applying}
+                    onClick={() => replaceSelection(new Set())}
+                    className="rounded-md px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-background/70 hover:text-foreground"
+                  >
+                    {isEn ? "Clear" : "取消勾选"}
+                  </button>
+                </>
+              ) : null}
+              {plan.status === "applied" ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                  <Check className="size-3 shrink-0" aria-hidden="true" />
+                  {uiI18n.t("bookEditPlanApplied", { ns: "directorNext" })}
+                </span>
+              ) : null}
+            </div>
           </div>
 
           <ul className="divide-y divide-border/45">
@@ -245,6 +377,24 @@ export function BookEditPlanCard({
                           {heading.badge}
                         </span>
                         <span className="font-medium text-foreground">{heading.title}</span>
+                        {op.scopeClass ? (
+                          <span className="rounded bg-background/80 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                            {scopeClassLabel(op.scopeClass, isEn)}
+                          </span>
+                        ) : null}
+                        {op.recommendedAction && !isApplied ? (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[11px] ${
+                              op.recommendedAction === "apply"
+                                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                                : op.recommendedAction === "preserve"
+                                  ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                                  : "bg-background/80 text-muted-foreground"
+                            }`}
+                          >
+                            {recommendedActionLabel(op.recommendedAction, isEn)}
+                          </span>
+                        ) : null}
                         {isApplied ? (
                           <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
                             · {uiI18n.t("bookEditOpApplied", { ns: "directorNext" })}
@@ -396,12 +546,99 @@ export function BookEditPlanCard({
                         </div>
                       )}
                       <p className="text-xs leading-5 text-muted-foreground">{op.reason}</p>
+                      {op.impactBasis || (op.preservedItems && op.preservedItems.length > 0) || (op.dependsOn && op.dependsOn.length > 0) ? (
+                        <div className="space-y-1 text-[11.5px] leading-5 text-muted-foreground">
+                          {op.impactBasis ? (
+                            <p>
+                              <span className="font-medium text-foreground/80">{isEn ? "Impact basis: " : "影响依据："}</span>
+                              {op.impactBasis}
+                            </p>
+                          ) : null}
+                          {op.preservedItems && op.preservedItems.length > 0 ? (
+                            <p>
+                              <span className="font-medium text-foreground/80">{isEn ? "Preserved: " : "保留项："}</span>
+                              {op.preservedItems.join(isEn ? "; " : "；")}
+                            </p>
+                          ) : null}
+                          {op.dependsOn && op.dependsOn.length > 0 ? (
+                            <p className="flex flex-wrap items-center gap-1">
+                              <Link2 className="size-3 shrink-0" aria-hidden="true" />
+                              <span className="font-medium text-foreground/80">{isEn ? "Depends on: " : "依赖前置："}</span>
+                              <span>
+                                {op.dependsOn
+                                  .map(depId => {
+                                    const dep = opById.get(depId);
+                                    return dep ? operationHeading(dep).title : depId;
+                                  })
+                                  .join(isEn ? ", " : "、")}
+                              </span>
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
                   </label>
                 </li>
               );
             })}
           </ul>
+
+          {selectionDependencyGaps.length > 0 ? (
+            <div className="space-y-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-950 dark:text-amber-100">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium">
+                  {isEn ? "Selected edits have missing upstream dependencies" : "当前勾选存在未选中的前置依赖"}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={includeMissingDependencies}
+                >
+                  {isEn ? "Include upstream edits" : "一并补选前置项"}
+                </Button>
+              </div>
+              <ul className="space-y-1 text-[11.5px] leading-5">
+                {selectionDependencyGaps.map(({ op, missingOps }) => (
+                  <li key={op.id}>
+                    {isEn
+                      ? `“${operationHeading(op).title}” relies on ${missingOps.map(m => operationHeading(m).title).join(", ")}.`
+                      : `「${operationHeading(op).title}」依赖未勾选的前置项：${missingOps.map(m => operationHeading(m).title).join("、")}。`}
+                  </li>
+                ))}
+              </ul>
+              <label className="mt-1.5 flex items-center gap-2 border-t border-amber-500/20 pt-1.5 text-[11.5px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={confirmMissingDeps}
+                  onChange={(event) => setConfirmedGapSignature(event.target.checked ? currentGapSignature : null)}
+                  className="rounded border-amber-500/50"
+                />
+                <span>
+                  {isEn
+                    ? "I understand upstream edits are excluded and still want to apply only the selected items."
+                    : "我已知晓缺少前置项，仍仅应用当前勾选项。"}
+                </span>
+              </label>
+            </div>
+          ) : null}
+
+          {plan.dependencyWarnings && plan.dependencyWarnings.length > 0 && selectionDependencyGaps.length === 0 ? (
+            <div className="space-y-1 rounded-lg bg-background/70 px-3 py-2 text-xs text-muted-foreground">
+              {plan.dependencyWarnings.map((warning, idx) => (
+                <p key={`${warning.operationId}-${idx}`} className="leading-5">
+                  <span className="font-medium text-foreground">
+                    {warning.status === "ready_after_partial_apply"
+                      ? (isEn ? "Ready: " : "可继续应用：")
+                      : (isEn ? "Dependency note: " : "依赖提示：")}
+                  </span>
+                  {warning.message}
+                  {warning.suggestedFix ? ` ${warning.suggestedFix}` : ""}
+                </p>
+              ))}
+            </div>
+          ) : null}
 
           {selectableOps.length > 0 ? (
             <div className="space-y-2 border-t border-border/45 pt-3">
@@ -414,12 +651,17 @@ export function BookEditPlanCard({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={applying || checkedOps.length === 0}
+                  disabled={
+                    applying
+                    || checkedOps.length === 0
+                    || (selectionDependencyGaps.length > 0 && !confirmMissingDeps)
+                  }
                   onClick={() =>
                     onApply(
                       turnId,
                       checkedOps.map(op => op.id),
                       hasBlockedStructuralSelection ? "queue_if_busy" : "immediate",
+                      selectionDependencyGaps.length > 0 && confirmMissingDeps,
                     )
                   }
                 >

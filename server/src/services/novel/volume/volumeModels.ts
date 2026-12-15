@@ -17,6 +17,7 @@ import type {
   VolumeStrategyPlan,
   VolumePlanVersion,
   VolumePlanVersionSummary,
+  VolumeSyncDestructiveTargetConfirmation,
   WritingLanguage,
 } from "@ai-novel/shared/types/novel";
 import type { Prisma } from "@prisma/client";
@@ -138,6 +139,10 @@ export interface VolumeGenerateOptions {
   signal?: AbortSignal;
   /** false keeps both intermediate and final candidates in memory until the owning adapter saves them. */
   persistIntermediateDocuments?: boolean;
+  /** true persists the final guarded merge before returning (used by slim responses to avoid unguarded re-saves). */
+  persistBeforeReturn?: boolean;
+  /** true syncs the guarded merged volumes to chapter execution after persisting. */
+  syncToChapterExecution?: boolean;
   onPhaseStart?: (event: VolumeGenerationPhaseEvent) => void | Promise<void>;
   onIntermediateDocument?: (event: VolumeIntermediateDocumentEvent) => void | Promise<void>;
 }
@@ -161,6 +166,7 @@ export interface VolumeSyncInput {
   volumes: unknown;
   preserveContent?: boolean;
   applyDeletes?: boolean;
+  confirmedDestructiveTargets?: VolumeSyncDestructiveTargetConfirmation[];
   allowIncompleteExecutionContracts?: boolean;
   executionContractChapterRange?: {
     startOrder: number;

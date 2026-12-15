@@ -71,6 +71,7 @@ function buildSlimVolumeGenerationResponse(
   source: VolumePlanDocument["source"];
   activeVersionId: VolumePlanDocument["activeVersionId"];
   warnings?: string[];
+  writeGuardSummary?: VolumePlanDocument["writeGuardSummary"];
   slimmed: true;
 } {
   return {
@@ -87,6 +88,7 @@ function buildSlimVolumeGenerationResponse(
     source: document.source,
     activeVersionId: document.activeVersionId,
     ...(document.warnings?.length ? {warnings: document.warnings} : {}),
+    ...(document.writeGuardSummary ? { writeGuardSummary: document.writeGuardSummary } : {}),
     slimmed: true,
   };
 }
@@ -181,25 +183,32 @@ export function registerNovelVolumeRoutes(input: RegisterNovelVolumeRoutesInput)
       const disposeHeartbeat = streaming ? initSSE(res) : undefined;
       try {
         const { id } = req.params as z.infer<typeof idParamsSchema>;
+        const useSlim = shouldUseSlimVolumeGenerationResponse(req.body);
+        const persistForSlim = useSlim && shouldPersistBeforeSlimVolumeResponse(req.body);
+        const syncForSlim = persistForSlim && shouldSyncSlimVolumeResponseToChapterExecution(req.body);
         const data = await novelService.generateVolumes(id, {
           ...req.body,
           ...((req.body.scope === "chapter_list" || req.body.scope === "volume")
             && (req.body.generationMode ?? "full_volume") === "full_volume"
             ? { persistIntermediateDocuments: true } : {}),
+          ...(persistForSlim ? { persistBeforeReturn: true } : {}),
+          ...(syncForSlim ? { syncToChapterExecution: true } : {}),
           ...(streaming ? { onPhaseStart: (event: unknown) => {
             res.write(`data: ${JSON.stringify({ type: "progress", event })}\n\n`);
           } } : {}),
         });
-        const persistedData = shouldUseSlimVolumeGenerationResponse(req.body)
-          && shouldPersistBeforeSlimVolumeResponse(req.body)
+        const alreadyPersisted = Boolean(
+          data && (data as unknown as Record<symbol, unknown>)[Symbol.for("ai-novel.volumeGenerateAlreadyPersisted")],
+        );
+        const persistedData = persistForSlim && !alreadyPersisted
           ? await novelService.updateVolumes(id, {
             ...data,
-            syncToChapterExecution: shouldSyncSlimVolumeResponseToChapterExecution(req.body),
+            syncToChapterExecution: syncForSlim,
           })
           : data;
-        const responseData = shouldUseSlimVolumeGenerationResponse(req.body)
+        const responseData = useSlim
           ? buildSlimVolumeGenerationResponse(persistedData)
-          : data;
+          : persistedData;
         const response = {
           success: true,
           data: responseData,

@@ -4,6 +4,12 @@ import type {
   StateChangeProposal,
 } from "@ai-novel/shared/types/canonicalState";
 import { prisma } from "../../../db/prisma";
+import type { WriteGuardItemOutcome, WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
+import {
+  filterQuotesPresentInProse,
+  upsertChapterInfluenceResolutionPayload,
+} from "../characterDialogue/influenceMetadata";
+import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
 import {characterAppearanceService} from "../characters/appearances";
 import { readChapterCharacterAdjustments } from "../characters/forwardAdjustments/chapterFields";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
@@ -116,6 +122,7 @@ export interface ChapterArtifactDeltaSyncResult {
   concreteFactCount: number;
   staleMarkedCount: number;
   requiresFullReconcile: boolean;
+  writeGuardSummary?: WriteGuardSummary;
 }
 
 export const CHAPTER_ARTIFACT_CONSUMERS = [
@@ -170,7 +177,7 @@ export class ChapterArtifactDeltaService {
         stateSnapshotId: aggregate.stateSnapshotId ?? null,
       }));
     }
-    return this.toSyncResult(extraction, aggregate);
+    return this.toSyncResult(extraction, aggregate, input.chapterId);
   }
 
   async extractChapterArtifacts(input: ChapterArtifactDeltaSyncInput): Promise<ChapterArtifactExtractionResult> {
@@ -463,7 +470,48 @@ export class ChapterArtifactDeltaService {
   toSyncResult(
     extraction: ChapterArtifactExtractionResult,
     aggregate: ChapterArtifactConsumerResult,
+    chapterId?: string,
   ): ChapterArtifactDeltaSyncResult {
+    const syncPlan = extraction.output.syncPlan;
+    const targetId = chapterId ?? extraction.contentHash;
+    const payoffWritten = (aggregate.payoffDeltaCount ?? 0) > 0;
+    const dynamicsWritten = (aggregate.characterDynamicsCount ?? 0) > 0;
+    const outcomes: WriteGuardItemOutcome[] = [
+      evaluateWriteGuard({
+        targetType: "artifact_sync",
+        targetId,
+        field: "state_snapshot",
+        label: "章节状态快照",
+        sourceVersion: extraction.contentHash,
+        currentVersion: extraction.contentHash,
+        duplicateOrNoop: !aggregate.stateSnapshotId,
+        duplicateOrNoopReason: "本章未生成新的状态快照。",
+      }),
+      evaluateWriteGuard({
+        targetType: "artifact_sync",
+        targetId,
+        field: "payoff_ledger",
+        label: "伏笔账本",
+        sourceVersion: extraction.contentHash,
+        currentVersion: extraction.contentHash,
+        duplicateOrNoop: syncPlan.payoffLedger === "skip" || !payoffWritten,
+        duplicateOrNoopReason: syncPlan.payoffLedger === "skip"
+          ? "本章无伏笔变化，已跳过账本写入。"
+          : "本章实际未写入新的伏笔变动。",
+      }),
+      evaluateWriteGuard({
+        targetType: "artifact_sync",
+        targetId,
+        field: "character_dynamics",
+        label: "角色动态",
+        sourceVersion: extraction.contentHash,
+        currentVersion: extraction.contentHash,
+        duplicateOrNoop: syncPlan.characterDynamics === "skip" || !dynamicsWritten,
+        duplicateOrNoopReason: syncPlan.characterDynamics === "skip"
+          ? "本章无角色关系变化，已跳过更新。"
+          : "本章实际未写入新的角色动态。",
+      }),
+    ];
     return {
       contentHash: extraction.contentHash,
       output: extraction.output,
@@ -480,6 +528,7 @@ export class ChapterArtifactDeltaService {
       staleMarkedCount: aggregate.staleMarkedCount ?? 0,
       requiresFullReconcile: extraction.output.requiresFullReconcile
         || extraction.output.syncPlan.payoffLedger === "full_reconcile",
+      writeGuardSummary: summarizeWriteGuardOutcomes("artifact_backfill", outcomes),
     };
   }
 
@@ -488,8 +537,23 @@ export class ChapterArtifactDeltaService {
       where: { id: chapterId, novelId },
       select: { id: true, order: true, title: true, content: true },
     });
-    if (!chapter || buildContentHash(chapter.content ?? "") !== expectedHash) {
-      throw new ChapterArtifactContentVersionError("章节正文版本已变化，已拒绝应用过期资产结果。");
+    const currentHash = chapter ? buildContentHash(chapter.content ?? "") : null;
+    const guardOutcome = evaluateWriteGuard({
+      targetType: "artifact_sync",
+      targetId: chapterId,
+      field: "contentHash",
+      label: chapter ? `第 ${chapter.order} 章后台账本补全` : "章节后台账本补全",
+      sourceVersion: expectedHash,
+      currentVersion: currentHash,
+      targetMissing: !chapter,
+      conflictMode: "conflict",
+      canRegenerate: true,
+    });
+    if (!chapter || guardOutcome.decision !== "apply") {
+      const error = new ChapterArtifactContentVersionError("章节正文版本已变化，已拒绝应用过期资产结果。");
+      (error as ChapterArtifactContentVersionError & { writeGuardSummary?: WriteGuardSummary }).writeGuardSummary =
+        summarizeWriteGuardOutcomes("artifact_backfill", [guardOutcome]);
+      throw error;
     }
     return chapter;
   }
@@ -601,12 +665,25 @@ export class ChapterArtifactDeltaService {
     resolutions: ChapterArtifactDialogueInfluenceResolution[];
   }): Promise<number> {
     const activeInfluenceIds = new Set(input.activeInfluences.map((influence) => influence.id));
-    const appliedResolutions = input.resolutions.filter((resolution) => (
-      resolution.status === "applied"
-      && resolution.evidence.length > 0
+    const appliedResolutions = input.resolutions
+      .filter((resolution) => (
+        resolution.status === "applied"
+        && resolution.evidence.length > 0
+        && activeInfluenceIds.has(resolution.influenceId)
+      ))
+      .map((resolution) => ({
+        ...resolution,
+        verifiedEvidence: input.expectedChapterContent !== undefined
+          ? filterQuotesPresentInProse(resolution.evidence, input.expectedChapterContent, 3)
+          : uniqueTextItems(resolution.evidence, 3),
+      }))
+      .filter((resolution) => resolution.verifiedEvidence.length > 0);
+    const deferredResolutions = input.resolutions.filter((resolution) => (
+      resolution.status === "defer"
+      && Boolean(resolution.unappliedReason?.trim())
       && activeInfluenceIds.has(resolution.influenceId)
     ));
-    if (appliedResolutions.length === 0) {
+    if (appliedResolutions.length === 0 && deferredResolutions.length === 0) {
       return 0;
     }
 
@@ -619,23 +696,74 @@ export class ChapterArtifactDeltaService {
           expectedChapterContent: string;
         });
       }
-      return Promise.all(appliedResolutions.map((resolution) => (
+      const contentHash = input.expectedChapterContent !== undefined
+        ? buildContentHash(input.expectedChapterContent)
+        : null;
+      const targetIds = Array.from(new Set([
+        ...appliedResolutions.map((r) => r.influenceId),
+        ...deferredResolutions.map((r) => r.influenceId),
+      ]));
+      const existingRows = typeof tx.characterDialogueInfluence?.findMany === "function"
+        ? await tx.characterDialogueInfluence.findMany({
+          where: { id: { in: targetIds }, novelId: input.novelId },
+          select: { id: true, resolutionEvidenceJson: true },
+        })
+        : [];
+      const existingById = new Map(existingRows.map((row) => [row.id, row.resolutionEvidenceJson]));
+      const appliedCounts = await Promise.all(appliedResolutions.map((resolution) => (
         tx.characterDialogueInfluence.updateMany({
-        where: {
-          id: resolution.influenceId,
-          novelId: input.novelId,
-          status: "active",
-          targetStartChapterOrder: { lte: input.chapterOrder },
-          targetEndChapterOrder: { gte: input.chapterOrder },
-        },
-        data: {
-          status: "applied",
-          appliedAt: resolvedAt,
-          resolvedChapterId: input.chapterId,
-          resolutionEvidenceJson: JSON.stringify(uniqueTextItems(resolution.evidence, 3)),
-        },
+          where: {
+            id: resolution.influenceId,
+            novelId: input.novelId,
+            status: "active",
+            targetStartChapterOrder: { lte: input.chapterOrder },
+            targetEndChapterOrder: { gte: input.chapterOrder },
+          },
+          data: {
+            status: "applied",
+            appliedAt: resolvedAt,
+            resolvedChapterId: input.chapterId,
+            resolutionEvidenceJson: upsertChapterInfluenceResolutionPayload(
+              existingById.get(resolution.influenceId),
+              {
+                chapterId: input.chapterId,
+                chapterOrder: input.chapterOrder,
+                contentHash,
+                status: "applied",
+                quotes: resolution.verifiedEvidence,
+                recordedAt: resolvedAt.toISOString(),
+              },
+            ),
+          },
         })
       )));
+      // Recording unappliedReason for deferred influences keeps status=active and never blocks production.
+      await Promise.all(deferredResolutions.map((resolution) => (
+        tx.characterDialogueInfluence.updateMany({
+          where: {
+            id: resolution.influenceId,
+            novelId: input.novelId,
+            status: "active",
+            targetStartChapterOrder: { lte: input.chapterOrder },
+            targetEndChapterOrder: { gte: input.chapterOrder },
+          },
+          data: {
+            resolutionEvidenceJson: upsertChapterInfluenceResolutionPayload(
+              existingById.get(resolution.influenceId),
+              {
+                chapterId: input.chapterId,
+                chapterOrder: input.chapterOrder,
+                contentHash,
+                status: "defer",
+                quotes: [],
+                unappliedReason: resolution.unappliedReason?.trim() || null,
+                recordedAt: resolvedAt.toISOString(),
+              },
+            ),
+          },
+        })
+      )));
+      return appliedCounts;
     });
     return results.reduce((count, result) => count + result.count, 0);
   }

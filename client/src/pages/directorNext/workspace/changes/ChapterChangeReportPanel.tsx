@@ -4,7 +4,7 @@ import { ChevronDown, ChevronUp, LocateFixed, MessageCircle, Sparkles } from "lu
 import type { ChapterChangeReport, ChapterChangeSyncStatus } from "@ai-novel/shared/types/director/chapterChangeReport";
 import { getChapterChangeReport } from "@/api/directorNext";
 import { Button } from "@/components/ui/button";
-import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { formatNumber, getLocale, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 
 function syncStatusLabel(status: ChapterChangeSyncStatus): string {
   if (status === "complete") return uiI18n.t("dialogueAndChanges.syncStatusComplete", { ns: "directorNext" });
@@ -226,6 +226,22 @@ export function ChapterChangeReportPanel({
                         </span>
                       </div>
                       <p className="leading-5 text-muted-foreground">{item.summary}</p>
+                      {item.sourceAuthorQuote ? (
+                        <p className="text-[11px] leading-5 text-muted-foreground">
+                          <span className="font-medium text-foreground/80">
+                            {getLocale().startsWith("en") ? "Dialogue source: " : "来源对话："}
+                          </span>
+                          “{item.sourceAuthorQuote}”
+                        </p>
+                      ) : null}
+                      {!item.appliedInThisChapter && item.unappliedReason ? (
+                        <p className="text-[11px] leading-5 text-amber-700 dark:text-amber-300">
+                          <span className="font-medium">
+                            {getLocale().startsWith("en") ? "Not reflected yet: " : "本章尚未体现原因："}
+                          </span>
+                          {item.unappliedReason}
+                        </p>
+                      ) : null}
                       {item.evidenceQuotes.length > 0 ? (
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                           <span className="italic text-muted-foreground">“{item.evidenceQuotes[0]}”</span>

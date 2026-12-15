@@ -83,6 +83,10 @@ export class NovelContextService {
     return this.core.listNovelSnapshots(...args);
   }
 
+  previewRestoreFromSnapshot(...args: Parameters<NovelCoreService["previewRestoreFromSnapshot"]>) {
+    return this.core.previewRestoreFromSnapshot(...args);
+  }
+
   restoreFromSnapshot(...args: Parameters<NovelCoreService["restoreFromSnapshot"]>) {
     return this.core.restoreFromSnapshot(...args);
   }

@@ -12,6 +12,12 @@ import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { readActiveManuscriptChapters } from "../../../modules/novel/manuscript/application/ManuscriptIsolation";
 import { MANUAL_CHAPTER_SYNC_TYPE } from "../../../services/novel/chapterEditor/synchronization";
+import {
+  decodeInfluenceEvidencePayload,
+  decodeInfluenceResolutionPayload,
+  filterQuotesPresentInProse,
+  findChapterResolutionInPayload,
+} from "../../../services/novel/characterDialogue/influenceMetadata";
 import { buildChapterArtifactContentHash } from "../../../services/novel/runtime/artifactSync/contracts";
 
 function compact(value: string | null | undefined): string {
@@ -120,6 +126,8 @@ export interface ChapterChangeReportSourceInput {
     status: ChapterChangeDialogueInfluence["status"];
     targetStartChapterOrder: number;
     targetEndChapterOrder: number;
+    activatedAt?: Date | null;
+    evidenceJson?: string | null;
     resolvedChapterId: string | null;
     resolutionEvidenceJson: string | null;
   }>;
@@ -191,10 +199,39 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
   const staleEvidence = manualEditedAfterSync || hasStaleVersionMismatch;
 
   const dialogueInfluences: ChapterChangeDialogueInfluence[] = input.dialogueInfluences.map((item) => {
-    const evidenceQuotes = staleEvidence ? [] : parseEvidenceStrings(item.resolutionEvidenceJson);
-    const appliedInThisChapter = item.status === "applied"
-      && item.resolvedChapterId === input.chapter.id
-      && evidenceQuotes.length > 0;
+    const decodedEvidence = decodeInfluenceEvidencePayload(item.evidenceJson);
+    const decodedResolution = decodeInfluenceResolutionPayload(item.resolutionEvidenceJson);
+    const hasPerChapterResolutions = (decodedResolution.chapterResolutions?.length ?? 0) > 0;
+    const chapterResolution = findChapterResolutionInPayload(
+      decodedResolution,
+      input.chapter.id,
+      input.chapter.order,
+    );
+    const resolutionHashMismatch = Boolean(
+      chapterResolution?.contentHash
+      && chapterResolution.contentHash !== contentHash,
+    );
+    const rawChapterQuotes = chapterResolution
+      ? (resolutionHashMismatch ? [] : chapterResolution.quotes)
+      : (item.resolvedChapterId === input.chapter.id ? decodedResolution.quotes : []);
+    // Always verify every quote individually against the current chapter prose so fabricated or
+    // partially mismatched quotes are never surfaced as applied evidence.
+    const chapterQuotes = filterQuotesPresentInProse(rawChapterQuotes, input.chapter.content, 3);
+    const evidenceQuotes = staleEvidence ? [] : chapterQuotes;
+    const appliedInThisChapter = chapterResolution
+      ? (chapterResolution.status === "applied" && !resolutionHashMismatch && evidenceQuotes.length > 0)
+      : (!hasPerChapterResolutions && item.status === "applied" && item.resolvedChapterId === input.chapter.id && evidenceQuotes.length > 0);
+    const unappliedReason = !appliedInThisChapter && !staleEvidence
+      ? (chapterResolution
+        ? (chapterResolution.status === "defer" && !resolutionHashMismatch ? (chapterResolution.unappliedReason ?? null) : null)
+        : (!hasPerChapterResolutions
+          && (decodedResolution.deferredChapterOrder == null || decodedResolution.deferredChapterOrder === input.chapter.order)
+          ? (decodedResolution.unappliedReason ?? null)
+          : null))
+      : null;
+    const deferredChapterOrder = chapterResolution?.status === "defer" && !resolutionHashMismatch
+      ? chapterResolution.chapterOrder
+      : (!appliedInThisChapter && !hasPerChapterResolutions ? decodedResolution.deferredChapterOrder : null);
     return {
       id: item.id,
       characterId: item.characterId,
@@ -208,6 +245,14 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
       targetEndChapterOrder: item.targetEndChapterOrder,
       appliedInThisChapter,
       evidenceQuotes,
+      ...(decodedEvidence.meta.impactTier ? { impactTier: decodedEvidence.meta.impactTier } : {}),
+      ...(decodedEvidence.meta.sourceAuthorTurnId ? { sourceAuthorTurnId: decodedEvidence.meta.sourceAuthorTurnId } : {}),
+      ...(decodedEvidence.meta.sourceCharacterTurnId ? { sourceCharacterTurnId: decodedEvidence.meta.sourceCharacterTurnId } : {}),
+      ...(decodedEvidence.meta.sourceAuthorQuote ? { sourceAuthorQuote: decodedEvidence.meta.sourceAuthorQuote } : {}),
+      ...(decodedEvidence.meta.sourceCharacterQuote ? { sourceCharacterQuote: decodedEvidence.meta.sourceCharacterQuote } : {}),
+      ...(item.activatedAt ? { activatedAt: item.activatedAt.toISOString() } : {}),
+      ...(unappliedReason ? { unappliedReason } : {}),
+      ...(deferredChapterOrder ? { deferredChapterOrder } : {}),
     };
   });
 
@@ -440,7 +485,7 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
         OR: [
           { resolvedChapterId: chapterId },
           {
-            status: { in: ["active", "expired"] },
+            status: { in: ["active", "applied", "expired", "superseded"] },
             targetStartChapterOrder: { lte: chapter.order },
             targetEndChapterOrder: { gte: chapter.order },
           },
@@ -496,6 +541,8 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
       status: row.status as ChapterChangeDialogueInfluence["status"],
       targetStartChapterOrder: row.targetStartChapterOrder,
       targetEndChapterOrder: row.targetEndChapterOrder,
+      activatedAt: row.activatedAt,
+      evidenceJson: row.evidenceJson,
       resolvedChapterId: row.resolvedChapterId,
       resolutionEvidenceJson: row.resolutionEvidenceJson,
     })),

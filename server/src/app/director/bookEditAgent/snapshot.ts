@@ -32,6 +32,7 @@ import {
 } from "./executors/ledgerExecutors";
 import { fingerprintOutlineChapterReplacement, fingerprintOutlineRange, formatOutlineRangeBeforeSummary } from "./executors/outlineRangeExecutor";
 import { readBookSteeringDirectives } from "./steeringDirectives";
+import { enrichResolvedBookEditPlan, type RawOperationImpactMeta } from "./planImpactResolver";
 
 export interface BookEditSnapshot {
   novelId: string;
@@ -39,6 +40,7 @@ export interface BookEditSnapshot {
   description: string;
   writingLanguage: WritingLanguage;
   estimatedChapterCount: number | null;
+  activeVolumeVersionId?: string | null;
   bookContract: Record<BookEditContractField, string> | null;
   world: {
     id: string;
@@ -269,7 +271,7 @@ export async function loadBookEditSnapshot(
     db.volumePlanVersion.findFirst({
       where: { novelId, status: "active" },
       orderBy: { version: "desc" },
-      select: { contentJson: true },
+      select: { id: true, contentJson: true },
     }),
     readBookSteeringDirectives(novelId, db),
     db.characterRelation.findMany({
@@ -503,6 +505,7 @@ export async function loadBookEditSnapshot(
     description: novel.description ?? "",
     writingLanguage: normalizeWritingLanguage(novel.writingLanguage),
     estimatedChapterCount: novel.estimatedChapterCount ?? null,
+    activeVolumeVersionId: version?.id ?? null,
     bookContract,
     world,
     directives,
@@ -729,6 +732,7 @@ export function resolveRawOutputToBookEditPlan(
   const maxWrittenOrder = snapshot.writtenChapters.reduce((max, ch) => Math.max(max, ch.order), 0);
 
   const operations: BookEditOperation[] = [];
+  const rawMetaByOpId = new Map<string, RawOperationImpactMeta>();
   const impactMap = new Map<string, BookEditWrittenChapterImpact>();
 
   for (const rawImpact of raw.writtenChapterImpacts) {
@@ -747,6 +751,7 @@ export function resolveRawOutputToBookEditPlan(
   for (const op of raw.operations) {
     seq += 1;
     const id = `op_${seq}`;
+    rawMetaByOpId.set(id, op);
     if (op.targetType === "book_contract") {
       if (!snapshot.bookContract) continue;
       const before = snapshot.bookContract[op.field] ?? "";
@@ -1269,26 +1274,26 @@ export function resolveRawOutputToBookEditPlan(
     return null;
   }
 
-  return {
+  const basePlan: BookEditPlan = {
     planId,
-    summary: raw.planSummary.trim() || (
-      operations.length > 0
-        ? (snapshot.writingLanguage === "en"
-          ? `Proposed ${operations.length} book edit(s)`
-          : `共整理 ${operations.length} 项修改建议`)
-        : suggestedActions.length > 0
-          ? (snapshot.writingLanguage === "en"
-            ? "Suggested workflow actions"
-            : "建议的快捷推进动作")
-          : (snapshot.writingLanguage === "en"
-            ? "Verified book evidence"
-            : "已查阅本书相关资料")
-    ),
+    summary: raw.planSummary.trim() || (operations.length > 0
+      ? (snapshot.writingLanguage === "en" ? `Proposed ${operations.length} book edit(s)` : `共整理 ${operations.length} 项修改建议`)
+      : suggestedActions.length > 0
+        ? (snapshot.writingLanguage === "en" ? "Suggested workflow actions" : "建议的快捷推进动作")
+        : (snapshot.writingLanguage === "en" ? "Verified book evidence" : "已查阅本书相关资料")),
     operations,
     writtenChapterImpacts,
     appliedOperationIds: [],
     status: "proposed",
+    ...(snapshot.activeVolumeVersionId ? { sourceVolumeVersionId: snapshot.activeVolumeVersionId } : {}),
     ...(inspectedSources.length > 0 ? { inspectedSources } : {}),
     ...(suggestedActions.length > 0 ? { suggestedActions } : {}),
   };
+  return enrichResolvedBookEditPlan({
+    plan: basePlan,
+    rawMetaByOpId,
+    rawPreservedSummary: raw.preservedSummary,
+    crossStageContext: snapshot.crossStageContext,
+    isEn: snapshot.writingLanguage === "en",
+  });
 }

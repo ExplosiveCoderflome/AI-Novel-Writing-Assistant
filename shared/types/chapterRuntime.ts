@@ -147,6 +147,7 @@ export const runtimeCharacterMindStateSchema = z.object({
   beliefs: z.array(z.string()).default([]),
   misbeliefs: z.array(z.string()).default([]),
   evidence: z.array(z.string()).default([]),
+  verifiedVoiceQuotes: z.array(z.string()).optional(),
   confidence: z.number().nullable().optional(),
   sourceChapterId: z.string().nullable().optional(),
 });
@@ -432,6 +433,7 @@ export const chapterCharacterBehaviorGuideSchema = z.object({
   shouldPreferAppearance: z.boolean(),
   mindGuidance: z.string().nullable().optional(),
   authorInfluenceGuidance: z.string().nullable().optional(),
+  verifiedVoiceQuotes: z.array(z.string()).optional(),
 });
 
 export const chapterRelationStageGuideSchema = z.object({

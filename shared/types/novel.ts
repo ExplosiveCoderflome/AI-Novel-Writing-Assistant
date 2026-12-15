@@ -8,6 +8,8 @@ import type { WritingPlatform } from "./writingPlatform.js";
 import type { DirectorRiskHistoryItem } from "./directorRisk.js";
 import type { ChapterQualityDebtDetails } from "./chapterQualityLoop.js";
 import type { ReasoningEffort } from "./llm.js";
+import type { NovelSnapshotMeta } from "./novelSnapshot.js";
+import type { WriteGuardSummary } from "./writeGuard.js";
 export type {
   BaseCharacter,
   Character,
@@ -475,6 +477,12 @@ export interface ChapterEditorAiRevisionRequest {
   temperature?: number;
 }
 
+export interface ChapterEditorSourceVersion {
+  contentHash: string;
+  updatedAt: string | null;
+  manualLocked: boolean;
+}
+
 export interface ChapterEditorAiRevisionResponse {
   sessionId: string;
   scope: ChapterEditorRevisionScope;
@@ -483,6 +491,7 @@ export interface ChapterEditorAiRevisionResponse {
   macroAlignmentNote?: string | null;
   candidates: ChapterEditorCandidate[];
   activeCandidateId: string | null;
+  sourceVersion?: ChapterEditorSourceVersion;
 }
 
 export interface ChapterEditorRewritePreviewRequest {
@@ -504,6 +513,7 @@ export interface ChapterEditorRewritePreviewResponse {
   targetRange: ChapterEditorTargetRange;
   candidates: ChapterEditorCandidate[];
   activeCandidateId: string | null;
+  sourceVersion?: ChapterEditorSourceVersion;
 }
 
 export interface ChapterEditorCursorContinuationRequest {
@@ -524,6 +534,7 @@ export interface ChapterEditorCursorContinuationResponse {
   macroAlignmentNote?: string | null;
   candidates: ChapterEditorCandidate[];
   activeCandidateId: string | null;
+  sourceVersion?: ChapterEditorSourceVersion;
 }
 
 export interface NovelGenre {
@@ -798,6 +809,7 @@ export interface NovelSnapshot {
   snapshotData: string;
   triggerType: "manual" | "auto_milestone" | "before_pipeline";
   createdAt: string;
+  meta?: NovelSnapshotMeta;
 }
 
 export type NovelSnapshotListItem = Omit<NovelSnapshot, "snapshotData">;
@@ -1069,6 +1081,7 @@ export interface VolumePlanDocument {
   source: "volume" | "legacy" | "empty";
   activeVersionId: string | null;
   warnings?: string[];
+  writeGuardSummary?: WriteGuardSummary;
 }
 
 export interface VolumePlanDiffVolume {
@@ -1126,14 +1139,26 @@ export interface VolumeImpactResult {
   recommendedActions: string[];
 }
 
+export interface VolumeSyncDestructiveTargetConfirmation {
+  chapterId: string;
+  action: "delete" | "clear_content";
+  expectedOrder: number;
+  expectedUpdatedAt?: string | null;
+  expectedContentHash: string;
+  expectedHasContent: boolean;
+}
+
 export interface VolumeSyncPreviewItem {
   action: "create" | "update" | "keep" | "delete" | "delete_candidate" | "move";
+  chapterId?: string;
   volumeTitle: string;
   chapterOrder: number;
   nextTitle: string;
   previousTitle?: string | null;
   hasContent: boolean;
   changedFields: string[];
+  expectedUpdatedAt?: string | null;
+  expectedContentHash?: string;
 }
 
 export interface VolumeSyncPreview {
@@ -1147,6 +1172,7 @@ export interface VolumeSyncPreview {
   clearContentCount: number;
   affectedVolumeCount: number;
   items: VolumeSyncPreviewItem[];
+  destructiveTargets?: VolumeSyncDestructiveTargetConfirmation[];
   warnings?: string[];
 }
 
@@ -1238,3 +1264,25 @@ export type {
   StoryWorldSliceRule,
   StoryWorldSliceView,
 } from "./storyWorldSlice.js";
+export type {
+  WriteGuardCheckInput,
+  WriteGuardDecision,
+  WriteGuardItemOutcome,
+  WriteGuardReasonCode,
+  WriteGuardSource,
+  WriteGuardSummary,
+  WriteGuardTargetType,
+} from "./writeGuard.js";
+export type {
+  NovelSnapshotChapterImpact,
+  NovelSnapshotManualLockedItem,
+  NovelSnapshotMeta,
+  NovelSnapshotOutlineBindingImpact,
+  NovelSnapshotRestoreOptions,
+  NovelSnapshotRestorePreview,
+  NovelSnapshotRestoreResult,
+  NovelSnapshotSource,
+  NovelSnapshotVoiceSampleImpact,
+  NovelSnapshotVolumePlanImpact,
+  NovelSnapshotWorldSliceImpact,
+} from "./novelSnapshot.js";

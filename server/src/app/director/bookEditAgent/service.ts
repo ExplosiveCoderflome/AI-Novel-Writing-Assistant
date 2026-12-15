@@ -275,6 +275,7 @@ export class BookEditAgentService {
       scopeKey,
       operationIds: input.operationIds,
       mode: input.mode,
+      allowMissingDependencies: input.allowMissingDependencies,
     });
   }
 

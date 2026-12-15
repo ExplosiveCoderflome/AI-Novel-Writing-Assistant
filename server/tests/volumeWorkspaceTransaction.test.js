@@ -128,6 +128,7 @@ test("persistActiveVolumeWorkspace updates existing planning rows instead of rec
       },
     },
     novel: {
+      updateMany: async (args) => calls.push(["novel.updateMany", args]),
       update: async (args) => {
         calls.push(["novel.update", args]);
       },
@@ -246,6 +247,7 @@ function createVolumeWorkspaceTx(existingChapter, calls) {
       deleteMany: async (args) => calls.push(["volumeChapterPlan.deleteMany", args]),
     },
     novel: {
+      updateMany: async (args) => calls.push(["novel.updateMany", args]),
       update: async (args) => calls.push(["novel.update", args]),
     },
     storyPlan: {

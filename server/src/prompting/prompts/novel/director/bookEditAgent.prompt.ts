@@ -6,9 +6,11 @@ import {
   BOOK_EDIT_CONTRACT_FIELDS,
   BOOK_EDIT_PAYOFF_SCOPES,
   BOOK_EDIT_PAYOFF_STATUSES,
+  BOOK_EDIT_RECOMMENDED_ACTIONS,
   BOOK_EDIT_RESOURCE_FUNCTIONS,
   BOOK_EDIT_RESOURCE_STATUSES,
   BOOK_EDIT_RESOURCE_TYPES,
+  BOOK_EDIT_SCOPE_CLASSES,
   BOOK_EDIT_VOLUME_FIELDS,
   BOOK_EDIT_WORLD_FIELDS,
   BOOK_STEERING_SCOPES,
@@ -20,6 +22,16 @@ const optStr = (maxLen: number) => z.string().trim().max(maxLen).nullable().opti
 const optId = z.string().trim().min(1).max(160).nullable().optional();
 const posInt = z.number().int().positive();
 const optPosInt = z.number().int().positive().nullable().optional();
+
+const proposedImpactMetaFields = {
+  clientOpKey: optStr(80),
+  scopeClass: z.enum(BOOK_EDIT_SCOPE_CLASSES).nullable().optional(),
+  impactBasis: optStr(400),
+  dependsOn: z.array(z.string().trim().min(1).max(120)).max(10).nullable().optional(),
+  recommendedAction: z.enum(BOOK_EDIT_RECOMMENDED_ACTIONS).nullable().optional(),
+  preservedItems: z.array(z.string().trim().min(1).max(200)).max(6).nullable().optional(),
+  stageRefs: z.array(z.string().trim().min(1).max(120)).max(6).nullable().optional(),
+};
 
 const replanChapterDraftInputSchema = z.object({
   title: z.string().trim().min(1).max(160),
@@ -35,6 +47,7 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     field: z.enum(BOOK_EDIT_CONTRACT_FIELDS),
     after: z.string().trim().max(12000),
     reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
   }),
   z.object({
     targetType: z.literal("character"),
@@ -42,6 +55,7 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     field: z.enum(BOOK_EDIT_CHARACTER_FIELDS),
     after: z.string().trim().max(12000),
     reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
   }),
   z.object({
     targetType: z.literal("volume"),
@@ -49,6 +63,7 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     field: z.enum(BOOK_EDIT_VOLUME_FIELDS),
     after: z.string().trim().max(12000),
     reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
   }),
   z.object({
     targetType: z.literal("chapter_plan"),
@@ -56,6 +71,7 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     field: z.enum(BOOK_EDIT_CHAPTER_PLAN_FIELDS),
     after: z.string().trim().max(12000),
     reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
   }),
   z.object({
     targetType: z.literal("world"),
@@ -63,6 +79,7 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     field: z.enum(BOOK_EDIT_WORLD_FIELDS),
     after: z.string().trim().max(12000),
     reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
   }),
   z.object({
     targetType: z.literal("world_force"),
@@ -78,6 +95,7 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     leader: optId,
     narrativeRole: optStr(1000),
     reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
   }),
   z.object({
     targetType: z.literal("character_create"),
@@ -91,6 +109,7 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     secret: optStr(600),
     voiceTexture: optStr(400),
     reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
   }),
   z.object({
     targetType: z.literal("character_relation"),
@@ -105,6 +124,7 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     dynamicLabel: optStr(120),
     nextTurnPoint: optStr(600),
     reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
   }),
   z.object({
     targetType: z.literal("payoff_ledger"),
@@ -118,6 +138,7 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     targetEndChapterOrder: optPosInt,
     statusReason: optStr(600),
     reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
   }),
   z.object({
     targetType: z.literal("resource_ledger"),
@@ -132,6 +153,7 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     readerKnows: z.boolean().nullable().optional(),
     holderKnows: z.boolean().nullable().optional(),
     reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
   }),
   z.object({
     targetType: z.literal("chapter_plan_structure"),
@@ -145,6 +167,7 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     taskSheet: optStr(2000),
     mustAvoid: optStr(1000),
     reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
   }),
   z.object({
     targetType: z.literal("outline_range_replan"),
@@ -155,6 +178,7 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     toChapter: optPosInt,
     chapters: z.array(replanChapterDraftInputSchema).min(1).max(12),
     reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
   }),
   z.object({
     targetType: z.literal("steering_directive"),
@@ -164,6 +188,7 @@ const proposedOperationSchema = z.discriminatedUnion("targetType", [
     title: z.string().trim().min(1).max(120),
     content: z.string().trim().min(1).max(1200),
     reason: z.string().trim().min(1).max(600),
+    ...proposedImpactMetaFields,
   }),
 ]);
 
@@ -193,6 +218,11 @@ const proposedSuggestedActionSchema = z.discriminatedUnion("kind", [
 export const bookEditAgentOutputSchema = z.object({
   replyText: z.string().trim().min(1).max(4000),
   planSummary: z.string().trim().max(600).default(""),
+  preservedSummary: z.array(z.object({
+    scope: z.string().trim().min(1).max(120),
+    items: z.array(z.string().trim().min(1).max(240)).min(1).max(8),
+    basis: optStr(300),
+  })).max(8).default([]),
   operations: z.array(proposedOperationSchema).max(20).default([]),
   writtenChapterImpacts: z.array(z.object({
     chapterId: z.string().trim().min(1).max(160),
@@ -269,6 +299,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "7. If the author is only asking a question, brainstorming, or requesting an action handled via suggestedActions, return operations: [] and answer helpfully in replyText without mentioning empty JSON arrays. Conversely, whenever replyText promises concrete edits, ledger updates, or an outline replan, you MUST emit the matching executable items in operations—never describe changes only in prose while leaving operations empty.",
         "8. Keep changes focused, concrete, and faithful to the author's intent. Always write replyText, planSummary, after values, and reasons in natural English.",
         "9. Cross-stage impact check: when the author changes world scope, operating mechanics/power rules, long-term progression, or ending direction (e.g., expanding an opening sect/town into a starting stage of a wider world), do NOT only tweak the world summary wording—check the snapshot's Book Contract (especially escalationLadder, readingPromise, absoluteRedLines), World rules/forces, active World Slice boundary, Characters, and unwritten Volumes, and include every substantively dependent update together in `operations` for author preview. Conversely, if the author asks only for a minor wording tweak, keep edits strictly scoped without unnecessary rewrites.",
+        "10. Cross-stage ownership, dependencies, and narrative boundaries: for each operation, classify `scopeClass` (`author_explicit` for explicit author changes, `ai_provisional` for AI-proposed bridging/supporting edits, `opening_local` for opening/early-arc local adjustments, `book_boundary` for whole-book rules/ending bounds), specify `recommendedAction` (`apply` for recommended, `optional` for optional adjustment, `preserve` for keep-as-is warning), explain `impactBasis`, list `preservedItems`, and reference upstream `clientOpKey` values in `dependsOn` when an edit depends on another edit. Populate `preservedSummary` with unchanged book-wide mechanics, ending direction/exit evidence, and protected stage boundaries. Respect the snapshot's Stage Scope Mode: never expand beyond a `fixed_stage` single-location premise unless the author explicitly asks to leave it; never treat an opening locale as a permanent whole-book restriction under `expanding` or `flexible` modes; keep the core hub stable under `episodic` mode; and when the author wants only early arcs changed while keeping the ending intact, preserve late-stage goals and ending criteria explicitly.",
       ].join("\n")
       : [
         "你是小说创作工作台的「AI 改书助手」，面向不懂复杂创作流程的新手与进阶作者。",
@@ -300,6 +331,7 @@ export const bookEditAgentPrompt: PromptAsset<BookEditAgentPromptInput, BookEdit
         "7. 如果作者只是提问、诊断问题、讨论思路，或所提操作通过 suggestedActions 完成（如角色改名、启动续写），则无需改动资料（operations 返回 []），在 replyText 里直接给出清晰建议即可，不要向作者解释 JSON 结构。反过来，只要你在 replyText 里承诺给出修改方案、台账更新或整段大纲重排，就必须同步把对应的具体条目输出到 operations 中，严禁只在文字里讲思路却让 operations 为空。",
         "8. 修改要克制精准，每个修改项的 after 给出修改后的完整目标文本，不要只写“同上”或省略号。",
         "9. 跨阶段联动审查：当作者调整世界舞台格局、运行机制/力量规则、主角长期路线或终局方向（例如指出某个开篇宗门/地点只是第一站）时，绝不能只改世界观总览或定位文字——请通盘检查快照中的书级创作约定（升级阶梯、阅读承诺、关系主线、红线）、世界观运行规则与势力、当前世界切片范围、角色设定冲突及未写分卷规划，把存在实质依赖的联动修改一并放入 operations 供作者勾选预览，并在 replyText 中说明哪些内容保持不变、哪些联动更新。反之，如果作者明确只要润色几句措辞，则只改措辞，禁止顺带改动剧情或路线。",
+        "10. 归属分类、依赖关系与舞台边界：为每条修改标注 `scopeClass`（`author_explicit` 作者明确要求 / `ai_provisional` AI 暂定假设 / `opening_local` 开篇局部范围 / `book_boundary` 全书长期边界）、推荐动作 `recommendedAction`（`apply` 推荐采纳 / `optional` 可选调整 / `preserve` 建议保留）、影响依据 `impactBasis`、保留项 `preservedItems`，有前置依赖时通过 `clientOpKey` 与 `dependsOn` 标明；并在顶层 `preservedSummary` 列出本次明确保留不变的全书机制、各阶段核心变化与终局依据。严格遵守快照中的舞台演进模式：`fixed_stage` 固定单舞台绝不擅自向外扩地图；`expanding` 开放递进或弹性模式绝不把开篇地点误写成全书禁令；`episodic` 单元故事保持核心主舞台稳定；作者要求「只调整前期，结局不动」时，务必保留终局方向与长期成长承诺，不擅自改写后期终局。",
       ].join("\n");
 
     const humanContent = [

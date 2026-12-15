@@ -24,7 +24,19 @@ import { NovelChapterEditorService } from "../chapterEditor/NovelChapterEditorSe
 import { ChapterEditorWorkspaceService } from "../chapterEditor/ChapterEditorWorkspaceService";
 import { novelHumanStyleFeedbackService } from "../../styleEngine/NovelHumanStyleFeedbackService";
 import type { NovelApplicationServices } from "./NovelApplicationContracts";
-import type { NovelSnapshotListItem } from "@ai-novel/shared/types/novel";
+import type {
+  NovelSnapshotListItem,
+  NovelSnapshotRestoreOptions,
+} from "@ai-novel/shared/types/novel";
+import {
+  buildEnrichedSnapshotData,
+  executeGuardedSnapshotRestore,
+  parseStoredNovelSnapshot,
+  previewRestoreFromSnapshot as previewNovelSnapshotRestore,
+  type SnapshotCreateMetaInput,
+  type StoredNovelSnapshotPayload,
+} from "../snapshot/novelSnapshotRestoreService";
+import { upsertSnapshotMetaIndexEntry } from "../snapshot/novelSnapshotMetaIndex";
 
 function toNovelSnapshotListItem(snapshot: {
   id: string;
@@ -32,13 +44,18 @@ function toNovelSnapshotListItem(snapshot: {
   label: string | null;
   triggerType: string;
   createdAt: Date;
+  snapshotData?: string;
 }): NovelSnapshotListItem {
+  const meta = snapshot.snapshotData
+    ? parseStoredNovelSnapshot(snapshot.snapshotData, snapshot.triggerType, snapshot.label).meta
+    : undefined;
   return {
     id: snapshot.id,
     novelId: snapshot.novelId,
     label: snapshot.label,
     triggerType: snapshot.triggerType as NovelSnapshotListItem["triggerType"],
     createdAt: snapshot.createdAt.toISOString(),
+    ...(meta ? { meta } : {}),
   };
 }
 
@@ -84,12 +101,14 @@ export class DefaultNovelApplicationServices {
     return this.core.createNovel(...args);
   }
 
-  async getNovelById(id: string) {
+  async getNovelById(id: string, options: { hydrateVolumes?: boolean } = {}) {
     const novel = await this.core.getNovelById(id);
     if (!novel) {
       return null;
     }
-    const volumeWorkspace = await this.volumeService.getVolumes(id).catch(() => null);
+    const volumeWorkspace = await this.volumeService
+      .getVolumes(id, options.hydrateVolumes === false ? { hydrateCanonical: false } : {})
+      .catch(() => null);
     if (!volumeWorkspace) {
       return novel;
     }
@@ -173,23 +192,42 @@ export class DefaultNovelApplicationServices {
     return this.core.checkCharacterAgainstWorld(...args);
   }
 
-  async createNovelSnapshot(novelId: string, triggerType: "manual" | "auto_milestone" | "before_pipeline", label?: string) {
+  async createNovelSnapshot(
+    novelId: string,
+    triggerType: "manual" | "auto_milestone" | "before_pipeline",
+    label?: string,
+    metaInput?: SnapshotCreateMetaInput,
+  ) {
     const snapshot = await this.core.createNovelSnapshot(novelId, triggerType, label);
-    const volumeWorkspace = await this.volumeService.getVolumes(novelId).catch(() => null);
-    if (!volumeWorkspace) {
-      return toNovelSnapshotListItem(snapshot);
-    }
-    const payload = JSON.parse(snapshot.snapshotData) as Record<string, unknown>;
-    const updatedSnapshot = await prisma.novelSnapshot.update({
-      where: { id: snapshot.id },
+    const volumeWorkspace = await this.volumeService.getVolumes(novelId, { hydrateCanonical: false }).catch(() => null);
+    const basePayload = JSON.parse(snapshot.snapshotData) as StoredNovelSnapshotPayload;
+    const enrichedSnapshotData = await buildEnrichedSnapshotData({
+      novelId,
+      basePayload,
+      triggerType,
+      label,
+      volumes: volumeWorkspace?.volumes ?? null,
+      activeVolumeVersionId: volumeWorkspace?.activeVersionId ?? null,
+      metaInput,
+    });
+    const updatedCount = await prisma.novelSnapshot.updateMany({
+      where: { id: snapshot.id, novelId },
       data: {
-        snapshotData: JSON.stringify({
-          ...payload,
-          volumes: volumeWorkspace.volumes,
-          activeVolumeVersionId: volumeWorkspace.activeVersionId,
-        }),
+        snapshotData: enrichedSnapshotData,
       },
     });
+    const updatedSnapshot = {
+      ...snapshot,
+      snapshotData: enrichedSnapshotData,
+    };
+    const parsedMeta = parseStoredNovelSnapshot(
+      updatedSnapshot.snapshotData,
+      updatedSnapshot.triggerType,
+      updatedSnapshot.label,
+    ).meta;
+    if (updatedCount.count === 1) {
+      await upsertSnapshotMetaIndexEntry(novelId, updatedSnapshot.id, parsedMeta);
+    }
     return toNovelSnapshotListItem(updatedSnapshot);
   }
 
@@ -205,48 +243,43 @@ export class DefaultNovelApplicationServices {
     return this.core.getChapterSnapshot(...args);
   }
 
-  async restoreFromSnapshot(novelId: string, snapshotId: string) {
-    const snapshot = await prisma.novelSnapshot.findFirst({
-      where: { id: snapshotId, novelId },
+  previewRestoreFromSnapshot(
+    novelId: string,
+    snapshotId: string,
+    options?: NovelSnapshotRestoreOptions,
+  ) {
+    return previewNovelSnapshotRestore(novelId, snapshotId, options);
+  }
+
+  async restoreFromSnapshot(
+    novelId: string,
+    snapshotId: string,
+    options?: NovelSnapshotRestoreOptions,
+  ) {
+    const result = await executeGuardedSnapshotRestore({
+      novelId,
+      snapshotId,
+      options,
+      createBackupSnapshot: (targetNovelId, label, meta) =>
+        this.createNovelSnapshot(targetNovelId, "manual", label, meta),
+      restoreVolumes: (targetNovelId, volumes, restoreOpts) =>
+        this.volumeService.updateVolumes(targetNovelId, {
+          volumes,
+          syncDerivedOutline: false,
+          ...(restoreOpts && "expectedActiveVersionId" in restoreOpts
+            ? { expectedActiveVersionId: restoreOpts.expectedActiveVersionId }
+            : {}),
+          ...(restoreOpts && "expectedVolumeContentDigest" in restoreOpts
+            ? { expectedVolumeContentDigest: restoreOpts.expectedVolumeContentDigest }
+            : {}),
+        }),
+      loadNovelById: async (targetNovelId) =>
+        (await this.getNovelById(targetNovelId, { hydrateVolumes: false })) as Record<string, unknown> | null,
     });
-    if (!snapshot) {
-      throw new Error("Snapshot not found.");
-    }
-    const data = JSON.parse(snapshot.snapshotData) as {
-      outline?: string | null;
-      structuredOutline?: string | null;
-      chapters?: Array<{ id: string; title?: string; order?: number; content?: string | null }>;
-      volumes?: unknown;
+    return {
+      ...result.novel,
+      ...result,
     };
-    await this.createNovelSnapshot(novelId, "manual", `before-restore-${snapshotId.slice(0, 8)}`);
-    await prisma.novel.update({
-      where: { id: novelId },
-      data: {
-        outline: data.outline ?? undefined,
-        structuredOutline: data.structuredOutline ?? undefined,
-      },
-    });
-    if (Array.isArray(data.chapters) && data.chapters.length > 0) {
-      for (const chapter of data.chapters) {
-        if (!chapter.id) {
-          continue;
-        }
-        await prisma.chapter.updateMany({
-          where: { id: chapter.id, novelId },
-          data: {
-            ...(chapter.title != null ? { title: chapter.title } : {}),
-            ...(chapter.order != null ? { order: chapter.order } : {}),
-            ...(chapter.content != null ? { content: chapter.content } : {}),
-          },
-        });
-      }
-    }
-    if (Array.isArray(data.volumes) && data.volumes.length > 0) {
-      await this.volumeService.updateVolumes(novelId, { volumes: data.volumes });
-    } else {
-      await this.volumeService.migrateLegacyVolumes(novelId);
-    }
-    return this.getNovelById(novelId);
   }
 
   createOutlineStream(...args: Parameters<NovelCoreService["createOutlineStream"]>) {

@@ -7,6 +7,9 @@ import type {
   NovelChapterSnapshot,
   NovelChapterSnapshotListItem,
   NovelSnapshotListItem,
+  NovelSnapshotRestoreOptions,
+  NovelSnapshotRestorePreview,
+  NovelSnapshotRestoreResult,
   PipelineJob,
   PipelineRepairMode,
   PipelineRunMode,
@@ -67,8 +70,34 @@ export async function createNovelSnapshot(
   return data;
 }
 
-export async function restoreNovelSnapshot(id: string, snapshotId: string) {
-  const { data } = await apiClient.post<ApiResponse<Novel>>(`/novels/${id}/snapshots/restore`, { snapshotId });
+export async function previewNovelSnapshotRestore(
+  id: string,
+  snapshotId: string,
+  options?: Pick<NovelSnapshotRestoreOptions, "preserveManualLocked" | "restoreVolumePlan">,
+) {
+  const params: Record<string, string> = {};
+  if (options?.preserveManualLocked !== undefined) {
+    params.preserveManualLocked = String(options.preserveManualLocked);
+  }
+  if (options?.restoreVolumePlan !== undefined) {
+    params.restoreVolumePlan = String(options.restoreVolumePlan);
+  }
+  const { data } = await apiClient.get<ApiResponse<NovelSnapshotRestorePreview>>(
+    `/novels/${id}/snapshots/${snapshotId}/restore-preview`,
+    { params },
+  );
+  return data;
+}
+
+export async function restoreNovelSnapshot(
+  id: string,
+  snapshotId: string,
+  options?: NovelSnapshotRestoreOptions,
+) {
+  const { data } = await apiClient.post<ApiResponse<Novel & Partial<NovelSnapshotRestoreResult>>>(
+    `/novels/${id}/snapshots/restore`,
+    { snapshotId, ...options },
+  );
   return data;
 }
 

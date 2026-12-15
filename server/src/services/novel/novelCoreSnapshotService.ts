@@ -1,6 +1,21 @@
 import { prisma } from "../../db/prisma";
 import { normalizeNovelOutput } from "./novelCoreShared";
-import type { NovelChapterSnapshot, NovelChapterSnapshotListItem } from "@ai-novel/shared/types/novel";
+import {
+  buildFallbackSnapshotMeta,
+  deleteSnapshotMetaIndexEntriesInTx,
+  pruneSnapshotMetaIndexEntries,
+  readSnapshotMetaIndex,
+  upsertSnapshotMetaIndexEntry,
+} from "./snapshot/novelSnapshotMetaIndex";
+import {
+  executeGuardedSnapshotRestore,
+  previewRestoreFromSnapshot as previewNovelSnapshotRestore,
+} from "./snapshot/novelSnapshotRestoreService";
+import type {
+  NovelChapterSnapshot,
+  NovelChapterSnapshotListItem,
+  NovelSnapshotRestoreOptions,
+} from "@ai-novel/shared/types/novel";
 
 const DEFAULT_NOVEL_SNAPSHOT_RETENTION_COUNT = 10;
 const AUTOMATIC_SNAPSHOT_TRIGGERS = ["auto_milestone", "before_pipeline"] as const;
@@ -91,12 +106,25 @@ export class NovelCoreSnapshotService {
       return;
     }
 
-    await prisma.novelSnapshot.deleteMany({
-      where: {
-        novelId,
-        id: { in: prunableIds },
-      },
-    });
+    if (typeof prisma.$transaction === "function") {
+      await prisma.$transaction(async (tx) => {
+        await tx.novelSnapshot.deleteMany({
+          where: {
+            novelId,
+            id: { in: prunableIds },
+          },
+        });
+        await deleteSnapshotMetaIndexEntriesInTx(tx, novelId, prunableIds);
+      });
+    } else {
+      await prisma.novelSnapshot.deleteMany({
+        where: {
+          novelId,
+          id: { in: prunableIds },
+        },
+      });
+      await pruneSnapshotMetaIndexEntries(novelId, prunableIds);
+    }
   }
 
   async createNovelSnapshot(
@@ -128,6 +156,10 @@ export class NovelCoreSnapshotService {
     const snapshot = await prisma.novelSnapshot.create({
       data: { novelId, label: label ?? null, snapshotData, triggerType },
     });
+    await upsertSnapshotMetaIndexEntry(novelId, snapshot.id, {
+      ...buildFallbackSnapshotMeta(triggerType, label),
+      scopeSummary: `${novel.chapters.length} 章正文`,
+    });
 
     if (isAutomaticSnapshotTrigger(triggerType)) {
       try {
@@ -145,7 +177,9 @@ export class NovelCoreSnapshotService {
   }
 
   async listNovelSnapshots(novelId: string) {
-    return prisma.novelSnapshot.findMany({
+    // Select metadata columns only; never load or JSON.parse full-book snapshotData
+    // (which can be tens of MB per snapshot on 2000-chapter novels) when listing version history.
+    const rows = await prisma.novelSnapshot.findMany({
       where: { novelId },
       select: {
         id: true,
@@ -157,6 +191,18 @@ export class NovelCoreSnapshotService {
       orderBy: { createdAt: "desc" },
       take: 50,
     });
+    if (rows.length === 0) {
+      return [];
+    }
+    const metaIndex = await readSnapshotMetaIndex(novelId, rows.map((row) => row.id));
+    return rows.map((row) => ({
+      id: row.id,
+      novelId: row.novelId,
+      label: row.label,
+      triggerType: row.triggerType,
+      createdAt: row.createdAt,
+      meta: metaIndex[row.id] ?? buildFallbackSnapshotMeta(row.triggerType, row.label),
+    }));
   }
 
   async listChapterSnapshots(novelId: string, chapterId: string): Promise<NovelChapterSnapshotListItem[]> {
@@ -214,45 +260,33 @@ export class NovelCoreSnapshotService {
     };
   }
 
-  async restoreFromSnapshot(novelId: string, snapshotId: string) {
-    const snapshot = await prisma.novelSnapshot.findFirst({
-      where: { id: snapshotId, novelId },
-    });
-    if (!snapshot) {
-      throw new Error("Snapshot not found.");
-    }
+  async previewRestoreFromSnapshot(
+    novelId: string,
+    snapshotId: string,
+    options?: NovelSnapshotRestoreOptions,
+  ) {
+    return previewNovelSnapshotRestore(novelId, snapshotId, options);
+  }
 
-    const data = JSON.parse(snapshot.snapshotData) as {
-      outline?: string | null;
-      structuredOutline?: string | null;
-      chapters?: Array<{ id: string; title?: string; order?: number; content?: string | null }>;
-    };
-
-    await this.createNovelSnapshot(novelId, "manual", `before-restore-${snapshotId.slice(0, 8)}`);
-    await prisma.novel.update({
-      where: { id: novelId },
-      data: {
-        outline: data.outline ?? undefined,
-        structuredOutline: data.structuredOutline ?? undefined,
+  async restoreFromSnapshot(
+    novelId: string,
+    snapshotId: string,
+    options?: NovelSnapshotRestoreOptions,
+  ) {
+    const result = await executeGuardedSnapshotRestore({
+      novelId,
+      snapshotId,
+      options,
+      createBackupSnapshot: (targetNovelId, label) =>
+        this.createNovelSnapshot(targetNovelId, "manual", label),
+      loadNovelById: async (targetNovelId) => {
+        const restored = await prisma.novel.findUnique({ where: { id: targetNovelId } });
+        return (restored ? normalizeNovelOutput(restored) : null) as Record<string, unknown> | null;
       },
     });
-
-    if (Array.isArray(data.chapters) && data.chapters.length > 0) {
-      for (const chapter of data.chapters) {
-        if (chapter.id) {
-          await prisma.chapter.updateMany({
-            where: { id: chapter.id, novelId },
-            data: {
-              ...(chapter.title != null && { title: chapter.title }),
-              ...(chapter.order != null && { order: chapter.order }),
-              ...(chapter.content != null && { content: chapter.content }),
-            },
-          });
-        }
-      }
-    }
-
-    const restored = await prisma.novel.findUnique({ where: { id: novelId } });
-    return restored ? normalizeNovelOutput(restored) : null;
+    return {
+      ...result.novel,
+      ...result,
+    };
   }
 }

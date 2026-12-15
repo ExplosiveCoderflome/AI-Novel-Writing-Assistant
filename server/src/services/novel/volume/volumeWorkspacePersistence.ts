@@ -177,11 +177,27 @@ function toVolumePlanUpdateData(
   return data;
 }
 
+function resolveIncomingConflictLevelSource(
+  chapter: VolumeChapterPlan,
+  hasConflictLevel: boolean,
+  hasConflictLevelSource: boolean,
+): VolumeChapterPlan["conflictLevelSource"] {
+  if (!hasConflictLevel) {
+    return chapter.conflictLevelSource ?? null;
+  }
+  if (chapter.conflictLevelSource !== undefined && chapter.conflictLevelSource !== null) {
+    return chapter.conflictLevelSource;
+  }
+  if (hasConflictLevelSource && chapter.conflictLevel === null) {
+    return null;
+  }
+  return "ai";
+}
+
 function toVolumeChapterPlanData(volumeId: string, chapter: VolumeChapterPlan): Prisma.VolumeChapterPlanUncheckedCreateInput {
   const hasConflictLevel = Object.prototype.hasOwnProperty.call(chapter, "conflictLevel");
-  const conflictLevelSource = hasConflictLevel
-    ? chapter.conflictLevelSource ?? "ai"
-    : chapter.conflictLevelSource ?? null;
+  const hasConflictLevelSource = Object.prototype.hasOwnProperty.call(chapter, "conflictLevelSource");
+  const conflictLevelSource = resolveIncomingConflictLevelSource(chapter, hasConflictLevel, hasConflictLevelSource);
   return {
     id: chapter.id,
     volumeId,
@@ -238,7 +254,7 @@ function toVolumeChapterPlanUpdateData(
   const data: Prisma.VolumeChapterPlanUncheckedUpdateInput = baseData;
   const hasConflictLevel = Object.prototype.hasOwnProperty.call(chapter, "conflictLevel");
   const hasConflictLevelSource = Object.prototype.hasOwnProperty.call(chapter, "conflictLevelSource");
-  const incomingSource = hasConflictLevel ? chapter.conflictLevelSource ?? "ai" : chapter.conflictLevelSource ?? null;
+  const incomingSource = resolveIncomingConflictLevelSource(chapter, hasConflictLevel, hasConflictLevelSource);
   const preserveUserConflictLevel = shouldPreserveUserConflictLevel({
     existingSource: existingChapter?.conflictLevelSource,
     existingValue: existingChapter?.conflictLevel,
@@ -327,7 +343,7 @@ function isChapterRowCurrent(
 ): boolean {
   const hasConflictLevel = Object.prototype.hasOwnProperty.call(chapter, "conflictLevel");
   const hasConflictLevelSource = Object.prototype.hasOwnProperty.call(chapter, "conflictLevelSource");
-  const incomingSource = hasConflictLevel ? chapter.conflictLevelSource ?? "ai" : chapter.conflictLevelSource ?? null;
+  const incomingSource = resolveIncomingConflictLevelSource(chapter, hasConflictLevel, hasConflictLevelSource);
   const preserveUserConflictLevel = shouldPreserveUserConflictLevel({
     existingSource: row.conflictLevelSource,
     existingValue: row.conflictLevel,
@@ -433,6 +449,11 @@ export async function persistActiveVolumeWorkspace(
   novelId: string,
   document: VolumePlanDocument,
   sourceVersionId: string | null,
+  options: {
+    syncDerivedOutline?: boolean;
+    previousDerivedOutline?: string | null;
+    previousDerivedStructuredOutline?: string | null;
+  } = {},
 ): Promise<void> {
   assertUniqueWorkspaceOrders(document);
   await assertOutlineWorkspaceWrite(tx, novelId, document);
@@ -532,15 +553,28 @@ export async function persistActiveVolumeWorkspace(
     });
   }
 
-  await tx.novel.update({
-    where: { id: novelId },
-    data: {
-      outline: document.derivedOutline,
-      structuredOutline: document.derivedStructuredOutline,
-      storylineStatus: document.volumes.length > 0 ? "in_progress" : undefined,
-      outlineStatus: document.volumes.length > 0 ? "in_progress" : undefined,
-    },
-  });
+  if (options.syncDerivedOutline !== false) {
+    // Compare at write time. Either outline can be independently restored or edited.
+    for (const [field, previous] of [
+      ["outline", options.previousDerivedOutline],
+      ["structuredOutline", options.previousDerivedStructuredOutline],
+    ] as const) {
+      const next = field === "outline" ? document.derivedOutline : document.derivedStructuredOutline;
+      await tx.novel.updateMany({
+        where: {
+          id: novelId,
+          OR: [{ [field]: null }, { [field]: "" }, ...(previous ? [{ [field]: previous }] : [])],
+        },
+        data: { [field]: next },
+      });
+    }
+    if (document.volumes.length > 0) {
+      await tx.novel.update({
+        where: { id: novelId },
+        data: { storylineStatus: "in_progress", outlineStatus: "in_progress" },
+      });
+    }
+  }
   await syncArcCompatibility(tx, novelId, document.volumes);
 }
 
@@ -623,18 +657,22 @@ export async function ensureVolumeWorkspaceDocument(params: {
   });
   const versionId = randomUUID();
   const versionNumber = (latestVersion?.version ?? 0) + 1;
-  const document = { ...legacyDocument, activeVersionId: versionId };
+  const persistedDocument: VolumePlanDocument = {
+    ...legacyDocument,
+    source: "volume",
+    activeVersionId: versionId,
+  };
   const created = await runVolumeWorkspaceTransaction(async (tx) => {
-    // Concurrent first reads may generate different legacy volume IDs. Only the winner installs its rows.
+    // Concurrent migrations may both see an empty workspace. Only the winner installs its rows.
     const count = await tx.$executeRaw`
       INSERT INTO "VolumePlanVersion" ("id", "novelId", "version", "status", "contentJson", "diffSummary", "updatedAt")
-      VALUES (${versionId}, ${novelId}, ${versionNumber}, 'active', ${serializeVolumeWorkspaceDocument(document)},
+      VALUES (${versionId}, ${novelId}, ${versionNumber}, 'active', ${serializeVolumeWorkspaceDocument(persistedDocument)},
         '从旧版主线/大纲自动回填为卷级方案。', CURRENT_TIMESTAMP)
       ON CONFLICT ("novelId", "version") DO NOTHING
     `;
     if (count === 0) return false;
-    await persistActiveVolumeWorkspace(tx, novelId, document, versionId);
+    await persistActiveVolumeWorkspace(tx, novelId, persistedDocument, versionId);
     return true;
   });
-  return created ? document : ensureVolumeWorkspaceDocument(params);
+  return created ? { ...persistedDocument, source: "legacy" } : ensureVolumeWorkspaceDocument(params);
 }

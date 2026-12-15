@@ -48,4 +48,11 @@ export default {
   "fieldsValue1": "Fields: {{value1}}",
   "none": "None",
   "chooseAndRefineChaptersAboveExpandDiagnosticsForBatch": "Choose and refine chapters above. Expand diagnostics for batch task sheets, link differences and the JSON preview.",
+  "destructiveSyncReviewTitle": "Confirm chapters to delete or clear ({{count, number}} total)",
+  "destructiveSyncStaleNotice": "The affected chapters changed after your last confirmation. Review the updated list and confirm again.",
+  "destructiveSyncActionDelete": "Delete chapter",
+  "destructiveSyncActionClear": "Clear draft",
+  "destructiveSyncHasDraftBadge": "Has draft prose",
+  "destructiveSyncEmptyDraftBadge": "Empty chapter",
+  "destructiveSyncConfirmCheckbox": "I have reviewed the chapters above and confirm deleting or clearing them",
 } as const;

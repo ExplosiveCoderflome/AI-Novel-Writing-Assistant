@@ -1,5 +1,10 @@
 import { useMutation, type QueryClient } from "@tanstack/react-query";
-import type { Chapter, PipelineRepairMode, PipelineRunMode, VolumePlanDocument } from "@ai-novel/shared/types/novel";
+import type {
+  Chapter,
+  PipelineRepairMode,
+  PipelineRunMode,
+  VolumePlanDocument,
+} from "@ai-novel/shared/types/novel";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import {
   createNovelChapter,
@@ -191,11 +196,15 @@ export function useNovelEditMutations({
   });
 
   const syncStructuredChaptersMutation = useMutation({
-    mutationFn: (options: StructuredSyncOptions) => syncNovelVolumeChapters(id, {
-      volumes: volumeDocument.volumes,
-      preserveContent: options.preserveContent,
-      applyDeletes: options.applyDeletes,
-    }),
+    mutationFn: (options: StructuredSyncOptions) =>
+      syncNovelVolumeChapters(id, {
+        volumes: volumeDocument.volumes,
+        preserveContent: options.preserveContent,
+        applyDeletes: options.applyDeletes,
+        ...(options.confirmedDestructiveTargets !== undefined
+          ? { confirmedDestructiveTargets: options.confirmedDestructiveTargets }
+          : {}),
+      }),
     onSuccess: async (response) => {
       const preview = response.data;
       setStructuredMessage(

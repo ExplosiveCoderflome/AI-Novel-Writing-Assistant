@@ -1,6 +1,7 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { reconcileSyncConfirmation, syncConfirmationSignature, type SyncConfirmation } from "../../../volumePlan.utils";
 import AiButton from "@/components/common/AiButton";
 import TensionCurvePanel, { type TensionCurveSeries, type TensionCurveViewportOption } from "@/components/tensionCurve/TensionCurvePanel";
 import { TensionCurveEditDialog } from "@/components/tensionCurve/TensionCurveEditDialog";
@@ -142,6 +143,25 @@ export default function StructuredOutlineWorkspace(props: StructuredTabViewProps
     (state) => state.workspaces[workspaceId]?.showJsonPreview ?? false,
   );
   const [tensionCurveDialogOpen, setTensionCurveDialogOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState<SyncConfirmation>(null);
+  const destructiveTargets = syncPreview.destructiveTargets ?? [];
+  const signature = syncConfirmationSignature(workspaceId, syncOptions, destructiveTargets);
+  const currentConfirmation = reconcileSyncConfirmation(confirmation, signature);
+  const isDestructiveConfirmationStale = currentConfirmation === "stale";
+  const isDestructiveConfirmed = !signature || (!!currentConfirmation && !isDestructiveConfirmationStale);
+
+  // Invalidate permanently even if a later refresh returns the original list.
+  useEffect(() => {
+    setConfirmation((previous) => reconcileSyncConfirmation(previous, signature));
+  }, [signature]);
+
+  const destructivePreviewItems = useMemo(() => {
+    const targets = new Map(syncPreview.destructiveTargets?.map((target) => [target.chapterId, target]));
+    return syncPreview.items.flatMap((item) => {
+      const target = item.chapterId && targets.get(item.chapterId);
+      return target ? [{ ...item, chapterOrder: target.expectedOrder, nextTitle: item.previousTitle ?? item.nextTitle }] : [];
+    });
+  }, [syncPreview.destructiveTargets, syncPreview.items]);
 
   useEffect(() => {
     ensureWorkspace(
@@ -560,11 +580,79 @@ export default function StructuredOutlineWorkspace(props: StructuredTabViewProps
                         {uiI18n.t("removeChaptersOutsideTheVolumeOutlineWhenSyncing", {ns: "novelStructuredOutlineWorkspace"})}</label>
                     </div>
 
+                    {destructiveTargets.length > 0 ? (
+                      <div className="space-y-2.5 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3 text-xs">
+                        <div className="font-medium text-foreground">
+                          {uiI18n.t("destructiveSyncReviewTitle", {
+                            ns: "novelStructuredOutlineWorkspace",
+                            count: destructiveTargets.length,
+                          })}
+                        </div>
+                        {isDestructiveConfirmationStale ? (
+                          <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-destructive">
+                            {uiI18n.t("destructiveSyncStaleNotice", { ns: "novelStructuredOutlineWorkspace" })}
+                          </div>
+                        ) : null}
+                        <div className="max-h-40 space-y-1.5 overflow-auto">
+                          {destructivePreviewItems.map((item) => (
+                            <div
+                              key={`destructive-${item.action}-${item.chapterId ?? item.chapterOrder}`}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-background/80 px-2.5 py-1.5"
+                            >
+                              <span className="font-medium">
+                                <UiText
+                                  namespace="novelStructuredOutlineWorkspace"
+                                  messageKey="chapterChapterorderNumberNexttitle"
+                                  values={{ chapterOrder: item.chapterOrder, nextTitle: item.nextTitle }}
+                                />
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <Badge variant="outline">
+                                  {item.hasContent
+                                    ? uiI18n.t("destructiveSyncHasDraftBadge", { ns: "novelStructuredOutlineWorkspace" })
+                                    : uiI18n.t("destructiveSyncEmptyDraftBadge", { ns: "novelStructuredOutlineWorkspace" })}
+                                </Badge>
+                                <Badge variant="secondary">
+                                  {item.action === "delete"
+                                    ? uiI18n.t("destructiveSyncActionDelete", { ns: "novelStructuredOutlineWorkspace" })
+                                    : uiI18n.t("destructiveSyncActionClear", { ns: "novelStructuredOutlineWorkspace" })}
+                                </Badge>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <label className="flex cursor-pointer items-center gap-2 pt-0.5 font-medium text-foreground">
+                          <input
+                            type="checkbox"
+                            checked={isDestructiveConfirmed}
+                            disabled={isApplyingSync}
+                            onChange={(event) => setConfirmation(event.target.checked
+                              ? { signature, targets: destructiveTargets.map((target) => ({ ...target })) }
+                              : null)}
+                          />
+                          <span>
+                            {uiI18n.t("destructiveSyncConfirmCheckbox", { ns: "novelStructuredOutlineWorkspace" })}
+                          </span>
+                        </label>
+                      </div>
+                    ) : null}
+
                     <div className="flex flex-wrap gap-2">
                       <Button size="sm" variant="outline" onClick={() => onApplyBatch({ conflictLevel: 60 })}>{uiI18n.t("setAllConflictLevelsTo", {ns: "novelStructuredOutlineWorkspace"})}</Button>
                       <Button size="sm" variant="outline" onClick={() => onApplyBatch({ targetWordCount: 2500 })}>{uiI18n.t("setAllTargetsToCharacters", {ns: "novelStructuredOutlineWorkspace"})}</Button>
                       <AiButton size="sm" onClick={() => onApplyBatch({ generateTaskSheet: true })}>{uiI18n.t("addTaskSheetsInBatches", {ns: "novelStructuredOutlineWorkspace"})}</AiButton>
-                      <Button onClick={() => onApplySync(syncOptions)} disabled={isApplyingSync}>
+                      <Button
+                        onClick={() => {
+                          if (destructiveTargets.length > 0) {
+                            if (!currentConfirmation || currentConfirmation === "stale") return;
+                            setConfirmation(null);
+                            onApplySync({ ...syncOptions, confirmedDestructiveTargets: currentConfirmation.targets });
+                            return;
+                          }
+                          onApplySync(syncOptions);
+                        }}
+                        disabled={isApplyingSync || !isDestructiveConfirmed}
+                      >
                         {isApplyingSync ? uiI18n.t("repairing", {ns: "novelStructuredOutlineWorkspace"}) : uiI18n.t("repairChapterLinks", {ns: "novelStructuredOutlineWorkspace"})}
                       </Button>
                     </div>

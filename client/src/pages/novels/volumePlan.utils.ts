@@ -5,8 +5,15 @@ import type {
   VolumePlan,
   VolumePlanningReadiness,
   VolumeStrategyPlan,
+  VolumeSyncDestructiveTargetConfirmation,
   VolumeSyncPreview,
 } from "@ai-novel/shared/types/novel";
+import {
+  computeChapterContentDigest,
+  computeDestructiveTargetsSignature,
+  normalizeSyncTimestamp,
+} from "@ai-novel/shared/utils/chapterContentDigest";
+import { getSyncedChapterChangedFields } from "@ai-novel/shared/utils/volumeSyncDiff";
 
 export interface ExistingOutlineChapter {
   id: string;
@@ -19,11 +26,34 @@ export interface ExistingOutlineChapter {
   revealLevel?: number | null;
   mustAvoid?: string | null;
   taskSheet?: string | null;
+  sceneCards?: string | null;
+  updatedAt?: string | Date | null;
 }
 
 export interface VolumeSyncOptions {
   preserveContent: boolean;
   applyDeletes: boolean;
+}
+
+export type SyncConfirmation = {
+  signature: string;
+  targets: VolumeSyncDestructiveTargetConfirmation[];
+} | "stale" | null;
+
+export function syncConfirmationSignature(
+  workspaceId: string,
+  options: VolumeSyncOptions,
+  targets: VolumeSyncDestructiveTargetConfirmation[],
+): string {
+  if (!targets.length) return "";
+  return JSON.stringify([
+    workspaceId, options.preserveContent, options.applyDeletes, computeDestructiveTargetsSignature(targets),
+  ]);
+}
+
+export function reconcileSyncConfirmation(state: SyncConfirmation, signature: string): SyncConfirmation {
+  if (!signature || !state) return null;
+  return state !== "stale" && state.signature === signature ? state : "stale";
 }
 
 export function buildVolumePlanningReadiness(params: {
@@ -247,24 +277,8 @@ export function applyVolumeChapterBatch(
   }));
 }
 
-function compareText(a: string | null | undefined, b: string | null | undefined): boolean {
-  return (a ?? "").trim() === (b ?? "").trim();
-}
-
-function compareNumber(a: number | null | undefined, b: number | null | undefined): boolean {
-  return (typeof a === "number" ? a : null) === (typeof b === "number" ? b : null);
-}
-
 function getChangedFields(existing: ExistingOutlineChapter, chapter: VolumeChapterPlan, action: "update" | "move"): string[] {
-  const changed: string[] = action === "move" ? ["章节顺序"] : [];
-  if (!compareText(existing.title, chapter.title)) changed.push("标题");
-  if (!compareText(existing.expectation, chapter.summary)) changed.push("摘要");
-  if (!compareNumber(existing.targetWordCount, chapter.targetWordCount)) changed.push("目标字数");
-  if (!compareNumber(existing.conflictLevel, chapter.conflictLevel)) changed.push("冲突等级");
-  if (!compareNumber(existing.revealLevel, chapter.revealLevel)) changed.push("揭露等级");
-  if (!compareText(existing.mustAvoid, chapter.mustAvoid)) changed.push("禁止事项");
-  if (!compareText(existing.taskSheet, chapter.taskSheet)) changed.push("任务单");
-  return changed;
+  return getSyncedChapterChangedFields(existing, chapter, action);
 }
 
 export function buildVolumeSyncPreview(
@@ -279,6 +293,7 @@ export function buildVolumeSyncPreview(
   const existingByTitle = new Map(existingChapters.map((chapter) => [chapter.title.trim().toLowerCase(), chapter]));
   const matchedChapterIds = new Set<string>();
   const items: VolumeSyncPreview["items"] = [];
+  const destructiveTargets: VolumeSyncDestructiveTargetConfirmation[] = [];
   let createCount = 0;
   let updateCount = 0;
   let keepCount = 0;
@@ -326,16 +341,21 @@ export function buildVolumeSyncPreview(
     const action = existing.order === entry.chapter.chapterOrder ? "update" : "move";
     const changedFields = getChangedFields(existing, entry.chapter, action);
     const hasContent = Boolean(existing.content?.trim());
+    const expectedUpdatedAt = normalizeSyncTimestamp(existing.updatedAt);
+    const expectedContentHash = computeChapterContentDigest(existing.content);
     if (changedFields.length === 0) {
       keepCount += 1;
       items.push({
         action: "keep",
+        chapterId: existing.id,
         volumeTitle: entry.volume.title,
         chapterOrder: entry.chapter.chapterOrder,
         nextTitle: entry.chapter.title,
         previousTitle: existing.title,
         hasContent,
         changedFields: [],
+        expectedUpdatedAt,
+        expectedContentHash,
       });
       continue;
     }
@@ -349,16 +369,27 @@ export function buildVolumeSyncPreview(
       affectedGeneratedCount += 1;
       if (!options.preserveContent) {
         clearContentCount += 1;
+        destructiveTargets.push({
+          chapterId: existing.id,
+          action: "clear_content",
+          expectedOrder: existing.order,
+          expectedUpdatedAt,
+          expectedContentHash,
+          expectedHasContent: true,
+        });
       }
     }
     items.push({
       action,
+      chapterId: existing.id,
       volumeTitle: entry.volume.title,
       chapterOrder: entry.chapter.chapterOrder,
       nextTitle: entry.chapter.title,
       previousTitle: existing.title,
       hasContent,
       changedFields,
+      expectedUpdatedAt,
+      expectedContentHash,
     });
   }
 
@@ -367,27 +398,43 @@ export function buildVolumeSyncPreview(
       continue;
     }
     const hasContent = Boolean(chapter.content?.trim());
+    const expectedUpdatedAt = normalizeSyncTimestamp(chapter.updatedAt);
+    const expectedContentHash = computeChapterContentDigest(chapter.content);
     if (options.applyDeletes) {
       deleteCount += 1;
+      destructiveTargets.push({
+        chapterId: chapter.id,
+        action: "delete",
+        expectedOrder: chapter.order,
+        expectedUpdatedAt,
+        expectedContentHash,
+        expectedHasContent: hasContent,
+      });
       items.push({
         action: "delete",
+        chapterId: chapter.id,
         volumeTitle: "未匹配",
         chapterOrder: chapter.order,
         nextTitle: chapter.title,
         previousTitle: chapter.title,
         hasContent,
         changedFields: ["从卷纲移除"],
+        expectedUpdatedAt,
+        expectedContentHash,
       });
     } else {
       deleteCandidateCount += 1;
       items.push({
         action: "delete_candidate",
+        chapterId: chapter.id,
         volumeTitle: "未匹配",
         chapterOrder: chapter.order,
         nextTitle: chapter.title,
         previousTitle: chapter.title,
         hasContent,
         changedFields: ["待确认删除"],
+        expectedUpdatedAt,
+        expectedContentHash,
       });
     }
   }
@@ -403,5 +450,6 @@ export function buildVolumeSyncPreview(
     clearContentCount,
     affectedVolumeCount: new Set(items.filter((item) => item.action !== "keep").map((item) => item.volumeTitle)).size,
     items,
+    destructiveTargets,
   };
 }

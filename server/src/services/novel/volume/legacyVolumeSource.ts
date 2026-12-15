@@ -13,6 +13,7 @@ export async function getLegacyVolumeSource(novelId: string): Promise<LegacyVolu
         chapters: {
           orderBy: { order: "asc" },
           select: {
+            id: true,
             order: true,
             title: true,
             expectation: true,

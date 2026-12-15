@@ -58,7 +58,13 @@
 - 作者可从 `writtenChapterImpacts` 查看已写章节受哪些调整影响，并通过 `POST /book-edit-agent/prose-review` 进入逐段审阅。预览后新增、替换或修改了相关正文时，重新预览后才能采纳章纲变更。
 - 批量应用在同一事务核对所选基线、写入资料并保存采纳回执。章纲改动后，受影响的旧任务单和场景卡须重新准备。作者明确采纳过的任务单在重新准备时保留，场景卡按当前章纲更新。
 - 审阅已保存正文时，可以参考新版章纲。审阅仍核对原执行回执的任务单和场景卡。开始写作仍须校验执行资料与当前章纲是否一致。
-- **运行中安全边界自动排队（`mode: "queue_if_busy"`）**：当自动导演正在执行步骤（`readCharacterEditBoundary` 返回阻塞原因）时，用户勾选的结构化修改不再只能被 409 拒绝，而是存入 `book_edit_queue` 工件（同一批次中的 `steering_directive` 仍立即生效）。`RunExecutor` 在每个步骤完成（`step_finished`）后的 `onStepBoundary` 钩子中按 FIFO 顺序自动出队落盘：遇到可重试的瞬态边界阻塞（如后台同步、改名进行中）时保留 `queued` 状态等待下次边界自动重试，遇到真正的乐观锁或重名冲突时再标记 `failed` 且不中断自动导演主链；队列与纠偏指令写入均在可串行化事务与行锁内重新读取最新版本号后合并落盘，避免并发丢失。
+- **运行中安全边界自动排队（`mode: "queue_if_busy"`）**：当自动导演正在执行步骤（`readCharacterEditBoundary` 返回阻塞原因）时，用户勾选的结构化修改不再只能被 409 拒绝，而是存入 `book_edit_queue` 工件（不依赖排队资料的独立 `steering_directive` 仍立即生效；依赖排队资料的 `steering_directive` 会与前置资料一并进入安全边界队列）。`RunExecutor` 在每个步骤完成（`step_finished`）后的 `onStepBoundary` 钩子中按 FIFO 顺序自动出队落盘，并在出队时按最新已生效项重新校验未授权跳过的前置依赖：前置失败时阻断下游依赖批次，独立批次仍可继续；遇到可重试的瞬态边界阻塞（如后台同步、改名进行中）时保留 `queued` 状态等待下次边界自动重试，遇到真正的乐观锁、依赖缺口或重名冲突时再标记 `failed` 且不中断自动导演主链；队列与纠偏指令写入均在可串行化事务与行锁内重新读取最新版本号后合并落盘，避免并发丢失。
+
+### 跨阶段影响预览、归属分级与部分采纳重评估（Issue #415 阶段 2）
+
+- **操作级元数据**：`BookEditOperation` 扩展可选字段 `scopeClass`（`author_explicit` 作者明确要求 / `ai_provisional` AI 暂定衔接 / `opening_local` 开篇局部 / `book_boundary` 全书边界）、`impactBasis`、`dependsOn`、`recommendedAction`（`apply` / `optional` / `preserve` / `review_prose`）、`preservedItems` 与 `stageRefs`；方案级扩展 `stageScopeMode`、`preservedSummary` 与 `dependencyWarnings`。
+- **AI 语义判断 + 服务端权威校验**：由 `novel.director.book_edit_agent@v1` 结构化判断归属、依赖与保留项；`planImpactResolver.ts` 在服务端映射并去环 `dependsOn`、从 `StoryMacroPlan` 权威注入 `stageScopeMode`（保护 `fixed_stage` 不被擅自扩图、`expanding` 不把开篇误当全书禁令、`episodic` 保持核心主舞台稳定），并自动在 `preservedSummary` 显式列出已写正文默认保留与未触动的终局方向。
+- **部分采纳重评估**：前端方案卡支持「采用推荐方案 / 全选 / 取消勾选」，实时检查勾选组合的缺失前置依赖并提供一键补选；服务端 `applyPlan.ts` 在部分采纳落盘后重新调用 `reevaluateBookEditPlanDependencies` 更新剩余操作的依赖状态（区分 `ready_after_partial_apply` 与 `missing_upstream`）。预览与取消操作不修改任何数据库资产。
 
 ### 持久纠偏指令注入点
 

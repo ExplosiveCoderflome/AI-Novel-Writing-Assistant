@@ -68,7 +68,7 @@ export async function createCharacterConversationSession(request: CharacterConve
 export async function sendCharacterConversationTurn(
   sessionId: string,
   request: CharacterConversationRequest,
-  payload: { message: string },
+  payload: { message: string; deferInfluenceEvaluation?: boolean },
 ) {
   const { data } = await apiClient.post<ApiResponse<CharacterConversationTurnResult>>(
     `/character-conversations/sessions/${sessionId}/turns`,
@@ -115,6 +115,18 @@ export async function activateCharacterConversationInfluence(
 ) {
   const { data } = await apiClient.post<ApiResponse<CharacterDialogueInfluence>>(
     `/character-conversations/sessions/${encodeURIComponent(sessionId)}/influence/activate`,
+    { ...toRequestParams(request), ...(input ?? {}) },
+  );
+  return data;
+}
+
+export async function retryCharacterConversationInfluenceEvaluation(
+  sessionId: string,
+  request: CharacterConversationRequest,
+  input?: { turnId?: string },
+) {
+  const { data } = await apiClient.post<ApiResponse<CharacterConversationTurnResult>>(
+    `/character-conversations/sessions/${encodeURIComponent(sessionId)}/influence/retry`,
     { ...toRequestParams(request), ...(input ?? {}) },
   );
   return data;

@@ -233,6 +233,16 @@ V2 的整卷拆章步骤将同一通知写入本次 Run 的 `chapter_list_progre
   - 模型返回后进入单次卷工作区事务重读最新激活版本与 `Chapter` 行：若激活版本已切换（`version_switched`），整批放弃落盘并原样保留新激活版本；逐章校验若目标章在等待期间已写入正文（`drafted_concurrently`）、标题已改动（`modified_concurrently`）或摘要已改动（`summary_modified_concurrently`），跳过该章并记入 `skippedOrders`，不覆盖其他章节的并发编辑。
   - 仅在有实际生效补丁时，于同一事务内同步更新卷工作区与未写正文的 `Chapter.title`（任一步失败整事务回滚，避免大纲与正文标题分裂）；前端结合 `polishedCount` 与 `skippedOrders` 区分全部完成、部分跳过、全部跳过和无需改动，并在存在跳过时刷新工作区状态。
 
+### 统一写入守卫与版本快照恢复预览（Issue #415 阶段 1）
+
+为防止异步 AI 生成、规划重生成、局部重写、AI 改书、后台账本补全和版本恢复静默覆盖作者修改，系统建立统一写入守卫领域契约（`shared/types/writeGuard.ts`、`server/src/services/novel/writeGuard/`）：
+
+- **统一守卫评估**：`evaluateWriteGuard` 按目标类型、目标 ID、字段、来源版本（激活规划版本 ID、内容哈希或更新时间）、预期基准值、人工锁定与正文保护状态统一返回 `apply | skip | conflict | pending_confirm` 与标准跳过原因，并由 `summarizeWriteGuardOutcomes` 汇总为 `WriteGuardSummary`。跳过项不计入成功数，并附带前后差异及 `canRegenerate` 标记。
+- **规划重生成并发合并**：`generateVolumes` 落盘前通过 `volumeRegenerationGuard.ts` 在事务内重读最新激活版本、已写正文及大纲保留字段；激活版本切换时整批阻止跨版本覆盖，同版本内等待期间的作者无关修改完整保留，冲突字段自动跳过并在来源页提供重新生成入口。
+- **局部重写与 AI 改书、后台补全**：局部重写预览携带 `sourceVersion`（含 `contentHash`、`updatedAt`、`manualLocked`），保存端支持 `expectedContentHash` 校验；AI 改书与后台账本补全复用统一守卫汇总并在冲突错误 details 中返回 `writeGuardSummary`。
+- **版本快照 v2 与只读恢复预览**：`NovelSnapshot` 兼容扩展 `meta`（来源、范围摘要、关联激活规划版本、独立大纲修订 ID、世界切片摘要）；恢复前通过只读接口 `GET /api/novels/:id/snapshots/:snapshotId/restore-preview` 展示受影响章节、人工锁定项、关联卷规划、大纲绑定、世界切片及受影响角色声线原句；执行恢复时默认跳过未变动项与人工锁定章节，并先自动创建 `before-restore-...` 备份。
+- **来源页汇总边界**：已应用、已跳过和待确认明细只在创作来源页（分卷章节列表、AI 改书面板、版本历史）汇总并触发重新生成；运行记录（任务中心）继续保持只读状态与来源跳转，不承载写操作。
+
 ### Auto-Director Readiness Projection
 
 自动导演使用两个投影语义，不把它们混成一个旧的 `chapterListReady` 判断：
