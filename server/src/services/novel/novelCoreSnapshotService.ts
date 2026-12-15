@@ -11,6 +11,7 @@ import {
   executeGuardedSnapshotRestore,
   previewRestoreFromSnapshot as previewNovelSnapshotRestore,
 } from "./snapshot/novelSnapshotRestoreService";
+import { deriveNovelSnapshotCoverage } from "./snapshot/snapshotCoverage";
 import type {
   NovelChapterSnapshot,
   NovelChapterSnapshotListItem,
@@ -142,7 +143,7 @@ export class NovelCoreSnapshotService {
       throw new Error("Novel not found.");
     }
 
-    const snapshotData = JSON.stringify({
+    const snapshotPayload = {
       outline: novel.outline,
       structuredOutline: novel.structuredOutline,
       chapters: novel.chapters.map((chapter) => ({
@@ -151,14 +152,17 @@ export class NovelCoreSnapshotService {
         order: chapter.order,
         content: chapter.content,
       })),
-    });
+    };
+    const snapshotData = JSON.stringify(snapshotPayload);
+    const coverage = deriveNovelSnapshotCoverage(snapshotPayload);
 
     const snapshot = await prisma.novelSnapshot.create({
       data: { novelId, label: label ?? null, snapshotData, triggerType },
     });
     await upsertSnapshotMetaIndexEntry(novelId, snapshot.id, {
       ...buildFallbackSnapshotMeta(triggerType, label),
-      scopeSummary: `${novel.chapters.length} 章正文`,
+      scopeSummary: coverage.scopeSummary,
+      coverage,
     });
 
     if (isAutomaticSnapshotTrigger(triggerType)) {

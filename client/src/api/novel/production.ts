@@ -7,9 +7,11 @@ import type {
   NovelChapterSnapshot,
   NovelChapterSnapshotListItem,
   NovelSnapshotListItem,
+  NovelSnapshotPostRestoreFollowUpItem,
   NovelSnapshotRestoreOptions,
   NovelSnapshotRestorePreview,
   NovelSnapshotRestoreResult,
+  NovelSnapshotRetryFollowUpsResult,
   PipelineJob,
   PipelineRepairMode,
   PipelineRunMode,
@@ -97,6 +99,25 @@ export async function restoreNovelSnapshot(
   const { data } = await apiClient.post<ApiResponse<Novel & Partial<NovelSnapshotRestoreResult>>>(
     `/novels/${id}/snapshots/restore`,
     { snapshotId, ...options },
+    { silentErrorStatuses: [409] },
+  );
+  return data;
+}
+
+export async function listPendingNovelSnapshotRestoreFollowUps(id: string) {
+  const { data } = await apiClient.get<ApiResponse<NovelSnapshotPostRestoreFollowUpItem[]>>(
+    `/novels/${id}/snapshots/pending-followups`,
+  );
+  return data;
+}
+
+export async function retryNovelSnapshotRestoreFollowUps(
+  id: string,
+  chapterIds?: string[],
+) {
+  const { data } = await apiClient.post<ApiResponse<NovelSnapshotRetryFollowUpsResult>>(
+    `/novels/${id}/snapshots/retry-followups`,
+    chapterIds ? { chapterIds } : {},
   );
   return data;
 }

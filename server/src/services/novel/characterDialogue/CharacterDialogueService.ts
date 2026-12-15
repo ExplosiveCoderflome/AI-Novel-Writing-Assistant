@@ -25,6 +25,7 @@ import {
   encodeInfluenceEvidencePayload,
   type StoredInfluenceEvidenceMetadata,
 } from "./influenceMetadata";
+import { findRecentNonEmptyChapters } from "../runtime/nonEmptyChapterQuery";
 import { checkCharacterDialogueInfluenceScope } from "./influenceScope";
 import {
   buildCharacterVoiceContextBlock,
@@ -1079,11 +1080,9 @@ export class CharacterDialogueService {
         take: 10,
         select: { name: true, summary: true, status: true, holderCharacterName: true, ownerName: true, constraintsJson: true },
       }),
-      prisma.chapter.findMany({
-        where: { novelId, content: { not: null } },
-        orderBy: { order: "desc" },
-        take: 2,
-        select: { order: true, title: true, content: true },
+      findRecentNonEmptyChapters({
+        novelId,
+        limit: 2,
       }),
       prisma.novel.findUnique({
         where: { id: novelId },
@@ -1099,7 +1098,7 @@ export class CharacterDialogueService {
     if (!character || !novel) {
       throw new AppError("当前小说中没有找到这个角色。", 404);
     }
-    const recentChapters = candidateChapters.filter((chapter) => Boolean(chapter.content?.trim())).slice(0, 2);
+    const recentChapters = candidateChapters.slice(0, 2);
     const state = latestState?.characterStates[0];
     const mind = mindSnapshot
       ? [

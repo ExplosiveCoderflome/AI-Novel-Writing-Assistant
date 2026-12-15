@@ -23,6 +23,40 @@ const snapshotPreviewQuerySchema = z.object({
   restoreVolumePlan: z.enum(["true", "false"]).optional(),
 });
 
+const snapshotRestoreManifestChapterSchema = z.object({
+  chapterId: z.string().trim().min(1),
+  expectedOrder: z.number().int().positive(),
+  expectedTitleHash: z.string().trim().min(1),
+  expectedContentHash: z.string().trim().min(1),
+  expectedProvenance: z.enum(["ai_generated", "human_edited", "human_locked"]),
+  expectedUpdatedAt: z.string().nullable(),
+  plannedFields: z.array(z.enum(["title", "order", "content"])).min(1),
+});
+
+const snapshotRestoreManifestSchema = z.object({
+  version: z.literal(1),
+  previewId: z.string().trim().min(1),
+  manifestToken: z.string().trim().min(1),
+  novelId: z.string().trim().min(1),
+  snapshotId: z.string().trim().min(1),
+  options: z.object({
+    preserveManualLocked: z.boolean(),
+    restoreVolumePlan: z.boolean(),
+    forceRestoreVolumePlan: z.boolean(),
+    skipUnchanged: z.boolean(),
+    selectedChapterIds: z.array(z.string().trim().min(1)).nullable(),
+  }),
+  expectedOutlineHash: z.string().trim().min(1),
+  expectedStructuredOutlineHash: z.string().trim().min(1),
+  plannedOutlineApply: z.boolean(),
+  plannedStructuredOutlineApply: z.boolean(),
+  expectedActiveVolumeVersionId: z.string().nullable(),
+  expectedVolumeContentDigest: z.string().nullable(),
+  plannedVolumePlanApply: z.boolean(),
+  expectedChapterIds: z.array(z.string().trim().min(1)),
+  targets: z.array(snapshotRestoreManifestChapterSchema),
+});
+
 const snapshotRestoreSchema = z.object({
   snapshotId: z.string().trim().min(1),
   preserveManualLocked: z.boolean().optional(),
@@ -30,6 +64,11 @@ const snapshotRestoreSchema = z.object({
   forceRestoreVolumePlan: z.boolean().optional(),
   skipUnchanged: z.boolean().optional(),
   selectedChapterIds: z.array(z.string().trim().min(1)).max(2500).optional(),
+  confirmationManifest: snapshotRestoreManifestSchema.optional(),
+});
+
+const snapshotRetryFollowUpsSchema = z.object({
+  chapterIds: z.array(z.string().trim().min(1)).max(500).optional(),
 });
 
 interface RegisterNovelSnapshotCharacterRoutesInput {
@@ -49,6 +88,8 @@ interface RegisterNovelSnapshotCharacterRoutesInput {
     | "listNovelSnapshots"
     | "previewRestoreFromSnapshot"
     | "restoreFromSnapshot"
+    | "listPendingSnapshotRestoreFollowUps"
+    | "retrySnapshotRestoreFollowUps"
   >;
   idParamsSchema: z.ZodType<{ id: string }>;
   characterParamsSchema: z.ZodType<{ id: string; charId: string }>;
@@ -149,6 +190,7 @@ export function registerNovelSnapshotCharacterRoutes(
           forceRestoreVolumePlan,
           skipUnchanged,
           selectedChapterIds,
+          confirmationManifest,
         } = req.body as z.infer<typeof snapshotRestoreSchema>;
         const data = await novelService.restoreFromSnapshot(id, snapshotId, {
           preserveManualLocked,
@@ -156,11 +198,56 @@ export function registerNovelSnapshotCharacterRoutes(
           forceRestoreVolumePlan,
           skipUnchanged,
           selectedChapterIds,
+          confirmationManifest,
+          requireConfirmationManifest: true,
         });
         res.status(200).json({
           success: true,
           data,
           message: "Snapshot restored.",
+        } satisfies ApiResponse<typeof data>);
+      } catch (error) {
+        if (forwardBusinessError(error, next)) {
+          return;
+        }
+        next(error);
+      }
+    },
+  );
+
+  router.get(
+    "/:id/snapshots/pending-followups",
+    validate({ params: idParamsSchema }),
+    async (req, res, next) => {
+      try {
+        const { id } = req.params as z.infer<typeof idParamsSchema>;
+        const data = await novelService.listPendingSnapshotRestoreFollowUps(id);
+        res.status(200).json({
+          success: true,
+          data,
+          message: "Pending post-restore follow-ups loaded.",
+        } satisfies ApiResponse<typeof data>);
+      } catch (error) {
+        if (forwardBusinessError(error, next)) {
+          return;
+        }
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:id/snapshots/retry-followups",
+    validate({ params: idParamsSchema, body: snapshotRetryFollowUpsSchema }),
+    async (req, res, next) => {
+      try {
+        const { id } = req.params as z.infer<typeof idParamsSchema>;
+        const { chapterIds } = req.body as z.infer<typeof snapshotRetryFollowUpsSchema>;
+        const data = await novelService.retrySnapshotRestoreFollowUps(id, chapterIds);
+        res.status(200).json({
+          success: true,
+          data,
+          message: "Post-restore follow-ups processed.",
         } satisfies ApiResponse<typeof data>);
       } catch (error) {
         if (forwardBusinessError(error, next)) {

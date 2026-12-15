@@ -32,6 +32,8 @@ import {
   buildPreviousChaptersSummary,
 } from "./runtimeContextBlocks";
 import { buildStoryModePromptBlock, normalizeStoryModeOutput } from "../../storyMode/storyModeProfile";
+import { filterFreshChapterSummaries } from "./artifactSync/chapterSummaryFreshness";
+import { findRecentNonEmptyChapters } from "./nonEmptyChapterQuery";
 import {
   extractAttributedVoiceQuotesFromEvidence,
   filterVerifiedMindEvidence,
@@ -176,26 +178,22 @@ export class GenerationContextAssembler {
         },
         orderBy: [{ createdAt: "desc" }],
       }),
-      activeManuscriptChapters ? Promise.resolve([]) : prisma.chapterSummary.findMany({
-        where: {
-          novelId,
-          chapter: { order: { lt: chapter.order } },
-        },
-        include: { chapter: true },
-        orderBy: { chapter: { order: "desc" } },
-        take: 3,
-      }),
       activeManuscriptChapters
-        ? Promise.resolve(activeManuscriptChapters.filter(item => item.order < effectiveOrder && item.content != null).slice(-1).map(item => ({order: item.order, title: item.title, content: item.content})).reverse())
-        : prisma.chapter.findMany({
-        where: {
-          novelId,
-          order: { lt: chapter.order },
-          content: { not: null },
-        },
-        orderBy: { order: "desc" },
-        take: 1,
-        select: { order: true, title: true, content: true },
+        ? Promise.resolve([])
+        : prisma.chapterSummary.findMany({
+          where: {
+            novelId,
+            chapter: { order: { lt: chapter.order } },
+          },
+          include: { chapter: true },
+          orderBy: { chapter: { order: "desc" } },
+          take: 6,
+        }),
+      findRecentNonEmptyChapters({
+        novelId,
+        limit: 1,
+        beforeOrder: effectiveOrder,
+        activeManuscriptChapters,
       }),
       prisma.creativeDecision.findMany({
         where: {
@@ -276,7 +274,8 @@ export class GenerationContextAssembler {
     const canonicalState = resolvedStateDrivenContext.snapshot;
 
     const canonicalLedger = buildRuntimeLedgerFromCanonical(canonicalState);
-    const previousChaptersSummary = buildPreviousChaptersSummary(request.previousChaptersSummary, summaries);
+    const freshSummaries = (await filterFreshChapterSummaries(novelId, summaries)).slice(0, 3);
+    const previousChaptersSummary = buildPreviousChaptersSummary(request.previousChaptersSummary, freshSummaries);
     const mappedOpenConflicts = buildRuntimeOpenConflictsFromCanonical(canonicalState);
     const storyMacroPlan = novel.storyMacroPlan ? mapRowToPlan(novel.storyMacroPlan) : null;
     const volumeWindow = buildVolumeWindowContext(buildRuntimeVolumeWindowSeed(
@@ -733,17 +732,11 @@ export class GenerationContextAssembler {
 
   private async buildOpeningConstraintHint(novelId: string, chapterOrder: number): Promise<string> {
     const active = await readActiveManuscriptChapters(prisma as never, novelId);
-    const recentChapters = active
-      ? active.filter(chapter => chapter.order < chapterOrder && chapter.content != null).slice(-OPENING_COMPARE_LIMIT).reverse()
-      : await prisma.chapter.findMany({
-      where: {
-        novelId,
-        order: { lt: chapterOrder },
-        content: { not: null },
-      },
-      orderBy: { order: "desc" },
-      take: OPENING_COMPARE_LIMIT,
-      select: { order: true, title: true, content: true },
+    const recentChapters = await findRecentNonEmptyChapters({
+      novelId,
+      limit: OPENING_COMPARE_LIMIT,
+      beforeOrder: chapterOrder,
+      activeManuscriptChapters: active,
     });
 
     const openingList = recentChapters

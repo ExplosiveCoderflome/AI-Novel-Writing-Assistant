@@ -5,19 +5,11 @@ import type {
 } from "@ai-novel/shared/types/director/bookHistory";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
-
-interface ParsedSnapshotChapter {
-  id?: string;
-  order?: number;
-  title?: string;
-  content?: string | null;
-}
-
-interface ParsedSnapshotPayload {
-  outline?: string | null;
-  structuredOutline?: string | null;
-  chapters?: ParsedSnapshotChapter[];
-}
+import { parseStoredNovelSnapshot } from "../../../services/novel/snapshot/novelSnapshotPayload";
+import {
+  deriveNovelSnapshotCoverage,
+  hasNonEmptySnapshotProse,
+} from "../../../services/novel/snapshot/snapshotCoverage";
 
 export interface BookHistorySourceInput {
   novelId: string;
@@ -37,18 +29,6 @@ export interface BookHistorySourceInput {
   }>;
 }
 
-const SNAPSHOT_SCOPE_NOTE =
-  "此快照仅覆盖大纲与已记录章节正文，不含角色状态、伏笔台账或导演运行进度；可查看对比或载入单章草稿。";
-
-function parseSnapshotData(raw: string): ParsedSnapshotPayload {
-  try {
-    const parsed = JSON.parse(raw) as ParsedSnapshotPayload;
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
 function normalizeTriggerType(raw: string): DirectorBookHistorySnapshot["triggerType"] {
   if (raw === "auto_milestone" || raw === "before_pipeline") return raw;
   return "manual";
@@ -61,19 +41,23 @@ export function buildDirectorBookHistory(input: BookHistorySourceInput): Directo
   );
 
   const snapshots: DirectorBookHistorySnapshot[] = input.snapshots.map((row) => {
-    const parsed = parseSnapshotData(row.snapshotData);
+    const { payload: parsed } = parseStoredNovelSnapshot(row.snapshotData, row.triggerType, row.label);
+    const coverage = deriveNovelSnapshotCoverage(parsed);
     const rawChapters = Array.isArray(parsed.chapters) ? parsed.chapters : [];
     const chapters: DirectorBookHistoryChapter[] = [];
-    const coveredIds = new Set<string>();
+    const coveredWrittenIds = new Set<string>();
 
     for (const item of rawChapters) {
-      if (!item || typeof item.id !== "string" || typeof item.content !== "string") continue;
+      if (!item || typeof item.id !== "string") continue;
       const current = currentById.get(item.id);
-      const snapshotText = item.content;
+      const snapshotText = typeof item.content === "string" ? item.content : "";
+      const hasWrittenProse = hasNonEmptySnapshotProse(item.content);
       const snapshotLength = Array.from(snapshotText.trim()).length;
       const order = typeof item.order === "number" && item.order > 0 ? item.order : current?.order ?? 1;
       const title = (typeof item.title === "string" && item.title.trim()) || current?.title || `第 ${order} 章`;
-      coveredIds.add(item.id);
+      if (hasWrittenProse) {
+        coveredWrittenIds.add(item.id);
+      }
 
       let diffStatus: DirectorBookHistoryChapter["diffStatus"] = "snapshot_only";
       let currentLength: number | null = null;
@@ -94,14 +78,16 @@ export function buildDirectorBookHistory(input: BookHistorySourceInput): Directo
     }
 
     chapters.sort((left, right) => left.chapterOrder - right.chapterOrder);
-    const orders = chapters.map((item) => item.chapterOrder);
-    const coveredChapterRange = orders.length > 0
-      ? { from: orders[0], to: orders[orders.length - 1] }
+    const writtenOrders = chapters
+      .filter((item) => item.snapshotLength > 0)
+      .map((item) => item.chapterOrder);
+    const coveredChapterRange = writtenOrders.length > 0
+      ? { from: writtenOrders[0], to: writtenOrders[writtenOrders.length - 1] }
       : null;
 
     let missingCurrentChapterCount = 0;
     for (const chapterId of currentWrittenIds) {
-      if (!coveredIds.has(chapterId)) {
+      if (!coveredWrittenIds.has(chapterId)) {
         missingCurrentChapterCount += 1;
       }
     }
@@ -112,9 +98,19 @@ export function buildDirectorBookHistory(input: BookHistorySourceInput): Directo
       label: row.label,
       triggerType: normalizeTriggerType(row.triggerType),
       createdAt: row.createdAt.toISOString(),
-      scopeNote: SNAPSHOT_SCOPE_NOTE,
-      hasOutlineData: Boolean(parsed.outline?.trim() || parsed.structuredOutline?.trim()),
-      coveredChapterCount: chapters.length,
+      scopeNote: coverage.scopeNote,
+      scopeSummary: coverage.scopeSummary,
+      hasOutlineData: coverage.hasOutline || coverage.hasStructuredOutline,
+      chapterEntryCount: coverage.chapterEntryCount,
+      coveredChapterCount: coverage.writtenChapterCount,
+      writtenChapterCount: coverage.writtenChapterCount,
+      emptyChapterCount: coverage.emptyChapterCount,
+      hasVolumePlan: coverage.hasVolumePlan,
+      hasOutlineBinding: coverage.hasOutlineBinding,
+      hasWorldSliceChecksum: coverage.hasWorldSliceChecksum,
+      restorableItems: coverage.restorableItems,
+      referenceOnlyItems: coverage.referenceOnlyItems,
+      notIncludedItems: coverage.notIncludedItems,
       coveredChapterRange,
       changedChapterCount: chapters.filter((item) => item.diffStatus === "changed").length,
       missingCurrentChapterCount,

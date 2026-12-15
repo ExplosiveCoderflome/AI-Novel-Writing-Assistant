@@ -16,6 +16,9 @@
 - 创建自动快照后立即尝试裁剪旧自动快照；裁剪失败只记录警告，不阻断章节生产链。
 - `GET /novels/:id/snapshots` 只返回元数据列与 `meta`，严禁查询或解析 `snapshotData`。每份快照的轻量元数据独立写入一条 `DirectorNextArtifact`（`type = "novel_snapshot_meta"`，`scope = snapshotId`），避免并发创建快照覆盖彼此摘要；自动裁剪在同一事务内同步删除快照与对应索引行，且延迟摘要写入前后均核对快照是否仍存在，避免复活已裁剪索引。
 - 执行快照恢复时，分卷工作台写回必须透传 `syncDerivedOutline: false`，确保卷纲恢复不会反向覆盖 `novel.outline` / `structuredOutline`（大纲字段严格服从独立的 CAS 恢复结果）。
+- **预览确认清单强绑定（防扩范围与重放）**：`previewRestoreFromSnapshot` 为每次预览签发一次性 `confirmationManifest`（持久化至 `DirectorNextArtifact`，`type = "novel_snapshot_restore_manifest"`），记录作品、快照、选项、大纲/分卷摘要与待恢复章节/字段基线。`POST /novels/:id/snapshots/restore` 强制要求携带该清单；确认前校验实时状态，若范围扩大、拟写字段/锁定状态/大纲/分卷或选项发生漂移，立即以 `409` 返回顶层错误码 `code`、`driftDetails` 与最新预览 `latestPreview`（前端按 `ApiHttpError` 自动刷新预览差异）且不建冗余备份；已消费清单禁止重放。执行写入时仍以清单目标为硬上限，并叠加恢复前备份与写入瞬间 CAS 校验。
+- **恢复后派生资料同步与回退隔离**：正文回退后的角色声线复核与资料整理登记不得静默吞错；失败项通过 `postRestoreFollowUps` 返回并持久化至 `DirectorNextArtifact`（`type = "novel_snapshot_restore_followup_pending"`），可通过 `GET /novels/:id/snapshots/pending-followups` 在刷新或重启后重新加载，并通过 `POST /novels/:id/snapshots/retry-followups` 幂等补做。新版本资料整理未完成前，章末变化报告与下一章上下文装配均不沿用旧版回顾或摘要（过期摘要过滤仅采信 `manual_chapter_sync:v1`、`artifact_sync_boundary:v1`、`artifact_delta_apply:v1:summary_facts`、`artifact_delta_recoverable:v1` 等摘要同步检查点）。
+- **统一快照覆盖范围推导**：快照列表、创作历史与恢复预览统一调用 `deriveNovelSnapshotCoverage` 从实际载荷推导章节条目数、非空正文数与缺失项；空串/纯空白章不计入已写正文，仅存校验摘要的世界切片必须明确标注「仅含校验摘要，不含完整世界设定」。
 - 一次性存量治理使用 `server/scripts/prune-snapshots.cjs`，默认 dry-run；执行删除前必须创建已校验的 SQLite 备份，并在删除后执行 `VACUUM` 回收磁盘空间。
 
 ## Failure Modes
@@ -28,6 +31,9 @@
 
 - `server/src/services/novel/novelCoreSnapshotService.ts`
 - `server/src/services/novel/snapshot/novelSnapshotMetaIndex.ts`
+- `server/src/services/novel/snapshot/snapshotCoverage.ts`
+- `server/src/services/novel/snapshot/snapshotRestoreManifest.ts`
+- `server/src/services/novel/snapshot/snapshotPostRestoreFollowUp.ts`
 - `server/src/services/novel/snapshot/novelSnapshotRestoreService.ts`
 - `server/src/services/novel/application/NovelApplicationServices.ts`
 - `server/scripts/prune-snapshots.cjs`
