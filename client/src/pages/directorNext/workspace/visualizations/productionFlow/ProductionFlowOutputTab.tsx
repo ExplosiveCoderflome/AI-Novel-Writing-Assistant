@@ -4,6 +4,7 @@ import type {
   ProductionFlowNodeState,
 } from "@ai-novel/shared/types/director/productionFlow";
 import { parseChapterScenePlan } from "@ai-novel/shared/types/chapterLengthControl";
+import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import type { Selection, WorkspaceBook } from "../../model";
@@ -309,7 +310,7 @@ export function ProductionFlowOutputTab({
 
   // Stage 5: Writing & Final
   if (stepId === "finish" || stepId === "final-inspection") {
-    const writtenCount = book.chapters.filter(row => Boolean(row.content?.trim())).length;
+    const writtenCount = book.chapters.filter(hasChapterProse).length;
     return (
       <div className="space-y-4">
         <div className="rounded-lg bg-muted/35 px-3.5 py-3 text-sm">

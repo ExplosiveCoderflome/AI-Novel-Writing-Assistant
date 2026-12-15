@@ -4,6 +4,10 @@ import { apiClient, type ApiHttpError } from "./client";
 import type {SimpleCreationShelfProjection,VolumePlanDocument} from "@ai-novel/shared/types/novel";
 import {getSimpleCreationShelf,getNovelVolumeWorkspace} from "./novel";
 import type {DirectorWorkspaceMaterials,DirectorWorkspaceLedgers} from "@ai-novel/shared/types/director/workspace";
+import type {
+  DirectorWorkspaceDeltaResponse,
+  DirectorWorkspaceRevisionSummary,
+} from "@ai-novel/shared/types/director/workspaceStatus";
 import type {DirectorRuntimeStatus, DirectorRecordWarning} from "@ai-novel/shared/types/director/runtimeStatus";
 import type { CharacterForwardPlanNotice } from "@ai-novel/shared/types/characterForwardAdjustment";
 
@@ -15,6 +19,7 @@ export interface DirectorReviewContext {
   chapterPlans?: {id:string;volumeId:string;chapterOrder:number}[];
 }
 export type DirectorWorkspace = Pick<SimpleCreationShelfProjection,"novel"|"chapters"|"bookCompletion"> & {
+  revision?: DirectorWorkspaceRevisionSummary;
   continuationStoryInput?:string|null;
   outlineBinding?:import("@ai-novel/shared/types/outlineOpenBook").OutlineBookBindingView;
   outlinePreparation?:{storyMacro:import("@ai-novel/shared/types/storyMacro").StoryMacroPlan|null;hasBookContract:boolean;worldMode?:"generate"|"reuse"|"skip"};
@@ -34,6 +39,59 @@ export async function getDirectorWorkspace(novelId:string): Promise<ApiResponse<
     const [shelf,planning]=await Promise.all([getSimpleCreationShelf(novelId),getNovelVolumeWorkspace(novelId)]);
     if (!shelf.data) return shelf;
     return {...shelf,data:{...shelf.data,planning:planning.data}};
+  }
+}
+
+export async function getDirectorWorkspaceStatus(novelId: string): Promise<ApiResponse<DirectorWorkspaceRevisionSummary>> {
+  return (await apiClient.get<ApiResponse<DirectorWorkspaceRevisionSummary>>(
+    `/director-next/novels/${encodeURIComponent(novelId)}/workspace/status`,
+    { errorPresentation: "inline" },
+  )).data;
+}
+
+export async function getDirectorWorkspaceDelta(
+  novelId: string,
+  knownRevision?: string | null,
+): Promise<ApiResponse<DirectorWorkspaceDeltaResponse<DirectorWorkspace>>> {
+  try {
+    return (await apiClient.get<ApiResponse<DirectorWorkspaceDeltaResponse<DirectorWorkspace>>>(
+      `/director-next/novels/${encodeURIComponent(novelId)}/workspace/delta`,
+      {
+        params: knownRevision ? { knownRevision } : undefined,
+        silentErrorStatuses: [404],
+        errorPresentation: "inline",
+      },
+    )).data;
+  } catch (error) {
+    if ((error as ApiHttpError).status !== 404) throw error;
+    const fallback = await getDirectorWorkspace(novelId);
+    if (!fallback.data) {
+      return { success: false, error: fallback.error };
+    }
+    return {
+      success: true,
+      data: {
+        changed: true,
+        revision: fallback.data.revision ?? {
+          novelId,
+          directorVersion: fallback.data.novel.directorVersion ?? "v2",
+          directorEpoch: fallback.data.novel.directorEpoch ?? 0,
+          activeManuscriptProjectId: fallback.data.novel.activeManuscriptProjectId ?? null,
+          worldId: fallback.data.novel.worldId ?? null,
+          workspaceRevision: "",
+          chaptersRevision: "",
+          planningRevision: "",
+          materialsRevision: "",
+          reviewRevision: "",
+          chapterCount: fallback.data.chapters.length,
+          writtenChapterCount: fallback.data.chapters.filter(chapter => chapter.hasContent ?? Boolean(chapter.content?.trim())).length,
+          totalWordCount: fallback.data.chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0),
+          directorStatus: null,
+          activeRunId: null,
+        },
+        workspace: fallback.data,
+      },
+    };
   }
 }
 

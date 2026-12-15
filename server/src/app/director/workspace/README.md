@@ -4,7 +4,9 @@
 
 卷纲段内重点由 `volumeEmphasis.ts` 按书和卷读取保存的梗概，调用 `novel.volume.summary_emphasis@v1` 获取原文引用。标注请求与工作台轮询分开。来源内容及提示词版本共同确定缓存，多个浏览器可复用同一批结果。标注缺失时保留全文，生成失败可单独重试。此过程只写展示缓存，不保存新的卷纲版本。
 
-`../workspace.ts` 是工作台读取入口，本目录通过 `index.ts` 提供世界与角色的资料投影。共享展示契约位于 `shared/types/director/workspace.ts`，不得把展示字段写入导演控制状态或生成任务。
+`../workspace.ts` 是工作台读取入口，本目录通过 `index.ts` 提供世界、角色资料投影以及轻量状态/版本探针 `workspaceStatus.ts`。共享展示契约位于 `shared/types/director/workspace.ts` 与 `shared/types/director/workspaceStatus.ts`，不得把展示字段写入导演控制状态或生成任务。
+
+`workspaceStatus.ts` 提供无正文读取的工作台版本汇总（`readDirectorWorkspaceStatus`），通过 SQL 仅统计章节/片段的非空字数与修订戳，配合 `readDirectorWorkspaceDelta` 支撑 `director-next/novels/:novelId/workspace/status` 与 `/workspace/delta`：当书稿、规划、资料、审阅均无变化时直接返回 `{ changed: false, revision }`，数据库与响应均不读取整书正文。旧 `/workspace` 入口继续向后兼容，并在章节上附带 `hasContent`、`contentAvailability`（`loaded` / `unloaded` / `empty`）、`contentHash` 与 `contentVersion`，避免调用方将未加载章节误判为空章。
 
 `ledgers.ts` 提供独立只读台账入口，由应用装配注入 `readLedgers`，供 `director-next/novels/:novelId/ledgers` 使用。它读取本书保存的伏笔、角色资源、资源事件和待核对提案；不依赖 V1 查询中的懒同步，也不调用生成、提交提案或确认服务。四类台账通过同一只读事务取得，所有查询都以本书 ID 限定；角色关联只使用本书角色，资源事件同时校验资源归属。
 

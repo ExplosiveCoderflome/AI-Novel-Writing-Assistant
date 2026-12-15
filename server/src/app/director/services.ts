@@ -6,7 +6,12 @@ import {worldMapLayoutEnrichmentService} from "../../services/world/worldMapLayo
 import {createDirectorNextServices, type DirectorNextServices} from "../../modules/director";
 import {LegacyRunProjection} from "../../modules/director/http";
 import {createDirectorProductionOptions} from "./productionComposition";
-import {readDirectorWorkspace,readDirectorLedgers} from "./workspace";
+import {
+  readDirectorWorkspace,
+  readDirectorWorkspaceDelta,
+  readDirectorWorkspaceStatus,
+  readDirectorLedgers,
+} from "./workspace";
 import {readDirectorProductionFlow} from "./workspace/productionFlow";
 import {readDirectorBookHistory} from "./workspace/bookHistory";
 import {annotateVolumeSummaries} from "./workspace/volumeEmphasis";
@@ -45,6 +50,8 @@ export function getDirectorProductionServices(): DirectorNextServices {
     services.http.readNovelUsage = (novelId, query) => novelUsage.getNovelUsage(novelId, query);
     services.http.readNovelInvocation = (novelId, invocationId) => novelUsage.getInvocation(novelId, invocationId);
     services.http.readWorkspace = readDirectorWorkspace;
+    services.http.readWorkspaceStatus = readDirectorWorkspaceStatus;
+    services.http.readWorkspaceDelta = readDirectorWorkspaceDelta;
     services.http.readProductionFlow = readDirectorProductionFlow;
     services.http.readChapterContractPreview = readChapterContractPreview;
     services.http.readChapterChangeReport = readChapterChangeReport;

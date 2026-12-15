@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Crosshair, GitBranch, RefreshCw } from "lucide-react";
@@ -47,7 +48,7 @@ function buildPreviewProjection(book: WorkspaceBook, lang: "zh-CN" | "en"): Dire
       order: firstChapter.order,
       title: firstChapter.title,
       status: firstChapter.status,
-      hasContent: Boolean(firstChapter.content?.trim()),
+      hasContent: hasChapterProse(firstChapter),
       wordCount: firstChapter.wordCount,
       hasQualityDebt: Boolean(firstChapter.qualityDebt),
     } : null,
@@ -57,7 +58,7 @@ function buildPreviewProjection(book: WorkspaceBook, lang: "zh-CN" | "en"): Dire
       order: row.order,
       title: row.title,
       status: row.status,
-      hasContent: Boolean(row.content?.trim()),
+      hasContent: hasChapterProse(row),
       wordCount: row.wordCount,
       hasQualityDebt: Boolean(row.qualityDebt),
     })),
@@ -66,7 +67,7 @@ function buildPreviewProjection(book: WorkspaceBook, lang: "zh-CN" | "en"): Dire
       totalCoreSteps: 23,
       totalInvocations: 14,
       totalTokens: 34200,
-      completedChapters: book.chapters.filter(row => row.content?.trim()).length,
+      completedChapters: book.chapters.filter(hasChapterProse).length,
       estimatedChapters: book.novel.estimatedChapterCount ?? 20,
       qualityDebtCount: book.materials.openQualityDebtCount ?? 0,
     },

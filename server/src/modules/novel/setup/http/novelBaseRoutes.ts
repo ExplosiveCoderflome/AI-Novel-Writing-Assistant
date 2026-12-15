@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { WRITING_LANGUAGES } from "@ai-novel/shared/types/novel";
 import { createManualWorkflowNovel } from "../application/createManualWorkflowNovel";
 import type { Router } from "express";
@@ -306,6 +307,7 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
           directorEpoch: true,
           narrativeForm: true,
           manuscriptProject: { select: { id: true } },
+          worldId: true,
           world: {
             select: {
               name: true,
@@ -441,7 +443,17 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
         const isCompleted = chapter.chapterStatus === "completed"
           || chapter.generationState === "approved"
           || chapter.generationState === "published";
-        const content = chapter.content?.trim() || null;
+        const rawContent = chapter.content ?? "";
+        const hasContent = Boolean(rawContent.trim());
+        const content = hasContent ? rawContent.trim() : null;
+        const contentHash = hasContent
+          ? createHash("sha256").update(rawContent).digest("hex")
+          : null;
+        const updatedAtIso = chapter.updatedAt.toISOString();
+        const contentVersion = createHash("sha256")
+          .update(JSON.stringify(["chapter-version:v1", chapter.order, chapter.title, contentHash ?? "empty", updatedAtIso]))
+          .digest("hex")
+          .slice(0, 24);
         const qualityDebt = content ? readChapterQualityDebtDetails(chapter.riskFlags) : null;
         const requiresReplan = hasChapterQualityLoopReplanRequiredRiskFlags(chapter.riskFlags);
         const status: SimpleCreationShelfProjection["chapters"][number]["status"] = requiresReplan
@@ -466,7 +478,11 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
           status,
           wordCount: content ? Array.from(content).length : 0,
           content,
-          updatedAt: chapter.updatedAt.toISOString(),
+          hasContent,
+          contentAvailability: hasContent ? "loaded" : "empty",
+          contentHash,
+          contentVersion,
+          updatedAt: updatedAtIso,
           qualityDebt,
         };
       });
@@ -477,6 +493,10 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
           title: novel.title,
           creationExperience: novel.creationExperience,
           estimatedChapterCount: novel.estimatedChapterCount,
+          directorVersion: novel.directorVersion === "v1" ? "v1" : "v2",
+          directorEpoch: novel.directorEpoch ?? 0,
+          activeManuscriptProjectId: novel.manuscriptProject?.id ?? null,
+          worldId: novel.worldId ?? null,
         },
         progress: {
           directorTaskId: task?.id ?? null,
