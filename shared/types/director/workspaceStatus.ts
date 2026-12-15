@@ -29,8 +29,13 @@ export interface DirectorWorkspaceRevisionSummary {
   materialsRevision: string;
   reviewRevision: string;
   chapterCount: number;
-  writtenChapterCount: number;
-  totalWordCount: number;
+  /**
+   * Populated from exact JS-trimmed prose during full workspace reads.
+   * Intentionally omitted by lightweight `/workspace/status` and unchanged `/workspace/delta`
+   * probes so the database never touches or scans the `Chapter.content` column.
+   */
+  writtenChapterCount?: number;
+  totalWordCount?: number;
   directorStatus: string | null;
   activeRunId: string | null;
 }

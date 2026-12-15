@@ -6,7 +6,7 @@
 
 `../workspace.ts` 是工作台读取入口，本目录通过 `index.ts` 提供世界、角色资料投影以及轻量状态/版本探针 `workspaceStatus.ts`。共享展示契约位于 `shared/types/director/workspace.ts` 与 `shared/types/director/workspaceStatus.ts`，不得把展示字段写入导演控制状态或生成任务。
 
-`workspaceStatus.ts` 提供无正文读取的工作台版本汇总（`readDirectorWorkspaceStatus`），通过 SQL 仅统计章节/片段的非空字数与修订戳，配合 `readDirectorWorkspaceDelta` 支撑 `director-next/novels/:novelId/workspace/status` 与 `/workspace/delta`：当书稿、规划、资料、审阅均无变化时直接返回 `{ changed: false, revision }`，数据库与响应均不读取整书正文。旧 `/workspace` 入口继续向后兼容，并在章节上附带 `hasContent`、`contentAvailability`（`loaded` / `unloaded` / `empty`）、`contentHash` 与 `contentVersion`，避免调用方将未加载章节误判为空章。
+`workspaceStatus.ts` 提供纯元数据列的工作台版本汇总（`readDirectorWorkspaceStatus`），查询阶段严格不选择、不扫描 `Chapter.content`、`ShortStorySegment.content` 或 `VolumePlanVersion.contentJson`，并覆盖工作台实际投影的所有数据来源（章节与原稿单元元数据、分卷版本与细纲、绑定独立大纲 `OutlineProject`/`OutlineRevision` 及改名项、角色前瞻调整 `CharacterForwardAdjustment`/`StoryPlan`、导演运行控制与 `gateJson`/`pauseJson` 摘要）。配合 `readDirectorWorkspaceDelta` 支撑 `director-next/novels/:novelId/workspace/status` 与 `/workspace/delta`：当书稿、规划、资料、审阅均无变化时直接返回 `{ changed: false, revision }`，数据库与响应均零正文扫描；依赖正文的精确 `writtenChapterCount` / `totalWordCount` 仅在完整 `/workspace` 读取时按 JS `.trim()` 口径计算。旧 `/workspace` 入口继续向后兼容，并在章节上附带 `hasContent`、`contentAvailability`（`loaded` / `unloaded` / `empty`）、`contentHash` 与 `contentVersion`，避免调用方将未加载章节误判为空章。
 
 `ledgers.ts` 提供独立只读台账入口，由应用装配注入 `readLedgers`，供 `director-next/novels/:novelId/ledgers` 使用。它读取本书保存的伏笔、角色资源、资源事件和待核对提案；不依赖 V1 查询中的懒同步，也不调用生成、提交提案或确认服务。四类台账通过同一只读事务取得，所有查询都以本书 ID 限定；角色关联只使用本书角色，资源事件同时校验资源归属。
 

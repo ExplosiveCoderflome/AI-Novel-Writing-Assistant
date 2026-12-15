@@ -1,31 +1,10 @@
 import { createHash } from "node:crypto";
-import { Prisma } from "@prisma/client";
 import type { DirectorWorkspaceRevisionSummary } from "@ai-novel/shared/types/director/workspaceStatus";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { MANUAL_CHAPTER_SYNC_TYPE } from "../../../services/novel/chapterEditor/synchronization/ManualChapterSyncStore";
 import { readNovelBookDirector } from "../../../services/novel/catalog";
 import { readRunExecutionEpoch } from "../../../modules/novel/director-routing";
-
-interface RawChapterStatusRow {
-  id: string;
-  order: number;
-  title: string;
-  chapterStatus: string | null;
-  generationState: string | null;
-  riskFlags: string | null;
-  updatedAt: Date | string | number;
-  humanEditedAt: Date | string | number | null;
-  trimmedLength: bigint | number | null;
-  rawLength: bigint | number | null;
-}
-
-interface RawSegmentStatusRow {
-  id: string;
-  updatedAt: Date | string | number;
-  trimmedLength: bigint | number | null;
-  rawLength: bigint | number | null;
-}
 
 function shortDigest(parts: readonly unknown[]): string {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 24);
@@ -53,51 +32,13 @@ export function buildChapterContentVersion(input: {
   ]);
 }
 
-async function readNonProseChapterRows(novelId: string, chapterIds?: readonly string[]): Promise<RawChapterStatusRow[]> {
-  if (chapterIds && chapterIds.length === 0) {
-    return [];
-  }
-  const whereIds = chapterIds
-    ? Prisma.sql`AND "id" IN (${Prisma.join(chapterIds)})`
-    : Prisma.empty;
-  return prisma.$queryRaw<RawChapterStatusRow[]>(Prisma.sql`
-    SELECT
-      "id",
-      "order",
-      "title",
-      "chapterStatus",
-      "generationState",
-      "riskFlags",
-      "updatedAt",
-      "humanEditedAt",
-      LENGTH(TRIM(REPLACE(REPLACE(REPLACE(COALESCE("content", ''), ${"\n"}, ''), ${"\r"}, ''), ${"\t"}, ''))) AS "trimmedLength",
-      LENGTH(COALESCE("content", '')) AS "rawLength"
-    FROM "Chapter"
-    WHERE "novelId" = ${novelId}
-      ${whereIds}
-    ORDER BY "order" ASC, "id" ASC
-  `);
-}
-
-async function readNonProseSegmentRows(novelId: string, segmentIds: readonly string[]): Promise<RawSegmentStatusRow[]> {
-  if (segmentIds.length === 0) {
-    return [];
-  }
-  return prisma.$queryRaw<RawSegmentStatusRow[]>(Prisma.sql`
-    SELECT
-      "id",
-      "updatedAt",
-      LENGTH(TRIM(REPLACE(REPLACE(REPLACE(COALESCE("content", ''), ${"\n"}, ''), ${"\r"}, ''), ${"\t"}, ''))) AS "trimmedLength",
-      LENGTH(COALESCE("content", '')) AS "rawLength"
-    FROM "ShortStorySegment"
-    WHERE "novelId" = ${novelId}
-      AND "id" IN (${Prisma.join(segmentIds)})
-  `);
-}
-
 /**
- * Pure read-only status & revision probe for V2 director workspace polling (T02 / T03).
- * Never queries `Chapter.content`, `ShortStorySegment.content`, or `VolumePlanVersion.contentJson`.
+ * Pure metadata-only status & revision probe for V2 director workspace polling (T02 / T03).
+ *
+ * Strictly never selects, reads, or SQL-scans `Chapter.content`, `ShortStorySegment.content`,
+ * or `VolumePlanVersion.contentJson`. Covers every data source projected by `readDirectorWorkspace`,
+ * including bound `OutlineProject` / `OutlineRevision`, `CharacterForwardAdjustment` / `StoryPlan`,
+ * and full `gateJson` / `pauseJson` digests.
  */
 export async function readDirectorWorkspaceStatus(novelId: string): Promise<DirectorWorkspaceRevisionSummary> {
   const novel = await prisma.novel.findUnique({
@@ -117,7 +58,7 @@ export async function readDirectorWorkspaceStatus(novelId: string): Promise<Dire
       first30ChapterPromise: true,
       storyWorldSliceSchemaVersion: true,
       updatedAt: true,
-      manuscriptProject: { select: { id: true, updatedAt: true } },
+      manuscriptProject: { select: { id: true, structureVersion: true, updatedAt: true } },
       bookContract: { select: { updatedAt: true } },
       novelWorld: { select: { updatedAt: true } },
       world: { select: { updatedAt: true } },
@@ -143,7 +84,8 @@ export async function readDirectorWorkspaceStatus(novelId: string): Promise<Dire
     bookDirector,
     latestRun,
     artifactAggregate,
-    forwardNoticeRows,
+    forwardAdjustments,
+    storyPlanAggregate,
   ] = await Promise.all([
     activeManuscriptProjectId
       ? prisma.manuscriptUnit.findMany({
@@ -155,6 +97,8 @@ export async function readDirectorWorkspaceStatus(novelId: string): Promise<Dire
           originalTitle: true,
           chapterId: true,
           segmentId: true,
+          workingRevision: true,
+          contentHash: true,
           updatedAt: true,
         },
       })
@@ -181,7 +125,15 @@ export async function readDirectorWorkspaceStatus(novelId: string): Promise<Dire
     }),
     prisma.outlineBookBinding.findUnique({
       where: { novelId },
-      select: { projectId: true, revisionId: true, revisionVersion: true, updatedAt: true },
+      select: {
+        id: true,
+        projectId: true,
+        revisionId: true,
+        revisionVersion: true,
+        sourceDocumentHash: true,
+        policyVersion: true,
+        updatedAt: true,
+      },
     }),
     prisma.character.aggregate({
       where: { novelId },
@@ -203,6 +155,7 @@ export async function readDirectorWorkspaceStatus(novelId: string): Promise<Dire
             cursorStepId: true,
             gateJson: true,
             pauseJson: true,
+            failureReason: true,
             updatedAt: true,
           },
         },
@@ -213,25 +166,87 @@ export async function readDirectorWorkspaceStatus(novelId: string): Promise<Dire
       _count: { _all: true },
       _max: { createdAt: true },
     }),
-    prisma.directorNextArtifact.findMany({
-      where: { novelId, type: "character_forward_adjustment_plan" },
-      select: { id: true, status: true, contentHash: true, createdAt: true },
+    prisma.characterForwardAdjustment.findMany({
+      where: { novelId },
+      select: { id: true, characterId: true, effectiveFromChapterOrder: true, createdAt: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 30,
+    }),
+    prisma.storyPlan.aggregate({
+      where: { novelId },
+      _count: { _all: true },
+      _max: { updatedAt: true },
     }),
   ]);
 
+  const [outlineProject, latestOutlineRename] = outlineBinding
+    ? await Promise.all([
+      prisma.outlineProject.findUnique({
+        where: { id: outlineBinding.projectId },
+        select: {
+          id: true,
+          boundNovelId: true,
+          status: true,
+          currentVersion: true,
+          currentRevisionId: true,
+          updatedAt: true,
+        },
+      }),
+      prisma.characterRenameItem.findFirst({
+        where: {
+          model: "outlineBinding",
+          entityId: outlineBinding.id,
+          field: "documentJson",
+          status: "applied",
+        },
+        orderBy: [{ operation: { createdAt: "desc" } }, { id: "desc" }],
+        select: { id: true, operationId: true, updatedAt: true },
+      }),
+    ])
+    : [null, null];
+
+  const latestOutlineRevision = outlineBinding && outlineProject?.currentRevisionId
+    ? await prisma.outlineRevision.findFirst({
+      where: { id: outlineProject.currentRevisionId, projectId: outlineBinding.projectId },
+      select: { id: true, version: true, createdAt: true },
+    })
+    : null;
+
   let chapterCount = 0;
-  let writtenChapterCount = 0;
-  let totalWordCount = 0;
   const chapterSignatureRows: unknown[] = [];
 
   if (manuscriptUnits) {
     const chapterIds = manuscriptUnits.map((unit) => unit.chapterId).filter((id): id is string => Boolean(id));
     const segmentIds = manuscriptUnits.map((unit) => unit.segmentId).filter((id): id is string => Boolean(id));
     const [chapterRows, segmentRows] = await Promise.all([
-      readNonProseChapterRows(novelId, chapterIds),
-      readNonProseSegmentRows(novelId, segmentIds),
+      chapterIds.length > 0
+        ? prisma.chapter.findMany({
+          where: { novelId, id: { in: chapterIds } },
+          select: {
+            id: true,
+            order: true,
+            title: true,
+            chapterStatus: true,
+            generationState: true,
+            authorProvenance: true,
+            riskFlags: true,
+            updatedAt: true,
+            humanEditedAt: true,
+          },
+        })
+        : Promise.resolve([]),
+      segmentIds.length > 0
+        ? prisma.shortStorySegment.findMany({
+          where: { novelId, id: { in: segmentIds } },
+          select: {
+            id: true,
+            order: true,
+            status: true,
+            version: true,
+            updatedAt: true,
+            userEditedAt: true,
+          },
+        })
+        : Promise.resolve([]),
     ]);
     const chapterById = new Map(chapterRows.map((row) => [row.id, row]));
     const segmentById = new Map(segmentRows.map((row) => [row.id, row]));
@@ -241,24 +256,19 @@ export async function readDirectorWorkspaceStatus(novelId: string): Promise<Dire
       if (unit.chapterId) {
         const chapter = chapterById.get(unit.chapterId);
         if (!chapter) continue;
-        const trimmedLength = Number(chapter.trimmedLength ?? 0);
-        const rawLength = Number(chapter.rawLength ?? 0);
         chapterCount += 1;
-        if (trimmedLength > 0) {
-          writtenChapterCount += 1;
-          totalWordCount += trimmedLength;
-        }
         chapterSignatureRows.push([
           "ch",
           unit.id,
           effectiveOrder,
+          unit.workingRevision,
+          unit.contentHash ?? "",
           chapter.id,
           chapter.title,
           chapter.chapterStatus ?? "",
           chapter.generationState ?? "",
+          chapter.authorProvenance,
           chapter.riskFlags ?? "",
-          trimmedLength,
-          rawLength,
           normalizeTimestamp(chapter.updatedAt),
           normalizeTimestamp(chapter.humanEditedAt),
           normalizeTimestamp(unit.updatedAt),
@@ -266,37 +276,41 @@ export async function readDirectorWorkspaceStatus(novelId: string): Promise<Dire
       } else if (unit.segmentId) {
         const segment = segmentById.get(unit.segmentId);
         if (!segment) continue;
-        const trimmedLength = Number(segment.trimmedLength ?? 0);
-        const rawLength = Number(segment.rawLength ?? 0);
         chapterCount += 1;
-        if (trimmedLength > 0) {
-          writtenChapterCount += 1;
-          totalWordCount += trimmedLength;
-        }
         chapterSignatureRows.push([
           "seg",
           unit.id,
           effectiveOrder,
+          unit.workingRevision,
+          unit.contentHash ?? "",
           segment.id,
           unit.originalTitle,
-          trimmedLength,
-          rawLength,
+          segment.status,
+          segment.version,
           normalizeTimestamp(segment.updatedAt),
+          normalizeTimestamp(segment.userEditedAt),
           normalizeTimestamp(unit.updatedAt),
         ]);
       }
     }
   } else {
-    const chapterRows = await readNonProseChapterRows(novelId);
-    const writtenOrders = new Set<number>();
+    const chapterRows = await prisma.chapter.findMany({
+      where: { novelId },
+      orderBy: [{ order: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        order: true,
+        title: true,
+        chapterStatus: true,
+        generationState: true,
+        authorProvenance: true,
+        riskFlags: true,
+        updatedAt: true,
+        humanEditedAt: true,
+      },
+    });
+    chapterCount = chapterRows.length;
     for (const chapter of chapterRows) {
-      const trimmedLength = Number(chapter.trimmedLength ?? 0);
-      const rawLength = Number(chapter.rawLength ?? 0);
-      chapterCount += 1;
-      if (trimmedLength > 0) {
-        writtenOrders.add(chapter.order);
-        totalWordCount += trimmedLength;
-      }
       chapterSignatureRows.push([
         "ch",
         chapter.id,
@@ -304,26 +318,25 @@ export async function readDirectorWorkspaceStatus(novelId: string): Promise<Dire
         chapter.title,
         chapter.chapterStatus ?? "",
         chapter.generationState ?? "",
+        chapter.authorProvenance,
         chapter.riskFlags ?? "",
-        trimmedLength,
-        rawLength,
         normalizeTimestamp(chapter.updatedAt),
         normalizeTimestamp(chapter.humanEditedAt),
       ]);
     }
-    writtenChapterCount = writtenOrders.size;
   }
 
   const chaptersRevision = shortDigest([
-    "chapters:v1",
+    "chapters:v2",
     activeManuscriptProjectId ?? "legacy",
+    novel.manuscriptProject?.structureVersion ?? null,
     normalizeTimestamp(novel.manuscriptProject?.updatedAt),
     chapterSignatureRows,
     manualCheckpoints.map((cp) => [cp.chapterId, cp.contentHash, cp.status, normalizeTimestamp(cp.updatedAt)]),
   ]);
 
   const planningRevision = shortDigest([
-    "planning:v1",
+    "planning:v2",
     activeVolumeVersion
       ? [activeVolumeVersion.id, activeVolumeVersion.version, normalizeTimestamp(activeVolumeVersion.updatedAt)]
       : null,
@@ -333,16 +346,37 @@ export async function readDirectorWorkspaceStatus(novelId: string): Promise<Dire
     normalizeTimestamp(chapterPlanAggregate._max.updatedAt),
     outlineBinding
       ? [
+        outlineBinding.id,
         outlineBinding.projectId,
         outlineBinding.revisionId,
         outlineBinding.revisionVersion,
+        outlineBinding.sourceDocumentHash,
+        outlineBinding.policyVersion,
         normalizeTimestamp(outlineBinding.updatedAt),
       ]
       : null,
+    outlineProject
+      ? [
+        outlineProject.id,
+        outlineProject.boundNovelId ?? null,
+        outlineProject.status,
+        outlineProject.currentVersion,
+        outlineProject.currentRevisionId ?? null,
+        normalizeTimestamp(outlineProject.updatedAt),
+      ]
+      : null,
+    latestOutlineRevision
+      ? [latestOutlineRevision.id, latestOutlineRevision.version, normalizeTimestamp(latestOutlineRevision.createdAt)]
+      : null,
+    latestOutlineRename
+      ? [latestOutlineRename.id, latestOutlineRename.operationId, normalizeTimestamp(latestOutlineRename.updatedAt)]
+      : null,
+    storyPlanAggregate._count._all,
+    normalizeTimestamp(storyPlanAggregate._max.updatedAt),
   ]);
 
   const materialsRevision = shortDigest([
-    "materials:v1",
+    "materials:v2",
     novel.title,
     novel.description ?? "",
     novel.creationExperience,
@@ -368,29 +402,36 @@ export async function readDirectorWorkspaceStatus(novelId: string): Promise<Dire
   const directorStatus = bookDirector?.status ?? latestEpochRun?.control?.status ?? null;
 
   const reviewRevision = shortDigest([
-    "review:v1",
+    "review:v2",
     directorVersion,
     directorEpoch,
     activeRunId,
     directorStatus,
     latestEpochRun?.planVersion ?? null,
+    latestEpochRun ? shortDigest([latestEpochRun.contractJson]) : null,
     latestEpochRun?.control
       ? [
         latestEpochRun.control.status,
         latestEpochRun.control.version,
         latestEpochRun.control.cursorStepId ?? null,
-        Boolean(latestEpochRun.control.gateJson),
-        Boolean(latestEpochRun.control.pauseJson),
+        latestEpochRun.control.gateJson ? shortDigest([latestEpochRun.control.gateJson]) : null,
+        latestEpochRun.control.pauseJson ? shortDigest([latestEpochRun.control.pauseJson]) : null,
+        latestEpochRun.control.failureReason ?? null,
         normalizeTimestamp(latestEpochRun.control.updatedAt),
       ]
       : null,
     artifactAggregate._count._all,
     normalizeTimestamp(artifactAggregate._max.createdAt),
-    forwardNoticeRows.map((row) => [row.id, row.status, row.contentHash ?? "", normalizeTimestamp(row.createdAt)]),
+    forwardAdjustments.map((row) => [
+      row.id,
+      row.characterId,
+      row.effectiveFromChapterOrder,
+      normalizeTimestamp(row.createdAt),
+    ]),
   ]);
 
   const workspaceRevision = shortDigest([
-    "workspace:v1",
+    "workspace:v2",
     novelId,
     directorVersion,
     directorEpoch,
@@ -414,8 +455,6 @@ export async function readDirectorWorkspaceStatus(novelId: string): Promise<Dire
     materialsRevision,
     reviewRevision,
     chapterCount,
-    writtenChapterCount,
-    totalWordCount,
     directorStatus,
     activeRunId,
   };

@@ -146,11 +146,27 @@ export async function readDirectorWorkspace(
       humanEditedAt: chapter.humanEditedAt ? chapter.humanEditedAt.toISOString() : null,
     };
   });
+  const writtenOrders = new Set<number>();
+  let totalWordCount = 0;
+  for (const chapter of chapters) {
+    if (chapter.hasContent) {
+      writtenOrders.add(chapter.order);
+      totalWordCount += chapter.wordCount;
+    }
+  }
+  const enrichedRevision: DirectorWorkspaceRevisionSummary = {
+    ...revision,
+    chapterCount: chapters.length,
+    writtenChapterCount: manuscriptProject
+      ? chapters.filter((chapter) => chapter.hasContent).length
+      : writtenOrders.size,
+    totalWordCount,
+  };
   const outlinePreparation=outlineBinding ? {storyMacro:await new StoryMacroPlanService().getPlan(novelId),hasBookContract:Boolean(novel.bookContract),worldMode:contract?.launchInput?.worldMode} : undefined;
   return {
     continuationStoryInput,
     ...(outlineBinding ? {outlineBinding,outlinePreparation} : {}),
-    revision,
+    revision: enrichedRevision,
     novel: {
       id: novel.id,
       title: novel.title,
@@ -192,7 +208,7 @@ export async function readDirectorWorkspaceDelta(
   const workspace = await readDirectorWorkspace(novelId, { precomputedRevision: revision });
   return {
     changed: true,
-    revision,
+    revision: workspace.revision,
     workspace,
   };
 }

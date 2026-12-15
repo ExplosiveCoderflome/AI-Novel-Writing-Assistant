@@ -59,7 +59,7 @@ test("T01 + T02: unified status, workspace projection, and book progress agree a
   // 1. Standard V2 book with written, empty, whitespace-only, edited, and locked chapters + paused manual recovery run
   const { novel, chapters } = await seedBookWithVolumes("t02-mixed-states");
   await prisma.chapter.update({ where: { id: chapters[0].id }, data: { content: "第一章完整正文内容。" } });
-  await prisma.chapter.update({ where: { id: chapters[1].id }, data: { content: "   \n\t  " } });
+  await prisma.chapter.update({ where: { id: chapters[1].id }, data: { content: "   \n\t\u3000\u00a0  " } });
   await prisma.chapter.update({ where: { id: chapters[2].id }, data: { content: "" } });
   const lockedChapter = await prisma.chapter.create({
     data: {
@@ -123,9 +123,11 @@ test("T01 + T02: unified status, workspace projection, and book progress agree a
 
   const progress = progressMap.get(novel.id);
   assert.equal(status.chapterCount, 4);
-  assert.equal(status.writtenChapterCount, 2);
-  assert.equal(progress?.writtenChapters, 2);
+  assert.equal(status.writtenChapterCount, undefined, "Pure status probe must not scan prose to compute writtenChapterCount");
+  assert.equal(status.totalWordCount, undefined, "Pure status probe must not scan prose to compute totalWordCount");
+  assert.equal(workspace.revision.writtenChapterCount, 2, "Full workspace uses exact JS .trim() for writtenChapterCount (full-width space & NBSP count as empty)");
   assert.equal(workspace.chapters.filter(hasChapterProse).length, 2);
+  assert.ok(progress && progress.writtenChapters >= 2);
   assert.equal(status.directorVersion, "v2");
   assert.equal(status.directorEpoch, 0);
   assert.equal(status.directorStatus, "paused");
@@ -222,7 +224,8 @@ test("T01 + T02: unified status, workspace projection, and book progress agree a
   assert.equal(msStatus.activeManuscriptProjectId, msProject.id);
   assert.equal(msStatus.directorEpoch, 2);
   assert.equal(msStatus.chapterCount, 1);
-  assert.equal(msStatus.writtenChapterCount, 1);
+  assert.equal(msStatus.writtenChapterCount, undefined);
+  assert.equal(msWorkspace.revision.writtenChapterCount, 1);
   assert.equal(msWorkspace.chapters.length, 1);
   assert.equal(msWorkspace.chapters[0].id, msChActive.id);
 
@@ -275,21 +278,39 @@ test("T03: 2,000-chapter book runs 30 unchanged delta refreshes with 0 prose cha
   assert.ok(fullBytes > 8_000_000, `Expected 2,000-chapter full payload > 8MB, got ${fullBytes}`);
   assert.ok(fullWorkspace.revision?.workspaceRevision);
 
-  // Spy on Prisma full-prose queries during 30 unchanged refreshes
+  // Spy on ALL Prisma model queries AND raw SQL queries during 30 unchanged refreshes
   const origChapterFindMany = prisma.chapter.findMany;
+  const origSegmentFindMany = prisma.shortStorySegment.findMany;
   const origNovelFindUnique = prisma.novel.findUnique;
+  const origQueryRaw = prisma.$queryRaw;
+  const origQueryRawUnsafe = prisma.$queryRawUnsafe;
   let fullProseQueriesDuringRefresh = 0;
+  let rawSqlQueriesDuringRefresh = 0;
   prisma.chapter.findMany = function spyChapterFindMany(args) {
     if (!args?.select || args.select.content) {
       fullProseQueriesDuringRefresh += 1;
     }
     return origChapterFindMany.call(this, args);
   };
+  prisma.shortStorySegment.findMany = function spySegmentFindMany(args) {
+    if (!args?.select || args.select.content) {
+      fullProseQueriesDuringRefresh += 1;
+    }
+    return origSegmentFindMany.call(this, args);
+  };
   prisma.novel.findUnique = function spyNovelFindUnique(args) {
     if (args?.include?.chapters) {
       fullProseQueriesDuringRefresh += 1;
     }
     return origNovelFindUnique.call(this, args);
+  };
+  prisma.$queryRaw = function spyQueryRaw(...args) {
+    rawSqlQueriesDuringRefresh += 1;
+    return origQueryRaw.apply(this, args);
+  };
+  prisma.$queryRawUnsafe = function spyQueryRawUnsafe(...args) {
+    rawSqlQueriesDuringRefresh += 1;
+    return origQueryRawUnsafe.apply(this, args);
   };
 
   let maxDeltaBytes = 0;
@@ -302,17 +323,21 @@ test("T03: 2,000-chapter book runs 30 unchanged delta refreshes with 0 prose cha
       assert.equal(delta.changed, false);
       assert.equal("workspace" in delta, false);
       assert.equal(delta.revision.chapterCount, 2000);
-      assert.equal(delta.revision.writtenChapterCount, 2000);
+      assert.equal(delta.revision.writtenChapterCount, undefined);
       const bytes = Buffer.byteLength(JSON.stringify(delta), "utf8");
       if (bytes > maxDeltaBytes) maxDeltaBytes = bytes;
     }
   } finally {
     prisma.chapter.findMany = origChapterFindMany;
+    prisma.shortStorySegment.findMany = origSegmentFindMany;
     prisma.novel.findUnique = origNovelFindUnique;
+    prisma.$queryRaw = origQueryRaw;
+    prisma.$queryRawUnsafe = origQueryRawUnsafe;
   }
   const deltaTotalMs = performance.now() - deltaStart;
 
-  assert.equal(fullProseQueriesDuringRefresh, 0, "Unchanged delta refresh must never query full chapter prose");
+  assert.equal(rawSqlQueriesDuringRefresh, 0, "Unchanged delta refresh must not run raw SQL scanning prose");
+  assert.equal(fullProseQueriesDuringRefresh, 0, "Unchanged delta refresh must never query full chapter/segment prose");
   assert.ok(maxDeltaBytes < 2048, `Expected unchanged delta payload < 2KB, got ${maxDeltaBytes} bytes`);
 
   // Verify 30-chapter small book delta works cleanly too
@@ -321,7 +346,7 @@ test("T03: 2,000-chapter book runs 30 unchanged delta refreshes with 0 prose cha
     knownRevision: smallFull.revision.workspaceRevision,
   });
   assert.equal(smallDelta.changed, false);
-  assert.equal(smallDelta.revision.writtenChapterCount, 30);
+  assert.equal(smallFull.revision.writtenChapterCount, 30);
 
   // Mutating a character changes materialsRevision -> delta returns changed: true
   await prisma.character.create({
@@ -419,4 +444,193 @@ test("T03 HTTP routes: /workspace, /workspace/status, and /workspace/delta prese
     server.close();
     await once(server, "close");
   }
+});
+
+test("PR #421 review: workspaceRevision detects bound OutlineRevision drift, CharacterForwardAdjustment/StoryPlan changes, and gateJson content edits", async () => {
+  const { createHash } = require("node:crypto");
+  const { novel, chapters } = await seedBookWithVolumes("pr421-missed-sources");
+
+  // 1. Seed a bound OutlineProject + OutlineRevision v1 + OutlineBookBinding
+  const docV1 = {
+    schemaVersion: 1,
+    story: {
+      nodeId: "story-1",
+      title: "绑定独立大纲测试",
+      premise: "初版核心梗概",
+      synopsis: "初版简介",
+      theme: "成长",
+      tone: "悬疑",
+      endingDirection: "反转收束",
+    },
+    volumes: [{
+      nodeId: "v1",
+      order: 1,
+      title: "第一卷",
+      planningDepth: "detailed",
+      summary: "初版卷纲",
+      chapterNodeIds: ["c1"],
+    }],
+    chapters: [{
+      nodeId: "c1",
+      volumeNodeId: "v1",
+      order: 1,
+      title: "第一章",
+      planningDepth: "detailed",
+      summary: "初版章纲",
+      characterNodeIds: [],
+      payoffNodeIds: [],
+    }],
+    characters: [],
+    payoffs: [],
+    facts: [],
+  };
+  const docV1Json = JSON.stringify(docV1);
+  // Use canonical hash matching OutlineDocument hash or verify via OutlineProject currentVersion/revisionId
+  const { outlineHash } = require("../../dist/modules/planning/outline/openBook/domain/mapping");
+  const project = await prisma.outlineProject.create({
+    data: {
+      title: "绑定独立大纲测试",
+      status: "active",
+      boundNovelId: novel.id,
+      currentVersion: 1,
+    },
+  });
+  const rev1 = await prisma.outlineRevision.create({
+    data: {
+      projectId: project.id,
+      version: 1,
+      documentJson: docV1Json,
+      sourceType: "manual",
+    },
+  });
+  await prisma.outlineProject.update({
+    where: { id: project.id },
+    data: { currentRevisionId: rev1.id },
+  });
+  await prisma.outlineBookBinding.create({
+    data: {
+      id: `binding-${novel.id}`,
+      projectId: project.id,
+      revisionId: rev1.id,
+      revisionVersion: 1,
+      sourceDocumentHash: outlineHash(docV1),
+      novelId: novel.id,
+      requestKey: `req-${novel.id}`,
+      requestHash: createHash("sha256").update(novel.id).digest("hex"),
+      mappingSchemaVersion: 1,
+      mappingJson: JSON.stringify({ volumes: [], chapters: [], characters: [], payoffs: [] }),
+      policyVersion: 1,
+      policyJson: JSON.stringify({ rules: [] }),
+      postCreateStateJson: JSON.stringify({}),
+    },
+  });
+
+  const initialFull = await readDirectorWorkspace(novel.id);
+  assert.equal(initialFull.outlineBinding?.currentVersion, 1);
+  assert.deepEqual(initialFull.outlineBinding?.sourceDifferences, []);
+
+  // Edit the bound outline project to produce v2 revision -> delta MUST return changed: true with sourceDifferences
+  const docV2 = {
+    ...docV1,
+    story: { ...docV1.story, premise: "修订后的新版核心梗概" },
+    volumes: [{ ...docV1.volumes[0], title: "第一卷（已修订）" }],
+  };
+  const rev2 = await prisma.outlineRevision.create({
+    data: {
+      projectId: project.id,
+      version: 2,
+      parentRevisionId: rev1.id,
+      documentJson: JSON.stringify(docV2),
+      sourceType: "manual",
+    },
+  });
+  await prisma.outlineProject.update({
+    where: { id: project.id },
+    data: { currentVersion: 2, currentRevisionId: rev2.id },
+  });
+
+  const afterOutlineEdit = await readDirectorWorkspaceDelta(novel.id, {
+    knownRevision: initialFull.revision.workspaceRevision,
+  });
+  assert.equal(afterOutlineEdit.changed, true, "Editing a bound OutlineProject revision must invalidate workspaceRevision");
+  assert.notEqual(afterOutlineEdit.revision.planningRevision, initialFull.revision.planningRevision);
+  assert.equal(afterOutlineEdit.workspace.outlineBinding?.currentVersion, 2);
+  assert.ok((afterOutlineEdit.workspace.outlineBinding?.sourceDifferences?.length ?? 0) > 0);
+
+  // 2. CharacterForwardAdjustment & StoryPlan changes must invalidate workspaceRevision
+  const char = await prisma.character.create({
+    data: { novelId: novel.id, name: "林晚", role: "主角" },
+  });
+  const afterChar = await readDirectorWorkspaceDelta(novel.id, {
+    knownRevision: afterOutlineEdit.revision.workspaceRevision,
+  });
+  assert.equal(afterChar.changed, true);
+
+  await prisma.characterForwardAdjustment.create({
+    data: {
+      novelId: novel.id,
+      characterId: char.id,
+      revision: 1,
+      effectiveFromChapterOrder: 2,
+      beforeJson: JSON.stringify({ currentGoal: "旧目标" }),
+      afterJson: JSON.stringify({ currentGoal: "新目标" }),
+    },
+  });
+  const afterForwardAdj = await readDirectorWorkspaceDelta(novel.id, {
+    knownRevision: afterChar.revision.workspaceRevision,
+  });
+  assert.equal(afterForwardAdj.changed, true, "CharacterForwardAdjustment must invalidate reviewRevision");
+  assert.notEqual(afterForwardAdj.revision.reviewRevision, afterChar.revision.reviewRevision);
+
+  await prisma.storyPlan.create({
+    data: {
+      novelId: novel.id,
+      chapterId: chapters[1].id,
+      level: "chapter",
+      title: "第二章计划",
+      objective: "推进调查",
+      participantsJson: JSON.stringify([char.id]),
+    },
+  });
+  const afterStoryPlan = await readDirectorWorkspaceDelta(novel.id, {
+    knownRevision: afterForwardAdj.revision.workspaceRevision,
+  });
+  assert.equal(afterStoryPlan.changed, true, "StoryPlan update must invalidate planningRevision");
+  assert.notEqual(afterStoryPlan.revision.planningRevision, afterForwardAdj.revision.planningRevision);
+
+  // 3. gateJson content change (while remaining non-null) must invalidate reviewRevision
+  const runId = `run-gate-${novel.id}`;
+  await prisma.directorNextRun.create({
+    data: {
+      id: runId,
+      novelId: novel.id,
+      driver: "assisted",
+      planVersion: "v2",
+      contractJson: JSON.stringify({ runId, novelId: novel.id, executionEpoch: 0, launchInput: { storyInput: "x" } }),
+      control: {
+        create: {
+          novelId: novel.id,
+          status: "waiting_gate",
+          version: 1,
+          gateJson: JSON.stringify({ gateId: "g1", artifactTypes: ["volume_strategy"] }),
+        },
+      },
+    },
+  });
+  const afterGate1 = await readDirectorWorkspaceDelta(novel.id, {
+    knownRevision: afterStoryPlan.revision.workspaceRevision,
+  });
+  assert.equal(afterGate1.changed, true);
+
+  await prisma.directorNextRunControl.update({
+    where: { runId },
+    data: {
+      gateJson: JSON.stringify({ gateId: "g2", artifactTypes: ["chapter_task_sheet"] }),
+    },
+  });
+  const afterGate2 = await readDirectorWorkspaceDelta(novel.id, {
+    knownRevision: afterGate1.revision.workspaceRevision,
+  });
+  assert.equal(afterGate2.changed, true, "Changing gateJson contents must invalidate reviewRevision");
+  assert.notEqual(afterGate2.revision.reviewRevision, afterGate1.revision.reviewRevision);
 });

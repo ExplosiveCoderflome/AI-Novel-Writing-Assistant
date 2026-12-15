@@ -85,7 +85,10 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
               ...cached,
               data: {
                 ...cached.data,
-                revision: delta.data.revision,
+                revision: {
+                  ...cached.data.revision,
+                  ...delta.data.revision,
+                },
               },
             };
           }
