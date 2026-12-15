@@ -249,3 +249,87 @@ test("changing neighboring prose while the model reads discards its result and a
   assert.equal((await fetch(url)).status, 409);
   assert.equal((await post(route)).status, 409);
 });
+test("final inspection forwards book character names and persists structured annotation metadata while preserving legacy findings", async (t) => {
+  const url = await seed("annotated");
+  await prisma.character.createMany({
+    data: [
+      { id: "char-linwan", novelId: "annotated", name: "林晚", role: "主角" },
+      { id: "char-guchen", novelId: "annotated", name: "顾沉", role: "对手" },
+    ],
+  });
+  const book = await get(url);
+  const [first, second] = book.chapters;
+  let capturedCharacterNames = null;
+  t.mock.method(runner, "runStructuredPrompt", async ({ asset, promptInput }) => {
+    assert.equal(asset.id, "novel.director.final_inspection");
+    capturedCharacterNames = promptInput.book.characterNames;
+    if (promptInput.chapter.order === 1) {
+      return {
+        output: {
+          findings: [
+            {
+              paragraph: 1,
+              quote: "钥匙落进了井里。",
+              problem: "林晚丢下钥匙时的动机交代偏略。",
+              advice: "补一句她决定弃钥的瞬间考量。",
+              category: "continuity",
+              characterNames: ["林晚"],
+              crossChapterTag: "失钥去向",
+            },
+          ],
+        },
+      };
+    }
+    return {
+      output: {
+        findings: [
+          {
+            paragraph: 2,
+            quote: "她拿出钥匙。",
+            problem: "上一章钥匙已经落井，这里没有交代如何找回。",
+            advice: "说明钥匙已被打捞或改用备用钥匙。",
+            category: "continuity",
+            characterNames: ["林晚"],
+            crossChapterTag: "失钥去向",
+          },
+        ],
+      },
+    };
+  });
+
+  const firstRes = await post(url + "/chapters/" + first.id + "/" + first.sourceHash + "/inspect");
+  assert.equal(firstRes.status, 200);
+  const firstFindings = (await firstRes.json()).data;
+  assert.deepEqual([...capturedCharacterNames].sort(), ["林晚", "顾沉"].sort());
+  assert.equal(firstFindings[0].category, "continuity");
+  assert.deepEqual(firstFindings[0].characterNames, ["林晚"]);
+  assert.equal(firstFindings[0].crossChapterTag, "失钥去向");
+
+  const secondRes = await post(url + "/chapters/" + second.id + "/" + second.sourceHash + "/inspect");
+  assert.equal(secondRes.status, 200);
+
+  // Also verify legacy cached findings (without category/characterNames/crossChapterTag) still reload cleanly
+  const third = book.chapters[2];
+  await prisma.directorFinalChapterCheck.create({
+    data: {
+      chapterId: third.id,
+      sourceHash: third.sourceHash,
+      findingsJson: JSON.stringify({
+        findings: [
+          {
+            paragraph: 1,
+            quote: "她在井边揭开了真相。",
+            problem: "揭晓略快。",
+            advice: "增加一句铺垫。",
+          },
+        ],
+      }),
+    },
+  });
+
+  const reloaded = await get(url);
+  assert.equal(reloaded.chapters[0].findings[0].crossChapterTag, "失钥去向");
+  assert.equal(reloaded.chapters[1].findings[0].crossChapterTag, "失钥去向");
+  assert.equal(reloaded.chapters[2].findings[0].category, undefined);
+  assert.equal(reloaded.chapters[2].findings[0].problem, "揭晓略快。");
+});

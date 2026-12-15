@@ -1,3 +1,11 @@
+export type ReviewFindingResolutionStatus = "accepted" | "kept" | "deferred";
+
+export interface SavedFindingResolution {
+  status: ReviewFindingResolutionStatus;
+  updatedAt: string;
+  sourceHash: string;
+}
+
 export interface SavedReviewDraftRecord {
   schemaVersion: 1;
   novelId: string;
@@ -8,6 +16,7 @@ export interface SavedReviewDraftRecord {
   chapterBaselines: Record<string, string>;
   drafts: Record<string, Record<string, string>>;
   messages: Record<string, string>;
+  findingResolutions?: Record<string, SavedFindingResolution>;
 }
 
 export interface ReviewChapterBaseline {
@@ -32,6 +41,7 @@ export interface ReconciledReviewDraft {
   compatibleDrafts: Record<string, Record<string, string>>;
   staleConflicts: StaleReviewDraftConflict[];
   messages: Record<string, string>;
+  findingResolutions: Record<string, SavedFindingResolution>;
   selectedChapterId: string | null;
   selectedFinding?: number | "all";
   savedAt: string;
@@ -65,6 +75,7 @@ export function hasPendingReviewDraftContent(
   drafts: Record<string, Record<string, string>>,
   messages: Record<string, string>,
   currentChapters: Array<{ id: string; fields: Record<string, string> }>,
+  findingResolutions?: Record<string, SavedFindingResolution>,
 ): boolean {
   const fieldsById = new Map(currentChapters.map((item) => [item.id, item.fields]));
   for (const [chapterId, edited] of Object.entries(drafts)) {
@@ -73,6 +84,9 @@ export function hasPendingReviewDraftContent(
     for (const [key, value] of Object.entries(edited)) {
       if (base[key] !== value) return true;
     }
+  }
+  if (findingResolutions && Object.keys(findingResolutions).length > 0) {
+    return true;
   }
   return Object.values(messages).some((text) => text.trim().length > 0);
 }
@@ -163,6 +177,9 @@ export function loadReviewDraftFromStorage(
           : {},
       drafts: parsed.drafts,
       messages: parsed.messages && typeof parsed.messages === "object" ? parsed.messages : {},
+      ...(parsed.findingResolutions && typeof parsed.findingResolutions === "object"
+        ? { findingResolutions: parsed.findingResolutions }
+        : {}),
     };
   } catch {
     return null;
@@ -218,10 +235,32 @@ export function reconcileSavedReviewDraft(
   const selectedChapterId =
     saved.selectedChapterId && byId.has(saved.selectedChapterId) ? saved.selectedChapterId : null;
 
+  const compatibleResolutions: Record<string, SavedFindingResolution> = {};
+  if (saved.findingResolutions && typeof saved.findingResolutions === "object") {
+    for (const [key, entry] of Object.entries(saved.findingResolutions)) {
+      if (
+        !entry
+        || typeof entry !== "object"
+        || (entry.status !== "accepted" && entry.status !== "kept" && entry.status !== "deferred")
+        || typeof entry.sourceHash !== "string"
+        || typeof entry.updatedAt !== "string"
+      ) {
+        continue;
+      }
+      const sep = key.lastIndexOf(":");
+      const chapterId = sep > 0 ? key.slice(0, sep) : "";
+      const current = byId.get(chapterId);
+      if (current && current.sourceHash === entry.sourceHash) {
+        compatibleResolutions[key] = entry;
+      }
+    }
+  }
+
   return {
     compatibleDrafts,
     staleConflicts,
     messages: saved.messages,
+    findingResolutions: compatibleResolutions,
     selectedChapterId,
     selectedFinding: saved.selectedFinding,
     savedAt: saved.savedAt,
