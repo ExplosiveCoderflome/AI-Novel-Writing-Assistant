@@ -3,10 +3,11 @@ import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextV
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams, useLocation, useNavigate } from "react-router-dom";
-import { createDirectorCommandKey, getDirectorRunDetail, getDirectorRuntimeStatus, getDirectorSummary, getDirectorWorkspace, pauseActiveDirectorRun, submitDirectorCommand, type DirectorDriver } from "@/api/directorNext";
+import type { ApiResponse } from "@ai-novel/shared/types/api";
+import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
+import { createDirectorCommandKey, getDirectorRunDetail, getDirectorRuntimeStatus, getDirectorSummary, getDirectorWorkspace, getDirectorWorkspaceDelta, pauseActiveDirectorRun, submitDirectorCommand, type DirectorDriver, type DirectorWorkspace } from "@/api/directorNext";
 import { useLLMStore } from "@/store/llmStore";
 import {directorPollInterval} from "./polling";
-import { getNovelDetail } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
 import DirectorPanel, {canLaunchDirectorRun, resolveReplanNavigation, type PanelPlanEditorRenderer} from "@/components/directorNext/DirectorPanel";
@@ -71,22 +72,51 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const runId = summaryQuery.data?.data?.runId;
   const detailQuery = useQuery({ queryKey: [...queryKeys.directorNext.detail(novelId),runId], queryFn: () => getDirectorRunDetail(runId!), enabled: !preview && !!runId && !summaryQuery.isError, retry: false, refetchInterval: poll });
   const diagnosticQuery = useQuery({queryKey: ["directorRuntimeStatus",novelId], queryFn: () => getDirectorRuntimeStatus(novelId), enabled: !preview && !!novelId && (summaryQuery.isError || detailQuery.isError), retry: false, refetchInterval: false});
-  const bookQuery = useQuery({ queryKey: ["directorBookWorkspace",novelId], queryFn: () => getDirectorWorkspace(novelId), enabled: !preview && !!novelId, retry: false, refetchInterval: query => query.state.error ? directorPollInterval(query.state.error,query.state.errorUpdateCount) : 10000 });
+  const bookQuery = useQuery({
+    queryKey: ["directorBookWorkspace", novelId],
+    queryFn: async (): Promise<ApiResponse<DirectorWorkspace>> => {
+      const cached = queryClient.getQueryData<ApiResponse<DirectorWorkspace>>(["directorBookWorkspace", novelId]);
+      const knownRevision = cached?.data?.revision?.workspaceRevision;
+      if (knownRevision && cached?.data) {
+        const delta = await getDirectorWorkspaceDelta(novelId, knownRevision);
+        if (delta.data) {
+          if (!delta.data.changed) {
+            return {
+              ...cached,
+              data: {
+                ...cached.data,
+                revision: {
+                  ...cached.data.revision,
+                  ...delta.data.revision,
+                },
+              },
+            };
+          }
+          return { success: true, data: delta.data.workspace };
+        }
+      }
+      return getDirectorWorkspace(novelId);
+    },
+    enabled: !preview && !!novelId,
+    retry: false,
+    refetchInterval: query => query.state.error ? directorPollInterval(query.state.error, query.state.errorUpdateCount) : 10000,
+  });
   const book = preview ? previewBook : bookQuery.data?.data;
   const savedReview=book ? resolveSavedReview(book,params) : null;
   const detail = detailQuery.data?.data;
-  const novelQuery = useQuery({queryKey: ["directorNovelMetadata",novelId],queryFn:()=>getNovelDetail(novelId),enabled:!preview && !!novelId,retry:false});
   const view = preview ? previewView(params.get("state") ?? "running") : detail?.view ?? summaryQuery.data?.data;
   useWorkspaceActivity(novelId, preview, view?.workspaceActivity, detail ? detailQuery.dataUpdatedAt : summaryQuery.dataUpdatedAt);
   const error = detailQuery.error ?? summaryQuery.error;
   const diagnostic = diagnosticQuery.data?.data;
-  const metadata = novelQuery.data?.data;
+  const bookWorldId = book?.novel.worldId ?? book?.materials.world?.id ?? null;
+  const bookDescription = book?.materials.description ?? null;
+  const bookDirectorVersion = book?.novel.directorVersion ?? book?.revision?.directorVersion ?? null;
   const { target: replanTarget, clear: clearReplanQuery } = resolveReplanNavigation(view, params.get("replanChapter"));
   const nextOutlineChapter = book?.outlineBinding ? nextUnwrittenChapter(book.chapters, book.novel.estimatedChapterCount ?? 1) : null;
   const outlineCanLaunch = !error && !summaryQuery.isLoading && (!view || canLaunchDirectorRun(view));
   const canUseBookEditAction = (action: BookEditSuggestedAction) => action.kind !== "start_chapter_writing"
     || Boolean(book && !bookQuery.isError && (!book.outlineBinding
-      || (metadata && outlineCanLaunch && action.fromChapter === nextOutlineChapter && action.toChapter === nextOutlineChapter)));
+      || (outlineCanLaunch && action.fromChapter === nextOutlineChapter && action.toChapter === nextOutlineChapter)));
   const replanFocus = replanTarget && book ? describeWorkspaceFocus(
     replanTarget.planId ? {kind: "plan", id: replanTarget.planId} : {kind: "chapter", id: replanTarget.chapterId},
     book, null, uiI18n.resolvedLanguage === "en" ? "en" : "zh-CN",
@@ -141,7 +171,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       if (!llm.provider || !llm.model) {
         throw new Error(uiI18n.t("bookEditSelectModelFirst", { ns: "directorNext" }));
       }
-      const storyInput = (book?.continuationStoryInput ?? metadata?.description ?? book?.novel.title ?? "").trim();
+      const storyInput = (book?.continuationStoryInput ?? bookDescription ?? book?.novel.title ?? "").trim();
       if (!storyInput) {
         throw new Error(uiI18n.t("bookEditMissingStoryInput", { ns: "directorNext" }));
       }
@@ -155,7 +185,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
         launchInput: {
           storyInput,
           estimatedChapterCount,
-          worldMode: metadata?.worldId || book?.materials.world ? "reuse" : "skip",
+          worldMode: bookWorldId || book?.materials.world ? "reuse" : "skip",
           targetMode: "opening",
           provider: llm.provider,
           model: llm.model,
@@ -190,9 +220,9 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
     setEditingChapterId(proseImpactQueue[0]?.chapterId ?? null);
   };
   useEffect(() => {
-    if (!preview && metadata?.directorVersion === "v1") navigate(`/novels/${encodeURIComponent(novelId)}/edit`, {replace: true});
-  }, [metadata?.directorVersion, navigate, novelId, preview]);
-  const startForm = !preview && book && metadata ? (range: {from:number;to:number}|null, driver: DirectorDriver = "assisted") => book.outlineBinding ? <OutlineWritingControls key={`${view?.runId ?? novelId}:${book.chapters.filter(chapter=>chapter.content?.trim()).length}`} book={book} initialStory={metadata.description ?? ""} worldId={metadata.worldId}/> : <DirectorStart key={`${view?.runId ?? novelId}:${range?.from ?? "planning"}`} novelId={novelId} estimatedChapterCount={book.novel.estimatedChapterCount} nextChapter={Math.max(0,...book.chapters.filter(chapter=>chapter.content?.trim()).map(chapter=>chapter.order))+1} initialStory={book.continuationStoryInput ?? metadata.description ?? ""} worldId={metadata.worldId} suggestedRange={range} initialDriver={driver}/> : null;
+    if (!preview && bookDirectorVersion === "v1") navigate(`/novels/${encodeURIComponent(novelId)}/edit`, {replace: true});
+  }, [bookDirectorVersion, navigate, novelId, preview]);
+  const startForm = !preview && book ? (range: {from:number;to:number}|null, driver: DirectorDriver = "assisted") => book.outlineBinding ? <OutlineWritingControls key={`${view?.runId ?? novelId}:${book.chapters.filter(hasChapterProse).length}`} book={book} initialStory={bookDescription ?? ""} worldId={bookWorldId}/> : <DirectorStart key={`${view?.runId ?? novelId}:${range?.from ?? "planning"}`} novelId={novelId} estimatedChapterCount={book.novel.estimatedChapterCount} nextChapter={Math.max(0,...book.chapters.filter(hasChapterProse).map(chapter=>chapter.order))+1} initialStory={book.continuationStoryInput ?? bookDescription ?? ""} worldId={bookWorldId} suggestedRange={range} initialDriver={driver}/> : null;
   const canOpenPreparation = startForm && !error && (!view || canLaunchDirectorRun(view));
 
   const reviewType = savedReview?.type;

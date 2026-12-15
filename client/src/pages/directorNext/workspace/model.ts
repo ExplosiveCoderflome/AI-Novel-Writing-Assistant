@@ -1,4 +1,5 @@
 import type { CharacterTimeline } from "@ai-novel/shared/types/novel";
+import { hasChapterProse, type ChapterProseStatusFields } from "@ai-novel/shared/types/director/workspaceStatus";
 import type {DirectorWorkspace} from "@/api/directorNext";
 
 // Saved creative assets only. The legacy shelf's workflow projection is intentionally excluded.
@@ -8,8 +9,8 @@ export type WorkspaceCharacter = WorkspaceBook["materials"]["characters"][number
 export type Selection = { kind: "story" | "world" | "world_map" | "character_graph" | "character_timeline" | "production_flow" | "characters" | "volumes" | "foreshadowing" | "resources" } | { kind: "chapter" | "character" | "character_resources" | "volume" | "plan"; id: string } | { kind: "beat"; id: string; volumeId: string };
 export type HistoryBoundary = number | null | "latest";
 
-export function readableChapter(chapter: { content: string | null }) {
-  return Boolean(chapter.content?.trim());
+export function readableChapter(chapter: ChapterProseStatusFields) {
+  return hasChapterProse(chapter);
 }
 
 export function resolveSelection(selection: Selection | null, book: WorkspaceBook): Selection {

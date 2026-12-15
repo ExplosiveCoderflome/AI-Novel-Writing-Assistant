@@ -19,6 +19,8 @@ export interface DirectorNextHttpDeps {
   readNovelInvocation?: (novelId: string, invocationId: string) => Promise<unknown>;
   readNovelUsage?: (novelId: string, query: {limit?: number; cursor?: string; chapterId?: string; stage?: string; provider?: string; model?: string; status?: "completed" | "partial" | "failed"}) => Promise<unknown>;
   readWorkspace?: (novelId: string) => Promise<unknown>;
+  readWorkspaceStatus?: (novelId: string) => Promise<unknown>;
+  readWorkspaceDelta?: (novelId: string, options?: { knownRevision?: string | null }) => Promise<unknown>;
   readProductionFlow?: (novelId: string, options?: { chapterId?: string; locale?: "zh-CN" | "en" }) => Promise<unknown>;
   readChapterContractPreview?: (novelId: string, chapterId: string) => Promise<unknown>;
   readChapterChangeReport?: (novelId: string, chapterId: string) => Promise<unknown>;
@@ -212,6 +214,20 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     if (!id.success) {sendValidationError(res,id.error);return;}
     if (!deps.readWorkspace) {res.status(404).json({success:false,error:"小说内容入口未配置。"});return;}
     res.json({success:true,data:await deps.readWorkspace(id.data)});
+  }));
+  router.get("/novels/:novelId/workspace/status",asyncRoute(async(req,res)=>{
+    const id=nonEmpty.safeParse(req.params.novelId);
+    if (!id.success) {sendValidationError(res,id.error);return;}
+    if (!deps.readWorkspaceStatus) {res.status(404).json({success:false,error:"工作台状态入口未配置。"});return;}
+    res.json({success:true,data:await deps.readWorkspaceStatus(id.data)});
+  }));
+  router.get("/novels/:novelId/workspace/delta",asyncRoute(async(req,res)=>{
+    const id=nonEmpty.safeParse(req.params.novelId);
+    const query=z.object({knownRevision:z.string().trim().min(1).max(128).optional()}).safeParse(req.query);
+    if (!id.success) {sendValidationError(res,id.error);return;}
+    if (!query.success) {sendValidationError(res,query.error);return;}
+    if (!deps.readWorkspaceDelta) {res.status(404).json({success:false,error:"工作台增量刷新入口未配置。"});return;}
+    res.json({success:true,data:await deps.readWorkspaceDelta(id.data,{knownRevision:query.data.knownRevision ?? null})});
   }));
   router.get("/novels/:novelId/production-flow",asyncRoute(async(req,res)=>{
     const id=nonEmpty.safeParse(req.params.novelId);

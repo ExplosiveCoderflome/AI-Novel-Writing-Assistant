@@ -1,6 +1,7 @@
 import type { OutlineDocument } from "@ai-novel/shared/types/outline";
 
 import { inferRequiredChapterCountFromBeatSheet } from "@ai-novel/shared/types/volumeBeatCoverage";
+import { hasChapterProse, type ChapterProseStatusFields } from "@ai-novel/shared/types/director/workspaceStatus";
 
 const plannedCount = (volume: OutlineDocument["volumes"][number]) => volume.beats ? inferRequiredChapterCountFromBeatSheet({beats: volume.beats}) : 0;
 
@@ -22,8 +23,8 @@ export function suggestedChapterCount(document: OutlineDocument): number {
   const complete = document.volumes.length && document.volumes.every(volume => volume.planningDepth === "detailed" && document.chapters.some(chapter => chapter.volumeNodeId === volume.nodeId));
   return complete ? Math.max(document.chapters.length, minimum) : Math.max(80, document.chapters.length, minimum);
 }
-export function nextUnwrittenChapter(chapters: Array<{order:number;content:string|null}>, total:number): number | null {
-  const written = new Set(chapters.filter(chapter=>chapter.content?.trim()).map(chapter=>chapter.order));
+export function nextUnwrittenChapter(chapters: Array<{order:number} & ChapterProseStatusFields>, total:number): number | null {
+  const written = new Set(chapters.filter(hasChapterProse).map(chapter=>chapter.order));
   for (let order=1;order<=total;order++) if (!written.has(order)) return order;
   return null;
 }

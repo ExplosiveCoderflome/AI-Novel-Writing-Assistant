@@ -135,6 +135,10 @@ export interface SimpleCreationShelfProjection {
     title: string;
     creationExperience: CreationExperience;
     estimatedChapterCount: number | null;
+    directorVersion?: "v1" | "v2";
+    directorEpoch?: number;
+    activeManuscriptProjectId?: string | null;
+    worldId?: string | null;
   };
   progress: {
     directorTaskId: string | null;
@@ -160,6 +164,10 @@ export interface SimpleCreationShelfProjection {
     status: SimpleCreationShelfChapterStatus;
     wordCount: number;
     content: string | null;
+    hasContent?: boolean;
+    contentAvailability?: import("./director/workspaceStatus.js").ChapterContentAvailability;
+    contentHash?: string | null;
+    contentVersion?: string;
     updatedAt: string;
     authorProvenance?: ChapterAuthorProvenance;
     humanEditedAt?: string | null;

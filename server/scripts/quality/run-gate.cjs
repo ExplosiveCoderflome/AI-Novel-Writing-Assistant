@@ -125,6 +125,7 @@ const tests = [
   "tests/directorNext/issue415Stage3DialogueFeedbackSqlite.test.js",
   "tests/directorNext/issue415Stage4LongFormSimulationSqlite.test.js",
   "tests/directorNext/v2WorkbenchBugs20261215Sqlite.test.js",
+  "tests/directorNext/v2Stage1WorkspaceStatusAndDeltaSqlite.test.js",
   "tests/directorNext/candidateReferenceContext.test.js",
   "tests/novelDirectorCandidateRuntime.test.js",
   "tests/openingCandidateHomogenization.test.js",

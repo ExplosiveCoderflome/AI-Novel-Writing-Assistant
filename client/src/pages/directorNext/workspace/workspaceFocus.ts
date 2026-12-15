@@ -1,3 +1,4 @@
+import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
 import type { Selection, WorkspaceBook } from "./model";
 
 export interface WorkspaceFocusContext {
@@ -29,7 +30,7 @@ export function describeWorkspaceFocus(
     const title = chapter.title?.trim() || (isEn ? `Chapter ${chapter.order}` : `第 ${chapter.order} 章`);
     return {
       label: isEn ? `Chapter ${chapter.order} · ${title}` : `第 ${chapter.order} 章 · ${title}`,
-      context: `作者当前正在阅读第 ${chapter.order} 章《${title}》（chapterId=${chapter.id}，${chapter.content?.trim() ? "已有正文，受保护不可静默覆盖" : "尚无正文"}）。`,
+      context: `作者当前正在阅读第 ${chapter.order} 章《${title}》（chapterId=${chapter.id}，${hasChapterProse(chapter) ? "已有正文，受保护不可静默覆盖" : "尚无正文"}）。`,
     };
   }
 
