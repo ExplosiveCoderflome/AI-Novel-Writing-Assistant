@@ -285,7 +285,16 @@ export function useChapterEditorSession(input: {
       keepConflicts: true,
     });
     lastKnownStoredSavedAtRef.current = null;
-    setConflict((prev) => (prev?.kind === "other_tab_updated" ? prev : null));
+    setConflict((prev) => {
+      if (!prev) return null;
+      if (prev.kind === "other_tab_updated" || prev.kind === "manuscript_changed") {
+        return prev;
+      }
+      if (prev.kind === "baseline_changed" && prev.draft.tabId !== identity.tabId) {
+        return prev;
+      }
+      return null;
+    });
     setStorageError(null);
     setSavedMeta(null);
   }, [activeManuscriptId, conflict, edition.id, identity.tabId, novelId]);

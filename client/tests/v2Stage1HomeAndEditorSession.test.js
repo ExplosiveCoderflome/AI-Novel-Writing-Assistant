@@ -657,6 +657,69 @@ test("T05 regression (#427 P1): normal save during unresolved dual-tab conflict 
     });
     assert.equal(latestSession.conflict, null);
     assert.equal(loadChapterDraftConflictsFromStorage("book-p1", "ch-p1", null).length, 0);
+
+    // 7. manuscript_changed conflict banner stays visible across normal save until explicitly resolved
+    saveChapterDraftToStorage({
+      schemaVersion: 1,
+      novelId: "book-p1",
+      chapterId: "ch-ms",
+      chapterOrder: 22,
+      activeManuscriptId: null,
+      title: "第二十二章",
+      content: "旧手稿未保存草稿。",
+      cursorStart: 0,
+      cursorEnd: 0,
+      scrollTop: 0,
+      baseUpdatedAt: baseEdition.updatedAt,
+      baseContentVersion: baseEdition.contentVersion,
+      baseContentHash: hashChapterProse(baseEdition.content),
+      deviceId: "dev-a",
+      deviceLabel: "Chrome",
+      tabId: "tab-old",
+      savedAt: "2026-12-15T10:06:00.000Z",
+    });
+    const msEdition = { ...baseEdition, id: "ch-ms", order: 22, title: "第二十二章" };
+    await React.act(async () => {
+      root.unmount();
+    });
+    latestSession = null;
+    root = createRoot(rootEl);
+    function ManuscriptHarness(props) {
+      latestSession = useChapterEditorSession({
+        novelId: "book-p1",
+        activeManuscriptId: "ms-2",
+        edition: props.edition,
+        isPreview: false,
+        canInlineEdit: true,
+        isLocked: false,
+        isWriting: false,
+        isEditing: props.isEditing,
+        dirty: props.dirty,
+        draftTitle: props.draftTitle,
+        draftContent: props.draftContent,
+        onRestoreDraft: () => {},
+      });
+      return null;
+    }
+    await React.act(async () => {
+      root.render(React.createElement(ManuscriptHarness, {
+        edition: msEdition,
+        isEditing: true,
+        dirty: true,
+        draftTitle: msEdition.title,
+        draftContent: "新手稿正常保存内容。",
+      }));
+    });
+    assert.equal(latestSession.conflict?.kind, "manuscript_changed");
+    await React.act(async () => {
+      latestSession.clearSavedDraft();
+    });
+    assert.equal(latestSession.conflict?.kind, "manuscript_changed", "Normal save must keep manuscript_changed banner consistent with preserved fallback draft");
+    await React.act(async () => {
+      latestSession.clearSavedDraft(latestSession.conflict.draft, { clearOtherTabConflicts: true });
+    });
+    assert.equal(latestSession.conflict, null);
+    assert.equal(loadChapterDraftFromStorage("book-p1", "ch-ms", "ms-2"), null);
   } finally {
     await React.act(async () => {
       root.unmount();
