@@ -726,7 +726,9 @@ export class NovelVolumeService {
     if (workspace.source === "legacy" && hasPayoffLedgerSourceSignals(workspace.volumes)) {
       this.syncPayoffLedger(novelId);
     }
-    return workspace;
+    return workspace.source === "legacy" && workspace.volumes.length > 0
+      ? { ...workspace, source: "volume" }
+      : workspace;
   }
 
   async generateVolumes(novelId: string, options: VolumeGenerateOptions = {}): Promise<VolumePlanDocument> {

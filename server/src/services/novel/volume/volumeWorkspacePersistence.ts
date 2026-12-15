@@ -657,18 +657,22 @@ export async function ensureVolumeWorkspaceDocument(params: {
   });
   const versionId = randomUUID();
   const versionNumber = (latestVersion?.version ?? 0) + 1;
-  const document = { ...legacyDocument, activeVersionId: versionId };
+  const persistedDocument: VolumePlanDocument = {
+    ...legacyDocument,
+    source: "volume",
+    activeVersionId: versionId,
+  };
   const created = await runVolumeWorkspaceTransaction(async (tx) => {
     // Concurrent migrations may both see an empty workspace. Only the winner installs its rows.
     const count = await tx.$executeRaw`
       INSERT INTO "VolumePlanVersion" ("id", "novelId", "version", "status", "contentJson", "diffSummary", "updatedAt")
-      VALUES (${versionId}, ${novelId}, ${versionNumber}, 'active', ${serializeVolumeWorkspaceDocument(document)},
+      VALUES (${versionId}, ${novelId}, ${versionNumber}, 'active', ${serializeVolumeWorkspaceDocument(persistedDocument)},
         '从旧版主线/大纲自动回填为卷级方案。', CURRENT_TIMESTAMP)
       ON CONFLICT ("novelId", "version") DO NOTHING
     `;
     if (count === 0) return false;
-    await persistActiveVolumeWorkspace(tx, novelId, document, versionId);
+    await persistActiveVolumeWorkspace(tx, novelId, persistedDocument, versionId);
     return true;
   });
-  return created ? document : ensureVolumeWorkspaceDocument(params);
+  return created ? { ...persistedDocument, source: "legacy" } : ensureVolumeWorkspaceDocument(params);
 }
