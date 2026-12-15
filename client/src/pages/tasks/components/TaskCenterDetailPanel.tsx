@@ -110,7 +110,7 @@ export default function TaskCenterDetailPanel(props: TaskCenterDetailPanelProps)
             <TaskQueueActionRow
               title={uiI18n.t("openSourcePage", {ns: "tasks"})}
               consequence={uiI18n.t("presentation.opensTheTaskSSourcePageWithoutChangingIts", {ns: "tasks"})}
-              action={<Button asChild size="sm" variant="outline"><Link to={getTaskHistorySourceHref(task)}>{uiI18n.t("openSourcePage", {ns: "tasks"})}</Link></Button>}
+              action={<Button asChild size="sm" variant="outline"><Link to={getTaskHistorySourceHref(task)} state={{ from: "tasks" }}>{uiI18n.t("openSourcePage", {ns: "tasks"})}</Link></Button>}
             />
 
             <details className="group border-t border-border/35 pt-3">

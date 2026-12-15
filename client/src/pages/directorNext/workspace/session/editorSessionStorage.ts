@@ -123,14 +123,14 @@ function randomShortId(prefix: string): string {
 }
 
 function detectDefaultDeviceLabel(): string {
-  if (typeof navigator === "undefined") return "当前浏览器";
+  if (typeof navigator === "undefined") return "";
   const ua = navigator.userAgent || "";
-  if (/Electron/i.test(ua)) return "桌面端";
-  if (/Edg\//i.test(ua)) return "Edge 浏览器";
-  if (/Chrome\//i.test(ua)) return "Chrome 浏览器";
-  if (/Firefox\//i.test(ua)) return "Firefox 浏览器";
-  if (/Safari\//i.test(ua)) return "Safari 浏览器";
-  return "当前浏览器";
+  if (/Electron/i.test(ua)) return "Desktop";
+  if (/Edg\//i.test(ua)) return "Edge";
+  if (/Chrome\//i.test(ua)) return "Chrome";
+  if (/Firefox\//i.test(ua)) return "Firefox";
+  if (/Safari\//i.test(ua)) return "Safari";
+  return "";
 }
 
 export function getOrCreateEditorDeviceIdentity(
@@ -431,10 +431,14 @@ export function clearChapterDraftFromStorage(
   chapterId: string,
   activeManuscriptId?: string | null,
   storage: MinimalStorage | null = defaultLocalStorage(),
+  options?: { clearFallbackDefault?: boolean },
 ): void {
   if (!storage || !novelId || !chapterId) return;
   try {
     storage.removeItem(buildChapterDraftStorageKey(novelId, chapterId, activeManuscriptId));
+    if (options?.clearFallbackDefault && activeManuscriptId) {
+      storage.removeItem(buildChapterDraftStorageKey(novelId, chapterId, null));
+    }
   } catch {
     // Ignore storage cleanup failures.
   }

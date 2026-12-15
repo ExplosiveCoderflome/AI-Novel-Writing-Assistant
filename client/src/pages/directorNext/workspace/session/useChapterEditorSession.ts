@@ -143,20 +143,31 @@ export function useChapterEditorSession(input: {
     }
   }, [identity]);
 
-  // Restore saved local draft on chapter mount (runs once per chapter mount).
+  // Restore saved local draft on chapter mount or once editing becomes available (e.g. after live streaming finishes).
   const hydratedChapterRef = useRef<string | null>(null);
   useEffect(() => {
     if (isPreview || !novelId || !edition.id) return;
     const chapterKey = `${novelId}:${activeManuscriptId ?? "default"}:${edition.id}`;
     if (hydratedChapterRef.current === chapterKey) return;
-    hydratedChapterRef.current = chapterKey;
 
     const saved = loadChapterDraftFromStorage(novelId, edition.id, activeManuscriptId);
-    if (!saved) return;
+    if (!saved) {
+      hydratedChapterRef.current = chapterKey;
+      return;
+    }
     lastKnownStoredSavedAtRef.current = saved.savedAt;
 
     const reconciled = reconcileChapterDraft(saved, edition, activeManuscriptId);
-    if (reconciled.status === "restorable" && canInlineEdit && !isLocked && !isWriting) {
+    if (reconciled.status === "none") {
+      hydratedChapterRef.current = chapterKey;
+      return;
+    }
+    if (reconciled.status === "restorable") {
+      if (!canInlineEdit || isLocked || isWriting) {
+        // Defer hydration until editing is permitted so the saved draft is neither skipped nor silently overwritten.
+        return;
+      }
+      hydratedChapterRef.current = chapterKey;
       setSavedMeta({
         deviceLabel: reconciled.draft.deviceLabel,
         savedAt: reconciled.draft.savedAt,
@@ -167,6 +178,7 @@ export function useChapterEditorSession(input: {
       return;
     }
     if (reconciled.status === "conflict") {
+      hydratedChapterRef.current = chapterKey;
       setConflict({
         kind: reconciled.kind,
         draft: reconciled.draft,
@@ -211,17 +223,32 @@ export function useChapterEditorSession(input: {
     return () => window.removeEventListener("storage", handleStorage);
   }, [activeManuscriptId, edition.id, identity.tabId, isPreview, novelId]);
 
-  const clearSavedDraft = useCallback(() => {
-    clearChapterDraftFromStorage(novelId, edition.id, activeManuscriptId);
+  const clearSavedDraft = useCallback((resolvedConflictDraft?: SavedChapterDraftRecord | null) => {
+    const clearFallbackDefault = Boolean(
+      resolvedConflictDraft
+        && activeManuscriptId
+        && (resolvedConflictDraft.activeManuscriptId ?? null) !== activeManuscriptId,
+    );
+    clearChapterDraftFromStorage(novelId, edition.id, activeManuscriptId, undefined, {
+      clearFallbackDefault: clearFallbackDefault || Boolean(conflict?.kind === "manuscript_changed"),
+    });
+    if (resolvedConflictDraft && (resolvedConflictDraft.activeManuscriptId ?? null) !== (activeManuscriptId ?? null)) {
+      clearChapterDraftFromStorage(novelId, edition.id, resolvedConflictDraft.activeManuscriptId);
+    } else if (conflict?.kind === "manuscript_changed") {
+      clearChapterDraftFromStorage(novelId, edition.id, conflict.draft.activeManuscriptId);
+    }
     lastKnownStoredSavedAtRef.current = null;
     setConflict(null);
     setStorageError(null);
     setSavedMeta(null);
-  }, [activeManuscriptId, edition.id, novelId]);
+  }, [activeManuscriptId, conflict, edition.id, novelId]);
 
-  const dismissConflictKeepingCurrent = useCallback(() => {
+  const dismissConflictKeepingCurrent = useCallback((clearFallbackManuscriptDraft = false) => {
+    if (clearFallbackManuscriptDraft && conflict?.kind === "manuscript_changed") {
+      clearChapterDraftFromStorage(novelId, edition.id, conflict.draft.activeManuscriptId);
+    }
     setConflict(null);
-  }, []);
+  }, [conflict, edition.id, novelId]);
 
   const updateCursor = useCallback((start: number | null, end: number | null) => {
     cursorRef.current = { start, end };

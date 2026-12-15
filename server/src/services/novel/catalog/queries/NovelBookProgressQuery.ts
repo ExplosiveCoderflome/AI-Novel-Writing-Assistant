@@ -108,8 +108,12 @@ async function readBatchNovelBookDirectors(books: Book[]): Promise<Map<string, B
 }
 
 /** Indexed catalog reads only; never execute a workflow or infer completion from task success. */
-export async function readNovelBookProgress(books: Book[]): Promise<Map<string, NovelBookProgress>> {
+export async function readNovelBookProgress(
+  books: Book[],
+  options?: { includeLatestWrittenChapter?: boolean },
+): Promise<Map<string, NovelBookProgress>> {
   if (!books.length) return new Map();
+  const includeLatestWrittenChapter = Boolean(options?.includeLatestWrittenChapter);
 
   const written = new Map<string, number>();
   const latestOrderByNovelId = new Map<string, number>();
@@ -133,28 +137,30 @@ export async function readNovelBookProgress(books: Book[]): Promise<Map<string, 
     const latestPairs: Array<{ novelId: string; order: number }> = [];
     for (const row of counts) {
       written.set(row.novelId, Number(row.written));
-      if (row.latestOrder != null) {
+      if (includeLatestWrittenChapter && row.latestOrder != null) {
         const order = Number(row.latestOrder);
         latestOrderByNovelId.set(row.novelId, order);
         latestPairs.push({ novelId: row.novelId, order });
       }
     }
 
-    for (const pairChunk of chunkArray(latestPairs, 80)) {
-      const pairPredicates = pairChunk.map((pair) =>
-        Prisma.sql`("novelId" = ${pair.novelId} AND "order" = ${pair.order})`,
-      );
-      const latestRows = await prisma.$queryRaw<Array<{ id: string; novelId: string }>>(Prisma.sql`
-        SELECT "id", "novelId" FROM "Chapter"
-        WHERE (${Prisma.join(pairPredicates, " OR ")})
-          AND LENGTH(TRIM(REPLACE(REPLACE(REPLACE(COALESCE("content", ''), ${"\n"}, ''), ${"\r"}, ''), ${"\t"}, ''))) > 0
-          AND (NOT EXISTS (SELECT 1 FROM "ManuscriptProject" p WHERE p."novelId" = "Chapter"."novelId")
-            OR EXISTS (SELECT 1 FROM "ManuscriptUnit" u JOIN "ManuscriptProject" p ON p."id" = u."projectId"
-              WHERE p."novelId" = "Chapter"."novelId" AND u."chapterId" = "Chapter"."id" AND u."status" = 'active'))
-        ORDER BY "updatedAt" DESC, "id" DESC`);
-      for (const row of latestRows) {
-        if (!latestChapterIdByNovelId.has(row.novelId)) {
-          latestChapterIdByNovelId.set(row.novelId, row.id);
+    if (includeLatestWrittenChapter) {
+      for (const pairChunk of chunkArray(latestPairs, 80)) {
+        const pairPredicates = pairChunk.map((pair) =>
+          Prisma.sql`("novelId" = ${pair.novelId} AND "order" = ${pair.order})`,
+        );
+        const latestRows = await prisma.$queryRaw<Array<{ id: string; novelId: string }>>(Prisma.sql`
+          SELECT "id", "novelId" FROM "Chapter"
+          WHERE (${Prisma.join(pairPredicates, " OR ")})
+            AND LENGTH(TRIM(REPLACE(REPLACE(REPLACE(COALESCE("content", ''), ${"\n"}, ''), ${"\r"}, ''), ${"\t"}, ''))) > 0
+            AND (NOT EXISTS (SELECT 1 FROM "ManuscriptProject" p WHERE p."novelId" = "Chapter"."novelId")
+              OR EXISTS (SELECT 1 FROM "ManuscriptUnit" u JOIN "ManuscriptProject" p ON p."id" = u."projectId"
+                WHERE p."novelId" = "Chapter"."novelId" AND u."chapterId" = "Chapter"."id" AND u."status" = 'active'))
+          ORDER BY "updatedAt" DESC, "id" DESC`);
+        for (const row of latestRows) {
+          if (!latestChapterIdByNovelId.has(row.novelId)) {
+            latestChapterIdByNovelId.set(row.novelId, row.id);
+          }
         }
       }
     }
@@ -186,8 +192,12 @@ export async function readNovelBookProgress(books: Book[]): Promise<Map<string, 
         ? shortStoryProgress.get(book.id) ?? { writtenWords: 0, shortStoryCompleted: false }
         : {}),
       targetChapters: book.estimatedChapterCount && book.estimatedChapterCount > 0 ? book.estimatedChapterCount : null,
-      latestWrittenChapterId,
-      latestWrittenChapterOrder,
+      ...(includeLatestWrittenChapter
+        ? {
+          latestWrittenChapterId,
+          latestWrittenChapterOrder,
+        }
+        : {}),
       director: director
         ? {
           runId: director.runId,

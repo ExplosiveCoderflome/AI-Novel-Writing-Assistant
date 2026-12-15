@@ -212,7 +212,7 @@ export async function readNovelHomeOverview(): Promise<HomeOverviewResponse> {
       directorEpoch: entry.row.directorEpoch,
       narrativeForm: entry.row.narrativeForm,
       estimatedChapterCount: entry.row.estimatedChapterCount,
-    }))),
+    })), { includeLatestWrittenChapter: true }),
     listLatestVisibleAutoDirectorTasksByNovelIds(v1LongNovelIds, v1EpochByNovelId),
     listLatestCreationStudioTasksByNovelIds(shortStoryIds),
   ]);

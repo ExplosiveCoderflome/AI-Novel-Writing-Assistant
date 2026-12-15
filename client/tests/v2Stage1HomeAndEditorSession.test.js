@@ -352,6 +352,31 @@ test("T05: preserves separate versions on book switch, manuscript switch, baseli
   assert.equal(manuscriptReconciled.status, "conflict");
   assert.equal(manuscriptReconciled.kind, "manuscript_changed");
 
+  // Resolving a manuscript_changed conflict clears the fallback default scope so reopening does not repeat the conflict.
+  const clearCheckStorage = createMemoryStorage();
+  saveChapterDraftToStorage({
+    schemaVersion: 1,
+    novelId: "book-clear",
+    chapterId: "ch-10",
+    chapterOrder: 10,
+    activeManuscriptId: null,
+    title: "第十章",
+    content: "旧稿本未存草稿。",
+    cursorStart: 0,
+    cursorEnd: 0,
+    scrollTop: 0,
+    baseUpdatedAt: baseChapter.updatedAt,
+    baseContentVersion: baseChapter.contentVersion,
+    baseContentHash: hashChapterProse(baseChapter.content),
+    deviceId: "dev-1",
+    deviceLabel: "Chrome",
+    tabId: "tab-a",
+    savedAt: "2026-12-15T10:01:00.000Z",
+  }, { storage: clearCheckStorage });
+  assert.ok(loadChapterDraftFromStorage("book-clear", "ch-10", "ms-2", clearCheckStorage));
+  mod.clearChapterDraftFromStorage("book-clear", "ch-10", "ms-2", clearCheckStorage, { clearFallbackDefault: true });
+  assert.equal(loadChapterDraftFromStorage("book-clear", "ch-10", "ms-2", clearCheckStorage), null);
+
   const baselineReconciled = reconcileChapterDraft(
     loadChapterDraftFromStorage("book-a", "ch-10", null, storage),
     { ...baseChapter, content: "服务器最新正文。", updatedAt: "2026-12-15T10:05:00.000Z", contentVersion: "ver-10-b" },

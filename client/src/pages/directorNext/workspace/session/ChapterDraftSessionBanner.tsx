@@ -15,6 +15,12 @@ function formatShortTime(iso: string): string {
   return formatDateTime(date);
 }
 
+function resolveDeviceLabel(raw: string | null | undefined): string {
+  const trimmed = raw?.trim();
+  if (trimmed) return trimmed;
+  return uiI18n.t("editorSession.deviceDefaultLabel", { ns: "directorNext" });
+}
+
 export function ChapterDraftSessionBanner(props: {
   savedMeta: ChapterDraftSavedMeta | null;
   storageError: ChapterDraftStorageErrorState | null;
@@ -88,18 +94,18 @@ export function ChapterDraftSessionBanner(props: {
                 {props.conflict.kind === "other_tab_updated"
                   ? uiI18n.t("editorSession.conflictOtherTabDescription", {
                     ns: "directorNext",
-                    device: props.conflict.draft.deviceLabel,
+                    device: resolveDeviceLabel(props.conflict.draft.deviceLabel),
                     time: formatShortTime(props.conflict.draft.savedAt),
                   })
                   : props.conflict.kind === "manuscript_changed"
                     ? uiI18n.t("editorSession.conflictManuscriptDescription", {
                       ns: "directorNext",
-                      device: props.conflict.draft.deviceLabel,
+                      device: resolveDeviceLabel(props.conflict.draft.deviceLabel),
                       time: formatShortTime(props.conflict.draft.savedAt),
                     })
                     : uiI18n.t("editorSession.conflictBaselineDescription", {
                       ns: "directorNext",
-                      device: props.conflict.draft.deviceLabel,
+                      device: resolveDeviceLabel(props.conflict.draft.deviceLabel),
                       time: formatShortTime(props.conflict.draft.savedAt),
                     })}
               </p>
@@ -180,12 +186,12 @@ export function ChapterDraftSessionBanner(props: {
             {props.savedMeta.restored
               ? uiI18n.t("editorSession.draftRestoredNotice", {
                 ns: "directorNext",
-                device: props.savedMeta.deviceLabel,
+                device: resolveDeviceLabel(props.savedMeta.deviceLabel),
                 time: formatShortTime(props.savedMeta.savedAt),
               })
               : uiI18n.t("editorSession.draftSavedMeta", {
                 ns: "directorNext",
-                device: props.savedMeta.deviceLabel,
+                device: resolveDeviceLabel(props.savedMeta.deviceLabel),
                 time: formatShortTime(props.savedMeta.savedAt),
               })}
           </span>

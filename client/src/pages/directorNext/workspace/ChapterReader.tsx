@@ -191,7 +191,11 @@ export function ChapterReader({
     const candidate = paragraphs.find((item) => item.index === initialSelectionAnchor.paragraphIndex);
     if (candidate && candidate.text.includes(initialSelectionAnchor.text.slice(0, 40))) {
       setHighlightedParagraphIndex(candidate.index);
-      const timer = window.setTimeout(() => setHighlightedParagraphIndex((prev) => (prev === candidate.index ? null : prev)), 3200);
+      setLocateNotice(uiI18n.t("editorSession.selectionRestoredNotice", { ns: "directorNext" }));
+      const timer = window.setTimeout(() => {
+        setHighlightedParagraphIndex((prev) => (prev === candidate.index ? null : prev));
+        setLocateNotice(null);
+      }, 3200);
       return () => window.clearTimeout(timer);
     }
     return undefined;
@@ -821,10 +825,10 @@ export function ChapterReader({
         canApplyConflictDraft={canInlineEdit && !isLocked && !isWriting}
         onApplyConflictDraft={(draft) => {
           handleRestoreLocalDraft(draft);
-          editorSession.dismissConflictKeepingCurrent();
+          editorSession.dismissConflictKeepingCurrent(true);
         }}
         onDiscardConflictDraft={() => {
-          editorSession.clearSavedDraft();
+          editorSession.clearSavedDraft(editorSession.conflict?.draft ?? null);
           setRestoredCursor(null);
           setDraftTitle(edition.title);
           setDraftContent(edition.content ?? "");
