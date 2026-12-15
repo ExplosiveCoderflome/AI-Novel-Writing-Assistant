@@ -1,7 +1,9 @@
-import type {
-  DirectorCandidate,
-  DirectorCandidateBatch,
-  DirectorProjectContextInput,
+import {
+  DIRECTOR_CORRECTION_PRESETS,
+  type DirectorCandidate,
+  type DirectorCandidateBatch,
+  type DirectorCorrectionPreset,
+  type DirectorProjectContextInput,
 } from "@ai-novel/shared/types/novelDirector";
 import type { StoryMacroPlan } from "@ai-novel/shared/types/storyMacro";
 import { createContextBlock } from "../../core/contextBudget";
@@ -48,15 +50,21 @@ function readerChannelPreferenceLabel(value: DirectorProjectContextInput["reader
   }
 }
 
-export function formatProjectContext(input: DirectorProjectContextInput): string {
+export function formatProjectContext(
+  input: DirectorProjectContextInput,
+  options?: { idea?: string },
+): string {
   const styleSummaryLines = input.styleIntentSummary?.stageSummaryLines ?? [];
   const readerChannel = readerChannelPreferenceLabel(input.readerChannelPreference);
   const completionProfile = typeof input.estimatedChapterCount === "number"
     ? buildDirectorCompletionProfile(input.estimatedChapterCount)
     : null;
+  const normalizedIdea = compactText(options?.idea, "");
+  const normalizedDescription = compactText(input.description, "");
+  const includeDescription = Boolean(normalizedDescription) && normalizedDescription !== normalizedIdea;
   const lines = [
     input.title?.trim() ? `current title: ${input.title.trim()}` : "",
-    input.description?.trim() ? `current description: ${input.description.trim()}` : "",
+    includeDescription ? `current description: ${input.description!.trim()}` : "",
     input.targetAudience?.trim() ? `target audience: ${input.targetAudience.trim()}` : "",
     input.bookSellingPoint?.trim() ? `book selling point: ${input.bookSellingPoint.trim()}` : "",
     input.competingFeel?.trim() ? `competing feel: ${input.competingFeel.trim()}` : "",
@@ -72,7 +80,10 @@ export function formatProjectContext(input: DirectorProjectContextInput): string
     input.productionFoundationPrompt?.trim()
       ? `production foundation contract:\n${input.productionFoundationPrompt.trim()}`
       : "",
-    input.marketBriefPrompt?.trim() ? `market creative brief:\n${input.marketBriefPrompt.trim()}` : "",
+    input.openingConstraintGuidance?.trim()
+      ? `opening constraint priority:\n${input.openingConstraintGuidance.trim()}`
+      : "",
+    input.marketBriefPrompt?.trim() ? `market trend reference (background only; never override author edits):\n${input.marketBriefPrompt.trim()}` : "",
     input.worldId?.trim() ? `world id: ${input.worldId.trim()}` : "",
     input.writingMode ? `writing mode: ${input.writingMode}` : "",
     input.projectMode ? `project mode: ${input.projectMode}` : "",
@@ -140,6 +151,18 @@ function formatStoryMacroSummary(plan: StoryMacroPlan | null | undefined): strin
   ].filter(Boolean).join("\n");
 }
 
+function formatPresetCorrectionHints(presets: readonly string[]): string {
+  if (presets.length === 0) {
+    return "none";
+  }
+  return presets
+    .map((preset) => {
+      const meta = DIRECTOR_CORRECTION_PRESETS.find((item) => item.value === (preset as DirectorCorrectionPreset));
+      return meta ? `${meta.label}: ${meta.promptHint}` : preset;
+    })
+    .join("\n");
+}
+
 export function buildDirectorCandidateContextBlocks(input: {
   idea: string;
   context: DirectorProjectContextInput;
@@ -147,7 +170,12 @@ export function buildDirectorCandidateContextBlocks(input: {
   presets: string[];
   feedback?: string;
 }): PromptContextBlock[] {
-  return [
+  const projectContextText = formatProjectContext(input.context, { idea: input.idea });
+  const latestBatchText = formatLatestBatchDigest(input.latestBatch);
+  const presetHintsText = formatPresetCorrectionHints(input.presets);
+  const freeformFeedbackText = compactText(input.feedback, "");
+
+  const blocks: PromptContextBlock[] = [
     createContextBlock({
       id: "idea_seed",
       group: "idea_seed",
@@ -159,27 +187,34 @@ export function buildDirectorCandidateContextBlocks(input: {
       id: "project_context",
       group: "project_context",
       priority: 90,
-      content: `Project context:\n${formatProjectContext(input.context) || "none"}`,
+      content: `Project context:\n${projectContextText || "none"}`,
     }),
-    createContextBlock({
+  ];
+  if (input.latestBatch) {
+    blocks.push(createContextBlock({
       id: "latest_batch",
       group: "latest_batch",
       priority: 70,
-      content: `Latest batch digest:\n${formatLatestBatchDigest(input.latestBatch)}`,
-    }),
-    createContextBlock({
+      content: `Latest batch digest:\n${latestBatchText}`,
+    }));
+  }
+  if (input.presets.length > 0) {
+    blocks.push(createContextBlock({
       id: "preset_hints",
       group: "preset_hints",
       priority: 80,
-      content: `Preset correction hints:\n${input.presets.join("\n") || "none"}`,
-    }),
-    createContextBlock({
+      content: `Preset correction hints:\n${presetHintsText}`,
+    }));
+  }
+  if (freeformFeedbackText) {
+    blocks.push(createContextBlock({
       id: "freeform_feedback",
       group: "freeform_feedback",
       priority: 76,
-      content: `Freeform correction hint:\n${compactText(input.feedback) || "none"}`,
-    }),
-  ].filter((block) => block.content.trim().length > 0);
+      content: `Freeform correction hint:\n${freeformFeedbackText}`,
+    }));
+  }
+  return blocks.filter((block) => block.content.trim().length > 0);
 }
 
 export function buildDirectorBlueprintContextBlocks(input: {

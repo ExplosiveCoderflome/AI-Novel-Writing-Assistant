@@ -112,8 +112,8 @@
     .candidate-comparison {
       grid-template-rows:
         [byline] auto [title] auto [lead] auto [keywords] auto
-        [hookStrategy] auto [progressionLoop] auto
-        [notes] auto [plannedDirection] auto [logline] auto [coreConflict] auto
+        [plannedDirection] auto [hookStrategy] auto [progressionLoop] auto
+        [notes] auto [logline] auto [coreConflict] auto
         [sellingPoint] auto [protagonistPath] auto [positioning] auto
         [endingDirection] auto [whyItFits] auto [platform] auto [foundation] auto
         [titleOptions] auto [decision] auto [end];
@@ -123,15 +123,15 @@
     .candidate-comparison .candidate-story-notes,
     .candidate-comparison .candidate-fields:not([hidden]) { display: grid; grid-template-rows: subgrid; row-gap: 0; }
     .candidate-comparison > article { grid-row: 1 / -1; }
-    .candidate-comparison > article > header { grid-row: byline / hookStrategy; align-items: start; }
+    .candidate-comparison > article > header { grid-row: byline / plannedDirection; align-items: start; }
     .candidate-comparison .candidate-byline { grid-row: byline; }
     .candidate-comparison .candidate-book-title { grid-row: title; }
     .candidate-comparison .candidate-lead { grid-row: lead; }
     .candidate-comparison .candidate-keywords { grid-row: keywords; }
-    .candidate-comparison > article > .candidate-fields { grid-row: hookStrategy / notes; }
+    .candidate-comparison > article > .candidate-fields { grid-row: plannedDirection / notes; }
     .candidate-comparison .candidate-story-notes { grid-row: notes / titleOptions; }
     .candidate-comparison .candidate-story-notes > button { grid-row: notes; align-self: start; }
-    .candidate-comparison .candidate-story-notes > .candidate-fields { grid-row: plannedDirection / titleOptions; }
+    .candidate-comparison .candidate-story-notes > .candidate-fields { grid-row: logline / titleOptions; }
     .candidate-comparison .candidate-fields > div { grid-row: var(--candidate-field-row); align-self: start; }
     .candidate-comparison .candidate-story-notes .candidate-fields > div { padding-bottom: .875rem; }
     .candidate-comparison .candidate-title-options { grid-row: titleOptions; align-self: start; }

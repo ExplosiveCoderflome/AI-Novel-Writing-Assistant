@@ -199,6 +199,7 @@ export default {
   "flowAGenreACharacterOrASceneYou": "A genre, a character, or a scene you cannot stop thinking about.",
   "flowTheStartingIdeaSharedByBothCandidateDirections": "The starting idea shared by both candidate directions.",
   "flowExploreTwoDirections": "Explore two directions",
+  "flowAuditDirectionContrast": "Audit direction contrast",
   "flowTwoDirectionsToCompare": "Two directions to compare",
   "flowTheStoryIdeaAndTheDetailsTheAuthor": "The story idea and the details the author wants to keep.",
   "flowTwoChoicesThatLeadTheNovelInDifferent": "Two choices that lead the novel in different directions, each with its own way forward.",

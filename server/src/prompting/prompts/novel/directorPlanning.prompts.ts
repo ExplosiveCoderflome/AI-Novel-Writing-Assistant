@@ -19,12 +19,20 @@ import {
   directorBookContractSchema,
   directorCandidateSchema,
   directorCandidateResponseSchema,
+  directorDirectionContrastAuditSchema,
   directorDirectionPairSchema,
   directorPlannedCandidatesSchema,
   directorPlanBlueprintSchema,
 } from "../../../services/novel/director/runtime/novelDirectorSchemas";
 import { NOVEL_PROMPT_BUDGETS } from "./promptBudgetProfiles";
 import { candidateExpansionRules, directionPairRules } from "./opening/directionRules";
+
+export interface DirectorDirectionContrastRegenerationInput {
+  regenerateTarget: "B" | "both";
+  keepA?: { choice: string; engine: string };
+  overlapSummary: string;
+  rewriteInstruction: string;
+}
 
 export interface DirectorCandidatePromptInput {
   idea: string;
@@ -33,6 +41,16 @@ export interface DirectorCandidatePromptInput {
   batches: DirectorCandidateBatch[];
   presets: DirectorCorrectionPreset[];
   feedback?: string;
+  contrastRegeneration?: DirectorDirectionContrastRegenerationInput;
+}
+
+export interface DirectorDirectionContrastAuditInput {
+  idea: string;
+  context: DirectorProjectContextInput;
+  directions: {
+    A: { choice: string; engine: string };
+    B: { choice: string; engine: string };
+  };
 }
 
 export interface DirectorCandidatePatchPromptInput {
@@ -98,14 +116,35 @@ function formatLatestBatchDigest(batches: DirectorCandidateBatch[]): string {
   ].join("\n\n");
 }
 
-function candidateInputs(input: DirectorCandidatePromptInput, context: PromptRenderContext) {
-  return [
-    "【分层上下文】", renderSelectedContextBlocks(context),
-    "", "【项目上下文补充】", formatProjectContext(input.context) || "none",
-    "", "【上一轮候选】", formatLatestBatchDigest(input.batches),
-    "", "【预设修正】", formatPresetHints(input.presets),
-    "", "【自由修正意见】", input.feedback?.trim() || "none",
-  ].join("\n");
+function candidateInputs(
+  input: Pick<DirectorCandidatePromptInput, "idea" | "context" | "batches" | "presets" | "feedback">,
+  context: PromptRenderContext,
+) {
+  // Single source of truth (BUG-06): when context blocks are supplied and selected via contextPolicy,
+  // render them once without re-appending raw projectContext / latestBatch / presets / feedback.
+  if (context.blocks.length > 0) {
+    return [
+      "【分层上下文】",
+      renderSelectedContextBlocks(context),
+    ].join("\n");
+  }
+  const sections: string[] = [
+    "【起始想法】",
+    input.idea?.trim() || "none",
+    "",
+    "【项目上下文】",
+    formatProjectContext(input.context, { idea: input.idea }) || "none",
+  ];
+  if (input.batches.length > 0) {
+    sections.push("", "【上一轮候选】", formatLatestBatchDigest(input.batches));
+  }
+  if (input.presets.length > 0) {
+    sections.push("", "【预设修正】", formatPresetHints(input.presets));
+  }
+  if (input.feedback?.trim()) {
+    sections.push("", "【自由修正意见】", input.feedback.trim());
+  }
+  return sections.join("\n");
 }
 
 export const directorCandidatePromptV2: PromptAsset<
@@ -145,11 +184,70 @@ export const directorDirectionPairPrompt: PromptAsset<DirectorCandidatePromptInp
   render: (input, context) => [
     new SystemMessage([
       "你帮第一次写长篇的作者决定想写哪一种故事。此步只定两条方向，完整候选稍后分别展开。",
-      "两条路线都保留种子里的关键事实、作者指定的目标、身份、题材与主辅推进模式。A、B 地位相同，按下列要求构思。",
+      "两条路线必须严格遵守作者亲自指定或修改的硬约束、题材大类与主辅推进模式；对雷达或系统自动预填的示范开场、具体配角和示例承诺，两条路线可以彻底重构，严禁直接复刻同一场示范戏。",
+      "A、B 地位相同，且必须构成真正的互斥取舍：选了 A 就必须放弃 B 的核心矛盾、核心玩法或情绪调性，绝不能无冲突地合并成同一本书的第一卷和第二卷。",
       ...directionPairRules.map((rule) => context.slots?.text(rule.key) ?? rule.default),
       "换一批时吸收作者本轮要求并对照上一轮的路线。只输出包含 A、B 的 JSON，每项的 choice 写一句面向作者的方向选择，engine 写支撑整书的推进方式。",
     ].join("\n")),
-    new HumanMessage(candidateInputs(input, context)),
+    new HumanMessage([
+      candidateInputs(input, context),
+      ...(input.contrastRegeneration
+        ? [
+          "",
+          "【差异复核未通过——定向重做要求】",
+          `上一版两条方向被判同质化：${input.contrastRegeneration.overlapSummary}`,
+          ...(input.contrastRegeneration.rewriteInstruction
+            ? [`具体改写方向：${input.contrastRegeneration.rewriteInstruction}`]
+            : []),
+          ...(input.contrastRegeneration.regenerateTarget === "B" && input.contrastRegeneration.keepA
+            ? [
+              "本轮必须原样保留路线 A，只彻底重写路线 B，使 B 与 A 无法合并进同一本书：",
+              `锁定保留的路线 A：${JSON.stringify(input.contrastRegeneration.keepA)}`,
+            ]
+            : ["本轮请同时重写 A 与 B，在核心矛盾、主要对手、主角代价与读者期待上彻底拉开互斥分岔。"]),
+        ]
+        : []),
+    ].join("\n")),
+  ],
+};
+
+export const directorDirectionContrastAuditPrompt: PromptAsset<
+  DirectorDirectionContrastAuditInput,
+  typeof directorDirectionContrastAuditSchema._output
+> = {
+  id: "novel.director.direction_contrast_audit",
+  version: "v1",
+  taskType: "planner",
+  mode: "structured",
+  language: "zh",
+  management: { productPrompt: true, editModes: ["readonly"] },
+  contextPolicy: {
+    maxTokensBudget: NOVEL_PROMPT_BUDGETS.directorCandidates,
+    requiredGroups: ["idea_seed"],
+    preferredGroups: ["project_context"],
+    dropOrder: [],
+  },
+  outputSchema: directorDirectionContrastAuditSchema,
+  render: (input, context) => [
+    new SystemMessage([
+      "你是长篇小说开书方向差异审查编辑。你的任务是独立判断两条候选方向 A 与 B 是否真正值得作者二选一，而不是同一本书的近义改写。",
+      "",
+      "【核心判定标准】",
+      "1. 合并测试：试着把 A 和 B 合并成同一本小说的第一卷和第二卷（或同时推进的两条支线）。如果几乎不产生剧情冲突、主角不需要放弃另一条路线的核心目标或核心代价，就必须判定 mergeableIntoOneBook=true 且 distinctEnough=false。",
+      "2. 同义改写识别：如果两案共享相同的开篇事件、核心能力用法、外部倒计时和推进循环，只是把“领地建设”和“伙伴招募”或近义动词换了说法，必须判定 distinctEnough=false。",
+      "3. 真正的差异：两案应在核心矛盾、长期对手、能力玩法/代价、情绪调性（如温暖经营 vs 悬疑权谋）或终局方向中至少有两项形成互斥取舍。",
+      "4. 修复建议：若 distinctEnough=false，默认令 regenerateTarget=\"B\"（保留更有辨识度的一条作为 A，重写 B）；仅当两条都空泛或完全跑偏时令 regenerateTarget=\"both\"；通过时令 regenerateTarget=\"none\"。",
+      "5. rewriteInstruction 必须给出具体可执行的反向分岔建议（指出 B 应该换掉哪类核心冲突、对手或情绪调性），不写空话。",
+      "只输出严格 JSON，不要输出 Markdown 或额外解释。",
+    ].join("\n")),
+    new HumanMessage([
+      context.blocks.length > 0
+        ? `【项目上下文】\n${renderSelectedContextBlocks(context)}`
+        : `【起始想法】\n${input.idea?.trim() || "none"}\n\n【项目上下文】\n${formatProjectContext(input.context, { idea: input.idea }) || "none"}`,
+      "",
+      "【待审查的两条方向】",
+      JSON.stringify(input.directions, null, 2),
+    ].join("\n")),
   ],
 };
 
@@ -290,23 +388,10 @@ export const directorCandidatePatchPrompt: PromptAsset<
     new HumanMessage([
       "请基于以下上下文，对选中方案做定向修正。",
       "",
-      "【分层上下文】",
-      renderSelectedContextBlocks(context),
-      "",
-      "【项目上下文补充】",
-      formatProjectContext(input.context) || "none",
+      candidateInputs(input, context),
       "",
       "【当前选中方案】",
       formatCandidateDigest(input.candidate, 0),
-      "",
-      "【上一轮候选】",
-      formatLatestBatchDigest(input.batches),
-      "",
-      "【预设修正】",
-      formatPresetHints(input.presets),
-      "",
-      "【用户反馈】",
-      input.feedback.trim(),
       "",
       "【输出要求】",
       "- 只输出 1 套修正后的完整候选 JSON",

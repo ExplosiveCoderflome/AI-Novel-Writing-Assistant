@@ -240,6 +240,115 @@ export function parseStoredMarketBriefSelection(value: string): StoredMarketBrie
     };
 }
 
+export function stripMarketBriefCreativeSeedSection(promptBlock: string): string {
+  const trimmed = promptBlock.trim();
+  if (!trimmed) return "";
+  const markerIndex = trimmed.indexOf("【开书创意种子】");
+  if (markerIndex === -1) {
+    return trimmed;
+  }
+  return trimmed.slice(0, markerIndex).trim();
+}
+
+function normalizeComparableText(value: string | null | undefined): string {
+  return (value ?? "").replace(/\s+/g, " ").trim();
+}
+
+export interface ResolvedCandidateMarketBrief {
+  marketBriefPrompt: string;
+  openingConstraintGuidance: string;
+  authorOverriddenFields: Array<"idea" | "bookSellingPoint" | "first30ChapterPromise">;
+  radarDefaultFields: Array<"idea" | "bookSellingPoint" | "first30ChapterPromise">;
+}
+
+/**
+ * Resolves a stored market creative brief for opening candidate generation (BUG-07).
+ * Strips the embedded `【开书创意种子】` block so old radar opening events/promises are never
+ * re-injected alongside (or in conflict with) the author's current fields, and explicitly
+ * distinguishes author-modified hard constraints from radar-prefilled flexible examples.
+ */
+export function resolveMarketBriefForCandidateInput(params: {
+  promptBlock: string;
+  selectedSignalsJson?: string | null;
+  authorInput: {
+    idea?: string | null;
+    bookSellingPoint?: string | null;
+    first30ChapterPromise?: string | null;
+  };
+}): ResolvedCandidateMarketBrief {
+  const cleanedBackground = stripMarketBriefCreativeSeedSection(params.promptBlock);
+  const parsed = params.selectedSignalsJson
+    ? parseStoredMarketBriefSelection(params.selectedSignalsJson)
+    : { signals: [], creativeSeed: null };
+  const seed = parsed.creativeSeed;
+
+  const authorOverriddenFields: ResolvedCandidateMarketBrief["authorOverriddenFields"] = [];
+  const radarDefaultFields: ResolvedCandidateMarketBrief["radarDefaultFields"] = [];
+
+  if (seed) {
+    const pairs: Array<{
+      key: "idea" | "bookSellingPoint" | "first30ChapterPromise";
+      authorVal: string;
+      seedVal: string;
+    }> = [
+      {
+        key: "idea",
+        authorVal: normalizeComparableText(params.authorInput.idea),
+        seedVal: normalizeComparableText(seed.openingIdea),
+      },
+      {
+        key: "bookSellingPoint",
+        authorVal: normalizeComparableText(params.authorInput.bookSellingPoint),
+        seedVal: normalizeComparableText(seed.bookSellingPoint),
+      },
+      {
+        key: "first30ChapterPromise",
+        authorVal: normalizeComparableText(params.authorInput.first30ChapterPromise),
+        seedVal: normalizeComparableText(seed.first30ChapterPromise),
+      },
+    ];
+    for (const pair of pairs) {
+      if (!pair.authorVal || !pair.seedVal) continue;
+      if (pair.authorVal === pair.seedVal) {
+        radarDefaultFields.push(pair.key);
+      } else {
+        authorOverriddenFields.push(pair.key);
+      }
+    }
+  }
+
+  const fieldNameMap: Record<"idea" | "bookSellingPoint" | "first30ChapterPromise", string> = {
+    idea: "起始想法",
+    bookSellingPoint: "核心卖点",
+    first30ChapterPromise: "前30章承诺",
+  };
+  const guidanceLines: string[] = [];
+  if (authorOverriddenFields.length > 0) {
+    const names = authorOverriddenFields.map((k) => fieldNameMap[k]).join("、");
+    guidanceLines.push(
+      `【作者已手动改写（最高优先级硬约束）】作者已亲自修改「${names}」。必须严格遵守作者当前填写的内容（包括任何否定或反向设定），严禁被原始市场简报中的旧开局、旧角色或旧承诺覆盖。`,
+    );
+  }
+  if (radarDefaultFields.length > 0) {
+    const names = radarDefaultFields.map((k) => fieldNameMap[k]).join("、");
+    guidanceLines.push(
+      `【热门题材雷达自动预填（可自由重构的示范材料）】「${names}」当前沿用雷达默认预填的示例。两套候选只需保留核心题材、世界观基调与金手指大方向，其中的具体开场事件、首遇角色与前30章套路都可以按 A/B 两条路线彻底改写，严禁把同一场示范戏复制进两套方案。`,
+    );
+  }
+  if (cleanedBackground && guidanceLines.length === 0) {
+    guidanceLines.push(
+      "【市场参考边界】下方市场简报仅作题材与读者偏好背景参考；所有设定均以作者当前填写的起始想法与字段为准。",
+    );
+  }
+
+  return {
+    marketBriefPrompt: cleanedBackground,
+    openingConstraintGuidance: guidanceLines.join("\n"),
+    authorOverriddenFields,
+    radarDefaultFields,
+  };
+}
+
 export function buildMarketBriefRuntimePromptBlock(
   promptBlock: string,
   creativeSeed: MarketCreativeSeed,
@@ -525,6 +634,41 @@ export class MarketRadarService {
   async getBrief(id: string): Promise<MarketCreativeBrief | null> {
     const row = await prisma.marketCreativeBrief.findUnique({ where: { id } });
     return row ? this.serializeBrief(row) : null;
+  }
+
+  async getBriefForCandidateInput(
+    id: string | null | undefined,
+    authorInput: {
+      idea?: string | null;
+      bookSellingPoint?: string | null;
+      first30ChapterPromise?: string | null;
+    },
+  ): Promise<ResolvedCandidateMarketBrief> {
+    if (!id?.trim()) {
+      return {
+        marketBriefPrompt: "",
+        openingConstraintGuidance: "",
+        authorOverriddenFields: [],
+        radarDefaultFields: [],
+      };
+    }
+    const brief = await prisma.marketCreativeBrief.findUnique({
+      where: { id: id.trim() },
+      select: { promptBlock: true, selectedSignalsJson: true },
+    });
+    if (!brief) {
+      return {
+        marketBriefPrompt: "",
+        openingConstraintGuidance: "",
+        authorOverriddenFields: [],
+        radarDefaultFields: [],
+      };
+    }
+    return resolveMarketBriefForCandidateInput({
+      promptBlock: brief.promptBlock,
+      selectedSignalsJson: brief.selectedSignalsJson,
+      authorInput,
+    });
   }
 
   async getBriefPromptBlock(id?: string | null): Promise<string> {

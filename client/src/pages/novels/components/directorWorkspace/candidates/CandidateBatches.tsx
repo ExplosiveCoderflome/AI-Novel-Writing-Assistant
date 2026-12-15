@@ -199,12 +199,12 @@ export default function NovelAutoDirectorCandidateBatches(props: NovelAutoDirect
                   </ul>}
                 </header>
                 <StoryFields fields={[
+                  { row: "plannedDirection", value: candidate.plannedDirection },
                   { row: "hookStrategy", value: candidate.hookStrategy },
                   { row: "progressionLoop", value: candidate.progressionLoop },
                 ]} />
 
                 <CandidateStoryNotes fields={[
-                  { row: "plannedDirection", value: candidate.plannedDirection },
                   { row: "logline", value: conflict.lead ? candidate.logline : undefined },
                   { row: "coreConflict", value: conflict.rest },
                   { row: "sellingPoint", value: candidate.sellingPoint },
