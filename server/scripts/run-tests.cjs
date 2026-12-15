@@ -102,6 +102,7 @@ const integrationTests = new Set([
   "issue415Stage4LongFormSimulationSqlite.test.js",
   "v2WorkbenchBugs20261215Sqlite.test.js",
   "v2Stage1WorkspaceStatusAndDeltaSqlite.test.js",
+  "v2Stage1HomeOverviewSqlite.test.js",
 ]);
 
 function listTestFiles(directory) {

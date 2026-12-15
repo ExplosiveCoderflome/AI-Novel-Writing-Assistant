@@ -149,7 +149,7 @@ export async function listNovels({ page, limit, search, status, narrativeForm, w
   };
 }
 
-async function listLatestCreationStudioTasksByNovelIds(
+export async function listLatestCreationStudioTasksByNovelIds(
   novelIds: string[],
 ): Promise<Map<string, NovelAutoDirectorTaskSummary>> {
   const uniqueNovelIds = Array.from(new Set(novelIds.filter(Boolean)));
@@ -169,6 +169,7 @@ async function listLatestCreationStudioTasksByNovelIds(
       checkpointSummary: true,
       resumeTargetJson: true,
       seedPayloadJson: true,
+      pendingManualRecovery: true,
       lastError: true,
       heartbeatAt: true,
       finishedAt: true,
@@ -187,8 +188,9 @@ async function listLatestCreationStudioTasksByNovelIds(
   return result;
 }
 
-async function listLatestVisibleAutoDirectorTasksByNovelIds(
+export async function listLatestVisibleAutoDirectorTasksByNovelIds(
   novelIds: string[],
+  expectedEpochByNovelId?: ReadonlyMap<string, number>,
 ): Promise<Map<string, NovelAutoDirectorTaskSummary>> {
   const uniqueNovelIds = Array.from(new Set(novelIds.filter((id) => id.trim().length > 0)));
   if (uniqueNovelIds.length === 0) {
@@ -205,6 +207,8 @@ async function listLatestVisibleAutoDirectorTasksByNovelIds(
     select: {
       id: true,
       novelId: true,
+      directorVersion: true,
+      directorEpoch: true,
       lane: true,
       status: true,
       progress: true,
@@ -215,6 +219,7 @@ async function listLatestVisibleAutoDirectorTasksByNovelIds(
       checkpointSummary: true,
       resumeTargetJson: true,
       seedPayloadJson: true,
+      pendingManualRecovery: true,
       lastError: true,
       heartbeatAt: true,
       finishedAt: true,
@@ -235,6 +240,15 @@ async function listLatestVisibleAutoDirectorTasksByNovelIds(
   for (const row of rows) {
     if (!row.novelId || archivedTaskIds.has(row.id) || seenNovelIds.has(row.novelId)) {
       continue;
+    }
+    if (expectedEpochByNovelId) {
+      if (row.directorVersion && row.directorVersion !== "v1") {
+        continue;
+      }
+      const expectedEpoch = expectedEpochByNovelId.get(row.novelId);
+      if (expectedEpoch !== undefined && (row.directorEpoch ?? 0) !== expectedEpoch) {
+        continue;
+      }
     }
     visibleRows.push(row);
     seenNovelIds.add(row.novelId);

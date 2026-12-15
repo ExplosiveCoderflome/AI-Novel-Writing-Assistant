@@ -1,6 +1,7 @@
 export const queryKeys = {
   novels: {
     all: ["novels"] as const,
+    homeOverview: ["novels", "home-overview"] as const,
     list: (page: number, limit: number) => ["novels", "list", page, limit] as const,
     detail: (id: string) => ["novels", "detail", id] as const,
     chapters: (id: string) => ["novels", "chapters", id] as const,

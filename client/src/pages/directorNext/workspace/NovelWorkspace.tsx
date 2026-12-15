@@ -27,12 +27,21 @@ import {CastTimeline} from "./characters/CastTimeline";
 import { CharacterForwardAdjustDialog } from "./characters/CharacterForwardAdjustDialog";
 import type { CharacterForwardPreview } from "@ai-novel/shared/types/characterForwardAdjustment";
 import type { CharacterProfileImpactSuggestion } from "@ai-novel/shared/types/director/characterProfileImpact";
+import {
+  getOrCreateEditorDeviceIdentity,
+  loadBookSessionFromStorage,
+  resolveInitialWorkspaceSelection,
+  saveBookSessionToStorage,
+  type EditorReturnOrigin,
+  type SavedBookSessionRecord,
+  type SavedProseSelectionAnchor,
+} from "./session";
 const WorldMapView = lazy(()=>import("./visualizations").then(module=>({default:module.WorldMapView})));
 const CharacterGraphView = lazy(()=>import("./visualizations").then(module=>({default:module.CharacterGraphView})));
 const ProductionFlowView = lazy(()=>import("./visualizations").then(module=>({default:module.ProductionFlowView})));
 const CHAPTER_REFERENCE_DOCK_MIN_WIDTH = 896;
 
-export function NovelWorkspace({ book, preview = false, review, onLeaveReview, onOpenChapterReview, replanTarget, followGeneration = false, generation = null, activity, onEditChapter, editedChapter, onInlineChapterSaved, onInlineEditingChange, onAdjustingCharacter, onOpenProseReview, openCharacterRequest, onFocusContextChange, onHandoffToBookEdit }: { book: WorkspaceBook; preview?: boolean; review?:URLSearchParams; onLeaveReview?:()=>void; onOpenChapterReview?:()=>void; replanTarget?:{chapterId:string;planId:string|null}; followGeneration?:boolean; generation?:DirectorGenerationSnapshot|null; activity?:DirectorWorkspaceActivity; onEditChapter?:(chapterId:string)=>void; editedChapter?:{id:string;revision:number}|null; onInlineChapterSaved?:(chapterId:string)=>Promise<void>|void; onInlineEditingChange?:(active:boolean)=>void; onAdjustingCharacter?:(active:boolean)=>void; onOpenProseReview?:(suggestions:CharacterProfileImpactSuggestion[])=>void; openCharacterRequest?:{characterId:string;nonce:number}|null; onFocusContextChange?:(focus:WorkspaceFocusContext|null)=>void; onHandoffToBookEdit?:(prompt:string)=>void }) {
+export function NovelWorkspace({ book, preview = false, review, initialChapterId = null, returnOrigin = null, onLeaveReview, onOpenChapterReview, replanTarget, followGeneration = false, generation = null, activity, onEditChapter, editedChapter, onInlineChapterSaved, onInlineEditingChange, onAdjustingCharacter, onOpenProseReview, openCharacterRequest, onFocusContextChange, onHandoffToBookEdit }: { book: WorkspaceBook; preview?: boolean; review?:URLSearchParams; initialChapterId?: string | null; returnOrigin?: EditorReturnOrigin | null; onLeaveReview?:()=>void; onOpenChapterReview?:()=>void; replanTarget?:{chapterId:string;planId:string|null}; followGeneration?:boolean; generation?:DirectorGenerationSnapshot|null; activity?:DirectorWorkspaceActivity; onEditChapter?:(chapterId:string)=>void; editedChapter?:{id:string;revision:number}|null; onInlineChapterSaved?:(chapterId:string)=>Promise<void>|void; onInlineEditingChange?:(active:boolean)=>void; onAdjustingCharacter?:(active:boolean)=>void; onOpenProseReview?:(suggestions:CharacterProfileImpactSuggestion[])=>void; openCharacterRequest?:{characterId:string;nonce:number}|null; onFocusContextChange?:(focus:WorkspaceFocusContext|null)=>void; onHandoffToBookEdit?:(prompt:string)=>void }) {
   useUiTranslation("directorNext");
   const {preferences: readingDisplay, updatePreferences: onReadingDisplayChange} = useReadingDisplayPreferences();
   const [characterAdjustment, setCharacterAdjustment] = useState<CharacterForwardPreview | null>(null);
@@ -54,13 +63,71 @@ export function NovelWorkspace({ book, preview = false, review, onLeaveReview, o
   const savedReview=review ? resolveSavedReview(book,review) : null;
   const followTarget = followedWorkspaceSelection(followGeneration, activity, live, displayBook);
   const followKey = followTarget ? `${followTarget.key}:${JSON.stringify(followTarget.selection)}` : null;
-  const [selection, setSelection] = useState<Selection | null>(()=>followTarget?.selection ?? null);
+  const activeManuscriptId = book.revision?.activeManuscriptProjectId ?? null;
+  const editorIdentity = useMemo(() => getOrCreateEditorDeviceIdentity(), []);
+  const initialBookSession = useMemo(
+    () => (preview ? null : loadBookSessionFromStorage(book.novel.id)),
+    [book.novel.id, preview],
+  );
+  const bookSessionRef = useRef<SavedBookSessionRecord | null>(initialBookSession);
+  const [selection, setSelection] = useState<Selection | null>(() =>
+    resolveInitialWorkspaceSelection({
+      book: displayBook,
+      preview,
+      explicitChapterId: initialChapterId,
+      savedSession: initialBookSession,
+      followSelection: followTarget?.selection ?? null,
+    }),
+  );
   useEffect(() => {
     if (!replanTarget) return;
     setSelection(replanTarget.planId ? {kind: "plan", id: replanTarget.planId} : {kind: "chapter", id: replanTarget.chapterId});
     setCharacterId(null);
   }, [replanTarget?.chapterId, replanTarget?.planId]);
   const selected = resolveSelection(selection, displayBook);
+  const persistBookSession = (patch?: {
+    scrollTop?: { chapterId: string; value: number };
+    selectionAnchor?: { chapterId: string; anchor: SavedProseSelectionAnchor | null };
+  }) => {
+    if (preview || !book.novel.id) return;
+    const prev = bookSessionRef.current;
+    const scrollTopByChapter = { ...(prev?.scrollTopByChapter ?? {}) };
+    if (patch?.scrollTop) {
+      scrollTopByChapter[patch.scrollTop.chapterId] = Math.max(0, Math.round(patch.scrollTop.value));
+    }
+    const selectionRangeByChapter = { ...(prev?.selectionRangeByChapter ?? {}) };
+    if (patch?.selectionAnchor) {
+      if (patch.selectionAnchor.anchor) {
+        selectionRangeByChapter[patch.selectionAnchor.chapterId] = patch.selectionAnchor.anchor;
+      } else {
+        delete selectionRangeByChapter[patch.selectionAnchor.chapterId];
+      }
+    }
+    const selectedChapter = selected.kind === "chapter"
+      ? displayBook.chapters.find((row) => row.id === selected.id) ?? null
+      : null;
+    const nextRecord: SavedBookSessionRecord = {
+      schemaVersion: 1,
+      novelId: book.novel.id,
+      activeManuscriptId,
+      selection: selected,
+      chapterId: selectedChapter?.id ?? prev?.chapterId ?? null,
+      chapterOrder: selectedChapter?.order ?? prev?.chapterOrder ?? null,
+      scrollTopByChapter,
+      selectionRangeByChapter,
+      returnOrigin: returnOrigin ?? prev?.returnOrigin ?? null,
+      deviceId: editorIdentity.deviceId,
+      deviceLabel: editorIdentity.deviceLabel,
+      tabId: editorIdentity.tabId,
+      savedAt: new Date().toISOString(),
+    };
+    bookSessionRef.current = nextRecord;
+    saveBookSessionToStorage(nextRecord);
+  };
+  useEffect(() => {
+    if (preview || !book.novel.id) return;
+    persistBookSession();
+  }, [book.novel.id, activeManuscriptId, preview, returnOrigin?.path, JSON.stringify(selected)]);
   const focusLocale = uiI18n.resolvedLanguage === "en" ? "en" : "zh-CN";
   const workspaceFocus = useMemo(
     () => describeWorkspaceFocus(selected, displayBook, characterId, focusLocale),
@@ -77,6 +144,35 @@ export function NovelWorkspace({ book, preview = false, review, onLeaveReview, o
   const canEditChapter = chapter && book.chapters.some(row=>row.id===chapter.id);
   const contentViewport = useRef<HTMLElement | null>(null);
   const handledFollowKey = useRef<string | null>(null);
+
+  // Restore saved scroll position when opening/returning to a chapter and persist scroll changes.
+  useEffect(() => {
+    if (preview || !chapter || live?.state === "writing") return;
+    const viewport = contentViewport.current;
+    if (!viewport) return;
+    const savedScrollTop = bookSessionRef.current?.scrollTopByChapter?.[chapter.id];
+    if (typeof savedScrollTop === "number" && savedScrollTop > 0) {
+      requestAnimationFrame(() => {
+        if (contentViewport.current) {
+          contentViewport.current.scrollTop = savedScrollTop;
+        }
+      });
+    }
+    let timer: number | null = null;
+    const handleScroll = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      const top = viewport.scrollTop;
+      timer = window.setTimeout(() => {
+        persistBookSession({ scrollTop: { chapterId: chapter.id, value: top } });
+      }, 220);
+    };
+    viewport.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      viewport.removeEventListener("scroll", handleScroll);
+      if (timer !== null) window.clearTimeout(timer);
+      persistBookSession({ scrollTop: { chapterId: chapter.id, value: viewport.scrollTop } });
+    };
+  }, [chapter?.id, live?.state, preview]);
   useEffect(() => {
     if (!followGeneration) {
       handledFollowKey.current = null;
@@ -178,6 +274,7 @@ export function NovelWorkspace({ book, preview = false, review, onLeaveReview, o
           <ChapterReader
             key={`${chapter.id}:${editedChapter?.id===chapter.id ? editedChapter.revision : 0}`}
             novelId={book.novel.id}
+            activeManuscriptId={activeManuscriptId}
             chapter={chapter}
             chapters={displayBook.chapters}
             characters={book.materials.characters}
@@ -198,6 +295,8 @@ export function NovelWorkspace({ book, preview = false, review, onLeaveReview, o
             canInlineEdit={!preview && Boolean(canEditChapter)}
             onInlineSaved={onInlineChapterSaved}
             onInlineEditingChange={onInlineEditingChange}
+            initialSelectionAnchor={bookSessionRef.current?.selectionRangeByChapter?.[chapter.id] ?? null}
+            onSelectionAnchorChange={preview ? undefined : (anchor) => persistBookSession({ selectionAnchor: { chapterId: chapter.id, anchor } })}
           />
         </section>
         {chapterReferenceOpen ? (
