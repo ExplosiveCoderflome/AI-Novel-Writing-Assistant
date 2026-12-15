@@ -7,7 +7,7 @@
 <p align="center">自动导演 V2 全程托管规划与写作，作者随时可控：方向你定、范围你授权、改动先预览、手写内容不被偷改。</p>
 <p align="center"><sub>Open-source AI novel writing assistant and long-form production studio.</sub></p>
 
-<p align="center">简体中文 | [English](README.en.md)</p>
+<p align="center">简体中文 | <a href="README.en.md">English</a></p>
 
 <p align="center">
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest"><strong>⬇ 下载桌面版</strong></a> ·

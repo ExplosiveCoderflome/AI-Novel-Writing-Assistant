@@ -7,7 +7,7 @@
 <p align="center">AI Director V2 runs planning and writing end to end, while the author stays in control: you set the direction, you authorize the range, changes are previewed first, and your own writing is never silently overwritten.</p>
 <p align="center"><sub>Open-source AI novel writing assistant and long-form production studio.</sub></p>
 
-<p align="center">[简体中文](README.md) | English</p>
+<p align="center"><a href="README.md">简体中文</a> | English</p>
 
 <p align="center">
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest"><strong>⬇ Download the desktop app</strong></a> ·
