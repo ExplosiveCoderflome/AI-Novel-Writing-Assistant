@@ -142,3 +142,73 @@ test("mergeReviewDraftsForPersistence preserves unresolved stale conflicts along
   assert.equal(reopened.staleConflicts[0].chapterId, "ch-2");
   assert.equal(reopened.staleConflicts[0].savedFields.p1, "旧审稿草稿");
 });
+
+test("findingResolutions persist across reopen and drop stale resolutions when chapter sourceHash changes", () => {
+  const storage = createMemoryStorage();
+  const key = buildReviewDraftStorageKey("novel-2", "final_review");
+  const chaptersBefore = [
+    { id: "ch-1", order: 1, title: "第一章", sourceHash: "h1", fields: { "1": "第一段" } },
+    { id: "ch-2", order: 2, title: "第二章", sourceHash: "h2", fields: { "1": "第二段" } },
+  ];
+
+  const saved = saveReviewDraftToStorage(
+    key,
+    {
+      schemaVersion: 1,
+      novelId: "novel-2",
+      scope: "final_review",
+      savedAt: "2026-12-15T12:00:00.000Z",
+      selectedChapterId: "ch-1",
+      selectedFinding: 0,
+      chapterBaselines: { "ch-1": "h1", "ch-2": "h2" },
+      drafts: {},
+      messages: {},
+      findingResolutions: {
+        "ch-1:0": { status: "kept", updatedAt: "2026-12-15T12:00:00.000Z", sourceHash: "h1" },
+        "ch-2:0": { status: "deferred", updatedAt: "2026-12-15T12:00:00.000Z", sourceHash: "h2" },
+      },
+    },
+    chaptersBefore,
+    storage,
+  );
+  assert.equal(saved.ok, true);
+
+  const loaded = loadReviewDraftFromStorage(key, storage);
+  assert.ok(loaded);
+  const reconciled = reconcileSavedReviewDraft(loaded, [
+    { id: "ch-1", order: 1, title: "第一章", sourceHash: "h1", fields: { "1": "第一段" } },
+    { id: "ch-2", order: 2, title: "第二章", sourceHash: "h2-changed", fields: { "1": "改后的第二段" } },
+  ]);
+  assert.equal(reconciled.findingResolutions["ch-1:0"]?.status, "kept");
+  assert.equal(reconciled.findingResolutions["ch-2:0"], undefined);
+
+  // Storage failure with only findingResolutions still exports copyable backup text
+  const failingStorage = {
+    getItem: () => null,
+    setItem: () => { throw new Error("QuotaExceededError"); },
+    removeItem: () => {},
+  };
+  const failedSave = saveReviewDraftToStorage(
+    key,
+    {
+      schemaVersion: 1,
+      novelId: "novel-2",
+      scope: "final_review",
+      savedAt: "2026-12-15T12:00:00.000Z",
+      selectedChapterId: "ch-1",
+      chapterBaselines: { "ch-1": "h1" },
+      drafts: {},
+      messages: {},
+      findingResolutions: {
+        "ch-1:0": { status: "kept", updatedAt: "2026-12-15T12:00:00.000Z", sourceHash: "h1" },
+      },
+    },
+    chaptersBefore,
+    failingStorage,
+  );
+  assert.equal(failedSave.ok, false);
+  if (!failedSave.ok) {
+    assert.match(failedSave.copyableText, /问题处理状态/);
+    assert.match(failedSave.copyableText, /保留原文/);
+  }
+});

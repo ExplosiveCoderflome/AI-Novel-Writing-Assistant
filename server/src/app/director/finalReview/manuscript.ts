@@ -48,6 +48,11 @@ async function header(db: Db, novelId: string) {
       description: true,
       estimatedChapterCount: true,
       bookContract: { select: { readingPromise: true } },
+      characters: {
+        select: { name: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: 40,
+      },
       _count: { select: { chapters: true } },
     },
   });
@@ -88,6 +93,7 @@ async function header(db: Db, novelId: string) {
     description: book.description,
     target,
     promise: book.bookContract?.readingPromise ?? null,
+    characterNames: [...new Set(book.characters.map((item) => item.name.trim()).filter(Boolean))],
     contract: current ? (JSON.parse(current.contractJson) as RunContract) : null,
   };
 }
@@ -112,6 +118,7 @@ function inspectable(book: Header, row: Chapter, previous?: string | null, next?
       opening: book.opening,
       ending: book.ending,
       milestones: book.milestones,
+      ...(book.characterNames.length > 0 ? { characterNames: book.characterNames } : {}),
     },
     chapter: {
       order: row.order,

@@ -2,6 +2,7 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { RotateCcw } from "lucide-react";
 import { proseParagraphs, type BatchProseReview } from "@ai-novel/shared/types/director/proseReview/discussion";
 import { createDirectorCommandKey, submitDirectorCommand } from "@/api/directorNext";
 import { queryKeys } from "@/api/queryKeys";
@@ -21,6 +22,14 @@ import {
   saveReviewDraftToStorage,
   type StaleReviewDraftConflict,
 } from "../reviewDraftStorage";
+import {
+  applyReviewUndoEntry,
+  countChapterUndoEntries,
+  createReviewUndoEntry,
+  popChapterUndoEntry,
+  pushReviewUndoEntry,
+  type ReviewUndoEntry,
+} from "../reviewUndoHistory";
 import { ReviewDraftStatusBanner, type ReviewDraftSaveState } from "../ReviewDraftStatusBanner";
 import DirectorCharacterCandidates, { useDirectorCharacterCandidates } from "@/components/directorNext/characters/DirectorCharacterCandidates";
 
@@ -88,9 +97,27 @@ export function DirectorProseReview({
       : { status: "idle" },
   );
   const [discard, setDiscard] = useState(false);
+  const [undoStack, setUndoStack] = useState<ReviewUndoEntry[]>([]);
   const request = useRef({ body: "", key: "" });
   const current = opened.find((row) => row.chapter.id === selected)!;
   const draft = drafts[selected] ?? current.form.fields;
+  const chapterUndoCount = countChapterUndoEntries(undoStack, selected);
+  function handleUndoLastStep() {
+    const popped = popChapterUndoEntry(undoStack, selected);
+    if (!popped.entry) return;
+    setUndoStack(popped.nextStack);
+    setRestoredChapterIds([]);
+    setDrafts((prev) => {
+      const restored = applyReviewUndoEntry(prev[selected], current.form.fields, popped.entry!);
+      const nextDrafts = { ...prev };
+      if (restored) {
+        nextDrafts[selected] = restored;
+      } else {
+        delete nextDrafts[selected];
+      }
+      return nextDrafts;
+    });
+  }
   const pending =
     opened.some(({ chapter, form }) => drafts[chapter.id] && form.render(drafts[chapter.id]) !== chapter.content) ||
     Object.values(messages).some((text) => text.trim());
@@ -274,22 +301,40 @@ export function DirectorProseReview({
               {mutation.error.message}
             </p>
           )}
-          {opened.length > 1 ? (
-            <label className="grid gap-1 text-sm">
-              {uiI18n.t("finalReviewSelectChapter", {ns: "directorNext"})}<select
-                className="rounded-md border border-input bg-background px-3 py-2"
-                value={selected}
-                disabled={busy}
-                onChange={(e) => setSelected(e.target.value)}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {opened.length > 1 ? (
+              <label className="grid min-w-0 flex-1 gap-1 text-sm">
+                {uiI18n.t("finalReviewSelectChapter", {ns: "directorNext"})}<select
+                  className="rounded-md border border-input bg-background px-3 py-2"
+                  value={selected}
+                  disabled={busy}
+                  onChange={(e) => setSelected(e.target.value)}
+                >
+                  {opened.map(({ chapter }) => (
+                    <option key={chapter.id} value={chapter.id}><UiText namespace="directorNext" messageKey="finalReviewChapterHeading" values={{order: (chapter.order), title: (chapter.title)}} /></option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <h3 className="font-medium"><UiText namespace="directorNext" messageKey="finalReviewChapterHeading" values={{order: (current.chapter.order), title: (current.chapter.title)}} /></h3>
+            )}
+            {chapterUndoCount > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 shrink-0 px-2.5 text-xs"
+                disabled={busy || discard}
+                onClick={handleUndoLastStep}
               >
-                {opened.map(({ chapter }) => (
-                  <option key={chapter.id} value={chapter.id}><UiText namespace="directorNext" messageKey="finalReviewChapterHeading" values={{order: (chapter.order), title: (chapter.title)}} /></option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <h3 className="font-medium"><UiText namespace="directorNext" messageKey="finalReviewChapterHeading" values={{order: (current.chapter.order), title: (current.chapter.title)}} /></h3>
-          )}
+                <RotateCcw className="mr-1 size-3" aria-hidden="true" />
+                {uiI18n.t("finalReviewUndoLastStep", {
+                  ns: "directorNext",
+                  length: chapterUndoCount,
+                })}
+              </Button>
+            ) : null}
+          </div>
           {Object.entries(draft).map(([key, value]) => (
             <div key={key} className="space-y-1">
               <p className="whitespace-pre-wrap break-words leading-8">{value}</p>
@@ -300,9 +345,18 @@ export function DirectorProseReview({
                   disabled={busy || discard}
                   onClick={() => {
                     setRestoredChapterIds([]);
+                    const currentChapterDraft = drafts[selected] ?? current.form.fields;
+                    const nextChapterDraft = { ...currentChapterDraft, [key]: current.form.fields[key] };
+                    const undoEntry = createReviewUndoEntry({
+                      chapterId: selected,
+                      currentFields: currentChapterDraft,
+                      nextFields: nextChapterDraft,
+                      kind: "undo_paragraph",
+                    });
+                    setUndoStack((prev) => pushReviewUndoEntry(prev, undoEntry));
                     setDrafts((prev) => ({
                       ...prev,
-                      [selected]: { ...prev[selected], [key]: current.form.fields[key] },
+                      [selected]: nextChapterDraft,
                     }));
                   }}
                 ><UiText namespace="directorNext" messageKey="finalReviewUndoParagraph" values={{key: (key)}} /></Button>
@@ -328,9 +382,18 @@ export function DirectorProseReview({
           }}
           onAccept={(changes) => {
             setRestoredChapterIds([]);
+            const currentChapterDraft = drafts[selected] ?? current.form.fields;
+            const nextChapterDraft = applyReviewSuggestions(currentChapterDraft, current.form.fields, changes);
+            const undoEntry = createReviewUndoEntry({
+              chapterId: selected,
+              currentFields: currentChapterDraft,
+              nextFields: nextChapterDraft,
+              kind: "accept_suggestions",
+            });
+            setUndoStack((prev) => pushReviewUndoEntry(prev, undoEntry));
             setDrafts((prev) => ({
               ...prev,
-              [selected]: applyReviewSuggestions(prev[selected] ?? current.form.fields, current.form.fields, changes),
+              [selected]: nextChapterDraft,
             }));
           }}
         />

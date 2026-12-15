@@ -2,6 +2,7 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useState, useRef, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { MessageSquareText, RotateCcw } from "lucide-react";
 import type { FinalFinding, FinalReview } from "@ai-novel/shared/types/director/finalReview/contract";
 import { proseParagraphs } from "@ai-novel/shared/types/director/proseReview/discussion";
 import { Dialog, AppDialogContent } from "@/components/ui/dialog";
@@ -17,9 +18,38 @@ import {
   mergeReviewDraftsForPersistence,
   reconcileSavedReviewDraft,
   saveReviewDraftToStorage,
+  type ReviewFindingResolutionStatus,
+  type SavedFindingResolution,
   type StaleReviewDraftConflict,
 } from "../editing/reviewDraftStorage";
+import {
+  applyFindingResolutionsUndo,
+  applyReviewUndoEntry,
+  countChapterUndoEntries,
+  createReviewUndoEntry,
+  popChapterUndoEntry,
+  pushReviewUndoEntry,
+  type ReviewUndoEntry,
+} from "../editing/reviewUndoHistory";
 import { ReviewDraftStatusBanner, type ReviewDraftSaveState } from "../editing/ReviewDraftStatusBanner";
+import {
+  buildFindingResolutionKey,
+  collectFilterOptions,
+  collectReviewFindings,
+  filterReviewFindings,
+  findRelatedCrossChapterFindings,
+  groupParagraphAnnotations,
+  popReviewJumpHistory,
+  pushReviewJumpHistory,
+  type FinalReviewFilterState,
+  type FinalReviewFindingItem,
+  type FinalReviewJumpTarget,
+} from "./finalReviewAnnotations";
+import {
+  FinalReviewAnnotationsPanel,
+  findingCategoryLabel,
+  findingDispositionLabel,
+} from "./FinalReviewAnnotationsPanel";
 import { readFinalReview, inspectChapter, approveManuscript, downloadFinalManuscript } from "./api";
 
 interface Props {
@@ -102,6 +132,19 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
   const [messages, setMessages] = useState<Record<string, string>>(
     () => initialReconciled?.messages ?? {},
   );
+  const [findingResolutions, setFindingResolutions] = useState<Record<string, SavedFindingResolution>>(
+    () => initialReconciled?.findingResolutions ?? {},
+  );
+  const [filters, setFilters] = useState<FinalReviewFilterState>({
+    scope: "chapter",
+    category: "all",
+    characterName: "all",
+    status: "all",
+  });
+  const [jumpHistory, setJumpHistory] = useState<FinalReviewJumpTarget[]>([]);
+  const [undoStack, setUndoStack] = useState<ReviewUndoEntry[]>([]);
+  const [highlightedParagraphKey, setHighlightedParagraphKey] = useState<string | null>(null);
+  const proseSectionRef = useRef<HTMLElement>(null);
   const [staleConflicts, setStaleConflicts] = useState<StaleReviewDraftConflict[]>(
     () => initialReconciled?.staleConflicts ?? [],
   );
@@ -109,7 +152,12 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
     () => Object.keys(initialReconciled?.compatibleDrafts ?? {}),
   );
   const [saveState, setSaveState] = useState<ReviewDraftSaveState>(() =>
-    initialReconciled && (initialReconciled.restoredChapterCount > 0 || initialReconciled.staleConflicts.length > 0 || Object.values(initialReconciled.messages).some((t) => t.trim()))
+    initialReconciled && (
+      initialReconciled.restoredChapterCount > 0
+      || initialReconciled.staleConflicts.length > 0
+      || Object.keys(initialReconciled.findingResolutions).length > 0
+      || Object.values(initialReconciled.messages).some((t) => t.trim())
+    )
       ? { status: "saved", savedAt: initialReconciled.savedAt }
       : { status: "idle" },
   );
@@ -134,7 +182,9 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
       }),
     [book, drafts],
   );
-  const pending = edits.length > 0 || Object.values(messages).some((value) => value.trim());
+  const pending = edits.length > 0
+    || Object.values(messages).some((value) => value.trim())
+    || Object.keys(findingResolutions).length > 0;
   const baselineHashMap = useMemo(
     () => Object.fromEntries(chapterBaselines.map((item) => [item.id, item.sourceHash])),
     [chapterBaselines],
@@ -153,6 +203,7 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
         chapterBaselines: merged.chapterBaselines,
         drafts: merged.drafts,
         messages,
+        ...(Object.keys(findingResolutions).length > 0 ? { findingResolutions } : {}),
       },
       chapterBaselines,
     );
@@ -163,7 +214,7 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
       setSaveState({ status: "idle" });
       return;
     }
-    const hasContent = hasPendingReviewDraftContent(drafts, messages, chapterBaselines);
+    const hasContent = hasPendingReviewDraftContent(drafts, messages, chapterBaselines, findingResolutions);
     if (!hasContent && staleConflicts.length === 0) {
       clearReviewDraftFromStorage(storageKey);
       setSaveState({ status: "idle" });
@@ -179,7 +230,7 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
       }
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [baselineHashMap, chapterBaselines, confirmed, drafts, focus, messages, novelId, selected, staleConflicts, storageKey]);
+  }, [baselineHashMap, chapterBaselines, confirmed, drafts, findingResolutions, focus, messages, novelId, selected, staleConflicts, storageKey]);
   useEffect(() => {
     if (!pending || confirmed || saveState.status === "saved") return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -214,6 +265,8 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
         const receipt = await approveManuscript(novelId, { version: book.version, edits });
         version = receipt.confirmedVersion;
         setConfirmed(version);
+        setUndoStack([]);
+        setFindingResolutions({});
         clearReviewDraftFromStorage(storageKey);
         void cache.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
       }
@@ -245,6 +298,123 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
   const otherIssues = book.chapters.filter((c) => c.id !== selected && reports[c.id]?.length);
   const nextIssue = otherIssues.find((c) => c.order > chapter.order) ?? otherIssues[0];
   const issueCount = Object.values(reports).reduce((count, items) => count + (items?.length ?? 0), 0);
+  const allFindingItems = useMemo(
+    () => collectReviewFindings(book.chapters, reports, drafts, findingResolutions),
+    [book.chapters, drafts, findingResolutions, reports],
+  );
+  const filterOptions = useMemo(
+    () => collectFilterOptions(allFindingItems),
+    [allFindingItems],
+  );
+  const filteredFindings = useMemo(
+    () => filterReviewFindings(allFindingItems, selected, filters),
+    [allFindingItems, filters, selected],
+  );
+  const paragraphAnnotations = useMemo(
+    () => groupParagraphAnnotations(allFindingItems, selected),
+    [allFindingItems, selected],
+  );
+  const currentFindingItem = useMemo(
+    () => (
+      typeof finding === "number"
+        ? allFindingItems.find((item) => item.chapterId === selected && item.findingIndex === finding) ?? null
+        : null
+    ),
+    [allFindingItems, finding, selected],
+  );
+  const relatedCrossChapter = useMemo(
+    () => findRelatedCrossChapterFindings(allFindingItems, currentFindingItem),
+    [allFindingItems, currentFindingItem],
+  );
+  const chapterUndoCount = countChapterUndoEntries(undoStack, selected);
+  const previousJumpTarget = jumpHistory.length > 0 ? jumpHistory[jumpHistory.length - 1] : null;
+
+  useEffect(() => {
+    if (!highlightedParagraphKey) return;
+    const element = proseSectionRef.current?.querySelector<HTMLElement>(
+      `[data-paragraph-key="${highlightedParagraphKey}"]`,
+    );
+    element?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [highlightedParagraphKey, selected]);
+
+  function scrollToParagraphKey(paragraphKey: string) {
+    setHighlightedParagraphKey(paragraphKey);
+    const element = proseSectionRef.current?.querySelector<HTMLElement>(`[data-paragraph-key="${paragraphKey}"]`);
+    element?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  function handleSelectFinding(
+    item: FinalReviewFindingItem,
+    options?: { recordHistory?: boolean },
+  ) {
+    if (options?.recordHistory && (item.chapterId !== selected || item.findingIndex !== finding)) {
+      setJumpHistory((prev) => pushReviewJumpHistory(prev, {
+        chapterId: chapter.id,
+        chapterOrder: chapter.order,
+        chapterTitle: chapter.title,
+        findingIndex: finding,
+      }));
+    }
+    if (item.chapterId !== selected) {
+      setSelected(item.chapterId);
+    }
+    setFocus(item.findingIndex);
+    setHighlightedParagraphKey(item.paragraphKey);
+    if (item.chapterId === selected) {
+      const element = proseSectionRef.current?.querySelector<HTMLElement>(`[data-paragraph-key="${item.paragraphKey}"]`);
+      element?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+
+  function handleReturnPreviousJump() {
+    const popped = popReviewJumpHistory(jumpHistory);
+    setJumpHistory(popped.nextHistory);
+    if (!popped.target) return;
+    setSelected(popped.target.chapterId);
+    setFocus(popped.target.findingIndex);
+    setHighlightedParagraphKey(null);
+  }
+
+  function handleSetFindingDisposition(
+    item: FinalReviewFindingItem,
+    next: ReviewFindingResolutionStatus | "open",
+  ) {
+    setFindingResolutions((prev) => {
+      const copy = { ...prev };
+      if (next === "open") {
+        delete copy[item.key];
+      } else {
+        copy[item.key] = {
+          status: next,
+          updatedAt: new Date().toISOString(),
+          sourceHash: item.sourceHash,
+        };
+      }
+      return copy;
+    });
+  }
+
+  function handleUndoLastStep() {
+    const popped = popChapterUndoEntry(undoStack, selected);
+    if (!popped.entry) return;
+    setUndoStack(popped.nextStack);
+    setRestoredChapterIds([]);
+    setDrafts((prev) => {
+      const restored = applyReviewUndoEntry(prev[selected], form.fields, popped.entry!);
+      const nextDrafts = { ...prev };
+      if (restored) {
+        nextDrafts[selected] = restored;
+      } else {
+        delete nextDrafts[selected];
+      }
+      return nextDrafts;
+    });
+    if (popped.entry.previousFindingResolutions) {
+      setFindingResolutions((prev) =>
+        applyFindingResolutionsUndo(prev, popped.entry!.previousFindingResolutions),
+      );
+    }
+  }
   return (
     <Dialog
       open
@@ -289,7 +459,7 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
           </>
         }
       >
-        <section className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-3">
+        <section ref={proseSectionRef} className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-3">
           {!confirmed ? (
             <ReviewDraftStatusBanner
               saveState={saveState}
@@ -341,6 +511,7 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
               onChange={(e) => {
                 setSelected(e.target.value);
                 setFocus(0);
+                setHighlightedParagraphKey(null);
               }}
             >
               {book.chapters.map((c) => (
@@ -362,52 +533,152 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
               onClick={() => {
                 setSelected(nextIssue.id);
                 setFocus(0);
+                setHighlightedParagraphKey(null);
               }}
             ><UiText namespace="directorNext" messageKey="finalReviewNextIssues" values={{order: (nextIssue.order)}} /></Button>
           )}
-          {report &&
-            !confirmed &&
-            (report.length ? (
-              <fieldset className="space-y-2">
-                <legend className="mb-1 font-medium">{uiI18n.t("finalReviewChooseIssue", {ns: "directorNext"})}</legend>
-                {report.map((item, i) => (
-                  <label key={i} className="flex cursor-pointer items-start gap-2 border-b border-border/40 py-2">
-                    <input
-                      type="radio"
-                      className="mt-1.5"
-                      name="final-review-finding"
-                      checked={finding === i}
-                      disabled={busy}
-                      onChange={() => setFocus(i)}
-                    />
-                    <span className="space-y-1 text-sm">
-                      <span className="block font-medium"><UiText namespace="directorNext" messageKey="finalReviewParagraphIssue" values={{paragraph: (item.paragraph), problem: (item.problem)}} /></span>
-                      <q className="block text-muted-foreground">{item.quote}</q>
-                      <span className="block">{item.advice}</span>
+          {!confirmed && (report !== null || (filters.scope === "all_chapters" && allFindingItems.length > 0)) ? (
+            <FinalReviewAnnotationsPanel
+              selectedChapterId={selected}
+              focusedFindingIndex={finding}
+              totalIssueCount={allFindingItems.length}
+              filteredItems={filteredFindings}
+              availableCategories={filterOptions.categories}
+              availableCharacters={filterOptions.characterNames}
+              filters={filters}
+              relatedCrossChapter={relatedCrossChapter}
+              previousJumpTarget={previousJumpTarget}
+              disabled={busy}
+              onFiltersChange={setFilters}
+              onSelectFinding={handleSelectFinding}
+              onJumpToParagraph={scrollToParagraphKey}
+              onSetDisposition={handleSetFindingDisposition}
+              onReturnPreviousJump={handleReturnPreviousJump}
+            />
+          ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <h3 className="font-medium">
+              <UiText
+                namespace="directorNext"
+                messageKey="finalReviewChapterHeading"
+                values={{ order: chapter.order, title: chapter.title }}
+              />
+            </h3>
+            {!confirmed && chapterUndoCount > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2.5 text-xs"
+                disabled={busy}
+                onClick={handleUndoLastStep}
+              >
+                <RotateCcw className="mr-1 size-3" aria-hidden="true" />
+                {uiI18n.t("finalReviewUndoLastStep", {
+                  ns: "directorNext",
+                  length: chapterUndoCount,
+                })}
+              </Button>
+            ) : null}
+          </div>
+          {Object.entries(draft).map(([key, value]) => {
+            const notes = !confirmed ? (paragraphAnnotations[key] ?? []) : [];
+            const isHighlighted = highlightedParagraphKey === key
+              || (currentFindingItem?.paragraphKey === key);
+            return (
+              <div
+                key={key}
+                data-paragraph-key={key}
+                className={`space-y-1.5 transition-colors ${
+                  isHighlighted ? "rounded-md bg-primary/[0.08] px-2.5 py-2 -mx-2.5" : ""
+                }`}
+              >
+                <p className="whitespace-pre-wrap break-words leading-8">{value}</p>
+                {notes.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5" data-margin-annotations={key}>
+                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                      <MessageSquareText className="size-3" aria-hidden="true" />
+                      <span>{uiI18n.t("discussionParagraphLabel", { ns: "directorNext", paragraph: key })}</span>
+                      <span>·</span>
+                      <span>
+                        {uiI18n.t("finalReviewMarginAnnotationCount", {
+                          ns: "directorNext",
+                          length: notes.length,
+                        })}
+                      </span>
                     </span>
-                  </label>
-                ))}
-              </fieldset>
-            ) : (
-              <p className="text-sm">{uiI18n.t("finalReviewNoIssues", {ns: "directorNext"})}</p>
-            ))}
-          <h3 className="font-medium"><UiText namespace="directorNext" messageKey="finalReviewChapterHeading" values={{order: (chapter.order), title: (chapter.title)}} /></h3>
-          {Object.entries(draft).map(([key, value]) => (
-            <div key={key} className="space-y-1">
-              <p className="whitespace-pre-wrap break-words leading-8">{value}</p>
-              {value !== form.fields[key] && !confirmed && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => {
-                    setRestoredChapterIds([]);
-                    setDrafts((prev) => ({ ...prev, [selected]: { ...prev[selected], [key]: form.fields[key] } }));
-                  }}
-                ><UiText namespace="directorNext" messageKey="finalReviewUndoParagraph" values={{key: (key)}} /></Button>
-              )}
-            </div>
-          ))}
+                    {notes.map((note) => {
+                      const active = note.findingIndex === finding;
+                      return (
+                        <button
+                          key={note.key}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleSelectFinding(note)}
+                          className={`inline-flex max-w-full items-center gap-1 rounded-md px-2 py-0.5 text-left text-xs transition-colors ${
+                            active
+                              ? "bg-primary text-primary-foreground"
+                              : note.isResolved
+                                ? "bg-muted/45 text-muted-foreground hover:bg-muted"
+                                : "bg-warning/15 text-foreground hover:bg-warning/25"
+                          }`}
+                        >
+                          <span className="shrink-0 font-medium">{findingCategoryLabel(note.category)}</span>
+                          <span className="truncate">{note.finding.problem}</span>
+                          {note.disposition !== "open" ? (
+                            <span className="shrink-0 opacity-80">· {findingDispositionLabel(note.disposition)}</span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+                {value !== form.fields[key] && !confirmed && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => {
+                      setRestoredChapterIds([]);
+                      const currentChapterDraft = drafts[selected] ?? form.fields;
+                      const nextChapterDraft = { ...currentChapterDraft, [key]: form.fields[key] };
+                      const previousResolutions: Record<string, SavedFindingResolution | null> = {};
+                      const keysToReopen: string[] = [];
+                      if (report) {
+                        for (let idx = 0; idx < report.length; idx += 1) {
+                          if (String(report[idx].paragraph) !== key) continue;
+                          const resolutionKey = buildFindingResolutionKey(selected, idx);
+                          const existingResolution = findingResolutions[resolutionKey];
+                          if (existingResolution?.status === "accepted") {
+                            previousResolutions[resolutionKey] = existingResolution;
+                            keysToReopen.push(resolutionKey);
+                          }
+                        }
+                      }
+                      const undoEntry = createReviewUndoEntry({
+                        chapterId: selected,
+                        currentFields: currentChapterDraft,
+                        nextFields: nextChapterDraft,
+                        kind: "undo_paragraph",
+                        ...(keysToReopen.length > 0 ? { previousFindingResolutions: previousResolutions } : {}),
+                      });
+                      setUndoStack((prev) => pushReviewUndoEntry(prev, undoEntry));
+                      setDrafts((prev) => ({ ...prev, [selected]: nextChapterDraft }));
+                      if (keysToReopen.length > 0) {
+                        setFindingResolutions((prev) => {
+                          const updated = { ...prev };
+                          for (const resolutionKey of keysToReopen) {
+                            delete updated[resolutionKey];
+                          }
+                          return updated;
+                        });
+                      }
+                    }}
+                  ><UiText namespace="directorNext" messageKey="finalReviewUndoParagraph" values={{key: (key)}} /></Button>
+                )}
+              </div>
+            );
+          })}
         </section>
         {report && !confirmed ? (
           <ReviewDiscussion
@@ -426,10 +697,45 @@ function ReviewEditor({ novelId, onClose, book: loaded }: Props & { book: FinalR
             }}
             onAccept={(changes) => {
               setRestoredChapterIds([]);
+              const currentChapterDraft = drafts[selected] ?? form.fields;
+              const nextChapterDraft = applyReviewSuggestions(currentChapterDraft, form.fields, changes);
+              const touchedFields = new Set(changes.map((item) => item.field));
+              const previousResolutions: Record<string, SavedFindingResolution | null> = {};
+              const nextAcceptedKeys: string[] = [];
+              if (typeof finding === "number" && report?.[finding]) {
+                const targetParagraphKey = String(report[finding].paragraph);
+                if (touchedFields.has(targetParagraphKey)) {
+                  const key = buildFindingResolutionKey(selected, finding);
+                  previousResolutions[key] = findingResolutions[key] ?? null;
+                  nextAcceptedKeys.push(key);
+                }
+              }
+              const undoEntry = createReviewUndoEntry({
+                chapterId: selected,
+                currentFields: currentChapterDraft,
+                nextFields: nextChapterDraft,
+                kind: "accept_suggestions",
+                ...(nextAcceptedKeys.length > 0 ? { previousFindingResolutions: previousResolutions } : {}),
+              });
+              setUndoStack((prev) => pushReviewUndoEntry(prev, undoEntry));
               setDrafts((prev) => ({
                 ...prev,
-                [selected]: applyReviewSuggestions(prev[selected] ?? form.fields, form.fields, changes),
+                [selected]: nextChapterDraft,
               }));
+              if (nextAcceptedKeys.length > 0) {
+                const now = new Date().toISOString();
+                setFindingResolutions((prev) => {
+                  const updated = { ...prev };
+                  for (const key of nextAcceptedKeys) {
+                    updated[key] = {
+                      status: "accepted",
+                      updatedAt: now,
+                      sourceHash: chapter.sourceHash,
+                    };
+                  }
+                  return updated;
+                });
+              }
             }}
           />
         ) : !confirmed ? (
