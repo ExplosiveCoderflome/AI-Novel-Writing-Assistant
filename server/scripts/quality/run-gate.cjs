@@ -130,6 +130,7 @@ const tests = [
   "tests/directorNext/candidateReferenceContext.test.js",
   "tests/novelDirectorCandidateRuntime.test.js",
   "tests/openingCandidateHomogenization.test.js",
+  "tests/bookAnalysisLongFormAndBudget.test.js",
   "tests/characterWorldFocusHints.test.js",
   "tests/storyWorldSlice.test.js",
   "tests/creativeCarryoverContract.test.js",

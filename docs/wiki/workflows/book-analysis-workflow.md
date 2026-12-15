@@ -15,7 +15,7 @@ Prompt 合同、结构化后处理和 UI / 导出字段标签必须共享同一�
 ## 当前规则
 
 - 拆书入口必须让用户看到任务成本与文档体量关系，至少提示字数、预计原文片段数和大致模型调用规模。
-- 每次新建拆书必须带有 token 预算上限。默认预算来自后端 `BOOK_ANALYSIS_BUDGET_TOKENS` 配置；历史数据中 `budgetTokens = null` 视为不限额。生成流程应在每个小节完成后累计 `usedTokens`，超过预算时以 `budget_exceeded` 标记失败并保留已完成小节，不能继续派发新的小节任务。
+- 每次新建拆书默认根据本次有效篇幅与启用小节数动态计算推荐 Token 预算（`shared/utils/bookAnalysisBudget.ts`，若显式配置了 `BOOK_ANALYSIS_BUDGET_TOKENS` 环境变量则优先采用该全局覆盖），同时支持用户在新建时自定义上限（最高 20,000,000）或显式勾选「不设上限」（`budgetTokens = null`）。生成流程在每段笔记、阶段归并与每个小节完成后累计 `usedTokens`，超过预算时以 `budget_exceeded` 标记失败并保留已完成笔记与小节，不能继续派发新的调用；续跑推荐预算分开估算剩余未缓存笔记与剩余小节，不再把已消耗笔记费重复分摊到每个剩余小节。
 - 拆书预算可以在详情页单独调整。调整预算只修改 `budgetTokens`，不能清空 `usedTokens`，因为累计用量用于解释历史消耗和继续判断剩余空间；归档拆书不可再调整预算。
 - 并发小节和角色分析必须使用数据库原子增量累计用量，不能读取旧总量后覆盖写入。历史 `usedTokens = null` 先用带 `id` 与 `usedTokens: null` 条件的更新初始化为零，再执行增量；该条件防止另一个已完成调用的总量被清空。预算判断使用增量更新返回的总量，零用量只读取，不写入。
 - 因 `budget_exceeded` 失败或取消的拆书可以走“扩容预算并续跑”。该路径必须先写入新的预算上限，再把任务重新排队；它只重做非冻结且未成功的小节，`succeeded` 小节和 `frozen` 小节保持原内容与状态。
@@ -38,7 +38,7 @@ Prompt 合同、结构化后处理和 UI / 导出字段标签必须共享同一�
 - 每个拆书小节的 Prompt 输入应只携带与该小节有关的 notes 字段。筛不到相关信号时才回退全量 notes，避免为了生成一个小节重复灌入整本分析笔记。
 - `BookAnalysisSourceCache` 的唯一键必须包含 source scope。全文缓存使用 `full`，章节范围缓存使用稳定的范围 key；不能让局部拆书复用全文 notes，也不能让全文重跑误用局部 notes。
 - 小节状态是续跑的持久化依据。预算扩容、普通重试和后台恢复只处理未冻结小节中尚未成功或缺少可读结果的部分。跳过已有总览时用它构造后续提示词上下文。全量重建由用户明确发起，并在事务内重置未冻结小节状态与累计用量，让重启后的执行器按相同规则取数。
-- 创建任务与生成原文笔记使用同一套分段校验。单次最多 12 段，每段最多 16,000 字符。章节分组合并后超限时改用有重叠的限长切分，仍无法覆盖时请用户缩小范围。修改分段覆盖规则后更新缓存版本，避免把基于旧片段的摘要当成完整原文笔记。
+- 创建任务与生成原文笔记使用同一套分段校验。单次最多 96 段、每段最多 16,000 字符（滑动窗口上限约 149.8 万字，按章合并上限 153.6 万字）。篇幅不超过 187,600 字（≤ 12 段）时沿用直出路径，零额外归并调用；超过 12 段时启用分层 Map → Reduce 阶段归并（`bookAnalysis.source.merge@v1`，进度阶段 `reducing_notes`）：首段（开篇钩子）与末段（终局状态与未完线索）原样保留，中间段落均匀分组归并为不超过 10 条阶段级笔记并按分组写入 `BookAnalysisSourceCache`，保证传入各小节的总笔记数始终 ≤ 12。超过单次上限时仍提示用户缩小章节范围或分批导入。
 - 原文笔记按片段序号逐段保存。分段缓存继承原文版本、章节范围和模型参数的隔离键，也可读取匹配的历史整份缓存。模型返回的用量与该片段写入同一事务，提交后才触发预算停止。缓存命中直接复用，预算扩容后只处理未落库的片段。各入口复用同一选定范围。AI 优化预览累计模型返回的用量，已完成的预览可以阅读，下一次调用发出前检查余额。
 - source note 与 section 的 AI 调用失败必须向生成编排层传播，并保留可诊断错误；不得用原文截断、空 Markdown、空结构化对象或零 token 用量把失败伪装成成功。原文笔记只缓存成功生成的片段；全部片段齐备后才形成完整笔记供后续小节使用。
 - 历史 source notes 如果整批精确符合“原文前 120 字截断 + 所有分析维度和证据为空”的旧兜底形状，应视为无效缓存并重新生成。识别必须比较当前确定性分段与旧摘要形状，不能用“数组较少”等宽泛条件误伤正常的低信息片段，也不能通过直接删除数据库文件清理。
@@ -104,7 +104,7 @@ Prompt 合同、结构化后处理和 UI / 导出字段标签必须共享同一�
 - 弹窗底部固定采用与返回操作，阅读区自行滚动。默认阅读顺序是前三章方向、本书创作方向、参考依据与模式细节。原书特点、其余创作方向、终局人物和未完线索通过独立折叠区逐条展示；折叠只控制阅读密度，完整结构化合同仍随采用进入后续规划，不能因 UI 摘要而截断创作约束。
 - 材料门槛是输入校验：续写至少需要可读的「人物系统」「剧情结构」；参考创作至少需要「剧情结构」「文风与技法」「商业化卖点」；原文版本正文必须仍可读取。材料不足时，服务端同时返回缺失的 `missingSectionKeys` 与 `missingSectionTitles`，开书页提供「一键补齐缺失结论」（调用 `POST /api/book-analysis/:id/sections/supplement` 解冻并只补跑缺失小节，复用已缓存的原文笔记并在完成后自动续算承接方案），同时保留跳转拆书页的入口；禁止静默降级成普通原创开书。普通原创不生成、不保存、不注入该合同。
 - 拆书预设应同时覆盖通用研究与明确创作目标：`adaptation`（仿写准备）启用 `overview / plot_structure / style_technique / market_highlights`，`continuation`（续写准备）启用 `overview / plot_structure / character_system / timeline`，确保所选预设直接满足对应下游承接合同的最小小节门槛。
-- 当源文档超过单次拆书覆盖上限（`BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS = 187,600`）时，创建拆书弹窗必须自动加载章节目录并提供按创作目标的一键范围推荐（`buildRecommendedSourceRangeForGoal`：仿写优先选取上限内的开篇章节，续写优先选取上限内的末段终局章节），并阻止明显超限的整本提交以避免提交后才触发 400 错误。
+- 当源文档超过单次拆书覆盖上限（`BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS = 1,498,000`）时，创建拆书弹窗必须自动加载章节目录并提供按创作目标的一键范围推荐（`buildRecommendedSourceRangeForGoal`：仿写优先选取上限内的开篇章节，续写优先选取上限内的末段终局章节），并阻止明显超限的整本提交以避免提交后才触发 400 错误。
 - 拆书的 `sourceRange` 覆盖情况由 `shared/utils/bookAnalysisCoverage.ts`（`evaluateBookAnalysisSourceCoverage`）按起止 offset 统一判定是否覆盖开篇与结局。`CreativeCarryoverContractService` 与 `ShortStoryReferenceService` 必须把覆盖范围摘要送入 Prompt 以防模型臆测未读到的开篇或结局，并在续写未覆盖结局或仿写未覆盖开篇时向开书页返回非阻塞的 `coverageWarning` 提示。
 - 拆书结构化输出直接为仿写与续写沉淀专用字段，减少下游靠泛化正文倒推或手动二次提取的损耗：`overview.sourceProperNouns`（最多 20 项，自动合入仿写禁用原作专名检查，不再只依赖手工角色提取）、`plot_structure.openingThreeChapters`（开篇前三章切入结构）、`plot_structure.unresolvedThreads`（范围末尾未完线索）、`plot_structure.pacingBeats`（1-5 级张力与情绪基调曲线）、`plot_structure.foreshadowingLedger`（含 `resolved/unresolved` 状态的伏笔账本）与 `character_system.endingCharacterStates`（阶段终局人物状态）。原文片段笔记（`SourceNote`）同步抽取可选的 `properNouns`、`openingHooks`、`endingStates`、`tensionScore`、`emotionTone`、`payoffType`、`foreshadowingPlanted` 与 `foreshadowingResolved` 并保持向后兼容历史缓存；`NovelContinuationService` 组装续写上下文时必须优先读取 `endingCharacterStates`、`unresolvedThreads`、`foreshadowingLedger`（仅未回收项）与时间线末尾节点。
 - 关键章节微距精拆属于按需深挖动作（与深度角色档案同理，默认不在全量拆书中自动执行）。通过 Prompt Registry 资产 `bookAnalysis.chapter.micro@v1` 与 `GET/POST /api/book-analysis/:id/chapter-micro` 按需对 1-3 个指定章节输出前 300 字切入、冲突回合、逐场拆解、信息投喂、对白潜台词、断章钩子公式与可迁移落笔招式；结果按 `micro_chapter:<analysisId>:<chapterIndex>` 持久化在 `BookAnalysisSourceCache` 中（复用 `DocumentChapter` 并计入 `BookAnalysis.usedTokens` 预算），开篇 1-3 章的精拆结论会在仿写生成创作承接合同时自动注入参考。

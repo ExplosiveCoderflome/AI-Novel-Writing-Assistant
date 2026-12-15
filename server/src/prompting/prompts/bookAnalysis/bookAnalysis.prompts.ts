@@ -21,6 +21,11 @@ export interface BookAnalysisSourceNotePromptInput {
   segmentContent: string;
 }
 
+export interface BookAnalysisSourceNoteMergePromptInput {
+  stageLabel: string;
+  notesText: string;
+}
+
 export interface BookAnalysisSectionPromptInput {
   sectionKey: BookAnalysisSectionKey;
   sectionTitle: string;
@@ -265,6 +270,65 @@ export const bookAnalysisSourceNotePrompt: PromptAsset<
       "",
       "原文片段：",
       input.segmentContent,
+    ].join("\n")),
+  ],
+};
+
+export const bookAnalysisSourceNoteMergePrompt: PromptAsset<
+  BookAnalysisSourceNoteMergePromptInput,
+  z.infer<typeof bookAnalysisSourceNoteOutputSchema>
+> = {
+  id: "bookAnalysis.source.merge",
+  version: "v1",
+  taskType: "planner",
+  mode: "structured",
+  language: "zh",
+  contextPolicy: {
+    maxTokensBudget: 0,
+  },
+  semanticRetryPolicy: {
+    maxAttempts: 1,
+  },
+  outputSchema: bookAnalysisSourceNoteOutputSchema,
+  render: (input) => [
+    new SystemMessage([
+      "你是长篇中文网文拆书的阶段汇总助手。你正在把同一阶段内连续多段原文笔记归并成 1 条高密度阶段笔记，供后续分节拆书直接引用。",
+      "只输出一个 JSON 对象，不要输出解释、代码块、前言、后记或额外文本。固定结构与单段笔记一致：",
+      "{",
+      '  "summary": "...",',
+      '  "plotPoints": ["..."],',
+      '  "timelineEvents": ["..."],',
+      '  "characters": ["..."],',
+      '  "worldbuilding": ["..."],',
+      '  "themes": ["..."],',
+      '  "styleTechniques": ["..."],',
+      '  "marketHighlights": ["..."],',
+      '  "readerSignals": ["..."],',
+      '  "weaknessSignals": ["..."],',
+      '  "properNouns": ["..."],',
+      '  "openingHooks": ["..."],',
+      '  "endingStates": ["..."],',
+      '  "tensionScore": 3,',
+      '  "emotionTone": "...",',
+      '  "payoffType": "...",',
+      '  "foreshadowingPlanted": ["..."],',
+      '  "foreshadowingResolved": ["..."],',
+      '  "evidence": [{ "label": "...", "excerpt": "..." }]',
+      "}",
+      "",
+      "归并硬规则：",
+      "1. 只能基于给定的子笔记归并提炼，禁止脑补任何子笔记未出现的事实、人名、因果或台词。",
+      "2. 按叙事先后顺序保留本阶段最核心的剧情转折、时间线推进、主要人物关系与境界/身份变化。",
+      "3. 严格遵守输出数组长度上限：plotPoints、timelineEvents、characters、worldbuilding、themes、styleTechniques、marketHighlights、readerSignals、weaknessSignals 均最多 5 项；properNouns 去重合并最有辨识度的原作专名（最多 8 项）；openingHooks 与 endingStates 均最多 4 项（endingStates 重点保留本阶段最末尾一条笔记的状态收束）；foreshadowingPlanted 与 foreshadowingResolved 均最多 3 项。",
+      "4. tensionScore 取本阶段冲突强度的代表分（1-5 整数），emotionTone 与 payoffType 概括本阶段主导情绪与核心爽点/回报。",
+      "5. evidence 必须直接沿用子笔记里最具代表性的 2-3 条原有摘录（最多 3 项），不要改写成长分析。",
+      "6. 所有值使用简体中文，数组去重并保持简洁具体。",
+    ].join("\n")),
+    new HumanMessage([
+      `阶段标签：${input.stageLabel}`,
+      "",
+      "待归并的连续片段笔记：",
+      input.notesText,
     ].join("\n")),
   ],
 };

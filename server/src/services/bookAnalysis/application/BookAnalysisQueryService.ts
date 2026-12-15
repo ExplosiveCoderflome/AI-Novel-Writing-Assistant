@@ -79,6 +79,7 @@ export class BookAnalysisQueryService {
           select: {
             id: true,
             versionNumber: true,
+            charCount: true,
           },
         },
         sections: {
@@ -117,6 +118,7 @@ export class BookAnalysisQueryService {
           select: {
             id: true,
             versionNumber: true,
+            charCount: true,
           },
         },
         sections: {

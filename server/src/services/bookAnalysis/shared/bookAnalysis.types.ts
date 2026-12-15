@@ -5,7 +5,12 @@ export type AnalysisTask =
   | { analysisId: string; kind: "full" }
   | { analysisId: string; kind: "section"; sectionKey: BookAnalysisSectionKey };
 
-export type BookAnalysisStage = "loading_cache" | "preparing_notes" | "generating_overview" | "generating_sections";
+export type BookAnalysisStage =
+  | "loading_cache"
+  | "preparing_notes"
+  | "reducing_notes"
+  | "generating_overview"
+  | "generating_sections";
 
 export interface SourceSegment {
   label: string;

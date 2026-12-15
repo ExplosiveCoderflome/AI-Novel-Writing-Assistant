@@ -23,7 +23,7 @@ interface BookAnalysisSourceRangePickerProps {
   onRequestChapters: () => void;
 }
 
-const CHAR_PRESETS = [50_000, 100_000, 200_000];
+const CHAR_PRESETS = [50_000, 150_000, 500_000, 1_000_000];
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));

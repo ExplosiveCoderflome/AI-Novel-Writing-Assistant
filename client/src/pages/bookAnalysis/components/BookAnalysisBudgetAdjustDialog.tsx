@@ -2,6 +2,11 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import type { BookAnalysisDetail } from "@ai-novel/shared/types/bookAnalysis";
+import {
+  BOOK_ANALYSIS_MAX_BUDGET_TOKENS,
+  BOOK_ANALYSIS_MIN_BUDGET_TOKENS,
+} from "@ai-novel/shared/types/bookAnalysis";
+import { estimateBookAnalysisResumeBudget } from "@ai-novel/shared/utils/bookAnalysisBudget";
 import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -9,8 +14,8 @@ import { shouldResumeBookAnalysisSection } from "../bookAnalysisWorkspaceViewMod
 
 type BudgetDialogMode = "adjust" | "resume";
 
-const MIN_BUDGET_TOKENS = 1_000;
-const MAX_BUDGET_TOKENS = 10_000_000;
+const MIN_BUDGET_TOKENS = BOOK_ANALYSIS_MIN_BUDGET_TOKENS;
+const MAX_BUDGET_TOKENS = BOOK_ANALYSIS_MAX_BUDGET_TOKENS;
 
 function formatTokenCount(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -34,15 +39,26 @@ function normalizeBudgetInput(value: string, allowUnlimited: boolean): number | 
 function buildRecommendedResumeBudget(analysis: BookAnalysisDetail): number {
   const usedTokens = analysis.usedTokens ?? 0;
   const remainingCount = analysis.sections.filter(shouldResumeBookAnalysisSection).length;
-  const succeededCount = analysis.sections.filter((section) => !section.frozen).length - remainingCount;
-  const averageFinishedSectionCost = succeededCount > 0
-    ? Math.ceil(usedTokens / succeededCount)
-    : 25_000;
-  const estimatedNeed = usedTokens + Math.max(1, remainingCount) * averageFinishedSectionCost * 1.2;
-  return Math.min(
-    MAX_BUDGET_TOKENS,
-    Math.max(MIN_BUDGET_TOKENS, Math.ceil(estimatedNeed / 1_000) * 1_000),
-  );
+  const completedCount = analysis.sections.filter((section) => !section.frozen).length - remainingCount;
+  const startOffset = analysis.sourceRange?.startOffset;
+  const endOffset = analysis.sourceRange?.endOffset;
+  const effectiveChars = typeof analysis.sourceCharCount === "number" && analysis.sourceCharCount > 0
+    ? analysis.sourceCharCount
+    : (
+      typeof startOffset === "number"
+      && typeof endOffset === "number"
+      && endOffset > startOffset
+    )
+      ? endOffset - startOffset
+      : null;
+  return estimateBookAnalysisResumeBudget({
+    usedTokens,
+    remainingSectionCount: remainingCount,
+    completedSectionCount: completedCount,
+    sourceCharCount: effectiveChars,
+    currentStage: analysis.currentStage,
+    progress: analysis.progress,
+  });
 }
 
 interface BookAnalysisBudgetAdjustDialogProps {

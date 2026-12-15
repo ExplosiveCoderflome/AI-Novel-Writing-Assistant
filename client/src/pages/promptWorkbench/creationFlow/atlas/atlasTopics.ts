@@ -271,6 +271,7 @@ export const atlasScopes: AtlasScope[] = [
           ["bookAnalysis.chapter.split", "划分参考书章节"],
           ["bookAnalysis.chapter.micro", "精拆参考书关键章节"],
           ["bookAnalysis.source.note", "整理来源笔记"],
+          ["bookAnalysis.source.merge", "归并长篇阶段笔记"],
           ["bookAnalysis.section.generate", "撰写拆书报告分节"],
           ["bookAnalysis.section.optimize", "优化拆书报告分节"],
         ] },

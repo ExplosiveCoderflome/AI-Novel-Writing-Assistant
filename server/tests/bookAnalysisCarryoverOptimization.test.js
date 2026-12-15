@@ -83,14 +83,14 @@ test("source coverage evaluator and long-book range recommender distinguish open
 
   const chapters = Array.from({ length: 10 }, (_, index) => ({
     chapterIndex: index,
-    startOffset: index * 40_000,
-    endOffset: (index + 1) * 40_000,
+    startOffset: index * 200_000,
+    endOffset: (index + 1) * 200_000,
   }));
   const adaptationRange = buildRecommendedSourceRangeForGoal(chapters, "adaptation", BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS);
-  assert.deepEqual(adaptationRange, { startChapterIndex: 0, endChapterIndex: 3 });
+  assert.deepEqual(adaptationRange, { startChapterIndex: 0, endChapterIndex: 6 });
 
   const continuationRange = buildRecommendedSourceRangeForGoal(chapters, "continuation", BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS);
-  assert.deepEqual(continuationRange, { startChapterIndex: 6, endChapterIndex: 9 });
+  assert.deepEqual(continuationRange, { startChapterIndex: 3, endChapterIndex: 9 });
 
   const shortBook = chapters.slice(0, 3);
   assert.equal(buildRecommendedSourceRangeForGoal(shortBook, "adaptation", BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS), null);

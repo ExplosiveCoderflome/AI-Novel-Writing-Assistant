@@ -71,7 +71,7 @@ export interface BookAnalysisWorkspace {
   selectedDiagnosisNovelId: string;
   userFocusInstruction: string;
   selectedSourceRange: BookAnalysisSourceRangeDraft;
-  budgetTokens: number | null;
+  budgetTokens: number | null | undefined;
   includeTimeline: boolean;
   analysisPreset: BookAnalysisPreset;
   llmConfig: LLMConfigState;
@@ -103,7 +103,7 @@ export interface BookAnalysisWorkspace {
   setSelectedDiagnosisNovelId: (novelId: string) => void;
   setUserFocusInstruction: (instruction: string) => void;
   setSelectedSourceRange: (range: BookAnalysisSourceRangeDraft) => void;
-  setBudgetTokens: (budgetTokens: number | null) => void;
+  setBudgetTokens: (budgetTokens: number | null | undefined) => void;
   requestSourceChapters: () => void;
   retryAnalyses: () => void;
   retryDetail: () => void;

@@ -2,12 +2,15 @@ import { useEffect } from "react";
 import UiText from "@/components/i18n/LocalizedText";
 import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
+  BOOK_ANALYSIS_HARD_SINGLE_RUN_CHARS,
+  BOOK_ANALYSIS_MAX_BUDGET_TOKENS,
   BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS,
+  BOOK_ANALYSIS_MIN_BUDGET_TOKENS,
   BOOK_ANALYSIS_PRESETS,
   type BookAnalysisSectionKey,
-  DEFAULT_BOOK_ANALYSIS_BUDGET_TOKENS,
   type BookAnalysisPreset,
 } from "@ai-novel/shared/types/bookAnalysis";
+import { estimateBookAnalysisUsage } from "@ai-novel/shared/utils/bookAnalysisBudget";
 import { buildRecommendedSourceRangeForGoal } from "@ai-novel/shared/utils/bookAnalysisCoverage";
 import type { DocumentChapter, KnowledgeDocumentDetail, KnowledgeDocumentSummary } from "@ai-novel/shared/types/knowledge";
 import LLMSelector from "@/components/common/LLMSelector";
@@ -28,7 +31,7 @@ interface BookAnalysisCreateDialogProps {
   selectedDiagnosisNovelId: string;
   userFocusInstruction: string;
   selectedSourceRange: BookAnalysisSourceRangeDraft;
-  budgetTokens: number | null;
+  budgetTokens: number | null | undefined;
   analysisPreset: BookAnalysisPreset;
   llmConfig: LLMConfigState;
   documentOptions: KnowledgeDocumentSummary[];
@@ -47,16 +50,13 @@ interface BookAnalysisCreateDialogProps {
   onSelectDiagnosisNovel: (novelId: string) => void;
   onUserFocusInstructionChange: (instruction: string) => void;
   onSourceRangeChange: (range: BookAnalysisSourceRangeDraft) => void;
-  onBudgetTokensChange: (budgetTokens: number | null) => void;
+  onBudgetTokensChange: (budgetTokens: number | null | undefined) => void;
   onRequestSourceChapters: () => void;
   onAnalysisPresetChange: (preset: BookAnalysisPreset) => void;
   onLlmConfigChange: (config: LLMConfigState) => void;
   onCreate: () => void;
   onCreateDiagnosis: () => void;
 }
-
-const ESTIMATED_SEGMENT_CHARS = 10_000;
-const MAX_ESTIMATED_SEGMENTS = 12;
 
 function formatCount(value: number): string {
   return formatNumber(value);
@@ -132,18 +132,20 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
     : sourceCharCount;
   const effectiveSourceCharCount = selectedSourceRange ? selectedRangeCharCount : sourceCharCount;
   const sourceRangeValid = !selectedSourceRange || Boolean(rangeStartChapter && rangeEndChapter && selectedRangeCharCount > 0);
-  // 187,600 is the sliding-window upper bound; chapter-merged segments can reach up to 12 * 16,000 = 192,000 chars.
-  const hardSingleRunLimitChars = 192_000;
+  const hardSingleRunLimitChars = BOOK_ANALYSIS_HARD_SINGLE_RUN_CHARS;
   const exceedsSingleRunLimit = !isDiagnosisMode && effectiveSourceCharCount > BOOK_ANALYSIS_MAX_SINGLE_RUN_CHARS;
   const exceedsHardSingleRunLimit = !isDiagnosisMode && effectiveSourceCharCount > hardSingleRunLimitChars;
   const recommendedAdaptationRange = buildRecommendedSourceRangeForGoal(sortedSourceChapters, "adaptation");
   const recommendedContinuationRange = buildRecommendedSourceRangeForGoal(sortedSourceChapters, "continuation");
-  const estimatedSegmentCount = effectiveSourceCharCount > 0
-    ? Math.min(MAX_ESTIMATED_SEGMENTS, Math.max(1, Math.ceil(effectiveSourceCharCount / ESTIMATED_SEGMENT_CHARS)))
-    : 0;
   const selectedPreset = BOOK_ANALYSIS_PRESETS.find((preset) => preset.key === analysisPreset) ?? BOOK_ANALYSIS_PRESETS[1];
   const estimatedSectionCount = selectedPreset.sectionKeys.length;
-  const estimatedLlmCalls = estimatedSegmentCount > 0 ? estimatedSegmentCount + estimatedSectionCount : 0;
+  const usageEstimate = estimateBookAnalysisUsage({
+    sourceCharCount: effectiveSourceCharCount,
+    sectionCount: estimatedSectionCount,
+  });
+  const estimatedSegmentCount = usageEstimate.estimatedSegmentCount;
+  const estimatedLlmCalls = usageEstimate.estimatedLlmCalls;
+  const isUnlimitedBudget = budgetTokens === null;
   const scale = getBookAnalysisScaleLabel(effectiveSourceCharCount);
 
   useEffect(() => {
@@ -322,30 +324,61 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
                 }
                 showParameters
               />
-              <div className="grid gap-2 rounded-md border bg-muted/20 p-3 sm:grid-cols-[minmax(0,1fr)_180px] sm:items-center">
-                <div>
-                  <div className="text-sm font-medium">{uiI18n.t("budgetLimit", {ns: "bookAnalysis"})}</div>
-                  <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("budgetLimitHint", {ns: "bookAnalysis"})}</div>
+              <div className="space-y-2 rounded-md border bg-muted/20 p-3">
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_200px] sm:items-center">
+                  <div>
+                    <div className="text-sm font-medium">{uiI18n.t("budgetLimit", {ns: "bookAnalysis"})}</div>
+                    <div className="mt-1 text-xs leading-5 text-muted-foreground">{uiI18n.t("budgetLimitHint", {ns: "bookAnalysis"})}</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      min={BOOK_ANALYSIS_MIN_BUDGET_TOKENS}
+                      max={BOOK_ANALYSIS_MAX_BUDGET_TOKENS}
+                      step={10000}
+                      disabled={isUnlimitedBudget}
+                      placeholder={formatNumber(usageEstimate.recommendedBudgetTokens)}
+                      value={typeof budgetTokens === "number" ? budgetTokens : ""}
+                      onChange={(event) => {
+                        if (!event.target.value) {
+                          onBudgetTokensChange(undefined);
+                          return;
+                        }
+                        const next = Number(event.target.value);
+                        onBudgetTokensChange(
+                          Number.isFinite(next)
+                            ? Math.max(BOOK_ANALYSIS_MIN_BUDGET_TOKENS, Math.min(BOOK_ANALYSIS_MAX_BUDGET_TOKENS, Math.floor(next)))
+                            : undefined,
+                        );
+                      }}
+                      className="text-right font-mono tabular-nums"
+                    />
+                    <span className="shrink-0 text-xs text-muted-foreground">tokens</span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    min={1000}
-                    max={10000000}
-                    step={1000}
-                    placeholder={formatNumber(DEFAULT_BOOK_ANALYSIS_BUDGET_TOKENS)}
-                    value={budgetTokens ?? ""}
-                    onChange={(event) => {
-                      if (!event.target.value) {
-                        onBudgetTokensChange(null);
-                        return;
-                      }
-                      const next = Number(event.target.value);
-                      onBudgetTokensChange(Number.isFinite(next) ? Math.max(1000, Math.min(10000000, Math.floor(next))) : null);
-                    }}
-                    className="text-right font-mono tabular-nums"
-                  />
-                  <span className="shrink-0 text-xs text-muted-foreground">tokens</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  {!isDiagnosisMode && usageEstimate.estimatedTokensMid > 0 ? (
+                    <span>
+                      <UiText
+                        namespace="bookAnalysis"
+                        messageKey="budgetRecommendedNote"
+                        values={{
+                          low: formatCount(usageEstimate.estimatedTokensLow),
+                          high: formatCount(usageEstimate.estimatedTokensHigh),
+                          recommended: formatCount(usageEstimate.recommendedBudgetTokens),
+                        }}
+                      />
+                    </span>
+                  ) : <span />}
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={isUnlimitedBudget}
+                      onChange={(event) => onBudgetTokensChange(event.target.checked ? null : undefined)}
+                      className="h-3.5 w-3.5 accent-primary"
+                    />
+                    <span>{uiI18n.t("budgetUnlimitedToggle", { ns: "bookAnalysis" })}</span>
+                  </label>
                 </div>
               </div>
             </div>
@@ -401,6 +434,15 @@ export default function BookAnalysisCreateDialog(props: BookAnalysisCreateDialog
                 <div className="font-medium text-foreground"><UiText namespace="bookAnalysis" messageKey="analysisScaleLabel" values={{label: (scale.label)}} /></div>
                 <div className="mt-1"><UiText namespace="bookAnalysis" messageKey="analysisScaleEstimate" values={{value1: (formatCount(effectiveSourceCharCount)), estimatedSegmentCount: (estimatedSegmentCount), estimatedLlmCalls: (estimatedLlmCalls)}} /></div>
                 <div className="mt-1">{scale.tone}</div>
+                {usageEstimate.usesHierarchicalMerge ? (
+                  <div className="mt-1 text-foreground">
+                    <UiText
+                      namespace="bookAnalysis"
+                      messageKey="hierarchicalMergeEnabledHint"
+                      values={{ reduceCalls: usageEstimate.estimatedReduceCalls }}
+                    />
+                  </div>
+                ) : null}
                 <div className="mt-1">{uiI18n.t("maxSegmentsPerAnalysisWarning", {ns: "bookAnalysis"})}</div>
               </div>
             ) : null}
