@@ -23,4 +23,7 @@ export default {
   originTasks: "Run history",
   deviceDefaultLabel: "This browser",
   selectionRestoredNotice: "Returned to your last selected passage",
+  loadingChapterProse: "Loading chapter prose…",
+  chapterProseLoadFailed: "Failed to load chapter prose: {{reason}}",
+  retryLoadChapterProse: "Retry loading prose",
 } as const;

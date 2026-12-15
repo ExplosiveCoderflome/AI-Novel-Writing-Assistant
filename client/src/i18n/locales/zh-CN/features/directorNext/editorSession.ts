@@ -23,4 +23,7 @@ export default {
   originTasks: "运行记录",
   deviceDefaultLabel: "当前浏览器",
   selectionRestoredNotice: "已定位到上次选中的正文片段",
+  loadingChapterProse: "正在加载本章正文…",
+  chapterProseLoadFailed: "本章正文加载失败：{{reason}}",
+  retryLoadChapterProse: "重新加载正文",
 } as const;

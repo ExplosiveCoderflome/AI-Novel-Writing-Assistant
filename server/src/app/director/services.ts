@@ -8,6 +8,8 @@ import {LegacyRunProjection} from "../../modules/director/http";
 import {createDirectorProductionOptions} from "./productionComposition";
 import {
   readDirectorWorkspace,
+  readDirectorWorkspaceChapter,
+  readDirectorWorkspaceChaptersBatch,
   readDirectorWorkspaceDelta,
   readDirectorWorkspaceStatus,
   readDirectorLedgers,
@@ -52,6 +54,8 @@ export function getDirectorProductionServices(): DirectorNextServices {
     services.http.readWorkspace = readDirectorWorkspace;
     services.http.readWorkspaceStatus = readDirectorWorkspaceStatus;
     services.http.readWorkspaceDelta = readDirectorWorkspaceDelta;
+    services.http.readWorkspaceChapter = readDirectorWorkspaceChapter;
+    services.http.readWorkspaceChaptersBatch = readDirectorWorkspaceChaptersBatch;
     services.http.readProductionFlow = readDirectorProductionFlow;
     services.http.readChapterContractPreview = readChapterContractPreview;
     services.http.readChapterChangeReport = readChapterChangeReport;

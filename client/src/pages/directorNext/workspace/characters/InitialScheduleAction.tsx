@@ -5,6 +5,7 @@ import {useMutation,useQueryClient} from "@tanstack/react-query";
 import {fillDirectorInitialCharacterSchedule} from "@/api/directorNext";
 import {useLLMStore} from "@/store/llmStore";
 import {Button} from "@/components/ui/button";
+import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
 import type {WorkspaceBook} from "../model";
 
 export function InitialScheduleAction({book,preview=false}:{book:WorkspaceBook;preview?:boolean}) {
@@ -14,7 +15,7 @@ export function InitialScheduleAction({book,preview=false}:{book:WorkspaceBook;p
   const [message,setMessage]=useState<UiFeedback|null>(null);
   const planned=book.planning?.volumes.flatMap(volume=>volume.chapters) ?? [];
   const missing=planned.filter(chapter=>chapter.plannedCharacterIds===undefined && !chapter.taskSheet?.trim() && !chapter.sceneCards?.trim()
-    && !book.chapters.find(row=>row.order===chapter.chapterOrder)?.content?.trim());
+    && !hasChapterProse(book.chapters.find(row=>row.order===chapter.chapterOrder)));
   const mutation=useMutation({mutationFn:()=>fillDirectorInitialCharacterSchedule(book.novel.id,{provider,model}),
     onSuccess:async response=>{
       const result=response.data;

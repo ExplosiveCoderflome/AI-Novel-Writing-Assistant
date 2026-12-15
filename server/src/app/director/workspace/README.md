@@ -8,6 +8,11 @@
 
 `workspaceStatus.ts` 提供纯元数据列的工作台版本汇总（`readDirectorWorkspaceStatus`），查询阶段严格不选择、不扫描 `Chapter.content`、`ShortStorySegment.content` 或 `VolumePlanVersion.contentJson`，并覆盖工作台实际投影的所有数据来源（章节与原稿单元元数据、分卷版本与细纲、绑定独立大纲 `OutlineProject`/`OutlineRevision` 及改名项、角色前瞻调整 `CharacterForwardAdjustment`/`StoryPlan`、导演运行控制与 `gateJson`/`pauseJson` 摘要）。配合 `readDirectorWorkspaceDelta` 支撑 `director-next/novels/:novelId/workspace/status` 与 `/workspace/delta`：当书稿、规划、资料、审阅均无变化时直接返回 `{ changed: false, revision }`，数据库与响应均零正文扫描；依赖正文的精确 `writtenChapterCount` / `totalWordCount` 仅在完整 `/workspace` 读取时按 JS `.trim()` 口径计算。旧 `/workspace` 入口继续向后兼容，并在章节上附带 `hasContent`、`contentAvailability`（`loaded` / `unloaded` / `empty`）、`contentHash` 与 `contentVersion`，避免调用方将未加载章节误判为空章。
 
+`chapterProse.ts` 负责按章按需加载正文与摘要投影（T06）：
+- `/workspace` 与 `/workspace/delta` 支持可选参数 `proseMode=summary`、`includeChapterIds`（上限 20）与 `includeLatestWritten`（默认 true）。未传 `proseMode` 时默认 `full`，完全兼容旧客户端。
+- `summary` 模式下，全书目录仅查章节元数据与 SQLite 侧去空白字数，不向 Node.js 传输其余章节正文与执行计划；仅对请求内联的当前章节（缺省回退至最新已写章节）、待审批次正文（`chapter_batch_closed`）及待审执行合同（`chapter_execution_contract`）范围按需读取正文或执行计划，使首次打开只需 1 次请求即可呈现目录与当前章，同时大幅降低千章长篇首屏体积。
+- 新增 `GET /director-next/novels/:novelId/workspace/chapters/:chapterId`（单章正文与执行计划）与 `GET /director-next/novels/:novelId/workspace/chapters`（按 `ids` 或 `from..to` 批量读取，单次上限 50 章），严格遵守 `ManuscriptProject` 活跃单元隔离与跨书 404 校验。
+
 `ledgers.ts` 提供独立只读台账入口，由应用装配注入 `readLedgers`，供 `director-next/novels/:novelId/ledgers` 使用。它读取本书保存的伏笔、角色资源、资源事件和待核对提案；不依赖 V1 查询中的懒同步，也不调用生成、提交提案或确认服务。四类台账通过同一只读事务取得，所有查询都以本书 ID 限定；角色关联只使用本书角色，资源事件同时校验资源归属。
 
 台账属于全书最新状态，不承诺逐章背包快照。展示查询不能套用生成上下文的条数预算来截断资源；损坏的证据、限制或来源字段保留可读主记录并返回警告，未知资源状态不得默认为可用。接口错误与目录正文读取独立，不能因台账失败隐藏正文。重复读取测试在隔离临时库比较持久化记录，验证无写入、跨书隔离和来源保留。

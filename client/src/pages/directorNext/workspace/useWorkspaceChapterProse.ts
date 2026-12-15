@@ -1,0 +1,144 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { ApiResponse } from "@ai-novel/shared/types/api";
+import { isChapterContentUnloaded } from "@ai-novel/shared/types/director/workspaceStatus";
+import {
+  getDirectorWorkspaceChapter,
+  type DirectorWorkspace,
+} from "@/api/directorNext";
+import type { WorkspaceChapter } from "./model";
+import {
+  mergeLoadedChapterIntoWorkspace,
+  shouldApplyChapterProseResponse,
+} from "./chapterProseLoader";
+
+export interface WorkspaceChapterProseState {
+  loading: boolean;
+  error: string | null;
+  reloadChapterProse: (targetChapterId?: string) => Promise<WorkspaceChapter | null>;
+}
+
+/**
+ * Loads the active chapter's prose on demand when the workspace runs in summary mode,
+ * with monotonic request sequencing + AbortController to prevent stale-response overwrites.
+ */
+export function useWorkspaceChapterProse(input: {
+  novelId: string;
+  activeManuscriptProjectId: string | null;
+  chapter: WorkspaceChapter | null;
+  preview: boolean;
+}): WorkspaceChapterProseState {
+  const { novelId, activeManuscriptProjectId, chapter, preview } = input;
+  const queryClient = useQueryClient();
+  const [loadingChapterId, setLoadingChapterId] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<{ chapterId: string; message: string } | null>(null);
+
+  const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const guardRef = useRef({
+    novelId,
+    activeManuscriptProjectId,
+    selectedChapterId: chapter?.id ?? null,
+  });
+  guardRef.current = {
+    novelId,
+    activeManuscriptProjectId,
+    selectedChapterId: chapter?.id ?? null,
+  };
+
+  const chapterId = chapter?.id ?? null;
+  const needsLoad = !preview && Boolean(novelId && chapter && isChapterContentUnloaded(chapter));
+
+  const fetchChapter = useCallback(async (targetChapterId: string): Promise<WorkspaceChapter | null> => {
+    if (preview || !novelId || !targetChapterId) return null;
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+    const expectedManuscriptProjectId = guardRef.current.activeManuscriptProjectId;
+
+    setLoadingChapterId(targetChapterId);
+    setErrorState((prev) => (prev?.chapterId === targetChapterId ? null : prev));
+
+    try {
+      const response = await getDirectorWorkspaceChapter(novelId, targetChapterId, controller.signal);
+      const loaded = response.data;
+      if (!loaded) {
+        throw new Error(response.error || "章节正文加载失败。");
+      }
+
+      const decision = shouldApplyChapterProseResponse(
+        {
+          activeRequestSeq: requestSeqRef.current,
+          novelId: guardRef.current.novelId,
+          activeManuscriptProjectId: guardRef.current.activeManuscriptProjectId,
+          selectedChapterId: guardRef.current.selectedChapterId,
+        },
+        {
+          requestSeq,
+          novelId,
+          expectedManuscriptProjectId,
+          chapterId: targetChapterId,
+          responseManuscriptProjectId: loaded.activeManuscriptProjectId ?? null,
+        },
+      );
+
+      if (!decision.applyToCache) {
+        return null;
+      }
+
+      queryClient.setQueryData<ApiResponse<DirectorWorkspace>>(
+        ["directorBookWorkspace", novelId],
+        (prev) => {
+          if (!prev?.data) return prev;
+          return {
+            ...prev,
+            data: mergeLoadedChapterIntoWorkspace(prev.data, loaded),
+          };
+        },
+      );
+
+      setLoadingChapterId((current) => (current === targetChapterId ? null : current));
+      setErrorState((prev) => (prev?.chapterId === targetChapterId ? null : prev));
+
+      const { activeManuscriptProjectId: _ignored, ...chapterFields } = loaded;
+      return chapterFields;
+    } catch (error) {
+      if (controller.signal.aborted || requestSeqRef.current !== requestSeq) {
+        return null;
+      }
+      const message = error instanceof Error ? error.message : "章节正文加载失败。";
+      setLoadingChapterId((current) => (current === targetChapterId ? null : current));
+      setErrorState({ chapterId: targetChapterId, message });
+      return null;
+    }
+  }, [novelId, preview, queryClient]);
+
+  useEffect(() => {
+    if (!needsLoad || !chapterId) {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      setLoadingChapterId(null);
+      return;
+    }
+    void fetchChapter(chapterId);
+    return () => {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+    };
+  }, [chapterId, needsLoad, activeManuscriptProjectId, fetchChapter]);
+
+  const reloadChapterProse = useCallback(async (targetChapterId?: string) => {
+    const id = targetChapterId ?? guardRef.current.selectedChapterId;
+    if (!id) return null;
+    return fetchChapter(id);
+  }, [fetchChapter]);
+
+  return {
+    loading: Boolean(chapterId && loadingChapterId === chapterId),
+    error: chapterId && errorState?.chapterId === chapterId ? errorState.message : null,
+    reloadChapterProse,
+  };
+}
