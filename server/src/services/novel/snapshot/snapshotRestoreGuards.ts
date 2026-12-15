@@ -1,5 +1,191 @@
 import { createHash } from "node:crypto";
 import type { VolumePlan } from "@ai-novel/shared/types/novel";
+import type {
+  NovelSnapshotChapterImpact,
+  NovelSnapshotRestoreChapterField,
+} from "@ai-novel/shared/types/novelSnapshot";
+import type { WriteGuardItemOutcome } from "@ai-novel/shared/types/writeGuard";
+import { AppError } from "../../../middleware/errorHandler";
+import { resolveChapterAuthorProvenance } from "../chapterEditor/domain/chapterProvenance";
+import { evaluateWriteGuard } from "../writeGuard";
+import {
+  normalizeSnapshotText as normalizeText,
+  type StoredNovelSnapshotChapter,
+} from "./novelSnapshotPayload";
+
+export interface ChapterRestoreEvaluation {
+  titleChanged: boolean;
+  orderChanged: boolean;
+  contentChanged: boolean;
+  changed: boolean;
+  provenance: ReturnType<typeof resolveChapterAuthorProvenance>;
+  manualLocked: boolean;
+  humanEdited: boolean;
+  excludedBySelection: boolean;
+  outcome: WriteGuardItemOutcome;
+  defaultAction: NovelSnapshotChapterImpact["defaultAction"];
+}
+
+export function extractPlannedChapterFields(
+  evaluation: ChapterRestoreEvaluation,
+  snapChapter: StoredNovelSnapshotChapter,
+  orderBlocked: boolean,
+): NovelSnapshotRestoreChapterField[] {
+  const fields: NovelSnapshotRestoreChapterField[] = [];
+  if (evaluation.titleChanged && snapChapter.title != null) fields.push("title");
+  if (evaluation.orderChanged && !orderBlocked && snapChapter.order != null) fields.push("order");
+  if (evaluation.contentChanged && snapChapter.content != null) fields.push("content");
+  return fields;
+}
+
+export function evaluateChapterRestoreDecision(params: {
+  current: {
+    id: string;
+    order: number;
+    title: string;
+    content: string | null;
+    authorProvenance: string | null;
+    humanEditedAt: Date | null;
+  };
+  snapChapter: StoredNovelSnapshotChapter;
+  selectedChapterSet: ReadonlySet<string> | null;
+  preserveManualLocked: boolean;
+  skipUnchanged: boolean;
+  isPreview: boolean;
+}): ChapterRestoreEvaluation {
+  const { current, snapChapter, selectedChapterSet, preserveManualLocked, skipUnchanged, isPreview } = params;
+  const provenance = resolveChapterAuthorProvenance(current);
+  const manualLocked = provenance === "human_locked";
+  const humanEdited = provenance === "human_edited" || provenance === "human_locked";
+  const titleChanged = snapChapter.title !== undefined && snapChapter.title !== current.title;
+  const orderChanged = snapChapter.order !== undefined && snapChapter.order !== current.order;
+  const contentChanged = snapChapter.content !== undefined
+    && normalizeText(snapChapter.content) !== normalizeText(current.content);
+  const changed = titleChanged || orderChanged || contentChanged;
+  const excludedBySelection = Boolean(selectedChapterSet && !selectedChapterSet.has(current.id));
+  const willSkipLocked = manualLocked && preserveManualLocked && changed;
+
+  const defaultAction: NovelSnapshotChapterImpact["defaultAction"] = !changed
+    ? "unchanged"
+    : willSkipLocked
+      ? "skip_locked"
+      : "restore";
+
+  if (excludedBySelection) {
+    return {
+      titleChanged,
+      orderChanged,
+      contentChanged,
+      changed,
+      provenance,
+      manualLocked,
+      humanEdited,
+      excludedBySelection,
+      defaultAction,
+      outcome: evaluateWriteGuard({
+        targetType: "chapter_prose",
+        targetId: current.id,
+        field: "content",
+        label: `第 ${current.order} 章《${current.title}》`,
+        duplicateOrNoop: true,
+        duplicateOrNoopReason: isPreview
+          ? "未选中恢复该章节，将保留当前内容。"
+          : "未选中恢复该章节，已保留当前内容。",
+        canRegenerate: false,
+      }),
+    };
+  }
+
+  const primaryField = contentChanged ? "content" : titleChanged ? "title" : orderChanged ? "order" : "content";
+  const currentValue = primaryField === "content"
+    ? (current.content ?? "")
+    : primaryField === "title"
+      ? current.title
+      : String(current.order);
+  const nextValue = primaryField === "content"
+    ? (snapChapter.content ?? current.content ?? "")
+    : primaryField === "title"
+      ? (snapChapter.title ?? current.title)
+      : String(snapChapter.order ?? current.order);
+
+  const outcome = evaluateWriteGuard({
+    targetType: "chapter_prose",
+    targetId: current.id,
+    field: primaryField,
+    label: `第 ${current.order} 章《${current.title}》`,
+    currentValue,
+    nextValue,
+    manualLock: willSkipLocked,
+    manualLockReason: isPreview
+      ? "该章节已人工锁定，已自动保留作者正文。"
+      : "该章节已人工锁定，已保留当前正文。",
+    duplicateOrNoop: skipUnchanged && !changed,
+    duplicateOrNoopReason: isPreview
+      ? "章节标题、章序与正文均无变化，恢复时将跳过。"
+      : "章节无变化，已跳过覆盖。",
+    normalizeWhitespace: false,
+    canRegenerate: false,
+  });
+
+  return {
+    titleChanged,
+    orderChanged,
+    contentChanged,
+    changed,
+    provenance,
+    manualLocked,
+    humanEdited,
+    excludedBySelection,
+    defaultAction,
+    outcome,
+  };
+}
+
+export function evaluateVolumePlanRestoreDecision(params: {
+  novelId: string;
+  hasSnapshotVolumePlan: boolean;
+  volumeCount: number;
+  chapterPlanCount: number;
+  restoreVolumePlan: boolean;
+  forceRestoreVolumePlan: boolean;
+  snapshotVersionId: string | null;
+  currentVersionId: string | null;
+  isPreview: boolean;
+}): WriteGuardItemOutcome | null {
+  const {
+    novelId,
+    hasSnapshotVolumePlan,
+    volumeCount,
+    chapterPlanCount,
+    restoreVolumePlan,
+    forceRestoreVolumePlan,
+    snapshotVersionId,
+    currentVersionId,
+    isPreview,
+  } = params;
+  if (!hasSnapshotVolumePlan) return null;
+  return evaluateWriteGuard({
+    targetType: "volume_plan",
+    targetId: currentVersionId ?? novelId,
+    field: "volumes",
+    label: `分卷规划（${volumeCount} 卷 / ${chapterPlanCount} 章纲）`,
+    sourceVersion: forceRestoreVolumePlan ? null : snapshotVersionId,
+    currentVersion: forceRestoreVolumePlan ? null : currentVersionId,
+    duplicateOrNoop: !restoreVolumePlan,
+    duplicateOrNoopReason: isPreview
+      ? "已选择仅恢复正文与大纲，跳过分卷规划覆盖。"
+      : "已跳过分卷规划恢复，保留当前规划。",
+    canRegenerate: false,
+  });
+}
+
+export function isOutlineProtectionError(error: unknown): boolean {
+  if (error instanceof AppError && error.statusCode === 409) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /大纲|保留字段|人工锁定|受保护|outline|preserved|locked/i.test(message);
+}
 
 function normText(value: string | null | undefined): string {
   return String(value ?? "").replace(/\r\n?/g, "\n").trim();

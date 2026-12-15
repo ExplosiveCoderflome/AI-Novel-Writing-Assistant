@@ -105,7 +105,7 @@ export function ChapterChangeReportPanel({
           <p className="text-xs leading-5 text-muted-foreground">{report.syncStatusMessage}</p>
         ) : null}
 
-        {report.recap ? (
+        {report.syncStatus === "complete" && report.recap ? (
           <p className="text-sm leading-6 text-foreground/90">
             <span className="mr-1.5 text-xs font-medium text-muted-foreground">
               {uiI18n.t("dialogueAndChanges.storyRecapLabel", { ns: "directorNext" })}

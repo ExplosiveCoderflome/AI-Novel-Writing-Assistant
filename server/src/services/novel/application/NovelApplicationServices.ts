@@ -37,6 +37,7 @@ import {
   type StoredNovelSnapshotPayload,
 } from "../snapshot/novelSnapshotRestoreService";
 import { upsertSnapshotMetaIndexEntry } from "../snapshot/novelSnapshotMetaIndex";
+import { retryPostRestoreFollowUps } from "../snapshot/snapshotPostRestoreFollowUp";
 
 function toNovelSnapshotListItem(snapshot: {
   id: string;
@@ -280,6 +281,10 @@ export class DefaultNovelApplicationServices {
       ...result.novel,
       ...result,
     };
+  }
+
+  retrySnapshotRestoreFollowUps(novelId: string, chapterIds?: string[]) {
+    return retryPostRestoreFollowUps(novelId, chapterIds);
   }
 
   createOutlineStream(...args: Parameters<NovelCoreService["createOutlineStream"]>) {

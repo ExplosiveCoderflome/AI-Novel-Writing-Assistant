@@ -10,6 +10,7 @@ import type {
   NovelSnapshotRestoreOptions,
   NovelSnapshotRestorePreview,
   NovelSnapshotRestoreResult,
+  NovelSnapshotRetryFollowUpsResult,
   PipelineJob,
   PipelineRepairMode,
   PipelineRunMode,
@@ -97,6 +98,17 @@ export async function restoreNovelSnapshot(
   const { data } = await apiClient.post<ApiResponse<Novel & Partial<NovelSnapshotRestoreResult>>>(
     `/novels/${id}/snapshots/restore`,
     { snapshotId, ...options },
+  );
+  return data;
+}
+
+export async function retryNovelSnapshotRestoreFollowUps(
+  id: string,
+  chapterIds?: string[],
+) {
+  const { data } = await apiClient.post<ApiResponse<NovelSnapshotRetryFollowUpsResult>>(
+    `/novels/${id}/snapshots/retry-followups`,
+    chapterIds ? { chapterIds } : {},
   );
   return data;
 }

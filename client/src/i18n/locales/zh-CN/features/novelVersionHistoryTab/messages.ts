@@ -38,4 +38,13 @@ export default {
   "previewBadgeHumanEdited": "含手改记录",
   "previewBadgeWillRestore": "将恢复",
   "previewBadgeWillKeep": "将保留现有",
+  "previewStaleRefreshed": "预览后书稿或恢复范围已变化，已为你刷新最新差异，请重新确认。",
+  "restoreCompletedWithFollowUpWarning": "正文已恢复，但有 {{count}} 项后续资料整理或声线核验未能登记，请在下方补做。",
+  "followUpFailureTitle": "正文已恢复，以下后续整理步骤需要补做",
+  "followUpTaskSync": "章节资料整理登记",
+  "followUpTaskVoice": "角色声线原句复核",
+  "followUpRetryButton": "重新补做失败项",
+  "followUpRetrying": "正在补做...",
+  "followUpRetrySucceeded": "已补做恢复后的资料整理与声线复核。",
+  "followUpRetryStillFailed": "仍有 {{count}} 项未能完成，请稍后再试。",
 } as const;

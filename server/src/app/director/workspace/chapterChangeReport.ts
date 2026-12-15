@@ -19,6 +19,7 @@ import {
   findChapterResolutionInPayload,
 } from "../../../services/novel/characterDialogue/influenceMetadata";
 import { buildChapterArtifactContentHash } from "../../../services/novel/runtime/artifactSync/contracts";
+import { readPendingPostRestoreFollowUp } from "../../../services/novel/snapshot/snapshotPostRestoreFollowUp";
 
 function compact(value: string | null | undefined): string {
   return String(value ?? "").replace(/\s+/g, " ").trim();
@@ -67,6 +68,8 @@ export interface ChapterChangeReportSourceInput {
     updatedAt: Date;
   };
   summaryText: string | null;
+  summaryUpdatedAt?: Date | null;
+  hasPendingRestoreFollowUp?: boolean;
   snapshot: {
     summary: string | null;
     updatedAt: Date;
@@ -174,6 +177,7 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
   const hasFailedCurrent = currentCheckpoints.some((cp) => cp.status === "failed");
   const hasOnlySupersededCurrent = currentCheckpoints.length > 0 && currentCheckpoints.every((cp) => cp.status === "superseded");
   const hasSucceededCurrent = currentCheckpoints.some((cp) => cp.status === "succeeded");
+  const hasPendingRestoreFollowUp = Boolean(input.hasPendingRestoreFollowUp);
   const manualEditedAfterSync = Boolean(
     input.chapter.humanEditedAt
     && !currentCheckpoints.some((cp) => cp.artifactType === MANUAL_CHAPTER_SYNC_TYPE && cp.status === "succeeded")
@@ -183,7 +187,10 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
 
   let syncStatus: ChapterChangeSyncStatus = "complete";
   let syncStatusMessage = "正文已保存，章节资料已同步。";
-  if (hasRunningCurrent) {
+  if (hasPendingRestoreFollowUp) {
+    syncStatus = "partial";
+    syncStatusMessage = "正文已恢复，但本章资料整理任务登记失败，请补做资料整理。";
+  } else if (hasRunningCurrent) {
     syncStatus = "syncing";
     syncStatusMessage = "正文已保存，章节资料整理中。";
   } else if (hasFailedCurrent || manualEditedAfterSync || hasStaleVersionMismatch) {
@@ -196,7 +203,15 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     syncStatusMessage = "正文已保存，等待同步章节变化记录。";
   }
 
-  const staleEvidence = manualEditedAfterSync || hasStaleVersionMismatch;
+  const staleEvidence =
+    hasPendingRestoreFollowUp
+    || hasRunningCurrent
+    || hasFailedCurrent
+    || manualEditedAfterSync
+    || hasStaleVersionMismatch;
+  const staleRecap =
+    staleEvidence
+    || (!hasSucceededCurrent && input.checkpoints.length > 0);
 
   const dialogueInfluences: ChapterChangeDialogueInfluence[] = input.dialogueInfluences.map((item) => {
     const decodedEvidence = decodeInfluenceEvidencePayload(item.evidenceJson);
@@ -369,7 +384,9 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     });
   }
 
-  const recap = compact(input.summaryText) || compact(input.snapshot?.summary) || null;
+  const recap = staleRecap
+    ? null
+    : (compact(input.summaryText) || compact(input.snapshot?.summary) || null);
 
   return {
     novelId: input.novelId,
@@ -413,10 +430,10 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
     throw new AppError("本章已停用。", 409);
   }
 
-  const [summaryRow, snapshotRow, checkpoints, payoffItems, resourceItems, dialogueInfluences] = await Promise.all([
+  const [summaryRow, snapshotRow, checkpoints, payoffItems, resourceItems, dialogueInfluences, pendingFollowUp] = await Promise.all([
     prisma.chapterSummary.findFirst({
       where: { novelId, chapterId },
-      select: { summary: true },
+      select: { summary: true, updatedAt: true },
     }),
     prisma.storyStateSnapshot.findFirst({
       where: { novelId, sourceChapterId: chapterId },
@@ -495,12 +512,25 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
       take: 16,
       include: { character: { select: { name: true } } },
     }),
+    readPendingPostRestoreFollowUp(novelId, chapterId),
   ]);
+
+  const currentContentHash = chapter.content?.trim()
+    ? buildChapterArtifactContentHash(chapter.content)
+    : null;
+  const hasPendingRestoreFollowUp = Boolean(
+    pendingFollowUp
+    && currentContentHash
+    && pendingFollowUp.contentHash === currentContentHash
+    && pendingFollowUp.failedTasks.some((task) => task.task === "chapter_artifact_sync"),
+  );
 
   return buildChapterChangeReport({
     novelId,
     chapter,
     summaryText: summaryRow?.summary ?? null,
+    summaryUpdatedAt: summaryRow?.updatedAt ?? null,
+    hasPendingRestoreFollowUp,
     snapshot: snapshotRow
       ? {
           summary: snapshotRow.summary,

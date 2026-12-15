@@ -146,11 +146,13 @@ export function BookHistoryDialog({
                         </div>
                         <div className="mt-1 text-[11px] text-muted-foreground">{formatTime(snapshot.createdAt)}</div>
                         <div className="mt-1 text-[11px] tabular-nums text-muted-foreground">
-                          {uiI18n.t("historyAndCurve.snapshotCoverageSummary", {
-                            ns: "directorNext",
-                            count: snapshot.coveredChapterCount,
-                            changed: snapshot.changedChapterCount,
-                          })}
+                          {snapshot.scopeSummary
+                            ? `${snapshot.scopeSummary} · ${snapshot.changedChapterCount} 章与当前不同`
+                            : uiI18n.t("historyAndCurve.snapshotCoverageSummary", {
+                              ns: "directorNext",
+                              count: snapshot.coveredChapterCount,
+                              changed: snapshot.changedChapterCount,
+                            })}
                         </div>
                       </button>
                     </li>
@@ -176,6 +178,9 @@ export function BookHistoryDialog({
                       </span>
                     ) : null}
                   </div>
+                  {selectedSnapshot.scopeSummary ? (
+                    <p className="font-medium text-foreground/85">{selectedSnapshot.scopeSummary}</p>
+                  ) : null}
                   <p className="leading-5 text-muted-foreground">{selectedSnapshot.scopeNote}</p>
                   {selectedSnapshot.missingCurrentChapterCount > 0 ? (
                     <p className="text-warning">

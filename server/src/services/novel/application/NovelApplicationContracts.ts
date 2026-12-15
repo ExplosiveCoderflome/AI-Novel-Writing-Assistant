@@ -33,6 +33,7 @@ export interface NovelApplicationServices {
   getChapterSnapshot: NovelApplicationMethod;
   previewRestoreFromSnapshot: NovelApplicationMethod;
   restoreFromSnapshot: NovelApplicationMethod;
+  retrySnapshotRestoreFollowUps: NovelApplicationMethod;
   createOutlineStream: NovelApplicationMethod;
   createStructuredOutlineStream: NovelApplicationMethod;
   createChapterStream: NovelApplicationMethod;

@@ -5,6 +5,7 @@ import type {
 } from "@ai-novel/shared/types/novelSnapshot";
 import { prisma } from "../../../db/prisma";
 import { buildChapterArtifactContentHash } from "../runtime/artifactSync/ChapterArtifactContentVersion";
+import { deriveNovelSnapshotCoverage } from "./snapshotCoverage";
 
 export interface StoredNovelSnapshotChapter {
   id: string;
@@ -69,15 +70,17 @@ export function parseStoredNovelSnapshot(
   const payload = parseSnapshotJsonSafe<StoredNovelSnapshotPayload>(snapshotData, {});
   const source = payload.meta?.source ?? inferDefaultSnapshotSource(triggerType, label);
   const schemaVersion: 1 | 2 = payload.meta?.schemaVersion === 2 ? 2 : 1;
+  const coverage = deriveNovelSnapshotCoverage(payload);
   const meta: NovelSnapshotMeta = {
     schemaVersion,
     source,
-    scopeSummary: payload.meta?.scopeSummary ?? null,
+    scopeSummary: coverage.scopeSummary,
     changesSummary: payload.meta?.changesSummary ?? null,
     activeVolumeVersionId: payload.meta?.activeVolumeVersionId ?? payload.activeVolumeVersionId ?? null,
     activeVolumeVersionNumber: payload.meta?.activeVolumeVersionNumber ?? payload.activeVolumeVersionNumber ?? null,
     outlineProjectId: payload.meta?.outlineProjectId ?? payload.outlineBinding?.projectId ?? null,
     outlineRevisionId: payload.meta?.outlineRevisionId ?? payload.outlineBinding?.revisionId ?? null,
+    coverage,
   };
   return { payload, meta };
 }
@@ -154,14 +157,8 @@ export async function buildEnrichedSnapshotData(params: {
   const sliceInfo = summarizeWorldSlice(novelRow?.storyWorldSliceJson);
   const resolvedSource = metaInput?.source ?? inferDefaultSnapshotSource(triggerType, label);
   const volumeList = Array.isArray(volumes) ? volumes : basePayload.volumes;
-  const scopeParts = [
-    `${enrichedChapters.length} 章正文`,
-    Array.isArray(volumeList) && volumeList.length > 0 ? `${volumeList.length} 卷规划` : null,
-    outlineBindingRow ? "关联独立大纲" : null,
-    sliceInfo.hash ? "含世界切片" : null,
-  ].filter(Boolean);
 
-  const enriched: StoredNovelSnapshotPayload = {
+  const baseEnriched: StoredNovelSnapshotPayload = {
     ...basePayload,
     chapters: enrichedChapters,
     ...(Array.isArray(volumeList) ? { volumes: volumeList } : {}),
@@ -181,15 +178,20 @@ export async function buildEnrichedSnapshotData(params: {
         summary: sliceInfo.summary,
       }
       : null,
+  };
+  const coverage = deriveNovelSnapshotCoverage(baseEnriched);
+  const enriched: StoredNovelSnapshotPayload = {
+    ...baseEnriched,
     meta: {
       schemaVersion: 2,
       source: resolvedSource,
-      scopeSummary: metaInput?.scopeSummary ?? scopeParts.join(" · "),
+      scopeSummary: metaInput?.scopeSummary ?? coverage.scopeSummary,
       changesSummary: metaInput?.changesSummary ?? null,
       activeVolumeVersionId: resolvedVersionId,
       activeVolumeVersionNumber: resolvedVersionNumber,
       outlineProjectId: outlineBindingRow?.projectId ?? null,
       outlineRevisionId: outlineBindingRow?.revisionId ?? null,
+      coverage,
     },
   };
 

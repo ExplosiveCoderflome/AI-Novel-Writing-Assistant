@@ -38,4 +38,13 @@ export default {
   "previewBadgeHumanEdited": "Edited",
   "previewBadgeWillRestore": "Will restore",
   "previewBadgeWillKeep": "Will keep current",
+  "previewStaleRefreshed": "Your manuscript or restore scope changed after previewing. The latest differences have been reloaded for confirmation.",
+  "restoreCompletedWithFollowUpWarning": "Prose restored, but {{count}} post-restore sync or voice check step(s) failed to queue. Retry them below.",
+  "followUpFailureTitle": "Prose restored; follow-up sync steps need retry",
+  "followUpTaskSync": "Chapter metadata sync",
+  "followUpTaskVoice": "Character voice sample check",
+  "followUpRetryButton": "Retry failed follow-ups",
+  "followUpRetrying": "Retrying...",
+  "followUpRetrySucceeded": "Post-restore follow-up tasks completed.",
+  "followUpRetryStillFailed": "{{count}} follow-up step(s) still failed. Please try again.",
 } as const;

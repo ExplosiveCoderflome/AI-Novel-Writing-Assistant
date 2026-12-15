@@ -4,6 +4,9 @@ import type {
   NovelSnapshotManualLockedItem,
   NovelSnapshotMeta,
   NovelSnapshotOutlineBindingImpact,
+  NovelSnapshotPostRestoreFollowUpItem,
+  NovelSnapshotRestoreChapterField,
+  NovelSnapshotRestoreManifestChapterTarget,
   NovelSnapshotRestoreOptions,
   NovelSnapshotRestorePreview,
   NovelSnapshotRestoreResult,
@@ -18,19 +21,29 @@ import { AppError } from "../../../middleware/errorHandler";
 import { readPreservedChapterFields } from "../../../modules/planning/outline/constraints";
 import { resolveChapterAuthorProvenance } from "../chapterEditor/domain/chapterProvenance";
 import { extractAttributedVoiceQuotesFromEvidence } from "../characterDialogue/voiceContext";
-import { reverifyChapterVoiceSamples } from "../characterDialogue/voiceReverification";
-import { queueManualChapterSync } from "../chapterEditor/synchronization/ManualChapterSyncStore";
-import { buildChapterArtifactContentHash } from "../runtime/artifactSync/ChapterArtifactContentVersion";
 import {
   VOLUME_CONTENT_CONFLICT_ERROR_CODE,
   VOLUME_VERSION_SWITCHED_ERROR_CODE,
 } from "../volume/volumeRegenerationGuard";
 import { evaluateWriteGuard, summarizeWriteGuardOutcomes } from "../writeGuard";
+import { deriveNovelSnapshotCoverage } from "./snapshotCoverage";
+import { runChapterPostRestoreFollowUps } from "./snapshotPostRestoreFollowUp";
 import {
   computeVolumePlanContentDigest,
+  evaluateChapterRestoreDecision,
+  evaluateVolumePlanRestoreDecision,
+  extractPlannedChapterFields,
   groupOrderSwapComponents,
+  isOutlineProtectionError,
   resolveChapterOrderCollisions,
 } from "./snapshotRestoreGuards";
+import {
+  buildRestoreConfirmationManifest,
+  digestActiveVolumeVersionContent,
+  hashSnapshotFieldValue,
+  recordRestoreConfirmationManifest,
+  verifyAndConsumeLiveRestoreManifest,
+} from "./snapshotRestoreManifest";
 
 import {
   buildEnrichedSnapshotData,
@@ -53,169 +66,6 @@ export {
 
 function resolveSelectedChapterSet(selectedChapterIds?: string[]): Set<string> | null {
   return Array.isArray(selectedChapterIds) ? new Set(selectedChapterIds) : null;
-}
-
-interface ChapterRestoreEvaluation {
-  titleChanged: boolean;
-  orderChanged: boolean;
-  contentChanged: boolean;
-  changed: boolean;
-  provenance: ReturnType<typeof resolveChapterAuthorProvenance>;
-  manualLocked: boolean;
-  humanEdited: boolean;
-  excludedBySelection: boolean;
-  outcome: WriteGuardItemOutcome;
-  defaultAction: NovelSnapshotChapterImpact["defaultAction"];
-}
-
-function evaluateChapterRestoreDecision(params: {
-  current: {
-    id: string;
-    order: number;
-    title: string;
-    content: string | null;
-    authorProvenance: string | null;
-    humanEditedAt: Date | null;
-  };
-  snapChapter: StoredNovelSnapshotChapter;
-  selectedChapterSet: ReadonlySet<string> | null;
-  preserveManualLocked: boolean;
-  skipUnchanged: boolean;
-  isPreview: boolean;
-}): ChapterRestoreEvaluation {
-  const { current, snapChapter, selectedChapterSet, preserveManualLocked, skipUnchanged, isPreview } = params;
-  const provenance = resolveChapterAuthorProvenance(current);
-  const manualLocked = provenance === "human_locked";
-  const humanEdited = provenance === "human_edited" || provenance === "human_locked";
-  const titleChanged = snapChapter.title !== undefined && snapChapter.title !== current.title;
-  const orderChanged = snapChapter.order !== undefined && snapChapter.order !== current.order;
-  const contentChanged = snapChapter.content !== undefined
-    && normalizeText(snapChapter.content) !== normalizeText(current.content);
-  const changed = titleChanged || orderChanged || contentChanged;
-  const excludedBySelection = Boolean(selectedChapterSet && !selectedChapterSet.has(current.id));
-  const willSkipLocked = manualLocked && preserveManualLocked && changed;
-
-  const defaultAction: NovelSnapshotChapterImpact["defaultAction"] = !changed
-    ? "unchanged"
-    : willSkipLocked
-      ? "skip_locked"
-      : "restore";
-
-  if (excludedBySelection) {
-    return {
-      titleChanged,
-      orderChanged,
-      contentChanged,
-      changed,
-      provenance,
-      manualLocked,
-      humanEdited,
-      excludedBySelection,
-      defaultAction,
-      outcome: evaluateWriteGuard({
-        targetType: "chapter_prose",
-        targetId: current.id,
-        field: "content",
-        label: `第 ${current.order} 章《${current.title}》`,
-        duplicateOrNoop: true,
-        duplicateOrNoopReason: isPreview
-          ? "未选中恢复该章节，将保留当前内容。"
-          : "未选中恢复该章节，已保留当前内容。",
-        canRegenerate: false,
-      }),
-    };
-  }
-
-  // Evaluate using the actual changed field so title-only or order-only changes are never misclassified as noop.
-  const primaryField = contentChanged ? "content" : titleChanged ? "title" : orderChanged ? "order" : "content";
-  const currentValue = primaryField === "content"
-    ? (current.content ?? "")
-    : primaryField === "title"
-      ? current.title
-      : String(current.order);
-  const nextValue = primaryField === "content"
-    ? (snapChapter.content ?? current.content ?? "")
-    : primaryField === "title"
-      ? (snapChapter.title ?? current.title)
-      : String(snapChapter.order ?? current.order);
-
-  const outcome = evaluateWriteGuard({
-    targetType: "chapter_prose",
-    targetId: current.id,
-    field: primaryField,
-    label: `第 ${current.order} 章《${current.title}》`,
-    currentValue,
-    nextValue,
-    manualLock: willSkipLocked,
-    manualLockReason: isPreview
-      ? "该章节已人工锁定，已自动保留作者正文。"
-      : "该章节已人工锁定，已保留当前正文。",
-    duplicateOrNoop: skipUnchanged && !changed,
-    duplicateOrNoopReason: isPreview
-      ? "章节标题、章序与正文均无变化，恢复时将跳过。"
-      : "章节无变化，已跳过覆盖。",
-    normalizeWhitespace: false,
-    canRegenerate: false,
-  });
-
-  return {
-    titleChanged,
-    orderChanged,
-    contentChanged,
-    changed,
-    provenance,
-    manualLocked,
-    humanEdited,
-    excludedBySelection,
-    defaultAction,
-    outcome,
-  };
-}
-
-function evaluateVolumePlanRestoreDecision(params: {
-  novelId: string;
-  hasSnapshotVolumePlan: boolean;
-  volumeCount: number;
-  chapterPlanCount: number;
-  restoreVolumePlan: boolean;
-  forceRestoreVolumePlan: boolean;
-  snapshotVersionId: string | null;
-  currentVersionId: string | null;
-  isPreview: boolean;
-}): WriteGuardItemOutcome | null {
-  const {
-    novelId,
-    hasSnapshotVolumePlan,
-    volumeCount,
-    chapterPlanCount,
-    restoreVolumePlan,
-    forceRestoreVolumePlan,
-    snapshotVersionId,
-    currentVersionId,
-    isPreview,
-  } = params;
-  if (!hasSnapshotVolumePlan) return null;
-  return evaluateWriteGuard({
-    targetType: "volume_plan",
-    targetId: currentVersionId ?? novelId,
-    field: "volumes",
-    label: `分卷规划（${volumeCount} 卷 / ${chapterPlanCount} 章纲）`,
-    sourceVersion: forceRestoreVolumePlan ? null : snapshotVersionId,
-    currentVersion: forceRestoreVolumePlan ? null : currentVersionId,
-    duplicateOrNoop: !restoreVolumePlan,
-    duplicateOrNoopReason: isPreview
-      ? "已选择仅恢复正文与大纲，跳过分卷规划覆盖。"
-      : "已跳过分卷规划恢复，保留当前规划。",
-    canRegenerate: false,
-  });
-}
-
-function isOutlineProtectionError(error: unknown): boolean {
-  if (error instanceof AppError && error.statusCode === 409) {
-    return true;
-  }
-  const message = error instanceof Error ? error.message : String(error ?? "");
-  return /大纲|保留字段|人工锁定|受保护|outline|preserved|locked/i.test(message);
 }
 
 export async function previewRestoreFromSnapshot(
@@ -253,6 +103,7 @@ export async function previewRestoreFromSnapshot(
             content: true,
             authorProvenance: true,
             humanEditedAt: true,
+            updatedAt: true,
           },
         },
       },
@@ -261,7 +112,7 @@ export async function previewRestoreFromSnapshot(
       ? prisma.volumePlanVersion.findFirst({
         where: { novelId, status: "active" },
         orderBy: [{ version: "desc" }],
-        select: { id: true, version: true },
+        select: { id: true, version: true, contentJson: true },
       })
       : Promise.resolve(null),
     typeof prisma.outlineBookBinding?.findUnique === "function"
@@ -556,6 +407,48 @@ export async function previewRestoreFromSnapshot(
     },
   );
 
+  const coverage = deriveNovelSnapshotCoverage(payload);
+  const manifestTargets: NovelSnapshotRestoreManifestChapterTarget[] = [];
+  for (const { snapChapter, current, evaluation } of previewEvaluations) {
+    if (evaluation.outcome.decision !== "apply") continue;
+    const orderBlocked = evaluation.orderChanged && previewBlockedOrderIds.has(current.id);
+    const plannedFields = extractPlannedChapterFields(evaluation, snapChapter, orderBlocked);
+    if (plannedFields.length === 0) continue;
+    manifestTargets.push({
+      chapterId: current.id,
+      expectedOrder: current.order,
+      expectedTitleHash: hashSnapshotFieldValue(current.title),
+      expectedContentHash: hashSnapshotFieldValue(current.content),
+      expectedProvenance: evaluation.provenance,
+      expectedUpdatedAt: current.updatedAt ? current.updatedAt.toISOString() : null,
+      plannedFields,
+    });
+  }
+  const confirmationManifest = buildRestoreConfirmationManifest({
+    novelId,
+    snapshotId,
+    options: {
+      preserveManualLocked,
+      restoreVolumePlan,
+      forceRestoreVolumePlan,
+      skipUnchanged,
+      selectedChapterIds: Array.isArray(options.selectedChapterIds) ? options.selectedChapterIds : null,
+    },
+    currentOutline: novel.outline,
+    currentStructuredOutline: novel.structuredOutline,
+    plannedOutlineApply: payload.outline !== undefined && (outlineChanged || !skipUnchanged),
+    plannedStructuredOutlineApply:
+      payload.structuredOutline !== undefined && (structuredOutlineChanged || !skipUnchanged),
+    expectedActiveVolumeVersionId: activeVersion?.id ?? null,
+    expectedVolumeContentDigest: digestActiveVolumeVersionContent(
+      (activeVersion as { contentJson?: string | null } | null)?.contentJson,
+    ),
+    plannedVolumePlanApply: Boolean(volumeGuardOutcome && volumeGuardOutcome.decision === "apply"),
+    expectedChapterIds: novel.chapters.map((chapter) => chapter.id),
+    targets: manifestTargets,
+  });
+  await recordRestoreConfirmationManifest(confirmationManifest);
+
   return {
     snapshot: {
       id: snapshot.id,
@@ -563,7 +456,11 @@ export async function previewRestoreFromSnapshot(
       label: snapshot.label,
       triggerType: snapshot.triggerType,
       createdAt: snapshot.createdAt.toISOString(),
-      meta,
+      meta: {
+        ...meta,
+        scopeSummary: coverage.scopeSummary,
+        coverage,
+      },
     },
     outlineChanged,
     structuredOutlineChanged,
@@ -574,6 +471,8 @@ export async function previewRestoreFromSnapshot(
     characterVoiceSampleImpacts,
     manualLockedItems,
     writeGuardSummary: summarizeWriteGuardOutcomes("snapshot_restore", guardOutcomes),
+    coverage,
+    confirmationManifest,
   };
 }
 
@@ -639,6 +538,41 @@ export async function executeGuardedSnapshotRestore(params: {
   }
 
   const { payload, meta } = parseStoredNovelSnapshot(snapshot.snapshotData, snapshot.triggerType, snapshot.label);
+  const confirmationManifest = options.confirmationManifest;
+  if (options.requireConfirmationManifest && !confirmationManifest) {
+    throw new AppError(
+      "恢复版本前必须先预览差异并提交确认清单，已阻止未经预览的直接覆盖。",
+      409,
+      { code: "SNAPSHOT_RESTORE_MANIFEST_REQUIRED" },
+    );
+  }
+  if (confirmationManifest) {
+    await verifyAndConsumeLiveRestoreManifest({
+      manifest: confirmationManifest,
+      novelId,
+      snapshotId,
+      payload,
+      meta,
+      options: {
+        preserveManualLocked,
+        restoreVolumePlan,
+        forceRestoreVolumePlan,
+        skipUnchanged,
+        selectedChapterIds: Array.isArray(options.selectedChapterIds) ? options.selectedChapterIds : null,
+      },
+      loadLatestPreview: () => previewRestoreFromSnapshot(novelId, snapshotId, {
+        preserveManualLocked,
+        restoreVolumePlan,
+        forceRestoreVolumePlan,
+        skipUnchanged,
+        selectedChapterIds: options.selectedChapterIds,
+      }),
+    });
+  }
+
+  const manifestTargetFieldMap = confirmationManifest
+    ? new Map(confirmationManifest.targets.map((target) => [target.chapterId, new Set(target.plannedFields)]))
+    : null;
 
   // Create pre-restore backup BEFORE reading the authoritative execution state so any author edits/locks
   // saved after backup are detected against the backup payload and never overwritten without a backup.
@@ -761,23 +695,47 @@ export async function executeGuardedSnapshotRestore(params: {
   };
 
   if (payload.outline !== undefined) {
-    await applyGuardedNovelField(
-      "outline",
-      "作品大纲",
-      payload.outline,
-      currentNovel.outline,
-      backedUpSnapshot?.payload.outline,
-    );
+    if (!confirmationManifest || confirmationManifest.plannedOutlineApply) {
+      await applyGuardedNovelField(
+        "outline",
+        "作品大纲",
+        payload.outline,
+        currentNovel.outline,
+        backedUpSnapshot?.payload.outline,
+      );
+    } else {
+      outcomes.push(evaluateWriteGuard({
+        targetType: "volume_plan",
+        targetId: novelId,
+        field: "outline",
+        label: "作品大纲",
+        duplicateOrNoop: true,
+        duplicateOrNoopReason: "作品大纲不在预览确认恢复清单中，已保留当前内容。",
+        canRegenerate: false,
+      }));
+    }
   }
 
   if (payload.structuredOutline !== undefined) {
-    await applyGuardedNovelField(
-      "structuredOutline",
-      "结构化大纲",
-      payload.structuredOutline,
-      currentNovel.structuredOutline,
-      backedUpSnapshot?.payload.structuredOutline,
-    );
+    if (!confirmationManifest || confirmationManifest.plannedStructuredOutlineApply) {
+      await applyGuardedNovelField(
+        "structuredOutline",
+        "结构化大纲",
+        payload.structuredOutline,
+        currentNovel.structuredOutline,
+        backedUpSnapshot?.payload.structuredOutline,
+      );
+    } else {
+      outcomes.push(evaluateWriteGuard({
+        targetType: "volume_plan",
+        targetId: novelId,
+        field: "structuredOutline",
+        label: "结构化大纲",
+        duplicateOrNoop: true,
+        duplicateOrNoopReason: "结构化大纲不在预览确认恢复清单中，已保留当前内容。",
+        canRegenerate: false,
+      }));
+    }
   }
 
   const currentChaptersById = new Map(currentNovel.chapters.map((chapter) => [chapter.id, chapter]));
@@ -947,19 +905,19 @@ export async function executeGuardedSnapshotRestore(params: {
     });
   };
 
-  const runPostContentApplyHooks = async (chapterId: string, restoredContent: string): Promise<void> => {
-    await reverifyChapterVoiceSamples({
+  const postRestoreFollowUps: NovelSnapshotPostRestoreFollowUpItem[] = [];
+  const runPostContentApplyHooks = async (
+    chapter: { id: string; order: number; title: string },
+    restoredContent: string,
+  ): Promise<void> => {
+    const items = await runChapterPostRestoreFollowUps({
       novelId,
-      chapterId,
-      chapterContent: restoredContent,
-    }).catch(() => null);
-    const refreshedChapter = await prisma.chapter.findUnique({
-      where: { id: chapterId },
-      select: { id: true, novelId: true, order: true, content: true, updatedAt: true },
+      chapterId: chapter.id,
+      chapterOrder: chapter.order,
+      chapterTitle: chapter.title,
+      restoredContent,
     });
-    if (refreshedChapter?.content?.trim()) {
-      await queueManualChapterSync(prisma, refreshedChapter).catch(() => null);
-    }
+    postRestoreFollowUps.push(...items);
   };
 
   // Partition steps into atomic order-swap components vs independent non-order chapter updates.
@@ -983,10 +941,27 @@ export async function executeGuardedSnapshotRestore(params: {
       continue;
     }
 
+    const allowedFields = manifestTargetFieldMap ? manifestTargetFieldMap.get(current.id) ?? null : null;
+    if (manifestTargetFieldMap && !allowedFields) {
+      outcomes.push(evaluateWriteGuard({
+        targetType: "chapter_prose",
+        targetId: current.id,
+        field: evaluation.outcome.field,
+        label: `第 ${current.order} 章《${current.title}》`,
+        duplicateOrNoop: true,
+        duplicateOrNoopReason: "该章节不在预览确认恢复清单中，已保留当前内容。",
+        canRegenerate: false,
+      }));
+      continue;
+    }
+
     const orderBlocked = evaluation.orderChanged && blockedOrderChapterIds.has(current.id);
-    const applyTitle = evaluation.titleChanged && snapChapter.title != null;
-    const applyOrder = evaluation.orderChanged && !orderBlocked && snapChapter.order != null;
-    const applyContent = evaluation.contentChanged && snapChapter.content != null;
+    const applyTitle = evaluation.titleChanged && snapChapter.title != null
+      && (!allowedFields || allowedFields.has("title"));
+    const applyOrder = evaluation.orderChanged && !orderBlocked && snapChapter.order != null
+      && (!allowedFields || allowedFields.has("order"));
+    const applyContent = evaluation.contentChanged && snapChapter.content != null
+      && (!allowedFields || allowedFields.has("content"));
 
     if (orderBlocked) {
       outcomes.push(evaluateWriteGuard({
@@ -1042,7 +1017,14 @@ export async function executeGuardedSnapshotRestore(params: {
 
     outcomes.push(evaluation.outcome);
     if (applyContent) {
-      await runPostContentApplyHooks(current.id, snapChapter.content ?? "");
+      await runPostContentApplyHooks(
+        {
+          id: current.id,
+          order: current.order,
+          title: applyTitle ? snapChapter.title! : current.title,
+        },
+        snapChapter.content ?? "",
+      );
     }
   }
 
@@ -1086,7 +1068,14 @@ export async function executeGuardedSnapshotRestore(params: {
       for (const item of component) {
         outcomes.push(item.step.evaluation.outcome);
         if (item.applyContent) {
-          await runPostContentApplyHooks(item.chapterId, item.step.snapChapter.content ?? "");
+          await runPostContentApplyHooks(
+            {
+              id: item.chapterId,
+              order: item.targetOrder,
+              title: item.applyTitle ? item.step.snapChapter.title! : item.step.current.title,
+            },
+            item.step.snapChapter.content ?? "",
+          );
         }
       }
     } catch (error) {
@@ -1116,7 +1105,7 @@ export async function executeGuardedSnapshotRestore(params: {
 
   let restoredVolumePlan = false;
   const hasSnapshotVolumePlan = Array.isArray(payload.volumes) && payload.volumes.length > 0;
-  if (hasSnapshotVolumePlan && restoreVolumes) {
+  if (hasSnapshotVolumePlan && restoreVolumes && (!confirmationManifest || confirmationManifest.plannedVolumePlanApply)) {
     const affectedChapterPlanCount = payload.volumes!.reduce(
       (sum, vol) => sum + (Array.isArray(vol.chapters) ? vol.chapters.length : 0),
       0,
@@ -1209,5 +1198,7 @@ export async function executeGuardedSnapshotRestore(params: {
     backupSnapshotId: backup.id,
     restoredVolumePlan,
     writeGuardSummary: summarizeWriteGuardOutcomes("snapshot_restore", outcomes),
+    postRestoreFollowUps,
+    hasPostRestoreFailures: postRestoreFollowUps.some((item) => item.status === "failed"),
   };
 }

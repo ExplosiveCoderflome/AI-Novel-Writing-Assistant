@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { NovelSnapshotPostRestoreFollowUpItem } from "@ai-novel/shared/types/novel";
 import type { WriteGuardSummary } from "@ai-novel/shared/types/writeGuard";
 import {
   createNovelSnapshot,
   listNovelSnapshots,
   previewNovelSnapshotRestore,
   restoreNovelSnapshot,
+  retryNovelSnapshotRestoreFollowUps,
 } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
 import { WriteGuardSummaryNotice } from "@/components/common/WriteGuardSummaryNotice";
@@ -39,6 +41,7 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
   const [preserveManualLocked, setPreserveManualLocked] = useState(true);
   const [restoreVolumePlan, setRestoreVolumePlan] = useState(true);
   const [lastRestoreSummary, setLastRestoreSummary] = useState<WriteGuardSummary | null>(null);
+  const [failedFollowUps, setFailedFollowUps] = useState<NovelSnapshotPostRestoreFollowUpItem[]>([]);
 
   const snapshotsQuery = useQuery({
     queryKey: queryKeys.novels.snapshots(novelId),
@@ -74,19 +77,70 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
         preserveManualLocked,
         restoreVolumePlan,
         skipUnchanged: true,
+        confirmationManifest: preview?.confirmationManifest,
       }),
     onSuccess: async (response) => {
       setPreviewSnapshotId(null);
       if (response.data?.writeGuardSummary) {
         setLastRestoreSummary(response.data.writeGuardSummary);
       }
-      toast.success(uiI18n.t("restoreCompletedNotice", { ns: "novelVersionHistoryTab" }));
+      const nextFailed = (response.data?.postRestoreFollowUps ?? []).filter((item) => item.status === "failed");
+      setFailedFollowUps(nextFailed);
+      if (nextFailed.length > 0) {
+        toast.warning(
+          uiI18n.t("restoreCompletedWithFollowUpWarning", {
+            ns: "novelVersionHistoryTab",
+            count: nextFailed.length,
+          }),
+        );
+      } else {
+        toast.success(uiI18n.t("restoreCompletedNotice", { ns: "novelVersionHistoryTab" }));
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.novels.detail(novelId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.novels.snapshots(novelId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.novels.chapters(novelId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.novels.volumeWorkspace(novelId) }),
       ]);
+    },
+    onError: (error) => {
+      const responseData = (error as {
+        response?: { status?: number; data?: { code?: string; details?: { code?: string }; error?: string } };
+      })?.response;
+      const errorCode = responseData?.data?.details?.code ?? responseData?.data?.code;
+      if (
+        responseData?.status === 409
+        && (errorCode === "SNAPSHOT_RESTORE_PREVIEW_STALE"
+          || errorCode === "SNAPSHOT_RESTORE_MANIFEST_REPLAYED"
+          || errorCode === "SNAPSHOT_RESTORE_MANIFEST_OPTIONS_CHANGED"
+          || errorCode === "SNAPSHOT_RESTORE_MANIFEST_UNKNOWN")
+      ) {
+        toast.warning(uiI18n.t("previewStaleRefreshed", { ns: "novelVersionHistoryTab" }));
+        void previewQuery.refetch();
+        return;
+      }
+      toast.error(error instanceof Error ? error.message : uiI18n.t("previewLoadFailed", { ns: "novelVersionHistoryTab" }));
+    },
+  });
+
+  const retryFollowUpsMutation = useMutation({
+    mutationFn: () => {
+      const chapterIds = Array.from(new Set(failedFollowUps.map((item) => item.chapterId)));
+      return retryNovelSnapshotRestoreFollowUps(novelId, chapterIds.length > 0 ? chapterIds : undefined);
+    },
+    onSuccess: (response) => {
+      const stillFailed = (response.data?.results ?? []).filter((item) => item.status === "failed");
+      setFailedFollowUps(stillFailed);
+      if (stillFailed.length === 0) {
+        toast.success(uiI18n.t("followUpRetrySucceeded", { ns: "novelVersionHistoryTab" }));
+      } else {
+        toast.warning(
+          uiI18n.t("followUpRetryStillFailed", {
+            ns: "novelVersionHistoryTab",
+            count: stillFailed.length,
+          }),
+        );
+      }
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : uiI18n.t("previewLoadFailed", { ns: "novelVersionHistoryTab" }));
@@ -120,6 +174,40 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
           summary={lastRestoreSummary}
           onDismiss={() => setLastRestoreSummary(null)}
         />
+      ) : null}
+
+      {failedFollowUps.length > 0 ? (
+        <div
+          role="alert"
+          className="space-y-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-medium text-amber-900 dark:text-amber-200">
+              {uiI18n.t("followUpFailureTitle", { ns: "novelVersionHistoryTab" })}
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={retryFollowUpsMutation.isPending}
+              onClick={() => retryFollowUpsMutation.mutate()}
+            >
+              {retryFollowUpsMutation.isPending
+                ? uiI18n.t("followUpRetrying", { ns: "novelVersionHistoryTab" })
+                : uiI18n.t("followUpRetryButton", { ns: "novelVersionHistoryTab" })}
+            </Button>
+          </div>
+          <ul className="space-y-1 text-xs text-amber-900/90 dark:text-amber-200/90">
+            {failedFollowUps.map((item) => (
+              <li key={`${item.chapterId}:${item.task}`}>
+                第 {item.chapterOrder} 章《{item.chapterTitle}》 ·{" "}
+                {item.task === "chapter_artifact_sync"
+                  ? uiI18n.t("followUpTaskSync", { ns: "novelVersionHistoryTab" })
+                  : uiI18n.t("followUpTaskVoice", { ns: "novelVersionHistoryTab" })}
+                {item.error ? `：${item.error}` : ""}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
       <div className="divide-y divide-border/60 rounded-2xl border border-border/60 bg-background">
@@ -239,6 +327,11 @@ export default function VersionHistoryTab({ novelId }: VersionHistoryTabProps) {
                 {preview.snapshot.meta.scopeSummary ? (
                   <div className="text-xs text-muted-foreground">
                     {uiI18n.t("previewScopeSummary", { ns: "novelVersionHistoryTab" })}：{preview.snapshot.meta.scopeSummary}
+                  </div>
+                ) : null}
+                {preview.coverage?.scopeNote ? (
+                  <div className="text-xs leading-5 text-muted-foreground">
+                    {preview.coverage.scopeNote}
                   </div>
                 ) : null}
                 <div className="flex flex-wrap gap-2 pt-1 text-xs">

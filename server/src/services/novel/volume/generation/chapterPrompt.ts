@@ -4,18 +4,24 @@ import type {StoryMacroPlanService} from "../../storyMacro/StoryMacroPlanService
 import type {VolumeGenerateOptions,VolumeGenerationNovel,VolumeWorkspace} from "../volumeModels";
 import {getBeatSheet} from "../volumeGenerationHelpers";
 import {formatActiveSteeringDirectivesForPrompt,readBookSteeringDirectives} from "../../steering/bookSteeringDirectives";
+import {findRecentNonEmptyChapters} from "../../runtime/nonEmptyChapterQuery";
 export async function prepareChapterDetailPrompt(params:{document:VolumePlanDocument;novel:VolumeGenerationNovel;workspace:VolumeWorkspace;
   storyMacroPlan:Awaited<ReturnType<StoryMacroPlanService["getPlan"]>>|null;options:VolumeGenerateOptions;
   targetVolume:VolumePlan;targetChapter:VolumePlan["chapters"][number];detailMode:"purpose"|"boundary"|"task_sheet";
   db:Pick<Prisma.TransactionClient,"chapter"|"chapterSummary">}) {
   const {document,novel,workspace,storyMacroPlan,options,targetVolume,targetChapter,detailMode,db}=params;
-  const [previous, directives] = await Promise.all([
-    detailMode === "task_sheet" && targetChapter.chapterOrder > 1 ? db.chapter.findFirst({
-      where: {novelId: document.novelId, order: {lt: targetChapter.chapterOrder}, content: {not: null}},
-      orderBy: {order: "desc"}, select: {id: true, order: true, title: true, content: true},
-    }) : Promise.resolve(null),
+  const [recentWritten, directives] = await Promise.all([
+    detailMode === "task_sheet" && targetChapter.chapterOrder > 1
+      ? findRecentNonEmptyChapters({
+        novelId: document.novelId,
+        limit: 1,
+        beforeOrder: targetChapter.chapterOrder,
+        db,
+      })
+      : Promise.resolve([]),
     readBookSteeringDirectives(document.novelId),
   ]);
+  const previous = recentWritten[0] ?? null;
   const previousSummary = previous?.content?.trim() ? await db.chapterSummary.findFirst({
     where: {novelId: document.novelId, chapterId: previous.id}, orderBy: {updatedAt: "desc"}, select: {summary: true},
   }) : null;

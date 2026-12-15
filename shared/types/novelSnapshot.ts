@@ -9,6 +9,23 @@ export type NovelSnapshotSource =
   | "volume_regenerate"
   | "title_polish";
 
+export interface NovelSnapshotCoverage {
+  chapterEntryCount: number;
+  writtenChapterCount: number;
+  emptyChapterCount: number;
+  hasOutline: boolean;
+  hasStructuredOutline: boolean;
+  volumeCount: number;
+  hasVolumePlan: boolean;
+  hasOutlineBinding: boolean;
+  hasWorldSliceChecksum: boolean;
+  restorableItems: string[];
+  referenceOnlyItems: string[];
+  notIncludedItems: string[];
+  scopeSummary: string;
+  scopeNote: string;
+}
+
 export interface NovelSnapshotMeta {
   schemaVersion: 1 | 2;
   source: NovelSnapshotSource;
@@ -18,6 +35,43 @@ export interface NovelSnapshotMeta {
   activeVolumeVersionNumber?: number | null;
   outlineProjectId?: string | null;
   outlineRevisionId?: string | null;
+  coverage?: NovelSnapshotCoverage | null;
+}
+
+export type NovelSnapshotRestoreChapterField = "title" | "order" | "content";
+
+export interface NovelSnapshotRestoreManifestChapterTarget {
+  chapterId: string;
+  expectedOrder: number;
+  expectedTitleHash: string;
+  expectedContentHash: string;
+  expectedProvenance: "ai_generated" | "human_edited" | "human_locked";
+  expectedUpdatedAt: string | null;
+  plannedFields: NovelSnapshotRestoreChapterField[];
+}
+
+export interface NovelSnapshotRestoreConfirmationManifest {
+  version: 1;
+  previewId: string;
+  manifestToken: string;
+  novelId: string;
+  snapshotId: string;
+  options: {
+    preserveManualLocked: boolean;
+    restoreVolumePlan: boolean;
+    forceRestoreVolumePlan: boolean;
+    skipUnchanged: boolean;
+    selectedChapterIds: string[] | null;
+  };
+  expectedOutlineHash: string;
+  expectedStructuredOutlineHash: string;
+  plannedOutlineApply: boolean;
+  plannedStructuredOutlineApply: boolean;
+  expectedActiveVolumeVersionId: string | null;
+  expectedVolumeContentDigest: string | null;
+  plannedVolumePlanApply: boolean;
+  expectedChapterIds: string[];
+  targets: NovelSnapshotRestoreManifestChapterTarget[];
 }
 
 export interface NovelSnapshotRestoreOptions {
@@ -26,6 +80,23 @@ export interface NovelSnapshotRestoreOptions {
   forceRestoreVolumePlan?: boolean;
   skipUnchanged?: boolean;
   selectedChapterIds?: string[];
+  confirmationManifest?: NovelSnapshotRestoreConfirmationManifest;
+  requireConfirmationManifest?: boolean;
+}
+
+export type NovelSnapshotPostRestoreTaskKind =
+  | "voice_reverification"
+  | "chapter_artifact_sync";
+
+export interface NovelSnapshotPostRestoreFollowUpItem {
+  chapterId: string;
+  chapterOrder: number;
+  chapterTitle: string;
+  task: NovelSnapshotPostRestoreTaskKind;
+  status: "succeeded" | "queued" | "failed" | "skipped";
+  contentHash: string;
+  retryable: boolean;
+  error?: string;
 }
 
 export interface NovelSnapshotChapterImpact {
@@ -109,6 +180,8 @@ export interface NovelSnapshotRestorePreview {
   characterVoiceSampleImpacts: NovelSnapshotVoiceSampleImpact[];
   manualLockedItems: NovelSnapshotManualLockedItem[];
   writeGuardSummary: WriteGuardSummary;
+  coverage: NovelSnapshotCoverage;
+  confirmationManifest: NovelSnapshotRestoreConfirmationManifest;
 }
 
 export interface NovelSnapshotRestoreResult {
@@ -116,4 +189,12 @@ export interface NovelSnapshotRestoreResult {
   backupSnapshotId: string;
   restoredVolumePlan: boolean;
   writeGuardSummary: WriteGuardSummary;
+  postRestoreFollowUps: NovelSnapshotPostRestoreFollowUpItem[];
+  hasPostRestoreFailures: boolean;
+}
+
+export interface NovelSnapshotRetryFollowUpsResult {
+  novelId: string;
+  results: NovelSnapshotPostRestoreFollowUpItem[];
+  remainingPendingCount: number;
 }

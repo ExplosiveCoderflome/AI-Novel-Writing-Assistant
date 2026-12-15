@@ -28,6 +28,7 @@ import {
   decodeInfluenceEvidencePayload,
   decodeInfluenceResolutionPayload,
 } from "../novel/characterDialogue/influenceMetadata";
+import { findRecentNonEmptyChapters } from "../novel/runtime/nonEmptyChapterQuery";
 import { filterVerifiedMindEvidence } from "../novel/characterDialogue/voiceContext";
 import {
   adaptCharacterSubject,
@@ -592,15 +593,13 @@ export class CharacterConversationService {
           include: { sourceChapter: { select: { content: true, humanEditedAt: true } } },
         }),
         prisma.storyStateSnapshot.findFirst({ where: { novelId: request.scopeId }, orderBy: { updatedAt: "desc" }, select: { summary: true } }),
-        prisma.chapter.findMany({
-          where: { novelId: request.scopeId, content: { not: null } },
-          orderBy: { order: "desc" },
-          take: 8,
-          select: { order: true, content: true },
+        findRecentNonEmptyChapters({
+          novelId: request.scopeId,
+          limit: 1,
         }),
       ]);
       if (!character) throw new Error("当前小说中没有找到这个角色。");
-      const latestWrittenOrder = writtenChapters.find((chapter) => Boolean(chapter.content?.trim()))?.order ?? null;
+      const latestWrittenOrder = writtenChapters[0]?.order ?? null;
       const projection: CharacterSubjectProjection = {
         subject: { kind: "novel_character", id: character.id, scopeKind: "novel", scopeId: request.scopeId },
         name: character.name,
