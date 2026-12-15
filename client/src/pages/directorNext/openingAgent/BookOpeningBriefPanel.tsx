@@ -12,11 +12,27 @@ import {
   DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
   DIRECTOR_MIN_TARGET_CHAPTER_COUNT,
 } from "@ai-novel/shared/types/novelDirector";
+import {
+  BOOK_CHAPTER_LENGTH_PRESETS_EN,
+  BOOK_CHAPTER_LENGTH_PRESETS_ZH,
+  clampBookDefaultChapterLength,
+  MAX_BOOK_DEFAULT_CHAPTER_LENGTH,
+  MIN_BOOK_DEFAULT_CHAPTER_LENGTH,
+  resolveLengthBudgetContract,
+} from "@ai-novel/shared/types/chapterLengthControl";
+import { getWritingLanguageScaleDefaults } from "@ai-novel/shared/types/writingLanguageDefaults";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 
 const CHAPTER_PRESETS = [DIRECTOR_MIN_TARGET_CHAPTER_COUNT, 30, 60, 80, 120, 200, 300, 500] as const;
+
+function parseOpeningChapterLength(raw: string, fallback: number): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return clampBookDefaultChapterLength(fallback);
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? clampBookDefaultChapterLength(parsed) : clampBookDefaultChapterLength(fallback);
+}
 
 function clampOpeningChapterCount(value: number): number {
   if (!Number.isFinite(value)) return 80;
@@ -72,30 +88,48 @@ export function BookOpeningBriefPanel({
   onLaunch,
 }: BookOpeningBriefPanelProps) {
   useUiTranslation("directorNext");
-  const [titleOverride, setTitleOverride] = useState("");
-  const [chapterCount, setChapterCount] = useState<number>(80);
-  const [chapterCountInput, setChapterCountInput] = useState<string>("80");
-  const [writingLanguage, setWritingLanguage] = useState<WritingLanguage>("zh-CN");
-  const [worldSetupMode, setWorldSetupMode] = useState<BookOpeningWorldMode>("auto_generate");
-  const [runMode, setRunMode] = useState<BookOpeningRunMode>("stage_review");
+  const initialWritingLanguage: WritingLanguage = brief?.writingLanguage ?? "zh-CN";
+  const initialChapterCount = clampOpeningChapterCount(brief?.estimatedChapterCount ?? 80);
+  const initialChapterLength = clampBookDefaultChapterLength(
+    brief?.defaultChapterLength ?? getWritingLanguageScaleDefaults(initialWritingLanguage).defaultChapterLength,
+  );
+  const [titleOverride, setTitleOverride] = useState(brief?.workingTitle ?? "");
+  const [chapterCount, setChapterCount] = useState<number>(initialChapterCount);
+  const [chapterCountInput, setChapterCountInput] = useState<string>(String(initialChapterCount));
+  const [writingLanguage, setWritingLanguage] = useState<WritingLanguage>(initialWritingLanguage);
+  const [chapterLength, setChapterLength] = useState<number>(initialChapterLength);
+  const [chapterLengthInput, setChapterLengthInput] = useState<string>(String(initialChapterLength));
+  const [worldSetupMode, setWorldSetupMode] = useState<BookOpeningWorldMode>(brief?.worldSetupMode ?? "auto_generate");
+  const [runMode, setRunMode] = useState<BookOpeningRunMode>(brief?.runMode ?? "stage_review");
   const [polishChapterTitles, setPolishChapterTitles] = useState(false);
 
   useEffect(() => {
     if (!brief) return;
     const nextChapters = clampOpeningChapterCount(brief.estimatedChapterCount ?? 80);
+    const nextLength = clampBookDefaultChapterLength(
+      brief.defaultChapterLength ?? getWritingLanguageScaleDefaults(brief.writingLanguage).defaultChapterLength,
+    );
     setTitleOverride(brief.workingTitle);
     setChapterCount(nextChapters);
     setChapterCountInput(String(nextChapters));
     setWritingLanguage(brief.writingLanguage);
+    setChapterLength(nextLength);
+    setChapterLengthInput(String(nextLength));
     setWorldSetupMode(brief.worldSetupMode);
     setRunMode(brief.runMode);
   }, [
     brief?.workingTitle,
     brief?.estimatedChapterCount,
+    brief?.defaultChapterLength,
     brief?.writingLanguage,
     brief?.worldSetupMode,
     brief?.runMode,
   ]);
+
+  const chapterLengthPresets = writingLanguage === "en"
+    ? BOOK_CHAPTER_LENGTH_PRESETS_EN
+    : BOOK_CHAPTER_LENGTH_PRESETS_ZH;
+  const chapterLengthBudget = resolveLengthBudgetContract(chapterLength);
 
   const effectiveTitle = (titleOverride || brief?.workingTitle || "").trim();
   const isShortStory = brief?.narrativeForm === "short_story";
@@ -303,6 +337,73 @@ export function BookOpeningBriefPanel({
 
             <div className="space-y-1.5">
               <div className="text-xs font-medium text-muted-foreground">
+                {uiI18n.t("bookOpeningFieldChapterLength", { ns: "directorNext" })}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {chapterLengthPresets.map(preset => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setChapterLength(preset);
+                      setChapterLengthInput(String(preset));
+                    }}
+                    className={chapterLength === preset
+                      ? "rounded-md border border-primary bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                      : "rounded-md bg-background/80 px-2.5 py-1 text-xs text-muted-foreground transition hover:bg-background hover:text-foreground"}
+                  >
+                    {uiI18n.t("bookOpeningChapterLengthPreset", { ns: "directorNext", length: formatNumber(preset) })}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 pt-0.5">
+                <span className="text-xs text-muted-foreground">
+                  {uiI18n.t("bookOpeningChapterCustomLabel", { ns: "directorNext" })}
+                </span>
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={MIN_BOOK_DEFAULT_CHAPTER_LENGTH}
+                  max={MAX_BOOK_DEFAULT_CHAPTER_LENGTH}
+                  step={200}
+                  value={chapterLengthInput}
+                  aria-label={uiI18n.t("bookOpeningFieldChapterLength", { ns: "directorNext" })}
+                  onChange={event => {
+                    const nextRaw = event.target.value;
+                    setChapterLengthInput(nextRaw);
+                    const parsed = Number(nextRaw);
+                    if (nextRaw.trim() && Number.isFinite(parsed)) {
+                      setChapterLength(clampBookDefaultChapterLength(parsed));
+                    }
+                  }}
+                  onBlur={() => {
+                    const normalized = parseOpeningChapterLength(chapterLengthInput, chapterLength);
+                    setChapterLength(normalized);
+                    setChapterLengthInput(String(normalized));
+                  }}
+                  className="h-8 w-24 bg-background text-xs tabular-nums"
+                />
+                <span className="text-[11px] text-muted-foreground">
+                  {uiI18n.t("bookOpeningChapterLengthCustomUnit", {
+                    ns: "directorNext",
+                    min: MIN_BOOK_DEFAULT_CHAPTER_LENGTH,
+                    max: MAX_BOOK_DEFAULT_CHAPTER_LENGTH,
+                  })}
+                </span>
+              </div>
+              {chapterLengthBudget ? (
+                <p className="text-[11px] leading-4 text-muted-foreground">
+                  {uiI18n.t("bookOpeningChapterLengthRangeHint", {
+                    ns: "directorNext",
+                    min: formatNumber(chapterLengthBudget.softMinWordCount),
+                    max: formatNumber(chapterLengthBudget.softMaxWordCount),
+                  })}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-muted-foreground">
                 {uiI18n.t("bookOpeningFieldRunMode", { ns: "directorNext" })}
               </div>
               <div className="grid gap-1.5">
@@ -333,7 +434,16 @@ export function BookOpeningBriefPanel({
                 </span>
                 <select
                   value={writingLanguage}
-                  onChange={event => setWritingLanguage(event.target.value as WritingLanguage)}
+                  onChange={event => {
+                    const nextLang = event.target.value as WritingLanguage;
+                    const prevDefault = getWritingLanguageScaleDefaults(writingLanguage).defaultChapterLength;
+                    const nextDefault = getWritingLanguageScaleDefaults(nextLang).defaultChapterLength;
+                    setWritingLanguage(nextLang);
+                    if (chapterLength === prevDefault) {
+                      setChapterLength(nextDefault);
+                      setChapterLengthInput(String(nextDefault));
+                    }
+                  }}
                   className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
                 >
                   <option value="zh-CN">{uiI18n.t("bookOpeningLangZh", { ns: "directorNext" })}</option>
@@ -419,11 +529,15 @@ export function BookOpeningBriefPanel({
               disabled={!canLaunch}
               onClick={() => {
                 const effectiveChapterCount = parseOpeningChapterCount(chapterCountInput, chapterCount);
+                const effectiveChapterLength = parseOpeningChapterLength(chapterLengthInput, chapterLength);
                 setChapterCount(effectiveChapterCount);
                 setChapterCountInput(String(effectiveChapterCount));
+                setChapterLength(effectiveChapterLength);
+                setChapterLengthInput(String(effectiveChapterLength));
                 onLaunch({
                   workingTitle: effectiveTitle,
                   estimatedChapterCount: effectiveChapterCount,
+                  defaultChapterLength: effectiveChapterLength,
                   writingLanguage,
                   worldSetupMode,
                   runMode,

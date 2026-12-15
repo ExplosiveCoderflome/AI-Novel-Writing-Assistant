@@ -3,6 +3,11 @@ import {useId, useState, type ReactNode} from "react";
 import {ArrowRight, BookOpenText, ListTree, Settings2} from "lucide-react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {directorChapterTokenLimitSchema, MAX_DIRECTOR_CHAPTER_TOKEN_LIMIT} from "@ai-novel/shared/types/director/chapterBudget";
+import {
+  MAX_BOOK_DEFAULT_CHAPTER_LENGTH,
+  MIN_BOOK_DEFAULT_CHAPTER_LENGTH,
+  resolveLengthBudgetContract,
+} from "@ai-novel/shared/types/chapterLengthControl";
 import {getDirectorChapterBudgetSettings} from "@/api/settings";
 import LLMSelector from "@/components/common/LLMSelector";
 import {useLLMStore} from "@/store/llmStore";
@@ -27,13 +32,14 @@ function StartField({label, qualifier, children}: {label: string; qualifier?: st
   );
 }
 
-export default function DirectorStart({novelId, estimatedChapterCount, nextChapter, initialStory, worldId, suggestedRange, initialDriver = "assisted"}: {
-  novelId: string; estimatedChapterCount: number | null; nextChapter: number; initialStory: string; worldId?: string | null;
+export default function DirectorStart({novelId, estimatedChapterCount, defaultChapterLength = null, nextChapter, initialStory, worldId, suggestedRange, initialDriver = "assisted"}: {
+  novelId: string; estimatedChapterCount: number | null; defaultChapterLength?: number | null; nextChapter: number; initialStory: string; worldId?: string | null;
   suggestedRange?: {from:number;to:number}|null;
   initialDriver?: DirectorDriver;
 }) {
   useUiTranslation("directorNext");
   const [story, setStory] = useState(initialStory), [count,setCount] = useState(Math.max(estimatedChapterCount ?? 30, nextChapter));
+  const [chapterLengthInput, setChapterLengthInput] = useState(defaultChapterLength ? String(defaultChapterLength) : "");
   const [production,setProduction] = useState(Boolean(suggestedRange)), [from,setFrom] = useState(suggestedRange?.from ?? nextChapter), [to,setTo] = useState(suggestedRange?.to ?? nextChapter);
   const [assisted,setAssisted] = useState(initialDriver === "assisted");
   const scopeId = useId();
@@ -44,17 +50,27 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
   const [chapterBudget, setChapterBudget] = useState("");
   const [volumeCount, setVolumeCount] = useState("");
   const validVolumeCount = !volumeCount || (Number.isInteger(Number(volumeCount)) && Number(volumeCount) >= 1 && Number(volumeCount) <= 24);
+  const parsedChapterLength = chapterLengthInput.trim() ? Number(chapterLengthInput.trim()) : null;
+  const validChapterLength = parsedChapterLength === null || (
+    Number.isInteger(parsedChapterLength)
+    && parsedChapterLength >= MIN_BOOK_DEFAULT_CHAPTER_LENGTH
+    && parsedChapterLength <= MAX_BOOK_DEFAULT_CHAPTER_LENGTH
+  );
+  const effectiveChapterLengthBudget = resolveLengthBudgetContract(
+    validChapterLength && parsedChapterLength !== null ? parsedChapterLength : (defaultChapterLength ?? 2800),
+  );
   const budgetSettings = useQuery({queryKey: queryKeys.settings.directorChapterBudget, queryFn: getDirectorChapterBudgetSettings});
   const validBudget = !chapterBudget.trim() || directorChapterTokenLimitSchema.safeParse(Number(chapterBudget)).success;
   const mutation = useMutation({mutationFn: async () => {
     if (!story.trim() || !model.provider || !model.model || !Number.isInteger(count) || count < 1) throw createUiMessageError({key:"directorNext:navigationEnterTheStoryDirectionAndTargetChapterCount",fallback:"请填写故事方向、目标章数并选择模型。"});
     if (production && (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from || to > count)) throw createUiMessageError({key:"directorNext:navigationEnterAValidChapterRangeWithinTheTarget",fallback:"请填写目标章数以内的有效章节范围。"});
     if (!validVolumeCount) throw createUiMessageError({key:"directorNext:navigationUseAnIntegerFrom1To24For",fallback:"固定卷数须为 1–24 之间的整数，或留空由 AI 推荐。"});
+    if (!validChapterLength) throw createUiMessageError({key:"directorNext:directorDefaultChapterLengthInvalid",fallback:`每章目标字数须为 ${MIN_BOOK_DEFAULT_CHAPTER_LENGTH} 至 ${MAX_BOOK_DEFAULT_CHAPTER_LENGTH} 之间的整数，或留空沿用当前设置。`,params:{min:MIN_BOOK_DEFAULT_CHAPTER_LENGTH,max:MAX_BOOK_DEFAULT_CHAPTER_LENGTH}});
     if (!validBudget) throw createUiMessageError({key:"directorNext:navigationTheChapterAiLimitMustBeAnInteger",fallback:"单章 AI 用量上限须为 16,001 至 10,000,000 之间的整数。"});
     return submitDirectorCommand({type:"open_run",novelId,driver:assisted ? "assisted" : "auto",stepIdsInScope:null,idempotencyKey:createDirectorCommandKey(),
-      launchInput:{storyInput:story.trim(),estimatedChapterCount:count,...(volumeCount ? {userPreferredVolumeCount:Number(volumeCount)} : {}),worldMode:world,targetMode:"opening",provider:model.provider,model:model.model,temperature:model.temperature,
+      launchInput:{storyInput:story.trim(),estimatedChapterCount:count,...(parsedChapterLength !== null ? {defaultChapterLength: parsedChapterLength} : {}),...(volumeCount ? {userPreferredVolumeCount:Number(volumeCount)} : {}),worldMode:world,targetMode:"opening",provider:model.provider,model:model.model,temperature:model.temperature,
         issuePolicyMode: issuePolicyMode === "inherit" ? undefined : issuePolicyMode,...(polishChapterTitles ? {polishChapterTitles: true} : {}),...(chapterBudget.trim() ? {chapterTokenLimit:Number(chapterBudget)} : {}),...(production ? {executionRange:{from,to}} : {})}});
-  },onSuccess: async()=>{await Promise.all([queries.invalidateQueries({queryKey:queryKeys.directorNext.summary(novelId)}),queries.invalidateQueries({queryKey:queryKeys.directorNext.detail(novelId)})]);}});
+  },onSuccess: async()=>{await Promise.all([queries.invalidateQueries({queryKey:queryKeys.directorNext.summary(novelId)}),queries.invalidateQueries({queryKey:queryKeys.directorNext.detail(novelId)}),queries.invalidateQueries({queryKey:["directorBookWorkspace",novelId]})]);}});
   const [cancellingConflict, setCancellingConflict] = useState(false);
   const [cancelConflictError, setCancelConflictError] = useState<string | null>(null);
   const conflictDetails = mutation.isError ? (mutation.error as ApiHttpError).details as { activeRunId?: unknown } | undefined : undefined;
@@ -130,6 +146,18 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
                 </p>
               </div>
             </div>
+            <div className="grid min-w-0 gap-2">
+              <StartField label={uiI18n.t("directorDefaultChapterLength", {ns: "directorNext"})} qualifier={uiI18n.t("directorDefaultChapterLengthQualifier", {ns: "directorNext"})}>
+                <Input className="director-start-control tabular-nums" type="number" min={MIN_BOOK_DEFAULT_CHAPTER_LENGTH} max={MAX_BOOK_DEFAULT_CHAPTER_LENGTH} step={200}
+                  value={chapterLengthInput} placeholder={uiI18n.t("directorDefaultChapterLengthPlaceholder", {ns: "directorNext", length: formatNumber(defaultChapterLength ?? 2800)})}
+                  aria-invalid={!validChapterLength} aria-describedby={`${scopeId}-chapter-length`} onChange={event=>setChapterLengthInput(event.target.value)}/>
+              </StartField>
+              <p id={`${scopeId}-chapter-length`} className={validChapterLength ? "director-start-hint" : "text-xs leading-5 text-destructive"}>
+                {validChapterLength && effectiveChapterLengthBudget
+                  ? uiI18n.t("directorDefaultChapterLengthHint", {ns: "directorNext", min: formatNumber(effectiveChapterLengthBudget.softMinWordCount), max: formatNumber(effectiveChapterLengthBudget.softMaxWordCount)})
+                  : uiI18n.t("directorDefaultChapterLengthInvalid", {ns: "directorNext", min: MIN_BOOK_DEFAULT_CHAPTER_LENGTH, max: MAX_BOOK_DEFAULT_CHAPTER_LENGTH})}
+              </p>
+            </div>
             <StartField label={uiI18n.t("storyWorldSetting", {ns: "directorNext"})}>
               <Select value={world} onValueChange={value => setWorld(value as typeof world)}>
                 <SelectTrigger className="director-start-control" aria-label={uiI18n.t("storyWorldSetting", {ns: "directorNext"})}>
@@ -189,7 +217,7 @@ export default function DirectorStart({novelId, estimatedChapterCount, nextChapt
         </div>
       </PanelDisclosure>
     </div>
-    <Button className="h-auto min-h-11 w-full gap-2 whitespace-normal rounded-lg font-semibold" disabled={mutation.isPending || !validBudget || !validVolumeCount} onClick={()=>mutation.mutate()}>
+    <Button className="h-auto min-h-11 w-full gap-2 whitespace-normal rounded-lg font-semibold" disabled={mutation.isPending || !validBudget || !validVolumeCount || !validChapterLength} onClick={()=>mutation.mutate()}>
       {mutation.isPending ? uiI18n.t("submitting_189310", {ns: "directorNext"}) : production ? uiI18n.t("submitAndGenerateChapters", {ns: "directorNext", from: uiTextValue((from), "template"), to: uiTextValue((to), "template")}) : uiI18n.t("submitAndCompletePlanning", {ns: "directorNext"})}
       {!mutation.isPending && <ArrowRight className="size-4 shrink-0" aria-hidden="true" />}
     </Button>

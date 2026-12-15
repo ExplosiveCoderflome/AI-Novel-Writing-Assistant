@@ -4,6 +4,7 @@ import type {
   VolumeGenerationScope,
   VolumePlanDocument,
 } from "@ai-novel/shared/types/novel";
+import { constrainChapterTargetWordCount } from "@ai-novel/shared/types/chapterLengthControl";
 import { prisma } from "../../../db/prisma";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import {
@@ -484,12 +485,23 @@ async function generateChapterDetail(params: {
         }),
       };
 
+  const rawDetail = generated.output as Record<string, unknown>;
+  const generatedDetail = detailMode === "boundary"
+    ? {
+      ...rawDetail,
+      targetWordCount: constrainChapterTargetWordCount(
+        typeof rawDetail.targetWordCount === "number" ? rawDetail.targetWordCount : null,
+        targetChapter.targetWordCount ?? options.defaultChapterLength ?? promptInput.novel.defaultChapterLength ?? null,
+      ) ?? rawDetail.targetWordCount,
+    }
+    : rawDetail;
+
   return mergeChapterDetail({
     document,
     targetVolumeId: targetVolume.id,
     targetChapterId: targetChapter.id,
     detailMode,
-    generatedDetail: generated.output as Record<string, unknown>,
+    generatedDetail,
   });
 }
 

@@ -135,6 +135,7 @@ export interface SimpleCreationShelfProjection {
     title: string;
     creationExperience: CreationExperience;
     estimatedChapterCount: number | null;
+    defaultChapterLength?: number | null;
     directorVersion?: "v1" | "v2";
     directorEpoch?: number;
     activeManuscriptProjectId?: string | null;
