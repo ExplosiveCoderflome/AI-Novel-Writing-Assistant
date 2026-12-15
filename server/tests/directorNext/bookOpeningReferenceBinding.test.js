@@ -27,6 +27,8 @@ function harness({ generateCarryover = async input => ({ status: "ready", contra
   });
   const { launchBookFromOpeningSession } = loadRuntimeSource("../../../app/director/bookOpeningAgent/launch.ts", {
     "@ai-novel/shared/types/novelDirector": require("@ai-novel/shared/types/novelDirector"),
+    "@ai-novel/shared/types/chapterLengthControl": require("@ai-novel/shared/types/chapterLengthControl"),
+    "@ai-novel/shared/types/writingLanguageDefaults": require("@ai-novel/shared/types/writingLanguageDefaults"),
     "../../../middleware/errorHandler": errors,
     "../../../services/novel/director/reference": { creativeCarryoverContractService: {
       generate: async input => { generationInputs.push(input); return generateCarryover(input); },

@@ -15,6 +15,7 @@ export interface ChapterDetailBundleInput<Provider extends string, Document exte
   workspace: Document;
   targets: readonly {volumeId: string; chapterId: string}[];
   provider?: Provider; model?: string; temperature?: number; guidance?: string;
+  defaultChapterLength?: number;
 }
 export interface ChapterDetailBundleDependencies<Provider extends string, Document extends DetailWorkspace> {
   inputProvider: (context: StepContext) => Promise<ChapterDetailBundleInput<Provider, Document>>;
@@ -23,6 +24,7 @@ export interface ChapterDetailBundleDependencies<Provider extends string, Docume
       scope: "chapter_detail"; detailMode: "task_sheet"; targetVolumeId: string; targetChapterId: string;
       chapterTaskSheetQualityMode: "full_book_autopilot";
       forceRegenerate?: boolean;
+      defaultChapterLength?: number;
       provider?: Provider; model?: string; temperature?: number; guidance?: string;
       draftWorkspace: Document; taskId: string; entrypoint: "director_next"; persistIntermediateDocuments: false;
       onChapterTaskSheetQuality: (event: ChapterQualityReport) => Promise<void>;
@@ -71,6 +73,7 @@ export function createChapterDetailBundleStepHandler<Provider extends string, Do
         chapterTaskSheetQualityMode: "full_book_autopilot", provider: input.provider, model: input.model,
         temperature: input.temperature, guidance: context.regeneration?.guidance ?? input.guidance, draftWorkspace: draft,
         forceRegenerate: Boolean(context.regeneration),
+        ...(typeof input.defaultChapterLength === "number" ? {defaultChapterLength: input.defaultChapterLength} : {}),
         taskId: context.runId, entrypoint: "director_next", persistIntermediateDocuments: false,
         onChapterTaskSheetQuality: async report => {
           if (report.chapterId !== target.chapterId || report.chapterOrder !== chapter.chapterOrder) throw new Error("章节质量结果与目标章节不一致。");

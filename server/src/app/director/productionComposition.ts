@@ -128,7 +128,8 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
     volume_chapter_list: context => context.contract.chapterRange ? productionRoutes(context) : fullVolumeRoutes(context),
     chapter_detail_bundle: createChapterDetailBundleStepHandler({volumeService: volumes, inputProvider: async context => {
       const {workspace, targets} = await ensureExecutionWindowRoutes(context, {volumes, routeService});
-      return {...modelOptions(context), workspace, targets};
+      const launch = requireLaunch(context.contract);
+      return {...modelOptions(context), workspace, targets, ...(typeof launch.defaultChapterLength === "number" ? {defaultChapterLength: launch.defaultChapterLength} : {})};
     }, resolveIssues: async (_context, reports) => resolveChapterQualityReports(reports), contentHash}),
     execution_contract_sync: createExecutionContractSyncStepHandler({volumeService: {syncVolumeChaptersWithOptions:(novelId,input,options)=>volumes.syncVolumeChaptersWithOptions(novelId,input,{...options,hydrateCanonical:false})}, chapterService: new ChapterService(), inputProvider: async context => {
       const workspace = await volumes.getVolumes(context.contract.novelId, {hydrateCanonical:false});
@@ -175,7 +176,13 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
     executionBoundary: {
       assertWritable: (novelId, tx) => assertNoCharacterRename(tx, novelId),
       beforeOpen: async (novelId, tx, contract) => {
-        const novel = await tx.novel.update({where: {id: novelId}, data: {directorEpoch: {increment: 0}},
+        const nextChapterLength = typeof contract.launchInput?.defaultChapterLength === "number"
+          ? contract.launchInput.defaultChapterLength
+          : undefined;
+        const novel = await tx.novel.update({where: {id: novelId}, data: {
+            directorEpoch: {increment: 0},
+            ...(nextChapterLength !== undefined ? {defaultChapterLength: nextChapterLength} : {}),
+          },
           select: {creativeCarryoverContractJson: true}});
         const carryoverHash = contract.launchInput?.openingCarryoverContractHash;
         if (carryoverHash !== undefined && carryoverHash !== contentHash(novel.creativeCarryoverContractJson)) {

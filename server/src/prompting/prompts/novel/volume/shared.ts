@@ -5,7 +5,10 @@ import type {
   VolumePlan,
   VolumeStrategyPlan,
 } from "@ai-novel/shared/types/novel";
-import { parseChapterScenePlan } from "@ai-novel/shared/types/chapterLengthControl";
+import {
+  parseChapterScenePlan,
+  resolveLengthBudgetContract,
+} from "@ai-novel/shared/types/chapterLengthControl";
 import { formatCreativeCarryoverForVolumePlanning } from "@ai-novel/shared/types/creativeCarryoverContract";
 import type { StoryMacroPlan } from "@ai-novel/shared/types/storyMacro";
 import {
@@ -136,6 +139,10 @@ export function buildCommonNovelContext(novel: VolumeGenerationNovel, stage: "vo
   const structureLine = completion?.mode === "compact_book"
     ? `compact book structure: three acts; target ${completion.targetChapterCount} chapters; closure required by chapter ${completion.endingRequiredBy}; up to ${completion.maxChapterCount} chapters may be used for closing.`
     : "serial structure: staged continuation; preserve the next-stage reading pull.";
+  const chapterLengthBudget = resolveLengthBudgetContract(novel.defaultChapterLength);
+  const chapterLengthLine = chapterLengthBudget
+    ? `default chapter length: ${chapterLengthBudget.targetWordCount} (acceptable range: ${chapterLengthBudget.softMinWordCount}-${chapterLengthBudget.softMaxWordCount})`
+    : "";
   return [
     `title: ${novel.title}`,
     `genre: ${novel.genre?.name ?? "unset"}`,
@@ -145,6 +152,7 @@ export function buildCommonNovelContext(novel: VolumeGenerationNovel, stage: "vo
     `selling point: ${compactText(novel.bookSellingPoint)}`,
     `${promiseLabel}: ${compactText(novel.first30ChapterPromise)}`,
     structureLine,
+    chapterLengthLine,
     `narrative pov: ${compactText(novel.narrativePov, "unset")}`,
     `pace preference: ${compactText(novel.pacePreference, "unset")}`,
     `emotion intensity: ${compactText(novel.emotionIntensity, "unset")}`,
@@ -488,10 +496,31 @@ export function buildRecentChapterExecutionContext(
   }).join("\n\n");
 }
 
+function formatChapterTargetWordCountLine(
+  chapterTargetWordCount: number | null | undefined,
+  bookDefaultChapterLength?: number | null,
+): string {
+  const effectiveTarget = typeof chapterTargetWordCount === "number" && chapterTargetWordCount > 0
+    ? chapterTargetWordCount
+    : typeof bookDefaultChapterLength === "number" && bookDefaultChapterLength > 0
+      ? bookDefaultChapterLength
+      : null;
+  const budget = resolveLengthBudgetContract(effectiveTarget);
+  if (!budget) {
+    return "target word count: none";
+  }
+  const sourceTag = typeof chapterTargetWordCount === "number" && chapterTargetWordCount > 0
+    ? "chapter target"
+    : "book default";
+  return `target word count: ${budget.targetWordCount} (${sourceTag}; acceptable range: ${budget.softMinWordCount}-${budget.softMaxWordCount})`;
+}
+
 export function buildChapterDetailDraft(
   chapter: VolumePlan["chapters"][number],
   detailMode: ChapterDetailMode,
+  bookDefaultChapterLength?: number | null,
 ): string {
+  const targetWordCountLine = formatChapterTargetWordCountLine(chapter.targetWordCount, bookDefaultChapterLength);
   if (detailMode === "purpose") {
     return `current purpose draft: ${chapter.purpose?.trim() || "none"}`;
   }
@@ -502,7 +531,7 @@ export function buildChapterDetailDraft(
       `next chapter entry state: ${chapter.nextChapterEntryState?.trim() || "none"}`,
       `conflict level: ${typeof chapter.conflictLevel === "number" ? chapter.conflictLevel : "none"}`,
       `reveal level: ${typeof chapter.revealLevel === "number" ? chapter.revealLevel : "none"}`,
-      `target word count: ${typeof chapter.targetWordCount === "number" ? chapter.targetWordCount : "none"}`,
+      targetWordCountLine,
       `must avoid: ${chapter.mustAvoid?.trim() || "none"}`,
       `payoff refs: ${chapter.payoffRefs.join(" | ") || "none"}`,
     ].join("\n");
@@ -516,7 +545,7 @@ export function buildChapterDetailDraft(
     `next chapter entry state: ${chapter.nextChapterEntryState?.trim() || "none"}`,
     `conflict level: ${typeof chapter.conflictLevel === "number" ? chapter.conflictLevel : "none"}`,
     `reveal level: ${typeof chapter.revealLevel === "number" ? chapter.revealLevel : "none"}`,
-    `target word count: ${typeof chapter.targetWordCount === "number" ? chapter.targetWordCount : "none"}`,
+    targetWordCountLine,
     `must avoid: ${chapter.mustAvoid?.trim() || "none"}`,
     `payoff refs: ${chapter.payoffRefs.join(" | ") || "none"}`,
     `current task sheet draft: ${chapter.taskSheet?.trim() || "none"}`,

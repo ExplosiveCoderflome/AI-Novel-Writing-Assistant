@@ -5,6 +5,10 @@ import {
   DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
   DIRECTOR_MIN_TARGET_CHAPTER_COUNT,
 } from "../novelDirector.js";
+import {
+  MAX_BOOK_DEFAULT_CHAPTER_LENGTH,
+  MIN_BOOK_DEFAULT_CHAPTER_LENGTH,
+} from "../chapterLengthControl.js";
 
 export const BOOK_OPENING_REFERENCE_CLOSENESS_MODES = CREATIVE_CARRYOVER_CLOSENESS_MODES;
 export type BookOpeningReferenceClosenessMode = typeof BOOK_OPENING_REFERENCE_CLOSENESS_MODES[number];
@@ -71,6 +75,7 @@ export const bookOpeningBriefSchema = z.object({
     .max(BOOK_OPENING_FIELD_LIMITS.toneKeywordsMax)
     .default([]),
   estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(DIRECTOR_MAX_TARGET_CHAPTER_COUNT).nullable().default(80),
+  defaultChapterLength: z.number().int().min(MIN_BOOK_DEFAULT_CHAPTER_LENGTH).max(MAX_BOOK_DEFAULT_CHAPTER_LENGTH).nullable().default(null),
   writingLanguage: z.enum(WRITING_LANGUAGES).default("zh-CN"),
   genreId: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.genreId).nullable().optional(),
   genreName: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.genreName).default(""),
@@ -158,6 +163,7 @@ export type SendBookOpeningMessageInput = z.infer<typeof sendBookOpeningMessageS
 export const launchBookOpeningSchema = z.object({
   workingTitle: z.string().trim().min(1).max(120).optional(),
   estimatedChapterCount: z.number().int().min(DIRECTOR_MIN_TARGET_CHAPTER_COUNT).max(DIRECTOR_MAX_TARGET_CHAPTER_COUNT).optional(),
+  defaultChapterLength: z.number().int().min(MIN_BOOK_DEFAULT_CHAPTER_LENGTH).max(MAX_BOOK_DEFAULT_CHAPTER_LENGTH).optional(),
   writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   worldSetupMode: z.enum(BOOK_OPENING_WORLD_MODES).optional(),
   runMode: z.enum(BOOK_OPENING_RUN_MODES).optional(),
