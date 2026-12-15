@@ -10,6 +10,8 @@ export function InlineChapterBodyEditor({
   saving,
   confirmCancel,
   error,
+  initialSelection = null,
+  onSelectionChange,
   onTitleChange,
   onContentChange,
   onSave,
@@ -24,6 +26,8 @@ export function InlineChapterBodyEditor({
   saving: boolean;
   confirmCancel: boolean;
   error: string | null;
+  initialSelection?: { start: number; end: number } | null;
+  onSelectionChange?: (start: number | null, end: number | null) => void;
   onTitleChange: (next: string) => void;
   onContentChange: (next: string) => void;
   onSave: () => void;
@@ -42,7 +46,19 @@ export function InlineChapterBodyEditor({
   }, [content]);
 
   useEffect(() => {
-    textareaRef.current?.focus();
+    const element = textareaRef.current;
+    if (!element) return;
+    element.focus();
+    if (initialSelection) {
+      const max = element.value.length;
+      const start = Math.max(0, Math.min(max, initialSelection.start));
+      const end = Math.max(start, Math.min(max, initialSelection.end));
+      try {
+        element.setSelectionRange(start, end);
+      } catch {
+        // Ignore selection errors in non-DOM environments.
+      }
+    }
   }, []);
 
   return (
@@ -94,7 +110,18 @@ export function InlineChapterBodyEditor({
           id="inline-chapter-body"
           value={content}
           disabled={saving}
-          onChange={(event) => onContentChange(event.target.value)}
+          onChange={(event) => {
+            onContentChange(event.target.value);
+            onSelectionChange?.(event.target.selectionStart ?? null, event.target.selectionEnd ?? null);
+          }}
+          onSelect={(event) => {
+            const target = event.currentTarget;
+            onSelectionChange?.(target.selectionStart ?? null, target.selectionEnd ?? null);
+          }}
+          onKeyUp={(event) => {
+            const target = event.currentTarget;
+            onSelectionChange?.(target.selectionStart ?? null, target.selectionEnd ?? null);
+          }}
           placeholder={uiI18n.t("proseWriteOrEditThisChapterHere", {ns: "directorNext"})}
           style={readingStyle}
           className="min-h-[420px] w-full resize-y rounded-md border border-border/60 bg-background/60 px-4 py-3 leading-[2.15] tracking-wide text-foreground/95 focus:border-primary/70 focus:outline-none"

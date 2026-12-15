@@ -1,8 +1,9 @@
 import { i18n, useTranslation } from "@/i18n";
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { getNovelList } from "@/api/novel";
+import type { ApiResponse } from "@ai-novel/shared/types/api";
+import { getNovelHomeOverview, type NovelListResponse } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
 import { getTaskOverview } from "@/api/tasks";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ import FirstNovelJourneyStrip from "@/components/onboarding/FirstNovelJourneyStr
 
 export default function Home() {
   useTranslation("home");
+  const queryClient = useQueryClient();
   const taskQuery = useQuery({
     queryKey: queryKeys.tasks.overview,
     queryFn: getTaskOverview,
@@ -36,29 +38,52 @@ export default function Home() {
     },
   });
 
-  const novelQuery = useQuery({
-    queryKey: queryKeys.novels.list(1, HOME_NOVEL_FETCH_LIMIT),
-    queryFn: () => getNovelList({ page: 1, limit: HOME_NOVEL_FETCH_LIMIT }),
+  const homeOverviewQuery = useQuery({
+    queryKey: queryKeys.novels.homeOverview,
+    queryFn: getNovelHomeOverview,
     staleTime: 30_000,
-    refetchInterval: (query) => query.state.data?.data?.items.some(novel =>
-      ["queued", "running"].includes(novel.bookProgress?.director?.status ?? "")) ? 4000 : false,
+    refetchInterval: (query) => (query.state.data?.data?.hasRunningWorkflow ? 4000 : false),
   });
 
-  const allNovels = novelQuery.data?.data?.items ?? [];
-  const hasNovels = allNovels.length > 0;
+  const overview = homeOverviewQuery.data?.data ?? null;
+  const cachedListItems = !overview
+    ? queryClient.getQueryData<ApiResponse<NovelListResponse>>(
+      queryKeys.novels.list(1, HOME_NOVEL_FETCH_LIMIT),
+    )?.data?.items
+    : undefined;
+  const fallbackNovels: HomeNovelItem[] = cachedListItems ?? [];
+  const hasFallbackCache = cachedListItems !== undefined;
+
+  const summary = overview?.summary ?? null;
+  const primaryNovel = useMemo(
+    () => (overview ? overview.primaryNovel : selectPrimaryNovel(fallbackNovels)),
+    [overview, fallbackNovels],
+  );
+  const attentionNovels = overview ? overview.attentionNovels : fallbackNovels;
+  const hasNovels = overview ? (summary?.totalNovels ?? 0) > 0 : fallbackNovels.length > 0;
+  const isOverviewLoading = homeOverviewQuery.isPending && !hasFallbackCache;
   const taskOverview = taskQuery.data?.data ?? null;
-  const primaryNovel = useMemo(() => selectPrimaryNovel(allNovels), [allNovels]);
+
   const nextAction = useMemo(() => buildHomeNextAction(primaryNovel), [primaryNovel, i18n.resolvedLanguage]);
   const metrics = useMemo(
-    () => buildHomeMetrics({ novels: allNovels, taskOverview }),
-    [allNovels, taskOverview, i18n.resolvedLanguage],
+    () => buildHomeMetrics({
+      novels: overview ? (primaryNovel ? [primaryNovel, ...attentionNovels] : attentionNovels) : fallbackNovels,
+      summary,
+      taskOverview,
+    }),
+    [overview, primaryNovel, attentionNovels, fallbackNovels, summary, taskOverview, i18n.resolvedLanguage],
   );
   const assetHealthItems = useMemo(
-    () => buildHomeAssetHealthItems(allNovels),
-    [allNovels, i18n.resolvedLanguage],
+    () => buildHomeAssetHealthItems(
+      overview ? (primaryNovel ? [primaryNovel, ...attentionNovels] : attentionNovels) : fallbackNovels,
+      summary,
+    ),
+    [overview, primaryNovel, attentionNovels, fallbackNovels, summary, i18n.resolvedLanguage],
   );
-
-  const attentionItems = buildHomeAttentionItems(allNovels, primaryNovel?.id);
+  const attentionItems = useMemo(
+    () => buildHomeAttentionItems(attentionNovels, primaryNovel?.id),
+    [attentionNovels, primaryNovel?.id, i18n.resolvedLanguage],
+  );
 
   const renderNovelPrimaryAction = (
     novel: HomeNovelItem,
@@ -67,11 +92,15 @@ export default function Home() {
     const href = getHomeNovelActionHref(novel);
     const size = options?.size ?? "sm";
     if (!href) {
-      return <Button size={size} onClick={() => void novelQuery.refetch()}>{i18n.t("reloadEntry", {ns: "home"})}</Button>;
+      return <Button size={size} onClick={() => void homeOverviewQuery.refetch()}>{i18n.t("reloadEntry", {ns: "home"})}</Button>;
     }
     return (
       <Button asChild size={size}>
-        <Link to={href} onClick={options?.stopPropagation ? (event) => event.stopPropagation() : undefined}>
+        <Link
+          to={href}
+          state={{ from: "home" }}
+          onClick={options?.stopPropagation ? (event) => event.stopPropagation() : undefined}
+        >
           {isHomeV2Novel(novel) ? i18n.t("openDirector", {ns: "home"}) : i18n.t("openWork", {ns: "home"})}
         </Link>
       </Button>
@@ -85,19 +114,19 @@ export default function Home() {
       <HomeNextActionPanel
         action={nextAction}
         primaryNovel={primaryNovel}
-        loading={novelQuery.isPending}
-        error={novelQuery.isError}
-        onRetry={() => void novelQuery.refetch()}
+        loading={isOverviewLoading}
+        error={homeOverviewQuery.isError && !hasFallbackCache}
+        onRetry={() => void homeOverviewQuery.refetch()}
         renderNovelPrimaryAction={renderNovelPrimaryAction}
       />
 
       {attentionItems.length > 0 ? (
-        <HomeAttentionQueue items={attentionItems} onReload={() => void novelQuery.refetch()} />
+        <HomeAttentionQueue items={attentionItems} onReload={() => void homeOverviewQuery.refetch()} />
       ) : null}
 
       <HomeStatusStrip
         metrics={metrics}
-        pending={novelQuery.isPending || taskQuery.isPending}
+        pending={isOverviewLoading || taskQuery.isPending}
       />
 
       <HomeAssetHealth items={assetHealthItems} showStarterActions={hasNovels} />

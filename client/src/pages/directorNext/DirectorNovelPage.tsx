@@ -1,6 +1,6 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
@@ -30,6 +30,7 @@ import type { CharacterProfileImpactSuggestion } from "@ai-novel/shared/types/di
 import type { BookEditProseReviewItem, BookEditSuggestedAction } from "@ai-novel/shared/types/director/bookEditAgent";
 import type { WorkspaceFocusContext } from "./workspace/workspaceFocus";
 import { describeWorkspaceFocus } from "./workspace/workspaceFocus";
+import { loadBookSessionFromStorage, type EditorReturnOrigin } from "./workspace/session";
 import { nextUnwrittenChapter } from "@/pages/outlines/openBook/model";
 
 type ProseImpactReview = {
@@ -67,6 +68,17 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const [bookEditPrefill, setBookEditPrefill] = useState<{ text: string; nonce: number } | null>(null);
   const [bookHistoryOpen, setBookHistoryOpen] = useState(false);
   const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocusContext | null>(null);
+  const returnOrigin = useMemo<EditorReturnOrigin | null>(() => {
+    if (preview || !novelId) return null;
+    const navState = location.state as { from?: string } | null;
+    if (navState?.from === "home") {
+      return { path: "/", label: uiI18n.t("editorSession.originHome", { ns: "directorNext" }), savedAt: new Date().toISOString() };
+    }
+    if (navState?.from === "tasks") {
+      return { path: "/tasks", label: uiI18n.t("editorSession.originTasks", { ns: "directorNext" }), savedAt: new Date().toISOString() };
+    }
+    return loadBookSessionFromStorage(novelId)?.returnOrigin ?? null;
+  }, [location.state, novelId, preview, uiI18n.resolvedLanguage]);
   const poll = (query: {state: {error: unknown; errorUpdateCount: number}}) => directorPollInterval(query.state.error, query.state.errorUpdateCount);
   const summaryQuery = useQuery({ queryKey: queryKeys.directorNext.summary(novelId), queryFn: () => getDirectorSummary(novelId), enabled: !preview && !!novelId, retry: false, refetchInterval: poll });
   const runId = summaryQuery.data?.data?.runId;
@@ -246,6 +258,16 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             {uiI18n.t("followGeneration", {ns: "directorNext"})}</label>
         </div>
         <div className="flex shrink-0 flex-wrap gap-1 [&_button]:h-8 [&_a]:h-8">
+          {!previewOnly && returnOrigin && returnOrigin.path !== "/novels" ? (
+            <Button asChild variant="ghost">
+              <Link to={returnOrigin.path}>
+                {uiI18n.t("editorSession.returnToOrigin", {
+                  ns: "directorNext",
+                  label: returnOrigin.label || uiI18n.t("editorSession.originHome", { ns: "directorNext" }),
+                })}
+              </Link>
+            </Button>
+          ) : null}
           {!previewOnly ? <Button asChild variant="ghost"><Link to="/novels">{uiI18n.t("backToBookshelf", {ns: "directorNext"})}</Link></Button> : null}
           {!preview ? <Button variant="ghost" onClick={() => setBookEditOpen(true)}><Sparkles className="mr-1.5 size-3.5 text-primary" aria-hidden="true"/>{uiI18n.t("bookEditAgentButton", {ns: "directorNext"})}</Button> : null}
           {!preview ? <Button variant="ghost" onClick={() => setBookHistoryOpen(true)}><History className="mr-1.5 size-3.5" aria-hidden="true"/>{uiI18n.t("historyAndCurve.bookHistoryButton", {ns: "directorNext"})}</Button> : null}
@@ -285,7 +307,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       {preview ? <details className="rounded-md bg-muted/30 px-4 py-3"><summary className="cursor-pointer text-xs text-muted-foreground">{uiI18n.t("samplePreviewToggleDirectorState", {ns: "directorNext"})}</summary><p className="mt-3 text-xs text-muted-foreground">{uiI18n.t("sampleContentCommandsDisabled", {ns: "directorNext"})}</p><div className="mt-3 flex flex-wrap gap-2">{previewStates.map((state) => <Button key={state.id} size="sm" variant={(params.get("state") ?? "running") === state.id ? "default" : "ghost"} onClick={() => setParams({ state: state.id })}>{state.label}</Button>)}</div></details> : null}
       <ResizableWorkspace id="director-novel-layout" className="min-h-0 flex-1" label={uiI18n.t("resizeManuscriptDirectorWidth", {ns: "directorNext"})} defaultLeft={78} minLeft={580} minRight={280} breakpoint={920} left={<div className="flex h-full min-h-0 min-w-0 flex-col">
           {!preview && bookQuery.isError ? <div role="alert" className="mb-4 space-y-2 rounded-md bg-destructive/5 p-4"><p className="text-sm text-destructive"><UiText namespace="directorNext" messageKey="bookLoadFailureWithCache" values={{value1: (book ? uiI18n.t("canStillViewLastContent", {ns: "directorNext"}) : "")}} /></p><Button variant="outline" size="sm" onClick={() => void bookQuery.refetch()}>{uiI18n.t("reloadThisBook", {ns: "directorNext"})}</Button></div> : null}
-          {book ? <NovelWorkspace key={novelId} book={book} preview={preview} review={params} onLeaveReview={()=>setParams({})} onOpenChapterReview={preview ? undefined : ()=>setParams({review:"chapter_task_sheet"})} replanTarget={replanTarget} followGeneration={follow.enabled && !replanTarget && !editingChapterId && !inlineEditingChapter} generation={follow.snapshot} activity={view?.workspaceActivity} onEditChapter={preview ? undefined : openChapterEditor} onInlineChapterSaved={preview ? undefined : async () => { await queryClient.invalidateQueries({queryKey:["directorBookWorkspace",novelId]}); }} onInlineEditingChange={setInlineEditingChapter} onOpenProseReview={preview ? undefined : openProseImpactReview} editedChapter={editedChapter} onAdjustingCharacter={setAdjustingCharacter} openCharacterRequest={openCharacterRequest} onFocusContextChange={setWorkspaceFocus} onHandoffToBookEdit={preview ? undefined : (prompt) => { setBookEditPrefill({ text: prompt, nonce: Date.now() }); setBookEditOpen(true); }} /> : <p className="py-12 text-sm text-muted-foreground">{bookQuery.isLoading ? uiI18n.t("loadingBookContent", {ns: "directorNext"}) : uiI18n.t("noContentToDisplay", {ns: "directorNext"})}</p>}
+          {book ? <NovelWorkspace key={novelId} book={book} preview={preview} review={params} initialChapterId={params.get("chapterId")} returnOrigin={returnOrigin} onLeaveReview={()=>setParams({})} onOpenChapterReview={preview ? undefined : ()=>setParams({review:"chapter_task_sheet"})} replanTarget={replanTarget} followGeneration={follow.enabled && !replanTarget && !editingChapterId && !inlineEditingChapter} generation={follow.snapshot} activity={view?.workspaceActivity} onEditChapter={preview ? undefined : openChapterEditor} onInlineChapterSaved={preview ? undefined : async () => { await queryClient.invalidateQueries({queryKey:["directorBookWorkspace",novelId]}); }} onInlineEditingChange={setInlineEditingChapter} onOpenProseReview={preview ? undefined : openProseImpactReview} editedChapter={editedChapter} onAdjustingCharacter={setAdjustingCharacter} openCharacterRequest={openCharacterRequest} onFocusContextChange={setWorkspaceFocus} onHandoffToBookEdit={preview ? undefined : (prompt) => { setBookEditPrefill({ text: prompt, nonce: Date.now() }); setBookEditOpen(true); }} /> : <p className="py-12 text-sm text-muted-foreground">{bookQuery.isLoading ? uiI18n.t("loadingBookContent", {ns: "directorNext"}) : uiI18n.t("noContentToDisplay", {ns: "directorNext"})}</p>}
         </div>} right={directorOpen ? <aside aria-label={uiI18n.t("directorWorkspaceLabel", {ns: "directorNext"})} className="h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain px-3 py-1">
           {!preview && error ? <div role="alert" className="space-y-3 py-4"><p className="text-sm text-destructive">{error instanceof Error ? error.message : uiI18n.t("directorInfoLoadFailed", {ns: "directorNext"})}</p>
             {diagnostic ? <div className="space-y-2 text-sm"><p><UiText namespace="directorNext" messageKey="savedRunStateVersion" values={{status: (diagnostic.status), controlVersion: (diagnostic.controlVersion)}} /></p>{diagnostic.lastFailure ? <p><UiText namespace="directorNext" messageKey="lastInterruptionReason" values={{message: (diagnostic.lastFailure.message)}} /></p> : null}<p className="text-muted-foreground">{uiI18n.t("manuscriptProgressUnavailable", {ns: "directorNext"})}</p></div> : diagnosticQuery.isError ? <p className="text-sm">{uiI18n.t("runDiagnosticsUnavailable", {ns: "directorNext"})}</p> : null}

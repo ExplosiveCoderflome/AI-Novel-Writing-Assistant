@@ -1,0 +1,413 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+let mod;
+let bundlePath;
+
+test.before(async () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  bundlePath = path.join(root, "tests", `.v2-stage1-t04-t05-${process.pid}-${Date.now()}.mjs`);
+  const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
+  await build({
+    stdin: {
+      resolveDir: root,
+      loader: "ts",
+      contents: `
+export { setLocale } from './src/i18n';
+export {
+  buildHomeAssetHealthItems,
+  buildHomeAttentionItems,
+  buildHomeMetrics,
+  buildHomeNextAction,
+  getHomeNovelActionHref,
+} from './src/pages/home/homeViewModel';
+export { findLatestReadableChapter } from './src/pages/directorNext/workspace/model';
+export {
+  buildChapterDraftConflictStorageKey,
+  clearChapterDraftFromStorage,
+  hashChapterProse,
+  loadBookSessionFromStorage,
+  loadChapterDraftFromStorage,
+  reconcileChapterDraft,
+  resolveInitialWorkspaceSelection,
+  saveBookSessionToStorage,
+  saveChapterDraftToStorage,
+} from './src/pages/directorNext/workspace/session/editorSessionStorage';
+`,
+    },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    packages: "external",
+    outfile: bundlePath,
+    alias: { "@": path.join(root, "src") },
+    define: { "import.meta.env": "{}" },
+    logLevel: "silent",
+  });
+  mod = await import(pathToFileURL(bundlePath).href);
+});
+
+test.after(() => {
+  if (bundlePath && fs.existsSync(bundlePath)) {
+    fs.unlinkSync(bundlePath);
+  }
+});
+
+function createMemoryStorage(options = {}) {
+  const map = new Map();
+  return {
+    map,
+    getItem(key) {
+      return map.has(key) ? map.get(key) : null;
+    },
+    setItem(key, value) {
+      if (options.failWrite) {
+        throw new Error("QuotaExceededError: localStorage full");
+      }
+      map.set(key, String(value));
+    },
+    removeItem(key) {
+      map.delete(key);
+    },
+  };
+}
+
+test("T04 client view model uses full-shelf summary and distinguishes all 4 attention states", async () => {
+  const {
+    setLocale,
+    buildHomeAssetHealthItems,
+    buildHomeAttentionItems,
+    buildHomeMetrics,
+    buildHomeNextAction,
+    getHomeNovelActionHref,
+  } = mod;
+
+  await setLocale("zh-CN");
+  const recoveryBook = {
+    id: "book-13",
+    title: "第十三本",
+    status: "draft",
+    narrativeForm: "long_novel",
+    directorVersion: "v2",
+    workspaceSourceRoute: "/lab/director/book-13",
+    attentionCategory: "waiting_recovery",
+    bookProgress: {
+      writtenChapters: 12,
+      targetChapters: 100,
+      latestWrittenChapterId: "ch-12",
+      latestWrittenChapterOrder: 12,
+      director: { runId: "r-13", status: "paused", pauseKind: "manual_recovery", pauseReason: "execution_retry_budget_exhausted" },
+    },
+    _count: { chapters: 12, characters: 4 },
+    createdAt: "2026-12-15T00:00:00Z",
+    updatedAt: "2026-12-15T00:00:00Z",
+  };
+  const manualPausedBook = {
+    ...recoveryBook,
+    id: "book-14",
+    title: "第十四本",
+    workspaceSourceRoute: "/lab/director/book-14",
+    attentionCategory: "manual_paused",
+    bookProgress: {
+      ...recoveryBook.bookProgress,
+      director: { runId: "r-14", status: "paused", pauseKind: "manual_recovery", pauseReason: "user_requested_pause" },
+    },
+  };
+  const confirmBook = {
+    ...recoveryBook,
+    id: "book-15",
+    title: "第十五本",
+    workspaceSourceRoute: "/lab/director/book-15",
+    attentionCategory: "waiting_confirmation",
+    bookProgress: {
+      ...recoveryBook.bookProgress,
+      director: { runId: "r-15", status: "waiting_gate" },
+    },
+  };
+  const failedBook = {
+    ...recoveryBook,
+    id: "book-16",
+    title: "第十六本",
+    workspaceSourceRoute: "/lab/director/book-16",
+    attentionCategory: "failed",
+    bookProgress: {
+      ...recoveryBook.bookProgress,
+      director: { runId: "r-16", status: "failed" },
+    },
+  };
+
+  const summary = {
+    totalNovels: 16,
+    runningCount: 1,
+    attentionCount: 4,
+    waitingConfirmationCount: 1,
+    manualPausedCount: 1,
+    waitingRecoveryCount: 1,
+    failedCount: 1,
+    readyToWriteCount: 2,
+    totalWrittenChapters: 240,
+    worldBoundCount: 10,
+    totalCharacters: 64,
+    averageResourceReadyScore: 82,
+  };
+
+  const metrics = buildHomeMetrics({ novels: [recoveryBook], summary });
+  assert.equal(metrics.find((m) => m.id === "attention")?.value, 4);
+  assert.match(metrics.find((m) => m.id === "attention")?.hint ?? "", /待确认 1.*主动暂停 1.*待恢复 1.*失败 1/);
+  assert.equal(metrics.find((m) => m.id === "chapters")?.value, 240);
+
+  const health = buildHomeAssetHealthItems([recoveryBook], summary);
+  assert.equal(health.find((h) => h.id === "world")?.value, "10/16");
+  assert.equal(health.find((h) => h.id === "characters")?.value, "64");
+
+  const nextRecovery = buildHomeNextAction(recoveryBook);
+  assert.equal(nextRecovery.eyebrow, "待恢复");
+  assert.equal(nextRecovery.tone, "danger");
+
+  const nextManualPaused = buildHomeNextAction(manualPausedBook);
+  assert.equal(nextManualPaused.eyebrow, "主动暂停");
+  assert.match(nextManualPaused.reason, /不会自动恢复/);
+
+  const queue = buildHomeAttentionItems([manualPausedBook, confirmBook, failedBook], recoveryBook.id);
+  assert.deepEqual(
+    queue.map((item) => [item.id, item.category, item.categoryLabel]),
+    [
+      ["book-14", "manual_paused", "主动暂停"],
+      ["book-15", "waiting_confirmation", "待确认"],
+      ["book-16", "failed", "失败"],
+    ],
+  );
+
+  const href = getHomeNovelActionHref(recoveryBook);
+  assert.equal(href, "/lab/director/book-13");
+  assert.ok(!href.includes("directorTaskId"));
+});
+
+test("T04 fallback opens latest written chapter when no review or saved session exists (while preview stays on ch 1)", () => {
+  const { findLatestReadableChapter, resolveInitialWorkspaceSelection } = mod;
+  const book = {
+    novel: { id: "book-latest" },
+    chapters: [
+      { id: "ch-1", order: 1, content: "第一章" },
+      { id: "ch-2", order: 2, content: "第二章" },
+      { id: "ch-3", order: 3, content: "第三章最新" },
+      { id: "ch-4", order: 4, content: "   \n " },
+    ],
+    materials: { characters: [], volumes: [] },
+  };
+  assert.equal(findLatestReadableChapter(book.chapters)?.id, "ch-3");
+  assert.deepEqual(resolveInitialWorkspaceSelection({ book, preview: false }), { kind: "chapter", id: "ch-3" });
+  assert.deepEqual(resolveInitialWorkspaceSelection({ book, preview: true }), { kind: "chapter", id: "ch-1" });
+});
+
+test("T05: editing chapter 800, switching to 801, and returning to 800 restores unsaved text, cursor, scroll, and return origin", () => {
+  const {
+    clearChapterDraftFromStorage,
+    hashChapterProse,
+    loadBookSessionFromStorage,
+    loadChapterDraftFromStorage,
+    reconcileChapterDraft,
+    resolveInitialWorkspaceSelection,
+    saveBookSessionToStorage,
+    saveChapterDraftToStorage,
+  } = mod;
+  const storage = createMemoryStorage();
+  const chapter800 = {
+    id: "ch-800",
+    order: 800,
+    title: "第八百章 决战前夜",
+    content: "夜色沉沉，城墙上的火把摇曳不定。",
+    updatedAt: "2026-12-15T10:00:00.000Z",
+    contentVersion: "ver-800-a",
+  };
+
+  const sessionSave = saveBookSessionToStorage({
+    schemaVersion: 1,
+    novelId: "novel-long",
+    activeManuscriptId: null,
+    selection: { kind: "chapter", id: "ch-800" },
+    chapterId: "ch-800",
+    chapterOrder: 800,
+    scrollTopByChapter: { "ch-800": 640 },
+    selectionRangeByChapter: {
+      "ch-800": { from: 0, to: 10, text: "夜色沉沉", paragraphIndex: 0, savedAt: "2026-12-15T10:01:00.000Z" },
+    },
+    returnOrigin: { path: "/", label: "首页", savedAt: "2026-12-15T10:00:00.000Z" },
+    deviceId: "dev-1",
+    deviceLabel: "桌面端",
+    tabId: "tab-a",
+    savedAt: "2026-12-15T10:01:00.000Z",
+  }, storage);
+  assert.equal(sessionSave.ok, true);
+
+  const draftSave = saveChapterDraftToStorage({
+    schemaVersion: 1,
+    novelId: "novel-long",
+    chapterId: "ch-800",
+    chapterOrder: 800,
+    activeManuscriptId: null,
+    title: chapter800.title,
+    content: "夜色沉沉，城墙上的火把摇曳不定。林晚握紧了手中的铜钥。",
+    cursorStart: 27,
+    cursorEnd: 27,
+    scrollTop: 640,
+    baseUpdatedAt: chapter800.updatedAt,
+    baseContentVersion: chapter800.contentVersion,
+    baseContentHash: hashChapterProse(chapter800.content),
+    deviceId: "dev-1",
+    deviceLabel: "桌面端",
+    tabId: "tab-a",
+    savedAt: "2026-12-15T10:02:00.000Z",
+  }, { storage });
+  assert.equal(draftSave.ok, true);
+
+  saveBookSessionToStorage({
+    ...loadBookSessionFromStorage("novel-long", storage),
+    selection: { kind: "chapter", id: "ch-801" },
+    chapterId: "ch-801",
+    chapterOrder: 801,
+    scrollTopByChapter: { "ch-800": 640, "ch-801": 120 },
+    savedAt: "2026-12-15T10:03:00.000Z",
+  }, storage);
+
+  const loadedDraft = loadChapterDraftFromStorage("novel-long", "ch-800", null, storage);
+  const reconciled = reconcileChapterDraft(loadedDraft, chapter800, null);
+  assert.equal(reconciled.status, "restorable");
+  assert.equal(reconciled.draft.content, "夜色沉沉，城墙上的火把摇曳不定。林晚握紧了手中的铜钥。");
+  assert.equal(reconciled.draft.cursorStart, 27);
+  assert.equal(reconciled.draft.deviceLabel, "桌面端");
+  assert.equal(reconciled.draft.savedAt, "2026-12-15T10:02:00.000Z");
+
+  const loadedSession = loadBookSessionFromStorage("novel-long", storage);
+  assert.equal(loadedSession?.scrollTopByChapter["ch-800"], 640);
+  assert.equal(loadedSession?.returnOrigin?.path, "/");
+
+  const book = {
+    novel: { id: "novel-long" },
+    revision: { activeManuscriptProjectId: null },
+    chapters: [
+      chapter800,
+      { id: "ch-801", order: 801, title: "第八百零一章", content: "黎明将至。" },
+    ],
+    materials: { characters: [], volumes: [] },
+  };
+  assert.deepEqual(
+    resolveInitialWorkspaceSelection({ book, savedSession: loadedSession }),
+    { kind: "chapter", id: "ch-801" },
+  );
+
+  clearChapterDraftFromStorage("novel-long", "ch-800", null, storage);
+  assert.equal(loadChapterDraftFromStorage("novel-long", "ch-800", null, storage), null);
+});
+
+test("T05: preserves separate versions on book switch, manuscript switch, baseline change, dual-tab conflict, and provides copy export on storage failure", () => {
+  const {
+    buildChapterDraftConflictStorageKey,
+    hashChapterProse,
+    loadChapterDraftFromStorage,
+    reconcileChapterDraft,
+    saveChapterDraftToStorage,
+  } = mod;
+  const storage = createMemoryStorage();
+  const baseChapter = {
+    id: "ch-10",
+    order: 10,
+    title: "第十章",
+    content: "原文第一段。",
+    updatedAt: "2026-12-15T10:00:00.000Z",
+    contentVersion: "ver-10-a",
+  };
+
+  saveChapterDraftToStorage({
+    schemaVersion: 1,
+    novelId: "book-a",
+    chapterId: "ch-10",
+    chapterOrder: 10,
+    activeManuscriptId: null,
+    title: "第十章",
+    content: "原文第一段。窗口A的改动。",
+    cursorStart: 12,
+    cursorEnd: 12,
+    scrollTop: 0,
+    baseUpdatedAt: baseChapter.updatedAt,
+    baseContentVersion: baseChapter.contentVersion,
+    baseContentHash: hashChapterProse(baseChapter.content),
+    deviceId: "dev-1",
+    deviceLabel: "Chrome 浏览器",
+    tabId: "tab-a",
+    savedAt: "2026-12-15T10:01:00.000Z",
+  }, { storage });
+
+  assert.equal(loadChapterDraftFromStorage("book-b", "ch-10", null, storage), null);
+
+  const manuscriptReconciled = reconcileChapterDraft(
+    loadChapterDraftFromStorage("book-a", "ch-10", "ms-2", storage),
+    baseChapter,
+    "ms-2",
+  );
+  assert.equal(manuscriptReconciled.status, "conflict");
+  assert.equal(manuscriptReconciled.kind, "manuscript_changed");
+
+  const baselineReconciled = reconcileChapterDraft(
+    loadChapterDraftFromStorage("book-a", "ch-10", null, storage),
+    { ...baseChapter, content: "服务器最新正文。", updatedAt: "2026-12-15T10:05:00.000Z", contentVersion: "ver-10-b" },
+    null,
+  );
+  assert.equal(baselineReconciled.status, "conflict");
+  assert.equal(baselineReconciled.kind, "baseline_changed");
+  assert.equal(baselineReconciled.draft.content, "原文第一段。窗口A的改动。");
+
+  const tabBSave = saveChapterDraftToStorage({
+    schemaVersion: 1,
+    novelId: "book-a",
+    chapterId: "ch-10",
+    chapterOrder: 10,
+    activeManuscriptId: null,
+    title: "第十章",
+    content: "原文第一段。窗口B的新改动。",
+    cursorStart: 13,
+    cursorEnd: 13,
+    scrollTop: 0,
+    baseUpdatedAt: baseChapter.updatedAt,
+    baseContentVersion: baseChapter.contentVersion,
+    baseContentHash: hashChapterProse(baseChapter.content),
+    deviceId: "dev-1",
+    deviceLabel: "Chrome 浏览器",
+    tabId: "tab-b",
+    savedAt: "2026-12-15T10:02:00.000Z",
+  }, { lastKnownStoredSavedAt: "2026-12-15T10:00:00.000Z", storage });
+  assert.equal(tabBSave.ok, true);
+  assert.equal(tabBSave.conflictFromOtherTab?.tabId, "tab-a");
+  assert.equal(tabBSave.conflictFromOtherTab?.content, "原文第一段。窗口A的改动。");
+  const conflictSlotRaw = storage.getItem(buildChapterDraftConflictStorageKey("book-a", "ch-10", "tab-a", null));
+  assert.ok(conflictSlotRaw && conflictSlotRaw.includes("窗口A的改动"));
+
+  const failingStorage = createMemoryStorage({ failWrite: true });
+  const failedSave = saveChapterDraftToStorage({
+    schemaVersion: 1,
+    novelId: "book-a",
+    chapterId: "ch-10",
+    chapterOrder: 10,
+    activeManuscriptId: null,
+    title: "第十章",
+    content: "配额满了也绝不丢的文字。",
+    cursorStart: 0,
+    cursorEnd: 0,
+    scrollTop: 0,
+    baseUpdatedAt: baseChapter.updatedAt,
+    baseContentVersion: baseChapter.contentVersion,
+    baseContentHash: hashChapterProse(baseChapter.content),
+    deviceId: "dev-1",
+    deviceLabel: "Chrome 浏览器",
+    tabId: "tab-a",
+    savedAt: "2026-12-15T10:03:00.000Z",
+  }, { storage: failingStorage });
+  assert.equal(failedSave.ok, false);
+  assert.match(failedSave.error, /QuotaExceededError/);
+  assert.match(failedSave.copyableText, /第 10 章/);
+  assert.match(failedSave.copyableText, /配额满了也绝不丢的文字/);
+});

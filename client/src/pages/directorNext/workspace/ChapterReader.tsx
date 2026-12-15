@@ -1,7 +1,7 @@
 import {provenanceLabel, provenanceHint} from "@/lib/prosePresentation";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber, createUiMessageError, createUiFeedback, presentUiFeedback, type UiFeedback } from "@/i18n";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, BookMarked, BookOpenCheck, CircleHelp, History, Lock, LockOpen, Pencil, Sparkles, Users } from "lucide-react";
 import type { ChapterEditorCandidate } from "@ai-novel/shared/types/novel";
@@ -29,6 +29,12 @@ import { resolveWorkspaceChapterProvenance } from "./chapterProvenance";
 import { ChapterChangeReportPanel } from "./changes/ChapterChangeReportPanel";
 import { locateEvidenceParagraph } from "./changes/proseEvidenceLocate";
 import {
+  ChapterDraftSessionBanner,
+  useChapterEditorSession,
+  type SavedChapterDraftRecord,
+  type SavedProseSelectionAnchor,
+} from "./session";
+import {
   buildHumanFeedbackInstruction,
   buildHumanFeedbackRepairBrief,
   buildParagraphWindowFromRange,
@@ -39,6 +45,7 @@ import {
 
 export function ChapterReader({
   novelId,
+  activeManuscriptId = null,
   chapter,
   characters,
   chapterContext = null,
@@ -59,8 +66,11 @@ export function ChapterReader({
   canInlineEdit = false,
   onInlineSaved,
   onInlineEditingChange,
+  initialSelectionAnchor = null,
+  onSelectionAnchorChange,
 }: {
   novelId: string;
+  activeManuscriptId?: string | null;
   chapter: WorkspaceChapter;
   characters: WorkspaceBook["materials"]["characters"];
   chapterContext?: ChapterPlanningContext | null;
@@ -81,6 +91,8 @@ export function ChapterReader({
   canInlineEdit?: boolean;
   onInlineSaved?: (chapterId: string) => Promise<void> | void;
   onInlineEditingChange?: (active: boolean) => void;
+  initialSelectionAnchor?: SavedProseSelectionAnchor | null;
+  onSelectionAnchorChange?: (anchor: SavedProseSelectionAnchor | null) => void;
 }) {
   useUiTranslation("directorNext");
   // Keep the opened edition while polling. Updating prose is an explicit reader action.
@@ -108,6 +120,7 @@ export function ChapterReader({
   const [highlightedParagraphIndex, setHighlightedParagraphIndex] = useState<number | null>(null);
   const [locateNotice, setLocateNotice] = useState<string | null>(null);
   const [showVersionsDialog, setShowVersionsDialog] = useState(false);
+  const [restoredCursor, setRestoredCursor] = useState<{ start: number; end: number } | null>(null);
   const proseContainerRef = useRef<HTMLDivElement>(null);
   const proseRef = useRef<HTMLDivElement>(null);
   const feedbackPanelRef = useRef<HTMLDivElement>(null);
@@ -141,6 +154,48 @@ export function ChapterReader({
   const provenanceText = provenanceLabel(provenance);
   const isLocked = provenance === "human_locked";
   const dirty = isEditing && (draftTitle.trim() !== edition.title.trim() || draftContent !== (edition.content ?? ""));
+
+  const handleRestoreLocalDraft = useCallback((draft: SavedChapterDraftRecord) => {
+    setDraftTitle(draft.title);
+    setDraftContent(draft.content);
+    setRestoredCursor(
+      draft.cursorStart != null
+        ? { start: draft.cursorStart, end: draft.cursorEnd ?? draft.cursorStart }
+        : null,
+    );
+    setSaveError(null);
+    setConfirmCancel(false);
+    setIsEditing(true);
+  }, []);
+
+  const editorSession = useChapterEditorSession({
+    novelId,
+    activeManuscriptId,
+    edition,
+    isPreview,
+    canInlineEdit,
+    isLocked,
+    isWriting,
+    isEditing,
+    dirty,
+    draftTitle,
+    draftContent,
+    onRestoreDraft: handleRestoreLocalDraft,
+  });
+
+  // Highlight last saved reading selection anchor once on chapter open if the paragraph still matches.
+  const appliedInitialAnchorRef = useRef(false);
+  useEffect(() => {
+    if (appliedInitialAnchorRef.current || isEditing || !initialSelectionAnchor || paragraphs.length === 0) return;
+    appliedInitialAnchorRef.current = true;
+    const candidate = paragraphs.find((item) => item.index === initialSelectionAnchor.paragraphIndex);
+    if (candidate && candidate.text.includes(initialSelectionAnchor.text.slice(0, 40))) {
+      setHighlightedParagraphIndex(candidate.index);
+      const timer = window.setTimeout(() => setHighlightedParagraphIndex((prev) => (prev === candidate.index ? null : prev)), 3200);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [initialSelectionAnchor, isEditing, paragraphs]);
 
   function clearSelectionFeedback() {
     setSelectedRange(null);
@@ -192,6 +247,16 @@ export function ChapterReader({
       setSelectedRange(nextRange);
       setSelectionAnchor(computeSelectionAnchor(domSelection.getRangeAt(0)));
       setSelectionError(null);
+      const matchedParagraph = paragraphs.find((item) => nextRange.from >= item.from && nextRange.from <= item.to);
+      if (matchedParagraph) {
+        onSelectionAnchorChange?.({
+          from: nextRange.from,
+          to: nextRange.to,
+          text: nextRange.text.slice(0, 200),
+          paragraphIndex: matchedParagraph.index,
+          savedAt: new Date().toISOString(),
+        });
+      }
       return;
     }
     if (clearWhenEmpty) {
@@ -238,6 +303,8 @@ export function ChapterReader({
           humanEditedAt: saved.humanEditedAt ?? prev.humanEditedAt,
         }));
       }
+      editorSession.clearSavedDraft();
+      setRestoredCursor(null);
       setSaveError(null);
       setConfirmCancel(false);
       setIsEditing(false);
@@ -746,6 +813,29 @@ export function ChapterReader({
         </div>
       ) : null}
     </header>
+    {!isPreview ? (
+      <ChapterDraftSessionBanner
+        savedMeta={editorSession.savedMeta}
+        storageError={editorSession.storageError}
+        conflict={editorSession.conflict}
+        canApplyConflictDraft={canInlineEdit && !isLocked && !isWriting}
+        onApplyConflictDraft={(draft) => {
+          handleRestoreLocalDraft(draft);
+          editorSession.dismissConflictKeepingCurrent();
+        }}
+        onDiscardConflictDraft={() => {
+          editorSession.clearSavedDraft();
+          setRestoredCursor(null);
+          setDraftTitle(edition.title);
+          setDraftContent(edition.content ?? "");
+          setIsEditing(false);
+        }}
+        onKeepCurrentAndDismissOtherTab={() => {
+          editorSession.dismissConflictKeepingCurrent();
+          editorSession.persistDraftNow();
+        }}
+      />
+    ) : null}
     {isEditing ? (
       <InlineChapterBodyEditor
         title={draftTitle}
@@ -755,11 +845,19 @@ export function ChapterReader({
         saving={saveMutation.isPending}
         confirmCancel={confirmCancel}
         error={saveError ? presentUiFeedback(saveError) : null}
+        initialSelection={restoredCursor}
+        onSelectionChange={editorSession.updateCursor}
         onTitleChange={setDraftTitle}
         onContentChange={setDraftContent}
         onSave={handleSaveInline}
         onRequestCancel={handleRequestCancel}
-        onConfirmCancel={() => { setConfirmCancel(false); setSaveError(null); setIsEditing(false); }}
+        onConfirmCancel={() => {
+          editorSession.clearSavedDraft();
+          setRestoredCursor(null);
+          setConfirmCancel(false);
+          setSaveError(null);
+          setIsEditing(false);
+        }}
         onContinueEditing={() => setConfirmCancel(false)}
       />
     ) : content?.trim() ? (

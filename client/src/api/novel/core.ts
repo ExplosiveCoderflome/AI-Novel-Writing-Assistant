@@ -1,4 +1,5 @@
 import type { ApiResponse } from "@ai-novel/shared/types/api";
+import type { HomeOverviewResponse } from "@ai-novel/shared/types/homeOverview";
 import type { BookAnalysisSectionKey } from "@ai-novel/shared/types/bookAnalysis";
 import type { KnowledgeDocumentDetail } from "@ai-novel/shared/types/knowledge";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
@@ -50,6 +51,11 @@ export async function getNovelList(params?: {
       sort: params?.sort ?? "updated",
     },
   });
+  return data;
+}
+
+export async function getNovelHomeOverview() {
+  const { data } = await apiClient.get<ApiResponse<HomeOverviewResponse>>("/novels/home-overview");
   return data;
 }
 
