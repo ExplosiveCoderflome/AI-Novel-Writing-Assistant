@@ -201,7 +201,8 @@ export class BookAnalysisCommandService {
     const content = sourceRange
       ? selectedSource.content.slice(sourceRange.startOffset, sourceRange.endOffset)
       : selectedSource.content;
-    if (buildSourceSegments(content).length === 0) {
+    const sourceSegments = buildSourceSegments(content);
+    if (sourceSegments.length === 0) {
       throw new AppError("所选范围没有可分析的原文。", 400);
     }
     const activeSectionCount = enabledSectionKeySet
@@ -215,6 +216,7 @@ export class BookAnalysisCommandService {
         ?? estimateBookAnalysisUsage({
           sourceCharCount: content.length,
           sectionCount: activeSectionCount,
+          segmentCount: sourceSegments.length,
         }).recommendedBudgetTokens
       );
 

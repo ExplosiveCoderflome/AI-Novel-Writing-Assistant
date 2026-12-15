@@ -541,6 +541,9 @@ export function ChapterReader({
       setConfirmCancel(true);
       return;
     }
+    if (!editorSession.conflict) {
+      editorSession.clearSavedDraft();
+    }
     setConfirmCancel(false);
     setSaveError(null);
     setIsEditing(false);
@@ -828,7 +831,7 @@ export function ChapterReader({
           editorSession.dismissConflictKeepingCurrent(true);
         }}
         onDiscardConflictDraft={() => {
-          editorSession.clearSavedDraft(editorSession.conflict?.draft ?? null);
+          editorSession.clearSavedDraft(editorSession.conflict?.draft ?? null, { clearOtherTabConflicts: true });
           setRestoredCursor(null);
           setDraftTitle(edition.title);
           setDraftContent(edition.content ?? "");
@@ -836,7 +839,7 @@ export function ChapterReader({
         }}
         onKeepCurrentAndDismissOtherTab={() => {
           editorSession.dismissConflictKeepingCurrent();
-          editorSession.persistDraftNow();
+          editorSession.persistDraftNow(undefined, { allowOverwriteOtherTab: true });
         }}
       />
     ) : null}

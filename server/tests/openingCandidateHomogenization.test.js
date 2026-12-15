@@ -337,4 +337,50 @@ test("Registered semantic contrast audit triggers targeted B-only regeneration o
 
   assert.deepEqual(cleanCalls, ["novel.director.direction_pair", "novel.director.direction_contrast_audit"]);
   assert.equal(distinctResult.regenerated, false);
+
+  // Case 3 (#422 / #427 P2 regression): Targeted B-only regen echoes locked A into B (swapped/duplicated on recombination)
+  // -> must keep locked A intact, enforce the 1-regeneration cap (3 total calls, no second "both" rewrite),
+  // and fail explicitly so the author can retry rather than silently returning duplicate directions or overwriting A.
+  const dupCalls = [];
+  await assert.rejects(
+    () => runDirectionPairWithSemanticContrastGuard({
+      promptInput,
+      contextBlocks,
+      baseOptions,
+      temperatures,
+      invokeStructuredPrompt: async (req) => {
+        dupCalls.push({ assetId: req.asset.id, itemKey: req.options?.itemKey, target: req.promptInput?.contrastRegeneration?.regenerateTarget });
+        if (req.asset.id === "novel.director.direction_pair" && !req.promptInput.contrastRegeneration) {
+          return {
+            output: {
+              A: { choice: "救人后结契共享天赋建设领地", engine: "找到需求、签约、获得能力、建设防御" },
+              B: { choice: "救人再签约借用天赋发展团队", engine: "找到伙伴、解决危机、签约、招募下一人" },
+            },
+          };
+        }
+        if (req.asset.id === "novel.director.direction_contrast_audit") {
+          return {
+            output: {
+              distinctEnough: false,
+              mergeableIntoOneBook: true,
+              overlapSummary: "两条方向可合并。",
+              mutualExclusionAxis: "公开建城 vs 暗线追凶",
+              regenerateTarget: "B",
+              rewriteInstruction: "重写 B 为悬疑权谋。",
+            },
+          };
+        }
+        // Model swapped slots: B equals locked initial A!
+        return {
+          output: {
+            A: { choice: "模型擅自改动后的A", engine: "模型新引擎" },
+            B: { choice: "救人后结契共享天赋建设领地", engine: "找到需求、签约、获得能力、建设防御" },
+          },
+        };
+      },
+    }),
+    /定向重做后两条方向仍存在重复/,
+  );
+  assert.equal(dupCalls.length, 3, "Must cap regeneration at 1 call (pair -> audit -> single targeted regen) without a second `both` call");
+  assert.equal(dupCalls[2].target, "B");
 });

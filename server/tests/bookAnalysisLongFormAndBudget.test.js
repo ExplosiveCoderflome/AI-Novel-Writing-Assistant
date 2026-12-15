@@ -9,6 +9,7 @@ const {
   estimateBookAnalysisUsage,
 } = require("@ai-novel/shared/utils/bookAnalysisBudget");
 const { prisma } = require("../dist/db/prisma.js");
+const { markFailed } = require("../dist/services/bookAnalysis/generation/lifecycle.js");
 const { BookAnalysisSourceCacheService } = require("../dist/services/bookAnalysis/caching/bookAnalysis.cache.js");
 const { BookAnalysisCommandService } = require("../dist/services/bookAnalysis/application/BookAnalysisCommandService.js");
 const { BookAnalysisTaskQueue } = require("../dist/services/bookAnalysis/infrastructure/bookAnalysis.queue.js");
@@ -253,6 +254,72 @@ test("dynamic usage estimator and resume budget calculation scale realistically 
     progress: 0.22,
   });
   assert.ok(resumeMidNotes >= 750_000, `expected mid-notes resume budget >= 750k, got ${resumeMidNotes}`);
+
+  // Resume bug fix 3 (#424 P1): 500k book failing at 10% progress during preparing_notes recommends >= 1.1M tokens
+  const resumeEarly10Pct = estimateBookAnalysisResumeBudget({
+    usedTokens: 120_000,
+    remainingSectionCount: 8,
+    completedSectionCount: 0,
+    sourceCharCount: 500_000,
+    currentStage: "preparing_notes",
+    progress: 0.1,
+  });
+  assert.ok(resumeEarly10Pct >= 1_100_000, `expected 500k book at 10% progress resume budget >= 1.1M, got ${resumeEarly10Pct}`);
+
+  // Legacy cleared DB rows (progress=1, currentStage=null, 0 completed sections) also recover realistic notes budget
+  const resumeLegacyCleared = estimateBookAnalysisResumeBudget({
+    usedTokens: 120_000,
+    remainingSectionCount: 8,
+    completedSectionCount: 0,
+    sourceCharCount: 500_000,
+    currentStage: null,
+    progress: 1,
+  });
+  assert.ok(resumeLegacyCleared >= 900_000, `expected legacy cleared 500k resume budget >= 900k, got ${resumeLegacyCleared}`);
+});
+
+test("regression (#424): markFailed preserves progress & currentStage and 96 short chapters (~192k chars) pack cleanly", async () => {
+  // 1. markFailed must NOT overwrite progress to 1 or clear currentStage
+  const originalUpdate = prisma.bookAnalysis.update;
+  let capturedUpdateData = null;
+  prisma.bookAnalysis.update = async (args) => {
+    capturedUpdateData = args.data;
+    return { id: args.where.id, ...args.data };
+  };
+  try {
+    await markFailed("analysis-budget-10pct", "Token budget exceeded");
+    assert.equal(capturedUpdateData.status, "failed");
+    assert.equal(capturedUpdateData.lastError, "Token budget exceeded");
+    assert.equal("progress" in capturedUpdateData, false, "markFailed must preserve persisted progress");
+    assert.equal("currentStage" in capturedUpdateData, false, "markFailed must preserve persisted currentStage");
+    assert.equal(capturedUpdateData.currentItemKey, null, "markFailed clears active item key");
+    assert.equal(capturedUpdateData.currentItemLabel, null, "markFailed clears active item label");
+  } finally {
+    prisma.bookAnalysis.update = originalUpdate;
+  }
+
+  // 2. 96 short chapters (~2,000 chars each, ~192,000 total) must pack into ~14-18 balanced segments instead of 96 tiny calls
+  const shortChapterBody = "主角在旧巷中推演局势，伏笔层层推进，暗线逐渐浮出水面。".repeat(80);
+  const ninetySixChaptersText = Array.from(
+    { length: 96 },
+    (_, idx) => `第${idx + 1}章 节点${idx + 1}\n${shortChapterBody}`,
+  ).join("\n\n");
+  assert.ok(ninetySixChaptersText.length > 188_000 && ninetySixChaptersText.length < 220_000);
+
+  const packedSegments = buildSourceSegments(ninetySixChaptersText);
+  const estimate = estimateBookAnalysisUsage({
+    sourceCharCount: ninetySixChaptersText.length,
+    sectionCount: 8,
+  });
+  assert.ok(
+    packedSegments.length >= 13 && packedSegments.length <= 20,
+    `Expected ~14-18 packed chapter segments for 192k/96-chapter book, got ${packedSegments.length}`,
+  );
+  assert.ok(
+    Math.abs(packedSegments.length - estimate.estimatedSegmentCount) <= 4,
+    `Expected packed segments (${packedSegments.length}) to align closely with budget estimate (${estimate.estimatedSegmentCount})`,
+  );
+  assert.ok(packedSegments[0].label.includes("第1章"), "Packed chapter segments preserve chapter boundary labels");
 });
 
 test("BookAnalysisCommandService.createAnalysis uses dynamic budget when omitted and preserves null for explicit unlimited", async () => {

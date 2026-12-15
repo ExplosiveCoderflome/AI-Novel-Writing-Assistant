@@ -226,6 +226,122 @@ export function buildChapterDraftConflictStorageKey(
   return `director_chapter_draft_conflict:v1:${novelId}:${scope}:${chapterId}:${tabId}`;
 }
 
+export function buildChapterDraftConflictIndexKey(
+  novelId: string,
+  chapterId: string,
+  activeManuscriptId?: string | null,
+): string {
+  const scope = activeManuscriptId?.trim() || "default";
+  return `director_chapter_draft_conflicts_idx:v1:${novelId}:${scope}:${chapterId}`;
+}
+
+function readConflictTabIds(
+  novelId: string,
+  chapterId: string,
+  activeManuscriptId: string | null | undefined,
+  storage: MinimalStorage,
+): string[] {
+  try {
+    const raw = storage.getItem(buildChapterDraftConflictIndexKey(novelId, chapterId, activeManuscriptId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+
+function writeConflictTabIds(
+  novelId: string,
+  chapterId: string,
+  activeManuscriptId: string | null | undefined,
+  tabIds: readonly string[],
+  storage: MinimalStorage,
+): void {
+  const indexKey = buildChapterDraftConflictIndexKey(novelId, chapterId, activeManuscriptId);
+  const unique = Array.from(new Set(tabIds.filter(Boolean))).slice(-6);
+  if (unique.length === 0) {
+    storage.removeItem(indexKey);
+    return;
+  }
+  storage.setItem(indexKey, JSON.stringify(unique));
+}
+
+export function saveChapterDraftConflictBackup(
+  draft: SavedChapterDraftRecord,
+  storage: MinimalStorage | null = defaultLocalStorage(),
+): void {
+  if (!storage || !draft.novelId || !draft.chapterId || !draft.tabId) return;
+  const conflictKey = buildChapterDraftConflictStorageKey(
+    draft.novelId,
+    draft.chapterId,
+    draft.tabId,
+    draft.activeManuscriptId,
+  );
+  storage.setItem(conflictKey, JSON.stringify(draft));
+  const existingIds = readConflictTabIds(draft.novelId, draft.chapterId, draft.activeManuscriptId, storage);
+  writeConflictTabIds(draft.novelId, draft.chapterId, draft.activeManuscriptId, [...existingIds, draft.tabId], storage);
+}
+
+export function loadChapterDraftConflictsFromStorage(
+  novelId: string,
+  chapterId: string,
+  activeManuscriptId?: string | null,
+  storage: MinimalStorage | null = defaultLocalStorage(),
+): SavedChapterDraftRecord[] {
+  if (!storage || !novelId || !chapterId) return [];
+  try {
+    const tabIds = readConflictTabIds(novelId, chapterId, activeManuscriptId, storage);
+    const records: SavedChapterDraftRecord[] = [];
+    for (const tabId of tabIds) {
+      const key = buildChapterDraftConflictStorageKey(novelId, chapterId, tabId, activeManuscriptId);
+      const parsed = parseSavedChapterDraft(storage.getItem(key));
+      if (parsed && parsed.novelId === novelId && parsed.chapterId === chapterId) {
+        records.push(parsed);
+      }
+    }
+    return records.sort((a, b) => (b.savedAt > a.savedAt ? 1 : b.savedAt < a.savedAt ? -1 : 0));
+  } catch {
+    return [];
+  }
+}
+
+export function removeChapterDraftConflictForTab(
+  novelId: string,
+  chapterId: string,
+  tabId: string,
+  activeManuscriptId?: string | null,
+  storage: MinimalStorage | null = defaultLocalStorage(),
+): void {
+  if (!storage || !novelId || !chapterId || !tabId) return;
+  try {
+    storage.removeItem(buildChapterDraftConflictStorageKey(novelId, chapterId, tabId, activeManuscriptId));
+    const remaining = readConflictTabIds(novelId, chapterId, activeManuscriptId, storage).filter((id) => id !== tabId);
+    writeConflictTabIds(novelId, chapterId, activeManuscriptId, remaining, storage);
+  } catch {
+    // Ignore storage cleanup failures.
+  }
+}
+
+export function clearChapterDraftConflictsFromStorage(
+  novelId: string,
+  chapterId: string,
+  activeManuscriptId?: string | null,
+  storage: MinimalStorage | null = defaultLocalStorage(),
+): void {
+  if (!storage || !novelId || !chapterId) return;
+  try {
+    const tabIds = readConflictTabIds(novelId, chapterId, activeManuscriptId, storage);
+    for (const tabId of tabIds) {
+      storage.removeItem(buildChapterDraftConflictStorageKey(novelId, chapterId, tabId, activeManuscriptId));
+    }
+    storage.removeItem(buildChapterDraftConflictIndexKey(novelId, chapterId, activeManuscriptId));
+  } catch {
+    // Ignore storage cleanup failures.
+  }
+}
+
 export function formatCopyableChapterDraft(input: {
   chapterOrder: number;
   title: string;
@@ -375,6 +491,7 @@ export function saveChapterDraftToStorage(
   draft: SavedChapterDraftRecord,
   options?: {
     lastKnownStoredSavedAt?: string | null;
+    allowOverwriteOtherTab?: boolean;
     storage?: MinimalStorage | null;
   },
 ): SaveChapterDraftResult {
@@ -395,21 +512,23 @@ export function saveChapterDraftToStorage(
   let conflictFromOtherTab: SavedChapterDraftRecord | null = null;
   try {
     const existing = parseSavedChapterDraft(storage.getItem(key));
-    if (
+    const hasUnacknowledgedOtherTabDraft = Boolean(
       existing
       && existing.tabId !== draft.tabId
       && (existing.title !== draft.title || existing.content !== draft.content)
-      && (!options?.lastKnownStoredSavedAt || existing.savedAt > options.lastKnownStoredSavedAt)
-    ) {
-      // Preserve the other tab's version separately so neither window loses edits.
+      && !options?.allowOverwriteOtherTab,
+    );
+    if (hasUnacknowledgedOtherTabDraft && existing) {
+      // Preserve the other tab's version separately so neither window ever loses edits,
+      // even if this tab auto-saves again while the conflict banner is still open.
       conflictFromOtherTab = existing;
-      const conflictKey = buildChapterDraftConflictStorageKey(
-        draft.novelId,
-        draft.chapterId,
-        existing.tabId,
-        draft.activeManuscriptId,
-      );
-      storage.setItem(conflictKey, JSON.stringify(existing));
+      saveChapterDraftConflictBackup(existing, storage);
+    }
+    if (options?.allowOverwriteOtherTab) {
+      clearChapterDraftConflictsFromStorage(draft.novelId, draft.chapterId, draft.activeManuscriptId, storage);
+    } else {
+      // Remove any older conflict backup belonging to this same tab since `draft` supersedes it.
+      removeChapterDraftConflictForTab(draft.novelId, draft.chapterId, draft.tabId, draft.activeManuscriptId, storage);
     }
     storage.setItem(key, JSON.stringify(draft));
     return {
@@ -431,13 +550,28 @@ export function clearChapterDraftFromStorage(
   chapterId: string,
   activeManuscriptId?: string | null,
   storage: MinimalStorage | null = defaultLocalStorage(),
-  options?: { clearFallbackDefault?: boolean },
+  options?: { clearFallbackDefault?: boolean; onlyIfOwnedByTabId?: string; keepConflicts?: boolean },
 ): void {
   if (!storage || !novelId || !chapterId) return;
   try {
-    storage.removeItem(buildChapterDraftStorageKey(novelId, chapterId, activeManuscriptId));
-    if (options?.clearFallbackDefault && activeManuscriptId) {
-      storage.removeItem(buildChapterDraftStorageKey(novelId, chapterId, null));
+    const primaryKey = buildChapterDraftStorageKey(novelId, chapterId, activeManuscriptId);
+    const existing = options?.onlyIfOwnedByTabId
+      ? parseSavedChapterDraft(storage.getItem(primaryKey))
+      : null;
+    const canClearPrimary = !options?.onlyIfOwnedByTabId
+      || !existing
+      || existing.tabId === options.onlyIfOwnedByTabId;
+    if (canClearPrimary) {
+      storage.removeItem(primaryKey);
+      if (options?.clearFallbackDefault && activeManuscriptId) {
+        storage.removeItem(buildChapterDraftStorageKey(novelId, chapterId, null));
+      }
+    }
+    if (options?.onlyIfOwnedByTabId) {
+      removeChapterDraftConflictForTab(novelId, chapterId, options.onlyIfOwnedByTabId, activeManuscriptId, storage);
+    }
+    if (!options?.keepConflicts) {
+      clearChapterDraftConflictsFromStorage(novelId, chapterId, activeManuscriptId, storage);
     }
   } catch {
     // Ignore storage cleanup failures.

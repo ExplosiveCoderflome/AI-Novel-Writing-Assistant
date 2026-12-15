@@ -113,14 +113,15 @@ export async function markSucceeded(analysisId: string, summary?: string | null)
 }
 
 export async function markFailed(analysisId: string, lastError: string): Promise<void> {
+  // Preserve `progress` and `currentStage` so budget-exceeded / mid-stage failures retain
+  // accurate stage context for resume budget estimation and user diagnostics, while clearing
+  // active item fields so diagnostics do not display stale in-flight section labels.
   await prisma.bookAnalysis.update({
     where: { id: analysisId },
     data: {
       status: "failed",
-      progress: 1,
       lastError,
       heartbeatAt: null,
-      currentStage: null,
       currentItemKey: null,
       currentItemLabel: null,
       cancelRequestedAt: null,

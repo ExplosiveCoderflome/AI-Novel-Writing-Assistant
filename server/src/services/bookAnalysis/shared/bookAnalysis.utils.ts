@@ -251,13 +251,64 @@ function detectChapterSegments(content: string): SourceSegment[] {
   return readableChapterCount >= MIN_CHAPTER_DETECTION_COUNT ? segments : [];
 }
 
+function packAdjacentSegments(segments: SourceSegment[], maxCharsPerGroup: number): SourceSegment[] {
+  const packed: SourceSegment[] = [];
+  let group: SourceSegment[] = [];
+  let groupChars = 0;
+
+  const flush = () => {
+    if (group.length === 0) return;
+    if (group.length === 1) {
+      packed.push(group[0]);
+    } else {
+      const first = group[0];
+      const last = group[group.length - 1];
+      packed.push({
+        label: `${first.label} ~ ${last.label}`,
+        content: group.map((item) => item.content).join("\n\n"),
+      });
+    }
+    group = [];
+    groupChars = 0;
+  };
+
+  for (const segment of segments) {
+    const separatorChars = group.length > 0 ? 2 : 0;
+    if (group.length > 0 && groupChars + separatorChars + segment.content.length > maxCharsPerGroup) {
+      flush();
+    }
+    group.push(segment);
+    groupChars += (group.length > 1 ? 2 : 0) + segment.content.length;
+  }
+  flush();
+  return packed;
+}
+
 function mergeSegments(segments: SourceSegment[], totalChars: number): SourceSegment[] {
-  const slotLimit = totalChars <= BOOK_ANALYSIS_DIRECT_RUN_CHARS
-    ? DIRECT_MAX_SEGMENT_COUNT
-    : MAX_SEGMENT_COUNT;
-  if (segments.length <= slotLimit) {
+  const isLongForm = totalChars > BOOK_ANALYSIS_DIRECT_RUN_CHARS;
+  const slotLimit = isLongForm ? MAX_SEGMENT_COUNT : DIRECT_MAX_SEGMENT_COUNT;
+  const targetSlots = isLongForm
+    ? Math.min(MAX_SEGMENT_COUNT, Math.max(DIRECT_MAX_SEGMENT_COUNT + 1, Math.ceil(totalChars / LONG_TARGET_SEGMENT_CHARS)))
+    : DIRECT_MAX_SEGMENT_COUNT;
+
+  if (segments.length <= targetSlots) {
     return segments;
   }
+
+  // First pack adjacent short chapters up to the target char budget so e.g. 96 short chapters
+  // (~2k chars each, ~190k total) merge into ~14 balanced chapter-aligned segments instead of
+  // triggering 96 tiny LLM calls.
+  if (isLongForm) {
+    const targetPacked = packAdjacentSegments(segments, LONG_TARGET_SEGMENT_CHARS);
+    if (targetPacked.length <= slotLimit) {
+      return targetPacked;
+    }
+    const maxPacked = packAdjacentSegments(segments, MAX_SEGMENT_CHARS);
+    if (maxPacked.length <= slotLimit) {
+      return maxPacked;
+    }
+  }
+
   const groupSize = Math.ceil(segments.length / slotLimit);
   const merged: SourceSegment[] = [];
   for (let index = 0; index < segments.length; index += groupSize) {
@@ -268,7 +319,7 @@ function mergeSegments(segments: SourceSegment[], totalChars: number): SourceSeg
     const first = group[0];
     const last = group[group.length - 1];
     merged.push({
-      label: `${first.label} ~ ${last.label}`,
+      label: group.length === 1 ? first.label : `${first.label} ~ ${last.label}`,
       content: group.map((item) => item.content).join("\n\n"),
     });
   }

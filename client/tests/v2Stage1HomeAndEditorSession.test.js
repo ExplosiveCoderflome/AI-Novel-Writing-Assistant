@@ -28,15 +28,19 @@ export {
 export { findLatestReadableChapter } from './src/pages/directorNext/workspace/model';
 export {
   buildChapterDraftConflictStorageKey,
+  clearChapterDraftConflictsFromStorage,
   clearChapterDraftFromStorage,
   hashChapterProse,
   loadBookSessionFromStorage,
+  loadChapterDraftConflictsFromStorage,
   loadChapterDraftFromStorage,
   reconcileChapterDraft,
   resolveInitialWorkspaceSelection,
   saveBookSessionToStorage,
+  saveChapterDraftConflictBackup,
   saveChapterDraftToStorage,
 } from './src/pages/directorNext/workspace/session/editorSessionStorage';
+export { useChapterEditorSession } from './src/pages/directorNext/workspace/session/useChapterEditorSession';
 `,
     },
     bundle: true,
@@ -435,4 +439,296 @@ test("T05: preserves separate versions on book switch, manuscript switch, baseli
   assert.match(failedSave.error, /QuotaExceededError/);
   assert.match(failedSave.copyableText, /第 10 章/);
   assert.match(failedSave.copyableText, /配额满了也绝不丢的文字/);
+});
+
+test("T05 regression (#423): dual-tab auto-save never discards the other tab's draft on refresh, and undo-all clears own draft cleanly", () => {
+  const {
+    clearChapterDraftFromStorage,
+    hashChapterProse,
+    loadChapterDraftConflictsFromStorage,
+    loadChapterDraftFromStorage,
+    saveChapterDraftToStorage,
+  } = mod;
+
+  const storage = createMemoryStorage();
+  const base = {
+    schemaVersion: 1,
+    novelId: "book-dual",
+    chapterId: "ch-20",
+    chapterOrder: 20,
+    activeManuscriptId: null,
+    title: "第二十章",
+    cursorStart: 5,
+    cursorEnd: 5,
+    scrollTop: 0,
+    baseUpdatedAt: "2026-12-15T10:00:00.000Z",
+    baseContentVersion: "ver-20",
+    baseContentHash: hashChapterProse("原始正文。"),
+    deviceId: "dev-1",
+    deviceLabel: "Chrome",
+  };
+
+  // 1. Tab A saves, then Tab B saves, then Tab A auto-saves AGAIN even with lastKnownStoredSavedAt === Tab B's savedAt
+  saveChapterDraftToStorage({ ...base, tabId: "tab-a", content: "Tab A 第一版。", savedAt: "2026-12-15T10:01:00.000Z" }, { storage });
+  saveChapterDraftToStorage({ ...base, tabId: "tab-b", content: "Tab B 珍贵改动。", savedAt: "2026-12-15T10:02:00.000Z" }, { storage });
+  const tabAAutoSave = saveChapterDraftToStorage(
+    { ...base, tabId: "tab-a", content: "Tab A 继续输入。", savedAt: "2026-12-15T10:03:00.000Z" },
+    { lastKnownStoredSavedAt: "2026-12-15T10:02:00.000Z", storage },
+  );
+  assert.equal(tabAAutoSave.ok, true);
+  assert.equal(tabAAutoSave.conflictFromOtherTab?.tabId, "tab-b");
+  assert.equal(tabAAutoSave.conflictFromOtherTab?.content, "Tab B 珍贵改动。");
+
+  // Simulate full page refresh: BOTH Tab A's primary draft AND Tab B's preserved conflict draft are recoverable!
+  const reloadedPrimary = loadChapterDraftFromStorage("book-dual", "ch-20", null, storage);
+  const reloadedConflicts = loadChapterDraftConflictsFromStorage("book-dual", "ch-20", null, storage);
+  assert.equal(reloadedPrimary?.content, "Tab A 继续输入。");
+  assert.ok(reloadedConflicts.some((item) => item.tabId === "tab-b" && item.content === "Tab B 珍贵改动。"));
+
+  // Undo-all in Tab A clears ONLY Tab A's own draft while preserving Tab B's conflict backup
+  clearChapterDraftFromStorage("book-dual", "ch-20", null, storage, {
+    onlyIfOwnedByTabId: "tab-a",
+    keepConflicts: true,
+  });
+  assert.equal(loadChapterDraftFromStorage("book-dual", "ch-20", null, storage), null);
+  assert.equal(loadChapterDraftConflictsFromStorage("book-dual", "ch-20", null, storage).length, 1);
+
+  // Explicit resolution (allowOverwriteOtherTab: true) clears conflicts once user chooses their version
+  const resolvedSave = saveChapterDraftToStorage(
+    { ...base, tabId: "tab-a", content: "Tab A 最终确认版。", savedAt: "2026-12-15T10:04:00.000Z" },
+    { allowOverwriteOtherTab: true, storage },
+  );
+  assert.equal(resolvedSave.ok, true);
+  assert.equal(resolvedSave.conflictFromOtherTab, null);
+  assert.equal(loadChapterDraftConflictsFromStorage("book-dual", "ch-20", null, storage).length, 0);
+
+  // Pullfrog regression (#427): when Tab B owns the primary slot and Tab A's old draft was moved to Tab A's
+  // conflict slot, undoing all edits in Tab A must STILL remove Tab A's conflict backup while keeping Tab B's primary.
+  const undoStorage = createMemoryStorage();
+  saveChapterDraftToStorage({ ...base, tabId: "tab-a", content: "Tab A 将被撤销的草稿。", savedAt: "2026-12-15T10:05:00.000Z" }, { storage: undoStorage });
+  saveChapterDraftToStorage({ ...base, tabId: "tab-b", content: "Tab B 正在编辑的新稿。", savedAt: "2026-12-15T10:06:00.000Z" }, { storage: undoStorage });
+  assert.equal(loadChapterDraftFromStorage("book-dual", "ch-20", null, undoStorage)?.tabId, "tab-b");
+  assert.equal(loadChapterDraftConflictsFromStorage("book-dual", "ch-20", null, undoStorage).length, 1);
+
+  clearChapterDraftFromStorage("book-dual", "ch-20", null, undoStorage, {
+    onlyIfOwnedByTabId: "tab-a",
+    keepConflicts: true,
+  });
+  assert.equal(loadChapterDraftFromStorage("book-dual", "ch-20", null, undoStorage)?.tabId, "tab-b");
+  assert.equal(loadChapterDraftConflictsFromStorage("book-dual", "ch-20", null, undoStorage).length, 0);
+});
+
+test("T05 regression (#427 P1): normal save during unresolved dual-tab conflict preserves other tab's draft across refresh", async () => {
+  const {
+    hashChapterProse,
+    loadChapterDraftConflictsFromStorage,
+    loadChapterDraftFromStorage,
+    saveChapterDraftToStorage,
+    useChapterEditorSession,
+  } = mod;
+  const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
+  const React = await import("react");
+  const { createRoot } = await import("react-dom/client");
+
+  const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", { url: "http://localhost/" });
+  const prev = {
+    window: globalThis.window,
+    document: globalThis.document,
+    navigator: globalThis.navigator,
+    localStorage: globalThis.localStorage,
+    sessionStorage: globalThis.sessionStorage,
+    IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  };
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
+  globalThis.localStorage = dom.window.localStorage;
+  globalThis.sessionStorage = dom.window.sessionStorage;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+  const baseEdition = {
+    id: "ch-p1",
+    order: 21,
+    title: "第二十一章",
+    content: "服务器原稿。",
+    updatedAt: "2026-12-15T10:00:00.000Z",
+    contentVersion: "ver-21-a",
+  };
+  const savedEdition = {
+    ...baseEdition,
+    content: "窗口A保存后的正文。",
+    updatedAt: "2026-12-15T10:05:00.000Z",
+    contentVersion: "ver-21-b",
+  };
+
+  let latestSession = null;
+  function Harness(props) {
+    latestSession = useChapterEditorSession({
+      novelId: "book-p1",
+      activeManuscriptId: null,
+      edition: props.edition,
+      isPreview: false,
+      canInlineEdit: true,
+      isLocked: false,
+      isWriting: false,
+      isEditing: props.isEditing,
+      dirty: props.dirty,
+      draftTitle: props.draftTitle,
+      draftContent: props.draftContent,
+      onRestoreDraft: () => {},
+    });
+    return null;
+  }
+
+  const rootEl = dom.window.document.getElementById("root");
+  let root = createRoot(rootEl);
+
+  try {
+    // 1. Mount Window A in editing state
+    await React.act(async () => {
+      root.render(React.createElement(Harness, {
+        edition: baseEdition,
+        isEditing: true,
+        dirty: true,
+        draftTitle: baseEdition.title,
+        draftContent: "窗口A保存后的正文。",
+      }));
+    });
+
+    // 2. Window B writes its draft to shared localStorage
+    saveChapterDraftToStorage({
+      schemaVersion: 1,
+      novelId: "book-p1",
+      chapterId: "ch-p1",
+      chapterOrder: 21,
+      activeManuscriptId: null,
+      title: baseEdition.title,
+      content: "窗口B尚未提交的珍贵草稿。",
+      cursorStart: 8,
+      cursorEnd: 8,
+      scrollTop: 0,
+      baseUpdatedAt: baseEdition.updatedAt,
+      baseContentVersion: baseEdition.contentVersion,
+      baseContentHash: hashChapterProse(baseEdition.content),
+      deviceId: "dev-b",
+      deviceLabel: "Chrome",
+      tabId: "tab-window-b",
+      savedAt: "2026-12-15T10:02:00.000Z",
+    });
+
+    // 3. Window A auto-saves -> conflict appears with Window B's draft preserved in conflict storage
+    await React.act(async () => {
+      latestSession.persistDraftNow();
+    });
+    assert.equal(latestSession.conflict?.kind, "other_tab_updated");
+    assert.equal(latestSession.conflict?.draft.content, "窗口B尚未提交的珍贵草稿。");
+
+    // 4. Without resolving the conflict banner, Window A performs a normal save (clearSavedDraft())
+    await React.act(async () => {
+      latestSession.clearSavedDraft();
+    });
+    assert.equal(loadChapterDraftFromStorage("book-p1", "ch-p1", null), null, "Window A's own primary draft is cleared");
+    const preservedAfterSave = loadChapterDraftConflictsFromStorage("book-p1", "ch-p1", null);
+    assert.equal(preservedAfterSave.length, 1, "Window B's conflict backup must survive normal save");
+    assert.equal(preservedAfterSave[0].content, "窗口B尚未提交的珍贵草稿。");
+    assert.equal(latestSession.conflict?.draft.content, "窗口B尚未提交的珍贵草稿。");
+
+    // 5. Simulate browser refresh after Window B closed (unmount & remount with newly saved server edition)
+    await React.act(async () => {
+      root.unmount();
+    });
+    latestSession = null;
+    root = createRoot(rootEl);
+    await React.act(async () => {
+      root.render(React.createElement(Harness, {
+        edition: savedEdition,
+        isEditing: false,
+        dirty: false,
+        draftTitle: savedEdition.title,
+        draftContent: savedEdition.content,
+      }));
+    });
+    assert.equal(latestSession.conflict?.kind, "other_tab_updated");
+    assert.equal(latestSession.conflict?.draft.content, "窗口B尚未提交的珍贵草稿。");
+
+    // 6. Explicit conflict discard removes Window B's backup cleanly
+    await React.act(async () => {
+      latestSession.clearSavedDraft(latestSession.conflict.draft, { clearOtherTabConflicts: true });
+    });
+    assert.equal(latestSession.conflict, null);
+    assert.equal(loadChapterDraftConflictsFromStorage("book-p1", "ch-p1", null).length, 0);
+
+    // 7. manuscript_changed conflict banner stays visible across normal save until explicitly resolved
+    saveChapterDraftToStorage({
+      schemaVersion: 1,
+      novelId: "book-p1",
+      chapterId: "ch-ms",
+      chapterOrder: 22,
+      activeManuscriptId: null,
+      title: "第二十二章",
+      content: "旧手稿未保存草稿。",
+      cursorStart: 0,
+      cursorEnd: 0,
+      scrollTop: 0,
+      baseUpdatedAt: baseEdition.updatedAt,
+      baseContentVersion: baseEdition.contentVersion,
+      baseContentHash: hashChapterProse(baseEdition.content),
+      deviceId: "dev-a",
+      deviceLabel: "Chrome",
+      tabId: "tab-old",
+      savedAt: "2026-12-15T10:06:00.000Z",
+    });
+    const msEdition = { ...baseEdition, id: "ch-ms", order: 22, title: "第二十二章" };
+    await React.act(async () => {
+      root.unmount();
+    });
+    latestSession = null;
+    root = createRoot(rootEl);
+    function ManuscriptHarness(props) {
+      latestSession = useChapterEditorSession({
+        novelId: "book-p1",
+        activeManuscriptId: "ms-2",
+        edition: props.edition,
+        isPreview: false,
+        canInlineEdit: true,
+        isLocked: false,
+        isWriting: false,
+        isEditing: props.isEditing,
+        dirty: props.dirty,
+        draftTitle: props.draftTitle,
+        draftContent: props.draftContent,
+        onRestoreDraft: () => {},
+      });
+      return null;
+    }
+    await React.act(async () => {
+      root.render(React.createElement(ManuscriptHarness, {
+        edition: msEdition,
+        isEditing: true,
+        dirty: true,
+        draftTitle: msEdition.title,
+        draftContent: "新手稿正常保存内容。",
+      }));
+    });
+    assert.equal(latestSession.conflict?.kind, "manuscript_changed");
+    await React.act(async () => {
+      latestSession.clearSavedDraft();
+    });
+    assert.equal(latestSession.conflict?.kind, "manuscript_changed", "Normal save must keep manuscript_changed banner consistent with preserved fallback draft");
+    await React.act(async () => {
+      latestSession.clearSavedDraft(latestSession.conflict.draft, { clearOtherTabConflicts: true });
+    });
+    assert.equal(latestSession.conflict, null);
+    assert.equal(loadChapterDraftFromStorage("book-p1", "ch-ms", "ms-2"), null);
+  } finally {
+    await React.act(async () => {
+      root.unmount();
+    });
+    globalThis.window = prev.window;
+    globalThis.document = prev.document;
+    Object.defineProperty(globalThis, "navigator", { value: prev.navigator, configurable: true });
+    globalThis.localStorage = prev.localStorage;
+    globalThis.sessionStorage = prev.sessionStorage;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
+  }
 });

@@ -84,10 +84,13 @@ export function estimateBookAnalysisReduceCalls(segmentCount: number): number {
 export function estimateBookAnalysisUsage(input: {
   sourceCharCount: number;
   sectionCount: number;
+  segmentCount?: number;
 }): BookAnalysisUsageEstimate {
   const sourceCharCount = Math.max(0, Math.floor(input.sourceCharCount));
   const sectionCount = Math.max(0, Math.floor(input.sectionCount));
-  const estimatedSegmentCount = estimateBookAnalysisSegmentCount(sourceCharCount);
+  const estimatedSegmentCount = typeof input.segmentCount === "number" && Number.isFinite(input.segmentCount) && input.segmentCount > 0
+    ? Math.min(MAX_TOTAL_SEGMENTS, Math.floor(input.segmentCount))
+    : estimateBookAnalysisSegmentCount(sourceCharCount);
 
   if (estimatedSegmentCount === 0 || sectionCount === 0) {
     return {
@@ -163,9 +166,14 @@ export function estimateBookAnalysisResumeBudget(input: BookAnalysisResumeBudget
     ? estimateBookAnalysisUsage({ sourceCharCount, sectionCount: totalSections })
     : null;
 
-  // Estimate remaining notes/reduce cost only if we paused before section writing started.
+  // Estimate remaining notes/reduce cost if we paused before section writing started.
   const stillInNotesPhase = completedSections === 0
     && (stage === "loading_cache" || stage === "preparing_notes" || stage === "reducing_notes" || progress < 0.44);
+  const legacyClearedFailedNotes = completedSections === 0
+    && !stillInNotesPhase
+    && !stage
+    && progress >= 0.99
+    && Boolean(fullEstimate && usedTokens < fullEstimate.estimatedNotesTokens * 0.75);
   let remainingNotesCost = 0;
   if (stillInNotesPhase) {
     const remainingNotesFraction = Math.max(0.15, Math.min(1, (0.45 - Math.min(0.45, progress)) / 0.45));
@@ -174,6 +182,8 @@ export function estimateBookAnalysisResumeBudget(input: BookAnalysisResumeBudget
     } else {
       remainingNotesCost = Math.round(120_000 * remainingNotesFraction);
     }
+  } else if (legacyClearedFailedNotes && fullEstimate) {
+    remainingNotesCost = Math.max(0, Math.round(fullEstimate.estimatedNotesTokens - usedTokens));
   }
 
   const perSectionCost = fullEstimate && fullEstimate.sectionCount > 0

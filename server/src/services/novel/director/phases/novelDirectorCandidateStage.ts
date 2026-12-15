@@ -98,6 +98,17 @@ export interface DirectionContrastGuardResult {
  * mergeable into one book or merely paraphrased variants, performs at most 1 targeted
  * regeneration (keeping A intact when regenerateTarget === "B").
  */
+function normalizeDirectionField(value: string): string {
+  return value.trim().replace(/\s+/g, " ");
+}
+
+function hasDuplicateDirectionFields(pair: DirectionPairOutput): boolean {
+  return (
+    normalizeDirectionField(pair.A.choice) === normalizeDirectionField(pair.B.choice)
+    || normalizeDirectionField(pair.A.engine) === normalizeDirectionField(pair.B.engine)
+  );
+}
+
 export async function runDirectionPairWithSemanticContrastGuard(params: {
   promptInput: DirectorCandidatePromptInput;
   contextBlocks: ReturnType<typeof buildDirectorCandidateContextBlocks>;
@@ -150,6 +161,9 @@ export async function runDirectionPairWithSemanticContrastGuard(params: {
     (!contrastAudit.distinctEnough || contrastAudit.mergeableIntoOneBook)
     && contrastAudit.regenerateTarget !== "none";
   if (!needsRegeneration) {
+    if (hasDuplicateDirectionFields(initialDirections)) {
+      throw new Error("两条路线的选择句或推进方式重复，请重新生成候选方向。");
+    }
     return {
       directions: initialDirections,
       regenerated: false,
@@ -182,6 +196,13 @@ export async function runDirectionPairWithSemanticContrastGuard(params: {
   const finalDirections: DirectionPairOutput = target === "B"
     ? { A: initialDirections.A, B: regeneratedPair.B }
     : regeneratedPair;
+
+  // Re-validate the recombined pair: when target === "B", the model may have swapped A/B or
+  // echoed locked A inside B so `postValidate` on `regeneratedPair` alone cannot catch it.
+  // Keep locked A and respect the single-regeneration cap instead of issuing a second `both` call.
+  if (hasDuplicateDirectionFields(finalDirections)) {
+    throw new Error("定向重做后两条方向仍存在重复，请重新生成候选方向。");
+  }
 
   return {
     directions: finalDirections,
