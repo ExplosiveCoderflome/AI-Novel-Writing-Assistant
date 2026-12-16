@@ -18,6 +18,7 @@ process.env.AI_NOVEL_DATABASE_MODE = "sqlite";
 const { prisma } = require("../../dist/db/prisma");
 const { errorHandler } = require("../../dist/middleware/errorHandler");
 const { createDirectorNextRouter } = require("../../dist/modules/director/http/routes");
+const { PrismaArtifactLedger } = require("../../dist/modules/director/infrastructure/prismaArtifactLedger");
 const {
   normalizeBatchStageSummaryRange,
 } = require("@ai-novel/shared/types/director/batchStageSummary");
@@ -869,4 +870,42 @@ test("P2-B: rejects empty-after-filter summary as failed (never reusable) and dr
     validRun.result?.record?.summary?.suggestedFollowUps.map((f) => f.id),
     ["clean-with-prev-ch1"],
   );
+});
+
+test("Pullfrog P1: settings, completed, and failed stage summary artifacts stay 100% compatible with PrismaArtifactLedger.listByNovel", async () => {
+  const { novel } = await seedWrittenNovel("ledger-compat", 3);
+
+  // 1. Toggle settings ON (writes settings artifact)
+  await updateDirectorBatchStageSummarySettings(novel.id, { autoRunOnBatchComplete: true });
+
+  // 2. Write a failed stage summary artifact
+  const failed = await generateDirectorBatchStageSummary(
+    novel.id,
+    { from: 1, to: 3, triggerMode: "manual" },
+    {
+      llmRunner: async () => {
+        throw new Error("模拟模型超时");
+      },
+    },
+  );
+  assert.equal(failed.record?.status, "failed");
+
+  // 3. Write a completed stage summary artifact
+  const completed = await generateDirectorBatchStageSummary(
+    novel.id,
+    { from: 1, to: 3, triggerMode: "manual" },
+    { llmRunner: async () => makeMockSummary([1, 2, 3]) },
+  );
+  assert.equal(completed.record?.status, "completed");
+
+  // 4. PrismaArtifactLedger.listByNovel (used by FactsLoader / GateService / ProjectionService / RunExecutor) MUST NOT throw InvalidArtifactStatusError!
+  const ledger = new PrismaArtifactLedger(prisma);
+  const refs = await ledger.listByNovel(novel.id);
+  assert.equal(refs.length, 3);
+  for (const ref of refs) {
+    assert.ok(
+      ["draft", "confirmed", "user_edited", "stale"].includes(ref.status),
+      `Unexpected DirectorNextArtifact status: ${ref.status}`,
+    );
+  }
 });

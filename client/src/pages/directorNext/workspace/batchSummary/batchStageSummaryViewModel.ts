@@ -28,8 +28,10 @@ export function resolveDefaultStageSummaryRange(
     return null;
   }
   const to = uniqueSorted[uniqueSorted.length - 1];
-  const startIndex = Math.max(0, uniqueSorted.length - Math.max(1, windowSize));
-  const from = uniqueSorted[startIndex];
+  const minAllowedFrom = Math.max(1, to - MAX_STAGE_SUMMARY_SPAN + 1);
+  const withinMaxSpan = uniqueSorted.filter((order) => order >= minAllowedFrom);
+  const startIndex = Math.max(0, withinMaxSpan.length - Math.max(1, windowSize));
+  const from = withinMaxSpan[startIndex] ?? to;
   return { from, to };
 }
 

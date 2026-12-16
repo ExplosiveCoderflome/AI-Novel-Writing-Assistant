@@ -82,7 +82,7 @@ export async function writeBatchStageSummarySettings(
           type: BATCH_STAGE_SUMMARY_SETTINGS_TYPE,
           scope: BATCH_STAGE_SUMMARY_SETTINGS_SCOPE,
           version: nextVersion,
-          status: "active",
+          status: "confirmed",
           protectedUserContent: true,
           contentRef: JSON.stringify(normalized),
           contentHash: hashValue(normalized),
@@ -192,14 +192,21 @@ export async function persistBatchStageSummaryGuarded(
           version: true,
           status: true,
           contentHash: true,
+          contentRef: true,
         },
       });
 
-      if (
-        input.status === "failed"
-        && latest?.status === "completed"
-        && latest.contentHash === input.fingerprint
-      ) {
+      let latestIsCompletedSameFingerprint = false;
+      if (latest && latest.contentHash === input.fingerprint) {
+        try {
+          const parsedLatest = batchStageSummaryStoredPayloadSchema.safeParse(JSON.parse(latest.contentRef));
+          latestIsCompletedSameFingerprint = parsedLatest.success && parsedLatest.data.status === "completed";
+        } catch {
+          latestIsCompletedSameFingerprint = latest.status === "confirmed";
+        }
+      }
+
+      if (input.status === "failed" && latestIsCompletedSameFingerprint) {
         return {
           persisted: false,
           skippedReason: "existing_completed_same_version" as const,
@@ -238,6 +245,8 @@ export async function persistBatchStageSummaryGuarded(
         summary: input.summary,
       };
 
+      // DirectorNextArtifact.status must stay strictly within ArtifactStatus ("draft" | "confirmed" | "user_edited" | "stale")
+      // so PrismaArtifactLedger.listByNovel / FactsLoader never reject auxiliary rows.
       await tx.directorNextArtifact.create({
         data: {
           id: `${input.novelId}:${BATCH_STAGE_SUMMARY_ARTIFACT_TYPE}:${scope}:${nextVersion}`,
@@ -245,7 +254,7 @@ export async function persistBatchStageSummaryGuarded(
           type: BATCH_STAGE_SUMMARY_ARTIFACT_TYPE,
           scope,
           version: nextVersion,
-          status: input.status,
+          status: input.status === "completed" ? "confirmed" : "stale",
           protectedUserContent: false,
           contentRef: JSON.stringify(payload),
           contentHash: input.fingerprint,

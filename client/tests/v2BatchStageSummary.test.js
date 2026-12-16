@@ -14,11 +14,15 @@ import {
 import zhBatchStageSummary from "../src/i18n/locales/zh-CN/features/directorNext/batchStageSummary.ts";
 import enBatchStageSummary from "../src/i18n/locales/en/features/directorNext/batchStageSummary.ts";
 
-test("resolveDefaultStageSummaryRange picks latest N written chapters and handles empty or sparse orders", () => {
+test("resolveDefaultStageSummaryRange picks latest N written chapters and keeps sparse orders within max 20-chapter span", () => {
   assert.equal(resolveDefaultStageSummaryRange([]), null);
   assert.deepEqual(resolveDefaultStageSummaryRange([1]), { from: 1, to: 1 });
   assert.deepEqual(resolveDefaultStageSummaryRange([1, 2, 3, 4, 5], 3), { from: 3, to: 5 });
   assert.deepEqual(resolveDefaultStageSummaryRange([5, 1, 3, 2, 2], 3), { from: 2, to: 5 });
+  // Sparse chapters [1, 25, 26] MUST NOT produce 1-26 (span 26 > 20)
+  const sparse = resolveDefaultStageSummaryRange([1, 25, 26], 3);
+  assert.deepEqual(sparse, { from: 25, to: 26 });
+  assert.equal(validateStageSummaryRange(sparse.from, sparse.to), true);
 });
 
 test("validateStageSummaryRange enforces valid positive bounds and 20-chapter maximum span", () => {
