@@ -1,6 +1,6 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
@@ -26,8 +26,9 @@ import { BookEditAgentDrawer } from "./workspace/bookEditAgent";
 import { BookHistoryDialog } from "./workspace/history/BookHistoryDialog";
 import {
   BatchStageSummaryDialog,
-  DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH,
+  applySideBySideDrawerCssVars,
   computeSideBySideDrawerGeometry,
+  readSavedBookEditDrawerWidth,
   readSavedStageSummaryDrawerWidth,
 } from "./workspace/batchSummary";
 import type { DirectorEditorRevisionFocus } from "./workspace/editing/directorChapterAdapter";
@@ -80,29 +81,44 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const [bookEditPrefill, setBookEditPrefill] = useState<{ text: string; nonce: number } | null>(null);
   const [bookHistoryOpen, setBookHistoryOpen] = useState(false);
   const [stageSummaryOpen, setStageSummaryOpen] = useState(false);
-  const [stageSummaryWidth, setStageSummaryWidth] = useState<number>(() => readSavedStageSummaryDrawerWidth());
-  const [bookEditLayout, setBookEditLayout] = useState<{ width: number; resizing: boolean }>({
-    width: DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH,
-    resizing: false,
+  const drawerWidthsRef = useRef({
+    bookEdit: readSavedBookEditDrawerWidth(),
+    stageSummary: readSavedStageSummaryDrawerWidth(),
   });
-  const [viewportWidth, setViewportWidth] = useState<number>(() =>
-    typeof window !== "undefined" ? window.innerWidth : 1440,
+  const syncDrawerCssVars = useCallback(
+    (nextBookEditOpen: boolean, nextStageSummaryOpen: boolean) => {
+      const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1440;
+      applySideBySideDrawerCssVars(
+        computeSideBySideDrawerGeometry({
+          viewportWidth,
+          bookEditOpen: nextBookEditOpen,
+          bookEditWidth: drawerWidthsRef.current.bookEdit,
+          stageSummaryOpen: nextStageSummaryOpen,
+          stageSummaryWidth: drawerWidthsRef.current.stageSummary,
+        }),
+      );
+    },
+    [],
   );
   useEffect(() => {
-    const onResize = () => setViewportWidth(window.innerWidth);
+    syncDrawerCssVars(bookEditOpen, stageSummaryOpen);
+    const onResize = () => syncDrawerCssVars(bookEditOpen, stageSummaryOpen);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, []);
-  const drawerGeometry = useMemo(
-    () =>
-      computeSideBySideDrawerGeometry({
-        viewportWidth,
-        bookEditOpen,
-        bookEditWidth: bookEditLayout.width,
-        stageSummaryOpen,
-        stageSummaryWidth,
-      }),
-    [bookEditLayout.width, bookEditOpen, stageSummaryOpen, stageSummaryWidth, viewportWidth],
+  }, [bookEditOpen, stageSummaryOpen, syncDrawerCssVars]);
+  const handleBookEditLiveWidth = useCallback(
+    (nextWidth: number) => {
+      drawerWidthsRef.current.bookEdit = nextWidth;
+      syncDrawerCssVars(bookEditOpen, stageSummaryOpen);
+    },
+    [bookEditOpen, stageSummaryOpen, syncDrawerCssVars],
+  );
+  const handleStageSummaryLiveWidth = useCallback(
+    (nextWidth: number) => {
+      drawerWidthsRef.current.stageSummary = nextWidth;
+      syncDrawerCssVars(bookEditOpen, stageSummaryOpen);
+    },
+    [bookEditOpen, stageSummaryOpen, syncDrawerCssVars],
   );
   const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocusContext | null>(null);
   const activeChapterIdRef = useRef<string | null>(
@@ -430,8 +446,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           onStartProseReview={openBookEditProseReview}
           onRunSuggestedAction={handleBookEditSuggestedAction}
           canUseSuggestedAction={canUseBookEditAction}
-          effectiveWidthOverride={drawerGeometry.bookEditWidth}
-          onLayoutChange={setBookEditLayout}
+          onLiveWidthChange={handleBookEditLiveWidth}
         />
       ) : null}
       {!preview && bookHistoryOpen && book ? (
@@ -454,11 +469,8 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             .map((chapter) => ({ id: chapter.id, order: chapter.order, title: chapter.title }))}
           open={stageSummaryOpen}
           onClose={() => setStageSummaryOpen(false)}
-          drawerWidth={drawerGeometry.stageSummaryWidth}
-          rightOffset={drawerGeometry.stageSummaryRightOffset}
-          disableSlideTransition={bookEditLayout.resizing}
           suppressEscapeClose={bookEditOpen}
-          onWidthChange={setStageSummaryWidth}
+          onLiveWidthChange={handleStageSummaryLiveWidth}
           onSelectChapterId={(chapterId) => {
             openChapterEditor(chapterId);
           }}

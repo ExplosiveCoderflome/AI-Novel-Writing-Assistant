@@ -8,15 +8,27 @@ export {
   BatchStageSummaryDrawer,
 } from "./BatchStageSummaryDialog";
 export {
+  BOOK_EDIT_DRAWER_WIDTH_KEY,
+  CSS_VAR_BOOK_EDIT_WIDTH,
+  CSS_VAR_STAGE_SUMMARY_RIGHT,
+  CSS_VAR_STAGE_SUMMARY_WIDTH,
   DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH,
   DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH,
+  DRAWER_RESIZING_ATTR,
+  MAX_BOOK_EDIT_DRAWER_WIDTH,
   MAX_STAGE_SUMMARY_DRAWER_WIDTH,
+  MIN_BOOK_EDIT_DRAWER_WIDTH,
   MIN_STAGE_SUMMARY_DRAWER_WIDTH,
   STAGE_SUMMARY_DRAWER_WIDTH_KEY,
+  applySideBySideDrawerCssVars,
+  clampBookEditDrawerWidth,
   clampStageSummaryDrawerWidth,
   computeSideBySideDrawerGeometry,
+  readSavedBookEditDrawerWidth,
   readSavedStageSummaryDrawerWidth,
+  saveBookEditDrawerWidth,
   saveStageSummaryDrawerWidth,
+  setDrawerResizingAttribute,
   type SideBySideDrawerGeometry,
 } from "./drawerLayout";
 export {

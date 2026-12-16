@@ -28,11 +28,16 @@ import { Button } from "@/components/ui/button";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { queryKeys } from "@/api/queryKeys";
 import { BookEditPlanCard } from "./BookEditPlanCard";
+import {
+  CSS_VAR_BOOK_EDIT_WIDTH,
+  DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH,
+  clampBookEditDrawerWidth,
+  readSavedBookEditDrawerWidth,
+  saveBookEditDrawerWidth,
+  setDrawerResizingAttribute,
+} from "../batchSummary/drawerLayout";
 
-const DRAWER_WIDTH_STORAGE_KEY = "director-book-edit-drawer-width";
 const REASONING_STORAGE_KEY = "director-book-edit-reasoning-enabled";
-const DEFAULT_DRAWER_WIDTH = 640;
-const MIN_DRAWER_WIDTH = 420;
 
 function readSavedReasoningEnabled(): boolean {
   if (typeof window === "undefined") return true;
@@ -42,24 +47,6 @@ function readSavedReasoningEnabled(): boolean {
     return true;
   } catch {
     return true;
-  }
-}
-
-function clampDrawerWidth(width: number): number {
-  const maxWidth = typeof window !== "undefined"
-    ? Math.max(MIN_DRAWER_WIDTH, Math.min(1240, window.innerWidth - 64))
-    : 1200;
-  return Math.round(Math.min(maxWidth, Math.max(MIN_DRAWER_WIDTH, width)));
-}
-
-function readSavedDrawerWidth(): number {
-  if (typeof window === "undefined") return DEFAULT_DRAWER_WIDTH;
-  try {
-    const raw = window.localStorage.getItem(DRAWER_WIDTH_STORAGE_KEY);
-    const parsed = raw ? Number(raw) : NaN;
-    return Number.isFinite(parsed) ? clampDrawerWidth(parsed) : DEFAULT_DRAWER_WIDTH;
-  } catch {
-    return DEFAULT_DRAWER_WIDTH;
   }
 }
 
@@ -80,8 +67,7 @@ export function BookEditAgentDrawer({
   onStartProseReview,
   onRunSuggestedAction,
   canUseSuggestedAction,
-  effectiveWidthOverride,
-  onLayoutChange,
+  onLiveWidthChange,
 }: {
   novelId: string;
   novelTitle?: string;
@@ -95,8 +81,8 @@ export function BookEditAgentDrawer({
   onStartProseReview?: (items: BookEditProseReviewItem[]) => void;
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => Promise<string | void>;
   canUseSuggestedAction?: (action: BookEditSuggestedAction) => boolean;
-  effectiveWidthOverride?: number;
-  onLayoutChange?: (layout: { width: number; resizing: boolean }) => void;
+  /** Called synchronously inside rAF during drag without triggering parent React re-renders. */
+  onLiveWidthChange?: (nextWidth: number) => void;
 }) {
   useUiTranslation("directorNext");
   const queryClient = useQueryClient();
@@ -110,13 +96,9 @@ export function BookEditAgentDrawer({
   const [queueOpen, setQueueOpen] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [applyGuardSummary, setApplyGuardSummary] = useState<WriteGuardSummary | null>(null);
-  const [drawerWidth, setDrawerWidth] = useState<number>(readSavedDrawerWidth);
+  const asideRef = useRef<HTMLElement | null>(null);
   const [reasoningEnabled, setReasoningEnabled] = useState<boolean>(readSavedReasoningEnabled);
   const [dismissedFocusContext, setDismissedFocusContext] = useState<string | null>(null);
-  const [resizing, setResizing] = useState(false);
-  useEffect(() => {
-    onLayoutChange?.({ width: drawerWidth, resizing });
-  }, [drawerWidth, onLayoutChange, resizing]);
   const activeFocus = focusContext && focusContext.context !== dismissedFocusContext ? focusContext : null;
   const feedRef = useRef<HTMLDivElement | null>(null);
 
@@ -346,37 +328,60 @@ export function BookEditAgentDrawer({
   });
 
   useEffect(() => {
-    if (!open) return;
-    const onResize = () => setDrawerWidth(prev => clampDrawerWidth(prev));
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [open]);
+    if (!open || onLiveWidthChange) return;
+    const applyStandalone = () => {
+      const next = readSavedBookEditDrawerWidth();
+      document.documentElement.style.setProperty(CSS_VAR_BOOK_EDIT_WIDTH, `${next}px`);
+    };
+    applyStandalone();
+    window.addEventListener("resize", applyStandalone);
+    return () => window.removeEventListener("resize", applyStandalone);
+  }, [open, onLiveWidthChange]);
+
+  function commitWidth(nextWidth: number) {
+    if (onLiveWidthChange) {
+      onLiveWidthChange(nextWidth);
+    } else {
+      document.documentElement.style.setProperty(CSS_VAR_BOOK_EDIT_WIDTH, `${nextWidth}px`);
+    }
+  }
 
   function startResize(event: React.PointerEvent<HTMLDivElement>) {
     event.preventDefault();
     event.stopPropagation();
     const startX = event.clientX;
-    const startWidth = typeof effectiveWidthOverride === "number" ? effectiveWidthOverride : drawerWidth;
-    setResizing(true);
+    const startWidth = Math.round(
+      asideRef.current?.getBoundingClientRect().width ?? readSavedBookEditDrawerWidth(),
+    );
+    setDrawerResizingAttribute(true);
     const prevUserSelect = document.body.style.userSelect;
     const prevCursor = document.body.style.cursor;
     document.body.style.userSelect = "none";
     document.body.style.cursor = "col-resize";
 
     let latestWidth = startWidth;
+    let rafId: number | null = null;
     const onMove = (moveEvent: PointerEvent) => {
-      latestWidth = clampDrawerWidth(startWidth + (startX - moveEvent.clientX));
-      setDrawerWidth(latestWidth);
+      latestWidth = clampBookEditDrawerWidth(
+        startWidth + (startX - moveEvent.clientX),
+        window.innerWidth,
+      );
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        commitWidth(latestWidth);
+      });
     };
     const onUp = () => {
-      setResizing(false);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      commitWidth(latestWidth);
+      setDrawerResizingAttribute(false);
       document.body.style.userSelect = prevUserSelect;
       document.body.style.cursor = prevCursor;
-      try {
-        window.localStorage.setItem(DRAWER_WIDTH_STORAGE_KEY, String(latestWidth));
-      } catch {
-        // Ignore storage errors in private mode.
-      }
+      saveBookEditDrawerWidth(latestWidth);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
@@ -388,13 +393,12 @@ export function BookEditAgentDrawer({
   }
 
   function resetDrawerWidth() {
-    const next = clampDrawerWidth(DEFAULT_DRAWER_WIDTH);
-    setDrawerWidth(next);
-    try {
-      window.localStorage.setItem(DRAWER_WIDTH_STORAGE_KEY, String(next));
-    } catch {
-      // Ignore storage errors in private mode.
-    }
+    const next = clampBookEditDrawerWidth(
+      DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH,
+      window.innerWidth,
+    );
+    commitWidth(next);
+    saveBookEditDrawerWidth(next);
   }
 
   if (!open || typeof document === "undefined") return null;
@@ -425,14 +429,13 @@ export function BookEditAgentDrawer({
     sendMutation.mutate(trimmed);
   }
 
-  const renderedWidth = typeof effectiveWidthOverride === "number" ? effectiveWidthOverride : drawerWidth;
-
   return createPortal(
     <aside
+      ref={asideRef}
       role="complementary"
       aria-label={uiI18n.t("bookEditAgentTitle", { ns: "directorNext" })}
-      style={{ width: `min(100vw, ${renderedWidth}px)` }}
-      className="fixed inset-y-0 right-0 z-[45] flex max-w-full flex-col border-l border-border/70 bg-background shadow-2xl"
+      style={{ width: `min(100vw, var(${CSS_VAR_BOOK_EDIT_WIDTH}, ${DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH}px))` }}
+      className="fixed inset-y-0 right-0 z-[45] flex max-w-full flex-col border-l border-border/70 bg-background shadow-lg [contain:layout_style]"
     >
         {/* Left-edge drag handle to resize drawer width */}
         <div
@@ -442,15 +445,11 @@ export function BookEditAgentDrawer({
           title={uiI18n.t("bookEditResizeHandleTitle", { ns: "directorNext" })}
           onPointerDown={startResize}
           onDoubleClick={resetDrawerWidth}
-          className={`group absolute inset-y-0 left-0 z-20 w-2 -translate-x-1/2 cursor-col-resize touch-none ${
-            resizing ? "bg-primary/25" : "hover:bg-primary/20"
-          }`}
+          className="group absolute inset-y-0 left-0 z-20 w-2 -translate-x-1/2 cursor-col-resize touch-none hover:bg-primary/20 active:bg-primary/25"
         >
           <span
             aria-hidden="true"
-            className={`absolute left-1/2 top-1/2 h-10 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors ${
-              resizing ? "bg-primary/70" : "bg-transparent group-hover:bg-primary/50"
-            }`}
+            className="absolute left-1/2 top-1/2 h-10 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-transparent transition-colors group-hover:bg-primary/50 group-active:bg-primary/70"
           />
         </div>
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-5 py-3.5">

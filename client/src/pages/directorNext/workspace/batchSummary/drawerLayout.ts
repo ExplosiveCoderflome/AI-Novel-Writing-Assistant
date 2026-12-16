@@ -1,11 +1,18 @@
 export const STAGE_SUMMARY_DRAWER_WIDTH_KEY = "director-stage-summary-drawer-width";
+export const BOOK_EDIT_DRAWER_WIDTH_KEY = "director-book-edit-drawer-width";
 export const DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH = 500;
 export const MIN_STAGE_SUMMARY_DRAWER_WIDTH = 340;
 export const MAX_STAGE_SUMMARY_DRAWER_WIDTH = 960;
 
 export const DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH = 640;
-const MIN_BOOK_EDIT_SIDE_BY_SIDE_WIDTH = 380;
+export const MIN_BOOK_EDIT_DRAWER_WIDTH = 380;
+export const MAX_BOOK_EDIT_DRAWER_WIDTH = 1240;
 const MIN_VIEWPORT_EDGE_MARGIN = 48;
+
+export const CSS_VAR_BOOK_EDIT_WIDTH = "--director-book-edit-width";
+export const CSS_VAR_STAGE_SUMMARY_WIDTH = "--director-stage-summary-width";
+export const CSS_VAR_STAGE_SUMMARY_RIGHT = "--director-stage-summary-right";
+export const DRAWER_RESIZING_ATTR = "data-director-drawer-resizing";
 
 export function clampStageSummaryDrawerWidth(
   width: number,
@@ -19,6 +26,15 @@ export function clampStageSummaryDrawerWidth(
   );
   const maxAllowed = Math.min(MAX_STAGE_SUMMARY_DRAWER_WIDTH, available);
   return Math.round(Math.min(maxAllowed, Math.max(MIN_STAGE_SUMMARY_DRAWER_WIDTH, width)));
+}
+
+export function clampBookEditDrawerWidth(width: number, viewportWidth: number): number {
+  const safeViewport = Math.max(MIN_BOOK_EDIT_DRAWER_WIDTH, Math.round(viewportWidth));
+  const maxAllowed = Math.min(
+    MAX_BOOK_EDIT_DRAWER_WIDTH,
+    Math.max(MIN_BOOK_EDIT_DRAWER_WIDTH, safeViewport - MIN_VIEWPORT_EDGE_MARGIN),
+  );
+  return Math.round(Math.min(maxAllowed, Math.max(MIN_BOOK_EDIT_DRAWER_WIDTH, width)));
 }
 
 export function readSavedStageSummaryDrawerWidth(
@@ -37,6 +53,22 @@ export function readSavedStageSummaryDrawerWidth(
   }
 }
 
+export function readSavedBookEditDrawerWidth(
+  storage: Pick<Storage, "getItem"> | null = typeof window !== "undefined" ? window.localStorage : null,
+  viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1440,
+): number {
+  if (!storage) return DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH;
+  try {
+    const raw = storage.getItem(BOOK_EDIT_DRAWER_WIDTH_KEY);
+    const parsed = raw ? Number(raw) : NaN;
+    return Number.isFinite(parsed)
+      ? clampBookEditDrawerWidth(parsed, viewportWidth)
+      : clampBookEditDrawerWidth(DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH, viewportWidth);
+  } catch {
+    return DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH;
+  }
+}
+
 export function saveStageSummaryDrawerWidth(
   width: number,
   storage: Pick<Storage, "setItem"> | null = typeof window !== "undefined" ? window.localStorage : null,
@@ -44,6 +76,18 @@ export function saveStageSummaryDrawerWidth(
   if (!storage) return;
   try {
     storage.setItem(STAGE_SUMMARY_DRAWER_WIDTH_KEY, String(Math.round(width)));
+  } catch {
+    // Ignore storage errors in private mode.
+  }
+}
+
+export function saveBookEditDrawerWidth(
+  width: number,
+  storage: Pick<Storage, "setItem"> | null = typeof window !== "undefined" ? window.localStorage : null,
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(BOOK_EDIT_DRAWER_WIDTH_KEY, String(Math.round(width)));
   } catch {
     // Ignore storage errors in private mode.
   }
@@ -70,11 +114,11 @@ export function computeSideBySideDrawerGeometry(input: {
 
   if (input.bookEditOpen && input.stageSummaryOpen) {
     const maxBookEdit = Math.max(
-      MIN_BOOK_EDIT_SIDE_BY_SIDE_WIDTH,
+      MIN_BOOK_EDIT_DRAWER_WIDTH,
       safeViewport - MIN_STAGE_SUMMARY_DRAWER_WIDTH - MIN_VIEWPORT_EDGE_MARGIN,
     );
     const effectiveBookEdit = Math.min(
-      Math.max(MIN_BOOK_EDIT_SIDE_BY_SIDE_WIDTH, Math.round(input.bookEditWidth)),
+      Math.max(MIN_BOOK_EDIT_DRAWER_WIDTH, Math.round(input.bookEditWidth)),
       Math.min(maxBookEdit, safeViewport),
     );
     const maxStageSummary = Math.max(
@@ -85,7 +129,6 @@ export function computeSideBySideDrawerGeometry(input: {
       Math.max(MIN_STAGE_SUMMARY_DRAWER_WIDTH, Math.round(input.stageSummaryWidth)),
       Math.min(MAX_STAGE_SUMMARY_DRAWER_WIDTH, maxStageSummary),
     );
-    // On very narrow viewports where both drawers cannot fit simultaneously, cap rightOffset cleanly inside viewport
     const rightOffset = effectiveBookEdit + effectiveStageSummary <= safeViewport
       ? effectiveBookEdit
       : Math.max(0, safeViewport - effectiveStageSummary);
@@ -98,18 +141,43 @@ export function computeSideBySideDrawerGeometry(input: {
 
   if (input.stageSummaryOpen) {
     return {
-      bookEditWidth: Math.min(Math.round(input.bookEditWidth), safeViewport),
+      bookEditWidth: clampBookEditDrawerWidth(input.bookEditWidth, safeViewport),
       stageSummaryWidth: clampStageSummaryDrawerWidth(input.stageSummaryWidth, safeViewport, 0),
       stageSummaryRightOffset: 0,
     };
   }
 
   return {
-    bookEditWidth: Math.min(
-      Math.max(MIN_BOOK_EDIT_SIDE_BY_SIDE_WIDTH, Math.round(input.bookEditWidth)),
-      safeViewport,
-    ),
+    bookEditWidth: clampBookEditDrawerWidth(input.bookEditWidth, safeViewport),
     stageSummaryWidth: clampStageSummaryDrawerWidth(input.stageSummaryWidth, safeViewport, 0),
     stageSummaryRightOffset: 0,
   };
+}
+
+/**
+ * Updates live drawer CSS variables directly on the document root so pointermove drags run at 60/120fps
+ * with ZERO React re-renders across the workspace or drawer content trees.
+ */
+export function applySideBySideDrawerCssVars(
+  geometry: SideBySideDrawerGeometry,
+  root: { style: { setProperty: (name: string, value: string) => void } } | null =
+    typeof document !== "undefined" ? document.documentElement : null,
+): void {
+  if (!root) return;
+  root.style.setProperty(CSS_VAR_BOOK_EDIT_WIDTH, `${geometry.bookEditWidth}px`);
+  root.style.setProperty(CSS_VAR_STAGE_SUMMARY_WIDTH, `${geometry.stageSummaryWidth}px`);
+  root.style.setProperty(CSS_VAR_STAGE_SUMMARY_RIGHT, `${geometry.stageSummaryRightOffset}px`);
+}
+
+export function setDrawerResizingAttribute(
+  resizing: boolean,
+  root: { setAttribute: (name: string, value: string) => void; removeAttribute: (name: string) => void } | null =
+    typeof document !== "undefined" ? document.documentElement : null,
+): void {
+  if (!root) return;
+  if (resizing) {
+    root.setAttribute(DRAWER_RESIZING_ATTR, "true");
+  } else {
+    root.removeAttribute(DRAWER_RESIZING_ATTR);
+  }
 }

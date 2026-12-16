@@ -18,8 +18,12 @@ import {
   saveStageSummaryTriage,
 } from "../src/pages/directorNext/workspace/batchSummary/stageSummaryTriage.ts";
 import {
+  CSS_VAR_BOOK_EDIT_WIDTH,
+  CSS_VAR_STAGE_SUMMARY_RIGHT,
+  CSS_VAR_STAGE_SUMMARY_WIDTH,
   DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH,
   MIN_STAGE_SUMMARY_DRAWER_WIDTH,
+  applySideBySideDrawerCssVars,
   clampStageSummaryDrawerWidth,
   computeSideBySideDrawerGeometry,
   readSavedStageSummaryDrawerWidth,
@@ -211,6 +215,15 @@ test("side-by-side drawer geometry shifts stage recap left when AI Book Edit ope
   saveStageSummaryDrawerWidth(612, storage);
   assert.equal(readSavedStageSummaryDrawerWidth(storage, 1440), 612);
   assert.equal(clampStageSummaryDrawerWidth(120, 1440, 0), MIN_STAGE_SUMMARY_DRAWER_WIDTH);
+
+  // 5. CSS variable writer applies exact pixel values without React re-renders
+  const cssVars = new Map();
+  applySideBySideDrawerCssVars(dual, {
+    style: { setProperty: (name, value) => cssVars.set(name, value) },
+  });
+  assert.equal(cssVars.get(CSS_VAR_BOOK_EDIT_WIDTH), "640px");
+  assert.equal(cssVars.get(CSS_VAR_STAGE_SUMMARY_WIDTH), "500px");
+  assert.equal(cssVars.get(CSS_VAR_STAGE_SUMMARY_RIGHT), "640px");
 });
 
 test("new typography i18n keys exist in both zh-CN and en without leaked CJK in en", () => {

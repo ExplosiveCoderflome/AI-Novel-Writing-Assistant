@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ClipboardCheck, X } from "lucide-react";
@@ -15,9 +15,13 @@ import {
   validateStageSummaryRange,
 } from "./batchStageSummaryViewModel";
 import {
+  CSS_VAR_STAGE_SUMMARY_RIGHT,
+  CSS_VAR_STAGE_SUMMARY_WIDTH,
   DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH,
   clampStageSummaryDrawerWidth,
+  readSavedStageSummaryDrawerWidth,
   saveStageSummaryDrawerWidth,
+  setDrawerResizingAttribute,
 } from "./drawerLayout";
 
 interface WrittenChapterRef {
@@ -32,12 +36,9 @@ interface BatchStageSummaryDialogProps {
   writtenChapters: WrittenChapterRef[];
   open: boolean;
   onClose: () => void;
-  drawerWidth: number;
-  rightOffset?: number;
-  disableSlideTransition?: boolean;
   suppressEscapeClose?: boolean;
-  onWidthChange?: (nextWidth: number) => void;
-  onResizingChange?: (resizing: boolean) => void;
+  /** Called synchronously inside rAF during drag without triggering parent React re-renders. */
+  onLiveWidthChange?: (nextWidth: number) => void;
   onSelectChapterId?: (chapterId: string) => void;
   onLocateQuoteInChapter?: (chapterId: string, request: StageSummaryLocateQuoteRequest) => void;
   onQuickLocalRewriteInChapter?: (chapterId: string, request: StageSummaryLocalRewriteRequest) => void;
@@ -50,18 +51,15 @@ export function BatchStageSummaryDialog({
   writtenChapters,
   open,
   onClose,
-  drawerWidth,
-  rightOffset = 0,
-  disableSlideTransition = false,
   suppressEscapeClose = false,
-  onWidthChange,
-  onResizingChange,
+  onLiveWidthChange,
   onSelectChapterId,
   onLocateQuoteInChapter,
   onQuickLocalRewriteInChapter,
   onHandoffToBookEdit,
 }: BatchStageSummaryDialogProps) {
   useUiTranslation("directorNext");
+  const asideRef = useRef<HTMLElement | null>(null);
   const writtenOrders = useMemo(
     () => writtenChapters.map((chapter) => chapter.order).sort((a, b) => a - b),
     [writtenChapters],
@@ -77,7 +75,6 @@ export function BatchStageSummaryDialog({
 
   const [fromInput, setFromInput] = useState<number>(defaultRange?.from ?? 1);
   const [toInput, setToInput] = useState<number>(defaultRange?.to ?? 1);
-  const [resizing, setResizing] = useState(false);
 
   useEffect(() => {
     if (open && defaultRange) {
@@ -102,13 +99,25 @@ export function BatchStageSummaryDialog({
     retry: false,
   });
 
+  function commitWidth(nextWidth: number) {
+    if (onLiveWidthChange) {
+      onLiveWidthChange(nextWidth);
+    } else {
+      document.documentElement.style.setProperty(CSS_VAR_STAGE_SUMMARY_WIDTH, `${nextWidth}px`);
+    }
+  }
+
   function startResize(event: React.PointerEvent<HTMLDivElement>) {
     event.preventDefault();
     event.stopPropagation();
     const startX = event.clientX;
-    const startWidth = drawerWidth;
-    setResizing(true);
-    onResizingChange?.(true);
+    const rect = asideRef.current?.getBoundingClientRect();
+    const startWidth = Math.round(rect?.width ?? readSavedStageSummaryDrawerWidth());
+    const currentRightOffset = Math.max(
+      0,
+      Math.round(rect ? window.innerWidth - rect.right : 0),
+    );
+    setDrawerResizingAttribute(true);
 
     const prevUserSelect = document.body.style.userSelect;
     const prevCursor = document.body.style.cursor;
@@ -116,17 +125,26 @@ export function BatchStageSummaryDialog({
     document.body.style.cursor = "col-resize";
 
     let latestWidth = startWidth;
+    let rafId: number | null = null;
     const onMove = (moveEvent: PointerEvent) => {
       latestWidth = clampStageSummaryDrawerWidth(
         startWidth + (startX - moveEvent.clientX),
         window.innerWidth,
-        rightOffset,
+        currentRightOffset,
       );
-      onWidthChange?.(latestWidth);
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        commitWidth(latestWidth);
+      });
     };
     const onUp = () => {
-      setResizing(false);
-      onResizingChange?.(false);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      commitWidth(latestWidth);
+      setDrawerResizingAttribute(false);
       document.body.style.userSelect = prevUserSelect;
       document.body.style.cursor = prevCursor;
       saveStageSummaryDrawerWidth(latestWidth);
@@ -141,12 +159,17 @@ export function BatchStageSummaryDialog({
   }
 
   function resetDrawerWidth() {
+    const rect = asideRef.current?.getBoundingClientRect();
+    const currentRightOffset = Math.max(
+      0,
+      Math.round(rect ? window.innerWidth - rect.right : 0),
+    );
     const next = clampStageSummaryDrawerWidth(
       DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH,
       window.innerWidth,
-      rightOffset,
+      currentRightOffset,
     );
-    onWidthChange?.(next);
+    commitWidth(next);
     saveStageSummaryDrawerWidth(next);
   }
 
@@ -156,19 +179,17 @@ export function BatchStageSummaryDialog({
 
   const history = overviewQuery.data?.data?.history ?? [];
   const rangeValid = validateStageSummaryRange(fromInput, toInput);
-  const transitionClass = disableSlideTransition || resizing
-    ? "transition-none"
-    : "transition-[right] duration-200 ease-out";
 
   return createPortal(
     <aside
+      ref={asideRef}
       role="complementary"
       aria-label={uiI18n.t("batchStageSummary.title", { ns: "directorNext" })}
       style={{
-        width: `min(100vw, ${drawerWidth}px)`,
-        right: `${rightOffset}px`,
+        width: `min(100vw, var(${CSS_VAR_STAGE_SUMMARY_WIDTH}, ${DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH}px))`,
+        right: `var(${CSS_VAR_STAGE_SUMMARY_RIGHT}, 0px)`,
       }}
-      className={`fixed inset-y-0 z-[44] flex max-w-full flex-col border-l border-border/70 bg-background shadow-2xl ${transitionClass}`}
+      className="fixed inset-y-0 z-[44] flex max-w-full flex-col border-l border-border/70 bg-background shadow-lg transition-[right] duration-200 ease-out [contain:layout_style] [[data-director-drawer-resizing='true']_&]:transition-none"
     >
       {/* Left-edge drag handle to resize drawer width */}
       <div
@@ -178,15 +199,11 @@ export function BatchStageSummaryDialog({
         title={uiI18n.t("batchStageSummary.resizeHandleTitle", { ns: "directorNext" })}
         onPointerDown={startResize}
         onDoubleClick={resetDrawerWidth}
-        className={`group absolute inset-y-0 left-0 z-20 w-2 -translate-x-1/2 cursor-col-resize touch-none ${
-          resizing ? "bg-primary/25" : "hover:bg-primary/20"
-        }`}
+        className="group absolute inset-y-0 left-0 z-20 w-2 -translate-x-1/2 cursor-col-resize touch-none hover:bg-primary/20 active:bg-primary/25"
       >
         <span
           aria-hidden="true"
-          className={`absolute left-1/2 top-1/2 h-10 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors ${
-            resizing ? "bg-primary/70" : "bg-transparent group-hover:bg-primary/50"
-          }`}
+          className="absolute left-1/2 top-1/2 h-10 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-transparent transition-colors group-hover:bg-primary/50 group-active:bg-primary/70"
         />
       </div>
 
