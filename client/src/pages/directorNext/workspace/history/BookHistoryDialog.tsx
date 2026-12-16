@@ -13,6 +13,7 @@ import { buildLocalizedComparisonExportLabels } from "./exportComparison";
 import {
   buildHistoryComparisonMarkdown,
   buildHistoryExtractFilename,
+  resolveHistoryComparisonExportState,
   triggerBrowserTextDownload,
 } from "./paragraphDiff";
 
@@ -157,11 +158,24 @@ export function BookHistoryDialog({
     },
   });
 
+  const currentProseLoaded = !currentChapterNeedsLoad || Boolean(currentChapterProseQuery.data?.data);
+  const currentProseFailed = currentChapterNeedsLoad && (
+    currentChapterProseQuery.isError
+    || (currentChapterProseQuery.isFetched && !currentChapterProseQuery.isLoading && !currentChapterProseQuery.data?.data)
+  );
   const currentChapterText = currentChapterForCompare?.content
     ?? currentChapterProseQuery.data?.data?.content
     ?? "";
   const extractedDetail = chapterDetailQuery.data?.data ?? null;
   const extractedText = extractedDetail?.content ?? "";
+  const exportReadiness = resolveHistoryComparisonExportState({
+    hasSnapshotDetail: Boolean(extractedDetail),
+    isDeletedChapter,
+    currentChapterNeedsLoad,
+    currentProseLoading: currentChapterNeedsLoad && currentChapterProseQuery.isLoading,
+    currentProseError: currentProseFailed,
+    currentProseLoaded,
+  });
   const activeCopyKey = `${selectedSnapshotId ?? ""}:${comparingChapterId ?? ""}`;
   const isCopied = copiedChapterKey === activeCopyKey;
 
@@ -190,7 +204,7 @@ export function BookHistoryDialog({
   };
 
   const handleExportMarkdown = () => {
-    if (!selectedSnapshot || !selectedSnapshotChapter || !extractedDetail) return;
+    if (!selectedSnapshot || !selectedSnapshotChapter || !extractedDetail || !exportReadiness.canExportMarkdown) return;
     const markdown = buildHistoryComparisonMarkdown({
       chapterOrder: selectedSnapshotChapter.chapterOrder,
       chapterTitle: selectedSnapshotChapter.title,
@@ -469,7 +483,20 @@ export function BookHistoryDialog({
                             <Download className="mr-1 size-3" aria-hidden="true" />
                             {uiI18n.t("historyAndCurve.exportSnapshotText", { ns: "directorNext" })}
                           </Button>
-                          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={handleExportMarkdown}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs"
+                            disabled={!exportReadiness.canExportMarkdown}
+                            title={
+                              exportReadiness.blockedReason === "current_loading"
+                                ? uiI18n.t("historyAndCurve.exportComparisonWaitingCurrent", { ns: "directorNext" })
+                                : exportReadiness.blockedReason === "current_error"
+                                  ? uiI18n.t("historyAndCurve.exportComparisonCurrentLoadFailed", { ns: "directorNext" })
+                                  : undefined
+                            }
+                            onClick={handleExportMarkdown}
+                          >
                             <Download className="mr-1 size-3" aria-hidden="true" />
                             {uiI18n.t("historyAndCurve.exportComparisonMarkdown", { ns: "directorNext" })}
                           </Button>
@@ -492,6 +519,19 @@ export function BookHistoryDialog({
                               : extractedText || "—"}
                         </div>
                       </section>
+                    ) : currentProseFailed ? (
+                      <div role="alert" className="space-y-2 rounded-xl bg-destructive/5 p-4 text-xs text-destructive">
+                        <p>
+                          {uiI18n.t("historyAndCurve.exportComparisonCurrentLoadFailed", { ns: "directorNext" })}
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void currentChapterProseQuery.refetch()}
+                        >
+                          {uiI18n.t("editorSession.retryLoadChapterProse", { ns: "directorNext" })}
+                        </Button>
+                      </div>
                     ) : (
                       <div className="flex max-h-[26rem] min-h-[14rem] flex-col overflow-hidden">
                         <ParagraphCompareView

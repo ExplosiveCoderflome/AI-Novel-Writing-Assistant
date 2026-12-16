@@ -11,6 +11,7 @@ import {
   pushHistoryAdoption,
   remapCursorAfterTextEdit,
   resetHistoryAdoption,
+  resolveHistoryComparisonExportState,
   splitParagraphSegments,
   undoHistoryAdoption,
 } from "../src/pages/directorNext/workspace/history/paragraphDiff.ts";
@@ -212,6 +213,53 @@ test("T07 Markdown export handles both deleted read-only chapters and paragraph 
     ext: "md",
   });
   assert.equal(filename, "ch38_城门_夜谈_重逢_compare.md");
+});
+
+test("PR #432 audit: Markdown comparison export is blocked while current chapter prose is loading or failed, while deleted chapters stay exportable", () => {
+  assert.deepEqual(
+    resolveHistoryComparisonExportState({
+      hasSnapshotDetail: true,
+      isDeletedChapter: false,
+      currentChapterNeedsLoad: true,
+      currentProseLoading: true,
+      currentProseError: false,
+      currentProseLoaded: false,
+    }),
+    { canExportMarkdown: false, blockedReason: "current_loading" },
+  );
+  assert.deepEqual(
+    resolveHistoryComparisonExportState({
+      hasSnapshotDetail: true,
+      isDeletedChapter: false,
+      currentChapterNeedsLoad: true,
+      currentProseLoading: false,
+      currentProseError: true,
+      currentProseLoaded: false,
+    }),
+    { canExportMarkdown: false, blockedReason: "current_error" },
+  );
+  assert.deepEqual(
+    resolveHistoryComparisonExportState({
+      hasSnapshotDetail: true,
+      isDeletedChapter: false,
+      currentChapterNeedsLoad: true,
+      currentProseLoading: false,
+      currentProseError: false,
+      currentProseLoaded: true,
+    }),
+    { canExportMarkdown: true, blockedReason: null },
+  );
+  assert.deepEqual(
+    resolveHistoryComparisonExportState({
+      hasSnapshotDetail: true,
+      isDeletedChapter: true,
+      currentChapterNeedsLoad: false,
+      currentProseLoading: false,
+      currentProseError: false,
+      currentProseLoaded: false,
+    }),
+    { canExportMarkdown: true, blockedReason: null },
+  );
 });
 
 test("historyAndCurve zh-CN and en locale dictionaries maintain exact key parity", () => {

@@ -585,6 +585,36 @@ export function buildHistoryComparisonMarkdown(input: HistoryComparisonExportInp
   return lines.join("\n");
 }
 
+export interface HistoryComparisonExportReadiness {
+  canExportMarkdown: boolean;
+  blockedReason: "missing_snapshot" | "current_loading" | "current_error" | null;
+}
+
+export function resolveHistoryComparisonExportState(input: {
+  hasSnapshotDetail: boolean;
+  isDeletedChapter: boolean;
+  currentChapterNeedsLoad: boolean;
+  currentProseLoading: boolean;
+  currentProseError: boolean;
+  currentProseLoaded: boolean;
+}): HistoryComparisonExportReadiness {
+  if (!input.hasSnapshotDetail) {
+    return { canExportMarkdown: false, blockedReason: "missing_snapshot" };
+  }
+  if (input.isDeletedChapter) {
+    return { canExportMarkdown: true, blockedReason: null };
+  }
+  if (input.currentChapterNeedsLoad) {
+    if (input.currentProseError) {
+      return { canExportMarkdown: false, blockedReason: "current_error" };
+    }
+    if (input.currentProseLoading || !input.currentProseLoaded) {
+      return { canExportMarkdown: false, blockedReason: "current_loading" };
+    }
+  }
+  return { canExportMarkdown: true, blockedReason: null };
+}
+
 export function buildHistoryExtractFilename(input: {
   chapterOrder: number;
   chapterTitle: string;

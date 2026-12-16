@@ -92,4 +92,6 @@ export default {
   exportHistoricalProseHeading: "Snapshot prose",
   exportEmptyProsePlaceholder: "(Empty)",
   exportParagraphHeading: "Paragraph {{index}} ({{status}})",
+  exportComparisonWaitingCurrent: "Current chapter prose is still loading. Wait until it loads to export the comparison.",
+  exportComparisonCurrentLoadFailed: "Failed to load current chapter prose. Retry loading before exporting the comparison.",
 } as const;

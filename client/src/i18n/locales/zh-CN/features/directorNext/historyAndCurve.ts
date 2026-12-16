@@ -92,4 +92,6 @@ export default {
   exportHistoricalProseHeading: "历史快照正文",
   exportEmptyProsePlaceholder: "（空）",
   exportParagraphHeading: "第 {{index}} 段（{{status}}）",
+  exportComparisonWaitingCurrent: "当前正文仍在加载，加载完成后才能导出对比报告。",
+  exportComparisonCurrentLoadFailed: "当前正文加载失败，重试加载后再导出对比报告。",
 } as const;
