@@ -45,6 +45,8 @@ import { createKernelProductionStep, createNativeKernelRuntime, assertKernelOpen
 import {MANUAL_CHAPTER_PLAN_VERSION, readManualChapterRequest, type ManualChapterLaunchInput} from "./productionKernel/manual/contract";
 import {assertKernelStartReadiness} from "./productionKernel";
 import { drainQueuedBookEdits } from "./bookEditAgent";
+import { triggerBatchStageSummaryIfEnabled } from "./workspace/batchStageSummary";
+import type { StepHandler } from "../../modules/director";
 
 function snapshotOpeningPolicy(policy: DirectorIssuePolicy) {
   const pipelinePolicy = directorIssuePolicySchema.parse(policy);
@@ -54,6 +56,31 @@ function snapshotOpeningPolicy(policy: DirectorIssuePolicy) {
   });
   return {mode: requestsQualityPause ? "quality_first" as const : "completion_first" as const,
     version: "director-next-policy-v1", pipelinePolicy};
+}
+
+function withNonBlockingBatchStageSummary(handler: StepHandler): StepHandler {
+  return async (context) => {
+    const result = await handler(context);
+    const range = context.contract.chapterRange;
+    const isManualSingleChapter = Boolean(readManualChapterRequest(context.contract));
+    if (
+      !isManualSingleChapter
+      && !result.stopSignal
+      && range
+      && result.artifact?.contentRef?.startsWith("chapter_batch_closed:")
+    ) {
+      const options = modelOptions(context);
+      void triggerBatchStageSummaryIfEnabled({
+        novelId: context.contract.novelId,
+        runId: context.runId,
+        range,
+        provider: options.provider,
+        model: options.model,
+        temperature: 0.2,
+      }).catch(() => undefined);
+    }
+    return result;
+  };
 }
 
 /** Composition only: business generation remains owned by existing novel services. */
@@ -137,7 +164,7 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
       const approved = await matchesApprovedChapterPlans(context, window.workspace);
       return {...window, approvedPlanVersionId: approved ? window.workspace.activeVersionId ?? undefined : undefined};
     }, contentHash}),
-    chapter_batch: createKernelProductionStep({db: prisma, runtime: context => createNativeKernelRuntime(prisma, context),
+    chapter_batch: withNonBlockingBatchStageSummary(createKernelProductionStep({db: prisma, runtime: context => createNativeKernelRuntime(prisma, context),
       legacy: createChapterBatchStepHandler({pipelineService: pipeline, inputProvider: async context => {
       const input = requireLaunch(context.contract), range = context.contract.chapterRange;
       if (!range) throw new Error("正文生成缺少章节授权范围。");
@@ -160,7 +187,7 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
       const payload = event.payload as {jobId?: unknown};if (typeof payload?.jobId !== "string" || !payload.jobId) throw new Error("正文作业绑定损坏。");return payload.jobId;
     }, save: async (runId, jobId) => events.append({runId, type: "chapter_batch_job", payload: {jobId}})},
       readOutcome: readBatchOutcome, waitForPoll: () => new Promise(resolve => setTimeout(resolve, 1000)),
-      isRunActive: async runId => (await prisma.directorNextRunControl.findUnique({where: {runId}, select: {status: true}}))?.status === "running", contentHash})}),
+      isRunActive: async runId => (await prisma.directorNextRunControl.findUnique({where: {runId}, select: {status: true}}))?.status === "running", contentHash})})),
   }, volumes)));
   const manualPlan = {version: MANUAL_CHAPTER_PLAN_VERSION, externalArtifacts: ["novel_seed"],
     steps: [{...directorProductionPlan.steps.find(step => step.id === "chapter_batch")!, requires: ["novel_seed"], overwrites: [], gateable: false}]};

@@ -13,3 +13,9 @@ export {
   readDirectorWorkspaceChaptersBatch,
   readDirectorWorkspaceSummaryChapters,
 } from "./chapterProse";
+export {
+  generateDirectorBatchStageSummary,
+  readDirectorBatchStageSummary,
+  triggerBatchStageSummaryIfEnabled,
+  updateDirectorBatchStageSummarySettings,
+} from "./batchStageSummary";

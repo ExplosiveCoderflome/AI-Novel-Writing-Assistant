@@ -1,0 +1,523 @@
+import { formatModelError } from "@ai-novel/shared/errors";
+import type { LLMProvider } from "@ai-novel/shared/types/llm";
+import {
+  MAX_BATCH_STAGE_SUMMARY_SPAN,
+  batchStageSummarySettingsSchema,
+  normalizeBatchStageSummaryRange,
+  type BatchStageSummaryModelOutput,
+  type BatchStageSummaryRange,
+  type BatchStageSummaryRecord,
+  type BatchStageSummarySettings,
+  type BatchStageSummaryStoredPayload,
+  type DirectorBatchStageSummaryProjection,
+} from "@ai-novel/shared/types/director/batchStageSummary";
+import { prisma } from "../../../../db/prisma";
+import { AppError } from "../../../../middleware/errorHandler";
+import { PrismaRunRepository } from "../../../../modules/director";
+import { runStructuredPrompt } from "../../../../prompting/core/promptRunner";
+import type { PromptExecutionOptions } from "../../../../prompting/core/promptTypes";
+import {
+  batchStageSummaryPrompt,
+  type BatchStageSummaryPromptInput,
+} from "../../../../prompting/prompts/novel/director/batchStageSummary.prompt";
+import { readNovelBookDirector } from "../../../../services/novel/catalog";
+import {
+  buildBatchStageSummaryScope,
+  buildPreviousBoundaryFingerprint,
+  evaluateBatchStageSummaryFreshness,
+  verifySummaryEvidenceQuotes,
+  type ActiveBatchChapterSnapshot,
+} from "./fingerprint";
+import {
+  loadActiveWrittenChapterMeta,
+  loadBatchStageSummaryContext,
+  loadFreshnessSnapshotsForRecords,
+  loadScopedRangeAndBoundaryChapters,
+  pickRangeAndPreviousMeta,
+  type WrittenActiveChapterMeta,
+} from "./loader";
+import {
+  persistBatchStageSummaryGuarded,
+  readBatchStageSummarySettings,
+  readStoredBatchStageSummaries,
+  writeBatchStageSummarySettings,
+} from "./store";
+
+export type BatchStageSummaryLlmRunner = (input: {
+  promptInput: BatchStageSummaryPromptInput;
+  options: PromptExecutionOptions;
+}) => Promise<BatchStageSummaryModelOutput>;
+
+export interface GenerateBatchStageSummaryInput {
+  from: number;
+  to: number;
+  runId?: string | null;
+  triggerMode?: "auto" | "manual";
+  provider?: string;
+  model?: string;
+  temperature?: number;
+  windowNotice?: string | null;
+}
+
+export interface GenerateBatchStageSummaryResult {
+  record: BatchStageSummaryRecord | null;
+  staleDiscarded: boolean;
+  skippedReason: "stale_version" | "existing_completed_same_version" | null;
+  deduplicated: boolean;
+  error: string | null;
+}
+
+export interface TriggerBatchStageSummaryIfEnabledInput {
+  novelId: string;
+  runId?: string | null;
+  range: BatchStageSummaryRange;
+  provider?: string;
+  model?: string;
+  temperature?: number;
+}
+
+export interface TriggerBatchStageSummaryIfEnabledResult {
+  triggered: boolean;
+  reason: "disabled" | "triggered" | "failed_non_blocking";
+  result?: GenerateBatchStageSummaryResult;
+  error?: string;
+}
+
+const defaultLlmRunner: BatchStageSummaryLlmRunner = async ({ promptInput, options }) => {
+  const { output } = await runStructuredPrompt({
+    asset: batchStageSummaryPrompt,
+    promptInput,
+    options,
+  });
+  return output;
+};
+
+const inFlightGenerations = new Map<string, Promise<GenerateBatchStageSummaryResult>>();
+const inFlightMeta = new Map<string, { novelId: string; scope: string; range: BatchStageSummaryRange }>();
+
+function findActiveInFlight(
+  novelId: string,
+  filterRange?: BatchStageSummaryRange,
+): { inFlight: boolean; inFlightRange: BatchStageSummaryRange | null } {
+  const targetScope = filterRange ? buildBatchStageSummaryScope(filterRange) : null;
+  for (const entry of inFlightMeta.values()) {
+    if (entry.novelId !== novelId) continue;
+    if (targetScope && entry.scope !== targetScope) continue;
+    return { inFlight: true, inFlightRange: entry.range };
+  }
+  return { inFlight: false, inFlightRange: null };
+}
+
+function attachFreshnessFromScopedMap(
+  payload: BatchStageSummaryStoredPayload,
+  writtenMeta: WrittenActiveChapterMeta[],
+  snapshotsById: Map<string, ActiveBatchChapterSnapshot>,
+): BatchStageSummaryRecord {
+  const { inRangeIds, previousId } = pickRangeAndPreviousMeta(writtenMeta, payload.range);
+  const liveInRange = inRangeIds
+    .map((id) => snapshotsById.get(id))
+    .filter((item): item is ActiveBatchChapterSnapshot => Boolean(item));
+  const livePrevChapter = previousId ? snapshotsById.get(previousId) ?? null : null;
+  const livePrevBoundary = buildPreviousBoundaryFingerprint(livePrevChapter);
+
+  return {
+    ...payload,
+    freshness: evaluateBatchStageSummaryFreshness(payload, liveInRange, livePrevBoundary),
+  };
+}
+
+function normalizeProvider(raw: string | null | undefined): LLMProvider | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed || trimmed === "default") return undefined;
+  return trimmed as LLMProvider;
+}
+
+function normalizeModel(raw: string | null | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed || trimmed === "default") return undefined;
+  return trimmed;
+}
+
+async function resolveModelOptions(
+  novelId: string,
+  input: Pick<GenerateBatchStageSummaryInput, "provider" | "model" | "temperature">,
+): Promise<PromptExecutionOptions> {
+  let provider = normalizeProvider(input.provider);
+  let model = normalizeModel(input.model);
+
+  if (!provider || !model) {
+    const novel = await prisma.novel.findUnique({
+      where: { id: novelId },
+      select: { id: true, directorVersion: true, directorEpoch: true, narrativeForm: true },
+    });
+    if (novel) {
+      const director = await readNovelBookDirector(novel);
+      const contract = director ? await new PrismaRunRepository().getContract(director.runId) : null;
+      provider = provider ?? normalizeProvider(contract?.modelConfig?.route);
+      model = model ?? normalizeModel(contract?.modelConfig?.model);
+    }
+  }
+
+  return {
+    novelId,
+    entrypoint: "director_next",
+    stage: "batch_stage_summary",
+    ...(provider ? { provider } : {}),
+    ...(model ? { model } : {}),
+    temperature: typeof input.temperature === "number" ? input.temperature : 0.2,
+  };
+}
+
+function formatStageSummaryError(error: unknown): string {
+  // Never pass domain validation / AppError through model error formatter.
+  if (error instanceof AppError && error.message.trim()) {
+    return error.message.trim();
+  }
+  try {
+    const formatted = formatModelError(error);
+    if (typeof formatted === "string" && formatted.trim()) {
+      return formatted.trim();
+    }
+  } catch {
+    // Fall through to generic Error message extraction.
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message.trim();
+  }
+  return "阶段复盘生成失败，请稍后重试。";
+}
+
+export async function readDirectorBatchStageSummary(
+  novelId: string,
+  options?: { from?: number; to?: number },
+): Promise<DirectorBatchStageSummaryProjection> {
+  const novel = await prisma.novel.findUnique({
+    where: { id: novelId },
+    select: { id: true },
+  });
+  if (!novel) {
+    throw new AppError("小说不存在。", 404);
+  }
+
+  const filterRange =
+    typeof options?.from === "number" && typeof options?.to === "number"
+      ? { from: options.from, to: options.to }
+      : undefined;
+  if (filterRange && filterRange.to < filterRange.from) {
+    throw new AppError("结束章节不能早于起始章节。", 400);
+  }
+
+  // When filterRange is supplied, scope both stored lookup and prose freshness reads strictly to that range.
+  const [settings, storedHistory, scopedLatestList, writtenMeta] = await Promise.all([
+    readBatchStageSummarySettings(novelId),
+    filterRange
+      ? Promise.resolve<BatchStageSummaryStoredPayload[]>([])
+      : readStoredBatchStageSummaries(novelId, { limit: 20 }),
+    filterRange
+      ? readStoredBatchStageSummaries(novelId, { range: filterRange, limit: 1 })
+      : Promise.resolve<BatchStageSummaryStoredPayload[]>([]),
+    loadActiveWrittenChapterMeta(novelId),
+  ]);
+
+  const rawLatest = filterRange
+    ? (scopedLatestList[0] ?? null)
+    : (storedHistory[0] ?? null);
+
+  const recordsToCheck: BatchStageSummaryStoredPayload[] = filterRange
+    ? (rawLatest ? [rawLatest] : [])
+    : storedHistory;
+  const snapshotsById = await loadFreshnessSnapshotsForRecords(
+    novelId,
+    recordsToCheck,
+    writtenMeta,
+  );
+
+  const latest = rawLatest
+    ? attachFreshnessFromScopedMap(rawLatest, writtenMeta, snapshotsById)
+    : null;
+  const history = filterRange
+    ? (latest ? [latest] : [])
+    : storedHistory.map((item) =>
+        attachFreshnessFromScopedMap(item, writtenMeta, snapshotsById),
+      );
+
+  const availableRange = writtenMeta.length > 0
+    ? {
+        from: writtenMeta[0].order,
+        to: writtenMeta[writtenMeta.length - 1].order,
+      }
+    : null;
+  const activeInFlight = findActiveInFlight(novelId, filterRange);
+
+  return {
+    novelId,
+    settings,
+    latest,
+    history,
+    availableRange,
+    inFlight: activeInFlight.inFlight,
+    inFlightRange: activeInFlight.inFlightRange,
+  };
+}
+
+export async function updateDirectorBatchStageSummarySettings(
+  novelId: string,
+  input: unknown,
+): Promise<BatchStageSummarySettings> {
+  const novel = await prisma.novel.findUnique({
+    where: { id: novelId },
+    select: { id: true },
+  });
+  if (!novel) {
+    throw new AppError("小说不存在。", 404);
+  }
+  const parsed = batchStageSummarySettingsSchema.parse(input);
+  return writeBatchStageSummarySettings(novelId, parsed);
+}
+
+export async function generateDirectorBatchStageSummary(
+  novelId: string,
+  input: GenerateBatchStageSummaryInput,
+  deps?: {
+    llmRunner?: BatchStageSummaryLlmRunner;
+  },
+): Promise<GenerateBatchStageSummaryResult> {
+  const range: BatchStageSummaryRange = { from: input.from, to: input.to };
+  const triggerMode = input.triggerMode ?? "manual";
+  const context = await loadBatchStageSummaryContext(novelId, range, {
+    windowNotice: input.windowNotice ?? null,
+  });
+
+  if (triggerMode === "auto") {
+    const existing = (await readStoredBatchStageSummaries(novelId, { range, limit: 1 }))[0] ?? null;
+    if (existing && existing.status === "completed" && existing.fingerprint === context.fingerprint) {
+      return {
+        record: {
+          ...existing,
+          freshness: evaluateBatchStageSummaryFreshness(
+            existing,
+            context.activeChaptersInRange,
+            context.previousBoundary,
+          ),
+        },
+        staleDiscarded: false,
+        skippedReason: null,
+        deduplicated: true,
+        error: null,
+      };
+    }
+  }
+
+  const dedupeKey = `${novelId}:${context.scope}:${context.fingerprint}`;
+  const existingInFlight = inFlightGenerations.get(dedupeKey);
+  if (existingInFlight) {
+    const shared = await existingInFlight;
+    return {
+      ...shared,
+      deduplicated: true,
+    };
+  }
+
+  const llmRunner = deps?.llmRunner ?? defaultLlmRunner;
+  const job = (async (): Promise<GenerateBatchStageSummaryResult> => {
+    const options = await resolveModelOptions(novelId, input);
+    try {
+      const rawOutput = await llmRunner({
+        promptInput: context.promptInput,
+        options,
+      });
+      const verifiedOutput = verifySummaryEvidenceQuotes(
+        rawOutput,
+        context.proseByOrder,
+        context.validOrders,
+        context.previousChapterOrder,
+      );
+      if (verifiedOutput.chapterChecks.length === 0) {
+        throw new AppError(
+          `模型返回的阶段复盘未覆盖第 ${range.from}-${range.to} 章内的任何有效章节，已拦截无效结果，请重试。`,
+          502,
+        );
+      }
+      const persisted = await persistBatchStageSummaryGuarded({
+        novelId,
+        runId: input.runId ?? null,
+        range,
+        status: "completed",
+        triggerMode,
+        fingerprint: context.fingerprint,
+        chapterHashes: context.chapterHashes,
+        chapterOrdersById: context.chapterOrdersById,
+        planHashes: context.planHashes,
+        previousBoundary: context.previousBoundary,
+        coverageNote: context.coverageNote,
+        error: null,
+        summary: verifiedOutput,
+      });
+
+      if (!persisted.persisted || !persisted.record) {
+        const [scopedLive, latestStoredList] = await Promise.all([
+          loadScopedRangeAndBoundaryChapters(novelId, range),
+          readStoredBatchStageSummaries(novelId, { range, limit: 1 }),
+        ]);
+        const latestStored = latestStoredList[0] ?? null;
+        return {
+          record: latestStored
+            ? {
+                ...latestStored,
+                freshness: evaluateBatchStageSummaryFreshness(
+                  latestStored,
+                  scopedLive.chaptersInRange,
+                  scopedLive.previousBoundary,
+                ),
+              }
+            : null,
+          staleDiscarded: persisted.skippedReason === "stale_version",
+          skippedReason: persisted.skippedReason,
+          deduplicated: false,
+          error: null,
+        };
+      }
+
+      return {
+        record: {
+          ...persisted.record,
+          freshness: {
+            status: "fresh",
+            changedChapterOrders: [],
+            reason: null,
+          },
+        },
+        staleDiscarded: false,
+        skippedReason: null,
+        deduplicated: false,
+        error: null,
+      };
+    } catch (error) {
+      const errorMessage = formatStageSummaryError(error);
+      const persistedFailure = await persistBatchStageSummaryGuarded({
+        novelId,
+        runId: input.runId ?? null,
+        range,
+        status: "failed",
+        triggerMode,
+        fingerprint: context.fingerprint,
+        chapterHashes: context.chapterHashes,
+        chapterOrdersById: context.chapterOrdersById,
+        planHashes: context.planHashes,
+        previousBoundary: context.previousBoundary,
+        coverageNote: context.coverageNote,
+        error: errorMessage,
+        summary: null,
+      }).catch(() => ({
+        persisted: false,
+        skippedReason: null as "stale_version" | "existing_completed_same_version" | null,
+        record: null,
+      }));
+
+      const scopedLive = await loadScopedRangeAndBoundaryChapters(novelId, range).catch(() => ({
+        chaptersInRange: [] as ActiveBatchChapterSnapshot[],
+        previousChapter: null,
+        previousBoundary: null,
+      }));
+      if (persistedFailure.persisted && persistedFailure.record) {
+        return {
+          record: {
+            ...persistedFailure.record,
+            freshness: evaluateBatchStageSummaryFreshness(
+              persistedFailure.record,
+              scopedLive.chaptersInRange,
+              scopedLive.previousBoundary,
+            ),
+          },
+          staleDiscarded: false,
+          skippedReason: null,
+          deduplicated: false,
+          error: errorMessage,
+        };
+      }
+
+      const latestStored = (await readStoredBatchStageSummaries(novelId, { range, limit: 1 }).catch(() => []))[0] ?? null;
+      return {
+        record: latestStored
+          ? {
+              ...latestStored,
+              freshness: evaluateBatchStageSummaryFreshness(
+                latestStored,
+                scopedLive.chaptersInRange,
+                scopedLive.previousBoundary,
+              ),
+            }
+          : null,
+        staleDiscarded: persistedFailure.skippedReason === "stale_version",
+        skippedReason: persistedFailure.skippedReason,
+        deduplicated: false,
+        error: errorMessage,
+      };
+    }
+  })();
+
+  inFlightGenerations.set(dedupeKey, job);
+  inFlightMeta.set(dedupeKey, { novelId, scope: context.scope, range });
+  try {
+    return await job;
+  } finally {
+    if (inFlightGenerations.get(dedupeKey) === job) {
+      inFlightGenerations.delete(dedupeKey);
+      inFlightMeta.delete(dedupeKey);
+    }
+  }
+}
+
+export async function triggerBatchStageSummaryIfEnabled(
+  input: TriggerBatchStageSummaryIfEnabledInput,
+  deps?: {
+    llmRunner?: BatchStageSummaryLlmRunner;
+  },
+): Promise<TriggerBatchStageSummaryIfEnabledResult> {
+  try {
+    const settings = await readBatchStageSummarySettings(input.novelId);
+    if (!settings.autoRunOnBatchComplete) {
+      return {
+        triggered: false,
+        reason: "disabled",
+      };
+    }
+
+    const normalized = normalizeBatchStageSummaryRange(input.range);
+    const effectiveRange = normalized.range;
+    const totalSpan = normalized.originalRange.to - normalized.originalRange.from + 1;
+    const windowNotice = normalized.clamped
+      ? `因本次完成批次共 ${totalSpan} 章（第 ${normalized.originalRange.from}-${normalized.originalRange.to} 章），超过单次复盘上限 ${MAX_BATCH_STAGE_SUMMARY_SPAN} 章，本次自动复盘已按批次末尾窗口覆盖第 ${effectiveRange.from}-${effectiveRange.to} 章。`
+      : null;
+
+    const result = await generateDirectorBatchStageSummary(
+      input.novelId,
+      {
+        from: effectiveRange.from,
+        to: effectiveRange.to,
+        runId: input.runId ?? null,
+        triggerMode: "auto",
+        provider: input.provider,
+        model: input.model,
+        temperature: input.temperature,
+        windowNotice,
+      },
+      deps,
+    );
+    return {
+      triggered: true,
+      reason: "triggered",
+      result,
+    };
+  } catch (error) {
+    const message = formatStageSummaryError(error);
+    console.warn(
+      `[director.batch_stage_summary] non-blocking auto trigger skipped/failed novelId=${input.novelId} range=${input.range.from}-${input.range.to}: ${message}`,
+    );
+    return {
+      triggered: false,
+      reason: "failed_non_blocking",
+      error: message,
+    };
+  }
+}
