@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import {
   alignParagraphDiff,
   applyParagraphAdoption,
+  applyParagraphAdoptionWithCursor,
   buildHistoryComparisonMarkdown,
   buildHistoryExtractFilename,
   createHistoryAdoptionSession,
   insertTextAtCursor,
   pushHistoryAdoption,
+  remapCursorAfterTextEdit,
   resetHistoryAdoption,
   splitParagraphSegments,
   undoHistoryAdoption,
@@ -106,21 +108,75 @@ test("T08 insertTextAtCursor inserts strictly at cursor offset without overwriti
   assert.ok(result.nextText.includes("中间保留内容"));
 });
 
-test("T08 HistoryAdoptionSession supports multi-step adoption, undo, and reset", () => {
-  let session = createHistoryAdoptionSession("原文A\n\n原文B");
-  session = pushHistoryAdoption(session, "历史A\n\n原文B");
-  session = pushHistoryAdoption(session, "历史A\n\n历史B");
-  assert.equal(session.undoStack.length, 2);
-  assert.equal(session.currentText, "历史A\n\n历史B");
+test("T08 HistoryAdoptionSession remaps cursor across paragraph replace/insert and restores cursor on undo/reset", () => {
+  const initialText = "第一段短句。\n\n第二段：光标在这里结束。";
+  const initialCursor = { start: initialText.indexOf("光标"), end: initialText.indexOf("光标") };
+  let session = createHistoryAdoptionSession(initialText, initialCursor);
 
+  const historyText = "第一段被替换为一段更长的历史版本正文内容。\n\n第二段：光标在这里结束。";
+  const diff = alignParagraphDiff(session.currentText, historyText);
+  const firstModifiedRow = diff.rows[0];
+  assert.equal(firstModifiedRow.status, "modified");
+
+  // Replacing paragraph 1 shifts cursor in paragraph 2 cleanly to still point right before "光标"
+  const replaced = applyParagraphAdoptionWithCursor(session.currentText, firstModifiedRow, "replace", session.cursor);
+  session = pushHistoryAdoption(session, replaced.nextText, replaced.nextCursor);
+  assert.equal(session.currentText.slice(session.cursor.start, session.cursor.start + 2), "光标");
+
+  // Now inserting at cursor lands right before "光标" instead of drifting into the middle of another sentence
+  const inserted = insertTextAtCursor(session.currentText, "【插句】", session.cursor);
+  session = pushHistoryAdoption(session, inserted.nextText, { start: inserted.nextCursor, end: inserted.nextCursor });
+  assert.ok(session.currentText.includes("第二段：【插句】光标在这里结束。"));
+
+  // Undo restores BOTH text and remapped cursor right before "光标"
   session = undoHistoryAdoption(session);
-  assert.equal(session.undoStack.length, 1);
-  assert.equal(session.currentText, "历史A\n\n原文B");
+  assert.equal(session.currentText.slice(session.cursor.start, session.cursor.start + 2), "光标");
+  assert.equal(session.currentText.includes("【插句】"), false);
 
-  session = pushHistoryAdoption(session, "历史A\n\n历史B2");
+  // Second undo restores initial text and initial cursor
+  session = undoHistoryAdoption(session);
+  assert.equal(session.currentText, initialText);
+  assert.deepEqual(session.cursor, initialCursor);
+
+  // Reset restores both base text and base cursor
+  const directShift = remapCursorAfterTextEdit({ start: 20, end: 24 }, 5, 10, 15);
+  assert.deepEqual(directShift, { start: 30, end: 34 });
+  session = pushHistoryAdoption(session, "临时文本", { start: 2, end: 2 });
   session = resetHistoryAdoption(session);
-  assert.equal(session.undoStack.length, 0);
-  assert.equal(session.currentText, "原文A\n\n原文B");
+  assert.equal(session.currentText, initialText);
+  assert.deepEqual(session.cursor, initialCursor);
+});
+
+test("T07 Markdown export supports localized English labels as well as default Chinese labels", () => {
+  const englishMd = buildHistoryComparisonMarkdown({
+    chapterOrder: 12,
+    chapterTitle: "Old Branch",
+    snapshotLabel: "Manual snapshot",
+    snapshotCreatedAt: "2026-12-16 10:00:00",
+    currentText: "Paragraph one.\n\nParagraph two revised.",
+    historicalText: "Paragraph one.\n\nParagraph two original.",
+    labels: {
+      untitledChapter: "Untitled chapter",
+      fieldSeparator: ": ",
+      formatChapterHeading: (order, title) => `Ch. ${order} · ${title}`,
+      snapshotLabelField: "Snapshot",
+      snapshotTimeField: "Captured at",
+      exportModeField: "Export mode",
+      deletedExtractMode: "Read-only extraction of deleted chapter",
+      paragraphCompareMode: "Paragraph comparison (read-only)",
+      deletedChapterNotice: "Deleted from live book.",
+      historicalProseHeading: "Snapshot prose",
+      emptyProsePlaceholder: "(Empty)",
+      formatSummaryLine: (s) => `${s.totalRows} paragraphs · ${s.modifiedCount} revised`,
+      formatParagraphHeading: (seq, status) => `Paragraph ${seq} (${status})`,
+      currentProseSubheading: "Current saved prose",
+      historyProseSubheading: "Selected version",
+    },
+  });
+  assert.match(englishMd, /^# Ch\. 12 · Old Branch/m);
+  assert.match(englishMd, /- Export mode: Paragraph comparison \(read-only\)/);
+  assert.match(englishMd, /### Current saved prose/);
+  assert.match(englishMd, /### Selected version/);
 });
 
 test("T07 Markdown export handles both deleted read-only chapters and paragraph comparison reports", () => {

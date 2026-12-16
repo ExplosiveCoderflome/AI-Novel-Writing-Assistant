@@ -11,8 +11,9 @@ import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { ParagraphCompareView } from "./ParagraphCompareView";
+import { buildLocalizedComparisonExportLabels } from "./exportComparison";
 import {
-  applyParagraphAdoption,
+  applyParagraphAdoptionWithCursor,
   buildHistoryComparisonMarkdown,
   buildHistoryExtractFilename,
   createHistoryAdoptionSession,
@@ -65,24 +66,34 @@ export function ChapterVersionsDialog({
   const queryClient = useQueryClient();
   const [selectedSnapshotId, setSelectedSnapshotId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [adoptionSession, setAdoptionSession] = useState<HistoryAdoptionSession>(() =>
-    createHistoryAdoptionSession(currentContent),
-  );
   const editorCursorStart = editorCursor?.start ?? null;
   const editorCursorEnd = editorCursor?.end ?? null;
-  const [activeCursor, setActiveCursor] = useState<{ start: number; end: number } | null>(
-    editorCursorStart !== null ? { start: editorCursorStart, end: editorCursorEnd ?? editorCursorStart } : null,
+  const initialCursor = editorCursorStart !== null
+    ? { start: editorCursorStart, end: editorCursorEnd ?? editorCursorStart }
+    : null;
+  const [adoptionSession, setAdoptionSession] = useState<HistoryAdoptionSession>(() =>
+    createHistoryAdoptionSession(currentContent, initialCursor),
   );
 
   useEffect(() => {
-    setAdoptionSession((prev) => (prev.baseText === currentContent ? prev : createHistoryAdoptionSession(currentContent)));
-  }, [currentContent]);
-
-  useEffect(() => {
-    setActiveCursor(
-      editorCursorStart !== null ? { start: editorCursorStart, end: editorCursorEnd ?? editorCursorStart } : null,
-    );
-  }, [editorCursorStart, editorCursorEnd]);
+    setAdoptionSession((prev) => {
+      const nextCursor = editorCursorStart !== null
+        ? { start: editorCursorStart, end: editorCursorEnd ?? editorCursorStart }
+        : null;
+      if (prev.baseText === currentContent) {
+        if (prev.undoStack.length === 0) {
+          const sameCursor =
+            (prev.baseCursor?.start ?? null) === (nextCursor?.start ?? null)
+            && (prev.baseCursor?.end ?? null) === (nextCursor?.end ?? null);
+          if (!sameCursor) {
+            return createHistoryAdoptionSession(currentContent, nextCursor);
+          }
+        }
+        return prev;
+      }
+      return createHistoryAdoptionSession(currentContent, nextCursor);
+    });
+  }, [currentContent, editorCursorStart, editorCursorEnd]);
 
   const listQuery = useQuery({
     queryKey: ["director-chapter-snapshots", novelId, chapterId],
@@ -125,6 +136,7 @@ export function ChapterVersionsDialog({
 
   const selectedDetail = detailQuery.data?.data ?? null;
   const workingText = adoptionSession.currentText;
+  const activeCursor = adoptionSession.cursor;
   const stagedAdoptionCount = adoptionSession.undoStack.length;
   const currentLength = workingText.length;
   const currentLabel = isComparingDraft
@@ -151,6 +163,7 @@ export function ChapterVersionsDialog({
       snapshotCreatedAt: formatSnapshotTime(selectedDetail.createdAt),
       currentText: workingText,
       historicalText: selectedDetail.content,
+      labels: buildLocalizedComparisonExportLabels(),
     });
     const filename = buildHistoryExtractFilename({
       chapterOrder,
@@ -174,19 +187,18 @@ export function ChapterVersionsDialog({
 
   const handleAdoptParagraph = (row: ParagraphDiffRow, mode: ParagraphAdoptionMode) => {
     if (isLocked || !onLoadIntoDraft) return;
-    const nextText = applyParagraphAdoption(adoptionSession.currentText, row, mode);
-    setAdoptionSession((prev) => pushHistoryAdoption(prev, nextText));
+    setAdoptionSession((prev) => {
+      const { nextText, nextCursor } = applyParagraphAdoptionWithCursor(prev.currentText, row, mode, prev.cursor);
+      return pushHistoryAdoption(prev, nextText, nextCursor);
+    });
   };
 
   const handleInsertAtCursor = (historicalParagraph: string) => {
     if (isLocked || !onLoadIntoDraft) return;
-    const { nextText, nextCursor } = insertTextAtCursor(
-      adoptionSession.currentText,
-      historicalParagraph,
-      activeCursor,
-    );
-    setAdoptionSession((prev) => pushHistoryAdoption(prev, nextText));
-    setActiveCursor({ start: nextCursor, end: nextCursor });
+    setAdoptionSession((prev) => {
+      const { nextText, nextCursor } = insertTextAtCursor(prev.currentText, historicalParagraph, prev.cursor);
+      return pushHistoryAdoption(prev, nextText, { start: nextCursor, end: nextCursor });
+    });
   };
 
   return (
@@ -341,11 +353,6 @@ export function ChapterVersionsDialog({
                 onUndoAdoption={() => setAdoptionSession((prev) => undoHistoryAdoption(prev))}
                 onResetAdoption={() => {
                   setAdoptionSession((prev) => resetHistoryAdoption(prev));
-                  setActiveCursor(
-                    editorCursorStart !== null
-                      ? { start: editorCursorStart, end: editorCursorEnd ?? editorCursorStart }
-                      : null,
-                  );
                 }}
               />
             </div>

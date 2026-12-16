@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { ParagraphCompareView } from "./ParagraphCompareView";
+import { buildLocalizedComparisonExportLabels } from "./exportComparison";
 import {
   buildHistoryComparisonMarkdown,
   buildHistoryExtractFilename,
@@ -198,6 +199,7 @@ export function BookHistoryDialog({
       isDeletedChapter,
       currentText: isDeletedChapter ? "" : currentChapterText,
       historicalText: extractedDetail.content,
+      labels: buildLocalizedComparisonExportLabels(),
     });
     const filename = buildHistoryExtractFilename({
       chapterOrder: selectedSnapshotChapter.chapterOrder,

@@ -83,4 +83,13 @@ export default {
   snapshotNotIncludedLabel: "不含以下数据",
   emptyParagraphPlaceholder: "（此版本无对应段落）",
   paragraphIndexLabel: "第 {{index}} 段",
+  exportUntitledChapter: "未命名章节",
+  exportSnapshotLabelField: "历史快照",
+  exportSnapshotTimeField: "快照时间",
+  exportModeField: "导出模式",
+  exportModeDeletedExtract: "已删章节只读提取",
+  exportModeParagraphCompare: "逐段对比导出（只读）",
+  exportHistoricalProseHeading: "历史快照正文",
+  exportEmptyProsePlaceholder: "（空）",
+  exportParagraphHeading: "第 {{index}} 段（{{status}}）",
 } as const;

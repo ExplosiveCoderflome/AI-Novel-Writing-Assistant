@@ -31,10 +31,22 @@ export interface ParagraphDiffResult {
   summary: ParagraphDiffSummary;
 }
 
+export interface EditorCursorRange {
+  start: number;
+  end: number;
+}
+
+export interface HistoryAdoptionSnapshot {
+  text: string;
+  cursor: EditorCursorRange | null;
+}
+
 export interface HistoryAdoptionSession {
   baseText: string;
+  baseCursor: EditorCursorRange | null;
   currentText: string;
-  undoStack: string[];
+  cursor: EditorCursorRange | null;
+  undoStack: HistoryAdoptionSnapshot[];
 }
 
 const MAX_LCS_CELLS = 250_000;
@@ -260,6 +272,99 @@ export function alignParagraphDiff(currentText: string, historicalText: string):
   };
 }
 
+export function remapCursorAfterTextEdit(
+  cursor: EditorCursorRange | null,
+  editStart: number,
+  editEnd: number,
+  replacementLength: number,
+): EditorCursorRange | null {
+  if (!cursor) {
+    return null;
+  }
+  const delta = replacementLength - (editEnd - editStart);
+  const remapOffset = (offset: number): number => {
+    if (offset <= editStart) return offset;
+    if (offset >= editEnd) return Math.max(0, offset + delta);
+    return editStart + replacementLength;
+  };
+  const nextStart = remapOffset(cursor.start);
+  const nextEnd = Math.max(nextStart, remapOffset(cursor.end));
+  return { start: nextStart, end: nextEnd };
+}
+
+/**
+ * Applies ONLY a single historical paragraph into currentText and remaps the editor cursor
+ * deterministically across the spliced range without altering any other paragraph.
+ */
+export function applyParagraphAdoptionWithCursor(
+  currentText: string,
+  row: ParagraphDiffRow,
+  mode: ParagraphAdoptionMode,
+  cursor: EditorCursorRange | null,
+): { nextText: string; nextCursor: EditorCursorRange | null } {
+  const historySegment = row.history;
+  if (!historySegment) {
+    return { nextText: currentText, nextCursor: cursor };
+  }
+
+  const separator = detectParagraphSeparator(currentText);
+
+  if (mode === "replace" && row.current) {
+    const replacement = historySegment.text;
+    const nextText =
+      currentText.slice(0, row.current.from)
+      + replacement
+      + currentText.slice(row.current.to);
+    return {
+      nextText,
+      nextCursor: remapCursorAfterTextEdit(cursor, row.current.from, row.current.to, replacement.length),
+    };
+  }
+
+  if (mode === "insert_after") {
+    if (!currentText.trim()) {
+      return {
+        nextText: historySegment.text,
+        nextCursor: remapCursorAfterTextEdit(cursor, 0, currentText.length, historySegment.text.length),
+      };
+    }
+    const currentSegments = splitParagraphSegments(currentText);
+    const anchor = row.current
+      ?? (row.insertAfterCurrentIndex !== null ? currentSegments[row.insertAfterCurrentIndex] ?? null : null);
+    if (anchor) {
+      const insertion = separator + historySegment.text;
+      const nextText =
+        currentText.slice(0, anchor.to)
+        + insertion
+        + currentText.slice(anchor.to);
+      return {
+        nextText,
+        nextCursor: remapCursorAfterTextEdit(cursor, anchor.to, anchor.to, insertion.length),
+      };
+    }
+    const prefix = historySegment.text + separator;
+    return {
+      nextText: prefix + currentText,
+      nextCursor: remapCursorAfterTextEdit(cursor, 0, 0, prefix.length),
+    };
+  }
+
+  // mode === "append" (or replace fallback when no matching current paragraph exists)
+  if (!currentText.trim()) {
+    return {
+      nextText: historySegment.text,
+      nextCursor: remapCursorAfterTextEdit(cursor, 0, currentText.length, historySegment.text.length),
+    };
+  }
+  const trimmedRight = currentText.replace(/[ \t\r\n]+$/, "");
+  const suffix = `${separator}${historySegment.text}`;
+  const nextText = `${trimmedRight}${suffix}`;
+  return {
+    nextText,
+    nextCursor: remapCursorAfterTextEdit(cursor, trimmedRight.length, currentText.length, suffix.length),
+  };
+}
+
 /**
  * Applies ONLY a single historical paragraph into currentText without altering any other paragraph.
  */
@@ -268,45 +373,7 @@ export function applyParagraphAdoption(
   row: ParagraphDiffRow,
   mode: ParagraphAdoptionMode,
 ): string {
-  const historySegment = row.history;
-  if (!historySegment) {
-    return currentText;
-  }
-
-  const separator = detectParagraphSeparator(currentText);
-
-  if (mode === "replace" && row.current) {
-    return (
-      currentText.slice(0, row.current.from)
-      + historySegment.text
-      + currentText.slice(row.current.to)
-    );
-  }
-
-  if (mode === "insert_after") {
-    if (!currentText.trim()) {
-      return historySegment.text;
-    }
-    const currentSegments = splitParagraphSegments(currentText);
-    const anchor = row.current
-      ?? (row.insertAfterCurrentIndex !== null ? currentSegments[row.insertAfterCurrentIndex] ?? null : null);
-    if (anchor) {
-      return (
-        currentText.slice(0, anchor.to)
-        + separator
-        + historySegment.text
-        + currentText.slice(anchor.to)
-      );
-    }
-    return historySegment.text + separator + currentText;
-  }
-
-  // mode === "append" (or replace fallback when no matching current paragraph exists)
-  if (!currentText.trim()) {
-    return historySegment.text;
-  }
-  const trimmedRight = currentText.replace(/[ \t\r\n]+$/, "");
-  return `${trimmedRight}${separator}${historySegment.text}`;
+  return applyParagraphAdoptionWithCursor(currentText, row, mode, null).nextText;
 }
 
 /**
@@ -341,10 +408,16 @@ export function insertTextAtCursor(
   };
 }
 
-export function createHistoryAdoptionSession(initialText: string): HistoryAdoptionSession {
+export function createHistoryAdoptionSession(
+  initialText: string,
+  initialCursor: EditorCursorRange | null = null,
+): HistoryAdoptionSession {
+  const clonedCursor = initialCursor ? { start: initialCursor.start, end: initialCursor.end } : null;
   return {
     baseText: initialText,
+    baseCursor: clonedCursor,
     currentText: initialText,
+    cursor: clonedCursor,
     undoStack: [],
   };
 }
@@ -352,14 +425,17 @@ export function createHistoryAdoptionSession(initialText: string): HistoryAdopti
 export function pushHistoryAdoption(
   session: HistoryAdoptionSession,
   nextText: string,
+  nextCursor: EditorCursorRange | null = session.cursor,
 ): HistoryAdoptionSession {
   if (nextText === session.currentText) {
     return session;
   }
   return {
     baseText: session.baseText,
+    baseCursor: session.baseCursor,
     currentText: nextText,
-    undoStack: [...session.undoStack, session.currentText],
+    cursor: nextCursor ? { start: nextCursor.start, end: nextCursor.end } : null,
+    undoStack: [...session.undoStack, { text: session.currentText, cursor: session.cursor }],
   };
 }
 
@@ -367,10 +443,12 @@ export function undoHistoryAdoption(session: HistoryAdoptionSession): HistoryAdo
   if (session.undoStack.length === 0) {
     return session;
   }
-  const previousText = session.undoStack[session.undoStack.length - 1];
+  const previous = session.undoStack[session.undoStack.length - 1];
   return {
     baseText: session.baseText,
-    currentText: previousText,
+    baseCursor: session.baseCursor,
+    currentText: previous.text,
+    cursor: previous.cursor ? { start: previous.cursor.start, end: previous.cursor.end } : null,
     undoStack: session.undoStack.slice(0, -1),
   };
 }
@@ -381,10 +459,57 @@ export function resetHistoryAdoption(session: HistoryAdoptionSession): HistoryAd
   }
   return {
     baseText: session.baseText,
+    baseCursor: session.baseCursor,
     currentText: session.baseText,
+    cursor: session.baseCursor ? { start: session.baseCursor.start, end: session.baseCursor.end } : null,
     undoStack: [],
   };
 }
+
+export interface HistoryComparisonExportLabels {
+  untitledChapter: string;
+  fieldSeparator?: string;
+  formatChapterHeading: (order: number, title: string) => string;
+  snapshotLabelField: string;
+  snapshotTimeField: string;
+  exportModeField: string;
+  deletedExtractMode: string;
+  paragraphCompareMode: string;
+  deletedChapterNotice: string;
+  historicalProseHeading: string;
+  emptyProsePlaceholder: string;
+  formatSummaryLine: (summary: ParagraphDiffSummary) => string;
+  formatParagraphHeading: (seq: number, status: ParagraphDiffStatus) => string;
+  currentProseSubheading: string;
+  historyProseSubheading: string;
+}
+
+const DEFAULT_ZH_EXPORT_LABELS: HistoryComparisonExportLabels = {
+  untitledChapter: "未命名章节",
+  formatChapterHeading: (order, title) => `第 ${order} 章 · ${title}`,
+  snapshotLabelField: "历史快照",
+  snapshotTimeField: "快照时间",
+  exportModeField: "导出模式",
+  deletedExtractMode: "已删章节只读提取",
+  paragraphCompareMode: "逐段对比导出（只读）",
+  deletedChapterNotice: "该章节已在当前书稿中删除；以下内容为历史快照只读提取，未对正式书稿执行任何恢复或写入。",
+  historicalProseHeading: "历史快照正文",
+  emptyProsePlaceholder: "（空）",
+  formatSummaryLine: (summary) =>
+    `段落对比汇总：共 ${summary.totalRows} 段（一致 ${summary.sameCount} · 改写 ${summary.modifiedCount} · 仅当前有 ${summary.currentOnlyCount} · 仅历史有 ${summary.historyOnlyCount}）`,
+  formatParagraphHeading: (seq, status) => {
+    const label = status === "same"
+      ? "一致"
+      : status === "modified"
+        ? "改写"
+        : status === "current_only"
+          ? "仅当前草稿有"
+          : "仅历史版本有";
+    return `第 ${seq} 段（${label}）`;
+  },
+  currentProseSubheading: "当前正文",
+  historyProseSubheading: "历史版本",
+};
 
 export interface HistoryComparisonExportInput {
   chapterOrder: number;
@@ -394,26 +519,33 @@ export interface HistoryComparisonExportInput {
   isDeletedChapter?: boolean;
   currentText: string;
   historicalText: string;
+  labels?: Partial<HistoryComparisonExportLabels>;
 }
 
 export function buildHistoryComparisonMarkdown(input: HistoryComparisonExportInput): string {
+  const labels: HistoryComparisonExportLabels = {
+    ...DEFAULT_ZH_EXPORT_LABELS,
+    ...input.labels,
+  };
+  const sep = labels.fieldSeparator ?? "：";
+  const resolvedTitle = input.chapterTitle?.trim() || labels.untitledChapter;
   const headerLines = [
-    `# 第 ${input.chapterOrder} 章 · ${input.chapterTitle || "未命名章节"}`,
+    `# ${labels.formatChapterHeading(input.chapterOrder, resolvedTitle)}`,
     "",
-    `- 历史快照：${input.snapshotLabel}`,
-    `- 快照时间：${input.snapshotCreatedAt}`,
-    `- 导出模式：${input.isDeletedChapter ? "已删章节只读提取" : "逐段对比导出（只读）"}`,
+    `- ${labels.snapshotLabelField}${sep}${input.snapshotLabel}`,
+    `- ${labels.snapshotTimeField}${sep}${input.snapshotCreatedAt}`,
+    `- ${labels.exportModeField}${sep}${input.isDeletedChapter ? labels.deletedExtractMode : labels.paragraphCompareMode}`,
     "",
   ];
 
   if (input.isDeletedChapter) {
     return [
       ...headerLines,
-      "> 该章节已在当前书稿中删除；以下内容为历史快照只读提取，未对正式书稿执行任何恢复或写入。",
+      `> ${labels.deletedChapterNotice}`,
       "",
-      "## 历史快照正文",
+      `## ${labels.historicalProseHeading}`,
       "",
-      input.historicalText || "（空）",
+      input.historicalText || labels.emptyProsePlaceholder,
       "",
     ].join("\n");
   }
@@ -421,31 +553,32 @@ export function buildHistoryComparisonMarkdown(input: HistoryComparisonExportInp
   const diff = alignParagraphDiff(input.currentText, input.historicalText);
   const lines = [
     ...headerLines,
-    `- 段落对比汇总：共 ${diff.summary.totalRows} 段（一致 ${diff.summary.sameCount} · 改写 ${diff.summary.modifiedCount} · 仅当前有 ${diff.summary.currentOnlyCount} · 仅历史有 ${diff.summary.historyOnlyCount}）`,
+    `- ${labels.formatSummaryLine(diff.summary)}`,
     "",
   ];
 
   for (const row of diff.rows) {
     const seq = row.rowIndex + 1;
+    const heading = `## ${labels.formatParagraphHeading(seq, row.status)}`;
     if (row.status === "same") {
-      lines.push(`## 第 ${seq} 段（一致）`, "", row.current?.text ?? "", "");
+      lines.push(heading, "", row.current?.text ?? "", "");
     } else if (row.status === "modified") {
       lines.push(
-        `## 第 ${seq} 段（改写）`,
+        heading,
         "",
-        "### 当前正文",
+        `### ${labels.currentProseSubheading}`,
         "",
         row.current?.text ?? "",
         "",
-        "### 历史版本",
+        `### ${labels.historyProseSubheading}`,
         "",
         row.history?.text ?? "",
         "",
       );
     } else if (row.status === "current_only") {
-      lines.push(`## 第 ${seq} 段（仅当前草稿有）`, "", row.current?.text ?? "", "");
+      lines.push(heading, "", row.current?.text ?? "", "");
     } else {
-      lines.push(`## 第 ${seq} 段（仅历史版本有）`, "", row.history?.text ?? "", "");
+      lines.push(heading, "", row.history?.text ?? "", "");
     }
   }
 

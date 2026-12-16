@@ -83,4 +83,13 @@ export default {
   snapshotNotIncludedLabel: "Not included",
   emptyParagraphPlaceholder: "(No matching paragraph)",
   paragraphIndexLabel: "Paragraph {{index}}",
+  exportUntitledChapter: "Untitled chapter",
+  exportSnapshotLabelField: "Snapshot",
+  exportSnapshotTimeField: "Captured at",
+  exportModeField: "Export mode",
+  exportModeDeletedExtract: "Read-only extraction of deleted chapter",
+  exportModeParagraphCompare: "Paragraph comparison (read-only)",
+  exportHistoricalProseHeading: "Snapshot prose",
+  exportEmptyProsePlaceholder: "(Empty)",
+  exportParagraphHeading: "Paragraph {{index}} ({{status}})",
 } as const;
