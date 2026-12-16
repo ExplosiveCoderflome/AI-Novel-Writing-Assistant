@@ -17,14 +17,24 @@ V2 创作工作台需要承载从几十章短长篇到两千章以上超长篇�
 4. **前端过期响应与缓存保护**：
    - `chapterProseLoader.ts` 与 `useWorkspaceChapterProse.ts` 通过单调请求序号、`AbortController`、书/稿本/章节 ID 及 `updatedAt`/字数/哈希版本比较，阻止快切或后台更新后的旧正文响应覆盖新章节或新版本缓存。
    - 增量刷新合并时，元数据未变化的已加载章节同时保留其缓存正文与 `executionPlans`；行内编辑未保存期间永不静默覆盖当前编辑草稿。
+5. **章末变化、失败局部补做与下一章上下文回执（T09）**：
+   - `chapterChangeReport.ts` 只读投影仅引用轻量契约 `server/src/services/novel/chapterEditor/synchronization/contracts.ts`，严禁引入同步执行服务；当正文更新或资料同步失败时显式标记 `evidenceFreshness.status = "stale"` 并隐藏旧回顾与失效原句。
+   - 局部补做由独立写入口 `chapterSyncRetry.ts`（`POST /director-next/novels/:novelId/chapters/:chapterId/retry-sync`）承接，仅重排失败/过期步骤，已完成与整理中步骤幂等跳过，绝不改动已保存正文或导演运行状态。
+   - `chapterContextDeliveryReceipt.ts` 在 `novel.chapter.writer` 执行完成时非阻塞记录实际选入与预算裁剪省略的上下文块，供上一章章末面板展示下一章实际送入材料核对。
 
 ## 相关模块
 
 - `shared/types/director/workspaceStatus.ts`
+- `shared/types/director/chapterChangeReport.ts`
 - `server/src/db/sqlWhitespace.ts`
 - `server/src/app/director/workspace.ts`
 - `server/src/app/director/workspace/workspaceStatus.ts`
 - `server/src/app/director/workspace/chapterProse.ts`
+- `server/src/app/director/workspace/chapterChangeReport.ts`
+- `server/src/app/director/workspace/chapterSyncRetry.ts`
+- `server/src/services/novel/chapterEditor/synchronization/contracts.ts`
+- `server/src/services/novel/runtime/chapterContextDeliveryReceipt.ts`
 - `server/src/services/novel/catalog/queries/NovelBookProgressQuery.ts`
 - `client/src/pages/directorNext/workspace/chapterProseLoader.ts`
 - `client/src/pages/directorNext/workspace/useWorkspaceChapterProse.ts`
+- `client/src/pages/directorNext/workspace/changes/ChapterChangeReportPanel.tsx`

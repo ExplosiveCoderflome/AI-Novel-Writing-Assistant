@@ -4,15 +4,9 @@ import { prisma } from "../../../../db/prisma";
 import { NovelSideEffectJobService } from "../../../../events/sideEffects/queue";
 import { buildChapterArtifactContentHash } from "../../runtime/artifactSync/ChapterArtifactContentVersion";
 import { CHAPTER_ARTIFACT_BOUNDARY_TYPE } from "../../runtime/artifactSync/ChapterArtifactSyncBoundary";
+import { MANUAL_CHAPTER_SYNC_TYPE, type ManualChapterSyncPayload } from "./contracts";
 
-export const MANUAL_CHAPTER_SYNC_TYPE = "manual_chapter_sync:v1";
-export interface ManualChapterSyncPayload {
-  novelId: string;
-  chapterId: string;
-  contentHash: string;
-  revision: string;
-  renameOperationId?: string;
-}
+export { MANUAL_CHAPTER_SYNC_TYPE, type ManualChapterSyncPayload };
 
 /** The body and the obligation to refresh its derived assets commit together. */
 export async function queueManualChapterSync(tx: Prisma.TransactionClient, chapter: {

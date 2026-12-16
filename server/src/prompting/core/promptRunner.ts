@@ -25,6 +25,7 @@ import {
 } from "../../llm/usageTracking";
 import { logMemoryUsage } from "../../runtime/memoryTelemetry";
 import { toText } from "../../services/novel/novelP0Utils";
+import { recordChapterContextDeliveryReceipt } from "../../services/novel/runtime/chapterContextDeliveryReceipt";
 import { beginLlmLiveSession } from "../../platform/llm/live/llmLiveSession";
 import { ReasoningStreamCollector } from "../../llm/reasoning";
 import { resolveStructuredRepairGuidance } from "./writingLanguageRepair";
@@ -281,6 +282,18 @@ function recordPromptCompletion(input: {
     emptyOutput: isPromptOutputEmpty(input.output),
     tokenUsage: input.tokenUsage,
   });
+  if (input.asset.id === "novel.chapter.writer" && input.invocation.novelId && input.invocation.chapterId) {
+    void recordChapterContextDeliveryReceipt({
+      novelId: input.invocation.novelId,
+      chapterId: input.invocation.chapterId,
+      promptId: input.asset.id,
+      promptVersion: input.asset.version,
+      stage: input.invocation.stage ?? null,
+      selectedBlocks: input.context.blocks,
+      droppedBlockIds: input.context.droppedBlockIds,
+      summarizedBlockIds: input.context.summarizedBlockIds,
+    }).catch(() => {});
+  }
 }
 
 function recordPromptFailure(input: {

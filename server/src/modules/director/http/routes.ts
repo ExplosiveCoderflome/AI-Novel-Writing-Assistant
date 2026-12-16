@@ -26,6 +26,11 @@ export interface DirectorNextHttpDeps {
   readProductionFlow?: (novelId: string, options?: { chapterId?: string; locale?: "zh-CN" | "en" }) => Promise<unknown>;
   readChapterContractPreview?: (novelId: string, chapterId: string) => Promise<unknown>;
   readChapterChangeReport?: (novelId: string, chapterId: string) => Promise<unknown>;
+  retryChapterSync?: (
+    novelId: string,
+    chapterId: string,
+    options?: { steps?: Array<"artifact_sync" | "timeline_sync" | "voice_reverification"> },
+  ) => Promise<unknown>;
   annotateVolumeSummaries?: (novelId: string, ids: string[]) => Promise<unknown>;
   readLedgers?: (novelId: string) => Promise<unknown>;
   readBookHistory?: (novelId: string) => Promise<unknown>;
@@ -343,6 +348,18 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     if (!deps.readChapterChangeReport) {res.status(404).json({success:false,error:"章节变化报告暂不可用。"});return;}
     try {
       res.json({success:true,data:await deps.readChapterChangeReport(ids.data.novelId,ids.data.chapterId)});
+    } catch (error) { if (!sendKnownError(res,error)) throw error; }
+  }));
+  router.post("/novels/:novelId/chapters/:chapterId/retry-sync",asyncRoute(async(req,res)=>{
+    const ids = z.object({novelId:nonEmpty,chapterId:nonEmpty}).safeParse(req.params);
+    const body = z.object({
+      steps: z.array(z.enum(["artifact_sync", "timeline_sync", "voice_reverification"])).max(3).optional(),
+    }).safeParse(req.body ?? {});
+    if (!ids.success) {sendValidationError(res,ids.error);return;}
+    if (!body.success) {sendValidationError(res,body.error);return;}
+    if (!deps.retryChapterSync) {res.status(404).json({success:false,error:"章节资料补做入口暂不可用。"});return;}
+    try {
+      res.json({success:true,data:await deps.retryChapterSync(ids.data.novelId,ids.data.chapterId,body.data)});
     } catch (error) { if (!sendKnownError(res,error)) throw error; }
   }));
   router.post("/novels/:novelId/volume-summary-emphasis",asyncRoute(async(req,res)=>{
