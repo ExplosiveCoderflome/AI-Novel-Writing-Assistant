@@ -292,6 +292,9 @@ function recordPromptCompletion(input: {
       selectedBlocks: input.context.blocks,
       droppedBlockIds: input.context.droppedBlockIds,
       summarizedBlockIds: input.context.summarizedBlockIds,
+      allBlockGroupsById: input.context.blockGroupsById
+        ? new Map(Object.entries(input.context.blockGroupsById))
+        : undefined,
     }).catch(() => {});
   }
 }

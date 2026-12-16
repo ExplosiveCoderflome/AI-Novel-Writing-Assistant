@@ -313,13 +313,26 @@ export async function runChapterPostRestoreFollowUps(params: {
     }
   }
 
-  if (failedTasks.length > 0) {
+  let mergedFailedTasks: StoredPendingFollowUpRecord["failedTasks"] = [...failedTasks];
+  if (taskFilter) {
+    const existingPending = await readPendingPostRestoreFollowUp(novelId, chapterId).catch(() => null);
+    if (existingPending && existingPending.contentHash === contentHash && existingPending.failedTasks.length > 0) {
+      const preservedTasks = existingPending.failedTasks.filter((item) => !taskFilter.has(item.task));
+      const seen = new Set(failedTasks.map((item) => item.task));
+      mergedFailedTasks = [
+        ...preservedTasks.filter((item) => !seen.has(item.task)),
+        ...failedTasks,
+      ];
+    }
+  }
+
+  if (mergedFailedTasks.length > 0) {
     await persistPendingFollowUpRecord(novelId, {
       chapterId,
       chapterOrder,
       chapterTitle,
       contentHash,
-      failedTasks,
+      failedTasks: mergedFailedTasks,
     });
   } else {
     await clearPendingFollowUpRecord(novelId, chapterId);

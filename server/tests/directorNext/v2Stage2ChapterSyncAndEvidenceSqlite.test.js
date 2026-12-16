@@ -28,6 +28,8 @@ const {
 } = require("../../dist/services/novel/chapterEditor/synchronization/contracts");
 const { buildChapterArtifactContentHash } = require("../../dist/services/novel/runtime/artifactSync/contracts");
 const { recordChapterContextDeliveryReceipt } = require("../../dist/services/novel/runtime/chapterContextDeliveryReceipt");
+const { readPendingPostRestoreFollowUp } = require("../../dist/services/novel/snapshot/snapshotPostRestoreFollowUp");
+const PENDING_FOLLOWUP_ARTIFACT_TYPE = "novel_snapshot_restore_followup_pending";
 const { seedBookWithVolumes } = require("./issue415VolumeFixture.cjs");
 
 test.after(async () => {
@@ -243,7 +245,7 @@ test("T09 / A2.5: verified quote evidence enters next-chapter basis, invalidates
     },
   });
 
-  // Persist actual writer context receipt for Chapter 2
+  // Persist actual writer context receipt for Chapter 2 using real novel.chapter.writer context groups
   await recordChapterContextDeliveryReceipt({
     novelId: novel.id,
     chapterId: chapters[1].id,
@@ -252,11 +254,20 @@ test("T09 / A2.5: verified quote evidence enters next-chapter basis, invalidates
     stage: "draft",
     selectedBlocks: [
       { id: "book_contract", group: "book_contract", content: "书级约定内容" },
-      { id: "previous_chapters_summary", group: "previous_chapters_summary", content: "前文摘要内容" },
-      { id: "payoff_ledger", group: "payoff_ledger", content: "伏笔台账内容" },
+      { id: "recent_chapters", group: "recent_chapters", content: "前文摘要内容" },
+      { id: "obligation_contract", group: "obligation_contract", content: "本章义务合约" },
+      { id: "reader_experience", group: "reader_experience", content: "读者体验合同" },
+      { id: "style_contract", group: "style_contract", content: "风格合约" },
+      { id: "participant_subset", group: "participant_subset", content: "出场角色子集" },
+      { id: "local_state", group: "local_state", content: "当前局面" },
+      { id: "custom_slot:tone", group: "custom_slot", content: "作者自定义风格补充" },
     ],
-    droppedBlockIds: ["rag_context"],
-    summarizedBlockIds: ["previous_chapters_summary"],
+    droppedBlockIds: ["rag_context", "world_slice_block_1"],
+    summarizedBlockIds: ["recent_chapters"],
+    allBlockGroupsById: new Map([
+      ["rag_context", "rag_context"],
+      ["world_slice_block_1", "world_rules"],
+    ]),
   });
 
   // 1. Fresh state: verified quote enters next-chapter basis as confirmed_fact, fabricated quote filtered out
@@ -271,16 +282,48 @@ test("T09 / A2.5: verified quote evidence enters next-chapter basis, invalidates
   assert.deepEqual(foreshadowBasis.evidenceQuotes, ["林渊拾起一枚带血铜钥匙"]);
   assert.equal(foreshadowBasis.verifiedAgainstCurrentProse, true);
 
-  // Actual delivery receipt for Chapter 2 surfaces included & omitted materials
+  // Actual delivery receipt for Chapter 2 surfaces human-readable Chinese labels from canonical contextGroupLabels
   assert.equal(freshReport.nextChapterBasis.actualDelivery.recorded, true);
-  assert.equal(freshReport.nextChapterBasis.actualDelivery.includedMaterials.length, 3);
+  assert.equal(freshReport.nextChapterBasis.actualDelivery.includedMaterials.length, 8);
   assert.equal(
-    freshReport.nextChapterBasis.actualDelivery.includedMaterials.find((m) => m.id === "previous_chapters_summary").summarized,
+    freshReport.nextChapterBasis.actualDelivery.includedMaterials.find((m) => m.id === "recent_chapters").summarized,
     true,
+  );
+  assert.equal(
+    freshReport.nextChapterBasis.actualDelivery.includedMaterials.find((m) => m.id === "obligation_contract").label,
+    "本章义务合约",
+  );
+  assert.equal(
+    freshReport.nextChapterBasis.actualDelivery.includedMaterials.find((m) => m.id === "reader_experience").label,
+    "读者体验合同",
+  );
+  assert.equal(
+    freshReport.nextChapterBasis.actualDelivery.includedMaterials.find((m) => m.id === "style_contract").label,
+    "风格合约",
+  );
+  assert.equal(
+    freshReport.nextChapterBasis.actualDelivery.includedMaterials.find((m) => m.id === "participant_subset").label,
+    "出场角色子集",
+  );
+  assert.equal(
+    freshReport.nextChapterBasis.actualDelivery.includedMaterials.find((m) => m.id === "local_state").label,
+    "当前局面",
+  );
+  assert.equal(
+    freshReport.nextChapterBasis.actualDelivery.includedMaterials.find((m) => m.id === "custom_slot:tone").label,
+    "自定义提示词补充",
+  );
+  for (const material of freshReport.nextChapterBasis.actualDelivery.includedMaterials) {
+    assert.notEqual(material.label, material.id, `Material ${material.id} must not expose raw internal ID`);
+  }
+  assert.ok(
+    freshReport.nextChapterBasis.actualDelivery.omittedMaterials.some(
+      (m) => m.id === "rag_context" && m.label === "检索补充",
+    ),
   );
   assert.ok(
     freshReport.nextChapterBasis.actualDelivery.omittedMaterials.some(
-      (m) => m.id === "rag_context" && m.label === "检索相关背景资料",
+      (m) => m.id === "world_slice_block_1" && m.label === "世界规则",
     ),
   );
 
@@ -304,4 +347,73 @@ test("T09 / A2.5: verified quote evidence enters next-chapter basis, invalidates
     staleReport.nextChapterBasis.actualDelivery.omittedMaterials.some((m) => m.id.startsWith("stale_previous_chapter:")),
     "Actual delivery must flag that Chapter 1 was edited after Chapter 2 was generated",
   );
+});
+
+test("PR #431 P1: retrying a single failed post-restore step preserves other unresolved failed tasks until they are also retried", async () => {
+  const { novel, chapters } = await seedBookWithVolumes("pr431-partial-followup-retry");
+  const ch = chapters[0];
+  const contentHash = buildChapterArtifactContentHash(ch.content);
+
+  // Seed a pending post-restore follow-up record with TWO failed tasks
+  await prisma.directorNextArtifact.create({
+    data: {
+      id: `${novel.id}:${PENDING_FOLLOWUP_ARTIFACT_TYPE}:${ch.id}`,
+      novelId: novel.id,
+      type: PENDING_FOLLOWUP_ARTIFACT_TYPE,
+      scope: ch.id,
+      version: 1,
+      status: "failed",
+      protectedUserContent: false,
+      contentHash,
+      contentRef: JSON.stringify({
+        chapterId: ch.id,
+        chapterOrder: ch.order,
+        chapterTitle: ch.title,
+        contentHash,
+        failedTasks: [
+          {
+            task: "chapter_artifact_sync",
+            error: "Simulated artifact sync failure",
+            failedAt: "2026-12-16T01:00:00.000Z",
+          },
+          {
+            task: "voice_reverification",
+            error: "Simulated voice failure",
+            failedAt: "2026-12-16T01:00:05.000Z",
+          },
+        ],
+      }),
+    },
+  });
+
+  // 1. Retry ONLY artifact_sync -> voice_reverification MUST remain failed & retryable with original error
+  const partialRetry = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["artifact_sync"] });
+  assert.equal(partialRetry.steps.length, 1);
+  assert.equal(partialRetry.steps[0].key, "artifact_sync");
+  assert.equal(partialRetry.steps[0].outcome, "queued");
+
+  const pendingAfterPartial = await readPendingPostRestoreFollowUp(novel.id, ch.id);
+  assert.ok(pendingAfterPartial, "Pending follow-up record must NOT be cleared while voice_reverification is still unresolved");
+  assert.deepEqual(
+    pendingAfterPartial.failedTasks.map((t) => ({ task: t.task, error: t.error })),
+    [{ task: "voice_reverification", error: "Simulated voice failure" }],
+  );
+
+  const voiceStepAfterPartial = partialRetry.report.syncSteps.find((s) => s.key === "voice_reverification");
+  assert.ok(voiceStepAfterPartial);
+  assert.equal(voiceStepAfterPartial.status, "failed");
+  assert.equal(voiceStepAfterPartial.retryable, true);
+  assert.equal(voiceStepAfterPartial.reason, "Simulated voice failure");
+  assert.ok(partialRetry.report.retrySync.retryableSteps.includes("voice_reverification"));
+
+  // 2. Now retry voice_reverification -> all failed tasks resolved, pending follow-up record is cleared
+  const secondRetry = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["voice_reverification"] });
+  assert.equal(secondRetry.steps.length, 1);
+  assert.equal(secondRetry.steps[0].key, "voice_reverification");
+  assert.equal(secondRetry.steps[0].outcome, "succeeded");
+
+  const pendingAfterAll = await readPendingPostRestoreFollowUp(novel.id, ch.id);
+  assert.equal(pendingAfterAll, null, "Pending follow-up record should be cleared only after all failed tasks succeed");
+  const voiceStepAfterAll = secondRetry.report.syncSteps.find((s) => s.key === "voice_reverification");
+  assert.equal(voiceStepAfterAll.status, "complete");
 });

@@ -12,11 +12,18 @@ function buildRenderContext(
   resolvedSlots?: import("../slots/slotTypes").ResolvedSlots,
 ): PromptRenderContext {
   const selection = selectContextBlocks(rawBlocks, asset.contextPolicy);
+  const blockGroupsById: Record<string, string> = {};
+  for (const block of rawBlocks) {
+    if (block.id && block.group) {
+      blockGroupsById[block.id] = block.group;
+    }
+  }
   return {
     blocks: selection.selectedBlocks,
     selectedBlockIds: selection.selectedBlocks.map((block) => block.id),
     droppedBlockIds: selection.droppedBlockIds,
     summarizedBlockIds: selection.summarizedBlockIds,
+    blockGroupsById,
     estimatedInputTokens: selection.estimatedTokens,
     slots: resolvedSlots,
   };
