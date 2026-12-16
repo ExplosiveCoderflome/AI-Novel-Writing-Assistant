@@ -1,10 +1,22 @@
-import type {
-  BatchStageSummaryFollowUp,
-  BatchStageSummaryRange,
-  BatchStageSummaryRecord,
+import {
+  MAX_BATCH_STAGE_SUMMARY_SPAN,
+  normalizeBatchStageSummaryRange,
+  type BatchStageSummaryFollowUp,
+  type BatchStageSummaryRange,
+  type BatchStageSummaryRecord,
+  type NormalizedBatchStageSummaryRange,
 } from "@ai-novel/shared/types/director/batchStageSummary";
 
-export const MAX_STAGE_SUMMARY_SPAN = 20;
+export const MAX_STAGE_SUMMARY_SPAN = MAX_BATCH_STAGE_SUMMARY_SPAN;
+export const BATCH_STAGE_SUMMARY_IN_FLIGHT_POLL_MS = 2000;
+
+export { normalizeBatchStageSummaryRange, type NormalizedBatchStageSummaryRange };
+
+export function resolveBatchStageSummaryPollInterval(
+  projection: { inFlight?: boolean } | null | undefined,
+): number | false {
+  return projection?.inFlight ? BATCH_STAGE_SUMMARY_IN_FLIGHT_POLL_MS : false;
+}
 
 export function resolveDefaultStageSummaryRange(
   writtenOrders: number[],

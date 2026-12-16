@@ -10,6 +10,7 @@ const batchStageSummary = {
   regenerateButton: "Regenerate",
   retryButton: "Retry",
   generating: "Reviewing batch prose and chapter plans…",
+  backgroundGeneratingNotice: "Stage recap is running in the background and will refresh automatically when finished.",
   emptyTitle: "No stage recap yet for this range",
   emptyHint: "Click Generate to check outline alignment, scene coverage, and chapter transitions.",
   noWrittenChapters: "No written chapters yet. Complete at least one chapter before running a recap.",

@@ -10,6 +10,7 @@ const batchStageSummary = {
   regenerateButton: "重新复盘",
   retryButton: "重试生成",
   generating: "正在审阅本批正文与细纲…",
+  backgroundGeneratingNotice: "后台正在自动生成本批阶段复盘，完成后会自动刷新展示。",
   emptyTitle: "本阶段尚未生成复盘",
   emptyHint: "点击右侧按钮即可对照细纲、场景卡和章节衔接生成一份只读复盘。",
   noWrittenChapters: "当前还没有已写正文，完成至少一章写作后再来复盘。",

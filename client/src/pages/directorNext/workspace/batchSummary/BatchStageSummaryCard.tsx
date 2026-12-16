@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -30,6 +30,7 @@ import { useLLMStore } from "@/store/llmStore";
 import {
   buildFollowUpHandoffPrompt,
   buildFullRecapHandoffPrompt,
+  resolveBatchStageSummaryPollInterval,
 } from "./batchStageSummaryViewModel";
 
 interface BatchStageSummaryCardProps {
@@ -118,11 +119,23 @@ export function BatchStageSummaryCard({
     queryFn: () => getDirectorBatchStageSummary(novelId, range),
     enabled: Boolean(novelId && range.from >= 1 && range.to >= range.from),
     retry: false,
+    refetchInterval: (currentQuery) => resolveBatchStageSummaryPollInterval(currentQuery.state.data?.data),
   });
 
   const projection = query.data?.data ?? null;
+  const serverInFlight = Boolean(projection?.inFlight);
   const autoRunOnBatchComplete = projection?.settings.autoRunOnBatchComplete ?? false;
   const record = externalRecord !== undefined ? externalRecord : (projection?.latest ?? null);
+  const wasServerInFlightRef = useRef(false);
+
+  useEffect(() => {
+    if (wasServerInFlightRef.current && !serverInFlight) {
+      void queryClient.invalidateQueries({
+        queryKey: ["directorBatchStageSummary", novelId],
+      });
+    }
+    wasServerInFlightRef.current = serverInFlight;
+  }, [novelId, queryClient, serverInFlight]);
 
   const settingsMutation = useMutation({
     mutationFn: (nextAutoRun: boolean) =>
@@ -159,7 +172,7 @@ export function BatchStageSummaryCard({
     },
   });
 
-  const busy = generateMutation.isPending;
+  const busy = generateMutation.isPending || serverInFlight;
   const actionLabel = busy
     ? uiI18n.t("batchStageSummary.generating", { ns: "directorNext" })
     : record?.status === "failed"
@@ -301,6 +314,16 @@ export function BatchStageSummaryCard({
               chapters: changedOrdersLabel || `${range.from}-${range.to}`,
             })}
           </span>
+        </div>
+      ) : null}
+
+      {serverInFlight && !generateMutation.isPending ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-md bg-primary/5 px-3 py-2 text-xs text-primary"
+        >
+          <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+          <span>{uiI18n.t("batchStageSummary.backgroundGeneratingNotice", { ns: "directorNext" })}</span>
         </div>
       ) : null}
 

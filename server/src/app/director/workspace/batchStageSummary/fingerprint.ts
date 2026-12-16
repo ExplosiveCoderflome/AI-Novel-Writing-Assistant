@@ -203,6 +203,21 @@ export function evaluateBatchStageSummaryFreshness(
   };
 }
 
+function extractExplicitChapterMentions(text: string): number[] {
+  const mentioned: number[] = [];
+  const pattern = /(?:第\s*(\d+)\s*章|\bCh(?:apter)?\.?\s*(\d+)\b)/gi;
+  let match: RegExpExecArray | null = pattern.exec(text);
+  while (match !== null) {
+    const raw = match[1] ?? match[2];
+    const parsed = Number(raw);
+    if (Number.isInteger(parsed) && parsed > 0) {
+      mentioned.push(parsed);
+    }
+    match = pattern.exec(text);
+  }
+  return mentioned;
+}
+
 export function verifySummaryEvidenceQuotes(
   summary: BatchStageSummaryModelOutput,
   proseByOrder: Map<number, string>,
@@ -250,12 +265,24 @@ export function verifySummaryEvidenceQuotes(
     return true;
   });
 
-  // 3. Filter suggestedFollowUps strictly to real validOrders; DROP fabricated suggestions with zero valid chapters
+  // 3. Filter suggestedFollowUps strictly to real validOrders and reject text instructing edits on out-of-range chapters
+  const allowedMentionedOrders = new Set<number>(validOrders);
+  if (previousChapterOrder != null) {
+    allowedMentionedOrders.add(previousChapterOrder);
+  }
   const suggestedFollowUps = summary.suggestedFollowUps.flatMap((item) => {
     const filteredOrders = [...new Set(item.affectedChapterOrders)]
       .filter((order) => validOrders.has(order))
       .sort((left, right) => left - right);
     if (filteredOrders.length === 0) {
+      return [];
+    }
+    const textToInspect = `${item.title}\n${item.detail}\n${item.handoffPrompt}`;
+    const mentionedOrders = extractExplicitChapterMentions(textToInspect);
+    const hasOutOfScopeChapterMention = mentionedOrders.some(
+      (order) => !allowedMentionedOrders.has(order),
+    );
+    if (hasOutOfScopeChapterMention) {
       return [];
     }
     return [{

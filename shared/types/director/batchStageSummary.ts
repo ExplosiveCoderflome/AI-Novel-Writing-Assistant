@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const MAX_BATCH_STAGE_SUMMARY_SPAN = 20;
+
 export const batchStageSummarySettingsSchema = z.object({
   autoRunOnBatchComplete: z.boolean().default(false),
 });
@@ -137,7 +139,40 @@ export const directorBatchStageSummaryProjectionSchema = z.object({
   latest: batchStageSummaryRecordSchema.nullable(),
   history: z.array(batchStageSummaryRecordSchema).default([]),
   availableRange: batchStageSummaryRangeSchema.nullable().default(null),
+  inFlight: z.boolean().default(false),
+  inFlightRange: batchStageSummaryRangeSchema.nullable().default(null),
 });
+
+export interface NormalizedBatchStageSummaryRange {
+  range: BatchStageSummaryRange;
+  clamped: boolean;
+  originalRange: BatchStageSummaryRange;
+}
+
+/**
+ * Single source of truth shared by backend auto-trigger and frontend batch review
+ * so batches exceeding MAX_BATCH_STAGE_SUMMARY_SPAN always resolve to the exact same trailing window.
+ */
+export function normalizeBatchStageSummaryRange(
+  input: BatchStageSummaryRange,
+): NormalizedBatchStageSummaryRange {
+  const from = Math.max(1, Math.trunc(input.from));
+  const to = Math.max(from, Math.trunc(input.to));
+  const originalRange: BatchStageSummaryRange = { from, to };
+  if (to - from + 1 <= MAX_BATCH_STAGE_SUMMARY_SPAN) {
+    return {
+      range: originalRange,
+      clamped: false,
+      originalRange,
+    };
+  }
+  const clampedFrom = Math.max(1, to - MAX_BATCH_STAGE_SUMMARY_SPAN + 1);
+  return {
+    range: { from: clampedFrom, to },
+    clamped: true,
+    originalRange,
+  };
+}
 
 export type BatchStageSummarySettings = z.infer<typeof batchStageSummarySettingsSchema>;
 export type BatchStageSummaryRange = z.infer<typeof batchStageSummaryRangeSchema>;

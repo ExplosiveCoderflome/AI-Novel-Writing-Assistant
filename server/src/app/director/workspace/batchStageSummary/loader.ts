@@ -1,8 +1,9 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
-import type {
-  BatchStageSummaryPreviousBoundary,
-  BatchStageSummaryRange,
-  BatchStageSummaryStoredPayload,
+import {
+  MAX_BATCH_STAGE_SUMMARY_SPAN,
+  type BatchStageSummaryPreviousBoundary,
+  type BatchStageSummaryRange,
+  type BatchStageSummaryStoredPayload,
 } from "@ai-novel/shared/types/director/batchStageSummary";
 import { prisma } from "../../../../db/prisma";
 import { buildSqlHasNonWhitespaceExpr } from "../../../../db/sqlWhitespace";
@@ -20,7 +21,7 @@ import {
   type BatchStageFingerprintResult,
 } from "./fingerprint";
 
-export const MAX_BATCH_STAGE_SUMMARY_SPAN = 20;
+export { MAX_BATCH_STAGE_SUMMARY_SPAN };
 const FULL_PROSE_CHAPTER_THRESHOLD = 5;
 const MAX_FULL_CHAPTER_CHARS = 6500;
 const LONG_RANGE_HEAD_CHARS = 900;

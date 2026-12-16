@@ -32,7 +32,11 @@ import {
 } from "../reviewUndoHistory";
 import { ReviewDraftStatusBanner, type ReviewDraftSaveState } from "../ReviewDraftStatusBanner";
 import DirectorCharacterCandidates, { useDirectorCharacterCandidates } from "@/components/directorNext/characters/DirectorCharacterCandidates";
-import { BatchStageSummaryCard, resolveProseReviewSafeClose } from "../../batchSummary";
+import {
+  BatchStageSummaryCard,
+  normalizeBatchStageSummaryRange,
+  resolveProseReviewSafeClose,
+} from "../../batchSummary";
 
 interface Props {
   novelId: string;
@@ -318,10 +322,12 @@ export function DirectorProseReview({
             <BatchStageSummaryCard
               novelId={novelId}
               runId={runId}
-              range={{
-                from: Math.min(...opened.map(({ chapter }) => chapter.order)),
-                to: Math.max(...opened.map(({ chapter }) => chapter.order)),
-              }}
+              range={
+                normalizeBatchStageSummaryRange({
+                  from: Math.min(...opened.map(({ chapter }) => chapter.order)),
+                  to: Math.max(...opened.map(({ chapter }) => chapter.order)),
+                }).range
+              }
               compact
               onSelectChapterOrder={(order) => {
                 const match = opened.find(({ chapter }) => chapter.order === order);

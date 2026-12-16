@@ -1,7 +1,9 @@
 import { formatModelError } from "@ai-novel/shared/errors";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import {
+  MAX_BATCH_STAGE_SUMMARY_SPAN,
   batchStageSummarySettingsSchema,
+  normalizeBatchStageSummaryRange,
   type BatchStageSummaryModelOutput,
   type BatchStageSummaryRange,
   type BatchStageSummaryRecord,
@@ -20,13 +22,13 @@ import {
 } from "../../../../prompting/prompts/novel/director/batchStageSummary.prompt";
 import { readNovelBookDirector } from "../../../../services/novel/catalog";
 import {
+  buildBatchStageSummaryScope,
   buildPreviousBoundaryFingerprint,
   evaluateBatchStageSummaryFreshness,
   verifySummaryEvidenceQuotes,
   type ActiveBatchChapterSnapshot,
 } from "./fingerprint";
 import {
-  MAX_BATCH_STAGE_SUMMARY_SPAN,
   loadActiveWrittenChapterMeta,
   loadBatchStageSummaryContext,
   loadFreshnessSnapshotsForRecords,
@@ -91,6 +93,20 @@ const defaultLlmRunner: BatchStageSummaryLlmRunner = async ({ promptInput, optio
 };
 
 const inFlightGenerations = new Map<string, Promise<GenerateBatchStageSummaryResult>>();
+const inFlightMeta = new Map<string, { novelId: string; scope: string; range: BatchStageSummaryRange }>();
+
+function findActiveInFlight(
+  novelId: string,
+  filterRange?: BatchStageSummaryRange,
+): { inFlight: boolean; inFlightRange: BatchStageSummaryRange | null } {
+  const targetScope = filterRange ? buildBatchStageSummaryScope(filterRange) : null;
+  for (const entry of inFlightMeta.values()) {
+    if (entry.novelId !== novelId) continue;
+    if (targetScope && entry.scope !== targetScope) continue;
+    return { inFlight: true, inFlightRange: entry.range };
+  }
+  return { inFlight: false, inFlightRange: null };
+}
 
 function attachFreshnessFromScopedMap(
   payload: BatchStageSummaryStoredPayload,
@@ -231,6 +247,7 @@ export async function readDirectorBatchStageSummary(
         to: writtenMeta[writtenMeta.length - 1].order,
       }
     : null;
+  const activeInFlight = findActiveInFlight(novelId, filterRange);
 
   return {
     novelId,
@@ -238,6 +255,8 @@ export async function readDirectorBatchStageSummary(
     latest,
     history,
     availableRange,
+    inFlight: activeInFlight.inFlight,
+    inFlightRange: activeInFlight.inFlightRange,
   };
 }
 
@@ -313,6 +332,12 @@ export async function generateDirectorBatchStageSummary(
         context.validOrders,
         context.previousChapterOrder,
       );
+      if (verifiedOutput.chapterChecks.length === 0) {
+        throw new AppError(
+          `模型返回的阶段复盘未覆盖第 ${range.from}-${range.to} 章内的任何有效章节，已拦截无效结果，请重试。`,
+          502,
+        );
+      }
       const persisted = await persistBatchStageSummaryGuarded({
         novelId,
         runId: input.runId ?? null,
@@ -432,11 +457,13 @@ export async function generateDirectorBatchStageSummary(
   })();
 
   inFlightGenerations.set(dedupeKey, job);
+  inFlightMeta.set(dedupeKey, { novelId, scope: context.scope, range });
   try {
     return await job;
   } finally {
     if (inFlightGenerations.get(dedupeKey) === job) {
       inFlightGenerations.delete(dedupeKey);
+      inFlightMeta.delete(dedupeKey);
     }
   }
 }
@@ -456,14 +483,12 @@ export async function triggerBatchStageSummaryIfEnabled(
       };
     }
 
-    const totalSpan = input.range.to - input.range.from + 1;
-    let effectiveRange = input.range;
-    let windowNotice: string | null = null;
-    if (totalSpan > MAX_BATCH_STAGE_SUMMARY_SPAN) {
-      const clampedFrom = Math.max(1, input.range.to - MAX_BATCH_STAGE_SUMMARY_SPAN + 1);
-      effectiveRange = { from: clampedFrom, to: input.range.to };
-      windowNotice = `因本次完成批次共 ${totalSpan} 章（第 ${input.range.from}-${input.range.to} 章），超过单次复盘上限 ${MAX_BATCH_STAGE_SUMMARY_SPAN} 章，本次自动复盘已按批次末尾窗口覆盖第 ${effectiveRange.from}-${effectiveRange.to} 章。`;
-    }
+    const normalized = normalizeBatchStageSummaryRange(input.range);
+    const effectiveRange = normalized.range;
+    const totalSpan = normalized.originalRange.to - normalized.originalRange.from + 1;
+    const windowNotice = normalized.clamped
+      ? `因本次完成批次共 ${totalSpan} 章（第 ${normalized.originalRange.from}-${normalized.originalRange.to} 章），超过单次复盘上限 ${MAX_BATCH_STAGE_SUMMARY_SPAN} 章，本次自动复盘已按批次末尾窗口覆盖第 ${effectiveRange.from}-${effectiveRange.to} 章。`
+      : null;
 
     const result = await generateDirectorBatchStageSummary(
       input.novelId,

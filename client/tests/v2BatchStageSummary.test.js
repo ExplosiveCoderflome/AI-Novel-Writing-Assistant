@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  BATCH_STAGE_SUMMARY_IN_FLIGHT_POLL_MS,
   MAX_STAGE_SUMMARY_SPAN,
   buildFollowUpHandoffPrompt,
   buildFullRecapHandoffPrompt,
+  normalizeBatchStageSummaryRange,
+  resolveBatchStageSummaryPollInterval,
   resolveDefaultStageSummaryRange,
   resolveProseReviewSafeClose,
   validateStageSummaryRange,
@@ -147,6 +150,20 @@ test("resolveProseReviewSafeClose protects unsaved drafts when handing off to AI
     },
   });
   assert.equal(alreadySaved.action, "close_and_handoff");
+});
+
+test("normalizeBatchStageSummaryRange and poll interval keep frontend and backend aligned for >20-chapter batches and background runs", () => {
+  const normal = normalizeBatchStageSummaryRange({ from: 1, to: 3 });
+  assert.deepEqual(normal.range, { from: 1, to: 3 });
+  assert.equal(normal.clamped, false);
+
+  const overLimit = normalizeBatchStageSummaryRange({ from: 1, to: 21 });
+  assert.deepEqual(overLimit.range, { from: 2, to: 21 });
+  assert.equal(overLimit.clamped, true);
+
+  assert.equal(resolveBatchStageSummaryPollInterval({ inFlight: true }), BATCH_STAGE_SUMMARY_IN_FLIGHT_POLL_MS);
+  assert.equal(resolveBatchStageSummaryPollInterval({ inFlight: false }), false);
+  assert.equal(resolveBatchStageSummaryPollInterval(null), false);
 });
 
 test("zh-CN and en batchStageSummary locale bundles have exact key parity and no leaked CJK in en", () => {

@@ -19,6 +19,9 @@ const { prisma } = require("../../dist/db/prisma");
 const { errorHandler } = require("../../dist/middleware/errorHandler");
 const { createDirectorNextRouter } = require("../../dist/modules/director/http/routes");
 const {
+  normalizeBatchStageSummaryRange,
+} = require("@ai-novel/shared/types/director/batchStageSummary");
+const {
   BATCH_STAGE_SUMMARY_ARTIFACT_TYPE,
   generateDirectorBatchStageSummary,
   readDirectorBatchStageSummary,
@@ -746,4 +749,124 @@ test("P3-8: auto-trigger with >20-chapter batch clamps to trailing 20-chapter wi
   assert.deepEqual(capturedRange, { from: 3, to: 22 });
   assert.equal(autoRes.result?.record?.status, "completed");
   assert.match(autoRes.result?.record?.coverageNote ?? "", /末尾窗口覆盖第 3-22 章/);
+
+  // Shared normalizeBatchStageSummaryRange used by frontend prose review MUST match backend range exactly
+  const frontendNormalized = normalizeBatchStageSummaryRange({ from: 1, to: 22 });
+  assert.deepEqual(frontendNormalized.range, { from: 3, to: 22 });
+  const frontendRead = await readDirectorBatchStageSummary(novel.id, frontendNormalized.range);
+  assert.equal(frontendRead.latest?.id, autoRes.result?.record?.id);
+});
+
+test("P2-A: exposes inFlight=true while background auto-recap runs and clears after completion", async () => {
+  const { novel } = await seedWrittenNovel("inflight-visibility", 3);
+  await updateDirectorBatchStageSummarySettings(novel.id, { autoRunOnBatchComplete: true });
+  let releaseLlm;
+  const gate = new Promise((resolve) => { releaseLlm = resolve; });
+  let llmCalls = 0;
+
+  const autoPromise = triggerBatchStageSummaryIfEnabled(
+    { novelId: novel.id, range: { from: 1, to: 3 } },
+    {
+      llmRunner: async () => {
+        llmCalls += 1;
+        await gate;
+        return makeMockSummary([1, 2, 3]);
+      },
+    },
+  );
+
+  // Give background trigger time to register in-flight state
+  await new Promise((resolve) => setTimeout(resolve, 40));
+
+  const whileRunning = await readDirectorBatchStageSummary(novel.id, { from: 1, to: 3 });
+  assert.equal(whileRunning.inFlight, true);
+  assert.deepEqual(whileRunning.inFlightRange, { from: 1, to: 3 });
+  assert.equal(whileRunning.latest, null);
+
+  releaseLlm();
+  await autoPromise;
+
+  const afterFinished = await readDirectorBatchStageSummary(novel.id, { from: 1, to: 3 });
+  assert.equal(afterFinished.inFlight, false);
+  assert.equal(afterFinished.inFlightRange, null);
+  assert.equal(afterFinished.latest?.status, "completed");
+  assert.equal(llmCalls, 1);
+});
+
+test("P2-B: rejects empty-after-filter summary as failed (never reusable) and drops follow-ups whose text references fabricated chapters", async () => {
+  const { novel } = await seedWrittenNovel("invalid-output-guard", 3);
+  await updateDirectorBatchStageSummarySettings(novel.id, { autoRunOnBatchComplete: true });
+  let llmCalls = 0;
+
+  // 1. All chapterChecks fabricated (only Ch 99) -> must fail, NOT save as completed
+  const invalidRun = await triggerBatchStageSummaryIfEnabled(
+    { novelId: novel.id, range: { from: 2, to: 3 } },
+    {
+      llmRunner: async () => {
+        llmCalls += 1;
+        return {
+          overallVerdict: "只胡编了第99章。",
+          healthStatus: "on_track",
+          topPriorities: [],
+          chapterChecks: [
+            {
+              chapterOrder: 99,
+              chapterTitle: "虚构第99章",
+              outlineAlignment: "aligned",
+              alignmentNote: "虚构说明",
+              sceneCoverage: [],
+              highlightOrGap: "虚构",
+              evidenceQuotes: [],
+            },
+          ],
+          transitions: [],
+          pacingAndHooks: {
+            payoffVerdict: "正常",
+            hookStrength: "moderate",
+            rhythmNote: "正常",
+          },
+          suggestedFollowUps: [],
+        };
+      },
+    },
+  );
+  assert.equal(invalidRun.result?.record?.status, "failed");
+  assert.match(invalidRun.result?.error ?? "", /未覆盖第 2-3 章内的任何有效章节/);
+
+  // 2. Subsequent auto-trigger MUST NOT reuse the failed invalid run; also test polluted follow-up text mentioning Ch 99
+  const validRun = await triggerBatchStageSummaryIfEnabled(
+    { novelId: novel.id, range: { from: 2, to: 3 } },
+    {
+      llmRunner: async () => {
+        llmCalls += 1;
+        return {
+          ...makeMockSummary([2, 3]),
+          suggestedFollowUps: [
+            {
+              id: "polluted-mixed-text",
+              category: "outline_drift",
+              affectedChapterOrders: [2, 99],
+              title: "调整第 2 章与第 99 章设定",
+              detail: "第 2 章和第 99 章冲突。",
+              handoffPrompt: "请修改第 2 章和第 99 章的出场顺序。",
+            },
+            {
+              id: "clean-with-prev-ch1",
+              category: "transition_gap",
+              affectedChapterOrders: [2],
+              title: "强化第 2 章承接第 1 章雨夜",
+              detail: "第 2 章开篇需要承接第 1 章结尾的夜雨氛围。",
+              handoffPrompt: "请在第 2 章开头补一句呼应第 1 章夜雨的过渡。",
+            },
+          ],
+        };
+      },
+    },
+  );
+  assert.equal(llmCalls, 2);
+  assert.equal(validRun.result?.record?.status, "completed");
+  assert.deepEqual(
+    validRun.result?.record?.summary?.suggestedFollowUps.map((f) => f.id),
+    ["clean-with-prev-ch1"],
+  );
 });
