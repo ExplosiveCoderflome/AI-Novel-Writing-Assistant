@@ -779,8 +779,10 @@ export function ChapterReader({
           {!isPreview && !isWriting ? (
             <button
               type="button"
+              disabled={proseUnloaded}
+              title={proseUnloaded ? uiI18n.t("editorSession.loadingChapterProse", { ns: "directorNext" }) : undefined}
               onClick={() => setShowVersionsDialog(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-muted/45 px-2.5 text-xs font-medium text-foreground/85 transition-colors duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-muted/45 px-2.5 text-xs font-medium text-foreground/85 transition-colors duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
             >
               <History className="size-3.5 shrink-0" aria-hidden="true" />
               <span>{uiI18n.t("historyAndCurve.chapterVersionsButton", { ns: "directorNext" })}</span>
@@ -1098,7 +1100,7 @@ export function ChapterReader({
       <Button variant="ghost" disabled={index <= 0 || isEditing} onClick={() => onChapter(chapters[index - 1].id)}>{uiI18n.t("previousChapter", {ns: "directorNext"})}</Button>
       <Button variant="ghost" disabled={index < 0 || index >= chapters.length - 1 || isEditing} onClick={() => onChapter(chapters[index + 1].id)}>{uiI18n.t("nextChapter", {ns: "directorNext"})}</Button>
     </footer>
-    {showVersionsDialog && !isPreview ? (
+    {showVersionsDialog && !isPreview && (!proseUnloaded || isEditing) ? (
       <ChapterVersionsDialog
         novelId={novelId}
         chapterId={chapter.id}
@@ -1108,7 +1110,7 @@ export function ChapterReader({
         isComparingDraft={isEditing}
         editorCursor={isEditing ? editorSession.getCursor() : null}
         isLocked={isLocked}
-        onLoadIntoDraft={canInlineEdit ? (nextContent, nextCursor) => {
+        onLoadIntoDraft={canInlineEdit && !proseUnloaded ? (nextContent, nextCursor) => {
           if (!isEditing) {
             setDraftTitle(edition.title);
           }

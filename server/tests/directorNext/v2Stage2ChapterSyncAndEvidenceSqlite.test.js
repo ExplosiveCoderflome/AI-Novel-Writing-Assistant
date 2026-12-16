@@ -584,3 +584,149 @@ test("PR #431 audit P2-4: unsynced saved prose marks both artifact step and evid
   assert.equal(report.evidenceFreshness.status, "stale");
   assert.equal(report.evidenceFreshness.hasStaleItems, true);
 });
+
+test("beta audit P1-1: partial artifact failure (one succeeded + one failed checkpoint for same hash) actually queues retry instead of skipping", async () => {
+  const { novel, chapters } = await seedBookWithVolumes("beta-audit-partial-artifact-fail");
+  const ch = chapters[0];
+  const contentHash = buildChapterArtifactContentHash(ch.content);
+
+  await prisma.chapterArtifactSyncCheckpoint.createMany({
+    data: [
+      {
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash,
+        artifactType: "artifact_delta",
+        syncMode: "auto",
+        status: "succeeded",
+        sourceType: "pipeline",
+      },
+      {
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash,
+        artifactType: "character_location",
+        syncMode: "auto",
+        status: "failed",
+        sourceType: "pipeline",
+        metadataJson: JSON.stringify({ error: "人物位置更新失败" }),
+      },
+    ],
+  });
+
+  const beforeReport = await readChapterChangeReport(novel.id, ch.id);
+  const artifactBefore = beforeReport.syncSteps.find((s) => s.key === "artifact_sync");
+  assert.equal(artifactBefore.status, "failed");
+  assert.equal(artifactBefore.retryable, true);
+
+  const retry = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["artifact_sync"] });
+  assert.equal(retry.steps.length, 1);
+  assert.equal(retry.steps[0].outcome, "queued");
+
+  const queuedJobs = await prisma.novelSideEffectJob.count({
+    where: { novelId: novel.id, jobType: "chapter.manualSync" },
+  });
+  assert.equal(queuedJobs, 1, "Partial artifact failure must enqueue a real chapter.manualSync retry job");
+});
+
+test("beta audit P1-2: saving new prose while an old retry is in flight skips stale retry without marking new timeline stale", async (t) => {
+  const { novel, chapters } = await seedBookWithVolumes("beta-audit-mid-retry-new-save");
+  const ch = chapters[0];
+  const oldContent = ch.content;
+  const oldTimelineHash = buildTimelineSyncContentHash(oldContent);
+  const newContent = "作者在旧稿补做执行期间保存的新版正文，决不能被旧补做覆盖。";
+  const newTimelineHash = buildTimelineSyncContentHash(newContent);
+
+  await prisma.chapterArtifactSyncCheckpoint.create({
+    data: {
+      novelId: novel.id,
+      chapterId: ch.id,
+      contentHash: oldTimelineHash,
+      artifactType: TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+      syncMode: TIMELINE_MANUAL_SYNC_MODE,
+      status: "failed",
+      sourceType: "manual_edit",
+    },
+  });
+
+  // Intercept readPendingPostRestoreFollowUp's DB read right before the retry transaction writes
+  // to simulate the author saving newContent (with a succeeded timeline) mid-retry.
+  const originalFindUnique = prisma.directorNextArtifact.findUnique.bind(prisma.directorNextArtifact);
+  let simulatedMidSave = false;
+  prisma.directorNextArtifact.findUnique = async (...args) => {
+    const result = await originalFindUnique(...args);
+    if (!simulatedMidSave) {
+      simulatedMidSave = true;
+      await prisma.chapter.update({
+        where: { id: ch.id },
+        data: { content: newContent, updatedAt: new Date("2026-12-16T06:00:00.000Z") },
+      });
+      await prisma.chapterArtifactSyncCheckpoint.create({
+        data: {
+          novelId: novel.id,
+          chapterId: ch.id,
+          contentHash: newTimelineHash,
+          artifactType: TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+          syncMode: "auto",
+          status: "succeeded",
+          sourceType: "pipeline",
+        },
+      });
+    }
+    return result;
+  };
+
+  let retry;
+  try {
+    retry = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["timeline_sync"] });
+  } finally {
+    prisma.directorNextArtifact.findUnique = originalFindUnique;
+  }
+  assert.equal(simulatedMidSave, true);
+  assert.equal(retry.steps.length, 1);
+  assert.equal(retry.steps[0].outcome, "skipped");
+  assert.match(retry.steps[0].reason, /新版本/);
+
+  const newTimelineCheckpoint = await prisma.chapterArtifactSyncCheckpoint.findFirst({
+    where: {
+      novelId: novel.id,
+      chapterId: ch.id,
+      contentHash: newTimelineHash,
+      artifactType: TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+    },
+  });
+  assert.ok(newTimelineCheckpoint);
+  assert.equal(newTimelineCheckpoint.status, "succeeded", "New version timeline must remain succeeded, never stale");
+
+  const timelineJobs = await prisma.novelSideEffectJob.count({
+    where: { novelId: novel.id, jobType: "chapter.timelineFinalization" },
+  });
+  assert.equal(timelineJobs, 0, "Stale old-prose retry must not queue any timeline job");
+});
+
+test("beta audit P2: explicit retry skips non-retryable skipped timeline and completed voice_reverification steps", async () => {
+  const { novel, chapters } = await seedBookWithVolumes("beta-audit-non-retryable-scope");
+  const ch = chapters[0];
+
+  // Fresh chapter with no timeline checkpoint -> timeline_sync has status "skipped" (retryable: false)
+  // and voice_reverification has status "complete" (retryable: false).
+  const before = await readChapterChangeReport(novel.id, ch.id);
+  assert.equal(before.syncSteps.find((s) => s.key === "timeline_sync").retryable, false);
+  assert.equal(before.syncSteps.find((s) => s.key === "voice_reverification").retryable, false);
+
+  const retry = await retryChapterSyncSteps(novel.id, ch.id, {
+    steps: ["timeline_sync", "voice_reverification"],
+  });
+  assert.deepEqual(
+    retry.steps.map((s) => ({ key: s.key, outcome: s.outcome })),
+    [
+      { key: "timeline_sync", outcome: "skipped" },
+      { key: "voice_reverification", outcome: "skipped" },
+    ],
+  );
+
+  const timelineJobs = await prisma.novelSideEffectJob.count({
+    where: { novelId: novel.id, jobType: "chapter.timelineFinalization" },
+  });
+  assert.equal(timelineJobs, 0);
+});

@@ -98,6 +98,37 @@ function pickTightestAmbiguous(candidates: CandidateMatchSet[]): CandidateMatchS
   return sorted[0] ?? null;
 }
 
+function resolveUniqueMatchAgainstPriorSets(
+  targetIndex: number,
+  matchedQuote: string,
+  matchMode: "exact" | "normalized",
+  priorSets: CandidateMatchSet[],
+): LocatedProseEvidence {
+  const compatibleWithAllPrior = priorSets.length === 0
+    || priorSets.every((set) => set.indices.includes(targetIndex));
+  if (compatibleWithAllPrior) {
+    return {
+      paragraphIndex: targetIndex,
+      matchedQuote,
+      ambiguous: false,
+      candidateParagraphIndices: [targetIndex],
+      matchMode,
+    };
+  }
+  const primarySet = priorSets[0];
+  const combinedIndices = [...new Set([
+    ...priorSets.flatMap((set) => set.indices),
+    targetIndex,
+  ])].sort((a, b) => a - b);
+  return {
+    paragraphIndex: combinedIndices[0],
+    matchedQuote: primarySet.quote,
+    ambiguous: true,
+    candidateParagraphIndices: combinedIndices,
+    matchMode: primarySet.matchMode,
+  };
+}
+
 export function locateEvidenceParagraph(
   paragraphs: ParagraphSliceLike[],
   quotes: string[],
@@ -113,29 +144,7 @@ export function locateEvidenceParagraph(
       .filter((paragraph) => paragraph.text.includes(trimmed))
       .map((paragraph) => paragraph.index);
     if (matched.length === 1) {
-      const targetIndex = matched[0];
-      const compatibleWithLonger = exactMatchSets.length === 0
-        || exactMatchSets.some((set) => set.indices.includes(targetIndex));
-      if (compatibleWithLonger) {
-        return {
-          paragraphIndex: targetIndex,
-          matchedQuote: trimmed,
-          ambiguous: false,
-          candidateParagraphIndices: matched,
-          matchMode: "exact",
-        };
-      }
-      const combinedIndices = [...new Set([
-        ...exactMatchSets[0].indices,
-        targetIndex,
-      ])].sort((a, b) => a - b);
-      return {
-        paragraphIndex: combinedIndices[0],
-        matchedQuote: exactMatchSets[0].quote,
-        ambiguous: true,
-        candidateParagraphIndices: combinedIndices,
-        matchMode: "exact",
-      };
+      return resolveUniqueMatchAgainstPriorSets(matched[0], trimmed, "exact", exactMatchSets);
     }
     if (matched.length > 1) {
       exactMatchSets.push({
@@ -194,31 +203,8 @@ export function locateEvidenceParagraph(
       .filter((paragraph) => paragraph.normalized.includes(entry.normalized))
       .map((paragraph) => paragraph.index);
     if (matched.length === 1) {
-      const targetIndex = matched[0];
       const priorSets = [...exactMatchSets, ...normalizedMatchSets];
-      const compatibleWithPrior = priorSets.length === 0
-        || priorSets.some((set) => set.indices.includes(targetIndex));
-      if (compatibleWithPrior) {
-        return {
-          paragraphIndex: targetIndex,
-          matchedQuote: entry.fragment,
-          ambiguous: false,
-          candidateParagraphIndices: matched,
-          matchMode: "normalized",
-        };
-      }
-      const primarySet = exactMatchSets[0] ?? normalizedMatchSets[0];
-      const combinedIndices = [...new Set([
-        ...primarySet.indices,
-        targetIndex,
-      ])].sort((a, b) => a - b);
-      return {
-        paragraphIndex: combinedIndices[0],
-        matchedQuote: primarySet.quote,
-        ambiguous: true,
-        candidateParagraphIndices: combinedIndices,
-        matchMode: primarySet.matchMode,
-      };
+      return resolveUniqueMatchAgainstPriorSets(matched[0], entry.fragment, "normalized", priorSets);
     }
     if (matched.length > 1) {
       normalizedMatchSets.push({

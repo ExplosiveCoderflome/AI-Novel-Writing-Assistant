@@ -13,6 +13,7 @@ import { buildLocalizedComparisonExportLabels } from "./exportComparison";
 import {
   buildHistoryComparisonMarkdown,
   buildHistoryExtractFilename,
+  resolveCurrentCompareChapterProse,
   resolveHistoryComparisonExportState,
   triggerBrowserTextDownload,
 } from "./paragraphDiff";
@@ -137,6 +138,8 @@ export function BookHistoryDialog({
     queryKey: ["director-workspace-chapter-prose", novelId, comparingChapterId ?? ""],
     queryFn: ({ signal }) => getDirectorWorkspaceChapter(novelId, comparingChapterId!, signal),
     enabled: currentChapterNeedsLoad,
+    staleTime: 0,
+    refetchOnMount: "always",
     retry: false,
   });
 
@@ -158,23 +161,28 @@ export function BookHistoryDialog({
     },
   });
 
-  const currentProseLoaded = !currentChapterNeedsLoad || Boolean(currentChapterProseQuery.data?.data);
-  const currentProseFailed = currentChapterNeedsLoad && (
-    currentChapterProseQuery.isError
-    || (currentChapterProseQuery.isFetched && !currentChapterProseQuery.isLoading && !currentChapterProseQuery.data?.data)
-  );
-  const currentChapterText = currentChapterForCompare?.content
-    ?? currentChapterProseQuery.data?.data?.content
-    ?? "";
+  const currentCompareProse = resolveCurrentCompareChapterProse({
+    isDeletedChapter,
+    currentChapterNeedsLoad,
+    currentChapterContent: currentChapterForCompare?.content,
+    fetchedProseRecordExists: Boolean(currentChapterProseQuery.data?.data),
+    fetchedProseContent: currentChapterProseQuery.data?.data?.content,
+    isLoading: currentChapterProseQuery.isLoading,
+    isFetching: currentChapterProseQuery.isFetching,
+    isError: currentChapterProseQuery.isError,
+    isFetched: currentChapterProseQuery.isFetched,
+  });
+  const currentProseFailed = currentCompareProse.failed;
+  const currentChapterText = currentCompareProse.text;
   const extractedDetail = chapterDetailQuery.data?.data ?? null;
   const extractedText = extractedDetail?.content ?? "";
   const exportReadiness = resolveHistoryComparisonExportState({
     hasSnapshotDetail: Boolean(extractedDetail),
     isDeletedChapter,
     currentChapterNeedsLoad,
-    currentProseLoading: currentChapterNeedsLoad && currentChapterProseQuery.isLoading,
-    currentProseError: currentProseFailed,
-    currentProseLoaded,
+    currentProseLoading: currentCompareProse.loading,
+    currentProseError: currentCompareProse.failed,
+    currentProseLoaded: currentCompareProse.ready,
   });
   const activeCopyKey = `${selectedSnapshotId ?? ""}:${comparingChapterId ?? ""}`;
   const isCopied = copiedChapterKey === activeCopyKey;
@@ -539,7 +547,7 @@ export function BookHistoryDialog({
                           historyLabel={uiI18n.t("historyAndCurve.snapshotVersionLabel", { ns: "directorNext" })}
                           currentText={currentChapterText}
                           historicalText={extractedText}
-                          loadingCurrent={currentChapterNeedsLoad && currentChapterProseQuery.isLoading}
+                          loadingCurrent={currentCompareProse.loading}
                           loadingHistory={chapterDetailQuery.isLoading}
                         />
                       </div>
