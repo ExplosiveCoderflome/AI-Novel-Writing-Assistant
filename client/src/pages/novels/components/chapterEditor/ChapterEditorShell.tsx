@@ -1148,6 +1148,7 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
             diagnosticsDisabled={isBusy || session.status !== "idle"}
             onCollapse={() => setPanelsCollapsed((current) => ({ ...current, left: true }))}
             qualityNotice={qualityNotice}
+            showHeaderActions={false}
           />
         </div>
         ) : null}

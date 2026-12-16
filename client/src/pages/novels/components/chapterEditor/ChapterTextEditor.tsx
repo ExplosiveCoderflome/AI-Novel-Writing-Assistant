@@ -307,7 +307,8 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
       return { ...current, [key]: steps[nextIndex] };
     });
   }, []);
-  const [paragraphMarkerOffsets, setParagraphMarkerOffsets] = useState<Array<{ index: number; top: number }>>([]);
+  const [paragraphMarkerOffsets, setParagraphMarkerOffsets] = useState<Array<{ index: number; top: number; lineHeight: number }>>([]);
+  const [editorFocused, setEditorFocused] = useState(false);
   const [quickBar, setQuickBar] = useState<{ top: number; left: number; maxWidth: number } | null>(null);
   const [quickPromptOpen, setQuickPromptOpen] = useState(false);
 
@@ -734,38 +735,61 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     }
     const paragraphNodes = getParagraphElements(surface);
     paragraphNodes.forEach((node) => {
-      node.classList.remove("bg-sky-100/90", "ring-1", "ring-sky-200", "rounded-xl");
+      node.classList.remove("bg-primary/10", "rounded-md");
     });
     registry?.delete("chapter-editor-selection");
-    if (!focusRange) {
+    if (!focusRange || focusRange.to <= focusRange.from) {
       return;
     }
-    if (focusSource === "selection" && focusRequestKey === 0) {
-      if (registry && HighlightCtor) {
-        try {
-          const exactRange = buildDomRangeForAbsoluteOffsets(paragraphNodes, splitDisplayParagraphs(normalizedContent), focusRange.from, focusRange.to);
-          if (exactRange) {
-            registry.set("chapter-editor-selection", new HighlightCtor(exactRange));
-          }
-        } catch {
-          // Best-effort sub-paragraph visual highlight when focus moves to AI controls.
+    const isLiveSelection = focusSource === "selection" && focusRequestKey === 0;
+    const domSelection = globalThis.getSelection?.();
+    const hasLiveNativeSelection = Boolean(
+      isLiveSelection
+      && editorFocused
+      && domSelection
+      && !domSelection.isCollapsed
+      && domSelection.anchorNode
+      && domSelection.focusNode
+      && surface.contains(domSelection.anchorNode)
+      && surface.contains(domSelection.focusNode),
+    );
+
+    let appliedInlineHighlight = hasLiveNativeSelection;
+    if (!hasLiveNativeSelection && registry && HighlightCtor) {
+      try {
+        const exactRange = buildDomRangeForAbsoluteOffsets(
+          paragraphNodes,
+          splitDisplayParagraphs(normalizedContent),
+          focusRange.from,
+          focusRange.to,
+        );
+        if (exactRange) {
+          registry.set("chapter-editor-selection", new HighlightCtor(exactRange));
+          appliedInlineHighlight = true;
         }
+      } catch {
+        // Fallback below when Custom Highlight API cannot resolve the DOM range.
       }
-      return;
     }
+
     const paragraphIndices = getParagraphIndicesForRange(normalizedContent, focusRange);
-    if (!paragraphIndices) {
-      return;
+    if (!appliedInlineHighlight && paragraphIndices) {
+      for (let index = paragraphIndices.startIndex; index <= paragraphIndices.endIndex; index += 1) {
+        paragraphNodes[index]?.classList.add("bg-primary/10", "rounded-md");
+      }
     }
-    for (let index = paragraphIndices.startIndex; index <= paragraphIndices.endIndex; index += 1) {
-      const node = paragraphNodes[index];
-      node?.classList.add("bg-sky-100/90", "ring-1", "ring-sky-200", "rounded-xl");
+
+    if (!isLiveSelection && paragraphIndices) {
+      paragraphNodes[paragraphIndices.startIndex]?.scrollIntoView({
+        block: "center",
+        behavior: focusRequestKey ? "instant" : "smooth",
+      });
     }
-    paragraphNodes[paragraphIndices.startIndex]?.scrollIntoView({
-      block: "center",
-      behavior: focusRequestKey ? "instant" : "smooth",
-    });
-  }, [focusRange, focusRequestKey, focusSource, normalizedContent, preview]);
+
+    return () => {
+      registry?.delete("chapter-editor-selection");
+    };
+  }, [editorFocused, focusRange, focusRequestKey, focusSource, normalizedContent, preview]);
 
   // Focus mode: dim every paragraph except the one holding the caret, and
   // keep the caret paragraph centered while typing (typewriter scrolling).
@@ -792,26 +816,41 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
       return;
     }
 
-    const surfaceRect = surface.getBoundingClientRect();
+    const containerRect = (wrapRef.current ?? surface).getBoundingClientRect();
     const paragraphNodes = getParagraphElements(surface);
+    const fallbackLineHeight = typography.fontSize * typography.lineHeight;
     const nextOffsets = paragraphNodes.map((node, index) => {
       const rect = node.getBoundingClientRect();
+      const computed = globalThis.getComputedStyle?.(node);
+      const paddingTop = computed ? Number.parseFloat(computed.paddingTop) || 0 : 0;
+      const parsedLineHeight = computed ? Number.parseFloat(computed.lineHeight) : Number.NaN;
+      const parsedFontSize = computed ? Number.parseFloat(computed.fontSize) : Number.NaN;
+      const firstLineHeight = Number.isFinite(parsedLineHeight) && parsedLineHeight > 0
+        ? parsedLineHeight
+        : Number.isFinite(parsedFontSize) && parsedFontSize > 0
+          ? parsedFontSize * typography.lineHeight
+          : fallbackLineHeight;
       return {
         index,
-        top: rect.top - surfaceRect.top + rect.height / 2,
+        top: rect.top - containerRect.top + paddingTop,
+        lineHeight: firstLineHeight,
       };
     });
 
     setParagraphMarkerOffsets((current) => {
       if (
         current.length === nextOffsets.length
-        && current.every((item, index) => item.index === nextOffsets[index]?.index && Math.abs(item.top - nextOffsets[index]!.top) < 1)
+        && current.every((item, index) => (
+          item.index === nextOffsets[index]?.index
+          && Math.abs(item.top - nextOffsets[index]!.top) < 1
+          && Math.abs(item.lineHeight - nextOffsets[index]!.lineHeight) < 1
+        ))
       ) {
         return current;
       }
       return nextOffsets;
     });
-  }, []);
+  }, [typography.fontSize, typography.lineHeight]);
 
   useLayoutEffect(() => {
     updateParagraphMarkers();
@@ -833,7 +872,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     return () => {
       resizeObserver.disconnect();
     };
-  }, [internalText, normalizedContent, preview, readOnly, updateParagraphMarkers]);
+  }, [internalText, normalizedContent, preview, readOnly, sharedFontFamily, typography.fontSize, typography.lineHeight, updateParagraphMarkers]);
 
   const paragraphMarkers = paragraphMarkerOffsets.length > 0 ? (
     <div className="pointer-events-none absolute inset-y-0 left-0 top-0 z-10 w-12">
@@ -845,14 +884,14 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
         return (
           <div
             key={`marker:${marker.index}`}
-            className={`absolute left-0 flex w-11 items-center justify-end pr-2.5 text-[11px] tabular-nums transition-colors ${
+            className={`absolute left-0 flex w-11 items-center justify-end pr-2.5 text-[11px] leading-none tabular-nums transition-colors ${
               isHighlighted
                 ? "font-medium text-primary"
                 : hasDiagnostic
                   ? "font-medium text-amber-600"
                   : "font-normal text-muted-foreground/40"
             }`}
-            style={{ top: `${marker.top}px`, transform: "translateY(-50%)" }}
+            style={{ top: `${marker.top}px`, height: `${marker.lineHeight}px` }}
             title={hasDiagnostic ? uiI18n.t("thisPassageHasAnIssueToReviewSeeThe", {ns: "chapterEditor"}) : undefined}
           >
             {hasDiagnostic ? <span className="mr-1 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" /> : null}
@@ -1060,10 +1099,12 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                   onFocus={() => {
                     isUserEditingRef.current = true;
                     editorFocusedRef.current = true;
+                    setEditorFocused(true);
                   }}
                   onBlur={() => {
                     isUserEditingRef.current = false;
                     editorFocusedRef.current = false;
+                    setEditorFocused(false);
                   }}
                   onMouseUp={() => {
                     keyboardNavRef.current = false;

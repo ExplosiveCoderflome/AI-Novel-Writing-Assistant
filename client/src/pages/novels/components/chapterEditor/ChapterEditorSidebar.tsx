@@ -1,8 +1,8 @@
 import UiText from "@/components/i18n/LocalizedText";
-import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { i18n as uiI18n, useTranslation as useUiTranslation, formatNumber } from "@/i18n";
 import type { ReactNode } from "react";
 import type { Chapter, ChapterEditorDiagnosticCard, ChapterEditorWorkspaceResponse } from "@ai-novel/shared/types/novel";
-import { PanelLeftClose, RefreshCw } from "lucide-react";
+import { Lock, LockOpen, PanelLeftClose, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChapterEditorDiagnosticList } from "./diagnostics";
 
@@ -33,14 +33,16 @@ interface ChapterEditorSidebarProps {
   diagnosticsDisabled?: boolean;
   onCollapse?: () => void;
   qualityNotice?: ReactNode;
+  showHeaderActions?: boolean;
 }
 
 export default function ChapterEditorSidebar(props: ChapterEditorSidebarProps) {
   const { t } = useUiTranslation(["chapterEditor", "directorNext"]);
-  const { workspace } = props;
+  const { chapter, workspace } = props;
   const macro = workspace?.macroContext;
   const loading = props.workspaceStatus === "loading";
   const issueCount = workspace?.diagnosticCards.length ?? 0;
+  const showHeaderActions = props.showHeaderActions ?? true;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-muted/10">
@@ -83,6 +85,46 @@ export default function ChapterEditorSidebar(props: ChapterEditorSidebarProps) {
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3.5 py-3.5">
+        {showHeaderActions ? (
+          <section className="space-y-3 border-b border-border/50 pb-4">
+            <h2 className="text-base font-semibold leading-6 text-foreground">
+              <UiText
+                namespace="chapterEditor"
+                messageKey="chapter"
+                values={{ order: chapter.order, value2: chapter.title?.trim() || uiI18n.t("untitledChapter", { ns: "chapterEditor" }) }}
+              />
+            </h2>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span>{t("characters3", { value1: formatNumber(props.wordCount) })}</span>
+              {props.saveStatusLabel ? <span>· {props.saveStatusLabel}</span> : null}
+              {props.provenanceLabel ? <span>· {props.provenanceLabel}</span> : null}
+            </div>
+            <div className="grid gap-1.5">
+              <Button
+                size="sm"
+                onClick={props.onSave}
+                disabled={props.isLocked || !props.isDirty || props.isSaving}
+                title={props.isLocked ? t("proseUnlockThisFinalizedChapterBeforeEditing", { ns: "directorNext" }) : uiI18n.t("saveManuscriptCtrlCmdS", { ns: "chapterEditor" })}
+                aria-keyshortcuts="Control+S Meta+S"
+              >
+                {props.isSaving ? uiI18n.t("savingEllipsis", { ns: "chapterEditor" }) : uiI18n.t("saveCtrlCmdS", { ns: "chapterEditor" })}
+              </Button>
+              {props.onToggleLock ? (
+                <Button
+                  size="sm"
+                  variant={props.isLocked ? "outline" : "ghost"}
+                  disabled={props.isTogglingLock || props.isDirty || props.diagnosticsDisabled}
+                  title={props.isDirty ? t("resolveDraftBeforeLockChange") : undefined}
+                  onClick={props.onToggleLock}
+                >
+                  {props.isLocked ? <LockOpen aria-hidden="true" className="mr-1.5 size-3.5" /> : <Lock aria-hidden="true" className="mr-1.5 size-3.5" />}
+                  {props.isTogglingLock ? t("updatingLock") : props.isLocked ? t("proseUnlock", { ns: "directorNext" }) : t("proseFinalizeAndLock", { ns: "directorNext" })}
+                </Button>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+
         {props.isLocked ? (
           <p role="status" className="rounded-lg bg-muted/50 px-3 py-2 text-xs leading-5 text-muted-foreground">
             {t("proseThisChapterIsFinalizedAndLockedAutomaticWritinga49830", { ns: "directorNext" })}
