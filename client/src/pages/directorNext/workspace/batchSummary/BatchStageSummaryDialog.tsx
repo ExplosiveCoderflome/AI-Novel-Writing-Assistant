@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
+import { ClipboardCheck, X } from "lucide-react";
 import { getDirectorBatchStageSummary } from "@/api/directorNext";
 import { Button } from "@/components/ui/button";
-import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import {
   BatchStageSummaryCard,
@@ -13,6 +14,11 @@ import {
   resolveDefaultStageSummaryRange,
   validateStageSummaryRange,
 } from "./batchStageSummaryViewModel";
+import {
+  DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH,
+  clampStageSummaryDrawerWidth,
+  saveStageSummaryDrawerWidth,
+} from "./drawerLayout";
 
 interface WrittenChapterRef {
   id: string;
@@ -26,6 +32,12 @@ interface BatchStageSummaryDialogProps {
   writtenChapters: WrittenChapterRef[];
   open: boolean;
   onClose: () => void;
+  drawerWidth: number;
+  rightOffset?: number;
+  disableSlideTransition?: boolean;
+  suppressEscapeClose?: boolean;
+  onWidthChange?: (nextWidth: number) => void;
+  onResizingChange?: (resizing: boolean) => void;
   onSelectChapterId?: (chapterId: string) => void;
   onLocateQuoteInChapter?: (chapterId: string, request: StageSummaryLocateQuoteRequest) => void;
   onQuickLocalRewriteInChapter?: (chapterId: string, request: StageSummaryLocalRewriteRequest) => void;
@@ -38,6 +50,12 @@ export function BatchStageSummaryDialog({
   writtenChapters,
   open,
   onClose,
+  drawerWidth,
+  rightOffset = 0,
+  disableSlideTransition = false,
+  suppressEscapeClose = false,
+  onWidthChange,
+  onResizingChange,
   onSelectChapterId,
   onLocateQuoteInChapter,
   onQuickLocalRewriteInChapter,
@@ -59,6 +77,7 @@ export function BatchStageSummaryDialog({
 
   const [fromInput, setFromInput] = useState<number>(defaultRange?.from ?? 1);
   const [toInput, setToInput] = useState<number>(defaultRange?.to ?? 1);
+  const [resizing, setResizing] = useState(false);
 
   useEffect(() => {
     if (open && defaultRange) {
@@ -67,6 +86,15 @@ export function BatchStageSummaryDialog({
     }
   }, [open, defaultRange?.from, defaultRange?.to]);
 
+  useEffect(() => {
+    if (!open || suppressEscapeClose) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose, suppressEscapeClose]);
+
   const overviewQuery = useQuery({
     queryKey: ["directorBatchStageSummary", novelId, "overview"],
     queryFn: () => getDirectorBatchStageSummary(novelId),
@@ -74,22 +102,118 @@ export function BatchStageSummaryDialog({
     retry: false,
   });
 
+  function startResize(event: React.PointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startWidth = drawerWidth;
+    setResizing(true);
+    onResizingChange?.(true);
+
+    const prevUserSelect = document.body.style.userSelect;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+
+    let latestWidth = startWidth;
+    const onMove = (moveEvent: PointerEvent) => {
+      latestWidth = clampStageSummaryDrawerWidth(
+        startWidth + (startX - moveEvent.clientX),
+        window.innerWidth,
+        rightOffset,
+      );
+      onWidthChange?.(latestWidth);
+    };
+    const onUp = () => {
+      setResizing(false);
+      onResizingChange?.(false);
+      document.body.style.userSelect = prevUserSelect;
+      document.body.style.cursor = prevCursor;
+      saveStageSummaryDrawerWidth(latestWidth);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
+  function resetDrawerWidth() {
+    const next = clampStageSummaryDrawerWidth(
+      DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH,
+      window.innerWidth,
+      rightOffset,
+    );
+    onWidthChange?.(next);
+    saveStageSummaryDrawerWidth(next);
+  }
+
+  if (!open || typeof document === "undefined") {
+    return null;
+  }
+
   const history = overviewQuery.data?.data?.history ?? [];
   const rangeValid = validateStageSummaryRange(fromInput, toInput);
+  const transitionClass = disableSlideTransition || resizing
+    ? "transition-none"
+    : "transition-[right] duration-200 ease-out";
 
-  return (
-    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
-      <AppDialogContent
-        title={uiI18n.t("batchStageSummary.title", { ns: "directorNext" })}
-        description={uiI18n.t("batchStageSummary.dialogDescription", { ns: "directorNext" })}
-        className="lg:max-h-[86dvh] lg:max-w-4xl"
-        bodyClassName="space-y-4 overflow-y-auto"
-        footer={
-          <Button variant="ghost" onClick={onClose}>
-            {uiI18n.t("finalReviewBack", { ns: "directorNext" })}
-          </Button>
-        }
+  return createPortal(
+    <aside
+      role="complementary"
+      aria-label={uiI18n.t("batchStageSummary.title", { ns: "directorNext" })}
+      style={{
+        width: `min(100vw, ${drawerWidth}px)`,
+        right: `${rightOffset}px`,
+      }}
+      className={`fixed inset-y-0 z-[44] flex max-w-full flex-col border-l border-border/70 bg-background shadow-2xl ${transitionClass}`}
+    >
+      {/* Left-edge drag handle to resize drawer width */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={uiI18n.t("batchStageSummary.resizeHandleAria", { ns: "directorNext" })}
+        title={uiI18n.t("batchStageSummary.resizeHandleTitle", { ns: "directorNext" })}
+        onPointerDown={startResize}
+        onDoubleClick={resetDrawerWidth}
+        className={`group absolute inset-y-0 left-0 z-20 w-2 -translate-x-1/2 cursor-col-resize touch-none ${
+          resizing ? "bg-primary/25" : "hover:bg-primary/20"
+        }`}
       >
+        <span
+          aria-hidden="true"
+          className={`absolute left-1/2 top-1/2 h-10 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors ${
+            resizing ? "bg-primary/70" : "bg-transparent group-hover:bg-primary/50"
+          }`}
+        />
+      </div>
+
+      <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border/60 px-5 py-3.5">
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex items-center gap-2">
+            <ClipboardCheck className="size-4 shrink-0 text-primary" aria-hidden="true" />
+            <h2 className="truncate text-base font-semibold">
+              {uiI18n.t("batchStageSummary.title", { ns: "directorNext" })}
+            </h2>
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground">
+            {uiI18n.t("batchStageSummary.dialogDescription", { ns: "directorNext" })}
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          onClick={onClose}
+          aria-label={uiI18n.t("batchStageSummary.closeDrawerAria", { ns: "directorNext" })}
+        >
+          <X className="size-4" aria-hidden="true" />
+        </Button>
+      </header>
+
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
         {writtenOrders.length === 0 ? (
           <p className="py-6 text-sm text-muted-foreground">
             {uiI18n.t("batchStageSummary.noWrittenChapters", { ns: "directorNext" })}
@@ -231,7 +355,10 @@ export function BatchStageSummaryDialog({
             </div>
           </>
         )}
-      </AppDialogContent>
-    </Dialog>
+      </div>
+    </aside>,
+    document.body,
   );
 }
+
+export const BatchStageSummaryDrawer = BatchStageSummaryDialog;

@@ -17,6 +17,14 @@ import {
   resolveFollowUpTriageState,
   saveStageSummaryTriage,
 } from "../src/pages/directorNext/workspace/batchSummary/stageSummaryTriage.ts";
+import {
+  DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH,
+  MIN_STAGE_SUMMARY_DRAWER_WIDTH,
+  clampStageSummaryDrawerWidth,
+  computeSideBySideDrawerGeometry,
+  readSavedStageSummaryDrawerWidth,
+  saveStageSummaryDrawerWidth,
+} from "../src/pages/directorNext/workspace/batchSummary/drawerLayout.ts";
 import zhMessages from "../src/i18n/locales/zh-CN/features/directorNext/messages.ts";
 import enMessages from "../src/i18n/locales/en/features/directorNext/messages.ts";
 
@@ -154,6 +162,55 @@ test("stageSummaryTriage persists valid statuses, ignores corrupt storage, and f
   assert.equal(unaffected.needsRecheck, false);
 
   assert.deepEqual(loadStageSummaryTriage("novel-1", "rec-corrupt", { getItem: () => "{broken" }), {});
+});
+
+test("side-by-side drawer geometry shifts stage recap left when AI Book Edit opens and clamps cleanly on narrow screens", () => {
+  // 1. Only stage summary open -> flush to right edge (offset 0)
+  const solo = computeSideBySideDrawerGeometry({
+    viewportWidth: 1600,
+    bookEditOpen: false,
+    bookEditWidth: 640,
+    stageSummaryOpen: true,
+    stageSummaryWidth: 500,
+  });
+  assert.equal(solo.stageSummaryRightOffset, 0);
+  assert.equal(solo.stageSummaryWidth, 500);
+
+  // 2. Both open on 1600px desktop -> stage recap shifts left by exact AI Book Edit width
+  const dual = computeSideBySideDrawerGeometry({
+    viewportWidth: 1600,
+    bookEditOpen: true,
+    bookEditWidth: 640,
+    stageSummaryOpen: true,
+    stageSummaryWidth: 500,
+  });
+  assert.equal(dual.bookEditWidth, 640);
+  assert.equal(dual.stageSummaryRightOffset, 640);
+  assert.equal(dual.stageSummaryWidth, 500);
+  assert.ok(dual.bookEditWidth + dual.stageSummaryWidth < 1600);
+
+  // 3. Narrow 900px screen -> both drawers stay clamped inside viewport without clipping off-screen
+  const narrow = computeSideBySideDrawerGeometry({
+    viewportWidth: 900,
+    bookEditOpen: true,
+    bookEditWidth: 640,
+    stageSummaryOpen: true,
+    stageSummaryWidth: 500,
+  });
+  assert.ok(narrow.bookEditWidth >= 380);
+  assert.ok(narrow.stageSummaryWidth >= MIN_STAGE_SUMMARY_DRAWER_WIDTH);
+  assert.ok(narrow.stageSummaryRightOffset + narrow.stageSummaryWidth <= 900);
+
+  // 4. Persistence & clamping
+  const store = new Map();
+  const storage = {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+  };
+  assert.equal(readSavedStageSummaryDrawerWidth(storage, 1440), DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH);
+  saveStageSummaryDrawerWidth(612, storage);
+  assert.equal(readSavedStageSummaryDrawerWidth(storage, 1440), 612);
+  assert.equal(clampStageSummaryDrawerWidth(120, 1440, 0), MIN_STAGE_SUMMARY_DRAWER_WIDTH);
 });
 
 test("new typography i18n keys exist in both zh-CN and en without leaked CJK in en", () => {

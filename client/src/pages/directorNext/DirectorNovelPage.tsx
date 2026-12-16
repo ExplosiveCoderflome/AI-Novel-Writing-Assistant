@@ -24,7 +24,12 @@ import { ClipboardCheck, History, Sparkles } from "lucide-react";
 import { DirectorProseReview, DirectorChapterEditor, DirectorChapterPlanEditor, DirectorReviewAssetEditor } from "./workspace/editing";
 import { BookEditAgentDrawer } from "./workspace/bookEditAgent";
 import { BookHistoryDialog } from "./workspace/history/BookHistoryDialog";
-import { BatchStageSummaryDialog } from "./workspace/batchSummary";
+import {
+  BatchStageSummaryDialog,
+  DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH,
+  computeSideBySideDrawerGeometry,
+  readSavedStageSummaryDrawerWidth,
+} from "./workspace/batchSummary";
 import type { DirectorEditorRevisionFocus } from "./workspace/editing/directorChapterAdapter";
 import {FinalReviewDialog} from "./workspace/finalReview/FinalReviewDialog";
 import NovelBookDeliveryActions from "@/pages/novels/components/NovelBookDeliveryActions";
@@ -75,6 +80,30 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const [bookEditPrefill, setBookEditPrefill] = useState<{ text: string; nonce: number } | null>(null);
   const [bookHistoryOpen, setBookHistoryOpen] = useState(false);
   const [stageSummaryOpen, setStageSummaryOpen] = useState(false);
+  const [stageSummaryWidth, setStageSummaryWidth] = useState<number>(() => readSavedStageSummaryDrawerWidth());
+  const [bookEditLayout, setBookEditLayout] = useState<{ width: number; resizing: boolean }>({
+    width: DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH,
+    resizing: false,
+  });
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1440,
+  );
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  const drawerGeometry = useMemo(
+    () =>
+      computeSideBySideDrawerGeometry({
+        viewportWidth,
+        bookEditOpen,
+        bookEditWidth: bookEditLayout.width,
+        stageSummaryOpen,
+        stageSummaryWidth,
+      }),
+    [bookEditLayout.width, bookEditOpen, stageSummaryOpen, stageSummaryWidth, viewportWidth],
+  );
   const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocusContext | null>(null);
   const activeChapterIdRef = useRef<string | null>(
     params.get("chapterId") ?? (preview || !novelId ? null : loadBookSessionFromStorage(novelId)?.chapterId ?? null),
@@ -317,8 +346,8 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             </Button>
           ) : null}
           {!previewOnly ? <Button asChild variant="ghost"><Link to="/novels">{uiI18n.t("backToBookshelf", {ns: "directorNext"})}</Link></Button> : null}
-          {!preview ? <Button variant="ghost" onClick={() => setBookEditOpen(true)}><Sparkles className="mr-1.5 size-3.5 text-primary" aria-hidden="true"/>{uiI18n.t("bookEditAgentButton", {ns: "directorNext"})}</Button> : null}
-          {!preview ? <Button variant="ghost" onClick={() => setStageSummaryOpen(true)}><ClipboardCheck className="mr-1.5 size-3.5" aria-hidden="true"/>{uiI18n.t("batchStageSummary.headerButton", {ns: "directorNext"})}</Button> : null}
+          {!preview ? <Button variant="ghost" onClick={() => setBookEditOpen((open) => !open)}><Sparkles className="mr-1.5 size-3.5 text-primary" aria-hidden="true"/>{uiI18n.t("bookEditAgentButton", {ns: "directorNext"})}</Button> : null}
+          {!preview ? <Button variant="ghost" onClick={() => setStageSummaryOpen((open) => !open)}><ClipboardCheck className="mr-1.5 size-3.5" aria-hidden="true"/>{uiI18n.t("batchStageSummary.headerButton", {ns: "directorNext"})}</Button> : null}
           {!preview ? <Button variant="ghost" onClick={() => setBookHistoryOpen(true)}><History className="mr-1.5 size-3.5" aria-hidden="true"/>{uiI18n.t("historyAndCurve.bookHistoryButton", {ns: "directorNext"})}</Button> : null}
           <Button variant="ghost" aria-expanded={directorOpen} onClick={() => setDirectorOpen(open => !open)}>{directorOpen ? uiI18n.t("collapseDirectorWorkspace", {ns: "directorNext"}) : uiI18n.t("showDirectorWorkspace", {ns: "directorNext"})}</Button>
           {params.has("review") ? <Button asChild variant="ghost"><Link to={`/lab/director/${encodeURIComponent(novelId)}`}>{uiI18n.t("backToThisBook", {ns: "directorNext"})}</Link></Button> : null}
@@ -401,6 +430,8 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           onStartProseReview={openBookEditProseReview}
           onRunSuggestedAction={handleBookEditSuggestedAction}
           canUseSuggestedAction={canUseBookEditAction}
+          effectiveWidthOverride={drawerGeometry.bookEditWidth}
+          onLayoutChange={setBookEditLayout}
         />
       ) : null}
       {!preview && bookHistoryOpen && book ? (
@@ -423,12 +454,15 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             .map((chapter) => ({ id: chapter.id, order: chapter.order, title: chapter.title }))}
           open={stageSummaryOpen}
           onClose={() => setStageSummaryOpen(false)}
+          drawerWidth={drawerGeometry.stageSummaryWidth}
+          rightOffset={drawerGeometry.stageSummaryRightOffset}
+          disableSlideTransition={bookEditLayout.resizing}
+          suppressEscapeClose={bookEditOpen}
+          onWidthChange={setStageSummaryWidth}
           onSelectChapterId={(chapterId) => {
-            setStageSummaryOpen(false);
             openChapterEditor(chapterId);
           }}
           onLocateQuoteInChapter={(chapterId, request) => {
-            setStageSummaryOpen(false);
             openChapterEditor(chapterId, {
               key: `quote:${chapterId}:${Date.now()}`,
               title: uiI18n.t("batchStageSummary.evidenceQuotesLabel", { ns: "directorNext" }),
@@ -438,7 +472,6 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             });
           }}
           onQuickLocalRewriteInChapter={(chapterId, request) => {
-            setStageSummaryOpen(false);
             openChapterEditor(chapterId, {
               key: `rewrite:${chapterId}:${Date.now()}`,
               title: request.title,
@@ -448,7 +481,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             });
           }}
           onHandoffToBookEdit={(prompt) => {
-            setStageSummaryOpen(false);
+            // Keep stage recap open and shift it left while AI Book Edit slides out on the right.
             setBookEditPrefill({ text: prompt, nonce: Date.now() });
             setBookEditOpen(true);
           }}

@@ -3,7 +3,22 @@ export {
   type StageSummaryLocalRewriteRequest,
   type StageSummaryLocateQuoteRequest,
 } from "./BatchStageSummaryCard";
-export { BatchStageSummaryDialog } from "./BatchStageSummaryDialog";
+export {
+  BatchStageSummaryDialog,
+  BatchStageSummaryDrawer,
+} from "./BatchStageSummaryDialog";
+export {
+  DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH,
+  DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH,
+  MAX_STAGE_SUMMARY_DRAWER_WIDTH,
+  MIN_STAGE_SUMMARY_DRAWER_WIDTH,
+  STAGE_SUMMARY_DRAWER_WIDTH_KEY,
+  clampStageSummaryDrawerWidth,
+  computeSideBySideDrawerGeometry,
+  readSavedStageSummaryDrawerWidth,
+  saveStageSummaryDrawerWidth,
+  type SideBySideDrawerGeometry,
+} from "./drawerLayout";
 export {
   buildStageSummaryTriageStorageKey,
   isFollowUpHandled,

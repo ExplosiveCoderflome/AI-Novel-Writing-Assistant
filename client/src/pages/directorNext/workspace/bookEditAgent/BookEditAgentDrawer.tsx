@@ -80,6 +80,8 @@ export function BookEditAgentDrawer({
   onStartProseReview,
   onRunSuggestedAction,
   canUseSuggestedAction,
+  effectiveWidthOverride,
+  onLayoutChange,
 }: {
   novelId: string;
   novelTitle?: string;
@@ -93,6 +95,8 @@ export function BookEditAgentDrawer({
   onStartProseReview?: (items: BookEditProseReviewItem[]) => void;
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => Promise<string | void>;
   canUseSuggestedAction?: (action: BookEditSuggestedAction) => boolean;
+  effectiveWidthOverride?: number;
+  onLayoutChange?: (layout: { width: number; resizing: boolean }) => void;
 }) {
   useUiTranslation("directorNext");
   const queryClient = useQueryClient();
@@ -110,6 +114,9 @@ export function BookEditAgentDrawer({
   const [reasoningEnabled, setReasoningEnabled] = useState<boolean>(readSavedReasoningEnabled);
   const [dismissedFocusContext, setDismissedFocusContext] = useState<string | null>(null);
   const [resizing, setResizing] = useState(false);
+  useEffect(() => {
+    onLayoutChange?.({ width: drawerWidth, resizing });
+  }, [drawerWidth, onLayoutChange, resizing]);
   const activeFocus = focusContext && focusContext.context !== dismissedFocusContext ? focusContext : null;
   const feedRef = useRef<HTMLDivElement | null>(null);
 
@@ -349,7 +356,7 @@ export function BookEditAgentDrawer({
     event.preventDefault();
     event.stopPropagation();
     const startX = event.clientX;
-    const startWidth = drawerWidth;
+    const startWidth = typeof effectiveWidthOverride === "number" ? effectiveWidthOverride : drawerWidth;
     setResizing(true);
     const prevUserSelect = document.body.style.userSelect;
     const prevCursor = document.body.style.cursor;
@@ -418,16 +425,15 @@ export function BookEditAgentDrawer({
     sendMutation.mutate(trimmed);
   }
 
+  const renderedWidth = typeof effectiveWidthOverride === "number" ? effectiveWidthOverride : drawerWidth;
+
   return createPortal(
-    <div className="fixed inset-0 z-50 flex justify-end bg-transparent" role="presentation" onClick={onClose}>
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label={uiI18n.t("bookEditAgentTitle", { ns: "directorNext" })}
-        style={{ width: `min(100vw, ${drawerWidth}px)` }}
-        className="relative flex h-full max-w-full flex-col border-l border-border/70 bg-background shadow-2xl"
-        onClick={event => event.stopPropagation()}
-      >
+    <aside
+      role="complementary"
+      aria-label={uiI18n.t("bookEditAgentTitle", { ns: "directorNext" })}
+      style={{ width: `min(100vw, ${renderedWidth}px)` }}
+      className="fixed inset-y-0 right-0 z-[45] flex max-w-full flex-col border-l border-border/70 bg-background shadow-2xl"
+    >
         {/* Left-edge drag handle to resize drawer width */}
         <div
           role="separator"
@@ -799,8 +805,7 @@ export function BookEditAgentDrawer({
             )}
           </div>
         </footer>
-      </aside>
-    </div>,
+      </aside>,
     document.body,
   );
 }
