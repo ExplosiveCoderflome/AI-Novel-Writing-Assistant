@@ -19,6 +19,7 @@ import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import {
   buildTimelineSyncContentHash,
+  evaluateCurrentArtifactCheckpoints,
   MANUAL_CHAPTER_SYNC_TYPE,
   TIMELINE_FINALIZATION_ARTIFACT_TYPE,
   TIMELINE_MANUAL_SYNC_MODE,
@@ -56,7 +57,11 @@ function parseJsonRecord(raw: string | null | undefined): Record<string, unknown
 function extractCheckpointReason(metadataJson: string | null | undefined): string | null {
   const parsed = parseJsonRecord(metadataJson);
   if (!parsed) return null;
-  const direct = typeof parsed.reason === "string" ? compact(parsed.reason) : "";
+  const direct = typeof parsed.reason === "string"
+    ? compact(parsed.reason)
+    : typeof parsed.error === "string"
+      ? compact(parsed.error)
+      : "";
   if (direct) return direct;
   const result = parsed.result && typeof parsed.result === "object"
     ? (parsed.result as Record<string, unknown>)
@@ -219,6 +224,7 @@ function buildSyncSteps(input: {
   timelineSyncJob?: ChapterChangeReportJobStatusInput | null;
 }): ChapterChangeSyncStep[] {
   const currentArtifact = input.artifactCheckpoints.filter((cp) => cp.contentHash === input.proseContentHash);
+  const evaluatedArtifacts = evaluateCurrentArtifactCheckpoints(currentArtifact);
   const manualMarker = currentArtifact.find(
     (cp) => cp.artifactType === MANUAL_CHAPTER_SYNC_TYPE && (!cp.syncMode || cp.syncMode === "manual"),
   ) ?? currentArtifact.find((cp) => cp.artifactType === MANUAL_CHAPTER_SYNC_TYPE);
@@ -237,7 +243,7 @@ function buildSyncSteps(input: {
   } else if (manualMarker) {
     const markerUpdatedAt = manualMarker.updatedAt ? manualMarker.updatedAt.toISOString() : null;
     const jobFailed = input.manualSyncJob?.status === "failed" || input.manualSyncJob?.status === "dead";
-    if (manualMarker.status === "succeeded") {
+    if (manualMarker.status === "succeeded" && !evaluatedArtifacts.hasUnresolvedFailed) {
       artifactStep = {
         key: "artifact_sync",
         label: "章节资料与伏笔整理",
@@ -246,6 +252,18 @@ function buildSyncSteps(input: {
         retryable: false,
         contentHash: manualMarker.contentHash,
         updatedAt: markerUpdatedAt,
+      };
+    } else if (manualMarker.status === "succeeded" && evaluatedArtifacts.latestUnresolvedFailed) {
+      const laterFailed = evaluatedArtifacts.latestUnresolvedFailed;
+      artifactStep = {
+        key: "artifact_sync",
+        label: "章节资料与伏笔整理",
+        status: "failed",
+        reason: extractCheckpointReason(laterFailed.metadataJson)
+          || "章节资料同步出现新的子任务失败，可仅补做本项。",
+        retryable: true,
+        contentHash: laterFailed.contentHash,
+        updatedAt: laterFailed.updatedAt ? laterFailed.updatedAt.toISOString() : null,
       };
     } else if (manualMarker.status === "failed" || jobFailed) {
       artifactStep = {
@@ -505,13 +523,12 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
 
   const currentCheckpoints = artifactCheckpoints.filter((cp) => cp.contentHash === contentHash);
   const olderCheckpoints = artifactCheckpoints.filter((cp) => cp.contentHash !== contentHash);
-  const hasRunningCurrent = currentCheckpoints.some(
-    (cp) => cp.status === "running" || cp.status === "ready" || cp.status === "pending",
-  );
-  const hasFailedCurrent = currentCheckpoints.some((cp) => cp.status === "failed");
+  const evaluatedCurrentArtifacts = evaluateCurrentArtifactCheckpoints(currentCheckpoints);
+  const hasRunningCurrent = evaluatedCurrentArtifacts.hasRunning;
+  const hasFailedCurrent = evaluatedCurrentArtifacts.hasUnresolvedFailed;
   const hasOnlySupersededCurrent = currentCheckpoints.length > 0
     && currentCheckpoints.every((cp) => cp.status === "superseded");
-  const hasSucceededCurrent = currentCheckpoints.some((cp) => cp.status === "succeeded");
+  const hasSucceededCurrent = evaluatedCurrentArtifacts.hasSucceeded;
   const hasPendingRestoreFollowUp = Boolean(input.hasPendingRestoreFollowUp);
   const hasPendingRestoreVoiceFollowUp = Boolean(input.hasPendingRestoreVoiceFollowUp);
   const manualEditedAfterSync = Boolean(

@@ -585,6 +585,56 @@ export function buildHistoryComparisonMarkdown(input: HistoryComparisonExportInp
   return lines.join("\n");
 }
 
+export interface ResolvedCurrentCompareProse {
+  text: string;
+  ready: boolean;
+  loading: boolean;
+  failed: boolean;
+}
+
+/**
+ * Resolves live chapter prose for historical comparison without ever leaking stale React Query
+ * cache when a chapter has been cleared or is actively refreshing from the server.
+ */
+export function resolveCurrentCompareChapterProse(input: {
+  isDeletedChapter: boolean;
+  currentChapterNeedsLoad: boolean;
+  currentChapterContent: string | null | undefined;
+  fetchedProseRecordExists: boolean;
+  fetchedProseContent: string | null | undefined;
+  isLoading: boolean;
+  isFetching: boolean;
+  isError: boolean;
+  isFetched: boolean;
+}): ResolvedCurrentCompareProse {
+  if (input.isDeletedChapter) {
+    return { text: "", ready: true, loading: false, failed: false };
+  }
+  if (!input.currentChapterNeedsLoad) {
+    return {
+      text: input.currentChapterContent ?? "",
+      ready: true,
+      loading: false,
+      failed: false,
+    };
+  }
+  if (input.isLoading || input.isFetching) {
+    return { text: "", ready: false, loading: true, failed: false };
+  }
+  if (input.isError || (input.isFetched && !input.fetchedProseRecordExists)) {
+    return { text: "", ready: false, loading: false, failed: true };
+  }
+  if (input.fetchedProseRecordExists) {
+    return {
+      text: input.fetchedProseContent ?? "",
+      ready: true,
+      loading: false,
+      failed: false,
+    };
+  }
+  return { text: "", ready: false, loading: true, failed: false };
+}
+
 export interface HistoryComparisonExportReadiness {
   canExportMarkdown: boolean;
   blockedReason: "missing_snapshot" | "current_loading" | "current_error" | null;

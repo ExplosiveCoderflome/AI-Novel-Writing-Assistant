@@ -11,6 +11,7 @@ import {
   pushHistoryAdoption,
   remapCursorAfterTextEdit,
   resetHistoryAdoption,
+  resolveCurrentCompareChapterProse,
   resolveHistoryComparisonExportState,
   splitParagraphSegments,
   undoHistoryAdoption,
@@ -259,6 +260,48 @@ test("PR #432 audit: Markdown comparison export is blocked while current chapter
       currentProseLoaded: false,
     }),
     { canExportMarkdown: true, blockedReason: null },
+  );
+});
+
+test("beta audit #432 P2: resolveCurrentCompareChapterProse never leaks stale cached prose when cleared or actively refetching", () => {
+  // Case 1: Chapter prose was cleared to null/empty in workspace (currentChapterNeedsLoad=false),
+  // while React Query still holds stale cached text from an earlier open.
+  const clearedChapter = resolveCurrentCompareChapterProse({
+    isDeletedChapter: false,
+    currentChapterNeedsLoad: false,
+    currentChapterContent: null,
+    fetchedProseRecordExists: true,
+    fetchedProseContent: "旧缓存里的章节正文",
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    isFetched: true,
+  });
+  assert.deepEqual(clearedChapter, { text: "", ready: true, loading: false, failed: false });
+
+  // Case 2: Unloaded chapter is refetching fresh prose (isFetching=true, isLoading=false because stale cache exists)
+  const refetchingChapter = resolveCurrentCompareChapterProse({
+    isDeletedChapter: false,
+    currentChapterNeedsLoad: true,
+    currentChapterContent: null,
+    fetchedProseRecordExists: true,
+    fetchedProseContent: "旧缓存里的章节正文",
+    isLoading: false,
+    isFetching: true,
+    isError: false,
+    isFetched: true,
+  });
+  assert.deepEqual(refetchingChapter, { text: "", ready: false, loading: true, failed: false });
+  assert.deepEqual(
+    resolveHistoryComparisonExportState({
+      hasSnapshotDetail: true,
+      isDeletedChapter: false,
+      currentChapterNeedsLoad: true,
+      currentProseLoading: refetchingChapter.loading,
+      currentProseError: refetchingChapter.failed,
+      currentProseLoaded: refetchingChapter.ready,
+    }),
+    { canExportMarkdown: false, blockedReason: "current_loading" },
   );
 });
 

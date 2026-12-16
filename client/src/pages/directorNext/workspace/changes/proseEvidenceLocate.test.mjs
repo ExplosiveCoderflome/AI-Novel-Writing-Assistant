@@ -79,6 +79,55 @@ test("locateEvidenceParagraph disambiguates repeated quotes using longer/unique 
   ]);
   assert.equal(disjointNormalized?.ambiguous, true);
   assert.deepEqual(disjointNormalized?.candidateParagraphIndices, [0, 2, 3]);
+
+  // 7. Three quotes producing two disjoint repeated candidate groups [0, 1] and [2, 3] plus a third unique match [4] -> must preserve ALL 5 candidates
+  const multiGroupParagraphs = [
+    { index: 0, text: "顾沉低声道：“今晚必须交出账册。”" },
+    { index: 1, text: "林晚重复道：“今晚必须交出账册。”" },
+    { index: 2, text: "掌柜叹气道：“城东渡口已经封锁。”" },
+    { index: 3, text: "伙计急报：“城东渡口已经封锁。”" },
+    { index: 4, text: "廊下悬着一枚，青铜旧印。" },
+  ];
+  const allFive = locateEvidenceParagraph(multiGroupParagraphs, [
+    "今晚必须交出账册。",
+    "城东渡口已经封锁。",
+    "廊下悬着一枚青铜旧印",
+  ]);
+  assert.equal(allFive?.ambiguous, true);
+  assert.deepEqual(allFive?.candidateParagraphIndices, [0, 1, 2, 3, 4]);
+
+  // 8. Unique match overlapping ONLY group 1 [0, 1] while disjoint from group 2 [2, 3] -> still ambiguous across [0, 1, 2, 3]
+  const partialOverlap = locateEvidenceParagraph(multiGroupParagraphs, [
+    "今晚必须交出账册。",
+    "城东渡口已经封锁。",
+    "顾沉低声道今晚必须交出账册",
+  ]);
+  assert.equal(partialOverlap?.ambiguous, true);
+  assert.deepEqual(partialOverlap?.candidateParagraphIndices, [0, 1, 2, 3]);
+
+  // 9. Two disjoint repeated quote groups [0, 1] and [2, 3] with NO third unique quote -> must return ALL 4 candidates [0, 1, 2, 3]
+  const twoDisjointGroups = locateEvidenceParagraph(multiGroupParagraphs, [
+    "今晚必须交出账册。",
+    "城东渡口已经封锁。",
+  ]);
+  assert.equal(twoDisjointGroups?.ambiguous, true);
+  assert.deepEqual(twoDisjointGroups?.candidateParagraphIndices, [0, 1, 2, 3]);
+
+  // 10. Three repeated groups where first two intersect uniquely at [1], while third conflicts at [3, 4] -> must NOT return [1] early; returns all 5 conflicting candidates
+  const threeGroupsConflictParagraphs = [
+    { index: 0, text: "今晚必须交出账册，门外一片寂静。" },
+    { index: 1, text: "今晚必须交出账册，铜钥仍在袖中。" },
+    { index: 2, text: "铜钥仍在袖中，无人察觉。" },
+    { index: 3, text: "城东渡口已经封锁，船只停航。" },
+    { index: 4, text: "城东渡口已经封锁，巡兵加岗。" },
+  ];
+  const threeGroupConflict = locateEvidenceParagraph(threeGroupsConflictParagraphs, [
+    "今晚必须交出账册",
+    "铜钥仍在袖中",
+    "城东渡口已经封锁",
+  ]);
+  assert.equal(threeGroupConflict?.ambiguous, true);
+  assert.deepEqual(threeGroupConflict?.candidateParagraphIndices, [0, 1, 2, 3, 4]);
 });
 
 test("locateEvidenceParagraph flags tied 4-gram fuzzy candidates as ambiguous with all tied indices", () => {
