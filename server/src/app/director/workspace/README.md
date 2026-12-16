@@ -13,6 +13,10 @@
 - `summary` 模式下，全书目录仅查章节元数据与 SQLite 侧去空白字数，不向 Node.js 传输其余章节正文与执行计划；仅对请求内联的当前章节（缺省回退至最新已写章节）、待审批次正文（`chapter_batch_closed`）及待审执行合同（`chapter_execution_contract`）范围按需读取正文或执行计划，使首次打开只需 1 次请求即可呈现目录与当前章，同时大幅降低千章长篇首屏体积。
 - 新增 `GET /director-next/novels/:novelId/workspace/chapters/:chapterId`（单章正文与执行计划）与 `GET /director-next/novels/:novelId/workspace/chapters`（按 `ids` 或 `from..to` 批量读取，单次上限 50 章），严格遵守 `ManuscriptProject` 活跃单元隔离与跨书 404 校验。
 
+`chapterChangeReport.ts` 与 `chapterSyncRetry.ts` 严格分离只读投影与失败补做动作（T09）：
+- `chapterChangeReport.ts` 仅依赖轻量同步契约入口 `chapterEditor/synchronization/contracts.ts`，绝不引入同步执行服务或全书正文读取；分项投影 `artifact_sync`、`timeline_sync`、`voice_reverification` 状态与失败原因、版本过期标记（`evidenceFreshness`）、最多 3 条带来源类型（`confirmed_fact` / `planned` / `pending_check`）的下一章预计依据，以及读取 `chapterContextDeliveryReceipt.ts` 记录的下一章实际送入与省略材料。
+- `chapterSyncRetry.ts` 对应 `POST /director-next/novels/:novelId/chapters/:chapterId/retry-sync`，只补做当前正文版本失败或过期的步骤，跳过已完成或整理中步骤，绝不改写正文、来源标记或导演暂停状态。
+
 `ledgers.ts` 提供独立只读台账入口，由应用装配注入 `readLedgers`，供 `director-next/novels/:novelId/ledgers` 使用。它读取本书保存的伏笔、角色资源、资源事件和待核对提案；不依赖 V1 查询中的懒同步，也不调用生成、提交提案或确认服务。四类台账通过同一只读事务取得，所有查询都以本书 ID 限定；角色关联只使用本书角色，资源事件同时校验资源归属。
 
 台账属于全书最新状态，不承诺逐章背包快照。展示查询不能套用生成上下文的条数预算来截断资源；损坏的证据、限制或来源字段保留可读主记录并返回警告，未知资源状态不得默认为可用。接口错误与目录正文读取独立，不能因台账失败隐藏正文。重复读取测试在隔离临时库比较持久化记录，验证无写入、跨书隔离和来源保留。

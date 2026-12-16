@@ -72,6 +72,7 @@ export interface PromptRenderContext {
   selectedBlockIds: string[];
   droppedBlockIds: string[];
   summarizedBlockIds: string[];
+  blockGroupsById?: Record<string, string>;
   estimatedInputTokens: number;
   slots?: ResolvedSlots;
 }

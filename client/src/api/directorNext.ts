@@ -180,6 +180,18 @@ export async function getChapterChangeReport(novelId: string, chapterId: string)
   )).data;
 }
 
+export async function retryChapterSync(
+  novelId: string,
+  chapterId: string,
+  steps?: Array<import("@ai-novel/shared/types/director/chapterChangeReport").ChapterChangeSyncStepKey>,
+) {
+  return (await apiClient.post<ApiResponse<import("@ai-novel/shared/types/director/chapterChangeReport").ChapterSyncRetryResult>>(
+    `/director-next/novels/${encodeURIComponent(novelId)}/chapters/${encodeURIComponent(chapterId)}/retry-sync`,
+    steps && steps.length > 0 ? { steps } : {},
+    { errorPresentation: "inline" },
+  )).data;
+}
+
 export async function getDirectorLedgers(novelId:string):Promise<ApiResponse<DirectorWorkspaceLedgers>> {
   return (await apiClient.get<ApiResponse<DirectorWorkspaceLedgers>>(`/director-next/novels/${encodeURIComponent(novelId)}/ledgers`)).data;
 }

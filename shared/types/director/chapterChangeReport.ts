@@ -11,6 +11,93 @@ export const chapterChangeSyncStatusSchema = z.enum([
   "partial",
 ]);
 
+export const chapterChangeSyncStepKeySchema = z.enum([
+  "artifact_sync",
+  "timeline_sync",
+  "voice_reverification",
+]);
+
+export const chapterChangeSyncStepStatusSchema = z.enum([
+  "complete",
+  "syncing",
+  "failed",
+  "stale",
+  "skipped",
+]);
+
+export const chapterChangeSyncStepSchema = z.object({
+  key: chapterChangeSyncStepKeySchema,
+  label: z.string(),
+  status: chapterChangeSyncStepStatusSchema,
+  reason: z.string().nullable().optional(),
+  retryable: z.boolean(),
+  contentHash: z.string().nullable().optional(),
+  updatedAt: z.string().nullable().optional(),
+});
+
+export const chapterChangeEvidenceFreshnessSchema = z.object({
+  status: z.enum(["fresh", "syncing", "stale"]),
+  proseContentHash: z.string().nullable(),
+  syncedContentHash: z.string().nullable(),
+  reason: z.string().nullable().optional(),
+  hasStaleItems: z.boolean(),
+});
+
+export const chapterNextBasisSourceKindSchema = z.enum([
+  "confirmed_fact",
+  "planned",
+  "pending_check",
+]);
+
+export const chapterNextBasisItemSchema = z.object({
+  id: z.string(),
+  sourceKind: chapterNextBasisSourceKindSchema,
+  category: z.enum(["recap", "dialogue_influence", "foreshadow", "character", "resource", "plan"]),
+  title: z.string(),
+  detail: z.string(),
+  evidenceQuotes: z.array(z.string()).default([]),
+  verifiedAgainstCurrentProse: z.boolean(),
+  characterId: z.string().nullable().optional(),
+});
+
+export const chapterNextDeliveryMaterialSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  group: z.string().nullable().optional(),
+  chars: z.number().int().nonnegative().nullable().optional(),
+  summarized: z.boolean().optional(),
+});
+
+export const chapterNextOmittedMaterialSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  reason: z.string(),
+});
+
+export const chapterNextActualDeliverySchema = z.object({
+  recorded: z.boolean(),
+  recordedAt: z.string().nullable().optional(),
+  promptVersion: z.string().nullable().optional(),
+  includedMaterials: z.array(chapterNextDeliveryMaterialSchema).default([]),
+  omittedMaterials: z.array(chapterNextOmittedMaterialSchema).default([]),
+  note: z.string().nullable().optional(),
+});
+
+export const chapterNextChapterBasisSchema = z.object({
+  targetChapterOrder: z.number().int().positive(),
+  targetChapterId: z.string().nullable(),
+  targetChapterTitle: z.string().nullable().optional(),
+  targetChapterWritten: z.boolean(),
+  predictedItems: z.array(chapterNextBasisItemSchema).max(3).default([]),
+  actualDelivery: chapterNextActualDeliverySchema.nullable().optional(),
+});
+
+export const chapterChangeRetrySyncSchema = z.object({
+  canRetry: z.boolean(),
+  retryableSteps: z.array(chapterChangeSyncStepKeySchema).default([]),
+  hasPendingRestoreFollowUp: z.boolean().default(false),
+});
+
 export const chapterChangeHighlightSchema = z.object({
   id: z.string(),
   kind: z.enum(["dialogue_influence", "foreshadow", "character", "relation", "resource"]),
@@ -18,6 +105,8 @@ export const chapterChangeHighlightSchema = z.object({
   detail: z.string(),
   evidenceQuotes: z.array(z.string()).default([]),
   characterId: z.string().nullable().optional(),
+  sourceKind: chapterNextBasisSourceKindSchema.optional(),
+  evidenceStatus: z.enum(["verified", "stale", "unverified"]).optional(),
 });
 
 export const chapterChangeDialogueInfluenceSchema = z.object({
@@ -99,9 +188,41 @@ export const chapterChangeReportSchema = z.object({
   relationChanges: z.array(chapterChangeRelationItemSchema),
   foreshadowChanges: z.array(chapterChangeForeshadowItemSchema),
   resourceChanges: z.array(chapterChangeResourceItemSchema),
+  syncSteps: z.array(chapterChangeSyncStepSchema).default([]),
+  evidenceFreshness: chapterChangeEvidenceFreshnessSchema.optional(),
+  nextChapterBasis: chapterNextChapterBasisSchema.nullable().optional(),
+  retrySync: chapterChangeRetrySyncSchema.optional(),
+});
+
+export const chapterSyncRetryStepResultSchema = z.object({
+  key: chapterChangeSyncStepKeySchema,
+  label: z.string(),
+  outcome: z.enum(["queued", "succeeded", "skipped", "failed"]),
+  reason: z.string().nullable().optional(),
+});
+
+export const chapterSyncRetryResultSchema = z.object({
+  novelId: z.string(),
+  chapterId: z.string(),
+  contentHash: z.string(),
+  steps: z.array(chapterSyncRetryStepResultSchema),
+  report: chapterChangeReportSchema,
 });
 
 export type ChapterChangeSyncStatus = z.infer<typeof chapterChangeSyncStatusSchema>;
+export type ChapterChangeSyncStepKey = z.infer<typeof chapterChangeSyncStepKeySchema>;
+export type ChapterChangeSyncStepStatus = z.infer<typeof chapterChangeSyncStepStatusSchema>;
+export type ChapterChangeSyncStep = z.infer<typeof chapterChangeSyncStepSchema>;
+export type ChapterChangeEvidenceFreshness = z.infer<typeof chapterChangeEvidenceFreshnessSchema>;
+export type ChapterNextBasisSourceKind = z.infer<typeof chapterNextBasisSourceKindSchema>;
+export type ChapterNextBasisItem = z.infer<typeof chapterNextBasisItemSchema>;
+export type ChapterNextDeliveryMaterial = z.infer<typeof chapterNextDeliveryMaterialSchema>;
+export type ChapterNextOmittedMaterial = z.infer<typeof chapterNextOmittedMaterialSchema>;
+export type ChapterNextActualDelivery = z.infer<typeof chapterNextActualDeliverySchema>;
+export type ChapterNextChapterBasis = z.infer<typeof chapterNextChapterBasisSchema>;
+export type ChapterChangeRetrySync = z.infer<typeof chapterChangeRetrySyncSchema>;
+export type ChapterSyncRetryStepResult = z.infer<typeof chapterSyncRetryStepResultSchema>;
+export type ChapterSyncRetryResult = z.infer<typeof chapterSyncRetryResultSchema>;
 export type ChapterChangeHighlight = z.infer<typeof chapterChangeHighlightSchema>;
 export type ChapterChangeDialogueInfluence = z.infer<typeof chapterChangeDialogueInfluenceSchema>;
 export type ChapterChangeCharacterItem = z.infer<typeof chapterChangeCharacterItemSchema>;
