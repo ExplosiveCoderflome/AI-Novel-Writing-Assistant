@@ -15,13 +15,10 @@ import {
   validateStageSummaryRange,
 } from "./batchStageSummaryViewModel";
 import {
-  CSS_VAR_STAGE_SUMMARY_RIGHT,
-  CSS_VAR_STAGE_SUMMARY_WIDTH,
   DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH,
   clampStageSummaryDrawerWidth,
   readSavedStageSummaryDrawerWidth,
   saveStageSummaryDrawerWidth,
-  setDrawerResizingAttribute,
 } from "./drawerLayout";
 
 interface WrittenChapterRef {
@@ -37,8 +34,10 @@ interface BatchStageSummaryDialogProps {
   open: boolean;
   onClose: () => void;
   suppressEscapeClose?: boolean;
+  onDrawerElementChange?: (element: HTMLElement | null) => void;
   /** Called synchronously inside rAF during drag without triggering parent React re-renders. */
   onLiveWidthChange?: (nextWidth: number) => void;
+  onLiveResizingChange?: (resizing: boolean) => void;
   onSelectChapterId?: (chapterId: string) => void;
   onLocateQuoteInChapter?: (chapterId: string, request: StageSummaryLocateQuoteRequest) => void;
   onQuickLocalRewriteInChapter?: (chapterId: string, request: StageSummaryLocalRewriteRequest) => void;
@@ -52,7 +51,9 @@ export function BatchStageSummaryDialog({
   open,
   onClose,
   suppressEscapeClose = false,
+  onDrawerElementChange,
   onLiveWidthChange,
+  onLiveResizingChange,
   onSelectChapterId,
   onLocateQuoteInChapter,
   onQuickLocalRewriteInChapter,
@@ -60,6 +61,7 @@ export function BatchStageSummaryDialog({
 }: BatchStageSummaryDialogProps) {
   useUiTranslation("directorNext");
   const asideRef = useRef<HTMLElement | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
   const writtenOrders = useMemo(
     () => writtenChapters.map((chapter) => chapter.order).sort((a, b) => a - b),
     [writtenChapters],
@@ -75,6 +77,15 @@ export function BatchStageSummaryDialog({
 
   const [fromInput, setFromInput] = useState<number>(defaultRange?.from ?? 1);
   const [toInput, setToInput] = useState<number>(defaultRange?.to ?? 1);
+
+  useEffect(() => {
+    if (!open) {
+      onDrawerElementChange?.(null);
+      return;
+    }
+    onDrawerElementChange?.(asideRef.current);
+    return () => onDrawerElementChange?.(null);
+  }, [open, onDrawerElementChange]);
 
   useEffect(() => {
     if (open && defaultRange) {
@@ -102,14 +113,20 @@ export function BatchStageSummaryDialog({
   function commitWidth(nextWidth: number) {
     if (onLiveWidthChange) {
       onLiveWidthChange(nextWidth);
-    } else {
-      document.documentElement.style.setProperty(CSS_VAR_STAGE_SUMMARY_WIDTH, `${nextWidth}px`);
+    } else if (asideRef.current) {
+      asideRef.current.style.width = `min(100vw, ${nextWidth}px)`;
     }
   }
 
   function startResize(event: React.PointerEvent<HTMLDivElement>) {
     event.preventDefault();
     event.stopPropagation();
+    const handle = event.currentTarget;
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch {
+      // Fallback safely when pointer capture is unavailable.
+    }
     const startX = event.clientX;
     const rect = asideRef.current?.getBoundingClientRect();
     const startWidth = Math.round(rect?.width ?? readSavedStageSummaryDrawerWidth());
@@ -117,12 +134,16 @@ export function BatchStageSummaryDialog({
       0,
       Math.round(rect ? window.innerWidth - rect.right : 0),
     );
-    setDrawerResizingAttribute(true);
+    onLiveResizingChange?.(true);
 
     const prevUserSelect = document.body.style.userSelect;
     const prevCursor = document.body.style.cursor;
+    const prevBodyPointerEvents = scrollBodyRef.current?.style.pointerEvents ?? "";
     document.body.style.userSelect = "none";
     document.body.style.cursor = "col-resize";
+    if (scrollBodyRef.current) {
+      scrollBodyRef.current.style.pointerEvents = "none";
+    }
 
     let latestWidth = startWidth;
     let rafId: number | null = null;
@@ -144,9 +165,12 @@ export function BatchStageSummaryDialog({
         rafId = null;
       }
       commitWidth(latestWidth);
-      setDrawerResizingAttribute(false);
+      onLiveResizingChange?.(false);
       document.body.style.userSelect = prevUserSelect;
       document.body.style.cursor = prevCursor;
+      if (scrollBodyRef.current) {
+        scrollBodyRef.current.style.pointerEvents = prevBodyPointerEvents;
+      }
       saveStageSummaryDrawerWidth(latestWidth);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
@@ -179,6 +203,7 @@ export function BatchStageSummaryDialog({
 
   const history = overviewQuery.data?.data?.history ?? [];
   const rangeValid = validateStageSummaryRange(fromInput, toInput);
+  const initialWidth = readSavedStageSummaryDrawerWidth();
 
   return createPortal(
     <aside
@@ -186,10 +211,10 @@ export function BatchStageSummaryDialog({
       role="complementary"
       aria-label={uiI18n.t("batchStageSummary.title", { ns: "directorNext" })}
       style={{
-        width: `min(100vw, var(${CSS_VAR_STAGE_SUMMARY_WIDTH}, ${DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH}px))`,
-        right: `var(${CSS_VAR_STAGE_SUMMARY_RIGHT}, 0px)`,
+        width: `min(100vw, ${initialWidth}px)`,
+        transform: "translate3d(0px, 0, 0)",
       }}
-      className="fixed inset-y-0 z-[44] flex max-w-full flex-col border-l border-border/70 bg-background shadow-lg transition-[right] duration-200 ease-out [contain:layout_style] [[data-director-drawer-resizing='true']_&]:transition-none"
+      className="fixed inset-y-0 right-0 z-[44] flex max-w-full flex-col border-l border-border/70 bg-background shadow-lg transition-transform duration-200 ease-out will-change-transform [contain:strict]"
     >
       {/* Left-edge drag handle to resize drawer width */}
       <div
@@ -230,7 +255,7 @@ export function BatchStageSummaryDialog({
         </Button>
       </header>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
+      <div ref={scrollBodyRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
         {writtenOrders.length === 0 ? (
           <p className="py-6 text-sm text-muted-foreground">
             {uiI18n.t("batchStageSummary.noWrittenChapters", { ns: "directorNext" })}

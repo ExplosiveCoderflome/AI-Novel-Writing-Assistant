@@ -9,11 +9,6 @@ export const MIN_BOOK_EDIT_DRAWER_WIDTH = 380;
 export const MAX_BOOK_EDIT_DRAWER_WIDTH = 1240;
 const MIN_VIEWPORT_EDGE_MARGIN = 48;
 
-export const CSS_VAR_BOOK_EDIT_WIDTH = "--director-book-edit-width";
-export const CSS_VAR_STAGE_SUMMARY_WIDTH = "--director-stage-summary-width";
-export const CSS_VAR_STAGE_SUMMARY_RIGHT = "--director-stage-summary-right";
-export const DRAWER_RESIZING_ATTR = "data-director-drawer-resizing";
-
 export function clampStageSummaryDrawerWidth(
   width: number,
   viewportWidth: number,
@@ -99,9 +94,17 @@ export interface SideBySideDrawerGeometry {
   stageSummaryRightOffset: number;
 }
 
+export interface MutableDrawerElementLike {
+  style: {
+    width: string;
+    transform: string;
+    transition: string;
+  };
+}
+
 /**
- * Computes responsive, non-overlapping widths and right offsets for side-by-side right slide-over drawers.
- * When both drawers are open, AI Book Edit docks at right=0 and Stage Recap shifts left to sit flush beside it.
+ * Computes responsive, non-overlapping widths and horizontal shift for side-by-side right drawers.
+ * When both drawers are open, AI Book Edit sits at right=0 and Stage Recap translates left via GPU transform.
  */
 export function computeSideBySideDrawerGeometry(input: {
   viewportWidth: number;
@@ -139,14 +142,6 @@ export function computeSideBySideDrawerGeometry(input: {
     };
   }
 
-  if (input.stageSummaryOpen) {
-    return {
-      bookEditWidth: clampBookEditDrawerWidth(input.bookEditWidth, safeViewport),
-      stageSummaryWidth: clampStageSummaryDrawerWidth(input.stageSummaryWidth, safeViewport, 0),
-      stageSummaryRightOffset: 0,
-    };
-  }
-
   return {
     bookEditWidth: clampBookEditDrawerWidth(input.bookEditWidth, safeViewport),
     stageSummaryWidth: clampStageSummaryDrawerWidth(input.stageSummaryWidth, safeViewport, 0),
@@ -155,29 +150,45 @@ export function computeSideBySideDrawerGeometry(input: {
 }
 
 /**
- * Updates live drawer CSS variables directly on the document root so pointermove drags run at 60/120fps
- * with ZERO React re-renders across the workspace or drawer content trees.
+ * Writes geometry directly to ONLY the two drawer <aside> elements (never document.documentElement!),
+ * avoiding full-document CSS custom property style invalidation across the workspace on every drag frame.
+ * Shifts Stage Recap horizontally with GPU translate3d so dragging AI Book Edit triggers 0 reflow on Stage Recap.
  */
-export function applySideBySideDrawerCssVars(
+export function applySideBySideDrawerElementStyles(
   geometry: SideBySideDrawerGeometry,
-  root: { style: { setProperty: (name: string, value: string) => void } } | null =
-    typeof document !== "undefined" ? document.documentElement : null,
+  elements: {
+    bookEditEl?: MutableDrawerElementLike | null;
+    stageSummaryEl?: MutableDrawerElementLike | null;
+  },
 ): void {
-  if (!root) return;
-  root.style.setProperty(CSS_VAR_BOOK_EDIT_WIDTH, `${geometry.bookEditWidth}px`);
-  root.style.setProperty(CSS_VAR_STAGE_SUMMARY_WIDTH, `${geometry.stageSummaryWidth}px`);
-  root.style.setProperty(CSS_VAR_STAGE_SUMMARY_RIGHT, `${geometry.stageSummaryRightOffset}px`);
+  if (elements.bookEditEl) {
+    const nextWidth = `min(100vw, ${geometry.bookEditWidth}px)`;
+    if (elements.bookEditEl.style.width !== nextWidth) {
+      elements.bookEditEl.style.width = nextWidth;
+    }
+  }
+  if (elements.stageSummaryEl) {
+    const nextWidth = `min(100vw, ${geometry.stageSummaryWidth}px)`;
+    const nextTransform = geometry.stageSummaryRightOffset > 0
+      ? `translate3d(-${geometry.stageSummaryRightOffset}px, 0, 0)`
+      : "translate3d(0px, 0, 0)";
+    if (elements.stageSummaryEl.style.width !== nextWidth) {
+      elements.stageSummaryEl.style.width = nextWidth;
+    }
+    if (elements.stageSummaryEl.style.transform !== nextTransform) {
+      elements.stageSummaryEl.style.transform = nextTransform;
+    }
+  }
 }
 
-export function setDrawerResizingAttribute(
+export function setDrawerElementsResizing(
   resizing: boolean,
-  root: { setAttribute: (name: string, value: string) => void; removeAttribute: (name: string) => void } | null =
-    typeof document !== "undefined" ? document.documentElement : null,
+  elements: {
+    bookEditEl?: MutableDrawerElementLike | null;
+    stageSummaryEl?: MutableDrawerElementLike | null;
+  },
 ): void {
-  if (!root) return;
-  if (resizing) {
-    root.setAttribute(DRAWER_RESIZING_ATTR, "true");
-  } else {
-    root.removeAttribute(DRAWER_RESIZING_ATTR);
+  if (elements.stageSummaryEl) {
+    elements.stageSummaryEl.style.transition = resizing ? "none" : "";
   }
 }

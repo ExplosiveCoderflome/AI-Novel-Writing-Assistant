@@ -29,12 +29,10 @@ import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
 import { queryKeys } from "@/api/queryKeys";
 import { BookEditPlanCard } from "./BookEditPlanCard";
 import {
-  CSS_VAR_BOOK_EDIT_WIDTH,
   DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH,
   clampBookEditDrawerWidth,
   readSavedBookEditDrawerWidth,
   saveBookEditDrawerWidth,
-  setDrawerResizingAttribute,
 } from "../batchSummary/drawerLayout";
 
 const REASONING_STORAGE_KEY = "director-book-edit-reasoning-enabled";
@@ -67,7 +65,9 @@ export function BookEditAgentDrawer({
   onStartProseReview,
   onRunSuggestedAction,
   canUseSuggestedAction,
+  onDrawerElementChange,
   onLiveWidthChange,
+  onLiveResizingChange,
 }: {
   novelId: string;
   novelTitle?: string;
@@ -81,8 +81,10 @@ export function BookEditAgentDrawer({
   onStartProseReview?: (items: BookEditProseReviewItem[]) => void;
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => Promise<string | void>;
   canUseSuggestedAction?: (action: BookEditSuggestedAction) => boolean;
+  onDrawerElementChange?: (element: HTMLElement | null) => void;
   /** Called synchronously inside rAF during drag without triggering parent React re-renders. */
   onLiveWidthChange?: (nextWidth: number) => void;
+  onLiveResizingChange?: (resizing: boolean) => void;
 }) {
   useUiTranslation("directorNext");
   const queryClient = useQueryClient();
@@ -328,10 +330,20 @@ export function BookEditAgentDrawer({
   });
 
   useEffect(() => {
+    if (!open) {
+      onDrawerElementChange?.(null);
+      return;
+    }
+    onDrawerElementChange?.(asideRef.current);
+    return () => onDrawerElementChange?.(null);
+  }, [open, onDrawerElementChange]);
+
+  useEffect(() => {
     if (!open || onLiveWidthChange) return;
     const applyStandalone = () => {
+      if (!asideRef.current) return;
       const next = readSavedBookEditDrawerWidth();
-      document.documentElement.style.setProperty(CSS_VAR_BOOK_EDIT_WIDTH, `${next}px`);
+      asideRef.current.style.width = `min(100vw, ${next}px)`;
     };
     applyStandalone();
     window.addEventListener("resize", applyStandalone);
@@ -341,23 +353,33 @@ export function BookEditAgentDrawer({
   function commitWidth(nextWidth: number) {
     if (onLiveWidthChange) {
       onLiveWidthChange(nextWidth);
-    } else {
-      document.documentElement.style.setProperty(CSS_VAR_BOOK_EDIT_WIDTH, `${nextWidth}px`);
+    } else if (asideRef.current) {
+      asideRef.current.style.width = `min(100vw, ${nextWidth}px)`;
     }
   }
 
   function startResize(event: React.PointerEvent<HTMLDivElement>) {
     event.preventDefault();
     event.stopPropagation();
+    const handle = event.currentTarget;
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch {
+      // Fallback safely when pointer capture is unavailable.
+    }
     const startX = event.clientX;
     const startWidth = Math.round(
       asideRef.current?.getBoundingClientRect().width ?? readSavedBookEditDrawerWidth(),
     );
-    setDrawerResizingAttribute(true);
+    onLiveResizingChange?.(true);
     const prevUserSelect = document.body.style.userSelect;
     const prevCursor = document.body.style.cursor;
+    const prevFeedPointerEvents = feedRef.current?.style.pointerEvents ?? "";
     document.body.style.userSelect = "none";
     document.body.style.cursor = "col-resize";
+    if (feedRef.current) {
+      feedRef.current.style.pointerEvents = "none";
+    }
 
     let latestWidth = startWidth;
     let rafId: number | null = null;
@@ -378,9 +400,12 @@ export function BookEditAgentDrawer({
         rafId = null;
       }
       commitWidth(latestWidth);
-      setDrawerResizingAttribute(false);
+      onLiveResizingChange?.(false);
       document.body.style.userSelect = prevUserSelect;
       document.body.style.cursor = prevCursor;
+      if (feedRef.current) {
+        feedRef.current.style.pointerEvents = prevFeedPointerEvents;
+      }
       saveBookEditDrawerWidth(latestWidth);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
@@ -429,13 +454,15 @@ export function BookEditAgentDrawer({
     sendMutation.mutate(trimmed);
   }
 
+  const initialWidth = readSavedBookEditDrawerWidth();
+
   return createPortal(
     <aside
       ref={asideRef}
       role="complementary"
       aria-label={uiI18n.t("bookEditAgentTitle", { ns: "directorNext" })}
-      style={{ width: `min(100vw, var(${CSS_VAR_BOOK_EDIT_WIDTH}, ${DEFAULT_BOOK_EDIT_DRAWER_FALLBACK_WIDTH}px))` }}
-      className="fixed inset-y-0 right-0 z-[45] flex max-w-full flex-col border-l border-border/70 bg-background shadow-lg [contain:layout_style]"
+      style={{ width: `min(100vw, ${initialWidth}px)` }}
+      className="fixed inset-y-0 right-0 z-[45] flex max-w-full flex-col border-l border-border/70 bg-background shadow-lg [contain:strict]"
     >
         {/* Left-edge drag handle to resize drawer width */}
         <div
@@ -665,7 +692,7 @@ export function BookEditAgentDrawer({
             turns.map(turn => {
               const live = turn.status === "running" && preview?.turnId === turn.id ? preview : null;
               return (
-              <div key={turn.id} className="space-y-3">
+              <div key={turn.id} className="space-y-3 [content-visibility:auto] [contain-intrinsic-size:auto_180px]">
                 <div className="flex justify-end">
                   <div className="max-w-[84%] rounded-2xl rounded-tr-sm bg-primary/10 px-4 py-2.5 text-[13.5px] leading-6 text-foreground">
                     <p className="whitespace-pre-wrap">{turn.requestText}</p>

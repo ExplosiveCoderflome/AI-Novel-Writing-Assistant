@@ -18,16 +18,14 @@ import {
   saveStageSummaryTriage,
 } from "../src/pages/directorNext/workspace/batchSummary/stageSummaryTriage.ts";
 import {
-  CSS_VAR_BOOK_EDIT_WIDTH,
-  CSS_VAR_STAGE_SUMMARY_RIGHT,
-  CSS_VAR_STAGE_SUMMARY_WIDTH,
   DEFAULT_STAGE_SUMMARY_DRAWER_WIDTH,
   MIN_STAGE_SUMMARY_DRAWER_WIDTH,
-  applySideBySideDrawerCssVars,
+  applySideBySideDrawerElementStyles,
   clampStageSummaryDrawerWidth,
   computeSideBySideDrawerGeometry,
   readSavedStageSummaryDrawerWidth,
   saveStageSummaryDrawerWidth,
+  setDrawerElementsResizing,
 } from "../src/pages/directorNext/workspace/batchSummary/drawerLayout.ts";
 import zhMessages from "../src/i18n/locales/zh-CN/features/directorNext/messages.ts";
 import enMessages from "../src/i18n/locales/en/features/directorNext/messages.ts";
@@ -216,14 +214,17 @@ test("side-by-side drawer geometry shifts stage recap left when AI Book Edit ope
   assert.equal(readSavedStageSummaryDrawerWidth(storage, 1440), 612);
   assert.equal(clampStageSummaryDrawerWidth(120, 1440, 0), MIN_STAGE_SUMMARY_DRAWER_WIDTH);
 
-  // 5. CSS variable writer applies exact pixel values without React re-renders
-  const cssVars = new Map();
-  applySideBySideDrawerCssVars(dual, {
-    style: { setProperty: (name, value) => cssVars.set(name, value) },
-  });
-  assert.equal(cssVars.get(CSS_VAR_BOOK_EDIT_WIDTH), "640px");
-  assert.equal(cssVars.get(CSS_VAR_STAGE_SUMMARY_WIDTH), "500px");
-  assert.equal(cssVars.get(CSS_VAR_STAGE_SUMMARY_RIGHT), "640px");
+  // 5. Element-local style writer updates only the two drawer elements (GPU translate3d, never documentElement)
+  const bookEditEl = { style: { width: "", transform: "", transition: "" } };
+  const stageSummaryEl = { style: { width: "", transform: "", transition: "" } };
+  applySideBySideDrawerElementStyles(dual, { bookEditEl, stageSummaryEl });
+  assert.equal(bookEditEl.style.width, "min(100vw, 640px)");
+  assert.equal(stageSummaryEl.style.width, "min(100vw, 500px)");
+  assert.equal(stageSummaryEl.style.transform, "translate3d(-640px, 0, 0)");
+  setDrawerElementsResizing(true, { bookEditEl, stageSummaryEl });
+  assert.equal(stageSummaryEl.style.transition, "none");
+  setDrawerElementsResizing(false, { bookEditEl, stageSummaryEl });
+  assert.equal(stageSummaryEl.style.transition, "");
 });
 
 test("new typography i18n keys exist in both zh-CN and en without leaked CJK in en", () => {
