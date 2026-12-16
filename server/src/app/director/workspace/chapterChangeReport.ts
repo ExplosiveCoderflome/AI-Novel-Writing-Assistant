@@ -505,10 +505,16 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
 
   const currentCheckpoints = artifactCheckpoints.filter((cp) => cp.contentHash === contentHash);
   const olderCheckpoints = artifactCheckpoints.filter((cp) => cp.contentHash !== contentHash);
+  const hasManualSyncSucceeded = currentCheckpoints.some(
+    (cp) => cp.artifactType === MANUAL_CHAPTER_SYNC_TYPE && cp.status === "succeeded",
+  );
   const hasRunningCurrent = currentCheckpoints.some(
     (cp) => cp.status === "running" || cp.status === "ready" || cp.status === "pending",
   );
-  const hasFailedCurrent = currentCheckpoints.some((cp) => cp.status === "failed");
+  // Once manual retry succeeds for this exact contentHash, older failed sub-artifact checkpoints
+  // from prior attempts are superseded and must no longer keep overall status or evidence stale.
+  const hasFailedCurrent = !hasManualSyncSucceeded
+    && currentCheckpoints.some((cp) => cp.status === "failed");
   const hasOnlySupersededCurrent = currentCheckpoints.length > 0
     && currentCheckpoints.every((cp) => cp.status === "superseded");
   const hasSucceededCurrent = currentCheckpoints.some((cp) => cp.status === "succeeded");

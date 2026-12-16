@@ -104,6 +104,14 @@ test("locateEvidenceParagraph disambiguates repeated quotes using longer/unique 
   ]);
   assert.equal(partialOverlap?.ambiguous, true);
   assert.deepEqual(partialOverlap?.candidateParagraphIndices, [0, 1, 2, 3]);
+
+  // 9. Two disjoint repeated quote groups [0, 1] and [2, 3] with NO third unique quote -> must return ALL 4 candidates [0, 1, 2, 3]
+  const twoDisjointGroups = locateEvidenceParagraph(multiGroupParagraphs, [
+    "今晚必须交出账册。",
+    "城东渡口已经封锁。",
+  ]);
+  assert.equal(twoDisjointGroups?.ambiguous, true);
+  assert.deepEqual(twoDisjointGroups?.candidateParagraphIndices, [0, 1, 2, 3]);
 });
 
 test("locateEvidenceParagraph flags tied 4-gram fuzzy candidates as ambiguous with all tied indices", () => {

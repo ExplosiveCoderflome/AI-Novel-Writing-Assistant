@@ -233,11 +233,21 @@ export function locateEvidenceParagraph(
     : combinedMatchSets;
   const bestAmbiguous = pickTightestAmbiguous(ambiguousPool);
   if (bestAmbiguous) {
+    let candidateIndices = bestAmbiguous.indices;
+    if (!combinedIntersection && combinedMatchSets.length > 1) {
+      const baseSet = new Set(bestAmbiguous.indices);
+      const disjointExtras = combinedMatchSets
+        .filter((set) => set.indices.every((idx) => !baseSet.has(idx)))
+        .flatMap((set) => set.indices);
+      if (disjointExtras.length > 0) {
+        candidateIndices = [...new Set([...bestAmbiguous.indices, ...disjointExtras])].sort((a, b) => a - b);
+      }
+    }
     return {
-      paragraphIndex: bestAmbiguous.indices[0],
+      paragraphIndex: candidateIndices[0],
       matchedQuote: bestAmbiguous.quote,
       ambiguous: true,
-      candidateParagraphIndices: bestAmbiguous.indices,
+      candidateParagraphIndices: candidateIndices,
       matchMode: bestAmbiguous.matchMode,
     };
   }

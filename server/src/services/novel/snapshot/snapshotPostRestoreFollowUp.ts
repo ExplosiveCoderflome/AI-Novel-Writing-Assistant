@@ -59,45 +59,6 @@ function parsePendingRecord(raw: string | null | undefined): StoredPendingFollow
   }
 }
 
-async function persistPendingFollowUpRecord(
-  novelId: string,
-  record: StoredPendingFollowUpRecord,
-): Promise<void> {
-  if (typeof prisma.directorNextArtifact?.upsert !== "function") {
-    return;
-  }
-  const id = pendingFollowUpRowId(novelId, record.chapterId);
-  const contentRef = JSON.stringify(record);
-  const contentHash = createHash("sha256").update(contentRef).digest("hex").slice(0, 24);
-  try {
-    await prisma.directorNextArtifact.upsert({
-      where: { id },
-      create: {
-        id,
-        novelId,
-        type: PENDING_FOLLOWUP_ARTIFACT_TYPE,
-        scope: record.chapterId,
-        version: 1,
-        status: "pending",
-        protectedUserContent: false,
-        contentRef,
-        contentHash,
-      },
-      update: {
-        status: "pending",
-        contentRef,
-        contentHash,
-      },
-    });
-  } catch (persistError) {
-    console.warn("[novel.snapshot.restore] failed to persist pending follow-up record.", {
-      novelId,
-      chapterId: record.chapterId,
-      error: persistError,
-    });
-  }
-}
-
 async function clearPendingFollowUpRecord(novelId: string, chapterId: string): Promise<void> {
   if (typeof prisma.directorNextArtifact?.deleteMany !== "function") {
     return;
@@ -248,13 +209,7 @@ export async function runChapterPostRestoreFollowUps(params: {
         });
       } else if (refreshedChapter.content?.trim()) {
         const liveHash = buildChapterArtifactContentHash(refreshedChapter.content);
-        const existingState = await readManualChapterSyncState(
-          novelId,
-          chapterId,
-          refreshedChapter.content,
-          prisma,
-        ).catch(() => null);
-        if (existingState === "complete" || existingState === "pending") {
+        if (liveHash !== contentHash) {
           results.push({
             chapterId,
             chapterOrder: refreshedChapter.order,
@@ -265,16 +220,34 @@ export async function runChapterPostRestoreFollowUps(params: {
             retryable: false,
           });
         } else {
-          await queueManualChapterSync(prisma, refreshedChapter);
-          results.push({
+          const existingState = await readManualChapterSyncState(
+            novelId,
             chapterId,
-            chapterOrder: refreshedChapter.order,
-            chapterTitle: refreshedChapter.title,
-            task: "chapter_artifact_sync",
-            status: "queued",
-            contentHash: liveHash,
-            retryable: false,
-          });
+            refreshedChapter.content,
+            prisma,
+          ).catch(() => null);
+          if (existingState === "complete" || existingState === "pending") {
+            results.push({
+              chapterId,
+              chapterOrder: refreshedChapter.order,
+              chapterTitle: refreshedChapter.title,
+              task: "chapter_artifact_sync",
+              status: "skipped",
+              contentHash: liveHash,
+              retryable: false,
+            });
+          } else {
+            await queueManualChapterSync(prisma, refreshedChapter);
+            results.push({
+              chapterId,
+              chapterOrder: refreshedChapter.order,
+              chapterTitle: refreshedChapter.title,
+              task: "chapter_artifact_sync",
+              status: "queued",
+              contentHash: liveHash,
+              retryable: false,
+            });
+          }
         }
       } else {
         await supersedeStaleCheckpointsOnEmptyRestore(novelId, chapterId);
@@ -313,10 +286,37 @@ export async function runChapterPostRestoreFollowUps(params: {
     }
   }
 
-  let mergedFailedTasks: StoredPendingFollowUpRecord["failedTasks"] = [...failedTasks];
-  if (taskFilter) {
-    const existingPending = await readPendingPostRestoreFollowUp(novelId, chapterId).catch(() => null);
-    if (existingPending && existingPending.contentHash === contentHash && existingPending.failedTasks.length > 0) {
+  // Re-verify live chapter prose version and stored pending record atomically before persisting
+  // or clearing so an in-flight retry for an older prose version can never overwrite or delete
+  // a newer prose version's pending follow-up record.
+  const rowId = pendingFollowUpRowId(novelId, chapterId);
+  const finalizeRecord = async (
+    db: Pick<typeof prisma, "chapter" | "directorNextArtifact">,
+  ): Promise<void> => {
+    const [liveChapter, existingRow] = await Promise.all([
+      typeof db.chapter?.findUnique === "function"
+        ? db.chapter.findUnique({ where: { id: chapterId }, select: { content: true } }).catch(() => null)
+        : Promise.resolve(null),
+      typeof db.directorNextArtifact?.findUnique === "function"
+        ? db.directorNextArtifact.findUnique({ where: { id: rowId }, select: { contentRef: true, contentHash: true } }).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    const liveHash = liveChapter?.content?.trim()
+      ? buildChapterArtifactContentHash(liveChapter.content)
+      : null;
+    const existingPending = parsePendingRecord(existingRow?.contentRef);
+
+    // If a newer prose version has been saved or the pending record belongs to a different version,
+    // leave the newer version's record completely untouched.
+    if (liveHash !== null && liveHash !== contentHash) {
+      return;
+    }
+    if (existingPending && existingPending.contentHash && existingPending.contentHash !== contentHash) {
+      return;
+    }
+
+    let mergedFailedTasks: StoredPendingFollowUpRecord["failedTasks"] = [...failedTasks];
+    if (taskFilter && existingPending && existingPending.contentHash === contentHash && existingPending.failedTasks.length > 0) {
       const preservedTasks = existingPending.failedTasks.filter((item) => !taskFilter.has(item.task));
       const seen = new Set(failedTasks.map((item) => item.task));
       mergedFailedTasks = [
@@ -324,18 +324,61 @@ export async function runChapterPostRestoreFollowUps(params: {
         ...failedTasks,
       ];
     }
-  }
 
-  if (mergedFailedTasks.length > 0) {
-    await persistPendingFollowUpRecord(novelId, {
+    if (mergedFailedTasks.length > 0) {
+      if (typeof db.directorNextArtifact?.upsert !== "function") {
+        return;
+      }
+      const nextRecord: StoredPendingFollowUpRecord = {
+        chapterId,
+        chapterOrder,
+        chapterTitle,
+        contentHash,
+        failedTasks: mergedFailedTasks,
+      };
+      const contentRef = JSON.stringify(nextRecord);
+      const nextRowHash = createHash("sha256").update(contentRef).digest("hex").slice(0, 24);
+      await db.directorNextArtifact.upsert({
+        where: { id: rowId },
+        create: {
+          id: rowId,
+          novelId,
+          type: PENDING_FOLLOWUP_ARTIFACT_TYPE,
+          scope: chapterId,
+          version: 1,
+          status: "pending",
+          protectedUserContent: false,
+          contentRef,
+          contentHash: nextRowHash,
+        },
+        update: {
+          status: "pending",
+          contentRef,
+          contentHash: nextRowHash,
+        },
+      });
+    } else if (existingRow && typeof db.directorNextArtifact?.deleteMany === "function") {
+      await db.directorNextArtifact.deleteMany({
+        where: {
+          id: rowId,
+          ...(existingRow.contentHash ? { contentHash: existingRow.contentHash } : {}),
+        },
+      });
+    }
+  };
+
+  try {
+    if (typeof prisma.$transaction === "function") {
+      await prisma.$transaction((tx) => finalizeRecord(tx as unknown as Pick<typeof prisma, "chapter" | "directorNextArtifact">));
+    } else {
+      await finalizeRecord(prisma);
+    }
+  } catch (persistError) {
+    console.warn("[novel.snapshot.restore] failed to finalize pending follow-up record.", {
+      novelId,
       chapterId,
-      chapterOrder,
-      chapterTitle,
-      contentHash,
-      failedTasks: mergedFailedTasks,
+      error: persistError,
     });
-  } else {
-    await clearPendingFollowUpRecord(novelId, chapterId);
   }
 
   return results;
