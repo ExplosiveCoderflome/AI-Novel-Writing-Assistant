@@ -96,6 +96,8 @@ interface ChapterTextEditorProps {
 const QUICK_OPERATIONS: ChapterEditorOperation[] = ["polish", "expand", "compress", "emotion", "conflict"];
 const QUICK_BAR_WIDTH = 520;
 const QUICK_BAR_HEIGHT = 44;
+const QUICK_BAR_POINTER_DELAY_MS = 80;
+const QUICK_BAR_KEYBOARD_DELAY_MS = 180;
 
 const EDITOR_BODY_CLASS_NAME = "prose prose-sm max-w-none min-w-0 overflow-hidden break-words antialiased tracking-[0.01em] text-[length:var(--cte-font-size,16px)] leading-[var(--cte-line-height,1.95)] [font-family:var(--cte-font-family)] dark:prose-invert [&_p]:mb-5 [&_p:last-child]:mb-0 [&_code]:break-all [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:break-words";
 const INLINE_PREVIEW_BODY_CLASS_NAME = `${EDITOR_BODY_CLASS_NAME} whitespace-pre-wrap`;
@@ -322,6 +324,8 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const isUserEditingRef = useRef(false);
   const editorFocusedRef = useRef(false);
+  const isPointerSelectingRef = useRef(false);
+  const selectionCommitTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
   const documentKeyRef = useRef(documentKey);
   const internalTextRef = useRef(initialText);
   internalTextRef.current = internalText;
@@ -520,6 +524,13 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     setQuickBar({ top: Math.max(top, 8), left, maxWidth: barWidth });
   }, [onQuickOperation, preview, readOnly]);
 
+  const clearPendingSelectionCommit = useCallback(() => {
+    if (selectionCommitTimerRef.current !== null) {
+      globalThis.clearTimeout(selectionCommitTimerRef.current);
+      selectionCommitTimerRef.current = null;
+    }
+  }, []);
+
   const updateSelection = useCallback(() => {
     if (!editor || preview || readOnly) {
       onSelectionChange(null);
@@ -571,6 +582,44 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     setActiveParagraphIndex(rangeIndices ? rangeIndices.startIndex : null);
     updateQuickBar();
   }, [editor, onCursorChange, onSelectionChange, preview, readOnly, updateQuickBar]);
+
+  const scheduleSelectionCommit = useCallback((delayMs: number) => {
+    clearPendingSelectionCommit();
+    selectionCommitTimerRef.current = globalThis.setTimeout(() => {
+      selectionCommitTimerRef.current = null;
+      updateSelection();
+    }, delayMs);
+  }, [clearPendingSelectionCommit, updateSelection]);
+
+  const handlePlateSelectionChange = useCallback(() => {
+    // Wait until pointer release so mouse dragging never triggers mid-drag toolbar flashes or parent re-renders.
+    if (isPointerSelectingRef.current) {
+      return;
+    }
+    const selectionObject = globalThis.window?.getSelection?.();
+    if (!selectionObject || selectionObject.rangeCount === 0 || selectionObject.isCollapsed) {
+      clearPendingSelectionCommit();
+      updateSelection();
+      return;
+    }
+    setQuickBar(null);
+    scheduleSelectionCommit(QUICK_BAR_KEYBOARD_DELAY_MS);
+  }, [clearPendingSelectionCommit, scheduleSelectionCommit, updateSelection]);
+
+  useEffect(() => {
+    const handleWindowMouseUp = () => {
+      if (!isPointerSelectingRef.current) {
+        return;
+      }
+      isPointerSelectingRef.current = false;
+      scheduleSelectionCommit(QUICK_BAR_POINTER_DELAY_MS);
+    };
+    window.addEventListener("mouseup", handleWindowMouseUp);
+    return () => {
+      window.removeEventListener("mouseup", handleWindowMouseUp);
+      clearPendingSelectionCommit();
+    };
+  }, [clearPendingSelectionCommit, scheduleSelectionCommit]);
 
   useEffect(() => {
     if (!quickBar) {
@@ -937,14 +986,14 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
       </div>
 
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{uiI18n.t("editorSettings", {ns: "chapterEditor"})}</DialogTitle>
           </DialogHeader>
           <div className="space-y-5 py-2">
             {layoutMode && onLayoutModeChange ? (
-              <div className="flex items-center justify-between gap-3">
-                <div>
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
                   <div className="text-sm font-medium">{uiI18n.t("layout", {ns: "chapterEditor"})}</div>
                   <div className="text-xs text-muted-foreground">{uiI18n.t("wideManuscriptHidesTheLeftSidebarImmersiveModeShows", {ns: "chapterEditor"})}</div>
                 </div>
@@ -957,20 +1006,23 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                 </div>
               </div>
             ) : null}
-            <div className="flex items-center justify-between gap-3">
-              <div>
+            <div className="space-y-2.5">
+              <div className="flex items-baseline justify-between gap-3">
                 <div className="text-sm font-medium">{uiI18n.t("fontFamily", { ns: "directorNext" })}</div>
-                <div className="text-xs text-muted-foreground">{uiI18n.t(READING_FONT_OPTIONS.find((item) => item.value === readingDisplay.font)?.labelKey ?? "fontOptionDefault", { ns: "directorNext" })}</div>
+                <div className="text-xs text-muted-foreground">
+                  {uiI18n.t(READING_FONT_OPTIONS.find((item) => item.value === readingDisplay.font)?.labelKey ?? "fontOptionDefault", { ns: "directorNext" })}
+                </div>
               </div>
-              <div className="flex shrink-0 flex-wrap justify-end gap-1">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                 {READING_FONT_OPTIONS.map((option) => (
                   <Button
                     key={option.value}
                     size="sm"
                     variant={readingDisplay.font === option.value ? "default" : "outline"}
+                    className="w-full justify-center px-2 text-xs"
                     onClick={() => setReadingDisplay({ ...readingDisplay, font: option.value })}
                   >
-                    <span style={{ fontFamily: option.family }}>
+                    <span className="truncate" style={{ fontFamily: option.family }}>
                       {uiI18n.t(option.labelKey, { ns: "directorNext" })}
                     </span>
                   </Button>
@@ -1091,7 +1143,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
               <TextBlock text={normalizedContent} />
             </div>
           ) : editor ? (
-            <Plate editor={editor} onSelectionChange={updateSelection} onValueChange={handleValueChange}>
+            <Plate editor={editor} onSelectionChange={handlePlateSelectionChange} onValueChange={handleValueChange}>
               <div ref={surfaceRef} className="min-h-full">
                 <PlateContent
                   aria-label={uiI18n.t("manuscript", { ns: "chapterEditor" })}
@@ -1106,13 +1158,15 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                     editorFocusedRef.current = false;
                     setEditorFocused(false);
                   }}
-                  onMouseUp={() => {
+                  onMouseDown={() => {
+                    isPointerSelectingRef.current = true;
                     keyboardNavRef.current = false;
-                    updateSelection();
+                    clearPendingSelectionCommit();
+                    setQuickBar(null);
                   }}
                   onKeyUp={() => {
                     keyboardNavRef.current = true;
-                    updateSelection();
+                    handlePlateSelectionChange();
                   }}
                   onKeyDown={(event) => {
                     if (!ghost) {

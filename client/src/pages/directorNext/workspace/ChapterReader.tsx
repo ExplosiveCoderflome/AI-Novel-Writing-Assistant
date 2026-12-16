@@ -3,7 +3,8 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber, createUiMessageError, createUiFeedback, presentUiFeedback, type UiFeedback } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BookMarked, BookOpenCheck, CircleHelp, History, Lock, LockOpen, Pencil, Sparkles, Users } from "lucide-react";
+import { AlertTriangle, BookMarked, BookOpenCheck, CircleHelp, History, Lock, LockOpen, Maximize2, Pencil, Users } from "lucide-react";
+import { ActionTooltip } from "../components/ActionTooltip";
 import { isChapterContentUnloaded } from "@ai-novel/shared/types/director/workspaceStatus";
 import type { ChapterEditorCandidate } from "@ai-novel/shared/types/novel";
 import type { ChapterContractPreview } from "@ai-novel/shared/types/director/chapterContract/preview";
@@ -674,32 +675,50 @@ export function ChapterReader({
             ) : (
               <>
                 {canInlineEdit ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={isWriting || isLocked || proseUnloaded || lockMutation.isPending}
-                    title={isLocked ? uiI18n.t("proseUnlockThisFinalizedChapterBeforeEditing", {ns: "directorNext"}) : uiI18n.t("proseEditTheTitleAndManuscriptInTheReader", {ns: "directorNext"})}
-                    onClick={startInlineEdit}
+                  <ActionTooltip
+                    title={uiI18n.t("proseEditDirectly", { ns: "directorNext" })}
+                    description={isLocked
+                      ? uiI18n.t("proseUnlockThisFinalizedChapterBeforeEditing", { ns: "directorNext" })
+                      : uiI18n.t("proseEditTheTitleAndManuscriptInTheReader", { ns: "directorNext" })}
                   >
-                    <Pencil aria-hidden="true" className="size-3.5" />
-                    {uiI18n.t("proseEditDirectly", {ns: "directorNext"})}</Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isWriting || isLocked || proseUnloaded || lockMutation.isPending}
+                      onClick={startInlineEdit}
+                    >
+                      <Pencil aria-hidden="true" className="size-3.5" />
+                      {uiI18n.t("proseEditDirectly", {ns: "directorNext"})}
+                    </Button>
+                  </ActionTooltip>
                 ) : null}
                 {onEdit ? (
-                  <Button size="sm" variant="ghost" disabled={isWriting} title={uiI18n.t("proseOpenAiRevisionComparisonAndQualityChecks", {ns: "directorNext"})} onClick={() => onEdit(chapter.id)}>
-                    <Sparkles aria-hidden="true" className="size-3.5" />
-                    {uiI18n.t("chapterAiReviewAction", {ns: "directorNext"})}</Button>
+                  <ActionTooltip
+                    title={uiI18n.t("chapterAiReviewAction", { ns: "directorNext" })}
+                    description={uiI18n.t("proseOpenAiRevisionComparisonAndQualityChecks", { ns: "directorNext" })}
+                  >
+                    <Button size="sm" variant="outline" disabled={isWriting} onClick={() => onEdit(chapter.id)}>
+                      <Maximize2 aria-hidden="true" className="size-3.5" />
+                      {uiI18n.t("chapterAiReviewAction", {ns: "directorNext"})}
+                    </Button>
+                  </ActionTooltip>
                 ) : null}
                 {canInlineEdit && (content?.trim() || isLocked) ? (
-                  <Button
-                    size="sm"
-                    variant={isLocked ? "outline" : "ghost"}
-                    disabled={isWriting || lockMutation.isPending}
-                    title={isLocked ? uiI18n.t("proseUnlockToEditThisChapterYourselfOrWith", {ns: "directorNext"}) : uiI18n.t("proseFinalizeAndLockThisChapterToProtectIt", {ns: "directorNext"})}
-                    onClick={() => lockMutation.mutate(!isLocked)}
+                  <ActionTooltip
+                    description={isLocked
+                      ? uiI18n.t("proseUnlockToEditThisChapterYourselfOrWith", { ns: "directorNext" })
+                      : uiI18n.t("proseFinalizeAndLockThisChapterToProtectIt", { ns: "directorNext" })}
                   >
-                    {isLocked ? <LockOpen aria-hidden="true" className="size-3.5" /> : <Lock aria-hidden="true" className="size-3.5" />}
-                    {lockMutation.isPending ? uiI18n.t("processing", {ns: "directorNext"}) : isLocked ? uiI18n.t("proseUnlock", {ns: "directorNext"}) : uiI18n.t("proseFinalizeAndLock", {ns: "directorNext"})}
-                  </Button>
+                    <Button
+                      size="sm"
+                      variant={isLocked ? "outline" : "ghost"}
+                      disabled={isWriting || lockMutation.isPending}
+                      onClick={() => lockMutation.mutate(!isLocked)}
+                    >
+                      {isLocked ? <LockOpen aria-hidden="true" className="size-3.5" /> : <Lock aria-hidden="true" className="size-3.5" />}
+                      {lockMutation.isPending ? uiI18n.t("processing", {ns: "directorNext"}) : isLocked ? uiI18n.t("proseUnlock", {ns: "directorNext"}) : uiI18n.t("proseFinalizeAndLock", {ns: "directorNext"})}
+                    </Button>
+                  </ActionTooltip>
                 ) : null}
               </>
             )}
@@ -810,7 +829,7 @@ export function ChapterReader({
             <p className="font-medium text-foreground">{uiI18n.t("manuscriptSavedPendingReview", {ns: "directorNext"})}</p>
             {onEdit ? (
               <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" disabled={isWriting} onClick={() => onEdit(chapter.id)}>
-                <Sparkles aria-hidden="true" className="size-3.5" />
+                <Maximize2 aria-hidden="true" className="size-3.5" />
                 {uiI18n.t("chapterAiReviewAction", {ns: "directorNext"})}
               </Button>
             ) : null}

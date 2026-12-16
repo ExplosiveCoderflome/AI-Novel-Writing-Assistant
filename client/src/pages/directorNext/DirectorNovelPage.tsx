@@ -20,7 +20,9 @@ import { previewStates, previewTimeline, previewView } from "./preview";
 import { NovelWorkspace, previewBook, resolveSavedReview } from "./workspace";
 import { useGenerationFollow, useWorkspaceActivity } from "./generation";
 import DirectorVersionControl from "@/components/directorVersion/DirectorVersionControl";
-import { ClipboardCheck, History, Sparkles } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import { ActionTooltip } from "./components/ActionTooltip";
+import { DirectorHeaderTools } from "./components/DirectorHeaderTools";
 import { DirectorProseReview, DirectorChapterEditor, DirectorChapterPlanEditor, DirectorReviewAssetEditor } from "./workspace/editing";
 import { BookEditAgentDrawer } from "./workspace/bookEditAgent";
 import { BookHistoryDialog } from "./workspace/history/BookHistoryDialog";
@@ -365,34 +367,48 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col gap-3">
       <header className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border/60 pb-2">
-        <div className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-x-4 gap-y-2 lg:basis-auto">
+        <div className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-x-3 gap-y-2 lg:basis-auto">
+          {!previewOnly ? (
+            <ActionTooltip description={uiI18n.t("headerGuide.backToBookshelfDesc", { ns: "directorNext" })}>
+              <Button
+                asChild
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+              >
+                <Link to="/novels" aria-label={uiI18n.t("backToBookshelf", { ns: "directorNext" })}>
+                  <ArrowLeft className="size-4" aria-hidden="true" />
+                </Link>
+              </Button>
+            </ActionTooltip>
+          ) : null}
           <h1 title={book?.novel.title} className="min-w-0 truncate text-lg font-semibold">{book?.novel.title ?? uiI18n.t("novelCreation", {ns: "directorNext"})}</h1>
           {!preview ? <DirectorVersionControl novelId={novelId} version="v2"/> : <span className="text-sm">{uiI18n.t("directorV2", {ns: "directorNext"})}</span>}
           {!error && view ? <DirectorBadge view={view} novelId={novelId} modeOnly/> : null}
-          <label className="flex shrink-0 cursor-pointer items-center gap-2 rounded-md bg-muted/40 px-3 py-2 text-sm" title={uiI18n.t("autoOpenGeneratingContent", {ns: "directorNext"})}>
-            <input type="checkbox" checked={follow.enabled} disabled={preview || !!editingChapterId || inlineEditingChapter || adjustingCharacter} onChange={event => follow.setEnabled(event.target.checked)} className="h-4 w-4 accent-primary"/>
-            {uiI18n.t("followGeneration", {ns: "directorNext"})}</label>
+          <ActionTooltip
+            title={uiI18n.t("followGeneration", { ns: "directorNext" })}
+            description={uiI18n.t("autoOpenGeneratingContent", { ns: "directorNext" })}
+          >
+            <label className="flex shrink-0 cursor-pointer items-center gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-sm">
+              <input type="checkbox" checked={follow.enabled} disabled={preview || !!editingChapterId || inlineEditingChapter || adjustingCharacter} onChange={event => follow.setEnabled(event.target.checked)} className="h-4 w-4 accent-primary"/>
+              {uiI18n.t("followGeneration", {ns: "directorNext"})}
+            </label>
+          </ActionTooltip>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-1 [&_button]:h-8 [&_a]:h-8">
-          {!previewOnly && returnOrigin && returnOrigin.path !== "/novels" ? (
-            <Button asChild variant="ghost">
-              <Link to={returnOrigin.path}>
-                {uiI18n.t("editorSession.returnToOrigin", {
-                  ns: "directorNext",
-                  label: returnOrigin.label || uiI18n.t("editorSession.originHome", { ns: "directorNext" }),
-                })}
-              </Link>
-            </Button>
-          ) : null}
-          {!previewOnly ? <Button asChild variant="ghost"><Link to="/novels">{uiI18n.t("backToBookshelf", {ns: "directorNext"})}</Link></Button> : null}
-          {!preview ? <Button variant="ghost" onClick={() => setBookEditOpen((open) => !open)}><Sparkles className="mr-1.5 size-3.5 text-primary" aria-hidden="true"/>{uiI18n.t("bookEditAgentButton", {ns: "directorNext"})}</Button> : null}
-          {!preview ? <Button variant="ghost" onClick={() => setStageSummaryOpen((open) => !open)}><ClipboardCheck className="mr-1.5 size-3.5" aria-hidden="true"/>{uiI18n.t("batchStageSummary.headerButton", {ns: "directorNext"})}</Button> : null}
-          {!preview ? <Button variant="ghost" onClick={() => setBookHistoryOpen(true)}><History className="mr-1.5 size-3.5" aria-hidden="true"/>{uiI18n.t("historyAndCurve.bookHistoryButton", {ns: "directorNext"})}</Button> : null}
-          <Button variant="ghost" aria-expanded={directorOpen} onClick={() => setDirectorOpen(open => !open)}>{directorOpen ? uiI18n.t("collapseDirectorWorkspace", {ns: "directorNext"}) : uiI18n.t("showDirectorWorkspace", {ns: "directorNext"})}</Button>
-          {params.has("review") ? <Button asChild variant="ghost"><Link to={`/lab/director/${encodeURIComponent(novelId)}`}>{uiI18n.t("backToThisBook", {ns: "directorNext"})}</Link></Button> : null}
-          {!previewOnly ? <Button asChild variant="ghost"><Link to="/lab/director">{uiI18n.t("runHistory", {ns: "directorNext"})}</Link></Button> : null}
-          {!preview ? <Button asChild variant="ghost"><Link to={`/novels/${encodeURIComponent(novelId)}/ai-usage`}>{uiI18n.t("aiUsage", {ns: "directorNext"})}</Link></Button> : null}
-        </div>
+        <DirectorHeaderTools
+          novelId={novelId}
+          preview={preview}
+          previewOnly={previewOnly}
+          returnOrigin={returnOrigin}
+          hasReviewParam={params.has("review")}
+          bookEditOpen={bookEditOpen}
+          stageSummaryOpen={stageSummaryOpen}
+          directorOpen={directorOpen}
+          onToggleBookEdit={() => setBookEditOpen((open) => !open)}
+          onToggleStageSummary={() => setStageSummaryOpen((open) => !open)}
+          onOpenBookHistory={() => setBookHistoryOpen(true)}
+          onToggleDirector={() => setDirectorOpen((open) => !open)}
+        />
       </header>
       {replanTarget && book && <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted/40 px-4 py-2 text-sm">
         <p>{uiI18n.t(replanTarget.routeSaved ? "recovery.reviewSavedRoute" : "recovery.editAffectedRoute", {ns: "directorNext", order: replanTarget.chapterOrder})}</p>

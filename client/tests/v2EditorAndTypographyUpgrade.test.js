@@ -246,3 +246,18 @@ test("new typography i18n keys exist in both zh-CN and en without leaked CJK in 
     assert.equal(/[\u4e00-\u9fff]/.test(enMessages[key]), false, `en.${key} leaked CJK`);
   }
 });
+
+test("header guide i18n keys and deep revision entry point have full zh-CN/en parity", () => {
+  assert.equal(zhMessages.chapterAiReviewAction, "深入精修");
+  assert.equal(enMessages.chapterAiReviewAction, "Deep revision");
+  assert.equal(/[\u4e00-\u9fff]/.test(enMessages.proseOpenAiRevisionComparisonAndQualityChecks), false);
+
+  const zhGuide = zhMessages.headerGuide;
+  const enGuide = enMessages.headerGuide;
+  assert.deepEqual(Object.keys(zhGuide).sort(), Object.keys(enGuide).sort());
+  for (const [key, value] of Object.entries(enGuide)) {
+    assert.equal(typeof value, "string");
+    assert.ok(value.trim().length > 0, `en.headerGuide.${key} is empty`);
+    assert.equal(/[\u4e00-\u9fff]/.test(value), false, `en.headerGuide.${key} leaked CJK`);
+  }
+});
