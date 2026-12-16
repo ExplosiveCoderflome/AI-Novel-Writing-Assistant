@@ -1,5 +1,6 @@
 import type {
   DirectorBookHistoryChapter,
+  DirectorBookHistoryLayers,
   DirectorBookHistoryProjection,
   DirectorBookHistorySnapshot,
 } from "@ai-novel/shared/types/director/bookHistory";
@@ -27,6 +28,7 @@ export interface BookHistorySourceInput {
     createdAt: Date;
     snapshotData: string;
   }>;
+  historyLayers?: DirectorBookHistoryLayers;
 }
 
 function normalizeTriggerType(raw: string): DirectorBookHistorySnapshot["triggerType"] {
@@ -121,6 +123,7 @@ export function buildDirectorBookHistory(input: BookHistorySourceInput): Directo
   return {
     novelId: input.novelId,
     currentChapterCount: input.currentChapters.length,
+    historyLayers: input.historyLayers,
     snapshots,
   };
 }
@@ -135,7 +138,7 @@ export async function readDirectorBookHistory(novelId: string): Promise<Director
     throw new AppError("小说不存在。", 404);
   }
 
-  const [currentChapters, snapshots] = await Promise.all([
+  const [currentChapters, snapshots, snapshotCount, volumePlanVersionCount, directorRunCount] = await Promise.all([
     prisma.chapter.findMany({
       where: { novelId },
       orderBy: { order: "asc" },
@@ -147,11 +150,19 @@ export async function readDirectorBookHistory(novelId: string): Promise<Director
       take: 30,
       select: { id: true, novelId: true, label: true, triggerType: true, createdAt: true, snapshotData: true },
     }),
+    prisma.novelSnapshot.count({ where: { novelId } }),
+    prisma.volumePlanVersion.count({ where: { novelId } }),
+    prisma.directorNextRun.count({ where: { novelId } }),
   ]);
 
   return buildDirectorBookHistory({
     novelId,
     currentChapters,
     snapshots,
+    historyLayers: {
+      snapshotCount,
+      volumePlanVersionCount,
+      directorRunCount,
+    },
   });
 }

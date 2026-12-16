@@ -49,17 +49,21 @@ export function InlineChapterBodyEditor({
     const element = textareaRef.current;
     if (!element) return;
     element.focus();
-    if (initialSelection) {
-      const max = element.value.length;
-      const start = Math.max(0, Math.min(max, initialSelection.start));
-      const end = Math.max(start, Math.min(max, initialSelection.end));
-      try {
-        element.setSelectionRange(start, end);
-      } catch {
-        // Ignore selection errors in non-DOM environments.
-      }
-    }
   }, []);
+
+  useEffect(() => {
+    const element = textareaRef.current;
+    if (!element || !initialSelection) return;
+    const max = element.value.length;
+    const start = Math.max(0, Math.min(max, initialSelection.start));
+    const end = Math.max(start, Math.min(max, initialSelection.end));
+    element.focus();
+    try {
+      element.setSelectionRange(start, end);
+    } catch {
+      // Ignore selection errors in non-DOM environments.
+    }
+  }, [initialSelection]);
 
   return (
     <div

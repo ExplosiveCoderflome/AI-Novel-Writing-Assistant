@@ -831,6 +831,8 @@ export interface NovelChapterSnapshotListItem extends NovelSnapshotListItem {
 
 export interface NovelChapterSnapshot extends NovelChapterSnapshotListItem {
   content: string;
+  chapterTitle?: string | null;
+  chapterExistsInCurrentBook?: boolean;
 }
 
 export interface ChapterPlanScene {

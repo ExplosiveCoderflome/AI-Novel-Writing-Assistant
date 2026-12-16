@@ -37,12 +37,20 @@ export const directorBookHistorySnapshotSchema = z.object({
   chapters: z.array(directorBookHistoryChapterSchema),
 });
 
+export const directorBookHistoryLayersSchema = z.object({
+  snapshotCount: z.number().int().nonnegative(),
+  volumePlanVersionCount: z.number().int().nonnegative(),
+  directorRunCount: z.number().int().nonnegative(),
+});
+
 export const directorBookHistoryProjectionSchema = z.object({
   novelId: z.string(),
   currentChapterCount: z.number().int().nonnegative(),
+  historyLayers: directorBookHistoryLayersSchema.optional(),
   snapshots: z.array(directorBookHistorySnapshotSchema),
 });
 
 export type DirectorBookHistoryChapter = z.infer<typeof directorBookHistoryChapterSchema>;
 export type DirectorBookHistorySnapshot = z.infer<typeof directorBookHistorySnapshotSchema>;
+export type DirectorBookHistoryLayers = z.infer<typeof directorBookHistoryLayersSchema>;
 export type DirectorBookHistoryProjection = z.infer<typeof directorBookHistoryProjectionSchema>;
