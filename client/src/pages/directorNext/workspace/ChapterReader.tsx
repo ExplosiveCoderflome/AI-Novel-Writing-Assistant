@@ -135,6 +135,8 @@ export function ChapterReader({
   const proseRef = useRef<HTMLDivElement>(null);
   const feedbackPanelRef = useRef<HTMLDivElement>(null);
   const interactingWithFeedbackPanelRef = useRef(false);
+  const isPointerSelectingRef = useRef(false);
+  const selectionDebounceTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
 
   const isPreview = novelId === "preview";
   const feedbackQuery = useQuery({
@@ -299,8 +301,30 @@ export function ChapterReader({
     }
   }
 
-  function handleProseSelectionCapture() {
-    syncProseSelection(true);
+  function clearSelectionDebounceTimer() {
+    if (selectionDebounceTimerRef.current !== null) {
+      globalThis.clearTimeout(selectionDebounceTimerRef.current);
+      selectionDebounceTimerRef.current = null;
+    }
+  }
+
+  function scheduleProseSelectionSync(delayMs: number) {
+    clearSelectionDebounceTimer();
+    selectionDebounceTimerRef.current = globalThis.setTimeout(() => {
+      selectionDebounceTimerRef.current = null;
+      syncProseSelection(true);
+    }, delayMs);
+  }
+
+  function handleProseSelectionKeyUp() {
+    if (isPointerSelectingRef.current) return;
+    const domSelection = window.getSelection();
+    if (!domSelection || domSelection.isCollapsed || domSelection.rangeCount === 0) {
+      clearSelectionDebounceTimer();
+      syncProseSelection(true);
+      return;
+    }
+    scheduleProseSelectionSync(180);
   }
 
   const tail = useRef<HTMLDivElement>(null);
@@ -501,16 +525,31 @@ export function ChapterReader({
     const handleMouseDown = (event: MouseEvent) => {
       const target = event.target as Node | null;
       const insidePanel = Boolean(target && feedbackPanelRef.current?.contains(target));
+      const insideProse = Boolean(target && proseRef.current?.contains(target));
       interactingWithFeedbackPanelRef.current = insidePanel;
+      if (insideProse && !insidePanel) {
+        isPointerSelectingRef.current = true;
+        clearSelectionDebounceTimer();
+        if (
+          selectionCandidates.length === 0
+          && !selectionRewriteMutation.isPending
+          && !applyCandidateMutation.isPending
+          && !recordFeedbackMutation.isPending
+        ) {
+          clearSelectionFeedback();
+        }
+        return;
+      }
       if (
         !insidePanel
         && target
-        && !proseRef.current?.contains(target)
+        && !insideProse
         && selectionCandidates.length === 0
         && !selectionRewriteMutation.isPending
         && !applyCandidateMutation.isPending
         && !recordFeedbackMutation.isPending
       ) {
+        clearSelectionDebounceTimer();
         clearSelectionFeedback();
       }
     };
@@ -518,20 +557,32 @@ export function ChapterReader({
       if (!feedbackPanelRef.current?.contains(document.activeElement)) {
         interactingWithFeedbackPanelRef.current = false;
       }
+      if (isPointerSelectingRef.current) {
+        isPointerSelectingRef.current = false;
+        scheduleProseSelectionSync(80);
+      }
     };
     const handleSelectionChange = () => {
       if (
-        interactingWithFeedbackPanelRef.current
+        isPointerSelectingRef.current
+        || interactingWithFeedbackPanelRef.current
         || (document.activeElement && feedbackPanelRef.current?.contains(document.activeElement))
       ) {
         return;
       }
-      syncProseSelection(true);
+      const domSelection = window.getSelection();
+      if (!domSelection || domSelection.isCollapsed || domSelection.rangeCount === 0) {
+        clearSelectionDebounceTimer();
+        syncProseSelection(true);
+        return;
+      }
+      scheduleProseSelectionSync(180);
     };
     document.addEventListener("mousedown", handleMouseDown, true);
     window.addEventListener("mouseup", handleMouseUp);
     document.addEventListener("selectionchange", handleSelectionChange);
     return () => {
+      clearSelectionDebounceTimer();
       document.removeEventListener("mousedown", handleMouseDown, true);
       window.removeEventListener("mouseup", handleMouseUp);
       document.removeEventListener("selectionchange", handleSelectionChange);
@@ -940,8 +991,7 @@ export function ChapterReader({
       <div ref={proseContainerRef} className="relative">
         <div
           ref={proseRef}
-          onMouseUp={handleProseSelectionCapture}
-          onKeyUp={handleProseSelectionCapture}
+          onKeyUp={handleProseSelectionKeyUp}
           className="space-y-5 antialiased tracking-[0.01em] text-foreground/90"
           style={readingStyle}
         >

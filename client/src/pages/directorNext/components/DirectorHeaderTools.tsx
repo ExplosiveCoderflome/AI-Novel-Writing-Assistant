@@ -84,9 +84,9 @@ export function DirectorHeaderTools(props: DirectorHeaderToolsProps) {
   const hasMoreItems = !previewOnly || !preview;
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-1 [&_button]:h-8 [&_a]:h-8">
+    <div className="flex shrink-0 flex-wrap items-center gap-1">
       {hasReviewParam ? (
-        <Button asChild variant="ghost" size="sm">
+        <Button asChild variant="ghost" size="sm" className="h-8">
           <Link to={`/lab/director/${encodeURIComponent(novelId)}`}>
             {uiI18n.t("backToThisBook", { ns: "directorNext" })}
           </Link>
@@ -186,7 +186,7 @@ export function DirectorHeaderTools(props: DirectorHeaderToolsProps) {
           {moreOpen ? (
             <div
               role="menu"
-              className="absolute right-0 top-full z-50 mt-1.5 w-64 rounded-xl border border-border/80 bg-popover p-1.5 text-popover-foreground shadow-lg"
+              className="absolute right-0 top-full z-50 mt-1.5 w-72 rounded-xl border border-border/80 bg-popover p-1.5 text-popover-foreground shadow-lg"
             >
               {!previewOnly && returnOrigin && returnOrigin.path !== "/novels" ? (
                 <Link
