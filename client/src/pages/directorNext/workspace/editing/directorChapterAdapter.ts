@@ -1,5 +1,6 @@
 import type { Chapter } from "@ai-novel/shared/types/novel";
 import type { DirectorWorkspaceChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
+import { chapterParagraphs } from "@ai-novel/shared/types/chapterEditor/document";
 import { locateEvidenceParagraph } from "../changes/proseEvidenceLocate.ts";
 
 export interface DirectorEditorRevisionFocus {
@@ -69,36 +70,45 @@ export function toEditorChapterFromWorkspaceProse(
 
 /**
  * Resolves a stage-recap quote or explicit paragraph hint into a 1-based paragraph number
- * inside normalized chapter prose without modifying content.
+ * aligned with `chapterParagraphs` / `getParagraphSelection` coordinates.
+ * Returns null when a quote was provided but no longer matches the manuscript, avoiding
+ * falsely selecting an unrelated paragraph.
  */
 export function resolveRevisionFocusParagraph(
   content: string,
   focus: Pick<DirectorEditorRevisionFocus, "quote" | "paragraph">,
 ): { paragraph: number; matchedByQuote: boolean } | null {
-  const normalized = content.replace(/\r\n/g, "\n").trim();
-  if (!normalized) {
-    return null;
-  }
-  const paragraphs = normalized
-    .split(/\n{2,}/)
-    .map((text, index) => ({ index, text: text.trim() }))
+  const editorParagraphs = chapterParagraphs(content);
+  const nonEmptyParagraphs = editorParagraphs
+    .map((item) => ({ index: item.index - 1, paragraph: item.index, text: item.text.trim() }))
     .filter((item) => item.text.length > 0);
-  if (paragraphs.length === 0) {
+  if (nonEmptyParagraphs.length === 0) {
     return null;
   }
 
   const quote = focus.quote?.trim();
   if (quote) {
-    const located = locateEvidenceParagraph(paragraphs, [quote]);
+    const located = locateEvidenceParagraph(nonEmptyParagraphs, [quote]);
     if (located && Number.isInteger(located.paragraphIndex)) {
       return { paragraph: located.paragraphIndex + 1, matchedByQuote: true };
     }
+    if (typeof focus.paragraph === "number" && Number.isInteger(focus.paragraph)) {
+      const explicit = editorParagraphs.find((item) => item.index === focus.paragraph && item.text.trim().length > 0);
+      if (explicit) {
+        return { paragraph: explicit.index, matchedByQuote: false };
+      }
+    }
+    return null;
   }
 
   if (typeof focus.paragraph === "number" && Number.isInteger(focus.paragraph)) {
-    const clamped = Math.max(1, Math.min(paragraphs.length, focus.paragraph));
-    return { paragraph: clamped, matchedByQuote: false };
+    const explicit = editorParagraphs.find((item) => item.index === focus.paragraph && item.text.trim().length > 0);
+    if (explicit) {
+      return { paragraph: explicit.index, matchedByQuote: false };
+    }
+    const clampedIndex = Math.max(0, Math.min(nonEmptyParagraphs.length - 1, focus.paragraph - 1));
+    return { paragraph: nonEmptyParagraphs[clampedIndex].paragraph, matchedByQuote: false };
   }
 
-  return { paragraph: 1, matchedByQuote: false };
+  return null;
 }

@@ -95,16 +95,15 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const syncDrawerElementStyles = useCallback(
     (nextBookEditOpen: boolean, nextStageSummaryOpen: boolean) => {
       const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1440;
-      applySideBySideDrawerElementStyles(
-        computeSideBySideDrawerGeometry({
-          viewportWidth,
-          bookEditOpen: nextBookEditOpen,
-          bookEditWidth: drawerWidthsRef.current.bookEdit,
-          stageSummaryOpen: nextStageSummaryOpen,
-          stageSummaryWidth: drawerWidthsRef.current.stageSummary,
-        }),
-        drawerElementsRef.current,
-      );
+      const geometry = computeSideBySideDrawerGeometry({
+        viewportWidth,
+        bookEditOpen: nextBookEditOpen,
+        bookEditWidth: drawerWidthsRef.current.bookEdit,
+        stageSummaryOpen: nextStageSummaryOpen,
+        stageSummaryWidth: drawerWidthsRef.current.stageSummary,
+      });
+      applySideBySideDrawerElementStyles(geometry, drawerElementsRef.current);
+      return geometry;
     },
     [],
   );
@@ -131,14 +130,18 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const handleBookEditLiveWidth = useCallback(
     (nextWidth: number) => {
       drawerWidthsRef.current.bookEdit = nextWidth;
-      syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
+      const geometry = syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
+      drawerWidthsRef.current.bookEdit = geometry.bookEditWidth;
+      return geometry.bookEditWidth;
     },
     [bookEditOpen, stageSummaryOpen, syncDrawerElementStyles],
   );
   const handleStageSummaryLiveWidth = useCallback(
     (nextWidth: number) => {
       drawerWidthsRef.current.stageSummary = nextWidth;
-      syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
+      const geometry = syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
+      drawerWidthsRef.current.stageSummary = geometry.stageSummaryWidth;
+      return geometry.stageSummaryWidth;
     },
     [bookEditOpen, stageSummaryOpen, syncDrawerElementStyles],
   );

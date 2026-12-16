@@ -83,7 +83,7 @@ export function BookEditAgentDrawer({
   canUseSuggestedAction?: (action: BookEditSuggestedAction) => boolean;
   onDrawerElementChange?: (element: HTMLElement | null) => void;
   /** Called synchronously inside rAF during drag without triggering parent React re-renders. */
-  onLiveWidthChange?: (nextWidth: number) => void;
+  onLiveWidthChange?: (nextWidth: number) => number | void;
   onLiveResizingChange?: (resizing: boolean) => void;
 }) {
   useUiTranslation("directorNext");
@@ -350,12 +350,15 @@ export function BookEditAgentDrawer({
     return () => window.removeEventListener("resize", applyStandalone);
   }, [open, onLiveWidthChange]);
 
-  function commitWidth(nextWidth: number) {
+  function commitWidth(nextWidth: number): number {
     if (onLiveWidthChange) {
-      onLiveWidthChange(nextWidth);
-    } else if (asideRef.current) {
+      const applied = onLiveWidthChange(nextWidth);
+      return typeof applied === "number" ? applied : nextWidth;
+    }
+    if (asideRef.current) {
       asideRef.current.style.width = `min(100vw, ${nextWidth}px)`;
     }
+    return nextWidth;
   }
 
   function startResize(event: React.PointerEvent<HTMLDivElement>) {
@@ -399,14 +402,14 @@ export function BookEditAgentDrawer({
         window.cancelAnimationFrame(rafId);
         rafId = null;
       }
-      commitWidth(latestWidth);
+      const appliedWidth = commitWidth(latestWidth);
       onLiveResizingChange?.(false);
       document.body.style.userSelect = prevUserSelect;
       document.body.style.cursor = prevCursor;
       if (feedRef.current) {
         feedRef.current.style.pointerEvents = prevFeedPointerEvents;
       }
-      saveBookEditDrawerWidth(latestWidth);
+      saveBookEditDrawerWidth(appliedWidth);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);

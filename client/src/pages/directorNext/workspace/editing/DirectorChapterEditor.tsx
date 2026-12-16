@@ -145,6 +145,7 @@ export function DirectorChapterEditor({
               workspaceStatus={workspaceQuery.isLoading ? "loading" : workspaceQuery.isError ? "error" : "ready"}
               backLabel={uiI18n.t("batchStageSummary.editorBackToReading", { ns: "directorNext" })}
               onBack={requestClose}
+              externalLeaveGuard
               onChapterSaved={async () => {
                 await chapterQuery.refetch();
                 await onSaved();

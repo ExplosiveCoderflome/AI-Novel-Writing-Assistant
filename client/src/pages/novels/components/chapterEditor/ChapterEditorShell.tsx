@@ -232,6 +232,10 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   };
 
   const leaveEditor = (action?: () => void) => {
+    if (props.externalLeaveGuard) {
+      action?.();
+      return;
+    }
     if (isBusy) {
       toast.error(uiI18n.t("presentation.waitForTheCurrentOperationToFinishBeforeLeaving", {ns: "chapterEditor"}));
       return;

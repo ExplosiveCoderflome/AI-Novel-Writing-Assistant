@@ -1,5 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { nodeStyles } from "./support/nodeStyles.js";
+import { chapterParagraphs } from "../../shared/types/chapterEditor/document.ts";
 import {
   DEFAULT_READING_DISPLAY,
   READING_FONT_OPTIONS,
@@ -106,7 +112,7 @@ test("resolveDirectorEditorLeaveAction blocks while busy and prompts confirmatio
   );
 });
 
-test("resolveRevisionFocusParagraph locates exact quote paragraph and falls back cleanly when quote is absent", () => {
+test("resolveRevisionFocusParagraph aligns with chapterParagraphs indexing and does not falsely fall back to P1 on unmatched quotes", () => {
   const prose = [
     "第一段：林仲衡没回账房，直接拐进前堂东廊。",
     "第二段：周仓把铜镇尺往旁边一挪，慢吞吞开口问起身份。",
@@ -121,11 +127,18 @@ test("resolveRevisionFocusParagraph locates exact quote paragraph and falls back
     resolveRevisionFocusParagraph(prose, { quote: "不存在的原句", paragraph: 3 }),
     { paragraph: 3, matchedByQuote: false },
   );
-  assert.deepEqual(
-    resolveRevisionFocusParagraph(prose, { quote: null, paragraph: null }),
-    { paragraph: 1, matchedByQuote: false },
-  );
+  // Unmatched quote with no explicit paragraph must NOT falsely select paragraph 1.
+  assert.equal(resolveRevisionFocusParagraph(prose, { quote: "改稿后已经删除的原句" }), null);
+  assert.equal(resolveRevisionFocusParagraph(prose, { quote: null, paragraph: null }), null);
   assert.equal(resolveRevisionFocusParagraph("   ", { quote: "任意" }), null);
+
+  // Leading blank lines and triple newlines must keep 1-based paragraph index aligned with chapterParagraphs.
+  const paddedProse = "\n\n第一段开场。\n\n\n目标段落：周仓拍了拍镇尺。";
+  const resolved = resolveRevisionFocusParagraph(paddedProse, { quote: "周仓拍了拍镇尺" });
+  assert.ok(resolved);
+  assert.equal(resolved.matchedByQuote, true);
+  const editorParagraph = chapterParagraphs(paddedProse).find((item) => item.index === resolved.paragraph);
+  assert.ok(editorParagraph?.text.includes("周仓拍了拍镇尺"));
 });
 
 test("stageSummaryTriage persists valid statuses, ignores corrupt storage, and flags needsRecheck when affected chapters change", () => {
@@ -259,5 +272,200 @@ test("header guide i18n keys and deep revision entry point have full zh-CN/en pa
     assert.equal(typeof value, "string");
     assert.ok(value.trim().length > 0, `en.headerGuide.${key} is empty`);
     assert.equal(/[\u4e00-\u9fff]/.test(value), false, `en.headerGuide.${key} leaked CJK`);
+  }
+});
+
+test("UI behavioral regressions: same-tab font sync, unclipped More menu, and debounced mouseup reader selection", async () => {
+  const clientDir = fileURLToPath(new URL("../", import.meta.url));
+  const bundlePath = path.join(clientDir, "tests", `.v2-editor-ui-regressions-${process.pid}.mjs`);
+  const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
+  const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
+
+  await build({
+    stdin: {
+      resolveDir: clientDir,
+      loader: "tsx",
+      contents: `
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useReadingDisplayPreferences } from "./src/pages/directorNext/workspace/reading";
+import { DirectorHeaderTools } from "./src/pages/directorNext/components/DirectorHeaderTools";
+import { ChapterReader } from "./src/pages/directorNext/workspace/ChapterReader";
+
+function FontSyncProbe() {
+  const a = useReadingDisplayPreferences();
+  const b = useReadingDisplayPreferences();
+  return (
+    <div>
+      <span data-testid="font-a">{a.preferences.font}</span>
+      <span data-testid="font-b">{b.preferences.font}</span>
+      <button type="button" onClick={() => a.updatePreferences({ ...a.preferences, font: "kai" })}>
+        switch-kai
+      </button>
+    </div>
+  );
+}
+
+export async function runUiRegressions() {
+  const rootEl = document.getElementById("root");
+  const root = createRoot(rootEl);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const chapter = {
+    id: "ch-1",
+    order: 1,
+    title: "三日结案令",
+    content: "林仲衡没回账房，直接拐进前堂东廊。\\n\\n周仓把铜镇尺往旁边一挪，慢吞吞开口。",
+    wordCount: 38,
+    status: "completed",
+    hasContent: true,
+    updatedAt: "2026-12-16T08:00:00.000Z",
+    authorProvenance: "ai_generated",
+    humanEditedAt: null,
+    executionPlan: null,
+    qualityDebt: null,
+  };
+  try {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter>
+            <FontSyncProbe />
+            <DirectorHeaderTools
+              novelId="n1"
+              preview={false}
+              previewOnly={false}
+              returnOrigin={null}
+              hasReviewParam={false}
+              bookEditOpen={false}
+              stageSummaryOpen={false}
+              directorOpen={true}
+              onToggleBookEdit={() => {}}
+              onToggleStageSummary={() => {}}
+              onOpenBookHistory={() => {}}
+              onToggleDirector={() => {}}
+            />
+            <ChapterReader
+              novelId="n1"
+              chapter={chapter}
+              chapters={[chapter]}
+              characters={[]}
+              readingDisplay={{ fontSize: 17, font: "default", lineHeight: 1.95 }}
+              onReadingDisplayChange={() => {}}
+              onSelect={() => {}}
+              onCharacter={() => {}}
+              onEdit={() => {}}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+
+    // 1. Same-tab live sync between two useReadingDisplayPreferences() instances
+    const switchBtn = [...document.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "switch-kai");
+    await act(async () => { switchBtn.click(); });
+    const fontA = document.querySelector("[data-testid='font-a']")?.textContent;
+    const fontB = document.querySelector("[data-testid='font-b']")?.textContent;
+
+    // 2. "更多" dropdown menu links must not inherit forced [&_a]:h-8 wrapper height
+    const moreBtn = [...document.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "更多");
+    await act(async () => { moreBtn.click(); });
+    const menu = document.querySelector("[role='menu']");
+    const menuLinks = menu ? [...menu.querySelectorAll("a[role='menuitem']")] : [];
+    const headerToolsWrapperClass = moreBtn.parentElement?.parentElement?.className ?? "";
+
+    // 3. Reader selection must NOT pop up mid-drag; only after mouseup + 80ms delay
+    const firstParagraph = document.querySelector("p[data-paragraph-index='0']");
+    const textNode = firstParagraph.firstChild;
+    const range = document.createRange();
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, 8);
+    range.getBoundingClientRect = () => ({ top: 100, bottom: 120, left: 20, right: 180, width: 160, height: 20 });
+    const liveSelection = {
+      rangeCount: 1,
+      isCollapsed: false,
+      anchorNode: textNode,
+      focusNode: textNode,
+      getRangeAt: () => range,
+      removeAllRanges: () => {},
+    };
+    window.getSelection = () => liveSelection;
+
+    await act(async () => {
+      firstParagraph.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
+      document.dispatchEvent(new window.Event("selectionchange"));
+    });
+    const shownDuringDrag = Boolean(document.querySelector("section[aria-label='选段标注与 AI 改写']"));
+
+    await act(async () => {
+      window.dispatchEvent(new window.MouseEvent("mouseup", { bubbles: true }));
+    });
+    const shownImmediatelyAfterMouseUp = Boolean(document.querySelector("section[aria-label='选段标注与 AI 改写']"));
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+    const panel = document.querySelector("section[aria-label='选段标注与 AI 改写']");
+    const shownAfterDelay = Boolean(panel);
+    const panelRepeatsQuote = Boolean(panel?.textContent?.includes("“林仲衡没回账房”"));
+
+    return {
+      fontA,
+      fontB,
+      menuLinkCount: menuLinks.length,
+      wrapperForcesAnchorHeight: headerToolsWrapperClass.includes("[&_a]:h-8"),
+      shownDuringDrag,
+      shownImmediatelyAfterMouseUp,
+      shownAfterDelay,
+      panelRepeatsQuote,
+    };
+  } finally {
+    await act(async () => root.unmount());
+    queryClient.clear();
+  }
+}
+      `,
+    },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    packages: "external",
+    alias: { "@": path.join(clientDir, "src") },
+    define: { "import.meta.env": "{}" },
+    outfile: bundlePath,
+    plugins: [nodeStyles],
+  });
+
+  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
+  Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: ["zh-CN"] });
+  const restore = [];
+  for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "Element", "Node", "Event", "MouseEvent", "localStorage", "sessionStorage"]) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+    restore.push(() => (descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name]));
+    Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
+  }
+  const actEnvDescriptor = Object.getOwnPropertyDescriptor(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  restore.push(() => (
+    actEnvDescriptor ? Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", actEnvDescriptor) : delete globalThis.IS_REACT_ACT_ENVIRONMENT
+  ));
+  Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, value: true });
+
+  try {
+    const { runUiRegressions } = await import(pathToFileURL(bundlePath).href);
+    const result = await runUiRegressions();
+    assert.equal(result.fontA, "kai");
+    assert.equal(result.fontB, "kai");
+    assert.equal(result.menuLinkCount, 2);
+    assert.equal(result.wrapperForcesAnchorHeight, false);
+    assert.equal(result.shownDuringDrag, false);
+    assert.equal(result.shownImmediatelyAfterMouseUp, false);
+    assert.equal(result.shownAfterDelay, true);
+    assert.equal(result.panelRepeatsQuote, false);
+  } finally {
+    for (const reset of restore.reverse()) reset();
+    dom.window.close();
+    if (fs.existsSync(bundlePath)) fs.unlinkSync(bundlePath);
   }
 });
