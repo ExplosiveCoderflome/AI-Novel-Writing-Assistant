@@ -3,7 +3,8 @@ import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue, formatNumber, createUiMessageError, createUiFeedback, presentUiFeedback, type UiFeedback } from "@/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BookMarked, BookOpenCheck, CircleHelp, History, Lock, LockOpen, Pencil, Sparkles, Users } from "lucide-react";
+import { AlertTriangle, BookMarked, BookOpenCheck, CircleHelp, History, Lock, LockOpen, Maximize2, Pencil, Users } from "lucide-react";
+import { ActionTooltip } from "../components/ActionTooltip";
 import { isChapterContentUnloaded } from "@ai-novel/shared/types/director/workspaceStatus";
 import type { ChapterEditorCandidate } from "@ai-novel/shared/types/novel";
 import type { ChapterContractPreview } from "@ai-novel/shared/types/director/chapterContract/preview";
@@ -134,6 +135,8 @@ export function ChapterReader({
   const proseRef = useRef<HTMLDivElement>(null);
   const feedbackPanelRef = useRef<HTMLDivElement>(null);
   const interactingWithFeedbackPanelRef = useRef(false);
+  const isPointerSelectingRef = useRef(false);
+  const selectionDebounceTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
 
   const isPreview = novelId === "preview";
   const feedbackQuery = useQuery({
@@ -298,8 +301,30 @@ export function ChapterReader({
     }
   }
 
-  function handleProseSelectionCapture() {
-    syncProseSelection(true);
+  function clearSelectionDebounceTimer() {
+    if (selectionDebounceTimerRef.current !== null) {
+      globalThis.clearTimeout(selectionDebounceTimerRef.current);
+      selectionDebounceTimerRef.current = null;
+    }
+  }
+
+  function scheduleProseSelectionSync(delayMs: number) {
+    clearSelectionDebounceTimer();
+    selectionDebounceTimerRef.current = globalThis.setTimeout(() => {
+      selectionDebounceTimerRef.current = null;
+      syncProseSelection(true);
+    }, delayMs);
+  }
+
+  function handleProseSelectionKeyUp() {
+    if (isPointerSelectingRef.current) return;
+    const domSelection = window.getSelection();
+    if (!domSelection || domSelection.isCollapsed || domSelection.rangeCount === 0) {
+      clearSelectionDebounceTimer();
+      syncProseSelection(true);
+      return;
+    }
+    scheduleProseSelectionSync(180);
   }
 
   const tail = useRef<HTMLDivElement>(null);
@@ -500,16 +525,31 @@ export function ChapterReader({
     const handleMouseDown = (event: MouseEvent) => {
       const target = event.target as Node | null;
       const insidePanel = Boolean(target && feedbackPanelRef.current?.contains(target));
+      const insideProse = Boolean(target && proseRef.current?.contains(target));
       interactingWithFeedbackPanelRef.current = insidePanel;
+      if (insideProse && !insidePanel) {
+        isPointerSelectingRef.current = true;
+        clearSelectionDebounceTimer();
+        if (
+          selectionCandidates.length === 0
+          && !selectionRewriteMutation.isPending
+          && !applyCandidateMutation.isPending
+          && !recordFeedbackMutation.isPending
+        ) {
+          clearSelectionFeedback();
+        }
+        return;
+      }
       if (
         !insidePanel
         && target
-        && !proseRef.current?.contains(target)
+        && !insideProse
         && selectionCandidates.length === 0
         && !selectionRewriteMutation.isPending
         && !applyCandidateMutation.isPending
         && !recordFeedbackMutation.isPending
       ) {
+        clearSelectionDebounceTimer();
         clearSelectionFeedback();
       }
     };
@@ -517,20 +557,32 @@ export function ChapterReader({
       if (!feedbackPanelRef.current?.contains(document.activeElement)) {
         interactingWithFeedbackPanelRef.current = false;
       }
+      if (isPointerSelectingRef.current) {
+        isPointerSelectingRef.current = false;
+        scheduleProseSelectionSync(80);
+      }
     };
     const handleSelectionChange = () => {
       if (
-        interactingWithFeedbackPanelRef.current
+        isPointerSelectingRef.current
+        || interactingWithFeedbackPanelRef.current
         || (document.activeElement && feedbackPanelRef.current?.contains(document.activeElement))
       ) {
         return;
       }
-      syncProseSelection(true);
+      const domSelection = window.getSelection();
+      if (!domSelection || domSelection.isCollapsed || domSelection.rangeCount === 0) {
+        clearSelectionDebounceTimer();
+        syncProseSelection(true);
+        return;
+      }
+      scheduleProseSelectionSync(180);
     };
     document.addEventListener("mousedown", handleMouseDown, true);
     window.addEventListener("mouseup", handleMouseUp);
     document.addEventListener("selectionchange", handleSelectionChange);
     return () => {
+      clearSelectionDebounceTimer();
       document.removeEventListener("mousedown", handleMouseDown, true);
       window.removeEventListener("mouseup", handleMouseUp);
       document.removeEventListener("selectionchange", handleSelectionChange);
@@ -674,32 +726,50 @@ export function ChapterReader({
             ) : (
               <>
                 {canInlineEdit ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={isWriting || isLocked || proseUnloaded || lockMutation.isPending}
-                    title={isLocked ? uiI18n.t("proseUnlockThisFinalizedChapterBeforeEditing", {ns: "directorNext"}) : uiI18n.t("proseEditTheTitleAndManuscriptInTheReader", {ns: "directorNext"})}
-                    onClick={startInlineEdit}
+                  <ActionTooltip
+                    title={uiI18n.t("proseEditDirectly", { ns: "directorNext" })}
+                    description={isLocked
+                      ? uiI18n.t("proseUnlockThisFinalizedChapterBeforeEditing", { ns: "directorNext" })
+                      : uiI18n.t("proseEditTheTitleAndManuscriptInTheReader", { ns: "directorNext" })}
                   >
-                    <Pencil aria-hidden="true" className="size-3.5" />
-                    {uiI18n.t("proseEditDirectly", {ns: "directorNext"})}</Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isWriting || isLocked || proseUnloaded || lockMutation.isPending}
+                      onClick={startInlineEdit}
+                    >
+                      <Pencil aria-hidden="true" className="size-3.5" />
+                      {uiI18n.t("proseEditDirectly", {ns: "directorNext"})}
+                    </Button>
+                  </ActionTooltip>
                 ) : null}
                 {onEdit ? (
-                  <Button size="sm" variant="ghost" disabled={isWriting} title={uiI18n.t("proseOpenAiRevisionComparisonAndQualityChecks", {ns: "directorNext"})} onClick={() => onEdit(chapter.id)}>
-                    <Sparkles aria-hidden="true" className="size-3.5" />
-                    {uiI18n.t("chapterAiReviewAction", {ns: "directorNext"})}</Button>
+                  <ActionTooltip
+                    title={uiI18n.t("chapterAiReviewAction", { ns: "directorNext" })}
+                    description={uiI18n.t("proseOpenAiRevisionComparisonAndQualityChecks", { ns: "directorNext" })}
+                  >
+                    <Button size="sm" variant="outline" disabled={isWriting} onClick={() => onEdit(chapter.id)}>
+                      <Maximize2 aria-hidden="true" className="size-3.5" />
+                      {uiI18n.t("chapterAiReviewAction", {ns: "directorNext"})}
+                    </Button>
+                  </ActionTooltip>
                 ) : null}
                 {canInlineEdit && (content?.trim() || isLocked) ? (
-                  <Button
-                    size="sm"
-                    variant={isLocked ? "outline" : "ghost"}
-                    disabled={isWriting || lockMutation.isPending}
-                    title={isLocked ? uiI18n.t("proseUnlockToEditThisChapterYourselfOrWith", {ns: "directorNext"}) : uiI18n.t("proseFinalizeAndLockThisChapterToProtectIt", {ns: "directorNext"})}
-                    onClick={() => lockMutation.mutate(!isLocked)}
+                  <ActionTooltip
+                    description={isLocked
+                      ? uiI18n.t("proseUnlockToEditThisChapterYourselfOrWith", { ns: "directorNext" })
+                      : uiI18n.t("proseFinalizeAndLockThisChapterToProtectIt", { ns: "directorNext" })}
                   >
-                    {isLocked ? <LockOpen aria-hidden="true" className="size-3.5" /> : <Lock aria-hidden="true" className="size-3.5" />}
-                    {lockMutation.isPending ? uiI18n.t("processing", {ns: "directorNext"}) : isLocked ? uiI18n.t("proseUnlock", {ns: "directorNext"}) : uiI18n.t("proseFinalizeAndLock", {ns: "directorNext"})}
-                  </Button>
+                    <Button
+                      size="sm"
+                      variant={isLocked ? "outline" : "ghost"}
+                      disabled={isWriting || lockMutation.isPending}
+                      onClick={() => lockMutation.mutate(!isLocked)}
+                    >
+                      {isLocked ? <LockOpen aria-hidden="true" className="size-3.5" /> : <Lock aria-hidden="true" className="size-3.5" />}
+                      {lockMutation.isPending ? uiI18n.t("processing", {ns: "directorNext"}) : isLocked ? uiI18n.t("proseUnlock", {ns: "directorNext"}) : uiI18n.t("proseFinalizeAndLock", {ns: "directorNext"})}
+                    </Button>
+                  </ActionTooltip>
                 ) : null}
               </>
             )}
@@ -810,7 +880,7 @@ export function ChapterReader({
             <p className="font-medium text-foreground">{uiI18n.t("manuscriptSavedPendingReview", {ns: "directorNext"})}</p>
             {onEdit ? (
               <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" disabled={isWriting} onClick={() => onEdit(chapter.id)}>
-                <Sparkles aria-hidden="true" className="size-3.5" />
+                <Maximize2 aria-hidden="true" className="size-3.5" />
                 {uiI18n.t("chapterAiReviewAction", {ns: "directorNext"})}
               </Button>
             ) : null}
@@ -921,9 +991,8 @@ export function ChapterReader({
       <div ref={proseContainerRef} className="relative">
         <div
           ref={proseRef}
-          onMouseUp={handleProseSelectionCapture}
-          onKeyUp={handleProseSelectionCapture}
-          className="space-y-6 leading-[2.15] tracking-wide text-foreground/90"
+          onKeyUp={handleProseSelectionKeyUp}
+          className="space-y-5 antialiased tracking-[0.01em] text-foreground/90"
           style={readingStyle}
         >
           {paragraphs.map((paragraph) => (
@@ -948,7 +1017,7 @@ export function ChapterReader({
               top: selectionAnchor?.top ?? 8,
               transform: selectionAnchor?.placement === "above" ? "translateY(-100%)" : undefined,
             }}
-            className="absolute inset-x-0 z-20 mx-auto max-w-xl"
+            className={`absolute inset-x-0 z-20 mx-auto ${selectionCandidates.length > 0 ? "max-w-xl" : "max-w-lg"}`}
             onMouseDown={() => { interactingWithFeedbackPanelRef.current = true; }}
           >
             <SelectionFeedbackPanel

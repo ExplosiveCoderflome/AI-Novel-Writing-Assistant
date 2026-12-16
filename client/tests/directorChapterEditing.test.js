@@ -120,6 +120,7 @@ export async function run(scenario) {
       if(scenario==='conflict' || scenario==='diagnostic-conflict') throw new Error('正文已被其他操作更新，请加载新保存版本。');
       chapter={...chapter,content:body.content,updatedAt:'2026-10-11T00:01:00.000Z'};data=chapter;
     } else if(config.url==='/novels/book') data={...metadata,chapters:[chapter]};
+    else if(config.url==='/director-next/novels/book/workspace/chapters/c1') data={...chapter,contentVersion:1,syncStatus:'synced',provenance:chapter.provenance ?? 'ai_generated'};
     else if(config.url==='/director-next/novels/book/workspace') data={...book,chapters:[chapter]};
     else if(characterNavigation && config.url==='/director-next/novels/book/characters/lin/profile') {
       data={fields:{...Object.fromEntries(characterProfileFields.map(field=>[field,''])),name:'林渡',role:'主角'},
@@ -152,7 +153,7 @@ export async function run(scenario) {
     const route='/lab/director/'+(scenario==='preview' ? 'preview' : 'book')+(scenario==='review' ? '?review=chapter_batch_closed' : scenario==='review-prose' ? '?review=chapter_task_sheet' : '');
     await act(async()=>root.render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[route]}><Routes><Route path='/lab/director/:novelId' element={<DirectorNovelPage/>}/></Routes></MemoryRouter></QueryClientProvider>));
     await flush();
-    if(scenario==='preview') return {hasEdit:document.body.textContent.includes('AI 审校修文') || document.body.textContent.includes('直接编辑'),requests};
+    if(scenario==='preview') return {hasEdit:document.body.textContent.includes('深入精修') || document.body.textContent.includes('直接编辑'),requests};
     if(scenario==='review-prose') {
       const before=document.body.textContent;
       await click('查看最新正文（第 2 章）');
@@ -188,7 +189,7 @@ export async function run(scenario) {
       return {peerActions,drawerWhileFollowing,afterClosingDetails,directEditor,dialogCount,afterClosingEditor,afterNextFocus:heading()};
     }
     const before=document.querySelector('article').textContent;
-    await click(scenario==='review' ? '编辑正文' : 'AI 审校修文');
+    await click(scenario==='review' ? '编辑正文' : '深入精修');
     const follow=[...document.querySelectorAll('input[type=checkbox]')].find(input=>input.parentElement.textContent.includes('跟随生成'));
     const pausedFollow=follow.disabled && follow.checked;
     const dialog=document.querySelector('[role=dialog]');
@@ -246,12 +247,19 @@ export async function run(scenario) {
     if(scenario==='dirty-close') {
       await click('返回正文阅读');
       const protectedCandidate=Boolean(document.querySelector('[role=dialog]'));
-      return {protectedCandidate,requests};
+      const hasConfirmBar=document.body.textContent.includes('离开编辑');
+      await click('继续编辑');
+      const stayedAfterCancel=Boolean(document.querySelector('[role=dialog]')) && !document.body.textContent.includes('确认离开吗');
+      await click('返回正文阅读');
+      await click('离开编辑');
+      const closedAfterConfirm=!document.querySelector('[role=dialog]');
+      return {protectedCandidate,hasConfirmBar,stayedAfterCancel,closedAfterConfirm,requests};
     }
     await click(rewrite ? '接受全部' : '插入正文');
     if(scenario==='conflict') return {content:chapter.content,candidateRetained:dialog.textContent.includes('插入正文'),requests};
     const editorText=dialog.querySelector('[data-testid="editor-prose"]').textContent;
-    const saveDisabled=[...dialog.querySelectorAll('button')].find(row=>row.textContent.trim()==='保存 · Ctrl/Cmd+S').disabled;
+    const saveButton=[...dialog.querySelectorAll('button')].find(row=>row.textContent.trim()==='保存 · Ctrl/Cmd+S');
+    const saveDisabled=!saveButton || saveButton.disabled;
     const storedDraft=sessionStorage.getItem('ai-novel:chapter-draft:v1:book:c1');
     await act(async()=>window.dispatchEvent(new window.KeyboardEvent('keydown',{key:'s',ctrlKey:true,cancelable:true})));
     await flush();
@@ -345,8 +353,14 @@ test('failed save keeps the original chapter and the unaccepted continuation can
 });
 
 test('closing the editor requires confirmation before discarding a ready AI candidate',async()=>{
-  dom.window.confirm=()=>false;
-  const result=await run('dirty-close');assert.equal(result.protectedCandidate,true);
+  let confirmCalls=0;
+  dom.window.confirm=()=>{confirmCalls+=1;return true;};
+  const result=await run('dirty-close');
+  assert.equal(confirmCalls,0);
+  assert.equal(result.protectedCandidate,true);
+  assert.equal(result.hasConfirmBar,true);
+  assert.equal(result.stayedAfterCancel,true);
+  assert.equal(result.closedAfterConfirm,true);
 });
 
 test('V2 sample preview has no editor or network mutation entrypoint',async()=>{

@@ -1,0 +1,114 @@
+import type { Chapter } from "@ai-novel/shared/types/novel";
+import type { DirectorWorkspaceChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
+import { chapterParagraphs } from "@ai-novel/shared/types/chapterEditor/document";
+import { locateEvidenceParagraph } from "../changes/proseEvidenceLocate.ts";
+
+export interface DirectorEditorRevisionFocus {
+  key: string;
+  title: string;
+  detail?: string;
+  instruction: string;
+  quote?: string | null;
+  paragraph?: number | null;
+}
+
+export type DirectorEditorLeaveAction =
+  | "blocked_busy"
+  | "confirm_leave"
+  | "close_immediately";
+
+export function resolveDirectorEditorLeaveAction(state: {
+  isDirty: boolean;
+  isBusy: boolean;
+  hasCandidate: boolean;
+}): DirectorEditorLeaveAction {
+  if (state.isBusy) {
+    return "blocked_busy";
+  }
+  if (state.isDirty || state.hasCandidate) {
+    return "confirm_leave";
+  }
+  return "close_immediately";
+}
+
+export function toEditorChapterFromWorkspaceProse(
+  novelId: string,
+  prose: DirectorWorkspaceChapterProse,
+): Chapter {
+  const updatedAt = prose.updatedAt;
+  const generationState = prose.status === "completed"
+    ? "approved"
+    : prose.hasContent
+      ? "drafted"
+      : "planned";
+  const chapterStatus = prose.status === "generating"
+    ? "generating"
+    : prose.status === "completed"
+      ? "completed"
+      : prose.hasContent
+        ? "pending_review"
+        : "unplanned";
+  return {
+    id: prose.id,
+    novelId,
+    title: prose.title,
+    content: prose.content ?? "",
+    order: prose.order,
+    generationState,
+    chapterStatus,
+    targetWordCount: prose.executionPlan?.targetWordCount ?? null,
+    taskSheet: prose.executionPlan?.taskSheet ?? null,
+    sceneCards: prose.executionPlan?.sceneCards ?? null,
+    mustAvoid: prose.executionPlan?.mustAvoid ?? null,
+    riskFlags: prose.qualityDebt ? JSON.stringify({ qualityDebt: prose.qualityDebt }) : null,
+    authorProvenance: prose.authorProvenance,
+    humanEditedAt: prose.humanEditedAt,
+    createdAt: updatedAt,
+    updatedAt,
+  };
+}
+
+/**
+ * Resolves a stage-recap quote or explicit paragraph hint into a 1-based paragraph number
+ * aligned with `chapterParagraphs` / `getParagraphSelection` coordinates.
+ * Returns null when a quote was provided but no longer matches the manuscript, avoiding
+ * falsely selecting an unrelated paragraph.
+ */
+export function resolveRevisionFocusParagraph(
+  content: string,
+  focus: Pick<DirectorEditorRevisionFocus, "quote" | "paragraph">,
+): { paragraph: number; matchedByQuote: boolean } | null {
+  const editorParagraphs = chapterParagraphs(content);
+  const nonEmptyParagraphs = editorParagraphs
+    .map((item) => ({ index: item.index - 1, paragraph: item.index, text: item.text.trim() }))
+    .filter((item) => item.text.length > 0);
+  if (nonEmptyParagraphs.length === 0) {
+    return null;
+  }
+
+  const quote = focus.quote?.trim();
+  if (quote) {
+    const located = locateEvidenceParagraph(nonEmptyParagraphs, [quote]);
+    if (located && Number.isInteger(located.paragraphIndex)) {
+      return { paragraph: located.paragraphIndex + 1, matchedByQuote: true };
+    }
+    if (typeof focus.paragraph === "number" && Number.isInteger(focus.paragraph)) {
+      const explicit = editorParagraphs.find((item) => item.index === focus.paragraph && item.text.trim().length > 0);
+      if (explicit) {
+        return { paragraph: explicit.index, matchedByQuote: false };
+      }
+    }
+    return null;
+  }
+
+  if (typeof focus.paragraph === "number" && Number.isInteger(focus.paragraph)) {
+    const explicit = editorParagraphs.find((item) => item.index === focus.paragraph && item.text.trim().length > 0);
+    if (explicit) {
+      return { paragraph: explicit.index, matchedByQuote: false };
+    }
+    const clampedIndex = Math.max(0, Math.min(nonEmptyParagraphs.length - 1, focus.paragraph - 1));
+    return { paragraph: nonEmptyParagraphs[clampedIndex].paragraph, matchedByQuote: false };
+  }
+
+  return null;
+}

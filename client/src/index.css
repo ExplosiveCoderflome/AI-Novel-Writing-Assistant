@@ -29,6 +29,7 @@
   --input: 214.3 31.8% 91.4%;
   --ring: 222.2 84% 4.9%;
   --radius: 0.75rem;
+  --editor-selection-alpha: 0.16;
 }
 
 :root[data-theme="paper"] {
@@ -116,6 +117,7 @@
   --success: 142 55% 48%;
   --warning: 38 92% 55%;
   --info: 199 80% 58%;
+  --editor-selection-alpha: 0.24;
 }
 
 /* Writing Formula V2 has older slate utility colors. Keep that surface readable
@@ -304,7 +306,7 @@
 }
 
 ::selection {
-  background-color: hsl(var(--primary) / 0.16);
+  background-color: hsl(var(--primary) / var(--editor-selection-alpha, 0.16));
   color: inherit;
 }
 
@@ -1196,6 +1198,6 @@ body {
 }
 
 ::highlight(chapter-editor-selection) {
-  background-color: hsl(var(--primary) / 0.16);
+  background-color: hsl(var(--primary) / var(--editor-selection-alpha, 0.16));
   color: inherit;
 }

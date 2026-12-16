@@ -59,52 +59,55 @@ export function SelectionFeedbackPanel({
   const hasFeedbackSignal = issueTags.length > 0 || feedbackNote.trim().length > 0;
   const activeCandidate = candidates.find((item) => item.id === activeCandidateId) ?? candidates[0] ?? null;
   const busy = rewriting || recordingFeedback || applyingCandidate;
-  const previewQuote = selectedRange.text.trim().replace(/\s+/g, " ");
+  const canRequestRewrite = !busy && hasFeedbackSignal && canApplyRewrite && !isLocked;
 
   return (
     <section
       aria-label={uiI18n.t("prosePassageFeedbackAndAiRewriting", {ns: "directorNext"})}
-      className="space-y-3 rounded-lg border border-border/80 bg-popover/95 px-4 py-3 text-sm shadow-lg backdrop-blur-sm"
+      className="space-y-2 rounded-xl border border-border/80 bg-popover/95 px-3 py-2.5 text-sm shadow-lg backdrop-blur-sm"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <p className="text-xs font-medium text-foreground"><UiText namespace="directorNext" messageKey="proseSelectedPassageCharacters" values={{length: (selectedRange.text.trim().length)}} /></p>
-          <p className="line-clamp-2 text-xs leading-5 text-muted-foreground">“{previewQuote}”</p>
-        </div>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={onClearSelection} aria-label={uiI18n.t("proseClearSelection", {ns: "directorNext"})}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground">
+          <UiText namespace="directorNext" messageKey="proseSelectedPassageCharacters" values={{length: (selectedRange.text.trim().length)}} />
+        </span>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="h-6 w-6 text-muted-foreground hover:text-foreground"
+          disabled={busy}
+          onClick={onClearSelection}
+          aria-label={uiI18n.t("proseClearSelection", {ns: "directorNext"})}
+        >
           <X className="size-3.5" />
         </Button>
       </div>
 
       {candidates.length === 0 ? (
         <>
-          <div className="space-y-1.5">
-            <p className="text-xs text-muted-foreground">{uiI18n.t("proseWhatNeedsWorkChooseTagsOrWriteYour", {ns: "directorNext"})}</p>
-            <div className="flex flex-wrap gap-1.5">
-              {HUMAN_STYLE_ISSUE_TAGS.map((tag) => {
-                const selected = issueTags.includes(tag.key);
-                return (
-                  <button
-                    key={tag.key}
-                    type="button"
-                    disabled={busy}
-                    title={humanStyleIssueHint(tag)}
-                    aria-pressed={selected}
-                    onClick={() => onToggleTag(tag.key)}
-                    className={
-                      selected
-                        ? "rounded-md border border-primary/60 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
-                        : "rounded-md bg-background/70 px-2.5 py-1 text-xs text-muted-foreground hover:bg-background hover:text-foreground"
-                    }
-                  >
-                    {humanStyleIssueLabel(tag)}
-                  </button>
-                );
-              })}
-            </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {HUMAN_STYLE_ISSUE_TAGS.map((tag) => {
+              const selected = issueTags.includes(tag.key);
+              return (
+                <button
+                  key={tag.key}
+                  type="button"
+                  disabled={busy}
+                  title={humanStyleIssueHint(tag)}
+                  aria-pressed={selected}
+                  onClick={() => onToggleTag(tag.key)}
+                  className={
+                    selected
+                      ? "rounded-md border border-primary/50 bg-primary/10 px-2 py-1 text-xs font-medium text-primary transition-colors"
+                      : "rounded-md bg-muted/60 px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  }
+                >
+                  {humanStyleIssueLabel(tag)}
+                </button>
+              );
+            })}
           </div>
 
-          <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-1.5">
             <label htmlFor="reader-selection-feedback-note" className="sr-only">{uiI18n.t("proseRevisionFeedbackForAi", {ns: "directorNext"})}</label>
             <input
               id="reader-selection-feedback-note"
@@ -112,40 +115,48 @@ export function SelectionFeedbackPanel({
               value={feedbackNote}
               disabled={busy}
               onChange={(event) => onFeedbackNoteChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing && canRequestRewrite) {
+                  event.preventDefault();
+                  onRequestRewrite();
+                }
+              }}
               placeholder={uiI18n.t("proseOptionalFeedbackForExampleShowTheEmotionThrough", {ns: "directorNext"})}
-              className="w-full rounded-md border border-border/60 bg-background/80 px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+              className="h-8 min-w-[200px] flex-1 rounded-lg border border-border/70 bg-background px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
             />
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                size="sm"
+                className="h-8 px-2.5 text-xs"
+                disabled={!canRequestRewrite}
+                title={
+                  isLocked
+                    ? uiI18n.t("proseUnlockThisFinalizedChapterToRewriteItOr", {ns: "directorNext"})
+                    : !hasFeedbackSignal
+                      ? uiI18n.t("proseChooseAnIssueTagOrWriteSomeFeedback", {ns: "directorNext"})
+                      : uiI18n.t("proseGeneratePassageRewritesBasedOnYourFeedback", {ns: "directorNext"})
+                }
+                onClick={onRequestRewrite}
+              >
+                <Sparkles aria-hidden="true" className="mr-1 size-3.5" />
+                {rewriting ? uiI18n.t("proseRewritingWithYourFeedback", {ns: "directorNext"}) : uiI18n.t("proseRewriteThisPassageWithAi", {ns: "directorNext"})}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 px-2.5 text-xs"
+                disabled={busy || !hasFeedbackSignal}
+                title={uiI18n.t("proseSaveThisPassageAsAnExampleToAvoid", {ns: "directorNext"})}
+                onClick={onRecordOnly}
+              >
+                <BookmarkPlus aria-hidden="true" className="mr-1 size-3.5" />
+                {recordingFeedback ? uiI18n.t("proseSavingPreference", {ns: "directorNext"}) : uiI18n.t("proseRecordAsAnExampleToAvoid", {ns: "directorNext"})}
+              </Button>
+            </div>
           </div>
 
-          {error ? <p role="alert" className="bg-destructive/5 px-3 py-2 text-xs text-destructive">{error}</p> : null}
+          {error ? <p role="alert" className="rounded-md bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive">{error}</p> : null}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              disabled={busy || !hasFeedbackSignal || !canApplyRewrite || isLocked}
-              title={
-                isLocked
-                  ? uiI18n.t("proseUnlockThisFinalizedChapterToRewriteItOr", {ns: "directorNext"})
-                  : !hasFeedbackSignal
-                    ? uiI18n.t("proseChooseAnIssueTagOrWriteSomeFeedback", {ns: "directorNext"})
-                    : uiI18n.t("proseGeneratePassageRewritesBasedOnYourFeedback", {ns: "directorNext"})
-              }
-              onClick={onRequestRewrite}
-            >
-              <Sparkles aria-hidden="true" className="mr-1.5 size-3.5" />
-              {rewriting ? uiI18n.t("proseRewritingWithYourFeedback", {ns: "directorNext"}) : uiI18n.t("proseRewriteThisPassageWithAi", {ns: "directorNext"})}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy || !hasFeedbackSignal}
-              title={uiI18n.t("proseSaveThisPassageAsAnExampleToAvoid", {ns: "directorNext"})}
-              onClick={onRecordOnly}
-            >
-              <BookmarkPlus aria-hidden="true" className="mr-1.5 size-3.5" />
-              {recordingFeedback ? uiI18n.t("proseSavingPreference", {ns: "directorNext"}) : uiI18n.t("proseRecordAsAnExampleToAvoid", {ns: "directorNext"})}
-            </Button>
-          </div>
           {isLocked ? (
             <p className="text-xs text-muted-foreground">{uiI18n.t("proseThisChapterIsFinalizedAndLockedYouCan", {ns: "directorNext"})}</p>
           ) : null}

@@ -49,17 +49,24 @@ test("human feedback instruction and repair brief carry selected tags and user g
 
 test("buildDomRangeForAbsoluteOffsets highlights exact sub-paragraph substring rather than whole paragraph", () => {
   const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
-  const dom = new JSDOM("<div id='root'><p>他心中五味杂陈，转身走向柜台。</p><p>第二段内容。</p></div>");
+  const dom = new JSDOM("<div id='root'><p>他心中五味杂陈，转身走向柜台。</p><p>第二段内容。</p><p>第三段收尾。</p></div>");
   const prevDocument = globalThis.document;
   const prevNodeFilter = globalThis.NodeFilter;
   globalThis.document = dom.window.document;
   globalThis.NodeFilter = dom.window.NodeFilter;
   try {
     const paragraphs = Array.from(dom.window.document.querySelectorAll("p"));
-    const texts = ["他心中五味杂陈，转身走向柜台。", "第二段内容。"];
+    const texts = ["他心中五味杂陈，转身走向柜台。", "第二段内容。", "第三段收尾。"];
     const domRange = buildDomRangeForAbsoluteOffsets(paragraphs, texts, 1, 7);
     assert.ok(domRange);
     assert.equal(domRange.toString(), "心中五味杂陈");
+
+    // Multi-paragraph diagnostic range (including offsets landing on paragraph separator)
+    const multiStart = texts[0].length + 1;
+    const multiEnd = texts[0].length + 2 + texts[1].length + 2 + texts[2].length;
+    const multiRange = buildDomRangeForAbsoluteOffsets(paragraphs, texts, multiStart, multiEnd);
+    assert.ok(multiRange);
+    assert.equal(multiRange.toString(), "第二段内容。第三段收尾。");
   } finally {
     globalThis.document = prevDocument;
     globalThis.NodeFilter = prevNodeFilter;
@@ -112,6 +119,9 @@ test("ChapterReader auto-clears deselected prose and anchors feedback inside pro
   assert.match(readerSource, /computeSelectionAnchor/);
   assert.match(editorSource, /focusSource === "selection" && focusRequestKey === 0/);
   assert.match(editorSource, /chapter-editor-selection/);
+  assert.doesNotMatch(editorSource, /bg-sky-100\/90/);
+  assert.doesNotMatch(editorSource, /rect\.height \/ 2/);
+  assert.doesNotMatch(editorSource, /translateY\(-50%\)/);
   assert.match(editorSource, /onClick=\{\(\) => setQuickPromptOpen\(\(current\) => !current\)\}[\s>]*\{uiI18n\.t\("markOrRevise", \{ ns: "chapterEditor" \}\)/);
   assert.equal(zhEditor.markOrRevise, "标记或改写…");
   assert.equal(enEditor.markOrRevise, "Flag or revise…");

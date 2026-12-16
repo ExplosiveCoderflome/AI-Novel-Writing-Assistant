@@ -44,17 +44,17 @@ export default function ChapterEditorDirectorPanel(props: ChapterEditorDirectorP
   const isIdle = session.status === "idle";
   const selectedDiffCount = diffChanges.filter(change => selectedDiffChangeIds.has(change.id)).length;
   return (
-    <div className="flex min-h-0 flex-col overflow-hidden bg-background xl:h-full">
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/50 px-4 py-3">
-        <div className="text-sm font-medium">{uiI18n.t("aiRevisionAndContinuation", {ns: "chapterEditor"})}</div>
-        <div className="flex items-center gap-2">
+    <div className="flex min-h-0 flex-col overflow-hidden bg-muted/10 xl:h-full">
+      <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/50 px-3.5">
+        <div className="text-xs font-medium text-foreground">{uiI18n.t("aiRevisionAndContinuation", {ns: "chapterEditor"})}</div>
+        <div className="flex items-center gap-1.5">
           {!isIdle ? <>
-            <Button size="sm" variant={session.viewMode === "block" ? "default" : "outline"} onClick={() => onChangeViewMode("block")}>{uiI18n.t("paragraphComparison", {ns: "chapterEditor"})}</Button>
-            <Button size="sm" variant={session.viewMode === "inline" ? "default" : "outline"} onClick={() => onChangeViewMode("inline")}>{uiI18n.t("detailMarkers", {ns: "chapterEditor"})}</Button>
+            <Button size="sm" variant={session.viewMode === "block" ? "secondary" : "ghost"} className="h-7 px-2 text-xs" onClick={() => onChangeViewMode("block")}>{uiI18n.t("paragraphComparison", {ns: "chapterEditor"})}</Button>
+            <Button size="sm" variant={session.viewMode === "inline" ? "secondary" : "ghost"} className="h-7 px-2 text-xs" onClick={() => onChangeViewMode("inline")}>{uiI18n.t("detailMarkers", {ns: "chapterEditor"})}</Button>
           </> : null}
           {props.onCollapse ? (
-            <Button size="icon" variant="ghost" className="h-8 w-8" title={uiI18n.t("collapseRightPanel", {ns: "chapterEditor"})} onClick={props.onCollapse}>
-              <PanelRightClose className="h-4 w-4" />
+            <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-foreground" title={uiI18n.t("collapseRightPanel", {ns: "chapterEditor"})} onClick={props.onCollapse}>
+              <PanelRightClose className="size-3.5" />
             </Button>
           ) : null}
         </div>

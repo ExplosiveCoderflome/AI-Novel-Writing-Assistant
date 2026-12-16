@@ -13,6 +13,11 @@ import type { ChapterEditorLayoutMode, ChapterEditorSelectionRange } from "./cha
 import { QuickHumanFeedbackBar } from "./assistant/QuickHumanFeedbackBar";
 import { buildDomRangeForAbsoluteOffsets } from "./document/selectionHighlight";
 import {
+  READING_FONT_OPTIONS,
+  readingTextStyle,
+  useReadingDisplayPreferences,
+} from "@/pages/directorNext/workspace/reading";
+import {
   CHAPTER_EDITOR_OPERATION_LABELS,
   buildSelectionRangeFromValue,
   computeParagraphSpan,
@@ -91,10 +96,12 @@ interface ChapterTextEditorProps {
 const QUICK_OPERATIONS: ChapterEditorOperation[] = ["polish", "expand", "compress", "emotion", "conflict"];
 const QUICK_BAR_WIDTH = 520;
 const QUICK_BAR_HEIGHT = 44;
+const QUICK_BAR_POINTER_DELAY_MS = 80;
+const QUICK_BAR_KEYBOARD_DELAY_MS = 180;
 
-const EDITOR_BODY_CLASS_NAME = "prose prose-sm max-w-none min-w-0 overflow-hidden break-words text-[length:var(--cte-font-size,15px)] leading-[var(--cte-line-height,2.13)] dark:prose-invert [&_code]:break-all [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:break-words";
+const EDITOR_BODY_CLASS_NAME = "prose prose-sm max-w-none min-w-0 overflow-hidden break-words antialiased tracking-[0.01em] text-[length:var(--cte-font-size,16px)] leading-[var(--cte-line-height,1.95)] [font-family:var(--cte-font-family)] dark:prose-invert [&_p]:mb-5 [&_p:last-child]:mb-0 [&_code]:break-all [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:break-words";
 const INLINE_PREVIEW_BODY_CLASS_NAME = `${EDITOR_BODY_CLASS_NAME} whitespace-pre-wrap`;
-const READONLY_BODY_CLASS_NAME = "min-w-0 break-words text-[length:var(--cte-font-size,15px)] leading-[var(--cte-line-height,2.13)]";
+const READONLY_BODY_CLASS_NAME = "min-w-0 break-words antialiased tracking-[0.01em] text-[length:var(--cte-font-size,16px)] leading-[var(--cte-line-height,1.95)] [font-family:var(--cte-font-family)]";
 
 interface EditorTypography {
   fontSize: number;
@@ -253,6 +260,8 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
   const [initialText] = useState(() => normalizeChapterContent(value));
   const [internalText, setInternalText] = useState(initialText);
   const [typography, setTypography] = useState(loadTypography);
+  const { preferences: readingDisplay, updatePreferences: setReadingDisplay } = useReadingDisplayPreferences();
+  const sharedFontFamily = readingTextStyle(readingDisplay).fontFamily;
   const [activeParagraphIndex, setActiveParagraphIndex] = useState<number | null>(null);
   const keyboardNavRef = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -300,7 +309,8 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
       return { ...current, [key]: steps[nextIndex] };
     });
   }, []);
-  const [paragraphMarkerOffsets, setParagraphMarkerOffsets] = useState<Array<{ index: number; top: number }>>([]);
+  const [paragraphMarkerOffsets, setParagraphMarkerOffsets] = useState<Array<{ index: number; top: number; lineHeight: number }>>([]);
+  const [editorFocused, setEditorFocused] = useState(false);
   const [quickBar, setQuickBar] = useState<{ top: number; left: number; maxWidth: number } | null>(null);
   const [quickPromptOpen, setQuickPromptOpen] = useState(false);
 
@@ -314,6 +324,8 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const isUserEditingRef = useRef(false);
   const editorFocusedRef = useRef(false);
+  const isPointerSelectingRef = useRef(false);
+  const selectionCommitTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
   const documentKeyRef = useRef(documentKey);
   const internalTextRef = useRef(initialText);
   internalTextRef.current = internalText;
@@ -496,10 +508,11 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     const rect = selectionObject.getRangeAt(0).getBoundingClientRect();
     const wrapRect = wrap.getBoundingClientRect();
     const containerRect = container.getBoundingClientRect();
-    const spaceBelow = containerRect.bottom - rect.bottom;
-    const top = spaceBelow >= QUICK_BAR_HEIGHT + 20
-      ? rect.bottom - wrapRect.top + 8
-      : rect.top - wrapRect.top - QUICK_BAR_HEIGHT - 8;
+    // Prefer placing above the selection so the floating bar never covers the following paragraph.
+    const spaceAbove = rect.top - containerRect.top;
+    const top = spaceAbove >= QUICK_BAR_HEIGHT + 16
+      ? rect.top - wrapRect.top - QUICK_BAR_HEIGHT - 10
+      : rect.bottom - wrapRect.top + 8;
     // The bar sizes to its content and wraps inside the text column; in the
     // three-column layout the column can be narrower than the full button
     // row, so never let the bar stick out of the wrap.
@@ -510,6 +523,13 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     );
     setQuickBar({ top: Math.max(top, 8), left, maxWidth: barWidth });
   }, [onQuickOperation, preview, readOnly]);
+
+  const clearPendingSelectionCommit = useCallback(() => {
+    if (selectionCommitTimerRef.current !== null) {
+      globalThis.clearTimeout(selectionCommitTimerRef.current);
+      selectionCommitTimerRef.current = null;
+    }
+  }, []);
 
   const updateSelection = useCallback(() => {
     if (!editor || preview || readOnly) {
@@ -562,6 +582,44 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     setActiveParagraphIndex(rangeIndices ? rangeIndices.startIndex : null);
     updateQuickBar();
   }, [editor, onCursorChange, onSelectionChange, preview, readOnly, updateQuickBar]);
+
+  const scheduleSelectionCommit = useCallback((delayMs: number) => {
+    clearPendingSelectionCommit();
+    selectionCommitTimerRef.current = globalThis.setTimeout(() => {
+      selectionCommitTimerRef.current = null;
+      updateSelection();
+    }, delayMs);
+  }, [clearPendingSelectionCommit, updateSelection]);
+
+  const handlePlateSelectionChange = useCallback(() => {
+    // Wait until pointer release so mouse dragging never triggers mid-drag toolbar flashes or parent re-renders.
+    if (isPointerSelectingRef.current) {
+      return;
+    }
+    const selectionObject = globalThis.window?.getSelection?.();
+    if (!selectionObject || selectionObject.rangeCount === 0 || selectionObject.isCollapsed) {
+      clearPendingSelectionCommit();
+      updateSelection();
+      return;
+    }
+    setQuickBar(null);
+    scheduleSelectionCommit(QUICK_BAR_KEYBOARD_DELAY_MS);
+  }, [clearPendingSelectionCommit, scheduleSelectionCommit, updateSelection]);
+
+  useEffect(() => {
+    const handleWindowMouseUp = () => {
+      if (!isPointerSelectingRef.current) {
+        return;
+      }
+      isPointerSelectingRef.current = false;
+      scheduleSelectionCommit(QUICK_BAR_POINTER_DELAY_MS);
+    };
+    window.addEventListener("mouseup", handleWindowMouseUp);
+    return () => {
+      window.removeEventListener("mouseup", handleWindowMouseUp);
+      clearPendingSelectionCommit();
+    };
+  }, [clearPendingSelectionCommit, scheduleSelectionCommit]);
 
   useEffect(() => {
     if (!quickBar) {
@@ -726,38 +784,61 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     }
     const paragraphNodes = getParagraphElements(surface);
     paragraphNodes.forEach((node) => {
-      node.classList.remove("bg-sky-100/90", "ring-1", "ring-sky-200", "rounded-xl");
+      node.classList.remove("bg-primary/10", "rounded-md");
     });
     registry?.delete("chapter-editor-selection");
-    if (!focusRange) {
+    if (!focusRange || focusRange.to <= focusRange.from) {
       return;
     }
-    if (focusSource === "selection" && focusRequestKey === 0) {
-      if (registry && HighlightCtor) {
-        try {
-          const exactRange = buildDomRangeForAbsoluteOffsets(paragraphNodes, splitDisplayParagraphs(normalizedContent), focusRange.from, focusRange.to);
-          if (exactRange) {
-            registry.set("chapter-editor-selection", new HighlightCtor(exactRange));
-          }
-        } catch {
-          // Best-effort sub-paragraph visual highlight when focus moves to AI controls.
+    const isLiveSelection = focusSource === "selection" && focusRequestKey === 0;
+    const domSelection = globalThis.getSelection?.();
+    const hasLiveNativeSelection = Boolean(
+      isLiveSelection
+      && editorFocused
+      && domSelection
+      && !domSelection.isCollapsed
+      && domSelection.anchorNode
+      && domSelection.focusNode
+      && surface.contains(domSelection.anchorNode)
+      && surface.contains(domSelection.focusNode),
+    );
+
+    let appliedInlineHighlight = hasLiveNativeSelection;
+    if (!hasLiveNativeSelection && registry && HighlightCtor) {
+      try {
+        const exactRange = buildDomRangeForAbsoluteOffsets(
+          paragraphNodes,
+          splitDisplayParagraphs(normalizedContent),
+          focusRange.from,
+          focusRange.to,
+        );
+        if (exactRange) {
+          registry.set("chapter-editor-selection", new HighlightCtor(exactRange));
+          appliedInlineHighlight = true;
         }
+      } catch {
+        // Fallback below when Custom Highlight API cannot resolve the DOM range.
       }
-      return;
     }
+
     const paragraphIndices = getParagraphIndicesForRange(normalizedContent, focusRange);
-    if (!paragraphIndices) {
-      return;
+    if (!appliedInlineHighlight && paragraphIndices) {
+      for (let index = paragraphIndices.startIndex; index <= paragraphIndices.endIndex; index += 1) {
+        paragraphNodes[index]?.classList.add("bg-primary/10", "rounded-md");
+      }
     }
-    for (let index = paragraphIndices.startIndex; index <= paragraphIndices.endIndex; index += 1) {
-      const node = paragraphNodes[index];
-      node?.classList.add("bg-sky-100/90", "ring-1", "ring-sky-200", "rounded-xl");
+
+    if (!isLiveSelection && paragraphIndices) {
+      paragraphNodes[paragraphIndices.startIndex]?.scrollIntoView({
+        block: "center",
+        behavior: focusRequestKey ? "instant" : "smooth",
+      });
     }
-    paragraphNodes[paragraphIndices.startIndex]?.scrollIntoView({
-      block: "center",
-      behavior: focusRequestKey ? "instant" : "smooth",
-    });
-  }, [focusRange, focusRequestKey, focusSource, normalizedContent, preview]);
+
+    return () => {
+      registry?.delete("chapter-editor-selection");
+    };
+  }, [editorFocused, focusRange, focusRequestKey, focusSource, normalizedContent, preview]);
 
   // Focus mode: dim every paragraph except the one holding the caret, and
   // keep the caret paragraph centered while typing (typewriter scrolling).
@@ -784,26 +865,41 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
       return;
     }
 
-    const surfaceRect = surface.getBoundingClientRect();
+    const containerRect = (wrapRef.current ?? surface).getBoundingClientRect();
     const paragraphNodes = getParagraphElements(surface);
+    const fallbackLineHeight = typography.fontSize * typography.lineHeight;
     const nextOffsets = paragraphNodes.map((node, index) => {
       const rect = node.getBoundingClientRect();
+      const computed = globalThis.getComputedStyle?.(node);
+      const paddingTop = computed ? Number.parseFloat(computed.paddingTop) || 0 : 0;
+      const parsedLineHeight = computed ? Number.parseFloat(computed.lineHeight) : Number.NaN;
+      const parsedFontSize = computed ? Number.parseFloat(computed.fontSize) : Number.NaN;
+      const firstLineHeight = Number.isFinite(parsedLineHeight) && parsedLineHeight > 0
+        ? parsedLineHeight
+        : Number.isFinite(parsedFontSize) && parsedFontSize > 0
+          ? parsedFontSize * typography.lineHeight
+          : fallbackLineHeight;
       return {
         index,
-        top: rect.top - surfaceRect.top + rect.height / 2,
+        top: rect.top - containerRect.top + paddingTop,
+        lineHeight: firstLineHeight,
       };
     });
 
     setParagraphMarkerOffsets((current) => {
       if (
         current.length === nextOffsets.length
-        && current.every((item, index) => item.index === nextOffsets[index]?.index && Math.abs(item.top - nextOffsets[index]!.top) < 1)
+        && current.every((item, index) => (
+          item.index === nextOffsets[index]?.index
+          && Math.abs(item.top - nextOffsets[index]!.top) < 1
+          && Math.abs(item.lineHeight - nextOffsets[index]!.lineHeight) < 1
+        ))
       ) {
         return current;
       }
       return nextOffsets;
     });
-  }, []);
+  }, [typography.fontSize, typography.lineHeight]);
 
   useLayoutEffect(() => {
     updateParagraphMarkers();
@@ -825,7 +921,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     return () => {
       resizeObserver.disconnect();
     };
-  }, [internalText, normalizedContent, preview, readOnly, updateParagraphMarkers]);
+  }, [internalText, normalizedContent, preview, readOnly, sharedFontFamily, typography.fontSize, typography.lineHeight, updateParagraphMarkers]);
 
   const paragraphMarkers = paragraphMarkerOffsets.length > 0 ? (
     <div className="pointer-events-none absolute inset-y-0 left-0 top-0 z-10 w-12">
@@ -837,10 +933,14 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
         return (
           <div
             key={`marker:${marker.index}`}
-            className={`absolute left-0 flex w-12 items-center justify-end pr-3 text-[11px] font-semibold ${
-              isHighlighted ? "text-sky-700" : hasDiagnostic ? "text-amber-600" : "text-muted-foreground"
+            className={`absolute left-0 flex w-11 items-center justify-end pr-2.5 text-[11px] leading-none tabular-nums transition-colors ${
+              isHighlighted
+                ? "font-medium text-primary"
+                : hasDiagnostic
+                  ? "font-medium text-amber-600"
+                  : "font-normal text-muted-foreground/40"
             }`}
-            style={{ top: `${marker.top}px`, transform: "translateY(-50%)" }}
+            style={{ top: `${marker.top}px`, height: `${marker.lineHeight}px` }}
             title={hasDiagnostic ? uiI18n.t("thisPassageHasAnIssueToReviewSeeThe", {ns: "chapterEditor"}) : undefined}
           >
             {hasDiagnostic ? <span className="mr-1 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" /> : null}
@@ -857,6 +957,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
       style={{
         "--cte-font-size": `${typography.fontSize}px`,
         "--cte-line-height": String(typography.lineHeight),
+        "--cte-font-family": sharedFontFamily,
       } as React.CSSProperties}
       onKeyDown={(event) => {
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && !readOnly && !preview) {
@@ -865,33 +966,34 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
         }
       }}
     >
-      <div className="shrink-0 flex items-center justify-between gap-3 border-b border-border/70 px-4 py-3">
+      <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/50 px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="text-sm font-medium text-foreground">{uiI18n.t("manuscript", {ns: "chapterEditor"})}</div>
+          <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("manuscript", {ns: "chapterEditor"})}</div>
           {headerExtra}
         </div>
-        <div className="hidden min-w-0 flex-1 truncate text-right text-xs text-muted-foreground min-[1750px]:block">{helperText}</div>
+        <div className="hidden min-w-0 flex-1 truncate text-right text-xs text-muted-foreground/80 min-[1750px]:block">{helperText}</div>
         <div className="flex shrink-0 items-center gap-1">
           <Button
             size="sm"
-            variant={findOpen ? "default" : "ghost"}
+            variant={findOpen ? "secondary" : "ghost"}
+            className="h-7 px-2.5 text-xs"
             title={uiI18n.t("findAndReplaceInThisChapterCtrlF", {ns: "chapterEditor"})}
             disabled={readOnly || Boolean(preview)}
             onClick={() => setFindOpen((current) => !current)}
           >{uiI18n.t("find", {ns: "chapterEditor"})}</Button>
-          <Button size="sm" variant="ghost" title={uiI18n.t("editorSettings", {ns: "chapterEditor"})} onClick={() => setSettingsOpen(true)}>{uiI18n.t("settings", {ns: "chapterEditor"})}</Button>
+          <Button size="sm" variant="ghost" className="h-7 px-2.5 text-xs" title={uiI18n.t("editorSettings", {ns: "chapterEditor"})} onClick={() => setSettingsOpen(true)}>{uiI18n.t("settings", {ns: "chapterEditor"})}</Button>
         </div>
       </div>
 
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{uiI18n.t("editorSettings", {ns: "chapterEditor"})}</DialogTitle>
           </DialogHeader>
           <div className="space-y-5 py-2">
             {layoutMode && onLayoutModeChange ? (
-              <div className="flex items-center justify-between gap-3">
-                <div>
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
                   <div className="text-sm font-medium">{uiI18n.t("layout", {ns: "chapterEditor"})}</div>
                   <div className="text-xs text-muted-foreground">{uiI18n.t("wideManuscriptHidesTheLeftSidebarImmersiveModeShows", {ns: "chapterEditor"})}</div>
                 </div>
@@ -904,6 +1006,29 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                 </div>
               </div>
             ) : null}
+            <div className="space-y-2.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <div className="text-sm font-medium">{uiI18n.t("fontFamily", { ns: "directorNext" })}</div>
+                <div className="text-xs text-muted-foreground">
+                  {uiI18n.t(READING_FONT_OPTIONS.find((item) => item.value === readingDisplay.font)?.labelKey ?? "fontOptionDefault", { ns: "directorNext" })}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                {READING_FONT_OPTIONS.map((option) => (
+                  <Button
+                    key={option.value}
+                    size="sm"
+                    variant={readingDisplay.font === option.value ? "default" : "outline"}
+                    className="w-full justify-center px-2 text-xs"
+                    onClick={() => setReadingDisplay({ ...readingDisplay, font: option.value })}
+                  >
+                    <span className="truncate" style={{ fontFamily: option.family }}>
+                      {uiI18n.t(option.labelKey, { ns: "directorNext" })}
+                    </span>
+                  </Button>
+                ))}
+              </div>
+            </div>
             <div className="flex items-center justify-between gap-3">
               <div>
                 <div className="text-sm font-medium">{uiI18n.t("fontSize", {ns: "chapterEditor"})}</div>
@@ -993,14 +1118,14 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
 
       <div
         ref={scrollContainerRef}
-        className="min-h-0 flex-1 overflow-y-auto p-4"
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8"
         onScroll={() => setQuickBar(null)}
       >
-        <div ref={wrapRef} className="relative min-h-full">
+        <div ref={wrapRef} className="relative mx-auto min-h-full w-full max-w-[50rem]">
           {preview?.mode === "inline" && previewContent ? (
             <div
               ref={surfaceRef}
-              className={`${INLINE_PREVIEW_BODY_CLASS_NAME} ${SURFACE_INNER_PADDING_CLASS_NAME} min-h-full rounded-2xl bg-muted/15 p-4 text-foreground`}
+              className={`${INLINE_PREVIEW_BODY_CLASS_NAME} ${SURFACE_INNER_PADDING_CLASS_NAME} min-h-full rounded-xl bg-muted/15 px-4 py-3 text-foreground`}
             >
               {previewContent.before}
               {preview.diffChunks.map((chunk) => renderDiffChunk(chunk, previewChangeByChunkId.get(chunk.id), preview.selectedChangeIds.has(previewChangeByChunkId.get(chunk.id)?.id ?? "")))}
@@ -1013,31 +1138,35 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
           ) : readOnly ? (
             <div
               ref={surfaceRef}
-              className={`min-h-full rounded-2xl bg-muted/10 p-4 text-foreground ${SURFACE_INNER_PADDING_CLASS_NAME}`}
+              className={`min-h-full py-2 pr-4 text-foreground/90 ${SURFACE_INNER_PADDING_CLASS_NAME}`}
             >
               <TextBlock text={normalizedContent} />
             </div>
           ) : editor ? (
-            <Plate editor={editor} onSelectionChange={updateSelection} onValueChange={handleValueChange}>
+            <Plate editor={editor} onSelectionChange={handlePlateSelectionChange} onValueChange={handleValueChange}>
               <div ref={surfaceRef} className="min-h-full">
                 <PlateContent
                   aria-label={uiI18n.t("manuscript", { ns: "chapterEditor" })}
-                  className={`${EDITOR_BODY_CLASS_NAME} ${SURFACE_INNER_PADDING_CLASS_NAME} min-h-full rounded-2xl bg-muted/10 p-4 outline-none [&_p]:text-foreground`}
+                  className={`${EDITOR_BODY_CLASS_NAME} ${SURFACE_INNER_PADDING_CLASS_NAME} min-h-full bg-transparent py-2 pr-4 outline-none [&_p]:text-foreground/90`}
                   onFocus={() => {
                     isUserEditingRef.current = true;
                     editorFocusedRef.current = true;
+                    setEditorFocused(true);
                   }}
                   onBlur={() => {
                     isUserEditingRef.current = false;
                     editorFocusedRef.current = false;
+                    setEditorFocused(false);
                   }}
-                  onMouseUp={() => {
+                  onMouseDown={() => {
+                    isPointerSelectingRef.current = true;
                     keyboardNavRef.current = false;
-                    updateSelection();
+                    clearPendingSelectionCommit();
+                    setQuickBar(null);
                   }}
                   onKeyUp={() => {
                     keyboardNavRef.current = true;
-                    updateSelection();
+                    handlePlateSelectionChange();
                   }}
                   onKeyDown={(event) => {
                     if (!ghost) {
@@ -1082,7 +1211,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
             <div
               role="toolbar"
               aria-label={uiI18n.t("quickAiActionsForSelection", {ns: "chapterEditor"})}
-              className="absolute z-20 rounded-2xl border border-border bg-background/95 p-1 shadow-md backdrop-blur"
+              className="absolute z-20 rounded-xl border border-border/80 bg-background/95 p-1 shadow-lg backdrop-blur-sm"
               style={{ top: quickBar.top, left: quickBar.left, maxWidth: quickBar.maxWidth }}
               onMouseDown={(event) => {
                 if ((event.target as HTMLElement).closest("button")) {
@@ -1090,13 +1219,17 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                 }
               }}
             >
-              <div className="flex flex-wrap items-center gap-1">
+              <div className="flex flex-wrap items-center gap-0.5">
                 {QUICK_OPERATIONS.map((operation) => (
                   <Button
                     key={operation}
                     size="sm"
-                    variant={operation === "polish" ? "default" : "ghost"}
-                    className="rounded-full"
+                    variant="ghost"
+                    className={`h-7 rounded-lg px-2.5 text-xs ${
+                      operation === "polish"
+                        ? "bg-primary/10 font-medium text-primary hover:bg-primary/15 hover:text-primary"
+                        : "text-foreground/85 hover:bg-muted"
+                    }`}
                     onClick={() => {
                       setQuickBar(null);
                       setQuickPromptOpen(false);
@@ -1109,8 +1242,8 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                 {(onQuickInstruction || onQuickHumanFeedback) ? (
                   <Button
                     size="sm"
-                    variant={quickPromptOpen ? "default" : "ghost"}
-                    className="rounded-full"
+                    variant={quickPromptOpen ? "secondary" : "ghost"}
+                    className="h-7 rounded-lg px-2.5 text-xs text-muted-foreground hover:text-foreground"
                     disabled={recordingHumanFeedback}
                     aria-expanded={quickPromptOpen}
                     onClick={() => setQuickPromptOpen((current) => !current)}

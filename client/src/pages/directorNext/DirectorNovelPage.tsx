@@ -1,6 +1,6 @@
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import type { ApiResponse } from "@ai-novel/shared/types/api";
@@ -20,11 +20,21 @@ import { previewStates, previewTimeline, previewView } from "./preview";
 import { NovelWorkspace, previewBook, resolveSavedReview } from "./workspace";
 import { useGenerationFollow, useWorkspaceActivity } from "./generation";
 import DirectorVersionControl from "@/components/directorVersion/DirectorVersionControl";
-import { ClipboardCheck, History, Sparkles } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import { ActionTooltip } from "./components/ActionTooltip";
+import { DirectorHeaderTools } from "./components/DirectorHeaderTools";
 import { DirectorProseReview, DirectorChapterEditor, DirectorChapterPlanEditor, DirectorReviewAssetEditor } from "./workspace/editing";
 import { BookEditAgentDrawer } from "./workspace/bookEditAgent";
 import { BookHistoryDialog } from "./workspace/history/BookHistoryDialog";
-import { BatchStageSummaryDialog } from "./workspace/batchSummary";
+import {
+  BatchStageSummaryDialog,
+  applySideBySideDrawerElementStyles,
+  computeSideBySideDrawerGeometry,
+  readSavedBookEditDrawerWidth,
+  readSavedStageSummaryDrawerWidth,
+  setDrawerElementsResizing,
+} from "./workspace/batchSummary";
+import type { DirectorEditorRevisionFocus } from "./workspace/editing/directorChapterAdapter";
 import {FinalReviewDialog} from "./workspace/finalReview/FinalReviewDialog";
 import NovelBookDeliveryActions from "@/pages/novels/components/NovelBookDeliveryActions";
 import type { CharacterProfileImpactSuggestion } from "@ai-novel/shared/types/director/characterProfileImpact";
@@ -56,13 +66,14 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const preview = novelId === "preview";
   const queryClient = useQueryClient();
   const [editingChapterId, setEditingChapterId] = useState<string|null>(null);
+  const [editorRevisionFocus, setEditorRevisionFocus] = useState<DirectorEditorRevisionFocus | null>(null);
   const [inlineEditingChapter, setInlineEditingChapter] = useState(false);
   const [proseImpactQueue, setProseImpactQueue] = useState<ProseImpactReview[]>([]);
   const [adjustingCharacter, setAdjustingCharacter] = useState(false);
   const [editedChapter, setEditedChapter] = useState<{id:string;revision:number}|null>(null);
   const [openCharacterRequest, setOpenCharacterRequest] = useState<{characterId:string;nonce:number}|null>(null);
   const llm = useLLMStore();
-  useEffect(()=>{setEditingChapterId(null);setInlineEditingChapter(false);setProseImpactQueue([]);setEditedChapter(null);setAdjustingCharacter(false);setOpenCharacterRequest(null);},[novelId]);
+  useEffect(()=>{setEditingChapterId(null);setEditorRevisionFocus(null);setInlineEditingChapter(false);setProseImpactQueue([]);setEditedChapter(null);setAdjustingCharacter(false);setOpenCharacterRequest(null);},[novelId]);
   const follow = useGenerationFollow(novelId, preview);
   useEffect(()=>{
     const type=params.get("review");
@@ -73,6 +84,70 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const [bookEditPrefill, setBookEditPrefill] = useState<{ text: string; nonce: number } | null>(null);
   const [bookHistoryOpen, setBookHistoryOpen] = useState(false);
   const [stageSummaryOpen, setStageSummaryOpen] = useState(false);
+  const drawerWidthsRef = useRef({
+    bookEdit: readSavedBookEditDrawerWidth(),
+    stageSummary: readSavedStageSummaryDrawerWidth(),
+  });
+  const drawerElementsRef = useRef<{
+    bookEditEl: HTMLElement | null;
+    stageSummaryEl: HTMLElement | null;
+  }>({ bookEditEl: null, stageSummaryEl: null });
+  const syncDrawerElementStyles = useCallback(
+    (nextBookEditOpen: boolean, nextStageSummaryOpen: boolean) => {
+      const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1440;
+      const geometry = computeSideBySideDrawerGeometry({
+        viewportWidth,
+        bookEditOpen: nextBookEditOpen,
+        bookEditWidth: drawerWidthsRef.current.bookEdit,
+        stageSummaryOpen: nextStageSummaryOpen,
+        stageSummaryWidth: drawerWidthsRef.current.stageSummary,
+      });
+      applySideBySideDrawerElementStyles(geometry, drawerElementsRef.current);
+      return geometry;
+    },
+    [],
+  );
+  useEffect(() => {
+    syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
+    const onResize = () => syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [bookEditOpen, stageSummaryOpen, syncDrawerElementStyles]);
+  const handleBookEditElementChange = useCallback(
+    (element: HTMLElement | null) => {
+      drawerElementsRef.current.bookEditEl = element;
+      syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
+    },
+    [bookEditOpen, stageSummaryOpen, syncDrawerElementStyles],
+  );
+  const handleStageSummaryElementChange = useCallback(
+    (element: HTMLElement | null) => {
+      drawerElementsRef.current.stageSummaryEl = element;
+      syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
+    },
+    [bookEditOpen, stageSummaryOpen, syncDrawerElementStyles],
+  );
+  const handleBookEditLiveWidth = useCallback(
+    (nextWidth: number) => {
+      drawerWidthsRef.current.bookEdit = nextWidth;
+      const geometry = syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
+      drawerWidthsRef.current.bookEdit = geometry.bookEditWidth;
+      return geometry.bookEditWidth;
+    },
+    [bookEditOpen, stageSummaryOpen, syncDrawerElementStyles],
+  );
+  const handleStageSummaryLiveWidth = useCallback(
+    (nextWidth: number) => {
+      drawerWidthsRef.current.stageSummary = nextWidth;
+      const geometry = syncDrawerElementStyles(bookEditOpen, stageSummaryOpen);
+      drawerWidthsRef.current.stageSummary = geometry.stageSummaryWidth;
+      return geometry.stageSummaryWidth;
+    },
+    [bookEditOpen, stageSummaryOpen, syncDrawerElementStyles],
+  );
+  const handleDrawerResizingChange = useCallback((resizing: boolean) => {
+    setDrawerElementsResizing(resizing, drawerElementsRef.current);
+  }, []);
   const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocusContext | null>(null);
   const activeChapterIdRef = useRef<string | null>(
     params.get("chapterId") ?? (preview || !novelId ? null : loadBookSessionFromStorage(novelId)?.chapterId ?? null),
@@ -263,8 +338,9 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       });
     }
   };
-  const openChapterEditor = (chapterId: string) => {
+  const openChapterEditor = (chapterId: string, revisionFocus: DirectorEditorRevisionFocus | null = null) => {
     setProseImpactQueue([]);
+    setEditorRevisionFocus(revisionFocus);
     setEditingChapterId(chapterId);
   };
   const advanceProseImpactReview = async () => {
@@ -294,34 +370,48 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col gap-3">
       <header className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border/60 pb-2">
-        <div className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-x-4 gap-y-2 lg:basis-auto">
+        <div className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-x-3 gap-y-2 lg:basis-auto">
+          {!previewOnly ? (
+            <ActionTooltip description={uiI18n.t("headerGuide.backToBookshelfDesc", { ns: "directorNext" })}>
+              <Button
+                asChild
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+              >
+                <Link to="/novels" aria-label={uiI18n.t("backToBookshelf", { ns: "directorNext" })}>
+                  <ArrowLeft className="size-4" aria-hidden="true" />
+                </Link>
+              </Button>
+            </ActionTooltip>
+          ) : null}
           <h1 title={book?.novel.title} className="min-w-0 truncate text-lg font-semibold">{book?.novel.title ?? uiI18n.t("novelCreation", {ns: "directorNext"})}</h1>
           {!preview ? <DirectorVersionControl novelId={novelId} version="v2"/> : <span className="text-sm">{uiI18n.t("directorV2", {ns: "directorNext"})}</span>}
           {!error && view ? <DirectorBadge view={view} novelId={novelId} modeOnly/> : null}
-          <label className="flex shrink-0 cursor-pointer items-center gap-2 rounded-md bg-muted/40 px-3 py-2 text-sm" title={uiI18n.t("autoOpenGeneratingContent", {ns: "directorNext"})}>
-            <input type="checkbox" checked={follow.enabled} disabled={preview || !!editingChapterId || inlineEditingChapter || adjustingCharacter} onChange={event => follow.setEnabled(event.target.checked)} className="h-4 w-4 accent-primary"/>
-            {uiI18n.t("followGeneration", {ns: "directorNext"})}</label>
+          <ActionTooltip
+            title={uiI18n.t("followGeneration", { ns: "directorNext" })}
+            description={uiI18n.t("autoOpenGeneratingContent", { ns: "directorNext" })}
+          >
+            <label className="flex shrink-0 cursor-pointer items-center gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-sm">
+              <input type="checkbox" checked={follow.enabled} disabled={preview || !!editingChapterId || inlineEditingChapter || adjustingCharacter} onChange={event => follow.setEnabled(event.target.checked)} className="h-4 w-4 accent-primary"/>
+              {uiI18n.t("followGeneration", {ns: "directorNext"})}
+            </label>
+          </ActionTooltip>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-1 [&_button]:h-8 [&_a]:h-8">
-          {!previewOnly && returnOrigin && returnOrigin.path !== "/novels" ? (
-            <Button asChild variant="ghost">
-              <Link to={returnOrigin.path}>
-                {uiI18n.t("editorSession.returnToOrigin", {
-                  ns: "directorNext",
-                  label: returnOrigin.label || uiI18n.t("editorSession.originHome", { ns: "directorNext" }),
-                })}
-              </Link>
-            </Button>
-          ) : null}
-          {!previewOnly ? <Button asChild variant="ghost"><Link to="/novels">{uiI18n.t("backToBookshelf", {ns: "directorNext"})}</Link></Button> : null}
-          {!preview ? <Button variant="ghost" onClick={() => setBookEditOpen(true)}><Sparkles className="mr-1.5 size-3.5 text-primary" aria-hidden="true"/>{uiI18n.t("bookEditAgentButton", {ns: "directorNext"})}</Button> : null}
-          {!preview ? <Button variant="ghost" onClick={() => setStageSummaryOpen(true)}><ClipboardCheck className="mr-1.5 size-3.5" aria-hidden="true"/>{uiI18n.t("batchStageSummary.headerButton", {ns: "directorNext"})}</Button> : null}
-          {!preview ? <Button variant="ghost" onClick={() => setBookHistoryOpen(true)}><History className="mr-1.5 size-3.5" aria-hidden="true"/>{uiI18n.t("historyAndCurve.bookHistoryButton", {ns: "directorNext"})}</Button> : null}
-          <Button variant="ghost" aria-expanded={directorOpen} onClick={() => setDirectorOpen(open => !open)}>{directorOpen ? uiI18n.t("collapseDirectorWorkspace", {ns: "directorNext"}) : uiI18n.t("showDirectorWorkspace", {ns: "directorNext"})}</Button>
-          {params.has("review") ? <Button asChild variant="ghost"><Link to={`/lab/director/${encodeURIComponent(novelId)}`}>{uiI18n.t("backToThisBook", {ns: "directorNext"})}</Link></Button> : null}
-          {!previewOnly ? <Button asChild variant="ghost"><Link to="/lab/director">{uiI18n.t("runHistory", {ns: "directorNext"})}</Link></Button> : null}
-          {!preview ? <Button asChild variant="ghost"><Link to={`/novels/${encodeURIComponent(novelId)}/ai-usage`}>{uiI18n.t("aiUsage", {ns: "directorNext"})}</Link></Button> : null}
-        </div>
+        <DirectorHeaderTools
+          novelId={novelId}
+          preview={preview}
+          previewOnly={previewOnly}
+          returnOrigin={returnOrigin}
+          hasReviewParam={params.has("review")}
+          bookEditOpen={bookEditOpen}
+          stageSummaryOpen={stageSummaryOpen}
+          directorOpen={directorOpen}
+          onToggleBookEdit={() => setBookEditOpen((open) => !open)}
+          onToggleStageSummary={() => setStageSummaryOpen((open) => !open)}
+          onOpenBookHistory={() => setBookHistoryOpen(true)}
+          onToggleDirector={() => setDirectorOpen((open) => !open)}
+        />
       </header>
       {replanTarget && book && <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted/40 px-4 py-2 text-sm">
         <p>{uiI18n.t(replanTarget.routeSaved ? "recovery.reviewSavedRoute" : "recovery.editAffectedRoute", {ns: "directorNext", order: replanTarget.chapterOrder})}</p>
@@ -374,8 +464,9 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             ? `请核对改书设定调整对本段正文的影响。${proseImpactQueue[0].reason}。只处理第 ${proseImpactQueue[0].paragraph} 段，保留未涉及事实、叙事顺序和其他段落。`
             : `请核对角色资料变化对本段正文的影响。${proseImpactQueue[0].reason}。只处理第 ${proseImpactQueue[0].paragraph} 段，保留未涉及事实、叙事顺序和其他段落。`,
         } : null}
+        initialRevisionFocus={proseImpactQueue[0] ? null : editorRevisionFocus}
         onImpactApplied={advanceProseImpactReview}
-        onClose={()=>setEditingChapterId(null)} onSaved={async()=>{
+        onClose={() => { setEditingChapterId(null); setEditorRevisionFocus(null); }} onSaved={async()=>{
           if (editingChapterId) {
             await refreshSavedChapter(editingChapterId);
             setEditedChapter(previous=>({id:editingChapterId,revision:(previous?.revision ?? 0)+1}));
@@ -397,6 +488,9 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           onStartProseReview={openBookEditProseReview}
           onRunSuggestedAction={handleBookEditSuggestedAction}
           canUseSuggestedAction={canUseBookEditAction}
+          onDrawerElementChange={handleBookEditElementChange}
+          onLiveWidthChange={handleBookEditLiveWidth}
+          onLiveResizingChange={handleDrawerResizingChange}
         />
       ) : null}
       {!preview && bookHistoryOpen && book ? (
@@ -419,12 +513,33 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             .map((chapter) => ({ id: chapter.id, order: chapter.order, title: chapter.title }))}
           open={stageSummaryOpen}
           onClose={() => setStageSummaryOpen(false)}
+          suppressEscapeClose={bookEditOpen}
+          onDrawerElementChange={handleStageSummaryElementChange}
+          onLiveWidthChange={handleStageSummaryLiveWidth}
+          onLiveResizingChange={handleDrawerResizingChange}
           onSelectChapterId={(chapterId) => {
-            setStageSummaryOpen(false);
             openChapterEditor(chapterId);
           }}
+          onLocateQuoteInChapter={(chapterId, request) => {
+            openChapterEditor(chapterId, {
+              key: `quote:${chapterId}:${Date.now()}`,
+              title: uiI18n.t("batchStageSummary.evidenceQuotesLabel", { ns: "directorNext" }),
+              detail: request.quote,
+              instruction: "",
+              quote: request.quote,
+            });
+          }}
+          onQuickLocalRewriteInChapter={(chapterId, request) => {
+            openChapterEditor(chapterId, {
+              key: `rewrite:${chapterId}:${Date.now()}`,
+              title: request.title,
+              detail: request.detail,
+              instruction: request.instruction,
+              quote: request.quote,
+            });
+          }}
           onHandoffToBookEdit={(prompt) => {
-            setStageSummaryOpen(false);
+            // Keep stage recap open and shift it left while AI Book Edit slides out on the right.
             setBookEditPrefill({ text: prompt, nonce: Date.now() });
             setBookEditOpen(true);
           }}

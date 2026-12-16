@@ -128,7 +128,7 @@ export function InlineChapterBodyEditor({
           }}
           placeholder={uiI18n.t("proseWriteOrEditThisChapterHere", {ns: "directorNext"})}
           style={readingStyle}
-          className="min-h-[420px] w-full resize-y rounded-md border border-border/60 bg-background/60 px-4 py-3 leading-[2.15] tracking-wide text-foreground/95 focus:border-primary/70 focus:outline-none"
+          className="min-h-[420px] w-full resize-y rounded-md border border-border/60 bg-background/60 px-4 py-3 antialiased tracking-[0.01em] text-foreground/90 focus:border-primary/70 focus:outline-none"
         />
         <p className="text-xs text-muted-foreground">{uiI18n.t("prosePressCtrlSCmdSOnMacTo", {ns: "directorNext"})}</p>
       </div>

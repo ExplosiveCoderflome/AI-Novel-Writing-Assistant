@@ -20,19 +20,21 @@ function DiagnosticRow({ card, props }: { card: ChapterEditorDiagnosticCard; pro
   useUiTranslation("chapterEditor");
   const selected = card.id === props.selectedId;
   return (
-    <div className={`space-y-3 rounded-xl px-3 py-3 ${selected ? "bg-primary/5 ring-1 ring-primary/20" : "bg-muted/20"}`}>
+    <div className={`space-y-2.5 rounded-lg px-3 py-2.5 transition-colors ${selected ? "bg-primary/8 ring-1 ring-primary/25" : "bg-background/70 hover:bg-background"}`}>
       <div>
-        <div className="text-sm font-medium">{card.title}</div>
-        <div className="mt-1 text-xs text-muted-foreground">{card.paragraphLabel || uiI18n.t("wholeChapter", {ns: "chapterEditor"})}</div>
+        <div className="text-xs font-medium text-foreground">{card.title}</div>
+        <div className="mt-0.5 text-[11px] text-muted-foreground">{card.paragraphLabel || uiI18n.t("wholeChapter", {ns: "chapterEditor"})}</div>
       </div>
-      <p className={`text-sm leading-6 text-muted-foreground ${selected ? "" : "line-clamp-2"}`}>{card.problemSummary}</p>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" disabled={props.disabled} onClick={() => props.onFocus(card)}>
+      <p className={`text-xs leading-5 text-muted-foreground ${selected ? "" : "line-clamp-2"}`}>{card.problemSummary}</p>
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={props.disabled} onClick={() => props.onFocus(card)}>
           {selected ? uiI18n.t("clearLocation", {ns: "chapterEditor"}) : uiI18n.t("locateInManuscript", {ns: "chapterEditor"})}
         </Button>
-        <Button size="sm" disabled={props.disabled} onClick={() => props.onRun(card)}>{uiI18n.t("addressWithAi", {ns: "chapterEditor"})}</Button>
+        <Button size="sm" variant="outline" className="h-7 border-primary/35 bg-primary/5 px-2.5 text-xs text-primary hover:bg-primary/10" disabled={props.disabled} onClick={() => props.onRun(card)}>
+          {uiI18n.t("addressWithAi", {ns: "chapterEditor"})}
+        </Button>
         {card.sourceIssueId ? (
-          <Button size="sm" variant="ghost" disabled={props.disabled || props.isDirty || props.isResolving} onClick={() => props.onResolve(card)}>
+          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-muted-foreground" disabled={props.disabled || props.isDirty || props.isResolving} onClick={() => props.onResolve(card)}>
             {props.isResolving ? uiI18n.t("confirming", {ns: "chapterEditor"}) : props.isDirty ? uiI18n.t("saveBeforeMarkingAsAddressed", {ns: "chapterEditor"}) : uiI18n.t("markIssueAsAddressed", {ns: "chapterEditor"})}
           </Button>
         ) : null}
