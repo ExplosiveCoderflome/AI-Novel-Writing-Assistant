@@ -347,8 +347,13 @@ function buildSyncSteps(input: {
     }
   }
 
+  const succeededCurrentTimeline = input.timelineCheckpoints.find(
+    (cp) => cp.contentHash === input.timelineContentHash && cp.status === "succeeded",
+  );
   const currentTimeline = input.timelineCheckpoints.filter((cp) => cp.contentHash === input.timelineContentHash);
-  const manualTimeline = currentTimeline.find((cp) => cp.syncMode === TIMELINE_MANUAL_SYNC_MODE) ?? currentTimeline[0];
+  const manualTimeline = succeededCurrentTimeline
+    ?? currentTimeline.find((cp) => cp.syncMode === TIMELINE_MANUAL_SYNC_MODE)
+    ?? currentTimeline[0];
   let timelineStep: ChapterChangeSyncStep;
   if (manualTimeline) {
     const timelineUpdatedAt = manualTimeline.updatedAt ? manualTimeline.updatedAt.toISOString() : null;
@@ -561,15 +566,17 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     syncStatusMessage = "正文已保存，等待同步章节变化记录。";
   }
 
-  const staleEvidence =
+  const artifactEvidenceInvalidated =
     hasPendingRestoreFollowUp
     || artifactStep.status === "failed"
     || artifactStep.status === "syncing"
-    || artifactStep.status === "stale"
     || hasRunningCurrent
     || hasFailedCurrent
     || manualEditedAfterSync
     || hasStaleVersionMismatch;
+  const staleEvidence =
+    artifactEvidenceInvalidated
+    || artifactStep.status === "stale";
   const staleRecap =
     staleEvidence
     || (!hasSucceededCurrent && artifactCheckpoints.length > 0);
@@ -609,11 +616,16 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     // Always verify every quote individually against the current chapter prose so fabricated or
     // partially mismatched quotes are never surfaced as applied evidence.
     const chapterQuotes = filterQuotesPresentInProse(rawChapterQuotes, input.chapter.content, 3);
-    const evidenceQuotes = staleEvidence ? [] : chapterQuotes;
+    const verifiedForExactCurrentProse = Boolean(
+      chapterResolution?.contentHash
+      && chapterResolution.contentHash === contentHash
+      && !artifactEvidenceInvalidated,
+    );
+    const evidenceQuotes = (staleEvidence && !verifiedForExactCurrentProse) ? [] : chapterQuotes;
     const appliedInThisChapter = chapterResolution
       ? (chapterResolution.status === "applied" && !resolutionHashMismatch && evidenceQuotes.length > 0)
       : (!hasPerChapterResolutions && item.status === "applied" && item.resolvedChapterId === input.chapter.id && evidenceQuotes.length > 0);
-    const unappliedReason = !appliedInThisChapter && !staleEvidence
+    const unappliedReason = !appliedInThisChapter && (!staleEvidence || verifiedForExactCurrentProse)
       ? (chapterResolution
         ? (chapterResolution.status === "defer" && !resolutionHashMismatch ? (chapterResolution.unappliedReason ?? null) : null)
         : (!hasPerChapterResolutions
@@ -987,7 +999,7 @@ async function findNextActiveChapter(
       where: { novelId, order: { gt: cursorOrder } },
       orderBy: { order: "asc" },
       take: pageSize,
-      select: { id: true, order: true, title: true, content: true, taskSheet: true, updatedAt: true },
+      select: { id: true, order: true },
     });
     if (candidates.length === 0) {
       return null;
@@ -1011,7 +1023,10 @@ async function findNextActiveChapter(
     }
     const nextActive = candidates.find((item) => activeIds.has(item.id));
     if (nextActive) {
-      return nextActive;
+      return prisma.chapter.findUnique({
+        where: { id: nextActive.id },
+        select: { id: true, order: true, title: true, content: true, taskSheet: true, updatedAt: true },
+      });
     }
     if (candidates.length < pageSize) {
       return null;
