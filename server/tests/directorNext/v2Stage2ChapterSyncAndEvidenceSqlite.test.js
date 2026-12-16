@@ -417,3 +417,170 @@ test("PR #431 P1: retrying a single failed post-restore step preserves other unr
   const voiceStepAfterAll = secondRetry.report.syncSteps.find((s) => s.key === "voice_reverification");
   assert.equal(voiceStepAfterAll.status, "complete");
 });
+
+test("PR #431 audit P1-1: explicit timeline_sync retry skips already completed auto/pipeline timeline without marking it stale", async () => {
+  const { novel, chapters } = await seedBookWithVolumes("pr431-audit-timeline-complete");
+  const ch = chapters[0];
+  const timelineHash = buildTimelineSyncContentHash(ch.content);
+
+  await prisma.chapterArtifactSyncCheckpoint.create({
+    data: {
+      novelId: novel.id,
+      chapterId: ch.id,
+      contentHash: timelineHash,
+      artifactType: TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+      syncMode: "auto",
+      status: "succeeded",
+      sourceType: "pipeline",
+    },
+  });
+
+  const beforeJobs = await prisma.novelSideEffectJob.count({
+    where: { novelId: novel.id, jobType: "chapter.timelineFinalization" },
+  });
+
+  const result = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["timeline_sync"] });
+  assert.equal(result.steps.length, 1);
+  assert.equal(result.steps[0].key, "timeline_sync");
+  assert.equal(result.steps[0].outcome, "skipped");
+
+  const checkpointsAfter = await prisma.chapterArtifactSyncCheckpoint.findMany({
+    where: { novelId: novel.id, chapterId: ch.id, artifactType: TIMELINE_FINALIZATION_ARTIFACT_TYPE },
+  });
+  assert.equal(checkpointsAfter.length, 1);
+  assert.equal(checkpointsAfter[0].status, "succeeded");
+
+  const afterJobs = await prisma.novelSideEffectJob.count({
+    where: { novelId: novel.id, jobType: "chapter.timelineFinalization" },
+  });
+  assert.equal(afterJobs, beforeJobs, "Completed timeline must not enqueue a redundant background job");
+});
+
+test("PR #431 audit P1-2: next-chapter basis skips archived Chapter 2 and resolves active Chapter 3", async () => {
+  const { novel, chapters } = await seedBookWithVolumes("pr431-audit-archived-next");
+  const [ch1, ch2, ch3] = chapters;
+
+  await prisma.chapter.update({
+    where: { id: ch2.id },
+    data: {
+      title: "第二章（已归档旧稿）",
+      taskSheet: "旧第二章任务，绝不能出现在第 1 章的下一章依据里",
+      content: "旧第二章正文",
+    },
+  });
+  await prisma.chapter.update({
+    where: { id: ch3.id },
+    data: {
+      title: "第三章（现行下一章）",
+      taskSheet: "林渊顺着铜钥匙线索潜入钟楼地下室",
+      content: "第三章正式正文",
+      updatedAt: new Date("2026-12-16T05:00:00.000Z"),
+    },
+  });
+
+  const project = await prisma.manuscriptProject.create({
+    data: {
+      novel: { connect: { id: novel.id } },
+    },
+  });
+  await prisma.manuscriptUnit.createMany({
+    data: [
+      { projectId: project.id, chapterId: ch1.id, displayOrder: 1, originalTitle: ch1.title, status: "active" },
+      { projectId: project.id, chapterId: ch2.id, displayOrder: 2, originalTitle: "第二章（已归档旧稿）", status: "archived" },
+      { projectId: project.id, chapterId: ch3.id, displayOrder: 3, originalTitle: "第三章（现行下一章）", status: "active" },
+    ],
+  });
+
+  await recordChapterContextDeliveryReceipt({
+    novelId: novel.id,
+    chapterId: ch3.id,
+    promptId: "novel.chapter.writer",
+    promptVersion: "v2",
+    stage: "draft",
+    selectedBlocks: [{ id: "book_contract", group: "book_contract", content: "书级合约" }],
+    droppedBlockIds: [],
+    summarizedBlockIds: [],
+  });
+
+  const report = await readChapterChangeReport(novel.id, ch1.id);
+  assert.ok(report.nextChapterBasis);
+  assert.equal(report.nextChapterBasis.targetChapterOrder, 3);
+  assert.equal(report.nextChapterBasis.targetChapterId, ch3.id);
+  assert.equal(report.nextChapterBasis.targetChapterTitle, "第三章（现行下一章）");
+  assert.equal(report.nextChapterBasis.actualDelivery.recorded, true);
+  assert.equal(report.nextChapterBasis.actualDelivery.includedMaterials.length, 1);
+  assert.equal(
+    report.nextChapterBasis.predictedItems.some((item) => item.detail.includes("旧第二章任务")),
+    false,
+    "Archived Chapter 2 task sheet must not appear in Chapter 1 next-chapter basis",
+  );
+});
+
+test("PR #431 audit P2-3: concurrent retry requests for the same version enqueue at most one background job per step", async () => {
+  const { novel, chapters } = await seedBookWithVolumes("pr431-audit-concurrent-retry");
+  const ch = chapters[0];
+  const contentHash = buildChapterArtifactContentHash(ch.content);
+  const timelineHash = buildTimelineSyncContentHash(ch.content);
+
+  await prisma.chapterArtifactSyncCheckpoint.createMany({
+    data: [
+      {
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash,
+        artifactType: MANUAL_CHAPTER_SYNC_TYPE,
+        syncMode: "manual",
+        status: "failed",
+        sourceType: "manual_chapter_save",
+      },
+      {
+        novelId: novel.id,
+        chapterId: ch.id,
+        contentHash: timelineHash,
+        artifactType: TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+        syncMode: TIMELINE_MANUAL_SYNC_MODE,
+        status: "failed",
+        sourceType: "manual_edit",
+      },
+    ],
+  });
+
+  const [first, second] = await Promise.all([
+    retryChapterSyncSteps(novel.id, ch.id, { steps: ["artifact_sync", "timeline_sync"] }),
+    retryChapterSyncSteps(novel.id, ch.id, { steps: ["artifact_sync", "timeline_sync"] }),
+  ]);
+
+  const artifactOutcomes = [
+    first.steps.find((s) => s.key === "artifact_sync").outcome,
+    second.steps.find((s) => s.key === "artifact_sync").outcome,
+  ].sort();
+  const timelineOutcomes = [
+    first.steps.find((s) => s.key === "timeline_sync").outcome,
+    second.steps.find((s) => s.key === "timeline_sync").outcome,
+  ].sort();
+
+  assert.deepEqual(artifactOutcomes, ["queued", "skipped"]);
+  assert.deepEqual(timelineOutcomes, ["queued", "skipped"]);
+
+  const manualJobs = await prisma.novelSideEffectJob.count({
+    where: { novelId: novel.id, jobType: "chapter.manualSync" },
+  });
+  const timelineJobs = await prisma.novelSideEffectJob.count({
+    where: { novelId: novel.id, jobType: "chapter.timelineFinalization" },
+  });
+  assert.equal(manualJobs, 1, "Concurrent artifact_sync retries must only create 1 background job");
+  assert.equal(timelineJobs, 1, "Concurrent timeline_sync retries must only create 1 background job");
+});
+
+test("PR #431 audit P2-4: unsynced saved prose marks both artifact step and evidenceFreshness as stale consistently", async () => {
+  const { novel, chapters } = await seedBookWithVolumes("pr431-audit-unsynced-stale");
+  const ch = chapters[0];
+
+  const report = await readChapterChangeReport(novel.id, ch.id);
+  const artifactStep = report.syncSteps.find((s) => s.key === "artifact_sync");
+  assert.ok(artifactStep);
+  assert.equal(report.syncStatus, "partial");
+  assert.equal(artifactStep.status, "stale");
+  assert.equal(report.evidenceFreshness.status, "stale");
+  assert.equal(report.evidenceFreshness.hasStaleItems, true);
+});

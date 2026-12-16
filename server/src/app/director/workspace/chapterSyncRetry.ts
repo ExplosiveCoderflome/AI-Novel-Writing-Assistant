@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import type {
   ChapterChangeSyncStepKey,
   ChapterSyncRetryResult,
@@ -7,6 +8,10 @@ import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { queueManualChapterTimeline, readManualTimelineRefresh } from "../../../modules/timeline";
 import { reverifyChapterVoiceSamples } from "../../../services/novel/characterDialogue/voiceReverification";
+import {
+  buildTimelineSyncContentHash,
+  TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+} from "../../../services/novel/chapterEditor/synchronization/contracts";
 import {
   queueManualChapterSync,
   readManualChapterSyncState,
@@ -24,11 +29,118 @@ const STEP_LABELS: Record<ChapterChangeSyncStepKey, string> = {
   voice_reverification: "角色声线原句核验",
 };
 
+const inFlightStepRetries = new Map<string, Promise<unknown>>();
+
+async function withStepRetryMutex<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const previous = inFlightStepRetries.get(key) ?? Promise.resolve();
+  let releaseCurrent!: () => void;
+  const currentGate = new Promise<void>((resolve) => {
+    releaseCurrent = resolve;
+  });
+  const chained = previous.then(() => currentGate, () => currentGate);
+  inFlightStepRetries.set(key, chained);
+  await previous.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    releaseCurrent();
+    if (inFlightStepRetries.get(key) === chained) {
+      inFlightStepRetries.delete(key);
+    }
+  }
+}
+
 function formatError(error: unknown): string {
   if (error instanceof Error && error.message.trim()) {
     return error.message.trim();
   }
   return String(error ?? "未知错误");
+}
+
+function parseJobKey(metadataJson: string | null): string | null {
+  if (!metadataJson) return null;
+  try {
+    const parsed = JSON.parse(metadataJson) as { jobKey?: unknown };
+    return typeof parsed?.jobKey === "string" && parsed.jobKey.trim() ? parsed.jobKey.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveLiveArtifactSyncStateInTx(
+  tx: Prisma.TransactionClient,
+  novelId: string,
+  chapterId: string,
+  content: string,
+  contentHash: string,
+  hasMatchingPendingFollowUp: boolean,
+): Promise<"complete" | "pending" | "retryable"> {
+  const manualState = await readManualChapterSyncState(novelId, chapterId, content, tx);
+  if (manualState === "complete" || manualState === "pending") {
+    return manualState;
+  }
+
+  const currentCheckpoints = await tx.chapterArtifactSyncCheckpoint.findMany({
+    where: {
+      novelId,
+      chapterId,
+      contentHash,
+      artifactType: { not: TIMELINE_FINALIZATION_ARTIFACT_TYPE },
+    },
+    select: { status: true },
+  });
+  if (!hasMatchingPendingFollowUp && currentCheckpoints.some((cp) => cp.status === "succeeded")) {
+    return "complete";
+  }
+  if (currentCheckpoints.some((cp) => cp.status === "running" || cp.status === "ready")) {
+    return "pending";
+  }
+  return "retryable";
+}
+
+async function resolveLiveTimelineSyncStateInTx(
+  tx: Prisma.TransactionClient,
+  novelId: string,
+  chapter: { id: string; novelId: string; content: string | null; updatedAt: Date },
+  timelineContentHash: string,
+): Promise<"complete" | "pending" | "retryable"> {
+  const manualState = await readManualTimelineRefresh(tx, chapter);
+  if (manualState === "complete" || manualState === "pending") {
+    return manualState;
+  }
+
+  // Check ALL syncModes for this contentHash (auto/pipeline/manual) so an already-succeeded
+  // or actively syncing timeline is never superseded or re-queued by an explicit retry request.
+  const timelineCheckpoints = await tx.chapterArtifactSyncCheckpoint.findMany({
+    where: {
+      novelId,
+      chapterId: chapter.id,
+      contentHash: timelineContentHash,
+      artifactType: TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+    },
+    select: { status: true, metadataJson: true },
+  });
+  if (timelineCheckpoints.some((cp) => cp.status === "succeeded")) {
+    return "complete";
+  }
+  if (timelineCheckpoints.some((cp) => cp.status === "running" || cp.status === "ready")) {
+    return "pending";
+  }
+  for (const cp of timelineCheckpoints) {
+    if (cp.status !== "pending") continue;
+    const jobKey = parseJobKey(cp.metadataJson);
+    if (!jobKey) {
+      return "pending";
+    }
+    const job = await tx.novelSideEffectJob.findUnique({
+      where: { idempotencyKey: jobKey },
+      select: { status: true },
+    });
+    if (job?.status === "pending" || job?.status === "running") {
+      return "pending";
+    }
+  }
+  return "retryable";
 }
 
 /**
@@ -73,26 +185,51 @@ export async function retryChapterSyncSteps(
   }
 
   const contentHash = buildChapterArtifactContentHash(chapter.content!);
+  const timelineContentHash = buildTimelineSyncContentHash(chapter.content!);
   const beforeReport = await readChapterChangeReport(novelId, chapterId);
+  const beforeStepsByKey = new Map(beforeReport.syncSteps.map((step) => [step.key, step]));
   const defaultSteps = beforeReport.retrySync?.retryableSteps ?? [];
   const requestedSteps: ChapterChangeSyncStepKey[] = options?.steps && options.steps.length > 0
     ? Array.from(new Set(options.steps))
     : defaultSteps;
 
   const stepResults: ChapterSyncRetryStepResult[] = [];
-  const pendingFollowUp = await readPendingPostRestoreFollowUp(novelId, chapterId);
-  const hasMatchingPendingFollowUp = Boolean(
-    pendingFollowUp && pendingFollowUp.contentHash === contentHash && pendingFollowUp.failedTasks.length > 0,
-  );
 
   for (const stepKey of requestedSteps) {
     const label = STEP_LABELS[stepKey];
-    if (stepKey === "artifact_sync") {
-      try {
-        const liveState = await readManualChapterSyncState(novelId, chapterId, chapter.content!, prisma);
-        if (liveState === "complete" || liveState === "pending") {
+    const mutexKey = `${novelId}:${chapterId}:${stepKey}`;
+    const stepOutcome = await withStepRetryMutex<ChapterSyncRetryStepResult>(mutexKey, async () => {
+      const pendingFollowUp = await readPendingPostRestoreFollowUp(novelId, chapterId);
+      const hasMatchingPendingFollowUp = Boolean(
+        pendingFollowUp && pendingFollowUp.contentHash === contentHash && pendingFollowUp.failedTasks.length > 0,
+      );
+      const beforeStep = beforeStepsByKey.get(stepKey);
+
+      if (stepKey === "artifact_sync") {
+        try {
           if (hasMatchingPendingFollowUp) {
-            await runChapterPostRestoreFollowUps({
+            const preCheckState = await prisma.$transaction((tx) =>
+              resolveLiveArtifactSyncStateInTx(tx, novelId, chapterId, chapter.content!, contentHash, true),
+            );
+            if (preCheckState === "complete" || preCheckState === "pending") {
+              await runChapterPostRestoreFollowUps({
+                novelId,
+                chapterId: chapter.id,
+                chapterOrder: chapter.order,
+                chapterTitle: chapter.title,
+                restoredContent: chapter.content!,
+                onlyTasks: ["chapter_artifact_sync"],
+              });
+              return {
+                key: stepKey,
+                label,
+                outcome: "skipped",
+                reason: preCheckState === "complete"
+                  ? "当前正文版本资料已同步完成。"
+                  : "当前正文版本资料正在后台整理中。",
+              };
+            }
+            const followUpResults = await runChapterPostRestoreFollowUps({
               novelId,
               chapterId: chapter.id,
               chapterOrder: chapter.order,
@@ -100,86 +237,109 @@ export async function retryChapterSyncSteps(
               restoredContent: chapter.content!,
               onlyTasks: ["chapter_artifact_sync"],
             });
+            const item = followUpResults[0];
+            return {
+              key: stepKey,
+              label,
+              outcome: item?.status === "failed" ? "failed" : item?.status === "skipped" ? "skipped" : "queued",
+              reason: item?.error ?? null,
+            };
           }
-          stepResults.push({
-            key: stepKey,
-            label,
-            outcome: "skipped",
-            reason: liveState === "complete" ? "当前正文版本资料已同步完成。" : "当前正文版本资料正在后台整理中。",
-          });
-          continue;
-        }
-        if (hasMatchingPendingFollowUp) {
-          const followUpResults = await runChapterPostRestoreFollowUps({
-            novelId,
-            chapterId: chapter.id,
-            chapterOrder: chapter.order,
-            chapterTitle: chapter.title,
-            restoredContent: chapter.content!,
-            onlyTasks: ["chapter_artifact_sync"],
-          });
-          const item = followUpResults[0];
-          stepResults.push({
-            key: stepKey,
-            label,
-            outcome: item?.status === "failed" ? "failed" : item?.status === "skipped" ? "skipped" : "queued",
-            reason: item?.error ?? null,
-          });
-          continue;
-        }
-        await prisma.$transaction(async (tx) => {
-          await queueManualChapterSync(tx, chapter);
-        });
-        stepResults.push({
-          key: stepKey,
-          label,
-          outcome: "queued",
-          reason: "已重新登记当前正文的章节资料同步任务。",
-        });
-      } catch (error) {
-        stepResults.push({
-          key: stepKey,
-          label,
-          outcome: "failed",
-          reason: formatError(error),
-        });
-      }
-      continue;
-    }
 
-    if (stepKey === "timeline_sync") {
-      try {
-        const liveState = await readManualTimelineRefresh(prisma, chapter);
-        if (liveState === "complete" || liveState === "pending") {
-          stepResults.push({
+          if (beforeStep && !beforeStep.retryable && (beforeStep.status === "complete" || beforeStep.status === "syncing")) {
+            return {
+              key: stepKey,
+              label,
+              outcome: "skipped",
+              reason: beforeStep.status === "complete"
+                ? "当前正文版本资料已同步完成。"
+                : "当前正文版本资料正在后台整理中。",
+            };
+          }
+
+          const txOutcome = await prisma.$transaction(async (tx): Promise<ChapterSyncRetryStepResult> => {
+            const liveState = await resolveLiveArtifactSyncStateInTx(
+              tx,
+              novelId,
+              chapterId,
+              chapter.content!,
+              contentHash,
+              false,
+            );
+            if (liveState === "complete" || liveState === "pending") {
+              return {
+                key: stepKey,
+                label,
+                outcome: "skipped",
+                reason: liveState === "complete"
+                  ? "当前正文版本资料已同步完成。"
+                  : "当前正文版本资料正在后台整理中。",
+              };
+            }
+            await queueManualChapterSync(tx, chapter);
+            return {
+              key: stepKey,
+              label,
+              outcome: "queued",
+              reason: "已重新登记当前正文的章节资料同步任务。",
+            };
+          });
+          return txOutcome;
+        } catch (error) {
+          return {
             key: stepKey,
             label,
-            outcome: "skipped",
-            reason: liveState === "complete" ? "当前正文版本时间线已同步完成。" : "当前正文版本时间线正在后台整理中。",
-          });
-          continue;
+            outcome: "failed",
+            reason: formatError(error),
+          };
         }
-        await prisma.$transaction(async (tx) => {
-          await queueManualChapterTimeline(tx, chapter, undefined, `retry:${Date.now()}`);
-        });
-        stepResults.push({
-          key: stepKey,
-          label,
-          outcome: "queued",
-          reason: "已重新登记当前正文的事件与时间线同步任务。",
-        });
-      } catch (error) {
-        stepResults.push({
-          key: stepKey,
-          label,
-          outcome: "failed",
-          reason: formatError(error),
-        });
       }
-      continue;
-    }
 
-    if (stepKey === "voice_reverification") {
+      if (stepKey === "timeline_sync") {
+        try {
+          if (beforeStep && !beforeStep.retryable && (beforeStep.status === "complete" || beforeStep.status === "syncing")) {
+            return {
+              key: stepKey,
+              label,
+              outcome: "skipped",
+              reason: beforeStep.status === "complete"
+                ? "当前正文版本时间线已同步完成。"
+                : "当前正文版本时间线正在后台整理中。",
+            };
+          }
+
+          const txOutcome = await prisma.$transaction(async (tx): Promise<ChapterSyncRetryStepResult> => {
+            const liveState = await resolveLiveTimelineSyncStateInTx(tx, novelId, chapter, timelineContentHash);
+            if (liveState === "complete" || liveState === "pending") {
+              return {
+                key: stepKey,
+                label,
+                outcome: "skipped",
+                reason: liveState === "complete"
+                  ? "当前正文版本时间线已同步完成。"
+                  : "当前正文版本时间线正在后台整理中。",
+              };
+            }
+            await queueManualChapterTimeline(tx, chapter, undefined, `retry:${Date.now()}`);
+            return {
+              key: stepKey,
+              label,
+              outcome: "queued",
+              reason: "已重新登记当前正文的事件与时间线同步任务。",
+            };
+          });
+          return txOutcome;
+        } catch (error) {
+          return {
+            key: stepKey,
+            label,
+            outcome: "failed",
+            reason: formatError(error),
+          };
+        }
+      }
+
+      // stepKey === "voice_reverification"
       try {
         if (hasMatchingPendingFollowUp) {
           const followUpResults = await runChapterPostRestoreFollowUps({
@@ -191,36 +351,36 @@ export async function retryChapterSyncSteps(
             onlyTasks: ["voice_reverification"],
           });
           const item = followUpResults[0];
-          stepResults.push({
+          return {
             key: stepKey,
             label,
             outcome: item?.status === "failed" ? "failed" : "succeeded",
             reason: item?.error ?? null,
-          });
-          continue;
+          };
         }
         const verified = await reverifyChapterVoiceSamples({
           novelId,
           chapterId: chapter.id,
           chapterContent: chapter.content!,
         });
-        stepResults.push({
+        return {
           key: stepKey,
           label,
           outcome: "succeeded",
           reason: verified.droppedQuoteCount > 0
             ? `已核验声线样例，清理 ${verified.droppedQuoteCount} 条过期原句。`
             : "当前正文声线原句已核验通过。",
-        });
+        };
       } catch (error) {
-        stepResults.push({
+        return {
           key: stepKey,
           label,
           outcome: "failed",
           reason: formatError(error),
-        });
+        };
       }
-    }
+    });
+    stepResults.push(stepOutcome);
   }
 
   const report = await readChapterChangeReport(novelId, chapterId);

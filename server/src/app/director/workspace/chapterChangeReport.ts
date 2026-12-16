@@ -565,6 +565,7 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     hasPendingRestoreFollowUp
     || artifactStep.status === "failed"
     || artifactStep.status === "syncing"
+    || artifactStep.status === "stale"
     || hasRunningCurrent
     || hasFailedCurrent
     || manualEditedAfterSync
@@ -777,7 +778,7 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
 
   // Build next-chapter basis (T09): up to 3 prioritized items distinguishing confirmed facts,
   // planned guidance/tasks, and pending checks, plus actual delivery receipt when N+1 is written.
-  const targetChapterOrder = input.chapter.order + 1;
+  const targetChapterOrder = input.nextChapter?.order ?? (input.chapter.order + 1);
   const predictedItems: ChapterNextBasisItem[] = [];
   const pushBasis = (item: ChapterNextBasisItem) => {
     if (predictedItems.length >= 3) return;
@@ -959,6 +960,67 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
   };
 }
 
+async function findNextActiveChapter(
+  novelId: string,
+  currentOrder: number,
+  manuscriptProjectId: string | null,
+): Promise<{
+  id: string;
+  order: number;
+  title: string;
+  content: string | null;
+  taskSheet: string | null;
+  updatedAt: Date;
+} | null> {
+  if (!manuscriptProjectId) {
+    return prisma.chapter.findFirst({
+      where: { novelId, order: { gt: currentOrder } },
+      orderBy: { order: "asc" },
+      select: { id: true, order: true, title: true, content: true, taskSheet: true, updatedAt: true },
+    });
+  }
+
+  let cursorOrder = currentOrder;
+  const pageSize = 50;
+  for (let page = 0; page < 100; page += 1) {
+    const candidates = await prisma.chapter.findMany({
+      where: { novelId, order: { gt: cursorOrder } },
+      orderBy: { order: "asc" },
+      take: pageSize,
+      select: { id: true, order: true, title: true, content: true, taskSheet: true, updatedAt: true },
+    });
+    if (candidates.length === 0) {
+      return null;
+    }
+    const candidateIds = candidates.map((item) => item.id);
+    const activeUnits = await prisma.manuscriptUnit.findMany({
+      where: {
+        projectId: manuscriptProjectId,
+        status: "active",
+        OR: [
+          { chapterId: { in: candidateIds } },
+          { segmentId: { in: candidateIds } },
+        ],
+      },
+      select: { chapterId: true, segmentId: true },
+    });
+    const activeIds = new Set<string>();
+    for (const unit of activeUnits) {
+      if (unit.chapterId) activeIds.add(unit.chapterId);
+      if (unit.segmentId) activeIds.add(unit.segmentId);
+    }
+    const nextActive = candidates.find((item) => activeIds.has(item.id));
+    if (nextActive) {
+      return nextActive;
+    }
+    if (candidates.length < pageSize) {
+      return null;
+    }
+    cursorOrder = candidates[candidates.length - 1].order;
+  }
+  return null;
+}
+
 /** Read-only chapter change projection from saved prose, sync receipts, and state tables; zero extra LLM calls. */
 export async function readChapterChangeReport(novelId: string, chapterId: string): Promise<ChapterChangeReport> {
   const [chapter, manuscriptProject] = await Promise.all([
@@ -988,7 +1050,8 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
     }
   }
 
-  const nextOrder = chapter.order + 1;
+  const nextChapterRow = await findNextActiveChapter(novelId, chapter.order, manuscriptProject?.id ?? null);
+  const nextOrder = nextChapterRow?.order ?? (chapter.order + 1);
   const [
     summaryRow,
     snapshotRow,
@@ -997,7 +1060,6 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
     resourceItems,
     dialogueInfluences,
     pendingFollowUp,
-    nextChapterRow,
   ] = await Promise.all([
     prisma.chapterSummary.findFirst({
       where: { novelId, chapterId },
@@ -1089,10 +1151,6 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
       include: { character: { select: { name: true } } },
     }),
     readPendingPostRestoreFollowUp(novelId, chapterId),
-    prisma.chapter.findFirst({
-      where: { novelId, order: nextOrder },
-      select: { id: true, order: true, title: true, content: true, taskSheet: true, updatedAt: true },
-    }),
   ]);
 
   const currentContentHash = chapter.content?.trim()
