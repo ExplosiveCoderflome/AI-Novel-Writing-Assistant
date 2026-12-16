@@ -5,7 +5,7 @@ import { getDirectorWorkspaceChapter } from "@/api/directorNext";
 import { getChapterEditorWorkspace } from "@/api/novel";
 import { queryKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
-import { AppDialogContent, Dialog } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import ChapterEditorShell from "@/pages/novels/components/chapterEditor/ChapterEditorShell";
 import {
@@ -68,27 +68,29 @@ export function DirectorChapterEditor({
     onClose();
   }
 
+  const accessibleTitle = chapter
+    ? uiI18n.t("editManuscriptChapterTitle", {
+        ns: "directorNext",
+        order: uiTextValue(chapter.order, "template"),
+        title: uiTextValue(chapter.title, "template"),
+      })
+    : uiI18n.t("editManuscript", { ns: "directorNext" });
+
   return (
     <Dialog open onOpenChange={(open) => { if (!open) requestClose(); }}>
-      <AppDialogContent
-        title={
-          chapter
-            ? uiI18n.t("editManuscriptChapterTitle", {
-                ns: "directorNext",
-                order: uiTextValue(chapter.order, "template"),
-                title: uiTextValue(chapter.title, "template"),
-              })
-            : uiI18n.t("editManuscript", { ns: "directorNext" })
-        }
-        description={uiI18n.t("chapterEditorUsageHint", { ns: "directorNext" })}
-        className="left-0 top-0 h-dvh max-h-dvh w-full max-w-none translate-x-0 translate-y-0 rounded-none border-0"
-        bodyClassName="flex min-h-0 flex-col gap-3 overflow-hidden p-3 sm:p-4"
+      <DialogContent
+        className="left-0 top-0 flex h-dvh max-h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-background p-0 shadow-none [&>button:last-child]:hidden"
         onInteractOutside={(event) => event.preventDefault()}
       >
+        <DialogTitle className="sr-only">{accessibleTitle}</DialogTitle>
+        <DialogDescription className="sr-only">
+          {uiI18n.t("chapterEditorUsageHint", { ns: "directorNext" })}
+        </DialogDescription>
+
         {confirmLeave ? (
           <div
             role="alert"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-950 dark:text-amber-200"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-950 dark:text-amber-200"
           >
             <span>{uiI18n.t("batchStageSummary.editorConfirmLeaveMessage", { ns: "directorNext" })}</span>
             <div className="flex shrink-0 items-center gap-2">
@@ -109,45 +111,58 @@ export function DirectorChapterEditor({
           </div>
         ) : null}
 
-        {chapterQuery.isError ? (
-          <div role="alert" className="space-y-3 py-8 text-sm">
-            <p>{uiI18n.t("chapterLoadFailedMessage", { ns: "directorNext" })}</p>
-            <Button onClick={() => void chapterQuery.refetch()}>
-              {uiI18n.t("reloadChapterButton", { ns: "directorNext" })}
-            </Button>
-          </div>
-        ) : !chapter ? (
-          <p className="py-8 text-sm text-muted-foreground">
-            {chapterQuery.isLoading
-              ? uiI18n.t("loadingChapterStatus", { ns: "directorNext" })
-              : uiI18n.t("chapterNotFoundMessage", { ns: "directorNext" })}
-          </p>
-        ) : (
-          <ChapterEditorShell
-            key={chapter.id}
-            novelId={novelId}
-            chapter={chapter}
-            workspace={workspaceQuery.data?.data ?? null}
-            workspaceStatus={workspaceQuery.isLoading ? "loading" : workspaceQuery.isError ? "error" : "ready"}
-            backLabel={uiI18n.t("batchStageSummary.editorBackToReading", { ns: "directorNext" })}
-            onBack={requestClose}
-            onChapterSaved={async () => {
-              await chapterQuery.refetch();
-              await onSaved();
-            }}
-            initialImpact={initialImpact}
-            initialRevisionFocus={initialRevisionFocus}
-            onImpactApplied={onImpactApplied}
-            onEditingStateChange={(state) => {
-              editingState.current = state;
-            }}
-            onRefreshWorkspace={() => {
-              void workspaceQuery.refetch();
-            }}
-            isRefreshingWorkspace={workspaceQuery.isFetching}
-          />
-        )}
-      </AppDialogContent>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {chapterQuery.isError ? (
+            <div role="alert" className="space-y-3 p-6 text-sm">
+              <p>{uiI18n.t("chapterLoadFailedMessage", { ns: "directorNext" })}</p>
+              <div className="flex gap-2">
+                <Button variant="outline" onClick={onClose}>
+                  {uiI18n.t("batchStageSummary.editorBackToReading", { ns: "directorNext" })}
+                </Button>
+                <Button onClick={() => void chapterQuery.refetch()}>
+                  {uiI18n.t("reloadChapterButton", { ns: "directorNext" })}
+                </Button>
+              </div>
+            </div>
+          ) : !chapter ? (
+            <div className="flex items-center justify-between border-b border-border/60 px-4 py-2.5">
+              <Button size="sm" variant="ghost" onClick={onClose}>
+                {uiI18n.t("batchStageSummary.editorBackToReading", { ns: "directorNext" })}
+              </Button>
+              <p className="text-sm text-muted-foreground">
+                {chapterQuery.isLoading
+                  ? uiI18n.t("loadingChapterStatus", { ns: "directorNext" })
+                  : uiI18n.t("chapterNotFoundMessage", { ns: "directorNext" })}
+              </p>
+              <span />
+            </div>
+          ) : (
+            <ChapterEditorShell
+              key={chapter.id}
+              novelId={novelId}
+              chapter={chapter}
+              workspace={workspaceQuery.data?.data ?? null}
+              workspaceStatus={workspaceQuery.isLoading ? "loading" : workspaceQuery.isError ? "error" : "ready"}
+              backLabel={uiI18n.t("batchStageSummary.editorBackToReading", { ns: "directorNext" })}
+              onBack={requestClose}
+              onChapterSaved={async () => {
+                await chapterQuery.refetch();
+                await onSaved();
+              }}
+              initialImpact={initialImpact}
+              initialRevisionFocus={initialRevisionFocus}
+              onImpactApplied={onImpactApplied}
+              onEditingStateChange={(state) => {
+                editingState.current = state;
+              }}
+              onRefreshWorkspace={() => {
+                void workspaceQuery.refetch();
+              }}
+              isRefreshingWorkspace={workspaceQuery.isFetching}
+            />
+          )}
+        </div>
+      </DialogContent>
     </Dialog>
   );
 }

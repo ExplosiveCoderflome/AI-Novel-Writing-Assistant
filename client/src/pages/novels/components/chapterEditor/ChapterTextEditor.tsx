@@ -97,7 +97,7 @@ const QUICK_OPERATIONS: ChapterEditorOperation[] = ["polish", "expand", "compres
 const QUICK_BAR_WIDTH = 520;
 const QUICK_BAR_HEIGHT = 44;
 
-const EDITOR_BODY_CLASS_NAME = "prose prose-sm max-w-none min-w-0 overflow-hidden break-words antialiased tracking-[0.01em] text-[length:var(--cte-font-size,16px)] leading-[var(--cte-line-height,1.95)] [font-family:var(--cte-font-family)] dark:prose-invert [&_code]:break-all [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:break-words";
+const EDITOR_BODY_CLASS_NAME = "prose prose-sm max-w-none min-w-0 overflow-hidden break-words antialiased tracking-[0.01em] text-[length:var(--cte-font-size,16px)] leading-[var(--cte-line-height,1.95)] [font-family:var(--cte-font-family)] dark:prose-invert [&_p]:mb-5 [&_p:last-child]:mb-0 [&_code]:break-all [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:break-words";
 const INLINE_PREVIEW_BODY_CLASS_NAME = `${EDITOR_BODY_CLASS_NAME} whitespace-pre-wrap`;
 const READONLY_BODY_CLASS_NAME = "min-w-0 break-words antialiased tracking-[0.01em] text-[length:var(--cte-font-size,16px)] leading-[var(--cte-line-height,1.95)] [font-family:var(--cte-font-family)]";
 
@@ -503,10 +503,11 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
     const rect = selectionObject.getRangeAt(0).getBoundingClientRect();
     const wrapRect = wrap.getBoundingClientRect();
     const containerRect = container.getBoundingClientRect();
-    const spaceBelow = containerRect.bottom - rect.bottom;
-    const top = spaceBelow >= QUICK_BAR_HEIGHT + 20
-      ? rect.bottom - wrapRect.top + 8
-      : rect.top - wrapRect.top - QUICK_BAR_HEIGHT - 8;
+    // Prefer placing above the selection so the floating bar never covers the following paragraph.
+    const spaceAbove = rect.top - containerRect.top;
+    const top = spaceAbove >= QUICK_BAR_HEIGHT + 16
+      ? rect.top - wrapRect.top - QUICK_BAR_HEIGHT - 10
+      : rect.bottom - wrapRect.top + 8;
     // The bar sizes to its content and wraps inside the text column; in the
     // three-column layout the column can be narrower than the full button
     // row, so never let the bar stick out of the wrap.
@@ -844,8 +845,12 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
         return (
           <div
             key={`marker:${marker.index}`}
-            className={`absolute left-0 flex w-12 items-center justify-end pr-3 text-[11px] font-semibold ${
-              isHighlighted ? "text-sky-700" : hasDiagnostic ? "text-amber-600" : "text-muted-foreground"
+            className={`absolute left-0 flex w-11 items-center justify-end pr-2.5 text-[11px] tabular-nums transition-colors ${
+              isHighlighted
+                ? "font-medium text-primary"
+                : hasDiagnostic
+                  ? "font-medium text-amber-600"
+                  : "font-normal text-muted-foreground/40"
             }`}
             style={{ top: `${marker.top}px`, transform: "translateY(-50%)" }}
             title={hasDiagnostic ? uiI18n.t("thisPassageHasAnIssueToReviewSeeThe", {ns: "chapterEditor"}) : undefined}
@@ -873,21 +878,22 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
         }
       }}
     >
-      <div className="shrink-0 flex items-center justify-between gap-3 border-b border-border/70 px-4 py-3">
+      <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border/50 px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="text-sm font-medium text-foreground">{uiI18n.t("manuscript", {ns: "chapterEditor"})}</div>
+          <div className="text-xs font-medium text-muted-foreground">{uiI18n.t("manuscript", {ns: "chapterEditor"})}</div>
           {headerExtra}
         </div>
-        <div className="hidden min-w-0 flex-1 truncate text-right text-xs text-muted-foreground min-[1750px]:block">{helperText}</div>
+        <div className="hidden min-w-0 flex-1 truncate text-right text-xs text-muted-foreground/80 min-[1750px]:block">{helperText}</div>
         <div className="flex shrink-0 items-center gap-1">
           <Button
             size="sm"
-            variant={findOpen ? "default" : "ghost"}
+            variant={findOpen ? "secondary" : "ghost"}
+            className="h-7 px-2.5 text-xs"
             title={uiI18n.t("findAndReplaceInThisChapterCtrlF", {ns: "chapterEditor"})}
             disabled={readOnly || Boolean(preview)}
             onClick={() => setFindOpen((current) => !current)}
           >{uiI18n.t("find", {ns: "chapterEditor"})}</Button>
-          <Button size="sm" variant="ghost" title={uiI18n.t("editorSettings", {ns: "chapterEditor"})} onClick={() => setSettingsOpen(true)}>{uiI18n.t("settings", {ns: "chapterEditor"})}</Button>
+          <Button size="sm" variant="ghost" className="h-7 px-2.5 text-xs" title={uiI18n.t("editorSettings", {ns: "chapterEditor"})} onClick={() => setSettingsOpen(true)}>{uiI18n.t("settings", {ns: "chapterEditor"})}</Button>
         </div>
       </div>
 
@@ -1021,14 +1027,14 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
 
       <div
         ref={scrollContainerRef}
-        className="min-h-0 flex-1 overflow-y-auto p-4"
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8"
         onScroll={() => setQuickBar(null)}
       >
-        <div ref={wrapRef} className="relative min-h-full">
+        <div ref={wrapRef} className="relative mx-auto min-h-full w-full max-w-[50rem]">
           {preview?.mode === "inline" && previewContent ? (
             <div
               ref={surfaceRef}
-              className={`${INLINE_PREVIEW_BODY_CLASS_NAME} ${SURFACE_INNER_PADDING_CLASS_NAME} min-h-full rounded-2xl bg-muted/15 p-4 text-foreground`}
+              className={`${INLINE_PREVIEW_BODY_CLASS_NAME} ${SURFACE_INNER_PADDING_CLASS_NAME} min-h-full rounded-xl bg-muted/15 px-4 py-3 text-foreground`}
             >
               {previewContent.before}
               {preview.diffChunks.map((chunk) => renderDiffChunk(chunk, previewChangeByChunkId.get(chunk.id), preview.selectedChangeIds.has(previewChangeByChunkId.get(chunk.id)?.id ?? "")))}
@@ -1041,7 +1047,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
           ) : readOnly ? (
             <div
               ref={surfaceRef}
-              className={`min-h-full rounded-2xl bg-muted/10 p-4 text-foreground ${SURFACE_INNER_PADDING_CLASS_NAME}`}
+              className={`min-h-full py-2 pr-4 text-foreground/90 ${SURFACE_INNER_PADDING_CLASS_NAME}`}
             >
               <TextBlock text={normalizedContent} />
             </div>
@@ -1050,7 +1056,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
               <div ref={surfaceRef} className="min-h-full">
                 <PlateContent
                   aria-label={uiI18n.t("manuscript", { ns: "chapterEditor" })}
-                  className={`${EDITOR_BODY_CLASS_NAME} ${SURFACE_INNER_PADDING_CLASS_NAME} min-h-full rounded-2xl bg-muted/10 p-4 outline-none [&_p]:text-foreground`}
+                  className={`${EDITOR_BODY_CLASS_NAME} ${SURFACE_INNER_PADDING_CLASS_NAME} min-h-full bg-transparent py-2 pr-4 outline-none [&_p]:text-foreground/90`}
                   onFocus={() => {
                     isUserEditingRef.current = true;
                     editorFocusedRef.current = true;
@@ -1110,7 +1116,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
             <div
               role="toolbar"
               aria-label={uiI18n.t("quickAiActionsForSelection", {ns: "chapterEditor"})}
-              className="absolute z-20 rounded-2xl border border-border bg-background/95 p-1 shadow-md backdrop-blur"
+              className="absolute z-20 rounded-xl border border-border/80 bg-background/95 p-1 shadow-lg backdrop-blur-sm"
               style={{ top: quickBar.top, left: quickBar.left, maxWidth: quickBar.maxWidth }}
               onMouseDown={(event) => {
                 if ((event.target as HTMLElement).closest("button")) {
@@ -1118,13 +1124,17 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                 }
               }}
             >
-              <div className="flex flex-wrap items-center gap-1">
+              <div className="flex flex-wrap items-center gap-0.5">
                 {QUICK_OPERATIONS.map((operation) => (
                   <Button
                     key={operation}
                     size="sm"
-                    variant={operation === "polish" ? "default" : "ghost"}
-                    className="rounded-full"
+                    variant="ghost"
+                    className={`h-7 rounded-lg px-2.5 text-xs ${
+                      operation === "polish"
+                        ? "bg-primary/10 font-medium text-primary hover:bg-primary/15 hover:text-primary"
+                        : "text-foreground/85 hover:bg-muted"
+                    }`}
                     onClick={() => {
                       setQuickBar(null);
                       setQuickPromptOpen(false);
@@ -1137,8 +1147,8 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                 {(onQuickInstruction || onQuickHumanFeedback) ? (
                   <Button
                     size="sm"
-                    variant={quickPromptOpen ? "default" : "ghost"}
-                    className="rounded-full"
+                    variant={quickPromptOpen ? "secondary" : "ghost"}
+                    className="h-7 rounded-lg px-2.5 text-xs text-muted-foreground hover:text-foreground"
                     disabled={recordingHumanFeedback}
                     aria-expanded={quickPromptOpen}
                     onClick={() => setQuickPromptOpen((current) => !current)}
