@@ -1017,7 +1017,7 @@ export function ChapterReader({
               top: selectionAnchor?.top ?? 8,
               transform: selectionAnchor?.placement === "above" ? "translateY(-100%)" : undefined,
             }}
-            className="absolute inset-x-0 z-20 mx-auto max-w-xl"
+            className={`absolute inset-x-0 z-20 mx-auto ${selectionCandidates.length > 0 ? "max-w-xl" : "max-w-lg"}`}
             onMouseDown={() => { interactingWithFeedbackPanelRef.current = true; }}
           >
             <SelectionFeedbackPanel
