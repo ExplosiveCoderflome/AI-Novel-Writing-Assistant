@@ -13,6 +13,11 @@ import type { ChapterEditorLayoutMode, ChapterEditorSelectionRange } from "./cha
 import { QuickHumanFeedbackBar } from "./assistant/QuickHumanFeedbackBar";
 import { buildDomRangeForAbsoluteOffsets } from "./document/selectionHighlight";
 import {
+  READING_FONT_OPTIONS,
+  readingTextStyle,
+  useReadingDisplayPreferences,
+} from "@/pages/directorNext/workspace/reading";
+import {
   CHAPTER_EDITOR_OPERATION_LABELS,
   buildSelectionRangeFromValue,
   computeParagraphSpan,
@@ -92,9 +97,9 @@ const QUICK_OPERATIONS: ChapterEditorOperation[] = ["polish", "expand", "compres
 const QUICK_BAR_WIDTH = 520;
 const QUICK_BAR_HEIGHT = 44;
 
-const EDITOR_BODY_CLASS_NAME = "prose prose-sm max-w-none min-w-0 overflow-hidden break-words text-[length:var(--cte-font-size,15px)] leading-[var(--cte-line-height,2.13)] dark:prose-invert [&_code]:break-all [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:break-words";
+const EDITOR_BODY_CLASS_NAME = "prose prose-sm max-w-none min-w-0 overflow-hidden break-words antialiased tracking-[0.01em] text-[length:var(--cte-font-size,16px)] leading-[var(--cte-line-height,1.95)] [font-family:var(--cte-font-family)] dark:prose-invert [&_code]:break-all [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_pre]:whitespace-pre-wrap [&_pre]:break-words";
 const INLINE_PREVIEW_BODY_CLASS_NAME = `${EDITOR_BODY_CLASS_NAME} whitespace-pre-wrap`;
-const READONLY_BODY_CLASS_NAME = "min-w-0 break-words text-[length:var(--cte-font-size,15px)] leading-[var(--cte-line-height,2.13)]";
+const READONLY_BODY_CLASS_NAME = "min-w-0 break-words antialiased tracking-[0.01em] text-[length:var(--cte-font-size,16px)] leading-[var(--cte-line-height,1.95)] [font-family:var(--cte-font-family)]";
 
 interface EditorTypography {
   fontSize: number;
@@ -253,6 +258,8 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
   const [initialText] = useState(() => normalizeChapterContent(value));
   const [internalText, setInternalText] = useState(initialText);
   const [typography, setTypography] = useState(loadTypography);
+  const { preferences: readingDisplay, updatePreferences: setReadingDisplay } = useReadingDisplayPreferences();
+  const sharedFontFamily = readingTextStyle(readingDisplay).fontFamily;
   const [activeParagraphIndex, setActiveParagraphIndex] = useState<number | null>(null);
   const keyboardNavRef = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -857,6 +864,7 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
       style={{
         "--cte-font-size": `${typography.fontSize}px`,
         "--cte-line-height": String(typography.lineHeight),
+        "--cte-font-family": sharedFontFamily,
       } as React.CSSProperties}
       onKeyDown={(event) => {
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && !readOnly && !preview) {
@@ -904,6 +912,26 @@ export default function ChapterTextEditor(props: ChapterTextEditorProps) {
                 </div>
               </div>
             ) : null}
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-medium">{uiI18n.t("fontFamily", { ns: "directorNext" })}</div>
+                <div className="text-xs text-muted-foreground">{uiI18n.t(READING_FONT_OPTIONS.find((item) => item.value === readingDisplay.font)?.labelKey ?? "fontOptionDefault", { ns: "directorNext" })}</div>
+              </div>
+              <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                {READING_FONT_OPTIONS.map((option) => (
+                  <Button
+                    key={option.value}
+                    size="sm"
+                    variant={readingDisplay.font === option.value ? "default" : "outline"}
+                    onClick={() => setReadingDisplay({ ...readingDisplay, font: option.value })}
+                  >
+                    <span style={{ fontFamily: option.family }}>
+                      {uiI18n.t(option.labelKey, { ns: "directorNext" })}
+                    </span>
+                  </Button>
+                ))}
+              </div>
+            </div>
             <div className="flex items-center justify-between gap-3">
               <div>
                 <div className="text-sm font-medium">{uiI18n.t("fontSize", {ns: "chapterEditor"})}</div>

@@ -59,6 +59,14 @@ export interface ChapterEditorShellProps {
     before: string;
     instruction: string;
   } | null;
+  initialRevisionFocus?: {
+    key: string;
+    title: string;
+    detail?: string;
+    instruction: string;
+    quote?: string | null;
+    paragraph?: number | null;
+  } | null;
   onImpactApplied?: () => void | Promise<void>;
   onEditingStateChange?: (state: { isDirty: boolean; isBusy: boolean; hasCandidate: boolean }) => void;
   onOpenVersionHistory?: () => void;

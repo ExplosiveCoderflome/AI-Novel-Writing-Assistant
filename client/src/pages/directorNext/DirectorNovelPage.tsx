@@ -25,6 +25,7 @@ import { DirectorProseReview, DirectorChapterEditor, DirectorChapterPlanEditor, 
 import { BookEditAgentDrawer } from "./workspace/bookEditAgent";
 import { BookHistoryDialog } from "./workspace/history/BookHistoryDialog";
 import { BatchStageSummaryDialog } from "./workspace/batchSummary";
+import type { DirectorEditorRevisionFocus } from "./workspace/editing/directorChapterAdapter";
 import {FinalReviewDialog} from "./workspace/finalReview/FinalReviewDialog";
 import NovelBookDeliveryActions from "@/pages/novels/components/NovelBookDeliveryActions";
 import type { CharacterProfileImpactSuggestion } from "@ai-novel/shared/types/director/characterProfileImpact";
@@ -56,13 +57,14 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
   const preview = novelId === "preview";
   const queryClient = useQueryClient();
   const [editingChapterId, setEditingChapterId] = useState<string|null>(null);
+  const [editorRevisionFocus, setEditorRevisionFocus] = useState<DirectorEditorRevisionFocus | null>(null);
   const [inlineEditingChapter, setInlineEditingChapter] = useState(false);
   const [proseImpactQueue, setProseImpactQueue] = useState<ProseImpactReview[]>([]);
   const [adjustingCharacter, setAdjustingCharacter] = useState(false);
   const [editedChapter, setEditedChapter] = useState<{id:string;revision:number}|null>(null);
   const [openCharacterRequest, setOpenCharacterRequest] = useState<{characterId:string;nonce:number}|null>(null);
   const llm = useLLMStore();
-  useEffect(()=>{setEditingChapterId(null);setInlineEditingChapter(false);setProseImpactQueue([]);setEditedChapter(null);setAdjustingCharacter(false);setOpenCharacterRequest(null);},[novelId]);
+  useEffect(()=>{setEditingChapterId(null);setEditorRevisionFocus(null);setInlineEditingChapter(false);setProseImpactQueue([]);setEditedChapter(null);setAdjustingCharacter(false);setOpenCharacterRequest(null);},[novelId]);
   const follow = useGenerationFollow(novelId, preview);
   useEffect(()=>{
     const type=params.get("review");
@@ -263,8 +265,9 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
       });
     }
   };
-  const openChapterEditor = (chapterId: string) => {
+  const openChapterEditor = (chapterId: string, revisionFocus: DirectorEditorRevisionFocus | null = null) => {
     setProseImpactQueue([]);
+    setEditorRevisionFocus(revisionFocus);
     setEditingChapterId(chapterId);
   };
   const advanceProseImpactReview = async () => {
@@ -374,8 +377,9 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             ? `请核对改书设定调整对本段正文的影响。${proseImpactQueue[0].reason}。只处理第 ${proseImpactQueue[0].paragraph} 段，保留未涉及事实、叙事顺序和其他段落。`
             : `请核对角色资料变化对本段正文的影响。${proseImpactQueue[0].reason}。只处理第 ${proseImpactQueue[0].paragraph} 段，保留未涉及事实、叙事顺序和其他段落。`,
         } : null}
+        initialRevisionFocus={proseImpactQueue[0] ? null : editorRevisionFocus}
         onImpactApplied={advanceProseImpactReview}
-        onClose={()=>setEditingChapterId(null)} onSaved={async()=>{
+        onClose={() => { setEditingChapterId(null); setEditorRevisionFocus(null); }} onSaved={async()=>{
           if (editingChapterId) {
             await refreshSavedChapter(editingChapterId);
             setEditedChapter(previous=>({id:editingChapterId,revision:(previous?.revision ?? 0)+1}));
@@ -422,6 +426,26 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           onSelectChapterId={(chapterId) => {
             setStageSummaryOpen(false);
             openChapterEditor(chapterId);
+          }}
+          onLocateQuoteInChapter={(chapterId, request) => {
+            setStageSummaryOpen(false);
+            openChapterEditor(chapterId, {
+              key: `quote:${chapterId}:${Date.now()}`,
+              title: uiI18n.t("batchStageSummary.evidenceQuotesLabel", { ns: "directorNext" }),
+              detail: request.quote,
+              instruction: "",
+              quote: request.quote,
+            });
+          }}
+          onQuickLocalRewriteInChapter={(chapterId, request) => {
+            setStageSummaryOpen(false);
+            openChapterEditor(chapterId, {
+              key: `rewrite:${chapterId}:${Date.now()}`,
+              title: request.title,
+              detail: request.detail,
+              instruction: request.instruction,
+              quote: request.quote,
+            });
           }}
           onHandoffToBookEdit={(prompt) => {
             setStageSummaryOpen(false);

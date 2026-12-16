@@ -32,6 +32,27 @@ import {
   buildFullRecapHandoffPrompt,
   resolveBatchStageSummaryPollInterval,
 } from "./batchStageSummaryViewModel";
+import {
+  isFollowUpHandled,
+  loadStageSummaryTriage,
+  resolveFollowUpTriageState,
+  saveStageSummaryTriage,
+  type StageSummaryFollowUpTriageStatus,
+  type StageSummaryTriageMap,
+} from "./stageSummaryTriage";
+
+export interface StageSummaryLocalRewriteRequest {
+  chapterOrder: number;
+  title: string;
+  detail: string;
+  instruction: string;
+  quote: string | null;
+}
+
+export interface StageSummaryLocateQuoteRequest {
+  chapterOrder: number;
+  quote: string;
+}
 
 interface BatchStageSummaryCardProps {
   novelId: string;
@@ -40,6 +61,8 @@ interface BatchStageSummaryCardProps {
   compact?: boolean;
   externalRecord?: BatchStageSummaryRecord | null;
   onSelectChapterOrder?: (order: number) => void;
+  onLocateQuote?: (request: StageSummaryLocateQuoteRequest) => void;
+  onQuickLocalRewrite?: (request: StageSummaryLocalRewriteRequest) => void;
   onHandoffToBookEdit?: (prompt: string) => void;
   onGenerated?: (record: BatchStageSummaryRecord | null) => void;
 }
@@ -98,6 +121,8 @@ export function BatchStageSummaryCard({
   compact = false,
   externalRecord,
   onSelectChapterOrder,
+  onLocateQuote,
+  onQuickLocalRewrite,
   onHandoffToBookEdit,
   onGenerated,
 }: BatchStageSummaryCardProps) {
@@ -107,6 +132,8 @@ export function BatchStageSummaryCard({
   const [expanded, setExpanded] = useState(!compact);
   const [staleDiscardedNotice, setStaleDiscardedNotice] = useState(false);
   const [lastGenerateError, setLastGenerateError] = useState<string | null>(null);
+  const [triage, setTriage] = useState<StageSummaryTriageMap>({});
+  const [hideHandled, setHideHandled] = useState(false);
 
   useEffect(() => {
     setStaleDiscardedNotice(false);
@@ -127,6 +154,23 @@ export function BatchStageSummaryCard({
   const autoRunOnBatchComplete = projection?.settings.autoRunOnBatchComplete ?? false;
   const record = externalRecord !== undefined ? externalRecord : (projection?.latest ?? null);
   const wasServerInFlightRef = useRef(false);
+
+  useEffect(() => {
+    if (record?.id) {
+      setTriage(loadStageSummaryTriage(novelId, record.id));
+    } else {
+      setTriage({});
+    }
+  }, [novelId, record?.id]);
+
+  function updateFollowUpStatus(itemId: string, nextStatus: StageSummaryFollowUpTriageStatus) {
+    if (!record?.id) return;
+    setTriage((previous) => {
+      const next = { ...previous, [itemId]: nextStatus };
+      saveStageSummaryTriage(novelId, record.id, next);
+      return next;
+    });
+  }
 
   useEffect(() => {
     if (wasServerInFlightRef.current && !serverInFlight) {
@@ -405,19 +449,78 @@ export function BatchStageSummaryCard({
 
           {expanded ? (
             <div className="divide-y divide-border/50 border-t border-border/50 pt-2">
-              {record.summary.suggestedFollowUps.length > 0 ? (
+              {record.summary.suggestedFollowUps.length > 0 ? (() => {
+                const followUps = record.summary.suggestedFollowUps;
+                const quotesByOrder = new Map(
+                  record.summary.chapterChecks.map((check) => [check.chapterOrder, check.evidenceQuotes]),
+                );
+                const openCount = followUps.filter(
+                  (item) => !isFollowUpHandled(triage[item.id] ?? "open"),
+                ).length;
+                const visibleFollowUps = hideHandled
+                  ? followUps.filter((item) => !isFollowUpHandled(triage[item.id] ?? "open"))
+                  : followUps;
+                return (
                 <div className="space-y-2 py-2.5">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    {uiI18n.t("batchStageSummary.suggestedFollowUpsTitle", { ns: "directorNext" })}
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        {uiI18n.t("batchStageSummary.suggestedFollowUpsTitle", { ns: "directorNext" })}
+                      </p>
+                      <span className="text-[11px] text-muted-foreground">
+                        {uiI18n.t("batchStageSummary.triagePendingSummary", {
+                          ns: "directorNext",
+                          open: openCount,
+                          total: followUps.length,
+                        })}
+                      </span>
+                    </div>
+                    {openCount < followUps.length ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() => setHideHandled((prev) => !prev)}
+                      >
+                        {uiI18n.t(
+                          hideHandled ? "batchStageSummary.triageShowAll" : "batchStageSummary.triageHideHandled",
+                          { ns: "directorNext" },
+                        )}
+                      </Button>
+                    ) : null}
+                  </div>
                   <div className="divide-y divide-border/40">
-                    {record.summary.suggestedFollowUps.map((item) => (
-                      <div key={item.id} className="space-y-1.5 py-2 first:pt-0 last:pb-0">
+                    {visibleFollowUps.map((item) => {
+                      const triageState = resolveFollowUpTriageState(item, triage, record.freshness);
+                      const handled = isFollowUpHandled(triageState.status);
+                      const primaryOrder = item.affectedChapterOrders[0];
+                      const primaryQuote = quotesByOrder.get(primaryOrder)?.[0] ?? null;
+                      return (
+                      <div key={item.id} className={`space-y-1.5 py-2 first:pt-0 last:pb-0 ${handled ? "opacity-65" : ""}`}>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
                             {uiI18n.t(categoryLabelKey(item.category), { ns: "directorNext" })}
                           </span>
-                          <span className="font-medium text-foreground">{item.title}</span>
+                          <span className={`font-medium text-foreground ${handled ? "line-through" : ""}`}>{item.title}</span>
+                          {triageState.status === "resolved" ? (
+                            <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[11px] text-emerald-700 dark:text-emerald-300">
+                              {uiI18n.t("batchStageSummary.triageStatusResolved", { ns: "directorNext" })}
+                            </span>
+                          ) : triageState.status === "kept_original" ? (
+                            <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                              {uiI18n.t("batchStageSummary.triageStatusKeptOriginal", { ns: "directorNext" })}
+                            </span>
+                          ) : triageState.status === "deferred" ? (
+                            <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+                              {uiI18n.t("batchStageSummary.triageStatusDeferred", { ns: "directorNext" })}
+                            </span>
+                          ) : null}
+                          {triageState.needsRecheck ? (
+                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                              {uiI18n.t("batchStageSummary.triageNeedsRecheck", { ns: "directorNext" })}
+                            </span>
+                          ) : null}
                         </div>
                         <p className="text-xs leading-5 text-muted-foreground">{item.detail}</p>
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -438,6 +541,25 @@ export function BatchStageSummaryCard({
                                 </Button>
                               ))
                             : null}
+                          {onQuickLocalRewrite && primaryOrder ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-6 px-2 text-xs"
+                              onClick={() =>
+                                onQuickLocalRewrite({
+                                  chapterOrder: primaryOrder,
+                                  title: item.title,
+                                  detail: item.detail,
+                                  instruction: item.handoffPrompt,
+                                  quote: primaryQuote,
+                                })
+                              }
+                            >
+                              {uiI18n.t("batchStageSummary.quickLocalRewriteButton", { ns: "directorNext" })}
+                            </Button>
+                          ) : null}
                           {onHandoffToBookEdit ? (
                             <Button
                               type="button"
@@ -454,12 +576,57 @@ export function BatchStageSummaryCard({
                               })}
                             </Button>
                           ) : null}
+                          <div className="ml-auto flex flex-wrap items-center gap-1">
+                            {handled || triageState.status === "deferred" ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 px-1.5 text-[11px]"
+                                onClick={() => updateFollowUpStatus(item.id, "open")}
+                              >
+                                {uiI18n.t("batchStageSummary.triageReopen", { ns: "directorNext" })}
+                              </Button>
+                            ) : (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-6 px-1.5 text-[11px]"
+                                  onClick={() => updateFollowUpStatus(item.id, "resolved")}
+                                >
+                                  {uiI18n.t("batchStageSummary.triageMarkResolved", { ns: "directorNext" })}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-6 px-1.5 text-[11px]"
+                                  onClick={() => updateFollowUpStatus(item.id, "kept_original")}
+                                >
+                                  {uiI18n.t("batchStageSummary.triageKeepOriginal", { ns: "directorNext" })}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-6 px-1.5 text-[11px]"
+                                  onClick={() => updateFollowUpStatus(item.id, "deferred")}
+                                >
+                                  {uiI18n.t("batchStageSummary.triageDefer", { ns: "directorNext" })}
+                                </Button>
+                              </>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
-              ) : null}
+                );
+              })() : null}
 
               {record.summary.chapterChecks.length > 0 ? (
                 <div className="space-y-2 py-2.5">
@@ -531,12 +698,25 @@ export function BatchStageSummaryCard({
                               })}
                             </span>
                             {check.evidenceQuotes.map((quote, index) => (
-                              <blockquote
+                              <div
                                 key={`${check.chapterOrder}:q:${index}`}
-                                className="border-l-2 border-border pl-2 text-xs italic"
+                                className="flex flex-wrap items-start justify-between gap-2 border-l-2 border-border pl-2"
                               >
-                                {quote}
-                              </blockquote>
+                                <blockquote className="min-w-0 flex-1 text-xs italic">
+                                  {quote}
+                                </blockquote>
+                                {onLocateQuote ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-5 shrink-0 px-1.5 text-[11px]"
+                                    onClick={() => onLocateQuote({ chapterOrder: check.chapterOrder, quote })}
+                                  >
+                                    {uiI18n.t("batchStageSummary.locateQuoteButton", { ns: "directorNext" })}
+                                  </Button>
+                                ) : null}
+                              </div>
                             ))}
                           </div>
                         ) : null}

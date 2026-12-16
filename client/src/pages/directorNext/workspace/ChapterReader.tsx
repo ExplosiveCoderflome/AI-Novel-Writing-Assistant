@@ -923,7 +923,7 @@ export function ChapterReader({
           ref={proseRef}
           onMouseUp={handleProseSelectionCapture}
           onKeyUp={handleProseSelectionCapture}
-          className="space-y-6 leading-[2.15] tracking-wide text-foreground/90"
+          className="space-y-5 antialiased tracking-[0.01em] text-foreground/90"
           style={readingStyle}
         >
           {paragraphs.map((paragraph) => (

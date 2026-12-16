@@ -4,7 +4,11 @@ import { getDirectorBatchStageSummary } from "@/api/directorNext";
 import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
-import { BatchStageSummaryCard } from "./BatchStageSummaryCard";
+import {
+  BatchStageSummaryCard,
+  type StageSummaryLocalRewriteRequest,
+  type StageSummaryLocateQuoteRequest,
+} from "./BatchStageSummaryCard";
 import {
   resolveDefaultStageSummaryRange,
   validateStageSummaryRange,
@@ -23,6 +27,8 @@ interface BatchStageSummaryDialogProps {
   open: boolean;
   onClose: () => void;
   onSelectChapterId?: (chapterId: string) => void;
+  onLocateQuoteInChapter?: (chapterId: string, request: StageSummaryLocateQuoteRequest) => void;
+  onQuickLocalRewriteInChapter?: (chapterId: string, request: StageSummaryLocalRewriteRequest) => void;
   onHandoffToBookEdit?: (prompt: string) => void;
 }
 
@@ -33,6 +39,8 @@ export function BatchStageSummaryDialog({
   open,
   onClose,
   onSelectChapterId,
+  onLocateQuoteInChapter,
+  onQuickLocalRewriteInChapter,
   onHandoffToBookEdit,
 }: BatchStageSummaryDialogProps) {
   useUiTranslation("directorNext");
@@ -162,6 +170,22 @@ export function BatchStageSummaryDialog({
                     ? (order) => {
                         const chapterId = chapterIdByOrder.get(order);
                         if (chapterId) onSelectChapterId(chapterId);
+                      }
+                    : undefined
+                }
+                onLocateQuote={
+                  onLocateQuoteInChapter
+                    ? (request) => {
+                        const chapterId = chapterIdByOrder.get(request.chapterOrder);
+                        if (chapterId) onLocateQuoteInChapter(chapterId, request);
+                      }
+                    : undefined
+                }
+                onQuickLocalRewrite={
+                  onQuickLocalRewriteInChapter
+                    ? (request) => {
+                        const chapterId = chapterIdByOrder.get(request.chapterOrder);
+                        if (chapterId) onQuickLocalRewriteInChapter(chapterId, request);
                       }
                     : undefined
                 }

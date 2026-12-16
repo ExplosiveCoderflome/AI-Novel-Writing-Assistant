@@ -28,6 +28,7 @@ import { createNovelSnapshot, previewChapterAiRevision, previewChapterCursorCont
 import { getNovelHumanStyleFeedback, recordNovelHumanStyleFeedback, removeNovelHumanStyleFeedback, setNovelChapterProvenance } from "@/api/novel/chapters";
 
 import { buildHumanFeedbackInstruction, buildHumanFeedbackRepairBrief } from "@/pages/directorNext/workspace/selectionRange";
+import { resolveRevisionFocusParagraph } from "@/pages/directorNext/workspace/editing/directorChapterAdapter";
 import { queryKeys } from "@/api/queryKeys";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
@@ -123,6 +124,8 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
   const lastPreviewDiagnosticRef = useRef<ChapterEditorDiagnosticCard | undefined>(undefined);
   const lastContinuationRequestRef = useRef<ChapterEditorCursorContinuationRequest | null>(null);
   const initialImpactKeyRef = useRef<string | null>(null);
+  const initialRevisionFocusKeyRef = useRef<string | null>(null);
+  const [activeRevisionFocusParagraph, setActiveRevisionFocusParagraph] = useState<number | null>(null);
   const pendingContrastRef = useRef<{ issueTags: HumanStyleIssueTag[]; feedbackNote?: string } | null>(null);
   const qualityDebtDetails = useMemo(
     () => readChapterQualityDebtDetails(chapter?.riskFlags),
@@ -168,6 +171,8 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     setFocusRequestKey(0);
     lastContinuationRequestRef.current = null;
     initialImpactKeyRef.current = null;
+    initialRevisionFocusKeyRef.current = null;
+    setActiveRevisionFocusParagraph(null);
   }, [chapter?.id]);
 
   useEffect(() => {
@@ -701,6 +706,31 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
     });
   }, [contentDraft, isBusy, props.initialImpact, session.status]);
 
+  useEffect(() => {
+    const focus = props.initialRevisionFocus;
+    if (!focus || initialRevisionFocusKeyRef.current === focus.key || isBusy || session.status !== "idle") {
+      return;
+    }
+    const resolved = resolveRevisionFocusParagraph(contentDraft, focus);
+    initialRevisionFocusKeyRef.current = focus.key;
+    if (focus.instruction.trim()) {
+      setRevisionInstruction(focus.instruction.trim());
+    }
+    if (!resolved) {
+      return;
+    }
+    const target = getParagraphSelection(contentDraft, resolved.paragraph);
+    if (!target) {
+      return;
+    }
+    setActiveRevisionFocusParagraph(resolved.paragraph);
+    setSelection(target);
+    setCursorOffset(null);
+    setSelectedDiagnosticId(null);
+    setRevisionScope("selection");
+    setFocusRequestKey((current) => current + 1);
+  }, [contentDraft, isBusy, props.initialRevisionFocus, session.status]);
+
   const handleRunOperation = (operation: ChapterEditorOperation, customInstruction?: string) => {
     runRevision(
       operation === "custom" ? "freeform" : "preset",
@@ -985,6 +1015,34 @@ export default function ChapterEditorShell(props: ChapterEditorShellProps) {
         <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-primary/5 px-4 py-3 text-sm">
           <span className="font-medium">{t("reviewCharacterImpact")}</span>
           <span className="text-muted-foreground">{t("impactParagraph", { paragraph: props.initialImpact.paragraph })}</span>
+        </div>
+      ) : props.initialRevisionFocus ? (
+        <div role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl bg-primary/5 px-4 py-2.5 text-sm">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-foreground">{props.initialRevisionFocus.title}</span>
+              {activeRevisionFocusParagraph ? (
+                <span className="text-xs text-muted-foreground">
+                  {t("impactParagraph", { paragraph: activeRevisionFocusParagraph })}
+                </span>
+              ) : null}
+            </div>
+            {props.initialRevisionFocus.detail ? (
+              <p className="truncate text-xs text-muted-foreground">{props.initialRevisionFocus.detail}</p>
+            ) : null}
+          </div>
+          {props.initialRevisionFocus.instruction.trim() && selection && session.status === "idle" ? (
+            <Button
+              size="sm"
+              disabled={isBusy || isChapterLocked}
+              onClick={() => runRevision("freeform", "selection", {
+                instruction: revisionInstruction.trim() || props.initialRevisionFocus!.instruction.trim(),
+                selectionOverride: selection,
+              })}
+            >
+              {uiI18n.t("batchStageSummary.editorRunQuickRewrite", { ns: "directorNext" })}
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {(restored || hasExternalChange || storageError) ? (
