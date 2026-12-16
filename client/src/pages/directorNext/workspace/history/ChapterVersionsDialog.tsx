@@ -163,7 +163,7 @@ export function ChapterVersionsDialog({
       snapshotCreatedAt: formatSnapshotTime(selectedDetail.createdAt),
       currentText: workingText,
       historicalText: selectedDetail.content,
-      labels: buildLocalizedComparisonExportLabels(),
+      labels: buildLocalizedComparisonExportLabels({ isComparingDraft }),
     });
     const filename = buildHistoryExtractFilename({
       chapterOrder,

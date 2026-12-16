@@ -194,12 +194,30 @@ export function locateEvidenceParagraph(
       .filter((paragraph) => paragraph.normalized.includes(entry.normalized))
       .map((paragraph) => paragraph.index);
     if (matched.length === 1) {
+      const targetIndex = matched[0];
+      const priorSets = [...exactMatchSets, ...normalizedMatchSets];
+      const compatibleWithPrior = priorSets.length === 0
+        || priorSets.some((set) => set.indices.includes(targetIndex));
+      if (compatibleWithPrior) {
+        return {
+          paragraphIndex: targetIndex,
+          matchedQuote: entry.fragment,
+          ambiguous: false,
+          candidateParagraphIndices: matched,
+          matchMode: "normalized",
+        };
+      }
+      const primarySet = exactMatchSets[0] ?? normalizedMatchSets[0];
+      const combinedIndices = [...new Set([
+        ...primarySet.indices,
+        targetIndex,
+      ])].sort((a, b) => a - b);
       return {
-        paragraphIndex: matched[0],
-        matchedQuote: entry.fragment,
-        ambiguous: false,
-        candidateParagraphIndices: matched,
-        matchMode: "normalized",
+        paragraphIndex: combinedIndices[0],
+        matchedQuote: primarySet.quote,
+        ambiguous: true,
+        candidateParagraphIndices: combinedIndices,
+        matchMode: primarySet.matchMode,
       };
     }
     if (matched.length > 1) {

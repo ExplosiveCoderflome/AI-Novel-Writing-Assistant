@@ -72,3 +72,19 @@ const CONTEXT_GROUP_LABELS: Record<string, string> = {
 export function formatContextGroupLabel(group: string): string {
   return CONTEXT_GROUP_LABELS[group] ?? group;
 }
+
+export function resolveContextGroupLabel(keyOrId: string): string | null {
+  const normalized = keyOrId.trim();
+  if (!normalized) {
+    return null;
+  }
+  if (CONTEXT_GROUP_LABELS[normalized]) {
+    return CONTEXT_GROUP_LABELS[normalized];
+  }
+  for (const [key, label] of Object.entries(CONTEXT_GROUP_LABELS)) {
+    if (normalized.includes(key)) {
+      return label;
+    }
+  }
+  return null;
+}

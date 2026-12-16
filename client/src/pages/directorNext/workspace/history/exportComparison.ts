@@ -8,7 +8,9 @@ function localizedRowStatus(status: ParagraphDiffStatus): string {
   return uiI18n.t("historyAndCurve.rowStatusSame", { ns: "directorNext" });
 }
 
-export function buildLocalizedComparisonExportLabels(): HistoryComparisonExportLabels {
+export function buildLocalizedComparisonExportLabels(options?: {
+  isComparingDraft?: boolean;
+}): HistoryComparisonExportLabels {
   const isZh = !uiI18n.language || uiI18n.language.toLowerCase().startsWith("zh");
   return {
     untitledChapter: uiI18n.t("historyAndCurve.exportUntitledChapter", { ns: "directorNext" }),
@@ -38,7 +40,10 @@ export function buildLocalizedComparisonExportLabels(): HistoryComparisonExportL
         index: seq,
         status: localizedRowStatus(status),
       }),
-    currentProseSubheading: uiI18n.t("historyAndCurve.currentSavedLabel", { ns: "directorNext" }),
+    currentProseSubheading: uiI18n.t(
+      options?.isComparingDraft ? "historyAndCurve.currentDraftLabel" : "historyAndCurve.currentSavedLabel",
+      { ns: "directorNext" },
+    ),
     historyProseSubheading: uiI18n.t("historyAndCurve.snapshotVersionLabel", { ns: "directorNext" }),
   };
 }

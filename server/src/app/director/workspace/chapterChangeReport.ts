@@ -1,17 +1,29 @@
 import type {
   ChapterChangeCharacterItem,
   ChapterChangeDialogueInfluence,
+  ChapterChangeEvidenceFreshness,
   ChapterChangeForeshadowItem,
   ChapterChangeHighlight,
   ChapterChangeRelationItem,
   ChapterChangeReport,
   ChapterChangeResourceItem,
+  ChapterChangeRetrySync,
   ChapterChangeSyncStatus,
+  ChapterChangeSyncStep,
+  ChapterChangeSyncStepKey,
+  ChapterNextActualDelivery,
+  ChapterNextBasisItem,
+  ChapterNextChapterBasis,
 } from "@ai-novel/shared/types/director/chapterChangeReport";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
-import { readActiveManuscriptChapters } from "../../../modules/novel/manuscript/application/ManuscriptIsolation";
-import { MANUAL_CHAPTER_SYNC_TYPE } from "../../../services/novel/chapterEditor/synchronization";
+import {
+  buildTimelineSyncContentHash,
+  MANUAL_CHAPTER_SYNC_TYPE,
+  TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+  TIMELINE_MANUAL_SYNC_MODE,
+  type ManualChapterSyncPayload,
+} from "../../../services/novel/chapterEditor/synchronization/contracts";
 import {
   decodeInfluenceEvidencePayload,
   decodeInfluenceResolutionPayload,
@@ -19,10 +31,38 @@ import {
   findChapterResolutionInPayload,
 } from "../../../services/novel/characterDialogue/influenceMetadata";
 import { buildChapterArtifactContentHash } from "../../../services/novel/runtime/artifactSync/contracts";
+import {
+  readChapterContextDeliveryReceipt,
+  type StoredChapterContextDeliveryReceipt,
+} from "../../../services/novel/runtime/chapterContextDeliveryReceipt";
 import { readPendingPostRestoreFollowUp } from "../../../services/novel/snapshot/snapshotPostRestoreFollowUp";
 
 function compact(value: string | null | undefined): string {
   return String(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function parseJsonRecord(raw: string | null | undefined): Record<string, unknown> | null {
+  if (!raw?.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractCheckpointReason(metadataJson: string | null | undefined): string | null {
+  const parsed = parseJsonRecord(metadataJson);
+  if (!parsed) return null;
+  const direct = typeof parsed.reason === "string" ? compact(parsed.reason) : "";
+  if (direct) return direct;
+  const result = parsed.result && typeof parsed.result === "object"
+    ? (parsed.result as Record<string, unknown>)
+    : null;
+  const nested = result && typeof result.reason === "string" ? compact(result.reason) : "";
+  return nested || null;
 }
 
 function parseEvidenceStrings(raw: string | null | undefined): string[] {
@@ -57,6 +97,31 @@ function parseEvidenceStrings(raw: string | null | undefined): string[] {
   }
 }
 
+export interface ChapterChangeReportCheckpointInput {
+  contentHash: string;
+  artifactType: string;
+  syncMode?: string | null;
+  status: string;
+  sourceStage: string | null;
+  metadataJson?: string | null;
+  updatedAt?: Date | null;
+}
+
+export interface ChapterChangeReportJobStatusInput {
+  status: string;
+  lastError: string | null;
+  updatedAt?: Date | null;
+}
+
+export interface ChapterChangeReportNextChapterInput {
+  id: string;
+  order: number;
+  title: string;
+  hasProse: boolean;
+  taskSheet: string | null;
+  updatedAt: Date;
+}
+
 export interface ChapterChangeReportSourceInput {
   novelId: string;
   chapter: {
@@ -70,6 +135,13 @@ export interface ChapterChangeReportSourceInput {
   summaryText: string | null;
   summaryUpdatedAt?: Date | null;
   hasPendingRestoreFollowUp?: boolean;
+  pendingRestoreArtifactError?: string | null;
+  hasPendingRestoreVoiceFollowUp?: boolean;
+  pendingRestoreVoiceError?: string | null;
+  manualSyncJob?: ChapterChangeReportJobStatusInput | null;
+  timelineSyncJob?: ChapterChangeReportJobStatusInput | null;
+  nextChapter?: ChapterChangeReportNextChapterInput | null;
+  nextChapterDeliveryReceipt?: StoredChapterContextDeliveryReceipt | null;
   snapshot: {
     summary: string | null;
     updatedAt: Date;
@@ -94,12 +166,7 @@ export interface ChapterChangeReportSourceInput {
       payoffChapterId: string | null;
     }>;
   } | null;
-  checkpoints: Array<{
-    contentHash: string;
-    artifactType: string;
-    status: string;
-    sourceStage: string | null;
-  }>;
+  checkpoints: ChapterChangeReportCheckpointInput[];
   payoffItems: Array<{
     id: string;
     title: string;
@@ -136,13 +203,256 @@ export interface ChapterChangeReportSourceInput {
   }>;
 }
 
+function buildSyncSteps(input: {
+  proseContentHash: string;
+  timelineContentHash: string;
+  artifactCheckpoints: ChapterChangeReportCheckpointInput[];
+  timelineCheckpoints: ChapterChangeReportCheckpointInput[];
+  hasPendingRestoreArtifactFollowUp: boolean;
+  pendingRestoreArtifactError?: string | null;
+  hasPendingRestoreVoiceFollowUp: boolean;
+  pendingRestoreVoiceError?: string | null;
+  manualEditedAfterSync: boolean;
+  hasStaleArtifactVersionMismatch: boolean;
+  hasSnapshotOrSummary: boolean;
+  manualSyncJob?: ChapterChangeReportJobStatusInput | null;
+  timelineSyncJob?: ChapterChangeReportJobStatusInput | null;
+}): ChapterChangeSyncStep[] {
+  const currentArtifact = input.artifactCheckpoints.filter((cp) => cp.contentHash === input.proseContentHash);
+  const manualMarker = currentArtifact.find(
+    (cp) => cp.artifactType === MANUAL_CHAPTER_SYNC_TYPE && (!cp.syncMode || cp.syncMode === "manual"),
+  ) ?? currentArtifact.find((cp) => cp.artifactType === MANUAL_CHAPTER_SYNC_TYPE);
+
+  let artifactStep: ChapterChangeSyncStep;
+  if (input.hasPendingRestoreArtifactFollowUp) {
+    artifactStep = {
+      key: "artifact_sync",
+      label: "章节资料与伏笔整理",
+      status: "failed",
+      reason: compact(input.pendingRestoreArtifactError) || "正文已恢复，但本章资料整理任务登记失败，请补做资料整理。",
+      retryable: true,
+      contentHash: input.proseContentHash,
+      updatedAt: null,
+    };
+  } else if (manualMarker) {
+    const markerUpdatedAt = manualMarker.updatedAt ? manualMarker.updatedAt.toISOString() : null;
+    const jobFailed = input.manualSyncJob?.status === "failed" || input.manualSyncJob?.status === "dead";
+    if (manualMarker.status === "succeeded") {
+      artifactStep = {
+        key: "artifact_sync",
+        label: "章节资料与伏笔整理",
+        status: "complete",
+        reason: null,
+        retryable: false,
+        contentHash: manualMarker.contentHash,
+        updatedAt: markerUpdatedAt,
+      };
+    } else if (manualMarker.status === "failed" || jobFailed) {
+      artifactStep = {
+        key: "artifact_sync",
+        label: "章节资料与伏笔整理",
+        status: "failed",
+        reason: extractCheckpointReason(manualMarker.metadataJson)
+          || compact(input.manualSyncJob?.lastError)
+          || "章节资料同步未完成，可仅补做本项。",
+        retryable: true,
+        contentHash: manualMarker.contentHash,
+        updatedAt: markerUpdatedAt,
+      };
+    } else if (manualMarker.status === "superseded") {
+      artifactStep = {
+        key: "artifact_sync",
+        label: "章节资料与伏笔整理",
+        status: "stale",
+        reason: "正文版本已更新，需要重新同步当前正文资料。",
+        retryable: true,
+        contentHash: manualMarker.contentHash,
+        updatedAt: markerUpdatedAt,
+      };
+    } else {
+      artifactStep = {
+        key: "artifact_sync",
+        label: "章节资料与伏笔整理",
+        status: "syncing",
+        reason: "正在后台整理本章剧情、人物与伏笔变化。",
+        retryable: false,
+        contentHash: manualMarker.contentHash,
+        updatedAt: markerUpdatedAt,
+      };
+    }
+  } else {
+    const runningCurrent = currentArtifact.find((cp) => cp.status === "running" || cp.status === "ready" || cp.status === "pending");
+    const failedCurrent = currentArtifact.find((cp) => cp.status === "failed");
+    const succeededCurrent = currentArtifact.find((cp) => cp.status === "succeeded");
+    if (runningCurrent) {
+      artifactStep = {
+        key: "artifact_sync",
+        label: "章节资料与伏笔整理",
+        status: "syncing",
+        reason: "正在后台整理本章剧情、人物与伏笔变化。",
+        retryable: false,
+        contentHash: runningCurrent.contentHash,
+        updatedAt: runningCurrent.updatedAt ? runningCurrent.updatedAt.toISOString() : null,
+      };
+    } else if (failedCurrent) {
+      artifactStep = {
+        key: "artifact_sync",
+        label: "章节资料与伏笔整理",
+        status: "failed",
+        reason: extractCheckpointReason(failedCurrent.metadataJson) || "章节资料同步失败，可仅补做本项。",
+        retryable: true,
+        contentHash: failedCurrent.contentHash,
+        updatedAt: failedCurrent.updatedAt ? failedCurrent.updatedAt.toISOString() : null,
+      };
+    } else if (succeededCurrent && !input.manualEditedAfterSync) {
+      artifactStep = {
+        key: "artifact_sync",
+        label: "章节资料与伏笔整理",
+        status: "complete",
+        reason: null,
+        retryable: false,
+        contentHash: succeededCurrent.contentHash,
+        updatedAt: succeededCurrent.updatedAt ? succeededCurrent.updatedAt.toISOString() : null,
+      };
+    } else if (input.manualEditedAfterSync || input.hasStaleArtifactVersionMismatch) {
+      artifactStep = {
+        key: "artifact_sync",
+        label: "章节资料与伏笔整理",
+        status: "stale",
+        reason: "正文已手动更新，旧版章节资料已过期，补做同步后更新。",
+        retryable: true,
+        contentHash: input.proseContentHash,
+        updatedAt: null,
+      };
+    } else if (input.hasSnapshotOrSummary) {
+      artifactStep = {
+        key: "artifact_sync",
+        label: "章节资料与伏笔整理",
+        status: "complete",
+        reason: null,
+        retryable: false,
+        contentHash: input.proseContentHash,
+        updatedAt: null,
+      };
+    } else {
+      artifactStep = {
+        key: "artifact_sync",
+        label: "章节资料与伏笔整理",
+        status: "stale",
+        reason: "正文已保存，等待同步章节变化记录。",
+        retryable: true,
+        contentHash: input.proseContentHash,
+        updatedAt: null,
+      };
+    }
+  }
+
+  const succeededCurrentTimeline = input.timelineCheckpoints.find(
+    (cp) => cp.contentHash === input.timelineContentHash && cp.status === "succeeded",
+  );
+  const currentTimeline = input.timelineCheckpoints.filter((cp) => cp.contentHash === input.timelineContentHash);
+  const manualTimeline = succeededCurrentTimeline
+    ?? currentTimeline.find((cp) => cp.syncMode === TIMELINE_MANUAL_SYNC_MODE)
+    ?? currentTimeline[0];
+  let timelineStep: ChapterChangeSyncStep;
+  if (manualTimeline) {
+    const timelineUpdatedAt = manualTimeline.updatedAt ? manualTimeline.updatedAt.toISOString() : null;
+    const jobFailed = input.timelineSyncJob?.status === "failed" || input.timelineSyncJob?.status === "dead";
+    if (manualTimeline.status === "succeeded") {
+      timelineStep = {
+        key: "timeline_sync",
+        label: "事件与时间线整理",
+        status: "complete",
+        reason: null,
+        retryable: false,
+        contentHash: manualTimeline.contentHash,
+        updatedAt: timelineUpdatedAt,
+      };
+    } else if (manualTimeline.status === "failed" || jobFailed) {
+      timelineStep = {
+        key: "timeline_sync",
+        label: "事件与时间线整理",
+        status: "failed",
+        reason: extractCheckpointReason(manualTimeline.metadataJson)
+          || compact(input.timelineSyncJob?.lastError)
+          || "事件与时间线整理失败，可仅补做本项。",
+        retryable: true,
+        contentHash: manualTimeline.contentHash,
+        updatedAt: timelineUpdatedAt,
+      };
+    } else if (manualTimeline.status === "stale" || manualTimeline.status === "superseded") {
+      timelineStep = {
+        key: "timeline_sync",
+        label: "事件与时间线整理",
+        status: "stale",
+        reason: "正文版本已更新，事件与时间线需按当前正文重新整理。",
+        retryable: true,
+        contentHash: manualTimeline.contentHash,
+        updatedAt: timelineUpdatedAt,
+      };
+    } else {
+      timelineStep = {
+        key: "timeline_sync",
+        label: "事件与时间线整理",
+        status: "syncing",
+        reason: "正在按当前正文整理事件与时间线。",
+        retryable: false,
+        contentHash: manualTimeline.contentHash,
+        updatedAt: timelineUpdatedAt,
+      };
+    }
+  } else if (input.timelineCheckpoints.length > 0) {
+    timelineStep = {
+      key: "timeline_sync",
+      label: "事件与时间线整理",
+      status: "stale",
+      reason: "正文已更新，旧版事件与时间线记录已过期，需按当前正文补做。",
+      retryable: true,
+      contentHash: input.timelineContentHash,
+      updatedAt: null,
+    };
+  } else {
+    timelineStep = {
+      key: "timeline_sync",
+      label: "事件与时间线整理",
+      status: "skipped",
+      reason: null,
+      retryable: false,
+      contentHash: null,
+      updatedAt: null,
+    };
+  }
+
+  const voiceStep: ChapterChangeSyncStep = input.hasPendingRestoreVoiceFollowUp
+    ? {
+      key: "voice_reverification",
+      label: "角色声线原句核验",
+      status: "failed",
+      reason: compact(input.pendingRestoreVoiceError) || "角色声线原句核验未完成，请补做核验。",
+      retryable: true,
+      contentHash: input.proseContentHash,
+      updatedAt: null,
+    }
+    : {
+      key: "voice_reverification",
+      label: "角色声线原句核验",
+      status: "complete",
+      reason: null,
+      retryable: false,
+      contentHash: input.proseContentHash,
+      updatedAt: null,
+    };
+
+  return [artifactStep, timelineStep, voiceStep];
+}
+
 export function buildChapterChangeReport(input: ChapterChangeReportSourceInput): ChapterChangeReport {
   const trimmed = input.chapter.content?.trim() ?? "";
   const proseSaved = trimmed.length > 0;
   const wordCount = proseSaved ? Array.from(trimmed).length : 0;
   const contentHash = proseSaved ? buildChapterArtifactContentHash(input.chapter.content!) : null;
 
-  if (!proseSaved) {
+  if (!proseSaved || !contentHash) {
     return {
       novelId: input.novelId,
       chapterId: input.chapter.id,
@@ -168,29 +478,82 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
       relationChanges: [],
       foreshadowChanges: [],
       resourceChanges: [],
+      syncSteps: [],
+      evidenceFreshness: {
+        status: "fresh",
+        proseContentHash: null,
+        syncedContentHash: null,
+        reason: null,
+        hasStaleItems: false,
+      },
+      nextChapterBasis: null,
+      retrySync: {
+        canRetry: false,
+        retryableSteps: [],
+        hasPendingRestoreFollowUp: false,
+      },
     };
   }
 
-  const currentCheckpoints = input.checkpoints.filter((cp) => cp.contentHash === contentHash);
-  const olderCheckpoints = input.checkpoints.filter((cp) => cp.contentHash !== contentHash);
-  const hasRunningCurrent = currentCheckpoints.some((cp) => cp.status === "running" || cp.status === "ready" || cp.status === "pending");
+  const timelineContentHash = buildTimelineSyncContentHash(input.chapter.content!);
+  const artifactCheckpoints = input.checkpoints.filter(
+    (cp) => cp.artifactType !== TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+  );
+  const timelineCheckpoints = input.checkpoints.filter(
+    (cp) => cp.artifactType === TIMELINE_FINALIZATION_ARTIFACT_TYPE,
+  );
+
+  const currentCheckpoints = artifactCheckpoints.filter((cp) => cp.contentHash === contentHash);
+  const olderCheckpoints = artifactCheckpoints.filter((cp) => cp.contentHash !== contentHash);
+  const hasRunningCurrent = currentCheckpoints.some(
+    (cp) => cp.status === "running" || cp.status === "ready" || cp.status === "pending",
+  );
   const hasFailedCurrent = currentCheckpoints.some((cp) => cp.status === "failed");
-  const hasOnlySupersededCurrent = currentCheckpoints.length > 0 && currentCheckpoints.every((cp) => cp.status === "superseded");
+  const hasOnlySupersededCurrent = currentCheckpoints.length > 0
+    && currentCheckpoints.every((cp) => cp.status === "superseded");
   const hasSucceededCurrent = currentCheckpoints.some((cp) => cp.status === "succeeded");
   const hasPendingRestoreFollowUp = Boolean(input.hasPendingRestoreFollowUp);
+  const hasPendingRestoreVoiceFollowUp = Boolean(input.hasPendingRestoreVoiceFollowUp);
   const manualEditedAfterSync = Boolean(
     input.chapter.humanEditedAt
     && !currentCheckpoints.some((cp) => cp.artifactType === MANUAL_CHAPTER_SYNC_TYPE && cp.status === "succeeded")
     && (!input.snapshot || input.snapshot.updatedAt < input.chapter.humanEditedAt),
   );
-  const hasStaleVersionMismatch = (currentCheckpoints.length === 0 && olderCheckpoints.length > 0) || hasOnlySupersededCurrent;
+  const hasStaleVersionMismatch = (currentCheckpoints.length === 0 && olderCheckpoints.length > 0)
+    || hasOnlySupersededCurrent;
+
+  const syncSteps = buildSyncSteps({
+    proseContentHash: contentHash,
+    timelineContentHash,
+    artifactCheckpoints,
+    timelineCheckpoints,
+    hasPendingRestoreArtifactFollowUp: hasPendingRestoreFollowUp,
+    pendingRestoreArtifactError: input.pendingRestoreArtifactError,
+    hasPendingRestoreVoiceFollowUp,
+    pendingRestoreVoiceError: input.pendingRestoreVoiceError,
+    manualEditedAfterSync,
+    hasStaleArtifactVersionMismatch: hasStaleVersionMismatch,
+    hasSnapshotOrSummary: Boolean(input.snapshot || input.summaryText),
+    manualSyncJob: input.manualSyncJob,
+    timelineSyncJob: input.timelineSyncJob,
+  });
+
+  const artifactStep = syncSteps.find((step) => step.key === "artifact_sync")!;
+  const failedSteps = syncSteps.filter((step) => step.status === "failed");
+  const syncingSteps = syncSteps.filter((step) => step.status === "syncing");
 
   let syncStatus: ChapterChangeSyncStatus = "complete";
   let syncStatusMessage = "正文已保存，章节资料已同步。";
   if (hasPendingRestoreFollowUp) {
     syncStatus = "partial";
     syncStatusMessage = "正文已恢复，但本章资料整理任务登记失败，请补做资料整理。";
-  } else if (hasRunningCurrent) {
+  } else if (failedSteps.length > 0) {
+    syncStatus = "partial";
+    const firstFailed = failedSteps[0];
+    syncStatusMessage = firstFailed.reason
+      ? `${firstFailed.label}失败：${firstFailed.reason}`
+      : `${firstFailed.label}未完成，可仅补做失败项。`;
+  } else if (syncingSteps.length > 0 || hasRunningCurrent) {
     syncStatus = "syncing";
     syncStatusMessage = "正文已保存，章节资料整理中。";
   } else if (hasFailedCurrent || manualEditedAfterSync || hasStaleVersionMismatch) {
@@ -203,15 +566,36 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     syncStatusMessage = "正文已保存，等待同步章节变化记录。";
   }
 
-  const staleEvidence =
+  const artifactEvidenceInvalidated =
     hasPendingRestoreFollowUp
+    || artifactStep.status === "failed"
+    || artifactStep.status === "syncing"
     || hasRunningCurrent
     || hasFailedCurrent
     || manualEditedAfterSync
     || hasStaleVersionMismatch;
+  const staleEvidence =
+    artifactEvidenceInvalidated
+    || artifactStep.status === "stale";
   const staleRecap =
     staleEvidence
-    || (!hasSucceededCurrent && input.checkpoints.length > 0);
+    || (!hasSucceededCurrent && artifactCheckpoints.length > 0);
+
+  const lastSucceededCheckpoint = [...artifactCheckpoints]
+    .filter((cp) => cp.status === "succeeded")
+    .sort((left, right) => (right.updatedAt?.getTime() ?? 0) - (left.updatedAt?.getTime() ?? 0))[0] ?? null;
+
+  const evidenceFreshness: ChapterChangeEvidenceFreshness = {
+    status: staleEvidence ? (syncStatus === "syncing" ? "syncing" : "stale") : "fresh",
+    proseContentHash: contentHash,
+    syncedContentHash: lastSucceededCheckpoint?.contentHash ?? null,
+    reason: staleEvidence
+      ? (syncStatus === "syncing"
+        ? "正文已更新，正在按当前版本重新整理回顾与原句证据。"
+        : "当前正文版本与已同步资料不一致，旧版回顾与原句证据已失效，请补做同步后核对。")
+      : null,
+    hasStaleItems: staleEvidence,
+  };
 
   const dialogueInfluences: ChapterChangeDialogueInfluence[] = input.dialogueInfluences.map((item) => {
     const decodedEvidence = decodeInfluenceEvidencePayload(item.evidenceJson);
@@ -232,11 +616,16 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     // Always verify every quote individually against the current chapter prose so fabricated or
     // partially mismatched quotes are never surfaced as applied evidence.
     const chapterQuotes = filterQuotesPresentInProse(rawChapterQuotes, input.chapter.content, 3);
-    const evidenceQuotes = staleEvidence ? [] : chapterQuotes;
+    const verifiedForExactCurrentProse = Boolean(
+      chapterResolution?.contentHash
+      && chapterResolution.contentHash === contentHash
+      && !artifactEvidenceInvalidated,
+    );
+    const evidenceQuotes = (staleEvidence && !verifiedForExactCurrentProse) ? [] : chapterQuotes;
     const appliedInThisChapter = chapterResolution
       ? (chapterResolution.status === "applied" && !resolutionHashMismatch && evidenceQuotes.length > 0)
       : (!hasPerChapterResolutions && item.status === "applied" && item.resolvedChapterId === input.chapter.id && evidenceQuotes.length > 0);
-    const unappliedReason = !appliedInThisChapter && !staleEvidence
+    const unappliedReason = !appliedInThisChapter && (!staleEvidence || verifiedForExactCurrentProse)
       ? (chapterResolution
         ? (chapterResolution.status === "defer" && !resolutionHashMismatch ? (chapterResolution.unappliedReason ?? null) : null)
         : (!hasPerChapterResolutions
@@ -304,13 +693,15 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
   for (const item of input.payoffItems) {
     const kind = classifyForeshadowKind(item.setupChapterId, item.payoffChapterId, item.currentStatus);
     const dedupeKey = item.title.trim().toLowerCase() || item.id;
+    const rawQuotes = parseEvidenceStrings(item.evidenceJson);
+    const verifiedQuotes = staleEvidence ? [] : filterQuotesPresentInProse(rawQuotes, input.chapter.content, 3);
     foreshadowMap.set(dedupeKey, {
       id: item.id,
       title: item.title,
       summary: compact(item.summary),
       status: item.currentStatus,
       kind,
-      evidenceQuotes: staleEvidence ? [] : parseEvidenceStrings(item.evidenceJson),
+      evidenceQuotes: verifiedQuotes,
     });
   }
   for (const item of input.snapshot?.foreshadowStates ?? []) {
@@ -340,6 +731,7 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
   const newForeshadows = foreshadowChanges.filter((item) => item.kind === "setup").length;
   const resolvedForeshadows = foreshadowChanges.filter((item) => item.kind === "paid_off").length;
 
+  const highlightSourceKind = staleEvidence ? ("pending_check" as const) : ("confirmed_fact" as const);
   const highlights: ChapterChangeHighlight[] = [];
   for (const item of appliedInfluences) {
     if (highlights.length >= 3) break;
@@ -350,6 +742,8 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
       detail: item.summary,
       evidenceQuotes: item.evidenceQuotes,
       characterId: item.characterId,
+      sourceKind: "confirmed_fact",
+      evidenceStatus: item.evidenceQuotes.length > 0 ? "verified" : "unverified",
     });
   }
   for (const item of foreshadowChanges.filter((entry) => entry.kind === "paid_off" || entry.kind === "setup")) {
@@ -360,6 +754,8 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
       title: item.kind === "paid_off" ? `回收伏笔：${item.title}` : `新增伏笔：${item.title}`,
       detail: item.summary,
       evidenceQuotes: item.evidenceQuotes,
+      sourceKind: highlightSourceKind,
+      evidenceStatus: staleEvidence ? "stale" : item.evidenceQuotes.length > 0 ? "verified" : "unverified",
     });
   }
   for (const item of relationChanges) {
@@ -370,6 +766,8 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
       title: `人物关系：${item.sourceCharacterName} ↔ ${item.targetCharacterName}`,
       detail: item.summary,
       evidenceQuotes: [],
+      sourceKind: highlightSourceKind,
+      evidenceStatus: staleEvidence ? "stale" : "unverified",
     });
   }
   for (const item of characterChanges) {
@@ -381,12 +779,166 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
       detail: item.summary,
       evidenceQuotes: [],
       characterId: item.characterId,
+      sourceKind: highlightSourceKind,
+      evidenceStatus: staleEvidence ? "stale" : "unverified",
     });
   }
 
   const recap = staleRecap
     ? null
     : (compact(input.summaryText) || compact(input.snapshot?.summary) || null);
+
+  // Build next-chapter basis (T09): up to 3 prioritized items distinguishing confirmed facts,
+  // planned guidance/tasks, and pending checks, plus actual delivery receipt when N+1 is written.
+  const targetChapterOrder = input.nextChapter?.order ?? (input.chapter.order + 1);
+  const predictedItems: ChapterNextBasisItem[] = [];
+  const pushBasis = (item: ChapterNextBasisItem) => {
+    if (predictedItems.length >= 3) return;
+    if (predictedItems.some((existing) => existing.id === item.id)) return;
+    predictedItems.push(item);
+  };
+
+  if (staleEvidence) {
+    pushBasis({
+      id: `pending:sync:${input.chapter.id}`,
+      sourceKind: "pending_check",
+      category: "recap",
+      title: `第 ${input.chapter.order} 章最新正文待同步`,
+      detail: failedSteps.length > 0
+        ? `${failedSteps[0].label}失败，补做完成后第 ${targetChapterOrder} 章才会引用本章最新事实。`
+        : syncStatus === "syncing"
+          ? `本章资料正在整理中，完成后将自动作为第 ${targetChapterOrder} 章正式依据。`
+          : `本章正文已修改，需补做资料同步后才能作为第 ${targetChapterOrder} 章正式依据。`,
+      evidenceQuotes: [],
+      verifiedAgainstCurrentProse: false,
+    });
+  }
+
+  // Confirmed facts from current chapter (only when synced to current prose)
+  if (!staleEvidence) {
+    for (const item of foreshadowChanges.filter((entry) => entry.kind === "setup" || entry.kind === "updated")) {
+      pushBasis({
+        id: `basis:foreshadow:${item.id}`,
+        sourceKind: "confirmed_fact",
+        category: "foreshadow",
+        title: `承接伏笔：${item.title}`,
+        detail: item.summary,
+        evidenceQuotes: item.evidenceQuotes,
+        verifiedAgainstCurrentProse: item.evidenceQuotes.length > 0,
+      });
+    }
+    for (const item of characterChanges) {
+      pushBasis({
+        id: `basis:character:${item.characterId}`,
+        sourceKind: "confirmed_fact",
+        category: "character",
+        title: `人物新状态：${item.characterName}`,
+        detail: item.summary,
+        evidenceQuotes: [],
+        verifiedAgainstCurrentProse: true,
+        characterId: item.characterId,
+      });
+    }
+    if (recap) {
+      pushBasis({
+        id: `basis:recap:${input.chapter.id}`,
+        sourceKind: "confirmed_fact",
+        category: "recap",
+        title: `第 ${input.chapter.order} 章已同步剧情摘要`,
+        detail: recap,
+        evidenceQuotes: [],
+        verifiedAgainstCurrentProse: true,
+      });
+    }
+  }
+
+  // Planned guidance targeting chapter N+1
+  for (const influence of dialogueInfluences) {
+    const targetsNext =
+      (influence.status === "active" || influence.status === "applied")
+      && influence.targetStartChapterOrder <= targetChapterOrder
+      && influence.targetEndChapterOrder >= targetChapterOrder;
+    if (!targetsNext) continue;
+    pushBasis({
+      id: `basis:influence:${influence.id}`,
+      sourceKind: "planned",
+      category: "dialogue_influence",
+      title: `角色对话计划：${influence.characterName}`,
+      detail: influence.behaviorGuidance || influence.summary,
+      evidenceQuotes: influence.evidenceQuotes,
+      verifiedAgainstCurrentProse: influence.evidenceQuotes.length > 0,
+      characterId: influence.characterId,
+    });
+  }
+
+  if (input.nextChapter?.taskSheet?.trim()) {
+    pushBasis({
+      id: `basis:plan:${input.nextChapter.id}`,
+      sourceKind: "planned",
+      category: "plan",
+      title: `第 ${targetChapterOrder} 章写作任务`,
+      detail: compact(input.nextChapter.taskSheet).slice(0, 180),
+      evidenceQuotes: [],
+      verifiedAgainstCurrentProse: false,
+    });
+  }
+
+  let actualDelivery: ChapterNextActualDelivery | null = null;
+  if (input.nextChapter?.hasProse) {
+    const receipt = input.nextChapterDeliveryReceipt ?? null;
+    if (receipt) {
+      const omitted = [...receipt.omittedMaterials];
+      const receiptTime = Date.parse(receipt.recordedAt);
+      if (
+        staleEvidence
+        || (Number.isFinite(receiptTime) && input.chapter.updatedAt.getTime() > receiptTime)
+      ) {
+        omitted.unshift({
+          id: `stale_previous_chapter:${input.chapter.id}`,
+          label: `第 ${input.chapter.order} 章最新改动`,
+          reason: staleEvidence
+            ? "本章当前正文资料尚未同步完成，未进入第下一章正式上下文。"
+            : `本章最新修改晚于第 ${targetChapterOrder} 章生成时间，当时送入模型的是更早版本。`,
+        });
+      }
+      actualDelivery = {
+        recorded: true,
+        recordedAt: receipt.recordedAt || null,
+        promptVersion: receipt.promptVersion || null,
+        includedMaterials: receipt.includedMaterials,
+        omittedMaterials: omitted,
+        note: null,
+      };
+    } else {
+      actualDelivery = {
+        recorded: false,
+        recordedAt: null,
+        promptVersion: null,
+        includedMaterials: [],
+        omittedMaterials: [],
+        note: `第 ${targetChapterOrder} 章正文已保存，暂无模型上下文送入回执（可能为手工编写或旧版本生成）。`,
+      };
+    }
+  }
+
+  const nextChapterBasis: ChapterNextChapterBasis = {
+    targetChapterOrder,
+    targetChapterId: input.nextChapter?.id ?? null,
+    targetChapterTitle: input.nextChapter?.title ?? null,
+    targetChapterWritten: Boolean(input.nextChapter?.hasProse),
+    predictedItems,
+    actualDelivery,
+  };
+
+  const retryableSteps: ChapterChangeSyncStepKey[] = syncSteps
+    .filter((step) => step.retryable)
+    .map((step) => step.key);
+
+  const retrySync: ChapterChangeRetrySync = {
+    canRetry: retryableSteps.length > 0,
+    retryableSteps,
+    hasPendingRestoreFollowUp: hasPendingRestoreFollowUp || hasPendingRestoreVoiceFollowUp,
+  };
 
   return {
     novelId: input.novelId,
@@ -413,24 +965,117 @@ export function buildChapterChangeReport(input: ChapterChangeReportSourceInput):
     relationChanges,
     foreshadowChanges,
     resourceChanges,
+    syncSteps,
+    evidenceFreshness,
+    nextChapterBasis,
+    retrySync,
   };
+}
+
+async function findNextActiveChapter(
+  novelId: string,
+  currentOrder: number,
+  manuscriptProjectId: string | null,
+): Promise<{
+  id: string;
+  order: number;
+  title: string;
+  content: string | null;
+  taskSheet: string | null;
+  updatedAt: Date;
+} | null> {
+  if (!manuscriptProjectId) {
+    return prisma.chapter.findFirst({
+      where: { novelId, order: { gt: currentOrder } },
+      orderBy: { order: "asc" },
+      select: { id: true, order: true, title: true, content: true, taskSheet: true, updatedAt: true },
+    });
+  }
+
+  let cursorOrder = currentOrder;
+  const pageSize = 50;
+  for (let page = 0; page < 100; page += 1) {
+    const candidates = await prisma.chapter.findMany({
+      where: { novelId, order: { gt: cursorOrder } },
+      orderBy: { order: "asc" },
+      take: pageSize,
+      select: { id: true, order: true },
+    });
+    if (candidates.length === 0) {
+      return null;
+    }
+    const candidateIds = candidates.map((item) => item.id);
+    const activeUnits = await prisma.manuscriptUnit.findMany({
+      where: {
+        projectId: manuscriptProjectId,
+        status: "active",
+        OR: [
+          { chapterId: { in: candidateIds } },
+          { segmentId: { in: candidateIds } },
+        ],
+      },
+      select: { chapterId: true, segmentId: true },
+    });
+    const activeIds = new Set<string>();
+    for (const unit of activeUnits) {
+      if (unit.chapterId) activeIds.add(unit.chapterId);
+      if (unit.segmentId) activeIds.add(unit.segmentId);
+    }
+    const nextActive = candidates.find((item) => activeIds.has(item.id));
+    if (nextActive) {
+      return prisma.chapter.findUnique({
+        where: { id: nextActive.id },
+        select: { id: true, order: true, title: true, content: true, taskSheet: true, updatedAt: true },
+      });
+    }
+    if (candidates.length < pageSize) {
+      return null;
+    }
+    cursorOrder = candidates[candidates.length - 1].order;
+  }
+  return null;
 }
 
 /** Read-only chapter change projection from saved prose, sync receipts, and state tables; zero extra LLM calls. */
 export async function readChapterChangeReport(novelId: string, chapterId: string): Promise<ChapterChangeReport> {
-  const chapter = await prisma.chapter.findFirst({
-    where: { id: chapterId, novelId },
-    select: { id: true, order: true, title: true, content: true, humanEditedAt: true, updatedAt: true },
-  });
+  const [chapter, manuscriptProject] = await Promise.all([
+    prisma.chapter.findFirst({
+      where: { id: chapterId, novelId },
+      select: { id: true, order: true, title: true, content: true, humanEditedAt: true, updatedAt: true },
+    }),
+    prisma.manuscriptProject.findUnique({
+      where: { novelId },
+      select: { id: true },
+    }),
+  ]);
   if (!chapter) {
     throw new AppError("章节不存在。", 404);
   }
-  const activeChapters = await readActiveManuscriptChapters(prisma, novelId);
-  if (activeChapters && !activeChapters.some((item) => item.id === chapterId)) {
-    throw new AppError("本章已停用。", 409);
+  if (manuscriptProject) {
+    const activeUnit = await prisma.manuscriptUnit.findFirst({
+      where: {
+        projectId: manuscriptProject.id,
+        status: "active",
+        OR: [{ chapterId }, { segmentId: chapterId }],
+      },
+      select: { id: true },
+    });
+    if (!activeUnit) {
+      throw new AppError("本章已停用。", 409);
+    }
   }
 
-  const [summaryRow, snapshotRow, checkpoints, payoffItems, resourceItems, dialogueInfluences, pendingFollowUp] = await Promise.all([
+  const nextChapterRow = await findNextActiveChapter(novelId, chapter.order, manuscriptProject?.id ?? null);
+  const nextOrder = nextChapterRow?.order ?? (chapter.order + 1);
+  const [
+    summaryRow,
+    snapshotRow,
+    checkpoints,
+    payoffItems,
+    resourceItems,
+    dialogueInfluences,
+    pendingFollowUp,
+  ] = await Promise.all([
     prisma.chapterSummary.findFirst({
       where: { novelId, chapterId },
       select: { summary: true, updatedAt: true },
@@ -453,7 +1098,15 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
     }),
     prisma.chapterArtifactSyncCheckpoint.findMany({
       where: { novelId, chapterId },
-      select: { contentHash: true, artifactType: true, status: true, sourceStage: true },
+      select: {
+        contentHash: true,
+        artifactType: true,
+        syncMode: true,
+        status: true,
+        sourceStage: true,
+        metadataJson: true,
+        updatedAt: true,
+      },
     }),
     prisma.payoffLedgerItem.findMany({
       where: {
@@ -503,7 +1156,7 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
           { resolvedChapterId: chapterId },
           {
             status: { in: ["active", "applied", "expired", "superseded"] },
-            targetStartChapterOrder: { lte: chapter.order },
+            targetStartChapterOrder: { lte: nextOrder },
             targetEndChapterOrder: { gte: chapter.order },
           },
         ],
@@ -518,19 +1171,77 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
   const currentContentHash = chapter.content?.trim()
     ? buildChapterArtifactContentHash(chapter.content)
     : null;
-  const hasPendingRestoreFollowUp = Boolean(
-    pendingFollowUp
+  const currentTimelineHash = chapter.content?.trim()
+    ? buildTimelineSyncContentHash(chapter.content)
+    : null;
+
+  const manualMarker = currentContentHash
+    ? checkpoints.find(
+      (cp) => cp.contentHash === currentContentHash && cp.artifactType === MANUAL_CHAPTER_SYNC_TYPE,
+    )
+    : null;
+  const manualRevision = (parseJsonRecord(manualMarker?.metadataJson) as Partial<ManualChapterSyncPayload> | null)?.revision;
+
+  const timelineMarker = currentTimelineHash
+    ? checkpoints.find(
+      (cp) => cp.contentHash === currentTimelineHash
+        && cp.artifactType === TIMELINE_FINALIZATION_ARTIFACT_TYPE
+        && cp.syncMode === TIMELINE_MANUAL_SYNC_MODE,
+    )
+    : null;
+  const timelineJobKey = parseJsonRecord(timelineMarker?.metadataJson)?.jobKey;
+
+  const [manualSyncJob, timelineSyncJob, nextChapterDeliveryReceipt] = await Promise.all([
+    manualRevision && typeof prisma.novelSideEffectJob?.findUnique === "function"
+      ? prisma.novelSideEffectJob.findUnique({
+        where: { idempotencyKey: `chapter.manualSync:${chapterId}:${manualRevision}` },
+        select: { status: true, lastError: true, updatedAt: true },
+      }).catch(() => null)
+      : Promise.resolve(null),
+    typeof timelineJobKey === "string" && timelineJobKey && typeof prisma.novelSideEffectJob?.findUnique === "function"
+      ? prisma.novelSideEffectJob.findUnique({
+        where: { idempotencyKey: timelineJobKey },
+        select: { status: true, lastError: true, updatedAt: true },
+      }).catch(() => null)
+      : Promise.resolve(null),
+    nextChapterRow?.content?.trim()
+      ? readChapterContextDeliveryReceipt(novelId, nextChapterRow.id)
+      : Promise.resolve(null),
+  ]);
+
+  const pendingArtifactFailure = pendingFollowUp
     && currentContentHash
     && pendingFollowUp.contentHash === currentContentHash
-    && pendingFollowUp.failedTasks.some((task) => task.task === "chapter_artifact_sync"),
-  );
+    ? pendingFollowUp.failedTasks.find((task) => task.task === "chapter_artifact_sync") ?? null
+    : null;
+  const pendingVoiceFailure = pendingFollowUp
+    && currentContentHash
+    && pendingFollowUp.contentHash === currentContentHash
+    ? pendingFollowUp.failedTasks.find((task) => task.task === "voice_reverification") ?? null
+    : null;
 
   return buildChapterChangeReport({
     novelId,
     chapter,
     summaryText: summaryRow?.summary ?? null,
     summaryUpdatedAt: summaryRow?.updatedAt ?? null,
-    hasPendingRestoreFollowUp,
+    hasPendingRestoreFollowUp: Boolean(pendingArtifactFailure),
+    pendingRestoreArtifactError: pendingArtifactFailure?.error ?? null,
+    hasPendingRestoreVoiceFollowUp: Boolean(pendingVoiceFailure),
+    pendingRestoreVoiceError: pendingVoiceFailure?.error ?? null,
+    manualSyncJob,
+    timelineSyncJob,
+    nextChapter: nextChapterRow
+      ? {
+        id: nextChapterRow.id,
+        order: nextChapterRow.order,
+        title: nextChapterRow.title,
+        hasProse: Boolean(nextChapterRow.content?.trim()),
+        taskSheet: nextChapterRow.taskSheet,
+        updatedAt: nextChapterRow.updatedAt,
+      }
+      : null,
+    nextChapterDeliveryReceipt,
     snapshot: snapshotRow
       ? {
           summary: snapshotRow.summary,
