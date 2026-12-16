@@ -65,6 +65,20 @@ test("locateEvidenceParagraph disambiguates repeated quotes using longer/unique 
   const disjoint = locateEvidenceParagraph(disjointParagraphs, ["账册今晚必须交出来。", "旧铁牌"]);
   assert.equal(disjoint?.ambiguous, true);
   assert.deepEqual(disjoint?.candidateParagraphIndices, [0, 2, 3]);
+
+  // 6. Same disjoint case when a comma difference forces the unrelated quote into normalized matching -> must STILL flag ambiguity instead of jumping straight to paragraph 3
+  const disjointNormalizedParagraphs = [
+    { index: 0, text: "顾沉沉声道：“账册今晚必须交出来。”" },
+    { index: 1, text: "檐角滴水不止。" },
+    { index: 2, text: "林晚冷声道：“账册今晚必须交出来。”" },
+    { index: 3, text: "门外挂着一枚，旧铁牌。" },
+  ];
+  const disjointNormalized = locateEvidenceParagraph(disjointNormalizedParagraphs, [
+    "账册今晚必须交出来。",
+    "门外挂着一枚旧铁牌",
+  ]);
+  assert.equal(disjointNormalized?.ambiguous, true);
+  assert.deepEqual(disjointNormalized?.candidateParagraphIndices, [0, 2, 3]);
 });
 
 test("locateEvidenceParagraph flags tied 4-gram fuzzy candidates as ambiguous with all tied indices", () => {
