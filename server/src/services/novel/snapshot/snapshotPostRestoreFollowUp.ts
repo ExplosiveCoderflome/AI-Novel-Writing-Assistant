@@ -306,12 +306,11 @@ export async function runChapterPostRestoreFollowUps(params: {
       : null;
     const existingPending = parsePendingRecord(existingRow?.contentRef);
 
-    // If a newer prose version has been saved or the pending record belongs to a different version,
-    // leave the newer version's record completely untouched.
+    // Live chapter content is the single source of truth for which prose version is current.
+    // - If liveHash !== contentHash, a newer save/restore has taken effect -> leave its record untouched.
+    // - If liveHash === contentHash, WE are the current version, so any existingPending with a different
+    //   contentHash is obsolete from an earlier restore and MUST be overwritten or cleared cleanly.
     if (liveHash !== null && liveHash !== contentHash) {
-      return;
-    }
-    if (existingPending && existingPending.contentHash && existingPending.contentHash !== contentHash) {
       return;
     }
 

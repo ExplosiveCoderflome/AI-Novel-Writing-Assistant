@@ -11,6 +11,7 @@ import { queueManualChapterTimeline, readManualTimelineRefresh } from "../../../
 import { reverifyChapterVoiceSamples } from "../../../services/novel/characterDialogue/voiceReverification";
 import {
   buildTimelineSyncContentHash,
+  evaluateCurrentArtifactCheckpoints,
   TIMELINE_FINALIZATION_ARTIFACT_TYPE,
 } from "../../../services/novel/chapterEditor/synchronization/contracts";
 import {
@@ -118,8 +119,8 @@ async function resolveLiveArtifactSyncStateInTx(
   hasMatchingPendingFollowUp: boolean,
 ): Promise<"complete" | "pending" | "retryable"> {
   const manualState = await readManualChapterSyncState(novelId, chapterId, content, tx);
-  if (manualState === "complete" || manualState === "pending") {
-    return manualState;
+  if (manualState === "pending") {
+    return "pending";
   }
   if (manualState === "failed") {
     return "retryable";
@@ -132,17 +133,19 @@ async function resolveLiveArtifactSyncStateInTx(
       contentHash,
       artifactType: { not: TIMELINE_FINALIZATION_ARTIFACT_TYPE },
     },
-    select: { status: true },
+    select: { artifactType: true, status: true, updatedAt: true },
   });
-  if (currentCheckpoints.some((cp) => cp.status === "running" || cp.status === "ready")) {
+  const evaluated = evaluateCurrentArtifactCheckpoints(currentCheckpoints);
+  if (evaluated.hasRunning) {
     return "pending";
   }
-  // Partial artifact failures (e.g. one sub-artifact succeeded while another failed for the same
-  // contentHash) MUST stay retryable instead of being shadowed by a sibling succeeded row.
-  if (currentCheckpoints.some((cp) => cp.status === "failed")) {
+  if (evaluated.hasUnresolvedFailed) {
     return "retryable";
   }
-  if (!hasMatchingPendingFollowUp && currentCheckpoints.some((cp) => cp.status === "succeeded")) {
+  if (manualState === "complete") {
+    return "complete";
+  }
+  if (!hasMatchingPendingFollowUp && evaluated.hasSucceeded) {
     return "complete";
   }
   return "retryable";

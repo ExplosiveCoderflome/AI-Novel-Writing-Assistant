@@ -54,38 +54,35 @@ function uniqueSortedQuotes(quotes: string[]): string[] {
   return cleaned.map((item) => item.text);
 }
 
+/**
+ * Computes the strict unanimous intersection across ALL candidate sets.
+ * Returns null if any set disagrees (empty intersection) so conflicting quotes never silently drop candidates.
+ */
 function intersectCandidateSets(matchSets: CandidateMatchSet[]): CandidateMatchSet | null {
   if (matchSets.length < 2) return null;
   let current = matchSets[0].indices;
   let bestQuote = matchSets[0].quote;
   let bestMode = matchSets[0].matchMode;
+  let bestSpec = matchSets[0].specificity;
   for (let i = 1; i < matchSets.length; i += 1) {
     const setB = new Set(matchSets[i].indices);
     const next = current.filter((idx) => setB.has(idx));
-    if (next.length > 0 && next.length < current.length) {
-      current = next;
-      if (matchSets[i].specificity > normalizeForMatch(bestQuote).length) {
-        bestQuote = matchSets[i].quote;
-        bestMode = matchSets[i].matchMode;
-      }
-      if (current.length === 1) {
-        return {
-          quote: bestQuote,
-          indices: current,
-          specificity: normalizeForMatch(bestQuote).length,
-          matchMode: bestMode,
-        };
-      }
+    if (next.length === 0) {
+      return null;
+    }
+    current = next;
+    if (matchSets[i].specificity > bestSpec) {
+      bestQuote = matchSets[i].quote;
+      bestMode = matchSets[i].matchMode;
+      bestSpec = matchSets[i].specificity;
     }
   }
-  return current.length < matchSets[0].indices.length
-    ? {
-      quote: bestQuote,
-      indices: current,
-      specificity: normalizeForMatch(bestQuote).length,
-      matchMode: bestMode,
-    }
-    : null;
+  return {
+    quote: bestQuote,
+    indices: current,
+    specificity: bestSpec,
+    matchMode: bestMode,
+  };
 }
 
 function pickTightestAmbiguous(candidates: CandidateMatchSet[]): CandidateMatchSet | null {
@@ -235,13 +232,9 @@ export function locateEvidenceParagraph(
   if (bestAmbiguous) {
     let candidateIndices = bestAmbiguous.indices;
     if (!combinedIntersection && combinedMatchSets.length > 1) {
-      const baseSet = new Set(bestAmbiguous.indices);
-      const disjointExtras = combinedMatchSets
-        .filter((set) => set.indices.every((idx) => !baseSet.has(idx)))
-        .flatMap((set) => set.indices);
-      if (disjointExtras.length > 0) {
-        candidateIndices = [...new Set([...bestAmbiguous.indices, ...disjointExtras])].sort((a, b) => a - b);
-      }
+      // Unanimous intersection across all matched quotes was empty -> conflict across groups.
+      // Return the full union of all matched candidates so no conflicting group is silently dropped.
+      candidateIndices = [...new Set(combinedMatchSets.flatMap((set) => set.indices))].sort((a, b) => a - b);
     }
     return {
       paragraphIndex: candidateIndices[0],

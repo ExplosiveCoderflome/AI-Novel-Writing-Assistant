@@ -99,10 +99,25 @@ export class ManualChapterSyncService {
       } catch (error) {
         result = { ...empty, status: "failed", reason: error instanceof Error ? error.message : String(error) };
       } finally { clearInterval(heartbeat); }
+      const finalStatus = result.status === "completed" || result.status === "degraded" ? "succeeded" : "failed";
+      const settledAt = new Date();
       const settled = await prisma.chapterArtifactSyncCheckpoint.updateMany({ where: { ...identity, status: "running" }, data: {
-        status: result.status === "completed" || result.status === "degraded" ? "succeeded" : "failed",
-        metadataJson: JSON.stringify({ ...payload, result }), updatedAt: new Date(),
+        status: finalStatus,
+        metadataJson: JSON.stringify({ ...payload, result }), updatedAt: settledAt,
       } });
+      if (settled.count && finalStatus === "succeeded") {
+        await prisma.chapterArtifactSyncCheckpoint.updateMany({
+          where: {
+            novelId: payload.novelId,
+            chapterId: payload.chapterId,
+            contentHash: payload.contentHash,
+            artifactType: { notIn: [MANUAL_CHAPTER_SYNC_TYPE, "timeline_finalization"] },
+            status: "failed",
+            updatedAt: { lte: settledAt },
+          },
+          data: { status: "superseded" },
+        }).catch(() => {});
+      }
       return settled.count ? result : { ...empty, status: "completed", reason: "旧修订已被新正文替代。" };
     } finally { await release(); }
   }

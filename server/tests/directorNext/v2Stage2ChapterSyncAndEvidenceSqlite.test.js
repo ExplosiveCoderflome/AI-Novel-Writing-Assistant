@@ -28,7 +28,12 @@ const {
 } = require("../../dist/services/novel/chapterEditor/synchronization/contracts");
 const { buildChapterArtifactContentHash } = require("../../dist/services/novel/runtime/artifactSync/contracts");
 const { recordChapterContextDeliveryReceipt } = require("../../dist/services/novel/runtime/chapterContextDeliveryReceipt");
-const { readPendingPostRestoreFollowUp } = require("../../dist/services/novel/snapshot/snapshotPostRestoreFollowUp");
+const {
+  readPendingPostRestoreFollowUp,
+  runChapterPostRestoreFollowUps,
+} = require("../../dist/services/novel/snapshot/snapshotPostRestoreFollowUp");
+const { reverifyChapterVoiceSamples } = require("../../dist/services/novel/characterDialogue/voiceReverification");
+const { encodeAttributedVoiceQuote } = require("../../dist/services/novel/characterDialogue/voiceContext");
 const PENDING_FOLLOWUP_ARTIFACT_TYPE = "novel_snapshot_restore_followup_pending";
 const { seedBookWithVolumes } = require("./issue415VolumeFixture.cjs");
 
@@ -628,8 +633,9 @@ test("beta audit P1-1: partial artifact failure (one succeeded + one failed chec
   });
   assert.equal(queuedJobs, 1, "Partial artifact failure must enqueue a real chapter.manualSync retry job");
 
-  // Once manual retry succeeds for the same contentHash, overall syncStatus & evidenceFreshness
-  // must converge to complete/fresh even though the older character_location failed row remains.
+  // Once manual retry succeeds for the same contentHash (at T2 > T1), overall syncStatus &
+  // evidenceFreshness converge to complete/fresh even though the older character_location failed row remains.
+  const t2 = new Date(Date.now() + 5_000);
   await prisma.chapterArtifactSyncCheckpoint.updateMany({
     where: {
       novelId: novel.id,
@@ -637,7 +643,7 @@ test("beta audit P1-1: partial artifact failure (one succeeded + one failed chec
       contentHash,
       artifactType: MANUAL_CHAPTER_SYNC_TYPE,
     },
-    data: { status: "succeeded" },
+    data: { status: "succeeded", updatedAt: t2 },
   });
   const afterComplete = await readChapterChangeReport(novel.id, ch.id);
   assert.equal(afterComplete.syncStatus, "complete");
@@ -645,6 +651,167 @@ test("beta audit P1-1: partial artifact failure (one succeeded + one failed chec
   assert.equal(afterComplete.evidenceFreshness.hasStaleItems, false);
   assert.equal(afterComplete.syncSteps.find((s) => s.key === "artifact_sync").status, "complete");
   assert.equal(afterComplete.retrySync.canRetry, false);
+
+  // Full lifecycle: if a NEW sub-artifact failure occurs STRICTLY AFTER manual sync succeeded (at T3 > T2),
+  // it must NOT be hidden by the earlier manual success — report & retry must both treat it as failed/retryable.
+  const t3 = new Date(t2.getTime() + 5_000);
+  await prisma.chapterArtifactSyncCheckpoint.updateMany({
+    where: {
+      novelId: novel.id,
+      chapterId: ch.id,
+      contentHash,
+      artifactType: "character_location",
+    },
+    data: {
+      status: "failed",
+      metadataJson: JSON.stringify({ error: "后续再次触发人物位置更新失败" }),
+      updatedAt: t3,
+    },
+  });
+  const afterLaterFailure = await readChapterChangeReport(novel.id, ch.id);
+  const artifactAfterLaterFailure = afterLaterFailure.syncSteps.find((s) => s.key === "artifact_sync");
+  assert.equal(afterLaterFailure.syncStatus, "partial");
+  assert.equal(afterLaterFailure.evidenceFreshness.status, "stale");
+  assert.equal(artifactAfterLaterFailure.status, "failed");
+  assert.equal(artifactAfterLaterFailure.retryable, true);
+  assert.match(artifactAfterLaterFailure.reason, /后续再次触发人物位置更新失败/);
+
+  const retryAgain = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["artifact_sync"] });
+  assert.equal(retryAgain.steps[0].outcome, "queued");
+  const totalJobs = await prisma.novelSideEffectJob.count({
+    where: { novelId: novel.id, jobType: "chapter.manualSync" },
+  });
+  assert.equal(totalJobs, 2, "New sub-task failure after manual success must allow a second retry job");
+});
+
+test("PR #434 lifecycle P1-1: consecutive restores with voice failures replace obsolete V1 record with V2 failure and keep V2 retryable", async () => {
+  const { novel, chapters } = await seedBookWithVolumes("pr434-consecutive-restores-voice-fail");
+  const ch = chapters[0];
+  const v1Content = "第一次恢复的历史正文版本。";
+  const v2Content = "第二次恢复的历史正文版本，内容完全不同。";
+  const v1Hash = buildChapterArtifactContentHash(v1Content);
+  const v2Hash = buildChapterArtifactContentHash(v2Content);
+
+  const origMindFindMany = prisma.characterMindSnapshot.findMany.bind(prisma.characterMindSnapshot);
+  let failMessage = "第一次恢复声线失败";
+  prisma.characterMindSnapshot.findMany = async () => {
+    throw new Error(failMessage);
+  };
+  try {
+    // Restore 1 -> V1 is live, voice verification fails -> pending record stored for V1
+    await prisma.chapter.update({ where: { id: ch.id }, data: { content: v1Content } });
+    await runChapterPostRestoreFollowUps({
+      novelId: novel.id,
+      chapterId: ch.id,
+      chapterOrder: ch.order,
+      chapterTitle: ch.title,
+      restoredContent: v1Content,
+      onlyTasks: ["voice_reverification"],
+    });
+    const pendingV1 = await readPendingPostRestoreFollowUp(novel.id, ch.id);
+    assert.ok(pendingV1);
+    assert.equal(pendingV1.contentHash, v1Hash);
+    assert.equal(pendingV1.failedTasks[0].error, "第一次恢复声线失败");
+
+    // Restore 2 -> V2 is now live, voice verification fails again -> MUST overwrite obsolete V1 record with V2!
+    failMessage = "第二次恢复声线失败";
+    await prisma.chapter.update({ where: { id: ch.id }, data: { content: v2Content } });
+    await runChapterPostRestoreFollowUps({
+      novelId: novel.id,
+      chapterId: ch.id,
+      chapterOrder: ch.order,
+      chapterTitle: ch.title,
+      restoredContent: v2Content,
+      onlyTasks: ["voice_reverification"],
+    });
+  } finally {
+    prisma.characterMindSnapshot.findMany = origMindFindMany;
+  }
+
+  const pendingV2 = await readPendingPostRestoreFollowUp(novel.id, ch.id);
+  assert.ok(pendingV2, "Second restore failure must be persisted");
+  assert.equal(pendingV2.contentHash, v2Hash, "Obsolete V1 record must be overwritten by current live V2 failure");
+  assert.equal(pendingV2.failedTasks[0].error, "第二次恢复声线失败");
+
+  const reportV2 = await readChapterChangeReport(novel.id, ch.id);
+  const voiceStepV2 = reportV2.syncSteps.find((s) => s.key === "voice_reverification");
+  assert.equal(voiceStepV2.status, "failed");
+  assert.equal(voiceStepV2.retryable, true);
+  assert.equal(voiceStepV2.reason, "第二次恢复声线失败");
+
+  // Retrying V2 now succeeds and clears the pending record cleanly
+  const retryV2 = await retryChapterSyncSteps(novel.id, ch.id, { steps: ["voice_reverification"] });
+  assert.equal(retryV2.steps[0].outcome, "succeeded");
+  assert.equal(await readPendingPostRestoreFollowUp(novel.id, ch.id), null);
+});
+
+test("PR #434 lifecycle P1-2: in-flight old-version voice reverification cannot delete valid voice evidence written for newer prose", async () => {
+  const { novel, chapters } = await seedBookWithVolumes("pr434-voice-evidence-concurrency");
+  const ch = chapters[0];
+  const oldContent = "旧稿正文：只有窗外细雨，没有角色新对白。";
+  const newQuote = "新稿独有台词：这本账册今晚必须当众核清。";
+  const newContent = `林渊拍案而起，沉声道：“${newQuote}”`;
+  const taggedNewQuote = encodeAttributedVoiceQuote(newQuote, newContent);
+
+  await prisma.chapter.update({ where: { id: ch.id }, data: { content: oldContent } });
+  const character = await prisma.character.create({
+    data: {
+      novelId: novel.id,
+      name: "林渊",
+      role: "protagonist",
+    },
+  });
+  const mindSnapshot = await prisma.characterMindSnapshot.create({
+    data: {
+      novelId: novel.id,
+      characterId: character.id,
+      sourceChapterId: ch.id,
+      sourceType: "chapter_extract",
+      currentInterpretation: "林渊决心当众查清账册。",
+      evidenceJson: JSON.stringify([taggedNewQuote]),
+    },
+  });
+
+  // Simulate author saving newContent right after old-prose reverification reads snapshots
+  // and right before its write transaction attempts to drop quotes absent from oldContent.
+  const origFindMany = prisma.characterMindSnapshot.findMany.bind(prisma.characterMindSnapshot);
+  let savedNewProseMidFlight = false;
+  prisma.characterMindSnapshot.findMany = async (...args) => {
+    const rows = await origFindMany(...args);
+    if (!savedNewProseMidFlight) {
+      savedNewProseMidFlight = true;
+      await prisma.chapter.update({
+        where: { id: ch.id },
+        data: { content: newContent, updatedAt: new Date("2026-12-16T08:00:00.000Z") },
+      });
+    }
+    return rows;
+  };
+
+  let res;
+  try {
+    res = await reverifyChapterVoiceSamples({
+      novelId: novel.id,
+      chapterId: ch.id,
+      chapterContent: oldContent,
+    });
+  } finally {
+    prisma.characterMindSnapshot.findMany = origFindMany;
+  }
+
+  assert.equal(savedNewProseMidFlight, true);
+  assert.equal(res.skippedStaleVersion, true);
+  assert.equal(res.droppedQuoteCount, 0);
+
+  const afterSnapshot = await prisma.characterMindSnapshot.findUniqueOrThrow({
+    where: { id: mindSnapshot.id },
+    select: { evidenceJson: true },
+  });
+  assert.deepEqual(
+    JSON.parse(afterSnapshot.evidenceJson),
+    [taggedNewQuote],
+    "Valid voice evidence belonging to newer prose MUST NOT be wiped by a stale old-prose reverification",
+  );
 });
 
 test("PR #434 review P1-2: stale old-prose voice_reverification retry cannot clear a newly saved version's pending failure record", async () => {

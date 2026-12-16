@@ -112,6 +112,22 @@ test("locateEvidenceParagraph disambiguates repeated quotes using longer/unique 
   ]);
   assert.equal(twoDisjointGroups?.ambiguous, true);
   assert.deepEqual(twoDisjointGroups?.candidateParagraphIndices, [0, 1, 2, 3]);
+
+  // 10. Three repeated groups where first two intersect uniquely at [1], while third conflicts at [3, 4] -> must NOT return [1] early; returns all 5 conflicting candidates
+  const threeGroupsConflictParagraphs = [
+    { index: 0, text: "今晚必须交出账册，门外一片寂静。" },
+    { index: 1, text: "今晚必须交出账册，铜钥仍在袖中。" },
+    { index: 2, text: "铜钥仍在袖中，无人察觉。" },
+    { index: 3, text: "城东渡口已经封锁，船只停航。" },
+    { index: 4, text: "城东渡口已经封锁，巡兵加岗。" },
+  ];
+  const threeGroupConflict = locateEvidenceParagraph(threeGroupsConflictParagraphs, [
+    "今晚必须交出账册",
+    "铜钥仍在袖中",
+    "城东渡口已经封锁",
+  ]);
+  assert.equal(threeGroupConflict?.ambiguous, true);
+  assert.deepEqual(threeGroupConflict?.candidateParagraphIndices, [0, 1, 2, 3, 4]);
 });
 
 test("locateEvidenceParagraph flags tied 4-gram fuzzy candidates as ambiguous with all tied indices", () => {
