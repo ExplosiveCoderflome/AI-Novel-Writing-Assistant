@@ -14,6 +14,11 @@ import {
   readDirectorWorkspaceStatus,
   readDirectorLedgers,
 } from "./workspace";
+import {
+  generateDirectorBatchStageSummary,
+  readDirectorBatchStageSummary,
+  updateDirectorBatchStageSummarySettings,
+} from "./workspace/batchStageSummary";
 import {readDirectorProductionFlow} from "./workspace/productionFlow";
 import {readDirectorBookHistory} from "./workspace/bookHistory";
 import {annotateVolumeSummaries} from "./workspace/volumeEmphasis";
@@ -70,6 +75,10 @@ export function getDirectorProductionServices(): DirectorNextServices {
     services.http.resolveCharacterCandidates = (runId, input) => directorCharacterCandidates.resolve(runId, input);
     services.http.readLedgers = readDirectorLedgers;
     services.http.readBookHistory = readDirectorBookHistory;
+    services.http.readBatchStageSummary = readDirectorBatchStageSummary;
+    services.http.updateBatchStageSummarySettings = updateDirectorBatchStageSummarySettings;
+    services.http.generateBatchStageSummary = (novelId, input) =>
+      generateDirectorBatchStageSummary(novelId, { ...input, triggerMode: "manual" });
     services.http.readCurrentRunId = async novelId => {
       const identity = await assertNovelDirectorVersion(novelId, "v2");
       const runs = await prisma.directorNextRun.findMany({

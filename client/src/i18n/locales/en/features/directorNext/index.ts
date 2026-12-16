@@ -5,4 +5,5 @@ import dialogueAndChanges from "./dialogueAndChanges.ts";
 import historyAndCurve from "./historyAndCurve.ts";
 import reviewDraft from "./reviewDraft.ts";
 import editorSession from "./editorSession.ts";
-export default {...messages, presentation, recovery, dialogueAndChanges, historyAndCurve, reviewDraft, editorSession} as const;
+import batchStageSummary from "./batchStageSummary.ts";
+export default {...messages, presentation, recovery, dialogueAndChanges, historyAndCurve, reviewDraft, editorSession, batchStageSummary} as const;

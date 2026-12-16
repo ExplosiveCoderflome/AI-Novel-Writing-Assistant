@@ -21,6 +21,10 @@ V2 创作工作台需要承载从几十章短长篇到两千章以上超长篇�
    - `chapterChangeReport.ts` 只读投影仅引用轻量契约 `server/src/services/novel/chapterEditor/synchronization/contracts.ts`，严禁引入同步执行服务；当正文更新或资料同步失败时显式标记 `evidenceFreshness.status = "stale"` 并隐藏旧回顾与失效原句。
    - 局部补做由独立写入口 `chapterSyncRetry.ts`（`POST /director-next/novels/:novelId/chapters/:chapterId/retry-sync`）承接，仅重排失败/过期步骤，已完成与整理中步骤幂等跳过，绝不改动已保存正文或导演运行状态。
    - `chapterContextDeliveryReceipt.ts` 在 `novel.chapter.writer` 执行完成时非阻塞记录实际选入与预算裁剪省略的上下文块，供上一章章末面板展示下一章实际送入材料核对。
+6. **阶段复盘（批次体检）只读契约与原子防覆盖**：
+   - 阶段复盘以 `DirectorNextArtifact` 存储配置（`director_batch_stage_summary_settings`，`autoRunOnBatchComplete` **默认关闭**）与结构化结果（`director_batch_stage_summary`），不直接修改正文、细纲、账本或 AI 改书助手对话历史。
+   - `GET /director-next/novels/:novelId/batch-stage-summary` 严格只读，按当前活跃手稿（跳过已停用 `ManuscriptUnit`）的正文与规划哈希实时推导 `freshness`（`fresh` / `stale` 与具体变动章节号）。
+   - `POST /generate` 与批次关闭时的非阻塞自动触发共享进程内 `(novelId, scope, fingerprint)` 并发去重，并在持久化事务内原子复核实时指纹（`persistBatchStageSummaryGuarded`），防止生成耗时期间正文更新后旧复盘或旧失败记录覆盖新版本；自动触发严格非阻塞且在相同指纹已有完成记录时幂等跳过，绝不阻塞或拖垮章节生产。
 
 ## 相关模块
 
@@ -38,3 +42,7 @@ V2 创作工作台需要承载从几十章短长篇到两千章以上超长篇�
 - `client/src/pages/directorNext/workspace/chapterProseLoader.ts`
 - `client/src/pages/directorNext/workspace/useWorkspaceChapterProse.ts`
 - `client/src/pages/directorNext/workspace/changes/ChapterChangeReportPanel.tsx`
+- `shared/types/director/batchStageSummary.ts`
+- `server/src/prompting/prompts/novel/director/batchStageSummary.prompt.ts`
+- `server/src/app/director/workspace/batchStageSummary/`
+- `client/src/pages/directorNext/workspace/batchSummary/`

@@ -34,6 +34,19 @@ export interface DirectorNextHttpDeps {
   annotateVolumeSummaries?: (novelId: string, ids: string[]) => Promise<unknown>;
   readLedgers?: (novelId: string) => Promise<unknown>;
   readBookHistory?: (novelId: string) => Promise<unknown>;
+  readBatchStageSummary?: (novelId: string, options?: { from?: number; to?: number }) => Promise<unknown>;
+  updateBatchStageSummarySettings?: (novelId: string, input: { autoRunOnBatchComplete: boolean }) => Promise<unknown>;
+  generateBatchStageSummary?: (
+    novelId: string,
+    input: {
+      from: number;
+      to: number;
+      runId?: string | null;
+      provider?: string;
+      model?: string;
+      temperature?: number;
+    },
+  ) => Promise<unknown>;
   readCharacterAppearances?: (novelId: string, characterId: string) => Promise<unknown>;
   readNovelCharacterAppearances?: (novelId: string) => Promise<unknown>;
   fillInitialCharacterSchedule?: (novelId:string,input:{provider:string;model:string}) => Promise<unknown>;
@@ -382,6 +395,58 @@ export function createDirectorNextRouter(deps: DirectorNextHttpDeps): Router {
     if (!deps.readBookHistory) {res.status(404).json({success:false,error:"作品创作历史暂不可读取。"});return;}
     try {
       res.json({success:true,data:await deps.readBookHistory(id.data)});
+    } catch (error) { if (!sendKnownError(res,error)) throw error; }
+  }));
+  router.get("/novels/:novelId/batch-stage-summary",asyncRoute(async(req,res)=>{
+    const id=nonEmpty.safeParse(req.params.novelId);
+    const query=z.object({
+      from: z.coerce.number().int().positive().optional(),
+      to: z.coerce.number().int().positive().optional(),
+    }).safeParse(req.query);
+    if (!id.success) {sendValidationError(res,id.error);return;}
+    if (!query.success) {sendValidationError(res,query.error);return;}
+    if ((typeof query.data.from === "number") !== (typeof query.data.to === "number")) {
+      res.status(400).json({success:false,error:"章节范围参数不完整。"});
+      return;
+    }
+    if (typeof query.data.from === "number" && typeof query.data.to === "number" && query.data.to < query.data.from) {
+      res.status(400).json({success:false,error:"结束章节不能早于起始章节。"});
+      return;
+    }
+    if (!deps.readBatchStageSummary) {res.status(404).json({success:false,error:"阶段复盘读取入口暂不可用。"});return;}
+    try {
+      res.json({success:true,data:await deps.readBatchStageSummary(id.data,{from:query.data.from,to:query.data.to})});
+    } catch (error) { if (!sendKnownError(res,error)) throw error; }
+  }));
+  router.put("/novels/:novelId/batch-stage-summary/settings",asyncRoute(async(req,res)=>{
+    const id=nonEmpty.safeParse(req.params.novelId);
+    const body=z.object({
+      autoRunOnBatchComplete: z.boolean(),
+    }).safeParse(req.body);
+    if (!id.success) {sendValidationError(res,id.error);return;}
+    if (!body.success) {sendValidationError(res,body.error);return;}
+    if (!deps.updateBatchStageSummarySettings) {res.status(404).json({success:false,error:"阶段复盘设置入口暂不可用。"});return;}
+    try {
+      res.json({success:true,data:await deps.updateBatchStageSummarySettings(id.data,body.data)});
+    } catch (error) { if (!sendKnownError(res,error)) throw error; }
+  }));
+  router.post("/novels/:novelId/batch-stage-summary/generate",asyncRoute(async(req,res)=>{
+    const id=nonEmpty.safeParse(req.params.novelId);
+    const body=z.object({
+      from: z.number().int().positive(),
+      to: z.number().int().positive(),
+      runId: nonEmpty.max(160).nullable().optional(),
+      provider: nonEmpty.max(80).optional(),
+      model: nonEmpty.max(160).optional(),
+      temperature: z.number().min(0).max(2).optional(),
+    }).refine((value) => value.to >= value.from, {
+      message: "结束章节不能早于起始章节。",
+    }).safeParse(req.body);
+    if (!id.success) {sendValidationError(res,id.error);return;}
+    if (!body.success) {sendValidationError(res,body.error);return;}
+    if (!deps.generateBatchStageSummary) {res.status(404).json({success:false,error:"阶段复盘生成入口暂不可用。"});return;}
+    try {
+      res.json({success:true,data:await deps.generateBatchStageSummary(id.data,body.data)});
     } catch (error) { if (!sendKnownError(res,error)) throw error; }
   }));
   router.get("/legacy-records", asyncRoute(async (req, res) => {

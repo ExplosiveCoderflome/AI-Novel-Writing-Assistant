@@ -459,3 +459,59 @@ export async function getDirectorUsage(runId:string,params:{cursor?:string;limit
  const {data}=await apiClient.get<ApiResponse<import('@ai-novel/shared/types/llmUsage').LlmInvocationUsagePage>>(
  '/director-next/runs/'+encodeURIComponent(runId)+'/usage',{params});return data;
 }
+
+export interface GenerateDirectorBatchStageSummaryResponse {
+  record: import("@ai-novel/shared/types/director/batchStageSummary").BatchStageSummaryRecord | null;
+  staleDiscarded: boolean;
+  skippedReason: "stale_version" | "existing_completed_same_version" | null;
+  deduplicated: boolean;
+}
+
+export async function getDirectorBatchStageSummary(
+  novelId: string,
+  range?: { from: number; to: number },
+): Promise<ApiResponse<import("@ai-novel/shared/types/director/batchStageSummary").DirectorBatchStageSummaryProjection>> {
+  const { data } = await apiClient.get<
+    ApiResponse<import("@ai-novel/shared/types/director/batchStageSummary").DirectorBatchStageSummaryProjection>
+  >(
+    `/director-next/novels/${encodeURIComponent(novelId)}/batch-stage-summary`,
+    {
+      params: range ? { from: range.from, to: range.to } : undefined,
+      errorPresentation: "inline",
+    },
+  );
+  return data;
+}
+
+export async function updateDirectorBatchStageSummarySettings(
+  novelId: string,
+  input: import("@ai-novel/shared/types/director/batchStageSummary").BatchStageSummarySettings,
+): Promise<ApiResponse<import("@ai-novel/shared/types/director/batchStageSummary").BatchStageSummarySettings>> {
+  const { data } = await apiClient.put<
+    ApiResponse<import("@ai-novel/shared/types/director/batchStageSummary").BatchStageSummarySettings>
+  >(
+    `/director-next/novels/${encodeURIComponent(novelId)}/batch-stage-summary/settings`,
+    input,
+    { errorPresentation: "inline" },
+  );
+  return data;
+}
+
+export async function generateDirectorBatchStageSummary(
+  novelId: string,
+  input: {
+    from: number;
+    to: number;
+    runId?: string | null;
+    provider?: string;
+    model?: string;
+    temperature?: number;
+  },
+): Promise<ApiResponse<GenerateDirectorBatchStageSummaryResponse>> {
+  const { data } = await apiClient.post<ApiResponse<GenerateDirectorBatchStageSummaryResponse>>(
+    `/director-next/novels/${encodeURIComponent(novelId)}/batch-stage-summary/generate`,
+    input,
+    { timeout: 180000, errorPresentation: "inline" },
+  );
+  return data;
+}

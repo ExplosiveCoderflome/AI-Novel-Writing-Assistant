@@ -32,6 +32,7 @@ import {
 } from "../reviewUndoHistory";
 import { ReviewDraftStatusBanner, type ReviewDraftSaveState } from "../ReviewDraftStatusBanner";
 import DirectorCharacterCandidates, { useDirectorCharacterCandidates } from "@/components/directorNext/characters/DirectorCharacterCandidates";
+import { BatchStageSummaryCard } from "../../batchSummary";
 
 interface Props {
   novelId: string;
@@ -42,6 +43,7 @@ interface Props {
   nextRange: { from: number; to: number } | null;
   onClose: () => void;
   onConfirmed: () => void;
+  onHandoffToBookEdit?: (prompt: string) => void;
 }
 export function DirectorProseReview({
   novelId,
@@ -52,6 +54,7 @@ export function DirectorProseReview({
   nextRange,
   onClose,
   onConfirmed,
+  onHandoffToBookEdit,
 }: Props) {
   useUiTranslation("directorNext");
   const queries = useQueryClient();
@@ -290,6 +293,29 @@ export function DirectorProseReview({
               setRestoredChapterIds([]);
             }}
           />
+          {opened.length > 0 ? (
+            <BatchStageSummaryCard
+              novelId={novelId}
+              runId={runId}
+              range={{
+                from: Math.min(...opened.map(({ chapter }) => chapter.order)),
+                to: Math.max(...opened.map(({ chapter }) => chapter.order)),
+              }}
+              compact
+              onSelectChapterOrder={(order) => {
+                const match = opened.find(({ chapter }) => chapter.order === order);
+                if (match) setSelected(match.chapter.id);
+              }}
+              onHandoffToBookEdit={
+                onHandoffToBookEdit
+                  ? (prompt) => {
+                      onClose();
+                      onHandoffToBookEdit(prompt);
+                    }
+                  : undefined
+              }
+            />
+          ) : null}
           {needsCharacters && candidates && (
             <div ref={charactersPanel} tabIndex={-1}>
               <DirectorCharacterCandidates page={{...candidates, reviews: blockingReviews}} runId={runId}
