@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, FileDown, History, Save } from "lucide-react";
+import { Check, Copy, Download, FileDown, History, Save } from "lucide-react";
 import type { NovelChapterSnapshotListItem } from "@ai-novel/shared/types/novel";
 import {
   createNovelSnapshot,
@@ -10,6 +10,21 @@ import {
 import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { ParagraphCompareView } from "./ParagraphCompareView";
+import {
+  applyParagraphAdoption,
+  buildHistoryComparisonMarkdown,
+  buildHistoryExtractFilename,
+  createHistoryAdoptionSession,
+  insertTextAtCursor,
+  pushHistoryAdoption,
+  resetHistoryAdoption,
+  triggerBrowserTextDownload,
+  undoHistoryAdoption,
+  type HistoryAdoptionSession,
+  type ParagraphAdoptionMode,
+  type ParagraphDiffRow,
+} from "./paragraphDiff";
 
 function triggerLabel(triggerType: NovelChapterSnapshotListItem["triggerType"]): string {
   if (triggerType === "auto_milestone") return uiI18n.t("historyAndCurve.triggerAutoMilestone", { ns: "directorNext" });
@@ -29,6 +44,8 @@ export function ChapterVersionsDialog({
   chapterOrder,
   chapterTitle,
   currentContent,
+  isComparingDraft = false,
+  editorCursor = null,
   isLocked,
   onLoadIntoDraft,
   onClose,
@@ -38,14 +55,34 @@ export function ChapterVersionsDialog({
   chapterOrder: number;
   chapterTitle: string;
   currentContent: string;
+  isComparingDraft?: boolean;
+  editorCursor?: { start: number; end: number } | null;
   isLocked: boolean;
-  onLoadIntoDraft?: (historicalContent: string) => void;
+  onLoadIntoDraft?: (nextContent: string, nextCursor?: { start: number; end: number } | null) => void;
   onClose: () => void;
 }) {
   useUiTranslation("directorNext");
   const queryClient = useQueryClient();
   const [selectedSnapshotId, setSelectedSnapshotId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [adoptionSession, setAdoptionSession] = useState<HistoryAdoptionSession>(() =>
+    createHistoryAdoptionSession(currentContent),
+  );
+  const editorCursorStart = editorCursor?.start ?? null;
+  const editorCursorEnd = editorCursor?.end ?? null;
+  const [activeCursor, setActiveCursor] = useState<{ start: number; end: number } | null>(
+    editorCursorStart !== null ? { start: editorCursorStart, end: editorCursorEnd ?? editorCursorStart } : null,
+  );
+
+  useEffect(() => {
+    setAdoptionSession((prev) => (prev.baseText === currentContent ? prev : createHistoryAdoptionSession(currentContent)));
+  }, [currentContent]);
+
+  useEffect(() => {
+    setActiveCursor(
+      editorCursorStart !== null ? { start: editorCursorStart, end: editorCursorEnd ?? editorCursorStart } : null,
+    );
+  }, [editorCursorStart, editorCursorEnd]);
 
   const listQuery = useQuery({
     queryKey: ["director-chapter-snapshots", novelId, chapterId],
@@ -87,17 +124,69 @@ export function ChapterVersionsDialog({
   });
 
   const selectedDetail = detailQuery.data?.data ?? null;
-  const currentLength = currentContent.length;
+  const workingText = adoptionSession.currentText;
+  const stagedAdoptionCount = adoptionSession.undoStack.length;
+  const currentLength = workingText.length;
+  const currentLabel = isComparingDraft
+    ? uiI18n.t("historyAndCurve.currentDraftLabel", { ns: "directorNext" })
+    : uiI18n.t("historyAndCurve.currentSavedLabel", { ns: "directorNext" });
 
   const handleCopy = async () => {
     if (!selectedDetail?.content || !navigator.clipboard?.writeText) return;
     try {
       await navigator.clipboard.writeText(selectedDetail.content);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      window.setTimeout(() => setCopied(false), 1800);
     } catch {
       /* Clipboard access may be unavailable in restricted contexts. */
     }
+  };
+
+  const handleExportComparison = () => {
+    if (!selectedDetail) return;
+    const markdown = buildHistoryComparisonMarkdown({
+      chapterOrder,
+      chapterTitle,
+      snapshotLabel: selectedDetail.label || triggerLabel(selectedDetail.triggerType),
+      snapshotCreatedAt: formatSnapshotTime(selectedDetail.createdAt),
+      currentText: workingText,
+      historicalText: selectedDetail.content,
+    });
+    const filename = buildHistoryExtractFilename({
+      chapterOrder,
+      chapterTitle,
+      kind: "compare",
+      ext: "md",
+    });
+    triggerBrowserTextDownload(filename, markdown, "text/markdown;charset=utf-8");
+  };
+
+  const handleExportSnapshotText = () => {
+    if (!selectedDetail) return;
+    const filename = buildHistoryExtractFilename({
+      chapterOrder,
+      chapterTitle,
+      kind: "extract",
+      ext: "txt",
+    });
+    triggerBrowserTextDownload(filename, selectedDetail.content, "text/plain;charset=utf-8");
+  };
+
+  const handleAdoptParagraph = (row: ParagraphDiffRow, mode: ParagraphAdoptionMode) => {
+    if (isLocked || !onLoadIntoDraft) return;
+    const nextText = applyParagraphAdoption(adoptionSession.currentText, row, mode);
+    setAdoptionSession((prev) => pushHistoryAdoption(prev, nextText));
+  };
+
+  const handleInsertAtCursor = (historicalParagraph: string) => {
+    if (isLocked || !onLoadIntoDraft) return;
+    const { nextText, nextCursor } = insertTextAtCursor(
+      adoptionSession.currentText,
+      historicalParagraph,
+      activeCursor,
+    );
+    setAdoptionSession((prev) => pushHistoryAdoption(prev, nextText));
+    setActiveCursor({ start: nextCursor, end: nextCursor });
   };
 
   return (
@@ -105,8 +194,8 @@ export function ChapterVersionsDialog({
       <AppDialogContent
         title={uiI18n.t("historyAndCurve.chapterVersionsTitle", { ns: "directorNext", order: chapterOrder })}
         description={`${chapterTitle} · ${uiI18n.t("historyAndCurve.chapterVersionsDescription", { ns: "directorNext" })}`}
-        className="lg:h-[min(48rem,88dvh)] lg:max-w-5xl"
-        bodyClassName="flex min-h-0 flex-col gap-4 overflow-hidden"
+        className="lg:h-[min(52rem,90dvh)] lg:max-w-6xl"
+        bodyClassName="flex min-h-0 flex-col gap-3 overflow-hidden"
         footer={
           <>
             <Button
@@ -122,37 +211,71 @@ export function ChapterVersionsDialog({
                 : uiI18n.t("historyAndCurve.createManualSnapshotButton", { ns: "directorNext" })}
             </Button>
             {selectedDetail ? (
-              <Button size="sm" variant="ghost" onClick={() => void handleCopy()}>
-                {copied ? <Check className="mr-1.5 size-3.5 text-primary" aria-hidden="true" /> : <Copy className="mr-1.5 size-3.5" aria-hidden="true" />}
-                {copied
-                  ? uiI18n.t("historyAndCurve.copiedSnapshotContent", { ns: "directorNext" })
-                  : uiI18n.t("historyAndCurve.copySnapshotContent", { ns: "directorNext" })}
-              </Button>
+              <>
+                <Button size="sm" variant="ghost" onClick={() => void handleCopy()}>
+                  {copied ? <Check className="mr-1.5 size-3.5 text-primary" aria-hidden="true" /> : <Copy className="mr-1.5 size-3.5" aria-hidden="true" />}
+                  {copied
+                    ? uiI18n.t("historyAndCurve.copiedSnapshotContent", { ns: "directorNext" })
+                    : uiI18n.t("historyAndCurve.copySnapshotContent", { ns: "directorNext" })}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={handleExportSnapshotText}>
+                  <Download className="mr-1.5 size-3.5" aria-hidden="true" />
+                  {uiI18n.t("historyAndCurve.exportSnapshotText", { ns: "directorNext" })}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={handleExportComparison}>
+                  <Download className="mr-1.5 size-3.5" aria-hidden="true" />
+                  {uiI18n.t("historyAndCurve.exportComparisonMarkdown", { ns: "directorNext" })}
+                </Button>
+              </>
             ) : null}
             {selectedDetail && onLoadIntoDraft ? (
-              <Button
-                size="sm"
-                disabled={isLocked}
-                title={isLocked ? uiI18n.t("historyAndCurve.loadIntoDraftLockedHint", { ns: "directorNext" }) : undefined}
-                onClick={() => {
-                  onLoadIntoDraft(selectedDetail.content);
-                  onClose();
-                }}
-              >
-                <FileDown className="mr-1.5 size-3.5" aria-hidden="true" />
-                {uiI18n.t("historyAndCurve.loadIntoInlineDraft", { ns: "directorNext" })}
-              </Button>
+              stagedAdoptionCount > 0 ? (
+                <Button
+                  size="sm"
+                  disabled={isLocked}
+                  title={isLocked ? uiI18n.t("historyAndCurve.loadIntoDraftLockedHint", { ns: "directorNext" }) : undefined}
+                  onClick={() => {
+                    onLoadIntoDraft(adoptionSession.currentText, activeCursor);
+                    onClose();
+                  }}
+                >
+                  <FileDown className="mr-1.5 size-3.5" aria-hidden="true" />
+                  {uiI18n.t("historyAndCurve.applyAdoptionsToEditor", { ns: "directorNext" })}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isLocked}
+                  title={isLocked ? uiI18n.t("historyAndCurve.loadIntoDraftLockedHint", { ns: "directorNext" }) : undefined}
+                  onClick={() => {
+                    onLoadIntoDraft(selectedDetail.content, null);
+                    onClose();
+                  }}
+                >
+                  <FileDown className="mr-1.5 size-3.5" aria-hidden="true" />
+                  {uiI18n.t("historyAndCurve.replaceWholeDraftButton", { ns: "directorNext" })}
+                </Button>
+              )
             ) : null}
           </>
         }
       >
+        <p className="rounded-lg bg-muted/25 px-3 py-2 text-xs leading-5 text-muted-foreground">
+          {uiI18n.t("historyAndCurve.chapterVersionsScopeHint", { ns: "directorNext" })}
+        </p>
+
         {listQuery.isLoading ? (
           <p className="py-12 text-center text-sm text-muted-foreground">
             {uiI18n.t("historyAndCurve.loadingVersions", { ns: "directorNext" })}
           </p>
         ) : listQuery.isError ? (
           <div role="alert" className="space-y-2 py-8 text-center text-sm text-destructive">
-            <p>{listQuery.error instanceof Error ? listQuery.error.message : "加载失败"}</p>
+            <p>
+              {listQuery.error instanceof Error
+                ? listQuery.error.message
+                : uiI18n.t("historyAndCurve.loadBookHistoryFailed", { ns: "directorNext" })}
+            </p>
             <Button size="sm" variant="outline" onClick={() => void listQuery.refetch()}>
               {uiI18n.t("historyAndCurve.reloadVersions", { ns: "directorNext" })}
             </Button>
@@ -165,7 +288,7 @@ export function ChapterVersionsDialog({
             </p>
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[16rem_1fr]">
+          <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[15.5rem_1fr]">
             <aside className="min-h-0 overflow-y-auto overscroll-contain border-b border-border/50 pb-3 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-3">
               <ul className="space-y-1.5">
                 {snapshots.map((item) => {
@@ -199,29 +322,32 @@ export function ChapterVersionsDialog({
               </ul>
             </aside>
 
-            <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain md:grid-cols-2">
-              <section className="flex min-h-0 flex-col space-y-2 rounded-xl bg-muted/20 p-4">
-                <header className="flex items-center justify-between text-xs font-semibold text-foreground">
-                  <span>{uiI18n.t("historyAndCurve.currentSavedLabel", { ns: "directorNext" })}</span>
-                  <span className="tabular-nums text-muted-foreground">{formatNumber(currentLength)}</span>
-                </header>
-                <div className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap text-sm leading-7 text-foreground/90">
-                  {currentContent || "—"}
-                </div>
-              </section>
-              <section className="flex min-h-0 flex-col space-y-2 rounded-xl bg-primary/[0.04] p-4">
-                <header className="flex items-center justify-between text-xs font-semibold text-foreground">
-                  <span>{uiI18n.t("historyAndCurve.snapshotVersionLabel", { ns: "directorNext" })}</span>
-                  <span className="tabular-nums text-muted-foreground">
-                    {selectedDetail ? formatNumber(selectedDetail.contentLength) : "—"}
-                  </span>
-                </header>
-                <div className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap text-sm leading-7 text-foreground/90">
-                  {detailQuery.isLoading
-                    ? uiI18n.t("historyAndCurve.loadingVersions", { ns: "directorNext" })
-                    : selectedDetail?.content ?? "—"}
-                </div>
-              </section>
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <ParagraphCompareView
+                currentLabel={currentLabel}
+                historyLabel={
+                  selectedDetail
+                    ? `${uiI18n.t("historyAndCurve.snapshotVersionLabel", { ns: "directorNext" })} · ${selectedDetail.label || triggerLabel(selectedDetail.triggerType)}`
+                    : uiI18n.t("historyAndCurve.snapshotVersionLabel", { ns: "directorNext" })
+                }
+                currentText={workingText}
+                historicalText={selectedDetail?.content ?? ""}
+                loadingHistory={detailQuery.isLoading}
+                isLocked={isLocked}
+                hasEditorCursor={Boolean(activeCursor)}
+                stagedAdoptionCount={stagedAdoptionCount}
+                onAdoptParagraph={onLoadIntoDraft ? handleAdoptParagraph : undefined}
+                onInsertAtCursor={onLoadIntoDraft ? handleInsertAtCursor : undefined}
+                onUndoAdoption={() => setAdoptionSession((prev) => undoHistoryAdoption(prev))}
+                onResetAdoption={() => {
+                  setAdoptionSession((prev) => resetHistoryAdoption(prev));
+                  setActiveCursor(
+                    editorCursorStart !== null
+                      ? { start: editorCursorStart, end: editorCursorEnd ?? editorCursorStart }
+                      : null,
+                  );
+                }}
+              />
             </div>
           </div>
         )}

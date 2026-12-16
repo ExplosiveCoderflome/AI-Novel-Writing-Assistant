@@ -1103,12 +1103,19 @@ export function ChapterReader({
         novelId={novelId}
         chapterId={chapter.id}
         chapterOrder={edition.order}
-        chapterTitle={edition.title}
-        currentContent={edition.content ?? ""}
+        chapterTitle={isEditing ? draftTitle : edition.title}
+        currentContent={isEditing ? draftContent : (edition.content ?? "")}
+        isComparingDraft={isEditing}
+        editorCursor={isEditing ? editorSession.getCursor() : null}
         isLocked={isLocked}
-        onLoadIntoDraft={canInlineEdit ? (historicalContent) => {
-          setDraftTitle(edition.title);
-          setDraftContent(historicalContent);
+        onLoadIntoDraft={canInlineEdit ? (nextContent, nextCursor) => {
+          if (!isEditing) {
+            setDraftTitle(edition.title);
+          }
+          setDraftContent(nextContent);
+          if (nextCursor) {
+            setRestoredCursor(nextCursor);
+          }
           setConfirmCancel(false);
           setSaveError(null);
           setSavedNotice(null);

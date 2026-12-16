@@ -316,6 +316,12 @@ export function useChapterEditorSession(input: {
     cursorRef.current = { start, end };
   }, []);
 
+  const getCursor = useCallback((): { start: number; end: number } | null => {
+    const { start, end } = cursorRef.current;
+    if (typeof start !== "number") return null;
+    return { start, end: typeof end === "number" ? end : start };
+  }, []);
+
   return {
     conflict,
     storageError,
@@ -324,5 +330,6 @@ export function useChapterEditorSession(input: {
     dismissConflictKeepingCurrent,
     persistDraftNow,
     updateCursor,
+    getCursor,
   };
 }

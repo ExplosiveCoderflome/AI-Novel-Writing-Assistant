@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, History, Save } from "lucide-react";
+import { ArrowUpRight, Check, Copy, Download, History, Save } from "lucide-react";
 import type { DirectorBookHistorySnapshot } from "@ai-novel/shared/types/director/bookHistory";
 import { isChapterContentUnloaded, type ChapterContentAvailability } from "@ai-novel/shared/types/director/workspaceStatus";
 import { getDirectorBookHistory, getDirectorWorkspaceChapter } from "@/api/directorNext";
@@ -8,6 +8,12 @@ import { createNovelSnapshot, getNovelChapterSnapshot } from "@/api/novel/produc
 import { Button } from "@/components/ui/button";
 import { AppDialogContent, Dialog } from "@/components/ui/dialog";
 import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from "@/i18n";
+import { ParagraphCompareView } from "./ParagraphCompareView";
+import {
+  buildHistoryComparisonMarkdown,
+  buildHistoryExtractFilename,
+  triggerBrowserTextDownload,
+} from "./paragraphDiff";
 
 function triggerLabel(triggerType: DirectorBookHistorySnapshot["triggerType"]): string {
   if (triggerType === "auto_milestone") return uiI18n.t("historyAndCurve.triggerAutoMilestone", { ns: "directorNext" });
@@ -85,6 +91,7 @@ export function BookHistoryDialog({
   const queryClient = useQueryClient();
   const [selectedSnapshotId, setSelectedSnapshotId] = useState<string | null>(null);
   const [comparingChapterId, setComparingChapterId] = useState<string | null>(null);
+  const [copiedChapterKey, setCopiedChapterKey] = useState<string | null>(null);
 
   const historyQuery = useQuery({
     queryKey: ["director-book-history", novelId],
@@ -99,6 +106,7 @@ export function BookHistoryDialog({
   });
 
   const snapshots = historyQuery.data?.snapshots ?? [];
+  const historyLayers = historyQuery.data?.historyLayers ?? null;
 
   useEffect(() => {
     if (!snapshots.length) {
@@ -112,12 +120,16 @@ export function BookHistoryDialog({
   }, [snapshots, selectedSnapshotId]);
 
   const selectedSnapshot = snapshots.find((item) => item.id === selectedSnapshotId) ?? null;
+  const selectedSnapshotChapter = comparingChapterId && selectedSnapshot
+    ? selectedSnapshot.chapters.find((item) => item.chapterId === comparingChapterId) ?? null
+    : null;
+  const isDeletedChapter = selectedSnapshotChapter?.diffStatus === "snapshot_only";
 
-  const currentChapterForCompare = comparingChapterId
+  const currentChapterForCompare = comparingChapterId && !isDeletedChapter
     ? currentChapters.find((item) => item.id === comparingChapterId) ?? null
     : null;
   const currentChapterNeedsLoad = Boolean(
-    comparingChapterId && currentChapterForCompare && isChapterContentUnloaded(currentChapterForCompare),
+    comparingChapterId && !isDeletedChapter && currentChapterForCompare && isChapterContentUnloaded(currentChapterForCompare),
   );
   const currentChapterProseQuery = useQuery({
     queryKey: ["director-workspace-chapter-prose", novelId, comparingChapterId ?? ""],
@@ -144,17 +156,65 @@ export function BookHistoryDialog({
     },
   });
 
-  const currentChapter = comparingChapterId
-    ? currentChapters.find((item) => item.id === comparingChapterId) ?? null
-    : null;
+  const currentChapterText = currentChapterForCompare?.content
+    ?? currentChapterProseQuery.data?.data?.content
+    ?? "";
+  const extractedDetail = chapterDetailQuery.data?.data ?? null;
+  const extractedText = extractedDetail?.content ?? "";
+  const activeCopyKey = `${selectedSnapshotId ?? ""}:${comparingChapterId ?? ""}`;
+  const isCopied = copiedChapterKey === activeCopyKey;
+
+  const handleCopyExtracted = async () => {
+    if (!extractedText || !navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(extractedText);
+      setCopiedChapterKey(activeCopyKey);
+      window.setTimeout(() => {
+        setCopiedChapterKey((prev) => (prev === activeCopyKey ? null : prev));
+      }, 1800);
+    } catch {
+      /* Clipboard access may be unavailable in restricted contexts. */
+    }
+  };
+
+  const handleExportText = () => {
+    if (!selectedSnapshotChapter || !extractedDetail) return;
+    const filename = buildHistoryExtractFilename({
+      chapterOrder: selectedSnapshotChapter.chapterOrder,
+      chapterTitle: selectedSnapshotChapter.title,
+      kind: "extract",
+      ext: "txt",
+    });
+    triggerBrowserTextDownload(filename, extractedDetail.content, "text/plain;charset=utf-8");
+  };
+
+  const handleExportMarkdown = () => {
+    if (!selectedSnapshot || !selectedSnapshotChapter || !extractedDetail) return;
+    const markdown = buildHistoryComparisonMarkdown({
+      chapterOrder: selectedSnapshotChapter.chapterOrder,
+      chapterTitle: selectedSnapshotChapter.title,
+      snapshotLabel: selectedSnapshot.label || triggerLabel(selectedSnapshot.triggerType),
+      snapshotCreatedAt: formatTime(selectedSnapshot.createdAt),
+      isDeletedChapter,
+      currentText: isDeletedChapter ? "" : currentChapterText,
+      historicalText: extractedDetail.content,
+    });
+    const filename = buildHistoryExtractFilename({
+      chapterOrder: selectedSnapshotChapter.chapterOrder,
+      chapterTitle: selectedSnapshotChapter.title,
+      kind: isDeletedChapter ? "extract" : "compare",
+      ext: "md",
+    });
+    triggerBrowserTextDownload(filename, markdown, "text/markdown;charset=utf-8");
+  };
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <AppDialogContent
         title={uiI18n.t("historyAndCurve.bookHistoryTitle", { ns: "directorNext" })}
         description={uiI18n.t("historyAndCurve.bookHistoryDescription", { ns: "directorNext" })}
-        className="lg:h-[min(50rem,88dvh)] lg:max-w-5xl"
-        bodyClassName="flex min-h-0 flex-col gap-4 overflow-hidden"
+        className="lg:h-[min(52rem,90dvh)] lg:max-w-6xl"
+        bodyClassName="flex min-h-0 flex-col gap-3 overflow-hidden"
         footer={
           <Button
             size="sm"
@@ -170,6 +230,27 @@ export function BookHistoryDialog({
           </Button>
         }
       >
+        {historyLayers ? (
+          <section className="space-y-1 rounded-xl bg-muted/25 px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-foreground">
+                {uiI18n.t("historyAndCurve.historyLayersTitle", { ns: "directorNext" })}
+              </span>
+              <span className="tabular-nums font-medium text-foreground/85">
+                {uiI18n.t("historyAndCurve.historyLayersSummary", {
+                  ns: "directorNext",
+                  snapshots: historyLayers.snapshotCount,
+                  plans: historyLayers.volumePlanVersionCount,
+                  runs: historyLayers.directorRunCount,
+                })}
+              </span>
+            </div>
+            <p className="leading-5 text-muted-foreground">
+              {uiI18n.t("historyAndCurve.historyLayersExplanation", { ns: "directorNext" })}
+            </p>
+          </section>
+        ) : null}
+
         {historyQuery.isLoading ? (
           <p className="py-12 text-center text-sm text-muted-foreground">
             {uiI18n.t("historyAndCurve.loadingVersions", { ns: "directorNext" })}
@@ -193,7 +274,7 @@ export function BookHistoryDialog({
             </p>
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[17rem_1fr]">
+          <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[16.5rem_1fr]">
             <aside className="min-h-0 overflow-y-auto overscroll-contain border-b border-border/50 pb-3 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-3">
               <ul className="space-y-1.5">
                 {snapshots.map((snapshot) => {
@@ -238,8 +319,8 @@ export function BookHistoryDialog({
             </aside>
 
             {selectedSnapshot ? (
-              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain">
-                <section className="space-y-1.5 rounded-xl bg-muted/25 p-4 text-xs">
+              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pr-1">
+                <section className="space-y-2 rounded-xl bg-muted/25 p-4 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-foreground">
                       {selectedSnapshot.label || triggerLabel(selectedSnapshot.triggerType)}
@@ -261,6 +342,34 @@ export function BookHistoryDialog({
                     ) : null;
                   })()}
                   <p className="leading-5 text-muted-foreground">{formatHistoryScopeNote(selectedSnapshot)}</p>
+                  {(selectedSnapshot.restorableItems?.length || selectedSnapshot.referenceOnlyItems?.length || selectedSnapshot.notIncludedItems?.length) ? (
+                    <div className="grid gap-1.5 border-t border-border/40 pt-2 text-[11px] text-muted-foreground md:grid-cols-3">
+                      {selectedSnapshot.restorableItems?.length ? (
+                        <div>
+                          <span className="font-medium text-foreground/80">
+                            {uiI18n.t("historyAndCurve.snapshotRestorableLabel", { ns: "directorNext" })}：
+                          </span>
+                          {selectedSnapshot.restorableItems.join("、")}
+                        </div>
+                      ) : null}
+                      {selectedSnapshot.referenceOnlyItems?.length ? (
+                        <div>
+                          <span className="font-medium text-foreground/80">
+                            {uiI18n.t("historyAndCurve.snapshotReferenceOnlyLabel", { ns: "directorNext" })}：
+                          </span>
+                          {selectedSnapshot.referenceOnlyItems.join("、")}
+                        </div>
+                      ) : null}
+                      {selectedSnapshot.notIncludedItems?.length ? (
+                        <div>
+                          <span className="font-medium text-foreground/80">
+                            {uiI18n.t("historyAndCurve.snapshotNotIncludedLabel", { ns: "directorNext" })}：
+                          </span>
+                          {selectedSnapshot.notIncludedItems.join("、")}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {selectedSnapshot.missingCurrentChapterCount > 0 ? (
                     <p className="text-warning">
                       {uiI18n.t("historyAndCurve.snapshotMissingNotice", {
@@ -305,18 +414,18 @@ export function BookHistoryDialog({
                         </span>
                       </div>
                       <div className="flex items-center gap-1">
-                        {chapter.diffStatus !== "snapshot_only" ? (
-                          <Button
-                            size="sm"
-                            variant={comparingChapterId === chapter.chapterId ? "secondary" : "ghost"}
-                            className="h-7 px-2 text-xs"
-                            onClick={() =>
-                              setComparingChapterId((prev) => (prev === chapter.chapterId ? null : chapter.chapterId))
-                            }
-                          >
-                            {uiI18n.t("historyAndCurve.compareChapterButton", { ns: "directorNext" })}
-                          </Button>
-                        ) : null}
+                        <Button
+                          size="sm"
+                          variant={comparingChapterId === chapter.chapterId ? "secondary" : "ghost"}
+                          className="h-7 px-2 text-xs"
+                          onClick={() =>
+                            setComparingChapterId((prev) => (prev === chapter.chapterId ? null : chapter.chapterId))
+                          }
+                        >
+                          {chapter.diffStatus === "snapshot_only"
+                            ? uiI18n.t("historyAndCurve.extractDeletedChapterButton", { ns: "directorNext" })
+                            : uiI18n.t("historyAndCurve.compareChapterButton", { ns: "directorNext" })}
+                        </Button>
                         {chapter.diffStatus !== "snapshot_only" && onOpenChapter ? (
                           <Button
                             size="sm"
@@ -336,28 +445,63 @@ export function BookHistoryDialog({
                   ))}
                 </ul>
 
-                {comparingChapterId ? (
-                  <div className="grid gap-3 border-t border-border/50 pt-3 md:grid-cols-2">
-                    <section className="space-y-1.5 rounded-xl bg-muted/20 p-3.5">
-                      <h4 className="text-xs font-semibold text-foreground">
-                        {uiI18n.t("historyAndCurve.currentSavedLabel", { ns: "directorNext" })}
-                      </h4>
-                      <div className="max-h-60 overflow-y-auto whitespace-pre-wrap text-xs leading-6 text-foreground/90">
-                        {currentChapterNeedsLoad && currentChapterProseQuery.isLoading
-                          ? uiI18n.t("editorSession.loadingChapterProse", { ns: "directorNext" })
-                          : (currentChapter?.content ?? currentChapterProseQuery.data?.data?.content) || "—"}
+                {comparingChapterId && selectedSnapshotChapter ? (
+                  <div className="space-y-3 border-t border-border/50 pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-foreground">
+                        {uiI18n.t("historyAndCurve.chapterRowTitle", {
+                          ns: "directorNext",
+                          order: selectedSnapshotChapter.chapterOrder,
+                          title: selectedSnapshotChapter.title,
+                        })}
+                      </span>
+                      {extractedDetail ? (
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => void handleCopyExtracted()}>
+                            {isCopied ? <Check className="mr-1 size-3 text-primary" aria-hidden="true" /> : <Copy className="mr-1 size-3" aria-hidden="true" />}
+                            {isCopied
+                              ? uiI18n.t("historyAndCurve.copiedSnapshotContent", { ns: "directorNext" })
+                              : uiI18n.t("historyAndCurve.copySnapshotContent", { ns: "directorNext" })}
+                          </Button>
+                          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={handleExportText}>
+                            <Download className="mr-1 size-3" aria-hidden="true" />
+                            {uiI18n.t("historyAndCurve.exportSnapshotText", { ns: "directorNext" })}
+                          </Button>
+                          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={handleExportMarkdown}>
+                            <Download className="mr-1 size-3" aria-hidden="true" />
+                            {uiI18n.t("historyAndCurve.exportComparisonMarkdown", { ns: "directorNext" })}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {isDeletedChapter ? (
+                      <section className="space-y-2.5 rounded-xl bg-warning/[0.06] p-4">
+                        <p className="text-xs font-medium text-warning">
+                          {uiI18n.t("historyAndCurve.deletedChapterReadOnlyNotice", { ns: "directorNext" })}
+                        </p>
+                        <div className="max-h-72 overflow-y-auto whitespace-pre-wrap text-sm leading-7 text-foreground/90">
+                          {chapterDetailQuery.isLoading
+                            ? uiI18n.t("historyAndCurve.loadingVersions", { ns: "directorNext" })
+                            : chapterDetailQuery.isError
+                              ? (chapterDetailQuery.error instanceof Error
+                                ? chapterDetailQuery.error.message
+                                : uiI18n.t("historyAndCurve.loadBookHistoryFailed", { ns: "directorNext" }))
+                              : extractedText || "—"}
+                        </div>
+                      </section>
+                    ) : (
+                      <div className="flex max-h-[26rem] min-h-[14rem] flex-col overflow-hidden">
+                        <ParagraphCompareView
+                          currentLabel={uiI18n.t("historyAndCurve.currentSavedLabel", { ns: "directorNext" })}
+                          historyLabel={uiI18n.t("historyAndCurve.snapshotVersionLabel", { ns: "directorNext" })}
+                          currentText={currentChapterText}
+                          historicalText={extractedText}
+                          loadingCurrent={currentChapterNeedsLoad && currentChapterProseQuery.isLoading}
+                          loadingHistory={chapterDetailQuery.isLoading}
+                        />
                       </div>
-                    </section>
-                    <section className="space-y-1.5 rounded-xl bg-primary/[0.04] p-3.5">
-                      <h4 className="text-xs font-semibold text-foreground">
-                        {uiI18n.t("historyAndCurve.snapshotVersionLabel", { ns: "directorNext" })}
-                      </h4>
-                      <div className="max-h-60 overflow-y-auto whitespace-pre-wrap text-xs leading-6 text-foreground/90">
-                        {chapterDetailQuery.isLoading
-                          ? uiI18n.t("historyAndCurve.loadingVersions", { ns: "directorNext" })
-                          : chapterDetailQuery.data?.data?.content ?? "—"}
-                      </div>
-                    </section>
+                    )}
                   </div>
                 ) : null}
               </div>
