@@ -46,6 +46,36 @@ export function buildFollowUpHandoffPrompt(
   return `【阶段复盘 · 第 ${record.range.from}–${record.range.to} 章】请检查${chapters}的「${followUp.title}」：${followUp.detail}，并给出局部改稿建议。`;
 }
 
+export interface ProseReviewSafeCloseDecision {
+  action: "blocked_busy" | "close_and_handoff" | "prompt_discard";
+  persistedResult?: { ok: true; savedAt: string } | { ok: false; error: string; copyableText: string };
+}
+
+export function resolveProseReviewSafeClose(input: {
+  busy: boolean;
+  hasUnsavedDraft: boolean;
+  hasStaleConflicts: boolean;
+  saveStatus: "idle" | "saving" | "saved" | "error";
+  flushDraftNow: () => { ok: true; savedAt: string } | { ok: false; error: string; copyableText: string };
+}): ProseReviewSafeCloseDecision {
+  if (input.busy) {
+    return { action: "blocked_busy" };
+  }
+  if (input.hasUnsavedDraft || input.hasStaleConflicts) {
+    if (input.saveStatus === "saving") {
+      const persistedResult = input.flushDraftNow();
+      if (persistedResult.ok) {
+        return { action: "close_and_handoff", persistedResult };
+      }
+      return { action: "prompt_discard", persistedResult };
+    }
+    if (input.saveStatus !== "saved") {
+      return { action: "prompt_discard" };
+    }
+  }
+  return { action: "close_and_handoff" };
+}
+
 export function buildFullRecapHandoffPrompt(
   record: BatchStageSummaryRecord,
 ): string {

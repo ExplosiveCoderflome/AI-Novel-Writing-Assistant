@@ -21,6 +21,7 @@ const batchStageSummary = {
   staleBanner: "Chapters {{chapters}} were updated after this recap. Regenerate to refresh.",
   staleDiscardedNotice: "A chapter changed while the recap was running, so the outdated result was discarded. Please regenerate.",
   failedTitle: "Last stage recap did not finish",
+  regenerateFailedKeepingPrevious: "Regeneration failed (keeping previous valid recap): {{error}}",
   failedUnknownError: "Model request failed. Please try again.",
   triggerModeAuto: "Auto-generated",
   triggerModeManual: "Manual",

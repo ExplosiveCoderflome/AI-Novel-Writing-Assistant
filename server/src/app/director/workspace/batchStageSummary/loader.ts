@@ -1,6 +1,11 @@
-import type { Prisma, PrismaClient } from "@prisma/client";
-import type { BatchStageSummaryRange } from "@ai-novel/shared/types/director/batchStageSummary";
+import { Prisma, type PrismaClient } from "@prisma/client";
+import type {
+  BatchStageSummaryPreviousBoundary,
+  BatchStageSummaryRange,
+  BatchStageSummaryStoredPayload,
+} from "@ai-novel/shared/types/director/batchStageSummary";
 import { prisma } from "../../../../db/prisma";
+import { buildSqlHasNonWhitespaceExpr } from "../../../../db/sqlWhitespace";
 import { AppError } from "../../../../middleware/errorHandler";
 import type {
   BatchStageSummaryPromptChapterInput,
@@ -9,6 +14,8 @@ import type {
 import { directorVolumeChapterPlanFilter } from "../../planning";
 import {
   buildBatchStageFingerprint,
+  buildPreviousBoundaryFingerprint,
+  extractPreviousChapterTailExcerpt,
   type ActiveBatchChapterSnapshot,
   type BatchStageFingerprintResult,
 } from "./fingerprint";
@@ -19,11 +26,11 @@ const MAX_FULL_CHAPTER_CHARS = 6500;
 const LONG_RANGE_HEAD_CHARS = 900;
 const LONG_RANGE_MID_CHARS = 600;
 const LONG_RANGE_TAIL_CHARS = 900;
-const PREVIOUS_ENDING_TAIL_CHARS = 600;
 
 export type BatchStageSummaryDb =
   | Pick<
       PrismaClient,
+      | "$queryRaw"
       | "novel"
       | "chapter"
       | "manuscriptProject"
@@ -35,6 +42,7 @@ export type BatchStageSummaryDb =
     >
   | Pick<
       Prisma.TransactionClient,
+      | "$queryRaw"
       | "novel"
       | "chapter"
       | "manuscriptProject"
@@ -44,6 +52,11 @@ export type BatchStageSummaryDb =
       | "directorNextArtifact"
       | "directorNextRun"
     >;
+
+export interface WrittenActiveChapterMeta {
+  id: string;
+  order: number;
+}
 
 function hasWrittenProse(content: string | null | undefined): content is string {
   return typeof content === "string" && content.trim().length > 0;
@@ -61,66 +74,127 @@ function buildExcerpt(text: string, headChars: number, midChars: number, tailCha
   return `${head}\n\n[...中段略...]\n\n${mid}\n\n[...后段略...]\n\n${tail}`;
 }
 
-export async function loadActiveWrittenChaptersForNovel(
+async function loadActiveManuscriptChapterIds(
+  novelId: string,
+  db: BatchStageSummaryDb,
+): Promise<Set<string> | null> {
+  const manuscriptProject = await db.manuscriptProject.findFirst({
+    where: { novelId },
+    orderBy: { updatedAt: "desc" },
+    select: { id: true },
+  });
+  if (!manuscriptProject) {
+    return null;
+  }
+  const activeUnits = await db.manuscriptUnit.findMany({
+    where: {
+      projectId: manuscriptProject.id,
+      status: "active",
+    },
+    select: {
+      chapterId: true,
+      segmentId: true,
+    },
+  });
+  const activeIds = new Set<string>();
+  for (const unit of activeUnits) {
+    if (unit.chapterId) activeIds.add(unit.chapterId);
+    if (unit.segmentId) activeIds.add(unit.segmentId);
+  }
+  return activeIds;
+}
+
+/**
+ * Lightweight metadata-only query: NEVER transfers Chapter.content out of the database.
+ * Uses dialect-compatible whitespace trimming so SQLite and PostgreSQL agree identically.
+ */
+export async function loadActiveWrittenChapterMeta(
   novelId: string,
   db: BatchStageSummaryDb = prisma,
-): Promise<ActiveBatchChapterSnapshot[]> {
-  const [manuscriptProject, chapters, volumeChapterPlans] = await Promise.all([
-    db.manuscriptProject.findFirst({
-      where: { novelId },
-      orderBy: { updatedAt: "desc" },
-      select: { id: true },
-    }),
-    db.chapter.findMany({
-      where: { novelId },
-      orderBy: [{ order: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        order: true,
-        title: true,
-        content: true,
-        taskSheet: true,
-        sceneCards: true,
-        mustAvoid: true,
-        hook: true,
-        expectation: true,
-      },
-    }),
-    db.volumeChapterPlan.findMany({
-      where: {
-        volume: directorVolumeChapterPlanFilter(novelId),
-      },
-      orderBy: [{ updatedAt: "desc" }],
-      select: {
-        chapterId: true,
-        chapterOrder: true,
-        summary: true,
-        purpose: true,
-        taskSheet: true,
-        sceneCards: true,
-        mustAvoid: true,
-      },
-    }),
+): Promise<WrittenActiveChapterMeta[]> {
+  const [activeIds, rows] = await Promise.all([
+    loadActiveManuscriptChapterIds(novelId, db),
+    db.$queryRaw<Array<{ id: string; order: number | bigint }>>(Prisma.sql`
+      SELECT "id", "order"
+      FROM "Chapter"
+      WHERE "novelId" = ${novelId}
+        AND ${buildSqlHasNonWhitespaceExpr(Prisma.sql`"content"`)}
+      ORDER BY "order" ASC, "id" ASC
+    `),
   ]);
 
-  let activeChapterIds: Set<string> | null = null;
-  if (manuscriptProject) {
-    const activeUnits = await db.manuscriptUnit.findMany({
-      where: {
-        projectId: manuscriptProject.id,
-        status: "active",
-      },
-      select: {
-        chapterId: true,
-        segmentId: true,
-      },
-    });
-    activeChapterIds = new Set<string>();
-    for (const unit of activeUnits) {
-      if (unit.chapterId) activeChapterIds.add(unit.chapterId);
-      if (unit.segmentId) activeChapterIds.add(unit.segmentId);
+  const result: WrittenActiveChapterMeta[] = [];
+  for (const row of rows) {
+    if (activeIds && !activeIds.has(row.id)) {
+      continue;
     }
+    result.push({
+      id: row.id,
+      order: Number(row.order),
+    });
   }
+  return result;
+}
+
+/**
+ * Loads full prose & chapter plans ONLY for the explicitly requested chapter IDs.
+ * Guarantees O(range) database reads even on 1,000+ chapter novels.
+ */
+export async function loadScopedActiveChaptersByIds(
+  novelId: string,
+  chapterIds: string[],
+  db: BatchStageSummaryDb = prisma,
+): Promise<ActiveBatchChapterSnapshot[]> {
+  const uniqueIds = [...new Set(chapterIds.filter(Boolean))];
+  if (uniqueIds.length === 0) {
+    return [];
+  }
+
+  const chapters = await db.chapter.findMany({
+    where: {
+      novelId,
+      id: { in: uniqueIds },
+    },
+    orderBy: [{ order: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      order: true,
+      title: true,
+      content: true,
+      taskSheet: true,
+      sceneCards: true,
+      mustAvoid: true,
+      hook: true,
+      expectation: true,
+    },
+  });
+
+  const writtenChapters = chapters.filter((chapter) => hasWrittenProse(chapter.content));
+  if (writtenChapters.length === 0) {
+    return [];
+  }
+
+  const writtenIds = writtenChapters.map((chapter) => chapter.id);
+  const writtenOrders = [...new Set(writtenChapters.map((chapter) => chapter.order))];
+  const volumeChapterPlans = await db.volumeChapterPlan.findMany({
+    where: {
+      volume: directorVolumeChapterPlanFilter(novelId),
+      OR: [
+        { chapterId: { in: writtenIds } },
+        { chapterOrder: { in: writtenOrders } },
+      ],
+    },
+    orderBy: [{ updatedAt: "desc" }],
+    select: {
+      chapterId: true,
+      chapterOrder: true,
+      summary: true,
+      purpose: true,
+      taskSheet: true,
+      sceneCards: true,
+      mustAvoid: true,
+    },
+  });
 
   const planByChapterId = new Map<string, (typeof volumeChapterPlans)[number]>();
   const planByOrder = new Map<number, (typeof volumeChapterPlans)[number]>();
@@ -133,20 +207,13 @@ export async function loadActiveWrittenChaptersForNovel(
     }
   }
 
-  const results: ActiveBatchChapterSnapshot[] = [];
-  for (const chapter of chapters) {
-    if (activeChapterIds && !activeChapterIds.has(chapter.id)) {
-      continue;
-    }
-    if (!hasWrittenProse(chapter.content)) {
-      continue;
-    }
+  return writtenChapters.map((chapter) => {
     const matchedPlan = planByChapterId.get(chapter.id) ?? planByOrder.get(chapter.order);
-    results.push({
+    return {
       id: chapter.id,
       order: chapter.order,
       title: chapter.title?.trim() || `第 ${chapter.order} 章`,
-      content: chapter.content,
+      content: chapter.content as string,
       planSummary: matchedPlan?.summary?.trim() || null,
       purpose: matchedPlan?.purpose?.trim() || null,
       taskSheet: chapter.taskSheet?.trim() || matchedPlan?.taskSheet?.trim() || null,
@@ -154,9 +221,88 @@ export async function loadActiveWrittenChaptersForNovel(
       mustAvoid: chapter.mustAvoid?.trim() || matchedPlan?.mustAvoid?.trim() || null,
       hook: chapter.hook?.trim() || null,
       expectation: chapter.expectation?.trim() || null,
-    });
+    };
+  });
+}
+
+export interface ScopedRangeAndBoundaryChapters {
+  chaptersInRange: ActiveBatchChapterSnapshot[];
+  previousChapter: ActiveBatchChapterSnapshot | null;
+  previousBoundary: BatchStageSummaryPreviousBoundary | null;
+}
+
+export function pickRangeAndPreviousMeta(
+  writtenMeta: WrittenActiveChapterMeta[],
+  range: BatchStageSummaryRange,
+): {
+  inRangeIds: string[];
+  previousId: string | null;
+} {
+  const inRangeIds: string[] = [];
+  let previousMeta: WrittenActiveChapterMeta | null = null;
+
+  for (const item of writtenMeta) {
+    if (item.order >= range.from && item.order <= range.to) {
+      inRangeIds.push(item.id);
+    } else if (item.order < range.from) {
+      if (!previousMeta || item.order >= previousMeta.order) {
+        previousMeta = item;
+      }
+    }
   }
-  return results;
+
+  return {
+    inRangeIds,
+    previousId: previousMeta?.id ?? null,
+  };
+}
+
+export async function loadScopedRangeAndBoundaryChapters(
+  novelId: string,
+  range: BatchStageSummaryRange,
+  db: BatchStageSummaryDb = prisma,
+  preloadedMeta?: WrittenActiveChapterMeta[],
+): Promise<ScopedRangeAndBoundaryChapters> {
+  const writtenMeta = preloadedMeta ?? await loadActiveWrittenChapterMeta(novelId, db);
+  const { inRangeIds, previousId } = pickRangeAndPreviousMeta(writtenMeta, range);
+  const targetIds = previousId ? [...inRangeIds, previousId] : inRangeIds;
+  const loaded = await loadScopedActiveChaptersByIds(novelId, targetIds, db);
+  const byId = new Map(loaded.map((chapter) => [chapter.id, chapter]));
+
+  const chaptersInRange = inRangeIds
+    .map((id) => byId.get(id))
+    .filter((item): item is ActiveBatchChapterSnapshot => Boolean(item))
+    .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
+  const previousChapter = previousId ? byId.get(previousId) ?? null : null;
+  const previousBoundary = buildPreviousBoundaryFingerprint(previousChapter);
+
+  return {
+    chaptersInRange,
+    previousChapter,
+    previousBoundary,
+  };
+}
+
+export async function loadFreshnessSnapshotsForRecords(
+  novelId: string,
+  records: Array<Pick<BatchStageSummaryStoredPayload, "range">>,
+  writtenMeta: WrittenActiveChapterMeta[],
+  db: BatchStageSummaryDb = prisma,
+): Promise<Map<string, ActiveBatchChapterSnapshot>> {
+  if (records.length === 0 || writtenMeta.length === 0) {
+    return new Map();
+  }
+  const neededIds = new Set<string>();
+  for (const record of records) {
+    const { inRangeIds, previousId } = pickRangeAndPreviousMeta(writtenMeta, record.range);
+    for (const id of inRangeIds) neededIds.add(id);
+    if (previousId) neededIds.add(previousId);
+  }
+  if (neededIds.size === 0) {
+    return new Map();
+  }
+  const loaded = await loadScopedActiveChaptersByIds(novelId, [...neededIds], db);
+  return new Map(loaded.map((chapter) => [chapter.id, chapter]));
 }
 
 export interface LoadedBatchStageSummaryContext extends BatchStageFingerprintResult {
@@ -164,6 +310,7 @@ export interface LoadedBatchStageSummaryContext extends BatchStageFingerprintRes
   range: BatchStageSummaryRange;
   coverageNote: string | null;
   activeChaptersInRange: ActiveBatchChapterSnapshot[];
+  previousChapterOrder: number | null;
   proseByOrder: Map<number, string>;
   validOrders: Set<number>;
   promptInput: BatchStageSummaryPromptInput;
@@ -172,6 +319,7 @@ export interface LoadedBatchStageSummaryContext extends BatchStageFingerprintRes
 export async function loadBatchStageSummaryContext(
   novelId: string,
   range: BatchStageSummaryRange,
+  options?: { windowNotice?: string | null },
   db: BatchStageSummaryDb = prisma,
 ): Promise<LoadedBatchStageSummaryContext> {
   if (range.to < range.from) {
@@ -181,7 +329,7 @@ export async function loadBatchStageSummaryContext(
     throw new AppError(`单次阶段复盘最多覆盖 ${MAX_BATCH_STAGE_SUMMARY_SPAN} 章，请缩小范围后重试。`, 400);
   }
 
-  const [novel, characters, activeWrittenChapters] = await Promise.all([
+  const [novel, characters, scoped] = await Promise.all([
     db.novel.findUnique({
       where: { id: novelId },
       select: {
@@ -197,24 +345,19 @@ export async function loadBatchStageSummaryContext(
       take: 30,
       select: { name: true },
     }),
-    loadActiveWrittenChaptersForNovel(novelId, db),
+    loadScopedRangeAndBoundaryChapters(novelId, range, db),
   ]);
 
   if (!novel) {
     throw new AppError("小说不存在。", 404);
   }
 
-  const activeChaptersInRange = activeWrittenChapters.filter(
-    (chapter) => chapter.order >= range.from && chapter.order <= range.to,
-  );
+  const activeChaptersInRange = scoped.chaptersInRange;
   if (activeChaptersInRange.length === 0) {
     throw new AppError("所选章节范围内暂无已写正文，无法生成阶段复盘。", 400);
   }
 
-  const previousChapter = [...activeWrittenChapters]
-    .filter((chapter) => chapter.order < range.from)
-    .sort((left, right) => right.order - left.order)[0] ?? null;
-
+  const previousChapter = scoped.previousChapter;
   const isLongRange = activeChaptersInRange.length > FULL_PROSE_CHAPTER_THRESHOLD;
   let hasAnyExcerptedChapter = false;
 
@@ -256,6 +399,9 @@ export async function loadBatchStageSummaryContext(
   const expectedSpan = range.to - range.from + 1;
   const skippedEmptyOrArchivedCount = expectedSpan - activeChaptersInRange.length;
   const coverageNotes: string[] = [];
+  if (options?.windowNotice?.trim()) {
+    coverageNotes.push(options.windowNotice.trim());
+  }
   if (isLongRange) {
     coverageNotes.push(
       `本复盘覆盖第 ${range.from}-${range.to} 章共 ${activeChaptersInRange.length} 章已写正文；因单次超过 ${FULL_PROSE_CHAPTER_THRESHOLD} 章，每章已按开头、中段与结尾关键片段审阅。`,
@@ -271,7 +417,11 @@ export async function loadBatchStageSummaryContext(
     );
   }
 
-  const fingerprintResult = buildBatchStageFingerprint(range, activeChaptersInRange);
+  const fingerprintResult = buildBatchStageFingerprint(
+    range,
+    activeChaptersInRange,
+    scoped.previousBoundary,
+  );
   const proseByOrder = new Map(activeChaptersInRange.map((chapter) => [chapter.order, chapter.content]));
   const validOrders = new Set(activeChaptersInRange.map((chapter) => chapter.order));
 
@@ -288,7 +438,7 @@ export async function loadBatchStageSummaryContext(
       ? {
           order: previousChapter.order,
           title: previousChapter.title,
-          tailExcerpt: previousChapter.content.trim().slice(-PREVIOUS_ENDING_TAIL_CHARS),
+          tailExcerpt: extractPreviousChapterTailExcerpt(previousChapter.content),
         }
       : null,
     chapters: promptChapters,
@@ -299,6 +449,7 @@ export async function loadBatchStageSummaryContext(
     range,
     coverageNote: promptInput.coverageNote,
     activeChaptersInRange,
+    previousChapterOrder: previousChapter?.order ?? null,
     proseByOrder,
     validOrders,
     promptInput,

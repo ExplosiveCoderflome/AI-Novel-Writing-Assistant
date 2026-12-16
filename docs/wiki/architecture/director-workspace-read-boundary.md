@@ -23,8 +23,8 @@ V2 创作工作台需要承载从几十章短长篇到两千章以上超长篇�
    - `chapterContextDeliveryReceipt.ts` 在 `novel.chapter.writer` 执行完成时非阻塞记录实际选入与预算裁剪省略的上下文块，供上一章章末面板展示下一章实际送入材料核对。
 6. **阶段复盘（批次体检）只读契约与原子防覆盖**：
    - 阶段复盘以 `DirectorNextArtifact` 存储配置（`director_batch_stage_summary_settings`，`autoRunOnBatchComplete` **默认关闭**）与结构化结果（`director_batch_stage_summary`），不直接修改正文、细纲、账本或 AI 改书助手对话历史。
-   - `GET /director-next/novels/:novelId/batch-stage-summary` 严格只读，按当前活跃手稿（跳过已停用 `ManuscriptUnit`）的正文与规划哈希实时推导 `freshness`（`fresh` / `stale` 与具体变动章节号）。
-   - `POST /generate` 与批次关闭时的非阻塞自动触发共享进程内 `(novelId, scope, fingerprint)` 并发去重，并在持久化事务内原子复核实时指纹（`persistBatchStageSummaryGuarded`），防止生成耗时期间正文更新后旧复盘或旧失败记录覆盖新版本；自动触发严格非阻塞且在相同指纹已有完成记录时幂等跳过，绝不阻塞或拖垮章节生产。
+   - `GET /director-next/novels/:novelId/batch-stage-summary` 严格只读：仅用元数据 SQL 探针计算可用章节范围，按需读取目标区间及上一章衔接片段的正文与规划（绝不扫描全书正文），并结合区间内正文/规划哈希与上一章结尾哈希实时推导 `freshness`（`fresh` / `stale` 与具体变动章节号）。
+   - `POST /generate` 与批次关闭时的非阻塞自动触发共享进程内 `(novelId, scope, fingerprint)` 并发去重，严格过滤模型输出中越界/重复/虚构的章节、过渡及建议，并在持久化事务内原子复核实时指纹与 `runId` 所属小说归属（`persistBatchStageSummaryGuarded`），防止生成耗时期间正文或上一章结尾更新后旧复盘覆盖新版本；超过 20 章的自动批次按末尾 20 章窗口执行且绝不阻塞章节生产。
 
 ## 相关模块
 

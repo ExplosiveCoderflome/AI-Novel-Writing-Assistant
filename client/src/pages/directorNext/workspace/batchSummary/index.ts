@@ -5,5 +5,7 @@ export {
   buildFollowUpHandoffPrompt,
   buildFullRecapHandoffPrompt,
   resolveDefaultStageSummaryRange,
+  resolveProseReviewSafeClose,
   validateStageSummaryRange,
+  type ProseReviewSafeCloseDecision,
 } from "./batchStageSummaryViewModel";

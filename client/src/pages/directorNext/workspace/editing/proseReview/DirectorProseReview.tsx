@@ -32,7 +32,7 @@ import {
 } from "../reviewUndoHistory";
 import { ReviewDraftStatusBanner, type ReviewDraftSaveState } from "../ReviewDraftStatusBanner";
 import DirectorCharacterCandidates, { useDirectorCharacterCandidates } from "@/components/directorNext/characters/DirectorCharacterCandidates";
-import { BatchStageSummaryCard } from "../../batchSummary";
+import { BatchStageSummaryCard, resolveProseReviewSafeClose } from "../../batchSummary";
 
 interface Props {
   novelId: string;
@@ -100,6 +100,7 @@ export function DirectorProseReview({
       : { status: "idle" },
   );
   const [discard, setDiscard] = useState(false);
+  const [pendingHandoffPrompt, setPendingHandoffPrompt] = useState<string | null>(null);
   const [undoStack, setUndoStack] = useState<ReviewUndoEntry[]>([]);
   const request = useRef({ body: "", key: "" });
   const current = opened.find((row) => row.chapter.id === selected)!;
@@ -214,25 +215,39 @@ export function DirectorProseReview({
   useEffect(() => {
     if (needsCharacters) charactersPanel.current?.focus();
   }, [needsCharacters]);
-  function close() {
-    if (busy) return;
-    if (pending || staleConflicts.length > 0) {
-      if (saveState.status === "saving") {
-        const result = persistDraftNow();
-        if (result.ok) {
-          onClose();
-          return;
-        }
-        setSaveState({ status: "error", error: result.error, copyableText: result.copyableText });
-        setDiscard(true);
-        return;
-      }
-      if (saveState.status !== "saved") {
-        setDiscard(true);
-        return;
+  function requestSafeClose(handoffPrompt?: string) {
+    const decision = resolveProseReviewSafeClose({
+      busy,
+      hasUnsavedDraft: pending,
+      hasStaleConflicts: staleConflicts.length > 0,
+      saveStatus: saveState.status,
+      flushDraftNow: persistDraftNow,
+    });
+    if (decision.action === "blocked_busy") return;
+    if (decision.persistedResult) {
+      if (decision.persistedResult.ok) {
+        setSaveState({ status: "saved", savedAt: decision.persistedResult.savedAt });
+      } else {
+        setSaveState({
+          status: "error",
+          error: decision.persistedResult.error,
+          copyableText: decision.persistedResult.copyableText,
+        });
       }
     }
+    if (decision.action === "prompt_discard") {
+      setPendingHandoffPrompt(handoffPrompt ?? null);
+      setDiscard(true);
+      return;
+    }
+    setPendingHandoffPrompt(null);
     onClose();
+    if (handoffPrompt) {
+      onHandoffToBookEdit?.(handoffPrompt);
+    }
+  }
+  function close() {
+    requestSafeClose();
   }
   const nextLabel = next && (next.from === next.to ? uiI18n.t("proseChapter68d33e", {ns:"directorNext", from:next.from}) : uiI18n.t("proseChapters", {ns:"directorNext", from:next.from,to:next.to}));
   return (
@@ -251,8 +266,14 @@ export function DirectorProseReview({
           discard ? (
             <>
               <span className="mr-auto text-sm">{uiI18n.t("proseDiscardTheseEdits", {ns: "directorNext"})}</span>
-              <Button variant="ghost" onClick={() => setDiscard(false)}>{uiI18n.t("finalReviewContinue", {ns: "directorNext"})}</Button>
-              <Button variant="outline" onClick={() => { clearReviewDraftFromStorage(storageKey); onClose(); }}>{uiI18n.t("finalReviewDiscardClose", {ns: "directorNext"})}</Button>
+              <Button variant="ghost" onClick={() => { setDiscard(false); setPendingHandoffPrompt(null); }}>{uiI18n.t("finalReviewContinue", {ns: "directorNext"})}</Button>
+              <Button variant="outline" onClick={() => {
+                const promptToHandoff = pendingHandoffPrompt;
+                setPendingHandoffPrompt(null);
+                clearReviewDraftFromStorage(storageKey);
+                onClose();
+                if (promptToHandoff) onHandoffToBookEdit?.(promptToHandoff);
+              }}>{uiI18n.t("finalReviewDiscardClose", {ns: "directorNext"})}</Button>
             </>
           ) : (
             <>
@@ -309,8 +330,7 @@ export function DirectorProseReview({
               onHandoffToBookEdit={
                 onHandoffToBookEdit
                   ? (prompt) => {
-                      onClose();
-                      onHandoffToBookEdit(prompt);
+                      requestSafeClose(prompt);
                     }
                   : undefined
               }

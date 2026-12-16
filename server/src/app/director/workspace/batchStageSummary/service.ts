@@ -20,14 +20,19 @@ import {
 } from "../../../../prompting/prompts/novel/director/batchStageSummary.prompt";
 import { readNovelBookDirector } from "../../../../services/novel/catalog";
 import {
-  buildBatchStageSummaryScope,
+  buildPreviousBoundaryFingerprint,
   evaluateBatchStageSummaryFreshness,
   verifySummaryEvidenceQuotes,
   type ActiveBatchChapterSnapshot,
 } from "./fingerprint";
 import {
-  loadActiveWrittenChaptersForNovel,
+  MAX_BATCH_STAGE_SUMMARY_SPAN,
+  loadActiveWrittenChapterMeta,
   loadBatchStageSummaryContext,
+  loadFreshnessSnapshotsForRecords,
+  loadScopedRangeAndBoundaryChapters,
+  pickRangeAndPreviousMeta,
+  type WrittenActiveChapterMeta,
 } from "./loader";
 import {
   persistBatchStageSummaryGuarded,
@@ -49,6 +54,7 @@ export interface GenerateBatchStageSummaryInput {
   provider?: string;
   model?: string;
   temperature?: number;
+  windowNotice?: string | null;
 }
 
 export interface GenerateBatchStageSummaryResult {
@@ -56,6 +62,7 @@ export interface GenerateBatchStageSummaryResult {
   staleDiscarded: boolean;
   skippedReason: "stale_version" | "existing_completed_same_version" | null;
   deduplicated: boolean;
+  error: string | null;
 }
 
 export interface TriggerBatchStageSummaryIfEnabledInput {
@@ -85,13 +92,21 @@ const defaultLlmRunner: BatchStageSummaryLlmRunner = async ({ promptInput, optio
 
 const inFlightGenerations = new Map<string, Promise<GenerateBatchStageSummaryResult>>();
 
-function attachFreshness(
+function attachFreshnessFromScopedMap(
   payload: BatchStageSummaryStoredPayload,
-  liveActiveChapters: ActiveBatchChapterSnapshot[],
+  writtenMeta: WrittenActiveChapterMeta[],
+  snapshotsById: Map<string, ActiveBatchChapterSnapshot>,
 ): BatchStageSummaryRecord {
+  const { inRangeIds, previousId } = pickRangeAndPreviousMeta(writtenMeta, payload.range);
+  const liveInRange = inRangeIds
+    .map((id) => snapshotsById.get(id))
+    .filter((item): item is ActiveBatchChapterSnapshot => Boolean(item));
+  const livePrevChapter = previousId ? snapshotsById.get(previousId) ?? null : null;
+  const livePrevBoundary = buildPreviousBoundaryFingerprint(livePrevChapter);
+
   return {
     ...payload,
-    freshness: evaluateBatchStageSummaryFreshness(payload, liveActiveChapters),
+    freshness: evaluateBatchStageSummaryFreshness(payload, liveInRange, livePrevBoundary),
   };
 }
 
@@ -138,6 +153,10 @@ async function resolveModelOptions(
 }
 
 function formatStageSummaryError(error: unknown): string {
+  // Never pass domain validation / AppError through model error formatter.
+  if (error instanceof AppError && error.message.trim()) {
+    return error.message.trim();
+  }
   try {
     const formatted = formatModelError(error);
     if (typeof formatted === "string" && formatted.trim()) {
@@ -172,22 +191,44 @@ export async function readDirectorBatchStageSummary(
     throw new AppError("结束章节不能早于起始章节。", 400);
   }
 
-  const [settings, storedHistory, liveActiveChapters] = await Promise.all([
+  // When filterRange is supplied, scope both stored lookup and prose freshness reads strictly to that range.
+  const [settings, storedHistory, scopedLatestList, writtenMeta] = await Promise.all([
     readBatchStageSummarySettings(novelId),
-    readStoredBatchStageSummaries(novelId, { limit: 20 }),
-    loadActiveWrittenChaptersForNovel(novelId),
+    filterRange
+      ? Promise.resolve<BatchStageSummaryStoredPayload[]>([])
+      : readStoredBatchStageSummaries(novelId, { limit: 20 }),
+    filterRange
+      ? readStoredBatchStageSummaries(novelId, { range: filterRange, limit: 1 })
+      : Promise.resolve<BatchStageSummaryStoredPayload[]>([]),
+    loadActiveWrittenChapterMeta(novelId),
   ]);
 
-  const history = storedHistory.map((item) => attachFreshness(item, liveActiveChapters));
-  const targetScope = filterRange ? buildBatchStageSummaryScope(filterRange) : null;
-  const latest = targetScope
-    ? history.find((item) => item.scope === targetScope) ?? null
-    : history[0] ?? null;
+  const rawLatest = filterRange
+    ? (scopedLatestList[0] ?? null)
+    : (storedHistory[0] ?? null);
 
-  const availableRange = liveActiveChapters.length > 0
+  const recordsToCheck: BatchStageSummaryStoredPayload[] = filterRange
+    ? (rawLatest ? [rawLatest] : [])
+    : storedHistory;
+  const snapshotsById = await loadFreshnessSnapshotsForRecords(
+    novelId,
+    recordsToCheck,
+    writtenMeta,
+  );
+
+  const latest = rawLatest
+    ? attachFreshnessFromScopedMap(rawLatest, writtenMeta, snapshotsById)
+    : null;
+  const history = filterRange
+    ? (latest ? [latest] : [])
+    : storedHistory.map((item) =>
+        attachFreshnessFromScopedMap(item, writtenMeta, snapshotsById),
+      );
+
+  const availableRange = writtenMeta.length > 0
     ? {
-        from: liveActiveChapters[0].order,
-        to: liveActiveChapters[liveActiveChapters.length - 1].order,
+        from: writtenMeta[0].order,
+        to: writtenMeta[writtenMeta.length - 1].order,
       }
     : null;
 
@@ -224,22 +265,31 @@ export async function generateDirectorBatchStageSummary(
 ): Promise<GenerateBatchStageSummaryResult> {
   const range: BatchStageSummaryRange = { from: input.from, to: input.to };
   const triggerMode = input.triggerMode ?? "manual";
-  const context = await loadBatchStageSummaryContext(novelId, range);
+  const context = await loadBatchStageSummaryContext(novelId, range, {
+    windowNotice: input.windowNotice ?? null,
+  });
 
   if (triggerMode === "auto") {
     const existing = (await readStoredBatchStageSummaries(novelId, { range, limit: 1 }))[0] ?? null;
     if (existing && existing.status === "completed" && existing.fingerprint === context.fingerprint) {
       return {
-        record: attachFreshness(existing, context.activeChaptersInRange),
+        record: {
+          ...existing,
+          freshness: evaluateBatchStageSummaryFreshness(
+            existing,
+            context.activeChaptersInRange,
+            context.previousBoundary,
+          ),
+        },
         staleDiscarded: false,
         skippedReason: null,
         deduplicated: true,
+        error: null,
       };
     }
   }
 
   const dedupeKey = `${novelId}:${context.scope}:${context.fingerprint}`;
-
   const existingInFlight = inFlightGenerations.get(dedupeKey);
   if (existingInFlight) {
     const shared = await existingInFlight;
@@ -261,6 +311,7 @@ export async function generateDirectorBatchStageSummary(
         rawOutput,
         context.proseByOrder,
         context.validOrders,
+        context.previousChapterOrder,
       );
       const persisted = await persistBatchStageSummaryGuarded({
         novelId,
@@ -272,27 +323,49 @@ export async function generateDirectorBatchStageSummary(
         chapterHashes: context.chapterHashes,
         chapterOrdersById: context.chapterOrdersById,
         planHashes: context.planHashes,
+        previousBoundary: context.previousBoundary,
         coverageNote: context.coverageNote,
         error: null,
         summary: verifiedOutput,
       });
 
-      const liveChapters = await loadActiveWrittenChaptersForNovel(novelId);
       if (!persisted.persisted || !persisted.record) {
-        const latestStored = (await readStoredBatchStageSummaries(novelId, { range, limit: 1 }))[0] ?? null;
+        const [scopedLive, latestStoredList] = await Promise.all([
+          loadScopedRangeAndBoundaryChapters(novelId, range),
+          readStoredBatchStageSummaries(novelId, { range, limit: 1 }),
+        ]);
+        const latestStored = latestStoredList[0] ?? null;
         return {
-          record: latestStored ? attachFreshness(latestStored, liveChapters) : null,
+          record: latestStored
+            ? {
+                ...latestStored,
+                freshness: evaluateBatchStageSummaryFreshness(
+                  latestStored,
+                  scopedLive.chaptersInRange,
+                  scopedLive.previousBoundary,
+                ),
+              }
+            : null,
           staleDiscarded: persisted.skippedReason === "stale_version",
           skippedReason: persisted.skippedReason,
           deduplicated: false,
+          error: null,
         };
       }
 
       return {
-        record: attachFreshness(persisted.record, liveChapters),
+        record: {
+          ...persisted.record,
+          freshness: {
+            status: "fresh",
+            changedChapterOrders: [],
+            reason: null,
+          },
+        },
         staleDiscarded: false,
         skippedReason: null,
         deduplicated: false,
+        error: null,
       };
     } catch (error) {
       const errorMessage = formatStageSummaryError(error);
@@ -306,6 +379,7 @@ export async function generateDirectorBatchStageSummary(
         chapterHashes: context.chapterHashes,
         chapterOrdersById: context.chapterOrdersById,
         planHashes: context.planHashes,
+        previousBoundary: context.previousBoundary,
         coverageNote: context.coverageNote,
         error: errorMessage,
         summary: null,
@@ -315,22 +389,44 @@ export async function generateDirectorBatchStageSummary(
         record: null,
       }));
 
-      const liveChapters = await loadActiveWrittenChaptersForNovel(novelId).catch(() => []);
+      const scopedLive = await loadScopedRangeAndBoundaryChapters(novelId, range).catch(() => ({
+        chaptersInRange: [] as ActiveBatchChapterSnapshot[],
+        previousChapter: null,
+        previousBoundary: null,
+      }));
       if (persistedFailure.persisted && persistedFailure.record) {
         return {
-          record: attachFreshness(persistedFailure.record, liveChapters),
+          record: {
+            ...persistedFailure.record,
+            freshness: evaluateBatchStageSummaryFreshness(
+              persistedFailure.record,
+              scopedLive.chaptersInRange,
+              scopedLive.previousBoundary,
+            ),
+          },
           staleDiscarded: false,
           skippedReason: null,
           deduplicated: false,
+          error: errorMessage,
         };
       }
 
       const latestStored = (await readStoredBatchStageSummaries(novelId, { range, limit: 1 }).catch(() => []))[0] ?? null;
       return {
-        record: latestStored ? attachFreshness(latestStored, liveChapters) : null,
+        record: latestStored
+          ? {
+              ...latestStored,
+              freshness: evaluateBatchStageSummaryFreshness(
+                latestStored,
+                scopedLive.chaptersInRange,
+                scopedLive.previousBoundary,
+              ),
+            }
+          : null,
         staleDiscarded: persistedFailure.skippedReason === "stale_version",
         skippedReason: persistedFailure.skippedReason,
         deduplicated: false,
+        error: errorMessage,
       };
     }
   })();
@@ -360,16 +456,26 @@ export async function triggerBatchStageSummaryIfEnabled(
       };
     }
 
+    const totalSpan = input.range.to - input.range.from + 1;
+    let effectiveRange = input.range;
+    let windowNotice: string | null = null;
+    if (totalSpan > MAX_BATCH_STAGE_SUMMARY_SPAN) {
+      const clampedFrom = Math.max(1, input.range.to - MAX_BATCH_STAGE_SUMMARY_SPAN + 1);
+      effectiveRange = { from: clampedFrom, to: input.range.to };
+      windowNotice = `因本次完成批次共 ${totalSpan} 章（第 ${input.range.from}-${input.range.to} 章），超过单次复盘上限 ${MAX_BATCH_STAGE_SUMMARY_SPAN} 章，本次自动复盘已按批次末尾窗口覆盖第 ${effectiveRange.from}-${effectiveRange.to} 章。`;
+    }
+
     const result = await generateDirectorBatchStageSummary(
       input.novelId,
       {
-        from: input.range.from,
-        to: input.range.to,
+        from: effectiveRange.from,
+        to: effectiveRange.to,
         runId: input.runId ?? null,
         triggerMode: "auto",
         provider: input.provider,
         model: input.model,
         temperature: input.temperature,
+        windowNotice,
       },
       deps,
     );

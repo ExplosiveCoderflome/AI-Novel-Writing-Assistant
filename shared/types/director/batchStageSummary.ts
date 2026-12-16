@@ -102,6 +102,12 @@ export const batchStageSummaryFreshnessSchema = z.object({
   reason: z.string().nullable().default(null),
 });
 
+export const batchStageSummaryPreviousBoundarySchema = z.object({
+  chapterId: z.string().trim().min(1),
+  chapterOrder: z.number().int().positive(),
+  tailHash: z.string().trim().min(1),
+});
+
 export const batchStageSummaryStoredPayloadSchema = z.object({
   id: z.string().trim().min(1),
   novelId: z.string().trim().min(1),
@@ -115,6 +121,7 @@ export const batchStageSummaryStoredPayloadSchema = z.object({
   chapterHashes: z.record(z.string(), z.string()),
   chapterOrdersById: z.record(z.string(), z.number().int().positive()),
   planHashes: z.record(z.string(), z.string()),
+  previousBoundary: batchStageSummaryPreviousBoundarySchema.nullable().optional(),
   coverageNote: z.string().nullable().default(null),
   error: z.string().nullable().default(null),
   summary: batchStageSummaryModelOutputSchema.nullable().default(null),
@@ -146,6 +153,7 @@ export type BatchStageSummaryPacingAndHooks = z.infer<typeof batchStageSummaryPa
 export type BatchStageSummaryFollowUp = z.infer<typeof batchStageSummaryFollowUpSchema>;
 export type BatchStageSummaryModelOutput = z.infer<typeof batchStageSummaryModelOutputSchema>;
 export type BatchStageSummaryFreshness = z.infer<typeof batchStageSummaryFreshnessSchema>;
+export type BatchStageSummaryPreviousBoundary = z.infer<typeof batchStageSummaryPreviousBoundarySchema>;
 export type BatchStageSummaryStoredPayload = z.infer<typeof batchStageSummaryStoredPayloadSchema>;
 export type BatchStageSummaryRecord = z.infer<typeof batchStageSummaryRecordSchema>;
 export type DirectorBatchStageSummaryProjection = z.infer<typeof directorBatchStageSummaryProjectionSchema>;

@@ -1,18 +1,27 @@
 export {
+  PREVIOUS_ENDING_TAIL_CHARS,
   buildBatchStageFingerprint,
   buildBatchStageSummaryScope,
   buildChapterPlanHash,
+  buildPreviousBoundaryFingerprint,
   evaluateBatchStageSummaryFreshness,
+  extractPreviousChapterTailExcerpt,
   verifySummaryEvidenceQuotes,
   type ActiveBatchChapterSnapshot,
   type BatchStageFingerprintResult,
 } from "./fingerprint";
 export {
   MAX_BATCH_STAGE_SUMMARY_SPAN,
-  loadActiveWrittenChaptersForNovel,
+  loadActiveWrittenChapterMeta,
   loadBatchStageSummaryContext,
+  loadFreshnessSnapshotsForRecords,
+  loadScopedActiveChaptersByIds,
+  loadScopedRangeAndBoundaryChapters,
+  pickRangeAndPreviousMeta,
   type BatchStageSummaryDb,
   type LoadedBatchStageSummaryContext,
+  type ScopedRangeAndBoundaryChapters,
+  type WrittenActiveChapterMeta,
 } from "./loader";
 export {
   BATCH_STAGE_SUMMARY_ARTIFACT_TYPE,

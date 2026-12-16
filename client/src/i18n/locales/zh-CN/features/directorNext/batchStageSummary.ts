@@ -21,6 +21,7 @@ const batchStageSummary = {
   staleBanner: "第 {{chapters}} 章的正文或规划在本次复盘后已更新，当前结论可能已过时。",
   staleDiscardedNotice: "复盘期间有章节刚被保存，系统已保留最新正文状态，避免旧结论覆盖。请重新生成。",
   failedTitle: "上次阶段复盘未完成",
+  regenerateFailedKeepingPrevious: "本次重新生成失败（当前仍保留上次有效复盘）：{{error}}",
   failedUnknownError: "模型响应异常，请重试。",
   triggerModeAuto: "批次自动生成",
   triggerModeManual: "手动生成",

@@ -14,7 +14,7 @@ import {
   buildBatchStageSummaryScope,
 } from "./fingerprint";
 import {
-  loadActiveWrittenChaptersForNovel,
+  loadScopedRangeAndBoundaryChapters,
   type BatchStageSummaryDb,
 } from "./loader";
 
@@ -139,6 +139,7 @@ export interface PersistBatchStageSummaryInput {
   chapterHashes: Record<string, string>;
   chapterOrdersById: Record<string, number>;
   planHashes: Record<string, string>;
+  previousBoundary: import("@ai-novel/shared/types/director/batchStageSummary").BatchStageSummaryPreviousBoundary | null;
   coverageNote: string | null;
   error: string | null;
   summary: BatchStageSummaryModelOutput | null;
@@ -166,12 +167,13 @@ export async function persistBatchStageSummaryGuarded(
         data: { directorEpoch: { increment: 0 } },
       });
 
-      const liveChapters = await loadActiveWrittenChaptersForNovel(input.novelId, tx);
-      const liveInRange = liveChapters.filter(
-        (chapter) => chapter.order >= input.range.from && chapter.order <= input.range.to,
-      );
-      const liveFingerprint = buildBatchStageFingerprint(input.range, liveInRange).fingerprint;
-      if (liveInRange.length === 0 || liveFingerprint !== input.fingerprint) {
+      const scopedLive = await loadScopedRangeAndBoundaryChapters(input.novelId, input.range, tx);
+      const liveFingerprint = buildBatchStageFingerprint(
+        input.range,
+        scopedLive.chaptersInRange,
+        scopedLive.previousBoundary,
+      ).fingerprint;
+      if (scopedLive.chaptersInRange.length === 0 || liveFingerprint !== input.fingerprint) {
         return {
           persisted: false,
           skippedReason: "stale_version" as const,
@@ -207,8 +209,8 @@ export async function persistBatchStageSummaryGuarded(
 
       let verifiedRunId: string | null = null;
       if (input.runId) {
-        const existingRun = await tx.directorNextRun.findUnique({
-          where: { id: input.runId },
+        const existingRun = await tx.directorNextRun.findFirst({
+          where: { id: input.runId, novelId: input.novelId },
           select: { id: true },
         });
         verifiedRunId = existingRun?.id ?? null;
@@ -230,6 +232,7 @@ export async function persistBatchStageSummaryGuarded(
         chapterHashes: input.chapterHashes,
         chapterOrdersById: input.chapterOrdersById,
         planHashes: input.planHashes,
+        previousBoundary: input.previousBoundary,
         coverageNote: input.coverageNote,
         error: input.error,
         summary: input.summary,

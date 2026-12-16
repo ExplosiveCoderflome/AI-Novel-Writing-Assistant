@@ -363,7 +363,8 @@ test("non-blocking auto failure persists failed status without throwing, and man
   assert.equal(recovered.record?.status, "completed");
   assert.equal(recovered.record?.freshness.status, "fresh");
 
-  // A subsequent failed call for the EXACT SAME unchanged fingerprint must not clobber the completed summary
+  // A subsequent failed call for the EXACT SAME unchanged fingerprint must not clobber the completed summary,
+  // AND MUST explicitly surface the error message so UI does not mistake it for a fresh success.
   const clobberAttempt = await generateDirectorBatchStageSummary(
     novel.id,
     { from: 1, to: 3, triggerMode: "manual" },
@@ -374,6 +375,7 @@ test("non-blocking auto failure persists failed status without throwing, and man
     },
   );
   assert.equal(clobberAttempt.skippedReason, "existing_completed_same_version");
+  assert.match(clobberAttempt.error ?? "", /偶发网络抖动/);
   const afterClobberAttempt = await readDirectorBatchStageSummary(novel.id, { from: 1, to: 3 });
   assert.equal(afterClobberAttempt.latest?.status, "completed");
 });
@@ -466,4 +468,282 @@ test("HTTP routes expose GET/PUT settings/POST generate with strict validation",
   } finally {
     server.close();
   }
+});
+
+test("P2-2: editing previous chapter ending marks Ch 2-3 recap stale, blocks mid-flight stale write, and invalidates auto-run reuse", async () => {
+  const { novel, chapters } = await seedWrittenNovel("prev-boundary-freshness", 3);
+  await updateDirectorBatchStageSummarySettings(novel.id, { autoRunOnBatchComplete: true });
+  let llmCalls = 0;
+
+  const first = await triggerBatchStageSummaryIfEnabled(
+    { novelId: novel.id, range: { from: 2, to: 3 } },
+    {
+      llmRunner: async () => {
+        llmCalls += 1;
+        return makeMockSummary([2, 3]);
+      },
+    },
+  );
+  assert.equal(llmCalls, 1);
+  assert.equal(first.result?.record?.freshness.status, "fresh");
+  assert.equal(first.result?.record?.previousBoundary?.chapterOrder, 1);
+
+  // Edit Ch 1 ending (previous boundary for Ch 2-3)
+  await prisma.chapter.update({
+    where: { id: chapters[0].id },
+    data: { content: `${chapters[0].content}\n改写后的第一章结尾：林砚当场烧毁了铜印。` },
+  });
+
+  const staleRead = await readDirectorBatchStageSummary(novel.id, { from: 2, to: 3 });
+  assert.equal(staleRead.latest?.freshness.status, "stale");
+  assert.deepEqual(staleRead.latest?.freshness.changedChapterOrders, [1]);
+
+  // Auto-trigger MUST NOT reuse stale result; it must re-invoke LLM
+  const rerun = await triggerBatchStageSummaryIfEnabled(
+    { novelId: novel.id, range: { from: 2, to: 3 } },
+    {
+      llmRunner: async () => {
+        llmCalls += 1;
+        return makeMockSummary([2, 3]);
+      },
+    },
+  );
+  assert.equal(llmCalls, 2);
+  assert.equal(rerun.result?.deduplicated, false);
+  assert.equal(rerun.result?.record?.freshness.status, "fresh");
+
+  // Mid-flight edit of Ch 1 ending must discard the stale in-flight Ch 2-3 recap
+  let releaseLlm;
+  const gate = new Promise((resolve) => { releaseLlm = resolve; });
+  const slowGen = generateDirectorBatchStageSummary(
+    novel.id,
+    { from: 2, to: 3 },
+    {
+      llmRunner: async () => {
+        await gate;
+        return makeMockSummary([2, 3]);
+      },
+    },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await prisma.chapter.update({
+    where: { id: chapters[0].id },
+    data: { content: "第一章最新结尾：林砚把铜印交给了巡夜官。" },
+  });
+  releaseLlm();
+  const slowResult = await slowGen;
+  assert.equal(slowResult.staleDiscarded, true);
+  assert.equal(slowResult.skippedReason, "stale_version");
+});
+
+test("P2-3: strictly drops hallucinated chapter checks, bogus transitions, and fabricated follow-ups without misattribution", async () => {
+  const { novel } = await seedWrittenNovel("hallucinated-chapters", 3);
+  const generated = await generateDirectorBatchStageSummary(
+    novel.id,
+    { from: 2, to: 3 },
+    {
+      llmRunner: async () => ({
+        overallVerdict: "第 2-3 章复盘。",
+        healthStatus: "minor_drift",
+        topPriorities: ["补足过渡"],
+        chapterChecks: [
+          {
+            chapterOrder: 99,
+            chapterTitle: "虚构第99章A",
+            outlineAlignment: "drifted",
+            alignmentNote: "虚构说明A",
+            sceneCoverage: [],
+            highlightOrGap: "虚构缺口A",
+            evidenceQuotes: [],
+          },
+          {
+            chapterOrder: 99,
+            chapterTitle: "虚构第99章B",
+            outlineAlignment: "drifted",
+            alignmentNote: "虚构说明B",
+            sceneCoverage: [],
+            highlightOrGap: "虚构缺口B",
+            evidenceQuotes: [],
+          },
+          {
+            chapterOrder: 2,
+            chapterTitle: "第2章 试炼开端",
+            outlineAlignment: "aligned",
+            alignmentNote: "第 2 章正常落地。",
+            sceneCoverage: [],
+            highlightOrGap: "节奏稳定。",
+            evidenceQuotes: ["林砚推开旧院木门，夜雨顺着檐角滴落。"],
+          },
+          {
+            chapterOrder: 2,
+            chapterTitle: "重复的第2章",
+            outlineAlignment: "drifted",
+            alignmentNote: "重复条目应被去重。",
+            sceneCoverage: [],
+            highlightOrGap: "重复",
+            evidenceQuotes: [],
+          },
+          {
+            chapterOrder: 3,
+            chapterTitle: "第3章 试炼开端",
+            outlineAlignment: "aligned",
+            alignmentNote: "第 3 章正常落地。",
+            sceneCoverage: [],
+            highlightOrGap: "结尾有钩子。",
+            evidenceQuotes: [],
+          },
+        ],
+        transitions: [
+          { fromOrder: 99, toOrder: 99, smoothness: "broken", note: "虚构过渡" },
+          { fromOrder: 1, toOrder: 2, smoothness: "smooth", note: "第 1 章到第 2 章自然承接。" },
+          { fromOrder: 2, toOrder: 3, smoothness: "smooth", note: "第 2 章到第 3 章自然承接。" },
+          { fromOrder: 2, toOrder: 3, smoothness: "broken", note: "重复过渡应被去重。" },
+        ],
+        pacingAndHooks: {
+          payoffVerdict: "正常",
+          hookStrength: "moderate",
+          rhythmNote: "正常",
+        },
+        suggestedFollowUps: [
+          {
+            id: "bogus-99",
+            category: "outline_drift",
+            affectedChapterOrders: [99],
+            title: "修改虚构第 99 章",
+            detail: "虚构章节问题",
+            handoffPrompt: "请修改第 99 章。",
+          },
+          {
+            id: "mixed-2-99",
+            category: "transition_gap",
+            affectedChapterOrders: [2, 99],
+            title: "优化第 2 章承接",
+            detail: "第 2 章开篇需要承接雨夜。",
+            handoffPrompt: "请优化第 2 章开篇。",
+          },
+        ],
+      }),
+    },
+  );
+
+  const summary = generated.record?.summary;
+  assert.ok(summary);
+  assert.deepEqual(summary.chapterChecks.map((c) => c.chapterOrder), [2, 3]);
+  assert.deepEqual(
+    summary.transitions.map((t) => `${t.fromOrder}->${t.toOrder}`),
+    ["1->2", "2->3"],
+  );
+  assert.deepEqual(summary.suggestedFollowUps.map((f) => f.id), ["mixed-2-99"]);
+  assert.deepEqual(summary.suggestedFollowUps[0].affectedChapterOrders, [2]);
+});
+
+test("P2-5: scoped prose loading reads 0 prose rows on empty overview and O(range) rows on large 60-chapter book", async () => {
+  const { novel } = await seedWrittenNovel("scoped-60ch", 60);
+  const originalFindMany = prisma.chapter.findMany.bind(prisma.chapter);
+  let totalChapterProseRowsLoaded = 0;
+
+  prisma.chapter.findMany = async (args) => {
+    const rows = await originalFindMany(args);
+    if (args?.select?.content) {
+      totalChapterProseRowsLoaded += rows.length;
+    }
+    return rows;
+  };
+
+  try {
+    // 1. Opening overview + range with 0 saved recaps must read ZERO prose rows!
+    const emptyOverview = await readDirectorBatchStageSummary(novel.id);
+    const emptyScoped = await readDirectorBatchStageSummary(novel.id, { from: 58, to: 60 });
+    assert.deepEqual(emptyOverview.availableRange, { from: 1, to: 60 });
+    assert.equal(emptyScoped.latest, null);
+    assert.equal(totalChapterProseRowsLoaded, 0);
+
+    // 2. Generating Ch 58-60 loads ONLY Ch 57-60 (4 rows in context + 4 rows in CAS transaction = 8 rows, NEVER 60!)
+    totalChapterProseRowsLoaded = 0;
+    const gen = await generateDirectorBatchStageSummary(
+      novel.id,
+      { from: 58, to: 60 },
+      { llmRunner: async () => makeMockSummary([58, 59, 60]) },
+    );
+    assert.equal(gen.record?.status, "completed");
+    assert.ok(
+      totalChapterProseRowsLoaded <= 8,
+      `Expected <= 8 scoped chapter prose reads, got ${totalChapterProseRowsLoaded}`,
+    );
+
+    // 3. Reading Ch 58-60 after generation loads ONLY 4 rows (Ch 57-60)
+    totalChapterProseRowsLoaded = 0;
+    const readAfter = await readDirectorBatchStageSummary(novel.id, { from: 58, to: 60 });
+    assert.equal(readAfter.latest?.freshness.status, "fresh");
+    assert.equal(totalChapterProseRowsLoaded, 4);
+  } finally {
+    prisma.chapter.findMany = originalFindMany;
+  }
+});
+
+test("P2-6: rejects runId belonging to another novel when persisting stage summary", async () => {
+  const { novel: novelA } = await seedWrittenNovel("run-owner-A", 2);
+  const { novel: novelB } = await seedWrittenNovel("run-owner-B", 2);
+
+  const runB = await prisma.directorNextRun.create({
+    data: {
+      id: `run_other_${Date.now()}`,
+      novelId: novelB.id,
+      driver: "auto",
+      planVersion: "director-next-plan-v1",
+      contractJson: "{}",
+    },
+  });
+
+  const result = await generateDirectorBatchStageSummary(
+    novelA.id,
+    { from: 1, to: 2, runId: runB.id },
+    { llmRunner: async () => makeMockSummary([1, 2]) },
+  );
+  assert.equal(result.record?.status, "completed");
+  assert.equal(result.record?.runId, null);
+});
+
+test("P3-7: querying an older range beyond top-20 recent recaps still returns its saved summary", async () => {
+  const { novel } = await seedWrittenNovel("older-range-25", 25);
+  const first = await generateDirectorBatchStageSummary(
+    novel.id,
+    { from: 1, to: 2 },
+    { llmRunner: async () => makeMockSummary([1, 2]) },
+  );
+  assert.ok(first.record);
+
+  // Create 22 newer summaries on later ranges so chapters:1-2 falls outside global top-20
+  for (let order = 3; order <= 24; order += 1) {
+    await generateDirectorBatchStageSummary(
+      novel.id,
+      { from: order, to: order + 1 },
+      { llmRunner: async () => makeMockSummary([order, order + 1]) },
+    );
+  }
+
+  const olderRead = await readDirectorBatchStageSummary(novel.id, { from: 1, to: 2 });
+  assert.equal(olderRead.latest?.id, first.record.id);
+  assert.deepEqual(olderRead.latest?.range, { from: 1, to: 2 });
+});
+
+test("P3-8: auto-trigger with >20-chapter batch clamps to trailing 20-chapter window cleanly without bogus model error", async () => {
+  const { novel } = await seedWrittenNovel("auto-22ch-window", 22);
+  await updateDirectorBatchStageSummarySettings(novel.id, { autoRunOnBatchComplete: true });
+  let capturedRange = null;
+
+  const autoRes = await triggerBatchStageSummaryIfEnabled(
+    { novelId: novel.id, range: { from: 1, to: 22 } },
+    {
+      llmRunner: async ({ promptInput }) => {
+        capturedRange = promptInput.range;
+        return makeMockSummary(promptInput.chapters.map((c) => c.order));
+      },
+    },
+  );
+  assert.equal(autoRes.triggered, true);
+  assert.equal(autoRes.reason, "triggered");
+  assert.deepEqual(capturedRange, { from: 3, to: 22 });
+  assert.equal(autoRes.result?.record?.status, "completed");
+  assert.match(autoRes.result?.record?.coverageNote ?? "", /末尾窗口覆盖第 3-22 章/);
 });

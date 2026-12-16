@@ -105,9 +105,11 @@ export function BatchStageSummaryCard({
   const llm = useLLMStore();
   const [expanded, setExpanded] = useState(!compact);
   const [staleDiscardedNotice, setStaleDiscardedNotice] = useState(false);
+  const [lastGenerateError, setLastGenerateError] = useState<string | null>(null);
 
   useEffect(() => {
     setStaleDiscardedNotice(false);
+    setLastGenerateError(null);
   }, [novelId, range.from, range.to]);
 
   const queryKey = ["directorBatchStageSummary", novelId, range.from, range.to] as const;
@@ -146,7 +148,8 @@ export function BatchStageSummaryCard({
     onSuccess: async (response) => {
       const payload = response.data;
       setStaleDiscardedNotice(Boolean(payload?.staleDiscarded));
-      if (payload?.record?.status === "completed") {
+      setLastGenerateError(payload?.error ?? null);
+      if (payload?.record?.status === "completed" && !payload?.error) {
         setExpanded(true);
       }
       await queryClient.invalidateQueries({
@@ -209,6 +212,7 @@ export function BatchStageSummaryCard({
             disabled={busy || query.isLoading}
             onClick={() => {
               setStaleDiscardedNotice(false);
+              setLastGenerateError(null);
               generateMutation.mutate();
             }}
           >
@@ -261,6 +265,18 @@ export function BatchStageSummaryCard({
             ? generateMutation.error.message
             : uiI18n.t("batchStageSummary.failedUnknownError", { ns: "directorNext" })}
         </p>
+      ) : null}
+
+      {lastGenerateError && record?.status === "completed" ? (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+        >
+          {uiI18n.t("batchStageSummary.regenerateFailedKeepingPrevious", {
+            ns: "directorNext",
+            error: lastGenerateError,
+          })}
+        </div>
       ) : null}
 
       {staleDiscardedNotice ? (

@@ -465,6 +465,7 @@ export interface GenerateDirectorBatchStageSummaryResponse {
   staleDiscarded: boolean;
   skippedReason: "stale_version" | "existing_completed_same_version" | null;
   deduplicated: boolean;
+  error: string | null;
 }
 
 export async function getDirectorBatchStageSummary(

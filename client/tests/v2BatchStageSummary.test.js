@@ -5,6 +5,7 @@ import {
   buildFollowUpHandoffPrompt,
   buildFullRecapHandoffPrompt,
   resolveDefaultStageSummaryRange,
+  resolveProseReviewSafeClose,
   validateStageSummaryRange,
 } from "../src/pages/directorNext/workspace/batchSummary/batchStageSummaryViewModel.ts";
 import zhBatchStageSummary from "../src/i18n/locales/zh-CN/features/directorNext/batchStageSummary.ts";
@@ -83,6 +84,69 @@ test("handoff prompt builders generate grounded read-only prompts for single ite
   assert.match(fullPrompt, /整体结论：前三章开篇立意明确/);
   assert.match(fullPrompt, /补强第二章人物对话过渡/);
   assert.match(fullPrompt, /\[第 2 章\] 补强对手戏/);
+});
+
+test("resolveProseReviewSafeClose protects unsaved drafts when handing off to AI Book Edit", () => {
+  // 1. Busy submit blocks closing/handoff
+  assert.equal(
+    resolveProseReviewSafeClose({
+      busy: true,
+      hasUnsavedDraft: false,
+      hasStaleConflicts: false,
+      saveStatus: "saved",
+      flushDraftNow: () => ({ ok: true, savedAt: "now" }),
+    }).action,
+    "blocked_busy",
+  );
+
+  // 2. Saving state flushes synchronously before closing/handoff
+  let flushed = 0;
+  const savingOk = resolveProseReviewSafeClose({
+    busy: false,
+    hasUnsavedDraft: true,
+    hasStaleConflicts: false,
+    saveStatus: "saving",
+    flushDraftNow: () => {
+      flushed += 1;
+      return { ok: true, savedAt: "2026-12-16T10:00:00Z" };
+    },
+  });
+  assert.equal(flushed, 1);
+  assert.equal(savingOk.action, "close_and_handoff");
+  assert.equal(savingOk.persistedResult?.ok, true);
+
+  // 3. Saving flush failure prompts discard confirmation instead of losing edits
+  const savingErr = resolveProseReviewSafeClose({
+    busy: false,
+    hasUnsavedDraft: true,
+    hasStaleConflicts: false,
+    saveStatus: "saving",
+    flushDraftNow: () => ({ ok: false, error: "QuotaExceededError", copyableText: "draft" }),
+  });
+  assert.equal(savingErr.action, "prompt_discard");
+  assert.equal(savingErr.persistedResult?.ok, false);
+
+  // 4. Existing save error blocks silent close
+  const existingErr = resolveProseReviewSafeClose({
+    busy: false,
+    hasUnsavedDraft: true,
+    hasStaleConflicts: false,
+    saveStatus: "error",
+    flushDraftNow: () => ({ ok: true, savedAt: "unused" }),
+  });
+  assert.equal(existingErr.action, "prompt_discard");
+
+  // 5. Already saved draft allows clean close & handoff
+  const alreadySaved = resolveProseReviewSafeClose({
+    busy: false,
+    hasUnsavedDraft: true,
+    hasStaleConflicts: false,
+    saveStatus: "saved",
+    flushDraftNow: () => {
+      throw new Error("should not flush when already saved");
+    },
+  });
+  assert.equal(alreadySaved.action, "close_and_handoff");
 });
 
 test("zh-CN and en batchStageSummary locale bundles have exact key parity and no leaked CJK in en", () => {
