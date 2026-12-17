@@ -468,8 +468,53 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
   setNode("retitle", { status: (allByStep.get("titles")?.length ?? 0) > 1 ? "completed" : "skipped" });
   setNode("choose", { status: openingStatus, outputSummary: openingDone ? text("已确定本书方向并建书", "Book direction confirmed and initialized") : null });
 
-  const defaultPauseReason = control?.pause?.reason?.trim()
-    || text("当前步骤已暂停，等待恢复", "Paused at this step, awaiting recovery");
+  function formatPauseReason(rawReason: string | null | undefined): string {
+    const trimmed = rawReason?.trim() ?? "";
+    switch (trimmed) {
+      case "execution_retry_budget_exhausted":
+        return text(
+          "本步骤多次自动重试均未成功，已暂停等待手动恢复，可检查模型状态后点击继续重试。",
+          "This step paused after exhausting automatic retries. Check your model settings and resume when ready.",
+        );
+      case "generation_output_unusable":
+        return text(
+          "本步骤未生成可用正文，请检查后重试当前步骤，已完成内容会保留。",
+          "No usable draft was generated for this step. Retry when ready; earlier work is preserved.",
+        );
+      case "rejection_budget_exhausted":
+        return text(
+          "本步骤多次未通过创作保护检查，已暂停等待核对已保存结果后继续。",
+          "Paused after repeated guard checks. Review saved results before resuming.",
+        );
+      case "protected_content":
+        return text(
+          "本步骤涉及需要保留的作者修改，已暂停等待你核对确认后再继续。",
+          "Paused because this step touches protected author edits. Review before resuming.",
+        );
+      case "quality_first_pause":
+      case "quality_first_manual_pause":
+        return text(
+          "质量优先策略要求在当前章节边界人工核对，确认后点击继续即可恢复。",
+          "Paused at a safe chapter boundary under quality-first review. Resume after reviewing.",
+        );
+      case "chapter_token_budget_paused":
+        return text(
+          "本章达到单章用量保护上限，已暂停等待你核对或调整上限后继续。",
+          "Paused after reaching the per-chapter token safety guard. Review or adjust the limit to resume.",
+        );
+      case "user_requested_pause":
+        return text("已按你的要求暂停，随时可从已保存进度继续。", "Paused at your request. Resume from saved progress anytime.");
+      case "no_runnable_step":
+        return text("当前没有可继续自动执行的步骤，请核对前置阶段状态后继续。", "No runnable step is available right now. Check earlier stages before resuming.");
+      case "manual_check_required":
+      case "runtime_paused":
+        return text("当前步骤已暂停，等待核对后恢复。", "Paused at this step, awaiting review and recovery.");
+      default:
+        return trimmed || text("当前步骤已暂停，等待恢复。", "Paused at this step, awaiting recovery.");
+    }
+  }
+
+  const defaultPauseReason = formatPauseReason(control?.pause?.reason);
 
   // Helper for running/paused override on foundation/volume steps
   function liveStatus(

@@ -258,7 +258,7 @@ test("surfaces paused runs even when control.cursorStepId is cleared on pause", 
   assert.equal(pausedStepResult.activeStepId, "beats");
   assert.equal(pausedStepResult.activeStageId, "volumes");
   assert.equal(pausedStepResult.nodes.beats.status, "paused");
-  assert.equal(pausedStepResult.nodes.beats.statusReason, "execution_retry_budget_exhausted");
+  assert.match(pausedStepResult.nodes.beats.statusReason, /自动重试/);
 
   const pausedDraftResult = projectDirectorProductionFlow(baseInput({
     run: {
@@ -278,7 +278,7 @@ test("surfaces paused runs even when control.cursorStepId is cleared on pause", 
   assert.equal(pausedDraftResult.activeStepId, "draft");
   assert.equal(pausedDraftResult.activeStageId, "writing");
   assert.equal(pausedDraftResult.nodes.draft.status, "paused");
-  assert.equal(pausedDraftResult.nodes.draft.statusReason, "chapter_token_budget_paused");
+  assert.match(pausedDraftResult.nodes.draft.statusReason, /用量保护上限/);
 
   const pausedAfterDraftResult = projectDirectorProductionFlow(baseInput({
     chapters: [
@@ -310,7 +310,7 @@ test("surfaces paused runs even when control.cursorStepId is cleared on pause", 
 
   assert.equal(pausedAfterDraftResult.activeStepId, "review");
   assert.equal(pausedAfterDraftResult.nodes.review.status, "paused");
-  assert.equal(pausedAfterDraftResult.nodes.review.statusReason, "quality_first_manual_pause");
+  assert.match(pausedAfterDraftResult.nodes.review.statusReason, /质量优先策略/);
 
   const inferredPausedResult = projectDirectorProductionFlow(baseInput({
     hasStoryMacro: false,
@@ -355,4 +355,69 @@ test("uses full-book invocationTotals for header totals and localizes subtitles 
       assert.doesNotMatch(node.statusReason, /\p{Script=Han}/u);
     }
   }
+});
+
+test("translates internal machine pause reason codes into author-facing zh-CN and en guidance", () => {
+  const pausedZh = projectDirectorProductionFlow(baseInput({
+    planCount: 0,
+    plans: [],
+    artifacts: [
+      { type: "story_macro", scope: "book", version: 1, status: "confirmed", protectedUserContent: false },
+      { type: "book_contract", scope: "book", version: 1, status: "confirmed", protectedUserContent: false },
+      { type: "world_skeleton", scope: "book", version: 1, status: "confirmed", protectedUserContent: false },
+      { type: "character_cast", scope: "book", version: 1, status: "confirmed", protectedUserContent: false },
+      { type: "volume_strategy", scope: "book", version: 1, status: "confirmed", protectedUserContent: false },
+      { type: "volume_beat_sheet", scope: "volume:v1", version: 1, status: "confirmed", protectedUserContent: false },
+    ],
+    run: {
+      runId: "run-retry-exhausted",
+      contract: contract({ novelId: "novel-1", driver: "auto" }),
+      control: runningControl({
+        status: "paused",
+        cursorStepId: "volume_chapter_list",
+        pause: { kind: "manual_recovery", reason: "execution_retry_budget_exhausted" },
+      }),
+      activeChapterOrder: null,
+      activeChapterPhase: null,
+    },
+  }));
+  assert.equal(pausedZh.activeStepId, "chapter-list");
+  assert.equal(pausedZh.nodes["chapter-list"].status, "paused");
+  assert.doesNotMatch(pausedZh.nodes["chapter-list"].statusReason ?? "", /execution_retry_budget_exhausted/);
+  assert.match(pausedZh.nodes["chapter-list"].statusReason ?? "", /自动重试/);
+
+  const pausedEn = projectDirectorProductionFlow(baseInput({
+    locale: "en",
+    planCount: 0,
+    plans: [],
+    run: {
+      runId: "run-retry-exhausted-en",
+      contract: contract({ novelId: "novel-1", driver: "auto" }),
+      control: runningControl({
+        status: "paused",
+        cursorStepId: "volume_chapter_list",
+        pause: { kind: "manual_recovery", reason: "execution_retry_budget_exhausted" },
+      }),
+      activeChapterOrder: null,
+      activeChapterPhase: null,
+    },
+  }));
+  assert.doesNotMatch(pausedEn.nodes["chapter-list"].statusReason ?? "", /execution_retry_budget_exhausted/);
+  assert.doesNotMatch(pausedEn.nodes["chapter-list"].statusReason ?? "", /\p{Script=Han}/u);
+  assert.match(pausedEn.nodes["chapter-list"].statusReason ?? "", /automatic retries/i);
+
+  const customReason = projectDirectorProductionFlow(baseInput({
+    run: {
+      runId: "run-custom-pause",
+      contract: contract({ novelId: "novel-1", driver: "auto" }),
+      control: runningControl({
+        status: "paused",
+        cursorStepId: "story_macro",
+        pause: { kind: "manual_recovery", reason: "请先核对大纲设定再继续" },
+      }),
+      activeChapterOrder: null,
+      activeChapterPhase: null,
+    },
+  }));
+  assert.equal(customReason.nodes.story.statusReason, "请先核对大纲设定再继续");
 });
