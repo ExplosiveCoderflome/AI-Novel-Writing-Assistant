@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const zlib = require("node:zlib");
 const BetterSqlite3 = require("better-sqlite3");
 const {
   createBackupRestoreRelaunchArgs,
@@ -12,7 +13,11 @@ const {
   inspectDesktopDataBackup,
   restoreDesktopDataBackupFromPath,
 } = require("../dist/runtime/dataBackup");
-const { createSanitizedRelaunchArgs } = require("../dist/runtime/dataImport");
+const {
+  createDatabaseImportRelaunchArgs,
+  createSanitizedRelaunchArgs,
+  extractPendingDatabaseImportPath,
+} = require("../dist/runtime/dataImport");
 
 function makeTempDir(t, prefix = "novel-backup-test-") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -196,13 +201,88 @@ test("backup inspection rejects corrupted archives and Zip Slip paths", async (t
   assert.throws(() => inspectDesktopDataBackup(evilZip), /Unsafe backup entry path/);
 });
 
-test("backup restore relaunch arguments round-trip and are stripped by sanitized relaunch", () => {
-  const target = path.resolve("C:/backups/my-backup.zip");
-  const relaunchArgs = createBackupRestoreRelaunchArgs(target, ["desktop.exe", "--foo", "--ai-novel-import-db=old.db"]);
-  assert.equal(extractPendingBackupRestorePath(["desktop.exe", ...relaunchArgs]), target);
-  assert.equal(relaunchArgs.some((arg) => arg.startsWith("--ai-novel-import-db=")), false);
+test("backup inspection rejects duplicate ZIP entries and understated inflate output bombs", (t) => {
+  const dir = makeTempDir(t, "novel-backup-hardening-");
 
-  const sanitized = createSanitizedRelaunchArgs(["desktop.exe", ...relaunchArgs]);
+  function buildRawZip(entries) {
+    const locals = [];
+    const centrals = [];
+    let offset = 0;
+    for (const entry of entries) {
+      const nameBuf = Buffer.from(entry.name, "utf8");
+      const payload = entry.payload;
+      const declaredSize = entry.declaredSize ?? payload.length;
+      const method = entry.method ?? 0;
+      const lh = Buffer.alloc(30 + nameBuf.length);
+      lh.writeUInt32LE(0x04034b50, 0);
+      lh.writeUInt16LE(20, 4);
+      lh.writeUInt16LE(method, 8);
+      lh.writeUInt32LE(payload.length, 18);
+      lh.writeUInt32LE(declaredSize, 22);
+      lh.writeUInt16LE(nameBuf.length, 26);
+      nameBuf.copy(lh, 30);
+      locals.push(lh, payload);
+
+      const cd = Buffer.alloc(46 + nameBuf.length);
+      cd.writeUInt32LE(0x02014b50, 0);
+      cd.writeUInt16LE(20, 4);
+      cd.writeUInt16LE(20, 6);
+      cd.writeUInt16LE(method, 10);
+      cd.writeUInt32LE(payload.length, 20);
+      cd.writeUInt32LE(declaredSize, 24);
+      cd.writeUInt16LE(nameBuf.length, 28);
+      cd.writeUInt32LE(offset, 42);
+      nameBuf.copy(cd, 46);
+      centrals.push(cd);
+      offset += lh.length + payload.length;
+    }
+    const cdBuf = Buffer.concat(centrals);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(entries.length, 8);
+    eocd.writeUInt16LE(entries.length, 10);
+    eocd.writeUInt32LE(cdBuf.length, 12);
+    eocd.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, cdBuf, eocd]);
+  }
+
+  // 1. Duplicate data/dev.db entries (even with differing case) must be rejected before reading
+  const dupZip = path.join(dir, "duplicate-db.zip");
+  fs.writeFileSync(dupZip, buildRawZip([
+    { name: "manifest.json", payload: Buffer.from("{}") },
+    { name: "data/dev.db", payload: Buffer.from("first") },
+    { name: "data/DEV.db", payload: Buffer.from("second") },
+  ]));
+  assert.throws(() => inspectDesktopDataBackup(dupZip), /Duplicate file entry/);
+
+  // 2. Deflated stream expanding larger than declared uncompressedSize must abort via maxOutputLength
+  const realPayload = Buffer.alloc(64 * 1024, 0x41);
+  const compressed = zlib.deflateRawSync(realPayload, { level: 9 });
+  const bombZip = path.join(dir, "inflate-bomb.zip");
+  fs.writeFileSync(bombZip, buildRawZip([
+    { name: "manifest.json", payload: compressed, method: 8, declaredSize: 16 },
+    { name: "data/dev.db", payload: Buffer.from("x") },
+  ]));
+  assert.throws(
+    () => inspectDesktopDataBackup(bombZip),
+    (err) => err && (err.code === "ERR_BUFFER_TOO_LARGE" || /maxOutputLength|Cannot create a Buffer|exceed/i.test(err.message)),
+  );
+});
+
+test("backup restore and legacy import relaunch arguments mutually sanitize each other", () => {
+  const backupTarget = path.resolve("C:/backups/my-backup.zip");
+  const legacyDbTarget = path.resolve("C:/legacy/dev.db");
+
+  const backupArgs = createBackupRestoreRelaunchArgs(backupTarget, ["desktop.exe", "--foo", `--ai-novel-import-db=${legacyDbTarget}`]);
+  assert.equal(extractPendingBackupRestorePath(["desktop.exe", ...backupArgs]), backupTarget);
+  assert.equal(extractPendingDatabaseImportPath(["desktop.exe", ...backupArgs]), null);
+
+  const importArgs = createDatabaseImportRelaunchArgs(legacyDbTarget, ["desktop.exe", ...backupArgs]);
+  assert.equal(extractPendingDatabaseImportPath(["desktop.exe", ...importArgs]), legacyDbTarget);
+  assert.equal(extractPendingBackupRestorePath(["desktop.exe", ...importArgs]), null);
+
+  const sanitized = createSanitizedRelaunchArgs(["desktop.exe", ...importArgs]);
   assert.equal(extractPendingBackupRestorePath(["desktop.exe", ...sanitized]), null);
+  assert.equal(extractPendingDatabaseImportPath(["desktop.exe", ...sanitized]), null);
   assert.deepEqual(sanitized, ["--foo"]);
 });

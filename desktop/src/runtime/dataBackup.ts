@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { appendDesktopLog, logDesktopError } from "./logging";
+import { createSanitizedRelaunchArgs } from "./dataImport";
 import { resolveDesktopAppDataDir } from "./paths";
 
 export const RESTORE_BACKUP_ARG_PREFIX = "--ai-novel-restore-backup=";
@@ -313,6 +314,7 @@ function parseZipCentralDirectory(fd: number, fileSize: number): ParsedZipEntry[
   fs.readSync(fd, centralBuffer, 0, centralSize, centralOffset);
 
   const entries: ParsedZipEntry[] = [];
+  const seenPaths = new Set<string>();
   let cursor = 0;
   let totalUncompressed = 0;
 
@@ -335,6 +337,11 @@ function parseZipCentralDirectory(fd: number, fileSize: number): ParsedZipEntry[
     }
     const rawName = centralBuffer.subarray(cursor + 46, nameEnd).toString("utf8");
     const normalizedName = normalizeArchivePath(rawName);
+    const canonicalKey = normalizedName.toLowerCase();
+    if (seenPaths.has(canonicalKey)) {
+      throw new Error(`Duplicate file entry in backup archive: ${normalizedName}`);
+    }
+    seenPaths.add(canonicalKey);
     if (!isAllowedBackupEntryPath(normalizedName)) {
       throw new Error(`Unexpected file in backup archive: ${normalizedName}`);
     }
@@ -362,7 +369,12 @@ function parseZipCentralDirectory(fd: number, fileSize: number): ParsedZipEntry[
   return entries;
 }
 
-function readZipEntryData(fd: number, fileSize: number, entry: ParsedZipEntry): Buffer {
+function readZipEntryData(
+  fd: number,
+  fileSize: number,
+  entry: ParsedZipEntry,
+  maxAllowedBytes = MAX_ZIP_UNCOMPRESSED_BYTES,
+): Buffer {
   if (entry.localHeaderOffset + 30 > fileSize) {
     throw new Error(`Corrupted entry header for ${entry.name}.`);
   }
@@ -378,11 +390,18 @@ function readZipEntryData(fd: number, fileSize: number, entry: ParsedZipEntry): 
     throw new Error(`Truncated payload for ${entry.name}.`);
   }
 
+  const effectiveLimit = Math.min(entry.uncompressedSize, Math.max(0, maxAllowedBytes));
+  if (entry.uncompressedSize > maxAllowedBytes) {
+    throw new Error("Backup archive exceeds maximum allowed uncompressed size.");
+  }
+
   const compressed = Buffer.alloc(entry.compressedSize);
   if (entry.compressedSize > 0) {
     fs.readSync(fd, compressed, 0, entry.compressedSize, dataOffset);
   }
-  const data = entry.method === 0 ? compressed : zlib.inflateRawSync(compressed);
+  const data = entry.method === 0
+    ? compressed
+    : zlib.inflateRawSync(compressed, { maxOutputLength: effectiveLimit });
   if (data.length !== entry.uncompressedSize) {
     throw new Error(`Size mismatch while reading ${entry.name}.`);
   }
@@ -687,9 +706,7 @@ export function extractPendingBackupRestorePath(argv: string[] = process.argv): 
 }
 
 export function createBackupRestoreRelaunchArgs(zipPath: string, argv: string[] = process.argv): string[] {
-  const sanitizedArgs = argv
-    .slice(1)
-    .filter((argument) => !argument.startsWith(RESTORE_BACKUP_ARG_PREFIX) && !argument.startsWith("--ai-novel-import-db="));
+  const sanitizedArgs = createSanitizedRelaunchArgs(argv);
   return [...sanitizedArgs, `${RESTORE_BACKUP_ARG_PREFIX}${path.resolve(zipPath.trim())}`];
 }
 
@@ -796,9 +813,11 @@ export function restoreDesktopDataBackupFromPath(
 
   try {
     const entries = parseZipCentralDirectory(fd, inspection.archiveBytes);
+    let remainingBytes = MAX_ZIP_UNCOMPRESSED_BYTES;
     for (const entry of entries) {
       if (entry.name === "manifest.json") continue;
-      const data = readZipEntryData(fd, inspection.archiveBytes, entry);
+      const data = readZipEntryData(fd, inspection.archiveBytes, entry, remainingBytes);
+      remainingBytes -= data.length;
       const outputPath = path.join(stagingDir, ...entry.name.split("/"));
       fs.mkdirSync(path.dirname(outputPath), { recursive: true });
       fs.writeFileSync(outputPath, data);
