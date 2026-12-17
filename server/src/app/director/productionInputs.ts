@@ -45,7 +45,8 @@ export async function bookContractInput(context: StepContext, macroService: Stor
     context: {title: novel.title, description: novel.description ?? undefined, targetAudience: novel.targetAudience ?? undefined,
       bookSellingPoint: novel.bookSellingPoint ?? undefined, genreId: novel.genreId ?? undefined, estimatedChapterCount: input.estimatedChapterCount},
     // Only project already-structured story output. No legacy task seed or invented creative judgment.
-    candidate: {id: novel.id, workingTitle: novel.title, logline: input.storyInput, positioning: novel.targetAudience ?? "",
+    // The full story input is already the idea seed; repeating it here crowds the whole-book roadmap out of the budget.
+    candidate: {id: novel.id, workingTitle: novel.title, logline: novel.description?.trim() || novel.title, positioning: novel.targetAudience ?? "",
       sellingPoint: decomposition.selling_point, coreConflict: decomposition.core_conflict, protagonistPath: decomposition.growth_path,
       endingDirection: decomposition.ending_flavor, hookStrategy: decomposition.main_hook, progressionLoop: decomposition.progression_loop,
       whyItFits: "", toneKeywords: [], targetChapterCount: input.estimatedChapterCount}};

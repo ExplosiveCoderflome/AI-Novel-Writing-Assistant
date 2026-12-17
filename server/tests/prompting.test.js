@@ -168,8 +168,8 @@ test("prompt registry exposes versioned planning assets", () => {
     "novel.character.influence.options@v1",
     "novel.character.dialogue.turn@v1",
     "novel.story_macro.decomposition@v1",
-    "novel.volume.strategy@v2",
-    "novel.volume.strategy.critique@v1",
+    "novel.volume.strategy@v3",
+    "novel.volume.strategy.critique@v2",
     "novel.volume.skeleton@v3",
     "title.generation@v2",
     "audit.chapter.full@v2",
@@ -571,7 +571,7 @@ test("volume strategy prompt renders volume count guidance and fixed-count const
 });
 
 test("registered volume strategy prompt uses the shared 24-volume ceiling", () => {
-  const asset = getRegisteredPromptAsset("novel.volume.strategy", "v2");
+  const asset = getRegisteredPromptAsset("novel.volume.strategy", "v3");
   assert.ok(asset);
   const messages = asset.render({}, {
     blocks: [],
@@ -722,8 +722,9 @@ test("novel main-chain prompt assets declare explicit non-zero context budgets",
     ["novel.director.blueprint@v1", NOVEL_PROMPT_BUDGETS.directorBlueprint],
     ["novel.story_macro.decomposition@v1", NOVEL_PROMPT_BUDGETS.storyMacroDecomposition],
     ["novel.story_macro.field_regeneration@v1", NOVEL_PROMPT_BUDGETS.storyMacroFieldRegeneration],
-    ["novel.volume.strategy@v2", NOVEL_PROMPT_BUDGETS.volumeStrategy],
-    ["novel.volume.strategy.critique@v1", NOVEL_PROMPT_BUDGETS.volumeStrategyCritique],
+    ["novel.director.book_contract@v2", NOVEL_PROMPT_BUDGETS.directorBookContract],
+    ["novel.volume.strategy@v3", NOVEL_PROMPT_BUDGETS.volumeStrategy],
+    ["novel.volume.strategy.critique@v2", NOVEL_PROMPT_BUDGETS.volumeStrategyCritique],
     ["novel.volume.skeleton@v3", NOVEL_PROMPT_BUDGETS.volumeSkeleton],
     ["novel.volume.beat_sheet@v3", NOVEL_PROMPT_BUDGETS.volumeBeatSheet],
     ["novel.volume.chapter_list@v9", NOVEL_PROMPT_BUDGETS.volumeChapterList],

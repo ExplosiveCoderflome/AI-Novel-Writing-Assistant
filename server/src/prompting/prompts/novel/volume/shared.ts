@@ -269,7 +269,22 @@ export function buildStrategyContext(strategyPlan: VolumeStrategyPlan | null): s
   ].join("\n\n");
 }
 
-export function buildStoryMacroContext(storyMacroPlan: StoryMacroPlan | null): string {
+/** Growth path, ending flavor and roadmap; whole-book prompts keep this as its own required block. */
+export function buildWholeBookDirectionContext(storyMacroPlan: StoryMacroPlan | null): string {
+  if (!storyMacroPlan) {
+    return "";
+  }
+  return [
+    storyMacroPlan.decomposition?.growth_path ? `growth path: ${storyMacroPlan.decomposition.growth_path}` : "",
+    storyMacroPlan.decomposition?.ending_flavor ? `ending flavor: ${storyMacroPlan.decomposition.ending_flavor}` : "",
+    formatBookRoadmapSummary(storyMacroPlan.constraintEngine?.roadmap),
+  ].filter(Boolean).join("\n");
+}
+
+export function buildStoryMacroContext(
+  storyMacroPlan: StoryMacroPlan | null,
+  options: { omitWholeBookDirection?: boolean } = {},
+): string {
   if (!storyMacroPlan) {
     return [
       "none",
@@ -277,16 +292,17 @@ export function buildStoryMacroContext(storyMacroPlan: StoryMacroPlan | null): s
       "uncertainty rule: add uncertainty markers for macro-level selling point, conflict escalation, progression loop, and payoff mapping.",
     ].join("\n");
   }
+  const withDirection = !options.omitWholeBookDirection;
   return [
     storyMacroPlan.decomposition?.selling_point ? `selling point: ${storyMacroPlan.decomposition.selling_point}` : "",
     storyMacroPlan.decomposition?.core_conflict ? `core conflict: ${storyMacroPlan.decomposition.core_conflict}` : "",
     storyMacroPlan.decomposition?.main_hook ? `main hook: ${storyMacroPlan.decomposition.main_hook}` : "",
     storyMacroPlan.decomposition?.progression_loop ? `progression loop: ${storyMacroPlan.decomposition.progression_loop}` : "",
-    storyMacroPlan.decomposition?.growth_path ? `growth path: ${storyMacroPlan.decomposition.growth_path}` : "",
-    storyMacroPlan.decomposition?.ending_flavor ? `ending flavor: ${storyMacroPlan.decomposition.ending_flavor}` : "",
+    withDirection && storyMacroPlan.decomposition?.growth_path ? `growth path: ${storyMacroPlan.decomposition.growth_path}` : "",
+    withDirection && storyMacroPlan.decomposition?.ending_flavor ? `ending flavor: ${storyMacroPlan.decomposition.ending_flavor}` : "",
     storyMacroPlan.constraints.length > 0 ? `constraints: ${storyMacroPlan.constraints.join(" | ")}` : "",
     formatBookMechanicsSummary(storyMacroPlan.constraintEngine?.mechanics),
-    formatBookRoadmapSummary(storyMacroPlan.constraintEngine?.roadmap),
+    withDirection ? formatBookRoadmapSummary(storyMacroPlan.constraintEngine?.roadmap) : "",
   ].filter(Boolean).join("\n");
 }
 

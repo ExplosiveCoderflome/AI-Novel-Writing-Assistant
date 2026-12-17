@@ -22,12 +22,14 @@
    - 开篇/阶段切片在提示词和格式化输出中明确标注为“当前阶段范围（非全书上限）”，禁止因暂未出场推断全书不存在。
 4. **角色生成分层上下文预算与必需硬约束块**：所有使用上下文块的角色生成与修复提示词恢复正预算（6,000–8,000 tokens），并在 `characterPreparation.contextBlocks.ts` 中新增精简必选块 `essential_constraints`，保证运行机制、当前生效世界硬规则、世界舞台要点、书级红线与禁止复用人名即使在紧预算下也不会被静默丢弃。
 5. **AI 改书跨阶段快照与原子切片失效**：`BookEditSnapshot` 透传全书路线、统一运行机制与当前世界切片范围；当改书修改 `world` 的 `summary`、`identity`、`coreConflict` 或 `rulesSummary` 时，在同一事务内原子清空 `NovelWorld.storySliceJson`、`storySliceDigest` 与 `Novel.storyWorldSliceJson`，避免旧的开篇限制在改书后继续生效。
+6. **全书方向作为独立必选上下文块**（2026-12-17）：“透传”只写进了可选的宏观规划块，且路线排在块尾。书级合约（预算 1400）中 V2 又把整段开书输入同时作为 `logline` 和 `idea_seed` 两个必选块，路线在任何对话长度下都进不了模型；分卷策略（预算 1800）在主、副流派模式加多个角色时只剩第一阶段。结果是升级阶梯与分卷把开篇局部目标写成全书终局。现由 `whole_book_direction` 必选块单独携带成长路径、结尾风味与 `roadmap`（书级合约 `novel.director.book_contract@v2`、分卷策略 `novel.volume.strategy@v3` 与审查 `novel.volume.strategy.critique@v2`），宏观规划块不再重复这些内容；V2 书级合约的 `logline` 改用小说简介；开书方案的结局方向作为独立的“结局方向”行进入故事输入；`idea_seed` 保留换行，超预算时只截掉尾部行。
 
 ## 当前规则
 
 - **禁止按题材关键词写死叙事形态**：开放递进（`expanding`）、固定单舞台（`fixed_stage`，如全程一间旅馆的悬疑）、日常单元（`episodic`）与弹性舞台（`flexible`）均由 AI 结合故事语义自主判定，测试必须同时覆盖开放舞台与固定单舞台反例。
 - **所有 `NovelWorld` 写入必须使用 UTC `Date`/ISO 时间**：禁止在 raw SQL 中再写入 SQLite 无时区 `CURRENT_TIMESTAMP`；历史旧档读取统一经 `parseWorldTimestamp` 转为 UTC，保存冲突校验在 `applyPlan.ts` 通过内容快照条件更新兼容旧档且保持真实并发 409 拦截。
 - **角色生成提示词不得将 `maxTokensBudget` 设为 `0`**：凡声明了 `preferredGroups` 或调用 `renderSelectedContextBlocks` 的提示词资产，必须配置正数预算并将关键规则沉淀到 `essential_constraints`。
+- **全书级规划提示词必须携带 `whole_book_direction` 必选块**：书级合约、分卷策略与分卷审查不能只靠可选块传递全书路线。必选块超预算时仍会全部放入，并挤掉后续可选块，因此新增必选内容前要按真实篇幅核算预算。单行压缩的长文本超预算时只剩标题，需要截断的长输入应保留换行。
 - **向后兼容旧书**：未包含 `mechanics`、`roadmap` 或 `sliceScope` 的历史小说保持只读兼容，打开页面不触发批量重算或自动改写。
 - **宏观规划持久化与阶段索引契约**：
   - `StoryMacroPlan.constraintEngineJson` 是 `mechanics` 与 `roadmap` 的唯一持久化落点（无单独数据库列）；`StoryMacroPlanService.updatePlan` 未显式提交这两项时必须继承既有值，避免普通编辑或锁定/解锁字段意外清空。
@@ -39,6 +41,7 @@
 - **角色境界/能力与世界规则打架**：首先检查 `llm.jsonl` 中 `novel.character.castAuto` 的 `droppedContextBlockIds` 和 `essential_constraints` 内容，再核对 `StoryMacroPlan.constraintEngineJson` 中的 `mechanics` 是否已正确传入。
 - **世界刚生成就重复调用 `storyWorldSlice.generate`**：检查 `NovelWorld.id` vs `slice.worldId`、`NovelWorld.updatedAt`（是否存在无 `Z` 本地时区漂移）以及 `storyInputDigest` 是否均通过 `buildCanonicalStoryInputDigest` 计算。
 - **AI 改书保存世界观报 409**：区分真实并发修改与旧档时间格式差异；确认 `applyPlan.ts` 是否命中字段快照条件更新且同事务内无外部并发改写。
+- **分卷或升级阶梯一直停留在开篇舞台**：先看宏观规划的 `roadmap` 本身是否已经扩展到终局阶段；如果路线正确，再查 `llm.jsonl` 里 `novel.director.book_contract`、`novel.volume.strategy` 的已选块，确认 `whole_book_direction` 存在且没有被截断。回归覆盖见 `server/tests/directorNext/wholeBookPlanningContext.test.js`。
 
 ## 相关模块
 

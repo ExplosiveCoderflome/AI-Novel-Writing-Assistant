@@ -17,6 +17,7 @@ import {
   buildSoftFutureVolumeSummary,
   buildStoryMacroContext,
   buildStrategyContext,
+  buildWholeBookDirectionContext,
   buildWindowedVolumeContext,
   type VolumeBeatSheetPromptInput,
   type VolumeChapterDetailPromptInput,
@@ -59,6 +60,17 @@ function guidanceBlock(guidance?: string): PromptContextBlock | null {
   });
 }
 
+function wholeBookDirectionBlock(storyMacroPlan: VolumeStrategyPromptInput["storyMacroPlan"]): PromptContextBlock | null {
+  const content = buildWholeBookDirectionContext(storyMacroPlan);
+  return content ? createContextBlock({
+    id: "whole_book_direction",
+    group: "whole_book_direction",
+    priority: 97,
+    required: true,
+    content: `Whole-book direction (the final volumes must reach the last roadmap stage):\n${content}`,
+  }) : null;
+}
+
 export function buildVolumeStrategyContextBlocks(input: VolumeStrategyPromptInput): PromptContextBlock[] {
   return [
     createContextBlock({
@@ -68,11 +80,12 @@ export function buildVolumeStrategyContextBlocks(input: VolumeStrategyPromptInpu
       required: true,
       content: `Novel contract:\n${buildCommonNovelContext(input.novel)}`,
     }),
+    wholeBookDirectionBlock(input.storyMacroPlan),
     createContextBlock({
       id: "macro_constraints",
       group: "macro_constraints",
       priority: 92,
-      content: `Story macro:\n${buildStoryMacroContext(input.storyMacroPlan)}`,
+      content: `Story macro:\n${buildStoryMacroContext(input.storyMacroPlan, { omitWholeBookDirection: true })}`,
     }),
     createContextBlock({
       id: "existing_volume_window",
@@ -100,11 +113,12 @@ export function buildVolumeStrategyCritiqueContextBlocks(input: VolumeStrategyCr
       required: true,
       content: `Novel contract:\n${buildCommonNovelContext(input.novel)}`,
     }),
+    wholeBookDirectionBlock(input.storyMacroPlan),
     createContextBlock({
       id: "macro_constraints",
       group: "macro_constraints",
       priority: 92,
-      content: `Story macro:\n${buildStoryMacroContext(input.storyMacroPlan)}`,
+      content: `Story macro:\n${buildStoryMacroContext(input.storyMacroPlan, { omitWholeBookDirection: true })}`,
     }),
     createContextBlock({
       id: "strategy_context",
