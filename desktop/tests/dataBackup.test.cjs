@@ -50,6 +50,9 @@ function seedAppDataDir(appDataDir, { novelTitle, outlineTitle, imageText, empha
   fs.mkdirSync(path.dirname(emphasisPath), { recursive: true });
   fs.writeFileSync(emphasisPath, JSON.stringify({ note: emphasisText }), "utf8");
 
+  const emptyNotePath = path.join(appDataDir, "data", "storage", "volume-summary-emphasis", "empty.txt");
+  fs.writeFileSync(emptyNotePath, Buffer.alloc(0));
+
   if (!keepOpenWal) {
     db.close();
     return null;
@@ -80,7 +83,7 @@ test("full backup exports live WAL SQLite + images + data storage and restores s
     assert.equal(snapA.novelCount, 2);
     assert.equal(snapA.outlineCount, 1);
     assert.equal(snapA.imageFileCount, 1);
-    assert.equal(snapA.dataStorageFileCount, 1);
+    assert.equal(snapA.dataStorageFileCount, 2);
 
     const exported = await exportDesktopDataBackup(archivePath, {
       appVersion: "0.9.4",
@@ -90,7 +93,7 @@ test("full backup exports live WAL SQLite + images + data storage and restores s
     assert.equal(exported.novelCount, 2);
     assert.equal(exported.outlineCount, 1);
     assert.equal(exported.imageFileCount, 1);
-    assert.equal(exported.dataStorageFileCount, 1);
+    assert.equal(exported.dataStorageFileCount, 2);
     assert.ok(exported.archiveBytes > 0);
   } finally {
     openWriter.close();
@@ -101,7 +104,7 @@ test("full backup exports live WAL SQLite + images + data storage and restores s
   assert.equal(inspected.novelCount, 2);
   assert.equal(inspected.outlineCount, 1);
   assert.equal(inspected.imageFileCount, 1);
-  assert.equal(inspected.dataStorageFileCount, 1);
+  assert.equal(inspected.dataStorageFileCount, 2);
 
   // Seed Device B with different existing data that must be backed up before restore.
   seedAppDataDir(deviceBDir, {
@@ -117,7 +120,7 @@ test("full backup exports live WAL SQLite + images + data storage and restores s
   assert.equal(restored.restoredFrom, archivePath);
   assert.ok(restored.backupDirectory && fs.existsSync(restored.backupDirectory));
   assert.equal(restored.imageFileCount, 1);
-  assert.equal(restored.dataStorageFileCount, 1);
+  assert.equal(restored.dataStorageFileCount, 2);
 
   // Verify Device B now has Device A's exact database, images, and data/storage.
   const verifyDb = new BetterSqlite3(path.join(deviceBDir, "data", "dev.db"), { readonly: true });
@@ -137,6 +140,10 @@ test("full backup exports live WAL SQLite + images + data storage and restores s
   assert.deepEqual(
     JSON.parse(fs.readFileSync(path.join(deviceBDir, "data", "storage", "volume-summary-emphasis", "novel-1.json"), "utf8")),
     { note: "强调卷一主线" },
+  );
+  assert.equal(
+    fs.readFileSync(path.join(deviceBDir, "data", "storage", "volume-summary-emphasis", "empty.txt")).length,
+    0,
   );
 
   // Verify Device B's pre-restore data was preserved safely in the automatic backup folder.

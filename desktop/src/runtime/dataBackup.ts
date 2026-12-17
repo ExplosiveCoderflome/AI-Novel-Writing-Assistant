@@ -401,7 +401,7 @@ function readZipEntryData(
   }
   const data = entry.method === 0
     ? compressed
-    : zlib.inflateRawSync(compressed, { maxOutputLength: effectiveLimit });
+    : zlib.inflateRawSync(compressed, { maxOutputLength: Math.max(1, effectiveLimit) });
   if (data.length !== entry.uncompressedSize) {
     throw new Error(`Size mismatch while reading ${entry.name}.`);
   }
