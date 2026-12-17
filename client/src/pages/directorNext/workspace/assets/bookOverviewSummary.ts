@@ -80,8 +80,8 @@ export function formatBookHeaderSummary(
 
 /**
  * Resolves the zero-based active stage index for read-only roadmap display.
- * Prefers persisted StoryMacroPlan `currentPhase` when available, otherwise maps
- * written chapter progress proportionally across roadmap stages.
+ * StoryMacroPlan.currentPhase stays at its initial value unless the author edits the
+ * macro plan, so the highlight follows how many chapters already have prose.
  */
 export function resolveCurrentRoadmapStageIndex(
   roadmap: BookRoadmap | null | undefined,
@@ -93,14 +93,6 @@ export function resolveCurrentRoadmapStageIndex(
 ): number | null {
   const stageCount = roadmap?.stages?.length ?? 0;
   if (stageCount === 0) return null;
-
-  if (
-    typeof options.macroCurrentPhase === "number"
-    && Number.isInteger(options.macroCurrentPhase)
-    && options.macroCurrentPhase >= 0
-  ) {
-    return Math.min(options.macroCurrentPhase, stageCount - 1);
-  }
 
   if (options.writtenChapterCount <= 0) {
     return 0;

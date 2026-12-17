@@ -57,6 +57,8 @@ export function BookGoalSection({
   const queryClient = useQueryClient();
 
   const [editing, setEditing] = useState(false);
+  const [confirmedGoal, setConfirmedGoal] = useState<BookGoal | null | undefined>(undefined);
+  const effectiveBookGoal = confirmedGoal !== undefined ? confirmedGoal : bookGoal;
   const [draft, setDraft] = useState<BookGoal>(() => (
     bookGoal ? normalizeBookGoal(bookGoal, bookGoal.updatedAt) : createEmptyBookGoal()
   ));
@@ -66,13 +68,16 @@ export function BookGoalSection({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    setConfirmedGoal(undefined);
+  }, [bookGoal]);
+
+  useEffect(() => {
     if (editing) return;
-    setDraft(bookGoal ? normalizeBookGoal(bookGoal, bookGoal.updatedAt) : createEmptyBookGoal());
-  }, [editing, bookGoal]);
+    setDraft(effectiveBookGoal ? normalizeBookGoal(effectiveBookGoal, effectiveBookGoal.updatedAt) : createEmptyBookGoal());
+  }, [editing, effectiveBookGoal]);
 
   const invalidateWorkspace = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["director-workspace", novelId] });
-    await queryClient.invalidateQueries({ queryKey: ["director-next-workspace", novelId] });
+    await queryClient.invalidateQueries({ queryKey: ["directorBookWorkspace", novelId] });
   };
 
   const saveMutation = useMutation({
@@ -83,7 +88,8 @@ export function BookGoalSection({
       }
       return response.data?.bookGoal ?? null;
     },
-    onSuccess: async (_saved, variables) => {
+    onSuccess: async (saved, variables) => {
+      setConfirmedGoal(saved);
       setErrorMessage(null);
       await invalidateWorkspace();
       if (editing) {
@@ -121,7 +127,7 @@ export function BookGoalSection({
       setOptionsNote(data.note ?? null);
       setSelectedOptionId(null);
       if (!editing) {
-        setDraft(bookGoal ? normalizeBookGoal(bookGoal, bookGoal.updatedAt) : createEmptyBookGoal());
+        setDraft(effectiveBookGoal ? normalizeBookGoal(effectiveBookGoal, effectiveBookGoal.updatedAt) : createEmptyBookGoal());
         setEditing(true);
       }
     },
@@ -138,7 +144,7 @@ export function BookGoalSection({
     mutationFn: async () => {
       const response = await organizeDirectorBookGoal(novelId, {
         authorStatement: draft.authorStatement,
-        existingBookGoal: bookGoal,
+        existingBookGoal: effectiveBookGoal,
         writingLanguage,
       });
       if (!response.success || !response.data?.bookGoal) {
@@ -160,8 +166,8 @@ export function BookGoalSection({
     },
   });
 
-  const hasSavedGoal = hasBookGoalContent(bookGoal);
-  const displayGoal = bookGoal ? normalizeBookGoal(bookGoal, bookGoal.updatedAt) : null;
+  const hasSavedGoal = hasBookGoalContent(effectiveBookGoal);
+  const displayGoal = effectiveBookGoal ? normalizeBookGoal(effectiveBookGoal, effectiveBookGoal.updatedAt) : null;
   const isMutating = saveMutation.isPending || suggestMutation.isPending || organizeMutation.isPending;
 
   const updateDraftItem = (key: BookGoalItemKey, patch: { value?: string; source?: GoalSource }) => {
@@ -211,7 +217,12 @@ export function BookGoalSection({
       scaleLabel: option.scaleLabel,
       items: prev.items.map((item) => {
         if (item.key === "protagonist_end_state") {
-          return { key: item.key, value: option.protagonistEndState, source: "author_locked" };
+          return {
+            key: item.key,
+            value: option.protagonistEndState,
+            source: "ai_suggested",
+            reason: option.whyItFits,
+          };
         }
         return item;
       }),

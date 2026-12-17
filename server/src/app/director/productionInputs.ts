@@ -35,13 +35,21 @@ export function modelOptions(context: StepContext) {
   const input = requireLaunch(context.contract);
   return {provider: context.contract.modelConfig.route, model: context.contract.modelConfig.model, temperature: input.temperature};
 }
+const PROVISIONAL_ENDING_MARKERS = [
+  "（AI 暂定参考，非作者硬锁定）",
+  "(tentative AI suggestion, adjustable)",
+];
+
 export function extractExplicitEndingDirection(storyInput: string | null | undefined): string {
   if (!storyInput?.trim()) return "";
   for (const line of storyInput.split(/\r?\n/g)) {
     const match = line.trim().match(/^(?:结局方向|Ending Direction)\s*[：:]\s*(.+)$/i);
-    if (match?.[1]?.trim()) {
-      return match[1].trim();
-    }
+    const value = match?.[1]?.trim();
+    if (!value) continue;
+    // Opening launch keeps this suffix on AI-tentative endings so the story text stays adjustable.
+    // Those lines are not an author-confirmed ending direction.
+    if (PROVISIONAL_ENDING_MARKERS.some((marker) => value.includes(marker))) continue;
+    return value;
   }
   return "";
 }

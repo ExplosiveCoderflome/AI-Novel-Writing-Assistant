@@ -117,10 +117,13 @@ export function BookOverviewDetail({
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const parsedChapters = estimatedChaptersInput.trim() ? Number(estimatedChaptersInput.trim()) : null;
-      const nextChapters = parsedChapters != null && Number.isFinite(parsedChapters)
-        ? Math.min(DIRECTOR_MAX_TARGET_CHAPTER_COUNT, Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, Math.round(parsedChapters)))
-        : undefined;
+      const chapterText = estimatedChaptersInput.trim();
+      const parsedChapters = chapterText ? Number(chapterText) : null;
+      const nextChapters = parsedChapters == null
+        ? null
+        : Number.isFinite(parsedChapters)
+          ? Math.min(DIRECTOR_MAX_TARGET_CHAPTER_COUNT, Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, Math.round(parsedChapters)))
+          : undefined;
       const parsedLength = chapterLengthInput.trim() ? Number(chapterLengthInput.trim()) : null;
       const nextLength = parsedLength != null && Number.isFinite(parsedLength)
         ? clampBookDefaultChapterLength(parsedLength)

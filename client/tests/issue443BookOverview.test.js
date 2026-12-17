@@ -57,8 +57,9 @@ test("#443 P0-1 formatBookHeaderSummary and resolveCurrentRoadmapStageIndex comp
       { stageId: "s3", name: "阶段三", stageScope: "", changeFocus: "", triggerAndDecision: "", costAndConsequence: "", exitEvidence: "" },
     ],
   };
-  assert.equal(resolveCurrentRoadmapStageIndex(roadmap, { macroCurrentPhase: 2, writtenChapterCount: 5, estimatedChapterCount: 300 }), 2);
-  assert.equal(resolveCurrentRoadmapStageIndex(roadmap, { macroCurrentPhase: null, writtenChapterCount: 150, estimatedChapterCount: 300 }), 1);
+  assert.equal(resolveCurrentRoadmapStageIndex(roadmap, { macroCurrentPhase: 2, writtenChapterCount: 5, estimatedChapterCount: 300 }), 0);
+  assert.equal(resolveCurrentRoadmapStageIndex(roadmap, { macroCurrentPhase: 0, writtenChapterCount: 150, estimatedChapterCount: 300 }), 1);
+  assert.equal(resolveCurrentRoadmapStageIndex(roadmap, { macroCurrentPhase: 2, writtenChapterCount: 0, estimatedChapterCount: 300 }), 0);
   assert.equal(resolveCurrentRoadmapStageIndex(null, { macroCurrentPhase: 0, writtenChapterCount: 10, estimatedChapterCount: 100 }), null);
 });
 

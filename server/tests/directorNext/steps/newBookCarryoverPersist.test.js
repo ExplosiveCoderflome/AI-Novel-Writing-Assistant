@@ -92,6 +92,7 @@ function launchWith(contract, created, commands = [], existingNovel = null, styl
       },
     },
     "@ai-novel/shared/types/creativeCarryoverContract": carryover,
+    "@ai-novel/shared/types/director/bookGoal": require("@ai-novel/shared/types/director/bookGoal"),
   });
   return launchNewDirectorBook({
     candidate: { workingTitle: "测试", logline: "故事", targetChapterCount: 60 },
