@@ -484,6 +484,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           prefillRequest={bookEditPrefill}
           open={bookEditOpen}
           onClose={() => setBookEditOpen(false)}
+          suppressEscapeClose={Boolean(editingChapterId) || bookHistoryOpen || params.get("delivery") === "review"}
           onInspectChapter={openChapterEditor}
           onStartProseReview={openBookEditProseReview}
           onRunSuggestedAction={handleBookEditSuggestedAction}
@@ -513,7 +514,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             .map((chapter) => ({ id: chapter.id, order: chapter.order, title: chapter.title }))}
           open={stageSummaryOpen}
           onClose={() => setStageSummaryOpen(false)}
-          suppressEscapeClose={bookEditOpen}
+          suppressEscapeClose={bookEditOpen || Boolean(editingChapterId) || bookHistoryOpen || params.get("delivery") === "review"}
           onDrawerElementChange={handleStageSummaryElementChange}
           onLiveWidthChange={handleStageSummaryLiveWidth}
           onLiveResizingChange={handleDrawerResizingChange}
