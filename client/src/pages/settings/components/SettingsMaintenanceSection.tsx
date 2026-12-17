@@ -1,5 +1,6 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import DesktopDataBackupCard from "@/components/layout/DesktopDataBackupCard";
 import DesktopLegacyDataImportCard from "@/components/layout/DesktopLegacyDataImportCard";
 import DesktopUpdateCard from "@/components/layout/DesktopUpdateCard";
 import { APP_RUNTIME } from "@/lib/constants";
@@ -27,6 +28,7 @@ export default function SettingsMaintenanceSection() {
         </CardHeader>
         <CardContent className={`text-sm text-muted-foreground ${AUTO_DIRECTOR_MOBILE_CLASSES.wrapText}`}>{uiI18n.t("returnToTheWritingSettingsAboveWhenNoMaintenance", {ns: "settingsPages"})}</CardContent>
       </Card>
+      <DesktopDataBackupCard />
       <DesktopUpdateCard />
       <DesktopLegacyDataImportCard compact />
     </div>

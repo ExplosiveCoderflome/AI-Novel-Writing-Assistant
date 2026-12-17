@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const promptRunner = require('../dist/prompting/core/promptRunner');
 const { AppError } = require('../dist/middleware/errorHandler');
 const { OutlineProposalService } = require('../dist/modules/planning/outline/application/OutlineProposalService');
+const { OutlineProjectService } = require('../dist/modules/planning/outline/application/OutlineProjectService');
+const { OutlineRepository } = require('../dist/modules/planning/outline/infrastructure/OutlineRepository');
 const { OutlineImportPreviewService } = require('../dist/modules/planning/outline/application/OutlineImportPreviewService');
 const { createEmptyOutlineDocument, validateOutlineDocument } = require('../dist/modules/planning/outline/domain/outlineDocument');
 
@@ -453,4 +455,51 @@ test('edit generate validates AI output before creating a proposal', async t => 
     error => error instanceof AppError && error.statusCode === 400 && /操作编号|依赖/.test(error.message),
   );
   assert.equal(created, 0);
+});
+
+test('outline archive and restore switch status cleanly and return 404 when missing', async () => {
+  const rows = new Map([
+    ['ol-1', { id: 'ol-1', title: '雪夜刀客', status: 'active', currentVersion: 2, currentRevisionId: 'rev-1', updatedAt: new Date() }],
+  ]);
+  const revisions = new Map([
+    ['rev-1', { id: 'rev-1', documentJson: JSON.stringify({ volumes: [{}, {}], chapters: [{}, {}, {}] }) }],
+  ]);
+  const fakeDb = {
+    outlineProject: {
+      findMany: async ({ where }) => [...rows.values()].filter(r => r.status === where.status),
+      findUnique: async ({ where }) => rows.get(where.id) ?? null,
+      update: async ({ where, data }) => {
+        const next = { ...rows.get(where.id), ...data };
+        rows.set(where.id, next);
+        return next;
+      },
+    },
+    outlineRevision: {
+      findMany: async ({ where }) => where.id.in.map(id => revisions.get(id)).filter(Boolean),
+    },
+  };
+  const service = new OutlineProjectService(new OutlineRepository(fakeDb));
+
+  assert.equal((await service.list('active')).length, 1);
+  assert.equal((await service.list('archived')).length, 0);
+
+  const archived = await service.archive('ol-1');
+  assert.equal(archived.status, 'archived');
+  assert.equal((await service.list('active')).length, 0);
+  const archivedList = await service.list('archived');
+  assert.equal(archivedList.length, 1);
+  assert.deepEqual(archivedList[0].outlineCounts, { volumes: 2, chapters: 3 });
+
+  const restored = await service.restoreProject('ol-1');
+  assert.equal(restored.status, 'active');
+  assert.equal((await service.list('active')).length, 1);
+
+  await assert.rejects(
+    service.archive('missing-id'),
+    error => error instanceof AppError && error.statusCode === 404,
+  );
+  await assert.rejects(
+    service.restoreProject('missing-id'),
+    error => error instanceof AppError && error.statusCode === 404,
+  );
 });

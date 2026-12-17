@@ -662,7 +662,21 @@ export default {
   "currentConfirmThatThisRequestWritesOnlyTheCurrent": "请确认本次只生成当前章正文。",
   "currentReviewThisPreviewAndConfirmTheChapterCount": "请先核对本次预览并确认章数与保留内容。",
   "importChunkFailed": "大纲导入解析第 {{index}} 片（共 {{total}} 片）失败。",
-
-
-
+  "deleteOutlineAction": "删除大纲",
+  "deleteOutlineForTitle": "删除大纲「{{title}}」",
+  "deleteOutlineDialogTitle": "删除大纲「{{title}}」？",
+  "deleteOutlineDialogDescription": "删除后会从当前大纲列表移入「已归档大纲」，你可以随时恢复，不会丢失历史修订。",
+  "deleteOutlineBoundBookHint": "这份大纲已用于开书，删除大纲只会移除大纲入口，已生成的小说正文与资料不会被删除。",
+  "deleteOutlineUnsavedHint": "当前大纲还有未保存的本地改动，删除后这些未保存改动将被丢弃。",
+  "confirmDeleteOutline": "确认删除",
+  "deletingOutline": "正在删除…",
+  "deleteOutlineSuccess": "已将「{{title}}」移入已归档大纲。",
+  "deleteOutlineFailed": "删除大纲失败，请稍后重试。",
+  "archivedOutlinesHeading": "已归档大纲（{{count}}）",
+  "archivedOutlinesHint": "已删除的大纲会保留在这里，随时可以恢复到「我的大纲」。",
+  "restoreOutlineAction": "恢复到列表",
+  "restoringOutline": "恢复中…",
+  "restoreOutlineSuccess": "已恢复大纲「{{title}}」。",
+  "restoreOutlineFailed": "恢复大纲失败，请稍后重试。",
+  "cancelAction": "取消",
 } as const;

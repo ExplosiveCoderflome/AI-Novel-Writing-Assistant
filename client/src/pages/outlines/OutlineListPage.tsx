@@ -1,13 +1,29 @@
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileUp, Plus, Sparkles } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, FileUp, Plus, RotateCcw, Sparkles } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { OutlineDocument } from "@ai-novel/shared/types/outline";
 import { Button } from "@/components/ui/button";
 import {
-  confirmOutlineImport, createOutline, listOutlines, previewOutlineImport,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { toast } from "@/components/ui/toast";
+import {
+  confirmOutlineImport,
+  createOutline,
+  deleteOutline,
+  listArchivedOutlines,
+  listOutlines,
+  previewOutlineImport,
+  restoreOutline,
   type OutlineImportPreview as OutlineImportPreviewData,
+  type OutlineProject,
 } from "@/api/outlines";
 import { OutlineImportPreview } from "./OutlineImportPreview";
 import { OutlineLibrary, OutlineSamplePage } from "./library/OutlineLibrary";
@@ -20,7 +36,10 @@ export default function OutlineListPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
   const [preview, setPreview] = useState<OutlineImportPreviewData | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<OutlineProject | null>(null);
+  const [archivedOpen, setArchivedOpen] = useState(false);
   const query = useQuery({ queryKey: ["outlines"], queryFn: listOutlines });
+  const archivedQuery = useQuery({ queryKey: ["outlines", "archived"], queryFn: listArchivedOutlines });
   const create = useMutation({
     mutationFn: (mode: "idea" | "blank") => createOutline(mode === "idea" ? "新故事大纲" : "未命名大纲"),
     onSuccess: async (result, mode) => {
@@ -42,7 +61,41 @@ export default function OutlineListPage() {
       navigate(`/outlines/${result.project.id}`);
     },
   });
+  const remove = useMutation({
+    mutationFn: (project: OutlineProject) => deleteOutline(project.id),
+    onSuccess: async (_result, project) => {
+      setPendingDelete(null);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["outlines"] }),
+        client.invalidateQueries({ queryKey: ["outlines", "archived"] }),
+      ]);
+      toast.success(uiI18n.t("deleteOutlineSuccess", {
+        ns: "outlines",
+        title: uiTextValue(project.title, "template"),
+      }));
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : uiI18n.t("deleteOutlineFailed", { ns: "outlines" }));
+    },
+  });
+  const restore = useMutation({
+    mutationFn: (project: OutlineProject) => restoreOutline(project.id),
+    onSuccess: async (_result, project) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["outlines"] }),
+        client.invalidateQueries({ queryKey: ["outlines", "archived"] }),
+      ]);
+      toast.success(uiI18n.t("restoreOutlineSuccess", {
+        ns: "outlines",
+        title: uiTextValue(project.title, "template"),
+      }));
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : uiI18n.t("restoreOutlineFailed", { ns: "outlines" }));
+    },
+  });
   const projects = query.data ?? [];
+  const archivedProjects = archivedQuery.data ?? [];
   const empty = query.isSuccess && projects.length === 0;
   const actions = <div className="outline-library-actions">
     <Button onClick={() => create.mutate("idea")} disabled={create.isPending}><Sparkles size={16} />{uiI18n.t("startFromIdea", {ns: "outlines"})}</Button>
@@ -81,6 +134,86 @@ export default function OutlineListPage() {
 
     {query.isLoading && <p role="status" className="py-6 text-sm text-muted-foreground">{uiI18n.t("currentLoadingOutlines", {ns: "outlines"})}</p>}
     {query.isError && <p role="alert" className="py-6 text-sm text-destructive">{uiI18n.t("currentTheOutlineListCouldNotBeLoaded", {ns: "outlines"})}<Button size="sm" variant="ghost" onClick={() => void query.refetch()}>{uiI18n.t("retry", {ns: "outlines"})}</Button></p>}
-    {projects.length > 0 && <OutlineLibrary projects={projects} />}
+    {projects.length > 0 && <OutlineLibrary projects={projects} onRequestDelete={setPendingDelete} />}
+
+    {archivedProjects.length > 0 && (
+      <section className="outline-archived-section" aria-label={uiI18n.t("archivedOutlinesHeading", { ns: "outlines", count: archivedProjects.length })}>
+        <button
+          type="button"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+          aria-expanded={archivedOpen}
+          onClick={() => setArchivedOpen((open) => !open)}
+        >
+          {archivedOpen ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+          <Archive size={14} aria-hidden="true" />
+          <span>{uiI18n.t("archivedOutlinesHeading", { ns: "outlines", count: archivedProjects.length })}</span>
+        </button>
+        {archivedOpen && (
+          <div className="mt-3 space-y-2">
+            <p className="text-xs text-muted-foreground">
+              {uiI18n.t("archivedOutlinesHint", { ns: "outlines" })}
+            </p>
+            <ul className="divide-y divide-border/60 rounded-lg bg-muted/30 px-3">
+              {archivedProjects.map((item) => (
+                <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium text-foreground">{item.title}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {uiI18n.t("currentRevisionV", { ns: "outlines", currentVersion: item.currentVersion })}
+                      {item.outlineCounts
+                        ? ` · ${uiI18n.t("currentVolumesChapters", { ns: "outlines", volumes: item.outlineCounts.volumes, chapters: item.outlineCounts.chapters })}`
+                        : ""}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={restore.isPending}
+                    onClick={() => restore.mutate(item)}
+                  >
+                    <RotateCcw size={14} aria-hidden="true" />
+                    {restore.isPending && restore.variables?.id === item.id
+                      ? uiI18n.t("restoringOutline", { ns: "outlines" })
+                      : uiI18n.t("restoreOutlineAction", { ns: "outlines" })}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+    )}
+
+    <Dialog open={Boolean(pendingDelete)} onOpenChange={(open) => { if (!open && !remove.isPending) setPendingDelete(null); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {pendingDelete ? uiI18n.t("deleteOutlineDialogTitle", { ns: "outlines", title: uiTextValue(pendingDelete.title, "template") }) : ""}
+          </DialogTitle>
+          <DialogDescription>
+            {uiI18n.t("deleteOutlineDialogDescription", { ns: "outlines" })}
+          </DialogDescription>
+        </DialogHeader>
+        {pendingDelete?.boundNovelId ? (
+          <p className="rounded-md bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+            {uiI18n.t("deleteOutlineBoundBookHint", { ns: "outlines" })}
+          </p>
+        ) : null}
+        <DialogFooter>
+          <Button type="button" variant="ghost" disabled={remove.isPending} onClick={() => setPendingDelete(null)}>
+            {uiI18n.t("cancelAction", { ns: "outlines" })}
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={!pendingDelete || remove.isPending}
+            onClick={() => { if (pendingDelete) remove.mutate(pendingDelete); }}
+          >
+            {remove.isPending ? uiI18n.t("deletingOutline", { ns: "outlines" }) : uiI18n.t("confirmDeleteOutline", { ns: "outlines" })}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>;
 }

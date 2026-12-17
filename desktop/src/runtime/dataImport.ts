@@ -236,7 +236,7 @@ export function createDatabaseImportRelaunchArgs(sourcePath: string, argv: strin
 export function createSanitizedRelaunchArgs(argv: string[] = process.argv): string[] {
   return argv
     .slice(1)
-    .filter((argument) => !argument.startsWith(IMPORT_ARG_PREFIX));
+    .filter((argument) => !argument.startsWith(IMPORT_ARG_PREFIX) && !argument.startsWith("--ai-novel-restore-backup="));
 }
 
 function createBackupDirectoryName(): string {

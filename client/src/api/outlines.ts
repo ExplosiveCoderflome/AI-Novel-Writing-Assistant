@@ -145,7 +145,10 @@ export interface OutlineImportPreview {
 }
 
 export const listOutlines = async () => (await apiClient.get("/outlines")).data.data as OutlineProject[];
+export const listArchivedOutlines = async () => (await apiClient.get("/outlines", { params: { status: "archived" } })).data.data as OutlineProject[];
 export const createOutline = async (title: string) => (await apiClient.post("/outlines", { title })).data.data as { project: OutlineProject; revision: OutlineRevisionSummary; document: OutlineDocument };
+export const deleteOutline = async (id: string) => (await apiClient.delete(`/outlines/${id}`)).data.data as OutlineProject;
+export const restoreOutline = async (id: string) => (await apiClient.post(`/outlines/${id}/restore`)).data.data as OutlineProject;
 export const getOutline = async (id: string) => (await apiClient.get(`/outlines/${id}`)).data.data as OutlineProject;
 export const saveOutline = async (id: string, expectedVersion: number, document: OutlineDocument) => (await apiClient.put(`/outlines/${id}/document`, { expectedVersion, document })).data.data as { revision: OutlineRevisionSummary; document: OutlineDocument };
 export const generateOutlineProposal = async (id: string, requestText: string, kind: OutlineProposalKind = "edit") => (await apiClient.post(`/outlines/${id}/proposals/generate`, { requestText, kind })).data.data as OutlineProposal;

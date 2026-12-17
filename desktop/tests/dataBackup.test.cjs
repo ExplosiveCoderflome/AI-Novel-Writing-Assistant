@@ -1,0 +1,208 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const BetterSqlite3 = require("better-sqlite3");
+const {
+  createBackupRestoreRelaunchArgs,
+  exportDesktopDataBackup,
+  extractPendingBackupRestorePath,
+  getDesktopDataBackupSnapshot,
+  inspectDesktopDataBackup,
+  restoreDesktopDataBackupFromPath,
+} = require("../dist/runtime/dataBackup");
+const { createSanitizedRelaunchArgs } = require("../dist/runtime/dataImport");
+
+function makeTempDir(t, prefix = "novel-backup-test-") {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => {
+    assert.equal(path.dirname(dir), os.tmpdir());
+    assert.ok(path.basename(dir).startsWith(prefix));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return dir;
+}
+
+function seedAppDataDir(appDataDir, { novelTitle, outlineTitle, imageText, emphasisText, keepOpenWal = false }) {
+  const dbPath = path.join(appDataDir, "data", "dev.db");
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const db = new BetterSqlite3(dbPath);
+  db.pragma("journal_mode = WAL");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS Novel (id TEXT PRIMARY KEY, title TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS OutlineProject (id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS AppSetting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  `);
+  db.prepare("INSERT INTO Novel (id, title) VALUES (?, ?)").run("novel-1", novelTitle);
+  db.prepare("INSERT INTO OutlineProject (id, title, status) VALUES (?, ?, 'active')").run("outline-1", outlineTitle);
+
+  const imgPath = path.join(appDataDir, "storage", "generated-images", "covers", "cover-1.png");
+  fs.mkdirSync(path.dirname(imgPath), { recursive: true });
+  fs.writeFileSync(imgPath, Buffer.from(imageText, "utf8"));
+
+  const emphasisPath = path.join(appDataDir, "data", "storage", "volume-summary-emphasis", "novel-1.json");
+  fs.mkdirSync(path.dirname(emphasisPath), { recursive: true });
+  fs.writeFileSync(emphasisPath, JSON.stringify({ note: emphasisText }), "utf8");
+
+  if (!keepOpenWal) {
+    db.close();
+    return null;
+  }
+  return db;
+}
+
+test("full backup exports live WAL SQLite + images + data storage and restores safely with pre-restore backup", async (t) => {
+  const deviceADir = makeTempDir(t, "novel-backup-a-");
+  const deviceBDir = makeTempDir(t, "novel-backup-b-");
+  const transferDir = makeTempDir(t, "novel-backup-zip-");
+
+  // Keep a live WAL writer open on Device A to prove online backup captures committed WAL writes cleanly.
+  const openWriter = seedAppDataDir(deviceADir, {
+    novelTitle: "A设备连载小说",
+    outlineTitle: "A设备总纲",
+    imageText: "PNG-DATA-FROM-DEVICE-A",
+    emphasisText: "强调卷一主线",
+    keepOpenWal: true,
+  });
+  const archivePath = path.join(transferDir, "device-a-backup.zip");
+  try {
+    // Perform an additional WAL write without manual checkpointing.
+    openWriter.prepare("INSERT INTO Novel (id, title) VALUES (?, ?)").run("novel-2", "WAL实时写入章节书");
+
+    const snapA = getDesktopDataBackupSnapshot(deviceADir);
+    assert.equal(snapA.databaseExists, true);
+    assert.equal(snapA.novelCount, 2);
+    assert.equal(snapA.outlineCount, 1);
+    assert.equal(snapA.imageFileCount, 1);
+    assert.equal(snapA.dataStorageFileCount, 1);
+
+    const exported = await exportDesktopDataBackup(archivePath, {
+      appVersion: "0.9.4",
+      appDataDir: deviceADir,
+    });
+    assert.equal(exported.filePath, archivePath);
+    assert.equal(exported.novelCount, 2);
+    assert.equal(exported.outlineCount, 1);
+    assert.equal(exported.imageFileCount, 1);
+    assert.equal(exported.dataStorageFileCount, 1);
+    assert.ok(exported.archiveBytes > 0);
+  } finally {
+    openWriter.close();
+  }
+
+  const inspected = inspectDesktopDataBackup(archivePath);
+  assert.equal(inspected.appVersion, "0.9.4");
+  assert.equal(inspected.novelCount, 2);
+  assert.equal(inspected.outlineCount, 1);
+  assert.equal(inspected.imageFileCount, 1);
+  assert.equal(inspected.dataStorageFileCount, 1);
+
+  // Seed Device B with different existing data that must be backed up before restore.
+  seedAppDataDir(deviceBDir, {
+    novelTitle: "B设备旧书",
+    outlineTitle: "B设备旧大纲",
+    imageText: "PNG-DATA-FROM-DEVICE-B",
+    emphasisText: "B设备旧强调",
+  });
+  const staleBImage = path.join(deviceBDir, "storage", "generated-images", "old-only.png");
+  fs.writeFileSync(staleBImage, "OLD-ONLY");
+
+  const restored = restoreDesktopDataBackupFromPath(archivePath, deviceBDir);
+  assert.equal(restored.restoredFrom, archivePath);
+  assert.ok(restored.backupDirectory && fs.existsSync(restored.backupDirectory));
+  assert.equal(restored.imageFileCount, 1);
+  assert.equal(restored.dataStorageFileCount, 1);
+
+  // Verify Device B now has Device A's exact database, images, and data/storage.
+  const verifyDb = new BetterSqlite3(path.join(deviceBDir, "data", "dev.db"), { readonly: true });
+  try {
+    const titles = verifyDb.prepare("SELECT title FROM Novel ORDER BY id").all().map((r) => r.title);
+    assert.deepEqual(titles, ["A设备连载小说", "WAL实时写入章节书"]);
+    const outline = verifyDb.prepare("SELECT title FROM OutlineProject WHERE id = 'outline-1'").get();
+    assert.equal(outline.title, "A设备总纲");
+  } finally {
+    verifyDb.close();
+  }
+  assert.equal(
+    fs.readFileSync(path.join(deviceBDir, "storage", "generated-images", "covers", "cover-1.png"), "utf8"),
+    "PNG-DATA-FROM-DEVICE-A",
+  );
+  assert.equal(fs.existsSync(staleBImage), false);
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(path.join(deviceBDir, "data", "storage", "volume-summary-emphasis", "novel-1.json"), "utf8")),
+    { note: "强调卷一主线" },
+  );
+
+  // Verify Device B's pre-restore data was preserved safely in the automatic backup folder.
+  const preRestoreDb = new BetterSqlite3(path.join(restored.backupDirectory, "data", "dev.db"), { readonly: true });
+  try {
+    const oldTitles = preRestoreDb.prepare("SELECT title FROM Novel").all().map((r) => r.title);
+    assert.deepEqual(oldTitles, ["B设备旧书"]);
+  } finally {
+    preRestoreDb.close();
+  }
+  assert.equal(
+    fs.readFileSync(path.join(restored.backupDirectory, "storage", "generated-images", "old-only.png"), "utf8"),
+    "OLD-ONLY",
+  );
+});
+
+test("backup inspection rejects corrupted archives and Zip Slip paths", async (t) => {
+  const dir = makeTempDir(t, "novel-backup-corrupt-");
+  seedAppDataDir(dir, {
+    novelTitle: "正常书",
+    outlineTitle: "正常大纲",
+    imageText: "IMG",
+    emphasisText: "EMP",
+  });
+  const goodZip = path.join(dir, "good.zip");
+  await exportDesktopDataBackup(goodZip, { appVersion: "0.9.4", appDataDir: dir });
+
+  // Corrupt a byte inside the compressed payload so CRC / inflate / SHA-256 fails.
+  const corruptBytes = Buffer.from(fs.readFileSync(goodZip));
+  corruptBytes[Math.floor(corruptBytes.length / 3)] ^= 0xff;
+  const corruptZip = path.join(dir, "corrupt.zip");
+  fs.writeFileSync(corruptZip, corruptBytes);
+  assert.throws(() => inspectDesktopDataBackup(corruptZip));
+
+  // Build a minimal ZIP with a Zip Slip traversal entry name ("../evil.txt").
+  const evilName = Buffer.from("../evil.txt", "utf8");
+  const evilData = Buffer.from("bad", "utf8");
+  const lh = Buffer.alloc(30 + evilName.length);
+  lh.writeUInt32LE(0x04034b50, 0);
+  lh.writeUInt16LE(20, 4);
+  lh.writeUInt32LE(evilData.length, 18);
+  lh.writeUInt32LE(evilData.length, 22);
+  lh.writeUInt16LE(evilName.length, 26);
+  evilName.copy(lh, 30);
+  const cd = Buffer.alloc(46 + evilName.length);
+  cd.writeUInt32LE(0x02014b50, 0);
+  cd.writeUInt16LE(20, 4);
+  cd.writeUInt16LE(20, 6);
+  cd.writeUInt32LE(evilData.length, 20);
+  cd.writeUInt32LE(evilData.length, 24);
+  cd.writeUInt16LE(evilName.length, 28);
+  cd.writeUInt32LE(0, 42);
+  evilName.copy(cd, 46);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(cd.length, 12);
+  eocd.writeUInt32LE(lh.length + evilData.length, 16);
+  const evilZip = path.join(dir, "evil.zip");
+  fs.writeFileSync(evilZip, Buffer.concat([lh, evilData, cd, eocd]));
+  assert.throws(() => inspectDesktopDataBackup(evilZip), /Unsafe backup entry path/);
+});
+
+test("backup restore relaunch arguments round-trip and are stripped by sanitized relaunch", () => {
+  const target = path.resolve("C:/backups/my-backup.zip");
+  const relaunchArgs = createBackupRestoreRelaunchArgs(target, ["desktop.exe", "--foo", "--ai-novel-import-db=old.db"]);
+  assert.equal(extractPendingBackupRestorePath(["desktop.exe", ...relaunchArgs]), target);
+  assert.equal(relaunchArgs.some((arg) => arg.startsWith("--ai-novel-import-db=")), false);
+
+  const sanitized = createSanitizedRelaunchArgs(["desktop.exe", ...relaunchArgs]);
+  assert.equal(extractPendingBackupRestorePath(["desktop.exe", ...sanitized]), null);
+  assert.deepEqual(sanitized, ["--foo"]);
+});

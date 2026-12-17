@@ -662,7 +662,21 @@ export default {
   "currentConfirmThatThisRequestWritesOnlyTheCurrent": "Confirm that this request writes only the current chapter.",
   "currentReviewThisPreviewAndConfirmTheChapterCount": "Review this preview and confirm the chapter count and preserved content first.",
   "importChunkFailed": "Outline import failed while parsing part {{index}} of {{total}}.",
-
-
-
+  "deleteOutlineAction": "Delete outline",
+  "deleteOutlineForTitle": "Delete outline “{{title}}”",
+  "deleteOutlineDialogTitle": "Delete outline “{{title}}”?",
+  "deleteOutlineDialogDescription": "This moves the outline out of your active list into Archived Outlines. You can restore it anytime without losing revision history.",
+  "deleteOutlineBoundBookHint": "This outline has already started a book. Removing the outline will not delete any generated novel chapters or book materials.",
+  "deleteOutlineUnsavedHint": "You have unsaved local edits in this outline. Deleting it will discard those unsaved changes.",
+  "confirmDeleteOutline": "Delete outline",
+  "deletingOutline": "Deleting…",
+  "deleteOutlineSuccess": "Moved “{{title}}” to Archived Outlines.",
+  "deleteOutlineFailed": "Could not delete the outline. Please try again.",
+  "archivedOutlinesHeading": "Archived outlines ({{count}})",
+  "archivedOutlinesHint": "Deleted outlines stay here and can be restored to My Outlines anytime.",
+  "restoreOutlineAction": "Restore",
+  "restoringOutline": "Restoring…",
+  "restoreOutlineSuccess": "Restored outline “{{title}}”.",
+  "restoreOutlineFailed": "Could not restore the outline. Please try again.",
+  "cancelAction": "Cancel",
 } as const;

@@ -124,6 +124,7 @@ function loadMain(directory, systemLocaleOptions = {}) {
     "./runtime/updater":{initializeDesktopUpdater:()=>({scheduleInitialCheck(){updateSchedules++;}})},
     "./runtime/server":{resolveDesktopServerPort:async()=>4012,startDesktopServer:async()=>({port:4012,stop:async()=>{}})},
     "./runtime/dataImport":{extractPendingDatabaseImportPath:()=>null,resolveSuggestedLegacyDatabasePath:()=>null,getDesktopDataImportSnapshot:()=>({currentDatabasePath:databasePath,backupDirectory}),importLegacyDatabaseFromPath(){throw Error("Unexpected database import");}},
+    "./runtime/dataBackup":{extractPendingBackupRestorePath:()=>null,getDesktopDataBackupSnapshot:()=>({appDataDir:directory,databasePath,databaseExists:false,databaseBytes:0,novelCount:0,outlineCount:0,imageFileCount:0,imageBytes:0,dataStorageFileCount:0,backupDirectory}),resolveDesktopFullBackupRoot:()=>backupDirectory,exportDesktopDataBackup(){throw Error("Unexpected backup export");},inspectDesktopDataBackup(){throw Error("Unexpected backup inspect");},createBackupRestoreRelaunchArgs(){throw Error("Unexpected backup relaunch");},restoreDesktopDataBackupFromPath(){throw Error("Unexpected backup restore");}},
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../dist/main.js"),"utf8"),{
     require:name=>Object.hasOwn(modules,name)?modules[name]:require(name),exports:{},__dirname:path.join(__dirname,"../dist"),process:processFixture,

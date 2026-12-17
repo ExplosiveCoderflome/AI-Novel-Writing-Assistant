@@ -104,5 +104,33 @@ interface Window {
       cancelled: boolean;
       sourcePath?: string;
     } | null>;
+    getDataBackupSnapshot?: () => Promise<{
+      appDataDir: string;
+      databasePath: string;
+      databaseExists: boolean;
+      databaseBytes: number;
+      novelCount: number;
+      outlineCount: number;
+      imageFileCount: number;
+      imageBytes: number;
+      dataStorageFileCount: number;
+      backupDirectory: string;
+    }>;
+    exportDataBackup?: () => Promise<{
+      cancelled: boolean;
+      filePath?: string;
+      archiveBytes?: number;
+      exportedAt?: string;
+      novelCount?: number;
+      outlineCount?: number;
+      imageFileCount?: number;
+      dataStorageFileCount?: number;
+    }>;
+    importDataBackup?: () => Promise<{
+      scheduled: boolean;
+      cancelled: boolean;
+      sourcePath?: string;
+    }>;
+    openDataBackupDirectory?: () => Promise<unknown>;
   };
 }
