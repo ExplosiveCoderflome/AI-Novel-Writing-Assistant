@@ -36,6 +36,10 @@ import {
   type SnapshotCreateMetaInput,
   type StoredNovelSnapshotPayload,
 } from "../snapshot/novelSnapshotRestoreService";
+import {
+  buildSnapshotChapterManifestFromPayload,
+  upsertSnapshotChapterManifestEntry,
+} from "../snapshot/novelSnapshotChapterManifest";
 import { upsertSnapshotMetaIndexEntry } from "../snapshot/novelSnapshotMetaIndex";
 import {
   listPendingPostRestoreFollowUpItems,
@@ -224,13 +228,18 @@ export class DefaultNovelApplicationServices {
       ...snapshot,
       snapshotData: enrichedSnapshotData,
     };
-    const parsedMeta = parseStoredNovelSnapshot(
+    const parsedSnapshot = parseStoredNovelSnapshot(
       updatedSnapshot.snapshotData,
       updatedSnapshot.triggerType,
       updatedSnapshot.label,
-    ).meta;
+    );
     if (updatedCount.count === 1) {
-      await upsertSnapshotMetaIndexEntry(novelId, updatedSnapshot.id, parsedMeta);
+      await upsertSnapshotMetaIndexEntry(novelId, updatedSnapshot.id, parsedSnapshot.meta);
+      await upsertSnapshotChapterManifestEntry(
+        novelId,
+        updatedSnapshot.id,
+        buildSnapshotChapterManifestFromPayload(parsedSnapshot.payload, parsedSnapshot.meta.coverage),
+      );
     }
     return toNovelSnapshotListItem(updatedSnapshot);
   }

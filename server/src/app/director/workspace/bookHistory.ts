@@ -6,11 +6,13 @@ import type {
 } from "@ai-novel/shared/types/director/bookHistory";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
-import { parseStoredNovelSnapshot } from "../../../services/novel/snapshot/novelSnapshotPayload";
 import {
-  deriveNovelSnapshotCoverage,
-  hasNonEmptySnapshotProse,
-} from "../../../services/novel/snapshot/snapshotCoverage";
+  buildSnapshotChapterManifestFromData,
+  countSnapshotChapterWords,
+  ensureSnapshotChapterManifests,
+  hashSnapshotChapterContent,
+  type StoredSnapshotChapterManifest,
+} from "../../../services/novel/snapshot/novelSnapshotChapterManifest";
 
 export interface BookHistorySourceInput {
   novelId: string;
@@ -26,7 +28,8 @@ export interface BookHistorySourceInput {
     label: string | null;
     triggerType: string;
     createdAt: Date;
-    snapshotData: string;
+    snapshotData?: string;
+    manifest?: StoredSnapshotChapterManifest;
   }>;
   historyLayers?: DirectorBookHistoryLayers;
 }
@@ -37,40 +40,53 @@ function normalizeTriggerType(raw: string): DirectorBookHistorySnapshot["trigger
 }
 
 export function buildDirectorBookHistory(input: BookHistorySourceInput): DirectorBookHistoryProjection {
-  const currentById = new Map(input.currentChapters.map((chapter) => [chapter.id, chapter]));
+  const currentById = new Map(
+    input.currentChapters.map((chapter) => {
+      const content = chapter.content ?? "";
+      const wordCount = countSnapshotChapterWords(content);
+      return [
+        chapter.id,
+        {
+          order: chapter.order,
+          title: chapter.title,
+          wordCount,
+          rawContentHash: hashSnapshotChapterContent(content),
+          hasWrittenProse: wordCount > 0,
+        },
+      ];
+    }),
+  );
   const currentWrittenIds = new Set(
-    input.currentChapters.filter((chapter) => Boolean(chapter.content?.trim())).map((chapter) => chapter.id),
+    Array.from(currentById.entries())
+      .filter(([, meta]) => meta.hasWrittenProse)
+      .map(([id]) => id),
   );
 
   const snapshots: DirectorBookHistorySnapshot[] = input.snapshots.map((row) => {
-    const { payload: parsed } = parseStoredNovelSnapshot(row.snapshotData, row.triggerType, row.label);
-    const coverage = deriveNovelSnapshotCoverage(parsed);
-    const rawChapters = Array.isArray(parsed.chapters) ? parsed.chapters : [];
+    const manifest = row.manifest
+      ?? buildSnapshotChapterManifestFromData(row.snapshotData ?? "", row.triggerType, row.label);
+    const coverage = manifest.coverage;
     const chapters: DirectorBookHistoryChapter[] = [];
     const coveredWrittenIds = new Set<string>();
 
-    for (const item of rawChapters) {
-      if (!item || typeof item.id !== "string") continue;
-      const current = currentById.get(item.id);
-      const snapshotText = typeof item.content === "string" ? item.content : "";
-      const hasWrittenProse = hasNonEmptySnapshotProse(item.content);
-      const snapshotLength = Array.from(snapshotText.trim()).length;
+    for (const item of manifest.chapters) {
+      const current = currentById.get(item.chapterId);
+      const snapshotLength = item.wordCount;
       const order = typeof item.order === "number" && item.order > 0 ? item.order : current?.order ?? 1;
-      const title = (typeof item.title === "string" && item.title.trim()) || current?.title || `第 ${order} 章`;
-      if (hasWrittenProse) {
-        coveredWrittenIds.add(item.id);
+      const title = (item.title && item.title.trim()) || current?.title || `第 ${order} 章`;
+      if (item.hasWrittenProse) {
+        coveredWrittenIds.add(item.chapterId);
       }
 
       let diffStatus: DirectorBookHistoryChapter["diffStatus"] = "snapshot_only";
       let currentLength: number | null = null;
       if (current) {
-        const currentText = current.content ?? "";
-        currentLength = Array.from(currentText.trim()).length;
-        diffStatus = currentText === snapshotText ? "same" : "changed";
+        currentLength = current.wordCount;
+        diffStatus = current.rawContentHash === item.rawContentHash ? "same" : "changed";
       }
 
       chapters.push({
-        chapterId: item.id,
+        chapterId: item.chapterId,
         chapterOrder: order,
         title,
         snapshotLength,
@@ -128,7 +144,11 @@ export function buildDirectorBookHistory(input: BookHistorySourceInput): Directo
   };
 }
 
-/** Read-only book snapshot history for V2 comparison; never modifies chapters or run state. */
+/**
+ * Read-only book snapshot history for V2 comparison; never modifies chapters or run state.
+ * Loads lightweight per-snapshot chapter manifests (with one-time lazy backfill for legacy snapshots)
+ * so opening history on 1,000-chapter books avoids reading or parsing full-book `snapshotData` blobs.
+ */
 export async function readDirectorBookHistory(novelId: string): Promise<DirectorBookHistoryProjection> {
   const novel = await prisma.novel.findUnique({
     where: { id: novelId },
@@ -138,7 +158,7 @@ export async function readDirectorBookHistory(novelId: string): Promise<Director
     throw new AppError("小说不存在。", 404);
   }
 
-  const [currentChapters, snapshots, snapshotCount, volumePlanVersionCount, directorRunCount] = await Promise.all([
+  const [currentChapters, snapshotRows, snapshotCount, volumePlanVersionCount, directorRunCount] = await Promise.all([
     prisma.chapter.findMany({
       where: { novelId },
       orderBy: { order: "asc" },
@@ -148,12 +168,18 @@ export async function readDirectorBookHistory(novelId: string): Promise<Director
       where: { novelId },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 30,
-      select: { id: true, novelId: true, label: true, triggerType: true, createdAt: true, snapshotData: true },
+      select: { id: true, novelId: true, label: true, triggerType: true, createdAt: true },
     }),
     prisma.novelSnapshot.count({ where: { novelId } }),
     prisma.volumePlanVersion.count({ where: { novelId } }),
     prisma.directorNextRun.count({ where: { novelId } }),
   ]);
+
+  const manifests = await ensureSnapshotChapterManifests(novelId, snapshotRows);
+  const snapshots = snapshotRows.flatMap((row) => {
+    const manifest = manifests[row.id];
+    return manifest ? [{ ...row, manifest }] : [];
+  });
 
   return buildDirectorBookHistory({
     novelId,

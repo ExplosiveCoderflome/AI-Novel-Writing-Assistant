@@ -9,6 +9,13 @@ import {
   upsertSnapshotMetaIndexEntry,
 } from "./snapshot/novelSnapshotMetaIndex";
 import {
+  buildSnapshotChapterManifestFromPayload,
+  deleteSnapshotChapterManifestEntriesInTx,
+  ensureSnapshotChapterManifests,
+  pruneSnapshotChapterManifestEntries,
+  upsertSnapshotChapterManifestEntry,
+} from "./snapshot/novelSnapshotChapterManifest";
+import {
   executeGuardedSnapshotRestore,
   previewRestoreFromSnapshot as previewNovelSnapshotRestore,
 } from "./snapshot/novelSnapshotRestoreService";
@@ -141,6 +148,7 @@ export class NovelCoreSnapshotService {
           },
         });
         await deleteSnapshotMetaIndexEntriesInTx(tx, novelId, prunableIds);
+        await deleteSnapshotChapterManifestEntriesInTx(tx, novelId, prunableIds);
       });
     } else {
       await prisma.novelSnapshot.deleteMany({
@@ -150,6 +158,7 @@ export class NovelCoreSnapshotService {
         },
       });
       await pruneSnapshotMetaIndexEntries(novelId, prunableIds);
+      await pruneSnapshotChapterManifestEntries(novelId, prunableIds);
     }
   }
 
@@ -189,6 +198,11 @@ export class NovelCoreSnapshotService {
       scopeSummary: coverage.scopeSummary,
       coverage,
     });
+    await upsertSnapshotChapterManifestEntry(
+      novelId,
+      snapshot.id,
+      buildSnapshotChapterManifestFromPayload(snapshotPayload, coverage),
+    );
 
     if (isAutomaticSnapshotTrigger(triggerType)) {
       try {
@@ -244,15 +258,26 @@ export class NovelCoreSnapshotService {
     ]);
     if (!novel) throw new AppError("小说不存在", 404);
 
+    // Select metadata columns only and read lightweight per-snapshot chapter manifests
+    // (lazily backfilled for legacy snapshots) so listing chapter versions never parses
+    // up to 50 full-book snapshotData blobs on long novels.
     const snapshots = await prisma.novelSnapshot.findMany({
       where: { novelId },
-      select: { id: true, novelId: true, label: true, triggerType: true, createdAt: true, snapshotData: true },
+      select: { id: true, novelId: true, label: true, triggerType: true, createdAt: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 50,
     });
+    if (snapshots.length === 0) {
+      return [];
+    }
+    const manifests = await ensureSnapshotChapterManifests(novelId, snapshots);
     return snapshots.flatMap((snapshot) => {
-      const entry = readChapterSnapshotEntry(snapshot.snapshotData, chapterId);
-      if (!entry) return [];
+      const manifest = manifests[snapshot.id];
+      const entry = manifest?.chapters.find((item) => item.chapterId === chapterId);
+      if (!entry || !entry.hasContent) return [];
+      const order = typeof entry.order === "number" && Number.isInteger(entry.order) && entry.order > 0
+        ? entry.order
+        : null;
       return [{
         id: snapshot.id,
         novelId: snapshot.novelId,
@@ -260,8 +285,8 @@ export class NovelCoreSnapshotService {
         triggerType: snapshot.triggerType as NovelChapterSnapshotListItem["triggerType"],
         createdAt: snapshot.createdAt.toISOString(),
         chapterId,
-        chapterOrder: entry.order ?? chapter?.order ?? 1,
-        contentLength: entry.content.length,
+        chapterOrder: order ?? chapter?.order ?? 1,
+        contentLength: entry.contentLength,
       }];
     });
   }

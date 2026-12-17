@@ -4,6 +4,9 @@ const assert = require("node:assert/strict");
 const {
   buildDirectorBookHistory,
 } = require("../dist/app/director/workspace/bookHistory.js");
+const {
+  buildSnapshotChapterManifestFromData,
+} = require("../dist/services/novel/snapshot/novelSnapshotChapterManifest.js");
 
 test("buildDirectorBookHistory computes chapter coverage, diffs, and missing current chapters without mutating state", () => {
   const result = buildDirectorBookHistory({
@@ -43,4 +46,116 @@ test("buildDirectorBookHistory computes chapter coverage, diffs, and missing cur
   assert.equal(snap.chapters.find((c) => c.chapterId === "ch-2")?.diffStatus, "changed");
   assert.equal(snap.chapters.find((c) => c.chapterId === "ch-old")?.diffStatus, "snapshot_only");
   assert.match(snap.scopeNote, /不含角色状态/);
+});
+
+test("buildDirectorBookHistory produces identical output from prebuilt chapter manifest vs raw snapshotData across edge cases", () => {
+  const snapshotData = JSON.stringify({
+    outline: "总纲",
+    structuredOutline: "{\"arcs\":[]}",
+    volumes: [{ id: "vol-1", title: "第一卷", sortOrder: 1, chapters: [] }],
+    outlineBinding: { projectId: "op-1", revisionId: "rev-1", revisionVersion: 2 },
+    worldSlice: { schemaVersion: 1, hash: "abc123", summary: "世界摘要" },
+    chapters: [
+      { id: "ch-same", order: 1, title: "第一章", content: "完全相同正文🚀" },
+      { id: "ch-trailing-space", order: 2, title: "第二章", content: "正文" },
+      { id: "ch-empty", order: 3, title: "   ", content: "" },
+      { id: "ch-null", order: 4, title: "", content: null },
+      { id: "ch-deleted", order: 5, title: "已删章", content: "旧内容" },
+    ],
+  });
+  const currentChapters = [
+    { id: "ch-same", order: 1, title: "第一章", content: "完全相同正文🚀" },
+    { id: "ch-trailing-space", order: 2, title: "第二章", content: "正文 " },
+    { id: "ch-empty", order: 3, title: "空章标题", content: null },
+    { id: "ch-null", order: 4, title: "第四章", content: "" },
+    { id: "ch-new", order: 6, title: "新增章", content: "新写的正文" },
+  ];
+  const createdAt = new Date("2026-12-17T08:00:00.000Z");
+
+  const fromRaw = buildDirectorBookHistory({
+    novelId: "novel-parity",
+    currentChapters,
+    snapshots: [
+      {
+        id: "snap-p1",
+        novelId: "novel-parity",
+        label: "版本 A",
+        triggerType: "manual",
+        createdAt,
+        snapshotData,
+      },
+    ],
+  });
+
+  const manifest = buildSnapshotChapterManifestFromData(snapshotData, "manual", "版本 A");
+  const fromManifest = buildDirectorBookHistory({
+    novelId: "novel-parity",
+    currentChapters,
+    snapshots: [
+      {
+        id: "snap-p1",
+        novelId: "novel-parity",
+        label: "版本 A",
+        triggerType: "manual",
+        createdAt,
+        manifest,
+      },
+    ],
+  });
+
+  assert.deepEqual(fromManifest, fromRaw);
+  const snap = fromManifest.snapshots[0];
+  assert.equal(snap.chapters.find((c) => c.chapterId === "ch-same")?.diffStatus, "same");
+  assert.equal(snap.chapters.find((c) => c.chapterId === "ch-same")?.snapshotLength, 7);
+  assert.equal(snap.chapters.find((c) => c.chapterId === "ch-trailing-space")?.diffStatus, "changed");
+  assert.equal(snap.chapters.find((c) => c.chapterId === "ch-empty")?.diffStatus, "same");
+  assert.equal(snap.chapters.find((c) => c.chapterId === "ch-empty")?.title, "空章标题");
+  assert.equal(snap.chapters.find((c) => c.chapterId === "ch-null")?.diffStatus, "same");
+  assert.equal(snap.chapters.find((c) => c.chapterId === "ch-deleted")?.diffStatus, "snapshot_only");
+  assert.equal(snap.hasVolumePlan, true);
+  assert.equal(snap.hasOutlineBinding, true);
+  assert.equal(snap.hasWorldSliceChecksum, true);
+});
+
+test("buildDirectorBookHistory scales cleanly to 1000 chapters x 30 manifest snapshots", () => {
+  const chapterCount = 1000;
+  const currentChapters = Array.from({ length: chapterCount }, (_, index) => ({
+    id: `ch-${index + 1}`,
+    order: index + 1,
+    title: `第 ${index + 1} 章`,
+    content: `当前第 ${index + 1} 章正文内容`,
+  }));
+
+  const basePayload = {
+    outline: "千章长篇大纲",
+    chapters: currentChapters.map((chapter, index) => ({
+      id: chapter.id,
+      order: chapter.order,
+      title: chapter.title,
+      content: index < 10 ? `历史版本第 ${index + 1} 章正文` : chapter.content,
+    })),
+  };
+  const sharedManifest = buildSnapshotChapterManifestFromData(JSON.stringify(basePayload), "auto_milestone", "里程碑");
+  const snapshots = Array.from({ length: 30 }, (_, index) => ({
+    id: `snap-${index + 1}`,
+    novelId: "novel-1000",
+    label: `里程碑 ${index + 1}`,
+    triggerType: "auto_milestone",
+    createdAt: new Date(Date.UTC(2026, 11, 17, 0, index, 0)),
+    manifest: sharedManifest,
+  }));
+
+  const projection = buildDirectorBookHistory({
+    novelId: "novel-1000",
+    currentChapters,
+    snapshots,
+  });
+
+  assert.equal(projection.currentChapterCount, 1000);
+  assert.equal(projection.snapshots.length, 30);
+  assert.equal(projection.snapshots[0].chapterEntryCount, 1000);
+  assert.equal(projection.snapshots[0].coveredChapterCount, 1000);
+  assert.deepEqual(projection.snapshots[0].coveredChapterRange, { from: 1, to: 1000 });
+  assert.equal(projection.snapshots[0].changedChapterCount, 10);
+  assert.equal(projection.snapshots[0].missingCurrentChapterCount, 0);
 });
