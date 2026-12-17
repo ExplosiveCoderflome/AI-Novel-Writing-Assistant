@@ -18,6 +18,12 @@ function compactText(value: string | null | undefined, fallback = "none"): strin
   return value?.replace(/\s+/g, " ").trim() || fallback;
 }
 
+/** Keeps line breaks so budget summarization drops trailing lines instead of the whole block. */
+function compactLines(value: string | null | undefined, fallback = "none"): string {
+  const lines = (value ?? "").split(/\r?\n/g).map((line) => line.replace(/\s+/g, " ").trim()).filter(Boolean);
+  return lines.length > 0 ? lines.join("\n") : fallback;
+}
+
 function takeUnique(items: Array<string | null | undefined>, limit = items.length): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
@@ -132,10 +138,25 @@ function formatLatestBatchDigest(batch: DirectorCandidateBatch | undefined): str
   ].join("\n\n");
 }
 
-function formatStoryMacroSummary(plan: StoryMacroPlan | null | undefined): string {
+function formatWholeBookDirection(plan: StoryMacroPlan | null | undefined): string {
+  if (!plan) {
+    return "";
+  }
+  return [
+    plan.decomposition?.growth_path ? `growth path: ${plan.decomposition.growth_path}` : "",
+    plan.decomposition?.ending_flavor ? `ending flavor: ${plan.decomposition.ending_flavor}` : "",
+    formatBookRoadmapSummary(plan.constraintEngine?.roadmap),
+  ].filter(Boolean).join("\n");
+}
+
+function formatStoryMacroSummary(
+  plan: StoryMacroPlan | null | undefined,
+  options: { omitWholeBookDirection?: boolean } = {},
+): string {
   if (!plan) {
     return "No story macro plan.";
   }
+  const withDirection = !options.omitWholeBookDirection;
   return [
     plan.expansion?.expanded_premise ? `expanded premise: ${plan.expansion.expanded_premise}` : "",
     plan.expansion?.conflict_engine ? `conflict engine: ${plan.expansion.conflict_engine}` : "",
@@ -143,11 +164,11 @@ function formatStoryMacroSummary(plan: StoryMacroPlan | null | undefined): strin
     plan.decomposition?.selling_point ? `selling point: ${plan.decomposition.selling_point}` : "",
     plan.decomposition?.core_conflict ? `core conflict: ${plan.decomposition.core_conflict}` : "",
     plan.decomposition?.progression_loop ? `progression loop: ${plan.decomposition.progression_loop}` : "",
-    plan.decomposition?.growth_path ? `growth path: ${plan.decomposition.growth_path}` : "",
-    plan.decomposition?.ending_flavor ? `ending flavor: ${plan.decomposition.ending_flavor}` : "",
+    withDirection && plan.decomposition?.growth_path ? `growth path: ${plan.decomposition.growth_path}` : "",
+    withDirection && plan.decomposition?.ending_flavor ? `ending flavor: ${plan.decomposition.ending_flavor}` : "",
     plan.constraints.length > 0 ? `constraints: ${plan.constraints.join(" | ")}` : "",
     formatBookMechanicsSummary(plan.constraintEngine?.mechanics),
-    formatBookRoadmapSummary(plan.constraintEngine?.roadmap),
+    withDirection ? formatBookRoadmapSummary(plan.constraintEngine?.roadmap) : "",
   ].filter(Boolean).join("\n");
 }
 
@@ -266,6 +287,7 @@ export function buildDirectorBookContractContextBlocks(input: {
   storyMacroPlan: StoryMacroPlan | null | undefined;
   targetChapterCount: number;
 }): PromptContextBlock[] {
+  const wholeBookDirection = formatWholeBookDirection(input.storyMacroPlan);
   return [
     createContextBlock({
       id: "book_direction",
@@ -278,12 +300,19 @@ export function buildDirectorBookContractContextBlocks(input: {
         `target chapters: ${input.targetChapterCount}`,
       ].join("\n"),
     }),
+    wholeBookDirection ? createContextBlock({
+      id: "whole_book_direction",
+      group: "whole_book_direction",
+      priority: 98,
+      required: true,
+      content: `Whole-book direction (escalationLadder must reach its final stage):\n${wholeBookDirection}`,
+    }) : null,
     createContextBlock({
       id: "idea_seed",
       group: "idea_seed",
       priority: 96,
       required: true,
-      content: `Idea seed:\n${compactText(input.idea)}`,
+      content: `Idea seed:\n${compactLines(input.idea)}`,
     }),
     createContextBlock({
       id: "project_context",
@@ -295,9 +324,9 @@ export function buildDirectorBookContractContextBlocks(input: {
       id: "macro_constraints",
       group: "macro_constraints",
       priority: 92,
-      content: `Story macro summary:\n${formatStoryMacroSummary(input.storyMacroPlan)}`,
+      content: `Story macro summary:\n${formatStoryMacroSummary(input.storyMacroPlan, { omitWholeBookDirection: true })}`,
     }),
-  ].filter((block) => block.content.trim().length > 0);
+  ].filter((block): block is PromptContextBlock => Boolean(block && block.content.trim().length > 0));
 }
 
 export function buildStoryMacroDecompositionContextBlocks(input: {

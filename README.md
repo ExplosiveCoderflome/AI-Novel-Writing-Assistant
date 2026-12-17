@@ -56,6 +56,10 @@
 
 - 优化长篇作品「创作历史」与「本章版本」列表加载速度：新建快照时同步记录轻量章节目录清单，旧快照首次打开时按需自动补建，后续浏览历史版本列表不再重复读取整本快照正文，点开具体章节对比或提取时再按需加载该版本正文。
 
+#### 修复
+
+- 修复导演 V2 长篇规划容易困在开篇格局的问题：开书时聊定的结局方向和 AI 规划的全书发展阶段，现在会完整带入全书创作约定与分卷安排，不再因开书资料较长、角色较多或同时设置了主副流派而只看到开篇阶段；新开的书会按全书阶段一路规划到结局，不会把开篇的局部目标当成全书终点。已生成的规划不会自动改动，需要时可在 AI 改书助手中调整后续走向。
+
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
 正式桌面版以 GitHub Release 的 **v0.9.4** 五平台安装包为准。新包发布前，可从 [GitHub Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest) 下载当前正式版。`v0.9.3`、`v0.9.2`、`v0.9.1`、`v0.9.0`、`v0.8.14`、`v0.8.13`、`v0.8.12`、`v0.8.11`、`v0.8.10`、`v0.8.9`、`v0.8.8`、`v0.8.7` 和 `v0.8.6` 均提供完整五平台安装包，`v0.8.5` 亦为完整五平台，`v0.8.4` 缺 Windows 包，`v0.8.3` 标签曾推送但打包失败、无安装包，`v0.8.2` 附注标签也不对应可下载版本。功能与致谢见[完整更新历史](docs/releases/release-notes.md)。开发版功能需要在源码环境中验证。

@@ -487,7 +487,7 @@ export const directorBookContractPrompt: PromptAsset<
   typeof directorBookContractSchema._output
 > = {
   id: "novel.director.book_contract",
-  version: "v1",
+  version: "v2",
   taskType: "planner",
   mode: "structured",
   language: "zh",

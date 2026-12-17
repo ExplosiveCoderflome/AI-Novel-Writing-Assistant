@@ -114,6 +114,7 @@ export function buildOpeningConfirmRequest(input: {
     brief.sellingPoint ? `${writingLanguage === "en" ? "Selling Point" : "核心卖点"}：${brief.sellingPoint}` : null,
     brief.coreConflict ? `${writingLanguage === "en" ? "Core Conflict" : "核心冲突"}：${brief.coreConflict}` : null,
     brief.protagonistPath ? `${writingLanguage === "en" ? "Protagonist Arc" : "主角成长线"}：${brief.protagonistPath}` : null,
+    brief.endingDirection ? `${writingLanguage === "en" ? "Ending Direction" : "结局方向"}：${brief.endingDirection}` : null,
     brief.first30ChapterPromise ? `${writingLanguage === "en" ? "First 30 Chapters Promise" : "前 30 章承诺"}：${brief.first30ChapterPromise}` : null,
     brief.mechanicsSummary ? `${writingLanguage === "en" ? "Operating Mechanics" : "全书适用运行机制"}：${brief.mechanicsSummary}` : null,
     chapterLengthBudget
