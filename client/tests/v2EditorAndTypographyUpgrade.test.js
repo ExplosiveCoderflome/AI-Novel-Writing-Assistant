@@ -294,6 +294,7 @@ import { useReadingDisplayPreferences } from "./src/pages/directorNext/workspace
 import { DirectorHeaderTools } from "./src/pages/directorNext/components/DirectorHeaderTools";
 import { ChapterReader } from "./src/pages/directorNext/workspace/ChapterReader";
 import { BatchStageSummaryDialog } from "./src/pages/directorNext/workspace/batchSummary/BatchStageSummaryDialog";
+import { BookEditAgentDrawer } from "./src/pages/directorNext/workspace/bookEditAgent/BookEditAgentDrawer";
 
 function FontSyncProbe() {
   const a = useReadingDisplayPreferences();
@@ -309,7 +310,13 @@ function FontSyncProbe() {
   );
 }
 
-function StageSummaryEscapeProbe({ onClose }: { onClose: () => void }) {
+function DrawerEscapeProbe({
+  onCloseStageSummary,
+  onCloseBookEdit,
+}: {
+  onCloseStageSummary: () => void;
+  onCloseBookEdit: () => void;
+}) {
   const [suppressed, setSuppressed] = useState(true);
   return (
     <>
@@ -320,7 +327,13 @@ function StageSummaryEscapeProbe({ onClose }: { onClose: () => void }) {
         novelId=""
         writtenChapters={[{ id: "ch-1", order: 1, title: "三日结案令" }]}
         open={true}
-        onClose={onClose}
+        onClose={onCloseStageSummary}
+        suppressEscapeClose={suppressed}
+      />
+      <BookEditAgentDrawer
+        novelId=""
+        open={true}
+        onClose={onCloseBookEdit}
         suppressEscapeClose={suppressed}
       />
     </>
@@ -330,8 +343,14 @@ function StageSummaryEscapeProbe({ onClose }: { onClose: () => void }) {
 export async function runUiRegressions() {
   const rootEl = document.getElementById("root");
   const root = createRoot(rootEl);
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Infinity },
+      mutations: { gcTime: Infinity },
+    },
+  });
   let stageSummaryCloseCount = 0;
+  let bookEditCloseCount = 0;
   const chapter = {
     id: "ch-1",
     order: 1,
@@ -379,7 +398,10 @@ export async function runUiRegressions() {
               onCharacter={() => {}}
               onEdit={() => {}}
             />
-            <StageSummaryEscapeProbe onClose={() => { stageSummaryCloseCount += 1; }} />
+            <DrawerEscapeProbe
+              onCloseStageSummary={() => { stageSummaryCloseCount += 1; }}
+              onCloseBookEdit={() => { bookEditCloseCount += 1; }}
+            />
           </MemoryRouter>
         </QueryClientProvider>,
       );
@@ -412,17 +434,19 @@ export async function runUiRegressions() {
     const anyAncestorForcesAnchorHeight = menuAncestors.some((el) => (el.className ?? "").includes("[&_a]:h-8"));
     const anyMenuLinkHasFixedH8 = menuLinks.some((link) => /\\bh-8\\b/.test(link.className ?? ""));
 
-    // 3. Stage recap drawer must ignore Escape when suppressEscapeClose is true (e.g. fullscreen editor open)
+    // 3. Both side drawers must ignore Escape when suppressEscapeClose is true (e.g. fullscreen editor open)
     await act(async () => {
       window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
     });
     const closeCountWhileSuppressed = stageSummaryCloseCount;
+    const bookEditCloseWhileSuppressed = bookEditCloseCount;
     const toggleGuardBtn = document.querySelector("[data-testid='toggle-escape-guard']");
     await act(async () => { toggleGuardBtn.click(); });
     await act(async () => {
       window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
     });
     const closeCountAfterUnsuppressed = stageSummaryCloseCount;
+    const bookEditCloseAfterUnsuppressed = bookEditCloseCount;
 
     // 4. Reader selection must NOT pop up mid-drag; only after mouseup + 80ms delay
     const firstParagraph = document.querySelector("p[data-paragraph-index='0']");
@@ -470,6 +494,8 @@ export async function runUiRegressions() {
       anyMenuLinkHasFixedH8,
       closeCountWhileSuppressed,
       closeCountAfterUnsuppressed,
+      bookEditCloseWhileSuppressed,
+      bookEditCloseAfterUnsuppressed,
       shownDuringDrag,
       shownImmediatelyAfterMouseUp,
       shownAfterDelay,
@@ -520,20 +546,28 @@ export async function runUiRegressions() {
     assert.equal(result.anyMenuLinkHasFixedH8, false);
     assert.equal(result.closeCountWhileSuppressed, 0);
     assert.equal(result.closeCountAfterUnsuppressed, 1);
+    assert.equal(result.bookEditCloseWhileSuppressed, 0);
+    assert.equal(result.bookEditCloseAfterUnsuppressed, 1);
     assert.equal(result.shownDuringDrag, false);
     assert.equal(result.shownImmediatelyAfterMouseUp, false);
     assert.equal(result.shownAfterDelay, true);
     assert.equal(result.panelRepeatsQuote, false);
 
-    // Ensure DirectorNovelPage suppresses Stage Recap Escape when fullscreen editor or history dialog is open
+    // Ensure DirectorNovelPage suppresses Escape on both drawers for every overlay modal (order-independent)
     const directorPageSrc = fs.readFileSync(
       path.join(clientDir, "src/pages/directorNext/DirectorNovelPage.tsx"),
       "utf8",
     );
-    assert.match(
-      directorPageSrc,
-      /suppressEscapeClose=\{[^}]*bookEditOpen[^}]*editingChapterId[^}]*bookHistoryOpen/,
-    );
+    const bookEditBlock = directorPageSrc.match(/<BookEditAgentDrawer[\s\S]*?\/>/)?.[0] ?? "";
+    const bookEditSuppressExpr = bookEditBlock.match(/suppressEscapeClose=\{([^}]+)\}/)?.[1] ?? "";
+    for (const token of ["editingChapterId", "bookHistoryOpen", 'params.get("delivery") === "review"']) {
+      assert.ok(bookEditSuppressExpr.includes(token), `BookEditAgentDrawer suppressEscapeClose missing ${token}`);
+    }
+    const stageSummaryBlock = directorPageSrc.match(/<BatchStageSummaryDialog[\s\S]*?\/>/)?.[0] ?? "";
+    const stageSummarySuppressExpr = stageSummaryBlock.match(/suppressEscapeClose=\{([^}]+)\}/)?.[1] ?? "";
+    for (const token of ["bookEditOpen", "editingChapterId", "bookHistoryOpen", 'params.get("delivery") === "review"']) {
+      assert.ok(stageSummarySuppressExpr.includes(token), `BatchStageSummaryDialog suppressEscapeClose missing ${token}`);
+    }
   } finally {
     for (const reset of restore.reverse()) reset();
     dom.window.close();

@@ -484,6 +484,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
           prefillRequest={bookEditPrefill}
           open={bookEditOpen}
           onClose={() => setBookEditOpen(false)}
+          suppressEscapeClose={Boolean(editingChapterId) || bookHistoryOpen || params.get("delivery") === "review"}
           onInspectChapter={openChapterEditor}
           onStartProseReview={openBookEditProseReview}
           onRunSuggestedAction={handleBookEditSuggestedAction}
