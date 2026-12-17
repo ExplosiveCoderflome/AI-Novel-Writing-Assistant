@@ -57,6 +57,12 @@ export function ActionTooltip(props: ActionTooltipProps) {
   useEffect(() => () => cancelTimer(), [cancelTimer]);
 
   useEffect(() => {
+    if (disabled) {
+      hide();
+    }
+  }, [disabled, hide]);
+
+  useEffect(() => {
     if (!open) {
       return;
     }

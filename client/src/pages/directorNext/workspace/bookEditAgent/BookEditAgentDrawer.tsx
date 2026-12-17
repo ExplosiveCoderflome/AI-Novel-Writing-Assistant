@@ -61,6 +61,7 @@ export function BookEditAgentDrawer({
   prefillRequest,
   open,
   onClose,
+  suppressEscapeClose = false,
   onInspectChapter,
   onStartProseReview,
   onRunSuggestedAction,
@@ -77,6 +78,8 @@ export function BookEditAgentDrawer({
   prefillRequest?: { text: string; nonce: number } | null;
   open: boolean;
   onClose: () => void;
+  /** Suppress Escape closing when a modal overlay (e.g. fullscreen chapter editor) sits above this drawer. */
+  suppressEscapeClose?: boolean;
   onInspectChapter?: (chapterId: string) => void;
   onStartProseReview?: (items: BookEditProseReviewItem[]) => void;
   onRunSuggestedAction?: (action: BookEditSuggestedAction) => Promise<string | void>;
@@ -130,13 +133,13 @@ export function BookEditAgentDrawer({
   const preview = useAgentReplyPreview(streamUrl, runningTurn?.id, stateQuery.refetch);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || suppressEscapeClose) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, suppressEscapeClose]);
 
   const followBottomRef = useRef(true);
 
