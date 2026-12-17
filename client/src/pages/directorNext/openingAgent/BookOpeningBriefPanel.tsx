@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, BookOpenText, CheckCircle2, Loader2, Sparkles } from "lucide-react";
+import { ArrowRight, BookOpenText, CheckCircle2, Feather, Loader2, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import type {
   BookOpeningBrief,
   BookOpeningRunMode,
+  BookOpeningTrialPreference,
   BookOpeningWorldMode,
   LaunchBookOpeningInput,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
@@ -49,9 +50,38 @@ function parseOpeningChapterCount(raw: string, fallback: number): number {
   return Number.isFinite(parsed) ? clampOpeningChapterCount(parsed) : clampOpeningChapterCount(fallback);
 }
 
-export function buildShortStoryCreationHref(brief: BookOpeningBrief, title: string, authorNotes = ""): string {
+export function formatAdoptedTrialShortStoryNote(
+  preference: BookOpeningTrialPreference | null | undefined,
+  writingLanguage: WritingLanguage = "zh-CN",
+): string {
+  if (!preference) return "";
+  const isEn = writingLanguage === "en";
+  const povLabel = isEn
+    ? (preference.pov === "first_person" ? "First-person POV" : preference.pov === "third_omniscient" ? "Third-person omniscient POV" : "Close third-person limited POV")
+    : (preference.pov === "first_person" ? "第一人称视角" : preference.pov === "third_omniscient" ? "第三人称全知视角" : "第三人称限知视角");
+  const pacingLabel = isEn
+    ? (preference.pacing === "fast_hook" ? "Fast hook-driven pacing" : preference.pacing === "slow_burn" ? "Slow-burn atmospheric pacing" : "Balanced pacing")
+    : (preference.pacing === "fast_hook" ? "快节奏强钩子" : preference.pacing === "slow_burn" ? "慢热重氛围" : "稳健均衡节奏");
+  const parts = [
+    povLabel,
+    pacingLabel,
+    preference.toneNote.trim() || null,
+    preference.directionNote.trim() || preference.voiceSummary.trim() || null,
+  ].filter(Boolean);
+  return isEn
+    ? `Trial voice & pacing guide: ${parts.join("; ")}`
+    : `开篇试写定调参考：${parts.join("；")}`;
+}
+
+export function buildShortStoryCreationHref(
+  brief: BookOpeningBrief,
+  title: string,
+  authorNotes = "",
+  adoptedTrialPreference?: BookOpeningTrialPreference | null,
+): string {
+  const trialNote = formatAdoptedTrialShortStoryNote(adoptedTrialPreference, brief.writingLanguage);
   const idea = [title, brief.logline, brief.positioning, brief.sellingPoint, brief.coreConflict,
-    brief.protagonistPath, brief.endingDirection, brief.referenceCarryoverSummary, authorNotes].filter(Boolean).join("\n").slice(0, 12000);
+    brief.protagonistPath, brief.endingDirection, brief.referenceCarryoverSummary, trialNote, authorNotes].filter(Boolean).join("\n").slice(0, 12000);
   const params = new URLSearchParams({form: "short_story", idea, writingLanguage: brief.writingLanguage});
   if (brief.referenceBookAnalysisId) {
     params.set("bookAnalysisId", brief.referenceBookAnalysisId);
@@ -69,8 +99,12 @@ interface BookOpeningBriefPanelProps {
   missingNotes: string[];
   launchedNovelId: string | null;
   launchedTitle: string | null;
+  trialCount?: number;
+  adoptedTrialPreference?: BookOpeningTrialPreference | null;
   isBusy: boolean;
   isLaunching: boolean;
+  onOpenTrialDialog?: () => void;
+  onClearAdoptedTrial?: () => void;
   onLaunch: (overrides: LaunchBookOpeningInput) => void;
 }
 
@@ -83,8 +117,12 @@ export function BookOpeningBriefPanel({
   missingNotes,
   launchedNovelId,
   launchedTitle,
+  trialCount = 0,
+  adoptedTrialPreference = null,
   isBusy,
   isLaunching,
+  onOpenTrialDialog,
+  onClearAdoptedTrial,
   onLaunch,
 }: BookOpeningBriefPanelProps) {
   useUiTranslation("directorNext");
@@ -272,6 +310,57 @@ export function BookOpeningBriefPanel({
           ) : null}
           {!isShortStory && brief.first30ChapterPromise ? (
             <BriefRow label={uiI18n.t("bookOpeningFieldPromise", { ns: "directorNext" })} value={brief.first30ChapterPromise} />
+          ) : null}
+          {!launchedNovelId && adoptedTrialPreference ? (
+            <div className="space-y-1.5 rounded-lg bg-emerald-500/[0.08] px-3 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                  {uiI18n.t("bookOpeningTrialAdoptedBannerTitle", { ns: "directorNext" })}
+                </span>
+                <div className="flex items-center gap-2 text-[11px]">
+                  {onOpenTrialDialog ? (
+                    <button
+                      type="button"
+                      onClick={onOpenTrialDialog}
+                      className="text-primary hover:underline"
+                    >
+                      {uiI18n.t("bookOpeningTrialViewOrChange", { ns: "directorNext" })}
+                    </button>
+                  ) : null}
+                  {onClearAdoptedTrial ? (
+                    <button
+                      type="button"
+                      onClick={onClearAdoptedTrial}
+                      className="text-muted-foreground hover:text-foreground hover:underline"
+                    >
+                      {uiI18n.t("bookOpeningTrialUnadoptCta", { ns: "directorNext" })}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1 text-[11px] text-foreground/85">
+                <span className="rounded bg-background/85 px-1.5 py-0.5">
+                  {uiI18n.t(`bookOpeningTrialPov_${adoptedTrialPreference.pov}`, { ns: "directorNext" })}
+                </span>
+                <span className="rounded bg-background/85 px-1.5 py-0.5">
+                  {uiI18n.t(`bookOpeningTrialPacing_${adoptedTrialPreference.pacing}`, { ns: "directorNext" })}
+                </span>
+                {adoptedTrialPreference.toneNote ? (
+                  <span className="rounded bg-background/85 px-1.5 py-0.5">
+                    {adoptedTrialPreference.toneNote}
+                  </span>
+                ) : null}
+              </div>
+              {(adoptedTrialPreference.directionNote || adoptedTrialPreference.voiceSummary) ? (
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {adoptedTrialPreference.directionNote || adoptedTrialPreference.voiceSummary}
+                </p>
+              ) : null}
+              <p className="text-[11px] leading-4 text-muted-foreground">
+                {uiI18n.t("bookOpeningTrialAdoptedBannerHint", { ns: "directorNext" })}
+              </p>
+            </div>
           ) : null}
         </div>
 
@@ -512,8 +601,22 @@ export function BookOpeningBriefPanel({
           </Button>
         ) : isShortStory ? (
           <div className="space-y-2">
+            {onOpenTrialDialog && canLaunch ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                disabled={isBusy}
+                onClick={onOpenTrialDialog}
+              >
+                <Feather className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                {trialCount > 0
+                  ? uiI18n.t("bookOpeningTrialOpenButtonWithCount", { ns: "directorNext", count: trialCount })
+                  : uiI18n.t("bookOpeningTrialOpenButton", { ns: "directorNext" })}
+              </Button>
+            ) : null}
             <Button asChild className="w-full">
-              <Link to={buildShortStoryCreationHref(brief, effectiveTitle, authorNotes)} aria-disabled={isBusy}
+              <Link to={buildShortStoryCreationHref(brief, effectiveTitle, authorNotes, adoptedTrialPreference)} aria-disabled={isBusy}
                 onClick={event => { if (isBusy) event.preventDefault(); }}>
                 {uiI18n.t("bookOpeningShortStoryCta", { ns: "directorNext" })}
                 <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
@@ -523,6 +626,20 @@ export function BookOpeningBriefPanel({
           </div>
         ) : (
           <div className="space-y-2">
+            {onOpenTrialDialog ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                disabled={!canLaunch}
+                onClick={onOpenTrialDialog}
+              >
+                <Feather className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                {trialCount > 0
+                  ? uiI18n.t("bookOpeningTrialOpenButtonWithCount", { ns: "directorNext", count: trialCount })
+                  : uiI18n.t("bookOpeningTrialOpenButton", { ns: "directorNext" })}
+              </Button>
+            ) : null}
             <Button
               type="button"
               className="w-full"
@@ -542,6 +659,7 @@ export function BookOpeningBriefPanel({
                   worldSetupMode,
                   runMode,
                   ...(polishChapterTitles ? { polishChapterTitles: true } : {}),
+                  adoptedTrialId: adoptedTrialPreference?.trialId ?? null,
                 });
               }}
             >

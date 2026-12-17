@@ -63,6 +63,7 @@ export const agentReplyLive = {
         if (json.startsWith("{")) try {
           const partial = parsePartialJson(json);
           if (typeof partial?.replyText === "string") text = partial.replyText;
+          else if (typeof partial?.prose === "string") text = partial.prose;
         } catch { /* A later delta may complete the field or escape. */ }
       }
       const step: AgentThinkingStep = {stage, text: reasoning, enabled, reasoningTokens};
