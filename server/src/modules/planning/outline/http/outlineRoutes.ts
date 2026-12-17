@@ -63,7 +63,10 @@ router.post("/:id/conversation/interrupt", route(async req => {
   await conversation.interrupt(id.parse(req.params.id), turnId);
   return { turnId };
 }));
-router.get("/", route(async req => outlineProjectService.list()));
+router.get("/", route(async req => {
+  const status = z.enum(["active", "archived"]).optional().parse(req.query.status) ?? "active";
+  return outlineProjectService.list(status);
+}));
 router.post("/", route(async req => outlineProjectService.create(z.object({ title: z.string().min(1).max(200).optional() }).parse(req.body).title), 201));
 router.post("/import/preview", route(async req => {
   const body = z.object({ title: z.string().min(1).max(200), text: z.string().min(1), format: z.enum(["markdown", "text"]) }).parse(req.body);
@@ -98,6 +101,9 @@ router.patch("/:id", route(async req => {
 }));
 router.delete("/:id", route(async req => {
   const result = await outlineProjectService.archive(id.parse(req.params.id)); return result;
+}));
+router.post("/:id/restore", route(async req => {
+  return outlineProjectService.restoreProject(id.parse(req.params.id));
 }));
 router.post("/:id/proposals/generate", route(async req => {
   const body = z.object({ kind: z.enum(["edit", "initial_generation"]), requestText: z.string().min(1), scope: z.string().optional() }).parse(req.body);

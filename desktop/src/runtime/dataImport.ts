@@ -227,16 +227,14 @@ export function extractPendingDatabaseImportPath(argv: string[] = process.argv):
 }
 
 export function createDatabaseImportRelaunchArgs(sourcePath: string, argv: string[] = process.argv): string[] {
-  const sanitizedArgs = argv
-    .slice(1)
-    .filter((argument) => !argument.startsWith(IMPORT_ARG_PREFIX));
+  const sanitizedArgs = createSanitizedRelaunchArgs(argv);
   return [...sanitizedArgs, `${IMPORT_ARG_PREFIX}${normalizeImportPath(sourcePath)}`];
 }
 
 export function createSanitizedRelaunchArgs(argv: string[] = process.argv): string[] {
   return argv
     .slice(1)
-    .filter((argument) => !argument.startsWith(IMPORT_ARG_PREFIX));
+    .filter((argument) => !argument.startsWith(IMPORT_ARG_PREFIX) && !argument.startsWith("--ai-novel-restore-backup="));
 }
 
 function createBackupDirectoryName(): string {

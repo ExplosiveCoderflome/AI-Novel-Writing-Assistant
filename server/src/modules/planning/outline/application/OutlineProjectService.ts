@@ -26,11 +26,12 @@ function countOutlineNodes(documentJson: string | null | undefined): { volumes: 
 
 export class OutlineProjectService {
   constructor(private readonly repository: OutlineRepository) {}
-  async list() {
-    const summaries = await this.repository.listSummaries();
+  async list(status: "active" | "archived" = "active") {
+    const summaries = await this.repository.listSummaries(status);
     return summaries.map(({ project, revision }) => ({ ...project, outlineCounts: countOutlineNodes(revision?.documentJson) }));
   }
   archive(id: string) { return this.repository.archive(id); }
+  restoreProject(id: string) { return this.repository.restoreProject(id); }
   async create(title = "未命名大纲") {
     const document = createEmptyOutlineDocument(title);
     const id = randomUUID();

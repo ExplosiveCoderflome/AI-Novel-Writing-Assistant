@@ -54,6 +54,9 @@
 .outline-folio-mark { display: none; }
 .outline-feedback-link { flex: none; }
 .is-latest .outline-feedback-link { margin: .5rem 1rem; }
+.outline-delete-btn { flex: none; margin-inline-start: .25rem; }
+.is-latest .outline-delete-btn { margin-inline-end: .75rem; }
+.outline-archived-section { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid hsl(var(--border) / .7); }
 .outline-day { display: grid; grid-template-columns: minmax(0, 1fr); padding-top: 1rem; }
 .outline-day-title { padding: .5rem .625rem; font-weight: 600; }
 .outline-day li + li { border-top: 1px solid hsl(var(--border) / .62); }

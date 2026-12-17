@@ -4,14 +4,23 @@ import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextV
 import { WorkspaceColumns } from "@/components/layout/resizableWorkspace";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, Feather, FilePenLine, History, ListTree, MessageSquareText, Sparkles } from "lucide-react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { ArrowLeft, Check, Feather, FilePenLine, History, ListTree, MessageSquareText, Sparkles, Trash2 } from "lucide-react";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { OutlineDocument } from "@ai-novel/shared/types/outline";
 import {
-  exportOutline, getOutline, getOutlineBookBinding,
+  deleteOutline, exportOutline, getOutline, getOutlineBookBinding,
   listOutlineRevisions, listPendingOutlineProposals, saveOutline, type OutlineProject,
 } from "@/api/outlines";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { toast } from "@/components/ui/toast";
 import { useIsMobileViewport } from "@/components/layout/mobile/useIsMobileViewport";
 import { featureFlags } from "@/config/featureFlags";
 import { VolumeRhythm } from "./workspace/volumeRhythm/VolumeRhythm";
@@ -39,8 +48,10 @@ export default function OutlineWorkspacePage() {
 
 function OutlineWorkspace({ id }: { id: string }) {
   useUiTranslation("outlines");
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { hash } = useLocation();
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const fromIdea = params.get("start") === "idea";
   const feedbackLink = hash === "#outline-feedback-panel";
   const requestedNode = params.get("nodeId");
@@ -110,6 +121,26 @@ function OutlineWorkspace({ id }: { id: string }) {
       anchor.download = `${query.data?.title}.${format === "json" ? "json" : "md"}`;
       anchor.click();
       URL.revokeObjectURL(url);
+    },
+  });
+  const removeOutline = useMutation({
+    mutationFn: () => deleteOutline(id),
+    onSuccess: async () => {
+      const title = query.data?.title ?? "";
+      setDraft(null);
+      setConfirmDeleteOpen(false);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["outlines"] }),
+        client.invalidateQueries({ queryKey: ["outlines", "archived"] }),
+      ]);
+      toast.success(uiI18n.t("deleteOutlineSuccess", {
+        ns: "outlines",
+        title: uiTextValue(title, "template"),
+      }));
+      navigate("/outlines");
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : uiI18n.t("deleteOutlineFailed", { ns: "outlines" }));
     },
   });
   const writing = save.isPending || nestedDecisions > 0;
@@ -249,6 +280,17 @@ function OutlineWorkspace({ id }: { id: string }) {
           onChange={event => download.mutate(event.target.value as "markdown" | "json")}>
           <option value="" disabled>{uiI18n.t("currentExportOutline", {ns: "outlines"})}</option><option value="markdown">{uiI18n.t("currentMarkdownDocument", {ns: "outlines"})}</option><option value="json">{uiI18n.t("currentJsonData", {ns: "outlines"})}</option>
         </select>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground hover:text-destructive"
+          disabled={writing || removeOutline.isPending}
+          onClick={() => setConfirmDeleteOpen(true)}
+        >
+          <Trash2 size={14} aria-hidden="true" />
+          {uiI18n.t("deleteOutlineAction", { ns: "outlines" })}
+        </Button>
         {!isMobileViewport && (!bindingQuery.isSuccess || (!bindingQuery.data && (!currentRevisionId || blockRevision))
           ? <Button size="sm" disabled>{uiI18n.t("startBookFromOutline", {ns: "outlines"})}</Button>
           : <Button asChild size="sm"><Link onClick={guardLeave} to={bindingQuery.data ? bindingQuery.data.sourceRoute : `/outlines/${id}/open-book?revisionId=${encodeURIComponent(currentRevisionId!)}`}>
@@ -346,5 +388,40 @@ function OutlineWorkspace({ id }: { id: string }) {
         </div>
       </aside>}
     </WorkspaceColumns>
+    <Dialog open={confirmDeleteOpen} onOpenChange={(open) => { if (!open && !removeOutline.isPending) setConfirmDeleteOpen(false); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {uiI18n.t("deleteOutlineDialogTitle", { ns: "outlines", title: uiTextValue(query.data?.title ?? "", "template") })}
+          </DialogTitle>
+          <DialogDescription>
+            {uiI18n.t("deleteOutlineDialogDescription", { ns: "outlines" })}
+          </DialogDescription>
+        </DialogHeader>
+        {bindingQuery.data ? (
+          <p className="rounded-md bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+            {uiI18n.t("deleteOutlineBoundBookHint", { ns: "outlines" })}
+          </p>
+        ) : null}
+        {hasUnsavedChanges ? (
+          <p className="rounded-md bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+            {uiI18n.t("deleteOutlineUnsavedHint", { ns: "outlines" })}
+          </p>
+        ) : null}
+        <DialogFooter>
+          <Button type="button" variant="ghost" disabled={removeOutline.isPending} onClick={() => setConfirmDeleteOpen(false)}>
+            {uiI18n.t("cancelAction", { ns: "outlines" })}
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={removeOutline.isPending}
+            onClick={() => removeOutline.mutate()}
+          >
+            {removeOutline.isPending ? uiI18n.t("deletingOutline", { ns: "outlines" }) : uiI18n.t("confirmDeleteOutline", { ns: "outlines" })}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>;
 }

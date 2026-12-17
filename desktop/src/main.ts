@@ -13,6 +13,15 @@ import {
   importLegacyDatabaseFromPath,
   resolveSuggestedLegacyDatabasePath,
 } from "./runtime/dataImport";
+import {
+  createBackupRestoreRelaunchArgs,
+  exportDesktopDataBackup,
+  extractPendingBackupRestorePath,
+  getDesktopDataBackupSnapshot,
+  inspectDesktopDataBackup,
+  resolveDesktopFullBackupRoot,
+  restoreDesktopDataBackupFromPath,
+} from "./runtime/dataBackup";
 import { appendDesktopLog, cleanupDesktopLogs, logDesktopError } from "./runtime/logging";
 import { resolveDesktopServerPort, startDesktopServer } from "./runtime/server";
 import { configureDesktopAccessToken } from "./runtime/access";
@@ -484,6 +493,19 @@ async function bootstrapDesktopApp(): Promise<void> {
     importLegacyDatabaseFromPath(pendingImportPath);
   }
 
+  const pendingBackupRestorePath = extractPendingBackupRestorePath(process.argv);
+  if (pendingBackupRestorePath) {
+    appendDesktopLog("desktop.data-backup", `Applying pending full backup restore from ${pendingBackupRestorePath}.`);
+    setBootstrapSnapshot(createBootstrapSnapshot({
+      state: "launching",
+      stage: "splash-shown",
+      title: nativeText("restoringBackup"),
+      detail: nativeText("restoringBackupDetail"),
+      canRetry: false,
+    }));
+    restoreDesktopDataBackupFromPath(pendingBackupRestorePath);
+  }
+
   const port = await resolveDesktopServerPort({ isPackaged: app.isPackaged });
   mainWindow = createMainWindow(port);
   mainWindow.on("closed", () => {
@@ -556,6 +578,79 @@ function registerDesktopIpcHandlers(): void {
   ipcMain.handle("desktop:get-bootstrap-snapshot", () => desktopBootstrapStore.getSnapshot());
   ipcMain.handle("desktop:get-updater-snapshot", () => desktopUpdaterStore.getSnapshot());
   ipcMain.handle("desktop:get-data-import-snapshot", () => getDesktopDataImportSnapshot());
+  ipcMain.handle("desktop:get-data-backup-snapshot", () => getDesktopDataBackupSnapshot());
+  ipcMain.handle("desktop:open-data-backup-directory", () => {
+    const dir = resolveDesktopFullBackupRoot();
+    fs.mkdirSync(dir, { recursive: true });
+    return shell.openPath(dir);
+  });
+  ipcMain.handle("desktop:export-data-backup", async () => {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const suggestedName = `Biz-Novel-Studio-backup-${stamp}.zip`;
+    const result = await dialog.showSaveDialog({
+      title: nativeText("saveDataBackupTitle"),
+      defaultPath: path.join(app.getPath("downloads"), suggestedName),
+      filters: [{ name: nativeText("backupArchive"), extensions: ["zip"] }],
+    });
+    if (result.canceled || !result.filePath) {
+      return { cancelled: true };
+    }
+    const exported = await exportDesktopDataBackup(result.filePath, {
+      appVersion: app.getVersion(),
+    });
+    return {
+      cancelled: false,
+      ...exported,
+    };
+  });
+  ipcMain.handle("desktop:import-data-backup", async () => {
+    const dialogResult = await dialog.showOpenDialog({
+      title: nativeText("selectDataBackupTitle"),
+      buttonLabel: nativeText("selectDataBackupButton"),
+      defaultPath: app.getPath("downloads"),
+      filters: [
+        { name: nativeText("backupArchive"), extensions: ["zip"] },
+        { name: nativeText("allFiles"), extensions: ["*"] },
+      ],
+      properties: ["openFile"],
+    });
+    if (dialogResult.canceled || dialogResult.filePaths.length === 0) {
+      return { scheduled: false, cancelled: true };
+    }
+    const [selectedPath] = dialogResult.filePaths;
+    const inspection = inspectDesktopDataBackup(selectedPath);
+    const backupDirectory = resolveDesktopFullBackupRoot();
+    const confirmation = await dialog.showMessageBox({
+      type: "warning",
+      title: nativeText("restoreBackupTitle"),
+      message: nativeText("restoreBackupMessage"),
+      detail: nativeText("restoreBackupDetail", {
+        sourcePath: inspection.filePath,
+        exportedAt: inspection.exportedAt,
+        appVersion: inspection.appVersion,
+        novelCount: String(inspection.novelCount),
+        outlineCount: String(inspection.outlineCount),
+        imageCount: String(inspection.imageFileCount),
+        backupDirectory,
+      }),
+      buttons: [nativeText("restoreAndRestart"), nativeText("cancel")],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (confirmation.response !== 0) {
+      return { scheduled: false, cancelled: true };
+    }
+    const relaunchArgs = createBackupRestoreRelaunchArgs(inspection.filePath, process.argv);
+    setTimeout(() => {
+      relaunchApp(relaunchArgs);
+    }, 150);
+    return {
+      scheduled: true,
+      cancelled: false,
+      sourcePath: inspection.filePath,
+    };
+  });
   ipcMain.handle("desktop:check-for-updates", async () => {
     await updaterController?.checkForUpdates();
     return desktopUpdaterStore.getSnapshot();
