@@ -7,6 +7,7 @@ import type {
   CreateBookOpeningTrialSceneInput,
   LaunchBookOpeningInput,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
+import type { BookEndingOption, SuggestBookEndingOptionsInput } from "@ai-novel/shared/types/director/bookGoal";
 import { listBookAnalyses } from "@/api/bookAnalysis";
 import { queryKeys } from "@/api/queryKeys";
 import {
@@ -22,6 +23,7 @@ import {
   launchBookOpeningSession,
   listBookOpeningSessions,
   sendBookOpeningMessage,
+  suggestBookOpeningEndingOptions,
 } from "@/api/directorBookOpeningAgent";
 import { AgentThinking } from "@/components/agentConversation/AgentThinking";
 import { useAgentReplyPreview } from "@/components/agentConversation/useAgentReplyPreview";
@@ -114,6 +116,9 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [trialDialogOpen, setTrialDialogOpen] = useState(false);
   const [trialErrorBanner, setTrialErrorBanner] = useState<string | null>(null);
+  const [endingOptions, setEndingOptions] = useState<BookEndingOption[]>([]);
+  const [endingOptionsNote, setEndingOptionsNote] = useState<string | null>(null);
+  const [endingOptionsError, setEndingOptionsError] = useState<string | null>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const followBottomRef = useRef(true);
 
@@ -335,6 +340,24 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
+    },
+  });
+
+  const suggestEndingMutation = useMutation({
+    mutationFn: async (input: SuggestBookEndingOptionsInput) => {
+      const response = await suggestBookOpeningEndingOptions(sessionId, input);
+      if (!response.success || !response.data) {
+        throw new Error(response.error || uiI18n.t("bookOpeningEndingSuggestFailed", { ns: "directorNext" }));
+      }
+      return response.data;
+    },
+    onSuccess: data => {
+      setEndingOptionsError(null);
+      setEndingOptions(data.options);
+      setEndingOptionsNote(data.note ?? null);
+    },
+    onError: error => {
+      setEndingOptionsError(error instanceof Error ? error.message : uiI18n.t("bookOpeningEndingSuggestFailed", { ns: "directorNext" }));
     },
   });
 
@@ -721,8 +744,17 @@ function BookOpeningSession({ sessionId }: { sessionId: string }) {
           launchedTitle={state?.launchedTitle ?? null}
           trialCount={state?.trialScenes?.filter(scene => scene.status === "completed").length ?? 0}
           adoptedTrialPreference={state?.adoptedTrialPreference ?? null}
+          endingOptions={endingOptions}
+          endingOptionsNote={endingOptionsNote}
+          endingOptionsError={endingOptionsError}
+          isSuggestingEndings={suggestEndingMutation.isPending}
           isBusy={isBusy}
           isLaunching={launchMutation.isPending}
+          onSuggestEndingOptions={input => {
+            if (!requireCreationSetup()) return;
+            setEndingOptionsError(null);
+            suggestEndingMutation.mutate(input);
+          }}
           onOpenTrialDialog={() => {
             if (!requireCreationSetup()) return;
             setTrialErrorBanner(null);

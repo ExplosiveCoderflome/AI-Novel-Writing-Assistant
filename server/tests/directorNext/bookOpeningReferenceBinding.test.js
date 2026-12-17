@@ -43,6 +43,11 @@ function harness({ generateCarryover = async input => ({ status: "ready", contra
       listOpeningTrialScenes: async () => ({ trialScenes: [], adoptedTrialPreference: null }),
       toTrialPreference: value => value,
     },
+    "../bookGoal": {
+      buildFallbackBookGoalFromStatement: () => null,
+      buildOpeningBriefBookGoalContext: () => "",
+      organizeBookGoalFromInput: async () => null,
+    },
     "../newBook": { launchNewDirectorBook: async request => {
       launched.push(request);
       return { novel: { id: "new-book", title: request.title }, workflowTaskId: "run" };
@@ -200,6 +205,7 @@ test("the real conversation stream finishes only after a delayed brief commit or
       "../../../services/settings/LLMSelectionSettingsService": {getLLMSelectionSettings: async () => ({provider: "deepseek", model: "test"})},
       "../../../services/novel/NovelReferenceService": {},
       "./brief": {...brief, loadOpeningCatalog: async () => ({genres: [], storyModes: []})}, "./launch": {},
+      "../bookGoal": { buildOpeningBriefBookGoalContext: () => "", suggestBookEndingOptionsFromContext: async () => ({ options: [], note: null }) },
       "./reference": {resolveOpeningReferenceBrief: async value => ({brief: value, binding: null})},
       "./trial": { listOpeningTrialScenes: async () => ({ trialScenes: [], adoptedTrialPreference: null }) },
     });
@@ -283,6 +289,7 @@ test("relaxed over-length model output completes and persists a clamped brief in
     },
     "./brief": { ...brief, loadOpeningCatalog: async () => ({ genres: [], storyModes: [] }) },
     "./launch": {},
+    "../bookGoal": { buildOpeningBriefBookGoalContext: () => "", suggestBookEndingOptionsFromContext: async () => ({ options: [], note: null }) },
     "./reference": {
       resolveOpeningReferenceBrief: async value => ({
         brief: value,

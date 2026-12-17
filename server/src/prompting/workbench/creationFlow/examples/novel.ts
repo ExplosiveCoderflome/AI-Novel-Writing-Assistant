@@ -60,6 +60,14 @@ export const novelExamples: Record<string, unknown> = {
     catalogText: "〈题材、故事模式与参考作品〉", currentBriefText: "〈当前开书方案〉",
     history: [], requestText: "我想写一个守夜人发现故乡秘密的故事。",
   },
+  "novel.director.book_goal.organize@v1": {
+    authorStatement: "希望主角最终离开宗门走向更大世界，查清残魂来历并站上丹道巅峰，不要无脑后宫。",
+    bookContextText: "〈书名、题材、预计章数与故事核心〉",
+  },
+  "novel.director.book_ending_options@v1": {
+    bookContextText: "〈书名、题材、预计章数、核心冲突与主角成长线〉",
+    currentEndingIdea: "想看主角靠炼丹一步步翻身，但结局格局还没想好。",
+  },
   "novel.director.book_edit_research@v1": {
     snapshotText: "〈本书现有进度与创作资料〉", history: [],
     requestText: "核对第一章藏起的钥匙是否与后面的情节一致。",

@@ -32,6 +32,7 @@ import type { DirectorAutoApprovalConfig } from "./autoDirectorApproval.js";
 import type { DirectorIssuePolicy } from "./directorIssue.js";
 import type { DirectorRiskAssessment } from "./directorRisk.js";
 import type {DirectorVersion} from "./director/version.js";
+import type {BookGoal} from "./director/bookGoal.js";
 
 export const DIRECTOR_CORRECTION_PRESETS = [
   {
@@ -496,6 +497,7 @@ export interface DirectorTaskSeedPayloadSnapshot {
     completedAt: string;
   } | null;
   creativeCarryoverContract?: CreativeCarryoverContract | null;
+  bookGoal?: BookGoal | null;
 }
 
 export interface DirectorLLMOptions {
@@ -674,6 +676,7 @@ export interface DirectorProjectContextInput {
   referenceBookAnalysisSections?: BookAnalysisSectionKey[];
   referenceClosenessMode?: CreativeCarryoverClosenessMode;
   creativeCarryoverContract?: CreativeCarryoverContract | null;
+  bookGoal?: BookGoal | null;
 }
 
 export type DirectorWorldSetupMode = NonNullable<DirectorProjectContextInput["worldSetupMode"]>;
@@ -790,6 +793,7 @@ export interface DirectorConfirmRequest extends DirectorProjectContextInput, Dir
   issuePolicySource?: "global" | "novel";
   completionProfile?: DirectorCompletionProfile;
   creativeCarryoverContract?: CreativeCarryoverContract | null;
+  bookGoal?: BookGoal | null;
 }
 
 export interface DirectorPlanScene {

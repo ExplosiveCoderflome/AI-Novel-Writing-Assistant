@@ -127,6 +127,7 @@ export class NovelCoreCrudService {
         referenceBookAnalysisSections: referenceBookAnalysisId ? referenceBookAnalysisSections : null,
         creativeCarryoverContractJson: input.creativeCarryoverContractJson ?? null,
         creativeCarryoverContractSchemaVersion: input.creativeCarryoverContractSchemaVersion ?? null,
+        bookGoalJson: input.bookGoalJson ?? null,
       },
     });
 

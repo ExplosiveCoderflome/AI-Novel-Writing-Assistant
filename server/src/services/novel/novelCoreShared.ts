@@ -61,6 +61,7 @@ export interface CreateNovelInput {
   referenceBookAnalysisSections?: BookAnalysisSectionKey[] | null;
   creativeCarryoverContractJson?: string | null;
   creativeCarryoverContractSchemaVersion?: number | null;
+  bookGoalJson?: string | null;
 }
 
 export interface UpdateNovelInput {
@@ -102,6 +103,7 @@ export interface UpdateNovelInput {
   worldId?: string | null;
   outline?: string | null;
   structuredOutline?: string | null;
+  bookGoalJson?: string | null;
 }
 
 export interface ChapterInput {

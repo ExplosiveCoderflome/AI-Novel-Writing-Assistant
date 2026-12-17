@@ -58,6 +58,8 @@ export const shortDescriptions: Readonly<Record<string, DisplayPair>> = {
   "novel.director.candidate_titles":["开书候选书名","Suggest book titles"],
   "novel.story_macro.decomposition":["规划全书主线","Plan the book's central storyline"],
   "novel.director.book_contract":["确定全书创作约定","Define the book's writing agreement"],
+  "novel.director.book_goal.organize":["整理全书目标","Organize whole-book goal"],
+  "novel.director.book_ending_options":["推荐全书结局方向","Recommend story-grounded ending options"],
   "novel.world.generate_from_theme":["生成全书世界设定","Create the book's worldbuilding"],
   "novel.payoff_ledger.sync":["更新伏笔账本","Update the setup and payoff ledger"],
   "storyWorldSlice.generate":["提取所需世界片段","Extract relevant worldbuilding"],

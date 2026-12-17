@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { WRITING_LANGUAGES } from "../novel.js";
+import { bookGoalSchema } from "./bookGoal.js";
 import { CREATIVE_CARRYOVER_CLOSENESS_MODES } from "../creativeCarryoverContract.js";
 import {
   DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
@@ -257,6 +258,9 @@ export const launchBookOpeningSchema = z.object({
   runMode: z.enum(BOOK_OPENING_RUN_MODES).optional(),
   polishChapterTitles: z.boolean().optional(),
   adoptedTrialId: z.string().trim().min(1).max(160).nullable().optional(),
+  endingDirection: z.string().trim().max(BOOK_OPENING_FIELD_LIMITS.endingDirection).nullable().optional(),
+  endingDirectionAuthorConfirmed: z.boolean().optional(),
+  bookGoal: bookGoalSchema.nullable().optional(),
   referenceBookAnalysisId: z.string().trim().max(160).nullable().optional(),
   referenceClosenessMode: z.enum(BOOK_OPENING_REFERENCE_CLOSENESS_MODES).optional(),
   provider: z.string().trim().min(1).max(80).optional(),

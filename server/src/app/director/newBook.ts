@@ -7,6 +7,7 @@ import {
   serializeCreativeCarryoverContract,
   type CreativeCarryoverContract,
 } from "@ai-novel/shared/types/creativeCarryoverContract";
+import { serializeBookGoal } from "@ai-novel/shared/types/director/bookGoal";
 import type { Novel } from "@prisma/client";
 import {prisma} from "../../db/prisma";
 import {NovelCoreService} from "../../services/novel/NovelCoreService";
@@ -66,6 +67,16 @@ export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourc
   const adoptedCarryover = existing && isOriginalOpening
     ? parseAdoptedAdaptationCarryoverContract(existing.creativeCarryoverContractJson)
     : requestedCarryover;
+  const serializedBookGoal = serializeBookGoal(input.bookGoal);
+  if (existing && isOriginalOpening && existing.bookGoalJson === null && serializedBookGoal) {
+    const existingRun = await prisma.directorNextRun.findFirst({ where: { novelId: existing.id }, select: { id: true } });
+    if (!existingRun) {
+      existing = await prisma.novel.update({
+        where: { id: existing.id },
+        data: { bookGoalJson: serializedBookGoal },
+      });
+    }
+  }
   const novel = existing ?? await new NovelCoreService().createNovel({id:reservedNovelId,title:input.title ?? input.candidate.workingTitle,description:input.description ?? input.candidate.logline,
       openingIssuePolicy: input.issuePolicy, writingLanguage: input.writingLanguage,
       bookSellingPoint:input.bookSellingPoint,styleTone:input.styleTone,estimatedChapterCount:chapterCount,
@@ -77,7 +88,8 @@ export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourc
       continuationBookAnalysisId:input.continuationBookAnalysisId,continuationBookAnalysisSections:input.continuationBookAnalysisSections,
       referenceBookAnalysisId:input.referenceBookAnalysisId,referenceBookAnalysisSections:input.referenceBookAnalysisSections,
       creativeCarryoverContractJson:adoptedCarryover ? serializeCreativeCarryoverContract(adoptedCarryover) : null,
-      creativeCarryoverContractSchemaVersion:adoptedCarryover ? CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION : null});
+      creativeCarryoverContractSchemaVersion:adoptedCarryover ? CREATIVE_CARRYOVER_CONTRACT_SCHEMA_VERSION : null,
+      bookGoalJson: serializedBookGoal});
   if (!existing?.directorVersion) await prisma.novel.update({where: {id: novel.id}, data: {directorVersion: "v2"}});
   await new StyleBindingService().ensureNovelDefault(novel.id, input.styleProfileId);
   const bookAnalysisId = existing ? existing.referenceBookAnalysisId : input.referenceBookAnalysisId;

@@ -29,6 +29,7 @@ import {
   formatEstimatedTotalWords,
   resolveCurrentRoadmapStageIndex,
 } from "./bookOverviewSummary";
+import { BookGoalSection } from "./BookGoalSection";
 
 interface BookOverviewDetailProps {
   book: WorkspaceBook;
@@ -472,41 +473,14 @@ export function BookOverviewDetail({
       </section>
 
       {/* Section 2: Whole-Book Goal & Ending */}
-      <section className="space-y-3 border-t border-border/50 pt-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground">
-            {uiI18n.t("bookOverview.sectionBookGoal", { ns: "directorNext" })}
-          </h3>
-          {!preview && onHandoffToBookEdit ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => onHandoffToBookEdit(uiI18n.t("bookOverview.adjustDirectionPrompt", { ns: "directorNext" }))}
-            >
-              <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
-              {uiI18n.t("bookOverview.adjustDirectionCta", { ns: "directorNext" })}
-            </Button>
-          ) : null}
-        </div>
-
-        <div className="space-y-3 rounded-xl bg-muted/20 p-4">
-          <div className="text-sm font-medium text-foreground">
-            {uiI18n.t("bookOverview.bookGoalUnsetTitle", { ns: "directorNext" })}
-          </div>
-          <p className="text-xs leading-6 text-muted-foreground">
-            {uiI18n.t("bookOverview.bookGoalUnsetDesc", { ns: "directorNext" })}
-          </p>
-          {materials.endingFlavor ? (
-            <div className="space-y-1 border-t border-border/40 pt-3">
-              <div className="text-xs font-medium text-muted-foreground">
-                {uiI18n.t("bookOverview.currentEndingFlavorLabel", { ns: "directorNext" })}
-              </div>
-              <p className="text-sm leading-6 text-foreground">{materials.endingFlavor}</p>
-            </div>
-          ) : null}
-        </div>
-      </section>
+      <BookGoalSection
+        novelId={novel.id}
+        writingLanguage={novel.writingLanguage ?? "zh-CN"}
+        bookGoal={materials.bookGoal ?? null}
+        endingFlavor={materials.endingFlavor ?? null}
+        preview={preview}
+        onHandoffToBookEdit={onHandoffToBookEdit}
+      />
 
       {/* Section 3: Read-Only Whole-Book Roadmap */}
       <section className="space-y-4 border-t border-border/50 pt-6">

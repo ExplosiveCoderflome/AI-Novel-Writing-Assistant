@@ -373,6 +373,7 @@ model Novel {
   referenceBookAnalysisSections String?
   creativeCarryoverContractJson String?
   creativeCarryoverContractSchemaVersion Int?
+  bookGoalJson      String?
   outline           String?
   structuredOutline String?
   storyWorldSliceJson String?
