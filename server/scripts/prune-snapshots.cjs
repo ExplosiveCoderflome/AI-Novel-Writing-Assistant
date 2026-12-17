@@ -197,6 +197,9 @@ function deleteSnapshots(db, snapshotIds) {
     return 0;
   }
 
+  const hasArtifactTable = Boolean(
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'DirectorNextArtifact'").get(),
+  );
   let deletedCount = 0;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -205,6 +208,11 @@ function deleteSnapshots(db, snapshotIds) {
       const placeholders = chunk.map(() => "?").join(", ");
       const result = db.prepare(`DELETE FROM NovelSnapshot WHERE id IN (${placeholders})`).run(...chunk);
       deletedCount += result.changes;
+      if (hasArtifactTable) {
+        db.prepare(
+          `DELETE FROM DirectorNextArtifact WHERE type IN ('novel_snapshot_meta', 'novel_snapshot_chapter_manifest') AND scope IN (${placeholders})`,
+        ).run(...chunk);
+      }
     }
     db.exec("COMMIT");
   } catch (error) {
