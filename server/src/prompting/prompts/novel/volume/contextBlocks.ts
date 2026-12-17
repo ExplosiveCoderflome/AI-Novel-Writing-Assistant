@@ -146,11 +146,12 @@ export function buildVolumeSkeletonContextBlocks(input: VolumeSkeletonPromptInpu
       required: true,
       content: `Novel contract:\n${buildCommonNovelContext(input.novel)}`,
     }),
+    wholeBookDirectionBlock(input.storyMacroPlan),
     createContextBlock({
       id: "macro_constraints",
       group: "macro_constraints",
       priority: 92,
-      content: `Story macro:\n${buildStoryMacroContext(input.storyMacroPlan)}`,
+      content: `Story macro:\n${buildStoryMacroContext(input.storyMacroPlan, { omitWholeBookDirection: true })}`,
     }),
     createContextBlock({
       id: "strategy_context",

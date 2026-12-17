@@ -11,7 +11,7 @@ export const NOVEL_PROMPT_BUDGETS = {
   storyMacroFieldRegeneration: 1600,
   volumeStrategy: 3200,
   volumeStrategyCritique: 4000,
-  volumeSkeleton: 2000,
+  volumeSkeleton: 3600,
   volumeBeatSheet: 1600,
   volumeChapterList: 1600,
   volumeChapterDetail: 1600,

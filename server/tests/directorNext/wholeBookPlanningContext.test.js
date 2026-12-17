@@ -4,6 +4,7 @@ const { selectContextBlocks } = require("../../dist/prompting/core/contextSelect
 const { buildDirectorBookContractContextBlocks } = require("../../dist/prompting/prompts/novel/planningContextBlocks.js");
 const { directorBookContractPrompt } = require("../../dist/prompting/prompts/novel/directorPlanning.prompts.js");
 const {
+  buildVolumeSkeletonContextBlocks,
   buildVolumeStrategyContextBlocks,
   buildVolumeStrategyCritiqueContextBlocks,
 } = require("../../dist/prompting/prompts/novel/volume/contextBlocks.js");
@@ -11,6 +12,7 @@ const {
   createVolumeStrategyPrompt,
   volumeStrategyCritiquePrompt,
 } = require("../../dist/prompting/prompts/novel/volume/strategy.prompts.js");
+const { createVolumeSkeletonPrompt } = require("../../dist/prompting/prompts/novel/volume/skeleton.prompts.js");
 const { buildOpeningConfirmRequest } = require("../../dist/app/director/bookOpeningAgent/launch.js");
 const { createEmptyOpeningBrief, mergeBookOpeningBrief } = require("../../dist/app/director/bookOpeningAgent/brief.js");
 
@@ -194,6 +196,13 @@ test("volume strategy and critique keep the final roadmap stage with two story m
   };
   const critique = selectedText(buildVolumeStrategyCritiqueContextBlocks({ ...base, strategyPlan }), volumeStrategyCritiquePrompt.contextPolicy);
   assert.match(critique.text, new RegExp(FINAL_STAGE));
+
+  const skeleton = selectedText(
+    buildVolumeSkeletonContextBlocks({ ...base, strategyPlan, chapterBudget: 420 }),
+    createVolumeSkeletonPrompt(8).contextPolicy,
+  );
+  assert.match(skeleton.text, new RegExp(FINAL_STAGE));
+  assert.match(skeleton.text, /growth path: .*一代丹圣/);
 });
 
 test("whole-book direction block is omitted for books without a story macro", () => {

@@ -22,7 +22,7 @@
    - 开篇/阶段切片在提示词和格式化输出中明确标注为“当前阶段范围（非全书上限）”，禁止因暂未出场推断全书不存在。
 4. **角色生成分层上下文预算与必需硬约束块**：所有使用上下文块的角色生成与修复提示词恢复正预算（6,000–8,000 tokens），并在 `characterPreparation.contextBlocks.ts` 中新增精简必选块 `essential_constraints`，保证运行机制、当前生效世界硬规则、世界舞台要点、书级红线与禁止复用人名即使在紧预算下也不会被静默丢弃。
 5. **AI 改书跨阶段快照与原子切片失效**：`BookEditSnapshot` 透传全书路线、统一运行机制与当前世界切片范围；当改书修改 `world` 的 `summary`、`identity`、`coreConflict` 或 `rulesSummary` 时，在同一事务内原子清空 `NovelWorld.storySliceJson`、`storySliceDigest` 与 `Novel.storyWorldSliceJson`，避免旧的开篇限制在改书后继续生效。
-6. **全书方向作为独立必选上下文块**（2026-12-17）：“透传”只写进了可选的宏观规划块，且路线排在块尾。书级合约（预算 1400）中 V2 又把整段开书输入同时作为 `logline` 和 `idea_seed` 两个必选块，路线在任何对话长度下都进不了模型；分卷策略（预算 1800）在主、副流派模式加多个角色时只剩第一阶段。结果是升级阶梯与分卷把开篇局部目标写成全书终局。现由 `whole_book_direction` 必选块单独携带成长路径、结尾风味与 `roadmap`（书级合约 `novel.director.book_contract@v2`、分卷策略 `novel.volume.strategy@v3` 与审查 `novel.volume.strategy.critique@v2`），宏观规划块不再重复这些内容；V2 书级合约的 `logline` 改用小说简介；开书方案的结局方向作为独立的“结局方向”行进入故事输入；`idea_seed` 保留换行，超预算时只截掉尾部行。
+6. **全书方向作为独立必选上下文块**（2026-12-17）：“透传”只写进了可选的宏观规划块，且路线排在块尾。书级合约（预算 1400）中 V2 又把整段开书输入同时作为 `logline` 和 `idea_seed` 两个必选块，路线在任何对话长度下都进不了模型；分卷策略（预算 1800）在主、副流派模式加多个角色时只剩第一阶段。结果是升级阶梯与分卷把开篇局部目标写成全书终局。现由 `whole_book_direction` 必选块单独携带成长路径、结尾风味与 `roadmap`（书级合约 `novel.director.book_contract@v2`、分卷策略 `novel.volume.strategy@v3`、分卷审查 `novel.volume.strategy.critique@v2` 与分卷骨架 `novel.volume.skeleton@v4`），宏观规划块不再重复这些内容；V2 书级合约的 `logline` 改用小说简介；开书方案的结局方向作为独立的“结局方向”行进入故事输入；`idea_seed` 保留换行，超预算时只截掉尾部行。
 
 ## 当前规则
 
