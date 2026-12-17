@@ -513,7 +513,7 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
             .map((chapter) => ({ id: chapter.id, order: chapter.order, title: chapter.title }))}
           open={stageSummaryOpen}
           onClose={() => setStageSummaryOpen(false)}
-          suppressEscapeClose={bookEditOpen}
+          suppressEscapeClose={bookEditOpen || Boolean(editingChapterId) || bookHistoryOpen || params.get("delivery") === "review"}
           onDrawerElementChange={handleStageSummaryElementChange}
           onLiveWidthChange={handleStageSummaryLiveWidth}
           onLiveResizingChange={handleDrawerResizingChange}

@@ -275,7 +275,7 @@ test("header guide i18n keys and deep revision entry point have full zh-CN/en pa
   }
 });
 
-test("UI behavioral regressions: same-tab font sync, unclipped More menu, and debounced mouseup reader selection", async () => {
+test("UI behavioral regressions: same-tab font sync, unclipped More menu, tooltip dismiss, Escape guard, and debounced mouseup reader selection", async () => {
   const clientDir = fileURLToPath(new URL("../", import.meta.url));
   const bundlePath = path.join(clientDir, "tests", `.v2-editor-ui-regressions-${process.pid}.mjs`);
   const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
@@ -286,13 +286,14 @@ test("UI behavioral regressions: same-tab font sync, unclipped More menu, and de
       resolveDir: clientDir,
       loader: "tsx",
       contents: `
-import React, { act } from "react";
+import React, { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useReadingDisplayPreferences } from "./src/pages/directorNext/workspace/reading";
 import { DirectorHeaderTools } from "./src/pages/directorNext/components/DirectorHeaderTools";
 import { ChapterReader } from "./src/pages/directorNext/workspace/ChapterReader";
+import { BatchStageSummaryDialog } from "./src/pages/directorNext/workspace/batchSummary/BatchStageSummaryDialog";
 
 function FontSyncProbe() {
   const a = useReadingDisplayPreferences();
@@ -308,10 +309,29 @@ function FontSyncProbe() {
   );
 }
 
+function StageSummaryEscapeProbe({ onClose }: { onClose: () => void }) {
+  const [suppressed, setSuppressed] = useState(true);
+  return (
+    <>
+      <button type="button" data-testid="toggle-escape-guard" onClick={() => setSuppressed((v) => !v)}>
+        toggle-escape-guard
+      </button>
+      <BatchStageSummaryDialog
+        novelId=""
+        writtenChapters={[{ id: "ch-1", order: 1, title: "三日结案令" }]}
+        open={true}
+        onClose={onClose}
+        suppressEscapeClose={suppressed}
+      />
+    </>
+  );
+}
+
 export async function runUiRegressions() {
   const rootEl = document.getElementById("root");
   const root = createRoot(rootEl);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  let stageSummaryCloseCount = 0;
   const chapter = {
     id: "ch-1",
     order: 1,
@@ -332,20 +352,22 @@ export async function runUiRegressions() {
         <QueryClientProvider client={queryClient}>
           <MemoryRouter>
             <FontSyncProbe />
-            <DirectorHeaderTools
-              novelId="n1"
-              preview={false}
-              previewOnly={false}
-              returnOrigin={null}
-              hasReviewParam={false}
-              bookEditOpen={false}
-              stageSummaryOpen={false}
-              directorOpen={true}
-              onToggleBookEdit={() => {}}
-              onToggleStageSummary={() => {}}
-              onOpenBookHistory={() => {}}
-              onToggleDirector={() => {}}
-            />
+            <div data-testid="header-tools-host">
+              <DirectorHeaderTools
+                novelId="n1"
+                preview={false}
+                previewOnly={false}
+                returnOrigin={null}
+                hasReviewParam={false}
+                bookEditOpen={false}
+                stageSummaryOpen={false}
+                directorOpen={true}
+                onToggleBookEdit={() => {}}
+                onToggleStageSummary={() => {}}
+                onOpenBookHistory={() => {}}
+                onToggleDirector={() => {}}
+              />
+            </div>
             <ChapterReader
               novelId="n1"
               chapter={chapter}
@@ -357,6 +379,7 @@ export async function runUiRegressions() {
               onCharacter={() => {}}
               onEdit={() => {}}
             />
+            <StageSummaryEscapeProbe onClose={() => { stageSummaryCloseCount += 1; }} />
           </MemoryRouter>
         </QueryClientProvider>,
       );
@@ -368,14 +391,40 @@ export async function runUiRegressions() {
     const fontA = document.querySelector("[data-testid='font-a']")?.textContent;
     const fontB = document.querySelector("[data-testid='font-b']")?.textContent;
 
-    // 2. "更多" dropdown menu links must not inherit forced [&_a]:h-8 wrapper height
+    // 2. Keyboard focus opens ActionTooltip; opening the "更多" menu disables & immediately hides it.
+    //    Also verify the real DirectorHeaderTools root container (and every ancestor of [role='menu'])
+    //    does NOT apply [&_a]:h-8 which caused multi-line menu links to overlap.
     const moreBtn = [...document.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "更多");
+    await act(async () => { moreBtn.focus(); });
+    const tooltipVisibleOnFocus = Boolean(document.querySelector("[role='tooltip']"));
     await act(async () => { moreBtn.click(); });
+    const tooltipVisibleAfterMenuOpen = Boolean(document.querySelector("[role='tooltip']"));
+
     const menu = document.querySelector("[role='menu']");
     const menuLinks = menu ? [...menu.querySelectorAll("a[role='menuitem']")] : [];
-    const headerToolsWrapperClass = moreBtn.parentElement?.parentElement?.className ?? "";
+    const headerToolsHost = document.querySelector("[data-testid='header-tools-host']");
+    const headerToolsRoot = headerToolsHost?.firstElementChild ?? null;
+    const menuAncestors = [];
+    for (let el = menu?.parentElement ?? null; el && el !== rootEl; el = el.parentElement) {
+      menuAncestors.push(el);
+    }
+    const headerToolsRootIsMenuAncestor = Boolean(headerToolsRoot && menuAncestors.includes(headerToolsRoot));
+    const anyAncestorForcesAnchorHeight = menuAncestors.some((el) => (el.className ?? "").includes("[&_a]:h-8"));
+    const anyMenuLinkHasFixedH8 = menuLinks.some((link) => /\\bh-8\\b/.test(link.className ?? ""));
 
-    // 3. Reader selection must NOT pop up mid-drag; only after mouseup + 80ms delay
+    // 3. Stage recap drawer must ignore Escape when suppressEscapeClose is true (e.g. fullscreen editor open)
+    await act(async () => {
+      window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    const closeCountWhileSuppressed = stageSummaryCloseCount;
+    const toggleGuardBtn = document.querySelector("[data-testid='toggle-escape-guard']");
+    await act(async () => { toggleGuardBtn.click(); });
+    await act(async () => {
+      window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    const closeCountAfterUnsuppressed = stageSummaryCloseCount;
+
+    // 4. Reader selection must NOT pop up mid-drag; only after mouseup + 80ms delay
     const firstParagraph = document.querySelector("p[data-paragraph-index='0']");
     const textNode = firstParagraph.firstChild;
     const range = document.createRange();
@@ -413,8 +462,14 @@ export async function runUiRegressions() {
     return {
       fontA,
       fontB,
+      tooltipVisibleOnFocus,
+      tooltipVisibleAfterMenuOpen,
       menuLinkCount: menuLinks.length,
-      wrapperForcesAnchorHeight: headerToolsWrapperClass.includes("[&_a]:h-8"),
+      headerToolsRootIsMenuAncestor,
+      anyAncestorForcesAnchorHeight,
+      anyMenuLinkHasFixedH8,
+      closeCountWhileSuppressed,
+      closeCountAfterUnsuppressed,
       shownDuringDrag,
       shownImmediatelyAfterMouseUp,
       shownAfterDelay,
@@ -441,7 +496,7 @@ export async function runUiRegressions() {
   Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
   Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: ["zh-CN"] });
   const restore = [];
-  for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "Element", "Node", "Event", "MouseEvent", "localStorage", "sessionStorage"]) {
+  for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent", "FocusEvent", "localStorage", "sessionStorage"]) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
     restore.push(() => (descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name]));
     Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
@@ -457,12 +512,243 @@ export async function runUiRegressions() {
     const result = await runUiRegressions();
     assert.equal(result.fontA, "kai");
     assert.equal(result.fontB, "kai");
+    assert.equal(result.tooltipVisibleOnFocus, true);
+    assert.equal(result.tooltipVisibleAfterMenuOpen, false);
     assert.equal(result.menuLinkCount, 2);
-    assert.equal(result.wrapperForcesAnchorHeight, false);
+    assert.equal(result.headerToolsRootIsMenuAncestor, true);
+    assert.equal(result.anyAncestorForcesAnchorHeight, false);
+    assert.equal(result.anyMenuLinkHasFixedH8, false);
+    assert.equal(result.closeCountWhileSuppressed, 0);
+    assert.equal(result.closeCountAfterUnsuppressed, 1);
     assert.equal(result.shownDuringDrag, false);
     assert.equal(result.shownImmediatelyAfterMouseUp, false);
     assert.equal(result.shownAfterDelay, true);
     assert.equal(result.panelRepeatsQuote, false);
+
+    // Ensure DirectorNovelPage suppresses Stage Recap Escape when fullscreen editor or history dialog is open
+    const directorPageSrc = fs.readFileSync(
+      path.join(clientDir, "src/pages/directorNext/DirectorNovelPage.tsx"),
+      "utf8",
+    );
+    assert.match(
+      directorPageSrc,
+      /suppressEscapeClose=\{[^}]*bookEditOpen[^}]*editingChapterId[^}]*bookHistoryOpen/,
+    );
+  } finally {
+    for (const reset of restore.reverse()) reset();
+    dom.window.close();
+    if (fs.existsSync(bundlePath)) fs.unlinkSync(bundlePath);
+  }
+});
+
+test("ChapterTextEditor debounces pointer drag and keyboard selection commits before showing the quick toolbar", async () => {
+  const clientDir = fileURLToPath(new URL("../", import.meta.url));
+  const bundlePath = path.join(clientDir, "tests", `.v2-chapter-text-editor-debounce-${process.pid}.mjs`);
+  const { JSDOM } = createRequire(new URL("../../site/package.json", import.meta.url))("jsdom");
+  const { build } = createRequire(import.meta.resolve("vite"))("esbuild");
+
+  await build({
+    stdin: {
+      resolveDir: clientDir,
+      loader: "tsx",
+      contents: `
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import ChapterTextEditor from "./src/pages/novels/components/chapterEditor/ChapterTextEditor";
+
+export async function runEditorSelectionDebounce() {
+  const rootEl = document.getElementById("root");
+  const root = createRoot(rootEl);
+  const selectionCommits: Array<{ from: number; to: number; text: string } | null> = [];
+  try {
+    await act(async () => {
+      root.render(
+        <ChapterTextEditor
+          value={"林仲衡没回账房，直接拐进前堂东廊。\\n\\n周仓把铜镇尺往旁边一挪，慢吞吞开口。"}
+          onChange={() => {}}
+          onSelectionChange={(sel) => { selectionCommits.push(sel); }}
+          onCursorChange={() => {}}
+          onQuickOperation={() => {}}
+        />,
+      );
+    });
+
+    const plateContent = document.querySelector("[data-testid='plate-content']") as HTMLElement;
+    const firstParagraph = plateContent.querySelector("p[data-slate-node='element']") as HTMLElement;
+    const textNode = firstParagraph.firstChild as Text;
+    await act(async () => { plateContent.focus(); });
+
+    const range = document.createRange();
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, 7);
+    range.getBoundingClientRect = () => ({ top: 140, bottom: 162, left: 40, right: 200, width: 160, height: 22 } as DOMRect);
+    const liveSelection = {
+      rangeCount: 1,
+      isCollapsed: false,
+      anchorNode: textNode,
+      focusNode: textNode,
+      getRangeAt: () => range,
+      removeAllRanges: () => {},
+    };
+    window.getSelection = () => liveSelection as unknown as Selection;
+    (globalThis as Record<string, unknown>).__testPlateEditor.selection = {
+      anchor: { path: [0, 0], offset: 0 },
+      focus: { path: [0, 0], offset: 7 },
+    };
+
+    // 1. Mid-drag pointer selection must NOT commit or show the floating toolbar
+    await act(async () => {
+      plateContent.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
+      (globalThis as Record<string, () => void>).__firePlateSelectionChange?.();
+    });
+    const commitsDuringDrag = selectionCommits.length;
+    const toolbarDuringDrag = Boolean(document.querySelector("[role='toolbar']"));
+
+    // 2. Immediately after mouseup (before 80ms delay) it must still wait
+    await act(async () => {
+      window.dispatchEvent(new window.MouseEvent("mouseup", { bubbles: true }));
+    });
+    const commitsImmediatelyAfterMouseUp = selectionCommits.length;
+    const toolbarImmediatelyAfterMouseUp = Boolean(document.querySelector("[role='toolbar']"));
+
+    // 3. After >80ms pointer delay, selection commits once and toolbar appears
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+    const commitsAfterPointerDelay = selectionCommits.length;
+    const committedPointerText = selectionCommits.at(-1)?.text ?? null;
+    const toolbarAfterPointerDelay = Boolean(document.querySelector("[role='toolbar']"));
+
+    // 4. Keyboard selection debounces for 180ms before committing
+    selectionCommits.length = 0;
+    (globalThis as Record<string, unknown>).__testPlateEditor.selection = {
+      anchor: { path: [0, 0], offset: 0 },
+      focus: { path: [0, 0], offset: 4 },
+    };
+    await act(async () => {
+      plateContent.dispatchEvent(new window.KeyboardEvent("keyup", { bubbles: true, key: "ArrowRight", shiftKey: true }));
+    });
+    const commitsImmediatelyAfterKeyUp = selectionCommits.length;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 220));
+    });
+    const commitsAfterKeyboardDelay = selectionCommits.length;
+    const committedKeyboardText = selectionCommits.at(-1)?.text ?? null;
+
+    return {
+      commitsDuringDrag,
+      toolbarDuringDrag,
+      commitsImmediatelyAfterMouseUp,
+      toolbarImmediatelyAfterMouseUp,
+      commitsAfterPointerDelay,
+      committedPointerText,
+      toolbarAfterPointerDelay,
+      commitsImmediatelyAfterKeyUp,
+      commitsAfterKeyboardDelay,
+      committedKeyboardText,
+    };
+  } finally {
+    await act(async () => root.unmount());
+    delete (globalThis as Record<string, unknown>).__testPlateEditor;
+    delete (globalThis as Record<string, unknown>).__firePlateSelectionChange;
+  }
+}
+      `,
+    },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    packages: "external",
+    alias: { "@": path.join(clientDir, "src") },
+    define: { "import.meta.env": "{}" },
+    outfile: bundlePath,
+    plugins: [
+      nodeStyles,
+      {
+        name: "platejs-react-test-seam",
+        setup(pluginBuild) {
+          pluginBuild.onResolve({ filter: /^platejs\/react$/ }, () => ({
+            path: "platejs/react",
+            namespace: "platejs-react-seam",
+          }));
+          pluginBuild.onLoad({ filter: /.*/, namespace: "platejs-react-seam" }, () => ({
+            loader: "tsx",
+            resolveDir: clientDir,
+            contents: `
+import React, { createContext, useContext, useRef } from "react";
+export const ParagraphPlugin = {};
+const PlateCtx = createContext<{ editor: any }>({ editor: null });
+export function usePlateEditor(opts: any) {
+  const ref = useRef<any>(null);
+  if (!ref.current) {
+    ref.current = {
+      children: opts.value,
+      selection: null,
+      tf: {
+        setValue(next: any) { this.children = next; },
+        select() {},
+        focus() {},
+      },
+    };
+  }
+  (globalThis as any).__testPlateEditor = ref.current;
+  return ref.current;
+}
+export function Plate({ editor, onSelectionChange, children }: any) {
+  (globalThis as any).__firePlateSelectionChange = onSelectionChange;
+  return <PlateCtx.Provider value={{ editor }}>{children}</PlateCtx.Provider>;
+}
+export function PlateContent(props: any) {
+  const { editor } = useContext(PlateCtx);
+  return (
+    <div contentEditable={true} suppressContentEditableWarning tabIndex={0} data-testid="plate-content" {...props}>
+      {(editor?.children ?? []).map((node: any, idx: number) => (
+        <p key={idx} data-slate-node="element">
+          {(node.children ?? []).map((leaf: any) => leaf.text).join("")}
+        </p>
+      ))}
+    </div>
+  );
+}
+            `,
+          }));
+        },
+      },
+    ],
+  });
+
+  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost/" });
+  Object.defineProperty(dom.window.navigator, "language", { configurable: true, value: "zh-CN" });
+  Object.defineProperty(dom.window.navigator, "languages", { configurable: true, value: ["zh-CN"] });
+  dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+  const restore = [];
+  for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "Element", "Node", "NodeFilter", "Event", "MouseEvent", "KeyboardEvent", "getComputedStyle", "localStorage", "sessionStorage"]) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+    restore.push(() => (descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name]));
+    Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
+  }
+  for (const [name, value] of Object.entries({
+    IS_REACT_ACT_ENVIRONMENT: true,
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  })) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+    restore.push(() => (descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name]));
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+  }
+
+  try {
+    const { runEditorSelectionDebounce } = await import(pathToFileURL(bundlePath).href);
+    const result = await runEditorSelectionDebounce();
+    assert.equal(result.commitsDuringDrag, 0);
+    assert.equal(result.toolbarDuringDrag, false);
+    assert.equal(result.commitsImmediatelyAfterMouseUp, 0);
+    assert.equal(result.toolbarImmediatelyAfterMouseUp, false);
+    assert.equal(result.commitsAfterPointerDelay, 1);
+    assert.equal(result.committedPointerText, "林仲衡没回账房");
+    assert.equal(result.toolbarAfterPointerDelay, true);
+    assert.equal(result.commitsImmediatelyAfterKeyUp, 0);
+    assert.equal(result.commitsAfterKeyboardDelay, 1);
+    assert.equal(result.committedKeyboardText, "林仲衡没");
   } finally {
     for (const reset of restore.reverse()) reset();
     dom.window.close();
