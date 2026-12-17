@@ -76,6 +76,7 @@ function harness(options = {}) {
     "@/components/ui/button": { Button: "Button" },
     "@/components/ui/toast": { toast: { success() {}, error() {} } },
     "./BookOpeningBriefPanel": { BookOpeningBriefPanel: "BriefPanel" },
+    "./BookOpeningTrialDialog": { BookOpeningTrialDialog: "TrialDialog" },
     "lucide-react": {},
   };
   const exports = {};

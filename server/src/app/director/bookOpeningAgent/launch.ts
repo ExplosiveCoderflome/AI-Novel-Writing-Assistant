@@ -14,6 +14,7 @@ import {
 import { getWritingLanguageScaleDefaults } from "@ai-novel/shared/types/writingLanguageDefaults";
 import type {
   BookOpeningBrief,
+  BookOpeningTrialPreference,
   BookOpeningTurnPayload,
   LaunchBookOpeningInput,
   LaunchBookOpeningResult,
@@ -24,6 +25,7 @@ import { getLLMSelectionSettings } from "../../../services/settings/LLMSelection
 import { launchNewDirectorBook } from "../newBook";
 import { isOpeningBriefLaunchable } from "./brief";
 import { resolveOpeningReferenceBrief } from "./reference";
+import { formatTrialPreferenceForLaunch, listOpeningTrialScenes, toTrialPreference } from "./trial";
 
 export function buildOpeningConfirmRequest(input: {
   sessionId: string;
@@ -32,8 +34,9 @@ export function buildOpeningConfirmRequest(input: {
   readyToLaunch?: boolean;
   overrides?: LaunchBookOpeningInput;
   creativeCarryoverContract?: CreativeCarryoverContract;
+  adoptedTrialPreference?: BookOpeningTrialPreference | null;
 }): DirectorConfirmRequest {
-  const { sessionId, brief, conversationSummary, readyToLaunch, overrides } = input;
+  const { sessionId, brief, conversationSummary, readyToLaunch, overrides, adoptedTrialPreference } = input;
   if (brief.narrativeForm === "short_story") {
     throw new AppError("这是短篇方案，请从开书方案中的「转到短篇创作」继续。", 400);
   }
@@ -95,6 +98,16 @@ export function buildOpeningConfirmRequest(input: {
     targetChapterCount: estimatedChapterCount,
   };
 
+  const trialLaunchFormat = adoptedTrialPreference
+    ? formatTrialPreferenceForLaunch(adoptedTrialPreference, writingLanguage)
+    : null;
+  const combinedStyleToneTags = Array.from(
+    new Set([
+      ...brief.toneKeywords,
+      ...(trialLaunchFormat?.styleToneTags ?? []),
+    ].map((item) => item.trim()).filter(Boolean)),
+  );
+
   const ideaLines = [
     `${writingLanguage === "en" ? "Working Title" : "暂定书名"}：${workingTitle}`,
     `${writingLanguage === "en" ? "Core Premise" : "核心设定"}：${logline}`,
@@ -109,6 +122,7 @@ export function buildOpeningConfirmRequest(input: {
         ? `Target Chapter Length: ~${chapterLengthBudget.targetWordCount} words (acceptable range: ${chapterLengthBudget.softMinWordCount}-${chapterLengthBudget.softMaxWordCount})`
         : `每章目标字数：约 ${chapterLengthBudget.targetWordCount} 字（可接受区间 ${chapterLengthBudget.softMinWordCount}-${chapterLengthBudget.softMaxWordCount} 字）`)
       : null,
+    trialLaunchFormat ? trialLaunchFormat.ideaGuidanceLine : null,
     brief.aiAssumptions.length > 0
       ? `${writingLanguage === "en" ? "Tentative AI Assumptions (adjustable, not hard locks)" : "AI 暂定假设（非作者硬锁定，不得扩写成全书禁令）"}：${brief.aiAssumptions.join("；")}`
       : null,
@@ -133,7 +147,7 @@ export function buildOpeningConfirmRequest(input: {
     writingLanguage,
     writingMode: "original",
     bookSellingPoint: brief.sellingPoint || undefined,
-    styleTone: brief.toneKeywords.length > 0 ? brief.toneKeywords.join("、") : undefined,
+    styleTone: combinedStyleToneTags.length > 0 ? combinedStyleToneTags.join("、") : undefined,
     estimatedChapterCount,
     defaultChapterLength,
     genreId: brief.genreId || undefined,
@@ -217,6 +231,21 @@ export async function launchBookFromOpeningSession(input: {
   }
 
   const { brief: referenceBrief } = await resolveOpeningReferenceBrief(latestPayload.brief, overrides ?? {});
+  let adoptedTrialPreference: BookOpeningTrialPreference | null = null;
+  if (overrides?.adoptedTrialId !== null) {
+    const trialState = await listOpeningTrialScenes(db, sessionId);
+    if (typeof overrides?.adoptedTrialId === "string") {
+      const explicitScene = trialState.trialScenes.find(
+        (scene) => scene.id === overrides.adoptedTrialId && scene.status === "completed",
+      );
+      if (!explicitScene) {
+        throw new AppError("所选的试写定调已失效或尚未完成，请刷新后重试。", 400);
+      }
+      adoptedTrialPreference = toTrialPreference(explicitScene);
+    } else {
+      adoptedTrialPreference = trialState.adoptedTrialPreference;
+    }
+  }
   const creativeCarryoverContract = referenceBrief.narrativeForm === "short_story"
     ? undefined
     : await generateOpeningCarryover(referenceBrief, overrides);
@@ -227,6 +256,7 @@ export async function launchBookFromOpeningSession(input: {
     readyToLaunch: latestPayload.readyToLaunch,
     overrides,
     creativeCarryoverContract,
+    adoptedTrialPreference,
   });
 
   const launched = await launchNewDirectorBook(confirmRequest, sessionId, "original_opening");

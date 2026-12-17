@@ -23,6 +23,7 @@
 - **失败原因可定位**：对话轮次异常失败时，服务端必须记录日志并通过 `formatBookOpeningTurnFailure` 将真实原因（含字段超限/格式校验错误或运行时报错摘要）写入失败轮次的 `replyText`，前端在 `status === "failed"` 时只在错误提示区展示一次，不与正文区重复渲染。
 - **防重复立项**：成功立项后，`launchedNovelId` 与 `launchedTitle` 会写回最新已完成轮次的 `resultPayloadJson`；若再次触发同一会话的 `launch`，直接返回已创建小说路由 `/lab/director/:novelId`。
 - **立项重试补存承接合同**。小说已创建且合同字段为空时，重试可在首个导演任务启动前补存仍匹配拆书和贴近方式的已采用合同。启动时校验开书输入和小说使用同一份合同。已保存的合同和已创建的导演任务快照继续沿用。
+- **立项前隔离试写一场戏（T14 + T15）**：在正式创建小说前，作者可在开书向导右侧打开「立项前试写一场戏」弹窗，基于当前已成型方案试写 300–600 字关键场景，自由切换叙事视角（第一人称 / 第三人称限知 / 第三人称全知）、叙事节奏（快节奏强钩子 / 稳健均衡 / 慢热重氛围）、目标篇幅、语气微调与指定开场切入。试写记录独立存储在 `AgentConversationTurn` 的 `scopeKey = JSON.stringify(["director-book-opening-trial", sessionId])`（与主对话前缀 `["director-book-opening",` 严格隔离，绝不混入 `listSessions`，绝不写入 `Novel`、`Chapter`、`Character`、`NovelWorkflowTask` 或 `DirectorNextRun`），支持保留最近 5 版（保护已采用版本）、双版并排对比、单版删除与一键清空。采用某版试写后，仅将该版的视角、节奏、语气与写作定调摘要作为指南注入 `buildOpeningConfirmRequest`（长篇 `styleTone` + `idea`）与短篇分流链接，绝不将试写样段硬写成正式第 1 章正文；立项后禁止继续在该会话新增试写或变更采用状态。试写 Prompt 统一注册为 `novel.director.book_opening_trial_scene@v1`（`prose` 字段首位输出，配合 `AgentReplyLive` 实时流式展示）。
 - **Prompt 契约**：`novel.director.book_opening_agent@v2` 必须保持纯 JSON-Schema 可序列化（可选字段统一 `.nullable().optional()`，禁止 `z.preprocess`），配置 `repairPolicy` 防止结构化修复清空 `brief` 或 `quickReplies`，并在 `promptAssetLoaderEntries.ts` 注册。
 - **可选参考拆书仿写模式（Opt-in）**：
   - 正常原创开书不绑定参考拆书；前端可以显式传 `referenceBookAnalysisId: null`。服务端清空参考元数据，纯原创 Prompt 不注入参考材料。
@@ -46,9 +47,9 @@
 ## Related Modules
 
 - 共享契约：`shared/types/director/bookOpeningAgent.ts`
-- Prompt 资产：`server/src/prompting/prompts/novel/director/bookOpeningAgent.prompt.ts`
-- 后端模块：`server/src/app/director/bookOpeningAgent/`（`brief.ts`、`reference.ts`、`launch.ts`、`service.ts`、`router.ts`、`index.ts`）
+- Prompt 资产：`server/src/prompting/prompts/novel/director/bookOpeningAgent.prompt.ts`、`server/src/prompting/prompts/novel/director/bookOpeningTrialScene.prompt.ts`
+- 后端模块：`server/src/app/director/bookOpeningAgent/`（`brief.ts`、`reference.ts`、`trial.ts`、`launch.ts`、`service.ts`、`router.ts`、`index.ts`）
 - V2 立项适配器：`server/src/app/director/newBook.ts`
-- 前端页面：`client/src/pages/directorNext/openingAgent/`（`BookOpeningAgentPage.tsx`、`BookOpeningBriefPanel.tsx`）
+- 前端页面：`client/src/pages/directorNext/openingAgent/`（`BookOpeningAgentPage.tsx`、`BookOpeningBriefPanel.tsx`、`BookOpeningTrialDialog.tsx`）
 - 入口链接：`client/src/pages/novels/autoDirector/StageIdea.tsx`、`client/src/pages/home/components/HomeNextActionPanel.tsx`
-- 单元测试：`server/tests/directorNext/bookOpeningAgent.test.js`
+- 单元测试：`server/tests/directorNext/bookOpeningAgent.test.js`、`server/tests/directorNext/bookOpeningTrialSceneSqlite.test.js`、`client/tests/bookOpeningTrialScene.test.js`

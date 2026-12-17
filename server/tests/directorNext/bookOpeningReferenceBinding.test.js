@@ -38,6 +38,11 @@ function harness({ generateCarryover = async input => ({ status: "ready", contra
     },
     "./reference": reference,
     "./brief": { isOpeningBriefLaunchable },
+    "./trial": {
+      formatTrialPreferenceForLaunch: () => ({ styleToneTags: [], ideaGuidanceLine: "" }),
+      listOpeningTrialScenes: async () => ({ trialScenes: [], adoptedTrialPreference: null }),
+      toTrialPreference: value => value,
+    },
     "../newBook": { launchNewDirectorBook: async request => {
       launched.push(request);
       return { novel: { id: "new-book", title: request.title }, workflowTaskId: "run" };
@@ -196,6 +201,7 @@ test("the real conversation stream finishes only after a delayed brief commit or
       "../../../services/novel/NovelReferenceService": {},
       "./brief": {...brief, loadOpeningCatalog: async () => ({genres: [], storyModes: []})}, "./launch": {},
       "./reference": {resolveOpeningReferenceBrief: async value => ({brief: value, binding: null})},
+      "./trial": { listOpeningTrialScenes: async () => ({ trialScenes: [], adoptedTrialPreference: null }) },
     });
     const service = new BookOpeningAgentService(db);
     const receipt = await service.sendMessage("session", {requestId: "turn", requestText: "一个修表匠的故事"});
@@ -283,6 +289,7 @@ test("relaxed over-length model output completes and persists a clamped brief in
         binding: { analysisId: "ref-A", title: "示例参考书", closenessMode: "same_genre_skeleton" },
       }),
     },
+    "./trial": { listOpeningTrialScenes: async () => ({ trialScenes: [], adoptedTrialPreference: null }) },
   });
 
   const service = new BookOpeningAgentService(db);
