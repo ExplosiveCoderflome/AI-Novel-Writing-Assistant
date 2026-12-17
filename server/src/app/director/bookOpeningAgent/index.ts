@@ -1,6 +1,19 @@
 export { bookOpeningAgentRouter } from "./router";
-export { bookOpeningAgentService, bookOpeningScopeKey } from "./service";
-export { buildOpeningConfirmRequest } from "./launch";
+export { bookOpeningAgentService, BookOpeningAgentService, bookOpeningScopeKey } from "./service";
+export { buildOpeningConfirmRequest, launchBookFromOpeningSession } from "./launch";
+export {
+  adoptOpeningTrialScene,
+  bookOpeningTrialScopeKey,
+  buildTrialScenePayload,
+  clearAdoptedOpeningTrialScene,
+  countTrialSceneWords,
+  deleteOpeningTrialScene,
+  discardAllOpeningTrialScenes,
+  formatTrialPreferenceForLaunch,
+  listOpeningTrialScenes,
+  parseTrialScenePayload,
+  toTrialPreference,
+} from "./trial";
 export {
   buildOpeningTurnPayload,
   clampOpeningText,

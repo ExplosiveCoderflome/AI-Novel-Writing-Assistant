@@ -5,8 +5,10 @@ import type {
   BookOpeningBrief,
   BookOpeningSessionState,
   BookOpeningSessionSummary,
+  BookOpeningTrialPreference,
   BookOpeningTurn,
   BookOpeningTurnPayload,
+  CreateBookOpeningTrialSceneInput,
   LaunchBookOpeningInput,
   LaunchBookOpeningResult,
   SendBookOpeningMessageInput,
@@ -33,6 +35,15 @@ import {
 } from "./brief";
 import { launchBookFromOpeningSession } from "./launch";
 import { resolveOpeningReferenceBrief } from "./reference";
+import {
+  adoptOpeningTrialScene,
+  bookOpeningTrialScopeKey,
+  clearAdoptedOpeningTrialScene,
+  deleteOpeningTrialScene,
+  discardAllOpeningTrialScenes,
+  listOpeningTrialScenes,
+  startOpeningTrialScene,
+} from "./trial";
 
 const SCOPE_PREFIX = '["director-book-opening",';
 
@@ -119,7 +130,10 @@ export class BookOpeningAgentService {
 
   async getSession(sessionId: string): Promise<BookOpeningSessionState> {
     const scopeKey = bookOpeningScopeKey(sessionId);
-    const rows = await this.store.history(scopeKey);
+    const [rows, trialState] = await Promise.all([
+      this.store.history(scopeKey),
+      listOpeningTrialScenes(this.db, sessionId),
+    ]);
     const turns: BookOpeningTurn[] = rows.map(row => ({
       id: row.id,
       requestText: row.requestText,
@@ -151,6 +165,8 @@ export class BookOpeningAgentService {
       missingNotes: latestPayload?.missingNotes ?? [],
       launchedNovelId,
       launchedTitle,
+      trialScenes: trialState.trialScenes,
+      adoptedTrialPreference: trialState.adoptedTrialPreference,
     };
   }
 
@@ -310,6 +326,83 @@ export class BookOpeningAgentService {
   async interruptTurn(sessionId: string, turnId: string): Promise<void> {
     await this.store.stop(bookOpeningScopeKey(sessionId), turnId, "interrupted", "本轮开书构思已停止。");
     agentReplyLive.end(turnId);
+  }
+
+  private async readSessionBriefForTrial(sessionId: string): Promise<{
+    brief: BookOpeningBrief;
+    launchedNovelId: string | null;
+  }> {
+    const rows = await this.store.history(bookOpeningScopeKey(sessionId));
+    let latestBrief: BookOpeningBrief | null = null;
+    let launchedNovelId: string | null = null;
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      const payload = parseOpeningTurnPayload(rows[i].resultPayloadJson);
+      if (!payload) continue;
+      if (!latestBrief) latestBrief = payload.brief;
+      if (!launchedNovelId && payload.launchedNovelId) {
+        launchedNovelId = payload.launchedNovelId;
+      }
+    }
+    if (launchedNovelId) {
+      throw new AppError("该开书方案已完成立项，请在导演台或新开书会话中继续创作。", 409);
+    }
+    if (!latestBrief) {
+      throw new AppError("请先和 AI 聊出书名与故事核心，再试写关键场景。", 400);
+    }
+    return { brief: latestBrief, launchedNovelId };
+  }
+
+  async createTrialScene(
+    sessionId: string,
+    input: CreateBookOpeningTrialSceneInput,
+  ): Promise<{ trialId: string }> {
+    const { brief } = await this.readSessionBriefForTrial(sessionId);
+    return startOpeningTrialScene({
+      db: this.db,
+      store: this.store,
+      sessionId,
+      brief,
+      input,
+    });
+  }
+
+  async trialTurnStatus(
+    sessionId: string,
+    trialId: string,
+  ): Promise<"running" | "completed" | "failed" | "interrupted"> {
+    const turn = await this.db.agentConversationTurn.findFirst({
+      where: { scopeKey: bookOpeningTrialScopeKey(sessionId), id: trialId },
+      select: { status: true },
+    });
+    if (!turn) throw new AppError("找不到这条试写记录。", 404);
+    return z.enum(["running", "completed", "failed", "interrupted"]).parse(turn.status);
+  }
+
+  async interruptTrialScene(sessionId: string, trialId: string): Promise<void> {
+    await this.store.stop(bookOpeningTrialScopeKey(sessionId), trialId, "interrupted", "本次试写已停止。");
+    agentReplyLive.end(trialId);
+  }
+
+  async adoptTrialScene(
+    sessionId: string,
+    trialId: string,
+  ): Promise<{ adoptedTrialPreference: BookOpeningTrialPreference }> {
+    await this.readSessionBriefForTrial(sessionId);
+    const adoptedTrialPreference = await adoptOpeningTrialScene(this.db, sessionId, trialId);
+    return { adoptedTrialPreference };
+  }
+
+  async clearAdoptedTrialScene(sessionId: string): Promise<void> {
+    await this.readSessionBriefForTrial(sessionId);
+    await clearAdoptedOpeningTrialScene(this.db, sessionId);
+  }
+
+  async deleteTrialScene(sessionId: string, trialId: string): Promise<void> {
+    await deleteOpeningTrialScene(this.db, sessionId, trialId);
+  }
+
+  async discardAllTrialScenes(sessionId: string): Promise<void> {
+    await discardAllOpeningTrialScenes(this.db, sessionId);
   }
 
   async launch(sessionId: string, input: LaunchBookOpeningInput): Promise<LaunchBookOpeningResult> {

@@ -23,6 +23,34 @@ export const BOOK_OPENING_RUN_MODES = [
 ] as const;
 export type BookOpeningRunMode = typeof BOOK_OPENING_RUN_MODES[number];
 
+export const BOOK_OPENING_TRIAL_POVS = [
+  "first_person",
+  "third_limited",
+  "third_omniscient",
+] as const;
+export type BookOpeningTrialPov = typeof BOOK_OPENING_TRIAL_POVS[number];
+
+export const BOOK_OPENING_TRIAL_PACINGS = [
+  "fast_hook",
+  "balanced",
+  "slow_burn",
+] as const;
+export type BookOpeningTrialPacing = typeof BOOK_OPENING_TRIAL_PACINGS[number];
+
+export const BOOK_OPENING_TRIAL_LIMITS = {
+  scenePrompt: 400,
+  toneNote: 200,
+  sceneTitle: 120,
+  prose: 3600,
+  voiceSummary: 400,
+  pacingSummary: 300,
+  directionNote: 600,
+  minTargetWords: 300,
+  maxTargetWords: 600,
+  defaultTargetWords: 450,
+  maxStoredTrials: 5,
+} as const;
+
 export const BOOK_OPENING_FIELD_LIMITS = {
   workingTitle: 120,
   alternateTitleItem: 120,
@@ -134,6 +162,64 @@ export const bookOpeningSessionSummarySchema = z.object({
 
 export type BookOpeningSessionSummary = z.infer<typeof bookOpeningSessionSummarySchema>;
 
+export const bookOpeningTrialPreferenceSchema = z.object({
+  trialId: z.string().trim().min(1).max(160),
+  sceneTitle: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.sceneTitle).default(""),
+  pov: z.enum(BOOK_OPENING_TRIAL_POVS),
+  pacing: z.enum(BOOK_OPENING_TRIAL_PACINGS),
+  toneNote: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.toneNote).default(""),
+  voiceSummary: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.voiceSummary).default(""),
+  pacingSummary: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.pacingSummary).default(""),
+  directionNote: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.directionNote).default(""),
+  adoptedAt: z.string(),
+});
+
+export type BookOpeningTrialPreference = z.infer<typeof bookOpeningTrialPreferenceSchema>;
+
+export const bookOpeningTrialScenePayloadSchema = z.object({
+  scenePrompt: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.scenePrompt).default(""),
+  pov: z.enum(BOOK_OPENING_TRIAL_POVS).default("third_limited"),
+  pacing: z.enum(BOOK_OPENING_TRIAL_PACINGS).default("balanced"),
+  toneNote: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.toneNote).default(""),
+  targetWords: z.number().int().min(BOOK_OPENING_TRIAL_LIMITS.minTargetWords).max(BOOK_OPENING_TRIAL_LIMITS.maxTargetWords).default(BOOK_OPENING_TRIAL_LIMITS.defaultTargetWords),
+  writingLanguage: z.enum(WRITING_LANGUAGES).default("zh-CN"),
+  sceneTitle: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.sceneTitle).default(""),
+  prose: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.prose).default(""),
+  wordCount: z.number().int().nonnegative().default(0),
+  voiceSummary: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.voiceSummary).default(""),
+  pacingSummary: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.pacingSummary).default(""),
+  directionNote: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.directionNote).default(""),
+  adopted: z.boolean().default(false),
+  adoptedAt: z.string().nullable().default(null),
+});
+
+export type BookOpeningTrialScenePayload = z.infer<typeof bookOpeningTrialScenePayloadSchema>;
+
+export const bookOpeningTrialSceneSchema = z.object({
+  id: z.string(),
+  status: z.enum(["running", "completed", "failed", "interrupted"]),
+  createdAt: z.string(),
+  errorMessage: z.string().nullable().default(null),
+  payload: bookOpeningTrialScenePayloadSchema,
+});
+
+export type BookOpeningTrialScene = z.infer<typeof bookOpeningTrialSceneSchema>;
+
+export const createBookOpeningTrialSceneSchema = z.object({
+  requestId: z.string().trim().min(1).max(160),
+  scenePrompt: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.scenePrompt).optional(),
+  pov: z.enum(BOOK_OPENING_TRIAL_POVS).default("third_limited"),
+  pacing: z.enum(BOOK_OPENING_TRIAL_PACINGS).default("balanced"),
+  toneNote: z.string().trim().max(BOOK_OPENING_TRIAL_LIMITS.toneNote).optional(),
+  targetWords: z.number().int().min(BOOK_OPENING_TRIAL_LIMITS.minTargetWords).max(BOOK_OPENING_TRIAL_LIMITS.maxTargetWords).default(BOOK_OPENING_TRIAL_LIMITS.defaultTargetWords),
+  writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
+  provider: z.string().trim().min(1).max(80).optional(),
+  model: z.string().trim().min(1).max(160).optional(),
+  reasoningEnabled: z.boolean().optional(),
+});
+
+export type CreateBookOpeningTrialSceneInput = z.infer<typeof createBookOpeningTrialSceneSchema>;
+
 export const bookOpeningSessionStateSchema = z.object({
   sessionId: z.string(),
   turns: z.array(bookOpeningTurnSchema),
@@ -143,6 +229,8 @@ export const bookOpeningSessionStateSchema = z.object({
   missingNotes: z.array(z.string()),
   launchedNovelId: z.string().nullable(),
   launchedTitle: z.string().nullable(),
+  trialScenes: z.array(bookOpeningTrialSceneSchema).default([]),
+  adoptedTrialPreference: bookOpeningTrialPreferenceSchema.nullable().default(null),
 });
 
 export type BookOpeningSessionState = z.infer<typeof bookOpeningSessionStateSchema>;
@@ -168,6 +256,7 @@ export const launchBookOpeningSchema = z.object({
   worldSetupMode: z.enum(BOOK_OPENING_WORLD_MODES).optional(),
   runMode: z.enum(BOOK_OPENING_RUN_MODES).optional(),
   polishChapterTitles: z.boolean().optional(),
+  adoptedTrialId: z.string().trim().min(1).max(160).nullable().optional(),
   referenceBookAnalysisId: z.string().trim().max(160).nullable().optional(),
   referenceClosenessMode: z.enum(BOOK_OPENING_REFERENCE_CLOSENESS_MODES).optional(),
   provider: z.string().trim().min(1).max(80).optional(),
