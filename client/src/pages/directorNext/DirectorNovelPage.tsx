@@ -18,6 +18,7 @@ import DirectorStart from "@/components/directorNext/DirectorStart";
 import { ResizableWorkspace } from "@/components/layout/resizableWorkspace";
 import { previewStates, previewTimeline, previewView } from "./preview";
 import { NovelWorkspace, previewBook, resolveSavedReview } from "./workspace";
+import { formatBookHeaderSummary } from "./workspace/assets/bookOverviewSummary";
 import { useGenerationFollow, useWorkspaceActivity } from "./generation";
 import DirectorVersionControl from "@/components/directorVersion/DirectorVersionControl";
 import { ArrowLeft } from "lucide-react";
@@ -385,7 +386,15 @@ export default function DirectorNovelPage({ previewOnly = false }: { previewOnly
               </Button>
             </ActionTooltip>
           ) : null}
-          <h1 title={book?.novel.title} className="min-w-0 truncate text-lg font-semibold">{book?.novel.title ?? uiI18n.t("novelCreation", {ns: "directorNext"})}</h1>
+          <div className="min-w-0">
+            <h1 title={book?.novel.title} className="min-w-0 truncate text-lg font-semibold leading-tight">{book?.novel.title ?? uiI18n.t("novelCreation", {ns: "directorNext"})}</h1>
+            {book?.novel ? (() => {
+              const summary = formatBookHeaderSummary(book.novel, uiI18n.resolvedLanguage === "en" ? "en" : "zh-CN");
+              return summary ? (
+                <p title={summary} className="truncate text-xs text-muted-foreground">{summary}</p>
+              ) : null;
+            })() : null}
+          </div>
           {!preview ? <DirectorVersionControl novelId={novelId} version="v2"/> : <span className="text-sm">{uiI18n.t("directorV2", {ns: "directorNext"})}</span>}
           {!error && view ? <DirectorBadge view={view} novelId={novelId} modeOnly/> : null}
           <ActionTooltip

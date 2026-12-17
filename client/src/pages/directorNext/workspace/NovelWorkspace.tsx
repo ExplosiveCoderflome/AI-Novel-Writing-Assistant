@@ -336,7 +336,7 @@ export function NovelWorkspace({ book, preview = false, review, initialChapterId
         : selected.kind === "foreshadowing" || selected.kind === "resources" || selected.kind === "character_resources" ? <LedgerView book={book} selection={selected} onSelect={select} preview={preview}/>
         : selected.kind === "beat" || selected.kind === "plan" || (selected.kind === "volume" && book.planning) ? null : <AssetDetail book={book} selected={selected} onCharacter={openCharacter}
           onTalkToCharacter={preview ? undefined : id => openCharacter(id, false, "dialogue")}
-          onEditCharacter={id => openCharacter(id, true)} onSelect={select} preview={preview} />}
+          onEditCharacter={id => openCharacter(id, true)} onSelect={select} onHandoffToBookEdit={preview ? undefined : onHandoffToBookEdit} preview={preview} />}
     </section>;
   const showVolumeSummary = savedReview ? savedReview.type === "volume_strategy" : selected.kind === "volumes" || selected.kind === "volume";
   const readingPane = showVolumeSummary && !preview ? <VolumeEmphasisProvider book={book}>{content}</VolumeEmphasisProvider> : content;

@@ -30,6 +30,7 @@
 - **所有 `NovelWorld` 写入必须使用 UTC `Date`/ISO 时间**：禁止在 raw SQL 中再写入 SQLite 无时区 `CURRENT_TIMESTAMP`；历史旧档读取统一经 `parseWorldTimestamp` 转为 UTC，保存冲突校验在 `applyPlan.ts` 通过内容快照条件更新兼容旧档且保持真实并发 409 拦截。
 - **角色生成提示词不得将 `maxTokensBudget` 设为 `0`**：凡声明了 `preferredGroups` 或调用 `renderSelectedContextBlocks` 的提示词资产，必须配置正数预算并将关键规则沉淀到 `essential_constraints`。
 - **全书级规划提示词必须携带 `whole_book_direction` 必选块**：书级合约、分卷策略与分卷审查不能只靠可选块传递全书路线。必选块超预算时仍会全部放入，并挤掉后续可选块，因此新增必选内容前要按真实篇幅核算预算。单行压缩的长文本超预算时只剩标题，需要截断的长输入应保留换行。
+- **区分 `ending_flavor`（结局气质）与具体结局方向（#443 P0-1）**：`bookContractInput` 不再把 `StoryMacroPlan.decomposition.ending_flavor` 塞进 `candidate.endingDirection`，仅提取故事输入中显式的「结局方向」行（`ending_flavor` 继续由 `whole_book_direction` 单独传递），预览审查标签统一正名为「结局气质」。V2 工作台通过 `readDirectorWorkspace` 投影书级基础信息、只读 `roadmap`、`macroCurrentPhase` 与 `endingFlavor`，并同步纳入 `workspaceStatus` 变更指纹。
 - **向后兼容旧书**：未包含 `mechanics`、`roadmap` 或 `sliceScope` 的历史小说保持只读兼容，打开页面不触发批量重算或自动改写。
 - **宏观规划持久化与阶段索引契约**：
   - `StoryMacroPlan.constraintEngineJson` 是 `mechanics` 与 `roadmap` 的唯一持久化落点（无单独数据库列）；`StoryMacroPlanService.updatePlan` 未显式提交这两项时必须继承既有值，避免普通编辑或锁定/解锁字段意外清空。

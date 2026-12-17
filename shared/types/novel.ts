@@ -140,6 +140,17 @@ export interface SimpleCreationShelfProjection {
     directorEpoch?: number;
     activeManuscriptProjectId?: string | null;
     worldId?: string | null;
+    genreId?: string | null;
+    genreName?: string | null;
+    primaryStoryModeId?: string | null;
+    primaryStoryModeName?: string | null;
+    secondaryStoryModeId?: string | null;
+    secondaryStoryModeName?: string | null;
+    targetAudience?: string | null;
+    narrativePov?: NarrativePov | null;
+    writingLanguage?: WritingLanguage | null;
+    bookSellingPoint?: string | null;
+    volumeCount?: number;
   };
   progress: {
     directorTaskId: string | null;

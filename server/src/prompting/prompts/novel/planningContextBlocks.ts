@@ -122,8 +122,8 @@ function formatCandidateDigest(candidate: DirectorCandidate): string {
     `protagonist path: ${candidate.protagonistPath}`,
     `hook strategy: ${candidate.hookStrategy}`,
     `progression loop: ${candidate.progressionLoop}`,
-    `ending direction: ${candidate.endingDirection}`,
-  ].join("\n");
+    candidate.endingDirection?.trim() ? `ending direction: ${candidate.endingDirection.trim()}` : "",
+  ].filter(Boolean).join("\n");
 }
 
 function formatLatestBatchDigest(batch: DirectorCandidateBatch | undefined): string {

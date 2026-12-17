@@ -35,20 +35,33 @@ export function modelOptions(context: StepContext) {
   const input = requireLaunch(context.contract);
   return {provider: context.contract.modelConfig.route, model: context.contract.modelConfig.model, temperature: input.temperature};
 }
+export function extractExplicitEndingDirection(storyInput: string | null | undefined): string {
+  if (!storyInput?.trim()) return "";
+  for (const line of storyInput.split(/\r?\n/g)) {
+    const match = line.trim().match(/^(?:结局方向|Ending Direction)\s*[：:]\s*(.+)$/i);
+    if (match?.[1]?.trim()) {
+      return match[1].trim();
+    }
+  }
+  return "";
+}
+
 export async function bookContractInput(context: StepContext, macroService: StoryMacroPlanService): Promise<DirectorBookContractPromptInput> {
   const input = requireLaunch(context.contract);
   const novel = await prisma.novel.findUniqueOrThrow({where: {id: context.contract.novelId}});
   const macro = await macroService.getPlan(novel.id);
   if (!macro?.decomposition) throw new Error("缺少已保存的故事宏观规划。");
   const decomposition = macro.decomposition;
+  const explicitEndingDirection = extractExplicitEndingDirection(input.storyInput);
   return {idea: input.storyInput, targetChapterCount: input.estimatedChapterCount, storyMacroPlan: macro,
     context: {title: novel.title, description: novel.description ?? undefined, targetAudience: novel.targetAudience ?? undefined,
       bookSellingPoint: novel.bookSellingPoint ?? undefined, genreId: novel.genreId ?? undefined, estimatedChapterCount: input.estimatedChapterCount},
     // Only project already-structured story output. No legacy task seed or invented creative judgment.
     // The full story input is already the idea seed; repeating it here crowds the whole-book roadmap out of the budget.
+    // Never substitute `ending_flavor` (ending tone/resonance) for a concrete `endingDirection`; `whole_book_direction` carries `ending_flavor` separately.
     candidate: {id: novel.id, workingTitle: novel.title, logline: novel.description?.trim() || novel.title, positioning: novel.targetAudience ?? "",
       sellingPoint: decomposition.selling_point, coreConflict: decomposition.core_conflict, protagonistPath: decomposition.growth_path,
-      endingDirection: decomposition.ending_flavor, hookStrategy: decomposition.main_hook, progressionLoop: decomposition.progression_loop,
+      endingDirection: explicitEndingDirection, hookStrategy: decomposition.main_hook, progressionLoop: decomposition.progression_loop,
       whyItFits: "", toneKeywords: [], targetChapterCount: input.estimatedChapterCount}};
 }
 

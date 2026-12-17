@@ -1,5 +1,6 @@
 import type {SimpleCreationShelfProjection} from "../novel.js";
 import type {Character} from "../novelCharacter.js";
+import type {BookRoadmap} from "../storyMacro.js";
 import type {StoryWorldSlice} from "../storyWorldSlice.js";
 import type {World, WorldStructuredData} from "../world.js";
 import type {PayoffLedgerItem} from "../payoffLedger.js";
@@ -44,4 +45,7 @@ export type DirectorWorkspaceMaterials = Omit<ShelfMaterials, "world" | "charact
     relationshipMainline?: string | null;
     absoluteRedLines?: string[];
   };
+  roadmap?: BookRoadmap | null;
+  macroCurrentPhase?: number | null;
+  endingFlavor?: string | null;
 };

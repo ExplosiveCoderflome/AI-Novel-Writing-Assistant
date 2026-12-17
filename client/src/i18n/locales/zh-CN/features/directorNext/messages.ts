@@ -465,6 +465,7 @@ export default {
   "growthPath": "成长路线",
   "mainPayoff": "主要兑现",
   "endingDirection": "结局方向",
+  "endingFlavor": "结局气质",
   "fixedConstraints": "固定约束",
   "readingPromise": "阅读承诺",
   "protagonistAppeal": "主角吸引力",

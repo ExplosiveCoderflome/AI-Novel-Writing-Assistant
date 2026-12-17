@@ -76,6 +76,13 @@ export function describeWorkspaceFocus(
     };
   }
 
+  if (selection.kind === "book_overview") {
+    return {
+      label: isEn ? "Book info & whole-book goal" : "作品信息与全书目标",
+      context: "作者当前正在查看本书的作品基本信息、全书目标与全书发展路线。",
+    };
+  }
+
   if (selection.kind === "story") {
     return {
       label: isEn ? "Story plan & book contract" : "故事总规划与创作约定",
