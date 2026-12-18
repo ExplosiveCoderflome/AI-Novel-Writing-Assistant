@@ -7,7 +7,7 @@ store.recordFailedMode = async () => {};
 const compat = require("../dist/llm/compatibility/index.js");
 const factory = require("../dist/llm/factory.js");
 const structuredFallbackSettings = require("../dist/llm/structuredFallbackSettings.js");
-const { isDeepSeekThinkingModeProvider } = require("../dist/llm/reasoning.js");
+const { isDeepSeekThinkingModeProvider, resolveProviderReasoningBehavior } = require("../dist/llm/reasoning.js");
 const structuredInvoke = require("../dist/llm/structuredInvoke.js");
 
 const schema = z.object({ ok: z.literal(true) });
@@ -82,6 +82,106 @@ test("a user override cannot suppress the official DeepSeek Flash thinking-off p
   assert.equal(resolved.reasoningEnabled, false);
   assert.deepEqual(resolved.modelKwargs.thinking, { type: "disabled" });
   assert.equal(resolved.modelKwargs.reasoning_effort, undefined);
+});
+
+test("official DeepSeek Flash disables thinking on Responses and Anthropic protocols", async (t) => {
+  factory.setProviderSecretCache("deepseek", { key: "fixture-key", reasoningEnabled: true, reasoningEffort: "high" });
+  t.after(() => factory.setProviderSecretCache("deepseek", null));
+  const input = { ...official, model: "deepseek-v4-flash" };
+  await compat.saveCapability(input, staleProfile(input));
+
+  const responsesOff = resolveProviderReasoningBehavior({
+    provider: "deepseek",
+    baseURL: input.baseURL,
+    model: input.model,
+    requestProtocol: "openai_responses",
+    reasoningEnabled: false,
+    minimizeRequiredThinking: true,
+  });
+  assert.equal(responsesOff.reasoningEnabled, false);
+  assert.equal(responsesOff.reasoningEffort, null);
+  assert.deepEqual(responsesOff.modelKwargs, { reasoning: { effort: "none" } });
+  assert.equal(responsesOff.modelKwargs.reasoning_effort, undefined);
+
+  for (const requestProtocol of ["openai_responses", "anthropic"]) {
+    for (const reasoningEnabled of [undefined, true]) {
+      const resolved = await factory.resolveLLMClientOptions("deepseek", {
+        ...input,
+        executionMode: "structured",
+        requestProtocol,
+        reasoningEnabled,
+        reasoningEffort: "high",
+      });
+      assert.equal(resolved.requestProtocol, requestProtocol);
+      assert.equal(resolved.reasoningEnabled, false, requestProtocol);
+      assert.equal(resolved.reasoningForcedOff, true, requestProtocol);
+      if (requestProtocol === "openai_responses") {
+        assert.deepEqual(resolved.modelKwargs, { reasoning: { effort: "none" } }, requestProtocol);
+      } else {
+        assert.deepEqual(resolved.modelKwargs, { thinking: { type: "disabled" } }, requestProtocol);
+      }
+    }
+    const plainOff = await factory.resolveLLMClientOptions("deepseek", {
+      ...input,
+      requestProtocol,
+      reasoningEnabled: false,
+    });
+    assert.equal(plainOff.reasoningEnabled, false, requestProtocol);
+    if (requestProtocol === "openai_responses") {
+      assert.deepEqual(plainOff.modelKwargs, { reasoning: { effort: "none" } }, requestProtocol);
+    } else {
+      assert.deepEqual(plainOff.modelKwargs, { thinking: { type: "disabled" } }, requestProtocol);
+    }
+  }
+
+  const responsesOn = await factory.resolveLLMClientOptions("deepseek", {
+    ...input,
+    requestProtocol: "openai_responses",
+    reasoningEnabled: true,
+    reasoningEffort: "max",
+  });
+  assert.equal(responsesOn.reasoningEnabled, true);
+  assert.deepEqual(responsesOn.modelKwargs.reasoning, { effort: "max" });
+
+  const relay = resolveProviderReasoningBehavior({
+    provider: "custom_relay_flash",
+    baseURL: "https://relay.invalid/v1",
+    model: "deepseek-flash",
+    requestProtocol: "openai_responses",
+    reasoningEnabled: false,
+    minimizeRequiredThinking: true,
+  });
+  assert.equal(relay.modelKwargs, undefined);
+  assert.equal(relay.reasoningEnabled, false);
+});
+
+test("anthropic transport sends thinking disabled for official DeepSeek", async () => {
+  const { HumanMessage } = require("@langchain/core/messages");
+  const { createAnthropicLLM } = require("../dist/llm/anthropicClient.js");
+  const original = global.fetch;
+  let body;
+  global.fetch = async (_url, init) => {
+    body = JSON.parse(init.body);
+    return new Response(JSON.stringify({
+      content: [{ type: "text", text: "ok" }],
+      usage: { input_tokens: 1, output_tokens: 1 },
+    }));
+  };
+  try {
+    const llm = createAnthropicLLM({
+      model: "deepseek-flash",
+      baseURL: "https://api.deepseek.com/anthropic",
+      temperature: 0.2,
+      maxTokens: 32,
+      apiKey: "fixture",
+      modelKwargs: { thinking: { type: "disabled" } },
+    });
+    await llm.invoke([new HumanMessage("ok")]);
+    assert.deepEqual(body.thinking, { type: "disabled" });
+    assert.equal(body.model, "deepseek-flash");
+  } finally {
+    global.fetch = original;
+  }
 });
 
 test("relay endpoints keep omitting an unconfirmed thinking control", async (t) => {

@@ -136,16 +136,30 @@ export function resolveProviderReasoningBehavior(input: {
   const effectiveEffort: ReasoningEffort | null = isDeepSeek ? deepSeekEffort : explicitEffort;
 
   if (protocol === "anthropic") {
+    // The Anthropic-compatible endpoint keeps thinking on unless thinking.type is sent.
     return {
       reasoningEnabled: enabled,
       reasoningEffort: null,
-      modelKwargs: undefined,
+      modelKwargs: !enabled && isOfficialDeepSeekThinkingModel(input)
+        ? { thinking: { type: "disabled" } }
+        : undefined,
       includeRawResponse: false,
       usesAccumulatedStreamDeltas: false,
     };
   }
 
   if (protocol === "openai_responses") {
+    // Official Flash/Pro on /v1/responses stay in thinking mode unless effort is none.
+    // reasoningRequired must not replace that with low or turn thinking back on.
+    if (!enabled && isOfficialDeepSeekThinkingModel(input)) {
+      return {
+        reasoningEnabled: false,
+        reasoningEffort: null,
+        modelKwargs: { reasoning: { effort: "none" } },
+        includeRawResponse: true,
+        usesAccumulatedStreamDeltas: false,
+      };
+    }
     const minimized = Boolean(input.minimizeRequiredThinking && !enabled && profile.reasoningRequired);
     const responsesEffort = minimized
       ? "low"

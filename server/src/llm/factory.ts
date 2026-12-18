@@ -464,8 +464,9 @@ export async function resolveLLMClientOptions(
     model,
     baseURL: capabilityBaseURL,
   });
-  const effectiveReasoningEnabled = reasoningBehavior.reasoningEnabled
-    || (!officialStructuredDeepSeek && modernStructuredThinking && capability.reasoningRequired === true);
+  const effectiveReasoningEnabled = !officialStructuredDeepSeek && (
+    reasoningBehavior.reasoningEnabled || (modernStructuredThinking && capability.reasoningRequired === true)
+  );
   const modelKwargs = {
     ...(reasoningBehavior.modelKwargs ?? {}),
     ...baseModelKwargs,
@@ -538,6 +539,7 @@ export function createLLMFromResolvedOptions(resolved: ResolvedLLMClientOptions)
       temperature: resolved.temperature,
       maxTokens: resolved.maxTokens,
       timeoutMs: resolved.timeoutMs,
+      modelKwargs: resolved.modelKwargs,
     }) as ChatOpenAI
     : new ChatOpenAI({
       apiKey: resolved.apiKey ?? "ollama",
