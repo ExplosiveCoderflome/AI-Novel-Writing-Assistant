@@ -33,8 +33,10 @@ function runSelectionFixture(mode) {
   fs.mkdirSync(path.join(root, "tests/directorNext/application"), { recursive: true });
   copyRunner(root);
   const output = path.join(root, "selected.jsonl");
-  for (const name of [...databaseScenarios, "unit.test.js"]) {
-    fs.writeFileSync(path.join(root, "tests/directorNext/application", name),
+  fs.mkdirSync(path.join(root, "tests/e2e"));
+  for (const name of [...databaseScenarios, "unit.test.js", "api.test.js"]) {
+    const directory = name === "api.test.js" ? "tests/e2e" : "tests/directorNext/application";
+    fs.writeFileSync(path.join(root, directory, name),
       `require("node:fs").appendFileSync(${JSON.stringify(output)}, ${JSON.stringify(name + "\n")});\n`);
   }
   const env = { ...process.env, ANW_TEST_SKIP_SQLITE_PRELOAD: "1" };
@@ -46,12 +48,12 @@ function runSelectionFixture(mode) {
   return fs.readFileSync(output, "utf8").trim().split(/\r?\n/).sort();
 }
 
-test("fast mode does not execute director database scenarios", () => {
+test("fast mode excludes live API and director database scenarios", () => {
   assert.deepEqual(runSelectionFixture("fast"), ["unit.test.js"]);
 });
 
-test("integration mode executes every director database scenario", () => {
-  assert.deepEqual(runSelectionFixture("integration"), [...databaseScenarios].sort());
+test("integration mode includes API tests and every director database scenario", () => {
+  assert.deepEqual(runSelectionFixture("integration"), [...databaseScenarios, "api.test.js"].sort());
 });
 
 test("fast mode isolates module state between test files", () => {

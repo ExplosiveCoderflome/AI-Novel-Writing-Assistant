@@ -90,9 +90,13 @@ test("manual chapter removal policy runs without persistence or production depen
 
 test("manual chapter orchestration delegates transactions without loading production execution", () => {
   const application = compiled("services/novel/chapterEditor/application/ManualChapterService.ts");
-  assert.match(application, /persistence\/ManualChapterStore/);
-  assert.doesNotMatch(application, /require\("[^"\n]*db\/prisma"\)|\$transaction/);
-  assert.doesNotMatch(application, /ChapterProduction|NovelDirectorPipelineRuntime|NovelDirectorRuntimeOrchestrator/);
+  const facade = compiled("services/novel/chapterEditor/index.ts");
+  assert.match(facade, /persistence\/ManualChapterStore/);
+  vm.runInNewContext(application, {
+    exports: {},
+    require: (name) => assert.fail(`Manual chapter orchestration loaded ${name}`),
+  });
+  assert.doesNotMatch(application, /\$transaction/);
   const store = compiled("services/novel/chapterEditor/persistence/ManualChapterStore.ts");
   assert.doesNotMatch(store, /ChapterArtifactProjectionService|novelChapterArtifacts|novelCoreSupport|NovelSideEffectJobHandlers|NovelSideEffectWorker/);
   const crud = compiled("services/novel/novelCoreCrudService.ts");
