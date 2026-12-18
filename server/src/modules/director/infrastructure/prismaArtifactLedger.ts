@@ -1,10 +1,11 @@
 import type { PrismaClient } from "@prisma/client";
 import { prisma } from "../../../db/prisma";
 import { FactIntegrityError } from "../domain";
-import type {
-  ArtifactRef,
-  ArtifactStatus,
-  ArtifactType,
+import {
+  AUXILIARY_DIRECTOR_ARTIFACT_TYPES,
+  type ArtifactRef,
+  type ArtifactStatus,
+  type ArtifactType,
 } from "../domain";
 import type { ArtifactLedger } from "../application/ports";
 
@@ -43,7 +44,10 @@ export class PrismaArtifactLedger implements ArtifactLedger {
 
   async listByNovel(novelId: string): Promise<ArtifactRef[]> {
     const rows = await this.db.directorNextArtifact.findMany({
-      where: { novelId },
+      where: {
+        novelId,
+        type: { notIn: [...AUXILIARY_DIRECTOR_ARTIFACT_TYPES] },
+      },
       orderBy: [{ scope: "asc" }, { type: "asc" }, { version: "desc" }],
       select: {
         type: true,

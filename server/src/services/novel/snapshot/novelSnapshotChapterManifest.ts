@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { NovelSnapshotCoverage } from "@ai-novel/shared/types/novelSnapshot";
+import { NOVEL_SNAPSHOT_CHAPTER_MANIFEST_TYPE } from "../../../modules/director/domain/auxiliaryArtifacts";
 import { prisma } from "../../../db/prisma";
 import {
   parseStoredNovelSnapshot,
@@ -11,7 +12,7 @@ import {
   hasNonEmptySnapshotProse,
 } from "./snapshotCoverage";
 
-export const SNAPSHOT_CHAPTER_MANIFEST_ARTIFACT_TYPE = "novel_snapshot_chapter_manifest";
+export const SNAPSHOT_CHAPTER_MANIFEST_ARTIFACT_TYPE = NOVEL_SNAPSHOT_CHAPTER_MANIFEST_TYPE;
 export const SNAPSHOT_CHAPTER_MANIFEST_VERSION = 1 as const;
 
 const LEGACY_MANIFEST_BACKFILL_BATCH_SIZE = 5;

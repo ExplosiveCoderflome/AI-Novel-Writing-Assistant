@@ -1,10 +1,14 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { NovelSnapshotMeta, NovelSnapshotSource } from "@ai-novel/shared/types/novelSnapshot";
+import {
+  NOVEL_SNAPSHOT_META_INDEX_TYPE,
+  NOVEL_SNAPSHOT_META_TYPE,
+} from "../../../modules/director/domain/auxiliaryArtifacts";
 import { prisma } from "../../../db/prisma";
 
-const SNAPSHOT_META_ENTRY_TYPE = "novel_snapshot_meta";
-const LEGACY_SNAPSHOT_META_INDEX_TYPE = "novel_snapshot_meta_index";
+const SNAPSHOT_META_ENTRY_TYPE = NOVEL_SNAPSHOT_META_TYPE;
+const LEGACY_SNAPSHOT_META_INDEX_TYPE = NOVEL_SNAPSHOT_META_INDEX_TYPE;
 
 function entryRowId(novelId: string, snapshotId: string): string {
   return `${novelId}:${SNAPSHOT_META_ENTRY_TYPE}:${snapshotId}`;

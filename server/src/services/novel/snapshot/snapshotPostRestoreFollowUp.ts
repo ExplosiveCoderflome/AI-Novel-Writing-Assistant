@@ -4,6 +4,7 @@ import type {
   NovelSnapshotPostRestoreTaskKind,
   NovelSnapshotRetryFollowUpsResult,
 } from "@ai-novel/shared/types/novelSnapshot";
+import { NOVEL_SNAPSHOT_RESTORE_FOLLOWUP_TYPE } from "../../../modules/director/domain/auxiliaryArtifacts";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { reverifyChapterVoiceSamples } from "../characterDialogue/voiceReverification";
@@ -15,13 +16,14 @@ import {
 import { buildChapterArtifactContentHash } from "../runtime/artifactSync/ChapterArtifactContentVersion";
 import { CHAPTER_ARTIFACT_BOUNDARY_TYPE } from "../runtime/artifactSync/ChapterArtifactSyncBoundary";
 
-const PENDING_FOLLOWUP_ARTIFACT_TYPE = "novel_snapshot_restore_followup_pending";
+const PENDING_FOLLOWUP_ARTIFACT_TYPE = NOVEL_SNAPSHOT_RESTORE_FOLLOWUP_TYPE;
 
 interface StoredPendingFollowUpRecord {
   chapterId: string;
   chapterOrder: number;
   chapterTitle: string;
   contentHash: string;
+  lifecycle?: "pending" | "consumed";
   failedTasks: Array<{
     task: NovelSnapshotPostRestoreTaskKind;
     error: string;
@@ -45,6 +47,9 @@ function parsePendingRecord(raw: string | null | undefined): StoredPendingFollow
   try {
     const parsed = JSON.parse(raw) as Partial<StoredPendingFollowUpRecord>;
     if (!parsed || typeof parsed !== "object" || typeof parsed.chapterId !== "string") {
+      return null;
+    }
+    if (parsed.lifecycle === "consumed") {
       return null;
     }
     return {
@@ -334,6 +339,7 @@ export async function runChapterPostRestoreFollowUps(params: {
         chapterTitle,
         contentHash,
         failedTasks: mergedFailedTasks,
+        lifecycle: "pending",
       };
       const contentRef = JSON.stringify(nextRecord);
       const nextRowHash = createHash("sha256").update(contentRef).digest("hex").slice(0, 24);
@@ -345,13 +351,13 @@ export async function runChapterPostRestoreFollowUps(params: {
           type: PENDING_FOLLOWUP_ARTIFACT_TYPE,
           scope: chapterId,
           version: 1,
-          status: "pending",
+          status: "confirmed",
           protectedUserContent: false,
           contentRef,
           contentHash: nextRowHash,
         },
         update: {
-          status: "pending",
+          status: "confirmed",
           contentRef,
           contentHash: nextRowHash,
         },

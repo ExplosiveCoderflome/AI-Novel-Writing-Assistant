@@ -7,6 +7,10 @@ import {
   type BatchStageSummarySettings,
   type BatchStageSummaryStoredPayload,
 } from "@ai-novel/shared/types/director/batchStageSummary";
+import {
+  BATCH_STAGE_SUMMARY_ARTIFACT_TYPE,
+  BATCH_STAGE_SUMMARY_SETTINGS_TYPE,
+} from "../../../../modules/director/domain/auxiliaryArtifacts";
 import { prisma } from "../../../../db/prisma";
 import { withSqliteRetry } from "../../../../db/sqliteRetry";
 import {
@@ -18,9 +22,8 @@ import {
   type BatchStageSummaryDb,
 } from "./loader";
 
-export const BATCH_STAGE_SUMMARY_SETTINGS_TYPE = "director_batch_stage_summary_settings";
+export { BATCH_STAGE_SUMMARY_ARTIFACT_TYPE, BATCH_STAGE_SUMMARY_SETTINGS_TYPE };
 export const BATCH_STAGE_SUMMARY_SETTINGS_SCOPE = "book";
-export const BATCH_STAGE_SUMMARY_ARTIFACT_TYPE = "director_batch_stage_summary";
 
 const DEFAULT_SETTINGS: BatchStageSummarySettings = {
   autoRunOnBatchComplete: false,
