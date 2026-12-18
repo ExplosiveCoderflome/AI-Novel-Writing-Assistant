@@ -5,7 +5,7 @@ import {
   type ProviderRequestProtocol,
   type ReasoningEffort,
 } from "@ai-novel/shared/types/llm";
-import { resolveCapability, thinkingControlKwargs } from "./compatibility";
+import { isOfficialDeepSeekThinkingModel, resolveCapability, thinkingControlKwargs } from "./compatibility";
 
 const THINK_OPEN_TAG = "<think>";
 const THINK_CLOSE_TAG = "</think>";
@@ -107,8 +107,7 @@ export function isMiniMaxCompatibleProvider(provider: LLMProvider, baseURL?: str
   return resolveCapability({ provider, baseURL, model }).family === "minimax";
 }
 export function isDeepSeekThinkingModeProvider(provider: LLMProvider, baseURL?: string, model?: string): boolean {
-  const profile = resolveCapability({ provider, baseURL, model });
-  return profile.family === "deepseek" && profile.thinkingToggle.supported;
+  return isOfficialDeepSeekThinkingModel({ provider, baseURL, model });
 }
 export function isGlmThinkingModeProvider(provider: LLMProvider, baseURL?: string, model?: string): boolean {
   const profile = resolveCapability({ provider, baseURL, model });
@@ -137,16 +136,30 @@ export function resolveProviderReasoningBehavior(input: {
   const effectiveEffort: ReasoningEffort | null = isDeepSeek ? deepSeekEffort : explicitEffort;
 
   if (protocol === "anthropic") {
+    // The Anthropic-compatible endpoint keeps thinking on unless thinking.type is sent.
     return {
       reasoningEnabled: enabled,
       reasoningEffort: null,
-      modelKwargs: undefined,
+      modelKwargs: !enabled && isOfficialDeepSeekThinkingModel(input)
+        ? { thinking: { type: "disabled" } }
+        : undefined,
       includeRawResponse: false,
       usesAccumulatedStreamDeltas: false,
     };
   }
 
   if (protocol === "openai_responses") {
+    // Official Flash/Pro on /v1/responses stay in thinking mode unless effort is none.
+    // reasoningRequired must not replace that with low or turn thinking back on.
+    if (!enabled && isOfficialDeepSeekThinkingModel(input)) {
+      return {
+        reasoningEnabled: false,
+        reasoningEffort: null,
+        modelKwargs: { reasoning: { effort: "none" } },
+        includeRawResponse: true,
+        usesAccumulatedStreamDeltas: false,
+      };
+    }
     const minimized = Boolean(input.minimizeRequiredThinking && !enabled && profile.reasoningRequired);
     const responsesEffort = minimized
       ? "low"
@@ -180,6 +193,12 @@ export function resolveProviderReasoningBehavior(input: {
   }
   const miniMax = profile.family === "minimax";
   if (miniMax) modelKwargs = { ...modelKwargs, reasoning_split: true };
+  // Official Flash/Pro keep thinking on when the parameter is omitted. A saved
+  // probe can mark the toggle unsupported after seeing residual reasoning, and
+  // must not drop `thinking.type=disabled` once the caller asked for it off.
+  if (!enabled && isOfficialDeepSeekThinkingModel(input)) {
+    modelKwargs = { thinking: { type: "disabled" } };
+  }
   return {
     reasoningEnabled: enabled || minimized === true,
     reasoningEffort: minimized ? "low" : enabled ? effectiveEffort : null,

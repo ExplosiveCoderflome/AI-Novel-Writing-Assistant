@@ -2,10 +2,10 @@ import type { StructuredFailureReason, StructuredResponseEvidence } from "@ai-no
 import { toJSONSchema, type ZodType } from "zod";
 import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { ModelRouteRequestProtocol } from "@ai-novel/shared/types/novel";
-import { resolveCapability, storedCapability, type StructuredMode } from "./compatibility";
+import { isOfficialDeepSeekThinkingModel, resolveCapability, storedCapability, type StructuredMode } from "./compatibility";
 import { getProviderDefaultBaseUrl, isBuiltInProvider } from "./providers";
 import { isDeepSeekThinkingModeProvider, isGlmThinkingModeProvider } from "./reasoning";
-import { describeProviderDefaultTruncation } from "../platform/llm/diagnostics/structuredEvidence";
+import { describeEmptyResponseDiagnostics, describeProviderDefaultTruncation } from "../platform/llm/diagnostics/structuredEvidence";
 
 export type StructuredExecutionMode = "plain" | "structured";
 export type StructuredOutputStrategy = "json_schema" | "json_object" | "tool_calling" | "prompt_json";
@@ -306,6 +306,7 @@ export function resolveStructuredOutputProfile(input: Parameters<typeof resolveB
   const builtin = resolveBuiltinStructuredOutputProfile(input);
   const capability = resolveCapability(input);
   const stored = storedCapability(input);
+  const officialDeepSeekThinking = isOfficialDeepSeekThinkingModel(input);
   const customEndpoint = !isBuiltInProvider(input.provider)
     || Boolean(input.baseURL && extractHost(input.baseURL) !== extractHost(getProviderDefaultBaseUrl(input.provider)));
   const modes = stored?.structuredModes ?? (capability.family === "spark" ? ["prompt_only" as const] : [
@@ -318,10 +319,13 @@ export function resolveStructuredOutputProfile(input: Parameters<typeof resolveB
   return { ...builtin, structuredModes: modes, failedModes: capability.failedModes,
     nativeJsonSchema: available.includes("json_schema"), nativeJsonObject: available.includes("json_object"),
     preferredStructuredStrategy: available[0] === "prompt_only" || !available[0] ? "prompt_json" : available[0],
-    supportsReasoningToggle: capability.thinkingToggle.supported,
+    supportsReasoningToggle: officialDeepSeekThinking || capability.thinkingToggle.supported,
     // Unknown gateways must not inherit request-level thinking-on defaults.
     // A saved probe or override remains authoritative about usable controls.
-    requiresNonThinkingForStructured: stored ? capability.thinkingToggle.supported : customEndpoint || builtin.requiresNonThinkingForStructured,
+    // Official DeepSeek Flash/Pro are the exception: their disable parameter is
+    // documented, and a stale probe must not leave structured calls thinking.
+    requiresNonThinkingForStructured: officialDeepSeekThinking
+      || (stored ? capability.thinkingToggle.supported : customEndpoint || builtin.requiresNonThinkingForStructured),
   };
 }
 
@@ -529,6 +533,23 @@ export class StructuredOutputError extends Error {
   }
 }
 
+const EMPTY_RESPONSE_STRATEGY_LABELS: Record<StructuredOutputStrategy, string> = {
+  json_schema: "原生 JSON Schema",
+  json_object: "原生 JSON",
+  tool_calling: "工具调用",
+  prompt_json: "提示词 JSON",
+};
+
+export function describeEmptyResponseMessage(response?: StructuredResponseEvidence, strategies?: StructuredOutputStrategy[]): string {
+  const detail = describeEmptyResponseDiagnostics(response);
+  const tried = [...new Set(strategies ?? [])];
+  if (tried.length > 1) {
+    const names = tried.map((strategy) => EMPTY_RESPONSE_STRATEGY_LABELS[strategy]).join("、");
+    return `模型在${names}下都返回了空内容，没有收到可用正文。这是渠道空响应，不是格式或内容校验失败。${detail}请重试；若持续出现，请检查思考设置或更换模型。`;
+  }
+  return `模型返回了空内容，没有收到可用正文。${detail}请重试；若持续出现，请检查渠道兼容性、思考设置或更换模型。`;
+}
+
 export function describeStructuredResponseFailure(reason: StructuredFailureReason | "model_unavailable", response?: StructuredResponseEvidence): {
   category: StructuredOutputErrorCategory;
   message: string;
@@ -541,7 +562,7 @@ export function describeStructuredResponseFailure(reason: StructuredFailureReaso
     case "empty_response":
       return {
         category: "empty_response",
-        message: "模型返回了空内容，没有收到可用正文。请重试；若持续出现，请检查渠道兼容性、思考设置或更换模型。",
+        message: describeEmptyResponseMessage(response),
       };
     case "reasoning_budget_exhausted":
       return {
