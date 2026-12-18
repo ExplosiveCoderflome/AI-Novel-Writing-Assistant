@@ -1,5 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { mkdtempSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const path = require("node:path");
+
+// The read model imports Prisma before these tests supply their in-memory ports.
+const directory = mkdtempSync(path.join(tmpdir(), "manuscript-isolation-"));
+process.env.AI_NOVEL_APP_DATA_DIR = directory;
+process.env.DATABASE_URL = "file:" + path.join(directory, "empty.db").replaceAll("\\", "/");
+
 const { isManuscriptNovel, rejectLegacyManuscriptWrite, isCurrentSyncMarker } = require("../dist/modules/novel/manuscript/application/ManuscriptIsolation");
 const { readActiveManuscriptChapters } = require("../dist/modules/novel/manuscript/application/ManuscriptWorkspaceService");
 
