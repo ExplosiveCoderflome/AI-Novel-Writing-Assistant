@@ -10,6 +10,7 @@
     "build:desktop": "tsc -p tsconfig.json --noEmit && node scripts/build-desktop.mjs",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/*.test.js tests/*.test.mjs src/**/*.test.mjs",
+    "test:quality": "node --experimental-strip-types --test tests/homeDirectorProgress.test.js tests/directorBookEntry.test.js tests/taskQueueWorkspaceContracts.test.js tests/bookOpeningReferenceBinding.test.js tests/bookOpeningShortStoryHandoff.test.js tests/i18n-list-story-titles.test.js tests/directorChapterEditing.test.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit"
   },

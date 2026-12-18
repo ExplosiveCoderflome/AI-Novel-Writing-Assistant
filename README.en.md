@@ -382,6 +382,8 @@ Web development accesses the server through Vite's same-origin `/api` proxy by d
 | `pnpm dev:site` | Preview the public intro and documentation site |
 | `pnpm build` | Build the shared package, server, and web client |
 | `pnpm typecheck` | Type-check the shared package, server, client, and desktop |
+| `pnpm verify:delivery` | Run the same build, contract checks, and isolated API tests as the PR workflow |
+| `pnpm test:e2e` | Build and run HTTP end-to-end tests without a running server or model credentials |
 | `pnpm test` | Run the server's fast tests |
 | `pnpm test:client` | Run client tests |
 | `pnpm check:docs-manifest` | Check the public documentation manifest and stage descriptions |

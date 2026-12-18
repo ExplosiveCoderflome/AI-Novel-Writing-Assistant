@@ -22,10 +22,5 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @ai-novel/shared build
-      - run: pnpm --filter @ai-novel/server prisma:generate
-      - run: pnpm --filter @ai-novel/server build
-      - run: pnpm --filter @ai-novel/server test:quality
-      - run: pnpm --filter @ai-novel/client typecheck
-      - name: Verify book handoff and recovery navigation
-        run: pnpm --filter @ai-novel/client exec node --experimental-strip-types --test tests/homeDirectorProgress.test.js tests/directorBookEntry.test.js tests/taskQueueWorkspaceContracts.test.js tests/bookOpeningReferenceBinding.test.js tests/bookOpeningShortStoryHandoff.test.js tests/i18n-list-story-titles.test.js
+      - name: Build, check contracts and verify the running API
+        run: pnpm verify:delivery
