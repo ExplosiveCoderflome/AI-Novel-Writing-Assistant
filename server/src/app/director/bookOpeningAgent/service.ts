@@ -39,6 +39,7 @@ import type {
 } from "@ai-novel/shared/types/director/bookGoal";
 import {
   buildOpeningBriefBookGoalContext,
+  resolveSuppliedEndingIdea,
   suggestBookEndingOptionsFromContext,
 } from "../bookGoal";
 import { launchBookFromOpeningSession } from "./launch";
@@ -429,10 +430,14 @@ export class BookOpeningAgentService {
       }
     }
     if (!latestBrief || (!latestBrief.workingTitle.trim() && !latestBrief.logline.trim())) {
-      throw new AppError("还没有形成开书方案，请先和 AI 聊一轮故事核心，再来推荐结局方向。", 400);
+      throw new AppError("还没有形成开书方案，请先和 AI 聊一轮故事核心，再来推荐结局方向。", 400, {
+        uiMessage: { key: "errors:bookOpeningEndingNeedsBrief" },
+      });
     }
     if (latestBrief.narrativeForm === "short_story") {
-      throw new AppError("短篇故事请直接在短篇创作页控制结尾，无需使用长篇全书目标推荐。", 400);
+      throw new AppError("短篇故事请直接在短篇创作页控制结尾，无需使用长篇全书目标推荐。", 400, {
+        uiMessage: { key: "errors:bookOpeningEndingShortStory" },
+      });
     }
 
     const writingLanguage: WritingLanguage = input.writingLanguage ?? latestBrief.writingLanguage ?? "zh-CN";
@@ -442,7 +447,7 @@ export class BookOpeningAgentService {
     });
     return suggestBookEndingOptionsFromContext({
       bookContextText,
-      currentEndingIdea: input.currentEndingIdea?.trim() || latestBrief.endingDirection.trim() || undefined,
+      currentEndingIdea: resolveSuppliedEndingIdea(input.currentEndingIdea, latestBrief.endingDirection),
       writingLanguage,
       provider: input.provider,
       model: input.model,

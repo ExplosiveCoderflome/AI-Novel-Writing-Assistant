@@ -24,6 +24,7 @@ import { AppError } from "../../../middleware/errorHandler";
 import { creativeCarryoverContractService } from "../../../services/novel/director/reference";
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
 import {
+  attachTentativeBookGoalStatement,
   buildFallbackBookGoalFromStatement,
   buildOpeningBriefBookGoalContext,
   organizeBookGoalFromInput,
@@ -325,15 +326,20 @@ export async function launchBookFromOpeningSession(input: {
         estimatedChapterCount,
         writingLanguage,
       });
+      const authorConfirmed = authorConfirmedEnding.trim().length > 0;
       initialBookGoal = await organizeBookGoalFromInput({
-        authorStatement: authorConfirmedEnding,
+        authorStatement: authorConfirmed ? authorConfirmedEnding : "",
+        authorStatementConfirmed: authorConfirmed,
         bookContextText,
-        tentativeAiEndingDirection: authorConfirmedEnding ? undefined : tentativeEnding,
+        tentativeAiEndingDirection: authorConfirmed ? undefined : tentativeEnding,
         aiAssumptions: referenceBrief.aiAssumptions,
         writingLanguage,
         provider: overrides?.provider,
         model: overrides?.model,
       });
+      if (initialBookGoal && !authorConfirmed && tentativeEnding) {
+        initialBookGoal = attachTentativeBookGoalStatement(initialBookGoal, tentativeEnding);
+      }
     } catch (error) {
       console.warn("[book-opening] Initial book goal organization failed; continuing launch", {
         sessionId,

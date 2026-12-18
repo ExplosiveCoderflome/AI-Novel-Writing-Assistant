@@ -213,7 +213,9 @@ test("BookOpeningBriefPanel lets authors pick a recommended ending, customize it
   assert.equal(suggested.length, 1);
   assert.equal(suggested[0].estimatedChapterCount, 420);
 
-  // 3. Click first ending option -> marks author-confirmed and fills textarea, then edit further
+  assert.equal(suggested[0].currentEndingIdea, "AI 暂定的宗门对质结局");
+
+  // 3. Clicking or tweaking an AI recommendation stays unconfirmed.
   const optionButtons = findAll((n) => n.type === "button" && JSON.stringify(n.props?.children).includes("出宗登顶九州丹道"));
   assert.equal(optionButtons.length, 1);
   optionButtons[0].props.onClick();
@@ -226,15 +228,28 @@ test("BookOpeningBriefPanel lets authors pick a recommended ending, customize it
   const launchButtons2 = findAll((n) => n.type === "Button" && JSON.stringify(n.props?.children).includes("bookOpeningLaunchCta"));
   launchButtons2[0].props.onClick();
   assert.match(launched[1].endingDirection, /不要后宫/);
-  assert.equal(launched[1].endingDirectionAuthorConfirmed, true);
+  assert.equal(launched[1].endingDirectionAuthorConfirmed, false);
 
-  // 4. Click "Leave open" -> clears ending without blocking launch
+  // 4. Leave open, then ask again: the cleared field is sent as an empty string.
   const clearButtons = findAll((n) => n.type === "button" && JSON.stringify(n.props?.children).includes("bookOpeningEndingLeaveOpenCta"));
   assert.equal(clearButtons.length, 1);
   clearButtons[0].props.onClick();
   renderPanel();
+  const suggestAfterClear = findAll((n) => n.type === "Button" && JSON.stringify(n.props?.children).includes("bookOpeningEndingSuggestCta"));
+  suggestAfterClear[0].props.onClick();
+  assert.equal(suggested.at(-1).currentEndingIdea, "");
   const launchButtons3 = findAll((n) => n.type === "Button" && JSON.stringify(n.props?.children).includes("bookOpeningLaunchCta"));
   launchButtons3[0].props.onClick();
   assert.equal(launched[2].endingDirection, "");
   assert.equal(launched[2].endingDirectionAuthorConfirmed, false);
+
+  // 5. Text written after the field was cleared is the author's own ending.
+  renderPanel();
+  const ownDraft = findAll((n) => n.type === "textarea");
+  ownDraft[0].props.onChange({ target: { value: "我自己写下的终局" } });
+  renderPanel();
+  const launchButtons4 = findAll((n) => n.type === "Button" && JSON.stringify(n.props?.children).includes("bookOpeningLaunchCta"));
+  launchButtons4[0].props.onClick();
+  assert.equal(launched[3].endingDirection, "我自己写下的终局");
+  assert.equal(launched[3].endingDirectionAuthorConfirmed, true);
 });

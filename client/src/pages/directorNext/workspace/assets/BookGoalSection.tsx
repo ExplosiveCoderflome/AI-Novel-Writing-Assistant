@@ -3,11 +3,17 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, Loader2, Lock, Pencil, Sparkles, Unlock, Wand2 } from "lucide-react";
 import {
   BOOK_GOAL_ITEM_KEYS,
+  bookGoalStatementSource,
+  buildOrganizeBookGoalRequest,
   createEmptyBookGoal,
+  formatBookEndingOptionStatement,
   hasBookGoalContent,
+  nextBookGoalDraftOrigin,
   normalizeBookGoal,
+  originFromBookGoal,
   type BookEndingOption,
   type BookGoal,
+  type BookGoalDraftOrigin,
   type BookGoalItemKey,
   type GoalSource,
 } from "@ai-novel/shared/types/director/bookGoal";
@@ -41,8 +47,8 @@ function sourceBadgeClass(source: GoalSource): string {
   return "bg-muted text-muted-foreground";
 }
 
-function buildOptionStatement(option: BookEndingOption): string {
-  return `${option.title}（${option.scaleLabel}）：${option.summary}`;
+function joinLabel(label: string, detail: string, writingLanguage: "zh-CN" | "en"): string {
+  return writingLanguage === "en" ? `${label}: ${detail}` : `${label}：${detail}`;
 }
 
 export function BookGoalSection({
@@ -65,6 +71,7 @@ export function BookGoalSection({
   const [endingOptions, setEndingOptions] = useState<BookEndingOption[]>([]);
   const [optionsNote, setOptionsNote] = useState<string | null>(null);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
+  const [statementOrigin, setStatementOrigin] = useState<BookGoalDraftOrigin>(() => originFromBookGoal(bookGoal));
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -74,6 +81,7 @@ export function BookGoalSection({
   useEffect(() => {
     if (editing) return;
     setDraft(effectiveBookGoal ? normalizeBookGoal(effectiveBookGoal, effectiveBookGoal.updatedAt) : createEmptyBookGoal());
+    setStatementOrigin(originFromBookGoal(effectiveBookGoal));
   }, [editing, effectiveBookGoal]);
 
   const invalidateWorkspace = async () => {
@@ -113,7 +121,7 @@ export function BookGoalSection({
   const suggestMutation = useMutation({
     mutationFn: async (currentEndingIdea?: string) => {
       const response = await suggestDirectorBookEndingOptions(novelId, {
-        currentEndingIdea: currentEndingIdea?.trim() || undefined,
+        ...(currentEndingIdea !== undefined ? { currentEndingIdea } : {}),
         writingLanguage,
       });
       if (!response.success || !response.data) {
@@ -142,11 +150,15 @@ export function BookGoalSection({
 
   const organizeMutation = useMutation({
     mutationFn: async () => {
-      const response = await organizeDirectorBookGoal(novelId, {
-        authorStatement: draft.authorStatement,
-        existingBookGoal: effectiveBookGoal,
+      const response = await organizeDirectorBookGoal(novelId, buildOrganizeBookGoalRequest({
+        statement: draft.authorStatement,
+        origin: statementOrigin,
+        existingBookGoal: normalizeBookGoal({
+          ...draft,
+          authorStatementSource: bookGoalStatementSource(statementOrigin),
+        }, draft.updatedAt),
         writingLanguage,
-      });
+      }));
       if (!response.success || !response.data?.bookGoal) {
         throw new Error(response.error || uiI18n.t("bookOverview.bookGoalOrganizeFailed", { ns: "directorNext" }));
       }
@@ -154,7 +166,13 @@ export function BookGoalSection({
     },
     onSuccess: (organized) => {
       setErrorMessage(null);
-      setDraft(normalizeBookGoal(organized, organized.updatedAt));
+      const keepAiStatement = statementOrigin !== "author" && draft.authorStatement.trim().length > 0;
+      setDraft(normalizeBookGoal({
+        ...organized,
+        authorStatement: keepAiStatement ? draft.authorStatement : organized.authorStatement,
+        authorStatementSource: keepAiStatement ? "ai_suggested" : organized.authorStatementSource,
+      }, organized.updatedAt));
+      if (keepAiStatement) setStatementOrigin("ai");
       toast.success(uiI18n.t("bookOverview.bookGoalOrganizeSuccess", { ns: "directorNext" }));
     },
     onError: (error) => {
@@ -211,9 +229,11 @@ export function BookGoalSection({
 
   const handleSelectEndingOption = (option: BookEndingOption) => {
     setSelectedOptionId(option.id);
+    setStatementOrigin("ai");
     setDraft((prev) => ({
       ...prev,
-      authorStatement: buildOptionStatement(option),
+      authorStatement: formatBookEndingOptionStatement(option, writingLanguage),
+      authorStatementSource: "ai_suggested",
       scaleLabel: option.scaleLabel,
       items: prev.items.map((item) => {
         if (item.key === "protagonist_end_state") {
@@ -232,6 +252,7 @@ export function BookGoalSection({
   const handleSave = () => {
     const normalized = normalizeBookGoal({
       ...draft,
+      authorStatementSource: bookGoalStatementSource(statementOrigin),
       updatedAt: new Date().toISOString(),
     });
     saveMutation.mutate(hasBookGoalContent(normalized) ? normalized : null);
@@ -355,8 +376,14 @@ export function BookGoalSection({
               rows={3}
               value={draft.authorStatement}
               onChange={(event) => {
+                const next = nextBookGoalDraftOrigin(statementOrigin, event.target.value);
                 setSelectedOptionId(null);
-                setDraft((prev) => ({ ...prev, authorStatement: event.target.value }));
+                setStatementOrigin(next.origin);
+                setDraft((prev) => ({
+                  ...prev,
+                  authorStatement: event.target.value,
+                  authorStatementSource: bookGoalStatementSource(next.origin),
+                }));
               }}
               placeholder={uiI18n.t("bookOverview.bookGoalAuthorStatementPlaceholder", { ns: "directorNext" })}
               className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm leading-6 text-foreground placeholder:text-muted-foreground"
@@ -399,7 +426,7 @@ export function BookGoalSection({
                       </div>
                       <p className="mt-1.5 text-xs leading-5 text-foreground/90">{option.summary}</p>
                       <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
-                        {uiI18n.t("bookOverview.bookGoalRecommendWhyFits", { ns: "directorNext" })}：{option.whyItFits}
+                        {joinLabel(uiI18n.t("bookOverview.bookGoalRecommendWhyFits", { ns: "directorNext" }), option.whyItFits, writingLanguage)}
                         {option.pacingFitNote ? ` · ${option.pacingFitNote}` : ""}
                       </p>
                     </button>
@@ -487,6 +514,7 @@ export function BookGoalSection({
               disabled={isMutating}
               onClick={() => {
                 setDraft(createEmptyBookGoal());
+                setStatementOrigin("open");
                 setSelectedOptionId(null);
               }}
             >
@@ -545,8 +573,13 @@ export function BookGoalSection({
         <div className="space-y-4">
           {displayGoal.authorStatement ? (
             <div className="space-y-1 rounded-xl bg-muted/20 px-4 py-3.5">
-              <div className="text-xs font-medium text-muted-foreground">
-                {uiI18n.t("bookOverview.bookGoalAuthorStatementLabel", { ns: "directorNext" })}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="text-xs font-medium text-muted-foreground">
+                  {uiI18n.t("bookOverview.bookGoalAuthorStatementLabel", { ns: "directorNext" })}
+                </div>
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${sourceBadgeClass(displayGoal.authorStatementSource ?? "author_locked")}`}>
+                  {uiI18n.t(`bookOverview.bookGoalSource_${displayGoal.authorStatementSource ?? "author_locked"}`, { ns: "directorNext" })}
+                </span>
               </div>
               <p className="whitespace-pre-wrap text-sm leading-7 text-foreground">
                 {displayGoal.authorStatement}

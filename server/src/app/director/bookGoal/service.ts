@@ -3,13 +3,17 @@ import type { LLMProvider } from "@ai-novel/shared/types/llm";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import type { BookOpeningBrief } from "@ai-novel/shared/types/director/bookOpeningAgent";
 import {
+  assignBookEndingOptionId,
   BOOK_GOAL_ITEM_KEYS,
+  isAuthoritativeBookGoalStatement,
   normalizeBookGoal,
   parseBookGoalJson,
+  resolveSuppliedEndingIdea,
   serializeBookGoal,
   type BookEndingOption,
   type BookEndingOptionsResult,
   type BookGoal,
+  type BookGoalItem,
   type BookGoalItemKey,
   type OrganizeBookGoalInput,
   type SuggestBookEndingOptionsInput,
@@ -52,7 +56,9 @@ export function formatBookGoalForPrompt(
   const labels = isEn ? ITEM_LABELS_EN : ITEM_LABELS_ZH;
   const lines = [
     goal.scaleLabel ? `${isEn ? "Scale" : "故事格局"}: ${goal.scaleLabel}` : null,
-    goal.authorStatement ? `${isEn ? "Author Statement" : "作者原话"}: ${goal.authorStatement}` : null,
+    goal.authorStatement
+      ? `${isEn ? "Author Statement" : "作者原话"} [${goal.authorStatementSource ?? "author_locked"}]: ${goal.authorStatement}`
+      : null,
     ...goal.items
       .filter((item) => item.value.trim().length > 0 || item.source !== "open")
       .map((item) => `- [${item.source}] ${labels[item.key]} (${item.key}): ${item.value || (isEn ? "(open)" : "（留白）")}`),
@@ -88,36 +94,58 @@ export function buildOpeningBriefBookGoalContext(
   return lines.join("\n");
 }
 
+function priorLockedItems(goal: BookGoal | null | undefined): Map<BookGoalItemKey, BookGoalItem> {
+  const locked = new Map<BookGoalItemKey, BookGoalItem>();
+  for (const item of goal?.items ?? []) {
+    if (item.source === "author_locked" && item.value.trim()) locked.set(item.key, item);
+  }
+  return locked;
+}
+
 export function enforceBookGoalSourceSafety(
   rawGoal: BookGoal,
   input: {
     authorStatement: string;
+    authorStatementConfirmed?: boolean;
     existingBookGoal?: BookGoal | null;
   },
 ): BookGoal {
-  const hasAuthorStatement = input.authorStatement.trim().length > 0;
-  if (hasAuthorStatement) {
-    return normalizeBookGoal(rawGoal, rawGoal.updatedAt);
-  }
-  const priorLockedKeys = new Set<BookGoalItemKey>(
-    (input.existingBookGoal?.items ?? [])
-      .filter((item) => item.source === "author_locked" && item.value.trim().length > 0)
-      .map((item) => item.key),
-  );
+  const authoritative = isAuthoritativeBookGoalStatement(input);
+  const locked = priorLockedItems(input.existingBookGoal);
+  const byKey = new Map(rawGoal.items.map((item) => [item.key, item]));
+  const items = BOOK_GOAL_ITEM_KEYS.map((key) => {
+    const prior = locked.get(key);
+    if (prior) {
+      return { key, value: prior.value, source: "author_locked" as const };
+    }
+    const item = byKey.get(key) ?? { key, value: "", source: "open" as const };
+    if (!authoritative && item.source === "author_locked") {
+      return {
+        ...item,
+        source: item.value.trim() ? "ai_suggested" as const : "open" as const,
+      };
+    }
+    return item;
+  });
   return normalizeBookGoal({
     ...rawGoal,
-    authorStatement: "",
-    items: rawGoal.items.map((item) => {
-      if (item.source === "author_locked" && !priorLockedKeys.has(item.key)) {
-        return {
-          ...item,
-          source: item.value.trim() ? "ai_suggested" : "open",
-        };
-      }
-      return item;
-    }),
+    authorStatement: authoritative ? input.authorStatement : "",
+    authorStatementSource: authoritative ? "author_locked" : (rawGoal.authorStatementSource === "ai_suggested" ? "ai_suggested" : "open"),
+    items,
   }, rawGoal.updatedAt);
 }
+
+export function attachTentativeBookGoalStatement(goal: BookGoal, statement: string): BookGoal {
+  const text = statement.trim();
+  if (!text) return goal;
+  return normalizeBookGoal({
+    ...goal,
+    authorStatement: text,
+    authorStatementSource: "ai_suggested",
+  }, goal.updatedAt);
+}
+
+export { resolveSuppliedEndingIdea };
 
 export function buildFallbackBookGoalFromStatement(
   authorStatement: string,
@@ -147,13 +175,16 @@ async function resolveProviderAndModel(input?: { provider?: string; model?: stri
   const provider = (input?.provider ?? selection?.provider) as LLMProvider | undefined;
   const model = input?.model ?? selection?.model;
   if (!provider || !model) {
-    throw new AppError("请先在模型设置中选择可用模型，再使用 AI 推荐或整理全书目标。", 400);
+    throw new AppError("请先在模型设置中选择可用模型，再使用 AI 推荐或整理全书目标。", 400, {
+      uiMessage: { key: "errors:bookGoalModelRequired" },
+    });
   }
   return { provider, model };
 }
 
 export async function organizeBookGoalFromInput(input: {
   authorStatement: string;
+  authorStatementConfirmed?: boolean;
   bookContextText: string;
   tentativeAiEndingDirection?: string;
   aiAssumptions?: string[];
@@ -164,7 +195,10 @@ export async function organizeBookGoalFromInput(input: {
   model?: string;
 }): Promise<BookGoal> {
   const { provider, model } = await resolveProviderAndModel(input);
-  const authorStatement = input.authorStatement.trim();
+  const authoritative = isAuthoritativeBookGoalStatement(input);
+  const authorStatement = authoritative ? input.authorStatement.trim() : "";
+  const tentativeAiEndingDirection = input.tentativeAiEndingDirection?.trim()
+    || (!authoritative ? input.authorStatement.trim() : "");
   const existingBookGoalText = formatBookGoalForPrompt(input.existingBookGoal, input.writingLanguage);
 
   const result = await runWithLlmUsageTracking(
@@ -174,7 +208,7 @@ export async function organizeBookGoalFromInput(input: {
       promptInput: {
         authorStatement,
         bookContextText: input.bookContextText,
-        tentativeAiEndingDirection: input.tentativeAiEndingDirection?.trim() || undefined,
+        tentativeAiEndingDirection: tentativeAiEndingDirection || undefined,
         aiAssumptions: input.aiAssumptions?.filter((item) => item.trim().length > 0),
         existingBookGoalText: existingBookGoalText || undefined,
       },
@@ -202,6 +236,7 @@ export async function organizeBookGoalFromInput(input: {
 
   return enforceBookGoalSourceSafety(normalized, {
     authorStatement,
+    authorStatementConfirmed: authoritative,
     existingBookGoal: input.existingBookGoal,
   });
 }
@@ -237,9 +272,7 @@ export async function suggestBookEndingOptionsFromContext(input: {
 
   const seenIds = new Set<string>();
   const options: BookEndingOption[] = result.output.options.slice(0, 4).map((opt, index) => {
-    const rawId = opt.id.trim() || `opt_${index + 1}`;
-    const id = seenIds.has(rawId) ? `${rawId}_${index + 1}` : rawId;
-    seenIds.add(id);
+    const id = assignBookEndingOptionId(opt.id, index, seenIds);
     return {
       id,
       title: opt.title.trim(),
@@ -288,7 +321,7 @@ async function loadNovelContextForBookGoal(db: PrismaClient, novelId: string) {
     },
   });
   if (!novel) {
-    throw new AppError("小说不存在。", 404);
+    throw new AppError("小说不存在。", 404, { uiMessage: { key: "errors:bookGoalNovelMissing" } });
   }
 
   const writingLanguage: WritingLanguage = novel.writingLanguage === "en" ? "en" : "zh-CN";
@@ -374,7 +407,7 @@ export class DirectorBookGoalService {
       select: { id: true, bookGoalJson: true },
     });
     if (!novel) {
-      throw new AppError("小说不存在。", 404);
+      throw new AppError("小说不存在。", 404, { uiMessage: { key: "errors:bookGoalNovelMissing" } });
     }
     return parseBookGoalJson(novel.bookGoalJson);
   }
@@ -385,7 +418,7 @@ export class DirectorBookGoalService {
       select: { id: true },
     });
     if (!existing) {
-      throw new AppError("小说不存在。", 404);
+      throw new AppError("小说不存在。", 404, { uiMessage: { key: "errors:bookGoalNovelMissing" } });
     }
     const nowIso = new Date().toISOString();
     const serialized = goal ? serializeBookGoal({ ...goal, updatedAt: nowIso }) : null;
@@ -400,6 +433,8 @@ export class DirectorBookGoalService {
     const context = await loadNovelContextForBookGoal(this.db, novelId);
     return organizeBookGoalFromInput({
       authorStatement: input.authorStatement,
+      authorStatementConfirmed: input.authorStatementConfirmed,
+      tentativeAiEndingDirection: input.tentativeAiEndingDirection,
       bookContextText: context.bookContextText,
       existingBookGoal: input.existingBookGoal ?? context.existingBookGoal,
       writingLanguage: input.writingLanguage ?? context.writingLanguage,
@@ -414,9 +449,10 @@ export class DirectorBookGoalService {
     input: SuggestBookEndingOptionsInput,
   ): Promise<BookEndingOptionsResult> {
     const context = await loadNovelContextForBookGoal(this.db, novelId);
-    const currentEndingIdea = input.currentEndingIdea?.trim()
-      || context.existingBookGoal?.authorStatement
-      || undefined;
+    const savedStatement = context.existingBookGoal?.authorStatementSource === "ai_suggested"
+      ? undefined
+      : context.existingBookGoal?.authorStatement;
+    const currentEndingIdea = resolveSuppliedEndingIdea(input.currentEndingIdea, savedStatement);
     return suggestBookEndingOptionsFromContext({
       bookContextText: context.bookContextText,
       currentEndingIdea,

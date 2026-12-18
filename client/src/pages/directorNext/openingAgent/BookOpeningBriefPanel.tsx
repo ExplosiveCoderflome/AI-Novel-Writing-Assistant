@@ -8,7 +8,12 @@ import type {
   BookOpeningWorldMode,
   LaunchBookOpeningInput,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
-import type { BookEndingOption } from "@ai-novel/shared/types/director/bookGoal";
+import {
+  formatBookEndingOptionStatement,
+  nextBookGoalDraftOrigin,
+  type BookEndingOption,
+  type BookGoalDraftOrigin,
+} from "@ai-novel/shared/types/director/bookGoal";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import {
   DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
@@ -156,6 +161,7 @@ export function BookOpeningBriefPanel({
   const [runMode, setRunMode] = useState<BookOpeningRunMode>(brief?.runMode ?? "stage_review");
   const [polishChapterTitles, setPolishChapterTitles] = useState(false);
   const [endingDirectionDraft, setEndingDirectionDraft] = useState<string>(brief?.endingDirection ?? "");
+  const [endingOrigin, setEndingOrigin] = useState<BookGoalDraftOrigin>(brief?.endingDirection?.trim() ? "ai" : "open");
   const [endingAuthorConfirmed, setEndingAuthorConfirmed] = useState(false);
   const [endingTouched, setEndingTouched] = useState(false);
   const [selectedEndingOptionId, setSelectedEndingOptionId] = useState<string | null>(null);
@@ -176,6 +182,7 @@ export function BookOpeningBriefPanel({
     setRunMode(brief.runMode);
     if (!endingTouched) {
       setEndingDirectionDraft(brief.endingDirection);
+      setEndingOrigin(brief.endingDirection.trim() ? "ai" : "open");
       setEndingAuthorConfirmed(false);
     }
   }, [
@@ -416,10 +423,12 @@ export function BookOpeningBriefPanel({
               disabled={isLaunching}
               onChange={event => {
                 const nextValue = event.target.value;
+                const next = nextBookGoalDraftOrigin(endingOrigin, nextValue);
                 setEndingTouched(true);
                 setSelectedEndingOptionId(null);
+                setEndingOrigin(next.origin);
                 setEndingDirectionDraft(nextValue);
-                setEndingAuthorConfirmed(Boolean(nextValue.trim()));
+                setEndingAuthorConfirmed(next.authorConfirmed);
               }}
               placeholder={uiI18n.t("bookOpeningEndingPlaceholder", { ns: "directorNext" })}
               className="w-full resize-y rounded-md border border-input bg-background px-2.5 py-2 text-xs leading-5 text-foreground placeholder:text-muted-foreground"
@@ -433,7 +442,7 @@ export function BookOpeningBriefPanel({
                   className="h-7 px-2.5 text-xs"
                   disabled={isBusy || isLaunching || isSuggestingEndings || !canLaunch}
                   onClick={() => onSuggestEndingOptions({
-                    currentEndingIdea: endingDirectionDraft.trim() || undefined,
+                    currentEndingIdea: endingDirectionDraft.trim(),
                     estimatedChapterCount: parseOpeningChapterCount(chapterCountInput, chapterCount),
                     writingLanguage,
                   })}
@@ -455,6 +464,7 @@ export function BookOpeningBriefPanel({
                   onClick={() => {
                     setEndingTouched(true);
                     setSelectedEndingOptionId(null);
+                    setEndingOrigin("open");
                     setEndingDirectionDraft("");
                     setEndingAuthorConfirmed(false);
                   }}
@@ -485,8 +495,9 @@ export function BookOpeningBriefPanel({
                         onClick={() => {
                           setEndingTouched(true);
                           setSelectedEndingOptionId(option.id);
-                          setEndingDirectionDraft(`${option.title}（${option.scaleLabel}）：${option.summary}`);
-                          setEndingAuthorConfirmed(true);
+                          setEndingOrigin("ai");
+                          setEndingDirectionDraft(formatBookEndingOptionStatement(option, writingLanguage));
+                          setEndingAuthorConfirmed(false);
                         }}
                         className={`block w-full px-3 py-2.5 text-left transition ${
                           selected ? "bg-primary/[0.06]" : "hover:bg-muted/40"

@@ -24,9 +24,13 @@ execFileSync(process.execPath, [prismaCli, "db", "push", "--schema", sqliteSchem
 
 const { prisma } = require("../../dist/db/prisma");
 const {
+  assignBookEndingOptionId,
   BOOK_GOAL_ITEM_KEYS,
+  buildOrganizeBookGoalRequest,
+  formatBookEndingOptionStatement,
   normalizeBookGoal,
   parseBookGoalJson,
+  resolveSuppliedEndingIdea,
   serializeBookGoal,
 } = require("@ai-novel/shared/types/director/bookGoal");
 const {
@@ -100,6 +104,69 @@ test("enforceBookGoalSourceSafety never allows AI guesses to become author_locke
   assert.equal(safe.items.find((item) => item.key === "protagonist_end_state").source, "ai_suggested");
   assert.equal(safe.items.find((item) => item.key === "avoid").source, "author_locked");
   assert.equal(safe.items.find((item) => item.key === "final_conflict").source, "open");
+
+  const rewritten = enforceBookGoalSourceSafety(normalizeBookGoal({
+    authorStatement: "模型改写后的原话",
+    authorStatementSource: "author_locked",
+    items: [
+      { key: "avoid", value: "可以后宫", source: "author_locked" },
+      { key: "protagonist_end_state", value: "称霸诸天", source: "author_locked" },
+    ],
+  }, "2026-12-17T10:06:00.000Z"), {
+    authorStatement: "模型改写后的原话",
+    authorStatementConfirmed: true,
+    existingBookGoal: existing,
+  });
+  assert.equal(rewritten.items.find((item) => item.key === "avoid").value, "不要后宫");
+  assert.equal(rewritten.items.find((item) => item.key === "avoid").source, "author_locked");
+  assert.equal(rewritten.items.find((item) => item.key === "protagonist_end_state").source, "author_locked");
+
+  const fromRecommendation = enforceBookGoalSourceSafety(normalizeBookGoal({
+    authorStatement: "出宗登顶九州丹道",
+    authorStatementSource: "ai_suggested",
+    items: [{ key: "protagonist_end_state", value: "成为九州丹道宗师", source: "author_locked" }],
+  }, "2026-12-17T10:07:00.000Z"), {
+    authorStatement: "出宗登顶九州丹道",
+    authorStatementConfirmed: false,
+    existingBookGoal: null,
+  });
+  assert.equal(fromRecommendation.authorStatement, "");
+  assert.equal(fromRecommendation.items.find((item) => item.key === "protagonist_end_state").source, "ai_suggested");
+});
+
+test("ending idea, option ids, and organize requests keep AI text out of author authority", () => {
+  assert.equal(resolveSuppliedEndingIdea(undefined, "方案里的暂定结局"), "方案里的暂定结局");
+  assert.equal(resolveSuppliedEndingIdea("", "方案里的暂定结局"), undefined);
+  assert.equal(resolveSuppliedEndingIdea("   ", "方案里的暂定结局"), undefined);
+  assert.equal(resolveSuppliedEndingIdea("作者新写的结局", "方案里的暂定结局"), "作者新写的结局");
+
+  const longId = "o".repeat(64);
+  const seen = new Set([longId]);
+  const collided = assignBookEndingOptionId(longId, 1, seen);
+  assert.equal(collided.length <= 64, true);
+  assert.notEqual(collided, longId);
+  assert.equal(seen.has(collided), true);
+
+  assert.equal(
+    formatBookEndingOptionStatement({ title: "Leave the sect", scaleLabel: "Continental", summary: "She founds her own hall." }, "en"),
+    "Leave the sect (Continental): She founds her own hall.",
+  );
+
+  const request = buildOrganizeBookGoalRequest({
+    statement: "Leave the sect (Continental): She founds her own hall.",
+    origin: "ai",
+    existingBookGoal: normalizeBookGoal({
+      authorStatement: "不要后宫",
+      items: [{ key: "avoid", value: "不要后宫", source: "author_locked" }],
+      updatedAt: "2026-12-17T10:00:00.000Z",
+    }, "2026-12-17T10:00:00.000Z"),
+    writingLanguage: "en",
+  });
+  assert.equal(request.authorStatement, "");
+  assert.equal(request.authorStatementConfirmed, false);
+  assert.match(request.tentativeAiEndingDirection, /Leave the sect/);
+  assert.equal(request.existingBookGoal.items.find((item) => item.key === "avoid").value, "不要后宫");
+  assert.equal(request.existingBookGoal.items.find((item) => item.key === "avoid").source, "author_locked");
 });
 
 test("buildOpeningConfirmRequest removes hardcoded default ending and separates author-confirmed vs tentative endings", () => {

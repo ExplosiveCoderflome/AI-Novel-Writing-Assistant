@@ -21,6 +21,16 @@ import {normalizeDirectorTargetChapterCount} from "../../services/novel/director
 import {novelReferenceService} from "../../services/novel/NovelReferenceService";
 import { referenceStyleBindingService } from "../../services/novel/director/reference";
 
+export function shouldRefreshOpeningBookGoal(input: {
+  isOriginalOpening: boolean;
+  hasDirectorRun: boolean;
+  existingBookGoalJson: string | null | undefined;
+  nextBookGoalJson: string | null;
+}): boolean {
+  if (!input.isOriginalOpening || input.hasDirectorRun) return false;
+  return (input.existingBookGoalJson ?? null) !== input.nextBookGoalJson;
+}
+
 async function backfillOpeningCarryover(novel: Novel, contract: CreativeCarryoverContract): Promise<Novel> {
   return prisma.$transaction(async (tx) => {
     // Use the same novel row lock as run creation before checking for an existing snapshot.
@@ -68,9 +78,14 @@ export async function launchNewDirectorBook(input: DirectorConfirmRequest, sourc
     ? parseAdoptedAdaptationCarryoverContract(existing.creativeCarryoverContractJson)
     : requestedCarryover;
   const serializedBookGoal = serializeBookGoal(input.bookGoal);
-  if (existing && isOriginalOpening && existing.bookGoalJson === null && serializedBookGoal) {
+  if (existing && isOriginalOpening) {
     const existingRun = await prisma.directorNextRun.findFirst({ where: { novelId: existing.id }, select: { id: true } });
-    if (!existingRun) {
+    if (shouldRefreshOpeningBookGoal({
+      isOriginalOpening,
+      hasDirectorRun: Boolean(existingRun),
+      existingBookGoalJson: existing.bookGoalJson,
+      nextBookGoalJson: serializedBookGoal,
+    })) {
       existing = await prisma.novel.update({
         where: { id: existing.id },
         data: { bookGoalJson: serializedBookGoal },

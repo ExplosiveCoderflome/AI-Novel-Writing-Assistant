@@ -49,6 +49,8 @@ export type BookGoalItem = z.infer<typeof bookGoalItemSchema>;
 export const bookGoalSchema = z.object({
   schemaVersion: z.literal(BOOK_GOAL_SCHEMA_VERSION).default(BOOK_GOAL_SCHEMA_VERSION),
   authorStatement: z.string().trim().max(BOOK_GOAL_LIMITS.authorStatement).default(""),
+  /** Missing on older payloads. A non-empty statement without this field is treated as author-written. */
+  authorStatementSource: z.enum(BOOK_GOAL_SOURCES).optional(),
   scaleLabel: z.string().trim().max(BOOK_GOAL_LIMITS.scaleLabel).default(""),
   scaleWarning: z.string().trim().max(BOOK_GOAL_LIMITS.scaleWarning).nullable().optional(),
   items: z.array(bookGoalItemSchema).max(BOOK_GOAL_ITEM_KEYS.length).default([]),
@@ -88,6 +90,9 @@ export type SuggestBookEndingOptionsInput = z.infer<typeof suggestBookEndingOpti
 
 export const organizeBookGoalInputSchema = z.object({
   authorStatement: z.string().trim().max(BOOK_GOAL_LIMITS.authorStatement).default(""),
+  /** False when the statement text came from an AI recommendation or a tweak of one. */
+  authorStatementConfirmed: z.boolean().optional(),
+  tentativeAiEndingDirection: z.string().trim().max(BOOK_GOAL_LIMITS.authorStatement).optional(),
   existingBookGoal: bookGoalSchema.nullable().optional(),
   writingLanguage: z.enum(WRITING_LANGUAGES).optional(),
   provider: z.string().trim().min(1).max(80).optional(),
@@ -108,10 +113,106 @@ function clampString(value: string | null | undefined, maxLen: number): string {
   return trimmed.length <= maxLen ? trimmed : trimmed.slice(0, maxLen).trimEnd();
 }
 
+export type BookGoalDraftOrigin = "ai" | "author" | "open";
+
+export function isAuthoritativeBookGoalStatement(input: {
+  authorStatement?: string | null;
+  authorStatementConfirmed?: boolean;
+}): boolean {
+  if (input.authorStatementConfirmed === false) return false;
+  return Boolean(input.authorStatement?.trim());
+}
+
+/**
+ * `undefined` keeps the fallback. An explicit empty string means the author cleared the idea.
+ */
+export function resolveSuppliedEndingIdea(
+  provided: string | null | undefined,
+  fallback?: string | null,
+): string | undefined {
+  if (provided !== undefined && provided !== null) {
+    return provided.trim() || undefined;
+  }
+  return fallback?.trim() || undefined;
+}
+
+export function assignBookEndingOptionId(rawId: string, index: number, seen: Set<string>): string {
+  const max = BOOK_GOAL_LIMITS.optionId;
+  const preferred = (rawId.trim() || `opt_${index + 1}`).slice(0, max);
+  let candidate = preferred;
+  let salt = index + 1;
+  while (seen.has(candidate) && salt < index + 24) {
+    const suffix = `_${salt}`;
+    candidate = `${preferred.slice(0, Math.max(1, max - suffix.length))}${suffix}`.slice(0, max);
+    salt += 1;
+  }
+  seen.add(candidate);
+  return candidate;
+}
+
+export function formatBookEndingOptionStatement(
+  option: Pick<BookEndingOption, "title" | "scaleLabel" | "summary">,
+  writingLanguage: "zh-CN" | "en" = "zh-CN",
+): string {
+  if (writingLanguage === "en") return `${option.title} (${option.scaleLabel}): ${option.summary}`;
+  return `${option.title}（${option.scaleLabel}）：${option.summary}`;
+}
+
+export function nextBookGoalDraftOrigin(current: BookGoalDraftOrigin, nextText: string): {
+  origin: BookGoalDraftOrigin;
+  authorConfirmed: boolean;
+} {
+  if (!nextText.trim()) return { origin: "open", authorConfirmed: false };
+  if (current === "ai") return { origin: "ai", authorConfirmed: false };
+  return { origin: "author", authorConfirmed: true };
+}
+
+export function bookGoalStatementSource(origin: BookGoalDraftOrigin): GoalSource {
+  if (origin === "author") return "author_locked";
+  if (origin === "ai") return "ai_suggested";
+  return "open";
+}
+
+export function originFromBookGoal(goal: Pick<BookGoal, "authorStatement" | "authorStatementSource"> | null | undefined): BookGoalDraftOrigin {
+  if (!goal?.authorStatement.trim()) return "open";
+  return goal.authorStatementSource === "ai_suggested" ? "ai" : "author";
+}
+
+export function buildOrganizeBookGoalRequest(input: {
+  statement: string;
+  origin: BookGoalDraftOrigin;
+  existingBookGoal: BookGoal | null;
+  writingLanguage?: "zh-CN" | "en";
+}): OrganizeBookGoalInput {
+  const authoritative = input.origin === "author" && input.statement.trim().length > 0;
+  const draft = input.existingBookGoal
+    ? normalizeBookGoal({
+      ...input.existingBookGoal,
+      authorStatement: input.statement,
+      authorStatementSource: bookGoalStatementSource(input.origin),
+    }, input.existingBookGoal.updatedAt)
+    : null;
+  return {
+    authorStatement: authoritative ? input.statement.trim() : "",
+    authorStatementConfirmed: authoritative,
+    ...(authoritative ? {} : { tentativeAiEndingDirection: input.statement.trim() || undefined }),
+    existingBookGoal: draft,
+    ...(input.writingLanguage ? { writingLanguage: input.writingLanguage } : {}),
+  };
+}
+
+function resolveAuthorStatementSource(statement: string, raw: GoalSource | null | undefined): GoalSource {
+  if (!statement) return "open";
+  if (raw === "author_locked" || raw === "ai_suggested") return raw;
+  if (raw === "open") return "ai_suggested";
+  return "author_locked";
+}
+
 export function createEmptyBookGoal(updatedAt = new Date().toISOString()): BookGoal {
   return {
     schemaVersion: BOOK_GOAL_SCHEMA_VERSION,
     authorStatement: "",
+    authorStatementSource: "open",
     scaleLabel: "",
     scaleWarning: null,
     items: BOOK_GOAL_ITEM_KEYS.map((key) => ({
@@ -127,6 +228,7 @@ export function normalizeBookGoal(
   input: {
     schemaVersion?: 1;
     authorStatement?: string | null;
+    authorStatementSource?: GoalSource | null;
     scaleLabel?: string | null;
     scaleWarning?: string | null;
     items?: Array<Partial<BookGoalItem> & { key: BookGoalItemKey }> | null;
@@ -161,10 +263,12 @@ export function normalizeBookGoal(
 
   const scaleWarning = clampString(input.scaleWarning, BOOK_GOAL_LIMITS.scaleWarning);
   const updatedAt = clampString(input.updatedAt, 64) || fallbackUpdatedAt;
+  const authorStatement = clampString(input.authorStatement, BOOK_GOAL_LIMITS.authorStatement);
 
   return {
     schemaVersion: BOOK_GOAL_SCHEMA_VERSION,
-    authorStatement: clampString(input.authorStatement, BOOK_GOAL_LIMITS.authorStatement),
+    authorStatement,
+    authorStatementSource: resolveAuthorStatementSource(authorStatement, input.authorStatementSource),
     scaleLabel: clampString(input.scaleLabel, BOOK_GOAL_LIMITS.scaleLabel),
     scaleWarning: scaleWarning || null,
     items,
