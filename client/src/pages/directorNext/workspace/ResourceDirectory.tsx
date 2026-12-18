@@ -2,7 +2,7 @@ import {beatChapterLabel} from "./presentation";
 import UiText from "@/components/i18n/LocalizedText";
 import { i18n as uiI18n, useTranslation as useUiTranslation, toUiText as uiTextValue } from "@/i18n";
 import {
-  BookMarked, BookOpen, CalendarDays, FileText, Globe2, Layers, ListChecks,
+  BookMarked, BookOpen, BookText, CalendarDays, FileText, Globe2, Layers, ListChecks,
   Lock, Map, Network, Package, Route, Users, Workflow, type LucideIcon,
 } from "lucide-react";
 import type { Selection, WorkspaceBook } from "./model";
@@ -73,6 +73,7 @@ export function ResourceDirectory({ book, selected, onSelect }: { book: Workspac
   return <nav aria-label={uiI18n.t("novelResourceDirectory", {ns: "directorNext"})} className="director-directory max-h-[70dvh] min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-4 md:max-h-none">
     <section aria-label={uiI18n.t("storyDirectory", {ns: "directorNext"})}>
       <div className="mb-1 space-y-0.5">
+        {row({kind: "book_overview"}, uiI18n.t("bookOverview.directoryLabel", {ns:"directorNext"}), BookText)}
         {row({kind: "production_flow"}, uiI18n.t("productionFlowTitle", {ns:"directorNext"}), Workflow)}
         {row({kind: "volumes"}, uiI18n.t("volumeChapterPlan", {ns:"directorNext"}), Layers)}
       </div>

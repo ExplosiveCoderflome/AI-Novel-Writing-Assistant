@@ -1,8 +1,9 @@
 import {hashProductionContent} from "../../modules/production";
 import {outlineOpenBookService} from "../../modules/planning/outline";
 import {StoryMacroPlanService} from "../../services/novel/storyMacro/StoryMacroPlanService";
+import {extractBookRoadmapFromConstraintEngineJson, normalizeDecomposition} from "../../services/novel/storyMacro/storyMacroPlanUtils";
 import {prisma} from "../../db/prisma";
-import type {SimpleCreationShelfProjection,VolumePlanDocument} from "@ai-novel/shared/types/novel";
+import type {NarrativePov, SimpleCreationShelfProjection, VolumePlanDocument, WritingLanguage} from "@ai-novel/shared/types/novel";
 import type {
   DirectorWorkspaceDeltaResponse,
   DirectorWorkspaceProseMode,
@@ -64,7 +65,17 @@ export async function readDirectorWorkspace(
   const novel = await prisma.novel.findUnique({
     where: { id: novelId },
     include: {
-      storyMacroPlan: { select: { storyInput: true } },
+      genre: { select: { id: true, name: true } },
+      primaryStoryMode: { select: { id: true, name: true } },
+      secondaryStoryMode: { select: { id: true, name: true } },
+      storyMacroPlan: {
+        select: {
+          storyInput: true,
+          decompositionJson: true,
+          constraintEngineJson: true,
+          stateJson: true,
+        },
+      },
       world: true,
       novelWorld: true,
       bookContract: true,
@@ -247,6 +258,28 @@ export async function readDirectorWorkspace(
     totalWordCount,
   };
   const outlinePreparation=outlineBinding ? {storyMacro:await new StoryMacroPlanService().getPlan(novelId),hasBookContract:Boolean(novel.bookContract),worldMode:contract?.launchInput?.worldMode} : undefined;
+  // Persisted plans store `{ constraints, engine }`; `engine.roadmap` is the real roadmap. Top-level `roadmap` remains a legacy fallback.
+  const roadmap = extractBookRoadmapFromConstraintEngineJson(novel.storyMacroPlan?.constraintEngineJson);
+  let macroCurrentPhase: number | null = null;
+  let endingFlavor: string | null = null;
+  if (novel.storyMacroPlan?.stateJson) {
+    try {
+      const parsedState = JSON.parse(novel.storyMacroPlan.stateJson) as { currentPhase?: unknown };
+      if (typeof parsedState?.currentPhase === "number" && Number.isFinite(parsedState.currentPhase)) {
+        macroCurrentPhase = Math.max(0, Math.floor(parsedState.currentPhase));
+      }
+    } catch {
+      macroCurrentPhase = null;
+    }
+  }
+  if (novel.storyMacroPlan?.decompositionJson) {
+    try {
+      const parsedDecomposition = normalizeDecomposition(JSON.parse(novel.storyMacroPlan.decompositionJson));
+      endingFlavor = parsedDecomposition.ending_flavor?.trim() || null;
+    } catch {
+      endingFlavor = null;
+    }
+  }
   return {
     proseMode,
     continuationStoryInput,
@@ -262,10 +295,24 @@ export async function readDirectorWorkspace(
       directorEpoch: novel.directorEpoch ?? 0,
       activeManuscriptProjectId: manuscriptProject?.id ?? null,
       worldId: novel.worldId ?? null,
+      genreId: novel.genreId ?? null,
+      genreName: novel.genre?.name ?? null,
+      primaryStoryModeId: novel.primaryStoryModeId ?? null,
+      primaryStoryModeName: novel.primaryStoryMode?.name ?? null,
+      secondaryStoryModeId: novel.secondaryStoryModeId ?? null,
+      secondaryStoryModeName: novel.secondaryStoryMode?.name ?? null,
+      targetAudience: novel.targetAudience ?? null,
+      narrativePov: (novel.narrativePov as NarrativePov | null) ?? null,
+      writingLanguage: (novel.writingLanguage === "en" ? "en" : "zh-CN") as WritingLanguage,
+      bookSellingPoint: novel.bookSellingPoint ?? null,
+      volumeCount: planning.volumes.length,
     },
     chapters,bookCompletion,planning,reviewContexts,proseReviewHashes,chapterReviewFingerprint,reviewContextError,characterForwardPlanNotices,
     executionPlans,
     materials:{description:novel.description,characterCount:novel.characters.length,volumeCount:planning.volumes.length,openQualityDebtCount:chapters.filter(chapter=>chapter.qualityDebt).length,
+      roadmap,
+      macroCurrentPhase,
+      endingFlavor,
       story:{coreSellingPoint:novel.bookContract?.coreSellingPoint ?? novel.bookSellingPoint,readingPromise:novel.bookContract?.readingPromise ?? novel.competingFeel,first30ChapterPromise:novel.first30ChapterPromise,protagonistFantasy:novel.bookContract?.protagonistFantasy ?? null,
         chapter3Payoff:novel.bookContract?.chapter3Payoff ?? null,chapter10Payoff:novel.bookContract?.chapter10Payoff ?? null,chapter30Payoff:novel.bookContract?.chapter30Payoff ?? null,
         escalationLadder:novel.bookContract?.escalationLadder ?? null,relationshipMainline:novel.bookContract?.relationshipMainline ?? null,absoluteRedLines:savedStringList(novel.bookContract?.absoluteRedLinesJson)},

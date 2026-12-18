@@ -465,6 +465,7 @@ export default {
   "growthPath": "Growth path",
   "mainPayoff": "Main payoff",
   "endingDirection": "Ending direction",
+  "endingFlavor": "Ending tone & resonance",
   "fixedConstraints": "Fixed constraints",
   "readingPromise": "Reading promise",
   "protagonistAppeal": "Protagonist appeal",
