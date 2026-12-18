@@ -9,6 +9,22 @@ export {
   savedExecutionContract,
 } from "./domain";
 export {downstreamArtifactTypes} from "./domain";
+export {
+  AUXILIARY_DIRECTOR_ARTIFACT_TYPES,
+  BATCH_STAGE_SUMMARY_ARTIFACT_TYPE,
+  BATCH_STAGE_SUMMARY_SETTINGS_TYPE,
+  BOOK_EDIT_QUEUE_ARTIFACT_TYPE,
+  CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE,
+  NOVEL_SNAPSHOT_CHAPTER_MANIFEST_TYPE,
+  NOVEL_SNAPSHOT_META_INDEX_TYPE,
+  NOVEL_SNAPSHOT_META_TYPE,
+  NOVEL_SNAPSHOT_RESTORE_FOLLOWUP_TYPE,
+  NOVEL_SNAPSHOT_RESTORE_MANIFEST_TYPE,
+  STEERING_DIRECTIVES_ARTIFACT_TYPE,
+  VOLUME_PLAN_EXEC_BASELINE_TYPE,
+  isAuxiliaryDirectorArtifactType,
+} from "./domain";
+export type {AuxiliaryDirectorArtifactType} from "./domain";
 export {inferExistingAssets} from "./application";
 export {DirectorProjectionUnavailableError} from "./application";
 export type {ExistingNovelAsset} from "./application";

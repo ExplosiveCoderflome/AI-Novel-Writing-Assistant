@@ -95,6 +95,7 @@ const integrationTests = new Set([
   "ragCompatibilityBootstrap.test.js",
   "runtimeMigrations.test.js",
   "issue414BetaIntegrationSqlite.test.js",
+  "issue450ArtifactStatusSqlite.test.js",
   "issue415Stage1WriteGuardSqlite.test.js",
   "issue415VolumeSyncSqlite.test.js",
   "issue415Stage2CrossStageImpactSqlite.test.js",
