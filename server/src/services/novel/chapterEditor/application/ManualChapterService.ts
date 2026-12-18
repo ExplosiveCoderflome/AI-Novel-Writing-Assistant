@@ -1,39 +1,54 @@
 import type { Chapter } from "@prisma/client";
 import type { ChapterInput } from "../../novelCoreShared";
-import type { NovelVolumeService } from "../../volume/NovelVolumeService";
-import { queueRagDelete, queueRagUpsert } from "../../novelCoreSupport";
-import { ManualChapterStore } from "../persistence/ManualChapterStore";
+
+type ChapterLockInput = { locked: boolean; expectedUpdatedAt?: string };
+type ChapterMirror = Pick<Chapter,
+  "id" | "order" | "title" | "expectation" | "targetWordCount" | "conflictLevel" | "revealLevel" | "mustAvoid" | "taskSheet" | "sceneCards"
+>;
+
+/** Each write includes all durable work. Projections below run only after commit. */
+export interface ManualChapterWrites {
+  createChapter(novelId: string, input: ChapterInput): Promise<Chapter>;
+  updateChapter(novelId: string, chapterId: string, input: Partial<ChapterInput>): Promise<Chapter>;
+  deleteChapter(novelId: string, chapterId: string): Promise<void>;
+  setChapterProvenance(novelId: string, chapterId: string, input: ChapterLockInput): Promise<Chapter>;
+}
+
+export interface ManualChapterPorts {
+  store: ManualChapterWrites;
+  volumes: { mirrorChapterIntoWorkspace(novelId: string, chapter: ChapterMirror): Promise<void> };
+  queueRagUpsert(owner: "chapter", id: string): void;
+  queueRagDelete(owner: "chapter" | "chapter_summary", id: string): void;
+}
 
 /** Manual editing has its own contract; it does not advance production state. */
 export class ManualChapterService {
-  private readonly store = new ManualChapterStore();
-
-  constructor(private readonly volumes: Pick<NovelVolumeService, "mirrorChapterIntoWorkspace">) {}
+  constructor(private readonly ports: ManualChapterPorts) {}
 
   async createChapter(novelId: string, input: ChapterInput) {
-    const chapter = await this.store.createChapter(novelId, input);
+    const chapter = await this.ports.store.createChapter(novelId, input);
     await this.synchronizeSavedChapter(chapter);
     return chapter;
   }
 
   async updateChapter(novelId: string, chapterId: string, input: Partial<ChapterInput>) {
-    const chapter = await this.store.updateChapter(novelId, chapterId, input);
+    const chapter = await this.ports.store.updateChapter(novelId, chapterId, input);
     await this.synchronizeSavedChapter(chapter);
     return chapter;
   }
 
   async deleteChapter(novelId: string, chapterId: string) {
-    await this.store.deleteChapter(novelId, chapterId);
-    queueRagDelete("chapter", chapterId);
-    queueRagDelete("chapter_summary", chapterId);
+    await this.ports.store.deleteChapter(novelId, chapterId);
+    this.ports.queueRagDelete("chapter", chapterId);
+    this.ports.queueRagDelete("chapter_summary", chapterId);
   }
 
-  async setChapterProvenance(novelId: string, chapterId: string, input: { locked: boolean; expectedUpdatedAt?: string }) {
-    return this.store.setChapterProvenance(novelId, chapterId, input);
+  async setChapterProvenance(novelId: string, chapterId: string, input: ChapterLockInput) {
+    return this.ports.store.setChapterProvenance(novelId, chapterId, input);
   }
 
   private async synchronizeSavedChapter(chapter: Chapter) {
-    await this.volumes.mirrorChapterIntoWorkspace(chapter.novelId, {
+    await this.ports.volumes.mirrorChapterIntoWorkspace(chapter.novelId, {
       id: chapter.id,
       order: chapter.order,
       title: chapter.title,
@@ -45,6 +60,6 @@ export class ManualChapterService {
       taskSheet: chapter.taskSheet,
       sceneCards: chapter.sceneCards,
     }).catch(() => null);
-    queueRagUpsert("chapter", chapter.id);
+    this.ports.queueRagUpsert("chapter", chapter.id);
   }
 }
