@@ -1,4 +1,44 @@
+import {
+  MAX_BOOK_DEFAULT_CHAPTER_LENGTH,
+  MIN_BOOK_DEFAULT_CHAPTER_LENGTH,
+} from "@ai-novel/shared/types/chapterLengthControl";
 import type { BookRoadmap } from "@ai-novel/shared/types/storyMacro";
+
+/** Novel update accepts 1–2000. Director launch's minimum of 12 must not rewrite an existing shorter book. */
+export const BOOK_OVERVIEW_CHAPTER_COUNT_BOUNDS = { min: 1, max: 2_000 } as const;
+export const BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS = {
+  min: MIN_BOOK_DEFAULT_CHAPTER_LENGTH,
+  max: MAX_BOOK_DEFAULT_CHAPTER_LENGTH,
+} as const;
+
+export type BookOverviewIntegerPatch =
+  | { ok: true; value: number | null | undefined }
+  | { ok: false; reason: "invalid" | "out_of_range" };
+
+/**
+ * Turns a chapter-count or chapter-length draft into an update patch.
+ * `undefined` leaves the stored value untouched. `null` clears it.
+ * An unchanged value is omitted even when it sits outside the editable range,
+ * so saving another field cannot clamp or wipe it. Non-numeric text is rejected
+ * instead of being stored as empty.
+ */
+export function resolveBookOverviewIntegerPatch(
+  raw: string,
+  current: number | null | undefined,
+  bounds: { min: number; max: number },
+): BookOverviewIntegerPatch {
+  const normalizedCurrent = typeof current === "number" && Number.isFinite(current) ? current : null;
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true, value: normalizedCurrent == null ? undefined : null };
+  }
+  if (!/^\d+$/.test(trimmed)) return { ok: false, reason: "invalid" };
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value)) return { ok: false, reason: "invalid" };
+  if (value === normalizedCurrent) return { ok: true, value: undefined };
+  if (value < bounds.min || value > bounds.max) return { ok: false, reason: "out_of_range" };
+  return { ok: true, value };
+}
 
 export interface BookOverviewHeaderInput {
   genreName?: string | null;
@@ -79,14 +119,15 @@ export function formatBookHeaderSummary(
 }
 
 /**
- * Resolves the zero-based active stage index for read-only roadmap display.
- * StoryMacroPlan.currentPhase stays at its initial value unless the author edits the
- * macro plan, so the highlight follows how many chapters already have prose.
+ * Resolves the zero-based active stage index from chapters already written.
+ * No written chapters yet: highlight the first stage.
+ * Written progress without a planned chapter count: highlight nothing.
+ * StoryMacroPlan `currentPhase` defaults to 0 and chapter production does not advance it,
+ * so it is not an authorship cursor.
  */
 export function resolveCurrentRoadmapStageIndex(
   roadmap: BookRoadmap | null | undefined,
   options: {
-    macroCurrentPhase?: number | null;
     writtenChapterCount: number;
     estimatedChapterCount?: number | null;
   },
@@ -94,13 +135,16 @@ export function resolveCurrentRoadmapStageIndex(
   const stageCount = roadmap?.stages?.length ?? 0;
   if (stageCount === 0) return null;
 
-  if (options.writtenChapterCount <= 0) {
-    return 0;
-  }
+  const written = Number.isFinite(options.writtenChapterCount) ? options.writtenChapterCount : 0;
+  if (written <= 0) return 0;
 
-  const totalTarget = typeof options.estimatedChapterCount === "number" && options.estimatedChapterCount > 0
+  const totalTarget = typeof options.estimatedChapterCount === "number"
+    && Number.isFinite(options.estimatedChapterCount)
+    && options.estimatedChapterCount > 0
     ? options.estimatedChapterCount
-    : Math.max(options.writtenChapterCount, stageCount);
-  const ratio = Math.min(0.9999, Math.max(0, options.writtenChapterCount / totalTarget));
+    : null;
+  if (totalTarget == null) return null;
+
+  const ratio = Math.min(0.9999, Math.max(0, written / totalTarget));
   return Math.min(stageCount - 1, Math.floor(ratio * stageCount));
 }

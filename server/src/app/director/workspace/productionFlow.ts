@@ -11,7 +11,13 @@ import { hasChapterQualityLoopReplanRequiredRiskFlags, readChapterQualityDebtDet
 import type { VolumePlanDocument } from "@ai-novel/shared/types/novel";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
-import { PrismaRunRepository, type RunContract, type RunControl } from "../../../modules/director";
+import {
+  DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
+  DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
+  PrismaRunRepository,
+  type RunContract,
+  type RunControl,
+} from "../../../modules/director";
 import { assertNovelDirectorVersion, readRunExecutionEpoch } from "../../../modules/novel/director-routing";
 import { normalizeVolumeWorkspaceDocument } from "../../../services/novel/volume/volumeWorkspaceDocument";
 import { directorVolumeChapterPlanFilter } from "../planning";
@@ -69,6 +75,7 @@ export interface ProductionFlowInput {
     activeChapterOrder: number | null;
     activeChapterPhase: "generating_chapters" | "reviewing" | "repairing" | "finalizing" | null;
     pausedCursorStepId?: string | null;
+    executionFailureCode?: string | null;
   } | null;
   artifacts: ProductionFlowArtifactFact[];
   invocations: ProductionFlowInvocationSummary[];
@@ -341,6 +348,13 @@ function resolveActiveStepId(
   return null;
 }
 
+const INTERNAL_PAUSE_TOKEN = /^(?:[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)+|[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]+)+)$/;
+
+function isInternalPauseReason(value: string): boolean {
+  const token = value.replace(/[.。]+$/u, "");
+  return INTERNAL_PAUSE_TOKEN.test(token) || /^invalid director stop signal event at seq\b/i.test(value);
+}
+
 export function projectDirectorProductionFlow(input: ProductionFlowInput): DirectorProductionFlowProjection {
   const isEn = input.locale === "en";
   const text = (zh: string, en: string) => (isEn ? en : zh);
@@ -468,8 +482,66 @@ export function projectDirectorProductionFlow(input: ProductionFlowInput): Direc
   setNode("retitle", { status: (allByStep.get("titles")?.length ?? 0) > 1 ? "completed" : "skipped" });
   setNode("choose", { status: openingStatus, outputSummary: openingDone ? text("已确定本书方向并建书", "Book direction confirmed and initialized") : null });
 
-  const defaultPauseReason = control?.pause?.reason?.trim()
-    || text("当前步骤已暂停，等待恢复", "Paused at this step, awaiting recovery");
+  function formatPauseReason(rawReason: string | null | undefined, failureCode: string | null | undefined): string {
+    const trimmed = rawReason?.trim() ?? "";
+    const genericPause = text("当前步骤已暂停，等待恢复。", "Paused at this step, awaiting recovery.");
+    switch (trimmed) {
+      case "execution_retry_budget_exhausted":
+        if (failureCode === DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE) {
+          return text(
+            "章节路线有重复章序，已暂停。请打开本书「节奏 / 拆章」规划页清理重复章序并保存，再从已保存进度继续。",
+            "Paused because the chapter route has duplicate chapter numbers. Open the pacing and chapter-split plan, remove the duplicates, save, and continue from the saved progress.",
+          );
+        }
+        if (failureCode === DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE) {
+          return text(
+            "授权范围缺少章节路线，已暂停。请打开本书「节奏 / 拆章」规划页补齐章节路线并保存，再从已保存进度继续。",
+            "Paused because the authorized range is missing chapter routes. Open the pacing and chapter-split plan, fill in the missing routes, save, and continue from the saved progress.",
+          );
+        }
+        return text(
+          "本步骤多次自动重试均未成功，已暂停。请在创作工作台查看具体原因，再从已保存进度继续。",
+          "This step paused after automatic retries were used up. Review the reason in the writing workspace, then continue from the saved progress.",
+        );
+      case "generation_output_unusable":
+        return text(
+          "本步骤未生成可用正文，请检查后重试当前步骤，已完成内容会保留。",
+          "No usable draft was generated for this step. Retry when ready; earlier work is preserved.",
+        );
+      case "rejection_budget_exhausted":
+        return text(
+          "本步骤多次未通过创作保护检查，已暂停等待核对已保存结果后继续。",
+          "This step paused after it failed the writing safeguards more than once. Review the saved results before continuing.",
+        );
+      case "protected_content":
+        return text(
+          "本步骤涉及需要保留的作者修改，已暂停等待你核对确认后再继续。",
+          "Paused because this step touches protected author edits. Review before resuming.",
+        );
+      case "quality_first_pause":
+      case "quality_first_manual_pause":
+        return text(
+          "质量优先策略要求在当前章节边界人工核对，确认后从创作工作台继续即可恢复。",
+          "Paused at a safe chapter boundary for a quality-first review. Continue from the writing workspace after reviewing.",
+        );
+      case "chapter_token_budget_paused":
+        return text(
+          "本章达到单章用量保护上限，已暂停等待你核对或调整上限后继续。",
+          "Paused after reaching the per-chapter token safety guard. Review or adjust the limit to resume.",
+        );
+      case "user_requested_pause":
+        return text("已按你的要求暂停，随时可从已保存进度继续。", "Paused at your request. Resume from saved progress anytime.");
+      case "no_runnable_step":
+        return text("当前没有可继续自动执行的步骤，请核对前置阶段状态后继续。", "No runnable step is available right now. Check earlier stages before resuming.");
+      case "manual_check_required":
+      case "runtime_paused":
+        return text("当前步骤已暂停，等待核对后恢复。", "Paused at this step, awaiting review and recovery.");
+      default:
+        return !trimmed || isInternalPauseReason(trimmed) ? genericPause : trimmed;
+    }
+  }
+
+  const defaultPauseReason = formatPauseReason(control?.pause?.reason, input.run?.executionFailureCode);
 
   // Helper for running/paused override on foundation/volume steps
   function liveStatus(
@@ -1044,6 +1116,22 @@ export async function readDirectorProductionFlow(
           }
         }
       }
+      let executionFailureCode: string | null = null;
+      if (control.pause?.reason === "execution_retry_budget_exhausted") {
+        const failureEvent = await prisma.directorNextEvent.findFirst({
+          where: { runId: contract.runId, type: "execution_failure" },
+          orderBy: { seq: "desc" },
+          select: { payloadJson: true },
+        });
+        if (failureEvent?.payloadJson) {
+          try {
+            const payload = JSON.parse(failureEvent.payloadJson) as { code?: unknown };
+            if (typeof payload.code === "string" && payload.code.trim()) executionFailureCode = payload.code.trim();
+          } catch {
+            // Ignore malformed execution failure payloads.
+          }
+        }
+      }
       runData = {
         runId: contract.runId,
         contract,
@@ -1051,6 +1139,7 @@ export async function readDirectorProductionFlow(
         activeChapterOrder,
         activeChapterPhase,
         pausedCursorStepId,
+        executionFailureCode,
       };
     }
   } else {

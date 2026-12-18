@@ -1,7 +1,7 @@
 import {hashProductionContent} from "../../modules/production";
 import {outlineOpenBookService} from "../../modules/planning/outline";
 import {StoryMacroPlanService} from "../../services/novel/storyMacro/StoryMacroPlanService";
-import {normalizeBookRoadmap, normalizeDecomposition} from "../../services/novel/storyMacro/storyMacroPlanUtils";
+import {extractBookRoadmapFromConstraintEngineJson, normalizeDecomposition} from "../../services/novel/storyMacro/storyMacroPlanUtils";
 import {prisma} from "../../db/prisma";
 import {parseBookGoalJson} from "@ai-novel/shared/types/director/bookGoal";
 import type {NarrativePov, SimpleCreationShelfProjection, VolumePlanDocument, WritingLanguage} from "@ai-novel/shared/types/novel";
@@ -259,17 +259,10 @@ export async function readDirectorWorkspace(
     totalWordCount,
   };
   const outlinePreparation=outlineBinding ? {storyMacro:await new StoryMacroPlanService().getPlan(novelId),hasBookContract:Boolean(novel.bookContract),worldMode:contract?.launchInput?.worldMode} : undefined;
-  let roadmap = null;
+  // Persisted plans store `{ constraints, engine }`; `engine.roadmap` is the real roadmap. Top-level `roadmap` remains a legacy fallback.
+  const roadmap = extractBookRoadmapFromConstraintEngineJson(novel.storyMacroPlan?.constraintEngineJson);
   let macroCurrentPhase: number | null = null;
   let endingFlavor: string | null = null;
-  if (novel.storyMacroPlan?.constraintEngineJson) {
-    try {
-      const parsedEngine = JSON.parse(novel.storyMacroPlan.constraintEngineJson) as { roadmap?: unknown };
-      roadmap = normalizeBookRoadmap(parsedEngine?.roadmap) ?? null;
-    } catch {
-      roadmap = null;
-    }
-  }
   if (novel.storyMacroPlan?.stateJson) {
     try {
       const parsedState = JSON.parse(novel.storyMacroPlan.stateJson) as { currentPhase?: unknown };

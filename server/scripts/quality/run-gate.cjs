@@ -52,6 +52,7 @@ const tests = [
   "tests/directorNext/control.test.js",
   "tests/directorNext/guard.test.js",
   "tests/directorNext/projection.test.js",
+  "tests/directorNext/productionFlow.test.js",
   "tests/directorNext/application/startupRecovery.test.js",
   "tests/directorNext/application/worker.test.js",
   "tests/directorNext/application/workerLifecycle.test.js",

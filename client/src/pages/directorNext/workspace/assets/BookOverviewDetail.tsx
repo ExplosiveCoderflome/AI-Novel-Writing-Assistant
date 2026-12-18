@@ -2,15 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Compass, Loader2, Pencil, Sparkles } from "lucide-react";
 import type { NarrativePov, WritingLanguage } from "@ai-novel/shared/types/novel";
-import {
-  clampBookDefaultChapterLength,
-  MAX_BOOK_DEFAULT_CHAPTER_LENGTH,
-  MIN_BOOK_DEFAULT_CHAPTER_LENGTH,
-} from "@ai-novel/shared/types/chapterLengthControl";
-import {
-  DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
-  DIRECTOR_MIN_TARGET_CHAPTER_COUNT,
-} from "@ai-novel/shared/types/novelDirector";
 import { filterGenreTreeForLanguage, flattenGenreTreeOptions, getGenreTree } from "@/api/genre";
 import { updateNovel } from "@/api/novel";
 import {
@@ -25,8 +16,11 @@ import { formatNumber, i18n as uiI18n, useTranslation as useUiTranslation } from
 import { hasChapterProse } from "@ai-novel/shared/types/director/workspaceStatus";
 import type { WorkspaceBook } from "../model";
 import {
+  BOOK_OVERVIEW_CHAPTER_COUNT_BOUNDS,
+  BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS,
   computeEstimatedTotalWords,
   formatEstimatedTotalWords,
+  resolveBookOverviewIntegerPatch,
   resolveCurrentRoadmapStageIndex,
 } from "./bookOverviewSummary";
 import { BookGoalSection } from "./BookGoalSection";
@@ -61,9 +55,7 @@ export function BookOverviewDetail({
   const [narrativePov, setNarrativePov] = useState<NarrativePov | "">(novel.narrativePov ?? "");
   const [writingLanguage, setWritingLanguage] = useState<WritingLanguage>(novel.writingLanguage ?? "zh-CN");
   const [description, setDescription] = useState<string>(materials.description ?? "");
-  const [sellingPoint, setSellingPoint] = useState<string>(
-    novel.bookSellingPoint ?? materials.story.coreSellingPoint ?? "",
-  );
+  const [sellingPoint, setSellingPoint] = useState<string>(novel.bookSellingPoint ?? "");
 
   useEffect(() => {
     if (editing) return;
@@ -76,7 +68,7 @@ export function BookOverviewDetail({
     setNarrativePov(novel.narrativePov ?? "");
     setWritingLanguage(novel.writingLanguage ?? "zh-CN");
     setDescription(materials.description ?? "");
-    setSellingPoint(novel.bookSellingPoint ?? materials.story.coreSellingPoint ?? "");
+    setSellingPoint(novel.bookSellingPoint ?? "");
   }, [
     editing,
     novel.genreId,
@@ -89,7 +81,6 @@ export function BookOverviewDetail({
     novel.writingLanguage,
     novel.bookSellingPoint,
     materials.description,
-    materials.story.coreSellingPoint,
   ]);
 
   const genresQuery = useQuery({
@@ -107,28 +98,22 @@ export function BookOverviewDetail({
 
   const genreOptions = useMemo(() => {
     const tree = genresQuery.data?.data ?? [];
-    return flattenGenreTreeOptions(filterGenreTreeForLanguage(tree, writingLanguage));
-  }, [genresQuery.data?.data, writingLanguage]);
+    return flattenGenreTreeOptions(filterGenreTreeForLanguage(tree, writingLanguage, [genreId]));
+  }, [genresQuery.data?.data, writingLanguage, genreId]);
 
   const storyModeOptions = useMemo(() => {
     const tree = storyModesQuery.data?.data ?? [];
-    return flattenStoryModeTreeOptions(filterStoryModeTreeForLanguage(tree, writingLanguage));
-  }, [storyModesQuery.data?.data, writingLanguage]);
+    return flattenStoryModeTreeOptions(filterStoryModeTreeForLanguage(tree, writingLanguage, [
+      primaryStoryModeId,
+      secondaryStoryModeId,
+    ]));
+  }, [storyModesQuery.data?.data, writingLanguage, primaryStoryModeId, secondaryStoryModeId]);
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
-      const chapterText = estimatedChaptersInput.trim();
-      const parsedChapters = chapterText ? Number(chapterText) : null;
-      const nextChapters = parsedChapters == null
-        ? null
-        : Number.isFinite(parsedChapters)
-          ? Math.min(DIRECTOR_MAX_TARGET_CHAPTER_COUNT, Math.max(DIRECTOR_MIN_TARGET_CHAPTER_COUNT, Math.round(parsedChapters)))
-          : undefined;
-      const parsedLength = chapterLengthInput.trim() ? Number(chapterLengthInput.trim()) : null;
-      const nextLength = parsedLength != null && Number.isFinite(parsedLength)
-        ? clampBookDefaultChapterLength(parsedLength)
-        : null;
-
+    mutationFn: async (patch: {
+      estimatedChapterCount: number | null | undefined;
+      defaultChapterLength: number | null | undefined;
+    }) => {
       const response = await updateNovel(novel.id, {
         genreId: genreId || null,
         primaryStoryModeId: primaryStoryModeId || null,
@@ -136,8 +121,8 @@ export function BookOverviewDetail({
           ? secondaryStoryModeId
           : null,
         targetAudience: targetAudience.trim() || null,
-        ...(nextChapters !== undefined ? { estimatedChapterCount: nextChapters } : {}),
-        defaultChapterLength: nextLength,
+        ...(patch.estimatedChapterCount !== undefined ? { estimatedChapterCount: patch.estimatedChapterCount } : {}),
+        ...(patch.defaultChapterLength !== undefined ? { defaultChapterLength: patch.defaultChapterLength } : {}),
         narrativePov: narrativePov || null,
         writingLanguage,
         description: description.trim(),
@@ -167,10 +152,47 @@ export function BookOverviewDetail({
   const totalWordsText = formatEstimatedTotalWords(totalWords, locale);
   const roadmap = materials.roadmap ?? null;
   const currentStageIndex = resolveCurrentRoadmapStageIndex(roadmap, {
-    macroCurrentPhase: materials.macroCurrentPhase,
     writtenChapterCount,
     estimatedChapterCount: novel.estimatedChapterCount,
   });
+  const bookSellingPoint = novel.bookSellingPoint?.trim() || "";
+  const contractSellingPoint = materials.story.coreSellingPoint?.trim() || "";
+  const showContractSellingPoint = Boolean(contractSellingPoint) && contractSellingPoint !== bookSellingPoint;
+
+  function draftError(field: "chapters" | "length", reason: "invalid" | "out_of_range") {
+    if (reason === "invalid") return uiI18n.t("bookOverview.invalidInteger", { ns: "directorNext" });
+    const bounds = field === "chapters" ? BOOK_OVERVIEW_CHAPTER_COUNT_BOUNDS : BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS;
+    return uiI18n.t(field === "chapters" ? "bookOverview.chapterCountRange" : "bookOverview.chapterLengthRange", {
+      ns: "directorNext",
+      min: bounds.min,
+      max: bounds.max,
+    });
+  }
+
+  function saveBasicInfo() {
+    const chapters = resolveBookOverviewIntegerPatch(
+      estimatedChaptersInput,
+      novel.estimatedChapterCount,
+      BOOK_OVERVIEW_CHAPTER_COUNT_BOUNDS,
+    );
+    const length = resolveBookOverviewIntegerPatch(
+      chapterLengthInput,
+      novel.defaultChapterLength,
+      BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS,
+    );
+    if (!chapters.ok) {
+      toast.error(draftError("chapters", chapters.reason));
+      return;
+    }
+    if (!length.ok) {
+      toast.error(draftError("length", length.reason));
+      return;
+    }
+    saveMutation.mutate({
+      estimatedChapterCount: chapters.value,
+      defaultChapterLength: length.value,
+    });
+  }
 
   const povDisplay = novel.narrativePov
     ? uiI18n.t(`bookOverview.pov_${novel.narrativePov}`, { ns: "directorNext" })
@@ -210,7 +232,7 @@ export function BookOverviewDetail({
                   type="button"
                   size="sm"
                   disabled={saveMutation.isPending}
-                  onClick={() => saveMutation.mutate()}
+                  onClick={saveBasicInfo}
                 >
                   {saveMutation.isPending ? (
                     <>
@@ -290,8 +312,8 @@ export function BookOverviewDetail({
                 </span>
                 <Input
                   type="number"
-                  min={DIRECTOR_MIN_TARGET_CHAPTER_COUNT}
-                  max={DIRECTOR_MAX_TARGET_CHAPTER_COUNT}
+                  min={BOOK_OVERVIEW_CHAPTER_COUNT_BOUNDS.min}
+                  max={BOOK_OVERVIEW_CHAPTER_COUNT_BOUNDS.max}
                   value={estimatedChaptersInput}
                   onChange={(event) => setEstimatedChaptersInput(event.target.value)}
                   className="h-9 bg-background text-sm tabular-nums"
@@ -304,8 +326,8 @@ export function BookOverviewDetail({
                 </span>
                 <Input
                   type="number"
-                  min={MIN_BOOK_DEFAULT_CHAPTER_LENGTH}
-                  max={MAX_BOOK_DEFAULT_CHAPTER_LENGTH}
+                  min={BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS.min}
+                  max={BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS.max}
                   step={100}
                   value={chapterLengthInput}
                   onChange={(event) => setChapterLengthInput(event.target.value)}
@@ -389,7 +411,7 @@ export function BookOverviewDetail({
                     size="sm"
                     variant="ghost"
                     className="h-7 px-2 text-xs text-primary"
-                    onClick={() => onHandoffToBookEdit(uiI18n.t("bookOverview.adjustDirectionPrompt", { ns: "directorNext" }))}
+                    onClick={() => onHandoffToBookEdit(uiI18n.t("bookOverview.adjustScopePrompt", { ns: "directorNext" }))}
                   >
                     {uiI18n.t("bookOverview.adjustWithBookEditCta", { ns: "directorNext" })}
                   </Button>
@@ -460,13 +482,21 @@ export function BookOverviewDetail({
                   </p>
                 </div>
               ) : null}
-              {(novel.bookSellingPoint || materials.story.coreSellingPoint) ? (
+              <div className="space-y-1.5">
+                <div className="text-xs font-medium text-muted-foreground">
+                  {uiI18n.t("bookOverview.fieldSellingPoint", { ns: "directorNext" })}
+                </div>
+                <p className="whitespace-pre-wrap text-sm leading-7 text-foreground">
+                  {bookSellingPoint || uiI18n.t("bookOverview.unsetOption", { ns: "directorNext" })}
+                </p>
+              </div>
+              {showContractSellingPoint ? (
                 <div className="space-y-1.5">
                   <div className="text-xs font-medium text-muted-foreground">
-                    {uiI18n.t("bookOverview.fieldSellingPoint", { ns: "directorNext" })}
+                    {uiI18n.t("bookOverview.contractSellingPointLabel", { ns: "directorNext" })}
                   </div>
                   <p className="whitespace-pre-wrap text-sm leading-7 text-foreground">
-                    {novel.bookSellingPoint || materials.story.coreSellingPoint}
+                    {contractSellingPoint}
                   </p>
                 </div>
               ) : null}

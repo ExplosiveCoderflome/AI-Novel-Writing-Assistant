@@ -9,7 +9,10 @@ import enBookOverview from "../src/i18n/locales/en/features/directorNext/bookOve
 import zhMessages from "../src/i18n/locales/zh-CN/features/directorNext/messages.ts";
 import enMessages from "../src/i18n/locales/en/features/directorNext/messages.ts";
 import {
+  BOOK_OVERVIEW_CHAPTER_COUNT_BOUNDS,
+  BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS,
   formatBookHeaderSummary,
+  resolveBookOverviewIntegerPatch,
   resolveCurrentRoadmapStageIndex,
 } from "../src/pages/directorNext/workspace/assets/bookOverviewSummary.ts";
 
@@ -17,6 +20,10 @@ test("#443 P0-1 client i18n keys for bookOverview and endingFlavor stay aligned 
   assert.deepEqual(Object.keys(enBookOverview).sort(), Object.keys(zhBookOverview).sort());
   assert.equal(zhMessages.endingFlavor, "结局气质");
   assert.equal(enMessages.endingFlavor, "Ending tone & resonance");
+  assert.match(enBookOverview.totalWordsWan, /10,000/);
+  assert.doesNotMatch(enBookOverview.totalWordsWan, /\{\{wan\}\}0k/);
+  assert.equal(enBookOverview.adjustScopePrompt.includes("chapter count"), true);
+  assert.equal(zhBookOverview.adjustScopePrompt.includes("预计章数"), true);
 });
 
 test("#443 P0-1 formatBookHeaderSummary and resolveCurrentRoadmapStageIndex compute accurate summaries", () => {
@@ -57,10 +64,21 @@ test("#443 P0-1 formatBookHeaderSummary and resolveCurrentRoadmapStageIndex comp
       { stageId: "s3", name: "阶段三", stageScope: "", changeFocus: "", triggerAndDecision: "", costAndConsequence: "", exitEvidence: "" },
     ],
   };
-  assert.equal(resolveCurrentRoadmapStageIndex(roadmap, { macroCurrentPhase: 2, writtenChapterCount: 5, estimatedChapterCount: 300 }), 0);
-  assert.equal(resolveCurrentRoadmapStageIndex(roadmap, { macroCurrentPhase: 0, writtenChapterCount: 150, estimatedChapterCount: 300 }), 1);
-  assert.equal(resolveCurrentRoadmapStageIndex(roadmap, { macroCurrentPhase: 2, writtenChapterCount: 0, estimatedChapterCount: 300 }), 0);
-  assert.equal(resolveCurrentRoadmapStageIndex(null, { macroCurrentPhase: 0, writtenChapterCount: 10, estimatedChapterCount: 100 }), null);
+  assert.equal(resolveCurrentRoadmapStageIndex(roadmap, { writtenChapterCount: 5, estimatedChapterCount: 300 }), 0);
+  assert.equal(resolveCurrentRoadmapStageIndex(roadmap, { writtenChapterCount: 150, estimatedChapterCount: 300 }), 1);
+  assert.equal(resolveCurrentRoadmapStageIndex(roadmap, { writtenChapterCount: 300, estimatedChapterCount: 300 }), 2);
+  assert.equal(resolveCurrentRoadmapStageIndex(roadmap, { writtenChapterCount: 40, estimatedChapterCount: null }), null);
+  assert.equal(resolveCurrentRoadmapStageIndex(roadmap, { writtenChapterCount: 0, estimatedChapterCount: null }), 0);
+  assert.equal(resolveCurrentRoadmapStageIndex(null, { writtenChapterCount: 10, estimatedChapterCount: 100 }), null);
+
+  assert.deepEqual(resolveBookOverviewIntegerPatch("", 420, BOOK_OVERVIEW_CHAPTER_COUNT_BOUNDS), { ok: true, value: null });
+  assert.deepEqual(resolveBookOverviewIntegerPatch("8", 8, { min: 12, max: 2000 }), { ok: true, value: undefined });
+  assert.deepEqual(resolveBookOverviewIntegerPatch("9", 8, { min: 12, max: 2000 }), { ok: false, reason: "out_of_range" });
+  assert.deepEqual(resolveBookOverviewIntegerPatch("24", 8, BOOK_OVERVIEW_CHAPTER_COUNT_BOUNDS), { ok: true, value: 24 });
+  assert.deepEqual(resolveBookOverviewIntegerPatch("abc", 2800, BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS), { ok: false, reason: "invalid" });
+  assert.deepEqual(resolveBookOverviewIntegerPatch("100", 2800, BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS), { ok: false, reason: "out_of_range" });
+  assert.deepEqual(resolveBookOverviewIntegerPatch("", 2800, BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS), { ok: true, value: null });
+  assert.deepEqual(resolveBookOverviewIntegerPatch("", null, BOOK_OVERVIEW_CHAPTER_LENGTH_BOUNDS), { ok: true, value: undefined });
 });
 
 test("#443 P0-1 renders BookOverviewDetail, ResourceDirectory entry order, and OutlinePreparationReview endingFlavor in zh-CN and en", async () => {
