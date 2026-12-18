@@ -27,4 +27,12 @@ export default {
   bookGoalNovelMissing: "没有找到这本小说。",
   bookOpeningEndingNeedsBrief: "还没有形成开书方案。请先和 AI 聊一轮故事核心，再推荐结局方向。",
   bookOpeningEndingShortStory: "短篇请在短篇创作页控制结尾，不必使用长篇全书目标。",
+  tensionCurveDuplicateChapter: "同一次保存里不能重复修改同一章的计划张力。",
+  tensionCurveNovelMissing: "找不到这本小说。",
+  tensionCurveVolumeMissing: "找不到这一卷，或它不属于当前小说。",
+  tensionCurveChapterMismatch: "有章节不属于这一卷，不能一起保存计划张力。",
+  tensionCurveWrittenChapter: "第 {{chapterOrder}} 章已有正文，计划张力已锁定，不能修改。",
+  tensionCurveReleaseMismatch: "第 {{chapterOrder}} 章已由你固定。交还 AI 时必须保持当前强度；不能用空来源或另一个数值清掉这个固定点。",
+  tensionCurveConflict: "卷规划刚被更新，请重新打开曲线后再保存。",
+  tensionCurveVersionUnreadable: "当前卷规划版本无法读取，请重新打开工作台后再保存。",
 } as const;

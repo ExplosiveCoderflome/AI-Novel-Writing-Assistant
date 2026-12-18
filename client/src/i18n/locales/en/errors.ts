@@ -27,4 +27,12 @@ export default {
   bookGoalNovelMissing: "This novel could not be found.",
   bookOpeningEndingNeedsBrief: "There isn't an opening plan yet. Talk through the story core with AI before asking for ending options.",
   bookOpeningEndingShortStory: "Control a short story's ending on the short-story page. Whole-book ending options are for novels.",
+  tensionCurveDuplicateChapter: "The same chapter cannot be changed twice in one save.",
+  tensionCurveNovelMissing: "This novel could not be found.",
+  tensionCurveVolumeMissing: "This volume could not be found, or it does not belong to the current novel.",
+  tensionCurveChapterMismatch: "A chapter in this save does not belong to the volume.",
+  tensionCurveWrittenChapter: "Chapter {{chapterOrder}} already has prose, so its planned tension is locked.",
+  tensionCurveReleaseMismatch: "Chapter {{chapterOrder}} is pinned by you. Hand it back to AI only at the current intensity. An empty source or a different number cannot clear this pin.",
+  tensionCurveConflict: "The volume plan changed. Reopen the curve before saving again.",
+  tensionCurveVersionUnreadable: "The current volume plan could not be read. Reopen the workspace before saving.",
 } as const;

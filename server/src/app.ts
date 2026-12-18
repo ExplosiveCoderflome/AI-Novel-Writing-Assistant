@@ -264,6 +264,8 @@ export function createApp() {
     app.use("/api/director-next", bookOpeningAgentRouter());
     const { bookGoalRouter } = require("./app/director/bookGoal") as typeof import("./app/director/bookGoal");
     app.use("/api/director-next", bookGoalRouter());
+    const { volumeTensionCurveRouter } = require("./app/director/volumeTensionCurve") as typeof import("./app/director/volumeTensionCurve");
+    app.use("/api/director-next", volumeTensionCurveRouter());
   }
 
   app.use((_req, res) => {

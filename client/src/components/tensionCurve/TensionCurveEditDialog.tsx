@@ -50,6 +50,8 @@ interface TensionCurveEditDialogProps {
   onPointChange: (seriesId: string, pointId: string, value: number) => void;
   onPointRelease: (seriesId: string, pointId: string, value: number) => void;
   onPointReleaseMany: (seriesId: string, points: Array<{ pointId: string; value: number }>) => void;
+  confirmLabel?: string;
+  confirmPending?: boolean;
 }
 
 export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
@@ -71,6 +73,8 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
     onPointChange,
     onPointRelease,
     onPointReleaseMany,
+    confirmLabel,
+    confirmPending = false,
   } = props;
   const [showReferenceCurve, setShowReferenceCurve] = useState(false);
   const [referenceTemplateKey, setReferenceTemplateKey] = useState(tensionCurveReferenceTemplates[0]?.key ?? "escalation");
@@ -79,10 +83,15 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
   const primaryPoints = primarySeries?.points ?? [];
   const primaryPointCount = primaryPoints.length;
   const canvasWidth = chartWidth(primaryPointCount);
+  const canHandBack = (point: TensionCurveSeries["points"][number]) => (
+    point.locked !== true && point.source === "user" && typeof point.value === "number"
+  );
   const userAnchorCount = primaryPoints.filter((point) => point.source === "user").length;
+  const releasableAnchorCount = primaryPoints.filter(canHandBack).length;
   const selectedUserAnchorCount = primaryPoints.filter((point) => (
-    point.source === "user" && selectedScopeMatches(point, selectedViewportKey)
+    canHandBack(point) && selectedScopeMatches(point, selectedViewportKey)
   )).length;
+  const lockedPointCount = primaryPoints.filter((point) => point.locked === true).length;
   const shapeHints = useMemo(() => analyzeTensionCurveShape(primaryPoints), [primaryPoints]);
   const referenceTemplate = tensionCurveReferenceTemplates.find((template) => template.key === referenceTemplateKey)
     ?? tensionCurveReferenceTemplates[0];
@@ -98,11 +107,11 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
     : null;
 
   function releaseScope(scope: "all" | "selected") {
-    if (!primarySeries) {
+    if (!primarySeries || confirmPending) {
       return;
     }
     const points = primarySeries.points
-      .filter((point) => point.source === "user" && typeof point.value === "number")
+      .filter(canHandBack)
       .filter((point) => scope === "all" || selectedScopeMatches(point, selectedViewportKey))
       .map((point) => ({ pointId: point.id, value: point.value as number }));
     if (points.length > 0) {
@@ -129,13 +138,15 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
               {userAnchorCount > 0 ? <span><UiText namespace="tensionCurve" messageKey="manualAnchorCount" values={{userAnchorCount: (userAnchorCount)}} /></span> : <span>{uiI18n.t("noManualAnchors", {ns: "tensionCurve"})}</span>}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {userAnchorCount > 0 ? (
-                <Button type="button" size="sm" variant="outline" onClick={() => releaseScope("all")}>{uiI18n.t("releaseWholeVolumeToAi", {ns: "tensionCurve"})}</Button>
+              {releasableAnchorCount > 0 ? (
+                <Button type="button" size="sm" variant="outline" disabled={confirmPending} onClick={() => releaseScope("all")}>{uiI18n.t("releaseWholeVolumeToAi", {ns: "tensionCurve"})}</Button>
               ) : null}
               {selectedViewportKey !== "all" && selectedUserAnchorCount > 0 ? (
-                <Button type="button" size="sm" variant="outline" onClick={() => releaseScope("selected")}>{uiI18n.t("releaseCurrentBeatToAi", {ns: "tensionCurve"})}</Button>
+                <Button type="button" size="sm" variant="outline" disabled={confirmPending} onClick={() => releaseScope("selected")}>{uiI18n.t("releaseCurrentBeatToAi", {ns: "tensionCurve"})}</Button>
               ) : null}
-              <Button type="button" size="sm" variant="secondary" onClick={() => onOpenChange(false)}>{uiI18n.t("finishEditing", {ns: "tensionCurve"})}</Button>
+              <Button type="button" size="sm" variant="secondary" disabled={confirmPending} onClick={() => onOpenChange(false)}>
+                {confirmLabel ?? uiI18n.t("finishEditing", {ns: "tensionCurve"})}
+              </Button>
             </div>
           </>
         )}
@@ -151,7 +162,10 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
         <div className="grid min-h-0 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0 space-y-3">
             <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-background p-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="text-sm text-muted-foreground">{uiI18n.t("dragNodeHint", {ns: "tensionCurve"})}</div>
+              <div className="space-y-1 text-sm text-muted-foreground">
+                <div>{uiI18n.t("dragNodeHint", {ns: "tensionCurve"})}</div>
+                {lockedPointCount > 0 ? <div>{uiI18n.t("writtenChaptersLockedHint", {ns: "tensionCurve"})}</div> : null}
+              </div>
               {primaryPointCount > 1 ? (
                 <div className="flex items-center gap-2 rounded-md border border-border/70 px-2 py-1">
                   <span className="text-xs text-muted-foreground">{uiI18n.t("referenceLine", {ns: "tensionCurve"})}</span>
@@ -182,10 +196,11 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
             <TensionCurveFlowCanvas
               series={series}
               selectedViewportKey={selectedViewportKey}
+              readonly={confirmPending}
               showReferenceCurve={showReferenceCurve}
               referenceValues={referenceValues}
-              onPointChange={onPointChange}
-              onPointRelease={onPointRelease}
+              onPointChange={confirmPending ? undefined : onPointChange}
+              onPointRelease={confirmPending ? undefined : onPointRelease}
               onPointSelect={(seriesId, pointId) => {
                 if (seriesId === primarySeries?.id) {
                   onSelectChapter?.(pointId);

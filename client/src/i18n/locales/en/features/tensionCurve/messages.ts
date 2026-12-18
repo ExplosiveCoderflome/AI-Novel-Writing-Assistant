@@ -50,4 +50,11 @@ export default {
   "volumeRole": "Role of this volume",
   "readerShouldGain": "Reader should gain",
   "escalationFocus": "Escalation focus",
+  "volumeRoleFallback": "Use this volume's title and chapter direction as the guide.",
+  "readerRewardFallback": "Keep this volume's core reader payoff while you adjust the curve.",
+  "escalationFallback": "Let the high points serve this volume's most important escalation.",
+  "writtenChaptersLockedHint": "Chapters with saved prose stay locked. You can view them, but you cannot drag them or hand them back to AI.",
+  "writtenChapterReadonly": "This chapter already has prose. Its planned tension is read-only and cannot be dragged or returned to AI.",
+  "saveAndFinish": "Save and finish",
+  "savingTensionCurve": "Saving…",
 } as const;
