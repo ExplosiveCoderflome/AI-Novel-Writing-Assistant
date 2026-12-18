@@ -12,6 +12,7 @@ import type { VolumePlanDocument } from "@ai-novel/shared/types/novel";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import {
+  AUXILIARY_DIRECTOR_ARTIFACT_TYPES,
   DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
   DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
   PrismaRunRepository,
@@ -1041,7 +1042,7 @@ export async function readDirectorProductionFlow(
       repo.getContract(activeRunRow.id),
       repo.getControl(activeRunRow.id),
       prisma.directorNextArtifact.findMany({
-        where: { novelId },
+        where: { novelId, type: { notIn: [...AUXILIARY_DIRECTOR_ARTIFACT_TYPES] } },
         orderBy: [{ version: "asc" }],
         select: { type: true, scope: true, version: true, status: true, protectedUserContent: true },
       }),
@@ -1144,7 +1145,7 @@ export async function readDirectorProductionFlow(
     }
   } else {
     artifacts = await prisma.directorNextArtifact.findMany({
-      where: { novelId },
+      where: { novelId, type: { notIn: [...AUXILIARY_DIRECTOR_ARTIFACT_TYPES] } },
       orderBy: [{ version: "asc" }],
       select: { type: true, scope: true, version: true, status: true, protectedUserContent: true },
     });

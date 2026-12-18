@@ -6,6 +6,7 @@ import type {
   NovelSnapshotRestoreConfirmationManifest,
   NovelSnapshotRestoreManifestChapterTarget,
 } from "@ai-novel/shared/types/novelSnapshot";
+import { NOVEL_SNAPSHOT_RESTORE_MANIFEST_TYPE } from "../../../modules/director";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { resolveChapterAuthorProvenance } from "../chapterEditor/domain/chapterProvenance";
@@ -23,8 +24,46 @@ import {
   resolveChapterOrderCollisions,
 } from "./snapshotRestoreGuards";
 
-const RESTORE_MANIFEST_ARTIFACT_TYPE = "novel_snapshot_restore_manifest";
+const RESTORE_MANIFEST_ARTIFACT_TYPE = NOVEL_SNAPSHOT_RESTORE_MANIFEST_TYPE;
 const MAX_STORED_MANIFESTS_PER_NOVEL = 30;
+const MANIFEST_ACTIVE_LEDGER_STATUS = "confirmed";
+const MANIFEST_CONSUMED_LEDGER_STATUS = "stale";
+const LEGACY_MANIFEST_PENDING_STATUS = "pending";
+const LEGACY_MANIFEST_CONSUMED_STATUS = "consumed";
+
+type ManifestLifecycle = "pending" | "consumed";
+
+function contentRefWithLifecycle(contentRef: string, lifecycle: ManifestLifecycle): string {
+  try {
+    const parsed = JSON.parse(contentRef) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return JSON.stringify({ ...parsed, lifecycle });
+    }
+  } catch {
+    // Keep a readable lifecycle marker when a historical payload is not an object.
+  }
+  return JSON.stringify({ lifecycle, previousContentRef: contentRef });
+}
+
+function readManifestLifecycle(status: string, contentRef: string | null | undefined): ManifestLifecycle | "unknown" {
+  if (contentRef) {
+    try {
+      const parsed = JSON.parse(contentRef) as { lifecycle?: unknown };
+      if (parsed?.lifecycle === "pending" || parsed?.lifecycle === "consumed") {
+        return parsed.lifecycle;
+      }
+    } catch {
+      // Historical rows may predate the lifecycle field and are classified by status below.
+    }
+  }
+  if (status === LEGACY_MANIFEST_PENDING_STATUS || status === MANIFEST_ACTIVE_LEDGER_STATUS) {
+    return "pending";
+  }
+  if (status === LEGACY_MANIFEST_CONSUMED_STATUS || status === MANIFEST_CONSUMED_LEDGER_STATUS) {
+    return "consumed";
+  }
+  return "unknown";
+}
 
 function manifestRowId(novelId: string, previewId: string): string {
   return `${novelId}:${RESTORE_MANIFEST_ARTIFACT_TYPE}:${previewId}`;
@@ -149,6 +188,7 @@ export async function recordRestoreConfirmationManifest(
     snapshotId: manifest.snapshotId,
     manifestToken: manifest.manifestToken,
     createdAt: new Date().toISOString(),
+    lifecycle: "pending" satisfies ManifestLifecycle,
   });
   await prisma.directorNextArtifact.upsert({
     where: { id },
@@ -158,13 +198,13 @@ export async function recordRestoreConfirmationManifest(
       type: RESTORE_MANIFEST_ARTIFACT_TYPE,
       scope: manifest.previewId,
       version: 1,
-      status: "pending",
+      status: MANIFEST_ACTIVE_LEDGER_STATUS,
       protectedUserContent: false,
       contentRef,
       contentHash: manifest.manifestToken.slice(0, 24),
     },
     update: {
-      status: "pending",
+      status: MANIFEST_ACTIVE_LEDGER_STATUS,
       contentRef,
       contentHash: manifest.manifestToken.slice(0, 24),
     },
@@ -202,7 +242,7 @@ export async function assertRestoreManifestPending(
   const id = manifestRowId(manifest.novelId, manifest.previewId);
   const existing = await prisma.directorNextArtifact.findUnique({
     where: { id },
-    select: { id: true, status: true, contentHash: true },
+    select: { id: true, status: true, contentHash: true, contentRef: true },
   });
   if (!existing) {
     throw new AppError(
@@ -218,7 +258,7 @@ export async function assertRestoreManifestPending(
       { code: "SNAPSHOT_RESTORE_MANIFEST_INVALID" },
     );
   }
-  if (existing.status !== "pending") {
+  if (readManifestLifecycle(existing.status, existing.contentRef) !== "pending") {
     throw new AppError(
       "该恢复确认清单已提交过，已阻止重复回退；如需再次恢复，请重新预览当前差异。",
       409,
@@ -235,14 +275,28 @@ export async function consumeRestoreConfirmationManifest(
     return;
   }
   const id = manifestRowId(manifest.novelId, manifest.previewId);
+  const current = typeof prisma.directorNextArtifact?.findUnique === "function"
+    ? await prisma.directorNextArtifact.findUnique({
+      where: { id },
+      select: { status: true, contentRef: true },
+    })
+    : null;
+  if (!current || readManifestLifecycle(current.status, current.contentRef) !== "pending") {
+    throw new AppError(
+      "该恢复确认清单已被其他请求提交，已阻止重复回退；如需再次恢复，请重新预览当前差异。",
+      409,
+      { code: "SNAPSHOT_RESTORE_MANIFEST_REPLAYED" },
+    );
+  }
   const claimed = await prisma.directorNextArtifact.updateMany({
     where: {
       id,
-      status: "pending",
+      status: { in: [LEGACY_MANIFEST_PENDING_STATUS, MANIFEST_ACTIVE_LEDGER_STATUS] },
       contentHash: manifest.manifestToken.slice(0, 24),
     },
     data: {
-      status: "consumed",
+      status: MANIFEST_CONSUMED_LEDGER_STATUS,
+      contentRef: contentRefWithLifecycle(current.contentRef, "consumed"),
     },
   });
   if (claimed.count !== 1) {

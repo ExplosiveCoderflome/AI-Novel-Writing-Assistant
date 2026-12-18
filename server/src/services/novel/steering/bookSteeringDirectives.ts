@@ -6,11 +6,12 @@ import {
   type BookSteeringDirective,
   type BookSteeringScope,
 } from "@ai-novel/shared/types/director/bookEditAgent";
+import { STEERING_DIRECTIVES_ARTIFACT_TYPE } from "../../../modules/director";
 import { prisma } from "../../../db/prisma";
 import { withSqliteRetry } from "../../../db/sqliteRetry";
 import { AppError } from "../../../middleware/errorHandler";
 
-export const STEERING_DIRECTIVES_ARTIFACT_TYPE = "steering_directives";
+export { STEERING_DIRECTIVES_ARTIFACT_TYPE };
 export const STEERING_DIRECTIVES_SCOPE = "book";
 const MAX_DIRECTIVES = 24;
 

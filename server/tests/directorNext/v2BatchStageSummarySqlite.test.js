@@ -898,14 +898,17 @@ test("Pullfrog P1: settings, completed, and failed stage summary artifacts stay 
   );
   assert.equal(completed.record?.status, "completed");
 
-  // 4. PrismaArtifactLedger.listByNovel (used by FactsLoader / GateService / ProjectionService / RunExecutor) MUST NOT throw InvalidArtifactStatusError!
+  // Auxiliary stage-summary rows stay on valid ledger statuses and are excluded from
+  // PrismaArtifactLedger.listByNovel so they cannot poison director projections.
   const ledger = new PrismaArtifactLedger(prisma);
   const refs = await ledger.listByNovel(novel.id);
-  assert.equal(refs.length, 3);
-  for (const ref of refs) {
+  assert.equal(refs.length, 0);
+  const stored = await prisma.directorNextArtifact.findMany({ where: { novelId: novel.id } });
+  assert.equal(stored.length, 3);
+  for (const row of stored) {
     assert.ok(
-      ["draft", "confirmed", "user_edited", "stale"].includes(ref.status),
-      `Unexpected DirectorNextArtifact status: ${ref.status}`,
+      ["draft", "confirmed", "user_edited", "stale"].includes(row.status),
+      `Unexpected DirectorNextArtifact status: ${row.status}`,
     );
   }
 });
