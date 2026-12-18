@@ -5,6 +5,8 @@ export interface TensionCurvePoint {
   value: number | null;
   source?: "ai" | "user" | null;
   beatKey?: string | null;
+  /** Written prose stays visible but cannot be dragged or handed back to AI. */
+  locked?: boolean;
 }
 
 export interface TensionCurveSeries {

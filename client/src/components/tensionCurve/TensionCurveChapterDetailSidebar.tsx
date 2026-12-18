@@ -15,6 +15,7 @@ export interface TensionCurveChapterContext {
   exclusiveEvent?: string | null;
   conflictLevel?: number | null;
   conflictLevelSource?: "ai" | "user" | null;
+  locked?: boolean;
 }
 
 interface TensionCurveChapterDetailSidebarProps {
@@ -49,7 +50,11 @@ export function TensionCurveChapterDetailSidebar(props: TensionCurveChapterDetai
         <div className="flex flex-wrap items-center gap-2">
           <Badge><UiText namespace="tensionCurve" messageKey="chapterNumber" values={{chapterOrder: (chapter.chapterOrder)}} /></Badge>
           {beatLabel ? <Badge variant="outline">{beatLabel}</Badge> : null}
-          {chapter.conflictLevelSource === "user" ? <Badge variant="secondary">{uiI18n.t("manuallyPinned", {ns: "tensionCurve"})}</Badge> : <Badge variant="outline">{uiI18n.t("aiManaged", {ns: "tensionCurve"})}</Badge>}
+          {chapter.conflictLevelSource === "user"
+            ? <Badge variant="secondary">{uiI18n.t("manuallyPinned", {ns: "tensionCurve"})}</Badge>
+            : chapter.conflictLevelSource === "ai"
+              ? <Badge variant="outline">{uiI18n.t("aiManaged", {ns: "tensionCurve"})}</Badge>
+              : <Badge variant="outline">{uiI18n.t("pending", {ns: "tensionCurve"})}</Badge>}
         </div>
         <div className="text-base font-semibold leading-6 text-foreground">{chapter.title || uiI18n.t("chapterNumber", {ns: "tensionCurve", chapterOrder: uiTextValue((chapter.chapterOrder), "template")})}</div>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -57,6 +62,8 @@ export function TensionCurveChapterDetailSidebar(props: TensionCurveChapterDetai
           {(uiI18n.t("conflictIntensity", {ns: "tensionCurve"}) + " ")}{typeof chapter.conflictLevel === "number" ? chapter.conflictLevel : uiI18n.t("pending", {ns: "tensionCurve"})}
         </div>
       </div>
+
+      {chapter.locked ? <p className="rounded-md bg-muted/50 px-3 py-2 text-xs leading-5 text-muted-foreground">{uiI18n.t("writtenChapterReadonly", {ns: "tensionCurve"})}</p> : null}
 
       <FieldBlock label={uiI18n.t("chapterSummary", {ns: "tensionCurve"})} value={chapter.summary} />
       <FieldBlock label={uiI18n.t("chapterPurpose", {ns: "tensionCurve"})} value={chapter.purpose} />

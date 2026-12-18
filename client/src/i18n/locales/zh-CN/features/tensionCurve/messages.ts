@@ -50,4 +50,11 @@ export default {
   "volumeRole": "这一卷的作用",
   "readerShouldGain": "读者应获得",
   "escalationFocus": "升级焦点",
+  "volumeRoleFallback": "先参考当前卷标题和章节走向。",
+  "readerRewardFallback": "调整曲线时优先保住本卷的核心回报。",
+  "escalationFallback": "让高点服务于本卷最重要的推进。",
+  "writtenChaptersLockedHint": "已写正文的章节已锁定，只能查看，不能拖动或交还 AI。",
+  "writtenChapterReadonly": "这一章已有正文，计划张力只读，不能拖动或交还 AI。",
+  "saveAndFinish": "保存并完成",
+  "savingTensionCurve": "正在保存…",
 } as const;

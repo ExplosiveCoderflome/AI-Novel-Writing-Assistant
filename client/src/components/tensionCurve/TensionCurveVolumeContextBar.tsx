@@ -27,15 +27,15 @@ export function TensionCurveVolumeContextBar({ volume }: TensionCurveVolumeConte
       </div>
       <div className="min-w-0">
         <div className="text-xs text-muted-foreground">{uiI18n.t("volumeRole", {ns: "tensionCurve"})}</div>
-        <div className="mt-1 line-clamp-2 text-foreground">{contextText(volume?.roleLabel, "先参考当前卷标题和章节走向。")}</div>
+        <div className="mt-1 line-clamp-2 text-foreground">{contextText(volume?.roleLabel, uiI18n.t("volumeRoleFallback", {ns: "tensionCurve"}))}</div>
       </div>
       <div className="min-w-0">
         <div className="text-xs text-muted-foreground">{uiI18n.t("readerShouldGain", {ns: "tensionCurve"})}</div>
-        <div className="mt-1 line-clamp-2 text-foreground">{contextText(volume?.coreReward, "调整曲线时优先保住本卷的核心回报。")}</div>
+        <div className="mt-1 line-clamp-2 text-foreground">{contextText(volume?.coreReward, uiI18n.t("readerRewardFallback", {ns: "tensionCurve"}))}</div>
       </div>
       <div className="min-w-0">
         <div className="text-xs text-muted-foreground">{uiI18n.t("escalationFocus", {ns: "tensionCurve"})}</div>
-        <div className="mt-1 line-clamp-2 text-foreground">{contextText(volume?.escalationFocus, "让高点服务于本卷最重要的推进。")}</div>
+        <div className="mt-1 line-clamp-2 text-foreground">{contextText(volume?.escalationFocus, uiI18n.t("escalationFallback", {ns: "tensionCurve"}))}</div>
       </div>
     </div>
   );

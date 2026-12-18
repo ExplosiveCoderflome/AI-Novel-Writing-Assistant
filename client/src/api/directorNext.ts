@@ -557,6 +557,21 @@ export async function organizeDirectorBookGoal(
   return data;
 }
 
+export async function saveDirectorVolumeTensionCurve(
+  novelId: string,
+  volumeId: string,
+  input: import("@ai-novel/shared/types/director/volumeTensionCurve").SaveVolumeTensionCurveInput,
+): Promise<ApiResponse<import("@ai-novel/shared/types/director/volumeTensionCurve").SaveVolumeTensionCurveResult>> {
+  const { data } = await apiClient.put<
+    ApiResponse<import("@ai-novel/shared/types/director/volumeTensionCurve").SaveVolumeTensionCurveResult>
+  >(
+    `/director-next/novels/${encodeURIComponent(novelId)}/volumes/${encodeURIComponent(volumeId)}/tension-curve`,
+    input,
+    { errorPresentation: "inline" },
+  );
+  return data;
+}
+
 export async function suggestDirectorBookEndingOptions(
   novelId: string,
   input: import("@ai-novel/shared/types/director/bookGoal").SuggestBookEndingOptionsInput = {},

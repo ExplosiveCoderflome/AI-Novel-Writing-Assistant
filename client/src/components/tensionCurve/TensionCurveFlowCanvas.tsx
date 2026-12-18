@@ -213,6 +213,7 @@ export function TensionCurveFlowCanvas(props: TensionCurveFlowCanvasProps) {
           y,
           value: point.value,
         });
+        const pointEditable = editable && item.editable !== false && point.locked !== true;
         nodes.push({
           id: nodeId,
           type: "tensionPoint",
@@ -225,12 +226,12 @@ export function TensionCurveFlowCanvas(props: TensionCurveFlowCanvasProps) {
             value: point.value,
             color: item.color,
             source: point.source,
-            editable: editable && item.editable !== false,
+            editable: pointEditable,
             selectedScope: selectedScopeMatches(point, selectedViewportKey),
             onCommitValue: commitPointValue,
             onRelease: releasePoint,
           },
-          draggable: editable && item.editable !== false && numericValue != null,
+          draggable: pointEditable && numericValue != null,
           selectable: true,
           focusable: true,
           zIndex: 10,
@@ -271,12 +272,18 @@ export function TensionCurveFlowCanvas(props: TensionCurveFlowCanvasProps) {
     if (!pointLayout || pointLayout.value == null || !onPointChange) {
       return;
     }
+    const point = series
+      .find((item) => item.id === pointLayout.seriesId)
+      ?.points.find((item) => item.id === pointLayout.pointId);
+    if (point?.locked) {
+      return;
+    }
     onPointChange(
       pointLayout.seriesId,
       pointLayout.pointId,
       layout.valueFromY(node.position.y + POINT_NODE_HALF, event.shiftKey),
     );
-  }, [layout, onPointChange]);
+  }, [layout, onPointChange, series]);
 
   const handleNodeClick = useCallback<NodeMouseHandler<TensionFlowNode>>((_, node) => {
     const pointLayout = layout.pointLayouts.get(node.id);
