@@ -18,7 +18,7 @@ import {
   applyTensionCurvePointEdit,
   buildVolumeTensionCurveChanges,
   buildVolumeTensionCurveModel,
-  releaseTensionCurvePoints,
+  handBackTensionCurvePoints,
   toEditableConflictSeries,
 } from "./volumeTensionCurve";
 
@@ -260,16 +260,20 @@ export function VolumeTensionCurveCard({
           });
         }}
         onPointChange={(seriesId, pointId, value) => {
-          if (seriesId !== "conflictLevel") return;
-          setDraft((current) => applyTensionCurvePointEdit(current ?? [], pointId, value, "user"));
+          if (seriesId !== "conflictLevel" || !baseline) return;
+          setDraft((current) => applyTensionCurvePointEdit(current ?? baseline, pointId, value));
         }}
-        onPointRelease={(seriesId, pointId, value) => {
-          if (seriesId !== "conflictLevel") return;
-          setDraft((current) => applyTensionCurvePointEdit(current ?? [], pointId, value, "ai"));
+        onPointRelease={(seriesId, pointId) => {
+          if (seriesId !== "conflictLevel" || !baseline) return;
+          setDraft((current) => handBackTensionCurvePoints(current ?? baseline, baseline, new Set([pointId])));
         }}
         onPointReleaseMany={(seriesId, points) => {
-          if (seriesId !== "conflictLevel") return;
-          setDraft((current) => releaseTensionCurvePoints(current ?? [], new Set(points.map((point) => point.pointId))));
+          if (seriesId !== "conflictLevel" || !baseline) return;
+          setDraft((current) => handBackTensionCurvePoints(
+            current ?? baseline,
+            baseline,
+            new Set(points.map((point) => point.pointId)),
+          ));
         }}
         confirmLabel={saving
           ? uiI18n.t("savingTensionCurve", { ns: "tensionCurve" })

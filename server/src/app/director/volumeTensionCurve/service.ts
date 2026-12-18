@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type { UiMessage } from "@ai-novel/shared/types/api";
 import {
   saveVolumeTensionCurveInputSchema,
@@ -7,23 +7,17 @@ import {
   type VolumeTensionCurveChapterState,
 } from "@ai-novel/shared/types/director/volumeTensionCurve";
 import { prisma } from "../../../db/prisma";
+import { buildSqlTrimmedLengthExpr } from "../../../db/sqlWhitespace";
 import { AppError } from "../../../middleware/errorHandler";
 import { readDirectorWorkspaceStatus } from "../workspace/workspaceStatus";
 import {
   buildTensionCurveReviewItems,
-  chapterContentHasProse,
   decideConflictLevelUpdate,
   normalizeConflictLevel,
   normalizeConflictSource,
   patchVolumeTensionContent,
   type TensionCurveContentPatch,
 } from "./policy";
-
-interface ChapterRow {
-  id: string;
-  order: number;
-  content: string | null;
-}
 
 interface PlanRow {
   id: string;
@@ -85,7 +79,7 @@ export class DirectorVolumeTensionCurveService {
       });
     }
 
-    const [plans, chapters, manuscript] = await Promise.all([
+    const [plans, manuscript] = await Promise.all([
       prisma.volumeChapterPlan.findMany({
         where: { volumeId },
         select: {
@@ -103,24 +97,25 @@ export class DirectorVolumeTensionCurveService {
           updatedAt: true,
         },
       }),
-      prisma.chapter.findMany({
-        where: { novelId },
-        select: { id: true, order: true, content: true },
-      }),
       prisma.manuscriptProject.findUnique({
         where: { novelId },
         select: { id: true },
       }),
     ]);
-    const activeChapterIds = manuscript
-      ? new Set((await prisma.manuscriptUnit.findMany({
-        where: { projectId: manuscript.id, status: "active", chapterId: { not: null } },
+    const proseById = await readRelevantChapterProse(novelId, plans);
+    const proseByOrder = new Map([...proseById.values()].map((row) => [row.order, row]));
+    const candidateChapterIds = [...proseById.keys()];
+    const activeChapterIds = !manuscript
+      ? null
+      : new Set(candidateChapterIds.length === 0 ? [] : (await prisma.manuscriptUnit.findMany({
+        where: {
+          projectId: manuscript.id,
+          status: "active",
+          chapterId: { in: candidateChapterIds },
+        },
         select: { chapterId: true },
-      })).map((unit) => unit.chapterId).filter((id): id is string => Boolean(id)))
-      : null;
+      })).map((unit) => unit.chapterId).filter((id): id is string => Boolean(id)));
     const planById = new Map(plans.map((plan) => [plan.id, plan]));
-    const chapterById = new Map(chapters.map((chapter) => [chapter.id, chapter]));
-    const chapterByOrder = new Map(chapters.map((chapter) => [chapter.order, chapter]));
 
     const patches: TensionCurveContentPatch[] = [];
     const changedIds = new Set<string>();
@@ -134,7 +129,7 @@ export class DirectorVolumeTensionCurveService {
           { key: "errors:tensionCurveChapterMismatch" },
         );
       }
-      const written = planHasWrittenProse(plan, chapterById, chapterByOrder, activeChapterIds);
+      const written = planHasWrittenProse(plan, proseById, proseByOrder, activeChapterIds);
       const decision = decideConflictLevelUpdate({
         existing: {
           conflictLevel: normalizeConflictLevel(plan.conflictLevel),
@@ -156,7 +151,7 @@ export class DirectorVolumeTensionCurveService {
       }
       if (decision.kind === "reject") {
         throw tensionError(
-          `第 ${plan.chapterOrder} 章的手动固定点只能按当前强度交还 AI，不能在交还时改成另一个数值。`,
+          `第 ${plan.chapterOrder} 章已由你固定。交还 AI 时必须保持当前强度；不能用空来源或另一个数值清掉这个固定点。`,
           400,
           "TENSION_CURVE_RELEASE_MISMATCH",
           { key: "errors:tensionCurveReleaseMismatch", params: { chapterOrder: plan.chapterOrder } },
@@ -263,7 +258,7 @@ export class DirectorVolumeTensionCurveService {
       chapterOrder: plan.chapterOrder,
       title: plan.title,
       sceneCards: plan.sceneCards,
-      hasWrittenProse: planHasWrittenProse(plan, chapterById, chapterByOrder, activeChapterIds),
+      hasWrittenProse: planHasWrittenProse(plan, proseById, proseByOrder, activeChapterIds),
       changed: changedIds.has(plan.id),
     })));
     const revision = await readDirectorWorkspaceStatus(novelId);
@@ -276,16 +271,46 @@ export class DirectorVolumeTensionCurveService {
   }
 }
 
+interface ChapterProseFlag {
+  id: string;
+  order: number;
+  hasProse: boolean;
+}
+
+/** Trimmed length is computed in SQL for this volume's linked chapters only. */
+async function readRelevantChapterProse(
+  novelId: string,
+  plans: Array<{ chapterId: string | null; chapterOrder: number }>,
+): Promise<Map<string, ChapterProseFlag>> {
+  const ids = [...new Set(plans.map((plan) => plan.chapterId).filter((id): id is string => Boolean(id)))];
+  const orders = [...new Set(plans.map((plan) => plan.chapterOrder))];
+  if (!ids.length && !orders.length) return new Map();
+  const trimmed = buildSqlTrimmedLengthExpr(Prisma.raw(`"content"`));
+  const idClause = ids.length ? Prisma.sql`"id" IN (${Prisma.join(ids)})` : Prisma.sql`0`;
+  const orderClause = orders.length ? Prisma.sql`"order" IN (${Prisma.join(orders)})` : Prisma.sql`0`;
+  const rows = await prisma.$queryRaw<Array<{ id: string; order: number; trimmedLen: bigint | number | null }>>(Prisma.sql`
+    SELECT "id", "order", ${trimmed} AS "trimmedLen"
+    FROM "Chapter"
+    WHERE "novelId" = ${novelId}
+      AND (${idClause} OR ${orderClause})
+  `);
+  return new Map(rows.map((row) => [row.id, {
+    id: row.id,
+    order: Number(row.order),
+    hasProse: Number(row.trimmedLen ?? 0) > 0,
+  }]));
+}
+
 function planHasWrittenProse(
   plan: { chapterId: string | null; chapterOrder: number },
-  chapterById: Map<string, ChapterRow>,
-  chapterByOrder: Map<number, ChapterRow>,
+  proseById: Map<string, ChapterProseFlag>,
+  proseByOrder: Map<number, ChapterProseFlag>,
   activeChapterIds: Set<string> | null,
 ): boolean {
-  const linked = plan.chapterId ? chapterById.get(plan.chapterId) : chapterByOrder.get(plan.chapterOrder);
-  if (!linked) return false;
+  const linked = plan.chapterId ? proseById.get(plan.chapterId) : proseByOrder.get(plan.chapterOrder);
+  if (!linked?.hasProse) return false;
   if (activeChapterIds && !activeChapterIds.has(linked.id)) return false;
-  return chapterContentHasProse(linked.content);
+  return true;
 }
 
 function toChapterState(plan: PlanRow): VolumeTensionCurveChapterState {

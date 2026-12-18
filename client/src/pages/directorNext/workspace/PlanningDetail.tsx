@@ -60,7 +60,7 @@ export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
   useUiTranslation("directorNext");
   const [curveViewport, setCurveViewport] = useState<string>("all");
   const [showRevealCurve, setShowRevealCurve] = useState<boolean>(false);
-  const [tensionReviewItems, setTensionReviewItems] = useState<VolumeTensionCurveReviewItem[] | null>(null);
+  const [tensionReview, setTensionReview] = useState<{ volumeId: string; items: VolumeTensionCurveReviewItem[] } | null>(null);
   const tree = useMemo(() => buildStoryDirectory(book,book.planning), [book]);
   const group = selected.kind === "chapter"
     ? undefined
@@ -119,8 +119,8 @@ export function PlanningDetail({book,selected,onSelect,onOpenChapterReview}: {
         showRevealCurve={showRevealCurve}
         onShowRevealCurve={setShowRevealCurve}
         onSelect={onSelect}
-        reviewItems={tensionReviewItems}
-        onReviewItems={setTensionReviewItems}
+        reviewItems={tensionReview?.volumeId === volume.id ? tensionReview.items : null}
+        onReviewItems={(items) => setTensionReview(items?.length ? { volumeId: volume.id, items } : null)}
       />
     ) : null}
     {selected.kind !== "plan" ? <section className="mt-5"><h3 className="text-sm font-medium">{uiI18n.t("belongingChapter", {ns: "directorNext"})}</h3>{chapters.map(row=><button key={row.plan?.id} onClick={()=>onSelect(chapterSelection(row))} className="flex w-full items-center justify-between gap-3 border-b border-border/30 py-3 text-left text-sm hover:text-primary"><span><UiText namespace="directorNext" messageKey="chapterOrderWithValue" values={{chapterOrder: (row.plan?.chapterOrder), value2: (row.chapter?.title ?? row.plan?.title)}} /></span><span className="shrink-0 text-xs text-muted-foreground">{hasChapterProse(row.chapter) ? uiI18n.t("readable", {ns: "directorNext"}) : uiI18n.t("manuscriptPending", {ns: "directorNext"})}</span></button>)}{!chapters.length ? <p className="py-3 text-sm text-muted-foreground">{uiI18n.t("noChapterPlans", {ns: "directorNext"})}</p> : null}</section> : null}

@@ -32,7 +32,7 @@ export default {
   tensionCurveVolumeMissing: "找不到这一卷，或它不属于当前小说。",
   tensionCurveChapterMismatch: "有章节不属于这一卷，不能一起保存计划张力。",
   tensionCurveWrittenChapter: "第 {{chapterOrder}} 章已有正文，计划张力已锁定，不能修改。",
-  tensionCurveReleaseMismatch: "第 {{chapterOrder}} 章的手动固定点只能按当前强度交还 AI，不能在交还时改成另一个数值。",
+  tensionCurveReleaseMismatch: "第 {{chapterOrder}} 章已由你固定。交还 AI 时必须保持当前强度；不能用空来源或另一个数值清掉这个固定点。",
   tensionCurveConflict: "卷规划刚被更新，请重新打开曲线后再保存。",
   tensionCurveVersionUnreadable: "当前卷规划版本无法读取，请重新打开工作台后再保存。",
 } as const;

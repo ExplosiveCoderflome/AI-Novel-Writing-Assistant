@@ -73,6 +73,31 @@ test("conflict decisions keep nulls, require a same-value handoff, and block wri
     incoming: { conflictLevel: 80, conflictLevelSource: "user" },
     hasWrittenProse: true,
   }).code, "written_chapter");
+  assert.equal(decideConflictLevelUpdate({
+    existing: { conflictLevel: 40, conflictLevelSource: "ai" },
+    incoming: { conflictLevel: 72, conflictLevelSource: "ai" },
+    hasWrittenProse: false,
+  }).code, "release_mismatch");
+  assert.deepEqual(decideConflictLevelUpdate({
+    existing: { conflictLevel: 55, conflictLevelSource: "user" },
+    incoming: { conflictLevel: 55, conflictLevelSource: "ai" },
+    hasWrittenProse: false,
+  }), { kind: "update", conflictLevel: 55, conflictLevelSource: "ai" });
+  assert.equal(decideConflictLevelUpdate({
+    existing: { conflictLevel: 55, conflictLevelSource: "user" },
+    incoming: { conflictLevel: null, conflictLevelSource: null },
+    hasWrittenProse: false,
+  }).code, "release_mismatch");
+  assert.equal(decideConflictLevelUpdate({
+    existing: { conflictLevel: 55, conflictLevelSource: "user" },
+    incoming: { conflictLevel: 55, conflictLevelSource: null },
+    hasWrittenProse: false,
+  }).code, "release_mismatch");
+  assert.deepEqual(decideConflictLevelUpdate({
+    existing: { conflictLevel: 55, conflictLevelSource: "user" },
+    incoming: { conflictLevel: 70, conflictLevelSource: "user" },
+    hasWrittenProse: false,
+  }), { kind: "update", conflictLevel: 70, conflictLevelSource: "user" });
   assert.deepEqual(readSceneReaderExperience(sceneContract), {
     present: true,
     rewardLevel: "major",
@@ -261,6 +286,62 @@ test("V2 tension curve save anchors, releases, preserves nulls, and refreshes pl
     assert.equal(visible.conflictLevelSource, "user");
     const after = await readDirectorWorkspaceStatus(seeded.novel.id);
     assert.equal(after.planningRevision, saved.payload.data.planningRevision);
+
+    const clearAnchor = await putCurve(baseUrl, seeded.novel.id, seeded.volumeId, {
+      changes: [{ chapterPlanId: "plan-2", conflictLevel: null, conflictLevelSource: null }],
+    });
+    assert.equal(clearAnchor.status, 400);
+    assert.equal(clearAnchor.payload.code, "TENSION_CURVE_RELEASE_MISMATCH");
+    const pinned = await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: "plan-2" } });
+    assert.equal(pinned.conflictLevel, 72);
+    assert.equal(pinned.conflictLevelSource, "user");
+
+    const draggedRelease = await putCurve(baseUrl, seeded.novel.id, seeded.volumeId, {
+      changes: [{ chapterPlanId: "plan-2", conflictLevel: 90, conflictLevelSource: "ai" }],
+    });
+    assert.equal(draggedRelease.status, 400);
+    assert.equal(draggedRelease.payload.code, "TENSION_CURVE_RELEASE_MISMATCH");
+
+    const beatPin = await putCurve(baseUrl, seeded.novel.id, seeded.volumeId, {
+      changes: [
+        { chapterPlanId: "plan-3", conflictLevel: 15, conflictLevelSource: "user" },
+        { chapterPlanId: "plan-5", conflictLevel: 25, conflictLevelSource: "user" },
+      ],
+    });
+    assert.equal(beatPin.status, 200, JSON.stringify(beatPin.payload));
+
+    const singleRelease = await putCurve(baseUrl, seeded.novel.id, seeded.volumeId, {
+      changes: [{ chapterPlanId: "plan-2", conflictLevel: 72, conflictLevelSource: "ai" }],
+    });
+    assert.equal(singleRelease.status, 200, JSON.stringify(singleRelease.payload));
+    assert.equal(singleRelease.payload.data.chapters.find((chapter) => chapter.chapterPlanId === "plan-2").conflictLevelSource, "ai");
+    assert.equal(singleRelease.payload.data.chapters.find((chapter) => chapter.chapterPlanId === "plan-2").conflictLevel, 72);
+
+    const beatRelease = await putCurve(baseUrl, seeded.novel.id, seeded.volumeId, {
+      changes: [{ chapterPlanId: "plan-3", conflictLevel: 15, conflictLevelSource: "ai" }],
+    });
+    assert.equal(beatRelease.status, 200, JSON.stringify(beatRelease.payload));
+    assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: "plan-3" } })).conflictLevelSource, "ai");
+    assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id: "plan-5" } })).conflictLevelSource, "user");
+
+    const volumeRelease = await putCurve(baseUrl, seeded.novel.id, seeded.volumeId, {
+      changes: [
+        { chapterPlanId: "plan-2", conflictLevel: 72, conflictLevelSource: "user" },
+        { chapterPlanId: "plan-3", conflictLevel: 15, conflictLevelSource: "user" },
+      ],
+    });
+    assert.equal(volumeRelease.status, 200);
+    const wholeVolume = await putCurve(baseUrl, seeded.novel.id, seeded.volumeId, {
+      changes: [
+        { chapterPlanId: "plan-2", conflictLevel: 72, conflictLevelSource: "ai" },
+        { chapterPlanId: "plan-3", conflictLevel: 15, conflictLevelSource: "ai" },
+        { chapterPlanId: "plan-5", conflictLevel: 25, conflictLevelSource: "ai" },
+      ],
+    });
+    assert.equal(wholeVolume.status, 200, JSON.stringify(wholeVolume.payload));
+    for (const id of ["plan-2", "plan-3", "plan-5"]) {
+      assert.equal((await prisma.volumeChapterPlan.findUniqueOrThrow({ where: { id } })).conflictLevelSource, "ai");
+    }
   } finally {
     server.close();
     await once(server, "close");

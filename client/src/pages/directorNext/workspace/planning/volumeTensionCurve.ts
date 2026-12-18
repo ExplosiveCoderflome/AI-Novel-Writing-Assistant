@@ -83,31 +83,36 @@ export function toEditableConflictSeries(series: TensionCurveSeries[]): TensionC
   }));
 }
 
-/** A drag pins the current number. Handing back to AI keeps that number and only changes the source. */
+/** A drag pins the new number. Locked chapters stay unchanged. */
 export function applyTensionCurvePointEdit(
   points: TensionCurvePoint[],
   pointId: string,
   value: number,
-  source: "user" | "ai",
 ): TensionCurvePoint[] {
   return points.map((point) => {
     if (point.id !== pointId || point.locked) return point;
-    if (source === "ai") {
-      if (point.source !== "user" || typeof point.value !== "number") return point;
-      return { ...point, source: "ai" };
-    }
     return { ...point, value, source: "user" };
   });
 }
 
-export function releaseTensionCurvePoints(
-  points: TensionCurvePoint[],
+/**
+ * Hand a chapter back against the saved baseline, not the unsaved drag.
+ * A saved user anchor returns at that saved number. A drag on an AI or empty point is discarded.
+ */
+export function handBackTensionCurvePoints(
+  draft: TensionCurvePoint[],
+  baseline: TensionCurvePoint[],
   pointIds: ReadonlySet<string>,
 ): TensionCurvePoint[] {
-  return points.map((point) => {
+  const savedById = new Map(baseline.map((point) => [point.id, point]));
+  return draft.map((point) => {
     if (!pointIds.has(point.id) || point.locked) return point;
-    if (point.source !== "user" || typeof point.value !== "number") return point;
-    return { ...point, source: "ai" };
+    const saved = savedById.get(point.id);
+    if (!saved || saved.locked) return point;
+    if (saved.source === "user" && typeof saved.value === "number") {
+      return { ...point, value: saved.value, source: "ai" };
+    }
+    return { ...saved };
   });
 }
 

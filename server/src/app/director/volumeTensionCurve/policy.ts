@@ -25,8 +25,8 @@ export function chapterContentHasProse(content: string | null | undefined): bool
 }
 
 /**
- * User edits store `user`. Handing a chapter back to AI keeps the current number and stores `ai`.
- * A different number cannot silently clear a user anchor. Missing values stay null.
+ * User edits store `user`. Handing a chapter back to AI keeps the saved number and stores `ai`.
+ * A different number or an empty source cannot clear a user anchor. Missing values stay null.
  */
 export function decideConflictLevelUpdate(input: {
   existing: ConflictLevelSnapshot;
@@ -48,6 +48,9 @@ export function decideConflictLevelUpdate(input: {
       return { kind: "reject", code: "release_mismatch" };
     }
     return { kind: "update", conflictLevel: existingLevel, conflictLevelSource: "ai" };
+  }
+  if (existingSource === "user" && incomingSource !== "user") {
+    return { kind: "reject", code: "release_mismatch" };
   }
   if (incomingSource === "user") {
     return { kind: "update", conflictLevel: incomingLevel, conflictLevelSource: "user" };

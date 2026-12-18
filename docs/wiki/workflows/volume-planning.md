@@ -269,7 +269,7 @@ UI 和导演事实摘要可以展示 `affectedBeats`、`staleBeatCount`、`locke
 导演 V2 的分卷页和节奏段页可以调整本卷计划冲突强度。这次保存只更新 `VolumeChapterPlan.conflictLevel` 与 `conflictLevelSource`，并同步当前激活 `VolumePlanVersion` 里的同一字段，让 V2 工作台和旧版节奏拆章看到同一条曲线。信息揭示、章纲、场景卡和已保存正文都不在这次保存里改写。不新增数据库字段。
 
 - 已写正文的章节沿用 V2 工作台的正文判断：有非空正文即锁定，只含空白不算已写。请求里只要包含这类修改，整次保存拒绝，不部分写入。
-- 手动改点记为 `conflictLevelSource = "user"`。把单章、当前节奏段或整卷交还 AI 时，必须携带当前相同的 `conflictLevel` 且 `conflictLevelSource = "ai"`，才允许从 `user` 回到 `ai`。缺值保持 `null`，不能补成 0。
+- 手动改点记为 `conflictLevelSource = "user"`。把单章、当前节奏段或整卷交还 AI 时，必须携带当前已保存的 `conflictLevel` 且 `conflictLevelSource = "ai"`，才允许从 `user` 回到 `ai`。同一轮里先拖动再交还，按已保存强度交还；还没保存的拖动会撤销。空来源不能清掉已有的手动固定点。缺值保持 `null`，不能补成 0。
 - 保存成功后返回本次改过的未写章纲，以及从最早变更章开始、尚未写正文且场景卡里已有读者体验合同的章节。界面只提示作者复核，不自动重写章纲或正文。
 - 后续拆章和重规划继续走 `volumeRegenerationGuard.ts` 的 `manualLock`。AI 用另一个数值重写时必须保留作者锚点。
 - 接口是 `PUT /api/director-next/novels/:novelId/volumes/:volumeId/tension-curve`。保存会推进分卷、章节计划和激活版本的更新时间，使 V2 工作台的规划版本号变化。

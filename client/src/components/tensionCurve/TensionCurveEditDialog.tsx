@@ -87,6 +87,7 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
     point.locked !== true && point.source === "user" && typeof point.value === "number"
   );
   const userAnchorCount = primaryPoints.filter((point) => point.source === "user").length;
+  const releasableAnchorCount = primaryPoints.filter(canHandBack).length;
   const selectedUserAnchorCount = primaryPoints.filter((point) => (
     canHandBack(point) && selectedScopeMatches(point, selectedViewportKey)
   )).length;
@@ -106,7 +107,7 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
     : null;
 
   function releaseScope(scope: "all" | "selected") {
-    if (!primarySeries) {
+    if (!primarySeries || confirmPending) {
       return;
     }
     const points = primarySeries.points
@@ -137,11 +138,11 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
               {userAnchorCount > 0 ? <span><UiText namespace="tensionCurve" messageKey="manualAnchorCount" values={{userAnchorCount: (userAnchorCount)}} /></span> : <span>{uiI18n.t("noManualAnchors", {ns: "tensionCurve"})}</span>}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {userAnchorCount > 0 ? (
-                <Button type="button" size="sm" variant="outline" onClick={() => releaseScope("all")}>{uiI18n.t("releaseWholeVolumeToAi", {ns: "tensionCurve"})}</Button>
+              {releasableAnchorCount > 0 ? (
+                <Button type="button" size="sm" variant="outline" disabled={confirmPending} onClick={() => releaseScope("all")}>{uiI18n.t("releaseWholeVolumeToAi", {ns: "tensionCurve"})}</Button>
               ) : null}
               {selectedViewportKey !== "all" && selectedUserAnchorCount > 0 ? (
-                <Button type="button" size="sm" variant="outline" onClick={() => releaseScope("selected")}>{uiI18n.t("releaseCurrentBeatToAi", {ns: "tensionCurve"})}</Button>
+                <Button type="button" size="sm" variant="outline" disabled={confirmPending} onClick={() => releaseScope("selected")}>{uiI18n.t("releaseCurrentBeatToAi", {ns: "tensionCurve"})}</Button>
               ) : null}
               <Button type="button" size="sm" variant="secondary" disabled={confirmPending} onClick={() => onOpenChange(false)}>
                 {confirmLabel ?? uiI18n.t("finishEditing", {ns: "tensionCurve"})}
@@ -195,10 +196,11 @@ export function TensionCurveEditDialog(props: TensionCurveEditDialogProps) {
             <TensionCurveFlowCanvas
               series={series}
               selectedViewportKey={selectedViewportKey}
+              readonly={confirmPending}
               showReferenceCurve={showReferenceCurve}
               referenceValues={referenceValues}
-              onPointChange={onPointChange}
-              onPointRelease={onPointRelease}
+              onPointChange={confirmPending ? undefined : onPointChange}
+              onPointRelease={confirmPending ? undefined : onPointRelease}
               onPointSelect={(seriesId, pointId) => {
                 if (seriesId === primarySeries?.id) {
                   onSelectChapter?.(pointId);
