@@ -23,6 +23,7 @@
     "typecheck": "pnpm prisma:generate && tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit && node scripts/quality/check-code-policy.cjs",
     "test:quality": "node scripts/quality/run-gate.cjs",
+    "test:e2e": "node --test --test-concurrency=2 --test-timeout=210000 \"tests/e2e/**/*.test.js\"",
     "test": "pnpm --filter @ai-novel/shared build && pnpm run build && pnpm run test:node",
     "test:node": "node scripts/run-tests.cjs fast",
     "test:integration": "pnpm --filter @ai-novel/shared build && pnpm run build && node scripts/run-tests.cjs integration",
