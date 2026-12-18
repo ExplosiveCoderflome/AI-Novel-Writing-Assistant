@@ -5,11 +5,12 @@ import {
   type BookEditOperation,
   type QueuedBookEditBatch,
 } from "@ai-novel/shared/types/director/bookEditAgent";
+import { BOOK_EDIT_QUEUE_ARTIFACT_TYPE } from "../../../modules/director";
 import { prisma } from "../../../db/prisma";
 import { withSqliteRetry } from "../../../db/sqliteRetry";
 import { AppError } from "../../../middleware/errorHandler";
 
-export const BOOK_EDIT_QUEUE_ARTIFACT_TYPE = "book_edit_queue";
+export { BOOK_EDIT_QUEUE_ARTIFACT_TYPE };
 export const BOOK_EDIT_QUEUE_SCOPE = "book";
 const MAX_QUEUED_HISTORY = 16;
 const MAX_ACTIVE_QUEUED = 8;

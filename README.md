@@ -50,6 +50,11 @@
 
 - 导演 V2 的分卷页和节奏段页可以编辑本卷计划张力曲线：拖动未写章节会记成你的固定点，也可以把单章、当前节奏段或整卷交还给 AI。已经写了正文的章节只能查看。保存后会提示哪些未写章纲和读者体验值得再看一眼，不会自动改写章纲或正文。
 
+#### 修复
+
+- 修复导演半自动写完章节正文后，创作进度一直显示服务器错误、运行停在暂停，点「重新读取」也无法继续的问题。已经写好的章节会保留。更新后重新打开这本书，可以读到当前进度，并在导演台从保存进度继续。
+- 修复版本恢复的确认记录，以及恢复后待补做的资料提醒，偶尔让同一本书的创作进度无法读取的问题。预览后确认恢复、阻止重复恢复，以及失败后补做，用法保持不变。
+
 [查看完整更新历史](docs/releases/release-notes.md) · [角色功能开发计划](docs/plans/character-system-upgrade-plan.md) · [查看已发布的桌面安装包](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest)
 
 正式桌面版以 GitHub Release 的 **v0.9.4** 五平台安装包为准。新包发布前，可从 [GitHub Releases](https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest) 下载当前正式版。`v0.9.3`、`v0.9.2`、`v0.9.1`、`v0.9.0`、`v0.8.14`、`v0.8.13`、`v0.8.12`、`v0.8.11`、`v0.8.10`、`v0.8.9`、`v0.8.8`、`v0.8.7` 和 `v0.8.6` 均提供完整五平台安装包，`v0.8.5` 亦为完整五平台，`v0.8.4` 缺 Windows 包，`v0.8.3` 标签曾推送但打包失败、无安装包，`v0.8.2` 附注标签也不对应可下载版本。功能与致谢见[完整更新历史](docs/releases/release-notes.md)。开发版功能需要在源码环境中验证。

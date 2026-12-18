@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { VolumeChapterPlan, VolumePlanDocument } from "@ai-novel/shared/types/novel";
 import { normalizeSyncValue, syncedChapterFields, type SyncedPlanField } from "@ai-novel/shared/utils/volumeSyncDiff";
+import { VOLUME_PLAN_EXEC_BASELINE_TYPE as PLAN_EXEC_BASELINE_TYPE } from "../../../modules/director";
 import { prisma } from "../../../db/prisma";
 import { readPreservedChapterFields } from "../../../modules/planning/outline/constraints";
 import { readPageChapterConfirmation } from "./pageContract";
 
-const PLAN_EXEC_BASELINE_TYPE = "volume_plan_exec_baseline";
 const PLAN_EXEC_BASELINE_SCOPE = "book";
 
 type PlanFieldExecBaseline = Partial<Record<SyncedPlanField, string>>;

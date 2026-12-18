@@ -3,13 +3,14 @@ import type {
   ChapterNextDeliveryMaterial,
   ChapterNextOmittedMaterial,
 } from "@ai-novel/shared/types/director/chapterChangeReport";
+import { CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE } from "../../../modules/director";
 import { prisma } from "../../../db/prisma";
 import {
   formatContextGroupLabel,
   resolveContextGroupLabel,
 } from "../../../prompting/context/contextGroupLabels";
 
-export const CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE = "chapter_writing_context_receipt";
+export { CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE };
 
 export interface StoredChapterContextDeliveryReceipt {
   chapterId: string;
@@ -102,13 +103,13 @@ export async function recordChapterContextDeliveryReceipt(input: {
       type: CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE,
       scope: input.chapterId,
       version: 1,
-      status: "completed",
+      status: "confirmed",
       protectedUserContent: false,
       contentRef,
       contentHash,
     },
     update: {
-      status: "completed",
+      status: "confirmed",
       contentRef,
       contentHash,
     },
