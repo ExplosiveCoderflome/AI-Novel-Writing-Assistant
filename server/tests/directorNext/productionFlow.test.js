@@ -357,67 +357,105 @@ test("uses full-book invocationTotals for header totals and localizes subtitles 
   }
 });
 
-test("translates internal machine pause reason codes into author-facing zh-CN and en guidance", () => {
-  const pausedZh = projectDirectorProductionFlow(baseInput({
-    planCount: 0,
-    plans: [],
-    artifacts: [
-      { type: "story_macro", scope: "book", version: 1, status: "confirmed", protectedUserContent: false },
-      { type: "book_contract", scope: "book", version: 1, status: "confirmed", protectedUserContent: false },
-      { type: "world_skeleton", scope: "book", version: 1, status: "confirmed", protectedUserContent: false },
-      { type: "character_cast", scope: "book", version: 1, status: "confirmed", protectedUserContent: false },
-      { type: "volume_strategy", scope: "book", version: 1, status: "confirmed", protectedUserContent: false },
-      { type: "volume_beat_sheet", scope: "volume:v1", version: 1, status: "confirmed", protectedUserContent: false },
-    ],
+function pausedStoryReason(reason, { locale, executionFailureCode } = {}) {
+  const result = projectDirectorProductionFlow(baseInput({
+    ...(locale ? { locale } : {}),
     run: {
-      runId: "run-retry-exhausted",
-      contract: contract({ novelId: "novel-1", driver: "auto" }),
-      control: runningControl({
-        status: "paused",
-        cursorStepId: "volume_chapter_list",
-        pause: { kind: "manual_recovery", reason: "execution_retry_budget_exhausted" },
-      }),
-      activeChapterOrder: null,
-      activeChapterPhase: null,
-    },
-  }));
-  assert.equal(pausedZh.activeStepId, "chapter-list");
-  assert.equal(pausedZh.nodes["chapter-list"].status, "paused");
-  assert.doesNotMatch(pausedZh.nodes["chapter-list"].statusReason ?? "", /execution_retry_budget_exhausted/);
-  assert.match(pausedZh.nodes["chapter-list"].statusReason ?? "", /自动重试/);
-
-  const pausedEn = projectDirectorProductionFlow(baseInput({
-    locale: "en",
-    planCount: 0,
-    plans: [],
-    run: {
-      runId: "run-retry-exhausted-en",
-      contract: contract({ novelId: "novel-1", driver: "auto" }),
-      control: runningControl({
-        status: "paused",
-        cursorStepId: "volume_chapter_list",
-        pause: { kind: "manual_recovery", reason: "execution_retry_budget_exhausted" },
-      }),
-      activeChapterOrder: null,
-      activeChapterPhase: null,
-    },
-  }));
-  assert.doesNotMatch(pausedEn.nodes["chapter-list"].statusReason ?? "", /execution_retry_budget_exhausted/);
-  assert.doesNotMatch(pausedEn.nodes["chapter-list"].statusReason ?? "", /\p{Script=Han}/u);
-  assert.match(pausedEn.nodes["chapter-list"].statusReason ?? "", /automatic retries/i);
-
-  const customReason = projectDirectorProductionFlow(baseInput({
-    run: {
-      runId: "run-custom-pause",
+      runId: `run-pause-${locale ?? "zh"}-${reason}`,
       contract: contract({ novelId: "novel-1", driver: "auto" }),
       control: runningControl({
         status: "paused",
         cursorStepId: "story_macro",
-        pause: { kind: "manual_recovery", reason: "请先核对大纲设定再继续" },
+        pause: { kind: "manual_recovery", reason },
       }),
       activeChapterOrder: null,
       activeChapterPhase: null,
+      ...(executionFailureCode ? { executionFailureCode } : {}),
     },
   }));
-  assert.equal(customReason.nodes.story.statusReason, "请先核对大纲设定再继续");
+  assert.equal(result.nodes.story.status, "paused");
+  return result.nodes.story.statusReason ?? "";
+}
+
+test("translates internal machine pause reason codes into author-facing zh-CN and en guidance", () => {
+  const mapped = [
+    ["execution_retry_budget_exhausted", /自动重试/, /automatic retries/i, /创作工作台/, /writing workspace/i],
+    ["generation_output_unusable", /可用正文/, /usable draft/i],
+    ["rejection_budget_exhausted", /创作保护检查/, /writing safeguards/i],
+    ["protected_content", /作者修改/, /protected author edits/i],
+    ["quality_first_pause", /质量优先策略/, /quality-first review/i],
+    ["quality_first_manual_pause", /质量优先策略/, /quality-first review/i],
+    ["chapter_token_budget_paused", /用量保护上限/, /per-chapter token safety guard/i],
+    ["user_requested_pause", /已按你的要求暂停/, /at your request/i],
+    ["no_runnable_step", /没有可继续自动执行的步骤/, /No runnable step/i],
+    ["manual_check_required", /等待核对后恢复/, /awaiting review and recovery/i],
+    ["runtime_paused", /等待核对后恢复/, /awaiting review and recovery/i],
+  ];
+  for (const [code, zhPattern, enPattern, zhHint, enHint] of mapped) {
+    const zhReason = pausedStoryReason(code);
+    const enReason = pausedStoryReason(code, { locale: "en" });
+    assert.doesNotMatch(zhReason, new RegExp(code));
+    assert.match(zhReason, zhPattern);
+    assert.doesNotMatch(zhReason, /模型|点击继续重试/);
+    if (zhHint) assert.match(zhReason, zhHint);
+    assert.doesNotMatch(enReason, new RegExp(code, "i"));
+    assert.doesNotMatch(enReason, /\p{Script=Han}/u);
+    assert.doesNotMatch(enReason, /guard checks|model settings/i);
+    assert.match(enReason, enPattern);
+    if (enHint) assert.match(enReason, enHint);
+  }
+
+  const duplicate = pausedStoryReason("execution_retry_budget_exhausted", {
+    executionFailureCode: "DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE",
+  });
+  assert.match(duplicate, /重复章序/);
+  assert.match(duplicate, /节奏 \/ 拆章/);
+  assert.doesNotMatch(duplicate, /模型|自动重试/);
+  const duplicateEn = pausedStoryReason("execution_retry_budget_exhausted", {
+    locale: "en",
+    executionFailureCode: "DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE",
+  });
+  assert.match(duplicateEn, /duplicate chapter numbers/i);
+  assert.doesNotMatch(duplicateEn, /\p{Script=Han}/u);
+  assert.doesNotMatch(duplicateEn, /model settings|automatic retries/i);
+
+  const missing = pausedStoryReason("execution_retry_budget_exhausted", {
+    executionFailureCode: "DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE",
+  });
+  assert.match(missing, /缺少章节路线/);
+  assert.doesNotMatch(missing, /模型/);
+  const missingEn = pausedStoryReason("execution_retry_budget_exhausted", {
+    locale: "en",
+    executionFailureCode: "DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE",
+  });
+  assert.match(missingEn, /missing chapter routes/i);
+  assert.doesNotMatch(missingEn, /\p{Script=Han}/u);
+
+  const genericPause = {
+    zh: "当前步骤已暂停，等待恢复。",
+    en: "Paused at this step, awaiting recovery.",
+  };
+  for (const code of [
+    "runtime.token_budget_exceeded",
+    "budget_exceeded",
+    "requires_unmet",
+    "DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE",
+    "invalid_director_stop_signal",
+    "invalid director stop signal event at seq 7",
+    "",
+    "   ",
+  ]) {
+    assert.equal(pausedStoryReason(code), genericPause.zh);
+    assert.equal(pausedStoryReason(code, { locale: "en" }), genericPause.en);
+  }
+
+  assert.equal(pausedStoryReason("请先核对大纲设定再继续"), "请先核对大纲设定再继续");
+  assert.equal(
+    pausedStoryReason("Please review the outline before continuing.", { locale: "en" }),
+    "Please review the outline before continuing.",
+  );
+  assert.equal(
+    pausedStoryReason("请先处理 execution_retry_budget_exhausted 之后再继续"),
+    "请先处理 execution_retry_budget_exhausted 之后再继续",
+  );
 });
