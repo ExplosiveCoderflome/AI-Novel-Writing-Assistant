@@ -5,7 +5,7 @@ import {
   type ProviderRequestProtocol,
   type ReasoningEffort,
 } from "@ai-novel/shared/types/llm";
-import { resolveCapability, thinkingControlKwargs } from "./compatibility";
+import { isOfficialDeepSeekThinkingModel, resolveCapability, thinkingControlKwargs } from "./compatibility";
 
 const THINK_OPEN_TAG = "<think>";
 const THINK_CLOSE_TAG = "</think>";
@@ -107,8 +107,7 @@ export function isMiniMaxCompatibleProvider(provider: LLMProvider, baseURL?: str
   return resolveCapability({ provider, baseURL, model }).family === "minimax";
 }
 export function isDeepSeekThinkingModeProvider(provider: LLMProvider, baseURL?: string, model?: string): boolean {
-  const profile = resolveCapability({ provider, baseURL, model });
-  return profile.family === "deepseek" && profile.thinkingToggle.supported;
+  return isOfficialDeepSeekThinkingModel({ provider, baseURL, model });
 }
 export function isGlmThinkingModeProvider(provider: LLMProvider, baseURL?: string, model?: string): boolean {
   const profile = resolveCapability({ provider, baseURL, model });
@@ -180,6 +179,12 @@ export function resolveProviderReasoningBehavior(input: {
   }
   const miniMax = profile.family === "minimax";
   if (miniMax) modelKwargs = { ...modelKwargs, reasoning_split: true };
+  // Official Flash/Pro keep thinking on when the parameter is omitted. A saved
+  // probe can mark the toggle unsupported after seeing residual reasoning, and
+  // must not drop `thinking.type=disabled` once the caller asked for it off.
+  if (!enabled && isOfficialDeepSeekThinkingModel(input)) {
+    modelKwargs = { thinking: { type: "disabled" } };
+  }
   return {
     reasoningEnabled: enabled || minimized === true,
     reasoningEffort: minimized ? "low" : enabled ? effectiveEffort : null,

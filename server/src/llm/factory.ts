@@ -1,6 +1,6 @@
 import { AppError } from "../middleware/errorHandler";
 import {demoModelConnection, demoPublicModelProfile, isDemoSandbox} from "../platform/deployment/demo/config";
-import { loadCapability } from "./compatibility";
+import { isOfficialDeepSeekThinkingModel, loadCapability } from "./compatibility";
 import {attachLLMCacheRequestPolicy,resolveCacheCapability} from "../platform/llm/cache";
 import {attachExecutionSignal,assertLlmExecutionConfiguration,attachLlmExecutionPolicy,resolveScopedTaskOutputTokens,shouldUseProviderDefaultOutputLimit,useLegacyStructuredThinking} from "../platform/llm/execution";
 import {
@@ -459,7 +459,13 @@ export async function resolveLLMClientOptions(
     minimizeRequiredThinking: modernStructuredThinking && !reasoningEnabled,
     requestProtocol,
   });
-  const effectiveReasoningEnabled = reasoningBehavior.reasoningEnabled || (modernStructuredThinking && capability.reasoningRequired === true);
+  const officialStructuredDeepSeek = executionMode === "structured" && isOfficialDeepSeekThinkingModel({
+    provider: capabilityProvider,
+    model,
+    baseURL: capabilityBaseURL,
+  });
+  const effectiveReasoningEnabled = reasoningBehavior.reasoningEnabled
+    || (!officialStructuredDeepSeek && modernStructuredThinking && capability.reasoningRequired === true);
   const modelKwargs = {
     ...(reasoningBehavior.modelKwargs ?? {}),
     ...baseModelKwargs,
