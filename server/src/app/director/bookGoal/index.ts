@@ -8,6 +8,7 @@ export {
   enforceBookGoalSourceSafety,
   resolveSuppliedEndingIdea,
   formatBookGoalForPrompt,
+  loadNovelContextForBookGoal,
   organizeBookGoalFromInput,
   suggestBookEndingOptionsFromContext,
 } from "./service";

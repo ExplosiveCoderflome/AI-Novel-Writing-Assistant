@@ -25,7 +25,7 @@ import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { bookGoalOrganizePrompt } from "../../../prompting/prompts/novel/director/bookGoalOrganize.prompt";
 import { bookEndingOptionsPrompt } from "../../../prompting/prompts/novel/director/bookEndingOptions.prompt";
 import { getLLMSelectionSettings } from "../../../services/settings/LLMSelectionSettingsService";
-import { normalizeBookRoadmap, normalizeDecomposition } from "../../../services/novel/storyMacro/storyMacroPlanUtils";
+import { extractBookRoadmapFromConstraintEngineJson, normalizeDecomposition } from "../../../services/novel/storyMacro/storyMacroPlanUtils";
 
 const ITEM_LABELS_ZH: Record<BookGoalItemKey, string> = {
   protagonist_end_state: "主角最终状态",
@@ -290,7 +290,7 @@ export async function suggestBookEndingOptionsFromContext(input: {
   };
 }
 
-async function loadNovelContextForBookGoal(db: PrismaClient, novelId: string) {
+export async function loadNovelContextForBookGoal(db: PrismaClient, novelId: string) {
   const novel = await db.novel.findUnique({
     where: { id: novelId },
     include: {
@@ -326,23 +326,15 @@ async function loadNovelContextForBookGoal(db: PrismaClient, novelId: string) {
 
   const writingLanguage: WritingLanguage = novel.writingLanguage === "en" ? "en" : "zh-CN";
   const isEn = writingLanguage === "en";
-  let roadmapLines: string[] = [];
-  if (novel.storyMacroPlan?.constraintEngineJson) {
-    try {
-      const parsed = JSON.parse(novel.storyMacroPlan.constraintEngineJson) as { roadmap?: unknown };
-      const roadmap = normalizeBookRoadmap(parsed?.roadmap);
-      if (roadmap) {
-        roadmapLines = [
-          roadmap.bookBounds ? `${isEn ? "Current Roadmap Bounds" : "当前全书边界"}: ${roadmap.bookBounds}` : "",
-          roadmap.stages.length > 0
-            ? `${isEn ? "Current Roadmap Stages" : "当前发展阶段"}: ${roadmap.stages.map((s) => `${s.name}${s.stageScope ? `（${s.stageScope}）` : ""}`).join(" -> ")}`
-            : "",
-        ].filter(Boolean);
-      }
-    } catch {
-      roadmapLines = [];
-    }
-  }
+  const roadmap = extractBookRoadmapFromConstraintEngineJson(novel.storyMacroPlan?.constraintEngineJson);
+  const roadmapLines = roadmap
+    ? [
+      roadmap.bookBounds ? `${isEn ? "Current Roadmap Bounds" : "当前全书边界"}: ${roadmap.bookBounds}` : "",
+      roadmap.stages.length > 0
+        ? `${isEn ? "Current Roadmap Stages" : "当前发展阶段"}: ${roadmap.stages.map((s) => `${s.name}${s.stageScope ? `（${s.stageScope}）` : ""}`).join(" -> ")}`
+        : "",
+    ].filter(Boolean)
+    : [];
   let macroSummaryLine = "";
   if (novel.storyMacroPlan?.decompositionJson) {
     try {

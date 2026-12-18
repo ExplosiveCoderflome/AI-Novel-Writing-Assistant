@@ -36,7 +36,9 @@ const {
 const {
   DirectorBookGoalService,
   enforceBookGoalSourceSafety,
+  loadNovelContextForBookGoal,
 } = require("../../dist/app/director/bookGoal");
+const { serializeConstraintPayload } = require("../../dist/services/novel/storyMacro/storyMacroPlanPersistence");
 const {
   buildOpeningConfirmRequest,
   resolveOpeningEndingSelection,
@@ -314,4 +316,70 @@ test("DirectorBookGoalService persists bookGoalJson, projects into workspace, an
   assert.notEqual(clearedStatus.materialsRevision, updatedStatus.materialsRevision);
   const clearedWorkspace = await readDirectorWorkspace(novel.id, { proseMode: "summary" });
   assert.equal(clearedWorkspace.materials.bookGoal, null);
+});
+
+test("book goal organize and ending context reads the persisted engine.roadmap shape", async () => {
+  const novel = await prisma.novel.create({
+    data: {
+      title: "路线上下文测试",
+      description: "确认全书目标会读到真实落库的发展阶段。",
+      directorVersion: "v2",
+      writingLanguage: "zh-CN",
+      estimatedChapterCount: 240,
+    },
+  });
+  const constraintEngineJson = serializeConstraintPayload({
+    constraints: ["不改已写正文"],
+    constraintEngine: {
+      premise: "丹道逆袭",
+      conflict_axis: "自救与暴露",
+      mystery_box: "废丹真相",
+      pressure_source: "亲传弟子",
+      growth_path: "杂役到丹圣",
+      phase_model: [],
+      hard_constraints: [],
+      turning_points: [],
+      roadmap: {
+        stageScopeMode: "expanding",
+        bookBounds: "从宗门杂役院走到九州丹道",
+        openingScope: "废弃丹房",
+        futurePossibilities: ["丹会"],
+        changeAxes: ["地位"],
+        stages: [
+          {
+            stageId: "stage-1",
+            name: "绝境求生",
+            stageScope: "杂役院",
+            changeFocus: "稳住废丹",
+            triggerAndDecision: "废丹发作",
+            costAndConsequence: "留下痕迹",
+            exitEvidence: "压毒成功",
+          },
+          {
+            stageId: "stage-2",
+            name: "丹道登顶",
+            stageScope: "九州丹盟",
+            changeFocus: "开创丹道",
+            triggerAndDecision: "终局对决",
+            costAndConsequence: "付出代价",
+            exitEvidence: "真相大白",
+          },
+        ],
+      },
+    },
+  });
+  const stored = JSON.parse(constraintEngineJson);
+  assert.equal(stored.roadmap, undefined);
+  assert.equal(stored.engine.roadmap.stages[1].name, "丹道登顶");
+  await prisma.storyMacroPlan.create({
+    data: {
+      novelId: novel.id,
+      storyInput: "测试开书输入",
+      constraintEngineJson,
+    },
+  });
+
+  const context = await loadNovelContextForBookGoal(prisma, novel.id);
+  assert.match(context.bookContextText, /当前全书边界: 从宗门杂役院走到九州丹道/);
+  assert.match(context.bookContextText, /当前发展阶段: 绝境求生（杂役院） -> 丹道登顶（九州丹盟）/);
 });
