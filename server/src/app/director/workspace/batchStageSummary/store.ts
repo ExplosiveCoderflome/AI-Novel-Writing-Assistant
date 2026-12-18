@@ -10,7 +10,7 @@ import {
 import {
   BATCH_STAGE_SUMMARY_ARTIFACT_TYPE,
   BATCH_STAGE_SUMMARY_SETTINGS_TYPE,
-} from "../../../../modules/director/domain/auxiliaryArtifacts";
+} from "../../../../modules/director";
 import { prisma } from "../../../../db/prisma";
 import { withSqliteRetry } from "../../../../db/sqliteRetry";
 import {

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { NovelSnapshotCoverage } from "@ai-novel/shared/types/novelSnapshot";
-import { NOVEL_SNAPSHOT_CHAPTER_MANIFEST_TYPE } from "../../../modules/director/domain/auxiliaryArtifacts";
+import { NOVEL_SNAPSHOT_CHAPTER_MANIFEST_TYPE } from "../../../modules/director";
 import { prisma } from "../../../db/prisma";
 import {
   parseStoredNovelSnapshot,

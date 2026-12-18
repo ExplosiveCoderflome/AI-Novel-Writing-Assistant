@@ -4,7 +4,7 @@ import type {
   NovelSnapshotPostRestoreTaskKind,
   NovelSnapshotRetryFollowUpsResult,
 } from "@ai-novel/shared/types/novelSnapshot";
-import { NOVEL_SNAPSHOT_RESTORE_FOLLOWUP_TYPE } from "../../../modules/director/domain/auxiliaryArtifacts";
+import { NOVEL_SNAPSHOT_RESTORE_FOLLOWUP_TYPE } from "../../../modules/director";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { reverifyChapterVoiceSamples } from "../characterDialogue/voiceReverification";

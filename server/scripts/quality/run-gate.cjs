@@ -139,6 +139,7 @@ const tests = [
   "tests/directorNext/v2Stage2HistoryExtractSqlite.test.js",
   "tests/directorNext/v2Stage2SnapshotManifestSqlite.test.js",
   "tests/directorNext/v2BatchStageSummarySqlite.test.js",
+  "tests/directorNext/issue450ArtifactStatusSqlite.test.js",
   "tests/directorNext/candidateReferenceContext.test.js",
   "tests/novelDirectorCandidateRuntime.test.js",
   "tests/openingCandidateHomogenization.test.js",

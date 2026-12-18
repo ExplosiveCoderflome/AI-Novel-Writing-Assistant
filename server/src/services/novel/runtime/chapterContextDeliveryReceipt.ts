@@ -3,7 +3,7 @@ import type {
   ChapterNextDeliveryMaterial,
   ChapterNextOmittedMaterial,
 } from "@ai-novel/shared/types/director/chapterChangeReport";
-import { CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE } from "../../../modules/director/domain/auxiliaryArtifacts";
+import { CHAPTER_CONTEXT_DELIVERY_RECEIPT_TYPE } from "../../../modules/director";
 import { prisma } from "../../../db/prisma";
 import {
   formatContextGroupLabel,

@@ -9,10 +9,10 @@ import type {
 } from "@ai-novel/shared/types/director/productionFlow";
 import { hasChapterQualityLoopReplanRequiredRiskFlags, readChapterQualityDebtDetails } from "@ai-novel/shared/types/chapterQualityLoop";
 import type { VolumePlanDocument } from "@ai-novel/shared/types/novel";
-import { AUXILIARY_DIRECTOR_ARTIFACT_TYPES } from "../../../modules/director/domain/auxiliaryArtifacts";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import {
+  AUXILIARY_DIRECTOR_ARTIFACT_TYPES,
   DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
   DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
   PrismaRunRepository,

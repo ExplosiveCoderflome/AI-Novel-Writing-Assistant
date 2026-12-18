@@ -5,7 +5,7 @@ import {
   type BookEditOperation,
   type QueuedBookEditBatch,
 } from "@ai-novel/shared/types/director/bookEditAgent";
-import { BOOK_EDIT_QUEUE_ARTIFACT_TYPE } from "../../../modules/director/domain/auxiliaryArtifacts";
+import { BOOK_EDIT_QUEUE_ARTIFACT_TYPE } from "../../../modules/director";
 import { prisma } from "../../../db/prisma";
 import { withSqliteRetry } from "../../../db/sqliteRetry";
 import { AppError } from "../../../middleware/errorHandler";

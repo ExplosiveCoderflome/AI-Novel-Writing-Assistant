@@ -6,7 +6,7 @@ import type {
   NovelSnapshotRestoreConfirmationManifest,
   NovelSnapshotRestoreManifestChapterTarget,
 } from "@ai-novel/shared/types/novelSnapshot";
-import { NOVEL_SNAPSHOT_RESTORE_MANIFEST_TYPE } from "../../../modules/director/domain/auxiliaryArtifacts";
+import { NOVEL_SNAPSHOT_RESTORE_MANIFEST_TYPE } from "../../../modules/director";
 import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import { resolveChapterAuthorProvenance } from "../chapterEditor/domain/chapterProvenance";

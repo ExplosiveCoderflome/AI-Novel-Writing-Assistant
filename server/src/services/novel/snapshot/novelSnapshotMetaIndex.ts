@@ -4,7 +4,7 @@ import type { NovelSnapshotMeta, NovelSnapshotSource } from "@ai-novel/shared/ty
 import {
   NOVEL_SNAPSHOT_META_INDEX_TYPE,
   NOVEL_SNAPSHOT_META_TYPE,
-} from "../../../modules/director/domain/auxiliaryArtifacts";
+} from "../../../modules/director";
 import { prisma } from "../../../db/prisma";
 
 const SNAPSHOT_META_ENTRY_TYPE = NOVEL_SNAPSHOT_META_TYPE;

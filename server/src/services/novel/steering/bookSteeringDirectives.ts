@@ -6,7 +6,7 @@ import {
   type BookSteeringDirective,
   type BookSteeringScope,
 } from "@ai-novel/shared/types/director/bookEditAgent";
-import { STEERING_DIRECTIVES_ARTIFACT_TYPE } from "../../../modules/director/domain/auxiliaryArtifacts";
+import { STEERING_DIRECTIVES_ARTIFACT_TYPE } from "../../../modules/director";
 import { prisma } from "../../../db/prisma";
 import { withSqliteRetry } from "../../../db/sqliteRetry";
 import { AppError } from "../../../middleware/errorHandler";
