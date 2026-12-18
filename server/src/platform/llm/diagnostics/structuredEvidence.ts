@@ -29,11 +29,25 @@ export function emptyResponseEvidence(
     maxTokens: maxTokens ?? null, ...(budgetTrace ? { budgetTrace } : {}), tokenUsage: null, errorChain: [] };
 }
 
+export function describeEmptyResponseDiagnostics(response?: StructuredResponseEvidence): string {
+  if (!response) return "";
+  const parts: string[] = [];
+  if (response.finishReason) parts.push(`结束原因 ${response.finishReason}`);
+  if (response.httpStatus != null) parts.push(`HTTP ${response.httpStatus}`);
+  if (response.contentChars === 0 && response.reasoningChars > 0) parts.push("只收到思考内容");
+  else if (response.contentChars === 0 && response.reasoningChars === 0 && (response.finishReason || response.httpStatus != null)) {
+    parts.push("没有收到正文或思考内容");
+  }
+  return parts.length > 0 ? `${parts.join("，")}。` : "";
+}
+
 export function observeStructuredChunk(evidence: StructuredResponseEvidence, chunk: unknown): void {
   const source = record(chunk);
   const metadata = record(source.response_metadata);
   const extra = record(source.additional_kwargs);
+  const raw = record(extra.__raw_response);
   evidence.finishReason = readResponseFinishReason(chunk) ?? evidence.finishReason;
+  evidence.httpStatus ??= status(metadata.http_status ?? metadata.status ?? raw.status ?? raw.status_code);
   evidence.refused ||= Boolean(extra.refusal || metadata.refusal || metadata.blocked);
   const usage = extractLlmTokenUsage(chunk);
   evidence.tokenUsage = mergeStreamTokenUsage(evidence.tokenUsage, usage);

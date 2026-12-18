@@ -10,7 +10,7 @@
 - `server/scripts/test-batches.json` 是共享进程批次的显式白名单。只有已经联合验证、不依赖独立模块缓存、全局环境或根钩子的测试才能登记；批次内部使用 `--test-isolation=none --test-concurrency=1`，未登记文件仍按文件隔离。真实 SQLite、环境改写、模块缓存替换和测试运行器自身的隔离夹具不得加入批次。清单缺失时运行器回退为全部按文件隔离，不能用隐式全量共享进程换取速度。
 - 清单中的 `serialFiles` 是有子进程超时或严格耗时断言的敏感文件清单。这些文件保持独立进程并串行执行，避免并行负载把既有 60/90 秒子进程超时或毫秒级性能断言变成偶发失败。
 - 文件参数以服务端工作目录为基准传相对路径。Windows 命令行存在长度限制，较长的 worktree 路径会使完整套件的绝对路径参数无法启动；启动失败必须输出 `spawnSync.error`，不能只返回一个空日志的失败码。
-- 需要真实 SQLite、执行迁移或启动数据库夹具的场景必须进入 `integrationTests`。是否属于集成测试取决于实际副作用；`gateService.test.js` 这类无 SQLite 后缀的文件也可能属于集成测试。
+- 需要真实 SQLite、执行迁移或启动数据库夹具的场景必须进入集成分组。`tests/e2e/` 下的 API 场景按目录自动归类，其他场景登记到 `integrationTests`。是否属于集成测试取决于实际副作用；`gateService.test.js` 这类无 SQLite 后缀的文件也可能属于集成测试。
 - 快速测试中的预期外部读写应通过测试端口隔离；不能用开发库补齐遗漏的桩。官方 runner 在加载测试模块前，通过 `scripts/testing/sqlite-preload.cjs` 为每个执行进程创建新的临时 SQLite 库，并复用 `initializeTemporarySqliteDatabase` / `ensureRuntimeDatabaseReady` 准备 schema。初始化只接受新临时目录中的不存在文件，绝不迁移继承的 `DATABASE_URL`。这为兼用替身与真实读取的测试提供确定的空表环境，不代替业务夹具或断言。
 - 进程隔离不等于数据库隔离：并发文件若继承同一个 URL，仍会共享写入和锁。每个文件进程使用自己的临时库；已审查的 `isolation=none` 批次共用该批次进程的库。协调进程也有独立临时库，绝不让默认 `dev.db` 成为隐式写入目标。临时路径通过 `[test-sqlite]` 输出，库保留供失败诊断。
 - preload 仅在官方普通 runner 的命令参数中启用，不通过 `NODE_OPTIONS` 扩散到任意子进程，不进入 `pg-live`。测试模块随后可显式设置自己的 `DATABASE_URL`，因此空库、迁移兼容性与损坏库 fixture 保留自己的前置条件。直接 `node --test` 不自动启用公共初始化；需要官方默认环境的定向运行可使用 runner 导出的 `runTestGroup`。

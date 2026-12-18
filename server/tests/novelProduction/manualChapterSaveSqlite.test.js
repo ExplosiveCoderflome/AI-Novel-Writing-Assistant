@@ -71,6 +71,26 @@ const { NovelSideEffectJobHandlers } = require("./dist/events/sideEffects/NovelS
   await finalizer.finalizeCurrentContent({novelId:"book",chapterId:"chapter",content:saved.content,sourceStage:"reentry",timelineGate});
   assert.equal(await prisma.storyTimelineEvent.count({where:{novelId:"book",source:"chapter_extraction",status:"occurred"}}),1);
 
+  // A lock acquired after the editor's initial read must fence the actual body write.
+  const racing = await prisma.chapter.create({data:{id:"racing",novelId:"book",order:3,title:"锁定竞争",content:"保留稿"}});
+  const jobsBeforeLock = await prisma.novelSideEffectJob.count();
+  let locked;
+  prisma.chapter.findFirst = async input => {
+    const row = await find(input);
+    if (input.where.id === racing.id) {
+      locked = await prisma.chapter.update({where:{id:racing.id},data:{authorProvenance:"human_locked"}});
+    }
+    return row;
+  };
+  try {
+    await assert.rejects(service.updateChapter("book", racing.id, {content:"迟到的正文", expectedContent:"保留稿"}),
+      error => error.statusCode === 409, "a competing lock must win even if the text still matches");
+  } finally {
+    prisma.chapter.findFirst = find;
+  }
+  assert.deepEqual(await prisma.chapter.findUniqueOrThrow({where:{id:racing.id}}), locked);
+  assert.equal(await prisma.novelSideEffectJob.count(), jobsBeforeLock, "rejected edits must not enqueue sync work");
+
   const blank = await prisma.chapter.create({data:{id:"blank",novelId:"book",order:2,title:"空章",content:"",chapterStatus:"unplanned",generationState:"planned"}});
   prisma.chapter.findFirst = async input => {
     const row = await find(input);

@@ -1,5 +1,21 @@
 import { modelHost, modelId, type ModelIdentity, type ModelCapabilityProfile, type StructuredMode } from "./profile";
 
+const OFFICIAL_DEEPSEEK_HOST = /(?:^|\.)api\.deepseek\.com$/;
+
+/** Official DeepSeek Flash/Pro (including legacy V4 names) accept `thinking.type`. */
+export function isOfficialDeepSeekThinkingModel(input: ModelIdentity): boolean {
+  if (input.provider !== "deepseek") return false;
+  let host = "";
+  if (input.baseURL) {
+    try { host = modelHost(input.baseURL); } catch { return false; }
+  }
+  if (host && !OFFICIAL_DEEPSEEK_HOST.test(host)) return false;
+  const model = modelId(input.model);
+  return model === "deepseek-reasoner"
+    || /^deepseek-(?:flash|pro)(?:$|[-_.:])/.test(model)
+    || /^deepseek-v4(?:\.\d+)?-(?:flash|pro)(?:$|[-_.:])/.test(model);
+}
+
 // Transport facts only: these rules never classify creative intent or route business tasks.
 export function builtinCapability(input: ModelIdentity): ModelCapabilityProfile {
   const model = modelId(input.model);
@@ -15,7 +31,7 @@ export function builtinCapability(input: ModelIdentity): ModelCapabilityProfile 
   else if (input.provider === "deepseek" && direct("deepseek", /(?:^|\.)api\.deepseek\.com$/)) {
     family = "deepseek";
     structuredModes = ["json_object", "tool_calling", "prompt_only"];
-    if (model === "deepseek-reasoner" || /^deepseek-(?:flash|pro)(?:$|[-_.:])/.test(model) || /^deepseek-v4(?:\.\d+)?-(?:flash|pro)(?:$|[-_.:])/.test(model)) { control = "thinking"; effort = true; }
+    if (isOfficialDeepSeekThinkingModel(input)) { control = "thinking"; effort = true; }
   } else if (/(?:^|\.)modelscope\.cn$/.test(host) && /^deepseek-(?:v3\.[1-9]|v4(?:\.\d+)?|flash|pro)(?:$|[-_.:])/.test(model)) {
     family = "deepseek";
     control = "enable_thinking";

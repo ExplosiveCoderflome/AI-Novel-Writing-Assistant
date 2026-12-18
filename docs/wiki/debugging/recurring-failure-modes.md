@@ -28,6 +28,7 @@
 - 长弧伏笔被当成当前章阻断：检查时间线钩子的 `resolveMode` 和 `blocking` 是否被误标成 `immediate + blocking`，以及检测器是否把 `short_arc` / `long_arc` 升级成硬失败。
 - 重新生成候选没有进入新一轮：检查 batch reuse、command idempotency 和候选阶段运行态。
 - 生成没有使用知识库资料：检查 `knowledgeDocumentIds`、小说/世界绑定、启用状态和 prompt context requirement。
+- 官方 DeepSeek Flash 结构化任务报 `empty_response`，实况里输入输出 Token 都是未返回：先看本次请求有没有 `thinking: { type: "disabled" }`。#157 只补了原生 JSON 空响应后的格式降级；之后能力档案会按探测结果决定是否发送关闭思考参数。探测若仍看到思考文本，会把开关记成不支持，并可能把 `reasoningRequired` 记成必须思考，结构化请求就不再关闭思考。官方 Flash/Pro 省略该参数时默认继续思考，正文可以为空。中转端点不能套用同一参数。空响应说明里的结束原因、HTTP 状态和“只收到思考内容”用来区分这两种情况；三种方式都空时仍只走一轮策略链，不按网络错误重连。
 
 ### 局域网 HTTP 的导演命令提交
 

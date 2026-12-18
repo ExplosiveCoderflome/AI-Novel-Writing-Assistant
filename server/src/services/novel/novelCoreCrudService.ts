@@ -6,7 +6,7 @@ import { NovelWorkflowService } from "./workflow/NovelWorkflowService";
 import { NovelContinuationService } from "./NovelContinuationService";
 import { NovelVolumeService } from "./volume/NovelVolumeService";
 import { STORY_WORLD_SLICE_SCHEMA_VERSION } from "./storyWorldSlice/storyWorldSlicePersistence";
-import { ManualChapterService } from "./chapterEditor";
+import { createManualChapterService } from "./chapterEditor";
 import { listNovels } from "./catalog";
 import {
   ChapterInput,
@@ -21,14 +21,14 @@ import {
 } from "./novelCoreShared";
 import { queueRagDelete, queueRagUpsert } from "./novelCoreSupport";
 import { novelEventBus } from "../../events/publisher";
-import { readActiveManuscriptChapters, rejectLegacyManuscriptWrite } from "../../modules/novel/manuscript/application/ManuscriptIsolation";
+import { readActiveManuscriptChapters } from "../../modules/novel/manuscript/application/ManuscriptIsolation";
 import * as novelDeletion from "./lifecycle";
 
 export class NovelCoreCrudService {
   private readonly novelContinuationService = new NovelContinuationService();
   private readonly workflowService = new NovelWorkflowService();
   private readonly volumeService = new NovelVolumeService();
-  private readonly manualChapters = new ManualChapterService(this.volumeService);
+  private readonly manualChapters = createManualChapterService(this.volumeService);
 
   private validateStoryModeSelection(primaryStoryModeId?: string | null, secondaryStoryModeId?: string | null): void {
     if (primaryStoryModeId && secondaryStoryModeId && primaryStoryModeId === secondaryStoryModeId) {
@@ -407,18 +407,18 @@ export class NovelCoreCrudService {
   }
 
   createChapter(novelId: string, input: ChapterInput) {
-    return rejectLegacyManuscriptWrite(prisma as never, novelId).then(() => this.manualChapters.createChapter(novelId, input));
+    return this.manualChapters.createChapter(novelId, input);
   }
 
   updateChapter(novelId: string, chapterId: string, input: Partial<ChapterInput>) {
-    return rejectLegacyManuscriptWrite(prisma as never, novelId).then(() => this.manualChapters.updateChapter(novelId, chapterId, input));
+    return this.manualChapters.updateChapter(novelId, chapterId, input);
   }
 
   deleteChapter(novelId: string, chapterId: string) {
-    return rejectLegacyManuscriptWrite(prisma as never, novelId).then(() => this.manualChapters.deleteChapter(novelId, chapterId));
+    return this.manualChapters.deleteChapter(novelId, chapterId);
   }
 
   setChapterProvenance(novelId: string, chapterId: string, input: { locked: boolean; expectedUpdatedAt?: string }) {
-    return rejectLegacyManuscriptWrite(prisma as never, novelId).then(() => this.manualChapters.setChapterProvenance(novelId, chapterId, input));
+    return this.manualChapters.setChapterProvenance(novelId, chapterId, input);
   }
 }

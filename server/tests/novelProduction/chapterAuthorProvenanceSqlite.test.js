@@ -117,6 +117,13 @@ const { ProtectedProductionContentError } = require("./dist/modules/production/c
     expectedUpdatedAt: lockedAi.updatedAt.toISOString(),
   });
   assert.equal(unlockedAi.authorProvenance, "ai_generated");
+
+  // Explicitly confirmed adoption is a separate workflow from an ordinary save.
+  const { saveManualChapterContent } = require("./dist/services/novel/chapterEditor/persistence/ManualChapterStore");
+  const protectedRow = await service.setChapterProvenance("book-1", "ch-1", { locked: true });
+  const adopted = await prisma.$transaction(tx => saveManualChapterContent(tx, protectedRow, "确认采用的修改"));
+  assert.equal(adopted.content, "确认采用的修改");
+  assert.equal(adopted.authorProvenance, "human_locked");
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;
