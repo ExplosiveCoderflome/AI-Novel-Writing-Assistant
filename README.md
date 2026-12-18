@@ -379,6 +379,8 @@ Web 开发默认通过 Vite 的同源 `/api` 代理访问服务端，同机与�
 | `pnpm dev:site` | 预览公开介绍与文档站 |
 | `pnpm build` | 构建共享包、服务端和 Web 客户端 |
 | `pnpm typecheck` | 检查共享包、服务端、客户端和桌面端类型 |
+| `pnpm verify:delivery` | 与 PR 使用同一条命令，检查前后端关键契约并自动启动隔离服务验收 |
+| `pnpm test:e2e` | 构建后只跑 HTTP 端到端测试，不用手动启动服务或配置模型密钥 |
 | `pnpm test` | 运行服务端快速测试 |
 | `pnpm test:client` | 运行客户端测试 |
 | `pnpm check:docs-manifest` | 检查公开文档清单与阶段说明 |

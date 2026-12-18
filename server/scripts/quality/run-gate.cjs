@@ -18,6 +18,7 @@ const env = { ...process.env, NODE_ENV: "test", AI_NOVEL_RUNTIME: "desktop",
 const tests = [
   "tests/testInfrastructure/codePolicy.test.js",
   "tests/testInfrastructure/qualityRunnerIsolation.test.js",
+  "tests/testInfrastructure/runnerIsolation.test.js",
   "tests/shortStoryLengthContext.test.js",
   "tests/shortStoryWorkflowContracts.test.js",
   "tests/shortStoryRevisionRecovery.test.js",

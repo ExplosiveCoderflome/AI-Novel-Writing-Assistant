@@ -129,12 +129,9 @@ function selectTestFiles(mode) {
     return files;
   }
   const allFiles = discovered.filter(file => !pgLiveTests.has(path.basename(file)));
-  if (mode === "integration") {
-    return allFiles.filter((file) => integrationTests.has(path.basename(file)));
-  }
-  if (mode === "fast") {
-    return allFiles.filter((file) => !integrationTests.has(path.basename(file)));
-  }
+  const isIntegration = file => testKey(file).startsWith("e2e/") || integrationTests.has(path.basename(file));
+  if (mode === "integration") return allFiles.filter(isIntegration);
+  if (mode === "fast") return allFiles.filter(file => !isIntegration(file));
   if (mode === "all") {
     return allFiles;
   }
