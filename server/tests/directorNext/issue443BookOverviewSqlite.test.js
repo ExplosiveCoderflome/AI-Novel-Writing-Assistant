@@ -22,6 +22,7 @@ const {
 const {
   buildDirectorBookContractContextBlocks,
 } = require("../../dist/prompting/prompts/novel/planningContextBlocks");
+const { serializeConstraintPayload } = require("../../dist/services/novel/storyMacro/storyMacroPlanPersistence");
 
 test.after(async () => {
   await prisma.$disconnect();
@@ -62,7 +63,9 @@ test("#443 P0-1: readDirectorWorkspace projects full book info, roadmap, and end
         major_payoffs: ["公开反制"],
         ending_flavor: "温暖而悠远的余味",
       }),
-      constraintEngineJson: JSON.stringify({
+      constraintEngineJson: serializeConstraintPayload({
+        constraints: ["不改已写正文"],
+        constraintEngine: {
         premise: "丹道逆袭",
         conflict_axis: "自救与暴露",
         mystery_box: "废丹真相",
@@ -107,6 +110,7 @@ test("#443 P0-1: readDirectorWorkspace projects full book info, roadmap, and end
             },
           ],
         },
+        },
       }),
       stateJson: JSON.stringify({
         currentPhase: 1,
@@ -132,6 +136,34 @@ test("#443 P0-1: readDirectorWorkspace projects full book info, roadmap, and end
   assert.equal(ws.materials.roadmap.stageScopeMode, "expanding");
   assert.equal(ws.materials.roadmap.stages.length, 3);
   assert.equal(ws.materials.roadmap.stages[2].name, "丹道登顶");
+  const storedEngine = JSON.parse((await prisma.storyMacroPlan.findUniqueOrThrow({ where: { novelId: novel.id } })).constraintEngineJson);
+  assert.equal(storedEngine.roadmap, undefined, "production payload must not put roadmap at the top level");
+  assert.equal(storedEngine.engine.roadmap.stages.length, 3);
+  assert.deepEqual(storedEngine.constraints, ["不改已写正文"]);
+
+  const topLevelNovel = await prisma.novel.create({
+    data: { title: "顶层路线兼容", directorVersion: "v2" },
+  });
+  await prisma.storyMacroPlan.create({
+    data: {
+      novelId: topLevelNovel.id,
+      storyInput: "旧档顶层路线",
+      constraintEngineJson: JSON.stringify({
+        roadmap: {
+          stageScopeMode: "fixed_stage",
+          bookBounds: "整本书发生在同一间旅馆",
+          openingScope: "旅馆大堂",
+          futurePossibilities: [],
+          changeAxes: [],
+          stages: [],
+        },
+      }),
+      stateJson: JSON.stringify({ currentPhase: 0, progress: 0, protagonistState: "" }),
+    },
+  });
+  const topLevelWs = await readDirectorWorkspace(topLevelNovel.id, { proseMode: "summary" });
+  assert.equal(topLevelWs.materials.roadmap?.stageScopeMode, "fixed_stage");
+  assert.equal(topLevelWs.materials.roadmap?.bookBounds, "整本书发生在同一间旅馆");
 
   // Updating basic novel metadata must invalidate workspaceRevision immediately.
   const revBefore = await readDirectorWorkspaceStatus(novel.id);
