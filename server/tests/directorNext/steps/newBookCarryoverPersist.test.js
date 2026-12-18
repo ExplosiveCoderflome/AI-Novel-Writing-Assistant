@@ -50,7 +50,7 @@ function openingNovel(saved) {
 }
 
 function launchWith(contract, created, commands = [], existingNovel = null, styleOpening = [], explicitStyle,
-  { runExists = false, concurrentContract, referenceClosenessMode } = {}) {
+  { runExists = false, concurrentContract, referenceClosenessMode, bookGoal } = {}) {
   let savedNovel = existingNovel;
   const novel = {
     findUnique: async () => savedNovel,
@@ -92,6 +92,7 @@ function launchWith(contract, created, commands = [], existingNovel = null, styl
       },
     },
     "@ai-novel/shared/types/creativeCarryoverContract": carryover,
+    "@ai-novel/shared/types/director/bookGoal": require("@ai-novel/shared/types/director/bookGoal"),
   });
   return launchNewDirectorBook({
     candidate: { workingTitle: "测试", logline: "故事", targetChapterCount: 60 },
@@ -100,6 +101,7 @@ function launchWith(contract, created, commands = [], existingNovel = null, styl
     referenceBookAnalysisId: contract?.bookAnalysisId,
     referenceClosenessMode,
     styleProfileId: explicitStyle,
+    bookGoal,
   }, "source", "original_opening");
 }
 
@@ -161,6 +163,32 @@ test("opening retry keeps a missing contract when the run already exists or the 
     assert.doesNotMatch(commands[0].launchInput.storyInput, /已确认创作承接合同/);
     assert.equal(commands[0].launchInput.openingCarryoverContractHash, artifactContentHash(null));
   }
+});
+
+test("opening retry replaces the saved book goal before a run exists", async () => {
+  const goal = require("@ai-novel/shared/types/director/bookGoal");
+  const first = goal.normalizeBookGoal({
+    authorStatement: "第一版结局",
+    authorStatementSource: "ai_suggested",
+    scaleLabel: "宗门",
+    updatedAt: "2026-12-17T00:00:00.000Z",
+  }, "2026-12-17T00:00:00.000Z");
+  const second = goal.normalizeBookGoal({
+    authorStatement: "重试后的结局",
+    authorStatementSource: "author_locked",
+    scaleLabel: "九州",
+    updatedAt: "2026-12-17T01:00:00.000Z",
+  }, "2026-12-17T01:00:00.000Z");
+  const existing = { ...openingNovel(null), bookGoalJson: goal.serializeBookGoal(first) };
+  const replaced = await launchWith(null, [], [], existing, [], undefined, { bookGoal: second });
+  assert.equal(replaced.novel.bookGoalJson, goal.serializeBookGoal(second));
+  const kept = await launchWith(null, [], [], { ...openingNovel(null), bookGoalJson: goal.serializeBookGoal(first) }, [], undefined, {
+    bookGoal: second,
+    runExists: true,
+  });
+  assert.equal(kept.novel.bookGoalJson, goal.serializeBookGoal(first));
+  const cleared = await launchWith(null, [], [], { ...openingNovel(null), bookGoalJson: goal.serializeBookGoal(first) });
+  assert.equal(cleared.novel.bookGoalJson, null);
 });
 
 test("unadopted or missing carryover contract writes no contract fields and leaves storyInput clean", async () => {

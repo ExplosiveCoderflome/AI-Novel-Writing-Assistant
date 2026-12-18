@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, BookOpenText, CheckCircle2, Feather, Loader2, Sparkles } from "lucide-react";
+import { ArrowRight, BookOpenText, Check, CheckCircle2, Feather, Loader2, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import type {
   BookOpeningBrief,
@@ -8,6 +8,12 @@ import type {
   BookOpeningWorldMode,
   LaunchBookOpeningInput,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
+import {
+  formatBookEndingOptionStatement,
+  nextBookGoalDraftOrigin,
+  type BookEndingOption,
+  type BookGoalDraftOrigin,
+} from "@ai-novel/shared/types/director/bookGoal";
 import type { WritingLanguage } from "@ai-novel/shared/types/novel";
 import {
   DIRECTOR_MAX_TARGET_CHAPTER_COUNT,
@@ -101,8 +107,17 @@ interface BookOpeningBriefPanelProps {
   launchedTitle: string | null;
   trialCount?: number;
   adoptedTrialPreference?: BookOpeningTrialPreference | null;
+  endingOptions?: BookEndingOption[];
+  endingOptionsNote?: string | null;
+  endingOptionsError?: string | null;
+  isSuggestingEndings?: boolean;
   isBusy: boolean;
   isLaunching: boolean;
+  onSuggestEndingOptions?: (input: {
+    currentEndingIdea?: string;
+    estimatedChapterCount?: number;
+    writingLanguage?: WritingLanguage;
+  }) => void;
   onOpenTrialDialog?: () => void;
   onClearAdoptedTrial?: () => void;
   onLaunch: (overrides: LaunchBookOpeningInput) => void;
@@ -119,8 +134,13 @@ export function BookOpeningBriefPanel({
   launchedTitle,
   trialCount = 0,
   adoptedTrialPreference = null,
+  endingOptions = [],
+  endingOptionsNote = null,
+  endingOptionsError = null,
+  isSuggestingEndings = false,
   isBusy,
   isLaunching,
+  onSuggestEndingOptions,
   onOpenTrialDialog,
   onClearAdoptedTrial,
   onLaunch,
@@ -140,6 +160,11 @@ export function BookOpeningBriefPanel({
   const [worldSetupMode, setWorldSetupMode] = useState<BookOpeningWorldMode>(brief?.worldSetupMode ?? "auto_generate");
   const [runMode, setRunMode] = useState<BookOpeningRunMode>(brief?.runMode ?? "stage_review");
   const [polishChapterTitles, setPolishChapterTitles] = useState(false);
+  const [endingDirectionDraft, setEndingDirectionDraft] = useState<string>(brief?.endingDirection ?? "");
+  const [endingOrigin, setEndingOrigin] = useState<BookGoalDraftOrigin>(brief?.endingDirection?.trim() ? "ai" : "open");
+  const [endingAuthorConfirmed, setEndingAuthorConfirmed] = useState(false);
+  const [endingTouched, setEndingTouched] = useState(false);
+  const [selectedEndingOptionId, setSelectedEndingOptionId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!brief) return;
@@ -155,6 +180,11 @@ export function BookOpeningBriefPanel({
     setChapterLengthInput(String(nextLength));
     setWorldSetupMode(brief.worldSetupMode);
     setRunMode(brief.runMode);
+    if (!endingTouched) {
+      setEndingDirectionDraft(brief.endingDirection);
+      setEndingOrigin(brief.endingDirection.trim() ? "ai" : "open");
+      setEndingAuthorConfirmed(false);
+    }
   }, [
     brief?.workingTitle,
     brief?.estimatedChapterCount,
@@ -162,6 +192,8 @@ export function BookOpeningBriefPanel({
     brief?.writingLanguage,
     brief?.worldSetupMode,
     brief?.runMode,
+    brief?.endingDirection,
+    endingTouched,
   ]);
 
   const chapterLengthPresets = writingLanguage === "en"
@@ -311,6 +343,9 @@ export function BookOpeningBriefPanel({
           {!isShortStory && brief.first30ChapterPromise ? (
             <BriefRow label={uiI18n.t("bookOpeningFieldPromise", { ns: "directorNext" })} value={brief.first30ChapterPromise} />
           ) : null}
+          {launchedNovelId && !isShortStory && brief.endingDirection ? (
+            <BriefRow label={uiI18n.t("bookOpeningEndingSectionTitle", { ns: "directorNext" })} value={brief.endingDirection} />
+          ) : null}
           {!launchedNovelId && adoptedTrialPreference ? (
             <div className="space-y-1.5 rounded-lg bg-emerald-500/[0.08] px-3 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -363,6 +398,138 @@ export function BookOpeningBriefPanel({
             </div>
           ) : null}
         </div>
+
+        {!launchedNovelId && !isShortStory ? (
+          <div className="space-y-3 border-t border-border/50 pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <label className="text-xs font-medium text-foreground">
+                {uiI18n.t("bookOpeningEndingSectionTitle", { ns: "directorNext" })}
+              </label>
+              <span className={
+                endingAuthorConfirmed && endingDirectionDraft.trim()
+                  ? "rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-medium text-primary"
+                  : "rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+              }>
+                {endingAuthorConfirmed && endingDirectionDraft.trim()
+                  ? uiI18n.t("bookOpeningEndingBadgeAuthor", { ns: "directorNext" })
+                  : endingDirectionDraft.trim()
+                    ? uiI18n.t("bookOpeningEndingBadgeAi", { ns: "directorNext" })
+                    : uiI18n.t("bookOpeningEndingBadgeOpen", { ns: "directorNext" })}
+              </span>
+            </div>
+            <textarea
+              rows={3}
+              value={endingDirectionDraft}
+              disabled={isLaunching}
+              onChange={event => {
+                const nextValue = event.target.value;
+                const next = nextBookGoalDraftOrigin(endingOrigin, nextValue);
+                setEndingTouched(true);
+                setSelectedEndingOptionId(null);
+                setEndingOrigin(next.origin);
+                setEndingDirectionDraft(nextValue);
+                setEndingAuthorConfirmed(next.authorConfirmed);
+              }}
+              placeholder={uiI18n.t("bookOpeningEndingPlaceholder", { ns: "directorNext" })}
+              className="w-full resize-y rounded-md border border-input bg-background px-2.5 py-2 text-xs leading-5 text-foreground placeholder:text-muted-foreground"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {onSuggestEndingOptions ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={isBusy || isLaunching || isSuggestingEndings || !canLaunch}
+                  onClick={() => onSuggestEndingOptions({
+                    currentEndingIdea: endingDirectionDraft.trim(),
+                    estimatedChapterCount: parseOpeningChapterCount(chapterCountInput, chapterCount),
+                    writingLanguage,
+                  })}
+                >
+                  {isSuggestingEndings ? (
+                    <Loader2 className="mr-1.5 size-3 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="mr-1.5 size-3" aria-hidden="true" />
+                  )}
+                  {isSuggestingEndings
+                    ? uiI18n.t("bookOpeningEndingSuggesting", { ns: "directorNext" })
+                    : uiI18n.t("bookOpeningEndingSuggestCta", { ns: "directorNext" })}
+                </Button>
+              ) : <span />}
+              {endingDirectionDraft.trim() ? (
+                <button
+                  type="button"
+                  disabled={isLaunching}
+                  onClick={() => {
+                    setEndingTouched(true);
+                    setSelectedEndingOptionId(null);
+                    setEndingOrigin("open");
+                    setEndingDirectionDraft("");
+                    setEndingAuthorConfirmed(false);
+                  }}
+                  className="text-[11px] text-muted-foreground transition hover:text-foreground hover:underline"
+                >
+                  {uiI18n.t("bookOpeningEndingLeaveOpenCta", { ns: "directorNext" })}
+                </button>
+              ) : null}
+            </div>
+            {endingOptionsError ? (
+              <p role="alert" className="text-[11px] leading-4 text-destructive">
+                {endingOptionsError}
+              </p>
+            ) : null}
+            {endingOptions.length > 0 ? (
+              <div className="space-y-1.5 pt-1">
+                <p className="text-[11px] leading-4 text-muted-foreground">
+                  {endingOptionsNote || uiI18n.t("bookOpeningEndingOptionsHint", { ns: "directorNext" })}
+                </p>
+                <div className="divide-y divide-border/50 rounded-lg bg-background/75">
+                  {endingOptions.map(option => {
+                    const selected = selectedEndingOptionId === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        disabled={isLaunching}
+                        onClick={() => {
+                          setEndingTouched(true);
+                          setSelectedEndingOptionId(option.id);
+                          setEndingOrigin("ai");
+                          setEndingDirectionDraft(formatBookEndingOptionStatement(option, writingLanguage));
+                          setEndingAuthorConfirmed(false);
+                        }}
+                        className={`block w-full px-3 py-2.5 text-left transition ${
+                          selected ? "bg-primary/[0.06]" : "hover:bg-muted/40"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-medium text-foreground">{option.title}</span>
+                            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                              {option.scaleLabel}
+                            </span>
+                          </div>
+                          <span className={`inline-flex items-center gap-0.5 text-[11px] font-medium ${selected ? "text-primary" : "text-muted-foreground"}`}>
+                            {selected ? <Check className="size-3" aria-hidden="true" /> : null}
+                            {selected
+                              ? uiI18n.t("bookOpeningEndingOptionSelected", { ns: "directorNext" })
+                              : uiI18n.t("bookOpeningEndingOptionApply", { ns: "directorNext" })}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] leading-4 text-foreground/85">{option.summary}</p>
+                        <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
+                          {option.whyItFits}
+                          {option.pacingFitNote ? ` · ${option.pacingFitNote}` : ""}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {!launchedNovelId && !isShortStory ? (
           <div className="space-y-3.5 border-t border-border/50 pt-4">
@@ -660,6 +827,8 @@ export function BookOpeningBriefPanel({
                   runMode,
                   ...(polishChapterTitles ? { polishChapterTitles: true } : {}),
                   adoptedTrialId: adoptedTrialPreference?.trialId ?? null,
+                  endingDirection: endingDirectionDraft.trim(),
+                  endingDirectionAuthorConfirmed: endingAuthorConfirmed && Boolean(endingDirectionDraft.trim()),
                 });
               }}
             >

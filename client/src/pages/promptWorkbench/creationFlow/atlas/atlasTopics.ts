@@ -32,6 +32,8 @@ export const atlasScopes: AtlasScope[] = [
           ["novel.director.candidate_titles", "为候选取书名"],
           ["novel.director.candidate_dialogue", "讨论候选方案"],
           ["novel.director.book_opening_agent", "通过对话整理开书方案"],
+          ["novel.director.book_opening_trial_scene", "开书前试写一场戏"],
+          ["novel.director.book_ending_options", "推荐全书结局方向"],
           ["novel.director.candidate_patch", "修改候选方案", ["discuss"]],
           ["title.generation", "独立拟定书名", ["titles", "retitle"]],
         ] },
@@ -58,6 +60,7 @@ export const atlasScopes: AtlasScope[] = [
         prompts: [
           ["novel.story_macro.decomposition", "规划全书主线"],
           ["novel.story_macro.field_regeneration", "调整主线中的一项设定", ["story"]],
+          ["novel.director.book_goal.organize", "整理全书目标"],
           ["novel.director.book_contract", "确定全书创作约定"],
           ["novel.creative_carryover.contract", "整理承接的创作约束", ["contract"]],
           ["novel.director.blueprint", "编制导演蓝图", ["story"]],
@@ -217,6 +220,7 @@ export const atlasScopes: AtlasScope[] = [
       { id: "review", title: "审校与修文", description: "按当前审读场景选择快审、全文审校、局部修改或收束检查。", steps: ["review", "repair", "verify", "save", "finish","prose-discussion","final-inspection"],
         prompts: [
           ["novel.chapter.acceptance_assessment", "验收选定章节"],
+          ["novel.director.batch_stage_summary", "复盘一批已写章节"],
           ["novel.director.final_inspection", "全书完稿检查"],
           ["novel.director.prose_dialogue", "讨论本章正文"],
           ["audit.chapter.light", "快速审校章节", ["review"]],

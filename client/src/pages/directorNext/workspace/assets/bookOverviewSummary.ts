@@ -120,9 +120,10 @@ export function formatBookHeaderSummary(
 
 /**
  * Resolves the zero-based active stage index from chapters already written.
+ * No written chapters yet: highlight the first stage.
+ * Written progress without a planned chapter count: highlight nothing.
  * StoryMacroPlan `currentPhase` defaults to 0 and chapter production does not advance it,
- * so it is not an authorship cursor. Without a positive planned chapter count, written
- * progress cannot be placed on the roadmap and no stage is marked current.
+ * so it is not an authorship cursor.
  */
 export function resolveCurrentRoadmapStageIndex(
   roadmap: BookRoadmap | null | undefined,

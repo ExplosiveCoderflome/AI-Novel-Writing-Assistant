@@ -190,6 +190,18 @@ test("#443 P0-1: bookContractInput does not mislabel ending_flavor as endingDire
   assert.equal(extractExplicitEndingDirection("暂定书名：测试\n结局方向：走出宗门丹道登顶\n前30章：站稳脚跟"), "走出宗门丹道登顶");
   assert.equal(extractExplicitEndingDirection("Working Title: Test\nEnding Direction: Ascend beyond the sect"), "Ascend beyond the sect");
   assert.equal(extractExplicitEndingDirection("暂定书名：测试\n核心设定：无显式结局行"), "");
+  assert.equal(
+    extractExplicitEndingDirection("结局方向：公开丹会掀翻亲传弟子并获得宗门正式位置（AI 暂定参考，非作者硬锁定）"),
+    "",
+  );
+  assert.equal(
+    extractExplicitEndingDirection("Ending Direction: Public alchemy trial (tentative AI suggestion, adjustable)"),
+    "",
+  );
+  assert.equal(
+    extractExplicitEndingDirection("结局方向：公开丹会（AI 暂定参考，非作者硬锁定）\n结局方向：作者要留在宗门"),
+    "作者要留在宗门",
+  );
 
   const novel = await prisma.novel.create({
     data: {

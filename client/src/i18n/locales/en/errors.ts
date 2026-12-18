@@ -23,4 +23,8 @@ export default {
   openSourcePage: "Open writing page",
   upstreamConnection: "Unable to connect to {{target}} ({{code}}). Check the provider connection or choose another model provider.",
   upstreamConnectionUnknown: "Unable to connect to the model service. Check the provider connection or choose another model provider.",
+  bookGoalModelRequired: "Choose an available model in settings before recommending or organizing a whole-book goal.",
+  bookGoalNovelMissing: "This novel could not be found.",
+  bookOpeningEndingNeedsBrief: "There isn't an opening plan yet. Talk through the story core with AI before asking for ending options.",
+  bookOpeningEndingShortStory: "Control a short story's ending on the short-story page. Whole-book ending options are for novels.",
 } as const;

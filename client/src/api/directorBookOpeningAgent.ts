@@ -8,6 +8,10 @@ import type {
   LaunchBookOpeningResult,
   SendBookOpeningMessageInput,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
+import type {
+  BookEndingOptionsResult,
+  SuggestBookEndingOptionsInput,
+} from "@ai-novel/shared/types/director/bookGoal";
 import { apiClient } from "./client";
 
 const inline = { errorPresentation: "inline" } as const;
@@ -63,7 +67,18 @@ export async function launchBookOpeningSession(
   return (await apiClient.post<ApiResponse<LaunchBookOpeningResult>>(
     `/director-next/book-opening-agent/sessions/${encodeURIComponent(sessionId)}/launch`,
     input,
-    inline,
+    { ...inline, timeout: 120000 },
+  )).data;
+}
+
+export async function suggestBookOpeningEndingOptions(
+  sessionId: string,
+  input: SuggestBookEndingOptionsInput = {},
+): Promise<ApiResponse<BookEndingOptionsResult>> {
+  return (await apiClient.post<ApiResponse<BookEndingOptionsResult>>(
+    `/director-next/book-opening-agent/sessions/${encodeURIComponent(sessionId)}/ending-options`,
+    input,
+    { ...inline, timeout: 120000 },
   )).data;
 }
 

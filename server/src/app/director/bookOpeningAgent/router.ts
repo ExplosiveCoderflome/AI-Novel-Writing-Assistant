@@ -5,6 +5,7 @@ import {
   launchBookOpeningSchema,
   sendBookOpeningMessageSchema,
 } from "@ai-novel/shared/types/director/bookOpeningAgent";
+import { suggestBookEndingOptionsInputSchema } from "@ai-novel/shared/types/director/bookGoal";
 import { authMiddleware } from "../../../middleware/auth";
 import { streamAgentReply } from "../../../modules/agentConversation";
 import { bookOpeningAgentService } from "./service";
@@ -73,6 +74,17 @@ export function bookOpeningAgentRouter() {
       const sessionId = sessionIdSchema.parse(req.params.sessionId);
       const body = launchBookOpeningSchema.parse(req.body ?? {});
       const data = await bookOpeningAgentService.launch(sessionId, body);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/book-opening-agent/sessions/:sessionId/ending-options", async (req, res, next) => {
+    try {
+      const sessionId = sessionIdSchema.parse(req.params.sessionId);
+      const body = suggestBookEndingOptionsInputSchema.parse(req.body ?? {});
+      const data = await bookOpeningAgentService.suggestEndingOptions(sessionId, body);
       res.json({ success: true, data });
     } catch (error) {
       next(error);

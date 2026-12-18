@@ -262,6 +262,8 @@ export function createApp() {
     app.use("/api/director-next", bookEditAgentRouter());
     const { bookOpeningAgentRouter } = require("./app/director/bookOpeningAgent") as typeof import("./app/director/bookOpeningAgent");
     app.use("/api/director-next", bookOpeningAgentRouter());
+    const { bookGoalRouter } = require("./app/director/bookGoal") as typeof import("./app/director/bookGoal");
+    app.use("/api/director-next", bookGoalRouter());
   }
 
   app.use((_req, res) => {

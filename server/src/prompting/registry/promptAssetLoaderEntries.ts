@@ -324,6 +324,14 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/director/bookOpeningTrialScene.prompt").bookOpeningTrialScenePrompt as UnknownPromptAsset,
   },
   {
+    key: "novel.director.book_goal.organize@v1",
+    load: () => require("../prompts/novel/director/bookGoalOrganize.prompt").bookGoalOrganizePrompt as UnknownPromptAsset,
+  },
+  {
+    key: "novel.director.book_ending_options@v1",
+    load: () => require("../prompts/novel/director/bookEndingOptions.prompt").bookEndingOptionsPrompt as UnknownPromptAsset,
+  },
+  {
     key: "director.state_proposal_resolution@v2",
     load: () => require("../prompts/novel/directorStateProposalResolution.prompts").directorStateProposalResolutionPrompt as UnknownPromptAsset,
   },

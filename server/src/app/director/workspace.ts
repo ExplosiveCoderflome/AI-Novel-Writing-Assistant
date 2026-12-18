@@ -3,6 +3,7 @@ import {outlineOpenBookService} from "../../modules/planning/outline";
 import {StoryMacroPlanService} from "../../services/novel/storyMacro/StoryMacroPlanService";
 import {extractBookRoadmapFromConstraintEngineJson, normalizeDecomposition} from "../../services/novel/storyMacro/storyMacroPlanUtils";
 import {prisma} from "../../db/prisma";
+import {parseBookGoalJson} from "@ai-novel/shared/types/director/bookGoal";
 import type {NarrativePov, SimpleCreationShelfProjection, VolumePlanDocument, WritingLanguage} from "@ai-novel/shared/types/novel";
 import type {
   DirectorWorkspaceDeltaResponse,
@@ -310,6 +311,7 @@ export async function readDirectorWorkspace(
     chapters,bookCompletion,planning,reviewContexts,proseReviewHashes,chapterReviewFingerprint,reviewContextError,characterForwardPlanNotices,
     executionPlans,
     materials:{description:novel.description,characterCount:novel.characters.length,volumeCount:planning.volumes.length,openQualityDebtCount:chapters.filter(chapter=>chapter.qualityDebt).length,
+      bookGoal: parseBookGoalJson(novel.bookGoalJson),
       roadmap,
       macroCurrentPhase,
       endingFlavor,

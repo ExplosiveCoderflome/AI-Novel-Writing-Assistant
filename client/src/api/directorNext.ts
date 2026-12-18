@@ -516,3 +516,57 @@ export async function generateDirectorBatchStageSummary(
   );
   return data;
 }
+
+export async function getDirectorBookGoal(
+  novelId: string,
+): Promise<ApiResponse<{ bookGoal: import("@ai-novel/shared/types/director/bookGoal").BookGoal | null }>> {
+  const { data } = await apiClient.get<
+    ApiResponse<{ bookGoal: import("@ai-novel/shared/types/director/bookGoal").BookGoal | null }>
+  >(
+    `/director-next/novels/${encodeURIComponent(novelId)}/book-goal`,
+    { errorPresentation: "inline" },
+  );
+  return data;
+}
+
+export async function saveDirectorBookGoal(
+  novelId: string,
+  bookGoal: import("@ai-novel/shared/types/director/bookGoal").BookGoal | null,
+): Promise<ApiResponse<{ bookGoal: import("@ai-novel/shared/types/director/bookGoal").BookGoal | null }>> {
+  const { data } = await apiClient.put<
+    ApiResponse<{ bookGoal: import("@ai-novel/shared/types/director/bookGoal").BookGoal | null }>
+  >(
+    `/director-next/novels/${encodeURIComponent(novelId)}/book-goal`,
+    { bookGoal },
+    { errorPresentation: "inline" },
+  );
+  return data;
+}
+
+export async function organizeDirectorBookGoal(
+  novelId: string,
+  input: import("@ai-novel/shared/types/director/bookGoal").OrganizeBookGoalInput,
+): Promise<ApiResponse<{ bookGoal: import("@ai-novel/shared/types/director/bookGoal").BookGoal }>> {
+  const { data } = await apiClient.post<
+    ApiResponse<{ bookGoal: import("@ai-novel/shared/types/director/bookGoal").BookGoal }>
+  >(
+    `/director-next/novels/${encodeURIComponent(novelId)}/book-goal/organize`,
+    input,
+    { timeout: 120000, errorPresentation: "inline" },
+  );
+  return data;
+}
+
+export async function suggestDirectorBookEndingOptions(
+  novelId: string,
+  input: import("@ai-novel/shared/types/director/bookGoal").SuggestBookEndingOptionsInput = {},
+): Promise<ApiResponse<import("@ai-novel/shared/types/director/bookGoal").BookEndingOptionsResult>> {
+  const { data } = await apiClient.post<
+    ApiResponse<import("@ai-novel/shared/types/director/bookGoal").BookEndingOptionsResult>
+  >(
+    `/director-next/novels/${encodeURIComponent(novelId)}/book-goal/ending-options`,
+    input,
+    { timeout: 120000, errorPresentation: "inline" },
+  );
+  return data;
+}

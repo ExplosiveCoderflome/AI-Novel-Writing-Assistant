@@ -48,6 +48,7 @@ for (const scenario of [
       },
       "../../services/novel/director/reference": { referenceStyleBindingService: {} },
       "@ai-novel/shared/types/creativeCarryoverContract": require("@ai-novel/shared/types/creativeCarryoverContract"),
+      "@ai-novel/shared/types/director/bookGoal": require("@ai-novel/shared/types/director/bookGoal"),
     });
     await launchNewDirectorBook({
       candidate: { workingTitle: "测试", logline: "故事", targetChapterCount: scenario.candidateCount },

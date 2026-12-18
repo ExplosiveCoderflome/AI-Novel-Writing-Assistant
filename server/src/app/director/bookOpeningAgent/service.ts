@@ -33,6 +33,15 @@ import {
   renderCurrentBriefText,
   renderOpeningCatalogText,
 } from "./brief";
+import type {
+  BookEndingOptionsResult,
+  SuggestBookEndingOptionsInput,
+} from "@ai-novel/shared/types/director/bookGoal";
+import {
+  buildOpeningBriefBookGoalContext,
+  resolveSuppliedEndingIdea,
+  suggestBookEndingOptionsFromContext,
+} from "../bookGoal";
 import { launchBookFromOpeningSession } from "./launch";
 import { resolveOpeningReferenceBrief } from "./reference";
 import {
@@ -403,6 +412,46 @@ export class BookOpeningAgentService {
 
   async discardAllTrialScenes(sessionId: string): Promise<void> {
     await discardAllOpeningTrialScenes(this.db, sessionId);
+  }
+
+  async suggestEndingOptions(
+    sessionId: string,
+    input: SuggestBookEndingOptionsInput,
+  ): Promise<BookEndingOptionsResult> {
+    const scopeKey = bookOpeningScopeKey(sessionId);
+    const rows = await this.store.history(scopeKey);
+    let latestBrief: BookOpeningBrief | null = null;
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      if (rows[i].status !== "completed") continue;
+      const payload = parseOpeningTurnPayload(rows[i].resultPayloadJson);
+      if (payload?.brief) {
+        latestBrief = payload.brief;
+        break;
+      }
+    }
+    if (!latestBrief || (!latestBrief.workingTitle.trim() && !latestBrief.logline.trim())) {
+      throw new AppError("还没有形成开书方案，请先和 AI 聊一轮故事核心，再来推荐结局方向。", 400, {
+        uiMessage: { key: "errors:bookOpeningEndingNeedsBrief" },
+      });
+    }
+    if (latestBrief.narrativeForm === "short_story") {
+      throw new AppError("短篇故事请直接在短篇创作页控制结尾，无需使用长篇全书目标推荐。", 400, {
+        uiMessage: { key: "errors:bookOpeningEndingShortStory" },
+      });
+    }
+
+    const writingLanguage: WritingLanguage = input.writingLanguage ?? latestBrief.writingLanguage ?? "zh-CN";
+    const bookContextText = buildOpeningBriefBookGoalContext(latestBrief, {
+      estimatedChapterCount: input.estimatedChapterCount,
+      writingLanguage,
+    });
+    return suggestBookEndingOptionsFromContext({
+      bookContextText,
+      currentEndingIdea: resolveSuppliedEndingIdea(input.currentEndingIdea, latestBrief.endingDirection),
+      writingLanguage,
+      provider: input.provider,
+      model: input.model,
+    });
   }
 
   async launch(sessionId: string, input: LaunchBookOpeningInput): Promise<LaunchBookOpeningResult> {
