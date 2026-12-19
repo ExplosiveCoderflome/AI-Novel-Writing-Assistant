@@ -328,7 +328,7 @@ export const promptAssetLoaderEntries: PromptAssetLoaderEntry[] = [
     load: () => require("../prompts/novel/director/bookGoalOrganize.prompt").bookGoalOrganizePrompt as UnknownPromptAsset,
   },
   {
-    key: "novel.director.book_ending_options@v1",
+    key: "novel.director.book_ending_options@v2",
     load: () => require("../prompts/novel/director/bookEndingOptions.prompt").bookEndingOptionsPrompt as UnknownPromptAsset,
   },
   {

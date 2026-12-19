@@ -34,6 +34,10 @@ export const BOOK_GOAL_LIMITS = {
   optionProtagonistEndState: 240,
   optionWhyItFits: 280,
   optionPacingFitNote: 200,
+  optionRouteDifferenceHighlight: 200,
+  optionStageName: 60,
+  optionStageScope: 120,
+  optionStageKeyTurn: 180,
   optionsNote: 280,
 } as const;
 
@@ -59,6 +63,14 @@ export const bookGoalSchema = z.object({
 
 export type BookGoal = z.infer<typeof bookGoalSchema>;
 
+export const bookEndingStagePreviewSchema = z.object({
+  stageName: z.string().trim().min(1).max(BOOK_GOAL_LIMITS.optionStageName),
+  stageScope: z.string().trim().min(1).max(BOOK_GOAL_LIMITS.optionStageScope),
+  keyTurn: z.string().trim().min(1).max(BOOK_GOAL_LIMITS.optionStageKeyTurn),
+});
+
+export type BookEndingStagePreview = z.infer<typeof bookEndingStagePreviewSchema>;
+
 export const bookEndingOptionSchema = z.object({
   id: z.string().trim().min(1).max(BOOK_GOAL_LIMITS.optionId),
   title: z.string().trim().min(1).max(BOOK_GOAL_LIMITS.optionTitle),
@@ -67,6 +79,8 @@ export const bookEndingOptionSchema = z.object({
   protagonistEndState: z.string().trim().min(1).max(BOOK_GOAL_LIMITS.optionProtagonistEndState),
   whyItFits: z.string().trim().min(1).max(BOOK_GOAL_LIMITS.optionWhyItFits),
   pacingFitNote: z.string().trim().max(BOOK_GOAL_LIMITS.optionPacingFitNote).nullable().optional(),
+  routeDifferenceHighlight: z.string().trim().max(BOOK_GOAL_LIMITS.optionRouteDifferenceHighlight).nullable().optional(),
+  stageRoadmapPreview: z.array(bookEndingStagePreviewSchema).max(4).optional(),
 });
 
 export type BookEndingOption = z.infer<typeof bookEndingOptionSchema>;
@@ -179,6 +193,27 @@ export function formatBookEndingOptionStatement(
 ): string {
   if (writingLanguage === "en") return `${option.title} (${option.scaleLabel}): ${option.summary}`;
   return `${option.title}（${option.scaleLabel}）：${option.summary}`;
+}
+
+export function normalizeBookEndingStagePreviews(
+  stages: ReadonlyArray<Partial<BookEndingStagePreview> | null | undefined> | null | undefined,
+): BookEndingStagePreview[] {
+  if (!Array.isArray(stages)) return [];
+  const normalized: BookEndingStagePreview[] = [];
+  for (const raw of stages) {
+    if (!raw) continue;
+    const stageName = clampString(raw.stageName, BOOK_GOAL_LIMITS.optionStageName);
+    const stageScope = clampString(raw.stageScope, BOOK_GOAL_LIMITS.optionStageScope);
+    const keyTurn = clampString(raw.keyTurn, BOOK_GOAL_LIMITS.optionStageKeyTurn);
+    if (!stageName || (!stageScope && !keyTurn)) continue;
+    normalized.push({
+      stageName,
+      stageScope: stageScope || stageName,
+      keyTurn: keyTurn || stageScope,
+    });
+    if (normalized.length >= 4) break;
+  }
+  return normalized;
 }
 
 export function nextBookGoalDraftOrigin(current: BookGoalDraftOrigin, nextText: string): {

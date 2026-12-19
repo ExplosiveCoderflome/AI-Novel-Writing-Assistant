@@ -6,6 +6,7 @@ import {
   assignBookEndingOptionId,
   BOOK_GOAL_ITEM_KEYS,
   isAuthoritativeBookGoalStatement,
+  normalizeBookEndingStagePreviews,
   normalizeBookGoal,
   parseBookGoalJson,
   resolveSuppliedEndingIdea,
@@ -276,6 +277,7 @@ export async function suggestBookEndingOptionsFromContext(input: {
   const seenIds = new Set<string>();
   const options: BookEndingOption[] = result.output.options.slice(0, 4).map((opt, index) => {
     const id = assignBookEndingOptionId(opt.id, index, seenIds);
+    const stageRoadmapPreview = normalizeBookEndingStagePreviews(opt.stageRoadmapPreview);
     return {
       id,
       title: opt.title.trim(),
@@ -284,6 +286,8 @@ export async function suggestBookEndingOptionsFromContext(input: {
       protagonistEndState: opt.protagonistEndState.trim(),
       whyItFits: opt.whyItFits.trim(),
       pacingFitNote: opt.pacingFitNote?.trim() || null,
+      routeDifferenceHighlight: opt.routeDifferenceHighlight?.trim() || null,
+      ...(stageRoadmapPreview.length > 0 ? { stageRoadmapPreview } : {}),
     };
   });
 
