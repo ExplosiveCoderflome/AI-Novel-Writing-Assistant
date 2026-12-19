@@ -216,26 +216,26 @@ export class ImageTaskAdapter {
 
   async retry(id: string): Promise<UnifiedTaskDetail> {
     if (await isTaskArchived("image_generation", id)) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
 
     const task = await imageGenerationService.retryTask(id);
     const detail = await this.detail(task.id);
     if (!detail) {
-      throw new AppError("Task not found after retry.", 404);
+      throw new AppError("Task not found after retry.", 404, { uiMessage: { key: "serviceErrors:taskNotFoundAfterRetry" } });
     }
     return detail;
   }
 
   async cancel(id: string): Promise<UnifiedTaskDetail> {
     if (await isTaskArchived("image_generation", id)) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
 
     const task = await imageGenerationService.cancelTask(id);
     const detail = await this.detail(task.id);
     if (!detail) {
-      throw new AppError("Task not found after cancellation.", 404);
+      throw new AppError("Task not found after cancellation.", 404, { uiMessage: { key: "serviceErrors:taskNotFoundAfterCancellation" } });
     }
     return detail;
   }
@@ -249,10 +249,10 @@ export class ImageTaskAdapter {
       where: { id },
     });
     if (!task) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     if (!isArchivableTaskStatus(task.status as TaskStatus)) {
-      throw new AppError("Only completed, failed, or cancelled tasks can be archived.", 400);
+      throw new AppError("Only completed, failed, or cancelled tasks can be archived.", 400, { uiMessage: { key: "serviceErrors:onlyCompletedFailedOrCancelledTasksCanBeArchived" } });
     }
 
     await recordTaskArchive("image_generation", id);

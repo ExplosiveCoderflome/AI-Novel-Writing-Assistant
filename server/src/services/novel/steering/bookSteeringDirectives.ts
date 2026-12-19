@@ -121,7 +121,7 @@ export async function addBookSteeringDirective(
   return withDirectiveWriteLock(novelId, db, async txDb => {
     const current = await readBookSteeringDirectives(novelId, txDb);
     if (current.length >= MAX_DIRECTIVES) {
-      throw new AppError(`每本书最多保存 ${MAX_DIRECTIVES} 条持久创作指令，请先清理不需要的旧指令。`, 400);
+      throw new AppError(`每本书最多保存 ${MAX_DIRECTIVES} 条持久创作指令，请先清理不需要的旧指令。`, 400, { uiMessage: { key: "serviceErrors:aBookCanHaveUpToPersistentInstructionsRemoveUnused", params: { value: String(MAX_DIRECTIVES) } } });
     }
     const directive: BookSteeringDirective = {
       id: `dir_${randomUUID().replace(/-/g, "").slice(0, 12)}`,
@@ -146,7 +146,7 @@ export async function toggleBookSteeringDirective(
   return withDirectiveWriteLock(novelId, db, async txDb => {
     const current = await readBookSteeringDirectives(novelId, txDb);
     if (!current.some(item => item.id === directiveId)) {
-      throw new AppError("找不到这条持久创作指令。", 404);
+      throw new AppError("找不到这条持久创作指令。", 404, { uiMessage: { key: "serviceErrors:persistentWritingInstructionNotFound" } });
     }
     const next = current.map(item => (item.id === directiveId ? { ...item, enabled } : item));
     return saveBookSteeringDirectives(novelId, next, txDb);
@@ -162,7 +162,7 @@ export async function removeBookSteeringDirective(
     const current = await readBookSteeringDirectives(novelId, txDb);
     const next = current.filter(item => item.id !== directiveId);
     if (next.length === current.length) {
-      throw new AppError("找不到这条持久创作指令。", 404);
+      throw new AppError("找不到这条持久创作指令。", 404, { uiMessage: { key: "serviceErrors:persistentWritingInstructionNotFound" } });
     }
     return saveBookSteeringDirectives(novelId, next, txDb);
   });

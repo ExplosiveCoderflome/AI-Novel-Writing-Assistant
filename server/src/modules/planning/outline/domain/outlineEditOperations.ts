@@ -220,7 +220,7 @@ export function mapOutlineApplyFailure(error: unknown): never {
     throw recoverable("采纳后的大纲引用不完整或节点编号冲突，请重新生成提案。");
   }
   if (message.startsWith("OUTLINE_")) {
-    throw new AppError("大纲已更新，请重新生成提案。", 409);
+    throw new AppError("大纲已更新，请重新生成提案。", 409, { uiMessage: { key: "serviceErrors:theOutlineChangedRegenerateTheProposal" } });
   }
   throw error;
 }

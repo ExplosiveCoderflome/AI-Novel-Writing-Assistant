@@ -231,7 +231,7 @@ export function registerNovelBaseRoutes(input: RegisterNovelBaseRoutesInput): vo
       const {manualWorkflowTaskId, ...createInput} = createNovelSchema.parse(req.body);
       const directorVersion = createInput.narrativeForm === "short_story" ? undefined
         : createInput.directorVersion ?? (directorV2Available() ? "v2" : "v1");
-      if (directorVersion === "v2" && !directorV2Available()) throw new AppError("导演 V2 未启用，请选择导演 V1。", 409);
+      if (directorVersion === "v2" && !directorV2Available()) throw new AppError("导演 V2 未启用，请选择导演 V1。", 409, { uiMessage: { key: "serviceErrors:directorV2IsDisabledSelectDirectorV1" } });
       const resolveInput = async () => {
         const foundation = await novelCreateResourceRecommendationService.resolveRequired(createInput);
         return {...createInput, directorVersion, genreId: foundation.genreId,

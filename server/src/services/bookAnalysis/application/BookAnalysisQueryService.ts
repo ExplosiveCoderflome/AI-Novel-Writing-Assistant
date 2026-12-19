@@ -154,7 +154,7 @@ export class BookAnalysisQueryService {
   }> {
     const detail = await this.getAnalysisById(analysisId);
     if (!detail) {
-      throw new AppError("Book analysis not found.", 404);
+      throw new AppError("Book analysis not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" } });
     }
     return buildAnalysisExportContent(detail, format);
   }

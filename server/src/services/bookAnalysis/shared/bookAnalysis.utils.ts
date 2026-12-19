@@ -330,7 +330,7 @@ function splitIntoChunkSegments(normalized: string): SourceSegment[] {
   const charsPerAdditionalSegment = MAX_SEGMENT_CHARS - CHUNK_OVERLAP_CHARS;
   const coverageLimit = MAX_SEGMENT_CHARS + (MAX_SEGMENT_COUNT - 1) * charsPerAdditionalSegment;
   if (normalized.length > coverageLimit) {
-    throw new AppError("所选原文超过单次拆书可完整分析的范围。请缩小章节范围，或分批导入原文。", 400);
+    throw new AppError("所选原文超过单次拆书可完整分析的范围。请缩小章节范围，或分批导入原文。", 400, { uiMessage: { key: "serviceErrors:theSelectionIsTooLongToAnalyzeInOnePass" } });
   }
   const isLongForm = normalized.length > BOOK_ANALYSIS_DIRECT_RUN_CHARS;
   const slotLimit = isLongForm ? MAX_SEGMENT_COUNT : DIRECT_MAX_SEGMENT_COUNT;

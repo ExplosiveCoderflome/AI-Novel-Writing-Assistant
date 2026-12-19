@@ -89,9 +89,9 @@ export class ComicExportService {
         project: { select: { id: true } },
       },
     });
-    if (!episode) throw new AppError(`未找到漫画话数：${episodeId}`, 404);
+    if (!episode) throw new AppError(`未找到漫画话数：${episodeId}`, 404, { uiMessage: { key: "serviceErrors:comicEpisodeNotFound", params: { value: String(episodeId) } } });
     if (episode.panels.length === 0) {
-      throw new AppError("该话尚无格子，请先生成分格脚本和图像。", 400);
+      throw new AppError("该话尚无格子，请先生成分格脚本和图像。", 400, { uiMessage: { key: "serviceErrors:thisEpisodeHasNoPanelsGenerateThePanelScriptAnd" } });
     }
 
     // 创建导出任务记录
@@ -120,7 +120,7 @@ export class ComicExportService {
         if (buf) panelBuffers.push(buf);
       }
       if (panelBuffers.length === 0) {
-        throw new AppError("没有可用的格子图（请先生成图像）。", 400);
+        throw new AppError("没有可用的格子图（请先生成图像）。", 400, { uiMessage: { key: "serviceErrors:noPanelImagesAreAvailableGenerateThemFirst" } });
       }
 
       // 统一宽度 + 垂直拼接

@@ -138,13 +138,13 @@ export async function enqueueBookEditBatch(
   db: ArtifactDb = prisma,
 ): Promise<{ batch: QueuedBookEditBatch; batches: QueuedBookEditBatch[] }> {
   if (input.operations.length === 0) {
-    throw new AppError("没有可加入安全边界队列的结构修改项。", 400);
+    throw new AppError("没有可加入安全边界队列的结构修改项。", 400, { uiMessage: { key: "serviceErrors:thereAreNoStructuralEditsToQueueForASafe" } });
   }
   return withQueueWriteLock(novelId, db, async txDb => {
     const current = await readQueuedBookEditBatches(novelId, txDb);
     const activeCount = current.filter(item => item.status === "queued").length;
     if (activeCount >= MAX_ACTIVE_QUEUED) {
-      throw new AppError(`待生效队列最多排队 ${MAX_ACTIVE_QUEUED} 批修改，请等待当前步骤完成或先取消旧队列。`, 400);
+      throw new AppError(`待生效队列最多排队 ${MAX_ACTIVE_QUEUED} 批修改，请等待当前步骤完成或先取消旧队列。`, 400, { uiMessage: { key: "serviceErrors:upToEditBatchesCanWaitInTheQueueWait", params: { value: String(MAX_ACTIVE_QUEUED) } } });
     }
     const hasScopedAck = Boolean(
       input.acknowledgedMissingDependencies
@@ -179,10 +179,10 @@ export async function cancelQueuedBookEditBatch(
     const current = await readQueuedBookEditBatches(novelId, txDb);
     const target = current.find(item => item.id === batchId);
     if (!target) {
-      throw new AppError("找不到这条待生效修改批次。", 404);
+      throw new AppError("找不到这条待生效修改批次。", 404, { uiMessage: { key: "serviceErrors:pendingEditBatchNotFound" } });
     }
     if (target.status !== "queued") {
-      throw new AppError("该批次已处理，无法取消。", 409);
+      throw new AppError("该批次已处理，无法取消。", 409, { uiMessage: { key: "serviceErrors:thisBatchWasProcessedAndCantBeCancelled" } });
     }
     const next = current.map(item =>
       item.id === batchId ? { ...item, status: "cancelled" as const } : item,

@@ -59,7 +59,7 @@ export async function runImageGeneration<TState extends GeneratedImageState>(
   // 1. provider 解析 + 校验
   const provider = (opts.provider as LLMProvider | undefined) ?? DEFAULT_RUNTIME_PROVIDER;
   if (!isImageProviderSupported(provider)) {
-    throw new AppError(`图片 Provider ${provider} 暂不支持。`, 400);
+    throw new AppError(`图片 Provider ${provider} 暂不支持。`, 400, { uiMessage: { key: "serviceErrors:imageProviderIsntSupportedYet", params: { value: String(provider) } } });
   }
 
   // 2. model 解析

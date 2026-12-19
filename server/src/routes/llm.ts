@@ -168,7 +168,7 @@ router.put(
     try {
       const body = req.body as z.infer<typeof structuredFallbackSchema>;
       if ((body.enabled ?? false) && (!body.provider || !body.model)) {
-        throw new AppError("启用结构化备用模型时，provider 和 model 不能为空。", 400);
+        throw new AppError("启用结构化备用模型时，provider 和 model 不能为空。", 400, { uiMessage: { key: "serviceErrors:chooseBothAProviderAndAModelForTheStructured" } });
       }
       const data = await saveStructuredFallbackSettings(body);
       res.status(200).json({
@@ -243,10 +243,10 @@ router.post(
             : result.plain?.ok === false && result.structured?.ok === false;
       if (shouldFail) {
         if (/API Key|未配置/.test(result.error ?? "")) {
-          next(new AppError(result.error ?? "未配置可用的模型连接。", 400));
+          next(new AppError(result.error ?? "未配置可用的模型连接。", 400, result.error != null ? undefined : { uiMessage: { key: "serviceErrors:noModelConnection" } }));
           return;
         }
-        next(new AppError(result.error ?? "模型连通性测试失败。", 400));
+        next(new AppError(result.error ?? "模型连通性测试失败。", 400, result.error != null ? undefined : { uiMessage: { key: "serviceErrors:connectionTestFailed" } }));
         return;
       }
       const response: ApiResponse<{

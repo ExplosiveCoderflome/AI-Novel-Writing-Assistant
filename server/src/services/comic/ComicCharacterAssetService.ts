@@ -177,8 +177,8 @@ export class ComicCharacterAssetService {
       where: { id: input.characterId },
       select: { id: true, projectId: true },
     });
-    if (!char) throw new AppError(`角色不存在：${input.characterId}`, 404);
-    if (char.projectId !== input.projectId) throw new AppError("角色与项目不匹配", 400);
+    if (!char) throw new AppError(`角色不存在：${input.characterId}`, 404, { uiMessage: { key: "serviceErrors:characterNotFound", params: { value: String(input.characterId) } } });
+    if (char.projectId !== input.projectId) throw new AppError("角色与项目不匹配", 400, { uiMessage: { key: "serviceErrors:thisCharacterDoesntBelongToTheProject" } });
 
     return prisma.comicCharacterAsset.create({
       data: {
@@ -209,7 +209,7 @@ export class ComicCharacterAssetService {
 
   async getAsset(assetId: string) {
     const asset = await prisma.comicCharacterAsset.findUnique({ where: { id: assetId } });
-    if (!asset) throw new AppError(`资产不存在：${assetId}`, 404);
+    if (!asset) throw new AppError(`资产不存在：${assetId}`, 404, { uiMessage: { key: "serviceErrors:assetNotFound", params: { value: String(assetId) } } });
     return asset;
   }
 
@@ -269,7 +269,7 @@ export class ComicCharacterAssetService {
         project: { select: { stylePreset: true } },
       },
     });
-    if (!asset) throw new AppError(`资产不存在：${assetId}`, 404);
+    if (!asset) throw new AppError(`资产不存在：${assetId}`, 404, { uiMessage: { key: "serviceErrors:assetNotFound", params: { value: String(assetId) } } });
 
     const refImagePaths = await resolveSheetRefPaths(asset.characterId);
     const prompt = buildAssetPrompt({
@@ -352,7 +352,7 @@ export class ComicCharacterAssetService {
 
   async serveAssetImage(assetId: string): Promise<{ filePath: string; mimeType: string }> {
     const resolved = await resolveAssetFile(assetId);
-    if (!resolved) throw new AppError(`资产图片未找到：${assetId}`, 404);
+    if (!resolved) throw new AppError(`资产图片未找到：${assetId}`, 404, { uiMessage: { key: "serviceErrors:assetImageNotFound", params: { value: String(assetId) } } });
     return resolved;
   }
 }

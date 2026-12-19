@@ -15,7 +15,7 @@ export class CharacterImpactConversation {
 
   async read(projectId: string, characterId: string): Promise<ImpactConversationTurn[]> {
     const project = await this.db.outlineProject.findFirst({ where: { id: projectId, status: "active" }, select: { id: true } });
-    if (!project) throw new AppError("找不到可编辑的大纲。", 404);
+    if (!project) throw new AppError("找不到可编辑的大纲。", 404, { uiMessage: { key: "serviceErrors:noEditableOutlineWasFound" } });
     const metadata = { id: true, status: true, baseVersion: true, createdAt: true, requestText: true, promptId: true } as const;
     const where = { projectId, kind: "character_impact" };
     const [rows, indexed, unindexed] = await this.db.$transaction([
@@ -46,7 +46,7 @@ export class CharacterImpactConversation {
   async send(projectId: string, input: Input) {
     const scopeKey = characterConversationScope(projectId, input.characterId);
     const project = await this.db.outlineProject.findFirst({ where: { id: projectId, status: "active" }, select: { id: true } });
-    if (!project) throw new AppError("找不到可编辑的大纲。", 404);
+    if (!project) throw new AppError("找不到可编辑的大纲。", 404, { uiMessage: { key: "serviceErrors:noEditableOutlineWasFound" } });
     const { turn, created } = await this.turns.start({ scopeKey, requestId: input.requestId, requestText: input.requestText,
       contextVersion: String(input.baseVersion), parentResultId: input.priorProposalId });
     if (!created) return { turnId: turn.id };

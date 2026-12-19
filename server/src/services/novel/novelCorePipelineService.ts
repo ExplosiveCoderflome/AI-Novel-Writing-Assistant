@@ -298,7 +298,7 @@ export class NovelCorePipelineService {
         return;
       }
       const persistedOwner = this.parsePipelinePayload(job.payload);
-      if (options.expectedOwner && !sameDirectorPipelineOwner(persistedOwner, options.expectedOwner)) throw new AppError("请从该正文作业所属的创作工作台继续。", 409);
+      if (options.expectedOwner && !sameDirectorPipelineOwner(persistedOwner, options.expectedOwner)) throw new AppError("请从该正文作业所属的创作工作台继续。", 409, { uiMessage: { key: "serviceErrors:resumeDraftingFromTheWritingWorkspaceForThisJob" } });
       await this.assertOwner(job.novelId, persistedOwner);
       if (options.preserveManualRecovery) {
         const resumed = await prisma.generationJob.updateMany({where: {id: job.id, status: {in: ["queued", "running"]}, pendingManualRecovery: false, cancelRequestedAt: null,
@@ -503,7 +503,7 @@ export class NovelCorePipelineService {
     if (!job) {
       throw new Error("任务不存在。");
     }
-    if (!await canRecoverLegacyPipelineJob(jobId)) throw new AppError("请从该正文作业所属的导演工作台继续。", 409);
+    if (!await canRecoverLegacyPipelineJob(jobId)) throw new AppError("请从该正文作业所属的导演工作台继续。", 409, { uiMessage: { key: "serviceErrors:resumeDraftingFromTheDirectorWorkspaceForThisJob" } });
     if (job.status !== "failed" && job.status !== "cancelled") {
       throw new Error("仅失败或已取消的任务支持重试。");
     }
@@ -540,7 +540,7 @@ export class NovelCorePipelineService {
     if (!job) {
       throw new Error("任务不存在。");
     }
-    if (!await canRecoverLegacyPipelineJob(jobId)) throw new AppError("请从该正文作业所属的导演工作台取消创作。", 409);
+    if (!await canRecoverLegacyPipelineJob(jobId)) throw new AppError("请从该正文作业所属的导演工作台取消创作。", 409, { uiMessage: { key: "serviceErrors:cancelWritingFromTheDirectorWorkspaceForThisJob" } });
     if (job.status === "succeeded" || job.status === "failed" || job.status === "cancelled") {
       throw new Error("仅排队中或运行中的任务可取消。");
     }

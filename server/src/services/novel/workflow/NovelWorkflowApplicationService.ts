@@ -46,6 +46,7 @@ export class NovelWorkflowApplicationService {
       if (existing) {
         if (existing.lane !== input.lane) {
           throw new AppError("Workflow task lane mismatch.", 409, {
+            uiMessage: { key: "serviceErrors:workflowTaskLaneMismatch" },
             taskId: existing.id,
             existingLane: existing.lane,
             requestedLane: input.lane,
@@ -91,7 +92,7 @@ export class NovelWorkflowApplicationService {
               heartbeatAt: new Date(),
             },
           }).catch(error => {
-            if (guarded && error?.code === "P2025") throw new AppError("开书方向有更新，请刷新后再继续。", 409);
+            if (guarded && error?.code === "P2025") throw new AppError("开书方向有更新，请刷新后再继续。", 409, { uiMessage: { key: "serviceErrors:theBookDirectionChangedRefreshBeforeContinuing" } });
             throw error;
           });
         }
@@ -141,7 +142,7 @@ export class NovelWorkflowApplicationService {
   async attachNovelToTask(taskId: string, novelId: string, stage: NovelWorkflowStage = "project_setup") {
     const existing = await this.workflow.getTaskById(taskId);
     if (!existing) {
-      throw new AppError("Workflow task not found.", 404);
+      throw new AppError("Workflow task not found.", 404, { uiMessage: { key: "serviceErrors:workflowTaskNotFound" } });
     }
     const attachable = existing.lane === "auto_director"
       ? await startDirectorTaskForNovel({
@@ -180,10 +181,10 @@ export class NovelWorkflowApplicationService {
   }): Promise<AutoDirectorNovelCreationClaim> {
     const existing = await this.workflow.getTaskByIdWithoutHealing(taskId);
     if (!existing) {
-      throw new AppError("Workflow task not found.", 404);
+      throw new AppError("Workflow task not found.", 404, { uiMessage: { key: "serviceErrors:workflowTaskNotFound" } });
     }
     if (existing.lane !== "auto_director") {
-      throw new AppError("Only auto director workflow tasks can claim novel creation.", 400);
+      throw new AppError("Only auto director workflow tasks can claim novel creation.", 400, { uiMessage: { key: "serviceErrors:onlyAutoDirectorWorkflowTasksCanClaimNovelCreation" } });
     }
     if (existing.novelId) {
       return {
@@ -227,7 +228,7 @@ export class NovelWorkflowApplicationService {
 
     const latest = await this.workflow.getTaskByIdWithoutHealing(taskId);
     if (!latest) {
-      throw new AppError("Workflow task not found.", 404);
+      throw new AppError("Workflow task not found.", 404, { uiMessage: { key: "serviceErrors:workflowTaskNotFound" } });
     }
     if (latest.novelId) {
       return {
@@ -253,10 +254,10 @@ export class NovelWorkflowApplicationService {
   }) {
     const existing = await this.workflow.getTaskById(taskId);
     if (!existing) {
-      throw new AppError("Workflow task not found.", 404);
+      throw new AppError("Workflow task not found.", 404, { uiMessage: { key: "serviceErrors:workflowTaskNotFound" } });
     }
     if (isTaskCancellationRequested(existing)) {
-      throw new AppError("WORKFLOW_TASK_CANCELLED", 409);
+      throw new AppError("WORKFLOW_TASK_CANCELLED", 409, { uiMessage: { key: "serviceErrors:workflowTaskCancelled" } });
     }
     const resumeTarget = this.workflow.buildResumeTarget({
       taskId,
@@ -304,10 +305,10 @@ export class NovelWorkflowApplicationService {
   }) {
     const existing = await this.workflow.getTaskById(taskId);
     if (!existing) {
-      throw new AppError("Workflow task not found.", 404);
+      throw new AppError("Workflow task not found.", 404, { uiMessage: { key: "serviceErrors:workflowTaskNotFound" } });
     }
     if (isTaskCancellationRequested(existing)) {
-      throw new AppError("WORKFLOW_TASK_CANCELLED", 409);
+      throw new AppError("WORKFLOW_TASK_CANCELLED", 409, { uiMessage: { key: "serviceErrors:workflowTaskCancelled" } });
     }
     const resumeTarget = this.workflow.buildResumeTarget({
       taskId,
@@ -380,7 +381,7 @@ export class NovelWorkflowApplicationService {
   async cancelTask(taskId: string) {
     const existing = await this.workflow.getTaskById(taskId);
     if (!existing) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     return this.workflow.updateWorkflowTaskWithNotifications({
       before: existing,
@@ -396,7 +397,7 @@ export class NovelWorkflowApplicationService {
   async retryTask(taskId: string) {
     const existing = await this.workflow.getTaskById(taskId);
     if (!existing) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     return this.workflow.updateWorkflowTaskWithNotifications({
       before: existing,
@@ -439,13 +440,13 @@ export class NovelWorkflowApplicationService {
   ) {
     const existing = await this.workflow.getTaskById(taskId);
     if (!existing) {
-      throw new AppError("Workflow task not found.", 404);
+      throw new AppError("Workflow task not found.", 404, { uiMessage: { key: "serviceErrors:workflowTaskNotFound" } });
     }
     if (existing.lane !== "auto_director") {
       return existing;
     }
     if (!parseSeedPayload<Record<string, unknown>>(existing.seedPayloadJson)) {
-      throw new AppError("当前自动导演任务缺少可覆盖的模型上下文。", 400);
+      throw new AppError("当前自动导演任务缺少可覆盖的模型上下文。", 400, { uiMessage: { key: "serviceErrors:thisDirectorTaskHasNoModelContextToOverride" } });
     }
     return new DirectorTaskStateWriter(this.workflow).applyLlmOverride(taskId, llmOverride);
   }
@@ -453,10 +454,10 @@ export class NovelWorkflowApplicationService {
   async continueTask(taskId: string) {
     const existing = await this.workflow.getTaskById(taskId);
     if (!existing) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     if (isTaskCancellationRequested(existing)) {
-      throw new AppError("WORKFLOW_TASK_CANCELLED", 409);
+      throw new AppError("WORKFLOW_TASK_CANCELLED", 409, { uiMessage: { key: "serviceErrors:workflowTaskCancelled" } });
     }
     return this.workflow.updateWorkflowTaskWithNotifications({
       before: existing,
@@ -475,7 +476,7 @@ export class NovelWorkflowApplicationService {
   ) {
     const existing = await this.workflow.getTaskById(taskId);
     if (!existing) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     return this.workflow.updateWorkflowTaskWithNotifications({
       before: existing,
@@ -501,10 +502,10 @@ export class NovelWorkflowApplicationService {
   }) {
     const existing = await this.workflow.getTaskById(taskId);
     if (!existing) {
-      throw new AppError("Workflow task not found.", 404);
+      throw new AppError("Workflow task not found.", 404, { uiMessage: { key: "serviceErrors:workflowTaskNotFound" } });
     }
     if (isTaskCancellationRequested(existing)) {
-      throw new AppError("WORKFLOW_TASK_CANCELLED", 409);
+      throw new AppError("WORKFLOW_TASK_CANCELLED", 409, { uiMessage: { key: "serviceErrors:workflowTaskCancelled" } });
     }
     return this.workflow.updateWorkflowTaskWithNotifications({
       before: existing,
@@ -531,10 +532,10 @@ export class NovelWorkflowApplicationService {
   }) {
     const existing = await this.workflow.getTaskById(taskId);
     if (!existing) {
-      throw new AppError("Workflow task not found.", 404);
+      throw new AppError("Workflow task not found.", 404, { uiMessage: { key: "serviceErrors:workflowTaskNotFound" } });
     }
     if (isTaskCancellationRequested(existing)) {
-      throw new AppError("WORKFLOW_TASK_CANCELLED", 409);
+      throw new AppError("WORKFLOW_TASK_CANCELLED", 409, { uiMessage: { key: "serviceErrors:workflowTaskCancelled" } });
     }
     return this.workflow.updateTaskWithRetry({
       where: { id: taskId },
@@ -564,10 +565,10 @@ export class NovelWorkflowApplicationService {
   }) {
     const existing = await this.workflow.getTaskById(taskId);
     if (!existing) {
-      throw new AppError("Workflow task not found.", 404);
+      throw new AppError("Workflow task not found.", 404, { uiMessage: { key: "serviceErrors:workflowTaskNotFound" } });
     }
     if (isTaskCancellationRequested(existing)) {
-      throw new AppError("WORKFLOW_TASK_CANCELLED", 409);
+      throw new AppError("WORKFLOW_TASK_CANCELLED", 409, { uiMessage: { key: "serviceErrors:workflowTaskCancelled" } });
     }
     const resumeTarget = this.workflow.buildResumeTarget({
       taskId,

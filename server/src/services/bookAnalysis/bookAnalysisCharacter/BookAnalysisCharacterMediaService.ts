@@ -380,7 +380,7 @@ export class BookAnalysisCharacterMediaService {
       },
     });
     if (!character) {
-      throw new AppError("Book analysis character not found.", 404);
+      throw new AppError("Book analysis character not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterNotFound" } });
     }
     return character;
   }
@@ -388,7 +388,7 @@ export class BookAnalysisCharacterMediaService {
   private async loadGeneratedCharacter(analysisId: string, characterId: string) {
     const character = await this.loadCharacter(analysisId, characterId);
     if (character.status !== "generated" || !character.profileJson?.trim()) {
-      throw new AppError("Generate the character profile before using character images or promotion.", 400);
+      throw new AppError("Generate the character profile before using character images or promotion.", 400, { uiMessage: { key: "serviceErrors:generateTheCharacterProfileBeforeUsingCharacterImagesOrPromotion" } });
     }
     return character;
   }
@@ -408,10 +408,10 @@ export class BookAnalysisCharacterMediaService {
       },
     });
     if (!snapshot) {
-      throw new AppError("Book analysis character appearance snapshot not found.", 404);
+      throw new AppError("Book analysis character appearance snapshot not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterAppearanceSnapshotNotFound" } });
     }
     if (snapshot.character.status !== "generated" || !snapshot.character.profileJson?.trim()) {
-      throw new AppError("Generate the character profile before creating appearance snapshot images.", 400);
+      throw new AppError("Generate the character profile before creating appearance snapshot images.", 400, { uiMessage: { key: "serviceErrors:generateTheCharacterProfileBeforeCreatingAppearanceSnapshotImages" } });
     }
     return snapshot;
   }
@@ -427,7 +427,7 @@ export class BookAnalysisCharacterMediaService {
       select: { id: true },
     });
     if (!asset) {
-      throw new AppError("Book analysis character image asset not found.", 404);
+      throw new AppError("Book analysis character image asset not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterImageAssetNotFound" } });
     }
   }
 

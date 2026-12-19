@@ -36,24 +36,24 @@ const wecomMarkdownQuerySchema = z.object({
 
 function resolveMappedOperatorId(mappingRaw: string, channelUserId: string, channelLabel: string): string {
   if (!mappingRaw) {
-    throw new AppError(`${channelLabel} operator mapping is not configured.`, 503);
+    throw new AppError(`${channelLabel} operator mapping is not configured.`, 503, { uiMessage: { key: "serviceErrors:operatorMappingIsNotConfigured", params: { value: String(channelLabel) } } });
   }
   let mapping = null;
   try {
     mapping = JSON.parse(mappingRaw) as Record<string, unknown>;
   } catch {
-    throw new AppError(`${channelLabel} operator mapping is invalid.`, 500);
+    throw new AppError(`${channelLabel} operator mapping is invalid.`, 500, { uiMessage: { key: "serviceErrors:operatorMappingIsInvalid", params: { value: String(channelLabel) } } });
   }
   const mapped = mapping[channelUserId];
   if (typeof mapped !== "string" || !mapped.trim()) {
-    throw new AppError(`${channelLabel} operator is not mapped.`, 403);
+    throw new AppError(`${channelLabel} operator is not mapped.`, 403, { uiMessage: { key: "serviceErrors:operatorIsNotMapped", params: { value: String(channelLabel) } } });
   }
   return mapped.trim();
 }
 
 function verifyChannelToken(expected: string, token: string | undefined, channelLabel: string): void {
   if (!expected || token?.trim() !== expected) {
-    throw new AppError(`Invalid ${channelLabel} callback token.`, 403);
+    throw new AppError(`Invalid ${channelLabel} callback token.`, 403, { uiMessage: { key: "serviceErrors:invalidCallbackToken", params: { value: String(channelLabel) } } });
   }
 }
 
@@ -66,7 +66,7 @@ function verifyWeComMarkdownSignature(input: {
   callbackToken: string;
 }): void {
   if (!input.callbackToken) {
-    throw new AppError("Channel callback token is not configured.", 403);
+    throw new AppError("Channel callback token is not configured.", 403, { uiMessage: { key: "serviceErrors:channelCallbackTokenIsNotConfigured" } });
   }
   const expected = signWeComMarkdownCallback({
     callbackId: input.callbackId,
@@ -75,7 +75,7 @@ function verifyWeComMarkdownSignature(input: {
     actionCode: input.actionCode,
   }, input.callbackToken);
   if (expected !== input.signature.trim()) {
-    throw new AppError("Invalid WeCom markdown callback signature.", 403);
+    throw new AppError("Invalid WeCom markdown callback signature.", 403, { uiMessage: { key: "serviceErrors:invalidWecomMarkdownCallbackSignature" } });
   }
 }
 

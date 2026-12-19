@@ -123,6 +123,7 @@ export function registerGenerationWorldRoutes(router: Router): void {
             "世界骨架未能完整生成，请降低世界规模后重试。",
             422,
             "本次没有保存不完整内容。可先选择较小规模；仍失败时请切换模型后重新生成。",
+            { uiMessage: { key: "serviceErrors:theWorldStructureIsIncompleteTryASmallerWorld" }, uiDetails: [{ key: "serviceErrors:nothingIncompleteWasSavedTryASmallerWorldOrSwitch" }] },
           ));
           return;
         }
@@ -132,6 +133,7 @@ export function registerGenerationWorldRoutes(router: Router): void {
             "世界骨架生成超时，请降低世界规模后重试。",
             504,
             "本次没有保存未完成内容；仍超时时请切换模型后重新生成。",
+            { uiMessage: { key: "serviceErrors:worldStructureGenerationTimedOutTryASmallerWorld" }, uiDetails: [{ key: "serviceErrors:noUnfinishedContentWasSavedSwitchModelsIfTheTimeout" }] },
           ));
           return;
         }

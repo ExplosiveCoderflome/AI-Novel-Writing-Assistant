@@ -167,7 +167,7 @@ export async function loadNovelCoverNovel(novelId: string): Promise<NovelCoverNo
   });
 
   if (!novel) {
-    throw new AppError("Novel not found.", 404);
+    throw new AppError("Novel not found.", 404, { uiMessage: { key: "serviceErrors:novelNotFound" } });
   }
   return novel;
 }

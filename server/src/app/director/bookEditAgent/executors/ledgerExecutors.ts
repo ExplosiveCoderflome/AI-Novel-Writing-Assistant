@@ -74,12 +74,12 @@ export async function applyPayoffLedgerOps(
         ? await tx.payoffLedgerItem.findFirst({ where: { id: op.ledgerId, novelId } })
         : await tx.payoffLedgerItem.findFirst({ where: { novelId, title: op.title.trim() } });
       if (!existing) {
-        throw new AppError(`找不到伏笔记录「${op.title}」，请刷新后重试。`, 409);
+        throw new AppError(`找不到伏笔记录「${op.title}」，请刷新后重试。`, 409, { uiMessage: { key: "serviceErrors:foreshadowingEntryNotFoundRefreshAndTryAgain", params: { value: String(op.title) } } });
       }
       if (op.before !== undefined) {
         const currentBefore = formatPayoffLedgerBeforeSummary(existing);
         if (currentBefore.trim() !== op.before.trim()) {
-          throw new AppError(`伏笔记录「${existing.title}」在生成方案后已变化，请重新生成方案后再应用。`, 409);
+          throw new AppError(`伏笔记录「${existing.title}」在生成方案后已变化，请重新生成方案后再应用。`, 409, { uiMessage: { key: "serviceErrors:foreshadowingEntryChangedRegenerateThePlanBeforeApplyingIt", params: { value: String(existing.title) } } });
         }
       }
       const updated = await tx.payoffLedgerItem.updateMany({
@@ -95,7 +95,7 @@ export async function applyPayoffLedgerOps(
         },
       });
       if (updated.count !== 1) {
-        throw new AppError(`伏笔记录「${existing.title}」保存冲突，请重试。`, 409);
+        throw new AppError(`伏笔记录「${existing.title}」保存冲突，请重试。`, 409, { uiMessage: { key: "serviceErrors:conflictingChangesToForeshadowingEntryTrySavingAgain", params: { value: String(existing.title) } } });
       }
     } else {
       const title = op.title.trim();
@@ -115,7 +115,7 @@ export async function applyPayoffLedgerOps(
           },
         });
         if (updated.count !== 1) {
-          throw new AppError(`伏笔记录「${duplicate.title}」保存冲突，请重试。`, 409);
+          throw new AppError(`伏笔记录「${duplicate.title}」保存冲突，请重试。`, 409, { uiMessage: { key: "serviceErrors:conflictingChangesToForeshadowingEntryTrySavingAgain", params: { value: String(duplicate.title) } } });
         }
         continue;
       }
@@ -157,7 +157,7 @@ export async function applyResourceLedgerOps(
         select: { id: true, name: true },
       });
       if (!holder) {
-        throw new AppError(`找不到道具「${op.name}」指定的持有角色，请重新生成方案。`, 409);
+        throw new AppError(`找不到道具「${op.name}」指定的持有角色，请重新生成方案。`, 409, { uiMessage: { key: "serviceErrors:theProposedOwnerOfWasntFoundRegenerateThePlan", params: { value: String(op.name) } } });
       }
       resolvedHolderId = holder.id;
       resolvedHolderName = holder.name;
@@ -168,12 +168,12 @@ export async function applyResourceLedgerOps(
         ? await tx.characterResourceLedgerItem.findFirst({ where: { id: op.resourceId, novelId } })
         : await tx.characterResourceLedgerItem.findFirst({ where: { novelId, name: op.name.trim() } });
       if (!existing) {
-        throw new AppError(`找不到道具/资源记录「${op.name}」，请刷新后重试。`, 409);
+        throw new AppError(`找不到道具/资源记录「${op.name}」，请刷新后重试。`, 409, { uiMessage: { key: "serviceErrors:itemOrResourceNotFoundRefreshAndTryAgain", params: { value: String(op.name) } } });
       }
       if (op.before !== undefined) {
         const currentBefore = formatResourceLedgerBeforeSummary(existing);
         if (currentBefore.trim() !== op.before.trim()) {
-          throw new AppError(`道具/资源「${existing.name}」在生成方案后已变化，请重新生成方案后再应用。`, 409);
+          throw new AppError(`道具/资源「${existing.name}」在生成方案后已变化，请重新生成方案后再应用。`, 409, { uiMessage: { key: "serviceErrors:itemOrResourceChangedRegenerateThePlanBeforeApplyingIt", params: { value: String(existing.name) } } });
         }
       }
       const updated = await tx.characterResourceLedgerItem.updateMany({
@@ -196,7 +196,7 @@ export async function applyResourceLedgerOps(
         },
       });
       if (updated.count !== 1) {
-        throw new AppError(`道具/资源「${existing.name}」保存冲突，请重试。`, 409);
+        throw new AppError(`道具/资源「${existing.name}」保存冲突，请重试。`, 409, { uiMessage: { key: "serviceErrors:conflictingChangesToTrySavingTheResourceAgain", params: { value: String(existing.name) } } });
       }
     } else {
       const name = op.name.trim();
@@ -223,7 +223,7 @@ export async function applyResourceLedgerOps(
           },
         });
         if (updated.count !== 1) {
-          throw new AppError(`道具/资源「${duplicate.name}」保存冲突，请重试。`, 409);
+          throw new AppError(`道具/资源「${duplicate.name}」保存冲突，请重试。`, 409, { uiMessage: { key: "serviceErrors:conflictingChangesToTrySavingTheResourceAgain", params: { value: String(duplicate.name) } } });
         }
         continue;
       }

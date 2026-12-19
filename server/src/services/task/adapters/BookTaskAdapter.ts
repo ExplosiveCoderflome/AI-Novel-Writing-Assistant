@@ -261,26 +261,26 @@ export class BookTaskAdapter {
 
   async retry(id: string): Promise<UnifiedTaskDetail> {
     if (await isTaskArchived("book_analysis", id)) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
 
     const analysis = await bookAnalysisService.retryAnalysis(id);
     const detail = await this.detail(analysis.id);
     if (!detail) {
-      throw new AppError("Task not found after retry.", 404);
+      throw new AppError("Task not found after retry.", 404, { uiMessage: { key: "serviceErrors:taskNotFoundAfterRetry" } });
     }
     return detail;
   }
 
   async cancel(id: string): Promise<UnifiedTaskDetail> {
     if (await isTaskArchived("book_analysis", id)) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
 
     const analysis = await bookAnalysisService.cancelAnalysis(id);
     const detail = await this.detail(analysis.id);
     if (!detail) {
-      throw new AppError("Task not found after cancellation.", 404);
+      throw new AppError("Task not found after cancellation.", 404, { uiMessage: { key: "serviceErrors:taskNotFoundAfterCancellation" } });
     }
     return detail;
   }
@@ -294,7 +294,7 @@ export class BookTaskAdapter {
       where: { id },
     });
     if (!analysis) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
 
     const status = mapBookStatusToTaskStatus(analysis.status);
@@ -303,7 +303,7 @@ export class BookTaskAdapter {
         await recordTaskArchive("book_analysis", id);
         return null;
       }
-      throw new AppError("Only completed, failed, or cancelled tasks can be archived.", 400);
+      throw new AppError("Only completed, failed, or cancelled tasks can be archived.", 400, { uiMessage: { key: "serviceErrors:onlyCompletedFailedOrCancelledTasksCanBeArchived" } });
     }
 
     await bookAnalysisService.updateAnalysisStatus(id, "archived");

@@ -218,10 +218,10 @@ export class AutoDirectorFollowUpActionExecutor {
 
     const row = await this.workflowService.getTaskByIdWithoutHealing(input.taskId);
     if (!row) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     if (row.lane !== "auto_director") {
-      throw new AppError("Only auto director workflow tasks are supported.", 400);
+      throw new AppError("Only auto director workflow tasks are supported.", 400, { uiMessage: { key: "serviceErrors:onlyAutoDirectorWorkflowTasksAreSupported" } });
     }
 
     if (input.actionCode === "safe_fix_validation") {
@@ -329,7 +329,7 @@ export class AutoDirectorFollowUpActionExecutor {
 
   async executeBatch(input: AutoDirectorBatchActionRequest): Promise<AutoDirectorBatchActionExecutionResult> {
     if (!BATCH_ALLOWED_ACTIONS.has(input.actionCode)) {
-      throw new AppError("Unsupported batch action.", 400);
+      throw new AppError("Unsupported batch action.", 400, { uiMessage: { key: "serviceErrors:unsupportedBatchAction" } });
     }
 
     const uniqueTaskIds = Array.from(new Set(input.taskIds.map((item) => item.trim()).filter(Boolean)));

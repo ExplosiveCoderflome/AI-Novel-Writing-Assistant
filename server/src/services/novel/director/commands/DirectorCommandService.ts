@@ -148,10 +148,10 @@ function resolveConfirmRequestFromTaskSeed(
   const batches = Array.isArray(seed.batches) ? seed.batches : [];
   const authoritativeCandidate = findAuthoritativeCandidate(seed, input);
   if (batches.length > 0 && !authoritativeCandidate) {
-    throw new AppError("所选书级方向与任务记录不一致，请刷新候选方案后重新确认。", 409);
+    throw new AppError("所选书级方向与任务记录不一致，请刷新候选方案后重新确认。", 409, { uiMessage: { key: "serviceErrors:theSelectedDirectionDoesntMatchTheTaskRecordRefreshThe" } });
   }
   if (authoritativeCandidate && (input.candidate.reviewRevision ?? 0) !== (authoritativeCandidate.reviewRevision ?? 0)) {
-    throw new AppError("所选方向有更新，请刷新后确认想采用的内容。", 409);
+    throw new AppError("所选方向有更新，请刷新后确认想采用的内容。", 409, { uiMessage: { key: "serviceErrors:theSelectedDirectionChangedRefreshAndConfirmWhatToUse" } });
   }
 
   const candidate = authoritativeCandidate
@@ -205,7 +205,7 @@ function resolveConfirmRequestFromTaskSeed(
       ?? readPositiveChapterCount(basicForm.estimatedChapterCount),
   };
   if (containsUnicodeReplacementCharacter(normalized)) {
-    throw new AppError("书级方向包含无法还原的异常字符，请刷新候选方案后重新确认。", 400);
+    throw new AppError("书级方向包含无法还原的异常字符，请刷新候选方案后重新确认。", 400, { uiMessage: { key: "serviceErrors:theDirectionContainsUnreadableCharactersRefreshTheCandidatesAndConfirm" } });
   }
   return normalized;
 }
@@ -501,10 +501,10 @@ export class DirectorCommandService {
   }): Promise<DirectorCommandAcceptedResponse> {
     const row = await this.workflowService.getTaskById(input.taskId);
     if (!row) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     if (row.lane !== "auto_director") {
-      throw new AppError("Only auto director workflow tasks can be queued as director commands.", 400);
+      throw new AppError("Only auto director workflow tasks can be queued as director commands.", 400, { uiMessage: { key: "serviceErrors:onlyAutoDirectorWorkflowTasksCanBeQueuedAsDirector" } });
     }
     if (input.llmOverride) {
       await this.workflowService.applyAutoDirectorLlmOverride(input.taskId, input.llmOverride);
@@ -524,10 +524,10 @@ export class DirectorCommandService {
   async enqueueCancelCommand(taskId: string): Promise<DirectorCommandAcceptedResponse> {
     const row = await this.workflowService.getTaskById(taskId);
     if (!row) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     if (row.lane !== "auto_director") {
-      throw new AppError("Only auto director workflow tasks can be queued as director commands.", 400);
+      throw new AppError("Only auto director workflow tasks can be queued as director commands.", 400, { uiMessage: { key: "serviceErrors:onlyAutoDirectorWorkflowTasksCanBeQueuedAsDirector" } });
     }
     await this.stateWriter.markCancelled(taskId);
     await prisma.directorRunCommand.updateMany({
@@ -682,7 +682,7 @@ export class DirectorCommandService {
   async getCommandResult(commandId: string) {
     const command = await this.getCommandById(commandId);
     if (!command) {
-      throw new AppError("Director command not found.", 404);
+      throw new AppError("Director command not found.", 404, { uiMessage: { key: "serviceErrors:directorCommandNotFound" } });
     }
     const task = await this.workflowService.getTaskByIdWithoutHealing(command.taskId);
     const directorTaskData = task
@@ -766,13 +766,14 @@ export class DirectorCommandService {
     await assertLegacyTaskExecution(input.taskId, input.commandType, true);
     let row = await this.workflowService.getTaskByIdWithoutHealing(input.taskId);
     if (!row) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     if (row.lane !== "auto_director") {
-      throw new AppError("Only auto director workflow tasks can be queued as director commands.", 400);
+      throw new AppError("Only auto director workflow tasks can be queued as director commands.", 400, { uiMessage: { key: "serviceErrors:onlyAutoDirectorWorkflowTasksCanBeQueuedAsDirector" } });
     }
     if (!input.clearPendingManualRecovery && row.pendingManualRecovery) {
       throw new AppError("This auto director task is waiting for explicit manual recovery.", 409, {
+        uiMessage: { key: "serviceErrors:thisAutoDirectorTaskIsWaitingForExplicitManualRecovery" },
         code: "DIRECTOR_MANUAL_RECOVERY_REQUIRED",
         taskId: input.taskId,
       });
@@ -781,10 +782,11 @@ export class DirectorCommandService {
     if (recoveredStaleLeaseCount > 0) {
       row = await this.workflowService.getTaskByIdWithoutHealing(input.taskId);
       if (!row) {
-        throw new AppError("Task not found.", 404);
+        throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
       }
       if (!input.clearPendingManualRecovery && row.pendingManualRecovery) {
         throw new AppError("This auto director task is waiting for explicit manual recovery.", 409, {
+          uiMessage: { key: "serviceErrors:thisAutoDirectorTaskIsWaitingForExplicitManualRecovery" },
           code: "DIRECTOR_MANUAL_RECOVERY_REQUIRED",
           taskId: input.taskId,
         });
@@ -811,6 +813,7 @@ export class DirectorCommandService {
           });
           if (!currentTask || currentTask.novelId !== row.novelId || currentTask.lane !== "auto_director") {
             throw new AppError("这项 AI 任务已被替换或已结束，请重新尝试接管。", 409, {
+              uiMessage: { key: "serviceErrors:thisAiTaskEndedOrWasReplacedTryTakingOver" },
               code: "DIRECTOR_TASK_SUPERSEDED",
               taskId: input.taskId,
             });
@@ -841,7 +844,7 @@ export class DirectorCommandService {
             (commandType) => commandType === activeCommand.commandType,
           );
           if (!reusableExecutionCommandType) {
-            throw new AppError("无法恢复这项 AI 任务，请刷新后重试。", 409);
+            throw new AppError("无法恢复这项 AI 任务，请刷新后重试。", 409, { uiMessage: { key: "serviceErrors:couldntResumeThisAiTaskRefreshAndTryAgain" } });
           }
           const acceptedTask = await this.stateWriter.clearPendingManualRecovery({
             userCommandId: activeCommand.id,
@@ -866,6 +869,7 @@ export class DirectorCommandService {
           }, { transaction: tx });
           if (acceptedTask.count === 0) {
             throw new AppError("这项 AI 任务已被替换或已结束，请重新尝试接管。", 409, {
+              uiMessage: { key: "serviceErrors:thisAiTaskEndedOrWasReplacedTryTakingOver" },
               code: "DIRECTOR_TASK_SUPERSEDED",
               taskId: input.taskId,
             });
@@ -940,7 +944,7 @@ export class DirectorCommandService {
           }, { transaction: tx })
           : await this.stateWriter.updateRunState(taskUpdate, { transaction: tx, many: true });
         if (acceptedTask.count === 0) {
-          if (input.openingStateFilter) throw new AppError("开书方向或任务状态有更新，请刷新后再继续。", 409);
+          if (input.openingStateFilter) throw new AppError("开书方向或任务状态有更新，请刷新后再继续。", 409, { uiMessage: { key: "serviceErrors:theBookDirectionOrTaskChangedRefreshBeforeContinuing" } });
           if (!input.clearPendingManualRecovery) {
             const currentTask = await tx.novelWorkflowTask.findUnique({
               where: { id: input.taskId },
@@ -948,12 +952,14 @@ export class DirectorCommandService {
             });
             if (currentTask?.pendingManualRecovery) {
               throw new AppError("This auto director task is waiting for explicit manual recovery.", 409, {
+                uiMessage: { key: "serviceErrors:thisAutoDirectorTaskIsWaitingForExplicitManualRecovery" },
                 code: "DIRECTOR_MANUAL_RECOVERY_REQUIRED",
                 taskId: input.taskId,
               });
             }
           }
           throw new AppError("这项 AI 任务已被替换或已结束，请重新尝试接管。", 409, {
+            uiMessage: { key: "serviceErrors:thisAiTaskEndedOrWasReplacedTryTakingOver" },
             code: "DIRECTOR_TASK_SUPERSEDED",
             taskId: input.taskId,
           });

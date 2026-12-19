@@ -551,7 +551,7 @@ export async function readDirectorWorkspaceChapter(
     select: { id: true, manuscriptProject: { select: { id: true } } },
   });
   if (!novel) {
-    throw new AppError("小说不存在。", 404);
+    throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
   const activeManuscriptProjectId = novel.manuscriptProject?.id ?? null;
 
@@ -570,7 +570,7 @@ export async function readDirectorWorkspaceChapter(
     });
     const matchIndex = units.findIndex((unit) => unit.chapterId === chapterId || unit.segmentId === chapterId);
     if (matchIndex < 0) {
-      throw new AppError("章节不存在。", 404);
+      throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
     }
     const unit = units[matchIndex];
     const order = matchIndex + 1;
@@ -585,7 +585,7 @@ export async function readDirectorWorkspaceChapter(
         },
       });
       if (!chapter) {
-        throw new AppError("章节不存在。", 404);
+        throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
       }
       return projectDirectorWorkspaceChapter({
         id: chapter.id,
@@ -614,7 +614,7 @@ export async function readDirectorWorkspaceChapter(
       select: { id: true, content: true, updatedAt: true, targetWordCount: true },
     });
     if (!segment) {
-      throw new AppError("章节不存在。", 404);
+      throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
     }
     return projectDirectorWorkspaceChapter({
       id: segment.id,
@@ -648,7 +648,7 @@ export async function readDirectorWorkspaceChapter(
     },
   });
   if (!chapter) {
-    throw new AppError("章节不存在。", 404);
+    throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
   }
   return projectDirectorWorkspaceChapter({
     id: chapter.id,
@@ -685,7 +685,7 @@ export async function readDirectorWorkspaceChaptersBatch(
     select: { id: true, manuscriptProject: { select: { id: true } } },
   });
   if (!novel) {
-    throw new AppError("小说不存在。", 404);
+    throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
   const activeManuscriptProjectId = novel.manuscriptProject?.id ?? null;
 
@@ -695,19 +695,19 @@ export async function readDirectorWorkspaceChaptersBatch(
   const hasRange = typeof options.from === "number" && typeof options.to === "number";
 
   if (!uniqueIds.length && !hasRange) {
-    throw new AppError("请指定要读取的章节 ID 或章节范围。", 400);
+    throw new AppError("请指定要读取的章节 ID 或章节范围。", 400, { uiMessage: { key: "serviceErrors:specifyAChapterIdOrRangeToRead" } });
   }
   if (uniqueIds.length > MAX_WORKSPACE_CHAPTER_BATCH_SIZE) {
-    throw new AppError(`单次最多读取 ${MAX_WORKSPACE_CHAPTER_BATCH_SIZE} 章正文。`, 400);
+    throw new AppError(`单次最多读取 ${MAX_WORKSPACE_CHAPTER_BATCH_SIZE} 章正文。`, 400, { uiMessage: { key: "serviceErrors:readUpToChaptersAtATime", params: { value: String(MAX_WORKSPACE_CHAPTER_BATCH_SIZE) } } });
   }
   if (hasRange) {
     const from = options.from!;
     const to = options.to!;
     if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 1 || to < from) {
-      throw new AppError("章节范围无效。", 400);
+      throw new AppError("章节范围无效。", 400, { uiMessage: { key: "serviceErrors:invalidChapterRange2" } });
     }
     if (to - from + 1 > MAX_WORKSPACE_CHAPTER_BATCH_SIZE) {
-      throw new AppError(`单次最多读取 ${MAX_WORKSPACE_CHAPTER_BATCH_SIZE} 章正文。`, 400);
+      throw new AppError(`单次最多读取 ${MAX_WORKSPACE_CHAPTER_BATCH_SIZE} 章正文。`, 400, { uiMessage: { key: "serviceErrors:readUpToChaptersAtATime", params: { value: String(MAX_WORKSPACE_CHAPTER_BATCH_SIZE) } } });
     }
   }
 

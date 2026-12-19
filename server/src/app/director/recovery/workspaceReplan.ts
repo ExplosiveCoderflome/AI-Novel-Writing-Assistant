@@ -24,7 +24,7 @@ export async function captureWorkspaceReplanBaseline(db: Prisma.TransactionClien
       where: {runId: run.runId, novelId, version: run.version, updatedAt: run.updatedAt, status: "paused", cursorStepId: null, OR: idleLease},
       data: {updatedAt: run.updatedAt},
     });
-    if (!lockedBook.count || !locked.count) throw new AppError("重规划状态在保存期间发生变化，请刷新后重试。", 409);
+    if (!lockedBook.count || !locked.count) throw new AppError("重规划状态在保存期间发生变化，请刷新后重试。", 409, { uiMessage: { key: "serviceErrors:theReplanningStatusChangedWhileSavingRefreshAndTryAgain" } });
   };
   const job = await readLegacyReplanJob(db, run.runId);
   if (job) await captureLegacyWorkspaceReplanBaseline(db, contract, job, document, lockRun);

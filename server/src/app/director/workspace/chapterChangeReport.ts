@@ -1066,7 +1066,7 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
     }),
   ]);
   if (!chapter) {
-    throw new AppError("章节不存在。", 404);
+    throw new AppError("章节不存在。", 404, { uiMessage: { key: "serviceErrors:chapterNotFound" } });
   }
   if (manuscriptProject) {
     const activeUnit = await prisma.manuscriptUnit.findFirst({
@@ -1078,7 +1078,7 @@ export async function readChapterChangeReport(novelId: string, chapterId: string
       select: { id: true },
     });
     if (!activeUnit) {
-      throw new AppError("本章已停用。", 409);
+      throw new AppError("本章已停用。", 409, { uiMessage: { key: "serviceErrors:thisChapterIsDisabled" } });
     }
   }
 

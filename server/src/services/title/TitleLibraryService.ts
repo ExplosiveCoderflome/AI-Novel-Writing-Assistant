@@ -26,10 +26,10 @@ function normalizeOptionalText(value: string | null | undefined): string | null 
 function normalizeTitle(value: string): string {
   const trimmed = value.trim();
   if (!trimmed) {
-    throw new AppError("标题不能为空。", 400);
+    throw new AppError("标题不能为空。", 400, { uiMessage: { key: "serviceErrors:enterATitle" } });
   }
   if (trimmed.length > 40) {
-    throw new AppError("标题不能超过 40 个字符。", 400);
+    throw new AppError("标题不能超过 40 个字符。", 400, { uiMessage: { key: "serviceErrors:titlesCanHaveUpTo40Characters" } });
   }
   return trimmed;
 }
@@ -139,7 +139,7 @@ export class TitleLibraryService {
         select: { id: true },
       });
       if (!genre) {
-        throw new AppError("指定的类型不存在。", 400);
+        throw new AppError("指定的类型不存在。", 400, { uiMessage: { key: "serviceErrors:theSelectedGenreDoesntExist" } });
       }
     }
 
@@ -148,7 +148,7 @@ export class TitleLibraryService {
       select: { id: true },
     });
     if (existing) {
-      throw new AppError("标题库中已存在同名标题。", 400);
+      throw new AppError("标题库中已存在同名标题。", 400, { uiMessage: { key: "serviceErrors:thisTitleIsAlreadyInTheLibrary" } });
     }
 
     const created = await prisma.titleLibrary.create({
@@ -181,7 +181,7 @@ export class TitleLibraryService {
     }).catch(() => null);
 
     if (!updated) {
-      throw new AppError("标题不存在。", 404);
+      throw new AppError("标题不存在。", 404, { uiMessage: { key: "serviceErrors:titleNotFound" } });
     }
 
     const genreMap = updated.genreId
@@ -199,7 +199,7 @@ export class TitleLibraryService {
       select: { id: true },
     });
     if (!existing) {
-      throw new AppError("标题不存在。", 404);
+      throw new AppError("标题不存在。", 404, { uiMessage: { key: "serviceErrors:titleNotFound" } });
     }
     await prisma.titleLibrary.delete({
       where: { id },

@@ -26,7 +26,7 @@ export function buildProductionExperienceSeed(
 ): DirectorWorkflowSeedPayload {
   const directorInput = seed.directorInput;
   if (!directorInput) {
-    throw new AppError("自动导演任务缺少继续生产所需的上下文。", 409);
+    throw new AppError("自动导演任务缺少继续生产所需的上下文。", 409, { uiMessage: { key: "serviceErrors:theDirectorTaskIsMissingTheContextNeededToContinue" } });
   }
   const nextInput = applyDirectorRunModeContract({
     ...directorInput,
@@ -59,10 +59,10 @@ export class DirectorProductionExperienceService {
       select: { id: true, lane: true, novelId: true, status: true, checkpointType: true },
     });
     if (!task || task.lane !== "auto_director") {
-      throw new AppError("自动导演任务不存在。", 404);
+      throw new AppError("自动导演任务不存在。", 404, { uiMessage: { key: "serviceErrors:directorTaskNotFound" } });
     }
     if (!task.novelId) {
-      throw new AppError("自动导演任务还没有绑定小说项目。", 409);
+      throw new AppError("自动导演任务还没有绑定小说项目。", 409, { uiMessage: { key: "serviceErrors:thisDirectorTaskIsntLinkedToABookYet" } });
     }
     const novelId = task.novelId;
 
@@ -91,7 +91,7 @@ export class DirectorProductionExperienceService {
 
     if (!selected) {
       if (task.checkpointType !== "production_experience_required") {
-        throw new AppError("自动导演还没有完成正文生产前的准备。", 409);
+        throw new AppError("自动导演还没有完成正文生产前的准备。", 409, { uiMessage: { key: "serviceErrors:theDirectorHasntFinishedPreparingToDraft" } });
       }
       buildProductionExperienceSeed(seed, experience);
 

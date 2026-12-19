@@ -32,7 +32,7 @@ async function readInputs(db: Prisma.TransactionClient, novelId: string, charact
       where: { novelId, characterId }, orderBy: { revision: "desc" }, select: { revision: true },
     }),
   ]);
-  if (!character) throw new AppError("本书没有这个角色。", 404);
+  if (!character) throw new AppError("本书没有这个角色。", 404, { uiMessage: { key: "serviceErrors:thisCharacterIsntInTheBook" } });
 
   const { next } = boundary;
   const [adjustments, snapshot, affectedPlans] = await Promise.all([
@@ -78,7 +78,7 @@ export async function applyCharacterForwardAdjustment(novelId: string, character
     const changed = characterForwardFieldNames.filter(field => (
       input.fields[field] !== undefined && input.fields[field] !== (preview.fields[field]?.trim() || null)
     ));
-    if (!changed.length) throw new AppError("请至少修改一项角色资料。", 400);
+    if (!changed.length) throw new AppError("请至少修改一项角色资料。", 400, { uiMessage: { key: "serviceErrors:editAtLeastOneCharacterField" } });
     const before = Object.fromEntries(changed.map(field => [field, character[field]]));
     const after = Object.fromEntries(changed.map(field => [field, input.fields[field]]));
     const createdAt = new Date();

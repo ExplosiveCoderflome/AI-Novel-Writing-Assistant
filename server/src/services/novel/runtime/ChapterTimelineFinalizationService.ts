@@ -106,7 +106,7 @@ export class ChapterTimelineFinalizationService {
         // A concurrent edit is reloaded on the next attempt, never committed as old context.
         if (!(error instanceof TimelineContentVersionError)) throw error;
       }
-      if (Date.now() >= deadline) throw new AppError("前文时间线同步未能完成，请稍后从章节页继续写作。", 409);
+      if (Date.now() >= deadline) throw new AppError("前文时间线同步未能完成，请稍后从章节页继续写作。", 409, { uiMessage: { key: "serviceErrors:thePreviousTimelineDidntFinishSyncingResumeWritingLaterFrom" } });
       await new Promise<void>((resolve) => setTimeout(resolve, 1000));
     }
   }

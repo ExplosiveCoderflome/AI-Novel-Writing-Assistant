@@ -37,13 +37,13 @@ export async function optimizeSectionPreview(
     },
   });
   if (!section) {
-    throw new AppError("Book analysis section not found.", 404);
+    throw new AppError("Book analysis section not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisSectionNotFound" } });
   }
   if (section.analysis.status === "archived") {
-    throw new AppError("Archived book analysis cannot be optimized.", 400);
+    throw new AppError("Archived book analysis cannot be optimized.", 400, { uiMessage: { key: "serviceErrors:archivedBookAnalysisCannotBeOptimized" } });
   }
   if (section.frozen) {
-    throw new AppError("Frozen sections cannot be optimized until unfrozen.", 400);
+    throw new AppError("Frozen sections cannot be optimized until unfrozen.", 400, { uiMessage: { key: "serviceErrors:frozenSectionsCannotBeOptimizedUntilUnfrozen" } });
   }
   const provider = (section.analysis.provider as LLMProvider | null) ?? "deepseek";
   const model = section.analysis.model ?? undefined;

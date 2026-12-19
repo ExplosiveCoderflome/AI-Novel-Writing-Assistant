@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import ts from "typescript-legacy";
+import { localizeMessage, presentApiError, setLocale } from "../src/i18n/index.ts";
+import { resources } from "../src/i18n/resources.ts";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+
+test("fixed service errors and demo codes have bundled messages in both languages", () => {
+  const missing = [];
+  for (const folder of ["server/src", "demo/src"]) {
+    const sourceRoot = path.join(root, folder);
+    for (const file of fs.readdirSync(sourceRoot, { recursive: true })) {
+      if (!/\.(ts|cjs)$/.test(file) || /\.(test|d)\.ts$/.test(file)) continue;
+      const source = fs.readFileSync(path.join(sourceRoot, file), "utf8");
+      if (!/AppError|serviceErrors:|GatewayError|problem\(/.test(source)) continue;
+      const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+      function check(node) {
+        const report = label => missing.push(file + ":" + (ast.getLineAndCharacterOfPosition(node.getStart()).line + 1) + " " + label);
+        if (ts.isNewExpression(node) && node.expression.getText() === "AppError") {
+          const [message, , ...details] = node.arguments ?? [];
+          if (message && (ts.isStringLiteralLike(message) || ts.isTemplateExpression(message))
+            && !details.some(detail => detail.getText().includes("uiMessage"))) report("missing uiMessage");
+        }
+        if (ts.isStringLiteralLike(node) && node.text.startsWith("serviceErrors:")) {
+          const key = node.text.slice("serviceErrors:".length);
+          for (const catalog of Object.values(resources)) {
+            if (!Object.hasOwn(catalog.serviceErrors, key)) report(node.text);
+          }
+        }
+        if (folder === "demo/src" && (ts.isNewExpression(node) || ts.isCallExpression(node))
+          && ["GatewayError", "problem"].includes(node.expression.getText())) {
+          const code = node.arguments?.[1];
+          if (code && ts.isStringLiteralLike(code) && !Object.hasOwn(resources.en.demo.gateway, code.text)) report(code.text);
+        }
+        ts.forEachChild(node, check);
+      }
+      check(ast);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
+test("service error lookup preserves raw diagnostics and handles every bundled placeholder", async t => {
+  t.after(() => setLocale("zh-CN"));
+  for (const [locale, catalog] of Object.entries(resources)) {
+    await setLocale(locale);
+    for (const [name, template] of Object.entries(catalog.serviceErrors)) {
+      const params = Object.fromEntries([...template.matchAll(/{{(\w+)}}/g)].map(([, field]) => [field, "sample"]));
+      const message = localizeMessage({key: "serviceErrors:" + name, params}, "missing");
+      assert.equal(message, template.replace(/{{\w+}}/g, "sample"), name);
+    }
+  }
+  await setLocale("en");
+  assert.equal(presentApiError(404, {error: "小说不存在。", uiMessage: {key:"serviceErrors:bookNotFound"}}).title, "Book not found.");
+  assert.equal(presentApiError(409, {error: "原始冲突", uiMessage: {key:"serviceErrors:assetNotFound"}}).title, "原始冲突");
+  assert.equal(presentApiError(502, {error: "外部诊断 ABC"}).title, "外部诊断 ABC");
+});

@@ -69,7 +69,7 @@ export class NovelExportService {
     });
 
     if (!novel) {
-      throw new AppError("小说不存在。", 404);
+      throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
     }
 
     let confirmedManuscript = false;
@@ -86,6 +86,7 @@ export class NovelExportService {
         }, novel.chapters);
         if (novel.finalReviewApproval?.confirmedVersion !== version) {
           throw new AppError("请在导演台确认完稿检查，再导出全书。", 409, {
+            uiMessage: { key: "serviceErrors:confirmTheFinalReviewInTheDirectorWorkspaceBeforeExporting" }, sourceActionUiMessage: { key: "serviceErrors:openManuscriptReview" },
             sourceRoute: `/lab/director/${encodeURIComponent(novelId)}?delivery=review`, sourceActionLabel: "打开完稿检查",
           });
         }
@@ -109,7 +110,7 @@ export class NovelExportService {
   private async buildExportBundle(novelId: string): Promise<NovelExportBundle> {
     const rawNovel = await this.novelService.getNovelById(novelId);
     if (!rawNovel) {
-      throw new AppError("小说不存在。", 404);
+      throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
     }
     const novel = mapExportNovelDetail(rawNovel);
     const activeChapters = await readActiveManuscriptChapters(prisma as never, novelId);
@@ -265,7 +266,7 @@ export class NovelExportService {
   ): Promise<NovelExportResult> {
     if (format === "zip") {
       if (scope !== "full") {
-        throw new AppError("ZIP 导出仅支持整本书分章正文导出。", 400);
+        throw new AppError("ZIP 导出仅支持整本书分章正文导出。", 400, { uiMessage: { key: "serviceErrors:zipExportRequiresTheEntireManuscriptSplitIntoChapters" } });
       }
       const novel = await this.getTxtNovelRecord(novelId,true);
       return {
@@ -276,7 +277,7 @@ export class NovelExportService {
     }
     if (format === "txt") {
       if (scope !== "full") {
-        throw new AppError("TXT 导出仅支持整本书正文导出。", 400);
+        throw new AppError("TXT 导出仅支持整本书正文导出。", 400, { uiMessage: { key: "serviceErrors:txtExportRequiresTheEntireManuscript" } });
       }
       const novel = await this.getTxtNovelRecord(novelId,true);
       return buildNovelTxtExport(novel);
@@ -304,7 +305,7 @@ export class NovelExportService {
       ? Boolean(novel.shortStoryContent?.trim())
       : novel.chapters.some((chapter) => (chapter.content ?? "").trim().length > 0);
     if (!hasChapterContent) {
-      throw new AppError("当前小说还没有可诊断的章节正文。", 400);
+      throw new AppError("当前小说还没有可诊断的章节正文。", 400, { uiMessage: { key: "serviceErrors:thereAreNoDraftedChaptersToDiagnoseYet" } });
     }
 
     return this.knowledgeService.createDocument({

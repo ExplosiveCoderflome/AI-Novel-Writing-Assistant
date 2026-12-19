@@ -103,7 +103,7 @@ export function targetVolume(context: Pick<StepContext,"contract">, workspace: V
   if (!target) throw new Error("授权章节尚未对应到卷，请先准备目标卷路线。");
   return target;
 }
-function formatChapterOrderRanges(orders: readonly number[]): string {
+function formatChapterOrderRanges(orders: readonly number[], numericOnly = false): string {
   const sorted = [...new Set(orders)].sort((a, b) => a - b);
   const parts: string[] = [];
   for (let index = 0; index < sorted.length; ) {
@@ -113,10 +113,11 @@ function formatChapterOrderRanges(orders: readonly number[]): string {
       index += 1;
       end = sorted[index];
     }
-    parts.push(start === end ? `第 ${start} 章` : `第 ${start}—${end} 章`);
+    const range = start === end ? String(start) : `${start}—${end}`;
+    parts.push(numericOnly ? range : `第 ${range} 章`);
     index += 1;
   }
-  return parts.join("、");
+  return parts.join(numericOnly ? ", " : "、");
 }
 
 function formatVolumeLabel(volume: { id: string; sortOrder?: number; title?: string | null }, fallbackIndex: number): string {
@@ -153,9 +154,9 @@ export type ExecutionWindowInspection =
 
 export function inspectExecutionWindow(context: StepContext, workspace: VolumePlanDocument): ExecutionWindowInspection {
   const range = context.contract.chapterRange;
-  if (!range) throw new AppError("准备正文需要明确章节授权范围。", 400);
+  if (!range) throw new AppError("准备正文需要明确章节授权范围。", 400, { uiMessage: { key: "serviceErrors:specifyWhichChaptersTheDirectorMayDraft" } });
   if (!Number.isSafeInteger(range.from) || !Number.isSafeInteger(range.to) || range.from < 1 || range.to < range.from) {
-    throw new AppError("章节授权范围无效。", 422);
+    throw new AppError("章节授权范围无效。", 422, { uiMessage: { key: "serviceErrors:invalidChapterRange" } });
   }
   const executionRange = { startOrder: range.from, endOrder: range.to };
   const byOrder = new Map<number, Array<{ volumeId: string; volumeLabel: string; chapterId: string; chapterOrder: number }>>();
@@ -225,6 +226,7 @@ export function executionWindow(context: StepContext, workspace: VolumePlanDocum
       `授权范围缺少唯一的章节路线：${summary}${suffix}。请前往本书「节奏 / 拆章」规划页清理重复章序后再继续，或取消本次创作并重新选择范围。`,
       422,
       {
+        uiMessage: { key: "serviceErrors:theApprovedRangeNeedsOneRoutePerChapterRemoveDuplicate", params: { value: inspection.duplicates.slice(0, 3).map(item => item.chapterOrder).join(", "), second: inspection.duplicates.length } },
         code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE,
         duplicates: inspection.duplicates,
         executionRange: inspection.executionRange,
@@ -236,6 +238,7 @@ export function executionWindow(context: StepContext, workspace: VolumePlanDocum
       `授权范围缺少唯一的章节路线：${formatChapterOrderRanges(inspection.missingOrders)}尚未生成章节路线。请前往本书「节奏 / 拆章」规划页补齐对应章节路线后再继续，或取消本次创作并缩小本次写作范围。`,
       422,
       {
+        uiMessage: { key: "serviceErrors:chaptersHaveNoUniqueRouteCompleteTheMissingRoutesIn", params: { value: formatChapterOrderRanges(inspection.missingOrders, true) } },
         code: DIRECTOR_EXECUTION_WINDOW_MISSING_ROUTE,
         missingOrders: inspection.missingOrders,
         executionRange: inspection.executionRange,
@@ -367,14 +370,14 @@ export async function readExecutionWindow(context: StepContext, workspace: Volum
     const candidates = rows.filter(row => row.id === target.chapterId && row.volumeId === target.volumeId);
     const saved = candidates[0];
     if (candidates.length !== 1 || (launchInput?.targetVolumeId && saved.volumeId !== launchInput.targetVolumeId)) {
-      throw new AppError(`无法定位第 ${order} 章的已保存计划，请重新读取本书。`, 409);
+      throw new AppError(`无法定位第 ${order} 章的已保存计划，请重新读取本书。`, 409, { uiMessage: { key: "serviceErrors:noSavedPlanForChapterReloadTheBook", params: { value: String(order) } } });
     }
     matched.add(saved.id);
     hydrated = applySavedChapterPlanFields(hydrated, saved);
   }
   if (matched.size !== rows.length) {
     const extra = rows.find(row => !matched.has(row.id));
-    throw new AppError(`第 ${extra?.chapterOrder ?? executionRange.startOrder} 章的已保存计划不唯一，请重新读取本书。`, 409);
+    throw new AppError(`第 ${extra?.chapterOrder ?? executionRange.startOrder} 章的已保存计划不唯一，请重新读取本书。`, 409, { uiMessage: { key: "serviceErrors:multiplePlansFoundForChapterReloadTheBook", params: { value: String(extra?.chapterOrder ?? executionRange.startOrder) } } });
   }
   return {workspace: hydrated, executionRange};
 }

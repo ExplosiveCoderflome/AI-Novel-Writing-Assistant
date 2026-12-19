@@ -195,7 +195,7 @@ export async function persistGeneratedImageAsset(input: PersistGeneratedImageInp
   if (isS3ImageStorageEnabled()) {
     const storageKey = normalizeStorageKey(relativePath);
     if (!storageKey) {
-      throw new AppError("Image object storage key is invalid.", 500);
+      throw new AppError("Image object storage key is invalid.", 500, { uiMessage: { key: "serviceErrors:imageObjectStorageKeyIsInvalid" } });
     }
     await putImageObject({
       buffer: image.buffer,
@@ -245,13 +245,13 @@ export async function resolveImageAssetFile(input: ImageAssetFileInput): Promise
     ?? (path.isAbsolute(input.url) ? input.url : null);
 
   if (!localPath) {
-    throw new AppError("Image asset is not stored locally yet.", 404);
+    throw new AppError("Image asset is not stored locally yet.", 404, { uiMessage: { key: "serviceErrors:imageAssetIsNotStoredLocallyYet" } });
   }
 
   try {
     await fs.access(localPath);
   } catch {
-    throw new AppError("Local image asset file was not found.", 404);
+    throw new AppError("Local image asset file was not found.", 404, { uiMessage: { key: "serviceErrors:localImageAssetFileWasNotFound" } });
   }
 
   return { localPath, mimeType: input.mimeType ?? null };
@@ -260,7 +260,7 @@ export async function resolveImageAssetFile(input: ImageAssetFileInput): Promise
 export async function resolveLocalImageAssetFile(input: ImageAssetFileInput): Promise<{ localPath: string }> {
   const resolved = await resolveImageAssetFile(input);
   if (!resolved.localPath) {
-    throw new AppError("Image asset is not stored locally yet.", 404);
+    throw new AppError("Image asset is not stored locally yet.", 404, { uiMessage: { key: "serviceErrors:imageAssetIsNotStoredLocallyYet" } });
   }
   return { localPath: resolved.localPath };
 }

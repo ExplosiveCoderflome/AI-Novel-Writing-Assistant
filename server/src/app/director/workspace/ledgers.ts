@@ -17,7 +17,7 @@ const payoffSource = z.object({
 
 /** This read adapter deliberately does not consume lazy-sync or generation services. */
 export async function readDirectorLedgers(novelId: string): Promise<DirectorWorkspaceLedgers> {
-  if (!await prisma.novel.findUnique({where:{id:novelId},select:{id:true}})) throw new AppError("小说不存在。",404);
+  if (!await prisma.novel.findUnique({where:{id:novelId},select:{id:true}})) throw new AppError("小说不存在。",404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   const [payoffs,resources,events,pending] = await prisma.$transaction([
     prisma.payoffLedgerItem.findMany({where:{novelId},orderBy:[{updatedAt:"desc"},{id:"asc"}]}),
     prisma.characterResourceLedgerItem.findMany({where:{novelId},orderBy:[{updatedAt:"desc"},{id:"asc"}],include:{holderCharacter:{select:{id:true,name:true,novelId:true}},ownerCharacter:{select:{id:true,name:true,novelId:true}}}}),

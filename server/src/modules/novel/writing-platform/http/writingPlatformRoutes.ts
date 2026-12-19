@@ -15,7 +15,7 @@ export function registerWritingPlatformRoutes(router: Router): void {
     try {
       const { id } = paramsSchema.parse(req.params);
       const novel = await prisma.novel.findUnique({ where: { id } });
-      if (!novel) throw new AppError("小说不存在。", 404);
+      if (!novel) throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
       const result = await runStructuredPrompt({
         asset: writingPlatformRecommendationPrompt,
         promptInput: {
@@ -37,7 +37,7 @@ export function registerWritingPlatformRoutes(router: Router): void {
       const { id } = paramsSchema.parse(req.params);
       const platform = platformSchema.parse(req.body?.platform);
       const novel = await prisma.novel.findUnique({ where: { id } });
-      if (!novel) throw new AppError("小说不存在。", 404);
+      if (!novel) throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
       if (novel.writingPlatform === platform && novel.writingPlatformSnapshotJson) {
         res.json({ success: true, data: novel });
         return;
@@ -45,8 +45,8 @@ export function registerWritingPlatformRoutes(router: Router): void {
       const activeCount = await prisma.novelWorkflowTask.count({
         where: { novelId: id, status: { in: ["queued", "running", "waiting_approval"] } },
       });
-      if (activeCount > 0) throw new AppError("作品正在生成，完成或取消当前任务后再切换目标平台。", 409);
-      if (!supportsWritingPlatformForm(platform, novel.narrativeForm)) throw new AppError("所选平台不支持当前作品规模。", 400);
+      if (activeCount > 0) throw new AppError("作品正在生成，完成或取消当前任务后再切换目标平台。", 409, { uiMessage: { key: "serviceErrors:waitForGenerationToFinishOrCancelTheTaskBefore" } });
+      if (!supportsWritingPlatformForm(platform, novel.narrativeForm)) throw new AppError("所选平台不支持当前作品规模。", 400, { uiMessage: { key: "serviceErrors:theSelectedPlatformDoesntSupportThisLength" } });
       const snapshot = await writingPlatformProfileService.snapshot(platform, novel.narrativeForm);
       const updated = await prisma.novel.update({
         where: { id },

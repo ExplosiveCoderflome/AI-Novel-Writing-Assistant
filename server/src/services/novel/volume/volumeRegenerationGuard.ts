@@ -28,6 +28,7 @@ export async function assertExpectedActiveVolumeVersion(
       "当前分卷规划版本在保存期间已切换，为避免覆盖新版本，已停止本次写入。",
       409,
       {
+        uiMessage: { key: "serviceErrors:theActiveVolumePlanChangedWhileSavingSavingStoppedTo" },
         code: VOLUME_VERSION_SWITCHED_ERROR_CODE,
         expectedActiveVersionId: expectedActiveVersionId ?? null,
         actualActiveVersionId,
@@ -46,6 +47,7 @@ export async function assertExpectedActiveVolumeVersion(
         "当前分卷规划在备份后已被修改，为避免覆盖最新编辑，已停止覆盖分卷规划。",
         409,
         {
+          uiMessage: { key: "serviceErrors:theVolumePlanChangedAfterBackupTheOverwriteStoppedTo" },
           code: VOLUME_CONTENT_CONFLICT_ERROR_CODE,
           expectedVolumeContentDigest,
           actualVolumeContentDigest: actualDigest,

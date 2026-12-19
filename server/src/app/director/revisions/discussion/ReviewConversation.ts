@@ -47,17 +47,17 @@ export class ReviewConversation<F extends string, R extends { base: Record<F, st
     validateSend?.();
     const fields = Object.keys(resource.base) as F[];
     if ([input.base, input.draft].some(form => Object.keys(form).length !== fields.length || fields.some(field => !Object.hasOwn(form, field)))) {
-      throw new AppError("编辑字段有变化，请重新打开确认页。", 409);
+      throw new AppError("编辑字段有变化，请重新打开确认页。", 409, { uiMessage: { key: "serviceErrors:theEditableFieldsChangedReopenTheConfirmationPage" } });
     }
     for (const field of fields) {
-      if (resource.base[field] !== input.base[field]) throw new AppError("资料有更新，请重新打开确认页再讨论。", 409);
-      if (input.draft[field] !== input.base[field] && input.draft[field].length > 12000) throw new AppError("每项修改最多 12000 字。", 400);
+      if (resource.base[field] !== input.base[field]) throw new AppError("资料有更新，请重新打开确认页再讨论。", 409, { uiMessage: { key: "serviceErrors:theMaterialChangedReopenTheConfirmationPageBeforeDiscussingIt" } });
+      if (input.draft[field] !== input.base[field] && input.draft[field].length > 12000) throw new AppError("每项修改最多 12000 字。", 400, { uiMessage: { key: "serviceErrors:eachEditCanContainUpTo12000Characters" } });
     }
     const scopeKey = this.scope(a);
     const previous = input.parentResultId ? await this.db.agentConversationTurn.findFirst({
       where: { scopeKey, resultId: input.parentResultId, status: "completed" }, select: { resultPayloadJson: true },
     }) : null;
-    if (input.parentResultId && !previous?.resultPayloadJson) throw new AppError("请从当前讨论中选择要追问的建议。", 409);
+    if (input.parentResultId && !previous?.resultPayloadJson) throw new AppError("请从当前讨论中选择要追问的建议。", 409, { uiMessage: { key: "serviceErrors:selectASuggestionFromThisDiscussionToAskAbout" } });
     const priorProposal = previous?.resultPayloadJson ? this.subject.changes.parse(JSON.parse(previous.resultPayloadJson)) : null;
     const contextVersion = artifactContentHash([input.base, input.draft]);
     return this.store.startReply({ ...input, scopeKey, contextVersion }, async () => {
@@ -66,7 +66,7 @@ export class ReviewConversation<F extends string, R extends { base: Record<F, st
         runWithLlmUsageTracking({ directorNextRunId: runId, novelId: a.novelId, stage: options.stage }, () =>
           this.subject.generate(resource, input.draft, { storyInput, history, priorProposal, requestText: input.requestText }, { ...options, itemKey })));
       const { changes, replyText } = this.subject.reply.parse(reply);
-      if (changes.some(item => !Object.hasOwn(input.draft, item.field))) throw new AppError("建议涉及当前编辑稿以外的内容，请重新讨论。", 422);
+      if (changes.some(item => !Object.hasOwn(input.draft, item.field))) throw new AppError("建议涉及当前编辑稿以外的内容，请重新讨论。", 422, { uiMessage: { key: "serviceErrors:theSuggestionGoesBeyondThisDraftDiscussItAgain" } });
       const edits = changes.filter(item => input.draft[item.field] !== item.value)
         .map(item => ({ ...item, before: input.draft[item.field] }));
       const unchanged = changes.length - edits.length;
@@ -77,7 +77,7 @@ export class ReviewConversation<F extends string, R extends { base: Record<F, st
       await this.db.$transaction(async tx => {
         const latest = await this.read(tx, a);
         if (Object.keys(latest.resource.base).length !== fields.length || fields.some(field => latest.resource.base[field] !== input.base[field])) {
-          throw new AppError("讨论期间资料有更新，请读取新稿再讨论。", 409);
+          throw new AppError("讨论期间资料有更新，请读取新稿再讨论。", 409, { uiMessage: { key: "serviceErrors:theMaterialChangedDuringDiscussionLoadTheNewDraftFirst" } });
         }
         await AgentConversationStore.complete(tx, scopeKey, input.requestId, edits.length ? input.requestId : null,
           visibleReply, edits.length ? JSON.stringify(edits) : undefined);
@@ -88,7 +88,7 @@ export class ReviewConversation<F extends string, R extends { base: Record<F, st
   async turnStatus(a: A, id: string) {
     await this.read(this.db, a);
     const turn = await this.db.agentConversationTurn.findFirst({ where: { scopeKey: this.scope(a), id }, select: { status: true } });
-    if (!turn) throw new AppError("找不到这条讨论。", 404);
+    if (!turn) throw new AppError("找不到这条讨论。", 404, { uiMessage: { key: "serviceErrors:discussionNotFound" } });
     return turn.status;
   }
 

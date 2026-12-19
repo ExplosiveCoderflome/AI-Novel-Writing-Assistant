@@ -313,7 +313,7 @@ export class RecoveryTaskService {
       await styleExtractionTaskService.resumeTask(id);
       return null;
     }
-    throw new AppError(`Unsupported recovery task kind: ${kind}`, 400);
+    throw new AppError(`Unsupported recovery task kind: ${kind}`, 400, { uiMessage: { key: "serviceErrors:unsupportedRecoveryTaskKind", params: { value: String(kind) } } });
   }
 
   async startResumeRecoveryCandidate(kind: TaskKind, id: string): Promise<unknown> {

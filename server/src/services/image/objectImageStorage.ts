@@ -30,7 +30,7 @@ let cachedS3Client: S3Client | null = null;
 
 function getBucket(): string {
   if (!imageStorageConfig.s3Bucket) {
-    throw new AppError("Image object storage bucket is not configured.", 500);
+    throw new AppError("Image object storage bucket is not configured.", 500, { uiMessage: { key: "serviceErrors:imageObjectStorageBucketIsNotConfigured" } });
   }
   return imageStorageConfig.s3Bucket;
 }
@@ -64,7 +64,7 @@ export function normalizeStorageKey(key: string | null | undefined): string | nu
 export async function putImageObject(input: StoredObjectInput): Promise<void> {
   const key = normalizeStorageKey(input.key);
   if (!key) {
-    throw new AppError("Image object storage key is invalid.", 500);
+    throw new AppError("Image object storage key is invalid.", 500, { uiMessage: { key: "serviceErrors:imageObjectStorageKeyIsInvalid" } });
   }
   await (input.s3Client ?? getS3Client()).send(new PutObjectCommand({
     Bucket: getBucket(),
@@ -77,7 +77,7 @@ export async function putImageObject(input: StoredObjectInput): Promise<void> {
 export async function resolveImageObject(input: ResolveObjectInput): Promise<{ stream: Readable; mimeType: string | null }> {
   const key = normalizeStorageKey(input.key);
   if (!key) {
-    throw new AppError("Stored image asset file was not found.", 404);
+    throw new AppError("Stored image asset file was not found.", 404, { uiMessage: { key: "serviceErrors:storedImageAssetFileWasNotFound" } });
   }
   try {
     const result = await (input.s3Client ?? getS3Client()).send(new GetObjectCommand({
@@ -85,7 +85,7 @@ export async function resolveImageObject(input: ResolveObjectInput): Promise<{ s
       Key: key,
     }));
     if (!(result.Body instanceof Readable)) {
-      throw new AppError("Stored image asset file was not found.", 404);
+      throw new AppError("Stored image asset file was not found.", 404, { uiMessage: { key: "serviceErrors:storedImageAssetFileWasNotFound" } });
     }
     return {
       stream: result.Body,
@@ -93,7 +93,7 @@ export async function resolveImageObject(input: ResolveObjectInput): Promise<{ s
     };
   } catch (error) {
     if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404) {
-      throw new AppError("Stored image asset file was not found.", 404);
+      throw new AppError("Stored image asset file was not found.", 404, { uiMessage: { key: "serviceErrors:storedImageAssetFileWasNotFound" } });
     }
     throw error;
   }
@@ -102,7 +102,7 @@ export async function resolveImageObject(input: ResolveObjectInput): Promise<{ s
 export async function deleteImageObject(input: DeleteObjectInput): Promise<void> {
   const key = normalizeStorageKey(input.key);
   if (!key) {
-    throw new AppError("Stored image asset file was not found.", 404);
+    throw new AppError("Stored image asset file was not found.", 404, { uiMessage: { key: "serviceErrors:storedImageAssetFileWasNotFound" } });
   }
   await (input.s3Client ?? getS3Client()).send(new DeleteObjectCommand({
     Bucket: getBucket(),

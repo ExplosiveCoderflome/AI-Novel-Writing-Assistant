@@ -14,16 +14,16 @@ export async function previewShortStoryRevision(
   novelId: string, instruction: string, mode: "revision" | "replan" = "revision",
 ): Promise<ShortStoryRevisionImpact> {
   const context = await loadRevisionContext(novelId);
-  if(context.imported)throw new AppError("导入短篇请在原稿修订工作区逐节生成候选并明确采纳；全篇重规划尚未开放。",409);
-  if (!await canRetryStructuredTask(context.task.id)) throw new AppError("模型服务要求稍后再试，请等待后继续。", 429);
+  if(context.imported)throw new AppError("导入短篇请在原稿修订工作区逐节生成候选并明确采纳；全篇重规划尚未开放。",409, { uiMessage: { key: "serviceErrors:generateAndAcceptRevisionsSectionBySectionForImportedStories" } });
+  if (!await canRetryStructuredTask(context.task.id)) throw new AppError("模型服务要求稍后再试，请等待后继续。", 429, { uiMessage: { key: "serviceErrors:theModelServiceAskedYouToWaitTryAgainLater" } });
   if (context.task.status === "queued" || context.task.status === "running") {
-    throw new AppError("请等待当前生成结束后再预览修改。", 409);
+    throw new AppError("请等待当前生成结束后再预览修改。", 409, { uiMessage: { key: "serviceErrors:waitForGenerationToFinishBeforePreviewingChanges" } });
   }
   if (mode === "replan" && context.task.checkpointType !== "replan_required") {
-    throw new AppError("这篇作品没有等待确认的调整方案。", 409);
+    throw new AppError("这篇作品没有等待确认的调整方案。", 409, { uiMessage: { key: "serviceErrors:noRevisionPlanIsAwaitingConfirmationForThisStory" } });
   }
   if (mode !== "replan" && context.task.checkpointType === "replan_required") {
-    throw new AppError("请先查看故事调整方案。", 409);
+    throw new AppError("请先查看故事调整方案。", 409, { uiMessage: { key: "serviceErrors:reviewTheStoryRevisionPlanFirst" } });
   }
   const writingLanguage = normalizeWritingLanguage(context.novel.writingLanguage);
   const originalScope = parseJson<{ originalIdea?: string }>(context.activeIntent.impactScopeJson, {});

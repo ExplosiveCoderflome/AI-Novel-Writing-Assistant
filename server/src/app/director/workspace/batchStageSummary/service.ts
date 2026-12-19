@@ -196,7 +196,7 @@ export async function readDirectorBatchStageSummary(
     select: { id: true },
   });
   if (!novel) {
-    throw new AppError("小说不存在。", 404);
+    throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
 
   const filterRange =
@@ -204,7 +204,7 @@ export async function readDirectorBatchStageSummary(
       ? { from: options.from, to: options.to }
       : undefined;
   if (filterRange && filterRange.to < filterRange.from) {
-    throw new AppError("结束章节不能早于起始章节。", 400);
+    throw new AppError("结束章节不能早于起始章节。", 400, { uiMessage: { key: "serviceErrors:theLastChapterMustBeAtOrAfterTheFirst" } });
   }
 
   // When filterRange is supplied, scope both stored lookup and prose freshness reads strictly to that range.
@@ -269,7 +269,7 @@ export async function updateDirectorBatchStageSummarySettings(
     select: { id: true },
   });
   if (!novel) {
-    throw new AppError("小说不存在。", 404);
+    throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
   const parsed = batchStageSummarySettingsSchema.parse(input);
   return writeBatchStageSummarySettings(novelId, parsed);
@@ -336,6 +336,7 @@ export async function generateDirectorBatchStageSummary(
         throw new AppError(
           `模型返回的阶段复盘未覆盖第 ${range.from}-${range.to} 章内的任何有效章节，已拦截无效结果，请重试。`,
           502,
+          { uiMessage: { key: "serviceErrors:theReviewCoveredNoValidChaptersInAndWasRejected", params: { value: String(range.from), second: String(range.to) } } },
         );
       }
       const persisted = await persistBatchStageSummaryGuarded({

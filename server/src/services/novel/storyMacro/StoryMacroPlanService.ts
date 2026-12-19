@@ -489,7 +489,7 @@ export class StoryMacroPlanService {
     if (canBuildConstraintEngine) {
       nextConstraintEngine = buildStoryConstraintEngine(nextEditablePlan);
     } else if (hasExplicitMechanicsOrRoadmapChange) {
-      throw new AppError("请先完成故事引擎拆解，再修改或清空全书运行机制或阶段发展路线。", 400);
+      throw new AppError("请先完成故事引擎拆解，再修改或清空全书运行机制或阶段发展路线。", 400, { uiMessage: { key: "serviceErrors:analyzeTheStoryEngineBeforeEditingOrClearingTheBook" } });
     }
 
     const nextState = reconcileStateForConstraintEngine(

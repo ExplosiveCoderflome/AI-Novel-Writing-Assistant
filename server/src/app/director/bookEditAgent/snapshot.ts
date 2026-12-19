@@ -188,7 +188,7 @@ export async function loadBookEditSnapshot(
       },
     },
   });
-  if (!novel) throw new AppError("小说不存在。", 404);
+  if (!novel) throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
 
   const [version, directives, relationRows, payoffRows, totalPayoffCount, resourceRows, totalResourceCount, outlineBinding, preservedFieldsMap] = await Promise.all([
     db.volumePlanVersion.findFirst({

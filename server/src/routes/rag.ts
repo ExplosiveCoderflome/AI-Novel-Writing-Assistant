@@ -76,7 +76,7 @@ router.delete("/jobs/:jobId", validate({ params: jobParamsSchema }), async (req,
     const { jobId } = req.params as z.infer<typeof jobParamsSchema>;
     const data = await ragServices.ragJobCleanupService.deleteFinishedJob(jobId);
     if (data.deletedCount === 0) {
-      throw new AppError("排队中或执行中的任务不能删除。", 409);
+      throw new AppError("排队中或执行中的任务不能删除。", 409, { uiMessage: { key: "serviceErrors:queuedOrRunningTasksCantBeDeleted" } });
     }
     res.status(200).json({
       success: true,
@@ -88,7 +88,7 @@ router.delete("/jobs/:jobId", validate({ params: jobParamsSchema }), async (req,
     } satisfies ApiResponse<{ jobId: string; deletedCount: number; status: string }>);
   } catch (error) {
     if (error instanceof Error && error.message === "RAG job not found.") {
-      next(new AppError("没有找到这个任务。", 404));
+      next(new AppError("没有找到这个任务。", 404, { uiMessage: { key: "serviceErrors:taskNotFound" } }));
       return;
     }
     next(error);

@@ -295,17 +295,17 @@ export class KnowledgeTaskAdapter {
 
   async retry(id: string): Promise<UnifiedTaskDetail> {
     if (await isTaskArchived("knowledge_document", id)) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
 
     const job = await prisma.ragIndexJob.findUnique({
       where: { id },
     });
     if (!job || job.ownerType !== "knowledge_document") {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     if (job.status !== "failed" && job.status !== "cancelled") {
-      throw new AppError("Only failed or cancelled knowledge index jobs can be retried.", 400);
+      throw new AppError("Only failed or cancelled knowledge index jobs can be retried.", 400, { uiMessage: { key: "serviceErrors:onlyFailedOrCancelledKnowledgeIndexJobsCanBeRetried" } });
     }
 
     if (job.jobType !== "delete") {
@@ -314,7 +314,7 @@ export class KnowledgeTaskAdapter {
         select: { id: true },
       });
       if (!document) {
-        throw new AppError("Knowledge document not found.", 404);
+        throw new AppError("Knowledge document not found.", 404, { uiMessage: { key: "serviceErrors:knowledgeDocumentNotFound2" } });
       }
       await prisma.knowledgeDocument.update({
         where: { id: document.id },
@@ -330,24 +330,24 @@ export class KnowledgeTaskAdapter {
     });
     const detail = await this.detail(nextJob.id);
     if (!detail) {
-      throw new AppError("Task not found after retry.", 404);
+      throw new AppError("Task not found after retry.", 404, { uiMessage: { key: "serviceErrors:taskNotFoundAfterRetry" } });
     }
     return detail;
   }
 
   async cancel(id: string): Promise<UnifiedTaskDetail> {
     if (await isTaskArchived("knowledge_document", id)) {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
 
     const job = await prisma.ragIndexJob.findUnique({
       where: { id },
     });
     if (!job || job.ownerType !== "knowledge_document") {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     if (job.status !== "queued" && job.status !== "running") {
-      throw new AppError("Only queued or running knowledge index jobs can be cancelled.", 400);
+      throw new AppError("Only queued or running knowledge index jobs can be cancelled.", 400, { uiMessage: { key: "serviceErrors:onlyQueuedOrRunningKnowledgeIndexJobsCanBeCancelled" } });
     }
 
     await ragServices.ragIndexService.updateJobStatus(id, {
@@ -356,7 +356,7 @@ export class KnowledgeTaskAdapter {
     });
     const detail = await this.detail(id);
     if (!detail) {
-      throw new AppError("Task not found after cancellation.", 404);
+      throw new AppError("Task not found after cancellation.", 404, { uiMessage: { key: "serviceErrors:taskNotFoundAfterCancellation" } });
     }
     return detail;
   }
@@ -370,10 +370,10 @@ export class KnowledgeTaskAdapter {
       where: { id },
     });
     if (!job || job.ownerType !== "knowledge_document") {
-      throw new AppError("Task not found.", 404);
+      throw new AppError("Task not found.", 404, { uiMessage: { key: "serviceErrors:taskNotFound2" } });
     }
     if (!isArchivableTaskStatus(job.status as TaskStatus)) {
-      throw new AppError("Only completed, failed, or cancelled tasks can be archived.", 400);
+      throw new AppError("Only completed, failed, or cancelled tasks can be archived.", 400, { uiMessage: { key: "serviceErrors:onlyCompletedFailedOrCancelledTasksCanBeArchived" } });
     }
 
     await recordTaskArchive("knowledge_document", id);

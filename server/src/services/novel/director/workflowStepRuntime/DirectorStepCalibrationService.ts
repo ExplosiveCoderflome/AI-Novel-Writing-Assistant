@@ -20,10 +20,10 @@ export class DirectorStepCalibrationService {
 
   async calibrate(taskId: string, input: DirectorStepCalibrationRequest): Promise<unknown> {
     const task = await this.workflowService.getTaskById(taskId);
-    if (!task?.novelId) throw new AppError("步骤校准需要关联到小说导演任务。", 404);
+    if (!task?.novelId) throw new AppError("步骤校准需要关联到小说导演任务。", 404, { uiMessage: { key: "serviceErrors:linkADirectorTaskBeforeAdjustingThisStep" } });
     const module = directorWorkflowStepModuleRegistry.maybeGet(input.stepId.trim());
     if (!module || !isExecutableWorkflowStepModule(module)) {
-      throw new AppError(`不支持校准导演步骤：${input.stepId}`, 400);
+      throw new AppError(`不支持校准导演步骤：${input.stepId}`, 400, { uiMessage: { key: "serviceErrors:cantAdjustDirectorStep", params: { value: String(input.stepId) } } });
     }
     const context = {
       taskId,
@@ -39,7 +39,7 @@ export class DirectorStepCalibrationService {
     const directorTaskData = storedState ? toDirectorTaskDataView(storedState) : {};
     const directorInput = getDirectorInputFromSeedPayload(directorTaskData);
     if (!directorInput) {
-      throw new AppError("当前导演任务缺少可复用的生成输入，请从项目接管入口继续。", 409);
+      throw new AppError("当前导演任务缺少可复用的生成输入，请从项目接管入口继续。", 409, { uiMessage: { key: "serviceErrors:thisDirectorTaskHasNoReusableInputContinueFromThe" } });
     }
     const instruction = input.instruction?.trim() || null;
     if (input.action === "regenerate") {

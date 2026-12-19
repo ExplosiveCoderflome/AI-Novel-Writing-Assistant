@@ -64,7 +64,7 @@ export class BookAnalysisSourceCacheService {
     const sourceScopeKey = input.sourceScopeKey?.trim() || "full";
     const segments = buildSourceSegments(input.content);
     if (segments.length === 0) {
-      throw new AppError("Knowledge document version content is empty.", 400);
+      throw new AppError("Knowledge document version content is empty.", 400, { uiMessage: { key: "serviceErrors:knowledgeDocumentVersionContentIsEmpty" } });
     }
     const segmentKeys = segments.map((_, index) => `${sourceScopeKey}:note:${index + 1}`);
 
@@ -151,7 +151,7 @@ export class BookAnalysisSourceCacheService {
       });
       if (!note) {
         await budget?.onSectionFinished(tokenUsage);
-        throw new AppError("AI 未返回可用的原文分析笔记，请检查模型配置后重试。", 502);
+        throw new AppError("AI 未返回可用的原文分析笔记，请检查模型配置后重试。", 502, { uiMessage: { key: "serviceErrors:aiReturnedNoUsableSourceNotesCheckTheModelSettings" } });
       }
 
       const key = { ...identity, sourceScopeKey: segmentKeys[index] };
@@ -299,7 +299,7 @@ export class BookAnalysisSourceCacheService {
       });
       if (!note) {
         await input.budget?.onSectionFinished(tokenUsage);
-        throw new AppError("AI 未返回可用的阶段归并笔记，请检查模型配置后重试。", 502);
+        throw new AppError("AI 未返回可用的阶段归并笔记，请检查模型配置后重试。", 502, { uiMessage: { key: "serviceErrors:aiReturnedNoUsableConsolidatedNotesCheckTheModelSettings" } });
       }
 
       const key = { ...input.identity, sourceScopeKey: reduceKeys[index] };
@@ -346,7 +346,7 @@ export class BookAnalysisSourceCacheService {
     const resolvedModel = requestedModel?.trim()
       || (isBuiltInProvider(provider) ? PROVIDERS[provider].defaultModel : "");
     if (!resolvedModel) {
-      throw new AppError("Custom provider requires an explicit model for book analysis.", 400);
+      throw new AppError("Custom provider requires an explicit model for book analysis.", 400, { uiMessage: { key: "serviceErrors:customProviderRequiresAnExplicitModelForBookAnalysis" } });
     }
     return {
       provider,

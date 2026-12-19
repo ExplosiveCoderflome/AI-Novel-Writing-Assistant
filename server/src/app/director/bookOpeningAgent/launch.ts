@@ -93,12 +93,12 @@ export function buildOpeningConfirmRequest(input: {
 }): DirectorConfirmRequest {
   const { sessionId, brief, conversationSummary, readyToLaunch, overrides, adoptedTrialPreference, bookGoal } = input;
   if (brief.narrativeForm === "short_story") {
-    throw new AppError("这是短篇方案，请从开书方案中的「转到短篇创作」继续。", 400);
+    throw new AppError("这是短篇方案，请从开书方案中的「转到短篇创作」继续。", 400, { uiMessage: { key: "serviceErrors:thisIsAShortStoryContinueFromTheShortStory" } });
   }
   const workingTitle = (overrides?.workingTitle ?? brief.workingTitle).trim();
   const logline = brief.logline.trim();
   if (!workingTitle || !logline) {
-    throw new AppError("开书方案还缺少书名或一句话故事核心，请先和 AI 再聊一轮补充完整。", 400);
+    throw new AppError("开书方案还缺少书名或一句话故事核心，请先和 AI 再聊一轮补充完整。", 400, { uiMessage: { key: "serviceErrors:theProposalNeedsATitleOrAOneSentencePremise" } });
   }
 
   const writingLanguage = overrides?.writingLanguage ?? brief.writingLanguage;
@@ -290,7 +290,7 @@ export async function launchBookFromOpeningSession(input: {
   }
 
   if (!isOpeningBriefLaunchable(latestPayload.brief)) {
-    throw new AppError("开书方案还不够完整，请先和 AI 确认书名与故事核心后再开书。", 400);
+    throw new AppError("开书方案还不够完整，请先和 AI 确认书名与故事核心后再开书。", 400, { uiMessage: { key: "serviceErrors:confirmTheTitleAndPremiseWithAiBeforeCreatingThe" } });
   }
 
   const { brief: referenceBrief } = await resolveOpeningReferenceBrief(latestPayload.brief, overrides ?? {});
@@ -302,7 +302,7 @@ export async function launchBookFromOpeningSession(input: {
         (scene) => scene.id === overrides.adoptedTrialId && scene.status === "completed",
       );
       if (!explicitScene) {
-        throw new AppError("所选的试写定调已失效或尚未完成，请刷新后重试。", 400);
+        throw new AppError("所选的试写定调已失效或尚未完成，请刷新后重试。", 400, { uiMessage: { key: "serviceErrors:theSelectedSampleIsNoLongerAvailableOrStillBeing" } });
       }
       adoptedTrialPreference = toTrialPreference(explicitScene);
     } else {

@@ -11,7 +11,7 @@ export { confirmedCastForPlanning } from "./planningContext";
 async function read(db: Prisma.TransactionClient, {novelId, resourceId}: Address) {
   const character = await db.character.findFirst({ where: { novelId, id: resourceId },
     select: { name: true, role: true, background: true, personality: true, storyFunction: true, currentGoal: true } });
-  if (!character) throw new AppError("在本书阵容中找不到这位角色。", 404);
+  if (!character) throw new AppError("在本书阵容中找不到这位角色。", 404, { uiMessage: { key: "serviceErrors:characterNotFoundInThisCast" } });
   const {personality, currentGoal, storyFunction} = character;
   return {novelId, resourceId, character, base: {personality: personality ?? "", currentGoal: currentGoal ?? "", storyFunction: storyFunction ?? ""}};
 }

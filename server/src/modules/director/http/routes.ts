@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "../../../middleware/errorHandler";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import {batchProseReviewSchema, chapterPlanRevisionSchema, reviewAssetEditSchema} from "@ai-novel/shared/types/director/revision";
@@ -121,16 +122,16 @@ const querySchema = z.object({
 
 function sendValidationError(res: Response, error: z.ZodError): void {
   void error;
-  res.status(400).json({ success: false, error: "请求参数校验失败。", message: "请检查请求参数后重试。" });
+  res.status(400).json({ success: false, error: "请求参数校验失败。", message: "请检查请求参数后重试。", uiMessage: { key: "errors:validationFailed" }, uiDetails: [{ key: "serviceErrors:checkParameters" }] });
 }
 
 function sendKnownError(res: Response, error: unknown): boolean {
   if (error instanceof DirectorProjectionUnavailableError) {
-    res.status(503).json({success: false, error: error.message, code: error.code});
+    res.status(503).json({success: false, error: error.message, code: error.code, uiMessage: {key: "serviceErrors:projectionUnavailable"}});
     return true;
   }
   if (error instanceof DirectorRunNotFoundError) {
-    res.status(404).json({ success: false, error: "找不到对应的创作记录。" });
+    res.status(404).json({ success: false, error: "找不到对应的创作记录。", uiMessage: { key: "serviceErrors:noRun" } });
     return true;
   }
   if (error instanceof ActiveRunConflictError) {
@@ -138,6 +139,7 @@ function sendKnownError(res: Response, error: unknown): boolean {
       success: false,
       error: error.message,
       code: "ACTIVE_RUN_CONFLICT",
+      uiMessage: { key: "serviceErrors:activeRunConflict" },
       activeRunId: error.activeRunId,
     });
     return true;
@@ -145,7 +147,7 @@ function sendKnownError(res: Response, error: unknown): boolean {
   if (error && typeof error === "object" && "statusCode" in error) {
     const statusCode = (error as { statusCode?: unknown }).statusCode;
     if (typeof statusCode === "number" && Number.isInteger(statusCode) && statusCode >= 400 && statusCode < 500) {
-      res.status(statusCode).json({ success: false, error: error instanceof Error ? error.message : "请求无法处理。" });
+      res.status(statusCode).json({ success: false, ...publicErrorMessage(error, "请求无法处理。", "serviceErrors:request") });
       return true;
     }
   }

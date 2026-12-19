@@ -66,7 +66,7 @@ export class DirectorIssuePolicyService {
       this.getGlobalPolicy(),
       prisma.novel.findUnique({ where: { id: novelId }, select: { directorIssuePolicyOverridesJson: true } }),
     ]);
-    if (!novel) throw new AppError("小说不存在。", 404);
+    if (!novel) throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
     const parsed = directorIssuePolicyOverrideSchema.safeParse(parseJson(novel.directorIssuePolicyOverridesJson));
     const override = parsed.success ? compactOverride(globalPolicy, parsed.data) : null;
     return {
@@ -84,7 +84,7 @@ export class DirectorIssuePolicyService {
       where: { id: novelId },
       data: { directorIssuePolicyOverridesJson: override ? JSON.stringify(override) : null },
     });
-    if (updated.count === 0) throw new AppError("小说不存在。", 404);
+    if (updated.count === 0) throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
     return {
       effectivePolicy: mergeDirectorIssuePolicy(globalPolicy, override),
       override,

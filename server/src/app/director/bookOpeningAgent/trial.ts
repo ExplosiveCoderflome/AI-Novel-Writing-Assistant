@@ -283,14 +283,14 @@ export async function startOpeningTrialScene(params: {
 }): Promise<{ trialId: string }> {
   const { db, store, sessionId, brief, input } = params;
   if (!isOpeningBriefLaunchable(brief)) {
-    throw new AppError("开书方案还缺少书名或一句话故事核心，请先和 AI 聊一轮后再试写场景。", 400);
+    throw new AppError("开书方案还缺少书名或一句话故事核心，请先和 AI 聊一轮后再试写场景。", 400, { uiMessage: { key: "serviceErrors:theProposalNeedsATitleOrAOneSentencePremiseDiscuss" } });
   }
 
   const selection = await getLLMSelectionSettings();
   const provider = (input.provider ?? selection?.provider) as LLMProvider | undefined;
   const model = input.model ?? selection?.model;
   if (!provider || !model) {
-    throw new AppError("请先在模型设置中选择可用模型，再开始试写一场戏。", 400);
+    throw new AppError("请先在模型设置中选择可用模型，再开始试写一场戏。", 400, { uiMessage: { key: "serviceErrors:chooseAnAvailableModelInSettingsBeforeDraftingASample" } });
   }
 
   const writingLanguage: WritingLanguage = input.writingLanguage ?? brief.writingLanguage ?? "zh-CN";
@@ -417,10 +417,10 @@ export async function adoptOpeningTrialScene(
     });
     const target = rows.find((row) => row.id === trialId);
     if (!target) {
-      throw new AppError("找不到这条试写记录，可能已被清理。", 404);
+      throw new AppError("找不到这条试写记录，可能已被清理。", 404, { uiMessage: { key: "serviceErrors:thisSampleMayHaveBeenRemoved" } });
     }
     if (target.status !== "completed") {
-      throw new AppError("请等待这条试写完成后再采用它的口吻与方向。", 400);
+      throw new AppError("请等待这条试写完成后再采用它的口吻与方向。", 400, { uiMessage: { key: "serviceErrors:waitForTheSampleToFinishBeforeAdoptingItsVoice" } });
     }
 
     let adoptedPreference: BookOpeningTrialPreference | null = null;
@@ -458,7 +458,7 @@ export async function adoptOpeningTrialScene(
     }
 
     if (!adoptedPreference) {
-      throw new AppError("采用试写定调失败，请刷新重试。", 500);
+      throw new AppError("采用试写定调失败，请刷新重试。", 500, { uiMessage: { key: "serviceErrors:couldntAdoptTheSamplesToneRefreshAndTryAgain" } });
     }
     return adoptedPreference;
   });

@@ -59,7 +59,7 @@ export class DirectorCommandInterpreter {
     payload: DirectorCommandPayload,
   ): DirectorPipelineCommand {
     if (!SUPPORTED_COMMANDS.has(command.commandType as DirectorPipelineCommandIntent)) {
-      throw new AppError(`Unsupported director command type: ${command.commandType}`, 400);
+      throw new AppError(`Unsupported director command type: ${command.commandType}`, 400, { uiMessage: { key: "serviceErrors:unsupportedDirectorCommandType", params: { value: String(command.commandType) } } });
     }
     const intent = command.commandType as DirectorPipelineCommandIntent;
     return {

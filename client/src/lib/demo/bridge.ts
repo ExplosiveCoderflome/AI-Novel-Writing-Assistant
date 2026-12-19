@@ -1,3 +1,4 @@
+import gatewayMessages from "../../i18n/locales/zh-CN/features/demo/gateway.ts";
 import { demoModelError } from "./presentation.ts";
 import { demoVisitorId } from "../demoSession.ts";
 import { normalizeDemoProfile, sameModelProfile, type DemoModelProfile, type TabModel } from "./model.ts";
@@ -152,6 +153,10 @@ async function request<T>(visitorId: string, signal: AbortSignal, suffix: string
     if (errorCode && Object.hasOwn(KNOWN_ERROR_MESSAGES, errorCode)) {
       const known = KNOWN_ERROR_MESSAGES[errorCode];
       throw new DemoModelError(response.status, known.message, { key: known.key, fallback: known.message }, errorCode);
+    }
+    if (errorCode && Object.hasOwn(gatewayMessages, errorCode)) {
+      const fallback = gatewayMessages[errorCode as keyof typeof gatewayMessages];
+      throw new DemoModelError(response.status, fallback, { key: "demo:gateway." + errorCode, fallback }, errorCode);
     }
     const messages: Record<number, string> = {
       400: "模型设置未通过校验。请核对接口地址、模型 ID 和上下文长度。",

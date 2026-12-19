@@ -399,7 +399,7 @@ export class NovelVolumeService {
         throw new AppError(
           `小说存在重复章序（${formatDuplicateChapterOrders(duplicateOrders)}），请先核对已保存正文并在本书「节奏 / 拆章」规划页清理重复章序后再继续。`,
           422,
-          { code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE, duplicateOrders },
+          { uiMessage: { key: "serviceErrors:duplicateChapterNumbersCheckTheSavedTextAndResolveDuplicate", params: { value: String(formatDuplicateChapterOrders(duplicateOrders)) } }, code: DIRECTOR_EXECUTION_WINDOW_DUPLICATE_ROUTE, duplicateOrders },
         );
       }
       const byOrder = new Map(savedChapters.map(chapter => [chapter.order, chapter]));
@@ -946,11 +946,11 @@ export class NovelVolumeService {
       readPreservedChapterFields(prisma, novelId),
     ]);
     if (!novel) {
-      throw new AppError("小说不存在。", 404);
+      throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
     }
     const targetVolume = workspace.volumes.find(item => item.id === volumeId);
     if (!targetVolume) {
-      throw new AppError("目标分卷不存在。", 404);
+      throw new AppError("目标分卷不存在。", 404, { uiMessage: { key: "serviceErrors:targetVolumeNotFound" } });
     }
     const writingLanguage = options.writingLanguage
       ?? (novel.writingLanguage as VolumeGenerateOptions["writingLanguage"]);
@@ -1145,7 +1145,7 @@ export class NovelVolumeService {
           data: { updatedAt: new Date() },
         });
         if (claimed.count !== 1) {
-          throw new AppError("分卷规划在润色保存期间有新修改，请重试。", 409);
+          throw new AppError("分卷规划在润色保存期间有新修改，请重试。", 409, { uiMessage: { key: "serviceErrors:theVolumePlanChangedWhileSavingTheRevisionTryAgain" } });
         }
       }
 
@@ -1174,7 +1174,7 @@ export class NovelVolumeService {
           data: { title: patch.nextTitle },
         });
         if (updated.count !== 1) {
-          throw new AppError("目标章节在润色提交瞬间已写入正文或被修改，已自动保留最新内容。", 409);
+          throw new AppError("目标章节在润色提交瞬间已写入正文或被修改，已自动保留最新内容。", 409, { uiMessage: { key: "serviceErrors:theChapterWasDraftedOrChangedDuringSubmissionTheLatest" } });
         }
       }
 

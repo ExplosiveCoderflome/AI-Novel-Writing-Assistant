@@ -135,7 +135,7 @@ export class BookAnalysisCharacterService {
       where: { id: characterId, analysisId },
     });
     if (!current) {
-      throw new AppError("Book analysis character not found.", 404);
+      throw new AppError("Book analysis character not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterNotFound" } });
     }
     const currentProfile = parseJsonObject(current.profileJson) ?? {};
     const nextName = input.name?.trim() || current.name;
@@ -261,7 +261,7 @@ export class BookAnalysisCharacterService {
     });
     const row = rows[0];
     if (!row) {
-      throw new AppError("Book analysis character not found after generation.", 500);
+      throw new AppError("Book analysis character not found after generation.", 500, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterNotFoundAfterGeneration" } });
     }
     return serializeCharacter(row);
   }
@@ -316,10 +316,10 @@ export class BookAnalysisCharacterService {
       },
     });
     if (!analysis) {
-      throw new AppError("Book analysis not found.", 404);
+      throw new AppError("Book analysis not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" } });
     }
     if (analysis.status === "archived") {
-      throw new AppError("Archived book analysis cannot generate character profiles.", 400);
+      throw new AppError("Archived book analysis cannot generate character profiles.", 400, { uiMessage: { key: "serviceErrors:archivedBookAnalysisCannotGenerateCharacterProfiles" } });
     }
     const provider = (analysis.provider as LLMProvider | null) ?? "deepseek";
     const model = analysis.model ?? undefined;
@@ -436,7 +436,7 @@ export class BookAnalysisCharacterService {
       },
     });
     if (!character) {
-      throw new AppError("Book analysis character not found.", 404);
+      throw new AppError("Book analysis character not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterNotFound" } });
     }
     await prisma.bookAnalysisCharacter.update({
       where: { id: characterId },
@@ -646,7 +646,7 @@ export class BookAnalysisCharacterService {
   private async assertAnalysisWritable(analysisId: string): Promise<void> {
     const analysis = await this.assertAnalysisExists(analysisId);
     if (analysis.status === "archived") {
-      throw new AppError("Archived book analysis cannot be edited.", 400);
+      throw new AppError("Archived book analysis cannot be edited.", 400, { uiMessage: { key: "serviceErrors:archivedBookAnalysisCannotBeEdited" } });
     }
   }
 
@@ -656,7 +656,7 @@ export class BookAnalysisCharacterService {
       select: { status: true },
     });
     if (!analysis) {
-      throw new AppError("Book analysis not found.", 404);
+      throw new AppError("Book analysis not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" } });
     }
     return analysis;
   }

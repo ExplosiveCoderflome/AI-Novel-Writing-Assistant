@@ -17,19 +17,19 @@ export async function publishAnalysisToNovel(input: {
   ]);
 
   if (!detail) {
-    throw new AppError("Book analysis not found.", 404);
+    throw new AppError("Book analysis not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisNotFound2" } });
   }
   if (detail.status === "archived") {
-    throw new AppError("Archived book analysis cannot be published.", 400);
+    throw new AppError("Archived book analysis cannot be published.", 400, { uiMessage: { key: "serviceErrors:archivedBookAnalysisCannotBePublished" } });
   }
   if (!novel) {
-    throw new AppError("Novel not found.", 404);
+    throw new AppError("Novel not found.", 404, { uiMessage: { key: "serviceErrors:novelNotFound" } });
   }
 
   const publishedAtISO = new Date().toISOString();
   const publishPayload = buildPublishMarkdown(detail, publishedAtISO);
   if (!publishPayload.hasPublishableContent) {
-    throw new AppError("Book analysis has no publishable content.", 400);
+    throw new AppError("Book analysis has no publishable content.", 400, { uiMessage: { key: "serviceErrors:bookAnalysisHasNoPublishableContent" } });
   }
 
   const publishedDocument = await input.knowledgePublishService.publishAnalysisDocument({

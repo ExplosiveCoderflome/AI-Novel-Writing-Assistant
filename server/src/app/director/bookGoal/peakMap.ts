@@ -35,6 +35,7 @@ function applyPeakEntriesToStrategyPlan(
   for (const order of entriesByOrder.keys()) {
     if (!validOrders.has(order)) {
       throw new AppError(`第 ${order} 卷不在当前分卷规划范围内，无法保存峰谷定位。`, 400, {
+        uiMessage: { key: "serviceErrors:volumeIsOutsideThePlanItsIntensityCantBeSaved", params: { value: String(order) } },
         code: "BOOK_PEAK_MAP_UNKNOWN_VOLUME",
       });
     }
@@ -93,6 +94,7 @@ export async function saveBookPeakMap(
   for (const entry of input.entries) {
     if (entriesByOrder.has(entry.sortOrder)) {
       throw new AppError("同一次保存中不能重复修改同一卷的峰谷定位。", 400, {
+        uiMessage: { key: "serviceErrors:editEachVolumesIntensityOnlyOncePerSave" },
         code: "BOOK_PEAK_MAP_DUPLICATE_VOLUME",
       });
     }
@@ -126,6 +128,7 @@ export async function saveBookPeakMap(
         ?? (resolvedVolumes.length > 0 ? buildDerivedStrategyPlanFromVolumes(resolvedVolumes) : null);
       if (!baseStrategy || baseStrategy.volumes.length === 0) {
         throw new AppError("当前作品还没有生成分卷规划，请先完成分卷规划后再调整全书峰谷图。", 409, {
+          uiMessage: { key: "serviceErrors:generateTheVolumePlanBeforeAdjustingTheBooksIntensityChart" },
           code: "BOOK_PEAK_MAP_NO_PLAN",
         });
       }
@@ -157,6 +160,7 @@ export async function saveBookPeakMap(
       });
       if (updated.count !== 1) {
         throw new AppError("分卷规划刚被更新，请刷新后再保存全书峰谷图。", 409, {
+          uiMessage: { key: "serviceErrors:theVolumePlanChangedRefreshBeforeSavingTheIntensityChart" },
           code: "BOOK_PEAK_MAP_CONFLICT",
         });
       }
@@ -165,6 +169,7 @@ export async function saveBookPeakMap(
 
     if (volumeRows.length === 0) {
       throw new AppError("当前作品还没有生成分卷规划，请先完成分卷规划后再调整全书峰谷图。", 409, {
+        uiMessage: { key: "serviceErrors:generateTheVolumePlanBeforeAdjustingTheBooksIntensityChart" },
         code: "BOOK_PEAK_MAP_NO_PLAN",
       });
     }

@@ -3,7 +3,11 @@ import path from "node:path";
 import chinese from "./zh-CN";
 import english from "./en";
 
-export type DesktopUiLocale = "zh-CN" | "en";
+const nativeMessages = { "zh-CN": chinese, en: english } as const;
+export type DesktopUiLocale = keyof typeof nativeMessages;
+function isDesktopLocale(value: unknown): value is DesktopUiLocale {
+  return typeof value === "string" && Object.hasOwn(nativeMessages, value);
+}
 export type DesktopUiFontSize = "small" | "standard" | "large" | "extraLarge";
 
 function isFontSize(value: unknown): value is DesktopUiFontSize {
@@ -44,7 +48,7 @@ export function createDesktopLocalePreference(directory: string) {
     const preference: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
     if (preference && typeof preference === "object") {
       if ("uiFontSize" in preference && isFontSize(preference.uiFontSize)) fontSize = preference.uiFontSize;
-      if ("uiLocale" in preference && (preference.uiLocale === "en" || preference.uiLocale === "zh-CN")) {
+      if ("uiLocale" in preference && isDesktopLocale(preference.uiLocale)) {
         locale = preference.uiLocale;
         hasSavedPreference = true;
       }
@@ -81,13 +85,13 @@ export function createDesktopLocalePreference(directory: string) {
       return locale;
     },
     set(value: unknown): boolean {
-      if (value !== "en" && value !== "zh-CN") return false;
+      if (!isDesktopLocale(value)) return false;
       locale = value;
       hasSavedPreference = true;
       return save();
     },
     text(key: MessageKey, params: Record<string, string | number> = {}): string {
-      const message: string = (locale === "en" ? english : chinese)[key];
+      const message: string = nativeMessages[locale][key];
       return message.replace(/{{(\w+)}}/g, (placeholder, name: string) => Object.hasOwn(params, name) ? String(params[name]) : placeholder);
     },
   };

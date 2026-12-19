@@ -123,7 +123,7 @@ function resolveSceneType(sceneType: string): SupportedImageSceneType {
   if (sceneType === "character" || sceneType === "novel_cover" || sceneType === "book_analysis_character") {
     return sceneType;
   }
-  throw new AppError(`Scene type ${sceneType} is not supported for image generation yet.`, 400);
+  throw new AppError(`Scene type ${sceneType} is not supported for image generation yet.`, 400, { uiMessage: { key: "serviceErrors:sceneTypeIsNotSupportedForImageGenerationYet", params: { value: String(sceneType) } } });
 }
 
 function buildAssetOwnerWhere(input: {
@@ -134,7 +134,7 @@ function buildAssetOwnerWhere(input: {
 }): Record<string, unknown> {
   if (input.sceneType === "novel_cover") {
     if (!input.novelId) {
-      throw new AppError("Novel cover asset is missing novelId.", 400);
+      throw new AppError("Novel cover asset is missing novelId.", 400, { uiMessage: { key: "serviceErrors:novelCoverAssetIsMissingNovelid" } });
     }
     return {
       sceneType: "novel_cover",
@@ -144,7 +144,7 @@ function buildAssetOwnerWhere(input: {
 
   if (input.sceneType === "book_analysis_character") {
     if (!input.bookAnalysisCharacterId) {
-      throw new AppError("Book analysis character image asset is missing bookAnalysisCharacterId.", 400);
+      throw new AppError("Book analysis character image asset is missing bookAnalysisCharacterId.", 400, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterImageAssetIsMissingBookanalysischaracterid" } });
     }
     return {
       sceneType: "book_analysis_character",
@@ -153,7 +153,7 @@ function buildAssetOwnerWhere(input: {
   }
 
   if (!input.baseCharacterId) {
-    throw new AppError("Character image asset is missing baseCharacterId.", 400);
+    throw new AppError("Character image asset is missing baseCharacterId.", 400, { uiMessage: { key: "serviceErrors:characterImageAssetIsMissingBasecharacterid" } });
   }
   return {
     sceneType: "character",
@@ -169,14 +169,14 @@ export class ImageGenerationService {
   async createCharacterTask(input: CharacterImageGenerationRequest): Promise<ImageGenerationTask> {
     const provider: LLMProvider = input.provider ?? "openai";
     if (!isImageProviderSupported(provider)) {
-      throw new AppError(`Provider ${provider} is not supported for image generation yet.`, 400);
+      throw new AppError(`Provider ${provider} is not supported for image generation yet.`, 400, { uiMessage: { key: "serviceErrors:providerIsNotSupportedForImageGenerationYet", params: { value: String(provider) } } });
     }
 
     const character = await prisma.baseCharacter.findUnique({
       where: { id: input.baseCharacterId },
     });
     if (!character) {
-      throw new AppError("Base character not found.", 404);
+      throw new AppError("Base character not found.", 404, { uiMessage: { key: "serviceErrors:baseCharacterNotFound" } });
     }
 
     const model = await resolveImageModel(provider, input.model);
@@ -212,17 +212,17 @@ export class ImageGenerationService {
   async createBookAnalysisCharacterTask(input: BookAnalysisCharacterImageGenerationRequest): Promise<ImageGenerationTask> {
     const provider: LLMProvider = input.provider ?? "openai";
     if (!isImageProviderSupported(provider)) {
-      throw new AppError(`Provider ${provider} is not supported for image generation yet.`, 400);
+      throw new AppError(`Provider ${provider} is not supported for image generation yet.`, 400, { uiMessage: { key: "serviceErrors:providerIsNotSupportedForImageGenerationYet", params: { value: String(provider) } } });
     }
 
     const character = await prisma.bookAnalysisCharacter.findUnique({
       where: { id: input.bookAnalysisCharacterId },
     });
     if (!character) {
-      throw new AppError("Book analysis character not found.", 404);
+      throw new AppError("Book analysis character not found.", 404, { uiMessage: { key: "serviceErrors:bookAnalysisCharacterNotFound" } });
     }
     if (character.status !== "generated" || !character.profileJson?.trim()) {
-      throw new AppError("Generate the character profile before creating character images.", 400);
+      throw new AppError("Generate the character profile before creating character images.", 400, { uiMessage: { key: "serviceErrors:generateTheCharacterProfileBeforeCreatingCharacterImages" } });
     }
 
     const model = await resolveImageModel(provider, input.model);
@@ -259,7 +259,7 @@ export class ImageGenerationService {
   async createNovelCoverTask(input: NovelCoverImageGenerationRequest): Promise<ImageGenerationTask> {
     const provider: LLMProvider = input.provider ?? "openai";
     if (!isImageProviderSupported(provider)) {
-      throw new AppError(`Provider ${provider} is not supported for image generation yet.`, 400);
+      throw new AppError(`Provider ${provider} is not supported for image generation yet.`, 400, { uiMessage: { key: "serviceErrors:providerIsNotSupportedForImageGenerationYet", params: { value: String(provider) } } });
     }
 
     const novel = await loadNovelCoverNovel(input.novelId);
@@ -317,10 +317,10 @@ export class ImageGenerationService {
       },
     });
     if (!task) {
-      throw new AppError("Image task not found.", 404);
+      throw new AppError("Image task not found.", 404, { uiMessage: { key: "serviceErrors:imageTaskNotFound" } });
     }
     if (task.status !== "failed" && task.status !== "cancelled") {
-      throw new AppError("Only failed or cancelled image tasks can be retried.", 400);
+      throw new AppError("Only failed or cancelled image tasks can be retried.", 400, { uiMessage: { key: "serviceErrors:onlyFailedOrCancelledImageTasksCanBeRetried" } });
     }
     await prisma.imageGenerationTask.update({
       where: { id: taskId },
@@ -348,10 +348,10 @@ export class ImageGenerationService {
       where: { id: taskId },
     });
     if (!task) {
-      throw new AppError("Image task not found.", 404);
+      throw new AppError("Image task not found.", 404, { uiMessage: { key: "serviceErrors:imageTaskNotFound" } });
     }
     if (task.status === "succeeded" || task.status === "failed" || task.status === "cancelled") {
-      throw new AppError("Only queued or running image tasks can be cancelled.", 400);
+      throw new AppError("Only queued or running image tasks can be cancelled.", 400, { uiMessage: { key: "serviceErrors:onlyQueuedOrRunningImageTasksCanBeCancelled" } });
     }
     if (task.status === "queued") {
       await prisma.imageGenerationTask.update({
@@ -418,7 +418,7 @@ export class ImageGenerationService {
       where: { id: assetId },
     });
     if (!asset) {
-      throw new AppError("Image asset not found.", 404);
+      throw new AppError("Image asset not found.", 404, { uiMessage: { key: "serviceErrors:imageAssetNotFound" } });
     }
 
     const sceneType = resolveSceneType(asset.sceneType);
@@ -448,7 +448,7 @@ export class ImageGenerationService {
       where: { id: assetId },
     });
     if (!asset) {
-      throw new AppError("Image asset not found.", 404);
+      throw new AppError("Image asset not found.", 404, { uiMessage: { key: "serviceErrors:imageAssetNotFound" } });
     }
 
     const sceneType = resolveSceneType(asset.sceneType);
@@ -507,7 +507,7 @@ export class ImageGenerationService {
       },
     });
     if (!asset) {
-      throw new AppError("Image asset not found.", 404);
+      throw new AppError("Image asset not found.", 404, { uiMessage: { key: "serviceErrors:imageAssetNotFound" } });
     }
 
     const resolved = await resolveImageAssetFile({
@@ -615,10 +615,10 @@ export class ImageGenerationService {
       },
     });
     if (!task) {
-      throw new AppError("Image task not found.", 404);
+      throw new AppError("Image task not found.", 404, { uiMessage: { key: "serviceErrors:imageTaskNotFound" } });
     }
     if (task.status !== "queued" && task.status !== "running") {
-      throw new AppError("Only queued or running image tasks can be resumed.", 400);
+      throw new AppError("Only queued or running image tasks can be resumed.", 400, { uiMessage: { key: "serviceErrors:onlyQueuedOrRunningImageTasksCanBeResumed" } });
     }
 
     await prisma.imageGenerationTask.update({

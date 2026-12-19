@@ -256,7 +256,7 @@ export class NovelCoreSnapshotService {
         select: { id: true, order: true },
       }),
     ]);
-    if (!novel) throw new AppError("小说不存在", 404);
+    if (!novel) throw new AppError("小说不存在", 404, { uiMessage: { key: "serviceErrors:theBookCouldntBeFound" } });
 
     // Select metadata columns only and read lightweight per-snapshot chapter manifests
     // (lazily backfilled for legacy snapshots) so listing chapter versions never parses
@@ -303,10 +303,10 @@ export class NovelCoreSnapshotService {
         select: { id: true, order: true, title: true },
       }),
     ]);
-    if (!novel) throw new AppError("小说不存在", 404);
-    if (!snapshot) throw new AppError("版本不存在", 404);
+    if (!novel) throw new AppError("小说不存在", 404, { uiMessage: { key: "serviceErrors:theBookCouldntBeFound" } });
+    if (!snapshot) throw new AppError("版本不存在", 404, { uiMessage: { key: "serviceErrors:versionNotFound" } });
     const entry = readChapterSnapshotEntry(snapshot.snapshotData, chapterId);
-    if (!entry) throw new AppError("这个版本没有当前章节正文", 404);
+    if (!entry) throw new AppError("这个版本没有当前章节正文", 404, { uiMessage: { key: "serviceErrors:thisVersionHasNoTextForTheCurrentChapter" } });
     return {
       id: snapshot.id,
       novelId: snapshot.novelId,

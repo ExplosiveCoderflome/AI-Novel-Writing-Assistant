@@ -18,7 +18,7 @@ type Input = AgentTurnInput & { baseVersion: number; target?: ReviewTarget; acti
 export const outlineConversationScope = (id: string) => JSON.stringify(["outline-workbench", id]);
 const scopeFor = (projectId: string, target?: ReviewTarget) => target ? localReviewScope(projectId, target) : outlineConversationScope(projectId);
 const kinds = ["initial_generation", "edit"];
-const conflict = () => new AppError("大纲或提案已有更新，请根据最新版本继续讨论。", 409);
+const conflict = () => new AppError("大纲或提案已有更新，请根据最新版本继续讨论。", 409, { uiMessage: { key: "serviceErrors:theOutlineOrProposalChangedContinueDiscussingTheLatestVersion" } });
 
 function summarizeDraft(json: string): OutlineConversationResult["draftSummary"] {
   try {
@@ -37,7 +37,7 @@ export class OutlineWorkbenchConversation {
 
   async read(projectId: string): Promise<OutlineConversationTurn[]> {
     const project = await this.db.outlineProject.findFirst({ where: { id: projectId, status: "active" }, select: { id: true } });
-    if (!project) throw new AppError("找不到可编辑的大纲。", 404);
+    if (!project) throw new AppError("找不到可编辑的大纲。", 404, { uiMessage: { key: "serviceErrors:noEditableOutlineWasFound" } });
     const metadata = { id: true, kind: true, status: true, baseVersion: true, createdAt: true, requestText: true } as const;
     const [rows, edits, drafts, revisions] = await this.db.$transaction([
       this.store.history(outlineConversationScope(projectId)),
@@ -67,7 +67,7 @@ export class OutlineWorkbenchConversation {
 
   async send(projectId: string, input: Input) {
     const project = await this.db.outlineProject.findFirst({ where: { id: projectId, status: "active" }, select: { id: true } });
-    if (!project) throw new AppError("找不到可编辑的大纲。", 404);
+    if (!project) throw new AppError("找不到可编辑的大纲。", 404, { uiMessage: { key: "serviceErrors:noEditableOutlineWasFound" } });
     const scopeKey = scopeFor(projectId, input.target);
     return this.store.startReply({ ...input, scopeKey, contextVersion: String(input.baseVersion) },
       () => this.generate(projectId, input), error => {

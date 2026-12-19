@@ -81,7 +81,7 @@ export async function runBookPlanningConsistencyCheck(
   const hasStrategy = Boolean(workspace.strategyPlan && workspace.strategyPlan.volumes.length > 0);
   const hasRealVolumes = workspace.source === "volume" && workspace.volumes.length > 0;
   if (!hasStrategy && !hasRealVolumes) {
-    throw new AppError("当前作品还没有生成分卷规划，请先完成分卷规划后再检查全书一致性。", 409);
+    throw new AppError("当前作品还没有生成分卷规划，请先完成分卷规划后再检查全书一致性。", 409, { uiMessage: { key: "serviceErrors:generateTheVolumePlanBeforeCheckingConsistencyAcrossTheBook" } });
   }
 
   const strategySource: BookPlanningConsistencyReport["strategySource"] = hasStrategy

@@ -225,7 +225,7 @@ export function createDirectorProductionOptions(): DirectorNextServiceOptions {
       beforeRetry: async (contract, tx) => {
         const epoch = readRunExecutionEpoch(JSON.stringify(contract));
         const locked = await tx.novel.updateMany({where: {id: contract.novelId, directorEpoch: epoch}, data: {directorEpoch: {increment: 0}}});
-        if (!locked.count) throw new AppError("本书创作归属已变化，请重新打开导演台。", 409);
+        if (!locked.count) throw new AppError("本书创作归属已变化，请重新打开导演台。", 409, { uiMessage: { key: "serviceErrors:theDirectorAssignedToThisBookChangedReopenTheDirector" } });
         const ref = contract.launchInput?.outlineBinding;
         if (ref) await assertOutlineReference(tx, contract.novelId, ref);
         await assertNovelDirectorVersion(contract.novelId, "v2", epoch, tx);

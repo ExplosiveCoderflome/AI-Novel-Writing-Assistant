@@ -203,10 +203,10 @@ export class CreativeCarryoverContractService {
     });
 
     if (!analysis) {
-      throw new AppError("未找到对应的拆书结果。", 404);
+      throw new AppError("未找到对应的拆书结果。", 404, { uiMessage: { key: "serviceErrors:analysisResultNotFound" } });
     }
     if (analysis.status !== "succeeded") {
-      throw new AppError("请先完成拆书后再生成创作承接方案。", 400);
+      throw new AppError("请先完成拆书后再生成创作承接方案。", 400, { uiMessage: { key: "serviceErrors:completeTheBookAnalysisBeforeGeneratingAnAdaptationPlan" } });
     }
 
     const sectionByKey = new Map(analysis.sections.map((section) => [section.sectionKey, section]));

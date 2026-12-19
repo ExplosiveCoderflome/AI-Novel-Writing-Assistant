@@ -61,7 +61,7 @@ export class ShortStoryStudioService {
       return { novel, job, proposed, undoJob };
     }, { isolationLevel: "Serializable" });
     if (!novel || novel.narrativeForm !== "short_story") {
-      throw new AppError("短篇作品不存在。", 404);
+      throw new AppError("短篇作品不存在。", 404, { uiMessage: { key: "serviceErrors:shortStoryNotFound" } });
     }
     const imported=await prisma.manuscriptProject.findUnique({where:{novelId},select:{narrativeForm:true}}).then(value=>value?.narrativeForm==="short_story");
     const intentRow = novel.intentVersions[0] ?? null;
@@ -158,21 +158,21 @@ export class ShortStoryStudioService {
       orderBy: { updatedAt: "desc" },
     });
     if (!task) {
-      throw new AppError("没有可继续的短篇生成任务。", 404);
+      throw new AppError("没有可继续的短篇生成任务。", 404, { uiMessage: { key: "serviceErrors:theresNoShortStoryGenerationTaskToResume" } });
     }
     if (task.checkpointType === "replan_required") {
-      throw new AppError("这篇作品需要先确认新的创作方向。", 409);
+      throw new AppError("这篇作品需要先确认新的创作方向。", 409, { uiMessage: { key: "serviceErrors:confirmANewDirectionForThisStoryFirst" } });
     }
-    if (!await canRetryStructuredTask(task.id)) throw new AppError("模型服务要求稍后再试，请等待后继续。", 429);
+    if (!await canRetryStructuredTask(task.id)) throw new AppError("模型服务要求稍后再试，请等待后继续。", 429, { uiMessage: { key: "serviceErrors:theModelServiceAskedYouToWaitTryAgainLater" } });
     if (task.shortStoryOperationId) {
       await shortStoryRevisionService.retry(task.shortStoryOperationId);
       shortStoryProductionService.schedule(task.id);
       return { taskId: task.id };
     }
     const active = await prisma.novelIntentVersion.findFirst({ where: { workflowTaskId: task.id, status: "active" }, orderBy: { version: "desc" } });
-    if (isLegacyRevision(task, active?.source)) throw new AppError("请重新预览并确认修改，已保存的正文和快照会保留。", 409);
+    if (isLegacyRevision(task, active?.source)) throw new AppError("请重新预览并确认修改，已保存的正文和快照会保留。", 409, { uiMessage: { key: "serviceErrors:previewAndConfirmTheEditsAgainSavedTextAndSnapshots" } });
     if (task.status !== "failed" && task.status !== "cancelled") {
-      throw new AppError("当前生成任务不需要重试。", 409);
+      throw new AppError("当前生成任务不需要重试。", 409, { uiMessage: { key: "serviceErrors:thisGenerationTaskDoesntNeedARetry" } });
     }
     await prisma.novelWorkflowTask.updateMany({
       where: { id: task.id, status: task.status, checkpointType: task.checkpointType },
@@ -189,16 +189,16 @@ export class ShortStoryStudioService {
     segmentId: string,
     input: ShortStorySegmentUpdateRequest,
   ) {
-    if(await prisma.manuscriptProject.findUnique({where:{novelId},select:{narrativeForm:true}}).then(value=>value?.narrativeForm==="short_story"))throw new AppError("请在原稿修订工作区保存当前分节，保留来源对照与版本保护。",409);
+    if(await prisma.manuscriptProject.findUnique({where:{novelId},select:{narrativeForm:true}}).then(value=>value?.narrativeForm==="short_story"))throw new AppError("请在原稿修订工作区保存当前分节，保留来源对照与版本保护。",409, { uiMessage: { key: "serviceErrors:saveThisSectionInTheRevisionWorkspaceToKeepSource" } });
     const segment = await prisma.shortStorySegment.findFirst({
       where: { id: segmentId, novelId },
     });
     if (!segment) {
-      throw new AppError("要保存的正文片段不存在。", 404);
+      throw new AppError("要保存的正文片段不存在。", 404, { uiMessage: { key: "serviceErrors:thePassageToSaveCouldntBeFound" } });
     }
     const content = input.content.trim();
     if (!content) {
-      throw new AppError("正文不能为空。", 400);
+      throw new AppError("正文不能为空。", 400, { uiMessage: { key: "serviceErrors:theManuscriptCantBeEmpty" } });
     }
     const updated = await prisma.shortStorySegment.updateMany({
       where: { id: segment.id, version: input.expectedVersion },
@@ -211,7 +211,7 @@ export class ShortStoryStudioService {
       },
     });
     if (updated.count === 0) {
-      throw new AppError("正文已在其他位置更新，请刷新后再保存。", 409);
+      throw new AppError("正文已在其他位置更新，请刷新后再保存。", 409, { uiMessage: { key: "serviceErrors:theTextWasUpdatedElsewhereRefreshBeforeSaving" } });
     }
     return prisma.shortStorySegment.findUniqueOrThrow({ where: { id: segment.id } });
   }

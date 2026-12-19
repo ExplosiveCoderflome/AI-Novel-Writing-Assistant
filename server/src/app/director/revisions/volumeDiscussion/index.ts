@@ -12,13 +12,13 @@ import { reviewConversationRouter, type Address } from "../discussion";
 
 async function read(db: Prisma.TransactionClient, { novelId, resourceId, planVersionId }: Address) {
   const version = await getActiveVersionRow(novelId, db);
-  if (!version || version.id !== planVersionId) throw new AppError("卷纲版本有变化，请重新打开卷纲确认页。", 409);
+  if (!version || version.id !== planVersionId) throw new AppError("卷纲版本有变化，请重新打开卷纲确认页。", 409, { uiMessage: { key: "serviceErrors:theVolumeOutlineChangedReopenTheConfirmationPage" } });
   const snapshot = JSON.parse(version.contentJson) as VolumePlanDocument;
-  if (!Array.isArray(snapshot.volumes) || snapshot.volumes.filter(item => item.id === resourceId).length !== 1) throw new AppError("在这份卷纲中无法定位所选分卷。", 404);
+  if (!Array.isArray(snapshot.volumes) || snapshot.volumes.filter(item => item.id === resourceId).length !== 1) throw new AppError("在这份卷纲中无法定位所选分卷。", 404, { uiMessage: { key: "serviceErrors:couldntLocateTheSelectedVolumeInThisOutline" } });
   const volumes = normalizeVolumeDraftInput(novelId, snapshot.volumes.map(item => ({ ...item, chapters: [] })));
   const index = volumes.findIndex(item => item.id === resourceId);
   const volume = volumes[index];
-  if (!volume) throw new AppError("在这份卷纲中找不到所选分卷。", 404);
+  if (!volume) throw new AppError("在这份卷纲中找不到所选分卷。", 404, { uiMessage: { key: "serviceErrors:theSelectedVolumeIsntInThisOutline" } });
   const base = { summary: volume.summary ?? "", mainPromise: volume.mainPromise ?? "", climax: volume.climax ?? "", nextVolumeHook: volume.nextVolumeHook ?? "" };
   const row = await db.volumePlan.findFirst({ where: { id: resourceId, novelId, status: { in: [...DIRECTOR_PLANNED_VOLUME_STATUSES] } },
     select: { sourceVersionId: true, summary: true, mainPromise: true, climax: true, nextVolumeHook: true } });
@@ -27,7 +27,7 @@ async function read(db: Prisma.TransactionClient, { novelId, resourceId, planVer
     ? Boolean(row.sourceVersionId && row.sourceVersionId !== version.id) || volumeReviewFields.some(field => (row[field]?.trim() ?? "") !== base[field])
     : await db.volumePlan.count({ where: { novelId } }) > 0;
   if (inconsistent) {
-    throw new AppError("分卷资料有变化，请重新打开卷纲确认页。", 409);
+    throw new AppError("分卷资料有变化，请重新打开卷纲确认页。", 409, { uiMessage: { key: "serviceErrors:volumeDetailsChangedReopenVolumeOutlineConfirmation" } });
   }
   const previous = volumes[index - 1], next = volumes[index + 1];
   return { base, volume: { title: volume.title, sortOrder: volume.sortOrder, openingHook: volume.openingHook, pressure: volume.primaryPressureSource },

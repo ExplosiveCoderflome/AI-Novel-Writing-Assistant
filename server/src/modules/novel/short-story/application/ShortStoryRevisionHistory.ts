@@ -69,7 +69,7 @@ export async function undoShortStoryRevision(novelId: string, intentVersionId: s
   return prisma.$transaction(async (tx) => {
     const job = await tx.shortStoryRevisionJob.findFirst({ where: { intentVersionId, novelId } });
     if (job?.status === "reverted") return { intentVersionId };
-    if (!job) throw new AppError("找不到可撤回的短篇修改。", 404);
+    if (!job) throw new AppError("找不到可撤回的短篇修改。", 404, { uiMessage: { key: "serviceErrors:noShortStoryEditIsAvailableToUndo" } });
     const task = await tx.novelWorkflowTask.findFirstOrThrow({
       where: { novelId, lane: "creation_studio" }, orderBy: { updatedAt: "desc" },
     });

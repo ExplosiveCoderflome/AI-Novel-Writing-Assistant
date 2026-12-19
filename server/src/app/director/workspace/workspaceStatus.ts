@@ -74,7 +74,7 @@ export async function readDirectorWorkspaceStatus(novelId: string): Promise<Dire
     },
   });
   if (!novel) {
-    throw new AppError("小说不存在。", 404);
+    throw new AppError("小说不存在。", 404, { uiMessage: { key: "serviceErrors:bookNotFound" } });
   }
 
   const directorVersion: "v1" | "v2" = novel.directorVersion === "v1" ? "v1" : "v2";

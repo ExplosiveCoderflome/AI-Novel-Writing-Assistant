@@ -226,7 +226,7 @@ export async function applyBookGoalOps(
     select: { id: true, bookGoalJson: true },
   });
   if (!novel) {
-    throw new AppError("小说不存在，无法更新全书目标。", 404);
+    throw new AppError("小说不存在，无法更新全书目标。", 404, { uiMessage: { key: "serviceErrors:bookNotFoundCouldntUpdateTheBookGoal" } });
   }
   const currentGoal = parseBookGoalJson(novel.bookGoalJson);
   const nowIso = new Date().toISOString();
@@ -272,7 +272,7 @@ export async function applyBookGoalOps(
     data: { bookGoalJson: nextJson },
   });
   if (updated.count !== 1) {
-    throw new AppError("全书目标在保存期间发生并发修改，请刷新后重试。", 409);
+    throw new AppError("全书目标在保存期间发生并发修改，请刷新后重试。", 409, { uiMessage: { key: "serviceErrors:theBookGoalChangedWhileSavingRefreshAndTryAgain" } });
   }
   return nextJson ? normalizedNext : null;
 }
@@ -289,7 +289,7 @@ export async function applyBookRoadmapOps(
   });
   const currentRoadmap = extractBookRoadmapFromConstraintEngineJson(row?.constraintEngineJson);
   if (!row || !currentRoadmap) {
-    throw new AppError("当前作品尚未生成全书发展路线，无法应用路线调整。", 409);
+    throw new AppError("当前作品尚未生成全书发展路线，无法应用路线调整。", 409, { uiMessage: { key: "serviceErrors:generateTheBookRoadmapBeforeApplyingChangesToIt" } });
   }
 
   const currentFingerprint = fingerprintBookRoadmap(currentRoadmap);
@@ -315,7 +315,7 @@ export async function applyBookRoadmapOps(
         throw new AppError(
           "全书发展路线在生成方案后已变化，请重新预览后再应用。",
           409,
-          { writeGuardSummary: summarizeWriteGuardOutcomes("book_edit", [outcome]) },
+          { uiMessage: { key: "serviceErrors:theRoadmapChangedAfterThisPlanWasGeneratedPreviewAgain" }, writeGuardSummary: summarizeWriteGuardOutcomes("book_edit", [outcome]) },
         );
       }
     }
@@ -361,7 +361,7 @@ export async function applyBookRoadmapOps(
     data: { constraintEngineJson: JSON.stringify(parsedEngine) },
   });
   if (updated.count !== 1) {
-    throw new AppError("全书发展路线在保存期间发生并发修改，请刷新后重试。", 409);
+    throw new AppError("全书发展路线在保存期间发生并发修改，请刷新后重试。", 409, { uiMessage: { key: "serviceErrors:theBookRoadmapChangedWhileSavingRefreshAndTryAgain" } });
   }
   return workingRoadmap;
 }

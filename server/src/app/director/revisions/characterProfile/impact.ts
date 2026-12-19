@@ -91,7 +91,7 @@ async function readImpactCandidates(db: Prisma.TransactionClient | typeof prisma
   candidates: CharacterProfileImpactCandidate[];
 }> {
   const character = await db.character.findFirst({where: {id: characterId, novelId}});
-  if (!character) throw new AppError("本书没有这个角色。", 404);
+  if (!character) throw new AppError("本书没有这个角色。", 404, { uiMessage: { key: "serviceErrors:thisCharacterIsntInTheBook" } });
   const before = characterProfileDraftSchema.parse(Object.fromEntries([
     ["name", character.name], ["role", character.role], ["storyFunction", character.storyFunction], ["personality", character.personality],
     ["background", character.background], ["outerGoal", character.outerGoal], ["innerNeed", character.innerNeed], ["fear", character.fear],
@@ -237,10 +237,10 @@ async function updateSuggestedResource(tx: Prisma.TransactionClient, novelId: st
   const [first] = replaceSuggestions;
   if (replaceSuggestions.some(suggestion => suggestion.resourceType !== first.resourceType
     || suggestion.resourceId !== first.resourceId || suggestion.updatedAt !== first.updatedAt)) {
-    throw new AppError("影响建议的资料范围不一致。", 400);
+    throw new AppError("影响建议的资料范围不一致。", 400, { uiMessage: { key: "serviceErrors:theSuggestedChangesDontMatchTheAffectedMaterial" } });
   }
   for (const suggestion of replaceSuggestions) if (!characterProfileImpactResourceTypes.includes(suggestion.resourceType) || !editableFields[suggestion.resourceType]?.has(suggestion.field)) {
-    throw new AppError("影响建议包含不可修改的资料字段。", 400);
+    throw new AppError("影响建议包含不可修改的资料字段。", 400, { uiMessage: { key: "serviceErrors:theSuggestionIncludesFieldsThatCantBeEdited" } });
   }
   const expected = Object.fromEntries(replaceSuggestions.map(suggestion => [suggestion.field, suggestion.before]));
   const data = Object.fromEntries(replaceSuggestions.map(suggestion => [suggestion.field, suggestion.after]));
@@ -253,7 +253,7 @@ async function updateSuggestedResource(tx: Prisma.TransactionClient, novelId: st
   else if (first.resourceType === "volume_plan") result = await tx.volumePlan.updateMany({where: {novelId, ...resourceWhere, AND: [contentGuard]}, data});
   else if (first.resourceType === "chapter_plan") result = await tx.volumeChapterPlan.updateMany({where: {volume: {novelId}, ...resourceWhere, AND: [contentGuard]}, data});
   else return 0;
-  if (result.count !== 1) throw new AppError("受影响资料已有变化，请重新检查影响后再保存。", 409);
+  if (result.count !== 1) throw new AppError("受影响资料已有变化，请重新检查影响后再保存。", 409, { uiMessage: { key: "serviceErrors:affectedMaterialsChangedReviewTheImpactAgainBeforeSaving" } });
   return replaceSuggestions.length;
 }
 
@@ -264,23 +264,23 @@ export async function applyCharacterProfileImpact(novelId: string, characterId: 
     const impactSnapshot = await readImpactCandidates(tx, novelId, characterId, parsed.changes);
     if (workspace.editBlockedReason) throw new AppError(workspace.editBlockedReason, 409);
     if (workspace.fields.name !== parsed.changes.find(change => change.field === "name")?.before
-      && parsed.changes.some(change => change.field === "name")) throw new AppError("角色资料有更新，请重新检查影响后再保存。", 409);
-    if (parsed.changes.some(({field, before}) => workspace.fields[field] !== before)) throw new AppError("角色资料有更新，请重新检查影响后再保存。", 409);
+      && parsed.changes.some(change => change.field === "name")) throw new AppError("角色资料有更新，请重新检查影响后再保存。", 409, { uiMessage: { key: "serviceErrors:theCharacterProfileChangedReviewTheImpactAgainBeforeSaving" } });
+    if (parsed.changes.some(({field, before}) => workspace.fields[field] !== before)) throw new AppError("角色资料有更新，请重新检查影响后再保存。", 409, { uiMessage: { key: "serviceErrors:theCharacterProfileChangedReviewTheImpactAgainBeforeSaving" } });
     const candidates = new Map(impactSnapshot.candidates.map(candidate => [candidate.id, candidate]));
     const seenSuggestions = new Set<string>();
     for (const suggestion of parsed.suggestions) {
-      if (seenSuggestions.has(suggestion.candidateId)) throw new AppError("影响建议不能重复引用同一资料项。", 400);
+      if (seenSuggestions.has(suggestion.candidateId)) throw new AppError("影响建议不能重复引用同一资料项。", 400, { uiMessage: { key: "serviceErrors:anImpactSuggestionCantReferenceTheSameItemTwice" } });
       seenSuggestions.add(suggestion.candidateId);
       const candidate = candidates.get(suggestion.candidateId);
       if (!candidate || candidate.resourceType !== suggestion.resourceType || candidate.resourceId !== suggestion.resourceId
         || candidate.field !== suggestion.field || candidate.title !== suggestion.title || candidate.before !== suggestion.before || candidate.updatedAt !== suggestion.updatedAt
         || candidate.applyMode !== suggestion.applyMode) {
-        throw new AppError("影响建议已过期，请重新检查影响后再保存。", 409);
+        throw new AppError("影响建议已过期，请重新检查影响后再保存。", 409, { uiMessage: { key: "serviceErrors:theSuggestionExpiredReviewTheImpactAgainBeforeSaving" } });
       }
       if (suggestion.resourceType === "prose") {
         const sourceParagraphs = candidate.paragraphs ?? [];
         if (!suggestion.paragraphs?.length || suggestion.paragraphs.some(item => !sourceParagraphs.some(source => source.paragraph === item.paragraph && source.before === item.before))) {
-          throw new AppError("正文段落建议已变化，请重新检查影响后再保存。", 409);
+          throw new AppError("正文段落建议已变化，请重新检查影响后再保存。", 409, { uiMessage: { key: "serviceErrors:thePassageSuggestionChangedReviewTheImpactAgainBeforeSaving" } });
         }
       }
     }
@@ -292,11 +292,11 @@ export async function applyCharacterProfileImpact(novelId: string, characterId: 
     if (nextName !== undefined) {
       if (workspace.renameBlockedReason) throw new AppError(workspace.renameBlockedReason, 409);
       const duplicate = await tx.character.findFirst({where: {novelId, id: {not: characterId}, name: nextName}, select: {id: true}});
-      if (duplicate) throw new AppError("本书已有同名角色，请换一个姓名。", 409);
+      if (duplicate) throw new AppError("本书已有同名角色，请换一个姓名。", 409, { uiMessage: { key: "serviceErrors:thisBookAlreadyHasACharacterWithThatNameChoose" } });
     }
     const originals = parsed.changes.map(({field, before}) => before ? {[field]: before} : {OR: [{[field]: null}, {[field]: ""}]});
     const characterWrite = await tx.character.updateMany({where: {id: characterId, novelId, updatedAt: new Date(parsed.expectedCharacterUpdatedAt), AND: originals}, data: Object.fromEntries(parsed.changes.map(({field, after}) => [field, after || null]))});
-    if (characterWrite.count !== 1) throw new AppError("角色资料有更新，请重新检查影响后再保存。", 409);
+    if (characterWrite.count !== 1) throw new AppError("角色资料有更新，请重新检查影响后再保存。", 409, { uiMessage: { key: "serviceErrors:theCharacterProfileChangedReviewTheImpactAgainBeforeSaving" } });
     if (ragConfig.enabled) await tx.ragIndexJob.create({data: {
       tenantId: ragConfig.defaultTenantId, jobType: "upsert", ownerType: "character", ownerId: characterId, maxAttempts: ragConfig.workerMaxAttempts,
     }});
