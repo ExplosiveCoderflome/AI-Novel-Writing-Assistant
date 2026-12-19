@@ -11,7 +11,9 @@
 
 <p align="center">
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/releases/latest"><strong>⬇ 下载桌面版</strong></a> ·
+  <a href="https://demo.biznovelstudio.com"><strong>▶ 在线体验</strong></a> ·
   <a href="https://biznovelstudio.com"><strong>🌐 官网与文档</strong></a> ·
+  <a href="https://community.biznovelstudio.com"><strong>💬 论坛</strong></a> ·
   <a href="#快速开始"><strong>🚀 快速开始</strong></a> ·
   <a href="#源码运行">源码运行</a> ·
   <a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant/issues">问题反馈</a>
@@ -39,6 +41,11 @@
 你只需要先有一个想法。导演 V2 会把方向、人物、世界和章节接起来，在你授权的范围内持续规划、逐章写作、检查和保存；短篇走独立的完整成稿流程。它面向第一次写小说的人，也为需要维护长期资料、研究 AI 创作流程的作者与开发者提供更细的工具。
 
 **桌面版适合直接开始写作；源码版适合开发和自行部署。** 模型使用你自己的 API 配置，知识库检索可按需启用。
+
+![章节执行：阅读正文并查看生成与检查入口](./images/write/章节执行.png)
+
+> [!TIP]
+> **先点右上角的 ⭐ Star 收藏，下次找得到。** 你的 Star 也会让更多写长篇的作者在 GitHub 上看到它。想收到新版本通知，再点 Watch → Custom → Releases。不想安装可以先 [在线体验](https://demo.biznovelstudio.com)，交流创作去 [论坛 AI小说研究所](https://community.biznovelstudio.com)。
 
 [最新更新](#最新更新) · [能做什么](#现在已经能做什么) · [作者始终掌控](#作者始终掌控) · [导演 V2 怎么工作](#导演-v2-怎么工作) · [快速开始](#快速开始) · [功能预览](#功能预览) · [文档导航](#文档导航) · [参与项目](#参与项目)
 
@@ -498,6 +505,12 @@ V2 内核位于 `server/src/modules/director/`，业务能力由应用层接入�
 ### 在 Codex 中创作：Ani Book Skill
 
 希望直接在 Codex 的本地文件工作区推进长篇，可以了解配套的 [Ani Book Skill](https://github.com/ExplosiveCoderflome/ani-book-skill)，通过阶段工件持续规划、写作和审校。本仓库提供可视化工作台，两种入口按你的使用习惯选择。
+
+## Star 增长
+
+如果这个工作台对你有用，点一下右上角的 ⭐ Star，这条曲线就会多一个点。
+
+[![Star History Chart](https://api.star-history.com/svg?repos=ExplosiveCoderflome/AI-Novel-Writing-Assistant&type=Date)](https://star-history.com/#ExplosiveCoderflome/AI-Novel-Writing-Assistant&Date)
 
 ## License
 
