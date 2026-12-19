@@ -1,5 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import {
+  buildBookPeakMapViews,
+  samePeakValues,
   normalizeBookPeakClimaxEvent,
   saveBookPeakMapInputSchema,
   type BookPeakMapEntryInput,
@@ -11,14 +13,13 @@ import { prisma } from "../../../db/prisma";
 import { AppError } from "../../../middleware/errorHandler";
 import {
   buildVolumeWorkspaceDocument,
-  normalizeVolumeWorkspaceDocument,
   serializeVolumeWorkspaceDocument,
 } from "../../../services/novel/volume/volumeWorkspaceDocument";
 import {
   getActiveVersionRow,
   getLatestVersionRow,
-  listActiveVolumeRows,
 } from "../../../services/novel/volume/volumeWorkspacePersistence";
+import { directorVolumeChapterPlanFilter, savedVolumeWorkspace } from "../planning";
 import { readDirectorWorkspaceStatus } from "../workspace/workspaceStatus";
 import { buildDerivedStrategyPlanFromVolumes } from "./planningCheck";
 
@@ -112,20 +113,36 @@ export async function saveBookPeakMap(
     });
   }
 
+  const verifyBaseline = (current: ReturnType<typeof buildBookPeakMapViews>) => {
+    for (const order of entriesByOrder.keys()) {
+      const live = current.find((item) => item.sortOrder === order);
+      if (!live) continue; // Unknown volume orders are rejected by applyPeakEntriesToStrategyPlan.
+      const expected = input.expected.find((item) => item.sortOrder === order);
+      if (!expected || expected.title !== live.title || expected.isFallbackDisplay !== live.isFallbackDisplay
+          || !samePeakValues(expected, live)) {
+        throw new AppError("分卷规划刚被更新，请刷新后再保存全书峰谷图。", 409, {
+          uiMessage: { key: "serviceErrors:theVolumePlanChangedRefreshBeforeSavingTheIntensityChart" },
+          code: "BOOK_PEAK_MAP_CONFLICT",
+        });
+      }
+    }
+  };
+
   const saved = await db.$transaction(async (tx) => {
-    const [activeVersion, volumeRows] = await Promise.all([
+    const [activeVersion, rows] = await Promise.all([
       getActiveVersionRow(novelId, tx),
-      listActiveVolumeRows(novelId, tx),
+      tx.volumePlan.findMany({
+        where: directorVolumeChapterPlanFilter(novelId),
+        orderBy: { sortOrder: "asc" },
+        include: { chapters: { orderBy: { chapterOrder: "asc" } } },
+      }),
     ]);
+    const parsed = savedVolumeWorkspace(novelId, activeVersion, rows);
+    const volumeRows = parsed.volumes;
 
     if (activeVersion) {
-      const parsed = normalizeVolumeWorkspaceDocument(novelId, activeVersion.contentJson, {
-        source: volumeRows.length > 0 ? "volume" : "empty",
-        activeVersionId: activeVersion.id,
-      });
-      const resolvedVolumes = parsed.volumes.length > 0 ? parsed.volumes : volumeRows;
       const baseStrategy = parsed.strategyPlan
-        ?? (resolvedVolumes.length > 0 ? buildDerivedStrategyPlanFromVolumes(resolvedVolumes) : null);
+        ?? (volumeRows.length > 0 ? buildDerivedStrategyPlanFromVolumes(volumeRows) : null);
       if (!baseStrategy || baseStrategy.volumes.length === 0) {
         throw new AppError("当前作品还没有生成分卷规划，请先完成分卷规划后再调整全书峰谷图。", 409, {
           uiMessage: { key: "serviceErrors:generateTheVolumePlanBeforeAdjustingTheBooksIntensityChart" },
@@ -133,15 +150,16 @@ export async function saveBookPeakMap(
         });
       }
 
+      verifyBaseline(buildBookPeakMapViews({ strategyPlan: parsed.strategyPlan, volumes: volumeRows }));
       const { nextStrategyPlan, updatedCount } = applyPeakEntriesToStrategyPlan(baseStrategy, entriesByOrder);
       const nextDocument = buildVolumeWorkspaceDocument({
         novelId,
-        volumes: resolvedVolumes,
+        volumes: volumeRows,
         strategyPlan: nextStrategyPlan,
         critiqueReport: parsed.critiqueReport,
         beatSheets: parsed.beatSheets,
         rebalanceDecisions: parsed.rebalanceDecisions,
-        source: resolvedVolumes.length > 0 ? "volume" : parsed.source,
+        source: volumeRows.length > 0 ? "volume" : parsed.source,
         activeVersionId: activeVersion.id,
       });
       const nextJson = serializeVolumeWorkspaceDocument(nextDocument);
@@ -174,6 +192,7 @@ export async function saveBookPeakMap(
       });
     }
 
+    verifyBaseline(buildBookPeakMapViews({ volumes: volumeRows }));
     const latestVersion = await getLatestVersionRow(novelId, tx);
     const baseStrategy = buildDerivedStrategyPlanFromVolumes(volumeRows);
     const { nextStrategyPlan, updatedCount } = applyPeakEntriesToStrategyPlan(baseStrategy, entriesByOrder);

@@ -52,8 +52,14 @@ export const bookPeakMapEntryInputSchema = z.object({
   peakSource: bookPeakSourceSchema,
 });
 
+const peakBaselineSchema = bookPeakMapEntryInputSchema.extend({
+  title: z.string(),
+  isFallbackDisplay: z.boolean(),
+});
+
 export const saveBookPeakMapInputSchema = z.object({
   entries: z.array(bookPeakMapEntryInputSchema).min(1).max(24),
+  expected: z.array(peakBaselineSchema).min(1).max(24),
 });
 
 export type BookPeakMapEntryInput = z.infer<typeof bookPeakMapEntryInputSchema>;
@@ -215,4 +221,18 @@ export function buildBookPeakMapViews(input: {
       isFallbackDisplay: true,
     };
   });
+}
+
+export function samePeakValues(left: BookPeakMapEntryInput, right: BookPeakMapEntryInput) {
+  return left.sortOrder === right.sortOrder && left.peakTier === right.peakTier
+    && left.peakIntensity === right.peakIntensity && left.peakSource === right.peakSource
+    && left.peakClimaxEvent.trim() === right.peakClimaxEvent.trim();
+}
+
+export function buildPeakChanges(base: BookPeakMapVolumeView[], drafts: BookPeakMapEntryInput[]): SaveBookPeakMapInput {
+  const changed = drafts.filter((draft, index) => !samePeakValues(base[index], draft));
+  return {
+    entries: changed,
+    expected: base.filter((item) => changed.some((draft) => item.sortOrder === draft.sortOrder)),
+  };
 }

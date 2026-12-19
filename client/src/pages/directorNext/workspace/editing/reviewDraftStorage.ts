@@ -362,3 +362,32 @@ export function mergeReviewDraftsForPersistence(
   }
   return { drafts: mergedDrafts, chapterBaselines: mergedBaselines };
 }
+
+/** Paragraph numbers are local to one revision. Never infer a destination from an old number. */
+export function reviewDraftTargets(conflict: StaleReviewDraftConflict) {
+  const byText = new Map<string, string[]>();
+  for (const [key, text] of Object.entries(conflict.currentFields)) {
+    const keys = byText.get(text) ?? [];
+    keys.push(key);
+    byText.set(text, keys);
+  }
+  return conflict.changedKeys.map((key) => {
+    const original = conflict.originalFields?.[key];
+    const matches = original ? byText.get(original) ?? [] : [];
+    return { key, matches };
+  });
+}
+
+export function resolveReviewReplacements(
+  conflict: StaleReviewDraftConflict,
+  choices: Record<string, string>,
+): Record<string, string> | null {
+  const replacements: Record<string, string> = {};
+  for (const { key, matches } of reviewDraftTargets(conflict)) {
+    const target = matches.length === 1 ? matches[0] : choices[key];
+    if (!target || !Object.hasOwn(conflict.currentFields, target)
+      || (matches.length && !matches.includes(target)) || Object.hasOwn(replacements, target)) return null;
+    replacements[target] = conflict.savedFields[key];
+  }
+  return replacements;
+}

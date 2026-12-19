@@ -5,6 +5,7 @@ import {
   loadReviewDraftFromStorage,
   mergeReviewDraftsForPersistence,
   reconcileSavedReviewDraft,
+  resolveReviewReplacements,
   saveReviewDraftToStorage,
   clearReviewDraftFromStorage,
 } from "./reviewDraftStorage.ts";
@@ -250,4 +251,21 @@ test("stores changed fields only, restores positions and undo entries, and guard
   assert.equal(reopened.undoStack.length, 0);
   assert.deepEqual(reopened.positions, {});
   assert.equal(reopened.staleConflicts.length, 1);
+});
+
+test("reapplying a stale draft follows the original text, never its old index", () => {
+  const old = { chapterId: "c", changedKeys: ["2"], originalFields: {2:"B"}, savedFields:{2:"edited B"} };
+  const moved = { ...old, currentFields: {1:"Intro", 2:"A", 3:"B"} };
+  assert.deepEqual(resolveReviewReplacements(moved, {}), {3:"edited B"});
+  const repeated = { ...old, currentFields: {1:"B", 2:"A", 3:"B"} };
+  assert.equal(resolveReviewReplacements(repeated, {}), null);
+  assert.equal(resolveReviewReplacements(repeated, {2:"2"}), null);
+  assert.deepEqual(resolveReviewReplacements(repeated, {2:"3"}), {3:"edited B"});
+  const removed = { ...old, currentFields: {1:"A"} };
+  assert.equal(resolveReviewReplacements(removed, {}), null);
+  assert.deepEqual(resolveReviewReplacements(removed, {2:"1"}), {1:"edited B"});
+  assert.equal(resolveReviewReplacements({ ...removed, currentFields: {} }, {2:"1"}), null);
+  assert.equal(resolveReviewReplacements({ ...moved, originalFields: undefined }, {}), null);
+  const duplicate = { ...removed, changedKeys:["2","3"], savedFields:{2:"X",3:"Y"} };
+  assert.equal(resolveReviewReplacements(duplicate, {2:"1",3:"1"}), null);
 });

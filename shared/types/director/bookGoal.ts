@@ -148,7 +148,15 @@ export interface BookPlanningConsistencyIssue {
   detail: string;
 }
 
+export function planningCheckRevision(revision?: Pick<import("./workspaceStatus").DirectorWorkspaceRevisionSummary,
+  "novelId" | "directorEpoch" | "chaptersRevision" | "planningRevision" | "materialsRevision">) {
+  if (!revision?.planningRevision || !revision.materialsRevision || !revision.chaptersRevision) return null;
+  return JSON.stringify([revision.novelId, revision.directorEpoch, revision.chaptersRevision,
+    revision.planningRevision, revision.materialsRevision]);
+}
+
 export interface BookPlanningConsistencyReport {
+  sourceRevision: string | null;
   overallRisk: "low" | "medium" | "high";
   summary: string;
   issues: BookPlanningConsistencyIssue[];

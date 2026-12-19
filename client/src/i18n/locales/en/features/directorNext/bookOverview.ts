@@ -111,6 +111,7 @@ export default {
   roadmapTriggerAndDecision: "Trigger & decision",
   roadmapCostAndConsequence: "Cost & consequence",
   roadmapExitEvidence: "Stage completion evidence",
+  planningCheckStale: "This report may be out of date. Check the plan again before sending suggestions to the book editor.",
   planningCheckCta: "Check whole-book plan",
   planningChecking: "Checking alignment with your book goal…",
   planningCheckHint: "Checks whether the final volumes reach your ending goal, whether opening conflicts are stretched without reason, and whether each volume progresses (read-only; changes nothing).",
