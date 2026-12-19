@@ -21,10 +21,10 @@ import {
   type OrganizeBookGoalInput,
   type SuggestBookEndingOptionsInput,
 } from "@ai-novel/shared/types/director/bookGoal";
-import { readEndingEvidence } from "./endingEvidence";
 import { runBookPlanningConsistencyCheck } from "./planningCheck";
 import { prisma } from "../../../db/prisma";
 import { runWithLlmUsageTracking } from "../../../llm/usageTracking";
+import { readEndingEvidence } from "./endingEvidence";
 import { AppError } from "../../../middleware/errorHandler";
 import { runStructuredPrompt } from "../../../prompting/core/promptRunner";
 import { bookGoalOrganizePrompt } from "../../../prompting/prompts/novel/director/bookGoalOrganize.prompt";
