@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Sparkles,
 } from "lucide-react";
+import { getBatchStageSummaryCoverage } from "@ai-novel/shared/types/director/batchStageSummary";
 import type {
   BatchStageSummaryFollowUp,
   BatchStageSummaryHealthStatus,
@@ -206,7 +207,7 @@ export function BatchStageSummaryCard({
       const payload = response.data;
       setStaleDiscardedNotice(Boolean(payload?.staleDiscarded));
       setLastGenerateError(payload?.error ?? null);
-      if (payload?.record?.status === "completed" && !payload?.error) {
+      if (payload?.record?.summary && !payload?.error) {
         setExpanded(true);
       }
       await queryClient.invalidateQueries({
@@ -217,13 +218,16 @@ export function BatchStageSummaryCard({
   });
 
   const busy = generateMutation.isPending || serverInFlight;
+  const coverage = record?.summary ? getBatchStageSummaryCoverage(record) : null;
   const actionLabel = busy
     ? uiI18n.t("batchStageSummary.generating", { ns: "directorNext" })
     : record?.status === "failed"
       ? uiI18n.t("batchStageSummary.retryButton", { ns: "directorNext" })
-      : record
-        ? uiI18n.t("batchStageSummary.regenerateButton", { ns: "directorNext" })
-        : uiI18n.t("batchStageSummary.generateButton", { ns: "directorNext" });
+      : record?.status === "partial" && record.freshness.status === "fresh"
+        ? uiI18n.t("batchStageSummary.supplementButton", { ns: "directorNext" })
+        : record
+          ? uiI18n.t("batchStageSummary.regenerateButton", { ns: "directorNext" })
+          : uiI18n.t("batchStageSummary.generateButton", { ns: "directorNext" });
 
   const listSeparator = uiI18n.resolvedLanguage?.startsWith("en") ? ", " : "、";
   const changedOrdersLabel = record?.freshness.changedChapterOrders.join(listSeparator) ?? "";
@@ -324,7 +328,7 @@ export function BatchStageSummaryCard({
         </p>
       ) : null}
 
-      {lastGenerateError && record?.status === "completed" ? (
+      {lastGenerateError && record?.summary ? (
         <div
           role="alert"
           className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
@@ -394,8 +398,24 @@ export function BatchStageSummaryCard({
         </div>
       ) : null}
 
-      {record?.status === "completed" && record.summary ? (
+      {record?.summary && coverage ? (
         <div className="space-y-3 border-t border-border/50 pt-3">
+          <p className="text-xs text-muted-foreground">
+            {uiI18n.t("batchStageSummary.coverage", {
+              ns: "directorNext",
+              checked: coverage.checked,
+              total: coverage.total,
+              transitions: coverage.transitions,
+              pairs: coverage.totalTransitions,
+            })}
+          </p>
+          {coverage.missingOrders.length > 0 ? (
+            <p role="status" className="text-xs font-medium text-amber-900 dark:text-amber-200">
+              {uiI18n.t("batchStageSummary.missingChapters", {
+                ns: "directorNext", chapters: coverage.missingOrders.join(listSeparator),
+              })}
+            </p>
+          ) : null}
           {record.coverageNote ? (
             <p className="text-xs text-muted-foreground">{record.coverageNote}</p>
           ) : null}
@@ -433,7 +453,7 @@ export function BatchStageSummaryCard({
                 { ns: "directorNext" },
               )}
             </Button>
-            {onHandoffToBookEdit ? (
+            {onHandoffToBookEdit && record.status === "completed" ? (
               <Button
                 type="button"
                 size="sm"

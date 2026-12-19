@@ -75,7 +75,7 @@ export const novelExamples: Record<string, unknown> = {
     targetWords: 450,
     scenePrompt: "〈指定试写场景〉",
   },
-  "novel.director.batch_stage_summary@v1": {
+  "novel.director.batch_stage_summary@v2": {
     book: {
       title: "〈书名〉",
       premise: "〈故事前提〉",

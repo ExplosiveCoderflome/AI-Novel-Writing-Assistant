@@ -38,6 +38,14 @@ export interface BatchStageSummaryPromptInput {
     tailExcerpt: string;
   } | null;
   chapters: BatchStageSummaryPromptChapterInput[];
+  checkedChapters?: Array<{
+    order: number;
+    title: string;
+    alignmentNote: string;
+    highlightOrGap: string;
+    opening: string;
+    ending: string;
+  }>;
 }
 
 export const batchStageSummaryPrompt: PromptAsset<
@@ -45,7 +53,7 @@ export const batchStageSummaryPrompt: PromptAsset<
   BatchStageSummaryModelOutput
 > = {
   id: "novel.director.batch_stage_summary",
-  version: "v1",
+  version: "v2",
   taskType: "review",
   mode: "structured",
   language: "zh",
@@ -58,6 +66,7 @@ export const batchStageSummaryPrompt: PromptAsset<
       "你会收到一个已完成批次的章节正文（或标明为摘录的长区间正文）、每章对应的细纲/任务单/场景卡，以及上一章结尾承接片段。",
       "请站在作者与读者的双重视角，给出简洁、直接、可执行的阶段复盘结论：",
       "1. overallVerdict：1~3 句概括本批整体质量、是否按规划落地以及最值得先处理的问题；healthStatus 从 on_track / minor_drift / needs_attention 中客观判断；topPriorities 最多列出 3 条最优先事项（无明显问题时可为空数组）。",
+      "必须为 chapters 中的每一章各返回一次 chapterChecks，禁止遗漏或添加其他章节。如提供 checkedChapters，表示补查，已查章节只提供上次结论与首尾节选，不再逐章复查。结合已查和本次补查的章节，按章号顺序评估衔接、整体结论、节奏和建议。",
       "2. chapterChecks：逐章核对细纲落地度（aligned / minor_drift / drifted）、场景卡覆盖情况（若本章未提供场景卡则返回空数组 sceneCoverage，不得臆造场景）、本章亮点或缺口 highlightOrGap，以及 evidenceQuotes（每条必须是输入 prose 中逐字存在的连续原句，宁缺毋滥，严禁编造或改写原句）。",
       "3. transitions：检查相邻章节衔接（包括上一章结尾到本批首章的承接，以及本批内相邻两章的承接），评估 smoothness（smooth / slightly_abrupt / broken）并说明具体断点或顺畅点。",
       "4. pacingAndHooks：评估本批的爽点/情绪回报兑现 payoffVerdict、章末钩子力度 hookStrength（strong / moderate / weak）与节奏观察 rhythmNote。",
