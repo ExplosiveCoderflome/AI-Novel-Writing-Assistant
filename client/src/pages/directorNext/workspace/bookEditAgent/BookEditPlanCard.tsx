@@ -454,7 +454,9 @@ export function BookEditPlanCard({
                                     <p className="font-medium">
                                       {idx + 1}. {stage.name}
                                       {stage.stageScope ? (
-                                        <span className="ml-1.5 font-normal text-muted-foreground">（{stage.stageScope}）</span>
+                                        <span className="ml-1.5 font-normal text-muted-foreground">
+                                          {isEn ? `(${stage.stageScope})` : `（${stage.stageScope}）`}
+                                        </span>
                                       ) : null}
                                     </p>
                                     <p className="text-xs text-muted-foreground">

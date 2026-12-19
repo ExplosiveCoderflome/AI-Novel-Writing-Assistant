@@ -18,6 +18,8 @@ const { parseBookGoalJson, serializeBookGoal } = require("@ai-novel/shared/types
 const { normalizeVolumeWorkspaceDocument } = require("../../dist/services/novel/volume/volumeWorkspaceDocument");
 const { persistActiveVolumeWorkspace } = require("../../dist/services/novel/volume/volumeWorkspacePersistence");
 const { extractBookRoadmapFromConstraintEngineJson } = require("../../dist/services/novel/storyMacro/storyMacroPlanSchema");
+const { serializeConstraintPayload } = require("../../dist/services/novel/storyMacro/storyMacroPlanPersistence");
+const { StoryMacroPlanService } = require("../../dist/services/novel/storyMacro/StoryMacroPlanService");
 const { bookEditScopeKey } = require("../../dist/app/director/bookEditAgent/service");
 const { loadBookEditSnapshot, resolveRawOutputToBookEditPlan } = require("../../dist/app/director/bookEditAgent/snapshot");
 const { executeBookEditOperations } = require("../../dist/app/director/bookEditAgent/applyPlan");
@@ -514,4 +516,159 @@ test("BookEditAgent book_goal works on legacy novels without bookGoalJson and en
     }),
     (err) => err?.statusCode === 409,
   );
+});
+
+test("PR #459 P1 fix: book_roadmap writes into production { constraints, engine: { roadmap } } shape and fixed_stage preservedSummary respects roadmap/goal boundary edits", async () => {
+  const novelId = "novel-edit-goal-prod-shape";
+  await prisma.novel.create({
+    data: {
+      id: novelId,
+      title: "生产形状路线更新测试",
+      description: "验证 constraintEngineJson 生产格式 { constraints, engine: { roadmap } } 写入与读取一致。",
+      directorVersion: "v2",
+      writingLanguage: "zh-CN",
+      estimatedChapterCount: 100,
+      defaultChapterLength: 2800,
+      bookGoalJson: serializeBookGoal(INITIAL_GOAL),
+    },
+  });
+
+  const fixedRoadmap = {
+    ...INITIAL_ROADMAP,
+    stageScopeMode: "fixed_stage",
+    bookBounds: "全程固定在宗门废丹房内。",
+  };
+  const prodEngine = {
+    premise: "废丹逆袭",
+    protagonist_core: "外门杂役",
+    conflict_engine: "宗门博弈",
+    conflict_layers: { external: "执事压迫", internal: "守心", relational: "同门猜忌" },
+    mystery_box: "残魂来历",
+    emotional_line: "隐忍破局",
+    setpiece_seeds: ["丹房试炉"],
+    tone_reference: "克制",
+    selling_point: "废丹翻盘",
+    core_conflict: "旧规与新法",
+    main_hook: "残魂秘密",
+    progression_loop: "炼丹破局",
+    growth_path: "丹徒到丹师",
+    major_payoffs: ["公审翻盘"],
+    ending_flavor: "克制余味",
+    phase_model: [],
+    mechanics: {
+      mode: "ranked",
+      domain: "丹道品阶",
+      ruleSummary: "一至九品丹师体系，炼丹必有药材与炸炉代价。",
+    },
+    roadmap: fixedRoadmap,
+  };
+
+  await prisma.storyMacroPlan.create({
+    data: {
+      novelId,
+      storyInput: "丹道逆袭",
+      decompositionJson: JSON.stringify({
+        selling_point: "废丹翻盘",
+        core_conflict: "旧规与新法",
+        main_hook: "残魂秘密",
+        progression_loop: "炼丹破局",
+        growth_path: "丹徒到丹师",
+        major_payoffs: ["公审翻盘"],
+        ending_flavor: "克制余味",
+      }),
+      constraintEngineJson: serializeConstraintPayload({
+        constraints: ["炼丹必有代价"],
+        constraintEngine: prodEngine,
+      }),
+      stateJson: JSON.stringify({ currentPhase: 0, progress: 10, protagonistState: "外门丹徒" }),
+    },
+  });
+
+  const snapshot = await loadBookEditSnapshot(novelId, prisma);
+  assert.equal(snapshot.crossStageContext?.macroRoadmap?.stageScopeMode, "fixed_stage");
+
+  const rawOutput = {
+    replyText: "按你的明确要求，已将舞台从固定单舞台放开为开放递进并扩展到中州丹域。",
+    planSummary: "放开固定单舞台并更新发展路线",
+    preservedSummary: [],
+    operations: [
+      {
+        targetType: "book_roadmap",
+        stageScopeMode: "expanding",
+        bookBounds: "从宗门废丹房起步，中期走出宗门进入中州丹域收束。",
+        stages: [
+          fixedRoadmap.stages[0],
+          {
+            stageId: "stage-2",
+            name: "中州丹域终局",
+            stageScope: "中州丹域",
+            changeFocus: "走出宗门正面重塑丹道秩序",
+            triggerAndDecision: "受邀参加丹道大比",
+            costAndConsequence: "脱离宗门庇护",
+            exitEvidence: "夺魁并确立新丹道规矩",
+          },
+        ],
+        reason: "按作者明确要求放开单舞台限制。",
+      },
+    ],
+    writtenChapterImpacts: [],
+    suggestedActions: [],
+  };
+
+  const plan = resolveRawOutputToBookEditPlan(rawOutput, snapshot, "turn-prod-shape-1", []);
+  assert.ok(plan);
+  // Fixed-stage preservedSummary must NOT contradict an explicit book_roadmap boundary change!
+  assert.ok(
+    !(plan.preservedSummary ?? []).some((entry) => entry.scope.includes("固定单舞台")),
+    "preservedSummary should not claim fixed_stage is untouched when book_roadmap edits stageScopeMode/bookBounds",
+  );
+
+  const scopeKey = bookEditScopeKey(novelId);
+  await prisma.agentConversationTurn.create({
+    data: {
+      id: "turn-prod-shape-1",
+      scopeKey,
+      contextVersion: "v1",
+      requestText: "放开单舞台，中期走出宗门去中州丹域",
+      replyText: rawOutput.replyText,
+      status: "completed",
+      resultPayloadJson: JSON.stringify(plan),
+    },
+  });
+
+  const applied = await executeBookEditOperations({
+    novelId,
+    turnId: "turn-prod-shape-1",
+    scopeKey,
+    operationIds: plan.operations.map((op) => op.id),
+  });
+  assert.equal(applied.appliedIds.length, 1);
+
+  // Verify ALL production readers see the updated roadmap inside engine.roadmap!
+  const macroRow = await prisma.storyMacroPlan.findUniqueOrThrow({ where: { novelId } });
+  const rawPayload = JSON.parse(macroRow.constraintEngineJson);
+  assert.equal(rawPayload.roadmap, undefined, "production payload must not leave a shadow top-level roadmap");
+  assert.deepEqual(rawPayload.constraints, ["炼丹必有代价"]);
+  assert.equal(rawPayload.engine.mechanics.domain, "丹道品阶");
+  assert.equal(rawPayload.engine.roadmap.stageScopeMode, "expanding");
+
+  const extracted = extractBookRoadmapFromConstraintEngineJson(macroRow.constraintEngineJson);
+  assert.equal(extracted?.stageScopeMode, "expanding");
+  assert.equal(extracted?.stages.length, 2);
+  assert.equal(extracted?.stages[1].name, "中州丹域终局");
+
+  const servicePlan = await new StoryMacroPlanService().getPlan(novelId);
+  assert.equal(servicePlan?.constraintEngine?.roadmap?.stageScopeMode, "expanding");
+  assert.equal(servicePlan?.constraintEngine?.roadmap?.stages[1].name, "中州丹域终局");
+
+  const reloadedSnapshot = await loadBookEditSnapshot(novelId, prisma);
+  assert.equal(reloadedSnapshot.crossStageContext?.macroRoadmap?.stageScopeMode, "expanding");
+  assert.equal(reloadedSnapshot.crossStageContext?.macroRoadmap?.stages[1].name, "中州丹域终局");
+
+  // Previous fixed_stage roadmap must be archived untouched.
+  const archives = await prisma.directorNextArtifact.findMany({
+    where: { novelId, type: BOOK_ROADMAP_REVISION_ARTIFACT_TYPE },
+  });
+  assert.equal(archives.length, 1);
+  assert.match(archives[0].contentRef, /fixed_stage/);
 });

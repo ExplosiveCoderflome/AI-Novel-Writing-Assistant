@@ -342,7 +342,19 @@ export async function applyBookRoadmapOps(
       parsedEngine = {};
     }
   }
-  parsedEngine.roadmap = workingRoadmap;
+  if (
+    parsedEngine.engine
+    && typeof parsedEngine.engine === "object"
+    && !Array.isArray(parsedEngine.engine)
+  ) {
+    parsedEngine.engine = {
+      ...(parsedEngine.engine as Record<string, unknown>),
+      roadmap: workingRoadmap,
+    };
+    delete parsedEngine.roadmap;
+  } else {
+    parsedEngine.roadmap = workingRoadmap;
+  }
 
   const updated = await tx.storyMacroPlan.updateMany({
     where: { id: row.id, updatedAt: row.updatedAt },

@@ -37,6 +37,7 @@ const { executeBookEditOperations } = require("../../dist/app/director/bookEditA
 const { readDirectorWorkspace } = require("../../dist/app/director/workspace");
 const { buildCommonNovelContext } = require("../../dist/prompting/prompts/novel/volume/shared");
 const { volumeStrategyCritiquePrompt } = require("../../dist/prompting/prompts/novel/volume/strategy.prompts");
+const { buildCharacterCastContextBlocks } = require("../../dist/prompting/prompts/novel/characterPreparation.contextBlocks");
 
 const ROADMAP = {
   stageScopeMode: "expanding",
@@ -232,6 +233,26 @@ test("P1-2 SQLite: CanonicalStateService injects only whole_book + active stage 
     "反击必须在宗门规矩内",
     "终局不得靠天降外挂",
   ]);
+
+  // Character preparation retains stage scope annotation instead of flattening stage rules into whole-book bans.
+  const castBlocks = buildCharacterCastContextBlocks({
+    storyInput: "丹道逆袭",
+    bookContract: {
+      readingPromise: "稳步成长",
+      protagonistFantasy: "废丹逆袭",
+      coreSellingPoint: "废丹重炼",
+      chapter3Payoff: "反杀执事",
+      chapter10Payoff: "外门大比",
+      chapter30Payoff: "震动宗门",
+      escalationLadder: "宗门到大陆",
+      relationshipMainline: "师姐同行",
+      absoluteRedLines: reloaded.absoluteRedLines,
+      scopedAbsoluteRedLines: reloaded.scopedAbsoluteRedLines,
+    },
+  });
+  const castCombined = castBlocks.map((b) => b.content).join("\n");
+  assert.match(castCombined, /\[stage:stage-1\] 反击必须在宗门规矩内/);
+  assert.match(castCombined, /\[stage:stage-3\] 终局不得靠天降外挂/);
 });
 
 test("P1-1 SQLite: whole-book planning consistency check runs read-only with book_goal, derives strategy from volumes when absent, and updates serial structure prompt", async (t) => {

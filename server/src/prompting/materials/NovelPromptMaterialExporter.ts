@@ -1,4 +1,4 @@
-import { extractRedLineTexts } from "@ai-novel/shared/types/bookContractRedLines";
+import { parseScopedRedLines } from "@ai-novel/shared/types/bookContractRedLines";
 import { prisma } from "../../db/prisma";
 import { estimateContextTokens } from "../context/ContextBroker";
 import { listNovelMaterialGroupDefinitions, resolveNovelMaterialGroup } from "./materialGroups";
@@ -251,7 +251,11 @@ export class NovelPromptMaterialExporter {
         contract?.chapter30Payoff ? `第 30 章回报：${contract.chapter30Payoff}` : null,
         contract?.absoluteRedLinesJson
           ? (() => {
-              const items = extractRedLineTexts(contract.absoluteRedLinesJson, 8);
+              const items = parseScopedRedLines(contract.absoluteRedLinesJson, 8).map((item) => (
+                item.scope === "whole_book"
+                  ? item.text
+                  : `[stage:${item.scope.stageId}] ${item.text}`
+              ));
               return items.length > 0 ? `绝对红线：\n${items.map((item) => `- ${item}`).join("\n")}` : null;
             })()
           : null,

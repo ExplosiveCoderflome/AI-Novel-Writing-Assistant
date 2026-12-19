@@ -186,9 +186,14 @@ export function buildAuthoritativePreservedSummary(params: {
     });
   }
 
-  // Surface fixed-stage boundary explicitly when the book uses a locked single stage and no explicit world boundary override was proposed.
+  // Surface fixed-stage boundary explicitly when the book uses a locked single stage and no explicit world/roadmap/goal boundary override was proposed.
   const mode = resolveAuthoritativeStageScopeMode(crossStageContext);
-  const touchesWorldBounds = operations.some((op) => op.targetType === "world" || op.targetType === "book_contract");
+  const touchesWorldBounds = operations.some(
+    (op) => op.targetType === "world"
+      || op.targetType === "book_contract"
+      || (op.targetType === "book_roadmap" && Boolean(op.stageScopeMode || op.bookBounds))
+      || (op.targetType === "book_goal" && op.field === "world_reach"),
+  );
   if (mode === "fixed_stage" && !touchesWorldBounds) {
     const fixedScope = isEn ? "Fixed single-stage boundary" : "固定单舞台边界";
     if (!seenScopes.has(fixedScope.toLowerCase())) {
